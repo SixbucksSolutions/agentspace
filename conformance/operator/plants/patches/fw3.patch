@@ -1,0 +1,17 @@
+diff --git a/box/windows/agentspace-forwards.ps1 b/box/windows/agentspace-forwards.ps1
+index 582c5da..5234c3a 100644
+--- a/box/windows/agentspace-forwards.ps1
++++ b/box/windows/agentspace-forwards.ps1
+@@ -452,8 +452,10 @@ function Invoke-ForwardsAsk([int]$Port, $Held) {
+     if ($takers.Count -ne 1 -or -not $Held.ContainsKey($takers[0]) -or -not $Held[$takers[0]].Contains($Port)) { return 'unknown' }
+     $taker = $known[$takers[0]]
+     if ($null -eq $taker) { return 'unknown' }
+-    if ($taker.Probes -eq 0) { $taker.FirstProbe = $asked }
+-    $taker.Probes++
++    foreach ($taker in @($known.Values | Where-Object { $_.Ports -contains $Port })) {
++        if ($taker.Probes -eq 0) { $taker.FirstProbe = $asked }
++        $taker.Probes++
++    }
+     return 'taken'
+ }
+ 

@@ -1,0 +1,13 @@
+diff --git a/box/windows/agentspace-forwards.ps1 b/box/windows/agentspace-forwards.ps1
+index 582c5da..78fff9c 100644
+--- a/box/windows/agentspace-forwards.ps1
++++ b/box/windows/agentspace-forwards.ps1
+@@ -414,7 +414,7 @@ function Update-ForwardsSilence($Record, $Row) {
+ # Ends a session that is dead by every count, and says what came of it: ended, left when the second read shows anything
+ # else, or failed. The Ended line of an end that was asked and is not seen yet is kept, with these counts.
+ function Stop-ForwardsSession($Record, [double]$Now) {
+-    $handle = Open-ForwardsHolder $Record.Id
++    $handle = Open-ForwardsHolder $Record.Parent.Id
+     if ($null -eq $handle) { return 'failed' }
+     try {
+         if ((Get-ForwardsStart $Record.Id) -ne $Record.Start) { return 'left' }

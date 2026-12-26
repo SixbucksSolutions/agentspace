@@ -2154,19 +2154,21 @@ with it free `127.0.0.1:8811` and `:53147`:
 - **From v1.13, on a Linux host, the root service `agentspace-forwards`** (D191 F1 to F6, #0512). It
   finds the sshd session that listens on the board's ports, and reads how long that session's connection
   has received nothing from its client, which no request on the host changes:
-  - **It looks every 5 seconds. Once the silence is 70 seconds or more, the next look comes sooner when
+  - **It looks every 5 seconds. Once the silence is 30 seconds or more, the next look comes sooner when
     the end is due sooner** (F2).
-  - **From 70 seconds of silence, each look opens and closes one connection to the held port** (F3). A
+  - **From 30 seconds of silence, each look opens and closes one connection to the held port** (F3). A
     live client answers it, and the silence ends. Without it, a live session that only streams output
     would read as silent.
   - **At 90 seconds of silence it ends that one session** (F4), whoever asks for the board meanwhile,
-    **but only once a connection of its own to that session has gone unanswered for 15 seconds.** So a
+    **but only once a connection of its own to that session has gone unanswered for 55 seconds.** So a
     live session is never ended for having only streamed output, and a session already dead when the
-    service starts is ended about 15 seconds after the service's first look.
+    service starts is ended about 55 seconds after the service's first look.
   - **It never acts on a guess** (F5): what it cannot read, or a port held by anything but an sshd
     session with one connection, it leaves. sshd's keepalive is then all that frees the ports there.
 - **A Linux host gets the service at its next full provisioning run or `sync`** after v1.13's install,
-  and has sshd's keepalive alone until then. **A `windows/amd64` host has sshd's keepalive alone.**
+  and has sshd's keepalive alone until then. **A `windows/amd64` host has a loop of
+  its own from v1.15's install**, `agentspace-forwards.ps1` (D206 W6b; [operator.md, The board's ports on a Windows
+  host](operator.md#the-boards-ports-on-a-windows-host)), and sshd's keepalive alone until then.
 - **The keeper has no part in either.** It neither asks the host nor learns which of the two freed the
   ports. It waits the grace, starts a holder, and says when the host refused that holder its ports
   ([A keeper's own lines](#a-keepers-own-lines); D191 F7).

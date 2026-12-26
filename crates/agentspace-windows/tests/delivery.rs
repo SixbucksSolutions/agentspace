@@ -165,6 +165,7 @@ fn sync_carries_the_host_agents_files_of_the_spec() {
         "agentspace-boot.ps1",
         "agentspace-dcv.ps1",
         "agentspace-disk.ps1",
+        "agentspace-forwards.ps1",
         "agentspace-patch.ps1",
         "agentspace-patch-check.ps1",
         "agentspace-idle-check.ps1",

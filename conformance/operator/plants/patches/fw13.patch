@@ -1,0 +1,12 @@
+diff --git a/box/windows/agentspace-forwards.ps1 b/box/windows/agentspace-forwards.ps1
+index 582c5da..a1be2b0 100644
+--- a/box/windows/agentspace-forwards.ps1
++++ b/box/windows/agentspace-forwards.ps1
+@@ -348,7 +348,6 @@ function Find-ForwardsConnection($Record, $Rows) {
+             # A parent that started after its child has the number of one that is gone.
+             $isPair = $null -ne $parent -and $parent.Name -match '^sshd\.exe$' -and $parent.Started -le $child.Started
+             # An sshd whose command line Windows did not give is not known to be one or the other.
+-            if ($isPair -and [string]::IsNullOrWhiteSpace($parent.CommandLine)) { return }
+             if (-not $isPair -or -not $parent.CommandLine.TrimEnd().EndsWith(' -R', [StringComparison]::Ordinal)) { $Record.Other = $true; return }
+             if ($null -eq $Record.Start) { return }
+             $Record.Parent = $parent

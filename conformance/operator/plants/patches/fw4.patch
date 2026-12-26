@@ -1,0 +1,13 @@
+diff --git a/box/windows/agentspace-forwards.ps1 b/box/windows/agentspace-forwards.ps1
+index 582c5da..3674fcc 100644
+--- a/box/windows/agentspace-forwards.ps1
++++ b/box/windows/agentspace-forwards.ps1
+@@ -56,7 +56,7 @@ $sshdPort = 22
+ $probeFromSeconds = 30
+ $endFromSeconds = 90
+ # What an end needs of the probes: how many the session itself took, and how old the first of them is.
+-$probesNeeded = 3
++$probesNeeded = 2
+ $firstProbeSeconds = 55
+ $probeSpacingSeconds = 20
+ $lookSeconds = 5

@@ -1,0 +1,13 @@
+diff --git a/box/windows/agentspace-forwards.ps1 b/box/windows/agentspace-forwards.ps1
+index 582c5da..dcc7813 100644
+--- a/box/windows/agentspace-forwards.ps1
++++ b/box/windows/agentspace-forwards.ps1
+@@ -58,7 +58,7 @@ $endFromSeconds = 90
+ # What an end needs of the probes: how many the session itself took, and how old the first of them is.
+ $probesNeeded = 3
+ $firstProbeSeconds = 55
+-$probeSpacingSeconds = 20
++$probeSpacingSeconds = 10
+ $lookSeconds = 5
+ # A look that comes later than this after the one before starts every count again.
+ $heldUpSeconds = 15

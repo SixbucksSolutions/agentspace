@@ -797,7 +797,7 @@ try {
 
   # --- The file set -----------------------------------------------------------------------------------------------
   Test-WtCase 'Files [W-LIST]: box/windows holds exactly the files operator.md lists and the tests folder' {
-    $want = @('agentspace-boot.ps1', 'agentspace-dcv.ps1', 'agentspace-desktop', 'agentspace-desktop-setup.ps1', 'agentspace-desktop.ps1', 'agentspace-disk.ps1', 'agentspace-gpu.ps1', 'agentspace-idle-check.ps1', 'agentspace-patch-check.ps1', 'agentspace-patch.ps1', 'agentspace-tailscale.ps1', 'agentspace-tools.ps1', 'agentspace-touch', 'agentspace-touch.ps1', 'bootstrap.ps1', 'cloudwatch-agent.json', 'idle.conf', 'install.ps1', 'localswim', 'localswim.ps1', 'sshd_config.agentspace')
+    $want = @('agentspace-boot.ps1', 'agentspace-dcv.ps1', 'agentspace-desktop', 'agentspace-desktop-setup.ps1', 'agentspace-desktop.ps1', 'agentspace-disk.ps1', 'agentspace-forwards.ps1', 'agentspace-gpu.ps1', 'agentspace-idle-check.ps1', 'agentspace-patch-check.ps1', 'agentspace-patch.ps1', 'agentspace-tailscale.ps1', 'agentspace-tools.ps1', 'agentspace-touch', 'agentspace-touch.ps1', 'bootstrap.ps1', 'cloudwatch-agent.json', 'idle.conf', 'install.ps1', 'localswim', 'localswim.ps1', 'sshd_config.agentspace')
     $got = @(Get-ChildItem -LiteralPath $resolvedDir -File -Force -Name | Sort-Object)
     $wantSorted = @($want | Sort-Object)
     Assert-WtEqual ($got -join ',') ($wantSorted -join ',') 'The files of box/windows'
@@ -902,7 +902,7 @@ try {
       Assert-Wt ($code -notmatch '-AsArray\b|-SchemaFile\b|-ErrorAction\s+Break') 'A PowerShell 7 parameter'
     }
   }
-  foreach ($name in @('agentspace-boot.ps1', 'agentspace-dcv.ps1', 'agentspace-desktop-setup.ps1', 'agentspace-desktop.ps1', 'agentspace-disk.ps1', 'agentspace-gpu.ps1', 'agentspace-patch.ps1', 'agentspace-patch-check.ps1', 'agentspace-idle-check.ps1', 'agentspace-tailscale.ps1', 'agentspace-tools.ps1', 'agentspace-touch.ps1', 'bootstrap.ps1', 'install.ps1', 'localswim.ps1')) {
+  foreach ($name in @('agentspace-boot.ps1', 'agentspace-dcv.ps1', 'agentspace-desktop-setup.ps1', 'agentspace-desktop.ps1', 'agentspace-disk.ps1', 'agentspace-forwards.ps1', 'agentspace-gpu.ps1', 'agentspace-patch.ps1', 'agentspace-patch-check.ps1', 'agentspace-idle-check.ps1', 'agentspace-tailscale.ps1', 'agentspace-tools.ps1', 'agentspace-touch.ps1', 'bootstrap.ps1', 'install.ps1', 'localswim.ps1')) {
     $nameCopy = $name
     Test-WtCase "Parse: $nameCopy parses under PowerShell 7 with no error" {
       $p = Join-Path $resolvedDir $nameCopy
@@ -995,6 +995,159 @@ try {
     $quiet = @($top[$from[0]..$register[0]] | ForEach-Object { $_.FindAll({ param($n) $n -is [System.Management.Automation.Language.ExitStatementAst] -or $n -is [System.Management.Automation.Language.ReturnStatementAst] }, $false) } | Where-Object { $_.Extent.Text -cne 'exit 1' })
     Assert-WtEqual $quiet.Count 0 ('Ways out before the registration that are not a failure: {0}' -f (@($quiet | ForEach-Object { $_.Extent.Text }) -join ', '))
     Assert-Wt ($stamp[0] -lt $register[0] -and ($register[0] - $stamp[0]) -le 3) ('The stamp MUST come just before the registration: statements {0} and {1}' -f $stamp[0], $register[0])
+  }
+  # --- The task that ends a dead session on the board's ports (E1.15-T02-S05, #0557; D206 W6) ------------------------------
+  Test-WtCase 'Forwards (text) (no plant: its settings are read from the parse tree): install.ps1 puts the script beside the others, and registers its task as SYSTEM, at startup and every 5 minutes, with no time limit and no second instance' {
+    $t = (Read-WtScriptCode 'install.ps1').Replace("`r", '')
+    Assert-Wt $t.Contains("    @('agentspace-disk.ps1', `$agentspaceDir),`n    @('agentspace-forwards.ps1', `$agentspaceDir),`n") 'install.ps1 MUST hold it after agentspace-disk.ps1'
+    $ast = Get-WtScriptAst -Name 'install.ps1'
+    $registers = @($ast.FindAll({ param($n) $n -is [Management.Automation.Language.CommandAst] -and $n.GetCommandName() -ceq 'Register-ScheduledTask' -and $n.Extent.Text.Contains('''agentspace-forwards''') }, $true))
+    Assert-WtEqual $registers.Count 1 'Registrations of the task'
+    Assert-WtEqual (Format-WtPinText $registers[0]) 'Register-ScheduledTask -TaskPath $taskPath -TaskName ''agentspace-forwards'' -ErrorAction Stop -Action (New-AgentspaceTaskAction ''agentspace-forwards.ps1'') -Trigger $forwardsTriggers -Principal $principal -Settings (New-AgentspaceTaskSettings 0 @{ Priority = 4 }) -Force' 'The registration'
+    # What the shared parts are, each assigned or defined once: SYSTEM, PowerShell 7 by its full path, and IgnoreNew.
+    foreach ($text in '$principal = New-ScheduledTaskPrincipal -UserId ''SYSTEM'' -LogonType ServiceAccount -RunLevel Highest', 'return New-ScheduledTaskAction -Execute $pwsh7Path -Argument $argument', 'return New-ScheduledTaskSettingsSet -MultipleInstances IgnoreNew -ExecutionTimeLimit (New-TimeSpan -Minutes $LimitMinutes) ', '$forwardsTriggers = @(New-ScheduledTaskTrigger -AtStartup) + @(New-AgentspaceIdleTriggers)') {
+      Assert-WtEqual ([regex]::Matches($t, [regex]::Escape($text)).Count) 1 ('Places that hold: ' + $text)
+    }
+  }
+  Test-WtCase 'Forwards (text) (no plant: read from the settings that are made): The task runs at priority 4, an ordinary program''s, with no time limit and no second instance, and it alone is given a priority' {
+    $ast = Get-WtScriptAst -Name 'install.ps1'
+    $define = @($ast.FindAll({ param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -ceq 'New-AgentspaceTaskSettings' }, $true))
+    Assert-WtEqual $define.Count 1 'Definitions of New-AgentspaceTaskSettings'
+    $calls = @($ast.FindAll({ param($n) $n -is [Management.Automation.Language.CommandAst] -and $n.GetCommandName() -ceq 'New-AgentspaceTaskSettings' }, $true) | ForEach-Object { $_.Extent.Text })
+    Assert-WtEqual ($calls -join ' | ') 'New-AgentspaceTaskSettings 10 | New-AgentspaceTaskSettings 20 | New-AgentspaceTaskSettings 4 | New-AgentspaceTaskSettings 0 @{ Priority = 4 }' 'The settings of the four tasks'
+    # Objects in memory, which register nothing, made by the install's own function.
+    . ([scriptblock]::Create($define[0].Extent.Text))
+    $made = @($calls | ForEach-Object { $s = & ([scriptblock]::Create($_)); "$($s.Priority) $($s.ExecutionTimeLimit) $($s.MultipleInstances)" })
+    Assert-WtEqual ($made -join ' | ') '7 PT10M IgnoreNew | 7 PT20M IgnoreNew | 7 PT4M IgnoreNew | 4 PT0S IgnoreNew' 'What each task gets'
+  }
+  # The install's own text for the task, run over stand-ins for every Task Scheduler cmdlet, under both PowerShells. The
+  # script it finds installed holds `new`. Record is what forwards-started holds first, or nothing for no file, and each of
+  # Faults is one install, over what the one before left. One line for each shell: what each install did, and the record.
+  $forwardsHash = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Text.Encoding]::ASCII.GetBytes('new'))).ToLowerInvariant()
+  $forwardsDriver = {
+    param([AllowNull()][string]$Record, [string[]]$Faults)
+    $ast = Get-WtScriptAst -Name 'install.ps1'
+    $top = @($ast.EndBlock.Statements)
+    $copy = @($top | Where-Object { $_ -is [Management.Automation.Language.ForEachStatementAst] -and $_.Condition.Extent.Text -ceq '$installs' })
+    $name = @($top | Where-Object { $_.Extent.Text -ceq '$forwardsRecord = Join-Path $agentspaceDir ''forwards-started''' })
+    $block = @($top | Where-Object { $_ -is [Management.Automation.Language.TryStatementAst] -and $_.Extent.Text.Contains('$forwardsTriggers') })
+    Assert-WtEqual "$($copy.Count) $($name.Count) $($block.Count)" '1 1 1' 'The parts of install.ps1'
+    Assert-Wt ($name[0].Extent.StartOffset -lt $copy[0].Extent.StartOffset -and $copy[0].Extent.StartOffset -lt $block[0].Extent.StartOffset) 'The script MUST be in place before its task is started'
+    $idle = $ast.Extent.Text.IndexOf('-TaskName ''agentspace-idle'' -Action', [StringComparison]::Ordinal)
+    $state = $ast.Extent.Text.IndexOf('$idleState = ', [StringComparison]::Ordinal)
+    Assert-Wt ($idle -gt 0 -and $idle -lt $block[0].Extent.StartOffset -and $block[0].Extent.StartOffset -lt $state) 'The task MUST be registered after the idle check''s, and before its line'
+    $text = @'
+param([string]$Fault)
+$ErrorActionPreference = 'Stop'
+Import-Module Microsoft.PowerShell.Management, Microsoft.PowerShell.Utility
+$PSModuleAutoLoadingPreference = 'None'
+$agentspaceDir = Split-Path -Parent $PSCommandPath
+$running = ($Fault -ne 'new host')
+$reads = 0
+$left = 99
+$taskPath = '\agentspace\'
+$principal = 'system'
+function Write-AgentspaceOut([string]$Text) { [Console]::Out.WriteLine($Text) }
+function Write-AgentspaceWarning([string]$Text) { [Console]::Out.WriteLine($Text) }
+function New-AgentspaceTaskAction([string]$Script) { $Script }
+function New-AgentspaceTaskSettings([int]$LimitMinutes, [hashtable]$More) { $LimitMinutes }
+function New-ScheduledTaskTrigger { 'trigger' }
+function New-AgentspaceIdleTriggers { 'idle trigger 1'; 'idle trigger 2' }
+function New-TimeSpan { 5 }
+function Out-Null { }
+function Start-Sleep { }
+function Get-FileHash { throw 'A cmdlet that a Windows PowerShell 5.1 session may lack' }
+function Get-StandInRecord { if ([IO.File]::Exists((Join-Path $agentspaceDir 'forwards-started'))) { 'a record' } else { 'no record' } }
+function Register-ScheduledTask { [Console]::Out.WriteLine('register'); if ($Fault -eq 'register') { throw "Not`r`n  allowed" } }
+function Stop-ScheduledTask { [Console]::Out.WriteLine('stop, ' + (Get-StandInRecord)); if ($Fault -ne 'stop') { $script:running = $false } }
+function Get-ScheduledTask {
+  if ($script:running -and $script:reads -gt 0) { $script:reads--; return New-Object PSObject -Property @{ State = 'Queued' } }
+  if ($script:running) { $script:left--; if ($script:left -lt 0) { $script:running = $false } }
+  New-Object PSObject -Property @{ State = $(if ($script:running) { 'Running' } else { 'Ready' }) }
+}
+function Start-ScheduledTask {
+  [Console]::Out.WriteLine('start, one runs: ' + $script:running + ', ' + (Get-StandInRecord))
+  if ($Fault -eq 'start') { throw 'Refused' }
+  $script:running = ($Fault -ne 'ends')
+  if ($Fault -eq 'slow') { $script:reads = 20 }
+  if ($Fault -eq 'too slow') { $script:reads = 21 }
+  if ($Fault -eq 'dies') { $script:left = 1 }
+}
+'@
+    $text += "`r`n" + $name[0].Extent.Text + "`r`n" + $block[0].Extent.Text + "`r`n[Console]::Out.WriteLine('went on')`r`n"
+    $childEnv = Get-ConformanceChildEnvironment -ConformanceHome $testHome -Override @{}
+    foreach ($shell in $winPowerShell, $script:WtPwsh) {
+      $dir = New-WtCase -TestHome $testHome
+      $driver = Join-Path $dir 'driver.ps1'
+      $kept = Join-Path $dir 'forwards-started'
+      Write-WtText -TestHome $testHome -Path $driver -Text $text
+      Write-WtText -TestHome $testHome -Path (Join-Path $dir 'agentspace-forwards.ps1') -Text 'new'
+      if ($Record) { Write-WtText -TestHome $testHome -Path $kept -Text $Record }
+      $did = foreach ($fault in $Faults) {
+        $r = Start-ConformanceProcess -FilePath $shell -Arguments @('-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', $driver, $fault) -ChildEnvironment $childEnv -TimeoutSeconds 60 -WorkingDirectory $testHome.UserProfile
+        "$($r.ExitCode)|" + (@(Get-WtLines -Text $r.Stdout) -join '|') + '|' + $r.Stderr.Trim()
+        $holds = if ([IO.File]::Exists($kept)) { [IO.File]::ReadAllText($kept) } else { 'none' }
+        if ($holds -ceq "$forwardsHash`n") { 'new' } else { $holds.TrimEnd() }
+      }
+      $did -join ' '
+    }
+  }
+  $forwardsLine = 'Installed: agentspace-forwards ends a dead session that holds the board''s ports (task Running)'
+  $forwardsWarning = { param([string]$Why) "install.ps1: warning: agentspace-forwards was not started: $Why; a dead session may hold the board's ports, the host is usable, and the next sync tries again" }
+  $forwardsRestart = "0|register|stop, no record|start, one runs: False, no record|$forwardsLine|went on| new"
+  Test-WtCase 'Forwards (run) (plant fw11-stop-always): An install whose script is the one last started leaves the one that runs running' {
+    foreach ($got in (& $forwardsDriver "$forwardsHash`n" 'none')) { Assert-WtEqual $got "0|register|start, one runs: True, a record|$forwardsLine|went on| new" 'What the install did' }
+  }
+  Test-WtCase 'Forwards (run) (no plant: the case above has it): An install with no record, or whose record is of another script, stops the one that runs, waits for its end, starts it and records it' {
+    foreach ($record in '', "$('0' * 64)`n", $forwardsHash) { foreach ($got in (& $forwardsDriver $record 'none')) { Assert-WtEqual $got $forwardsRestart 'What the install did' } }
+    # Up to 10 seconds are given to a task that is started and does not run yet.
+    foreach ($got in (& $forwardsDriver '' 'slow')) { Assert-WtEqual $got $forwardsRestart 'What an install did whose task was slow to run' }
+  }
+  Test-WtCase 'Forwards (run) (no plant: it is the control): An install on a host where none runs stops nothing, starts it and records it' {
+    foreach ($got in (& $forwardsDriver '' 'new host')) { Assert-WtEqual $got "0|register|start, one runs: False, no record|$forwardsLine|went on| new" 'What the install did' }
+  }
+  Test-WtCase 'Forwards (run) (no plant: which files are compared): The record goes before the script is replaced by another, and stays when the script is the same' {
+    $ast = Get-WtScriptAst -Name 'install.ps1'
+    $top = @($ast.EndBlock.Statements)
+    $at = @(0..($top.Count - 1) | Where-Object { $top[$_].Extent.Text.StartsWith('$forwardsPair = ') })
+    Assert-WtEqual $at.Count 1 'Statements that read the two scripts'
+    Assert-Wt ($top[$at[0] + 2].Extent.Text.StartsWith('foreach ($entry in $installs)')) 'The record MUST go just before the copy'
+    $text = "`$ErrorActionPreference = 'Stop'`r`n`$agentspaceDir = Join-Path `$PSScriptRoot 'installed'`r`n" + ((-1..1 | ForEach-Object { $top[$at[0] + $_].Extent.Text }) -join "`r`n") + "`r`n[Console]::Out.WriteLine([IO.File]::Exists(`$forwardsRecord))`r`n"
+    $childEnv = Get-ConformanceChildEnvironment -ConformanceHome $testHome -Override @{}
+    foreach ($shell in $winPowerShell, $script:WtPwsh) {
+      foreach ($pair in @(@('the same', 'a', 'a', 'True'), @('another', 'a', 'b', 'False'), @('one in place of none', '', 'b', 'False'))) {
+        $dir = New-WtCase -TestHome $testHome
+        $driver = Join-Path $dir 'driver.ps1'
+        $installed = Join-Path $dir 'installed'
+        [void][IO.Directory]::CreateDirectory($installed)
+        Write-WtText -TestHome $testHome -Path $driver -Text $text
+        Write-WtText -TestHome $testHome -Path (Join-Path $installed 'forwards-started') -Text 'x'
+        if ($pair[1]) { Write-WtText -TestHome $testHome -Path (Join-Path $installed 'agentspace-forwards.ps1') -Text $pair[1] }
+        Write-WtText -TestHome $testHome -Path (Join-Path $dir 'agentspace-forwards.ps1') -Text $pair[2]
+        $r = Start-ConformanceProcess -FilePath $shell -Arguments @('-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', $driver) -ChildEnvironment $childEnv -TimeoutSeconds 60 -WorkingDirectory $testHome.UserProfile
+        Assert-WtEqual "$($r.ExitCode)|$($r.Stdout.Trim())|$($r.Stderr.Trim())" "0|$($pair[3])|" "Whether the record is there after $($pair[0])"
+      }
+    }
+  }
+  Test-WtCase 'Forwards (run) (no plant: the record''s order): After an install whose stop, or whose start, failed, the next one stops the one that runs and starts it' {
+    foreach ($fault in @(
+        @('stop', ('0|register|stop, no record|' + (& $forwardsWarning 'The one that runs did not stop within 30 seconds') + '|went on| none')),
+        @('start', ('0|register|stop, no record|start, one runs: False, no record|' + (& $forwardsWarning 'Refused') + '|went on| none')))) {
+      foreach ($got in (& $forwardsDriver "$('0' * 64)`n" @($fault[0], 'none'))) { Assert-WtEqual $got "$($fault[1]) $forwardsRestart" 'What the two installs did' }
+    }
+  }
+  Test-WtCase 'Forwards (run) (no plant: it is said and nothing stops): A failure is the one warning line, with nothing on stderr of PowerShell''s own, no record is written, and the install goes on' {
+    foreach ($got in (& $forwardsDriver "$('0' * 64)`n" 'register')) { Assert-WtEqual $got ('0|register|' + (& $forwardsWarning 'Not allowed') + "|went on| $('0' * 64)") 'A registration that fails' }
+    foreach ($fault in @(@('ends', 'Ready'), @('too slow', 'Queued'))) {
+      foreach ($got in (& $forwardsDriver '' $fault[0])) { Assert-WtEqual $got ('0|register|stop, no record|start, one runs: False, no record|' + (& $forwardsWarning "Its task reads $($fault[1]), not Running, 10 seconds after its start") + '|went on| none') 'A task that does not run' }
+    }
+    foreach ($got in (& $forwardsDriver '' 'dies')) { Assert-WtEqual $got ('0|register|stop, no record|start, one runs: False, no record|' + (& $forwardsWarning 'Its task reads Ready 5 seconds after it ran; its log, forwards.log, may say why') + '|went on| none') 'A task that runs for a moment and ends' }
+  }
+  Test-WtCase 'Forwards (text) (no plant: neither names the other): The program is no proof of life: the idle check reads nothing of it, and it names no proof file' {
+    $idle = Read-WtScriptCode 'agentspace-idle-check.ps1'
+    foreach ($never in 'forwards', '8811', '53147', 'OpenSSH/Operational') { Assert-Wt ($idle.IndexOf($never, [StringComparison]::OrdinalIgnoreCase) -lt 0) ("agentspace-idle-check.ps1 MUST NOT name {0}" -f $never) }
+    $program = Read-WtScriptCode 'agentspace-forwards.ps1'
+    foreach ($never in 'alive', 'last-active', 'agentspace-touch', '.claude') { Assert-Wt ($program.IndexOf($never, [StringComparison]::OrdinalIgnoreCase) -lt 0) ("agentspace-forwards.ps1 MUST NOT name {0}" -f $never) }
   }
   Test-WtCase 'Policy (text): The install sets Windows Update''s NoAutoUpdate and NoAutoRebootWithLoggedOnUsers to 1 under the AU policy key' {
     $t = Read-WtScriptCode 'install.ps1'
@@ -1237,7 +1390,7 @@ try {
     $text = (Read-WtScriptText 'install.ps1')
     $ssh = $text.IndexOf('Install-AgentspaceSshdConfig $hostSshdConfig', [StringComparison]::Ordinal)
     $at = $call.Extent.StartOffset
-    $patch = $text.IndexOf('Start-ScheduledTask', [StringComparison]::Ordinal)
+    $patch = $text.IndexOf('Start-ScheduledTask -TaskPath $taskPath -TaskName ''agentspace-patch''', [StringComparison]::Ordinal)
     Assert-Wt ($ssh -ge 0 -and $ssh -lt $at -and $patch -gt $at) ('The step MUST come after the SSH step and before the patch run is started: SSH step at {0}, the step at {1}, the patch run at {2}' -f $ssh, $at, $patch)
   }
   # D121's amended download, from the parse tree (Get-WtCwDownloadProblems): the base call 5.1 makes, the key PowerShell 7

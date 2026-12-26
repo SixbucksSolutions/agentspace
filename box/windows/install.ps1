@@ -21,8 +21,11 @@
 #   6. Puts the tool folders on the machine PATH.
 #   7. Applies DefaultShell's rule.
 #   8. Stamps the proof of life's file, since a sync is somebody's work, and registers the scheduled tasks,
-#      the idle check's with a trigger that starts it a minute later. Then it has gh and git use the project's GitHub token, which the
-#      token push keeps in gh's own sign-in file, hosts.yml, in agent's .config\agentspace\gh (D206 K;
+#      the idle check's with a trigger that starts it a minute later. It starts agentspace-forwards.ps1, the
+#      program that ends a dead session that holds the board's ports (D206 W6; #0557), after stopping one that
+#      runs an earlier script; its failure is one warning line. Then it has gh and git use the project's GitHub
+#      token, which the token push keeps in gh's own sign-in file, hosts.yml, in agent's
+#      .config\agentspace\gh (D206 K;
 #      #0551): it makes that folder with its own access rules and has the machine variable GH_CONFIG_DIR
 #      name it, and, once Git and gh are there, has Git's system configuration ask gh for github.com's
 #      credentials. It never reads, prints or writes hosts.yml. A failure of either is one warning line.
@@ -833,6 +836,7 @@ $installs = @(
     @('agentspace-boot.ps1', $agentspaceDir),
     @('agentspace-dcv.ps1', $agentspaceDir),
     @('agentspace-disk.ps1', $agentspaceDir),
+    @('agentspace-forwards.ps1', $agentspaceDir),
     @('agentspace-patch.ps1', $agentspaceDir),
     @('agentspace-patch-check.ps1', $agentspaceDir),
     @('agentspace-idle-check.ps1', $agentspaceDir),
@@ -848,6 +852,11 @@ $installs = @(
     @('agentspace-tailscale.ps1', $agentspaceDir),
     @('idle.conf', $agentspaceDir)
 )
+# The record of the agentspace-forwards.ps1 last started (step 8) goes before that script is replaced by another, so an
+# install that stops half way cannot leave a record of one script beside a loop that a trigger started with the other.
+$forwardsRecord = Join-Path $agentspaceDir 'forwards-started'
+$forwardsPair = @(foreach ($folder in $agentspaceDir, $PSScriptRoot) { $file = Join-Path $folder 'agentspace-forwards.ps1'; if ([IO.File]::Exists($file)) { [Convert]::ToBase64String([IO.File]::ReadAllBytes($file)) } })
+if ($forwardsPair.Count -ne 2 -or $forwardsPair[0] -cne $forwardsPair[1]) { [IO.File]::Delete($forwardsRecord) }
 foreach ($entry in $installs) {
     $source = Join-Path $PSScriptRoot $entry[0]
     $destination = Join-Path $entry[1] $entry[0]
@@ -920,8 +929,8 @@ function New-AgentspaceTaskAction([string]$Script) {
     $argument = '-NoProfile -NonInteractive -ExecutionPolicy Bypass -File ' + (ConvertTo-AgentspaceArgument (Join-Path $agentspaceDir $Script))
     return New-ScheduledTaskAction -Execute $pwsh7Path -Argument $argument
 }
-function New-AgentspaceTaskSettings([int]$LimitMinutes) {
-    return New-ScheduledTaskSettingsSet -MultipleInstances IgnoreNew -ExecutionTimeLimit (New-TimeSpan -Minutes $LimitMinutes) -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries
+function New-AgentspaceTaskSettings([int]$LimitMinutes, [hashtable]$More = @{}) {
+    return New-ScheduledTaskSettingsSet -MultipleInstances IgnoreNew -ExecutionTimeLimit (New-TimeSpan -Minutes $LimitMinutes) -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries @More
 }
 $bootTrigger = New-ScheduledTaskTrigger -AtStartup
 # A sync is somebody's work, so it is proof of life (#0553). It is stamped before the idle task is registered,
@@ -931,6 +940,41 @@ $bootTrigger = New-ScheduledTaskTrigger -AtStartup
 Register-ScheduledTask -TaskPath $taskPath -TaskName 'agentspace-boot' -Action (New-AgentspaceTaskAction 'agentspace-boot.ps1') -Trigger $bootTrigger -Principal $principal -Settings (New-AgentspaceTaskSettings 10) -Force | Out-Null
 Register-ScheduledTask -TaskPath $taskPath -TaskName 'agentspace-patch' -Action (New-AgentspaceTaskAction 'agentspace-patch.ps1') -Principal $principal -Settings (New-AgentspaceTaskSettings 20) -Force | Out-Null
 Register-ScheduledTask -TaskPath $taskPath -TaskName 'agentspace-idle' -Action (New-AgentspaceTaskAction 'agentspace-idle-check.ps1') -Trigger (New-AgentspaceIdleTriggers) -Principal $principal -Settings (New-AgentspaceTaskSettings 4) -Force | Out-Null
+# The loop that ends a dead session that holds the board's ports (D206 W6; #0557). A limit of 0 minutes is no limit
+# (PT0S), and priority 4 is an ordinary program's, without which a busy processor holds its looks up. The idle
+# check's two triggers start it again within 5 minutes of an end, on the boot it is registered in too. It is stopped only when its script differs from the one last started, since a
+# stop forgets every silence it has counted, and its end is waited for, since a start is ignored while one runs. The script
+# last started is known by its SHA-256 in forwards-started. That record is removed before a stop and written only once the
+# task runs, so an install that stopped half way is mended by the next.
+try {
+    $forwardsTriggers = @(New-ScheduledTaskTrigger -AtStartup) + @(New-AgentspaceIdleTriggers)
+    Register-ScheduledTask -TaskPath $taskPath -TaskName 'agentspace-forwards' -ErrorAction Stop -Action (New-AgentspaceTaskAction 'agentspace-forwards.ps1') -Trigger $forwardsTriggers -Principal $principal -Settings (New-AgentspaceTaskSettings 0 @{ Priority = 4 }) -Force | Out-Null
+    $forwardsHash = [System.Security.Cryptography.SHA256]::Create().ComputeHash([IO.File]::ReadAllBytes((Join-Path $agentspaceDir 'agentspace-forwards.ps1')))
+    $forwardsNow = [BitConverter]::ToString($forwardsHash).Replace('-', '').ToLowerInvariant() + "`n"
+    $forwardsStarted = ''
+    if ([IO.File]::Exists($forwardsRecord)) { $forwardsStarted = [IO.File]::ReadAllText($forwardsRecord) }
+    if ($forwardsStarted -cne $forwardsNow) {
+        [IO.File]::Delete($forwardsRecord)
+        if ([string](Get-ScheduledTask -TaskPath $taskPath -TaskName 'agentspace-forwards' -ErrorAction Stop).State -eq 'Running') { Stop-ScheduledTask -TaskPath $taskPath -TaskName 'agentspace-forwards' -ErrorAction Stop }
+        for ($i = 0; $i -lt 60 -and [string](Get-ScheduledTask -TaskPath $taskPath -TaskName 'agentspace-forwards' -ErrorAction Stop).State -eq 'Running'; $i++) { Start-Sleep -Milliseconds 500 }
+        if ([string](Get-ScheduledTask -TaskPath $taskPath -TaskName 'agentspace-forwards' -ErrorAction Stop).State -eq 'Running') { throw 'The one that runs did not stop within 30 seconds' }
+    }
+    Start-ScheduledTask -TaskPath $taskPath -TaskName 'agentspace-forwards' -ErrorAction Stop
+    for ($i = 0; $i -le 20; $i++) {
+        $forwardsState = [string](Get-ScheduledTask -TaskPath $taskPath -TaskName 'agentspace-forwards' -ErrorAction Stop).State
+        if ($forwardsState -eq 'Running') { break }
+        if ($i -lt 20) { Start-Sleep -Milliseconds 500 }
+    }
+    if ($forwardsState -ne 'Running') { throw ('Its task reads ' + $forwardsState + ', not Running, 10 seconds after its start') }
+    # One that cannot be set up runs for a moment before it ends.
+    Start-Sleep -Seconds 5
+    $forwardsState = [string](Get-ScheduledTask -TaskPath $taskPath -TaskName 'agentspace-forwards' -ErrorAction Stop).State
+    if ($forwardsState -ne 'Running') { throw ('Its task reads ' + $forwardsState + ' 5 seconds after it ran; its log, forwards.log, may say why') }
+    [IO.File]::WriteAllText($forwardsRecord, $forwardsNow)
+    Write-AgentspaceOut ('Installed: agentspace-forwards ends a dead session that holds the board''s ports (task ' + $forwardsState + ')')
+} catch {
+    Write-AgentspaceWarning ('install.ps1: warning: agentspace-forwards was not started: ' + ($_.Exception.Message -replace '\s+', ' ') + '; a dead session may hold the board''s ports, the host is usable, and the next sync tries again')
+}
 $idleState = [string](Get-ScheduledTask -TaskPath $taskPath -TaskName 'agentspace-idle').State
 $patchState = [string](Get-ScheduledTask -TaskPath $taskPath -TaskName 'agentspace-patch').State
 Write-AgentspaceOut ('Installed: idle check (task ' + $idleState + '), patch at boot (task ' + $patchState + ')')
