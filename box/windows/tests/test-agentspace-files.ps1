@@ -794,7 +794,7 @@ try {
 
   # --- The file set -----------------------------------------------------------------------------------------------
   Test-WtCase 'Files [W-LIST]: box/windows holds exactly the files operator.md lists and the tests folder' {
-    $want = @('agentspace-boot.ps1', 'agentspace-idle-check.ps1', 'agentspace-patch-check.ps1', 'agentspace-patch.ps1', 'agentspace-tools.ps1', 'agentspace-touch', 'agentspace-touch.ps1', 'bootstrap.ps1', 'cloudwatch-agent.json', 'idle.conf', 'install.ps1', 'localswim', 'localswim.ps1', 'sshd_config.agentspace')
+    $want = @('agentspace-boot.ps1', 'agentspace-gpu.ps1', 'agentspace-idle-check.ps1', 'agentspace-patch-check.ps1', 'agentspace-patch.ps1', 'agentspace-tools.ps1', 'agentspace-touch', 'agentspace-touch.ps1', 'bootstrap.ps1', 'cloudwatch-agent.json', 'idle.conf', 'install.ps1', 'localswim', 'localswim.ps1', 'sshd_config.agentspace')
     $got = @(Get-ChildItem -LiteralPath $resolvedDir -File -Force -Name | Sort-Object)
     $wantSorted = @($want | Sort-Object)
     Assert-WtEqual ($got -join ',') ($wantSorted -join ',') 'The files of box/windows'
@@ -879,7 +879,7 @@ try {
       Assert-Wt ($code -notmatch '-AsArray\b|-SchemaFile\b|-ErrorAction\s+Break') 'A PowerShell 7 parameter'
     }
   }
-  foreach ($name in @('agentspace-boot.ps1', 'agentspace-patch.ps1', 'agentspace-patch-check.ps1', 'agentspace-idle-check.ps1', 'agentspace-tools.ps1', 'agentspace-touch.ps1', 'bootstrap.ps1', 'install.ps1', 'localswim.ps1')) {
+  foreach ($name in @('agentspace-boot.ps1', 'agentspace-gpu.ps1', 'agentspace-patch.ps1', 'agentspace-patch-check.ps1', 'agentspace-idle-check.ps1', 'agentspace-tools.ps1', 'agentspace-touch.ps1', 'bootstrap.ps1', 'install.ps1', 'localswim.ps1')) {
     $nameCopy = $name
     Test-WtCase "Parse: $nameCopy parses under PowerShell 7 with no error" {
       $p = Join-Path $resolvedDir $nameCopy

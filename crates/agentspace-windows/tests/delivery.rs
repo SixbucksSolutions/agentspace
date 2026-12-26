@@ -167,6 +167,7 @@ fn sync_carries_the_host_agents_files_of_the_spec() {
         "agentspace-patch-check.ps1",
         "agentspace-idle-check.ps1",
         "agentspace-tools.ps1",
+        "agentspace-gpu.ps1",
         "localswim.ps1",
         "localswim",
         "agentspace-touch",

@@ -10133,6 +10133,7 @@ PowerShell 7 alone; those two, and the first step of `install.ps1`, run under Wi
 | `agentspace-patch-check.ps1` | `C:\ProgramData\agentspace\agentspace-patch-check.ps1` | By Run Command, as SYSTEM, for `up`'s and `sync`'s patch check | Prints one word: `patched`, `failed`, `pending` or `unknown` (N6) |
 | `agentspace-idle-check.ps1` | `C:\ProgramData\agentspace\agentspace-idle-check.ps1` | Every 5 minutes, by its task, as SYSTEM | The proof stop, D57's horizon stop and D78's sessions ([The idle check on a Windows host](#the-idle-check-on-a-windows-host)) |
 | `agentspace-tools.ps1` | `C:\ProgramData\agentspace\agentspace-tools.ps1` | By the patch run, as SYSTEM | Moves the tools forward, best effort ([The tools](#the-tools)) |
+| `agentspace-gpu.ps1` (E1.15-T01-S04) | `C:\ProgramData\agentspace\agentspace-gpu.ps1` | By a GPU host's full run, as SYSTEM | Checks NVIDIA's driver, or installs the pinned one ([The NVIDIA driver on a GPU host](#the-nvidia-driver-on-a-gpu-host)) |
 | `localswim.ps1` | `C:\ProgramData\agentspace\bin\localswim.ps1` | By an agent, as `agent`, from PowerShell | The board's wrapper (D96) ([The board's wrapper](#the-boards-wrapper)) |
 | `localswim` | `C:\ProgramData\agentspace\bin\localswim` | By an agent, as `agent`, from Git Bash | A bash script that runs `localswim.ps1` (N13) |
 | `agentspace-touch.ps1` | `C:\ProgramData\agentspace\bin\agentspace-touch.ps1` | By an agent, as `agent`, from PowerShell, or by a script | Stamps the proof of life, alone or around a command ([The proof of life](#the-proof-of-life)); runs under Windows PowerShell 5.1 and PowerShell 7 alike |
@@ -10140,7 +10141,7 @@ PowerShell 7 alone; those two, and the first step of `install.ps1`, run under Wi
 | `sshd_config.agentspace` | Its lines, at the top of `C:\ProgramData\ssh\sshd_config` | Read by the install and copied by the template | The agentspace lines of sshd's settings (D7, D96) |
 | `idle.conf` | `C:\ProgramData\agentspace\idle.conf` | Read by the idle check | The horizon's grace, as Linux's, alone: `HORIZON_GRACE_MINUTES=15` (N14; D156 T8 removed `IDLE_MINUTES` and `BUSY_CPU_SECONDS`) |
 | `cloudwatch-agent.json` | Applied from the staging folder by the agent's ctl, then copied to `C:\ProgramData\agentspace\cloudwatch-agent.json` as the record | By the install's step 10 | The CloudWatch agent's config: `Memory % Committed Bytes In Use` and `C:`'s `LogicalDisk % Free Space` to `CWAgent` every 60 seconds (D120; [Which CloudWatch agent a host gets](#which-cloudwatch-agent-a-host-gets)), its bytes that section's block |
-| `tests\test-agentspace-idle-check.ps1`, `tests\test-agentspace-install.ps1`, `tests\test-agentspace-patch.ps1`, `tests\test-agentspace-boot.ps1`, `tests\test-agentspace-patch-check.ps1` (the last two architect, 2026-11-26, for v0.12-T02, pin P17), `tests\test-agentspace-touch.ps1` (E1.05-T01-S02) | Not installed | On the laptop, under PowerShell 7, in a conformance-harness home (D96) | [The tests' seams](#the-tests-seams) |
+| `tests\test-agentspace-idle-check.ps1`, `tests\test-agentspace-install.ps1`, `tests\test-agentspace-patch.ps1`, `tests\test-agentspace-boot.ps1`, `tests\test-agentspace-patch-check.ps1` (the last two architect, 2026-11-26, for v0.12-T02, pin P17), `tests\test-agentspace-touch.ps1` (E1.05-T01-S02), `tests\test-agentspace-gpu.ps1` (E1.15-T01-S04) | Not installed | On the laptop, under PowerShell 7, in a conformance-harness home (D96) | [The tests' seams](#the-tests-seams) |
 
 **Three files are added to the dev lead's draft list, each with its reason** (N6, N13, N14):
 `agentspace-patch-check.ps1`, since an answer needs a branch, which a file on the host holds and
@@ -10158,7 +10159,8 @@ install writes `sshd_config`'s lines with its own.
 | `C:\ProgramData\agentspace\last-active` | The idle check | This boot's start, the first check's time (D156 T8); the `busy` file of earlier releases is no longer written, and the boot task still removes one left |
 | `C:\ProgramData\agentspace\alive` (empty; `BUILTIN\Users` may write it) | The install, then the boot task and every `agentspace-touch` | The proof file (D153 F12) ([The proof of life](#the-proof-of-life)) |
 | `C:\ProgramData\agentspace\last-patch-reboot` | The patch run | Keeps the patch run from restarting more than once per 15 minutes; kept across boots |
-| `C:\ProgramData\agentspace\first-boot.log`, `boot.log`, `patch.log`, `idle.log` | The first boot, the boot task, the patch run, the idle check | Each one's lines, with the time in UTC (N18) |
+| `C:\ProgramData\agentspace\gpu-restart`, `gpu-install.lock`, and `gpu-work` while an install runs (E1.15-T01-S04) | The GPU install | A restart is still needed, as Unix seconds; the file a running install has open; the driver's package and what it unpacks to ([The NVIDIA driver on a GPU host](#the-nvidia-driver-on-a-gpu-host)) |
+| `C:\ProgramData\agentspace\first-boot.log`, `boot.log`, `patch.log`, `idle.log`, `gpu.log` | The first boot, the boot task, the patch run, the idle check, the GPU install | Each one's lines, with the time in UTC (N18) |
 | `C:\ProgramData\agentspace\localswim\localswim.exe` | `sync`, built on the laptop | The real localswim CLI for `windows/amd64` |
 | `C:\ProgramData\ssh\agentspace_ca.pub` | The first boot, then `sync` | The CA sshd trusts for user certificates |
 | `C:\ProgramData\ssh\administrators_authorized_keys` | The first boot | The user's own key, for the CA's recovery |
@@ -10484,6 +10486,161 @@ host** (architect, 2026-11-28, for v0.12-T05):
 - **A moved pin is not shown working until a new host's first provisioning run reaches `ready`**
   with it, on the installed build that carries it (D103's rule for D100's `windows/amd64` check).
 
+### The NVIDIA driver on a GPU host
+
+**`agentspace-gpu.ps1` puts NVIDIA's driver on a Windows GPU host and shows that it works**
+(E1.15-T01-S04, #0547; D206 N1, N2, N4, N5). A full run of a GPU host starts it as SYSTEM, under
+PowerShell 7 named by its full path. It takes exactly one of `-Check` and `-Install`, and at most
+one `-Gpu`, `l4` or `l40s`, read trimmed and in any case, which names the model the lease asks for.
+Any other arguments are one line on stderr and exit 2, with nothing done.
+
+| Form | Exit | Last line of stdout |
+|---|---|---|
+| `-Check` | 0 | `GPU check: passed; <what works>` |
+| `-Check` | 10 | `GPU check: failed; <why>` |
+| `-Install` | 0 | `GPU install: done; <what works>` |
+| `-Install` | 3010 | `GPU install: restart needed; <why>` |
+| `-Install` | 1 | `GPU install: failed; <why>` |
+
+- **The last line of stdout is always the answer**, and a caller MUST decide by the exit code, never
+  by the words.
+- **It never restarts the host.** 3010 asks its caller to, and until the host has restarted `-Check`
+  exits 10 with `GPU check: failed; a restart is still needed, which an install in this boot asked for`,
+  whatever `nvidia-smi` says.
+- **The script MUST NOT be a Run Command's own command.** SSM takes an exit of 3010 from it as an order to
+  restart the host and run the command again. It MUST be run as a child, whose exit code the command prints.
+- **`-Check` changes nothing**: it makes no folder, writes no log line and leaves every file as it was.
+  `-Install` is safe to run twice, and safe to start while another runs (below).
+- **`-Check` ends within 60 seconds.** Its waits are at most 16 seconds for Windows' own answers, about
+  the devices and this boot's start together, 3 for the search for a program that runs from `gpu-work`, 30
+  for `nvidia-smi`, and 5 for a stopped `nvidia-smi` to end: 54 in all, and PowerShell's own start. It asks
+  in that order: no NVIDIA device, then a restart still to come, then an install still running, then
+  `nvidia-smi`. A search that is not done in its 3 seconds is exit 10, and says so.
+- **Neither form passes while an install runs.** `-Check` exits 10 with `GPU check: failed; an install is
+  still running on this host`, whatever the driver would answer, while another process has
+  `gpu-install.lock` open or a program whose own file is in `gpu-work` runs. It opens the lock file only when
+  it is there, to read and sharing it with everyone, and closes it at once.
+- **"Works" means shown** (N4): `C:\Windows\System32\nvidia-smi.exe -q -x` exits 0 within 30 seconds
+  and lists the asked model by its **whole** name, `NVIDIA L4` for `l4` and `NVIDIA L40S` for `l40s`,
+  or any GPU when none was asked, and that same GPU's license reads `Licensed`, with its case, so
+  `Unlicensed`, an empty license and one not given all fail. An L40S MUST NOT pass for an L4. The answer's
+  DOCTYPE MUST NOT be fetched. The line then reads, for example, `GPU check: passed; NVIDIA L4, driver
+  621.40, licensed as NVIDIA RTX Virtual Workstation`.
+- **The licensed product MUST be `NVIDIA RTX Virtual Workstation`, whole and with its case** (N4), the one
+  the driver was chosen for. A GPU licensed as any other product, or as none, does not work: `-Check` exits
+  10, and `-Install` waits for it as it waits for a license that is not ready. Of two GPUs of the asked
+  model, one that passes is enough.
+- **A driver at another version than the pin passes**, since it works, and `-Install` leaves it. The
+  line then names both: `driver 610.00 (the pin is 621.40)`.
+- **A host with no NVIDIA device is skipped in one line** (N5), with exit 0 from both forms. **With
+  `-Gpu` it fails instead**, 10 from `-Check` and 1 from `-Install`, as another model does, so no GPU
+  lease becomes `ready` on such a host. A device counts only while Windows has it present, by a PNP
+  device ID that starts `PCI\VEN_10DE`: the driver stays on the disk when a plain lease takes the GPU
+  off.
+- **Each failure has its own words**: a restart is still needed; an install is still running; the driver is not installed; `nvidia-smi`
+  could not be run, with Windows' reason, for a damaged file; `nvidia-smi` exited with a number, gave no
+  answer in 30 seconds, or gave one that could not be read; it lists no GPU, or another model than the
+  asked one, which the line names; the license reads as something else, which the line gives; or the GPU
+  is licensed as another product, which the line names, or `as nothing` when none is given: `GPU check:
+  failed; the NVIDIA L4 is licensed as NVIDIA Virtual Applications, not NVIDIA RTX Virtual Workstation`.
+- **A damaged program raises no dialog that waits for a click**: before it starts any program, the script
+  adds `0x8001` to its own error mode, which `nvidia-smi` and `tar` inherit. The setup is started through
+  the shell and may not inherit it. When the mode cannot be set, that is one warning line on stderr and
+  changes no answer.
+
+**The pin.** One version for every host (N1). It is AWS's GRID driver, which carries the workstation
+license that graphics need; installing it accepts NVIDIA's license for AWS's customers. Each host
+fetches the file from AWS's bucket, `<Base>/<Release>/<File>`, and no copy is kept in the repository.
+
+| Part | Value |
+|---|---|
+| Version | `621.40` |
+| Release | `grid-21.1` |
+| File | `621.40_grid_win10_win11_server2022_server2025_dch_64bit_international_aws_swl.exe` |
+| SHA-256 | `252713255e3e46fbe2039d8d95c2fff9f724b1186084cd89a94875b24cdbd302` |
+| Size | 815,191,976 bytes |
+| Base | `https://ec2-windows-nvidia-drivers.s3.amazonaws.com` |
+
+- **The path MUST be a release's own and MUST NOT be `latest/`**, whose file changes under the pin.
+- **The driver moves only by a change to this table and to the script's constants, together, in one
+  commit.** `box/windows/tests/test-agentspace-gpu.ps1` fails when the two differ, and MUST be run with
+  the change. **A moved pin is not shown working until a real GPU host has passed both forms with it.**
+- **The file's Authenticode signer is not checked: the SHA-256 is the pin**, and it MUST match before
+  anything opens the file.
+
+**One install at a time.** `-Install` holds `C:\ProgramData\agentspace\gpu-install.lock` open, shared with
+nobody, until its process ends. A second one meanwhile tries for about 3 seconds, since a `-Check` can have
+the file open for a moment, and is then exit 1, `another install is running on this
+host, so this one did nothing`, and deletes nothing of the first's. The file stays when an install ends or
+is killed, and blocks nothing: only a process that has it open does.
+
+**What an earlier install left goes first.** With the lock held, `-Install` removes a `gpu-work` folder
+that is still there, whatever its answer then is. **It MUST NOT delete anything of it while a program whose
+own file is in it runs**, since an installer can outlive the script that started it. It waits about 30
+seconds for such a program, or for a file that is held. When the folder is then still there, it says so in
+a warning on stderr and in `gpu.log`, and what follows depends on why:
+- **A program still runs from it: exit 1**, `an earlier install's setup is still running`, naming the
+  program, with nothing downloaded or started, whatever the driver answers and even with a restart still to
+  come, which would stop that setup half way. Only a host with no NVIDIA device is answered before it.
+- **Something else holds it:** a host with no NVIDIA device, a restart still to come and a driver that works
+  are answered as ever, and an install that has to download is exit 1.
+
+**What `-Install` then does**, in this order, one line per step to `C:\ProgramData\agentspace\gpu.log`:
+
+1. **A host with no NVIDIA device is answered**, as above, and then a program that still runs from
+   `gpu-work`.
+2. **A restart that is still to come is answered 3010 again** (N2), with nothing downloaded or started:
+   `C:\ProgramData\agentspace\gpu-restart` was last written at or after this boot's start. Every answer
+   of 3010 writes that file, when it can be written, the time as Unix seconds and LF. When it cannot, a
+   warning on stderr and in `gpu.log` says so, and neither `-Check` nor the next `-Install` then knows of the
+   restart. One from before this boot is removed and counts for nothing.
+3. **The check is made, and a pass is exit 0 with `nothing was changed` and no download.** One failed answer
+   MUST NOT install over a working driver: when the license is not ready or is another product's, or
+   `nvidia-smi` lists no GPU, gives no answer, exits with a number or cannot be read, it is asked again
+   first, every 3 seconds, until 60 seconds have gone by and at least twice. A driver that is not installed
+   is not asked again. The last ask can start just after the 60 seconds and take its own limit, so the wait
+   is at most about 100 seconds. **When `nvidia-smi` lists another model
+   than the asked one, licensed as the workstation, and the driver is already the pinned version, it is
+   exit 1 here with no download**, since the same driver again changes nothing. With another version of the
+   driver, or another license, it goes on.
+4. **The room is checked before any download: 8 GiB free on `C:`**, or exit 1 with the GiB it has and
+   the GiB it needs. The package is 0.8 GiB, unpacks to 2.9 GiB, and the driver takes about 3 GiB.
+5. **The package is downloaded** into `C:\ProgramData\agentspace\gpu-work`, in at most 3 tries, with the
+   limits of `install.ps1`'s CloudWatch step: 600 seconds to connect and 60 for a stall. Its SHA-256 is
+   checked before anything of it is unpacked, and a file with another is removed and is exit 1.
+6. **It is unpacked there with `C:\Windows\System32\tar.exe`**, and the package is deleted. Run
+   directly, the package unpacks 2.9 GiB into `C:\Windows\Temp` whatever `TEMP` says, and a run that
+   failed for want of room exited -522190748 (`0xE0E00064`). A failed unpack, one not done in 15
+   minutes, and a package with no setup program in it are each exit 1. What `tar` says on stderr goes to
+   `gpu.log` in one line, cut at 2,000 characters, and its first 200 characters into the answer of a failed unpack.
+7. **Its `setup.exe` runs with `-s -noreboot -noeula`**, with no window, and **is waited for with no
+   limit: a driver install MUST NOT be stopped half way.** A program that the setup leaves running is not
+   waited for, and cannot write to the script's stdout.
+8. **Its exit code is read.** 0 makes the check again, for as long as step 3 does, and asks again for a
+   driver that is not there yet too: a pass is exit 0, another
+   model than the asked one is exit 1, and anything else is 3010. **1 is 3010**: NVIDIA's convention is
+   that it means installed with a restart needed, which was not seen live. Any other is exit 1, with the
+   number in decimal and in hex.
+
+**An install removes its own `gpu-work` at its end too, whatever the outcome**, under the same rule and with
+the same warning when it cannot; the next `-Install` tries again. When it is a program that its own setup
+left running there, the answer stands, and `-Check` exits 10 until that program has ended. The script removes nothing outside
+`C:\ProgramData\agentspace`.
+
+**A restart that did not help is not remembered.** A full run restarts the host once, and when `-Check` still
+fails after it, the run fails with the reason `-Check` gives. Each later full run starts anew: its `-Install`
+runs the setup again, may answer 3010 again, and the host is then restarted once more.
+
+**Seen on a real host**, a `g6.xlarge` with Windows Server 2025, 2026-12-25:
+- **The script as first committed, run as SYSTEM on a host whose driver had been removed**, downloaded in
+  14 seconds and unpacked in 38, and the setup exited 0 after 67: 125 seconds in all, and no restart asked
+  for.
+- **The license read `NVIDIA Virtual Applications` first**, and `NVIDIA RTX Virtual Workstation` seconds
+  later.
+- **`-Check` took** about 2 seconds with the GPU busy, 13 when asked 28 seconds after a boot, 7 at 39
+  seconds, and 1 when warm.
+- **A setup that asks for a restart (3010) has not been seen on a real host.**
+
 ### The board's wrapper
 
 **`localswim.ps1` is the Windows `localswim`** (D12, D96), installed in `C:\ProgramData\agentspace\bin`,
@@ -10686,6 +10843,7 @@ keeper's test
 | `agentspace-boot.ps1` | `AGENTSPACE_IDLE_STATE`, `AGENTSPACE_PATCH_STATE` (pin P17; its markers, its log and its facts as named here, architect, 2026-11-26, for v0.12-T02, pin P18) | The state folders: `lease-horizon`, `last-active` and `busy` are removed from the first, and `patched` and `patch-failed` from the second, where `last-patch-reboot` is kept and `boot.log` is written. **In place of growing `C:` and of starting the patch task, it writes `partition-grown` and `patch-started` in the second folder**, each in `poweroff`'s form, **and in place of the proof file it stamps `alive` in the second folder** (D156 T9), and it exits 0 |
 | `agentspace-touch.ps1` | `AGENTSPACE_ALIVE_FILE`, `AGENTSPACE_TOUCH_SECONDS` (E1.05-T01-S02; for `box/windows/tests` alone, D63; each alone or both) | The proof file's path, and the seconds between stamps (300 unless 1 to 6 digits and not 0). Unset or empty, each is its default, and no task, script or file the install puts on a host sets either. The script has no account guard, since it stamps the file only and runs as whoever calls it |
 | `agentspace-patch-check.ps1` | `AGENTSPACE_PATCH_STATE`, `AGENTSPACE_PATCH_FACTS` (pin P17; its facts' members and values as named here, pin P18) | The state folder, which holds `patched` and `patch-failed`; and the patch task and this boot's start: a JSON file holding `boot`, this boot's start as Unix seconds, `task_state`, one of `running`, `queued`, `ready`, `disabled` and `missing`, the last for a task not registered, `task_last_run`, the task's last run's start as Unix seconds or `null`, and `task_last_result`, its last result as a number or `null`. A marker counts as written this boot when its last write is at or after `boot`. It prints its one word as on a host |
+| `agentspace-gpu.ps1` | `AGENTSPACE_GPU_STATE`, `AGENTSPACE_GPU_FACTS` (E1.15-T01-S04) | The state folder, which holds `gpu.log`, `gpu-restart`, `gpu-install.lock` and `gpu-work`; and the devices, the room, the programs and the download: a JSON file holding `boot`, this boot's start as Unix seconds, `devices`, an array of PNP device IDs, `free_bytes`, a count, `smi`, the path of `nvidia-smi`'s stand-in, or `null` for none, `package`, the path of the file the download gives, or `null` for a download that fails, `sha256`, 64 lower-case hex digits in place of the pin's, and `setup`, the setup program's file name in the package. **`C:\Windows\System32\tar.exe` runs for real**, on the test's own archive. The waits are others: 20 seconds for `nvidia-smi`, which its line then names, and for `-Check`'s search for a program that runs from `gpu-work`, 1 for the check to pass, still asked at least twice, a fifth of a second between asks and between tries to delete, and none between downloads. **It opens no address, and starts no program but `tar`, the stand-in and the setup program the test packed** |
 
 - **A seam set in part** makes the script write
   `<script>: <variables> are set together or not at all; nothing was done` on stderr, `<script>`
@@ -10695,7 +10853,8 @@ keeper's test
   nothing.
 - **With its seam unset, a script refuses to run as anyone but the account it runs as on a host**
   (architect, 2026-11-26, for v0.12-T03, pin P13): `agentspace-idle-check.ps1`,
-  `agentspace-patch.ps1` and `agentspace-boot.ps1` only as SYSTEM (`S-1-5-18`), and `install.ps1`
+  `agentspace-patch.ps1`, `agentspace-boot.ps1` and `agentspace-gpu.ps1` (E1.15-T01-S04) only as SYSTEM
+  (`S-1-5-18`), and `install.ps1`
   only as the machine's own `agent`, the whole account compared, `<machine name>\agent`, ignoring
   case, never any account named `agent` (pin P17). **`agentspace-tools.ps1`, which has no seam,
   refuses unless it runs as SYSTEM, always** (pin P17): the patch run is what starts it. Otherwise each writes
@@ -10811,6 +10970,7 @@ operator sends and how it reads the answers; only the live check shows a Windows
 | The horizon's command writing the digits then one LF, or the digits alone, never a CR, with `[IO.File]::WriteAllText` (pin P12) | Crate test of `agentspace-windows`, E0.12-T03-S06, which shows the bytes (pin P12); the file on a host, live, E0.12-T05-S02 |
 | The boot task removing this boot's state files and keeping `last-patch-reboot`, in place of growing `C:` and starting the patch task writing their markers, and its seam set in part refused (pin P17) | `box/windows` test, E0.12-T03-S07; the real grow and the task's start at a real boot, live, E0.12-T05-S02 |
 | The patch check's four answers from the task and this boot's markers, a marker from before the boot not counted, and its seam set in part refused (pin P17) | `box/windows` test, E0.12-T03-S07; the check run by Run Command on a host, live, E0.12-T05-S02 |
+| The GPU check and install: the asked model by its whole name, the license, the restart still to come, an install still running, the room, the hash, the unpack, the setup's exit codes, and the seam set in part refused | `box/windows` test, E1.15-T01-S04; the real driver on a GPU host, live, D207 L5 |
 | The push to a Windows host: the Windows zone ID sent unconverted, `AGENTSPACE_TIMEZONE` taking its place, a zone outside the pattern sent empty, the stamp over the ID | Conformance case, E0.12-T04-S02 |
 | `bootstrap` on a Windows host: its folder, its `scp` then its `ssh`, its failure on either | Conformance case, E0.12-T04-S02 |
 | The idle check's rules, D78's worker rules with `conhost.exe` passed over, the horizon's parse and its twins, a file older than the boot ignored, and a seam set in part refused | `box/windows` test, E0.12-T03-S07 |
