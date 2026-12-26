@@ -20,7 +20,8 @@
 #   5. Turns off Windows Update's own installs and restarts.
 #   6. Puts the tool folders on the machine PATH.
 #   7. Applies DefaultShell's rule.
-#   8. Registers the scheduled tasks. Then it has gh and git use the project's GitHub token, which the
+#   8. Stamps the proof of life's file, since a sync is somebody's work, and registers the scheduled tasks,
+#      the idle check's with a trigger that starts it a minute later. Then it has gh and git use the project's GitHub token, which the
 #      token push keeps in gh's own sign-in file, hosts.yml, in agent's .config\agentspace\gh (D206 K;
 #      #0551): it makes that folder with its own access rules and has the machine variable GH_CONFIG_DIR
 #      name it, and, once Git and gh are there, has Git's system configuration ask gh for github.com's

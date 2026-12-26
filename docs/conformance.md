@@ -3554,7 +3554,7 @@ from the 109 conformance files**, and a whole-suite run runs all sixteen.
 - **A test runs one script as a subprocess, and MUST NOT import or dot-source it**, as the Linux
   twin does. **Each test is written from operator.md's Windows hosts and from this page, by an author
   who has not read the script** (D96; #0192 and #0193 require the same for Linux), so that a test
-  cannot copy a defect of the script it tests. **It has four exceptions and no others**, each of
+  cannot copy a defect of the script it tests. **It has these exceptions and no others**, each of
   which takes definitions from a script's parse tree alone and runs them, never the script:
   - **`test-agentspace-guard.ps1`'s case 6** (pin P17, F7): `install.ps1` is never run, as
     anyone, so its account test, the one definition of `Test-AgentspaceHostAgent`, is evaluated
@@ -3574,6 +3574,10 @@ from the 109 conformance files**, and a whole-suite run runs all sixteen.
     `install.ps1`'s parse tree and run in a fresh `pwsh`. It makes the two triggers in memory and registers
     nothing. No seam reaches the step that registers the task, and only a host shows that Task Scheduler
     fires them.
+  - **v1.15-T01's cases of one function alone**: `test-agentspace-github.ps1`'s (#0551), in a fresh `pwsh`;
+    and, in the test's own process, `test-agentspace-tailscale.ps1`'s (#0560), `test-agentspace-desktop.ps1`'s
+    two (`Get-DesktopCalls`, `Invoke-DesktopQuietly`) and `test-agentspace-desktop-setup.ps1`'s
+    `Test-DesktopSetupAccount`.
   - **The CloudWatch agent's run cases** (D121, option A; E1.0-T00-S03, #0287):
     `Install-AgentspaceCloudWatchAgent`, and every helper it calls, `Get-AgentspaceCloudWatchState`
     among them, taken from `install.ps1`'s parse tree and run in a driver under a fresh Windows

@@ -977,13 +977,21 @@ try {
     $undo = @($ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.CommandAst] -and $n.GetCommandName() -in 'Unregister-ScheduledTask', 'Disable-ScheduledTask', 'Stop-ScheduledTask', 'Set-ScheduledTask' }, $true))
     Assert-WtEqual $undo.Count 0 'Commands that take a task away, stop it or change it'
   }
-  Test-WtCase 'Idle task (text) [W-IDLE-NOSTAMP] [W-IDLE-STAMPLATE]: The install stamps the proof file just before it registers the task, so the check it starts does not power the host off under the sync' {
+  Test-WtCase 'Idle task (text) [W-IDLE-NOSTAMP] [W-IDLE-STAMPLATE] [W-IDLE-STAMPFILE] [W-IDLE-EXIT]: The install stamps the proof file just before it registers the task, so the check it starts does not power the host off under the sync' {
     $ast = Get-WtScriptAst -Name 'install.ps1'
     $top = @($ast.EndBlock.Statements)
     $stamp = @(0..($top.Count - 1) | Where-Object { $top[$_].Extent.Text -ceq '[IO.File]::SetLastWriteTimeUtc($aliveFile, [DateTime]::UtcNow)' })
     $register = @(0..($top.Count - 1) | Where-Object { $top[$_].Extent.Text.Contains("-TaskName 'agentspace-idle'") -and $top[$_].Extent.Text.StartsWith('Register-ScheduledTask') })
     Assert-WtEqual $stamp.Count 1 'Stamps of the proof file at the script''s top level'
     Assert-WtEqual $register.Count 1 'Registrations of agentspace-idle at the script''s top level'
+    # The stamp is of the proof file and is reached: its path is set once, and nothing from there ends the script but a step that failed.
+    $paths = @($ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.AssignmentStatementAst] -and $n.Left.Extent.Text -ceq '$aliveFile' }, $true))
+    Assert-WtEqual $paths.Count 1 'Assignments of $aliveFile'
+    Assert-WtEqual $paths[0].Extent.Text '$aliveFile = Join-Path $agentspaceDir ''alive''' 'The proof file''s path'
+    $from = @(0..($top.Count - 1) | Where-Object { [object]::ReferenceEquals($top[$_], $paths[0]) })
+    Assert-WtEqual $from.Count 1 'The proof file''s path, set at the script''s top level'
+    $quiet = @($top[$from[0]..$register[0]] | ForEach-Object { $_.FindAll({ param($n) $n -is [System.Management.Automation.Language.ExitStatementAst] -or $n -is [System.Management.Automation.Language.ReturnStatementAst] }, $false) } | Where-Object { $_.Extent.Text -cne 'exit 1' })
+    Assert-WtEqual $quiet.Count 0 ('Ways out before the registration that are not a failure: {0}' -f (@($quiet | ForEach-Object { $_.Extent.Text }) -join ', '))
     Assert-Wt ($stamp[0] -lt $register[0] -and ($register[0] - $stamp[0]) -le 3) ('The stamp MUST come just before the registration: statements {0} and {1}' -f $stamp[0], $register[0])
   }
   Test-WtCase 'Policy (text): The install sets Windows Update''s NoAutoUpdate and NoAutoRebootWithLoggedOnUsers to 1 under the AU policy key' {

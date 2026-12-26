@@ -10032,8 +10032,8 @@ T2, T8, T9, T11). The proof is the newest of four things, which the idle check r
 
 1. **The proof file's modification time** (F12): `/var/lib/agentspace/alive` on Linux and
    `C:\ProgramData\agentspace\alive` on Windows, a file whose content is never read or written. It
-   is stamped at every boot, by every SSH connection (Linux), by every `sync` (Windows, from v1.15) and by
-   every `agentspace-touch`.
+   is stamped at every boot, by every SSH connection (Linux), by every `sync` (Windows, from v1.15), by
+   every `agentspace-touch`, and on Windows by a GPU driver's or DCV's install step and `agentspace-desktop`.
 2. **The newest line of any Claude Code or Codex session on the host**, subagents included, of any
    origin: the latest `"timestamp":"<t>"` in any `*.jsonl` in a file modified in the last 65
    minutes, under these folders of the host user's (a Windows host's check asks each file for that time, never
@@ -11607,7 +11607,7 @@ order:
    start, the last write time of `C:\ProgramData\agentspace\alive` when it is a file, and the newest
    `"timestamp":"<t>"` of any `*.jsonl` under the login user `agent`'s `.claude\projects` folder,
    subagents included, in a file written in the last 65 minutes, by the time the file itself gives and not
-   the folder's listing (D206 W1b, #0553). **The user's profile folder is
+   the folder's listing (D206 W1b, #0553); a file deleted since the listing is no proof. **The user's profile folder is
    read from the profile list, as `install.ps1` reads it, never assumed to be `C:\Users\agent`**,
    and a missing user or folder is no transcript proof. **Claude Code's transcripts are the only
    agent's work read here** (D197 L1): Codex is not on a Windows host (D97). The transcript files
