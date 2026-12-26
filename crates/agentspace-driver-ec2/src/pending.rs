@@ -333,7 +333,7 @@ pub fn refuse_unoffered(
         r.gpu.is_none()
             && instance_type_on(platform, &r.size).is_some_and(|t| !offered.iter().any(|o| o == t))
     };
-    refuse_each(ctx, key, &|_| true, &unoffered, &|r| {
+    refuse_each(ctx, key, &unoffered, &|r| {
         no_capacity_no_place(&r.project, &r.size)
     })
 }
@@ -364,10 +364,21 @@ pub fn refuse_gpu_unoffered(
     let of_model = |r: &Record| {
         r.gpu.as_deref() == Some(gpu) && lease_type_on(platform, &r.size, Some(gpu)).is_some()
     };
-    refuse_each(ctx, key, &|_| true, &of_model, &|r| match host_zone {
+    refuse_each(ctx, key, &of_model, &|r| match host_zone {
         None => no_capacity_gpu_no_zone(&r.project, &r.size, gpu, asked),
         Some(zone) => no_capacity_gpu_host_zone(&r.project, &r.size, gpu, zone, asked),
     })
+}
+
+/// Refuses each `pending` lease of the host `key` that `which` takes, with `message`'s text for it,
+/// one per hold of the lease state lock, for [`refuse_unoffered`] and [`refuse_gpu_unoffered`].
+fn refuse_each(
+    ctx: &Context,
+    key: &HostKey,
+    which: &dyn Fn(&Record) -> bool,
+    message: &dyn Fn(&Record) -> String,
+) -> Result<Vec<Unplaced>, Failure> {
+    refuse_each_while(ctx, key, &|_| true, which, message)
 }
 
 /// D206 N3 in a provisioning run (v1.15; driver.md, "Unsatisfiable requests"): answers
@@ -387,16 +398,15 @@ pub fn refuse_gpu_held(ctx: &Context, key: &HostKey) -> Result<Vec<Unplaced>, Fa
     let asks_gpu = |r: &Record| {
         r.gpu.is_some() && lease_type_on(platform, &r.size, r.gpu.as_deref()).is_some()
     };
-    refuse_each(ctx, key, &held, &asks_gpu, &|r| {
+    refuse_each_while(ctx, key, &held, &asks_gpu, &|r| {
         no_capacity_without_gpu(&r.project, &r.size, r.gpu.as_deref().unwrap_or_default())
     })
 }
 
-/// Refuses each `pending` lease of the host `key` that `which` takes, with `message`'s text for it,
-/// one per hold of the lease state lock, for [`refuse_unoffered`], [`refuse_gpu_unoffered`] and
-/// [`refuse_gpu_held`]. `still` is asked of the file's records as read in each hold, before a lease is
-/// taken in it, and the first hold in which it is false ends the call, with nothing refused there.
-fn refuse_each(
+/// [`refuse_each`], for as long as `still` holds. `still` is asked of the file's records as read in each
+/// hold, before a lease is taken in it, and the first hold in which it is false ends the call, with
+/// nothing refused there.
+fn refuse_each_while(
     ctx: &Context,
     key: &HostKey,
     still: &dyn Fn(&[Record]) -> bool,
@@ -1654,6 +1664,16 @@ mod tests {
         )
     }
 
+    /// The lease state file's text from each record's ID to the next one's, in order.
+    fn record_texts(path: &Path) -> Vec<String> {
+        let text = fs::read_to_string(path).unwrap();
+        let mark = ["\"id\": \"", "\"id\":\""]
+            .into_iter()
+            .find(|m| text.contains(m))
+            .unwrap();
+        text.split(mark).skip(1).map(str::to_string).collect()
+    }
+
     /// D206 N3: while another live `ready` lease holds the host, every `pending` GPU lease of the key
     /// that a run could place is refused, of either model, each with its own size and GPU, whatever the
     /// host's record says, and every other record is left byte for byte.
@@ -1679,10 +1699,23 @@ mod tests {
                 waits(E, "xl", Some("l4")),
             ],
         );
+        // Written again as the program writes it, so that a record left alone keeps its bytes.
+        {
+            let guard = agentspace_state::lock(&c.state_dir).unwrap();
+            let file = agentspace_state::read(&c.state_dir).unwrap();
+            agentspace_state::write(&c.state_dir, &file, &guard).unwrap();
+        }
         let before = records(&path);
+        let bytes_before = record_texts(&path);
         // No host record exists at all, so none is read.
         let key = HostKey::new("other", WIN);
         let done = refuse_gpu_held(&c, &key).unwrap();
+        let bytes_after = record_texts(&path);
+        assert_eq!(bytes_before.len(), 9);
+        for (was, is) in bytes_before.iter().zip(&bytes_after) {
+            let refused = [A, C, E].iter().any(|id| was.starts_with(id));
+            assert_eq!(was != is, refused, "{was} became {is}");
+        }
         assert_eq!(
             answered(&done),
             [("refused", A), ("refused", C), ("refused", E)]
@@ -1770,7 +1803,7 @@ mod tests {
             write_state(&c, &waiting);
             r.gpu.is_some()
         };
-        let done = refuse_each(
+        let done = refuse_each_while(
             &c,
             &key,
             &|leases| holds_host(leases, &key, now()),
