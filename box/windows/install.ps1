@@ -824,6 +824,7 @@ $installs = @(
     @('agentspace-desktop-setup.ps1', $agentspaceDir),
     @('agentspace-desktop.ps1', (Join-Path $agentspaceDir 'bin')),
     @('agentspace-desktop', (Join-Path $agentspaceDir 'bin')),
+    @('agentspace-tailscale.ps1', $agentspaceDir),
     @('idle.conf', $agentspaceDir)
 )
 foreach ($entry in $installs) {

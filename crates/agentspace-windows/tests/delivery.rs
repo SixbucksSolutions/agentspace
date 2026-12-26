@@ -176,6 +176,7 @@ fn sync_carries_the_host_agents_files_of_the_spec() {
         "agentspace-desktop",
         "agentspace-desktop.ps1",
         "agentspace-desktop-setup.ps1",
+        "agentspace-tailscale.ps1",
         "sshd_config.agentspace",
         "idle.conf",
         "cloudwatch-agent.json",
