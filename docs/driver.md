@@ -361,6 +361,7 @@ credential, makes the lease reachable, and says how.**
 | Platform | A normalized [platform](lease-api.md#platform) | Any well-formed one, supported or not. |
 | Profile | A normalized [profile](lease-api.md#profile) | Any well-formed one, supported or not. From v0.12, when the caller named none, it is the platform's default profile, which the CLI fills in before it asks: `agent-windows` for `windows/amd64`, and `agent-linux` for every other platform, supported or not (D93; architect, 2026-11-26, for v0.12-T01, pin P2). A driver cannot tell a profile named from one filled in, and judges both alike. A stored record keeps the profile it was placed with, and is never re-derived (architect, 2026-11-26, for v0.12-T01, pin P25). |
 | Size | A normalized [size](lease-api.md#size) | Any well-formed one, supported or not. |
+| GPU | `l4`, `l40s` or none, a normalized [GPU](lease-api.md#gpu) | From v1.15 (D206 G1, G2; #0544): the model the lease asks for, from the record's `gpu` or `create --gpu`, never re-derived. None says that the lease asks for no GPU, and is a request as it was before v1.15. |
 | TTL | A whole number of seconds, from 60 to 86400 | The CLI has refused anything else. A driver MUST NOT clamp it. |
 | OpenSSH client folder | Optional text | The caller's `AGENTSPACE_SSH_DIR` when it is set and not empty, and otherwise absent. The folder whose configuration the alias is added to. For tests and worktrees ([lease-api.md](lease-api.md#environment)). |
 | Transport override | Optional text | The caller's `AGENTSPACE_PROXY_COMMAND` when it is set and not empty, and otherwise absent. Replaces the driver's own way to reach the host ([Reachability](#reachability)). For tests and worktrees. |
@@ -1214,6 +1215,13 @@ once, in lease-api.md's order: the platform, then the profile, then the size**
     supported platform's column has a type for it** (D131), as a profile is judged there (pin P2
     above). So `windows/arm64` with size `l` or `xs` lists `unsupported_platform` alone, and with
     size `xxl` lists `unsupported_platform` then `unsupported_size`.
+- **From v1.15, a request that asks for a GPU is judged by two rules of its own**, in place of the
+  platform's and the size's above, with the profile's unchanged (D206 G3; #0544):
+  - **Any platform but `windows/amd64` MUST be `unsupported_platform`**, both Linux platforms among them.
+  - **Any size but `m`, `l`, `xl` and `2xl` MUST be `unsupported_size`, whatever the platform**, so
+    `linux/arm64` with size `s` lists `unsupported_platform` then `unsupported_size`.
+  - **A request that asks for no GPU MUST get the reasons and the messages it got before v1.15**, to the
+    byte.
 
 **The login user is the platform's** (D95; architect, 2026-11-26, for v0.12-T01, pin P19): the
 driver writes `ubuntu` on both Linux platforms, as before v0.12, and `agent`, the Windows host's one
@@ -1238,11 +1246,20 @@ Profile '<profile>' is not supported on platform '<platform>'; agentspace suppor
 Size '<size>' is not supported; v0 supports sizes s, m, l, xl and 2xl, and xs on linux/arm64 and linux/amd64.
 ```
 
+**From v1.15, for a request that asks for a GPU, it MUST emit these two byte for byte in place of the
+platform's and the size's** (D206 G3), where `<gpu>` is the model asked for, `l4` or `l40s`:
+
+```
+Platform '<platform>' has no GPU '<gpu>'; a GPU lease is for windows/amd64 alone. Ask for one with --platform windows/amd64.
+Size '<size>' has no GPU '<gpu>'; a GPU lease takes sizes m, l, xl and 2xl. Ask for one with --size m, or a larger size.
+```
+
 `<platform>`, `<profile>` and `<size>` are the request's normalized values, quoted as lease-api.md
 says, so `--size XXL` gives
 `Size 'xxl' is not supported; v0 supports sizes s, m, l, xl and 2xl, and xs on linux/arm64 and linux/amd64.`,
 and so does `--size xs` on `windows/amd64` with `Size 'xs'`: **the size's message has one form for
-every `unsupported_size`** (D131; architect, 2026-12-01, for v1.0-T03, ruling R3). The profile's
+every `unsupported_size`** of a request that asks for no GPU (D131; architect, 2026-12-01, for
+v1.0-T03, ruling R3; D206 G3). The profile's
 message names the request's platform whether or not it is supported. **The size's message keeps
 v0's opening, `v0 supports`,** as it did in v0.12 (architect, 2026-11-26, for v0.12-T01, pin P2),
 and from v1.0 names `xs` and the platforms that take it, and from v1.13 `2xl` (D193). It replaced
