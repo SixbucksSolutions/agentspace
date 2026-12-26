@@ -64,7 +64,7 @@ function New-RhRecord {
   $now = Get-CcNowSecond
   $win = ($Platform -ceq 'windows/amd64')
   $rec = [ordered]@{
-    id = $Id; project = 'rhand'; state = $State; platform = $Platform; profile = $(if ($win) { 'agent-windows' } else { 'agent-linux' }); size = 'm'
+    id = $Id; project = 'rhand'; state = $State; platform = $Platform; profile = $(if ($win) { 'agent-windows' } else { 'agent-linux' }); size = $(if ($win) { 'xl' } else { 'm' })
     ttl_seconds = 28800; created_at = (ConvertTo-CcTime $now.AddHours(-3))
   }
   if ($State -ne 'pending' -and $State -ne 'unsatisfiable') { $rec['expires_at'] = ConvertTo-CcTime $now.AddSeconds($ExpiresIn) }

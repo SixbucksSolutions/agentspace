@@ -399,7 +399,7 @@ that was directed has landed.
   is still touched. A `renew` of such a lease does the same. On a Windows host the connection runs
   the host's stamp program, since a connection alone stamps nothing there. A stopped Windows host
   may take longer than 90 seconds to answer, in which case the touch warns; how long one takes has
-  not been timed. **A `pending` lease starts no connection**, and a `create` reaches no host, so for
+  not been timed, and the connection has not been run on a Windows host. **A `pending` lease starts no connection**, and a `create` reaches no host, so for
   them the proof is on the laptop alone: the host's own proof stop (D153 F14) reads only proof on the host, which
   is its proof file, the agent transcripts it reads ([Claude Code and
   Codex](#claude-code-and-codex)) and its boot. A touch needs a
@@ -688,7 +688,7 @@ first.
 | Renewing | [lease-api.md, `renew`](lease-api.md#agentspace-lease-renew), D24, D56 |
 | The last release stops the host | [lease-api.md, `release`](lease-api.md#agentspace-lease-release), [driver.md, The last release's stop](driver.md#the-last-releases-stop), D153 F3, D158 |
 | Proof of life | [operator.md](operator.md#the-proof-of-life), [keeper.md](keeper.md#a-hosts-proof-of-life), [lease-api.md, `touch`](lease-api.md#agentspace-lease-touch), D153 F10 to F15 |
-| What `lease touch` reaches | D158 U8 |
+| What `lease touch` reaches | D158 U8, D171 G4, D206 W4a |
 | `agentspace-touch --` for a long command during which no session writes | D197, "Rulings during T02" |
 | Which rules are SHOULD, and which MUST NOT | D158 U9 |
 | No operator command, no `aws`, no state files, ask the keeper | D153 F9, D155, D158 U9 |

@@ -103,8 +103,8 @@ of the change.
 **agentspace's v1.15 release (#0536) lets a lease ask for a GPU, within contract v3** (E1.15-T01-S01,
 #0544, and E1.15-T01-S02, #0545; D206 G1 to G6, N3). The contract's version stays v3, and its schemas
 keep their `$id`s. **A command line without `--gpu`, whose output holds no lease made with it, prints what
-v1.14 printed, to the byte**, but for `create`'s help and for the warning that a `touch` or a `renew` of a
-`windows/amd64` lease MAY now write, as said below.
+v1.14 printed, to the byte**, but for the help of `create`, `renew` and `touch`, and for the warning that a
+`touch` or a `renew` of a `windows/amd64` lease MAY now write, as said below.
 
 | Change | Where | Could fail a v3 schema |
 |---|---|---|

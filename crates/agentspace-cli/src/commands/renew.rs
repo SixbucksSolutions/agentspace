@@ -33,8 +33,8 @@ fn invalid_state(id: &str, state: &str) -> LeaseError {
 
 /// `renew <id> [--ttl <duration>]`: the ID, then the TTL, then the sign-in (or no home), the records
 /// under the lock, `not_found`, `invalid_state`, the driver, the context, the renewal, the record, and
-/// then `commit()` once the write succeeded or `rollback()` when it failed. A renewed lease's Linux host
-/// is then reached over ssh, once, with the lock freed (`reach.rs`; E1.08-T01-S02, #0469).
+/// then `commit()` once the write succeeded or `rollback()` when it failed. A renewed lease's host
+/// is then reached over ssh, once, with the lock freed (`reach.rs`; E1.08-T01-S02, #0469; D206 W4a).
 pub fn renew(cmd: &ParsedCommand, world: &World<'_>) -> Result<Value, LeaseError> {
     let id = lease_id(cmd)?;
     let ttl = flag(cmd, "ttl")

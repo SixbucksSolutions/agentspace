@@ -8,8 +8,8 @@
 //! - **It MUST change nothing else on this machine**: it asks a driver nothing but whether the sign-in
 //!   works (`sign_in.rs`; #0502), issues no certificate, and leaves every other member of the record,
 //!   and every other record, as it read them.
-//! - **A `ready` lease's Linux host is then reached over ssh, once, with the lock freed**
-//!   (`reach.rs`; E1.08-T01-S02, #0469), so that the host has the proof too. A host that cannot be
+//! - **A `ready` lease's host is then reached over ssh, once, with the lock freed**
+//!   (`reach.rs`; E1.08-T01-S02, #0469; D206 W4a), so that the host has the proof too. A host that cannot be
 //!   reached is a warning, and the lease is still touched.
 //! - **A live lease is a stored `ready` one not past its `expires_at`, or a stored `pending` one.**
 //!   Any other state, `expired` included, is `invalid_state`, and changes nothing.

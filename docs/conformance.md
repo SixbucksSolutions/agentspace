@@ -6637,8 +6637,9 @@ this story's fails the four results of a Windows touch, and M15**, since it star
 | `rh14-windows-true` | A `windows/amd64` lease's remote command is `true` | The Windows arguments result, and M15 |
 | `rh15-linux-gets-touch` | A Linux lease's remote command is the Windows one | The two Linux arguments results, the touch's and the renew's |
 
-- **M15 is tagged with `rh2-renew-no-ssh` and `rh11-arguments` too**, and the Windows arguments result
-  with `rh1-touch-no-ssh` and `rh11-arguments`.
+- **M15 is tagged with `rh2-renew-no-ssh` and `rh11-arguments` too.** Of the four Windows touch
+  results, the start is tagged with `rh1-touch-no-ssh` too, the arguments with `rh1` and `rh11`, the
+  exit 1 document with `rh7-failure-fails` and its warning with `rh6-no-warning`.
 - **`rh10` is retired**, since what it planted, a Windows lease that is reached, is now right.
 - **`rh6`, `rh9` and `rh11` were made again**, with their context alone: their edits are as they were.
 - **What is shown on `linux/arm64`** is each plant failing tests of `agentspace-cli`, for its own
