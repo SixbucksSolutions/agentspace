@@ -11038,6 +11038,8 @@ are load-bearing. **Nothing of it has been tried on a host.**
   and no inbound UDP acts as one behind an easy NAT, which connects directly to a laptop behind an easy NAT; with a hard one it falls back to a relay, which is slower. A hotel's network may be such a one.
 - **S2, the proof comes first:** on a throwaway host, direct or relayed, the speed and the round trip, before anything is built on it. A relayed connection, or less than 20 Mbit/s, comes back to the architect.
 - **S3, what may use it:** Terry's laptop to the desktop's port on the host, TCP and UDP, and nothing else. **A host MUST NOT be able to open a connection to his laptop or to another device of his**, since agents run on it.
+  It is held by the network's own access rules and not by a setting on the host, which an agent there could undo (dev lead 2 on the laptop, 2026-12-25): a GPU host joins with the tag `tag:agentspace-gpu`, his devices may reach that tag on
+  port 8443, TCP and UDP, and the tag may reach nothing. A tagged host's key does not expire. The laptop's own switch, "Allow incoming connections" off, is the second lock.
 - **S4, joining is his approval, once for each host,** from a link the host prints, as Codex's sign-in is (D197). No key is stored. It is no part of `ready`: a host that has not joined is `ready`, and the desktop's command says what to do.
 - **S5, V2 changes with it:** DCV listens on the host's loopback and on its Tailscale address, and no other. **V4 changes too:** the command uses Tailscale, and the ssh tunnel when the host has not joined, and says which. It keeps one ssh connection for the proof of life.
 - **S6, agents' ssh stays on Session Manager.** Tailscale carries the desktop alone.
