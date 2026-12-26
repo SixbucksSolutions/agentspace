@@ -18,11 +18,14 @@
 //!   removal nobody can look for is refused, and `-DiscardWork` alone goes past that. Once the host has
 //!   looked and let go, every failure says that `-DiscardWork` finishes the removal, since the host
 //!   cannot look a second time at a disk that is detached.
+//! - **A host is gone when AWS answers that its stack, or the instance its stack names, is not there.** A
+//!   read that failed MUST NOT be taken for that, and refuses the removal.
 //! - **The host's own part is a [`HostPlatform`](agentspace_operator_api::HostPlatform) row**,
 //!   `disk_script`, sent over the host's own alias, as `grow`'s online step is.
 
 use std::time::Duration;
 
+use agentspace_box::instance_id_from_stack;
 use agentspace_hosts::HostKey;
 use agentspace_operator_api::{Call, CallerFailure, DiskStep, Failure, Output};
 use serde_json::Value;
@@ -217,14 +220,18 @@ fn find(parts: &Parts, host: &HostRef, letter: char) -> Result<Option<Disk>, Fai
     Ok(of_letter.pop())
 }
 
+/// How the deadline's sentence ends when the same command goes on from where it stopped.
+const AGAIN: &str = "; running the same command again goes on from there";
+
 /// Reads the disk of `letter` every 5 seconds, the first time at once, until `done` says so, for at
-/// most 5 minutes. A disk no read shows is one that does not show yet. `what` finishes the
-/// deadline's sentence: what the disk was waited for to be.
+/// most 5 minutes. A disk no read shows is one that does not show yet. `what` is in the deadline's
+/// sentence, what the disk was waited for to be, and `then` ends it: [`AGAIN`], or nothing when the
+/// caller says itself how to go on.
 fn wait(
     parts: &Parts,
     host: &HostRef,
     letter: char,
-    what: &str,
+    (what, then): (&str, &str),
     done: impl Fn(&Disk) -> Result<bool, Failure>,
 ) -> Result<Disk, Failure> {
     let start = parts.clock.now();
@@ -238,7 +245,7 @@ fn wait(
         if waited >= DEADLINE {
             return Err(Failure {
                 message: format!(
-                    "agentspace: Waited 5 minutes for disk {letter}: of '{}' to be {what}, and it is not; running the same command again goes on from there.",
+                    "agentspace: Waited 5 minutes for disk {letter}: of '{}' to be {what}, and it is not{then}.",
                     host.host_name()
                 ),
                 caller: CallerFailure::CouldNotReach,
@@ -493,7 +500,7 @@ fn add(parts: &Parts, host: &HostRef, letter: char, gib: i64) -> Result<(), Fail
     let settled = |place: Place| matches!(place, Place::Available | Place::AttachedHere);
     let mut disk = match found {
         Some(disk) if settled(refused(&disk)?) => disk,
-        _ => wait(parts, host, letter, "available", |disk| {
+        _ => wait(parts, host, letter, ("available", AGAIN), |disk| {
             refused(disk).map(settled)
         })?,
     };
@@ -514,7 +521,7 @@ fn add(parts: &Parts, host: &HostRef, letter: char, gib: i64) -> Result<(), Fail
                 &device(&host.key.platform, letter),
             ],
         )?;
-        disk = wait(parts, host, letter, "attached", |disk| {
+        disk = wait(parts, host, letter, ("attached", AGAIN), |disk| {
             refused(disk).map(|place| place == Place::AttachedHere)
         })?;
     }
@@ -602,14 +609,15 @@ fn remove(parts: &Parts, host: &HostRef, letter: char, discard_work: bool) -> Re
     if host.key.platform != WINDOWS_AMD64 {
         let_go_on_linux(parts, host, &disk, discard_work)?;
         if discard_work {
-            return delete(parts, host, &disk);
+            return delete(parts, host, &disk, AGAIN);
         }
-        // The host has looked, and has let go: what it looked at cannot be looked at again.
-        return delete(parts, host, &disk).map_err(|cause| {
+        // The host has looked, and has let go: what it looked at cannot be looked at again, so the same
+        // command would be refused, and no line may say that it goes on.
+        return delete(parts, host, &disk, "").map_err(|cause| {
             parts.report.failure(&cause);
             Failure {
                 message: format!(
-                    "agentspace: Disk {letter}: of '{name}' holds no work that would be lost, and is let go of but not deleted. Finish with {}.",
+                    "agentspace: The host found no work in git that is only on disk {letter}: of '{name}', and let go of it, but it is not deleted. Finish with {}.",
                     remove_line(&host.key, letter, true)
                 ),
                 caller: CallerFailure::CouldNotReach,
@@ -639,7 +647,7 @@ fn remove(parts: &Parts, host: &HostRef, letter: char, discard_work: bool) -> Re
             });
         }
     }
-    delete(parts, host, &disk)
+    delete(parts, host, &disk, AGAIN)
 }
 
 fn held_elsewhere(name: &str, letter: char) -> Failure {
@@ -648,10 +656,42 @@ fn held_elsewhere(name: &str, letter: char) -> Failure {
     ))
 }
 
+/// What a read answers, or `None` when AWS answered it in `words`, which say that what was asked for is
+/// not there. Every other failure stays one.
+fn unless_gone<T>(read: Result<T, Failure>, words: &str) -> Result<Option<T>, Failure> {
+    match read {
+        Ok(answer) => Ok(Some(answer)),
+        Err(cause) if cause.message.contains(words) => Ok(None),
+        Err(cause) => Err(cause),
+    }
+}
+
+/// The state of the host's own instance, or `None` when the host is gone: its stack does not exist, or
+/// the instance the stack names is not there or is terminated. The ID in the host's record can be older
+/// than the stack's instance, so that it is not there proves nothing until the stack is asked.
+fn own_state(parts: &Parts, host: &HostRef) -> Result<Option<String>, Failure> {
+    let no_stack = format!("Stack with id {} does not exist", host.stack);
+    let state = |id: &str| -> Result<Option<String>, Failure> {
+        let read = unless_gone(describe(parts, host, id), "(InvalidInstanceID.NotFound)")?;
+        Ok(read.map(|(state, _)| state).filter(|s| s != "terminated"))
+    };
+    let Some(noted) = unless_gone(instance_id(parts, host), &no_stack)? else {
+        return Ok(None);
+    };
+    if let Some(state) = state(&noted)? {
+        return Ok(Some(state));
+    }
+    let named = instance_id_from_stack(parts.aws, &host.region, &host.stack);
+    match unless_gone(named, &no_stack)? {
+        Some(id) if id != noted => state(&id),
+        _ => Ok(None),
+    }
+}
+
 /// A Linux host's part of a removal (D209 X13): it looks for work that is only on the disk and lets go
 /// of it. A disk that nobody can look at is refused before any change. With `discard_work` nobody looks,
 /// and the step runs on a running host whether or not the disk is attached to it, so that the host's own
-/// record of the disk goes; with the host not running there is no step.
+/// record of the disk goes; with the host not running, or gone, there is no step.
 fn let_go_on_linux(
     parts: &Parts,
     host: &HostRef,
@@ -670,16 +710,29 @@ fn let_go_on_linux(
     if held.is_none() && !discard_work {
         return Err(not_attached());
     }
-    let own = instance_id(parts, host)?;
-    if let Some(other) = held.filter(|a| a.instance != own) {
-        if describe(parts, host, &other.instance)?.0 == "running" {
-            return Err(held_elsewhere(&name, letter));
+    let state = if discard_work && disk.detached() {
+        // Only a disk that nothing has can be one whose host is gone.
+        let Some(state) = own_state(parts, host)? else {
+            parts.say.progress(
+                &format!("Host '{name}' has no instance any more, so nothing was asked of it."),
+                None,
+            );
+            return Ok(());
+        };
+        state
+    } else {
+        let own = instance_id(parts, host)?;
+        if let Some(other) = held.filter(|a| a.instance != own) {
+            if describe(parts, host, &other.instance)?.0 == "running" {
+                return Err(held_elsewhere(&name, letter));
+            }
+            if !discard_work {
+                return Err(not_attached());
+            }
         }
-        if !discard_work {
-            return Err(not_attached());
-        }
-    }
-    if describe(parts, host, &own)?.0 != "running" {
+        describe(parts, host, &own)?.0
+    };
+    if state != "running" {
         if discard_work {
             return Ok(());
         }
@@ -704,8 +757,9 @@ fn let_go_on_linux(
     Ok(())
 }
 
-/// Detaches the volume, waits until it is read as detached, and deletes it.
-fn delete(parts: &Parts, host: &HostRef, disk: &Disk) -> Result<(), Failure> {
+/// Detaches the volume, waits until it is read as detached, and deletes it. `then` ends the wait's own
+/// failure, as [`wait`] says.
+fn delete(parts: &Parts, host: &HostRef, disk: &Disk, then: &str) -> Result<(), Failure> {
     let (name, letter) = (host.host_name(), disk.letter);
     parts.say.progress(
         &format!("Removing disk {letter}: and everything on it..."),
@@ -716,7 +770,7 @@ fn delete(parts: &Parts, host: &HostRef, disk: &Disk) -> Result<(), Failure> {
     }
     if !disk.detached() {
         // By its ID, so that what is deleted is what was read as detached.
-        wait(parts, host, letter, "detached", |now| {
+        wait(parts, host, letter, ("detached", then), |now| {
             Ok(now.id == disk.id && now.detached())
         })?;
     }

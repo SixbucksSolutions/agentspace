@@ -101,8 +101,9 @@ SECONDS_RE = re.compile(r"[0-9]{1,4}(\.[0-9]{1,3})?")
 
 DELETES = ("If nothing on it is wanted, agentspace-operator disk -Remove with -DiscardWork deletes it "
            "and everything on it.")
-NOT_LOOKED_FOR = ("  Not looked for: files that git ignores, commits that only a tag holds, and "
-                  "anything outside a repository.")
+NOT_LOOKED_FOR = ("  Not looked for: files that git ignores, commits that no branch, head or stash holds (a "
+                  "tag's alone too), and anything outside a repository.")
+AUTOSTASHES = (b"rebase-merge/autostash", b"rebase-apply/autostash", b"MERGE_AUTOSTASH")
 MOST_PLACES = 20
 MOST_HOLDERS = 10
 
@@ -116,10 +117,13 @@ class Unreadable(Exception):
 
 
 class Mount(NamedTuple):
+    """One line of mountinfo. A file system can be writable elsewhere while this mount of it is not, so
+    nobody can write to it only when sealed, its own state, says so."""
     number: str
     folder: str
     point: str
     read_only: bool
+    sealed: bool
 
 
 def clean(text):
@@ -227,7 +231,7 @@ def tool(name, *arguments, limit_s=LONG_S):
     code, out, err = run([program, *arguments], limit_s, env=env, pass_fds=(Lock.fd,))
     if code is None:
         return code, out, f"{name} did not finish within {limit_s // 60} minutes, and was left to finish"
-    said = first_line(err) or first_line(out)
+    said = (first_line(err) or first_line(out)).rstrip(".")
     return code, out, f"{name} exited {code}" + (f": {said}" if said else "")
 
 
@@ -267,8 +271,8 @@ def read_mounts():
             fields = line.rstrip("\n").split(" ")
             rest = fields[fields.index("-", 6) + 1:]
             point = re.sub(r"\\([0-7]{3})", lambda octal: chr(int(octal[1], 8)), fields[4])
-            options = fields[5].split(",") + rest[2].split(",")
-            mounts.append(Mount(fields[2], fields[3], point, "ro" in options))
+            sealed = "ro" in rest[2].split(",")
+            mounts.append(Mount(fields[2], fields[3], point, sealed or "ro" in fields[5].split(","), sealed))
     return mounts
 
 
@@ -484,6 +488,10 @@ def sync_records():
 
 
 def check_record(volume, letter):
+    for named in LETTERS:
+        if named != letter and read_record(named) == volume:
+            raise Refused(f"Volume {volume} is recorded as the disk at {shown(place_of(named))}, so it was not "
+                          f"set up at {shown(place_of(letter))} and nothing was changed.")
     other = read_record(letter)
     if other and other != volume and find(other):
         raise Refused(f"{shown(place_of(letter))} is the place of volume {other}, which is a disk of this "
@@ -634,6 +642,12 @@ def release(volume, letter, discard_work):
                 release_mounted(disk, letter)
             elif not judge(disk, "let go of"):
                 release_unmounted(disk, letter)
+        elif read_record(letter) == volume and any(mount.point == place_of(letter) for mount in read_mounts()):
+            # The volume went away under its mount, which let_go would leave there with no record of it.
+            raise Refused(f"Volume {volume} is no longer a disk of this host, but its file system is still "
+                          f"mounted at {shown(place_of(letter))}, so it was not let go of. A restart of the host "
+                          "ends that mount: run 'sudo reboot' on the host, then run agentspace-operator disk "
+                          "-Remove with -DiscardWork again.")
         let_go(volume, letter)
 
 
@@ -645,7 +659,11 @@ def release_mounted(disk, letter):
         if code != 0:
             raise busy(letter, said)
         # Work may have been made while the first look went on. From here on none can be.
-        if not own_mount(disk, letter).read_only:
+        now = own_mount(disk, letter)
+        if now is None:
+            raise Refused(f"Disk {letter}: was unmounted by something else while it was looked at, so it was not "
+                          "let go of.")
+        if not now.sealed:
             raise Refused(f"Disk {letter}: is still writable, though mount said that it is not, so it was "
                           "not let go of.")
         refuse_work(letter)
@@ -666,11 +684,11 @@ def release_unmounted(disk, letter):
     mount_at_place(disk, letter, "-o", "ro")
     try:
         refuse_work(letter)
-    except Refused as failed:
+    except (Refused, OSError) as failed:
         try:
             unmount(disk, letter)
-        except Refused as also:
-            raise Refused(f"{failed}\n{also} It is left mounted read-only.") from None
+        except (Refused, OSError) as also:
+            raise Refused(f"{in_words(failed)}\n{in_words(also)} It is left mounted read-only.") from None
         raise
     unmount(disk, letter)
 
@@ -760,9 +778,12 @@ def git(git_dir, work_tree, *arguments, good=(0,)):
         "GIT_TERMINAL_PROMPT": "0",
         "GIT_NO_LAZY_FETCH": "1",
         "GIT_NO_REPLACE_OBJECTS": "1",
+        "GIT_GRAFT_FILE": "/dev/null",
     }
-    # All but the first two are settings by which a repository could keep a change or a file from status.
-    settings = ("core.fsmonitor=false", "core.hooksPath=/dev/null", "core.untrackedCache=false",
+    # The third keeps git from warning of the graft file named above. Those after it are settings by which
+    # a repository could keep a change or a file from status.
+    settings = ("core.fsmonitor=false", "core.hooksPath=/dev/null", "advice.graftFileDeprecated=false",
+                "core.untrackedCache=false",
                 "core.checkStat=default", "core.trustctime=true", "core.fileMode=true", "core.ignoreCase=false")
     drop = {}
     if os.geteuid() == 0:
@@ -825,11 +846,23 @@ def folder_work(folder):
             if ref.startswith(b"refs/heads/") and is_only_here(folder, folder, ref):
                 name = clean(ref.removeprefix(b"refs/heads/"))
                 yield 3, f"branch {name} has commits that no remote-tracking branch holds"
-    heads = [b"HEAD"]
+    own = [b""]
     with contextlib.suppress(FileNotFoundError):
-        heads += [b"worktrees/" + name + b"/HEAD" for name in sorted(os.listdir(folder + b"/worktrees"))]
-    for name in heads:
-        yield from head_work(folder, folder, name)
+        own += [b"worktrees/" + name + b"/" for name in sorted(os.listdir(folder + b"/worktrees"))]
+    for part in own:
+        if has_autostash(folder, part):
+            yield 2, "a stash"
+        yield from head_work(folder, folder, part + b"HEAD")
+
+
+def has_autostash(folder, part):
+    """Whether a rebase or a merge that stopped holds changes it put aside, which are in no stash until it
+    ends. part is empty for the git folder itself, or one worktree's folder in it. A repository whose refs
+    are in a reftable has the merge's there, and not in a file."""
+    if any(os.path.lexists(os.path.join(folder, part, name)) for name in AUTOSTASHES):
+        return True
+    return (os.path.isdir(folder + b"/reftable")
+            and git(folder, folder, "rev-parse", "-q", "--verify", part + b"MERGE_AUTOSTASH", good=(0, 1))[0] == 0)
 
 
 # The boot (C7).
