@@ -1,16 +1,20 @@
 //! How `touch` and `renew` reach the lease's host (lease-api.md, `agentspace lease touch` and
 //! `agentspace lease renew`; docs/state.md, What a recorded touch adds; D171 G4, D172 K6;
-//! E1.08-T01-S02, #0469).
+//! E1.08-T01-S02, #0469; D206 W4 and W4a, E1.15-T02-S03, #0555).
 //!
 //! RFC 2119 keywords; the capitals are load-bearing.
 //!
-//! - **One ssh connection to the host is the proof**: the host's `/etc/ssh/sshrc` stamps its own
-//!   proof file on each one, so the command it runs there is `true`. The lease's alias starts the
-//!   host when it is stopped.
+//! - **One ssh connection to the host is the proof**, and the lease's alias starts the host when it
+//!   is stopped.
+//! - **On a Linux host the command it runs is `true`**: the host's `/etc/ssh/sshrc` stamps its own
+//!   proof file on each connection.
+//! - **On a `windows/amd64` host it MUST run the host's own stamp program**, `agentspace-touch.ps1`,
+//!   under PowerShell 7: a Windows host has no `sshrc`, so a connection alone stamps nothing there.
+//!   The program exits 1 when it cannot stamp.
 //! - **It MUST come after the record is written and the lease state lock is freed**, so no other
 //!   command waits on a host.
-//! - **Only a `ready` lease on a Linux host is reached.** A `pending` one has no host yet, and a
-//!   `windows/amd64` host has no such stamp.
+//! - **Only a `ready` lease on `linux/arm64`, `linux/amd64` or `windows/amd64` is reached.** A
+//!   `pending` one has no host yet, and no other platform has a stamp known here.
 //! - **The ssh MUST NOT inherit `AGENTSPACE_NO_PROOF`**, which tells the host that a connection is
 //!   no proof, **nor `AGENTSPACE_NESTED`**: the command's caller may have either. An inherited
 //!   `AGENTSPACE_NO_START` is the caller's own choice, and is left.
@@ -36,6 +40,11 @@ pub const REACH_BOUND: Duration = Duration::from_secs(90);
 const POLL: Duration = Duration::from_millis(20);
 const REAP: Duration = Duration::from_secs(1);
 
+/// What a `windows/amd64` host runs for the connection, as one ssh argument (D206 W4a). The path
+/// has forward slashes because the host's ssh shell is Git Bash, which would eat backslashes.
+const WINDOWS_STAMP: &str = "pwsh -NoProfile -NonInteractive -ExecutionPolicy Bypass -File \
+                             C:/ProgramData/agentspace/bin/agentspace-touch.ps1";
+
 /// The failure of an ssh that cannot be found or started.
 const NOT_STARTED: &str = "ssh could not be started";
 
@@ -43,10 +52,10 @@ const NOT_STARTED: &str = "ssh could not be started";
 /// one to reach, and raises one warning line when that fails. The caller MUST have freed the lease
 /// state lock.
 pub fn reach(sub: Sub, record: &Record, world: &World<'_>) {
-    let Some(alias) = target(record) else {
+    let Some((alias, remote)) = target(record).zip(remote_command(&record.platform)) else {
         return;
     };
-    if let Err(why) = connect(&alias, world) {
+    if let Err(why) = connect(&alias, remote, world) {
         crate::run::warn(format!(
             "agentspace lease {}: warning: The lease's host could not be reached: {why}. Its proof \
              of life is recorded on this machine only.",
@@ -55,24 +64,31 @@ pub fn reach(sub: Sub, record: &Record, world: &World<'_>) {
     }
 }
 
-/// The alias to connect to: the lease's own, when it is `ready` and on a Linux host.
+/// The alias to connect to: the lease's own, when it is `ready`.
 fn target(record: &Record) -> Option<String> {
     if record.state != "ready" {
-        return None;
-    }
-    if !record.platform.starts_with("linux/") {
         return None;
     }
     record.ssh.as_ref().map(|ssh| ssh.host_alias.clone())
 }
 
+/// What the connection runs on a host of `platform`. `None` for a platform whose host has no stamp
+/// known here, which is so not reached.
+fn remote_command(platform: &str) -> Option<&'static str> {
+    match platform {
+        "linux/arm64" | "linux/amd64" => Some("true"),
+        "windows/amd64" => Some(WINDOWS_STAMP),
+        _ => None,
+    }
+}
+
 /// Starts the ssh and waits for it, for no longer than the world's bound. `Err` holds the warning's
 /// reason, in this program's own words.
-fn connect(alias: &str, world: &World<'_>) -> Result<(), String> {
+fn connect(alias: &str, remote: &str, world: &World<'_>) -> Result<(), String> {
     let mut cmd = Command::new(ssh_program(world).ok_or(NOT_STARTED)?);
     cmd.args(["-o", "BatchMode=yes"]);
     cmd.args(["-o", "ClearAllForwardings=yes"]);
-    cmd.args([alias, "true"]);
+    cmd.args([alias, remote]);
     cmd.stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null());
