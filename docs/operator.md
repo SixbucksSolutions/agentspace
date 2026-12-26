@@ -12629,13 +12629,22 @@ first. A control character in a path or a name is printed as `?`.
   script's of its own, not this program's. They show too that AWS takes `/dev/sdf` on both platforms, that
   the serial number under `/sys/block/<name>/device/serial` is the volume's ID without its hyphen, and that
   `sudo -n` works over ssh.
+- **Whole, on one throwaway host of each Linux platform**, by `agentspace-operator disk` with a real volume.
+  Both hosts did the same:
+  - A new 32 GiB disk was made, formatted and mounted in 21 to 23 seconds, and the same `-Add` again changed
+    nothing.
+  - The service mounted it, with what it held, after a restart and after a stop and a start.
+  - It grew from 32 to 40 GiB while a program wrote on it.
+  - `-Remove` was refused for a commit that was not pushed, with nothing changed, and done once it was pushed.
+  - With the volume detached, ssh was up 4 and 5 seconds into the boot, the service gave up after 60 seconds
+    and said why, and neither `ubuntu` nor root could write at the empty place. `-Add` then attached the same
+    volume, with what it held.
+  - `retire` was refused while the host had a disk. On the stopped host `-Remove` was refused, and with
+    `-DiscardWork` it was done.
 
-**The program itself has not run on a real EBS volume.** Not seen yet, and each MUST be seen on a throwaway
-host of each Linux platform before a project's host is given a disk:
-- **A disk added, grown in use and removed** by `agentspace-operator disk`, and how long a format takes.
-- **The service at a real boot**, a boot with a disk missing included, and that ssh does not wait for it.
-
-**Never tried:** `/dev/sdg` to `/dev/sdi`, a volume of more than 32 GiB read as new, and a real loss of power.
+**Never tried:** `/dev/sdg` to `/dev/sdi`, two disks at once on a real host, a volume of more than 40 GiB, a real
+loss of power, `-DiscardWork` for a host that is gone, and, on a real host, a disk that vanishes while it is
+mounted.
 
 **It finds the disk by its serial number alone**, which is the volume's ID without its hyphen. It MUST
 NOT find a disk by its name, size or place. `set-up`, and `release` without `--discard-work`, look every 2
