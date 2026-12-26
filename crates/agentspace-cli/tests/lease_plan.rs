@@ -943,7 +943,7 @@ fn a_plan_that_fits_is_judged_by_the_driver_as_a_size_lease_of_the_size_picked()
     h.script_place(Ok(Placed::Unsatisfiable {
         reasons: vec![reason(
             "unsupported_size",
-            "Size 'l' is not supported; v0 supports sizes s, m, l, xl and 2xl, and xs on linux/arm64 and linux/amd64.",
+            "Size 'l' is not supported; v0 supports sizes s, m, l, xl, 2xl and 4xl, and xs on linux/arm64 and linux/amd64.",
         )],
     }));
     let doc = create_plan(&lab, &plan_with_agents(13), &[]).lease_doc();
@@ -2646,7 +2646,7 @@ fn a_command_line_with_no_plan_prints_documents_that_validate_against_v0_and_v1(
             ),
             reason(
                 "unsupported_size",
-                "Size 'xxl' is not supported; v0 supports sizes s, m, l, xl and 2xl, and xs on linux/arm64 and linux/amd64.",
+                "Size 'xxl' is not supported; v0 supports sizes s, m, l, xl, 2xl and 4xl, and xs on linux/arm64 and linux/amd64.",
             ),
         ],
     }));

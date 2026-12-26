@@ -350,9 +350,9 @@ Use-PvLab -Name "X3 ($where, D66, D131): With no live lease and the linux/amd64 
 # so the answer is the same with a ready windows/amd64 record, at xl's type or at a smaller one that the map holds no more (D206 G4b),
 # and with no registry, and the registry is never read for it.
 foreach ($arm in @(
-    @{ Label = 'a ready windows/amd64 record at the xl type'; Records = @($script:LpPlatform[$script:HsWin].Type['xl']); Plants = '(plants p16-xs-on-windows, ws1-win-column-keeps-l, ws7-win-message-linux-form)' },
-    @{ Label = 'a ready windows/amd64 record at m8a.large, which the map holds no more'; Records = @('m8a.large'); Plants = '(plants p16-xs-on-windows, ws1-win-column-keeps-l, ws7-win-message-linux-form)' },
-    @{ Label = 'no hosts.json at all, and the project listed for linux/amd64 alone'; Records = @(); Plants = '(plants p16-xs-on-windows, ws1-win-column-keeps-l, ws7-win-message-linux-form)' })) {
+    @{ Label = 'a ready windows/amd64 record at the xl type'; Records = @($script:LpPlatform[$script:HsWin].Type['xl']); Plants = '(plants p16-xs-on-windows, ws1-win-column-keeps-l, ws7-win-message-linux-form, xs5-win-column-no-4xl, xs9-win-message-old)' },
+    @{ Label = 'a ready windows/amd64 record at m8a.large, which the map holds no more'; Records = @('m8a.large'); Plants = '(plants p16-xs-on-windows, ws1-win-column-keeps-l, ws7-win-message-linux-form, xs5-win-column-no-4xl, xs9-win-message-old)' },
+    @{ Label = 'no hosts.json at all, and the project listed for linux/amd64 alone'; Records = @(); Plants = '(plants p16-xs-on-windows, ws1-win-column-keeps-l, ws7-win-message-linux-form, xs5-win-column-no-4xl, xs9-win-message-old)' })) {
   $sub = $arm
   Use-PvLab -Name "X4 (driver.md#what-it-supports, D131): With $($sub.Label)," -Body {
     param($lab)

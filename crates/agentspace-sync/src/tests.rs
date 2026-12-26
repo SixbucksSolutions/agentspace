@@ -2364,7 +2364,12 @@ mod host_deploy_and_provision {
     fn a_creation_with_no_network_takes_the_files_pair_and_makes_no_zone_read() {
         let w = with_ca(World::new("zone-create").with_deploy_files());
         w.seed_registry(None, &[(PROJECT, HostState::Creating)]);
-        for instance_type in [None, Some("m9g.4xlarge"), Some("m9g.8xlarge")] {
+        for instance_type in [
+            None,
+            Some("m9g.4xlarge"),
+            Some("m9g.8xlarge"),
+            Some("m9g.16xlarge"),
+        ] {
             let aws = ScriptedAws::new(vec![missing(), outputs()]);
             host_stack(&w, &aws, instance_type).unwrap();
             let calls = aws.calls();
@@ -2395,13 +2400,14 @@ mod host_deploy_and_provision {
         const SUBNET_2C: &str = "subnet-0b0b0b0b0b0b0b0c2";
 
         /// `linux/arm64`'s ladder (driver.md, Sizes and instance types).
-        const LADDER: [&str; 6] = [
+        const LADDER: [&str; 7] = [
             "c9g.large",
             "m9g.large",
             "m9g.xlarge",
             "m9g.2xlarge",
             "m9g.4xlarge",
             "m9g.8xlarge",
+            "m9g.16xlarge",
         ];
 
         fn network(region: &str, vpc: &str, subnets: &[(&str, &str)]) -> Network {
@@ -3880,9 +3886,15 @@ mod host_deploy_and_provision {
 
             const WIN: &str = "windows/amd64";
             const WIN_STACK: &str = "agentspace-windows-amd64-host-example";
-            const PLAIN: [&str; 3] = ["m8a.4xlarge", "m8a.8xlarge", "c8a.8xlarge"];
-            const L4: [&str; 2] = ["g6.4xlarge", "g6.8xlarge"];
-            const PLAIN_CALL: &str = "ec2 describe-instance-type-offerings [json] --location-type | availability-zone | --filters | Name=instance-type,Values=m8a.4xlarge,m8a.8xlarge,c8a.8xlarge";
+            const PLAIN: [&str; 5] = [
+                "m8a.4xlarge",
+                "m8a.8xlarge",
+                "m8a.16xlarge",
+                "c8a.8xlarge",
+                "c8a.16xlarge",
+            ];
+            const L4: [&str; 3] = ["g6.4xlarge", "g6.8xlarge", "g6.16xlarge"];
+            const PLAIN_CALL: &str = "ec2 describe-instance-type-offerings [json] --location-type | availability-zone | --filters | Name=instance-type,Values=m8a.4xlarge,m8a.8xlarge,m8a.16xlarge,c8a.8xlarge,c8a.16xlarge";
 
             /// Answers the zone reads from its own answers, and every other call as [`ScriptedAws`]
             /// does; `at_offerings` runs once, at the first offerings read.
@@ -4061,7 +4073,7 @@ mod host_deploy_and_provision {
                 gpu_stack(&w, &key, &aws, Some("g6.4xlarge")).unwrap();
                 assert_eq!(
                     aws.calls()[1],
-                    format!("{PLAIN_CALL},g6.4xlarge,g6.8xlarge")
+                    format!("{PLAIN_CALL},g6.4xlarge,g6.8xlarge,g6.16xlarge")
                 );
                 let deployed = aws.deploy_call();
                 assert!(deployed.contains(&format!(" | SubnetId={SUBNET_2B} | ")));
@@ -4074,7 +4086,7 @@ mod host_deploy_and_provision {
                 gpu_stack(&w, &key, &aws, Some("g6e.4xlarge")).unwrap();
                 assert_eq!(
                     aws.calls()[1],
-                    format!("{PLAIN_CALL},g6e.4xlarge,g6e.8xlarge")
+                    format!("{PLAIN_CALL},g6e.4xlarge,g6e.8xlarge,g6e.16xlarge")
                 );
                 let deployed = aws.deploy_call();
                 assert!(deployed.contains(&format!(" | SubnetId={SUBNET_2C} | ")));
@@ -4370,8 +4382,8 @@ mod host_deploy_and_provision {
 
             // ---- A lease that asks for a class (D206 G4c) ----------------------------------------
 
-            /// The two plain types alone, as a zone with no class type offers them.
-            const M8A: [&str; 2] = ["m8a.4xlarge", "m8a.8xlarge"];
+            /// The three plain types alone, as a zone with no class type offers them.
+            const M8A: [&str; 3] = ["m8a.4xlarge", "m8a.8xlarge", "m8a.16xlarge"];
 
             fn of_class(n: u32, size: &str, class: &str) -> agentspace_state::Record {
                 agentspace_state::Record {
@@ -4390,6 +4402,9 @@ mod host_deploy_and_provision {
                 for (lease, want) in [
                     (of_class(1, "2xl", "c"), "c8a.8xlarge"),
                     (of_class(1, "2xl", "m"), "m8a.8xlarge"),
+                    (of_class(1, "4xl", "c"), "c8a.16xlarge"),
+                    (of_class(1, "4xl", "m"), "m8a.16xlarge"),
+                    (waits(1, "4xl", None), "m8a.16xlarge"),
                     (waits(1, "xl", None), "m8a.4xlarge"),
                 ] {
                     let (w, key) = world("class-create", HostState::Creating, None);
@@ -4435,6 +4450,34 @@ mod host_deploy_and_provision {
                 run(&w, &key, &aws, &remote);
                 assert!(aws.deploy_call().ends_with(" | InstanceType=m8a.4xlarge"));
                 assert_eq!(leases(&w), after);
+            }
+
+            /// Class `c` at both its sizes with a plain `2xl` waiting asks for the larger type (D206 G4d).
+            /// Offered nowhere, its `4xl` lease alone is refused, and the next run makes the host that
+            /// the two left meet.
+            #[test]
+            fn a_run_at_4xl_of_class_c_with_no_zone_leaves_the_smaller_leases_for_the_next_run() {
+                let (w, key) = world("class-run-4xl", HostState::Creating, None);
+                let seed = [
+                    waits(1, "2xl", None),
+                    of_class(2, "4xl", "c"),
+                    of_class(3, "2xl", "c"),
+                ];
+                write_leases(&home(&w).join(".agentspace"), seed.to_vec());
+                let smaller = ["m8a.4xlarge", "m8a.8xlarge", "m8a.16xlarge", "c8a.8xlarge"];
+                let offered = by_zone(&smaller, &smaller, &smaller);
+                let remote = FakeRemote::default();
+                let aws = GpuAws::new(vec![missing()], offered.clone());
+                assert_eq!(
+                    run(&w, &key, &aws, &remote).message,
+                    "agentspace: No zone of region 'us-east-2' offers instance type 'c8a.16xlarge'; no stack was made."
+                );
+                let none = NONE_AT_2XL.replace("'2xl'", "'4xl'");
+                let after = [seed[0].clone(), refused(&seed[1], &none), seed[2].clone()];
+                assert_eq!(leases(&w), after);
+                let aws = GpuAws::new(vec![missing(), outputs()], offered);
+                run(&w, &key, &aws, &remote);
+                assert!(aws.deploy_call().ends_with(" | InstanceType=m8a.8xlarge"));
             }
 
             /// A class `c` lease made after a plain type was decided, here as the zones are read, is
@@ -6117,6 +6160,8 @@ mod host_deploy_and_provision {
             for (instance_type, gpu) in [
                 ("g6.4xlarge", "l4"),
                 ("g6e.8xlarge", "l40s"),
+                ("g6.16xlarge", "l4"),
+                ("g6e.16xlarge", "l40s"),
                 // The map holds neither, and the GPU is there all the same (D206 G4b).
                 ("g6.xlarge", "l4"),
                 ("g6e.2xlarge", "l40s"),
@@ -7873,6 +7918,11 @@ mod host_deploy_and_provision {
                 (
                     vec![pending(1, PROJECT, "xl"), pending(2, PROJECT, "2xl")],
                     Some("m9g.8xlarge"),
+                ),
+                (vec![pending(1, PROJECT, "4xl")], Some("m9g.16xlarge")),
+                (
+                    vec![pending(1, PROJECT, "4xl"), pending(2, PROJECT, "2xl")],
+                    Some("m9g.16xlarge"),
                 ),
                 (vec![pending(1, PROJECT, "xxl")], None),
                 (

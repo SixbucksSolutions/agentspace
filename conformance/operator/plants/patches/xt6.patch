@@ -1,0 +1,17 @@
+diff --git a/crates/agentspace-sync/src/zone.rs b/crates/agentspace-sync/src/zone.rs
+index b1c4c4c..5b302f7 100644
+--- a/crates/agentspace-sync/src/zone.rs
++++ b/crates/agentspace-sync/src/zone.rs
+@@ -146,7 +146,11 @@ pub(crate) fn ladder(platform: &str) -> Vec<&'static str> {
+ pub(crate) fn creation_ladder(platform: &str, size_asked: &str) -> Vec<&'static str> {
+     let mut types = ladder(platform);
+     if let Some(gpu) = gpu_of_type(platform, size_asked) {
+-        types.extend(gpu_ladder_on(platform, gpu));
++        types.extend(
++            gpu_ladder_on(platform, gpu)
++                .into_iter()
++                .filter(|t| !t.ends_with(".16xlarge")),
++        );
+     }
+     types
+ }

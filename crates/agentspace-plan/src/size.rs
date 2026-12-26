@@ -55,7 +55,8 @@ pub fn ttl_seconds_for(budget_minutes: u32) -> u32 {
 }
 
 /// The ladder a plan is sized on: a size of lease-api.md's table, its floor of vCPUs and its floor
-/// of memory in GiB, smallest first. It starts at `s` and never holds `xs` (D131).
+/// of memory in GiB, smallest first. It starts at `s` and never holds `xs` (D131), and ends at `xl`:
+/// `2xl` and `4xl` are asked by name alone (D193, D206 G4d).
 const SIZES: [(&str, u32, u32); 4] = [("s", 2, 8), ("m", 4, 16), ("l", 8, 32), ("xl", 16, 64)];
 
 /// How many agents at once a size's floors hold at the footprint: the fewer of what its vCPUs hold
@@ -145,8 +146,8 @@ mod tests {
     }
 
     #[test]
-    fn the_ladder_starts_at_s() {
-        assert_eq!(SIZES[0].0, "s");
+    fn the_ladder_is_s_to_xl_and_holds_no_size_asked_by_name() {
+        assert_eq!(SIZES.map(|(name, _, _)| name), ["s", "m", "l", "xl"]);
     }
 
     #[test]

@@ -166,7 +166,7 @@ try {
   Test-RsUsage $lab "$usage`: create --resident --plan missing.json --ttl 8 is the pair, on field resident, before the plan file or the TTL is read (plants rs4-pair-plan-allowed, rs6-pair-field-not-resident)" ($W + @('--resident', '--plan', 'missing.json', '--ttl', '8')) -Field resident -Before @('--plan')
 
   # P3: with a size other than xs or m, an unknown size included, in either order, on field resident.
-  foreach ($size in @('s', 'l', 'xl', '2xl', 'xxl')) {
+  foreach ($size in @('s', 'l', 'xl', '2xl', '4xl', 'xxl')) {
     Test-RsUsage $lab "$usage`: create --resident --size $size is a usage error on field resident, exit 2, the message naming --resident first (plants rs5-pair-size-allowed, rs6-pair-field-not-resident)" ($W + @('--resident', '--size', $size)) -Field resident -Before @('--size')
     Test-RsUsage $lab "$usage`: create --size $size --resident is a usage error on field resident, exit 2, the message naming --resident first (plants rs5-pair-size-allowed, rs6-pair-field-not-resident)" ($W + @('--size', $size, '--resident')) -Field resident -Before @('--size')
   }
@@ -213,13 +213,13 @@ try {
   foreach ($size in 'xs', 'm') {
     $r = Invoke-CcLease -Lab $lab -Arguments @('create', '--project', 'rswin', '--platform', 'windows/amd64', '--resident', '--size', $size)
     $d = ConvertFrom-CcJson $r.Stdout
-    Test-Cc "$create`: create --resident --size $size --platform windows/amd64 is unsatisfiable with exactly one reason, unsupported_size, its message naming xl and 2xl, byte for byte, exit 0, resident true (plants rs12-doc-no-resident, p16-xs-on-windows, ws1-win-column-keeps-l, ws7-win-message-linux-form)" {
+    Test-Cc "$create`: create --resident --size $size --platform windows/amd64 is unsatisfiable with exactly one reason, unsupported_size, its message naming xl, 2xl and 4xl, byte for byte, exit 0, resident true (plants rs12-doc-no-resident, p16-xs-on-windows, ws1-win-column-keeps-l, ws7-win-message-linux-form, xs5-win-column-no-4xl, xs9-win-message-old)" {
       if (-not (Test-CcSuccess $r)) { return "The run was not a valid success: $(Format-CcRun $r)" }
       if ($d['state'] -cne 'unsatisfiable') { return "The state is '$($d['state'])', not unsatisfiable" }
       if ($d['size'] -cne $size) { return "size is '$($d['size'])', not $size" }
       $reasons = @($d['reasons'])
       if ($reasons.Count -ne 1 -or $reasons[0]['code'] -cne 'unsupported_size') { return 'There is not exactly one reason, unsupported_size' }
-      $want = "Size '$size' is not supported on windows/amd64, where every host has at least 64 GiB of memory; it takes sizes xl and 2xl. Ask for one with --size xl, or a larger size."
+      $want = "Size '$size' is not supported on windows/amd64, where every host has at least 64 GiB of memory; it takes sizes xl, 2xl and 4xl. Ask for one with --size xl, or a larger size."
       if ($reasons[0]['message'] -cne $want) { return "The reason's message is not: $want" }
       $m = Get-RsMemberProblem -Doc $d -Resident $true -What 'The document'
       if ($m) { return $m }

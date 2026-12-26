@@ -23,13 +23,14 @@
 $script:LpDriver = 'ec2'
 
 # The three platforms (docs/driver.md, "What it supports"): the profile with no version, the login user, the size
-# a create with no --size and no plan asks for, and each size's type ("Sizes and instance types"; 2xl is D193's).
+# a create with no --size and no plan asks for, and each size's type ("Sizes and instance types"; 2xl is D193's and
+# 4xl D206 G4d's).
 # Every Windows host has at least 64 GiB of memory (D206 G4b), so windows/amd64's table holds no size under xl, and a
 # case that asks for one there finds no key. A size added at the end of the platform's table is one more entry.
 $script:LpPlatform = @{
-  'linux/arm64'   = @{ Profile = 'agent-linux'; User = 'ubuntu'; Default = 'm'; Type = @{ xs = 'c9g.large'; s = 'm9g.large'; m = 'm9g.xlarge'; l = 'm9g.2xlarge'; xl = 'm9g.4xlarge'; '2xl' = 'm9g.8xlarge' } }
-  'linux/amd64'   = @{ Profile = 'agent-linux'; User = 'ubuntu'; Default = 'm'; Type = @{ xs = 'c8a.large'; s = 'm8a.large'; m = 'm8a.xlarge'; l = 'm8a.2xlarge'; xl = 'm8a.4xlarge'; '2xl' = 'm8a.8xlarge' } }
-  'windows/amd64' = @{ Profile = 'agent-windows'; User = 'agent'; Default = 'xl'; Type = @{ xl = 'm8a.4xlarge'; '2xl' = 'm8a.8xlarge' } }
+  'linux/arm64'   = @{ Profile = 'agent-linux'; User = 'ubuntu'; Default = 'm'; Type = @{ xs = 'c9g.large'; s = 'm9g.large'; m = 'm9g.xlarge'; l = 'm9g.2xlarge'; xl = 'm9g.4xlarge'; '2xl' = 'm9g.8xlarge'; '4xl' = 'm9g.16xlarge' } }
+  'linux/amd64'   = @{ Profile = 'agent-linux'; User = 'ubuntu'; Default = 'm'; Type = @{ xs = 'c8a.large'; s = 'm8a.large'; m = 'm8a.xlarge'; l = 'm8a.2xlarge'; xl = 'm8a.4xlarge'; '2xl' = 'm8a.8xlarge'; '4xl' = 'm8a.16xlarge' } }
+  'windows/amd64' = @{ Profile = 'agent-windows'; User = 'agent'; Default = 'xl'; Type = @{ xl = 'm8a.4xlarge'; '2xl' = 'm8a.8xlarge'; '4xl' = 'm8a.16xlarge' } }
 }
 
 # --- The messages, byte for byte (docs/lease-api.md, "Fields"; docs/driver.md, "What it supports" and "Where it places a lease")
@@ -38,9 +39,9 @@ function Get-LpPlatformMessage { param([Parameter(Mandatory)][string]$Platform) 
 function Get-LpProfileMessage { param([Parameter(Mandatory)][string]$ProfileName, [Parameter(Mandatory)][string]$Platform) "Profile '$ProfileName' is not supported on platform '$Platform'; agentspace supports agent-linux on linux/arm64 and linux/amd64, and agent-windows on windows/amd64, each with no version only." }
 # The form for a size that cannot be met on a Linux platform or on one that is not supported (docs/lease-api.md,
 # "Fields"; D131).
-function Get-LpSizeMessage { param([Parameter(Mandatory)][string]$Size) "Size '$Size' is not supported; v0 supports sizes s, m, l, xl and 2xl, and xs on linux/arm64 and linux/amd64." }
+function Get-LpSizeMessage { param([Parameter(Mandatory)][string]$Size) "Size '$Size' is not supported; v0 supports sizes s, m, l, xl, 2xl and 4xl, and xs on linux/arm64 and linux/amd64." }
 # windows/amd64's own, which gives the reason and the size to ask for (docs/lease-api.md, "Fields"; D206 G4b).
-function Get-LpWindowsSizeMessage { param([Parameter(Mandatory)][string]$Size) "Size '$Size' is not supported on windows/amd64, where every host has at least 64 GiB of memory; it takes sizes xl and 2xl. Ask for one with --size xl, or a larger size." }
+function Get-LpWindowsSizeMessage { param([Parameter(Mandatory)][string]$Size) "Size '$Size' is not supported on windows/amd64, where every host has at least 64 GiB of memory; it takes sizes xl, 2xl and 4xl. Ask for one with --size xl, or a larger size." }
 # A project that no entry of the project list names, with no host on the lease's platform, has no message here: from
 # v1.13 it is the error unknown_project (Get-ConformanceUnknownProjectProblems, lease-cli-common.ps1).
 # v0.12's, for a project that has an entry that does not approve the lease's platform, and no host there.

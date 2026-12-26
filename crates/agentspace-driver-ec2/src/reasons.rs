@@ -182,7 +182,7 @@ fn no_class_on(platform: &str, class: &str) -> String {
     )
 }
 
-/// `sizes`, smallest first, as a message lists them: `xl and 2xl`.
+/// `sizes`, smallest first, as a message lists them: `xl, 2xl and 4xl`.
 fn listed(sizes: &[&str]) -> String {
     match sizes.split_last() {
         Some((last, rest)) if !rest.is_empty() => format!("{} and {last}", rest.join(", ")),
@@ -190,7 +190,7 @@ fn listed(sizes: &[&str]) -> String {
     }
 }
 
-/// The sizes a message says to ask for, smallest first, as `takes sizes xl and 2xl. Ask for one with
+/// The sizes a message says to ask for, smallest first, as `takes sizes xl, 2xl and 4xl. Ask for one with
 /// --size xl, or a larger size.`
 fn takes_sizes(sizes: &[&str]) -> String {
     format!(
@@ -200,9 +200,9 @@ fn takes_sizes(sizes: &[&str]) -> String {
     )
 }
 
-/// The sizes the class message says to ask for, smallest first, as `takes size 2xl. Ask for it with
-/// --size 2xl, or for --class m.`, and with more than one as `takes sizes 2xl and 4xl. Ask for one with
-/// --size 2xl, or for --class m.`
+/// The sizes the class message says to ask for, smallest first, as `takes sizes 2xl and 4xl. Ask for one
+/// with --size 2xl, or for --class m.`, and with one alone as `takes size 2xl. Ask for it with --size
+/// 2xl, or for --class m.`
 fn class_takes_sizes(sizes: &[&str]) -> String {
     let (sizes_word, it) = match sizes {
         [_] => ("size", "it"),
@@ -256,7 +256,7 @@ fn unsupported_size_on(platform: &str, size: &str) -> String {
 /// not supported (driver.md, What it supports; lease-api.md, Fields; D131).
 fn unsupported_size(size: &str) -> String {
     format!(
-        "Size '{}' is not supported; v0 supports sizes s, m, l, xl and 2xl, and xs on linux/arm64 and linux/amd64.",
+        "Size '{}' is not supported; v0 supports sizes s, m, l, xl, 2xl and 4xl, and xs on linux/arm64 and linux/amd64.",
         quote(size)
     )
 }
@@ -276,14 +276,14 @@ mod tests {
         (
             "unsupported_size",
             format!(
-                "Size '{size}' is not supported on windows/amd64, where every host has at least 64 GiB of memory; it takes sizes xl and 2xl. Ask for one with --size xl, or a larger size."
+                "Size '{size}' is not supported on windows/amd64, where every host has at least 64 GiB of memory; it takes sizes xl, 2xl and 4xl. Ask for one with --size xl, or a larger size."
             ),
         )
     }
 
     /// `unsupported_size`'s message, written out here rather than taken from the code.
     const XS_ON_LINUX: &str =
-        "v0 supports sizes s, m, l, xl and 2xl, and xs on linux/arm64 and linux/amd64.";
+        "v0 supports sizes s, m, l, xl, 2xl and 4xl, and xs on linux/arm64 and linux/amd64.";
 
     #[test]
     fn each_platform_with_its_own_profile_has_no_reason_at_a_size_it_takes() {
@@ -291,11 +291,15 @@ mod tests {
             (
                 "linux/arm64",
                 "agent-linux",
-                &["s", "m", "l", "xl", "2xl"][..],
+                &["s", "m", "l", "xl", "2xl", "4xl"][..],
             ),
-            ("linux/amd64", "agent-linux", &["s", "m", "l", "xl", "2xl"]),
+            (
+                "linux/amd64",
+                "agent-linux",
+                &["s", "m", "l", "xl", "2xl", "4xl"],
+            ),
             // Every Windows host has at least 64 GiB of memory (D206 G4b).
-            ("windows/amd64", "agent-windows", &["xl", "2xl"]),
+            ("windows/amd64", "agent-windows", &["xl", "2xl", "4xl"]),
         ] {
             for size in sizes {
                 assert!(
@@ -318,8 +322,8 @@ mod tests {
 
     #[test]
     fn a_size_under_xl_on_windows_amd64_is_unsupported_size_with_its_own_message() {
-        // D206 G4b: windows/amd64 takes xl and 2xl alone, and an unknown size gives the same message.
-        for size in ["xs", "s", "m", "l", "xxl", "XL", "4xl", ""] {
+        // D206 G4b: windows/amd64 takes xl, 2xl and 4xl alone, and an unknown size gives the same message.
+        for size in ["xs", "s", "m", "l", "xxl", "XL", "3xl", "4XL", ""] {
             assert_eq!(
                 told(reasons("windows/amd64", "agent-windows", size, None, None)),
                 [windows_size(size)],
@@ -329,7 +333,7 @@ mod tests {
         // Written out whole, once.
         assert_eq!(
             reasons("windows/amd64", "agent-windows", "m", None, None)[0].message,
-            "Size 'm' is not supported on windows/amd64, where every host has at least 64 GiB of memory; it takes sizes xl and 2xl. Ask for one with --size xl, or a larger size."
+            "Size 'm' is not supported on windows/amd64, where every host has at least 64 GiB of memory; it takes sizes xl, 2xl and 4xl. Ask for one with --size xl, or a larger size."
         );
         // After the profile's reason, and with a control character escaped.
         assert_eq!(
@@ -496,7 +500,7 @@ mod tests {
         );
         assert_eq!(
             r[2].message,
-            "Size 'xxl' is not supported; v0 supports sizes s, m, l, xl and 2xl, and xs on linux/arm64 and linux/amd64."
+            "Size 'xxl' is not supported; v0 supports sizes s, m, l, xl, 2xl and 4xl, and xs on linux/arm64 and linux/amd64."
         );
         // The profile's message names the request's platform when it is supported too.
         let r = reasons("windows/amd64", "agent-linux", "xl", None, None);
@@ -511,7 +515,7 @@ mod tests {
         let r = reasons("linux/arm64", "agent-linux", "a\nb", None, None);
         assert_eq!(
             r[0].message,
-            "Size 'a\\u000ab' is not supported; v0 supports sizes s, m, l, xl and 2xl, and xs on linux/arm64 and linux/amd64."
+            "Size 'a\\u000ab' is not supported; v0 supports sizes s, m, l, xl, 2xl and 4xl, and xs on linux/arm64 and linux/amd64."
         );
         let r = reasons("a\u{1}b", "agent-linux", "m", None, None);
         assert_eq!(
@@ -535,7 +539,7 @@ mod tests {
         (
             "unsupported_size",
             format!(
-                "Size '{size}' has no GPU '{gpu}'; a GPU lease takes sizes xl and 2xl. Ask for one with --size xl, or a larger size."
+                "Size '{size}' has no GPU '{gpu}'; a GPU lease takes sizes xl, 2xl and 4xl. Ask for one with --size xl, or a larger size."
             ),
         )
     }
@@ -545,9 +549,9 @@ mod tests {
     }
 
     #[test]
-    fn a_gpu_on_windows_amd64_at_xl_or_2xl_has_no_reason() {
+    fn a_gpu_on_windows_amd64_at_xl_2xl_or_4xl_has_no_reason() {
         for gpu in ["l4", "l40s"] {
-            for size in ["xl", "2xl"] {
+            for size in ["xl", "2xl", "4xl"] {
                 assert_eq!(
                     told(reasons(
                         "windows/amd64",
@@ -590,7 +594,7 @@ mod tests {
     #[test]
     fn a_gpu_at_any_other_size_is_unsupported_size_with_the_gpus_message_alone() {
         for gpu in ["l4", "l40s"] {
-            for size in ["xs", "s", "m", "l", "xxl", "XL", "4xl", ""] {
+            for size in ["xs", "s", "m", "l", "xxl", "XL", "3xl", "4XL", ""] {
                 assert_eq!(
                     told(reasons(
                         "windows/amd64",
@@ -606,7 +610,7 @@ mod tests {
         }
         assert_eq!(
             reasons("windows/amd64", "agent-windows", "s", Some("l40s"), None)[0].message,
-            "Size 's' has no GPU 'l40s'; a GPU lease takes sizes xl and 2xl. Ask for one with --size xl, or a larger size."
+            "Size 's' has no GPU 'l40s'; a GPU lease takes sizes xl, 2xl and 4xl. Ask for one with --size xl, or a larger size."
         );
     }
 
@@ -696,14 +700,20 @@ mod tests {
         (
             "unsupported_size",
             format!(
-                "Size '{size}' has no class 'c' on windows/amd64, where every host has at least 64 GiB of memory; class c takes size 2xl. Ask for it with --size 2xl, or for --class m."
+                "Size '{size}' has no class 'c' on windows/amd64, where every host has at least 64 GiB of memory; class c takes sizes 2xl and 4xl. Ask for one with --size 2xl, or for --class m."
             ),
         )
     }
 
     #[test]
     fn a_class_on_windows_amd64_at_a_size_it_takes_has_no_reason() {
-        for (class, size) in [("c", "2xl"), ("m", "xl"), ("m", "2xl")] {
+        for (class, size) in [
+            ("c", "2xl"),
+            ("c", "4xl"),
+            ("m", "xl"),
+            ("m", "2xl"),
+            ("m", "4xl"),
+        ] {
             assert_eq!(
                 told(reasons(
                     "windows/amd64",
@@ -744,7 +754,7 @@ mod tests {
 
     #[test]
     fn class_c_at_any_other_size_is_unsupported_size_with_the_classs_message() {
-        for size in ["xs", "s", "m", "l", "xl", "xxl", "2XL", "4xl", ""] {
+        for size in ["xs", "s", "m", "l", "xl", "xxl", "2XL", "3xl", "4XL", ""] {
             assert_eq!(
                 told(reasons(
                     "windows/amd64",
@@ -767,7 +777,7 @@ mod tests {
         }
         assert_eq!(
             reasons("windows/amd64", "agent-windows", "xl", None, Some("c"))[0].message,
-            "Size 'xl' has no class 'c' on windows/amd64, where every host has at least 64 GiB of memory; class c takes size 2xl. Ask for it with --size 2xl, or for --class m."
+            "Size 'xl' has no class 'c' on windows/amd64, where every host has at least 64 GiB of memory; class c takes sizes 2xl and 4xl. Ask for one with --size 2xl, or for --class m."
         );
         assert_eq!(
             codes(&reasons("linux/arm64", "x", "s", None, Some("c"))),
@@ -781,7 +791,7 @@ mod tests {
 
     #[test]
     fn class_m_at_a_size_its_platform_has_none_of_gives_that_platforms_own_message() {
-        for size in ["xs", "s", "m", "l", "xxl", "4xl"] {
+        for size in ["xs", "s", "m", "l", "xxl", "3xl"] {
             assert_eq!(
                 told(reasons(
                     "windows/amd64",
@@ -794,7 +804,7 @@ mod tests {
                 "{size}"
             );
         }
-        // A Linux platform takes xs to 2xl, so the platform is the one reason there.
+        // A Linux platform takes xs to 4xl, so the platform is the one reason there.
         for size in SIZES {
             assert_eq!(
                 told(reasons("linux/amd64", "agent-linux", size, None, Some("m"))),

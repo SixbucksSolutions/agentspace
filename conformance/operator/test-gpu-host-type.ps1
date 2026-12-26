@@ -3,6 +3,7 @@
 #
 # Conformance check of the instance type a provisioning run gives a host when leases wait for a GPU, and from #0574 for
 # a class (D206 G4c)
+# and from #0575 the size 4xl (D206 G4d)
 # (docs/driver.md, "Sizes and instance types", its GPU types, and "On a `ready` host"; docs/operator.md,
 # provision, step 4), run through the test seam. D206 G4 and G5 (E1.15-T01-S02, card #0545). Its sibling,
 # test-gpu-host-zone.ps1, shows which zone takes such a host.
@@ -16,7 +17,7 @@
 # reaches them.
 #
 # Each result's name ends in `(plants gp<k>-<name>, ...)`, naming each plant of
-# conformance/operator/plants/patches that it MUST fail under, or in `(no plant: <why>)`. `ds03`, of
+# conformance/operator/plants/patches that it MUST fail under (#0575's are the `xt` plants), or in `(no plant: <why>)`. `ds03`, of
 # conformance/new-host/plants, fails every result here, and no tag names it (docs/conformance.md,
 # "v1.15-T01-S02's cases and plants").
 #
@@ -58,7 +59,11 @@ function Test-GpType {
 $sizes = $script:GpSizes
 for ($i = 0; $i -lt $sizes.Count; $i++) {
   $size = $sizes[$i]
-  $plant = if ($size -ceq '2xl') { '(plants gp1-2xl-gets-xl-type)' } else { '(no plant: gp1 faults the lookup at 2xl, and each other cell of the table is the implementer''s unit test)' }
+  $plant = switch -CaseSensitive ($size) {
+    '2xl' { '(plants gp1-2xl-gets-xl-type)' }
+    '4xl' { '(plant xt7-gpu-4xl-gets-8xlarge)' }
+    default { '(no plant: gp1 faults the lookup at 2xl and xt7 at 4xl, and each other cell of the table is the implementer''s unit test)' }
+  }
   Test-GpType -Case "A: ${sec}: a lease of size $size asking l4 makes the host $($script:GpL4[$i]) $plant" `
     -Leases @((New-GpLease -N '1' -Size $size -Gpu 'l4')) -Want $script:GpL4[$i]
   Test-GpType -Case "B: ${sec}: a lease of size $size asking l40s makes the host $($script:GpL40s[$i]) $plant" `
@@ -112,6 +117,26 @@ Test-GpType -Case "U: ${sec}: a live ready lease holds the host and a class c le
 Test-GpType -Case "V: ${sec}: a class c lease at 2xl alone, on a host recorded at m8a.8xlarge with no live lease, makes it $classC, though the larger type would hold the lease: a run sizes such a host for what waits (plants ct5-class-type-never-chosen, ct6-class-type-not-mapped, gp7-plain-lease-takes-l4)" `
   -Leases @((New-GpLease -N '1' -Size '2xl' -Class 'c')) -Have 'm8a.8xlarge' -Want $classC
 
+# ---- The size 4xl (D206 G4d; #0575): a host meets a lease by vCPUs and memory both, and the run takes the larger class type ----
+# c8a.16xlarge has 64 vCPUs and 128 GiB, so it meets a plain 2xl and class c at either size, and never a plain 4xl.
+$classC4 = $script:GpClassC['4xl']
+Test-GpType -Case "W: ${sec}: a class c lease at 4xl with nothing else waiting makes the host $classC4, never m8a.16xlarge (plants ct5-class-type-never-chosen, ct6-class-type-not-mapped, gp7-plain-lease-takes-l4, xt1-class-4xl-never-chosen)" `
+  -Leases @((New-GpLease -N '1' -Size '4xl' -Class 'c')) -Want $classC4
+Test-GpType -Case "X: ${sec}: a class c lease at 4xl beside a plain lease at 2xl, which $classC4 meets, makes the host $classC4 (plants ct5-class-type-never-chosen, ct6-class-type-not-mapped, gp6-smallest-size-wins, gp7-plain-lease-takes-l4, xt1-class-4xl-never-chosen)" `
+  -Leases @((New-GpLease -N '1' -Size '4xl' -Class 'c' -Created '2026-11-21T00:00:01Z'), (New-GpLease -N '2' -Size '2xl' -Created '2026-11-21T00:00:02Z')) -Want $classC4
+Test-GpType -Case "Y: ${sec}: a class c lease at 4xl beside a plain lease at 4xl, which $classC4 does not meet, makes the host m8a.16xlarge (plants ct1-class-type-beside-plain-2xl, gp7-plain-lease-takes-l4, xt8-c8a-4xl-meets-plain)" `
+  -Leases @((New-GpLease -N '1' -Size '4xl' -Class 'c' -Created '2026-11-21T00:00:01Z'), (New-GpLease -N '2' -Size '4xl' -Created '2026-11-21T00:00:02Z')) -Want 'm8a.16xlarge'
+Test-GpType -Case "Z: ${sec}: a class c lease at 2xl beside a plain lease at 4xl makes the host m8a.16xlarge (plants gp6-smallest-size-wins, gp7-plain-lease-takes-l4)" `
+  -Leases @((New-GpLease -N '1' -Size '2xl' -Class 'c' -Created '2026-11-21T00:00:01Z'), (New-GpLease -N '2' -Size '4xl' -Created '2026-11-21T00:00:02Z')) -Want 'm8a.16xlarge'
+Test-GpType -Case "AA: ${sec}: a class c lease at 2xl beside a class c lease at 4xl makes the host the larger class type, $classC4 (plants ct5-class-type-never-chosen, ct6-class-type-not-mapped, gp6-smallest-size-wins, gp7-plain-lease-takes-l4, xt1-class-4xl-never-chosen)" `
+  -Leases @((New-GpLease -N '1' -Size '2xl' -Class 'c' -Created '2026-11-21T00:00:01Z'), (New-GpLease -N '2' -Size '4xl' -Class 'c' -Created '2026-11-21T00:00:02Z')) -Want $classC4
+Test-GpType -Case "AB: ${sec}: a plain lease at 4xl alone makes the host m8a.16xlarge (plant gp7-plain-lease-takes-l4)" `
+  -Leases @((New-GpLease -N '1' -Size '4xl')) -Want 'm8a.16xlarge'
+Test-GpType -Case "AC: ${sec}: a plain lease at 4xl beside an l4 lease at xl: the l4 model at the larger size, g6.16xlarge (plants gp5-plain-size-not-counted, gp6-smallest-size-wins, xt7-gpu-4xl-gets-8xlarge)" `
+  -Leases @((New-GpLease -N '1' -Size '4xl' -Created '2026-11-21T00:00:01Z'), (New-GpLease -N '2' -Size 'xl' -Gpu 'l4' -Created '2026-11-21T00:00:02Z')) -Want 'g6.16xlarge'
+Test-GpType -Case "AD: ${sec}: a class c lease at 4xl on a host recorded at m8a.16xlarge with no live lease makes it $classC4 (plants ct5-class-type-never-chosen, ct6-class-type-not-mapped, gp7-plain-lease-takes-l4, xt1-class-4xl-never-chosen)" `
+  -Leases @((New-GpLease -N '1' -Size '4xl' -Class 'c')) -Have 'm8a.16xlarge' -Want $classC4
+
 # ---- The same project's Linux host, whose run a GPU lease MUST NOT change ----
 function Test-GpLinux {
   param([Parameter(Mandatory)][string]$Case, [Parameter(Mandatory)]$Leases, [Parameter(Mandatory)][string]$Want)
@@ -135,5 +160,7 @@ Test-GpLinux -Case "J: ${sec}: a Linux run of a project whose Windows host waits
   -Leases @((New-GpLease -N '1' -Size '2xl' -Gpu 'l4'), (New-GpLease -N '2' -Size 'l' -Platform 'linux/arm64')) -Want 'm9g.2xlarge'
 Test-GpLinux -Case "K: ${sec}: a Linux lease that a hand edit gave a GPU sets no type: the plain lease at s decides, m9g.large (plants gp9-unplaceable-lease-counts)" `
   -Leases @((New-GpLease -N '1' -Size 's' -Platform 'linux/arm64'), (New-GpLease -N '2' -Size 'm' -Gpu 'l4' -Platform 'linux/arm64')) -Want 'm9g.large'
+Test-GpLinux -Case "AE: ${sec}: a Linux lease at 4xl makes the Linux host m9g.16xlarge (no plant: no xt plant edits the linux/arm64 column, which the lease CLI's xs3 does)" `
+  -Leases @((New-GpLease -N '1' -Size '4xl' -Platform 'linux/arm64')) -Want 'm9g.16xlarge'
 
 Exit-ConformanceRun

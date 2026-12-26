@@ -1033,7 +1033,7 @@ through `scripts\heavy-gate.ps1` like any other.
   a 1.9 GB tmpfs, and one debug build of the workspace's tests took 9.3 GB.
   - **The slots follow the host's size** (D197 H1, from #0522's merge): the smaller of cores / 2 + 1
     and MemTotal in KiB / (5 * 1048576), in whole numbers, at least 1 and at most 12. That is 1 on
-    `xs` and `s`, 3 on `m`, 5 on `l`, 9 on `xl` and 12 on `2xl`.
+    `xs` and `s`, 3 on `m`, 5 on `l`, 9 on `xl` and 12 on `2xl` and `4xl`.
   - **Its forms:** `scripts/heavy-gate.sh --out <folder> --name <nnn-what> [--slots 1|2 | --alone] -- <command...>`
     for a run, and `scripts/heavy-gate.sh --hold-minutes <n> [--slots 1|2 | --alone]` for a hold of a
     run made elsewhere. On a host with one slot, `--slots 2` takes that one and says so. `--alone`

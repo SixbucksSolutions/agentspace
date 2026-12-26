@@ -1,0 +1,13 @@
+diff --git a/crates/agentspace-driver-ec2/src/reasons.rs b/crates/agentspace-driver-ec2/src/reasons.rs
+index 2a69178..ca75be2 100644
+--- a/crates/agentspace-driver-ec2/src/reasons.rs
++++ b/crates/agentspace-driver-ec2/src/reasons.rs
+@@ -233,7 +233,7 @@ fn no_gpu_at(size: &str, gpu: &str) -> String {
+         "Size '{}' has no GPU '{}'; a GPU lease {}",
+         quote(size),
+         quote(gpu),
+-        takes_sizes(&gpu_sizes_on(GPU_PLATFORM, gpu))
++        takes_sizes(&["xl", "2xl"])
+     )
+ }
+ 

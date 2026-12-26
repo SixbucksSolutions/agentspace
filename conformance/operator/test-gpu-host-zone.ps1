@@ -50,7 +50,7 @@ function Get-GpReasonHostZone([string]$Size, [string]$Gpu, [string]$Zone, [strin
 }
 function Get-GpHostZoneMessage([string]$Zone, [string]$Type) { "Zone '$Zone', where the host is, does not offer instance type '$Type'; nothing was changed." }
 # The types a creation asks about (D206 G4c, G6): the plain ladder, then the class types, then, at a GPU type, that
-# model's two.
+# model's three (D206 G4d).
 $askedPlain = @($script:GpPlain) + @($script:GpClassC.Values)
 $askedL4 = @($askedPlain) + @($script:GpL4)
 $askedL40s = @($askedPlain) + @($script:GpL40s)
@@ -79,7 +79,7 @@ function Add-GpCreatedProblem {
   }
 }
 
-$case = "A: ${dep}: a creation at a GPU type reads the offerings once, of the plain ladder, the class type and that model's two types, then counts, and puts the host in the least-used zone with InstanceType=g6.4xlarge (plants ct2-ladder-no-class, gp10-creation-drops-plain, gp11-creation-drops-gpu-ladder, zn1-fewest-most)"
+$case = "A: ${dep}: a creation at a GPU type reads the offerings once, of the plain ladder, the class types and that model's types, then counts, and puts the host in the least-used zone with InstanceType=g6.4xlarge (plants ct2-ladder-no-class, gp10-creation-drops-plain, gp11-creation-drops-gpu-ladder, zn1-fewest-most, xt4-win-ladder-no-m8a-4xl, xt5-win-ladder-no-c8a-4xl, xt6-gpu-ladder-no-4xl, xt7-gpu-4xl-gets-8xlarge)"
 Invoke-HpInHome -Name $case -Body {
   param($h, $s)
   Initialize-GpCreation $h $s @((New-GpLease -N '1' -Size 'xl' -Gpu 'l4')) -Counts @{ 'us-east-2a' = 2; 'us-east-2b' = 1; 'us-east-2c' = 2 }
@@ -89,12 +89,12 @@ Invoke-HpInHome -Name $case -Body {
   Add-HpRunProblems $p $run 1
   $got = Get-GpCallTexts $calls
   $want = @((Get-GpCallStack), (Get-GpCallOfferings $askedL4), (Get-GpCallCount))
-  if ($got.Count -lt 3 -or ($got[0..2] -join "`n") -cne ($want -join "`n")) { $p.Add("The first three calls are not the existence check, the offerings read of the five types and the count; the calls: $(Get-GpNames $calls)") }
+  if ($got.Count -lt 3 -or ($got[0..2] -join "`n") -cne ($want -join "`n")) { $p.Add("The first three calls are not the existence check, the offerings read of the types asked and the count; the calls: $(Get-GpNames $calls)") }
   Add-GpCreatedProblem $p $calls 'us-east-2b' 'g6.4xlarge'
   Write-HpProblems $case $p
 }
 
-$case = "B: ${dep}: a creation for an l40s lease asks the offerings of the g6e types with the plain ladder and the class type, and passes InstanceType=g6e.8xlarge for a lease at 2xl (plants ct2-ladder-no-class, gp1-2xl-gets-xl-type, gp10-creation-drops-plain, gp11-creation-drops-gpu-ladder, zn1-fewest-most)"
+$case = "B: ${dep}: a creation for an l40s lease asks the offerings of the g6e types with the plain ladder and the class types, and passes InstanceType=g6e.8xlarge for a lease at 2xl (plants ct2-ladder-no-class, gp1-2xl-gets-xl-type, gp10-creation-drops-plain, gp11-creation-drops-gpu-ladder, zn1-fewest-most, xt4-win-ladder-no-m8a-4xl, xt5-win-ladder-no-c8a-4xl, xt6-gpu-ladder-no-4xl, xt7-gpu-4xl-gets-8xlarge)"
 Invoke-HpInHome -Name $case -Body {
   param($h, $s)
   Initialize-GpCreation $h $s @((New-GpLease -N '1' -Size '2xl' -Gpu 'l40s')) -Counts @{ 'us-east-2a' = 1; 'us-east-2b' = 2; 'us-east-2c' = 2 }
@@ -103,7 +103,7 @@ Invoke-HpInHome -Name $case -Body {
   $p = New-HpProblems
   Add-HpRunProblems $p $run 1
   $got = Get-GpCallTexts $calls
-  if ($got.Count -lt 2 -or $got[1] -cne (Get-GpCallOfferings $askedL40s)) { $p.Add("The offerings read is not of the plain ladder, the class type and the two g6e types; the calls: $(Get-GpNames $calls)") }
+  if ($got.Count -lt 2 -or $got[1] -cne (Get-GpCallOfferings $askedL40s)) { $p.Add("The offerings read is not of the plain ladder, the class types and the g6e types; the calls: $(Get-GpNames $calls)") }
   Add-GpCreatedProblem $p $calls 'us-east-2a' 'g6e.8xlarge'
   Write-HpProblems $case $p
 }
@@ -123,6 +123,10 @@ function Test-GpPassedOver {
 }
 Test-GpPassedOver -Lacked 'm8a.8xlarge' -Case "C: ${dep}: a zone that offers the GPU type but lacks one plain type of the ladder is passed over (plants gp10-creation-drops-plain, zn1-fewest-most, zn3-no-ladder)"
 Test-GpPassedOver -Lacked 'g6.8xlarge' -Case "D: ${dep}: a zone that offers the type asked but lacks another g6 type of its model is passed over (plants gp11-creation-drops-gpu-ladder, zn1-fewest-most, zn3-no-ladder)"
+# D206 G4d: the 4xl types are in the ladders, so a zone that lacks one alone is passed over.
+Test-GpPassedOver -Lacked 'm8a.16xlarge' -Case "AA: ${dep}: a zone that lacks only the plain 4xl type, m8a.16xlarge, is passed over (plants gp10-creation-drops-plain, xt4-win-ladder-no-m8a-4xl, zn1-fewest-most, zn3-no-ladder)"
+Test-GpPassedOver -Lacked 'c8a.16xlarge' -Case "AB: ${dep}: a zone that lacks only the class type at 4xl, c8a.16xlarge, is passed over (plants ct2-ladder-no-class, xt5-win-ladder-no-c8a-4xl, zn1-fewest-most, zn3-no-ladder)"
+Test-GpPassedOver -Lacked 'g6.16xlarge' -Case "AC: ${dep}: a zone that offers the type asked but lacks its model's 4xl type, g6.16xlarge, is passed over (plants gp11-creation-drops-gpu-ladder, xt6-gpu-ladder-no-4xl, xt7-gpu-4xl-gets-8xlarge, zn1-fewest-most, zn3-no-ladder)"
 
 $case = "E: ${dep}: with no zone offering the whole list, the host goes in the least-used zone that offers the type asked, here not the zone that lacks it (plants zn1-fewest-most, zn4-no-fallback)"
 Invoke-HpInHome -Name $case -Body {
@@ -187,7 +191,7 @@ Invoke-HpInHome -Name $case -Body {
   Write-HpProblems $case $p
 }
 
-$case = "I: ${sec}: no zone offers the GPU type decided: the run makes the existence check and the offerings read alone, exits 1 with today's no-zone message, and logs a place refused line for each refused lease, then deploy failed (plants ct2-ladder-no-class, gp1-2xl-gets-xl-type, gp2-newest-model-wins, gp6-smallest-size-wins, gp10-creation-drops-plain, gp11-creation-drops-gpu-ladder, gp12-no-zone-refused-as-plain, gp13-mix-plain-lease-refused, gp14-other-model-refused, gp15-only-asked-size-refused, zn5-count-no-zone)"
+$case = "I: ${sec}: no zone offers the GPU type decided: the run makes the existence check and the offerings read alone, exits 1 with today's no-zone message, and logs a place refused line for each refused lease, then deploy failed (plants ct2-ladder-no-class, gp1-2xl-gets-xl-type, gp2-newest-model-wins, gp6-smallest-size-wins, gp10-creation-drops-plain, gp11-creation-drops-gpu-ladder, gp12-no-zone-refused-as-plain, gp13-mix-plain-lease-refused, gp14-other-model-refused, gp15-only-asked-size-refused, zn5-count-no-zone, xt4-win-ladder-no-m8a-4xl, xt5-win-ladder-no-c8a-4xl, xt6-gpu-ladder-no-4xl, xt7-gpu-4xl-gets-8xlarge)"
 Invoke-HpInHome -Name $case -Body {
   param($h, $s)
   $run = & $noZoneRun $h $s
@@ -254,7 +258,7 @@ Invoke-HpInHome -Name $case -Body {
 
 # ---- The class types (D206 G4c) ----
 
-$case = "T: ${dep}: a creation for a plain lease at xl reads the offerings of the plain ladder and the class type, and passes over the least-used zone, which lacks only $classC (plants ct2-ladder-no-class, gp7-plain-lease-takes-l4, zn1-fewest-most, zn3-no-ladder)"
+$case = "T: ${dep}: a creation for a plain lease at xl reads the offerings of the plain ladder and the class types, and passes over the least-used zone, which lacks only $classC (plants ct2-ladder-no-class, gp7-plain-lease-takes-l4, zn1-fewest-most, zn3-no-ladder, xt4-win-ladder-no-m8a-4xl, xt5-win-ladder-no-c8a-4xl)"
 Invoke-HpInHome -Name $case -Body {
   param($h, $s)
   Initialize-GpCreation $h $s @((New-GpLease -N '1' -Size 'xl')) -Offerings (New-GpOfferingsBut @{ 'us-east-2a' = @($classC) }) -Counts @{ 'us-east-2b' = 1; 'us-east-2c' = 2 }
@@ -263,12 +267,12 @@ Invoke-HpInHome -Name $case -Body {
   $p = New-HpProblems
   Add-HpRunProblems $p $run 1
   $got = Get-GpCallTexts $calls
-  if ($got.Count -lt 2 -or $got[1] -cne (Get-GpCallOfferings $askedPlain)) { $p.Add("The offerings read is not of the plain ladder and the class type; the calls: $(Get-GpNames $calls)") }
+  if ($got.Count -lt 2 -or $got[1] -cne (Get-GpCallOfferings $askedPlain)) { $p.Add("The offerings read is not of the plain ladder and the class types; the calls: $(Get-GpNames $calls)") }
   Add-GpCreatedProblem $p $calls 'us-east-2b' 'm8a.4xlarge'
   Write-HpProblems $case $p
 }
 
-$case = "U: ${dep}: a creation for a class c lease at 2xl passes InstanceType=$classC, and passes over the least-used zone, which lacks a plain type of the ladder (plants ct5-class-type-never-chosen, ct6-class-type-not-mapped, gp7-plain-lease-takes-l4, zn1-fewest-most, zn3-no-ladder)"
+$case = "U: ${dep}: a creation for a class c lease at 2xl passes InstanceType=$classC, and passes over the least-used zone, which lacks a plain type of the ladder (plants ct5-class-type-never-chosen, ct6-class-type-not-mapped, gp7-plain-lease-takes-l4, zn1-fewest-most, zn3-no-ladder, xt4-win-ladder-no-m8a-4xl, xt5-win-ladder-no-c8a-4xl)"
 Invoke-HpInHome -Name $case -Body {
   param($h, $s)
   Initialize-GpCreation $h $s @((New-GpLease -N '1' -Size '2xl' -Class 'c')) -Offerings (New-GpOfferingsBut @{ 'us-east-2a' = @('m8a.8xlarge') }) -Counts @{ 'us-east-2b' = 1; 'us-east-2c' = 2 }
@@ -277,7 +281,7 @@ Invoke-HpInHome -Name $case -Body {
   $p = New-HpProblems
   Add-HpRunProblems $p $run 1
   $got = Get-GpCallTexts $calls
-  if ($got.Count -lt 2 -or $got[1] -cne (Get-GpCallOfferings $askedPlain)) { $p.Add("The offerings read is not of the plain ladder and the class type; the calls: $(Get-GpNames $calls)") }
+  if ($got.Count -lt 2 -or $got[1] -cne (Get-GpCallOfferings $askedPlain)) { $p.Add("The offerings read is not of the plain ladder and the class types; the calls: $(Get-GpNames $calls)") }
   Add-GpCreatedProblem $p $calls 'us-east-2b' $classC
   Write-HpProblems $case $p
 }

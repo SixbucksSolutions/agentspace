@@ -1696,7 +1696,7 @@ mod tests {
             arm("m8a.large")
         );
         // From v1.15 a GPU type too: with no `-Platform` it is refused as for linux/arm64 (D206 G7).
-        for gpu in ["g6.4xlarge", "g6e.8xlarge"] {
+        for gpu in ["g6.4xlarge", "g6e.8xlarge", "g6.16xlarge"] {
             assert_eq!(
                 fails(&["deploy", "-Host", "p", "-InstanceType", gpu]),
                 arm(gpu),
@@ -1788,13 +1788,13 @@ mod tests {
     /// code (D206 G4b).
     fn windows_types_message(bad: &str) -> String {
         format!(
-            "agentspace: -InstanceType MUST be, for windows/amd64, one of agentspace's types there: m8a.4xlarge, m8a.8xlarge, c8a.8xlarge, g6.4xlarge, g6.8xlarge, g6e.4xlarge or g6e.8xlarge, not '{bad}'."
+            "agentspace: -InstanceType MUST be, for windows/amd64, one of agentspace's types there: m8a.4xlarge, m8a.8xlarge, m8a.16xlarge, c8a.8xlarge, c8a.16xlarge, g6.4xlarge, g6.8xlarge, g6.16xlarge, g6e.4xlarge, g6e.8xlarge or g6e.16xlarge, not '{bad}'."
         )
     }
 
     /// D206 G4b (#0573) and G7 (#0545): on `windows/amd64` `-InstanceType` takes the driver's own types
     /// there and nothing else, exactly, class `c`'s among them (G4c, #0574), and the refusal lists them. A
-    /// smaller type of any family, a larger one and one of R class are refused alike. On a Linux platform
+    /// smaller type of any family, a larger one, one between two of them and one of R class are refused alike. On a Linux platform
     /// no GPU type is taken.
     #[test]
     fn windows_amd64_takes_agentspaces_own_types_alone_and_the_gpu_types_there_alone() {
@@ -1812,14 +1812,20 @@ mod tests {
                 .map(str::to_string),
             )
         };
-        for value in ["m8a.4xlarge", "m8a.8xlarge", "c8a.8xlarge"] {
+        for value in [
+            "m8a.4xlarge",
+            "m8a.8xlarge",
+            "m8a.16xlarge",
+            "c8a.8xlarge",
+            "c8a.16xlarge",
+        ] {
             assert!(
                 matches!(on("windows/amd64", value), Parsed::Run(_)),
                 "{value}"
             );
         }
         for family in ["g6", "g6e"] {
-            for size in ["4xlarge", "8xlarge"] {
+            for size in ["4xlarge", "8xlarge", "16xlarge"] {
                 let value = format!("{family}.{size}");
                 assert!(
                     matches!(on("windows/amd64", &value), Parsed::Run(_)),
@@ -1846,7 +1852,9 @@ mod tests {
             "m8a.metal",
             "c8a.large",
             "c8a.4xlarge",
-            "c8a.16xlarge",
+            "c8a.12xlarge",
+            "c8a.24xlarge",
+            "m8a.24xlarge",
             "r8a.4xlarge",
             "g6.xlarge",
             "g6.2xlarge",
@@ -1854,8 +1862,9 @@ mod tests {
             "g6e.2xlarge",
             "g6.large",
             "g6.12xlarge",
-            "g6.16xlarge",
+            "g6.24xlarge",
             "g6e.12xlarge",
+            "g6e.24xlarge",
             "g6.metal",
             "g5.xlarge",
             "gr6.4xlarge",

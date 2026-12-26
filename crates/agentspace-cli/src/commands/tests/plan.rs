@@ -169,6 +169,40 @@ fn a_plan_on_windows_amd64_is_xl_whatever_its_agents() {
     }
 }
 
+/// The plan of the most agents a turn may have, 32, is `xl` on every platform, and one agent more is
+/// `plan_too_large` at `xl` with the same limit: no plan picks `2xl` or `4xl` (D193; D206 G4d).
+#[test]
+fn the_largest_plan_is_xl_on_every_platform_and_no_plan_picks_2xl_or_4xl() {
+    for platform in ["linux/arm64", "linux/amd64", "windows/amd64"] {
+        for (subagents, state) in [(31, "ready"), (32, "unsatisfiable")] {
+            let mut env = Env::new();
+            env.vars
+                .insert("AGENTSPACE_PROXY_COMMAND".to_owned(), "proxy %h".into());
+            put_plan(&env, "p.json", &wide_plan(subagents));
+            let log = Log::default();
+            let line = [
+                "lease",
+                "create",
+                "--project",
+                "demo",
+                "--platform",
+                platform,
+                "--plan=p.json",
+            ];
+            let d = doc(&env.run(&line, &fake(&log), &[ID_A]));
+            assert_eq!(d["size"], "xl", "{platform} {subagents}");
+            assert_eq!(d["state"], state, "{platform} {subagents}");
+            assert_eq!(env.records()[0].size, "xl", "{platform} {subagents}");
+            if state == "unsatisfiable" {
+                assert_eq!(
+                    d["reasons"],
+                    json!([{"code": "plan_too_large", "message": TOO_LARGE_33}])
+                );
+            }
+        }
+    }
+}
+
 #[test]
 fn a_plan_no_size_holds_is_plan_too_large_alone_at_xl_and_no_driver_places_it() {
     let mut env = Env::new();

@@ -340,6 +340,10 @@ Test-SzType @{
   Leases = { @((New-SzLease 1 -Size '2xl')) }
 }
 Test-SzType @{
+  N = 'a pending 4xl alone gives m9g.16xlarge (D206 G4d)'; Seed = 'ready'; Want = 'm9g.16xlarge'
+  Leases = { @((New-SzLease 1 -Size '4xl')) }
+}
+Test-SzType @{
   N = 'a pending xxl alone gives no type'; Seed = 'ready'; Want = ''; Locks = $true
   Leases = { @((New-SzLease 1 -Size 'xxl')) }
 }

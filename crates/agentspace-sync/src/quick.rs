@@ -200,14 +200,17 @@ mod tests {
             "g6.8xlarge",
             "g6e.4xlarge",
             "g6e.8xlarge",
+            "g6.16xlarge",
+            "g6e.16xlarge",
             "c8a.8xlarge",
+            "c8a.16xlarge",
         ] {
             assert_eq!(on(win, t, Some(t)), Choice::Quick, "{t}");
             assert_eq!(on(win, t, None), Choice::Quick, "{t}");
             assert_eq!(on("linux/amd64", t, None), skipped(NOT_AT_SIZE), "{t}");
         }
         // Another type decided, a plain one or the other model's, is a full run.
-        for decided in ["g6.8xlarge", "g6e.4xlarge", "m8a.4xlarge"] {
+        for decided in ["g6.8xlarge", "g6.16xlarge", "g6e.4xlarge", "m8a.4xlarge"] {
             assert_eq!(
                 on(win, "g6.4xlarge", Some(decided)),
                 skipped(NOT_AT_SIZE),
