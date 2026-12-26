@@ -39,7 +39,8 @@
 # that gives `--board` is refused as a usage error before any request is made.
 #
 # Run: pwsh -NoProfile -File conformance/lease-cli/test-gpu.ps1
-# Exit: 0 when every check passed, 1 when any failed, 2 when none failed and any was skipped (no CA, for the ready cases).
+# Exit: 0 when every check passed, 1 when any failed, 2 when none failed and any was skipped (no CA, for the pending and
+# ready cases).
 
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'harness.ps1')
@@ -396,22 +397,22 @@ try {
   Test-GpUnsatisfiable "$fields`: create --platform windows/arm64 --size xxl with no --gpu has the plain platform and size messages, and no gpu member in the document or the record (no plant: no plant of this file changes a line without --gpu)" `
     -Extra @('--platform', 'windows/arm64', '--size', 'xxl') -Codes unsupported_platform, unsupported_size -Messages (Get-LpPlatformMessage 'windows/arm64'), (Get-LpSizeMessage 'xxl') -Platform 'windows/arm64' -Size 'xxl' -Gpu ''
 
-  # ===== C5: pending, which needs no CA =====
-  $pend = Invoke-GpLease -Arguments @('create', '--project', 'gppend', '--platform', 'windows/amd64', '--gpu', 'l4')
-  $pendDoc = ConvertFrom-CcJson $pend.Stdout
-  $pendId = if ((Test-CcSuccess $pend) -and $pendDoc['state'] -ceq 'pending') { [string]$pendDoc['id'] } else { '' }
-  Test-Cc "$create`: A pending GPU lease holds gpu right after size, in its document and its record (no plant: no plant of this file leaves gpu out of what create prints)" {
-    Get-GpLeaseProblem -Run $pend -State pending -Gpu 'l4'
-  }
-  Test-Cc "$release`: release of a pending GPU lease keeps gpu right after size, in the released document and record (no plant: no plant of this file changes release)" {
-    if (-not $pendId) { return 'There was no pending GPU lease to release' }
-    Get-GpLeaseProblem -Run (Invoke-GpLease -Arguments @('release', $pendId)) -State released -Gpu 'l4'
-  }
-
-  # ===== C5: ready, kept by get, list, renew, touch and release: they need the throwaway CA =====
+  # ===== C5: pending and ready, kept by get, list, renew, touch and release: they need the throwaway CA =====
   if (-not $lab.CaReady) {
-    Write-ConformanceResult -Name "$create, $get, $list, $renew, $touch and $release of a ready GPU lease" -Status SKIPPED -Reason "No throwaway CA could be made: $($lab.CaReason)"
+    Write-ConformanceResult -Name "$create, $get, $list, $renew, $touch and $release of a pending or ready GPU lease" -Status SKIPPED -Reason "No throwaway CA could be made: $($lab.CaReason)"
   } else {
+    # Pending.
+    $pend = Invoke-GpLease -Arguments @('create', '--project', 'gppend', '--platform', 'windows/amd64', '--gpu', 'l4')
+    $pendDoc = ConvertFrom-CcJson $pend.Stdout
+    $pendId = if ((Test-CcSuccess $pend) -and $pendDoc['state'] -ceq 'pending') { [string]$pendDoc['id'] } else { '' }
+    Test-Cc "$create`: A pending GPU lease holds gpu right after size, in its document and its record (no plant: no plant of this file leaves gpu out of what create prints)" {
+      Get-GpLeaseProblem -Run $pend -State pending -Gpu 'l4'
+    }
+    Test-Cc "$release`: release of a pending GPU lease keeps gpu right after size, in the released document and record (no plant: no plant of this file changes release)" {
+      if (-not $pendId) { return 'There was no pending GPU lease to release' }
+      Get-GpLeaseProblem -Run (Invoke-GpLease -Arguments @('release', $pendId)) -State released -Gpu 'l4'
+    }
+
     # The holder lease holds the host (D153 F1), so that each create answers ready and starts no run.
     [void](Add-ConformanceHolderLease -ConformanceHome $lab -Project 'gpwin' -Platform 'windows/amd64')
     $w = @('--platform', 'windows/amd64')

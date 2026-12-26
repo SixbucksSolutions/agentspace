@@ -331,11 +331,11 @@ try {
 
   # ===== Controls of v1.15: what names or holds gpu passes v3's schema and fails v2's, v1's and v0's =====
   foreach ($c in @(
-      @{ What = '--gpu given twice, a usage error for the field gpu'; A = @('--gpu', 'l4', '--gpu', 'l4'); Code = 'usage'; Kind = 'error' }
-      @{ What = '--gpu a100, an invalid_value for the field gpu'; A = @('--gpu', 'a100'); Code = 'invalid_value'; Kind = 'error' }
-      @{ What = '--gpu l4, a lease document that holds gpu'; A = @('--gpu', 'l4'); Code = ''; Kind = 'lease' }
+      @{ What = '--gpu given twice, a usage error for the field gpu'; A = @('--gpu', 'l4', '--gpu', 'l4'); Code = 'usage'; Kind = 'error'; Plant = $c1 }
+      @{ What = '--gpu a100, an invalid_value for the field gpu'; A = @('--gpu', 'a100'); Code = 'invalid_value'; Kind = 'error'; Plant = $c1 }
+      @{ What = '--gpu l4, a lease document that holds gpu'; A = @('--gpu', 'l4'); Code = ''; Kind = 'lease'; Plant = '(plants c1-v2-schemas-are-v3s, c2-plain-doc-has-resident)' }
     )) {
-    $name = "lease-api.md#schemas: Control: create $($c.What), which only contract v3 has, validates against v3's schema and fails v2's, v1's and v0's $c1"
+    $name = "lease-api.md#schemas: Control: create $($c.What), which only contract v3 has, validates against v3's schema and fails v2's, v1's and v0's $($c.Plant)"
     $p = [System.Collections.Generic.List[string]]::new()
     try {
       $run = Invoke-V3Cli -Arguments (@('lease', 'create', '--project', 'v3c-nocap') + $c.A)

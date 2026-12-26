@@ -443,3 +443,17 @@ plants".
 | wl8 (`wl8-found-in-check-silent`) | `agentspace-driver-ec2/src/host.rs` | Not listed, not approved and unreadable answer nothing to say | `check_pending_answers_not_listed_and_not_approved_and_writes_nothing` and 3 more |
 | wl9 (`wl9-ready-lease-warned`) | `agentspace-cli/src/commands/show.rs` | A lease that ends a wait `ready` gets the line heard before | `a_lease_that_is_ready_at_the_end_says_nothing` and 1 more |
 | wl10 (`wl10-other-line-first`) | `agentspace-cli/src/commands/show.rs` | A start that failed is told before a refusal | `one_line_is_told_when_more_than_one_thing_applies` and 1 more |
+
+## The v1.15 GPU lease plants
+
+**RFC 2119 keywords again.** These are the plants of `conformance/lease-cli/test-gpu.ps1` (E1.15-T01-S01, #0544;
+D206 G1 to G3): `patches\gp1.patch` to `gp3.patch`. Their tags and the results each one MUST fail are in
+[conformance.md](../../../docs/conformance.md), "E1.15-T01-S01's cases and plants".
+
+- **Each is one fault in one file of `agentspace-cli`**, so its patch is applied with a plain `git apply`.
+
+| Plant | File | The fault |
+|---|---|---|
+| gp1 (`gp1-driver-no-gpu`) | `agentspace-cli/src/commands/create.rs` | `create` gives the driver no GPU, so the driver judges a GPU lease as a plain one, while the record keeps `gpu` |
+| gp2 (`gp2-renew-drops`) | `agentspace-cli/src/commands/renew.rs` | `renew` drops `gpu` from the record it keeps, and so from its document |
+| gp3 (`gp3-gpu-after-ttl`) | `agentspace-cli/src/commands/create.rs` | `gpu` is checked after the TTL, so a bad TTL is reported in place of a bad GPU |

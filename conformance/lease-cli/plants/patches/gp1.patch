@@ -1,0 +1,13 @@
+diff --git a/crates/agentspace-cli/src/commands/create.rs b/crates/agentspace-cli/src/commands/create.rs
+index 7fd1815..c217586 100644
+--- a/crates/agentspace-cli/src/commands/create.rs
++++ b/crates/agentspace-cli/src/commands/create.rs
+@@ -468,7 +468,7 @@ fn create_once(
+                     profile: &req.profile,
+                     size: &req.size,
+                     ttl_seconds: req.ttl_seconds,
+-                    gpu: req.gpu.as_deref(),
++                    gpu: None,
+                 },
+             )
+             .map_err(|f| driver_failure(Sub::Create, &f))?,
