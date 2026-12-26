@@ -820,6 +820,9 @@ $installs = @(
     @('localswim', (Join-Path $agentspaceDir 'bin')),
     @('agentspace-touch.ps1', (Join-Path $agentspaceDir 'bin')),
     @('agentspace-touch', (Join-Path $agentspaceDir 'bin')),
+    @('agentspace-desktop-setup.ps1', $agentspaceDir),
+    @('agentspace-desktop.ps1', (Join-Path $agentspaceDir 'bin')),
+    @('agentspace-desktop', (Join-Path $agentspaceDir 'bin')),
     @('idle.conf', $agentspaceDir)
 )
 foreach ($entry in $installs) {

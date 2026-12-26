@@ -794,7 +794,7 @@ try {
 
   # --- The file set -----------------------------------------------------------------------------------------------
   Test-WtCase 'Files [W-LIST]: box/windows holds exactly the files operator.md lists and the tests folder' {
-    $want = @('agentspace-boot.ps1', 'agentspace-gpu.ps1', 'agentspace-idle-check.ps1', 'agentspace-patch-check.ps1', 'agentspace-patch.ps1', 'agentspace-tools.ps1', 'agentspace-touch', 'agentspace-touch.ps1', 'bootstrap.ps1', 'cloudwatch-agent.json', 'idle.conf', 'install.ps1', 'localswim', 'localswim.ps1', 'sshd_config.agentspace')
+    $want = @('agentspace-boot.ps1', 'agentspace-desktop', 'agentspace-desktop-setup.ps1', 'agentspace-desktop.ps1', 'agentspace-gpu.ps1', 'agentspace-idle-check.ps1', 'agentspace-patch-check.ps1', 'agentspace-patch.ps1', 'agentspace-tools.ps1', 'agentspace-touch', 'agentspace-touch.ps1', 'bootstrap.ps1', 'cloudwatch-agent.json', 'idle.conf', 'install.ps1', 'localswim', 'localswim.ps1', 'sshd_config.agentspace')
     $got = @(Get-ChildItem -LiteralPath $resolvedDir -File -Force -Name | Sort-Object)
     $wantSorted = @($want | Sort-Object)
     Assert-WtEqual ($got -join ',') ($wantSorted -join ',') 'The files of box/windows'
@@ -854,6 +854,23 @@ try {
     Assert-Wt ($t -match '(?m)^\s*exec\s+.*agentspace-touch\.ps1' -or $t -match '(?m)exit\s+\$\?' -or $t -match '(?m)exit\s+\$rc') 'The shim MUST exit with the program''s status'
   }
 
+  # --- agentspace-desktop, the Git Bash shim of the signed-in desktop (D206 P3) ------------------------------------------------
+  Test-WtCase 'Desktop: The shim holds LF line endings alone' {
+    $bytes = Read-WtBytes -Path (Join-Path $resolvedDir 'agentspace-desktop')
+    Assert-Wt ($bytes.Length -gt 0) 'agentspace-desktop MUST NOT be empty'
+    Assert-Wt (-not ($bytes -contains [byte]13)) 'agentspace-desktop MUST hold no CR (bash needs LF alone)'
+  }
+  Test-WtCase 'Desktop [W-SHIM]: The shim converts no argument, passes on the caller''s own MSYS2_ARG_CONV_EXCL, runs PowerShell 7 by its full path, and exits with its status' {
+    $t = Read-WtScriptText 'agentspace-desktop'
+    Assert-Wt ($t -match "(?m)^export MSYS2_ARG_CONV_EXCL='\*'\s*$") 'The shim MUST set MSYS2_ARG_CONV_EXCL to *'
+    Assert-Wt ($t.IndexOf('AGENTSPACE_DESKTOP_SHIM="set:$MSYS2_ARG_CONV_EXCL"') -gt 0 -and $t.IndexOf('AGENTSPACE_DESKTOP_SHIM="set:$MSYS2_ARG_CONV_EXCL"') -lt $t.IndexOf("export MSYS2_ARG_CONV_EXCL=")) 'The shim MUST note the caller''s own setting before it sets its own'
+    Assert-Wt ($t.EndsWith("`nexec 'C:\Program Files\PowerShell\7\pwsh.exe' -NoProfile -NonInteractive -File C:/ProgramData/agentspace/bin/agentspace-desktop.ps1 `"`$@`"`n")) 'The shim MUST run agentspace-desktop.ps1 in its own place, with its arguments as given, and so exit with its status'
+  }
+  Test-WtCase 'Desktop (text) [W-DESKTOP]: install.ps1 puts the program and its shim in the bin folder, and the setup beside the other scripts' {
+    $t = Read-WtScriptCode 'install.ps1'
+    foreach ($line in "@('agentspace-desktop.ps1', (Join-Path `$agentspaceDir 'bin'))", "@('agentspace-desktop', (Join-Path `$agentspaceDir 'bin'))", "@('agentspace-desktop-setup.ps1', `$agentspaceDir)") { Assert-Wt $t.Contains($line) ("install.ps1 MUST hold {0}" -f $line) }
+  }
+
   # --- Windows PowerShell 5.1 -------------------------------------------------------------------------------------------
   Assert-Wt (Test-Path -LiteralPath $winPowerShell -PathType Leaf) 'Windows PowerShell 5.1 is not on this laptop'
   # install.ps1's two cases below fail on the plant W-51 (a PowerShell 7 operator in the CloudWatch step), and so
@@ -879,7 +896,7 @@ try {
       Assert-Wt ($code -notmatch '-AsArray\b|-SchemaFile\b|-ErrorAction\s+Break') 'A PowerShell 7 parameter'
     }
   }
-  foreach ($name in @('agentspace-boot.ps1', 'agentspace-gpu.ps1', 'agentspace-patch.ps1', 'agentspace-patch-check.ps1', 'agentspace-idle-check.ps1', 'agentspace-tools.ps1', 'agentspace-touch.ps1', 'bootstrap.ps1', 'install.ps1', 'localswim.ps1')) {
+  foreach ($name in @('agentspace-boot.ps1', 'agentspace-desktop-setup.ps1', 'agentspace-desktop.ps1', 'agentspace-gpu.ps1', 'agentspace-patch.ps1', 'agentspace-patch-check.ps1', 'agentspace-idle-check.ps1', 'agentspace-tools.ps1', 'agentspace-touch.ps1', 'bootstrap.ps1', 'install.ps1', 'localswim.ps1')) {
     $nameCopy = $name
     Test-WtCase "Parse: $nameCopy parses under PowerShell 7 with no error" {
       $p = Join-Path $resolvedDir $nameCopy
