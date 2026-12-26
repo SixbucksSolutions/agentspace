@@ -12,10 +12,11 @@
 # the host powers off when its newest proof of life (F11) is 60 minutes old. The window is a fixed 60
 # minutes, with no setting (T8). The proof is the newest of:
 #   1. The last write time of the proof file, C:\ProgramData\agentspace\alive (F12), when it is a
-#      file: the boot task's stamp and every agentspace-touch.
+#      file: the boot task's stamp, the install's at every sync and every agentspace-touch.
 #   2. The newest transcript line of any Claude Code session of the login user agent: the latest
 #      "timestamp":"<t>" in any *.jsonl under <agent's profile>\.claude\projects, subagents'
-#      included, of any origin, in a file written in the last 65 minutes. A time more than 5 minutes
+#      included, of any origin, in a file written in the last 65 minutes, by the time the file itself
+#      gives: the folder's listing keeps an old one while a writer holds the file. A time more than 5 minutes
 #      after now is not proof, and one up to 5 minutes after now counts as now. A user or a folder
 #      that is not there is no transcript proof. A folder that exists but cannot be read, or a file
 #      that cannot be, counts as proof now and, on every check that counts it, writes "Proof unreadable:
@@ -404,9 +405,10 @@ function Get-AgentspaceTranscriptProof([string]$ProjectsPath, [long]$NowSeconds)
     }
     $earliest = $NowSeconds - 3900
     foreach ($file in $files) {
-        $written = [DateTimeOffset]::new($file.LastWriteTimeUtc).ToUnixTimeSeconds()
-        if ($written -lt $earliest) { continue }
         try {
+            # The file's own time: the listing's stays old while a writer holds the file open (#0553).
+            $written = [DateTimeOffset]::new([IO.File]::GetLastWriteTimeUtc($file.FullName)).ToUnixTimeSeconds()
+            if ($written -lt $earliest) { continue }
             $stream = [IO.FileStream]::new($file.FullName, [IO.FileMode]::Open, [IO.FileAccess]::Read, ([IO.FileShare]::ReadWrite -bor [IO.FileShare]::Delete))
             try {
                 $reader = [IO.StreamReader]::new($stream, [Text.Encoding]::UTF8)
