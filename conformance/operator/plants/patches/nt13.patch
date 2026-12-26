@@ -1,0 +1,13 @@
+diff --git a/crates/agentspace-driver-ec2/src/console_name.rs b/crates/agentspace-driver-ec2/src/console_name.rs
+index 53a1975..d8801c9 100644
+--- a/crates/agentspace-driver-ec2/src/console_name.rs
++++ b/crates/agentspace-driver-ec2/src/console_name.rs
+@@ -138,7 +138,7 @@ pub fn tagging(host: &Named<'_>) -> Result<Tagging, NotNamed> {
+     let instance = record.instance_id.as_deref().ok_or(NotNamed::NotKnown)?;
+     let name = last_part(host).and_then(|last| form(&host.key.project, &host.key.platform, &last));
+     Ok(Tagging {
+-        region: record.region().to_owned(),
++        region: "us-east-2".to_owned(),
+         args: tag_args(instance, name.as_deref()),
+     })
+ }

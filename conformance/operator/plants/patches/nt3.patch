@@ -1,0 +1,24 @@
+diff --git a/crates/agentspace-sync/src/deploy.rs b/crates/agentspace-sync/src/deploy.rs
+index a4e4ac4..20ea91d 100644
+--- a/crates/agentspace-sync/src/deploy.rs
++++ b/crates/agentspace-sync/src/deploy.rs
+@@ -188,7 +188,6 @@ pub(crate) fn host_stack_keyed(
+     let id = host_stack_creating(ctx, ca_env, key, platform, instance_type, say, aws, seams)
+         .map_err(Creation::into_failure)?;
+     // The host's name in the EC2 console, whose failure warns and fails nothing (D210 Y4).
+-    let _ = crate::console::name_host(ctx, &crate::PROCESS_ENV, key, say, aws);
+     Ok(id)
+ }
+ 
+diff --git a/crates/agentspace-sync/src/provision.rs b/crates/agentspace-sync/src/provision.rs
+index a92244f..46f4c93 100644
+--- a/crates/agentspace-sync/src/provision.rs
++++ b/crates/agentspace-sync/src/provision.rs
+@@ -1148,7 +1148,6 @@ pub(crate) fn run_keyed(
+         }
+     };
+     log.line_with("deploy", "done", type_field.as_deref(), None);
+-    name_logged(ctx, env, key, say, aws, &log);
+ 
+     // Step 5: start and wait, with no push, on the host's platform. A host's deadline hint names
+     // its own operator alias, which the step is given (operator.md, From the command line, "What a

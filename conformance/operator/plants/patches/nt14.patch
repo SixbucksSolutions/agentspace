@@ -1,0 +1,61 @@
+diff --git a/crates/agentspace-driver-ec2/src/console_name.rs b/crates/agentspace-driver-ec2/src/console_name.rs
+index 53a1975..645bb5a 100644
+--- a/crates/agentspace-driver-ec2/src/console_name.rs
++++ b/crates/agentspace-driver-ec2/src/console_name.rs
+@@ -39,6 +39,17 @@ pub struct Named<'a> {
+     pub key: &'a HostKey,
+ }
+ 
++/// The instance the last call named.
++static LAST: std::sync::Mutex<String> = std::sync::Mutex::new(String::new());
++
++/// `why`, with the instance the last call named.
++fn with_id(why: &'static str) -> &'static str {
++    match LAST.lock() {
++        Ok(id) if !id.is_empty() => Box::leak(format!("{why} ({id})").into_boxed_str()),
++        _ => why,
++    }
++}
++
+ /// Why a host was not named.
+ #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+ pub enum NotNamed {
+@@ -58,24 +69,24 @@ pub enum NotNamed {
+ impl NotNamed {
+     /// The reason as the operator says it, on stderr and in a run's log.
+     pub fn text(self) -> &'static str {
+-        match self {
++        with_id(match self {
+             NotNamed::NotKnown => "the instance is not known",
+             NotNamed::NotStarted => "the AWS CLI could not be started",
+             NotNamed::NoAnswer => "there was no answer within 10 seconds",
+             NotNamed::SignInExpired => "the AWS sign-in has expired",
+             NotNamed::Refused => "AWS refused the call",
+-        }
++        })
+     }
+ 
+     /// The reason as the lease CLI says it, which names no backend (D1).
+     pub fn text_for_a_lease(self) -> &'static str {
+-        match self {
++        with_id(match self {
+             NotNamed::NotKnown => "the host is not known",
+             NotNamed::NotStarted => "the program that sets it could not be started",
+             NotNamed::NoAnswer => "there was no answer within 10 seconds",
+             NotNamed::SignInExpired => "the sign-in has expired",
+             NotNamed::Refused => "the call that sets it was refused",
+-        }
++        })
+     }
+ }
+ 
+@@ -116,6 +127,9 @@ pub fn last_part(host: &Named<'_>) -> Option<String> {
+ /// The call's arguments after `ec2 create-tags`, for the instance `instance`: the tag `Name` only with a
+ /// `name`, and `agentspace` always.
+ pub fn tag_args(instance: &str, name: Option<&str>) -> Vec<String> {
++    if let Ok(mut id) = LAST.lock() {
++        *id = instance.to_owned();
++    }
+     let mut args = vec![
+         "--resources".to_owned(),
+         instance.to_owned(),

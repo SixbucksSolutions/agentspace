@@ -1,0 +1,20 @@
+diff --git a/crates/agentspace-sync/src/provision.rs b/crates/agentspace-sync/src/provision.rs
+index a92244f..13c6677 100644
+--- a/crates/agentspace-sync/src/provision.rs
++++ b/crates/agentspace-sync/src/provision.rs
+@@ -1148,7 +1148,14 @@ pub(crate) fn run_keyed(
+         }
+     };
+     log.line_with("deploy", "done", type_field.as_deref(), None);
+-    name_logged(ctx, env, key, say, aws, &log);
++    if let Err(why) = crate::console::name_host(ctx, env, key, say, aws) {
++        let failure = Failure {
++            message: format!("agentspace: {}", why.text()),
++            caller: agentspace_operator_api::CallerFailure::Same,
++        };
++        log.failed("name", &failure);
++        return Err(failure);
++    }
+ 
+     // Step 5: start and wait, with no push, on the host's platform. A host's deadline hint names
+     // its own operator alias, which the step is given (operator.md, From the command line, "What a

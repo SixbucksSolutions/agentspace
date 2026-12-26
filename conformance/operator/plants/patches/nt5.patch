@@ -1,0 +1,15 @@
+diff --git a/crates/agentspace-driver-ec2/src/console_name.rs b/crates/agentspace-driver-ec2/src/console_name.rs
+index 53a1975..28841aa 100644
+--- a/crates/agentspace-driver-ec2/src/console_name.rs
++++ b/crates/agentspace-driver-ec2/src/console_name.rs
+@@ -94,8 +94,8 @@ pub struct Tagging {
+ /// has.
+ pub fn form(project: &str, platform: &str, last: &str) -> Option<String> {
+     let system = match platform.split_once('/')? {
+-        ("windows", arch) => format!("Win/{arch}"),
+-        ("linux", arch) => format!("Linux/{arch}"),
++        ("windows", arch) => format!("{arch}/Win"),
++        ("linux", arch) => format!("{arch}/Linux"),
+         _ => return None,
+     };
+     Some(format!(

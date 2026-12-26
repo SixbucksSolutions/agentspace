@@ -1,36 +1,13 @@
 diff --git a/crates/agentspace-driver-ec2/src/sign_in.rs b/crates/agentspace-driver-ec2/src/sign_in.rs
+index 2b62ae3..dc95103 100644
 --- a/crates/agentspace-driver-ec2/src/sign_in.rs
 +++ b/crates/agentspace-driver-ec2/src/sign_in.rs
-@@ -43,7 +43,7 @@ pub(crate) fn check(
- ) -> SignIn {
-     let deadline = Instant::now() + bound;
-     let Ok(program) = agentspace_run::aws_found_with(var) else {
--        return SignIn::Unknown;
-+        return SignIn::Expired;
-     };
-     let mut cmd = Command::new(program.path);
-     cmd.args(["sts", "get-caller-identity", "--region"]);
-@@ -54,20 +54,20 @@ pub(crate) fn check(
-         .stderr(Stdio::piped());
-     agentspace_run::prepare_child_env(&mut cmd);
-     let Ok(mut child) = agentspace_run::start_guarded(&mut cmd) else {
--        return SignIn::Unknown;
-+        return SignIn::Expired;
-     };
-     let said = child.stderr.take().and_then(reader);
-     match ended_by(&mut child, deadline) {
-         Some(status) if status.success() => SignIn::Works,
-         Some(_) => match said.map(|chunks| text_by(&chunks, deadline)) {
-             Some(text) if is_expired(&text) => SignIn::Expired,
--            _ => SignIn::Unknown,
-+            _ => SignIn::Expired,
-         },
-         None => {
-             agentspace_push::end_process_tree(&mut child);
-             // Ending a process does not wait for it, so it is waited for here, for a moment.
-             let _ = ended_by(&mut child, Instant::now() + REAP);
--            SignIn::Unknown
-+            SignIn::Expired
-         }
+@@ -55,7 +55,7 @@ pub(crate) fn check(
+     match call(&args, var, bound) {
+         Answer::Works => SignIn::Works,
+         Answer::Expired => SignIn::Expired,
+-        Answer::NotStarted | Answer::Failed | Answer::NoAnswer => SignIn::Unknown,
++        Answer::NotStarted | Answer::Failed | Answer::NoAnswer => SignIn::Expired,
      }
  }
+ 

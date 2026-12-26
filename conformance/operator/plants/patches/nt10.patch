@@ -1,0 +1,17 @@
+diff --git a/crates/agentspace-cli/src/commands/create.rs b/crates/agentspace-cli/src/commands/create.rs
+index ab50fed..fd677d7 100644
+--- a/crates/agentspace-cli/src/commands/create.rs
++++ b/crates/agentspace-cli/src/commands/create.rs
+@@ -508,11 +508,11 @@ fn create_once(
+             now,
+         );
+     }
+-    drop(held);
+     // With the lock let go, since the call can take seconds (D210 Y4). Its failure fails no `create`.
+     if ready && let Some(record) = next.leases.last() {
+         name_host(world, &paths, dir, record);
+     }
++    drop(held);
+     Ok((doc, checked))
+ }
+ 

@@ -1,0 +1,12 @@
+diff --git a/crates/agentspace-driver-ec2/src/console_name.rs b/crates/agentspace-driver-ec2/src/console_name.rs
+index 53a1975..03c9313 100644
+--- a/crates/agentspace-driver-ec2/src/console_name.rs
++++ b/crates/agentspace-driver-ec2/src/console_name.rs
+@@ -122,7 +122,6 @@ pub fn tag_args(instance: &str, name: Option<&str>) -> Vec<String> {
+         "--tags".to_owned(),
+     ];
+     args.extend(name.map(|name| format!("Key=Name,Value={name}")));
+-    args.push("Key=agentspace,Value=true".to_owned());
+     args
+ }
+ 

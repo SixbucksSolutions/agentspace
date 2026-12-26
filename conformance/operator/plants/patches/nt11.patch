@@ -1,0 +1,13 @@
+diff --git a/crates/agentspace-driver-ec2/src/console_name.rs b/crates/agentspace-driver-ec2/src/console_name.rs
+index 53a1975..c22bfa8 100644
+--- a/crates/agentspace-driver-ec2/src/console_name.rs
++++ b/crates/agentspace-driver-ec2/src/console_name.rs
+@@ -161,7 +161,7 @@ pub fn name_within(
+         "json",
+     ];
+     args.extend(tagging.args.iter().map(String::as_str));
+-    match sign_in::call(&args, var, bound) {
++    match sign_in::call(&args, var, bound.max(Duration::from_secs(120))) {
+         Answer::Works => Ok(()),
+         Answer::Expired => Err(NotNamed::SignInExpired),
+         Answer::Failed => Err(NotNamed::Refused),

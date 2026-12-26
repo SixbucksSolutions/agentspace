@@ -1,0 +1,26 @@
+diff --git a/crates/agentspace-cli/src/commands/create.rs b/crates/agentspace-cli/src/commands/create.rs
+index ab50fed..ce1179a 100644
+--- a/crates/agentspace-cli/src/commands/create.rs
++++ b/crates/agentspace-cli/src/commands/create.rs
+@@ -510,8 +510,19 @@ fn create_once(
+     }
+     drop(held);
+     // With the lock let go, since the call can take seconds (D210 Y4). Its failure fails no `create`.
+-    if ready && let Some(record) = next.leases.last() {
+-        name_host(world, &paths, dir, record);
++    if ready
++        && let Some(record) = next.leases.last()
++        && agentspace_driver_ec2::is_ec2_lease(record)
++    {
++        use agentspace_driver_ec2::console_name::{BOUND, Named, create_warning, name_within};
++        let key = agentspace_hosts::HostKey::new(&record.project, &record.platform);
++        let host = Named {
++            home: paths.home(),
++            state_dir: Some(dir),
++            key: &key,
++        };
++        name_within(&host, world.var, BOUND)
++            .map_err(|why| failed(Sub::Create, &create_warning(why)))?;
+     }
+     Ok((doc, checked))
+ }
