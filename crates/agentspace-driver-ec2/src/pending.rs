@@ -926,7 +926,7 @@ mod tests {
         // Pin P40 (architect, 2026-11-23, for v0.09-T03): such a record meets nothing, so nothing
         // is tried, and it is not known to be smaller than any lease, so nothing is answered, even
         // while a live `ready` lease of the project holds the host.
-        for instance_type in [None, Some("m9g.16xlarge"), Some("c7g.large")] {
+        for instance_type in [None, Some("m9g.24xlarge"), Some("c7g.large")] {
             for held in [false, true] {
                 let dir = tempfile::tempdir().unwrap();
                 let c = ctx(dir.path());
@@ -1180,6 +1180,7 @@ mod tests {
             "m9g.xlarge",
             "m9g.4xlarge",
             "m9g.8xlarge",
+            "m9g.16xlarge",
         ]
         .map(str::to_string)
         .to_vec()
@@ -1849,6 +1850,53 @@ mod tests {
             assert_eq!(answered(&done), ids, "{offered:?}");
             assert_eq!(records(&path), answered_with(&before, refused));
         }
+    }
+
+    /// A run at `4xl` (D206 G4d): a held `c8a.16xlarge` host is tried for every lease with no GPU but a
+    /// plain `4xl` and class `m`'s, which it has too little memory for; and where no zone offers
+    /// `c8a.16xlarge`, class `c`'s `4xl` alone is refused.
+    #[test]
+    fn a_c8a_16xlarge_host_tries_all_but_a_plain_4xl_and_one_unoffered_refuses_class_cs_4xl() {
+        const F: &str = "7f2a9c1e-5b7d-4a60-8c11-0d2e4f6a8b90";
+        const LESS: &str = "No capacity can be found for project 'other' at size '4xl': its host is serving other leases with less memory. Release them, or ask for a size or a class they fit.";
+        const NONE: &str = "No capacity for project 'other' at size '4xl': no zone of agentspace's current region offers it.";
+        let dir = tempfile::tempdir().unwrap();
+        let c = ctx(dir.path());
+        let key = HostKey::new("other", WIN);
+        other_windows(&c, "c8a.16xlarge");
+        let waiting = [
+            waits(A, "4xl", None),
+            of_class(B, "4xl", "c"),
+            of_class(C, "4xl", "m"),
+            of_class(E, "2xl", "c"),
+            waits(F, "2xl", None),
+        ];
+        let held: Vec<String> = waiting.iter().cloned().chain([holds_windows()]).collect();
+        let path = write_state(&c, &held);
+        let before = records(&path);
+        let done = super::place_pending(&c, &key).unwrap();
+        assert_eq!(
+            kinds(&done),
+            [
+                ("failed", B),
+                ("failed", E),
+                ("failed", F),
+                ("refused", A),
+                ("refused", C)
+            ]
+        );
+        assert_eq!(
+            records(&path),
+            answered_with(&before, &[(A, LESS), (C, LESS)])
+        );
+
+        let path = write_state(&c, &waiting);
+        let before = records(&path);
+        let offered =
+            ["m8a.4xlarge", "m8a.8xlarge", "m8a.16xlarge", "c8a.8xlarge"].map(str::to_string);
+        let done = refuse_unoffered(&c, &key, &offered).unwrap();
+        assert_eq!(answered(&done), [("refused", B)]);
+        assert_eq!(records(&path), answered_with(&before, &[(B, NONE)]));
     }
 
     /// The two refusals of GPU leases leave every class lease.

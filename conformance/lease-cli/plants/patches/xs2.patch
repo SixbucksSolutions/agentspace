@@ -1,0 +1,13 @@
+diff --git a/crates/agentspace-driver-ec2/src/sizes.rs b/crates/agentspace-driver-ec2/src/sizes.rs
+index b3e1e80..eaa8937 100644
+--- a/crates/agentspace-driver-ec2/src/sizes.rs
++++ b/crates/agentspace-driver-ec2/src/sizes.rs
+@@ -173,7 +173,7 @@ const CLASS_TYPES: [(&str, ClassTypes); 1] = [(
+         None,
+         None,
+         Some(("c8a.8xlarge", 64)),
+-        Some(("c8a.16xlarge", 128)),
++        Some(("c8a.16xlarge", 256)),
+     ],
+ )];
+ 

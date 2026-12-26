@@ -19,9 +19,9 @@
 #        program; and release succeeds, starting no ssh, removes the alias file and the lease folder and appends one
 #        release.log line, with a hosts.json that is not valid, since neither reads it.
 #   LP1  (lease-api.md, "Size": the sizes each platform supports; D93, D94, D193; from v1.0 xs on the two Linux platforms,
-#        D131; from D206 G4b xl and 2xl alone on windows/amd64.) For each of the two new platforms and each size its table
-#        holds, a record ready at that size's type answers ready for it: xs to 2xl on linux/amd64, whose xs type is
-#        c8a.large, and xl and 2xl on windows/amd64. Each case that
+#        D131; from D206 G4b xl and larger alone on windows/amd64; 4xl is D206 G4d's.) For each of the two new platforms and each size its table
+#        holds, a record ready at that size's type answers ready for it: xs to 4xl on linux/amd64, whose xs type is
+#        c8a.large, and xl, 2xl and 4xl on windows/amd64. Each case that
 #        a plant of docs/conformance.md, "v1.0-T03-S02's cases and plants", is meant to fail on names it, in the form
 #        scripts\plant-verdict.ps1 reads. A size under xl on windows/amd64 is unsupported (X4 of
 #        test-unmet-lease-platform-hosts.ps1, and W6 of test-windows-sizes.ps1).
@@ -145,7 +145,7 @@ foreach ($plat in 'linux/amd64', 'windows/amd64') {
     [void](Add-ConformanceHolderLease -ConformanceHome $lab -Project $script:CpProject -Platform $sub.Platform)
     $standIn = New-PvStandIn -Lab $lab -Name 'tripwire'
     $results = [ordered]@{}
-    $sizes = @(foreach ($s in 'xs', 's', 'm', 'l', 'xl', '2xl') { if ($script:LpPlatform[$sub.Platform].Type.ContainsKey($s)) { $s } })
+    $sizes = @(foreach ($s in 'xs', 's', 'm', 'l', 'xl', '2xl', '4xl') { if ($script:LpPlatform[$sub.Platform].Type.ContainsKey($s)) { $s } })
     foreach ($size in $sizes) {
       [void](Set-LpHosts -Lab $lab -Records @((New-LpHostRecord -Project $script:CpProject -Platform $sub.Platform -InstanceType $script:LpPlatform[$sub.Platform].Type[$size])))
       $before = Get-LpSnapshot $lab
@@ -154,14 +154,16 @@ foreach ($plat in 'linux/amd64', 'windows/amd64') {
       foreach ($x in (Get-LpChangeProblems -Before $before -After (Get-LpSnapshot $lab) -NewRecords 1 -NewFiles 1)) { $p.Add($x) }
       if ($run.Json -is [hashtable] -and $run.Stdout -match '(?i)m8a|xlarge|\.large|instance') { $p.Add('The document names a machine type') }
       # The stand-in that MUST NOT start is watched once, after the last create, and its problems join the last check's.
-      if ($size -ceq '2xl') { foreach ($x in (Get-PvNoStartProblems -StandIn $standIn)) { $p.Add($x) } }
+      if ($size -ceq '4xl') { foreach ($x in (Get-PvNoStartProblems -StandIn $standIn)) { $p.Add($x) } }
       $tag = switch ("$($sub.Platform) $size") {
         'linux/amd64 xs' { ' (plants p7-arm-on-amd64, p11-xs-after-s, p12-xs-unsupported)' }
         'linux/amd64 s' { ' (plant p11-xs-after-s)' }
         'windows/amd64 xl' { ' (plant p9-intel-on-windows)' }
+        'linux/amd64 4xl' { ' (plant xs4-amd64-column-no-4xl)' }
+        'windows/amd64 4xl' { ' (plant xs5-win-column-no-4xl)' }
         default { '' }
       }
-      $results["create --size $size, with a record ready at its type, answers ready with the size asked for$(if ($size -ceq '2xl') { ", and none of the creates of the platform starts the stand-in" })$tag"] = $p
+      $results["create --size $size, with a record ready at its type, answers ready with the size asked for$(if ($size -ceq '4xl') { ", and none of the creates of the platform starts the stand-in" })$tag"] = $p
     }
     return $results
   }

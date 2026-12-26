@@ -873,6 +873,29 @@ cases are in `test-gpu-host-type.ps1` (type), `test-gpu-host-zone.ps1` (zone) an
   `zn11`, `zn12`), W (`gp7`, `zn4`, `zn11`, `zn12`), X (`gp7`, `zn11`, `zn12`), Y (`gp7`, `zn1`, `zn3`) and Z (`gp11`, `zn1`, `zn3`). Zone K does not carry
   `zn12`, since its late lease asks a GPU.
 
+## The v1.15 4xl plants
+
+**RFC 2119 keywords again.** E1.15-T02-S13 (#0575; D206 G4d) adds the size `4xl`, 64 vCPUs. Its operator plants are
+`xt1` to `xt8`, each one edit to one file under `crates/`, in `patches`. Their cases are in `test-gpu-host-type.ps1`
+(type), `test-gpu-host-zone.ps1` (zone), `test-unmet-host-deploy-zone.ps1` (deploy zone) and
+`test-instance-type-class.ps1` (instance type). A tagged result MUST fail under its plant.
+
+| Plant | File | The fault | Results it MUST fail |
+|---|---|---|---|
+| xt1 (`xt1-class-4xl-never-chosen`) | `agentspace-driver-ec2/src/sizes.rs` | `resize_target_keyed` takes no class type at `4xl`, so a class `c` lease at `4xl` alone gets `m8a.16xlarge` | 4: type W, X, AA, AD |
+| xt2 (`xt2-arm64-zone-need-not-offer-4xl`) | `agentspace-sync/src/zone.rs` | `candidates` does not ask a zone for `m9g.16xlarge`; the offerings read still names it | 1: deploy zone, the zone that lacks only `m9g.16xlarge` |
+| xt3 (`xt3-amd64-ladder-no-4xl`) | `agentspace-sync/src/zone.rs` | `ladder` leaves out `m8a.16xlarge` on `linux/amd64` | 1: deploy zone, the `linux/amd64` creation |
+| xt4 (`xt4-win-ladder-no-m8a-4xl`) | `agentspace-sync/src/zone.rs` | `ladder` leaves out `m8a.16xlarge` on `windows/amd64` | 6: zone A, B, I, T, U, AA |
+| xt5 (`xt5-win-ladder-no-c8a-4xl`) | `agentspace-sync/src/zone.rs` | `ladder` leaves out `c8a.16xlarge` | 6: zone A, B, I, T, U, AB |
+| xt6 (`xt6-gpu-ladder-no-4xl`) | `agentspace-sync/src/zone.rs` | `creation_ladder` adds a model's types without its `16xlarge` | 4: zone A, B, I, AC |
+| xt7 (`xt7-gpu-4xl-gets-8xlarge`) | `agentspace-driver-ec2/src/sizes.rs` | `GPU_TYPES` gives `4xl` the types `g6.8xlarge` and `g6e.8xlarge` | Type A and B at `4xl`, AC; zone A, B, I, AC; instance type file, every refusal on `windows/amd64` and the accepted `g6.16xlarge` and `g6e.16xlarge` |
+| xt8 (`xt8-c8a-4xl-meets-plain`) | `agentspace-driver-ec2/src/sizes.rs` | `CLASS_TYPES` gives `c8a.16xlarge` 256 GiB, so it meets a plain `4xl` | 1: type Y |
+
+- **The results #0575 adds to these files carry the older plants that they fail under too:** type W (`ct5`, `ct6`,
+  `gp7`), X (`ct5`, `ct6`, `gp6`, `gp7`), Y (`ct1`, `gp7`), Z (`gp6`, `gp7`), AA and AD (`ct5`, `ct6`, `gp7`; AA
+  also `gp6`), AB (`gp7`), AC (`gp5`, `gp6`); zone AA (`gp10`, `zn1`, `zn3`), AB (`ct2`, `zn1`, `zn3`), AC (`gp11`,
+  `zn1`, `zn3`); deploy zone's zone that lacks only `m9g.16xlarge` (`zn1`, `zn3`).
+
 ## Retired by #0308
 
 E1.0-T05-S01 (#0308, D128) removed the code that read a legacy record of the box, so each plant below

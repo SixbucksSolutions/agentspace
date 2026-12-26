@@ -1498,7 +1498,7 @@ mod tests {
             ..planned()
         };
         assert_eq!(serialize(&one(with_plan)).unwrap_err(), not_valid);
-        for size in ["s", "l", "xl", "2xl"] {
+        for size in ["s", "l", "xl", "2xl", "4xl"] {
             let r = Record {
                 size: size.to_string(),
                 ..resident()
@@ -1513,6 +1513,7 @@ mod tests {
         for (platform, size, valid) in [
             ("windows/amd64", "xl", true),
             ("windows/amd64", "2xl", false),
+            ("windows/amd64", "4xl", false),
             ("windows/amd64", "l", false),
             ("linux/amd64", "xl", false),
         ] {
@@ -1686,6 +1687,38 @@ mod tests {
                 );
                 assert_eq!(parse(text.as_bytes()).unwrap().leases, [before]);
             }
+        }
+    }
+
+    /// A record at `4xl` (D206 G4d) is written, read back and printed as one at any size is, plain on each
+    /// platform, with a GPU and with a class.
+    #[test]
+    fn a_4xl_record_is_written_read_back_and_printed() {
+        let on = |platform: &str| Record {
+            platform: platform.to_string(),
+            size: "4xl".to_string(),
+            ..ready(plain())
+        };
+        for before in [
+            on("linux/arm64"),
+            on("linux/amd64"),
+            on("windows/amd64"),
+            Record {
+                size: "4xl".to_string(),
+                ..with_gpu()
+            },
+            Record {
+                size: "4xl".to_string(),
+                ..with_class()
+            },
+        ] {
+            let text = text_of(&one(before.clone()));
+            assert!(text.contains("\"size\":\"4xl\","), "{text}");
+            let after = parse(text.as_bytes()).unwrap().leases;
+            assert_eq!(after, [before]);
+            let doc = lease_document(&after[0], at(CREATED));
+            assert_eq!(doc["size"], "4xl");
+            assert!(validate_output(OutputKind::Lease, &doc), "{doc}");
         }
     }
 

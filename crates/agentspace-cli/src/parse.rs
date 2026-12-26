@@ -1640,12 +1640,18 @@ mod tests {
         assert_eq!(message_and_field(&e), (CLASS_GPU, Some("class")));
     }
 
-    /// `--size 2xl` in any case and with spaces around it is kept as given, and normalizes to
-    /// `2xl` (D193); it is not a size a resident lease takes, so `--resident` beside it is refused
-    /// as beside `xl`.
+    /// `--size 2xl` and `--size 4xl` in any case and with spaces around them are kept as given, and
+    /// normalize to `2xl` and `4xl` (D193; D206 G4d); neither is a size a resident lease takes, so
+    /// `--resident` beside one is refused as beside `xl`.
     #[test]
-    fn size_2xl_normalizes_to_2xl_and_is_no_resident_size() {
-        for given in ["2xl", " 2XL ", "2Xl"] {
+    fn size_2xl_and_4xl_normalize_and_are_no_resident_size() {
+        for (given, size) in [
+            ("2xl", "2xl"),
+            (" 2XL ", "2xl"),
+            ("2Xl", "2xl"),
+            ("4xl", "4xl"),
+            (" 4XL ", "4xl"),
+        ] {
             let c = command_of_line(&create(&["--size", given]));
             assert!(
                 c.flags
@@ -1655,7 +1661,7 @@ mod tests {
             );
             assert_eq!(
                 agentspace_values::size(given).ok().as_deref(),
-                Some("2xl"),
+                Some(size),
                 "{given:?}"
             );
             assert!(!resident_takes(&OsString::from(given)), "{given:?}");
@@ -1671,6 +1677,7 @@ mod tests {
             ("l", "'l'"),
             ("xl", "'xl'"),
             ("2xl", "'2xl'"),
+            ("4xl", "'4xl'"),
             (" 2XL ", "' 2XL '"),
             ("s", "'s'"),
             ("S", "'S'"),

@@ -12,61 +12,66 @@ use agentspace_driver_ec2::{
 use agentspace_hosts::HostKey;
 use agentspace_state::Record;
 
-/// The types for `s`, `m`, `l`, `xl` and `2xl`, in that order.
-const M9G: [&str; 5] = [
+/// The types for `s`, `m`, `l`, `xl`, `2xl` and `4xl`, in that order.
+const M9G: [&str; 6] = [
     "m9g.large",
     "m9g.xlarge",
     "m9g.2xlarge",
     "m9g.4xlarge",
     "m9g.8xlarge",
+    "m9g.16xlarge",
 ];
-const M8A: [&str; 5] = [
+const M8A: [&str; 6] = [
     "m8a.large",
     "m8a.xlarge",
     "m8a.2xlarge",
     "m8a.4xlarge",
     "m8a.8xlarge",
+    "m8a.16xlarge",
 ];
 
-/// The sizes `s` to `2xl`, the places 1 to 5 of `SIZES` (D131: `xs` is place 0; D193).
-const S_TO_2XL: [&str; 5] = ["s", "m", "l", "xl", "2xl"];
+/// The sizes `s` to `4xl`, the places 1 to 6 of `SIZES` (D131: `xs` is place 0; D193; D206 G4d).
+const S_TO_4XL: [&str; 6] = ["s", "m", "l", "xl", "2xl", "4xl"];
 
 /// The types of `M8A` that `windows/amd64` holds none of: they have less than 64 GiB of memory
 /// (D206 G4b).
 const UNDER_64_GIB: [&str; 3] = ["m8a.large", "m8a.xlarge", "m8a.2xlarge"];
 
 /// A platform the table has a column for: its name, its type for `xs`, if any, and its types for `s`
-/// to `2xl`, each where it has one.
+/// to `4xl`, each where it has one.
 type Column = (
     &'static str,
     Option<&'static str>,
-    [Option<&'static str>; 5],
+    [Option<&'static str>; 6],
 );
 
-/// The table's columns. `windows/amd64` has a type for `xl` and `2xl` alone (D206 G4b).
+/// The table's columns. `windows/amd64` has a type for `xl`, `2xl` and `4xl` alone (D206 G4b, G4d).
 const COLUMNS: [Column; 3] = [
     ("linux/arm64", Some("c9g.large"), all_of(M9G)),
     ("linux/amd64", Some("c8a.large"), all_of(M8A)),
     (
         "windows/amd64",
         None,
-        [None, None, None, Some(M8A[3]), Some(M8A[4])],
+        [None, None, None, Some(M8A[3]), Some(M8A[4]), Some(M8A[5])],
     ),
 ];
 
-const fn all_of(types: [&'static str; 5]) -> [Option<&'static str>; 5] {
+const fn all_of(types: [&'static str; 6]) -> [Option<&'static str>; 6] {
     [
         Some(types[0]),
         Some(types[1]),
         Some(types[2]),
         Some(types[3]),
         Some(types[4]),
+        Some(types[5]),
     ]
 }
 
-/// A platform's whole column, in `SIZES`'s order: its `xs` type, then `s` to `2xl`.
-fn whole(xs: Option<&'static str>, types: [Option<&'static str>; 5]) -> [Option<&'static str>; 6] {
-    [xs, types[0], types[1], types[2], types[3], types[4]]
+/// A platform's whole column, in `SIZES`'s order: its `xs` type, then `s` to `4xl`.
+fn whole(xs: Option<&'static str>, types: [Option<&'static str>; 6]) -> [Option<&'static str>; 7] {
+    [
+        xs, types[0], types[1], types[2], types[3], types[4], types[5],
+    ]
 }
 
 fn record(state: &str, project: &str, platform: &str, driver: Option<&str>, size: &str) -> Record {
@@ -102,7 +107,7 @@ fn pending_on(project: &str, platform: &str, size: &str) -> Record {
 
 #[test]
 fn instance_type_on_gives_each_platforms_column() {
-    assert_eq!(SIZES, ["xs", "s", "m", "l", "xl", "2xl"]);
+    assert_eq!(SIZES, ["xs", "s", "m", "l", "xl", "2xl", "4xl"]);
     for (platform, xs, types) in COLUMNS {
         for (size, want) in SIZES.into_iter().zip(whole(xs, types)) {
             assert_eq!(instance_type_on(platform, size), want, "{platform} {size}");
@@ -190,7 +195,8 @@ fn instance_type_on_gives_none_for_a_platform_with_no_column() {
 #[test]
 fn instance_type_on_gives_none_for_a_size_outside_sizes_on_every_column() {
     for size in [
-        "xxl", "XL", " m", "m ", "", "2XL", " 2xl", "2 xl", "XS", "xxs",
+        "xxl", "XL", " m", "m ", "", "2XL", " 2xl", "2 xl", "4XL", " 4xl", "3xl", "8xl", "XS",
+        "xxs",
     ] {
         for (platform, _, _) in COLUMNS {
             assert_eq!(
@@ -216,7 +222,7 @@ fn the_first_four_judgments_mean_linux_arm64() {
     for ty in M9G
         .into_iter()
         .chain(M8A)
-        .chain(["c9g.large", "c8a.large", "m9g.16xlarge", ""])
+        .chain(["c9g.large", "c8a.large", "m9g.24xlarge", ""])
     {
         for size in SIZES.into_iter().chain(["xxl"]) {
             assert_eq!(
@@ -249,7 +255,7 @@ fn meets_on_is_each_columns_truth_table() {
             }
         }
     }
-    assert_eq!(cases, 84);
+    assert_eq!(cases, 119);
 }
 
 #[test]
@@ -327,7 +333,7 @@ fn resize_target_gives_the_largest_pending_size_in_the_hosts_column() {
     for (platform, _, types) in COLUMNS {
         let key = HostKey::new("swimcoach", platform);
         assert_eq!(resize_target_keyed(&[], &key), None, "{platform}");
-        for (size, want) in S_TO_2XL.into_iter().zip(types) {
+        for (size, want) in S_TO_4XL.into_iter().zip(types) {
             let one = [pending_on("swimcoach", platform, size)];
             assert_eq!(resize_target_keyed(&one, &key), want, "{platform} {size}");
         }

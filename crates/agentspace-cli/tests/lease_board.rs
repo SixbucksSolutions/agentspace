@@ -5358,7 +5358,7 @@ fn every_document_of_a_line_with_none_of_the_new_flags_validates_against_v2_v1_a
             .script_place(Ok(agentspace_driver_api::Placed::Unsatisfiable {
                 reasons: vec![fake_driver::reason(
                     "unsupported_size",
-                    "Size 'xxl' is not supported; v0 supports sizes s, m, l, xl and 2xl, and xs on linux/arm64 and linux/amd64.",
+                    "Size 'xxl' is not supported; v0 supports sizes s, m, l, xl, 2xl and 4xl, and xs on linux/arm64 and linux/amd64.",
                 )],
             }));
         lab.run(&["lease", "create", "--project", "swim", "--size", "xxl"])

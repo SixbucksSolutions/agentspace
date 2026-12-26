@@ -22,17 +22,18 @@ use std::time::{Duration, Instant};
 
 const PROJECT: &str = "agentspace";
 
-/// D65's four sizes, D131's xs and D193's 2xl, smallest first, and each one's `linux/arm64` type
+/// D65's four sizes, D131's xs, D193's 2xl and D206 G4d's 4xl, smallest first, and each one's `linux/arm64` type
 /// (driver.md, Sizes and instance types). A resize between classes, c9g to m9g, is a resize like
 /// any other.
-const SIZES: [&str; 6] = ["xs", "s", "m", "l", "xl", "2xl"];
-const TYPES: [&str; 6] = [
+const SIZES: [&str; 7] = ["xs", "s", "m", "l", "xl", "2xl", "4xl"];
+const TYPES: [&str; 7] = [
     "c9g.large",
     "m9g.large",
     "m9g.xlarge",
     "m9g.2xlarge",
     "m9g.4xlarge",
     "m9g.8xlarge",
+    "m9g.16xlarge",
 ];
 
 /// A home with a CA and the operator program installed, and a fake start that looks at the home
@@ -274,7 +275,7 @@ fn every_row_of_d66s_table_by_the_hosts_type_the_size_asked_for_and_another_live
             }
         }
     }
-    assert_eq!(n, 72);
+    assert_eq!(n, 98);
 }
 
 #[test]
@@ -498,13 +499,17 @@ fn a_refusal_needs_no_ca_but_a_pending_answer_checks_it_first() {
 }
 
 #[test]
-fn a_2xl_lease_beside_a_live_ready_lease_on_a_smaller_host_is_no_capacity_as_xl_is() {
-    // D193: the host is never stopped while a lease holds it, so a size it does not meet is refused,
-    // `2xl` on a 4xlarge host as `xl` on a smaller one. With nothing holding the host, the lease is
+fn a_2xl_or_4xl_lease_beside_a_live_ready_lease_on_a_smaller_host_is_no_capacity_as_xl_is() {
+    // D193, D206 G4d: the host is never stopped while a lease holds it, so a size it does not meet is refused,
+    // `4xl` on an 8xlarge host and `2xl` on a 4xlarge one as `xl` on a smaller one. With nothing holding the host, the lease is
     // pending and a run resizes it.
-    for (i, (held, size)) in [("m9g.2xlarge", "xl"), ("m9g.4xlarge", "2xl")]
-        .into_iter()
-        .enumerate()
+    for (i, (held, size)) in [
+        ("m9g.2xlarge", "xl"),
+        ("m9g.4xlarge", "2xl"),
+        ("m9g.8xlarge", "4xl"),
+    ]
+    .into_iter()
+    .enumerate()
     {
         let n = 90 + i as u32;
         let (fx, _) = world();
@@ -675,7 +680,7 @@ fn a_ready_record_with_a_type_the_map_does_not_hold_is_pending_and_starts_a_run(
     // A well-formed type outside the map meets no size (P14): a hand edit only.
     let (fx, _) = world();
     let mut n = 600;
-    for ty in ["m9g.16xlarge", "c7g.large", "m9g.metal"] {
+    for ty in ["m9g.24xlarge", "c7g.large", "m9g.metal"] {
         for (size, other) in [("s", true), ("m", false), ("xl", true), ("l", false)] {
             n += 1;
             fx.write_hosts(&[H::ready(PROJECT).typed(ty)]);
@@ -945,7 +950,7 @@ fn an_unsupported_size_is_answered_without_reading_the_registry_or_the_lease_sta
             assert_eq!(reasons[0].code, "unsupported_size");
             assert_eq!(
                 reasons[0].message,
-                "Size 'xxl' is not supported; v0 supports sizes s, m, l, xl and 2xl, and xs on linux/arm64 and linux/amd64."
+                "Size 'xxl' is not supported; v0 supports sizes s, m, l, xl, 2xl and 4xl, and xs on linux/arm64 and linux/amd64."
             );
         }
         other => panic!("Expected unsatisfiable: {other:?}"),

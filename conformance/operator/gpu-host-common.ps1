@@ -23,13 +23,13 @@ $script:GpDeployArgs = @('deploy', '-Host', 'agentspace', '-Platform', 'windows/
 # windows/amd64's sizes, smallest first, and the type each gives with no GPU and with each GPU model
 # (docs/driver.md, "Sizes and instance types"; D206 G4, G4b: every Windows host has at least 64 GiB of memory, so no
 # size under xl has a type). The one place these files restate them; a size added at the end is one more entry in each.
-$script:GpSizes = @('xl', '2xl')
-$script:GpPlain = @('m8a.4xlarge', 'm8a.8xlarge')
-$script:GpL4 = @('g6.4xlarge', 'g6.8xlarge')
-$script:GpL40s = @('g6e.4xlarge', 'g6e.8xlarge')
+$script:GpSizes = @('xl', '2xl', '4xl')
+$script:GpPlain = @('m8a.4xlarge', 'm8a.8xlarge', 'm8a.16xlarge')
+$script:GpL4 = @('g6.4xlarge', 'g6.8xlarge', 'g6.16xlarge')
+$script:GpL40s = @('g6e.4xlarge', 'g6e.8xlarge', 'g6e.16xlarge')
 # Class c's type at each size that has one (D206 G4c): the class table, a row for each size. Class m's types are
 # $GpPlain's.
-$script:GpClassC = [ordered]@{ '2xl' = 'c8a.8xlarge' }
+$script:GpClassC = [ordered]@{ '2xl' = 'c8a.8xlarge'; '4xl' = 'c8a.16xlarge' }
 # windows/amd64 types that the map held before D206 G4b and holds no more: a host of one meets no lease.
 $script:GpUnmapped = @('m8a.large', 'm8a.xlarge', 'm8a.2xlarge', 'g6.xlarge', 'g6.2xlarge', 'g6e.xlarge', 'g6e.2xlarge')
 $script:GpAll = @($script:GpPlain) + @($script:GpClassC.Values) + @($script:GpL4) + @($script:GpL40s)

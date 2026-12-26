@@ -2,16 +2,16 @@
 # RFC 2119 keywords in these comments; the capitals are load-bearing.
 #
 # A conformance check under D34 (E1.15-T02-S11, #0573; D206 G4b): every Windows host has at least 64 GiB of memory, so
-# a `windows/amd64` lease is of size `xl` or `2xl` alone, with a GPU or without. It drives the program AGENTSPACE_CMD
+# a `windows/amd64` lease is of size `xl`, `2xl` or `4xl` (D206 G4d) alone, with a GPU or without. It drives the program AGENTSPACE_CMD
 # names, only through the harness, as a separate process, in a throwaway home. Every expectation is taken from the
 # story's pins, never from a program's output:
 #
 #   W6     With no GPU, a size windows/amd64 has no type for (xs, s, m, l, and a word that is no size) is unsatisfiable,
 #          exit 0, with one reason, unsupported_size, and windows/amd64's own message.
-#   W7     With a GPU, any size but xl and 2xl is unsatisfiable the same way, with the GPU's message.
+#   W7     With a GPU, any size but xl, 2xl and 4xl is unsatisfiable the same way, with the GPU's message.
 #   W9     A create with no --size and no plan is xl on windows/amd64 or with --gpu, and m on every other line.
 #   W11    A plan on windows/amd64 is xl at the least; the same plan on linux/arm64 keeps its size; one too large for any
-#          size is plan_too_large, at size xl.
+#          size is plan_too_large, at size xl. No plan picks 4xl (D206 G4d): the largest plan that fits is xl too.
 #   W12    A Linux lease's document and record are as before.
 #   W4     A new lease for a host of a type smaller than xl's that no lease holds is pending, and a run is started.
 #
@@ -40,7 +40,7 @@ $fields = 'lease-api.md#fields'
 $size = 'lease-api.md#size'
 $win = 'windows/amd64'
 
-function Get-WsGpuSizeMessage { param([Parameter(Mandatory)][string]$Size, [Parameter(Mandatory)][string]$Gpu) "Size '$Size' has no GPU '$Gpu'; a GPU lease takes sizes xl and 2xl. Ask for one with --size xl, or a larger size." }
+function Get-WsGpuSizeMessage { param([Parameter(Mandatory)][string]$Size, [Parameter(Mandatory)][string]$Gpu) "Size '$Size' has no GPU '$Gpu'; a GPU lease takes sizes xl, 2xl and 4xl. Ask for one with --size xl, or a larger size." }
 function Get-WsPlanText([int]$Stories) {
   $st = @(1..$Stories | ForEach-Object { '{"name":"s' + $_ + '","subagents":[{"name":"a","model":"Opus","effort":"high"}]}' }) -join ','
   '{"name":"ws-plan","turns":[{"name":"T1","stories":[' + $st + ']}]}'
@@ -56,7 +56,7 @@ function Get-WsRecordProblems {
   if ($rec['state'] -cne 'unsatisfiable') { $p.Add("The stored state is not unsatisfiable") }
   if ($rec['size'] -cne $Size) { $p.Add("The stored size is not $Size") }
   if ([string]$rec['gpu'] -cne $Gpu) { $p.Add('The stored gpu is not the one asked for') }
-  $got = @(@($rec['reasons']) | ForEach-Object { "$($_['code'])|$($_['message'])" })
+  $got = @($rec['reasons'] | Where-Object { $null -ne $_ } | ForEach-Object { "$($_['code'])|$($_['message'])" })
   $want = @(for ($i = 0; $i -lt $Codes.Count; $i++) { "$($Codes[$i])|$($Messages[$i])" })
   if (($got -join "`n") -cne ($want -join "`n")) { $p.Add('The stored reasons are not the codes and messages, byte for byte') }
   if (-not (Test-CcStateFile $Lab)) { $p.Add('The lease state file does not validate against its schema') }
@@ -91,14 +91,14 @@ Use-PvLab -NoCa -Name "W6, W7 ($fields; D206 G4b): With a ready windows/amd64 ho
   $results = [ordered]@{}
   $last = $null
   foreach ($gpu in '', 'l4', 'l40s') {
-    foreach ($s in 'xs', 's', 'm', 'l', 'xxl') {
+    foreach ($s in 'xs', 's', 'm', 'l', '3xl', 'xxl') {
       $extra = @('--platform', $win, '--size', $s)
       if ($gpu) { $extra += @('--gpu', $gpu) }
       $message = if ($gpu) { Get-WsGpuSizeMessage $s $gpu } else { Get-LpWindowsSizeMessage $s }
       $tag = switch ($gpu) {
-        '' { '(plants p16-xs-on-windows, ws1-win-column-keeps-l, ws7-win-message-linux-form)' }
-        'l4' { '(plants gp1-driver-no-gpu, ws2-gpu-table-keeps-l)' }
-        default { '(plant gp1-driver-no-gpu)' }
+        '' { '(plants p16-xs-on-windows, ws1-win-column-keeps-l, ws7-win-message-linux-form, xs5-win-column-no-4xl, xs9-win-message-old)' }
+        'l4' { '(plants gp1-driver-no-gpu, ws2-gpu-table-keeps-l, xs10-gpu-message-old)' }
+        default { '(plants gp1-driver-no-gpu, xs10-gpu-message-old)' }
       }
       $with = if ($gpu) { " --gpu $gpu" } else { '' }
       $last = Test-WsRefused -Lab $lab -StandIn $standIn -Extra $extra -Codes @('unsupported_size') -Messages @($message) -Size $s -Gpu $gpu
@@ -146,6 +146,13 @@ Use-PvLab -NoCa -Name "W9 ($size; D206 G4a): With the project listed for linux/a
   $standIn = New-PvStandIn -Lab $lab -Name 'tripwire'
   $results = [ordered]@{}
   $results["create --platform windows/amd64 --gpu l4 is at size xl, no_capacity alone (no plant: either half of the default's rule gives xl on this line)"] = Test-WsRefused -Lab $lab -StandIn $standIn -Extra @('--platform', $win, '--gpu', 'l4') -Codes @('no_capacity') -Messages @((Get-LpNotApprovedMessage $script:WsProject $win)) -Size 'xl' -Gpu 'l4'
+  # D206 G4d: 4xl is asked by name, and is no size refusal. linux/amd64, the one platform the list approves, is
+  # test-unmet-lease-platform-create.ps1's.
+  foreach ($c in @(
+      @{ Plat = 'windows/amd64'; Plant = '(plant xs5-win-column-no-4xl)' }
+      @{ Plat = 'linux/arm64'; Plant = '(plant xs3-arm64-column-no-4xl)' })) {
+    $results["create --platform $($c.Plat) --size 4xl, with no host, is refused for no size: no_capacity alone, at size 4xl $($c.Plant)"] = Test-WsRefused -Lab $lab -StandIn $standIn -Extra @('--platform', $c.Plat, '--size', '4xl') -Codes @('no_capacity') -Messages @((Get-LpNotApprovedMessage $script:WsProject $c.Plat)) -Size '4xl' -Platform $c.Plat
+  }
   $last = $null
   foreach ($plat in 'linux/arm64', 'linux/amd64') {
     $message = "Platform '$plat' has no GPU 'l4'; a GPU lease is for windows/amd64 alone. Ask for one with --platform windows/amd64."
@@ -175,6 +182,13 @@ Use-PvLab -NoCa -Name "W11 ($size; D206 G4b): With the project listed for linux/
   foreach ($x in (Get-LpChangeProblems -Before $before -After (Get-LpSnapshot $lab) -NewRecords 1 -NewFiles 0)) { $p.Add($x) }
   foreach ($x in (Get-PvNoStartProblems -StandIn $standIn)) { $p.Add($x) }
   $results['of 33 agents at once on windows/amd64 is plan_too_large alone, at size xl (plant p4-no-agent-cap)'] = $p
+  # F3 of #0575: the largest plan that fits, 32 agents, is not 4xl on any platform.
+  $largest = Join-Path $lab.Root 'ws-largest.json'
+  Write-PvText -Lab $lab -Path $largest -Text (Get-WsPlanText 31)
+  $results['of 32 agents at once, the largest a size holds, on windows/amd64 is size xl and not 4xl, no_capacity alone (no plant: create gives a windows/amd64 plan xl whatever size the plan picks)'] = Test-WsRefused -Lab $lab -StandIn $standIn -Extra @('--platform', $win, '--plan', $largest) -Codes @('no_capacity') -Messages @((Get-LpNotApprovedMessage $script:WsProject $win)) -Size 'xl'
+  $last = Test-WsRefused -Lab $lab -StandIn $standIn -Extra @('--plan', $largest) -Codes @('no_capacity') -Messages @((Get-LpNotApprovedMessage $script:WsProject 'linux/arm64')) -Size 'xl' -Platform 'linux/arm64'
+  foreach ($x in (Get-PvNoStartProblems -StandIn $standIn)) { $last.Add($x) }
+  $results['of the same 32 agents on linux/arm64 is size xl and not 4xl, no_capacity alone (plant xs1-plan-picks-4xl)'] = $last
   return $results
 }
 

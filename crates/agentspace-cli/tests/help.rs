@@ -349,15 +349,17 @@ const CREATE_HELP_PARTS: [&[&str]; 6] = [
     &[
         // Every Windows host has at least 64 GiB of memory (D206 G4b).
         "  --size <size>         Default m, or xl on windows/amd64 or with --gpu, or 2xl with",
-        "                        --class c. One of xs, s, m, l, xl or 2xl: at least 2, 2, 4, 8,",
-        "                        16 or 32 vCPUs and 4, 8, 16, 32, 64 or 128 GiB, or 64 GiB at",
-        "                        2xl with --class c. windows/amd64 takes xl and 2xl alone.",
+        // The largest size on every platform is 4xl (D206 G4d).
+        "                        --class c. One of xs, s, m, l, xl, 2xl or 4xl: at least 2, 2,",
+        "                        4, 8, 16, 32 or 64 vCPUs and 4, 8, 16, 32, 64, 128 or 256 GiB,",
+        "                        or with --class c 64 GiB at 2xl and 128 GiB at 4xl.",
+        "                        windows/amd64 takes xl, 2xl and 4xl alone.",
         "  --gpu <model>         A GPU for the lease: l4 or l40s. Needs --platform windows/amd64",
-        "                        and size xl or 2xl. Not with --plan, --board, --epic or",
+        "                        and size xl, 2xl or 4xl. Not with --plan, --board, --epic or",
         "                        --resident.",
         "  --class <class>       How much memory each vCPU has: m, the default, has 4 GiB, and c",
-        "                        has 2 GiB. Needs --platform windows/amd64, and c needs size 2xl.",
-        "                        Not with --gpu, --plan, --board, --epic or --resident.",
+        "                        has 2 GiB. Needs --platform windows/amd64, and c needs size 2xl",
+        "                        or 4xl. Not with --gpu, --plan, --board, --epic or --resident.",
         // The `--plan` row of the architect's ruling R7 (D131's floor of `m` for 3 or more agents).
         "  --plan <file>         Size the lease for a plan: a JSON file of turns, stories and",
         "                        subagents. Picks the smallest size that holds its busiest turn,",
@@ -371,10 +373,11 @@ const CREATE_HELP_PARTS: [&[&str]; 6] = [
     ],
     &[
         "In v3 only these can be met: linux/arm64 and linux/amd64 with agent-linux, at",
-        "the sizes xs, s, m, l, xl and 2xl, and windows/amd64 with agent-windows, at xl",
-        "and 2xl, since every Windows host has at least 64 GiB of memory.",
-        "A GPU, l4 or l40s, is met on windows/amd64 alone, at xl and 2xl.",
-        "A class, c or m, is met on windows/amd64 alone: c at 2xl, and m at xl and 2xl.",
+        "the sizes xs, s, m, l, xl, 2xl and 4xl, and windows/amd64 with agent-windows, at",
+        "xl, 2xl and 4xl, since every Windows host has at least 64 GiB of memory.",
+        "A GPU, l4 or l40s, is met on windows/amd64 alone, at xl, 2xl and 4xl.",
+        "A class, c or m, is met on windows/amd64 alone: c at 2xl and 4xl, and m at xl,",
+        "2xl and 4xl.",
         "Any other well-formed value gives an unsatisfiable lease, never a substitute.",
         "So does a plan whose busiest turn, or the turn --turn names, no size holds.",
     ],
@@ -418,6 +421,9 @@ fn create_help_holds_the_v0_12_v1_0_v1_13_and_v1_15_parts_byte_for_byte() {
         // v1.15's before `--class` (D206 G4c).
         "[--gpu <model>]",
         "or xl on windows/amd64 or with --gpu. One of xs, s,\n",
+        // v1.13's to v1.15's before `4xl` (D206 G4d).
+        "xl or 2xl",
+        "xl and 2xl",
     ] {
         assert!(!text.contains(old), "The help still holds {old:?}");
     }

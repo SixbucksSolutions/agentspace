@@ -1010,7 +1010,13 @@ fn refuses_a_host_that_has_no_gpu() {
 
 #[test]
 fn takes_each_size_of_the_g6_and_g6e_families() {
-    for instance_type in ["g6.xlarge", "g6.16xlarge", "g6e.xlarge", "g6e.48xlarge"] {
+    for instance_type in [
+        "g6.xlarge",
+        "g6.16xlarge",
+        "g6.24xlarge",
+        "g6e.xlarge",
+        "g6e.48xlarge",
+    ] {
         let case = Case::new("a GPU");
         case.host(&[host_record("windows/amd64", Some(instance_type), None)]);
         case.instance("stopped");

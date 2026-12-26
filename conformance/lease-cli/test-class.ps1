@@ -9,7 +9,8 @@
 # `deploy` gives a host and the zone that takes it (C4 to C7) are the operator lane's.
 #
 #   C3   A host meets a lease with no GPU only when it has at least the vCPUs and the memory of the type the lease
-#        asks for, so a held c8a.8xlarge (32 vCPUs, 64 GiB) meets plain xl and class c, and not plain 2xl.
+#        asks for, so a held c8a.8xlarge (32 vCPUs, 64 GiB) meets plain xl and class c, and not plain 2xl; from D206
+#        G4d (#0575) a held c8a.16xlarge (64 vCPUs, 128 GiB) meets plain 2xl and class c at 4xl, and not plain 4xl.
 #   C8   --class is c or m, trimmed and lowercased; another value is invalid_value, field `class`.
 #   C9   --class with --gpu, --plan, --board or --epic (field `class`), and --resident with --class (field
 #        `resident`), are usage errors in either order.
@@ -17,13 +18,14 @@
 #   C11  `class` is in the record and the document only when it was asked, m included, right after `size`.
 #   C13  A class on any platform but windows/amd64 is unsupported_platform; the size is then judged as C14 judges it
 #        for c, and by the platform's own rule for m.
-#   C14  Class c at a size other than 2xl is unsupported_size with the class's message; class m at a size with no
+#   C14  Class c at a size other than 2xl and 4xl is unsupported_size with the class's message; class m at a size with no
 #        type has windows/amd64's own message, unchanged.
 #   C15  A held host with enough vCPUs and too little memory is no_capacity with its own message; one with fewer
 #        vCPUs keeps the message of a host at a smaller size.
 #
 # Each result's name ends in `(plants cs<n>-<name>, ...)`, the plants it MUST fail under, or in `(no plant: <why>)`.
-# The `cs` plants are in conformance/lease-cli/plants/README.md, "The v1.15 class plants".
+# The `cs` plants are in conformance/lease-cli/plants/README.md, "The v1.15 class plants", and the `xs` plants under
+# "The v1.15 4xl plants".
 #
 # SAFETY. The harness points USERPROFILE, HOME, LOCALAPPDATA and APPDATA into a throwaway home. Every create here is
 # given AGENTSPACE_PROVISION_CMD naming a stand-in under the home that records what it is given and makes no host. Every
@@ -74,7 +76,7 @@ $givenTwice = 'Option --class is given twice. Give it once.'
 
 function Get-ClNotClassMessage { param([Parameter(Mandatory)][string]$Given) "Class '$Given' is not a class that agentspace offers. Use c or m." }
 function Get-ClPlatformMessage { param([Parameter(Mandatory)][string]$Platform, [Parameter(Mandatory)][string]$Class) "Platform '$Platform' has no class '$Class'; a class is for windows/amd64 alone. Ask for one with --platform windows/amd64, or leave --class out." }
-function Get-ClSizeMessage { param([Parameter(Mandatory)][string]$Size) "Size '$Size' has no class 'c' on windows/amd64, where every host has at least 64 GiB of memory; class c takes size 2xl. Ask for it with --size 2xl, or for --class m." }
+function Get-ClSizeMessage { param([Parameter(Mandatory)][string]$Size) "Size '$Size' has no class 'c' on windows/amd64, where every host has at least 64 GiB of memory; class c takes sizes 2xl and 4xl. Ask for one with --size 2xl, or for --class m." }
 # C15's, for a held host with the vCPUs asked and too little memory.
 function Get-ClMemoryMessage { param([Parameter(Mandatory)][string]$Project, [Parameter(Mandatory)][string]$Size) "No capacity can be found for project '$Project' at size '$Size': its host is serving other leases with less memory. Release them, or ask for a size or a class they fit." }
 # D206 G5's, for a GPU lease and a held host with no GPU.
@@ -410,7 +412,7 @@ try {
   }
 
   # Both, platform first: for c the size is judged by the class's table, for m by the platform's own rule.
-  $bothC = '(plants cs3-class-not-stored, cs7-platform-rule-left-out, cs8-class-size-plain-text)'
+  $bothC = '(plants cs3-class-not-stored, cs7-platform-rule-left-out, cs8-class-size-plain-text, xs6-class-c-no-4xl, xs11-class-message-old)'
   foreach ($c in @(
       @{ P = 'linux/arm64'; S = 'xl' }
       @{ P = 'linux/amd64'; S = 's' }
@@ -423,7 +425,7 @@ try {
       @{ P = 'linux/arm64'; S = 'xxl' }
       @{ P = 'windows/arm64'; S = 'xxl' })) {
     $extra = @('--platform', $c.P, '--size', $c.S, '--class', 'm')
-    Test-ClUnsatisfiable "$fields`: $(Format-ConformanceLine (@('lease') + $W + $extra)) lists the class's unsupported_platform then the plain unsupported_size, class m being judged by the platform's own rule $platformM" `
+    Test-ClUnsatisfiable "$fields`: $(Format-ConformanceLine (@('lease') + $W + $extra)) lists the class's unsupported_platform then the plain unsupported_size, class m being judged by the platform's own rule (plants cs3-class-not-stored, cs7-platform-rule-left-out, xs8-size-message-old)" `
       -Extra $extra -Codes unsupported_platform, unsupported_size -Messages (Get-ClPlatformMessage $c.P 'm'), (Get-LpSizeMessage $c.S) -Platform $c.P -Size $c.S -Class 'm'
   }
 
@@ -436,16 +438,16 @@ try {
   Test-ClUnsatisfiable "$fields`: $(Format-ConformanceLine (@('lease') + $W + $extra)) is unsatisfiable with unsupported_profile alone, at size 2xl (plants cs2-default-size-ignores-class, cs3-class-not-stored)" `
     -Extra $extra -Codes unsupported_profile -Messages (Get-LpProfileMessage 'agent-linux' 'windows/amd64') -Platform 'windows/amd64'
 
-  # C14: class c takes 2xl alone on windows/amd64.
+  # C14: class c takes 2xl and 4xl alone on windows/amd64.
   foreach ($s in 'xs', 's', 'm', 'l', 'xl', 'xxl') {
     $extra = @('--platform', 'windows/amd64', '--class', 'c', '--size', $s)
-    Test-ClUnsatisfiable "$fields`: $(Format-ConformanceLine (@('lease') + $W + $extra)) is unsatisfiable with one reason, unsupported_size, the class's message byte for byte (plants cs3-class-not-stored, cs8-class-size-plain-text)" `
+    Test-ClUnsatisfiable "$fields`: $(Format-ConformanceLine (@('lease') + $W + $extra)) is unsatisfiable with one reason, unsupported_size, the class's message byte for byte (plants cs3-class-not-stored, cs8-class-size-plain-text, xs6-class-c-no-4xl, xs11-class-message-old)" `
       -Extra $extra -Codes unsupported_size -Messages (Get-ClSizeMessage $s) -Platform 'windows/amd64' -Size $s
   }
   # Class m at a size windows/amd64 has no type for: #0573's message, unchanged.
   foreach ($s in 'xs', 's', 'm', 'l', 'xxl') {
     $extra = @('--platform', 'windows/amd64', '--class', 'm', '--size', $s)
-    Test-ClUnsatisfiable "$fields`: $(Format-ConformanceLine (@('lease') + $W + $extra)) is unsatisfiable with one reason, unsupported_size, windows/amd64's own message unchanged (plant cs3-class-not-stored)" `
+    Test-ClUnsatisfiable "$fields`: $(Format-ConformanceLine (@('lease') + $W + $extra)) is unsatisfiable with one reason, unsupported_size, windows/amd64's own message (plants cs3-class-not-stored, xs5-win-column-no-4xl, xs9-win-message-old)" `
       -Extra $extra -Codes unsupported_size -Messages (Get-LpWindowsSizeMessage $s) -Platform 'windows/amd64' -Size $s -Class 'm'
   }
 
@@ -456,14 +458,16 @@ try {
       @{ Extra = @('--class', 'c', '--size', '2xl'); Class = 'c'; Size = '2xl'; Plant = '(plant cs3-class-not-stored)' }
       @{ Extra = @('--class', 'm'); Class = 'm'; Size = 'xl'; Plant = '(plant cs3-class-not-stored)' }
       @{ Extra = @('--class', 'm', '--size', 'xl'); Class = 'm'; Size = 'xl'; Plant = '(plant cs3-class-not-stored)' }
-      @{ Extra = @('--class', 'm', '--size', '2xl'); Class = 'm'; Size = '2xl'; Plant = '(plant cs3-class-not-stored)' })) {
+      @{ Extra = @('--class', 'm', '--size', '2xl'); Class = 'm'; Size = '2xl'; Plant = '(plant cs3-class-not-stored)' }
+      @{ Extra = @('--class', 'c', '--size', '4xl'); Class = 'c'; Size = '4xl'; Plant = '(plants cs3-class-not-stored, xs6-class-c-no-4xl)' }
+      @{ Extra = @('--class', 'm', '--size', '4xl'); Class = 'm'; Size = '4xl'; Plant = '(plants cs3-class-not-stored, xs5-win-column-no-4xl)' })) {
     $extra = @('--platform', 'windows/amd64') + $c.Extra
     Test-ClUnsatisfiable "$fields`: $(Format-ConformanceLine (@('lease') + $W + $extra)) is refused for no platform or size: with no host and no approval it is no_capacity alone, at size $($c.Size) $($c.Plant)" `
       -Extra $extra -Codes no_capacity -Messages (Get-LpNotApprovedMessage 'clcase' 'windows/amd64') -Platform 'windows/amd64' -Size $c.Size -Class $c.Class
   }
 
   # With no class asked, the reasons are as before, and there is no class member.
-  Test-ClUnsatisfiable "$fields`: create --platform windows/arm64 --size xxl with no --class has the plain platform and size messages, and no class member, not even null, in the document or the record (plant cs4-class-null)" `
+  Test-ClUnsatisfiable "$fields`: create --platform windows/arm64 --size xxl with no --class has the plain platform and size messages, and no class member, not even null, in the document or the record (plants cs4-class-null, xs8-size-message-old)" `
     -Extra @('--platform', 'windows/arm64', '--size', 'xxl') -Codes unsupported_platform, unsupported_size -Messages (Get-LpPlatformMessage 'windows/arm64'), (Get-LpSizeMessage 'xxl') -Platform 'windows/arm64' -Size 'xxl' -Class ''
 
   # ===== C11: pending and ready, kept by get, list, renew, touch and release: they need the throwaway CA =====
@@ -613,13 +617,51 @@ foreach ($c in @(@{ Gpu = 'l4'; Size = 'xl'; Plant = $gpuXl }, @{ Gpu = 'l4'; Si
   Test-ClHeld "$held`: A held c8a.8xlarge refuses an $($c.Gpu) lease at $($c.Size) with the reason that names the GPU, with no class member in either place, and starts no run $($c.Plant)" -HostType c8a.8xlarge -Gpu $c.Gpu -Size $c.Size -WantSize $c.Size -Want unsatisfiable -Message (Get-ClWithoutGpuMessage 'clheld' $c.Size $c.Gpu)
 }
 
+# D206 G4d (#0575): the 4xl types. c8a.16xlarge, 64 vCPUs and 128 GiB, meets a plain 2xl and class c at either size,
+# and never a plain 4xl; m8a.16xlarge and g6.16xlarge, 256 GiB, meet every one of them; a smaller host meets no 4xl.
+$c4 = '(plants cs3-class-not-stored, xs6-class-c-no-4xl)'
+Test-ClHeld "$held`: A held c8a.16xlarge answers a lease of class c at 4xl ready, and starts no run $c4" -HostType c8a.16xlarge -Class c -Size 4xl -WantSize 4xl -Want ready
+Test-ClHeld "$held`: A held c8a.16xlarge answers a lease of class c at 2xl ready, and starts no run $c4" -HostType c8a.16xlarge -Class c -Size 2xl -WantSize 2xl -Want ready
+Test-ClHeld "$held`: A held c8a.16xlarge answers a lease of class c with no --size ready at 2xl, and starts no run (plants cs2-default-size-ignores-class, cs3-class-not-stored, xs6-class-c-no-4xl)" -HostType c8a.16xlarge -Class c -WantSize 2xl -Want ready
+Test-ClHeld "$held`: A held c8a.16xlarge answers a plain lease at 2xl ready, and starts no run (plants cs4-class-null, xs6-class-c-no-4xl)" -HostType c8a.16xlarge -Size 2xl -WantSize 2xl -Want ready
+Test-ClHeld "$held`: A held c8a.16xlarge, with the vCPUs of 4xl and half its memory, refuses a plain lease at 4xl with the reason of less memory, byte for byte, and starts no run (plants cs1-class-c-meets-plain-2xl, cs4-class-null, cs5-memory-old-text, xs2-c8a-4xl-meets-plain, xs5-win-column-no-4xl, xs6-class-c-no-4xl)" -HostType c8a.16xlarge -Size 4xl -WantSize 4xl -Want unsatisfiable -Message (Get-ClMemoryMessage 'clheld' '4xl')
+Test-ClHeld "$held`: A held c8a.16xlarge refuses a lease of class m at 4xl with the reason of less memory, byte for byte, and starts no run (plants cs1-class-c-meets-plain-2xl, cs3-class-not-stored, cs5-memory-old-text, xs2-c8a-4xl-meets-plain, xs5-win-column-no-4xl, xs6-class-c-no-4xl)" -HostType c8a.16xlarge -Class m -Size 4xl -WantSize 4xl -Want unsatisfiable -Message (Get-ClMemoryMessage 'clheld' '4xl')
+Test-ClHeld "$held`: A held c8a.16xlarge refuses an l4 lease at 4xl with the reason that names the GPU, with no class member in either place, and starts no run (plants cs4-class-null, gp1-driver-no-gpu, gp5-gpu-not-judged, gp6-plain-text-for-t1, xs6-class-c-no-4xl)" -HostType c8a.16xlarge -Gpu l4 -Size 4xl -WantSize 4xl -Want unsatisfiable -Message (Get-ClWithoutGpuMessage 'clheld' '4xl' 'l4')
+foreach ($c in @(
+    @{ Class = ''; Size = '4xl'; Plants = '(plants cs4-class-null, xs5-win-column-no-4xl)' }
+    @{ Class = ''; Size = '2xl'; Plants = '(plants cs4-class-null, xs5-win-column-no-4xl)' }
+    @{ Class = 'c'; Size = '4xl'; Plants = '(plants cs3-class-not-stored, xs5-win-column-no-4xl, xs6-class-c-no-4xl)' }
+    @{ Class = 'c'; Size = '2xl'; Plants = '(plants cs3-class-not-stored, xs5-win-column-no-4xl)' }
+    @{ Class = 'm'; Size = '4xl'; Plants = '(plants cs3-class-not-stored, xs5-win-column-no-4xl)' })) {
+  $asks = if ($c.Class) { "a lease of class $($c.Class) at $($c.Size)" } else { "a plain lease at $($c.Size)" }
+  Test-ClHeld "$held`: A held m8a.16xlarge answers $asks ready, and starts no run $($c.Plants)" -HostType m8a.16xlarge -Class $c.Class -Size $c.Size -WantSize $c.Size -Want ready
+}
+foreach ($c in @(
+    @{ Type = 'g6.16xlarge'; Class = ''; Size = '4xl'; Plants = '(plants cs4-class-null, xs5-win-column-no-4xl, xs7-gpu-4xl-type-is-8xl)' }
+    @{ Type = 'g6.16xlarge'; Class = 'c'; Size = '4xl'; Plants = '(plants cs3-class-not-stored, xs6-class-c-no-4xl, xs7-gpu-4xl-type-is-8xl)' }
+    @{ Type = 'g6.16xlarge'; Class = 'c'; Size = '2xl'; Plants = '(plants cs3-class-not-stored, xs7-gpu-4xl-type-is-8xl)' }
+    @{ Type = 'g6e.16xlarge'; Class = 'c'; Size = '4xl'; Plants = '(plants cs3-class-not-stored, xs6-class-c-no-4xl, xs7-gpu-4xl-type-is-8xl)' })) {
+  $asks = if ($c.Class) { "a lease of class $($c.Class) at $($c.Size)" } else { "a plain lease at $($c.Size)" }
+  Test-ClHeld "$held`: A held $($c.Type) answers $asks ready, and starts no run $($c.Plants)" -HostType $c.Type -Class $c.Class -Size $c.Size -WantSize $c.Size -Want ready
+}
+foreach ($c in @(
+    @{ Type = 'm8a.8xlarge'; Class = 'c'; Plants = '(plants cs3-class-not-stored, xs6-class-c-no-4xl)' }
+    @{ Type = 'c8a.8xlarge'; Class = 'c'; Plants = '(plants cs3-class-not-stored, xs6-class-c-no-4xl)' }
+    @{ Type = 'c8a.8xlarge'; Class = ''; Plants = '(plants cs4-class-null, xs5-win-column-no-4xl)' })) {
+  $asks = if ($c.Class) { "a lease of class $($c.Class) at 4xl" } else { 'a plain lease at 4xl' }
+  Test-ClHeld "$held`: A held $($c.Type), with half the vCPUs of 4xl, refuses $asks with the reason of a host at a smaller size, and starts no run $($c.Plants)" -HostType $c.Type -Class $c.Class -Size 4xl -WantSize 4xl -Want unsatisfiable -Message (Get-LpSmallerMessage 'clheld' '4xl')
+}
+
 # The same hosts with no lease: the run that follows may make them the type asked, so nothing is refused.
 foreach ($c in @(
     @{ Type = 'c8a.8xlarge'; Class = ''; Size = 'xl'; Plant = '(plant cs4-class-null)' }
     @{ Type = 'c8a.8xlarge'; Class = ''; Size = '2xl'; Plant = '(plant cs4-class-null)' }
     @{ Type = 'c8a.8xlarge'; Class = 'c'; Size = '2xl'; Plant = '(plant cs3-class-not-stored)' }
     @{ Type = 'm8a.8xlarge'; Class = 'c'; Size = '2xl'; Plant = '(plant cs3-class-not-stored)' }
-    @{ Type = 'm8a.4xlarge'; Class = 'c'; Size = '2xl'; Plant = '(plant cs3-class-not-stored)' })) {
+    @{ Type = 'm8a.4xlarge'; Class = 'c'; Size = '2xl'; Plant = '(plant cs3-class-not-stored)' }
+    @{ Type = 'c8a.16xlarge'; Class = ''; Size = '4xl'; Plant = '(plants cs4-class-null, xs5-win-column-no-4xl)' }
+    @{ Type = 'm8a.16xlarge'; Class = 'c'; Size = '4xl'; Plant = '(plants cs3-class-not-stored, xs6-class-c-no-4xl)' }
+    @{ Type = 'g6.16xlarge'; Class = 'c'; Size = '4xl'; Plant = '(plants cs3-class-not-stored, xs6-class-c-no-4xl)' })) {
   $asks = if ($c.Class) { "a lease of class $($c.Class) at $($c.Size)" } else { "a plain lease at $($c.Size)" }
   Test-ClHeld "$held`: A $($c.Type) that no lease holds answers $asks pending, never no_capacity, and starts one run $($c.Plant)" -HostType $c.Type -Class $c.Class -Size $c.Size -WantSize $c.Size -Want pending -Unheld
 }

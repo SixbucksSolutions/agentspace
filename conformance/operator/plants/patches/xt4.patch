@@ -1,0 +1,14 @@
+diff --git a/crates/agentspace-sync/src/zone.rs b/crates/agentspace-sync/src/zone.rs
+index b1c4c4c..7852c6e 100644
+--- a/crates/agentspace-sync/src/zone.rs
++++ b/crates/agentspace-sync/src/zone.rs
+@@ -133,6 +133,9 @@ pub(crate) fn ladder(platform: &str) -> Vec<&'static str> {
+     let mut types: Vec<&'static str> = Vec::new();
+     let plain = SIZES.iter().filter_map(|s| instance_type_on(platform, s));
+     for t in plain.chain(class_ladder_on(platform)) {
++        if platform == "windows/amd64" && t == "m8a.16xlarge" {
++            continue;
++        }
+         if !types.contains(&t) {
+             types.push(t);
+         }

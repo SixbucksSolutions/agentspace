@@ -321,10 +321,10 @@ which its ProxyCommand adds `-ExecutionPolicy Bypass`.
   `-Platform` stands on the line: a flag given to the wrong command is reported as that, whatever
   its value, so `status -InstanceType t3.micro` says `-InstanceType applies to deploy alone.`, and
   it applies only where `-InstanceType` is accepted, `deploy`. **From v1.15 `windows/amd64` accepts the
-  types the driver's map holds for it and no other, each compared exactly**: `m8a.4xlarge` and
-  `m8a.8xlarge`, class `c`'s `c8a.8xlarge`, `g6.4xlarge` and `g6.8xlarge`, and `g6e.4xlarge` and
-  `g6e.8xlarge` ([driver.md, Sizes
-  and instance types](driver.md#sizes-and-instance-types); D206 G4b, G4c, G7), since every Windows host has at
+  types the driver's map holds for it and no other, each compared exactly**: `m8a.4xlarge`,
+  `m8a.8xlarge` and `m8a.16xlarge`, class `c`'s `c8a.8xlarge` and `c8a.16xlarge`, `g6.4xlarge`, `g6.8xlarge` and
+  `g6.16xlarge`, and `g6e.4xlarge`, `g6e.8xlarge` and `g6e.16xlarge` ([driver.md, Sizes
+  and instance types](driver.md#sizes-and-instance-types); D206 G4b to G4d, G7), since every Windows host has at
   least 64 GiB of memory. They too MUST be read from the map, never restated. No other type of any family
   is accepted there, `m8a.2xlarge`, `c8a.4xlarge` and `g6.12xlarge` among them, nor any GPU type on a Linux platform. A
   value of the form that its platform does not accept, T class (`t3.micro`, `t4g.small`) and an older generation
@@ -375,7 +375,7 @@ which its ProxyCommand adds `-ExecutionPolicy Bypass`.
   | A `-Platform` value that the lease CLI's parser accepts and that is not a supported platform (architect, 2026-11-26, for v0.12-T01, pins P2 and P9) | `agentspace: Platform '<platform>' is not supported; agentspace supports linux/arm64, linux/amd64 and windows/amd64.` |
   | A `-Platform` value that the lease CLI's parser refuses as not an `os/arch` pair (architect, 2026-11-26, for v0.12-T01, pin P54) | `agentspace: Platform '<arg>' is not an os/arch pair. Give one as in 'linux/arm64'.` |
   | An `-InstanceType` value that is not of the form above | `agentspace: -InstanceType MUST be an EC2 instance type such as m9g.xlarge, not '<arg>'.` |
-  | `deploy` given an `-InstanceType` value of the form above whose family is not one of its platform's: `c9g`, `m9g` and `r9g` on `linux/arm64`; `c8a`, `m8a` and `r8a` on `linux/amd64` (from v1.2; D138, O2); or from v1.15, on `windows/amd64`, that is not one of the driver's own types there (D206 G4b, G4c, G7) | On a Linux platform, `agentspace: -InstanceType MUST be of a latest-generation C, M or R family for <platform> (<families>; never T class), not '<arg>'.` On `windows/amd64`, from v1.15, `agentspace: -InstanceType MUST be, for windows/amd64, one of agentspace's types there: m8a.4xlarge, m8a.8xlarge, c8a.8xlarge, g6.4xlarge, g6.8xlarge, g6e.4xlarge or g6e.8xlarge, not '<arg>'.` Here `<platform>` is the platform as normalized, `linux/arm64` when none was given, and `<families>` its three families joined as `c9g, m9g or r9g` or `c8a, m8a or r8a`. |
+  | `deploy` given an `-InstanceType` value of the form above whose family is not one of its platform's: `c9g`, `m9g` and `r9g` on `linux/arm64`; `c8a`, `m8a` and `r8a` on `linux/amd64` (from v1.2; D138, O2); or from v1.15, on `windows/amd64`, that is not one of the driver's own types there (D206 G4b to G4d, G7) | On a Linux platform, `agentspace: -InstanceType MUST be of a latest-generation C, M or R family for <platform> (<families>; never T class), not '<arg>'.` On `windows/amd64`, from v1.15, `agentspace: -InstanceType MUST be, for windows/amd64, one of agentspace's types there: m8a.4xlarge, m8a.8xlarge, m8a.16xlarge, c8a.8xlarge, c8a.16xlarge, g6.4xlarge, g6.8xlarge, g6.16xlarge, g6e.4xlarge, g6e.8xlarge or g6e.16xlarge, not '<arg>'.` Here `<platform>` is the platform as normalized, `linux/arm64` when none was given, and `<families>` its three families joined as `c9g, m9g or r9g` or `c8a, m8a or r8a`. |
 
   `<name>` is the parameter as this page spells it (`-GiB`, `-Alias`, `-Host`, `-InstanceType`,
   `-Platform`, `-Confirm`, `-All`, `-Quiet`, `-Unleased`, `-Project`, `-Remove`, `-Set`, `-Region`,
@@ -1409,7 +1409,7 @@ record holds `class`, and going back to one takes the same three steps.
 
 #### Windows hosts smaller than 64 GiB, at the install
 
-**From v1.15 a `windows/amd64` lease is `xl` or `2xl` alone, and a build with that rule holds no smaller
+**From v1.15 a `windows/amd64` lease is `xl`, `2xl` or `4xl` alone, and a build with that rule holds no smaller
 type for a Windows host** (D206 G4b; #0573). RFC 2119 keywords; the capitals are load-bearing. At its
 install:
 - **Every live `windows/amd64` lease at a size under `xl`, `pending` or `ready`, MUST be released before that
@@ -1418,12 +1418,31 @@ install:
 - **A `g6.xlarge`, `g6.2xlarge`, `g6e.xlarge` or `g6e.2xlarge` host then meets no lease, and a run on it still
   sets its GPU up** ([The GPU setup](#the-gpu-setup)). Once no
   live `ready` lease holds it, the next lease resizes it: one that asks for its GPU to that GPU's type, and a
-  plain one to an `m8a` type, or for class `c` to `c8a.8xlarge`.
+  plain one to an `m8a` type, or for class `c` to a `c8a` type.
 - **The programs MUST be installed in one step, and the keeper program restarted on them, before the first
   `windows/amd64` resident lease is made**, whose size is `xl`: a program built before then refuses a
   lease state file that holds one ([state.md, What a resident lease adds](state.md#what-a-resident-lease-adds)).
 - **An older build MUST NOT be installed again while any record holds such a lease**, a `released` one
   included.
+
+#### A lease of size `4xl`, and an older build
+
+**A program built before #0575, one of v1.15 among them, reads and keeps a record at size `4xl`, and can neither
+place nor judge the lease** (D206 G4d), since its map has no type for that size. This was found by reading that
+build's code; no such lease has been made (2026-12-26). RFC 2119 keywords; the capitals are load-bearing. So
+the lease state file needs no change, and with an older build installed:
+- **A `pending` lease at `4xl` stays `pending`.** It sets no type for the host, and a run neither places nor
+  refuses it, so a `--wait` ends at its bound. Each `get` starts a run whenever one is due. For a project
+  with no host there yet, that run makes one at the platform's default type, which the lease does not fit.
+  For a stopped host that nothing holds, the run starts it at the type it has and places nothing, and a
+  later run can start it again after each stop, until the lease is released.
+- **A `ready` one keeps its connection**, and `touch`, `renew` and `release` work on it as before.
+- **A host of a `16xlarge` type is one that build's map does not hold.** Every new lease of the project on that
+  platform is `pending`, never refused, and waits until no live `ready` lease holds the host. The next run then
+  resizes the host to what the waiting leases ask.
+- **Every live lease at `4xl` MUST be released before an older build is installed.** A `released` record MAY
+  stay. One made with `--class` or `--gpu` is under the rules of
+  [those members](#a-lease-state-file-that-holds-a-gpu-lease) too, whatever its size.
 
 ### How each program finds the others
 
@@ -2611,7 +2630,7 @@ seed's record of the original host. E1.0-T04-S01's cases show each.
 | A person's `deploy` refused while its host's `provision.lock` is held (architect, 2026-11-23, for v0.09-T01, pin P34): with the lock held by the case, `deploy`, `deploy -Host swimcoach` and `deploy -Host <project>`, each with and without `-InstanceType m9g.2xlarge`, exiting 1 with exactly `agentspace: A provisioning run or deploy for '<project>' is already running; the deploy did not run.` on stderr (`swimcoach` for the original host; pin P36), nothing on stdout, no call the stand-in `aws` records (no existence check, no `cloudformation deploy`, no `describe-stacks`), no ssh or scp started, and no file changed in the throwaway home (`hosts.json` byte for byte, its `instance_type` kept, no `operator\` folder, `provision.log` unchanged or absent); the order: a usage error, a host check and a project with no record each reported before the lock, and a missing `id_ed25519.pub` reported after it, so the refusal comes first; a folder at the lock's path giving `agentspace: Cannot take <path>: <error>.`, exit 1 and no AWS call; with the lock free, the lock held from before the stand-in `aws`'s first call to the end of the `sync` step (the stand-in `aws` and `ssh` each trying it and finding it held), and free once `deploy` has exited | Conformance case, E0.09-T04-S02 |
 | `provision`'s lease state lock held (architect, 2026-11-23, for v0.09-T01, pin P35): with `leases.lock` held by the case past its 30 seconds, the run's one `deploy` line `<time> deploy failed reason=The lease state lock <path> is held by another program; try again.`, with no `type` field and the reason without the `agentspace: ` prefix, `agentspace: The lease state lock <path> is held by another program; try again.` as the run's last stderr line, exit 1, no call the stand-in `aws` records, the record's `instance_type` kept, a `ready` host left `ready` and a `creating` host recorded `failed`, and the leases `pending` | Conformance case, E0.09-T04-S02 |
 | `provision`'s lease state lock that cannot be taken for another reason (pin P35): a folder at `leases.lock`'s path giving `<time> deploy failed reason=Cannot take <path>: <error>.` in the log, `agentspace: Cannot take <path>: <error>.` as the run's last stderr line, `<path>` the lock's full path, exit 1, no call the stand-in `aws` records, the record's `instance_type` kept, and the leases `pending` | Conformance case, E0.09-T04-S02 |
-| `provision`'s type, against a seeded lease state file: `pending` leases of sizes `s` and `l` giving `InstanceType=m9g.2xlarge`; one of `m` alone `m9g.xlarge`; from v1.13 one of `2xl` alone `m9g.8xlarge` (D193); one of `xxl` alone no type; a `pending` `l` whose `driver` is not the EC2 driver's name, or that has none, ignored; another project's `pending` `l` ignored; a live `ready` lease of the project beside a `pending` `l` giving no type, the deploy still recording the type it reads back; an expired `ready` record beside it not counting, so the type is given; `released` and `unsatisfiable` records ignored; no lease state file giving no type and a run that goes on; `AGENTSPACE_STATE_DIR` moving the file read, and the lock taken; `-Host swimcoach` finding swimcoach's leases. The locks (pin P26): the record's `instance_type` removed before the stand-in `aws` is first called, whether or not a type is then passed, and `leases.lock` and `hosts.lock` both free when it is called (the stand-in trying each); the lease state lock's failures in their own rows, beside the `deploy` refusal's; a `cloudformation deploy` that fails, with a type and without one, leaving the record without `instance_type` | Conformance case, E0.09-T04-S02; `resize_target` itself by `agentspace-driver-ec2`'s tests (driver.md's rows); the run's use of it by `agentspace-sync`'s tests, E0.09-T03-S02 |
+| `provision`'s type, against a seeded lease state file: `pending` leases of sizes `s` and `l` giving `InstanceType=m9g.2xlarge`; one of `m` alone `m9g.xlarge`; from v1.13 one of `2xl` alone `m9g.8xlarge` (D193), and from v1.15 one of `4xl` alone `m9g.16xlarge` (D206 G4d); one of `xxl` alone no type; a `pending` `l` whose `driver` is not the EC2 driver's name, or that has none, ignored; another project's `pending` `l` ignored; a live `ready` lease of the project beside a `pending` `l` giving no type, the deploy still recording the type it reads back; an expired `ready` record beside it not counting, so the type is given; `released` and `unsatisfiable` records ignored; no lease state file giving no type and a run that goes on; `AGENTSPACE_STATE_DIR` moving the file read, and the lock taken; `-Host swimcoach` finding swimcoach's leases. The locks (pin P26): the record's `instance_type` removed before the stand-in `aws` is first called, whether or not a type is then passed, and `leases.lock` and `hosts.lock` both free when it is called (the stand-in trying each); the lease state lock's failures in their own rows, beside the `deploy` refusal's; a `cloudformation deploy` that fails, with a type and without one, leaving the record without `instance_type` | Conformance case, E0.09-T04-S02; `resize_target` itself by `agentspace-driver-ec2`'s tests (driver.md's rows); the run's use of it by `agentspace-sync`'s tests, E0.09-T03-S02 |
 | `provision`'s lease state file not valid (bad JSON, two records with one `id`, a folder at its path): `deploy failed reason=The lease state file <path> cannot be read: <reason>.` in the log, no AWS call the stand-in records, a `ready` host left `ready`, a `creating` host recorded `failed`, the record left without `instance_type` (pin P26), the leases `pending`, exit 1 | Conformance case, E0.09-T04-S02 |
 | `provision`'s log lines: `deploy done type=<type>` and `deploy failed type=<type> reason=<message>` when a type was found, with the field in its place; `deploy done` with no `type` when none was; a resize on a `ready` host running every step (`deploy`, `start`, `sync`, `bootstrap`, `record`, `place`), its record `ready` throughout, and on a failed `cloudformation deploy` the record still `ready`, without `instance_type`, the leases `pending` and exit 1 | Conformance case, E0.09-T04-S02 |
 | `place_pending` placing only the leases the host meets, and its answer for the rest | driver.md's rows for v0.09 (E0.09-T04-S01 and the driver crate's tests); this page's run only logs what the call returns |
@@ -2783,7 +2802,7 @@ by crate tests** (D138, O1 and O2; #0342, #0314), beside the conformance cases t
 | `operator up` with the lock held and the host `stopped` or `stopping`: one `describe-instances` and nothing else, the message exactly, the same for a caller, nothing printed, no push, and the lock free once the test lets go; a `running` host unchanged (the lock's read and the step's two reads, `Ready`, the push); a `terminated` host failing in the step as before; a free lock starting as before, holding nothing, making neither the lock's file nor the host's folder; a folder at the lock's path starting nothing and calling nothing | `crates/agentspace-operator/src/commands/tests.rs` (`up_starts_no_stopped_host_while_its_provision_lock_is_held`, `up_of_a_running_host_is_unchanged_by_a_held_provision_lock`, the cases after them) |
 | The ProxyCommand's own `up`, the same cases through its stand-in `aws.cmd` | `crates/agentspace-ssh-proxy/src/lib.rs` (`up_starts_no_stopped_host_while_its_provision_lock_is_held`, `up_of_a_running_host_is_unchanged_by_a_held_provision_lock`, `up_starts_a_stopped_host_when_its_provision_lock_is_free`, `up_starts_nothing_when_its_provision_lock_cannot_be_tried`) |
 | The shared start-and-wait step starting a stopped host with the lock held, as a provisioning run's own start does | `crates/agentspace-operator/src/commands/tests.rs` (`the_shared_start_step_starts_a_stopped_host_with_the_provision_lock_held`) |
-| `-InstanceType`: `t3.micro`, `t4g.small`, `m8g.large`, `m7i.metal-24xl` and the rest of a form's values outside its platform's three families refused with the family message naming the platform, or from v1.15 on `windows/amd64` every value but the driver's own six types with that platform's own message (`windows_amd64_takes_agentspaces_own_types_alone_and_the_gpu_types_there_alone`), before the host lookup, wherever the value and `-Platform` stand; `m9g.large` refused with `-Platform linux/amd64` and `windows/amd64`, `m8a.large` refused on `linux/arm64`, given or by default, and accepted with `-Platform linux/amd64`; the check made after check 5, so `up`, `status` and `grow` given a refused value say it applies to `deploy` alone; each platform's families being its column's own, derived | `crates/agentspace-operator/src/cli.rs` (`an_instance_type_of_another_family_is_refused_with_the_rule`), `crates/agentspace-operator/tests/host_usage.rs` (`an_instance_type_of_another_family_is_refused_before_the_host_lookup`, `a_flag_given_to_the_wrong_command_is_reported_as_that_whatever_its_value`), `crates/agentspace-driver-ec2/src/sizes.rs` (`the_latest_families_are_the_maps_c_m_and_r_families_and_never_t_class`) |
+| `-InstanceType`: `t3.micro`, `t4g.small`, `m8g.large`, `m7i.metal-24xl` and the rest of a form's values outside its platform's three families refused with the family message naming the platform, or from v1.15 on `windows/amd64` every value but the driver's own eleven types (D206 G4d) with that platform's own message (`windows_amd64_takes_agentspaces_own_types_alone_and_the_gpu_types_there_alone`), before the host lookup, wherever the value and `-Platform` stand; `m9g.large` refused with `-Platform linux/amd64` and `windows/amd64`, `m8a.large` refused on `linux/arm64`, given or by default, and accepted with `-Platform linux/amd64`; the check made after check 5, so `up`, `status` and `grow` given a refused value say it applies to `deploy` alone; each platform's families being its column's own, derived | `crates/agentspace-operator/src/cli.rs` (`an_instance_type_of_another_family_is_refused_with_the_rule`), `crates/agentspace-operator/tests/host_usage.rs` (`an_instance_type_of_another_family_is_refused_before_the_host_lookup`, `a_flag_given_to_the_wrong_command_is_reported_as_that_whatever_its_value`), `crates/agentspace-driver-ec2/src/sizes.rs` (`the_latest_families_are_the_maps_c_m_and_r_families_and_never_t_class`) |
 | The same, through the built program and the stand-in `aws`: each refusal one line, the platform and its families named and the other architecture's not, no AWS call, nothing written, and before the lock; `up`, `status` and `grow` reporting check 5 for refused values; each platform's accepted types reaching the AWS stand-in or the missing host's message | `conformance/operator/test-instance-type-class.ps1`; `test-unmet-host-commands-line.ps1` unchanged and passing |
 | The cases that gave `-InstanceType` a value outside its platform's families, changed to `m9g.metal-24xl`, a latest-family type no size maps to, with their purpose kept | `conformance/operator/test-unmet-host-deploy-size.ps1` and `test-unmet-host-deploy.ps1`; the operator crate's `tests/host_usage.rs`, `tests/sync_crate_dispatch.rs` |
 
@@ -3410,11 +3429,15 @@ was in one zone, and that zone's outage stopped them all.
   `InstanceType`, and only with `-InstanceType` (step 4), and makes neither read below. From v1.15
   one that passes a GPU type makes two reads of its own
   ([A host that becomes a GPU host](#a-host-that-becomes-a-gpu-host)). **Not checked:** an update that
-  makes a Windows host with no GPU a `c8a.8xlarge`, in a zone that does not offer it, fails in CloudFormation. In a
-  provisioning run the class `c` lease then stays `pending`, and every later run fails the same way, so a plain
-  `xl` lease that waits beside it stays `pending` too. The way out is to release the class `c` lease, and to ask with
-  `--class m` or with no class. Every zone a host of ours could be in on 2026-12-26 offers the type, so
-  **a region or zone that is new to agentspace MUST be looked at for `c8a.8xlarge` before a Windows host is made in it.** A subnet
+  makes a Windows host with no GPU a `c8a` type, in a zone that does not offer it, fails in CloudFormation, and so
+  does one to a platform's `16xlarge` type in a zone that lacks it, as the zone of a host made before v1.15 may
+  (D206 G4d). In a provisioning run the lease that asked for that type then stays `pending`, and every later run
+  fails the same way, so a plain `xl` lease that waits beside it stays `pending` too. The way out is to release
+  the lease that asked for it, and to ask with `--class m` or with no class, or at a smaller size.
+  Every zone a host of ours could be in on 2026-12-26 offers `c8a.8xlarge`. The five `16xlarge` types were read that
+  day in zones a, b and c of us-east-2 and a to d of us-east-1, whose zone f lacks `m9g.16xlarge` and `g6e.16xlarge`.
+  So **a region or zone that is new to agentspace MUST be looked at for these types before a host that may be resized
+  to one is made in it.** A subnet
   that changes in the laptop's files changes no live host.
 - **With no network listed for the current region, nothing changes** (Z3): a stack it creates
   takes `SubnetId` and `VpcId` from `stack-parameters.json`, read and checked as step 2 says, and
@@ -3464,18 +3487,18 @@ was in one zone, and that zone's outage stopped them all.
      platform's ladder joined by commas, then the size asked when it is not one of them. **The
      ladder** is the EC2 driver's `instance_type_on(<platform>, <size>)` for each size of `SIZES`,
      smallest first, a size with no type on the platform left out ([driver.md, Sizes and instance
-     types](driver.md#sizes-and-instance-types)): six types on `linux/arm64` and `linux/amd64`,
-     and from v1.15 two on `windows/amd64`, which has none under `xl` (D206 G4b; five until then), **and then
-     the class types there**, `c8a.8xlarge` alone (D206 G4c), whatever the size asked, so that the host can
+     types](driver.md#sizes-and-instance-types)): seven types on `linux/arm64` and `linux/amd64`
+     (six until v1.15), and from v1.15 three on `windows/amd64`, which has none under `xl` (D206 G4b; five until
+     then), **and then the class types there**, `c8a.8xlarge` and `c8a.16xlarge` (D206 G4c, G4d), whatever the size asked, so that the host can
      later take a class `c` lease. **From v1.13 the ladder holds the type
      of `2xl`, the `8xlarge` one, so a new host's zone MUST offer it too; a host that exists keeps
-     its zone** (D193 X5). **From v1.15, when the size asked is a GPU type** of `windows/amd64`,
-     `<types>` MUST be the ladder, its class types included, and then that model's types, two of them, smallest first (D206 G6, G4b), so
+     its zone** (D193 X5). **From v1.15 the same holds of `4xl`'s, the `16xlarge` one** (D206 G4d). **From v1.15, when the size asked is a GPU type** of `windows/amd64`,
+     `<types>` MUST be the ladder, its class types included, and then that model's types, three of them, smallest first (D206 G6, G4b), so
      that the host can later take any size, with the GPU or without it. For a plain type no GPU type
      is asked about, and the call is as before. A type a zone lacks is absent from the answer, which is no failure.
   3. **The candidates** (Z2): **a zone with no subnet in the network MUST NOT be one.** Of the rest, the
      zones that offer every type asked about; with none, from v1.15, the zones that offer every one but the class types
-     (D206 G4c), so that where no zone has `c8a.8xlarge` a plain or a GPU host goes where it would with no class;
+     (D206 G4c), so that where no zone has both `c8a` types a plain or a GPU host goes where it would with no class;
      with none, the zones that offer the size asked; with none of those, **no zone** (below). The size asked
      MUST be offered in each of these. So a later resize never meets a type
      its zone lacks, while a zone that offers the whole ladder is there.
@@ -10869,10 +10892,10 @@ and how Windows PowerShell 5.1 as the login shell passes on the push's stdin.
   an `m8a` instance type (D94), with a 64 GiB root volume at its start (D206 E1; 30 GiB
   until v1.15, D97), and the disks its project adds ([disk](#disk)). Every instance type
   of the `m8a` ladder has a whole core per vCPU (D94). **Every Windows host has at least 64 GiB of
-  memory from v1.15**, so its type is one of `m8a.4xlarge` and `m8a.8xlarge`, `c8a.8xlarge` for class `c`
-  (D206 G4c), or of a GPU's two (D206 G4b;
+  memory from v1.15**, so its type is one of `m8a.4xlarge`, `m8a.8xlarge` and `m8a.16xlarge`, `c8a.8xlarge`
+  or `c8a.16xlarge` for class `c` (D206 G4c, G4d), or of a GPU's three (D206 G4b;
   [driver.md, Sizes and instance types](driver.md#sizes-and-instance-types)). That is not measured: no
-  Windows host over 16 GiB had run when it was set, and none of a C type has run yet (2026-12-26). The spike's host was build 26100 and ran
+  Windows host over 16 GiB had run when it was set, and none of a C type or at `4xl` has run yet (2026-12-26). The spike's host was build 26100 and ran
   Windows PowerShell 5.1, cmd.exe and Microsoft's OpenSSH 9.5p2 for Windows, with the OpenSSH
   Server capability already on the image, stopped and set to start by hand.
 - **One local user, `agent`, made by the first boot, in the Administrators group** (D95). It has a

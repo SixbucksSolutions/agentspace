@@ -564,7 +564,8 @@ mod tests {
                 "m9g.xlarge",
                 "m9g.2xlarge",
                 "m9g.4xlarge",
-                "m9g.8xlarge"
+                "m9g.8xlarge",
+                "m9g.16xlarge"
             ]
         );
         assert_eq!(
@@ -575,30 +576,50 @@ mod tests {
                 "m8a.xlarge",
                 "m8a.2xlarge",
                 "m8a.4xlarge",
-                "m8a.8xlarge"
+                "m8a.8xlarge",
+                "m8a.16xlarge"
             ]
         );
-        // windows/amd64 has no type under xl (D131, D206 G4b), and class c's type after its own (G4c).
+        // windows/amd64 has no type under xl (D131, D206 G4b), and class c's types after its own (G4c, G4d).
         assert_eq!(
             ladder("windows/amd64"),
-            ["m8a.4xlarge", "m8a.8xlarge", "c8a.8xlarge"]
+            [
+                "m8a.4xlarge",
+                "m8a.8xlarge",
+                "m8a.16xlarge",
+                "c8a.8xlarge",
+                "c8a.16xlarge"
+            ]
         );
-        // A GPU type adds its model's two there, after them (D206 G6).
+        // A GPU type adds its model's three there, after them (D206 G6).
         assert_eq!(
             creation_ladder("windows/amd64", "g6e.8xlarge"),
             [
                 "m8a.4xlarge",
                 "m8a.8xlarge",
+                "m8a.16xlarge",
                 "c8a.8xlarge",
+                "c8a.16xlarge",
                 "g6e.4xlarge",
-                "g6e.8xlarge"
+                "g6e.8xlarge",
+                "g6e.16xlarge"
             ]
         );
-        // Class c's type is in the ladder already, so a creation at it adds none.
         assert_eq!(
-            creation_ladder("windows/amd64", "c8a.8xlarge"),
-            ladder("windows/amd64")
+            creation_ladder("windows/amd64", "g6.16xlarge")[5..],
+            ["g6.4xlarge", "g6.8xlarge", "g6.16xlarge"]
         );
+        // Class c's types are in the ladder already, so a creation at one adds none, and so is every
+        // platform's largest type.
+        for (platform, asked) in [
+            ("windows/amd64", "c8a.8xlarge"),
+            ("windows/amd64", "c8a.16xlarge"),
+            ("windows/amd64", "m8a.16xlarge"),
+            ("linux/amd64", "m8a.16xlarge"),
+            (ARM, "m9g.16xlarge"),
+        ] {
+            assert_eq!(creation_ladder(platform, asked), ladder(platform));
+        }
         assert!(ladder("windows/arm64").is_empty());
     }
 
@@ -676,8 +697,8 @@ mod tests {
     fn a_zone_lacking_one_ladder_type_is_passed_over_however_empty() {
         let l = ladder(ARM);
         let mut offerings = offered(&l, &["us-east-2a", "us-east-2b"]);
-        // 2c offers every type but the largest, the 8xlarge one, `2xl`'s (D183 Z2, D193).
-        assert_eq!(l.last(), Some(&"m9g.8xlarge"));
+        // 2c offers every type but the largest, the 16xlarge one, `4xl`'s (D183 Z2, D206 G4d).
+        assert_eq!(l.last(), Some(&"m9g.16xlarge"));
         offerings.extend(offered(&l[..l.len() - 1], &["us-east-2c"]));
         assert_eq!(
             choose(
@@ -694,7 +715,7 @@ mod tests {
     #[test]
     fn with_no_full_ladder_zone_the_zones_offering_the_size_asked_are_the_candidates() {
         let l = ladder(ARM);
-        // No zone offers m9g.4xlarge or m9g.8xlarge; 2a and 2c offer m9g.xlarge, 2b does not.
+        // No zone offers m9g.4xlarge or a larger type; 2a and 2c offer m9g.xlarge, 2b does not.
         let mut offerings = offered(
             &["c9g.large", "m9g.large", "m9g.xlarge"],
             &["us-east-2a", "us-east-2c"],
@@ -811,12 +832,16 @@ mod tests {
     fn a_zone_lacking_a_class_type_alone_comes_after_the_whole_ladder_and_before_the_size_asked() {
         const WIN: &str = "windows/amd64";
         let class = class_ladder_on(WIN);
-        assert_eq!(class, ["c8a.8xlarge"]);
-        // A plain creation and a GPU one: the ladder of each, without the class's type.
-        for size in ["m8a.4xlarge", "g6.4xlarge"] {
+        assert_eq!(class, ["c8a.8xlarge", "c8a.16xlarge"]);
+        // A plain creation and a GPU one: the ladder of each, without the class's types.
+        for size in ["m8a.4xlarge", "m8a.16xlarge", "g6.4xlarge", "g6.16xlarge"] {
             let whole = creation_ladder(WIN, size);
-            let without: Vec<&str> = whole.iter().copied().filter(|t| *t != class[0]).collect();
-            assert_eq!(without.len() + 1, whole.len());
+            let without: Vec<&str> = whole
+                .iter()
+                .copied()
+                .filter(|t| !class.contains(t))
+                .collect();
+            assert_eq!(without.len() + 2, whole.len());
             let of = |a: &[&str], b: &[&str], c: &[&str]| {
                 let mut offerings = offered(a, &["us-east-2a"]);
                 offerings.extend(offered(b, &["us-east-2b"]));
@@ -828,6 +853,13 @@ mod tests {
             // No zone has the class's type: those with the rest, never the one with the size alone.
             assert_eq!(
                 of(&[size], &without, &without),
+                [("us-east-2b", SUBNET_B), ("us-east-2c", SUBNET_C)]
+            );
+            // One of the class's two types beside the rest is not the whole ladder, so it counts for
+            // nothing.
+            let one = [&without[..], &class[..1]].concat();
+            assert_eq!(
+                of(&[size], &one, &without),
                 [("us-east-2b", SUBNET_B), ("us-east-2c", SUBNET_C)]
             );
             // The class's type in a zone that lacks another type counts for nothing.
@@ -842,23 +874,27 @@ mod tests {
             );
             assert!(of(&class, &[], &[]).is_empty());
         }
-        // A creation at the class's type always needs a zone that offers it.
-        let whole = creation_ladder(WIN, class[0]);
-        let mut offerings = offered(&whole[..2], &["us-east-2a"]);
-        assert!(candidates(&whole, &class, class[0], &three(), &offerings).is_empty());
-        offerings.extend(offered(&class, &["us-east-2b"]));
-        assert_eq!(
-            candidates(&whole, &class, class[0], &three(), &offerings),
-            [("us-east-2b", SUBNET_B)]
-        );
+        // A creation at a class's type always needs a zone that offers it, the other one or not.
+        for (asked, other) in [(class[0], class[1]), (class[1], class[0])] {
+            let whole = creation_ladder(WIN, asked);
+            let rest: Vec<&str> = whole.iter().copied().filter(|t| *t != asked).collect();
+            assert!(rest.contains(&other));
+            let mut offerings = offered(&rest, &["us-east-2a"]);
+            assert!(candidates(&whole, &class, asked, &three(), &offerings).is_empty());
+            offerings.extend(offered(&[asked], &["us-east-2b"]));
+            assert_eq!(
+                candidates(&whole, &class, asked, &three(), &offerings),
+                [("us-east-2b", SUBNET_B)]
+            );
+        }
     }
 
     #[test]
     fn a_creation_reads_the_class_type_and_goes_on_without_it() {
-        // No zone offers c8a.8xlarge, and the least used, 2a, lacks m8a.8xlarge too.
-        let mut offerings = offered(&["m8a.4xlarge"], &["us-east-2a"]);
+        // No zone offers a c8a type, and the least used, 2a, lacks m8a.16xlarge too.
+        let mut offerings = offered(&["m8a.4xlarge", "m8a.8xlarge"], &["us-east-2a"]);
         offerings.extend(offered(
-            &["m8a.4xlarge", "m8a.8xlarge"],
+            &["m8a.4xlarge", "m8a.8xlarge", "m8a.16xlarge"],
             &["us-east-2b", "us-east-2c"],
         ));
         let aws = Recording::default();
@@ -879,7 +915,10 @@ mod tests {
         // The two zones that lack the class's type alone, the least used first, and never 2a.
         let (b, c) = (("us-east-2b", SUBNET_B), ("us-east-2c", SUBNET_C));
         assert_eq!(placed.unwrap(), (places(&[c, b]), VPC.to_string()));
-        assert!(aws.calls.borrow()[0].ends_with("Values=m8a.4xlarge,m8a.8xlarge,c8a.8xlarge"));
+        assert!(
+            aws.calls.borrow()[0]
+                .ends_with("Values=m8a.4xlarge,m8a.8xlarge,m8a.16xlarge,c8a.8xlarge,c8a.16xlarge")
+        );
     }
 
     #[test]
@@ -970,7 +1009,7 @@ mod tests {
         ]}))
     }
 
-    const OFFERINGS_CALL: &str = "ec2 describe-instance-type-offerings [json] --location-type | availability-zone | --filters | Name=instance-type,Values=c9g.large,m9g.large,m9g.xlarge,m9g.2xlarge,m9g.4xlarge,m9g.8xlarge";
+    const OFFERINGS_CALL: &str = "ec2 describe-instance-type-offerings [json] --location-type | availability-zone | --filters | Name=instance-type,Values=c9g.large,m9g.large,m9g.xlarge,m9g.2xlarge,m9g.4xlarge,m9g.8xlarge,m9g.16xlarge";
     const COUNT_CALL: &str = "ec2 describe-instances [json] --filters | Name=tag:project,Values=agentspace-host-*,agentspace-*-host-* | Name=instance-state-name,Values=pending,running,shutting-down,stopping,stopped";
 
     #[test]
@@ -984,12 +1023,12 @@ mod tests {
             .push(instances_answer(&["us-east-2a"]));
         let pairs =
             read_offerings(&aws, "us-east-1", &asked_types(&ladder(ARM), "m9g.xlarge")).unwrap();
-        assert_eq!(pairs.len(), 6);
+        assert_eq!(pairs.len(), 7);
         assert_eq!(read_counted(&aws, "us-east-1").unwrap(), ["us-east-2a"]);
         assert_eq!(*aws.calls.borrow(), [OFFERINGS_CALL, COUNT_CALL]);
         // Each names the region it is given, the current region (R7).
         assert_eq!(*aws.regions.borrow(), ["us-east-1", "us-east-1"]);
-        // A size asked outside the ladder comes last; windows/amd64's ladder has three types.
+        // A size asked outside the ladder comes last; windows/amd64's ladder has five types.
         let aws = Recording::default();
         aws.offerings.borrow_mut().push(offerings_answer(&[]));
         aws.offerings.borrow_mut().push(offerings_answer(&[]));
@@ -1004,7 +1043,7 @@ mod tests {
             *aws.calls.borrow(),
             [
                 format!("{OFFERINGS_CALL},r9g.large"),
-                "ec2 describe-instance-type-offerings [json] --location-type | availability-zone | --filters | Name=instance-type,Values=m8a.4xlarge,m8a.8xlarge,c8a.8xlarge".to_string(),
+                "ec2 describe-instance-type-offerings [json] --location-type | availability-zone | --filters | Name=instance-type,Values=m8a.4xlarge,m8a.8xlarge,m8a.16xlarge,c8a.8xlarge,c8a.16xlarge".to_string(),
             ]
         );
     }

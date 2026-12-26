@@ -14,7 +14,7 @@
 #   tests MUST point HEAVY_GATE_DIR at a throwaway folder and MUST NOT use the real one.
 # - The number of slots follows the host's size (D197 H1): the smaller of cores / 2 + 1 and
 #   MemTotal in KiB / (5 * 1048576), both in whole-number division, then at least 1 and at most 12.
-#   That is 1 on xs and s, 3 on m, 5 on l, 9 on xl and 12 on 2xl. The cores are what
+#   That is 1 on xs and s, 3 on m, 5 on l, 9 on xl and 12 on 2xl and 4xl. The cores are what
 #   `getconf _NPROCESSORS_ONLN` says, which MUST NOT be replaced with nproc: nproc follows the
 #   caller's CPU affinity and OMP_NUM_THREADS, so two gates on one host could disagree. A size that
 #   cannot be read is a failure of the gate: it MUST NOT guess. HEAVY_GATE_TEST_CORES and

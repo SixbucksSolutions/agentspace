@@ -1,0 +1,15 @@
+diff --git a/crates/agentspace-sync/src/zone.rs b/crates/agentspace-sync/src/zone.rs
+index b1c4c4c..5b6b780 100644
+--- a/crates/agentspace-sync/src/zone.rs
++++ b/crates/agentspace-sync/src/zone.rs
+@@ -216,7 +216,9 @@ pub(crate) fn candidates<'s>(
+             .copied()
+             .filter(|(zone, _)| {
+                 offers(offerings, zone, size_asked)
+-                    && wanted.iter().all(|t| offers(offerings, zone, t))
++                    && wanted
++                        .iter()
++                        .all(|t| *t == "m9g.16xlarge" || offers(offerings, zone, t))
+             })
+             .collect();
+         if !offering.is_empty() {

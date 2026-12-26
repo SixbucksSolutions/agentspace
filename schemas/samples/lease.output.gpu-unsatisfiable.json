@@ -15,7 +15,7 @@
     },
     {
       "code": "unsupported_size",
-      "message": "Size 's' has no GPU 'l4'; a GPU lease takes sizes xl and 2xl. Ask for one with --size xl, or a larger size."
+      "message": "Size 's' has no GPU 'l4'; a GPU lease takes sizes xl, 2xl and 4xl. Ask for one with --size xl, or a larger size."
     }
   ]
 }

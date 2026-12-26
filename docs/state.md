@@ -58,7 +58,10 @@ types](driver.md#sizes-and-instance-types)).
 This page owns one new fact for it: the host registry's record member `instance_type`, the
 instance type its host's stack was last deployed with ([The instance type](#the-instance-type)),
 and with it the rule that `stack-parameters.json`'s `InstanceType` is no longer read
-([Files in the checkout](#files-in-the-checkout)). Every name is D71's. **Where D64 to D71 left a
+([Files in the checkout](#files-in-the-checkout)). Every name is D71's. **A record's `size` is any size name in its
+normalized form, so `4xl`, from v1.15 (D206 G4d), changes nothing in the file's
+form, and an older program reads a record that holds it** ([operator.md, A lease of size `4xl`, and an older
+build](operator.md#a-lease-of-size-4xl-and-an-older-build)). **Where D64 to D71 left a
 point open, the architect ruled it on the dev lead's pins for v0.09's specs, and each ruling is
 cited "architect, 2026-11-23, for v0.09-T01, pin Pn" where it stands.** E0.09-T01-S02 (#0198)
 marked the choices it made that no decision or pin settled "architect's to confirm"; the

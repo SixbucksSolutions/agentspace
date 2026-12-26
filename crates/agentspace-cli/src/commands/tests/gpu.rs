@@ -87,7 +87,7 @@ fn a_gpu_keeps_the_default_platform_and_makes_the_default_size_xl() {
             "place {ID_A} demo linux/arm64 agent-linux xl 28800 proxy=None gpu=l4"
         )]
     );
-    for (given, size) in [("2xl", "2xl"), ("m", "m")] {
+    for (given, size) in [("2xl", "2xl"), ("4xl", "4xl"), ("m", "m")] {
         let env = Env::new();
         let log = Log::default();
         let line = create(&[&WINDOWS[..], &["--gpu", "l4", "--size", given]].concat());
@@ -195,9 +195,10 @@ fn a_pending_or_unsatisfiable_lease_carries_the_gpu_asked() {
         },
         Reason {
             code: "unsupported_size",
-            message: "Size 's' has no GPU 'l40s'; a GPU lease takes sizes xl and 2xl. Ask for \
+            message:
+                "Size 's' has no GPU 'l40s'; a GPU lease takes sizes xl, 2xl and 4xl. Ask for \
                       one with --size xl, or a larger size."
-                .to_owned(),
+                    .to_owned(),
         },
     ];
     for (placed, state) in [

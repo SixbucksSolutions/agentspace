@@ -56,7 +56,7 @@ $leaseId = '11111111-1111-4111-8111-111111111111'
 $heldId = '22222222-2222-4222-8222-222222222222'
 $oldTime = '2026-01-01T00:00:00Z'
 # linux/arm64's ladder, smallest first, and the types of the sizes the leases ask: `m` is m9g.xlarge, `l` m9g.2xlarge.
-$ladder = @('c9g.large', 'm9g.large', 'm9g.xlarge', 'm9g.2xlarge', 'm9g.4xlarge', 'm9g.8xlarge')
+$ladder = @('c9g.large', 'm9g.large', 'm9g.xlarge', 'm9g.2xlarge', 'm9g.4xlarge', 'm9g.8xlarge', 'm9g.16xlarge')
 $typeM = 'm9g.xlarge'
 $typeL = 'm9g.2xlarge'
 $zones = @('us-east-2a', 'us-east-2b', 'us-east-2c')

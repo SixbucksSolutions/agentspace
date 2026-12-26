@@ -231,7 +231,7 @@ fn create_size_xs_asks_the_driver_for_xs_and_records_it() {
 fn create_size_xs_on_windows_amd64_records_the_drivers_unsupported_size() {
     let (mut lab, h) = Lab::with_fake();
     lab.script_ids(&[ID1]);
-    let message = "Size 'xs' is not supported on windows/amd64, where every host has at least 64 GiB of memory; it takes sizes xl and 2xl. Ask for one with --size xl, or a larger size.";
+    let message = "Size 'xs' is not supported on windows/amd64, where every host has at least 64 GiB of memory; it takes sizes xl, 2xl and 4xl. Ask for one with --size xl, or a larger size.";
     h.script_place(Ok(Placed::Unsatisfiable {
         reasons: vec![reason("unsupported_size", message)],
     }));
@@ -254,9 +254,14 @@ fn create_size_xs_on_windows_amd64_records_the_drivers_unsupported_size() {
 }
 
 #[test]
-fn create_size_2xl_in_any_case_asks_the_driver_for_2xl_and_records_it() {
-    // D193: the size is normalized as every size is, and `2xl` is asked by name.
-    for given in ["2xl", " 2XL "] {
+fn create_size_2xl_and_4xl_in_any_case_ask_the_driver_for_them_and_record_them() {
+    // D193, D206 G4d: the size is normalized as every size is, and `2xl` and `4xl` are asked by name.
+    for (given, size) in [
+        ("2xl", "2xl"),
+        (" 2XL ", "2xl"),
+        ("4xl", "4xl"),
+        (" 4XL ", "4xl"),
+    ] {
         let (mut lab, h) = Lab::with_fake();
         lab.script_ids(&[ID1]);
         h.script_place(Ok(Placed::Pending));
@@ -270,13 +275,15 @@ fn create_size_2xl_in_any_case_asks_the_driver_for_2xl_and_records_it() {
                 "swim",
                 "linux/arm64",
                 "agent-linux",
-                "2xl",
+                size,
                 28800
             )],
             "{given:?}"
         );
-        assert_eq!(doc["size"], "2xl", "{given:?}");
-        assert_eq!(lab.records()[0]["size"], "2xl", "{given:?}");
+        assert_eq!(doc["size"], size, "{given:?}");
+        assert_eq!(lab.records()[0]["size"], size, "{given:?}");
+        let listed = lab.run(&["lease", "list"]).list_doc();
+        assert_eq!(listed["leases"][0]["size"], size, "{given:?}");
     }
 }
 
@@ -402,7 +409,7 @@ fn create_records_an_unsatisfiable_lease_with_exit_0() {
         ),
         reason(
             "unsupported_size",
-            "Size 'xxl' is not supported; v0 supports sizes s, m, l, xl and 2xl, and xs on linux/arm64 and linux/amd64.",
+            "Size 'xxl' is not supported; v0 supports sizes s, m, l, xl, 2xl and 4xl, and xs on linux/arm64 and linux/amd64.",
         ),
     ];
     h.script_place(Ok(Placed::Unsatisfiable { reasons }));
@@ -422,7 +429,7 @@ fn create_records_an_unsatisfiable_lease_with_exit_0() {
         "profile": "agent-linux", "size": "xxl", "ttl_seconds": 28800, "created_at": fmt_time(NOW),
         "reasons": [
             {"code": "unsupported_platform", "message": "Platform 'windows/arm64' is not supported; agentspace supports linux/arm64, linux/amd64 and windows/amd64."},
-            {"code": "unsupported_size", "message": "Size 'xxl' is not supported; v0 supports sizes s, m, l, xl and 2xl, and xs on linux/arm64 and linux/amd64."},
+            {"code": "unsupported_size", "message": "Size 'xxl' is not supported; v0 supports sizes s, m, l, xl, 2xl and 4xl, and xs on linux/arm64 and linux/amd64."},
         ],
     });
     assert_eq!(doc, want);

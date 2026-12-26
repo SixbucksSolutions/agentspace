@@ -34,7 +34,7 @@ use hostcalls::setup::*;
 const BEFORE: &str = "m9g.large";
 const AFTER: &str = "m9g.2xlarge";
 /// A type no test's stack holds: where a test needs a type that must reach no call.
-const FILE_TYPE: &str = "m9g.16xlarge";
+const FILE_TYPE: &str = "m9g.24xlarge";
 
 fn aws_named(log: &Log, verb: &str) -> Vec<Rec> {
     log.calls("aws")

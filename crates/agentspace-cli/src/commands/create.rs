@@ -140,7 +140,7 @@ impl Planned {
 }
 
 /// The largest size a plan takes, which a `plan_too_large` lease's `size` is (lease-api.md, Size;
-/// D81). `2xl` is larger, and is asked by name alone (D193).
+/// D81). `2xl` and `4xl` are larger, and are asked by name alone (D193; D206 G4d).
 const PLAN_LARGEST_SIZE: &str = "xl";
 
 /// The values in lease-api.md's order for `create` (Exit codes and errors, "When several errors

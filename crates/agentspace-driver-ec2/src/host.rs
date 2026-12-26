@@ -1904,7 +1904,7 @@ mod tests {
         assert_eq!(decide("xl", None, &leases), OnReady::Pending);
         assert_eq!(decide("m", None, &[]), OnReady::Pending);
         assert_eq!(
-            decide("xl", Some("m9g.16xlarge"), &leases),
+            decide("xl", Some("m9g.24xlarge"), &leases),
             OnReady::Pending
         );
         assert_eq!(decide("s", Some("M9G.large"), &leases), OnReady::Pending);
@@ -1983,6 +1983,28 @@ mod tests {
         assert_eq!(decide("2xl", Some("m9g.8xlarge"), &[]), OnReady::Pending);
     }
 
+    /// D206 G4d: `4xl` is above `2xl` in the same way, and a 16xlarge host takes every size.
+    #[test]
+    fn a_4xl_lease_is_placed_on_a_16xlarge_host_and_refused_beside_a_lease_on_a_smaller_one() {
+        let leases = [holding("p")];
+        for size in ["xs", "s", "m", "l", "xl", "2xl", "4xl"] {
+            assert_eq!(
+                decide(size, Some("m9g.16xlarge"), &leases),
+                OnReady::Ready,
+                "{size}"
+            );
+        }
+        for have in ["m9g.8xlarge", "m9g.4xlarge", "c9g.large"] {
+            assert_eq!(
+                decide("4xl", Some(have), &leases),
+                OnReady::Refused,
+                "{have}"
+            );
+            assert_eq!(decide("4xl", Some(have), &[]), OnReady::Pending, "{have}");
+        }
+        assert_eq!(decide("4xl", Some("m9g.16xlarge"), &[]), OnReady::Pending);
+    }
+
     #[test]
     fn row_6_with_nothing_holding_the_host_a_resize_either_way_is_pending() {
         assert_eq!(decide("m", Some("m9g.4xlarge"), &[]), OnReady::Pending);
@@ -2041,6 +2063,7 @@ mod tests {
             "m9g.2xlarge",
             "m9g.4xlarge",
             "m9g.8xlarge",
+            "m9g.16xlarge",
         ] {
             assert_eq!(
                 decide("xs", Some(have), &[holding("p")]),
@@ -3200,6 +3223,16 @@ mod tests {
             ("g6.8xlarge", "xl", Some("l4"), Ready),
             ("g6.4xlarge", "2xl", Some("l4"), Refused),
             ("g6e.4xlarge", "xl", Some("l40s"), Ready),
+            // At `4xl`, with a GPU and without (D206 G4d).
+            ("g6.16xlarge", "4xl", Some("l4"), Ready),
+            ("g6.16xlarge", "xl", Some("l4"), Ready),
+            ("g6.16xlarge", "4xl", None, Ready),
+            ("g6.8xlarge", "4xl", Some("l4"), Refused),
+            ("g6.8xlarge", "4xl", None, Refused),
+            ("g6e.16xlarge", "4xl", Some("l40s"), Ready),
+            ("g6e.16xlarge", "4xl", Some("l4"), Refused),
+            ("m8a.16xlarge", "4xl", None, Ready),
+            ("m8a.16xlarge", "xl", Some("l4"), Refused),
             // The other model never meets it, however large, nor does a plain host.
             ("g6.8xlarge", "xl", Some("l40s"), Refused),
             ("g6e.8xlarge", "xl", Some("l4"), Refused),
@@ -3294,6 +3327,8 @@ mod tests {
             ("g6.8xlarge", "xl", Some("l40s"), without("xl", "l40s")),
             ("g6e.4xlarge", "2xl", Some("l4"), without("2xl", "l4")),
             ("g6.4xlarge", "2xl", Some("l4"), smaller("2xl")),
+            ("g6.8xlarge", "4xl", Some("l4"), smaller("4xl")),
+            ("m8a.16xlarge", "4xl", Some("l40s"), without("4xl", "l40s")),
             ("g6.4xlarge", "2xl", None, smaller("2xl")),
             ("m8a.4xlarge", "2xl", None, smaller("2xl")),
         ] {
@@ -3337,6 +3372,19 @@ mod tests {
             ("g6e.4xlarge", "2xl", Some("c"), Refused),
             ("g6.8xlarge", "2xl", Some("c"), Ready),
             ("g6e.8xlarge", "2xl", Some("c"), Ready),
+            // At `4xl` (D206 G4d): 64 vCPUs, and 128 GiB for class c against 256.
+            ("c8a.16xlarge", "4xl", Some("c"), Ready),
+            ("c8a.16xlarge", "2xl", Some("c"), Ready),
+            ("c8a.16xlarge", "2xl", None, Ready),
+            ("c8a.16xlarge", "2xl", Some("m"), Ready),
+            ("c8a.16xlarge", "xl", None, Ready),
+            ("c8a.16xlarge", "4xl", None, Refused),
+            ("c8a.16xlarge", "4xl", Some("m"), Refused),
+            ("c8a.8xlarge", "4xl", Some("c"), Refused),
+            ("m8a.8xlarge", "4xl", Some("c"), Refused),
+            ("m8a.16xlarge", "4xl", Some("c"), Ready),
+            ("g6.16xlarge", "4xl", Some("c"), Ready),
+            ("g6e.8xlarge", "4xl", Some("c"), Refused),
         ] {
             for full_run in [true, false] {
                 let decide = |leases: &[Lease]| {
@@ -3348,7 +3396,9 @@ mod tests {
             }
         }
         // A GPU lease is never met by a host of class c.
-        assert_eq!(on_windows("xl", Some("l4"), "c8a.8xlarge", &held), Refused);
+        for have in ["c8a.8xlarge", "c8a.16xlarge"] {
+            assert_eq!(on_windows("xl", Some("l4"), have, &held), Refused);
+        }
         // Row 1: a class lease that waits holds back the next lease, a plain one it leaves room for too.
         let mut waits = lease_on(WIN, waiting("p", "2xl"));
         waits.class = Some("c".to_string());
@@ -3369,15 +3419,24 @@ mod tests {
     /// is D66's for `xs` beside `s` too, whose types have the same vCPUs.
     #[test]
     fn a_refused_lease_with_no_gpu_says_whether_the_memory_or_the_size_is_why() {
-        let memory = "No capacity can be found for project 'other' at size '2xl': its host is serving other leases with less memory. Release them, or ask for a size or a class they fit.";
+        let memory = |size: &str| {
+            format!(
+                "No capacity can be found for project 'other' at size '{size}': its host is serving other leases with less memory. Release them, or ask for a size or a class they fit."
+            )
+        };
         let smaller = |size: &str| {
             format!(
                 "No capacity can be found for project 'other' at size '{size}': its host is serving other leases at a smaller size. Release them, or ask for a size they fit."
             )
         };
         for (platform, have, size, class, want) in [
-            (WIN, "c8a.8xlarge", "2xl", None, memory.to_string()),
-            (WIN, "c8a.8xlarge", "2xl", Some("m"), memory.to_string()),
+            (WIN, "c8a.8xlarge", "2xl", None, memory("2xl")),
+            (WIN, "c8a.8xlarge", "2xl", Some("m"), memory("2xl")),
+            (WIN, "c8a.16xlarge", "4xl", None, memory("4xl")),
+            (WIN, "c8a.16xlarge", "4xl", Some("m"), memory("4xl")),
+            (WIN, "c8a.8xlarge", "4xl", None, smaller("4xl")),
+            (WIN, "c8a.8xlarge", "4xl", Some("c"), smaller("4xl")),
+            (ARM, "m9g.8xlarge", "4xl", None, smaller("4xl")),
             (WIN, "m8a.4xlarge", "2xl", None, smaller("2xl")),
             (WIN, "m8a.4xlarge", "2xl", Some("c"), smaller("2xl")),
             (WIN, "g6e.4xlarge", "2xl", Some("c"), smaller("2xl")),
@@ -3497,7 +3556,7 @@ mod tests {
         // The lease that holds it was made before the rule, at a size no longer taken.
         let held = [lease_on(WIN, holding("p"))];
         for have in NO_LONGER_MAPPED {
-            for size in ["xl", "2xl"] {
+            for size in ["xl", "2xl", "4xl"] {
                 for gpu in [None, Some("l4"), Some("l40s")] {
                     let what = format!("{size} {gpu:?} on {have}");
                     for leases in [&held[..], &[]] {

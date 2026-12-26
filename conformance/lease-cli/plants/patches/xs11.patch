@@ -1,0 +1,13 @@
+diff --git a/crates/agentspace-driver-ec2/src/reasons.rs b/crates/agentspace-driver-ec2/src/reasons.rs
+index 2a69178..2a353a8 100644
+--- a/crates/agentspace-driver-ec2/src/reasons.rs
++++ b/crates/agentspace-driver-ec2/src/reasons.rs
+@@ -223,7 +223,7 @@ fn no_class_at(size: &str, class: &str) -> String {
+         quote(size),
+         quote(class),
+         quote(class),
+-        class_takes_sizes(&class_sizes_on(CLASS_PLATFORM, class))
++        class_takes_sizes(&["2xl"])
+     )
+ }
+ 

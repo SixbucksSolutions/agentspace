@@ -179,7 +179,7 @@ fn a_lease_that_names_no_size_is_xl_on_windows_amd64_and_m_on_every_other_platfo
 
 #[test]
 fn a_size_does_not_change_the_default() {
-    for size in ["s", "m", "l", "xl", "2xl", "xxl"] {
+    for size in ["s", "m", "l", "xl", "2xl", "4xl", "xxl"] {
         let (doc, _, (_, profile, asked_size)) =
             create(&["--platform", "windows/amd64", "--size", size]);
         assert_eq!(profile, "agent-windows", "{size}");
@@ -196,7 +196,7 @@ fn an_unsatisfiable_windows_amd64_lease_with_no_profile_prints_agent_windows() {
     h.script_place(Ok(Placed::Unsatisfiable {
         reasons: vec![fake_driver::reason(
             "unsupported_size",
-            "Size 'xxl' is not supported on windows/amd64, where every host has at least 64 GiB of memory; it takes sizes xl and 2xl. Ask for one with --size xl, or a larger size.",
+            "Size 'xxl' is not supported on windows/amd64, where every host has at least 64 GiB of memory; it takes sizes xl, 2xl and 4xl. Ask for one with --size xl, or a larger size.",
         )],
     }));
     let doc = lab

@@ -1,0 +1,13 @@
+diff --git a/crates/agentspace-driver-ec2/src/reasons.rs b/crates/agentspace-driver-ec2/src/reasons.rs
+index 2a69178..9c04488 100644
+--- a/crates/agentspace-driver-ec2/src/reasons.rs
++++ b/crates/agentspace-driver-ec2/src/reasons.rs
+@@ -248,7 +248,7 @@ fn unsupported_size_on(platform: &str, size: &str) -> String {
+     format!(
+         "Size '{}' is not supported on {WINDOWS}, where every host has at least 64 GiB of memory; it {}",
+         quote(size),
+-        takes_sizes(&sizes_on(WINDOWS))
++        takes_sizes(&["xl", "2xl"])
+     )
+ }
+ 

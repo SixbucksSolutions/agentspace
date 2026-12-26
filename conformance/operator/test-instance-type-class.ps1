@@ -11,9 +11,9 @@
 # a flag given to the wrong command is reported as that, whatever its value (docs/operator.md, "Command
 # line", "-InstanceType"). The form check of v0.07 (`m9g.xlarge`'s shape) is kept and is another file's.
 #
-# From v1.15 (D206 G4b, G4c, G7; cards #0545, #0573 and #0574) `windows/amd64` takes only the seven types the
-# driver's map holds there, m8a.4xlarge, m8a.8xlarge, c8a.8xlarge, g6.4xlarge, g6.8xlarge, g6e.4xlarge and
-# g6e.8xlarge, exactly, since every Windows host has at least 64 GiB of memory, and its refusal lists them, in that
+# From v1.15 (D206 G4b, G4c, G4d, G7; cards #0545, #0573, #0574 and #0575) `windows/amd64` takes only the eleven
+# types the driver's map holds there, m8a.4xlarge, m8a.8xlarge, m8a.16xlarge, c8a.8xlarge, c8a.16xlarge,
+# g6.4xlarge, g6.8xlarge, g6.16xlarge, g6e.4xlarge, g6e.8xlarge and g6e.16xlarge, exactly, since every Windows host has at least 64 GiB of memory, and its refusal lists them, in that
 # order, in place of the families. The Linux rule and refusals are unchanged.
 #
 # What it does: each case runs the operator in a throwaway home with the stand-ins of
@@ -29,11 +29,11 @@
 #      one are refused, naming that platform and c8a, m8a and r8a and none of c9g, m9g and r9g; with
 #      -Platform windows/amd64 such a type is refused with that platform's message, byte for byte; m8a.large on linux/arm64, given or by default, is refused naming c9g, m9g and r9g;
 #      each makes no AWS call and writes nothing.
-#   1c. On windows/amd64 a type that is not one of the seven, the smaller ones the map held before (m8a.large,
+#   1c. On windows/amd64 a type that is not one of the eleven, the smaller ones the map held before (m8a.large,
 #      m8a.xlarge, m8a.2xlarge, g6.xlarge, g6.2xlarge, g6e.xlarge, g6e.2xlarge), a latest-generation type
 #      outside the map (c8a.4xlarge, r8a.2xlarge), and g6.12xlarge, g6.large, g6e.large and g5.xlarge, is
 #      refused with that platform's message, byte for byte.
-#   1d. On linux/amd64 and linux/arm64 two of the seven, g6.4xlarge and g6e.4xlarge, are refused with those
+#   1d. On linux/amd64 and linux/arm64 two of the eleven, g6.4xlarge and g6e.4xlarge, are refused with those
 #      platforms' messages, byte for byte as they were.
 #   1b. Order: `up`, `status` and `grow` given -InstanceType with a refused value, m7i.metal-24xl and
 #      t3.micro among them, report that it applies to deploy alone, never the family.
@@ -42,7 +42,7 @@
 #   3. An accepted type reaches the AWS stand-in as it did before: m9g.large, c9g.large, r9g.xlarge and
 #      m9g.2xlarge with -Host <project>, and m9g.large with -Host swimcoach, make the existence check, the
 #      deploy with InstanceType=<type> last, and the read of the stack, and the refusal's text is nowhere
-#      on stderr. On linux/amd64, m8a.large, c8a.large and r8a.xlarge, and on windows/amd64 the seven types,
+#      on stderr. On linux/amd64, m8a.large, c8a.large and r8a.xlarge, and on windows/amd64 the eleven types,
 #      are accepted too: the registry holds no host there, so the next message is that the project has no
 #      host on that platform, with no AWS call, and the refusal's text is nowhere on stderr.
 # The message's own wording is the build's: the check does not pin it beyond what 1 lists, so that a
@@ -83,8 +83,8 @@ Invoke-HostFile -FileName 'test-instance-type-class.ps1' -Body {
     $script:Before = Get-FileBytesOrNull $fx.HostsFile
   }
 
-  # windows/amd64's refusal, byte for byte (D206 G4b, G4c): the types are the map's seven.
-  function Get-WindowsRefusal([string]$Type) { "agentspace: -InstanceType MUST be, for windows/amd64, one of agentspace's types there: m8a.4xlarge, m8a.8xlarge, c8a.8xlarge, g6.4xlarge, g6.8xlarge, g6e.4xlarge or g6e.8xlarge, not '$Type'." }
+  # windows/amd64's refusal, byte for byte (D206 G4b, G4c, G4d): the types are the map's eleven.
+  function Get-WindowsRefusal([string]$Type) { "agentspace: -InstanceType MUST be, for windows/amd64, one of agentspace's types there: m8a.4xlarge, m8a.8xlarge, m8a.16xlarge, c8a.8xlarge, c8a.16xlarge, g6.4xlarge, g6.8xlarge, g6.16xlarge, g6e.4xlarge, g6e.8xlarge or g6e.16xlarge, not '$Type'." }
 
   # The problems of a type refusal: one line, the rule named, nothing called, nothing written.
   function Get-RefusalProblems($Run, [string]$Type, [string]$Platform = 'linux/arm64') {
@@ -124,7 +124,7 @@ Invoke-HostFile -FileName 'test-instance-type-class.ps1' -Body {
       @('windows/amd64', 'm9g.large'), @('windows/amd64', 'r9g.xlarge'), @('windows/amd64', 'm7i.metal-24xl'),
       @('linux/arm64', 'm8a.large'), @('linux/arm64', 'c8a.large'))) {
     $platform = $case[0]; $type = $case[1]
-    $what = if ($platform -ceq 'windows/amd64') { 'with windows/amd64''s message, byte for byte, before any AWS call (plants ct3-class-type-not-listed, gp29-gpu-types-not-named, wt4-refusal-old-text)' } else { "naming $platform's families only, before any AWS call" }
+    $what = if ($platform -ceq 'windows/amd64') { 'with windows/amd64''s message, byte for byte, before any AWS call (plants ct3-class-type-not-listed, gp29-gpu-types-not-named, wt4-refusal-old-text, xt7-gpu-4xl-gets-8xlarge)' } else { "naming $platform's families only, before any AWS call" }
     Test-HostCase "${sec}: deploy -Platform $platform -InstanceType $type is refused, $what" @('deploy', '-Host', 'agentspace', '-Platform', $platform, '-InstanceType', $type) @{
       Exit = 1; Calls = @()
       Check = { param($run, $started) Get-RefusalProblems $run $type $platform } } -Setup $baseSetup
@@ -138,9 +138,9 @@ Invoke-HostFile -FileName 'test-instance-type-class.ps1' -Body {
 
   # ---- 1c, 1d. Types that are refused, with the message byte for byte (D206 G4b, G7) ----
   $families = @{ 'linux/arm64' = 'c9g, m9g or r9g'; 'linux/amd64' = 'c8a, m8a or r8a' }
-  $small = '(plants ct3-class-type-not-listed, gp29-gpu-types-not-named, wt2-deploy-windows-families, wt4-refusal-old-text)'
-  $anyG = '(plants ct3-class-type-not-listed, gp29-gpu-types-not-named, gp30-any-g6-type-taken, wt4-refusal-old-text)'
-  $other = '(plants ct3-class-type-not-listed, gp29-gpu-types-not-named, wt4-refusal-old-text)'
+  $small = '(plants ct3-class-type-not-listed, gp29-gpu-types-not-named, wt2-deploy-windows-families, wt4-refusal-old-text, xt7-gpu-4xl-gets-8xlarge)'
+  $anyG = '(plants ct3-class-type-not-listed, gp29-gpu-types-not-named, gp30-any-g6-type-taken, wt4-refusal-old-text, xt7-gpu-4xl-gets-8xlarge)'
+  $other = '(plants ct3-class-type-not-listed, gp29-gpu-types-not-named, wt4-refusal-old-text, xt7-gpu-4xl-gets-8xlarge)'
   foreach ($case in @(
       @('windows/amd64', 'm8a.large', $small), @('windows/amd64', 'm8a.xlarge', $small), @('windows/amd64', 'm8a.2xlarge', $small),
       @('windows/amd64', 'c8a.4xlarge', $small), @('windows/amd64', 'r8a.2xlarge', $small),
@@ -201,9 +201,9 @@ Invoke-HostFile -FileName 'test-instance-type-class.ps1' -Body {
         elseif ($c[1].a[$c[1].a.Count - 1] -cne "InstanceType=$type") { 'The last argument of cloudformation deploy is not InstanceType=<the type>' }
         if ($run.Stderr -match 'latest-generation|InstanceType MUST') { 'Stderr holds a refusal of the type' } } } -Setup $baseSetup
   }
-  foreach ($case in @(@('linux/amd64', 'm8a.large'), @('linux/amd64', 'c8a.large'), @('linux/amd64', 'r8a.xlarge'), @('windows/amd64', 'm8a.4xlarge'), @('windows/amd64', 'm8a.8xlarge'), @('windows/amd64', 'c8a.8xlarge'))) {
+  foreach ($case in @(@('linux/amd64', 'm8a.large'), @('linux/amd64', 'c8a.large'), @('linux/amd64', 'r8a.xlarge'), @('windows/amd64', 'm8a.4xlarge'), @('windows/amd64', 'm8a.8xlarge'), @('windows/amd64', 'c8a.8xlarge'), @('windows/amd64', 'm8a.16xlarge'), @('windows/amd64', 'c8a.16xlarge'))) {
     $platform = $case[0]; $type = $case[1]
-    $plant = if ($type -ceq 'r8a.xlarge') { ' (plant wt3-map-rule-on-linux)' } elseif ($type -ceq 'c8a.8xlarge') { ' (plant ct6-class-type-not-mapped)' } else { '' }
+    $plant = if ($type -ceq 'r8a.xlarge') { ' (plant wt3-map-rule-on-linux)' } elseif ($type -cin 'c8a.8xlarge', 'c8a.16xlarge') { ' (plant ct6-class-type-not-mapped)' } else { '' }
     Test-HostCase "${sec}: deploy -Host <project> -Platform $platform -InstanceType $type is accepted: the next message is the missing host on that platform, with no AWS call$plant" @('deploy', '-Host', 'agentspace', '-Platform', $platform, '-InstanceType', $type) @{
       Exit = 1; Calls = @()
       Check = { param($run, $started)
@@ -211,8 +211,9 @@ Invoke-HostFile -FileName 'test-instance-type-class.ps1' -Body {
         if ($run.Stderr -notmatch 'has no host') { 'Stderr does not hold the missing host''s message' }
         if (@(Get-AwsCalls).Count -gt 0) { 'The AWS CLI was called' } } } -Setup $baseSetup
   }
-  foreach ($type in @('g6.4xlarge', 'g6.8xlarge', 'g6e.4xlarge', 'g6e.8xlarge')) {
-    Test-HostCase "${sec}: deploy -Host <project> -Platform windows/amd64 -InstanceType $type, a GPU type, is accepted: the next message is the missing host, with no AWS call (plants gp27-gpu-types-refused, wt2-deploy-windows-families)" @('deploy', '-Host', 'agentspace', '-Platform', 'windows/amd64', '-InstanceType', $type) @{
+  foreach ($type in @('g6.4xlarge', 'g6.8xlarge', 'g6.16xlarge', 'g6e.4xlarge', 'g6e.8xlarge', 'g6e.16xlarge')) {
+    $more = if ($type -cin 'g6.16xlarge', 'g6e.16xlarge') { ', xt7-gpu-4xl-gets-8xlarge' } else { '' }
+    Test-HostCase "${sec}: deploy -Host <project> -Platform windows/amd64 -InstanceType $type, a GPU type, is accepted: the next message is the missing host, with no AWS call (plants gp27-gpu-types-refused, wt2-deploy-windows-families$more)" @('deploy', '-Host', 'agentspace', '-Platform', 'windows/amd64', '-InstanceType', $type) @{
       Exit = 1; Calls = @()
       Check = { param($run, $started)
         if ($run.Stderr -match 'latest-generation|InstanceType MUST') { 'Stderr holds a refusal of the type' }

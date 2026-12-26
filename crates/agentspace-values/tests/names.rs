@@ -445,6 +445,7 @@ fn size_is_lowercased_and_trimmed() {
         ("M", "m"),
         ("  Large ", "large"),
         ("XL2", "xl2"),
+        (" 4XL ", "4xl"),
         ("12345678", "12345678"),
         ("abcdefgh", "abcdefgh"),
         ("ABCDEFGH", "abcdefgh"),

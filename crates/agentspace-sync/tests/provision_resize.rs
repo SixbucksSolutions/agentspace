@@ -41,7 +41,7 @@ use hostcalls::setup::*;
 const BEFORE: &str = "m9g.large";
 const AFTER: &str = "m9g.2xlarge";
 /// What the parameters file of `prov_rig_with` names for `InstanceType`: no call may carry it.
-const FILE_TYPE: &str = "m9g.16xlarge";
+const FILE_TYPE: &str = "m9g.24xlarge";
 
 const DEPLOY_FAILED: &str = "Stack deploy failed; see the stack events in the console.";
 
@@ -317,6 +317,11 @@ fn a_pending_lease_of_size_xl_makes_the_deploy_pass_m9g_4xlarge_for_a_host_with_
 #[test]
 fn a_pending_lease_of_size_2xl_makes_the_deploy_pass_m9g_8xlarge() {
     one_pending_lease_case(Kind::Ready, "2xl", "m9g.8xlarge");
+}
+
+#[test]
+fn a_pending_lease_of_size_4xl_makes_the_deploy_pass_m9g_16xlarge() {
+    one_pending_lease_case(Kind::Ready, "4xl", "m9g.16xlarge");
 }
 
 #[test]

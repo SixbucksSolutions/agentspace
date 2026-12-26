@@ -871,7 +871,7 @@ pub fn default_size(platform: &str) -> &'static str {
 /// The message of `unsupported_size` on `windows/amd64` (D206 G4b), byte for byte as driver.md gives it.
 pub fn unsupported_windows_size(size: &str) -> String {
     format!(
-        "Size '{size}' is not supported on windows/amd64, where every host has at least 64 GiB of memory; it takes sizes xl and 2xl. Ask for one with --size xl, or a larger size."
+        "Size '{size}' is not supported on windows/amd64, where every host has at least 64 GiB of memory; it takes sizes xl, 2xl and 4xl. Ask for one with --size xl, or a larger size."
     )
 }
 
@@ -1036,9 +1036,11 @@ pub fn run_args(project: &str, platform: &str) -> Vec<String> {
 }
 
 /// `<u:s>` to `<u:xl>` of driver.md's v0.12 cases, `m8a.large` to `m8a.4xlarge`, and `2xl`'s
-/// `m8a.8xlarge` (D193). On `windows/amd64` only the last two are in the map (D206 G4b).
+/// `m8a.8xlarge` (D193) and `4xl`'s `m8a.16xlarge` (D206 G4d). On `windows/amd64` only the last three
+/// are in the map (D206 G4b).
 pub const U_S: &str = "m8a.large";
 pub const U_M: &str = "m8a.xlarge";
 pub const U_L: &str = "m8a.2xlarge";
 pub const U_XL: &str = "m8a.4xlarge";
 pub const U_2XL: &str = "m8a.8xlarge";
+pub const U_4XL: &str = "m8a.16xlarge";

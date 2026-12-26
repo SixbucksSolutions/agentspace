@@ -513,3 +513,23 @@ plant. Their results are in [`test-class.ps1`](../test-class.ps1), [`test-help.p
 | cs9 (`cs9-help-no-class`) | `agentspace-cli/src/help.rs` | `create`'s help has no `--class` rows |
 
 **`cs4` fails untagged results too**, since a `class` of `null` is in every lease document it prints.
+
+## The v1.15 4xl plants
+
+**RFC 2119 keywords again.** E1.15-T02-S13 (#0575; D206 G4d) adds the size `4xl`, 64 vCPUs, on every platform. Its
+lease CLI plants are `xs1` to `xs11`, each one edit to one file under `crates/`, in `patches`. A tagged result MUST
+fail under its plant.
+
+| Plant | File | The fault |
+|---|---|---|
+| xs1 (`xs1-plan-picks-4xl`) | `agentspace-plan/src/size.rs` | The last row of the plan's size ladder is `4xl`, 64 vCPUs and 256 GiB, in place of `xl` |
+| xs2 (`xs2-c8a-4xl-meets-plain`) | `agentspace-driver-ec2/src/sizes.rs` | `CLASS_TYPES` gives `c8a.16xlarge` 256 GiB, so it meets a plain `4xl` |
+| xs3 (`xs3-arm64-column-no-4xl`) | `agentspace-driver-ec2/src/sizes.rs` | The `linux/arm64` column has no `4xl` type |
+| xs4 (`xs4-amd64-column-no-4xl`) | `agentspace-driver-ec2/src/sizes.rs` | The `linux/amd64` column has no `4xl` type |
+| xs5 (`xs5-win-column-no-4xl`) | `agentspace-driver-ec2/src/sizes.rs` | The `windows/amd64` column has no `4xl` type |
+| xs6 (`xs6-class-c-no-4xl`) | `agentspace-driver-ec2/src/sizes.rs` | Class `c` has no type at `4xl` |
+| xs7 (`xs7-gpu-4xl-type-is-8xl`) | `agentspace-driver-ec2/src/sizes.rs` | `GPU_TYPES` gives `4xl` the types `g6.8xlarge` and `g6e.8xlarge` |
+| xs8 (`xs8-size-message-old`) | `agentspace-driver-ec2/src/reasons.rs` | `unsupported_size` names `s, m, l, xl and 2xl` |
+| xs9 (`xs9-win-message-old`) | `agentspace-driver-ec2/src/reasons.rs` | `unsupported_size_on` names `windows/amd64`'s sizes as `xl` and `2xl` |
+| xs10 (`xs10-gpu-message-old`) | `agentspace-driver-ec2/src/reasons.rs` | `no_gpu_at` names a GPU lease's sizes as `xl` and `2xl` |
+| xs11 (`xs11-class-message-old`) | `agentspace-driver-ec2/src/reasons.rs` | `no_class_at` names class `c`'s sizes as `2xl` alone |

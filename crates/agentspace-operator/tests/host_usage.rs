@@ -136,6 +136,7 @@ fn an_instance_type_of_the_form_and_a_latest_family_passes_the_checks() {
         "m9g.2xlarge",
         "m9g.metal-24xl",
         "c9g.12xlarge",
+        "m9g.16xlarge",
         "r9g.large",
     ] {
         assert_failure(
@@ -152,7 +153,13 @@ fn an_instance_type_of_the_form_and_a_latest_family_passes_the_checks() {
         ),
         (
             "windows/amd64",
-            &["m8a.4xlarge", "m8a.8xlarge", "c8a.8xlarge"],
+            &[
+                "m8a.4xlarge",
+                "m8a.8xlarge",
+                "m8a.16xlarge",
+                "c8a.8xlarge",
+                "c8a.16xlarge",
+            ],
         ),
     ] {
         for &good in types {
@@ -266,7 +273,14 @@ fn a_gpu_type_of_the_table_passes_on_windows_amd64_alone() {
             value,
         ]
     };
-    for good in ["g6.4xlarge", "g6.8xlarge", "g6e.4xlarge", "g6e.8xlarge"] {
+    for good in [
+        "g6.4xlarge",
+        "g6.8xlarge",
+        "g6.16xlarge",
+        "g6e.4xlarge",
+        "g6e.8xlarge",
+        "g6e.16xlarge",
+    ] {
         assert_failure(
             &line("windows/amd64", good),
             &no_host_on("x", "windows/amd64"),
@@ -277,6 +291,8 @@ fn a_gpu_type_of_the_table_passes_on_windows_amd64_alone() {
     }
     for bad in [
         "g6.12xlarge",
+        "g6.24xlarge",
+        "c8a.24xlarge",
         "g6.large",
         "g5.xlarge",
         "g6.xlarge",

@@ -53,6 +53,8 @@ fn create_asks_the_driver_for_the_class_and_prints_and_records_it() {
         (&["--class", " c\n"][..], "c", "2xl"),
         (&["--class", "m"][..], "m", "xl"),
         (&["--Class=M", "--size", "2xl"][..], "m", "2xl"),
+        (&["--class", "c", "--size", "4xl"][..], "c", "4xl"),
+        (&["--class", "m", "--size", "4XL"][..], "m", "4xl"),
     ] {
         let env = Env::new();
         let log = Log::default();
@@ -147,12 +149,18 @@ fn the_classes_and_sizes_named_are_the_drivers() {
     let refused = agentspace_values::class("r").unwrap_err().message;
     let named = format!("Use {}.", CLASSES.join(" or "));
     assert!(refused.ends_with(&named), "{refused}");
-    let [c, m] = CLASSES.map(|class| class_sizes_on(WIN, class).join(" and "));
+    let [c, m] = CLASSES.map(|class| {
+        let sizes = class_sizes_on(WIN, class);
+        let (last, rest) = sizes.split_last().unwrap();
+        format!("{} and {last}", rest.join(", "))
+    });
     let line = format!(
-        "A class, {}, is met on windows/amd64 alone: c at {c}, and m at {m}.\n",
+        "A class, {}, is met on windows/amd64 alone: c at {c}, and m at {m}.",
         CLASSES.join(" or ")
     );
-    assert!(crate::help::CREATE.contains(&line), "{line}");
+    // The help breaks the line where it is full.
+    let help = crate::help::CREATE.replace('\n', " ");
+    assert!(help.contains(&line), "{line}");
 }
 
 /// Without `--class`, on Linux and on Windows, no byte printed or stored names one.
