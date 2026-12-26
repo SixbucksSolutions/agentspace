@@ -329,7 +329,7 @@ fn help_prints_lf_line_endings_only() {
 /// v1.15 (D206 G1: `--gpu`),
 /// written out from the dev lead's text pins, not read from the doc, so that a doc and a program
 /// that drifted together would still be caught. Each is its lines, joined with a line feed.
-const CREATE_HELP_PARTS: [&[&str]; 6] = [
+const CREATE_HELP_PARTS: [&[&str]; 5] = [
     &[
         "Usage: agentspace lease create --project <name> [--platform <os/arch>] [--profile <name>]",
         "                               [--size <size> | --plan <file> | --board <id> --epic <ticket>]",
