@@ -281,8 +281,10 @@ fn run_deploy(case: Case) {
 }
 
 fn run_retire(case: Case) {
-    // The stack exists, is deleted, and is then gone: three calls, the delete among them.
+    // The host has no disk of its own, and its stack exists, is deleted, and is then gone: four calls,
+    // the read of the disks and the delete among them.
     let rig = rig_for(case);
+    rig.ok("ec2-describe-volumes", "{\"Volumes\": []}");
     fs::write(rig.state_dir().join("leases.json"), leases_doc(&[])).expect("the lease state file");
     rig.ok_nth(
         "cloudformation-describe-stacks",
@@ -305,6 +307,7 @@ fn run_retire(case: Case) {
     assert_eq!(
         rig.keys(),
         [
+            "ec2-describe-volumes",
             "cloudformation-describe-stacks",
             "cloudformation-delete-stack",
             "cloudformation-describe-stacks"
@@ -312,7 +315,7 @@ fn run_retire(case: Case) {
         "{what}: the calls, in order; the run said {:?}",
         out.err()
     );
-    assert_every_call_names(&rig, case.region(), 3, &what);
+    assert_every_call_names(&rig, case.region(), 4, &what);
 }
 
 macro_rules! each_case {
@@ -539,6 +542,7 @@ fn retires_message_names_the_region_it_acts_in() {
         let rig = rig_for(case);
         fs::write(rig.state_dir().join("leases.json"), leases_doc(&[]))
             .expect("the lease state file");
+        rig.ok("ec2-describe-volumes", "{\"Volumes\": []}");
         rig.ok_nth(
             "cloudformation-describe-stacks",
             1,

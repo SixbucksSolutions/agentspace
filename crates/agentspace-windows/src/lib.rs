@@ -162,10 +162,8 @@ impl HostPlatform for Windows {
 
     fn disk_script(&self, step: DiskStep<'_>) -> Result<String, Failure> {
         // Both go inside the script, so each is checked again here and refused rather than quoted.
-        let (volume, letter) = match step {
-            DiskStep::SetUp { volume, letter, .. } => (volume, letter),
-            DiskStep::Release { volume } => (volume, 'D'),
-        };
+        let (DiskStep::SetUp { volume, letter, .. } | DiskStep::Release { volume, letter, .. }) =
+            step;
         let in_form = volume.strip_prefix("vol-").is_some_and(|hex| {
             !hex.is_empty()
                 && hex

@@ -245,7 +245,7 @@ pub fn disk(step: DiskStep<'_>) -> String {
             letter,
             gib,
         } => format!("-SetUp -Volume {volume} -Letter {letter} -GiB {gib}"),
-        DiskStep::Release { volume } => format!("-Release -Volume {volume}"),
+        DiskStep::Release { volume, .. } => format!("-Release -Volume {volume}"),
     };
     let header = plain_errors("Starting the disk step");
     format!(

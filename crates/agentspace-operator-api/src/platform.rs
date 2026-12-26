@@ -146,7 +146,8 @@ pub struct GpuSetup {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DiskStep<'a> {
     /// Find the volume, make its file system when the disk is new, grow it to `gib`, and give it its
-    /// letter last. On a disk already set up it changes nothing.
+    /// letter last, which is its place `/data/<letter>` on Linux. On a disk already set up it changes
+    /// nothing.
     SetUp {
         /// The volume's ID, `vol-<hex>`.
         volume: &'a str,
@@ -155,10 +156,16 @@ pub enum DiskStep<'a> {
         /// The size the volume has, in GiB.
         gib: i64,
     },
-    /// Take the volume's disk offline before it is detached. It deletes no data.
+    /// Let go of the volume before it is detached. It deletes no data. On Windows its disk is taken
+    /// offline. On Linux the step first looks for work that is only on the disk, and fails when it
+    /// finds any (D209 X13); then it unmounts the disk.
     Release {
         /// The volume's ID, `vol-<hex>`.
         volume: &'a str,
+        /// Its letter, `D` to `G`, in upper case, which the Windows step does not need.
+        letter: char,
+        /// Whether a Linux host lets go with no look for work. The Windows step looks for none.
+        discard_work: bool,
     },
 }
 
@@ -245,9 +252,8 @@ pub trait HostPlatform: Sync {
     }
 
     /// Its disk step: the script that sets one of the host's own disks up, or lets go of it, before
-    /// [`HostPlatform::remote_command`] wraps it (operator.md, disk). `windows/amd64` alone has one;
-    /// the default fails as not built, so neither Linux platform changes (D206, the rulings on E2 to
-    /// E5).
+    /// [`HostPlatform::remote_command`] wraps it (operator.md, disk; D206 E2 to E5, D209 X7). Every
+    /// platform has one; the default fails as not built.
     fn disk_script(&self, step: DiskStep<'_>) -> Result<String, Failure> {
         let _ = step;
         Err(Failure {

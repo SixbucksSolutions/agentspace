@@ -1,5 +1,5 @@
-//! `disk` against stand-ins (docs/operator.md, disk; D206 E2 to E5), and `retire`'s refusal of a host
-//! that has a disk. Every test runs in a throwaway home, over a stand-in for EC2 that holds volumes and
+//! `disk` against stand-ins (docs/operator.md, disk; D206 E2 to E5, D209 X7 to X14), and `retire`'s
+//! refusal of a host that has a disk. Every test runs in a throwaway home, over a stand-in for EC2 that holds volumes and
 //! moves them as AWS does, one read late; the host's own part is a stand-in ssh's exit code.
 
 use std::cell::{Cell, RefCell};
@@ -13,6 +13,7 @@ use super::*;
 use crate::testing::{FakeClock, FakeReach, FakeRemote, FakeSay, StandinSeam, TempHome};
 use crate::{Outcome, Parsed, dispatch, parse};
 
+const PLATFORM: &str = "windows/amd64";
 const PROJECT: &str = "demo";
 const HOST: &str = "demo.windows-amd64";
 const REGION: &str = "eu-west-3";
@@ -75,8 +76,12 @@ enum Stop {
 /// EC2 as `disk` sees it, and `retire`'s CloudFormation: a change shows as under way in the next read
 /// and as done in the one after.
 struct Ec2 {
+    /// The platform every volume's tag names.
+    platform: String,
     volumes: RefCell<Vec<Vol>>,
+    /// The state of the host's own instance, and of any other.
     instance_state: RefCell<String>,
+    other_state: RefCell<String>,
     calls: RefCell<Vec<String>>,
     regions: RefCell<Vec<String>>,
     outputs: RefCell<Vec<Output>>,
@@ -89,10 +94,12 @@ struct Ec2 {
 }
 
 impl Ec2 {
-    fn new(volumes: Vec<Vol>) -> Ec2 {
+    fn new(platform: &str, volumes: Vec<Vol>) -> Ec2 {
         Ec2 {
+            platform: platform.to_string(),
             volumes: RefCell::new(volumes),
             instance_state: RefCell::new("running".to_string()),
+            other_state: RefCell::new("running".to_string()),
             calls: RefCell::default(),
             regions: RefCell::default(),
             outputs: RefCell::default(),
@@ -154,10 +161,21 @@ impl Ec2 {
                 .map(|at| call.args[at + 1].to_string())
         };
         let mut volumes = match call.operation {
-            "describe-volumes" => return Ok(self.describe_volumes()),
+            "describe-volumes" => {
+                let asked = format!("Name=tag:agentspace-platform,Values={}", self.platform);
+                if !call.args.contains(&asked.as_str()) {
+                    return Ok(json!({"Volumes": []}));
+                }
+                return Ok(self.describe_volumes());
+            }
             "describe-instances" => {
+                let state = if call.args.contains(&INSTANCE) {
+                    &self.instance_state
+                } else {
+                    &self.other_state
+                };
                 return Ok(json!({"Reservations": [{"Instances": [{
-                    "State": {"Name": *self.instance_state.borrow()},
+                    "State": {"Name": *state.borrow()},
                     "Placement": {"AvailabilityZone": ZONE},
                 }]}]}));
             }
@@ -229,6 +247,7 @@ impl Aws for Ec2 {
 }
 
 struct World {
+    key: HostKey,
     home: TempHome,
     ctx: Context,
     ca_env: CaEnv,
@@ -254,7 +273,8 @@ impl World {
     fn new(name: &str, platform: &str, volumes: Vec<Vol>) -> World {
         let home = TempHome::new(name);
         let ctx = home.ctx();
-        let mut record = Host::new(&HostKey::new(PROJECT, platform), HostState::Ready);
+        let key = HostKey::new(PROJECT, platform);
+        let mut record = Host::new(&key, HostState::Ready);
         record.instance_id = Some(INSTANCE.to_string());
         record.instance_type = Some("m8a.xlarge".to_string());
         record.region = Some(REGION.to_string());
@@ -268,14 +288,16 @@ impl World {
         )
         .unwrap();
         drop(held);
+        let platform = platform_name(platform);
         World {
+            key,
             home,
             ctx,
             ca_env: CaEnv::default(),
-            ec2: Ec2::new(volumes),
+            ec2: Ec2::new(platform, volumes),
             clock: FakeClock::new(),
             reach: FakeReach::default().with_seam(StandinSeam {
-                platform: PLATFORM,
+                platform,
                 grow_fails: false,
                 patch_check: false,
             }),
@@ -318,7 +340,7 @@ impl World {
                     &[
                         "-o",
                         "ClearAllForwardings=yes",
-                        "agentspace-host.demo.windows-amd64"
+                        self.key.operator_alias().as_str()
                     ]
                 );
                 command.clone().unwrap()
@@ -332,7 +354,7 @@ impl World {
     }
 
     fn disk(&self, rest: &[&str], exit: i32) -> Ran {
-        let mut line = vec!["disk", "-Host", PROJECT, "-Platform", PLATFORM];
+        let mut line = vec!["disk", "-Host", PROJECT, "-Platform", &self.key.platform];
         line.extend(rest);
         self.run_line(&line, exit)
     }
@@ -353,6 +375,14 @@ impl World {
 
 const SET_UP: &str = "remote-form[set-up vol-0a40b1c2d3e4f5a60 D 200]";
 const RELEASE: &str = "remote-form[release vol-0a40b1c2d3e4f5a60]";
+
+/// The platform as the seam holds it.
+fn platform_name(platform: &str) -> &'static str {
+    crate::PLATFORMS
+        .into_iter()
+        .find(|name| *name == platform)
+        .unwrap()
+}
 
 fn is_change(call: &str) -> bool {
     !call.contains(" describe-")
@@ -399,7 +429,8 @@ fn a_host_with_no_disk_lists_none_and_a_project_with_no_host_lists_nothing() {
     assert_eq!(w.disk(&[], 0).lines, ["Disks     none"]);
     let w = World::new("disk-no-host", LINUX_ARM64, vec![]);
     assert_eq!(
-        w.disk(&[], 0).refusal(),
+        w.run_line(&["disk", "-Host", PROJECT, "-Platform", PLATFORM], 0)
+            .refusal(),
         "agentspace: Project 'demo.windows-amd64' has no host; provision -Host demo -Platform windows/amd64 makes one."
     );
     assert!(w.ec2.calls().is_empty());
@@ -934,40 +965,318 @@ fn retire_checks_the_leases_before_it_reads_the_disks_and_reads_them_with_the_lo
 }
 
 #[test]
-fn retire_of_a_windows_host_with_no_disk_goes_on_and_a_linux_hosts_calls_are_as_before() {
-    for (platform, name) in [(PLATFORM, HOST), (LINUX_ARM64, PROJECT)] {
-        // A disk of the project on Windows never holds its Linux host.
-        let volumes = if platform == LINUX_ARM64 {
-            vec![vol(VOLUME, 'D', 200)]
-        } else {
-            vec![vol(VOLUME, 'D', 200).state("deleting")]
-        };
-        let w = World::new("disk-retire-goes-on", platform, volumes);
-        w.write_leases(NO_LEASES);
-        let ran = w.run_line(
-            &[
-                "retire",
-                "-Host",
-                PROJECT,
-                "-Platform",
-                platform,
-                "-Confirm",
-                name,
-            ],
-            0,
+fn retire_of_a_host_with_no_disk_of_its_own_goes_on_after_one_read() {
+    for (platform, name) in [
+        (PLATFORM, HOST),
+        (LINUX_ARM64, PROJECT),
+        ("linux/amd64", "demo.linux-amd64"),
+    ] {
+        let w = World::new(
+            "disk-retire-goes-on",
+            platform,
+            vec![vol(VOLUME, 'D', 200).state("deleting")],
         );
-        ran.result.unwrap();
+        w.write_leases(NO_LEASES);
+        w.run_line(&retire_line(platform, name), 0).result.unwrap();
         let stack = HostKey::new(PROJECT, platform).stack_name();
         let describe = format!("cloudformation describe-stacks --stack-name {stack}");
-        let mut calls = vec![
-            describe.clone(),
-            format!("cloudformation delete-stack --stack-name {stack}"),
-            describe,
-        ];
-        if platform == PLATFORM {
-            calls.insert(0, READ.to_string());
-        }
-        assert_eq!(w.ec2.calls(), calls, "{platform}");
+        assert_eq!(
+            w.ec2.calls(),
+            [
+                READ.replace(PLATFORM, platform),
+                describe.clone(),
+                format!("cloudformation delete-stack --stack-name {stack}"),
+                describe,
+            ],
+            "{platform}"
+        );
         assert!(w.home.path().is_dir());
+    }
+}
+
+fn retire_line<'a>(platform: &'a str, name: &'a str) -> [&'a str; 7] {
+    [
+        "retire",
+        "-Host",
+        PROJECT,
+        "-Platform",
+        platform,
+        "-Confirm",
+        name,
+    ]
+}
+
+// ---- A Linux host (D209) -------------------------------------------------------------------------
+
+/// Each Linux platform and its host's name.
+const LINUX: [(&str, &str); 2] = [(LINUX_ARM64, "demo"), ("linux/amd64", "demo.linux-amd64")];
+
+/// A Linux host's `-Remove D`, with what follows its confirmation.
+fn linux_remove(w: &World, more: &[&str], exit: i32) -> Ran {
+    let name = format!("{}:D", w.key.host_name());
+    let mut rest = vec!["-Remove", "D", "-Confirm", &name];
+    rest.extend(more);
+    w.disk(&rest, exit)
+}
+
+fn attached() -> Vec<Vol> {
+    vec![vol(VOLUME, 'D', 200).on(INSTANCE, "attached")]
+}
+
+#[test]
+fn a_linux_hosts_disk_is_made_grown_and_removed_with_its_own_tag_device_and_steps() {
+    for (platform, name) in LINUX {
+        let read = READ.replace(PLATFORM, platform);
+        let w = World::new("disk-linux", platform, vec![]);
+        let ran = w.disk(ADD, 0);
+        ran.result.unwrap();
+        assert_eq!(
+            w.ec2.calls(),
+            [
+                INSTANCES,
+                &read,
+                &CREATE.replace(HOST, name).replace(PLATFORM, platform),
+                &read,
+                &read,
+                &ATTACH.replace("xvdf", "/dev/sdf"),
+                &read,
+                &read,
+            ]
+        );
+        assert_eq!(ran.ssh, [SET_UP]);
+        let ran = w.disk(&["-Grow", "D", "-GiB", "312"], 0);
+        ran.result.unwrap();
+        assert_eq!(ran.ssh, ["remote-form[set-up vol-0a40b1c2d3e4f5a60 D 512]"]);
+        w.ec2.calls();
+        let ran = linux_remove(&w, &[], 0);
+        ran.result.unwrap();
+        assert_eq!(
+            ran.ssh,
+            ["remote-form[release vol-0a40b1c2d3e4f5a60 D false]"]
+        );
+        assert_eq!(
+            w.ec2.calls(),
+            [&read, INSTANCES, DETACH, &read, &read, DELETE]
+        );
+        assert_eq!(
+            ran.lines,
+            [
+                "Removing disk D: and everything on it...".to_string(),
+                format!("Disk D: of '{name}' is gone."),
+            ]
+        );
+    }
+}
+
+#[test]
+fn each_letter_has_its_device_in_its_platforms_form() {
+    let of = |platform| ['D', 'E', 'F', 'G'].map(|letter| device(platform, letter));
+    assert_eq!(of(PLATFORM), ["xvdf", "xvdg", "xvdh", "xvdi"]);
+    for (platform, _) in LINUX {
+        assert_eq!(
+            of(platform),
+            ["/dev/sdf", "/dev/sdg", "/dev/sdh", "/dev/sdi"]
+        );
+    }
+}
+
+#[test]
+fn a_linux_disk_past_512_gib_is_refused_before_any_change() {
+    for (platform, _) in LINUX {
+        let w = World::new("disk-linux-512", platform, attached());
+        assert_eq!(
+            w.disk(&["-Grow", "D", "-GiB", "313"], 0).refusal(),
+            "agentspace: Disk D: is 200 GiB and would be 513 GiB, more than the 512 GiB a disk can be; nothing was changed."
+        );
+        assert!(!w.ec2.calls().iter().any(|c| is_change(c)));
+    }
+}
+
+#[test]
+fn a_linux_remove_nobody_can_look_for_is_refused_before_any_change() {
+    for (platform, name) in LINUX {
+        let not_attached = format!(
+            "agentspace: Disk D: of '{name}' is not attached to it, so nobody can look for work on it and it was not removed. Take a lease and run 'agentspace-operator disk -Host demo -Platform {platform} -Add D -GiB 200', then remove it again; or give -DiscardWork to delete it with no look."
+        );
+        let elsewhere = format!(
+            "agentspace: Disk D: of '{name}' is attached to another instance, which is running, so it was not removed; detach it from that one first."
+        );
+        let not_running = format!(
+            "agentspace: Host '{name}' is not running, so nobody can look for work on disk D: and it was not removed. Take a lease, then run this again; or give -DiscardWork to delete it with no look."
+        );
+        for (volume, own, other, message) in [
+            (vol(VOLUME, 'D', 200), "running", "running", &not_attached),
+            (
+                vol(VOLUME, 'D', 200).on(INSTANCE, "detaching"),
+                "running",
+                "running",
+                &not_attached,
+            ),
+            (
+                vol(VOLUME, 'D', 200).on(INSTANCE, "busy"),
+                "running",
+                "running",
+                &not_attached,
+            ),
+            (
+                vol(VOLUME, 'D', 200).on(OTHER, "attached"),
+                "running",
+                "running",
+                &elsewhere,
+            ),
+            (
+                vol(VOLUME, 'D', 200).on(OTHER, "attached"),
+                "running",
+                "stopped",
+                &not_attached,
+            ),
+            (
+                vol(VOLUME, 'D', 200).on(INSTANCE, "attached"),
+                "stopped",
+                "running",
+                &not_running,
+            ),
+            (
+                vol(VOLUME, 'D', 200).on(INSTANCE, "attached"),
+                "stopping",
+                "running",
+                &not_running,
+            ),
+        ] {
+            let w = World::new("disk-linux-refused", platform, vec![volume.clone()]);
+            *w.ec2.instance_state.borrow_mut() = own.to_string();
+            *w.ec2.other_state.borrow_mut() = other.to_string();
+            let ran = linux_remove(&w, &[], 0);
+            assert!(ran.ssh.is_empty() && ran.lines.is_empty(), "{volume:?}");
+            assert_eq!(&ran.refusal(), message, "{volume:?}");
+            assert!(!w.ec2.calls().iter().any(|c| is_change(c)), "{volume:?}");
+        }
+    }
+}
+
+#[test]
+fn a_linux_disk_the_host_did_not_let_go_of_is_neither_detached_nor_deleted() {
+    for more in [&[][..], &["-DiscardWork"]] {
+        let w = World::new("disk-linux-held", LINUX_ARM64, attached());
+        let ran = linux_remove(&w, more, 1);
+        assert!(ran.lines.is_empty());
+        assert_eq!(
+            ran.refusal(),
+            "agentspace: The host did not let go of disk D:, so it was not removed. The lines above say why."
+        );
+        assert!(!w.ec2.calls().iter().any(|c| is_change(c)));
+    }
+}
+
+#[test]
+fn every_failure_after_a_linux_host_let_go_ends_in_the_line_that_finishes_it() {
+    // The calls from the detach on: detach, two reads, delete.
+    for (platform, name) in LINUX {
+        let finish = format!(
+            "agentspace: Disk D: of '{name}' holds no work that would be lost, and is let go of but not deleted. Finish with 'agentspace-operator disk -Host demo -Platform {platform} -Remove D -Confirm {name}:D -DiscardWork'."
+        );
+        for at in 2..6 {
+            for stop in [Stop::Before(at), Stop::After(at)] {
+                let w = World::new("disk-linux-stopped-at", platform, attached());
+                w.ec2.stop.set(Some(stop));
+                let ran = linux_remove(&w, &["-Quiet"], 0);
+                assert_eq!(ran.lines, ["agentspace: The call was cut off."], "{stop:?}");
+                assert_eq!(ran.refusal(), finish, "{stop:?}");
+                w.ec2.stop.set(None);
+                linux_remove(&w, &["-DiscardWork"], 0).result.unwrap();
+                assert!(
+                    w.volumes().iter().all(|v| v.state == "deleting"),
+                    "{stop:?}"
+                );
+            }
+        }
+        let w = World::new("disk-linux-stuck", platform, attached());
+        w.ec2.stuck.set(true);
+        let ran = linux_remove(&w, &["-Quiet"], 0);
+        assert_eq!(ran.lines.len(), 1);
+        assert!(ran.lines[0].starts_with("agentspace: Waited 5 minutes for disk D:"));
+        assert_eq!(ran.refusal(), finish);
+        assert!(!w.ec2.calls().iter().any(|c| c == DELETE));
+    }
+}
+
+#[test]
+fn a_linux_discard_runs_the_hosts_step_when_the_host_runs_attached_or_not() {
+    let release = "remote-form[release vol-0a40b1c2d3e4f5a60 D true]";
+    for (platform, _) in LINUX {
+        for (volume, other, detaches) in [
+            (
+                vol(VOLUME, 'D', 200).on(INSTANCE, "attached"),
+                "running",
+                true,
+            ),
+            (vol(VOLUME, 'D', 200), "running", false),
+            (vol(VOLUME, 'D', 200).state("error"), "running", false),
+            (
+                vol(VOLUME, 'D', 200).on(INSTANCE, "detaching"),
+                "running",
+                false,
+            ),
+            (vol(VOLUME, 'D', 200).on(OTHER, "attached"), "stopped", true),
+        ] {
+            for own in ["running", "stopped"] {
+                let w = World::new("disk-linux-discard", platform, vec![volume.clone()]);
+                *w.ec2.instance_state.borrow_mut() = own.to_string();
+                *w.ec2.other_state.borrow_mut() = other.to_string();
+                let ran = linux_remove(&w, &["-DiscardWork"], 0);
+                ran.result.unwrap();
+                let steps: &[&str] = if own == "running" { &[release] } else { &[] };
+                assert_eq!(ran.ssh, steps, "{volume:?} {own}");
+                assert_eq!(w.reach.calls().is_empty(), own != "running");
+                let calls = w.ec2.calls();
+                assert_eq!(calls.contains(&DETACH.to_string()), detaches, "{volume:?}");
+                assert_eq!(calls.last().unwrap(), DELETE);
+            }
+        }
+    }
+    let w = World::new(
+        "disk-linux-discard-elsewhere",
+        LINUX_ARM64,
+        vec![vol(VOLUME, 'D', 200).on(OTHER, "attached")],
+    );
+    let ran = linux_remove(&w, &["-DiscardWork"], 0);
+    assert!(ran.ssh.is_empty());
+    assert!(ran.refusal().contains("which is running"));
+    assert!(!w.ec2.calls().iter().any(|c| is_change(c)));
+}
+
+#[test]
+fn a_linux_disk_that_was_never_made_is_named_with_the_command_that_removes_it() {
+    let w = World::new(
+        "disk-linux-error",
+        "linux/amd64",
+        vec![vol(VOLUME, 'D', 200).state("error")],
+    );
+    assert_eq!(
+        w.disk(ADD, 0).refusal(),
+        "agentspace: Disk D: of 'demo.linux-amd64' is in the state error, so it cannot be used; remove it with 'agentspace-operator disk -Host demo -Platform linux/amd64 -Remove D -Confirm demo.linux-amd64:D -DiscardWork', then add it again."
+    );
+}
+
+#[test]
+fn retire_refuses_a_linux_host_that_has_a_disk_and_one_whose_disks_it_cannot_read() {
+    for (platform, name) in LINUX {
+        let w = World::new("disk-linux-retire", platform, vec![vol(VOLUME, 'E', 64)]);
+        w.write_leases(NO_LEASES);
+        let hosts = std::fs::read(hosts_path(&w.ctx.home)).unwrap();
+        assert_eq!(
+            w.run_line(&retire_line(platform, name), 0).refusal(),
+            format!(
+                "agentspace: Host '{name}' still has disk E: (64 GiB), so it is not retired. Remove it first with 'agentspace-operator disk -Host demo -Platform {platform} -Remove E -Confirm {name}:E'."
+            )
+        );
+        w.ec2.stop.set(Some(Stop::Before(1)));
+        assert_eq!(
+            w.run_line(&retire_line(platform, name), 0).refusal(),
+            "agentspace: The call was cut off."
+        );
+        let read = READ.replace(PLATFORM, platform);
+        assert_eq!(w.ec2.calls(), [read.as_str(), read.as_str()]);
+        assert_eq!(std::fs::read(hosts_path(&w.ctx.home)).unwrap(), hosts);
     }
 }
