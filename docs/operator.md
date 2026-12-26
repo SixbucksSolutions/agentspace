@@ -2729,6 +2729,7 @@ comment (Rust) or in a comment of its body (Python), and a plant's verdict is
 | `box/system/codex-config.toml`'s text: its first line, `project_doc_max_bytes`, `default_permissions` and the profile `agentspace` as D197 S2 and R4 give them | `box/tests/test_agentspace_codex_settings.py`, E1.14-T01-S04 |
 | `agentspace-codex-settings` run by bash over a throwaway root, with stand-ins for `runuser` and Codex: each state and each reason of `install` and `check`, one line on stdout and nothing on stderr; both forms of `codex sandbox` run, as the login user, with their exact arguments and environment; the file set aside, put back and left alone; a foreign `config.toml` or `config.toml.refused` never written; and the lock (D197 S2 to S4) | `box/tests/test_agentspace_codex_settings.py`, E1.14-T01-S04 |
 | `install.sh`'s step for Codex's settings: its line, its one warning for each reason, the exit status unchanged, the program written only when it is not as staged, and `AGENTSPACE_INSTALL_ONLY=codex` running the step alone; and `agentspace-tools` running the check after its update of Codex, its line and its warning | `box/tests/test_agentspace_codex_settings.py`, E1.14-T01-S04; the refusal text naming `codex`, `box/tests/test_agentspace_install.py` |
+| `install.sh`'s step for the journal's limit: the drop-in's bytes and mode, the calls of `systemctl` and `journalctl` in order and by their exact words, nothing started when the file is already there, each of its four failures one warning with the exit status unchanged, and `AGENTSPACE_INSTALL_ONLY=journal` running the step alone (D209 X16). That a real journald takes the limit is a live check's | `box/tests/test_agentspace_install.py`, E1.15-T02-S10 |
 | `box/system/codex-rules.md`'s text: the mark on its first line, under 60 lines, no link, the tools and the programs it names, in order; `agentspace-codex-rules` run by bash over a throwaway home: the join and its bytes, whatever `CLAUDE.md` holds, the preface alone, each kind of file that is not agentspace's left as it is, one that arrives during the run included, every failure, a real write that fails part way and a signal included, leaving the old file and no temporary one, the same bytes not written again, no other file of `~/.codex` opened or changed, and each line, stream and exit code; and `install.sh`'s two lines for them (D197 R1 to R3) | `box/tests/test_agentspace_codex_rules.py`, E1.14-T02-S01 |
 | `sync`'s row 6a on both Linux platforms: its exact call, right after the copy of `CLAUDE.md` or in its absence; each failure one warning with every later row still run, exit 3 with its own; and nothing on `windows/amd64` (D97; D197 R3) | `crates/agentspace-sync/src/tests.rs` (`codexs_rules_are_joined_right_after_claude_md_is_copied` and the cases after it), `crates/agentspace-platforms/src/tests.rs`, `crates/agentspace-windows/src/tests.rs`, and `conformance/operator/test-codex-rules.ps1`, E1.14-T02-S01 |
 | A real Codex starting its sandbox with the settings on a new host, and at its next boot | The keeper's live check on a throwaway host (D198 N5); no test runs a real Codex |
@@ -8963,6 +8964,53 @@ and runs its `install.sh` as root from that folder. The install:
     `AGENTSPACE_CODEX_ROOT` is a folder put before the program's path and before each path the
     program uses, the login user's home included. The messages name the real paths. No unit, script
     or file that `sync` installs or runs sets either.
+- **Then keeps the systemd journal to 200 MiB** (D209 X16; #0568): the drop-in
+  `/etc/systemd/journald.conf.d/60-agentspace-journal.conf`, root's, mode 0644. systemd's own default
+  is 10% of the file system, 4 GiB at most. It prints one line, `Installed: the systemd journal takes
+  200 MiB at most (<state>)`. **A host that exists loses its older journal entries at its next full
+  run**: the first install that brings the file deletes the oldest until about 200 MiB are left.
+  - **`box/system/60-agentspace-journal.conf` holds exactly these bytes**, LF line endings, ending in
+    one LF:
+
+    ```
+    # Installed by agentspace-operator sync (box/system/install.sh, D209 X16); every sync puts it back.
+    # The systemd journal takes 200 MiB at most; systemd's own default is 10% of the file system.
+    [Journal]
+    SystemMaxUse=200M
+    ```
+
+  - **In this order**: the file, written to `<path>.agentspace-new` beside it, then renamed over the
+    old, so journald never reads half a file; `timeout -k 10 60 systemctl restart
+    systemd-journald.service`, so the running journald takes the limit; and `timeout -k 10 60
+    journalctl --rotate --vacuum-size=200M`, which closes the files in use and deletes the oldest.
+    journald and journalctl delete closed files alone, so the journal can pass 200 MiB by a little,
+    by the files in use.
+    The two `timeout` calls bound the step: 140 seconds at the worst, 70 for each.
+  - **`<state>`** is `installed` when it wrote the file, and `already there` when the file was a
+    regular file, no symlink, with mode 644 and byte for byte the staged one. It then starts nothing
+    more: no restart, and no entry deleted.
+  - **What the next `sync` does not mend**: the file alone says what is left to do. So after a run
+    whose restart or `journalctl` failed, or that was killed before either, the next `sync` finds the
+    file in place and does neither. A journald that was not restarted takes the limit at the next
+    boot, and one that has the limit deletes the oldest entries itself as it writes. The first run's
+    warning says which failed, unless it was killed.
+  - **Its failure MUST NOT fail the install** (P4): the step stops at its first failure, leaves no
+    `.agentspace-new` file, prints no `Installed:` line, and prints one line on stderr and in the
+    warnings file, the exit status unchanged: `install.sh: warning: the systemd journal's limit is
+    not as pinned: <reason>`. Unlike the other steps' warnings, what comes next is part of the reason,
+    since it differs. `<reason>` is one of:
+
+    | `<reason>` | When |
+    |---|---|
+    | `/etc/systemd/journald.conf.d/60-agentspace-journal.conf could not be written (install exited <n>); the host is usable, and the next sync tries again` | The new file could not be written beside the old |
+    | `/etc/systemd/journald.conf.d/60-agentspace-journal.conf could not be replaced (mv exited <n>); the host is usable, and the next sync tries again` | The rename failed, a folder at the path included |
+    | `systemctl restart systemd-journald.service exited <n>; the file is in place, so the limit holds from the next boot` | The restart failed, or was stopped at its limit of 60 seconds (`<n>` is 124 or 137) |
+    | `journalctl exited <n> deleting the oldest entries; the limit holds, and journald deletes them itself as it writes` | The deletion failed, or was stopped at its limit in the same way |
+
+  - **Its seam is for `box/tests` alone (D63)**: `AGENTSPACE_INSTALL_ONLY=journal` runs the step
+    alone, its line or its warning included, and exits 0 whatever the step did, and
+    `AGENTSPACE_JOURNAL_ROOT` is a folder put before the step's one path. The messages name the real
+    path. No unit, script or file that `sync` installs or runs sets either.
 - **Puts the login user's tool folders on every session's `PATH`** (D61's change, #0166; P5,
   architect, 2026-11-21, for v0.08-T01), in `/etc/environment`, which PAM reads at the start of
   every ssh session, a non-login, non-interactive one included, and reads without expanding
@@ -9474,13 +9522,13 @@ patch run's start queued when it was due, and `sync` fails on any other exit, **
 exceptions: the CloudWatch agent's step, the swap step and the Instance Connect purge, whose
 failures are their `install.sh: warning:` lines and leave the exit 0** (P4; D121; D127; D181 H4),
 and the proof of life's step, the gh and git wrappers' step, the step for the check on the
-board's ports and the step for Codex's settings, whose warnings do the same. **Those warnings are
+board's ports, the step for Codex's settings and the journal's step, whose warnings do the same. **Those warnings are
 the only `install.sh:` lines that do not mean exit 1.** The install's lines are as E0.08-T01-S05 builds
 `box/system/install.sh`, the agent's step as E1.0-T00-S03 (#0287) adds it, the swap step as
 E1.0-T01-S03 (#0302) adds it, the sshd step's restore program, kept set, `AllowUsers` check,
 purge and running sshd's check as E1.10-T01-S02 (#0488) adds them, the step for the check on
-the board's ports as E1.13-T01-S02 (#0512) adds it, and the step for Codex's settings as
-E1.14-T01-S04 (#0525) adds it.
+the board's ports as E1.13-T01-S02 (#0512) adds it, the step for Codex's settings as
+E1.14-T01-S04 (#0525) adds it, and the journal's step as E1.15-T02-S10 (#0568) adds it.
 
 <a id="the-boxs-files"></a>
 
@@ -9504,6 +9552,7 @@ E1.14-T01-S04 (#0525) adds it.
 | `/etc/codex/config.toml` (root's, mode 0644) | `sync`, unless a file without agentspace's mark is there | Codex's settings for every session on the host: a copy of `box/system/codex-config.toml` (D197 S2, R4). A user's own `~/.codex/config.toml` wins over it |
 | `/etc/codex/config.toml.refused` | `agentspace-codex-settings`, only when Codex did not start with the settings | The settings, set aside, so Codex works in its usual mode; tried again once a boot, and gone once a check passes (D197 S3) |
 | `/run/agentspace/codex-settings-refused` (root's, empty) | `agentspace-codex-settings check`, when it ends with the settings set aside; an install that ends so puts back one it found | Keeps this boot's later checks from trying them again; gone at every boot (D197 S3) |
+| `/etc/systemd/journald.conf.d/60-agentspace-journal.conf` (root's, mode 0644) | `sync` | Keeps the systemd journal to 200 MiB (`SystemMaxUse=200M`); a copy of `box/system/60-agentspace-journal.conf`. The install that brings it restarts journald and deletes the oldest entries (D209 X16; [What sync installs](#what-sync-installs)) |
 | `/usr/local/bin/localswim` | `sync` | The wrapper agents run as `localswim`; it reads the credential file |
 | `/usr/local/lib/localswim/localswim` | `sync`, built on the laptop | The real localswim CLI |
 | `/usr/local/bin/gh` (root's, mode 0755) | `sync` | The gh wrapper (D181 G6): when neither `GH_TOKEN` nor `GITHUB_TOKEN` is set, an empty value included, and `~/.config/agentspace/github.env` is a readable file, it sets `GH_TOKEN` from that file's first `GITHUB_TOKEN=` line, when the value is not empty, for the one run of `/usr/bin/gh` it starts, its arguments unchanged |

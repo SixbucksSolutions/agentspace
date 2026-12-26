@@ -141,3 +141,30 @@ They run on Linux alone, so they have no Windows verdict and `tag-results.ps1` d
 | bs18-stdin-read | `box/bootstrap.sh` | Each version line reads a line of stdin, on which the script itself arrives |
 | bs19-stderr-in-version | `box/bootstrap.sh` | A version is read with the tool's stderr, so a warning reads as the version |
 | bs20-stderr-hidden | `box/bootstrap.sh` | A tool's stderr is thrown away, so its own reason for failing is lost |
+
+## The plants of E1.15-T02-S10 (#0568)
+
+These are the plants of #0568 (E1.15-T02-S10; D209 X16: the systemd journal takes 200 MiB at most on a
+Linux host): `js01` to `js06`, each one edit to one file of `box/system`. Their cases are the `Journal`
+classes of `box/tests/test_agentspace_install.py`, each tagged in a comment of its body as above, and
+their table by result is in [conformance.md](../../../docs/conformance.md#e115-t02-s10s-cases-and-plants).
+They run on Linux alone, so they have no Windows verdict.
+
+- **How one is run:** extract the head with `git archive`, apply the patch with `git apply`, and run
+  `python3 -I -m unittest discover -v -s box/tests -p test_agentspace_install.py -k Journal` in the
+  extraction, as the ubuntu user and never as root (the classes that run the step skip as root). The
+  verdict is read as the `ds` plants' is: `tag-results.ps1` over the run's output, then
+  `scripts\plant-verdict.ps1 -Plant <id>`. **Every tagged case MUST fail for the plant's own reason**, on
+  an assertion, never by an error or a skip, and the unplanted head MUST pass them all.
+- **A plant MUST NOT be run against a host's real files**: the cases reach the step only through the
+  seam, `AGENTSPACE_INSTALL_ONLY=journal` with `AGENTSPACE_JOURNAL_ROOT`, with stand-ins for `install`,
+  `mv`, `timeout`, `systemctl` and `journalctl`.
+
+| Plant | File | The fault |
+|---|---|---|
+| js01-limit-2g | `box/system/60-agentspace-journal.conf` | The limit is 2 GiB |
+| js02-no-restart | `box/system/install.sh` | `systemd-journald` is not restarted |
+| js03-no-vacuum | `box/system/install.sh` | `journalctl` deletes no old entry |
+| js04-always-restarts | `box/system/install.sh` | The already-there branch is never taken |
+| js05-failure-ends-install | `box/system/install.sh` | `journal_step` has no `\|\| true`, so the step's failure ends `install.sh` |
+| js06-half-file | `box/system/install.sh` | The file is written in place, not to `.agentspace-new` and renamed |

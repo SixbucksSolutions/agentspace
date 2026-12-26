@@ -80,6 +80,15 @@ ruling 3); the sshd stand-in's -t answer MAY be set for the nth call alone. The 
 title is read too (SshdListener; ruling 2). A plant a case is shown to fail on is named in a comment
 of its body as `(plant ssNN-<name>)`, by the reviewer who builds the plant. The restore program,
 agentspace-sshd-restore, has its own file, test_agentspace_sshd_restore.py.
+
+The journal's step (E1.15-T02-S10, #0568; D209 X16) is tested by the classes from JournalFresh on. Its
+seam is AGENTSPACE_INSTALL_ONLY=journal, which runs that step alone and exits 0 whatever it did, and
+AGENTSPACE_JOURNAL_ROOT, a folder put before the step's one path. A copy of install.sh and of the
+repository's 60-agentspace-journal.conf run from a throwaway folder. install, mv, timeout, systemctl
+and journalctl are stand-ins first on PATH that record each call and each start with a stdin that is
+not /dev/null, and write on both their outputs; install and mv then run the real program unless a
+case tells them to fail, and systemctl and journalctl never do. The classes that run the step skip
+as root. The plants are js01 to js06 of conformance/new-host/plants, tagged as the others are.
 """
 
 import json
@@ -1560,8 +1569,8 @@ class CloudWatchSeam(CloudWatchBase):
         self.assertEqual(
             (code, out, err.splitlines(), self.calls()),
             (1, "", ["install.sh: AGENTSPACE_INSTALL_ONLY names no step it can run alone; the "
-                     "ones it takes are environment, cloudwatch, swap, alive, ca, sshd, gh, forwards "
-                     "and codex"], []))
+                     "ones it takes are environment, cloudwatch, swap, alive, ca, sshd, gh, forwards, "
+                     "codex and journal"], []))
 
 
 def script_text():
@@ -3983,7 +3992,7 @@ SSHD_TC_HEALTHY = ["permitrootlogin no", "trustedusercakeys /etc/ssh/agentspace_
 SSHD_REFUSED = ("install.sh: sshd -t rejected the new SSH config; put the old files back and did not "
                 "reload ssh.service")
 SSHD_ONLY_REFUSED = ("install.sh: AGENTSPACE_INSTALL_ONLY names no step it can run alone; the ones "
-                     "it takes are environment, cloudwatch, swap, alive, ca, sshd, gh, forwards and codex")
+                     "it takes are environment, cloudwatch, swap, alive, ca, sshd, gh, forwards, codex and journal")
 SSHD_L_CA = "Installed: 127.0.0.1 exempt from sshd penalties, login grace time 30 seconds"
 SSHD_L_ALIVE = ("Installed: a session whose client has gone is dropped about 90 seconds after it goes "
                 "quiet (probe every 15 seconds, 5 unanswered)")
@@ -5365,6 +5374,448 @@ class SshdBadCheckRestore(SshdBase):
         self.assertEqual(self.calls().count(CALL_SSHD_T), 1)
         for name in SSHD_NAMES:
             self.assertEqual(self.read(self.path_of(name)), self.staged(name), name)
+
+
+# The journal's step (E1.15-T02-S10, #0568; D209 X16). Every expectation is written from the story's
+# contract, never from install.sh's code. The step is driven as a subprocess under
+# AGENTSPACE_INSTALL_ONLY=journal and AGENTSPACE_JOURNAL_ROOT, which puts a throwaway folder before
+# its one path. No case reads or writes the real /etc, restarts journald or deletes a journal entry.
+
+JN_SYSTEM = os.path.join(REPO, "box", "system")
+JN_CONF_NAME = "60-agentspace-journal.conf"
+JN_STAGED = os.path.join(JN_SYSTEM, JN_CONF_NAME)
+JN_CONF_BYTES = (
+    b"# Installed by agentspace-operator sync (box/system/install.sh, D209 X16); every sync puts it back.\n"
+    b"# The systemd journal takes 200 MiB at most; systemd's own default is 10% of the file system.\n"
+    b"[Journal]\n"
+    b"SystemMaxUse=200M\n")
+JN_OLD_BYTES = b"[Journal]\nSystemMaxUse=2G\n"
+JN_PATH_NAME = "/etc/systemd/journald.conf.d/60-agentspace-journal.conf"
+JN_INSTALLED = "Installed: the systemd journal takes 200 MiB at most (installed)"
+JN_THERE = "Installed: the systemd journal takes 200 MiB at most (already there)"
+
+JN_RESTART = [("timeout", "-k", "10", "60", "systemctl", "restart", "systemd-journald.service"),
+              ("systemctl", "restart", "systemd-journald.service")]
+JN_VACUUM = [("timeout", "-k", "10", "60", "journalctl", "--rotate", "--vacuum-size=200M"),
+             ("journalctl", "--rotate", "--vacuum-size=200M")]
+
+
+def jn_warning(reason):
+    return "install.sh: warning: the systemd journal's limit is not as pinned: %s" % reason
+
+
+def jn_not_written(n):
+    return jn_warning("%s could not be written (install exited %d); the host is usable, and the next "
+                      "sync tries again" % (JN_PATH_NAME, n))
+
+
+def jn_not_replaced(n):
+    return jn_warning("%s could not be replaced (mv exited %d); the host is usable, and the next sync "
+                      "tries again" % (JN_PATH_NAME, n))
+
+
+def jn_not_restarted(n):
+    return jn_warning("systemctl restart systemd-journald.service exited %d; the file is in place, so "
+                      "the limit holds from the next boot" % n)
+
+
+def jn_not_vacuumed(n):
+    return jn_warning("journalctl exited %d deleting the oldest entries; the limit holds, and journald "
+                      "deletes them itself as it writes" % n)
+
+
+JN_STANDIN = r"""#!/bin/bash
+d="$(cd "$(dirname "$0")" && pwd)"
+name="${0##*/}"
+real=@REAL@
+# install.sh makes its warnings file before any step: that one call is passed on, not recorded.
+if [ "$name" = install ] && [ "${@: -1}" = "$AGENTSPACE_INSTALL_WARNINGS" ]; then exec "$real" "$@"; fi
+{ printf '%s' "$name"; for a in "$@"; do printf '\t%s' "$a"; done; printf '\n'; } >> "$d/calls"
+[ "$(readlink /proc/$$/fd/0)" = /dev/null ] || printf '%s\n' "$name" >> "$d/stdin-not-null"
+echo "noise from $name"
+echo "noise from $name" >&2
+case "$name" in
+  timeout)
+    # $4 is the program timeout was given, after -k 10 60; a case sets what timeout answers in its place.
+    [ -e "$d/timeout-exits-$4" ] && exit "$(cat "$d/timeout-exits-$4")"
+    if [ "$1" = -k ]; then shift 2; fi
+    shift
+    exec "$@" ;;
+  install)
+    # A failing install has written a part of its file first, as on a full disk.
+    if [ -e "$d/install-exits" ]; then
+      printf 'half a fi' > "${@: -1}"
+      exit "$(cat "$d/install-exits")"
+    fi
+    exec "$real" "$@" ;;
+  mv)
+    [ -e "$d/mv-exits" ] && exit "$(cat "$d/mv-exits")"
+    exec "$real" "$@" ;;
+esac
+[ -e "$d/$name-exits" ] && exit "$(cat "$d/$name-exits")"
+exit 0
+"""
+
+
+class JournalBase(unittest.TestCase):
+    """A throwaway tree: the script and the file it stages, the stand-ins, the journal root, a working
+    directory, a home and a temp folder."""
+
+    def setUp(self):
+        if os.geteuid() == 0:
+            self.skipTest("MUST NOT run as root: a step that left the seam would reach the real /etc")
+        self.root = tempfile.mkdtemp(prefix="install-journal-test-")
+        self.addCleanup(shutil.rmtree, self.root, ignore_errors=True)
+        self.warnings = throwaway_warnings(self)
+        self.system = os.path.join(self.root, "system")
+        self.stubs = os.path.join(self.root, "stubs")
+        self.jroot = os.path.join(self.root, "jroot")
+        self.cwd = os.path.join(self.root, "cwd")
+        self.home = os.path.join(self.root, "home")
+        self.tmp = os.path.join(self.root, "tmp")
+        for d in (self.system, self.stubs, self.jroot, self.cwd, self.home, self.tmp):
+            os.mkdir(d)
+        self.script = os.path.join(self.system, "install.sh")
+        shutil.copyfile(SCRIPT, self.script)
+        self.staged_conf = os.path.join(self.system, JN_CONF_NAME)
+        shutil.copyfile(JN_STAGED, self.staged_conf)
+        for name in ("install", "mv", "timeout", "systemctl", "journalctl"):
+            real = shutil.which(name, path="/usr/bin:/bin") if name in ("install", "mv") else None
+            stand_in = os.path.join(self.stubs, name)
+            with open(stand_in, "w") as fh:
+                fh.write(JN_STANDIN.replace("@REAL@", shlex.quote(real or "/bin/false")))
+            os.chmod(stand_in, 0o755)
+        self.path = self.jroot + JN_PATH_NAME
+        self.new = self.path + ".agentspace-new"
+
+    def staged(self):
+        with open(JN_STAGED, "rb") as fh:
+            return fh.read()
+
+    def read_bytes(self, path):
+        with open(path, "rb") as fh:
+            return fh.read()
+
+    def mode(self, path):
+        return stat.S_IMODE(os.lstat(path).st_mode)
+
+    def put(self, path, data, mode=0o644):
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "wb") as fh:
+            fh.write(data)
+        os.chmod(path, mode)
+
+    def answer(self, name, code):
+        with open(os.path.join(self.stubs, name), "w") as fh:
+            fh.write("%d\n" % code)
+
+    def forget(self, name):
+        p = os.path.join(self.stubs, name)
+        if os.path.exists(p):
+            os.remove(p)
+
+    def run_step(self, only="journal"):
+        env = {
+            "PATH": self.stubs + ":/usr/local/bin:/usr/bin:/bin",
+            "HOME": self.home,
+            "TMPDIR": self.tmp,
+            "LC_ALL": "C",
+            "AGENTSPACE_INSTALL_ONLY": only,
+            "AGENTSPACE_JOURNAL_ROOT": self.jroot,
+            "AGENTSPACE_INSTALL_WARNINGS": self.warnings,
+        }
+        # The script's own stdin holds a line, so a program the step starts without </dev/null shows.
+        r = subprocess.run(["bash", "-c", 'umask 077; exec bash "$0"', self.script], env=env, cwd=self.cwd,
+                           input=b"a line no program may be handed\n", stdout=subprocess.PIPE,
+                           stderr=subprocess.PIPE, timeout=60)
+        return r.returncode, r.stdout.decode("utf-8", "replace"), r.stderr.decode("utf-8", "replace")
+
+    def step(self):
+        """Runs the step under the seam, which MUST exit 0 whatever the step did; its lines."""
+        code, out, err = self.run_step()
+        self.assertEqual(code, 0, "The seam's run MUST exit 0 whatever the step did")
+        return out.splitlines(), err.splitlines()
+
+    def calls(self):
+        p = os.path.join(self.stubs, "calls")
+        if not os.path.exists(p):
+            return []
+        with open(p) as fh:
+            return [tuple(ln.rstrip("\n").split("\t")) for ln in fh if ln.strip()]
+
+    def calls_after_the_file(self):
+        """The calls less those that put the file in place."""
+        return [c for c in self.calls() if c[0] not in ("install", "mv")]
+
+    def fresh_calls(self):
+        return [("install", "-D", "-m", "0644", self.staged_conf, self.new),
+                ("mv", "-fT", "--", self.new, self.path)] + JN_RESTART + JN_VACUUM
+
+    def entries(self):
+        """Every file and symlink under the journal root, as paths from it."""
+        rows = []
+        for d, dirs, files in os.walk(self.jroot):
+            rows += [os.path.relpath(os.path.join(d, f), self.jroot) for f in files]
+            rows += [os.path.relpath(os.path.join(d, f), self.jroot) for f in dirs
+                     if os.path.islink(os.path.join(d, f))]
+        return sorted(rows)
+
+    def identity(self, path):
+        st = os.lstat(path)
+        return st.st_ino, st.st_mtime_ns, st.st_size, stat.S_IMODE(st.st_mode)
+
+    def read_warnings(self):
+        with open(self.warnings, "rb") as fh:
+            return fh.read().decode("utf-8", "replace")
+
+    def assert_the_file_is_in_place(self):
+        self.assertTrue(os.path.isfile(self.path) and not os.path.islink(self.path),
+                        "A regular file MUST be at the path")
+        self.assertEqual((self.read_bytes(self.path), self.mode(self.path)), (self.staged(), 0o644))
+        self.assertFalse(os.path.lexists(self.new), "No .agentspace-new may be left")
+
+    def assert_one_warning(self, warning):
+        """One warning, on stderr and in the warnings file, no Installed: line and no new file."""
+        self.assertEqual(self.step(), ([], [warning]))
+        self.assertEqual(self.read_warnings(), warning + "\n")
+        self.assertFalse(os.path.lexists(self.new), "No .agentspace-new may be left")
+
+
+class JournalFresh(JournalBase):
+    """A host without the file."""
+
+    def test_a_new_file_is_written_with_the_pinned_bytes_and_mode_644(self):
+        # (plant js01-limit-2g)
+        self.assertEqual(self.step(), ([JN_INSTALLED], []))
+        self.assertTrue(os.path.isfile(self.path) and not os.path.islink(self.path))
+        self.assertEqual((self.read_bytes(self.path), self.mode(self.path)), (JN_CONF_BYTES, 0o644))
+        self.assertEqual(self.entries(), [JN_PATH_NAME.lstrip("/")])
+
+    def test_the_calls_are_the_write_the_rename_the_restart_and_the_vacuum(self):
+        # (plants js02-no-restart, js03-no-vacuum, js06-half-file)
+        self.step()
+        self.assertEqual(self.calls(), self.fresh_calls())
+
+    def test_no_program_is_handed_the_scripts_stdin_and_none_of_their_output_shows(self):
+        self.assertEqual(self.step(), ([JN_INSTALLED], []))
+        names = [c[0] for c in self.calls()]
+        self.assertIn("install", names)
+        self.assertIn("timeout", names)
+        handed = os.path.join(self.stubs, "stdin-not-null")
+        with open(handed if os.path.exists(handed) else os.devnull) as fh:
+            self.assertEqual(fh.read().split(), [], "Every program MUST be started with stdin from /dev/null")
+
+    def test_the_seam_writes_nothing_in_the_working_directory_home_or_warnings_file(self):
+        self.step()
+        self.assertEqual((os.listdir(self.cwd), os.listdir(self.home), self.read_warnings()), ([], [], ""))
+
+
+class JournalAlreadyThere(JournalBase):
+    """A second run starts nothing; a file that is not as pinned is put right."""
+
+    def test_a_second_run_starts_nothing_and_prints_the_already_there_line(self):
+        # (plant js04-always-restarts)
+        self.step()
+        os.utime(self.path, (1000000000, 1000000000))
+        self.forget("calls")
+        before = self.identity(self.path)
+        self.assertEqual(self.step(), ([JN_THERE], []))
+        self.assertEqual(self.calls(), [])
+        self.assertEqual((self.identity(self.path), self.entries()), (before, [JN_PATH_NAME.lstrip("/")]))
+
+    def test_a_changed_file_is_put_right(self):
+        # (plants js02-no-restart, js03-no-vacuum, js06-half-file)
+        self.put(self.path, JN_OLD_BYTES)
+        self.assertEqual(self.step(), ([JN_INSTALLED], []))
+        self.assert_the_file_is_in_place()
+        self.assertEqual(self.calls(), self.fresh_calls())
+
+    def test_a_file_with_another_mode_is_put_right(self):
+        # (plants js02-no-restart, js03-no-vacuum, js06-half-file)
+        for mode in (0o600, 0o664):
+            self.put(self.path, self.staged(), mode)
+            self.forget("calls")
+            self.assertEqual(self.step(), ([JN_INSTALLED], []), oct(mode))
+            self.assert_the_file_is_in_place()
+            self.assertEqual(self.calls(), self.fresh_calls(), oct(mode))
+
+    def test_a_symlink_at_the_path_is_replaced_and_its_target_left(self):
+        # (plants js02-no-restart, js03-no-vacuum, js06-half-file)
+        # The target holds the pinned bytes at mode 644, so only its being a link tells it apart.
+        target = os.path.join(self.root, "target.conf")
+        self.put(target, self.staged())
+        os.utime(target, (1000000000, 1000000000))
+        before = self.identity(target)
+        os.makedirs(os.path.dirname(self.path))
+        os.symlink(target, self.path)
+        self.assertEqual(self.step(), ([JN_INSTALLED], []))
+        self.assert_the_file_is_in_place()
+        self.assertEqual((self.identity(target), self.read_bytes(target)), (before, self.staged()))
+        self.assertEqual(self.calls(), self.fresh_calls())
+
+
+class JournalFailures(JournalBase):
+    """A failure is one warning, the step stops there, and the exit status stays 0 (P4)."""
+
+    def test_an_install_that_fails_part_way_leaves_the_old_file_whole(self):
+        # (plants js05-failure-ends-install, js06-half-file)
+        self.put(self.path, JN_OLD_BYTES)
+        self.answer("install-exits", 3)
+        self.assert_one_warning(jn_not_written(3))
+        self.assertEqual(self.read_bytes(self.path), JN_OLD_BYTES)
+        self.assertEqual([c[0] for c in self.calls()], ["install"])
+
+    def test_a_folder_that_cannot_be_made_is_the_real_installs_warning(self):
+        # (plant js05-failure-ends-install)
+        # The real install, not told to fail: a file is where the drop-in's folder belongs.
+        self.put(os.path.dirname(self.path), b"a file where the folder belongs\n")
+        self.assert_one_warning(jn_not_written(1))
+        self.assertEqual(self.calls_after_the_file(), [])
+
+    def test_a_mv_that_fails_is_one_warning_and_no_new_file_is_left(self):
+        # (plants js05-failure-ends-install, js06-half-file)
+        self.put(self.path, JN_OLD_BYTES)
+        self.answer("mv-exits", 4)
+        self.assert_one_warning(jn_not_replaced(4))
+        self.assertEqual(self.read_bytes(self.path), JN_OLD_BYTES)
+        self.assertEqual([c[0] for c in self.calls()], ["install", "mv"])
+
+    def test_a_folder_at_the_path_is_refused_and_nothing_is_written_into_it(self):
+        # (plants js05-failure-ends-install, js06-half-file)
+        os.makedirs(self.path)
+        self.assert_one_warning(jn_not_replaced(1))
+        self.assertTrue(os.path.isdir(self.path))
+        self.assertEqual((os.listdir(self.path), self.entries()), ([], []))
+        self.assertEqual(self.calls_after_the_file(), [])
+
+    def test_a_restart_that_fails_is_one_warning_with_the_file_in_place(self):
+        # (plants js02-no-restart, js05-failure-ends-install)
+        self.answer("systemctl-exits", 5)
+        self.assert_one_warning(jn_not_restarted(5))
+        self.assert_the_file_is_in_place()
+        self.assertEqual(self.calls_after_the_file(), JN_RESTART)
+
+    def test_a_restart_stopped_at_its_limit_is_the_same_warning(self):
+        # (plants js02-no-restart, js05-failure-ends-install)
+        for code in (124, 137):
+            if os.path.exists(self.path):
+                os.remove(self.path)
+            self.forget("calls")
+            self.answer("timeout-exits-systemctl", code)
+            self.assert_one_warning(jn_not_restarted(code))
+            self.assertEqual(self.calls_after_the_file(), JN_RESTART[:1])
+
+    def test_a_vacuum_that_fails_is_one_warning_with_the_file_in_place(self):
+        # (plants js03-no-vacuum, js05-failure-ends-install)
+        self.answer("journalctl-exits", 2)
+        self.assert_one_warning(jn_not_vacuumed(2))
+        self.assert_the_file_is_in_place()
+        self.assertEqual(self.calls_after_the_file()[-2:], JN_VACUUM)
+
+    def test_a_vacuum_stopped_at_its_limit_is_the_same_warning(self):
+        # (plants js03-no-vacuum, js05-failure-ends-install)
+        for code in (124, 137):
+            if os.path.exists(self.path):
+                os.remove(self.path)
+            self.forget("calls")
+            self.answer("timeout-exits-journalctl", code)
+            self.assert_one_warning(jn_not_vacuumed(code))
+            self.assertEqual(self.calls_after_the_file()[-1:], JN_VACUUM[:1])
+
+    def test_the_run_after_a_failed_write_tries_again(self):
+        # (plant js05-failure-ends-install)
+        self.answer("install-exits", 1)
+        self.assertEqual(self.step(), ([], [jn_not_written(1)]))
+        self.forget("install-exits")
+        self.assertEqual(self.step(), ([JN_INSTALLED], []))
+        self.assert_the_file_is_in_place()
+        self.assertEqual(self.read_warnings(), "")
+
+    def test_the_run_after_a_failed_rename_tries_again(self):
+        # (plants js05-failure-ends-install, js06-half-file)
+        self.answer("mv-exits", 1)
+        self.assertEqual(self.step(), ([], [jn_not_replaced(1)]))
+        self.forget("mv-exits")
+        self.assertEqual(self.step(), ([JN_INSTALLED], []))
+        self.assert_the_file_is_in_place()
+
+    def test_the_run_after_a_failed_restart_finds_the_file_and_does_nothing(self):
+        # (plants js02-no-restart, js04-always-restarts, js05-failure-ends-install)
+        # A known limit, which operator.md gives: the file alone says what is left to do.
+        self.answer("systemctl-exits", 1)
+        self.assertEqual(self.step(), ([], [jn_not_restarted(1)]))
+        self.forget("systemctl-exits")
+        self.forget("calls")
+        self.assertEqual(self.step(), ([JN_THERE], []))
+        self.assertEqual(self.calls(), [])
+
+    def test_the_run_after_a_failed_vacuum_finds_the_file_and_does_nothing(self):
+        # (plants js03-no-vacuum, js04-always-restarts, js05-failure-ends-install)
+        self.answer("journalctl-exits", 1)
+        self.assertEqual(self.step(), ([], [jn_not_vacuumed(1)]))
+        self.forget("journalctl-exits")
+        self.forget("calls")
+        self.assertEqual(self.step(), ([JN_THERE], []))
+        self.assertEqual(self.calls(), [])
+
+
+class JournalScript(unittest.TestCase):
+    """The shipped file, install.sh's text and the operator's page, against D209 X16."""
+
+    def test_the_shipped_file_holds_exactly_these_bytes(self):
+        # (plant js01-limit-2g)
+        with open(JN_STAGED, "rb") as fh:
+            self.assertEqual(fh.read(), JN_CONF_BYTES)
+
+    def test_the_limit_is_the_one_the_installed_lines_and_operator_md_say(self):
+        # (plant js01-limit-2g)
+        with open(JN_STAGED, encoding="utf-8") as fh:
+            limits = re.findall(r"(?m)^SystemMaxUse=(\S*)$", fh.read())
+        with open(OPERATOR_MD, encoding="utf-8") as fh:
+            page = " ".join(fh.read().split())
+        said_by_the_page = set(re.findall(r"systemd journal takes (\d+) MiB at most", page))
+        said_by_the_script = set(re.findall(r"systemd journal takes (\d+) MiB at most \(", script_text()))
+        self.assertEqual((said_by_the_page, said_by_the_script), ({"200"}, {"200"}))
+        self.assertEqual(limits, ["200M"])
+
+    def test_journal_step_is_called_right_after_codex_step(self):
+        lines = script_text().split("\n")
+        self.assertEqual((lines.count("codex_step"), lines.count("journal_step")), (1, 1))
+        after = [ln for ln in lines[lines.index("codex_step") + 1:] if ln.strip() and not ln.startswith("#")]
+        self.assertEqual(after[0], "journal_step")
+        self.assertEqual(script_text().count(
+            'if [ "$install_only" = journal ]; then\n  journal_step\n  exit 0\nfi\n'), 1)
+
+    def test_the_step_is_run_so_its_failure_never_fails_the_install(self):
+        # (plant js05-failure-ends-install)
+        self.assertEqual(script_text().count("\njournal_step() { install_journal || true; }\n"), 1)
+
+    def test_the_header_names_the_journal_seams_as_box_tests_alone(self):
+        header = script_text().split("\nset -euo pipefail\n")[0]
+        flat = " ".join(header.replace("#", " ").split())
+        for want in ("AGENTSPACE_JOURNAL_ROOT", "AGENTSPACE_INSTALL_ONLY=journal", "for box/tests alone too (D63)"):
+            self.assertIn(want, flat)
+
+    def test_no_file_sync_installs_or_runs_sets_the_journal_seams(self):
+        # D63. AGENTSPACE_INSTALL_ONLY is scanned for by the CloudWatch step's case too.
+        names = ("AGENTSPACE_JOURNAL_ROOT", "AGENTSPACE_INSTALL_ONLY")
+        files = seam_scan_files()
+        self.assertIn(JN_STAGED, files)
+        found = []
+        for path in files:
+            with open(path, encoding="utf-8", errors="replace") as fh:
+                text = fh.read()
+            found += [(os.path.relpath(path, REPO).replace(os.sep, "/"), n) for n in names if n in text]
+        self.assertEqual(found, [])
+        # install.sh reads them and sets neither.
+        code = [ln for ln in script_text().split("\n") if not ln.lstrip().startswith("#")]
+        self.assertEqual([ln for ln in code for n in names if n + "=" in ln and "echo " not in ln], [])
+
+    def test_the_operator_embeds_the_file_and_lists_it_before_the_swap_conf(self):
+        with open(os.path.join(REPO, "crates", "agentspace-platforms", "box_system.files")) as fh:
+            names = [ln.strip() for ln in fh if ln.strip() and not ln.startswith("#")]
+        self.assertEqual(names.count(JN_CONF_NAME), 1)
+        self.assertEqual(names[names.index(JN_CONF_NAME) + 1], "60-agentspace-swap.conf")
 
 
 if __name__ == "__main__":

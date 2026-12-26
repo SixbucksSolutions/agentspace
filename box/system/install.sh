@@ -38,14 +38,17 @@
 # that step alone in the same way as swap, finding systemctl on PATH. AGENTSPACE_CODEX_ROOT, for
 # box/tests alone too (D63), names a folder the step for Codex's settings puts before
 # /usr/local/sbin/agentspace-codex-settings, and that program before each of its own paths (D197 S2);
-# AGENTSPACE_INSTALL_ONLY=codex runs that step alone in the same way as swap. Unset or empty, the
-# files are the host's own and every step runs, as on a host.
+# AGENTSPACE_INSTALL_ONLY=codex runs that step alone in the same way as swap. AGENTSPACE_JOURNAL_ROOT,
+# for box/tests alone too (D63), names a folder the journal's step puts before its one path,
+# /etc/systemd/journald.conf.d/60-agentspace-journal.conf (D209 X16); AGENTSPACE_INSTALL_ONLY=journal
+# runs that step alone in the same way as swap, finding timeout, systemctl and journalctl on PATH.
+# Unset or empty, the files are the host's own and every step runs, as on a host.
 set -euo pipefail
 install_only=${AGENTSPACE_INSTALL_ONLY:-}
 case $install_only in
-  "" | environment | cloudwatch | swap | alive | ca | sshd | gh | forwards | codex) ;;
+  "" | environment | cloudwatch | swap | alive | ca | sshd | gh | forwards | codex | journal) ;;
   *)
-    echo "install.sh: AGENTSPACE_INSTALL_ONLY names no step it can run alone; the ones it takes are environment, cloudwatch, swap, alive, ca, sshd, gh, forwards and codex" >&2
+    echo "install.sh: AGENTSPACE_INSTALL_ONLY names no step it can run alone; the ones it takes are environment, cloudwatch, swap, alive, ca, sshd, gh, forwards, codex and journal" >&2
     exit 1
     ;;
 esac
@@ -1199,6 +1202,66 @@ install_codex() {
 # MUST NOT change install.sh's exit status (P4).
 codex_step() { install_codex || true; }
 
+# The journal's step (D209 X16; #0568): the drop-in that keeps the systemd journal to 200 MiB, which
+# systemd's own default would let grow to 10% of the file system.
+# - A file there that is already the staged one, a regular file with mode 644, is left alone, and
+#   nothing more is started: journald is not restarted, and no entry is deleted.
+# - Otherwise it is written to <path>.agentspace-new beside it, then renamed over it, so journald
+#   never reads half a file. Then journald is restarted, so the running one takes the limit, and
+#   journalctl closes the files in use and deletes the oldest entries down to 200 MiB. So a host that
+#   exists loses its older entries at the first sync that brings the file.
+# - The file alone says what is left to do. So a run whose restart or journalctl failed leaves that
+#   part undone, and the next sync, which finds the file in place, does not do it either.
+# - As the swap, CloudWatch and Codex's steps (P4): a failure MUST NOT fail sync or provisioning. The
+#   step stops at its first failure, leaves no .agentspace-new file, and prints one warning line on
+#   stderr, and nothing else of its own.
+journal_root=${AGENTSPACE_JOURNAL_ROOT:-}
+journal_conf=$journal_root/etc/systemd/journald.conf.d/60-agentspace-journal.conf
+# The messages name the path as operator.md gives it, whatever folder the seam names.
+journal_conf_name=/etc/systemd/journald.conf.d/60-agentspace-journal.conf
+
+journal_warn() {
+  warn "install.sh: warning: the systemd journal's limit is not as pinned: $1"
+}
+
+# The step: prints its Installed: line and returns 0, or prints its warning and returns 1.
+install_journal() {
+  local staged="$script_dir/60-agentspace-journal.conf" new=$journal_conf.agentspace-new mode rc=0
+  mode=$(stat -c '%a' -- "$journal_conf" 2>/dev/null) || mode=""
+  if [ "$mode" = 644 ] && [ -f "$journal_conf" ] && [ ! -L "$journal_conf" ] && cmp -s "$staged" "$journal_conf"; then
+    echo "Installed: the systemd journal takes 200 MiB at most (already there)"
+    return 0
+  fi
+  install -D -m 0644 "$staged" "$new" </dev/null >/dev/null 2>&1 || rc=$?
+  if [ "$rc" -ne 0 ]; then
+    rm -f -- "$new" >/dev/null 2>&1 || true
+    journal_warn "$journal_conf_name could not be written (install exited $rc); the host is usable, and the next sync tries again"
+    return 1
+  fi
+  # -T: a folder at the destination is refused, never written into.
+  mv -fT -- "$new" "$journal_conf" </dev/null >/dev/null 2>&1 || rc=$?
+  if [ "$rc" -ne 0 ]; then
+    rm -f -- "$new" >/dev/null 2>&1 || true
+    journal_warn "$journal_conf_name could not be replaced (mv exited $rc); the host is usable, and the next sync tries again"
+    return 1
+  fi
+  timeout -k 10 60 systemctl restart systemd-journald.service </dev/null >/dev/null 2>&1 || rc=$?
+  if [ "$rc" -ne 0 ]; then
+    journal_warn "systemctl restart systemd-journald.service exited $rc; the file is in place, so the limit holds from the next boot"
+    return 1
+  fi
+  timeout -k 10 60 journalctl --rotate --vacuum-size=200M </dev/null >/dev/null 2>&1 || rc=$?
+  if [ "$rc" -ne 0 ]; then
+    journal_warn "journalctl exited $rc deleting the oldest entries; the limit holds, and journald deletes them itself as it writes"
+    return 1
+  fi
+  echo "Installed: the systemd journal takes 200 MiB at most (installed)"
+}
+
+# The step as install.sh runs it, on a host and under the seam alike: its failure is reported and
+# MUST NOT change install.sh's exit status (P4).
+journal_step() { install_journal || true; }
+
 # The seam's one step, for box/tests alone (D63): nothing before or after it runs.
 if [ "$install_only" = environment ]; then
   install_environment
@@ -1235,6 +1298,10 @@ if [ "$install_only" = forwards ]; then
 fi
 if [ "$install_only" = codex ]; then
   codex_step
+  exit 0
+fi
+if [ "$install_only" = journal ]; then
+  journal_step
   exit 0
 fi
 
@@ -1276,6 +1343,9 @@ forwards_step
 
 # Codex's settings (D197 S2). Their failure is a warning, never this script's exit status (P4).
 codex_step
+
+# The journal's limit (D209 X16). Its failure is a warning, never this script's exit status (P4).
+journal_step
 
 install_environment
 

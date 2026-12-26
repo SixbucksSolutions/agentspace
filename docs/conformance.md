@@ -2716,7 +2716,7 @@ host, never a program of the laptop that the harness starts, so the harness, the
     `AGENTSPACE_CLOUDWATCH_RECORD`, the file the step writes in place of
     `/etc/agentspace/cloudwatch-agent.json`. Messages name the real path whatever the seam names.
     **Any other value of `AGENTSPACE_INSTALL_ONLY` is refused** with
-    `install.sh: AGENTSPACE_INSTALL_ONLY names no step it can run alone; the ones it takes are environment, cloudwatch, swap, alive, ca, sshd, gh, forwards and codex`
+    `install.sh: AGENTSPACE_INSTALL_ONLY names no step it can run alone; the ones it takes are environment, cloudwatch, swap, alive, ca, sshd, gh, forwards, codex and journal`
     on stderr and exit 1, and a case MUST assert that text (`swap` added by E1.0-T01-S03, #0302). No unit, script or file that `sync`
     installs or runs sets either, and `install.sh`'s header comment names both.
   - **A case runs a copy of `install.sh` and `cloudwatch-agent.json` from a throwaway folder that
@@ -6611,6 +6611,33 @@ built with `dk4`. DK3 failing under `dk5` was shown against a scratch fake alone
 **What no case shows here:** DK2 to DK5 against the Rust operator, and every Windows file of this story run on
 Windows. Those runs, plants included, are the turn's Windows runner's. A real disk's raw read, serial number and
 Storage cmdlets are D207 L5's live check.
+
+### E1.15-T02-S10's cases and plants
+
+**RFC 2119 keywords again.** E1.15-T02-S10 (#0568; D209 X16) has `install.sh` keep the systemd journal of a Linux
+host to 200 MiB, by the drop-in `box/system/60-agentspace-journal.conf`. Its cases are the `Journal` classes of
+`box/tests/test_agentspace_install.py`, which drive the step under `AGENTSPACE_INSTALL_ONLY=journal` and
+`AGENTSPACE_JOURNAL_ROOT` with stand-ins for `install`, `mv`, `timeout`, `systemctl` and `journalctl`, and skip as
+root. **A build before this story fails them, and a build with it MUST pass every one.**
+
+| Class | What it shows |
+|---|---|
+| `JournalFresh` | The file's bytes and mode 644; the calls, in order and by their exact words; no program handed the script's stdin, and none of their output shown; nothing written outside the journal root |
+| `JournalAlreadyThere` | A second run starts nothing; a changed file, a wrong mode and a symlink at the path are each put right, the symlink's target left |
+| `JournalFailures` | Each of the four failures, with the real status and 124 and 137 for a program stopped at its limit: one warning on stderr and in the warnings file, no `Installed:` line, no `.agentspace-new`, exit 0, and nothing started after it; a folder at the path; the next run after each |
+| `JournalScript` | The shipped bytes; the limit in the file, the step's lines and operator.md; the step's place and its `\|\| true`; the header; no file that `sync` installs or runs setting a seam; the embed list |
+
+The plants are `js01` to `js06`, made by `conformance/new-host/plants/make-plants.ps1`
+([their README](../conformance/new-host/plants/README.md#the-plants-of-e115-t02-s10-0568), which says how one is run).
+
+| Plant | The fault | Cases tagged with it, which MUST fail |
+|---|---|---|
+| `js01-limit-2g` | The limit is 2 GiB | 3: the fresh file's bytes, the shipped bytes, and the limit as said |
+| `js02-no-restart` | No restart of journald | 7: the fresh calls, the three put right, a failed restart, a stopped one and the run after |
+| `js03-no-vacuum` | No deletion of old entries | 7: the fresh calls, the three put right, a failed deletion, a stopped one and the run after |
+| `js04-always-restarts` | The already-there branch is never taken | 3: the second run, and the run after a failed restart or deletion |
+| `js05-failure-ends-install` | `journal_step` has no `\|\| true` | 13: every case of `JournalFailures`, and the step's `\|\| true` |
+| `js06-half-file` | The file is written in place | 8: the fresh calls, the three put right, an install that fails part way, the two rename cases and the folder at the path |
 
 ## The gaps
 
