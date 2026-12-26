@@ -159,6 +159,25 @@ fn a_profile_named_with_no_platform_is_judged_on_linux_arm64() {
 }
 
 #[test]
+fn a_lease_that_names_no_size_is_xl_on_windows_amd64_and_m_on_every_other_platform() {
+    // lease-api.md, Size: every Windows host has at least 64 GiB of memory (D206 G4b). The default
+    // follows the normalized platform, as the profile's does.
+    let cases = [
+        ("windows/amd64", "xl"),
+        (" Windows/X86_64 ", "xl"),
+        ("linux/amd64", "m"),
+        ("linux/arm64", "m"),
+        ("windows/arm64", "m"),
+    ];
+    for (given, size) in cases {
+        let (doc, rec, (_, _, asked_size)) = create(&["--platform", given]);
+        assert_eq!(asked_size, size, "{given:?}");
+        assert_eq!(doc["size"], size, "{given:?}");
+        assert_eq!(rec["size"], size, "{given:?}");
+    }
+}
+
+#[test]
 fn a_size_does_not_change_the_default() {
     for size in ["s", "m", "l", "xl", "2xl", "xxl"] {
         let (doc, _, (_, profile, asked_size)) =
@@ -177,7 +196,7 @@ fn an_unsatisfiable_windows_amd64_lease_with_no_profile_prints_agent_windows() {
     h.script_place(Ok(Placed::Unsatisfiable {
         reasons: vec![fake_driver::reason(
             "unsupported_size",
-            "Size 'xxl' is not supported; v0 supports sizes s, m, l, xl and 2xl, and xs on linux/arm64 and linux/amd64.",
+            "Size 'xxl' is not supported on windows/amd64, where every host has at least 64 GiB of memory; it takes sizes xl and 2xl. Ask for one with --size xl, or a larger size.",
         )],
     }));
     let doc = lab

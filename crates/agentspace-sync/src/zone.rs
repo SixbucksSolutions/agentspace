@@ -123,7 +123,7 @@ impl HostZone {
 }
 
 /// `platform`'s size ladder (Z2): [`instance_type_on`] over [`SIZES`], smallest first, a size with
-/// no type on the platform left out (`xs` on `windows/amd64`), each type once.
+/// no type on the platform left out (one under `xl` on `windows/amd64`), each type once.
 pub(crate) fn ladder(platform: &str) -> Vec<&'static str> {
     let mut types: Vec<&'static str> = Vec::new();
     for t in SIZES.iter().filter_map(|s| instance_type_on(platform, s)) {
@@ -135,7 +135,7 @@ pub(crate) fn ladder(platform: &str) -> Vec<&'static str> {
 }
 
 /// The ladder a creation at `size_asked` holds a zone to: [`ladder`], and for a GPU type its model's
-/// four types after it, smallest first (D206 G6), so that no later resize, to a plain type or to that
+/// types after it, smallest first (D206 G6), so that no later resize, to a plain type or to that
 /// model's, meets a type its zone lacks. A plain type's is [`ladder`] alone.
 pub(crate) fn creation_ladder(platform: &str, size_asked: &str) -> Vec<&'static str> {
     let mut types = ladder(platform);
@@ -503,7 +503,7 @@ mod tests {
     // ---- The decision (Z1, Z2) ------------------------------------------------------------------
 
     #[test]
-    fn the_ladders_are_the_size_maps_columns_with_xs_on_linux_alone() {
+    fn the_ladders_are_the_size_maps_columns_with_a_size_under_xl_on_linux_alone() {
         assert_eq!(
             ladder(ARM),
             [
@@ -526,16 +526,12 @@ mod tests {
                 "m8a.8xlarge"
             ]
         );
-        // windows/amd64 has no type for xs (D131), so its ladder has five types and no c8a.
+        // windows/amd64 has no type under xl (D131, D206 G4b), so its ladder has two types.
+        assert_eq!(ladder("windows/amd64"), ["m8a.4xlarge", "m8a.8xlarge"]);
+        // A GPU type adds its model's two there, after them (D206 G6).
         assert_eq!(
-            ladder("windows/amd64"),
-            [
-                "m8a.large",
-                "m8a.xlarge",
-                "m8a.2xlarge",
-                "m8a.4xlarge",
-                "m8a.8xlarge"
-            ]
+            creation_ladder("windows/amd64", "g6e.8xlarge"),
+            ["m8a.4xlarge", "m8a.8xlarge", "g6e.4xlarge", "g6e.8xlarge"]
         );
         assert!(ladder("windows/arm64").is_empty());
     }
@@ -721,26 +717,26 @@ mod tests {
     }
 
     #[test]
-    fn windows_ladder_is_judged_without_xs() {
-        // c8a.large, linux/amd64's xs, is offered nowhere: windows/amd64 needs none of it.
+    fn windows_ladder_is_judged_without_the_sizes_under_xl() {
+        // No type under m8a.4xlarge is offered anywhere: windows/amd64 needs none of them.
         let l = ladder("windows/amd64");
         let offerings = offered(&l, &["us-east-1a"]);
         let subnets = [("us-east-1a", SUBNET_A), ("us-east-1f", SUBNET_B)];
         assert_eq!(
-            candidates(&l, "m8a.xlarge", &subnets, &offerings),
+            candidates(&l, "m8a.4xlarge", &subnets, &offerings),
             [("us-east-1a", SUBNET_A)]
         );
-        // linux/amd64's ladder holds c8a.large, so 1a is no whole-ladder zone there; it is still
+        // linux/amd64's ladder holds smaller types, so 1a is no whole-ladder zone there; it is still
         // a candidate by the size asked.
         let amd = ladder("linux/amd64");
         assert_eq!(
-            candidates(&amd, "m8a.xlarge", &subnets, &offerings),
+            candidates(&amd, "m8a.4xlarge", &subnets, &offerings),
             [("us-east-1a", SUBNET_A)]
         );
         let mut both = offerings.clone();
         both.extend(offered(&amd, &["us-east-1f"]));
         assert_eq!(
-            candidates(&amd, "m8a.xlarge", &subnets, &both),
+            candidates(&amd, "m8a.4xlarge", &subnets, &both),
             [("us-east-1f", SUBNET_B)]
         );
     }
@@ -852,7 +848,7 @@ mod tests {
         assert_eq!(*aws.calls.borrow(), [OFFERINGS_CALL, COUNT_CALL]);
         // Each names the region it is given, the current region (R7).
         assert_eq!(*aws.regions.borrow(), ["us-east-1", "us-east-1"]);
-        // A size asked outside the ladder comes last; windows/amd64's ladder has no c8a.large.
+        // A size asked outside the ladder comes last; windows/amd64's ladder has two types.
         let aws = Recording::default();
         aws.offerings.borrow_mut().push(offerings_answer(&[]));
         aws.offerings.borrow_mut().push(offerings_answer(&[]));
@@ -860,14 +856,14 @@ mod tests {
         read_offerings(
             &aws,
             "us-east-2",
-            &asked_types(&ladder("windows/amd64"), "m8a.xlarge"),
+            &asked_types(&ladder("windows/amd64"), "m8a.4xlarge"),
         )
         .unwrap();
         assert_eq!(
             *aws.calls.borrow(),
             [
                 format!("{OFFERINGS_CALL},r9g.large"),
-                "ec2 describe-instance-type-offerings [json] --location-type | availability-zone | --filters | Name=instance-type,Values=m8a.large,m8a.xlarge,m8a.2xlarge,m8a.4xlarge,m8a.8xlarge".to_string(),
+                "ec2 describe-instance-type-offerings [json] --location-type | availability-zone | --filters | Name=instance-type,Values=m8a.4xlarge,m8a.8xlarge".to_string(),
             ]
         );
     }

@@ -649,6 +649,25 @@ results it MUST fail.
   `agentspace-credential`'s Windows access rules, which `sync` needs. The cases that end at
   `cloudformation deploy`, which are all of the two new files', do not reach the second.
 
+## The v1.15 Windows size plants
+
+**RFC 2119 keywords again.** E1.15-T02-S11 (#0573; D206 G4b) makes `-InstanceType` on `windows/amd64` take
+agentspace's six types there alone, and a new Windows host `m8a.4xlarge`. Its operator plants are `wt1` to `wt5`, each
+one edit to one file under `crates/`, in `patches`.
+
+| Plant | File | The fault |
+|---|---|---|
+| wt1 (`wt1-win-new-host-xlarge`) | `agentspace-windows/src/lib.rs` | A new Windows host's stack takes `m8a.xlarge` |
+| wt2 (`wt2-deploy-windows-families`) | `agentspace-operator/src/cli.rs` | `windows/amd64` is judged by the family rule |
+| wt3 (`wt3-map-rule-on-linux`) | `agentspace-operator/src/cli.rs` | The Linux platforms are judged by the map, as `windows/amd64` is |
+| wt4 (`wt4-refusal-old-text`) | `agentspace-operator/src/cli.rs` | `windows/amd64`'s refusal is the family message |
+| wt5 (`wt5-gpu-setup-by-map`) | `agentspace-sync/src/provision.rs` | The GPU setup asks the size map which types have a GPU |
+
+- **`gp1`, `gp10` and `gp27` to `gp30` were made again for this story**, since its change moved the lines they edit:
+  `gp1` and `gp10` by the same edit; `gp27` as a `windows/amd64` that refuses the GPU types; `gp28` as a Linux platform
+  that also takes them; `gp29` as a `windows/amd64` refusal that leaves them out of its list; and `gp30` as a
+  `windows/amd64` that also takes any `g6.` or `g6e.` type.
+
 ## The v1.15 GPU setup plants
 
 These are the plants of the GPU setup of a provisioning run (E1.15-T01-S07, #0550; D206 N2, N3):

@@ -416,7 +416,7 @@ try {
   else {
     Set-SaHosts -Lab $lab -Records @(
       (New-LpHostRecord -Project 'stab' -InstanceType 'm9g.xlarge'), (New-LpHostRecord -Project 'duo' -InstanceType 'm9g.xlarge'),
-      (New-LpHostRecord -Project 'duo' -Platform $win -InstanceType $script:LpPlatform[$win].Type['m']),
+      (New-LpHostRecord -Project 'duo' -Platform $win -InstanceType $script:LpPlatform[$win].Type[$script:LpPlatform[$win].Default]),
       (New-LpHostRecord -Project 'blk' -InstanceType 'm9g.xlarge'), (New-LpHostRecord -Project 'fil' -InstanceType 'm9g.xlarge'), (New-LpHostRecord -Project 'filb' -InstanceType 'm9g.xlarge'))
     # From v1.05 a ready record answers a first lease pending (D153 F1, D156 T4): the harness's holder lease holds each host
     # this lab creates on. Its driver is not the EC2 driver's, so the stable alias never chooses it, and it has no files.
@@ -1052,9 +1052,9 @@ try {
     Set-SaHosts -Lab $lab3 -Records @(
       (New-LpHostRecord -Project 'nol' -InstanceType 'm9g.xlarge'), (New-LpHostRecord -Project 'unl' -InstanceType 'm9g.xlarge'),
       (New-LpHostRecord -Project 'num' -InstanceType 'm9g.xlarge'), (New-LpHostRecord -Project 'two' -InstanceType 'm9g.xlarge'),
-      (New-LpHostRecord -Project 'two' -Platform $win -InstanceType $script:LpPlatform[$win].Type['m']),
+      (New-LpHostRecord -Project 'two' -Platform $win -InstanceType $script:LpPlatform[$win].Type[$script:LpPlatform[$win].Default]),
       (New-LpHostRecord -Project 'wino' -InstanceType 'm9g.xlarge'),
-      (New-LpHostRecord -Project 'wino' -Platform $win -InstanceType $script:LpPlatform[$win].Type['m']),
+      (New-LpHostRecord -Project 'wino' -Platform $win -InstanceType $script:LpPlatform[$win].Type[$script:LpPlatform[$win].Default]),
       (New-LpHostRecord -Project 'bad' -InstanceType 'm9g.xlarge'))
     foreach ($hold in @(@('nol', $arm), @('unl', $arm), @('num', $arm), @('two', $arm), @('two', $win), @('wino', $arm), @('wino', $win), @('bad', $arm))) {
       [void](Add-ConformanceHolderLease -ConformanceHome $lab3 -Project $hold[0] -Platform $hold[1])

@@ -1,0 +1,14 @@
+diff --git a/crates/agentspace-operator/src/cli.rs b/crates/agentspace-operator/src/cli.rs
+index 238645d..8ca6e7d 100644
+--- a/crates/agentspace-operator/src/cli.rs
++++ b/crates/agentspace-operator/src/cli.rs
+@@ -525,9 +525,6 @@ fn latest_family_type(platform: &str, value: &str) -> bool {
+ /// 64 GiB of memory (D206 G4b, G7); on a Linux platform a type of one of the latest-generation
+ /// families.
+ fn takes_instance_type(platform: &str, value: &str) -> bool {
+-    if platform == WINDOWS_AMD64 {
+-        return agentspace_driver_ec2::is_mapped_on(platform, value);
+-    }
+     latest_family_type(platform, value)
+ }
+ 

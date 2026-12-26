@@ -1,0 +1,13 @@
+diff --git a/crates/agentspace-operator/src/cli.rs b/crates/agentspace-operator/src/cli.rs
+index 238645d..16b028c 100644
+--- a/crates/agentspace-operator/src/cli.rs
++++ b/crates/agentspace-operator/src/cli.rs
+@@ -535,7 +535,7 @@ fn takes_instance_type(platform: &str, value: &str) -> bool {
+ /// the families it lists are the driver's own, never restated here.
+ fn instance_type_refused(platform: &str, value: &str) -> String {
+     let value = shown(value);
+-    if platform == WINDOWS_AMD64 {
++    if platform == WINDOWS_AMD64 && value.is_empty() {
+         let types = one_of(&agentspace_driver_ec2::types_on(platform));
+         return format!(
+             "agentspace: -InstanceType MUST be, for {platform}, one of agentspace's types there: {types}, not '{value}'."

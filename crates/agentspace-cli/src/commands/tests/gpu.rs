@@ -58,7 +58,7 @@ fn create_asks_the_driver_for_the_gpu_and_prints_and_records_it() {
         assert_eq!(
             log_of(&log),
             [format!(
-                "place {ID_A} demo windows/amd64 agent-windows m 28800 proxy=None gpu={model}"
+                "place {ID_A} demo windows/amd64 agent-windows xl 28800 proxy=None gpu={model}"
             )],
             "{given:?}"
         );
@@ -67,26 +67,82 @@ fn create_asks_the_driver_for_the_gpu_and_prints_and_records_it() {
         let text = state_text(&env);
         assert!(
             text.contains(&format!(
-                "\"size\":\"m\",\"gpu\":\"{model}\",\"ttl_seconds\":28800,"
+                "\"size\":\"xl\",\"gpu\":\"{model}\",\"ttl_seconds\":28800,"
             )),
             "{text}"
         );
     }
 }
 
-/// `--gpu` changes no default: the platform stays `linux/arm64` and the size `m`, and the driver is
-/// asked for just that (D206 G3).
+/// `--gpu` changes no default platform: it stays `linux/arm64`, whose driver refuses it. The default
+/// size is `xl`, whatever the platform, and a size given is asked as it is (D206 G3, G4a).
 #[test]
-fn a_gpu_changes_neither_the_default_platform_nor_the_default_size() {
+fn a_gpu_keeps_the_default_platform_and_makes_the_default_size_xl() {
     let env = Env::new();
     let log = Log::default();
     doc(&env.run(&create(&["--gpu", "l4"]), &fake(&log), &[ID_A]));
     assert_eq!(
         log_of(&log),
         [format!(
-            "place {ID_A} demo linux/arm64 agent-linux m 28800 proxy=None gpu=l4"
+            "place {ID_A} demo linux/arm64 agent-linux xl 28800 proxy=None gpu=l4"
         )]
     );
+    for (given, size) in [("2xl", "2xl"), ("m", "m")] {
+        let env = Env::new();
+        let log = Log::default();
+        let line = create(&[&WINDOWS[..], &["--gpu", "l4", "--size", given]].concat());
+        doc(&env.run(&line, &fake(&log), &[ID_A]));
+        assert_eq!(
+            log_of(&log),
+            [format!(
+                "place {ID_A} demo windows/amd64 agent-windows {size} 28800 proxy=None gpu=l4"
+            )]
+        );
+    }
+}
+
+/// The size the CLI picks for `windows/amd64` and for a GPU is the smallest the driver has a type for
+/// there, with no GPU and with each (D206 G4b).
+#[test]
+fn the_size_picked_for_windows_and_for_a_gpu_is_the_drivers_smallest() {
+    use super::super::create::default_size;
+    use agentspace_driver_ec2::{GPUS, gpu_sizes_on, sizes_on};
+    let win = "windows/amd64";
+    assert_eq!(sizes_on(win).first(), Some(&default_size(win, None, false)));
+    for gpu in GPUS {
+        assert_eq!(
+            gpu_sizes_on(win, gpu).first(),
+            Some(&default_size(win, Some(gpu), false)),
+            "{gpu}"
+        );
+    }
+}
+
+/// The default size of every kind of line, from the platform, the GPU and `--resident` alone (D206
+/// G4a, G4b; D138 R1).
+#[test]
+fn the_default_size_comes_from_the_platform_the_gpu_and_resident() {
+    use super::super::create::default_size;
+    for (platform, gpu, resident, size) in [
+        ("linux/arm64", None, false, "m"),
+        ("linux/amd64", None, false, "m"),
+        ("windows/arm64", None, false, "m"),
+        ("linux/arm64", None, true, "xs"),
+        ("linux/amd64", None, true, "xs"),
+        ("windows/arm64", None, true, "xs"),
+        ("windows/amd64", None, false, "xl"),
+        ("windows/amd64", None, true, "xl"),
+        ("windows/amd64", Some("l4"), false, "xl"),
+        ("windows/amd64", Some("l40s"), false, "xl"),
+        ("linux/arm64", Some("l4"), false, "xl"),
+        ("linux/amd64", Some("l40s"), false, "xl"),
+    ] {
+        assert_eq!(
+            default_size(platform, gpu, resident),
+            size,
+            "{platform} {gpu:?} {resident}"
+        );
+    }
 }
 
 /// Without `--gpu`, the driver is asked for none, and the document and the record are, byte for byte,
@@ -136,8 +192,8 @@ fn a_pending_or_unsatisfiable_lease_carries_the_gpu_asked() {
         },
         Reason {
             code: "unsupported_size",
-            message: "Size 's' has no GPU 'l40s'; a GPU lease takes sizes m, l, xl and 2xl. Ask \
-                      for one with --size m, or a larger size."
+            message: "Size 's' has no GPU 'l40s'; a GPU lease takes sizes xl and 2xl. Ask for \
+                      one with --size xl, or a larger size."
                 .to_owned(),
         },
     ];

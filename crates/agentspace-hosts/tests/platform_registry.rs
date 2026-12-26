@@ -396,13 +396,13 @@ fn every_member_of_a_platform_record_is_written_in_the_tables_order() {
     let mut r = host_of(&WINDOWS_HOST);
     r.state = HostState::Ready;
     r.instance_id = Some("i-0123456789abcdef1".to_string());
-    r.instance_type = Some("m8a.xlarge".to_string());
+    r.instance_type = Some("m8a.4xlarge".to_string());
     r.last_attempt_at = Some("2026-11-27T18:00:00Z".to_string());
     r.last_success_at = Some("2026-11-27T18:09:30Z".to_string());
     let text = written_text(&with_swimcoach(vec![r]));
     assert!(
         text.contains(
-            "{\"project\":\"agentspace\",\"platform\":\"windows/amd64\",\"stack\":\"agentspace-windows-amd64-host-agentspace\",\"state\":\"ready\",\"instance_id\":\"i-0123456789abcdef1\",\"instance_type\":\"m8a.xlarge\",\"last_attempt_at\":\"2026-11-27T18:00:00Z\",\"last_success_at\":\"2026-11-27T18:09:30Z\"}"
+            "{\"project\":\"agentspace\",\"platform\":\"windows/amd64\",\"stack\":\"agentspace-windows-amd64-host-agentspace\",\"state\":\"ready\",\"instance_id\":\"i-0123456789abcdef1\",\"instance_type\":\"m8a.4xlarge\",\"last_attempt_at\":\"2026-11-27T18:00:00Z\",\"last_success_at\":\"2026-11-27T18:09:30Z\"}"
         ),
         "{text}"
     );

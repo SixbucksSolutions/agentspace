@@ -10,7 +10,7 @@
 # outside agentspace). See docs/conformance.md. Cases of E0.12-T04-S01 (card #0261), the creates that v0.12 meets,
 # each named by its row in docs/driver.md, "Conformance cases for v0.12" (D91, D93, D94, D95):
 #   M1   For each of linux/amd64 and windows/amd64, with no --profile, a create for a project whose record on that
-#        platform is ready at the platform's m type, with no other lease (from v1.05, the harness's holder lease
+#        platform is ready at the type of the platform's default size (linux/amd64's m, windows/amd64's xl; D206 G4b), with no other lease (from v1.05, the harness's holder lease
 #        alone; D153 F1), answers ready, exit 0, a document that
 #        validates, with the platform asked for, the platform's default profile and its user, an alias file that logs
 #        in as the user and names the host's own host-key name; it starts nothing and leaves the registry as it was.
@@ -18,11 +18,13 @@
 #        v1.15 (D206 W4a, #0555), starts its home's quiet ssh stand-in once, with the arguments that run the host's stamp
 #        program; and release succeeds, starting no ssh, removes the alias file and the lease folder and appends one
 #        release.log line, with a hosts.json that is not valid, since neither reads it.
-#   LP1  (lease-api.md, "Size": the sizes s to 2xl are supported on every supported platform; D93, D94, D193; and, from v1.0,
-#        xs on the two Linux platforms, D131.) For each of the two new platforms and each of s, m, l, xl and 2xl, a record
-#        ready at that size's type answers ready for it, and for linux/amd64 for xs, whose type there is c8a.large. Each case that
+#   LP1  (lease-api.md, "Size": the sizes each platform supports; D93, D94, D193; from v1.0 xs on the two Linux platforms,
+#        D131; from D206 G4b xl and 2xl alone on windows/amd64.) For each of the two new platforms and each size its table
+#        holds, a record ready at that size's type answers ready for it: xs to 2xl on linux/amd64, whose xs type is
+#        c8a.large, and xl and 2xl on windows/amd64. Each case that
 #        a plant of docs/conformance.md, "v1.0-T03-S02's cases and plants", is meant to fail on names it, in the form
-#        scripts\plant-verdict.ps1 reads. xs on windows/amd64 is unsupported (X4 of test-unmet-lease-platform-hosts.ps1).
+#        scripts\plant-verdict.ps1 reads. A size under xl on windows/amd64 is unsupported (X4 of
+#        test-unmet-lease-platform-hosts.ps1, and W6 of test-windows-sizes.ps1).
 #   LP2  (lease-api.md, "Profile", pin P25: a stored record is never re-derived.) A stored unsatisfiable lease on
 #        windows/amd64 with agent-linux, as v0.11 wrote it, is printed by get and list as it was stored.
 # A stand-in that MUST NOT start is watched once, after a home's last create, and its problems join the last check that home reports,
@@ -55,9 +57,9 @@ $where = 'driver.md#where-it-places-a-lease'
 # ---- M1 -----------------------------------------------------------------------------------------------------
 foreach ($plat in 'linux/amd64', 'windows/amd64') {
   $sub = @{ Platform = $plat }
-  Use-PvLab -Name "M1 ($where): For $plat, with no --profile, a create for a project whose record there is ready at the m type, beside the harness's holder lease alone, answers ready with the platform's default profile and user, an alias file naming the host's own host-key name, starts nothing and leaves the registry as it was" -Body {
+  Use-PvLab -Name "M1 ($where): For $plat, with no --profile and no --size, a create for a project whose record there is ready at the default size's type, beside the harness's holder lease alone, answers ready with the platform's default profile and user, an alias file naming the host's own host-key name, starts nothing and leaves the registry as it was" -Body {
     param($lab)
-    [void](Set-LpHosts -Lab $lab -Records @((New-LpHostRecord -Project $script:CpProject -Platform $sub.Platform -InstanceType $script:LpPlatform[$sub.Platform].Type['m'])))
+    [void](Set-LpHosts -Lab $lab -Records @((New-LpHostRecord -Project $script:CpProject -Platform $sub.Platform -InstanceType $script:LpPlatform[$sub.Platform].Type[$script:LpPlatform[$sub.Platform].Default])))
     # From v1.05 a ready record with no live ready lease of the project there answers pending (D153 F1, D156 T4): the
     # harness's holder lease, on the platform, holds the host, and is in the snapshot before the create.
     [void](Add-ConformanceHolderLease -ConformanceHome $lab -Project $script:CpProject -Platform $sub.Platform)
@@ -76,7 +78,7 @@ Use-PvLab -Name "M15 (driver.md#renew-and-release, D95; lease-api.md#agentspace-
   param($lab)
   # A renew of a ready Windows lease makes one ssh (D206 W4a); the quiet stand-in is this home's ssh (D172 K7).
   [void](Enable-ConformanceQuietSsh -ConformanceHome $lab)
-  [void](Set-LpHosts -Lab $lab -Records @((New-LpHostRecord -Project $script:CpProject -Platform 'windows/amd64' -InstanceType $script:LpPlatform['windows/amd64'].Type['m'])))
+  [void](Set-LpHosts -Lab $lab -Records @((New-LpHostRecord -Project $script:CpProject -Platform 'windows/amd64' -InstanceType $script:LpPlatform['windows/amd64'].Type[$script:LpPlatform['windows/amd64'].Default])))
   # The harness's holder lease holds the host, as in M1 (D153 F1).
   [void](Add-ConformanceHolderLease -ConformanceHome $lab -Project $script:CpProject -Platform 'windows/amd64')
   $standIn = New-PvStandIn -Lab $lab -Name 'tripwire'
@@ -143,7 +145,7 @@ foreach ($plat in 'linux/amd64', 'windows/amd64') {
     [void](Add-ConformanceHolderLease -ConformanceHome $lab -Project $script:CpProject -Platform $sub.Platform)
     $standIn = New-PvStandIn -Lab $lab -Name 'tripwire'
     $results = [ordered]@{}
-    $sizes = @(if ($sub.Platform -ceq 'linux/amd64') { 'xs' }) + @('s', 'm', 'l', 'xl', '2xl')
+    $sizes = @(foreach ($s in 'xs', 's', 'm', 'l', 'xl', '2xl') { if ($script:LpPlatform[$sub.Platform].Type.ContainsKey($s)) { $s } })
     foreach ($size in $sizes) {
       [void](Set-LpHosts -Lab $lab -Records @((New-LpHostRecord -Project $script:CpProject -Platform $sub.Platform -InstanceType $script:LpPlatform[$sub.Platform].Type[$size])))
       $before = Get-LpSnapshot $lab
@@ -156,7 +158,7 @@ foreach ($plat in 'linux/amd64', 'windows/amd64') {
       $tag = switch ("$($sub.Platform) $size") {
         'linux/amd64 xs' { ' (plants p7-arm-on-amd64, p11-xs-after-s, p12-xs-unsupported)' }
         'linux/amd64 s' { ' (plant p11-xs-after-s)' }
-        'windows/amd64 s' { ' (plants p9-intel-on-windows, p11-xs-after-s)' }
+        'windows/amd64 xl' { ' (plant p9-intel-on-windows)' }
         default { '' }
       }
       $results["create --size $size, with a record ready at its type, answers ready with the size asked for$(if ($size -ceq '2xl') { ", and none of the creates of the platform starts the stand-in" })$tag"] = $p

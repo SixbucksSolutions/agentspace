@@ -195,20 +195,23 @@ mod tests {
             })
         };
         let win = "windows/amd64";
-        for t in ["g6.xlarge", "g6.4xlarge", "g6e.xlarge", "g6e.8xlarge"] {
+        for t in ["g6.4xlarge", "g6.8xlarge", "g6e.4xlarge", "g6e.8xlarge"] {
             assert_eq!(on(win, t, Some(t)), Choice::Quick, "{t}");
             assert_eq!(on(win, t, None), Choice::Quick, "{t}");
             assert_eq!(on("linux/amd64", t, None), skipped(NOT_AT_SIZE), "{t}");
         }
         // Another type decided, a plain one or the other model's, is a full run.
-        for decided in ["g6.2xlarge", "g6e.xlarge", "m8a.xlarge"] {
+        for decided in ["g6.8xlarge", "g6e.4xlarge", "m8a.4xlarge"] {
             assert_eq!(
-                on(win, "g6.xlarge", Some(decided)),
+                on(win, "g6.4xlarge", Some(decided)),
                 skipped(NOT_AT_SIZE),
                 "{decided}"
             );
         }
-        assert_eq!(on(win, "g6.12xlarge", None), skipped(NOT_AT_SIZE));
+        // So is a type the map does not hold there, among them those with under 64 GiB (D206 G4b).
+        for t in ["g6.12xlarge", "g6.xlarge", "g6e.2xlarge", "m8a.2xlarge"] {
+            assert_eq!(on(win, t, None), skipped(NOT_AT_SIZE), "{t}");
+        }
     }
 
     #[test]

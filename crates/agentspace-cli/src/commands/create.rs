@@ -35,8 +35,8 @@ struct Request {
     project: String,
     platform: String,
     profile: String,
-    /// The size given, the default `m`, or the size picked for the plan: `xl` for a plan no size
-    /// holds (D81).
+    /// The size given, the line's default ([`default_size`]), or the size picked for the plan: `xl`
+    /// for a plan no size holds (D81).
     size: String,
     /// The GPU model `--gpu` asked for, normalized, or `None` without it (lease-api.md, `create`;
     /// D206 G1, G2). The parser gives it with no plan and never on a resident lease.
@@ -74,10 +74,13 @@ struct PlanGives {
 }
 
 impl Planned {
-    /// The lease for `turn` of the plan, `--turn`'s when it is given and else the busiest (D84).
-    /// A well-formed `--turn` that names no turn of the plan is `invalid_value` for `turn`.
+    /// The lease on `platform` for `turn` of the plan, `--turn`'s when it is given and else the
+    /// busiest (D84). A well-formed `--turn` that names no turn of the plan is `invalid_value` for
+    /// `turn`. On `windows/amd64` the size is `xl` whatever the plan's agents: every size a plan
+    /// picks is `xl` or smaller, and no host there is smaller than `xl` (D206 G4b).
     fn of(
         plan: &agentspace_plan::Plan,
+        platform: &str,
         turn: Option<&str>,
         source: Option<PlanSource>,
     ) -> Result<(Planned, PlanGives), LeaseError> {
@@ -92,7 +95,11 @@ impl Planned {
         };
         let size = agentspace_plan::size_for(agents);
         let gives = PlanGives {
-            size: size.unwrap_or(PLAN_LARGEST_SIZE),
+            size: match size {
+                Some(_) if platform == WINDOWS => WINDOWS_SMALLEST_SIZE,
+                Some(size) => size,
+                None => PLAN_LARGEST_SIZE,
+            },
             ttl_seconds: plan
                 .budget_minutes(turn)
                 .map(agentspace_plan::ttl_seconds_for),
@@ -199,7 +206,7 @@ fn request(
     };
     let (planned, gives) = match plan {
         Some((plan, source)) => {
-            let (planned, gives) = Planned::of(&plan, turn.as_deref(), source)?;
+            let (planned, gives) = Planned::of(&plan, &platform, turn.as_deref(), source)?;
             (Some(planned), Some(gives))
         }
         None => (None, None),
@@ -209,9 +216,7 @@ fn request(
     let size = match (size, &gives) {
         (Some(size), _) => size,
         (None, Some(gives)) => gives.size.to_owned(),
-        // A resident lease's default size is `xs` (lease-api.md, Size; D138 R1, pin P4).
-        (None, None) if resident => RESIDENT_SIZE.to_owned(),
-        (None, None) => "m".to_owned(),
+        (None, None) => default_size(&platform, gpu.as_deref(), resident).to_owned(),
     };
     // `--ttl` wins over the plan's, and a turn with no budget, or no plan, gives the default:
     // 24 hours for a resident lease, and 8 otherwise (lease-api.md, TTL; D24, D85; D138 R1, pin
@@ -242,10 +247,32 @@ fn request(
 /// normalized platform before any driver is asked, and a stored record is never re-derived.
 fn default_profile(platform: &str) -> &'static str {
     match platform {
-        "windows/amd64" => "agent-windows",
+        WINDOWS => "agent-windows",
         _ => "agent-linux",
     }
 }
+
+/// The size a lease with no `--size` and no plan gets (lease-api.md, Size): `xl` on `windows/amd64`,
+/// a resident lease's included, and for a lease that asks for a GPU, whatever the platform (D206
+/// G4a, G4b); else `xs` for a resident lease (D138 R1, pin P4), and `m` for any other. It is chosen
+/// from the normalized platform before any driver is asked, as the profile is.
+pub(super) fn default_size(platform: &str, gpu: Option<&str>, resident: bool) -> &'static str {
+    if platform == WINDOWS || gpu.is_some() {
+        WINDOWS_SMALLEST_SIZE
+    } else if resident {
+        RESIDENT_SIZE
+    } else {
+        "m"
+    }
+}
+
+/// The platform whose every host has at least 64 GiB of memory, and the only one with a GPU (D206
+/// G3, G4b).
+const WINDOWS: &str = "windows/amd64";
+
+/// The smallest size a lease takes on `windows/amd64`, with a GPU or without: 16 vCPUs and 64 GiB
+/// (lease-api.md, Size; D206 G4b).
+const WINDOWS_SMALLEST_SIZE: &str = "xl";
 
 /// The default TTL, 8 hours (lease-api.md, TTL; D24).
 const DEFAULT_TTL_SECONDS: u32 = 8 * 3600;
@@ -254,7 +281,7 @@ const DEFAULT_TTL_SECONDS: u32 = 8 * 3600;
 /// P5).
 const RESIDENT_TTL_SECONDS: u32 = 24 * 3600;
 
-/// A resident lease's default size (lease-api.md, Size; D131; D138 R1, pin P4).
+/// A resident lease's default size on a Linux platform (lease-api.md, Size; D131; D138 R1, pin P4).
 const RESIDENT_SIZE: &str = "xs";
 
 /// Draws a new lease ID, again while a kept lease (in any state) has the same ID or the same

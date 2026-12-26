@@ -103,8 +103,9 @@ of the change.
 **agentspace's v1.15 release (#0536) lets a lease ask for a GPU, within contract v3** (E1.15-T01-S01,
 #0544, and E1.15-T01-S02, #0545; D206 G1 to G6, N3). The contract's version stays v3, and its schemas
 keep their `$id`s. **A command line without `--gpu`, whose output holds no lease made with it, prints what
-v1.14 printed, to the byte**, but for the help of `create`, `renew` and `touch`, and for the warning that a
-`touch` or a `renew` of a `windows/amd64` lease MAY now write, as said below.
+v1.14 printed, to the byte**, but for the help of `create`, `renew` and `touch`, for the warning that a
+`touch` or a `renew` of a `windows/amd64` lease MAY now write, as said below, and for a `create` on
+`windows/amd64`, whose sizes changed (E1.15-T02-S11, #0573; D206 G4b).
 
 | Change | Where | Could fail a v3 schema |
 |---|---|---|
@@ -113,10 +114,12 @@ v1.14 printed, to the byte**, but for the help of `create`, `renew` and `touch`,
 | `gpu`, a new member of the `create` request document, and its schema's refusals of it beside a `plan`, `board`, `epic` or a `resident` of `true` | [`create`](#agentspace-lease-create), [Schemas](#schemas) | No: an input v3 refused |
 | `gpu`, a new value of the error document's `field`, of `usage` and `invalid_value` alone, and two new cases in which `usage` carries `field`, twenty-two in all | [Exit codes and errors](#exit-codes-and-errors) | Yes: the error schema gains it in place, by the same ruling. Only a command line with `--gpu` can receive it |
 | `--resident` with `--gpu` is a `usage` error with `field` `resident`, as each of `--resident`'s other pairs is | [Command lines](#command-lines) | No: an input v3 refused |
-| A lease that asks for a GPU on a platform other than `windows/amd64` is `unsatisfiable` with `unsupported_platform`, and at a size other than `m`, `l`, `xl` or `2xl` with `unsupported_size`, each with a message of its own that says what to ask for (D206 G3) | [Fields](#fields), [GPU](#gpu) | No: codes v3 has, and a message is text |
+| A lease that asks for a GPU on a platform other than `windows/amd64` is `unsatisfiable` with `unsupported_platform`, and at a size other than `xl` or `2xl` with `unsupported_size`, each with a message of its own that says what to ask for (D206 G3) | [Fields](#fields), [GPU](#gpu) | No: codes v3 has, and a message is text |
 | A lease that asks for a GPU is `unsatisfiable` with `no_capacity` when the GPU cannot be had, with three messages of its own, one of which names a zone (D206 G5, G6, N3) | [Fields](#fields) | No: a code v3 has, and a message is text |
 | A lease that asks for a GPU is `pending` on compute in use until a full setup of that compute has succeeded (D206 N3) | [A host's life follows its leases](#a-hosts-life-follows-its-leases) | No: a state v3 has |
-| `create`'s help: the usage lines, a `--gpu` row and one line of the closing paragraph | [`create`](#agentspace-lease-create) | No: help is text, not a document |
+| `windows/amd64` takes the sizes `xl` and `2xl` alone, with a GPU or without, since every Windows host has at least 64 GiB of memory; `s`, `m` and `l` there are now `unsatisfiable` with `unsupported_size`, as `xs` was, with a message of its own (D206 G4b, #0573) | [Size](#size), [GPU](#gpu), [Fields](#fields) | No: a code v3 has, and a message is text |
+| The default size is `xl` on `windows/amd64`, `--resident` included, and with `--gpu`; a plan there gets `xl` at least (D206 G4a, G4b, #0573) | [Size](#size), [Plan](#plan), [`create`](#agentspace-lease-create) | Yes, for a resident lease alone: `xl` is a size a resident lease on `windows/amd64` now has, and the lease and list schemas take it in place. No other lease's |
+| `create`'s help: the usage lines, a `--gpu` row, the `--size`, `--plan` and `--resident` rows, and the closing paragraph | [`create`](#agentspace-lease-create) | No: help is text, not a document |
 
 - **The lease state file gains the member too, and a program older than v1.15 refuses a file that holds
   it** ([docs/state.md, What a GPU lease adds](state.md#what-a-gpu-lease-adds); D206 G2a).
@@ -1264,8 +1267,8 @@ pins P6 and P7).
 - **It is always `true`, and a lease that is not resident has no `resident` member**, never one
   that is `false`, so a lease made before v1.2, or without `--resident`, prints as it did in v1.0.
   **A reader MUST read a missing member as not resident.**
-- **A resident lease has no `sized_for`**, since it has no plan, and its `size` is `xs` or `m`
-  ([Size](#size); D139 E2). The lease and list schemas refuse a `resident` that is not `true`, and
+- **A resident lease has no `sized_for`**, since it has no plan, and its `size` is `xs` or `m`, or from
+  v1.15 `xl` on `windows/amd64` ([Size](#size); D139 E2, D206 G4b). The lease and list schemas refuse a `resident` that is not `true`, and
   a resident lease with `sized_for` or another size.
 - **It changes nothing about the lease itself:** its states, credential, host and reasons are a
   lease's like any other, and its driver is asked to place it as for a `--size` lease of its size.
@@ -1293,7 +1296,7 @@ pins P6 and P7).
 |---|---|
 | `unsupported_platform` | No backend can provide the platform asked for: from v1.15, for a lease that asks for a GPU, every platform but `windows/amd64` is this reason (D206 G3; [GPU](#gpu)). |
 | `unsupported_profile` | No backend can provide the profile asked for, on the platform asked for: from agentspace's v0.12 release, a profile that does not go with the platform is this reason (D93; [Profile](#profile)). |
-| `unsupported_size` | No backend can provide the size asked for, on the platform asked for: from agentspace's v1.0 release, `xs` on `windows/amd64` is this reason (D131; [Size](#size)), and from v1.15, for a lease that asks for a GPU, every size but `m`, `l`, `xl` and `2xl` (D206 G3; [GPU](#gpu)). |
+| `unsupported_size` | No backend can provide the size asked for, on the platform asked for: from agentspace's v1.0 release, `xs` on `windows/amd64` is this reason (D131; [Size](#size)), and from v1.15, every size there but `xl` and `2xl`, and for a lease that asks for a GPU every size but those two on any platform (D206 G3, G4b; [GPU](#gpu)). |
 | `plan_too_large` | The lease's turn of its plan, from `--plan` or `--epic`, has more agents at once than agentspace sizes: more than 32 agents, agentspace's limit for one turn, or more than `xl`, the largest size a plan takes, holds at agentspace's footprint ([Plan](#plan); D131, D193). It is always the lease's only reason, and the lease's `size` is `xl` (D75, D81, D84). |
 | `no_capacity` | The request is supported, but no capacity can be found for it: in v3, its project is on the project list but has no host on the lease's platform and is not approved for one there (D91; from v1.13 a project that is not on the list is the error `unknown_project` instead, D191 U1), or its project's host on that platform is serving other leases at a smaller size (D66, D68), or, from v1.11, its project had no host there and no zone of the region a new one can go in offers the size (D183 Z2), or, from v1.15, the GPU asked for cannot be had: that host is in use and lacks the GPU or cannot set it up, no zone of the region offers it, or the host's own zone does not (D206 G5, G6, N3). |
 
@@ -1314,7 +1317,7 @@ v0.10-T01, pins P15 and P16).
 - **A plan that a size holds is judged by the driver as a `--size` lease is**, and gets the
   reasons a `--size` lease of the size picked would get when its platform or profile cannot be met
   (architect, 2026-11-24, for v0.10-T01, pin P16). Its size is always one of `s`, `m`, `l` and
-  `xl`, never `xs` or `2xl` ([Plan](#plan); D131, D193), so `unsupported_size` comes only from a driver that lacks
+  `xl`, never `xs` or `2xl`, and `xl` on `windows/amd64` ([Plan](#plan); D131, D193, D206 G4b), so `unsupported_size` comes only from a driver that lacks
   that size.
 
 From agentspace's v0.12 release (#0051), what is supported is `linux/arm64` and `linux/amd64`
@@ -1322,7 +1325,8 @@ with `agent-linux`, and `windows/amd64` with `agent-windows`, each profile with 
 the sizes `s`, `m`, `l` and `xl` on each of the three platforms ([Platform](#platform),
 [Profile](#profile), [Size](#size); D5, D65, D93), and from its v1.0 release (#0053) the size `xs`
 on `linux/arm64` and `linux/amd64` alone (D131), and from its v1.13 release the size `2xl` on all
-three (D193). Until v0.12, `linux/arm64` and `agent-linux`
+three (D193). **From its v1.15 release `windows/amd64` takes `xl` and `2xl` alone** (D206 G4b). Until
+v0.12, `linux/arm64` and `agent-linux`
 alone were, and until agentspace's v0.09 release (#0049), size `m` alone was.
 `no_capacity` is in the contract for backends that can run out. Until agentspace's v0.07 release
 (#0047) it was never reported. agentspace's driver reports it for a supported request only, in
@@ -1405,17 +1409,21 @@ quote the same normalized platform.
   (D193; from v1.13, #0518, in place of v1.0's `Size '<size>' is not supported; v0 supports sizes s, m, l and xl, and xs on linux/arm64 and linux/amd64.`
   (D131), which was from v1.0, #0053, in place of v0.09's `Size '<size>' is not supported; v0 supports sizes s, m, l and xl.`;
   architect, 2026-12-01, for v1.0-T03, ruling R3), the one form of every `unsupported_size`
-  reason: of a size no platform supports, and of `xs` on `windows/amd64`. `<size>` is the
+  reason until v1.15, and from v1.15 that of every platform but `windows/amd64`. `<size>` is the
   normalized size. v0.09's form replaced v0.08's
   `Size '<size>' is not supported; v0 supports size m only.` (D65, D71), and was unchanged in
   v0.12, since D93 rewords only the two above (architect, 2026-11-26, for v0.12-T01, pin P2).
+- `Size '<size>' is not supported on windows/amd64, where every host has at least 64 GiB of memory; it takes sizes xl and 2xl. Ask for one with --size xl, or a larger size.`
+  (D206 G4b; from v1.15, #0573), the form of every `unsupported_size` reason on `windows/amd64` of a
+  lease that asks for no GPU, of a size under `xl` and of one no platform supports alike. agentspace's
+  driver MUST emit it byte for byte.
 - **From v1.15, for a lease that asks for a GPU, two messages take the places of the platform's and the
   size's above** (D206 G3). agentspace's driver MUST emit each byte for byte. In both, `<gpu>` is the
   normalized model:
   - `Platform '<platform>' has no GPU '<gpu>'; a GPU lease is for windows/amd64 alone. Ask for one with --platform windows/amd64.`,
     on every platform but `windows/amd64`, one that agentspace does not support at all included.
-  - `Size '<size>' has no GPU '<gpu>'; a GPU lease takes sizes m, l, xl and 2xl. Ask for one with --size m, or a larger size.`,
-    at every size but those four.
+  - `Size '<size>' has no GPU '<gpu>'; a GPU lease takes sizes xl and 2xl. Ask for one with --size xl, or a larger size.`,
+    at every size but those two (D206 G4b).
 - `Plan's busiest turn '<turn>' has <n> agents at once; the largest size a plan takes, xl, holds <m>.`
   (D75; from v0.10, #0050; from v1.13, #0518, in place of `...; the largest size, xl, holds <m>.`,
   since `2xl` is larger and no plan takes it, D193), where `<turn>` is `sized_for.turn`, written as the plan writes it,
@@ -2031,6 +2039,9 @@ never below `m` for a turn of 3 or more agents at once (D75, D84, D131).** The s
 TTL are given and judged as they are without a plan ([`create`](#agentspace-lease-create)).
 - **A plan is never sized `xs`, nor below `s`** (D131). `xs` is a size for a lease whose sessions
   build nothing ([Size](#size)), and every plan's turn has a dev lead and at least one subagent.
+- **On `windows/amd64` a plan is sized `xl` at least** (D206 G4b, from v1.15), whatever the agents at once
+  of its turn, since every Windows host has at least 64 GiB of memory. `sized_for` still gives the turn and
+  its agents, and a turn that `xl` does not hold is still `plan_too_large`.
 - **A plan is never sized `2xl`** (D193): `xl` already holds more agents than a turn can have, so
   `2xl` is asked for by name, with `--size`, and by no plan.
 - **The footprint is agentspace's, not this contract's**, and MAY change without a new contract
@@ -2045,7 +2056,7 @@ TTL are given and judged as they are without a plan ([`create`](#agentspace-leas
   ItineraryWatch with at least 10% over each turn's memory peak
   ([runs/v1.0-host-sizing.md](runs/v1.0-host-sizing.md#the-fit-f1-and-the-resident-size-xs-2026-12-01)).
   By it `s` holds 4 agents at once, `m` 12, `l` 28 and `xl` 60. **With the floor and the limit, a
-  turn gets** (D131):
+  turn on a Linux platform gets** (D131):
 
   | Agents at once | Size picked |
   |---|---|
@@ -2326,8 +2337,12 @@ busiest turn, as in v1 ([Plan](#plan)). `--turn` needs a plan, from `--plan` or 
   picks the size, and `--size` MUST NOT be given ([Plan](#plan); D75, D86). **From v1.2, `xs` for
   `create --resident`**, which takes `xs` or `m` and no other size: any other `--size`, a value
   that is no size included, is a `usage` error for `resident` ([Command lines](#command-lines);
-  D139 E2, amending D138 R1; architect, 2026-12-05, for v1.2-T04, pins P3 and P4). A resident lease of `xs` on
-  `windows/amd64` is `unsatisfiable` with `unsupported_size`, as any `xs` lease there is.
+  D139 E2, amending D138 R1; architect, 2026-12-05, for v1.2-T04, pins P3 and P4).
+  - **From v1.15 the default is `xl` on `windows/amd64`, and `xl` for a `create --gpu` on any platform**
+    (D206 G4a, G4b), since neither is met at a smaller size.
+  - **On `windows/amd64` a resident lease is `xl` too, and SHOULD be asked with no `--size`** (D206 G4b):
+    `--size xl` beside `--resident` is a `usage` error there as anywhere, and `xs` or `m` is
+    `unsatisfiable` with `unsupported_size`, as any lease of that size there is.
 - **A size is a floor of vCPUs and memory** (D65): the compute that serves a lease of that size
   has at least that many vCPUs and at least that much memory. A size names nothing else, and never
   a machine type (D1).
@@ -2349,21 +2364,24 @@ busiest turn, as in v1 ([Plan](#plan)). `--turn` needs a plan, from `--plan` or 
   and `windows/amd64` too (D93, D94). Before v0.09, `m` alone was. **From agentspace's v1.0
   release (#0053), `xs` on `linux/arm64` and `linux/amd64` alone** (D131; architect, 2026-12-01,
   for v1.0-T03, ruling R3): on `windows/amd64` it is `unsatisfiable` with `unsupported_size`,
-  since Windows Server needs about 2 GiB of its own. **From agentspace's v1.13 release (#0518),
+  since Windows Server needs about 2 GiB of its own. **From agentspace's v1.15 release (#0573),
+  `windows/amd64` supports `xl` and `2xl` alone, with a GPU or without** (D206 G4b): every Windows host
+  has at least 64 GiB of memory, since its projects run desktop programs that a smaller host would stop
+  for want of memory. That figure is not measured: no Windows host over 16 GiB had run when it was set. **From agentspace's v1.13 release (#0518),
   `2xl` on every supported platform** (D193), asked with `--size` alone: no plan picks it
   ([Plan](#plan)). Any other well-formed size, such as `xxl`, is accepted, and the lease is
   `unsatisfiable` with `unsupported_size`.
 - **`xs` is for a long-lived lease whose sessions build nothing**, such as a resident architect's
   between turns (D127, D131). A turn's agents are sized by its plan, which never picks `xs`
   ([Plan](#plan)).
-- **A size is judged on its own, whatever the profile asked for, and, but for `xs`, whatever the
-  platform** (architect, 2026-11-23, for v0.09-T01, pin P9; D93, D131, D193). `s`, `m`, `l`, `xl`
-  and `2xl` are judged alike on all three supported platforms; `xs` is `unsupported_size` on
-  `windows/amd64` alone of them. A request for a platform agentspace does not support is
+- **A size is judged on its own, whatever the profile asked for, and, but for `xs`, `s`, `m` and `l`,
+  whatever the platform** (architect, 2026-11-23, for v0.09-T01, pin P9; D93, D131, D193, D206 G4b). `xl`
+  and `2xl` are judged alike on all three supported platforms; the four smaller sizes are
+  `unsupported_size` on `windows/amd64` alone of them. A request for a platform agentspace does not support is
   `unsatisfiable` with `unsupported_platform`, and gets `unsupported_size` beside it only when no
   supported platform supports its size, that is when its size is none of the six, as a request
   with size `m` was answered before v0.09. So `windows/arm64` with size `l` or `xs` lists
-  `unsupported_platform` alone, `windows/amd64` with no profile and size `xs` lists
+  `unsupported_platform` alone, `windows/amd64` with no profile and size `l` or `xs` lists
   `unsupported_size` alone, and `linux/amd64` or `windows/amd64` with no profile and size `xxl`
   lists `unsupported_size` alone.
 - **A lease is met by compute at least its size, in both vCPUs and memory** (D66), and from v1.15, when it
@@ -2383,13 +2401,14 @@ busiest turn, as in v1 ([Plan](#plan)). `--turn` needs a plan, from `--plan` or 
   makes a lease.
 - **Normalized to:** lowercase, whitespace trimmed.
 - **Default:** none. A lease that names no model asks for no GPU.
-- **Supported:** both models on `windows/amd64` alone, at the sizes `m`, `l`, `xl` and `2xl`. The size
+- **Supported:** both models on `windows/amd64` alone, at the sizes `xl` and `2xl` (D206 G4b), `xl` being
+  the default (D206 G4a). The size
   keeps its meaning: a floor of vCPUs and memory ([Size](#size)). Anything else is well formed, and its
   lease is `unsatisfiable`:
   - **Another platform is `unsupported_platform`.** The default platform is still `linux/arm64`, so a
     `create --gpu l4` with no `--platform` is answered so, and its message says to add
     `--platform windows/amd64`.
-  - **Size `xs`, `s`, or one that is no supported size, is `unsupported_size`**, whatever the platform.
+  - **Every size under `xl`, and one that is no supported size, is `unsupported_size`**, whatever the platform.
   - **Both are listed when both apply**, in the order of [Fields](#fields). The profile is judged as
     without `--gpu`.
 - **A model is never swapped for another** (D5, D206 G5): a lease that asks for `l4` is not met by an
@@ -2746,10 +2765,10 @@ names or else the busiest, no size holds is never given the largest size a plan 
 | `--board <id>` | [Board](#board) | None | The localswim board that holds the epic. With `--epic`, and not with `--plan` or `--size`. From v0.11 (#0052; D86). |
 | `--epic <ticket>` | [Epic](#epic) | None | The epic's ticket number on that board; the lease's plan is the epic's ([The plan block](#the-plan-block)). With `--board`, and not with `--plan` or `--size`. From v0.11 (#0052; D83, D86). |
 | `--turn <name>` | [Turn](#turn) | The plan's busiest turn | The turn of the plan the lease is for. Only with `--plan` or `--epic`. From v0.11 (#0052; D84). |
-| `--size <size>` | [Size](#size) | `m`, without a plan, or `xs` with `--resident` | `s`, `m`, `l` and `xl` are supported in v3, as from v0.09 (#0049), `2xl` from v1.13 (#0518; D193), and `xs` on `linux/arm64` and `linux/amd64`, from v1.0 (#0053; D131). Not with `--plan`, `--board` or `--epic`; with `--resident`, only `xs` or `m` (architect, 2026-12-05, for v1.2-T04, pins P3 and P4). |
-| `--gpu <model>` | [GPU](#gpu) | None | `l4` or `l40s`, met on `windows/amd64` at `m`, `l`, `xl` and `2xl`. Not with `--plan`, `--board`, `--epic` or `--resident`. From v1.15 (#0544; D206 G1). |
+| `--size <size>` | [Size](#size) | `m`, without a plan, or `xs` with `--resident`; from v1.15 `xl` on `windows/amd64`, with or without `--resident`, and with `--gpu` (D206 G4a, G4b) | `s`, `m`, `l` and `xl` are supported in v3, as from v0.09 (#0049), `2xl` from v1.13 (#0518; D193), and `xs` on `linux/arm64` and `linux/amd64`, from v1.0 (#0053; D131). From v1.15 `windows/amd64` supports `xl` and `2xl` alone (#0573; D206 G4b). Not with `--plan`, `--board` or `--epic`; with `--resident`, only `xs` or `m` (architect, 2026-12-05, for v1.2-T04, pins P3 and P4). |
+| `--gpu <model>` | [GPU](#gpu) | None | `l4` or `l40s`, met on `windows/amd64` at `xl` and `2xl`. Not with `--plan`, `--board`, `--epic` or `--resident`. From v1.15 (#0544; D206 G1). |
 | `--ttl <duration>` | [TTL](#ttl) | `8h`, or with a plan the TTL its turn gives, or `24h` with `--resident` ([TTL](#ttl)) | From 1 minute to 24 hours. |
-| `--resident` | A switch; takes no value | Not resident | Makes a resident lease: `"resident": true`, size `xs` or `m`, `xs` by default, and a TTL of 24 hours by default. Not with `--plan`, `--board`, `--epic` or, from v1.15, `--gpu`, nor with a `--size` other than `xs` or `m`. From v1.2 (#0331; D138 R1 to R3, D139 E2; architect, 2026-12-05, for v1.2-T04, pins P1 to P5). |
+| `--resident` | A switch; takes no value | Not resident | Makes a resident lease: `"resident": true`, size `xs` or `m`, `xs` by default, or from v1.15 `xl` on `windows/amd64`, where no `--size` is to be given (D206 G4b), and a TTL of 24 hours by default. Not with `--plan`, `--board`, `--epic` or, from v1.15, `--gpu`, nor with a `--size` other than `xs` or `m`. From v1.2 (#0331; D138 R1 to R3, D139 E2; architect, 2026-12-05, for v1.2-T04, pins P1 to P5). |
 | `--wait` | A switch; takes no value | No wait | While the lease is `pending`, poll it as `get` does, up to 30 minutes, then print it as it stands. From v1.05 (#0434; D153 F2, D156 T5). |
 | `-h`, `--help` | | | Print the help below and exit 0. |
 
@@ -2800,7 +2819,8 @@ proof of life** (D153 F10): it is released like any other live lease of a host t
 proof of life for an hour ([A host's life follows its leases](#a-hosts-life-follows-its-leases)).
 - **It is a switch, and takes no value** ([Command lines](#command-lines)).
 - **Its size is `xs` by default, and MAY be `m`**, given with `--size` in any of a size's accepted
-  spellings. **`--resident` with any other `--size`**, a value that is no size included, **or with
+  spellings. **On `windows/amd64` it is `xl`, from v1.15, and `--size` SHOULD NOT be given** (D206 G4b;
+  [Size](#size)). **`--resident` with any other `--size`**, a value that is no size included, **or with
   `--plan`, `--board` or `--epic`, is a `usage` error with `field` `resident`**, in either order,
   since a resident lease has no plan ([Command lines](#command-lines)). From v1.15 so is `--resident` with
   `--gpu`, since a resident lease has no GPU (D206 G1).
@@ -2819,7 +2839,7 @@ proof of life for an hour ([A host's life follows its leases](#a-hosts-life-foll
 - **Its document and its record carry `gpu`**, in every state ([Fields](#fields);
   [docs/state.md](state.md#what-a-gpu-lease-adds)).
 - **`--platform`, `--profile`, `--size`, `--ttl` and `--wait` apply as they do without it**, with the same
-  defaults, so a GPU lease MUST name `--platform windows/amd64` to be met.
+  defaults but the size's, which is `xl` (D206 G4a), so a GPU lease MUST name `--platform windows/amd64` to be met.
 
 **`--plan <file>` sizes the lease for a plan** (D74, D75):
 - **The file is read as one UTF-8 JSON document**, a plan as [Plan](#plan) defines it, which also
@@ -2865,8 +2885,8 @@ proof of life for an hour ([A host's life follows its leases](#a-hosts-life-foll
   lease is recorded.
 
 **The size it picks is the smallest of `s`, `m`, `l` and `xl` that holds the agents at once of
-the lease's turn at agentspace's footprint, never below `m` for 3 or more and never `xs`** (D75,
-D84, D131), as [Plan](#plan) says, with today's figure, for information.
+the lease's turn at agentspace's footprint, never below `m` for 3 or more and never `xs`, and from
+v1.15 `xl` on `windows/amd64`** (D75, D84, D131, D206 G4b), as [Plan](#plan) says, with today's figure, for information.
 - **From there the lease is placed exactly as a `create` with `--size` set to the size picked, and
   the same other flags, would be** (D75): the same states and reasons, `unsupported_size` among
   them for a platform that lacks the size picked, and the same placing on the project's compute
@@ -2922,6 +2942,8 @@ v1.2, `resident` and, from v1.15, `gpu`.
 - **`resident`, from v1.2, is `true` for a resident lease, and `false`, `null` or absent for
   another** (architect, 2026-12-05, for v1.2-T04). A request is a document, where a boolean says what a switch's presence
   says on the command line.
+- **A `size` that is `null` or absent, with no plan, means the size `create` takes with no `--size`**
+  ([Size](#size)): `m`, or `xs` for a resident lease, and from v1.15 `xl` on `windows/amd64` or with a `gpu`.
 - **`gpu`, from v1.15, is a string, a model in [GPU](#gpu)'s accepted forms, surrounding whitespace
   allowed, or `null` or absent for no GPU** (D206 G1).
 - **The schema refuses each of these, as the command line does**, where "without" and "beside"
@@ -2983,15 +3005,16 @@ Options:
                         and x86_64 for amd64.
   --profile <name>      Default agent-linux, or agent-windows on windows/amd64.
                         Accepts name or name@version.
-  --size <size>         Default m. One of xs, s, m, l, xl or 2xl: at least 2, 2, 4, 8, 16
-                        or 32 vCPUs and 4, 8, 16, 32, 64 or 128 GiB. xs is for linux
-                        only.
+  --size <size>         Default m, or xl on windows/amd64 or with --gpu. One of xs, s,
+                        m, l, xl or 2xl: at least 2, 2, 4, 8, 16 or 32 vCPUs and 4, 8,
+                        16, 32, 64 or 128 GiB. windows/amd64 takes xl and 2xl alone.
   --gpu <model>         A GPU for the lease: l4 or l40s. Needs --platform windows/amd64
-                        and size m or larger. Not with --plan, --board, --epic or
+                        and size xl or 2xl. Not with --plan, --board, --epic or
                         --resident.
   --plan <file>         Size the lease for a plan: a JSON file of turns, stories and
                         subagents. Picks the smallest size that holds its busiest turn,
-                        and at least m from 3 agents. Not with --size.
+                        and at least m from 3 agents, or xl on windows/amd64. Not with
+                        --size.
   --board <id>          Read the plan from an epic on this localswim board, by its UUID.
                         Needs --epic. Only reads the board. Not with --plan or --size.
   --epic <ticket>       The epic's ticket number, as in 52. Its description holds the
@@ -3003,16 +3026,17 @@ Options:
                         Examples: 8h, 90m, 1h30m, '2 hours', PT8H.
                         A bare number is refused: give a unit.
   --resident            A long-lived lease, such as an architect's between turns.
-                        Size xs by default, or m. TTL 24h by default.
+                        Size xs by default, or m. On windows/amd64 it is xl: give no
+                        --size. TTL 24h by default.
                         Not with --plan, --board or --epic.
   --wait                While the lease is pending, poll as get does, up to 30 minutes,
                         then print it as it stands. Still pending then is not an error.
   -h, --help            Print this help and exit
 
-In v3 only these can be met: linux/arm64 and linux/amd64 with agent-linux,
-windows/amd64 with agent-windows, the sizes s, m, l, xl and 2xl on each, and xs
-on linux/arm64 and linux/amd64.
-A GPU, l4 or l40s, is met on windows/amd64 alone, at m, l, xl and 2xl.
+In v3 only these can be met: linux/arm64 and linux/amd64 with agent-linux, at
+the sizes xs, s, m, l, xl and 2xl, and windows/amd64 with agent-windows, at xl
+and 2xl, since every Windows host has at least 64 GiB of memory.
+A GPU, l4 or l40s, is met on windows/amd64 alone, at xl and 2xl.
 Any other well-formed value gives an unsatisfiable lease, never a substitute.
 So does a plan whose busiest turn, or the turn --turn names, no size holds.
 ```
@@ -3078,10 +3102,22 @@ read `Default m. One of xs, s, m, l or xl: at least 2, 2, 4, 8 or 16` and
 paragraph's second line, which read `windows/amd64 with agent-windows, the sizes s, m, l and xl on each, and xs`.
 Every other byte of this help is as in v1.05.
 
-**Three parts of this help changed in v1.15** (#0544; D206 G1), within contract v3: the usage line's
-third line, which read `[--turn <name>] [--ttl <duration>] [--resident] [--wait]` and is now two lines
-that begin with `[--gpu <model>]`; the `--gpu` row, of three lines, which is new and stands after the
-`--size` row; and the closing paragraph's fourth line, which is new. Every other byte of this help is as
+**Seven parts of this help changed in v1.15** (#0544 and #0573; D206 G1, G4a, G4b), within contract v3:
+- The usage line's third line, which read `[--turn <name>] [--ttl <duration>] [--resident] [--wait]` and is
+  now two lines that begin with `[--gpu <model>]`.
+- The `--size` row, which read `Default m. One of xs, s, m, l, xl or 2xl: at least 2, 2, 4, 8, 16`,
+  `or 32 vCPUs and 4, 8, 16, 32, 64 or 128 GiB. xs is for linux` and `only.`
+- The `--gpu` row, of three lines, which is new and stands after the `--size` row.
+- The `--plan` row's third line, which read `and at least m from 3 agents. Not with --size.` and is now two.
+- The `--resident` row's second line, which read `Size xs by default, or m. TTL 24h by default.` and is now
+  two.
+- The closing paragraph's first three lines, which read
+  `In v3 only these can be met: linux/arm64 and linux/amd64 with agent-linux,`,
+  `windows/amd64 with agent-windows, the sizes s, m, l, xl and 2xl on each, and xs` and
+  `on linux/arm64 and linux/amd64.`
+- The closing paragraph's fourth line, which names the GPU models and is new.
+
+Every other byte of this help is as
 in v1.13.
 
 ### agentspace lease get
@@ -4193,7 +4229,7 @@ draft 2020-12, one file per document (D20).** The names follow `<document>.<dire
     CLI prints.
   - **From contract v3 (v1.2), the lease and list schemas allow `resident` as `true` alone** (`const`), and
     refuse a resident lease with `sized_for` or with a `size` other than `xs` or `m` (D138 R2, D139
-    E2; architect, 2026-12-05, for v1.2-T04, pin P6). A lease without the member validates as before.
+    E2; architect, 2026-12-05, for v1.2-T04, pin P6), or from v1.15 `xl` on `windows/amd64` (D206 G4b). A lease without the member validates as before.
   - **From v1.15 they allow `gpu` as `l4` or `l40s` alone**, and refuse a lease that holds it beside
     `sized_for` or `resident` (D206 G2). They tie it to no platform or size, since an `unsatisfiable`
     lease keeps the one it asked for.
@@ -4417,7 +4453,8 @@ v2 is listed in [Changes in v0.12, within v2](#changes-in-v012-within-v2) and
 
 **What v3 keeps of v2** (D138 R3, ruled for #0352). From v1.15, "without `--resident`" below means with
 neither `--resident` nor `--gpu`, and a GPU lease's document differs from v2's as a resident one's does
-(D206 G2):
+(D206 G2). From v1.15 a `create` on `windows/amd64` is answered by that platform's own sizes, `xl` and `2xl`,
+and takes `xl` by default, where v2 took `m` (D206 G4b); its document has the same members, meaning the same:
 - **A command line without `--resident`, in any case and in either form, MUST print the JSON
   document v2 printed for it as v1.0 left it, and MUST fail with the errors v2 failed with:** the
   same members, meaning the same, and the same exit code, error code and `field`, its values

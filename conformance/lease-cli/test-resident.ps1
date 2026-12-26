@@ -7,14 +7,16 @@
 # program AGENTSPACE_CMD names, only through the harness, as a separate process, in a throwaway home with a throwaway CA.
 # It reads the files docs/state.md names in that home alone, and loads no prototype code.
 #
-#   R1     --resident makes a resident lease; its size is `xs` or `m` (no --size is `xs`), its TTL defaults to 24 hours and
-#          --ttl applies within the range (1 minute to 24 hours); the plain default is unchanged (8 hours, size m).
+#   R1     --resident makes a resident lease; --size takes `xs` or `m` (no --size is `xs`, and `xl` on windows/amd64,
+#          D206 G4b), its TTL defaults to 24 hours and --ttl applies within the range (1 minute to 24 hours); the plain
+#          default is unchanged (8 hours, size m).
 #   P1     --resident is create's one switch and takes no value: --resident=<x> is a usage error on field `resident`,
 #          --resident yes leaves `yes` an unexpected positional, twice is "given twice", on another subcommand it is an
 #          unknown option.
 #   P2,P3  --resident with --plan, --board or --epic, or with a --size other than xs or m (an unknown size included), is a
 #          usage error, exit 2, on field `resident`, in either order, reported at the later flag, as the other pairs are.
-#   P4     xs stays unsatisfiable with unsupported_size on windows/amd64.
+#   P4     On windows/amd64 a resident lease with no --size is xl (D206 G4b), and `xs` and `m`, given by name, are
+#          unsatisfiable with unsupported_size.
 #   R2,P6  `"resident": true` is a member of the create, get, renew, release and list documents and of the stored record for
 #          a resident lease, and no `resident` member at all (never false) for any other; a record written before this
 #          story, with no member, is still valid, read and listed unchanged.
@@ -55,8 +57,10 @@
 #   rs18-resident-false         A lease that is not resident carries `"resident": false` in its document and record.
 #   rs19-after-create-adds      renew and release add `"resident": true` to a lease that was made without it.
 #   rs20-old-record-refused      A record with no `resident` member is refused by the state reader (get and list fail).
-#   rs21-win-resident-size-m    --resident with no --size on windows/amd64 asks for size `m`, not `xs`, so the platform gives
-#                               another answer than unsupported_size.
+#   rs21-win-resident-not-xl    --resident with no --size on windows/amd64 asks for size `xs`, as on the other platforms,
+#                               not `xl`, so the platform gives another answer than no_capacity.
+#   ws7-win-message-linux-form  (conformance/lease-cli/plants/README.md) windows/amd64's unsupported_size message is the
+#                               Linux form.
 
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'harness.ps1')
@@ -179,31 +183,48 @@ try {
   Test-RsUsage $lab "$usage`: create --resident --plan --size s reports --plan with no value, field plan, which stands before the pair is complete (plant rs8-pair-prescan)" ($W + @('--resident', '--plan', '--size', 's')) -Field plan
   Test-RsUsage $lab "$usage`: create --resident --size, with no size, is a size with no value, a usage error on field size (no plant: no plant of this file changes a flag that has no value)" ($W + @('--resident', '--size')) -Field size
 
-  # ---- xs on windows/amd64, never met (P4): no CA and no host --------------------------------------------------------------
-  # From v1.13 a create for a project agentspace does not know is refused: rswin, and rsplain below, have no host and are
-  # listed, for linux/amd64 alone, in one write.
+  # ---- A resident lease on windows/amd64 (P4, D206 G4b): no CA and no host ----------------------------------------------
+  # Every Windows host has at least 64 GiB of memory, so --resident with no --size asks for xl there, and --size m or xs,
+  # the two the switch takes by name, have no type there. From v1.13 a create for a project agentspace does not know is
+  # refused: rswin, and rsplain below, have no host and are listed, for linux/amd64 alone, in one write.
   Set-ConformanceListedElsewhere -ConformanceHome $lab -Name 'rswin', 'rsplain'
   $win = Invoke-CcLease -Lab $lab -Arguments @('create', '--project', 'rswin', '--platform', 'windows/amd64', '--resident')
   $wd = ConvertFrom-CcJson $win.Stdout
-  Test-Cc "$create`: create --resident --platform windows/amd64, with no --size, asks for xs, which it has not: unsatisfiable with exactly one reason, unsupported_size, size xs, exit 0, and the document carries resident true (plants rs12-doc-no-resident, rs21-win-resident-size-m)" {
+  Test-Cc "$create`: create --resident --platform windows/amd64, with no --size, asks for xl: unsatisfiable with exactly one reason, no_capacity, the project not being approved there, size xl, exit 0, and the document carries resident true (plants rs12-doc-no-resident, rs21-win-resident-not-xl)" {
     if (-not (Test-CcSuccess $win)) { return "The run was not a valid success: $(Format-CcRun $win)" }
     if ($wd['state'] -cne 'unsatisfiable') { return "The state is '$($wd['state'])', not unsatisfiable" }
-    if ($wd['size'] -cne 'xs') { return "size is '$($wd['size'])', not xs" }
+    if ($wd['size'] -cne 'xl') { return "size is '$($wd['size'])', not xl" }
     $codes = @($wd['reasons'] | ForEach-Object { [string]$_['code'] })
-    if (($codes -join ',') -cne 'unsupported_size') { return "The reasons' codes are '$($codes -join ',')', not unsupported_size" }
+    if (($codes -join ',') -cne 'no_capacity') { return "The reasons' codes are '$($codes -join ',')', not no_capacity" }
     $m = Get-RsMemberProblem -Doc $wd -Resident $true -What 'The document'
     if ($m) { return $m }
     $true
   }
-  Test-Cc "$state`: The stored record of that unsatisfiable resident lease carries resident true, and the state file validates (plants rs13-record-no-resident, rs21-win-resident-size-m)" {
+  Test-Cc "$state`: The stored record of that unsatisfiable resident lease carries resident true and size xl, and the state file validates (plants rs13-record-no-resident, rs21-win-resident-not-xl)" {
     if (-not $wd) { return 'There was no document, so there is no record to read' }
     $rec = Get-CcRecord $lab ([string]$wd['id'])
     if (-not $rec) { return 'The state file holds no record of the lease' }
-    if ($rec['size'] -cne 'xs') { return "The record's size is '$($rec['size'])', not xs" }
+    if ($rec['size'] -cne 'xl') { return "The record's size is '$($rec['size'])', not xl" }
     $m = Get-RsMemberProblem -Doc $rec -Resident $true -What 'The record'
     if ($m) { return $m }
     if (-not (Test-CcStateFile $lab)) { return 'The state file does not validate against its schema' }
     $true
+  }
+  foreach ($size in 'xs', 'm') {
+    $r = Invoke-CcLease -Lab $lab -Arguments @('create', '--project', 'rswin', '--platform', 'windows/amd64', '--resident', '--size', $size)
+    $d = ConvertFrom-CcJson $r.Stdout
+    Test-Cc "$create`: create --resident --size $size --platform windows/amd64 is unsatisfiable with exactly one reason, unsupported_size, its message naming xl and 2xl, byte for byte, exit 0, resident true (plants rs12-doc-no-resident, p16-xs-on-windows, ws1-win-column-keeps-l, ws7-win-message-linux-form)" {
+      if (-not (Test-CcSuccess $r)) { return "The run was not a valid success: $(Format-CcRun $r)" }
+      if ($d['state'] -cne 'unsatisfiable') { return "The state is '$($d['state'])', not unsatisfiable" }
+      if ($d['size'] -cne $size) { return "size is '$($d['size'])', not $size" }
+      $reasons = @($d['reasons'])
+      if ($reasons.Count -ne 1 -or $reasons[0]['code'] -cne 'unsupported_size') { return 'There is not exactly one reason, unsupported_size' }
+      $want = "Size '$size' is not supported on windows/amd64, where every host has at least 64 GiB of memory; it takes sizes xl and 2xl. Ask for one with --size xl, or a larger size."
+      if ($reasons[0]['message'] -cne $want) { return "The reason's message is not: $want" }
+      $m = Get-RsMemberProblem -Doc $d -Resident $true -What 'The document'
+      if ($m) { return $m }
+      $true
+    }
   }
 
   # ---- A plain lease and an old record, with no resident member (no CA needed) -----------------------------------------

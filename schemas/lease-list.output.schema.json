@@ -45,7 +45,7 @@
         },
         "sized_for": { "$ref": "#/$defs/sized_for" },
         "resident": {
-          "description": "On a lease created with create --resident, in every state, and on no other: always true, never false, and left out on every other lease (D138 R2; architect, 2026-12-05, for v1.2-T04, pin P6). A resident lease has no plan, so no sized_for, and its size is xs or m (D139 E2). Readers MUST NOT depend on where it stands among the members.",
+          "description": "On a lease created with create --resident, in every state, and on no other: always true, never false, and left out on every other lease (D138 R2; architect, 2026-12-05, for v1.2-T04, pin P6). A resident lease has no plan, so no sized_for, and its size is xs or m, or from v1.15 xl on windows/amd64 alone (D139 E2, D206 G4b). Readers MUST NOT depend on where it stands among the members.",
           "const": true
         },
         "gpu": {
@@ -60,7 +60,7 @@
         },
         {
           "if": { "required": ["resident"] },
-          "then": { "required": ["size"], "properties": { "size": { "enum": ["xs", "m"] }, "sized_for": false } }
+          "then": { "required": ["size"], "properties": { "size": { "enum": ["xs", "m", "xl"] }, "sized_for": false }, "if": { "properties": { "size": { "const": "xl" } } }, "then": { "properties": { "platform": { "const": "windows/amd64" } } } }
         },
         {
           "if": { "required": ["gpu"] },

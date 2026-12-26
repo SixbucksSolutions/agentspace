@@ -429,8 +429,8 @@ mod reasons {
     }
 
     #[test]
-    fn xs_on_windows_amd64_gives_unsupported_size_with_the_one_message() {
-        // D131: windows/amd64 takes no xs, and answers before it reads any file.
+    fn xs_on_windows_amd64_gives_unsupported_size_with_that_platforms_message() {
+        // D131, D206 G4b: windows/amd64 takes no xs, and answers before it reads any file.
         let (fx, detach) = world();
         let reasons = unsatisfiable(
             &fx,
@@ -444,7 +444,7 @@ mod reasons {
             reasons,
             [(
                 "unsupported_size".to_string(),
-                "Size 'xs' is not supported; v0 supports sizes s, m, l, xl and 2xl, and xs on linux/arm64 and linux/amd64.".to_string()
+                "Size 'xs' is not supported on windows/amd64, where every host has at least 64 GiB of memory; it takes sizes xl and 2xl. Ask for one with --size xl, or a larger size.".to_string()
             )]
         );
         assert_eq!(detach.count(), 0);

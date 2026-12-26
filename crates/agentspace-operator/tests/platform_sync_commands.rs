@@ -115,7 +115,7 @@ fn deploy_updates_the_stack_of_the_host_on_the_platform_it_is_given_and_records_
             WINDOWS_ID,
             "agentspace-windows-amd64-host-agentspace",
             "agentspace.windows-amd64",
-            "m8a.xlarge",
+            "m8a.4xlarge",
         ),
     ] {
         let rig = three_platforms();

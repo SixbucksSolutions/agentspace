@@ -166,7 +166,7 @@ fn volumes(list: &[Volume]) -> String {
 
 fn instance(id: &str, state: &str) -> String {
     format!(
-        "{{\"Reservations\":[{{\"Instances\":[{{\"InstanceId\":\"{id}\",\"State\":{{\"Name\":\"{state}\"}},\"Placement\":{{\"AvailabilityZone\":\"{ZONE}\"}},\"InstanceType\":\"g6.xlarge\"}}]}}]}}\n"
+        "{{\"Reservations\":[{{\"Instances\":[{{\"InstanceId\":\"{id}\",\"State\":{{\"Name\":\"{state}\"}},\"Placement\":{{\"AvailabilityZone\":\"{ZONE}\"}},\"InstanceType\":\"g6.4xlarge\"}}]}}]}}\n"
     )
 }
 
@@ -553,7 +553,7 @@ fn the_parameters_disk_does_not_take_are_refused() {
     for (parameter, rest) in [
         ("-All", ["-All"].as_slice()),
         ("-Alias", &["-Alias", "x"]),
-        ("-InstanceType", &["-InstanceType", "g6.xlarge"]),
+        ("-InstanceType", &["-InstanceType", "g6.4xlarge"]),
         ("-Unleased", &["-Unleased"]),
     ] {
         cli::assert_failure(

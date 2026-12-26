@@ -19,11 +19,15 @@ $script:GpStack = 'agentspace-windows-amd64-host-agentspace'
 $script:GpHostName = 'agentspace.windows-amd64'
 $script:GpArgs = @('provision', '-Host', 'agentspace', '-Platform', 'windows/amd64')
 $script:GpDeployArgs = @('deploy', '-Host', 'agentspace', '-Platform', 'windows/amd64')
-# windows/amd64's plain ladder, smallest first (it has no `xs`), and each GPU model's four types for `m` to `2xl`
-# (crates/agentspace-driver-ec2/src/sizes.rs; D206 G4). The one place these files restate them.
-$script:GpPlain = @('m8a.large', 'm8a.xlarge', 'm8a.2xlarge', 'm8a.4xlarge', 'm8a.8xlarge')
-$script:GpL4 = @('g6.xlarge', 'g6.2xlarge', 'g6.4xlarge', 'g6.8xlarge')
-$script:GpL40s = @('g6e.xlarge', 'g6e.2xlarge', 'g6e.4xlarge', 'g6e.8xlarge')
+# windows/amd64's sizes, smallest first, and the type each gives with no GPU and with each GPU model
+# (docs/driver.md, "Sizes and instance types"; D206 G4, G4b: every Windows host has at least 64 GiB of memory, so no
+# size under xl has a type). The one place these files restate them; a size added at the end is one more entry in each.
+$script:GpSizes = @('xl', '2xl')
+$script:GpPlain = @('m8a.4xlarge', 'm8a.8xlarge')
+$script:GpL4 = @('g6.4xlarge', 'g6.8xlarge')
+$script:GpL40s = @('g6e.4xlarge', 'g6e.8xlarge')
+# windows/amd64 types that the map held before D206 G4b and holds no more: a host of one meets no lease.
+$script:GpUnmapped = @('m8a.large', 'm8a.xlarge', 'm8a.2xlarge', 'g6.xlarge', 'g6.2xlarge', 'g6e.xlarge', 'g6e.2xlarge')
 $script:GpAll = @($script:GpPlain) + @($script:GpL4) + @($script:GpL40s)
 
 function New-GpId([string]$Prefix, [string]$Tail) { $Prefix + '-' + $Tail }
@@ -39,7 +43,7 @@ $script:GpZones = @('us-east-2a', 'us-east-2b', 'us-east-2c')
 # The host's record as text, its members in the order of the schema's table. -Region is written only when given,
 # as a record of a host outside us-east-2 has it.
 function New-GpRecord {
-  param([string]$State = 'ready', [string]$Type = 'm8a.xlarge', [string]$Region = '', [string]$Id = $script:HpHostId)
+  param([string]$State = 'ready', [string]$Type = 'm8a.4xlarge', [string]$Region = '', [string]$Id = $script:HpHostId)
   $t = '{"project":"agentspace","platform":"windows/amd64",'
   if ($Region) { $t += '"region":"' + $Region + '",' }
   $t += '"stack":"' + $script:GpStack + '","state":"' + $State + '"'
@@ -100,7 +104,7 @@ function New-GpCount([System.Collections.IDictionary]$Counts = @{}) {
 function New-GpRefusedDeploy { New-HpStep '' 'A made-up refusal of this deploy.' 255 }
 # The AWS answers for a host whose stack exists. The deploy is refused unless -Deploy gives another step.
 function Get-GpExisting {
-  param([string]$Type = 'm8a.xlarge', $Offerings = (New-GpOfferingsBut), $Where = (New-GpWhere 'us-east-2a'), $Deploy = (New-GpRefusedDeploy))
+  param([string]$Type = 'm8a.4xlarge', $Offerings = (New-GpOfferingsBut), $Where = (New-GpWhere 'us-east-2a'), $Deploy = (New-GpRefusedDeploy))
   @{
     'cloudformation describe-stacks' = @((New-HpStack $script:GpStack 'UPDATE_COMPLETE' $script:HpHostId $Type))
     'ec2 describe-instances' = @($Where)

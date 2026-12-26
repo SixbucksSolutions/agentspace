@@ -21,8 +21,9 @@ fn the_image_parameter_is_amazons_windows_server_2025_full_base() {
 }
 
 #[test]
-fn a_new_stacks_instance_type_is_m8a_xlarge() {
-    assert_eq!(platform().new_stack_instance_type(), Some("m8a.xlarge"));
+fn a_new_stacks_instance_type_is_m8a_4xlarge() {
+    // At least 64 GiB of memory (D206 G4b).
+    assert_eq!(platform().new_stack_instance_type(), Some("m8a.4xlarge"));
 }
 
 #[test]

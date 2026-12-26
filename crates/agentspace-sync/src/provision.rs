@@ -1280,8 +1280,9 @@ fn set_gpu_up(
     Ok(())
 }
 
-/// The GPU due on the host `key`, by its record's `instance_type` as the deploy left it, with the
-/// host's region; `None` for a type with none. **A type that is not recorded MUST NOT read as no GPU**
+/// The GPU due on the host `key`, by the family of its record's `instance_type` as the deploy left it
+/// and never by the size map (D206 G4b), with the host's region; `None` for a type with none. **A type
+/// that is not recorded MUST NOT read as no GPU**
 /// on a platform that has a GPU setup: a deploy that succeeded leaves one, so none there is a failure.
 /// On a platform with no GPU setup, both Linux ones, nothing fails here.
 fn gpu_due(
@@ -1298,7 +1299,7 @@ fn gpu_due(
     };
     let record = agentspace_hosts::host_for_keyed(&hosts, key);
     match record.and_then(|r| r.instance_type.as_deref().map(|t| (r, t))) {
-        Some((record, instance_type)) => Ok(agentspace_driver_ec2::gpu_of_type(
+        Some((record, instance_type)) => Ok(agentspace_driver_ec2::gpu_of_family_on(
             &key.platform,
             instance_type,
         )
@@ -1311,7 +1312,7 @@ fn gpu_due(
 }
 
 /// The quick start's check of the GPU's driver ([`gpu::check_driver`]; D206 N3), on a host whose type,
-/// in the `record` its choice was made from, has a GPU. A host with none is asked nothing.
+/// in the `record` its choice was made from, is of a GPU's family. A host with none is asked nothing.
 fn check_gpu_driver(
     record: &Host,
     key: &HostKey,
@@ -1319,7 +1320,7 @@ fn check_gpu_driver(
     reach: &GpuReach<'_>,
 ) -> Result<(), Failure> {
     let instance_type = record.instance_type.as_deref().unwrap_or_default();
-    match agentspace_driver_ec2::gpu_of_type(&key.platform, instance_type) {
+    match agentspace_driver_ec2::gpu_of_family_on(&key.platform, instance_type) {
         None => Ok(()),
         Some(gpu) => reach.on(key, id, record.region(), gpu, gpu::check_driver),
     }

@@ -45,7 +45,7 @@ function Get-Selected([string]$Name) { $Name -like $Case }
 # The Windows host's record, `ready` unless given, of the type given, with no fingerprint, so that its first run is a
 # full one.
 function Initialize-GsHome {
-  param($H, $S, [string]$Type = 'g6.2xlarge', [string]$State = 'ready')
+  param($H, $S, [string]$Type = 'g6.4xlarge', [string]$State = 'ready')
   $record = '{"project":"agentspace","platform":"windows/amd64","stack":"' + $stack + '","state":"' + $State + '","instance_id":"' + $hostId + '"' + $(if ($State -ceq 'ready') { ',"instance_type":"' + $Type + '"' }) + ',"last_attempt_at":"' + $oldTime + '"}'
   Initialize-HpHome -H $H -HostsText (Get-HpHostsText -BoxId $script:HpBoxId -Records @($record))
   New-HpClaudeMd $H
@@ -55,7 +55,7 @@ function Initialize-GsHome {
 function New-GsDescribe {
   New-HpStep (ConvertTo-Json -Compress -Depth 8 -InputObject @{ Reservations = @(@{ Instances = @(@{ State = @{ Name = 'running' }; LaunchTime = '2020-01-01T00:00:00+00:00'; Placement = @{ AvailabilityZone = $zone } }) }) })
 }
-function Set-GsScenario($H, $S, [string]$Type = 'g6.2xlarge', [hashtable]$Gpu = @{}) {
+function Set-GsScenario($H, $S, [string]$Type = 'g6.4xlarge', [hashtable]$Gpu = @{}) {
   $aws = @{
     'cloudformation describe-stacks' = @((New-HpStack $stack 'UPDATE_COMPLETE' $hostId $Type))
     'cloudformation deploy'          = @((New-HpStep "deploy-out`n"))
@@ -150,7 +150,7 @@ function Get-GsFrom($Calls) {
 
 # ---- All three parts there --------------------------------------------------------------------------------------------
 if (Get-Selected 'all-there') {
-  $name = "${gs}: a full run of a g6.2xlarge Windows host whose three parts work checks each once, installs and restarts nothing, logs gpu begun gpu=l4 and gpu done between bootstrap done and the resync, and records the host ready (plant gs11-no-gpu-step)"
+  $name = "${gs}: a full run of a g6.4xlarge Windows host whose three parts work checks each once, installs and restarts nothing, logs gpu begun gpu=l4 and gpu done between bootstrap done and the resync, and records the host ready (plant gs11-no-gpu-step)"
   Invoke-HpInHome -Name $name -Body {
     param($h, $s)
     Initialize-GsHome $h $s
@@ -167,7 +167,7 @@ if (Get-Selected 'all-there') {
     Add-GsRestProblem $p $log.Lines 'gpu' 'begun' ' gpu=l4'
     if (@(@(Get-GsFrom $calls) | Where-Object { $_['kind'] -ne 'aws' }).Count -eq 0) { $p.Add("No ssh or scp followed the GPU setup, so the resync did not come after it. Found: $(Format-GsCalls (Get-GsFrom $calls))") }
     $rec = Get-GsRecord $h
-    if ($null -eq $rec -or $rec['state'] -cne 'ready' -or $rec['instance_type'] -cne 'g6.2xlarge') { $p.Add("The host is not recorded ready at g6.2xlarge. Found: $(Format-GsRecord $rec)") }
+    if ($null -eq $rec -or $rec['state'] -cne 'ready' -or $rec['instance_type'] -cne 'g6.4xlarge') { $p.Add("The host is not recorded ready at g6.4xlarge. Found: $(Format-GsRecord $rec)") }
     Add-GsNoNoteProblem $p $h
     Write-HpProblems $name $p
   }
@@ -290,7 +290,7 @@ if (Get-Selected 'refused') {
 # that expires last and copies its alias file (docs/state.md, "A project's stable alias"), and a seeded lease has none,
 # so the run would log `place alias failed`.
 function New-GsLease([string]$Id, [string]$State, [string]$Gpu) {
-  $r = [ordered]@{ id = $Id; project = 'agentspace'; state = $State; platform = 'windows/amd64'; profile = 'agent-windows'; size = 'm'; ttl_seconds = 3600; created_at = '2026-12-25T00:00:00Z' }
+  $r = [ordered]@{ id = $Id; project = 'agentspace'; state = $State; platform = 'windows/amd64'; profile = 'agent-windows'; size = 'xl'; ttl_seconds = 3600; created_at = '2026-12-25T00:00:00Z' }
   if ($Gpu) { $r['gpu'] = $Gpu }
   if ($State -ceq 'ready') { $r['expires_at'] = [DateTime]::UtcNow.AddMinutes(30).ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", [Globalization.CultureInfo]::InvariantCulture); $r['ssh'] = [ordered]@{ host_alias = "agentspace-agentspace-$($Id.Substring(0, 8))"; user = 'agent' } }
   $r['driver'] = 'ec2'
@@ -351,8 +351,8 @@ if (Get-Selected 'unheld-fails') {
   Invoke-HpInHome -Name $name -Body {
     param($h, $s)
     Initialize-GsHome $h $s
-    # The waiting GPU lease, an `m`, makes the run ask for a g6.xlarge.
-    Set-GsScenario $h $s -Type 'g6.xlarge' -Gpu @{ 'desktop check' = @("agentspace-result 1 The desktop script broke.`r`n") }
+    # The waiting GPU lease, an `xl`, makes the run ask for a g6.4xlarge.
+    Set-GsScenario $h $s -Type 'g6.4xlarge' -Gpu @{ 'desktop check' = @("agentspace-result 1 The desktop script broke.`r`n") }
     Set-HpLeases $h @((New-GsLease $idWaits 'pending' 'l4'), (New-GsLease $idPlain 'pending' ''))
     $r = Invoke-GsProvision $h $s
     $p = New-HpProblems
@@ -371,8 +371,8 @@ if (Get-Selected 'no-gpu') {
   $name = "${gs}: a full run of a Windows host with no GPU makes no call of the GPU setup and logs no gpu line (plant gs12-gpu-on-every-host)"
   Invoke-HpInHome -Name $name -Body {
     param($h, $s)
-    Initialize-GsHome $h $s -Type 'm8a.xlarge'
-    Set-GsScenario $h $s -Type 'm8a.xlarge'
+    Initialize-GsHome $h $s -Type 'm8a.4xlarge'
+    Set-GsScenario $h $s -Type 'm8a.4xlarge'
     $r = Invoke-GsProvision $h $s
     $calls = @(Get-HpCalls $s)
     $p = New-HpProblems
@@ -380,6 +380,28 @@ if (Get-Selected 'no-gpu') {
     if (@(Get-GsSends $calls).Count -ne 0 -or @(Get-HpGpuAsked $s).Count -ne 0) { $p.Add("A command of the GPU setup was sent. Found: $(Format-GsText (@(Get-HpGpuAsked $s) -join ','))") }
     $shape = $fullShape.Replace(',gpu begun,gpu done', '')
     Add-GsShapeProblem $p (Get-GsLog $h).Lines $shape
+    Write-HpProblems $name $p
+  }
+}
+
+# ---- A GPU type the size map holds no more ----------------------------------------------------------------------------
+# D206 G4b, and the story's W16: the GPU setup goes by the type's family, `g6` or `g6e`, and never by the size map,
+# which says only what a host may meet. So a host of a smaller GPU type is still set up and still checked.
+if (Get-Selected 'unmapped-type') {
+  $name = "${gs}: a full run of a g6.xlarge Windows host, a type the size map holds no more, still checks the three parts of its GPU setup, logs gpu begun gpu=l4 and gpu done, and records the host ready (plant wt5-gpu-setup-by-map)"
+  Invoke-HpInHome -Name $name -Body {
+    param($h, $s)
+    Initialize-GsHome $h $s -Type 'g6.xlarge'
+    Set-GsScenario $h $s -Type 'g6.xlarge'
+    $r = Invoke-GsProvision $h $s
+    $p = New-HpProblems
+    Add-HpRunProblems $p $r 0
+    Add-GsAskedProblem $p $s 'driver check,desktop check,viewer check'
+    $log = Get-GsLog $h
+    Add-GsShapeProblem $p $log.Lines $fullShape
+    Add-GsRestProblem $p $log.Lines 'gpu' 'begun' ' gpu=l4'
+    $rec = Get-GsRecord $h
+    if ($null -eq $rec -or $rec['state'] -cne 'ready' -or $rec['instance_type'] -cne 'g6.xlarge') { $p.Add("The host is not recorded ready at g6.xlarge. Found: $(Format-GsRecord $rec)") }
     Write-HpProblems $name $p
   }
 }

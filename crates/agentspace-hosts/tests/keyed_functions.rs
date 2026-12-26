@@ -300,12 +300,12 @@ fn set_instance_keyed_sets_the_id_and_type_of_that_platforms_record_alone() {
         t.path(),
         &win_key(),
         Some("i-0aaaaaaaaaaaaaaaa"),
-        Some("m8a.xlarge"),
+        Some("m8a.4xlarge"),
     )
     .unwrap();
     let expected = TWO_HOSTS.replace(
         "\"state\":\"creating\",\"last_attempt_at\"",
-        "\"state\":\"creating\",\"instance_id\":\"i-0aaaaaaaaaaaaaaaa\",\"instance_type\":\"m8a.xlarge\",\"last_attempt_at\"",
+        "\"state\":\"creating\",\"instance_id\":\"i-0aaaaaaaaaaaaaaaa\",\"instance_type\":\"m8a.4xlarge\",\"last_attempt_at\"",
     );
     assert_ne!(expected, TWO_HOSTS);
     assert_eq!(text_of(&t), expected);
@@ -326,10 +326,10 @@ fn set_instance_keyed_on_the_arm64_key_leaves_the_windows_record_as_it_was() {
 #[test]
 fn set_instance_type_keyed_sets_that_platforms_type_alone() {
     let t = put_two();
-    agentspace_hosts::set_instance_type_keyed(t.path(), &win_key(), Some("m8a.2xlarge")).unwrap();
+    agentspace_hosts::set_instance_type_keyed(t.path(), &win_key(), Some("m8a.8xlarge")).unwrap();
     let expected = TWO_HOSTS.replace(
         "\"state\":\"creating\",\"last_attempt_at\"",
-        "\"state\":\"creating\",\"instance_type\":\"m8a.2xlarge\",\"last_attempt_at\"",
+        "\"state\":\"creating\",\"instance_type\":\"m8a.8xlarge\",\"last_attempt_at\"",
     );
     assert_ne!(expected, TWO_HOSTS);
     assert_eq!(text_of(&t), expected);
