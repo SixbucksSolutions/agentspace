@@ -7660,8 +7660,9 @@ EC2 console. Until then an instance showed the name its stack gave it, `agentspa
   twice.
 - **By the lease CLI, for a `create` whose lease is `ready`** ([lease-api.md,
   `create`](lease-api.md#agentspace-lease-create)), once the lease is recorded, its project's stable alias is kept and
-  the lease state lock is let go. **That call MUST be ended after 10 seconds**, with its process tree. The
-  operator's own calls have no such bound, as none of its AWS calls has.
+  the lease state lock is let go. **That call MUST be ended after 10 seconds**, with its process tree.
+  **agentspace sets no limit on the operator's own call**, as on none of its AWS calls: it ends when the AWS CLI does,
+  whose own timeouts are its defaults.
 - **Nothing else makes it:** no `renew`, `touch`, `get` or `release`, no `create` that is `pending` or
   `unsatisfiable`, and no start, stop or restart of a host.
 

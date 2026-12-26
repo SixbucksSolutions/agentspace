@@ -6793,8 +6793,8 @@ cases alone see among them. A plant's verdict is read with
   under `nt8` and `nt14`. Under `nt7` the lease CLI's stand-in takes the call for a mistake, so each home's
   `Remove-ConformanceHome` result fails too.
 - **What no case shows:** that AWS sets the tags, what the console then shows, and how long the call takes. Every AWS
-  CLI here is a stand-in, so they are a live check's. The operator's own call has no bound of its own, and no case
-  has one that hangs.
+  CLI here is a stand-in, so they are a live check's. agentspace sets no limit on the operator's own call, and no
+  case has one that hangs.
 - **`HN15` and `HN17` depend on time:** the stand-in's child MUST be up within the call's 10 seconds. A `FAIL` of either
   on a loaded laptop, such as `HN15`'s "The stand-in never started its child process", is no verdict by itself, and MUST
   be run again under a new name.
