@@ -7154,8 +7154,8 @@ in order and a command stopped after each step; and `box/windows/tests/test-agen
 host's script against stand-ins for the Storage cmdlets. **What a real disk alone shows** is the live
 check of D207 L5: the raw read, the serial number's form and the cmdlets themselves. For a Linux host
 (#0567) the same conformance file and tests, and `box/tests/test_agentspace_disk.py`, for the host's
-program. **Nothing of the Linux part has been tried on a real host** ([disk on a Linux
-host](#disk-on-a-linux-host) says what that leaves).
+program. What of the Linux part has been tried on a real host, and what has not, is under [disk on a Linux
+host](#disk-on-a-linux-host).
 
 ### desktop
 
@@ -12529,23 +12529,27 @@ It exits 0 when it is done, 1 when it is not and 2 for a usage error. Done is on
 done is stderr, one line but for the list of a disk's work and for a second failure that follows a
 first. A control character in a path or a name is printed as `?`.
 
-**What was tried, and on what.** The program was run as an ordinary user over a throwaway folder, with the
-real `mkfs.ext4`, `blkid`, `e2fsck`, `resize2fs` and git on ordinary files, and with stand-ins for `mount`,
-`umount` and `chattr`. **An earlier copy of it was also run as root**, on `linux/arm64`, over loop devices on
-files of the run's own that held noise where a new volume does (2026-12-26, 41 checks): there the mount, the
-remount, the unmount and `chattr +i` were the kernel's own, `resize2fs` grew a disk in use, git ran as
-`ubuntu`, and a format was killed part way. The program has changed since, and that run was not made again.
-**No real EBS volume has been used.** Not seen yet, and each MUST be seen on a throwaway host before a
-project's host is given a disk:
-- **What a new volume reads as on a Linux host.** D206's rule for a new disk was measured on Windows
-  alone. The first and last blocks of a new, encrypted, never written volume MUST be read on a Linux host
-  before the rule is trusted there. A volume that reads otherwise is refused, never formatted, so `-Add`
-  would fail and nothing would be lost.
-- **The serial number under `/sys/block/<name>/device/serial`**, on each platform.
+**What was tried, and on what** (2026-12-26):
+- **As an ordinary user, over a throwaway folder**, with the real `mkfs.ext4`, `blkid`, `e2fsck`, `resize2fs`
+  and git on ordinary files, and with stand-ins for `mount`, `umount` and `chattr`.
+- **As root, on `linux/arm64`, over loop devices** on files of the run's own that held noise where a new
+  volume does (45 checks): the mount, the remount, the unmount and `chattr +i` were the kernel's own,
+  `resize2fs` grew a disk in use, git ran as `ubuntu`, a disk that another mount namespace held was refused,
+  and a format was killed part way.
+- **What a new volume reads as, on one host of each Linux platform**: one new, encrypted 32 GiB `gp3` volume
+  each, never written, read as attached, after a restart and after a stop and a start. D206's rule for a new
+  disk held in all six reads, and a volume's first 32 MiB and last 2 MiB were the same bytes in each. The
+  most of one byte value in a block was 39, and the longest run of bytes under 0x80 was 28. The reads were a
+  script's of its own, not this program's. They show too that AWS takes `/dev/sdf` on both platforms, that
+  the serial number under `/sys/block/<name>/device/serial` is the volume's ID without its hyphen, and that
+  `sudo -n` works over ssh.
+
+**The program itself has not run on a real EBS volume.** Not seen yet, and each MUST be seen on a throwaway
+host of each Linux platform before a project's host is given a disk:
+- **A disk added, grown in use and removed** by `agentspace-operator disk`, and how long a format takes.
 - **The service at a real boot**, a boot with a disk missing included, and that ssh does not wait for it.
-- **`sudo -n` over the operator's ssh.**
-- **Whether AWS takes `/dev/sdf` to `/dev/sdi` on the host's image**, and how long a format of a volume takes.
-- **Any of it on `linux/amd64`.**
+
+**Never tried:** `/dev/sdg` to `/dev/sdi`, a volume of more than 32 GiB read as new, and a real loss of power.
 
 **It finds the disk by its serial number alone**, which is the volume's ID without its hyphen. It MUST
 NOT find a disk by its name, size or place. `set-up`, and `release` without `--discard-work`, look every 2

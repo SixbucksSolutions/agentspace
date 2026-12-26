@@ -6706,9 +6706,9 @@ crate's own tests alone**: a wait's line that says the same command goes on when
 `linux/arm64`, in a scratch driver that stands in for the harness's functions, with `SystemRoot` set to the throwaway
 folder. DK2 to DK5 and DK8 to DK10 sign for the host, which only Windows can do, and were not run.
 
-**What no case shows:** a real volume and what an unwritten one reads as on Linux; the real `mount`, `umount`,
-`chattr` and online resize, and the program run as root, so its `git` run as `ubuntu`, which one run by hand of an
-earlier copy showed over loop devices ([operator.md, disk on a Linux host](operator.md#disk-on-a-linux-host)); a boot
+**What no case shows:** a real volume, though what an unwritten one reads as was measured by hand on both Linux platforms;
+the real `mount`, `umount`, `chattr` and online resize, and the program run as root, so its `git` run as `ubuntu`,
+which a run by hand showed over loop devices ([operator.md, disk on a Linux host](operator.md#disk-on-a-linux-host)); a boot
 of a real host; the look's 10-minute limit, a file system program's limit and the 120-second wait for the lock; a host with no `/usr/bin/git`;
 that no other file system under a disk is entered; and, on the laptop's side, every case of the `signed` module and
 every Windows file above, which are the turn's Windows runner's. The real ones are D207 L5's live check.
