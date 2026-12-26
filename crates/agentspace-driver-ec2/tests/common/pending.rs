@@ -590,6 +590,8 @@ pub struct L {
     pub platform: String,
     /// The profile it was placed with: `agent-linux`, or `agent-windows` on `windows/amd64`.
     pub profile: String,
+    /// The GPU model it asked for, none unless a test says otherwise (D206 G2).
+    pub gpu: Option<String>,
 }
 
 /// The message of D66's `no_capacity` for a project and a size, byte for byte as lease-api.md and
@@ -613,7 +615,13 @@ impl L {
             expires: None,
             platform: "linux/arm64".to_string(),
             profile: "agent-linux".to_string(),
+            gpu: None,
         }
+    }
+    /// The GPU model asked for.
+    pub fn gpu(mut self, model: &str) -> L {
+        self.gpu = Some(model.to_string());
+        self
     }
     /// On this platform, with its default profile, as the lease CLI records it (D93).
     pub fn on(mut self, platform: &str) -> L {
@@ -666,13 +674,17 @@ impl L {
     }
     pub fn json(&self) -> String {
         let mut out = format!(
-            "{{\"id\":\"{}\",\"project\":\"{}\",\"state\":\"{}\",\"platform\":\"{}\",\"profile\":\"{}\",\"size\":\"{}\",\"ttl_seconds\":{},\"created_at\":\"{}\"",
+            "{{\"id\":\"{}\",\"project\":\"{}\",\"state\":\"{}\",\"platform\":\"{}\",\"profile\":\"{}\",\"size\":\"{}\"{},\"ttl_seconds\":{},\"created_at\":\"{}\"",
             self.id,
             self.project,
             self.state,
             self.platform,
             self.profile,
             self.size,
+            self.gpu
+                .as_ref()
+                .map(|g| format!(",\"gpu\":\"{g}\""))
+                .unwrap_or_default(),
             self.ttl,
             iso(self.created_at)
         );

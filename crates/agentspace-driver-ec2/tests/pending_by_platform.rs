@@ -177,6 +177,21 @@ fn a_windows_lease_is_placed_with_agent_as_its_user_and_not_ubuntu() {
 }
 
 #[test]
+fn a_placed_gpu_lease_keeps_the_gpu_it_asked_for() {
+    // state.md, What a GPU lease adds: a run keeps `gpu` exactly as it read it, and adds none to a record
+    // without it (D206 G2). It shows nothing about the host's GPU.
+    let fx = world();
+    let g = L::pending(A, PROJECT).on(WIN).gpu("l4");
+    let plain = L::pending(B, PROJECT).on(WIN);
+    fx.write_leases(&[g.clone(), plain.clone()]);
+    assert_eq!(call(&fx, WIN), (2, Vec::new()));
+    assert_eq!(fx.lease_value(A)["gpu"], "l4");
+    assert!(fx.lease_value(B).get("gpu").is_none());
+    assert_placed(&fx, &g);
+    assert_placed(&fx, &plain);
+}
+
+#[test]
 fn place_pending_with_no_platform_means_linux_arm64() {
     // driver.md: a call that names no platform is the `linux/arm64` host's, and keeps its
     // signature (D101).

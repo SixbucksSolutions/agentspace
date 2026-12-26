@@ -2332,7 +2332,8 @@ busiest turn, as in v1 ([Plan](#plan)). `--turn` needs a plan, from `--plan` or 
 - **A plan asks for no GPU, and a resident lease has none**, so `--gpu` MUST NOT be given with `--plan`,
   `--board`, `--epic` or `--resident` ([Command lines](#command-lines)).
 - **Which machine has which GPU is the driver's alone**, as for a size
-  ([docs/driver.md, What it supports](driver.md#what-it-supports)).
+  ([docs/driver.md, What it supports](driver.md#what-it-supports)). **Until E1.15-T01-S02 (#0545) the
+  EC2 driver gives none**, as that section says.
 
 ### TTL
 
@@ -2682,7 +2683,7 @@ names or else the busiest, no size holds is never given the largest size a plan 
 | `--size <size>` | [Size](#size) | `m`, without a plan, or `xs` with `--resident` | `s`, `m`, `l` and `xl` are supported in v3, as from v0.09 (#0049), `2xl` from v1.13 (#0518; D193), and `xs` on `linux/arm64` and `linux/amd64`, from v1.0 (#0053; D131). Not with `--plan`, `--board` or `--epic`; with `--resident`, only `xs` or `m` (architect, 2026-12-05, for v1.2-T04, pins P3 and P4). |
 | `--gpu <model>` | [GPU](#gpu) | None | `l4` or `l40s`, met on `windows/amd64` at `m`, `l`, `xl` and `2xl`. Not with `--plan`, `--board`, `--epic` or `--resident`. From v1.15 (#0544; D206 G1). |
 | `--ttl <duration>` | [TTL](#ttl) | `8h`, or with a plan the TTL its turn gives, or `24h` with `--resident` ([TTL](#ttl)) | From 1 minute to 24 hours. |
-| `--resident` | A switch; takes no value | Not resident | Makes a resident lease: `"resident": true`, size `xs` or `m`, `xs` by default, and a TTL of 24 hours by default. Not with `--plan`, `--board` or `--epic`, nor with a `--size` other than `xs` or `m`. From v1.2 (#0331; D138 R1 to R3, D139 E2; architect, 2026-12-05, for v1.2-T04, pins P1 to P5). |
+| `--resident` | A switch; takes no value | Not resident | Makes a resident lease: `"resident": true`, size `xs` or `m`, `xs` by default, and a TTL of 24 hours by default. Not with `--plan`, `--board`, `--epic` or, from v1.15, `--gpu`, nor with a `--size` other than `xs` or `m`. From v1.2 (#0331; D138 R1 to R3, D139 E2; architect, 2026-12-05, for v1.2-T04, pins P1 to P5). |
 | `--wait` | A switch; takes no value | No wait | While the lease is `pending`, poll it as `get` does, up to 30 minutes, then print it as it stands. From v1.05 (#0434; D153 F2, D156 T5). |
 | `-h`, `--help` | | | Print the help below and exit 0. |
 
@@ -2735,7 +2736,8 @@ proof of life for an hour ([A host's life follows its leases](#a-hosts-life-foll
 - **Its size is `xs` by default, and MAY be `m`**, given with `--size` in any of a size's accepted
   spellings. **`--resident` with any other `--size`**, a value that is no size included, **or with
   `--plan`, `--board` or `--epic`, is a `usage` error with `field` `resident`**, in either order,
-  since a resident lease has no plan ([Command lines](#command-lines)).
+  since a resident lease has no plan ([Command lines](#command-lines)). From v1.15 so is `--resident` with
+  `--gpu`, since a resident lease has no GPU (D206 G1).
 - **Its TTL is 24 hours by default**, the range's top (D24), and `--ttl` applies within the range
   as for any lease ([TTL](#ttl)).
 - **`--platform`, `--profile` and `--ttl` apply as they do without it.** It is placed exactly as a
@@ -4226,7 +4228,8 @@ draft 2020-12, one file per document (D20).** The names follow `<document>.<dire
   - **They show what v3 keeps of v2** ([Versioning](#versioning)): every document that a command
     line without `--resident` prints, error documents included, when no lease it shows is resident,
     MUST validate against its v2 schema as well as its v3 one, and v3's conformance MUST check it
-    (D138 R3, ruled for #0352).
+    (D138 R3, ruled for #0352). From v1.15 the same holds of a command line with neither `--resident` nor
+    `--gpu` that shows no GPU lease (D206 G2).
   - **They also show where v3 parts from v2:** v3's conformance MUST show that a resident lease's
     document, alone and in a list, and an error naming `resident` validate against v3's schemas
     and fail v2's, so a validator that accepted everything could not pass the check above.
@@ -4331,7 +4334,9 @@ v2 is listed in [Changes in v0.12, within v2](#changes-in-v012-within-v2) and
   and a new `field` value each make a new version, holds with no exception, and v0.11 made v2 for a
   new `field` value alone (D87).
 
-**What v3 keeps of v2** (D138 R3, ruled for #0352):
+**What v3 keeps of v2** (D138 R3, ruled for #0352). From v1.15, "without `--resident`" below means with
+neither `--resident` nor `--gpu`, and a GPU lease's document differs from v2's as a resident one's does
+(D206 G2):
 - **A command line without `--resident`, in any case and in either form, MUST print the JSON
   document v2 printed for it as v1.0 left it, and MUST fail with the errors v2 failed with:** the
   same members, meaning the same, and the same exit code, error code and `field`, its values

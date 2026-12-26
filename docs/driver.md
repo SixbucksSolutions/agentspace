@@ -339,7 +339,7 @@ under.
 
 | Operation | Called by | Asked of the driver for | Called only when |
 |---|---|---|---|
-| [Place a lease](#place-a-lease) | `create` | A lease ID, project, platform, profile, size and TTL | The CLI has chosen an ID whose alias no kept lease uses |
+| [Place a lease](#place-a-lease) | `create` | A lease ID, project, platform, profile, size, TTL and, from v1.15, GPU | The CLI has chosen an ID whose alias no kept lease uses |
 | [Renew a lease](#renew-a-lease) | `renew` | A lease's new certificate | The lease is `ready` |
 | [Release a lease](#release-a-lease) | `release`, and `create` when it fails after a `ready` place | In two steps: a check that the alias's place holds no other lease's file, then the lease's connections on the caller's machine ended and its local credential and alias gone | The lease's stored state is `ready` or `released`, or `pending` with a `driver`, or it has just been placed |
 | [Check the project](#check_project) | `create` | Whether agentspace knows the project | Before the sign-in is checked and the lease records are read; from v1.13 |
@@ -1222,6 +1222,9 @@ once, in lease-api.md's order: the platform, then the profile, then the size**
     `linux/arm64` with size `s` lists `unsupported_platform` then `unsupported_size`.
   - **A request that asks for no GPU MUST get the reasons and the messages it got before v1.15**, to the
     byte.
+  - **Until E1.15-T01-S02 (#0545), the EC2 driver gives no GPU:** it places a GPU lease that these rules
+    let through as a plain `windows/amd64` lease of its size, on a host with no GPU. So a build without
+    that story MUST NOT be installed for GPU leases.
 
 **The login user is the platform's** (D95; architect, 2026-11-26, for v0.12-T01, pin P19): the
 driver writes `ubuntu` on both Linux platforms, as before v0.12, and `agent`, the Windows host's one

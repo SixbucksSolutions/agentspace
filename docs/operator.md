@@ -1302,9 +1302,9 @@ one as not valid ([state.md, What a GPU lease adds](state.md#what-a-gpu-lease-ad
   [keeper.md, Stopping and starting the keeper](keeper.md#stopping-and-starting-the-keeper).
 - **A build older than v1.15 MUST NOT be installed while any record in the file holds `gpu`**, in any
   state, `released` and `expired` included, since no command forgets a lease.
-- **A person who must go back to such a build first removes every `gpu` member from the file by hand**,
-  with every GPU lease released and no agentspace program running. A record without it is a record such
-  a build could have written.
+- **A person who goes back to such a build MUST first release every GPU lease, then stop every agentspace
+  program, and then remove every `gpu` member from the file by hand**, before that build is installed. A
+  record without it is a record such a build could have written.
 
 ### How each program finds the others
 
