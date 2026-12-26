@@ -10503,8 +10503,11 @@ Any other arguments are one line on stderr and exit 2, with nothing done.
   or any GPU when none was asked, and that same GPU's license reads `Licensed`, with its case, so
   `Unlicensed`, an empty license and one not given all fail. An L40S MUST NOT pass for an L4. The answer's
   DOCTYPE MUST NOT be fetched. The line then reads, for example, `GPU check: passed; NVIDIA L4, driver
-  621.40, licensed as NVIDIA RTX Virtual Workstation`. **The licensed product is named in the answer and is
-  not judged**: any product passes whose license reads as licensed.
+  621.40, licensed as NVIDIA RTX Virtual Workstation`.
+- **The licensed product MUST be `NVIDIA RTX Virtual Workstation`, whole and with its case** (N4), the one
+  the driver was chosen for. A GPU licensed as any other product, or as none, does not work: `-Check` exits
+  10, and `-Install` waits for it as it waits for a license that is not ready. Of two GPUs of the asked
+  model, one that passes is enough.
 - **A driver at another version than the pin passes**, since it works, and `-Install` leaves it. The
   line then names both: `driver 610.00 (the pin is 621.40)`.
 - **A host with no NVIDIA device is skipped in one line** (N5), with exit 0 from both forms. **With
@@ -10515,7 +10518,9 @@ Any other arguments are one line on stderr and exit 2, with nothing done.
 - **Each failure has its own words**: a restart is still needed; the driver is not installed; `nvidia-smi`
   could not be run, with Windows' reason, for a damaged file; `nvidia-smi` exited with a number, gave no
   answer in 30 seconds, or gave one that could not be read; it lists no GPU, or another model than the
-  asked one, which the line names; or the license reads as something else, which the line gives.
+  asked one, which the line names; the license reads as something else, which the line gives; or the GPU
+  is licensed as another product, which the line names, or `as nothing` when none is given: `GPU check:
+  failed; the NVIDIA L4 is licensed as NVIDIA Virtual Applications, not NVIDIA RTX Virtual Workstation`.
 - **A damaged program raises no dialog that waits for a click**: before it starts any program, the script
   adds `0x8001` to its own error mode, which `nvidia-smi` and `tar` inherit. The setup is started through
   the shell and may not inherit it.
@@ -10560,11 +10565,12 @@ that works are answered as ever, and an install that has to download is exit 1.
    of 3010 writes that file, the time as Unix seconds and LF. One from before this boot is removed and
    counts for nothing.
 3. **The check is made, and a pass is exit 0 with `nothing was changed` and no download.** When the GPU
-   is listed and only its license is not ready, it is asked again first, every 3 seconds, until 60 seconds
-   have gone by and at least twice. The last ask can start just after that and take its own limit, so the
-   wait is at most about 100 seconds. **When `nvidia-smi` lists another model than the asked one, with a
-   license that reads as licensed, and the driver is already the pinned version, it is exit 1 here with no
-   download**, since the same driver again changes nothing. With another version of the driver it goes on.
+   is listed and only its license is not ready, or is another product's, it is asked again first, every 3
+   seconds, until 60 seconds have gone by and at least twice. The last ask can start just after that and
+   take its own limit, so the wait is at most about 100 seconds. **When `nvidia-smi` lists another model
+   than the asked one, licensed as the workstation, and the driver is already the pinned version, it is
+   exit 1 here with no download**, since the same driver again changes nothing. With another version of the
+   driver, or another license, it goes on.
 4. **The room is checked before any download: 8 GiB free on `C:`**, or exit 1 with the GB it has and
    the GB it needs. The package is 0.8 GB, unpacks to 2.9 GB, and the driver takes about 3 GB.
 5. **The package is downloaded** into `C:\ProgramData\agentspace\gpu-work`, in at most 3 tries, with the
@@ -10587,10 +10593,15 @@ that works are answered as ever, and an install that has to download is exit 1.
 the same warning when it cannot; the next `-Install` tries again. The script removes nothing outside
 `C:\ProgramData\agentspace`.
 
-**Seen on a real host**, a `g6.xlarge` with Windows Server 2025, 2026-12-25: `tar` unpacked the package
-in full, and its `setup.exe`, run as SYSTEM with those three arguments, exited 0 in 59 seconds, after
-which `nvidia-smi` listed the L4 as licensed with no restart. Those were run by hand; the script itself
-has run only behind its seam.
+**Seen on a real host**, a `g6.xlarge` with Windows Server 2025, 2026-12-25:
+- **The script as first committed, run as SYSTEM on a host whose driver had been removed**, downloaded in
+  14 seconds and unpacked in 38, and the setup exited 0 after 67: 125 seconds in all, and no restart asked
+  for.
+- **The license read `NVIDIA Virtual Applications` first**, and `NVIDIA RTX Virtual Workstation` seconds
+  later.
+- **`-Check` took** about 2 seconds with the GPU busy, 13 when asked 28 seconds after a boot, 7 at 39
+  seconds, and 1 when warm.
+- **A setup that asks for a restart (3010) has not been seen on a real host.**
 
 ### The board's wrapper
 

@@ -91,11 +91,15 @@ $vws = 'NVIDIA RTX Virtual Workstation'
 $worksText = 'NVIDIA L4, driver 621.40, licensed as ' + $vws
 $tarExe = Join-Path $env:SystemRoot 'System32\tar.exe'
 
-# One GPU of an answer. $License $null leaves the license's element out.
+# The product that an L4's license read for some seconds right after the driver's install.
+$apps = 'NVIDIA Virtual Applications'
+
+# One GPU of an answer. $License or $Product $null leaves its element out.
 function Get-WtGpuXml {
-  param([string]$Name = 'NVIDIA L4', [AllowNull()]$License = 'Licensed (Expiry: N/A)', [string]$Product = $vws)
+  param([string]$Name = 'NVIDIA L4', [AllowNull()]$License = 'Licensed (Expiry: N/A)', [AllowNull()]$Product = $vws)
   $status = if ($null -eq $License) { '' } else { "<license_status>$License</license_status>" }
-  return "<gpu id=`"00000000:00:00.0`"><product_name>$Name</product_name><vgpu_software_licensed_product><licensed_product_name>$Product</licensed_product_name>$status</vgpu_software_licensed_product></gpu>"
+  $licensedAs = if ($null -eq $Product) { '' } else { "<licensed_product_name>$Product</licensed_product_name>" }
+  return "<gpu id=`"00000000:00:00.0`"><product_name>$Name</product_name><vgpu_software_licensed_product>$licensedAs$status</vgpu_software_licensed_product></gpu>"
 }
 
 # A whole answer, in the form nvidia-smi -q -x gave on a g6 (its DOCTYPE included).
@@ -311,8 +315,17 @@ try {
   Test-WtGpuCase 'Check: A driver at another version than the pin passes, and the line names both' {
     [void](Assert-WtGpuRun -Case (New-WtGpu -Smi (Get-WtSmiXml -Version '610.00')) -Arguments @('-Check', '-Gpu', 'l4') -Exit 0 -Last ('GPU check: passed; NVIDIA L4, driver 610.00 (the pin is 621.40), licensed as ' + $vws))
   }
-  Test-WtGpuCase 'Check: Any product that reads as licensed passes, and the line names it' {
-    [void](Assert-WtGpuRun -Case (New-WtGpu -Smi (Get-WtSmiXml -Gpus @((Get-WtGpuXml -Product 'NVIDIA Virtual Applications')))) -Arguments @('-Check', '-Gpu', 'l4') -Exit 0 -Last 'GPU check: passed; NVIDIA L4, driver 621.40, licensed as NVIDIA Virtual Applications')
+  Test-WtGpuCase 'Check [W-PRODUCT]: A GPU licensed as any product but the workstation''s, or as none, fails, and the line names it' {
+    # Another product, none given, an empty one, the right one in another case and one that only starts as it does.
+    foreach ($pair in @(@($apps, $apps), @($null, 'nothing'), @('', 'nothing'), @($vws.ToUpperInvariant(), $vws.ToUpperInvariant()), @(($vws + ' Lite'), ($vws + ' Lite')))) {
+      [void](Assert-WtGpuRun -Case (New-WtGpu -Smi (Get-WtSmiXml -Gpus @((Get-WtGpuXml -Product $pair[0])))) -Arguments @('-Check', '-Gpu', 'l4') -Exit 10 -Last ('GPU check: failed; the NVIDIA L4 is licensed as ' + $pair[1] + ', not ' + $vws))
+    }
+    [void](Assert-WtGpuRun -Case (New-WtGpu -Smi (Get-WtSmiXml -Gpus @((Get-WtGpuXml -Product $apps)))) -Arguments @('-Check') -Exit 10 -Last ('GPU check: failed; the NVIDIA L4 is licensed as ' + $apps + ', not ' + $vws))
+  }
+  Test-WtGpuCase 'Check [W-ONE-OF-TWO]: Of two GPUs of the asked model, one licensed as the workstation is enough, and its status and product are one GPU''s' {
+    $other = Get-WtGpuXml -Product $apps
+    [void](Assert-WtGpuRun -Case (New-WtGpu -Smi (Get-WtSmiXml -Gpus @($other, (Get-WtGpuXml)))) -Arguments @('-Check', '-Gpu', 'l4') -Exit 0 -Last ('GPU check: passed; ' + $worksText))
+    [void](Assert-WtGpuRun -Case (New-WtGpu -Smi (Get-WtSmiXml -Gpus @($other, (Get-WtGpuXml -License 'Unlicensed')))) -Arguments @('-Check', '-Gpu', 'l4') -Exit 10 -Last ('GPU check: failed; the NVIDIA L4 is licensed as ' + $apps + ', not ' + $vws))
   }
   Test-WtGpuCase 'Check: nvidia-smi exiting 9 fails with its number, whatever it printed' {
     [void](Assert-WtGpuRun -Case (New-WtGpu -Smi (Get-WtSmiXml) -SmiExit 9) -Arguments @('-Check') -Exit 10 -Last 'GPU check: failed; nvidia-smi exited 9')
@@ -454,6 +467,13 @@ try {
     Assert-WtEqual (@(Get-WtRecord -Case $c -Name 'smi-calls.txt').Count) 2 'nvidia-smi''s calls'
     Assert-WtEqual (Get-WtDownloads -Case $c) 0 'Downloads'
   }
+  Test-WtGpuCase 'Install [W-PRODUCT-BEFORE]: A working driver licensed as another product is asked again, and once it is the workstation''s nothing is downloaded' {
+    $c = New-WtGpu -Smi (Get-WtSmiXml -Gpus @((Get-WtGpuXml -Product $apps))) -SmiNext (Get-WtSmiXml) -Installs (Get-WtSmiXml)
+    [void](Assert-WtGpuRun -Case $c -Arguments @('-Install', '-Gpu', 'l4') -Exit 0 -Last ('GPU install: done; ' + $worksText + '; nothing was changed'))
+    Assert-WtEqual (@(Get-WtRecord -Case $c -Name 'smi-calls.txt').Count) 2 'nvidia-smi''s calls'
+    Assert-WtEqual (Get-WtDownloads -Case $c) 0 'Downloads'
+    Assert-WtNoSetup -Case $c
+  }
 
   Test-WtGpuCase 'Install [W-ONE-ASK]: A first answer slower than the whole wait is still asked for again' {
     $c = New-WtGpu -Smi (Get-WtSmiXml -Gpus @((Get-WtGpuXml -License 'Unlicensed'))) -SmiNext (Get-WtSmiXml)
@@ -468,8 +488,8 @@ try {
     Assert-WtNoSetup -Case $c
     Assert-WtMarker -Case $c -Present $false
   }
-  Test-WtGpuCase 'Install: Another model with an older driver, or with the pinned one and no license, is installed over' {
-    foreach ($now in @((Get-WtSmiXml -Version '610.00' -Gpus @((Get-WtGpuXml -Name 'NVIDIA L40S'))), (Get-WtSmiXml -Gpus @((Get-WtGpuXml -Name 'NVIDIA L40S' -License 'Unlicensed'))))) {
+  Test-WtGpuCase 'Install [W-SETTLED-PRODUCT]: Another model with an older driver, or with the pinned one and no license or another product''s, is installed over' {
+    foreach ($now in @((Get-WtSmiXml -Version '610.00' -Gpus @((Get-WtGpuXml -Name 'NVIDIA L40S'))), (Get-WtSmiXml -Gpus @((Get-WtGpuXml -Name 'NVIDIA L40S' -License 'Unlicensed'))), (Get-WtSmiXml -Gpus @((Get-WtGpuXml -Name 'NVIDIA L40S' -Product $apps))))) {
       $c = New-WtGpu -Smi $now -Installs (Get-WtSmiXml)
       [void](Assert-WtGpuRun -Case $c -Arguments @('-Install', '-Gpu', 'l4') -Exit 0 -Last ('GPU install: done; ' + $worksText))
       Assert-WtEqual (@(Get-WtRecord -Case $c -Name 'setup-calls.txt').Count) 1 'The setup program''s starts'
@@ -590,6 +610,19 @@ try {
     $c = New-WtGpu -Installs (Get-WtSmiXml -Gpus @((Get-WtGpuXml -License 'Unlicensed'))) -InstallsNext (Get-WtSmiXml)
     [void](Assert-WtGpuRun -Case $c -Arguments @('-Install', '-Gpu', 'l4') -Exit 0 -Last ('GPU install: done; ' + $worksText))
     Assert-WtNoWork -Case $c
+  }
+  Test-WtGpuCase 'Install [W-PRODUCT-AFTER]: After a setup that exits 0, a GPU licensed as another product first is waited for' {
+    $c = New-WtGpu -Installs (Get-WtSmiXml -Gpus @((Get-WtGpuXml -Product $apps))) -InstallsNext (Get-WtSmiXml)
+    [void](Assert-WtGpuRun -Case $c -Arguments @('-Install', '-Gpu', 'l4') -Exit 0 -Last ('GPU install: done; ' + $worksText))
+    Assert-WtEqual (@(Get-WtRecord -Case $c -Name 'smi-calls.txt').Count) 2 'nvidia-smi''s calls'
+    Assert-WtNoWork -Case $c
+    Assert-WtMarker -Case $c -Present $false
+  }
+  Test-WtGpuCase 'Install [W-3010] [W-PRODUCT-NEVER]: After a setup that exits 0, a GPU that stays licensed as another product needs a restart, and the marker is written' {
+    $c = New-WtGpu -Installs (Get-WtSmiXml -Gpus @((Get-WtGpuXml -Product $apps)))
+    [void](Assert-WtGpuRun -Case $c -Arguments @('-Install', '-Gpu', 'l4') -Exit 3010 -Last ('GPU install: restart needed; the setup finished, and the NVIDIA L4 is licensed as ' + $apps + ', not ' + $vws))
+    Assert-WtNoWork -Case $c
+    Assert-WtMarker -Case $c -Present $true
   }
   Test-WtGpuCase 'Install: After a setup that exits 0, another model than the asked one is a failure and asks for no restart' {
     $c = New-WtGpu -Installs (Get-WtSmiXml -Gpus @((Get-WtGpuXml -Name 'NVIDIA L40S')))

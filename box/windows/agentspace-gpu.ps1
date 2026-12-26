@@ -9,9 +9,10 @@
 #
 # Any other arguments are one line on stderr and exit 2, with nothing done. The last line of stdout is
 # always the answer in words. "Works" means shown (N4): nvidia-smi lists the asked model by its whole
-# name, or any GPU when none was asked, and that GPU's license reads as licensed. A host with no
-# NVIDIA device is skipped in one line (N5), and fails only when a model was asked. A driver that works
-# is kept whatever its version, and the answer then names the pin beside it.
+# name, or any GPU when none was asked, and that GPU's license reads as licensed, as the workstation
+# product and no other. A host with no NVIDIA device is skipped in one line (N5), and fails only when a
+# model was asked. A driver that works is kept whatever its version, and the answer then names the pin
+# beside it.
 #
 # A check answers for a host with no NVIDIA device first, then 10 while a restart that an install asked
 # for in this boot is still to come, whatever nvidia-smi says, and only then asks nvidia-smi.
@@ -27,9 +28,10 @@
 #      boot: a restart that an earlier install asked for is still to come (N2). One from before this
 #      boot is removed and counts for nothing.
 #   3. Makes the check. When it passes, nothing is changed and nothing is downloaded. When the GPU is
-#      listed and only its license is not ready, it asks again first, for about 60 seconds and at least
-#      twice. It fails here, with nothing downloaded, when the pinned driver is there already and lists a
-#      licensed GPU of another model than the asked one, since the same driver again would change nothing.
+#      listed and only its license is not ready, or is another product's, it asks again first, for about
+#      60 seconds and at least twice. It fails here, with nothing downloaded, when the pinned driver is
+#      there already and lists a GPU of another model than the asked one, licensed as the workstation,
+#      since the same driver again would change nothing.
 #   4. Needs gpu-work gone, and 8 GiB free on C:.
 #   5. Downloads the pinned package into gpu-work, in at most 3 tries, and checks its SHA-256 before
 #      anything opens it. The package's Authenticode signer is not checked: the hash is the pin.
@@ -61,6 +63,9 @@ $GpuDriverRelease = 'grid-21.1'
 $GpuDriverFile = '621.40_grid_win10_win11_server2022_server2025_dch_64bit_international_aws_swl.exe'
 $GpuDriverSha256 = '252713255e3e46fbe2039d8d95c2fff9f724b1186084cd89a94875b24cdbd302'
 $GpuDriverBase = 'https://ec2-windows-nvidia-drivers.s3.amazonaws.com'
+# The licensed product that the driver was chosen for, and the only one that counts as licensed (N4). Right
+# after an install on an L4 the license read NVIDIA Virtual Applications for some seconds first.
+$GpuLicenseProduct = 'NVIDIA RTX Virtual Workstation'
 $scriptName = 'agentspace-gpu'
 $seamNames = @('AGENTSPACE_GPU_STATE', 'AGENTSPACE_GPU_FACTS')
 # What an install needs free on C:, in GiB: the package's 0.8, its 2.9 unpacked and the driver's 3, and
@@ -366,8 +371,8 @@ function Get-AgentspaceGpuCheck {
         $found = @($gpus | Where-Object { $_.Name -ceq $asked })
         if ($found.Count -eq 0) { $found = $gpus }
     }
-    # With its case: Unlicensed is not Licensed.
-    $licensed = @($found | Where-Object { $_.License.StartsWith('Licensed', [StringComparison]::Ordinal) })
+    # The status with its case, since Unlicensed is not Licensed, and the product whole, both of one GPU.
+    $licensed = @($found | Where-Object { $_.License.StartsWith('Licensed', [StringComparison]::Ordinal) -and [string]::Equals($_.Product, $GpuLicenseProduct, [StringComparison]::Ordinal) })
     if ($asked -ne '' -and $found[0].Name -cne $asked) {
         # Settled: the pinned driver is there and working, so installing it again would change nothing.
         return @{
@@ -379,14 +384,17 @@ function Get-AgentspaceGpuCheck {
     if ($licensed.Count -eq 0) {
         $reads = $found[0].License
         if ($reads -eq '') { $reads = 'nothing' }
+        if ($reads.StartsWith('Licensed', [StringComparison]::Ordinal)) {
+            $product = $found[0].Product
+            if ($product -eq '') { $product = 'nothing' }
+            return @{ Kind = 'license'; Text = ('the ' + $found[0].Name + ' is licensed as ' + $product + ', not ' + $GpuLicenseProduct) }
+        }
         return @{ Kind = 'license'; Text = ('the license of the ' + $found[0].Name + ' reads ' + $reads) }
     }
     if ($driver -eq '') { $driver = 'of no version given' }
     $text = $licensed[0].Name + ', driver ' + $driver
     if ($driver -cne $GpuDriverVersion) { $text += ' (the pin is ' + $GpuDriverVersion + ')' }
-    $text += ', licensed'
-    # The product is named and not judged: any that reads as licensed passes.
-    if ($licensed[0].Product -ne '') { $text += ' as ' + $licensed[0].Product }
+    $text += ', licensed as ' + $licensed[0].Product
     return @{ Kind = 'works'; Text = $text }
 }
 
