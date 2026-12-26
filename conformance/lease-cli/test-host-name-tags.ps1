@@ -22,7 +22,7 @@
 # - nt8-failure-fails-create: a call that fails, fails the create.
 # - nt10-under-the-lock: the call is made while the lease state lock is held.
 # - nt11-no-bound: the call is not ended after 10 seconds.
-# - nt12-pending-named: a create that is `pending` makes the call too.
+# - nt12-pending-named: a create that is not `ready` makes the call too.
 # - nt13-region-default: the call goes to us-east-2 whatever the host's record says.
 # - nt14-id-in-warning: the warning holds the instance ID.
 #
@@ -337,7 +337,7 @@ Use-PvLab -Name "HN18 ($never): A create that is pending, on a ready host that n
   return , $p
 }
 
-Use-PvLab -Name "HN19 ($never): A create that is unsatisfiable, larger than a host that serves another lease, makes the sign-in check's call alone ($control)" -Body {
+Use-PvLab -Name "HN19 ($never): A create that is unsatisfiable, larger than a host that serves another lease, makes the sign-in check's call alone (plant nt12-pending-named)" -Body {
   param($lab)
   Set-NtList -Lab $lab
   Set-NtHost -Lab $lab
