@@ -7,7 +7,7 @@
 # Windows"; D44, D94, D96, D97). Card #0262 (E0.12-T04-S02), from #0253's plan.
 #
 #   W23  `deploy` for a stack that does not exist reads the image parameter once, then passes the stack
-#        `agentspace-windows-amd64-host-<project>`, `HostName`, `ImageId`, `RootVolumeGiB=64`, `HostOs=windows`
+#        `agentspace-windows-amd64-host-<project>`, `HostName`, `ImageId`, `RootVolumeGiB=100`, `HostOs=windows`
 #        and `InstanceType=m8a.4xlarge` last (the given type with `-InstanceType`), each one argument; for a
 #        stack that exists, no read and no parameter; a `stack-parameters.json` naming `HostOs` is refused; no
 #        line the operator prints holds the image ID.
@@ -22,7 +22,7 @@
 #   W26  `up`'s patch check and `sync`'s patch wait send the PowerShell document, its parameters one JSON
 #        argument, the command naming PowerShell 7 by its full path; the answers and the phase message; a Linux
 #        host is sent the shell document.
-#   W27  `grow` on a Windows host: the same AWS calls with the host's own volume (64 GiB for a new one), its
+#   W27  `grow` on a Windows host: the same AWS calls with the host's own volume (100 GiB for a new one), its
 #        online step an encoded remote command that names no `growpart` or `resize2fs`, and the shared refusals.
 #
 # EXPECTED TO FAIL AGAINST v0.11's OPERATOR, which has no -Platform and refuses a registry record holding
@@ -69,7 +69,7 @@ Invoke-HostFile -FileName 'test-unmet-windows-deploy-sync.ps1' -Push -Body {
   $seedWin = {
     Remove-WnLeases
     Set-HostsRecords @((New-BoxRecord), (New-WnRecord -Project $project -Platform $wn -State 'ready' -InstanceId $script:WnIdWin))
-    Set-AwsScenario (Merge-Scenario (Get-HealthyAnswers -Id $script:WnIdWin -Type (Get-WnType $wn) -Size 64) (Get-HealthyAnswers -Id $script:IdBox))
+    Set-AwsScenario (Merge-Scenario (Get-HealthyAnswers -Id $script:WnIdWin -Type (Get-WnType $wn) -Size 100) (Get-HealthyAnswers -Id $script:IdBox))
   }
 
   # ============ W23: deploy passes the Windows image and type at creation alone ============
@@ -77,7 +77,7 @@ Invoke-HostFile -FileName 'test-unmet-windows-deploy-sync.ps1' -Push -Body {
   $ca = ([IO.File]::ReadAllText((Join-Path $fx.CaDir 'agentspace_ca.pub')).Trim() -split '\s+')[0..1] -join ' '
   $key = $fx.PubKey
   $sub = "SubnetId=$($fx.SubnetValue)"; $vpc = "VpcId=$($fx.VpcValue)"
-  $createOverrides = @("SshPublicKey=$key", $sub, $vpc, "HostName=$stackW", "CaPublicKey=$ca", "ImageId=$image", 'RootVolumeGiB=64', 'HostOs=windows')
+  $createOverrides = @("SshPublicKey=$key", $sub, $vpc, "HostName=$stackW", "CaPublicKey=$ca", "ImageId=$image", 'RootVolumeGiB=100', 'HostOs=windows')
   $deploying = "Deploying stack '$stackW' in us-east-2..."
   $noInstanceId = "agentspace: Stack '$stackW' has no InstanceId output."
   $creatingBytes = Get-HostsBytes @((New-BoxRecord), (New-WnRecord -Project $project -Platform $wn -State 'creating' -LastAttempt '2026-01-01T00:00:00Z'))
@@ -88,13 +88,13 @@ Invoke-HostFile -FileName 'test-unmet-windows-deploy-sync.ps1' -Push -Body {
   }
   $noOutput = New-Step (New-StackDoc -StackName $stackW)
   $noImageInOutput = { param($run) foreach ($t in @($run.Stdout, $run.Stderr)) { if ($t.Contains($image)) { 'A line the operator printed holds the image ID' } } }
-  Test-HostCase "${s23}: W23 deploy -Host <project> -Platform windows/amd64 for a stack that does not exist reads the image parameter once, then passes the stack, HostName, ImageId, RootVolumeGiB=64, HostOs=windows and InstanceType=m8a.4xlarge last, each one argument (plant wt1-win-new-host-xlarge)" @('deploy', '-Host', $project, '-Platform', $wn) @{
+  Test-HostCase "${s23}: W23 deploy -Host <project> -Platform windows/amd64 for a stack that does not exist reads the image parameter once, then passes the stack, HostName, ImageId, RootVolumeGiB=100, HostOs=windows and InstanceType=m8a.4xlarge last, each one argument (plants wt1-win-new-host-xlarge, wd1-win-root-64, wd2-win-root-default)" @('deploy', '-Host', $project, '-Platform', $wn) @{
     Exit = 1; Stderr = (Join-Lines @($deploying, $noInstanceId))
     Calls = @((Get-CallStack $stackW), (Get-WnCallGetParameter $script:WnImageParameter), (Get-WnDeployCall $stackW ($createOverrides + 'InstanceType=m8a.4xlarge')), (Get-CallStack $stackW))
     Check = { param($run, $started) & $noImageInOutput $run } } -Setup {
     Set-WnStackCase @((New-Step '' (Get-WnDoesNotExist $stackW) 254), $noOutput) @{ 'ssm get-parameter' = @(Get-WnImageAnswer $image) }
   }
-  Test-HostCase "${s23}: W23 deploy -Host <project> -Platform windows/amd64 -InstanceType <type> of a new stack passes InstanceType=<type> last in place of the platform's type" @('deploy', '-Host', $project, '-Platform', $wn, '-InstanceType', 'm8a.8xlarge') @{
+  Test-HostCase "${s23}: W23 deploy -Host <project> -Platform windows/amd64 -InstanceType <type> of a new stack passes InstanceType=<type> last in place of the platform's type (plants wd1-win-root-64, wd2-win-root-default)" @('deploy', '-Host', $project, '-Platform', $wn, '-InstanceType', 'm8a.8xlarge') @{
     Exit = 1
     Calls = @((Get-CallStack $stackW), (Get-WnCallGetParameter $script:WnImageParameter), (Get-WnDeployCall $stackW ($createOverrides + 'InstanceType=m8a.8xlarge')), (Get-CallStack $stackW))
     Check = { param($run, $started) & $noImageInOutput $run } } -Setup {
@@ -102,7 +102,7 @@ Invoke-HostFile -FileName 'test-unmet-windows-deploy-sync.ps1' -Push -Body {
   }
   foreach ($status in 'CREATE_COMPLETE', 'UPDATE_COMPLETE') {
     $st = $status
-    Test-HostCase "${s23}: W23 deploy -Host <project> -Platform windows/amd64 for a stack in $st reads no image parameter and passes no ImageId, RootVolumeGiB or HostOs: no parameter at all, every parameter's previous value" @('deploy', '-Host', $project, '-Platform', $wn) @{
+    Test-HostCase "${s23}: W23 deploy -Host <project> -Platform windows/amd64 for a stack in $st reads no image parameter and passes no ImageId, RootVolumeGiB or HostOs: no parameter at all, every parameter's previous value (plant ds03-update-default)" @('deploy', '-Host', $project, '-Platform', $wn) @{
       Exit = 1; Stderr = (Join-Lines @($deploying, $noInstanceId))
       Calls = @((Get-CallStack $stackW), (Get-WnDeployCall $stackW), (Get-CallStack $stackW))
       Check = { param($run, $started) & $noImageInOutput $run } } -Setup {
@@ -449,9 +449,9 @@ Invoke-HostFile -FileName 'test-unmet-windows-deploy-sync.ps1' -Push -Body {
   # ============ W27: grow on a Windows host ============
   $s27 = 'operator.md#grow'
   $growMsg = { param([string]$Id, [long]$From, [long]$To) "Growing $(Get-VolumeOf $Id) from $From to $To GiB (EBS allows one change per volume every 6 hours)..." }
-  $growCalls = @((Get-CallDescribe $idW), (Get-CallVolumes $idW), (Get-CallModify $idW 68))
-  Test-HostCase "${s27}: W27 grow -Host <project> -Platform windows/amd64 -GiB 4 of a running host makes the host's own AWS calls on its 64 GiB volume, waits 10 seconds, then sends one encoded remote command through the alias that names neither growpart nor resize2fs" @('grow', '-Host', $project, '-Platform', $wn, '-GiB', '4') @{
-    Exit = 0; StderrLines = @((& $growMsg $idW 64 68), 'Growing the filesystem online...'); Calls = $growCalls; SshCalls = 'any'
+  $growCalls = @((Get-CallDescribe $idW), (Get-CallVolumes $idW), (Get-CallModify $idW 104))
+  Test-HostCase "${s27}: W27 grow -Host <project> -Platform windows/amd64 -GiB 4 of a running host makes the host's own AWS calls on its 100 GiB volume, waits 10 seconds, then sends one encoded remote command through the alias that names neither growpart nor resize2fs" @('grow', '-Host', $project, '-Platform', $wn, '-GiB', '4') @{
+    Exit = 0; StderrLines = @((& $growMsg $idW 100 104), 'Growing the filesystem online...'); Calls = $growCalls; SshCalls = 'any'
     Check = { param($run, $started)
       $ssh = @(Get-SshCalls)
       if ($ssh.Count -ne 1) { return "There were $($ssh.Count) ssh calls, not 1" }
@@ -472,13 +472,13 @@ Invoke-HostFile -FileName 'test-unmet-windows-deploy-sync.ps1' -Push -Body {
     & $seedWin
   }
   Test-HostCase "${s27}: W27 grow of a stopped Windows host changes its volume, prints the next-boot line, and starts no ssh" @('grow', '-Host', $project, '-Platform', $wn, '-GiB', '4') @{
-    Exit = 0; Stderr = (Join-Lines @((& $growMsg $idW 64 68), 'The filesystem grows on its own at next boot.')); Calls = $growCalls } -Setup {
+    Exit = 0; Stderr = (Join-Lines @((& $growMsg $idW 100 104), 'The filesystem grows on its own at next boot.')); Calls = $growCalls } -Setup {
     Remove-WnLeases
     Set-HostsRecords @((New-BoxRecord), (New-WnRecord -Project $project -Platform $wn -State 'ready' -InstanceId $script:WnIdWin))
-    Set-AwsScenario (Get-HealthyAnswers -Id $script:WnIdWin -State 'stopped' -Type (Get-WnType $wn) -Size 64)
+    Set-AwsScenario (Get-HealthyAnswers -Id $script:WnIdWin -State 'stopped' -Type (Get-WnType $wn) -Size 100)
   }
   Test-HostCase "${s27}: W27 an ssh that exits 255 fails grow with the online-growth failure, the volume change standing" @('grow', '-Host', $project, '-Platform', $wn, '-GiB', '4') @{
-    Exit = 1; StderrLines = @((& $growMsg $idW 64 68), 'Growing the filesystem online...', 'agentspace: Growing the filesystem online failed; the volume is already 68 GiB, and the filesystem grows on its own at next boot.'); Calls = $growCalls; SshCalls = 'any' } -Setup {
+    Exit = 1; StderrLines = @((& $growMsg $idW 100 104), 'Growing the filesystem online...', 'agentspace: Growing the filesystem online failed; the volume is already 104 GiB, and the filesystem grows on its own at next boot.'); Calls = $growCalls; SshCalls = 'any' } -Setup {
     & $seedWin
     Set-ProgramAnswer -Program ssh -Code 255
   }

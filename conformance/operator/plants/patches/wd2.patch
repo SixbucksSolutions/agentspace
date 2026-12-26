@@ -1,0 +1,13 @@
+diff --git a/crates/agentspace-windows/src/lib.rs b/crates/agentspace-windows/src/lib.rs
+index f0f91b32..6a8cdc5a 100644
+--- a/crates/agentspace-windows/src/lib.rs
++++ b/crates/agentspace-windows/src/lib.rs
+@@ -71,7 +71,7 @@ impl HostPlatform for Windows {
+     }
+ 
+     fn new_stack_extra_parameters(&self) -> &'static [&'static str] {
+-        &["RootVolumeGiB=100", "HostOs=windows"]
++        &["HostOs=windows"]
+     }
+ 
+     fn login_user(&self) -> &'static str {

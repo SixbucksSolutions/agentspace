@@ -2206,7 +2206,7 @@ mod host_deploy_and_provision {
     /// passes `ImageId=<image>` after `CaPublicKey`, the platform's other creation parameters in
     /// order, then `InstanceType` last (operator.md, deploy, step 3; The platform seam). The image
     /// ID is in no line `deploy` prints. Its update passes no `RootVolumeGiB` either (D132, pin P2).
-    /// (plant ds03-update-default)
+    /// (plants ds03-update-default, wd1-win-root-64, wd2-win-root-default)
     #[test]
     fn a_new_stack_on_another_platform_gets_its_image_parameters_and_type() {
         for (platform, parameter, stack, extras, [new, sized]) in [
@@ -2221,7 +2221,7 @@ mod host_deploy_and_provision {
                 "windows/amd64",
                 "/aws/service/ami-windows-latest/Windows_Server-2025-English-Full-Base",
                 "agentspace-windows-amd64-host-example",
-                " | RootVolumeGiB=64 | HostOs=windows",
+                " | RootVolumeGiB=100 | HostOs=windows",
                 ["m8a.4xlarge", "m8a.8xlarge"],
             ),
         ] {
@@ -2269,6 +2269,38 @@ mod host_deploy_and_provision {
             assert!(calls.iter().all(|c| !c.contains("get-parameter")));
             assert!(
                 calls[1].ends_with(&format!("--tags | project={stack}")),
+                "{}",
+                calls[1]
+            );
+        }
+    }
+
+    /// A Windows host that exists keeps its `C:`: its update passes no `RootVolumeGiB`, with a type or
+    /// without one, though a new host's is 100 GiB (D132, pin P2; D206 E1; #0593).
+    /// (plant ds03-update-default)
+    #[test]
+    fn a_windows_update_passes_no_root_volume() {
+        for (instance_type, overrides) in [
+            (None, ""),
+            (
+                Some("m8a.8xlarge"),
+                " | --parameter-overrides | InstanceType=m8a.8xlarge",
+            ),
+        ] {
+            let w = World::new("host-update-windows-root");
+            let key = seed_on(&w, "windows/amd64");
+            let aws = ScriptedAws::new(vec![status("UPDATE_COMPLETE"), outputs()]);
+            keyed_stack(&w, &aws, &key, instance_type, &FakeSay::default()).unwrap();
+            let calls = aws.calls();
+            assert!(calls[1].starts_with("cloudformation deploy "), "{calls:?}");
+            assert!(
+                calls.iter().all(|c| !c.contains("RootVolumeGiB")),
+                "{calls:?}"
+            );
+            assert!(
+                calls[1].ends_with(&format!(
+                    "--tags | project=agentspace-windows-amd64-host-example{overrides}"
+                )),
                 "{}",
                 calls[1]
             );

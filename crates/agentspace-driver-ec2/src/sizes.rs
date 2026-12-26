@@ -36,8 +36,8 @@
 //!   that only another column holds meets no size.
 //! - **A column MAY have no type for a size** (D131). Such a size has no type on that platform, no
 //!   type meets it there, and it never sets that host's type.
-//! - **Every type on `windows/amd64`, a GPU one included, MUST have at least 64 GiB of memory**
-//!   (D206 G4b), so that platform has no type for `xs`, `s`, `m` or `l`, with a GPU or without. A
+//! - **Every type on `windows/amd64`, a GPU one included, MUST have at least 16 vCPUs and 64 GiB of
+//!   memory** (D206 E1, G4b), so that platform has no type for `xs`, `s`, `m` or `l`, with a GPU or without. A
 //!   smaller type recorded for a Windows host is one the map does not hold.
 //! - **Every type in a column MUST be the cheapest latest-generation C, M or R type that meets its
 //!   size's floors, and MUST NOT be T class** (D131; AGENTS.md, "Sizing a host before it runs
@@ -832,9 +832,25 @@ mod tests {
         }
     }
 
+    /// The least a Windows host has (D206 E1, G4b; #0573, #0593). Every shortfall is named, before the
+    /// list of the types is compared. (plants ws1-win-column-keeps-l, wd3-win-size-8-vcpus)
     #[test]
-    fn every_type_on_windows_amd64_has_at_least_64_gib_of_memory() {
+    fn every_type_on_windows_amd64_has_at_least_16_vcpus_and_64_gib_of_memory() {
         let types = types_on("windows/amd64");
+        let mut short = Vec::new();
+        for ty in &types {
+            let (vcpus, gib) = match GPU_SPECS.iter().find(|(t, ..)| t == ty) {
+                Some((_, _, _, vcpus, gib)) => (*vcpus, *gib),
+                None => spec(ty),
+            };
+            if vcpus < 16 {
+                short.push(format!("{ty} has {vcpus} vCPUs, under 16"));
+            }
+            if gib < 64 {
+                short.push(format!("{ty} has {gib} GiB, under 64"));
+            }
+        }
+        assert!(short.is_empty(), "{short:?}");
         assert_eq!(
             types,
             [
@@ -851,13 +867,6 @@ mod tests {
                 "g6e.16xlarge"
             ]
         );
-        for ty in types {
-            let gib = match GPU_SPECS.iter().find(|(t, ..)| *t == ty) {
-                Some((_, _, _, _, gib)) => *gib,
-                None => spec(ty).1,
-            };
-            assert!(gib >= 64, "{ty} has {gib} GiB");
-        }
     }
 
     #[test]

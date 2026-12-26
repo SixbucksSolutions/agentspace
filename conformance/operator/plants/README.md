@@ -1,8 +1,8 @@
-# The plants of E1.15-T01-S07, E1.0-T04-S01, E1.08-T01-S01, E1.08-T02-S01, E1.08-T02-S02, E1.08-T02-S04, E1.10-T01-S04, E1.11-T01-S03, E1.13-T01-S03, E1.13-T01-S05, E1.13-T01-S08, E1.14-T01-S08, E1.14-T02-S01, E1.15-T01-S02, E1.15-T01-S03, E1.15-T02-S04, E1.15-T02-S05, E1.15-T02-S06, E1.15-T02-S08, E1.15-T02-S14 and E1.15-T02-S15
+# The plants of E1.15-T01-S07, E1.0-T04-S01, E1.08-T01-S01, E1.08-T02-S01, E1.08-T02-S02, E1.08-T02-S04, E1.10-T01-S04, E1.11-T01-S03, E1.13-T01-S03, E1.13-T01-S05, E1.13-T01-S08, E1.14-T01-S08, E1.14-T02-S01, E1.15-T01-S02, E1.15-T01-S03, E1.15-T02-S04, E1.15-T02-S05, E1.15-T02-S06, E1.15-T02-S08, E1.15-T02-S14, E1.15-T02-S15 and E1.15-T02-S17
 
 RFC 2119 keywords; the capitals are load-bearing.
 
-**Twenty-one stories' plants are here.** E1.15-T01-S07's, `gs1` to `gs20`, have their own section,
+**Twenty-two stories' plants are here.** E1.15-T01-S07's, `gs1` to `gs20`, have their own section,
 [The v1.15 GPU setup plants](#the-v115-gpu-setup-plants). E1.08-T01-S01's, `sl1` to `sl11`, have their own section,
 [The v1.08 start gate plants](#the-v108-start-gate-plants), and so have E1.08-T02-S01's, `st1` to
 `st16`, [The v1.08 start log plants](#the-v108-start-log-plants), E1.08-T02-S04's, `ul1` to
@@ -22,8 +22,9 @@ and E1.15-T02-S05's, `fw1` to `fw15`, [The v1.15 board ports plants](#the-v115-b
 and E1.15-T02-S06's, `nc1` to `nc41`, [The v1.15 no capacity plants](#the-v115-no-capacity-plants),
 and E1.15-T02-S08's, `ts1` to `ts40`, [The v1.15 Tailscale plants](#the-v115-tailscale-plants),
 and E1.15-T02-S14's, `nt1` to `nt14`, [The v1.15 host name plants](#the-v115-host-name-plants),
-and E1.15-T02-S15's, `lb10` to `lb18`, [The v1.15 label plants](#the-v115-label-plants).
-Everything else on this page is E1.0-T04-S01's, and its rules for a tag, a patch and a run bind all twenty-one.
+and E1.15-T02-S15's, `lb10` to `lb18`, [The v1.15 label plants](#the-v115-label-plants),
+and E1.15-T02-S17's, `wd1` and `wd2`, [The v1.15 Windows C: plants](#the-v115-windows-c-plants).
+Everything else on this page is E1.0-T04-S01's, and its rules for a tag, a patch and a run bind all twenty-two.
 
 These are the plants of #0306 (E1.0-T04-S01; D128, "the box ends") that #0308 (E1.0-T05-S01) kept: R1,
 R1b, R3, R6 and R7 for the rules that make swimcoach an ordinary project, and S1 to S9 for
@@ -1093,6 +1094,24 @@ that has one. Its plants of that rule are `patches/lb10.patch` to `lb18.patch`; 
 | lb16 | `lb16-number-over-label` | The same | The number names the host though there is a label, which is used only for a host with no number | `a_held_lease_state_lock_is_not_waited_for`, `a_pending_leases_label_is_not_used` and 9 more |
 | lb17 | `lb17-number-though-unreadable` | The same | Leases that cannot be read, or are not valid, are taken as no lease, so the number is written | `leases_that_cannot_be_read_leave_the_name_and_set_the_other_tag_alone`, `a_run_names_the_host_by_the_label_of_the_lease_it_placed` and 1 more |
 | lb18 | `lb18-reads-under-the-lock` | The same | The leases are read under `leases.lock`, waited for up to 30 seconds | `a_held_lease_state_lock_is_not_waited_for`, `a_missing_lease_state_file_or_folder_is_no_lease` and 1 more |
+
+## The v1.15 Windows C: plants
+
+**RFC 2119 keywords again.** E1.15-T02-S17 (#0593; D206 E1) makes a new Windows host's `C:` 100 GiB. Its plants of that rule
+are `patches/wd1.patch` and `wd2.patch`, each one edit to one line; `wd3`, of the least a Windows host's type has, is
+[the lease CLI's](../../lease-cli/plants/README.md#the-v115-windows-type-floor-plant). Their tags are on two results of
+[`test-unmet-windows-deploy-sync.ps1`](../test-unmet-windows-deploy-sync.ps1), W23's two creations.
+
+- **An update that passes `RootVolumeGiB` is `ds03`'s fault**, in
+  [the new host plants](../../new-host/plants/README.md): it passes it on every platform, `windows/amd64` among them, so this
+  story adds no copy of it.
+- **Each fails the crate tests below on `linux/arm64`**, in the crates `agentspace-windows`, `agentspace-platforms` and
+  `agentspace-sync`.
+
+| Plant | Tag | File, under `crates/` | The fault | Tests that fail under it on `linux/arm64` |
+|---|---|---|---|---|
+| wd1 | `wd1-win-root-64` | `agentspace-windows/src/lib.rs` | A new Windows host's stack is passed `RootVolumeGiB=64`, as before this story | `the_extra_creation_parameters_are_the_root_volume_then_the_host_os`, `the_root_volume_comes_before_the_host_os`, `the_other_creation_parameters_row_is_empty_but_for_windows_two_in_their_order` and `a_new_stack_on_another_platform_gets_its_image_parameters_and_type` |
+| wd2 | `wd2-win-root-default` | The same | It is passed no `RootVolumeGiB`, so it takes the template's 12 | The same four |
 
 ## Retired by #0308
 

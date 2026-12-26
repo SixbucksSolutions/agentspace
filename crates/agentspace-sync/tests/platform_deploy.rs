@@ -10,7 +10,7 @@
 //!
 //! - **A new stack on any platform reads its image parameter once** (D111 for `linux/arm64`), by
 //!   the parameter's name, after the existence check and before `cloudformation deploy`, and passes
-//!   `ImageId=<image>` after `CaPublicKey=<CA key>`; `windows/amd64` then passes `RootVolumeGiB=64`
+//!   `ImageId=<image>` after `CaPublicKey=<CA key>`; `windows/amd64` then passes `RootVolumeGiB=100`
 //!   and `HostOs=windows`; `InstanceType` is last, `-InstanceType`'s value or the platform's
 //!   (`m8a.xlarge` on `linux/amd64`, `m8a.4xlarge` on `windows/amd64`, D206 G4b), and on
 //!   `linux/arm64` only `-InstanceType`'s.
@@ -38,7 +38,8 @@ use waitcalls::SIGN_IN_TEXT;
 
 /// The overrides of a stack `deploy` creates on `platform` (operator.md, deploy, "A stack it
 /// creates"): the key, the two members of the file, `HostName` and `CaPublicKey`, then the image,
-/// then the platform's other creation parameters, then `InstanceType` last.
+/// then the platform's other creation parameters, then `InstanceType` last. A new Windows host's `C:`
+/// is 100 GiB (D206 E1; #0593; plants wd1 and wd2).
 fn creation(rig: &Rig, platform: &str, instance_type: Option<&str>) -> Vec<String> {
     let mut v = vec![
         format!("SshPublicKey={KEY_LINE}"),
@@ -49,7 +50,7 @@ fn creation(rig: &Rig, platform: &str, instance_type: Option<&str>) -> Vec<Strin
         format!("ImageId={IMAGE}"),
     ];
     if platform == WINDOWS {
-        v.push("RootVolumeGiB=64".to_string());
+        v.push("RootVolumeGiB=100".to_string());
         v.push("HostOs=windows".to_string());
     }
     match (platform, instance_type) {
@@ -196,7 +197,7 @@ fn a_new_linux_arm64_stack_given_a_type_passes_it_last_after_the_image() {
 }
 
 /// The file names InstanceType (m9g.24xlarge) and RootVolumeGiB (40); a new host takes only
-/// SubnetId and VpcId from it, so neither reaches the stack, and windows' volume is 64.
+/// SubnetId and VpcId from it, so neither reaches the stack, and windows' volume is 100.
 fn the_file_sets_neither_volume_nor_type(platform: &'static str) {
     let rig = new_stack_rig(platform, new_type(platform));
     rig.run(move |rig| {

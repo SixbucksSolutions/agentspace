@@ -561,3 +561,15 @@ plant. The results are in [`test-label.ps1`](../test-label.ps1), and in the olde
 | lb7 | `lb7-not-in-record` | The same | `push_record` leaves `label` out, so the state file does not hold it | `a_held_lease_state_lock_is_not_waited_for`, `a_label_names_a_host_that_has_no_number` and 21 more |
 | lb8 | `lb8-renew-drops` | `agentspace-cli/src/commands/renew.rs` | `renew` drops the label from the record and the document | `renew_touch_and_release_keep_the_label` |
 | lb9 | `lb9-help-no-label` | `agentspace-cli/src/help.rs` | `create`'s help has no `--label` rows; its usage line keeps the flag | `every_level_prints_its_block_for_dash_h_and_dash_dash_help`, `create_help_holds_the_v0_12_v1_0_v1_13_and_v1_15_parts_byte_for_byte` and 5 more |
+
+## The v1.15 Windows type floor plant
+
+**RFC 2119 keywords again.** E1.15-T02-S17 (#0593; D206 E1) holds every type of a Windows host to at least 16 vCPUs, beside the
+64 GiB of memory of #0573 (D206 G4b). Its plant is `patches/wd3.patch`, one edit to one file; its `wd1` and `wd2`, of the size
+of `C:`, are [the operator's](../../operator/plants/README.md#the-v115-windows-c-plants). A tagged result MUST fail under it.
+
+| Plant | Tag | File, under `crates/` | The fault | Tests that fail under it on `linux/arm64` |
+|---|---|---|---|---|
+| wd3 | `wd3-win-size-8-vcpus` | `agentspace-driver-ec2/src/sizes.rs` | `windows/amd64` has `r8a.2xlarge` at `l`: 8 vCPUs, with 64 GiB of memory | `every_type_on_windows_amd64_has_at_least_16_vcpus_and_64_gib_of_memory`, which names the 8 vCPUs, and 16 more of `agentspace-driver-ec2`; 7 of `agentspace-sync` |
+
+**The memory half of the same test is `ws1`'s**: `m8a.2xlarge`, with 8 vCPUs and 32 GiB, is under both, and the test names each.
