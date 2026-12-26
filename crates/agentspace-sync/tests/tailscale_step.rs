@@ -1,224 +1,58 @@
-//! The tests of a full run's `tailscale` step (`tailscale.rs`; D208 S11, S12, #0562).
+//! The tests of a full run's `tailscale` step and of its two requests to Tailscale (`tailscale.rs`,
+//! `tailscale_key.rs`; D208 S11, S12, #0562).
 //!
 //! RFC 2119 keywords, and the capitals are load-bearing.
 //!
+//! - **They are here, and not in the library, because they start real programs** (D162 R2, #0402;
+//!   `tailscale_step/stand_in.rs`). No test here takes a lock.
+//! - **The code under test is the library's own source**, compiled into this binary by its path, since the
+//!   step is private to the library. The one function it uses from elsewhere there, `log_reason`, is held
+//!   to the library's text by [`log_reason_is_the_librarys_own`].
 //! - **No test reaches Tailscale, AWS or a host.** `ssh` and `curl` are one stand-in program, built here
-//!   (`tailscale_stand_in.rs.txt`), and the client is made up.
+//!   (`tailscale_step/stand_in.rs.txt`), and the client is made up.
 //! - **Every case is held to the step's secrecy at its end** ([`Done::check_secrecy`]): the three made-up
 //!   secrets are looked for in all it said, logged, passed as an argument, put in an environment or left
 //!   in a file, and each stdin is held to the one secret that MAY be in it.
 //! - **A test MUST NOT print a secret**, though each here is made up.
 
+#[path = "../src/limited.rs"]
+mod limited;
+#[path = "tailscale_step/provision.rs"]
+mod provision;
+// What only the library itself calls is unused here.
+#[allow(dead_code)]
+#[path = "../src/tailscale.rs"]
+mod tailscale;
+#[allow(dead_code)]
+#[path = "../src/tailscale_key.rs"]
+mod tailscale_key;
+
+#[path = "tailscale_step/key.rs"]
+mod key;
+#[path = "tailscale_step/stand_in.rs"]
+mod stand_in;
+
 use std::cell::{Cell, RefCell};
-use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
-use std::sync::OnceLock;
+use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use agentspace_hosts::HostKey;
 use agentspace_operator_api::{CallerFailure, CallerLine, Failure, Mode, Say};
 use agentspace_run::Program;
 use agentspace_state::{TailscaleClient, TailscaleFailure};
-use zeroize::Zeroizing;
 
-use crate::tailscale::{Limits, Told, Tools, set_up};
+use stand_in::{KEY, MARKER, Said, StandIn, client, key_answer, token_answer};
+use tailscale::{Limits, Told, Tools, set_up};
 
-/// What every made-up secret holds, and the stand-in's stderr.
-pub(crate) const MARKER: &str = "T02S08TESTMARKER";
-const CLIENT: &str = "tskey-client-kT02S08TESTMARKERid-T02S08TESTMARKERclient";
-pub(crate) const TOKEN: &str = "tskey-api-T02S08TESTMARKERtoken";
-pub(crate) const KEY: &str = "tskey-auth-kT02S08TESTMARKERkey-abcdefghijkl";
-
-pub(crate) fn client() -> TailscaleClient {
-    TailscaleClient::new(Zeroizing::new(CLIENT.to_string()), 0).expect("The client is in form")
-}
-
-// ---- The stand-in ----------------------------------------------------------------------------
-
-/// What the stand-in does in one run.
-#[derive(Clone)]
-pub(crate) struct Said {
-    pub(crate) code: i32,
-    pub(crate) wait_ms: u64,
-    /// How many `x`s it says before `stdout`.
-    pub(crate) before: usize,
-    stdout: String,
-}
-
-impl Said {
-    fn with(code: i32, stdout: &str) -> Said {
-        Said {
-            code,
-            wait_ms: 0,
-            before: 0,
-            stdout: stdout.to_string(),
-        }
-    }
-
-    pub(crate) fn ok(stdout: &str) -> Said {
-        Said::with(0, stdout)
-    }
-}
-
-pub(crate) fn token_answer() -> Said {
-    Said::ok(&format!(
-        "{{\"access_token\":\"{TOKEN}\",\"token_type\":\"Bearer\",\"expires_in\":3600}}\n200"
-    ))
-}
-
-pub(crate) fn key_answer() -> Said {
-    Said::ok(&format!("{{\"id\":\"k1\",\"key\":\"{KEY}\"}}\n200"))
-}
-
-/// The folder the stand-ins are in, and the one program they are links to: built once from its source,
-/// beside the test program, so that both are on one disk.
-fn built() -> &'static (PathBuf, PathBuf) {
-    static BUILT: OnceLock<(PathBuf, PathBuf)> = OnceLock::new();
-    BUILT.get_or_init(|| {
-        const SOURCE: &str = include_str!("tailscale_stand_in.rs.txt");
-        let folder = std::env::current_exe()
-            .unwrap()
-            .with_file_name("tailscale-stand-in");
-        std::fs::create_dir_all(&folder).unwrap();
-        let mut hasher = std::hash::DefaultHasher::new();
-        std::hash::Hash::hash(SOURCE, &mut hasher);
-        let end = std::env::consts::EXE_SUFFIX;
-        let hash = std::hash::Hasher::finish(&hasher);
-        let program = folder.join(format!("built-{hash:016x}{end}"));
-        if program.exists() {
-            return (folder, program);
-        }
-        // Made by a child under a name of this process's, so that no write descriptor to it is ever this
-        // process's (#0378), and one that is there is whole.
-        let own = folder.join(format!("making-{}{end}", std::process::id()));
-        let source = own.with_extension("rs");
-        std::fs::write(&source, SOURCE).unwrap();
-        let rustc = std::env::var_os("RUSTC").unwrap_or_else(|| "rustc".into());
-        let made = Command::new(rustc)
-            .args(["--edition", "2024", "--crate-name", "stand_in"])
-            .args(["-C", "debuginfo=0", "-o"])
-            .args([&own, &source])
-            .stdin(Stdio::null())
-            .output()
-            .expect("rustc starts, to build the stand-in");
-        let _ = std::fs::remove_file(&source);
-        assert!(
-            made.status.success(),
-            "The stand-in was not built: {}",
-            String::from_utf8_lossy(&made.stderr)
-        );
-        // Another run can have made it first, which is as good.
-        if std::fs::rename(&own, &program).is_err() {
-            let _ = std::fs::remove_file(&own);
-            assert!(program.exists(), "The stand-in was not put in place");
-        }
-        (folder, program)
-    })
-}
-
-/// One stand-in program in a folder of its own, with what it does in each of its runs in turn.
-pub(crate) struct StandIn {
-    folder: tempfile::TempDir,
-    path: PathBuf,
-}
-
-impl StandIn {
-    pub(crate) fn new(name: &str, says: &[Said]) -> StandIn {
-        let (parent, program) = built();
-        let folder = tempfile::Builder::new()
-            .prefix("case-")
-            .tempdir_in(parent)
-            .unwrap();
-        let path = folder
-            .path()
-            .join(format!("{name}{}", std::env::consts::EXE_SUFFIX));
-        std::fs::hard_link(program, &path).unwrap();
-        let stand_in = StandIn { folder, path };
-        for (n, said) in says.iter().enumerate() {
-            let plan = format!(
-                "{} {} {}\n{}",
-                said.code, said.wait_ms, said.before, said.stdout
-            );
-            std::fs::write(stand_in.file(n + 1, "plan"), plan).unwrap();
-        }
-        stand_in
-    }
-
-    pub(crate) fn program(&self) -> Program {
-        Program::default(self.path.clone())
-    }
-
-    fn file(&self, n: usize, what: &str) -> PathBuf {
-        PathBuf::from(format!("{}.{n}.{what}", self.path.display()))
-    }
-
-    fn read(&self, n: usize, what: &str) -> String {
-        std::fs::read_to_string(self.file(n, what)).unwrap_or_default()
-    }
-
-    /// How many times it was started.
-    pub(crate) fn runs(&self) -> usize {
-        (1..).take_while(|n| self.file(*n, "args").exists()).count()
-    }
-
-    pub(crate) fn args(&self, n: usize) -> Vec<String> {
-        self.read(n, "args").lines().map(str::to_string).collect()
-    }
-
-    pub(crate) fn stdin(&self, n: usize) -> String {
-        self.read(n, "stdin")
-    }
-
-    /// Fails when an argument or an environment of any run held a secret, or a file but the plans and
-    /// the stdins this made holds one.
-    fn check_secrecy(&self) {
-        for entry in std::fs::read_dir(self.folder.path()).unwrap() {
-            let path = entry.unwrap().path();
-            let end = path.extension().and_then(|e| e.to_str()).unwrap_or("");
-            assert_ne!(end, "leak", "A secret was in an environment");
-            if path == self.path || end == "plan" || end == "stdin" {
-                continue;
-            }
-            assert!(
-                !holds(&path),
-                "A secret was in an argument, or left in a file"
-            );
-        }
-    }
-}
-
-/// `act` with a run's tools on a host that has not joined: the stand-ins of `ssh` and `curl`, both of
-/// which do what is asked of them, and a client that is stored.
-pub(crate) fn with_stand_ins(act: impl FnOnce(&Tools<'_>, &StandIn, &StandIn)) {
-    let case = Case::new();
-    let (ssh, curl) = (
-        StandIn::new("ssh", &case.ssh),
-        StandIn::new("curl", &case.curl),
-    );
-    let tools = Tools {
-        client: &case.client,
-        ssh: &|| Ok(ssh.program()),
-        curl: &|| Ok(curl.program()),
-        limits: case.limits,
-    };
-    act(&tools, &ssh, &curl);
-}
-
-/// Whether a file under `folder`, at any depth, holds a made-up secret.
-pub(crate) fn any_holds(folder: &Path) -> bool {
-    std::fs::read_dir(folder).unwrap().any(|entry| {
-        let path = entry.unwrap().path();
-        if path.is_dir() {
-            any_holds(&path)
-        } else {
-            holds(&path)
-        }
-    })
-}
-
-/// Whether a file holds the marker.
-fn holds(path: &Path) -> bool {
-    String::from_utf8_lossy(&std::fs::read(path).unwrap()).contains(MARKER)
+/// The function the step uses from `provision.rs` is a copy here, and MUST stay the library's own.
+#[test]
+fn log_reason_is_the_librarys_own() {
+    let text = |source: &str| source.replace("\r\n", "\n");
+    let copy = text(include_str!("tailscale_step/provision.rs"));
+    let function = copy.split_once("pub(crate) fn ").expect("The copy").1;
+    let library = text(include_str!("../src/provision.rs"));
+    assert!(function.starts_with("log_reason("));
+    assert!(library.contains(function), "The copy is not the library's");
 }
 
 // ---- The step --------------------------------------------------------------------------------

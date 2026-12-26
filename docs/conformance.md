@@ -7093,14 +7093,14 @@ runner's. What was run on Linux is at the end of this section.
 | File | Cases it holds, or what changed | Spec section | Card |
 |---|---|---|---|
 | `conformance/operator/test-tailscale-client.ps1`, new | 20 results, TC1a to TC11: a secret given as an argument, the command's parameters and help, a store, a refusal of each malformed line, a removal, `-Quiet`, and the file's form, blob and access rules | [operator.md, tailscale-client](operator.md#tailscale-client); [state.md, The Tailscale client](state.md#the-tailscale-client) | #0562 |
-| `conformance/operator/test-gpu-tailscale.ps1`, new | 92 results over 45 runs of `provision`: each run gives one result for what it did and one for its secrecy, and `by-key` two more. `-Case` takes a name of the table below | [operator.md, Joining Tailscale by a key](operator.md#joining-tailscale-by-a-key) | #0562 |
+| `conformance/operator/test-gpu-tailscale.ps1`, new | 92 results over 45 runs of `provision`: each run gives one result for what it did, which also holds that no `aws` call names Tailscale, and one for its secrecy, and `by-key` two more. `-Case` takes a name of the table below | [operator.md, Joining Tailscale by a key](operator.md#joining-tailscale-by-a-key) | #0562 |
 | `conformance/operator/tailscale-common.ps1`, new | No case: the made-up secrets, and the search for them in text, bytes and files | The same | #0562 |
 | `conformance/operator/gpu-setup-common.ps1`, new | No case: what `test-gpu-setup.ps1` and `test-gpu-tailscale.ps1` share, moved out of the first | [operator.md, The GPU setup](operator.md#the-gpu-setup) | #0550, #0562 |
 | `conformance/operator/test-gpu-setup.ps1`, changed | No new result. A full run now has the `tailscale` step after `gpu done`, with no client stored, and a fourth check, the viewer's, after its install | The same | #0550, #0562 |
 | `conformance/operator/host-provision-common.ps1`, changed | A stand-in for `curl`, and `tailscale` and `secrets` in a scenario | [operator.md, The test seam](operator.md#the-test-seam) | #0562 |
 | `conformance/operator/helpers.ps1`, changed | `AGENTSPACE_CURL_CMD` is a tripwire in every run that names none | The same | #0562 |
 | `conformance/operator/test-unmet-host-retire.ps1`, changed | A `windows/amd64` host's retire says the two lines about its device last, one with no record says them only when files were removed, and a Linux host's never does. One result more | [operator.md, retire](operator.md#retire) | #0562 |
-| `conformance/operator/plants/patches/ts1.patch` to `ts40.patch` and the plants README, new; `gs10.patch`, `gs11.patch` and `gt1.patch`, made again | No case: the plants below, one fault under `crates/` each. The last three are the faults they were, on the code as #0562 leaves it | [plants/README.md](../conformance/operator/plants/README.md) | #0562 |
+| `conformance/operator/plants/patches/ts1.patch` to `ts42.patch` and the plants README, new; `gs10.patch`, `gs11.patch` and `gt1.patch`, made again | No case: the plants below, one fault under `crates/` each. The last three are the faults they were, on the code as #0562 leaves it | [plants/README.md](../conformance/operator/plants/README.md) | #0562 |
 | `conformance/operator/test-unmet-usage-help.ps1`, `test-unmet-platform-flag.ps1` and `test-unmet-host-commands-line.ps1`, changed | No new result: `tailscale-client` in the top-level help and in the lists of commands | [operator.md, Command line](operator.md#command-line) | #0562 |
 
 **The stand-in for `curl`** takes `-q --config -` alone and reads its config from its standard input. It knows the two
@@ -7136,14 +7136,14 @@ were in its environment. **No case reaches Tailscale.**
   mask](#the-shared-mask).
 - **The real clock runs.** `curl-slow` takes over a minute, and `viewer-broken` a little over 5 minutes, which is how long a part
   of the GPU setup is tried again.
-- **The plants are `ts1` to `ts40`**, one fault each, named in the results' tags. They are in
+- **The plants are `ts1` to `ts42`**, one fault each, named in the results' tags. They are in
   `conformance/operator/plants/patches`, and that folder's README, "The v1.15 Tailscale plants", gives each one's fault, tag and
   what else fails under it.
 
 **What no case shows:**
 
 - A lease state file that cannot be read when the step asks again, since such a run fails at a later step too, and the limits of
-  120 seconds, 15 minutes and 10 minutes: the crate's tests (`crates/agentspace-sync/src/tailscale_tests.rs`).
+  120 seconds, 15 minutes and 10 minutes: the crate's tests (`crates/agentspace-sync/tests/tailscale_step.rs`).
 - curl's codes 7, 35 and 60, whose words the crate's tests hold.
 - What Tailscale itself answers, and what `agentspace-tailscale.ps1` does on a host, which `box/windows/tests` and the live check
   show.
@@ -7161,8 +7161,9 @@ driver with stand-ins for what is Windows alone, against the operator built from
 | `test-unmet-platform-flag.ps1` | 88 | 0 |
 | `test-unmet-host-commands-line.ps1` | 185 | 0 |
 
-**Under each of the 40 plants every tagged result that was run failed**, for the plant's own fault. `viewer-broken` was not run
-under one; another result shows each of its plants. **This does not show** DPAPI, the access rules, a program started and ended on
+**Under each of `ts1` to `ts40` every tagged result that was run failed**, for the plant's own fault. `viewer-broken` was not run
+under one; another result shows each of its plants. `ts41` came later the same day, with the crate's tests moved out of the
+library, and `ts42` with the check that no `aws` call names Tailscale. Every tagged result of each failed under it. **This does not show** DPAPI, the access rules, a program started and ended on
 Windows, or the real `curl` and `ssh`: those were stand-ins.
 
 ### v1.15-T02-S14's cases and plants

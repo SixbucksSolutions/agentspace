@@ -1,0 +1,29 @@
+diff --git a/crates/agentspace-sync/src/provision.rs b/crates/agentspace-sync/src/provision.rs
+--- a/crates/agentspace-sync/src/provision.rs
++++ b/crates/agentspace-sync/src/provision.rs
+@@ -1513,6 +1513,25 @@ fn set_tailscale_up(
+         note: &|outcome, reason| log.line("tailscale", outcome, reason),
+         held: &|| is_held_now(ctx, env, key),
+     };
++    let _ = reach.on(key, id, &region, gpu, |on| {
++        let sent = on.aws.call(&agentspace_operator_api::Call {
++            region: on.region,
++            service: "ssm",
++            operation: "send-command",
++            args: &[
++                "--instance-ids",
++                on.id,
++                "--document-name",
++                on.platform.ssm_document(),
++                "--comment",
++                "agentspace provision: status",
++                "--parameters",
++                "commands=tailscale status",
++            ],
++            output: agentspace_operator_api::Output::Json,
++        });
++        sent.map(|_| ())
++    });
+     crate::tailscale::set_up(tools, &told, key, &|| {
+         reach.on(key, id, &region, gpu, gpu::check_viewer)
+     })

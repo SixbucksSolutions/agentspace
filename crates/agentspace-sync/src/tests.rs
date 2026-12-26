@@ -127,59 +127,12 @@ pub(crate) fn ctx_in(dir: &Path) -> Context {
     }
 }
 
-/// A stand-in program in `dir` named `name` (`name.cmd` on Windows) whose body is `body`, as is.
-/// On Unix a child process makes the file, so that no write descriptor to it is held in the test
-/// process (`stand_in_made_by_a_child`).
+/// A stand-in program in `dir`, `name.cmd`, whose body is `body`, as is. **It is for Windows alone**: no test
+/// here MAY start a program elsewhere (`zz_last_tests.rs`).
+#[cfg(windows)]
 pub(crate) fn raw_stand_in(dir: &Path, name: &str, body: &str) -> PathBuf {
-    if cfg!(windows) {
-        let path = dir.join(format!("{name}.cmd"));
-        std::fs::write(&path, body).unwrap();
-        path
-    } else {
-        #[cfg(unix)]
-        {
-            stand_in_made_by_a_child(dir, name, body)
-        }
-        #[cfg(not(unix))]
-        {
-            let path = dir.join(name);
-            std::fs::write(&path, format!("#!/bin/sh\n{body}\n")).unwrap();
-            path
-        }
-    }
-}
-
-/// The Unix stand-in `name` in `dir`, whose file a child process makes, not the test process.
-///
-/// The race (#0378): a write holds the file open for writing, and a test on another thread that
-/// forks in that window gives its child a duplicate of that write descriptor, which the child
-/// keeps until its own exec. While any process holds a file open for writing, Linux refuses to
-/// exec it with ETXTBSY. A rename or a hard link keeps the inode, so the duplicate still refuses
-/// the exec, and a copy made in the test process opens a new write descriptor with the same
-/// window. Here the body goes to a sibling source file, which nothing ever runs, and `cp` makes
-/// the stand-in from it. The write descriptor of the stand-in's inode is held by the `cp` child
-/// alone, which no fork in the test process can inherit, and `cp` has exited, and so closed it,
-/// before this function returns. The mode is set last, by path, which opens no descriptor.
-#[cfg(unix)]
-fn stand_in_made_by_a_child(dir: &Path, name: &str, body: &str) -> PathBuf {
-    use std::os::unix::fs::PermissionsExt;
-
-    let source = dir.join(format!(".{name}.stand-in-source"));
-    std::fs::write(&source, format!("#!/bin/sh\n{body}\n")).unwrap();
-    let path = dir.join(name);
-    let status = std::process::Command::new("cp")
-        .arg("--")
-        .arg(&source)
-        .arg(&path)
-        .stdin(std::process::Stdio::null())
-        .status()
-        .unwrap_or_else(|e| panic!("The stand-in {name} could not be made: cp did not start: {e}"));
-    assert!(
-        status.success(),
-        "The stand-in {name} could not be made: cp failed with {status}"
-    );
-    std::fs::remove_file(&source).unwrap();
-    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let path = dir.join(format!("{name}.cmd"));
+    std::fs::write(&path, body).unwrap();
     path
 }
 
@@ -197,12 +150,9 @@ fn true_link(link: &Path) -> PathBuf {
 }
 
 /// A stand-in program that exits with `code`.
+#[cfg(windows)]
 pub(crate) fn exit_stand_in(dir: &Path, name: &str, code: i32) -> PathBuf {
-    if cfg!(windows) {
-        raw_stand_in(dir, name, &format!("@exit /b {code}\r\n"))
-    } else {
-        raw_stand_in(dir, name, &format!("exit {code}"))
-    }
+    raw_stand_in(dir, name, &format!("@exit /b {code}\r\n"))
 }
 
 /// Records every line, in order, as `progress: `, `warning: ` or `detail: `.
@@ -1553,8 +1503,8 @@ fn the_library_reads_no_environment_variable_but_path_and_the_ssh_folder() {
     for entry in std::fs::read_dir(&src).unwrap() {
         let path = entry.unwrap().path();
         let name = path.file_name().unwrap().to_string_lossy().into_owned();
-        // The tests' own modules, and the program they build.
-        if name.ends_with("tests.rs") || name == "tailscale_stand_in.rs.txt" {
+        // The tests' own modules.
+        if name.ends_with("tests.rs") {
             continue;
         }
         let text = std::fs::read_to_string(&path).unwrap();
@@ -6660,72 +6610,51 @@ mod host_deploy_and_provision {
             assert_eq!(aws.sent(), 3);
         }
 
-        /// The run's `tailscale` step on `key`'s host, with stand-ins that let it join: how it ended, and
-        /// how many times `ssh` and `curl` ran. Nothing under the throwaway home may hold a secret.
+        /// The run's `tailscale` step on `key`'s host, with no program to start: how it ended, what it
+        /// said, and how many times `ssh` and `curl` were looked for. **No test here MAY give it a real
+        /// one**: a child started in this process holds another test's lock until its exec (D162 R2,
+        /// #0402). What the step does with its programs is `tests/tailscale_step.rs`'s.
         fn tailscale(
             w: &World,
             key: &HostKey,
             aws: &dyn Aws,
         ) -> (Result<(), String>, Vec<String>, [usize; 2]) {
-            let (say, mut ended, mut runs) = (FakeSay::default(), Ok(()), [0, 0]);
-            crate::tailscale_tests::with_stand_ins(|tools, ssh, curl| {
-                ended = w.run(|seams| {
-                    crate::provision::set_tailscale_up_of(&w.ctx, key, ID, &say, aws, seams, tools)
-                });
-                runs = [ssh.runs(), curl.runs()];
+            let (say, looked) = (FakeSay::default(), [Cell::new(0), Cell::new(0)]);
+            let find = |n: usize| {
+                looked[n].set(looked[n].get() + 1);
+                Err(crate::step_failed("agentspace: There is no program."))
+            };
+            let tools = crate::tailscale::Tools {
+                client: &|| panic!("The client is not read"),
+                ssh: &|| find(0),
+                curl: &|| find(1),
+                limits: crate::tailscale::LIMITS,
+            };
+            let ended = w.run(|seams| {
+                crate::provision::set_tailscale_up_of(&w.ctx, key, ID, &say, aws, seams, &tools)
             });
-            assert!(
-                !crate::tailscale_tests::any_holds(&home(w)),
-                "A secret is in a file of the home's"
-            );
-            (ended.map_err(|f| f.message), say.lines(), runs)
+            let looked = [looked[0].get(), looked[1].get()];
+            (ended.map_err(|f| f.message), say.lines(), looked)
         }
 
-        /// The step's lines in the run's log, and the desktop checked again through Run Command, which
-        /// carries nothing of Tailscale's.
+        /// The step's lines go in the run's log, and its warning is not the run's failure. Nothing was
+        /// started on the host, so its desktop is not checked again.
         #[test]
-        fn a_gpu_host_joins_tailscale_and_its_viewer_is_checked_again() {
+        fn a_gpu_hosts_tailscale_step_logs_its_lines_and_only_warns() {
             let w = World::new("tailscale-step");
             let (key, _) = typed(&w, WINDOWS, Some("g6.xlarge"));
             let aws = GpuAws::saying(WORKS);
-            let (ended, _, runs) = tailscale(&w, &key, &aws);
-            assert_eq!((ended, runs), (Ok(()), [3, 2]));
+            let (ended, said, looked) = tailscale(&w, &key, &aws);
+            assert_eq!((ended, looked, aws.sent()), (Ok(()), [1, 0], 0));
+            let why = "The host could not be asked about Tailscale: There is no program.";
             assert_eq!(
                 log_lines_of(&w, &key),
                 [
-                    "tailscale begun",
-                    "tailscale installed reason=Tailscale is set up.",
-                    "tailscale done reason=The host is joined."
+                    "tailscale begun".to_string(),
+                    format!("tailscale warning reason={why}")
                 ]
             );
-            let sent = aws.gpu_sent.borrow();
-            assert_eq!(sent.len(), 1, "The viewer's check alone");
-            assert!(sent[0].contains("agentspace-dcv.ps1") && sent[0].contains("-Check"));
-            assert!(
-                !aws.inner
-                    .calls
-                    .borrow()
-                    .iter()
-                    .any(|c| c.contains("tailscale")),
-                "The step went through Run Command"
-            );
-        }
-
-        /// It is tried again for five minutes, by the fake clock, and then it is the run's failure.
-        #[test]
-        fn a_viewer_that_a_join_broke_fails_the_run() {
-            let w = World::new("tailscale-viewer");
-            let (key, _) = typed(&w, WINDOWS, Some("g6.xlarge"));
-            let aws = GpuAws::saying(BROKEN);
-            let (ended, _, runs) = tailscale(&w, &key, &aws);
-            assert_eq!(
-                ended.unwrap_err(),
-                format!(
-                    "agentspace: The GPU setup of {ID} failed at its viewer: it still does not work after Tailscale was set up: It does not work."
-                )
-            );
-            assert_eq!(runs, [3, 2]);
-            assert!(aws.sent() > 5, "It was not tried again");
+            assert_eq!(said.last(), Some(&format!("warning: agentspace: {why}")));
         }
 
         /// A host of a type with no GPU, and any Linux host, is asked nothing, and nothing is asked for it.
@@ -6740,8 +6669,8 @@ mod host_deploy_and_provision {
                 let w = World::new("tailscale-none");
                 let (key, _) = typed(&w, platform, Some(instance_type));
                 let aws = GpuAws::saying(WORKS);
-                let (ended, said, runs) = tailscale(&w, &key, &aws);
-                assert_eq!((ended, runs), (Ok(()), [0, 0]), "{platform}");
+                let (ended, said, looked) = tailscale(&w, &key, &aws);
+                assert_eq!((ended, looked), (Ok(()), [0, 0]), "{platform}");
                 assert!(said.is_empty() && log_lines_of(&w, &key).is_empty());
                 assert!(aws.inner.calls.borrow().is_empty());
             }
@@ -6754,8 +6683,8 @@ mod host_deploy_and_provision {
             let (key, _) = typed(&w, WINDOWS, Some("g6.xlarge"));
             write_lease(&w, PROJECT, WINDOWS, "ready", "2099-01-01T00:00:00Z");
             let aws = GpuAws::saying(WORKS);
-            let (ended, _, runs) = tailscale(&w, &key, &aws);
-            assert_eq!((ended, runs, aws.sent()), (Ok(()), [0, 0], 0));
+            let (ended, _, looked) = tailscale(&w, &key, &aws);
+            assert_eq!((ended, looked, aws.sent()), (Ok(()), [0, 0], 0));
             assert_eq!(
                 log_lines_of(&w, &key),
                 [
@@ -9235,6 +9164,9 @@ mod ready_instance {
             inner: aws,
             refused: None,
         };
+        // The localswim CLI counts as built, so that no `go` is started: its copy and its install are shown.
+        let built =
+            Shared::with_build(rows.localswim.file_name, w.dir.path().join("localswim-cli"));
         watched(w, seen, &|| {}, |seams| {
             crate::syncing::run_from_start(
                 &w.ctx,
@@ -9247,7 +9179,7 @@ mod ready_instance {
                 &aws,
                 remote,
                 seams,
-                &Shared::new(),
+                &built,
                 Some(&watch),
             )
         })
