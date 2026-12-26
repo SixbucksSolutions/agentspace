@@ -966,7 +966,7 @@ try {
     $got = @(($r.Stdout -replace "`r`n", "`n").Trim() -split "`n" | Sort-Object)
     Assert-WtEqual ($got -join ' ; ') 'MSFT_TaskBootTrigger|True|PT5M|PT5M||| ; MSFT_TaskRegistrationTrigger|True|PT1M|PT5M|||' 'The idle task''s triggers'
   }
-  Test-WtCase 'Idle task (text) [W-IDLE-UNUSED] [W-IDLE-COND]: Every install registers it with the triggers New-AgentspaceIdleTriggers makes, and nothing takes it away' {
+  Test-WtCase 'Idle task (text) [W-IDLE-UNUSED] [W-IDLE-COND] [W-IDLE-UNDO]: Every install registers it with the triggers New-AgentspaceIdleTriggers makes, and nothing takes it away' {
     $ast = Get-WtScriptAst -Name 'install.ps1'
     $calls = @($ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.CommandAst] -and $n.GetCommandName() -ieq 'Register-ScheduledTask' }, $true) | Where-Object { $_.Extent.Text.Contains("-TaskName 'agentspace-idle'") })
     Assert-WtEqual $calls.Count 1 'Registrations of agentspace-idle'
@@ -974,8 +974,10 @@ try {
     # After any sync the next check runs within 5 minutes (D206 W1a), so every run of the install registers it again.
     Assert-Wt ($calls[0].Extent.Text.Contains(' -Force')) 'agentspace-idle MUST be registered with -Force, over the task that is there'
     Assert-Wt ([object]::ReferenceEquals($calls[0].Parent.Parent, $ast.EndBlock)) 'agentspace-idle MUST be registered at the script''s top level, under no condition'
-    $undo = @($ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.CommandAst] -and $n.GetCommandName() -in 'Unregister-ScheduledTask', 'Disable-ScheduledTask', 'Stop-ScheduledTask', 'Set-ScheduledTask' }, $true))
-    Assert-WtEqual $undo.Count 0 'Commands that take a task away, stop it or change it'
+    $undo = @($ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.CommandAst] -and $n.GetCommandName() -in 'Unregister-ScheduledTask', 'Disable-ScheduledTask', 'Stop-ScheduledTask', 'Set-ScheduledTask' }, $true) | Where-Object {
+      # One that names another task by a literal name does not reach this one; every other form is refused.
+      $_.Extent.Text -cnotmatch "-TaskName '(?!agentspace-idle')[^'*?]+'" })
+    Assert-WtEqual $undo.Count 0 'Commands that could take the idle task away, stop it or change it'
   }
   Test-WtCase 'Idle task (text) [W-IDLE-NOSTAMP] [W-IDLE-STAMPLATE] [W-IDLE-STAMPFILE] [W-IDLE-EXIT]: The install stamps the proof file just before it registers the task, so the check it starts does not power the host off under the sync' {
     $ast = Get-WtScriptAst -Name 'install.ps1'
