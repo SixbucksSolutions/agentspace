@@ -55,10 +55,10 @@ function Test-GpType {
 $sizes = @('m', 'l', 'xl', '2xl')
 for ($i = 0; $i -lt $sizes.Count; $i++) {
   $size = $sizes[$i]
-  $plant = if ($size -ceq 'l') { '(plants gp1-l4-l-wrong-type)' } else { '(no plant: gp1 faults the table at one cell, and the eight cells are the implementer''s unit test)' }
+  $plant = if ($size -ceq '2xl') { '(plants gp1-2xl-gets-xl-type)' } else { '(no plant: gp1 faults the lookup at 2xl, and each other cell of the table is the implementer''s unit test)' }
   Test-GpType -Case "A: ${sec}: a lease of size $size asking l4 makes the host $($script:GpL4[$i]) $plant" `
     -Leases @((New-GpLease -N '1' -Size $size -Gpu 'l4')) -Want $script:GpL4[$i]
-  Test-GpType -Case "B: ${sec}: a lease of size $size asking l40s makes the host $($script:GpL40s[$i]) (no plant: gp1 faults the table at one cell, and the eight cells are the implementer's unit test)" `
+  Test-GpType -Case "B: ${sec}: a lease of size $size asking l40s makes the host $($script:GpL40s[$i]) $plant" `
     -Leases @((New-GpLease -N '1' -Size $size -Gpu 'l40s')) -Want $script:GpL40s[$i]
 }
 
@@ -67,7 +67,7 @@ Test-GpType -Case "C: ${sec}: a plain lease at xl beside an l4 lease at m: the l
   -Leases @((New-GpLease -N '1' -Size 'xl' -Created '2026-11-21T00:00:01Z'), (New-GpLease -N '2' -Size 'm' -Gpu 'l4' -Created '2026-11-21T00:00:02Z')) -Want 'g6.4xlarge'
 Test-GpType -Case "D: ${sec}: a plain lease at m beside an l4 lease at xl: the l4 lease's larger size wins, g6.4xlarge (plants gp6-smallest-size-wins)" `
   -Leases @((New-GpLease -N '1' -Size 'm' -Created '2026-11-21T00:00:01Z'), (New-GpLease -N '2' -Size 'xl' -Gpu 'l4' -Created '2026-11-21T00:00:02Z')) -Want 'g6.4xlarge'
-Test-GpType -Case "E: ${sec}: two models waiting: the oldest GPU lease by created_at, l4 at l, wins though it is later in the file, and the l40s lease's larger size does not count, g6.2xlarge (plants gp1-l4-l-wrong-type, gp2-newest-model-wins, gp4-other-model-sizes)" `
+Test-GpType -Case "E: ${sec}: two models waiting: the oldest GPU lease by created_at, l4 at l, wins though it is later in the file, and the l40s lease's larger size does not count, g6.2xlarge (plants gp2-newest-model-wins, gp4-other-model-sizes)" `
   -Leases @((New-GpLease -N '1' -Size '2xl' -Gpu 'l40s' -Created '2026-11-21T00:00:09Z'), (New-GpLease -N '2' -Size 'l' -Gpu 'l4' -Created '2026-11-21T00:00:02Z')) -Want 'g6.2xlarge'
 Test-GpType -Case "F: ${sec}: two models made at the same time: the file's order decides, l40s first, g6e.xlarge (plants gp2-newest-model-wins, gp3-tie-by-model-name)" `
   -Leases @((New-GpLease -N '1' -Size 'm' -Gpu 'l40s'), (New-GpLease -N '2' -Size 'm' -Gpu 'l4')) -Want 'g6e.xlarge'
@@ -97,9 +97,9 @@ function Test-GpLinux {
     Write-HpProblems $Case $p
   }
 }
-Test-GpLinux -Case "J: ${sec}: a Linux run of a project whose Windows host waits for an l4 lease at 2xl: the Linux host's type is today's, m9g.2xlarge (plants gp19-zone-reads-for-plain-types)" `
+Test-GpLinux -Case "J: ${sec}: a Linux run of a project whose Windows host waits for an l4 lease at 2xl: the Linux host's type is today's, m9g.2xlarge (no plant: a run counts its own platform's leases alone since D91, which is older than this story)" `
   -Leases @((New-GpLease -N '1' -Size '2xl' -Gpu 'l4'), (New-GpLease -N '2' -Size 'l' -Platform 'linux/arm64')) -Want 'm9g.2xlarge'
-Test-GpLinux -Case "K: ${sec}: a Linux lease that a hand edit gave a GPU sets no type: the plain lease at s decides, m9g.large (plants gp9-unplaceable-gpu-lease-counts, gp19-zone-reads-for-plain-types)" `
+Test-GpLinux -Case "K: ${sec}: a Linux lease that a hand edit gave a GPU sets no type: the plain lease at s decides, m9g.large (plants gp9-unplaceable-gpu-lease-counts)" `
   -Leases @((New-GpLease -N '1' -Size 's' -Platform 'linux/arm64'), (New-GpLease -N '2' -Size 'm' -Gpu 'l4' -Platform 'linux/arm64')) -Want 'm9g.large'
 
 Exit-ConformanceRun
