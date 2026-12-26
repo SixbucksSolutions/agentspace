@@ -3172,7 +3172,7 @@ page gives no count of v0.08's.
 | `conformance/operator/test-unmet-resync-warnings.ps1` | The resync's read-back of the install's warnings (D138 S1, ruled a third time for #0350), each case a whole `provision -Host agentspace` run: a copy of two `install.sh: warning: ` lines and one other line giving two `resync warning reason=<rest>` lines in file order before `resync done`, with nothing printed, the host recorded `ready`, exit 0 and no `install-warnings` left, for a new host and a ready one; a copy whose scp exits 1 giving exactly one `resync warning` saying the warnings could not be read back, a stale copy not read, for both; a failed resync install making no copy, with `resync failed` and no warning; the one scp's exact arguments, its local copy in the folder that holds `provision.log` and deleted before the call, its place after the install and before the patch wait, and exactly one download in a run; a copy of `\r\n` lines whose last warning has no line feed logging both whole, with no `\r`. `windows/amd64`'s resync making one copy, from v1.15 (#0551), is shown by the crate test `a_windows_runs_resync_copies_its_warnings_back_once` | [operator.md, provision](operator.md#provision), step 7; D138 S1 | #0350 |
 | `conformance/lease-cli/test-unmet-release-ends-connections.ps1` | R1 to R15, each a case, through stand-in clients built with `csc.exe` in the throwaway home: `release` ending the alias's `ssh.exe` and `agentspace-ssh-proxy.exe` clients with their trees (R1, R3, R5, R6) and none that is not the alias's (R4); the alias file still there until the clients are ended (R2); a `release` that is itself a stand-in's child sparing that stand-in (R7, the one case that starts the program under test outside the harness: [The harness](#the-harness)); a released lease released again (R8); a `pending` lease that carries a driver (R9); an alias file that belongs to another lease (R10); `release.log` a folder (R11); no client, and an `unsatisfiable` lease (R12); ten clients within 15 seconds (R13); an expired lease (R14); and a client that comes back, counted at least 2 with no timing assumed (R15, which holds only for a second client created at or before the release's own `last-look`, the end of a later one and the count's 2 being `SKIPPED` with the cut-off named, while the first client's end and the supervisor's life are judged in every run, and which fails when no walk looked after the first client was gone or no second client was recorded: plants `ll2` and `sc2` to `sc5`, the plants' README, [The last-look plants](../conformance/lease-cli/plants/README.md#the-last-look-plants) and [The second-client plants](../conformance/lease-cli/plants/README.md#the-second-client-plants); the file names no gap). Each row that reads a `release.log` line that says `Ended` also checks the `last-look` that ends it (D172 K11, #0472). Each result name starts with the driver.md anchor the row cites and the row's number. `SKIPPED` when no `csc.exe` of the .NET Framework is found | [driver.md, Conformance cases for v0.08](driver.md#conformance-cases-for-v008) (R1 to R15), [Ending a lease's connections](driver.md#ending-a-leases-connections); [state.md, The release log](state.md#the-release-log); [lease-api.md, `release`](lease-api.md#agentspace-lease-release) | #0183 (E0.08-T04-S02) |
 | `conformance/keeper/test-unmet-keeper-guard.ps1` | G1 to G16, each with a result line named `keeper.md#<section> (G<n>): ...`: `AGENTSPACE_GUARD_CMD`'s stand-in started at the first pass with the one argument `guard` (G1, G9, G14); not started again within 300 seconds, and started again after a short `-GuardIntervalSeconds`, also from inside a wait (G2 to G4); never started while `guard.lock` is held (G5); a folder at `guard.lock`'s path logged as a failed start (G6); no `.agentspace` folder, which the keeper does not create (G7); a stand-in that cannot be started logged, with every holder unaffected (G8); the guard's environment by variable name (G10); a stand-in that outlives the keeper (G11); a one-pass run (G12); `board-holder.lock` held (G13); the two usage errors (G15); and a second keeper (G16). The file's "Gaps:" paragraph names what no stand-in shows ([The guard's start: the keeper's v0.08 cases](#the-guards-start-the-keepers-v008-cases)) | [keeper.md, Conformance cases for the guard's start](keeper.md#conformance-cases-for-the-guards-start) (G1 to G16), [Starting the guard](keeper.md#starting-the-guard) | #0184 (E0.08-T04-S03) |
-| `conformance/keeper/test-unmet-keeper-idle.ps1`, with `idle-operator-stub.cmd`, `idle-lease-stub.cmd` and `idle-ssh-stub.cmd` | **A1 to A23**, each with a result line named `keeper.md#the-idle-backstop (A<n>): ... (plant <id>-<name>)`, or `(no plant: <why>)`: a stale host's live leases released in the file's order with its exact `alive acted` line (A1); a host kept by a transcript time (A2), by its proof file (A3), by a recorded touch with no stand-in started (A4) and by a lease created under an hour ago (A11); a resident lease released like a plain one (A5); an unreadable host left while the next is released (A6); a running `windows/amd64` or `linux/amd64` host read, and released, kept or left, and one the report gives another platform left (A7a to A7h); a stopped host judged by its records, a host in another state and one not reported (A8a to A8c); `status -All` exiting 1 with a report that names no host (A9); a failed release and exit 3 (A10a, A10b); the three removed arguments (A12a to A12c); ssh's exact ten arguments, and `AGENTSPACE_NO_START` given to ssh alone (A13, and A1 for the lease CLI); a touch of one lease of a host by the build's real lease CLI, `AGENTSPACE_CMD`'s program, keeping both leases of that host with no stand-in started (A14); passes that go on while a check hangs (A15), and no second check beside it (A16); and the keeper's end, which ends a read under way at once (A17a to A17c) and waits for a release (A17d, A17e); and, from v1.13, a `status -All` that exits 1 judged host by host, the failed host left and the other released (A18), one whose report ends in the sign-in message judging no host (A19), one that exits 2 judging none (A20), a host with no `State` line left (A21), and one that exits 1 and does not name a stale host, which is left while the one it names is released (A22); and, from v1.15, a read with no `read-ok` line, whose host is left (A23). **From v1.08 A14 gives that one process its own quiet ssh stand-in** through `AGENTSPACE_SSH_CMD`, set around the one process start and restored after, since a touch of a ready Linux lease starts one, and it has one more result, `The touch starts the ssh stand-in it was given exactly once (one start)` (plant `rh1-touch-no-ssh`); every other case of the file starts no program as before. **From v1.12 A14 also gives that one process an AWS stand-in of its own** through `AGENTSPACE_AWS_CMD`, set and restored the same way, since a touch checks the sign-in, and it has one result more, `The touch starts the AWS stand-in it was given exactly once, for the sign-in check's call` (plant `pl18-no-check`). The three stand-ins are named through `AGENTSPACE_IDLE_OPERATOR_CMD`, `AGENTSPACE_IDLE_LEASE_CMD` and `AGENTSPACE_IDLE_SSH_CMD`, and no registry is written but in A15, A16, A17d and A17e. **From v1.14 A13's remote command reads Codex's work too** (#0524; D197 L1, L2): its rollout files and its thread history's `-wal`, so A13's arguments check also carries `ka29-codex-unread`. The file's header holds the plant table and its "Gaps:" paragraph ([v1.05-T01-S03's proof-of-life cases and plants](#v105-t01-s03s-proof-of-life-cases-and-plants)) | [keeper.md, The idle backstop](keeper.md#the-idle-backstop), [Its conformance cases](keeper.md#its-conformance-cases) (A1 to A23) | #0432 (E1.05-T01-S03), #0470 (E1.08-T01-S03) for A15 to A17, #0514 (E1.13-T01-S04) for A18 to A22, and #0554 (E1.15-T02-S02) for A7a to A7h and A23; I1 to I39 of #0297 and #0353 retired by #0432 |
+| `conformance/keeper/test-unmet-keeper-idle.ps1`, with `idle-operator-stub.cmd`, `idle-lease-stub.cmd` and `idle-ssh-stub.cmd` | **A1 to A23**, each with a result line named `keeper.md#the-idle-backstop (A<n>): ... (plant <id>-<name>)`, or `(no plant: <why>)`: a stale host's live leases released in the file's order with its exact `alive acted` line (A1); a host kept by a transcript time (A2), by its proof file (A3), by a recorded touch with no stand-in started (A4) and by a lease created under an hour ago (A11); a resident lease released like a plain one (A5); an unreadable host left while the next is released (A6); a running `windows/amd64` or `linux/amd64` host read, and released, kept or left, one the report gives another platform left, and a `windows/amd64` host whose read exits 3 left with a reason of its own (A7a to A7i); a stopped host judged by its records, a host in another state and one not reported (A8a to A8c); `status -All` exiting 1 with a report that names no host (A9); a failed release and exit 3 (A10a, A10b); the three removed arguments (A12a to A12c); ssh's exact ten arguments, and `AGENTSPACE_NO_START` given to ssh alone (A13, and A1 for the lease CLI); a touch of one lease of a host by the build's real lease CLI, `AGENTSPACE_CMD`'s program, keeping both leases of that host with no stand-in started (A14); passes that go on while a check hangs (A15), and no second check beside it (A16); and the keeper's end, which ends a read under way at once (A17a to A17c) and waits for a release (A17d, A17e); and, from v1.13, a `status -All` that exits 1 judged host by host, the failed host left and the other released (A18), one whose report ends in the sign-in message judging no host (A19), one that exits 2 judging none (A20), a host with no `State` line left (A21), and one that exits 1 and does not name a stale host, which is left while the one it names is released (A22); and, from v1.15, a read with no `read-ok` line, whose host is left (A23). **From v1.08 A14 gives that one process its own quiet ssh stand-in** through `AGENTSPACE_SSH_CMD`, set around the one process start and restored after, since a touch of a ready Linux lease starts one, and it has one more result, `The touch starts the ssh stand-in it was given exactly once (one start)` (plant `rh1-touch-no-ssh`); every other case of the file starts no program as before. **From v1.12 A14 also gives that one process an AWS stand-in of its own** through `AGENTSPACE_AWS_CMD`, set and restored the same way, since a touch checks the sign-in, and it has one result more, `The touch starts the AWS stand-in it was given exactly once, for the sign-in check's call` (plant `pl18-no-check`). The three stand-ins are named through `AGENTSPACE_IDLE_OPERATOR_CMD`, `AGENTSPACE_IDLE_LEASE_CMD` and `AGENTSPACE_IDLE_SSH_CMD`, and no registry is written but in A15, A16, A17d and A17e. **From v1.14 A13's remote command reads Codex's work too** (#0524; D197 L1, L2): its rollout files and its thread history's `-wal`, so A13's arguments check also carries `ka29-codex-unread`. The file's header holds the plant table and its "Gaps:" paragraph ([v1.05-T01-S03's proof-of-life cases and plants](#v105-t01-s03s-proof-of-life-cases-and-plants)) | [keeper.md, The idle backstop](keeper.md#the-idle-backstop), [Its conformance cases](keeper.md#its-conformance-cases) (A1 to A23) | #0432 (E1.05-T01-S03), #0470 (E1.08-T01-S03) for A15 to A17, #0514 (E1.13-T01-S04) for A18 to A22, and #0554 (E1.15-T02-S02) for A7a to A7i and A23; I1 to I39 of #0297 and #0353 retired by #0432 |
 | `box/tests/test_agentspace_idle.py` | Not a `test-unmet-*` file and not run by the harness: the idle check's own test, D11's rule and D57's horizon, through the idle check's three seams ([The idle check's test](#the-idle-checks-test)) | [operator.md, The idle check and the lease horizon](operator.md#the-idle-check-and-the-lease-horizon) | #0172 (E0.08-T01-S05) |
 | `box/tests/test_agentspace_install.py` | Not a `test-unmet-*` file and not run by the harness: `install.sh`'s own test, the edges of its `/etc/environment` `PATH` edit, through its two seam variables, and from #0487 the CA check, through `AGENTSPACE_INSTALL_ONLY=ca` ([The idle check's test](#the-idle-checks-test)) | [operator.md, What sync installs](operator.md#what-sync-installs) | #0193 (E0.12-T02-S03, #0252) |
 | `box/tests/test_agentspace_ask.py` | Not a `test-unmet-*` file and not run by the harness: `agentspace-ask`'s own test, its refusals, its metadata calls, its message and signature, its group and its deduplication ID, its tries and its outcomes, through its three seams ([The idle check's test](#the-idle-checks-test)) | [operator.md, Requests to the keeper](operator.md#requests-to-the-keeper) | #0526 (E1.14-T01-S05), changed by #0538 (E1.14-T02-S05) |
@@ -4497,7 +4497,7 @@ stand-ins, `idle-operator-stub.cmd`, `idle-lease-stub.cmd` and `idle-ssh-stub.cm
 cases were then A1 to A17**, those of [keeper.md, Its conformance
 cases](keeper.md#its-conformance-cases), with A8, A10, A12 and A17 as lettered parts and `-Case` taking a wildcard on a case's ID. **E1.13-T01-S04 (#0514; D191 I4, I5) adds A18 to A22**
 ([v1.13-T01-S04's cases and plants](#v113-t01-s04s-cases-and-plants)). **E1.15-T02-S02 (#0554; D206
-W3) makes A7 into A7a to A7h and adds A23, so its cases are now A1 to A23**
+W3) makes A7 into A7a to A7i and adds A23, so its cases are now A1 to A23**
 ([v1.15-T02-S02's cases and plants](#v115-t02-s02s-cases-and-plants)). **They replace I1 to
 I39 and the plants `ki01` to `ki50`**, which tested the backstop of #0297 and #0353 that D153 F13
 retired: the laptop's transcripts, the milestones copies, the warning, the gate, the resident cap
@@ -4512,7 +4512,7 @@ in every commit before #0432's.
   backoffs at 1 second, so each pass logs one `failed` line and starts nothing, and the case counts
   passes by those lines.
 - **A keeper's end cuts its check short (D172 K8), so a case MUST NOT count on a check that starts a
-  program to end within a number of passes.** A2, A3, A7b, A7c, A7f to A7h, A8b, A8c, A9, A13, A19 to A21 and A23 wait for a third
+  program to end within a number of passes.** A2, A3, A7b, A7c, A7f to A7i, A8b, A8c, A9, A13, A19 to A21 and A23 wait for a third
   `status -All`, which shows two whole checks, since a check starts only after the one before it
   ended, take what they read, and stop the keeper; their last group of calls MAY be part of a check.
   A4, A11 and A14 let a keeper end by `-MaxPasses`: their checks start no program, so each ends in
@@ -4524,6 +4524,9 @@ in every commit before #0432's.
   way and that nothing of it is left.
 - **Each stand-in records to `no-start.txt` whether `AGENTSPACE_NO_START` is `1`, unset or something
   else, never its value** (D171 G2).
+- **As the real operator, the operator stand-in refuses a `status -Host` value that holds a period**,
+  as the name of a host off `linux/arm64` does, with the real one's line and exit 2 (#0554; D206
+  W3). So a keeper that gives it a host's name in place of the project cannot read that host.
 - **A17 needs its keeper to end while a call hangs, so it judges only a keeper whose check reached
   that call.** A keeper that ended before it, as one can on a loaded laptop, is right to, and the case
   tries once more in a fresh home, with 35 passes in place of 15. Both counts end a keeper well inside
@@ -4573,7 +4576,7 @@ which MUST fail on it. A result line of the file carries the ids it MUST fail on
 | A lease's `touched_at` is its recorded proof (D153 F11) | `ka4-touch-ignored` | `recorded_proof` reads `created_at` alone | A4 |
 | The records come first (D156 T10, S2) | `ka5-records-not-first` | The stale filter keeps every host | A4, A11 (no stand-in started) |
 | A resident lease is a lease like any other (D153 F10) | `ka6-resident-skipped` | `live_hosts` drops resident records | A5 |
-| An unreadable host is left (D156 T10, S4) | `ka7-unreadable-released` | A failed read reads as no host proof | A6 (alpha), A7d (p), A7g, A23 |
+| An unreadable host is left (D156 T10, S4) | `ka7-unreadable-released` | A failed read reads as no host proof | A6 (alpha), A7d (p), A7g, A7i, A23 |
 | ssh sends `SetEnv=AGENTSPACE_NO_PROOF=1` (D156 T11) | `ka8-no-setenv` | The pair is removed from `SSH_OPTIONS` | A7a, A7e, A13 |
 | A failed release skips the host's later leases (D156 T10, S7) | `ka9-release-goes-on` | `return;` after the failed release becomes `continue;` | A10a |
 | Exit 3 counts as released | `ka10-exit3-fails` | `r.exit == 0 \|\| r.exit == 3` becomes `r.exit == 0` | A10b |
@@ -4595,17 +4598,18 @@ which MUST fail on it. A result line of the file carries the ids it MUST fail on
 | An expired AWS sign-in judges no host (D191 I5) | `ka27-sign-in-unread` | The sign-in message is not looked for | A19 |
 | An exit of 1 that names no host judges none (D191 I4) | `ka28-no-host-judged` | It is judged host by host | A9 |
 | The read covers Codex's work too (D197 L1, L2) | `ka29-codex-unread` | `remote_command` reads Claude Code's transcripts and the proof file alone, as before #0524 | A7e, A13 |
-| A running `windows/amd64` host is read (D206 W3) | `ka30-windows-left` | `platform_refused` does not take `windows/amd64` as a platform the keeper reads | A7a, A7b, A7c, A7d (p's line), A7h (the line) |
+| A running `windows/amd64` host is read (D206 W3) | `ka30-windows-left` | `platform_refused` does not take `windows/amd64` as a platform the keeper reads | A7a, A7b, A7c, A7d (p's line), A7h (the line), A7i |
 | A running `linux/amd64` host is read (D206 W3) | `ka31-linux-amd64-left` | The same for `linux/amd64` | A7e, A7f, A7g |
-| `status -Host` is given the project, never the host's name (D206 W3) | `ka32-host-name-passed` | It is given the host's name | A7a, A7b, A7c, A7e, A7f, A7g (the calls) |
+| `status -Host` is given the project, never the host's name (D206 W3) | `ka32-host-name-passed` | It is given the host's name, which the stand-in operator refuses, so the host is left | A7a, A7b, A7c, A7d (p's line), A7e, A7f, A7g, A7i |
 | A Windows host has its own read (D206 W3) | `ka33-linux-remote-to-windows` | A `windows/amd64` host is sent the Linux remote | A7a (the ten arguments) |
 | A host the report gives another platform is left (D206 W3) | `ka34-platform-line-unread` | The `Platform` line is not compared | A7h |
 | An answer with no `read-ok` line leaves the host (D156 T10, S5; D130 pin I9) | `ka35-no-read-ok-taken` | Such an answer reads as whole | A23 |
+| A Windows transcript that cannot be read is said so (D122, D206 W3) | `ka36-unreadable-unnamed` | The read's exit 3 is not told apart | A7i (the line) |
 
 **Each of ka18 to ka24 also fails tests of the crate on every target** (`idle_tests.rs`, its `mod
 beside` and `mod sh`, and `watch_tests.rs`), each named in a comment above the test.
 
-**ka25 to ka35 are patch files**, judged by the conformance lane
+**ka25 to ka36 are patch files**, judged by the conformance lane
 ([holder-refused-plants.md](../conformance/keeper/holder-refused-plants.md)); what the crate's tests
 show under them is not recorded here.
 
@@ -4617,7 +4621,7 @@ its new text, each line after a `+`, with the file's own indentation kept after 
 plant with no `+` line deletes its old text, and ka21 has a block for each of its two edits. **Each edit's old text MUST be found once in the file
 it names**, and each was, by the script that applied it. **A change of `idle.rs` that moves one of
 these texts MUST change this block with it.** **ka14-windows-host-read is retired** (#0554): the
-platform test it took out is gone. **ka25 to ka35 have no block here**: each is a patch
+platform test it took out is gone. **ka25 to ka36 have no block here**: each is a patch
 file in `conformance/keeper/plants/patches/`
 ([holder-refused-plants.md](../conformance/keeper/holder-refused-plants.md)).
 
@@ -4665,7 +4669,7 @@ file in `conformance/keeper/plants/patches/`
 +    let live = leases.iter().filter(|r| !r.resident).filter(|r| match r.state.as_str() {
 ```
 
-`ka7-unreadable-released`, crates/agentspace-keeper/src/idle.rs: check: an unreadable host reads as no host proof. Results: A6 (alpha's lease), A7d (p's lease), A7g, A23.
+`ka7-unreadable-released`, crates/agentspace-keeper/src/idle.rs: check: an unreadable host reads as no host proof. Results: A6 (alpha's lease), A7d (p's lease), A7g, A7i, A23.
 
 ```
 -                        Err(NoAnswer::Failed(reason)) => {
@@ -6718,7 +6722,8 @@ now read. **That reason is gone.**
 
 | File | Cases it holds, or what changed | Spec section | Card |
 |---|---|---|---|
-| `conformance/keeper/test-unmet-keeper-idle.ps1`, changed | A7 is now A7a to A7h, each a case of its own, and A23 is new. `-Case A7` selects all eight. A Windows host's answer from the ssh stand-in ends its lines in CR LF. The stand-ins are unchanged | [keeper.md, The idle backstop](keeper.md#the-idle-backstop), [A running host's read](keeper.md#a-running-hosts-read), [A check](keeper.md#a-check) | #0554 |
+| `conformance/keeper/test-unmet-keeper-idle.ps1`, changed | A7 is now A7a to A7i, each a case of its own, and A23 is new. `-Case A7` selects all nine. A Windows host's answer from the ssh stand-in ends its lines in CR LF | [keeper.md, The idle backstop](keeper.md#the-idle-backstop), [A running host's read](keeper.md#a-running-hosts-read), [A check](keeper.md#a-check) | #0554 |
+| `conformance/keeper/idle-operator-stub.cmd`, changed | It refuses a `status -Host` value that holds a period, with the real operator's line and exit 2. The other two stand-ins are unchanged | [keeper.md, A check](keeper.md#a-check) | #0554 |
 
 | Case | The host and its read | What it shows | Results |
 |---|---|---|---|
@@ -6728,8 +6733,9 @@ now read. **That reason is gone.**
 | A7d | `windows/amd64`, ssh exits 1, beside a stopped `linux/arm64` host `q` | The Windows host is left with `reason=ssh exited 1.`, and `q`'s lease is released | 3 |
 | A7e | `linux/amd64`, as A7a's times | As A7a, with the remote command of a `linux/arm64` host | 4 |
 | A7f | `linux/amd64`, as A7b's times | Read and kept | 3 |
-| A7g | `linux/amd64`, ssh exits 255 | Left with `reason=ssh exited 255.` | 3 |
+| A7g | `linux/amd64`, ssh exits 3 | Left with `reason=ssh exited 3.`: only a Windows host's exit 3 has a reason of its own | 3 |
 | A7h | A `windows/amd64` lease, and a report whose part has the `Platform` line `linux/amd64` | Left with `reason=The status report gives another platform for the host.`; only `status -All` runs | 3 |
+| A7i | `windows/amd64`, ssh exits 3 with nothing on stdout | Left with `reason=A transcript on the host, or its folder, could not be read.`; no release | 3 |
 | A23 | `linux/arm64`, ssh exits 0 with a stale time line and no `read-ok` | Left with `reason=The read gave no read-ok line.` (D130 pin I9) | 3 |
 
 Each count includes the case's result for the tripwires.
@@ -6738,10 +6744,15 @@ Each count includes the case's result for the tripwires.
   compared with a copy of the script pinned in the case file, as the Linux remote is pinned. Line ends
   are compared as LF, and the spaces that the encoder adds at the end are not compared. **A change of
   the keeper's script MUST change that copy with it.**
-- **What no case shows:** what the script does on a host, since the stand-in runs none, which is live;
+- **The Windows read exits 3, with nothing on stdout, when a transcript in its window, or its folder,
+  cannot be read**, and the keeper gives that exit its own reason (A7i). Every other failure of the
+  read stays exit 1. The four `-o` pairs are the same for every platform:
+  `AGENTSPACE_NO_PROOF` does not arrive on a Windows host, and nothing needs it there.
+- **What no case shows:** what the script does on a host, its exit 3 included, since the stand-in runs
+  none, which is live;
   a running host of a platform that is none of the three, and a Linux host whose `Platform` line is
   wrong, which are the crate's own tests.
-- **The plants** are six, `ka30` to `ka35`, in [the proof-of-life section's
+- **The plants** are seven, `ka30` to `ka36`, in [the proof-of-life section's
   table](#v105-t01-s03s-proof-of-life-cases-and-plants), and each one's patch and run is in
   [holder-refused-plants.md](../conformance/keeper/holder-refused-plants.md). `ka14-windows-host-read`
   is retired. `ka30` and `ka31` are made in `platform_refused`: A7h's check of the lines fails under

@@ -5,7 +5,7 @@
 # THE PROOF-OF-LIFE CHECK (v1.05-T01, docs/keeper.md, "The idle backstop": "A host's proof of life", "A running host's read", "When it runs",
 # "A check", "What a check changes", "Its programs", "Its log", "Its arguments" and "Its conformance cases", cases A1 to A23, and "The keeper's
 # end"; A1 to A14 written by E1.05-T01-S03, card #0432; D153 F10, F11, F13; D156 T10, T11; A15 to A17 by E1.08-T01-S03, card #0470; D171 G2,
-# G5; D172 K3, K8; A18 to A22 by E1.13-T01-S04, card #0514; D191 I4, I5; A7a to A7h and A23 by E1.15-T02-S02, card #0554; D206 W3, D130 pin
+# G5; D172 K3, K8; A18 to A22 by E1.13-T01-S04, card #0514; D191 I4, I5; A7a to A7i and A23 by E1.15-T02-S02, card #0554; D206 W3, D130 pin
 # I9). It replaces the cases I1 to I39 of the idle backstop that read Terry's input,
 # which D153 F13 retired. A keeper's check reads <state>\leases.json and groups its live leases by host. A host whose newest recorded proof
 # (each live lease's touched_at, or its created_at where it has none) is under an hour old is kept with no program started. For the others it
@@ -28,7 +28,8 @@
 # code the case scripted in a file beside it. The ssh stand-in finds its answer by the host alias, the ninth argument since D156 T11 added the
 # fourth `-o` pair. The case reads each call's arguments from the raw text with the argument rules of the C runtime, so a check asserts the
 # program and every argument, never the quoting (keeper.md, "Its programs"). Each also records to no-start.txt whether AGENTSPACE_NO_START is 1,
-# is unset or is something else, never its value. A stand-in hangs at a call only when the case put a .hang file beside it for that call
+# is unset or is something else, never its value. As the real operator, the operator stand-in refuses a status -Host value that holds a
+# period with exit 2, so a keeper that gives it a host's name in place of the project cannot read that host. A stand-in hangs at a call only when the case put a .hang file beside it for that call
 # (status-all, status-host-<project>, release-<id> or ssh-<alias>), until the case writes go.txt or for at least 150 seconds, past every
 # bound of keeper.md; while it or a program it started runs, held.txt beside it is held open. keeper-common.ps1 also names tripwires for aws, ssh and scp; every
 # case asserts that each was started 0 times. A seam stand-in's own times are the system's local times of day; a log time is UTC.
@@ -55,9 +56,11 @@
 #       the proof file 10 minutes old, the transcript time 3 hours ago: no line, no release. A7c: the transcript time 10 minutes ago, the proof
 #       file 3 hours old: no line, no release. A7d: ssh exits 1, beside a stale linux/arm64 host q that is stopped: `idle failed step=host
 #       host=p.windows-amd64 reason=ssh exited 1.`, then q's lease released; p's is not. A7e: linux/amd64, as A7a, with the Linux read of
-#       linux/arm64. A7f: linux/amd64, as A7b. A7g: linux/amd64, ssh exits 255: `idle failed step=host host=p.linux-amd64 reason=ssh exited
-#       255.`, no release. A7h: a windows/amd64 lease, and the report's part p.windows-amd64 has the Platform line linux/amd64: `idle failed
-#       step=host host=p.windows-amd64 reason=The status report gives another platform for the host.`, and only status -All runs.
+#       linux/arm64. A7f: linux/amd64, as A7b. A7g: linux/amd64, ssh exits 3: `idle failed step=host host=p.linux-amd64 reason=ssh exited
+#       3.`, no release. A7h: a windows/amd64 lease, and the report's part p.windows-amd64 has the Platform line linux/amd64: `idle failed
+#       step=host host=p.windows-amd64 reason=The status report gives another platform for the host.`, and only status -All runs. A7i:
+#       windows/amd64, ssh exits 3 with nothing on stdout, as the Windows read does for a transcript, or its folder, that cannot be read:
+#       `idle failed step=host host=p.windows-amd64 reason=A transcript on the host, or its folder, could not be read.`, no release.
 #   A8  (T8) A8a: host p stopped, its records stale: its lease released with no status -Host and no ssh, `last=` the record's time. A8b: host
 #       p stopping: `reason=The host is neither running nor stopped.`, no release. A8c: host p not in the report: `reason=The host is not in
 #       the status report.`, no release.
@@ -105,7 +108,7 @@
 # an act is due, which shows the keeper was checking. A control is named (no plant: control) and proves nothing about a plant.
 #
 # Timing: every wait is on what a case checks for, with a deadline, never a fixed sleep. A keeper's end cuts its check short (D172 K8), so a
-# case MUST NOT count on a check that starts a program to end within a number of passes: A2, A3, A7b, A7c, A7f to A7h, A8b, A8c, A9, A13, A19 to A21 and A23 wait until a third
+# case MUST NOT count on a check that starts a program to end within a number of passes: A2, A3, A7b, A7c, A7f to A7i, A8b, A8c, A9, A13, A19 to A21 and A23 wait until a third
 # status -All is recorded, which shows two whole checks, since a check starts only after the one before it ended, take what they read, and
 # stop the keeper; the last group of calls MAY be part of a check. A4, A11 and A14 let their first keeper end by -MaxPasses, at least two
 # checks: their checks start no program, so each ends in milliseconds. A17 needs its keeper to end while a call hangs, so it judges only a
@@ -124,14 +127,14 @@
 #     expires_at, an unreadable leases.json, and each unreadable read but ssh's exit and a missing read-ok (A23) (status -Host's failure, a
 #     read past its bound, a line that is not a time, a bad alive line) are the crate's own tests: the edge needs a clock the case does not
 #     hold.
-#   - "A running host's read": what the Windows read does on a host. The stand-in runs no script: A7a asserts the text that is sent, and
-#     the run of it is live.
+#   - "A running host's read": what the Windows read does on a host, its exit 3 included. The stand-in runs no script: A7a asserts the
+#     text that is sent, A7i what the keeper makes of exit 3, and the run of it is live.
 #   - "A check": a running host of a platform that is none of the three, and a linux/arm64 or linux/amd64 host whose Platform line is wrong
 #     or missing, are the crate's own tests.
 #   - "Its log": the five tries of a locked log, and the bytes (no BOM, one LF); the line forms are asserted.
 #
 # THE PLANT TABLE. Each plant is one edit to crates/agentspace-keeper/src/idle.rs (ka21's is two, the second in watch.rs), made in a copy of the
-# tree (a `git archive` of the head), never in a worktree. Each plant's old text MUST be found once in the file. ka25 to ka35 are patch files
+# tree (a `git archive` of the head), never in a worktree. Each plant's old text MUST be found once in the file. ka25 to ka36 are patch files
 # in conformance\keeper\plants\patches\ (conformance\keeper\holder-refused-plants.md). A result line carries the ids of the plants it MUST fail on;
 # a result no plant of the table can fail says (no plant: <why>). docs/conformance.md, "The edits of ka1 to ka24, exactly", gives each edit.
 #
@@ -144,7 +147,7 @@
 #   ka5-records-not-first      check: `.filter(|h| !h.recorded_ms.is_some_and(|r| fresh(now, r)))` becomes `.filter(|_| true)`. A4 and A11
 #                              (no stand-in started).
 #   ka6-resident-skipped       live_hosts: a resident record is not live. A5.
-#   ka7-unreadable-released    check: an unreadable read reads as no host proof. A6 (alpha's lease), A7d (p's lease), A7g and A23.
+#   ka7-unreadable-released    check: an unreadable read reads as no host proof. A6 (alpha's lease), A7d (p's lease), A7g, A7i and A23.
 #   ka8-no-setenv              SSH_OPTIONS: the `-o SetEnv=AGENTSPACE_NO_PROOF=1` pair is removed. A7a, A7e and A13.
 #   ka9-release-goes-on        release: a failed release `continue`s to the host's next lease. A10a.
 #   ka10-exit3-fails           release: `r.exit == 0 || r.exit == 3` becomes `r.exit == 0`. A10b.
@@ -169,12 +172,15 @@
 #   ka27-sign-in-unread        check: the sign-in message is not looked for. A19.
 #   ka28-no-host-judged        check: an exit of 1 whose report names no host is judged host by host. A9.
 #   ka29-codex-unread          remote_command: reads ~/.claude/projects and the proof file alone, as before D197 (#0524). A7e and A13.
-#   ka30-windows-left          platform_refused: windows/amd64 is a platform the keeper cannot read. A7a to A7c, A7d's lines and A7h's lines.
+#   ka30-windows-left          platform_refused: windows/amd64 is a platform the keeper cannot read. A7a to A7c, A7d's lines, A7h's lines
+#                              and A7i.
 #   ka31-linux-amd64-left      platform_refused: the same for linux/amd64. A7e, A7f and A7g.
-#   ka32-host-name-passed      read_host: status -Host is given the host's name, not the project. The calls of A7a to A7c and A7e to A7g.
+#   ka32-host-name-passed      read_host: status -Host is given the host's name, not the project, so the operator stand-in refuses it and
+#                              the host is left. A7a to A7c, A7d's lines, A7e to A7g and A7i.
 #   ka33-linux-remote-to-windows  remote_for: a windows/amd64 host is sent the Linux remote. A7a's ten arguments.
 #   ka34-platform-line-unread  platform_refused: the report's Platform line is not compared. A7h.
 #   ka35-no-read-ok-taken      parse_remote: an answer with no read-ok line reads as whole. A23.
+#   ka36-unreadable-unnamed    read_host: a Windows host's exit 3 is not told apart, so its reason is `ssh exited 3.`. A7i's lines.
 #
 # A14 carries a plant of the lease CLI, not of idle.rs: kt1-touch-writes-nothing, one edit to crates/agentspace-cli/src/commands/touch.rs
 # (docs/conformance.md, "The edits of kt1 to kt7, exactly"), under which the touch exits 0 and writes nothing, so the keeper releases both.
@@ -539,7 +545,9 @@ $remoteText = @'
 '@.TrimEnd()
 
 # What the remote command of a windows/amd64 host's read is (keeper.md, A running host's read; D206 W3): this start, then the script below
-# as -EncodedCommand takes it, the base64 of its UTF-16LE bytes. The script is pinned here as $remoteText pins the Linux remote.
+# as -EncodedCommand takes it, the base64 of its UTF-16LE bytes. The script is pinned here as $remoteText pins the Linux remote. It exits 3,
+# with nothing on stdout, when a transcript in its window, or its folder, cannot be read. The keeper gives every platform's ssh the same four
+# -o pairs; AGENTSPACE_NO_PROOF does not arrive on a Windows host, and nothing needs it there, since the script writes and stamps nothing.
 $windowsPrefix = 'pwsh -NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand '
 $windowsScript = (@'
 $ErrorActionPreference = 'Stop'
@@ -548,18 +556,20 @@ function Test-There($p) { try { $null = [IO.File]::GetAttributes($p); $true } ca
 if (-not $env:USERPROFILE) { throw 'No profile folder.' }
 $d = [IO.Path]::Combine($env:USERPROFILE, '.claude', 'projects')
 $t = ''
-if (Test-There $d) {
-  if (-not [IO.Directory]::Exists($d)) { throw 'Not a folder.' }
-  $after = [DateTime]::UtcNow.AddMinutes(-120)
-  foreach ($f in Get-ChildItem -LiteralPath $d -Recurse -File -Force -Filter '*.jsonl') {
-    try {
-      if ([IO.File]::GetLastWriteTimeUtc($f.FullName) -lt $after) { continue }
-      $s = [IO.FileStream]::new($f.FullName, 'Open', 'Read', 'ReadWrite, Delete')
-    } catch [IO.FileNotFoundException], [IO.DirectoryNotFoundException] { continue }
-    try { $x = [IO.StreamReader]::new($s).ReadToEnd() } finally { $s.Dispose() }
-    foreach ($m in [regex]::Matches($x, '"timestamp":"[^"\r\n]*Z"')) { if ([string]::CompareOrdinal($m.Value, $t) -gt 0) { $t = $m.Value } }
+try {
+  if (Test-There $d) {
+    if (-not [IO.Directory]::Exists($d)) { throw 'Not a folder.' }
+    $after = [DateTime]::UtcNow.AddMinutes(-120)
+    foreach ($f in Get-ChildItem -LiteralPath $d -Recurse -File -Force -Filter '*.jsonl') {
+      try {
+        if ([IO.File]::GetLastWriteTimeUtc($f.FullName) -lt $after) { continue }
+        $s = [IO.FileStream]::new($f.FullName, 'Open', 'Read', 'ReadWrite, Delete')
+      } catch [IO.FileNotFoundException], [IO.DirectoryNotFoundException] { continue }
+      try { $x = [IO.StreamReader]::new($s).ReadToEnd() } finally { $s.Dispose() }
+      foreach ($m in [regex]::Matches($x, '"timestamp":"[^"\r\n]*Z"')) { if ([string]::CompareOrdinal($m.Value, $t) -gt 0) { $t = $m.Value } }
+    }
   }
-}
+} catch { exit 3 }
 if ($t) { [Console]::Out.WriteLine($t) }
 $a = 'C:\ProgramData\agentspace\alive'
 if (Test-There $a) { [Console]::Out.WriteLine('alive ' + [DateTimeOffset]::new([IO.File]::GetLastWriteTimeUtc($a)).ToUnixTimeSeconds()) }
@@ -798,7 +808,7 @@ function Write-StaleThree {
     Add-IdleTripwires
   } }
 
-  # A7a to A7h (T7; D206 W3). A running host of every platform is read. Off linux/arm64 project p's host is p.<os>-<arch>, its alias holds
+  # A7a to A7i (T7; D206 W3). A running host of every platform is read. Off linux/arm64 project p's host is p.<os>-<arch>, its alias holds
   # that name, and status -Host is given the project and -Platform: the operator refuses the host's name, which holds a period.
   # A7a. A windows/amd64 host with no proof under an hour old is released, after its own read.
   if (Test-Selected 'A7a') { Invoke-IdleCase 'A7a' {
@@ -814,13 +824,13 @@ function Write-StaleThree {
     Stop-Watch $p
     $first = if ($snap.Entries.Count -ge 1) { $snap.Entries[0] } else { $null }
     $want = "alive acted project=p platform=windows/amd64 last=$(Format-IdleTime $base.AddMinutes(-90)) released=1 of=1"
-    Add-IdleCheck ($null -ne $first -and (Get-LineText $first) -ceq $want) 'The first line is alive acted project=p platform=windows/amd64 last=<the proof file''s time> released=1 of=1' -Plants 'ka1-stale-kept', 'ka3-alive-ignored', 'ka30-windows-left' -Why (Get-IdleLogReason)
+    Add-IdleCheck ($null -ne $first -and (Get-LineText $first) -ceq $want) 'The first line is alive acted project=p platform=windows/amd64 last=<the proof file''s time> released=1 of=1' -Plants 'ka1-stale-kept', 'ka3-alive-ignored', 'ka30-windows-left', 'ka32-host-name-passed' -Why (Get-IdleLogReason)
     $calls = @($snap.Calls)
     $wantCalls = @('op status -All', 'op status -Host p -Platform windows/amd64 -Quiet', 'ssh', "cli lease release $(Get-TestId 'a')")
     $got = @(Get-CallShapes @($calls | Select-Object -First 4))
     Add-IdleCheck (($got -join '|') -ceq ($wantCalls -join '|')) 'The check runs status -All, status -Host p -Platform windows/amd64 -Quiet and ssh, then releases the lease' -Plants 'ka1-stale-kept', 'ka30-windows-left', 'ka32-host-name-passed' -Why "Calls: $($calls.Count)."
-    Add-IdleCheck (Test-SshRead $sshCalls 'agentspace-host.p.windows-amd64' -Windows) 'ssh receives exactly ten arguments: the four -o pairs, the alias agentspace-host.p.windows-amd64 and pwsh with the encoded script of the Windows read' -Plants 'ka8-no-setenv', 'ka30-windows-left', 'ka33-linux-remote-to-windows' -Why "ssh calls: $($sshCalls.Count); arguments of the first: $(if ($sshCalls.Count -ge 1) { $sshCalls[0].Args.Count } else { 0 })."
-    Add-IdleCheck (Test-NoStart $noStartSsh '1') 'ssh is given AGENTSPACE_NO_START=1 in its environment for a Windows host' -Plants 'ka18-no-start-missing', 'ka30-windows-left' -Why "ssh calls recorded: $($noStartSsh.Count); with it 1: $(@($noStartSsh | Where-Object { $_ -ceq '1' }).Count)."
+    Add-IdleCheck (Test-SshRead $sshCalls 'agentspace-host.p.windows-amd64' -Windows) 'ssh receives exactly ten arguments: the four -o pairs, the alias agentspace-host.p.windows-amd64 and pwsh with the encoded script of the Windows read' -Plants 'ka8-no-setenv', 'ka30-windows-left', 'ka32-host-name-passed', 'ka33-linux-remote-to-windows' -Why "ssh calls: $($sshCalls.Count); arguments of the first: $(if ($sshCalls.Count -ge 1) { $sshCalls[0].Args.Count } else { 0 })."
+    Add-IdleCheck (Test-NoStart $noStartSsh '1') 'ssh is given AGENTSPACE_NO_START=1 in its environment for a Windows host' -Plants 'ka18-no-start-missing', 'ka30-windows-left', 'ka32-host-name-passed' -Why "ssh calls recorded: $($noStartSsh.Count); with it 1: $(@($noStartSsh | Where-Object { $_ -ceq '1' }).Count)."
     Add-IdleTripwires
   } }
 
@@ -843,7 +853,7 @@ function Write-StaleThree {
       $snap = Get-ActSnapshot
       Stop-Watch $p
       $calls = @($snap.Calls)
-      Add-IdleCheck ($two -and $snap.Lines.Count -eq 0) "No line is written: $keptBy keeps the $hostPlatform host" -Plants $linePlants -Why (Get-IdleLogReason)
+      Add-IdleCheck ($two -and $snap.Lines.Count -eq 0) "No line is written: $keptBy keeps the $hostPlatform host" -Plants ($linePlants + 'ka32-host-name-passed') -Why (Get-IdleLogReason)
       Add-IdleCheck ($two -and (Test-ReadTriples $calls -HostCall "op status -Host p -Platform $hostPlatform -Quiet")) "Each check runs status -All, status -Host p -Platform $hostPlatform -Quiet and ssh, and nothing else: no release" -Plants ($linePlants + 'ka32-host-name-passed') -Why "Calls: $($calls.Count); releases: $((Get-Releases $calls).Count)."
       Add-IdleTripwires
     }
@@ -861,7 +871,7 @@ function Write-StaleThree {
     Stop-Watch $p
     $texts = @($snap.Entries | Select-Object -First 2 | ForEach-Object { Get-LineText $_ })
     $want = @('idle failed step=host host=p.windows-amd64 reason=ssh exited 1.', "alive acted project=q platform=linux/arm64 last=$created released=1 of=1")
-    Add-IdleCheck (($texts -join '|') -ceq ($want -join '|')) 'The lines are idle failed step=host host=p.windows-amd64 reason=ssh exited 1., then q''s alive acted line' -Plants 'ka1-stale-kept', 'ka7-unreadable-released', 'ka11-stopped-left', 'ka12-unreadable-ends-check', 'ka30-windows-left' -Why (Get-IdleLogReason)
+    Add-IdleCheck (($texts -join '|') -ceq ($want -join '|')) 'The lines are idle failed step=host host=p.windows-amd64 reason=ssh exited 1., then q''s alive acted line' -Plants 'ka1-stale-kept', 'ka7-unreadable-released', 'ka11-stopped-left', 'ka12-unreadable-ends-check', 'ka30-windows-left', 'ka32-host-name-passed' -Why (Get-IdleLogReason)
     $rel = @(Get-Releases $snap.Calls)
     Add-IdleCheck ($rel.Count -ge 1 -and @($rel | Where-Object { (Format-Call $_) -cne "cli lease release $(Get-TestId 'b')" }).Count -eq 0) 'Only q''s lease is released; the Windows host''s is left' -Plants 'ka1-stale-kept', 'ka7-unreadable-released', 'ka11-stopped-left', 'ka12-unreadable-ends-check' -Why "Releases: $($rel.Count)."
     Add-IdleTripwires
@@ -880,29 +890,30 @@ function Write-StaleThree {
     Stop-Watch $p
     $first = if ($snap.Entries.Count -ge 1) { $snap.Entries[0] } else { $null }
     $want = "alive acted project=p platform=linux/amd64 last=$(Format-IdleTime $base.AddMinutes(-90)) released=1 of=1"
-    Add-IdleCheck ($null -ne $first -and (Get-LineText $first) -ceq $want) 'The first line is alive acted project=p platform=linux/amd64 last=<the proof file''s time> released=1 of=1' -Plants 'ka1-stale-kept', 'ka3-alive-ignored', 'ka31-linux-amd64-left' -Why (Get-IdleLogReason)
+    Add-IdleCheck ($null -ne $first -and (Get-LineText $first) -ceq $want) 'The first line is alive acted project=p platform=linux/amd64 last=<the proof file''s time> released=1 of=1' -Plants 'ka1-stale-kept', 'ka3-alive-ignored', 'ka31-linux-amd64-left', 'ka32-host-name-passed' -Why (Get-IdleLogReason)
     $calls = @($snap.Calls)
     $wantCalls = @('op status -All', 'op status -Host p -Platform linux/amd64 -Quiet', 'ssh', "cli lease release $(Get-TestId 'a')")
     $got = @(Get-CallShapes @($calls | Select-Object -First 4))
     Add-IdleCheck (($got -join '|') -ceq ($wantCalls -join '|')) 'The check runs status -All, status -Host p -Platform linux/amd64 -Quiet and ssh, then releases the lease' -Plants 'ka1-stale-kept', 'ka31-linux-amd64-left', 'ka32-host-name-passed' -Why "Calls: $($calls.Count)."
-    Add-IdleCheck (Test-SshRead $sshCalls 'agentspace-host.p.linux-amd64') 'ssh receives exactly ten arguments: the four -o pairs, the alias agentspace-host.p.linux-amd64 and the remote command of a linux/arm64 host' -Plants 'ka8-no-setenv', 'ka29-codex-unread', 'ka31-linux-amd64-left' -Why "ssh calls: $($sshCalls.Count); arguments of the first: $(if ($sshCalls.Count -ge 1) { $sshCalls[0].Args.Count } else { 0 })."
+    Add-IdleCheck (Test-SshRead $sshCalls 'agentspace-host.p.linux-amd64') 'ssh receives exactly ten arguments: the four -o pairs, the alias agentspace-host.p.linux-amd64 and the remote command of a linux/arm64 host' -Plants 'ka8-no-setenv', 'ka29-codex-unread', 'ka31-linux-amd64-left', 'ka32-host-name-passed' -Why "ssh calls: $($sshCalls.Count); arguments of the first: $(if ($sshCalls.Count -ge 1) { $sshCalls[0].Args.Count } else { 0 })."
     Add-IdleTripwires
   } }
 
-  # A7g. A linux/amd64 host that cannot be read is left.
+  # A7g. A linux/amd64 host that cannot be read is left. Its ssh exits 3, which for a Linux host is said as any other exit: the reason of its
+  # own is a Windows host's alone (A7i).
   if (Test-Selected 'A7g') { Invoke-IdleCase 'A7g' {
     Write-Leases @(New-IdleRecord 'a' -Platform 'linux/amd64')
     Set-StandFile 'status-all.txt' (Get-HostReport 'p' -Platform 'linux/amd64')
     Set-HostRead 'p.linux-amd64'
-    Set-StandFile 'ssh-agentspace-host.p.linux-amd64.exit' "255`n"
+    Set-StandFile 'ssh-agentspace-host.p.linux-amd64.exit' "3`n"
     $p = Start-IdleKeeper 90
     $two = Wait-TwoChecks $p
     $snap = Get-ActSnapshot
     Stop-Watch $p
     $entries = @($snap.Entries)
     $calls = @($snap.Calls)
-    $all = $two -and $entries.Count -ge 2 -and @($entries | Where-Object { (Get-LineText $_) -cne 'idle failed step=host host=p.linux-amd64 reason=ssh exited 255.' }).Count -eq 0
-    Add-IdleCheck $all 'Every line is idle failed step=host host=p.linux-amd64 reason=ssh exited 255.' -Plants 'ka7-unreadable-released', 'ka31-linux-amd64-left' -Why (Get-IdleLogReason)
+    $all = $two -and $entries.Count -ge 2 -and @($entries | Where-Object { (Get-LineText $_) -cne 'idle failed step=host host=p.linux-amd64 reason=ssh exited 3.' }).Count -eq 0
+    Add-IdleCheck $all 'Every line is idle failed step=host host=p.linux-amd64 reason=ssh exited 3.' -Plants 'ka7-unreadable-released', 'ka31-linux-amd64-left', 'ka32-host-name-passed' -Why (Get-IdleLogReason)
     Add-IdleCheck ($two -and (Test-ReadTriples $calls -HostCall 'op status -Host p -Platform linux/amd64 -Quiet')) 'Each check runs status -All, status -Host p -Platform linux/amd64 -Quiet and ssh, and nothing else: no release' -Plants 'ka7-unreadable-released', 'ka31-linux-amd64-left', 'ka32-host-name-passed' -Why "Calls: $($calls.Count); releases: $((Get-Releases $calls).Count)."
     Add-IdleTripwires
   } }
@@ -922,6 +933,24 @@ function Write-StaleThree {
     $all = $two -and $entries.Count -ge 2 -and @($entries | Where-Object { (Get-LineText $_) -cne 'idle failed step=host host=p.windows-amd64 reason=The status report gives another platform for the host.' }).Count -eq 0
     Add-IdleCheck $all 'Every line is idle failed step=host host=p.windows-amd64 reason=The status report gives another platform for the host.' -Plants 'ka30-windows-left', 'ka34-platform-line-unread' -Why (Get-IdleLogReason)
     Add-IdleCheck ($two -and @($calls | Where-Object { (Format-Call $_) -cne 'op status -All' }).Count -eq 0) 'Only status -All runs: no status -Host, no ssh, no release' -Plants 'ka34-platform-line-unread' -Why "Calls: $($calls.Count); releases: $((Get-Releases $calls).Count)."
+    Add-IdleTripwires
+  } }
+
+  # A7i. A windows/amd64 host whose read says, by exit 3 with nothing on stdout, that a transcript, or its folder, cannot be read is left, with
+  # a reason of its own.
+  if (Test-Selected 'A7i') { Invoke-IdleCase 'A7i' {
+    Write-Leases @(New-IdleRecord 'a' -Platform 'windows/amd64')
+    Set-StandFile 'status-all.txt' (Get-HostReport 'p' -Platform 'windows/amd64')
+    Set-StandFile 'ssh-agentspace-host.p.windows-amd64.exit' "3`n"
+    $p = Start-IdleKeeper 90
+    $two = Wait-TwoChecks $p
+    $snap = Get-ActSnapshot
+    Stop-Watch $p
+    $entries = @($snap.Entries)
+    $calls = @($snap.Calls)
+    $all = $two -and $entries.Count -ge 2 -and @($entries | Where-Object { (Get-LineText $_) -cne 'idle failed step=host host=p.windows-amd64 reason=A transcript on the host, or its folder, could not be read.' }).Count -eq 0
+    Add-IdleCheck $all 'Every line is idle failed step=host host=p.windows-amd64 reason=A transcript on the host, or its folder, could not be read.' -Plants 'ka7-unreadable-released', 'ka30-windows-left', 'ka32-host-name-passed', 'ka36-unreadable-unnamed' -Why (Get-IdleLogReason)
+    Add-IdleCheck ($two -and (Test-ReadTriples $calls -HostCall 'op status -Host p -Platform windows/amd64 -Quiet')) 'Each check runs status -All, status -Host p -Platform windows/amd64 -Quiet and ssh, and nothing else: no release' -Plants 'ka7-unreadable-released', 'ka30-windows-left', 'ka32-host-name-passed' -Why "Calls: $($calls.Count); releases: $((Get-Releases $calls).Count)."
     Add-IdleTripwires
   } }
 

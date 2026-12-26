@@ -9,9 +9,9 @@ proof-of-life check that judges a `status -All` wrongly
 ([keeper.md, The idle backstop](../../docs/keeper.md#the-idle-backstop)). E1.14-T01-S03 (#0524;
 D197 L1, L2) adds a tenth, of a check whose ssh read does not read Codex's work
 ([keeper.md, A running host's read](../../docs/keeper.md#a-running-hosts-read)). E1.15-T02-S02 (#0554;
-D206 W3) adds six, `ka30` to `ka35`, of a check that does not read every platform's host, or takes
-an answer cut short. The first five are of `conformance/keeper/test-unmet-holder-refused.ps1`, and
-the other eleven of `conformance/keeper/test-unmet-keeper-idle.ps1`. Each check that a plant MUST fail names it, in the
+D206 W3) adds seven, `ka30` to `ka36`, of a check that does not read every platform's host, takes an
+answer cut short, or does not say that a transcript cannot be read. The first five are of
+`conformance/keeper/test-unmet-holder-refused.ps1`, and the other twelve of `conformance/keeper/test-unmet-keeper-idle.ps1`. Each check that a plant MUST fail names it, in the
 form `(plant <tag>)` or `(plants <tag>, <tag>)`.
 
 - **A plant is a test asset. It MUST NOT be applied to a build that ships**, nor to a worktree: the
@@ -34,12 +34,13 @@ form `(plant <tag>)` or `(plants <tag>, <tag>)`.
 | `ka27-sign-in-unread` | `ka27-sign-in-unread.patch` | The operator's sign-in message is not looked for | `test-unmet-keeper-idle.ps1 -Case 'A19'` | The two checks of A19 |
 | `ka28-no-host-judged` | `ka28-no-host-judged.patch` | A `status -All` that exits 1 and names no host is judged host by host | `test-unmet-keeper-idle.ps1 -Case 'A9'` | The check of A9's lines |
 | `ka29-codex-unread` | `ka29-codex-unread.patch` | The ssh read's remote command reads Claude Code's transcripts and the proof file alone, as before #0524 | `test-unmet-keeper-idle.ps1 -Case 'A13'`, then `-Case 'A7e'` | The check of A13's ten arguments, and of A7e's |
-| `ka30-windows-left` | `ka30-windows-left.patch` | `platform_refused` does not take `windows/amd64` as a platform the keeper reads, so a running Windows host is left | `test-unmet-keeper-idle.ps1 -Case 'A7'` | The four checks of A7a, the two of A7b and the two of A7c, A7d's check of the lines and A7h's check of the lines |
+| `ka30-windows-left` | `ka30-windows-left.patch` | `platform_refused` does not take `windows/amd64` as a platform the keeper reads, so a running Windows host is left | `test-unmet-keeper-idle.ps1 -Case 'A7'` | The four checks of A7a, the two of A7b and the two of A7c, A7d's check of the lines, A7h's check of the lines and the two of A7i |
 | `ka31-linux-amd64-left` | `ka31-linux-amd64-left.patch` | The same for `linux/amd64` | `test-unmet-keeper-idle.ps1 -Case 'A7'` | The three checks of A7e, the two of A7f and the two of A7g |
-| `ka32-host-name-passed` | `ka32-host-name-passed.patch` | `status -Host` is given the host's name, not the project | `test-unmet-keeper-idle.ps1 -Case 'A7'` | The check of the calls of A7a, A7b, A7c, A7e, A7f and A7g |
+| `ka32-host-name-passed` | `ka32-host-name-passed.patch` | `status -Host` is given the host's name, not the project. The stand-in operator refuses it with exit 2, as the real one does, so the host is left | `test-unmet-keeper-idle.ps1 -Case 'A7'` | The four checks of A7a, the two of A7b and of A7c, A7d's check of the lines, the three of A7e, the two of A7f, of A7g and of A7i |
 | `ka33-linux-remote-to-windows` | `ka33-linux-remote-to-windows.patch` | A `windows/amd64` host is sent the Linux remote | `test-unmet-keeper-idle.ps1 -Case 'A7a'` | The check of A7a's ten arguments |
 | `ka34-platform-line-unread` | `ka34-platform-line-unread.patch` | The report's `Platform` line is not compared with the lease's platform | `test-unmet-keeper-idle.ps1 -Case 'A7h'` | The two checks of A7h |
 | `ka35-no-read-ok-taken` | `ka35-no-read-ok-taken.patch` | An answer with no `read-ok` line reads as whole | `test-unmet-keeper-idle.ps1 -Case 'A23'` | The two checks of A23 |
+| `ka36-unreadable-unnamed` | `ka36-unreadable-unnamed.patch` | A `windows/amd64` host's ssh exit 3 is not told apart, so the reason is `ssh exited 3.` | `test-unmet-keeper-idle.ps1 -Case 'A7i'` | A7i's check of the lines |
 
 ## What the cases do not show
 
