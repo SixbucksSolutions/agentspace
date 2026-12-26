@@ -495,9 +495,9 @@ exit 0
 /// - **It checks nothing of the certificate, and MUST NOT be taken to**: it reads it for a person to
 ///   compare, over a connection that ssh has already proved to be the host's.
 ///
-/// It ran on a GPU host on 2026-12-25, over ssh and under Windows PowerShell 5.1, with `127.0.0.1`: its
-/// SHA-1 was the one DCV's viewer had shown. **Its exits 3 and 4, and any other address, have not been
-/// tried on Windows.**
+/// It ran on GPU hosts on 2026-12-26, over ssh and under Windows PowerShell 5.1, with `127.0.0.1` and with
+/// the host's Tailscale address: its SHA-1 was the one DCV's viewer had shown, and it ended with 3 on a
+/// host with no DCV. **Its exit 4 has not been seen on a host.**
 pub fn desktop_certificate(address: Ipv4Addr) -> String {
     DESKTOP_CERTIFICATE.replace("ADDRESS", &address.to_string())
 }
@@ -539,8 +539,8 @@ exit 0
 ///   to 1 before each call so that an earlier one's is never read. A script that is missing answers
 ///   `failed`.
 ///
-/// It ran on a GPU host on 2026-12-25, over ssh and under PowerShell 7, with its stdin held open and
-/// lines 8 seconds apart. No more than that has been tried there.
+/// It ran on a GPU host on 2026-12-26 from `desktop` itself, over ssh and under PowerShell 7, with the
+/// real 5 minutes between two lines.
 pub const DESKTOP_PROOF: &str = r#"$ErrorActionPreference = 'Stop'
 $source = [Console]::OpenStandardInput()
 while ($true) {

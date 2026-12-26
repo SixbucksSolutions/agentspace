@@ -250,7 +250,9 @@ the project has a ready lease on `windows/amd64` (from v1.15; D206 V4, D208;
 agentspace-operator desktop -Host <project>
 ```
 
-- **Only the ssh tunnel's way has been tried on a host**, with a stand-in for the viewer (2026-12-26).
+- **It has been tried on a host over Tailscale and through the ssh tunnel, with a stand-in for the viewer
+  alone** (2026-12-26). DCV's own viewer has not been opened by it yet, and nobody has yet approved a
+  first join that `-Join` asked for.
 - **It opens Amazon DCV's viewer**, which MUST be installed on the laptop first, from
   <https://www.amazondcv.com/>. DCV's certificate SHOULD NOT be accepted in a browser.
 - **The desktop is seen over Tailscale when the host has joined it and the laptop runs it too**, and

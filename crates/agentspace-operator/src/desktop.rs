@@ -14,8 +14,8 @@
 //! - **A link to join Tailscale goes to the terminal alone**, and MUST NOT be written to any log or
 //!   file, or shown in a failure.
 //!
-//! **What a live run has shown is in operator.md, and it is not all of this**: `-Join`, and any desktop
-//! seen over Tailscale, have run against stand-ins alone.
+//! **What a live run has shown is in operator.md, and it is not all of this**: DCV's own viewer, and a
+//! first join with its link, have run against stand-ins alone.
 
 mod mask;
 mod route;
