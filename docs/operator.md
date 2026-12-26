@@ -2282,7 +2282,7 @@ Windows spec's choice it rests on (N3 to N23; architect, 2026-11-26, for v0.12-T
 | **A new stack's other creation parameters**, after `ImageId=<image>` and before `InstanceType` (N3) | None | None | `RootVolumeGiB=30`, the Windows image's own minimum (D97), then `HostOs=windows`, which picks the template's Windows first boot ([The template's Windows first boot](#the-templates-windows-first-boot)); each one argument. No failure of its own: a template that lacks `HostOs` fails `cloudformation deploy`, as any parameter it does not know does |
 | **Its first-boot user data** | The template's, unchanged: it updates and upgrades packages, installs `git`, `tmux`, `jq`, `ripgrep` and `unzip`, adds `SshPublicKey` for `ubuntu`, and installs `CaPublicKey` with its sshd drop-in when it is not empty ([The stack](#the-stack)) | The same, since it names no architecture (D94) | The template's Windows branch, which `HostOs=windows` picks, run once by EC2Launch under Windows PowerShell 5.1 as SYSTEM ([The template's Windows first boot](#the-templates-windows-first-boot)). The operator passes nothing else for it |
 | **Its bootstrap** | `box/bootstrap.sh`, carried in the operator, sent on one ssh's stdin and run by bash as `ubuntu` ([bootstrap](#bootstrap)) | The same (D94) | `box/windows/bootstrap.ps1`, carried in the operator: copied with one `scp` into the login user's home as `.agentspace-bootstrap.ps1`, then run under Windows PowerShell 5.1 with `-File` by one ssh, which removes the copy and exits with the script's status, never sent on stdin (finding 5 of the spike). A failed copy or a non-zero exit fails with `bootstrap`'s own message ([bootstrap on a Windows host](#bootstrap-on-a-windows-host)) |
-| **Its sync** | `box/system` and the CA's public key staged at `.agentspace-system` in the login user's home (D181 H8) and installed by its `install.sh` as root, the patch wait, `CLAUDE.md` copied to `~/.claude/CLAUDE.md`, Codex's rules joined into `~/.codex/AGENTS.md` by `/usr/local/bin/agentspace-codex-rules 2>/dev/null` (D197 R3), the localswim CLI built with `GOOS=linux` and `GOARCH=arm64` into `localswim-linux-arm64` and installed at `/usr/local/lib/localswim/localswim`, then the push ([sync](#sync)); the install warnings file a provisioning run's `resync` copies back, `/var/lib/agentspace/install-warnings` (D138 S1; [provision](#provision), step 7) | The same, but the localswim CLI is built with `GOARCH=amd64` into `localswim-linux-amd64` (D94) | `box/windows` and the CA's public key staged at `.agentspace-system` in the login user's home and installed by its `install.ps1`, the patch wait, `CLAUDE.md` copied to `.claude/CLAUDE.md` in that home, the localswim CLI built with `GOOS=windows` and `GOARCH=amd64` into `localswim-windows-amd64.exe` and installed at `C:\ProgramData\agentspace\localswim\localswim.exe`, then the push: Linux's rows but 6a, each with the same message and failure as Linux's ([sync on a Windows host](#sync-on-a-windows-host)); no command for Codex's rules (D97); no install warnings file, so a `resync` copies nothing back (D138 S1) |
+| **Its sync** | `box/system` and the CA's public key staged at `.agentspace-system` in the login user's home (D181 H8) and installed by its `install.sh` as root, the patch wait, `CLAUDE.md` copied to `~/.claude/CLAUDE.md`, Codex's rules joined into `~/.codex/AGENTS.md` by `/usr/local/bin/agentspace-codex-rules 2>/dev/null` (D197 R3), the localswim CLI built with `GOOS=linux` and `GOARCH=arm64` into `localswim-linux-arm64` and installed at `/usr/local/lib/localswim/localswim`, then the push ([sync](#sync)); the install warnings file a provisioning run's `resync` copies back, `/var/lib/agentspace/install-warnings` (D138 S1; [provision](#provision), step 7) | The same, but the localswim CLI is built with `GOARCH=amd64` into `localswim-linux-amd64` (D94) | `box/windows` and the CA's public key staged at `.agentspace-system` in the login user's home and installed by its `install.ps1`, the patch wait, `CLAUDE.md` copied to `.claude/CLAUDE.md` in that home, the localswim CLI built with `GOOS=windows` and `GOARCH=amd64` into `localswim-windows-amd64.exe` and installed at `C:\ProgramData\agentspace\localswim\localswim.exe`, then the push: Linux's rows but 6a, each with the same message and failure as Linux's ([sync on a Windows host](#sync-on-a-windows-host)); no command for Codex's rules (D97); the install warnings file a provisioning run's `resync` copies back, from v1.15, `C:/ProgramData/agentspace/install-warnings` (D138 S1; #0551) |
 | **Its Session Manager document**, for `up`'s patch check, `sync`'s patch wait and the guard's horizon (architect, 2026-11-26, for v0.12-T01, pin P42) | `AWS-RunShellScript`, which runs as root ([Calls by command](#calls-by-command)) | The same | `AWS-RunPowerShellScript`, which runs its commands under Windows PowerShell 5.1 as SYSTEM (D96). **Every Run Command a Windows host gets MUST be sent as a JSON value of `--parameters`, `{"commands":["<command>"]}`, never the shorthand `commands=`**, the patch check and the horizon command included, so its quotes, brackets and commas reach the host whole (architect, 2026-11-26, for v0.12-T02, pins P17 and P18) |
 | **Its login user**: the operator alias's `User` and the operator certificate's principal, from the host's platform and never stored in the registry or the alias (D95; architect, 2026-11-26, for v0.12-T01, pin P17) | `ubuntu` | `ubuntu` | `agent` (D95) |
 | **Its remote command form**: how every remote command of `sync`, `bootstrap`, `grow` and the push reaches the host's login shell (N4) | The operator's own POSIX shell text, run by `bash` ([What the laptop sends](#what-the-laptop-sends)) | The same | `powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand <b64>`, the one form, whatever shell `DefaultShell` names at that moment ([The remote command on Windows](#the-remote-command-on-windows)). A command that would pass 8,191 characters is never sent: its script goes by `scp` and runs with `-File` |
@@ -3727,8 +3727,8 @@ both Linux platforms' ([The platform seam](#the-platform-seam)).
   ClearAllForwardings=yes -q <alias>:/var/lib/agentspace/install-warnings <the host's
   folder>\install-warnings`, which copies the install's warnings back ([provision](#provision),
   step 7). Its failure fails no row. Every other `sync`, step 6's in a provisioning run included,
-  makes no such copy, and its rows are the table's. A `windows/amd64` host's resync makes none
-  either.
+  makes no such copy, and its rows are the table's. From v1.15 a `windows/amd64` host's
+  resync makes the same one copy, from `<alias>:C:/ProgramData/agentspace/install-warnings` (#0551).
 
 **After the localswim service on the laptop is updated, `sync` MUST be run again for every host**
 (`sync -All`), so that each host's localswim CLI is built from the same source as the service it
@@ -7743,7 +7743,9 @@ two differ, each step below says how.
    MAY check it again.
 8. **Without a zone,** exit 0 once the hash is printed. Whatever ends the run, no temporary file
    from steps 3 and 5 MUST be left behind: each rename consumes its own, and every other exit
-   removes them.
+   removes them. **A half that is killed outright cannot remove its own** (`SIGKILL` on Linux, any
+   ending of the process from outside on Windows): the temporary file that is left has the access
+   rules of the file it was to replace, gh and git never read it, and no later push removes it.
 
 **On any failure before step 6**, the host MUST remove every temporary file and exit non-zero (1
 today), with no hash line. A failure before the credential file's rename leaves the old credential
@@ -9973,6 +9975,7 @@ still installs it on a host that lacks it. The install, in this order:
    for SYSTEM and Administrators, and read and execute for Users, so no account but an
    administrator can change a script that SYSTEM runs. A folder that exists gets the same rules
    again. It holds `bin\`, `localswim\` and every file of [The host agent's files](#the-host-agents-files).
+   **It then empties `install-warnings` there**, so that file holds this run's warnings alone (#0551).
 4. **Installs the host agent's files** from beside itself into that folder, replacing each, and
    writes `idle.conf` only when the file there differs. Each replaced file is written whole to a
    temporary name in its folder and renamed over the old one. **It then makes
@@ -10017,8 +10020,9 @@ still installs it on a host that lacks it. The install, in this order:
      bootstrap, it changes nothing, fails nothing and prints `Installed: git does not ask gh for
      github.com's credentials yet, as Git or gh is not there; the next sync sets it`; the run's second
      `sync`, after the bootstrap, sets it.
-   - **A failure of either is one warning line on stderr and changes nothing else**, as step 10's is,
-     so it MUST NOT keep the later steps from running or change the exit code: `install.ps1: warning:
+   - **A failure of either is one warning line on stderr**, as step 10's is, and what was half
+     written is put right by the next `sync`. When git takes the empty value and not the second, the
+     install takes the empty one out again, so github.com is never left with no helper. A failure MUST NOT keep the later steps from running or change the exit code: `install.ps1: warning:
      gh's folder was not set up: <error>; gh may not use the project's GitHub token, the host is
      usable, and the next sync tries again`, or `install.ps1: warning: git was not set to ask gh for
      github.com's credentials: <error>; git may not use the project's GitHub token, the host is
@@ -10206,6 +10210,7 @@ install writes `sshd_config`'s lines with its own.
 | `C:\ProgramData\agentspace\last-patch-reboot` | The patch run | Keeps the patch run from restarting more than once per 15 minutes; kept across boots |
 | `C:\ProgramData\agentspace\gpu-restart`, `gpu-install.lock`, and `gpu-work` while an install runs (E1.15-T01-S04) | The GPU install | A restart is still needed, as Unix seconds; the file a running install has open; the driver's package and what it unpacks to ([The NVIDIA driver on a GPU host](#the-nvidia-driver-on-a-gpu-host)) |
 | `C:\ProgramData\agentspace\first-boot.log`, `boot.log`, `patch.log`, `idle.log`, `gpu.log` | The first boot, the boot task, the patch run, the idle check, the GPU install | Each one's lines, with the time in UTC (N18) |
+| `C:\ProgramData\agentspace\install-warnings` | `sync`'s install, which empties it at step 3 and adds each `install.ps1: warning: ` line to it | This install's warnings, which a provisioning run's `resync` copies back and logs ([provision](#provision), step 7; #0551) |
 | `C:\ProgramData\agentspace\localswim\localswim.exe` | `sync`, built on the laptop | The real localswim CLI for `windows/amd64` |
 | `C:\ProgramData\ssh\agentspace_ca.pub` | The first boot, then `sync` | The CA sshd trusts for user certificates |
 | `C:\ProgramData\ssh\administrators_authorized_keys` | The first boot | The user's own key, for the CA's recovery |
@@ -10758,6 +10763,10 @@ and the remote half** (D96; N17 and N23; architect, 2026-11-26, for v0.12-T02, p
     **With two lines**, it is deleted only when its whole content has exactly that form, with some
     token. Any other `hosts.yml`, which gh wrote after a sign-in by hand, is left. A file that is not
     there is no failure; one that cannot be read, or has the form and cannot be deleted, fails the push.
+    **A pushed file that something else has changed is no longer of that form, so it stays, with the
+    token in it**: `gh config set` with `-h github.com` changes it so, and MUST NOT be run on a host
+    that has the token. `agentspace-operator github-token -Remove` alone does not take such a file
+    out; it is deleted by hand on the host.
   - **`hosts.yml`, its temporary file from the moment it exists, and its folder when the half creates
     it, MUST be readable by `agent`, SYSTEM and Administrators alone**: inheritance off, and exactly
     three rules, full control each. A folder that already exists is used as it is, and an old

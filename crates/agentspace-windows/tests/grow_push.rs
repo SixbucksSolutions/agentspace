@@ -417,6 +417,20 @@ fn the_push_script_names_the_system_account_and_administrators_for_the_sign_in()
     }
 }
 
+/// H6: each file and folder is born with its rules, since a file made first and closed to others
+/// after would be open for a moment. The runs under Windows PowerShell see only finished files, so
+/// this reads the text: the one place a file is made takes the rules, and so does the folder's.
+#[test]
+fn the_push_script_makes_each_file_and_folder_with_its_rules() {
+    for script in every_push() {
+        assert_eq!(script.matches("[File]::Create(").count(), 1);
+        assert!(script.contains("[File]::Create($t,4096,'None',$fs)"));
+        assert!(script.contains("[Directory]::CreateDirectory($d,$ds)"));
+        assert!(!script.contains("WriteAll"), "a file made without rules");
+        assert!(!script.contains("Set-Content") && !script.contains("Out-File"));
+    }
+}
+
 /// A Windows host has no `github.env` (H3), and no wrapper reads one.
 #[test]
 fn the_push_script_never_names_github_env() {

@@ -407,7 +407,11 @@ function Set-AgentspaceGitHubHelper([string]$GitPath, [string]$GhPath) {
     if ([string]::Equals((Invoke-AgentspaceGitConfig $GitPath $readValues).Text, $wanted, [StringComparison]::Ordinal)) { return ($doneLine + 'already there)') }
     foreach ($change in @(@('--replace-all', $helperKey, ''), @('--add', $helperKey, $helper))) {
         $written = Invoke-AgentspaceGitConfig $GitPath $change
-        if ($written.ExitCode -ne 0) { throw ('git config exited ' + $written.ExitCode + ' (' + $written.Reason + ')') }
+        if ($written.ExitCode -ne 0) {
+            # The empty value alone would leave github.com with no helper at all, so it is taken out again.
+            if ($change[0] -ceq '--add') { [void](Invoke-AgentspaceGitConfig $GitPath @('--unset-all', $helperKey)) }
+            throw ('git config exited ' + $written.ExitCode + ' (' + $written.Reason + ')')
+        }
     }
     if (-not [string]::Equals((Invoke-AgentspaceGitConfig $GitPath $readValues).Text, $wanted, [StringComparison]::Ordinal)) {
         throw ('Git''s system configuration does not hold the two values of ' + $helperKey + ' after they were written')
@@ -899,8 +903,8 @@ Write-AgentspaceOut ('Installed: idle check (task ' + $idleState + '), patch at 
 
 # Then gh and git use the project's GitHub token (D206 K; #0551). sshd is not restarted for GH_CONFIG_DIR:
 # on Windows Server 2025 the next new ssh session saw a machine variable set while sshd was running
-# (host B, 2026-12-25). A failure of either is one warning line on stderr and changes nothing else, as step 10's
-# is: the host stays usable, with gh signed in by hand, and the next sync tries again.
+# (host B, 2026-12-25). A failure of either is one warning line on stderr and does not stop the steps after it,
+# as step 10's does not, and the next sync tries again.
 try {
     $ghFolderLine = Install-AgentspaceGhFolder $agentProfile { [Environment]::GetEnvironmentVariable('GH_CONFIG_DIR', 'Machine') } { param($value) [Environment]::SetEnvironmentVariable('GH_CONFIG_DIR', $value, 'Machine') }
     Write-AgentspaceOut $ghFolderLine

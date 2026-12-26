@@ -1291,9 +1291,9 @@ fn install_warnings_copy(home: &Path, key: &HostKey) -> PathBuf {
 const WARNINGS_UNREAD: &str = "The install's warnings could not be read back from the host.";
 
 /// One line of the resync's install warnings file, as the read-back copied it: a line that starts
-/// one of [`INSTALL_WARNING_PREFIXES`] is written as `resync warning reason=<the rest of the line>`, masked
-/// as every reason is; any other line, one that only holds the prefix further along included, is
-/// not logged. A byte that is not UTF-8 is written as U+FFFD.
+/// with one of [`INSTALL_WARNING_PREFIXES`] is written as `resync warning reason=<the rest of the
+/// line>`, masked as every reason is; any other line, one that only holds the prefix further along
+/// included, is not logged. A byte that is not UTF-8 is written as U+FFFD.
 fn log_install_warning(log: &Log, line: &[u8]) {
     if let Some(rest) = INSTALL_WARNING_PREFIXES
         .iter()

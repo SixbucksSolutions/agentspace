@@ -549,6 +549,38 @@ try {
     Assert-WtNotWritten -Case $c -Before $before
   }
 
+  # A git that does as the real one, but for `--add`, which fails; and one whose writes exit 0 and do
+  # nothing. Each is a .cmd on Windows and a shell script elsewhere.
+  $newGitStandIn = {
+    param($Case, [string]$When, [int]$Exit)
+    $cmd = "@echo off`r`necho %* | `"%SystemRoot%\System32\find.exe`" `"--$When`" >nul`r`nif not errorlevel 1 exit /b $Exit`r`n`"$realGit`" %*`r`n"
+    $sh = "#!/bin/sh`ncase `" `$* `" in *`" --$When`"*) exit $Exit;; esac`nexec '$realGit' `"`$@`"`n"
+    $path = Join-Path $Case.Dir ($IsWindows ? 'git-partly.cmd' : 'git-partly.sh')
+    Write-WtText -TestHome $testHome -Path $path -Text ($IsWindows ? $cmd : $sh)
+    if (-not $IsWindows) { & /bin/chmod +x $path }
+    return $path
+  }
+  Test-WtCase 'Helper [W-HALFWRITTEN]: When the second value cannot be added, github.com is not left with an empty helper alone' {
+    $c = New-WtHelperCase -Text "[credential]`n`thelper = manager`n"
+    $git = & $newGitStandIn $c 'add' 3
+    $r = Invoke-WtHelperStep -Case $c -Git $git
+    Assert-WtStepFailed $r
+    Assert-WtEqual (Get-WtKeyValues -Case $c -Key $helperKey) '0:' ('The values of ' + $helperKey)
+    Assert-WtEqual (Get-WtKeyValues -Case $c -Key 'credential.helper') '1:manager' 'credential.helper'
+  }
+  Test-WtCase 'Helper [W-NOTHINGWRITTEN]: A git whose writes do nothing and exit 0 is a warning, never an Installed: line' {
+    $c = New-WtHelperCase
+    $before = Read-WtBytes -Path $c.System
+    # Both writes name the key right after --replace-all or --add; reads name it after --get-all.
+    $git = & $newGitStandIn $c 'replace-all' 0
+    $text = [IO.File]::ReadAllText($git)
+    Write-WtText -TestHome $testHome -Path $git -Text $(if ($IsWindows) { $text.Replace('"%SystemRoot%\System32\find.exe" "--replace-all"', '"%SystemRoot%\System32\findstr.exe" /c:"--replace-all" /c:"--add"') } else { $text.Replace('*" --replace-all"*)', '*" --replace-all"*|*" --add"*)') })
+    if (-not $IsWindows) { & /bin/chmod +x $git }
+    $r = Invoke-WtHelperStep -Case $c -Git $git
+    Assert-WtStepFailed $r
+    Assert-WtNotWritten -Case $c -Before $before
+  }
+
   # Git asks a helper of the SYSTEM file that is named for every host, as Git for Windows names `manager`,
   # until the step's empty value for github.com drops it. A stand-in that marks its asking takes the place
   # of `manager`, which MUST NOT be started: it could answer with a real sign-in. Neither answer is printed.

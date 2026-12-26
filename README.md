@@ -1068,7 +1068,10 @@ Linux procedure:
 5. **Sign gh in at the host's prompt, only when the project has no GitHub token stored**: `gh auth
    login`, HTTPS and the web browser. It is kept in the folder that `GH_CONFIG_DIR` names. A sign-in
    from before v1.15, in `%APPDATA%\GitHub CLI`, is not read once `GH_CONFIG_DIR` is set, so without a
-   stored token gh MUST be signed in again. Claude Code is
+   stored token gh MUST be signed in again. **Such an older sign-in stays valid until it is logged out**,
+   which `GH_CONFIG_DIR="$APPDATA/GitHub CLI" gh auth logout` does at the Git Bash prompt. A sign-in made
+   by hand in the new folder MUST be logged out with `gh auth logout` before the project's token is stored,
+   since the next push replaces it. Claude Code is
    signed in (`claude`, then its URL-and-code option) only for a script or hook that runs `claude`
    on the host, and Codex is not signed in on a Windows host. **Then check who can read each file a
    sign-in or the token push wrote**, which MUST name no account but `agent`, Administrators and SYSTEM: the `icacls`
@@ -1153,8 +1156,9 @@ wrapper (`box/system/localswim`, installed to `/usr/local/bin`) around the real 
   alias, `agentspace-host.<project>`, and the ProxyCommand given no alias refuses the connection
   (D128). The push's ssh runs with `BatchMode=yes`, so an alias that
   resolves to an unknown host fails at once rather than waiting on a prompt.
-- **A send is recorded only once the box confirms it.** The box reads the lines sent, writes them to
-  a temporary file, renames it over `bot.env` and sends back the file's SHA-256, which `up`
+- **A send is recorded only once the box confirms it.** The box reads the lines sent, puts the
+  two `LOCALSWIM_` lines in a temporary file it renames over `bot.env`, and the project's GitHub token,
+  when one was sent, in its own file, and sends back the SHA-256 of what it was sent, which `up`
   compares with what it meant to write. A failed, unconfirmed or interrupted send leaves the old
   `bot.env` in place, records nothing, and is tried again at the next connection. The send's ssh
   is stopped after 20 seconds, so a hang delays a connection by at most that.

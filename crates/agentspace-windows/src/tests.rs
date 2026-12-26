@@ -805,6 +805,29 @@ mod run {
         assert_eq!(files_beside(&credential(&dir)), ["bot.env"]);
     }
 
+    /// #0551, H5 and H8: when `bot.env` cannot be replaced, the new sign-in file is in place beside
+    /// the old `bot.env`, with no hash line, so the laptop pushes again.
+    #[test]
+    fn the_push_that_cannot_replace_bot_env_leaves_the_new_sign_in_file_and_no_hash() {
+        let dir = scratch("push-github-bot-held");
+        let sent = format!("{URL}\n{TOKEN}\n{GITHUB}\n");
+        assert_accepted("three lines", &push(&dir, &sent), &sent);
+        let before = std::fs::read(credential(&dir)).unwrap();
+        let mut rules = std::fs::metadata(credential(&dir)).unwrap().permissions();
+        rules.set_readonly(true);
+        std::fs::set_permissions(credential(&dir), rules.clone()).unwrap();
+        let output = push(&dir, &format!("{TOKEN}\n{URL}\n{GITHUB_NEW}\n"));
+        #[allow(clippy::permissions_set_readonly_false)]
+        rules.set_readonly(false);
+        std::fs::set_permissions(credential(&dir), rules).unwrap();
+        assert_eq!(code(&output), Some(1));
+        assert!(output.stdout.is_empty(), "something on stdout");
+        assert!(std::fs::read(credential(&dir)).unwrap() == before);
+        assert!(std::fs::read(sign_in(&dir)).unwrap() == sign_in_for(GITHUB_NEW));
+        assert_eq!(files_beside(&credential(&dir)), ["bot.env"]);
+        assert_eq!(files_beside(&sign_in(&dir)), ["hosts.yml"]);
+    }
+
     /// #0551, H1: the end of the input ends the read, so two lines never wait out the 30 seconds.
     #[test]
     fn the_push_of_two_lines_ends_at_once_at_the_end_of_its_input() {
