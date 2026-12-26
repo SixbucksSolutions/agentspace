@@ -1555,13 +1555,14 @@ class CloudWatchSeam(CloudWatchBase):
     def test_any_other_value_is_refused_naming_every_step(self):
         # Plants: L-SEAM-REFUSAL (the refusal's text not updated), S-SEAM-REFUSAL (the text not
         # naming swap, E1.0-T01-S03). E1.10-T01-S02 made sshd a step the seam runs, so the unknown
-        # value is now one no step has, and the list names sshd too.
+        # value is now one no step has, and the list names sshd too. E1.15-T02-S09 made disk the last
+        # one it names (its step's own cases are test_agentspace_disk.py's).
         code, out, err = self.run_step(only="nosuchstep")
         self.assertEqual(
             (code, out, err.splitlines(), self.calls()),
             (1, "", ["install.sh: AGENTSPACE_INSTALL_ONLY names no step it can run alone; the "
-                     "ones it takes are environment, cloudwatch, swap, alive, ca, sshd, gh, forwards "
-                     "and codex"], []))
+                     "ones it takes are environment, cloudwatch, swap, alive, ca, sshd, gh, forwards, "
+                     "codex and disk"], []))
 
 
 def script_text():
@@ -3983,7 +3984,8 @@ SSHD_TC_HEALTHY = ["permitrootlogin no", "trustedusercakeys /etc/ssh/agentspace_
 SSHD_REFUSED = ("install.sh: sshd -t rejected the new SSH config; put the old files back and did not "
                 "reload ssh.service")
 SSHD_ONLY_REFUSED = ("install.sh: AGENTSPACE_INSTALL_ONLY names no step it can run alone; the ones "
-                     "it takes are environment, cloudwatch, swap, alive, ca, sshd, gh, forwards and codex")
+                     "it takes are environment, cloudwatch, swap, alive, ca, sshd, gh, forwards, codex and "
+                     "disk")
 SSHD_L_CA = "Installed: 127.0.0.1 exempt from sshd penalties, login grace time 30 seconds"
 SSHD_L_ALIVE = ("Installed: a session whose client has gone is dropped about 90 seconds after it goes "
                 "quiet (probe every 15 seconds, 5 unanswered)")

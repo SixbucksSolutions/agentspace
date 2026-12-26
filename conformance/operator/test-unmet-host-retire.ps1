@@ -76,15 +76,14 @@ $ErrorActionPreference = 'Stop'
 # ---- The spec's texts, copied from docs/operator.md and never from a run ----
 
 $script:RtHelpTop = @'
-Usage: agentspace-operator <command> [-Host <project> | -All] [-Platform <os/arch>] [-GiB <n>] [-Alias <alias>] [-InstanceType <type>] [-Confirm <host name>] [-Unleased] [-Project <project>] [-Remove] [-Set <region>] [-Region <region>] [-Add <letter>] [-Grow <letter>] [-Join] [-Quiet] [--help]
+Usage: agentspace-operator <command> [-Host <project> | -All] [-Platform <os/arch>] [-GiB <n>] [-Alias <alias>] [-InstanceType <type>] [-Confirm <host name>] [-Unleased] [-Project <project>] [-Remove] [-Set <region>] [-Region <region>] [-Add <letter>] [-Grow <letter>] [-DiscardWork] [-Join] [-Quiet] [--help]
 
 Manages agentspace's hosts from the laptop: each host's stack, its power, its
 system files and toolchain, the SSH CA they trust, the localswim Bot token
 and each project's GitHub token they use, the region and network new hosts are
-made in, and the disks a project adds to its Windows host. A project has a
-host on each platform it uses. Every
-command but ca, guard, github-token, region and network names its host with
--Host, or every host with -All.
+made in, and the disks a project adds to its host. A project has a host on
+each platform it uses. Every command but ca, guard, github-token, region and
+network names its host with -Host, or every host with -All.
 
 Commands:
   deploy     Create or update a host's stack, then run sync
@@ -108,8 +107,7 @@ Commands:
   region     Show the current region and the regions with a network, or
              set the current region
   network    Make agentspace's network in a region that has none
-  disk       List, add, grow or remove the disks a project adds to its
-             Windows host
+  disk       List, add, grow or remove the disks a project adds to its host
   desktop    Open the desktop of a project's Windows GPU host in Amazon
              DCV's viewer
 
@@ -119,7 +117,8 @@ Parameters:
   -Platform <os/arch>
                    With -Host: that host's platform, linux/arm64 (default),
                    linux/amd64 or windows/amd64, the one desktop is for and
-                   means without it; ca, guard and -All take none
+                   means without it; disk has no default; ca, guard and -All
+                   take none
   -All             For status, down and sync: every host, one at a time
   -GiB <n>         For grow: the GiB to add (default 2); for disk -Add: the
                    new disk's size; for disk -Grow: the GiB to add
@@ -141,6 +140,7 @@ Parameters:
   -Region <region> For network: the region to make the network in
   -Add <letter>    For disk: the disk to make, D, E, F or G
   -Grow <letter>   For disk: the disk to grow
+  -DiscardWork     For disk -Remove on a Linux host: look for no unsaved work
   -Join            For desktop: let the host join Tailscale first
   -Quiet           Print no progress or warnings; failures, status and
                    disk's list still print
@@ -173,10 +173,10 @@ that platform makes a new host.
 
 Refuses, before any AWS call, a host with a live lease of its project on
 its platform, and a host that a provisioning run or a deploy is working
-on. It then reads a windows/amd64 host's own disks, the one AWS call before
-its first change, and refuses a host that still has one, or whose disks
-cannot be read; disk -Remove removes one. A host with no record has nothing
-to retire. Run it again to finish a retire that stopped part way.
+on. It then reads the disks the project added to the host, the one AWS call
+before its first change, and refuses a host that still has one, or whose
+disks cannot be read; disk -Remove removes one. A host with no record has
+nothing to retire. Run it again to finish a retire that stopped part way.
 
 Exit codes: 0 retired, or nothing to retire; 1 failure.
 '@
@@ -517,11 +517,10 @@ function Test-RtOutcomes {
     }
   }
 }
-# The one AWS call a windows/amd64 host's retire makes before its first change: the read of its disks. No
-# other platform's retire makes it.
+# The one AWS call a host's retire makes before its first change: the read of its disks, on the host's own
+# platform. Every platform's retire makes it (#0546; D206 E5; and from #0567, D209 X14).
 function Get-RtCallDisks([string]$Project, [string]$Platform) {
-  if ($Platform -cne 'windows/amd64') { return }
-  "ec2 describe-volumes --region us-east-2 --output json --filters Name=tag:agentspace-project,Values=$Project Name=tag:agentspace-platform,Values=windows/amd64"
+  "ec2 describe-volumes --region us-east-2 --output json --filters Name=tag:agentspace-project,Values=$Project Name=tag:agentspace-platform,Values=$Platform"
 }
 # The registry text the stand-in saw at a call (the call's `hosts` member).
 function Get-RtHostsAtCall($Calls, [int]$Index) { if ($Calls.Count -gt $Index) { [string]$Calls[$Index].hosts } else { $null } }
@@ -556,7 +555,7 @@ function Get-RtGroupProblems($C, $Entries) {
   }
 }
 # The stand-in's scenario for a host's stack: describe-stacks's steps, and delete-stack's when given.
-# A windows/amd64 host's disks read as none, which retire asks before its first change (#0546; D206 E5).
+# The host's disks read as none, which retire asks before its first change (#0546; D206 E5; D209 X14).
 function Set-RtStack([string]$Stack, $Describe, $Delete = $null) {
   $s = @{ "cloudformation describe-stacks $Stack" = @($Describe); 'ec2 describe-volumes' = @(New-Step '{"Volumes":[]}') }
   if ($null -ne $Delete) { $s['cloudformation delete-stack'] = @($Delete) }
@@ -607,7 +606,7 @@ function Test-RtStackCase {
   $left = if ($Leaves -ceq 'gone') { 'removes the host''s record and every file of it' } else { 'keeps every file and the host''s record, which has lost its instance_type (step 5)' }
   Test-RtOutcomes -Prefix $Name -Arguments (Get-RtRetireArgs 'agentspace' $Platform) -Seed $seedCase -Outcomes ([ordered]@{
       "exits $ExitWanted with exactly these lines on stderr and nothing on stdout" = { param($c) Get-RtRunProblems $c.Run $ExitWanted '' $want }
-      'makes exactly these AWS calls, in this order, and no ec2 or ssm call but a Windows host''s read of its disks' = { param($c) Get-RtCallProblems $wantCalls }
+      'makes exactly these AWS calls, in this order, and no ec2 or ssm call but the read of the host''s disks' = { param($c) Get-RtCallProblems $wantCalls }
       $left = { param($c) if ($Leaves -ceq 'gone') { Get-RtGoneProblems $c } else { Get-RtKeptProblems $c } }
     })
 }
@@ -838,7 +837,7 @@ Invoke-HostFile -FileName 'test-unmet-host-retire.ps1' -Body {
       $w = Initialize-RtWorld -Platform $platL
       Set-RtStack $w.Stack @((New-RtStep $w.Stack 'CREATE_COMPLETE'), (New-Step '' (Get-RtDoesNotExist $w.Stack) 254)); $w } -Outcomes ([ordered]@{
         'exits 0 with the progress lines in order and the closing Retired line on stderr, and nothing on stdout' = { param($c) Get-RtRunProblems $c.Run 0 '' $want }
-        'calls AWS exactly describe-stacks, delete-stack and describe-stacks, with the host''s own stack, after a Windows host''s read of its disks, and makes no other ec2 or ssm call and starts no ssh or scp' = { param($c) Get-RtCallProblems $wantCalls }
+        'calls AWS exactly describe-stacks, delete-stack and describe-stacks, with the host''s own stack, after the read of the host''s disks, and makes no other ec2 or ssm call and starts no ssh or scp' = { param($c) Get-RtCallProblems $wantCalls }
         'has removed the record''s instance_type, and changed nothing else in the registry, when it makes its first call about the stack (pin P16) (plant rr14-retire-keeps-type)' = { param($c)
           $first = @(Get-RtCallDisks 'agentspace' $platL).Count
           $t = Get-RtHostsAtCall @(Get-AwsCalls) $first
