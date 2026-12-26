@@ -79,7 +79,11 @@ check "the unit runs the installed copy" "$ROOT_SAMPLE_ROOT/usr/local/sbin/agent
 sampler_pid=$!
 wait "$starter"; check "start waits for a sample" "0 root-sample: sampling" "$? $(tail -1 "$work/out")"
 check "the unit is enabled for the next boot" 1 "$(grep -c '^enable ' "$ROOT_SAMPLE_ROOT/systemctl.log")"
-bash "$script" start > "$work/out" 2>&1; check "a second start changes nothing" "0 root-sample: already sampling" "$? $(cat "$work/out")"
+bash "$script" start > "$work/out" 2>&1; check "a second start is safe" "0 root-sample: sampling" "$? $(cat "$work/out")"
+
+touch "$ROOT_SAMPLE_ROOT/var/lib/agentspace/bootstrapped"
+bash "$script" start > "$work/out" 2>&1; check "a start again after the bootstrap goes on" 0 $?
+rm -f "$ROOT_SAMPLE_ROOT/var/lib/agentspace/bootstrapped"
 
 # 3. A real file of 64 MiB is seen: the reading follows the file system.
 data=$ROOT_SAMPLE_ROOT/var/lib/agentspace-root-sample/samples
@@ -96,6 +100,14 @@ check "a failed write does not end it" yes "$(kill -0 "$sampler_pid" 2>/dev/null
 rmdir "$data"; sleep 3
 check "it writes again afterwards" yes "$([ -s "$data" ] && echo yes || echo no)"
 kill "$sampler_pid"; wait "$sampler_pid" 2>/dev/null; sampler_pid=""
+bash "$script" start > "$work/out" 2>&1
+check "samples of a sampler that has died are not a new sample" "1 root-sample: the sampler wrote no sample in 10 seconds" "$? $(cat "$work/out")"
+
+# A start that was cut off left a unit and no more: the next one finishes it.
+new_top cut
+touch "$ROOT_SAMPLE_ROOT/etc/systemd/system/agentspace-root-sample.service" "$ROOT_SAMPLE_ROOT/active"
+bash "$script" start > "$work/out" 2>&1; check "a sampler that is active and writes nothing is no success" 1 $?
+check "a start that was cut off is finished" "1 1 yes" "$(grep -c '^enable ' "$ROOT_SAMPLE_ROOT/systemctl.log") $(grep -c '^daemon-reload' "$ROOT_SAMPLE_ROOT/systemctl.log") $([ -x "$ROOT_SAMPLE_ROOT/usr/local/sbin/agentspace-root-sample" ] && echo yes || echo no)"
 
 # 5. The report of a made-up run: a peak that has gone by the end, a restart, and a swap file.
 new_top made
@@ -105,10 +117,12 @@ cat > "$ROOT_SAMPLE_ROOT/var/lib/agentspace-root-sample/samples" <<'S'
 1001 61 aaaaaaaa 3000500000 16999500000 20000000000 0 0 0
 1002 62 aaaaaaaa 7500000000 12500000000 20000000000 0 0 0
 1003 63 aaaaaaaa 5000000000 15000000000 20000000000 0 0 0
+10041033 9 bbbbbbbb 9000000000000 15000000000 20000000000 0 1 0
+1004 64 aaaaaaaa 50000000
 1033 9 bbbbbbbb 5000000000 15000000000 20000000000 0 1 0
 1034 10 bbbbbbbb 7147483648 12852516352 20000000000 2147483648 1 1
 S
-want='samples=6 boots=2 gaps_over_3s=1 gap_seconds=30 longest_gap_seconds=30 first_used=3000000000 peak_used=7500000000 peak_epoch=1002 peak_swap=0 peak_bootstrapped=0 peak_patched=0 peak_without_swap=7500000000 largest_step=4499500000 largest_step_epoch=1002 end_epoch=1034 end_used=7147483648 end_avail=12852516352 end_size=20000000000 end_swap=2147483648 end_bootstrapped=1 end_patched=1 '
+want='samples=6 bad_lines=2 boots=2 gaps_over_3s=1 gap_seconds=30 longest_gap_seconds=30 first_used=3000000000 peak_used=7500000000 peak_epoch=1002 peak_swap=0 peak_bootstrapped=0 peak_patched=0 peak_without_swap=7500000000 largest_step=4499500000 largest_step_epoch=1002 end_epoch=1034 end_used=7147483648 end_avail=12852516352 end_size=20000000000 end_swap=2147483648 end_bootstrapped=1 end_patched=1 '
 for tool in mawk gawk; do
   if ! real=$(command -v "$tool"); then echo "SKIP the report by $tool: it is not here"; skip=$((skip + 1)); continue; fi
   ln -sf "$real" "$bin/awk"
@@ -121,8 +135,10 @@ done
 made() { # <file> <peak> <end> [<key=value>]
   {
     echo 'arch=made'; echo 'disk_bytes=21474836480'; echo 'partition_bytes=20401094656'
-    echo 'fs_blocks=4980736'; echo 'fs_block_size=4096'; echo 'fs_reserved_blocks=0'; echo 'journal_blocks=16384'
-    echo "peak_used=$2"; echo "end_used=$3"; echo 'end_size=20333985792'; echo 'end_swap=2147483648'
+    echo 'fs_blocks=4980736'; echo 'fs_block_size=4096'; echo 'journal_blocks=16384'
+    echo "peak_used=$2"; echo "end_used=$3"; echo 'end_size=20333985792'
+    echo "end_avail=$((20333985792 - $3))"; echo 'sampler=active'; echo 'end_epoch=1000'; echo 'report_epoch=1002'
+    echo 'kernel_root_bytes=1'; echo 'kernel_deb_bytes=1'; echo 'longest_gap_seconds=30'; echo 'end_swap=2147483648'
     echo 'end_bootstrapped=1'; echo 'end_patched=1'
   } > "$1"
   # The last line of a key is the one that counts.
@@ -132,14 +148,22 @@ made() { # <file> <peak> <end> [<key=value>]
 answer() { bash "$script" size "$@" 2>&1 | tail -1; }
 made "$work/r1" 7677254041 5000000000; check "a peak at 80% of 10 GiB" RootVolumeGiB=10 "$(answer "$work/r1")"
 made "$work/r2" 7677254042 5000000000; check "a byte more takes the next size" RootVolumeGiB=11 "$(answer "$work/r2")"
-made "$work/r3" 6818260582 6818260582; check "at 80% of 9 GiB" RootVolumeGiB=9 "$(answer "$work/r3")"
-made "$work/r4" 5000000000 7677254042; check "the use at the end counts too" RootVolumeGiB=11 "$(answer "$work/r4")"
+made "$work/r3" 6818260582 6818260580; check "at 80% of 9 GiB" RootVolumeGiB=9 "$(answer "$work/r3")"
+made "$work/r4" 5000000000 7677254040; check "the use at the end counts too" RootVolumeGiB=11 "$(answer "$work/r4")"
 check "the larger of two platforms" RootVolumeGiB=11 "$(answer "$work/r3" "$work/r2")"
 check "the larger of two, the other way" RootVolumeGiB=11 "$(answer "$work/r2" "$work/r3")"
 made "$work/r5" 100 100; check "never under the template's minimum" RootVolumeGiB=8 "$(answer "$work/r5")"
-for key in end_swap end_bootstrapped end_patched; do
-  made "$work/r6" 7000000000 7000000000 "$key=0"
-  check "a report with $key=0 is refused" "root-sample: $work/r6 cannot be used: $key" "$(answer "$work/r6")"
+# One more kernel on top of the end is the third reading. 5677254041 and 2000000000 are at the 10 GiB line.
+made "$work/r7" 6000000000 5677254041 kernel_root_bytes=1999999999; check "one more kernel counts" RootVolumeGiB=10 "$(answer "$work/r7")"
+made "$work/r7" 6000000000 5677254042 kernel_root_bytes=1999999999; check "and a byte more" RootVolumeGiB=11 "$(answer "$work/r7")"
+set_by() { bash "$script" size "$1" | sed -n '1s/.*largest reading, //p'; }
+check "it says the kernel set it" "the use at the end with one more kernel; longest gap 30 s" "$(set_by "$work/r7")"
+check "it says the peak set it" "the highest use; longest gap 30 s" "$(set_by "$work/r1")"
+# 16 MiB that is neither used nor avail comes off the room, so the same peak needs the next size.
+made "$work/r8" 7677254041 5000000000 end_avail=15317208576; check "a reserve of the kernel's is taken off" RootVolumeGiB=11 "$(answer "$work/r8")"
+for bad in end_swap=0 end_bootstrapped=0 end_patched=0 kernel_root_bytes=0 kernel_deb_bytes= sampler=inactive end_epoch=900; do
+  made "$work/r6" 7000000000 7000000000 "$bad"
+  check "a report with $bad is refused" "root-sample: $work/r6 cannot be used: ${bad%%=*}" "$(answer "$work/r6")"
 done
 
 # 7. The laptop's script, against a stand-in aws that has no instance twice, then none reachable twice.
@@ -150,11 +174,17 @@ else
 #!/bin/bash
 count() { local n; n=$(($(cat "$FAKE_AWS/$1" 2>/dev/null || echo 0) + 1)); echo "$n" > "$FAKE_AWS/$1"; echo "$n"; }
 case "$1 $2" in
-  'ec2 describe-instances') if [ "$(count describe)" -gt "${FAKE_NONE:-0}" ]; then echo i-0123456789abcdef0; fi ;;
+  'ec2 describe-instances')
+    n=$(count describe)
+    if [ "$n" -le "${FAKE_BLIP:-0}" ]; then echo 'Could not connect to the endpoint URL' >&2; exit 255; fi
+    if [ "$n" -gt "${FAKE_NONE:-0}" ]; then echo i-0123456789abcdef0; fi ;;
   'ssm send-command')
     n=$(count send); echo "$*" >> "$FAKE_AWS/sent"
     if [ -n "${FAKE_REFUSAL:-}" ]; then
       echo "An error occurred ($FAKE_REFUSAL) when calling the SendCommand operation: arn:aws:iam::123456789012:x" >&2; exit 254
+    fi
+    if [ "$n" -le "${FAKE_THROTTLED:-0}" ]; then
+      echo 'An error occurred (ThrottlingException) when calling the SendCommand operation: Rate exceeded' >&2; exit 254
     fi
     if [ "$n" -le "${FAKE_UNREACHABLE:-0}" ]; then
       echo 'An error occurred (InvalidInstanceId) when calling the SendCommand operation: Instances [[i-0123456789abcdef0]]' >&2; exit 254
@@ -183,9 +213,14 @@ S
   laptop b -Step report -Out "$work/fetched"; check "a report is written" 0 $?
   check "and is the host's" "$(sha256sum < "$work/report")" "$(sha256sum < "$work/fetched")"
   laptop c -Step report -Out "$work/fetched"; check "a report is never written over" 1 $?
-  FAKE_REFUSAL=AccessDeniedException laptop d -Step start; check "a refusal ends it" 1 $?
+  FAKE_REFUSAL=AccessDeniedException laptop d -Step report -Out "$work/other"; check "a refusal ends a report" 1 $?
   check "with the error's code" 1 "$(grep -c 'send-command failed: AccessDeniedException' "$work/d/said")"
-  check "and no ID or ARN" 0 "$(cat "$work"/[a-d]/said | grep -c 'arn:\|123456789012\|i-0\|11111111-')"
+  laptop e -Step report -Out "$work/none/other"; check "a folder that is not there is refused before AWS is asked" "1 no" "$? $([ -e "$work/e/describe" ] && echo yes || echo no)"
+  echo '{"Status":"Success","StandardOutputContent":"root-sample: sampling\n"}' > "$FAKE_ANSWER"
+  FAKE_BLIP=2 laptop f -Step start; check "start goes on after AWS fails to answer" 0 $?
+  FAKE_THROTTLED=2 laptop g -Step start; check "start goes on after AWS refuses a send" 0 $?
+  check "and says the code once" 1 "$(grep -c ThrottlingException "$work/g/said")"
+  check "and no ID or ARN" 0 "$(cat "$work"/[a-g]/said | grep -c 'arn:\|123456789012\|i-0\|11111111-')"
 fi
 
 echo "$pass passed, $fail failed, $skip skipped"

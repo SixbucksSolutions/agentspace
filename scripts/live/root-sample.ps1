@@ -13,6 +13,12 @@
 # - `start` MUST be running before the lease that makes the host is asked. It asks every 2 seconds, for
 #   -Minutes at most, first for the instance and then for the command to be taken, and ends when the host
 #   says that it is sampling.
+# - `start` tries again after any failure but two instances with one tag, until its deadline, and says each new
+#   error's code once. A code that stays there needs a look: AccessDenied means that the sign-in or the
+#   profile's role refuses the command.
+# - `report` MUST be taken only after the lease is `ready` and the host's provision.log says `resync done` and
+#   `run done`, since the swap file and the last patch wait come before those. The last sample is what
+#   counts as the end, so nothing else is run on the host until then.
 # - It prints no ID, ARN or address: of an error of AWS's it prints the error's code alone.
 # - A command goes through the profile agentspace-run-command, as the operator's do (D195 R3), or with
 #   -NoProfileForSend as the sign-in itself.
@@ -31,6 +37,11 @@ $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $false
 
 function Write-Step([string]$Text) { Write-Host "$((Get-Date).ToString('h:mm:sstt').ToLower()) $Text" }
+# Says what start waits for, once for each change, and waits.
+function Wait-Again([string]$Text) {
+    if ($script:told -ne $Text) { $script:told = $Text; Write-Step $Text }
+    Start-Sleep -Seconds 2
+}
 function Stop-Step([string]$Text) { Write-Step "root-sample: $Text"; exit 1 }
 
 # Runs the AWS CLI. Gives its exit code, its standard output, and the code of the error it named.
@@ -44,6 +55,7 @@ function Invoke-Aws([string[]]$Words) {
 }
 
 if ($Step -eq 'report' -and -not $Out) { Stop-Step 'report needs -Out <file>' }
+if ($Out -and -not (Test-Path -LiteralPath (Split-Path -Parent ([IO.Path]::GetFullPath($Out, (Get-Location).Path))) -PathType Container)) { Stop-Step 'the -Out file''s folder is not there' }
 if ($Out -and (Test-Path -LiteralPath $Out)) { Stop-Step 'the -Out file is there already; a report is never written over' }
 $source = Join-Path $PSScriptRoot 'root-sample.sh'
 $script = [IO.File]::ReadAllText($source).Replace("`r", '')
@@ -55,33 +67,36 @@ $deadline = (Get-Date).AddMinutes($Minutes)
 try {
     [IO.File]::WriteAllText($paramFile, (ConvertTo-Json -Compress @{ commands = $commands; executionTimeout = @('120') }))
     $instance = $null
-    $told = ''
+    $script:told = ''
     while ($true) {
-        if ((Get-Date) -gt $deadline) { Stop-Step "gave up after $Minutes minutes; last: $told" }
+        if ((Get-Date) -gt $deadline) { Stop-Step "gave up after $Minutes minutes; last: $script:told" }
         if (-not $instance) {
             $found = Invoke-Aws @('ec2', 'describe-instances', '--region', $Region, '--filters', "Name=tag:project,Values=$HostStack",
                 'Name=instance-state-name,Values=pending,running', '--query', 'Reservations[].Instances[].InstanceId', '--output', 'text')
-            if ($found.Exit -ne 0) { Stop-Step "describe-instances failed: $($found.Name)" }
+            if ($found.Exit -ne 0) {
+                if ($Step -ne 'start') { Stop-Step "describe-instances failed: $($found.Name)" }
+                Wait-Again "describe-instances failed: $($found.Name); trying again"
+                continue
+            }
             $ids = @($found.Text -split '\s+' | Where-Object { $_ })
             if ($ids.Count -gt 1) { Stop-Step "$($ids.Count) instances have that tag; nothing was sent" }
             if ($ids.Count -eq 0) {
                 if ($Step -ne 'start') { Stop-Step 'no running instance has that tag' }
-                if ($told -ne 'no instance yet') { $told = 'no instance yet'; Write-Step $told }
-                Start-Sleep -Seconds 2
+                Wait-Again 'no instance yet'
                 continue
             }
             $instance = $ids[0]
-            Write-Step 'the instance is there'
         }
         $send = @('ssm', 'send-command', '--region', $Region, '--document-name', 'AWS-RunShellScript', '--instance-ids', $instance,
             '--parameters', "file://$paramFile", '--query', 'Command.CommandId', '--output', 'text')
         if (-not $NoProfileForSend) { $send += @('--profile', 'agentspace-run-command') }
         $sent = Invoke-Aws $send
         if ($sent.Exit -ne 0) {
-            # What AWS answers while the host's agent has not reached it yet.
-            if ($sent.Name -ne 'InvalidInstanceId' -or $Step -ne 'start') { Stop-Step "send-command failed: $($sent.Name)" }
-            if ($told -ne 'not reachable yet') { $told = 'not reachable yet'; Write-Step $told }
-            Start-Sleep -Seconds 2
+            if ($Step -ne 'start') { Stop-Step "send-command failed: $($sent.Name)" }
+            # InvalidInstanceId is AWS's answer while the host's agent has not reached it yet.
+            Wait-Again "not reachable yet: $($sent.Name)"
+            # Looked up again, since a stack can replace its instance.
+            $instance = $null
             continue
         }
         Write-Step 'the command was taken'
@@ -92,7 +107,7 @@ try {
             $asked = Invoke-Aws @('ssm', 'get-command-invocation', '--region', $Region, '--command-id', $sent.Text.Trim(),
                 '--instance-id', $instance, '--output', 'json')
             if ($asked.Exit -ne 0) { continue }
-            $result = $asked.Text | ConvertFrom-Json
+            try { $result = $asked.Text | ConvertFrom-Json } catch { continue }
             if ($result.Status -notin @('Pending', 'InProgress', 'Delayed')) { break }
         }
         $status = if ($result) { $result.Status } else { 'no answer' }
@@ -100,8 +115,9 @@ try {
         # The host's agent can be restarted in a first boot, with the command lost; `start` is safe to send again.
         $why = if ($result) { ([string]$result.StandardErrorContent -split "`n" | Where-Object { $_ -match '^root-sample: ' } | Select-Object -First 1) } else { '' }
         if ($why -or $Step -ne 'start') { Stop-Step "the host answered $status. $why" }
-        $told = "the host answered $status; sent again"
-        Write-Step $told
+        $detail = if ($result) { [string]$result.StatusDetails } else { '' }
+        Wait-Again "the host answered $status $detail; sending again"
+        $instance = $null
     }
     $text = [string]$result.StandardOutputContent
     if ($Step -eq 'report') {
