@@ -419,9 +419,9 @@ try {
       "${sec}: DK4 disk -Grow changes the volume to the total and has the host grow its file system to it $noPlant",
       "${sec}: DK5a disk -Remove from a running host has the host release it, then detaches it, then deletes it $noPlant",
       "${sec}: DK5b disk -Remove whose release failed makes neither a detach nor a delete $noPlant",
-      "${sec}: DK8 disk -Add to a Linux host attaches at /dev/sdf and runs agentspace-disk set-up, in order $noPlant",
-      "${sec}: DK9 disk -Remove whose Linux release failed makes neither a detach nor a delete $noPlant",
-      "${sec}: DK10 disk -Remove that fails after the Linux host let go says how to finish it $noPlant")
+      "${sec}: DK8 disk -Add to a Linux host attaches at /dev/sdf and runs agentspace-disk set-up, in order (plant dk8-windows-device)",
+      "${sec}: DK9 disk -Remove whose Linux release failed makes neither a detach nor a delete (plant dk9-release-unheeded)",
+      "${sec}: DK10 disk -Remove that fails after the Linux host let go says how to finish it (plant dk10-finish-without-discard)")
     if (-not $h.CaReady) {
       foreach ($n in $signedNames) { Write-ConformanceResult -Name $n -Status SKIPPED -Reason $h.CaReason }
     } else {
