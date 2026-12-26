@@ -1,0 +1,16 @@
+diff --git a/crates/agentspace-operator/src/disk.rs b/crates/agentspace-operator/src/disk.rs
+index 42d44b2..3a1f793 100644
+--- a/crates/agentspace-operator/src/disk.rs
++++ b/crates/agentspace-operator/src/disk.rs
+@@ -591,9 +591,9 @@ fn remove(parts: &Parts, host: &HostRef, letter: char) -> Result<(), Failure> {
+     }
+     if !disk.detached() {
+         // By its ID, so that what is deleted is what was read as detached.
+-        wait(parts, host, letter, "detached", |now| {
++        let _ = wait(parts, host, letter, "detached", |now| {
+             Ok(now.id == disk.id && now.detached())
+-        })?;
++        });
+     }
+     change(parts, host, "delete-volume", &["--volume-id", &disk.id])?;
+     parts

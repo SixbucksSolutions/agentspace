@@ -46,12 +46,13 @@ $ErrorActionPreference = 'Stop'
 $script:PfHelp = @{}
 # top (operator.md lines 2223 to 2267)
 $script:PfHelp['top'] = @'
-Usage: agentspace-operator <command> [-Host <project> | -All] [-Platform <os/arch>] [-GiB <n>] [-Alias <alias>] [-InstanceType <type>] [-Confirm <host name>] [-Unleased] [-Project <project>] [-Remove] [-Set <region>] [-Region <region>] [-Quiet] [--help]
+Usage: agentspace-operator <command> [-Host <project> | -All] [-Platform <os/arch>] [-GiB <n>] [-Alias <alias>] [-InstanceType <type>] [-Confirm <host name>] [-Unleased] [-Project <project>] [-Remove] [-Set <region>] [-Region <region>] [-Add <letter>] [-Grow <letter>] [-Quiet] [--help]
 
 Manages agentspace's hosts from the laptop: each host's stack, its power, its
 system files and toolchain, the SSH CA they trust, the localswim Bot token
-and each project's GitHub token they use, and the region and network new
-hosts are made in. A project has a host on each platform it uses. Every
+and each project's GitHub token they use, the region and network new hosts are
+made in, and the disks a project adds to its Windows host. A project has a
+host on each platform it uses. Every
 command but ca, guard, github-token, region and network names its host with
 -Host, or every host with -All.
 
@@ -77,6 +78,8 @@ Commands:
   region     Show the current region and the regions with a network, or
              set the current region
   network    Make agentspace's network in a region that has none
+  disk       List, add, grow or remove the disks a project adds to its
+             Windows host
 
 Parameters:
   -Host <project>  The project whose host to act on; every command but ca
@@ -85,27 +88,32 @@ Parameters:
                    With -Host: that host's platform, linux/arm64 (default),
                    linux/amd64 or windows/amd64; ca, guard and -All take none
   -All             For status, down and sync: every host, one at a time
-  -GiB <n>         For grow: the GiB to add (default 2)
+  -GiB <n>         For grow: the GiB to add (default 2); for disk -Add: the
+                   new disk's size; for disk -Grow: the GiB to add
   -Alias <alias>   For up: the SSH host alias the token push uses
                    (default: the host's own)
   -InstanceType <type>
                    For deploy: the instance type to give the host
   -Confirm <host name>
-                   For retire: the host's name, typed out
+                   For retire: the host's name, typed out; for disk
+                   -Remove: <host name>:<letter>
   -Unleased        For down: stop the host only if no live lease of the
                    project on its platform exists and no run is making it
   -Project <project>
                    For github-token: the project whose GitHub token to store
                    or remove
   -Remove          For github-token: remove the project's token
+  -Remove <letter> For disk: the disk to remove, with everything on it
   -Set <region>    For region: the region new hosts are made in
   -Region <region> For network: the region to make the network in
-  -Quiet           Print no progress or warnings; failures and status
-                   still print
+  -Add <letter>    For disk: the disk to make, D, E, F or G
+  -Grow <letter>   For disk: the disk to grow
+  -Quiet           Print no progress or warnings; failures, status and
+                   disk's list still print
   -h, --help       Print this help, or a command's, and exit
 
 The operator's own messages go to stderr; deploy, sync, bootstrap, provision,
-grow and network pass other programs' output through. up writes nothing to
+grow, network and disk pass other programs' output through. up writes nothing to
 stdout, so it is safe in an SSH ProxyCommand. github-token prints its link
 and its result to stdout. A GitHub token on the command line is refused, by
 every command.

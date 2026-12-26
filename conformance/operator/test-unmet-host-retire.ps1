@@ -76,12 +76,13 @@ $ErrorActionPreference = 'Stop'
 # ---- The spec's texts, copied from docs/operator.md and never from a run ----
 
 $script:RtHelpTop = @'
-Usage: agentspace-operator <command> [-Host <project> | -All] [-Platform <os/arch>] [-GiB <n>] [-Alias <alias>] [-InstanceType <type>] [-Confirm <host name>] [-Unleased] [-Project <project>] [-Remove] [-Set <region>] [-Region <region>] [-Quiet] [--help]
+Usage: agentspace-operator <command> [-Host <project> | -All] [-Platform <os/arch>] [-GiB <n>] [-Alias <alias>] [-InstanceType <type>] [-Confirm <host name>] [-Unleased] [-Project <project>] [-Remove] [-Set <region>] [-Region <region>] [-Add <letter>] [-Grow <letter>] [-Quiet] [--help]
 
 Manages agentspace's hosts from the laptop: each host's stack, its power, its
 system files and toolchain, the SSH CA they trust, the localswim Bot token
-and each project's GitHub token they use, and the region and network new
-hosts are made in. A project has a host on each platform it uses. Every
+and each project's GitHub token they use, the region and network new hosts are
+made in, and the disks a project adds to its Windows host. A project has a
+host on each platform it uses. Every
 command but ca, guard, github-token, region and network names its host with
 -Host, or every host with -All.
 
@@ -107,6 +108,8 @@ Commands:
   region     Show the current region and the regions with a network, or
              set the current region
   network    Make agentspace's network in a region that has none
+  disk       List, add, grow or remove the disks a project adds to its
+             Windows host
 
 Parameters:
   -Host <project>  The project whose host to act on; every command but ca
@@ -115,27 +118,32 @@ Parameters:
                    With -Host: that host's platform, linux/arm64 (default),
                    linux/amd64 or windows/amd64; ca, guard and -All take none
   -All             For status, down and sync: every host, one at a time
-  -GiB <n>         For grow: the GiB to add (default 2)
+  -GiB <n>         For grow: the GiB to add (default 2); for disk -Add: the
+                   new disk's size; for disk -Grow: the GiB to add
   -Alias <alias>   For up: the SSH host alias the token push uses
                    (default: the host's own)
   -InstanceType <type>
                    For deploy: the instance type to give the host
   -Confirm <host name>
-                   For retire: the host's name, typed out
+                   For retire: the host's name, typed out; for disk
+                   -Remove: <host name>:<letter>
   -Unleased        For down: stop the host only if no live lease of the
                    project on its platform exists and no run is making it
   -Project <project>
                    For github-token: the project whose GitHub token to store
                    or remove
   -Remove          For github-token: remove the project's token
+  -Remove <letter> For disk: the disk to remove, with everything on it
   -Set <region>    For region: the region new hosts are made in
   -Region <region> For network: the region to make the network in
-  -Quiet           Print no progress or warnings; failures and status
-                   still print
+  -Add <letter>    For disk: the disk to make, D, E, F or G
+  -Grow <letter>   For disk: the disk to grow
+  -Quiet           Print no progress or warnings; failures, status and
+                   disk's list still print
   -h, --help       Print this help, or a command's, and exit
 
 The operator's own messages go to stderr; deploy, sync, bootstrap, provision,
-grow and network pass other programs' output through. up writes nothing to
+grow, network and disk pass other programs' output through. up writes nothing to
 stdout, so it is safe in an SSH ProxyCommand. github-token prints its link
 and its result to stdout. A GitHub token on the command line is refused, by
 every command.
@@ -161,8 +169,10 @@ that platform makes a new host.
 
 Refuses, before any AWS call, a host with a live lease of its project on
 its platform, and a host that a provisioning run or a deploy is working
-on. A host with no record has nothing to retire. Run it again to
-finish a retire that stopped part way.
+on. It then reads a windows/amd64 host's own disks, the one AWS call before
+its first change, and refuses a host that still has one, or whose disks
+cannot be read; disk -Remove removes one. A host with no record has nothing
+to retire. Run it again to finish a retire that stopped part way.
 
 Exit codes: 0 retired, or nothing to retire; 1 failure.
 '@
@@ -170,7 +180,7 @@ function Get-RtHelp([string]$Text) { (($Text -replace "`r`n", "`n") + "`n") }
 
 $script:RtSignIn = "agentspace: AWS sign-in has expired. Run 'aws login --remote' and open its link in a fresh Incognito window, then retry."
 $script:RtCredText = 'Unable to locate credentials. You can configure credentials by running "aws login".'
-$script:RtCommands = 'The commands are deploy, up, sync, bootstrap, provision, ca, down, status, grow, guard, retire, github-token, region and network.'
+$script:RtCommands = 'The commands are deploy, up, sync, bootstrap, provision, ca, down, status, grow, guard, retire, github-token, region, network and disk.'
 $script:RtTmpHex = 'a1b2c3d4e5f60718'
 $script:RtKeygen = Join-Path $env:SystemRoot 'System32\OpenSSH\ssh-keygen.exe'
 
@@ -503,6 +513,12 @@ function Test-RtOutcomes {
     }
   }
 }
+# The one AWS call a windows/amd64 host's retire makes before its first change: the read of its disks. No
+# other platform's retire makes it.
+function Get-RtCallDisks([string]$Project, [string]$Platform) {
+  if ($Platform -cne 'windows/amd64') { return }
+  "ec2 describe-volumes --region us-east-2 --output json --filters Name=tag:agentspace-project,Values=$Project Name=tag:agentspace-platform,Values=windows/amd64"
+}
 # The registry text the stand-in saw at a call (the call's `hosts` member).
 function Get-RtHostsAtCall($Calls, [int]$Index) { if ($Calls.Count -gt $Index) { [string]$Calls[$Index].hosts } else { $null } }
 # The problems of a retired host: nothing of its own left, and the registry without its record.
@@ -536,8 +552,9 @@ function Get-RtGroupProblems($C, $Entries) {
   }
 }
 # The stand-in's scenario for a host's stack: describe-stacks's steps, and delete-stack's when given.
+# A windows/amd64 host's disks read as none, which retire asks before its first change (#0546; D206 E5).
 function Set-RtStack([string]$Stack, $Describe, $Delete = $null) {
-  $s = @{ "cloudformation describe-stacks $Stack" = @($Describe) }
+  $s = @{ "cloudformation describe-stacks $Stack" = @($Describe); 'ec2 describe-volumes' = @(New-Step '{"Volumes":[]}') }
   if ($null -ne $Delete) { $s['cloudformation delete-stack'] = @($Delete) }
   Set-AwsScenario $s
 }
@@ -575,7 +592,7 @@ function Test-RtStackCase {
   $nm = Get-PfHostName 'agentspace' $Platform
   $rr = Get-RtRerun 'agentspace' $Platform $nm
   $want = Join-Lines @($Lines | ForEach-Object { $_.Replace('{S}', $stackN).Replace('{N}', $nm).Replace('{R}', $rr) })
-  $wantCalls = @($CallCodes | ForEach-Object { if ($_ -ceq 'D') { Get-CallStack $stackN } else { Get-RtCallDelete $stackN } })
+  $wantCalls = @(Get-RtCallDisks 'agentspace' $Platform) + @($CallCodes | ForEach-Object { if ($_ -ceq 'D') { Get-CallStack $stackN } else { Get-RtCallDelete $stackN } })
   $seedCase = {
     $w = Initialize-RtWorld -Platform $Platform
     $steps = @($Describe | ForEach-Object { New-RtDescribeStep $_ $w.Stack })
@@ -586,7 +603,7 @@ function Test-RtStackCase {
   $left = if ($Leaves -ceq 'gone') { 'removes the host''s record and every file of it' } else { 'keeps every file and the host''s record, which has lost its instance_type (step 5)' }
   Test-RtOutcomes -Prefix $Name -Arguments (Get-RtRetireArgs 'agentspace' $Platform) -Seed $seedCase -Outcomes ([ordered]@{
       "exits $ExitWanted with exactly these lines on stderr and nothing on stdout" = { param($c) Get-RtRunProblems $c.Run $ExitWanted '' $want }
-      'makes exactly these AWS calls, in this order, and no ec2 or ssm call' = { param($c) Get-RtCallProblems $wantCalls }
+      'makes exactly these AWS calls, in this order, and no ec2 or ssm call but a Windows host''s read of its disks' = { param($c) Get-RtCallProblems $wantCalls }
       $left = { param($c) if ($Leaves -ceq 'gone') { Get-RtGoneProblems $c } else { Get-RtKeptProblems $c } }
     })
 }
@@ -687,9 +704,9 @@ Invoke-HostFile -FileName 'test-unmet-host-retire.ps1' -Body {
   )
   foreach ($cmd in 'deploy', 'up', 'sync', 'bootstrap', 'provision', 'ca', 'down', 'status', 'grow', 'guard') {
     $line = if ($cmd -ceq 'provision') { @($cmd, '-Host', 'x', '-Confirm', 'x') } else { @($cmd, '-Confirm', 'x') }
-    $lines += , @("$cmd -Confirm x is refused by check 6, which only retire passes", $line, 'agentspace: -Confirm applies to retire alone.')
+    $lines += , @("$cmd -Confirm x is refused by check 6, which only retire passes", $line, 'agentspace: -Confirm applies to retire and disk alone.')
   }
-  $lines += , @('-Confirm before the command: -Confirm x status', @('-Confirm', 'x', 'status'), 'agentspace: -Confirm applies to retire alone.')
+  $lines += , @('-Confirm before the command: -Confirm x status', @('-Confirm', 'x', 'status'), 'agentspace: -Confirm applies to retire and disk alone.')
   $lines += , @('no command: the command-list message names retire last', @(), "agentspace: No command given. $($script:RtCommands)")
   $lines += , @('an unknown command: the command-list message names retire last', @('bogus'), "agentspace: Unknown command 'bogus'. $($script:RtCommands)")
   $lines += , @('ret is an unknown command, never an abbreviation of retire', @('ret'), "agentspace: Unknown command 'ret'. $($script:RtCommands)")
@@ -812,15 +829,17 @@ Invoke-HostFile -FileName 'test-unmet-host-retire.ps1' -Body {
     $nm = Get-PfHostName 'agentspace' $platL
     $stackN = Get-PfStack 'agentspace' $platL
     $want = Join-Lines @((Get-RtMsgDeleting $stackN), (Get-RtMsgDeleted $stackN), (Get-RtMsgRetired $nm $stackN))
-    $wantCalls = @((Get-CallStack $stackN), (Get-RtCallDelete $stackN), (Get-CallStack $stackN))
+    $wantCalls = @(Get-RtCallDisks 'agentspace' $platL) + @((Get-CallStack $stackN), (Get-RtCallDelete $stackN), (Get-CallStack $stackN))
     Test-RtOutcomes -Prefix "${x}: a $platL host" -Arguments (Get-RtRetireArgs 'agentspace' $platL) -Seed {
       $w = Initialize-RtWorld -Platform $platL
       Set-RtStack $w.Stack @((New-RtStep $w.Stack 'CREATE_COMPLETE'), (New-Step '' (Get-RtDoesNotExist $w.Stack) 254)); $w } -Outcomes ([ordered]@{
         'exits 0 with the progress lines in order and the closing Retired line on stderr, and nothing on stdout' = { param($c) Get-RtRunProblems $c.Run 0 '' $want }
-        'calls AWS exactly describe-stacks, delete-stack and describe-stacks, with the host''s own stack, and makes no ec2 or ssm call and starts no ssh or scp' = { param($c) Get-RtCallProblems $wantCalls }
-        'has removed the record''s instance_type, and changed nothing else in the registry, when it makes its first call (pin P16) (plant rr14-retire-keeps-type)' = { param($c)
-          $t = Get-RtHostsAtCall @(Get-AwsCalls) 0
-          if ($null -eq $t) { 'No call was made, so there is no registry to read' } elseif ($t -cne $c.W.HostsFirst) { 'At its first call, hosts.json is not the registry with the record''s instance_type removed and nothing else changed' } }
+        'calls AWS exactly describe-stacks, delete-stack and describe-stacks, with the host''s own stack, after a Windows host''s read of its disks, and makes no other ec2 or ssm call and starts no ssh or scp' = { param($c) Get-RtCallProblems $wantCalls }
+        'has removed the record''s instance_type, and changed nothing else in the registry, when it makes its first call about the stack (pin P16) (plant rr14-retire-keeps-type)' = { param($c)
+          $first = @(Get-RtCallDisks 'agentspace' $platL).Count
+          $t = Get-RtHostsAtCall @(Get-AwsCalls) $first
+          if ($null -eq $t) { 'No call was made, so there is no registry to read' } elseif ($t -cne $c.W.HostsFirst) { 'At its first call about the stack, hosts.json is not the registry with the record''s instance_type removed and nothing else changed' }
+          if ($first -eq 1 -and (Get-RtHostsAtCall @(Get-AwsCalls) 0) -cne $c.W.HostsBefore) { 'At the read of the disks, the registry was already changed' } }
         'holds the host''s provision.lock at each of its calls' = { param($c)
           $calls = @(Get-AwsCalls)
           if ($calls.Count -eq 0) { 'No call was made' } else { foreach ($k in $calls) { if (@($k.plHeld) -cnotcontains $nm) { 'A call was made without the host''s provision.lock held'; break } } } }

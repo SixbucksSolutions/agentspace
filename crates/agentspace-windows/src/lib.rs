@@ -15,8 +15,8 @@
 #![forbid(unsafe_code)]
 
 use agentspace_operator_api::{
-    Bootstrap, Failure, GpuSetup, HostPlatform, LocalswimTarget, PatchMessages, ScriptDelivery,
-    SyncPlan,
+    Bootstrap, CallerFailure, DiskStep, Failure, GpuSetup, HostPlatform, LocalswimTarget,
+    PatchMessages, ScriptDelivery, SyncPlan,
 };
 
 // The build script's own rule (D138, B1), compiled here so its unit tests run.
@@ -44,6 +44,10 @@ pub const STAGING: &str = ".agentspace-system";
 /// Where `CLAUDE.md` is copied to, in the login user's home, as `scp` names it.
 pub const CLAUDE_MD: &str = ".claude/CLAUDE.md";
 
+/// The failure of a disk step whose volume or letter is not in its form, which is never sent.
+pub const BAD_DISK: &str = "agentspace: A disk's volume ID or letter is not in its form, so nothing \
+was sent to this Windows host.";
+
 /// The `windows/amd64` platform.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct Windows;
@@ -65,7 +69,7 @@ impl HostPlatform for Windows {
     }
 
     fn new_stack_extra_parameters(&self) -> &'static [&'static str] {
-        &["RootVolumeGiB=30", "HostOs=windows"]
+        &["RootVolumeGiB=64", "HostOs=windows"]
     }
 
     fn login_user(&self) -> &'static str {
@@ -152,6 +156,27 @@ impl HostPlatform for Windows {
 
     fn gpu_setup(&self, gpu: &str) -> Option<GpuSetup> {
         scripts::gpu_setup(gpu)
+    }
+
+    fn disk_script(&self, step: DiskStep<'_>) -> Result<String, Failure> {
+        // Both go inside the script, so each is checked again here and refused rather than quoted.
+        let (volume, letter) = match step {
+            DiskStep::SetUp { volume, letter, .. } => (volume, letter),
+            DiskStep::Release { volume } => (volume, 'D'),
+        };
+        let in_form = volume.strip_prefix("vol-").is_some_and(|hex| {
+            !hex.is_empty()
+                && hex
+                    .bytes()
+                    .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+        });
+        if !in_form || !('D'..='G').contains(&letter) {
+            return Err(Failure {
+                message: BAD_DISK.to_string(),
+                caller: CallerFailure::NotAvailable,
+            });
+        }
+        Ok(scripts::disk(step))
     }
 }
 

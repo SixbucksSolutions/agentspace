@@ -11,8 +11,8 @@ use agentspace_box::Clock;
 use agentspace_ca::CaEnv;
 use agentspace_hosts::HostKey;
 use agentspace_operator_api::{
-    Aws, AwsError, Bootstrap, Call, CallerFailure, CallerLine, Context, Failure, HostPlatform,
-    Mode, Output, PatchMessages, Remote, Say, SyncPlan,
+    Aws, AwsError, Bootstrap, Call, CallerFailure, CallerLine, Context, DiskStep, Failure,
+    HostPlatform, Mode, Output, PatchMessages, Remote, Say, SyncPlan,
 };
 use serde_json::Value;
 
@@ -323,6 +323,16 @@ impl HostPlatform for StandinSeam {
     }
     fn push_script(&self, _zone: &str) -> Result<String, Failure> {
         Err(unused())
+    }
+    fn disk_script(&self, step: DiskStep<'_>) -> Result<String, Failure> {
+        Ok(match step {
+            DiskStep::SetUp {
+                volume,
+                letter,
+                gib,
+            } => format!("set-up {volume} {letter} {gib}"),
+            DiskStep::Release { volume } => format!("release {volume}"),
+        })
     }
 }
 

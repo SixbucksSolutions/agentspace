@@ -2206,7 +2206,7 @@ mod host_deploy_and_provision {
                 "windows/amd64",
                 "/aws/service/ami-windows-latest/Windows_Server-2025-English-Full-Base",
                 "agentspace-windows-amd64-host-example",
-                " | RootVolumeGiB=30 | HostOs=windows",
+                " | RootVolumeGiB=64 | HostOs=windows",
             ),
         ] {
             let w = with_ca(World::new("host-create-platform").with_deploy_files());

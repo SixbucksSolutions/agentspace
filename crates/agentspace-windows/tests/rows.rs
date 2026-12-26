@@ -29,17 +29,17 @@ fn a_new_stacks_instance_type_is_m8a_xlarge() {
 fn the_extra_creation_parameters_are_the_root_volume_then_the_host_os() {
     assert_eq!(
         platform().new_stack_extra_parameters(),
-        &["RootVolumeGiB=30", "HostOs=windows"]
+        &["RootVolumeGiB=64", "HostOs=windows"]
     );
 }
 
 #[test]
 fn the_root_volume_comes_before_the_host_os() {
     let extra = platform().new_stack_extra_parameters();
-    let volume = extra.iter().position(|p| *p == "RootVolumeGiB=30");
+    let volume = extra.iter().position(|p| *p == "RootVolumeGiB=64");
     let host_os = extra.iter().position(|p| *p == "HostOs=windows");
     assert!(volume.is_some() && host_os.is_some(), "both are there");
-    assert!(volume < host_os, "RootVolumeGiB=30 comes first");
+    assert!(volume < host_os, "RootVolumeGiB=64 comes first");
 }
 
 #[test]

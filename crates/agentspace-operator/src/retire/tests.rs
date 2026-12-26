@@ -113,6 +113,11 @@ fn gone() -> Result<Value, AwsError> {
     ))
 }
 
+/// A Windows host's own disks, read before the first change (D206 E5): none.
+fn no_disks() -> Result<Value, AwsError> {
+    Ok(json!({"Volumes": []}))
+}
+
 fn deleted() -> Result<Value, AwsError> {
     Ok(json!({}))
 }
@@ -374,11 +379,11 @@ fn retire_needs_host_then_confirm_and_any_other_command_refuses_confirm() {
     );
     assert_eq!(
         refused(&["status", "-Confirm", "x"]),
-        "agentspace: -Confirm applies to retire alone."
+        "agentspace: -Confirm applies to retire and disk alone."
     );
     assert_eq!(
         refused(&["provision", "-Host", "x", "-Confirm", "x"]),
-        "agentspace: -Confirm applies to retire alone."
+        "agentspace: -Confirm applies to retire and disk alone."
     );
     // Check 5 before checks 6 and 7.
     assert_eq!(
@@ -601,9 +606,18 @@ fn a_windows_hosts_names_are_its_host_names() {
     w.make_laptop_files();
     let stack = w.key.stack_name();
     assert_eq!(stack, "agentspace-windows-amd64-host-demo");
-    let aws = HookAws::new(vec![status("UPDATE_COMPLETE"), deleted(), gone()]);
+    let aws = HookAws::new(vec![
+        no_disks(),
+        status("UPDATE_COMPLETE"),
+        deleted(),
+        gone(),
+    ]);
     let (result, lines) = w.retire(&aws, &TestClock::default(), false);
     result.unwrap();
+    assert_eq!(
+        aws.calls()[0],
+        "ec2 describe-volumes --filters Name=tag:agentspace-project,Values=demo Name=tag:agentspace-platform,Values=windows/amd64"
+    );
     assert_eq!(lines, the_retire_lines(&w, &stack));
     assert_eq!(w.left(), Vec::<PathBuf>::new());
     assert_eq!(w.record(), None);
@@ -1055,12 +1069,16 @@ fn delete_failed_fails_with_the_command_to_run_again() {
         w.make_laptop_files();
         let left = w.left();
         let stack = w.key.stack_name();
-        let aws = HookAws::new(vec![
+        let mut answers = vec![
             status("CREATE_COMPLETE"),
             deleted(),
             status("DELETE_IN_PROGRESS"),
             status("DELETE_FAILED"),
-        ]);
+        ];
+        if platform == WINDOWS {
+            answers.insert(0, no_disks());
+        }
+        let aws = HookAws::new(answers);
         let (result, lines) = w.retire(&aws, &TestClock::default(), false);
         let rerun = if platform == LINUX_ARM64 {
             "agentspace-operator retire -Host demo -Confirm demo".to_string()

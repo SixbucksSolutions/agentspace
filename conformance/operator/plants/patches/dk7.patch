@@ -1,0 +1,12 @@
+diff --git a/box/windows/agentspace-disk.ps1 b/box/windows/agentspace-disk.ps1
+index cdf30b43..5df76997 100644
+--- a/box/windows/agentspace-disk.ps1
++++ b/box/windows/agentspace-disk.ps1
+@@ -389,6 +389,7 @@ try {
+             Stop-AgentspaceDisk ($named + ' was not set up: its partition has no file system Windows can read and this host has no marker for it, and nothing on it was changed.' + $wayOn)
+         }
+         $madeHash = Read-AgentspaceMarkerHash
++        if ($madeHash -ceq '') { $madeHash = Get-AgentspaceEndsHash (Read-AgentspaceEnds $partition) }
+         if ($madeHash -ceq '') {
+             Stop-AgentspaceDisk ($named + ' was not set up: its partition has no file system and the marker has no hash for it, since an earlier run was stopped there or refused the partition, and nothing on it was changed.' + $wayOn)
+         }

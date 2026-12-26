@@ -1,0 +1,13 @@
+diff --git a/box/windows/agentspace-disk.ps1 b/box/windows/agentspace-disk.ps1
+index cdf30b43..aded2c87 100644
+--- a/box/windows/agentspace-disk.ps1
++++ b/box/windows/agentspace-disk.ps1
+@@ -171,8 +171,6 @@ function Find-AgentspaceWritten([byte[]]$Bytes, [int]$From, [int]$To) {
+         $end = $block + 4096
+         for ($i = $block; $i -lt $end; $i++) {
+             $value = $Bytes[$i]
+-            if (++$counts[$value] -gt 64) { return $block }
+-            if ($value -lt 128) { if (++$run -ge 64) { return $block } } else { $run = 0 }
+         }
+     }
+     return -1

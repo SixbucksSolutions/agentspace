@@ -1,0 +1,13 @@
+diff --git a/box/windows/agentspace-disk.ps1 b/box/windows/agentspace-disk.ps1
+index cdf30b43..8f24e8d9 100644
+--- a/box/windows/agentspace-disk.ps1
++++ b/box/windows/agentspace-disk.ps1
+@@ -398,7 +398,7 @@ try {
+         } catch {
+             Stop-AgentspaceDisk ($named + ' was not set up, and nothing on it was changed. It could not be read: ' + $_.Exception.Message)
+         }
+-        if ($nowHash -cne $madeHash) {
++        if ($false) {
+             Stop-AgentspaceDisk ($named + ' was not set up: its partition has no file system and no longer reads as it did when it was made, as after a write or a format that was stopped, and nothing on it was changed.' + $wayOn)
+         }
+         # A run that did not read the disk as new looks as far as that one did. The hash holds the

@@ -1,8 +1,8 @@
-# The plants of E1.15-T01-S07, E1.0-T04-S01, E1.08-T01-S01, E1.08-T02-S01, E1.08-T02-S02, E1.08-T02-S04, E1.10-T01-S04, E1.11-T01-S03, E1.13-T01-S03, E1.13-T01-S05, E1.13-T01-S08, E1.14-T01-S08 E1.14-T02-S01 and E1.15-T01-S02
+# The plants of E1.15-T01-S07, E1.0-T04-S01, E1.08-T01-S01, E1.08-T02-S01, E1.08-T02-S02, E1.08-T02-S04, E1.10-T01-S04, E1.11-T01-S03, E1.13-T01-S03, E1.13-T01-S05, E1.13-T01-S08, E1.14-T01-S08, E1.14-T02-S01, E1.15-T01-S02 and E1.15-T01-S03
 
 RFC 2119 keywords; the capitals are load-bearing.
 
-**Fourteen stories' plants are here.** E1.15-T01-S07's, `gs1` to `gs20`, have their own section,
+**Fifteen stories' plants are here.** E1.15-T01-S07's, `gs1` to `gs20`, have their own section,
 [The v1.15 GPU setup plants](#the-v115-gpu-setup-plants). E1.08-T01-S01's, `sl1` to `sl11`, have their own section,
 [The v1.08 start gate plants](#the-v108-start-gate-plants), and so have E1.08-T02-S01's, `st1` to
 `st16`, [The v1.08 start log plants](#the-v108-start-log-plants), E1.08-T02-S04's, `ul1` to
@@ -15,8 +15,9 @@ RFC 2119 keywords; the capitals are load-bearing.
 `rc1` to `rc26`, `rc36` to `rc39`, `rc41` and `rc42`, [The v1.13 Run Command plants](#the-v113-run-command-plants),
 and E1.14-T01-S08's, `sn1` to `sn13`, [The v1.14 failed setup note plants](#the-v114-failed-setup-note-plants),
 and E1.14-T02-S01's, `cr1` to `cr5`, [The v1.14 Codex rules plants](#the-v114-codex-rules-plants),
-and E1.15-T01-S02's, `gp1` to `gp31`, [The v1.15 GPU host plants](#the-v115-gpu-host-plants).
-Everything else on this page is E1.0-T04-S01's, and its rules for a tag, a patch and a run bind all fourteen.
+and E1.15-T01-S02's, `gp1` to `gp31`, [The v1.15 GPU host plants](#the-v115-gpu-host-plants),
+and E1.15-T01-S03's, `dk1` to `dk7`, [The v1.15 disk plants](#the-v115-disk-plants).
+Everything else on this page is E1.0-T04-S01's, and its rules for a tag, a patch and a run bind all fifteen.
 
 These are the plants of #0306 (E1.0-T04-S01; D128, "the box ends") that #0308 (E1.0-T05-S01) kept: R1,
 R1b, R3, R6 and R7 for the rules that make swimcoach an ordinary project, and S1 to S9 for
@@ -690,6 +691,32 @@ These are the plants of the GPU setup of a provisioning run (E1.15-T01-S07, #055
 | gs18 | `gs18-gpu-lease-placed-on-a-failed-setup` | `agentspace-sync/src/provision.rs` | A held host's failed setup places every waiting lease, a GPU one too | None |
 | gs19 | `gs19-held-plain-lease-left` | `agentspace-sync/src/provision.rs` | The plain lease that waits on a held host is not placed | `a_host_another_ready_lease_holds_is_only_checked` |
 | gs20 | `gs20-no-patch-wait` | `agentspace-sync/src/gpu.rs` | The new boot's patch run is not waited for | `a_second_restart_by_the_new_boots_patch_run_is_waited_out` |
+
+## The v1.15 disk plants
+
+**RFC 2119 keywords again.** E1.15-T01-S03 (#0546; D206 E1 to E6) adds `agentspace-operator disk`, the host's
+`agentspace-disk.ps1` and `retire`'s refusal of a host that still has a disk. Its plants are `patches/dk1.patch` to
+`dk7.patch`. Their tags are on the results of [`test-disk.ps1`](../test-disk.ps1) and of
+[`test-agentspace-disk.ps1`](../../../box/windows/tests/test-agentspace-disk.ps1), and
+[conformance.md](../../../docs/conformance.md), "E1.15-T01-S03's cases and plants", lists them.
+
+- **Each is one fault in one file**, `box/windows/agentspace-disk.ps1` or `crates/agentspace-operator/src/disk.rs`,
+  and each patch is named for its number alone.
+- **`dk1`, `dk2`, `dk6` and `dk7` need no build:** apply one to an extraction and give the script's test the extraction's
+  `box/windows` as `-ScriptDir`.
+- **`dk3` to `dk5` each fail a test of the operator crate** (`cargo test -p agentspace-operator --test disk`), so they
+  can be tried on Linux. `dk3`'s has no result in `test-disk.ps1`, since a detach that never finishes takes the
+  command's 5 minutes; `dk5`'s result there, DK3, signs for the host and runs on Windows alone.
+
+| Plant | Tag | The fault | Tagged results | Tests that fail under it on `linux/arm64` |
+|---|---|---|---|---|
+| dk1 | `dk1-format-unchecked` | A partition with no file system is formatted though it does not read to the hash in the marker | Three of the script's: Content \[marker-data\], Stopped \[changed-hash\] and Stopped \[midway\] | The same three, in a scratch driver |
+| dk2 | `dk2-marker-ignored` | Every disk counts as marked | The script's Content \[no-marker\] | The same one, in a scratch driver |
+| dk3 | `dk3-delete-unfinished` | `-Remove` deletes after a detach that was not read as finished | None | `a_detach_never_read_as_finished_is_not_followed_by_a_delete` and `a_remove_stopped_after_each_step_goes_on_with_the_same_command` |
+| dk4 | `dk4-read-passes` | `retire` takes a failed read of the disks for no disk | DK7b | `retire_refuses_when_the_disks_cannot_be_read` |
+| dk5 | `dk5-second-volume` | `-Add` makes a volume though the letter has one | DK3 | `an_add_stopped_after_the_create_attaches_the_same_volume` and 3 more |
+| dk6 | `dk6-noise-unchecked` | Only a disk's first and last 4 KiB are looked at | Four of the script's: Content \[noise\], Content \[wiped\], Content \[written-since\] and Stopped \[later-write\] | The same four, in a scratch driver |
+| dk7 | `dk7-hash-late` | A partition found with no hash is hashed as it is, then formatted | Four of the script's: Content \[no-hash\], Content \[written-since\], Content \[outside\] and Stopped \[unread\] | The same four, in a scratch driver |
 
 ## Retired by #0308
 

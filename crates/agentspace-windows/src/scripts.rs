@@ -10,7 +10,7 @@
 //! works under Windows PowerShell 5.1). Each starts in the login user's profile folder and builds its paths from
 //! `$HOME` (The remote command on Windows). Each script's lines end in LF alone.
 
-use agentspace_operator_api::{GpuPart, GpuSetup};
+use agentspace_operator_api::{DiskStep, GpuPart, GpuSetup};
 
 /// The folder of the host agent's files and its state, on the host.
 pub const PROGRAM_DATA: &str = r"C:\ProgramData\agentspace";
@@ -141,6 +141,38 @@ $v = Get-Volume -DriveLetter C\n\
 exit 1\n\
 }\n\
 exit 0\n";
+
+/// The disk step's remote step (operator.md, disk; D206 E2 to E5), as `agent`, never prompting: run
+/// `agentspace-disk.ps1`, which holds every check, under PowerShell 7 by its full path, and exit with
+/// its status. A host that has not been synced since the script was added has none: one line on
+/// stderr says so, and it exits 1. A PowerShell 7 that could not start exits 1.
+///
+/// Its first line MUST turn progress off, and it runs no cmdlet. Given `-EncodedCommand` with its
+/// stderr on a pipe, Windows PowerShell 5.1 writes a progress record as CLIXML, the one of its own
+/// first module load included, under a header line, and a PowerShell 7 that runs the operator then
+/// reads the host's one line as broken XML and shows an error in its place (found live, #0546).
+pub fn disk(step: DiskStep<'_>) -> String {
+    let arguments = match step {
+        DiskStep::SetUp {
+            volume,
+            letter,
+            gib,
+        } => format!("-SetUp -Volume {volume} -Letter {letter} -GiB {gib}"),
+        DiskStep::Release { volume } => format!("-Release -Volume {volume}"),
+    };
+    format!(
+        "$ProgressPreference = 'SilentlyContinue'\n\
+         $f = '{PROGRAM_DATA}\\agentspace-disk.ps1'\n\
+         if (-not [IO.File]::Exists($f)) {{\n\
+         [Console]::Error.WriteLine('agentspace-disk.ps1 is not on this host; run agentspace-operator sync first')\n\
+         exit 1\n\
+         }}\n\
+         & 'C:\\Program Files\\PowerShell\\7\\pwsh.exe' -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $f {arguments}\n\
+         $c = $LASTEXITCODE\n\
+         if ($null -eq $c) {{ $c = 1 }}\n\
+         exit $c\n"
+    )
+}
 
 /// The push's remote half (The token push to a Windows host; What the host does, steps 1 to 8),
 /// under Windows PowerShell 5.1, with `zone` already checked by the zone's pattern, or empty for

@@ -1,0 +1,13 @@
+diff --git a/box/windows/agentspace-disk.ps1 b/box/windows/agentspace-disk.ps1
+index cdf30b43..3a49ac12 100644
+--- a/box/windows/agentspace-disk.ps1
++++ b/box/windows/agentspace-disk.ps1
+@@ -344,7 +344,7 @@ try {
+         $doing = 'Initializing disk ' + $number
+         Initialize-Disk -Number $number -PartitionStyle GPT -ErrorAction Stop | Out-Null
+     }
+-    $marked = Test-Path -LiteralPath $marker -PathType Leaf
++    $marked = $true
+ 
+     # 5. One partition, made here only on a disk this script read as new. Its ends are hashed at once, and
+     # only here: a partition found with no hash may have been written to since. When it was an earlier run

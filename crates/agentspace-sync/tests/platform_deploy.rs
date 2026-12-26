@@ -10,7 +10,7 @@
 //!
 //! - **A new stack on any platform reads its image parameter once** (D111 for `linux/arm64`), by
 //!   the parameter's name, after the existence check and before `cloudformation deploy`, and passes
-//!   `ImageId=<image>` after `CaPublicKey=<CA key>`; `windows/amd64` then passes `RootVolumeGiB=30`
+//!   `ImageId=<image>` after `CaPublicKey=<CA key>`; `windows/amd64` then passes `RootVolumeGiB=64`
 //!   and `HostOs=windows`; `InstanceType` is last, `-InstanceType`'s value or `m8a.xlarge`, and on
 //!   `linux/arm64` only `-InstanceType`'s.
 //! - **An update passes no `ImageId`**, makes no `ssm` call, and passes `InstanceType` alone when
@@ -48,7 +48,7 @@ fn creation(rig: &Rig, platform: &str, instance_type: Option<&str>) -> Vec<Strin
         format!("ImageId={IMAGE}"),
     ];
     if platform == WINDOWS {
-        v.push("RootVolumeGiB=30".to_string());
+        v.push("RootVolumeGiB=64".to_string());
         v.push("HostOs=windows".to_string());
     }
     match (platform, instance_type) {
@@ -191,7 +191,7 @@ fn a_new_linux_arm64_stack_given_a_type_passes_it_last_after_the_image() {
 }
 
 /// The file names InstanceType (m9g.16xlarge) and RootVolumeGiB (40); a new host takes only
-/// SubnetId and VpcId from it, so neither reaches the stack, and windows' volume is 30.
+/// SubnetId and VpcId from it, so neither reaches the stack, and windows' volume is 64.
 fn the_file_sets_neither_volume_nor_type(platform: &'static str) {
     let rig = new_stack_rig(platform, "m8a.xlarge");
     rig.run(move |rig| {

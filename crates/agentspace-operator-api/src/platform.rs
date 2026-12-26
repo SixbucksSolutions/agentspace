@@ -10,7 +10,7 @@
 //! `windows/amd64`'s is `agentspace-windows`' (E0.12-T03-S06); every caller picks one by the host's
 //! platform through `agentspace_platforms::for_platform`. A change to this trait is the architect's, on a dev lead's pin.
 
-use crate::Failure;
+use crate::{CallerFailure, Failure};
 
 /// How one script reaches a host and runs there (operator.md, The platform seam, the bootstrap
 /// row).
@@ -139,6 +139,31 @@ pub struct GpuSetup {
     pub boot_command: String,
 }
 
+/// What a host is told to do with one of its own disks (operator.md, disk; D206 E2 to E5). A volume
+/// is named by its ID, never by its number, size or place on the host.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DiskStep<'a> {
+    /// Find the volume, make its file system when the disk is new, grow it to `gib`, and give it its
+    /// letter last. On a disk already set up it changes nothing.
+    SetUp {
+        /// The volume's ID, `vol-<hex>`.
+        volume: &'a str,
+        /// Its letter, `D` to `G`, in upper case.
+        letter: char,
+        /// The size the volume has, in GiB.
+        gib: i64,
+    },
+    /// Take the volume's disk offline before it is detached. It deletes no data.
+    Release {
+        /// The volume's ID, `vol-<hex>`.
+        volume: &'a str,
+    },
+}
+
+/// [`HostPlatform::disk_script`]'s failure for a platform that has no such step, in the words of
+/// `agentspace_platforms::NOT_BUILT`, a crate this one cannot name.
+const NO_DISK_STEP: &str = "agentspace: this platform's step is not built yet.";
+
 /// One platform's rows of the seam (operator.md, The platform seam). Every method is pure: it
 /// reads only its arguments and the platform's own constants, writes nothing, starts nothing, and
 /// never panics. A method that can fail returns the [`Failure`] the row names, or, where the row
@@ -158,7 +183,7 @@ pub trait HostPlatform: Sync {
     fn new_stack_instance_type(&self) -> Option<&'static str>;
 
     /// A new stack's other creation parameters, each one `Name=Value` argument, in order, after
-    /// `ImageId=<image>` and before `InstanceType` (`windows/amd64`: `RootVolumeGiB=30`, then
+    /// `ImageId=<image>` and before `InstanceType` (`windows/amd64`: `RootVolumeGiB=64`, then
     /// `HostOs=windows`). Empty for both Linux platforms.
     fn new_stack_extra_parameters(&self) -> &'static [&'static str];
 
@@ -215,5 +240,17 @@ pub trait HostPlatform: Sync {
     fn gpu_setup(&self, gpu: &str) -> Option<GpuSetup> {
         let _ = gpu;
         None
+    }
+
+    /// Its disk step: the script that sets one of the host's own disks up, or lets go of it, before
+    /// [`HostPlatform::remote_command`] wraps it (operator.md, disk). `windows/amd64` alone has one;
+    /// the default fails as not built, so neither Linux platform changes (D206, the rulings on E2 to
+    /// E5).
+    fn disk_script(&self, step: DiskStep<'_>) -> Result<String, Failure> {
+        let _ = step;
+        Err(Failure {
+            message: NO_DISK_STEP.to_string(),
+            caller: CallerFailure::NotAvailable,
+        })
     }
 }

@@ -9,6 +9,9 @@ use super::*;
 
 const SAMPLE_ZONE: &str = "Pacific Standard Time (Mexico)";
 
+const VOLUME: &str = "vol-0a40b1c2d3e4f5a60";
+const LONGEST_VOLUME: &str = "vol-0a40b1c2d3e4f5a600a40b1c2d3e4f5a6";
+
 fn longest_zone() -> String {
     format!("A{}b", "x".repeat(62))
 }
@@ -31,7 +34,15 @@ fn every_encoded_row_fits_the_form() {
     let ScriptDelivery::CopyThenRun { remote_command, .. } = bootstrap.delivery else {
         panic!("the bootstrap is copied then run");
     };
+    let set_up = DiskStep::SetUp {
+        volume: LONGEST_VOLUME,
+        letter: 'G',
+        gib: 16384,
+    };
     let lines = [
+        WINDOWS
+            .remote_command(&WINDOWS.disk_script(set_up).unwrap())
+            .unwrap(),
         remote_command,
         plan.install_command,
         plan.clear_command.unwrap(),
@@ -99,6 +110,74 @@ fn the_push_carries_its_zone_inside_the_script_and_no_zone_as_empty() {
         .remote_command(&WINDOWS.push_script(SAMPLE_ZONE).unwrap())
         .unwrap();
     assert!(!line.contains("Pacific"), "the zone is not on the line");
+}
+
+/// D206 E2: the host's own script holds every check, so the step is its path, its arguments and its
+/// exit code, and a host with no such script says what brings it.
+#[test]
+fn the_disk_steps_run_the_hosts_script_under_powershell_7_and_exit_with_its_code() {
+    let set_up = WINDOWS
+        .disk_script(DiskStep::SetUp {
+            volume: VOLUME,
+            letter: 'D',
+            gib: 200,
+        })
+        .unwrap();
+    let release = WINDOWS
+        .disk_script(DiskStep::Release { volume: VOLUME })
+        .unwrap();
+    for (script, arguments) in [
+        (
+            &set_up,
+            "-SetUp -Volume vol-0a40b1c2d3e4f5a60 -Letter D -GiB 200",
+        ),
+        (&release, "-Release -Volume vol-0a40b1c2d3e4f5a60"),
+    ] {
+        assert_eq!(
+            script,
+            &[
+                "$ProgressPreference = 'SilentlyContinue'",
+                r"$f = 'C:\ProgramData\agentspace\agentspace-disk.ps1'",
+                "if (-not [IO.File]::Exists($f)) {",
+                "[Console]::Error.WriteLine('agentspace-disk.ps1 is not on this host; run agentspace-operator sync first')",
+                "exit 1",
+                "}",
+                &format!(
+                    r"& 'C:\Program Files\PowerShell\7\pwsh.exe' -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $f {arguments}"
+                ),
+                "$c = $LASTEXITCODE",
+                "if ($null -eq $c) { $c = 1 }",
+                "exit $c",
+                "",
+            ]
+            .join("\n")
+        );
+    }
+}
+
+/// The volume and the letter go inside the script, so one outside its form is refused, not quoted.
+#[test]
+fn a_disk_step_with_a_volume_or_a_letter_outside_its_form_is_refused() {
+    for volume in ["", "vol-", "i-0a", "vol-0A", "vol-0a; exit 0", "vol-0a\n"] {
+        for step in [
+            DiskStep::Release { volume },
+            DiskStep::SetUp {
+                volume,
+                letter: 'D',
+                gib: 32,
+            },
+        ] {
+            assert_eq!(WINDOWS.disk_script(step).unwrap_err().message, BAD_DISK);
+        }
+    }
+    for letter in ['C', 'H', 'd'] {
+        let step = DiskStep::SetUp {
+            volume: VOLUME,
+            letter,
+            gib: 32,
+        };
+        assert_eq!(WINDOWS.disk_script(step).unwrap_err().message, BAD_DISK);
+    }
 }
 
 #[test]
@@ -173,7 +252,7 @@ fn sync_carries_the_listed_box_windows_files_byte_for_byte() {
         .map(|(name, bytes)| (name.to_string(), bytes.to_vec()))
         .collect();
     assert_eq!(carried, on_disk);
-    assert_eq!(carried.len(), 20);
+    assert_eq!(carried.len(), 21);
     assert!(carried.iter().any(|(name, _)| name == "install.ps1"));
     assert!(carried.iter().all(|(name, _)| !name.starts_with("tests/")));
     assert!(carried.iter().all(
@@ -473,6 +552,9 @@ mod run {
             scripts::push(SAMPLE_ZONE),
             scripts::horizon(1_795_000_000),
             scripts::PATCH_CHECK.to_string(),
+            scripts::disk(DiskStep::Release {
+                volume: super::VOLUME,
+            }),
         ];
         scripts.extend(super::gpu_commands("l40s").into_iter().map(|(c, _)| c));
         for (n, script) in scripts.iter().enumerate() {
@@ -736,6 +818,50 @@ mod run {
             .output()
             .unwrap();
         assert_eq!(code(&output), Some(1));
+    }
+
+    /// #0546, found on a live host: the disk script's one line MUST be all that reaches stderr. A
+    /// CLIXML header before it, which 5.1 writes for a progress record, makes a PowerShell 7 that runs
+    /// the operator show an XML error in the line's place.
+    #[test]
+    fn the_disk_steps_failure_line_is_all_that_reaches_stderr() {
+        let dir = scratch("disk-line");
+        // The control: 5.1 does write that header here when progress is on.
+        let line = WINDOWS
+            .remote_command("Write-Progress -Activity x -Status y\nexit 0\n")
+            .unwrap();
+        let control = run_line(&dir, &line, b"");
+        assert!(
+            String::from_utf8_lossy(&control.stderr).contains("CLIXML"),
+            "the control wrote no CLIXML, so this test shows nothing"
+        );
+
+        let folder = dir.join("agentspace");
+        std::fs::create_dir_all(&folder).unwrap();
+        let step = scripts::disk(DiskStep::SetUp {
+            volume: super::VOLUME,
+            letter: 'D',
+            gib: 32,
+        })
+        .replace(PROGRAM_DATA, &plain(&folder));
+        let missing = run_at_home(&dir, &step, b"");
+        assert_eq!(code(&missing), Some(1));
+        assert_eq!(
+            String::from_utf8_lossy(&missing.stderr).trim_end(),
+            "agentspace-disk.ps1 is not on this host; run agentspace-operator sync first"
+        );
+
+        std::fs::write(
+            folder.join("agentspace-disk.ps1"),
+            "[Console]::Error.WriteLine('Disk 2 was not set up.')\nexit 1\n",
+        )
+        .unwrap();
+        let refused = run_at_home(&dir, &step, b"");
+        assert_eq!(code(&refused), Some(1));
+        assert_eq!(
+            String::from_utf8_lossy(&refused.stderr).trim_end(),
+            "Disk 2 was not set up."
+        );
     }
 
     #[test]
