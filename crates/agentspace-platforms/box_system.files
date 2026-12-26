@@ -4,6 +4,7 @@
 # A file added to box/system MUST be added here in the same change.
 50-agentspace-ca.conf
 51-agentspace-logins.conf
+60-agentspace-journal.conf
 60-agentspace-swap.conf
 agentspace-agents
 agentspace-alive.service
