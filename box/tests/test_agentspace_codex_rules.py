@@ -177,6 +177,22 @@ class Joining(Case):
         self.says(ALONE)
         self.assertEqual(read_bytes(self.rules), PREFACE)
 
+    def test_the_disk_is_asked_for_the_new_file_alone(self):
+        # (plant cp13-whole-machine-sync)
+        # The stand-in keeps the words it is given and what the file named last holds by then.
+        given = os.path.join(self.top, "given")
+        held = os.path.join(self.top, "held")
+        self.stub("sync", "printf '%%s\\0' \"$@\" >>%s\ncat -- \"${@: -1}\" >>%s\n"
+                  % (shlex.quote(given), shlex.quote(held)))
+        write(self.claude, RULES)
+        self.says(WRITTEN)
+        words = os.fsdecode(read_bytes(given)).split("\0")
+        self.assertEqual(words[:2], ["-d", "--"])
+        self.assertEqual(len(words), 4, "One call for one file, and no more")
+        self.assertEqual(os.path.dirname(words[2]), self.codex)
+        self.assertNotEqual(words[2], self.rules)
+        self.assertEqual(read_bytes(held), PREFACE + RULES)
+
     def test_the_shipped_preface_is_taken(self):
         shipped = read_bytes(SHIPPED_PREFACE)
         write(self.preface, shipped)
