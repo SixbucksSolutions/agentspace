@@ -1153,7 +1153,7 @@ wrapper (`box/system/localswim`, installed to `/usr/local/bin`) around the real 
   alias, `agentspace-host.<project>`, and the ProxyCommand given no alias refuses the connection
   (D128). The push's ssh runs with `BatchMode=yes`, so an alias that
   resolves to an unknown host fails at once rather than waiting on a prompt.
-- **A send is recorded only once the box confirms it.** The box reads two lines, writes them to
+- **A send is recorded only once the box confirms it.** The box reads the lines sent, writes them to
   a temporary file, renames it over `bot.env` and sends back the file's SHA-256, which `up`
   compares with what it meant to write. A failed, unconfirmed or interrupted send leaves the old
   `bot.env` in place, records nothing, and is tried again at the next connection. The send's ssh

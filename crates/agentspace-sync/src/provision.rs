@@ -1375,7 +1375,7 @@ mod tests {
         }
         assert_eq!(
             sign_in_line("windows/amd64"),
-            "Sign gh in on this host once, by hand, under a lease: see \"Signing in on a new Windows host\" in the agentspace README."
+            "If the project has no GitHub token stored (agentspace-operator github-token), sign gh in on this host once, by hand, under a lease: see \"Signing in on a new Windows host\" in the agentspace README."
         );
         assert_ne!(SIGN_IN_LINE_WINDOWS, SIGN_IN_LINE);
     }

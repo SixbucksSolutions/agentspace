@@ -22,7 +22,7 @@
 #      token push keeps in gh's own sign-in file, hosts.yml, in agent's .config\agentspace\gh (D206 K;
 #      #0551): it makes that folder with its own access rules and has the machine variable GH_CONFIG_DIR
 #      name it, and, once Git and gh are there, has Git's system configuration ask gh for github.com's
-#      credentials. It never reads, prints or writes hosts.yml. A failure of either exits 1.
+#      credentials. It never reads, prints or writes hosts.yml. A failure of either is one warning line.
 #   9. Installs the CA's public key and the agentspace lines of sshd_config as one transaction,
 #      and checks sshd's effective settings.
 #  10. Puts the Amazon CloudWatch agent in place at the version $CloudWatchAgentVersion names, its
@@ -889,19 +889,18 @@ Write-AgentspaceOut ('Installed: idle check (task ' + $idleState + '), patch at 
 # Then gh and git use the project's GitHub token (D206 K; #0551), before step 9, which restarts sshd when
 # it changes sshd_config. An sshd that started before GH_CONFIG_DIR was set may give its sessions the
 # environment it started with. A restart of it for that variable alone would go here, after the first
-# block below.
+# block below. A failure of either is one warning line on stderr and changes nothing else, as step 10's
+# is: the host stays usable, with gh signed in by hand, and the next sync tries again.
 try {
     $ghFolderLine = Install-AgentspaceGhFolder $agentProfile { [Environment]::GetEnvironmentVariable('GH_CONFIG_DIR', 'Machine') } { param($value) [Environment]::SetEnvironmentVariable('GH_CONFIG_DIR', $value, 'Machine') }
     Write-AgentspaceOut $ghFolderLine
 } catch {
-    Write-AgentspaceError ('install.ps1: gh''s folder could not be set up: ' + ($_.Exception.Message -replace '\s+', ' '))
-    exit 1
+    Write-AgentspaceError ('install.ps1: warning: gh''s folder was not set up: ' + ($_.Exception.Message -replace '\s+', ' ') + '; gh may not use the project''s GitHub token, the host is usable, and the next sync tries again')
 }
 try {
     Write-AgentspaceOut (Set-AgentspaceGitHubHelper $gitExe $ghExe)
 } catch {
-    Write-AgentspaceError ('install.ps1: git could not be set to ask gh for github.com''s credentials: ' + ($_.Exception.Message -replace '\s+', ' '))
-    exit 1
+    Write-AgentspaceError ('install.ps1: warning: git was not set to ask gh for github.com''s credentials: ' + ($_.Exception.Message -replace '\s+', ' ') + '; git may not use the project''s GitHub token, the host is usable, and the next sync tries again')
 }
 
 # 9. The CA's public key and sshd_config's agentspace lines.

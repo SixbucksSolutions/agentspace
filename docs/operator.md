@@ -10012,9 +10012,12 @@ still installs it on a host that lacks it. The install, in this order:
      bootstrap, it changes nothing, fails nothing and prints `Installed: git does not ask gh for
      github.com's credentials yet, as Git or gh is not there; the next sync sets it`; the run's second
      `sync`, after the bootstrap, sets it.
-   - **A failure of either exits 1** with one line on stderr, `install.ps1: gh's folder could not be
-     set up: <error>` or `install.ps1: git could not be set to ask gh for github.com's credentials:
-     <error>`.
+   - **A failure of either is one warning line on stderr and changes nothing else**, as step 10's is,
+     so it MUST NOT keep the later steps from running or change the exit code: `install.ps1: warning:
+     gh's folder was not set up: <error>; gh may not use the project's GitHub token, the host is
+     usable, and the next sync tries again`, or `install.ps1: warning: git was not set to ask gh for
+     github.com's credentials: <error>; git may not use the project's GitHub token, the host is
+     usable, and the next sync tries again`.
    - **Whether an ssh session opened after `GH_CONFIG_DIR` is set sees it, when sshd was already
      running, is not known yet.** The install restarts sshd for `sshd_config` alone.
 9. **Installs the CA's public key and the agentspace lines of `sshd_config` as one transaction**

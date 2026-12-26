@@ -35,13 +35,11 @@ use platformcalls::*;
 /// Today's last line of a run for a host that was not `ready` (operator.md, provision, step 10).
 const SIGN_IN: &str = "If the project has no GitHub token stored (agentspace-operator github-token), sign gh in on this host once, by hand, under a lease: see \"Signing in on a new host\" in the agentspace README.";
 /// The same line for `windows/amd64`: README's other heading (pin P14 of v0.12-T02).
-const SIGN_IN_WINDOWS: &str = "Sign gh in on this host once, by hand, under a lease: see \"Signing in on a new Windows host\" in the agentspace README.";
+const SIGN_IN_WINDOWS: &str = "If the project has no GitHub token stored (agentspace-operator github-token), sign gh in on this host once, by hand, under a lease: see \"Signing in on a new Windows host\" in the agentspace README.";
 
-/// How [`SIGN_IN`] starts. The Linux and Windows lines share no prefix since v1.10 (D181 G1), so a
-/// check for the line in any wording MUST look for both starts.
-const SIGN_IN_LINUX_START: &str = "If the project has no GitHub token stored";
-/// How [`SIGN_IN_WINDOWS`] starts.
-const SIGN_IN_WINDOWS_START: &str = "Sign gh in on this host once";
+/// How [`SIGN_IN`] and [`SIGN_IN_WINDOWS`] both start, since v1.15 (D206 K; #0551), so a check for
+/// the line in any wording looks for this one start.
+const SIGN_IN_START: &str = "If the project has no GitHub token stored";
 
 /// What the registry says of the host on `platform` when its run begins.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -502,12 +500,12 @@ fn a_linux_amd64_runs_resync_copies_its_warnings_back_once() {
     read_back_case(AMD64, 1);
 }
 
-/// The two starts the check below looks for are the starts of today's two lines, so a change to
-/// either line's wording that leaves the check blind fails here first (D181 G1).
+/// The start the check below looks for is the start of both of today's lines, so a change to either
+/// line's wording that leaves the check blind fails here first (D181 G1).
 #[test]
 fn the_sign_in_lines_start_as_the_ready_check_looks_for_them() {
-    assert!(SIGN_IN.starts_with(SIGN_IN_LINUX_START));
-    assert!(SIGN_IN_WINDOWS.starts_with(SIGN_IN_WINDOWS_START));
+    assert!(SIGN_IN.starts_with(SIGN_IN_START));
+    assert!(SIGN_IN_WINDOWS.starts_with(SIGN_IN_START));
 }
 
 #[test]
@@ -517,9 +515,9 @@ fn no_run_prints_the_sign_in_line_for_a_host_that_was_ready_when_it_began() {
         let say = rig.say();
         rig.succeeded(rig.do_provision_keyed(&say, &key(AMD64)), "provision");
         rig.check(
-            !say.progress_lines().iter().any(|l| {
-                l.starts_with(SIGN_IN_LINUX_START) || l.starts_with(SIGN_IN_WINDOWS_START)
-            }),
+            !say.progress_lines()
+                .iter()
+                .any(|l| l.starts_with(SIGN_IN_START)),
             "A host that was ready has had its sign-ins: no line",
         );
         let done = rig.record_on(AMD64);
