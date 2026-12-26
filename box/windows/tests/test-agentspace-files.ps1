@@ -12,6 +12,9 @@
 # - localswim.ps1's first refusal, run under PowerShell 7 and under Windows PowerShell 5.1. Its other
 #   four steps need the CLI at its fixed path under C:\ProgramData, and no seam moves it, so they are
 #   not tested here (reported to the architect as a missing seam).
+# - The idle task's two triggers (E1.15-T02-S01, #0553; D206 W1, W1a), by the function that makes them, taken from
+#   install.ps1's parse tree alone and run under PowerShell 7: it makes them in memory and registers nothing. By
+#   text: every install registers the task with them, right after it stamps the proof file.
 # - Text checks of what only a host shows: the three tasks' full-path PowerShell 7 command, folder,
 #   account, limits and instances rule; Windows Update's policy values; DefaultShell's rule. A text check
 #   shows that the rule is written, never that it works, and the live check (E0.12-T05-S02) shows it work.
@@ -950,6 +953,48 @@ try {
       $window = $t.Substring($i, [Math]::Min(600, $t.Length - $i))
       Assert-Wt ($window -match ('(?i)\b' + $pair[1] + '\b')) ("The limit of {0} is {1} minutes" -f $pair[0], $pair[1])
     }
+  }
+  # The idle check on a new host's first boot (E1.15-T02-S01, #0553; D206 W1): a startup trigger registered after
+  # the boot does not fire until the next one. New-AgentspaceIdleTriggers, taken from the parse tree alone, makes its
+  # triggers in memory and registers nothing, so it runs here for real. That Task Scheduler fires them is live alone.
+  Test-WtCase 'Idle task [W-IDLE-NOREG] [W-IDLE-REGONCE] [W-IDLE-REGLATE] [W-IDLE-NOBOOT]: Its triggers are at startup after 5 minutes and at registration after 1, each repeating every 5 minutes with no end' {
+    $body = Get-WtFunctionText -Ast (Get-WtScriptAst -Name 'install.ps1') -Name 'install.ps1' -Function 'New-AgentspaceIdleTriggers'
+    $snippet = "`$ErrorActionPreference = 'Stop'`n" + $body + "`n" +
+      'foreach ($t in (New-AgentspaceIdleTriggers)) { "{0}|{1}|{2}|{3}|{4}|{5}|{6}" -f $t.CimClass.CimClassName, $t.Enabled, $t.Delay, $t.Repetition.Interval, $t.Repetition.Duration, $t.StartBoundary, $t.EndBoundary }; exit 0'
+    $r = Invoke-WtScriptBlock -Shell $script:WtPwsh -Snippet $snippet
+    Assert-WtEqual $r.ExitCode 0 ("Exit code. {0}" -f (Format-WtRun $r))
+    $got = @(($r.Stdout -replace "`r`n", "`n").Trim() -split "`n" | Sort-Object)
+    Assert-WtEqual ($got -join ' ; ') 'MSFT_TaskBootTrigger|True|PT5M|PT5M||| ; MSFT_TaskRegistrationTrigger|True|PT1M|PT5M|||' 'The idle task''s triggers'
+  }
+  Test-WtCase 'Idle task (text) [W-IDLE-UNUSED] [W-IDLE-COND] [W-IDLE-UNDO]: Every install registers it with the triggers New-AgentspaceIdleTriggers makes, and nothing takes it away' {
+    $ast = Get-WtScriptAst -Name 'install.ps1'
+    $calls = @($ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.CommandAst] -and $n.GetCommandName() -ieq 'Register-ScheduledTask' }, $true) | Where-Object { $_.Extent.Text.Contains("-TaskName 'agentspace-idle'") })
+    Assert-WtEqual $calls.Count 1 'Registrations of agentspace-idle'
+    Assert-Wt ($calls[0].Extent.Text.Contains(' -Trigger (New-AgentspaceIdleTriggers) ')) ('agentspace-idle MUST be registered with both triggers: {0}' -f $calls[0].Extent.Text)
+    # After any sync the next check runs within 5 minutes (D206 W1a), so every run of the install registers it again.
+    Assert-Wt ($calls[0].Extent.Text.Contains(' -Force')) 'agentspace-idle MUST be registered with -Force, over the task that is there'
+    Assert-Wt ([object]::ReferenceEquals($calls[0].Parent.Parent, $ast.EndBlock)) 'agentspace-idle MUST be registered at the script''s top level, under no condition'
+    $undo = @($ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.CommandAst] -and $n.GetCommandName() -in 'Unregister-ScheduledTask', 'Disable-ScheduledTask', 'Stop-ScheduledTask', 'Set-ScheduledTask' }, $true) | Where-Object {
+      # One that names another task by a literal name does not reach this one; every other form is refused.
+      $_.Extent.Text -cnotmatch "-TaskName '(?!agentspace-idle')[^'*?]+'" })
+    Assert-WtEqual $undo.Count 0 'Commands that could take the idle task away, stop it or change it'
+  }
+  Test-WtCase 'Idle task (text) [W-IDLE-NOSTAMP] [W-IDLE-STAMPLATE] [W-IDLE-STAMPFILE] [W-IDLE-EXIT]: The install stamps the proof file just before it registers the task, so the check it starts does not power the host off under the sync' {
+    $ast = Get-WtScriptAst -Name 'install.ps1'
+    $top = @($ast.EndBlock.Statements)
+    $stamp = @(0..($top.Count - 1) | Where-Object { $top[$_].Extent.Text -ceq '[IO.File]::SetLastWriteTimeUtc($aliveFile, [DateTime]::UtcNow)' })
+    $register = @(0..($top.Count - 1) | Where-Object { $top[$_].Extent.Text.Contains("-TaskName 'agentspace-idle'") -and $top[$_].Extent.Text.StartsWith('Register-ScheduledTask') })
+    Assert-WtEqual $stamp.Count 1 'Stamps of the proof file at the script''s top level'
+    Assert-WtEqual $register.Count 1 'Registrations of agentspace-idle at the script''s top level'
+    # The stamp is of the proof file and is reached: its path is set once, and nothing from there ends the script but a step that failed.
+    $paths = @($ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.AssignmentStatementAst] -and $n.Left.Extent.Text -ceq '$aliveFile' }, $true))
+    Assert-WtEqual $paths.Count 1 'Assignments of $aliveFile'
+    Assert-WtEqual $paths[0].Extent.Text '$aliveFile = Join-Path $agentspaceDir ''alive''' 'The proof file''s path'
+    $from = @(0..($top.Count - 1) | Where-Object { [object]::ReferenceEquals($top[$_], $paths[0]) })
+    Assert-WtEqual $from.Count 1 'The proof file''s path, set at the script''s top level'
+    $quiet = @($top[$from[0]..$register[0]] | ForEach-Object { $_.FindAll({ param($n) $n -is [System.Management.Automation.Language.ExitStatementAst] -or $n -is [System.Management.Automation.Language.ReturnStatementAst] }, $false) } | Where-Object { $_.Extent.Text -cne 'exit 1' })
+    Assert-WtEqual $quiet.Count 0 ('Ways out before the registration that are not a failure: {0}' -f (@($quiet | ForEach-Object { $_.Extent.Text }) -join ', '))
+    Assert-Wt ($stamp[0] -lt $register[0] -and ($register[0] - $stamp[0]) -le 3) ('The stamp MUST come just before the registration: statements {0} and {1}' -f $stamp[0], $register[0])
   }
   Test-WtCase 'Policy (text): The install sets Windows Update''s NoAutoUpdate and NoAutoRebootWithLoggedOnUsers to 1 under the AU policy key' {
     $t = Read-WtScriptCode 'install.ps1'

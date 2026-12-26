@@ -20,7 +20,8 @@
 #   5. Turns off Windows Update's own installs and restarts.
 #   6. Puts the tool folders on the machine PATH.
 #   7. Applies DefaultShell's rule.
-#   8. Registers the scheduled tasks. Then it has gh and git use the project's GitHub token, which the
+#   8. Stamps the proof of life's file, since a sync is somebody's work, and registers the scheduled tasks,
+#      the idle check's with a trigger that starts it a minute later. Then it has gh and git use the project's GitHub token, which the
 #      token push keeps in gh's own sign-in file, hosts.yml, in agent's .config\agentspace\gh (D206 K;
 #      #0551): it makes that folder with its own access rules and has the machine variable GH_CONFIG_DIR
 #      name it, and, once Git and gh are there, has Git's system configuration ask gh for github.com's
@@ -344,6 +345,25 @@ function Set-AgentspaceDefaultShell {
     if (-not (Test-Path -LiteralPath $openSshKey)) { New-Item -Path $openSshKey -Force | Out-Null }
     New-ItemProperty -LiteralPath $openSshKey -Name 'DefaultShell' -PropertyType String -Value $shellPath -Force | Out-Null
     return $shellPath
+}
+
+# The idle check's two triggers, each repeating every 5 minutes with no end (D206 W1; #0553):
+# - At startup, 5 minutes after it.
+# - When the task is registered, 1 minute after it. A startup trigger registered after the boot does not
+#   fire until the next one, so without this one the check would not run on a new host's first boot.
+# It makes both in memory and registers nothing.
+function New-AgentspaceIdleTriggers {
+    $repetition = (New-ScheduledTaskTrigger -Once -At ([DateTime]::Now) -RepetitionInterval (New-TimeSpan -Minutes 5)).Repetition
+    $atStartup = New-ScheduledTaskTrigger -AtStartup
+    $atStartup.Delay = 'PT5M'
+    $atStartup.Repetition = $repetition
+    # New-ScheduledTaskTrigger has no parameter for this kind, so it is made from its class.
+    $registrationClass = Get-CimClass -Namespace 'Root/Microsoft/Windows/TaskScheduler' -ClassName 'MSFT_TaskRegistrationTrigger'
+    $atRegistration = New-CimInstance -CimClass $registrationClass -ClientOnly
+    $atRegistration.Enabled = $true
+    $atRegistration.Delay = 'PT1M'
+    $atRegistration.Repetition = $repetition
+    return @($atStartup, $atRegistration)
 }
 
 # Step 8's gh folder (D206 K; #0551), .config\agentspace\gh under the profile given, where the token push
@@ -841,8 +861,8 @@ foreach ($entry in $installs) {
     Copy-AgentspaceFile $source $destination
 }
 
-# The proof file (D153 F12): made when it is missing, empty, so that its time is the install's; a file
-# already there keeps its time and its content. Its rule is put right at every run.
+# The proof file (D153 F12): made when it is missing, empty. A file already there keeps its content, and
+# step 8 stamps its time. Its rule is put right at every run.
 $aliveFile = Join-Path $agentspaceDir 'alive'
 if (-not (Test-Path -LiteralPath $aliveFile -PathType Leaf)) { [IO.File]::WriteAllBytes($aliveFile, [byte[]]@()) }
 Set-AgentspaceProofFileRules $aliveFile
@@ -904,12 +924,13 @@ function New-AgentspaceTaskSettings([int]$LimitMinutes) {
     return New-ScheduledTaskSettingsSet -MultipleInstances IgnoreNew -ExecutionTimeLimit (New-TimeSpan -Minutes $LimitMinutes) -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries
 }
 $bootTrigger = New-ScheduledTaskTrigger -AtStartup
+# A sync is somebody's work, so it is proof of life (#0553). It is stamped before the idle task is registered,
+# which starts a check a minute later: on a host with no proof for an hour, that check would otherwise power the
+# host off under this sync.
+[IO.File]::SetLastWriteTimeUtc($aliveFile, [DateTime]::UtcNow)
 Register-ScheduledTask -TaskPath $taskPath -TaskName 'agentspace-boot' -Action (New-AgentspaceTaskAction 'agentspace-boot.ps1') -Trigger $bootTrigger -Principal $principal -Settings (New-AgentspaceTaskSettings 10) -Force | Out-Null
 Register-ScheduledTask -TaskPath $taskPath -TaskName 'agentspace-patch' -Action (New-AgentspaceTaskAction 'agentspace-patch.ps1') -Principal $principal -Settings (New-AgentspaceTaskSettings 20) -Force | Out-Null
-$idleTrigger = New-ScheduledTaskTrigger -AtStartup
-$idleTrigger.Delay = 'PT5M'
-$idleTrigger.Repetition = (New-ScheduledTaskTrigger -Once -At ([DateTime]::Now) -RepetitionInterval (New-TimeSpan -Minutes 5)).Repetition
-Register-ScheduledTask -TaskPath $taskPath -TaskName 'agentspace-idle' -Action (New-AgentspaceTaskAction 'agentspace-idle-check.ps1') -Trigger $idleTrigger -Principal $principal -Settings (New-AgentspaceTaskSettings 4) -Force | Out-Null
+Register-ScheduledTask -TaskPath $taskPath -TaskName 'agentspace-idle' -Action (New-AgentspaceTaskAction 'agentspace-idle-check.ps1') -Trigger (New-AgentspaceIdleTriggers) -Principal $principal -Settings (New-AgentspaceTaskSettings 4) -Force | Out-Null
 $idleState = [string](Get-ScheduledTask -TaskPath $taskPath -TaskName 'agentspace-idle').State
 $patchState = [string](Get-ScheduledTask -TaskPath $taskPath -TaskName 'agentspace-patch').State
 Write-AgentspaceOut ('Installed: idle check (task ' + $idleState + '), patch at boot (task ' + $patchState + ')')

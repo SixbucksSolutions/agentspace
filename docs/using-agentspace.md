@@ -416,8 +416,8 @@ that was directed has landed.
   3. **`agentspace-touch --` on the host is what keeps the host from stopping itself** during a long
      quiet job, so such a job MUST be run that way, as above.
 - **On a Windows host the program is `agentspace-touch.ps1`**, with a Git Bash shim named
-  `agentspace-touch` beside it, on the machine's `PATH`. A Windows host's proof file is stamped at its boot
-  and by the program, never by an SSH connection alone ([operator.md, The proof of
+  `agentspace-touch` beside it, on the machine's `PATH`. A Windows host's proof file is stamped at its boot,
+  by every `sync` and by the program, never by an SSH connection alone ([operator.md, The proof of
   life](operator.md#the-proof-of-life)). **The connection of a `lease touch` or a `renew` runs the
   program**, so it stamps (D206 W4a).
 - **A session SHOULD NOT set `AGENTSPACE_NO_PROOF=1`.** It is for agentspace's own reads of a
