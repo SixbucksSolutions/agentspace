@@ -137,6 +137,15 @@ impl Shared {
             builds: RefCell::new(Vec::new()),
         }
     }
+
+    /// [`Shared::new`] with the localswim CLI of `file_name` built already, as `built`: a test of the other steps
+    /// starts no `go` with it, which it MUST NOT do in the library's test process (D162 R2, #0595).
+    #[cfg(test)]
+    pub(crate) fn with_build(file_name: &'static str, built: PathBuf) -> Shared {
+        let shared = Shared::new();
+        shared.builds.borrow_mut().push((file_name, Some(built)));
+        shared
+    }
 }
 
 /// The resync's hook (D138 S1, "Ruled a third time for #0350"): after its staged install exited 0,

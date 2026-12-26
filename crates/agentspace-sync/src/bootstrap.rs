@@ -253,11 +253,22 @@ mod tests {
         let lookup = move |name: &str| if name == SSH_VAR { seam.clone() } else { None };
         let (remote_command, script) = linux_bootstrap();
         ssh_with_stdin(
-            || agentspace_run::ssh_found_with(ctx, &lookup),
+            || agentspace_run::ssh_found_with(ctx, &lookup).map(unstartable),
             "agentspace-host.demo",
             &remote_command,
             script,
         )
+    }
+
+    /// `found` as it is on Windows, where a failed start makes no child. Elsewhere the system makes the child
+    /// before it finds that the file cannot be started, and no test here MAY make one (D162 R2, #0595), so the
+    /// path becomes one with a NUL in it, which `Command` refuses first. The start fails either way, and the
+    /// line it gives was made by the finder.
+    fn unstartable(mut found: Program) -> Program {
+        if cfg!(not(windows)) {
+            found.path.push("\0");
+        }
+        found
     }
 
     /// The seam's line (operator.md, The test seam), for a value given as `value`.
@@ -383,8 +394,13 @@ mod tests {
         let found = agentspace_run::ssh_found_with(&ctx, &|_| None).unwrap();
         std::fs::remove_file(&path).unwrap();
         let (remote_command, script) = linux_bootstrap();
-        let failure =
-            ssh_with_stdin(|| Ok(found), "agentspace", &remote_command, script).unwrap_err();
+        let failure = ssh_with_stdin(
+            || Ok(unstartable(found)),
+            "agentspace",
+            &remote_command,
+            script,
+        )
+        .unwrap_err();
         assert_eq!(
             failure.message,
             format!("agentspace: Could not run {}.", path.display())

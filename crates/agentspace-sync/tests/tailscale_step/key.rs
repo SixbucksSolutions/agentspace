@@ -3,7 +3,7 @@
 //!
 //! RFC 2119 keywords, and the capitals are load-bearing.
 //!
-//! - **No test reaches Tailscale.** `curl` is a stand-in throughout (`tailscale_tests::StandIn`).
+//! - **No test reaches Tailscale.** `curl` is a stand-in throughout (`stand_in::StandIn`).
 //! - **A test MUST NOT print a secret**, though each here is made up.
 
 use std::ffi::OsString;
@@ -12,8 +12,8 @@ use std::time::{Duration, Instant};
 
 use agentspace_operator_api::Context;
 
+use crate::stand_in::{KEY, MARKER, Said, StandIn, TOKEN, client, key_answer, token_answer};
 use crate::tailscale_key::{Key, ask, curl};
-use crate::tailscale_tests::{KEY, MARKER, Said, StandIn, TOKEN, client, key_answer, token_answer};
 
 const NAME: &str = "gpu-windows-amd64";
 const LIMIT: Duration = Duration::from_secs(20);

@@ -2959,7 +2959,7 @@ reaches Tailscale, AWS or a host.
 
 | Behavior | Shown by |
 |---|---|
-| The step's lines, its three commands, the two requests byte for byte, each failure as a warning, the leases read again before each act, and DCV checked again | Crate tests of `agentspace-sync`, `tailscale_tests.rs` and `tailscale_key_tests.rs` |
+| The step's lines, its three commands, the two requests byte for byte, each failure as a warning, the leases read again before each act, and DCV checked again | Crate tests of `agentspace-sync`, `tests/tailscale_step.rs` and `tests/tailscale_step/key.rs` |
 | No secret in an argument, an environment, the log, a message or a file left behind | The same tests, whose stand-ins record what they are given |
 | The stored client's form, its command line and its messages | Crate tests of `agentspace-state` and `agentspace-operator`; DPAPI, the file's access rules and the echo on Windows alone |
 | The script's `-Join -KeyStdin`, its key file's rules and its deletion | `box/windows/tests/test-agentspace-tailscale.ps1`, on Windows alone |
@@ -5428,6 +5428,10 @@ with no space and no line end:
 
 **So the key joins one host once, as `tag:agentspace-gpu` and nothing else, needs no device approval, and is worth
 nothing after 10 minutes** (D208 S11). The device is not ephemeral, so it is still there after the host was stopped.
+
+**Nobody has to renew a joined host.** Tailscale's Machines page shows it as "Expiry disabled" (seen on 2026-12-26), since
+[a device's key expiry is off by default once it has joined with a tag](https://tailscale.com/kb/1068/tags). An admin can
+turn it on there, and the host then has to join again when its key ends.
 
 **Each config is these lines, in this order, each ended by one LF**, a `"` or a `\` inside a value written with a `\` before it:
 

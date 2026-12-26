@@ -1,5 +1,5 @@
-// The stand-in for `curl` and for `ssh` of tailscale_tests.rs and tailscale_key_tests.rs, built once by
-// `tailscale_tests::stand_in` and linked under a name of its own for each case.
+// The stand-in for `curl` and for `ssh` of tailscale_step.rs and tailscale_step/key.rs, built once by
+// `stand_in.rs` and linked under a name of its own for each case.
 //
 // Its run n (from 1) reads `<its path>.<n>.plan`: a first line `<exit code> <milliseconds to wait>
 // <bytes to add>`, and then, as they are, the bytes it says on stdout; the bytes to add are `x`s said

@@ -119,178 +119,36 @@ pub(crate) fn build(go: &Path, checkout: &Path, out: &Path, target: &LocalswimTa
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::tests::{Scratch, exit_stand_in};
-    use agentspace_operator_api::HostPlatform;
-    use std::process::ExitStatus;
 
-    /// Runs the stand-in `go`. On Windows, one plain `status`, as before.
-    #[cfg(not(unix))]
-    fn status_of_stand_in(command: &mut Command) -> ExitStatus {
-        command.status().unwrap()
-    }
-
-    /// Runs the stand-in `go`, retrying while the exec fails with ETXTBSY (raw OS error 26).
-    ///
-    /// The race: `fs::write` holds the stand-in open for writing while it fills it, and a test on
-    /// another thread that forks in that window gives its child a duplicate of that write
-    /// descriptor, which the child keeps until its own exec closes it. While any process holds the
-    /// stand-in open for writing, Linux refuses to exec it with ETXTBSY, so the run here can fail
-    /// for a moment after the write is closed. That is a flake of the test harness, not a finding;
-    /// it passes within a few milliseconds, so the run is retried, at most 50 times, 10 ms apart.
-    #[cfg(unix)]
-    fn status_of_stand_in(command: &mut Command) -> ExitStatus {
-        use std::time::Duration;
-
-        const ETXTBSY: i32 = 26;
-        let mut tries = 0;
-        loop {
-            match command.status() {
-                Ok(status) => return status,
-                Err(e) if e.raw_os_error() == Some(ETXTBSY) && tries < 49 => {
-                    tries += 1;
-                    std::thread::sleep(Duration::from_millis(10));
-                }
-                Err(e) => panic!("The stand-in runs: {e:?}"),
-            }
+    /// A file in `dir` that the system can run, as far as its name and its mode say. Nothing starts it.
+    fn runnable(dir: &Path) -> PathBuf {
+        let path = dir.join(if cfg!(windows) { "go.cmd" } else { "go" });
+        std::fs::write(&path, "").unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
         }
+        path
     }
 
-    /// The localswim target of `platform`'s sync row.
-    fn target_of(platform: &dyn HostPlatform) -> LocalswimTarget {
-        platform.sync_plan().unwrap().localswim
-    }
-
-    /// `linux/arm64`'s target, every host's before v0.12.
-    fn arm64() -> LocalswimTarget {
-        target_of(&agentspace_platforms::LINUX_ARM64)
-    }
-
+    /// The tests of the build itself start a stand-in `go`, so they are in `tests/go_build.rs`, a binary of
+    /// their own (D162 R2, #0595).
     #[test]
     fn go_is_found_on_path_only_as_a_runnable_file() {
-        let dir = Scratch::new("go-path");
+        let dir = tempfile::tempdir().unwrap();
         let empty = dir.path().join("empty");
         let with_go = dir.path().join("bin");
         std::fs::create_dir_all(&empty).unwrap();
         std::fs::create_dir_all(&with_go).unwrap();
         // A folder named like go is not go.
         std::fs::create_dir_all(empty.join(if cfg!(windows) { "go.exe" } else { "go" })).unwrap();
-        let go = exit_stand_in(&with_go, "go", 0);
+        let go = runnable(&with_go);
         let path = std::env::join_paths([&empty, &with_go]).unwrap();
         assert_eq!(find_on_path(Some(path)), Some(go));
         let only_empty = std::env::join_paths([&empty]).unwrap();
         assert_eq!(find_on_path(Some(only_empty)), None);
         assert_eq!(find_on_path(None), None);
-    }
-
-    /// FB-14's command line, folder and variables, and the environment rules: a `go` stand-in
-    /// records what it saw. A `*_POSIX_FD_STATE` variable set on the command is gone.
-    #[test]
-    fn the_build_is_exactly_fb14s_with_the_operators_environment() {
-        let dir = Scratch::new("go-build");
-        let checkout = dir.path().join("localswim");
-        std::fs::create_dir_all(&checkout).unwrap();
-        let record = dir.path().join("record.txt");
-        let body = if cfg!(windows) {
-            format!(
-                "@echo off\r\n\
-                 > \"{r}\" echo cwd=%CD%\r\n\
-                 >> \"{r}\" echo args=%*\r\n\
-                 >> \"{r}\" echo goos=%GOOS% goarch=%GOARCH% cgo=%CGO_ENABLED%\r\n\
-                 >> \"{r}\" echo nested=%AGENTSPACE_NESTED%\r\n\
-                 if defined ABC_POSIX_FD_STATE (>> \"{r}\" echo fd=set) else (>> \"{r}\" echo fd=unset)\r\n\
-                 exit /b 0",
-                r = record.display()
-            )
-        } else {
-            format!(
-                "{{ echo \"cwd=$(pwd)\"; echo \"args=$*\"; \
-                 echo \"goos=$GOOS goarch=$GOARCH cgo=$CGO_ENABLED\"; \
-                 echo \"nested=$AGENTSPACE_NESTED\"; \
-                 if [ -n \"${{ABC_POSIX_FD_STATE+x}}\" ]; then echo fd=set; else echo fd=unset; fi; }} > '{}'",
-                record.display()
-            )
-        };
-        let go = crate::tests::raw_stand_in(dir.path(), "go", &body);
-        let out = dir.path().join("out").join("localswim-linux-arm64");
-        let mut cmd = Command::new(&go);
-        cmd.env("ABC_POSIX_FD_STATE", "x");
-        let status =
-            status_of_stand_in(build_command(cmd, &checkout, &out, &arm64()).stdout(Stdio::null()));
-        assert!(status.success());
-        let got = std::fs::read_to_string(&record).unwrap();
-        let lines: Vec<&str> = got.lines().map(str::trim_end).collect();
-        let cwd = lines[0].strip_prefix("cwd=").unwrap();
-        assert_eq!(
-            std::fs::canonicalize(cwd).unwrap(),
-            std::fs::canonicalize(&checkout).unwrap()
-        );
-        // cmd.exe's `%*` shows the quotes Rust puts around a batch file's argument; a program
-        // receives the path whole without them.
-        assert_eq!(
-            lines[1].replace('"', ""),
-            format!("args=build -trimpath -o {} ./cmd/localswim", out.display())
-        );
-        assert_eq!(lines[2], "goos=linux goarch=arm64 cgo=0");
-        assert_eq!(lines[3], "nested=1");
-        assert_eq!(lines[4], "fd=unset");
-    }
-
-    #[test]
-    fn a_failed_or_unstartable_build_is_false() {
-        let dir = Scratch::new("go-fail");
-        let go = exit_stand_in(dir.path(), "go", 3);
-        assert!(!build(&go, dir.path(), &dir.path().join("o"), &arm64()));
-        assert!(!build(
-            &dir.path().join("missing"),
-            dir.path(),
-            &dir.path().join("o"),
-            &arm64()
-        ));
-        let ok = exit_stand_in(dir.path(), "go2", 0);
-        assert!(build(&ok, dir.path(), &dir.path().join("o"), &arm64()));
-    }
-
-    /// The build takes its target's `GOOS` and `GOARCH`, each host's own (D94): `linux/amd64`'s
-    /// and `windows/amd64`'s, beside `linux/arm64`'s above. A stand-in `go` records them.
-    #[test]
-    fn the_build_takes_the_targets_goos_and_goarch() {
-        let dir = Scratch::new("go-targets");
-        let checkout = dir.path().join("localswim");
-        std::fs::create_dir_all(&checkout).unwrap();
-        let record = dir.path().join("record.txt");
-        let body = if cfg!(windows) {
-            format!(
-                "@echo off\r\n> \"{r}\" echo goos=%GOOS% goarch=%GOARCH% cgo=%CGO_ENABLED%\r\nexit /b 0",
-                r = record.display()
-            )
-        } else {
-            format!(
-                "echo \"goos=$GOOS goarch=$GOARCH cgo=$CGO_ENABLED\" > '{}'",
-                record.display()
-            )
-        };
-        let go = crate::tests::raw_stand_in(dir.path(), "go", &body);
-        let windows = LocalswimTarget {
-            goos: "windows",
-            goarch: "amd64",
-            file_name: "localswim-windows-amd64.exe",
-        };
-        for (target, want) in [
-            (
-                target_of(&agentspace_platforms::LINUX_AMD64),
-                "goos=linux goarch=amd64 cgo=0",
-            ),
-            (windows, "goos=windows goarch=amd64 cgo=0"),
-            (arm64(), "goos=linux goarch=arm64 cgo=0"),
-        ] {
-            let out = dir.path().join(target.file_name);
-            let status = status_of_stand_in(
-                build_command(Command::new(&go), &checkout, &out, &target).stdout(Stdio::null()),
-            );
-            assert!(status.success());
-            let got = std::fs::read_to_string(&record).unwrap();
-            assert_eq!(got.trim_end(), want);
-        }
     }
 }
 

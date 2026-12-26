@@ -25,7 +25,7 @@
 #
 # Not shown here: a lease state file that cannot be read when the step asks again, since a run that finds one fails at a
 # later step too, and the limits of 120 seconds, 15 minutes and 10 minutes, which are the crate tests'
-# (crates/agentspace-sync/src/tailscale_tests.rs). Nothing here shows Tailscale's own answers or a host's own script.
+# (crates/agentspace-sync/tests/tailscale_step.rs). Nothing here shows Tailscale's own answers or a host's own script.
 #
 # SAFETY. The harness points USERPROFILE, HOME, LOCALAPPDATA and APPDATA into the throwaway home and removes every AWS
 # credential. Before any program that can reach AWS starts, the check confirms under the same environment that
@@ -116,9 +116,13 @@ function Add-TjProblems($P, $H, $S, $Run, [string]$Asks, [string]$Gpu, [string[]
   if ($null -eq $rec -or $rec['state'] -cne 'ready' -or $rec['instance_type'] -cne 'g6.4xlarge') { $P.Add("The host is not recorded ready at g6.4xlarge. Found: $(Format-GsRecord $rec)") }
   Add-GsNoNoteProblem $P $H
 }
+# What the step asked, in order, and that nothing of Tailscale's went to AWS, which keeps a Run Command's text (D208 S11).
 function Add-TjAskedProblem($P, $S, [string]$Want) {
   $got = @(Get-HpTailscaleAsked $S) -join ','
   if ($got -cne $Want) { $P.Add("The step asked not: $(if ($Want) { $Want } else { 'nothing' }). Found: $(Format-GsText $got)") }
+  foreach ($c in @(Get-HpCalls $S)) {
+    if ($c['kind'] -ceq 'aws' -and (@($c['a']) -join "`n") -match 'tailscale') { $P.Add("Call $($c['n']) ($(Get-HpCallName $c)) names Tailscale to AWS") }
+  }
 }
 function Add-TjLinesProblem($P, $Lines, [string[]]$Closes) {
   $got = @($Lines | Where-Object { $_.Step -ceq 'tailscale' } | ForEach-Object { "$($_.Outcome)$($_.Rest)" }) -join ' | '
@@ -235,7 +239,7 @@ function Add-TjConfigProblem($P, [AllowNull()][byte[]]$Got, [string[]]$Want, [st
 }
 if (Get-Selected 'by-key') {
   $what = 'a GPU host that has not joined, with a client stored'
-  $name = "${ts}: ${what}: the host is asked for its address, installs Tailscale, a key is made by two requests, the host joins by it, the viewer is checked again after the join, and the log's four lines come before the resync (plant ts14-viewer-not-again)"
+  $name = "${ts}: ${what}: the host is asked for its address, installs Tailscale, a key is made by two requests, the host joins by it, the viewer is checked again after the join, and the log's four lines come before the resync (plants ts14-viewer-not-again, ts42-tailscale-by-run-command)"
   Invoke-HpInHome -Name $name -Body {
     param($h, $s)
     Initialize-GsHome $h $s
@@ -284,7 +288,7 @@ $keyless = '(no plant: a sound run makes no request here, so it has no secret to
 $first = '(plant ts1-secret-in-curl-args)'
 $all = '(plants ts1-secret-in-curl-args, ts12-key-in-ssh-args, ts33-client-to-host, ts34-key-logged)'
 Test-TjRun -Id 'joined' -What 'a GPU host that has joined already' -Does 'it is asked to install Tailscale all the same, no key is asked for, no join is made, and the viewer is checked again' `
-  -Tag '(plants ts6-joined-skips-install, ts7-joined-joins-again, ts14-viewer-not-again)' -SecrecyTag $keyless -Answers @{ address = (New-TjHost '100.64.0.7' 0) } `
+  -Tag '(plants ts6-joined-skips-install, ts7-joined-joins-again, ts14-viewer-not-again, ts41-real-viewer-not-checked, ts42-tailscale-by-run-command)' -SecrecyTag $keyless -Answers @{ address = (New-TjHost '100.64.0.7' 0) } `
   -Asks 'address,install' -Closes @($installed, 'done reason=The host had joined already.')
 Test-TjRun -Id 'no-client' -What 'a GPU host that has not joined, with no client stored' -Does 'Tailscale is installed, no key is asked for, the log and stderr say how to join it, and the viewer is checked again' `
   -Tag '(plant ts14-viewer-not-again)' -SecrecyTag $keyless -Client 'none' -Asks 'address,install' -Closes @($installed, "skipped reason=$noClientWhy") -Says $noClientWhy
@@ -383,7 +387,7 @@ Test-TjWarning -Id 'join-says-link' -What 'a join whose last line holds a link' 
 $works = "agentspace-result 0 The viewer works.`r`n"
 $broken = "agentspace-result 10 DCV does not answer.`r`n"
 Test-TjRun -Id 'viewer-late' -What 'a viewer that does not work at once after a join' -Does 'it is checked again until it works, and the run goes on and records the host ready' `
-  -Tag '(plant ts14-viewer-not-again)' -SecrecyTag $all -Gpu @{ 'viewer check' = @($works, $broken, $works) } -Asks 'address,install,token,key,join' -Checks "$once,viewer check,viewer check" -Closes @($installed, "done reason=$joinedLine")
+  -Tag '(plants ts14-viewer-not-again, ts41-real-viewer-not-checked)' -SecrecyTag $all -Gpu @{ 'viewer check' = @($works, $broken, $works) } -Asks 'address,install,token,key,join' -Checks "$once,viewer check,viewer check" -Closes @($installed, "done reason=$joinedLine")
 
 # A run that the check after the step ends: the step's lines are all there, `gpu failed` comes after them and last, the
 # record is failed, and the note says so.
@@ -419,9 +423,9 @@ function Test-TjViewerFails {
     Write-TjSecrecy $What $SecrecyTag $h $s $r
   }
 }
-Test-TjViewerFails -Id 'viewer-refused' -What 'a viewer''s check that AWS refuses after a join' -Tag '(plants ts14-viewer-not-again, ts15-viewer-only-warns)' -SecrecyTag $all `
+Test-TjViewerFails -Id 'viewer-refused' -What 'a viewer''s check that AWS refuses after a join' -Tag '(plants ts14-viewer-not-again, ts15-viewer-only-warns, ts41-real-viewer-not-checked)' -SecrecyTag $all `
   -Gpu @{ 'viewer check' = @($works, @{ status = 'Failed'; details = 'AccessDenied'; out = '' }) } -Message '' -Sentence 'AWS refused a command that sets this host up.' -Checks 1 -Timeout 240
-Test-TjViewerFails -Id 'viewer-broken' -What 'a viewer that still does not work 5 minutes after a join' -Tag '(plants ts14-viewer-not-again, ts15-viewer-only-warns)' -SecrecyTag $all `
+Test-TjViewerFails -Id 'viewer-broken' -What 'a viewer that still does not work 5 minutes after a join' -Tag '(plants ts14-viewer-not-again, ts15-viewer-only-warns, ts41-real-viewer-not-checked)' -SecrecyTag $all `
   -Gpu @{ 'viewer check' = @($works, $broken) } -Message "agentspace: The GPU setup of $hostId failed at its viewer: it still does not work after Tailscale was set up: DCV does not answer." `
   -Sentence "This host's setup failed: gpu." -Checks 5 -Timeout 900
 

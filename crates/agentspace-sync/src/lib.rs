@@ -91,14 +91,12 @@ mod steps;
 mod syncing;
 mod tailscale;
 mod tailscale_key;
-#[cfg(test)]
-mod tailscale_key_tests;
-#[cfg(test)]
-mod tailscale_tests;
 mod zone;
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod zz_last_tests;
 
 use std::path::{Path, PathBuf};
 
