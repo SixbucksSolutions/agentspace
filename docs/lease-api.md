@@ -27,9 +27,13 @@ each rule is in [decisions.md](decisions.md), cited as `D<n>`.
 
 **What it never says:** a request, a response, an error or a help text MUST NOT name a backend, a
 machine type, a location or a particular machine (D1). A lease looks the same whatever serves it,
-and a reason or message that would need such a name MUST be written without it. **The one exception,
-from v1.12, is the `sign_in_expired` message** ([Messages](#messages)), which names AWS and its sign-in
-command, since only a person can sign in and needs the command (D187 F5).
+and a reason or message that would need such a name MUST be written without it. **Two messages are the
+exception:**
+- **From v1.12, the `sign_in_expired` message** ([Messages](#messages)), which names AWS and its sign-in
+  command, since only a person can sign in and needs the command (D187 F5).
+- **From v1.15, the `no_capacity` message of a lease whose host is in a zone that does not offer the GPU
+  asked for** ([Fields](#fields)), which names that zone, since the caller cannot tell otherwise why the
+  project's host cannot get the GPU (D206 G6).
 
 **What it does not hold (D34).** Each of these facts has its own reference, and this page cites it
 rather than restating it:
@@ -97,9 +101,9 @@ of the change.
 ## Changes in v1.15, within v3
 
 **agentspace's v1.15 release (#0536) lets a lease ask for a GPU, within contract v3** (E1.15-T01-S01,
-#0544; D206 G1 to G3). The contract's version stays v3, and its schemas keep their `$id`s. **A command
-line without `--gpu`, whose output holds no lease made with it, prints what v1.14 printed, to the
-byte**, but for `create`'s help.
+#0544, and E1.15-T01-S02, #0545; D206 G1 to G6, N3). The contract's version stays v3, and its schemas
+keep their `$id`s. **A command line without `--gpu`, whose output holds no lease made with it, prints what
+v1.14 printed, to the byte**, but for `create`'s help.
 
 | Change | Where | Could fail a v3 schema |
 |---|---|---|
@@ -109,6 +113,8 @@ byte**, but for `create`'s help.
 | `gpu`, a new value of the error document's `field`, of `usage` and `invalid_value` alone, and two new cases in which `usage` carries `field`, twenty-two in all | [Exit codes and errors](#exit-codes-and-errors) | Yes: the error schema gains it in place, by the same ruling. Only a command line with `--gpu` can receive it |
 | `--resident` with `--gpu` is a `usage` error with `field` `resident`, as each of `--resident`'s other pairs is | [Command lines](#command-lines) | No: an input v3 refused |
 | A lease that asks for a GPU on a platform other than `windows/amd64` is `unsatisfiable` with `unsupported_platform`, and at a size other than `m`, `l`, `xl` or `2xl` with `unsupported_size`, each with a message of its own that says what to ask for (D206 G3) | [Fields](#fields), [GPU](#gpu) | No: codes v3 has, and a message is text |
+| A lease that asks for a GPU is `unsatisfiable` with `no_capacity` when the GPU cannot be had, with three messages of its own, one of which names a zone (D206 G5, G6, N3) | [Fields](#fields) | No: a code v3 has, and a message is text |
+| A lease that asks for a GPU is `pending` on compute in use until a full setup of that compute has succeeded (D206 N3) | [A host's life follows its leases](#a-hosts-life-follows-its-leases) | No: a state v3 has |
 | `create`'s help: the usage lines, a `--gpu` row and one line of the closing paragraph | [`create`](#agentspace-lease-create) | No: help is text, not a document |
 
 - **The lease state file gains the member too, and a program older than v1.15 refuses a file that holds
@@ -1264,7 +1270,8 @@ pins P6 and P7).
   lease carries it too, whatever its platform and size.
 - **A lease that asked for no GPU has no `gpu` member**, never one that is `null`, so it prints as it did
   in v1.14. **A reader MUST read a missing member as no GPU asked.** Such a lease MAY still be served by
-  compute that has a GPU, as any lease MAY be served by larger compute, and nothing in it says so.
+  compute that has a GPU, as any lease MAY be served by larger compute, and nothing in it says so
+  (D206 G5).
 - **A GPU lease has no `sized_for` and no `resident`**, since `--gpu` goes with neither a plan nor
   `--resident`. The lease and list schemas refuse either beside it.
 
@@ -1276,7 +1283,7 @@ pins P6 and P7).
 | `unsupported_profile` | No backend can provide the profile asked for, on the platform asked for: from agentspace's v0.12 release, a profile that does not go with the platform is this reason (D93; [Profile](#profile)). |
 | `unsupported_size` | No backend can provide the size asked for, on the platform asked for: from agentspace's v1.0 release, `xs` on `windows/amd64` is this reason (D131; [Size](#size)), and from v1.15, for a lease that asks for a GPU, every size but `m`, `l`, `xl` and `2xl` (D206 G3; [GPU](#gpu)). |
 | `plan_too_large` | The lease's turn of its plan, from `--plan` or `--epic`, has more agents at once than agentspace sizes: more than 32 agents, agentspace's limit for one turn, or more than `xl`, the largest size a plan takes, holds at agentspace's footprint ([Plan](#plan); D131, D193). It is always the lease's only reason, and the lease's `size` is `xl` (D75, D81, D84). |
-| `no_capacity` | The request is supported, but no capacity can be found for it: in v3, its project is on the project list but has no host on the lease's platform and is not approved for one there (D91; from v1.13 a project that is not on the list is the error `unknown_project` instead, D191 U1), or its project's host on that platform is serving other leases at a smaller size (D66, D68). |
+| `no_capacity` | The request is supported, but no capacity can be found for it: in v3, its project is on the project list but has no host on the lease's platform and is not approved for one there (D91; from v1.13 a project that is not on the list is the error `unknown_project` instead, D191 U1), or its project's host on that platform is serving other leases at a smaller size (D66, D68), or, from v1.15, the GPU asked for cannot be had: that host is in use and lacks the GPU or cannot set it up, no zone of the region offers it, or the host's own zone does not (D206 G5, G6, N3). |
 
 **Every reason that applies MUST be listed, each code once,** in the order of the table, so a
 request with an unsupported platform and an unsupported size gets two reasons, **with one
@@ -1330,6 +1337,18 @@ these cases:
   `ready` on that host** (D68; architect, 2026-11-23, for v0.09-T01, pin P1). The lease goes from
   `pending` to `unsatisfiable`, with `no_capacity` as its one reason, by the transition that
   [States](#states) already has.
+- **From v1.15 (#0545), for a lease that asks for a GPU, in three cases more** (D206 G5, G6, N3):
+  - **The host is serving another of the project's `ready` leases, and has no GPU of the model asked
+    for, or has one that agentspace cannot set up while that lease is there**, since the setup can restart
+    the host. The first is answered when a smaller host's is, in the two cases above, and the second to a
+    `pending` lease.
+  - **The project has no host yet, and no zone of agentspace's current region offers the GPU** at the
+    size asked of the host, the largest that the waiting leases it is to serve ask for.
+  - **The host is in a zone that does not offer the GPU at that size.** A host never changes its zone.
+
+  The last two are answered to `pending` leases, to every one that asks for that model, whatever its own
+  size. **A lease that asks for no GPU is never `no_capacity` for want of one**: one that waits beside them
+  stays `pending`.
 - **From v0.12, "its host" in every case above is the project's host on the lease's platform,
   and "the project's leases" are those on that platform** (D91; architect, 2026-11-26, for
   v0.12-T01, pin P23). A `ready` lease on another platform's host never makes a lease
@@ -1412,7 +1431,15 @@ quote the same normalized platform.
   (D66, D71; from v0.09, #0049), where `<project>` is the normalized project and `<size>` the
   normalized size asked for. It is the message of both v0.09 cases above, unchanged in v0.12,
   where "its host" is the project's host on the lease's platform (architect, 2026-11-26, for
-  v0.12-T01, pin P23).
+  v0.12-T01, pin P23). A lease that asks for a GPU gets it too, when the host has that GPU and is only
+  too small.
+- **From v1.15, for a lease that asks for a GPU, `no_capacity` has three messages more** (D206 G5, G6, N3),
+  one for each of the three cases above, in their order. agentspace's driver MUST emit each byte for byte.
+  `<project>`, `<size>` and `<gpu>` are the lease's own normalized values, `<asked>` is the size asked of
+  the host, which can be larger than the lease's, and `<zone>` is the host's zone:
+  - `No capacity can be found for project '<project>' at size '<size>' with GPU '<gpu>': its host is serving other leases without that GPU. Release them first.`
+  - `No capacity for project '<project>' at size '<size>' with GPU '<gpu>': no zone of agentspace's current region offers that GPU at size '<asked>', the largest the waiting leases ask.`
+  - `No capacity for project '<project>' at size '<size>' with GPU '<gpu>': its host is in zone '<zone>', which does not offer that GPU at size '<asked>', the largest the waiting leases ask.`
 
 **Which backend placed a lease MUST NOT appear in any output** (D1), although agentspace keeps it
 to renew and release the lease.
@@ -1466,9 +1493,12 @@ a lease of a project that already has a `pending` lease** (D66, D67, D68;
 [A host's life follows its leases](#a-hosts-life-follows-its-leases)). **From v1.05 (#0434), so
 does a project's first live lease on compute that exists**, while no other live `ready` lease of
 the project on its platform holds that compute: it stays `pending` while agentspace starts the
-compute, and becomes `ready` when the compute takes SSH (D153 F1, D156 T4). Such a lease MAY instead
+compute, and becomes `ready` when the compute takes SSH (D153 F1, D156 T4). **From v1.15 (#0545), so
+MAY a lease that asks for a GPU on compute that is in use**
+([A host's life follows its leases](#a-hosts-life-follows-its-leases); D206 N3). Such a lease MAY instead
 become `unsatisfiable`, with `no_capacity`, when the compute, once changed or recorded, does not
-meet it and another of the project's leases is `ready` on it ([Fields](#fields)). The caller's
+meet it and another of the project's leases is `ready` on it, or, from v1.15, when the GPU it asks for
+cannot be had ([Fields](#fields)). The caller's
 `get`s let that work carry on, among them after a failed attempt (D48;
 [docs/driver.md](driver.md#check_pending)).
 A lease's TTL starts when it becomes `ready`, so time spent `pending` costs none of it. A caller
@@ -1604,12 +1634,25 @@ the guide a project follows:
   - **Compute smaller than the size asked for, while another lease of the project is `ready` on
     it**, answers `unsatisfiable` with `no_capacity` at once ([Fields](#fields)).
 
+  **From v1.15 (#0545) the GPU a lease asks for counts in these with its size** (D206 G5, N3):
+  - **For a lease that asks for a GPU, compute without a GPU of that model is smaller than the size
+    asked for**, however large it is. With no other lease of the project `ready`, the change gives it
+    the GPU, that of the oldest waiting lease that asks for one when they ask for both models.
+  - **A lease that asks for a GPU is `pending`, where the rules above would meet it at once**, until a
+    full setup of the compute as it now is has succeeded, which shows that its GPU works. agentspace
+    starts one, which places the lease, or refuses it with `no_capacity` when the GPU does not work and
+    cannot be set up under the other lease ([Fields](#fields)).
+  - **For a lease that asks for none, compute with a GPU counts by its size alone**, and it is met at once
+    as before. With no other lease of the project `ready`, and none waiting that asks for a GPU, the
+    compute is changed to compute without one.
+
   How the change is made is [docs/driver.md, On a `ready` host](driver.md#on-a-ready-host)'s and
   [A resizing run](driver.md#a-resizing-run)'s, and how the guard and the host's own stops meet it are
   those pages' and [docs/operator.md](operator.md)'s, never a command of this CLI.
 - **No output, field, state or error changes for this.** It is a promise about when compute runs,
   never a field of a lease, and the lease's documents say nothing of it. The one answer the size
-  rules add, `no_capacity` for compute serving smaller leases, is a reason v0 already had.
+  rules add, `no_capacity` for compute serving smaller leases, is a reason v0 already had, and so is the
+  one the GPU adds from v1.15.
 - **No stand-in can show a host stop**, so this section has no conformance case. The live checks
   of D62 show it (E0.08-T06), and those of D70 show a change of size (E0.09-T05-S01).
 
@@ -2303,7 +2346,8 @@ busiest turn, as in v1 ([Plan](#plan)). `--turn` needs a plan, from `--plan` or 
   `unsupported_platform` alone, `windows/amd64` with no profile and size `xs` lists
   `unsupported_size` alone, and `linux/amd64` or `windows/amd64` with no profile and size `xxl`
   lists `unsupported_size` alone.
-- **A lease is met by compute at least its size, in both vCPUs and memory** (D66). A lease placed
+- **A lease is met by compute at least its size, in both vCPUs and memory** (D66), and from v1.15, when it
+  asks for a GPU, with that [GPU](#gpu) (D206 G5). A lease placed
   on larger compute is met, not swapped (D5), and its `size` stays the size asked for, so nothing
   in the lease shows the difference (D1). When compute of another size has to be changed to meet a
   lease, and when a lease is refused with `no_capacity` instead, is
@@ -2328,12 +2372,13 @@ busiest turn, as in v1 ([Plan](#plan)). `--turn` needs a plan, from `--plan` or 
   - **Size `xs`, `s`, or one that is no supported size, is `unsupported_size`**, whatever the platform.
   - **Both are listed when both apply**, in the order of [Fields](#fields). The profile is judged as
     without `--gpu`.
-- **A model is never swapped for another** (D5): a lease that asks for `l4` is not met by an `l40s`.
+- **A model is never swapped for another** (D5, D206 G5): a lease that asks for `l4` is not met by an
+  `l40s`. When a lease is met at once, waits, or is refused with `no_capacity` is
+  [A host's life follows its leases](#a-hosts-life-follows-its-leases)'s.
 - **A plan asks for no GPU, and a resident lease has none**, so `--gpu` MUST NOT be given with `--plan`,
   `--board`, `--epic` or `--resident` ([Command lines](#command-lines)).
 - **Which machine has which GPU is the driver's alone**, as for a size
-  ([docs/driver.md, What it supports](driver.md#what-it-supports)). **Until E1.15-T01-S02 (#0545) the
-  EC2 driver gives none**, as that section says.
+  ([docs/driver.md, Sizes and instance types](driver.md#sizes-and-instance-types)).
 
 ### TTL
 
@@ -2654,9 +2699,10 @@ agentspace lease create --project <name> [--platform <os/arch>] [--profile <name
   `expires_at` is the issue time plus the TTL ([The credential](#the-credential)).
 - **`pending`:** call `get` until it is `ready` or `unsatisfiable`, or give `--wait`. From
   agentspace's v0.07 release (#0047), a `create` MAY answer it for a project whose compute is still
-  being made, from v0.09 (#0049) for one whose compute is being changed to the lease's size, and
+  being made, from v0.09 (#0049) for one whose compute is being changed to the lease's size,
   from v1.05 (#0434) for a project's first live lease on compute that exists, while the compute is
-  started ([States](#states), [Size](#size); D153 F1).
+  started, and from v1.15 (#0545) for a lease that asks for a GPU on compute in use, while that is set up
+  ([States](#states), [Size](#size); D153 F1, D206 N3).
 - **`unsatisfiable`:** `reasons` says which values cannot be met. Nothing was issued, and the lease
   needs no `release`.
 

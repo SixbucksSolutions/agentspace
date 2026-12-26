@@ -1268,7 +1268,8 @@ once, in lease-api.md's order: the platform, then the profile, then the size**
 - **From v1.15, a request that asks for a GPU is judged by two rules of its own**, in place of the
   platform's and the size's above, with the profile's unchanged (D206 G3; #0544):
   - **Any platform but `windows/amd64` MUST be `unsupported_platform`**, both Linux platforms among them.
-  - **Any size but `m`, `l`, `xl` and `2xl` MUST be `unsupported_size`, whatever the platform**, so
+  - **Any size but `m`, `l`, `xl` and `2xl`, the sizes the GPU table has a type for ([Sizes and instance
+    types](#sizes-and-instance-types)), MUST be `unsupported_size`, whatever the platform**, so
     `linux/arm64` with size `s` lists `unsupported_platform` then `unsupported_size`.
   - **A request that asks for no GPU MUST get the reasons and the messages it got before v1.15**, to the
     byte.
