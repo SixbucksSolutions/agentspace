@@ -15,7 +15,9 @@
 # reaches them.
 #
 # Each result's name ends in `(plants gp<k>-<name>, ...)`, naming each plant of
-# conformance/operator/plants/patches that it MUST fail under, or in `(no plant: <why>)`.
+# conformance/operator/plants/patches that it MUST fail under, or in `(no plant: <why>)`. `ds03`, of
+# conformance/new-host/plants, fails every result here, and no tag names it (docs/conformance.md,
+# "v1.15-T01-S02's cases and plants").
 #
 # SAFETY. See host-provision-common.ps1: the harness's isolation, the AWS gate, stand-ins for `aws`, `ssh`,
 # `scp` and `go`. Every ID is made up. No real hosts.json or leases.json is read or written: each is the

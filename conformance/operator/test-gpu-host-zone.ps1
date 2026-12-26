@@ -17,8 +17,11 @@
 #   Part 2, a host that exists: the two reads before an update at a GPU type, and what happens when the
 #     host's zone does not offer it.
 #
-# Each result's name ends in `(plants gp<k>-<name>, ...)`, naming each plant of
-# conformance/operator/plants/patches that it MUST fail under, or in `(no plant: <why>)`.
+# Each result's name ends in `(plants gp<k>-<name>, zn<k>-<name>, ...)`, naming each plant of
+# conformance/operator/plants/patches that it MUST fail under, or in `(no plant: <why>)`: the `gp` plants are
+# this story's, and the `zn` ones E1.11-T01-S03's, whose code a creation at a GPU type goes through too.
+# `ds03`, of conformance/new-host/plants, fails each result whose run reaches an update's `cloudformation
+# deploy`, and no tag names it (docs/conformance.md, "v1.15-T01-S02's cases and plants").
 #
 # SAFETY. See host-provision-common.ps1: the harness's isolation, the AWS gate, stand-ins for `aws`, `ssh`,
 # `scp` and `go`. Every ID is made up, built from parts so that no source line holds one whole. No real
@@ -72,7 +75,7 @@ function Add-GpCreatedProblem {
   }
 }
 
-$case = "A: ${dep}: a creation at a GPU type reads the offerings once, of the plain ladder and that model's four types, then counts, and puts the host in the least-used zone with InstanceType=g6.xlarge (plants gp10-creation-drops-plain, gp11-creation-drops-gpu-ladder)"
+$case = "A: ${dep}: a creation at a GPU type reads the offerings once, of the plain ladder and that model's four types, then counts, and puts the host in the least-used zone with InstanceType=g6.xlarge (plants gp10-creation-drops-plain, gp11-creation-drops-gpu-ladder, zn1-fewest-most)"
 Invoke-HpInHome -Name $case -Body {
   param($h, $s)
   Initialize-GpCreation $h $s @((New-GpLease -N '1' -Size 'm' -Gpu 'l4')) -Counts @{ 'us-east-2a' = 2; 'us-east-2b' = 1; 'us-east-2c' = 2 }
@@ -87,7 +90,7 @@ Invoke-HpInHome -Name $case -Body {
   Write-HpProblems $case $p
 }
 
-$case = "B: ${dep}: a creation for an l40s lease asks the offerings of the g6e types with the plain ladder, and passes InstanceType=g6e.2xlarge (plants gp10-creation-drops-plain, gp11-creation-drops-gpu-ladder)"
+$case = "B: ${dep}: a creation for an l40s lease asks the offerings of the g6e types with the plain ladder, and passes InstanceType=g6e.2xlarge (plants gp10-creation-drops-plain, gp11-creation-drops-gpu-ladder, zn1-fewest-most)"
 Invoke-HpInHome -Name $case -Body {
   param($h, $s)
   Initialize-GpCreation $h $s @((New-GpLease -N '1' -Size 'l' -Gpu 'l40s')) -Counts @{ 'us-east-2a' = 1; 'us-east-2b' = 2; 'us-east-2c' = 2 }
@@ -114,10 +117,10 @@ function Test-GpPassedOver {
     Write-HpProblems $Case $p
   }
 }
-Test-GpPassedOver -Lacked 'm8a.large' -Case "C: ${dep}: a zone that offers the GPU type but lacks one plain type of the ladder is passed over (plants gp10-creation-drops-plain)"
-Test-GpPassedOver -Lacked 'g6.8xlarge' -Case "D: ${dep}: a zone that offers the type asked but lacks another g6 type of its model is passed over (plants gp11-creation-drops-gpu-ladder)"
+Test-GpPassedOver -Lacked 'm8a.large' -Case "C: ${dep}: a zone that offers the GPU type but lacks one plain type of the ladder is passed over (plants gp10-creation-drops-plain, zn1-fewest-most, zn3-no-ladder)"
+Test-GpPassedOver -Lacked 'g6.8xlarge' -Case "D: ${dep}: a zone that offers the type asked but lacks another g6 type of its model is passed over (plants gp11-creation-drops-gpu-ladder, zn1-fewest-most, zn3-no-ladder)"
 
-$case = "E: ${dep}: with no zone offering the whole list, the host goes in the least-used zone that offers the type asked, here not the zone that lacks it (no plant: the fallback is D183 Z2's, which zn3 faults)"
+$case = "E: ${dep}: with no zone offering the whole list, the host goes in the least-used zone that offers the type asked, here not the zone that lacks it (plants zn1-fewest-most, zn4-no-fallback)"
 Invoke-HpInHome -Name $case -Body {
   param($h, $s)
   $offers = New-GpOfferingsBut @{ 'us-east-2a' = @('g6.xlarge'); 'us-east-2b' = @('m8a.large'); 'us-east-2c' = @('m8a.large') }
@@ -129,7 +132,7 @@ Invoke-HpInHome -Name $case -Body {
   Write-HpProblems $case $p
 }
 
-$case = "F: ${dep}: with no network listed for the region, a creation at a GPU type makes no zone read and takes stack-parameters.json's subnet (no plant: D183 Z3, older than this story)"
+$case = "F: ${dep}: with no network listed for the region, a creation at a GPU type makes no zone read and takes stack-parameters.json's subnet (plants zn6-no-net-reads)"
 Invoke-HpInHome -Name $case -Body {
   param($h, $s)
   Initialize-GpCreation $h $s @((New-GpLease -N '1' -Size 'm' -Gpu 'l4')) -NoNetwork
@@ -180,7 +183,7 @@ Invoke-HpInHome -Name $case -Body {
   Write-HpProblems $case $p
 }
 
-$case = "I: ${sec}: no zone offers the GPU type decided: the run makes the existence check and the offerings read alone, exits 1 with today's no-zone message, and logs a place refused line for each refused lease, then deploy failed (plants gp2-newest-model-wins, gp6-smallest-size-wins, gp10-creation-drops-plain, gp11-creation-drops-gpu-ladder, gp12-no-zone-refused-as-plain, gp13-mix-plain-lease-refused, gp14-other-model-refused, gp15-only-asked-size-refused)"
+$case = "I: ${sec}: no zone offers the GPU type decided: the run makes the existence check and the offerings read alone, exits 1 with today's no-zone message, and logs a place refused line for each refused lease, then deploy failed (plants gp2-newest-model-wins, gp6-smallest-size-wins, gp10-creation-drops-plain, gp11-creation-drops-gpu-ladder, gp12-no-zone-refused-as-plain, gp13-mix-plain-lease-refused, gp14-other-model-refused, gp15-only-asked-size-refused, zn5-count-no-zone)"
 Invoke-HpInHome -Name $case -Body {
   param($h, $s)
   $run = & $noZoneRun $h $s
@@ -221,7 +224,7 @@ Invoke-HpInHome -Name $case -Body {
 }
 
 # A plain type was decided, and a GPU lease is made while the offerings are read (the contract's P3).
-$case = "K: ${sec}: a plain type that no zone offers refuses the plain lease, and a GPU lease made after the run decided stays pending (plants gp7-plain-lease-takes-l4, gp17-plain-refusal-takes-gpu)"
+$case = "K: ${sec}: a plain type that no zone offers refuses the plain lease, and a GPU lease made after the run decided stays pending (plants gp7-plain-lease-takes-l4, gp17-plain-refusal-takes-gpu, zn11-refuse-none)"
 Invoke-HpInHome -Name $case -Body {
   param($h, $s)
   $plain = New-GpLease -N '1' -Size 'xl'
