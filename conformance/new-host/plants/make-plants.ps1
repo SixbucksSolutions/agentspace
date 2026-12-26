@@ -1,8 +1,9 @@
 #Requires -Version 7
-# Rebuilds the plants of E1.0-T05-S02 (#0303; D132), ds01 to ds12: a new host's 20 GiB root, the update
+# Rebuilds the plants of E1.0-T05-S02 (#0303; D132), ds01 to ds12: a new host's root, the update
 # that passes no RootVolumeGiB, the swap step's wait for the bootstrap's marker, the marker itself, and
-# provision's resync (conformance/new-host/plants/README.md). Process tool, not product (D28). A plant
-# is a test asset and MUST NOT be applied to a build that ships, nor to a worktree.
+# provision's resync (conformance/new-host/plants/README.md). And those of E1.15-T02-S10 (#0568; D209
+# X16), js01 to js06: the step that keeps the systemd journal to 200 MiB. Process tool, not product
+# (D28). A plant is a test asset and MUST NOT be applied to a build that ships, nor to a worktree.
 #
 # RFC 2119 keywords; the capitals are load-bearing.
 #
@@ -28,7 +29,7 @@ param(
   [Parameter(Mandatory, ParameterSetName = 'Make')][string]$Out,
   [Parameter(ParameterSetName = 'Make')][string]$Ref = 'HEAD',
   [Parameter(ParameterSetName = 'Make')][switch]$FromWorktree,
-  [Parameter(ParameterSetName = 'Make')][string[]]$Plants = @('ds01', 'ds02', 'ds03', 'ds04', 'ds05', 'ds06', 'ds07', 'ds08', 'ds09', 'ds10', 'ds11', 'ds12'),
+  [Parameter(ParameterSetName = 'Make')][string[]]$Plants = @('ds01', 'ds02', 'ds03', 'ds04', 'ds05', 'ds06', 'ds07', 'ds08', 'ds09', 'ds10', 'ds11', 'ds12', 'js01', 'js02', 'js03', 'js04', 'js05', 'js06'),
   [Parameter(Mandatory, ParameterSetName = 'Check')][switch]$Check
 )
 $ErrorActionPreference = 'Stop'
@@ -48,13 +49,38 @@ $alreadyThere ="  if [ `"`$listed`" = yes ] && [ `"`$present`" = yes ] && [ `"`$
 $diskRule = "    # The small-root-disk rule: made only when the root filesystem stays at or under 80% used.`n"
 $marker = "sudo install -D -m 0644 /dev/null /var/lib/agentspace/bootstrapped`n"
 $rust = "echo `"== Rust (rustup for this user; stable, rustfmt, clippy)`"`n"
+$journalConf = 'box/system/60-agentspace-journal.conf'
+
+# The journal step's write and rename, and the in-place write js06 puts in their place (#0568).
+$journalWrite = @'
+  install -D -m 0644 "$staged" "$new" </dev/null >/dev/null 2>&1 || rc=$?
+  if [ "$rc" -ne 0 ]; then
+    rm -f -- "$new" >/dev/null 2>&1 || true
+    journal_warn "$journal_conf_name could not be written (install exited $rc); the host is usable, and the next sync tries again"
+    return 1
+  fi
+  # -T: a folder at the destination is refused, never written into.
+  mv -fT -- "$new" "$journal_conf" </dev/null >/dev/null 2>&1 || rc=$?
+  if [ "$rc" -ne 0 ]; then
+    rm -f -- "$new" >/dev/null 2>&1 || true
+    journal_warn "$journal_conf_name could not be replaced (mv exited $rc); the host is usable, and the next sync tries again"
+    return 1
+  fi
+'@
+$journalInPlace = @'
+  install -D -m 0644 "$staged" "$journal_conf" </dev/null >/dev/null 2>&1 || rc=$?
+  if [ "$rc" -ne 0 ]; then
+    journal_warn "$journal_conf_name could not be written (install exited $rc); the host is usable, and the next sync tries again"
+    return 1
+  fi
+'@
 
 # Each plant: the file, the exact text (line feeds only) and its replacement.
 $defs = [ordered]@{
   # ds01: the template's default root is 8 again.
-  ds01 = @{ File = $yaml; Old = "    Default: 20`n    MinValue: 8`n"; New = "    Default: 8`n    MinValue: 8`n" }
-  # ds02: the template's minimum root is 20, which would refuse every grown host's update.
-  ds02 = @{ File = $yaml; Old = "    Default: 20`n    MinValue: 8`n"; New = "    Default: 20`n    MinValue: 20`n" }
+  ds01 = @{ File = $yaml; Old = "    Default: 12`n    MinValue: 8`n"; New = "    Default: 8`n    MinValue: 8`n" }
+  # ds02: the template's minimum root is the default, 12, which would refuse every grown host's update.
+  ds02 = @{ File = $yaml; Old = "    Default: 12`n    MinValue: 8`n"; New = "    Default: 12`n    MinValue: 12`n" }
   # ds03: an update passes RootVolumeGiB=20 too, which would replace the instance.
   ds03 = @{ File = 'crates/agentspace-sync/src/deploy.rs'; Old = "            instance_type.map(|t| vec![format!(`"InstanceType={t}`")])`n        }"; New = "            Some(`n                std::iter::once(`"RootVolumeGiB=20`".to_string())`n                    .chain(instance_type.map(|t| format!(`"InstanceType={t}`")))`n                    .collect(),`n            )`n        }" }
   # ds04: the swap step's wait for the marker is removed.
@@ -78,6 +104,18 @@ $defs = [ordered]@{
   # InstallWatch over them) and log_resync_end's call of sync_key_watching, and all are removed.
   # ds12 keeps `resynced` defined (false) since v1.06's fingerprint reads it (D162 Q2).
   ds12 = @{ File = 'crates/agentspace-sync/src/provision.rs'; Old = "    let quieted = Quieted { say, log: &log };`n    let copy = install_warnings_copy(&home, key);`n    let line = |line: &[u8]| log_install_warning(&log, line);`n    let unread = || log_unread_warnings(&log);`n    let watch = crate::syncing::InstallWatch {`n        copy: &copy,`n        line: &line,`n        unread: &unread,`n    };`n    let resynced = log_resync_end(`n        &log,`n        crate::syncing::sync_key_watching(`n            ctx,`n            ca_env,`n            key,`n            &quieted,`n            aws,`n            remote,`n            seams,`n            Some(&watch),`n        ),`n    );`n"; New = "    let resynced = false;`n" }
+  # js01: the drop-in lets the journal take 2 GiB.
+  js01 = @{ File = $journalConf; Old = "SystemMaxUse=200M`n"; New = "SystemMaxUse=2G`n" }
+  # js02: journald is not restarted, so the running one never takes the limit.
+  js02 = @{ File = $install; Old = "  timeout -k 10 60 systemctl restart systemd-journald.service </dev/null >/dev/null 2>&1 || rc=`$?`n"; New = '' }
+  # js03: the oldest entries are never deleted.
+  js03 = @{ File = $install; Old = "  timeout -k 10 60 journalctl --rotate --vacuum-size=200M </dev/null >/dev/null 2>&1 || rc=`$?`n"; New = '' }
+  # js04: the already-there branch is never taken, so every run writes, restarts and vacuums.
+  js04 = @{ File = $install; Old = "  if [ `"`$mode`" = 644 ] && [ -f `"`$journal_conf`" ]"; New = "  if false && [ `"`$mode`" = 644 ] && [ -f `"`$journal_conf`" ]" }
+  # js05: the step's failure ends install.sh.
+  js05 = @{ File = $install; Old = "journal_step() { install_journal || true; }`n"; New = "journal_step() { install_journal; }`n" }
+  # js06: the file is written in place, not to .agentspace-new and renamed over the old.
+  js06 = @{ File = $install; Old = $journalWrite + "`n"; New = $journalInPlace + "`n" }
 }
 
 if ($Check) {

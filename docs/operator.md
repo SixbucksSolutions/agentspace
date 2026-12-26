@@ -2711,7 +2711,7 @@ path outside the case's folder, and the step works under `AGENTSPACE_SWAP_ROOT`
 | **The live check** (D127; R3, Q7 and A3): this boot's patch marker read right before the `sync` is asked for, and no `sync` asked for without it; `df` before and after; `sync` printing `(made)`; `/proc/swaps` listing `/swapfile` as a `file` of 2097148 KiB; `stat` reading `2147483648 600`; `systemctl is-enabled swapfile.swap` printing `enabled`; `vm.swappiness` 10; a second `sync` printing `(already there)` with the files' times unchanged | The live check of E1.0-T01-S03, on agentspace's running host after the keeper rebuilds and installs the operator |
 | **"On at every boot"**: `/swapfile` listed again after the host's next start, with no `sync` between | The architect, at agentspace's host's next start; T01 has no resize at its close, so the story's live check leaves this line to the architect (R3, Q7) |
 
-**What E1.0-T05-S02 adds, a new host's 20 GiB root and swap only after the bootstrap, is shown by
+**What E1.0-T05-S02 adds, a new host's larger root (20 GiB then, 12 from E1.15-T02-S10) and swap only after the bootstrap, is shown by
 the sync crate's tests and `box/tests`** (D132; #0303). No case reaches AWS or a host. **Each case
 that a plant of the story's table MUST fail carries its tag**, `(plant <id>-<name>)`, in its doc
 comment (Rust) or in a comment of its body (Python), and a plant's verdict is
@@ -2720,7 +2720,7 @@ comment (Rust) or in a comment of its body (Python), and a plant's verdict is
 
 | Behavior | Shown by |
 |---|---|
-| `RootVolumeGiB` defaults to 20, its `MinValue` stays 8, and the baseline's `Default: 8` is the one line of it the template removed | `crates/agentspace-sync/tests/template.rs` (`root_volume_defaults_to_20`, `root_volume_keeps_its_minimum_of_8`, the baseline check), `crates/agentspace-sync/src/embedded.rs`'s carried template, E1.0-T05-S02 |
+| `RootVolumeGiB` defaults to 12 (D209 X19; 20 until v1.15), its `MinValue` stays 8, and the baseline's `Default: 8` is the one line of it the template removed | `crates/agentspace-sync/tests/template.rs` (`root_volume_defaults_to_12`, `root_volume_keeps_its_minimum_of_8`, the baseline check), `crates/agentspace-sync/src/embedded.rs`'s carried template, E1.0-T05-S02 |
 | An update passes no `RootVolumeGiB`, on every platform, with or without `-InstanceType` | The update cases of `crates/agentspace-sync/tests/host_deploy.rs`, `tests/platform_deploy.rs` and `src/tests.rs`, each tagged `ds03-update-default` |
 | The swap step with no marker: only the readings, no `df`; its warning alone on stderr with the bootstrap's reason, exit 0; nothing written; an unlisted root-owned file left whole; a listed file of another size neither turned off nor replaced; a folder at the marker's path not the marker; `(already there)` and `(settings applied)` as with the marker; the next run, with the marker, making the file | `box/tests/test_agentspace_install.py`, `SwapBeforeBootstrap`, E1.0-T05-S02 |
 | `box/bootstrap.sh`'s last command is the marker's, exactly as pinned, and `install.sh`'s `swap_marker_name` is its path, each check proven first on a planted text it refuses | `box/tests/test_agentspace_install.py`, `BootstrapMarker`, E1.0-T05-S02 |
@@ -2729,6 +2729,7 @@ comment (Rust) or in a comment of its body (Python), and a plant's verdict is
 | `box/system/codex-config.toml`'s text: its first line, `project_doc_max_bytes`, `default_permissions` and the profile `agentspace` as D197 S2 and R4 give them | `box/tests/test_agentspace_codex_settings.py`, E1.14-T01-S04 |
 | `agentspace-codex-settings` run by bash over a throwaway root, with stand-ins for `runuser` and Codex: each state and each reason of `install` and `check`, one line on stdout and nothing on stderr; both forms of `codex sandbox` run, as the login user, with their exact arguments and environment; the file set aside, put back and left alone; a foreign `config.toml` or `config.toml.refused` never written; and the lock (D197 S2 to S4) | `box/tests/test_agentspace_codex_settings.py`, E1.14-T01-S04 |
 | `install.sh`'s step for Codex's settings: its line, its one warning for each reason, the exit status unchanged, the program written only when it is not as staged, and `AGENTSPACE_INSTALL_ONLY=codex` running the step alone; and `agentspace-tools` running the check after its update of Codex, its line and its warning | `box/tests/test_agentspace_codex_settings.py`, E1.14-T01-S04; the refusal text naming `codex`, `box/tests/test_agentspace_install.py` |
+| `install.sh`'s step for the journal's limit: the drop-in's bytes and mode, the calls of `systemctl` and `journalctl` in order and by their exact words, nothing started when the file is already there, each of its four failures one warning with the exit status unchanged, and `AGENTSPACE_INSTALL_ONLY=journal` running the step alone (D209 X16). That a real journald takes the limit is a live check's | `box/tests/test_agentspace_install.py`, E1.15-T02-S10 |
 | `box/system/codex-rules.md`'s text: the mark on its first line, under 60 lines, no link, the tools and the programs it names, in order; `agentspace-codex-rules` run by bash over a throwaway home: the join and its bytes, whatever `CLAUDE.md` holds, the preface alone, each kind of file that is not agentspace's left as it is, one that arrives during the run included, every failure, a real write that fails part way and a signal included, leaving the old file and no temporary one, the same bytes not written again, no other file of `~/.codex` opened or changed, and each line, stream and exit code; and `install.sh`'s two lines for them (D197 R1 to R3) | `box/tests/test_agentspace_codex_rules.py`, E1.14-T02-S01 |
 | `sync`'s row 6a on both Linux platforms: its exact call, right after the copy of `CLAUDE.md` or in its absence; each failure one warning with every later row still run, exit 3 with its own; and nothing on `windows/amd64` (D97; D197 R3) | `crates/agentspace-sync/src/tests.rs` (`codexs_rules_are_joined_right_after_claude_md_is_copied` and the cases after it), `crates/agentspace-platforms/src/tests.rs`, `crates/agentspace-windows/src/tests.rs`, and `conformance/operator/test-codex-rules.ps1`, E1.14-T02-S01 |
 | A real Codex starting its sandbox with the settings on a new host, and at its next boot | The keeper's live check on a throwaway host (D198 N5); no test runs a real Codex |
@@ -3214,7 +3215,7 @@ names no way to remove it at all.
      `CaPublicKey=<CA key>` (D44; P5 and P8, architect, 2026-11-20, for v0.07-T01), so the stack's
      alarm and tags take the host's name and its first boot trusts the CA before the operator first
      connects. Every other parameter takes the template's default: `InstanceType` `m9g.xlarge` and
-     `RootVolumeGiB` 20 (D46, as D132 changed it). With `-InstanceType <type>`,
+     `RootVolumeGiB` 12 (D46, as D132 and then D209 X19 changed it). With `-InstanceType <type>`,
      `InstanceType=<type>` is passed too (architect, 2026-11-20, for v0.07-T01). **`ImageId=<image>`
      follows `CaPublicKey=<CA key>` on every platform**, `linux/arm64`'s included (dev lead,
      2026-11-28, for v1.0-T00, pin L2). **From v0.12, on a platform other than `linux/arm64`,
@@ -5618,7 +5619,8 @@ operator grow -Host <project> [-Platform <os/arch>] [-GiB <n>] [-Quiet]
 **Grows its host's root volume by `<n>` GiB (default 2), and the root filesystem with it.** It needs
 `-Host` (D128), and from v0.12 `-Platform` picks the project's host on that platform
 (D91); step 3's remote step below is both Linux platforms' ([The platform
-seam](#the-platform-seam)). A new host's root volume starts at the template's 20 GiB, and grows
+seam](#the-platform-seam)). A new host's root volume starts at the template's 12 GiB ([A new Linux
+host's boot disk](#a-new-linux-hosts-boot-disk)), or at 64 on `windows/amd64`, and grows
 under AGENTS.md's rule, each host on its own (D46, D132; AGENTS.md, "Growing the box's disk").
 Step 3's ssh goes through the host's alias, after the operator
 makes its key, certificate and alias for it ([How the operator reaches a
@@ -8963,6 +8965,55 @@ and runs its `install.sh` as root from that folder. The install:
     `AGENTSPACE_CODEX_ROOT` is a folder put before the program's path and before each path the
     program uses, the login user's home included. The messages name the real paths. No unit, script
     or file that `sync` installs or runs sets either.
+- **Then keeps the systemd journal to 200 MiB** (D209 X16; #0568): the drop-in
+  `/etc/systemd/journald.conf.d/60-agentspace-journal.conf`, root's, mode 0644. systemd's own default
+  is 10% of the file system, 4 GiB at most. It prints one line, `Installed: the systemd journal takes
+  200 MiB at most (<state>)`. **A host that exists loses its older journal entries at its next full
+  run**: the first install that brings the file deletes the oldest until about 200 MiB are left.
+  - **`box/system/60-agentspace-journal.conf` holds exactly these bytes**, LF line endings, ending in
+    one LF:
+
+    ```
+    # Installed by agentspace-operator sync (box/system/install.sh, D209 X16); every sync puts it back.
+    # The systemd journal takes 200 MiB at most; systemd's own default is 10% of the file system.
+    [Journal]
+    SystemMaxUse=200M
+    ```
+
+  - **In this order**: the file, written to `<path>.agentspace-new` beside it, then renamed over the
+    old, so journald never reads half a file; `timeout -k 10 60 systemctl restart
+    systemd-journald.service`, so the running journald takes the limit; and `timeout -k 10 60
+    journalctl --rotate --vacuum-size=200M`, which closes the files in use and deletes the oldest.
+    journald and journalctl delete closed files alone, so the journal can pass 200 MiB by a little,
+    by the files in use. **It does not limit `/var/log/syslog`**: a host with rsyslog has the journal's lines
+    a second time there, turned over once a week with no limit on its size. A new host has no rsyslog, as both
+    hosts measured on 2026-12-26 showed, so nothing writes that file there; one made from the full Ubuntu image has it.
+    The two `timeout` calls bound the step: 140 seconds at the worst, 70 for each.
+  - **`<state>`** is `installed` when it wrote the file, and `already there` when the file was a
+    regular file, no symlink, with mode 644 and byte for byte the staged one. It then starts nothing
+    more: no restart, and no entry deleted.
+  - **What the next `sync` does not mend**: the file alone says what is left to do. So after a run
+    whose restart or `journalctl` failed, or that was killed before either, the next `sync` finds the
+    file in place and does neither. A journald that was not restarted takes the limit at the next
+    boot, and one that has the limit deletes the oldest entries itself as it writes. The first run's
+    warning says which failed, unless it was killed.
+  - **Its failure MUST NOT fail the install** (P4): the step stops at its first failure, leaves no
+    `.agentspace-new` file, prints no `Installed:` line, and prints one line on stderr and in the
+    warnings file, the exit status unchanged: `install.sh: warning: the systemd journal's limit is
+    not as pinned: <reason>`. Unlike the other steps' warnings, what comes next is part of the reason,
+    since it differs. `<reason>` is one of:
+
+    | `<reason>` | When |
+    |---|---|
+    | `/etc/systemd/journald.conf.d/60-agentspace-journal.conf could not be written (install exited <n>); the host is usable, and the next sync tries again` | The new file could not be written beside the old |
+    | `/etc/systemd/journald.conf.d/60-agentspace-journal.conf could not be replaced (mv exited <n>); the host is usable, and the next sync tries again` | The rename failed, a folder at the path included |
+    | `systemctl restart systemd-journald.service exited <n>; the file is in place, so the limit holds from the next boot` | The restart failed, or was stopped at its limit of 60 seconds (`<n>` is 124 or 137) |
+    | `journalctl exited <n> deleting the oldest entries; the limit holds, and journald deletes them itself as it writes` | The deletion failed, or was stopped at its limit in the same way |
+
+  - **Its seam is for `box/tests` alone (D63)**: `AGENTSPACE_INSTALL_ONLY=journal` runs the step
+    alone, its line or its warning included, and exits 0 whatever the step did, and
+    `AGENTSPACE_JOURNAL_ROOT` is a folder put before the step's one path. The messages name the real
+    path. No unit, script or file that `sync` installs or runs sets either.
 - **Puts the login user's tool folders on every session's `PATH`** (D61's change, #0166; P5,
   architect, 2026-11-21, for v0.08-T01), in `/etc/environment`, which PAM reads at the start of
   every ssh session, a non-login, non-interactive one included, and reads without expanding
@@ -9474,13 +9525,13 @@ patch run's start queued when it was due, and `sync` fails on any other exit, **
 exceptions: the CloudWatch agent's step, the swap step and the Instance Connect purge, whose
 failures are their `install.sh: warning:` lines and leave the exit 0** (P4; D121; D127; D181 H4),
 and the proof of life's step, the gh and git wrappers' step, the step for the check on the
-board's ports and the step for Codex's settings, whose warnings do the same. **Those warnings are
+board's ports, the step for Codex's settings and the journal's step, whose warnings do the same. **Those warnings are
 the only `install.sh:` lines that do not mean exit 1.** The install's lines are as E0.08-T01-S05 builds
 `box/system/install.sh`, the agent's step as E1.0-T00-S03 (#0287) adds it, the swap step as
 E1.0-T01-S03 (#0302) adds it, the sshd step's restore program, kept set, `AllowUsers` check,
 purge and running sshd's check as E1.10-T01-S02 (#0488) adds them, the step for the check on
-the board's ports as E1.13-T01-S02 (#0512) adds it, and the step for Codex's settings as
-E1.14-T01-S04 (#0525) adds it.
+the board's ports as E1.13-T01-S02 (#0512) adds it, the step for Codex's settings as
+E1.14-T01-S04 (#0525) adds it, and the journal's step as E1.15-T02-S10 (#0568) adds it.
 
 <a id="the-boxs-files"></a>
 
@@ -9504,6 +9555,7 @@ E1.14-T01-S04 (#0525) adds it.
 | `/etc/codex/config.toml` (root's, mode 0644) | `sync`, unless a file without agentspace's mark is there | Codex's settings for every session on the host: a copy of `box/system/codex-config.toml` (D197 S2, R4). A user's own `~/.codex/config.toml` wins over it |
 | `/etc/codex/config.toml.refused` | `agentspace-codex-settings`, only when Codex did not start with the settings | The settings, set aside, so Codex works in its usual mode; tried again once a boot, and gone once a check passes (D197 S3) |
 | `/run/agentspace/codex-settings-refused` (root's, empty) | `agentspace-codex-settings check`, when it ends with the settings set aside; an install that ends so puts back one it found | Keeps this boot's later checks from trying them again; gone at every boot (D197 S3) |
+| `/etc/systemd/journald.conf.d/60-agentspace-journal.conf` (root's, mode 0644) | `sync` | Keeps the systemd journal to 200 MiB (`SystemMaxUse=200M`); a copy of `box/system/60-agentspace-journal.conf`. The install that brings it restarts journald and deletes the oldest entries (D209 X16; [What sync installs](#what-sync-installs)) |
 | `/usr/local/bin/localswim` | `sync` | The wrapper agents run as `localswim`; it reads the credential file |
 | `/usr/local/lib/localswim/localswim` | `sync`, built on the laptop | The real localswim CLI |
 | `/usr/local/bin/gh` (root's, mode 0755) | `sync` | The gh wrapper (D181 G6): when neither `GH_TOKEN` nor `GITHUB_TOKEN` is set, an empty value included, and `~/.config/agentspace/github.env` is a readable file, it sets `GH_TOKEN` from that file's first `GITHUB_TOKEN=` line, when the value is not empty, for the one run of `/usr/bin/gh` it starts, its arguments unchanged |
@@ -9598,10 +9650,43 @@ filesystem would stay at or under 80% used with it** (D127; AGENTS.md, "Growing 
 It counts as used disk from then on, adds 2 GiB of swap behind the host's memory, used at
 swappiness 10 only under memory pressure, and is turned on at every boot by `swapfile.swap`.
 **From D132 it is made only once the host's toolchain bootstrap has finished**: a new host's root
-starts at 20 GiB, its provisioning run's first `sync` prints the step's warning with the
+starts at 12 GiB (20 until v1.15), its provisioning run's first `sync` prints the step's warning with the
 bootstrap's reason and makes nothing, and the run's `resync` after the bootstrap makes the file.
 A host made at 8 GiB before D132 usually had no room until it was grown, and each `sync` until
 then prints the step's warning ([What sync installs](#what-sync-installs)).
+
+### A new Linux host's boot disk
+
+**A new `linux/arm64` or `linux/amd64` host's root volume is 12 GiB** (D209 X19; #0568). A host made before
+that keeps its own, since an EBS volume never shrinks. The size holds agentspace's own set-up and some room for
+logs, and nothing of a project's: a project asks for a data disk ([disk](#disk)) or a grow ([grow](#grow)) before
+its first checkout.
+
+**A size MUST pass one rule** (D209 X16): each of three readings is at most 80% of what the file system can
+hold, used plus available, as the swap step counts it. 10 GiB is the smallest whole GiB that passes, and 12 is
+Terry's choice above it. On 2026-12-26 one new host of each platform was sampled about once a second through its
+whole first provisioning run, on a 20 GiB root. The shares of 10 and 12 GiB are worked out from those readings:
+
+| Reading | `linux/arm64` | Of 10 GiB | Of 12 GiB | `linux/amd64` | Of 10 GiB | Of 12 GiB |
+|---|---|---|---|---|---|---|
+| The highest use | 5.53 GiB | 64.1% | 52.3% | 5.68 GiB | 66.5% | 54.2% |
+| The use at the end, the 2 GiB swap file in it | 5.52 GiB | 63.9% | 52.2% | 5.66 GiB | 66.3% | 54.0% |
+| The use at the end with one more kernel, unpacked and as its packages | 6.02 GiB | 69.7% | 57.0% | 6.16 GiB | 72.1% | 58.8% |
+
+The template has one default for both. At 9 GiB, `linux/amd64` would be at 81.3% on the third reading. At
+12 GiB, about 4.8 GiB is free at the end of the first run on `linux/amd64`, and 5.0 GiB on `linux/arm64`.
+
+**What was not measured:**
+- **About the first 15 seconds of each host**, before the first sample. No sample was missed after it.
+- **The programs of v1.14 and v1.15.** The hosts were provisioned by v1.13's. What the later ones add to a Linux
+  host is scripts, text files and one small package, bubblewrap.
+- **A restart for patches.** Neither host's patch run asked for one that day.
+- **Any other day.** A later image, package set or larger kernel takes its own room.
+- **A full journal.** It held 16 MiB, and MAY grow to 200 MiB. With that, the third reading would be 60.5% of
+  12 GiB on `linux/amd64`.
+
+**To measure again**, `scripts/live/root-sample.ps1` samples a new throwaway host, and its header gives the
+order of the steps. `scripts/live/root-sample.sh size <report>...` turns the reports into the smallest size.
 
 ### Codex's rules
 
@@ -10684,8 +10769,8 @@ no first-boot file** (#0260), pin P9's `first-boot.ps1` being withdrawn by pin P
 - **A new parameter, `HostOs`**, a string with the allowed values `linux` and `windows` and the
   default `linux`, picks the branch: `windows` picks the Windows branch, and `linux` keeps the two
   branches the template has, byte for byte, under `HasCaPublicKey` as today. **`HostOs` MUST
-  default to `linux` and `RootVolumeGiB` to 20, a new Linux host's root** (pin P15; D132, which
-  made the 8 of pin P15 20; `RootVolumeGiB`'s minimum stays 8, and an update passes neither, so
+  default to `linux` and `RootVolumeGiB` to 12, a new Linux host's root** (pin P15; D132 made
+  the 8 of pin P15 20, and D209 X19 made it 12; `RootVolumeGiB`'s minimum stays 8, and an update passes neither, so
   every existing Linux stack keeps its own values).
   **Every Linux `deploy` passes no `HostOs`**, so a Linux stack keeps its first boot. A
   `deploy` passes `HostOs=windows` only when it creates a `windows/amd64` stack, and never on an
@@ -12733,7 +12818,7 @@ D183 R1): `us-east-2` for every host made before v1.11 and for every stack `depl
 | `ImageId` | EC2 image ID | None (dev lead, 2026-11-28, for v1.0-T00, pin L5; D111). The template's default, a pinned Ubuntu 26.04 LTS arm64 image of one region, is removed | `deploy`, when it creates a stack, on every platform, `linux/arm64` included: the image that platform's public parameter names, read with `ssm get-parameter` once then ([The platform seam](#the-platform-seam); D94; architect, 2026-11-26, for v0.12-T01, pin P43; dev lead, 2026-11-28, for v1.0-T00, pin L2) | MUST NOT be changed on a live stack: it replaces the instance and destroys its disk. So no `deploy` passes it to a stack that exists, and an update keeps its previous value on every platform, since a kept host patches itself (D46). The resolved ID is never printed unmasked or written to the repository (architect, 2026-11-26, for v0.12-T01, pin P43). **The template MUST NOT give it a default**: an image ID exists in one region only, so every stack `deploy` creates is given its platform's image, and a creation without `ImageId` is refused by CloudFormation, never served by an image of another region (D111; pin L5). **The stack parameters file MUST NOT name it** ([deploy](#deploy), step 2; pin L4). |
 | `SubnetId` | Subnet ID | None | The stack parameters file, for a stack `deploy` creates | A subnet that assigns a public IPv4 address at launch, as a default VPC's do. |
 | `VpcId` | VPC ID | None | The stack parameters file, for a stack `deploy` creates | The subnet's VPC. |
-| `RootVolumeGiB` | Number, at least 8 | `20` | The template; from v0.12, `deploy`, when it creates a `windows/amd64` stack: `64` from v1.15 (D206 E1), and until then `30`, the Windows image's minimum (D97; [The platform seam](#the-platform-seam); N3; architect, 2026-11-26, for v0.12-T02, pin P16); its default, `8` until D132, is `20`, a new Linux host's root; an update MUST NOT pass it (D132) | A new host's root. Grown later with `grow`; an update keeps the stack's own value. |
+| `RootVolumeGiB` | Number, at least 8 | `12` | The template; from v0.12, `deploy`, when it creates a `windows/amd64` stack: `64` from v1.15 (D206 E1), and until then `30`, the Windows image's minimum (D97; [The platform seam](#the-platform-seam); N3; architect, 2026-11-26, for v0.12-T02, pin P16); its default is `12`, a new Linux host's root (D209 X19; `8` until D132, then `20` until v1.15); an update MUST NOT pass it (D132) | A new host's root. Grown later with `grow`; an update keeps the stack's own value. |
 | `HostOs` (from v0.12) | String, `linux` or `windows` | `linux` | `deploy`, when it creates a `windows/amd64` stack: `windows`; never passed otherwise, so a Linux stack keeps its first boot (N2; architect, 2026-11-26, for v0.12-T02, pin P15) | Picks the first-boot user data: `windows` the Windows branch ([The template's Windows first boot](#the-templates-windows-first-boot)), `linux` the two branches below, unchanged. A stack parameters file naming it is not valid ([deploy](#deploy), step 2). |
 | `SshPublicKey` | String | None | `deploy`, from `%USERPROFILE%\.ssh\id_ed25519.pub`, when it creates a host's stack (P13) | Installed for the login user at first boot only ([Q13](#open-questions)). |
 | `HostName` | String | None (D128) | `deploy`, whenever it creates a stack: the stack's name | The alarm's name and the `Name` and `project` tags. **The template MUST NOT give it a default** (D128): every stack names its host, and an update passes none, so every stack keeps the value it has (D44; P5, architect, 2026-11-20, for v0.07-T01). |

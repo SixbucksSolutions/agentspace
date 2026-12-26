@@ -1,0 +1,12 @@
+diff --git a/box/system/install.sh b/box/system/install.sh
+index 15af883e..4703a4a0 100644
+--- a/box/system/install.sh
++++ b/box/system/install.sh
+@@ -1245,7 +1245,6 @@ install_journal() {
+     journal_warn "$journal_conf_name could not be replaced (mv exited $rc); the host is usable, and the next sync tries again"
+     return 1
+   fi
+-  timeout -k 10 60 systemctl restart systemd-journald.service </dev/null >/dev/null 2>&1 || rc=$?
+   if [ "$rc" -ne 0 ]; then
+     journal_warn "systemctl restart systemd-journald.service exited $rc; the file is in place, so the limit holds from the next boot"
+     return 1
