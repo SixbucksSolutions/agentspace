@@ -506,7 +506,9 @@ lease API: projects ask for compute and get a way to SSH in, without knowing wha
   **The architect who lays out v1.15 reads [docs/handoff-v1.15.md](docs/handoff-v1.15.md) first**; it stands alone, and its "In flight" says what is left of v1.14.
 - **v1.14's install was held for #0540, #0541 and #0542, each P0 on Terry's word and now v1.16's (D205), and no longer waits for them (D205 O5)** (2026-12-25): on an AWS sign-in about 28 hours old, CloudFormation refused a new host's stack and the
   `agentspace-requests` stack, though the sign-in lasts 90 days, so #0509 fixed Run Command alone (D191 and D195 as corrected). **A new host's stack that fails with
-  `AccessDenied` or an invalid security token SHOULD be taken for this first**, and a new `aws login --remote` asked of Terry. The live check began that evening on his word.
+  `AccessDenied` or an invalid security token SHOULD be taken for this first**, and a new `aws login --remote` asked of Terry. The live check began that evening on his word. **It ended at 10:33pm that day with every step that ran passed**
+  ([docs/runs/v1.14-t02.md](docs/runs/v1.14-t02.md), "The live check"), so the install waits on Terry's word alone. It found #0563, in Backlog: a host that stops itself for want of proof is started again by the
+  laptop's board connection while a lease on it is still ready.
 - **v1.15 is now Support GPU instance types (#0536), and the releases after it moved down one** (Terry, 1:06pm Eastern, 2026-12-25: "push 1.15
   and 1.16 up a version. The new 1.15 is 'support GPU instance types'"; D201): a lease MAY ask for a g6 or g6e host, for Unreal Engine work, on Windows.
   #0337 is v1.16 and #0338 is v1.17; the bullets above name them as they were numbered then. **#0337's Windows work moved into v1.15** (Terry, the
