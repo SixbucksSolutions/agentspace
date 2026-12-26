@@ -2,8 +2,9 @@
 # RFC 2119 keywords in these comments; the capitals are load-bearing.
 #
 # Tests pin P13 of v0.12-T03 (E0.12-T03-S07, #0260), written from docs/operator.md, "The tests' seams":
-# - With its seam unset, agentspace-idle-check.ps1, agentspace-patch.ps1 and agentspace-boot.ps1 run
-#   only as SYSTEM (S-1-5-18), and install.ps1 only as agent. Otherwise each writes
+# - With its seam unset, agentspace-idle-check.ps1, agentspace-patch.ps1, agentspace-boot.ps1 and
+#   agentspace-gpu.ps1 (E1.15-T01-S04, #0547) run only as SYSTEM (S-1-5-18), and install.ps1
+#   only as agent. Otherwise each writes
 #   `<script>: without its test seam it runs only as <account>; nothing was done`, `<script>` its file
 #   name without .ps1, and exits 1, having done nothing.
 # - agentspace-tools.ps1, which has no seam and which the patch run starts as SYSTEM, gets the same
@@ -83,11 +84,12 @@ $guarded = [ordered]@{
   'agentspace-idle-check' = @{ Account = 'SYSTEM'; Seam = @('AGENTSPACE_IDLE_STATE', 'AGENTSPACE_IDLE_CONF', 'AGENTSPACE_IDLE_FACTS') }
   'agentspace-patch' = @{ Account = 'SYSTEM'; Seam = @('AGENTSPACE_PATCH_STATE', 'AGENTSPACE_PATCH_FACTS') }
   'agentspace-boot' = @{ Account = 'SYSTEM'; Seam = @('AGENTSPACE_IDLE_STATE', 'AGENTSPACE_PATCH_STATE') }
+  'agentspace-gpu' = @{ Account = 'SYSTEM'; Seam = @('AGENTSPACE_GPU_STATE', 'AGENTSPACE_GPU_FACTS') }
   'install' = @{ Account = 'agent'; Seam = @('AGENTSPACE_INSTALL_ONLY', 'AGENTSPACE_SSHD_CONFIG', 'AGENTSPACE_SSHD_TEST_PROGRAM') }
   # No seam (pin P17): its guard is unconditional.
   'agentspace-tools' = @{ Account = 'SYSTEM'; Seam = @() }
 }
-$allScripts = @('agentspace-boot.ps1', 'agentspace-idle-check.ps1', 'agentspace-patch-check.ps1', 'agentspace-patch.ps1', 'agentspace-tools.ps1', 'agentspace-touch.ps1', 'bootstrap.ps1', 'install.ps1', 'localswim.ps1')
+$allScripts = @('agentspace-boot.ps1', 'agentspace-gpu.ps1', 'agentspace-idle-check.ps1', 'agentspace-patch-check.ps1', 'agentspace-patch.ps1', 'agentspace-tools.ps1', 'agentspace-touch.ps1', 'bootstrap.ps1', 'install.ps1', 'localswim.ps1')
 $fullShutdown = 'C:\Windows\System32\shutdown.exe'
 $fullSshd = 'C:\Windows\System32\OpenSSH\sshd.exe'
 
@@ -403,7 +405,7 @@ function Get-WtMachineNames {
 $script:WtTripNames = @(
   'pwsh', 'powershell', 'shutdown', 'sshd', 'ssh-keygen', 'winget', 'schtasks', 'reg', 'netsh', 'msiexec', 'git',
   'ssh', 'scp', 'bash', 'sc', 'net', 'tzutil', 'icacls', 'bcdedit', 'wusa', 'usoclient', 'dism', 'taskkill', 'wmic',
-  'node', 'npm', 'gh', 'uv', 'claude'
+  'node', 'npm', 'gh', 'uv', 'claude', 'nvidia-smi', 'tar'
 )
 $script:WtTripBin = Join-Path $testHome.Root 'p15-tripwires'
 $script:WtTripwireShown = $false
