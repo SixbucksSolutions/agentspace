@@ -439,6 +439,7 @@ mod tests {
             profile: "agent-linux",
             size: "m",
             ttl_seconds: 3600,
+            gpu: None,
         }
     }
 

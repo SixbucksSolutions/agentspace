@@ -328,6 +328,7 @@ fn record(id: &str, state: &str, driver: Option<&str>) -> Record {
         plan: None,
         plan_source: None,
         resident: false,
+        gpu: None,
         touched_at: None,
         id: id.to_owned(),
         project: "demo".to_owned(),

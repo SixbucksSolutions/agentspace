@@ -303,6 +303,7 @@ fn record_of(
         // Only `create` sets it, once; `renew` and `release` keep it as they read it
         // (docs/state.md, What a resident lease adds; D138 R2, pin P7).
         resident: req.resident,
+        gpu: None,
         id: id.to_owned(),
         project: req.project.clone(),
         state: String::new(),
@@ -458,6 +459,7 @@ fn create_once(
                     profile: &req.profile,
                     size: &req.size,
                     ttl_seconds: req.ttl_seconds,
+                    gpu: None,
                 },
             )
             .map_err(|f| driver_failure(Sub::Create, &f))?,

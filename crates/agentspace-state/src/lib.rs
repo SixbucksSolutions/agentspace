@@ -89,6 +89,12 @@ pub struct Record {
     /// `size` and `sized_for`, and left out when false, never written `false`, so a record written
     /// before v1.2 reads as `false` and is written back byte for byte. Only `create` sets it.
     pub resident: bool,
+    /// The GPU model the lease was asked with, from `create --gpu` (docs/state.md, What a GPU lease
+    /// adds; D206 G1, G2): `l4` or `l40s`. Stored, and printed in the lease document, right after
+    /// `size`, and left out when none was asked, so a record written before v1.15 reads as `None` and
+    /// is written back byte for byte. Only `create` sets it, and it says what was asked, not that the
+    /// lease could be met. A program older than v1.15 refuses a file that holds it.
+    pub gpu: Option<String>,
     /// The lease's recorded proof of life (docs/state.md, What a recorded touch adds; D153 F11,
     /// D156 T10): a UTC time in the record's time form, stored right after `created_at`, in the
     /// lease state file alone and never in the lease document or any other output. A record without
@@ -268,6 +274,7 @@ fn record_from(v: &Value) -> Option<Record> {
         plan,
         plan_source,
         resident,
+        gpu: optional("gpu")?,
         id: text(o, "id")?,
         project: text(o, "project")?,
         state: text(o, "state")?,
@@ -286,7 +293,8 @@ fn record_from(v: &Value) -> Option<Record> {
 }
 
 /// The members of a record that a lease document shares, as stored, in lease-api.md's order
-/// (Fields): `sized_for` right after `size`, then `resident` on a resident lease alone (D138 R2).
+/// (Fields): `sized_for` right after `size`, then `resident` on a resident lease alone (D138 R2),
+/// or `gpu` on a GPU lease alone (D206 G2).
 /// `driver`, `plan` and `plan_source` are never among them (D1; pin P25).
 fn base_members(r: &Record) -> Map<String, Value> {
     let mut o = Map::new();
@@ -301,6 +309,9 @@ fn base_members(r: &Record) -> Map<String, Value> {
     }
     if r.resident {
         o.insert("resident".into(), true.into());
+    }
+    if let Some(g) = &r.gpu {
+        o.insert("gpu".into(), g.clone().into());
     }
     o.insert("ttl_seconds".into(), r.ttl_seconds.into());
     o.insert("created_at".into(), r.created_at.clone().into());
@@ -517,6 +528,11 @@ fn push_record(out: &mut String, r: &Record) {
     // A resident lease's alone, and never `false` (state.md, What a resident lease adds; D138 R2).
     if r.resident {
         push_member(out, &mut first, "resident", |o| o.push_str("true"));
+    }
+    // A GPU lease's alone (state.md, What a GPU lease adds; D206 G2). It is never beside `sized_for`
+    // or `resident`, so it stands right after `size`.
+    if let Some(g) = &r.gpu {
+        push_member(out, &mut first, "gpu", |o| push_string(o, g));
     }
     push_member(out, &mut first, "ttl_seconds", |o| {
         o.push_str(&r.ttl_seconds.to_string())
@@ -737,6 +753,7 @@ mod tests {
             plan: None,
             plan_source: None,
             resident: false,
+            gpu: None,
             touched_at: None,
         }
     }
@@ -748,6 +765,7 @@ mod tests {
             plan: Some(plan_doc()),
             plan_source: None,
             resident: false,
+            gpu: None,
             ..plain()
         }
     }
@@ -973,6 +991,7 @@ mod tests {
             plan: None,
             plan_source: None,
             resident: false,
+            gpu: None,
             ..too_large()
         };
         assert_eq!(change(without), not_valid);
@@ -1473,6 +1492,130 @@ mod tests {
             ..resident()
         };
         assert!(serialize(&one(m)).is_ok());
+    }
+
+    // A GPU lease (state.md, What a GPU lease adds; D206 G1, G2).
+
+    /// A `ready` lease made with `create --gpu l4 --platform windows/amd64`.
+    fn with_gpu() -> Record {
+        Record {
+            gpu: Some("l4".to_string()),
+            platform: "windows/amd64".to_string(),
+            profile: "agent-windows".to_string(),
+            size: "m".to_string(),
+            ..ready(plain())
+        }
+    }
+
+    /// A GPU lease's record is written with `gpu` right after `size`, and read back with it, for
+    /// each model.
+    #[test]
+    fn a_gpu_record_is_written_after_size_and_read_back() {
+        for model in ["l4", "l40s"] {
+            let before = Record {
+                gpu: Some(model.to_string()),
+                ..with_gpu()
+            };
+            let text = text_of(&one(before.clone()));
+            assert!(
+                text.contains(&format!(
+                    "\"size\":\"m\",\"gpu\":\"{model}\",\"ttl_seconds\":"
+                )),
+                "{text}"
+            );
+            assert_eq!(parse(text.as_bytes()).unwrap().leases, [before]);
+        }
+    }
+
+    /// A record without the member, as every record before v1.15 is, reads as asking for no GPU, and
+    /// neither it nor its document gains a byte.
+    #[test]
+    fn a_record_without_gpu_reads_as_none_and_is_written_as_before() {
+        for before in [plain(), ready(plain()), planned(), resident()] {
+            let text = text_of(&one(before.clone()));
+            assert!(!text.contains("gpu"), "{text}");
+            let r = parse(text.as_bytes()).unwrap().leases.remove(0);
+            assert_eq!(r.gpu, None);
+            assert_eq!(r, before);
+            let doc = lease_document(&r, at(CREATED));
+            assert!(doc.get("gpu").is_none(), "{doc}");
+            assert!(validate_output(OutputKind::Lease, &doc));
+        }
+    }
+
+    /// The lease and list documents carry `gpu` right after `size` for a GPU lease, expired
+    /// included, and no member for another.
+    #[test]
+    fn the_documents_carry_the_gpu_asked() {
+        for (now, state) in [(CREATED, "ready"), (EXPIRES, "expired")] {
+            let doc = lease_document(&with_gpu(), at(now));
+            assert_eq!(doc["state"], state);
+            assert_eq!(doc["gpu"], "l4");
+            let keys: Vec<&String> = doc.as_object().unwrap().keys().collect();
+            let size = keys.iter().position(|k| *k == "size").unwrap();
+            assert_eq!(keys[size + 1], "gpu", "{doc}");
+            assert!(validate_output(OutputKind::Lease, &doc));
+        }
+        let file = StateFile {
+            leases: vec![
+                with_gpu(),
+                Record {
+                    id: "9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d".to_string(),
+                    ..plain()
+                },
+            ],
+        };
+        let list = list_document(&file, None, &[], at(CREATED));
+        let leases = list["leases"].as_array().unwrap();
+        let gpus: Vec<Option<&str>> = leases
+            .iter()
+            .map(|l| l.get("gpu").and_then(|v| v.as_str()))
+            .collect();
+        assert_eq!(gpus.len(), 2);
+        assert_eq!(gpus.iter().filter(|g| **g == Some("l4")).count(), 1);
+        assert!(gpus.contains(&None));
+        assert!(validate_output(OutputKind::LeaseList, &list));
+    }
+
+    /// A stored `gpu` that is not one of the two models makes the file not valid, and a GPU lease
+    /// with a plan or that is resident is never written.
+    #[test]
+    fn a_gpu_member_out_of_its_rules_is_refused() {
+        let text = text_of(&one(with_gpu()));
+        for to in [
+            "null",
+            "\"\"",
+            "\"L4\"",
+            "\"a10g\"",
+            "\"l4\\n\"",
+            "true",
+            "1",
+        ] {
+            let bad = text.replace("\"gpu\":\"l4\"", &format!("\"gpu\":{to}"));
+            assert_ne!(bad, text);
+            assert_eq!(
+                parse(bad.as_bytes()),
+                Err(NotValid(WHY_FILE.to_string())),
+                "{to}"
+            );
+        }
+        let not_valid = NotValid(WHY_CHANGE.to_string());
+        for refused in [
+            Record {
+                gpu: Some("l4".to_string()),
+                ..planned()
+            },
+            Record {
+                gpu: Some("l4".to_string()),
+                ..resident()
+            },
+            Record {
+                gpu: Some("a10g".to_string()),
+                ..with_gpu()
+            },
+        ] {
+            assert_eq!(serialize(&one(refused)).unwrap_err(), not_valid);
+        }
     }
 
     // A recorded touch (state.md, What a recorded touch adds; D153 F11, D156 T10).

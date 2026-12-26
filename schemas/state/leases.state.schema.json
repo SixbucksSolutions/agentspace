@@ -30,6 +30,10 @@
           "description": "On the record of a lease created with create --resident, in every state, and on no other: always true, never false, and left out on every other record, so a record written before v1.2 stays valid (D138 R2). Written once by create, right after size, kept by renew, release and a provisioning run, and printed in the lease document as it is stored. A resident lease has no plan, so no sized_for, plan or plan_source, and its size is xs or m (D139 E2).",
           "const": true
         },
+        "gpu": {
+          "description": "On the record of a lease created with create --gpu, in every state, and on no other: the GPU model asked for, l4 or l40s, and left out on every other record, so a record written before v1.15 stays valid (D206 G2). Written once by create, right after size, kept by renew, touch, release and a provisioning run, and printed in the lease document as it is stored. It says what was asked, not that it could be met, so an unsatisfiable lease of any platform or size holds it. A GPU lease has no plan and is not resident. A program older than v1.15 refuses a file that holds it.",
+          "enum": ["l4", "l40s"]
+        },
         "ttl_seconds": { "type": "integer", "minimum": 60, "maximum": 86400 },
         "created_at": { "$ref": "#/$defs/time" },
         "touched_at": {
@@ -80,6 +84,10 @@
         {
           "if": { "required": ["resident"] },
           "then": { "required": ["size"], "properties": { "size": { "enum": ["xs", "m"] }, "sized_for": false, "plan": false, "plan_source": false } }
+        },
+        {
+          "if": { "required": ["gpu"] },
+          "then": { "properties": { "resident": false, "sized_for": false, "plan": false, "plan_source": false } }
         },
         {
           "if": { "required": ["state"], "properties": { "state": { "const": "pending" } } },

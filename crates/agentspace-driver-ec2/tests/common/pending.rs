@@ -300,6 +300,7 @@ impl Fx {
             profile,
             size,
             ttl_seconds: ttl,
+            gpu: None,
         }
     }
 

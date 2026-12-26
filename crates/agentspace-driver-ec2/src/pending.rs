@@ -113,6 +113,7 @@ fn place_one(
         profile: &record.profile,
         size: &record.size,
         ttl_seconds,
+        gpu: record.gpu.as_deref(),
     };
     match ops::issue_ready(ctx, &req, host)? {
         Placed::Ready {

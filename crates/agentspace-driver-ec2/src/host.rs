@@ -960,6 +960,7 @@ mod tests {
             profile: "agent-linux",
             size: "m",
             ttl_seconds: 3600,
+            gpu: None,
         }
     }
 
@@ -1731,6 +1732,7 @@ mod tests {
             plan: None,
             plan_source: None,
             resident: false,
+            gpu: None,
             touched_at: None,
             id: "5f2a9c1e-5b7d-4a60-8c11-0d2e4f6a8b90".to_string(),
             project: project.to_string(),
