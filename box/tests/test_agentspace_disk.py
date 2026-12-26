@@ -21,7 +21,8 @@ the case's stand-in folder alone. The program MUST NOT be run without that seam.
   match. A new one holds random bytes where the rule reads, its first and last 4 KiB zero.
 - **mkfs.ext4, blkid, e2fsck and resize2fs are the real ones**, run over that file, behind a stand-in
   that records each call.
-- **mount, umount and chattr are stand-ins.** A mount moves the empty place aside, moves the disk's
+- **mount, umount and chattr are stand-ins.** A remount changes the mount's options and the file
+  system's own, as a real one does. A mount moves the empty place aside, moves the disk's
   content folder into its name and adds a line to <root>/proc/self/mountinfo; umount undoes it.
   chattr records which folders are immutable, by inode.
 - **git is the real /usr/bin/git**, in repositories made inside the content folder, each with HOME
@@ -77,8 +78,8 @@ NOISE_TAIL = os.urandom(TAIL)
 MKFS_OPTIONS = ["-q", "-m", "0", "-E", "nodiscard,root_owner=%d:%d" % (os.getuid(), os.getgid())]
 
 FIRST_LINE = "Disk D: holds work that is only there, so it was not removed:"
-LAST_LINE = ("  Not looked for: files that git ignores, commits that only a tag holds, and anything "
-             "outside a repository.")
+LAST_LINE = ("  Not looked for: files that git ignores, commits that no branch, head or stash holds (a tag's "
+             "alone too), and anything outside a repository.")
 CHANGES = "changes not committed"
 UNTRACKED = "untracked files"
 STASH = "a stash"
@@ -295,6 +296,8 @@ def do_mount():
         flag = "ro" if "ro" in opts else "rw"
         fields = m["line"].split()
         fields[5] = ",".join([flag] + [o for o in fields[5].split(",") if o not in ("ro", "rw")])
+        # The file system's own state, which a rule can leave as another mount of it would.
+        fields[-1] = rule.get("superblock", flag)
         write_mounts([(" ".join(fields) + "\n") if x["line"] == m["line"] else x["line"]
                       for x in table])
         return
@@ -564,6 +567,10 @@ class Rig:
             out.append((f[f.index("-") + 2], f[4], f[5].split(",")[0]))
         return out
 
+    def superblock(self):
+        """Whether the disk's own file system is ro or rw, whatever its mount says."""
+        return read_text(self.mountinfo).splitlines()[-1].split()[-1]
+
     def mounted(self, letter="d"):
         """(device, ro or rw) of what is mounted at the letter's place, or None."""
         found = [(dev, mode) for dev, point, mode in self.mounts() if point == self.place(letter)]
@@ -634,6 +641,12 @@ class Rig:
             raise AssertionError("The case's own git %s failed: %s"
                                  % (args[0], done.stderr.decode("utf-8", "replace")[:300]))
         return done.stdout.decode("utf-8", "replace").strip()
+
+    def git_stops(self, folder, *args, **env):
+        """A git that MUST stop part way, as a rebase or a merge with a conflict does."""
+        done = subprocess.run(["/usr/bin/git", *args], cwd=folder, env={**self.git_env(), **env},
+                              stdin=subprocess.DEVNULL, capture_output=True, timeout=60)
+        return done.returncode
 
     def write(self, path, text):
         os.makedirs(os.path.dirname(path), exist_ok=True)
@@ -981,6 +994,19 @@ class Place(DiskCase):
         self.assertEqual((digest(dev), digest(other)), (before, others))
         self.assertEqual(r.record(), VOL_E + "\n")
 
+    def test_a_volume_that_another_letters_record_names_is_refused_naming_that_place(self):
+        # Plants: P-TWO-RECORDS.
+        r = self.rig
+        r.set_up_state(mount=False)
+        before = digest(r.dev())
+        self.assert_one_error(r.set_up(letter="E"), VOL_D, "/data/d", "/data/e")
+        self.assertEqual(r.calls("mount") + r.calls("e2fsck") + r.mkfs_calls(), [])
+        self.assertEqual(digest(r.dev()), before)
+        self.assertEqual((r.record("d"), r.record("e")), (VOL_D + "\n", None))
+        self.assertFalse(os.path.lexists(r.place("e")), "The other place was made")
+        # At its own letter it is set up as before.
+        self.assert_done(r.set_up())
+
     def test_a_record_of_a_volume_that_is_not_here_is_replaced(self):
         r = self.rig
         r.disk()
@@ -1298,6 +1324,19 @@ class SetUp(DiskCase):
         self.assertEqual(r.mounted(), (r.dev(), "rw"))
         self.assertEqual(len(r.calls("resize2fs")), 1)
 
+    def test_a_file_system_left_read_only_under_a_writable_mount_is_made_writable(self):
+        # Plants: S-MOUNT-FLAG-ALONE.
+        r = self.rig
+        r.set_up_state()
+        r.rule("mount", superblock="ro")
+        r.run_tool("mount", "-o", "remount,rw", r.place())
+        r.no_rules()
+        r.forget()
+        self.assertEqual((r.mounted(), r.superblock()), ((r.dev(), "rw"), "ro"))
+        self.assert_done(r.set_up())
+        self.assertEqual((r.mounted(), r.superblock()), ((r.dev(), "rw"), "rw"))
+        self.assertEqual(len(r.remounts("rw")), 1)
+
     def test_a_mount_that_is_not_read_back_is_a_failure(self):
         # Plants: S-NO-READ-BACK.
         r = self.rig
@@ -1550,6 +1589,88 @@ class Look(DiskCase):
             self.rig.write(os.path.join(p, "file.txt"), "two\n")
             self.rig.git(p, "stash", "push", "-q")
         self.one(change, [STASH])
+
+    def put_aside(self, p):
+        """Two pushed branches of `p` that conflict, `side` checked out, and an edit not committed."""
+        r = self.rig
+        r.commit(p, "other.txt", "one\n")
+        r.git(p, "push", "-q", "origin", "HEAD:refs/heads/main")
+        r.git(p, "switch", "-q", "-c", "side", "HEAD~1")
+        r.commit(p, "other.txt", "two\n")
+        r.git(p, "push", "-q", "-u", "origin", "side")
+        r.write(os.path.join(p, "file.txt"), "The edit put aside\n")
+
+    def rebase_stops(self, folder):
+        """An interactive rebase of the last commit that stops before it, with the edit put aside."""
+        r = self.rig
+        r.git_stops(folder, "rebase", "-q", "-i", "--autostash", "HEAD~1",
+                    GIT_SEQUENCE_EDITOR="/usr/bin/sed -i 1ibreak")
+        self.assertEqual(read_text(os.path.join(folder, "file.txt")), "one\n", "The edit was not put aside")
+        self.assertEqual(r.git(folder, "status", "--porcelain"), "")
+
+    def test_changes_a_stopped_rebase_put_aside(self):
+        # Plants: L-NO-AUTOSTASH, L-AUTOSTASH-NOT-REBASE.
+        def change(p):
+            self.put_aside(p)
+            self.rebase_stops(p)
+            self.assertTrue(os.path.exists(os.path.join(p, ".git", "rebase-merge", "autostash")))
+        self.one(change, [STASH])
+
+    def test_changes_a_stopped_rebase_by_patches_put_aside(self):
+        # Plants: L-NO-AUTOSTASH, L-AUTOSTASH-NOT-APPLY.
+        def change(p):
+            self.put_aside(p)
+            self.assertNotEqual(self.rig.git_stops(p, "rebase", "-q", "--apply", "--autostash", "main"), 0)
+            self.assertTrue(os.path.exists(os.path.join(p, ".git", "rebase-apply", "autostash")))
+            # The conflict goes, and the rebase and what it put aside stay.
+            self.rig.git(p, "reset", "-q", "--hard")
+        self.one(change, [STASH])
+
+    def test_changes_a_stopped_merge_put_aside(self):
+        # Plants: L-NO-AUTOSTASH, L-AUTOSTASH-NOT-MERGE, L-AUTOSTASH-NOT-REFTABLE.
+        for refs in ("files", "reftable"):
+            with self.subTest(refs=refs):
+                self.rig = r = Rig(self)
+                r.set_up_state()
+
+                def change(f):
+                    p = r.repo(os.path.join(f, "proj"))
+                    if refs == "reftable":
+                        r.git(p, "refs", "migrate", "--ref-format=reftable")
+                    self.put_aside(p)
+                    self.assertNotEqual(r.git_stops(p, "merge", "-q", "--autostash", "main"), 0)
+                    self.assertEqual(os.path.exists(os.path.join(p, ".git", "MERGE_AUTOSTASH")), refs == "files")
+                    self.assertTrue(r.git(p, "rev-parse", "--verify", "MERGE_AUTOSTASH"))
+
+                self.fill(change)
+                self.assert_refused_for({"proj": [CHANGES, STASH]})
+
+    def test_changes_put_aside_in_a_worktree_whose_folder_is_gone(self):
+        # Plants: L-NO-AUTOSTASH, L-AUTOSTASH-NO-WORKTREES.
+        r = self.rig
+        away = os.path.join(r.top, "outside", "away")
+
+        def change(p):
+            r.git(p, "worktree", "add", "-q", "--detach", away, "main")
+            self.put_aside(away)
+            self.rebase_stops(away)
+            shutil.rmtree(away)
+
+        # The worktree's `side` is a branch of the repository, and it is pushed.
+        self.one(change, [STASH])
+
+    def test_a_commit_that_a_graft_file_hides(self):
+        # Plants: L-GRAFTS.
+        r = self.rig
+
+        def change(p):
+            pushed = r.git(p, "rev-parse", "HEAD")
+            r.commit(p, "second.txt")
+            r.git(p, "config", "advice.graftFileDeprecated", "false")
+            r.write(os.path.join(p, ".git", "info", "grafts"),
+                    "%s %s\n" % (pushed, r.git(p, "rev-parse", "HEAD")))
+            self.assertEqual(r.git(p, "rev-list", "main", "--not", "--remotes"), "", "The graft hides nothing")
+        self.one(change, [branch("main")])
 
     def test_a_branch_with_a_commit_that_was_not_pushed(self):
         # Plants: L-NO-BRANCHES.
@@ -1845,7 +1966,8 @@ class Look(DiskCase):
             ': > "%(o)s/ran"\n'
             'if [ -n "${AGENTSPACE_CASE_SENTINEL+set}" ]; then : > "%(o)s/leaked"; fi\n'
             '[ "$LC_ALL" = C ] && [ "$GIT_OPTIONAL_LOCKS" = 0 ] && [ "$GIT_TERMINAL_PROMPT" = 0 ] && '
-            '[ "$GIT_NO_LAZY_FETCH" = 1 ] && [ "$GIT_NO_REPLACE_OBJECTS" = 1 ] || : > "%(o)s/other"\n'
+            '[ "$GIT_NO_LAZY_FETCH" = 1 ] && [ "$GIT_NO_REPLACE_OBJECTS" = 1 ] && '
+            '[ "$GIT_GRAFT_FILE" = /dev/null ] || : > "%(o)s/other"\n'
             'exec cat\n' % {"o": out})
         self.assert_let_go(self.rig.release(env={"AGENTSPACE_CASE_SENTINEL": "1"}))
         self.assertTrue(os.path.exists(os.path.join(out, "ran")), "The case's filter did not run")
@@ -1973,6 +2095,27 @@ class Release(DiskCase):
         self.assertEqual(r.calls("umount"), [])
         self.assert_kept()
 
+    def test_a_file_system_that_stays_writable_under_a_read_only_mount_is_refused(self):
+        # Plants: R-MOUNT-FLAG-ALONE.
+        r = self.rig
+        r.set_up_state()
+        r.populate(self.pushed)
+        r.rule("mount", match=["remount", "ro"], superblock="rw")
+        self.assert_one_error(r.release(), "still writable")
+        self.assertEqual(r.calls("umount"), [])
+        self.assert_kept()
+
+    def test_a_disk_that_something_else_unmounts_while_it_is_looked_at_is_refused_in_words(self):
+        # Plants: R-GONE-MOUNT.
+        r = self.rig
+        r.set_up_state()
+        r.populate(self.pushed)
+        with_no_disk = read_text(r.mountinfo).splitlines(keepends=True)[0]
+        r.rule("mount", match=["remount", "ro"], do=[["write", r.mountinfo, with_no_disk]], code=0)
+        self.assert_one_error(r.release(), "Disk D:", "unmounted")
+        self.assert_kept(mounted=False)
+        self.assertEqual(r.calls("umount"), [])
+
     def test_a_disk_busy_to_be_made_read_only_is_refused(self):
         r = self.rig
         r.set_up_state()
@@ -2002,7 +2145,7 @@ class Release(DiskCase):
         self.assert_kept()
 
     def test_a_busy_unmount_with_no_holder_found_says_so(self):
-        # Plants: R-LEFT-READ-ONLY.
+        # Plants: R-LEFT-READ-ONLY, T-FULL-STOP.
         r = self.rig
         r.set_up_state()
         r.populate(self.pushed)
@@ -2011,6 +2154,7 @@ class Release(DiskCase):
         self.assertEqual((result.code, result.out, len(result.errs())), (1, "", 1), result.err[:600])
         self.assertRegex(result.err, r"(?i)\b(none|no program|no process|nothing)\b")
         self.assertNotRegex(result.err, r"\(\d+\)")
+        self.assertIn("(umount exited 32: umount: target is busy).", result.err)
         self.assert_kept()
 
     def test_a_volume_that_is_no_disk_of_the_host_is_refused_since_nobody_can_look(self):
@@ -2049,6 +2193,32 @@ class Release(DiskCase):
         self.assertEqual(len(r.calls("umount")), 1)
         self.assert_place_shut()
         self.assertEqual(r.record(), VOL_D + "\n")
+
+    def test_a_look_at_an_unmounted_disk_that_fails_leaves_it_unmounted_or_says_that_it_is_not(self):
+        # Plants: R-FAILED-LOOK-LEFT.
+        def fill(f):
+            self.pushed(f)
+            # A file where git keeps a folder: the look's own read of it fails, and no git does.
+            r.write(os.path.join(f, "proj", ".git", "worktrees"), "Not a folder\n")
+
+        for busy in (False, True):
+            with self.subTest(busy=busy):
+                self.rig = r = Rig(self)
+                self.unmounted(fill)
+                if busy:
+                    r.rule("umount", code=32, stderr="umount: target is busy.\n")
+                result = r.release()
+                self.assertEqual((result.code, result.out), (1, ""), result.err[:600])
+                self.assertIn("Not a directory", result.errs()[0])
+                self.assertEqual(len(r.calls("umount")), 1)
+                self.assertEqual(r.record(), VOL_D + "\n")
+                if busy:
+                    self.assertEqual(r.mounted(), (r.dev(), "ro"))
+                    self.assertEqual(len(result.errs()), 2, result.err[:600])
+                    self.assertTrue(result.errs()[1].endswith("It is left mounted read-only."), result.err[:600])
+                else:
+                    self.assertEqual(len(result.errs()), 1, result.err[:600])
+                    self.assert_place_shut()
 
     def test_a_new_unmounted_disk_has_nothing_to_look_at_and_is_not_formatted(self):
         r = self.rig
@@ -2115,6 +2285,20 @@ class Release(DiskCase):
         result = r.release(discard=True, wait="60")
         self.assert_let_go(result)
         self.assertLess(result.seconds, 30, "It waited for the disk")
+
+    def test_discard_work_refuses_a_volume_that_went_away_while_its_file_system_is_still_mounted(self):
+        # Plants: R-STALE-MOUNT.
+        r = self.rig
+        r.set_up_state()
+        shutil.rmtree(os.path.join(r.root, "sys", "block", "nvme1n1"))
+        # The volume, the place it is still mounted at, and what to run next.
+        self.assert_one_error(r.release(discard=True), VOL_D, "still mounted at /data/d",
+                              "'sudo reboot'", "agentspace-operator disk -Remove with -DiscardWork")
+        self.assert_kept()
+        self.assertEqual(r.calls("umount"), [])
+        # A restart ends the mount, and the same command then finishes.
+        r.run_tool("umount", r.place())
+        self.assert_let_go(r.release(discard=True))
 
     def test_discard_work_leaves_another_volumes_record(self):
         # Plants: R-RECORD-ANY.

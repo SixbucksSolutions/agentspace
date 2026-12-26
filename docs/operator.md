@@ -7006,7 +7006,9 @@ before any AWS call.
 disk that no read shows yet is waited for like any other. A wait that ends without what it waited for
 fails with
 `agentspace: Waited 5 minutes for disk <letter>: of '<name>' to be <what>, and it is not; running the same command again goes on from there.`,
-`<what>` being `available`, `attached` or `detached`.
+`<what>` being `available`, `attached` or `detached`. **On a Linux host's `-Remove` without
+`-DiscardWork` that line ends at `and it is not.`**, since the same command would then be refused, and the
+line after it says how to finish ([`-Remove` on a Linux host](#-remove-on-a-linux-host)).
 
 #### The list
 
@@ -7115,7 +7117,7 @@ On a Windows host nobody looks, and the host need not be running:
   delete made, with
   `agentspace: The host did not let go of disk <letter>:, so it was not removed. The lines above say why.`
 - **Once that step has passed without `-DiscardWork`, every failure ends with**
-  `agentspace: Disk <letter>: of '<name>' holds no work that would be lost, and is let go of but not deleted. Finish with 'agentspace-operator disk -Host <project> -Platform <platform> -Remove <letter> -Confirm <name>:<letter> -DiscardWork'.`,
+  `agentspace: The host found no work in git that is only on disk <letter>: of '<name>', and let go of it, but it is not deleted. Finish with 'agentspace-operator disk -Host <project> -Platform <platform> -Remove <letter> -Confirm <name>:<letter> -DiscardWork'.`,
   the cause's own line before it. The disk can by then be detached, where nobody can look at it again, so
   the same command would refuse it. A command killed at that point prints nothing, and the refusal its
   rerun meets names both ways on.
@@ -7125,6 +7127,16 @@ On a Windows host nobody looks, and the host need not be running:
   is detached and deleted. The host's record is then left, its next boot waits 60 seconds for the disk and
   says that it did not show, and the next `-Add` of the letter replaces the record. **A remove with
   `-DiscardWork` that stopped at any point is finished by the same command.**
+- **With `-DiscardWork`, a disk attached to nothing is deleted with no host's step when the host is gone**,
+  with `Host '<name>' has no instance any more, so nothing was asked of it.` before step 3's line. The host
+  is gone when AWS answers that its stack does not exist (`Stack with id <stack> does not exist`), or that
+  the instance the stack names is not there (`InvalidInstanceID.NotFound`) or is `terminated`. **An instance
+  ID from the host's record that EC2 does not find is no proof by itself**, since it can be older than the
+  stack's own instance, so the stack is asked next, and a newer instance that it names is read as the
+  host's. **A read that failed MUST NOT be taken for a host that is gone**: an AWS sign-in that has expired,
+  a refusal, a network failure, a throttled call or an answer that is not as expected fails the removal with
+  its own message, with neither a detach nor a delete made. So does any failed read of the instance while
+  something still has the disk.
 
 **`-DiscardWork` MUST NOT be given for a disk that somebody has not looked at**, but to finish a removal
 that said to. **What the look does not find** is listed under [disk on a Linux
@@ -12517,19 +12529,23 @@ It exits 0 when it is done, 1 when it is not and 2 for a usage error. Done is on
 done is stderr, one line but for the list of a disk's work and for a second failure that follows a
 first. A control character in a path or a name is printed as `?`.
 
-**What has not been tried on a real host is all of it.** The program was run as an ordinary user over a
-throwaway folder, with the real `mkfs.ext4`, `blkid`, `e2fsck`, `resize2fs` and git on ordinary files,
-and with stand-ins for `mount`, `umount` and `chattr`. Not seen yet, and each MUST be seen on a throwaway
-host before a project's host is given a disk:
+**What was tried, and on what.** The program was run as an ordinary user over a throwaway folder, with the
+real `mkfs.ext4`, `blkid`, `e2fsck`, `resize2fs` and git on ordinary files, and with stand-ins for `mount`,
+`umount` and `chattr`. **An earlier copy of it was also run as root**, on `linux/arm64`, over loop devices on
+files of the run's own that held noise where a new volume does (2026-12-26, 41 checks): there the mount, the
+remount, the unmount and `chattr +i` were the kernel's own, `resize2fs` grew a disk in use, git ran as
+`ubuntu`, and a format was killed part way. The program has changed since, and that run was not made again.
+**No real EBS volume has been used.** Not seen yet, and each MUST be seen on a throwaway host before a
+project's host is given a disk:
 - **What a new volume reads as on a Linux host.** D206's rule for a new disk was measured on Windows
   alone. The first and last blocks of a new, encrypted, never written volume MUST be read on a Linux host
   before the rule is trusted there. A volume that reads otherwise is refused, never formatted, so `-Add`
   would fail and nothing would be lost.
 - **The serial number under `/sys/block/<name>/device/serial`**, on each platform.
-- **The real `mount`, remount, `umount` and `chattr +i`**, and `resize2fs` on a mounted disk.
 - **The service at a real boot**, a boot with a disk missing included, and that ssh does not wait for it.
-- **git run as `ubuntu` by root**, and `sudo -n` over the operator's ssh.
-- **Whether AWS takes `/dev/sdf` to `/dev/sdi` on the host's image**, and how long a format takes.
+- **`sudo -n` over the operator's ssh.**
+- **Whether AWS takes `/dev/sdf` to `/dev/sdi` on the host's image**, and how long a format of a volume takes.
+- **Any of it on `linux/amd64`.**
 
 **It finds the disk by its serial number alone**, which is the volume's ID without its hyphen. It MUST
 NOT find a disk by its name, size or place. `set-up`, and `release` without `--discard-work`, look every 2
@@ -12554,10 +12570,11 @@ command:
 4. Runs `e2fsck -p`, which mends what is safe to mend. Exit 0 and 1 are good; anything else is refused,
    the disk is not mounted, and a person MUST look at it.
 5. Writes the record, `/var/lib/agentspace/disks/<letter>`, by a temporary file and a rename. A record that
-   names another volume which is on this host now is refused.
+   names another volume which is on this host now is refused, and so is a volume that another letter's record
+   names, naming that letter's place. Both are read before anything is changed.
 6. Mounts it, and reads back from the kernel that this disk is at the place.
-7. Makes a disk that is read-only writable, grows the file system to the disk's size with `resize2fs`, and
-   prints `/data/<letter>: <size> GiB, <free> GiB free`.
+7. Makes a disk writable when its mount or its file system is read-only, grows the file system to the
+   disk's size with `resize2fs`, and prints `/data/<letter>: <size> GiB, <free> GiB free`.
 
 **What a disk holds decides whether it is formatted, every time** (D209 X9, X10):
 - **`ext4`, and nothing else said by `blkid -p`**: it is mounted as it is and MUST NOT be formatted.
@@ -12574,7 +12591,9 @@ command:
 
 **`release`** lets go of a disk, and MUST NOT delete anything on it:
 1. **Looks for work** on the mounted disk, and refuses when it finds any, with nothing changed.
-2. Makes the disk read-only, which fails while a program has a file on it open for writing.
+2. Makes the disk read-only, which fails while a program has a file on it open for writing. **The kernel
+   MUST then show the file system itself as read-only**, and not this mount of it alone, since another mount
+   of it could still be written to. A disk that something else unmounted meanwhile is refused.
 3. **Looks again**, since a session may have made work during the first look. From step 2 on, nobody can.
 4. Unmounts it, which fails while any program is in it. **It MUST NOT unmount lazily or by force, and MUST
    NOT signal a program it did not start.** The refusal names up to 10 programs that hold the disk, by name
@@ -12584,28 +12603,42 @@ command:
 A failure at steps 2 to 4 puts the disk back to writable. A run that was killed there leaves it mounted
 read-only, and `disk -Add` with its size makes it writable again, or another `disk -Remove` goes on. A
 disk that is not mounted is judged first: a new one holds nothing, `ext4` is checked, mounted read-only
-and looked at, and anything else is refused. A volume that is no disk of the host is refused, since
-nobody can look. **With `--discard-work`** there is no look and no wait, and a volume that is no disk of
-the host has its record and its place removed.
+and looked at, and anything else is refused. When that look finds work or fails, the disk is unmounted
+again, or the refusal says that it is left mounted read-only. A volume that is no disk of the host is
+refused, since nobody can look. **With `--discard-work`** there is no look and no wait, and a volume that is
+no disk of the host has its record and its place removed. **When its file system is still mounted at the
+place its record names, it is refused instead, with nothing changed**: a restart of the host ends that mount,
+and the refusal says to run `sudo reboot` on the host and then the same `disk -Remove` with `-DiscardWork`.
 
 **The look for work** walks the whole file system, follows no link and enters no other file system. A
 folder that cannot be read refuses the removal. git runs as `ubuntu`, never as root, since a repository's
 own settings can start programs, and with settings of its own that no repository's setting can
-undo. **Work is:**
+undo. It reads no graft file and no replaced object, either of which can hide a commit. **A filter that a
+repository's own configuration sets can still hide an edit**: git compares a file with what the filter makes
+of it. **Work is:**
 - **In each working tree**: changes not committed, files that git does not track, files that git was told
   not to look at, and a detached head with commits that no remote-tracking branch holds.
 - **In each repository, bare ones and submodules included**: a stash, and a branch with commits that no
-  remote-tracking branch holds. A repository with no remote has none, so each of its commits is work.
+  remote-tracking branch holds. A repository with no remote has none, so each of its commits is work. Changes
+  that a rebase or a merge put aside with `--autostash`, and that has not ended, count as a stash, in the
+  repository and in each of its worktrees.
 - **What git cannot read**, or says anything on stderr about, or does not finish within 10 minutes.
 
 The refusal is `Disk <letter>: holds work that is only there, so it was not removed:`, a line for each of
-the first 20 places with its reasons, `  and <n> more` when there are more, and a last line that says what
-was not looked for.
+the first 20 places with its reasons, `  and <n> more` when there are more, and a last line,
+`  Not looked for: files that git ignores, commits that no branch, head or stash holds (a tag's alone too), and anything outside a repository.`
+
+**A repository made at the top folder of the disk itself is always refused**, since the disk's own
+`lost+found` is there and `ubuntu`, whom git runs as, cannot read it. A repository SHOULD be made in a folder
+of the disk, such as `/data/d/<project>`.
 
 **What a removal does not look for, and deletes without a word:**
 - **Files that git ignores**, such as a `.env` file or build output.
-- **Commits that only a tag holds**, and commits that no branch, head or stash holds, such as those that
-  only git's log of past heads still names.
+- **Commits that no branch, head or stash holds**: those that a tag alone holds, and those that only git's
+  log of past heads or a reference of another kind still names.
+- **Changes staged in a linked worktree whose folder is gone.** Its head and its stopped rebase are looked
+  at, and its index is not.
+- **An edit that a filter of the repository's own hides**, as above.
 - **Anything outside a git repository**: a database, a data set, a download, a file in the disk's top
   folder.
 - **Whether the remote still has what it had.** The look trusts the remote-tracking branches on the disk
@@ -13244,7 +13277,7 @@ call to `retire`, of a `windows/amd64` host alone**, the read of its disks (D206
 | `ca` | None |
 | `retire` (from v0.12-T06) | `cloudformation describe-stacks --stack-name <stack>` (JSON), read for `Stacks[0].StackStatus`, and nothing more when the stack does not exist, is `DELETE_COMPLETE`, or is in another operation; then, unless it is `DELETE_IN_PROGRESS`, `cloudformation delete-stack --stack-name <stack>` (JSON); then `cloudformation describe-stacks --stack-name <stack>` (JSON), read the same way, after each 10-second pause, until the stack is gone, is `DELETE_FAILED` or any status but `DELETE_IN_PROGRESS`, or 30 minutes have passed ([retire](#retire), steps 6 to 8; architect, 2026-11-28, for v0.12-T06, pins P4 and P15). No `ssm` call, no read of the instance ID, and, but for step 4a's, no `ec2` call. **From v1.15, first the read of the host's disks**, `ec2 describe-volumes --filters Name=tag:agentspace-project,Values=<project> Name=tag:agentspace-platform,Values=<platform>` (JSON), and nothing more when it fails or finds one (step 4a; D206 E5, D209 X14). **None at all** when the command line refuses it, the host has no record, its `provision.lock` is held or cannot be taken, the lease state lock is not taken, the lease state file cannot be read, a live lease of the project on the platform exists, or step 5's write fails |
 | `region` (from v1.11) | None |
-| `disk -Host <project> -Platform <platform>` (from v1.15) | The list: the read alone, `ec2 describe-volumes --filters Name=tag:agentspace-project,Values=<project> Name=tag:agentspace-platform,Values=<platform>` (JSON), each filter one argument. **`-Add`**: `ec2 describe-instances --instance-ids <id>` (JSON), and nothing more for a host that is not running; the read; with no volume of the letter, `ec2 create-volume --availability-zone <zone> --volume-type gp3 --size <n> --iops 16000 --throughput 1000 --encrypted --tag-specifications ResourceType=volume,Tags=[{Key=Name,Value=<host name>-<letter>},{Key=agentspace-project,Value=<project>},{Key=agentspace-platform,Value=<platform>},{Key=agentspace-letter,Value=<letter>}]`, the specification one argument, then the read until it is `available`; for one not attached yet, `ec2 attach-volume --volume-id <vol> --instance-id <id> --device <device>`, then the read until it is `attached`. **`-Grow`**: `ec2 describe-instances`, the read, then `ec2 modify-volume --volume-id <vol> --size <total>`. **`-Remove`**: the read; for an attached volume, `ec2 describe-instances --instance-ids <the attachment's instance>` (JSON), then `ec2 detach-volume --volume-id <vol>`; the read until it is detached; then `ec2 delete-volume --volume-id <vol>`. On a Linux platform the instances read are, for a disk attached to an instance that is not the host's own, that one, and then the host's own, and nothing more when the removal is refused; an unattached one without `-DiscardWork` is refused after the read, and with it the host's own instance is read before the delete. The one ssh of `-Add`, `-Grow` and a running host's `-Remove` makes its own nested `up`'s calls and a tunnel. **None at all** when the command line refuses it, the host has no record, or the host's `provision.lock` is held or cannot be taken ([disk](#disk)) |
+| `disk -Host <project> -Platform <platform>` (from v1.15) | The list: the read alone, `ec2 describe-volumes --filters Name=tag:agentspace-project,Values=<project> Name=tag:agentspace-platform,Values=<platform>` (JSON), each filter one argument. **`-Add`**: `ec2 describe-instances --instance-ids <id>` (JSON), and nothing more for a host that is not running; the read; with no volume of the letter, `ec2 create-volume --availability-zone <zone> --volume-type gp3 --size <n> --iops 16000 --throughput 1000 --encrypted --tag-specifications ResourceType=volume,Tags=[{Key=Name,Value=<host name>-<letter>},{Key=agentspace-project,Value=<project>},{Key=agentspace-platform,Value=<platform>},{Key=agentspace-letter,Value=<letter>}]`, the specification one argument, then the read until it is `available`; for one not attached yet, `ec2 attach-volume --volume-id <vol> --instance-id <id> --device <device>`, then the read until it is `attached`. **`-Grow`**: `ec2 describe-instances`, the read, then `ec2 modify-volume --volume-id <vol> --size <total>`. **`-Remove`**: the read; for an attached volume, `ec2 describe-instances --instance-ids <the attachment's instance>` (JSON), then `ec2 detach-volume --volume-id <vol>`; the read until it is detached; then `ec2 delete-volume --volume-id <vol>`. On a Linux platform the instances read are, for a disk attached to an instance that is not the host's own, that one, and then the host's own, and nothing more when the removal is refused; an unattached one without `-DiscardWork` is refused after the read, and with it the host's own instance is read before the delete: when that read answers `InvalidInstanceID.NotFound` or the state `terminated`, `cloudformation describe-stacks --stack-name <stack>` (JSON) follows, and `ec2 describe-instances` of the instance it names when that is another one. The one ssh of `-Add`, `-Grow` and a running host's `-Remove` makes its own nested `up`'s calls and a tunnel. **None at all** when the command line refuses it, the host has no record, or the host's `provision.lock` is held or cannot be taken ([disk](#disk)) |
 | `desktop` (from v1.15) | `ec2 describe-instances --instance-ids <id>` (JSON), read for `State.Name`, once, before any ssh, and nothing after it ([desktop](#desktop)) |
 | `network -Region <region>` (from v1.11) | `ec2 describe-availability-zones --filters Name=state,Values=available Name=zone-type,Values=availability-zone` (JSON), each filter one argument; then `cloudformation describe-stacks --stack-name agentspace-network` (JSON), the existence check ([network](#network), step 3), and nothing more when its `StackStatus` fails it, when a create finds more than six zones, when an update's `Parameters` are not of their form, or when an update finds a new zone with no empty slot; then `cloudformation deploy --stack-name agentspace-network --template-file %USERPROFILE%\.agentspace\operator\<hex>\agentspace-network.yaml --no-fail-on-empty-changeset --tags project=agentspace-network --parameter-overrides Zone1=<zone or empty> ... Zone6=<zone or empty>` (output passed through), all six slots in slot order, one argument each, `ZoneK=<zone>` for a slot that holds a zone and `ZoneK=` for an empty one; the slots are stable for the stack's life: a create fills them in the order of the zones' names, and an update keeps each zone the stack's `Parameters` hold in its slot, a zone no longer offered included, and puts each new zone in the lowest empty slot; then `cloudformation describe-stacks --stack-name agentspace-network` (JSON). Each passes `--region <region>`. **None at all** when the regions file cannot be read, is not valid or already lists a network for `<region>`; nothing after the first when the region has no available zone; nothing after the existence check when it fails; and nothing after the deploy when it fails ([network](#network)) |
 | The ProxyCommand | `up`'s, then `ssm start-session --target <id> --document-name AWS-StartSSHSession --parameters portNumber=22`, the tunnel |

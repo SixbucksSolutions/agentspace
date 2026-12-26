@@ -6582,7 +6582,9 @@ one of a host with no GPU, and a build with it MUST pass every result line.**
 **RFC 2119 keywords again.** E1.15-T01-S03 (#0546; D206 E1 to E6) adds `agentspace-operator disk`, the disks a
 project adds to its Windows host, has `retire` refuse a `windows/amd64` host that still has one, and starts a new
 Windows host at 64 GiB. **A build before this story fails every result that runs `disk`**, since it has no such
-command; **a build with it MUST pass every result line.** Every ID in these files is made up.
+command; **a build with it MUST pass every result line.** Every ID in these files is made up. **From E1.15-T02-S09
+(#0567) `disk`, and `retire`'s refusal, hold for a Linux host too**: [that story's
+cases](#e115-t02-s09s-cases-and-plants).
 
 | File | Cases it holds, or what changed | Spec section | Card |
 |---|---|---|---|
@@ -6661,9 +6663,9 @@ these files is made up.
 
 | File | Cases it holds, or what changed | Spec section | Card |
 |---|---|---|---|
-| `box/tests/test_agentspace_disk.py`, new | 122 cases in 12 classes: the command line (1), finding the disk (9), the place and the record (6), what a disk holds (20), setting up (14), the look for work (34), letting go (14), the boot (7), the files and the unit (5) and `install.sh`'s `disk` step (12) | [operator.md, disk on a Linux host](operator.md#disk-on-a-linux-host) | #0567 |
+| `box/tests/test_agentspace_disk.py`, new | 133 cases in 12 classes: the command line (1), finding the disk (9), the place and the record (7), what a disk holds (20), setting up (15), the look for work (39), letting go (18), the boot (7), the files and the unit (5) and `install.sh`'s `disk` step (12) | [operator.md, disk on a Linux host](operator.md#disk-on-a-linux-host) | #0567 |
 | `box/tests/test_agentspace_install.py`, changed | The refusal of an `AGENTSPACE_INSTALL_ONLY` value names `disk` last | [operator.md, What sync installs](operator.md#what-sync-installs) | #0567 |
-| `crates/agentspace-operator/tests/disk.rs`, changed | 65 cases, 55 of them on every system and 10 in its `signed` module, which runs on Windows alone (47 and 5 before): the Linux platforms' command line and limits, `-DiscardWork`, each form's calls with the platform's tag and device names, each refusal of a removal that nobody can look for, the host's one command, the line that says how to finish a removal, and `retire` of a Linux host. The case of a Linux `retire` that read no disk is gone | [operator.md, disk](operator.md#disk), [retire](operator.md#retire) | #0567 |
+| `crates/agentspace-operator/tests/disk.rs`, changed | 67 cases, 57 of them on every system and 10 in its `signed` module, which runs on Windows alone (47 and 5 before): the Linux platforms' command line and limits, `-DiscardWork`, each form's calls with the platform's tag and device names, each refusal of a removal that nobody can look for, a removal with `-DiscardWork` of an unattached disk whose host is gone, and its refusal when a read of the host failed, the host's one command, the line that says how to finish a removal, and `retire` of a Linux host. The case of a Linux `retire` that read no disk is gone | [operator.md, disk](operator.md#disk), [retire](operator.md#retire) | #0567 |
 | `conformance/operator/test-disk.ps1`, changed | DK6 changed, and DK7c and DK8 to DK11 below, new: 14 results (9 before) | The same | #0567 |
 | `conformance/operator/test-unmet-host-retire.ps1`, changed | Every platform's `retire` reads its disks before the calls about its stack (X4, X5); the top-level and `retire` help take `disk`'s new text | [operator.md, retire](operator.md#retire) | #0567 |
 | `conformance/operator/test-unmet-usage-help.ps1`, `test-unmet-platform-flag.ps1` and `test-unmet-host-commands-line.ps1`, changed | The top-level help takes `-DiscardWork` and `disk` on every platform | [operator.md, The top level](operator.md#the-top-level) | #0567 |
@@ -6687,22 +6689,27 @@ look.
 
 **The plants** (one fault each) are loosened copies of the program, `install.sh` and the unit, and of the operator's
 source. The run made them outside the repository, so the names are a record: each `Plants:` comment in
-`test_agentspace_disk.py` and `disk.rs` names copies that case failed under. 73 copies of the box's files were run, each against
-the whole file, with an unchanged copy that failed nothing: 72 failed a case. **One failed none**, the look's
+`test_agentspace_disk.py` and `disk.rs` names copies that case failed under. 88 copies of the box's files were run, each against
+the whole file, with an unchanged copy that failed nothing: 87 failed a case. **One failed none**, the look's
 `git` run without `core.hooksPath=/dev/null`, since `status`, `ls-files`, `rev-list` and `for-each-ref` with no
-optional lock ran no hook the case set. 11 copies of the operator, each run against `disk.rs` on `linux/arm64` with the
-5-minute case left out, each failed a case: a Linux `retire` that reads no disk (3 cases), the Windows device name
-(1), the Windows platform's tag on a read (8), on a message's line (3), no `-DiscardWork` in a line that needs it (1),
-16384 GiB on Linux (2), a grow past 512 (1), a removal that goes on for a disk not attached (1), on a stopped host
-(1), with another running instance's disk (1), and `-DiscardWork` that returns before it looks for another running instance or asks a step (3).
+optional lock ran no hook the case set. 17 copies of the operator, each run against `disk.rs` and the crate's own
+tests on `linux/arm64` with the 5-minute case left out, each failed a case: a Linux `retire` that reads no disk, the
+Windows device name, the Windows platform's tag on a read or on a message's line, no `-DiscardWork` in a line that
+needs it, 16384 GiB on Linux, a grow past 512, a removal that goes on for a disk not attached, on a stopped host or
+with another running instance's disk, and `-DiscardWork` that asks no step; and, for a disk that nothing has, a host
+that is gone taken for a failed read, a failed read taken for a host that is gone, an instance ID in the host's
+record that EC2 does not find taken for proof, and any "does not exist" taken for the stack's. **Two failed the
+crate's own tests alone**: a wait's line that says the same command goes on when it would be refused, and a
+`-DiscardWork` that is not in the text sent to the host.
 
 **What `test-disk.ps1` showed, and where.** DK1, DK6, DK7a, DK7b, DK7c and DK11 passed against the operator built for
 `linux/arm64`, in a scratch driver that stands in for the harness's functions, with `SystemRoot` set to the throwaway
 folder. DK2 to DK5 and DK8 to DK10 sign for the host, which only Windows can do, and were not run.
 
 **What no case shows:** a real volume and what an unwritten one reads as on Linux; the real `mount`, `umount`,
-`chattr` and online resize; a boot of a real host; the program run as root, so its `git` run as `ubuntu`; the look's
-10-minute limit, a file system program's limit and the 120-second wait for the lock; a host with no `/usr/bin/git`;
+`chattr` and online resize, and the program run as root, so its `git` run as `ubuntu`, which one run by hand of an
+earlier copy showed over loop devices ([operator.md, disk on a Linux host](operator.md#disk-on-a-linux-host)); a boot
+of a real host; the look's 10-minute limit, a file system program's limit and the 120-second wait for the lock; a host with no `/usr/bin/git`;
 that no other file system under a disk is entered; and, on the laptop's side, every case of the `signed` module and
 every Windows file above, which are the turn's Windows runner's. The real ones are D207 L5's live check.
 

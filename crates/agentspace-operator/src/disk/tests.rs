@@ -90,6 +90,8 @@ struct Ec2 {
     stuck: Cell<bool>,
     /// The answer of every `describe-volumes`, in place of the volumes'.
     answer: RefCell<Option<Value>>,
+    /// The answer of every call whose line starts with the text, in place of its own.
+    answers: RefCell<Vec<(String, Result<Value, AwsError>)>>,
     stack_deleted: Cell<bool>,
 }
 
@@ -106,6 +108,7 @@ impl Ec2 {
             stop: Cell::new(None),
             stuck: Cell::new(false),
             answer: RefCell::default(),
+            answers: RefCell::default(),
             stack_deleted: Cell::new(false),
         }
     }
@@ -231,6 +234,10 @@ impl Aws for Ec2 {
             line.push_str(arg);
         }
         let at = self.calls.borrow().len();
+        let scripted =
+            self.answers.borrow().iter().find_map(|(start, answer)| {
+                line.starts_with(start.as_str()).then(|| answer.clone())
+            });
         self.calls.borrow_mut().push(line);
         self.regions.borrow_mut().push(call.region.to_string());
         self.outputs.borrow_mut().push(call.output);
@@ -238,7 +245,7 @@ impl Aws for Ec2 {
         if self.stop.get() == Some(Stop::Before(at)) {
             return cut();
         }
-        let answer = self.act(call);
+        let answer = scripted.unwrap_or_else(|| self.act(call));
         if self.stop.get() == Some(Stop::After(at)) {
             return cut();
         }
@@ -1173,7 +1180,7 @@ fn every_failure_after_a_linux_host_let_go_ends_in_the_line_that_finishes_it() {
     // The calls from the detach on: detach, two reads, delete.
     for (platform, name) in LINUX {
         let finish = format!(
-            "agentspace: Disk D: of '{name}' holds no work that would be lost, and is let go of but not deleted. Finish with 'agentspace-operator disk -Host demo -Platform {platform} -Remove D -Confirm {name}:D -DiscardWork'."
+            "agentspace: The host found no work in git that is only on disk D: of '{name}', and let go of it, but it is not deleted. Finish with 'agentspace-operator disk -Host demo -Platform {platform} -Remove D -Confirm {name}:D -DiscardWork'."
         );
         for at in 2..6 {
             for stop in [Stop::Before(at), Stop::After(at)] {
@@ -1193,10 +1200,18 @@ fn every_failure_after_a_linux_host_let_go_ends_in_the_line_that_finishes_it() {
         let w = World::new("disk-linux-stuck", platform, attached());
         w.ec2.stuck.set(true);
         let ran = linux_remove(&w, &["-Quiet"], 0);
-        assert_eq!(ran.lines.len(), 1);
-        assert!(ran.lines[0].starts_with("agentspace: Waited 5 minutes for disk D:"));
+        // The same command would now be refused, so the wait's line does not say that it goes on.
+        let waited = format!(
+            "agentspace: Waited 5 minutes for disk D: of '{name}' to be detached, and it is not"
+        );
+        assert_eq!(ran.lines, [format!("{waited}.")]);
         assert_eq!(ran.refusal(), finish);
         assert!(!w.ec2.calls().iter().any(|c| c == DELETE));
+        // With -DiscardWork it does go on, and says so.
+        assert_eq!(
+            linux_remove(&w, &["-DiscardWork"], 0).refusal(),
+            format!("{waited}; running the same command again goes on from there.")
+        );
     }
 }
 
@@ -1243,6 +1258,271 @@ fn a_linux_discard_runs_the_hosts_step_when_the_host_runs_attached_or_not() {
     assert!(ran.ssh.is_empty());
     assert!(ran.refusal().contains("which is running"));
     assert!(!w.ec2.calls().iter().any(|c| is_change(c)));
+}
+
+/// `-DiscardWork` on the command line is `--discard-work` in the very text ssh sends to a Linux host.
+#[test]
+fn a_linux_removal_sends_the_host_its_own_programs_release_with_or_without_discard_work() {
+    for (platform, _) in LINUX {
+        for (more, flag) in [(&[][..], ""), (&["-DiscardWork"], " --discard-work")] {
+            let mut w = World::new("disk-linux-script", platform, attached());
+            w.reach.seam = None;
+            let ran = linux_remove(&w, more, 0);
+            ran.result.unwrap();
+            assert_eq!(
+                ran.ssh,
+                [format!(
+                    "if test -x /usr/local/sbin/agentspace-disk; then exec sudo -n /usr/local/sbin/agentspace-disk release --volume {VOLUME} --letter D{flag}; fi; echo 'agentspace-disk is not on this host; run agentspace-operator sync first' >&2; exit 1"
+                )]
+            );
+        }
+    }
+}
+
+// The reads of the host's own instance, when the disk is attached to nothing (D209 X13).
+
+const NEWER: &str = "ec2 describe-instances --instance-ids i-0fedcba9876543210";
+const STACKS: &str = "cloudformation describe-stacks";
+
+fn failed<T>(text: &str) -> Result<T, AwsError> {
+    Err(AwsError::Failed(text.to_string()))
+}
+
+fn not_found() -> Result<Value, AwsError> {
+    failed(
+        "An error occurred (InvalidInstanceID.NotFound) when calling the DescribeInstances operation: The instance ID 'i-0123456789abcdef0' does not exist",
+    )
+}
+
+fn in_state(state: &str) -> Result<Value, AwsError> {
+    Ok(json!({"Reservations": [{"Instances": [{"State": {"Name": state}}]}]}))
+}
+
+fn no_stack(w: &World) -> Result<Value, AwsError> {
+    failed(&format!(
+        "An error occurred (ValidationError) when calling the DescribeStacks operation: Stack with id {} does not exist",
+        w.key.stack_name()
+    ))
+}
+
+fn stack_of(instance: &str) -> Result<Value, AwsError> {
+    Ok(
+        json!({"Stacks": [{"StackStatus": "CREATE_COMPLETE", "Outputs": [
+            {"OutputKey": "InstanceId", "OutputValue": instance},
+        ]}]}),
+    )
+}
+
+/// A Linux host whose disk is attached to nothing, and what AWS answers the calls about the host.
+fn unattached(platform: &str, answers: Vec<(&str, Result<Value, AwsError>)>) -> World {
+    let w = World::new("disk-linux-gone", platform, vec![vol(VOLUME, 'D', 200)]);
+    let answers = answers.into_iter().map(|(s, a)| (s.to_string(), a));
+    *w.ec2.answers.borrow_mut() = answers.collect();
+    w
+}
+
+#[test]
+fn a_linux_discard_deletes_an_unattached_disk_of_a_host_that_is_shown_to_be_gone() {
+    for (platform, name) in LINUX {
+        let gone = || no_stack(&unattached(platform, vec![]));
+        let read = READ.replace(PLATFORM, platform);
+        for (answers, reads) in [
+            (
+                vec![(INSTANCES, not_found()), (STACKS, gone())],
+                &[INSTANCES, STACKS][..],
+            ),
+            (
+                vec![(INSTANCES, in_state("terminated")), (STACKS, gone())],
+                &[INSTANCES, STACKS],
+            ),
+            (
+                vec![(INSTANCES, not_found()), (STACKS, stack_of(INSTANCE))],
+                &[INSTANCES, STACKS],
+            ),
+            (
+                vec![
+                    (INSTANCES, in_state("terminated")),
+                    (STACKS, stack_of(INSTANCE)),
+                ],
+                &[INSTANCES, STACKS],
+            ),
+            (
+                vec![
+                    (INSTANCES, not_found()),
+                    (STACKS, stack_of(OTHER)),
+                    (NEWER, in_state("terminated")),
+                ],
+                &[INSTANCES, STACKS, NEWER],
+            ),
+        ] {
+            let w = unattached(platform, answers);
+            let ran = linux_remove(&w, &["-DiscardWork"], 0);
+            ran.result.unwrap();
+            assert!(ran.ssh.is_empty() && w.reach.calls().is_empty());
+            assert_eq!(
+                ran.lines,
+                [
+                    format!("Host '{name}' has no instance any more, so nothing was asked of it."),
+                    "Removing disk D: and everything on it...".to_string(),
+                    format!("Disk D: of '{name}' is gone."),
+                ]
+            );
+            let calls = w.ec2.calls();
+            assert_eq!(calls.len(), reads.len() + 2, "{calls:?}");
+            assert_eq!(calls[0], read);
+            for (call, wanted) in calls[1..].iter().zip(reads) {
+                assert!(call.starts_with(wanted), "{calls:?}");
+            }
+            assert_eq!(calls.last().unwrap(), DELETE);
+        }
+        // With no ID in the host's record the stack alone is asked.
+        let w = unattached(platform, vec![(STACKS, gone())]);
+        crate::cache::set_instance_id(&w.ctx.home, &w.key, None).unwrap();
+        linux_remove(&w, &["-DiscardWork"], 0).result.unwrap();
+        assert_eq!(w.ec2.calls().last().unwrap(), DELETE);
+    }
+}
+
+#[test]
+fn a_linux_discard_refuses_an_unattached_disk_when_a_read_of_its_host_failed() {
+    let failures = || -> Vec<(Result<Value, AwsError>, &str)> {
+        vec![
+            (
+                failed("An error occurred (UnauthorizedOperation): You are not authorized"),
+                "agentspace: An error occurred (UnauthorizedOperation): You are not authorized",
+            ),
+            (
+                failed("An error occurred (RequestLimitExceeded): Request limit exceeded."),
+                "agentspace: An error occurred (RequestLimitExceeded): Request limit exceeded.",
+            ),
+            (
+                failed("Could not connect to the endpoint URL"),
+                "agentspace: Could not connect to the endpoint URL",
+            ),
+            // The AWS CLI's own settings can lack something too, which says nothing of the host.
+            (
+                failed("The source_profile \"x\" referenced in the profile \"y\" does not exist."),
+                "agentspace: The source_profile \"x\" referenced in the profile \"y\" does not exist.",
+            ),
+            (
+                Err(AwsError::SignIn),
+                agentspace_operator_api::SIGN_IN_MESSAGE,
+            ),
+            (
+                Err(AwsError::CannotRun(
+                    "agentspace: aws cannot be run.".to_string(),
+                )),
+                "agentspace: aws cannot be run.",
+            ),
+        ]
+    };
+    let refused = |answers, message: &str| {
+        let w = unattached(LINUX_ARM64, answers);
+        let ran = linux_remove(&w, &["-DiscardWork"], 0);
+        assert!(ran.ssh.is_empty() && ran.lines.is_empty(), "{message}");
+        assert_eq!(ran.refusal(), message);
+        let calls = w.ec2.calls();
+        assert!(!calls.iter().any(|c| is_change(c)), "{calls:?}");
+        assert_eq!(w.volumes()[0].state, "available");
+    };
+    for (failure, message) in failures() {
+        // Of the instance in the host's record, of the stack, and of the instance the stack names.
+        refused(vec![(INSTANCES, failure.clone())], message);
+        refused(
+            vec![(INSTANCES, not_found()), (STACKS, failure.clone())],
+            message,
+        );
+        refused(
+            vec![
+                (INSTANCES, in_state("terminated")),
+                (STACKS, stack_of(OTHER)),
+                (NEWER, failure),
+            ],
+            message,
+        );
+    }
+    let no_state = "agentspace: Unexpected answer from ec2 describe-instances: no Reservations[0].Instances[0].State.Name.";
+    refused(vec![(INSTANCES, Ok(json!({"Reservations": []})))], no_state);
+    refused(
+        vec![
+            (INSTANCES, not_found()),
+            (STACKS, Ok(json!({"Stacks": []}))),
+        ],
+        "agentspace: Stack 'agentspace-host-demo' has no InstanceId output.",
+    );
+    // An answer about another stack is not one about this host's.
+    refused(
+        vec![
+            (INSTANCES, not_found()),
+            (
+                STACKS,
+                failed("Stack with id agentspace-host-other does not exist"),
+            ),
+        ],
+        "agentspace: Stack with id agentspace-host-other does not exist",
+    );
+}
+
+#[test]
+fn an_instance_id_that_ec2_does_not_find_is_no_proof_while_the_stack_names_a_newer_one() {
+    let answers = |state| {
+        vec![
+            (INSTANCES, not_found()),
+            (STACKS, stack_of(OTHER)),
+            (NEWER, in_state(state)),
+        ]
+    };
+    // The newer instance runs, so the host's step is asked for, and what it says decides.
+    let release = ["remote-form[release vol-0a40b1c2d3e4f5a60 D true]"];
+    let w = unattached(LINUX_ARM64, answers("running"));
+    let ran = linux_remove(&w, &["-DiscardWork"], 1);
+    assert_eq!(ran.ssh, release);
+    assert!(ran.refusal().contains("did not let go of disk D:"));
+    assert!(!w.ec2.calls().iter().any(|c| is_change(c)));
+    let ran = linux_remove(&w, &["-DiscardWork"], 0);
+    assert_eq!(ran.ssh, release);
+    ran.result.unwrap();
+    assert_eq!(w.ec2.calls().last().unwrap(), DELETE);
+    // One that is stopped has no step, as a host that is not running has none.
+    let w = unattached(LINUX_ARM64, answers("stopped"));
+    let ran = linux_remove(&w, &["-DiscardWork"], 0);
+    assert!(ran.ssh.is_empty());
+    assert_eq!(ran.lines.len(), 2, "{:?}", ran.lines);
+    ran.result.unwrap();
+}
+
+#[test]
+fn a_host_that_is_gone_lets_nothing_past_without_discard_work_or_while_something_has_the_disk() {
+    for (volume, more, refusal) in [
+        (vol(VOLUME, 'D', 200), &[][..], "is not attached to it"),
+        (
+            vol(VOLUME, 'D', 200).on(INSTANCE, "attached"),
+            &[],
+            "InvalidInstanceID.NotFound",
+        ),
+        (
+            vol(VOLUME, 'D', 200).on(INSTANCE, "attached"),
+            &["-DiscardWork"],
+            "InvalidInstanceID.NotFound",
+        ),
+        (
+            vol(VOLUME, 'D', 200).on(INSTANCE, "detaching"),
+            &["-DiscardWork"],
+            "InvalidInstanceID.NotFound",
+        ),
+    ] {
+        let w = unattached(LINUX_ARM64, vec![(INSTANCES, not_found())]);
+        w.ec2
+            .answers
+            .borrow_mut()
+            .push((STACKS.to_string(), no_stack(&w)));
+        *w.ec2.volumes.borrow_mut() = vec![volume.clone()];
+        let ran = linux_remove(&w, more, 0);
+        assert!(ran.ssh.is_empty(), "{volume:?}");
+        let text = ran.refusal();
+        assert!(text.contains(refusal), "{volume:?}: {text}");
+        assert!(!w.ec2.calls().iter().any(|c| is_change(c)), "{volume:?}");
+    }
 }
 
 #[test]

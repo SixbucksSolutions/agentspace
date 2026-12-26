@@ -1998,6 +1998,84 @@ fn a_linux_remove_with_discard_work_on_a_stopped_host_detaches_and_deletes() {
     }
 }
 
+const NO_INSTANCE: &str = "An error occurred (InvalidInstanceID.NotFound) when calling the DescribeInstances operation: The instance ID 'i-0abcdef1234567890' does not exist";
+
+impl Nix {
+    fn stack_call(self) -> Vec<String> {
+        aws(
+            "cloudformation",
+            "describe-stacks",
+            &["--stack-name", self.stack],
+        )
+    }
+
+    fn no_stack(self) -> String {
+        format!(
+            "An error occurred (ValidationError) when calling the DescribeStacks operation: Stack with id {} does not exist",
+            self.stack
+        )
+    }
+}
+
+// Plants: G-GONE-IS-A-FAILURE.
+#[test]
+fn a_linux_remove_with_discard_work_deletes_an_unattached_disk_whose_host_is_gone() {
+    for nix in [ARM, AMD] {
+        for terminated in [false, true] {
+            let laptop = nix.laptop("terminated", &[Volume::available(VOL_D, 'D', 64)]);
+            if !terminated {
+                laptop.fail("ec2-describe-instances", NO_INSTANCE);
+            }
+            laptop.fail("cloudformation-describe-stacks", &nix.no_stack());
+            let run = nix.remove(&laptop, true);
+            assert_eq!(run.code, Some(0), "{}", run.err());
+            assert_eq!(
+                laptop.calls(),
+                [
+                    nix.read_call(),
+                    instance_call(INSTANCE),
+                    nix.stack_call(),
+                    delete_call(VOL_D),
+                ]
+            );
+        }
+    }
+}
+
+// Plants: G-FAILED-READ-IS-GONE, G-NOTED-ID-IS-PROOF, G-ANY-DOES-NOT-EXIST.
+#[test]
+fn a_linux_remove_with_discard_work_is_refused_when_a_read_of_its_host_failed() {
+    let failures = [
+        "An error occurred (UnauthorizedOperation) when calling the operation: You are not authorized to perform this operation.",
+        "An error occurred (ExpiredToken) when calling the operation: The security token included in the request is expired",
+        "Your session has expired. Please reauthenticate using 'aws login'.",
+        "Could not connect to the endpoint URL: \"https://ec2.us-east-2.amazonaws.com/\"",
+        "The source_profile \"x\" referenced in the profile \"y\" does not exist.",
+    ];
+    for failure in failures {
+        for of_the_stack in [false, true] {
+            let laptop = ARM.laptop("stopped", &[Volume::available(VOL_D, 'D', 64)]);
+            if of_the_stack {
+                laptop.fail("ec2-describe-instances", NO_INSTANCE);
+                laptop.fail("cloudformation-describe-stacks", failure);
+            } else {
+                laptop.fail("ec2-describe-instances", failure);
+                laptop.fail("cloudformation-describe-stacks", &ARM.no_stack());
+            }
+            let run = ARM.remove(&laptop, true);
+            assert_eq!(run.code, Some(1), "{failure}: {}", run.err());
+            assert_eq!(lines(&run).len(), 1, "{failure}: {}", run.err());
+            no_volume_change(&laptop);
+        }
+    }
+    // An answer with no state in it says nothing of the host either.
+    let laptop = ARM.laptop("stopped", &[Volume::available(VOL_D, 'D', 64)]);
+    laptop.ok("ec2-describe-instances", "{\"Reservations\":[]}\n");
+    laptop.fail("cloudformation-describe-stacks", &ARM.no_stack());
+    failed_naming(&ARM.remove(&laptop, true), &["Unexpected answer"]);
+    no_volume_change(&laptop);
+}
+
 fn retire_args(nix: Nix) -> Vec<&'static str> {
     let mut args = vec!["retire", "-Host", "xpired", "-Confirm", nix.host];
     if nix.platform != "linux/arm64" {
@@ -2485,7 +2563,7 @@ mod signed {
                 let (code, said) = linux(&rig, nix, &remove_args(&confirm, false));
                 assert_eq!(code, Some(1), "{said:?}");
                 let last = format!(
-                    "agentspace: Disk D: of '{}' holds no work that would be lost, and is let go of but not deleted. Finish with '{} -Remove D -Confirm {confirm} -DiscardWork'.",
+                    "agentspace: The host found no work in git that is only on disk D: of '{}', and let go of it, but it is not deleted. Finish with '{} -Remove D -Confirm {confirm} -DiscardWork'.",
                     nix.host,
                     nix.line()
                 );

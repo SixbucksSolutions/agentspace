@@ -515,7 +515,7 @@ try {
       [IO.File]::WriteAllText((Assert-ConformancePath -ConformanceHome $h -Path $detachFail), '1')
       $p = [System.Collections.Generic.List[string]]::new()
       $r = Get-DkLinuxDisk @('-Remove', 'D', '-Confirm', "${project}:D")
-      Add-DkRunProblems $p $r 1 @('Removing disk D: and everything on it...', 'agentspace: An error occurred (IncorrectState) when calling the DetachVolume operation: planted', "agentspace: Disk D: of '$project' holds no work that would be lost, and is let go of but not deleted. Finish with 'agentspace-operator disk -Host $project -Platform linux/arm64 -Remove D -Confirm ${project}:D -DiscardWork'.") 'Remove, detach refused'
+      Add-DkRunProblems $p $r 1 @('Removing disk D: and everything on it...', 'agentspace: An error occurred (IncorrectState) when calling the DetachVolume operation: planted', "agentspace: The host found no work in git that is only on disk D: of '$project', and let go of it, but it is not deleted. Finish with 'agentspace-operator disk -Host $project -Platform linux/arm64 -Remove D -Confirm ${project}:D -DiscardWork'.") 'Remove, detach refused'
       Add-DkStdoutProblems $p $r @('/data/d is let go of.') 'Remove, detach refused'
       Add-DkCallProblems $p (Get-DkCallList $awsLog) @((Get-DkRead 'linux/arm64'), (Get-DkInstanceCall), (Get-DkAws 'detach-volume' @('--volume-id', $volD))) 'Remove, detach refused'
       Add-DkLinuxSshProblems $p (Get-DkCallList $sshLog) @("release --volume $volD --letter D") 'Remove, detach refused'
