@@ -206,7 +206,7 @@ try {
     # (state.md, "A lease alias for a host").
     $stateHome = Join-Path $lab.UserProfile '.agentspace'
     New-Item -ItemType Directory -Force -Path (Assert-ConformancePath -ConformanceHome $lab -Path $stateHome) | Out-Null
-    [IO.File]::WriteAllBytes((Assert-ConformancePath -ConformanceHome $lab -Path (Join-Path $stateHome 'hosts.json')), $utf8.GetBytes('{"version":0,"hosts":[{"project":"swimcoach","stack":"agentspace-host-swimcoach","state":"ready","instance_type":"m9g.xlarge"}]}' + "`n"))
+    [IO.File]::WriteAllBytes((Assert-ConformancePath -ConformanceHome $lab -Path (Join-Path $stateHome 'hosts.json')), $utf8.GetBytes('{"version":0,"hosts":[{"project":"swimcoach","stack":"agentspace-host-swimcoach","state":"ready","instance_id":"' + $script:ConformanceInstanceId + '","instance_type":"m9g.xlarge"}]}' + "`n"))
     $knownFwd = (Join-Path $stateHome 'known_hosts').Replace('\', '/').Replace('%', '%%')
     $r = New-CcReadyLease $lab 'SwimCoach'
     $d = $r.Doc

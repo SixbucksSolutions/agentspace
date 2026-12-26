@@ -812,6 +812,24 @@ Four things stop a host:
   D155): `sync`, `grow` and the rest are agentspace's keeper's, asked of it.
 - **Every host is guarded alike** (Terry, 2026-11-21), swimcoach's included (D128).
 
+### A host's name in the console
+
+RFC 2119 keywords; the capitals are load-bearing.
+
+**From v1.15 (#0585; D210) an instance in the EC2 console is named for its project, its system and its number**, as in
+`agentspace - project: swimcoach - Linux/arm64 - host-001`, and has the tag `agentspace` with the value `true`. The number
+is the one a session connects by, `host-001.<project>.project.agentspace`.
+
+- **It is set after each deploy, and each time a lease becomes `ready`.** A host that has had neither since v1.15 was
+  installed shows the name its stack gave it, such as `agentspace-host-swimcoach`. A stopped host keeps its name.
+- **It is for a person to read.** It is not a name to connect to, no program finds a host by it, and two hosts MAY have
+  the same one.
+- **A name set by hand in the console stays until that host's next deploy or ready lease.** A throwaway host's `Name`
+  is set by hand by the keeper, after each lease of it (D210 Y7).
+- **A name that could not be set is one warning**, and fails nothing.
+
+[operator.md, The host's name in the EC2 console](docs/operator.md#the-hosts-name-in-the-ec2-console) has the whole of it.
+
 ### Memory in the console
 
 RFC 2119 keywords; the capitals are load-bearing.

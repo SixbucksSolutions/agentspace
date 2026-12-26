@@ -51,6 +51,7 @@
 # name to a made-up text, it records which names its environment holds the text of, and never where or what.
 
 . (Join-Path $PSScriptRoot 'helpers.ps1')
+. (Join-Path $PSScriptRoot '..\console-name-common.ps1')
 
 $script:HpHelpers = Join-Path $PSScriptRoot 'helpers.ps1'
 $script:HpPwsh = [Diagnostics.Process]::GetCurrentProcess().MainModule.FileName

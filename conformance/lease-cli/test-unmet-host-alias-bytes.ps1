@@ -24,8 +24,9 @@
 #        project's has (D128).
 # - C4   A lease of another project whose record is ready has the alias of state.md, "A lease alias
 #        for a host", byte for byte, and starts nothing. The record
-#        carries no instance_id, which `create` MUST NOT need (D21). A second case writes the project
-#        with capitals, which is normalized before the lookup, and a hyphen.
+#        carries an instance_id, which names the host in the console and nothing else (#0585; D210 Y4); that
+#        `create` answers `ready` without one (D21) is a case of test-host-name-tags.ps1. A second case writes
+#        the project with capitals, which is normalized before the lookup, and a hyphen.
 # - C20  A `create` for a ready host's project, while another lease of the project is pending, answers
 #        pending (v0.09, "On a ready host", row 1; Z14's form), starts the run once when one is due
 #        (last_attempt_at absent or 5 minutes or more old) and nothing when it is not, and leaves the
@@ -80,7 +81,9 @@ function New-PgHostRecord {
     stack = "agentspace-host-$Project"
     state = $State
   }
-  # A ready record carries instance_type m9g.xlarge, between instance_id and last_attempt_at, unless -NoInstanceType.
+  # A ready record carries the harness's made-up instance_id, and instance_type m9g.xlarge between it and last_attempt_at
+  # unless -NoInstanceType.
+  if ($State -ceq 'ready') { $r['instance_id'] = $script:ConformanceInstanceId }
   if ($State -ceq 'ready' -and -not $NoInstanceType) { $r['instance_type'] = 'm9g.xlarge' }
   if ($LastAttemptAt) { $r['last_attempt_at'] = $LastAttemptAt }
   return $r
@@ -286,7 +289,7 @@ try {
     $r = New-CcReadyLease -Lab $lab -Project 'agentspace' -NoHost -EnvVars @{ AGENTSPACE_PROVISION_CMD = $si.Cmd }
     $starts = Wait-PgNoStart $si
     $bytes = if ($r.Ok) { Get-PgAliasBytes $lab $r.Doc } else { $null }
-    Test-Cc "C4 ($aliasOther): A create for another project whose record is ready answers ready, with HostKeyAlias agentspace-host.<project> and then UserKnownHostsFile, byte for byte, and no instance_id in the record" {
+    Test-Cc "C4 ($aliasOther): A create for another project whose record is ready answers ready, with HostKeyAlias agentspace-host.<project> and then UserKnownHostsFile, byte for byte" {
       if (-not $r.Ok) { return "The create gave $(Format-CcRun $r.Run)" }
       if ($null -eq $bytes) { return 'There is no alias file by the document''s alias.' }
       $rest = Get-PgExpectedAliasRest $lab ([string]$r.Doc['id']) ([string]$r.Doc['ssh']['host_alias']) 'agentspace'

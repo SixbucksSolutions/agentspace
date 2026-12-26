@@ -17,7 +17,7 @@
 
 #![allow(dead_code)]
 
-use crate::common::aws_stand_in::{AWS_VAR, AwsTripwire};
+use crate::common::aws_stand_in::{AWS_VAR, AwsStandIn, AwsTripwire};
 use crate::common::ssh_stand_in::{SSH_VAR, SshStandIn, Tripwire};
 use crate::common::{NoTokenStep, Run, failure_problems, is_compact, repo_root};
 use agentspace_cli::{World, execute_in};
@@ -344,6 +344,41 @@ impl Lab {
         let ssh = SshStandIn::exiting(&self.ssh_folder(), 0);
         self.name_ssh(&ssh);
         ssh
+    }
+
+    /// Records a host for each `(project, platform)`, with a made-up instance, and names a stand-in for
+    /// the AWS CLI that works: for a test whose driver is named `ec2` and whose `create` is `ready`,
+    /// which names its host in the console by one call (docs/operator.md, "The host's name in the EC2
+    /// console"; #0585). The call itself is checked in src/commands/tests/console_name.rs.
+    pub fn know_hosts(&mut self, hosts: &[(&str, &str)]) -> AwsStandIn {
+        let records: Vec<Value> = hosts
+            .iter()
+            .enumerate()
+            .map(|(n, (project, platform))| {
+                let mut o = serde_json::Map::new();
+                o.insert("project".into(), json!(project));
+                let stack = if *platform == "linux/arm64" {
+                    format!("agentspace-host-{project}")
+                } else {
+                    o.insert("platform".into(), json!(platform));
+                    format!("agentspace-{}-host-{project}", platform.replace('/', "-"))
+                };
+                o.insert("stack".into(), json!(stack));
+                o.insert("state".into(), json!("ready"));
+                o.insert("instance_id".into(), json!(format!("i-{n:017x}")));
+                Value::Object(o)
+            })
+            .collect();
+        let dir = self.home.join(".agentspace");
+        std::fs::create_dir_all(&dir).expect("The registry's folder can be made");
+        std::fs::write(
+            dir.join("hosts.json"),
+            format!("{}\n", json!({"version": 0, "hosts": records})),
+        )
+        .expect("The registry can be written");
+        let aws = AwsStandIn::works(&self.root.join("aws-stand-in"));
+        self.set_var(AWS_VAR, aws.value());
+        aws
     }
 
     /// A lab with one fake driver named `fake`.

@@ -68,6 +68,7 @@
 
 mod bootstrap;
 mod capacity;
+mod console;
 mod deploy;
 mod deploy_events;
 mod embedded;
