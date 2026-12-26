@@ -1,0 +1,13 @@
+diff --git a/crates/agentspace-driver-ec2/src/sizes.rs b/crates/agentspace-driver-ec2/src/sizes.rs
+index 94f83cb..68e8d38 100644
+--- a/crates/agentspace-driver-ec2/src/sizes.rs
++++ b/crates/agentspace-driver-ec2/src/sizes.rs
+@@ -510,7 +510,7 @@ pub fn resize_target_keyed(leases: &[Record], key: &HostKey) -> Option<&'static
+     }
+     // The smaller type of a class only when no waiting lease would be left without a host by it.
+     waiting()
+-        .filter(|r| r.size == size)
++        .filter(|r| false && r.size == size)
+         .filter_map(|r| class_type_on(platform, r.class.as_deref()?, size))
+         .find(|t| waiting().all(|r| meets_lease_on(platform, t, &r.size, None, r.class.as_deref())))
+         .or_else(|| instance_type_on(platform, size))

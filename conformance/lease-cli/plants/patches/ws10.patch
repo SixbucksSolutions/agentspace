@@ -1,13 +1,13 @@
 diff --git a/crates/agentspace-cli/src/commands/create.rs b/crates/agentspace-cli/src/commands/create.rs
-index 4a54e64..cdbcb3b 100644
+index bc71eae..fac1f28 100644
 --- a/crates/agentspace-cli/src/commands/create.rs
 +++ b/crates/agentspace-cli/src/commands/create.rs
-@@ -257,7 +257,7 @@ fn default_profile(platform: &str) -> &'static str {
- /// G4a, G4b); else `xs` for a resident lease (D138 R1, pin P4), and `m` for any other. It is chosen
- /// from the normalized platform before any driver is asked, as the profile is.
- pub(super) fn default_size(platform: &str, gpu: Option<&str>, resident: bool) -> &'static str {
--    if platform == WINDOWS || gpu.is_some() {
-+    if platform == WINDOWS || gpu.is_some() || !platform.is_empty() {
+@@ -273,7 +273,7 @@ pub(super) fn default_size(
+ ) -> &'static str {
+     if class == Some(CLASS_C) {
+         CLASS_C_SMALLEST_SIZE
+-    } else if platform == WINDOWS || gpu.is_some() {
++    } else if platform == WINDOWS || gpu.is_some() || !platform.is_empty() {
          WINDOWS_SMALLEST_SIZE
      } else if resident {
          RESIDENT_SIZE

@@ -1,0 +1,13 @@
+diff --git a/crates/agentspace-cli/src/parse.rs b/crates/agentspace-cli/src/parse.rs
+index dc4a04f..a906063 100644
+--- a/crates/agentspace-cli/src/parse.rs
++++ b/crates/agentspace-cli/src/parse.rs
+@@ -205,7 +205,7 @@ const PAIRS: [(&str, &str); 18] = [
+     (GPU, "plan"),
+     (GPU, "board"),
+     (GPU, "epic"),
+-    (CLASS, GPU),
++    (CLASS, "plan"),
+     (CLASS, "plan"),
+     (CLASS, "board"),
+     (CLASS, "epic"),

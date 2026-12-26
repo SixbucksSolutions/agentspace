@@ -1,0 +1,12 @@
+diff --git a/crates/agentspace-driver-ec2/src/sizes.rs b/crates/agentspace-driver-ec2/src/sizes.rs
+index 94f83cb..d548581 100644
+--- a/crates/agentspace-driver-ec2/src/sizes.rs
++++ b/crates/agentspace-driver-ec2/src/sizes.rs
+@@ -212,7 +212,6 @@ fn type_place(platform: &str, instance_type: &str) -> Option<usize> {
+         .into_iter()
+         .chain(gpus)
+         .find_map(|types| place_in(types, instance_type))
+-        .or_else(|| class_place(platform, instance_type).map(|(place, _)| place))
+ }
+ 
+ /// The vCPUs and the GiB of memory a host of `instance_type` on `platform` has at the least, or `None`

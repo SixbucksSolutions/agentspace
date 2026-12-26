@@ -1,0 +1,5 @@
+{
+  "code": "usage",
+  "message": "Options --class and --gpu cannot be given together; a GPU lease has no class. Run 'agentspace lease create --help'.",
+  "field": "class"
+}

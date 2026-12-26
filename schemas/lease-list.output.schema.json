@@ -51,6 +51,10 @@
         "gpu": {
           "description": "On a lease created with create --gpu, in every state, and on no other: the GPU model asked for, l4 or l40s, and left out on every other lease (D206 G1, G2). It says what was asked, not that it could be met, so an unsatisfiable lease of any platform or size carries it. A GPU lease has no plan, so no sized_for, and is not resident. Readers MUST NOT depend on where it stands among the members.",
           "enum": ["l4", "l40s"]
+        },
+        "class": {
+          "description": "On a lease created with create --class, in every state, and on no other: the class asked for, c or m, m included, and left out on every other lease (D206 G4c). It says what was asked, not that it could be met, so an unsatisfiable lease of any platform or size carries it. A class lease has no GPU and no plan, so no gpu and no sized_for, and is not resident. Readers MUST NOT depend on where it stands among the members.",
+          "enum": ["c", "m"]
         }
       },
       "allOf": [
@@ -65,6 +69,10 @@
         {
           "if": { "required": ["gpu"] },
           "then": { "properties": { "resident": false, "sized_for": false } }
+        },
+        {
+          "if": { "required": ["class"] },
+          "then": { "properties": { "gpu": false, "resident": false, "sized_for": false } }
         },
         {
           "if": { "required": ["state"], "properties": { "state": { "const": "pending" } } },

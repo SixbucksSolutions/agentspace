@@ -41,6 +41,9 @@ struct Request {
     /// The GPU model `--gpu` asked for, normalized, or `None` without it (lease-api.md, `create`;
     /// D206 G1, G2). The parser gives it with no plan and never on a resident lease.
     gpu: Option<String>,
+    /// The class `--class` asked for, normalized, `m` included, or `None` without it (lease-api.md,
+    /// `create`; D206 G4c). The parser gives it with no GPU and no plan and never on a resident lease.
+    class: Option<String>,
     ttl_seconds: u32,
     /// What a plan lease, from `--plan` or `--epic`, was sized for and from; `None` without a
     /// plan.
@@ -142,8 +145,9 @@ const PLAN_LARGEST_SIZE: &str = "xl";
 
 /// The values in lease-api.md's order for `create` (Exit codes and errors, "When several errors
 /// apply", step 2; pins P13 and P20): the forms of project, platform and profile; the `--plan` file
-/// read and checked; the forms of board, epic and turn; size, then the GPU (D206 G1), then the TTL's
-/// form and range; the board read; and `--turn` matched against the plan. A line with none of `--board`, `--epic` and
+/// read and checked; the forms of board, epic and turn; size, then the GPU (D206 G1) or the class (D206
+/// G4c), which are never both given, then the TTL's form and range; the board read; and `--turn` matched
+/// against the plan. A line with none of `--board`, `--epic` and
 /// `--turn` is so checked in v1's order. The plan is read, and the board too, here, before
 /// `create` waits for any other command and before it reads the lease records (pin P28;
 /// Concurrency and atomicity).
@@ -186,6 +190,9 @@ fn request(
     let gpu = flag(cmd, "gpu")
         .map(|v| check_value(v, "gpu", agentspace_values::gpu))
         .transpose()?;
+    let class = flag(cmd, "class")
+        .map(|v| check_value(v, "class", agentspace_values::class))
+        .transpose()?;
     let ttl = flag(cmd, "ttl")
         .map(|v| check_value(v, "ttl", agentspace_values::ttl))
         .transpose()?;
@@ -216,7 +223,9 @@ fn request(
     let size = match (size, &gives) {
         (Some(size), _) => size,
         (None, Some(gives)) => gives.size.to_owned(),
-        (None, None) => default_size(&platform, gpu.as_deref(), resident).to_owned(),
+        (None, None) => {
+            default_size(&platform, gpu.as_deref(), class.as_deref(), resident).to_owned()
+        }
     };
     // `--ttl` wins over the plan's, and a turn with no budget, or no plan, gives the default:
     // 24 hours for a resident lease, and 8 otherwise (lease-api.md, TTL; D24, D85; D138 R1, pin
@@ -235,6 +244,7 @@ fn request(
         profile,
         size,
         gpu,
+        class,
         ttl_seconds,
         plan: planned,
         resident,
@@ -252,12 +262,20 @@ fn default_profile(platform: &str) -> &'static str {
     }
 }
 
-/// The size a lease with no `--size` and no plan gets (lease-api.md, Size): `xl` on `windows/amd64`,
-/// a resident lease's included, and for a lease that asks for a GPU, whatever the platform (D206
-/// G4a, G4b); else `xs` for a resident lease (D138 R1, pin P4), and `m` for any other. It is chosen
+/// The size a lease with no `--size` and no plan gets (lease-api.md, Size): `2xl` for one that asks for
+/// class `c`, whatever the platform (D206 G4c); else `xl` on `windows/amd64`, a resident lease's
+/// included, and for a lease that asks for a GPU, whatever the platform (D206 G4a, G4b); else `xs` for a
+/// resident lease (D138 R1, pin P4), and `m` for any other. It is chosen
 /// from the normalized platform before any driver is asked, as the profile is.
-pub(super) fn default_size(platform: &str, gpu: Option<&str>, resident: bool) -> &'static str {
-    if platform == WINDOWS || gpu.is_some() {
+pub(super) fn default_size(
+    platform: &str,
+    gpu: Option<&str>,
+    class: Option<&str>,
+    resident: bool,
+) -> &'static str {
+    if class == Some(CLASS_C) {
+        CLASS_C_SMALLEST_SIZE
+    } else if platform == WINDOWS || gpu.is_some() {
         WINDOWS_SMALLEST_SIZE
     } else if resident {
         RESIDENT_SIZE
@@ -266,8 +284,14 @@ pub(super) fn default_size(platform: &str, gpu: Option<&str>, resident: bool) ->
     }
 }
 
-/// The platform whose every host has at least 64 GiB of memory, and the only one with a GPU (D206
-/// G3, G4b).
+/// The class with 2 GiB of memory for each vCPU (lease-api.md, Class; D206 G4c).
+const CLASS_C: &str = "c";
+
+/// The smallest size a lease of class `c` takes: 32 vCPUs and 64 GiB (lease-api.md, Size; D206 G4c).
+const CLASS_C_SMALLEST_SIZE: &str = "2xl";
+
+/// The platform whose every host has at least 64 GiB of memory, and the only one with a GPU or a class
+/// (D206 G3, G4b, G4c).
 const WINDOWS: &str = "windows/amd64";
 
 /// The smallest size a lease takes on `windows/amd64`, with a GPU or without: 16 vCPUs and 64 GiB
@@ -340,6 +364,8 @@ fn record_of(
         // The same for the GPU asked, whether or not the lease can be met (docs/state.md, What a GPU
         // lease adds; D206 G2).
         gpu: req.gpu.clone(),
+        // The same for the class asked (docs/state.md, What a class lease adds; D206 G4c).
+        class: req.class.clone(),
         id: id.to_owned(),
         project: req.project.clone(),
         state: String::new(),
@@ -496,6 +522,7 @@ fn create_once(
                     size: &req.size,
                     ttl_seconds: req.ttl_seconds,
                     gpu: req.gpu.as_deref(),
+                    class: req.class.as_deref(),
                 },
             )
             .map_err(|f| driver_failure(Sub::Create, &f))?,

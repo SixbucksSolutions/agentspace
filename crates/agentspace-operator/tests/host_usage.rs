@@ -144,13 +144,16 @@ fn an_instance_type_of_the_form_and_a_latest_family_passes_the_checks() {
         );
     }
     // linux/amd64 takes AMD's 8th generation (D138, O2), and windows/amd64 agentspace's own types
-    // there (D206 G4b).
+    // there, class c's among them (D206 G4b, G4c).
     for (platform, types) in [
         (
             "linux/amd64",
             &["c8a.large", "m8a.4xlarge", "r8a.metal"][..],
         ),
-        ("windows/amd64", &["m8a.4xlarge", "m8a.8xlarge"]),
+        (
+            "windows/amd64",
+            &["m8a.4xlarge", "m8a.8xlarge", "c8a.8xlarge"],
+        ),
     ] {
         for &good in types {
             assert_failure(
@@ -283,7 +286,7 @@ fn a_gpu_type_of_the_table_passes_on_windows_amd64_alone() {
         "m8a.large",
         "m8a.xlarge",
         "m8a.2xlarge",
-        "c8a.8xlarge",
+        "c8a.4xlarge",
         "r8a.4xlarge",
     ] {
         assert_failure(&line("windows/amd64", bad), &not_a_windows_type(bad));

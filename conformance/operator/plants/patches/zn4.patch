@@ -1,16 +1,13 @@
 diff --git a/crates/agentspace-sync/src/zone.rs b/crates/agentspace-sync/src/zone.rs
-index 7a46e6e..7cec23a 100644
+index ee750ebe..c0a59067 100644
 --- a/crates/agentspace-sync/src/zone.rs
 +++ b/crates/agentspace-sync/src/zone.rs
-@@ -202,10 +202,7 @@ pub(crate) fn candidates<'s>(
-     if !whole.is_empty() {
-         return whole;
-     }
--    zones
--        .into_iter()
--        .filter(|(zone, _)| offers(offerings, zone, size_asked))
--        .collect()
-+    Vec::new()
- }
- 
- /// Z1: `candidates` in the order they are tried, those that hold the fewest of the `counted`
+@@ -206,7 +206,7 @@ pub(crate) fn candidates<'s>(
+         .copied()
+         .filter(|t| !class_types.contains(t))
+         .collect();
+-    for wanted in [ladder, &without_class, &[]] {
++    for wanted in [ladder, &without_class] {
+         let offering: Vec<(&str, &str)> = zones
+             .iter()
+             .copied()

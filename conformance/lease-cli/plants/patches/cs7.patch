@@ -1,0 +1,13 @@
+diff --git a/crates/agentspace-driver-ec2/src/reasons.rs b/crates/agentspace-driver-ec2/src/reasons.rs
+index 821d542..5d69de3 100644
+--- a/crates/agentspace-driver-ec2/src/reasons.rs
++++ b/crates/agentspace-driver-ec2/src/reasons.rs
+@@ -105,7 +105,7 @@ pub fn reasons(
+     let on = supported(platform);
+     let platform_unmet = match (gpu, class) {
+         (Some(gpu), _) => (platform != GPU_PLATFORM).then(|| no_gpu_on(platform, gpu)),
+-        (None, Some(class)) => (platform != CLASS_PLATFORM).then(|| no_class_on(platform, class)),
++        (None, Some(class)) => (false && platform != CLASS_PLATFORM).then(|| no_class_on(platform, class)),
+         (None, None) => on.is_none().then(|| unsupported_platform(platform)),
+     };
+     if let Some(message) = platform_unmet {

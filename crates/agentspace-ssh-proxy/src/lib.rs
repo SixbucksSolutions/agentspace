@@ -696,6 +696,7 @@ mod tests {
             plan_source: None,
             resident: false,
             gpu: None,
+            class: None,
             touched_at: None,
             id: "3a9c5e21-0000-4000-8000-000000000001".to_string(),
             project: "agentspace".to_string(),

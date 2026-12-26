@@ -492,3 +492,24 @@ fail two tests of `agentspace-driver-ec2`, and no other:
 
 **`ws3` and `ws6` fail untagged results too:** `ws3` every other `windows/amd64` create with no `--size`, and `ws6`
 Linux plan results of the plan files.
+
+## The v1.15 class plants
+
+**RFC 2119 keywords again.** E1.15-T02-S12 (#0574; D206 G4c) gives a lease the class `c` or `m`. Its lease CLI plants
+are `cs1` to `cs9`, each one edit to one file under `crates/`, in `patches`. A tagged result MUST fail under its
+plant. Their results are in [`test-class.ps1`](../test-class.ps1), [`test-help.ps1`](../test-help.ps1) and
+[`test-v3-compatible.ps1`](../test-v3-compatible.ps1).
+
+| Plant | File | The fault |
+|---|---|---|
+| cs1 (`cs1-class-c-meets-plain-2xl`) | `agentspace-driver-ec2/src/sizes.rs` | `meets_lease_on` judges a lease with no GPU by vCPUs alone, so `c8a.8xlarge` meets a plain or `m` lease at `2xl` |
+| cs2 (`cs2-default-size-ignores-class`) | `agentspace-cli/src/commands/create.rs` | `default_size` does not look at the class |
+| cs3 (`cs3-class-not-stored`) | `agentspace-cli/src/commands/create.rs` | `record_of` stores no class, so neither the record nor the lease document holds it |
+| cs4 (`cs4-class-null`) | `agentspace-state/src/lib.rs` | `base_members` writes `class` as `null` when none was asked |
+| cs5 (`cs5-memory-old-text`) | `agentspace-driver-ec2/src/host.rs` | A held host with too little memory gets the reason of a host at a smaller size |
+| cs6 (`cs6-gpu-pair-taken`) | `agentspace-cli/src/parse.rs` | `PAIRS` holds a second `(CLASS, "plan")` in place of `(CLASS, GPU)`, so `--class` with `--gpu` is taken, and the command then fails with `internal`, since the state file's schema refuses a record with both |
+| cs7 (`cs7-platform-rule-left-out`) | `agentspace-driver-ec2/src/reasons.rs` | A class on a platform but `windows/amd64` gives no `unsupported_platform` reason |
+| cs8 (`cs8-class-size-plain-text`) | `agentspace-driver-ec2/src/reasons.rs` | Class `c` at a size it has no type for gets `windows/amd64`'s plain size message |
+| cs9 (`cs9-help-no-class`) | `agentspace-cli/src/help.rs` | `create`'s help has no `--class` rows |
+
+**`cs4` fails untagged results too**, since a `class` of `null` is in every lease document it prints.

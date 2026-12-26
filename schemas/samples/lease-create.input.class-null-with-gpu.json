@@ -1,0 +1,6 @@
+{
+  "project": "xpired",
+  "platform": "windows/amd64",
+  "gpu": "l4",
+  "class": null
+}

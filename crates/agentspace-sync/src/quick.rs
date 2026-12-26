@@ -80,8 +80,8 @@ pub(crate) struct Inputs<'a> {
     pub(crate) now: i64,
 }
 
-/// Whether the EC2 driver's map holds `instance_type` for `platform`, a GPU type on `windows/amd64`
-/// included (D206 G4).
+/// Whether the EC2 driver's map holds `instance_type` for `platform`, a GPU type and a class's on
+/// `windows/amd64` included (D206 G4, G4c).
 fn is_mapped(platform: &str, instance_type: &str) -> bool {
     agentspace_driver_ec2::is_mapped_on(platform, instance_type)
 }
@@ -195,7 +195,13 @@ mod tests {
             })
         };
         let win = "windows/amd64";
-        for t in ["g6.4xlarge", "g6.8xlarge", "g6e.4xlarge", "g6e.8xlarge"] {
+        for t in [
+            "g6.4xlarge",
+            "g6.8xlarge",
+            "g6e.4xlarge",
+            "g6e.8xlarge",
+            "c8a.8xlarge",
+        ] {
             assert_eq!(on(win, t, Some(t)), Choice::Quick, "{t}");
             assert_eq!(on(win, t, None), Choice::Quick, "{t}");
             assert_eq!(on("linux/amd64", t, None), skipped(NOT_AT_SIZE), "{t}");

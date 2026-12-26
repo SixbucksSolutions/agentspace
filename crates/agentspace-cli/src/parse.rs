@@ -73,8 +73,8 @@ impl<'a> Arg<'a> {
 fn flags_of(sub: Sub) -> &'static [&'static str] {
     match sub {
         Sub::Create => &[
-            "project", "platform", "profile", "plan", "board", "epic", "turn", "size", GPU, "ttl",
-            SWITCH, WAIT,
+            "project", "platform", "profile", "plan", "board", "epic", "turn", "size", GPU, CLASS,
+            "ttl", SWITCH, WAIT,
         ],
         Sub::Get => &[WAIT],
         Sub::Release => &[],
@@ -93,6 +93,10 @@ pub const SWITCH: &str = "resident";
 /// `create`'s flag `--gpu`, from v1.15 (lease-api.md, Command lines; D206 G1): an ordinary flag with a
 /// value.
 const GPU: &str = "gpu";
+
+/// `create`'s flag `--class`, from v1.15 (lease-api.md, Command lines; D206 G4c): an ordinary flag with
+/// a value.
+const CLASS: &str = "class";
 
 /// The switch `--wait` of `create` and `get`, from v1.05 (lease-api.md, Command lines; D153 F2,
 /// D156 T5): a flag that takes no value, kept among the flags with an empty value, as `--resident`
@@ -183,10 +187,10 @@ fn unexpected_argument(arg: &Arg<'_>, sub: Sub) -> LeaseError {
 
 /// `create`'s pairs of flags that cannot be given together, each named in its message's order: the
 /// board-side flag, or `--plan`, first (lease-api.md, Command lines, "Which of create's pairs and
-/// partners is reported", rules 1 and 7; D75, D86), `--resident` first of its own five (D138
-/// R1, D139 E2; architect, 2026-12-05, for v1.2-T04, pins P2 and P3), and otherwise `--gpu` first of
-/// its own (D206 G1).
-const PAIRS: [(&str, &str); 13] = [
+/// partners is reported", rules 1 and 7; D75, D86), `--resident` first of its own six (D138
+/// R1, D139 E2; architect, 2026-12-05, for v1.2-T04, pins P2 and P3), then `--class` first of its own
+/// (D206 G4c), and otherwise `--gpu` first of its own (D206 G1).
+const PAIRS: [(&str, &str); 18] = [
     ("plan", "size"),
     ("board", "plan"),
     ("board", "size"),
@@ -197,9 +201,14 @@ const PAIRS: [(&str, &str); 13] = [
     (SWITCH, "epic"),
     (SWITCH, "size"),
     (SWITCH, GPU),
+    (SWITCH, CLASS),
     (GPU, "plan"),
     (GPU, "board"),
     (GPU, "epic"),
+    (CLASS, GPU),
+    (CLASS, "plan"),
+    (CLASS, "board"),
+    (CLASS, "epic"),
 ];
 
 /// The sizes a resident lease takes, normalized (D139 E2, amending D138 R1; pin P3).
@@ -264,10 +273,11 @@ fn pair_ended_by(name: &str, value: &OsString, earlier: &[(String, OsString)]) -
 }
 
 /// A pair's usage error, with the `field` it carries before the whole line is read: `plan` for
-/// `--plan` with `--size`, `resident` for each pair of `--resident`'s (pins P2 and P3), `gpu` for each
-/// other pair of `--gpu`'s (D206 G1), and otherwise the pair's board-side flag. A pair whose first
-/// name is `--epic` names `board` instead once `--board` is found anywhere on the line (rule 5), which
-/// [`parse`] settles at the end; `--gpu` with `--epic` names `gpu` whatever else is on the line.
+/// `--plan` with `--size`, `resident` for each pair of `--resident`'s (pins P2 and P3), `class` for each
+/// other pair of `--class`'s (D206 G4c), `gpu` for each other pair of `--gpu`'s (D206 G1), and otherwise
+/// the pair's board-side flag. A pair whose first name is `--epic` names `board` instead once `--board`
+/// is found anywhere on the line (rule 5), which [`parse`] settles at the end; `--gpu` or `--class` with
+/// `--epic` names `gpu` or `class` whatever else is on the line.
 fn pair_error(pair: &Pair) -> LeaseError {
     let (a, b) = pair.names;
     let message = match (a, b) {
@@ -278,6 +288,11 @@ fn pair_error(pair: &Pair) -> LeaseError {
         (SWITCH, GPU) => "Options --resident and --gpu cannot be given together; a resident lease \
                           has no GPU. Run 'agentspace lease create --help'."
             .to_owned(),
+        (SWITCH, CLASS) => {
+            "Options --resident and --class cannot be given together; a resident lease has no \
+             class. Run 'agentspace lease create --help'."
+                .to_owned()
+        }
         (SWITCH, _) => format!(
             "Options --resident and --{b} cannot be given together; a resident lease has no plan. \
              Run 'agentspace lease create --help'."
@@ -288,6 +303,16 @@ fn pair_error(pair: &Pair) -> LeaseError {
         (GPU, _) => format!(
             "Options --gpu and --{b} cannot be given together; the epic's plan asks for no GPU. \
              Run 'agentspace lease create --help'."
+        ),
+        (CLASS, GPU) => "Options --class and --gpu cannot be given together; a GPU lease has no \
+                         class. Run 'agentspace lease create --help'."
+            .to_owned(),
+        (CLASS, "plan") => "Options --class and --plan cannot be given together; a plan asks for \
+                            no class. Run 'agentspace lease create --help'."
+            .to_owned(),
+        (CLASS, _) => format!(
+            "Options --class and --{b} cannot be given together; the epic's plan asks for no \
+             class. Run 'agentspace lease create --help'."
         ),
         ("plan", _) => "Options --plan and --size cannot be given together; the plan picks the \
                         size. Run 'agentspace lease create --help'."
@@ -1401,6 +1426,218 @@ mod tests {
         // A pair comes before a missing --project, as every usage error of the line does.
         let e = usage_of(&["lease", "create", "--gpu", "l4", "--plan", "p"]);
         assert_eq!(message_and_field(&e), (GPU_PLAN, Some("gpu")));
+    }
+
+    // `--class` (D206 G4c).
+
+    const CLASS_GPU: &str = "Options --class and --gpu cannot be given together; a GPU lease has \
+                             no class. Run 'agentspace lease create --help'.";
+    const CLASS_PLAN: &str = "Options --class and --plan cannot be given together; a plan asks \
+                              for no class. Run 'agentspace lease create --help'.";
+    const CLASS_BOARD: &str = "Options --class and --board cannot be given together; the epic's \
+                               plan asks for no class. Run 'agentspace lease create --help'.";
+    const CLASS_EPIC: &str = "Options --class and --epic cannot be given together; the epic's \
+                              plan asks for no class. Run 'agentspace lease create --help'.";
+    const RES_CLASS: &str = "Options --resident and --class cannot be given together; a resident \
+                             lease has no class. Run 'agentspace lease create --help'.";
+
+    /// `--class` is a flag with a value, in either form and any case, kept as given; it goes with
+    /// `--size`, `--platform`, `--profile`, `--ttl` and `--wait`.
+    #[test]
+    fn class_is_a_flag_with_a_value_kept_as_given() {
+        for (rest, value) in [
+            (&["--class", "c"][..], "c"),
+            (&["--CLASS=M"][..], "M"),
+            (&["--Class", " c "][..], " c "),
+            // The value is checked later, so any is kept.
+            (&["--class", "-x"][..], "-x"),
+            (&["--class=--gpu"][..], "--gpu"),
+            (
+                &[
+                    "--size",
+                    "2xl",
+                    "--platform",
+                    "windows/amd64",
+                    "--class",
+                    "c",
+                    "--profile",
+                    "agent-windows",
+                    "--ttl",
+                    "8h",
+                    "--wait",
+                ][..],
+                "c",
+            ),
+        ] {
+            let c = command_of_line(&create(rest));
+            assert!(
+                c.flags
+                    .contains(&("class".to_owned(), OsString::from(value))),
+                "{rest:?}: {:?}",
+                c.flags
+            );
+        }
+    }
+
+    /// No value, an empty value and given twice are the ordinary usage errors, on `class`.
+    #[test]
+    fn class_with_no_value_an_empty_one_or_given_twice_is_usage_for_class() {
+        const NEEDS: &str = "Option --class needs a value. Run 'agentspace lease create --help'.";
+        const EMPTY: &str =
+            "Option --class has an empty value. Run 'agentspace lease create --help'.";
+        const TWICE: &str = "Option --class is given twice. Give it once.";
+        for (rest, message) in [
+            (&["--class"][..], NEEDS),
+            (&["--class", "--size", "2xl"][..], NEEDS),
+            (&["--class", ""][..], EMPTY),
+            (&["--CLASS="][..], EMPTY),
+            (&["--class", "c", "--class", "c"][..], TWICE),
+            (&["--class", "c", "--CLASS=m"][..], TWICE),
+            // A later one with no value, beside a flag it cannot go with, is reported as that.
+            (&["--gpu", "l4", "--class"][..], NEEDS),
+        ] {
+            let e = usage_of_line(&create(rest));
+            assert_eq!(e.code, ErrorCode::Usage, "{rest:?}");
+            assert_eq!(message_and_field(&e), (message, Some("class")), "{rest:?}");
+        }
+    }
+
+    /// `--class` is `create`'s alone: an unknown option on every other subcommand, with no `field`.
+    #[test]
+    fn class_is_an_unknown_option_on_every_other_subcommand_and_help_wins() {
+        for (line, sub) in [
+            (&["lease", "get", "x", "--class", "c"][..], "lease get"),
+            (&["lease", "renew", "x", "--class", "c"][..], "lease renew"),
+            (&["lease", "touch", "x", "--class", "c"][..], "lease touch"),
+            (
+                &["lease", "release", "x", "--class", "c"][..],
+                "lease release",
+            ),
+            (&["lease", "list", "--class", "c"][..], "lease list"),
+            (
+                &["project", "create", "x", "--class", "c"][..],
+                "project create",
+            ),
+        ] {
+            let e = usage_of(line);
+            assert_eq!(
+                message_and_field(&e),
+                (
+                    format!(
+                        "Unknown option '--class' for agentspace {sub}. Run 'agentspace {sub} \
+                         --help'."
+                    )
+                    .as_str(),
+                    None
+                ),
+                "{line:?}"
+            );
+        }
+        assert_eq!(
+            run(&["lease", "create", "--class", "-h"]),
+            Parsed::Help(help::CREATE, Some(Sub::Create))
+        );
+        assert_eq!(
+            run(&["lease", "create", "--class", "c", "--gpu", "l4", "--help"]),
+            Parsed::Help(help::CREATE, Some(Sub::Create))
+        );
+    }
+
+    /// `--class` with `--gpu`, `--plan`, `--board` or `--epic`, in either order and any case, is usage
+    /// on `class`, its message naming `--class` first.
+    #[test]
+    fn class_with_gpu_plan_board_or_epic_is_usage_for_class_in_either_order() {
+        let cases: [(&[&str], &str); 8] = [
+            (&["--class", "c", "--gpu", "l4"], CLASS_GPU),
+            (&["--GPU=l40s", "--Class", "m"], CLASS_GPU),
+            (&["--class", "c", "--plan", "p"], CLASS_PLAN),
+            (&["--Plan=p", "--CLASS", "c"], CLASS_PLAN),
+            (&["--class", "c", "--board", B], CLASS_BOARD),
+            (&["--board", B, "--class", "c"], CLASS_BOARD),
+            (&["--class=c", "--epic", "7"], CLASS_EPIC),
+            (&["--epic", "7", "--class", "c"], CLASS_EPIC),
+        ];
+        for (rest, message) in cases {
+            let e = usage_of_line(&create(rest));
+            assert_eq!(e.code, ErrorCode::Usage, "{rest:?}");
+            assert_eq!(message_and_field(&e), (message, Some("class")), "{rest:?}");
+        }
+    }
+
+    /// `--class` with `--epic` keeps `class` wherever `--board` stands on the line, as `--gpu`'s pair
+    /// keeps `gpu`.
+    #[test]
+    fn class_with_epic_names_class_though_board_is_on_the_line() {
+        for (rest, message) in [
+            (
+                &["--class", "c", "--epic", "7", "--board", B][..],
+                CLASS_EPIC,
+            ),
+            (
+                &["--epic", "7", "--class", "c", "--board", B][..],
+                CLASS_EPIC,
+            ),
+            (&["--epic", "7", "--class", "c", "--board"][..], CLASS_EPIC),
+            (
+                &["--board", B, "--epic", "7", "--class", "c"][..],
+                CLASS_BOARD,
+            ),
+            (
+                &["--class", "c", "--board", B, "--epic", "7"][..],
+                CLASS_BOARD,
+            ),
+        ] {
+            let e = usage_of_line(&create(rest));
+            assert_eq!(message_and_field(&e), (message, Some("class")), "{rest:?}");
+        }
+        let e = usage_of_line(&create(&[
+            "--epic", "7", "--size", "2xl", "--class", "c", "--board", B,
+        ]));
+        assert_eq!(message_and_field(&e), (EPIC_SIZE, Some("board")));
+    }
+
+    /// `--resident` with `--class`, in either order, is usage on `resident`, its message naming
+    /// `--resident` first, whatever the class's value.
+    #[test]
+    fn resident_with_class_is_usage_for_resident_in_either_order() {
+        for rest in [
+            &["--resident", "--class", "c"][..],
+            &["--CLASS=m", "--RESIDENT"][..],
+            &["--resident", "--size", "m", "--class", "r"][..],
+        ] {
+            let e = usage_of_line(&create(rest));
+            assert_eq!(e.code, ErrorCode::Usage, "{rest:?}");
+            assert_eq!(
+                message_and_field(&e),
+                (RES_CLASS, Some("resident")),
+                "{rest:?}"
+            );
+        }
+    }
+
+    /// A pair of `--class`'s stands where its later flag does, in line order, and two pairs that end at
+    /// one flag report the one whose earlier flag stands first (rules 1 and 3).
+    #[test]
+    fn a_pair_of_classes_is_placed_as_the_other_pairs_are() {
+        let e = usage_of_line(&create(&["--bogus", "--class", "c", "--gpu", "l4"]));
+        assert!(e.message.starts_with("Unknown option '--bogus'"), "{e:?}");
+        let e = usage_of_line(&create(&["--class", "c", "--gpu", "l4", "--bogus"]));
+        assert_eq!(message_and_field(&e), (CLASS_GPU, Some("class")));
+        // Three flags of which any two are a pair: the pair whose later flag stands first.
+        let e = usage_of_line(&create(&["--gpu", "l4", "--plan", "p", "--class", "c"]));
+        assert_eq!(message_and_field(&e), (GPU_PLAN, Some("gpu")));
+        let e = usage_of_line(&create(&["--gpu", "l4", "--class", "c", "--plan", "p"]));
+        assert_eq!(message_and_field(&e), (CLASS_GPU, Some("class")));
+        let e = usage_of_line(&create(&["--resident", "--class", "c", "--gpu", "l4"]));
+        assert_eq!(message_and_field(&e), (RES_CLASS, Some("resident")));
+        // Two pairs that end at one flag.
+        let e = usage_of_line(&create(&["--class", "c", "--size", "2xl", "--plan", "p"]));
+        assert_eq!(message_and_field(&e), (CLASS_PLAN, Some("class")));
+        let e = usage_of_line(&create(&["--size", "2xl", "--class", "c", "--plan", "p"]));
+        assert_eq!(message_and_field(&e), (TOGETHER, Some("plan")));
+        // A pair comes before a missing --project, as every usage error of the line does.
+        let e = usage_of(&["lease", "create", "--class", "c", "--gpu", "l4"]);
+        assert_eq!(message_and_field(&e), (CLASS_GPU, Some("class")));
     }
 
     /// `--size 2xl` in any case and with spaces around it is kept as given, and normalizes to

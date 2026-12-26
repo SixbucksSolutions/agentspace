@@ -218,6 +218,7 @@ mod tests {
             plan_source: None,
             resident: false,
             gpu: None,
+            class: None,
             touched_at: None,
             id: id.to_string(),
             project: project.to_string(),

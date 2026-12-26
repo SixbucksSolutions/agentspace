@@ -51,8 +51,8 @@ Exit codes:
 
 pub const CREATE: &str = r##"Usage: agentspace lease create --project <name> [--platform <os/arch>] [--profile <name>]
                                [--size <size> | --plan <file> | --board <id> --epic <ticket>]
-                               [--gpu <model>] [--turn <name>] [--ttl <duration>]
-                               [--resident] [--wait]
+                               [--gpu <model> | --class <class>] [--turn <name>]
+                               [--ttl <duration>] [--resident] [--wait]
 
 Requests a lease for one agent of a project, and prints it as JSON.
 Check the lease's state before connecting: ready, pending or unsatisfiable.
@@ -66,12 +66,16 @@ Options:
                         and x86_64 for amd64.
   --profile <name>      Default agent-linux, or agent-windows on windows/amd64.
                         Accepts name or name@version.
-  --size <size>         Default m, or xl on windows/amd64 or with --gpu. One of xs, s,
-                        m, l, xl or 2xl: at least 2, 2, 4, 8, 16 or 32 vCPUs and 4, 8,
-                        16, 32, 64 or 128 GiB. windows/amd64 takes xl and 2xl alone.
+  --size <size>         Default m, or xl on windows/amd64 or with --gpu, or 2xl with
+                        --class c. One of xs, s, m, l, xl or 2xl: at least 2, 2, 4, 8,
+                        16 or 32 vCPUs and 4, 8, 16, 32, 64 or 128 GiB, or 64 GiB at
+                        2xl with --class c. windows/amd64 takes xl and 2xl alone.
   --gpu <model>         A GPU for the lease: l4 or l40s. Needs --platform windows/amd64
                         and size xl or 2xl. Not with --plan, --board, --epic or
                         --resident.
+  --class <class>       How much memory each vCPU has: m, the default, has 4 GiB, and c
+                        has 2 GiB. Needs --platform windows/amd64, and c needs size 2xl.
+                        Not with --gpu, --plan, --board, --epic or --resident.
   --plan <file>         Size the lease for a plan: a JSON file of turns, stories and
                         subagents. Picks the smallest size that holds its busiest turn,
                         and at least m from 3 agents, or xl on windows/amd64. Not with
@@ -98,6 +102,7 @@ In v3 only these can be met: linux/arm64 and linux/amd64 with agent-linux, at
 the sizes xs, s, m, l, xl and 2xl, and windows/amd64 with agent-windows, at xl
 and 2xl, since every Windows host has at least 64 GiB of memory.
 A GPU, l4 or l40s, is met on windows/amd64 alone, at xl and 2xl.
+A class, c or m, is met on windows/amd64 alone: c at 2xl, and m at xl and 2xl.
 Any other well-formed value gives an unsatisfiable lease, never a substitute.
 So does a plan whose busiest turn, or the turn --turn names, no size holds.
 "##;
