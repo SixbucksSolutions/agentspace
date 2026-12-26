@@ -11022,6 +11022,8 @@ about 58 GB on Terry's laptop for Unreal, the compilers and one built copy, and 
   - **W3b,** the platform a host reports MUST be the lease's, and otherwise the host is left, with a reason of its own. A platform the keeper does not know is left, and named so.
   - **W3c,** an ssh that exits 0 with no `read-ok` leaves the host, which becomes a conformance case (I9). I4 is dropped: it was about a warning that D156 T10 took away.
 - **W4:** a `touch` and a `renew` of a ready Windows lease reach the host, and stamp its proof (D171 G4).
+  - **W4a, on a Windows host the one connection runs the host's own stamp program,** `agentspace-touch.ps1` under PowerShell 7, and not `true` (architect, 2026-12-26, for #0555, on dev lead 2's reading). A Windows host has no `sshrc`, so a connection alone stamps nothing there. A stamp that fails is the usual warning, and
+    the 90 seconds, the exit code and the document stay as they are. **Whether 90 seconds is enough to start a stopped Windows host is not known** until the live check times it.
 - **W5 (#0272):** `sync` names what it copies, and a failed Windows step's error reads as text.
   - **W5a, both encoded remote forms carry `-OutputFormat Text`, and each script turns progress off in its first statement** (architect, 2026-12-26, for #0556, on dev lead 3's reading). Without it a PowerShell writes its errors and progress as CLIXML, and a PowerShell 7 that reads them takes every later line for XML,
     so one early progress record hid all the errors after it. That was shown with PowerShell 7.7.1 on Linux. **Windows PowerShell 5.1 is measured on a host before it is relied on.** The push's command keeps at least 40 characters free.
