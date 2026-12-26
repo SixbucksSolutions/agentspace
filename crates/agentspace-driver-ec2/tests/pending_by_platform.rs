@@ -209,6 +209,24 @@ fn a_placed_class_lease_keeps_the_class_it_asked_for() {
 }
 
 #[test]
+fn a_placed_lease_keeps_its_label() {
+    // state.md, What a label adds: a run keeps `label` exactly as it read it, and adds none to a record
+    // without it (D210 Y9).
+    let fx = world();
+    let ticket = L::pending(A, PROJECT).label("#0553");
+    let keyword = L::pending(C, PROJECT).label("Security_Test");
+    let plain = L::pending(B, PROJECT);
+    fx.write_leases(&[ticket.clone(), keyword.clone(), plain.clone()]);
+    assert_eq!(call(&fx, ARM), (3, Vec::new()));
+    assert_eq!(fx.lease_value(A)["label"], "#0553");
+    assert_eq!(fx.lease_value(C)["label"], "Security_Test");
+    assert!(fx.lease_value(B).get("label").is_none());
+    for lease in [&ticket, &keyword, &plain] {
+        assert_placed(&fx, lease);
+    }
+}
+
+#[test]
 fn place_pending_with_no_platform_means_linux_arm64() {
     // driver.md: a call that names no platform is the `linux/arm64` host's, and keeps its
     // signature (D101).

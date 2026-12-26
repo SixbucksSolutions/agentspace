@@ -1,0 +1,13 @@
+diff --git a/crates/agentspace-driver-ec2/src/console_name.rs b/crates/agentspace-driver-ec2/src/console_name.rs
+index 4206ebf..a63597a 100644
+--- a/crates/agentspace-driver-ec2/src/console_name.rs
++++ b/crates/agentspace-driver-ec2/src/console_name.rs
+@@ -134,7 +134,7 @@ pub fn last_part(host: &Named<'_>) -> Option<String> {
+ fn label_in<'a>(leases: &'a [Record], key: &HostKey, now: i64) -> Option<&'a str> {
+     leases
+         .iter()
+-        .filter(|l| l.project == key.project && l.platform == key.platform && is_ec2_lease(l))
++        .filter(|l| l.platform == key.platform && is_ec2_lease(l))
+         .filter(|l| l.state == "ready" && is_live(l, now))
+         .filter_map(|l| Some((parse_time(&l.created_at), l.label.as_deref()?)))
+         .max_by_key(|(created_at, _)| *created_at)

@@ -1,0 +1,20 @@
+diff --git a/crates/agentspace-driver-ec2/src/console_name.rs b/crates/agentspace-driver-ec2/src/console_name.rs
+index 4206ebf..d8fe878 100644
+--- a/crates/agentspace-driver-ec2/src/console_name.rs
++++ b/crates/agentspace-driver-ec2/src/console_name.rs
+@@ -119,12 +119,11 @@ pub fn form(project: &str, platform: &str, last: &str) -> Option<String> {
+ /// has a label and the project list gives no number, and the host then keeps the name it has.
+ pub fn last_part(host: &Named<'_>) -> Option<String> {
+     let leases = agentspace_state::read(host.state_dir?).ok()?.leases;
+-    if let Some(label) = label_in(&leases, host.key, host.now) {
+-        return Some(label.to_owned());
+-    }
+     match number_in_list(host.home, &host.key.project, &host.key.platform) {
+         StableNumber::Listed(n) if n > 0 => Some(format!("host-{n:03}")),
+-        StableNumber::Listed(_) | StableNumber::NotListed | StableNumber::Unreadable => None,
++        StableNumber::Listed(_) | StableNumber::NotListed | StableNumber::Unreadable => {
++            label_in(&leases, host.key, host.now).map(str::to_owned)
++        }
+     }
+ }
+ 

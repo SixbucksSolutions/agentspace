@@ -326,15 +326,15 @@ fn help_prints_lf_line_endings_only() {
 }
 
 /// The parts of `create`'s help that changed in v0.12 (D93; pin P24), in v1.0 (D131: `xs`) and in
-/// v1.15 (D206 G1 and G4c: `--gpu` and `--class`), written out from the text pins, not read from the
-/// doc, so that a doc and a program that drifted together would still be caught. Each is its lines,
-/// joined with a line feed.
-const CREATE_HELP_PARTS: [&[&str]; 6] = [
+/// v1.15 (D206 G1 and G4c: `--gpu` and `--class`; D210 Y9: `--label`), written out from the text pins,
+/// not read from the doc, so that a doc and a program that drifted together would still be caught. Each
+/// is its lines, joined with a line feed.
+const CREATE_HELP_PARTS: [&[&str]; 7] = [
     &[
         "Usage: agentspace lease create --project <name> [--platform <os/arch>] [--profile <name>]",
         "                               [--size <size> | --plan <file> | --board <id> --epic <ticket>]",
         "                               [--gpu <model> | --class <class>] [--turn <name>]",
-        "                               [--ttl <duration>] [--resident] [--wait]",
+        "                               [--label <text>] [--ttl <duration>] [--resident] [--wait]",
         "",
         "Requests a lease for one agent of a project, and prints it as JSON.",
     ],
@@ -365,6 +365,14 @@ const CREATE_HELP_PARTS: [&[&str]; 6] = [
         "                        subagents. Picks the smallest size that holds its busiest turn,",
         "                        and at least m from 3 agents, or xl on windows/amd64. Not with",
         "                        --size.",
+    ],
+    &[
+        "                        Needs --plan or --epic.",
+        "  --label <text>        What the lease is for, which its host's name in the console shows:",
+        "                        a ticket, as in 0553, kept as #0553, or a keyword of up to 40",
+        "                        letters, digits, '.', '_' and '-' that starts with a letter, as in",
+        "                        security_test. Unquoted, a shell reads #0553 as a comment.",
+        "  --ttl <duration>      Default 8h, or with a plan, its turn's budget and half again.",
     ],
     &[
         "  --resident            A long-lived lease, such as an architect's between turns.",
@@ -420,6 +428,8 @@ fn create_help_holds_the_v0_12_v1_0_v1_13_and_v1_15_parts_byte_for_byte() {
         "at m, l, xl and 2xl.",
         // v1.15's before `--class` (D206 G4c).
         "[--gpu <model>]",
+        // And before `--label` (D210 Y9).
+        "  [--ttl <duration>] [--resident]",
         "or xl on windows/amd64 or with --gpu. One of xs, s,\n",
         // v1.13's to v1.15's before `4xl` (D206 G4d).
         "xl or 2xl",

@@ -74,7 +74,7 @@ fn flags_of(sub: Sub) -> &'static [&'static str] {
     match sub {
         Sub::Create => &[
             "project", "platform", "profile", "plan", "board", "epic", "turn", "size", GPU, CLASS,
-            "ttl", SWITCH, WAIT,
+            LABEL, "ttl", SWITCH, WAIT,
         ],
         Sub::Get => &[WAIT],
         Sub::Release => &[],
@@ -97,6 +97,10 @@ const GPU: &str = "gpu";
 /// `create`'s flag `--class`, from v1.15 (lease-api.md, Command lines; D206 G4c): an ordinary flag with
 /// a value.
 const CLASS: &str = "class";
+
+/// `create`'s flag `--label`, from v1.15 (lease-api.md, Command lines; D210 Y9): an ordinary flag with a
+/// value, which goes with every other flag of `create`, so it is in none of [`PAIRS`].
+const LABEL: &str = "label";
 
 /// The switch `--wait` of `create` and `get`, from v1.05 (lease-api.md, Command lines; D153 F2,
 /// D156 T5): a flag that takes no value, kept among the flags with an empty value, as `--resident`
@@ -1638,6 +1642,112 @@ mod tests {
         // A pair comes before a missing --project, as every usage error of the line does.
         let e = usage_of(&["lease", "create", "--class", "c", "--gpu", "l4"]);
         assert_eq!(message_and_field(&e), (CLASS_GPU, Some("class")));
+    }
+
+    // `--label` (D210 Y9).
+
+    /// `--label` is a flag with a value, in either form and any case, kept as given.
+    #[test]
+    fn label_is_a_flag_with_a_value_kept_as_given() {
+        for (rest, value) in [
+            (&["--label", "0553"][..], "0553"),
+            (&["--LABEL=#0553"][..], "#0553"),
+            (&["--Label", " Security_Test "][..], " Security_Test "),
+            // The value is checked later, so any is kept.
+            (&["--label", "-x"][..], "-x"),
+            (&["--label=--gpu"][..], "--gpu"),
+            (&["--label=a=b"][..], "a=b"),
+        ] {
+            let c = command_of_line(&create(rest));
+            assert!(
+                c.flags
+                    .contains(&("label".to_owned(), OsString::from(value))),
+                "{rest:?}: {:?}",
+                c.flags
+            );
+        }
+    }
+
+    /// `--label` goes with every other flag of `create`, before it or after it.
+    #[test]
+    fn label_goes_with_every_other_flag_of_create() {
+        for others in [
+            &["--resident"][..],
+            &["--resident", "--size", "m"][..],
+            &["--plan", "p", "--turn", "T01"][..],
+            &["--board", B, "--epic", "7", "--turn", "T01"][..],
+            &["--platform", "windows/amd64", "--size", "xl", "--gpu", "l4"][..],
+            &["--class", "c", "--profile", "agent-windows"][..],
+            &["--ttl", "8h", "--wait"][..],
+        ] {
+            let label = &["--label", "0553"][..];
+            for rest in [[label, others].concat(), [others, label].concat()] {
+                let c = command_of_line(&create(&rest));
+                assert_eq!(
+                    c.flags.iter().filter(|(name, _)| name == "label").count(),
+                    1,
+                    "{rest:?}"
+                );
+            }
+        }
+    }
+
+    /// No value, an empty value and given twice are the ordinary usage errors, on `label`.
+    #[test]
+    fn label_with_no_value_an_empty_one_or_given_twice_is_usage_for_label() {
+        const NEEDS: &str = "Option --label needs a value. Run 'agentspace lease create --help'.";
+        const EMPTY: &str =
+            "Option --label has an empty value. Run 'agentspace lease create --help'.";
+        const TWICE: &str = "Option --label is given twice. Give it once.";
+        for (rest, message) in [
+            (&["--label"][..], NEEDS),
+            (&["--label", "--size", "m"][..], NEEDS),
+            (&["--label", ""][..], EMPTY),
+            (&["--LABEL="][..], EMPTY),
+            (&["--label", "0553", "--label", "0553"][..], TWICE),
+            (&["--label", "0553", "--LABEL=architect"][..], TWICE),
+        ] {
+            let e = usage_of_line(&create(rest));
+            assert_eq!(e.code, ErrorCode::Usage, "{rest:?}");
+            assert_eq!(message_and_field(&e), (message, Some("label")), "{rest:?}");
+        }
+    }
+
+    /// `--label` is `create`'s alone: an unknown option on every other subcommand, with no `field`.
+    #[test]
+    fn label_is_an_unknown_option_on_every_other_subcommand_and_help_wins() {
+        for (line, sub) in [
+            (&["lease", "get", "x", "--label", "5"][..], "lease get"),
+            (&["lease", "renew", "x", "--label", "5"][..], "lease renew"),
+            (&["lease", "touch", "x", "--label", "5"][..], "lease touch"),
+            (
+                &["lease", "release", "x", "--label", "5"][..],
+                "lease release",
+            ),
+            (&["lease", "list", "--label", "5"][..], "lease list"),
+            (
+                &["project", "create", "x", "--label", "5"][..],
+                "project create",
+            ),
+        ] {
+            let e = usage_of(line);
+            assert_eq!(
+                message_and_field(&e),
+                (
+                    format!(
+                        "Unknown option '--label' for agentspace {sub}. Run 'agentspace {sub} \
+                         --help'."
+                    )
+                    .as_str(),
+                    None
+                ),
+                "{line:?}"
+            );
+        }
+        assert_eq!(
+            run(&["lease", "create", "--label", "-h"]),
+            Parsed::Help(help::CREATE, Some(Sub::Create))
+        );
     }
 
     /// `--size 2xl` and `--size 4xl` in any case and with spaces around them are kept as given, and

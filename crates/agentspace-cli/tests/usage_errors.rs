@@ -275,6 +275,12 @@ fn a_flag_that_another_subcommand_has_is_an_unknown_option() {
             None,
             &msg_unknown_option_sub("--class", "renew"),
         ),
+        // And so is `--label` (D210 Y9).
+        case(
+            &["lease", "renew", ID, "--label", "0553"],
+            None,
+            &msg_unknown_option_sub("--label", "renew"),
+        ),
         case(
             &["lease", "create", "--project", "x", "--state", "ready"],
             None,
@@ -421,6 +427,11 @@ fn a_flag_with_no_value_carries_the_flag_as_field() {
             &msg_needs_value("class", "create"),
         ),
         case(
+            &["lease", "create", "--project", "x", "--label"],
+            Some("label"),
+            &msg_needs_value("label", "create"),
+        ),
+        case(
             &["lease", "create", "--project", "x", "--size"],
             Some("size"),
             &msg_needs_value("size", "create"),
@@ -527,6 +538,11 @@ fn a_flag_with_an_empty_value_carries_the_flag_as_field() {
             &["lease", "create", "--project", "x", "--class="],
             Some("class"),
             &msg_empty_value("class", "create"),
+        ),
+        case(
+            &["lease", "create", "--project", "x", "--label="],
+            Some("label"),
+            &msg_empty_value("label", "create"),
         ),
         case(
             &["lease", "create", "--project", "x", "--size="],
@@ -669,6 +685,11 @@ fn a_flag_given_twice_carries_the_flag_as_field_whatever_case_each_is_in() {
             &["lease", "create", "--project=x", "--class=c", "--CLASS=m"],
             Some("class"),
             &msg_twice("class"),
+        ),
+        case(
+            &["lease", "create", "--project=x", "--label=5", "--LABEL=a"],
+            Some("label"),
+            &msg_twice("label"),
         ),
         case(
             &["lease", "renew", ID, "--ttl", "8h", "--ttl", "9h"],

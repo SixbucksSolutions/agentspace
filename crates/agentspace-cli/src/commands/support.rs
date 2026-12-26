@@ -537,6 +537,7 @@ pub fn name_host(world: &World<'_>, paths: &Paths, state_dir: &Path, lease: &Rec
     let host = Named {
         home: paths.home(),
         state_dir: Some(state_dir),
+        now: (world.now)(),
         key: &key,
     };
     if let Err(why) = name_within(&host, world.var, BOUND) {

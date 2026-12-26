@@ -1,8 +1,8 @@
 diff --git a/crates/agentspace-cli/src/commands/create.rs b/crates/agentspace-cli/src/commands/create.rs
-index bc71eae..99b4bd4 100644
+index 9a6284f..5466b4a 100644
 --- a/crates/agentspace-cli/src/commands/create.rs
 +++ b/crates/agentspace-cli/src/commands/create.rs
-@@ -186,15 +186,15 @@ fn request(
+@@ -190,9 +190,6 @@ fn request(
      let size = flag(cmd, "size")
          .map(|v| check_value(v, "size", agentspace_values::size))
          .transpose()?;
@@ -12,6 +12,7 @@ index bc71eae..99b4bd4 100644
      let class = flag(cmd, "class")
          .map(|v| check_value(v, "class", agentspace_values::class))
          .transpose()?;
+@@ -202,6 +199,9 @@ fn request(
      let ttl = flag(cmd, "ttl")
          .map(|v| check_value(v, "ttl", agentspace_values::ttl))
          .transpose()?;

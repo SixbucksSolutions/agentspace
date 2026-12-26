@@ -1,0 +1,5 @@
+{
+  "code": "invalid_value",
+  "message": "Label '#abc' is not a label. Give a ticket, 1 to 6 digits with or without '#', or a keyword of 1 to 40 letters, digits, '.', '_' and '-' that starts with a letter.",
+  "field": "label"
+}

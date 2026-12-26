@@ -155,6 +155,7 @@ does not wait MUST call `agentspace lease get <id>` until the state changes
 agentspace lease create --project <project> --wait
 agentspace lease create --project <project> --size <size> --wait
 agentspace lease create --project <project> --plan <file> --turn <turn> --wait
+agentspace lease create --project <project> --label <ticket or keyword> --wait
 ```
 
 - **`--project` is required.** The platform defaults to `linux/arm64`, and `--platform` names
@@ -173,6 +174,14 @@ agentspace lease create --project <project> --plan <file> --turn <turn> --wait
   memory is enough for its work ([lease-api.md, Class](lease-api.md#class)). `--plan <file>` sizes the lease for a plan's turn, which `--turn`
   names, and `--size` with `--plan` is a usage error
   ([lease-api.md, Size](lease-api.md#size) and [Plan](lease-api.md#plan)).
+- **An agent that asks for a lease SHOULD say what its host is for** (from v1.15, #0586; D210 Y9): the ticket, as in
+  `--label 0123`, when the lease is for one ticket, and otherwise one keyword, as in `--label security_test`. The host's
+  name in the EC2 console then ends in `#0123` or `security_test`, so a person there sees what the host is for.
+  - **The digits SHOULD be written alone.** A POSIX shell and PowerShell read an unquoted `#0123` as a comment, so the
+    flag is left with no value and the command fails. `0123` and `"#0123"`, in quotes, are the same label.
+  - **A ticket is 1 to 6 digits, and a keyword 1 to 40 letters, digits, `.`, `_` and `-` that starts with a letter**
+    ([lease-api.md, Label](lease-api.md#label)). `--label` goes with every other flag of `create`, and changes nothing
+    of the lease but its `label`.
 - **A lease's TTL is 8 hours by default**, or the turn's budget and half again with a plan, and
   `--ttl <duration>` sets another, from 1 minute to 24 hours ([lease-api.md, TTL](lease-api.md#ttl)).
   A TTL SHOULD cover the work the lease is for.
@@ -250,8 +259,9 @@ agentspace lease create --project <project> --plan <file> --turn <turn> --wait
   `C:\Windows\System32\OpenSSH\ssh.exe` ([README](../README.md#use-a-lease-from-a-project), step 3).
 
 - **The name an instance has in the EC2 console is not one to connect to** (from v1.15, #0585). It reads
-  `agentspace - project: <project> - Linux/arm64 - host-001`, with the same number as the stable alias, and is there for
-  a person who looks at the console. Two hosts MAY have the same one. A `create` that could not set it says so in one
+  `agentspace - project: <project> - Linux/arm64 - host-001`, with the same number as the stable alias, or ends in the
+  label of the newest `ready` lease there that has one, as in `#0553` (#0586), and is there for a person who looks at the
+  console. Two hosts MAY have the same one. A `create` that could not set it says so in one
   warning line on stderr, and its lease is `ready` all the same ([operator.md, The host's name in the EC2
   console](operator.md#the-hosts-name-in-the-ec2-console)).
 

@@ -1,13 +1,13 @@
 diff --git a/crates/agentspace-cli/src/commands/create.rs b/crates/agentspace-cli/src/commands/create.rs
-index bc71eae..b6612d6 100644
+index 9a6284f..3c7963a 100644
 --- a/crates/agentspace-cli/src/commands/create.rs
 +++ b/crates/agentspace-cli/src/commands/create.rs
-@@ -363,7 +363,7 @@ fn record_of(
+@@ -372,7 +372,7 @@ fn record_of(
          // lease adds; D206 G2).
          gpu: req.gpu.clone(),
          // The same for the class asked (docs/state.md, What a class lease adds; D206 G4c).
 -        class: req.class.clone(),
 +        class: None,
+         // The same for what the host is for (docs/state.md, What a label adds; D210 Y9).
+         label: req.label.clone(),
          id: id.to_owned(),
-         project: req.project.clone(),
-         state: String::new(),

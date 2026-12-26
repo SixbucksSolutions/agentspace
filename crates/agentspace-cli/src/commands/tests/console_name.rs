@@ -161,6 +161,40 @@ fn a_ready_create_names_its_host_by_one_call_and_says_nothing() {
     assert_eq!(aws.args(), CALL);
 }
 
+/// `CALL` with `last` in the number's place.
+fn call_for(last: &str) -> Vec<String> {
+    CALL.iter().map(|a| a.replace("host-001", last)).collect()
+}
+
+/// D210 Y9: a `ready` `create` names its host by its own label, a ticket or a keyword, which is in the
+/// record by the time the call is made. With none, an older lease's label that is still live names it.
+#[test]
+fn a_ready_create_names_its_host_by_the_label() {
+    for (label, before, last) in [
+        (Some("0553"), None, "#0553"),
+        (Some("Security_Test"), None, "Security_Test"),
+        (Some("0553"), Some("architect"), "#0553"),
+        (None, Some("architect"), "architect"),
+        (None, None, "host-001"),
+    ] {
+        let env = known();
+        if let Some(before) = before {
+            let mut older = record(ID_A, "ready", Some("ec2"));
+            older.label = Some(before.to_owned());
+            env.put(vec![older]);
+        }
+        let aws = AwsStandIn::works(&env.dir.path().join("aws"));
+        let env = with_aws(env, &aws);
+        let mut line = CREATE.to_vec();
+        line.extend(label.iter().flat_map(|l| ["--label", l]));
+        let ran = run(&env, &line, ec2(&env, &Log::default()));
+        assert_eq!(doc(&ran.out)["state"], "ready");
+        assert_eq!(stderr_of(&ran.out), "");
+        assert_eq!(aws.starts(), 1);
+        assert_eq!(aws.args(), call_for(last), "{label:?} {before:?}");
+    }
+}
+
 /// It is made once the lease is recorded, the stable alias is written and the lease state lock is let
 /// go: the call can take seconds, and another command MUST NOT wait on it.
 #[test]

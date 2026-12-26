@@ -816,12 +816,17 @@ Four things stop a host:
 
 RFC 2119 keywords; the capitals are load-bearing.
 
-**From v1.15 (#0585; D210) an instance in the EC2 console is named for its project, its system and its number**, as in
-`agentspace - project: swimcoach - Linux/arm64 - host-001`, and has the tag `agentspace` with the value `true`. The number
-is the one a session connects by, `host-001.<project>.project.agentspace`.
+**From v1.15 (#0585; #0586; D210) an instance in the EC2 console is named for its project, its system and what it is
+for**, as in `agentspace - project: swimcoach - Linux/arm64 - #0553`, and has the tag `agentspace` with the value `true`.
+
+- **What it is for is what a lease on it was given**, `agentspace lease create --label 0553` or `--label security_test`: a
+  ticket or a keyword ([lease-api.md, Label](docs/lease-api.md#label)). The newest `ready` lease with one names the host.
+- **With no such lease it is the host's number**, as in `agentspace - project: swimcoach - Linux/arm64 - host-001`, the one
+  a session connects by, `host-001.<project>.project.agentspace`.
 
 - **It is set after each deploy, and each time a lease becomes `ready`.** A host that has had neither since v1.15 was
-  installed shows the name its stack gave it, such as `agentspace-host-swimcoach`. A stopped host keeps its name.
+  installed shows the name its stack gave it, such as `agentspace-host-swimcoach`. A stopped host keeps its name, and a
+  released lease's label stays until the next of the two.
 - **It is for a person to read.** It is not a name to connect to, no program finds a host by it, and two hosts MAY have
   the same one.
 - **A name set by hand in the console stays until that host's next deploy or ready lease.** A throwaway host's `Name`

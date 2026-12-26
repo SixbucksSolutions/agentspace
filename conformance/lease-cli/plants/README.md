@@ -533,3 +533,31 @@ fail under its plant.
 | xs9 (`xs9-win-message-old`) | `agentspace-driver-ec2/src/reasons.rs` | `unsupported_size_on` names `windows/amd64`'s sizes as `xl` and `2xl` |
 | xs10 (`xs10-gpu-message-old`) | `agentspace-driver-ec2/src/reasons.rs` | `no_gpu_at` names a GPU lease's sizes as `xl` and `2xl` |
 | xs11 (`xs11-class-message-old`) | `agentspace-driver-ec2/src/reasons.rs` | `no_class_at` names class `c`'s sizes as `2xl` alone |
+
+## The v1.15 label plants
+
+**RFC 2119 keywords again.** E1.15-T02-S15 (#0586; D210 Y9) lets a lease say what its host is for, with `create --label`.
+Its lease CLI plants are `lb1` to `lb9`, each one edit to one file, in `patches`; `lb10` to `lb18`, of the name the label gives
+the host, are [the operator's](../../operator/plants/README.md#the-v115-label-plants). A tagged result MUST fail under its
+plant. The results are in [`test-label.ps1`](../test-label.ps1), and in the older files that
+[conformance.md](../../../docs/conformance.md), "v1.15-T02-S15's cases and plants", names.
+
+- **Every one fails a crate test on `linux/arm64`**, in the crates `agentspace-values`, `agentspace-state`,
+  `agentspace-driver-ec2`, `agentspace-sync` and `agentspace-cli`, and compiles for `x86_64-pc-windows-msvc`.
+- **Any plant that fails a test of `agentspace-cli` fails
+  `the_whole_suite_creates_nothing_in_a_home_that_does_not_exist` too**, which runs that crate's tests again under a moved
+  home. The table leaves it out.
+- **Each MUST be built in a target folder of its own.** `git archive` gives every file the commit's time, so in a shared
+  folder cargo takes an earlier plant's build of a crate as fresh, and its fault shows under the next plant.
+
+| Plant | Tag | File, under `crates/` | The fault | Tests that fail under it on `linux/arm64` |
+|---|---|---|---|---|
+| lb1 | `lb1-ticket-not-padded` | `agentspace-values/src/lib.rs` | A ticket of under four digits is not padded: `5` is kept as `#5`. The state file's schema refuses it, so `create` fails with `internal` | `a_pending_or_unsatisfiable_lease_has_the_label`, `create_prints_and_records_the_label_and_tells_no_driver` and 1 more |
+| lb2 | `lb2-zeros-kept` | The same | Leading zeros past four digits are kept: `000005` is `#000005`, which the schema refuses in the same way | `create_prints_and_records_the_label_and_tells_no_driver` and `a_label_that_is_a_ticket_is_a_hash_and_at_least_four_digits` |
+| lb3 | `lb3-keyword-lowercased` | The same | A keyword is kept in lowercase | `a_ready_create_names_its_host_by_the_label`, `create_prints_and_records_the_label_and_tells_no_driver` and 1 more |
+| lb4 | `lb4-digits-refused` | The same | A ticket with no `#` is refused | `a_ready_create_names_its_host_by_the_label`, `a_pending_or_unsatisfiable_lease_has_the_label` and 2 more |
+| lb5 | `lb5-hash-letters-taken` | The same | `#abc` is taken, as the keyword `abc` | `a_label_beside_any_other_flag_changes_nothing_else`, `another_label_is_invalid_value_with_nothing_asked_or_recorded` and 2 more |
+| lb6 | `lb6-not-in-document` | `agentspace-state/src/lib.rs` | `base_members` leaves `label` out, so no lease document and no list holds it | `a_label_beside_any_other_flag_changes_nothing_else`, `a_pending_or_unsatisfiable_lease_has_the_label` and 5 more |
+| lb7 | `lb7-not-in-record` | The same | `push_record` leaves `label` out, so the state file does not hold it | `a_held_lease_state_lock_is_not_waited_for`, `a_label_names_a_host_that_has_no_number` and 21 more |
+| lb8 | `lb8-renew-drops` | `agentspace-cli/src/commands/renew.rs` | `renew` drops the label from the record and the document | `renew_touch_and_release_keep_the_label` |
+| lb9 | `lb9-help-no-label` | `agentspace-cli/src/help.rs` | `create`'s help has no `--label` rows; its usage line keeps the flag | `every_level_prints_its_block_for_dash_h_and_dash_dash_help`, `create_help_holds_the_v0_12_v1_0_v1_13_and_v1_15_parts_byte_for_byte` and 5 more |

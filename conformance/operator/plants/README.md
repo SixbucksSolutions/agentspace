@@ -1,8 +1,8 @@
-# The plants of E1.15-T01-S07, E1.0-T04-S01, E1.08-T01-S01, E1.08-T02-S01, E1.08-T02-S02, E1.08-T02-S04, E1.10-T01-S04, E1.11-T01-S03, E1.13-T01-S03, E1.13-T01-S05, E1.13-T01-S08, E1.14-T01-S08, E1.14-T02-S01, E1.15-T01-S02, E1.15-T01-S03, E1.15-T02-S04, E1.15-T02-S05, E1.15-T02-S06, E1.15-T02-S08 and E1.15-T02-S14
+# The plants of E1.15-T01-S07, E1.0-T04-S01, E1.08-T01-S01, E1.08-T02-S01, E1.08-T02-S02, E1.08-T02-S04, E1.10-T01-S04, E1.11-T01-S03, E1.13-T01-S03, E1.13-T01-S05, E1.13-T01-S08, E1.14-T01-S08, E1.14-T02-S01, E1.15-T01-S02, E1.15-T01-S03, E1.15-T02-S04, E1.15-T02-S05, E1.15-T02-S06, E1.15-T02-S08, E1.15-T02-S14 and E1.15-T02-S15
 
 RFC 2119 keywords; the capitals are load-bearing.
 
-**Twenty stories' plants are here.** E1.15-T01-S07's, `gs1` to `gs20`, have their own section,
+**Twenty-one stories' plants are here.** E1.15-T01-S07's, `gs1` to `gs20`, have their own section,
 [The v1.15 GPU setup plants](#the-v115-gpu-setup-plants). E1.08-T01-S01's, `sl1` to `sl11`, have their own section,
 [The v1.08 start gate plants](#the-v108-start-gate-plants), and so have E1.08-T02-S01's, `st1` to
 `st16`, [The v1.08 start log plants](#the-v108-start-log-plants), E1.08-T02-S04's, `ul1` to
@@ -21,8 +21,9 @@ and E1.15-T02-S04's, `ws1` to `ws8`, [The v1.15 Windows step message plants](#th
 and E1.15-T02-S05's, `fw1` to `fw15`, [The v1.15 board ports plants](#the-v115-board-ports-plants),
 and E1.15-T02-S06's, `nc1` to `nc41`, [The v1.15 no capacity plants](#the-v115-no-capacity-plants),
 and E1.15-T02-S08's, `ts1` to `ts40`, [The v1.15 Tailscale plants](#the-v115-tailscale-plants),
-and E1.15-T02-S14's, `nt1` to `nt14`, [The v1.15 host name plants](#the-v115-host-name-plants).
-Everything else on this page is E1.0-T04-S01's, and its rules for a tag, a patch and a run bind all twenty.
+and E1.15-T02-S14's, `nt1` to `nt14`, [The v1.15 host name plants](#the-v115-host-name-plants),
+and E1.15-T02-S15's, `lb10` to `lb18`, [The v1.15 label plants](#the-v115-label-plants).
+Everything else on this page is E1.0-T04-S01's, and its rules for a tag, a patch and a run bind all twenty-one.
 
 These are the plants of #0306 (E1.0-T04-S01; D128, "the box ends") that #0308 (E1.0-T05-S01) kept: R1,
 R1b, R3, R6 and R7 for the rules that make swimcoach an ordinary project, and S1 to S9 for
@@ -1043,13 +1044,15 @@ faults are in one folder. Their tags are on the results of [`test-host-name-tags
   `the_whole_suite_creates_nothing_in_a_home_that_does_not_exist` too**, which runs that crate's tests again under a moved
   home. The table leaves it out.
 - **`nt11` ends the call after 120 seconds, not never**, so that a run of it ends.
+- **`nt4`, `nt6` and `nt8` were made again, with the same faults, for E1.15-T02-S15** (#0586), and their rows are of that
+  story's head. The other rows are of #0585's, and #0586's tests that compare a whole call MAY fail under those plants too.
 
 | Plant | Tag | File, under `crates/` | The fault | Tests that fail under it on `linux/arm64` |
 |---|---|---|---|---|
 | nt1 | `nt1-create-unnamed` | `agentspace-cli/src/commands/create.rs` | A `ready` `create` makes no call | `a_ready_create_names_its_host_by_one_call_and_says_nothing` and 4 more of the CLI's `console_name` |
 | nt2 | `nt2-run-unnamed` | `agentspace-sync/src/provision.rs` | A run whose placing step made a lease `ready` makes no call for it | `placing_names_the_host_only_when_a_lease_became_ready` |
 | nt3 | `nt3-deploy-unnamed` | `agentspace-sync/src/deploy.rs` and `provision.rs` | A deploy that succeeded, a person's or a run's, makes no call | `a_deploy_that_succeeded_names_its_host`, `a_runs_deploy_names_its_host_and_logs_nothing_of_it` and 11 more that count a deploy's calls |
-| nt4 | `nt4-always-first` | `agentspace-driver-ec2/src/console_name.rs` | The number is always 001 | `two_platforms_of_one_project_are_001_and_002_on_their_own_instances`, `a_third_platform_is_003_though_the_second_has_no_host` and 1 more |
+| nt4 | `nt4-always-first` | `agentspace-driver-ec2/src/console_name.rs` | The number is always 001 | `two_platforms_of_one_project_are_001_and_002_on_their_own_instances`, `a_third_platform_is_003_though_the_second_has_no_host` and 2 more |
 | nt5 | `nt5-arch-before-system` | The same | The architecture comes before the system | `the_name_has_the_project_first_then_the_system_and_the_architecture` and 8 more that compare a whole name |
 | nt6 | `nt6-unlisted-named` | The same | A host with no number is named `host-001` | `a_host_with_no_number_gets_the_other_tag_alone` and 8 more |
 | nt7 | `nt7-tag-missing` | The same | The call has no tag `agentspace` | `the_arguments_are_the_instance_and_one_for_each_tag` and 16 more |
@@ -1060,6 +1063,36 @@ faults are in one folder. Their tags are on the results of [`test-host-name-tags
 | nt12 | `nt12-pending-named` | `agentspace-cli/src/commands/create.rs` | A `create` that is not `ready` makes the call too | `a_create_that_is_not_ready_and_every_other_command_make_no_call` and 3 more |
 | nt13 | `nt13-region-default` | `agentspace-driver-ec2/src/console_name.rs` | The call goes to `us-east-2` whatever the host's record says | `the_call_is_made_in_the_hosts_own_region` and 5 more |
 | nt14 | `nt14-id-in-warning` | The same | The reason in the warning and in a run's log holds the instance ID | `the_operators_reasons_are_agentspaces_own_words` and 6 more |
+
+## The v1.15 label plants
+
+**RFC 2119 keywords again.** E1.15-T02-S15 (#0586; D210 Y9) names a host by the label of the newest live `ready` lease on it
+that has one. Its plants of that rule are `patches/lb10.patch` to `lb18.patch`; `lb1` to `lb9`, of the label itself, are
+[the lease CLI's](../../lease-cli/plants/README.md#the-v115-label-plants). Their tags are on the results of
+[`test-host-name-tags.ps1`](../test-host-name-tags.ps1) and of
+[the lease CLI's `test-label.ps1`](../../lease-cli/test-label.ps1).
+
+- **Each is one fault in one file**, `last_part` or `label_in`, and each patch is named for its number alone. All but `lb16`
+  are one edit; `lb16` moves the label's place to after the number's.
+- **Every one fails a crate test on `linux/arm64`**, in the crates `agentspace-values`, `agentspace-state`,
+  `agentspace-driver-ec2`, `agentspace-sync` and `agentspace-cli`, and compiles for `x86_64-pc-windows-msvc`.
+- **Any plant that fails a test of `agentspace-cli` fails
+  `the_whole_suite_creates_nothing_in_a_home_that_does_not_exist` too**, which runs that crate's tests again under a moved
+  home. The table leaves it out.
+- **Each MUST be built in a target folder of its own.** `git archive` gives every file the commit's time, so in a shared
+  folder cargo takes an earlier plant's build of a crate as fresh, and its fault shows under the next plant.
+
+| Plant | Tag | File, under `crates/` | The fault | Tests that fail under it on `linux/arm64` |
+|---|---|---|---|---|
+| lb10 | `lb10-oldest-label` | `agentspace-driver-ec2/src/console_name.rs` | The oldest live `ready` lease's label names the host | `a_ready_create_names_its_host_by_the_label`, `the_newest_ready_lease_with_a_label_names_the_host` and 1 more |
+| lb11 | `lb11-pending-label` | The same | A `pending` lease's label is used | `a_pending_leases_label_is_not_used` |
+| lb12 | `lb12-expired-label` | The same | An expired lease's label is used | `an_expired_leases_label_is_not_used` |
+| lb13 | `lb13-released-label` | The same | A released lease's label is used | `a_released_leases_label_is_not_used` |
+| lb14 | `lb14-other-platform-label` | The same | The label of a lease on another of the project's platforms is used | `another_platforms_label_is_not_used` |
+| lb15 | `lb15-other-project-label` | The same | The label of another project's lease on the platform is used | `another_projects_label_is_not_used` |
+| lb16 | `lb16-number-over-label` | The same | The number names the host though there is a label, which is used only for a host with no number | `a_held_lease_state_lock_is_not_waited_for`, `a_pending_leases_label_is_not_used` and 9 more |
+| lb17 | `lb17-number-though-unreadable` | The same | Leases that cannot be read, or are not valid, are taken as no lease, so the number is written | `leases_that_cannot_be_read_leave_the_name_and_set_the_other_tag_alone`, `a_run_names_the_host_by_the_label_of_the_lease_it_placed` and 1 more |
+| lb18 | `lb18-reads-under-the-lock` | The same | The leases are read under `leases.lock`, waited for up to 30 seconds | `a_held_lease_state_lock_is_not_waited_for`, `a_missing_lease_state_file_or_folder_is_no_lease` and 1 more |
 
 ## Retired by #0308
 

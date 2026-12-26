@@ -1,0 +1,14 @@
+diff --git a/crates/agentspace-state/src/lib.rs b/crates/agentspace-state/src/lib.rs
+index 16081d7..d8214cc 100644
+--- a/crates/agentspace-state/src/lib.rs
++++ b/crates/agentspace-state/src/lib.rs
+@@ -331,9 +331,6 @@ fn base_members(r: &Record) -> Map<String, Value> {
+     if let Some(c) = &r.class {
+         o.insert("class".into(), c.clone().into());
+     }
+-    if let Some(l) = &r.label {
+-        o.insert("label".into(), l.clone().into());
+-    }
+     o.insert("ttl_seconds".into(), r.ttl_seconds.into());
+     o.insert("created_at".into(), r.created_at.clone().into());
+     if let Some(t) = &r.expires_at {

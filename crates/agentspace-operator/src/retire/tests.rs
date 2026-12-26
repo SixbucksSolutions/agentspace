@@ -326,6 +326,7 @@ fn lease(
         resident: false,
         gpu: None,
         class: None,
+        label: None,
         touched_at: None,
         id: "00000000-0000-4000-8000-000000000001".into(),
         project: project.into(),

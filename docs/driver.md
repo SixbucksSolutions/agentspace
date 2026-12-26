@@ -380,6 +380,11 @@ the name of the driver the CLI resolved, since `driver`, optional on a record in
 required on every record that holds `sized_for` or `plan`
 ([state.md, What a plan lease adds](state.md#what-a-plan-lease-adds)).
 
+**The request carries no label** (from v1.15; D210 Y9, #0586): what `create --label` says of a lease's host changes nothing
+of how a lease is placed. A record's `label` is kept by [`place_pending`](#place_pending) as every other member is, and is
+read to name the host in the EC2 console alone, which is no driver operation ([operator.md, The host's name in the EC2
+console](operator.md#the-hosts-name-in-the-ec2-console)).
+
 **The request carries no state folder.** Where the lease's key and certificate go is
 [state.md](state.md#a-leases-credential)'s, and the CLI's own state folder
 ([lease-api.md](lease-api.md#environment)) is the CLI's alone. From v0.07 the driver's context
