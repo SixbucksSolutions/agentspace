@@ -11356,7 +11356,7 @@ RFC 2119 keywords; the capitals are load-bearing. **Terry, 2026-12-27: "Yes. Lay
 - **What stays Terry's:** the sign-in itself, in his browser, about every 90 days.
 
 **The proof (#0541):**
-- **C1, one script on the laptop makes every kind of AWS call agentspace makes**, by the route the programs use, on throwaway things alone, and leaves nothing behind.
+- **C1, one script on the laptop, in Python with its standard library alone** (Terry's preference, AGENTS.md), **makes every kind of AWS call agentspace makes**, by the route the programs use, on throwaway things alone, and leaves nothing behind.
 - **C2, each line gives the sign-in's age, read from AWS** by pin P7. An age that cannot be read is a failure.
 - **C3, it has a control:** a stack asked as the plain sign-in. **A run whose control is not refused MUST NOT be called proof that the role is what helped**, and says so. It still shows that each call works at that age.
 - **C4, the list of kinds is a file that a test compares with the source,** so a new kind of call cannot be left out.
