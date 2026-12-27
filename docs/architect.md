@@ -943,6 +943,20 @@ reads before it prints it").
    `git push origin --delete <branch>`, then move the card to Ready For Review, then tell the dev
    lead.
 
+### What v1.16 added to a review (2026-12-27)
+
+- **A story's own tests MUST be read as its product code is, first of all what they end, delete or write.** #0541's test ended other programs on
+  Terry's laptop by reused process IDs. The architect had read the script and not its test (AGENTS.md, "Terry's real files in a review").
+- **"Read" MUST mean every file of the diff.** Before saying it, the architect MUST check its reading against `git diff --stat`, file by file. #0609 was
+  called read with one small Windows script unread.
+- **A case added to a file that counts its own results or leases MUST raise that count in the same commit,** and a story that changes `test-board-plan.ps1` MUST have
+  its count checked by hand, since only Windows runs it. The same slip came twice that day (#0606, #0608).
+- **A Windows-only test MUST NOT hold more than one case that starts itself again in its own process.** Only the first of three ever ran (#0608).
+- **A result that is red on a test host MUST be run at `main` on the same host before it is accepted,** and its cause named. One such red test compared a folder that the
+  live host itself writes to (#0617).
+- **"Looked at", "read" and "passed" MUST NOT be sent in the same batch of calls as the look.** The answer comes back first.
+- **A wish of Terry's for one host or one turn MUST NOT be made a standing rule without his word.** D222 did, and disks' speed is billed while their host is stopped.
+
 ## The formatting gate and the plant verdict
 
 **Learned in v1.0-T02, 2026-11-30 (E1.0-T02-S04, #0285 and #0288).** RFC 2119 keywords; the capitals
