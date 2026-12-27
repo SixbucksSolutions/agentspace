@@ -11626,3 +11626,15 @@ RFC 2119 keywords; the capitals are load-bearing. **Terry, 2026-12-27:** "let's 
 - **W2, it is measured first,** on one host of each system at both speeds, since the reason for it is a memory and not a reading.
 - **W3, the names:** #0614 is v1.18, #0615 v1.19, #0337 v1.20 and #0338 v1.21. #0543 `blocks` #0620, which `blocks` #0614. **D224 to D226 name #0614 as v1.17 and #0615 as v1.18, and so does text of that day:** the card's number says which release is meant.
 - **W4, until its install v1.16 stands:** each project's boot disk is raised at its host's next full set-up, about $50 a month for a host while it exists.
+
+## D228: fast storage is a machine with local NVMe, and EBS is always at its cheapest
+
+RFC 2119 keywords; the capitals are load-bearing. **Terry, 2026-12-27:** "rather than fuckin with EBS params for fast storage, what do you think about going lateral", "adding leases for c/m/r instances with on-hypervisor NVMe", and "Makes the agentspace contract "EBS will always be as cheap as we can get it, request instances with onboard NVMe if you care about IO"". Asked whether it goes into v1.18, with EBS's speed settings dropped: "Yes, in v1.18".
+
+- **N1, it is part of #0614 (v1.18)**, whose description has the contract. No story MAY be made until Terry says so.
+- **N2, a data volume on EBS runs at AWS's lowest speed, and from v1.18 no lease can ask for more.** This replaces the IOPS and bandwidth of D224 T6, which a lease was to restate; free space stays as T6 has it. `--disk`'s `iops=` and `mbps=` (D217, D222) go at v1.18's install.
+- **N3, a lease MAY ask for a machine with its own NVMe disks.** On AWS's pages, read that evening: `c9gd`, `m9gd` and `r9gd` have 237 GB with 87,207 read and 43,604 write IOPS at 4 vCPUs, and 950 GB with 348,832 and 174,417 at 16. `c8id`, `m8id` and `r8id` are the Intel ones. AWS lists no AMD type of the 8th generation with them. `g6` and `g6e` have NVMe always, 600 GB at `4xlarge`, which agentspace does not use.
+- **N4, what is on it is erased at every stop,** and at a change of the machine's type; a reboot keeps it (AWS's page on an instance store's life). **So it is for what can be made again,** and repositories MUST stay on EBS.
+- **N5, no boot disk is on it.** AWS's page says that Windows cannot, and lists only old Linux types that can. A boot disk's speed stays #0620's to settle, by measurement.
+- **N6, why it is cheaper and faster.** A disk raised to 16,000 IOPS and 1,000 MiB/s costs about $100 a month more, a stopped host's too, by the rates in D224 T6. `c9gd.4xlarge` was listed at about $0.16 an hour over `c9g.4xlarge` in us-east-2 by a price site, not yet by AWS, and only while it runs. **A small machine could not use the fast volume anyway:** `c9g.xlarge` holds 187.5 MB/s to EBS, whatever the volume can do (read from AWS by the keeper).
+- **N7, not measured:** no build of ours has run on such a disk. A real build on NVMe, and on EBS at both speeds, is timed before v1.18's design is settled. Which types us-east-2 has, by zone, and AWS's own prices are asked of the keeper.

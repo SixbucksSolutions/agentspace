@@ -36,7 +36,7 @@ None is laid out, and none MAY be until Terry says so.
 | Release | Card | What |
 |---|---|---|
 | v1.17 | #0620 | Boot disks fast only where it matters (D227). v1.16 raises every host's boot disk at its next full set-up, about $50 a month for a Linux host, stopped or not. The timing of both systems at both speeds runs this evening on v116-0620 and v116-0620-arm; its numbers belong in the card. AWS's own advice for a boot disk is gp3's base speed on both |
-| v1.18 | #0614 | Storage as cheap as it can be while a host is stopped, and what a project asks for at each lease (D224 T6). #0619 is settled first: proof of life against expiration |
+| v1.18 | #0614 | Storage as cheap as it can be while a host is stopped, and what a project asks for at each lease (D224 T6). Fast storage is a machine with local NVMe, never faster EBS (D228). #0619 is settled first: proof of life against expiration |
 | v1.19 | #0615 | Several hosts a project, each named for why it exists (D225) |
 | v1.20, v1.21 | #0337, #0338 | As their cards say |
 | Loose | #0612, #0613, #0616 (P5), #0617, #0618 (P5) | Kills by a bare number; a missing schema; scripts to Python; Windows tests that cannot pass on a test host; saving an expired lease's disks. #0563 is still in Backlog and SHOULD be offered for v1.17 |
