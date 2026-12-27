@@ -159,14 +159,17 @@ fn a_board_lease_is_the_plan_lease_and_records_where_its_plan_came_from() {
     let calls = reader.calls.borrow().clone();
     assert_eq!(calls.len(), 1);
     assert_eq!((calls[0].1.as_str(), calls[0].2), (BOARD, 52));
-    // The busiest turn, T02: 6 agents, size m, and its budget's TTL, 45 minutes and half again.
+    // The busiest turn, T02: 6 agents, size m and 10 GiB (D217 M4), and its budget's TTL, 45 minutes and
+    // half again.
     assert_eq!(
         log_of(&log),
         vec![format!(
-            "place {ID_A} demo linux/arm64 agent-linux m 4080 proxy=None"
+            "place {ID_A} demo linux/arm64 agent-linux m 4080 proxy=None memory=10"
         )]
     );
     assert_eq!(d["size"], "m");
+    assert_eq!(d["memory_gib"], 10);
+    assert_eq!(env.records()[0].memory_gib, Some(10));
     assert_eq!(d["ttl_seconds"], 4080);
     assert_eq!(
         d["sized_for"],
@@ -267,11 +270,11 @@ fn a_lease_with_no_plan_records_neither_plan_nor_plan_source() {
 
 #[test]
 fn the_ttl_is_the_lease_turns_budget_and_half_again_or_the_default_without_one() {
-    for (turn, size, ttl) in [
-        (None, "m", 4080),
-        (Some("T01"), "m", 16200),
-        (Some("T02"), "m", 4080),
-        (Some("T03"), "s", 28800),
+    for (turn, size, ttl, memory) in [
+        (None, "m", 4080, 10),
+        (Some("T01"), "m", 16200, 16),
+        (Some("T02"), "m", 4080, 10),
+        (Some("T03"), "s", 28800, 6),
     ] {
         let env = Env::new();
         let log = Log::default();
@@ -287,7 +290,7 @@ fn the_ttl_is_the_lease_turns_budget_and_half_again_or_the_default_without_one()
         );
         assert_eq!(d["sized_for"]["turn"], turn.unwrap_or("T02"), "{turn:?}");
         assert!(
-            log_of(&log)[0].ends_with(&format!(" {size} {ttl} proxy=None")),
+            log_of(&log)[0].ends_with(&format!(" {size} {ttl} proxy=None memory={memory}")),
             "{turn:?}"
         );
     }

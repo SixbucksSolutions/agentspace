@@ -700,7 +700,8 @@ fn log_unplaced(log: &Log, unplaced: &[Unplaced]) {
 /// Step 4's refusal when its creating deploy found no zone for the host (D183 Z2; operator.md,
 /// provision, step 4): the EC2 driver's `refuse_unoffered_keyed` for the host `key`, `offered`
 /// being every type some zone of the region with a subnet offers, which answers `unsatisfiable`
-/// each `pending` lease of the key whose own type, its class's included, is not among them. It takes the
+/// each `pending` lease of the key whose own type, its class's or its memory's included, is not among
+/// them. It takes the
 /// lease state lock again, since step 4.4 released it before any call to AWS. Each lease it answered is logged
 /// `place refused lease=<id>`, and each it could not `place failed lease=<id> reason=<message>`, as
 /// step 9 logs them; a failure of the whole call is logged `place failed reason=<message>`. It

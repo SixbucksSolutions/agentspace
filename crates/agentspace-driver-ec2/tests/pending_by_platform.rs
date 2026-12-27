@@ -34,7 +34,7 @@ const R: &str = "ffffffff-6666-4666-8666-666666666666";
 
 /// The type that is `m` on `platform`: the host of that platform at its default size.
 fn type_m(platform: &str) -> &'static str {
-    if platform == ARM { "m9g.xlarge" } else { U_M }
+    if platform == ARM { DEFAULT_TYPE } else { C_M }
 }
 
 /// A home with a CA, a state folder that is not the default, and one `ready` host of the project
@@ -44,7 +44,7 @@ fn world() -> Fx {
     fx.state_elsewhere();
     fx.write_hosts(&[
         H::ready(PROJECT),
-        H::ready(PROJECT).on(AMD).typed(U_M),
+        H::ready(PROJECT).on(AMD).typed(C_M),
         H::ready(PROJECT).on(WIN).typed(U_XL),
     ]);
     fx
@@ -208,6 +208,46 @@ fn a_placed_class_lease_keeps_the_class_it_asked_for() {
     assert_placed(&fx, &plain);
 }
 
+/// D217 M2 (#0608): a run places a lease on a host with the memory it asks for, whose record keeps
+/// `memory_gib` exactly as it was read, and none is added to a record without it. One the host has too
+/// little for is answered by the same call, since the others then hold the host.
+#[test]
+fn a_placed_lease_keeps_the_memory_it_asked_for_and_one_with_too_little_is_not_placed() {
+    for (platform, instance_type, size, has, more) in [
+        (ARM, "m9g.xlarge", "m", 16, 17),
+        (AMD, "r8a.large", "s", 16, 16),
+        (WIN, "r8a.4xlarge", "xl", 128, 128),
+        (WIN, U_XL, "xl", 64, 65),
+    ] {
+        let fx = world();
+        fx.write_hosts(&[H::ready(PROJECT).on(platform).typed(instance_type)]);
+        let lease = |id| L::pending(id, PROJECT).on(platform).size(size);
+        let (asks, plain) = (lease(A).memory(has), lease(B));
+        let mut leases = vec![asks.clone(), plain.clone()];
+        if more > has {
+            leases.push(lease(C).memory(more));
+        }
+        fx.write_leases(&leases);
+        let refused: &[(&str, &str)] = if more > has { &[("refused", C)] } else { &[] };
+        assert_eq!(call(&fx, platform), (2, want(refused)), "{instance_type}");
+        assert_eq!(fx.lease_value(A)["memory_gib"], has, "{instance_type}");
+        assert!(fx.lease_value(B).get("memory_gib").is_none());
+        assert_placed(&fx, &asks);
+        assert_placed(&fx, &plain);
+        if more > has {
+            let got = fx.lease_value(C);
+            assert_eq!(got["state"], "unsatisfiable", "{instance_type}");
+            assert_eq!(
+                got["reasons"][0]["message"],
+                format!(
+                    "No capacity can be found for project '{PROJECT}' at size '{size}' with {more} GiB of memory: its host is serving other leases with less memory. Release them, or ask for less memory."
+                ),
+            );
+            assert!(!fx.has_files_of(PROJECT, C), "{instance_type}");
+        }
+    }
+}
+
 #[test]
 fn a_placed_lease_keeps_its_label() {
     // state.md, What a label adds: a run keeps `label` exactly as it read it, and adds none to a record
@@ -282,7 +322,7 @@ fn a_run_places_nothing_when_its_platforms_host_is_not_ready_whatever_the_other_
 
 #[test]
 fn a_host_meets_a_lease_by_its_own_platforms_column() {
-    // A linux/amd64 host at its `l`: leases of size s, m and l are placed, xl is not. A windows/amd64
+    // A linux/amd64 host with the vCPUs of `l`: leases of size s, m and l are placed, xl is not. A windows/amd64
     // host at its `xl`: leases of size xl are placed, and 2xl is not (D206 G4b).
     for (platform, host, met, unmet) in [
         (AMD, U_L, ["s", "m", "l"], "xl"),

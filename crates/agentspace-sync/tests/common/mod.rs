@@ -1105,7 +1105,7 @@ pub fn json_instance(state: &str) -> String {
 }
 
 /// The instance type the stand-in `aws`'s stacks hold unless a test says another: `m9g.xlarge`, the
-/// template's default (operator.md, deploy, step 4) and D65's `m`. A deploy reads it back from
+/// template's default (operator.md, deploy, step 4), which meets `m`. A deploy reads it back from
 /// `describe-stacks` and records it (operator.md, deploy, step 5; D67, D71).
 pub const STACK_TYPE: &str = "m9g.xlarge";
 

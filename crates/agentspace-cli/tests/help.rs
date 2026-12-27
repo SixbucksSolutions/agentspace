@@ -352,10 +352,11 @@ const CREATE_HELP_PARTS: [&[&str]; 7] = [
         "  --size <size>         Default m, or xl on windows/amd64 or with --gpu, or 2xl with",
         // The largest size on every platform is 4xl (D206 G4d).
         "                        --class c. One of xs, s, m, l, xl, 2xl or 4xl: at least 2, 2,",
-        "                        4, 8, 16, 32 or 64 vCPUs and 4, 8, 16, 32, 64, 128 or 256 GiB.",
-        // The Windows sizes' own minimums, and what a class adds (D206 G4f).
+        // A Linux size's own memory is a C type's (D217 M1).
+        "                        4, 8, 16, 32 or 64 vCPUs and 4, 4, 8, 16, 32, 64 or 128 GiB.",
+        // The Windows sizes' own minimums (D206 G4f), and what asks for more memory (D217 M2).
         "                        windows/amd64 takes xl, 2xl and 4xl alone, with at least 64, 64",
-        "                        or 128 GiB. A size is a minimum; a class asks for more memory.",
+        "                        or 128 GiB. A size is a minimum; --memory asks for more memory.",
         "  --gpu <model>         A GPU for the lease: l4 or l40s. Needs --platform windows/amd64",
         "                        and size xl, 2xl or 4xl. Not with --plan, --board, --epic or",
         "                        --resident.",
@@ -364,10 +365,13 @@ const CREATE_HELP_PARTS: [&[&str]; 7] = [
         "                        512. With none, the size's own minimum. Needs --platform",
         "                        windows/amd64, and c needs size 2xl or 4xl. Not with --gpu,",
         "                        --plan, --board, --epic or --resident.",
-        // What this build does not serve yet, which each row says (D218 G9).
+        // The most a size can have, and a plan's own (D217 M3, M4).
         "  --memory <GiB>        The memory the lease asks for, at the least: 1 to 65536, as in 64.",
-        "                        Not with --class. This build does not serve it yet, so the lease",
-        "                        is unsatisfiable.",
+        "                        With none, the size's own minimum. The most a size can have is",
+        "                        16 GiB at xs and s, then 32, 64, 128, 256 and 512, or half of",
+        "                        it with an l4. A plan asks for its own, and the larger counts.",
+        "                        Not with --class.",
+        // What this build does not serve yet, which the row says (D218 G9).
         "  --disk <name>:<GiB>[,iops=<n>][,mbps=<n>]",
         "                        A disk for the lease, as in agentspace-git-repo:128,iops=16000.",
         "                        Repeat it for up to 4 disks. The name is two words or more, with",
@@ -403,7 +407,7 @@ const CREATE_HELP_PARTS: [&[&str]; 7] = [
         "A GPU, l4 or l40s, is met on windows/amd64 alone, at xl, 2xl and 4xl.",
         "A class, c, m or r, is met on windows/amd64 alone: c at 2xl and 4xl, and m and",
         "r at xl, 2xl and 4xl.",
-        "No lease that asks for memory or a disk can be met by this build yet.",
+        "No lease that asks for a disk can be met by this build yet.",
         "Any other well-formed value gives an unsatisfiable lease, never a substitute.",
         "So does a plan whose busiest turn, or the turn --turn names, no size holds.",
     ],

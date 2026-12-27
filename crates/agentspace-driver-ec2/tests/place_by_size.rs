@@ -23,17 +23,17 @@ use std::time::{Duration, Instant};
 const PROJECT: &str = "agentspace";
 
 /// D65's four sizes, D131's xs, D193's 2xl and D206 G4d's 4xl, smallest first, and each one's `linux/arm64` type
-/// (driver.md, Sizes and instance types). A resize between classes, c9g to m9g, is a resize like
-/// any other.
+/// (driver.md, Sizes and instance types), `xs` and `s` one machine (D217 M1). A resize between classes, c9g
+/// to m9g, is a resize like any other.
 const SIZES: [&str; 7] = ["xs", "s", "m", "l", "xl", "2xl", "4xl"];
 const TYPES: [&str; 7] = [
     "c9g.large",
-    "m9g.large",
-    "m9g.xlarge",
-    "m9g.2xlarge",
-    "m9g.4xlarge",
-    "m9g.8xlarge",
-    "m9g.16xlarge",
+    "c9g.large",
+    "c9g.xlarge",
+    "c9g.2xlarge",
+    "c9g.4xlarge",
+    "c9g.8xlarge",
+    "c9g.16xlarge",
 ];
 
 /// A home with a CA and the operator program installed, and a fake start that looks at the home
@@ -251,7 +251,8 @@ fn every_row_of_d66s_table_by_the_hosts_type_the_size_asked_for_and_another_live
     // The host's type against the size asked for, with and without another live `ready` lease of
     // the project: exactly (ready when another holds it, otherwise pending and a run, from v1.05:
     // D153 F1, D156 T4), larger (ready when another holds it, otherwise pending and a run), smaller
-    // (no_capacity when another holds it, otherwise pending and a run).
+    // (no_capacity when another holds it, otherwise pending and a run). `xs` and `s` are one machine
+    // (D217 M1), so each is exactly the other's.
     let (fx, _) = world();
     let mut n = 0;
     for (ti, ty) in TYPES.iter().enumerate() {
@@ -266,7 +267,7 @@ fn every_row_of_d66s_table_by_the_hosts_type_the_size_asked_for_and_another_live
                 }
                 let run = attempt(&fx, n, PROJECT, size);
                 let why = format!("host {ty}, size {size}, another live ready lease {other}");
-                match (ti.cmp(&si), other) {
+                match (ti.max(1).cmp(&si.max(1)), other) {
                     (std::cmp::Ordering::Equal, true) => run.assert_ready(&fx, &why),
                     (std::cmp::Ordering::Greater, true) => run.assert_ready(&fx, &why),
                     (_, false) => run.assert_pending_started(&fx, &why, HostState::Ready),
@@ -721,7 +722,7 @@ fn with_no_registry_swimcoach_has_no_host_and_is_unknown_and_nothing_is_written(
 }
 
 #[test]
-fn a_swimcoach_record_at_m9g_xlarge_is_an_ordinary_host_that_meets_m_and_below() {
+fn a_swimcoach_record_at_the_default_type_is_an_ordinary_host_that_meets_m_and_below() {
     let (fx, _) = world_for("swimcoach");
     fx.write_hosts(&[H::ready("swimcoach")]);
 

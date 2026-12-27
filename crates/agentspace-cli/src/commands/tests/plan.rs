@@ -51,11 +51,12 @@ fn create_with_a_plan_places_the_size_picked_and_prints_and_records_sized_for() 
         &[ID_A],
     );
     let d = doc(&out);
-    // The driver is asked exactly as a `--size m` lease would ask it: 4 agents get m (D131).
+    // The driver is asked as a `--size m --memory 16` lease would ask it: 4 agents get m (D131), and the
+    // memory such a plan asks for by itself (D217 M4).
     assert_eq!(
         log_of(&log),
         vec![format!(
-            "place {ID_A} demo linux/arm64 agent-linux m 28800 proxy=None"
+            "place {ID_A} demo linux/arm64 agent-linux m 28800 proxy=None memory=16"
         )]
     );
     assert_eq!(d["size"], "m");
@@ -63,10 +64,10 @@ fn create_with_a_plan_places_the_size_picked_and_prints_and_records_sized_for() 
         d["sized_for"],
         json!({"plan": "v0.09", "turn": "T03", "agents": 4})
     );
-    // In lease-api.md's order, right after `size`, and the plan itself is in no output.
+    // In lease-api.md's order, right after `size`, then the memory, and the plan itself is in no output.
     let keys: Vec<&str> = d.as_object().unwrap().keys().map(String::as_str).collect();
     assert_eq!(
-        &keys[..7],
+        &keys[..8],
         [
             "id",
             "project",
@@ -74,7 +75,8 @@ fn create_with_a_plan_places_the_size_picked_and_prints_and_records_sized_for() 
             "platform",
             "profile",
             "size",
-            "sized_for"
+            "sized_for",
+            "memory_gib"
         ]
     );
     assert!(d.get("plan").is_none());
@@ -97,6 +99,7 @@ fn create_with_a_plan_places_the_size_picked_and_prints_and_records_sized_for() 
         r.plan,
         Some(serde_json::from_str::<Value>(PLAN_0203).unwrap())
     );
+    assert_eq!((r.memory_gib, &d["memory_gib"]), (Some(16), &json!(16)));
     assert_eq!(r.driver.as_deref(), Some("fake"));
 }
 
@@ -135,10 +138,18 @@ fn each_count_of_agents_gets_lease_apis_size() {
 }
 
 /// Every host on `windows/amd64` has at least 64 GiB of memory, so a plan there is `xl` whatever its
-/// agents, with `sized_for` as on any platform (D206 G4b).
+/// agents, with `sized_for` and the memory its agents need as on any platform (D206 G4b, D217 M4).
 #[test]
 fn a_plan_on_windows_amd64_is_xl_whatever_its_agents() {
-    for subagents in [1, 2, 11, 12, 27, 28, 31] {
+    for (subagents, memory) in [
+        (1, 6),
+        (2, 16),
+        (11, 16),
+        (12, 17),
+        (27, 32),
+        (28, 33),
+        (31, 36),
+    ] {
         let env = Env::new();
         put_plan(&env, "p.json", &wide_plan(subagents));
         let log = Log::default();
@@ -163,7 +174,7 @@ fn a_plan_on_windows_amd64_is_xl_whatever_its_agents() {
         assert_eq!(
             log_of(&log),
             [format!(
-                "place {ID_A} demo windows/amd64 agent-windows xl 28800 proxy=None"
+                "place {ID_A} demo windows/amd64 agent-windows xl 28800 proxy=None memory={memory}"
             )]
         );
     }

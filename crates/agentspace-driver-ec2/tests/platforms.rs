@@ -261,7 +261,7 @@ fn a_ready_host_serves_a_lease_on_its_platform_as_that_platforms_user() {
     // M1, D95: each platform's host, `ready` at the platform's default size, places a default lease `ready`
     // at once, with the platform's user as the certificate's principal, the returned user and the
     // alias's login user, and the host's own key name; it starts nothing and writes no registry.
-    let cases = [(ARM, "m9g.xlarge"), (AMD, U_M), (WIN, U_XL)];
+    let cases = [(ARM, DEFAULT_TYPE), (AMD, C_M), (WIN, U_XL)];
     for (platform, instance_type) in cases {
         let (fx, detach) = world();
         fx.write_project_entries(&[PE::approving(PROJECT, &[ARM, AMD, WIN])]);
@@ -616,7 +616,7 @@ fn two_records_of_one_project_and_platform_fail_a_supported_place_with_nothing_c
 
 #[test]
 fn records_of_one_project_on_two_platforms_are_valid_and_each_lease_is_placed_by_its_own() {
-    // M12: a record on linux/arm64 at m9g.xlarge and one on linux/amd64 at m8a.xlarge.
+    // M12: a record on linux/arm64 at c9g.xlarge and one on linux/amd64 at m8a.xlarge.
     let (fx, detach) = world();
     fx.write_hosts(&[H::ready(PROJECT), H::ready(PROJECT).on(AMD).typed(U_M)]);
     hold_on(&fx, &[ARM, AMD]);
@@ -653,7 +653,7 @@ fn a_type_of_another_column_meets_no_size_so_the_lease_is_pending_and_a_run_star
 }
 
 #[test]
-fn the_m8a_column_places_by_the_hosts_type_on_both_amd64_platforms() {
+fn an_amd64_host_places_by_its_type_on_both_amd64_platforms() {
     // M8: with a live `ready` lease of the project on the platform and its record `ready` at
     // `m8a.2xlarge`, size m is `ready` (a larger host) and xl is D66's no_capacity, each starting
     // nothing; with no live lease and the record at `m8a.4xlarge`, the default size is `pending`
@@ -756,31 +756,32 @@ fn each_size_is_exact_at_its_own_type_in_the_platforms_column() {
     // The map, shown through place: on the host `ready` at the type of size S, held by another
     // live `ready` lease of the project (D153 F1), a default lease of size S is `ready` at once
     // (row 3), on each of the three columns.
-    // From v1.0, xs on the two Linux columns too (D131); windows/amd64 has xl, 2xl and 4xl
+    // From v1.0, xs on the two Linux columns too (D131), and from v1.16 each is its C types, xs and s one
+    // machine (D217 M1); windows/amd64 has xl, 2xl and 4xl
     // alone (D206 G4b, G4d).
     let columns: [(&str, &[(&str, &str)]); 3] = [
         (
             ARM,
             &[
                 ("xs", "c9g.large"),
-                ("s", "m9g.large"),
-                ("m", "m9g.xlarge"),
-                ("l", "m9g.2xlarge"),
-                ("xl", "m9g.4xlarge"),
-                ("2xl", "m9g.8xlarge"),
-                ("4xl", "m9g.16xlarge"),
+                ("s", "c9g.large"),
+                ("m", "c9g.xlarge"),
+                ("l", "c9g.2xlarge"),
+                ("xl", "c9g.4xlarge"),
+                ("2xl", "c9g.8xlarge"),
+                ("4xl", "c9g.16xlarge"),
             ],
         ),
         (
             AMD,
             &[
                 ("xs", "c8a.large"),
-                ("s", U_S),
-                ("m", U_M),
-                ("l", U_L),
-                ("xl", U_XL),
-                ("2xl", U_2XL),
-                ("4xl", U_4XL),
+                ("s", "c8a.large"),
+                ("m", C_M),
+                ("l", "c8a.2xlarge"),
+                ("xl", "c8a.4xlarge"),
+                ("2xl", W_2XL),
+                ("4xl", W_4XL),
             ],
         ),
         (WIN, &[("xl", U_XL), ("2xl", W_2XL), ("4xl", W_4XL)]),
@@ -920,28 +921,32 @@ fn xs_is_placed_at_once_on_a_held_s_or_larger_host() {
 }
 
 #[test]
-fn s_on_a_c8a_large_host_nothing_holds_is_pending_with_a_run() {
-    // Row 6: a c8a.large host does not meet s, and resizes for it.
+fn m_on_a_c8a_large_host_nothing_holds_is_pending_with_a_run() {
+    // Row 6: a c8a.large host does not meet m, and resizes for it.
     let (fx, detach) = world();
     fx.write_project_entries(&[PE::approving(PROJECT, &[AMD])]);
     fx.write_hosts(&[H::ready(PROJECT).on(AMD).typed("c8a.large")]);
     let d = fx.driver_with(&detach);
-    let got = fx.place_default_on(&d, PROJECT, ID, AMD, "s");
+    let got = fx.place_default_on(&d, PROJECT, ID, AMD, "m");
     assert!(matches!(got, Ok(Placed::Pending)), "{got:?}");
     assert_eq!(detach.only().args, run_args(PROJECT, AMD));
 }
 
 #[test]
-fn s_on_a_held_c9g_large_host_is_no_capacity() {
-    // Row 5: smaller, and another live ready lease holds the host.
+fn m_on_a_held_c9g_large_host_is_no_capacity_and_s_is_ready() {
+    // Row 5 for m: smaller, and another live ready lease holds the host. Row 3 for s, which is that machine
+    // as xs is (D217 M1).
     let (fx, detach) = world();
     fx.write_project_entries(&[PE::approving(PROJECT, &[ARM])]);
     fx.write_hosts(&[H::ready(PROJECT).typed("c9g.large")]);
     fx.write_leases(&[L::ready(&id_n(7), PROJECT)]);
     let d = fx.driver_with(&detach);
-    let reasons = unsatisfiable(fx.place_default_on(&d, PROJECT, ID, ARM, "s"));
+    let reasons = unsatisfiable(fx.place_default_on(&d, PROJECT, ID, ARM, "m"));
     assert_eq!(codes(&reasons), ["no_capacity"]);
-    assert_eq!(reasons[0].message, no_capacity_at_size(PROJECT, "s"));
+    assert_eq!(reasons[0].message, no_capacity_at_size(PROJECT, "m"));
+    let id = id_n(2);
+    let got = fx.place_default_on(&d, PROJECT, &id, ARM, "s");
+    assert_ready_on(&fx, got, &id, ARM);
     assert_eq!(detach.count(), 0);
 }
 
@@ -949,7 +954,7 @@ fn s_on_a_held_c9g_large_host_is_no_capacity() {
 
 #[test]
 fn a_live_ready_lease_on_another_platform_holds_nothing_here() {
-    // M7: with `ready` records on linux/arm64 at m9g.xlarge and on linux/amd64 at m8a.xlarge, and
+    // M7: with `ready` records on linux/arm64 at c9g.xlarge and on linux/amd64 at m8a.xlarge, and
     // a live `ready` lease on linux/arm64 only, `--platform linux/amd64 --size l` is `pending`
     // with a run of five arguments (row 6), while the same size on linux/arm64 is D66's
     // no_capacity (row 5).

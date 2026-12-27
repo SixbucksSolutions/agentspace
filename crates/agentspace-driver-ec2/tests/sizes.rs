@@ -14,15 +14,16 @@ use agentspace_state::Record;
 /// The driver's name, which the CLI stores with every lease it places (driver.md, The driver's name).
 const DRIVER: &str = "ec2";
 
-/// The seven `linux/arm64` types, smallest first, as driver.md's table gives them (D131, D193, D206 G4d).
+/// Each size's `linux/arm64` type, smallest first, as driver.md's table gives them: the C types, `xs` and `s`
+/// one machine (D217 M1).
 const TYPES: [&str; 7] = [
     "c9g.large",
-    "m9g.large",
-    "m9g.xlarge",
-    "m9g.2xlarge",
-    "m9g.4xlarge",
-    "m9g.8xlarge",
-    "m9g.16xlarge",
+    "c9g.large",
+    "c9g.xlarge",
+    "c9g.2xlarge",
+    "c9g.4xlarge",
+    "c9g.8xlarge",
+    "c9g.16xlarge",
 ];
 
 fn record(state: &str, project: &str, driver: Option<&str>, size: &str) -> Record {
@@ -79,20 +80,21 @@ fn sizes_is_xs_s_m_l_xl_2xl_and_4xl_in_that_order() {
 
 #[test]
 fn each_size_has_its_type() {
-    // driver.md's table, D65, D131, D193 and D206 G4d.
+    // driver.md's table, D65 and D217 M1.
     assert_eq!(instance_type_for("xs"), Some("c9g.large"));
-    assert_eq!(instance_type_for("s"), Some("m9g.large"));
-    assert_eq!(instance_type_for("m"), Some("m9g.xlarge"));
-    assert_eq!(instance_type_for("l"), Some("m9g.2xlarge"));
-    assert_eq!(instance_type_for("xl"), Some("m9g.4xlarge"));
-    assert_eq!(instance_type_for("2xl"), Some("m9g.8xlarge"));
-    assert_eq!(instance_type_for("4xl"), Some("m9g.16xlarge"));
+    assert_eq!(instance_type_for("s"), Some("c9g.large"));
+    assert_eq!(instance_type_for("m"), Some("c9g.xlarge"));
+    assert_eq!(instance_type_for("l"), Some("c9g.2xlarge"));
+    assert_eq!(instance_type_for("xl"), Some("c9g.4xlarge"));
+    assert_eq!(instance_type_for("2xl"), Some("c9g.8xlarge"));
+    assert_eq!(instance_type_for("4xl"), Some("c9g.16xlarge"));
 }
 
 #[test]
-fn m_stays_the_type_both_hosts_had_before_v0_09() {
-    // driver.md: "`m` stays `m9g.xlarge`".
-    assert_eq!(instance_type_for("m"), Some("m9g.xlarge"));
+fn the_type_m_had_before_v1_16_still_meets_m() {
+    // D217 M1: `m` is `c9g.xlarge`, and a host at `m9g.xlarge` still meets its live `m` lease.
+    assert_ne!(instance_type_for("m"), Some("m9g.xlarge"));
+    assert!(meets("m9g.xlarge", "m"));
 }
 
 #[test]
@@ -137,36 +139,36 @@ fn a_size_outside_sizes_has_no_type() {
 
 #[test]
 fn meets_for_every_type_and_size_is_the_truth_table() {
-    // driver.md: true when the type is one the map holds, the size is in SIZES, and the type's size
-    // is at or after that size's place. Each row is one type, over the sizes xs, s, m, l, xl, 2xl,
-    // 4xl.
-    let table: [(&str, [bool; 7]); 7] = [
-        (
-            "c9g.large",
-            [true, false, false, false, false, false, false],
-        ),
-        ("m9g.large", [true, true, false, false, false, false, false]),
-        ("m9g.xlarge", [true, true, true, false, false, false, false]),
-        ("m9g.2xlarge", [true, true, true, true, false, false, false]),
-        ("m9g.4xlarge", [true, true, true, true, true, false, false]),
-        ("m9g.8xlarge", [true, true, true, true, true, true, false]),
-        ("m9g.16xlarge", [true, true, true, true, true, true, true]),
+    // driver.md: true when the type is one the map holds, the size is in SIZES, and the type has at least
+    // the size's vCPUs and memory. Each row is the C, the M and the R type of one vCPU count, which meet
+    // the same plain sizes, over the sizes xs, s, m, l, xl, 2xl, 4xl.
+    let table: [(&str, [bool; 7]); 6] = [
+        ("large", [true, true, false, false, false, false, false]),
+        ("xlarge", [true, true, true, false, false, false, false]),
+        ("2xlarge", [true, true, true, true, false, false, false]),
+        ("4xlarge", [true, true, true, true, true, false, false]),
+        ("8xlarge", [true, true, true, true, true, true, false]),
+        ("16xlarge", [true, true, true, true, true, true, true]),
     ];
     let mut cases = 0;
-    for (ty, row) in table {
-        let sizes = ["xs", "s", "m", "l", "xl", "2xl", "4xl"];
-        for (size, want) in sizes.into_iter().zip(row) {
-            assert_eq!(meets(ty, size), want, "meets({ty:?}, {size:?})");
-            cases += 1;
+    for (name, row) in table {
+        for family in ["c9g", "m9g", "r9g"] {
+            let ty = format!("{family}.{name}");
+            let sizes = ["xs", "s", "m", "l", "xl", "2xl", "4xl"];
+            for (size, want) in sizes.into_iter().zip(row) {
+                assert_eq!(meets(&ty, size), want, "meets({ty:?}, {size:?})");
+                cases += 1;
+            }
         }
     }
-    assert_eq!(cases, 49);
+    assert_eq!(cases, 126);
 }
 
 #[test]
-fn a_c9g_large_host_does_not_meet_s() {
-    // D131: a resize between classes is a resize like any other, so s needs m9g.large.
-    assert!(!meets("c9g.large", "s"));
+fn a_c9g_large_host_meets_s_and_not_m() {
+    // D217 M1: `xs` and `s` are one machine.
+    assert!(meets("c9g.large", "s"));
+    assert!(!meets("c9g.large", "m"));
 }
 
 #[test]
@@ -272,9 +274,9 @@ fn one_pending_record_gives_its_sizes_type() {
 
 #[test]
 fn several_pending_records_give_the_largest_sizes_type() {
-    // driver.md: with `pending` records of the project at `s` and `l`, `m9g.2xlarge`.
+    // driver.md: with `pending` records of the project at `s` and `l`, `c9g.2xlarge`.
     let leases = [pending("swimcoach", "s"), pending("swimcoach", "l")];
-    assert_eq!(resize_target(&leases, "swimcoach"), Some("m9g.2xlarge"));
+    assert_eq!(resize_target(&leases, "swimcoach"), Some("c9g.2xlarge"));
 }
 
 #[test]
@@ -283,13 +285,13 @@ fn the_largest_wins_whatever_the_order() {
     let forward: Vec<Record> = sizes.iter().map(|s| pending("swimcoach", s)).collect();
     let mut backward = forward.clone();
     backward.reverse();
-    assert_eq!(resize_target(&forward, "swimcoach"), Some("m9g.4xlarge"));
-    assert_eq!(resize_target(&backward, "swimcoach"), Some("m9g.4xlarge"));
+    assert_eq!(resize_target(&forward, "swimcoach"), Some("c9g.4xlarge"));
+    assert_eq!(resize_target(&backward, "swimcoach"), Some("c9g.4xlarge"));
     let small: Vec<Record> = ["m", "s", "m"]
         .iter()
         .map(|s| pending("swimcoach", s))
         .collect();
-    assert_eq!(resize_target(&small, "swimcoach"), Some("m9g.xlarge"));
+    assert_eq!(resize_target(&small, "swimcoach"), Some("c9g.xlarge"));
 }
 
 #[test]
@@ -302,7 +304,7 @@ fn an_unsupported_size_among_them_is_ignored() {
         pending("swimcoach", ""),
         pending("swimcoach", " l"),
     ];
-    assert_eq!(resize_target(&leases, "swimcoach"), Some("m9g.large"));
+    assert_eq!(resize_target(&leases, "swimcoach"), Some("c9g.large"));
     // Alone, it gives nothing.
     assert_eq!(
         resize_target(&[pending("swimcoach", "xxl")], "swimcoach"),
@@ -313,8 +315,8 @@ fn an_unsupported_size_among_them_is_ignored() {
 #[test]
 fn another_projects_pending_record_is_ignored_even_when_larger() {
     let leases = [pending("swimcoach", "s"), pending("other", "xl")];
-    assert_eq!(resize_target(&leases, "swimcoach"), Some("m9g.large"));
-    assert_eq!(resize_target(&leases, "other"), Some("m9g.4xlarge"));
+    assert_eq!(resize_target(&leases, "swimcoach"), Some("c9g.large"));
+    assert_eq!(resize_target(&leases, "other"), Some("c9g.4xlarge"));
     assert_eq!(resize_target(&leases, "third"), None);
 }
 
@@ -332,7 +334,7 @@ fn the_project_is_compared_exactly() {
     ] {
         assert_eq!(resize_target(&leases, project), None, "{project:?}");
     }
-    assert_eq!(resize_target(&leases, "swimcoach"), Some("m9g.4xlarge"));
+    assert_eq!(resize_target(&leases, "swimcoach"), Some("c9g.4xlarge"));
 }
 
 #[test]
@@ -346,7 +348,7 @@ fn another_drivers_record_and_one_with_no_driver_are_ignored() {
         record("pending", "swimcoach", Some(""), "xl"),
         record("pending", "swimcoach", None, "xl"),
     ];
-    assert_eq!(resize_target(&leases, "swimcoach"), Some("m9g.large"));
+    assert_eq!(resize_target(&leases, "swimcoach"), Some("c9g.large"));
     // Alone, each gives nothing.
     for driver in [Some("other"), Some("EC2"), Some(""), None] {
         assert_eq!(
@@ -364,7 +366,7 @@ fn a_ready_record_of_a_larger_size_is_ignored() {
         record("ready", "swimcoach", Some(DRIVER), "xl"),
         record("released", "swimcoach", Some(DRIVER), "xl"),
     ];
-    assert_eq!(resize_target(&leases, "swimcoach"), Some("m9g.xlarge"));
+    assert_eq!(resize_target(&leases, "swimcoach"), Some("c9g.xlarge"));
 }
 
 #[test]
@@ -377,7 +379,7 @@ fn a_pending_records_other_members_do_not_matter() {
     odd.profile = "other".to_string();
     odd.expires_at = Some("2000-01-01T00:00:00Z".to_string());
     odd.released_at = Some("2000-01-02T00:00:00Z".to_string());
-    assert_eq!(resize_target(&[odd], "swimcoach"), Some("m9g.2xlarge"));
+    assert_eq!(resize_target(&[odd], "swimcoach"), Some("c9g.2xlarge"));
 }
 
 #[test]

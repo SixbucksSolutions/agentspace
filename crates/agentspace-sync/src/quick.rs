@@ -81,7 +81,7 @@ pub(crate) struct Inputs<'a> {
 }
 
 /// Whether the EC2 driver's map holds `instance_type` for `platform`, a GPU type and a class's on
-/// `windows/amd64` included (D206 G4, G4c).
+/// `windows/amd64` (D206 G4, G4c) and a Linux platform's M and R types (D217 M2) included.
 fn is_mapped(platform: &str, instance_type: &str) -> bool {
     agentspace_driver_ec2::is_mapped_on(platform, instance_type)
 }
@@ -210,7 +210,13 @@ mod tests {
         ] {
             assert_eq!(on(win, t, Some(t)), Choice::Quick, "{t}");
             assert_eq!(on(win, t, None), Choice::Quick, "{t}");
-            assert_eq!(on("linux/amd64", t, None), skipped(NOT_AT_SIZE), "{t}");
+            // linux/amd64's map holds the types with no GPU too, by the memory a lease asks for (D217 M2).
+            let there = if t.starts_with('g') {
+                skipped(NOT_AT_SIZE)
+            } else {
+                Choice::Quick
+            };
+            assert_eq!(on("linux/amd64", t, None), there, "{t}");
         }
         // Another type decided, a plain one or the other model's, is a full run.
         for decided in ["g6.8xlarge", "g6.16xlarge", "g6e.4xlarge", "m8a.4xlarge"] {

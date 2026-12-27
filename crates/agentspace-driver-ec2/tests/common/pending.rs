@@ -460,7 +460,7 @@ pub struct H {
     pub state: &'static str,
     pub instance_id: Option<String>,
     /// The record's `instance_type` (D67). A `ready` record from `H::ready` holds the default
-    /// size's type, `m9g.xlarge`, as a host does that was deployed or run once since v0.09, so a
+    /// size's type, `c9g.xlarge`, as a host does that was deployed or run once since v1.16, so a
     /// test that seeds one and expects `ready` keeps its meaning (the P3 ruling).
     /// `H::ready_untyped` is a record that predates v0.09, which meets no size.
     pub instance_type: Option<String>,
@@ -473,8 +473,8 @@ pub struct H {
     pub platform: Option<String>,
 }
 
-/// D65's `m`, the default size's type.
-pub const DEFAULT_TYPE: &str = "m9g.xlarge";
+/// `m`'s type on `linux/arm64`, the default size's (D217 M1).
+pub const DEFAULT_TYPE: &str = "c9g.xlarge";
 
 impl H {
     fn of(project: &str, state: &'static str) -> H {
@@ -494,7 +494,7 @@ impl H {
         self.platform = (platform != "linux/arm64").then(|| platform.to_string());
         self
     }
-    /// A `ready` record at the default size's type, `m9g.xlarge` (D65's `m`).
+    /// A `ready` record at the default size's type, [`DEFAULT_TYPE`].
     pub fn ready(project: &str) -> H {
         H::of(project, "ready").typed(DEFAULT_TYPE)
     }
@@ -608,6 +608,8 @@ pub struct L {
     /// The GPU model it asked for, none unless a test says otherwise (D206 G2).
     pub gpu: Option<String>,
     pub class: Option<String>,
+    /// The GiB of memory it asks for, none unless a test says otherwise (D217 M2).
+    pub memory_gib: Option<u32>,
     /// What its host is for, nothing unless a test says otherwise (D210 Y9).
     pub label: Option<String>,
 }
@@ -635,6 +637,7 @@ impl L {
             profile: "agent-linux".to_string(),
             gpu: None,
             class: None,
+            memory_gib: None,
             label: None,
         }
     }
@@ -651,6 +654,11 @@ impl L {
     /// The class asked for.
     pub fn class(mut self, class: &str) -> L {
         self.class = Some(class.to_string());
+        self
+    }
+    /// The memory asked for, in GiB.
+    pub fn memory(mut self, gib: u32) -> L {
+        self.memory_gib = Some(gib);
         self
     }
     /// On this platform, with its default profile and its default size, as the lease CLI records it
@@ -706,7 +714,7 @@ impl L {
     }
     pub fn json(&self) -> String {
         let mut out = format!(
-            "{{\"id\":\"{}\",\"project\":\"{}\",\"state\":\"{}\",\"platform\":\"{}\",\"profile\":\"{}\",\"size\":\"{}\"{}{}{},\"ttl_seconds\":{},\"created_at\":\"{}\"",
+            "{{\"id\":\"{}\",\"project\":\"{}\",\"state\":\"{}\",\"platform\":\"{}\",\"profile\":\"{}\",\"size\":\"{}\"{}{}{}{},\"ttl_seconds\":{},\"created_at\":\"{}\"",
             self.id,
             self.project,
             self.state,
@@ -720,6 +728,9 @@ impl L {
             self.class
                 .as_ref()
                 .map(|c| format!(",\"class\":\"{c}\""))
+                .unwrap_or_default(),
+            self.memory_gib
+                .map(|gib| format!(",\"memory_gib\":{gib}"))
                 .unwrap_or_default(),
             self.label
                 .as_ref()
@@ -1049,15 +1060,18 @@ pub fn run_args(project: &str, platform: &str) -> Vec<String> {
     args
 }
 
-/// `<u:s>` to `<u:xl>` of driver.md's v0.12 cases, `m8a.large` to `m8a.4xlarge`, and `2xl`'s
-/// `m8a.8xlarge` (D193) and `4xl`'s `m8a.16xlarge` (D206 G4d). On `windows/amd64` only the last three
-/// are in the map (D206 G4b), and its own `2xl` and `4xl` are [`W_2XL`] and [`W_4XL`].
+/// The amd64 M types with the vCPUs of `s` to `4xl`. Until v1.16 they were `linux/amd64`'s own for those
+/// sizes; from then on they have twice the memory of its own, which are the C types ([`C_M`]; D217 M1), and
+/// still meet the same sizes. On `windows/amd64` only the last three are in the map (D206 G4b), and its own
+/// `2xl` and `4xl` are [`W_2XL`] and [`W_4XL`].
 pub const U_S: &str = "m8a.large";
 pub const U_M: &str = "m8a.xlarge";
 pub const U_L: &str = "m8a.2xlarge";
 pub const U_XL: &str = "m8a.4xlarge";
 pub const U_2XL: &str = "m8a.8xlarge";
 pub const U_4XL: &str = "m8a.16xlarge";
+/// `linux/amd64`'s own type for `m` (D217 M1).
+pub const C_M: &str = "c8a.xlarge";
 /// `windows/amd64`'s types for a plain `2xl` and `4xl` (D206 G4f).
 pub const W_2XL: &str = "c8a.8xlarge";
 pub const W_4XL: &str = "c8a.16xlarge";

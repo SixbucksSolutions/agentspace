@@ -133,7 +133,8 @@ fn a_disk_on_windows_has_its_letter_in_upper_case() {
 }
 
 /// Each goes with every other flag, `--memory` with `--class` alone left out, and changes nothing else that
-/// the lease gets without it: not its size, its TTL, its plan or its being resident.
+/// the lease gets without it: not its size, its TTL, its plan or its being resident. A plan's lease has a
+/// memory of its own without the flag, 6 GiB for 2 agents (D217 M4), and the larger one with it.
 #[test]
 fn memory_and_disks_beside_any_other_flag_change_nothing_else() {
     const WINDOWS: [&str; 2] = ["--platform", "windows/amd64"];
@@ -164,7 +165,15 @@ fn memory_and_disks_beside_any_other_flag_change_nothing_else() {
             let d = doc(&env.run(&create(rest), &fake(&Log::default()), &[ID_A]));
             (d, env.records().remove(0))
         };
-        let without = run(&rest);
+        let mut without = run(&rest);
+        let planned = rest.contains(&"--plan").then_some(6);
+        assert_eq!(without.1.memory_gib.take(), planned, "{rest:?}");
+        let printed = without.0.as_object_mut().unwrap();
+        assert_eq!(
+            printed.shift_remove("memory_gib"),
+            planned.map(|gib| json!(gib)),
+            "{rest:?}"
+        );
         let has_memory = asks.len() == 2;
         let mut with = run(&[&rest[..], &asks.concat()].concat());
         assert_eq!(

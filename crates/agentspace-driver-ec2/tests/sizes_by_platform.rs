@@ -12,7 +12,26 @@ use agentspace_driver_ec2::{
 use agentspace_hosts::HostKey;
 use agentspace_state::Record;
 
-/// The types for `s`, `m`, `l`, `xl`, `2xl` and `4xl`, in that order.
+/// Each Linux platform's own types for `s`, `m`, `l`, `xl`, `2xl` and `4xl`, in that order, which are its C
+/// types, `xs` being the first of them too (D217 M1).
+const C9G: [&str; 6] = [
+    "c9g.large",
+    "c9g.xlarge",
+    "c9g.2xlarge",
+    "c9g.4xlarge",
+    "c9g.8xlarge",
+    "c9g.16xlarge",
+];
+const C8A: [&str; 6] = [
+    "c8a.large",
+    "c8a.xlarge",
+    "c8a.2xlarge",
+    "c8a.4xlarge",
+    "c8a.8xlarge",
+    "c8a.16xlarge",
+];
+
+/// The types with twice the memory, in the same order, which were those sizes' own until v1.16.
 const M9G: [&str; 6] = [
     "m9g.large",
     "m9g.xlarge",
@@ -46,10 +65,10 @@ type Column = (
 );
 
 /// The table's columns. `windows/amd64` has a type for `xl`, `2xl` and `4xl` alone (D206 G4b, G4d), and
-/// its `2xl` and `4xl` ask for less memory than Linux's (D206 G4f).
+/// its `xl` asks for more memory than Linux's (D206 G4f, D217 M1).
 const COLUMNS: [Column; 3] = [
-    ("linux/arm64", Some("c9g.large"), all_of(M9G)),
-    ("linux/amd64", Some("c8a.large"), all_of(M8A)),
+    ("linux/arm64", Some("c9g.large"), all_of(C9G)),
+    ("linux/amd64", Some("c8a.large"), all_of(C8A)),
     (
         "windows/amd64",
         None,
@@ -127,7 +146,7 @@ fn instance_type_on_gives_each_platforms_column() {
     // The spec's own example.
     assert_eq!(instance_type_on("windows/amd64", "xl"), Some("m8a.4xlarge"));
     assert_eq!(instance_type_on("windows/amd64", "l"), None);
-    assert_eq!(instance_type_on("linux/amd64", "s"), Some("m8a.large"));
+    assert_eq!(instance_type_on("linux/amd64", "s"), Some("c8a.large"));
 }
 
 #[test]
@@ -149,9 +168,10 @@ fn a_size_under_xl_has_no_type_on_windows_amd64() {
 }
 
 #[test]
-fn a_c8a_large_host_meets_xs_and_not_s() {
+fn a_c8a_large_host_meets_xs_and_s_and_not_m() {
     assert!(meets_on("linux/amd64", "c8a.large", "xs"));
-    assert!(!meets_on("linux/amd64", "c8a.large", "s"));
+    assert!(meets_on("linux/amd64", "c8a.large", "s"));
+    assert!(!meets_on("linux/amd64", "c8a.large", "m"));
 }
 
 #[test]
@@ -230,11 +250,12 @@ fn the_first_four_judgments_mean_linux_arm64() {
             "{size:?}"
         );
     }
-    for ty in M9G
-        .into_iter()
-        .chain(M8A)
-        .chain(["c9g.large", "c8a.large", "m9g.24xlarge", ""])
-    {
+    for ty in M9G.into_iter().chain(M8A).chain(C9G).chain(C8A).chain([
+        "c9g.large",
+        "c8a.large",
+        "m9g.24xlarge",
+        "",
+    ]) {
         for size in SIZES.into_iter().chain(["xxl"]) {
             assert_eq!(
                 meets(ty, size),
@@ -250,7 +271,8 @@ fn the_first_four_judgments_mean_linux_arm64() {
 #[test]
 fn meets_on_is_each_columns_truth_table() {
     // A type meets a size when its place is at or after the size's, and the column has a type for
-    // the size: on windows/amd64, no type meets a size under xl (D131, D206 G4b).
+    // the size: on windows/amd64, no type meets a size under xl (D131, D206 G4b). `xs`'s type, at place 0,
+    // is `s`'s too, so it meets both (D217 M1).
     let mut cases = 0;
     for (platform, xs, types) in COLUMNS {
         let column = whole(xs, types);
@@ -259,7 +281,7 @@ fn meets_on_is_each_columns_truth_table() {
             for (want_place, size) in SIZES.into_iter().enumerate() {
                 assert_eq!(
                     meets_on(platform, ty, size),
-                    column[want_place].is_some() && place >= want_place,
+                    column[want_place].is_some() && place.max(1) >= want_place,
                     "meets_on({platform:?}, {ty:?}, {size:?})"
                 );
                 cases += 1;
@@ -267,6 +289,15 @@ fn meets_on_is_each_columns_truth_table() {
         }
     }
     assert_eq!(cases, 119);
+    // And the type with twice the memory meets just what the platform's own of its size does.
+    for (platform, own, twice) in [("linux/arm64", C9G, M9G), ("linux/amd64", C8A, M8A)] {
+        for (own, twice) in own.into_iter().zip(twice) {
+            for size in SIZES {
+                let met = meets_on(platform, own, size);
+                assert_eq!(meets_on(platform, twice, size), met, "{twice} {size}");
+            }
+        }
+    }
 }
 
 #[test]
@@ -367,18 +398,18 @@ fn resize_target_gives_the_largest_pending_size_in_the_hosts_column() {
 #[test]
 fn resize_target_counts_the_projects_leases_on_that_platform_alone() {
     // driver.md's example: `pending` records of the project at `l` on linux/amd64 and at `xl` on
-    // linux/arm64: the amd64 host's target is `m8a.2xlarge`, and the arm64 host's `m9g.4xlarge`.
+    // linux/arm64: the amd64 host's target is `c8a.2xlarge`, and the arm64 host's `c9g.4xlarge`.
     let leases = [
         pending_on("swimcoach", "linux/amd64", "l"),
         pending_on("swimcoach", "linux/arm64", "xl"),
     ];
     assert_eq!(
         resize_target_keyed(&leases, &HostKey::new("swimcoach", "linux/amd64")),
-        Some("m8a.2xlarge")
+        Some("c8a.2xlarge")
     );
     assert_eq!(
         resize_target_keyed(&leases, &HostKey::new("swimcoach", "linux/arm64")),
-        Some("m9g.4xlarge")
+        Some("c9g.4xlarge")
     );
     assert_eq!(
         resize_target_keyed(&leases, &HostKey::new("swimcoach", "windows/amd64")),
@@ -421,7 +452,7 @@ fn resize_target_keeps_every_other_selection_rule_on_each_platform() {
         pending_on("p", "Linux/amd64", "xl"),
         pending_on("p", "linux/amd64", "m"),
     ];
-    assert_eq!(resize_target_keyed(&leases, &key), Some("m8a.xlarge"));
+    assert_eq!(resize_target_keyed(&leases, &key), Some("c8a.xlarge"));
 }
 
 #[test]
@@ -445,7 +476,7 @@ fn resize_target_means_linux_arm64_and_passes_over_every_other_platform() {
         pending_on("p", "linux/amd64", "xl"),
         pending_on("p", "linux/arm64", "m"),
     ];
-    assert_eq!(resize_target(&leases, "p"), Some("m9g.xlarge"));
+    assert_eq!(resize_target(&leases, "p"), Some("c9g.xlarge"));
     let only_others = [pending_on("p", "windows/amd64", "xl")];
     assert_eq!(resize_target(&only_others, "p"), None);
 }

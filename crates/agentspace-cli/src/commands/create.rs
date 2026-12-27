@@ -44,9 +44,10 @@ struct Request {
     /// The class `--class` asked for, normalized, `m` included, or `None` without it (lease-api.md,
     /// `create`; D206 G4c). The parser gives it with no GPU and no plan and never on a resident lease.
     class: Option<String>,
-    /// The memory `--memory` asked for, in GiB, or `None` without it (lease-api.md, `create`; D217 M2).
-    /// It goes with every other flag but `--class`, which the parser refuses beside it, so a plan's lease
-    /// and a resident one have it too.
+    /// The memory the lease asks for, in GiB: what its plan needs when a size holds it ([`PlanGives`];
+    /// D217 M4), or `--memory`'s when that is larger or there is no such plan, or `None` with neither
+    /// (lease-api.md, `create`; D217 M2). `--memory` goes with every other flag but `--class`, which the
+    /// parser refuses beside it and beside a plan.
     memory_gib: Option<u32>,
     /// The disks each `--disk` asked for, in line order, at most 4 and each name once, with the figures
     /// that were given alone (lease-api.md, `create`; D217 K1, D219 N1). They go with every other flag.
@@ -79,10 +80,12 @@ struct Planned {
     source: Option<PlanSource>,
 }
 
-/// What a plan gives the lease besides [`Planned`]: the size picked, and the TTL its turn's budget
-/// gives, when the turn has one (D85).
+/// What a plan gives the lease besides [`Planned`]: the size picked, the memory in GiB its agents need,
+/// or `None` when no size holds them (D217 M4), and the TTL its turn's budget gives, when the turn has one
+/// (D85).
 struct PlanGives {
     size: &'static str,
+    memory_gib: Option<u32>,
     ttl_seconds: Option<u32>,
 }
 
@@ -90,7 +93,8 @@ impl Planned {
     /// The lease on `platform` for `turn` of the plan, `--turn`'s when it is given and else the
     /// busiest (D84). A well-formed `--turn` that names no turn of the plan is `invalid_value` for
     /// `turn`. On `windows/amd64` the size is `xl` whatever the plan's agents: every size a plan
-    /// picks is `xl` or smaller, and no host there is smaller than `xl` (D206 G4b).
+    /// picks is `xl` or smaller, and no host there is smaller than `xl` (D206 G4b). The memory is the
+    /// same on every platform.
     fn of(
         plan: &agentspace_plan::Plan,
         platform: &str,
@@ -113,6 +117,7 @@ impl Planned {
                 Some(size) => size,
                 None => PLAN_LARGEST_SIZE,
             },
+            memory_gib: agentspace_plan::memory_gib_for(agents),
             ttl_seconds: plan
                 .budget_minutes(turn)
                 .map(agentspace_plan::ttl_seconds_for),
@@ -244,6 +249,8 @@ fn request(
             default_size(&platform, gpu.as_deref(), class.as_deref(), resident).to_owned()
         }
     };
+    // The larger of the plan's memory and `--memory`'s (D217 M4); `None` is under every figure.
+    let memory_gib = memory_gib.max(gives.as_ref().and_then(|g| g.memory_gib));
     // `--ttl` wins over the plan's, and a turn with no budget, or no plan, gives the default:
     // 24 hours for a resident lease, and 8 otherwise (lease-api.md, TTL; D24, D85; D138 R1, pin
     // P5).
@@ -405,8 +412,8 @@ fn record_of(
         gpu: req.gpu.clone(),
         // The same for the class asked (docs/state.md, What a class lease adds; D206 G4c).
         class: req.class.clone(),
-        // The same for the memory and the disks asked, a plan's lease and a resident one included
-        // (docs/state.md, What a lease's memory and disks add; D217).
+        // The same for the memory and the disks asked, a plan's lease, with the memory the plan asks for,
+        // and a resident one included (docs/state.md, What a lease's memory and disks add; D217 M4).
         memory_gib: req.memory_gib,
         disks: req.disks.clone(),
         // The same for what the host is for (docs/state.md, What a label adds; D210 Y9).

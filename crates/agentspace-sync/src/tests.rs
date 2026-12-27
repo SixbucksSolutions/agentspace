@@ -2395,15 +2395,27 @@ mod host_deploy_and_provision {
         const SUBNET_2B: &str = "subnet-0b0b0b0b0b0b0b0b2";
         const SUBNET_2C: &str = "subnet-0b0b0b0b0b0b0b0c2";
 
-        /// `linux/arm64`'s ladder (driver.md, Sizes and instance types).
-        const LADDER: [&str; 7] = [
+        /// `linux/arm64`'s ladder (driver.md, Sizes and instance types): each plain size's type, then those with
+        /// more memory (D217 M1, M2).
+        const LADDER: [&str; 18] = [
             "c9g.large",
+            "c9g.xlarge",
+            "c9g.2xlarge",
+            "c9g.4xlarge",
+            "c9g.8xlarge",
+            "c9g.16xlarge",
             "m9g.large",
             "m9g.xlarge",
             "m9g.2xlarge",
             "m9g.4xlarge",
             "m9g.8xlarge",
             "m9g.16xlarge",
+            "r9g.large",
+            "r9g.xlarge",
+            "r9g.2xlarge",
+            "r9g.4xlarge",
+            "r9g.8xlarge",
+            "r9g.16xlarge",
         ];
 
         fn network(region: &str, vpc: &str, subnets: &[(&str, &str)]) -> Network {
@@ -2890,7 +2902,7 @@ mod host_deploy_and_provision {
                 vec![missing()],
                 offerings(&["c9g.large", "m9g.large", "m9g.xlarge"], &["us-east-1a"]),
             );
-            let message = "agentspace: No zone of region 'us-east-1' offers instance type 'm9g.2xlarge'; no stack was made.";
+            let message = "agentspace: No zone of region 'us-east-1' offers instance type 'c9g.2xlarge'; no stack was made.";
             assert_eq!(run_of(&w, &aws).unwrap_err().message, message);
             assert!(
                 aws.inner
@@ -2912,7 +2924,7 @@ mod host_deploy_and_provision {
                     "run begun".to_string(),
                     format!("place refused lease={}", l.id),
                     format!(
-                        "deploy failed type=m9g.2xlarge reason={}",
+                        "deploy failed type=c9g.2xlarge reason={}",
                         message.trim_start_matches("agentspace: ")
                     ),
                 ]
@@ -2938,12 +2950,56 @@ mod host_deploy_and_provision {
                 lines[lines.len() - 2..],
                 [
                     format!("place refused lease={}", s.id),
-                    "deploy failed type=m9g.large reason=No zone of region 'us-east-1' offers instance type 'm9g.large'; no stack was made.".to_string(),
+                    "deploy failed type=c9g.large reason=No zone of region 'us-east-1' offers instance type 'c9g.large'; no stack was made.".to_string(),
                 ]
             );
             let again = agentspace_state::read(&state).unwrap().leases;
             assert_eq!(again[0], after[0]);
             assert_eq!(again[1].state, "unsatisfiable");
+        }
+
+        /// The same where a memory's type is offered nowhere and every plain size's is (D217 M2): the lease that
+        /// asks for the memory is answered by its own type, with its memory in the message, and the plain
+        /// one of its size waits for the next run, which gives it its own type.
+        #[test]
+        fn a_run_whose_memorys_type_no_zone_offers_refuses_that_lease_alone() {
+            let w = with_ca(World::new("region-run-no-memory").with_deploy_files());
+            w.seed_registry(None, &[(PROJECT, HostState::Creating)]);
+            set_regions(&w, "us-east-1", vec![east_1()]);
+            let state = home(&w).join(".agentspace");
+            let plain = pending(2, "m");
+            let asks = agentspace_state::Record {
+                memory_gib: Some(16),
+                ..pending(1, "m")
+            };
+            let bytes = agentspace_state::serialize(&agentspace_state::StateFile {
+                leases: vec![asks.clone(), plain.clone()],
+            })
+            .unwrap();
+            std::fs::write(state.join("leases.json"), bytes).unwrap();
+            let without: Vec<&str> = LADDER.into_iter().filter(|t| *t != "m9g.xlarge").collect();
+            let aws = Zoned::new(&w, vec![missing()], offerings(&without, &["us-east-1a"]));
+            assert_eq!(
+                run_of(&w, &aws).unwrap_err().message,
+                "agentspace: No zone of region 'us-east-1' offers instance type 'm9g.xlarge'; no stack was made."
+            );
+            let after = agentspace_state::read(&state).unwrap().leases;
+            assert_eq!(after[0].state, "unsatisfiable");
+            assert_eq!(after[0].memory_gib, Some(16));
+            assert_eq!(
+                after[0].reasons,
+                Some(vec![agentspace_state::Reason {
+                    code: "no_capacity".to_string(),
+                    message: "No capacity for project 'example' at size 'm' with 16 GiB of memory: no zone of agentspace's current region offers it.".to_string(),
+                }])
+            );
+            assert_eq!(after[1], plain);
+
+            let aws = Zoned::new(&w, vec![missing()], offerings(&[], &[]));
+            assert_eq!(
+                run_of(&w, &aws).unwrap_err().message,
+                "agentspace: No zone of region 'us-east-1' offers instance type 'c9g.xlarge'; no stack was made."
+            );
         }
 
         /// AWS having no host of the type free, at a run's creation (D206 W7; #0558): what is made,
@@ -2954,7 +3010,7 @@ mod host_deploy_and_provision {
             use std::collections::VecDeque;
 
             /// AWS's words, as the Auto Scaling guide gives them, for a creation's instance.
-            const FULL: &str = "We currently do not have sufficient m9g.large capacity in the Availability Zone you requested (us-east-2a). Our system will be working on provisioning additional capacity. (Service: Ec2, Status Code: 500, Request ID: 00000000-0000-0000-0000-000000000000)";
+            const FULL: &str = "We currently do not have sufficient c9g.large capacity in the Availability Zone you requested (us-east-2a). Our system will be working on provisioning additional capacity. (Service: Ec2, Status Code: 500, Request ID: 00000000-0000-0000-0000-000000000000)";
 
             /// The made-up ID of the stack the `n`th deploy made.
             fn id(n: usize) -> String {
@@ -3122,7 +3178,7 @@ mod host_deploy_and_provision {
                 ]})
             }
 
-            /// A new host of `PROJECT` in us-east-2 with a `pending` `s` lease, so its type is `m9g.large`.
+            /// A new host of `PROJECT` in us-east-2 with a `pending` `s` lease, so its type is `c9g.large`.
             fn new_host(name: &str) -> World {
                 let w = with_ca(World::new(name).with_deploy_files());
                 w.seed_registry(None, &[(PROJECT, HostState::Creating)]);
@@ -3157,7 +3213,7 @@ mod host_deploy_and_provision {
 
             fn no_capacity(zones: &[&str]) -> Option<SetupCause> {
                 Some(SetupCause::NoCapacity {
-                    instance_type: "m9g.large".to_string(),
+                    instance_type: "c9g.large".to_string(),
                     zones: zones.iter().map(|z| z.to_string()).collect(),
                 })
             }
@@ -3202,9 +3258,9 @@ mod host_deploy_and_provision {
                     deploy_lines(&w),
                     [
                         &format!("deploy aws reason={FULL}"),
-                        "deploy full type=m9g.large zone=us-east-2a",
+                        "deploy full type=c9g.large zone=us-east-2a",
                         "deploy removed stack=agentspace-host-example",
-                        "deploy done type=m9g.large",
+                        "deploy done type=c9g.large",
                     ]
                 );
                 assert!(log_lines(&w).iter().any(|l| l == "start done"));
@@ -3223,7 +3279,7 @@ mod host_deploy_and_provision {
                 let said = say.lines();
                 let at = said
                     .iter()
-                    .position(|l| l == "progress: AWS has no m9g.large host free in us-east-2a.")
+                    .position(|l| l == "progress: AWS has no c9g.large host free in us-east-2a.")
                     .unwrap();
                 assert_eq!(
                     said[at + 1..at + 4],
@@ -3246,17 +3302,17 @@ mod host_deploy_and_provision {
                 // us-east-2a holds a host, so it comes last.
                 aws.zoned.counted = counted(&["us-east-2a"]);
                 let f = run(&w, &aws, &FakeSay::default()).unwrap_err();
-                let message = "AWS has no m9g.large host free in us-east-2b, us-east-2c and us-east-2a; no stack was left.";
+                let message = "AWS has no c9g.large host free in us-east-2b, us-east-2c and us-east-2a; no stack was left.";
                 assert_eq!(f.message, format!("agentspace: {message}"));
                 assert_eq!(f.caller, crate::step_failed("agentspace: x").caller);
                 assert_eq!(aws.left(), None);
                 let mut want = Vec::new();
                 for zone in ["us-east-2b", "us-east-2c", "us-east-2a"] {
                     want.push(format!("deploy aws reason={FULL}"));
-                    want.push(format!("deploy full type=m9g.large zone={zone}"));
+                    want.push(format!("deploy full type=c9g.large zone={zone}"));
                     want.push("deploy removed stack=agentspace-host-example".to_string());
                 }
-                want.push(format!("deploy failed type=m9g.large reason={message}"));
+                want.push(format!("deploy failed type=c9g.large reason={message}"));
                 assert_eq!(deploy_lines(&w), want);
                 assert_eq!(
                     cause(&w),
@@ -3276,14 +3332,14 @@ mod host_deploy_and_provision {
             fn a_zone_with_the_size_alone_is_not_used_once_the_others_are_full() {
                 let w = new_host("full-ladder");
                 let mut offered = offerings(&LADDER, &["us-east-2b"]);
-                let alone = offerings(&["m9g.large"], &["us-east-2a", "us-east-2c"]);
+                let alone = offerings(&["c9g.large"], &["us-east-2a", "us-east-2c"]);
                 let list = offered["InstanceTypeOfferings"].as_array_mut().unwrap();
                 list.extend(alone["InstanceTypeOfferings"].as_array().unwrap().clone());
                 let aws = Cloud::new(&w, offered, &[Some(FULL)]);
                 let f = run(&w, &aws, &FakeSay::default()).unwrap_err();
                 assert_eq!(
                     f.message,
-                    "agentspace: AWS has no m9g.large host free in us-east-2b; no stack was left."
+                    "agentspace: AWS has no c9g.large host free in us-east-2b; no stack was left."
                 );
                 assert_eq!(aws.left(), None);
                 assert_eq!(cause(&w), no_capacity(&["us-east-2b"]));
@@ -3298,16 +3354,16 @@ mod host_deploy_and_provision {
                 let aws = Cloud::new(&w, Value::Null, &[Some(FULL)]);
                 let f = run(&w, &aws, &FakeSay::default()).unwrap_err();
                 let message =
-                    "AWS has no m9g.large host free in the host's zone; no stack was left.";
+                    "AWS has no c9g.large host free in the host's zone; no stack was left.";
                 assert_eq!(f.message, format!("agentspace: {message}"));
                 assert_eq!(aws.left(), None);
                 assert_eq!(
                     deploy_lines(&w),
                     [
                         &format!("deploy aws reason={FULL}"),
-                        "deploy full type=m9g.large",
+                        "deploy full type=c9g.large",
                         "deploy removed stack=agentspace-host-example",
-                        &format!("deploy failed type=m9g.large reason={message}"),
+                        &format!("deploy failed type=c9g.large reason={message}"),
                     ]
                 );
                 assert_eq!(cause(&w), no_capacity(&[]));
@@ -3339,7 +3395,7 @@ mod host_deploy_and_provision {
                 assert_eq!(f, crate::step_failed(DEPLOY_FAILED), "{name}");
                 assert_eq!(cause(&w), Some(SetupCause::Deploy), "{name}");
                 let lines = deploy_lines(&w);
-                let failed = "deploy failed type=m9g.large reason=Stack deploy failed; see the stack events in the console.";
+                let failed = "deploy failed type=c9g.large reason=Stack deploy failed; see the stack events in the console.";
                 assert_eq!(lines.last().unwrap(), failed, "{name}");
                 let (line, said) = told
                     .map(|(why, (outcome, said))| {
@@ -3557,10 +3613,10 @@ mod host_deploy_and_provision {
                     deploy_lines(&w),
                     [
                         &format!("deploy aws reason={FULL}"),
-                        "deploy full type=m9g.large zone=us-east-2a",
+                        "deploy full type=c9g.large zone=us-east-2a",
                         "deploy removed stack=agentspace-host-example",
                         &format!("deploy aws reason={VCPU_EVENT}"),
-                        "deploy failed type=m9g.large reason=Stack deploy failed; see the stack events in the console.",
+                        "deploy failed type=c9g.large reason=Stack deploy failed; see the stack events in the console.",
                     ]
                 );
                 assert_eq!((aws.left(), cause(&w)), (Some(2), Some(SetupCause::Deploy)));
@@ -3579,7 +3635,7 @@ mod host_deploy_and_provision {
                 assert_eq!((aws.left(), cause(&w)), (Some(2), Some(SetupCause::Deploy)));
                 assert_eq!(
                     deploy_lines(&w).last().unwrap(),
-                    "deploy failed type=m9g.large reason=Throttled"
+                    "deploy failed type=c9g.large reason=Throttled"
                 );
             }
 
@@ -3699,19 +3755,19 @@ mod host_deploy_and_provision {
                     deploy_lines(&w),
                     [
                         &format!("deploy aws reason={FULL}"),
-                        "deploy full type=m9g.2xlarge zone=us-east-2b",
-                        "deploy failed type=m9g.2xlarge reason=Stack deploy failed; see the stack events in the console.",
+                        "deploy full type=c9g.2xlarge zone=us-east-2b",
+                        "deploy failed type=c9g.2xlarge reason=Stack deploy failed; see the stack events in the console.",
                     ]
                 );
                 assert_eq!(
                     cause(&w),
                     Some(SetupCause::NoCapacity {
-                        instance_type: "m9g.2xlarge".to_string(),
+                        instance_type: "c9g.2xlarge".to_string(),
                         zones: vec!["us-east-2b".to_string()],
                     })
                 );
                 assert_eq!(record(&w, PROJECT).state, HostState::Ready);
-                let want = "progress: AWS has no m9g.2xlarge host free in us-east-2b.";
+                let want = "progress: AWS has no c9g.2xlarge host free in us-east-2b.";
                 assert!(say.lines().iter().any(|l| l == want));
             }
 
@@ -3724,11 +3780,11 @@ mod host_deploy_and_provision {
                     aws.zoned.counted = place;
                     let f = run(&w, &aws, &FakeSay::default()).unwrap_err();
                     assert_eq!(f, crate::step_failed(DEPLOY_FAILED));
-                    assert_eq!(deploy_lines(&w)[1], "deploy full type=m9g.2xlarge");
+                    assert_eq!(deploy_lines(&w)[1], "deploy full type=c9g.2xlarge");
                     assert_eq!(
                         cause(&w),
                         Some(SetupCause::NoCapacity {
-                            instance_type: "m9g.2xlarge".to_string(),
+                            instance_type: "c9g.2xlarge".to_string(),
                             zones: Vec::new(),
                         })
                     );
@@ -4008,7 +4064,7 @@ mod host_deploy_and_provision {
                                 format!("deploy aws reason={text}"),
                                 REFUSED_LINE.to_string(),
                                 REMOVED_LINE.to_string(),
-                                failed_line("m9g.large", text),
+                                failed_line("c9g.large", text),
                             ]
                         );
                         assert_eq!(
@@ -4031,7 +4087,7 @@ mod host_deploy_and_provision {
                         assert_eq!(aws.left(), Some(2), "{text}");
                         assert_eq!(
                             deploy_lines(&w).last().unwrap(),
-                            "deploy done type=m9g.large"
+                            "deploy done type=c9g.large"
                         );
                     }
                 }
@@ -4050,7 +4106,7 @@ mod host_deploy_and_provision {
                             [
                                 format!("deploy aws reason={text}"),
                                 REFUSED_LINE.to_string(),
-                                failed_line("m9g.large", text),
+                                failed_line("c9g.large", text),
                             ]
                         );
                         let calls = aws.stack_calls();
@@ -4080,7 +4136,7 @@ mod host_deploy_and_provision {
                         [
                             format!("deploy aws reason={ROLE}"),
                             REFUSED_LINE.to_string(),
-                            failed_line("m9g.large", ROLE),
+                            failed_line("c9g.large", ROLE),
                         ]
                     );
                     let calls = aws.stack_calls();
@@ -4101,7 +4157,7 @@ mod host_deploy_and_provision {
                             format!("deploy aws reason={DENIED}"),
                             REFUSED_LINE.to_string(),
                             REMOVED_LINE.to_string(),
-                            failed_line("m9g.large", DENIED),
+                            failed_line("c9g.large", DENIED),
                         ]
                     );
                     assert_eq!(aws.left(), None);
@@ -4120,7 +4176,7 @@ mod host_deploy_and_provision {
                             format!("deploy aws reason={TOKEN}"),
                             REFUSED_LINE.to_string(),
                             REMOVED_LINE.to_string(),
-                            failed_line("m9g.large", TOKEN),
+                            failed_line("c9g.large", TOKEN),
                         ]
                     );
                     assert_eq!((aws.left(), aws.made.get()), (None, 2));
@@ -4152,7 +4208,7 @@ mod host_deploy_and_provision {
                             [
                                 REFUSED_LINE.to_string(),
                                 format!("deploy kept stack={STACK} reason={why}"),
-                                failed_line("m9g.large", TOKEN),
+                                failed_line("c9g.large", TOKEN),
                             ]
                         );
                         assert!(!asked_to_remove(&aws), "{why}");
@@ -4176,7 +4232,7 @@ mod host_deploy_and_provision {
                             [
                                 REFUSED_LINE.to_string(),
                                 format!("deploy unremoved stack={STACK} reason={removal}"),
-                                failed_line("m9g.large", TOKEN),
+                                failed_line("c9g.large", TOKEN),
                             ]
                         );
                     }
@@ -4200,10 +4256,10 @@ mod host_deploy_and_provision {
                                 lines,
                                 [
                                     format!("deploy aws reason={FULL}"),
-                                    "deploy full type=m9g.large zone=us-east-2a".to_string(),
+                                    "deploy full type=c9g.large zone=us-east-2a".to_string(),
                                     format!("deploy unremoved stack={STACK} reason={text}"),
                                     REFUSED_LINE.to_string(),
-                                    failed_line("m9g.large", text),
+                                    failed_line("c9g.large", text),
                                 ]
                             );
                         }
@@ -4267,7 +4323,7 @@ mod host_deploy_and_provision {
                         [
                             format!("deploy aws reason={text}"),
                             REFUSED_LINE.to_string(),
-                            failed_line("m9g.2xlarge", text),
+                            failed_line("c9g.2xlarge", text),
                         ]
                     );
                     let calls = aws.stack_calls();
@@ -8698,6 +8754,14 @@ mod host_deploy_and_provision {
                 .expect("A deploy line")
         }
 
+        /// A `pending` lease of `PROJECT` of `size` that asks for `gib` GiB of memory.
+        fn asking(n: u32, size: &str, gib: u32) -> agentspace_state::Record {
+            agentspace_state::Record {
+                memory_gib: Some(gib),
+                ..pending(n, PROJECT, size)
+            }
+        }
+
         /// A run's update passes its type alone, or nothing, and no `RootVolumeGiB` (D132, pin P2).
         /// (plant ds03-update-default)
         #[test]
@@ -8705,18 +8769,18 @@ mod host_deploy_and_provision {
             let cases: Vec<(Vec<agentspace_state::Record>, Option<&str>)> = vec![
                 (
                     vec![pending(1, PROJECT, "s"), pending(2, PROJECT, "l")],
-                    Some("m9g.2xlarge"),
+                    Some("c9g.2xlarge"),
                 ),
-                (vec![pending(1, PROJECT, "m")], Some("m9g.xlarge")),
-                (vec![pending(1, PROJECT, "2xl")], Some("m9g.8xlarge")),
+                (vec![pending(1, PROJECT, "m")], Some("c9g.xlarge")),
+                (vec![pending(1, PROJECT, "2xl")], Some("c9g.8xlarge")),
                 (
                     vec![pending(1, PROJECT, "xl"), pending(2, PROJECT, "2xl")],
-                    Some("m9g.8xlarge"),
+                    Some("c9g.8xlarge"),
                 ),
-                (vec![pending(1, PROJECT, "4xl")], Some("m9g.16xlarge")),
+                (vec![pending(1, PROJECT, "4xl")], Some("c9g.16xlarge")),
                 (
                     vec![pending(1, PROJECT, "4xl"), pending(2, PROJECT, "2xl")],
-                    Some("m9g.16xlarge"),
+                    Some("c9g.16xlarge"),
                 ),
                 (vec![pending(1, PROJECT, "xxl")], None),
                 (
@@ -8727,6 +8791,13 @@ mod host_deploy_and_provision {
                     None,
                 ),
                 (vec![pending(1, "elsewhere", "xl")], None),
+                // The memory a lease asks for counts (D217 M2), and more than its size can have is no run's.
+                (vec![asking(1, "m", 16)], Some("m9g.xlarge")),
+                (
+                    vec![asking(1, "m", 32), pending(2, PROJECT, "l")],
+                    Some("m9g.2xlarge"),
+                ),
+                (vec![asking(1, "m", 33)], None),
                 (
                     vec![
                         lease(1, PROJECT, "released", "xl", Some(EC2), None),
@@ -8740,7 +8811,7 @@ mod host_deploy_and_provision {
                         lease(1, PROJECT, "ready", "m", Some(EC2), Some(EXPIRED)),
                         pending(2, PROJECT, "l"),
                     ],
-                    Some("m9g.2xlarge"),
+                    Some("c9g.2xlarge"),
                 ),
                 (vec![], None),
             ];
@@ -8813,7 +8884,7 @@ mod host_deploy_and_provision {
                 ],
             );
             run_to_start(&w, PROJECT, &aws, &no_env).unwrap_err();
-            assert!(deploy_call(&aws.calls()).ends_with("InstanceType=m9g.2xlarge"));
+            assert!(deploy_call(&aws.calls()).ends_with("InstanceType=c9g.2xlarge"));
         }
 
         #[test]
@@ -8856,7 +8927,7 @@ mod host_deploy_and_provision {
             let value = state.clone().into_os_string();
             let env = move |name: &str| (name == "AGENTSPACE_STATE_DIR").then(|| value.clone());
             run_to_start(&w, PROJECT, &aws, &env).unwrap_err();
-            assert!(deploy_call(&aws.calls()).ends_with("InstanceType=m9g.4xlarge"));
+            assert!(deploy_call(&aws.calls()).ends_with("InstanceType=c9g.4xlarge"));
             assert!(state.join("leases.lock").is_file());
         }
 
@@ -8878,19 +8949,19 @@ mod host_deploy_and_provision {
             let call = deploy_call(&aws.calls());
             // swimcoach's stack exists, so its lease's type is the one override (D128).
             assert!(
-                call.ends_with("| --parameter-overrides | InstanceType=m9g.2xlarge"),
+                call.ends_with("| --parameter-overrides | InstanceType=c9g.2xlarge"),
                 "{call}"
             );
             assert!(!call.contains("m9g.4xlarge"));
             let path = agentspace_hosts::host_log_path(&home(&w), "swimcoach");
             let text = std::fs::read_to_string(path).unwrap();
-            assert!(text.contains(" deploy done type=m9g.2xlarge\n"), "{text}");
+            assert!(text.contains(" deploy done type=c9g.2xlarge\n"), "{text}");
         }
 
         #[test]
         fn a_failed_deploy_step_logs_what_it_was_asked_for_and_leaves_no_type() {
             for (leases, field) in [
-                (vec![pending(1, PROJECT, "l")], " type=m9g.2xlarge"),
+                (vec![pending(1, PROJECT, "l")], " type=c9g.2xlarge"),
                 (vec![], ""),
             ] {
                 let w = World::new("run-failed");
@@ -9073,7 +9144,7 @@ mod host_deploy_and_provision {
             };
             assert_eq!(
                 decide(std::slice::from_ref(&pending_l)),
-                Some("m9g.2xlarge")
+                Some("c9g.2xlarge")
             );
             assert_eq!(decide(&[live.clone(), pending_l.clone()]), None);
             // Another driver's `ready` record still holds the project's host: it is the project's.
@@ -9088,7 +9159,7 @@ mod host_deploy_and_provision {
                 Some(EC2),
                 Some("2026-11-23T12:00:00Z"),
             );
-            assert_eq!(decide(&[expiring, pending_l.clone()]), Some("m9g.2xlarge"));
+            assert_eq!(decide(&[expiring, pending_l.clone()]), Some("c9g.2xlarge"));
             let later = lease(
                 5,
                 PROJECT,

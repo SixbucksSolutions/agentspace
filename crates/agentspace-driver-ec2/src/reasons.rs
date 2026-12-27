@@ -26,19 +26,23 @@
 //!   unchanged.
 //! - **The sizes that `windows/amd64`'s message, the GPU's and the class's list MUST be the map's**,
 //!   never typed again here (D206 G4b).
-//! - **Until v1.16-T02, a request that asks for memory MUST have `unsupported_memory`, and one that asks for
-//!   a disk `unsupported_disk`**, whatever the platform and size, after every other reason that applies
-//!   ([`reasons_of`]; D218 G2, G9): this build gives a lease neither, and says so.
-//! - **A request that asks for no GPU and no class, on any platform but `windows/amd64`, MUST give the reasons and
-//!   messages it gave before v1.15.**
+//! - **A request that asks for more memory than its size can have MUST be `unsupported_memory`** (D217 M3;
+//!   [`too_much_memory`]), judged at its size, by a GPU's own table when it asks for one, whatever the
+//!   platform. **At a size that is a reason of its own, it MUST be one only when no size has that memory.**
+//!   The message says the most the size has and the smallest size that has enough, or the most any size has.
+//! - **Until v1.16's disks (#0609), a request that asks for a disk MUST have `unsupported_disk`**, whatever the
+//!   platform and size, after every other reason that applies ([`reasons_of`]; D218 G2, G9): this build
+//!   gives a lease none, and says so.
+//! - **A request that asks for no GPU, no class, no memory and no disk, on any platform but `windows/amd64`, MUST
+//!   give the reasons and messages it gave before v1.15.**
 //! - **A reason's message MUST quote the value that cannot be met, MUST name no backend, and MUST
 //!   be driver.md's byte for byte.**
 
 use agentspace_driver_api::{DiskAsked, PlaceRequest, Reason};
 
 use crate::sizes::{
-    CLASS_PLATFORM, CLASSES, GPU_PLATFORM, class_sizes_on, class_type_on, gpu_sizes_on,
-    gpu_type_on, instance_type_on, sizes_on,
+    CLASS_PLATFORM, CLASSES, GPU_PLATFORM, SIZES, class_sizes_on, class_type_on, gpu_sizes_on,
+    gpu_type_on, instance_type_on, most_memory_on, sizes_on,
 };
 use crate::text::quote;
 
@@ -98,10 +102,13 @@ fn gpu_takes(gpu: &str, size: &str) -> bool {
 /// unsupported. `no_capacity` is decided by the host, never here.
 pub fn reasons_of(req: &PlaceRequest<'_>) -> Vec<Reason> {
     let mut out = reasons(req.platform, req.profile, req.size, req.gpu, req.class);
-    if let Some(gib) = req.memory_gib {
+    if let Some(message) = req
+        .memory_gib
+        .and_then(|gib| too_much_memory(req.platform, req.size, req.gpu, gib))
+    {
         out.push(Reason {
             code: "unsupported_memory",
-            message: no_memory_yet(gib),
+            message,
         });
     }
     if !req.disks.is_empty() {
@@ -113,11 +120,48 @@ pub fn reasons_of(req: &PlaceRequest<'_>) -> Vec<Reason> {
     out
 }
 
-/// `unsupported_memory`'s message until this driver serves a lease's memory (D218 G2, G9).
-fn no_memory_yet(gib: u32) -> String {
-    format!(
-        "Memory of {gib} GiB cannot be served yet; this build of agentspace gives a lease its size's own memory alone. Leave --memory out."
-    )
+/// `unsupported_memory`'s message for a lease of `size` that asks for `gib` GiB, or `None` when that size can
+/// have it (D217 M3). With `gpu` the GPU's table decides, whatever the platform; with none, the platform's
+/// own types do, and on a platform that is not supported every supported one's, as for the size. A size
+/// that takes no such lease has a reason of its own, so there this is one only when no size has the memory.
+/// Every figure and every size in it is the map's ([`most_memory_on`]).
+fn too_much_memory(platform: &str, size: &str, gpu: Option<&str>, gib: u32) -> Option<String> {
+    let on: Vec<&str> = match (gpu, supported(platform)) {
+        (Some(_), _) => vec![GPU_PLATFORM],
+        (None, Some(p)) => vec![p.name],
+        (None, None) => PLATFORMS.iter().map(|p| p.name).collect(),
+    };
+    let most_at = |size: &str| on.iter().filter_map(|p| most_memory_on(p, gpu, size)).max();
+    // Each size that such a lease takes, smallest first, with the most it can have.
+    let sizes: Vec<(&str, u32)> = SIZES
+        .into_iter()
+        .filter_map(|s| most_at(s).map(|most| (s, most)))
+        .collect();
+    let enough = sizes.iter().find(|(_, most)| *most >= gib);
+    let max = sizes.iter().map(|(_, most)| *most).max()?;
+    let (largest, _) = sizes.iter().find(|(_, most)| *most == max)?;
+    let with = gpu.map_or(String::new(), |gpu| format!(" with GPU '{}'", quote(gpu)));
+    let Some(most) = most_at(size) else {
+        return enough.is_none().then(|| {
+            format!(
+                "Memory of {gib} GiB is more than any size has{with}: the most is {max} GiB, at size {largest}."
+            )
+        });
+    };
+    if most >= gib {
+        return None;
+    }
+    let that = if gpu.is_some() { " with that GPU" } else { "" };
+    let ask = match enough {
+        Some((enough, _)) => format!(
+            "The smallest size{that} that has it is {enough}: ask for that size, or for less memory."
+        ),
+        None => format!("No size{that} has it: the most is {max} GiB, at size {largest}."),
+    };
+    Some(format!(
+        "Memory of {gib} GiB is more than size '{}' has{with}, which is {most} GiB at most. {ask}",
+        quote(size)
+    ))
 }
 
 /// `unsupported_disk`'s message until this driver serves a lease's disks (D218 G2, G9), which names each
@@ -317,7 +361,7 @@ fn unsupported_size(size: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::sizes::{GPUS, SIZES};
+    use crate::sizes::{GPUS, lease_type_on};
 
     fn codes(r: &[Reason]) -> Vec<&'static str> {
         r.iter().map(|r| r.code).collect()
@@ -966,8 +1010,8 @@ mod tests {
         );
     }
 
-    // Memory and disks asked, which this build serves none of (D218 G2, G9). The messages are written out
-    // here, never taken from the code.
+    // Memory asked (D217 M3), and disks, which this build serves none of (D218 G2, G9). The messages are
+    // written out here, never taken from the code.
 
     const D: DiskAsked<'static> = DiskAsked {
         name: "D",
@@ -1001,15 +1045,6 @@ mod tests {
         }
     }
 
-    fn no_memory(gib: u32) -> (&'static str, String) {
-        (
-            "unsupported_memory",
-            format!(
-                "Memory of {gib} GiB cannot be served yet; this build of agentspace gives a lease its size's own memory alone. Leave --memory out."
-            ),
-        )
-    }
-
     fn no_disks(which: &str) -> (&'static str, String) {
         (
             "unsupported_disk",
@@ -1019,20 +1054,302 @@ mod tests {
         )
     }
 
-    #[test]
-    fn memory_on_a_supported_request_is_unsupported_memory_alone() {
-        for (platform, profile) in [
-            ("linux/arm64", "agent-linux"),
-            ("linux/amd64", "agent-linux"),
-            ("windows/amd64", "agent-windows"),
-        ] {
-            // One the size has already is no exception yet.
-            for gib in [1, 64, 65536] {
-                let req = asked(platform, profile, "xl", Some(gib), &[]);
-                assert_eq!(told(reasons_of(&req)), [no_memory(gib)], "{platform} {gib}");
-            }
-            assert!(reasons_of(&asked(platform, profile, "xl", None, &[])).is_empty());
+    /// A request with its platform's own profile, for `gpu` and `memory_gib`.
+    fn with_memory<'a>(
+        platform: &'a str,
+        size: &'a str,
+        gpu: Option<&'a str>,
+        memory_gib: u32,
+    ) -> PlaceRequest<'a> {
+        let profile = supported(platform).map_or("agent-linux", |p| p.profile);
+        PlaceRequest {
+            gpu,
+            ..asked(platform, profile, size, Some(memory_gib), &[])
         }
+    }
+
+    /// Every platform, size and GPU with each memory at the edges of what its types have, with its type or
+    /// its reason: `<GiB> <type>`, or `<GiB> ><most> <enough>` for a memory past the most that size can have,
+    /// with the smallest size that has it, `-` for none (D217 M2, M3). Every cell is a literal.
+    #[test]
+    fn each_size_and_memory_gives_the_type_or_the_reason_written_out() {
+        let rows: &[(&str, Option<&str>, &str, &str)] = &[
+            (
+                "linux/arm64",
+                None,
+                "xs",
+                "1 c9g.large, 4 c9g.large, 5 m9g.large, 8 m9g.large, 9 r9g.large, 16 r9g.large, 17 >16 m, 65536 >16 -",
+            ),
+            (
+                "linux/arm64",
+                None,
+                "s",
+                "1 c9g.large, 4 c9g.large, 5 m9g.large, 8 m9g.large, 9 r9g.large, 16 r9g.large, 17 >16 m, 65536 >16 -",
+            ),
+            (
+                "linux/arm64",
+                None,
+                "m",
+                "1 c9g.xlarge, 8 c9g.xlarge, 9 m9g.xlarge, 16 m9g.xlarge, 17 r9g.xlarge, 32 r9g.xlarge, 33 >32 l, 65536 >32 -",
+            ),
+            (
+                "linux/arm64",
+                None,
+                "l",
+                "1 c9g.2xlarge, 16 c9g.2xlarge, 17 m9g.2xlarge, 32 m9g.2xlarge, 33 r9g.2xlarge, 64 r9g.2xlarge, 65 >64 xl, 65536 >64 -",
+            ),
+            (
+                "linux/arm64",
+                None,
+                "xl",
+                "1 c9g.4xlarge, 32 c9g.4xlarge, 33 m9g.4xlarge, 64 m9g.4xlarge, 65 r9g.4xlarge, 128 r9g.4xlarge, 129 >128 2xl, 65536 >128 -",
+            ),
+            (
+                "linux/arm64",
+                None,
+                "2xl",
+                "1 c9g.8xlarge, 64 c9g.8xlarge, 65 m9g.8xlarge, 128 m9g.8xlarge, 129 r9g.8xlarge, 256 r9g.8xlarge, 257 >256 4xl, 65536 >256 -",
+            ),
+            (
+                "linux/arm64",
+                None,
+                "4xl",
+                "1 c9g.16xlarge, 128 c9g.16xlarge, 129 m9g.16xlarge, 256 m9g.16xlarge, 257 r9g.16xlarge, 512 r9g.16xlarge, 513 >512 -, 65536 >512 -",
+            ),
+            (
+                "linux/amd64",
+                None,
+                "xs",
+                "1 c8a.large, 4 c8a.large, 5 m8a.large, 8 m8a.large, 9 r8a.large, 16 r8a.large, 17 >16 m, 65536 >16 -",
+            ),
+            (
+                "linux/amd64",
+                None,
+                "s",
+                "1 c8a.large, 4 c8a.large, 5 m8a.large, 8 m8a.large, 9 r8a.large, 16 r8a.large, 17 >16 m, 65536 >16 -",
+            ),
+            (
+                "linux/amd64",
+                None,
+                "m",
+                "1 c8a.xlarge, 8 c8a.xlarge, 9 m8a.xlarge, 16 m8a.xlarge, 17 r8a.xlarge, 32 r8a.xlarge, 33 >32 l, 65536 >32 -",
+            ),
+            (
+                "linux/amd64",
+                None,
+                "l",
+                "1 c8a.2xlarge, 16 c8a.2xlarge, 17 m8a.2xlarge, 32 m8a.2xlarge, 33 r8a.2xlarge, 64 r8a.2xlarge, 65 >64 xl, 65536 >64 -",
+            ),
+            (
+                "linux/amd64",
+                None,
+                "xl",
+                "1 c8a.4xlarge, 32 c8a.4xlarge, 33 m8a.4xlarge, 64 m8a.4xlarge, 65 r8a.4xlarge, 128 r8a.4xlarge, 129 >128 2xl, 65536 >128 -",
+            ),
+            (
+                "linux/amd64",
+                None,
+                "2xl",
+                "1 c8a.8xlarge, 64 c8a.8xlarge, 65 m8a.8xlarge, 128 m8a.8xlarge, 129 r8a.8xlarge, 256 r8a.8xlarge, 257 >256 4xl, 65536 >256 -",
+            ),
+            (
+                "linux/amd64",
+                None,
+                "4xl",
+                "1 c8a.16xlarge, 128 c8a.16xlarge, 129 m8a.16xlarge, 256 m8a.16xlarge, 257 r8a.16xlarge, 512 r8a.16xlarge, 513 >512 -, 65536 >512 -",
+            ),
+            (
+                "windows/amd64",
+                None,
+                "xl",
+                "1 m8a.4xlarge, 64 m8a.4xlarge, 65 r8a.4xlarge, 128 r8a.4xlarge, 129 >128 2xl, 65536 >128 -",
+            ),
+            (
+                "windows/amd64",
+                None,
+                "2xl",
+                "1 c8a.8xlarge, 64 c8a.8xlarge, 65 m8a.8xlarge, 128 m8a.8xlarge, 129 r8a.8xlarge, 256 r8a.8xlarge, 257 >256 4xl, 65536 >256 -",
+            ),
+            (
+                "windows/amd64",
+                None,
+                "4xl",
+                "1 c8a.16xlarge, 128 c8a.16xlarge, 129 m8a.16xlarge, 256 m8a.16xlarge, 257 r8a.16xlarge, 512 r8a.16xlarge, 513 >512 -, 65536 >512 -",
+            ),
+            (
+                "windows/amd64",
+                Some("l4"),
+                "xl",
+                "1 g6.4xlarge, 64 g6.4xlarge, 65 >64 2xl, 65536 >64 -",
+            ),
+            (
+                "windows/amd64",
+                Some("l4"),
+                "2xl",
+                "1 g6.8xlarge, 128 g6.8xlarge, 129 >128 4xl, 65536 >128 -",
+            ),
+            (
+                "windows/amd64",
+                Some("l4"),
+                "4xl",
+                "1 g6.16xlarge, 256 g6.16xlarge, 257 >256 -, 65536 >256 -",
+            ),
+            (
+                "windows/amd64",
+                Some("l40s"),
+                "xl",
+                "1 g6e.4xlarge, 128 g6e.4xlarge, 129 >128 2xl, 65536 >128 -",
+            ),
+            (
+                "windows/amd64",
+                Some("l40s"),
+                "2xl",
+                "1 g6e.8xlarge, 256 g6e.8xlarge, 257 >256 4xl, 65536 >256 -",
+            ),
+            (
+                "windows/amd64",
+                Some("l40s"),
+                "4xl",
+                "1 g6e.16xlarge, 512 g6e.16xlarge, 513 >512 -, 65536 >512 -",
+            ),
+        ];
+        let (mut types, mut reasons) = (0, 0);
+        for (platform, gpu, size, cells) in rows {
+            for cell in cells.split(", ") {
+                let words: Vec<&str> = cell.split(' ').collect();
+                let gib: u32 = words[0].parse().unwrap();
+                let req = with_memory(platform, size, *gpu, gib);
+                let got = told(reasons_of(&req));
+                let what = format!("{platform} {gpu:?} {size}: {cell}");
+                let ty = lease_type_on(platform, (&req).into());
+                let Some(most) = words[1].strip_prefix('>') else {
+                    assert_eq!((ty, got), (Some(words[1]), vec![]), "{what}");
+                    types += 1;
+                    continue;
+                };
+                let (with, that) = match gpu {
+                    Some(gpu) => (format!(" with GPU '{gpu}'"), " with that GPU"),
+                    None => (String::new(), ""),
+                };
+                let max = if *gpu == Some("l4") { 256 } else { 512 };
+                let ask = match words[2] {
+                    "-" => format!("No size{that} has it: the most is {max} GiB, at size 4xl."),
+                    enough => format!(
+                        "The smallest size{that} that has it is {enough}: ask for that size, or for less memory."
+                    ),
+                };
+                let message = format!(
+                    "Memory of {gib} GiB is more than size '{size}' has{with}, which is {most} GiB at most. {ask}"
+                );
+                assert_eq!(ty, None, "{what}");
+                assert_eq!(got, [("unsupported_memory", message)], "{what}");
+                reasons += 1;
+            }
+        }
+        assert_eq!((types, reasons), (112, 46));
+    }
+
+    /// Each form of the message, whole.
+    #[test]
+    fn the_memory_messages_are_the_ones_written_out() {
+        for (platform, size, gpu, gib, want) in [
+            (
+                "linux/arm64",
+                "m",
+                None,
+                64,
+                "Memory of 64 GiB is more than size 'm' has, which is 32 GiB at most. The smallest size that has it is l: ask for that size, or for less memory.",
+            ),
+            // The smallest that has it, not the next: l has 64.
+            (
+                "linux/arm64",
+                "m",
+                None,
+                65,
+                "Memory of 65 GiB is more than size 'm' has, which is 32 GiB at most. The smallest size that has it is xl: ask for that size, or for less memory.",
+            ),
+            (
+                "linux/amd64",
+                "xl",
+                None,
+                513,
+                "Memory of 513 GiB is more than size 'xl' has, which is 128 GiB at most. No size has it: the most is 512 GiB, at size 4xl.",
+            ),
+            (
+                "windows/amd64",
+                "xl",
+                Some("l4"),
+                65,
+                "Memory of 65 GiB is more than size 'xl' has with GPU 'l4', which is 64 GiB at most. The smallest size with that GPU that has it is 2xl: ask for that size, or for less memory.",
+            ),
+            (
+                "windows/amd64",
+                "4xl",
+                Some("l4"),
+                257,
+                "Memory of 257 GiB is more than size '4xl' has with GPU 'l4', which is 256 GiB at most. No size with that GPU has it: the most is 256 GiB, at size 4xl.",
+            ),
+        ] {
+            let req = with_memory(platform, size, gpu, gib);
+            let want = ("unsupported_memory", want.to_string());
+            assert_eq!(told(reasons_of(&req)), [want]);
+        }
+    }
+
+    /// At a size that is a reason of its own, the memory is one too only when no size has it.
+    #[test]
+    fn at_a_size_not_taken_the_memory_is_a_reason_only_when_no_size_has_it() {
+        for (platform, size, gpu, most) in [
+            ("linux/arm64", "xxl", None, 512),
+            ("windows/amd64", "m", None, 512),
+            ("windows/amd64", "m", Some("l4"), 256),
+            ("windows/amd64", "l", Some("l40s"), 512),
+        ] {
+            let ask = |gib| told(reasons_of(&with_memory(platform, size, gpu, gib)));
+            let size_alone = ask(1);
+            assert_eq!(size_alone.len(), 1, "{platform} {size}");
+            assert_eq!(size_alone[0].0, "unsupported_size", "{platform} {size}");
+            assert_eq!(ask(most), size_alone, "{platform} {size}");
+            let with = gpu.map_or(String::new(), |gpu| format!(" with GPU '{gpu}'"));
+            let message = format!(
+                "Memory of {} GiB is more than any size has{with}: the most is {most} GiB, at size 4xl.",
+                most + 1
+            );
+            let want = [size_alone[0].clone(), ("unsupported_memory", message)];
+            assert_eq!(ask(most + 1), want, "{platform} {size}");
+        }
+        assert_eq!(
+            reasons_of(&with_memory("windows/amd64", "m", Some("l4"), 300))[1].message,
+            "Memory of 300 GiB is more than any size has with GPU 'l4': the most is 256 GiB, at size 4xl."
+        );
+    }
+
+    /// On a platform that is not supported the memory is judged as on a supported one, and with a GPU by the
+    /// GPU's table whatever the platform.
+    #[test]
+    fn on_another_platform_the_memory_is_judged_as_the_size_is() {
+        let platform_alone = |platform, size, gpu, gib| {
+            let got = told(reasons_of(&with_memory(platform, size, gpu, gib)));
+            assert_eq!(got[0].0, "unsupported_platform", "{platform} {size} {gib}");
+            got.into_iter().skip(1).collect::<Vec<_>>()
+        };
+        assert_eq!(platform_alone("windows/arm64", "m", None, 32), []);
+        assert_eq!(
+            platform_alone("windows/arm64", "m", None, 33),
+            [(
+                "unsupported_memory",
+                "Memory of 33 GiB is more than size 'm' has, which is 32 GiB at most. The smallest size that has it is l: ask for that size, or for less memory.".to_string()
+            )]
+        );
+        // Linux has 128 GiB at xl, and an l4 has 64.
+        assert_eq!(platform_alone("linux/arm64", "xl", Some("l4"), 64), []);
+        assert_eq!(
+            platform_alone("linux/arm64", "xl", Some("l4"), 128),
+            [(
+                "unsupported_memory",
+                "Memory of 128 GiB is more than size 'xl' has with GPU 'l4', which is 64 GiB at most. The smallest size with that GPU that has it is 2xl: ask for that size, or for less memory.".to_string()
+            )]
+        );
     }
 
     #[test]
@@ -1068,36 +1385,47 @@ mod tests {
     #[test]
     fn memory_and_disks_come_last_beside_every_other_reason_that_applies() {
         let disks = [D, named("E")];
-        let both = [no_memory(64), no_disks("Disks 'D' and 'E'")];
-        let req = asked("windows/arm64", "x", "xxl", Some(64), &disks);
+        let past = |with: &str, most: u32| {
+            (
+                "unsupported_memory",
+                format!(
+                    "Memory of 513 GiB is more than any size has{with}: the most is {most} GiB, at size 4xl."
+                ),
+            )
+        };
+        let no_disk = no_disks("Disks 'D' and 'E'");
+        let req = asked("windows/arm64", "x", "xxl", Some(513), &disks);
         let mut want = told(reasons("windows/arm64", "x", "xxl", None, None));
         assert_eq!(want.len(), 3);
-        want.extend(both.clone());
+        want.extend([past("", 512), no_disk.clone()]);
         assert_eq!(told(reasons_of(&req)), want);
-        // Beside a GPU that the platform and the size have not, and beside one they have.
-        for (platform, size, others) in [("linux/arm64", "s", 2), ("windows/amd64", "xl", 0)] {
+        // Beside a GPU that the platform and the size have not.
+        let req = PlaceRequest {
+            gpu: Some("l4"),
+            ..asked("linux/arm64", "agent-linux", "s", Some(513), &disks)
+        };
+        let got = told(reasons_of(&req));
+        assert_eq!(got.len(), 4);
+        assert_eq!(got[2..], [past(" with GPU 'l4'", 256), no_disk.clone()]);
+        // A lease with both keeps the disks' reason alone when its memory can be served.
+        for (platform, size, gpu) in [
+            ("linux/arm64", "l", None),
+            ("windows/amd64", "xl", None),
+            ("windows/amd64", "xl", Some("l4")),
+        ] {
             let req = PlaceRequest {
-                gpu: Some("l4"),
-                ..asked(
-                    platform,
-                    supported(platform).unwrap().profile,
-                    size,
-                    Some(64),
-                    &disks,
-                )
+                disks: &disks,
+                ..with_memory(platform, size, gpu, 64)
             };
-            let got = told(reasons_of(&req));
-            assert_eq!(got[others..], both, "{platform}");
+            let want = std::slice::from_ref(&no_disk);
+            assert_eq!(told(reasons_of(&req)), want, "{platform}");
         }
         // And disks beside a class.
         let req = PlaceRequest {
             class: Some("c"),
             ..asked("windows/amd64", "agent-windows", "xl", None, &disks)
         };
-        assert_eq!(
-            told(reasons_of(&req)),
-            [class_c_size("xl"), both[1].clone()]
-        );
+        assert_eq!(told(reasons_of(&req)), [class_c_size("xl"), no_disk]);
     }
 
     #[test]
