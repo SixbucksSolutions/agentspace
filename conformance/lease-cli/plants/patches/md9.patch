@@ -1,0 +1,13 @@
+diff --git a/crates/agentspace-cli/src/parse.rs b/crates/agentspace-cli/src/parse.rs
+index 8105e4a0..224af401 100644
+--- a/crates/agentspace-cli/src/parse.rs
++++ b/crates/agentspace-cli/src/parse.rs
+@@ -225,7 +225,7 @@ const PAIRS: [(&str, &str); 19] = [
+     (CLASS, "plan"),
+     (CLASS, "board"),
+     (CLASS, "epic"),
+-    (CLASS, MEMORY),
++    (CLASS, "epic"),
+ ];
+ 
+ /// The sizes a resident lease takes, normalized (D139 E2, amending D138 R1; pin P3).

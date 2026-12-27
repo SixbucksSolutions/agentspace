@@ -1,0 +1,13 @@
+diff --git a/crates/agentspace-values/src/disks.rs b/crates/agentspace-values/src/disks.rs
+index 1370291f..f4641ed6 100644
+--- a/crates/agentspace-values/src/disks.rs
++++ b/crates/agentspace-values/src/disks.rs
+@@ -36,7 +36,7 @@ pub fn disk_max_gib(platform: &str) -> i32 {
+ /// A disk's letter, `D` to `G` in either case, in upper case; `None` for anything else.
+ pub fn disk_letter(v: &str) -> Option<char> {
+     match v.as_bytes() {
+-        [b] if matches!(b.to_ascii_uppercase(), b'D'..=b'G') => {
++        [b] if matches!(b.to_ascii_uppercase(), b'D'..=b'H') => {
+             Some(char::from(b.to_ascii_uppercase()))
+         }
+         _ => None,

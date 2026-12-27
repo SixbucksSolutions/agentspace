@@ -1,0 +1,17 @@
+diff --git a/crates/agentspace-driver-ec2/src/reasons.rs b/crates/agentspace-driver-ec2/src/reasons.rs
+index 353c3f9b..3aa6d723 100644
+--- a/crates/agentspace-driver-ec2/src/reasons.rs
++++ b/crates/agentspace-driver-ec2/src/reasons.rs
+@@ -104,12 +104,6 @@ pub fn reasons_of(req: &PlaceRequest<'_>) -> Vec<Reason> {
+             message: no_memory_yet(gib),
+         });
+     }
+-    if !req.disks.is_empty() {
+-        out.push(Reason {
+-            code: "unsupported_disk",
+-            message: no_disk_yet(req.disks),
+-        });
+-    }
+     out
+ }
+ 

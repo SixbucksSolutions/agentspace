@@ -1,0 +1,12 @@
+diff --git a/crates/agentspace-state/src/lib.rs b/crates/agentspace-state/src/lib.rs
+index 6286b272..f6b1fc93 100644
+--- a/crates/agentspace-state/src/lib.rs
++++ b/crates/agentspace-state/src/lib.rs
+@@ -788,6 +788,7 @@ fn state_at(r: &Record, now: i64) -> &str {
+ /// (D1).
+ pub fn lease_document(r: &Record, now: i64) -> Value {
+     let mut o = base_members(r);
++    o.shift_remove("memory_gib");
+     if is_expired(r, now) {
+         o.insert("state".into(), "expired".into());
+         // shift_remove keeps the other members in order; remove would swap the last one in.

@@ -1,13 +1,13 @@
 diff --git a/crates/agentspace-state/src/lib.rs b/crates/agentspace-state/src/lib.rs
-index 16081d7..a42e575 100644
+index 6286b272..898b25ee 100644
 --- a/crates/agentspace-state/src/lib.rs
 +++ b/crates/agentspace-state/src/lib.rs
-@@ -330,6 +330,8 @@ fn base_members(r: &Record) -> Map<String, Value> {
+@@ -409,6 +409,8 @@ fn base_members(r: &Record) -> Map<String, Value> {
      }
      if let Some(c) = &r.class {
          o.insert("class".into(), c.clone().into());
 +    } else {
 +        o.insert("class".into(), Value::Null);
      }
-     if let Some(l) = &r.label {
-         o.insert("label".into(), l.clone().into());
+     if let Some(n) = r.memory_gib {
+         o.insert("memory_gib".into(), n.into());

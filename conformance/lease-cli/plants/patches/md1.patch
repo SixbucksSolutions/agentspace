@@ -1,0 +1,16 @@
+diff --git a/crates/agentspace-values/src/lib.rs b/crates/agentspace-values/src/lib.rs
+index 96f7622d..45812a3e 100644
+--- a/crates/agentspace-values/src/lib.rs
++++ b/crates/agentspace-values/src/lib.rs
+@@ -340,10 +340,7 @@ pub fn disk(platform: &str, v: &str) -> Result<Disk, ValueError> {
+             )
+         })?
+     } else if name.len() == 1 && name.bytes().all(|b| b.is_ascii_alphabetic()) {
+-        return Err(refused(format!(
+-            "is named by a letter, which is for Windows alone. Name it for what is on it or for its \
+-             ticket, {GOOD_DISK_NAMES}."
+-        )));
++        name.to_ascii_lowercase()
+     } else {
+         disk_name(&name.to_ascii_lowercase()).map_err(|_| {
+             refused(format!(

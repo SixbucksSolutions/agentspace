@@ -1,0 +1,18 @@
+diff --git a/crates/agentspace-values/src/disks.rs b/crates/agentspace-values/src/disks.rs
+index 1370291f..2736b3b9 100644
+--- a/crates/agentspace-values/src/disks.rs
++++ b/crates/agentspace-values/src/disks.rs
+@@ -173,13 +173,6 @@ pub fn disk_speed(
+         return Err(DiskLimit::Iops { given: iops });
+     }
+     let max = gib * IOPS_PER_GIB;
+-    if iops > max {
+-        return Err(DiskLimit::IopsForGib {
+-            given: iops,
+-            gib,
+-            max,
+-        });
+-    }
+     let max = iops / IOPS_PER_MBPS;
+     let mbps = mbps.unwrap_or(DISK_MBPS.min(max));
+     if !(MBPS_RANGE.0..=MBPS_RANGE.1).contains(&mbps) {

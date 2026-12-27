@@ -1,0 +1,13 @@
+diff --git a/crates/agentspace-values/src/lib.rs b/crates/agentspace-values/src/lib.rs
+index 96f7622d..05cd6093 100644
+--- a/crates/agentspace-values/src/lib.rs
++++ b/crates/agentspace-values/src/lib.rs
+@@ -279,7 +279,7 @@ const CLASSES: [&str; 3] = ["c", "m", "r"];
+ /// D217 M2). Normal form: the number, trimmed, its leading zeros dropped. The field is `memory`.
+ pub fn memory(v: &str) -> Result<u32, ValueError> {
+     match whole(trim(v)) {
+-        Some(gib) if (1..=MOST_MEMORY_GIB).contains(&gib) => Ok(gib),
++        Some(gib) if (0..=MOST_MEMORY_GIB).contains(&gib) => Ok(gib),
+         _ => Err(invalid(
+             "memory",
+             format!(

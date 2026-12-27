@@ -1,0 +1,13 @@
+diff --git a/crates/agentspace-values/src/disks.rs b/crates/agentspace-values/src/disks.rs
+index 1370291f..717d6bbf 100644
+--- a/crates/agentspace-values/src/disks.rs
++++ b/crates/agentspace-values/src/disks.rs
+@@ -29,7 +29,7 @@ pub fn disk_max_gib(platform: &str) -> i32 {
+     if platform == WINDOWS_AMD64 {
+         16_384
+     } else {
+-        512
++        16_384
+     }
+ }
+ 
