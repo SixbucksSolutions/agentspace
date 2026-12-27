@@ -450,3 +450,7 @@ RFC 2119 keywords; the capitals are load-bearing. From v1.14 (D197 A1, A2;
 - **D122**: 2 hours without Terry's input releases every lease and stops every host;
   `scripts\terry-idle.ps1` until #0297 puts it in the keeper.
 - **D123 to D126**: v1.0's scope, where its turns run, its layout, and this split.
+
+## Once a week: the disks on stopped hosts
+
+**From v1.16-T02's install, the keeper MUST send Terry a list, once a week, of every data disk on a host that is stopped** (D217 K5), since each is paid for until it is removed. For each disk: its project, its name, its GiB, its IOPS and MiB/s, and how long its host has been stopped. A week with no such disk gets one line that says so. It removes none: a removal takes Terry's typed word.
