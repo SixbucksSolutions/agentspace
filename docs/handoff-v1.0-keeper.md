@@ -41,10 +41,11 @@ of ItineraryWatch's measured turns. This file stands alone.
      lines are in [When a host sends a request](#when-a-host-sends-a-request), below. It MUST NOT be armed before
      the `agentspace-requests` stack is made, which waits on Terry's word.
    - A sampler watch, if a sampler runs (below).
-   - **When the AWS sign-in ends**, read once, not watched (D191 K4): `aws signin list-sessions --region us-east-2
+   - **When the AWS sign-in ends**, read once, not watched (D191 K4): `aws signin list-sessions --region us-west-2
      --status ACTIVE --query "items[].[issuedAt,expiresAt]" --output table`, in Unix seconds, naming the region Terry
      signed in to. From 7 days before the newest one ends, the keeper MUST tell Terry the date, once a day, and ask him
-     to run `aws login --remote`. The one of 2026-12-23 ends at 9:02am Eastern, 2027-03-23.
+     to run `aws login --remote`. Since 2026-12-24 that is us-west-2, the region of the
+     default profile (`aws configure get region`). The one of 9:07am Eastern, 2026-12-27, ends at 10:07am, 2027-03-27.
    - **An old sign-in cannot make a new host** (2026-12-25; #0540, #0541, #0542): on one about 28 hours old AWS refused a new host's stack and the
      `agentspace-requests` stack, though the session lasts 90 days. Until #0540 is installed, look at the sign-in's age first when a new
      stack is refused, in every region he may have signed in to, since `list-sessions` shows one region's sessions alone.

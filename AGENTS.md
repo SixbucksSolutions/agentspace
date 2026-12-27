@@ -550,7 +550,7 @@ lease API: projects ask for compute and get a way to SSH in, without knowing wha
 - **v1.16 (#0543) is laid out on Terry's word** ("Yes. Lay it out.", 2026-12-27; its design D215, its layout D216): five stories, #0540, #0542, #0541, #0604 and #0605, in Ready For Work,
   as one turn, T01, cap 4 hours, on agentspace's EC2 host with a dev lead each. Its plan is [docs/plans/v1.16.json](docs/plans/v1.16.json). agentspace makes its stacks in sessions of a role of its own,
   sets its roles up by one command, and says a week ahead when the sign-in ends. **T01 starts only on his word, and no AWS role is made before he approves its rights** (D215 S3).
-  **Nobody signs in to AWS again until the proof has passed** (D216 L6, L7): calls at more than 12 hours and more than 28 after the sign-in of about 9:00am Eastern, 2026-12-27.
+  **Nobody signs in to AWS again until the proof has passed** (D216 L6, L7): calls at more than 12 hours and more than 28 after the sign-in of 9:07am Eastern, 2026-12-27.
 - **agentspace's own old connection name, `agentspace-project.agentspace`, is switched off** on Terry's word (done by 12:07pm Eastern, 2026-12-25; D199), by ssh
   configuration on the laptop alone, with no code change. Sessions MUST be started on `host-001.agentspace.project.agentspace`. No
   other project's old name is touched. #0534, a code change for it, is dropped.

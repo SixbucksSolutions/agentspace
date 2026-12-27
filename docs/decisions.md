@@ -11330,7 +11330,7 @@ RFC 2119 keywords; the capitals are load-bearing. **Terry, 2026-12-27: "Yes. Lay
   | CloudWatch | Make, read and delete alarms | Alarms `agentspace-*` |
   | SNS and SQS | Make, change, read and delete the requests topic and queue | `agentspace-requests.fifo` |
 
-  - **What it means:** whoever holds this role can make another role with any right, since it may make roles. It gives nothing to anyone who is not already signed in as Terry, who can do all of it today. It MUST NOT be able to change itself or `agentspace-run-command`: both are denied by name.
+  - **What it means:** whoever holds this role can make another role with any right, since it may make roles. It gives nothing to anyone who is not already signed in as Terry, who can do all of it today: his IAM user holds `AdministratorAccess` (the keeper, 2026-12-27). It MUST NOT be able to change itself or `agentspace-run-command`: both are denied by name.
   - **A right the live check shows is missing goes to Terry before it is added.**
 - **S4, not taken:**
   - **A CloudFormation service role,** which only CloudFormation could use. AWS says that one can never be taken off a stack again, so there is no way back, and nobody has shown it on an old sign-in. It is the next choice if the role above is refused.
@@ -11349,14 +11349,15 @@ RFC 2119 keywords; the capitals are load-bearing. **Terry, 2026-12-27: "Yes. Lay
 - **R3, a first creation that was refused leaves no stack behind.** A stack left `ROLLBACK_COMPLETE` fails every later try until a person deletes it. It is removed by the rules of D206 W7a, as for no capacity.
 
 **The sign-in's end (#0605):**
-- **E1, the keeper program reads when the newest sign-in ends** at most once every 24 hours, with `aws signin list-sessions`, in the regions its hosts are in and in the current one.
+- **E1, the keeper program reads when the newest sign-in ends** at most once every 24 hours, with `aws signin list-sessions`, in the region of the profile he signs in to (pin P7).
+  **Corrected the same day, before any story started:** it named the regions of the hosts. AWS lists a session in the region signed in to alone, which is us-west-2 now, where no host is: us-east-2 lists only the sign-in of 2026-12-23, and us-west-2 the six since.
 - **E2, from 7 days before that end it writes one line a day** to `idle.log`, which the keeper session already follows and relays. It replaces D191 K4, a duty of the session.
 - **E3, a read that fails is one line, and changes nothing else** the keeper does.
 - **What stays Terry's:** the sign-in itself, in his browser, about every 90 days.
 
 **The proof (#0541):**
 - **C1, one script on the laptop makes every kind of AWS call agentspace makes**, by the route the programs use, on throwaway things alone, and leaves nothing behind.
-- **C2, each line gives the sign-in's age, read from AWS.** An age that cannot be read is a failure.
+- **C2, each line gives the sign-in's age, read from AWS** by pin P7. An age that cannot be read is a failure.
 - **C3, it has a control:** a stack asked as the plain sign-in. **A run whose control is not refused MUST NOT be called proof that the role is what helped**, and says so. It still shows that each call works at that age.
 - **C4, the list of kinds is a file that a test compares with the source,** so a new kind of call cannot be left out.
 
@@ -11381,6 +11382,7 @@ RFC 2119 keywords; the capitals are load-bearing. Laid out by D214 on Terry's "Y
 - **P4, the note's new word** is `stack-refused`.
 - **P5, the command** is `agentspace-operator aws-roles [-Check | -Remove]`.
 - **P6, the new kinds of call,** in #0541's list from the start: `configure get`, `sts assume-role`, `signin list-sessions`, and `iam`'s for a role and its inline policy. The test fails for a kind in the source that the list lacks, and only names one that the source does not have yet.
+- **P7, the newest sign-in** is the entry with the latest `issuedAt` of `aws signin list-sessions --region <region> --output json`, whose `issuedAt` and `expiresAt` are whole Unix seconds. `<region>` is what `aws configure get region` gives for the signed-in profile: `source_profile` of `agentspace-stacks` or `agentspace-run-command` when one is there, else the default. No region, or no entry, is a sign-in that could not be read, never one that has ended. Not every region is asked: one of 33 did not answer the keeper on 2026-12-27.
 
 **The staffing:**
 
@@ -11401,7 +11403,7 @@ Each story also has its own dev lead, Opus/high. The times saved are the archite
 - **L5, S04's live check, inside the turn,** once Terry has approved S3: the keeper runs `aws-roles` with him at the console, then makes, changes and deletes a throwaway host's stack and a network stack through the profile. This shows that the rights are enough, at any age.
 - **L6, after the merge, the proof.** It is the release's, not a story's:
   1. The install, on Terry's typed word, and the keeper program restarted.
-  2. **#0541's check at more than 12 hours, and again at more than 28, with no newer sign-in.** This morning's sign-in, of about 9:00am, reaches them at about 9:00pm on 2026-12-27 and about 1:00pm on 2026-12-28.
+  2. **#0541's check at more than 12 hours, and again at more than 28, with no newer sign-in.** This morning's sign-in, issued at 9:07:30am Eastern as AWS lists it, reaches them at 9:07pm on 2026-12-27 and 1:07pm on 2026-12-28.
   3. A real lease for a throwaway project with no host, to `ready`, at more than 28 hours, then its retire.
   4. **v1.16 MUST NOT go to Completed, and no document or session MAY say that the sign-in lasts, before all three.** A kind of call that is refused becomes a story of T02.
 - **L7, nobody signs in to AWS again until L6 has passed**, or its clock starts over. A new host asked in that time can be refused.
