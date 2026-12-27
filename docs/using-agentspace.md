@@ -147,7 +147,7 @@ a host by hand. The whole life, from nothing to a retired host:
 8. **The next piece of work takes a new lease.** On a Linux host already made, with nothing changed
    since its last full provisioning run, it is `ready` in well under 2 minutes: 25.2 seconds on
    2026-12-13 (D162). A stopped Windows GPU host was `ready` in 99 seconds,
-   once, on 2026-12-26. Steps 3 to 5 are not repeated.
+   once, on 2026-12-26, and a stopped one with no GPU in 250 seconds the next morning. Steps 3 to 5 are not repeated.
 9. **When the project no longer needs the host, it is retired** ([The end of a
    host](#the-end-of-a-host)).
 
@@ -799,7 +799,7 @@ agentspace lease create --project <project> --platform windows/amd64 --size 2xl 
   `ready` on 2026-12-25.
 - **A lease that changes the host's type, to a GPU, off it or to another one, waits for AWS to change it**: 4 minutes 26 seconds to
   10 minutes 51 seconds in three changes on 2026-12-26, the longest because AWS had none of the type at the first try.
-- **A stop took about 7 minutes in three of four on 2026-12-26**, and 46 seconds in the other.
+- **A stop took about 7 minutes three times out of five on 2026-12-26 and the morning after**, and under a minute the other two.
 - **A project that wants its GPU MUST name `--gpu` on every lease.** When no lease is `ready` on the host
   and none is waiting for a GPU, a lease without `--gpu` takes the GPU off: the host is changed to one
   with none ([lease-api.md, A host's life follows its
