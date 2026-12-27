@@ -7,6 +7,11 @@ stopped once its project holds no live lease, and from v1.05 the last release of
 on its platform stops it at once, when its host is ready ([A host's life](#a-hosts-life)). Lead
 agents are told to "run this in agentspace".
 
+**New to agentspace? Everything a lease can ask for is in one table, with a line to copy for each:
+[What a lease can ask for](docs/using-agentspace.md#what-a-lease-can-ask-for)**: size, memory, disks, GPU, label,
+plan and length, on Linux and on Windows. From v1.16 a Linux size has half the memory it had, and `--memory` asks for
+more (D217).
+
 **A project that uses agentspace reads [docs/using-agentspace.md](docs/using-agentspace.md)**, the
 guide to taking a lease, connecting, renewing, releasing and proving life, and to what a project's
 sessions MUST NOT do (D153 F9, D155).
@@ -29,8 +34,8 @@ installed programs ([Build](#build), [Install it](#install-it)).
 
 | Piece | What |
 |---|---|
-| Instance | m9g (Graviton, 4 GiB per vCPU), Ubuntu 26.04 LTS arm64; once v0.09 is installed, a lease's `--size` sizes its project's host on the lease's platform, `s` to `xl` (2 to 16 vCPUs), `m`, `m9g.xlarge` (4 vCPUs, 16 GiB), by default ([D65](docs/decisions.md#d65-four-sizes-s-to-xl-on-the-m9g-ladder-m-stays-the-default-and-todays-host), [D69](docs/decisions.md#d69-d39-ends-with-v009-the-architect-picks-a-turns-size-by-terrys-per-agent-rule-and-asks-for-it-through-the-lease)); once v1.0 is installed, also `xs` (2 vCPUs, 4 GiB, `c9g.large` on `linux/arm64` and `c8a.large` on `linux/amd64`, none on `windows/amd64`), a resident lease's size, and a plan is sized by measured load, never `xs` ([D131](docs/decisions.md#d131-plans-sized-by-the-measured-fit-f1-sizes-keep-their-floors-option-a-and-a-resident-size-xs)); once v1.13 is installed, also `2xl` (32 vCPUs, 128 GiB, `m9g.8xlarge` on `linux/arm64` and `m8a.8xlarge` on `linux/amd64`), asked with `--size` and never picked by a plan ([D193](docs/decisions.md#d193-v113-gains-a-2xl-size-32-vcpus-and-128-gib-asked-by-name)); once v1.15 is installed, also `4xl` (64 vCPUs, 256 GiB, `m9g.16xlarge` on `linux/arm64` and `m8a.16xlarge` on `linux/amd64`), asked the same way (no lease at `4xl` has been served by a real host yet, 2026-12-26), and a `windows/amd64` host takes `xl` (16 vCPUs, 64 GiB, `m8a.4xlarge`), `2xl` (32 vCPUs, 64 GiB, `c8a.8xlarge`) and `4xl` (64 vCPUs, 128 GiB, `c8a.16xlarge`) alone, `xl` by default, each figure a minimum, so that it has at least 64 GiB of memory, a figure not measured, with `--class m` or `--class r` for more memory, or with `--gpu l4` or `l40s` a host with one such GPU at the same three sizes ([D206](docs/decisions.md#d206-v115s-design-windows-on-ec2-gpu-instances-with-a-small-c-disks-a-project-adds-and-a-desktop-that-can-be-seen), G4 to G4f) |
-| Disk | gp3, encrypted, per host: the box's is 20 GiB and a new Linux host starts at 12 GiB once v1.15 is installed, 20 GiB until then ([operator.md, A new Linux host's boot disk](docs/operator.md#a-new-linux-hosts-boot-disk)), or 100 GiB on `windows/amd64` once v1.15 is installed, 30 GiB until then ([D206](docs/decisions.md#d206-v115s-design-windows-on-ec2-gpu-instances-with-a-small-c-disks-a-project-adds-and-a-desktop-that-can-be-seen) E1). From v1.15 a project adds disks of its own to a Windows host or a Linux one ([operator.md, disk](docs/operator.md#disk)); each host's own is grown on demand under the disk order ([AGENTS.md](AGENTS.md#growing-the-boxs-disk)), never shrunk |
+| Instance | Ubuntu 26.04 LTS on Graviton by default. A lease's `--size` sizes its project's host on the lease's platform, and `m` (4 vCPUs, 8 GiB) is the default on Linux ([D65](docs/decisions.md#d65-four-sizes-s-to-xl-on-the-m9g-ladder-m-stays-the-default-and-todays-host), [D69](docs/decisions.md#d69-d39-ends-with-v009-the-architect-picks-a-turns-size-by-terrys-per-agent-rule-and-asks-for-it-through-the-lease)). Once v1.16 is installed, a Linux size's own memory is a C type's, 2 GiB for each vCPU, `c9g` on `linux/arm64` and `c8a` on `linux/amd64`: `xs` and `s` (2 vCPUs, 4 GiB), `m` (4, 8), `l` (8, 16), `xl` (16, 32), `2xl` (32, 64) and `4xl` (64, 128), and `--memory` gets an M or R type of the same vCPUs, with 4 or 8 GiB for each. Until then `s` to `4xl` are M types with twice that memory (D217 M1, M2). `xs` is a resident lease's size, and a plan is sized by measured load, never `xs` ([D131](docs/decisions.md#d131-plans-sized-by-the-measured-fit-f1-sizes-keep-their-floors-option-a-and-a-resident-size-xs)); `2xl` ([D193](docs/decisions.md#d193-v113-gains-a-2xl-size-32-vcpus-and-128-gib-asked-by-name)) and `4xl` are asked by name, and never picked by a plan. A `windows/amd64` host takes `xl` (16 vCPUs, 64 GiB, `m8a.4xlarge`), `2xl` (32, 64, `c8a.8xlarge`) and `4xl` (64, 128, `c8a.16xlarge`) alone, `xl` by default, with `--memory` or `--class` for more memory, or with `--gpu l4` or `l40s` a host with one such GPU at the same three sizes ([D206](docs/decisions.md#d206-v115s-design-windows-on-ec2-gpu-instances-with-a-small-c-disks-a-project-adds-and-a-desktop-that-can-be-seen), G4 to G4f). Each figure is a minimum |
+| Disk | gp3, encrypted, per host: the box's is 20 GiB and a new Linux host starts at 12 GiB once v1.15 is installed, 20 GiB until then ([operator.md, A new Linux host's boot disk](docs/operator.md#a-new-linux-hosts-boot-disk)), or 100 GiB on `windows/amd64` once v1.15 is installed, 30 GiB until then ([D206](docs/decisions.md#d206-v115s-design-windows-on-ec2-gpu-instances-with-a-small-c-disks-a-project-adds-and-a-desktop-that-can-be-seen) E1). A project adds disks of its own to a Windows host or a Linux one, from v1.16 by asking for them in its lease ([A Linux host's disks](docs/using-agentspace.md#a-linux-hosts-disks)), and [operator.md, disk](docs/operator.md#disk) lists and removes them; each host's own is grown on demand under the disk order ([AGENTS.md](AGENTS.md#growing-the-boxs-disk)), never shrunk |
 | Access | Session Manager only: no inbound ports, no key pair, no Elastic IP |
 | Patching | On a Linux host, every boot: `apt-get dist-upgrade` (phased updates included) and `snap refresh`, then one reboot if the kernel or another package needs it; then the newest Node LTS, Codex and uv. On a Windows host, every boot: Windows Update, with a restart only before the first session, then the newest Node LTS, uv, gh and Git; PowerShell 7 keeps its pinned version ([operator.md, The patch run](docs/operator.md#the-patch-run-and-its-restart-rule)) |
 | Lease guard | Once v0.08 is installed: on the laptop, `agentspace-operator guard`, started by the keeper every 5 minutes, stops a host within 25 minutes of its project's last live lease's end ([D56](docs/decisions.md#d56-a-host-runs-only-while-its-project-holds-a-live-lease-the-laptops-guard-stops-it-otherwise); [A host's life](#a-hosts-life)) |
@@ -275,6 +280,9 @@ in "The localswim board on the box" below. Story E3.03 ran these steps
    ```bat
    agentspace lease create --project swimcoach --wait
    ```
+
+   With no more than that it has 4 vCPUs and, from v1.16, 8 GiB of memory. [What a lease can ask
+   for](docs/using-agentspace.md#what-a-lease-can-ask-for) has the flags for more.
 
    Where the install folder is not yet on `PATH`, call it by its full path,
    `%USERPROFILE%\.agentspace\bin\agentspace.exe`. The default ProxyCommand names the install's
@@ -1063,8 +1071,9 @@ Linux procedure:
 
    With no `--size` it is `xl`, the smallest a Windows host takes from v1.15: 16 vCPUs and 64 GiB of memory
    (D206 G4b). `--size 2xl` asks for at least 32 vCPUs and 64 GiB, and `--size 4xl`, the largest, for 64 vCPUs and
-   128 GiB (D206 G4d, G4f). `--class m` or `--class r` beside a size asks for more memory
-   ([docs/using-agentspace.md](docs/using-agentspace.md)).
+   128 GiB (D206 G4d, G4f). `--memory <GiB>` beside a size asks for more memory, from v1.16, and `--class m` or
+   `--class r` is the older way ([What a lease can ask
+   for](docs/using-agentspace.md#what-a-lease-can-ask-for)).
 
    The full path, `%USERPROFILE%\.agentspace\bin\agentspace.exe`, is used until the install
    folder is on `PATH`. Its JSON gives the lease's `id` for step 8. A lease that would end before

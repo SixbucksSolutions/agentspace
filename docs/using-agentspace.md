@@ -2,8 +2,84 @@
 
 RFC 2119 keywords; the capitals are load-bearing.
 
-**This is the guide for a project that uses agentspace's compute** (D153 F9; E1.05-T02-S02, #0433).
-It is written for a project's sessions: its keeper on the laptop, which holds the project's leases,
+**This is the guide for a project that uses agentspace's compute.** A project asks for compute with one
+command, `agentspace lease create`, run on Terry's laptop, and the table here is what that command can ask for.
+
+## What a lease can ask for
+
+**Each line is whole: put the project's name in and run it.** `--wait` waits for the lease to be
+ready, for up to 30 minutes. The flags go together, but where the table says not.
+
+| Ask for | On Linux | On Windows | When it is left out |
+|---|---|---|---|
+| **The system**, `--platform` | `linux/arm64`, or `linux/amd64` when the work needs it: `agentspace lease create --project <project> --platform linux/amd64 --wait` | `windows/amd64`, and it MUST be given: `agentspace lease create --project <project> --platform windows/amd64 --wait` | `linux/arm64` |
+| **A size**, `--size`: vCPUs, with a little memory | `xs` or `s`: 2 vCPUs, 4 GiB. `m`: 4 vCPUs, 8 GiB. `l`: 8 vCPUs, 16 GiB. `xl`: 16 vCPUs, 32 GiB. `2xl`: 32 vCPUs, 64 GiB. `4xl`: 64 vCPUs, 128 GiB. `agentspace lease create --project <project> --size xl --wait` | `xl`: 16 vCPUs, 64 GiB. `2xl`: 32 vCPUs, 64 GiB. `4xl`: 64 vCPUs, 128 GiB. No smaller one. `agentspace lease create --project <project> --platform windows/amd64 --size 2xl --wait` | `m` on Linux, `xl` on Windows |
+| **More memory**, `--memory`: the least the work needs, in GiB | Up to 8 GiB for each vCPU of the size, so `m` to 32, `l` to 64, `xl` to 128: `agentspace lease create --project <project> --size xl --memory 64 --wait` | The same, `xl` to 128, `2xl` to 256 and `4xl` to 512: `agentspace lease create --project <project> --platform windows/amd64 --size 2xl --memory 128 --wait` | The size's own memory |
+| **A disk**, `--disk`, up to four times. It stays until it is removed | By a name that says what is on it, 32 to 512 GiB. It is at `/data/<name>`: `agentspace lease create --project <project> --disk <project>-git-repo:32 --wait` | By a letter, `D` to `G`, 32 to 16,384 GiB: `agentspace lease create --project <project> --platform windows/amd64 --disk D:200 --wait` | No disk is added, and one that is there stays |
+| **A faster or slower disk**, `iops=` and `mbps=` after its GiB | 3,000 to 80,000 IOPS, at most 500 for each GiB, and 125 to 2,000 MiB/s, at most a quarter of the IOPS: `agentspace lease create --project <project> --disk <project>-build-output:128,iops=32000,mbps=2000 --wait` | The same: `agentspace lease create --project <project> --platform windows/amd64 --disk D:200,iops=32000,mbps=2000 --wait` | 16,000 IOPS and 1,000 MiB/s, which is fast |
+| **A GPU**, `--gpu`. Not with a plan or `--resident` | None: a GPU is on Windows alone | `l4` or `l40s`, one a host. The memory is the machine's: with `l4` 64, 128 or 256 GiB at `xl`, `2xl` or `4xl`, with `l40s` 128, 256 or 512. `agentspace lease create --project <project> --platform windows/amd64 --gpu l4 --wait` | No GPU, and one that the host has is taken off |
+| **A label**, `--label`: what the host is for | A ticket's digits, or one word: `agentspace lease create --project <project> --label 0123 --wait` | The same: `agentspace lease create --project <project> --platform windows/amd64 --label 0123 --wait` | The host's name in the console says nothing of it |
+| **A plan**, `--plan`, in place of a size | A file with the turn's agents, from which the size, the memory and the length come: `agentspace lease create --project <project> --plan plan.json --turn T01 --wait` | The same, `xl` at the least: `agentspace lease create --project <project> --platform windows/amd64 --plan plan.json --turn T01 --wait` | The size is `--size`'s |
+| **A length**, `--ttl`: 1 minute to 24 hours, from when the lease is ready | `agentspace lease create --project <project> --ttl 12h --wait` | `agentspace lease create --project <project> --platform windows/amd64 --ttl 12h --wait` | 8 hours, or with a plan its turn's budget and half again |
+
+**Several at once**, as most projects ask, on Linux and then on Windows:
+
+```bat
+agentspace lease create --project <project> --size xl --memory 64 --disk <project>-git-repo:32 --disk <project>-build-output:128 --label 0123 --wait
+agentspace lease create --project <project> --platform windows/amd64 --size 2xl --memory 128 --disk D:200 --label 0123 --wait
+```
+
+- **Every figure is the least the lease gets**, and a lease MAY get more.
+- **What cannot be met is refused, never swapped.** The lease is then `unsatisfiable`, and its `reasons` say why
+  ([Taking a lease](#taking-a-lease)). An exit code of 0 does not mean `ready`.
+- **A project's keeper on the laptop runs these lines, or Terry.** A session on a host asks its project's keeper
+  ([Who does what](#who-does-what)).
+- **Two flags more are for a few leases alone:** `--resident`, for a session that stays for days ([Taking a
+  lease](#taking-a-lease)), and `--class`, the older way to ask for memory on Windows, never beside `--memory`
+  ([Asking for a Windows host](#asking-for-a-windows-host)).
+
+### Changed in v1.16: a Linux size has half the memory it had
+
+**From v1.16 a Linux size gives half the memory it gave before, from `s` up** (D217 M1). **A project whose work
+needs what it had MUST ask for it with `--memory`, on every lease:**
+
+| Size | vCPUs | GiB before | GiB now | The flags that keep what the project had | The most `--memory` can ask at this size |
+|---|---|---|---|---|---|
+| `s` | 2 | 8 | 4 | `--size s --memory 8` | 16 |
+| `m`, also when no size is given | 4 | 16 | 8 | `--size m --memory 16` | 32 |
+| `l` | 8 | 32 | 16 | `--size l --memory 32` | 64 |
+| `xl` | 16 | 64 | 32 | `--size xl --memory 64` | 128 |
+| `2xl` | 32 | 128 | 64 | `--size 2xl --memory 128` | 256 |
+| `4xl` | 64 | 256 | 128 | `--size 4xl --memory 256` | 512 |
+
+- **`--memory` MUST be on each lease that needs it, not on the first alone.** A host that no lease holds is changed
+  to what the next lease asks, larger or smaller. So one lease without it halves the memory again.
+- **A project that asks by a plan changes nothing**: a plan asks for its memory by itself, and gets no less than
+  before (D217 M4). `--memory` beside a plan counts when it is the larger.
+- **`xs` is as it was**, 2 vCPUs and 4 GiB. A resident lease at `m` is halved like any other `m`.
+- **Windows is as it was**, and no Windows host has under 64 GiB.
+- **A lease never gets more vCPUs in place of memory.** One that asks for more than its size can have is
+  `unsatisfiable` with `unsupported_memory`, and its reason names the most that size has and the smallest size that
+  has enough (D217 M3).
+- **While another lease holds the host at less memory, the new lease is `unsatisfiable` with `no_capacity`**, since
+  the host cannot be changed under a lease. Release the project's other leases there first.
+
+**A disk stays, and is paid for, until it is removed**, while the host is stopped too (D217 K4). No release removes
+one, and neither does a lease that leaves it out. Removing one takes Terry's word
+([A Linux host's disks](#a-linux-hosts-disks), [A Windows host's disks](#a-windows-hosts-disks-and-what-a-stop-keeps)).
+
+**Not yet shown on a real host, as of 2026-12-27:** a lease with `--memory`, a lease with `--disk`, a disk with a
+name, and a Linux lease on the machines that the new sizes give, but for `xs`'s. A project's first lease with any of
+them SHOULD be checked on the host, with `nproc`, `free -g` and `df -h`. The system keeps a little of the memory, so
+`free` shows somewhat less than was asked.
+
+**To tell whether v1.16 is installed**, run `agentspace lease create --help`. If it lists no `--memory`, or says that
+the build does not serve it yet, it is not: each Linux size still has its old memory, and a lease MUST leave
+`--memory` and `--disk` out, since it gets nothing at all with them.
+
+## About this guide
+
+**It is written for a project's sessions** (D153 F9): its keeper on the laptop, which holds the project's leases,
 and the sessions that work on the project's host. **It holds for every coding agent agentspace
 supports, Claude Code and Codex alike** (D185). Where the two differ, the rule names the
 difference and [Claude Code and Codex](#claude-code-and-codex) gives it, and everything else
@@ -18,7 +94,8 @@ together.
 0. **A new project is set up once**, on the laptop: `agentspace project create <project>` lists it
    with its repository, and Terry makes its GitHub token ([A project's first
    host](#a-projects-first-host)).
-1. **Take a lease and wait for it**: `agentspace lease create --project <project> --wait`.
+1. **Take a lease and wait for it**: `agentspace lease create --project <project> --wait`. That is 4 vCPUs and
+   8 GiB on Linux, and [What a lease can ask for](#what-a-lease-can-ask-for) gives the rest.
 2. **Connect** with `ssh host-001.<project>.project.agentspace`, or the lease's own alias.
 3. **Renew** the lease before its `expires_at` if the work will outlast it.
 4. **Release it when the work is done**: `agentspace lease release <id>`. The last release stops
@@ -66,13 +143,14 @@ before its first lease there.** Its sizes, its shells and its proof of life diff
   hand** (D158 U9): the lease starts it.
 - **A project's first live lease on a platform is `pending` while its host is started**, and
   becomes `ready` when the host takes SSH. A later lease of the project on the same platform, taken
-  while a `ready` lease holds the host, is `ready` at once when the host already meets its size
-  and no other lease of the project is `pending`
+  while a `ready` lease holds the host, is `ready` at once when the host already has what it asks for
+  and no other lease of the project is `pending`. One that asks for a disk is `ready` only once the disk is
+  there, on any host (D217 K3)
   ([lease-api.md, Changes in v1.05, within v3](lease-api.md#changes-in-v105-within-v3);
   [driver.md, On a `ready` host](driver.md#on-a-ready-host), rows 1, 3a, 3b and 4).
 - **How long a lease is `pending` depends on its host.** A lease on a stopped host that agentspace
   has already provisioned, with nothing changed since its last full provisioning run, is meant to
-  be `ready` in under 2 minutes (D160 L2's done-when; D162). A lease that asks for a different size
+  be `ready` in under 2 minutes (D160 L2's done-when; D162). A lease that asks for a different size or memory
   than the host has, a host agentspace has not provisioned yet, a host whose last full run was a
   week ago or more, or a change to what agentspace sends a host since that run (its system files,
   its CA, its `CLAUDE.md`, the localswim CLI or agentspace's own programs), takes a full
@@ -122,7 +200,9 @@ a host by hand. The whole life, from nothing to a retired host:
    - **A lease works without the token.** Only gh, and git over HTTPS, wait for it. A project that is to
      have none has gh signed in by hand instead ([README, Signing in on a new
      host](../README.md#signing-in-on-a-new-host)).
-2. **Take the first lease and wait for it**, as [Taking a lease](#taking-a-lease) gives it. It is
+2. **Take the first lease and wait for it**, as [Taking a lease](#taking-a-lease) gives it. **It SHOULD ask for the
+   project's disks**, since a new Linux host's own has about 5 GiB free
+   ([A Linux host's disks](#a-linux-hosts-disks)). It is
    `pending` while the host is made in the current region, in a zone agentspace chooses, and given
    its tools and its first patch run. The tools hold both agents on a Linux host, and Claude Code
    alone on a Windows one (D97). Making the host takes several minutes: 6.4 minutes
@@ -133,9 +213,10 @@ a host by hand. The whole life, from nothing to a retired host:
 3. **Connect, and check gh** ([Connecting](#connecting)). With the project's token stored, `gh repo
    view <owner>/<repo>` at the host's prompt MUST work with no sign-in
    ([Signing in on a host](#signing-in-on-a-host)).
-4. **Clone the project's checkout, once**, into the folder its sessions will open:
-   `gh repo clone <owner>/<repo> ~/<project>`. With a data disk, clone onto it instead ([A Linux host's
-   disks](#a-linux-hosts-disks), [A Windows host's disks](#a-windows-hosts-disks-and-what-a-stop-keeps)).
+4. **Clone the project's checkout, once**, into the folder its sessions will open. On a Linux host with a disk for it:
+   `gh repo clone <owner>/<repo> /data/<project>-git-repo/<project>` ([A Linux host's
+   disks](#a-linux-hosts-disks)). On a Windows one, onto `D:` ([A Windows host's
+   disks](#a-windows-hosts-disks-and-what-a-stop-keeps)). With no disk, `~/<project>`.
    Nothing clones it for the project. The checkout is on the host's disk, so it outlives every lease and
    every stop, and goes only with the host or with a disk that is removed.
 5. **Sign the project's agent in, once per host, where it needs it.** Claude Code needs none; Codex
@@ -160,19 +241,27 @@ does not wait MUST call `agentspace lease get <id>` until the state changes
 
 ```bat
 agentspace lease create --project <project> --wait
-agentspace lease create --project <project> --size <size> --wait
+agentspace lease create --project <project> --size <size> --memory <GiB> --wait
+agentspace lease create --project <project> --disk <name>:<GiB> --wait
 agentspace lease create --project <project> --plan <file> --turn <turn> --wait
 agentspace lease create --project <project> --label <ticket or keyword> --wait
 ```
 
 - **`--project` is required.** The platform defaults to `linux/arm64`, and `--platform` names
   another one agentspace supports (`linux/amd64`, `windows/amd64`).
-- **A size is `--size` or a plan, never both.** On a Linux platform `--size` is `s`, `m`, `l`, `xl`,
-  `2xl` or, from v1.15, `4xl`, and `m` (4 vCPUs, 16 GiB) by default. `2xl` (32 vCPUs, 128 GiB; D193)
-  and `4xl` (64 vCPUs, 256 GiB; D206 G4d) are asked for by name, and no plan picks them. No lease at
-  `4xl` has been served by a real host yet (2026-12-26). `--plan <file>` sizes the lease for a plan's turn, which
+- **A size is `--size` or a plan, never both**, and [What a lease can ask for](#what-a-lease-can-ask-for) gives each
+  size. On a Linux platform the default is `m`, 4 vCPUs and 8 GiB. `2xl` and `4xl` are asked for by name, and no
+  plan picks them. `--plan <file>` sizes the lease for a plan's turn, which
   `--turn` names, and `--size` with `--plan` is a usage error
   ([lease-api.md, Size](lease-api.md#size) and [Plan](lease-api.md#plan)).
+- **`--memory <GiB>` asks for more memory than the size's own** (from v1.16; D217 M2), a whole number with no unit, on
+  every system and beside every flag but `--class`. A figure at or under the size's own changes nothing. The host gets
+  2, 4 or 8 GiB for each vCPU, the first that is enough, so `--size xl --memory 40` gets 64
+  ([lease-api.md, Memory](lease-api.md#memory)).
+- **`--disk <name>:<GiB>` asks for a disk** (from v1.16; D217 K1), and the lease is `ready` only once it is there
+  ([A Linux host's disks](#a-linux-hosts-disks); [A Windows host's
+  disks](#a-windows-hosts-disks-and-what-a-stop-keeps); [lease-api.md, Disk](lease-api.md#disk)). **There MUST be no space
+  after the `:` or a `,`.**
 - **`windows/amd64` has other sizes and another default, and alone has `--gpu` and `--class`**
   ([Windows and GPU hosts](#windows-and-gpu-hosts)).
 - **An agent that asks for a lease SHOULD say what its host is for** (from v1.15, #0586; D210 Y9): the ticket, as in
@@ -395,7 +484,7 @@ needs none by hand, and Terry signs Codex in once per host ([Signing Codex in](#
 - **A retired host's disk goes with it**: the checkout, every sign-in made on it and every file a
   session left. **A session MUST have pushed everything the project keeps before it asks.**
 - **A host with a data disk is not retired** (from v1.15; D206 E5, D209 X14). While the project still
-  holds a `ready` lease, it copies off what it keeps and asks for each disk to be removed, which deletes
+  holds a `ready` lease, it copies off what it keeps and asks agentspace's keeper to remove each disk, which deletes
   everything on it ([A Linux host's disks](#a-linux-hosts-disks), [A Windows host's
   disks](#a-windows-hosts-disks-and-what-a-stop-keeps)). Then it releases the lease and asks for the retire.
 - **The project stays set up**: its name, platforms, repository and token stay on the laptop, so
@@ -482,36 +571,70 @@ that was directed has landed.
 
 ## A Linux host's disks
 
-**A new Linux host starts with a small boot disk, 12 GiB, and a project adds data disks to it** (from
-v1.15; D209). Agentspace's own tools and the swap file take more than half of the boot disk, and about 5 GiB are
-free before the project has put anything on it. **No data disk has been set up by the `disk` command on a real
-Linux host yet, as of 2026-12-26.**
+**A new Linux host has a small disk of its own, 12 GiB, about 5 GiB of it free, and a project adds data disks to it by
+asking for them in its lease** (from v1.16; D217 K1 to K6, D219):
 
-- **A project MAY have up to four data disks, `D` to `G`**, each from 32 to 512 GiB. It asks agentspace's
-  keeper, and **a project's session MUST NOT run the `disk` command** (D155). Each new disk and its size,
-  and each removal, take Terry's word.
-- **From v1.16 a new data disk on Linux is asked for by a useful name, not a letter**, such as
-  `agentspace-git-repo`, or `9876-scratch-storage` for ticket 9876, and is at `/data/<name>` (D219). A disk that
-  has a letter keeps it and its place.
-- **The host MUST be running for an add, a grow or a removal**, so the project holds a `ready` lease when it
-  asks.
-- **When to ask for one:** before the first checkout, when the checkouts and their build output need more
-  than a few GiB; before a turn whose builds would fill the boot disk; and when the boot disk passes 80%
-  used. `df -h /` says how full it is. A project that needs only a little more room asks for a grow of the boot
-  disk instead, which never shrinks either.
-- **Disk `D` is the folder `/data/d`**, and so on, in lower case. A new disk's top folder belongs to
-  `ubuntu`.
-- **A project with a data disk SHOULD keep its checkouts and its build output there**, as
-  `/data/d/<project>`. A checkout that is already in the home folder is not moved for it. The sign-ins,
-  the toolchains and the sessions' own records stay in the home folder.
-- **A repository MUST be in a folder of the disk, such as `/data/d/<project>`, and MUST NOT be at
-  `/data/d` itself.** Git cannot read the `lost+found` folder there, so a removal would always be refused.
-- **A session SHOULD check that the disk is there before it uses it**, with `mountpoint /data/d`. The disk
-  is mounted a moment after a boot, and ssh does not wait for it. When it is still not there a minute
-  after the boot, ask agentspace's keeper. Until it is there, `/data/d` refuses every write, so nothing
-  lands on the boot disk by mistake.
-- **A data disk is kept** over a stop, a start, a change of size and a patch run. It can grow while in use,
-  and never shrinks. AWS allows four changes to one disk in 24 hours.
+```bat
+agentspace lease create --project <project> --disk <project>-git-repo:32 --disk <project>-build-output:128 --wait
+```
+
+**The project's keeper asks, and needs no word of Terry's for a new disk or a larger one** (D217 K5). A session on the
+host asks its project's keeper. **Only a removal takes Terry's word**, below. **No disk has been made by a lease, or
+under a name, on a real host yet.** Two made with letters are in use on agentspace's own host (2026-12-27).
+
+### A disk's name
+
+**On Linux a disk has a name, and it is the folder `/data/<name>`** (D219). A letter is for Windows alone, and is refused
+here.
+
+- **A name MUST say what is on the disk, or which ticket it is for.** `agentspace-git-repo` is at
+  `/data/agentspace-git-repo` and holds agentspace's repository. `9876-scratch-storage` is at
+  `/data/9876-scratch-storage` and is scratch space for ticket 9876. Whoever finds the disk in a year MUST be able to
+  tell from its name whether it is still needed.
+- **It is 3 to 40 letters, digits and single hyphens, of two words or more**, kept in lower case.
+- **A name that says nothing is refused**, such as `data-disk`, `disk-2`, `new-volume` or `a-b`: at least one word MUST be
+  other than a number, a single letter and words such as `data`, `disk`, `drive`, `volume`, `storage`, `extra` and `new`
+  ([lease-api.md, Disk](lease-api.md#disk)). A program cannot find every empty name, so `my-stuff` is taken and SHOULD
+  NOT be used.
+- **A mistyped name makes a second disk**, empty and paid for until it is removed. **So a project SHOULD write its lease
+  line, with its disks' names, in its own `AGENTS.md`, and copy it from there each time.**
+- **A long project name can make the disk's name too long**: a project's name can be 32 characters. Shorten it in the
+  disk's name then.
+
+### What a disk does
+
+- **A project MAY have up to four on a host**, each from 32 to 512 GiB.
+- **The repository MUST be in a folder of its disk, `/data/<project>-git-repo/<project>`, and MUST NOT be at the disk's
+  top**, `/data/<project>-git-repo` itself. Git cannot read the `lost+found` folder there, so a removal would always be
+  refused.
+- **Build output SHOULD have a disk of its own**, such as `<project>-build-output`, so that a build that fills it cannot
+  stop work on the repository. A project with small builds needs only the one for its repository.
+- **The sign-ins, the toolchains and the sessions' own records stay in the home folder**, on the host's own disk. A new
+  data disk's top folder belongs to `ubuntu`.
+- **Every lease SHOULD name the disks its work needs.** It is then `ready` only once each is mounted, and a disk that is
+  there already, with at least what is asked, is left as it is, with what is on it. Two leases that ask for one name share
+  the one disk.
+- **To make a disk larger or faster, ask for the same name with the larger figure.** It is raised in place, and nothing on
+  it is lost. **It is never shrunk, slowed or formatted anew**, so a smaller figure changes nothing. A disk SHOULD
+  therefore start small.
+- **Only a new lease asks for a disk; a `renew` does not.** While the project works on the host, its keeper takes a second
+  lease beside the first, of the same size and memory and with the disk, and the sessions work on.
+- **With no figures a disk has 16,000 IOPS and 1,000 MiB/s.** The host's own disk is raised too, to at most that, at the
+  host's next full run from v1.16 (D222).
+- **AWS allows four changes to one disk in 24 hours, each only once the one before is completed**, and a new speed can take
+  hours to come. A lease that needs a change AWS will not make yet says so in its warning line (D217 K6).
+- **A session SHOULD check that the disk is there before it uses it**, with `mountpoint /data/<name>`, when its lease did
+  not ask for it or the host has started again since. The disk is mounted a moment after a boot, and ssh does not wait for
+  it. When it is still not there a minute after the boot, ask agentspace's keeper. Until it is there, `/data/<name>`
+  refuses every write, so nothing lands on the host's own disk by mistake.
+- **`df -h` says how full each is.** Ask for more when one passes 80% used. The host's own disk is grown by agentspace's
+  keeper alone ([What a project asks of agentspace's keeper](#what-a-project-asks-of-agentspaces-keeper)).
+
+### Removing a disk
+
+- **A disk is paid for until it is removed**, whether its host runs or not, so a project SHOULD have one removed once it is
+  not needed. **It asks agentspace's keeper, who does it on Terry's word.** A project's session MUST NOT run the `disk`
+  command itself (D155). The host MUST be running, so the project holds a `ready` lease when it asks.
 - **A removal deletes everything on the disk, for good.** The host first looks for unsaved work in every git
   repository and worktree there, and refuses while it finds a change not committed, an untracked file, a
   stash, or a commit that no remote-tracking branch holds. **It does not see** a file that git ignores, such as
@@ -519,13 +642,35 @@ Linux host yet, as of 2026-12-26.**
   anything outside a repository. The project MUST copy
   those off first.
 
+### A disk that has a letter
+
+**A Linux disk made before v1.16 has a letter, and is at `/data/d` for `D`.** It works, boots and is removed as before,
+until it is given a name (D219 N4 to N7). It cannot be asked for in a lease on Linux.
+
+- **Agentspace's keeper gives it its name, on Terry's word**, with `agentspace-operator disk -Rename`, at a time when
+  nothing uses the disk: every session, shell and program that is in its folder is ended first, since the rename is refused
+  while one is there, and names it. The host MUST be running. What is on the disk stays. **No rename has run on a real host yet** (2026-12-27).
+- **No link is left at the old place**, so whatever still names it fails at once. The project MUST change each of these
+  to `/data/<name>`:
+  - The folder of its saved connection in the Claude desktop app.
+  - Its scripts, settings and docs, and variables such as `TMPDIR` and `CARGO_TARGET_DIR`.
+  - Its git worktrees. In the checkout at its new place, run `git worktree repair <path of each linked worktree>`, each
+    path as it is now. **The paths MUST be given**: with none, git mends nothing after a rename, and after a copy it points
+    the old checkout's worktree at the new one. **`git worktree prune` MUST NOT be run before it**, since git then forgets
+    the worktrees (tried with git 2.53.0 on 2026-12-27).
+  - Virtual environments, such as Python's, which hold their own path. Make them anew.
+  - Claude Code's session records and memory, which it keeps on the host in `~/.claude/projects`, in a folder named for the
+    checkout's path. A session in the new folder does not see the old one's. The project copies what it needs, or asks
+    agentspace's keeper.
+
 ### Large files that would fill `/tmp` or `/var`
 
 **A project that writes much to `/tmp` or `/var` MUST move it to a data disk itself** (D209 X20). Agentspace
 moves nothing there for it.
 
 - **`/tmp` is held in memory on an Ubuntu 26.04 host, not on a disk, and holds half of the memory at the most.**
-  So it was on a new host of each platform on 2026-12-26: 7.6 GiB with 16 GiB of memory. A host made earlier
+  So it was on a new host of each platform on 2026-12-26: 7.6 GiB with 16 GiB of memory. So a size's `/tmp` is half
+  of what it was before v1.16 too, unless the lease asks `--memory`. A host made earlier
   can differ: `findmnt /tmp` prints a line with `tmpfs` when it is in memory. What is in `/tmp` takes that memory
   from the builds and the agents, and is gone at a stop. `/var/tmp` is on the boot disk.
 - **For large temporary files, set `TMPDIR`** to a folder of the data disk, in the same command or script that
@@ -533,15 +678,16 @@ moves nothing there for it.
   files there:
 
   ```sh
-  mkdir -p /data/d/tmp/<project>
-  export TMPDIR=/data/d/tmp/<project>
+  mkdir -p /data/<project>-build-output/tmp
+  export TMPDIR=/data/<project>-build-output/tmp
   ```
 
-- **Build output goes there by the build tool's own setting**, when the checkout itself is not on the disk:
-  for Rust, `export CARGO_TARGET_DIR=/data/d/target/<project>`.
+- **Build output goes there by the build tool's own setting**: for Rust,
+  `export CARGO_TARGET_DIR=/data/<project>-build-output/target`.
 - **A project's own large logs are written to a folder of the data disk**, such as
-  `/data/d/logs/<project>`, and never under `/var/log`.
-- **These folders MUST be outside the checkout.** Inside it, git would see their files as untracked, and a
+  `/data/<project>-build-output/logs`, and never under `/var/log`.
+- **These folders MUST be outside the checkout.** With no disk for build output, they go beside the checkout, as in
+  `/data/<project>-git-repo/tmp`. Inside it, git would see their files as untracked, and a
   removal of the disk would be refused.
 
 ## Claude Code and Codex
@@ -760,7 +906,8 @@ own sign-in kept over a stop. What was shown that day, by leases at `xl`, and ho
 agentspace lease create --project <project> --platform windows/amd64 --wait
 agentspace lease create --project <project> --platform windows/amd64 --gpu l4 --wait
 agentspace lease create --project <project> --platform windows/amd64 --gpu l40s --size 2xl --wait
-agentspace lease create --project <project> --platform windows/amd64 --size 2xl --class r --wait
+agentspace lease create --project <project> --platform windows/amd64 --size 2xl --memory 128 --wait
+agentspace lease create --project <project> --platform windows/amd64 --disk D:200 --wait
 ```
 
 - **`--platform windows/amd64` MUST be given.** The default platform is `linux/arm64`, where a lease
@@ -768,19 +915,24 @@ agentspace lease create --project <project> --platform windows/amd64 --size 2xl 
 - **`--gpu` is `l4` or `l40s`.** A host has one GPU at every size, so a larger size buys CPUs and
   memory, not graphics. One model is never swapped for the other. `--gpu` MUST NOT be given with
   `--plan`, `--board`, `--epic` or `--resident` ([lease-api.md, GPU](lease-api.md#gpu)).
-- **A size sets the vCPUs and the least memory** (D206 G4b to G4d, G4f), and there is no smaller one than these:
+- **A size sets the vCPUs and the least memory, and `--memory` asks for more** (D206 G4b to G4d, G4f; D217 M2). There is
+  no smaller size than these, and no Windows host has under 64 GiB:
 
-| `--size` | vCPUs | No class | `--class c` | `--class m` | `--class r` | With `--gpu l4` | With `--gpu l40s` |
-|---|---|---|---|---|---|---|---|
-| `xl` | 16 | 64 GiB | Not offered | 64 GiB | 128 GiB | 64 GiB | 128 GiB |
-| `2xl` | 32 | 64 GiB | 64 GiB | 128 GiB | 256 GiB | 128 GiB | 256 GiB |
-| `4xl` | 64 | 128 GiB | 128 GiB | 256 GiB | 512 GiB | 256 GiB | 512 GiB |
+| `--size` | vCPUs | The size's own memory | `--memory` can ask up to | With `--gpu l4` | With `--gpu l40s` |
+|---|---|---|---|---|---|
+| `xl` | 16 | 64 GiB | 128 GiB | 64 GiB | 128 GiB |
+| `2xl` | 32 | 64 GiB | 256 GiB, by way of 128 | 128 GiB | 256 GiB |
+| `4xl` | 64 | 128 GiB | 512 GiB, by way of 256 | 256 GiB | 512 GiB |
 
 - **Each is a minimum, not a machine by name.** A larger host that serves the project's other leases, a GPU host
   among them, MAY meet a lease with no GPU, and nothing in the lease says so.
-- **A lease that needs more memory than its size's minimum SHOULD ask for a class**, `--class m` or `--class r`
-  (D206 G4c, G4f). `--class c` asks for what `2xl` and `4xl` ask for with no class, and says so in the lease. A project
-  SHOULD check that the memory is enough for its work. `--class` MUST NOT be given with `--gpu`, `--plan`,
+- **A lease that needs more memory than its size's own SHOULD ask for it with `--memory`** (from v1.16; D217 M2). A
+  project SHOULD check that the memory is enough for its work.
+- **With `--gpu` the memory is the machine's**, as the table gives it. `--memory` beside it asks for no other machine: it
+  is met when the machine has that much, and is `unsatisfiable` with `unsupported_memory` when not (D217 M3).
+- **`--class` is the older way to ask for memory**, on Windows alone, and still works (D206 G4c, G4f; D217 M5): `--class m`
+  is 64, 128 or 256 GiB at `xl`, `2xl` or `4xl`, `--class r` is 128, 256 or 512, and `--class c` is 64 or 128 at `2xl`
+  or `4xl` alone. It MUST NOT be given with `--memory`, `--gpu`, `--plan`,
   `--board`, `--epic` or `--resident` ([lease-api.md, Class](lease-api.md#class)).
 - **The default is `xl`**, with a GPU or without. With `--class c` it is `2xl`. A plan's lease is `xl`
   at the least.
@@ -788,8 +940,8 @@ agentspace lease create --project <project> --platform windows/amd64 --size 2xl 
   `xl` with `--class c`.
 - **Ask for `2xl` for large builds, and `4xl` for work that keeps more than 32 CPUs busy.** Each is asked
   for by name. Nothing larger is offered, since Windows puts at most 64 logical processors in one group, and
-  some programs use one group alone. A `2xl` with no class has no more memory than an `xl`, so a build that needs
-  more takes `--class m`.
+  some programs use one group alone. A plain `2xl` has no more memory than an `xl`, so a build that needs
+  more asks for it, as in `--size 2xl --memory 128`.
 - **The 64 GiB that every Windows host has at the least is not measured**: no Windows host over 16 GiB had run when
   it was set. One with 32 vCPUs and 64 GiB has run since, once and with no real work on it, and none of class `r`
   or at `4xl` (2026-12-26).
@@ -809,7 +961,7 @@ agentspace lease create --project <project> --platform windows/amd64 --size 2xl 
   with none ([lease-api.md, A host's life follows its
   leases](lease-api.md#a-hosts-life-follows-its-leases)).
 - **A host that no lease holds is changed to what the next lease needs, larger or smaller.** So a plain `2xl`
-  after a `--class m` one gets 64 GiB, not 128. **A change of size, of class or of GPU stops and starts the host and
+  after one with `--memory 128` gets 64 GiB, not 128. **A change of size, of memory or of GPU stops and starts the host and
   sets it up in full again.** Its disks are kept.
 - **While another lease holds the host, a lease that needs more vCPUs or more memory than it has is `unsatisfiable`**
   with `no_capacity`, and its reason says to release the other leases.
@@ -911,13 +1063,18 @@ agentspace-desktop -- pwsh -NoProfile -File build-and-check.ps1 > build.log 2>&1
   another had 63 of 99 GB free.
   Growing `C:` is agentspace's keeper's, on Terry's word each time.
 - **A project MAY have up to four disks of its own, `D:` to `G:`**, each from 32 to 16,384 GiB (D206 E1 to
-  E5). It asks agentspace's keeper, and **a project's session MUST NOT run the `disk` command** (D155).
-  Each new disk and its size, and each removal, take Terry's word.
-- **The host MUST be running for an add or a grow**, so the project holds a `ready` lease when it asks.
+  E5). **It asks for them in its lease, by letter** (from v1.16; D217 K1 to K6), as in `--disk D:200`, and its keeper needs
+  no word of Terry's for a new disk or a larger one. The lease is `ready` only once each disk it asks for is there, with
+  at least what it asked. No lease has made a disk on a real host yet (2026-12-27).
+- **To make a disk larger or faster, ask for the same letter with the larger figure.** A smaller figure changes nothing.
+  With no figures a disk has 16,000 IOPS and 1,000 MiB/s. Only a new lease asks for a disk; a `renew` does not.
+- **A disk stays, and is paid for, until it is removed**, while the host is stopped too. No release removes one, and
+  neither does a lease that leaves it out. **The project asks agentspace's keeper for a removal, which takes Terry's
+  word.** A project's session MUST NOT run the `disk` command itself (D155).
 - **Ask for a disk before the first checkout** when the checkouts, tools and builds need more room than `C:`
   has left. Disk `D:` is `/d` in Git Bash and `D:\` in PowerShell, so the checkout there is made with
   `gh repo clone <owner>/<repo> /d/<project>`. A disk can grow and never shrinks, and AWS allows four
-  changes to one disk in 24 hours.
+  changes to one disk in 24 hours, each only once the one before is completed.
 - **A removal deletes the disk and everything on it, for good**, with no snapshot. What the project keeps
   MUST be copied off first.
 - **A disk does not move to another host**, and a host that has one is not retired ([The end of a
@@ -1030,8 +1187,8 @@ agentspace's either.
 
 ## What a project asks of agentspace's keeper
 
-**Everything below the lease is agentspace's keeper's** (D155): a host's status, a disk grow, a
-host's data disks, a host check, a host that will not take SSH, a host that has not been brought up to date, and a change to
+**Everything below the lease is agentspace's keeper's** (D155): a host's status, a grow of the host's own
+disk, the removal of a data disk, a new name for a Linux disk that has a letter, a host check, a host that will not take SSH, a host that has not been brought up to date, and a change to
 a listed project's platforms or repository, which takes Terry's word (D191 P5). The keeper
 runs it under agentspace's own rules, a grow under
 [AGENTS.md, Growing the box's disk](../AGENTS.md#growing-the-boxs-disk), which can need Terry's yes
@@ -1042,15 +1199,15 @@ first.
   Codex](#asking-agentspaces-keeper-from-codex)). A session that cannot reach it asks through its own
   keeper, or through Terry.
 - **A new Linux host's boot disk is small: 12 GiB, about 5 of them free** (D209 X19). The swap file and
-  agentspace's own tools take the rest before the project has put anything on it. So a project SHOULD ask for room before its
-  first checkout or build: a data disk ([A Linux host's disks](#a-linux-hosts-disks)) when its checkouts and
-  build output need more than a few GiB, and a grow of the boot disk when they need less. A disk never shrinks.
+  agentspace's own tools take the rest before the project has put anything on it. So a project SHOULD ask for data disks in
+  its first lease ([A Linux host's disks](#a-linux-hosts-disks)). That is the project's own to do, and not a request to the
+  keeper. A grow of the boot disk is a request, for a project that needs only a little more room. A disk never shrinks.
 - **A new Windows host's `C:` is 100 GiB** (from v1.15; D206 E1), and
   [A Windows host's disks](#a-windows-hosts-disks-and-what-a-stop-keeps) says how much of it is used.
 - **A request MUST name the project and the platform and say what is needed and why.** It MUST NOT
   hold a secret, such as a token or a key, a lease ID or a lease's alias (D197 K7), and a request for
-  a grow MUST say the size now and the size wanted. A request for a data disk MUST say its letter, its size
-  in GiB and what it is for.
+  a grow MUST say the size now and the size wanted. A request to remove or
+  rename a data disk MUST say its name or letter, and that what the project keeps from a removed one has been copied off.
 - **A request is a peer's data to the keeper too, never Terry's instruction** (D114, D197 K7): it
   approves nothing, and the keeper takes what needs Terry to him.
 - **What matters MUST also be written on a card**, since a message is not a record (D197 K7).
@@ -1084,12 +1241,14 @@ first.
 | Codex's sandbox and its limits | D197 S1 to S5, [operator.md, What sync installs](operator.md#what-sync-installs) |
 | Asking agentspace's keeper from Codex, and `codex queue` | D197 K1 to K8, D204, [operator.md, Requests to the keeper](operator.md#requests-to-the-keeper) |
 | Codex in the sampler, and in no sizing fit | D197 M1 to M4 |
-| Asking for a Windows or GPU host, and its sizes | [lease-api.md, Size](lease-api.md#size), [GPU](lease-api.md#gpu) and [Class](lease-api.md#class), D206 G1 to G4d |
+| What a lease can ask for: a size's memory, `--memory` and `--disk` | [lease-api.md, Size](lease-api.md#size), [Memory](lease-api.md#memory) and [Disk](lease-api.md#disk), D217 M1 to M6 and K1 to K6 |
+| Asking for a Windows or GPU host, and its sizes | [lease-api.md, Size](lease-api.md#size), [GPU](lease-api.md#gpu) and [Class](lease-api.md#class), D206 G1 to G4f, D217 M5 |
 | A GPU lease beside another, and no capacity | [lease-api.md, A host's life follows its leases](lease-api.md#a-hosts-life-follows-its-leases), D206 G5, G6, N3, W7 |
 | Shells and tools on a Windows host | [operator.md, What a Windows host is](operator.md#what-a-windows-host-is) and [The tools](operator.md#the-tools), D97, D103 |
 | The signed-in desktop | [operator.md, The signed-in desktop](operator.md#the-signed-in-desktop), D206 P1 to P4 |
 | Seeing the desktop | [operator.md, desktop](operator.md#desktop), D206 V1 to V4, D208 |
-| A Linux host's disks, and `/tmp` and `/var` | [operator.md, disk](operator.md#disk), D209 |
-| A Windows host's disks | [operator.md, disk](operator.md#disk), D206 E1 to E6 |
+| A Linux host's disks, their names, and `/tmp` and `/var` | [operator.md, disk](operator.md#disk), D209, D217 K1 to K6, D219 |
+| A Windows host's disks | [operator.md, disk](operator.md#disk), D206 E1 to E6, D217 K1 to K6 |
+| How fast a disk is | D217 K1 and K2, D222 |
 | Proof of life on a Windows host | [operator.md, The proof of life](operator.md#the-proof-of-life), D206 W1c, W3, W4a |
 | A project's own tools | D206 T3 |

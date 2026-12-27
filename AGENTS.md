@@ -947,6 +947,24 @@ footprint** (D127: "Yes, all three"; the data is
 (v1.0-T03, 2026-12-01) a plan is sized by D131's fit F1**, fitted on 18 measured ItineraryWatch
 turns: 0.25 + 0.25n vCPUs and 4.0 + 1.0n GiB for n agents at once. It replaces D73's footprint and
 D127's per-agent figure; Terry left the choice of option (a) to the architect.
+- **From v1.16's install a Linux size has 2 GiB of memory for each vCPU, a C type's, half of what `s` and up had** (Terry,
+  2026-12-27: "on linux, base memory per tshirt size is aws "C" instance memory"; D217 M1):
+
+  | Size | vCPUs | GiB | `linux/arm64` | `linux/amd64` | `--memory` that keeps what it had |
+  |---|---|---|---|---|---|
+  | `xs` | 2 | 4 | `c9g.large` | `c8a.large` | None needed |
+  | `s` | 2 | 4 | `c9g.large` | `c8a.large` | 8 |
+  | `m` | 4 | 8 | `c9g.xlarge` | `c8a.xlarge` | 16 |
+  | `l` | 8 | 16 | `c9g.2xlarge` | `c8a.2xlarge` | 32 |
+  | `xl` | 16 | 32 | `c9g.4xlarge` | `c8a.4xlarge` | 64 |
+  | `2xl` | 32 | 64 | `c9g.8xlarge` | `c8a.8xlarge` | 128 |
+  | `4xl` | 64 | 128 | `c9g.16xlarge` | `c8a.16xlarge` | 256 |
+
+  - **A lease whose work needs more memory MUST ask for it with `--memory <GiB>`, each time** (D217 M2). It gets the first of
+    the C, M and R types with the size's vCPUs that has it, 2, 4 or 8 GiB a vCPU, and never more vCPUs in its place (M3).
+  - **A plan asks for its memory by itself** (M4): F1's 4.0 + 1.0n GiB, and 16 GiB for 3 or 4 agents, so no plan gets less
+    than before. `--memory` beside a plan counts when it is the larger.
+  - Until that install each size has twice the figure from `s` up, and `--memory` is refused.
 - **A host MUST be the latest generation of C, M or R class, and T class MUST NOT be used** (Terry,
   2026-11-30: "I want latest generation of C/M/R class -- T class MUST NOT be used"). This
   widens D123's M class only. The latest generation in us-east-2 on 2026-11-30 is the 9th
@@ -956,7 +974,7 @@ D127's per-agent figure; Terry left the choice of option (a) to the architect.
   for `l4` and `g6e` for `l40s`, `4xlarge` for `xl`, `8xlarge` for `2xl` and `16xlarge` for `4xl`.
 - **Every Windows host MUST have at least 16 vCPUs, 64 GiB of memory and a C: of 100 GiB, with a GPU or without** (Terry, 2026-12-26: "no let's set 64 GB as smallest RAM
   for any Windows instances, GPU or not", then "Let's make the following minimums on Windows"; D206 G4b, E1). So a Windows lease is `xl`, `2xl` or `4xl`, and `xl` when it names no size.
-  **A size there is a minimum, 16 vCPUs and 64 GiB, 32 and 64, or 64 and 128, and `--class m` or `--class r` asks for more memory** (Terry: "tshirt sets CPU count and memory floor"; D206 G4f).
+  **A size there is a minimum, 16 vCPUs and 64 GiB, 32 and 64, or 64 and 128, and `--memory <GiB>` asks for more memory**, or `--class m` or `--class r`, never both (Terry: "tshirt sets CPU count and memory floor"; D206 G4f, D217 M5). `--memory` MUST NOT lower the 64 GiB.
 - **Cents an hour SHOULD NOT outweigh speed or Terry's time** (Terry, 2026-11-30: "We're messing
   around at single digit cents per hour and I'm spending $200/month on claude so I need to
   remember my time literally is money."). Between two sizes that both fit, the one that keeps
@@ -971,6 +989,7 @@ D127's per-agent figure; Terry left the choice of option (a) to the architect.
     to me", a "_full order of magnitude greater_"). The layout MUST find the turn with the most agents at once, name the size that fits it, and
     ask for the next size above. One host of that size runs every turn of the release back to back, with no resize between them.
     **Its memory is estimated, then doubled** (Terry, the same day: "if you can do it in 64, ask for 128. If you estimate 256, ask for 512").
+    From v1.16's install that MUST be asked by `--memory`, as in `--size 4xl --memory 256`, since a plain Linux `4xl` then has 128 GiB (D221 Z6).
   - **Price MUST NOT decide a turn's size** (Terry, 2026-12-25, on v1.14's lease: "I am more time sensitive than money", 11:11am
     Eastern, then "prices are a non factor", 11:12am). The architect recommends the size that finishes soonest, and says what else limits the turn.
 - **A host SHOULD be `linux/arm64` unless the work needs `linux/amd64`** (Terry, 2026-12-23: "I'm fine with amd64
@@ -979,17 +998,17 @@ D127's per-agent figure; Terry left the choice of option (a) to the architect.
 - **A turn's lease MUST ask with `agentspace lease create --plan <file>`**, a plan document holding
   the turn (D74): its stories, each story's subagents with their model, effort and `after`. The CLI
   counts each turn's agents at once as D27 does, the sum of its stories' peaks plus 1 for its dev
-  lead, and picks the smallest size that holds the busiest turn by F1 (D131): `s` (`m9g.large` on
-  `linux/arm64`, 2 vCPUs, 8 GiB) up to 2 agents, `m` (`m9g.xlarge`, 4) up to 12, `l`
-  (`m9g.2xlarge`, 8) up to 28 and `xl` (`m9g.4xlarge`, 16) up to 32. **A plan of 3 or more agents
+  lead, and picks the smallest size that holds the busiest turn by F1 (D131): `s` (2 vCPUs)
+  up to 2 agents, `m` (4) up to 12, `l`
+  (8) up to 28 and `xl` (16) up to 32. **A plan of 3 or more agents
   at once MUST get at least `m`** (D131), since build turns of 3 or 4 agents ran slower on 2 vCPUs.
-  Each size maps to the cheapest latest-generation C, M or R type that meets its floor (option (a));
-  `linux/amd64` uses the `m8a` equivalents. The lease's `sized_for` names the turn and its agents.
+  Its type is the first C, M or R type of that size with the memory the plan asks for (D217 M2, M4). The lease's `sized_for` names the turn and its agents.
 - **`xs`, 2 vCPUs and 4 GiB, is a resident lease's size** (D131): `c9g.large` on `linux/arm64` and
   `c8a.large` on `linux/amd64`, for a long-lived lease whose sessions build nothing, such as a
   resident architect's between turns. A plan MUST NOT be sized `xs`, and `windows/amd64` answers it
   `unsatisfiable` with `unsupported_size`. A resident lease MAY also take `m` (D139 E2, amending
-  D138's R1), which is the architect's size during Terry's work sessions.
+  D138's R1), which is the architect's size during Terry's work sessions. From v1.16's install that `m` has 8 GiB, and
+  `--memory 16` beside `--resident --size m` keeps what it had.
 - **The size is asked through the lease, never set by hand for a turn** (D69). The lease resizes the
   host when no ready lease holds it (D66, D68), which stops and starts the instance and keeps the
   disk. A host serving other leases at a smaller size answers `no_capacity`, so those leases are
