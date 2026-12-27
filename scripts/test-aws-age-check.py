@@ -4502,7 +4502,8 @@ if __name__ == "__main__":
             [sys.executable, "-I", "-B", str(small)] + list(args), stdin=subprocess.DEVNULL,
             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=120,
             env=dict(os.environ, TMP=str(folder), TEMP=str(folder), TMPDIR=str(folder)))
-        return done.returncode, done.stdout.decode("utf-8", "replace")
+        # Python ends a line of a child's text with \r\n on Windows.
+        return done.returncode, done.stdout.decode("utf-8", "replace").replace("\r\n", "\n")
 
     def test_all_good(self):
         code, out = self.small()
