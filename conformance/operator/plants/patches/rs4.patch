@@ -1,0 +1,17 @@
+diff --git a/crates/agentspace-run/src/lib.rs b/crates/agentspace-run/src/lib.rs
+index 5eb4d26..db5d977 100644
+--- a/crates/agentspace-run/src/lib.rs
++++ b/crates/agentspace-run/src/lib.rs
+@@ -814,7 +814,11 @@ impl Runner {
+             if let (Output::PassThrough, AwsError::Failed(text)) = (call.output, error) {
+                 let _ = std::io::stderr().write_all(session::failure_line(text).as_bytes());
+             }
+-        })?;
++        });
++        let session = match session {
++            Err(AwsError::Failed(_) | AwsError::SignIn) => None,
++            session => session?,
++        };
+         let in_session = session.is_some();
+         let mut cmd = command(&program.path);
+         cmd.args(aws_args(call, through_profile))

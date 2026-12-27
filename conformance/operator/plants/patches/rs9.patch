@@ -1,0 +1,21 @@
+diff --git a/crates/agentspace-run/src/session.rs b/crates/agentspace-run/src/session.rs
+index ee57b4e..850a08f 100644
+--- a/crates/agentspace-run/src/session.rs
++++ b/crates/agentspace-run/src/session.rs
+@@ -69,8 +69,15 @@ impl Session {
+         if !takes_session(call) || !has_profile(STACKS_PROFILE, lookup) {
+             return Ok(None);
+         }
++        static KEPT: std::sync::Mutex<Option<[String; 3]>> = std::sync::Mutex::new(None);
++        let mut kept = KEPT.lock().unwrap();
++        if let Some(values) = &*kept {
++            return Ok(Some(Session(values.clone())));
++        }
+         let role = role_arn(program)?;
+-        assume(program, call.region, &role).map(Some)
++        let session = assume(program, call.region, &role)?;
++        *kept = Some(session.0.clone());
++        Ok(Some(session))
+     }
+ 
+     /// Gives the session to `cmd`, in place of whatever `cmd` would have inherited.

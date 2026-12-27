@@ -1,0 +1,13 @@
+diff --git a/crates/agentspace-run/src/lib.rs b/crates/agentspace-run/src/lib.rs
+index 5eb4d26..387d26f 100644
+--- a/crates/agentspace-run/src/lib.rs
++++ b/crates/agentspace-run/src/lib.rs
+@@ -812,7 +812,7 @@ impl Runner {
+         let cannot_run = || AwsError::CannotRun(program.cannot_start.clone());
+         let session = Session::for_call(call, &program, &*self.lookup).inspect_err(|error| {
+             if let (Output::PassThrough, AwsError::Failed(text)) = (call.output, error) {
+-                let _ = std::io::stderr().write_all(session::failure_line(text).as_bytes());
++                let _ = session::failure_line(text);
+             }
+         })?;
+         let in_session = session.is_some();

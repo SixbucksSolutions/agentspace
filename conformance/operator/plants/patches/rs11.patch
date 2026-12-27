@@ -1,0 +1,22 @@
+diff --git a/crates/agentspace-run/src/session.rs b/crates/agentspace-run/src/session.rs
+index ee57b4e..f75be9f 100644
+--- a/crates/agentspace-run/src/session.rs
++++ b/crates/agentspace-run/src/session.rs
+@@ -153,12 +153,11 @@ fn session_in(stdout: &[u8]) -> Option<Session> {
+     let text = String::from_utf8_lossy(stdout);
+     let answer: Value = serde_json::from_str(json_text(&text)).ok()?;
+     let member = |name: &str| {
+-        answer
+-            .get("Credentials")?
+-            .get(name)?
+-            .as_str()
+-            .filter(|value| is_printable(value))
+-            .map(str::to_string)
++        let value = answer
++            .get("Credentials")
++            .and_then(|members| members.get(name))
++            .and_then(Value::as_str);
++        Some(value.unwrap_or_default().to_string())
+     };
+     Some(Session([
+         member("AccessKeyId")?,

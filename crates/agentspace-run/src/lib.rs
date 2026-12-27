@@ -69,17 +69,33 @@
 //!   looked for once at each such call ([`Aws::call_routed`] says whether it was). A role that cannot
 //!   be taken fails the call with the CLI's own words, and **there MUST NOT be a fallback to the
 //!   plain sign-in**. Nothing read from the settings file reaches a message.
+//! - **A stack is changed in a session of the stacks' role** (D215 S2): `cloudformation deploy` and
+//!   `cloudformation delete-stack`, and no other call, run in a session of the role
+//!   `agentspace-stacks`, taken anew for each, when the AWS CLI's settings file holds that profile,
+//!   looked for as the Run Command profile is. It is asked with `configure get` and `sts assume-role`
+//!   right before the call, and given to that one process in its environment.
+//!   - **It is never written to disk, printed, logged or put in an error.**
+//!   - **A role that cannot be taken fails the call, and there MUST NOT be a fallback to the plain
+//!     sign-in**: [`AwsError::Failed`], its text starting
+//!     [`ROLE_NOT_TAKEN`](agentspace_operator_api::ROLE_NOT_TAKEN), and the call is not made.
+//!   - **For an [`Output::PassThrough`] call, the runner writes that text to stderr itself**, as one
+//!     line that starts `agentspace: `, since such a call's caller drops the error's text.
+//!   - **A sign-in that `sts assume-role` found lost is [`AwsError::SignIn`] instead**, by the test below
+//!     of its stderr alone, with no such text and no such line. The call is not made then either.
 //! - **Standard input** is closed (`/dev/null` or `NUL`) for every program started here.
 //! - **Sign-in test** (#0034): `expired`, `aws login` or `Unable to locate credentials` in the
 //!   CLI's error text, whatever the case, is [`AwsError::SignIn`]. **For a call sent through the Run
 //!   Command profile, a text that holds `Unable to locate credentials` is [`AwsError::Failed`]
-//!   instead**, whatever else it holds: its role could not be taken (D195 R4).
+//!   instead**, whatever else it holds: its role could not be taken (D195 R4). **For the stacks' role it is
+//!   made of `sts assume-role`'s failure alone: a failed `configure get`, and a call that ran in the
+//!   session and failed, are [`AwsError::Failed`] whatever the text holds.**
 //! - **The remote command** is one argument, the last, and is refused when it holds a `%`, a
 //!   double quote or a control character, or ends in a backslash (gap FA-15).
 //!
 //! The library writes to stdout and stderr only what the spec passes through: `ssh`'s and `scp`'s
 //! streams, a [`Output::PassThrough`] call's streams, and an [`Output::Ignore`] call's stderr when
-//! the runner opted in. An [`Output::Ignore`] call's stdout is never passed.
+//! the runner opted in; and, of its own, the one line above for an [`Output::PassThrough`] call whose
+//! role could not be taken. An [`Output::Ignore`] call's stdout is never passed.
 //!
 //! **A program that uses [`Output::PassThrough`] MUST NOT hold its stdout or stderr lock across a
 //! command; the passed-through output is written from other threads** (architect, 2026-11-20, for
@@ -94,6 +110,8 @@
 #[allow(unsafe_code)]
 mod win;
 
+mod session;
+
 use std::cell::RefCell;
 use std::ffi::{OsStr, OsString};
 use std::io::{Read, Write};
@@ -105,6 +123,8 @@ use agentspace_operator_api::{
     Aws, AwsError, Call, CallerFailure, Context, Failure, Output, RUN_COMMAND_PROFILE, Remote,
 };
 use serde_json::Value;
+
+use session::Session;
 
 /// The seam variable that names the AWS CLI.
 const AWS_VAR: &str = "AGENTSPACE_AWS_CMD";
@@ -665,25 +685,25 @@ fn settings_file(lookup: &dyn Fn(&str) -> Option<OsString>) -> Option<PathBuf> {
     (!home.is_empty()).then(|| Path::new(&home).join(".aws").join("config"))
 }
 
-/// Whether the AWS CLI's settings file holds [`RUN_COMMAND_PROFILE`] now. A file that is missing or
-/// cannot be read holds none, and nothing read from it leaves this function.
-fn has_run_command_profile(lookup: &dyn Fn(&str) -> Option<OsString>) -> bool {
+/// Whether the AWS CLI's settings file holds the profile `name` now. A file that is missing or cannot be
+/// read holds none, and nothing read from it leaves this function.
+fn has_profile(name: &str, lookup: &dyn Fn(&str) -> Option<OsString>) -> bool {
     settings_file(lookup)
         .and_then(|path| std::fs::read(path).ok())
         .is_some_and(|bytes| {
             String::from_utf8_lossy(&bytes)
                 .split(['\n', '\r'])
-                .any(is_profile_header)
+                .any(|line| is_profile_header(line, name))
         })
 }
 
-/// Whether a line of the settings file is [`RUN_COMMAND_PROFILE`]'s header, as the AWS CLI's own
+/// Whether a line of the settings file is the header of the profile `name`, as the AWS CLI's own
 /// parser takes one: `[` in column one, then the text up to the line's last `]`, which holds
 /// `profile` and the name alone, `profile` right after the `[`, with any spaces and tabs between them
 /// and after the name, the name in one pair of single or double quotes or in none. What follows that
 /// `]` is not looked at. An indented header is a value's next line to that parser, and a section
 /// whose text starts with a blank is no profile to it, so neither is one here.
-fn is_profile_header(line: &str) -> bool {
+fn is_profile_header(line: &str, name: &str) -> bool {
     const BLANK: [char; 2] = [' ', '\t'];
     let header = line
         .strip_prefix('[')
@@ -691,15 +711,15 @@ fn is_profile_header(line: &str) -> bool {
     let Some(rest) = header.and_then(|h| h.trim_end_matches(BLANK).strip_prefix("profile")) else {
         return false;
     };
-    let name = rest.trim_start_matches(BLANK);
-    if name.len() == rest.len() {
+    let given = rest.trim_start_matches(BLANK);
+    if given.len() == rest.len() {
         // Nothing parts the two words.
         return false;
     }
     let unquoted = ['"', '\'']
         .iter()
-        .find_map(|&quote| name.strip_prefix(quote)?.strip_suffix(quote));
-    unquoted.unwrap_or(name) == RUN_COMMAND_PROFILE
+        .find_map(|&quote| given.strip_prefix(quote)?.strip_suffix(quote));
+    unquoted.unwrap_or(given) == name
 }
 
 /// The AWS CLI's arguments, in gap FB-07's order, with `--profile agentspace-run-command` right
@@ -739,12 +759,14 @@ fn is_profile_without_credentials(error_text: &str) -> bool {
 }
 
 /// The failure for an AWS CLI's error text and exit status, `through_profile` when the call was sent
-/// through [`RUN_COMMAND_PROFILE`].
+/// through [`RUN_COMMAND_PROFILE`], `in_session` when it ran in a session of the stacks' role. Such a
+/// call does not use the sign-in, so its failure is never the lost sign-in, whatever its words hold.
 fn aws_failure(
     stderr: &[u8],
     stdout: &[u8],
     status: ExitStatus,
     through_profile: bool,
+    in_session: bool,
 ) -> AwsError {
     let mut text = String::from_utf8_lossy(stderr).trim().to_string();
     if text.is_empty() {
@@ -754,7 +776,7 @@ fn aws_failure(
     if through_profile && is_profile_without_credentials(&text) {
         return AwsError::Failed(text);
     }
-    if is_sign_in_failure(&text) {
+    if !in_session && is_sign_in_failure(&text) {
         return AwsError::SignIn;
     }
     if text.is_empty() {
@@ -763,27 +785,44 @@ fn aws_failure(
     AwsError::Failed(text)
 }
 
+/// An answer's JSON text, without a byte order mark and the blanks around it.
+fn json_text(text: &str) -> &str {
+    text.trim_start_matches('\u{feff}').trim()
+}
+
 impl Aws for Runner {
     fn call(&self, call: &Call) -> Result<Value, AwsError> {
         self.call_routed(call).0
     }
 
-    /// The settings file is read here, once a call and only for `ssm send-command`, so the answer
-    /// and the call's arguments are one decision (D195 R3).
+    /// The settings file is looked at for this answer here, once a call and only for `ssm
+    /// send-command`, so the answer and the call's arguments are one decision (D195 R3).
     fn call_routed(&self, call: &Call) -> (Result<Value, AwsError>, bool) {
-        let through_profile = is_run_command(call) && has_run_command_profile(&*self.lookup);
+        let through_profile =
+            is_run_command(call) && has_profile(RUN_COMMAND_PROFILE, &*self.lookup);
         (self.call_with(call, through_profile), through_profile)
     }
 }
 
 impl Runner {
-    /// One call of the AWS CLI, through [`RUN_COMMAND_PROFILE`] when `through_profile`.
+    /// One call of the AWS CLI, through [`RUN_COMMAND_PROFILE`] when `through_profile`, and in a new
+    /// session of the stacks' role when the call takes one ([`Session::for_call`]).
     fn call_with(&self, call: &Call, through_profile: bool) -> Result<Value, AwsError> {
         let program = self.aws_program()?;
         let cannot_run = || AwsError::CannotRun(program.cannot_start.clone());
+        let session = Session::for_call(call, &program, &*self.lookup).inspect_err(|error| {
+            if let (Output::PassThrough, AwsError::Failed(text)) = (call.output, error) {
+                let _ = std::io::stderr().write_all(session::failure_line(text).as_bytes());
+            }
+        })?;
+        let in_session = session.is_some();
         let mut cmd = command(&program.path);
         cmd.args(aws_args(call, through_profile))
             .stdin(Stdio::null());
+        if let Some(session) = session {
+            // From here on `cmd` MUST NOT be formatted: its `Debug` prints the session.
+            session.give_to(&mut cmd);
+        }
         match call.output {
             Output::Json | Output::Checked => {
                 let out = start(cmd.stdout(Stdio::piped()).stderr(Stdio::piped()))
@@ -795,6 +834,7 @@ impl Runner {
                         &out.stdout,
                         out.status,
                         through_profile,
+                        in_session,
                     ));
                 }
                 if call.output == Output::Checked {
@@ -802,7 +842,7 @@ impl Runner {
                     return Ok(Value::Null);
                 }
                 let text = String::from_utf8_lossy(&out.stdout);
-                let text = text.trim_start_matches('\u{feff}').trim();
+                let text = json_text(&text);
                 if text.is_empty() {
                     return Ok(Value::Null);
                 }
@@ -824,7 +864,7 @@ impl Runner {
                 if status.success() {
                     return Ok(Value::Null);
                 }
-                Err(aws_failure(&err, &out, status, through_profile))
+                Err(aws_failure(&err, &out, status, through_profile, in_session))
             }
             Output::Ignore => {
                 // The exit code is not checked: the call after it is the check. The stdout is
@@ -1600,12 +1640,13 @@ mod region_tests {
     }
 }
 
-/// The profile `ssm send-command` goes through (D195 R2, R3), on every platform: the header forms,
-/// which file is read, and the arguments. Every settings file is a made-up one in a throwaway
+/// The two profiles the runner looks for (D195 R2, R3; D215 S1, S2), on every platform: the header
+/// forms, which file is read, and the arguments. Every settings file is a made-up one in a throwaway
 /// folder.
 #[cfg(test)]
 mod profile_tests {
     use super::*;
+    use agentspace_operator_api::STACKS_PROFILE;
     use std::collections::HashMap;
 
     /// The home variable the settings file is found under on this system, and the other one.
@@ -1628,7 +1669,7 @@ mod profile_tests {
             .iter()
             .map(|(name, value)| (name.to_string(), value.as_os_str().to_os_string()))
             .collect();
-        has_run_command_profile(&|name| map.get(name).cloned())
+        has_profile(RUN_COMMAND_PROFILE, &|name| map.get(name).cloned())
     }
 
     /// A home whose `.aws/config` holds `text`.
@@ -1640,6 +1681,12 @@ mod profile_tests {
     }
 
     const HEADER: &[u8] = b"[profile agentspace-run-command]\n";
+
+    /// Each profile's name, with `line`, written with the Run Command profile's name, for it.
+    fn for_each_name(line: &str) -> [(&'static str, String); 2] {
+        [RUN_COMMAND_PROFILE, STACKS_PROFILE]
+            .map(|name| (name, line.replace(RUN_COMMAND_PROFILE, name)))
+    }
 
     #[test]
     fn each_header_form_of_the_aws_cli_is_found() {
@@ -1656,7 +1703,9 @@ mod profile_tests {
             "[profile agentspace-run-command]; text",
             "[profile agentspace-run-command]text",
         ] {
-            assert!(is_profile_header(line), "{line:?}");
+            for (name, line) in for_each_name(line) {
+                assert!(is_profile_header(&line, name), "{line:?}");
+            }
         }
     }
 
@@ -1698,7 +1747,26 @@ mod profile_tests {
             "[sso-session agentspace-run-command]",
             "role_arn = [profile agentspace-run-command]",
         ] {
-            assert!(!is_profile_header(line), "{line:?}");
+            for (name, line) in for_each_name(line) {
+                assert!(!is_profile_header(&line, name), "{line:?}");
+            }
+        }
+    }
+
+    /// One test serves both names, so each profile's header, and the file that holds it, is no other's.
+    #[test]
+    fn neither_profile_is_taken_for_the_other() {
+        for (held, asked) in [
+            (RUN_COMMAND_PROFILE, STACKS_PROFILE),
+            (STACKS_PROFILE, RUN_COMMAND_PROFILE),
+        ] {
+            let line = format!("[profile {held}]");
+            assert!(!is_profile_header(&line, asked), "{line:?}");
+            let home = home_with(line.as_bytes());
+            let lookup =
+                |name: &str| (name == HOME.0).then(|| home.path().as_os_str().to_os_string());
+            assert!(has_profile(held, &lookup), "{line:?}");
+            assert!(!has_profile(asked, &lookup), "{line:?}");
         }
     }
 

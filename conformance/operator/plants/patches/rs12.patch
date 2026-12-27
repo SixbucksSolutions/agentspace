@@ -1,0 +1,16 @@
+diff --git a/crates/agentspace-run/src/session.rs b/crates/agentspace-run/src/session.rs
+index ee57b4e..06972ae 100644
+--- a/crates/agentspace-run/src/session.rs
++++ b/crates/agentspace-run/src/session.rs
+@@ -69,7 +69,10 @@ impl Session {
+         if !takes_session(call) || !has_profile(STACKS_PROFILE, lookup) {
+             return Ok(None);
+         }
+-        let role = role_arn(program)?;
++        let role = match role_arn(program) {
++            Err(AwsError::Failed(text)) if text.ends_with(" has no role_arn.") => return Ok(None),
++            role => role?,
++        };
+         assume(program, call.region, &role).map(Some)
+     }
+ 

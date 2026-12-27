@@ -1,0 +1,13 @@
+diff --git a/crates/agentspace-run/src/lib.rs b/crates/agentspace-run/src/lib.rs
+index 5eb4d26..f81eae6 100644
+--- a/crates/agentspace-run/src/lib.rs
++++ b/crates/agentspace-run/src/lib.rs
+@@ -776,7 +776,7 @@ fn aws_failure(
+     if through_profile && is_profile_without_credentials(&text) {
+         return AwsError::Failed(text);
+     }
+-    if !in_session && is_sign_in_failure(&text) {
++    if is_sign_in_failure(&text) {
+         return AwsError::SignIn;
+     }
+     if text.is_empty() {
