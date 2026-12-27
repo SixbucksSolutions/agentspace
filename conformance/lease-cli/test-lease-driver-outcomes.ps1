@@ -62,6 +62,12 @@ try {
     @{ Name = 'A platform and a size'; Args = @('--platform', 'windows/arm64', '--size', 'xxl'); Codes = @('unsupported_platform', 'unsupported_size'); Values = @("'windows/arm64'", "'xxl'") }
     @{ Name = 'All three, given in upper case and with a padded version'; Args = @('--size', 'XXL', '--profile', 'Agent-Linux@03', '--platform', 'Windows/ARM64')
       Codes = @('unsupported_platform', 'unsupported_profile', 'unsupported_size'); Values = @("'windows/arm64'", "'agent-linux@3'", "'xxl'") }
+    # v1.16 (lease-api.md#fields; #0606): until T02 a lease that asks for memory or a disk is unsatisfiable with a reason
+    # for each, after unsupported_size. The message holds the normalized figure or name.
+    @{ Name = 'Memory, given with a leading zero'; Args = @('--memory', '064'); Codes = @('unsupported_memory'); Values = @('64 GiB') }
+    @{ Name = 'A disk, named in capitals'; Args = @('--disk', 'A-Repo:64'); Codes = @('unsupported_disk'); Values = @("'a-repo'") }
+    @{ Name = 'All five: a platform, a profile, a size, memory and two disks'; Args = @('--platform', 'darwin/arm64', '--profile', 'agent-linux@1', '--size', 'xxl', '--memory', '8', '--disk', 'b-repo:64', '--disk', 'a-repo:64')
+      Codes = @('unsupported_platform', 'unsupported_profile', 'unsupported_size', 'unsupported_memory', 'unsupported_disk'); Values = @("'darwin/arm64'", "'agent-linux@1'", "'xxl'", '8 GiB', "'b-repo' and 'a-repo'") }
   )
   foreach ($case in $cases) {
     $issuedBefore = Get-CcIssued $lab

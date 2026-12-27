@@ -953,6 +953,28 @@ Use-BdLab -Name 'the refusals' -Body {
   # Item 2, the good reads: one GET, normalized; a lease made twice reads twice, never more; the state file.
   Test-BdGoodRead -Ctx $ctx -Name 'lease-api.md#the-board-read: A good epic is read with one GET whose line is exactly the request the spec gives, auth=ok, and the lease is recorded with its plan_source' -Arguments (Get-BdArgs -Project $script:BdNoHost -Board $bd -Epic '52') -Expect $expectA -Log @($line52) -NeedsToken -CheckRecord -RecordTicket '52'
   Test-BdGoodRead -Ctx $ctx -Name 'lease-api.md#board: A board ID in capitals with whitespace round it, and an epic with leading zeros and whitespace, are normalized in the request' -Arguments (Get-BdArgs -Project $script:BdNoHost -Board "  $upper  " -Epic ' 0052 ') -Expect $expectA -Log @($line52) -NeedsToken -CheckRecord -RecordTicket '52'
+  # v1.16 (#0606): --memory and --disk go with --board and --epic. The lease is read as any other, keeps the plan and
+  # its sized_for, is unsatisfiable until T02 for what they ask, and holds both members. Where the members stand is
+  # test-memory.ps1's and test-disk.ps1's.
+  $name = 'lease-api.md#board: --memory and --disk beside --board and --epic read the plan with one GET and make a plan lease that holds both members, with their two reasons (plants md10-no-unsupported-memory, md11-no-unsupported-disk, md12-doc-no-memory, md13-doc-no-disks)'
+  if (-not $script:BdDpapiOk) { Skip-BdNeedsToken -Name $name }
+  else {
+    [void](Get-BdNewLog -Ctx $ctx)
+    $run = Invoke-BdLease -Ctx $ctx -Arguments (Get-BdArgs -Project $script:BdNoHost -Board $bd -Epic '52' -More @('--memory', '64', '--disk', 'agentspace-git-repo:128'))
+    $p = Get-ConformanceSuccessProblems -Run $run
+    $doc = $run.Json
+    if ($doc -is [hashtable]) {
+      if ($doc['state'] -cne 'unsatisfiable') { $p.Add("The lease's state is '$($doc['state'])', not unsatisfiable") }
+      foreach ($x in (Get-BdSizedForProblems -Doc $doc -Expect $expectA)) { $p.Add($x) }
+      $codes = @($doc['reasons'] | ForEach-Object { [string]$_['code'] }) -join ','
+      if ($codes -cne 'unsupported_memory,unsupported_disk') { $p.Add("The reasons are '$codes'") }
+      if ($doc['memory_gib'] -ne 64) { $p.Add('The document does not hold memory_gib 64') }
+      if (@($doc['disks']).Count -ne 1 -or @($doc['disks'])[0]['name'] -cne 'agentspace-git-repo' -or @($doc['disks'])[0]['gib'] -ne 128) { $p.Add('The document does not hold the disk asked for') }
+    }
+    foreach ($x in (Get-BdLogProblems -Ctx $ctx -Expect @($line52))) { $p.Add($x) }
+    foreach ($x in (Get-BdLeakProblems -Ctx $ctx -Run $run)) { $p.Add($x) }
+    Complete-BdCheck -Name $name -Problems $p
+  }
   [void](Get-BdNewLog -Ctx $ctx)
   $first = Invoke-BdLease -Ctx $ctx -Arguments (Get-BdArgs -Project $script:BdNoHost -Board $bd -Epic '52')
   $second = Invoke-BdLease -Ctx $ctx -Arguments (Get-BdArgs -Project $script:BdNoHost -Board $bd -Epic '52')

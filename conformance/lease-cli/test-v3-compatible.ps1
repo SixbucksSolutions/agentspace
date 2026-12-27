@@ -3,10 +3,11 @@
 #
 # A conformance check under D34 (E1.2-T03-S03, #0352): contract v3 keeps contract v2 (docs/lease-api.md, Versioning,
 # "What v3 keeps of v2", and Schemas; D138 R2 and R3, as the architect ruled R3 for #0352 at 11:00am Eastern,
-# 2026-12-05). Every document that a command line without `--resident`, `--gpu`, `--class` or `--label` prints, on stdout or on stderr, and every
-# `get` and `list` whose output holds no resident lease and none with a `gpu`, a `class` or a `label`, validates against v2's schema in `schemas/v2/`
-# as well as against v3's at the top of `schemas/`; and every document that holds a resident lease, a `gpu`, a `class` or a `label`, and every
-# error that names the field `resident`, `gpu`, `class` or `label`, validates against v3's and fails v2's. It drives the lease CLI only as a separate process, through the
+# 2026-12-05). Every document that a command line without `--resident`, `--gpu`, `--class`, `--label`, `--memory` or `--disk` prints, on
+# stdout or on stderr, and every `get` and `list` whose output holds no resident lease and none with a `gpu`, a `class`, a `label`, a
+# `memory_gib` or `disks`, validates against v2's schema in `schemas/v2/` as well as against v3's at the top of `schemas/`; and every
+# document that holds a resident lease or one of those members, and every error that names the field `resident`, `gpu`, `class`,
+# `label`, `memory` or `disk`, validates against v3's and fails v2's. It drives the lease CLI only as a separate process, through the
 # harness, in a throwaway home, with a stand-in provisioning run and a host registry the check seeds, as
 # test-v2-compatible.ps1 does. Every expectation is taken from docs/lease-api.md, never from a program's output.
 #
@@ -30,6 +31,7 @@
 #                        invalid_value that name the field `gpu`, and a lease document that holds `gpu`.
 #   v1.15's class        The same for `class` (E1.15-T02-S12, #0574; D206 G4c), and class r's document (E1.15-T02-S18, #0594; D206 G4f).
 #   v1.15's label        The same for `label` (E1.15-T02-S15, #0586; D210 Y9).
+#   v1.16's memory       The same for `memory_gib`, `disks` and the fields `memory` and `disk` (E1.16-T01-S06, #0606; D217).
 #
 # A result at the end shows that every state, every error code and a resident lease in every state were seen, and that
 # enough documents were made, so a run that made too few cannot pass.
@@ -147,6 +149,7 @@ function Test-V3Line {
           if ($l['resident'] -isnot [bool] -or $l['resident'] -ne $true) { $p.Add('A resident member is not true') }
           $script:V3ResidentStates[[string]$l['state']] = $true
         } else { $script:V3States[[string]$l['state']] = $true }
+        foreach ($m in 'memory_gib', 'disks') { if ($l.ContainsKey($m)) { $p.Add("A lease holds $m, which only a line with --memory or --disk makes") } }
       }
       if ($Kind -ne 'error' -and $Resident -and -not $any) { $p.Add('The document holds no resident lease') }
       if ($Kind -ne 'error' -and -not $Resident -and $any) { $p.Add('The document holds a resident lease, which this line MUST NOT print') }
@@ -416,6 +419,39 @@ try {
         if (-not (Test-ConformanceSchema -Json $text.TrimEnd("`n") -Schema $pair.V3)) { $p.Add("The document does not validate against $($pair.V3), contract v3's schema") }
         foreach ($v in 'V2', 'V1', 'V0') {
           if (Test-ConformanceSchema -Json $text.TrimEnd("`n") -Schema $pair[$v]) { $p.Add("The document validates against $($pair[$v]), which has no place for label") }
+        }
+      }
+    } catch { $p.Add("It threw: $($_.Exception.Message)") }
+    Complete-V3Check -Name $name -Problems $p
+  }
+
+  # ===== Controls of #0606: what names or holds memory_gib or disks passes v3's schema and fails v2's, v1's and v0's =====
+  foreach ($c in @(
+      @{ What = '--memory given twice, a usage error for the field memory'; A = @('--memory', '8', '--memory', '8'); Code = 'usage'; Field = 'memory'; Kind = 'error'; Plant = $c1 }
+      @{ What = '--memory 0, an invalid_value for the field memory'; A = @('--memory', '0'); Code = 'invalid_value'; Field = 'memory'; Kind = 'error'; Plant = '(plants c1-v2-schemas-are-v3s, md15-memory-zero)' }
+      @{ What = 'a fifth --disk, a usage error for the field disk'; A = @('--disk', 'a-a:64', '--disk', 'b-b:64', '--disk', 'c-c:64', '--disk', 'd-d:64', '--disk', 'e-e:64'); Code = 'usage'; Field = 'disk'; Kind = 'error'; Plant = '(plants c1-v2-schemas-are-v3s, md8-fifth-disk-taken)' }
+      @{ What = '--disk data-disk:64, an invalid_value for the field disk'; A = @('--disk', 'data-disk:64'); Code = 'invalid_value'; Field = 'disk'; Kind = 'error'; Plant = '(plants c1-v2-schemas-are-v3s, md2-empty-words-taken)' }
+      @{ What = '--memory 8, a lease document that holds memory_gib'; A = @('--memory', '8'); Code = ''; Kind = 'lease'; Holds = 'memory_gib'; Plant = '(plants c1-v2-schemas-are-v3s, c2-plain-doc-has-resident, md12-doc-no-memory)' }
+      @{ What = '--disk a-repo:64, a lease document that holds disks'; A = @('--disk', 'a-repo:64'); Code = ''; Kind = 'lease'; Holds = 'disks'; Plant = '(plants c1-v2-schemas-are-v3s, c2-plain-doc-has-resident, md13-doc-no-disks)' }
+    )) {
+    $name = "lease-api.md#schemas: Control: create $($c.What), which only contract v3 has, validates against v3's schema and fails v2's, v1's and v0's $($c.Plant)"
+    $p = [System.Collections.Generic.List[string]]::new()
+    try {
+      $run = Invoke-V3Cli -Arguments (@('lease', 'create', '--project', 'v3c-nocap') + $c.A)
+      $pair = Get-V3Schemas $c.Kind
+      if ($c.Kind -ceq 'error') {
+        foreach ($x in (Get-ConformanceErrorProblems -Run $run -Code $c.Code -Field $c.Field)) { $p.Add($x) }
+        $text = [string]$run.Stderr
+      } else {
+        foreach ($x in (Get-ConformanceSuccessProblems -Run $run -Schema $pair.V3)) { $p.Add($x) }
+        $text = [string]$run.Stdout
+        if ($run.Json -isnot [hashtable] -or -not $run.Json.ContainsKey($c.Holds)) { $p.Add("The document does not hold $($c.Holds)") }
+      }
+      if ([string]::IsNullOrWhiteSpace($text)) { $p.Add('There is no document') }
+      else {
+        if (-not (Test-ConformanceSchema -Json $text.TrimEnd("`n") -Schema $pair.V3)) { $p.Add("The document does not validate against $($pair.V3), contract v3's schema") }
+        foreach ($v in 'V2', 'V1', 'V0') {
+          if (Test-ConformanceSchema -Json $text.TrimEnd("`n") -Schema $pair[$v]) { $p.Add("The document validates against $($pair[$v]), which has no place for what it holds") }
         }
       }
     } catch { $p.Add("It threw: $($_.Exception.Message)") }

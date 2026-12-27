@@ -614,3 +614,47 @@ of `C:`, are [the operator's](../../operator/plants/README.md#the-v115-windows-c
 | wd3 | `wd3-win-size-8-vcpus` | `agentspace-driver-ec2/src/sizes.rs` | `windows/amd64` has `r8a.2xlarge` at `l`: 8 vCPUs, with 64 GiB of memory | `every_type_on_windows_amd64_has_at_least_16_vcpus_and_64_gib_of_memory`, which names the 8 vCPUs, and 19 more of `agentspace-driver-ec2`; 7 of `agentspace-sync`; 1 of `agentspace-cli` |
 
 **The memory half of the same test is `ws1`'s**: `m8a.2xlarge`, with 8 vCPUs and 32 GiB, is under both, and the test names each.
+
+## The v1.16 memory and disk plants
+
+**RFC 2119 keywords again.** E1.16-T01-S06 (#0606; D217, D219) gives `agentspace lease create` the flags `--memory` and
+`--disk`, which the driver answers `unsatisfiable` until T02. Its plants are `md1` to `md24`, each one edit to one file, in
+`patches`. A tagged result MUST fail under its plant. The results are in [`test-memory.ps1`](../test-memory.ps1),
+[`test-disk.ps1`](../test-disk.ps1) and [`test-v3-compatible.ps1`](../test-v3-compatible.ps1), and in one result of
+[`test-board-plan.ps1`](../test-board-plan.ps1), tagged `md10` to `md13`.
+
+- **`md2` to `md6` and `md18` to `md20` edit `agentspace-values/src/disks.rs`**, which is #0607's file. A plant is applied to
+  an extraction alone, never to the files of a branch.
+
+| Plant | Tag | File, under `crates/` | The fault | Results that fail under it |
+|---|---|---|---|---|
+| md1 | `md1-letter-as-name` | `agentspace-values/src/lib.rs` | A letter is taken as a disk's name on Linux | 9 of `test-disk.ps1`: `DK42` to `DK48`, `DK127`, `DK147` |
+| md2 | `md2-empty-words-taken` | `agentspace-values/src/disks.rs` | The words that say nothing are not looked at | 19 of `test-disk.ps1`: `DK49` to `DK64`, `DK128`, `DK148`, `DK152`. 1 of `test-v3-compatible.ps1` |
+| md3 | `md3-windows-letter-h` | The same | Windows takes the letter `H` | 2 of `test-disk.ps1`: `DK79`, `DK80` |
+| md4 | `md4-linux-disk-16384` | The same | A Linux disk may be 16384 GiB, so every Linux size refusal names it | 14 of `test-disk.ps1`: `DK88` to `DK98`, `DK129`, `DK130`, `DK149` |
+| md5 | `md5-no-iops-per-gib` | The same | 500 IOPS a GiB is not checked | 7 of `test-disk.ps1`: `DK115` to `DK119`, `DK132`, `DK152` |
+| md6 | `md6-no-mbps-per-iops` | The same | A quarter of the IOPS is not checked for MiB/s | 7 of `test-disk.ps1`: `DK120` to `DK125`, `DK152` |
+| md7 | `md7-twice-taken` | `agentspace-cli/src/commands/create.rs` | One name twice is taken. The state crate then refuses the record, so `create` fails with `internal` | 8 of `test-disk.ps1`: `DK134` to `DK139`, `DK150`, `DK151` |
+| md8 | `md8-fifth-disk-taken` | `agentspace-cli/src/parse.rs` | A fifth `--disk` is taken, and the state crate refuses the record | 6 of `test-disk.ps1`: `DK6` to `DK11`. 1 of `test-v3-compatible.ps1` |
+| md9 | `md9-class-with-memory` | The same | `--class` with `--memory` is taken | 8 of `test-memory.ps1`: `MM16` to `MM23` |
+| md10 | `md10-no-unsupported-memory` | `agentspace-driver-ec2/src/reasons.rs` | `unsupported_memory` is left out | 30 of `test-memory.ps1`: `MM59` to `MM73`, `MM75` to `MM87`, `MM91`, `MM102`. 4 of `test-disk.ps1`: `DK192`, `DK194`, `DK198`, `DK201` |
+| md11 | `md11-no-unsupported-disk` | The same | `unsupported_disk` is left out | 52 of `test-disk.ps1`: `DK153` to `DK203`, `DK207` |
+| md12 | `md12-doc-no-memory` | `agentspace-state/src/lib.rs` | The lease document leaves `memory_gib` out | 39 of `test-memory.ps1`: `MM59` to `MM73`, `MM75` to `MM91`, `MM95` to `MM100`, `MM102`. 4 of `test-disk.ps1`: `DK192`, `DK194`, `DK198`, `DK201`. 1 of `test-v3-compatible.ps1` |
+| md13 | `md13-doc-no-disks` | The same | The lease document leaves `disks` out | 6 of `test-memory.ps1`: `MM95` to `MM100`. 55 of `test-disk.ps1`: `DK153` to `DK207`. 1 of `test-v3-compatible.ps1` |
+| md14 | `md14-record-no-figures` | `agentspace-cli/src/commands/create.rs` | The record drops each disk's `iops` and `mbps` | 23 of `test-disk.ps1`: `DK154` to `DK159`, `DK172` to `DK181`, `DK186`, `DK188`, `DK190`, `DK204` to `DK207` |
+| md15 | `md15-memory-zero` | `agentspace-values/src/lib.rs` | Memory takes 0 | 5 of `test-memory.ps1`: `MM28`, `MM29`, `MM53` to `MM55`. 1 of `test-disk.ps1`: `DK144`. 1 of `test-v3-compatible.ps1` |
+| md16 | `md16-resident-memory-dropped` | `agentspace-cli/src/commands/create.rs` | A resident lease's `memory_gib` is dropped | 3 of `test-memory.ps1`: `MM78` to `MM80` |
+| md17 | `md17-unknown-key-skipped` | `agentspace-values/src/lib.rs` | A part of a disk with an unknown key, or none, is skipped | 4 of `test-disk.ps1`: `DK30`, `DK34`, `DK38`, `DK152` |
+| md18 | `md18-no-iops-range` | `agentspace-values/src/disks.rs` | IOPS are not held to 3000 to 80000 | 8 of `test-disk.ps1`: `DK103` to `DK109`, `DK131` |
+| md19 | `md19-no-mbps-range` | The same | MiB/s are not held to 125 to 2000 | 7 of `test-disk.ps1`: `DK41`, `DK110` to `DK114`, `DK133` |
+| md20 | `md20-no-size-minimum` | The same | A disk may be under 32 GiB | 13 of `test-disk.ps1`: `DK88`, `DK89`, `DK93` to `DK97`, `DK99`, `DK101`, `DK102`, `DK129`, `DK130`, `DK149` |
+| md21 | `md21-memory-no-maximum` | `agentspace-values/src/lib.rs` | Memory has no largest figure | 2 of `test-memory.ps1`: `MM30`, `MM31` |
+| md22 | `md22-label-read-first` | `agentspace-cli/src/commands/create.rs` | The label is checked before the memory and the disks | 1 of `test-memory.ps1`: `MM54`. 2 of `test-disk.ps1`: `DK145`, `DK150` |
+| md23 | `md23-windows-by-whole-name` | `agentspace-values/src/lib.rs` | Only `windows/amd64` takes a letter, not every platform whose OS is `windows` | 1 of `test-disk.ps1`: `DK202` |
+| md24 | `md24-twice-record-taken` | `agentspace-state/src/lib.rs` | A state file whose record names one disk twice is taken | 1 of `test-disk.ps1`: `DK208` |
+
+**What was run, on `linux/arm64`:** each plant's results in `test-memory.ps1`, `test-disk.ps1` and `test-v3-compatible.ps1`,
+in a throwaway copy of the suite that is not in the repository, its stand-ins started by shell scripts and its build with
+the Windows access rules stubbed. Each tagged result failed, and no other result of those three files did. The one result of
+`test-board-plan.ps1` needs a Windows credential and has not been run under a plant. Which crate tests fail under each
+plant is not recorded here. No plant has run on Windows.
