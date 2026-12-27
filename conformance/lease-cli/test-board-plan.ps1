@@ -1127,7 +1127,9 @@ Use-BdLab -Name 'the refusals' -Body {
   # The case's own check that no refusal recorded a lease: the lease state file holds only the leases made above.
   $state = Read-CcState $lab
   $count = if ($state) { @($state['leases']).Count } else { 0 }
-  if ($script:BdDpapiOk -and $count -ne 7) { $p.Add("The lease state file holds $count lease(s), not the 7 the good reads made, so a refusal recorded a lease") }
+  # One for each good read above: a case that adds a lease MUST raise it. Only Windows can count, so Linux skips this.
+  $goodReads = 8
+  if ($script:BdDpapiOk -and $count -ne $goodReads) { $p.Add("The lease state file holds $count lease(s), not the $goodReads the good reads made, so a refusal recorded a lease") }
   Complete-BdCheck -Name 'lease-api.md#the-board-read: No refusal recorded a lease, so the state file holds only the leases the good reads made' -Problems $p
   $whole = New-BdProblems
   foreach ($x in (Get-BdMethodProblems -Lines (Read-BdLogLines -Path $ctx.Cur.Log))) { $whole.Add($x) }
