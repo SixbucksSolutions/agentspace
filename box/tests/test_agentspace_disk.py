@@ -2800,7 +2800,7 @@ class NameRelease(NameCase):
                 result = r.release(letter=disk)
                 self.assertEqual((result.code, len(result.errs())), (1, 2), result.err[:600])
                 self.assertTrue(result.errs()[1].startswith(said + " is left read-only, "), result.err[:600])
-                self.assertIn("agentspace-operator disk -Add %s with its size" % disk, result.errs()[1])
+                self.assertIn("agentspace-operator disk -Add %s with the size and speed it has" % disk, result.errs()[1])
                 r.no_rules()
                 self.assert_done(r.set_up(letter=disk), disk.lower())
                 self.assertEqual(r.mounted(disk.lower()), (r.dev(), "rw"))
@@ -3029,7 +3029,7 @@ class NameBoot(NameCase):
         r.make_place(REPO)
         r.set_record(VOL_D, REPO)
         before = digest(dev)
-        self.assert_one_error(r.boot(), "agentspace-operator disk -Add %s with its size" % REPO)
+        self.assert_one_error(r.boot(), "agentspace-operator disk -Add %s with the size and speed it has" % REPO)
         self.assertEqual((digest(dev), r.mkfs_calls(), r.calls("mount")), (before, [], []))
         self.assert_place_shut(REPO)
 

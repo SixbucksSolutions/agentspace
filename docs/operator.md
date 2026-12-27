@@ -7721,13 +7721,15 @@ or formatted anew**. It is `agentspace_sync::disks`' one function, which a lease
    - **Right before a raise it reads the volume's last change**, with `ec2 describe-volumes-modifications`,
      since AWS can still show the old figures for a while after it took one. When that change is
      `modifying`, `optimizing` or `completed` and its targets hold all that is asked, it was made already:
-     no other is made, and step 7 goes on with its size. When it is `modifying` or `optimizing` and they do not, the
+     no other is made, and step 7 goes on with its size. When it is `completed` and they do not, its targets count as
+     what the disk has, so that the change lowers none of them. When it is `modifying` or `optimizing` and they do not, the
      command fails with the first of the two lines below. Otherwise the change is made.
    - **Two of AWS's refusals have words of their own**, `-Grow`'s too, and nothing follows either.
      `IncorrectModificationState` fails with
      `agentspace: AWS is still making its last change of disk <label> of '<host>', which can take hours, so nothing was changed; run the same command again once it has finished.`
      `VolumeModificationRateExceeded` fails with
-     `agentspace: AWS allows four changes of a disk in 24 hours, and disk <label> of '<host>' has had them, so nothing was changed; run the same command again later.`
+     `agentspace: AWS allows four changes of a disk in 24 hours, and disk <label> of '<host>' has had them, so nothing was changed; run the same command again later. AWS said: <its error>`,
+     since AWS's own text says when the next change may be made.
      Any other fails with the AWS CLI's error. **`VolumeModificationRateExceeded` is unverified**: AWS's own list
      of error codes, read 2026-12-27, has `IncorrectModificationState` and not it, and nobody here has met either. If AWS uses another, its own error is shown.
 6. **Attaches it**, when it is not attached to this instance: prints `Attaching disk <label>...`, attaches it, and
@@ -7770,7 +7772,9 @@ running, as `-Add`'s step 1 does, then the disks. **Before anything is changed i
 
 Then it prints `Growing disk <label> from <m> to <t> GiB...`, changes the volume's size, and runs
 `-Add`'s step 7 with the new size, and its step 8. A change that AWS refuses fails as `-Add`'s step 5
-says, with nothing after it. **Once the volume has grown, every failure ends with
+says, with nothing after it, but that `IncorrectModificationState`'s line ends otherwise, since AWS can have taken a
+`-Grow` whose answer was lost:
+`so nothing was changed; that change may be this growth, so see the disk's size with 'agentspace-operator disk -Host <project> -Platform <platform>' once it has finished, before you grow it again.` **Once the volume has grown, every failure ends with
 `agentspace: Disk <label> is already <t> GiB, but its file system was not grown; do not grow it again. Run '<add line>' to finish.`**,
 since a second `-Grow` would add again. A failure to sign or to start the ssh prints its own message on
 the line before it.
@@ -10720,8 +10724,8 @@ E1.14-T01-S04 (#0525) adds it, and the journal's step as E1.15-T02-S10 (#0568) a
 | `/usr/local/bin/agentspace-touch`, `/etc/systemd/system/agentspace-alive.service` (enabled), `/etc/ssh/sshrc` | `sync` | The proof of life's stamp, its boot stamp and its per-connection stamp (D153 F11, F12; D156 T9, T11); a foreign `/etc/ssh/sshrc` is left as it is ([The proof of life](#the-proof-of-life)) |
 | `/usr/local/sbin/agentspace-forwards` (root's, mode 0755), `/etc/systemd/system/agentspace-forwards.service` (enabled, started) | `sync` | Ends a dead ssh session that still holds the board's forwarded ports, `127.0.0.1:8811` and `127.0.0.1:53147` (D191 F1 to F6; [The board's ports](#the-boards-ports)) |
 | `/usr/local/sbin/agentspace-disk` (root's, mode 0755), `/etc/systemd/system/agentspace-disks.service` (enabled, not started) | `sync` | Sets up and lets go of the disks a project adds, for `disk`, and mounts them at every boot (D209 X7 to X13; [disk on a Linux host](#disk-on-a-linux-host)) |
-| `/var/lib/agentspace/disks/<letter>` (root's, mode 0644), the letter in lower case | `agentspace-disk` | The ID of the volume a boot mounts at `/data/<letter>`, and a line feed (D209 X11) |
-| `/data` (root's, mode 0755), `/data/d` to `/data/g` | `agentspace-disk`, each when its disk is set up | The place of each disk a project added. With no disk mounted there it is an empty folder that nobody can write to, root included (D209 X12) |
+| `/var/lib/agentspace/disks/<disk>` (root's, mode 0644), a disk's name, or its letter in lower case | `agentspace-disk` | The ID of the volume a boot mounts at `/data/<disk>`, and a line feed (D209 X11, D219 N1) |
+| `/data` (root's, mode 0755), and `/data/<disk>` | `agentspace-disk`, each when its disk is set up | The place of each disk a project added. With no disk mounted there it is an empty folder that nobody can write to, root included (D209 X12) |
 | `/run/agentspace/disks.lock` | `agentspace-disk` | Held while it works on a disk; one run waits at most 120 seconds for another |
 | `/usr/local/sbin/agentspace-codex-settings` (root's, mode 0755) | `sync` | Puts Codex's settings in place and checks that Codex starts with them, at each install and each boot (D197 S2, S3; [What sync installs](#what-sync-installs)) |
 | `/etc/codex/config.toml` (root's, mode 0644) | `sync`, unless a file without agentspace's mark is there | Codex's settings for every session on the host: a copy of `box/system/codex-config.toml` (D197 S2, R4). A user's own `~/.codex/config.toml` wins over it |
@@ -14055,7 +14059,7 @@ command:
 5. Removes the record and the place.
 
 A failure at steps 2 to 4 puts the disk back to writable. A run that was killed there leaves it mounted
-read-only, and `disk -Add` with its size makes it writable again, or another `disk -Remove` goes on. A
+read-only, and `disk -Add` with the size and speed it has makes it writable again, or another `disk -Remove` goes on. A
 disk that is not mounted is judged first: a new one holds nothing, `ext4` is checked, mounted read-only
 and looked at, and anything else is refused. When that look finds work or fails, the disk is unmounted
 again, or the refusal says that it is left mounted read-only. A volume that is no disk of the host is

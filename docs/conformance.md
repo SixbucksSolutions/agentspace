@@ -7659,7 +7659,7 @@ for `x86_64-pc-windows-msvc`; neither `test-disk.ps1` result under them has been
 **What `test-disk.ps1` showed, and where.** On `linux/arm64`, in a scratch driver that stands in for the harness's
 functions and runs the file's own two stand-in scripts:
 
-- **Against the operator built at ec1f6bbb**, DK1, DK6, DK7a, DK7b, DK7c, DK11, DK14, DK15a, DK15b and
+- **Against the operator built at ec1f6bbb, and again once the review had changed DK14's and DK15b's lines**, DK1, DK6, DK7a, DK7b, DK7c, DK11, DK14, DK15a, DK15b and
   DK16 passed: the ten results that sign for no host. The other eleven were skipped there.
 - **Against a scratch fake of the operator**, written from the story's pins, all 21 passed. Loosened copies of the fake
   then failed these results and no others: a list in which a letter wins over a name, or with no figures (DK1); a name

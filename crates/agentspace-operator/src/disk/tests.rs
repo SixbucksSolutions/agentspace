@@ -453,11 +453,11 @@ fn a_grow_that_aws_refuses_says_why_and_nothing_follows_it() {
     for (code, message) in [
         (
             "IncorrectModificationState",
-            "agentspace: AWS is still making its last change of disk D: of 'demo.windows-amd64', which can take hours, so nothing was changed; run the same command again once it has finished.".to_string(),
+            "agentspace: AWS is still making its last change of disk D: of 'demo.windows-amd64', which can take hours, so nothing was changed; that change may be this growth, so see the disk's size with 'agentspace-operator disk -Host demo -Platform windows/amd64' once it has finished, before you grow it again.".to_string(),
         ),
         (
             "VolumeModificationRateExceeded",
-            "agentspace: AWS allows four changes of a disk in 24 hours, and disk D: of 'demo.windows-amd64' has had them, so nothing was changed; run the same command again later.".to_string(),
+            format!("agentspace: AWS allows four changes of a disk in 24 hours, and disk D: of 'demo.windows-amd64' has had them, so nothing was changed; run the same command again later. AWS said: {}", refusal("VolumeModificationRateExceeded")),
         ),
         ("Unsupported", format!("agentspace: {}", refusal("Unsupported"))),
     ] {

@@ -94,7 +94,7 @@ pub(crate) fn disk(parts: &Parts, host: &HostRef, action: DiskAction) -> Result<
                 mbps: *mbps,
             };
             disks
-                .make_or_raise(&running(parts, host, &disks)?, &asked)
+                .make_or_raise(&mut running(parts, host, &disks)?, &asked)
                 .map_err(|e| e.failure)
         }
         DiskAction::Grow { name, gib } => grow(parts, host, &disks, name, i64::from(*gib)),
@@ -169,8 +169,13 @@ fn grow(
         &format!("Growing disk {label} from {} to {total} GiB...", disk.gib),
         None,
     );
+    // The last change can be this growth, whose answer was lost, and the same line would add again.
+    let once_finished = format!(
+        "that change may be this growth, so see the disk's size with '{}' once it has finished, before you grow it again",
+        command_line(&host.key)
+    );
     disks
-        .modify(&disk, &["--size", &total.to_string()])
+        .modify(&disk, &["--size", &total.to_string()], &once_finished)
         .map_err(|e| e.failure)?;
     // The volume has grown, so a second -Grow would add again: every failure from here on ends in the
     // line that says so, the cause's own line, when there is one, before it.

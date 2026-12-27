@@ -488,8 +488,9 @@ try {
     Write-DkResult "${sec}: DK11 disk -Remove from a stopped Linux host is refused after its two reads, and with -DiscardWork detaches and deletes with no ssh $noPlant" $p
 
     # ---- DK14 and DK15: AWS's refusals of a change ----
-    $fourLine = "agentspace: AWS allows four changes of a disk in 24 hours, and disk D: of '$hostName' has had them, so nothing was changed; run the same command again later."
+    $fourLine = "agentspace: AWS allows four changes of a disk in 24 hours, and disk D: of '$hostName' has had them, so nothing was changed; run the same command again later. AWS said: An error occurred (VolumeModificationRateExceeded) when calling the ModifyVolume operation: planted"
     $stillLine = "agentspace: AWS is still making its last change of disk D: of '$hostName', which can take hours, so nothing was changed; run the same command again once it has finished."
+    $stillGrowLine = "agentspace: AWS is still making its last change of disk D: of '$hostName', which can take hours, so nothing was changed; that change may be this growth, so see the disk's size with 'agentspace-operator disk -Host $project -Platform windows/amd64' once it has finished, before you grow it again."
     Reset-Dk @((New-DkVolume $volD 'D' 200))
     [IO.File]::WriteAllText((Assert-ConformancePath -ConformanceHome $h -Path $modifyFail), 'VolumeModificationRateExceeded')
     $p = [System.Collections.Generic.List[string]]::new()
@@ -512,7 +513,7 @@ try {
     [IO.File]::WriteAllText((Assert-ConformancePath -ConformanceHome $h -Path $modifyFail), 'IncorrectModificationState')
     $p = [System.Collections.Generic.List[string]]::new()
     $r = Get-DkDisk @('-Grow', 'D', '-GiB', '100')
-    Add-DkRunProblems $p $r 1 @('Growing disk D: from 200 to 300 GiB...', $stillLine) 'A grow refused'
+    Add-DkRunProblems $p $r 1 @('Growing disk D: from 200 to 300 GiB...', $stillGrowLine) 'A grow refused'
     Add-DkCallProblems $p (Get-DkCallList $awsLog) @((Get-DkInstanceCall), (Get-DkRead), (Get-DkAws 'modify-volume' @('--volume-id', $volD, '--size', '300'))) 'A grow refused'
     Add-DkSshProblems $p (Get-DkCallList $sshLog) @() 'A grow refused'
     Write-DkResult "${sec}: DK15b disk -Grow that AWS refuses as still making the last change says so, with no host's step $noPlant" $p

@@ -159,6 +159,11 @@ impl World {
 
     /// One whole call, its instance read first as `disk -Add` reads it, the ssh exits in turn.
     fn run(&self, asked: Asked<'_>, exits: &[i32]) -> Ran {
+        self.run_each(&[asked], exits)
+    }
+
+    /// A call for each disk, one after the other over one read of the instance, as a lease's setup.
+    fn run_each(&self, asked: &[Asked<'_>], exits: &[i32]) -> Ran {
         let say = Lines::default();
         let ssh = Ssh {
             alias: self.key.operator_alias(),
@@ -184,7 +189,11 @@ impl World {
         let result = disks
             .instance(INSTANCE)
             .map_err(DiskFailure::from)
-            .and_then(|instance| disks.make_or_raise(&instance, &asked));
+            .and_then(|mut instance| {
+                asked
+                    .iter()
+                    .try_for_each(|asked| disks.make_or_raise(&mut instance, asked))
+            });
         Ran {
             result,
             calls: self.ec2.calls(),
@@ -405,6 +414,18 @@ fn a_linux_disk_takes_the_first_device_that_nothing_of_the_instance_has() {
         assert_eq!(ran.result, Ok(()));
         assert_eq!(ran.changes(), [attach_call(device)]);
     }
+}
+
+#[test]
+fn two_disks_made_over_one_read_of_the_instance_take_two_devices() {
+    let w = World::new(LINUX_ARM64, vec![]);
+    let both = [
+        asked("git-repo", 64, None, None),
+        asked("9876-scratch-storage", 128, None, None),
+    ];
+    assert_eq!(w.run_each(&both, &[]).result, Ok(()));
+    let devices: Vec<String> = w.volumes().into_iter().map(|v| v.device).collect();
+    assert_eq!(devices, ["/dev/sdf", "/dev/sdg"]);
 }
 
 #[test]
@@ -668,6 +689,16 @@ fn what_aws_says_of_the_last_change_decides_whether_there_is_another() {
                 assert_eq!(ran.ssh, w.whole(name, targets.0));
             }
         }
+        // Finished, with more of some figures than is asked and than AWS shows yet: none is lowered.
+        let w = World::new(platform, vec![at_figures(platform, name, old)]);
+        let last = (
+            VOLUME.to_string(),
+            "completed".to_string(),
+            (150, 32_000, 2_000),
+        );
+        w.ec2.changes.borrow_mut().push(last);
+        let ran = w.run(asked(name, 200, None, None), &[]);
+        assert_eq!(ran.changes(), [modify_call((200, 32_000, 2_000))]);
         // Not finished, and less than is asked in any one figure: a cause of its own, and no change.
         let still = format!(
             "agentspace: AWS is still making its last change of disk {} of '{host}', which can take hours, so nothing was changed; run the same command again once it has finished.",
@@ -707,7 +738,8 @@ fn each_refusal_of_a_change_by_aws_has_its_cause_and_nothing_follows_it() {
             (
                 AwsError::Failed(refusal("VolumeModificationRateExceeded")),
                 format!(
-                    "agentspace: AWS allows four changes of a disk in 24 hours, and disk {label} of '{host}' has had them, so nothing was changed; run the same command again later."
+                    "agentspace: AWS allows four changes of a disk in 24 hours, and disk {label} of '{host}' has had them, so nothing was changed; run the same command again later. AWS said: {}",
+                    refusal("VolumeModificationRateExceeded")
                 ),
                 DiskCause::NoMoreChanges,
             ),

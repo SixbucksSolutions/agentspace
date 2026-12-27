@@ -55,6 +55,9 @@ const DESCRIBE_INSTANCES: &str = "ec2 describe-instances";
 /// How the deadline's sentence ends when the same command goes on from where it stopped.
 pub const AGAIN: &str = "; running the same command again goes on from there";
 
+/// What a refused raise says to do once AWS has finished its last change.
+const ONCE_FINISHED: &str = "run the same command again once it has finished";
+
 /// One of a host's disks, as `ec2 describe-volumes` gives it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Disk {
@@ -492,19 +495,22 @@ impl HostDisks<'_> {
             .map(|_| ())
     }
 
-    /// Changes the volume, with a cause and words of its own for each of AWS's two refusals.
-    pub fn modify(&self, disk: &Disk, to: &[&str]) -> Result<(), DiskFailure> {
+    /// Changes the volume, with a cause and words of its own for each of AWS's two refusals. `then` says
+    /// what to do once AWS has finished its last change.
+    pub fn modify(&self, disk: &Disk, to: &[&str], then: &str) -> Result<(), DiskFailure> {
         let args = [&["--volume-id", disk.id.as_str()], to].concat();
         self.change("modify-volume", &args).map_err(|e| match &e {
             AwsError::Failed(text) if text.contains("(IncorrectModificationState)") => {
-                self.still_changing(disk)
+                self.still_changing(disk, then)
             }
+            // AWS's own text says when the next change may be made.
             AwsError::Failed(text) if text.contains("(VolumeModificationRateExceeded)") => {
                 DiskFailure {
                     failure: refused(format!(
-                        "agentspace: AWS allows four changes of a disk in 24 hours, and disk {} of '{}' has had them, so nothing was changed; run the same command again later.",
+                        "agentspace: AWS allows four changes of a disk in 24 hours, and disk {} of '{}' has had them, so nothing was changed; run the same command again later. AWS said: {}",
                         disk.label(),
-                        self.host()
+                        self.host(),
+                        text.trim()
                     )),
                     cause: DiskCause::NoMoreChanges,
                 }
@@ -513,10 +519,10 @@ impl HostDisks<'_> {
         })
     }
 
-    fn still_changing(&self, disk: &Disk) -> DiskFailure {
+    fn still_changing(&self, disk: &Disk, then: &str) -> DiskFailure {
         DiskFailure {
             failure: refused(format!(
-                "agentspace: AWS is still making its last change of disk {} of '{}', which can take hours, so nothing was changed; run the same command again once it has finished.",
+                "agentspace: AWS is still making its last change of disk {} of '{}', which can take hours, so nothing was changed; {then}.",
                 disk.label(),
                 self.host()
             )),
@@ -593,8 +599,17 @@ impl HostDisks<'_> {
     /// stopped anywhere is finished by the same call.
     ///
     /// **The caller MUST hold the host's `provision.lock`**, from before it read the instance. It prints
-    /// no failure: the caller does, and decides what a [`DiskCause`] means to it.
-    pub fn make_or_raise(&self, instance: &Instance, asked: &Asked<'_>) -> Result<(), DiskFailure> {
+    /// no failure: the caller does, and decides what a [`DiskCause`] means to it. One read of the
+    /// instance does for several disks, one after the other, since the device each takes is noted in it.
+    ///
+    /// Each of its two waits on AWS ends after 5 minutes. **The host's step has no limit here**: the
+    /// program there waits up to 4 minutes, and gives each of the three programs that work on a whole
+    /// file system an hour. A raise that AWS refuses ends it before the disk is attached and set up.
+    pub fn make_or_raise(
+        &self,
+        instance: &mut Instance,
+        asked: &Asked<'_>,
+    ) -> Result<(), DiskFailure> {
         let (host, name, label) = (self.host(), asked.name, label(asked.name));
         let speed = disk_speed(&self.key.platform, asked.gib, asked.iops, asked.mbps)
             .map_err(|limit| refused(format!("agentspace: {limit}.")))?;
@@ -603,7 +618,8 @@ impl HostDisks<'_> {
             iops: speed.iops.into(),
             mbps: speed.mbps.into(),
         };
-        let zone = instance.zone.as_deref().ok_or_else(|| {
+        let its_id = instance.id.clone();
+        let zone = &instance.zone.clone().ok_or_else(|| {
             unexpected(
                 DESCRIBE_INSTANCES,
                 "Reservations[0].Instances[0].Placement.AvailabilityZone",
@@ -621,7 +637,7 @@ impl HostDisks<'_> {
         }
 
         // What no wait can mend: a volume that was never made, and one another instance has.
-        let place = |disk: &Disk| match disk.place(&instance.id) {
+        let place = |disk: &Disk| match disk.place(&its_id) {
             Place::Failed => Err(refused(format!(
                 "agentspace: Disk {label} of '{host}' is in the state error, so it cannot be used; remove it with {}, then add it again.",
                 remove_line(self.key, name, true)
@@ -658,7 +674,12 @@ impl HostDisks<'_> {
             self.create(name, zone, figures)?;
             (wait()?, figures.gib)
         };
-        if disk.place(&instance.id) == Place::Available {
+        if disk.place(&its_id) == Place::Available {
+            let device = device?;
+            instance
+                .devices
+                .get_or_insert_default()
+                .push(device.clone());
             self.say
                 .progress(&format!("Attaching disk {label}..."), None);
             self.change(
@@ -667,9 +688,9 @@ impl HostDisks<'_> {
                     "--volume-id",
                     &disk.id,
                     "--instance-id",
-                    &instance.id,
+                    &its_id,
                     "--device",
-                    &device?,
+                    &device,
                 ],
             )
             .map_err(Failure::from)?;
@@ -752,7 +773,7 @@ impl HostDisks<'_> {
     }
 
     /// Raises a disk that has less than `asked` in anything, by one change, and gives the size it has
-    /// then, in GiB.
+    /// then, in GiB. What its last change gave it counts as what it has, since AWS can show less.
     fn raise(&self, disk: &Disk, asked: Figures) -> Result<i64, DiskFailure> {
         let (host, label) = (self.host(), disk.label());
         let has = disk.figures()?;
@@ -765,10 +786,11 @@ impl HostDisks<'_> {
             );
             return Ok(has.gib);
         }
-        if let Some(gib) = self.changed_already(disk, asked)? {
-            return Ok(gib);
+        let given = self.last_change(disk, asked)?;
+        if given.hold(asked) {
+            return Ok(given.gib);
         }
-        let to = has.raised_to(asked);
+        let to = has.raised_to(asked).raised_to(given);
         self.say.progress(
             &format!("Raising disk {label} of '{host}' from {has} to {to}..."),
             None,
@@ -783,6 +805,7 @@ impl HostDisks<'_> {
                 "--throughput",
                 &to.mbps.to_string(),
             ],
+            ONCE_FINISHED,
         )?;
         if to.iops > has.iops || to.mbps > has.mbps {
             self.say.progress(
@@ -795,11 +818,15 @@ impl HostDisks<'_> {
         Ok(to.gib)
     }
 
-    /// The size of the volume's last change, when that change already gives all that is asked: AWS can
-    /// show the old figures for a while after it took one, and a second would be one of the four it
-    /// allows. `None` when a change is to be made. One that AWS has not finished, and that gives less, is
-    /// refused.
-    fn changed_already(&self, disk: &Disk, asked: Figures) -> Result<Option<i64>, DiskFailure> {
+    /// What the volume's last change gives it, or zeros when there was none or it failed: AWS can show
+    /// the old figures for a while after it took one, and a second would be one of the four it allows. A
+    /// change that AWS has not finished, and that gives less than is asked, is refused.
+    fn last_change(&self, disk: &Disk, asked: Figures) -> Result<Figures, DiskFailure> {
+        const NOTHING: Figures = Figures {
+            gib: 0,
+            iops: 0,
+            mbps: 0,
+        };
         const LIST: &str = "VolumesModifications";
         let of_volume = format!("Name=volume-id,Values={}", disk.id);
         let answer = self
@@ -817,7 +844,7 @@ impl HostDisks<'_> {
             .and_then(Value::as_array)
             .ok_or_else(|| unexpected(DESCRIBE_MODIFICATIONS, LIST))?;
         let Some(last) = changes.first() else {
-            return Ok(None);
+            return Ok(NOTHING);
         };
         let state = last
             .get("ModificationState")
@@ -834,10 +861,10 @@ impl HostDisks<'_> {
             mbps: target("TargetThroughput"),
         };
         match state {
-            "failed" => Ok(None),
-            _ if targets.hold(asked) => Ok(Some(targets.gib)),
-            "completed" => Ok(None),
-            _ => Err(self.still_changing(disk)),
+            "failed" => Ok(NOTHING),
+            "completed" => Ok(targets),
+            _ if targets.hold(asked) => Ok(targets),
+            _ => Err(self.still_changing(disk, ONCE_FINISHED)),
         }
     }
 }

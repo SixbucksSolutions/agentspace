@@ -721,7 +721,8 @@ def release_mounted(disk, name):
         if code == 0:
             raise
         raise Refused(f"{in_words(failed)}\nDisk {label(name)} is left read-only, since it could not be put back "
-                      f"({said}); agentspace-operator disk -Add {name} with its size tries again.") from None
+                      f"({said}); agentspace-operator disk -Add {name} with the size and speed it has tries "
+                      "again.") from None
 
 
 def release_unmounted(disk, name):
@@ -930,7 +931,8 @@ def mount_record(name, volume):
             make_place(name)
             if judge(disk, "mounted"):
                 raise Refused(f"Volume {volume} was not mounted: it has no file system yet, and a boot never "
-                              f"formats a disk. agentspace-operator disk -Add {name} with its size sets it up.")
+                              f"formats a disk. agentspace-operator disk -Add {name} with the size and speed "
+                              "it has sets it up.")
             check_file_system(disk, "mounted")
             mount_at_place(disk, name)
         say_ready(name)
