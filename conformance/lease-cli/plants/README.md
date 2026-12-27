@@ -508,7 +508,7 @@ edit under a new name, since a `c8a.8xlarge` that meets a plain `2xl` is now rig
 
 | Plant | File | The fault |
 |---|---|---|
-| cs1 (`cs1-memory-not-judged`) | `agentspace-driver-ec2/src/sizes.rs` | `meets_lease_on` judges a lease with no GPU by vCPUs alone, on every platform. So a `c8a.8xlarge` meets class `m` at `2xl`, an M host meets class `r` of its own size, and on Linux an `xs` host meets `s` |
+| cs1 (`cs1-memory-not-judged`) | `agentspace-driver-ec2/src/sizes.rs` | `meets_lease_on` judges a lease by its vCPUs and the memory it asks for with `--memory` alone, and leaves out the memory of its class. So a `c8a.8xlarge` meets class `m` at `2xl`, and an M host meets class `r` of its own size |
 | cs2 (`cs2-default-size-ignores-class`) | `agentspace-cli/src/commands/create.rs` | `default_size` does not look at the class |
 | cs3 (`cs3-class-not-stored`) | `agentspace-cli/src/commands/create.rs` | `record_of` stores no class, so neither the record nor the lease document holds it |
 | cs4 (`cs4-class-null`) | `agentspace-state/src/lib.rs` | `base_members` writes `class` as `null` when none was asked |
@@ -671,3 +671,17 @@ in a throwaway copy of the suite that is not in the repository, its stand-ins st
 the Windows access rules stubbed. Each tagged result failed, and no other result of those three files did. The one result of
 `test-board-plan.ps1` needs a Windows credential and has not been run under a plant. Which crate tests fail under
 `md1` to `md16` is not recorded here. No plant has run on Windows.
+
+## The v1.16 memory and plan plants
+
+**RFC 2119 keywords again.** E1.16-T02-S01 (#0608; D217 M1 to M4) serves a lease's memory, gives a Linux size a C type's
+memory, and gives a plan's lease the memory its agents need. Its plants are `mm1` to `mm4` here and `mm5` in [the
+operator's](../../operator/plants/README.md#the-v116-linux-ladder-plant), each one edit to one file under `crates/`, in
+`patches`. A tagged result MUST fail under its plant.
+
+| Plant | Tag | File, under `crates/` | The fault |
+|---|---|---|---|
+| mm1 | `mm1-memory-not-met` | `agentspace-driver-ec2/src/sizes.rs` | What a host meets leaves out the memory asked, so a host with too little is called `ready`, and a run sizes a host without it |
+| mm2 | `mm2-wrong-size-named` | `agentspace-driver-ec2/src/reasons.rs` | `unsupported_memory` names the largest size that has the memory, not the smallest |
+| mm3 | `mm3-plan-memory-off` | `agentspace-cli/src/commands/create.rs` | A plan's memory is left off the lease |
+| mm4 | `mm4-floor-out` | `agentspace-plan/src/size.rs` | A plan of 3 or 4 agents asks for F1's figure and not 16 GiB |

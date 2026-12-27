@@ -79,7 +79,8 @@ function New-HnList([string[]]$Platforms = @()) {
 # steps that answer the naming call, when the case gives any.
 function Set-HnScenario($H, $S, [string]$Platform = 'linux/arm64', [switch]$Exists, [object[]]$Naming = @()) {
   $stack = Get-PfStack 'agentspace' $Platform
-  $type = if ($Platform -ceq 'linux/arm64') { 'm9g.xlarge' } else { 'm8a.xlarge' }
+  # The type a run gives a plain m lease's host (D217 M1), so that a second run finds it and may quick start.
+  $type = if ($Platform -ceq 'linux/arm64') { 'c9g.xlarge' } else { 'c8a.xlarge' }
   $aws = Get-HpHostAws -Project 'agentspace' -Id $hostId -Exists:$Exists
   $aws['cloudformation describe-stacks'] = if ($Exists) { @((New-HpStack $stack 'UPDATE_COMPLETE' $hostId $type)) } else { @((New-HpNoStack $stack), (New-HpStack $stack 'CREATE_COMPLETE' $hostId $type)) }
   if ($Naming.Count -gt 0) { $aws['ec2 create-tags'] = $Naming }

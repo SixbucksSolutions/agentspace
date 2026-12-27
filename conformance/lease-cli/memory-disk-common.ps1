@@ -10,8 +10,10 @@
 # - `memory_gib` and `disks` stand right after the last of `size`, `sized_for`, `resident`, `gpu` and `class`, and before
 #   `label` and `ttl_seconds`, `memory_gib` first; a lease made without one has no such member, not even null or [].
 # - A disk's members are `name`, `gib`, `iops` and `mbps`, in that order, the last two absent when not given.
-# - Until T02 the driver answers a lease that asks for either `unsatisfiable`, with `unsupported_memory` and
-#   `unsupported_disk`, and makes nothing.
+# - From v1.16's T02 (E1.16-T02-S01, #0608; D217 M1 to M4) the driver serves memory: a lease gets its size's vCPUs and
+#   at least that memory, and `unsupported_memory` answers one past the most its size has, in three forms.
+# - Until #0609 the driver answers a lease that asks for a disk `unsatisfiable`, with `unsupported_disk`, and makes
+#   nothing.
 #
 # SAFETY. The harness points USERPROFILE, HOME, LOCALAPPDATA and APPDATA into a throwaway home. Every create here is given
 # AGENTSPACE_PROVISION_CMD naming a stand-in under the home that records what it is given and makes no host, and every
@@ -35,7 +37,31 @@ function Get-MdId { $script:MdNext++; "$($script:MdPrefix)$($script:MdNext)" }
 
 # --- The messages, byte for byte ----------------------------------------------------------------------------------------
 
-function Get-MdMemoryReason { param([Parameter(Mandatory)][string]$Gib) "Memory of $Gib GiB cannot be served yet; this build of agentspace gives a lease its size's own memory alone. Leave --memory out." }
+# unsupported_memory's three forms (the story's pin P6), with the GPU's words when one is asked. Every figure is written out
+# by the caller, never worked out here: $Most is the most GiB the size has, $Max the most any size has, at 4xl.
+function Get-MdMemoryLarger {
+  param([Parameter(Mandatory)][string]$Gib, [Parameter(Mandatory)][string]$Size, [Parameter(Mandatory)][int]$Most, [Parameter(Mandatory)][string]$Enough, [string]$Gpu = '')
+  $has = if ($Gpu) { "size '$Size' has with GPU '$Gpu'" } else { "size '$Size' has" }
+  $smallest = if ($Gpu) { 'The smallest size with that GPU that has it' } else { 'The smallest size that has it' }
+  "Memory of $Gib GiB is more than $has, which is $Most GiB at most. $smallest is ${Enough}: ask for that size, or for less memory."
+}
+function Get-MdMemoryNone {
+  param([Parameter(Mandatory)][string]$Gib, [Parameter(Mandatory)][string]$Size, [Parameter(Mandatory)][int]$Most, [Parameter(Mandatory)][int]$Max, [string]$Gpu = '')
+  $has = if ($Gpu) { "size '$Size' has with GPU '$Gpu'" } else { "size '$Size' has" }
+  $none = if ($Gpu) { 'No size with that GPU has it' } else { 'No size has it' }
+  "Memory of $Gib GiB is more than $has, which is $Most GiB at most. ${none}: the most is $Max GiB, at size 4xl."
+}
+# For a size the platform, or the GPU, does not take, and memory that no size there has.
+function Get-MdMemoryAny {
+  param([Parameter(Mandatory)][string]$Gib, [Parameter(Mandatory)][int]$Max, [string]$Gpu = '')
+  $any = if ($Gpu) { "any size has with GPU '$Gpu'" } else { 'any size has' }
+  "Memory of $Gib GiB is more than ${any}: the most is $Max GiB, at size 4xl."
+}
+# The no_capacity message of a held host with the vCPUs of the size and less memory than the lease asks (pin P6).
+function Get-MdMemoryHeld {
+  param([Parameter(Mandatory)][string]$Gib, [Parameter(Mandatory)][string]$Size, [string]$Project = 'mdheld')
+  "No capacity can be found for project '$Project' at size '$Size' with $Gib GiB of memory: its host is serving other leases with less memory. Release them, or ask for less memory."
+}
 
 # The reason for one disk or several, in the order given, each name normalized.
 function Get-MdDiskReason {
@@ -223,16 +249,19 @@ function Get-MdTakenProblems {
   return , $p
 }
 
-# The first home of a file: 'mdheld' has a ready host on each of the three platforms, held by a holder lease, so that a
-# lease with neither flag is `ready` there with no run (D153 F1). It is in no project list, and a host record makes it known.
+# The first home of a file: 'mdheld' has a ready host on each of the three platforms, at the type of m or of xl there
+# (c9g.xlarge and c8a.xlarge with 8 GiB, m8a.4xlarge with 64), held by a holder lease, so that a lease the host meets is
+# `ready` there with no run (D153 F1). It is in no project list, and a host record makes it known.
 function Initialize-MdHeld {
   # -Pending names a project whose linux/arm64 host no lease holds, so that a lease with neither flag is `pending` there.
-  param([Parameter(Mandatory)]$Lab, [string]$Project = 'mdheld', [string]$Pending = '')
+  # -More is host records written beside them, which get no holder lease here.
+  param([Parameter(Mandatory)]$Lab, [string]$Project = 'mdheld', [string]$Pending = '', [string[]]$More = @())
   $records = @(
     (New-LpHostRecord -Project $Project -InstanceType $script:LpPlatform['linux/arm64'].Type['m']),
     (New-LpHostRecord -Project $Project -Platform 'linux/amd64' -InstanceType $script:LpPlatform['linux/amd64'].Type['m']),
     (New-LpHostRecord -Project $Project -Platform 'windows/amd64' -InstanceType $script:LpPlatform['windows/amd64'].Type['xl']))
   if ($Pending) { $records += New-LpHostRecord -Project $Pending -InstanceType $script:LpPlatform['linux/arm64'].Type['m'] }
+  $records += $More
   [void](Set-LpHosts -Lab $Lab -Records $records)
   foreach ($platform in 'linux/arm64', 'linux/amd64', 'windows/amd64') { [void](Add-ConformanceHolderLease -ConformanceHome $Lab -Project $Project -Platform $platform) }
 }

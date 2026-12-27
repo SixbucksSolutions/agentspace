@@ -32,6 +32,11 @@
 #     under, or `(no plant: <why>)`. `vl1-old-operation` reads the events of earlier operations too, and
 #     `vl3-before-deploy` takes an operation begun before the run's deploy for the run's own.
 #   - Step 9's lines (pin P37): the `place:` results.
+#
+# What E1.16-T02-S01 (#0608; D217 M1 to M3) changed: a Linux column is the C types, so a plain lease's type is c9g's, and
+# a lease with memory_gib asks for the first C, M or R type at its vCPUs that has it. The `type:` results hold the run's
+# type with memory, and the `place:` results that a run places only what its host meets, memory included, and refuses
+# the rest beside a live lease with the message that names the memory.
 #   - The removal before the read under both locks (the row of operator.md that maps to this page's part): the
 #     `type: locks` results.
 #
@@ -65,8 +70,11 @@ function Format-SzTime([DateTime]$T) { $T.ToUniversalTime().ToString("yyyy-MM-dd
 # One lease record, as the lease state file holds it. A `ready` record expires $ExpiresInMinutes from the real
 # clock now (a negative value makes an expired one); -NoDriver leaves `driver` out.
 function New-SzLease {
-  param([Parameter(Mandatory)][int]$N, [string]$State = 'pending', [string]$Size = 'm', [string]$Project = 'agentspace', [string]$Driver = 'ec2', [switch]$NoDriver, [int]$ExpiresInMinutes = 60)
-  $r = [ordered]@{ id = (Get-SzId $N); project = $Project; state = $State; platform = 'linux/arm64'; profile = 'agent-linux'; size = $Size; ttl_seconds = 3600; created_at = '2026-11-21T00:00:00Z' }
+  param([Parameter(Mandatory)][int]$N, [string]$State = 'pending', [string]$Size = 'm', [string]$Project = 'agentspace', [string]$Driver = 'ec2', [switch]$NoDriver, [int]$ExpiresInMinutes = 60, [int]$Memory = 0)
+  $r = [ordered]@{ id = (Get-SzId $N); project = $Project; state = $State; platform = 'linux/arm64'; profile = 'agent-linux'; size = $Size }
+  if ($Memory -gt 0) { $r['memory_gib'] = $Memory }
+  $r['ttl_seconds'] = 3600
+  $r['created_at'] = '2026-11-21T00:00:00Z'
   if ($State -eq 'ready') {
     $r['expires_at'] = Format-SzTime ([DateTime]::UtcNow.AddMinutes($ExpiresInMinutes))
     $r['ssh'] = [ordered]@{ host_alias = (Get-SzAlias $N $Project); user = 'ubuntu' }
@@ -330,19 +338,19 @@ foreach ($seed in 'ready', 'creating') {
 
 # ---- The type found, against a seeded lease state file ------------------------------------------------------------
 Test-SzType @{
-  N = 'pending s and l give m9g.2xlarge'; Seed = 'ready'; Want = 'm9g.2xlarge'; Locks = $true
+  N = 'pending s and l give c9g.2xlarge'; Seed = 'ready'; Want = 'c9g.2xlarge'; Locks = $true
   Leases = { @((New-SzLease 1 -Size 's'), (New-SzLease 2 -Size 'l')) }
 }
 Test-SzType @{
-  N = 'a pending m alone gives m9g.xlarge'; Seed = 'ready'; Want = 'm9g.xlarge'
+  N = 'a pending m alone gives c9g.xlarge'; Seed = 'ready'; Want = 'c9g.xlarge'
   Leases = { @((New-SzLease 1 -Size 'm')) }
 }
 Test-SzType @{
-  N = 'a pending 2xl alone gives m9g.8xlarge'; Seed = 'ready'; Want = 'm9g.8xlarge'
+  N = 'a pending 2xl alone gives c9g.8xlarge'; Seed = 'ready'; Want = 'c9g.8xlarge'
   Leases = { @((New-SzLease 1 -Size '2xl')) }
 }
 Test-SzType @{
-  N = 'a pending 4xl alone gives m9g.16xlarge (D206 G4d)'; Seed = 'ready'; Want = 'm9g.16xlarge'
+  N = 'a pending 4xl alone gives c9g.16xlarge (D206 G4d)'; Seed = 'ready'; Want = 'c9g.16xlarge'
   Leases = { @((New-SzLease 1 -Size '4xl')) }
 }
 Test-SzType @{
@@ -350,11 +358,11 @@ Test-SzType @{
   Leases = { @((New-SzLease 1 -Size 'xxl')) }
 }
 Test-SzType @{
-  N = 'a pending lease of a size in SIZES beside one outside it: only the first counts'; Seed = 'ready'; Want = 'm9g.large'
+  N = 'a pending lease of a size in SIZES beside one outside it: only the first counts'; Seed = 'ready'; Want = 'c9g.large'
   Leases = { @((New-SzLease 1 -Size 'xxl'), (New-SzLease 2 -Size 's')) }
 }
 Test-SzType @{
-  N = 'a pending l whose driver is not the EC2 driver''s name, or that has none, is ignored'; Seed = 'ready'; Want = 'm9g.large'
+  N = 'a pending l whose driver is not the EC2 driver''s name, or that has none, is ignored'; Seed = 'ready'; Want = 'c9g.large'
   Leases = { @((New-SzLease 1 -Size 'l' -Driver 'other'), (New-SzLease 2 -Size 'xl' -NoDriver), (New-SzLease 3 -Size 's')) }
 }
 Test-SzType @{
@@ -362,7 +370,7 @@ Test-SzType @{
   Leases = { @((New-SzLease 1 -Size 'l' -Driver 'other'), (New-SzLease 2 -Size 'l' -NoDriver)) }
 }
 Test-SzType @{
-  N = 'another project''s pending l, and its live ready lease, are ignored'; Seed = 'ready'; Want = 'm9g.large'
+  N = 'another project''s pending l, and its live ready lease, are ignored'; Seed = 'ready'; Want = 'c9g.large'
   Leases = { @((New-SzLease 1 -Size 'xl' -Project 'other'), (New-SzLease 2 -State 'ready' -Size 'm' -Project 'other'), (New-SzLease 3 -Size 's')) }
 }
 Test-SzType @{
@@ -370,7 +378,7 @@ Test-SzType @{
   Leases = { @((New-SzLease 1 -State 'ready' -Size 'm'), (New-SzLease 2 -Size 'l')) }
 }
 Test-SzType @{
-  N = 'an expired ready record beside a pending l does not count, so the type is given'; Seed = 'ready'; Want = 'm9g.2xlarge'
+  N = 'an expired ready record beside a pending l does not count, so the type is given'; Seed = 'ready'; Want = 'c9g.2xlarge'
   Leases = { @((New-SzLease 1 -State 'ready' -Size 'm' -ExpiresInMinutes -60), (New-SzLease 2 -Size 'l')) }
 }
 Test-SzType @{
@@ -383,7 +391,7 @@ Test-SzType @{
   Extra = { param($h, $dir, $p) if (Test-Path -LiteralPath (Join-Path $dir 'leases.json')) { $p.Add('The run made a lease state file') } }
 }
 Test-SzType @{
-  N = 'AGENTSPACE_STATE_DIR moves the file read and the lock taken'; Seed = 'ready'; Want = 'm9g.4xlarge'; StateSub = 'moved-state'
+  N = 'AGENTSPACE_STATE_DIR moves the file read and the lock taken'; Seed = 'ready'; Want = 'c9g.4xlarge'; StateSub = 'moved-state'
   Leases = { @((New-SzLease 1 -Size 'xl')) }
   Extra = {
     param($h, $dir, $p)
@@ -392,11 +400,11 @@ Test-SzType @{
   }
 }
 Test-SzType @{
-  N = 'a host that is being made takes its type too, last of its creation parameters'; Seed = 'none'; Kind = 'new'; Want = 'm9g.4xlarge'
+  N = 'a host that is being made takes its type too, last of its creation parameters'; Seed = 'none'; Kind = 'new'; Want = 'c9g.4xlarge'
   Leases = { @((New-SzLease 1 -Size 'xl')) }
 }
 Test-SzType @{
-  N = '-Host swimcoach finds swimcoach''s leases, and its deploy passes its type alone, as any host''s stack that exists'; Seed = 'none'; Kind = 'swimcoach'; Want = 'm9g.2xlarge'; Locks = $true
+  N = '-Host swimcoach finds swimcoach''s leases, and its deploy passes its type alone, as any host''s stack that exists'; Seed = 'none'; Kind = 'swimcoach'; Want = 'c9g.2xlarge'; Locks = $true
   Leases = { @((New-SzLease 1 -Size 'xl' -Project 'agentspace'), (New-SzLease 2 -Size 'l' -Project 'swimcoach'), (New-SzLease 3 -Size 's' -Project 'swimcoach')) }
 }
 Test-SzType @{
@@ -404,10 +412,32 @@ Test-SzType @{
   Leases = { @((New-SzLease 1 -Size 'xl' -Project 'agentspace')) }
 }
 
+# The run's type with memory (#0608; D217 M2, M3), by the story's examples.
+Test-SzType @{
+  N = 'a pending m with 16 GiB gives m9g.xlarge (plant mm1-memory-not-met)'; Seed = 'ready'; Want = 'm9g.xlarge'
+  Leases = { @((New-SzLease 1 -Size 'm' -Memory 16)) }
+}
+Test-SzType @{
+  N = 'a pending m with 32 GiB beside a plain l gives m9g.2xlarge, 8 vCPUs and 32 GiB (plant mm1-memory-not-met)'; Seed = 'ready'; Want = 'm9g.2xlarge'
+  Leases = { @((New-SzLease 1 -Size 'm' -Memory 32), (New-SzLease 2 -Size 'l')) }
+}
+Test-SzType @{
+  N = 'a pending s with 16 GiB beside a plain m gives m9g.xlarge (plant mm1-memory-not-met)'; Seed = 'ready'; Want = 'm9g.xlarge'
+  Leases = { @((New-SzLease 1 -Size 's' -Memory 16), (New-SzLease 2 -Size 'm')) }
+}
+Test-SzType @{
+  N = 'a pending m with 32 GiB alone gives r9g.xlarge (plant mm1-memory-not-met)'; Seed = 'ready'; Want = 'r9g.xlarge'
+  Leases = { @((New-SzLease 1 -Size 'm' -Memory 32)) }
+}
+Test-SzType @{
+  N = 'a pending m with 8 GiB, its size''s own, gives c9g.xlarge'; Seed = 'ready'; Want = 'c9g.xlarge'
+  Leases = { @((New-SzLease 1 -Size 'm' -Memory 8)) }
+}
+
 # ---- A failed cloudformation deploy, with a type found and with none, and the log's failed line -------------------
 # The record's instance_type was removed by step 4.2, and a deploy that fails leaves it so (operator.md, provision,
 # When step 4, 5, 6 or 7 fails; pin P30). The leases stay pending, the exit is 1, and the host stays ready.
-foreach ($fc in @(@{ N = 'with a type found'; Want = 'm9g.2xlarge'; Leases = { @((New-SzLease 1 -Size 'l')) } }, @{ N = 'with no type found'; Want = ''; Leases = $null })) {
+foreach ($fc in @(@{ N = 'with a type found'; Want = 'c9g.2xlarge'; Leases = { @((New-SzLease 1 -Size 'l')) } }, @{ N = 'with no type found'; Want = ''; Leases = $null })) {
   Invoke-HpInHome -Name "failed: a failed cloudformation deploy, $($fc.N)" -Body {
     param($h, $s)
     Initialize-HpHome -H $h -HostsText (Get-HpHostsText -BoxId $script:HpBoxId -Records @(New-SzSeedRecord 'ready'))
@@ -483,7 +513,7 @@ function New-SzEventsStep([object[]]$Events) {
 
 # $C: N, Kind (exists, a resize of a ready host, or new, a creation), Events (the events of the stand-in's answer to
 # describe-stack-events) or Step (the whole answer), Reason (the text of the `deploy aws` line, or $null for no such line) and Tag. A pending
-# 2xl lease makes the run pass m9g.8xlarge, and cloudformation deploy fails.
+# 2xl lease makes the run pass c9g.8xlarge, and cloudformation deploy fails.
 function Test-SzReason($C) {
   Invoke-HpInHome -Name "reason: $($C.N)" -Body {
     param($h, $s)
@@ -508,7 +538,7 @@ function Test-SzReason($C) {
       $wantArgs = "cloudformation describe-stack-events --region us-east-2 --output json --stack-name $stack --max-items 100 --cli-connect-timeout 5 --cli-read-timeout 10"
       if ((@($calls[-1]['a']) -join ' ') -cne $wantArgs) { $p.Add('The read of the stack''s events does not have the arguments operator.md gives it, in their order') }
       $dc = @($calls | Where-Object { (Get-HpCallName $_) -eq 'aws cloudformation deploy' }) | Select-Object -First 1
-      if (@($dc['a'])[-1] -cne 'InstanceType=m9g.8xlarge') { $p.Add('The deploy was not passed InstanceType=m9g.8xlarge last') }
+      if (@($dc['a'])[-1] -cne 'InstanceType=c9g.8xlarge') { $p.Add('The deploy was not passed InstanceType=c9g.8xlarge last') }
     }
     Write-HpProblems "reason: $($C.N): exit 1 with the deploy's message last, and one read of the stack's events after the failed deploy, with its limits (no plant: no plant changes this run's calls)" $p
 
@@ -517,7 +547,7 @@ function Test-SzReason($C) {
     if ((Get-HpLogShape $log) -cne $wantShape) { $p.Add("The log's lines are not: $wantShape") }
     else {
       if ($null -ne $C.Reason -and $log.Lines[1].Rest -cne " reason=$($C.Reason)") { $p.Add('The deploy aws line''s reason is not the one the events give') }
-      if ($log.Lines[-1].Rest -cne " type=m9g.8xlarge reason=$deployFailed") { $p.Add('The deploy failed line is not as it is with no read') }
+      if ($log.Lines[-1].Rest -cne " type=c9g.8xlarge reason=$deployFailed") { $p.Add('The deploy failed line is not as it is with no read') }
     }
     $rec = Get-HpRecord $h 'agentspace'
     $wantState = if ($new) { 'failed' } else { 'ready' }
@@ -572,7 +602,8 @@ Test-SzReason @{ N = 'events of the operation with no failure that has a reason 
 # $C: N, Seed (ready), Leases (a scriptblock), Foreign (the numbers of leases whose alias is a foreign file, so that
 # their placement fails), ReadBack (the type the stand-in's describe-stacks answers), Want (the type the run passes,
 # or empty), Expect (the place lines in order: `done:<placed>`, then `failed:<n>`, `refused:<n>` or `left:<n>`),
-# Placed (the leases placed), Refused (answered unsatisfiable with no_capacity), Same (left as seeded, including the
+# Placed (the leases placed), Refused (answered unsatisfiable with no_capacity), Messages (the refusal's message byte for
+# byte, by lease number, where a case gives it), Same (left as seeded, including the
 # leases named by no line) and Silent (the leases that MUST NOT be named by any line). A `Full` case adds the results of a run that
 # ran every step.
 function Test-SzPlace($C) {
@@ -626,8 +657,9 @@ function Test-SzPlace($C) {
       if ($null -eq $rec -or $rec['state'] -cne 'unsatisfiable') { $p.Add("Lease $n is not unsatisfiable"); continue }
       $rs = @($rec['reasons'])
       if ($rs.Count -ne 1 -or $rs[0]['code'] -cne 'no_capacity') { $p.Add("Lease $n does not hold exactly the one reason no_capacity") }
+      elseif ($C.Messages -and $C.Messages.ContainsKey([string]$n) -and $rs[0]['message'] -cne $C.Messages[[string]$n]) { $p.Add("Lease $n's message is not the one the story pins, byte for byte") }
       if ($rec.ContainsKey('expires_at') -or $rec.ContainsKey('ssh') -or $rec.ContainsKey('released_at')) { $p.Add("Lease $n gained a member an unsatisfiable record does not hold") }
-      foreach ($k in 'id', 'project', 'platform', 'profile', 'size', 'ttl_seconds', 'created_at', 'driver') { if ((Format-SzCanon $rec[$k]) -cne (Format-SzCanon $byId[(Get-SzId $n)][$k])) { $p.Add("Lease $n's $k changed"); break } }
+      foreach ($k in 'id', 'project', 'platform', 'profile', 'size', 'memory_gib', 'ttl_seconds', 'created_at', 'driver') { if ((Format-SzCanon $rec[$k]) -cne (Format-SzCanon $byId[(Get-SzId $n)][$k])) { $p.Add("Lease $n's $k changed"); break } }
     }
     foreach ($n in @($C.Same)) {
       $rec = Get-SzLeaseRecord $h $stateDir (Get-SzId $n)
@@ -664,21 +696,42 @@ Test-SzPlace @{
 }
 Test-SzPlace @{
   N = 'leases the host does not meet, with no live ready lease, are left pending, and one outside SIZES is named by no line'
-  ReadBack = 'm9g.xlarge'; Want = 'm9g.4xlarge'; Foreign = @()
+  ReadBack = 'm9g.xlarge'; Want = 'c9g.4xlarge'; Foreign = @()
   Leases = { @((New-SzLease 1 -Size 'l'), (New-SzLease 2 -Size 'xl'), (New-SzLease 3 -Size 'xxl')) }
   Expect = @('done:0', 'left:1', 'left:2'); Placed = @(); Refused = @(); Same = @(1, 2, 3); Silent = @(3)
 }
 Test-SzPlace @{
   N = 'a lease that fails and one the host does not meet, with no lease placed: failed, then left'
-  ReadBack = 'm9g.xlarge'; Want = 'm9g.2xlarge'; Foreign = @(1)
+  ReadBack = 'm9g.xlarge'; Want = 'c9g.2xlarge'; Foreign = @(1)
   Leases = { @((New-SzLease 1 -Size 'm'), (New-SzLease 2 -Size 'l')) }
   Expect = @('done:0', 'failed:1', 'left:2'); Placed = @(); Refused = @(); Same = @(1, 2); Silent = @()
 }
 Test-SzPlace @{
   N = 'a resize on a ready host places the lease the larger type meets'
-  ReadBack = 'm9g.2xlarge'; Want = 'm9g.2xlarge'; Foreign = @(); Full = $true
+  ReadBack = 'c9g.2xlarge'; Want = 'c9g.2xlarge'; Foreign = @(); Full = $true
   Leases = { @((New-SzLease 1 -Size 'l')) }
   Expect = @('done:1'); Placed = @(1); Refused = @(); Same = @(); Silent = @()
+}
+
+# A run places only what its host meets, memory included (#0608; the story's pin P4).
+function Get-SzMemoryMessage([int]$Gib) { "No capacity can be found for project 'agentspace' at size 'm' with $Gib GiB of memory: its host is serving other leases with less memory. Release them, or ask for less memory." }
+Test-SzPlace @{
+  N = 'beside a live ready lease on an m9g.xlarge, an m lease with 16 GiB and a plain one are placed and one with 17 is refused for its memory (plant mm1-memory-not-met)'
+  ReadBack = 'm9g.xlarge'; Want = ''; Foreign = @()
+  Leases = { @((New-SzLease 1 -State 'ready' -Size 'm'), (New-SzLease 2 -Size 'm' -Memory 16), (New-SzLease 3 -Size 'm' -Memory 17), (New-SzLease 4 -Size 'm')) }
+  Expect = @('done:2', 'refused:3'); Placed = @(2, 4); Refused = @(3); Messages = @{ '3' = (Get-SzMemoryMessage 17) }; Same = @(1); Silent = @(1)
+}
+Test-SzPlace @{
+  N = 'beside a live ready lease on a c9g.xlarge, an m lease with 8 GiB is placed and one with 9 refused for its memory (plant mm1-memory-not-met)'
+  ReadBack = 'c9g.xlarge'; Want = ''; Foreign = @()
+  Leases = { @((New-SzLease 1 -State 'ready' -Size 'm'), (New-SzLease 2 -Size 'm' -Memory 9), (New-SzLease 3 -Size 'm' -Memory 8)) }
+  Expect = @('done:1', 'refused:2'); Placed = @(3); Refused = @(2); Messages = @{ '2' = (Get-SzMemoryMessage 9) }; Same = @(1); Silent = @(1)
+}
+Test-SzPlace @{
+  N = 'a host read back with less memory than a lease asks, with no live ready lease, is never called ready for it: it is left pending (plant mm1-memory-not-met)'
+  ReadBack = 'c9g.xlarge'; Want = 'm9g.xlarge'; Foreign = @()
+  Leases = { @((New-SzLease 1 -Size 'm' -Memory 16)) }
+  Expect = @('done:0', 'left:1'); Placed = @(); Refused = @(); Same = @(1); Silent = @()
 }
 
 # ---- A call that fails as a whole ---------------------------------------------------------------------------------

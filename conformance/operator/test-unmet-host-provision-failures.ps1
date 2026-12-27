@@ -113,8 +113,9 @@ function Test-FailedStep($C) {
     else {
       $lastLine = $log.Lines[$log.Lines.Count - 1]
       # Step 4's line alone carries type=<type>, the value the run passed as -InstanceType: the lease is a pending m, so
-      # m9g.xlarge (operator.md, The provisioning run's log, `type`; provision step 4.3; pin P24).
-      $wantType = if ($lastLine.Step -ceq 'deploy') { ' type=m9g.xlarge' } else { '' }
+      # c9g.xlarge, the C type from v1.16 (D217 M1; operator.md, The provisioning run's log, `type`; provision step 4.3;
+      # pin P24).
+      $wantType = if ($lastLine.Step -ceq 'deploy') { ' type=c9g.xlarge' } else { '' }
       $wantReason = $wantType + ' reason=' + (($C.Msg -replace '[\x00-\x1f\x7f]', '?'))
       if ($lastLine.Rest -cne $wantReason) { $p.Add('The failed line''s reason is not the failure message without its agentspace: prefix, in full') }
       if (-not (Test-HpTimeBetween $lastLine.Time $t0 $t1)) { $p.Add('The failed line''s time is not the time it was written') }
@@ -280,7 +281,7 @@ Test-FailedStep @{
     if ($i -lt 0) { $p.Add('The deploy of a stack in REVIEW_IN_PROGRESS passed no --parameter-overrides: it MUST take the creation parameters'); return }
     $caPub = [IO.File]::ReadAllText((Join-Path $h.UserProfile '.agentspace\ca\agentspace_ca.pub')).Trim()
     $caKey = ($caPub -split '\s+')[0..1] -join ' '
-    $want = @("SshPublicKey=$($script:HpKeyLine)", 'SubnetId=SUBNET_VALUE', 'VpcId=VPC_VALUE', "HostName=$stack", "CaPublicKey=$caKey", "ImageId=$($script:HpImage)", 'InstanceType=m9g.xlarge')
+    $want = @("SshPublicKey=$($script:HpKeyLine)", 'SubnetId=SUBNET_VALUE', 'VpcId=VPC_VALUE', "HostName=$stack", "CaPublicKey=$caKey", "ImageId=$($script:HpImage)", 'InstanceType=c9g.xlarge')
     $got = @($a | Select-Object -Skip ($i + 1))
     if (($got -join [char]0) -cne ($want -join [char]0)) { $p.Add('The overrides are not the creation parameters: SshPublicKey, SubnetId, VpcId, HostName and CaPublicKey, then ImageId=<image>, then InstanceType=<type>, in that order, one argument each') }
   }

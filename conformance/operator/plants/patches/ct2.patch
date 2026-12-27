@@ -1,13 +1,15 @@
 diff --git a/crates/agentspace-sync/src/zone.rs b/crates/agentspace-sync/src/zone.rs
-index d01018d..5c321de 100644
 --- a/crates/agentspace-sync/src/zone.rs
 +++ b/crates/agentspace-sync/src/zone.rs
-@@ -132,7 +132,7 @@ impl HostZone {
+@@ -131,7 +131,10 @@
  pub(crate) fn ladder(platform: &str) -> Vec<&'static str> {
      let mut types: Vec<&'static str> = Vec::new();
      let plain = SIZES.iter().filter_map(|s| instance_type_on(platform, s));
--    for t in plain.chain(class_ladder_on(platform)) {
-+    for t in plain {
+-    for t in plain.chain(memory_ladder_on(platform)) {
++    let memory = memory_ladder_on(platform)
++        .into_iter()
++        .filter(|_| platform != "windows/amd64");
++    for t in plain.chain(memory) {
          if !types.contains(&t) {
              types.push(t);
          }

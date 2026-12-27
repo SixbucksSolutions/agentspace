@@ -1,13 +1,12 @@
 diff --git a/crates/agentspace-sync/src/zone.rs b/crates/agentspace-sync/src/zone.rs
-index ee750ebe..c0a59067 100644
 --- a/crates/agentspace-sync/src/zone.rs
 +++ b/crates/agentspace-sync/src/zone.rs
-@@ -206,7 +206,7 @@ pub(crate) fn candidates<'s>(
+@@ -209,7 +209,7 @@
          .copied()
-         .filter(|t| !class_types.contains(t))
+         .filter(|t| !memory_types.contains(t))
          .collect();
--    for wanted in [ladder, &without_class, &[]] {
-+    for wanted in [ladder, &without_class] {
+-    for wanted in [ladder, &plain, &[]] {
++    for wanted in [ladder, &plain] {
          let offering: Vec<(&str, &str)> = zones
              .iter()
              .copied()

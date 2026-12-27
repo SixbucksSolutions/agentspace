@@ -13,7 +13,9 @@
 # - 32 to 512 GiB with a name, 32 to 16384 with a letter; 3000 to 80000 IOPS, at most 500 for each GiB; 125 to 2000 MiB/s,
 #   at most a quarter of the IOPS. IOPS not given count as 16000.
 # - A lease made with it holds `disks`, in the order given, after `memory_gib` and before `label` and `ttl_seconds`.
-# - Until T02 the driver answers it `unsatisfiable` with `unsupported_disk`, and makes nothing.
+# - Until #0609 the driver answers it `unsatisfiable` with `unsupported_disk`, and makes nothing. From v1.16's T02
+#   (E1.16-T02-S01, #0608) it serves memory, so --memory beside a disk adds `unsupported_memory`, before the disk's
+#   reason, only past the most the size has.
 #
 # The results, each DK<n> in the order printed:
 #   The usage errors of --disk, a fifth one among them.
@@ -386,20 +388,22 @@ try {
   # ===== Beside the other flags =====
 
   $mem = 'plants md10-no-unsupported-memory, md11-no-unsupported-disk, md12-doc-no-memory, md13-doc-no-disks'
-  Test-DkTaken -Say 'takes --memory, memory_gib and then disks, the memory''s reason first' -Extra @('--disk', 'a-repo:64', '--memory', '32') -Disk @('a-repo|64') -Memory '32' -Codes @('unsupported_memory', 'unsupported_disk') -Messages @((Get-MdMemoryReason '32'), (Get-MdDiskReason @('a-repo'))) -Plants $mem -Aws
+  $held = 'plants md11-no-unsupported-disk, md12-doc-no-memory, md13-doc-no-disks'
+  Test-DkTaken -Say 'takes --memory, memory_gib and then disks, and keeps the disk''s reason alone, the memory fitting m' -Extra @('--disk', 'a-repo:64', '--memory', '32') -Disk @('a-repo|64') -Memory '32' -Plants $held -Aws
+  Test-DkTaken -Say 'lists the memory''s reason and then the disk''s, the memory past m' -Extra @('--disk', 'a-repo:64', '--memory', '64') -Disk @('a-repo|64') -Memory '64' -Codes @('unsupported_memory', 'unsupported_disk') -Messages @((Get-MdMemoryLarger -Gib '64' -Size 'm' -Most 32 -Enough 'l'), (Get-MdDiskReason @('a-repo'))) -Plants $mem -Aws
   Test-DkTaken -Say 'takes --class, disks right after class' -Extra @('--class', 'm', '--disk', 'D:128') -Disk @('D|128') -Platform 'windows/amd64' -Size 'xl' -Plants $taken
-  Test-DkTaken -Say 'takes --gpu and --memory, gpu, memory_gib and disks' -Extra @('--gpu', 'l4', '--memory', '64', '--disk', 'D:128') -Disk @('D|128') -Memory '64' -Platform 'windows/amd64' -Size 'xl' -Codes @('unsupported_memory', 'unsupported_disk') -Messages @((Get-MdMemoryReason '64'), (Get-MdDiskReason @('D'))) -Plants $mem
+  Test-DkTaken -Say 'takes --gpu and --memory, gpu, memory_gib and disks' -Extra @('--gpu', 'l4', '--memory', '64', '--disk', 'D:128') -Disk @('D|128') -Memory '64' -Platform 'windows/amd64' -Size 'xl' -Plants $held
   Test-DkTaken -Say 'takes --resident, disks right after resident' -Extra @('--resident', '--disk', 'a-repo:64') -Disk @('a-repo|64') -Size 'xs' -Plants $taken
-  Test-DkTaken -Say 'takes --plan, disks right after sized_for' -Extra @('--plan', 'ok.json', '--disk', 'a-repo:64') -Disk @('a-repo|64') -Size 's' -Plants $taken
+  Test-DkTaken -Say 'takes --plan, memory_gib, the plan''s own, after sized_for and then disks' -Extra @('--plan', 'ok.json', '--disk', 'a-repo:64') -Disk @('a-repo|64') -Memory '6' -Size 's' -Plants $taken
   Test-DkTaken -Say 'takes --label, disks before label' -Extra @('--label', '#0553', '--disk', 'a-repo:64') -Disk @('a-repo|64') -Label -Plants $taken
-  Test-DkTaken -Say 'takes --memory and --label, memory_gib, disks, label' -Extra @('--disk', 'a-repo:64', '--label', 'architect', '--memory', '16') -Disk @('a-repo|64') -Memory '16' -Label -Codes @('unsupported_memory', 'unsupported_disk') -Messages @((Get-MdMemoryReason '16'), (Get-MdDiskReason @('a-repo'))) -Plants $mem
+  Test-DkTaken -Say 'takes --memory and --label, memory_gib, disks, label' -Extra @('--disk', 'a-repo:64', '--label', 'architect', '--memory', '16') -Disk @('a-repo|64') -Memory '16' -Label -Plants $held
   Test-DkTaken -Say 'takes --size, --ttl and --wait' -Extra @('--size', 'l', '--ttl', '2h', '--wait', '--disk', 'a-repo:64') -Disk @('a-repo|64') -Size 'l' -Plants $taken
 
   # ===== With the other reasons, in the contract's order =====
 
   Test-DkTaken -Say 'lists unsupported_size and then the disk''s reason' -Extra @('--size', 'xxl', '--disk', 'a-repo:64') -Disk @('a-repo|64') -Size 'xxl' -Codes @('unsupported_size', 'unsupported_disk') -Messages @((Get-LpSizeMessage 'xxl'), (Get-MdDiskReason @('a-repo'))) -Plants $taken
-  Test-DkTaken -Say 'lists all five reasons of a platform, a profile, a size, memory and a disk' -Extra (@('--profile', 'agent-linux@1', '--size', 'xxl', '--memory', '8') + (ConvertTo-DkFlags @('a-repo:64'))) -Disk @('a-repo|64') -Memory '8' -Project 'mdother' -Platform 'darwin/arm64' -Size 'xxl' `
-    -Codes @('unsupported_platform', 'unsupported_profile', 'unsupported_size', 'unsupported_memory', 'unsupported_disk') -Messages @((Get-LpPlatformMessage 'darwin/arm64'), (Get-LpProfileMessage 'agent-linux@1' 'darwin/arm64'), (Get-LpSizeMessage 'xxl'), (Get-MdMemoryReason '8'), (Get-MdDiskReason @('a-repo'))) -Plants 'plants md10-no-unsupported-memory, md11-no-unsupported-disk, md12-doc-no-memory, md13-doc-no-disks'
+  Test-DkTaken -Say 'lists all five reasons of a platform, a profile, a size, memory and a disk' -Extra (@('--profile', 'agent-linux@1', '--size', 'xxl', '--memory', '513') + (ConvertTo-DkFlags @('a-repo:64'))) -Disk @('a-repo|64') -Memory '513' -Project 'mdother' -Platform 'darwin/arm64' -Size 'xxl' `
+    -Codes @('unsupported_platform', 'unsupported_profile', 'unsupported_size', 'unsupported_memory', 'unsupported_disk') -Messages @((Get-LpPlatformMessage 'darwin/arm64'), (Get-LpProfileMessage 'agent-linux@1' 'darwin/arm64'), (Get-LpSizeMessage 'xxl'), (Get-MdMemoryAny -Gib '513' -Max 512), (Get-MdDiskReason @('a-repo'))) -Plants 'plants md10-no-unsupported-memory, md11-no-unsupported-disk, md12-doc-no-memory, md13-doc-no-disks'
   Test-DkTaken -Say 'takes a letter on windows/arm64, whose OS is windows, and lists the platform''s reason and the disk''s' -Extra @('--disk', 'e:1000') -Disk @('E|1000') -Project 'mdother' -Platform 'windows/arm64' `
     -Codes @('unsupported_platform', 'unsupported_disk') -Messages @((Get-LpPlatformMessage 'windows/arm64'), (Get-MdDiskReason @('E'))) -Plants "$taken, md23-windows-arm64-name"
   Test-DkTaken -Say 'takes a name on a platform that is not supported and whose OS is not windows' -Extra @('--disk', 'a-repo:64') -Disk @('a-repo|64') -Project 'mdother' -Platform 'darwin/arm64' `

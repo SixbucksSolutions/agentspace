@@ -474,7 +474,8 @@ try {
 
   foreach ($c in @(
       @{ Flag = @('--resident', '--label', 'architect'); L = 'architect'; Splat = @{ After = 'resident'; Size = 'xs' } }
-      @{ Flag = @('--label', '#0553', '--plan', 'ok.json'); L = '#0553'; Splat = @{ After = 'sized_for'; Size = 's' } }
+      # A plan's lease holds memory_gib after sized_for (#0608; D217 M4), so the label stands after that.
+      @{ Flag = @('--label', '#0553', '--plan', 'ok.json'); L = '#0553'; Splat = @{ After = 'memory_gib'; Size = 's' } }
       @{ Flag = @('--platform', 'windows/amd64', '--gpu', 'l4', '--label', '#0553'); L = '#0553'; Splat = @{ After = 'gpu'; Size = 'xl'; Platform = 'windows/amd64' } }
       @{ Flag = @('--platform', 'windows/amd64', '--label', '#0553', '--class', 'm'); L = '#0553'; Splat = @{ After = 'class'; Size = 'xl'; Platform = 'windows/amd64' } }
       @{ Flag = @('--size', 'l', '--label', '#0553'); L = '#0553'; Splat = @{ After = 'size'; Size = 'l' } }

@@ -24,12 +24,13 @@ $script:LpDriver = 'ec2'
 
 # The three platforms (docs/driver.md, "What it supports"): the profile with no version, the login user, the size
 # a create with no --size and no plan asks for, and each size's type ("Sizes and instance types"; 2xl is D193's and
-# 4xl D206 G4d's). On windows/amd64 they are the types of a lease with no class, the sizes' own minimums (D206 G4f).
+# 4xl D206 G4d's). On both Linux platforms they are the C types from v1.16 (D217 M1), so xs and s are one type there.
+# On windows/amd64 they are the types of a lease with no class, the sizes' own minimums (D206 G4f).
 # Every Windows host has at least 64 GiB of memory (D206 G4b), so windows/amd64's table holds no size under xl, and a
 # case that asks for one there finds no key. A size added at the end of the platform's table is one more entry.
 $script:LpPlatform = @{
-  'linux/arm64'   = @{ Profile = 'agent-linux'; User = 'ubuntu'; Default = 'm'; Type = @{ xs = 'c9g.large'; s = 'm9g.large'; m = 'm9g.xlarge'; l = 'm9g.2xlarge'; xl = 'm9g.4xlarge'; '2xl' = 'm9g.8xlarge'; '4xl' = 'm9g.16xlarge' } }
-  'linux/amd64'   = @{ Profile = 'agent-linux'; User = 'ubuntu'; Default = 'm'; Type = @{ xs = 'c8a.large'; s = 'm8a.large'; m = 'm8a.xlarge'; l = 'm8a.2xlarge'; xl = 'm8a.4xlarge'; '2xl' = 'm8a.8xlarge'; '4xl' = 'm8a.16xlarge' } }
+  'linux/arm64'   = @{ Profile = 'agent-linux'; User = 'ubuntu'; Default = 'm'; Type = @{ xs = 'c9g.large'; s = 'c9g.large'; m = 'c9g.xlarge'; l = 'c9g.2xlarge'; xl = 'c9g.4xlarge'; '2xl' = 'c9g.8xlarge'; '4xl' = 'c9g.16xlarge' } }
+  'linux/amd64'   = @{ Profile = 'agent-linux'; User = 'ubuntu'; Default = 'm'; Type = @{ xs = 'c8a.large'; s = 'c8a.large'; m = 'c8a.xlarge'; l = 'c8a.2xlarge'; xl = 'c8a.4xlarge'; '2xl' = 'c8a.8xlarge'; '4xl' = 'c8a.16xlarge' } }
   'windows/amd64' = @{ Profile = 'agent-windows'; User = 'agent'; Default = 'xl'; Type = @{ xl = 'm8a.4xlarge'; '2xl' = 'c8a.8xlarge'; '4xl' = 'c8a.16xlarge' } }
 }
 

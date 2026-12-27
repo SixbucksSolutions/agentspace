@@ -34,7 +34,7 @@
 # Z1 to Z4, Z6, Z7, Z11 and Z13 are in test-unmet-sizes-place.ps1.
 # Cases of E1.0-T03-S02 (card #0301), the resident size xs (D131), on linux/arm64, where its type is c9g.large, the smallest
 # type of the map:
-#   Z5   widened: a record at c9g.large does not meet s, so with no live ready lease create --size s answers pending; and
+#   Z5   widened: a record at c9g.large does not meet m, so with no live ready lease create --size m answers pending; and
 #        a record at m9g.large, a larger host, answers a create --size xs pending, the host to be made smaller (row 6).
 #   Z8   widened: a record at a type the platform's column does not hold answers a create --size xs pending, whatever
 #        holds the host (row 2), among them c8a.large, the type xs has on linux/amd64, which linux/arm64's column lacks.
@@ -300,6 +300,8 @@ function Get-SqSwimcoachAliasProblems {
 $onReady = 'driver.md#on-a-ready-host'
 $starting = 'driver.md#starting-a-provisioning-run'
 $where = 'driver.md#where-it-places-a-lease'
+# c9g.large is the type of xs and of s from v1.16 (D217 M1); the other types here are hosts' recorded types, larger in
+# memory than their size's own, and meet what their vCPUs and memory meet.
 $typeXs = 'c9g.large'
 $typeSmall = 'm9g.large'
 $typeLarge = 'm9g.2xlarge'
@@ -337,8 +339,8 @@ Test-SqZ5 -Label 'With no live ready lease and a record ready at m9g.xlarge whos
 Test-SqZ5 -Label 'The same for a record at m9g.4xlarge and create --size m, the host to be made smaller' -Type $typeXl -Size 'm'
 Test-SqZ5 -Label 'With no live ready lease and a record ready at m9g.4xlarge, which does not meet 2xl, create --size 2xl answers pending and starts the stand-in once (D193 X1) (no plant: no plant of D193''s moves the order of the sizes)' -Type $typeXl -Size '2xl'
 Test-SqZ5 -Label 'With no live ready lease and a record ready at m9g.8xlarge, which does not meet 4xl, create --size 4xl answers pending and starts the stand-in once (D206 G4d) (plant xs3-arm64-column-no-4xl)' -Type 'm9g.8xlarge' -Size '4xl'
-Test-SqZ5 -Label 'With no live ready lease and a record ready at c9g.large, which does not meet s, create --size s answers pending and starts the stand-in once, as for any size the host does not meet (plant p11-xs-after-s)' -Type $typeXs -Size 's'
-Test-SqZ5 -Label 'With no live ready lease and a record ready at m9g.large, a larger host than xs, create --size xs answers pending and starts the stand-in once, the host to be made smaller (plants p10-xs-not-c9g, p11-xs-after-s, p12-xs-unsupported)' -Type $typeSmall -Size 'xs'
+Test-SqZ5 -Label 'With no live ready lease and a record ready at c9g.large, which does not meet m, create --size m answers pending and starts the stand-in once, as for any size the host does not meet (no plant: no plant lets 2 vCPUs meet 4)' -Type $typeXs -Size 'm'
+Test-SqZ5 -Label 'With no live ready lease and a record ready at m9g.large, a larger host than xs, create --size xs answers pending and starts the stand-in once, the host to be made smaller (plant p12-xs-unsupported)' -Type $typeSmall -Size 'xs'
 
 # ---- Z8 -----------------------------------------------------------------------------------------------
 function Test-SqZ8 {

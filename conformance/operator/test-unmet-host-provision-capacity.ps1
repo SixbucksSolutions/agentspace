@@ -62,10 +62,11 @@ $stack = 'agentspace-host-agentspace'
 $leaseId = '11111111-1111-4111-8111-111111111111'
 $heldId = '22222222-2222-4222-8222-222222222222'
 $oldTime = '2026-01-01T00:00:00Z'
-# linux/arm64's ladder, smallest first, and the types of the sizes the leases ask: `m` is m9g.xlarge, `l` m9g.2xlarge.
-$ladder = @('c9g.large', 'm9g.large', 'm9g.xlarge', 'm9g.2xlarge', 'm9g.4xlarge', 'm9g.8xlarge', 'm9g.16xlarge')
-$typeM = 'm9g.xlarge'
-$typeL = 'm9g.2xlarge'
+# linux/arm64's ladder, the column's C types and then the M and R types (D217 M2; the story's pin P5), and the types of
+# the sizes the leases ask: `m` is c9g.xlarge, `l` c9g.2xlarge. A record's type is m9g.xlarge, the stack stand-in's own.
+$ladder = @('c9g.large', 'c9g.xlarge', 'c9g.2xlarge', 'c9g.4xlarge', 'c9g.8xlarge', 'c9g.16xlarge', 'm9g.large', 'm9g.xlarge', 'm9g.2xlarge', 'm9g.4xlarge', 'm9g.8xlarge', 'm9g.16xlarge', 'r9g.large', 'r9g.xlarge', 'r9g.2xlarge', 'r9g.4xlarge', 'r9g.8xlarge', 'r9g.16xlarge')
+$typeM = 'c9g.xlarge'
+$typeL = 'c9g.2xlarge'
 $zones = @('us-east-2a', 'us-east-2b', 'us-east-2c')
 $deployFailed = 'Stack deploy failed; see the stack events in the console.'
 $capStart = 'An error occurred (InsufficientInstanceCapacity) when calling the StartInstances operation (reached max retries: 2): Insufficient capacity'
@@ -771,8 +772,8 @@ Test-NcStart @{
 }
 Test-NcStart @{
   Key = 'H-start-read-fails'; N = 'a start whose read of the instance fails takes the type from the record and leaves the zone out'; Start = $capStart
-  Where = (New-NcDenied 'DescribeInstances'); Full = " type=$typeM"
-  Sentence = (Get-NcSentence $typeM @()); CallTag = '(plant nc16-start-stays-start)'; Tag = '(plants nc16-start-stays-start, nc19-failed-read-loses-cause, nc36-no-record-fallback)'
+  Where = (New-NcDenied 'DescribeInstances'); Full = ' type=m9g.xlarge'
+  Sentence = (Get-NcSentence 'm9g.xlarge' @()); CallTag = '(plant nc16-start-stays-start)'; Tag = '(plants nc16-start-stays-start, nc19-failed-read-loses-cause, nc36-no-record-fallback)'
 }
 Test-NcStart @{
   Key = 'H-start-vcpu'; N = 'a start past the vCPU limit keeps the cause start'; Start = $vcpuStart; Full = $null

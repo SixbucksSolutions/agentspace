@@ -39,10 +39,10 @@
 #      t3.micro among them, report that it applies to deploy alone, never the family.
 #   2. A usage error is reported before the lock: with the host's provision.lock held, t3.micro is still
 #      the class refusal, and no call is made.
-#   3. An accepted type reaches the AWS stand-in as it did before: m9g.large, c9g.large, r9g.xlarge and
+#   3. An accepted type reaches the AWS stand-in as it did before: m9g.large, c9g.large, r9g.12xlarge and
 #      m9g.2xlarge with -Host <project>, and m9g.large with -Host swimcoach, make the existence check, the
 #      deploy with InstanceType=<type> last, and the read of the stack, and the refusal's text is nowhere
-#      on stderr. On linux/amd64, m8a.large, c8a.large and r8a.xlarge, and on windows/amd64 the fourteen types,
+#      on stderr. On linux/amd64, m8a.large, c8a.large and r8a.12xlarge, and on windows/amd64 the fourteen types,
 #      are accepted too: the registry holds no host there, so the next message is that the project has no
 #      host on that platform, with no AWS call, and the refusal's text is nowhere on stderr.
 # The message's own wording is the build's: the check does not pin it beyond what 1 lists, so that a
@@ -192,8 +192,8 @@ Invoke-HostFile -FileName 'test-instance-type-class.ps1' -Body {
   }
 
   # ---- 3. Accepted types ----
-  foreach ($type in @('m9g.large', 'c9g.large', 'r9g.xlarge', 'm9g.2xlarge')) {
-    $plant = if ($type -ceq 'r9g.xlarge') { ' (plant wt3-map-rule-on-linux)' } else { '' }
+  foreach ($type in @('m9g.large', 'c9g.large', 'r9g.12xlarge', 'm9g.2xlarge')) {
+    $plant = if ($type -ceq 'r9g.12xlarge') { ' (plant wt3-map-rule-on-linux)' } else { '' }
     Test-HostCase "${sec}: deploy -Host <project> -InstanceType $type is accepted and reaches the AWS stand-in with InstanceType=$type last$plant" @('deploy', '-Host', 'agentspace', '-InstanceType', $type) @{
       Exit = 1; Calls = 'any'
       Check = { param($run, $started)
@@ -202,9 +202,9 @@ Invoke-HostFile -FileName 'test-instance-type-class.ps1' -Body {
         elseif ($c[1].a[$c[1].a.Count - 1] -cne "InstanceType=$type") { 'The last argument of cloudformation deploy is not InstanceType=<the type>' }
         if ($run.Stderr -match 'latest-generation|InstanceType MUST') { 'Stderr holds a refusal of the type' } } } -Setup $baseSetup
   }
-  foreach ($case in @(@('linux/amd64', 'm8a.large'), @('linux/amd64', 'c8a.large'), @('linux/amd64', 'r8a.xlarge'), @('windows/amd64', 'm8a.4xlarge'), @('windows/amd64', 'm8a.8xlarge'), @('windows/amd64', 'c8a.8xlarge'), @('windows/amd64', 'm8a.16xlarge'), @('windows/amd64', 'c8a.16xlarge'), @('windows/amd64', 'r8a.4xlarge'), @('windows/amd64', 'r8a.8xlarge'), @('windows/amd64', 'r8a.16xlarge'))) {
+  foreach ($case in @(@('linux/amd64', 'm8a.large'), @('linux/amd64', 'c8a.large'), @('linux/amd64', 'r8a.12xlarge'), @('windows/amd64', 'm8a.4xlarge'), @('windows/amd64', 'm8a.8xlarge'), @('windows/amd64', 'c8a.8xlarge'), @('windows/amd64', 'm8a.16xlarge'), @('windows/amd64', 'c8a.16xlarge'), @('windows/amd64', 'r8a.4xlarge'), @('windows/amd64', 'r8a.8xlarge'), @('windows/amd64', 'r8a.16xlarge'))) {
     $platform = $case[0]; $type = $case[1]
-    $plant = if ($type -ceq 'r8a.xlarge') { ' (plant wt3-map-rule-on-linux)' } elseif ($platform -ceq 'windows/amd64' -and $type -clike 'c8a.*') { ' (no plant: ct6 takes away the types that only a class has, and this one is a plain size''s too)' } elseif ($platform -ceq 'windows/amd64' -and $type -cne 'm8a.4xlarge') { ' (plant ct6-class-type-not-mapped)' } else { '' }
+    $plant = if ($type -ceq 'r8a.12xlarge') { ' (plant wt3-map-rule-on-linux)' } elseif ($platform -ceq 'windows/amd64' -and $type -clike 'c8a.*') { ' (no plant: ct6 takes away the types that only a class has, and this one is a plain size''s too)' } elseif ($platform -ceq 'windows/amd64' -and $type -cne 'm8a.4xlarge') { ' (plant ct6-class-type-not-mapped)' } else { '' }
     Test-HostCase "${sec}: deploy -Host <project> -Platform $platform -InstanceType $type is accepted: the next message is the missing host on that platform, with no AWS call$plant" @('deploy', '-Host', 'agentspace', '-Platform', $platform, '-InstanceType', $type) @{
       Exit = 1; Calls = @()
       Check = { param($run, $started)

@@ -1,13 +1,15 @@
 diff --git a/crates/agentspace-driver-ec2/src/sizes.rs b/crates/agentspace-driver-ec2/src/sizes.rs
-index d14ef1b..99766d9 100644
 --- a/crates/agentspace-driver-ec2/src/sizes.rs
 +++ b/crates/agentspace-driver-ec2/src/sizes.rs
-@@ -542,7 +542,7 @@ pub fn types_on(platform: &str) -> Vec<&'static str> {
+@@ -713,7 +713,10 @@
      let gpus = GPUS
          .into_iter()
          .flat_map(|gpu| gpu_ladder_on(platform, gpu));
--    plain.chain(class_ladder_on(platform)).chain(gpus).collect()
-+    plain.chain(gpus).collect()
+-    each_once(plain.chain(memory_ladder_on(platform)).chain(gpus))
++    let memory = memory_ladder_on(platform)
++        .into_iter()
++        .filter(|_| platform != CLASS_PLATFORM);
++    each_once(plain.chain(memory).chain(gpus))
  }
  
  /// The instance type a resizing run gives `project`'s `linux/arm64` host: it is

@@ -175,6 +175,18 @@ Test-GpType -Case "AW: ${sec}: a plain lease at xl alone, on a host recorded at 
 Test-GpType -Case "AX: ${sec}: a live ready lease holds the host and a class r lease waits: no InstanceType is passed, and no zone read is made (plant gp8-held-host-resized)" `
   -Leases @((New-GpLease -N '1' -Size 'xl' -State 'ready' -Created '2026-11-21T00:00:01Z'), (New-GpLease -N '2' -Size 'xl' -Class 'r' -Created '2026-11-21T00:00:02Z')) -Want '' -NoReads
 
+# ---- Leases that ask for memory (E1.16-T02-S01, #0608; D217 M2) ----
+# A lease with memory past its size's own asks for the first C, M or R type at its vCPUs that has it, and the run's type is
+# the smallest that meets every waiting lease, memory included; beside a GPU lease, a plain lease's memory counts too.
+Test-GpType -Case "AY: ${sec}: a plain lease at xl with 128 GiB makes the host r8a.4xlarge (plant mm1-memory-not-met)" `
+  -Leases @((New-GpLease -N '1' -Size 'xl' -Memory 128)) -Want 'r8a.4xlarge'
+Test-GpType -Case "AZ: ${sec}: a plain lease at 2xl with 65 GiB, one past its own c8a.8xlarge's 64, makes the host m8a.8xlarge (plant mm1-memory-not-met)" `
+  -Leases @((New-GpLease -N '1' -Size '2xl' -Memory 65)) -Want 'm8a.8xlarge'
+Test-GpType -Case "BA: ${sec}: a plain lease at xl with 128 GiB beside an l4 lease at xl makes the host g6.8xlarge, the smallest g6 type with 128 GiB (plant mm1-memory-not-met)" `
+  -Leases @((New-GpLease -N '1' -Size 'xl' -Memory 128 -Created '2026-11-21T00:00:01Z'), (New-GpLease -N '2' -Size 'xl' -Gpu 'l4' -Created '2026-11-21T00:00:02Z')) -Want 'g6.8xlarge'
+Test-GpType -Case "BB: ${sec}: a plain lease at xl with 64 GiB, what m8a.4xlarge has, on a host recorded at r8a.4xlarge with no live lease, makes it m8a.4xlarge (no plant: a lease met at its own type is met with the memory judged or not)" `
+  -Leases @((New-GpLease -N '1' -Size 'xl' -Memory 64)) -Have 'r8a.4xlarge' -Want 'm8a.4xlarge'
+
 # ---- The same project's Linux host, whose run a GPU lease MUST NOT change ----
 function Test-GpLinux {
   param([Parameter(Mandatory)][string]$Case, [Parameter(Mandatory)]$Leases, [Parameter(Mandatory)][string]$Want)
@@ -194,11 +206,11 @@ function Test-GpLinux {
     Write-HpProblems $Case $p
   }
 }
-Test-GpLinux -Case "J: ${sec}: a Linux run of a project whose Windows host waits for an l4 lease at 2xl: the Linux host's type is today's, m9g.2xlarge (no plant: a run counts its own platform's leases alone since D91, which is older than this story)" `
-  -Leases @((New-GpLease -N '1' -Size '2xl' -Gpu 'l4'), (New-GpLease -N '2' -Size 'l' -Platform 'linux/arm64')) -Want 'm9g.2xlarge'
-Test-GpLinux -Case "K: ${sec}: a Linux lease that a hand edit gave a GPU sets no type: the plain lease at s decides, m9g.large (plants gp9-unplaceable-lease-counts)" `
-  -Leases @((New-GpLease -N '1' -Size 's' -Platform 'linux/arm64'), (New-GpLease -N '2' -Size 'm' -Gpu 'l4' -Platform 'linux/arm64')) -Want 'm9g.large'
-Test-GpLinux -Case "AE: ${sec}: a Linux lease at 4xl makes the Linux host m9g.16xlarge (no plant: no xt plant edits the linux/arm64 column, which the lease CLI's xs3 does)" `
-  -Leases @((New-GpLease -N '1' -Size '4xl' -Platform 'linux/arm64')) -Want 'm9g.16xlarge'
+Test-GpLinux -Case "J: ${sec}: a Linux run of a project whose Windows host waits for an l4 lease at 2xl: the Linux host's type is today's, c9g.2xlarge (no plant: a run counts its own platform's leases alone since D91, which is older than this story)" `
+  -Leases @((New-GpLease -N '1' -Size '2xl' -Gpu 'l4'), (New-GpLease -N '2' -Size 'l' -Platform 'linux/arm64')) -Want 'c9g.2xlarge'
+Test-GpLinux -Case "K: ${sec}: a Linux lease that a hand edit gave a GPU sets no type: the plain lease at s decides, c9g.large (plants gp9-unplaceable-lease-counts)" `
+  -Leases @((New-GpLease -N '1' -Size 's' -Platform 'linux/arm64'), (New-GpLease -N '2' -Size 'm' -Gpu 'l4' -Platform 'linux/arm64')) -Want 'c9g.large'
+Test-GpLinux -Case "AE: ${sec}: a Linux lease at 4xl makes the Linux host c9g.16xlarge (no plant: no xt plant edits the linux/arm64 column, which the lease CLI's xs3 does)" `
+  -Leases @((New-GpLease -N '1' -Size '4xl' -Platform 'linux/arm64')) -Want 'c9g.16xlarge'
 
 Exit-ConformanceRun

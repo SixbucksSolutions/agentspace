@@ -38,6 +38,9 @@
 #             three forms that mean no `after` (absent, [] and null). In each, the count of subagents or the
 #             count of direct `after` entries gives another size than the width does.
 #   Neither a subagent's model nor its effort changes the size.
+#   Memory    (E1.16-T02-S01, #0608; D217 M4) Every plan lease holds memory_gib, plan-size-plants.ps1's figure for its
+#             agents; with --memory beside the plan the larger of the two; and on a held c9g.xlarge, 4 vCPUs and 8 GiB,
+#             a plan of 2 agents is ready and plans of 3, 4 and 5 are no_capacity for the memory.
 #
 # SAFETY. The harness points USERPROFILE, HOME, LOCALAPPDATA and APPDATA into a throwaway home. No check starts
 # a real run: every create is given AGENTSPACE_PROVISION_CMD naming a stand-in under the home that records what
@@ -58,7 +61,8 @@ $ErrorActionPreference = 'Stop'
 
 # A project of the cases' own, with a record, that is not swimcoach.
 $script:PlProject = 'plansizes'
-# The types of the four sizes a plan picks (driver.md, "Sizes and instance types"), the cases' own data for a host record.
+# For each of the four sizes a plan picks, the type a plan's lease of it asks for (driver.md, "Sizes and instance types"),
+# the cases' own data for a host record: from v1.16 the M type, whose memory holds what such a plan asks (D217 M4).
 # 2xl is asked with --size and no plan picks it (D193 X3), so no table here holds it.
 $script:PlType = @{ s = 'm9g.large'; m = 'm9g.xlarge'; l = 'm9g.2xlarge'; xl = 'm9g.4xlarge' }
 # swimcoach's record, an ordinary host's (D128), first in every registry written (state.md, "The host registry").
@@ -169,6 +173,9 @@ function Write-PlPlan {
 function Get-PlSizedForProblems {
   param([Parameter(Mandatory)]$Doc, [Parameter(Mandatory)]$Expect)
   $p = [System.Collections.Generic.List[string]]::new()
+  # `Memory` is given where --memory is beside the plan, and is then the figure the lease holds.
+  if (-not $Expect.ContainsKey('Memory')) { foreach ($x in (Get-PspMemoryProblems -Doc $Doc -Agents $Expect.Agents)) { $p.Add($x) } }
+  elseif (-not $Doc.ContainsKey('memory_gib') -or $Doc['memory_gib'] -ne $Expect.Memory) { $p.Add("memory_gib is not $($Expect.Memory)") }
   if (-not $Doc.ContainsKey('sized_for')) { $p.Add('The lease has no sized_for'); return , $p }
   $sf = $Doc['sized_for']
   if ($sf -isnot [hashtable]) { $p.Add('sized_for is not an object'); return , $p }
@@ -203,6 +210,7 @@ function Get-PlReadyProblems {
     else {
       if ($rec['state'] -cne 'ready') { $p.Add('The stored lease is not ready') }
       if ($rec['size'] -cne $Size) { $p.Add('The stored lease''s size is not the size picked') }
+      foreach ($x in (Get-PspMemoryProblems -Doc $rec -Agents $Expect.Agents)) { $p.Add("The record: $x") }
     }
   } else { $p.Add('The ready lease has no host alias of the project''s form') }
   return , $p
@@ -264,6 +272,38 @@ foreach ($edge in @(
   }
 }
 
+# ---- The memory a plan asks, against a held host ----------------------------------------------------------------
+# c9g.xlarge has 4 vCPUs and 8 GiB: it meets the vCPUs of s and of m, and a plan's lease only when the plan asks for no
+# more than 8 GiB.
+Use-PlLab -Name 'lease-api.md#plan: With a live ready lease and a record ready at c9g.xlarge, plans judged by their memory' -Body {
+  param($lab)
+  Set-PlHost -Lab $lab -InstanceType 'c9g.xlarge'
+  $standIn = New-PvStandIn -Lab $lab -Name 'tripwire'
+  $results = [ordered]@{}
+  $documents = 0
+  $path = Write-PlPlan -Lab $lab -File 'held-2' -Text (New-PlPlan -Name 'Held plan' -Turns @((New-PlAgentsTurn -Name 'Turn 2' -Agents 2)))
+  $run = Invoke-PlCreate -Lab $lab -PlanPath $path -StandIn $standIn
+  if ($run.Json -is [hashtable]) { $documents++ }
+  $results['lease-api.md#plan: A plan of 2 agents at once asks for 6 GiB, which the held c9g.xlarge has: it is ready (plant mm3-plan-memory-off)'] = Get-PlReadyProblems -Lab $lab -Run $run -Size 's' -Expect @{ Plan = 'Held plan'; Turn = 'Turn 2'; Agents = 2 }
+  foreach ($row in @(@{ Agents = 3; Gib = 16; Plants = 'plants mm1-memory-not-met, mm3-plan-memory-off, mm4-floor-out' },
+      @{ Agents = 4; Gib = 16; Plants = 'plants mm1-memory-not-met, mm3-plan-memory-off, mm4-floor-out' },
+      @{ Agents = 5; Gib = 9; Plants = 'plants mm1-memory-not-met, mm3-plan-memory-off' })) {
+    $path = Write-PlPlan -Lab $lab -File "held-$($row.Agents)" -Text (New-PlPlan -Name 'Held plan' -Turns @((New-PlAgentsTurn -Name "Turn $($row.Agents)" -Agents $row.Agents)))
+    $run = Invoke-PlCreate -Lab $lab -PlanPath $path -StandIn $standIn
+    if ($run.Json -is [hashtable]) { $documents++ }
+    $p = Get-PvUnsatisfiableDocProblems -Run $run -Project $script:PlProject -Codes @('no_capacity')
+    if ($run.Json -is [hashtable]) {
+      $want = "No capacity can be found for project '$($script:PlProject)' at size 'm' with $($row.Gib) GiB of memory: its host is serving other leases with less memory. Release them, or ask for less memory."
+      $got = [string]@(@($run.Json['reasons']) | Where-Object { $_ -is [hashtable] } | ForEach-Object { $_['message'] })[0]
+      if ($got -cne $want) { $p.Add('The no_capacity message is not the memory''s byte for byte') }
+      foreach ($x in (Get-PlSizedForProblems -Doc $run.Json -Expect @{ Plan = 'Held plan'; Turn = "Turn $($row.Agents)"; Agents = $row.Agents })) { $p.Add($x) }
+    }
+    $results["lease-api.md#plan: A plan of $($row.Agents) agents at once asks for $($row.Gib) GiB, more than the held c9g.xlarge's 8: it is no_capacity for the memory ($($row.Plants))"] = $p
+  }
+  $results['lease-api.md#agentspace-lease-create: Plans judged against a held host start nothing'] = Get-PlNoStartProblems -StandIn $standIn -Runs 4 -Documents $documents
+  return $results
+}
+
 # ---- The sizes, and the cases that need no host --------------------------------------------------------------
 # A platform no backend has makes the lease unsatisfiable with unsupported_platform alone, and it keeps the size
 # the plan picked and its sized_for (lease-api.md, "agentspace lease create"). No host and no CA is read for it, so
@@ -283,6 +323,21 @@ Use-PlLab -Name 'lease-api.md#plan: With a platform no backend has, the size a p
   }
   $script:PlN = 0
   $script:PlDocs = 0
+
+  # --memory beside a plan: the lease holds the larger of the two (D217 M4). The platform stays unmet.
+  foreach ($row in @(
+      @{ Agents = 2; Size = 's'; Asked = '4'; Memory = 6; Say = 'smaller than the plan''s 6, so the lease holds 6' },
+      @{ Agents = 2; Size = 's'; Asked = '16'; Memory = 16; Say = 'larger than the plan''s 6, so the lease holds 16' },
+      @{ Agents = 3; Size = 'm'; Asked = '12'; Memory = 16; Say = 'smaller than the plan''s 16, so the lease holds 16' },
+      @{ Agents = 3; Size = 'm'; Asked = '32'; Memory = 32; Say = 'larger than the plan''s 16, so the lease holds 32' },
+      @{ Agents = 29; Size = 'xl'; Asked = '128'; Memory = 128; Say = 'larger than the plan''s 33, so the lease holds 128' })) {
+    $script:PlN++
+    $path = Write-PlPlan -Lab $lab -File "asked-$($script:PlN)" -Text (New-PlPlan -Name 'Asked plan' -Turns @((New-PlAgentsTurn -Name "Turn $($row.Agents)" -Agents $row.Agents)))
+    $run = Invoke-PlCreate -Lab $lab -PlanPath $path -StandIn $standIn -Extra @('--platform', 'windows/arm64', '--memory', $row.Asked)
+    if ($run.Json -is [hashtable]) { $script:PlDocs++ }
+    $tag = if ($row.Memory -gt [int]$row.Asked) { '(plant mm3-plan-memory-off)' } else { '(no plant: with the plan''s figure left off, --memory''s is the one the lease holds anyway)' }
+    $results["lease-api.md#plan: A plan of $($row.Agents) agents at once with --memory $($row.Asked), $($row.Say) $tag"] = Get-PlPlatformProblems -Run $run -Size $row.Size -Expect @{ Plan = 'Asked plan'; Turn = "Turn $($row.Agents)"; Agents = $row.Agents; Memory = $row.Memory }
+  }
 
   # The edges again (D131), each of the four sizes' two ends and the counts D73 sized otherwise, with the four sizes seen to differ.
   foreach ($row in @(@('s', 2), @('m', 3), @('m', 4), @('m', 9), @('m', 12), @('l', 13), @('l', 28), @('xl', 29), @('xl', 32))) {

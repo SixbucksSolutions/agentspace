@@ -254,6 +254,7 @@ function Test-TtTime([string]$Text) { return ($Text -cmatch '\A\d{4}-\d{2}-\d{2}
 function Get-TtSizedForProblems {
   param([Parameter(Mandatory)]$Doc, [AllowEmptyString()][string]$PlanName, [Parameter(Mandatory)][string]$Turn, [Parameter(Mandatory)][int]$Agents)
   $p = [System.Collections.Generic.List[string]]::new()
+  foreach ($x in (Get-PspMemoryProblems -Doc $Doc -Agents $Agents)) { $p.Add($x) }
   if (-not $Doc.ContainsKey('sized_for')) { $p.Add('The lease has no sized_for'); return , $p }
   $sf = $Doc['sized_for']
   if ($sf -isnot [hashtable]) { $p.Add('sized_for is not an object'); return , $p }

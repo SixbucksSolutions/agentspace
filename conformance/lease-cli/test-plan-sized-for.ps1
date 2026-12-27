@@ -149,8 +149,10 @@ function Get-PlSizedForProblems {
   $p = [System.Collections.Generic.List[string]]::new()
   if ($null -eq $Expect) {
     if ($Doc.ContainsKey('sized_for')) { $p.Add('A lease made without --plan has a sized_for') }
+    if ($Doc.ContainsKey('memory_gib')) { $p.Add('A lease made with neither --plan nor --memory has a memory_gib') }
     return , $p
   }
+  foreach ($x in (Get-PspMemoryProblems -Doc $Doc -Agents $Expect.Agents)) { $p.Add($x) }
   if (-not $Doc.ContainsKey('sized_for')) { $p.Add('The lease has no sized_for'); return , $p }
   $sf = $Doc['sized_for']
   if ($sf -isnot [hashtable]) { $p.Add('sized_for is not an object'); return , $p }
@@ -214,6 +216,7 @@ function Get-PlReadyProblems {
   if ($doc['ssh'] -is [hashtable] -and [string]$doc['ssh']['host_alias'] -cmatch "\Aagentspace-$([regex]::Escape($script:PlProject))-[0-9a-f]{8}\z") {
     $rec = Get-CcRecord $Lab ([string]$doc['id'])
     if ($null -eq $rec -or $rec['state'] -cne 'ready' -or $rec['size'] -cne $Size) { $p.Add('The lease is not in the lease state file as a ready lease of the size') }
+    if ($null -ne $rec -and $null -ne $Expect) { foreach ($x in (Get-PspMemoryProblems -Doc $rec -Agents $Expect.Agents)) { $p.Add("The record: $x") } }
   } else { $p.Add('The ready lease has no host alias of the project''s form') }
   return , $p
 }

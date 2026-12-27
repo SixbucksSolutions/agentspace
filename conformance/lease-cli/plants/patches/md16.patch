@@ -1,11 +1,10 @@
 diff --git a/crates/agentspace-cli/src/commands/create.rs b/crates/agentspace-cli/src/commands/create.rs
-index 806c6273..d4e8b584 100644
 --- a/crates/agentspace-cli/src/commands/create.rs
 +++ b/crates/agentspace-cli/src/commands/create.rs
-@@ -407,7 +407,7 @@ fn record_of(
+@@ -414,7 +414,7 @@
          class: req.class.clone(),
-         // The same for the memory and the disks asked, a plan's lease and a resident one included
-         // (docs/state.md, What a lease's memory and disks add; D217).
+         // The same for the memory and the disks asked, a plan's lease, with the memory the plan asks for,
+         // and a resident one included (docs/state.md, What a lease's memory and disks add; D217 M4).
 -        memory_gib: req.memory_gib,
 +        memory_gib: req.memory_gib.filter(|_| !req.resident),
          disks: req.disks.clone(),

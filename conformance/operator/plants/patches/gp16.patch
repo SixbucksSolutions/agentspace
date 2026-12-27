@@ -1,10 +1,9 @@
 diff --git a/crates/agentspace-driver-ec2/src/pending.rs b/crates/agentspace-driver-ec2/src/pending.rs
-index d72cd35..c905f07 100644
 --- a/crates/agentspace-driver-ec2/src/pending.rs
 +++ b/crates/agentspace-driver-ec2/src/pending.rs
-@@ -389,7 +389,7 @@ pub fn refuse_gpu_unoffered(
-         r.gpu.as_deref() == Some(gpu) && lease_type_on(platform, &r.size, Some(gpu), None).is_some()
-     };
+@@ -410,7 +410,7 @@
+     let of_model =
+         |r: &Record| r.gpu.as_deref() == Some(gpu) && lease_type_on(platform, r.into()).is_some();
      refuse_each(ctx, key, &of_model, &|r| match host_zone {
 -        None => no_capacity_gpu_no_zone(&r.project, &r.size, gpu, asked),
 +        None => no_capacity_gpu_no_zone(&r.project, &r.size, gpu, &r.size),

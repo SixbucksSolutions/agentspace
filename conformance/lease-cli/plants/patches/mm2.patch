@@ -1,0 +1,13 @@
+diff --git a/crates/agentspace-driver-ec2/src/reasons.rs b/crates/agentspace-driver-ec2/src/reasons.rs
+index c8c31a55..795b9f71 100644
+--- a/crates/agentspace-driver-ec2/src/reasons.rs
++++ b/crates/agentspace-driver-ec2/src/reasons.rs
+@@ -137,7 +137,7 @@
+         .into_iter()
+         .filter_map(|s| most_at(s).map(|most| (s, most)))
+         .collect();
+-    let enough = sizes.iter().find(|(_, most)| *most >= gib);
++    let enough = sizes.iter().rfind(|(_, most)| *most >= gib);
+     let max = sizes.iter().map(|(_, most)| *most).max()?;
+     let (largest, _) = sizes.iter().find(|(_, most)| *most == max)?;
+     let with = gpu.map_or(String::new(), |gpu| format!(" with GPU '{}'", quote(gpu)));

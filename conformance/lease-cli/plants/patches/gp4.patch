@@ -1,13 +1,12 @@
 diff --git a/crates/agentspace-driver-ec2/src/host.rs b/crates/agentspace-driver-ec2/src/host.rs
-index be3605c..0a22e30 100644
 --- a/crates/agentspace-driver-ec2/src/host.rs
 +++ b/crates/agentspace-driver-ec2/src/host.rs
-@@ -268,7 +268,7 @@ fn on_ready(
+@@ -268,7 +268,7 @@
      // Row 7, from v1.15: a GPU lease that rows 3 and 4 would place on a held host, while no full run
      // of it is recorded (D206 N3).
-     let meets = meets_lease_on(platform, have, size, gpu, class);
--    if held && gpu.is_some() && !full_run && meets {
-+    if false && held && gpu.is_some() && !full_run && meets {
+     let meets = meets_lease_on(platform, have, asks);
+-    if held && asks.gpu.is_some() && !full_run && meets {
++    if false && held && asks.gpu.is_some() && !full_run && meets {
          return OnReady::Pending;
      }
      // Row 3: exactly. Placed at once while another live `ready` lease holds the host, and

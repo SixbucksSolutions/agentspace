@@ -35,10 +35,12 @@
 #   X1   A type from another column: a linux/amd64 record ready at c9g.large, the type xs has on linux/arm64, meets no size on
 #        linux/amd64, so create --platform linux/amd64 --size xs answers pending with a live ready lease, and starts the
 #        stand-in once with five arguments.
-#   X2   A c8a.large host with a live xs lease does not meet s: create --size s answers D66's no_capacity and starts nothing,
-#        while create --size xs answers ready, the host's exact type.
-#   X3   An xs lease is placed at once on an s host that another lease holds (D66, row 4), and starts nothing; with no live
-#        lease, the same create answers pending, the host to be made smaller, and starts the stand-in once.
+#   X2   A c8a.large host with a live xs lease meets s too, since xs and s are one type on Linux from v1.16 (D217 M1):
+#        create --size xs and --size s answer ready, and create --size m, which asks for more vCPUs than the host has,
+#        answers D66's no_capacity and starts nothing.
+#   X3   An xs lease is placed at once on a larger host, an m8a.large with its 8 GiB, that another lease holds (D66, row
+#        4), and starts nothing; with no live lease, the same create answers pending, the host to be made smaller, and
+#        starts the stand-in once.
 #   X4   xs is not supported on windows/amd64: create --platform windows/amd64 --size xs answers unsatisfiable with exactly
 #        one reason, unsupported_size, its message byte for byte, with a ready windows/amd64 record and with no registry at
 #        all, writes nothing but its own record and starts nothing.
@@ -89,7 +91,9 @@ function Get-HsSmallerProblems {
 function Get-HsPendingProblems {
   param(
     [Parameter(Mandatory)]$Lab, [Parameter(Mandatory)]$Run, [Parameter(Mandatory)]$StandIn, [Parameter(Mandatory)]$Before, [Parameter(Mandatory)][string]$Platform,
-    [Parameter(Mandatory)][string[]]$HostsBefore, [Parameter(Mandatory)][int]$Target, [Parameter(Mandatory)][string]$TargetSize, [Parameter(Mandatory)][DateTime]$Start, [Parameter(Mandatory)][DateTime]$End, [string]$Size = 'm'
+    [Parameter(Mandatory)][string[]]$HostsBefore, [Parameter(Mandatory)][int]$Target, [string]$TargetSize = '', [Parameter(Mandatory)][DateTime]$Start, [Parameter(Mandatory)][DateTime]$End, [string]$Size = 'm',
+    # The recorded type of the target host, when it is not a size's own.
+    [string]$TargetType = ''
   )
   $p = Get-LpPendingProblems -Lab $Lab -Run $Run -Project $script:HsProject -Platform $Platform -Size $Size
   foreach ($x in (Get-LpChangeProblems -Before $Before -After (Get-LpSnapshot $Lab) -NewRecords 1 -NewFiles 0 -RegistryChanges)) { $p.Add($x) }
@@ -99,7 +103,8 @@ function Get-HsPendingProblems {
   $time = [string]$rec['last_attempt_at']
   if (-not (Test-PvTimeBetween -Time $time -Before $Start -After $End)) { $p.Add('last_attempt_at is not within the command''s run') }
   $after = @($HostsBefore)
-  $after[$Target] = New-HsHost -Platform $Platform -Size $TargetSize -LastAttemptAt $time
+  if ($TargetType) { $after[$Target] = New-LpHostRecord -Project $script:HsProject -Platform $Platform -InstanceType $TargetType -LastAttemptAt $time }
+  else { $after[$Target] = New-HsHost -Platform $Platform -Size $TargetSize -LastAttemptAt $time }
   foreach ($x in (Get-PvHostsTextProblems -Lab $Lab -Expected (New-LpHostsText -Records $after))) { $p.Add($x) }
   foreach ($x in (Get-LpStartedOnceProblems -StandIn $StandIn -Project $script:HsProject -Platform $Platform)) { $p.Add($x) }
   return , $p
@@ -300,29 +305,33 @@ Use-PvLab -Name "X1 (driver.md#sizes-and-instance-types, pin P28, D131): With th
 }
 
 # ---- X2 -----------------------------------------------------------------------------------------------------
-Use-PvLab -Name "X2 ($where, D131): With a live ready lease on linux/amd64 at xs and its record ready at the xs type, c8a.large," -Body {
+Use-PvLab -Name "X2 ($where, D131, D217 M1): With a live ready lease on linux/amd64 at xs and its record ready at the xs type, c8a.large," -Body {
   param($lab)
   [void](Set-LpHosts -Lab $lab -Records @((New-HsHost $script:HsAmd 'xs')))
   Set-LpLeases -Lab $lab -Records @((New-HsLive $script:HsAmd 'xs'))
   $standIn = New-PvStandIn -Lab $lab -Name 'tripwire'
   $results = [ordered]@{}
+  foreach ($row in @(
+      @{ Size = 'xs'; Say = 'on the host''s exact type, and leaves the registry as it was (plant p12-xs-unsupported)' },
+      @{ Size = 's'; Say = 'since s is the same type on Linux, and leaves the registry as it was (no plant: no plant changes s''s own type)' })) {
+    $before = Get-LpSnapshot $lab
+    $run = Invoke-LpCreate -Lab $lab -Project $script:HsProject -Extra @('--platform', $script:HsAmd, '--size', $row.Size) -StandIn $standIn
+    $p = Get-LpReadyProblems -Lab $lab -Run $run -Project $script:HsProject -Platform $script:HsAmd -Size $row.Size
+    foreach ($x in (Get-LpChangeProblems -Before $before -After (Get-LpSnapshot $lab) -NewRecords 1 -NewFiles 1)) { $p.Add($x) }
+    $results["create --platform linux/amd64 --size $($row.Size) answers ready, $($row.Say)"] = $p
+  }
   $before = Get-LpSnapshot $lab
-  $run = Invoke-LpCreate -Lab $lab -Project $script:HsProject -Extra @('--platform', $script:HsAmd, '--size', 'xs') -StandIn $standIn
-  $p = Get-LpReadyProblems -Lab $lab -Run $run -Project $script:HsProject -Platform $script:HsAmd -Size 'xs'
-  foreach ($x in (Get-LpChangeProblems -Before $before -After (Get-LpSnapshot $lab) -NewRecords 1 -NewFiles 1)) { $p.Add($x) }
-  $results['create --platform linux/amd64 --size xs answers ready, on the host''s exact type, and leaves the registry as it was (plants p7-arm-on-amd64, p11-xs-after-s, p12-xs-unsupported)'] = $p
-  $before = Get-LpSnapshot $lab
-  $run = Invoke-LpCreate -Lab $lab -Project $script:HsProject -Extra @('--platform', $script:HsAmd, '--size', 's') -StandIn $standIn
-  $refused = Get-HsSmallerProblems -Lab $lab -Run $run -Before $before -Platform $script:HsAmd -Size 's'
+  $run = Invoke-LpCreate -Lab $lab -Project $script:HsProject -Extra @('--platform', $script:HsAmd, '--size', 'm') -StandIn $standIn
+  $refused = Get-HsSmallerProblems -Lab $lab -Run $run -Before $before -Platform $script:HsAmd -Size 'm'
   foreach ($x in (Get-PvNoStartProblems -StandIn $standIn)) { $refused.Add($x) }
-  $results['create --platform linux/amd64 --size s answers unsatisfiable with D66''s message, the host at xs not meeting s, changes nothing else, and neither create starts the stand-in (plants cs1-memory-not-judged, p7-arm-on-amd64, p11-xs-after-s)'] = $refused
+  $results['create --platform linux/amd64 --size m answers unsatisfiable with D66''s message, the host having fewer vCPUs than m, changes nothing else, and none of the three creates starts the stand-in (no plant: no plant lets 2 vCPUs meet 4)'] = $refused
   return $results
 }
 
 # ---- X3 -----------------------------------------------------------------------------------------------------
-Use-PvLab -Name "X3 ($where, D66, D131): With a live ready lease on linux/amd64 and its record ready at the s type, m8a.large," -Body {
+Use-PvLab -Name "X3 ($where, D66, D131): With a live ready lease on linux/amd64 and its record ready at m8a.large, which has more memory than xs asks," -Body {
   param($lab)
-  [void](Set-LpHosts -Lab $lab -Records @((New-HsHost $script:HsAmd 's')))
+  [void](Set-LpHosts -Lab $lab -Records @((New-LpHostRecord -Project $script:HsProject -Platform $script:HsAmd -InstanceType 'm8a.large')))
   Set-LpLeases -Lab $lab -Records @((New-HsLive $script:HsAmd 's'))
   $standIn = New-PvStandIn -Lab $lab -Name 'tripwire'
   $before = Get-LpSnapshot $lab
@@ -332,17 +341,17 @@ Use-PvLab -Name "X3 ($where, D66, D131): With a live ready lease on linux/amd64 
   foreach ($x in (Get-PvNoStartProblems -StandIn $standIn)) { $p.Add($x) }
   return , @{ 'create --platform linux/amd64 --size xs answers ready, placed at once on the larger host, leaves the registry as it was and starts nothing (plant p12-xs-unsupported)' = $p }
 }
-Use-PvLab -Name "X3 ($where, D66, D131): With no live lease and the linux/amd64 record ready at the s type, m8a.large," -Body {
+Use-PvLab -Name "X3 ($where, D66, D131): With no live lease and the linux/amd64 record ready at m8a.large, which has more memory than xs asks," -Body {
   param($lab)
-  $records = @((New-HsHost $script:HsAmd 's'))
+  $records = @((New-LpHostRecord -Project $script:HsProject -Platform $script:HsAmd -InstanceType 'm8a.large'))
   [void](Set-LpHosts -Lab $lab -Records $records)
   $standIn = New-PvStandIn -Lab $lab -Name 'run'
   $before = Get-LpSnapshot $lab
   $start = Get-CcNowSecond
   $run = Invoke-LpCreate -Lab $lab -Project $script:HsProject -Extra @('--platform', $script:HsAmd, '--size', 'xs') -StandIn $standIn
   $end = Get-CcNowSecond
-  $p = Get-HsPendingProblems -Lab $lab -Run $run -StandIn $standIn -Before $before -Platform $script:HsAmd -HostsBefore $records -Target 0 -TargetSize 's' -Start $start -End $end -Size 'xs'
-  return , @{ 'create --platform linux/amd64 --size xs answers pending, the host to be made smaller, and starts the stand-in once with five arguments, writing last_attempt_at into the record alone (plants p11-xs-after-s, p12-xs-unsupported)' = $p }
+  $p = Get-HsPendingProblems -Lab $lab -Run $run -StandIn $standIn -Before $before -Platform $script:HsAmd -HostsBefore $records -Target 0 -TargetType 'm8a.large' -Start $start -End $end -Size 'xs'
+  return , @{ 'create --platform linux/amd64 --size xs answers pending, the host to be made smaller, and starts the stand-in once with five arguments, writing last_attempt_at into the record alone (plant p12-xs-unsupported)' = $p }
 }
 
 # ---- X4 -----------------------------------------------------------------------------------------------------
