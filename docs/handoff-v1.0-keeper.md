@@ -253,6 +253,17 @@ handed a missing file exits at once and looks armed:
 pwsh -NoProfile -Command '$p = Join-Path $env:USERPROFILE ".agentspace\idle.log"; if (-not (Test-Path -LiteralPath $p)) { New-Item -ItemType File -Path $p | Out-Null }; Get-Content -LiteralPath $p -Wait -Tail 0 | Where-Object { $_ -match " (alive acted|idle failed|sign-in ends|sign-in ended) " }'
 ```
 
+**The follower starts at the file's end, so it never shows a line written before it was armed, or in
+the gap before a re-arm, and the sign-in's line comes once a day. So when your session starts, and at
+every re-arm of the follower, you MUST read the lines of the last 24 hours in `idle.log` that match
+`sign-in ends|sign-in ended|idle failed step=sign-in`, and MUST act on the newest that you have not
+told Terry yet**, as the bullets below say. This command only reads; `Get-Content` shares the file
+for reading and writing, and each line starts with its UTC time:
+
+```
+pwsh -NoProfile -Command '$p = Join-Path $env:USERPROFILE ".agentspace\idle.log"; $since = [DateTime]::UtcNow.AddHours(-24).ToString("yyyy-MM-ddTHH:mm:ssZ", [cultureinfo]::InvariantCulture); if (Test-Path -LiteralPath $p) { Get-Content -LiteralPath $p | Where-Object { $_ -match " (sign-in ends|sign-in ended|idle failed step=sign-in) " -and $_.Substring(0, 20) -ge $since } }'
+```
+
 - **On `sign-in ends`**, tell Terry the date the line gives, once a day, and ask him to run `aws login
   --remote` before it. Say to paste the link it prints into a fresh Incognito window, with every other
   Incognito window closed first (AGENTS.md).

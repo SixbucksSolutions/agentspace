@@ -26,12 +26,14 @@
 #   S5   The region asked is the source profile's, agentspace-stacks' first and else agentspace-run-command's, never the default's nor the
 #        region of agentspace's own regions file.
 #   S6   No region: `The AWS settings name no region.`, and no list-sessions.
-#   S7   list-sessions prints nothing: `aws signin list-sessions listed no sign-in.`, and nothing is said to have ended.
+#   S7   list-sessions prints nothing: `aws signin list-sessions listed no active sign-in.`, and nothing is said to have ended.
 #   S8   list-sessions fails with an expired sign-in: the reason that says so and names aws login --remote.
 #   S9   A keeper started again within the day makes no call.
 #   S10  list-sessions hangs: it is ended after 60 seconds with its tree and one line, while the passes and the proof check go on.
 #   S11  The exact argument vectors of the calls, with no --profile at list-sessions.
 #   S12  An answer and an error full of made-up IDs: no line of idle.log holds any of them.
+#   S13  A newer entry of another status (REVOKED, made up) that ends later, beside an older ACTIVE one that ends in 3 days: that one's exact line.
+#   S14  Entries of which none is ACTIVE: `aws signin list-sessions listed no active sign-in.`, and nothing is said to have ended.
 #
 # Timing: every wait is on what a case checks for, with a deadline, never a fixed sleep. A read's line is written before its record, so a case
 # waits for the record and then reads the log.
@@ -111,9 +113,9 @@ function Set-StandFile([string]$Name, [string]$Content) {
   [IO.File]::WriteAllText((Assert-ConformancePath -ConformanceHome $runHome -Path (Join-Path $script:stand.Dir $Name)), $Content, [Text.UTF8Encoding]::new($false))
 }
 
-# One entry of the answer, its times in whole Unix seconds.
-function Get-Entry([DateTime]$Issued, [DateTime]$Expires, [string]$More = '') {
-  '{"status":"ACTIVE","issuedAt":' + (Get-EpochSeconds $Issued) + ',"expiresAt":' + (Get-EpochSeconds $Expires) + $More + '}'
+# One entry of the answer, its times in whole Unix seconds. Only an entry whose status is ACTIVE counts (keeper.md, The answer).
+function Get-Entry([DateTime]$Issued, [DateTime]$Expires, [string]$More = '', [string]$Status = 'ACTIVE') {
+  '{"status":"' + $Status + '","issuedAt":' + (Get-EpochSeconds $Issued) + ',"expiresAt":' + (Get-EpochSeconds $Expires) + $More + '}'
 }
 function Set-Sessions([string[]]$Entries) { Set-StandFile 'list.json' ('{"items":[' + ($Entries -join ',') + ']}' + "`r`n") }
 # One sign-in, issued 80 days ago, that ends at -End.
@@ -183,12 +185,14 @@ function Start-SignInKeeper([int]$Passes = 600, [string]$Tag = 'watch') {
   Start-Watch @('-IntervalSeconds', '1', '-MaxPasses', "$Passes", '-IdleIntervalSeconds', '2') $stub -Tag $Tag
 }
 
-# Runs a keeper until it has made its read (its record is there), takes what it left, and stops it.
+# Runs a keeper until it has made its read (its record is there), takes what it left, stops it and waits for it to be gone. Stop-Watch does not
+# wait, and a keeper started while the first still holds the keeper lock makes no pass and no call, so a case would pass for the wrong reason.
 function Invoke-OneRead {
   $p = Start-SignInKeeper
   $made = Wait-Until { Test-ReadRecord } 90 $p
   $result = [pscustomobject]@{ Made = $made; Lines = @(Read-SignInLog); Calls = (Get-CallJoin) }
   Stop-Watch $p
+  if (-not $p.WaitForExit(30000)) { throw 'The keeper that made the first read was still running 30 seconds after it was stopped.' }
   $result
 }
 
@@ -264,7 +268,7 @@ if (Test-Selected 'S6') { Invoke-SignInCase 'S6' {
 
 if (Test-Selected 'S7') { Invoke-SignInCase 'S7' {
   Set-StandFile 'list.json' ''
-  Add-ReadCheck (Invoke-OneRead) @('idle failed step=sign-in reason=aws signin list-sessions listed no sign-in.') $usualCalls 'A region with no sign-in is a failed read, never one that has ended' -NoPlant 'the crate''s tests show it'
+  Add-ReadCheck (Invoke-OneRead) @('idle failed step=sign-in reason=aws signin list-sessions listed no active sign-in.') $usualCalls 'A region with no sign-in is a failed read, never one that has ended' -NoPlant 'the crate''s tests show it'
 } }
 
 if (Test-Selected 'S8') { Invoke-SignInCase 'S8' {
@@ -277,10 +281,17 @@ if (Test-Selected 'S8') { Invoke-SignInCase 'S8' {
 if (Test-Selected 'S9') { Invoke-SignInCase 'S9' {
   $first = Invoke-OneRead
   $lines = @($first.Lines)
+  # A keeper writes its guard's line at its first iteration, which it reaches only with the keeper lock. A pass with no host and no lease
+  # writes nothing, so that line is what board-holder.log shows of the second keeper.
+  $guardBefore = @((Read-LogLines -IncludeGuard) | Where-Object { Test-GuardLine $_ }).Count
   $p = Start-SignInKeeper 5 -Tag 'again'
   $code = Wait-Watch $p 120
   $again = Get-CallJoin
-  Add-SignInCheck ($first.Made -and $lines.Count -eq 1 -and $code -eq 0 -and $again -ceq $usualCalls -and (@(Read-SignInLog) -join '|') -ceq ($lines -join '|')) 'A keeper started again within the day makes no call and writes no line' -Plants 'si2-restart-reads-again' -Why "Exit: $code. Calls: $again. $(Get-LogReason)"
+  $log = @((Read-LogLines -IncludeGuard))
+  $guardMore = @($log | Where-Object { Test-GuardLine $_ }).Count - $guardBefore
+  $other = @($log | Where-Object { $_ -cmatch ' another keeper is running ' }).Count
+  Add-SignInCheck ($code -eq 0 -and $other -eq 0 -and $guardMore -eq 1) 'The keeper started again holds the keeper lock and runs its loop' -NoPlant 'it is the ground of the next check' -Why "Exit: $code. Another-keeper lines: $other. Guard lines it added: $guardMore."
+  Add-SignInCheck ($first.Made -and $lines.Count -eq 1 -and $code -eq 0 -and $other -eq 0 -and $guardMore -eq 1 -and $again -ceq $usualCalls -and (@(Read-SignInLog) -join '|') -ceq ($lines -join '|')) 'A keeper started again within the day makes no call and writes no line' -Plants 'si2-restart-reads-again' -Why "Exit: $code. Calls: $again. $(Get-LogReason)"
 } }
 
 if (Test-Selected 'S10') { Invoke-SignInCase 'S10' {
@@ -334,6 +345,19 @@ if (Test-Selected 'S12') { Invoke-SignInCase 'S12' {
   $text = @(Read-SignInLog) -join '|'
   $found = @('123456789012', 'planted', 'arn:', 'us-west-2', $script:temp | Where-Object { $text.Contains($_) })
   Add-SignInCheck ($first.Made -and $second.Made -and @(Read-SignInLog).Count -eq 2 -and $found.Count -eq 0) 'No line holds an ARN, account, session, region, profile or path' -NoPlant 'the crate''s tests show it' -Why "Lines: $(@(Read-SignInLog).Count). Markers found: $($found.Count)."
+} }
+
+if (Test-Selected 'S13') { Invoke-SignInCase 'S13' {
+  $base = Get-WholeNow
+  $end = $base.AddDays(3)
+  Set-Sessions @((Get-Entry $base.AddDays(-60) $end), (Get-Entry $base.AddDays(-1) $base.AddDays(70) -Status 'REVOKED'))
+  Add-ReadCheck (Invoke-OneRead) @("sign-in ends at=$(Format-End $end) do=aws login --remote") $usualCalls 'A newer entry of another status is passed over, though it ends later' -NoPlant 'the crate''s tests show it'
+} }
+
+if (Test-Selected 'S14') { Invoke-SignInCase 'S14' {
+  $base = Get-WholeNow
+  Set-Sessions @((Get-Entry $base.AddDays(-60) $base.AddDays(3) -Status 'REVOKED'), (Get-Entry $base.AddDays(-1) $base.AddDays(5) -Status 'EXPIRED'))
+  Add-ReadCheck (Invoke-OneRead) @('idle failed step=sign-in reason=aws signin list-sessions listed no active sign-in.') $usualCalls 'Entries of which none is ACTIVE are a failed read, never one that has ended' -NoPlant 'the crate''s tests show it'
 } }
 } finally {
   try {

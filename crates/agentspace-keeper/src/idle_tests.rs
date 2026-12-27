@@ -256,6 +256,8 @@ struct World {
     /// Where the keeper's checks stand.
     idle: Cell<IdleState>,
     ending: AtomicBool,
+    /// What the keeper asked of the read of the sign-in's end.
+    sign_in_asks: RefCell<Vec<&'static str>>,
 }
 
 /// The keeper's check, run inside `start` on the test's own thread, as the real one's thread runs
@@ -274,10 +276,15 @@ impl IdleChecks for World {
     }
 }
 
-/// The read of the sign-in's end: it starts nothing (`sign_in_tests` has its own).
+/// The read of the sign-in's end: each ask is recorded and nothing is started (`sign_in_tests` has
+/// its own).
 impl crate::SignInChecks for World {
-    fn start(&self, _: &IdleSetup) {}
-    fn end(&self) {}
+    fn start(&self, _: &IdleSetup) {
+        self.sign_in_asks.borrow_mut().push("start");
+    }
+    fn end(&self) {
+        self.sign_in_asks.borrow_mut().push("end");
+    }
 }
 
 impl IdleRunner for World {
@@ -390,6 +397,7 @@ impl World {
             script: Script::new(),
             idle: Cell::new(IdleState::Never),
             ending: AtomicBool::new(false),
+            sign_in_asks: RefCell::new(Vec::new()),
         }
     }
     fn deps(&self) -> Deps<'_> {
@@ -2604,6 +2612,19 @@ fn a_one_pass_run_makes_no_check() {
         (p.state.join("idle.log").exists(), w.script.kinds()),
         (false, Vec::<&str>::new())
     );
+}
+
+/// A one-pass run never asks for the read of the sign-in's end; a keeper does, which shows that
+/// the fake records it.
+// Plant: si-one-pass-reads.
+#[test]
+fn a_one_pass_run_asks_for_no_read_of_the_sign_ins_end() {
+    let p = stale_place();
+    let w = demo_running();
+    keeper(&p, &w, &["-Now", NOW]);
+    assert_eq!(*w.sign_in_asks.borrow(), Vec::<&str>::new());
+    keeper(&p, &w, &["-Watch", "-MaxPasses", "1"]);
+    assert_eq!(*w.sign_in_asks.borrow(), vec!["start", "end"]);
 }
 
 /// P8: a keeper's first iteration makes a check.

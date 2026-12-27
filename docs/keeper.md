@@ -1536,10 +1536,10 @@ it, how, with what environment, and what the keeper logs.
 
 - **The keeper still never talks to AWS or a host itself** (D56;
   [Where it runs](#where-it-runs)). It starts a program, as it starts holders, and that program
-  does the talking. **The guard's start never waits for or reads the guard**; the one place a
-  keeper waits for a program and reads its answer are the idle backstop's check (D130, which
-  changes D56's wording for that check; [The idle backstop](#the-idle-backstop)) and, from #0605,
-  the read of the sign-in's end ([The sign-in's end](#the-sign-ins-end)).
+  does the talking. **The guard's start never waits for or reads the guard**; a keeper
+  waits for a program and reads its answer in two places alone: the idle backstop's check (D130,
+  which changes D56's wording for that check; [The idle backstop](#the-idle-backstop)) and, from
+  #0605, the read of the sign-in's end ([The sign-in's end](#the-sign-ins-end)).
 - **Why the keeper** is D56's: only the laptop knows that a lease ended, the keeper already reads
   the lease state file every 30 seconds, and its task already runs at every logon, so the guard
   needs no scheduled task of its own.
@@ -2885,6 +2885,11 @@ which made it a duty of the keeper session.
 - **A failed read counts as the day's read exactly like a good one**, so there is at most one read
   and one line a day. A read that stops on an error, and a read whose thread Windows cannot start,
   count the same way.
+- **So a failed read, such as one made at wake before the network is up, costs that day's warning.**
+  It leaves its one failed line, and the read is tried again a day later, since a read is made at
+  most once in 24 hours.
+- **A line that cannot be written to `idle.log` is dropped, and the day still counts**, for the same
+  reason.
 - **At the end of a read, the order is the line, then the record, then the process's memory.**
 
 ### The calls
@@ -2924,22 +2929,29 @@ with no window, in the home folder, with the keeper's own environment.
 ### The answer
 
 **The answer of `aws signin list-sessions` MUST be a JSON object whose `items` is an array of
-objects**, each with `issuedAt` and `expiresAt` as JSON integers, whole Unix seconds, both above 0
-and below 253402300800, and `expiresAt` greater than `issuedAt`.
+objects**, each with a `status` that is a string.
 
-- **The newest sign-in is the entry with the greatest `issuedAt`** (D216 P7); of equal ones, the
-  one with the earlier `expiresAt`. Its `expiresAt` is the end, even when an older entry ends later.
-- **Any entry that is not of that form makes the whole answer not of its form**, since the newest
-  can then not be known.
-- **An empty stdout, or an empty `items`, is no sign-in listed.** AWS prints nothing for a region
-  with none. **That is a failed read, and MUST NOT be said to have ended.**
+- **Only an entry whose `status` is exactly `ACTIVE` counts** (D216 P7 as changed, 2026-12-27). In
+  each such entry, `issuedAt` and `expiresAt` MUST be JSON integers, whole Unix seconds, both above
+  0 and below 253402300800, and `expiresAt` MUST be greater than `issuedAt`.
+- **An entry of another status is passed over whole**, whatever its times are, since its shape is
+  not known.
+- **The newest sign-in is the active entry with the greatest `issuedAt`** (D216 P7); of equal ones,
+  the one with the earlier `expiresAt`. Its `expiresAt` is the end, even when an older entry ends
+  later.
+- **An entry with no `status` that is a string, or an active one whose times are not of that form,
+  makes the whole answer not of its form**, since the newest can then not be known.
+- **An empty stdout, an empty `items`, and entries of which none is `ACTIVE` are no active sign-in
+  listed.** AWS prints nothing for a region with none. **That is a failed read, and MUST NOT be said
+  to have ended.**
 - **A `nextToken` at the top level that is not `null` makes the answer not of its form**, since it is
   then not whole. The AWS CLI follows the pages itself, and no token was there with six entries
   (the keeper's measure on the laptop, 2026-12-27).
-- **Other members, `status` included, are not looked at.**
-- **What was measured** on the laptop on 2026-12-27: the key `items`, both times bare numbers; and
-  `configure get source_profile` answers exit 0 for `agentspace-run-command` and exit 255 for a
-  profile that is not there.
+- **Other members are not looked at.**
+- **What was measured** on the laptop on 2026-12-27: the key `items`, both times bare numbers; seven
+  entries, every one `ACTIVE`; and `configure get source_profile` answers exit 0 for
+  `agentspace-run-command` and exit 255 for a profile that is not there. **How AWS lists a sign-in
+  that has ended is not known.**
 
 ### Its lines
 
@@ -2952,15 +2964,16 @@ sign-in ended at=<YYYY-MM-DD> <h:mmam|pm> do=aws login --remote
 idle failed step=sign-in reason=<reason>
 ```
 
-| The newest sign-in's end, at the read | Line |
+| The newest active sign-in's end, at the read | Line |
 |---|---|
 | More than 8 days (691200 seconds) after now | None |
 | 8 days or less after now, and after now | `sign-in ends` |
 | Now or before | `sign-in ended` |
 
-- **The limit is 8 days, though D215 E2 asks for a week's notice.** A read is made once a day, so the
-  first line comes between 8 and 7 days before the end, always at least 7 whole days ahead for a
-  keeper that runs all day. No line names a number of days.
+- **The limit is 8 days, though D215 E2 asks for a week's notice.** A read is made about once a day:
+  the next is due 24 hours after the end of the last, at the next pass. So the first line comes about
+  7 to 8 days before the end, for a keeper that runs all day; one that did not run that day says it
+  at its next read. No line names a number of days.
 - **A line is written with the day's read, never from a stored end**, so it stops at the first read
   after a new sign-in.
 - **The time is the end in the laptop's zone, with the offset of that instant**, since a daylight
@@ -2982,7 +2995,7 @@ idle failed step=sign-in reason=<reason>
 | Row 4 exits other than 0 otherwise | `aws signin list-sessions exited <n>.` |
 | Row 3 exits other than 0 or answers nothing | `The AWS settings name no region.` |
 | Row 3's answer is not of a region's form | `The region in the AWS settings is not of a region's form.` |
-| Row 4 lists none | `aws signin list-sessions listed no sign-in.` |
+| Row 4 lists no active sign-in | `aws signin list-sessions listed no active sign-in.` |
 | Row 4's answer is not of its form | `The answer of aws signin list-sessions is not of its form.` |
 | An error stopped the read, a panic included | `The read of the AWS sign-in's end stopped on an error: <message>` |
 | Windows could not start the read's thread | `The read of the AWS sign-in's end could not be started: Windows error <n>.` |
@@ -3009,12 +3022,14 @@ the record its home starts with, and names the stand-in `aws-sign-in-stub.cmd` w
 | S4 | Several entries | The newest by `issuedAt` is read, though others end later |
 | S5 | Both profiles in turn, with a default region and a regions file that name others | The region asked is the source profile's |
 | S6 | No region | The reason, and no `list-sessions` |
-| S7 | An empty answer | `listed no sign-in`, and nothing said to have ended |
+| S7 | An empty answer | `listed no active sign-in`, and nothing said to have ended |
 | S8 | An expired sign-in | The reason that names `aws login --remote` |
 | S9 | A keeper started again within the day | No call and no line |
 | S10 | A `list-sessions` that hangs | It is ended after 60 seconds with its tree and one line, while passes and checks go on |
 | S11 | The argument vectors | The three calls, in order, no `--profile` at `list-sessions` |
 | S12 | An answer and an error full of made-up IDs | No line holds any of them |
+| S13 | A newer entry of another status, made up, that ends later, beside an older `ACTIVE` one that ends in 3 days | The exact line of the `ACTIVE` one |
+| S14 | Entries of which none is `ACTIVE` | `listed no active sign-in`, and nothing said to have ended |
 
 **What the keeper crate's own tests show, and no case does**: the edges of the limit of 8 days and
 of the day, the daylight saving change and the date in another zone, the minute cut down and the

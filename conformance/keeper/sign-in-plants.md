@@ -28,4 +28,4 @@ the form `(plant <tag>)`.
 
 **What the crate's tests show and no plant here does**: every other rule of the read has a test in
 `crates/agentspace-keeper/src/sign_in_tests.rs` or `watch_tests.rs`, with a fake runner and a fake
-clock, and three with the real runner and a `/bin/sh` stand-in on Linux.
+clock, and four with the real runner and a `/bin/sh` stand-in on Linux.

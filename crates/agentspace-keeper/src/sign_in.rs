@@ -15,9 +15,10 @@
 //! 2. `aws configure get region`, with `--profile` and that source profile when there is one.
 //! 3. `aws signin list-sessions --region <region> --output json`, with no `--profile` (D216 P7).
 //!
-//! **The newest sign-in is the entry with the latest `issuedAt`.** From 8 days before its end, the
-//! day's read writes one line to `idle.log`. The line is written with the read, never from a
-//! stored end, so it stops as soon as a new sign-in is listed.
+//! **Only an entry whose `status` is exactly `ACTIVE` counts** (D216 P7 as changed, 2026-12-27),
+//! and the newest sign-in is the one of those with the latest `issuedAt`. From 8 days before its
+//! end, the day's read writes one line to `idle.log`. The line is written with the read, never from
+//! a stored end, so it stops as soon as a new sign-in is listed.
 //!
 //! **A read that fails is one `idle failed step=sign-in` line, and changes nothing else** (D215
 //! E3). It counts as the day's read. A sign-in that could not be read is never said to have ended.
@@ -48,12 +49,16 @@ pub(crate) const READ_FILE: &str = "sign-in-read.json";
 /// A read is due once the last one is this many seconds old.
 pub(crate) const READ_EVERY_S: i64 = 86_400;
 /// A sign-in that ends within this many seconds, 8 days, gets a line. **8 and not 7**: a read is
-/// made once a day, so the first line then comes at least 7 whole days before the end (D215 E2).
+/// made about once a day, so for a keeper that runs all day the first line comes about 7 to 8 days
+/// before the end, and D215 E2 asks for a week's notice. One that did not run that day says it at
+/// its next read.
 pub(crate) const WARNING_S: i64 = 691_200;
 /// The one limit over all the calls of one read.
 pub(crate) const BOUND: Duration = Duration::from_secs(60);
 /// Every time of the answer MUST be below this, the first second past the year 9999.
 const TIME_MAX: i64 = 253_402_300_800;
+/// The one `status` of an entry that counts (D216 P7 as changed).
+const ACTIVE: &str = "ACTIVE";
 /// The longest region name taken.
 const REGION_MAX: usize = 64;
 
@@ -70,7 +75,7 @@ const NOT_INSTALLED: &str = "The AWS CLI is not installed.";
 const TOO_LONG: &str = "The read of the AWS sign-in's end did not end within 60 seconds.";
 const NO_REGION: &str = "The AWS settings name no region.";
 const BAD_REGION: &str = "The region in the AWS settings is not of a region's form.";
-const NONE_LISTED: &str = "aws signin list-sessions listed no sign-in.";
+const NONE_ACTIVE: &str = "aws signin list-sessions listed no active sign-in.";
 const NOT_OF_FORM: &str = "The answer of aws signin list-sessions is not of its form.";
 
 /// The reason of a read that stopped on a panic.
@@ -148,6 +153,12 @@ impl ThreadSignInChecks {
     #[cfg(test)]
     pub(crate) fn is_reading(&self) -> bool {
         self.running.load(Ordering::SeqCst)
+    }
+
+    /// Marks a read as under way, as [`Self::start_due`] does just before it starts the thread.
+    #[cfg(test)]
+    pub(crate) fn mark_reading(&self) {
+        self.running.store(true, Ordering::SeqCst);
     }
 
     /// Starts a read when one is due. The record is read only while memory holds no time.
@@ -461,14 +472,18 @@ fn is_expired(text: &str) -> bool {
             .any(|other| lower.contains(other))
 }
 
-/// The end of the newest sign-in of `aws signin list-sessions`'s answer, or the reason there is
-/// none. The newest is the greatest `issuedAt`, and of equal ones the earlier `expiresAt`.
+/// The end of the newest active sign-in of `aws signin list-sessions`'s answer, or the reason there
+/// is none. The newest is the greatest `issuedAt`, and of equal ones the earlier `expiresAt`.
 ///
-/// **Any entry that is not of its form makes the whole answer not of its form**, since the newest
-/// can then not be known. So does a `nextToken`, since the answer is then not whole.
+/// **Only an entry whose `status` is exactly `ACTIVE` counts.** An entry of another status is passed
+/// over whole, its times included, since its shape is not known.
+///
+/// **An entry with no `status` that is a string, and an active one whose times are not of their
+/// form, make the whole answer not of its form**, since the newest can then not be known. So does a
+/// `nextToken`, since the answer is then not whole.
 pub(crate) fn newest_end(stdout: &[u8]) -> Result<i64, &'static str> {
     if stdout.iter().all(u8::is_ascii_whitespace) {
-        return Err(NONE_LISTED);
+        return Err(NONE_ACTIVE);
     }
     let value: Value = serde_json::from_slice(stdout).map_err(|_| NOT_OF_FORM)?;
     let object = value.as_object().ok_or(NOT_OF_FORM)?;
@@ -481,6 +496,10 @@ pub(crate) fn newest_end(stdout: &[u8]) -> Result<i64, &'static str> {
         .ok_or(NOT_OF_FORM)?;
     let mut newest: Option<(i64, i64)> = None;
     for item in items {
+        let status = item.get("status").and_then(Value::as_str);
+        if status.ok_or(NOT_OF_FORM)? != ACTIVE {
+            continue;
+        }
         let time = |name: &str| {
             item.get(name)
                 .and_then(Value::as_i64)
@@ -497,7 +516,7 @@ pub(crate) fn newest_end(stdout: &[u8]) -> Result<i64, &'static str> {
             newest = Some((issued, expires));
         }
     }
-    newest.map(|(_, expires)| expires).ok_or(NONE_LISTED)
+    newest.map(|(_, expires)| expires).ok_or(NONE_ACTIVE)
 }
 
 /// The line, without its time, for a sign-in that ends at `end`, judged at `now`, both in Unix

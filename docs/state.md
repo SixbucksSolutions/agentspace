@@ -565,6 +565,7 @@ section, which this table only summarizes. "Never" under Removed means agentspac
 | `<state folder>\board-holder-launch.<hex>.json.<hex>.tmp`, `board-holder-launch.<hex>.result.json.<hex>.tmp` | The launch request's and result's temporary files | The keeper and its launcher | None | At once |
 | `<state folder>\board-holder-launcher-errors.log` | [The task launcher's error log](#the-keepers-logs) | The task's launcher | People | Never |
 | `<state folder>\sign-in-read.json` | [The record of the sign-in's read](#the-record-of-the-sign-ins-read), from #0605 (D215 E1) | A keeper's read of the sign-in's end, which replaces it | A keeper | Never by agentspace |
+| `<state folder>\sign-in-read.json.<hex>.tmp` | Its temporary file | The keeper | None | At once |
 | `<state folder>\idle.log` | [The idle backstop's log](#the-keepers-logs), from #0297 (D130) | A keeper's idle backstop check, and from #0605 its read of the sign-in's end, which append to it, and nobody else | People, and the keeper session's follower ([docs/handoff-v1.0-keeper.md](handoff-v1.0-keeper.md)) | Never |
 | `<state folder>\milestones\` | [The milestones copies](#the-milestones-copies)' folder, from #0297 (D130) | The first writer of a copy, which creates it | A keeper's idle backstop check listed it until #0432; nothing of agentspace's from it (D156 T10) | Never |
 | `<state folder>\milestones\<project>.json` | [A milestones copy](#the-milestones-copies): a verbatim copy of one project's `milestones.json` | agentspace's `scripts\report-milestones.ps1` for `agentspace.json`, at every pass; another project's keeper for its own | A keeper's idle backstop check, read-only, until #0432; nothing of agentspace's from it (D156 T10) | Never by agentspace |
@@ -4253,8 +4254,9 @@ missing. **Access rules, for every keeper file:** inherited; the keeper sets non
   followed by one LF.
 - **Replaced atomically** through `<its name>.<hex>.tmp` in the same folder
   ([Replacing a file](#replacing-a-file)): `board-holder.json.<hex>.tmp`,
-  `board-holder.<host name>.json.<hex>.tmp`, `board-holder-launch.<hex>.json.<hex>.tmp` and
-  `board-holder-launch.<hex>.result.json.<hex>.tmp`, where the two `<hex>` are separate values. A rename that fails because the file is in use is
+  `board-holder.<host name>.json.<hex>.tmp`, `board-holder-launch.<hex>.json.<hex>.tmp`,
+  `board-holder-launch.<hex>.result.json.<hex>.tmp` and, from #0605,
+  `sign-in-read.json.<hex>.tmp`, where the two `<hex>` of a launch file's name are separate values. A rename that fails because the file is in use is
   tried again every 50 milliseconds for up to 5 seconds, then fails with `the file stayed in use:
   Windows error <n>`; "in use" includes a file whose deletion is pending, and any other failure
   fails at once with `the file could not be replaced: Windows error <n>`

@@ -1,8 +1,8 @@
 @echo off
 rem A stand-in for the AWS CLI (a program outside agentspace) used by conformance\keeper\test-unmet-keeper-sign-in.ps1. See docs/conformance.md.
 rem It records each call's time and raw arguments to aws-calls.txt beside itself, and answers from files beside it. It reaches nothing:
-rem   source-<profile>.txt  what `configure get source_profile --profile <profile>` prints; with no file it exits 255, as the AWS CLI does.
-rem   region-<profile>.txt  what `configure get region --profile <profile>` prints; region-default.txt with no --profile. No file: exit 255.
+rem   source-NAME.txt       what `configure get source_profile --profile NAME` prints; with no file it exits 255, as the AWS CLI does.
+rem   region-NAME.txt       what `configure get region --profile NAME` prints; region-default.txt with no --profile. No file: exit 255.
 rem   list.json             what `signin list-sessions` prints to stdout; list.err to stderr; list.exit its exit code, 0 with no file.
 rem It hangs at signin list-sessions until go.txt is beside it when the case put list.hang there, and never without one.
 setlocal DisableDelayedExpansion

@@ -82,12 +82,22 @@ fn err(exit: i32, stderr: &str) -> Answer {
 
 /// One `items` entry.
 fn entry(issued: i64, expires: i64) -> String {
-    format!(r#"{{"status":"ACTIVE","issuedAt":{issued},"expiresAt":{expires}}}"#)
+    entry_of("ACTIVE", issued, expires)
+}
+
+/// One `items` entry of the given status.
+fn entry_of(status: &str, issued: i64, expires: i64) -> String {
+    format!(r#"{{"status":"{status}","issuedAt":{issued},"expiresAt":{expires}}}"#)
+}
+
+/// An answer that holds these entries, as they are written.
+fn answer(entries: &[String]) -> String {
+    format!("{{\"items\":[{}]}}\n", entries.join(","))
 }
 
 fn items(entries: &[(i64, i64)]) -> String {
     let all: Vec<String> = entries.iter().map(|(i, e)| entry(*i, *e)).collect();
-    format!("{{\"items\":[{}]}}\n", all.join(","))
+    answer(&all)
 }
 
 /// An answer with one sign-in that ends `seconds` after [`NOW_TEXT`].
@@ -462,7 +472,7 @@ fn the_newest_sign_in_is_the_one_read() {
     }
 }
 
-const NONE_LISTED: &str = "aws signin list-sessions listed no sign-in.";
+const NONE_ACTIVE: &str = "aws signin list-sessions listed no active sign-in.";
 const NOT_OF_FORM: &str = "The answer of aws signin list-sessions is not of its form.";
 
 // Plants: si-empty-is-ended, si-bad-entry-skipped, si-next-token-taken, si-floats-taken,
@@ -470,7 +480,7 @@ const NOT_OF_FORM: &str = "The answer of aws signin list-sessions is not of its 
 #[test]
 fn an_answer_not_of_its_form_is_a_failed_read() {
     for empty in ["", "\r\n", "  \n", r#"{"items":[]}"#] {
-        assert_eq!(newest_end(empty.as_bytes()), Err(NONE_LISTED), "{empty:?}");
+        assert_eq!(newest_end(empty.as_bytes()), Err(NONE_ACTIVE), "{empty:?}");
     }
     let good = entry(100, 200);
     let bad = [
@@ -488,18 +498,18 @@ fn an_answer_not_of_its_form_is_a_failed_read() {
         "1",
         "null",
         "[100,200]",
-        r#"{"issuedAt":"100","expiresAt":200}"#,
-        r#"{"issuedAt":100,"expiresAt":"200"}"#,
-        r#"{"issuedAt":100.0,"expiresAt":200}"#,
-        r#"{"issuedAt":100,"expiresAt":2e2}"#,
-        r#"{"issuedAt":100}"#,
-        r#"{"expiresAt":200}"#,
-        r#"{"issuedAt":0,"expiresAt":200}"#,
-        r#"{"issuedAt":-5,"expiresAt":200}"#,
-        r#"{"issuedAt":200,"expiresAt":200}"#,
-        r#"{"issuedAt":300,"expiresAt":200}"#,
-        r#"{"issuedAt":100,"expiresAt":253402300800}"#,
-        r#"{"issuedAt":100,"expiresAt":99999999999999999999}"#,
+        r#"{"status":"ACTIVE","issuedAt":"100","expiresAt":200}"#,
+        r#"{"status":"ACTIVE","issuedAt":100,"expiresAt":"200"}"#,
+        r#"{"status":"ACTIVE","issuedAt":100.0,"expiresAt":200}"#,
+        r#"{"status":"ACTIVE","issuedAt":100,"expiresAt":2e2}"#,
+        r#"{"status":"ACTIVE","issuedAt":100}"#,
+        r#"{"status":"ACTIVE","expiresAt":200}"#,
+        r#"{"status":"ACTIVE","issuedAt":0,"expiresAt":200}"#,
+        r#"{"status":"ACTIVE","issuedAt":-5,"expiresAt":200}"#,
+        r#"{"status":"ACTIVE","issuedAt":200,"expiresAt":200}"#,
+        r#"{"status":"ACTIVE","issuedAt":300,"expiresAt":200}"#,
+        r#"{"status":"ACTIVE","issuedAt":100,"expiresAt":253402300800}"#,
+        r#"{"status":"ACTIVE","issuedAt":100,"expiresAt":99999999999999999999}"#,
     ];
     // One bad entry beside a good one, on either side of it, spoils the whole answer.
     let spoiled = entries.iter().flat_map(|e| {
@@ -514,15 +524,135 @@ fn an_answer_not_of_its_form_is_a_failed_read() {
     }
     // The last time there is, a null token and other members are all of the form.
     assert_eq!(
-        newest_end(br#"{"items":[{"issuedAt":100,"expiresAt":253402300799}],"nextToken":null}"#),
+        newest_end(
+            br#"{"items":[{"status":"ACTIVE","issuedAt":100,"expiresAt":253402300799}],"nextToken":null}"#
+        ),
         Ok(253_402_300_799)
     );
     assert_eq!(
         lines_after(|w| w.list(out(0, ""))),
-        failed(NONE_LISTED),
+        failed(NONE_ACTIVE),
         "Never one that has ended"
     );
     assert_eq!(lines_after(|w| w.list(out(0, "{}"))), failed(NOT_OF_FORM));
+}
+
+// ---------------------------------------------------------------------------------------------
+// Only an active sign-in counts (D216 P7 as changed).
+
+/// A newer entry of another status is passed over, on either side of an older active one.
+// Plant: si-status-not-looked-at.
+#[test]
+fn a_newer_entry_of_another_status_is_passed_over() {
+    let base = now_s();
+    let active = entry(base - 3000, base + 3 * DAY);
+    let other = entry_of("REVOKED", base - 1000, base + 70 * DAY);
+    for listed in [[active.clone(), other.clone()], [other, active]] {
+        assert_eq!(
+            newest_end(answer(&listed).as_bytes()),
+            Ok(base + 3 * DAY),
+            "{listed:?}"
+        );
+    }
+}
+
+/// Entries of which none is active are a failed read, never a sign-in that has ended.
+// Plant: si-none-active-is-ended.
+#[test]
+fn entries_of_which_none_is_active_are_a_failed_read() {
+    let listed = answer(&[entry_of("REVOKED", 100, 200), entry_of("EXPIRED", 300, 400)]);
+    assert_eq!(newest_end(listed.as_bytes()), Err(NONE_ACTIVE));
+    assert_eq!(
+        lines_after(|w| w.list(out(0, &listed))),
+        failed(NONE_ACTIVE)
+    );
+}
+
+// Plant: si-no-status-passed-over.
+#[test]
+fn an_entry_with_no_status_spoils_the_answer() {
+    let good = entry(100, 200);
+    let bare = r#"{"issuedAt":100,"expiresAt":200}"#.to_string();
+    for listed in [
+        vec![bare.clone()],
+        vec![good.clone(), bare.clone()],
+        vec![bare, good],
+    ] {
+        assert_eq!(
+            newest_end(answer(&listed).as_bytes()),
+            Err(NOT_OF_FORM),
+            "{listed:?}"
+        );
+    }
+}
+
+// Plant: si-odd-status-passed-over.
+#[test]
+fn a_status_that_is_not_a_string_spoils_the_answer() {
+    let good = entry(100, 200);
+    for status in ["1", "null", "true", r#"["ACTIVE"]"#, r#"{"is":"ACTIVE"}"#] {
+        let odd = format!(r#"{{"status":{status},"issuedAt":100,"expiresAt":200}}"#);
+        for listed in [
+            vec![odd.clone()],
+            vec![good.clone(), odd.clone()],
+            vec![odd, good.clone()],
+        ] {
+            assert_eq!(
+                newest_end(answer(&listed).as_bytes()),
+                Err(NOT_OF_FORM),
+                "{listed:?}"
+            );
+        }
+    }
+}
+
+/// An entry of another status is passed over whole, whatever its times are.
+// Plant: si-times-before-status.
+#[test]
+fn the_times_of_another_status_are_not_looked_at() {
+    let good = entry(100, 200);
+    for other in [
+        r#"{"status":"REVOKED"}"#,
+        r#"{"status":"REVOKED","issuedAt":"x","expiresAt":-1}"#,
+        r#"{"status":"REVOKED","issuedAt":900,"expiresAt":5}"#,
+        r#"{"status":""}"#,
+    ] {
+        let other = other.to_string();
+        for listed in [[good.clone(), other.clone()], [other.clone(), good.clone()]] {
+            assert_eq!(
+                newest_end(answer(&listed).as_bytes()),
+                Ok(200),
+                "{listed:?}"
+            );
+        }
+    }
+}
+
+/// The word is `ACTIVE` exactly.
+// Plant: si-status-any-case.
+#[test]
+fn a_status_in_another_case_does_not_count() {
+    for status in ["active", "Active", "ACTIVE ", "INACTIVE"] {
+        let listed = answer(&[entry_of(status, 100, 200)]);
+        assert_eq!(
+            newest_end(listed.as_bytes()),
+            Err(NONE_ACTIVE),
+            "{status:?}"
+        );
+    }
+}
+
+/// A call that failed is a failed read, whatever it wrote on its stdout.
+// Plant: si-exit-unread-with-an-answer.
+#[test]
+fn a_failed_list_with_a_good_answer_is_a_failed_read() {
+    for exit in [1, 254, 255] {
+        assert_eq!(
+            lines_after(|w| w.list(out(exit, &items(&[(now_s(), now_s() + 6 * DAY)])))),
+            failed(&format!("aws signin list-sessions exited {exit}.")),
+            "{exit}"
+        );
+    }
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -822,6 +952,56 @@ fn a_read_is_made_once_a_day_and_its_line_with_it() {
     assert_eq!((w.calls().len(), p.lines().len()), (6, 2));
 }
 
+/// A clock that notes, each time the time is read, whether the line and the record are there yet.
+struct Watching {
+    clock: Arc<FakeClock>,
+    state: PathBuf,
+    seen: Mutex<Vec<(bool, bool)>>,
+}
+
+impl Clock for Watching {
+    fn utc_now_ms(&self) -> i64 {
+        let line =
+            std::fs::read_to_string(self.state.join("idle.log")).is_ok_and(|t| t.ends_with('\n'));
+        let record = self.state.join(READ_FILE).exists();
+        self.seen.lock().unwrap().push((line, record));
+        self.clock.utc_now_ms()
+    }
+    fn monotonic(&self) -> Duration {
+        self.clock.monotonic()
+    }
+    fn sleep(&self, d: Duration) {
+        self.clock.sleep(d);
+    }
+}
+
+/// The read's line is written before its record, so a record that is there has its line. The read
+/// takes the time for the line and then for the record, so each reading sees what was written.
+// Plant: si-record-before-line.
+#[test]
+fn the_line_is_written_before_the_record() {
+    let (p, w) = (Place::new(), world());
+    let watching = Arc::new(Watching {
+        clock: w.clock.clone(),
+        state: p.state.clone(),
+        seen: Mutex::new(Vec::new()),
+    });
+    let mut checks = ThreadSignInChecks::new(w.script.clone(), watching.clone());
+    checks.set_offset(est);
+    w.read(&checks, &p);
+    assert_eq!(p.lines(), vec![SIX_DAYS]);
+    assert_eq!(p.record().as_deref(), Some(RECORD));
+    let seen = watching.seen.lock().unwrap().clone();
+    assert!(
+        !seen.contains(&(false, true)),
+        "A record with no line: {seen:?}"
+    );
+    assert!(
+        seen.contains(&(true, false)),
+        "No reading between the line and the record: {seen:?}"
+    );
+}
+
 /// A new sign-in ends the line: it is never written from a stored end.
 #[test]
 fn a_new_sign_in_ends_the_line() {
@@ -916,7 +1096,7 @@ fn a_failed_read_counts_as_the_days_read() {
     let checks = w.checks();
     w.read(&checks, &p);
     w.read(&checks, &p);
-    assert_eq!((w.calls().len(), p.lines()), (3, failed(NONE_LISTED)));
+    assert_eq!((w.calls().len(), p.lines()), (3, failed(NONE_ACTIVE)));
     assert_eq!(p.record().as_deref(), Some(RECORD));
     // Nor by a keeper started in its place.
     w.once(&p);
@@ -941,9 +1121,12 @@ fn no_line_holds_what_aws_or_the_settings_said() {
         Box::new(|w| {
             w.list(out(
                 0,
-                &format!(r#"{{"items":[{{"issuedAt":1,"expiresAt":2,"sessionArn":"{SAID}"}}]}}"#),
+                &format!(
+                    r#"{{"items":[{{"status":"ACTIVE","issuedAt":1,"expiresAt":2,"sessionArn":"{SAID}"}}]}}"#
+                ),
             ))
         }),
+        Box::new(|w| w.list(out(0, &answer(&[entry_of(SAID, 1, 2)])))),
     ];
     for change in changes {
         let (p, w) = (Place::new(), world());
@@ -1029,6 +1212,66 @@ fn a_thread_that_cannot_be_started_is_one_line_and_counts() {
     );
     assert!(w.calls().is_empty());
     assert_eq!(p.record().as_deref(), Some(RECORD));
+}
+
+/// A thread that did not start leaves no read marked as under way: a day later a read is made.
+// Plant: si-no-thread-stays-running.
+#[test]
+fn a_read_is_made_a_day_after_a_thread_that_cannot_be_started() {
+    let (p, w) = (Place::new(), world());
+    let checks = w.checks();
+    checks.mark_reading();
+    checks.not_started(&p.setup(), &std::io::Error::from_raw_os_error(8));
+    assert!(!checks.is_reading());
+    w.pass_time(DAY);
+    w.read(&checks, &p);
+    assert_eq!((w.calls().len(), p.lines().len()), (3, 2));
+}
+
+/// A clock that panics the first time it is read.
+struct PanicsOnce {
+    clock: Arc<FakeClock>,
+    panicked: AtomicBool,
+}
+
+impl Clock for PanicsOnce {
+    fn utc_now_ms(&self) -> i64 {
+        assert!(
+            self.panicked.swap(true, Ordering::SeqCst),
+            "Boom in the start."
+        );
+        self.clock.utc_now_ms()
+    }
+    fn monotonic(&self) -> Duration {
+        self.clock.monotonic()
+    }
+    fn sleep(&self, d: Duration) {
+        self.clock.sleep(d);
+    }
+}
+
+/// A panic in `start` itself is one line and the day's read, and a day later a read is made.
+// Plant: si-start-panic-stays-running.
+#[test]
+fn a_read_is_made_a_day_after_a_panic_in_start() {
+    let (p, w) = (Place::new(), world());
+    let clock = Arc::new(PanicsOnce {
+        clock: w.clock.clone(),
+        panicked: AtomicBool::new(false),
+    });
+    let mut checks = ThreadSignInChecks::new(w.script.clone(), clock);
+    checks.set_offset(est);
+    w.read(&checks, &p);
+    w.read(&checks, &p);
+    assert_eq!(
+        p.lines(),
+        failed("The read of the AWS sign-in's end stopped on an error: Boom in the start.")
+    );
+    assert!(w.calls().is_empty());
+    assert!(!checks.is_reading());
+    w.pass_time(DAY);
+    w.read(&checks, &p);
+    assert_eq!((w.calls().len(), p.lines().len()), (3, 2));
 }
 
 // ---------------------------------------------------------------------------------------------
