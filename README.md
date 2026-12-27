@@ -1404,51 +1404,52 @@ RFC 2119 keywords; the capitals are load-bearing.
 
 ### The Run Command role
 
-**One IAM role, `agentspace-run-command`, that can send the two Run Command documents to agentspace's own
-hosts and do nothing else, and one profile of the same name in the AWS CLI's settings file on the laptop**
-(D195; #0509). A person makes both once, signed in with `aws login`. agentspace's programs look for the
-profile right before each `ssm send-command` and add `--profile agentspace-run-command` to that call alone;
-every other call is made as the sign-in, the reading of the command's result included
-([docs/operator.md, AWS failures](docs/operator.md#aws-failures)).
+**agentspace works through two IAM roles, each with one profile of the same name in the AWS CLI's settings file on the
+laptop, and `agentspace-operator aws-roles` makes them** (D195, D215 S1, U1; #0509, #0604):
+- **`agentspace-run-command`** can send the two Run Command documents to agentspace's own hosts and do nothing else.
+  agentspace's programs look for its profile right before each `ssm send-command` and add `--profile agentspace-run-command`
+  to that call alone. Every other call is made as the sign-in, the reading of the command's result included, but for a stack's two
+  calls, which go through `agentspace-stacks` ([docs/operator.md, AWS failures](docs/operator.md#aws-failures)).
+- **`agentspace-stacks`** can make, change and delete agentspace's own CloudFormation stacks and what is in them (D215 S3).
+  agentspace's programs begin a session of it for each `cloudformation deploy` and `cloudformation delete-stack` whenever its
+  profile is there (D215 S2). **It is not a small role**: it can make another role with any right, since it makes each host's. It
+  gives nothing to anyone who is not already signed in as that user, and it cannot directly change either of the two roles.
 
-**To make them:**
-1. Copy [`infra/run-command-role-trust.json`](infra/run-command-role-trust.json) and
-   [`infra/run-command-role-policy.json`](infra/run-command-role-policy.json) to a folder outside the
-   repository, and put the account's ID and the IAM user's name in place of `<account-id>` and
-   `<user-name>` in the copies. The filled-in copies MUST NOT be committed.
-2. Make the role, whose sessions last an hour, and give it its one policy. Run both commands from the folder
-   that holds the filled-in copies, since each `file://` name is read from the folder the command runs in:
+The IAM user that `aws login` signs in alone may take either, for an hour at a time.
 
-   ```
-   aws iam create-role --role-name agentspace-run-command --max-session-duration 3600 --assume-role-policy-document file://run-command-role-trust.json
-   aws iam put-role-policy --role-name agentspace-run-command --policy-name agentspace-run-command --policy-document file://run-command-role-policy.json
-   ```
+**To make them, or to mend them:** sign in, then run this at a console and read what it says it will do, each role's rights
+among it. It changes nothing before you type `yes`:
 
-   **A new role can take a short while to work everywhere in AWS.** A command refused within a minute of
-   making the role SHOULD be tried again before anything is changed.
+```
+agentspace-operator aws-roles
+```
 
-3. Check the hosts there are before the role is relied on: **every host's `project` tag MUST match one of
-   the policy's patterns**, since an old host's stack can have been named before the rule, and the role is
-   refused on a host whose tag matches none. For each region a host is in, this prints the tags, and each
-   MUST start with `agentspace-host-`, `agentspace-linux-amd64-host-` or `agentspace-windows-amd64-host-`:
+- **It makes the roles first and then the profiles**, in `%USERPROFILE%\.aws\config`, or in the file `AWS_CONFIG_FILE` names. It
+  keeps a copy of that file beside it, and changes nothing in it but the two profiles.
+- **Run it again at any time**, after a run that failed part way too: what is right already is left as it is.
+- **`-Confirm agentspace-stacks` stands for the typed yes**, so that agentspace's keeper can run it: it prints every change, asks
+  nothing and needs no console. **A session MUST NOT give it without Terry's explicit word for these roles**, as for a retire
+  (D215 U2), and MUST NOT copy the changes it lists, which name the account and the user, to a card, a commit or a message. With neither a console nor `-Confirm` the command fails and changes nothing.
+- **A new role can take a short while to work everywhere in AWS.** A call refused within a minute of making the role SHOULD be tried
+  again before anything is changed.
+- [docs/operator.md, aws-roles](docs/operator.md#aws-roles) gives everything it does.
+
+**To check them,** which changes nothing, needs no console and says what differs:
+
+```
+agentspace-operator aws-roles -Check
+```
+
+It does not take the roles, so it does not show that AWS lets them work. **To check `agentspace-run-command` before it is relied on:**
+1. Check the hosts there are: **every host's `project` tag MUST match one of the policy's patterns**, since an old host's stack can
+   have been named before the rule, and the role is refused on a host whose tag matches none. For each region a host is in, this
+   prints the tags, and each MUST start with `agentspace-host-`, `agentspace-linux-amd64-host-` or `agentspace-windows-amd64-host-`:
 
    ```
    aws ec2 describe-instances --region <region> --filters Name=tag-key,Values=project --query "Reservations[].Instances[].Tags[?Key=='project'].Value[]" --output text
    ```
 
-4. Add the profile to the settings file, `%USERPROFILE%\.aws\config`, `<signed-in profile>` being the
-   profile `aws login` signs in to, `default` when none was named:
-
-   ```
-   [profile agentspace-run-command]
-   role_arn = arn:aws:iam::<account-id>:role/agentspace-run-command
-   source_profile = <signed-in profile>
-   ```
-
-   `[profile` MUST start the line, with no blank before or after its `[`. A profile without its `role_arn`
-   line fails every such command.
-5. Check the role with one harmless command. Send it through the profile to one running agentspace Linux
-   host, which prints the command's ID:
+2. Send one harmless command through the profile to one running agentspace Linux host, which prints the command's ID:
 
    ```
    aws ssm send-command --profile agentspace-run-command --region <region> --instance-ids <instance-id> --document-name AWS-RunShellScript --comment "agentspace: role check" --parameters commands=uptime --query Command.CommandId --output text
@@ -1464,18 +1465,35 @@ every other call is made as the sign-in, the reading of the command's result inc
    This also shows that the plain sign-in can read the result of a command the role sent, as agentspace's
    programs do. The test of 2026-12-24 did not show that, since it read each result the way it was sent.
 
-**To remove them:** delete the profile's lines from the settings file first, after which agentspace sends as
-the sign-in again; then `aws iam delete-role-policy --role-name agentspace-run-command --policy-name
-agentspace-run-command` and `aws iam delete-role --role-name agentspace-run-command`.
+**To remove them,** on a typed `yes` or with `-Confirm agentspace-stacks`, in the same way. It takes the profiles out first, after which agentspace calls AWS as the
+sign-in again, and then deletes the roles:
+
+```
+agentspace-operator aws-roles -Remove
+```
 
 **What to know of them:**
-- **The policy tells agentspace's hosts by the instance's `project` tag**, which `deploy` gives each host as
+- **Their rights are the files [`infra/run-command-role-policy.json`](infra/run-command-role-policy.json) and
+  [`infra/stacks-role-policy.json`](infra/stacks-role-policy.json)**, built into the program with the two `-trust.json` files beside
+  them. After an install that changes one, `aws-roles -Check` says that the role's policy is another, and `aws-roles` puts it right.
+- **The Run Command policy tells agentspace's hosts by the instance's `project` tag**, which `deploy` gives each host as
   its stack's name. **A new platform's stack name MUST be added to the policy, in the file and in the role,
   before that platform's first host is made**; `crates/agentspace-hosts/tests/run_command_role.rs` checks
   the file against every platform's names.
-- **The AWS CLI keeps the role's credentials, which last an hour, in `%USERPROFILE%\.aws\cli\cache`.** They
-  can send those two documents to those hosts and nothing else. Nothing of agentspace's reads that folder.
-- **A profile whose role cannot be taken is an error, never a reason to send as the sign-in**: the command
+- **No program makes the `agentspace-requests` stack, so the command a person runs for it MUST name
+  `--profile agentspace-stacks`**, from the repository's root:
+
+  ```
+  aws cloudformation deploy --region us-east-2 --stack-name agentspace-requests --template-file infra/agentspace-requests.yaml --tags project=agentspace --profile agentspace-stacks
+  ```
+
+- **`cli_history` SHOULD be off in the AWS settings**: with it on, the AWS CLI writes the roles' sessions to a file on the laptop.
+  `aws-roles` and `aws-roles -Check` say so when it is on, with the command that turns it off.
+- **The AWS CLI keeps the credentials of a role a command names by `--profile`, which last an hour, in
+  `%USERPROFILE%\.aws\cli\cache`.** The Run Command role's can send those two documents to those hosts and nothing else.
+  `agentspace-stacks`' are there for up to an hour after the command above for the `agentspace-requests` stack, with all its rights;
+  agentspace's own programs keep none there. Nothing of agentspace's reads that folder.
+- **A profile whose role cannot be taken is an error, never a reason to go on as the sign-in**: the command
   that meets it says so.
 
 ## Toolchain

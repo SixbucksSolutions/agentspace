@@ -429,6 +429,12 @@ fn dispatch_command(request: &Request, parts: &Parts) -> Result<(), Failure> {
                 caller: CallerFailure::Same,
             });
         }
+        Command::AwsRoles => {
+            return Err(Failure {
+                message: "agentspace: aws-roles reads its yes from stdin, so the program runs it, never dispatch.".to_string(),
+                caller: CallerFailure::Same,
+            });
+        }
         Command::Ca => return parts.reach.ca(parts.ctx, parts.ca_env, parts.say),
         // From v1.11 (D183 R4, R5): neither takes a host, and neither reads the host registry.
         Command::Region => return crate::regions::region(request, parts),
@@ -512,7 +518,8 @@ fn dispatch_command(request: &Request, parts: &Parts) -> Result<(), Failure> {
         | Command::Region
         | Command::Network
         | Command::Desktop
-        | Command::TailscaleClient => Ok(()),
+        | Command::TailscaleClient
+        | Command::AwsRoles => Ok(()),
     }
 }
 

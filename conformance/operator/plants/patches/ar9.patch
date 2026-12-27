@@ -1,0 +1,11 @@
+diff --git a/crates/agentspace-operator/src/aws_roles.rs b/crates/agentspace-operator/src/aws_roles.rs
+--- a/crates/agentspace-operator/src/aws_roles.rs
++++ b/crates/agentspace-operator/src/aws_roles.rs
+@@ -401,6 +401,7 @@
+ ) -> Result<Vec<Role>, Failure> {
+     ROLES
+         .into_iter()
++        .rev()
+         .map(|role| {
+             Ok(Role {
+                 role,

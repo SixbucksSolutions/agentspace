@@ -1,0 +1,12 @@
+diff --git a/crates/agentspace-operator/src/cli.rs b/crates/agentspace-operator/src/cli.rs
+--- a/crates/agentspace-operator/src/cli.rs
++++ b/crates/agentspace-operator/src/cli.rs
+@@ -900,7 +900,7 @@
+         if command == Command::Network && network_region.is_none() {
+             return Parsed::Failure(NETWORK_NEEDS_REGION.to_string());
+         }
+-        if check && remove {
++        if check && remove && false {
+             return Parsed::Failure(CHECK_AND_REMOVE.to_string());
+         }
+         // The go-ahead given in words (D215 U2): compared byte for byte, as `retire`'s is.

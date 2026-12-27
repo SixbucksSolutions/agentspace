@@ -1,0 +1,12 @@
+diff --git a/crates/agentspace-operator/src/aws_roles.rs b/crates/agentspace-operator/src/aws_roles.rs
+--- a/crates/agentspace-operator/src/aws_roles.rs
++++ b/crates/agentspace-operator/src/aws_roles.rs
+@@ -320,7 +320,7 @@
+         account: account.to_string(),
+         name: arn
+             .split_once(":user/")
+-            .map(|(_, name)| name.to_string())
++            .map(|(_, name)| name.rsplit('/').next().unwrap_or_default().to_string())
+             .unwrap_or_default(),
+     };
+     let account_is_one = account.len() == 12 && account.bytes().all(|b| b.is_ascii_digit());

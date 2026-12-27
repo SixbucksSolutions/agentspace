@@ -1,0 +1,12 @@
+diff --git a/crates/agentspace-operator/src/aws_roles.rs b/crates/agentspace-operator/src/aws_roles.rs
+--- a/crates/agentspace-operator/src/aws_roles.rs
++++ b/crates/agentspace-operator/src/aws_roles.rs
+@@ -1012,7 +1012,7 @@
+         !there.lasts_an_hour,
+         "a session lasts another time than an hour",
+     );
+-    say(there.policy_is_right.is_none(), "its policy is not there");
++    say(false, "its policy is not there");
+     say(
+         there.policy_is_right == Some(false),
+         "its policy is another",

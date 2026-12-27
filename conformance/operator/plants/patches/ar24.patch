@@ -1,0 +1,12 @@
+diff --git a/crates/agentspace-operator/src/aws_roles.rs b/crates/agentspace-operator/src/aws_roles.rs
+--- a/crates/agentspace-operator/src/aws_roles.rs
++++ b/crates/agentspace-operator/src/aws_roles.rs
+@@ -1039,7 +1039,7 @@
+         }
+         Some(_) => {}
+     }
+-    if usable_source(Some(profile)).is_none() {
++    if usable_source(Some(profile)).is_none() && profile.source_profile.is_some() {
+         what.push(
+             if profile
+                 .source_profile

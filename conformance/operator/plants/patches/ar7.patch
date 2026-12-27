@@ -1,0 +1,12 @@
+diff --git a/crates/agentspace-operator/src/aws_roles.rs b/crates/agentspace-operator/src/aws_roles.rs
+--- a/crates/agentspace-operator/src/aws_roles.rs
++++ b/crates/agentspace-operator/src/aws_roles.rs
+@@ -145,7 +145,7 @@
+     } else {
+         console
+     };
+-    if !request.check && !console.is_there() {
++    if !request.check && !request.remove && !console.is_there() {
+         return Err(failure(NO_CONSOLE.to_string()));
+     }
+     let file = SettingsFile::read(world)?;

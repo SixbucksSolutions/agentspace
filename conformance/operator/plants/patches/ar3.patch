@@ -1,0 +1,15 @@
+diff --git a/crates/agentspace-operator/src/cli.rs b/crates/agentspace-operator/src/cli.rs
+--- a/crates/agentspace-operator/src/cli.rs
++++ b/crates/agentspace-operator/src/cli.rs
+@@ -878,7 +878,10 @@
+         // `-Project` was refused just above, and `-Remove` for all but `tailscale-client` and
+         // `aws-roles`, with the same words.
+         let given = [
+-            (host.is_some(), Param::Host),
++            (
++                host.is_some() && command != Command::AwsRoles,
++                Param::Host,
++            ),
+             (platform.is_some(), Param::Platform),
+             (all, Param::All),
+             (seen_gib, Param::Gib),

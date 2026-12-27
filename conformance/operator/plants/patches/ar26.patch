@@ -1,0 +1,11 @@
+diff --git a/crates/agentspace-operator/src/aws_roles.rs b/crates/agentspace-operator/src/aws_roles.rs
+--- a/crates/agentspace-operator/src/aws_roles.rs
++++ b/crates/agentspace-operator/src/aws_roles.rs
+@@ -549,6 +549,7 @@
+ impl SettingsFile {
+     fn read(world: &World) -> Result<SettingsFile, Failure> {
+         let path = settings_path(world)?;
++        let _ = path.parent().map(std::fs::create_dir_all);
+         let bytes = bytes_of(&path).map_err(|reason| unchangeable(&reason))?;
+         let profiles = ROLES
+             .into_iter()

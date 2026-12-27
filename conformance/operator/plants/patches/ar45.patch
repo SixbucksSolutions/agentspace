@@ -1,0 +1,12 @@
+diff --git a/crates/agentspace-operator/src/aws_roles.rs b/crates/agentspace-operator/src/aws_roles.rs
+--- a/crates/agentspace-operator/src/aws_roles.rs
++++ b/crates/agentspace-operator/src/aws_roles.rs
+@@ -140,7 +140,7 @@
+ ) -> Result<(), Failure> {
+     // The command line has checked what `-Confirm` names, and that it is not beside `-Check`.
+     let mut given = GivenInWords;
+-    let console: &mut dyn Console = if request.confirm.is_some() {
++    let console: &mut dyn Console = if false {
+         &mut given
+     } else {
+         console

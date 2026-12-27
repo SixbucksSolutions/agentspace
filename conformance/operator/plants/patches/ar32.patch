@@ -1,0 +1,12 @@
+diff --git a/crates/agentspace-operator/src/aws_roles/settings.rs b/crates/agentspace-operator/src/aws_roles/settings.rs
+--- a/crates/agentspace-operator/src/aws_roles/settings.rs
++++ b/crates/agentspace-operator/src/aws_roles/settings.rs
+@@ -150,7 +150,7 @@
+     let Some(header) = headers.next() else {
+         return Ok(None);
+     };
+-    if headers.next().is_some() {
++    if headers.next().is_some() && false {
+         return Err(format!("it holds the profile {profile} twice"));
+     }
+     let end = end_of(bytes, lines, header);

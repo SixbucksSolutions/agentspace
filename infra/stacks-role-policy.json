@@ -1,0 +1,276 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "Stacks",
+      "Effect": "Allow",
+      "Action": [
+        "cloudformation:CreateChangeSet",
+        "cloudformation:DeleteStack",
+        "cloudformation:DescribeChangeSet",
+        "cloudformation:DescribeStacks",
+        "cloudformation:ExecuteChangeSet",
+        "cloudformation:GetTemplateSummary",
+        "cloudformation:TagResource",
+        "cloudformation:UntagResource"
+      ],
+      "Resource": "arn:aws:cloudformation:*:<account-id>:stack/agentspace-*"
+    },
+    {
+      "Sid": "ReadEc2",
+      "Effect": "Allow",
+      "Action": "ec2:Describe*",
+      "Resource": "*"
+    },
+    {
+      "Sid": "MakeAnInstance",
+      "Effect": "Allow",
+      "Action": "ec2:RunInstances",
+      "Resource": [
+        "arn:aws:ec2:*::image/*",
+        "arn:aws:ec2:*:<account-id>:instance/*",
+        "arn:aws:ec2:*:<account-id>:network-interface/*",
+        "arn:aws:ec2:*:<account-id>:security-group/*",
+        "arn:aws:ec2:*:<account-id>:subnet/*",
+        "arn:aws:ec2:*:<account-id>:volume/*"
+      ]
+    },
+    {
+      "Sid": "MakeASecurityGroup",
+      "Effect": "Allow",
+      "Action": "ec2:CreateSecurityGroup",
+      "Resource": [
+        "arn:aws:ec2:*:<account-id>:security-group/*",
+        "arn:aws:ec2:*:<account-id>:vpc/*"
+      ]
+    },
+    {
+      "Sid": "MakeAVpc",
+      "Effect": "Allow",
+      "Action": "ec2:CreateVpc",
+      "Resource": "arn:aws:ec2:*:<account-id>:vpc/*"
+    },
+    {
+      "Sid": "MakeTheRestOfANetwork",
+      "Effect": "Allow",
+      "Action": [
+        "ec2:CreateInternetGateway",
+        "ec2:CreateRouteTable",
+        "ec2:CreateSubnet"
+      ],
+      "Resource": [
+        "arn:aws:ec2:*:<account-id>:internet-gateway/*",
+        "arn:aws:ec2:*:<account-id>:route-table/*",
+        "arn:aws:ec2:*:<account-id>:subnet/*"
+      ]
+    },
+    {
+      "Sid": "InAgentspacesVpcAlone",
+      "Effect": "Allow",
+      "Action": [
+        "ec2:CreateRouteTable",
+        "ec2:CreateSubnet"
+      ],
+      "Resource": "arn:aws:ec2:*:<account-id>:vpc/*",
+      "Condition": {
+        "StringLike": {
+          "aws:ResourceTag/project": "agentspace-*"
+        }
+      }
+    },
+    {
+      "Sid": "TagWhatIsBeingMade",
+      "Effect": "Allow",
+      "Action": "ec2:CreateTags",
+      "Resource": [
+        "arn:aws:ec2:*:<account-id>:instance/*",
+        "arn:aws:ec2:*:<account-id>:internet-gateway/*",
+        "arn:aws:ec2:*:<account-id>:network-interface/*",
+        "arn:aws:ec2:*:<account-id>:route-table/*",
+        "arn:aws:ec2:*:<account-id>:security-group/*",
+        "arn:aws:ec2:*:<account-id>:subnet/*",
+        "arn:aws:ec2:*:<account-id>:volume/*",
+        "arn:aws:ec2:*:<account-id>:vpc/*"
+      ],
+      "Condition": {
+        "StringEquals": {
+          "ec2:CreateAction": [
+            "CreateInternetGateway",
+            "CreateRouteTable",
+            "CreateSecurityGroup",
+            "CreateSubnet",
+            "CreateVpc",
+            "RunInstances"
+          ]
+        }
+      }
+    },
+    {
+      "Sid": "ChangeAgentspacesOwn",
+      "Effect": "Allow",
+      "Action": [
+        "ec2:AssociateRouteTable",
+        "ec2:AttachInternetGateway",
+        "ec2:AuthorizeSecurityGroupEgress",
+        "ec2:CreateRoute",
+        "ec2:CreateTags",
+        "ec2:DeleteInternetGateway",
+        "ec2:DeleteRoute",
+        "ec2:DeleteRouteTable",
+        "ec2:DeleteSecurityGroup",
+        "ec2:DeleteSubnet",
+        "ec2:DeleteTags",
+        "ec2:DeleteVpc",
+        "ec2:DetachInternetGateway",
+        "ec2:DisassociateRouteTable",
+        "ec2:ModifyInstanceAttribute",
+        "ec2:ModifyInstanceMetadataOptions",
+        "ec2:ModifySubnetAttribute",
+        "ec2:ModifyVpcAttribute",
+        "ec2:RevokeSecurityGroupEgress",
+        "ec2:StartInstances",
+        "ec2:StopInstances",
+        "ec2:TerminateInstances"
+      ],
+      "Resource": [
+        "arn:aws:ec2:*:<account-id>:instance/*",
+        "arn:aws:ec2:*:<account-id>:internet-gateway/*",
+        "arn:aws:ec2:*:<account-id>:route-table/*",
+        "arn:aws:ec2:*:<account-id>:security-group/*",
+        "arn:aws:ec2:*:<account-id>:subnet/*",
+        "arn:aws:ec2:*:<account-id>:vpc/*"
+      ],
+      "Condition": {
+        "StringLike": {
+          "aws:ResourceTag/project": "agentspace-*"
+        }
+      }
+    },
+    {
+      "Sid": "Roles",
+      "Effect": "Allow",
+      "Action": [
+        "iam:CreateRole",
+        "iam:DeleteRole",
+        "iam:DeleteRolePolicy",
+        "iam:GetRole",
+        "iam:GetRolePolicy",
+        "iam:ListAttachedRolePolicies",
+        "iam:ListRolePolicies",
+        "iam:ListRoleTags",
+        "iam:PutRolePolicy",
+        "iam:TagRole",
+        "iam:UntagRole",
+        "iam:UpdateAssumeRolePolicy",
+        "iam:UpdateRole"
+      ],
+      "Resource": "arn:aws:iam::<account-id>:role/agentspace-*"
+    },
+    {
+      "Sid": "InstanceProfiles",
+      "Effect": "Allow",
+      "Action": [
+        "iam:AddRoleToInstanceProfile",
+        "iam:CreateInstanceProfile",
+        "iam:DeleteInstanceProfile",
+        "iam:GetInstanceProfile",
+        "iam:RemoveRoleFromInstanceProfile"
+      ],
+      "Resource": "arn:aws:iam::<account-id>:instance-profile/agentspace-*"
+    },
+    {
+      "Sid": "HandARoleToEc2Alone",
+      "Effect": "Allow",
+      "Action": "iam:PassRole",
+      "Resource": "arn:aws:iam::<account-id>:role/agentspace-*",
+      "Condition": {
+        "StringEquals": {
+          "iam:PassedToService": "ec2.amazonaws.com"
+        }
+      }
+    },
+    {
+      "Sid": "NeverAgentspacesOwnTwoRoles",
+      "Effect": "Deny",
+      "Action": "iam:*",
+      "Resource": [
+        "arn:aws:iam::<account-id>:role/agentspace-run-command",
+        "arn:aws:iam::<account-id>:role/agentspace-stacks"
+      ]
+    },
+    {
+      "Sid": "Alarms",
+      "Effect": "Allow",
+      "Action": [
+        "cloudwatch:DeleteAlarms",
+        "cloudwatch:DescribeAlarms",
+        "cloudwatch:ListTagsForResource",
+        "cloudwatch:PutMetricAlarm",
+        "cloudwatch:TagResource",
+        "cloudwatch:UntagResource"
+      ],
+      "Resource": "arn:aws:cloudwatch:*:<account-id>:alarm:agentspace-*"
+    },
+    {
+      "Sid": "RequestsTopic",
+      "Effect": "Allow",
+      "Action": [
+        "sns:CreateTopic",
+        "sns:DeleteTopic",
+        "sns:GetDataProtectionPolicy",
+        "sns:GetSubscriptionAttributes",
+        "sns:GetTopicAttributes",
+        "sns:ListSubscriptionsByTopic",
+        "sns:ListTagsForResource",
+        "sns:SetSubscriptionAttributes",
+        "sns:SetTopicAttributes",
+        "sns:Subscribe",
+        "sns:TagResource",
+        "sns:Unsubscribe",
+        "sns:UntagResource"
+      ],
+      "Resource": [
+        "arn:aws:sns:*:<account-id>:agentspace-requests.fifo",
+        "arn:aws:sns:*:<account-id>:agentspace-requests.fifo:*"
+      ]
+    },
+    {
+      "Sid": "RequestsQueue",
+      "Effect": "Allow",
+      "Action": [
+        "sqs:CreateQueue",
+        "sqs:DeleteQueue",
+        "sqs:GetQueueAttributes",
+        "sqs:GetQueueUrl",
+        "sqs:ListQueueTags",
+        "sqs:SetQueueAttributes",
+        "sqs:TagQueue",
+        "sqs:UntagQueue"
+      ],
+      "Resource": "arn:aws:sqs:*:<account-id>:agentspace-requests.fifo"
+    },
+    {
+      "Sid": "ReadAssociations",
+      "Effect": "Allow",
+      "Action": "ssm:ListAssociations",
+      "Resource": "*"
+    },
+    {
+      "Sid": "ReadAccountSummary",
+      "Effect": "Allow",
+      "Action": "iam:GetAccountSummary",
+      "Resource": "*"
+    },
+    {
+      "Sid": "TheRoleAStoppingAlarmNeeds",
+      "Effect": "Allow",
+      "Action": "iam:CreateServiceLinkedRole",
+      "Resource": "arn:aws:iam::<account-id>:role/aws-service-role/events.amazonaws.com/AWSServiceRoleForCloudWatchEvents",
+      "Condition": {
+        "StringEquals": {
+          "iam:AWSServiceName": "events.amazonaws.com"
+        }
+      }
+    }
+  ]
+}

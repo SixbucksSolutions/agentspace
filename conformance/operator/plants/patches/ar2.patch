@@ -1,0 +1,12 @@
+diff --git a/crates/agentspace-operator/src/cli.rs b/crates/agentspace-operator/src/cli.rs
+--- a/crates/agentspace-operator/src/cli.rs
++++ b/crates/agentspace-operator/src/cli.rs
+@@ -865,7 +865,7 @@
+         ));
+     }
+     // `aws-roles`' `-Check`, from v1.16 (D215 U1), right after it for the same reason.
+-    if check && command != Command::AwsRoles {
++    if check && command != Command::AwsRoles && false {
+         return Parsed::Failure(format!(
+             "agentspace: -Check does not apply to {}.",
+             command.name()

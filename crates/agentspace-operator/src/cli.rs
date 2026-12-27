@@ -21,7 +21,9 @@
 //! `desktop` is for a `windows/amd64` host alone, which it means without `-Platform` too (D206 V4):
 //! any other platform is refused right after `retire`'s checks 6 and 7. `-Join` is `desktop`'s alone
 //! (D208 S4), checked right after `-Region`. From v1.15 the token guard refuses a Tailscale secret too,
-//! and `tailscale-client` takes `-Remove` and `-Quiet` alone (D208 S11).
+//! and `tailscale-client` takes `-Remove` and `-Quiet` alone (D208 S11). From v1.16 `-Check` is
+//! `aws-roles`' alone (D215 U1), checked right after `-Join`, and `aws-roles` takes it or `-Remove`, and
+//! `-Quiet`.
 
 use agentspace_hosts::{HostKey, LINUX_ARM64};
 
@@ -56,11 +58,13 @@ pub enum Command {
     Desktop,
     /// From v1.15 (D208 S11): stores or removes the laptop's Tailscale client.
     TailscaleClient,
+    /// From v1.16 (D215 U1): makes, checks or removes agentspace's two AWS roles and their profiles.
+    AwsRoles,
 }
 
 impl Command {
     /// Every command, in operator.md's order.
-    pub const ALL: [Command; 17] = [
+    pub const ALL: [Command; 18] = [
         Command::Deploy,
         Command::Up,
         Command::Sync,
@@ -78,6 +82,7 @@ impl Command {
         Command::Disk,
         Command::Desktop,
         Command::TailscaleClient,
+        Command::AwsRoles,
     ];
 
     /// The command's name as operator.md spells it: lowercase.
@@ -100,6 +105,7 @@ impl Command {
             Command::Disk => "disk",
             Command::Desktop => "desktop",
             Command::TailscaleClient => "tailscale-client",
+            Command::AwsRoles => "aws-roles",
         }
     }
 
@@ -142,6 +148,7 @@ pub fn help(level: HelpLevel) -> &'static str {
         HelpLevel::Command(Command::Disk) => help_text::DISK,
         HelpLevel::Command(Command::Desktop) => help_text::DESKTOP,
         HelpLevel::Command(Command::TailscaleClient) => help_text::TAILSCALE_CLIENT,
+        HelpLevel::Command(Command::AwsRoles) => help_text::AWS_ROLES,
     }
 }
 
@@ -193,8 +200,8 @@ pub struct Request {
     pub project: Option<String>,
     /// `-Remove`, from v1.10 (D181 G4): `github-token`'s alone, which then deletes the project's
     /// token in place of storing one. From v1.15 `tailscale-client`'s too, for the Tailscale client
-    /// (D208 S11). `disk`'s `-Remove`, which takes a letter, is in
-    /// [`Request::disk`].
+    /// (D208 S11), and from v1.16 `aws-roles`', for the two profiles and the two roles (D215 U1).
+    /// `disk`'s `-Remove`, which takes a letter, is in [`Request::disk`].
     pub remove: bool,
     /// `-Set`, from v1.11 (D183 R4): `region`'s alone, a region's name as given, which becomes the
     /// current region. `None` for every other command, and for `region` without it.
@@ -207,6 +214,9 @@ pub struct Request {
     /// `-Join`, from v1.15 (D208 S4): `desktop`'s alone. The host joins Tailscale first, once a
     /// person has approved it.
     pub join: bool,
+    /// `-Check`, from v1.16 (D215 U1): `aws-roles`' alone, which then changes nothing and says what
+    /// differs.
+    pub check: bool,
 }
 
 impl Request {
@@ -239,7 +249,7 @@ pub enum Parsed {
 /// The default `-GiB`.
 pub const DEFAULT_GIB: i32 = 2;
 
-const COMMANDS_TEXT: &str = "The commands are deploy, up, sync, bootstrap, provision, ca, down, status, grow, guard, retire, github-token, region, network, disk, desktop and tailscale-client.";
+const COMMANDS_TEXT: &str = "The commands are deploy, up, sync, bootstrap, provision, ca, down, status, grow, guard, retire, github-token, region, network, disk, desktop, tailscale-client and aws-roles.";
 const ALIAS_APPLIES: &str = "agentspace: -Alias applies to up alone.";
 const ALL_APPLIES: &str = "agentspace: -All applies to status, down and sync alone.";
 const HOST_AND_ALL: &str = "agentspace: -Host and -All cannot be given together.";
@@ -250,7 +260,7 @@ const PLATFORM_AND_ALL: &str = "agentspace: -Platform and -All cannot be given t
 pub(crate) const WINDOWS_AMD64: &str = "windows/amd64";
 const PLATFORM_NEEDS_HOST: &str = "agentspace: -Platform needs -Host <project>.";
 const RETIRE_NEEDS_HOST: &str = "agentspace: retire needs -Host <project>.";
-const CONFIRM_APPLIES: &str = "agentspace: -Confirm applies to retire and disk alone.";
+const CONFIRM_APPLIES: &str = "agentspace: -Confirm applies to retire, disk and aws-roles alone.";
 const RETIRE_NEEDS_CONFIRM: &str = "agentspace: retire needs -Confirm <host name>.";
 const DESKTOP_PLATFORM: &str = "agentspace: desktop is for a windows/amd64 host alone.";
 const UNLEASED_APPLIES: &str = "agentspace: -Unleased applies to down alone.";
@@ -266,6 +276,9 @@ const TAILSCALE_MARK: &str = "tskey-";
 const GITHUB_TOKEN_NEEDS_PROJECT: &str = "agentspace: github-token needs -Project <project>.";
 /// From v1.11 (D183 R4): `network` without `-Region`.
 const NETWORK_NEEDS_REGION: &str = "agentspace: network needs -Region <region>.";
+/// `aws-roles`' own refusal, from v1.16 (D215 U1).
+const CHECK_AND_REMOVE: &str = "agentspace: -Check and -Remove cannot be given together.";
+const CHECK_AND_CONFIRM: &str = "agentspace: -Check and -Confirm cannot be given together.";
 /// `disk`'s own refusals, from v1.15 (D206 E2).
 const DISK_PLATFORM: &str =
     "agentspace: disk needs -Platform linux/arm64, linux/amd64 or windows/amd64.";
@@ -327,6 +340,8 @@ enum Param {
     DiscardWork,
     /// From v1.15: `desktop`'s switch that lets the host join Tailscale (D208 S4).
     Join,
+    /// From v1.16: `aws-roles`' switch that changes nothing (D215 U1).
+    Check,
 }
 
 impl Param {
@@ -365,6 +380,8 @@ impl Param {
             Some(Param::DiscardWork)
         } else if arg.eq_ignore_ascii_case("-Join") {
             Some(Param::Join)
+        } else if arg.eq_ignore_ascii_case("-Check") {
+            Some(Param::Check)
         } else {
             None
         }
@@ -390,6 +407,7 @@ impl Param {
             Param::Grow => "-Grow",
             Param::DiscardWork => "-DiscardWork",
             Param::Join => "-Join",
+            Param::Check => "-Check",
         }
     }
 
@@ -397,7 +415,12 @@ impl Param {
     /// command is `disk` ([`names_disk`]), and is a switch on every other.
     fn takes_value(self, for_disk: bool) -> bool {
         match self {
-            Param::Quiet | Param::All | Param::Unleased | Param::DiscardWork | Param::Join => false,
+            Param::Quiet
+            | Param::All
+            | Param::Unleased
+            | Param::DiscardWork
+            | Param::Join
+            | Param::Check => false,
             Param::Remove => for_disk,
             _ => true,
         }
@@ -620,6 +643,7 @@ pub fn parse(args: &[String]) -> Parsed {
     let mut project: Option<String> = None;
     let mut remove = false;
     let mut join = false;
+    let mut check = false;
     let mut seen_project = false;
     let mut seen_gib = false;
     let mut seen_alias = false;
@@ -662,6 +686,7 @@ pub fn parse(args: &[String]) -> Parsed {
                 Param::Grow => &mut seen_grow,
                 Param::DiscardWork => &mut discard_work,
                 Param::Join => &mut join,
+                Param::Check => &mut check,
             };
             // At each argument a repeated name is found before a missing value, so
             // `-GiB 1 -GiB` reports the repeat.
@@ -790,7 +815,12 @@ pub fn parse(args: &[String]) -> Parsed {
                 command.name()
             ));
         }
-        if remove && !matches!(command, Command::Disk | Command::TailscaleClient) {
+        if remove
+            && !matches!(
+                command,
+                Command::Disk | Command::TailscaleClient | Command::AwsRoles
+            )
+        {
             return Parsed::Failure(format!(
                 "agentspace: -Remove does not apply to {}.",
                 command.name()
@@ -834,12 +864,19 @@ pub fn parse(args: &[String]) -> Parsed {
             command.name()
         ));
     }
+    // `aws-roles`' `-Check`, from v1.16 (D215 U1), right after it for the same reason.
+    if check && command != Command::AwsRoles {
+        return Parsed::Failure(format!(
+            "agentspace: -Check does not apply to {}.",
+            command.name()
+        ));
+    }
     if matches!(
         command,
-        Command::Region | Command::Network | Command::TailscaleClient
+        Command::Region | Command::Network | Command::TailscaleClient | Command::AwsRoles
     ) {
-        // `-Project` was refused just above, and `-Remove` for all but `tailscale-client`, with the
-        // same words.
+        // `-Project` was refused just above, and `-Remove` for all but `tailscale-client` and
+        // `aws-roles`, with the same words.
         let given = [
             (host.is_some(), Param::Host),
             (platform.is_some(), Param::Platform),
@@ -847,7 +884,10 @@ pub fn parse(args: &[String]) -> Parsed {
             (seen_gib, Param::Gib),
             (alias.is_some(), Param::Alias),
             (instance_type.is_some(), Param::InstanceType),
-            (confirm.is_some(), Param::Confirm),
+            (
+                confirm.is_some() && command != Command::AwsRoles,
+                Param::Confirm,
+            ),
             (unleased, Param::Unleased),
         ];
         if let Some((_, p)) = given.iter().find(|(is_given, _)| *is_given) {
@@ -860,6 +900,22 @@ pub fn parse(args: &[String]) -> Parsed {
         if command == Command::Network && network_region.is_none() {
             return Parsed::Failure(NETWORK_NEEDS_REGION.to_string());
         }
+        if check && remove {
+            return Parsed::Failure(CHECK_AND_REMOVE.to_string());
+        }
+        // The go-ahead given in words (D215 U2): compared byte for byte, as `retire`'s is.
+        if let Some(given) = confirm.as_deref() {
+            if check {
+                return Parsed::Failure(CHECK_AND_CONFIRM.to_string());
+            }
+            let name = agentspace_operator_api::STACKS_PROFILE;
+            if given != name {
+                return Parsed::Failure(format!(
+                    "agentspace: -Confirm '{}' is not '{name}'; nothing was changed.",
+                    shown(given)
+                ));
+            }
+        }
         return Parsed::Run(Request {
             command,
             gib: DEFAULT_GIB,
@@ -869,7 +925,7 @@ pub fn parse(args: &[String]) -> Parsed {
             instance_type: None,
             quiet,
             platform: LINUX_ARM64.to_string(),
-            confirm: None,
+            confirm,
             unleased: false,
             project: None,
             remove,
@@ -877,6 +933,7 @@ pub fn parse(args: &[String]) -> Parsed {
             network_region,
             disk: None,
             join: false,
+            check,
         });
     }
     if command == Command::Disk {
@@ -928,6 +985,7 @@ pub fn parse(args: &[String]) -> Parsed {
             network_region: None,
             disk: Some(action),
             join: false,
+            check: false,
         });
     }
     if command == Command::GithubToken {
@@ -967,6 +1025,7 @@ pub fn parse(args: &[String]) -> Parsed {
             network_region: None,
             disk: None,
             join: false,
+            check: false,
         });
     }
 
@@ -1118,6 +1177,7 @@ pub fn parse(args: &[String]) -> Parsed {
         network_region: None,
         disk: None,
         join,
+        check: false,
     })
 }
 
@@ -1209,7 +1269,8 @@ pub fn needs_host(command: Command) -> Option<String> {
         | Command::GithubToken
         | Command::Region
         | Command::Network
-        | Command::TailscaleClient => None,
+        | Command::TailscaleClient
+        | Command::AwsRoles => None,
         _ if all_too => Some(format!(
             "agentspace: {} needs -Host <project> or -All.",
             command.name()
@@ -1316,7 +1377,7 @@ mod tests {
         assert!(matches!(p(&["STATUS", "-All"]), Parsed::Run(r) if r.command == Command::Status));
         assert_eq!(
             fails(&["st"]),
-            "agentspace: Unknown command 'st'. The commands are deploy, up, sync, bootstrap, provision, ca, down, status, grow, guard, retire, github-token, region, network, disk, desktop and tailscale-client."
+            "agentspace: Unknown command 'st'. The commands are deploy, up, sync, bootstrap, provision, ca, down, status, grow, guard, retire, github-token, region, network, disk, desktop, tailscale-client and aws-roles."
         );
     }
 
@@ -1324,7 +1385,7 @@ mod tests {
     fn usage_errors_have_their_texts() {
         assert_eq!(
             fails(&[]),
-            "agentspace: No command given. The commands are deploy, up, sync, bootstrap, provision, ca, down, status, grow, guard, retire, github-token, region, network, disk, desktop and tailscale-client."
+            "agentspace: No command given. The commands are deploy, up, sync, bootstrap, provision, ca, down, status, grow, guard, retire, github-token, region, network, disk, desktop, tailscale-client and aws-roles."
         );
         assert_eq!(
             fails(&["up", "down"]),
@@ -1415,7 +1476,7 @@ mod tests {
         );
         assert_eq!(
             fails(&["foo", "-GiB", "abc"]),
-            "agentspace: Unknown command 'foo'. The commands are deploy, up, sync, bootstrap, provision, ca, down, status, grow, guard, retire, github-token, region, network, disk, desktop and tailscale-client."
+            "agentspace: Unknown command 'foo'. The commands are deploy, up, sync, bootstrap, provision, ca, down, status, grow, guard, retire, github-token, region, network, disk, desktop, tailscale-client and aws-roles."
         );
         assert_eq!(
             fails(&["-GiB", "abc"]),
@@ -2071,8 +2132,8 @@ mod tests {
         levels.extend(Command::ALL.map(HelpLevel::Command));
         assert_eq!(blocks.len(), levels.len(), "One block per level");
         // Doc order: the top level, then deploy, up, sync, bootstrap, provision, ca, down, status,
-        // grow, guard, retire, github-token, region, network, disk and desktop, which is `Command::ALL`'s
-        // order.
+        // grow, guard, retire, github-token, region, network, disk, desktop, tailscale-client and aws-roles,
+        // which is `Command::ALL`'s order.
         for (block, level) in blocks.iter().zip(levels) {
             assert_eq!(help(level), block, "{level:?}");
         }
@@ -2981,6 +3042,106 @@ mod tests {
             fails(&["status", "-Host", "x", "-Confirm", "x"]),
             CONFIRM_APPLIES
         );
+    }
+
+    /// D215 U1: `-Check` is `aws-roles`' alone, and its check comes right after `-Join`'s.
+    #[test]
+    fn aws_roles_takes_check_or_remove_confirm_and_quiet_alone() {
+        for (line, check, remove, quiet) in [
+            (&["aws-roles"][..], false, false, false),
+            (&["AWS-Roles", "-check", "-Quiet"], true, false, true),
+            (&["-Remove", "aws-roles"], false, true, false),
+        ] {
+            let r = run(line);
+            assert_eq!(r.command, Command::AwsRoles);
+            assert_eq!((r.check, r.remove, r.quiet), (check, remove, quiet));
+            assert_eq!((r.host, r.all, r.disk), (None, false, None));
+        }
+        assert_eq!(
+            fails(&["aws-roles", "-Remove", "-Check"]),
+            "agentspace: -Check and -Remove cannot be given together."
+        );
+        // D215 U2: the go-ahead given in words, compared byte for byte.
+        for (line, remove) in [
+            (&["aws-roles", "-Confirm", "agentspace-stacks"][..], false),
+            (
+                &["-confirm", "agentspace-stacks", "aws-roles", "-Remove"],
+                true,
+            ),
+        ] {
+            let r = run(line);
+            assert_eq!((r.check, r.remove), (false, remove));
+            assert_eq!(r.confirm.as_deref(), Some("agentspace-stacks"));
+        }
+        assert_eq!(run(&["aws-roles"]).confirm, None);
+        for given in [
+            "x",
+            "",
+            "Agentspace-Stacks",
+            "agentspace-stacks ",
+            "agentspace-run-command",
+            "yes",
+            "-Remove",
+        ] {
+            for line in [&["aws-roles"][..], &["aws-roles", "-Remove"]] {
+                assert_eq!(
+                    fails(&[line, &["-Confirm", given]].concat()),
+                    format!(
+                        "agentspace: -Confirm '{given}' is not 'agentspace-stacks'; nothing was changed."
+                    )
+                );
+            }
+        }
+        assert_eq!(
+            fails(&["aws-roles", "-Check", "-Confirm", "agentspace-stacks"]),
+            "agentspace: -Check and -Confirm cannot be given together."
+        );
+        assert_eq!(
+            fails(&["aws-roles", "-Confirm"]),
+            fails(&["retire", "-Confirm"])
+        );
+        assert_eq!(
+            fails(&["aws-roles", "-Check", "-CHECK"]),
+            "agentspace: -Check is given more than once."
+        );
+        assert_eq!(
+            fails(&["aws-roles", "-Remove", "D"]),
+            "agentspace: Unexpected argument 'D'."
+        );
+        for command in Command::ALL.iter().filter(|c| **c != Command::AwsRoles) {
+            let does_not =
+                |name: &str| format!("agentspace: {name} does not apply to {}.", command.name());
+            assert_eq!(fails(&[command.name(), "-Check"]), does_not("-Check"));
+            let first = if *command == Command::Desktop {
+                "-Check"
+            } else {
+                "-Join"
+            };
+            assert_eq!(fails(&[command.name(), "-Check", "-Join"]), does_not(first));
+        }
+        for (given, name) in [
+            (&["-Host", "x"][..], "-Host"),
+            (&["-Platform", "linux/arm64"], "-Platform"),
+            (&["-All"], "-All"),
+            (&["-GiB", "7"], "-GiB"),
+            (&["-Alias", "x"], "-Alias"),
+            (&["-InstanceType", "m9g.large"], "-InstanceType"),
+            (&["-Unleased"], "-Unleased"),
+            (&["-Project", "x"], "-Project"),
+            (&["-Set", "us-east-1"], "-Set"),
+            (&["-Region", "us-east-1"], "-Region"),
+            (&["-Add", "D"], "-Add"),
+            (&["-Grow", "D"], "-Grow"),
+            (&["-DiscardWork"], "-DiscardWork"),
+            (&["-Join"], "-Join"),
+            // The table's order, and before the two of its own.
+            (&["-Unleased", "-Remove", "-All", "-Host", "x"], "-Host"),
+        ] {
+            assert_eq!(
+                fails(&[&["aws-roles", "-Check"][..], given].concat()),
+                format!("agentspace: {name} does not apply to aws-roles.")
+            );
+        }
     }
 
     /// D206 V4; #0552, C1: `desktop` names a Windows host with or without `-Platform`, and refuses

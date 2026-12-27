@@ -1,0 +1,12 @@
+diff --git a/crates/agentspace-operator/src/aws_roles.rs b/crates/agentspace-operator/src/aws_roles.rs
+--- a/crates/agentspace-operator/src/aws_roles.rs
++++ b/crates/agentspace-operator/src/aws_roles.rs
+@@ -570,7 +570,7 @@
+ /// Where the AWS CLI looks for its settings (operator.md, aws-roles, The settings file).
+ fn settings_path(world: &World) -> Result<PathBuf, Failure> {
+     let Some(named) = (world.lookup)("AWS_CONFIG_FILE") else {
+-        return Ok(world.home.join(".aws").join("config"));
++        return Ok(world.home.join(".aws").join("credentials"));
+     };
+     let text = named.to_string_lossy();
+     // The AWS CLI expands these and `agentspace-run` does not, so the two would read two files.

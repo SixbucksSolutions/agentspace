@@ -1,0 +1,12 @@
+diff --git a/crates/agentspace-operator/src/aws_roles.rs b/crates/agentspace-operator/src/aws_roles.rs
+--- a/crates/agentspace-operator/src/aws_roles.rs
++++ b/crates/agentspace-operator/src/aws_roles.rs
+@@ -588,7 +588,7 @@
+     match std::fs::read(path) {
+         Ok(bytes) => Ok(Some(bytes)),
+         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+-        Err(e) => Err(format!("it cannot be read: {}", plain(&e))),
++        Err(_) => Ok(None),
+     }
+ }
+ 

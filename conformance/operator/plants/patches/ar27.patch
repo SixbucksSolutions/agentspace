@@ -1,0 +1,12 @@
+diff --git a/crates/agentspace-operator/src/aws_roles/settings.rs b/crates/agentspace-operator/src/aws_roles/settings.rs
+--- a/crates/agentspace-operator/src/aws_roles/settings.rs
++++ b/crates/agentspace-operator/src/aws_roles/settings.rs
+@@ -54,7 +54,7 @@
+     while start < bytes.len() {
+         let text_end = bytes[start..]
+             .iter()
+-            .position(|b| matches!(b, b'\n' | b'\r'))
++            .position(|b| *b == b'\n')
+             .map_or(bytes.len(), |at| start + at);
+         let ending = match bytes[text_end..] {
+             [b'\r', b'\n', ..] => 2,

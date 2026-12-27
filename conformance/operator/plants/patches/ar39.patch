@@ -1,0 +1,12 @@
+diff --git a/crates/agentspace-operator/src/aws_roles.rs b/crates/agentspace-operator/src/aws_roles.rs
+--- a/crates/agentspace-operator/src/aws_roles.rs
++++ b/crates/agentspace-operator/src/aws_roles.rs
+@@ -327,7 +327,7 @@
+     let name_is_one = !user.name.is_empty()
+         && !user.name.ends_with('/')
+         && user.name.bytes().all(|b| b.is_ascii_graphic());
+-    if account_is_one && name_is_one && user.arn() == arn {
++    if account_is_one || name_is_one || user.arn() == arn {
+         Ok(user)
+     } else {
+         Err(failure(NOT_A_USER.to_string()))

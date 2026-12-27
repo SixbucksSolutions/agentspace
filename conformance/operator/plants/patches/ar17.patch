@@ -1,0 +1,12 @@
+diff --git a/crates/agentspace-operator/src/aws_roles.rs b/crates/agentspace-operator/src/aws_roles.rs
+--- a/crates/agentspace-operator/src/aws_roles.rs
++++ b/crates/agentspace-operator/src/aws_roles.rs
+@@ -449,7 +449,7 @@
+         let policy @ Value::Object(_) = &answer["PolicyDocument"] else {
+             return Err(unexpected("iam get-role-policy", "PolicyDocument"));
+         };
+-        policy_is_right = Some(*policy == wanted.documents.policy);
++        policy_is_right = Some(policy.is_object() && wanted.documents.policy.is_object());
+     }
+     let operation = "list-attached-role-policies";
+     let mut attached = Vec::new();

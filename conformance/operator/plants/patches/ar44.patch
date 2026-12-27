@@ -1,0 +1,12 @@
+diff --git a/crates/agentspace-operator/src/cli.rs b/crates/agentspace-operator/src/cli.rs
+--- a/crates/agentspace-operator/src/cli.rs
++++ b/crates/agentspace-operator/src/cli.rs
+@@ -909,7 +909,7 @@
+                 return Parsed::Failure(CHECK_AND_CONFIRM.to_string());
+             }
+             let name = agentspace_operator_api::STACKS_PROFILE;
+-            if given != name {
++            if given.is_empty() {
+                 return Parsed::Failure(format!(
+                     "agentspace: -Confirm '{}' is not '{name}'; nothing was changed.",
+                     shown(given)

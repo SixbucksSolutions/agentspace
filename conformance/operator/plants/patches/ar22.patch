@@ -1,0 +1,12 @@
+diff --git a/crates/agentspace-operator/src/aws_roles.rs b/crates/agentspace-operator/src/aws_roles.rs
+--- a/crates/agentspace-operator/src/aws_roles.rs
++++ b/crates/agentspace-operator/src/aws_roles.rs
+@@ -1033,7 +1033,7 @@
+     };
+     let mut what = Vec::new();
+     match profile.role_arn.as_deref() {
+-        None => what.push("it has no role_arn"),
++        None => {}
+         Some(arn) if arn != user.role_arn(role).as_bytes() => {
+             what.push("its role_arn is another");
+         }

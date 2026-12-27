@@ -1230,7 +1230,7 @@ fn refuses_each_parameter_it_does_not_take() {
         ),
         (
             &["-Confirm", "gpuproj"],
-            "agentspace: -Confirm applies to retire and disk alone.",
+            "agentspace: -Confirm applies to retire, disk and aws-roles alone.",
         ),
         (
             &["-Unleased"],

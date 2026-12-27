@@ -1,0 +1,12 @@
+diff --git a/crates/agentspace-operator/src/aws_roles.rs b/crates/agentspace-operator/src/aws_roles.rs
+--- a/crates/agentspace-operator/src/aws_roles.rs
++++ b/crates/agentspace-operator/src/aws_roles.rs
+@@ -1017,7 +1017,7 @@
+         there.policy_is_right == Some(false),
+         "its policy is another",
+     );
+-    match there.others(role.role).count() + there.attached.len() {
++    match there.attached.len() {
+         0 => {}
+         1 => say(true, "it has 1 other policy"),
+         n => say(true, &format!("it has {n} other policies")),

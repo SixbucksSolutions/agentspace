@@ -1,0 +1,12 @@
+diff --git a/crates/agentspace-operator/src/aws_roles.rs b/crates/agentspace-operator/src/aws_roles.rs
+--- a/crates/agentspace-operator/src/aws_roles.rs
++++ b/crates/agentspace-operator/src/aws_roles.rs
+@@ -971,7 +971,7 @@
+     let mut differs = false;
+     let mut line = |kind: &str, name: &str, what: Vec<String>| {
+         differs |= !what.is_empty();
+-        world.report.report(&if what.is_empty() {
++        (|l: &str| world.say.progress(l, None))(&if what.is_empty() {
+             format!("The {kind} {name} is as agentspace makes it.")
+         } else {
+             format!("The {kind} {name} differs: {}.", what.join(", "))

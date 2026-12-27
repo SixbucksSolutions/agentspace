@@ -1,0 +1,12 @@
+diff --git a/crates/agentspace-operator/src/aws_roles/settings.rs b/crates/agentspace-operator/src/aws_roles/settings.rs
+--- a/crates/agentspace-operator/src/aws_roles/settings.rs
++++ b/crates/agentspace-operator/src/aws_roles/settings.rs
+@@ -212,7 +212,7 @@
+ fn option<'a>(options: &'a [Opt], profile: &str, name: &str) -> Result<Option<&'a Opt>, Refusal> {
+     let mut given = options.iter().filter(|o| o.name == name.as_bytes());
+     let first = given.next();
+-    if given.next().is_some() {
++    if given.next().is_some() && false {
+         return Err(format!("its profile {profile} gives {name} twice"));
+     }
+     Ok(first)

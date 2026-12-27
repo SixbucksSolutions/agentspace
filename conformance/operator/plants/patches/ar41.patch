@@ -1,0 +1,12 @@
+diff --git a/crates/agentspace-operator/src/aws_roles.rs b/crates/agentspace-operator/src/aws_roles.rs
+--- a/crates/agentspace-operator/src/aws_roles.rs
++++ b/crates/agentspace-operator/src/aws_roles.rs
+@@ -492,7 +492,7 @@
+     }
+     match &answer[member] {
+         Value::Array(items) => Ok(items.clone()),
+-        _ => Err(unexpected(&format!("iam {operation}"), member)),
++        _ => Ok(Vec::new()),
+     }
+ }
+ 
