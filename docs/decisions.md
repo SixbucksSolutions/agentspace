@@ -11396,6 +11396,7 @@ RFC 2119 keywords; the capitals are load-bearing. Laid out by D214 on Terry's "Y
 
 Each story also has its own dev lead, Opus/high. The times saved are the architect's estimates.
 
+- **Changed the same day by D221: the host is a `4xl` and its disk `E` is 256 GiB.**
 - **L1, the turn:** cap 4 hours, five dev leads, `Agentspace Inception v1.16 T01 dev lead <n> (EC2)`, and one Windows runner. The plan, [plans/v1.16.json](plans/v1.16.json), counts 11 agents at once, which `m` holds; as run it is 15 with the five leads. **The host is a `2xl`** (Terry, 2026-12-27: "make sure host is right sized for agentspace lease. Find what feels righ then go up one tshirt size"). `xl` is what fits: v1.13-T01's six dev leads reached 15.9 of its 16 cores. The resize restarts the host, so it is made before any dev lead works. Each lead's session is made first and holds, since the app starts a session only on a turn of Terry's, and the architect's "GO" starts it once the host is back.
 - **L2, before the start,** on Terry's word ("Yes", 2026-12-27): a disk `E` of 128 GiB at the host for the builds, removed at the turn's end. One build of the workspace is about 9 GB, five stories need up to about ten, and `D` has 30 GB free. The architect put PowerShell 7.7.1 and shellcheck on the host by hand, which the replaced one did not have. The laptop's PowerShell stays 7.6.11.
 - **L3, the Windows checks** are each story's touched tests and named files, on the laptop, run by the one runner as each pull request is ready: S01, the Run Command role's cases and new ones for stacks; S02, the lease CLI's show cases and the operator's provision cases; S03, its own test; S04, the operator's command-line and help cases; S05, the keeper lane.
@@ -11475,7 +11476,7 @@ RFC 2119 keywords; the capitals are load-bearing. By D214, on Terry's "add 1.16 
   | T02-S03 | Writer, Opus/high; reviewer, Opus/high, after it | Not split: one voice in one guide |
   | T02-S04 | Implementer, Opus/high; case-writer, Sonnet/high, beside it; reviewer, Opus/high, after both | About 25 minutes |
 
-- **G6, the caps:** T01 stays at 4 hours with seven stories and seven dev leads, 23 agents at once as run. T02 is 4 hours, and starts by itself once every T01 pull request is merged (D220). The release's cap is 8 hours. The `2xl` host holds both.
+- **G6, the caps:** T01 stays at 4 hours with seven stories and seven dev leads, 23 agents at once as run. T02 is 4 hours, and starts by itself once every T01 pull request is merged (D220). The release's cap is 8 hours. One `4xl` host runs both, back to back (D221).
 - **G7, the Windows checks:** S06, the lease CLI's lane; S07, the operator's disk cases; T02-S01, the lease CLI's and the driver's size cases; T02-S02, the operator's provision cases.
 - **G8, live, before v1.16 is called done:** on a throwaway Linux host and a throwaway Windows host, each on Terry's word, a lease with more memory and one with a disk of its own figures, from nothing and on a stopped host. Then every project's keeper has M6's message.
 - **G9, the install.** T01's part of the AWS sign-in MAY be installed as soon as T01 is merged, since D216 L6's clock is running. Until T02 is installed, `--memory` and `--disk` are refused as not supported yet, and the guide MUST NOT offer them.
@@ -11504,3 +11505,14 @@ RFC 2119 keywords; the capitals are load-bearing. **Terry, 2026-12-27:** "yes id
 - **E5, what still stops it:** a blocker the work surfaces, brought to him at once and alone, while every story that it does not touch goes on.
 - **E6, six hours is the aim,** and a layout whose caps come to more MUST say so and why. v1.16's come to 8: two turns of 4 hours each, whose Windows checks share one laptop.
 - **What stays his:** an install, a retire, and anything costly to reverse, each after the epic's stories are in Ready For Review.
+
+## D221: a release's host is sized at its high water mark, and one size up
+
+RFC 2119 keywords; the capitals are load-bearing. **Terry, 2026-12-27:** "to be clear part of release planning is setting agentspace lease to high water mark to meet staffing plan. Speed is >> money to me (double arrows not a typo, intentionally communicating _full order of magnitude greater_), so find high water mark and +1 the tshirt size when sizing host that will run all version turns back to back". For agentspace's own releases it replaces D131's size by F1, and D139 E2's `m`, while a release runs.
+
+- **Z1, the size is part of the layout.** The layout decision MUST name the release's high water mark, the size that fits it, and the size asked, which is one above.
+- **Z2, the high water mark** is the turn with the most agents at once, every dev lead counted, with the builds and tests they run side by side. The size that fits it comes from measured turns, never from F1 alone, which is fitted on other work.
+- **Z3, one host runs every turn of the release back to back,** with no resize between them, since a resize ends every session. It is asked once, before the first dev lead works, and its disk for builds is sized the same way.
+- **Z4, `4xl` is the largest there is.** A release whose fit is `4xl` already says so, and what limits it.
+- **Z5, v1.16:** the mark is T01, 23 agents at once, seven of them dev leads, with up to 12 heavy runs. v1.13-T01, with six leads and three heavy runs at once, peaked at 15.9 of `xl`'s 16 cores and averaged 4.0, so `2xl` fits, by judgment and not by a measurement of 12 runs. **It is a `4xl`,** 64 vCPUs and 256 GiB, with a disk `E` of 256 GiB, since 12 builds of the workspace are about 112. T02 has 11 agents.
+- **What it cannot speed up:** the Windows checks, on one laptop at two at a time.

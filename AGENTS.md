@@ -549,8 +549,8 @@ lease API: projects ask for compute and get a way to SSH in, without knowing wha
   **v1.15 (#0536) stays next**, since another project waits on it. Neither MAY be laid out until Terry says so.
 - **v1.16 (#0543) is laid out on Terry's word** ("Yes. Lay it out.", 2026-12-27; its design D215, its layout D216): five stories, #0540, #0542, #0541, #0604 and #0605, in Ready For Work,
   as one turn, T01, cap 4 hours, on agentspace's EC2 host with a dev lead each. Its plan is [docs/plans/v1.16.json](docs/plans/v1.16.json). agentspace makes its stacks in sessions of a role of its own,
-  sets its roles up by one command, and says a week ahead when the sign-in ends. He approved the rights of the new AWS role ("Approve the role", D215 S3) and the start of T01 the same day, on a `2xl` lease
-  with a 128 GiB disk `E` for the turn's builds (D216 L1, L2).
+  sets its roles up by one command, and says a week ahead when the sign-in ends. He approved the rights of the new AWS role ("Approve the role", D215 S3) and the start of T01 the same day, on a `4xl` lease
+  with a 256 GiB disk `E` for the builds (D221).
   **Terry added scope the same day** ("add 1.16 scope"; D217, D218): a lease asks for its memory in GiB and for extra disks with their GiB, IOPS and MiB/s, on Linux and
   Windows, and a Linux size's own memory becomes a C type's, 2 GiB a vCPU. Two stories, #0606 and #0607, join T01, and T02 is four, #0608 to #0611, which starts by itself once T01 is merged (D220).
   **A data volume on Linux MUST have a useful name, never a letter** (D219; [Naming a data volume](#naming-a-data-volume)).
@@ -957,6 +957,9 @@ D127's per-agent figure; Terry left the choice of option (a) to the architect.
     it"). Its six dev leads averaged 6.6 of 16 cores busy from 8:30am to 8:40am, with bursts of 8 to 10.
     So the architect SHOULD recommend `xl` for a turn whose bursts pass 8 cores, and MUST NOT argue for
     `l` from the average alone.
+  - **A release's host is sized at the high water mark of its staffing plan, and one size up** (Terry, 2026-12-27, D221: "Speed is >> money
+    to me", a "_full order of magnitude greater_"). The layout MUST find the turn with the most agents at once, name the size that fits it, and
+    ask for the next size above. One host of that size runs every turn of the release back to back, with no resize between them.
   - **Price MUST NOT decide a turn's size** (Terry, 2026-12-25, on v1.14's lease: "I am more time sensitive than money", 11:11am
     Eastern, then "prices are a non factor", 11:12am). The architect recommends the size that finishes soonest, and says what else limits the turn.
 - **A host SHOULD be `linux/arm64` unless the work needs `linux/amd64`** (Terry, 2026-12-23: "I'm fine with amd64
