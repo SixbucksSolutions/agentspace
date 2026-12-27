@@ -744,6 +744,21 @@ mod tests {
         }
     }
 
+    /// `list --state` and `project create --platform` have no most, unlike `create --disk`.
+    #[test]
+    fn state_and_platform_repeat_with_no_most() {
+        for (words, flag) in [
+            (&["lease", "list"][..], "--state"),
+            (&["project", "create", "x"][..], "--platform"),
+        ] {
+            let line = [words, &[flag, "a"].repeat(9)].concat();
+            match run(&line) {
+                Parsed::Command(c) => assert_eq!(c.flags.len(), 9, "{line:?}"),
+                other => panic!("{line:?}: {other:?}"),
+            }
+        }
+    }
+
     #[test]
     fn unknown_words_stop_reading_and_come_first() {
         assert_eq!(

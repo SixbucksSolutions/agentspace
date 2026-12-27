@@ -1238,9 +1238,8 @@ wrote, byte for byte.
   depend on member order.
 - **A record of any kind and in any state MAY hold them**, a plan lease's and a resident lease's among them, save
   `memory_gib` beside `class`. A `plan_too_large` record keeps what was asked.
-- **They say what was asked, not that it could be met.** Until the EC2 driver serves them, every such lease but a
-  `plan_too_large` one is answered `unsatisfiable`
-  ([driver.md, Unsatisfiable requests](driver.md#unsatisfiable-requests)).
+- **They say what was asked, not that it could be met.** Until the EC2 driver serves them, every such lease is
+  `unsatisfiable` ([driver.md, Unsatisfiable requests](driver.md#unsatisfiable-requests)).
 - **Only `create` writes them, once, in the record it appends.** Every other command and a provisioning run MUST keep
   them exactly as read, and MUST NOT add either to a record that lacks it.
 

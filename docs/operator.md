@@ -1577,6 +1577,13 @@ adds](state.md#what-a-label-adds)). **The three rules above hold for `label` as 
 than v1.15" read as one built before #0586, and with this difference: a lease of any kind on any platform MAY hold it.
 Going back to such a build takes the same three steps, and every live lease with a label is what is released first.
 
+**A lease created with `create --memory` or `create --disk` keeps a member, `memory_gib` or `disks`, in the same way**
+(D217; #0606), and every program built before #0606 refuses a file that holds either ([state.md, What a lease's memory
+and disks add](state.md#what-a-leases-memory-and-disks-add)). **The three rules above hold for both as for `gpu`**, with "a
+build older than v1.15" read as one built before #0606, and with these differences: a lease of any kind on any platform
+MAY hold them, and **one refused as `unsatisfiable` holds them too**, so a single `create --memory` that was never served
+is enough. Going back to such a build takes the same three steps.
+
 #### Windows hosts smaller than 64 GiB, at the install
 
 **From v1.15 a `windows/amd64` lease is `xl`, `2xl` or `4xl` alone, and a build with that rule holds no smaller

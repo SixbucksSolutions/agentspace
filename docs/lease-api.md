@@ -1436,8 +1436,8 @@ plan, resident, with a GPU, with a class or with none of them.
 | `unsupported_platform` | No backend can provide the platform asked for: from v1.15, for a lease that asks for a GPU, every platform but `windows/amd64` is this reason (D206 G3; [GPU](#gpu)), and so it is for one that asks for a class (D206 G4c; [Class](#class)). |
 | `unsupported_profile` | No backend can provide the profile asked for, on the platform asked for: from agentspace's v0.12 release, a profile that does not go with the platform is this reason (D93; [Profile](#profile)). |
 | `unsupported_size` | No backend can provide the size asked for, on the platform asked for: from agentspace's v1.0 release, `xs` on `windows/amd64` is this reason (D131; [Size](#size)), and from v1.15, every size there but `xl`, `2xl` and `4xl`, and for a lease that asks for a GPU every size but those three on any platform (D206 G3, G4b; [GPU](#gpu)), and for a lease that asks for class `c` every size but `2xl` and `4xl` on any platform (D206 G4c; [Class](#class)), and for class `r` every size but `xl`, `2xl` and `4xl` (D206 G4f). |
-| `unsupported_memory` | From v1.16: no backend can provide the [memory](#memory) asked for. **The installed build serves none, so every lease that asks for memory is this reason**, whatever its platform and size (D218 G2). |
-| `unsupported_disk` | From v1.16: no backend can provide a [disk](#disk) asked for. **The installed build serves none, so every lease that asks for one is this reason** (D218 G2). One reason names every disk. |
+| `unsupported_memory` | From v1.16: no backend can provide the [memory](#memory) asked for. **The installed build serves none, so every lease that asks for memory has this reason**, whatever its platform and size, but one that is `plan_too_large`, which is always alone (D218 G2). |
+| `unsupported_disk` | From v1.16: no backend can provide a [disk](#disk) asked for. **The installed build serves none, so every lease that asks for one has this reason**, but one that is `plan_too_large` (D218 G2). One reason names every disk. |
 | `plan_too_large` | The lease's turn of its plan, from `--plan` or `--epic`, has more agents at once than agentspace sizes: more than 32 agents, agentspace's limit for one turn, or more than `xl`, the largest size a plan takes, holds at agentspace's footprint ([Plan](#plan); D131, D193). It is always the lease's only reason, and the lease's `size` is `xl` (D75, D81, D84). |
 | `no_capacity` | The request is supported, but no capacity can be found for it: in v3, its project is on the project list but has no host on the lease's platform and is not approved for one there (D91; from v1.13 a project that is not on the list is the error `unknown_project` instead, D191 U1), or its project's host on that platform is serving other leases at a smaller size (D66, D68), or, from v1.15, with less memory than the class asked for (D206 G4c, G4f), or, from v1.11, its project had no host there and no zone of the region a new one can go in offers the size (D183 Z2), or, from v1.15, the GPU asked for cannot be had: that host is in use and lacks the GPU or cannot set it up, no zone of the region offers it, or the host's own zone does not (D206 G5, G6, N3). |
 
@@ -2658,7 +2658,8 @@ vCPUs.
 **From v1.16 (#0606), `--memory` says how much memory a lease asks for, in GiB** (D217 M2). It is a minimum, as a
 [size](#size) is: a figure at or under the size's own memory is met by the size.
 - **The installed build does not serve it yet.** Every lease that asks for memory is `unsatisfiable`, with
-  `unsupported_memory` ([Fields](#fields); D218 G2, G9), one that asks for no more than its size has among them.
+  `unsupported_memory` ([Fields](#fields); D218 G2, G9), one that asks for no more than its size has among them. A plan
+  that no size holds is `plan_too_large` alone.
 - **Accepted:** a whole number of GiB from 1 to 65536, in ASCII digits alone, leading zeros allowed, with surrounding
   whitespace. Any other value is refused with `invalid_value` for `memory`, among them `0`, `64GiB`, `64.0`, `+64` and
   `65537`. **A figure outside the range is `invalid_value` too, never `out_of_range`**, which stays the TTL's.
@@ -2673,7 +2674,8 @@ vCPUs.
 **From v1.16 (#0606), `--disk` asks for a disk beside the host's own, by a name, a size and, when they matter, a speed**
 (D217 K1, K2; D219 N1, N2): `<name>:<GiB>[,iops=<n>][,mbps=<n>]`. It MAY be given up to four times, once for each disk.
 - **The installed build does not serve it yet.** Every lease that asks for a disk is `unsatisfiable`, with
-  `unsupported_disk` ([Fields](#fields); D218 G2, G9), and no disk is made.
+  `unsupported_disk` ([Fields](#fields); D218 G2, G9), and no disk is made. A plan that no size holds is
+  `plan_too_large` alone.
 - **Its form:** the name, one `:`, the GiB, and then at most one `iops=` and one `mbps=`, in either order, each after
   one `,`. Surrounding whitespace is allowed around the whole value, and none inside it. The two keys are taken in any
   case. Each figure is ASCII digits alone, leading zeros allowed: a sign, a point or a unit is refused.
@@ -3310,7 +3312,8 @@ v1.2, `resident`, from v1.15, `gpu`, `class` and `label`, and, from v1.16, `memo
   refused. Each disk is an object with `name` and `gib`, and `iops` and `mbps`, each a JSON number, or `null` or absent
   when it is not given. `name` is a name or a letter in [Disk](#disk)'s accepted forms, as the `platform` decides, with
   surrounding whitespace allowed. The two limits that tie a disk's figures to each other, and a name given twice, are
-  checked once the request is read, not by the schema.
+  checked once the request is read, not by the schema, which refuses only a Windows letter given
+  twice.
 - **`label`, from v1.15, is a string, a ticket or a keyword in [Label](#label)'s accepted forms, surrounding whitespace
   allowed, or `null` or absent for none** (D210 Y9). A JSON number is refused. It goes beside any other member.
 - **The schema refuses each of these, as the command line does**, where "without" and "beside"
