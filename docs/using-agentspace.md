@@ -41,8 +41,10 @@ agentspace lease create --project <project> --platform windows/amd64 --size 2xl 
 - **A disk stays, and is paid for, until it is removed**, while the host is stopped too (D217 K4). No release removes
   one, and neither does a lease that leaves it out. Removing one takes Terry's word
   ([A Linux host's disks](#a-linux-hosts-disks), [A Windows host's disks](#a-windows-hosts-disks-and-what-a-stop-keeps)).
-- **Treat `/data` as managed storage, because it is.** A project MUST NOT touch `/etc/fstab` for it: agentspace mounts each
-  disk, and a line there can keep the host from starting ([No disk in `/etc/fstab`](#no-disk-in-etcfstab)).
+- **Treat `/data` on Linux, and `D:` to `G:` on Windows, as managed storage, because they are.** On Linux a project MUST NOT
+  touch `/etc/fstab` for a disk: agentspace mounts each one, and a line there can keep the host from starting ([No disk in
+  `/etc/fstab`](#no-disk-in-etcfstab)). On Windows it MUST NOT build Windows itself or a user's profile on one ([An added
+  disk is managed storage](#an-added-disk-is-managed-storage)).
 - **Another platform is another host**, with disks of its own, and the project MUST be approved for it first:
   agentspace's keeper adds it on Terry's word.
 - **A project's keeper on the laptop runs these lines, or Terry.** A session on a host asks its project's keeper
@@ -1162,6 +1164,19 @@ agentspace-desktop -- pwsh -NoProfile -File build-and-check.ps1 > build.log 2>&1
       $part | Set-Partition -NewDriveLetter H
   }
   ```
+
+### An added disk is managed storage
+
+**`D:` to `G:` are managed storage.** They are for the project's checkouts, builds, tools and data. On one of them a
+project MUST NOT:
+
+- **Put a user's profile or home folder**, `agent`'s among them.
+- **Have Windows itself, a page file, a service or a task that starts with Windows depend on it.**
+- **Join it with another into one**, as a dynamic or spanned volume or a Storage Space.
+- **Change its letter, its partitions or its file system**, since agentspace finds and grows it by them.
+
+**A disk can be gone at the next start, and what lives on it is gone with it.** With a profile there, a login can fail, ssh
+among them. **None of this was tried on a host of agentspace's**, so what each would do there is not known.
 
 ### Proof of life on a Windows host
 
