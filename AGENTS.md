@@ -793,6 +793,8 @@ its subagents.
 - **The architect's own calls are approved** (Terry, 2026-12-27, D213): "Take your own calls as approved. Bring me only what is
   mine, one thing per message, each with a recommendation. Never tell me something works or is done unless all of it was
   tested. Say what wasn't."
+- **A message to Terry MUST be short:** a few lines, the answer or the one decision first (Terry, 2026-12-27, of a table and five
+  paragraphs: "that was a little wall of text").
 - **The architect asks Terry only for what only he can do:** a check outside the Claude app, a
   click in its UI, or a call that would commit agentspace to something costly to reverse (D19).
   It relays his answer back.
@@ -960,6 +962,7 @@ D127's per-agent figure; Terry left the choice of option (a) to the architect.
   - **A release's host is sized at the high water mark of its staffing plan, and one size up** (Terry, 2026-12-27, D221: "Speed is >> money
     to me", a "_full order of magnitude greater_"). The layout MUST find the turn with the most agents at once, name the size that fits it, and
     ask for the next size above. One host of that size runs every turn of the release back to back, with no resize between them.
+    **Its memory is estimated, then doubled** (Terry, the same day: "if you can do it in 64, ask for 128. If you estimate 256, ask for 512").
   - **Price MUST NOT decide a turn's size** (Terry, 2026-12-25, on v1.14's lease: "I am more time sensitive than money", 11:11am
     Eastern, then "prices are a non factor", 11:12am). The architect recommends the size that finishes soonest, and says what else limits the turn.
 - **A host SHOULD be `linux/arm64` unless the work needs `linux/amd64`** (Terry, 2026-12-23: "I'm fine with amd64
