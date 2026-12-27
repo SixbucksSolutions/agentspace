@@ -554,6 +554,7 @@ lease API: projects ask for compute and get a way to SSH in, without knowing wha
   **Terry added scope the same day** ("add 1.16 scope"; D217, D218): a lease asks for its memory in GiB and for extra disks with their GiB, IOPS and MiB/s, on Linux and
   Windows, and a Linux size's own memory becomes a C type's, 2 GiB a vCPU. Two stories, #0606 and #0607, join T01, and T02 is four, #0608 to #0611, which starts by itself once T01 is merged (D220).
   **A data volume on Linux MUST have a useful name, never a letter** (D219; [Naming a data volume](#naming-a-data-volume)).
+  **T01 started at 11:12am Eastern, 2026-12-27,** seven dev leads, on Terry's one word for the whole epic (D220).
   **Nobody signs in to AWS again until the proof has passed** (D216 L6, L7): calls at more than 12 hours and more than 28 after the sign-in of 9:07am Eastern, 2026-12-27.
 - **agentspace's own old connection name, `agentspace-project.agentspace`, is switched off** on Terry's word (done by 12:07pm Eastern, 2026-12-25; D199), by ssh
   configuration on the laptop alone, with no code change. Sessions MUST be started on `host-001.agentspace.project.agentspace`. No
