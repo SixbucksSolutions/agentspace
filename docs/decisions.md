@@ -11617,3 +11617,12 @@ RFC 2119 keywords; the capitals are load-bearing. **Terry, 2026-12-27:** "_agent
 - **F3, what comes of such a change is the project's:** a host that does not come up, lost data, or no more service. agentspace MAY retire such a host, and owes no mending.
 - **F4, everything else on the host is the project's to use freely,** its packages, toolchains and files among them.
 - **F5, the other side of the bargain:** what agentspace manages, agentspace keeps working, and it takes away nothing it is not sure it may (D224 T6). A project that needs one of these changed asks agentspace's keeper.
+
+## D227: v1.17 is a small release, boot disks fast on Windows alone, and the releases after it move down one
+
+RFC 2119 keywords; the capitals are load-bearing. **Terry, 2026-12-27:** "let's push a new small release into backlog that is next version number and speed up boot disks that need it. My memory is Linux boot disks don't really care about being slow, but Windows cares a LOT".
+
+- **W1, the epic is #0620, v1.17, in Backlog.** It takes D222 V3's raise off Linux boot disks, lowers those that v1.16 raised, and keeps it on Windows. It MUST NOT be broken into stories until Terry says so.
+- **W2, it is measured first,** on one host of each system at both speeds, since the reason for it is a memory and not a reading.
+- **W3, the names:** #0614 is v1.18, #0615 v1.19, #0337 v1.20 and #0338 v1.21. #0543 `blocks` #0620, which `blocks` #0614. **D224 to D226 name #0614 as v1.17 and #0615 as v1.18, and so does text of that day:** the card's number says which release is meant.
+- **W4, until its install v1.16 stands:** each project's boot disk is raised at its host's next full set-up, about $50 a month for a host while it exists.
