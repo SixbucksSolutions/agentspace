@@ -903,7 +903,7 @@ cases are in `test-gpu-host-type.ps1` (type), `test-gpu-host-zone.ps1` (zone) an
 | Plant | File | The fault | Results it MUST fail |
 |---|---|---|---|
 | xt1 (`xt1-class-4xl-never-chosen`) | `agentspace-driver-ec2/src/sizes.rs` | `resize_target_keyed` judges a type by the size alone for a class lease at `4xl`, so class `m` or `r` alone there gets `c8a.16xlarge` | 2: type AH, AK |
-| xt2 (`xt2-arm64-zone-need-not-offer-4xl`) | `agentspace-sync/src/zone.rs` | `candidates` does not ask a zone for `m9g.16xlarge`; the offerings read still names it | 1: deploy zone, the zone that lacks only `m9g.16xlarge` |
+| xt2 (`xt2-arm64-zone-need-not-offer-4xl`) | `agentspace-sync/src/zone.rs` | `candidates` does not ask a zone for `c9g.16xlarge`, `4xl`'s type (`m9g.16xlarge` until v1.16); the offerings read still names it | 1: deploy zone, the zone that lacks only `c9g.16xlarge` |
 | xt3 (`xt3-amd64-ladder-no-4xl`) | `agentspace-sync/src/zone.rs` | `ladder` leaves out `c8a.16xlarge`, `4xl`'s type, on `linux/amd64` (`m8a.16xlarge` until v1.16) | 1: deploy zone, the `linux/amd64` creation |
 | xt4 (`xt4-win-ladder-no-m8a-4xl`) | `agentspace-sync/src/zone.rs` | `ladder` leaves out `m8a.16xlarge` on `windows/amd64` | 6: zone A, B, AA, I, T, U |
 | xt5 (`xt5-win-ladder-no-c8a-4xl`) | `agentspace-sync/src/zone.rs` | `ladder` leaves out `c8a.16xlarge` on `windows/amd64` | 6: zone A, B, AB, I, T, U |
