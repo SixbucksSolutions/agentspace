@@ -3583,6 +3583,12 @@ class ControlTests(Base):
         self.assertEqual(result.code, 1, result.brief())
         self.nothing_left(result)
 
+    def test_the_controls_template_is_one(self):
+        """AWS reads it before it judges the call, so one that cannot be read leaves the control unjudged."""
+        template = json.loads(load_check().CONTROL_TEMPLATE)
+        self.assertEqual(template["Resources"], {"Topic": {"Type": "AWS::SNS::Topic"}})
+        self.assertLessEqual(set(template), {"AWSTemplateFormatVersion", "Description", "Resources"})
+
     def test_the_control_is_asked_as_the_sign_in(self):
         bench = Bench(self, control=None)
         bench.run()

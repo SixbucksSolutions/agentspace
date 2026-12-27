@@ -87,12 +87,12 @@ KEYS = ("AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY", "AWS_SESSION_TOKEN", "AWS_
 NOT_THE_SESSIONS = ("AWS_SECURITY_TOKEN", "AWS_CREDENTIAL_EXPIRATION", "AWS_ACCOUNT_ID")
 ROLE_ARN = re.compile(r"arn:[!-9;-~]+:iam::[0-9]{12}:role/(?:[!-~]*[!-.0-~])")
 
-CONTROL_TEMPLATE = """AWSTemplateFormatVersion: "2010-09-09"
-Description: agentspace's check of its AWS calls: one topic, asked as the plain sign-in.
-Resources:
-  Topic:
-    Type: AWS::SNS::Topic
-"""
+# As JSON, which CloudFormation takes too: as YAML, a ": " in the description made it no template at all, so AWS
+# was never asked and the control could not be judged (the first real run, 2026-12-27).
+CONTROL_TEMPLATE = json.dumps({
+    "AWSTemplateFormatVersion": "2010-09-09",
+    "Description": "agentspace's check of its AWS calls: one topic, asked as the plain sign-in.",
+    "Resources": {"Topic": {"Type": "AWS::SNS::Topic"}}}, indent=2) + "\n"
 
 # The role this makes lets nobody in but EC2, and its policy denies everything, so it gives nothing.
 TRUST = {"Version": "2012-10-17", "Statement": [
