@@ -103,21 +103,32 @@ such a host.
 
 | | On Linux | On Windows |
 |---|---|---|
-| **The added disks** | Their places under `/data`, their mounts and file systems, and `/etc/fstab` for them | The letters `D:` to `G:`, their partitions and file systems |
-| **The way in** | sshd, its settings and `/etc/ssh/sshrc`, the key it trusts, and the Session Manager agent | sshd, its settings, the key it trusts and its default shell, and the Session Manager agent |
-| **The login user** | `ubuntu` and its `sudo` | `agent`, its password and its place in Administrators |
-| **Its own programs** | What is named `agentspace-*` in `/usr/local` and in systemd, `/etc/agentspace` and `/var/lib/agentspace` | `C:\ProgramData\agentspace` and the tasks under `\agentspace\` |
+| **The added disks** | Their places under `/data`, their mounts and file systems, and that `/etc/fstab` has no line for them | The letters `D:` to `G:`, their partitions and file systems |
+| **The way in** | sshd, its settings, `/etc/ssh`, the keys it trusts and the host's own keys, and the Session Manager agent | The same, its files in `C:\ProgramData\ssh`, with Git Bash as its shell |
+| **The login user** | `ubuntu`: its home folder, its shell, its `sudo` and its `~/.ssh` | `agent`: its profile, its password and its place in Administrators |
+| **Its own programs** | What is named `agentspace` or `agentspace-*` in `/usr/local` and in systemd, `/etc/agentspace`, `/var/lib/agentspace` and `/run/agentspace`, and the system's own `python3`, which runs them | `C:\ProgramData\agentspace`, the tasks under `\agentspace\`, and PowerShell 7 and Git where they are, which run them |
 | **Patching** | The patch run at each boot and its restart | The same, and Windows Update's settings |
-| **The network** | The host's own network settings, and the ports 8811 and 53147, which carry the board | The same |
+| **The network** | What the host needs to reach the internet and AWS, and the ports 8811 and 53147, which carry the board | The same |
 | **Swap, logs and metrics** | `/swapfile`, the journal's size limit and the CloudWatch agent | The CloudWatch agent |
-| **Wrappers and sign-ins** | `gh`, `git` and `localswim` in `/usr/local/bin`, and `~/.config/agentspace` | `localswim`, gh's sign-in file, `GH_CONFIG_DIR`, and Git's sign-in to `github.com` |
-| **The agents' rules and settings** | `~/.claude/CLAUDE.md`, `~/.codex/AGENTS.md` and `/etc/codex/config.toml` | `CLAUDE.md` in `agent`'s `.claude` |
+| **Wrappers and tokens** | `gh`, `git` and `localswim` in `/usr/local/bin`, and `~/.config/agentspace` and `~/.config/localswim` | `localswim`, `.config\agentspace` and `.config\localswim` in `agent`'s profile, `GH_CONFIG_DIR`, and Git's sign-in to `github.com` |
+| **The agents' rules, and where their records are** | `~/.claude/CLAUDE.md`, `~/.codex/AGENTS.md`, `/etc/codex/config.toml`, and the places `~/.claude` and `~/.codex`, where proof of life is read | `CLAUDE.md` in `agent`'s `.claude`, and the place of that folder |
 | **On a GPU host** | None | The GPU's driver, the signed-in desktop, DCV and Tailscale |
 | **In AWS** | The host, its disks, their tags and all else that is there for it | The same |
 
+A sign-in by hand that this guide asks of Terry, such as gh's where no token is stored, is no such change.
+
 **All the rest is the project's, to use freely:** its files, checkouts and build output, the packages and toolchains it
-installs, the programs it runs, and its sessions with their own settings. Agentspace brings Node, `uv` and, on Linux, Codex
-to their newest version at each boot, so a project that needs an older one SHOULD install its own beside it.
+adds, the programs it runs, its own services, tasks and ports, and its sessions with their own settings. A few things to
+know:
+
+- **The tools that agentspace installed MUST stay**: a full setup of a Linux host fails when one of them no longer runs.
+- **`PATH`:** a project MAY add folders and MUST NOT take agentspace's away. On Linux it adds them in its own shell files or
+  scripts, never in `/etc/environment`, since a line there that agentspace cannot read stops the host's setup.
+- **At each boot agentspace brings Node to its newest LTS and `uv` to its newest version**, with Codex and every apt
+  package on Linux, and `gh` and Git on Windows. A project that needs an older one SHOULD keep a copy in a folder of its
+  own and call it by its path. An older Node of the same major that `fnm` installed is removed at the next boot.
+- **Rust on Linux goes back to `stable` as its default at each full setup.** A project that needs another toolchain names
+  it in its own `rust-toolchain.toml`.
 
 **A project that needs something on the list changed asks agentspace's keeper** ([What a project asks of agentspace's
 keeper](#what-a-project-asks-of-agentspaces-keeper)). Two examples are worked out below: [no disk in
@@ -688,7 +699,7 @@ here.
 disk itself, after the boot, and nothing waits for it, so a host comes up even when a disk is missing.
 
 - **A line there for a disk that is gone can stop the boot, and ssh with it**, so nobody can log in to take it out. It has
-  happened on a host. `nofail` in the line helps for a disk of the project's own making. For agentspace's disks no line is
+  happened once, on a host set up by hand. `nofail` in the line helps for a disk of the project's own making. For agentspace's disks no line is
   right.
 - **Such an edit can keep agentspace from serving the project at all**, and that is the project's own to bear ([agentspace
   is a fully managed service](#agentspace-is-a-fully-managed-service)). Agentspace does not look for such lines and does not
@@ -1196,7 +1207,8 @@ agentspace-desktop -- pwsh -NoProfile -File build-and-check.ps1 > build.log 2>&1
 
 ### An added disk is managed storage
 
-**`D:` to `G:` are managed storage.** They are for the project's checkouts, builds, tools and data. On one of them a
+**`D:` to `G:` are managed storage.** They are for the project's checkouts, builds, tools and data. A
+tool that adds a service which starts with Windows goes on `C:`. On one of them a
 project MUST NOT:
 
 - **Put a user's profile or home folder**, `agent`'s among them.
