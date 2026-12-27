@@ -602,7 +602,7 @@ lease API: projects ask for compute and get a way to SSH in, without knowing wha
   E0.06-T06-S01 (2026-11-20)**, `bin\` and its files in `scripts\` included. It remains in git
   history, in every commit before that story's, and its code there MUST NOT be read (D20). The
   **A new automation script SHOULD be Python, not PowerShell, where either would do** (Terry, 2026-12-27: "I prefer python
-  automation tp pwsh if it's flip a coin"). A new file in a suite that is PowerShell already, such as a conformance case, stays PowerShell. The
+  automation tp pwsh if it's flip a coin", since "python is much less OS opinionated"). A new file in a suite that is PowerShell already, such as a conformance case, stays PowerShell. The
   PowerShell that remains is the conformance suite, the architect's process tools in `scripts\`
   and a crate's test stand-in, none of them product (D28, D42). The programs are the installed Rust ones, in
   `%USERPROFILE%\.agentspace\bin` ([README, Build and Install it](README.md#build)).
