@@ -1,0 +1,13 @@
+diff --git a/crates/agentspace-hosts/src/runrefused.rs b/crates/agentspace-hosts/src/runrefused.rs
+index ab8c9f8..417d17b 100644
+--- a/crates/agentspace-hosts/src/runrefused.rs
++++ b/crates/agentspace-hosts/src/runrefused.rs
+@@ -143,7 +143,7 @@ impl SetupCause {
+         }
+         SetupCause::ALL
+             .into_iter()
+-            .find(|cause| cause.sentence() == sentence)
++            .find(|cause| cause.sentence() == sentence && *cause != SetupCause::StackRefused)
+     }
+ }
+ 

@@ -1,5 +1,5 @@
 diff --git a/crates/agentspace-cli/src/commands/show.rs b/crates/agentspace-cli/src/commands/show.rs
-index 462aff9..ba62cbe 100644
+index 5775dcb..c1cc2eb 100644
 --- a/crates/agentspace-cli/src/commands/show.rs
 +++ b/crates/agentspace-cli/src/commands/show.rs
 @@ -167,6 +167,8 @@ struct Heard {
@@ -29,5 +29,5 @@ index 462aff9..ba62cbe 100644
 +            self.seen.push(pending);
 +        }
          self.pending = pending;
-         twice || setup == SetupCheck::Failed(SetupCause::Refused)
-     }
+         twice
+             || matches!(

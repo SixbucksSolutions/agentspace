@@ -118,6 +118,9 @@ pub enum SetupCause {
     Record,
     /// The deploy step.
     Deploy,
+    /// The driver's backend refused what the deploy step asked of it to make or change the host, or
+    /// the right to ask it could not be had (D215 R1).
+    StackRefused,
     /// The start and its wait.
     Start,
     /// The sync step.
@@ -141,7 +144,7 @@ pub enum SetupCause {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SetupCheck {
     /// The last try failed, for this cause, and no later one has begun. The CLI says so in one warning
-    /// line, and a `--wait` ends on [`SetupCause::Refused`] alone.
+    /// line, and a `--wait` ends on [`SetupCause::Refused`] and [`SetupCause::StackRefused`] alone.
     Failed(SetupCause),
     /// An earlier try failed, for this cause, and a later one has begun since. The CLI says so in one
     /// warning line, and no `--wait` ends on it.
@@ -332,7 +335,8 @@ pub trait Driver {
     /// - `home` is the home folder made full, when the CLI has one.
     /// - It MUST NOT write anything, take a lock or call its backend.
     /// - It MUST NOT answer [`SetupCheck::Failed`] of a try that a later one has followed, since a
-    ///   `--wait` ends on that answer for [`SetupCause::Refused`]: that is [`SetupCheck::Retrying`].
+    ///   `--wait` ends on that answer for [`SetupCause::Refused`] and [`SetupCause::StackRefused`]: that
+    ///   is [`SetupCheck::Retrying`].
     ///
     /// The default answers [`SetupCheck::Unsure`], since a driver that keeps no such record cannot
     /// tell.

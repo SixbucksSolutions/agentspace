@@ -1,0 +1,13 @@
+diff --git a/crates/agentspace-sync/src/provision.rs b/crates/agentspace-sync/src/provision.rs
+index f0a97a05..d8bf67e0 100644
+--- a/crates/agentspace-sync/src/provision.rs
++++ b/crates/agentspace-sync/src/provision.rs
+@@ -882,7 +882,7 @@ fn end_deploy(
+         let failed = Creation::Failed(failure);
+         let (region, stack) = (attempt.region.clone(), attempt.stack.clone());
+         // With the role not taken the call was never made, so no event can be this try's.
+-        let operation = if text.starts_with(ROLE_NOT_TAKEN) {
++        let operation = if text.starts_with(ROLE_NOT_TAKEN) && text.is_empty() {
+             None
+         } else {
+             crate::deploy_events::read(aws, &region, &stack, started)

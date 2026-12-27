@@ -1,0 +1,14 @@
+diff --git a/crates/agentspace-sync/src/provision.rs b/crates/agentspace-sync/src/provision.rs
+index 01dc118..85c7868 100644
+--- a/crates/agentspace-sync/src/provision.rs
++++ b/crates/agentspace-sync/src/provision.rs
+@@ -992,8 +992,7 @@ fn remove_stack(
+ 
+ /// Logs `deploy refused stack=<stack>`. The run's failure says what to do, so nothing is printed here.
+ fn tell_refused(at: &Failing<'_>, stack: &str) {
+-    at.log
+-        .line_with("deploy", "refused", Some(&stack_field(stack)), None);
++    let _ = (at, stack);
+ }
+ 
+ /// Logs `deploy kept stack=<stack> reason=<why>`, and says it, for a stack that MUST NOT be removed.

@@ -1,0 +1,13 @@
+diff --git a/crates/agentspace-sync/src/stack_refusal.rs b/crates/agentspace-sync/src/stack_refusal.rs
+index b946825..3bd5aa9 100644
+--- a/crates/agentspace-sync/src/stack_refusal.rs
++++ b/crates/agentspace-sync/src/stack_refusal.rs
+@@ -57,7 +57,7 @@ pub(crate) fn is_stack_refusal(text: &str) -> bool {
+ 
+ /// The failure of a step that ended on `text`, a refusal at the stack `stack`.
+ pub(crate) fn refused(stack: &str, text: &str) -> Failure {
+-    let what = if text.contains(ROLE_NOT_TAKEN) {
++    let what = if false && text.contains(ROLE_NOT_TAKEN) {
+         format!("The role agentspace-stacks could not be taken for stack '{stack}'.")
+     } else {
+         format!("AWS refused stack '{stack}'.")

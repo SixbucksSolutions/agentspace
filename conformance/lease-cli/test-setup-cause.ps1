@@ -17,7 +17,8 @@
 #
 # The exact lines are Get-ScWarning's (lease-setup-common.ps1). test-run-refused-note.ps1 holds a refusal's cases. A
 # build before #0532 fails every result that expects a line other than a refusal's. A build of the story MUST pass
-# every result line. The plants are in docs/conformance.md, "E1.14-T02-S03's cases and plants".
+# every result line. From #0542 a note of `stack-refused` takes the place of a refusal's in the order of what is told: a
+# build before it fails those two results, whose plants are in docs/conformance.md, "E1.16-T01-S02's cases and plants". The plants are in docs/conformance.md, "E1.14-T02-S03's cases and plants".
 #
 # Timing. A wait polls every 5 seconds and ends at its first poll past its bound, so a bound of 3 seconds lets it run to
 # its second poll, and one of 6 seconds to its third. A case that changes the home during a `get --wait` counts from the end
@@ -425,7 +426,8 @@ Use-PvLab -Name "get --wait ($getSec; D197 W1 to W5): A registry that becomes un
 # The note is of the last try and counts, and the run that is due cannot be started.
 foreach ($w in @(
     @{ Word = 'bootstrap'; Key = 'not-started'; What = 'the line of the start that failed, over the note''s'; Ends = $false; GetTag = '(plant wl5-start-error-dropped)'; WaitTag = '(plants wl1-step-note-ends-wait, wl5-start-error-dropped)' }
-    @{ Word = 'refused'; Key = 'note:refused'; What = 'the line of the refusal, over the start that failed, and the wait ends at once'; Ends = $true; GetTag = '(plant wl10-other-line-first)'; WaitTag = '(plant wl10-other-line-first)' })) {
+    @{ Word = 'refused'; Key = 'note:refused'; What = 'the line of the refusal, over the start that failed, and the wait ends at once'; Ends = $true; GetTag = '(plant wl10-other-line-first)'; WaitTag = '(plant wl10-other-line-first)' }
+    @{ Word = 'stack-refused'; Key = 'note:stack-refused'; What = 'the line of the refused stack, over the start that failed, and the wait ends at once'; Ends = $true; GetTag = '(plants sr12-note-unread, sr13-line-as-step, wl10-other-line-first)'; WaitTag = '(plants sr11-wait-goes-on, sr12-note-unread, sr13-line-as-step, wl10-other-line-first)' })) {
   Use-PvLab -Name "get and get --wait ($getSec; D197 W1 to W5): With a note of $($w.Word) that counts and a run due that cannot be started," -Body {
     param($lab)
     $lease = Initialize-RrHome -Lab $lab -LastAttemptAt (Get-PvAgo 600)

@@ -9,6 +9,12 @@
 # A build older than this story's fails every result that expects the cause `no-capacity`, a second zone or a removed
 # stack. A build of the story MUST pass every result line.
 #
+# From #0542 (E1.16-T01-S02) a `delete-stack` that AWS refuses, after no capacity, ends the run with the cause
+# `stack-refused`, one `deploy refused` line and the message of a refusal: case F-delete-fails expects that, so a build
+# older than #0542 fails its two results. The other cases of a refusal are in test-unmet-host-provision-refused.ps1.
+# The plants `sr9`, `sr16` and `sr18` that F-delete-fails names are in docs/conformance.md, "E1.16-T01-S02's cases and
+# plants".
+#
 # What it does: each case makes its own throwaway home with the stand-ins of host-provision-common.ps1, seeds the
 # project `agentspace`'s host record, a lease state file and, for a creation that lists a network, a regions.json
 # whose us-east-2 network lists three zones with a made-up subnet each, and runs `provision`. The stand-in `aws`
@@ -23,8 +29,9 @@
 #   E. A creation with no network listed: one place to try, no zone name, and the stack removed.
 #   F. A stack that is not this run's, or one whose read fails, is left and logged `deploy kept`, with operator.md's
 #      reason word for word or the failed call's text; a `delete-stack` or wait that fails is logged `deploy
-#      unremoved` with the call's text. Either way no further zone is tried and the run ends as a failed deploy. So
-#      does a stack made under the name after the run's own was removed.
+#      unremoved` with the call's text. Either way no further zone is tried. The run ends as a failed deploy, or, where
+#      AWS refused the `delete-stack`, as a refused stack (#0542). A stack made under the name after the run's own was
+#      removed ends it as a failed deploy too.
 #   G. A resize.
 #   H. A start, on a full run.
 #   I. A quick start.
@@ -505,8 +512,9 @@ if (Get-Selected 'E-no-network') {
 # for the try's stack ID), ById, Delete, Wait, Again (the second existence check's step, or none for no stack), After
 # (the calls made after the events read, as `describe`, `delete`, `wait`, `check`), Shape (the log's lines), Reason (the
 # `deploy kept` line's reason, or none where there is no such line), Unremoved (the `deploy unremoved` line's, the
-# same way), CallTag (the calls' result's, where it is not Tag) and Tag. Every case has a network of three zones, so
-# that a further try is seen as a second deploy.
+# same way), Message and Sentence (the run's and the note's, where they are not a failed deploy's), CallTag (the calls'
+# result's, where it is not Tag) and Tag. Every case has a network of three zones, so that a further try is seen as a
+# second deploy.
 function Test-NcLeft($C) {
   if (-not (Get-Selected $C.Key)) { return }
   Invoke-HpInHome -Name "$($C.Key): ${sec}: $($C.N)" -Body {
@@ -535,10 +543,13 @@ function Test-NcLeft($C) {
     $t1 = [DateTime]::UtcNow
     $calls = @(Get-HpCalls $s)
     $log = Read-HpLog $h 'agentspace'
+    $message = if ($C.ContainsKey('Message')) { $C.Message } else { $deployFailed }
+    $sentence = if ($C.ContainsKey('Sentence')) { $C.Sentence } else { $deploySentence }
+    $messageSay = if ($C.ContainsKey('Message')) { 'the message of a refused stack' } else { 'the deploy''s own message' }
 
     $p = New-HpProblems
     Add-HpRunProblems $p $r 1
-    Add-NcLastLineProblem $p $r $deployFailed
+    Add-NcLastLineProblem $p $r $message
     $head = @($callStack, $callOfferings, $callCount, $callImage, 'cloudformation deploy', $callEvents)
     $texts = @($calls | ForEach-Object { if ((Get-HpCallName $_) -ceq 'aws cloudformation deploy') { 'cloudformation deploy' } else { Get-NcText $_ } })
     $tail = @($C.After | ForEach-Object { switch ($_) { 'describe' { Get-NcCallById $id1 } 'delete' { Get-NcCallDelete $id1 } 'wait' { Get-NcCallWait $id1 } 'check' { $callStack } } })
@@ -546,23 +557,26 @@ function Test-NcLeft($C) {
     if ((@($texts | Select-Object -First $head.Count) -join "`n") -cne ($head -join "`n")) { $p.Add("The try's calls up to the read of its events are not as expected; the calls: $(Get-NcNames $calls)") }
     elseif (($got -join "`n") -cne ($tail -join "`n")) { $p.Add("After the events read the calls are not: $(if ($C.After.Count) { $C.After -join ', ' } else { 'none' }); the calls: $(Get-NcNames $calls)") }
     $callTag = if ($C.ContainsKey('CallTag')) { $C.CallTag } else { $C.Tag }
-    Write-HpProblems "$($C.Key): ${sec}: $($C.N): exit 1 with the deploy's own message, $(if (@($C.After) -ccontains 'delete') { 'the one delete-stack of its ID' } else { 'no delete-stack call' }) and no further zone tried $callTag" $p
+    Write-HpProblems "$($C.Key): ${sec}: $($C.N): exit 1 with $messageSay, $(if (@($C.After) -ccontains 'delete') { 'the one delete-stack of its ID' } else { 'no delete-stack call' }) and no further zone tried $callTag" $p
 
     $p = New-HpProblems
     Add-NcShapeProblem $p $log $C.Shape
     Add-NcRestProblem $p $log 'deploy' 'kept' @(if ($C.Reason) { " stack=$stack reason=$($C.Reason)" })
     Add-NcRestProblem $p $log 'deploy' 'unremoved' @(if ($C.Unremoved) { " stack=$stack reason=$($C.Unremoved)" })
-    Add-NcRestProblem $p $log 'deploy' 'failed' @(" type=$typeM reason=$deployFailed")
+    Add-NcRestProblem $p $log 'deploy' 'refused' @(if ($C.Shape.Contains('deploy refused')) { " stack=$stack" })
+    Add-NcRestProblem $p $log 'deploy' 'failed' @(" type=$typeM reason=$message")
     Add-NcNoIdProblem $p $r $log
-    Add-NcNoteProblem $p $h $deploySentence $t0 $t1
+    Add-NcNoteProblem $p $h $sentence $t0 $t1
     Add-NcLeasesKeptProblem $p $h $leasesBefore
     Add-NcFailedRecordProblem $p $h
-    Write-HpProblems "$($C.Key): ${sec}: $($C.N): the log ends $(if ($C.Reason) { 'with deploy kept stack=<name> reason=<why> and then ' } elseif ($C.Unremoved) { 'with deploy unremoved stack=<name> reason=<why>, no kept line, and then ' })deploy failed with the deploy's message, the note's cause is deploy, and the lease stays pending $($C.Tag)" $p
+    Write-HpProblems "$($C.Key): ${sec}: $($C.N): the log ends $(if ($C.Reason) { 'with deploy kept stack=<name> reason=<why> and then ' } elseif ($C.Unremoved) { 'with deploy unremoved stack=<name> reason=<why>, no kept line, and then ' })$(if ($C.Shape.Contains('deploy refused')) { 'deploy refused stack=<name> and then ' })deploy failed with $messageSay, the note reads '$sentence', and the lease stays pending $($C.Tag)" $p
   }
 }
 $shapeKept = 'run begun,deploy aws,deploy full,deploy kept,deploy failed'
 $shapeUnremoved = 'run begun,deploy aws,deploy full,deploy unremoved,deploy failed'
 $shapeToday = 'run begun,deploy aws,deploy failed'
+$shapeUnremovedRefused = 'run begun,deploy aws,deploy full,deploy unremoved,deploy refused,deploy failed'
+$refusedMessage = "AWS refused stack '$stack'. Run 'agentspace-operator aws-roles -Check' first, then 'aws login --remote'."
 $capEvents = { param($id) New-NcEvents -StackId $id -Reason (Get-NcSufficient $typeM 'us-east-2a') }
 $callId = Get-NcStackId 1
 Test-NcLeft @{
@@ -616,8 +630,10 @@ Test-NcLeft @{
 }
 Test-NcLeft @{
   Key = 'F-delete-fails'; N = 'AWS refuses the delete of the stack'
-  Events = $capEvents; Delete = (New-HpStep '' (Get-NcDeniedText 'DeleteStack' $callId) 254); After = @('describe', 'delete'); Shape = $shapeUnremoved
-  Unremoved = (Get-NcDeniedText 'DeleteStack' $stack); CallTag = '(plants nc4-stack-left, nc6-delete-by-name, nc11-failed-removal-goes-on)'; Tag = '(plants nc4-stack-left, nc11-failed-removal-goes-on, nc41-unremoved-said-kept)'
+  Events = $capEvents; Delete = (New-HpStep '' (Get-NcDeniedText 'DeleteStack' $callId) 254); After = @('describe', 'delete'); Shape = $shapeUnremovedRefused
+  Unremoved = (Get-NcDeniedText 'DeleteStack' $stack); Message = $refusedMessage; Sentence = "This host's setup failed: stack-refused."
+  CallTag = '(plants nc4-stack-left, nc6-delete-by-name, nc11-failed-removal-goes-on)'
+  Tag = '(plants nc4-stack-left, nc11-failed-removal-goes-on, nc41-unremoved-said-kept, sr9-any-failure-refused, sr16-refused-removal-is-deploy, sr18-no-refused-line)'
 }
 Test-NcLeft @{
   Key = 'F-wait-fails'; N = 'the wait for the delete fails'

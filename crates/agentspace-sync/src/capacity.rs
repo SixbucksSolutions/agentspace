@@ -1,6 +1,7 @@
 //! AWS having no host of a type free, at a creation, a resize or a start (docs/decisions.md, D206 W7;
 //! docs/operator.md, provision, "No capacity"): how a run knows it, how it names it, and the removal
-//! of the empty stack a creation that met it leaves. [`mod@crate::provision`] decides what comes of it.
+//! of the empty stack a creation that failed leaves, which a refused one uses too (D215 R3;
+//! [`mod@crate::stack_refusal`]). [`mod@crate::provision`] decides what comes of it.
 //!
 //! RFC 2119 keywords, and the capitals are load-bearing.
 //!
@@ -60,8 +61,8 @@ pub(crate) enum NotRemoved {
     Unremoved(String),
 }
 
-/// Removes the stack that `attempt`, a creation AWS had no host free for, left, and waits until it is
-/// gone. `operation` is the one that failed, as the stack's events tell it. **Until every rule holds, no
+/// Removes the stack that `attempt`, a creation AWS had no host free for or refused, left, and waits until
+/// it is gone. `operation` is the one that failed, as the stack's events tell it. **Until every rule holds, no
 /// call that changes anything is made.**
 pub(crate) fn remove_own_stack(
     aws: &dyn Aws,
@@ -123,7 +124,7 @@ pub(crate) fn remove_own_stack(
 
 /// Whether `id` is an ID CloudFormation gives a stack named `stack`:
 /// `arn:<partition>:cloudformation:<region>:<account>:stack/<stack>/<unique part>`.
-fn is_id_of(id: &str, stack: &str) -> bool {
+pub(crate) fn is_id_of(id: &str, stack: &str) -> bool {
     id.starts_with("arn:")
         && id
             .splitn(6, ':')

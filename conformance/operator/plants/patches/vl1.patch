@@ -1,10 +1,10 @@
 diff --git a/crates/agentspace-sync/src/deploy_events.rs b/crates/agentspace-sync/src/deploy_events.rs
-index 43f2074..66b2181 100644
+index eaba145..fab536e 100644
 --- a/crates/agentspace-sync/src/deploy_events.rs
 +++ b/crates/agentspace-sync/src/deploy_events.rs
-@@ -92,19 +92,15 @@ pub(crate) fn read(
- pub(crate) fn failed_operation(answer: &Value, started: SystemTime) -> Option<FailedOperation> {
+@@ -102,21 +102,15 @@ pub(crate) fn failed_operation(answer: &Value, started: SystemTime) -> Option<Fa
      let mut oldest = None;
+     let mut rolled_back = None;
      let mut newest_own = None;
 +    let mut created = None;
 +    let mut began_since = false;
@@ -13,7 +13,9 @@ index 43f2074..66b2181 100644
          if is_the_stacks_own(event) {
              newest_own.get_or_insert(status);
 -            if matches!(status, "CREATE_IN_PROGRESS" | "UPDATE_IN_PROGRESS") {
--                let reason = oldest.filter(|_| is_since(event, started, CLOCK_DIFFERENCE))?;
+-                let reason = oldest
+-                    .or(rolled_back)
+-                    .filter(|_| is_since(event, started, CLOCK_DIFFERENCE))?;
 -                let created = member(event, "StackId").filter(|_| status == "CREATE_IN_PROGRESS");
 -                return Some(FailedOperation {
 -                    reason: String::from(reason),
@@ -25,15 +27,15 @@ index 43f2074..66b2181 100644
 +                created = created.or(member(event, "StackId"));
 +                began_since = is_since(event, started, Duration::ZERO);
              }
-         }
-         if status.ends_with("_FAILED")
-@@ -114,7 +110,12 @@ pub(crate) fn failed_operation(answer: &Value, started: SystemTime) -> Option<Fa
+             if matches!(
+                 status,
+@@ -132,7 +126,12 @@ pub(crate) fn failed_operation(answer: &Value, started: SystemTime) -> Option<Fa
              oldest = Some(reason);
          }
      }
 -    None
 +    Some(FailedOperation {
-+        reason: String::from(oldest?),
++        reason: String::from(oldest.or(rolled_back)?),
 +        created: created.map(str::to_string),
 +        began_since,
 +        rollback_failed: newest_own == Some("UPDATE_ROLLBACK_FAILED"),

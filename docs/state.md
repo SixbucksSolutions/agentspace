@@ -3714,6 +3714,7 @@ only when AWS refused a command that sets the host up (#0509, D195 R4), and it k
   zones it had none in, in the order they were tried, with none when none is known. **The type MUST be lowercase letters, digits
   and `-` about one `.`, and a zone lowercase letters, digits and `-`**; any other text makes the note one
   that cannot be read. **A program from before v1.15 takes this note as one it cannot read**, and says nothing of it.
+  **One from before v1.16 takes a `stack-refused` note so**, too.
   **It MUST NOT hold AWS's words or an ID**: those are in the run's
   [`provision.log`](#the-provisioning-runs-log).
 - **`refused`'s sentence MUST stay byte for byte as v1.13 wrote it** (D197 W5). A program of v1.13 reads that
@@ -3726,7 +3727,8 @@ only when AWS refused a command that sets the host up (#0509, D195 R4), and it k
 | `unreadable` | Step 1: the host registry or the project list cannot be read |
 | `log` | Step 2: the run's log cannot be opened, or its lock cannot be for a reason other than another holder |
 | `record` | Step 3, or step 8, a quick start's included: the host registry cannot be changed |
-| `deploy` | Step 4, finding the host's type included, and a deploy AWS denies |
+| `deploy` | Step 4, finding the host's type included, but for a deploy AWS refused, which was this word's too until v1.16 |
+| `stack-refused` | From v1.16: step 4, since AWS refused the host's stack for want of a right or of a valid token, or the role agentspace makes stacks with could not be taken ([operator.md, A refused stack](operator.md#a-refused-stack); #0542, D215 R1), which wins over `no-capacity`. It carries nothing |
 | `no-capacity` | From v1.15: step 4 or step 5, a quick start's included, since AWS has no host of the type free ([operator.md, No capacity](operator.md#no-capacity)), which wins over the step it ended |
 | `start` | Step 5 |
 | `sync` | Step 6 |

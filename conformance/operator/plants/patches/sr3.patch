@@ -1,0 +1,13 @@
+diff --git a/crates/agentspace-sync/src/provision.rs b/crates/agentspace-sync/src/provision.rs
+index f0a97a05..50ac640e 100644
+--- a/crates/agentspace-sync/src/provision.rs
++++ b/crates/agentspace-sync/src/provision.rs
+@@ -888,7 +888,7 @@ fn end_deploy(
+             crate::deploy_events::read(aws, &region, &stack, started)
+         };
+         let reason = operation.as_ref().map(|o| o.reason.as_str());
+-        let refusal = [Some(text.as_str()), reason]
++        let refusal = [Some(text.as_str()), reason.filter(|_| false)]
+             .into_iter()
+             .flatten()
+             .find(|said| stack_refusal::is_stack_refusal(said));

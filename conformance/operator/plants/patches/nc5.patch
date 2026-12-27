@@ -1,19 +1,19 @@
 diff --git a/crates/agentspace-sync/src/provision.rs b/crates/agentspace-sync/src/provision.rs
-index 89d221c..67ac4e4 100644
+index 01dc118..5f495d1 100644
 --- a/crates/agentspace-sync/src/provision.rs
 +++ b/crates/agentspace-sync/src/provision.rs
-@@ -852,6 +852,7 @@ fn end_deploy(
-             log.line_with("deploy", "kept", Some(&stack_field), Some(why));
-             say.progress(&format!("Left stack '{stack}' as it is: {why}"), None);
-         };
+@@ -904,6 +904,7 @@ fn end_deploy(
+         let instance_type = attempt.instance_type.clone().unwrap_or_default();
+         tell_full(at, "deploy", &instance_type, creation.zone.as_deref());
+         full.extend(creation.zone.clone());
 +        if !creation.others.is_empty() {
-         match capacity::remove_own_stack(aws, say, &attempt, &operation) {
+         match remove_stack(at, &attempt, &operation) {
              Ok(()) => {}
-             Err(NotRemoved::Kept(why)) => {
-@@ -866,6 +867,7 @@ fn end_deploy(
+             Err(NotRemoved::Unremoved(why)) if stack_refusal::is_stack_refusal(&why) => {
+@@ -913,6 +914,7 @@ fn end_deploy(
              }
+             Err(_) => return end(failed, SetupCause::Deploy),
          }
-         log.line_with("deploy", "removed", Some(&stack_field), None);
 +        }
          if !attempt.go_on() {
              let message = format!(

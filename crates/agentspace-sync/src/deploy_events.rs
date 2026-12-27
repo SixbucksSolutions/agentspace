@@ -1,7 +1,7 @@
 //! AWS's reason for a provisioning run's failed stack deploy (docs/decisions.md, D193 X6;
 //! docs/operator.md, provision, step 4): a resize or a start past the account's vCPU limit, or for
 //! which AWS has no host free, says so in the stack's events alone, never in what
-//! `cloudformation deploy` prints.
+//! `cloudformation deploy` prints. A refusal can be in either (D215 R1).
 //!
 //! RFC 2119 keywords, and the capitals are load-bearing.
 //!
@@ -9,10 +9,16 @@
 //!   calls that failed with AWS's own refusal; a person's `deploy` MUST NOT make the call.
 //! - **The read is best effort.** A call that fails, or an answer that is not of its form, gives no
 //!   reason and MUST NOT change the run's failure.
-//! - **The run acts on one reason alone, that AWS has no host free** ([`mod@crate::capacity`]; D206
-//!   W7); every other is only logged.
+//! - **The run acts on two reasons alone, that AWS refused the stack** ([`mod@crate::stack_refusal`];
+//!   D215 R1) **and that it has no host free** ([`mod@crate::capacity`]; D206 W7); every other is only
+//!   logged.
 //! - **The reason is the oldest `_FAILED` event's with one**, among those of the operation: the
 //!   events newer than the stack's own `CREATE_IN_PROGRESS` or `UPDATE_IN_PROGRESS`, which began it.
+//! - **With no such event, a refusal on the stack's own event that begins its rollback is the reason**, and
+//!   any other text there MUST NOT be: it names what failed, and not why. A creation refused before its
+//!   first resource has no `_FAILED` event at all: met on 2026-12-25 for a new host's stack, whose own
+//!   `ROLLBACK_IN_PROGRESS` said `AccessDenied. User doesn't have permission to call ec2:DescribeSubnets.
+//!   Rollback requested by user.` **That an update's `UPDATE_ROLLBACK_IN_PROGRESS` says it so was not met.**
 //! - **With that beginning event not within what was read, there MUST be no reason**, since the
 //!   events read could then be an older operation's too.
 //! - **The beginning event MUST be no older than 60 seconds before the run started its deploy**, by
@@ -27,6 +33,8 @@ use std::time::{Duration, SystemTime};
 use agentspace_box::{nanos_since_epoch, parse_aws_time};
 use agentspace_operator_api::{Aws, Call, Output};
 use serde_json::Value;
+
+use crate::stack_refusal::is_stack_refusal;
 
 /// How long before the run started its deploy the event that began the operation MAY be stamped,
 /// for the difference between the run's clock and AWS's.
@@ -84,20 +92,24 @@ pub(crate) fn read(
 
 /// The operation of the deploy started at `started`, which failed, from `describe-stack-events`'
 /// answer, whose `StackEvents` are newest first. Its reason is the `ResourceStatusReason` of the oldest
-/// event of the operation whose `ResourceStatus` ends `_FAILED` and that has a non-empty one. `None` when no
+/// event of the operation whose `ResourceStatus` ends `_FAILED` and that has a non-empty one, or with none the
+/// refusal ([`is_stack_refusal`]) on the stack's own event that began its rollback. `None` when no
 /// event qualifies, when the event that began the operation is not in the answer or is not of this
 /// deploy ([`is_since`]), and when `StackEvents` is no list or an event up to that one has no
 /// `ResourceStatus`. The reading stops at the first beginning event and never goes on to an older
 /// one.
 pub(crate) fn failed_operation(answer: &Value, started: SystemTime) -> Option<FailedOperation> {
     let mut oldest = None;
+    let mut rolled_back = None;
     let mut newest_own = None;
     for event in answer.get("StackEvents")?.as_array()? {
         let status = member(event, "ResourceStatus")?;
         if is_the_stacks_own(event) {
             newest_own.get_or_insert(status);
             if matches!(status, "CREATE_IN_PROGRESS" | "UPDATE_IN_PROGRESS") {
-                let reason = oldest.filter(|_| is_since(event, started, CLOCK_DIFFERENCE))?;
+                let reason = oldest
+                    .or(rolled_back)
+                    .filter(|_| is_since(event, started, CLOCK_DIFFERENCE))?;
                 let created = member(event, "StackId").filter(|_| status == "CREATE_IN_PROGRESS");
                 return Some(FailedOperation {
                     reason: String::from(reason),
@@ -105,6 +117,12 @@ pub(crate) fn failed_operation(answer: &Value, started: SystemTime) -> Option<Fa
                     began_since: is_since(event, started, Duration::ZERO),
                     rollback_failed: newest_own == Some("UPDATE_ROLLBACK_FAILED"),
                 });
+            }
+            if matches!(
+                status,
+                "ROLLBACK_IN_PROGRESS" | "UPDATE_ROLLBACK_IN_PROGRESS"
+            ) {
+                rolled_back = member(event, "ResourceStatusReason").filter(|r| is_stack_refusal(r));
             }
         }
         if status.ends_with("_FAILED")
@@ -287,6 +305,85 @@ mod tests {
             assert_eq!(found.reason, VCPU, "{timestamp}");
             assert_eq!(found.began_since, since, "{timestamp}");
         }
+    }
+
+    /// The two texts met on 2026-12-25: a resource's, and the one on a stack's own rollback event.
+    const TOKEN: &str = "The security token included in the request is invalid";
+    const DENIED: &str = "AccessDenied. User doesn't have permission to call ec2:DescribeSubnets. Rollback requested by user.";
+
+    /// The events of the `agentspace-requests` stack AWS refused on 2026-12-25, as they were: each
+    /// resource's own reason is taken over the rollback's, which names them alone.
+    #[test]
+    fn a_creation_refused_at_its_resources_gives_the_resources_reason() {
+        let failed = |kind: &str| event(kind, "", "CREATE_FAILED", Some(TOKEN));
+        let events = [
+            stack("ROLLBACK_COMPLETE", None),
+            stack(
+                "ROLLBACK_IN_PROGRESS",
+                Some(
+                    "The following resource(s) failed to create: [Queue, Topic]. Rollback requested by user.",
+                ),
+            ),
+            failed("AWS::SQS::Queue"),
+            failed("AWS::SNS::Topic"),
+            stack("CREATE_IN_PROGRESS", Some("User Initiated")),
+            stack("REVIEW_IN_PROGRESS", Some("User Initiated")),
+        ];
+        assert_eq!(of(&events).as_deref(), Some(TOKEN));
+    }
+
+    /// The events of a new host's stack AWS refused on 2026-12-25, as they were: none is a `_FAILED` one,
+    /// and the refusal is on the stack's own rollback event. An update's is read the same way, which was
+    /// not met.
+    #[test]
+    fn a_refusal_on_the_stacks_own_rollback_is_the_reason_when_nothing_failed() {
+        let events = [
+            stack("ROLLBACK_COMPLETE", None),
+            stack("ROLLBACK_IN_PROGRESS", Some(DENIED)),
+            stack("CREATE_IN_PROGRESS", Some("User Initiated")),
+            stack("REVIEW_IN_PROGRESS", Some("User Initiated")),
+        ];
+        let found = failed_operation(&json!({ "StackEvents": events }), started()).unwrap();
+        assert_eq!(
+            (found.reason.as_str(), found.created.as_deref()),
+            (DENIED, Some(STACK_ID))
+        );
+        let events = [
+            stack("UPDATE_ROLLBACK_COMPLETE", None),
+            stack("UPDATE_ROLLBACK_IN_PROGRESS", Some(DENIED)),
+            stack("UPDATE_IN_PROGRESS", Some("User Initiated")),
+        ];
+        assert_eq!(of(&events).as_deref(), Some(DENIED));
+    }
+
+    /// Any other text on that event is no reason, nor is a refusal on a nested stack's, on another event of
+    /// the stack's own or on an older operation's; and a failed event's reason is taken first.
+    #[test]
+    fn nothing_else_on_a_rollback_event_is_a_reason() {
+        let begun = || stack("CREATE_IN_PROGRESS", Some("User Initiated"));
+        let rollback = |reason| stack("ROLLBACK_IN_PROGRESS", Some(reason));
+        for text in [
+            "The following resource(s) failed to create: [Instance]. Rollback requested by user.",
+            VCPU,
+            "",
+        ] {
+            assert_eq!(of(&[rollback(text), begun()]), None, "{text}");
+        }
+        let nested = event(
+            "AWS::CloudFormation::Stack",
+            NESTED_ID,
+            "ROLLBACK_IN_PROGRESS",
+            Some(DENIED),
+        );
+        assert_eq!(of(&[nested, begun()]), None);
+        let complete = stack("ROLLBACK_COMPLETE", Some(DENIED));
+        assert_eq!(of(&[complete, begun()]), None);
+        assert_eq!(of(&[begun(), rollback(DENIED), begun()]), None);
+        let failed = instance("CREATE_FAILED", Some(VCPU));
+        let events = [rollback(DENIED), failed, begun()];
+        assert_eq!(of(&events).as_deref(), Some(VCPU));
+        // With no beginning event read there is still none.
+        assert_eq!(of(&[rollback(DENIED)]), None);
     }
 
     #[test]
