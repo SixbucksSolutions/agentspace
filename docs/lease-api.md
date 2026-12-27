@@ -2721,6 +2721,9 @@ vCPUs.
   has in place of the memory.** A plan that no size holds is `plan_too_large` alone.
 - **It MUST NOT lower anything**: a `windows/amd64` lease has at least 64 GiB whatever it asks, and a plan's lease what its plan
   asks ([Plan](#plan)).
+- **A resident lease that is to share its compute with a plan's lease SHOULD ask for that plan's memory from the start**, as
+  in `--resident --size m --memory 16`. At `m` alone it holds 8 GiB on Linux, and while it does, a plan of 3 to 12 agents, which
+  asks for 9 to 16 GiB, is `no_capacity`. Until v1.16 the two were met by the same compute.
 - **No lease that asks for memory has been served by a real host yet (2026-12-27)**, so how fast one is, and how long the change
   of a host takes, are not measured.
 - **Accepted:** a whole number of GiB from 1 to 65536, in ASCII digits alone, leading zeros allowed, with surrounding
