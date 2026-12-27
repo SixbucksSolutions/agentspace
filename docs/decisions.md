@@ -11600,3 +11600,13 @@ RFC 2119 keywords; the capitals are load-bearing. **Terry, 2026-12-27:** "I want
 - **V2, #0338 becomes v1.20, whole.** Its eight folded cards, #0005, #0008, #0010, #0011, #0014, #0015, #0016 and #0017, were read, and none is about several hosts of a project. It comes after v1.19 (#0337), which keeps its number. This replaces D224 T2's order of the two: Terry had moved #0338 up for the hosts he took it to hold.
 - **V3, the order on the board:** #0543 `blocks` #0614, which `blocks` #0615, which `blocks` #0337, which `blocks` #0338.
 - **V4, a host's name says why it exists, and `host-001` goes at v1.18's install** (Terry, the same day: "we will be ditching host-001 once 1.18 pushes to prod", and "I want `architect.xpired.project.agentspace` and `win-test-01.localswim-0789.xpired.project.agentspace` and the rest. Multiple hosts per project, each one giving Terry a useful reminder of why we are paying for its compute and storage"). The form is `<hostname>[.<what it is for>].<project>.project.agentspace`. It replaces D194 N1's number. The architect's first V4, which kept `host-001`, was wrong, and stood for minutes.
+
+## D226: agentspace is a fully managed service, and what a project changes in it is the project's own to bear
+
+RFC 2119 keywords; the capitals are load-bearing. **Terry, 2026-12-27:** "_agentspace_ is a fully managed service. any changes to X, Y, and Z are strictly discouraged and any bad results are not agentspace's problem". It came from two cases of the same day: "treat /data like managed storage because it is. if you go messing with fstab you may affect our ability to provide you with service, so really and truly, just DO NOT", and the same for a Windows host's added disks.
+
+- **F1, a project has root on its host, and is an administrator on a Windows one.** It can change anything, and agentspace neither prevents it nor looks for it.
+- **F2, a project MUST NOT change what agentspace manages.** The user guide lists it near its top, for both systems, from the install scripts: the data disks' places and mounts, sshd and what it trusts, agentspace's own programs, services and state, patching, the network, the wrappers and tokens, and the host's resources in AWS.
+- **F3, what comes of such a change is the project's:** a host that does not come up, lost data, or no more service. agentspace MAY retire such a host, and owes no mending.
+- **F4, everything else on the host is the project's to use freely,** its packages, toolchains and files among them.
+- **F5, the other side of the bargain:** what agentspace manages, agentspace keeps working, and it takes away nothing it is not sure it may (D224 T6). A project that needs one of these changed asks agentspace's keeper.
