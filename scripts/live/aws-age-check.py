@@ -1613,6 +1613,7 @@ class Check:
         """Removes all and returns the names not seen gone. A second round takes what the first could not, such
         as a disk that the host held, or a stack that a cut deploy made after it was looked for."""
         self.removing = True
+        self.say(f"Removing what run {self.run} made, which can take many minutes")
         self.signals_said = min(self.signals, 1)
         # First, and again with its role: the stacks take many minutes, and it is the one thing that gives a right.
         self.safely(self.detach_policy)
@@ -1685,6 +1686,8 @@ class Check:
             raise Refuse(f"The sign-in's age could not be read: {self.mask(why)[:300]}")
         self.started_age = self.age()
         self.say(f"The newest ACTIVE sign-in is {self.age_text(self.started_age)} old, made by {client}")
+        # Silence MUST NOT look like the end: a person who closes the window leaves a host running.
+        self.say("A stack can take many minutes with no line. The run has ended when it says what is left")
         undone = self.take_steps()
         self.safely(lambda: self.settle_undone(undone))
         left = self.remove_everything()
@@ -1743,8 +1746,21 @@ class Check:
             self.say(f"Nothing of run {self.run} was found in {self.region}. A run's first line gives its number and "
                      "its region")
 
+    def refuse_another_region(self):
+        """The run's role alone says which region the run was in. A clean-up in another one would remove it, find
+        nothing else, and so lose the one trace of a host that still runs."""
+        try:
+            answer = self.call("iam get-role", "--role-name", self.own)
+        except Cut:
+            raise Refuse("Interrupted before anything was removed") from None
+        region = region_of(dig(answer.json, "Role")) if answer.ok else None
+        if region and region != self.region:
+            raise Refuse(f"Run {self.run} was in {region}, so nothing was removed. Run this again with --clean-up "
+                         f"{self.run} --region {region}")
+
     def clean_up(self):
         self.begin()
+        self.refuse_another_region()
         left = self.remove_everything()
         self.say_left(left)
         return 1 if left or self.unexpected or not self.found else 0

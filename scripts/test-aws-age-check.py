@@ -2470,6 +2470,13 @@ class WholeRunTests(Base):
         self.assertEqual(result.lines[0].count(result.run), 2)
         self.assertRegex(
             result.lines[1], r"^The newest ACTIVE sign-in is 13 h \d\d min old, made by CLI$")
+        # Two words before the long silences, so that nobody closes the window on a host that runs.
+        self.assertEqual(result.lines[2], "A stack can take many minutes with no line. The run has ended when it "
+                         "says what is left")
+        at = result.lines.index("Removing what run {} made, which can take many minutes".format(result.run))
+        deleted = next(n for n, line in enumerate(result.lines) if ": cloudformation delete-stack, " in line)
+        self.assertLess(at, deleted)
+        self.assertGreater(at, next(n for n, line in enumerate(result.lines) if ": iam delete-role, " in line))
         now = time.gmtime()
         month, day, hour = (int(result.run[at:at + 2]) for at in (0, 2, 4))
         self.assertEqual((month, day), (now.tm_mon, now.tm_mday), "The run is named by the UTC day")
@@ -3164,7 +3171,8 @@ class HalfMadeTests(Base):
 
     def test_clean_up_of_a_run_killed_with_an_attached_policy(self):
         result, before = self.killed_at("iam list-attached-role-policies")
-        first = next(e for e in result.bench.log()[before:] if e["kind"] != "configure get")
+        # Its settings and the look at the run's region change nothing.
+        first = next(e for e in result.bench.log()[before:] if e["kind"] not in ("configure get", "iam get-role"))
         self.assertEqual(first["kind"], "iam detach-role-policy", "Before the stacks, not after them")
 
     def test_a_first_delete_that_failed_is_said(self):
@@ -3222,6 +3230,18 @@ class CleanUpTests(Base):
         result = self.cleaned(args=("--region", "eu-west-1"), bench=result.bench)
         self.all_gone(result, "eu-west-1")
 
+    def test_a_role_of_another_region_is_kept(self):
+        # It is the one trace of what the run left there.
+        words = "agentspace's check of its AWS calls, in eu-west-1"
+        bench = Bench(self)
+        for description in (words, words + ", changed"):
+            result = self.cleaned(bench=bench, roles=self.a_run_role(description=description))
+            self.assertEqual(result.code, 2, result.brief())
+            self.assertEqual(result.last, "Run {0} was in eu-west-1, so nothing was removed. Run this again with "
+                             "--clean-up {0} --region eu-west-1".format(self.RUN), result.brief())
+            self.assertEqual(bench.left(), ["role " + self.OWN], result.brief())
+        self.all_gone(self.cleaned(args=("--region", "eu-west-1"), bench=bench), "eu-west-1")
+
     def test_a_disk_that_something_holds_is_detached(self):
         self.all_gone(self.cleaned(volumes=self.a_disk(**self.ATTACHED)))
 
@@ -3251,10 +3271,10 @@ class CleanUpTests(Base):
         self.assertEqual(not_removed_problems(result, self.OWN), [], result.brief())
 
     def test_a_role_that_is_not_listed_at_first(self):
-        # Both looks of the first round miss it, so the look at the end and the second round are what find it.
-        # A look that asked once would miss it there too.
+        # The look at its region and both looks of the first round miss it, so the look at the end and the second
+        # round are what find it. A look that asked once would miss it there too.
         self.all_gone(self.cleaned(faults=[{
-            "kind": "iam get-role", "do": "error", "code": "NoSuchEntity", "message": "no", "last": 2}],
+            "kind": "iam get-role", "do": "error", "code": "NoSuchEntity", "message": "no", "last": 3}],
             roles=self.a_run_role()))
 
     def test_a_look_up_that_fails_counts_as_not_removed(self):
