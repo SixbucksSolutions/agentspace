@@ -41,8 +41,8 @@ agentspace lease create --project <project> --platform windows/amd64 --size 2xl 
 - **A disk stays, and is paid for, until it is removed**, while the host is stopped too (D217 K4). No release removes
   one, and neither does a lease that leaves it out. Removing one takes Terry's word
   ([A Linux host's disks](#a-linux-hosts-disks), [A Windows host's disks](#a-windows-hosts-disks-and-what-a-stop-keeps)).
-- **A project MUST NOT put a data disk in `/etc/fstab`.** Agentspace mounts it, and a line there can keep the host from
-  starting ([No disk in `/etc/fstab`](#no-disk-in-etcfstab)).
+- **Treat `/data` as managed storage, because it is.** A project MUST NOT touch `/etc/fstab` for it: agentspace mounts each
+  disk, and a line there can keep the host from starting ([No disk in `/etc/fstab`](#no-disk-in-etcfstab)).
 - **Another platform is another host**, with disks of its own, and the project MUST be approved for it first:
   agentspace's keeper adds it on Terry's word.
 - **A project's keeper on the laptop runs these lines, or Terry.** A session on a host asks its project's keeper
@@ -652,16 +652,20 @@ here.
 
 ### No disk in `/etc/fstab`
 
-**A project MUST NOT add a line for a data disk to `/etc/fstab`.** Agentspace mounts each disk itself, after the boot, and
-nothing waits for it, so a host comes up even when a disk is missing.
+**`/data` is managed storage, and a project MUST NOT add a line for a data disk to `/etc/fstab`.** Agentspace mounts each
+disk itself, after the boot, and nothing waits for it, so a host comes up even when a disk is missing.
 
 - **A line there for a disk that is gone can stop the boot, and ssh with it**, so nobody can log in to take it out. It has
   happened on a host. `nofail` in the line helps for a disk of the project's own making. For agentspace's disks no line is
   right.
+- **Such an edit can keep agentspace from serving the project at all**: a host that does not come up takes no lease, no
+  repair over ssh and no new disk.
 - **The project has root on its host, so this is its own to keep.** Agentspace does not look for such lines and does not
   mend them. A host that does not come up for one is the project's loss, with whatever was on its own disk alone.
 - **In its place, ask for the disk in the lease**, and have a script that needs it wait for
   `mountpoint /data/<name>` to succeed.
+
+**So, really and truly: DO NOT.**
 
 ### How fast a disk a size can use
 
