@@ -7,7 +7,7 @@
 
 use std::sync::LazyLock;
 
-pub(crate) const TOP: &str = r##"Usage: agentspace-operator <command> [-Host <project> | -All] [-Platform <os/arch>] [-GiB <n>] [-Alias <alias>] [-InstanceType <type>] [-Confirm <host name>] [-Unleased] [-Project <project>] [-Remove] [-Set <region>] [-Region <region>] [-Add <disk>] [-Grow <disk>] [-Iops <n>] [-Mbps <n>] [-DiscardWork] [-Join] [-Check] [-Quiet] [--help]
+pub(crate) const TOP: &str = r##"Usage: agentspace-operator <command> [-Host <project> | -All] [-Platform <os/arch>] [-GiB <n>] [-Alias <alias>] [-InstanceType <type>] [-Confirm <host name>] [-Unleased] [-Project <project>] [-Remove] [-Set <region>] [-Region <region>] [-Add <disk>] [-Grow <disk>] [-Rename <disk>] [-Name <new name>] [-Iops <n>] [-Mbps <n>] [-DiscardWork] [-Join] [-Check] [-Quiet] [--help]
 
 Manages agentspace's hosts from the laptop: each host's stack, its power, its
 system files and toolchain, the SSH CA they trust, the localswim Bot token
@@ -39,7 +39,8 @@ Commands:
   region     Show the current region and the regions with a network, or
              set the current region
   network    Make agentspace's network in a region that has none
-  disk       List, add, grow or remove the disks a project adds to its host
+  disk       List, add, grow, rename or remove the disks a project adds to
+             its host
   desktop    Open the desktop of a project's Windows GPU host in Amazon
              DCV's viewer
   tailscale-client
@@ -82,6 +83,8 @@ Parameters:
   -Add <disk>      For disk: the disk to make or raise, by its name on Linux
                    and its letter, D, E, F or G, on Windows
   -Grow <disk>     For disk: the disk to grow
+  -Rename <disk>   For disk on a Linux host: the disk to give another name
+  -Name <new name> For disk -Rename: the disk's new name
   -Iops <n>        For disk -Add: the disk's IOPS
   -Mbps <n>        For disk -Add: the disk's MiB/s
   -DiscardWork     For disk -Remove on a Linux host: look for no unsaved work
@@ -367,18 +370,20 @@ more than six. No VPC or subnet ID is ever printed.
 Exit codes: 0 success; 1 failure.
 "##;
 
-pub(crate) const DISK: &str = r##"Usage: agentspace-operator disk -Host <project> -Platform <os/arch> [-Add <disk> -GiB <n> [-Iops <n>] [-Mbps <n>] | -Grow <disk> -GiB <n> | -Remove <disk> -Confirm <host name>:<disk> [-DiscardWork]] [-Quiet]
+pub(crate) const DISK: &str = r##"Usage: agentspace-operator disk -Host <project> -Platform <os/arch> [-Add <disk> -GiB <n> [-Iops <n>] [-Mbps <n>] | -Grow <disk> -GiB <n> | -Rename <disk> -Name <new name> | -Remove <disk> -Confirm <host name>:<disk> [-DiscardWork]] [-Quiet]
 
-Lists, adds, grows or removes the disks a project adds to its host, up to
-four. Each is an EBS volume of its own, encrypted, gp3, and stays when the
-host stops. With none of -Add, -Grow and -Remove it lists the host's disks.
+Lists, adds, grows, renames or removes the disks a project adds to its host,
+up to four. Each is an EBS volume of its own, encrypted, gp3, and stays when
+the host stops. With none of -Add, -Grow, -Rename and -Remove it lists the
+host's disks.
 
 <disk> is a disk's name on Linux, where the disk is at /data/<name>, and its
 letter on Windows, D, E, F or G, which is the drive's. A name is 3 to 40
 lower-case letters, digits and single hyphens, of two words or more, and says
 what is on the disk, such as agentspace-git-repo, or which ticket it is for,
 such as 9876-scratch-storage. A Linux disk that was made with a letter keeps
-it, at /data/<letter> in lower case, and no new one gets a letter.
+it, at /data/<letter> in lower case, until -Rename gives it a name, and no
+new one gets a letter.
 
   -Host <project>   The project whose host it is; required.
   -Platform <os/arch>
@@ -390,6 +395,12 @@ it, at /data/<letter> in lower case, and no new one gets a letter.
                     formatted anew. Run it again to finish an add that
                     stopped part way.
   -Grow <disk>      Add -GiB GiB to the disk, and to its file system.
+  -Rename <disk>    Give a Linux host's disk the name -Name says, and move it
+                    to /data/<new name>, with everything on it. Refused while
+                    anything uses the disk. Run it again to finish one that
+                    stopped part way. What names the old place MUST be
+                    changed by hand.
+  -Name <new name>  For -Rename: the disk's new name.
   -Remove <disk>    Delete the disk and everything on it, for good. A Linux
                     host first looks for work in git that is only there, and
                     refuses when it finds any.
@@ -408,13 +419,13 @@ it, at /data/<letter> in lower case, and no new one gets a letter.
                     one.
   -Quiet            Print no progress; the list and failures still print.
 
--Add and -Grow need the host running: take a lease first. So does -Remove on
-Linux without -DiscardWork. The list and every other -Remove do not. All but
-the list refuse a host that a provisioning run, a deploy or another disk
-command is working on. AWS allows four changes of a disk in 24 hours, each
-only once the one before is completed, and can take hours to bring a disk to
-a new speed. A disk that holds anything is never formatted. retire refuses a
-host that still has a disk.
+-Add, -Grow and -Rename need the host running: take a lease first. So does
+-Remove on Linux without -DiscardWork. The list and every other -Remove do
+not. All but the list refuse a host that a provisioning run, a deploy or
+another disk command is working on. AWS allows four changes of a disk in 24
+hours, each only once the one before is completed, and can take hours to
+bring a disk to a new speed. A disk that holds anything is never formatted.
+retire refuses a host that still has a disk.
 
 Exit codes: 0 success, or no disk to remove; 1 failure.
 "##;

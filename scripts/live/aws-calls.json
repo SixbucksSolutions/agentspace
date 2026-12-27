@@ -10,6 +10,7 @@
     {"kind": "ec2 attach-volume", "route": "sign-in", "cases": ["a disk attached to a host"]},
     {"kind": "ec2 create-tags", "route": "sign-in", "cases": ["a host named"]},
     {"kind": "ec2 create-volume", "route": "sign-in", "cases": ["a disk made"]},
+    {"kind": "ec2 delete-tags", "route": "sign-in", "cases": ["a disk's old tags deleted"]},
     {"kind": "ec2 delete-volume", "route": "sign-in", "cases": ["a disk deleted"]},
     {"kind": "ec2 describe-availability-zones", "route": "sign-in", "cases": ["a region's zones"]},
     {"kind": "ec2 describe-instance-type-offerings", "route": "sign-in", "cases": ["the zones that offer a type"]},

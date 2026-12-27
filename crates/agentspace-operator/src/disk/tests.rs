@@ -97,13 +97,16 @@ impl World {
     }
 
     fn run_line(&self, line: &[&str], exit: i32) -> Ran {
+        self.run_over(line, FakeRemote::new(exit))
+    }
+
+    fn run_over(&self, line: &[&str], remote: FakeRemote) -> Ran {
         let args: Vec<String> = line.iter().map(|s| s.to_string()).collect();
         let request = match parse(&args) {
             Parsed::Run(request) => request,
             other => panic!("{other:?}"),
         };
         let say = FakeSay::new(request.quiet);
-        let remote = FakeRemote::new(exit);
         let result = dispatch(
             &request,
             &Parts {
@@ -142,9 +145,13 @@ impl World {
     }
 
     fn disk(&self, rest: &[&str], exit: i32) -> Ran {
+        self.disk_over(rest, FakeRemote::new(exit))
+    }
+
+    fn disk_over(&self, rest: &[&str], remote: FakeRemote) -> Ran {
         let mut line = vec!["disk", "-Host", PROJECT, "-Platform", &self.key.platform];
         line.extend(rest);
-        self.run_line(&line, exit)
+        self.run_over(&line, remote)
     }
 
     fn write_leases(&self, leases: &str) {
@@ -1393,5 +1400,429 @@ fn retire_refuses_a_linux_host_that_has_a_disk_and_one_whose_disks_it_cannot_rea
         let read = READ.replace(PLATFORM, platform);
         assert_eq!(w.ec2.calls(), [read.as_str(), read.as_str()]);
         assert_eq!(std::fs::read(hosts_path(&w.ctx.home)).unwrap(), hosts);
+    }
+}
+
+// ---- -Rename (D219 N5) ---------------------------------------------------------------------------
+
+const PHOTOS: &str = "photo-raw";
+const MARK: &str = "agentspace-new-name";
+
+/// The two shapes of a rename: from a letter to a name, and from a name to a name. Each is what the disk
+/// is called, how it is given on the line, and how a message shows it.
+const RENAMES: [(&str, &str, &str); 2] = [("D", "d", "D:"), (PHOTOS, PHOTOS, PHOTOS)];
+
+fn there(name: &str) -> Vol {
+    vol(VOLUME, name, 200).on(INSTANCE, "attached")
+}
+
+fn rename_to<'a>(old: &'a str, new: &'a str) -> [&'a str; 4] {
+    ["-Rename", old, "-Name", new]
+}
+
+/// The three calls that change something in a rename from `old` to [`REPO`], in order.
+fn rename_calls(host: &str, old: &str) -> [String; 3] {
+    let letter = if old.len() == 1 {
+        "Key=agentspace-letter "
+    } else {
+        ""
+    };
+    [
+        format!("ec2 create-tags --resources {VOLUME} --tags Key=agentspace-new-name,Value={REPO}"),
+        format!(
+            "ec2 create-tags --resources {VOLUME} --tags Key=Name,Value={host}-{REPO} Key=agentspace-name,Value={REPO}"
+        ),
+        format!("ec2 delete-tags --resources {VOLUME} --tags {letter}Key=agentspace-new-name"),
+    ]
+}
+
+/// The two lines a rename from `old`, shown as `label`, ends with.
+fn renamed_lines(host: &str, old: &str, label: &str) -> [String; 2] {
+    [
+        format!("Disk {label} of '{host}' is {REPO} now, at /data/{REPO}."),
+        format!(
+            "Change what still names /data/{}: each checkout with linked worktrees ('git worktree repair <path of each>'), the folder of a saved connection, and scripts.",
+            old.to_lowercase()
+        ),
+    ]
+}
+
+/// The disk is called [`REPO`], and no tag of the rename is left on it.
+fn is_renamed(w: &World) {
+    let volumes = w.volumes();
+    assert_eq!(volumes.len(), 1);
+    assert_eq!(volumes[0].name, REPO);
+    let name = format!("{}-{REPO}", w.key.host_name());
+    assert_eq!(volumes[0].more_tags, [("Name".to_string(), name)]);
+}
+
+#[test]
+fn a_rename_marks_the_volume_has_the_host_do_it_and_then_changes_the_tags() {
+    for (platform, host) in LINUX {
+        for (old, given, label) in RENAMES {
+            let w = World::new(
+                "disk-rename",
+                platform,
+                vec![there(old), vol(SECOND, "E", 64)],
+            );
+            let read = READ.replace(PLATFORM, platform);
+            let ran = w.disk(&rename_to(given, REPO), 0);
+            ran.result.unwrap();
+            let [mark, name, drop] = rename_calls(host, old);
+            assert_eq!(w.ec2.calls(), [INSTANCES, &read, &mark, &name, &drop]);
+            assert_eq!(ran.ssh, [format!("remote-form[rename {VOLUME} {REPO}]")]);
+            assert_eq!(w.reach.calls().len(), 1, "It signs once");
+            let [done, change] = renamed_lines(host, old, label);
+            assert_eq!(
+                ran.lines,
+                [
+                    format!("Renaming disk {label} to {REPO} on the host..."),
+                    done,
+                    change
+                ]
+            );
+            assert!(w.ec2.regions.borrow().iter().all(|r| r == REGION));
+            w.ec2.volumes.borrow_mut().retain(|v| v.id == VOLUME);
+            is_renamed(&w);
+            // Run again, there is nothing to do, and the host is not asked.
+            let ran = w.disk(&rename_to(given, REPO), 0);
+            ran.result.unwrap();
+            assert!(ran.ssh.is_empty());
+            assert_eq!(w.ec2.calls(), [INSTANCES, &read]);
+            assert_eq!(
+                ran.lines,
+                [format!(
+                    "Host '{host}' has no disk {label} and has a disk {REPO} already; there is nothing to rename."
+                )]
+            );
+            // -Quiet hides every line of it.
+            let w = World::new("disk-rename-quiet", platform, vec![there(old)]);
+            let ran = w.disk(&["-Quiet", "-Rename", given, "-Name", REPO], 0);
+            ran.result.unwrap();
+            assert!(ran.lines.is_empty());
+        }
+    }
+}
+
+/// What a real ssh sends: the host's own program, by the platform's own text.
+#[test]
+fn a_rename_sends_the_host_its_own_programs_rename() {
+    for (platform, _) in LINUX {
+        let mut w = World::new("disk-rename-script", platform, vec![there("D")]);
+        w.reach.seam = None;
+        let ran = w.disk(&rename_to("D", REPO), 0);
+        ran.result.unwrap();
+        assert_eq!(
+            ran.ssh,
+            [format!(
+                "if test -x /usr/local/sbin/agentspace-disk; then sudo -n /usr/local/sbin/agentspace-disk rename --volume {VOLUME} --to {REPO}; c=$?; if test $c -eq 2; then echo 'agentspace-disk on this host cannot rename a disk yet; run agentspace-operator sync first' >&2; fi; exit $c; fi; echo 'agentspace-disk is not on this host; run agentspace-operator sync first' >&2; exit 1"
+            )]
+        );
+    }
+}
+
+#[test]
+fn a_rename_that_may_not_start_is_refused_with_nothing_called_after_the_read() {
+    for (platform, host) in LINUX {
+        for (old, given, label) in RENAMES {
+            let not_attached = format!(
+                "agentspace: Disk {label} of '{host}' is not attached to it, so it was not renamed; run 'agentspace-operator disk -Host demo -Platform {platform} -Add {old} -GiB 200' first."
+            );
+            let other = |name: &str| vol(SECOND, name, 64);
+            for (volumes, message) in [
+                (
+                    vec![there(old), other(REPO)],
+                    format!(
+                        "agentspace: Host '{host}' already has a disk {REPO}, so disk {label} was not renamed and nothing was changed."
+                    ),
+                ),
+                // Another disk's rename to the same name, which stopped.
+                (
+                    vec![there(old), other("E").tagged(MARK, REPO)],
+                    format!(
+                        "agentspace: Disk E: of '{host}' is being renamed to {REPO}, so disk {label} was not renamed and nothing was changed."
+                    ),
+                ),
+                (
+                    vec![other("E")],
+                    format!(
+                        "agentspace: Host '{host}' has no disk {label}, so nothing was renamed."
+                    ),
+                ),
+                (
+                    vec![],
+                    format!(
+                        "agentspace: Host '{host}' has no disk {label}, so nothing was renamed."
+                    ),
+                ),
+                (
+                    vec![there(old), other(old)],
+                    format!(
+                        "agentspace: Host '{host}' has more than one disk {label} ({VOLUME} and {SECOND}), so no disk was changed; delete the one that is not wanted by hand first."
+                    ),
+                ),
+                (
+                    vec![vol(VOLUME, REPO, 64), other(REPO)],
+                    format!(
+                        "agentspace: Host '{host}' has more than one disk {REPO} ({VOLUME} and {SECOND}), so no disk was changed; delete the one that is not wanted by hand first."
+                    ),
+                ),
+                (vec![vol(VOLUME, old, 200)], not_attached.clone()),
+                // The host may have renamed a marked one, and would refuse its old name.
+                (
+                    vec![vol(VOLUME, old, 200).tagged(MARK, REPO)],
+                    not_attached.replace(&format!("-Add {old} "), &format!("-Add {REPO} ")),
+                ),
+                (
+                    vec![vol(VOLUME, old, 200).on(OTHER, "attached")],
+                    not_attached.clone(),
+                ),
+                (
+                    vec![vol(VOLUME, old, 200).on(INSTANCE, "detaching")],
+                    not_attached.clone(),
+                ),
+            ] {
+                let w = World::new("disk-rename-refused", platform, volumes.clone());
+                let ran = w.disk(&rename_to(given, REPO), 0);
+                assert!(ran.lines.is_empty() && ran.ssh.is_empty(), "{volumes:?}");
+                assert_eq!(ran.refusal(), message, "{volumes:?}");
+                assert_eq!(
+                    w.ec2.calls(),
+                    [INSTANCES, &READ.replace(PLATFORM, platform)],
+                    "{volumes:?}"
+                );
+                assert!(w.reach.calls().is_empty());
+            }
+            let w = World::new("disk-rename-stopped", platform, vec![there(old)]);
+            *w.ec2.instance_state.borrow_mut() = "stopped".to_string();
+            assert_eq!(
+                w.disk(&rename_to(given, REPO), 0).refusal(),
+                format!(
+                    "agentspace: Host '{host}' is not running, so no disk was changed; take a lease first, then run this again."
+                )
+            );
+            assert_eq!(w.ec2.calls(), [INSTANCES]);
+            let held = agentspace_hosts::try_run_lock_keyed(&w.ctx.home, &w.key)
+                .unwrap()
+                .unwrap();
+            assert_eq!(
+                w.disk(&rename_to(given, REPO), 0).refusal(),
+                format!(
+                    "agentspace: A provisioning run or deploy for '{host}' is already running; no disk was changed."
+                )
+            );
+            assert!(w.ec2.calls().is_empty());
+            drop(held);
+        }
+    }
+}
+
+/// AWS calls the disk by its old name until the host has done its part. The mark that is left changes
+/// nothing, and is not made twice.
+#[test]
+fn a_rename_the_host_refuses_leaves_the_name_and_goes_on_by_the_same_command() {
+    for (platform, host) in LINUX {
+        for (old, given, label) in RENAMES {
+            // An ssh that could not connect, and a program that has no rename, are no other refusal.
+            for exit in [1, 2, 255] {
+                let w = World::new("disk-rename-in-use", platform, vec![there(old)]);
+                let ran = w.disk(&["-Quiet", "-Rename", given, "-Name", REPO], exit);
+                assert_eq!(
+                    ran.refusal(),
+                    format!(
+                        "agentspace: The host did not rename disk {label}, so it is still called that. The lines above say why; running the same command again goes on from there."
+                    )
+                );
+                let read = READ.replace(PLATFORM, platform);
+                let [mark, name, drop] = rename_calls(host, old);
+                assert_eq!(w.ec2.calls(), [INSTANCES, &read, &mark]);
+                assert_eq!(w.volumes()[0].name, old);
+                w.disk(&["-Add", old, "-GiB", "200"], 0).result.unwrap();
+                assert_eq!(w.ec2.calls(), [INSTANCES, &read]);
+                w.disk(&rename_to(given, REPO), 0).result.unwrap();
+                assert_eq!(w.ec2.calls(), [INSTANCES, &read, &name, &drop]);
+                is_renamed(&w);
+            }
+        }
+        // One that could not sign for the host fails with that alone.
+        let mut w = World::new("disk-rename-sign", platform, vec![there("D")]);
+        w.reach = w.reach.failing("access", "agentspace: No certificate.");
+        let ran = w.disk(&rename_to("D", REPO), 0);
+        assert!(ran.ssh.is_empty());
+        assert_eq!(ran.refusal(), "agentspace: No certificate.");
+        assert_eq!(w.volumes()[0].name, "D");
+    }
+}
+
+/// A mark is what finds the disk by the name that a rename was giving it, so another rename MUST NOT
+/// replace it. It is refused before the disk's place is looked at, and nothing is changed.
+#[test]
+fn a_disk_that_is_being_renamed_is_given_no_other_name_until_that_is_finished() {
+    for (platform, host) in LINUX {
+        for (old, given, label) in RENAMES {
+            const THIRD: &str = "swimcoach-build-cache";
+            for volume in [there(old), vol(VOLUME, old, 200)] {
+                let volume = volume.tagged(MARK, THIRD);
+                let w = World::new("disk-rename-marked", platform, vec![volume.clone()]);
+                let ran = w.disk(&rename_to(given, REPO), 0);
+                assert!(ran.lines.is_empty() && ran.ssh.is_empty());
+                assert_eq!(
+                    ran.refusal(),
+                    format!(
+                        "agentspace: Disk {label} of '{host}' is being renamed to {THIRD}, so it was not given another name. Run 'agentspace-operator disk -Host demo -Platform {platform} -Rename {old} -Name {THIRD}' first, then rename it again."
+                    )
+                );
+                let read = READ.replace(PLATFORM, platform);
+                assert_eq!(w.ec2.calls(), [INSTANCES, &read]);
+                assert!(w.reach.calls().is_empty());
+                assert_eq!(w.volumes(), [volume]);
+            }
+            // The two lines it gives, one after the other.
+            let w = World::new(
+                "disk-rename-marked-then",
+                platform,
+                vec![there(old).tagged(MARK, THIRD)],
+            );
+            w.disk(&rename_to(given, THIRD), 0).result.unwrap();
+            w.disk(&rename_to(THIRD, REPO), 0).result.unwrap();
+            is_renamed(&w);
+        }
+    }
+}
+
+/// A rename that stopped before its last step left the disk's own name as its mark, which finds it no
+/// better than its name does. So a rename to yet another name starts from there, and clears it all.
+#[test]
+fn a_mark_that_is_the_disks_own_name_gives_way_to_a_later_rename() {
+    let volume = there(PHOTOS)
+        .tagged("agentspace-letter", "D")
+        .tagged(MARK, PHOTOS);
+    let w = World::new("disk-rename-own-mark", LINUX_ARM64, vec![volume]);
+    w.disk(&rename_to(PHOTOS, REPO), 0).result.unwrap();
+    let calls: Vec<String> = w.ec2.calls().into_iter().filter(|c| is_change(c)).collect();
+    assert_eq!(calls, rename_calls("demo", "D"));
+    is_renamed(&w);
+}
+
+/// Only a disk's own mark says that its rename is unfinished: a mark for another name is another
+/// rename's, and a letter's tag with no mark is nobody's.
+#[test]
+fn a_disk_that_has_the_new_name_and_no_mark_for_it_is_left_alone() {
+    for volume in [
+        there(REPO).tagged(MARK, PHOTOS),
+        there(REPO).tagged("agentspace-letter", "D"),
+        there(REPO)
+            .tagged("agentspace-letter", "D")
+            .tagged(MARK, PHOTOS),
+    ] {
+        let w = World::new("disk-rename-nothing", LINUX_ARM64, vec![volume.clone()]);
+        let ran = w.disk(&rename_to("D", REPO), 0);
+        ran.result.unwrap();
+        assert_eq!(
+            ran.lines,
+            [
+                "Host 'demo' has no disk D: and has a disk agentspace-git-repo already; there is nothing to rename."
+            ]
+        );
+        assert!(!w.ec2.calls().iter().any(|c| is_change(c)));
+        assert_eq!(w.volumes(), [volume]);
+    }
+}
+
+/// The fault this order mends: a rename refused as in use left its mark, and an add of the new name with
+/// more than the disk has raised it before the host refused it.
+#[test]
+fn an_add_of_the_new_name_after_a_refused_rename_changes_nothing_in_aws() {
+    for (platform, host) in LINUX {
+        for (old, given, label) in RENAMES {
+            let w = World::new("disk-rename-then-add", platform, vec![there(old)]);
+            w.disk(&rename_to(given, REPO), 1).refusal();
+            let after = w.volumes();
+            w.ec2.calls();
+            // The host can take the name, since nothing is at its place, and refuses the disk.
+            let remote = FakeRemote::new(1);
+            remote.first.borrow_mut().push_back(0);
+            let ran = w.disk_over(&["-Add", REPO, "-GiB", "500"], remote);
+            assert_eq!(ran.ssh.len(), 2);
+            assert_eq!(
+                ran.refusal(),
+                format!(
+                    "agentspace: The host did not take disk {label} of '{host}' as {REPO}, so its rename is not finished and its size and speed were not changed. The line above says why. Run 'agentspace-operator disk -Host demo -Platform {platform} -Rename {old} -Name {REPO}' first."
+                )
+            );
+            assert!(!w.ec2.calls().iter().any(|c| is_change(c)));
+            assert_eq!(w.volumes(), after);
+        }
+    }
+}
+
+/// A run stopped at each of its calls: the instance, the disks, the mark, the name, the old tags.
+#[test]
+fn a_rename_stopped_at_any_step_is_finished_by_the_same_command_or_by_an_add_of_the_new_name() {
+    for (platform, host) in LINUX {
+        for (old, given, label) in RENAMES {
+            let again = format!(
+                "'agentspace-operator disk -Host demo -Platform {platform} -Rename {old} -Name {REPO}'"
+            );
+            for at in 0..5 {
+                for stop in [Stop::Before(at), Stop::After(at)] {
+                    let stopped = || {
+                        let w = World::new("disk-rename-stopped-at", platform, vec![there(old)]);
+                        w.ec2.stop.set(Some(stop));
+                        let ran = w.disk(&["-Quiet", "-Rename", given, "-Name", REPO], 0);
+                        assert_eq!(ran.ssh.len(), usize::from(at > 2), "{stop:?}");
+                        w.ec2.stop.set(None);
+                        w.ec2.calls();
+                        (w, ran)
+                    };
+                    let (w, ran) = stopped();
+                    let cut = "agentspace: The call was cut off.";
+                    let lines = ran.lines.clone();
+                    let refusal = ran.refusal();
+                    let finish = match at {
+                        3 => format!(
+                            "agentspace: The host has disk {label} at /data/{REPO} now, but AWS still calls it {label}. Run {again} to finish."
+                        ),
+                        4 => format!(
+                            "agentspace: Disk {label} of '{host}' is {REPO} now, but the rename's old tags are still on it in AWS. Run {again} to finish."
+                        ),
+                        _ => cut.to_string(),
+                    };
+                    assert_eq!(refusal, finish, "{stop:?}");
+                    assert_eq!(lines, vec![cut; usize::from(at > 2)], "{stop:?}");
+
+                    let done = stop == Stop::After(4);
+                    let ran = w.disk(&rename_to(given, REPO), 0);
+                    ran.result.unwrap();
+                    is_renamed(&w);
+                    // Once AWS has the new name the host is not asked again.
+                    let named = at == 4 || stop == Stop::After(3);
+                    assert_eq!(ran.ssh.len(), usize::from(!named), "{stop:?}");
+                    if !done {
+                        assert_eq!(
+                            ran.lines[ran.lines.len() - 2..],
+                            renamed_lines(host, old, label)
+                        );
+                    }
+
+                    // An add of the new name takes the marked disk, and makes no other.
+                    if stop == Stop::After(2) || at > 2 {
+                        let (w, _) = stopped();
+                        w.disk(&["-Add", REPO, "-GiB", "200"], 0).result.unwrap();
+                        let calls = w.ec2.calls();
+                        assert!(!calls.iter().any(|c| c.contains("create-volume")));
+                        assert_eq!(w.volumes().len(), 1, "{stop:?}");
+                        assert_eq!(w.volumes()[0].name, REPO, "{stop:?}");
+                    }
+                    // One of the old name finds the disk for as long as AWS calls it that. The host refuses it.
+                    if !named {
+                        let (w, _) = stopped();
+                        let ran = w.disk(&["-Add", old, "-GiB", "200"], 1);
+                        assert!(ran.refusal().starts_with("agentspace: The host "));
+                        assert!(!w.ec2.calls().iter().any(|c| is_change(c)), "{stop:?}");
+                    }
+                }
+            }
+        }
     }
 }

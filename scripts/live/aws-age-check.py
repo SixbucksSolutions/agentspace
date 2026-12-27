@@ -492,6 +492,8 @@ Step = collections.namedtuple("Step", "method kind case needs reads", defaults=(
 
 HOST, NETWORK, REQUESTS_STACK = "a host's stack", "a network's stack", "the requests stack"
 DISKS = ("ec2 describe-volumes",)
+# A tag the disk is made with, for the delete of one.
+OLD_TAG = "agentspace-new-name"
 
 STEPS = (
     Step("identity", "sts get-caller-identity"),
@@ -515,6 +517,7 @@ STEPS = (
     Step("command_read", "ssm get-command-invocation", None, ("a command sent",), ("ssm send-command",)),
     Step("session", "ssm start-session", None, ("a host online",)),
     Step("disk_made", "ec2 create-volume", None, ("a host's zone",), DISKS),
+    Step("disk_tag_deleted", "ec2 delete-tags", None, ("a disk",), DISKS),
     Step("disk_attached", "ec2 attach-volume", None, ("a free disk",), DISKS),
     Step("disk_grown", "ec2 modify-volume", None, ("a disk",), DISKS),
     Step("disk_growth_read", "ec2 describe-volumes-modifications", None, ("a disk asked to grow",)),
@@ -1252,13 +1255,20 @@ class Check:
         answer = self.ask(kind, "--availability-zone", self.facts["a host's zone"], "--volume-type", "gp3",
                           "--size", "32", "--iops", "16000", "--throughput", "1000", "--encrypted",
                           "--tag-specifications", f"ResourceType=volume,Tags=[{{Key=Name,Value={self.own}-disk}},"
-                          f"{{Key=agentspace-project,Value={self.own}}}]")
+                          f"{{Key=agentspace-project,Value={self.own}}},{{Key={OLD_TAG},Value={self.own}}}]")
         if not answer.ok:
             return
         disks = self.wait_for_disk(kind, "available", lambda ds: ds and dig(ds[0], "State") == "available")
         if disks:
             self.fact("a disk", disks[0]["VolumeId"])
             self.fact("a free disk")
+
+    def disk_tag_deleted(self):
+        # By its key alone, as disk -Rename deletes one: whatever its value is.
+        kind = "ec2 delete-tags"
+        if self.ask(kind, "--resources", self.facts["a disk"], "--tags", f"Key={OLD_TAG}").ok:
+            self.wait_for_disk(kind, "without its tag", lambda ds: ds and OLD_TAG not in [
+                text_at(tag, "Key") for tag in items(ds[0], "Tags")])
 
     def disk_attached(self):
         kind, host = "ec2 attach-volume", self.facts["a host"]
@@ -1878,7 +1888,10 @@ class DryRun(Check):
             self.role = False
         elif kind == "ec2 create-volume":
             self.disk = {"VolumeId": "<disk>", "State": "available", "Size": 32, "Tags": [
-                {"Key": "Name", "Value": f"{self.own}-disk"}, {"Key": "agentspace-project", "Value": self.own}]}
+                {"Key": "Name", "Value": f"{self.own}-disk"}, {"Key": "agentspace-project", "Value": self.own},
+                {"Key": OLD_TAG, "Value": self.own}]}
+        elif kind == "ec2 delete-tags":
+            self.disk["Tags"] = [tag for tag in self.disk["Tags"] if tag["Key"] != OLD_TAG]
         elif kind == "ec2 attach-volume":
             self.disk.update(State="in-use", Attachments=[{"InstanceId": "<instance>", "State": "attached"}])
         elif kind == "ec2 modify-volume":

@@ -1,15 +1,15 @@
 """Tests for box/system/agentspace-disk, the program that sets up, lets go of and mounts at boot the
 data disks a project adds to a Linux host, for its unit and for install.sh's step that installs them
-(E1.15-T02-S09, #0567; D209 X3 to X15; D206 E2 to E6), and for disks with a name (E1.16-T01-S07, #0607;
-D219 N1 to N4).
+(E1.15-T02-S09, #0567; D209 X3 to X15; D206 E2 to E6), for disks with a name (E1.16-T01-S07, #0607;
+D219 N1 to N4) and for giving a disk that is there a new name (E1.16-T02-S04, #0611; D219 N5, N6, N8).
 
 RFC 2119 keywords; the capitals are load-bearing.
 
 Run on Linux, from the repository's root:
 python3 -I -m unittest discover -v -s box/tests -p test_agentspace_disk.py
 
-Every expectation is written from the stories' contracts (C1 to C10, and H1 to H8 for a name), never from
-the program's or the script's code. AGENTSPACE_DISK_PROGRAM and AGENTSPACE_INSTALL_SH name a copy to test in place of
+Every expectation is written from the stories' contracts (C1 to C10, H1 to H8 for a name, and #0611's C1 to
+C9 for rename, which the Rename classes cite), never from the program's or the script's code. AGENTSPACE_DISK_PROGRAM and AGENTSPACE_INSTALL_SH name a copy to test in place of
 ../system/agentspace-disk and ../system/install.sh, which is how a planted copy is tried, and
 AGENTSPACE_DISK_SYSTEM names a copy of ../system for the text checks of the unit and the seams. Each
 "Plants:" comment names the planted copies its case catches.
@@ -3058,6 +3058,790 @@ class NameBoot(NameCase):
         self.assertLess(result.seconds, 14, "Each disk had a wait of its own")
         for name in names:
             self.assert_place_shut(name)
+
+
+# ---------------------------------------------------------------------------------------------
+# rename: a disk that is there gets a new name (#0611; C1 to C9)
+# ---------------------------------------------------------------------------------------------
+
+THIRD = "swimcoach-build-cache"
+
+# Runs the program under test with os.rename, os.replace, os.unlink, os.remove and os.fsync watched
+# where they touch the records' folder: the record's commit is no program, so no stand-in sees it. Each
+# such call is logged with every record the folder holds after it, and `cut` ends the run just before
+# or just after the call that puts a record in place.
+WATCH = r"""
+import json, os, runpy, signal, sys
+
+program, cut, log = sys.argv[1:4]
+records = os.environ["AGENTSPACE_DISK_ROOT"] + "/var/lib/agentspace/disks"
+
+
+def held():
+    out = {}
+    try:
+        for name in os.listdir(records):
+            try:
+                with open(os.path.join(records, name)) as fh:
+                    out[name] = fh.read()
+            except OSError:
+                out[name] = None
+    except OSError:
+        pass
+    return out
+
+
+def note(what):
+    with open(log, "a") as fh:
+        fh.write(json.dumps([what, held()]) + "\n")
+
+
+def watch(word, paths):
+    real = getattr(os, word)
+
+    def call(*args, **more):
+        named = [os.fsdecode(x) for x in args[:paths]]
+        if not any(os.path.dirname(x) == records for x in named):
+            return real(*args, **more)
+        puts = paths == 2 and not named[1].endswith(".new")
+        if puts and cut == "before":
+            os.kill(os.getpid(), signal.SIGKILL)
+        real(*args, **more)
+        note([word, *(os.path.basename(x) for x in named)])
+        if puts and cut == "after":
+            os.kill(os.getpid(), signal.SIGKILL)
+
+    setattr(os, word, call)
+
+
+for word, paths in (("rename", 2), ("replace", 2), ("unlink", 1), ("remove", 1)):
+    watch(word, paths)
+real_fsync = os.fsync
+
+
+def fsync(fd):
+    real_fsync(fd)
+    if os.readlink("/proc/self/fd/%d" % (fd if isinstance(fd, int) else fd.fileno())) == records:
+        note(["fsync-folder"])
+
+
+os.fsync = fsync
+sys.argv = [program, *sys.argv[4:]]
+runpy.run_path(program, run_name="__main__")
+"""
+
+
+def files_in(folder):
+    """Each file under a folder: which file it is, and every byte of it."""
+    out = {}
+    for at, _, names in os.walk(folder):
+        for name in names:
+            path = os.path.join(at, name)
+            with open(path, "rb") as fh:
+                out[os.path.relpath(path, folder)] = (os.lstat(path).st_ino, fh.read())
+    return out
+
+
+class RenameCase(NameCase):
+
+    def begin(self, at="d", mount=True, ro=False, **more):
+        """A new host with one disk, VOL_D, set up at `at` with work on it that no commit holds."""
+        self.rig = r = Rig(self)
+        r.set_up_state(letter=at, mount=mount, **more)
+
+        def fill(f):
+            r.write(os.path.join(f, "kept.txt"), "Kept\n")
+            r.write(os.path.join(r.repo(os.path.join(f, "proj")), "new.txt"), "New\n")
+
+        r.populate(fill, letter=at)
+        if ro:
+            r.run_tool("mount", "-o", "remount,ro", r.place(at))
+        r.forget()
+        return r
+
+    def rename(self, to=REPO, volume=VOL_D, **more):
+        return self.rig.run("rename", "--volume", volume, "--to", to, **more)
+
+    def watched(self, to=REPO, cut="", volume=VOL_D):
+        """A rename with the record's own calls logged; `cut` ends it before or after the commit."""
+        r = self.rig
+        wrapper, log = os.path.join(r.top, "watch.py"), os.path.join(r.top, "state", "record-moments")
+        r.write(wrapper, WATCH)
+        if os.path.exists(log):
+            os.remove(log)
+        started = time.monotonic()
+        p = subprocess.Popen(["/usr/bin/python3", "-I", wrapper, PROGRAM, cut, log, "rename", "--volume", volume,
+                              "--to", to], env=r.env(), cwd=os.path.join(r.top, "tmp"), stdin=subprocess.PIPE,
+                             stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        self.addCleanup(r.stop, p)
+        result = r.finish(p, started)
+        moments = [json.loads(x) for x in read_text(log).splitlines()] if os.path.exists(log) else []
+        return result, moments
+
+    def records(self):
+        """Every file of the records' folder and what it holds."""
+        folder = os.path.dirname(self.rig.record_path())
+        return {name: self.rig.record(name) for name in os.listdir(folder)}
+
+    def assert_at(self, name, mode="rw", records=True):
+        """The disk is mounted at `name`'s place, at no other, and that place has its one record."""
+        r = self.rig
+        self.assertEqual(r.mounted(name), (r.dev(), mode), "Mounts: %r" % r.mounts())
+        self.assertEqual(len(r.mounts()), 2, "Mounted more or less than once: %r" % r.mounts())
+        if records:
+            self.assertEqual(self.records(), {name: VOL_D + "\n"})
+
+    def assert_renamed(self, result, old="d", new=REPO, mode="rw"):
+        """Done: set-up's one line for the new place, the disk there, and nothing at the old one."""
+        self.assert_done(result, new)
+        self.assert_at(new, mode)
+        self.assertFalse(os.path.lexists(self.rig.place(old)), "Something is left at /data/" + old)
+        self.assertEqual(self.rig.mkfs_calls(), [], "A rename formatted")
+        self.assertEqual(self.rig.calls("resize2fs"), [], "A rename resized")
+        self.assert_never_lazy_or_forced()
+
+
+class RenameCommandLine(RenameCase):
+
+    def test_anything_but_one_volume_and_one_new_name_is_a_usage_error_and_changes_nothing(self):
+        # Plants: REN-TO-NOT-CHECKED.
+        r = self.begin()
+        before = r.tree()
+        volume, to = ["--volume", VOL_D], ["--to", REPO]
+        for args in ([], volume, to, [*volume, "--to"], ["--volume", *to], [*volume, *to, "extra"],
+                     [*volume, *volume, *to], [*volume, *to, *to], [*volume, *to, "--to", SCRATCH],
+                     [*volume, "--name", REPO], [*volume, "--letter", "D", *to], [*volume, "--name", REPO, *to],
+                     [*volume, *to, "--gib", "1"], [*volume, *to, "--discard-work"], [*volume, "--to=" + REPO],
+                     ["--volume", "nvme1n1", *to], ["--volume", "vol-../../x", *to]):
+            self.assert_usage("rename", *args)
+        for name in NOT_NAMES:
+            self.assert_usage("rename", *volume, "--to", name)
+        for args in (["set-up", *volume, "--name", REPO, "--gib", "1", *to], ["release", *volume, "--name", REPO, *to],
+                     ["check", "--name", REPO, *to], ["boot", *to]):
+            self.assert_usage(*args)
+        line = r.run("rename").err
+        self.assertIn(" rename --volume ", line)
+        self.assertIn("--to", line)
+        self.assertEqual(r.calls(), [], "A usage error started a program")
+        self.assertEqual(r.tree(), before)
+
+
+class Rename(RenameCase):
+
+    def test_a_letter_becomes_a_name_in_the_contracts_order_and_every_file_is_the_same_file(self):
+        # Plants: REN-OLD-LEFT, REN-SYMLINK, REN-NEW-RECORD-FIRST, REN-OLD-RECORD-FIRST, REN-LAZY, REN-NO-LOCK.
+        r = self.begin()
+        was, image = files_in(r.place("d")), digest(r.dev())
+        self.assert_renamed(self.rename())
+        self.assertEqual(files_in(r.place(REPO)), was)
+        self.assertEqual(digest(r.dev()), image, "The disk itself was written")
+        calls = [c for c in r.calls() if c["tool"] != "blkid"]
+        self.assertEqual([c["tool"] for c in calls], ["umount", "chattr", "chattr", "mount"])
+        self.assertEqual([c["args"][0] for c in calls[1:3]], ["-i", "+i"])
+        self.assertEqual([calls[0]["args"][-1], calls[1]["args"][-1], calls[2]["args"][-1], calls[3]["args"][-1]],
+                         [r.place("d"), r.place("d"), r.place(REPO), r.place(REPO)])
+        for call in calls:
+            self.assertTrue(call["lock"], "%s ran without the disks' lock" % call["tool"])
+            self.assertEqual(call["records"], {"d": VOL_D + "\n"},
+                             "The record MUST NOT change before the commit: at %s" % call["tool"])
+        mount = calls[3]
+        self.assertEqual(mount["places"].get("d", {"exists": False}), {"exists": False},
+                         "The old place was there still when the new one was mounted")
+        self.assertEqual(mount["places"][REPO], {"exists": True, "dir": True, "immutable": True, "entries": 0})
+
+    def test_the_commit_is_one_rename_of_the_record_and_the_folder_is_synced(self):
+        # Plants: REN-COMMIT-TWO-STEPS, REN-NO-FSYNC.
+        for old, new in (("d", REPO), (REPO, SCRATCH)):
+            with self.subTest(old=old):
+                r = self.begin(old)
+                result, moments = self.watched(new)
+                self.assert_renamed(result, old, new)
+                self.assertEqual([what for what, _ in moments if what != ["fsync-folder"]], [["rename", old, new]])
+                self.assertIn(["fsync-folder"], [what for what, _ in moments[1:]],
+                              "The folder was not synced after the commit")
+                for what, held in moments:
+                    self.assertEqual([x for x in held.values() if x == VOL_D + "\n"], [VOL_D + "\n"],
+                                     "Two records of it, or none, after %r: %r" % (what, held))
+
+    def test_a_name_becomes_another_name(self):
+        r = self.begin(REPO)
+        was = files_in(r.place(REPO))
+        self.assert_renamed(self.rename(SCRATCH), REPO, SCRATCH)
+        self.assertEqual(files_in(r.place(SCRATCH)), was)
+        self.assertEqual(os.listdir(os.path.join(r.root, "data")), [SCRATCH])
+
+    def test_the_other_disks_are_left_as_they_are(self):
+        r = self.begin()
+        r.set_up_state(VOL_E, name="nvme2n1", letter="e")
+        r.set_record(VOL_GONE, THIRD)
+        self.assert_done(self.rename(), REPO)
+        self.assertEqual(r.mounted("e"), (r.dev("nvme2n1"), "rw"))
+        self.assertEqual(self.records(), {REPO: VOL_D + "\n", "e": VOL_E + "\n", THIRD: VOL_GONE + "\n"})
+
+    def test_a_finished_rename_run_again_changes_nothing(self):
+        # Plants: REN-AGAIN-UNMOUNTS.
+        for ro in (False, True):
+            with self.subTest(ro=ro):
+                r = self.begin(ro=ro)
+                mode = "ro" if ro else "rw"
+                self.assert_renamed(self.rename(), mode=mode)
+                r.forget()
+                before = r.tree("run")
+                self.assert_done(self.rename(), REPO)
+                self.assertEqual([c["tool"] for c in r.calls() if c["tool"] != "blkid"], [])
+                self.assertEqual(r.tree("run"), before)
+                self.assert_at(REPO, mode)
+
+    def test_a_read_only_disk_stays_read_only(self):
+        # Plants: REN-READ-ONLY-LOST.
+        r = self.begin(ro=True)
+        self.assert_renamed(self.rename(), mode="ro")
+        self.assertEqual(r.superblock(), "ro")
+        self.assertEqual(r.remounts("rw"), [])
+
+    def test_an_unmounted_disk_is_judged_checked_and_mounted_at_its_new_place(self):
+        # Plants: REN-NO-CHECK.
+        r = self.begin(mount=False)
+        self.assert_renamed(self.rename())
+        order = [c["tool"] for c in r.calls() if c["tool"] in ("e2fsck", "mount", "umount")]
+        self.assertEqual(order, ["e2fsck", "mount"])
+        self.assertIn("-p", r.calls("e2fsck")[0]["args"])
+        self.assertEqual(files_in(r.place(REPO))["kept.txt"][1], b"Kept\n")
+
+    def test_it_waits_for_a_disk_that_is_not_there_yet(self):
+        # Plants: REN-NO-WAIT.
+        self.rig = r = Rig(self)
+        started = time.monotonic()
+        p = r.start("rename", "--volume", VOL_D, "--to", REPO, wait="30")
+        time.sleep(2)
+        self.assertIsNone(p.poll(), "It did not wait for the disk")
+        r.disk(holds="ext4")
+        self.assert_done(r.finish(p, started), REPO)
+        self.assert_at(REPO)
+
+    def test_a_volume_with_no_record_gets_one(self):
+        # Plants: REN-NO-RECORD-WRITTEN.
+        self.rig = r = Rig(self)
+        r.disk(holds="ext4")
+        self.assert_done(self.rename(), REPO)
+        self.assert_at(REPO)
+        # Mounted at the new place already, with no record: it gets one and stays where it is.
+        self.rig = r = Rig(self)
+        r.set_up_state(letter=REPO)
+        os.remove(r.record_path(REPO))
+        self.assert_done(self.rename(), REPO)
+        self.assertEqual([c["tool"] for c in r.calls("umount") + r.calls("mount")], [])
+        self.assert_at(REPO)
+
+    def test_two_records_of_it_of_which_one_is_the_new_names_end_as_one(self):
+        r = self.begin()
+        r.set_record(VOL_D, REPO)
+        self.assert_renamed(self.rename())
+
+    def test_a_record_of_the_new_name_for_a_volume_that_is_gone_is_replaced(self):
+        # Plants: REN-STALE-REFUSED.
+        for mount in (True, False):
+            for place in (False, True):
+                with self.subTest(mount=mount, place=place):
+                    r = self.begin(mount=mount)
+                    r.set_record(VOL_GONE, REPO)
+                    if place:
+                        r.make_place(REPO)
+                        r.forget()
+                    self.assert_renamed(self.rename())
+
+    def test_an_old_place_that_holds_files_of_the_boot_disk_is_left_with_one_line(self):
+        # Plants: REN-OLD-FILES-FAIL.
+        for mount in (True, False):
+            with self.subTest(mount=mount):
+                r = self.begin(mount=mount)
+                # Under a mount, the folder of the boot disk is the one the stand-in set aside.
+                under = os.path.join(r.top, "aside", "nvme1n1") if mount else r.place("d")
+                r.write(os.path.join(under, "left.txt"), "Work of the boot disk\n")
+                result = self.rename()
+                self.assertEqual((result.code, len(result.outs()), len(result.errs())), (0, 1, 1),
+                                 (result.out + result.err)[:800])
+                self.assertIn("/data/d", result.errs()[0])
+                self.assert_at(REPO)
+                self.assertEqual(files_in(r.place("d"))["left.txt"][1], b"Work of the boot disk\n")
+
+    def test_it_waits_for_the_disks_lock_before_it_changes_anything(self):
+        # Plants: REN-NO-LOCK.
+        r = self.begin()
+        os.makedirs(os.path.join(r.root, "run", "agentspace"), exist_ok=True)
+        fd = os.open(os.path.join(r.root, "run", "agentspace", "disks.lock"), os.O_RDWR | os.O_CREAT, 0o644)
+        self.addCleanup(os.close, fd)
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        before = r.tree("run")
+        started = time.monotonic()
+        p = r.start("rename", "--volume", VOL_D, "--to", REPO)
+        time.sleep(3)
+        self.assertIsNone(p.poll(), "It did not wait for the lock")
+        self.assertEqual([c["tool"] for c in r.calls() if c["tool"] != "blkid"], [])
+        self.assertEqual(r.tree("run"), before)
+        fcntl.flock(fd, fcntl.LOCK_UN)
+        self.assert_renamed(r.finish(p, started))
+
+
+class RenameRefused(RenameCase):
+    """C1: refused with nothing changed, so no unmount is tried, no folder made and no record written."""
+
+    def turned_down(self, *parts, to=REPO, volume=VOL_D):
+        self.refused(lambda: self.rename(to, volume), *parts)
+
+    def test_a_volume_that_is_no_disk_of_the_host(self):
+        r = self.begin()
+        r.set_record(VOL_GONE, SCRATCH)
+        self.turned_down(VOL_GONE, volume=VOL_GONE)
+
+    def test_a_disk_with_a_partition_or_a_holder(self):
+        for entry in ("nvme1n1p1", "holders/dm-0"):
+            with self.subTest(entry=entry):
+                r = self.begin()
+                os.makedirs(os.path.join(r.root, "sys", "block", "nvme1n1", *entry.split("/")))
+                self.turned_down(VOL_D)
+
+    def mount_line(self, number, point, device):
+        with open(self.rig.mountinfo, "a") as fh:
+            fh.write("77 22 %s / %s rw,relatime shared:70 - ext4 %s rw\n" % (number, point, device))
+
+    def test_a_disk_mounted_anywhere_but_at_the_new_place_or_a_records(self):
+        # Plants: REN-MOUNTED-ANYWHERE.
+        r = self.begin()
+        self.mount_line("259:1", r.root + "/mnt/elsewhere", r.dev())
+        self.turned_down(VOL_D, "/mnt/elsewhere")
+        # At its old place with no record that names it.
+        r = self.begin()
+        os.remove(r.record_path("d"))
+        self.turned_down(VOL_D, "/data/d")
+        # At two places, each of which alone would do.
+        r = self.begin()
+        self.mount_line("259:1", r.place(REPO), r.dev())
+        self.turned_down(VOL_D)
+
+    def test_a_disk_mounted_twice_at_one_place(self):
+        # Plants: REN-TWICE.
+        for at in ("d", REPO):
+            with self.subTest(at=at):
+                r = self.begin()
+                if at != "d":
+                    # As a run cut off before its commit leaves it, and then mounted there once more.
+                    self.watched(REPO, cut="before")
+                self.mount_line("259:1", r.place(at), r.dev())
+                self.turned_down(VOL_D, "/data/" + at.lower())
+
+    def test_a_new_place_that_something_else_is_mounted_at(self):
+        r = self.begin()
+        self.mount_line("0:77", r.place(REPO), "tmpfs")
+        self.turned_down("/data/" + REPO)
+        r = self.begin()
+        r.set_up_state(VOL_E, name="nvme2n1", letter=REPO)
+        os.remove(r.record_path(REPO))
+        self.turned_down("/data/" + REPO)
+
+    def test_a_new_place_that_holds_files_or_is_a_link_or_no_folder(self):
+        # Plants: REN-PLACE-LATE.
+        for mount in (True, False):
+            r = self.begin(mount=mount)
+            r.write(os.path.join(r.place(REPO), "left.txt"), "Work of the boot disk\n")
+            self.turned_down("/data/%s holds files" % REPO)
+            shutil.rmtree(r.place(REPO))
+            os.symlink(os.path.join(r.top, "outside"), r.place(REPO))
+            self.turned_down("/data/%s is not a folder of its own" % REPO)
+            os.remove(r.place(REPO))
+            r.write(r.place(REPO), "Not a folder\n")
+            self.turned_down("/data/%s is not a folder of its own" % REPO)
+
+    def test_a_new_name_that_is_the_place_of_another_disk_of_the_host(self):
+        # Plants: REN-TAKEN-REPLACED, REN-STALE-REFUSED.
+        for mount in (True, False):
+            for other in (True, False):
+                with self.subTest(mount=mount, other=other):
+                    r = self.begin(mount=mount)
+                    r.set_up_state(VOL_E, name="nvme2n1", letter=REPO, mount=other)
+                    r.forget()
+                    os.makedirs(os.path.join(r.root, "run"), exist_ok=True)  # The lock's folder MAY be made.
+                    before = r.tree("run")
+                    result = self.rename()
+                    self.assertEqual((result.code, result.out), (1, ""), result.err[:600])
+                    self.assertEqual(result.errs(), [
+                        "/data/%s is the place of volume %s, which is a disk of this host, so %s was not renamed "
+                        "and nothing was changed." % (REPO, VOL_E, VOL_D)])
+                    self.assertEqual([c["tool"] for c in r.calls() if c["tool"] != "blkid"], [])
+                    if other:
+                        self.assertEqual(r.tree("run"), before)
+                    self.assertEqual(self.records(), {"d": VOL_D + "\n", REPO: VOL_E + "\n"})
+
+    def test_a_volume_that_two_records_beside_the_new_names_name(self):
+        # Plants: REN-TWO-RECORDS.
+        for mount in (True, False):
+            with self.subTest(mount=mount):
+                r = self.begin(mount=mount)
+                r.set_record(VOL_D, SCRATCH)
+                self.turned_down(VOL_D)
+
+    def test_an_unmounted_disk_that_reads_as_new_is_not_formatted_and_not_renamed(self):
+        # Plants: REN-FORMATS.
+        self.rig = r = Rig(self)
+        dev = r.disk()
+        r.make_place("d")
+        r.set_record(VOL_D, "d")
+        self.turned_down("Volume %s was not renamed: it has no file system yet, so no place of its own to move. "
+                         "agentspace-operator disk -Add with the size and speed it has sets it up first." % VOL_D)
+        self.assertEqual(r.mkfs_calls(), [])
+        self.assertEqual(digest(dev), digest(r.dev()))
+
+    def test_an_unmounted_disk_that_holds_no_ext4_is_not_renamed(self):
+        for holds in ("zero", "ext2"):
+            with self.subTest(holds=holds):
+                self.rig = r = Rig(self)
+                dev = r.disk(holds="zero")
+                if holds == "ext2":
+                    r.mkfs(dev, "/usr/sbin/mkfs.ext2")
+                r.make_place("d")
+                r.set_record(VOL_D, "d")
+                self.turned_down("Volume %s was not renamed: " % VOL_D)
+
+    def test_an_unmounted_disk_that_fails_its_check_is_left_where_it_was(self):
+        # Plants: REN-NO-CHECK.
+        r = self.begin(mount=False)
+        r.rule("e2fsck", code=4, stdout="The stand-in found errors\n")
+        self.assert_one_error(self.rename(), VOL_D, "errors")
+        self.assertEqual(r.calls("mount"), [])
+        self.assertEqual(self.records(), {"d": VOL_D + "\n"})
+        self.assert_place_shut("d")
+        self.assertFalse(os.path.lexists(r.place(REPO)))
+
+
+class RenameInUse(RenameCase):
+    """C2: a disk in use is left mounted, writable, at its old place, with its record."""
+
+    busy_holder = Release.busy_holder
+    real_number = Release.real_number
+
+    def assert_untouched(self, mode="rw"):
+        r = self.rig
+        self.assert_at("d", mode)
+        self.assertEqual(r.superblock(), mode)
+        self.assertFalse(os.path.lexists(r.place(REPO)), "The new place was made")
+        self.assert_never_lazy_or_forced()
+
+    def test_the_programs_that_hold_it_are_named_and_none_is_signalled(self):
+        # Plants: REN-LAZY, REN-NO-HOLDERS.
+        r = self.begin(number=self.real_number())
+        holders = [self.busy_holder("sleep", "60"),
+                   self.busy_holder("sh", "-c", 'exec 3< "$0"; exec sleep 60',
+                                    os.path.join(r.place("d"), "kept.txt"))]
+        r.rule("umount", without=["-l", "--lazy"], code=32, stderr="umount: target is busy.\n")
+        result = self.rename()
+        self.assertEqual((result.code, result.out), (1, ""), result.err[:600])
+        self.assertEqual(result.errs(), [
+            "Disk D: is in use, so it was not renamed (umount exited 32: umount: target is busy). These programs "
+            "hold it: %s." % ", ".join("sleep (%d)" % pid for pid in sorted(p.pid for p in holders))])
+        for p in holders:
+            self.assertIsNone(p.poll(), "A program that holds the disk was ended")
+        self.assertEqual([c["tool"] for c in r.calls() if c["tool"] != "blkid"], ["umount"])
+        self.assert_untouched()
+
+    def test_with_no_holder_found_it_says_so_and_a_read_only_disk_stays_so(self):
+        for ro in (False, True):
+            with self.subTest(ro=ro):
+                r = self.begin(ro=ro)
+                r.rule("umount", code=32, stderr="umount: target is busy.\n")
+                self.assert_one_error(self.rename(), "Disk D: is in use, so it was not renamed (umount exited 32: "
+                                      "umount: target is busy). No program that holds it was found.")
+                self.assertEqual([c["tool"] for c in r.calls() if c["tool"] != "blkid"], ["umount"])
+                self.assert_untouched("ro" if ro else "rw")
+
+    def test_a_disk_with_a_name_is_called_by_it(self):
+        r = self.begin(REPO)
+        r.rule("umount", code=32, stderr="umount: target is busy.\n")
+        self.assert_one_error(self.rename(SCRATCH), "Disk %s is in use, so it was not renamed (" % REPO)
+        self.assert_at(REPO)
+
+    def test_what_is_mounted_below_its_place_is_said(self):
+        # Plants: REN-NO-MOUNTED-IN.
+        r = self.begin()
+        with open(r.mountinfo, "a") as fh:
+            fh.write("78 22 0:78 / %s/x rw,relatime shared:71 - tmpfs tmpfs rw\n" % r.place("d"))
+        r.rule("umount", code=32, stderr="umount: target is busy.\n")
+        self.assert_one_error(self.rename(), "Disk D: is in use, so it was not renamed (", " Mounted in it: /data/d/x.")
+        self.assertEqual(r.mounted("d"), (r.dev(), "rw"))
+
+    def test_a_disk_that_another_view_still_holds_is_mounted_back_and_refused(self):
+        # Plants: REN-OTHER-VIEW, REN-NO-PUT-BACK.
+        r = self.begin()
+        boot = read_text(r.mountinfo).splitlines(keepends=True)[0]
+        view = "79 22 259:1 / %s/elsewhere/view rw,relatime shared:72 - ext4 %s rw" % (r.top, r.dev())
+        r.rule("umount", times=1, do=[["mountinfo", view]])
+        # The other view ends as the disk is mounted back.
+        r.rule("mount", times=1, do=[["write", r.mountinfo, boot]])
+        result = self.rename()
+        self.assertEqual((result.code, result.out), (1, ""), result.err[:600])
+        self.assertIn("Disk D:", result.err)
+        self.assertEqual([c["args"][-1] for c in r.calls("mount")], [r.place("d")])
+        self.assert_at("d")
+        self.assertFalse(os.path.lexists(r.place(REPO)))
+
+
+class RenamePutBack(RenameCase):
+    """C5: a failure before the commit puts the disk back where it was."""
+
+    FAILS = (("chattr", {"match": ["-i"]}), ("chattr", {"match": ["+i"]}), ("mount", {}))
+
+    def assert_put_back(self, result, mode="rw", old="d"):
+        r = self.rig
+        self.assertEqual((result.code, result.out), (1, ""), result.err[:800])
+        self.assert_at(old, mode)
+        self.assertFalse(os.path.lexists(r.place(REPO)), "The new place was left")
+        self.assert_never_lazy_or_forced()
+
+    def test_a_failure_of_each_tool_before_the_commit_puts_the_disk_back(self):
+        # Plants: REN-NO-PUT-BACK.
+        for tool, more in self.FAILS:
+            for ro in (False, True):
+                with self.subTest(tool=tool, more=more, ro=ro):
+                    r = self.begin(ro=ro)
+                    r.rule(tool, times=1, code=5, stderr="%s: the stand-in fails\n" % tool, **more)
+                    result = self.rename()
+                    self.assert_put_back(result, "ro" if ro else "rw")
+                    self.assertIn("the stand-in fails", result.err)
+                    r.no_rules()
+                    r.forget()
+                    # The same command then does it.
+                    self.assert_renamed(self.rename(), mode="ro" if ro else "rw")
+
+    def test_a_mount_that_is_not_read_back_puts_the_disk_back(self):
+        r = self.begin()
+        r.rule("mount", times=1, skip=True)
+        self.assert_put_back(self.rename())
+
+    def test_a_commit_that_fails_puts_the_disk_back(self):
+        # Plants: REN-COMMIT-NOT-PUT-BACK.
+        r = self.begin()
+        records = os.path.dirname(r.record_path())
+        os.chmod(records, 0o555)
+        try:
+            result = self.rename()
+        finally:
+            os.chmod(records, 0o755)
+        self.assert_put_back(result)
+
+    def test_a_put_back_that_fails_too_says_both_reasons_and_what_mounts_it_again(self):
+        # Plants: REN-ONE-REASON.
+        for then in ("command", "boot"):
+            with self.subTest(then=then):
+                r = self.begin()
+                r.rule("mount", times=1, code=32, stderr="mount: the first failure.\n")
+                r.rule("mount", times=1, code=32, stderr="mount: the second failure.\n")
+                result = self.rename()
+                self.assertEqual((result.code, result.out), (1, ""), result.err[:800])
+                self.assertIn("the first failure", result.err)
+                self.assertIn("the second failure", result.err)
+                self.assertRegex(result.err, r"(?i)\brestart\b")
+                self.assertRegex(result.err, r"(?i)\b(same command|again)\b")
+                self.assertEqual(self.records(), {"d": VOL_D + "\n"})
+                self.assertEqual(r.mounts()[1:], [])
+                r.no_rules()
+                r.forget()
+                if then == "command":
+                    self.assert_renamed(self.rename())
+                else:
+                    self.assertEqual(r.boot().code, 0)
+                    self.assert_at("d")
+
+    def test_a_disk_whose_old_folder_holds_files_is_mounted_back_over_them(self):
+        # Plants: REN-NOT-BACK-OVER-FILES.
+        r = self.begin()
+        was = files_in(r.place("d"))
+        under = os.path.join(r.top, "aside", "nvme1n1")  # The boot disk's folder, under the mount.
+        r.write(os.path.join(under, "left.txt"), "Work of the boot disk\n")
+        r.rule("mount", times=1, code=32, stderr="mount: the stand-in fails.\n")
+        result = self.rename()
+        self.assert_put_back(result)
+        self.assertIn("the stand-in fails", result.err)
+        self.assertEqual(files_in(r.place("d")), was)
+        self.assertEqual(files_in(under)["left.txt"][1], b"Work of the boot disk\n")
+
+    def test_the_new_place_is_cleared_though_a_gone_volumes_record_names_it(self):
+        # Plants: REN-GONE-RECORD-KEEPS-PLACE.
+        r = self.begin()
+        r.set_record(VOL_GONE, REPO)
+        r.rule("mount", times=1, code=32, stderr="mount: the stand-in fails.\n")
+        result = self.rename()
+        self.assertEqual((result.code, result.out), (1, ""), result.err[:800])
+        self.assertEqual(r.mounted("d"), (r.dev(), "rw"))
+        self.assertFalse(os.path.lexists(r.place(REPO)), "The new place was left")
+        self.assertEqual((r.record("d"), r.record(REPO)), (VOL_D + "\n", VOL_GONE + "\n"))
+
+    def test_an_unmounted_disk_that_cannot_be_mounted_at_its_new_place_keeps_its_old_one(self):
+        r = self.begin(mount=False)
+        r.rule("mount", times=1, code=32, stderr="mount: the stand-in fails.\n")
+        result = self.rename()
+        self.assertEqual((result.code, result.out), (1, ""), result.err[:800])
+        self.assertEqual(self.records(), {"d": VOL_D + "\n"})
+        self.assertFalse(os.path.lexists(r.place(REPO)), "The new place was left")
+        if r.mounted("d") is None:
+            self.assert_place_shut("d")
+
+
+class RenameCutOff(RenameCase):
+    """C6: cut off before or after any tool call, or at the record's rename, a boot mounts the disk at
+    exactly one of the two places, and the same command finishes it."""
+
+    def restart(self):
+        """A host that was restarted: nothing is mounted, and each folder is the boot disk's own."""
+        r = self.rig
+        r.no_rules()
+        for _, point, _ in reversed(r.mounts()[1:]):
+            r.run_tool("umount", point)
+        r.forget()
+        self.assertEqual(len(r.mounts()), 1)
+
+    def boots_to_one_place(self, old, new):
+        r = self.rig
+        self.restart()
+        result = r.boot()
+        self.assertEqual((result.code, result.err), (0, ""), result.err[:800])
+        at = [name for name in (old, new) if r.mounted(name)]
+        self.assertEqual(len(at), 1, "Mounts after the boot: %r" % r.mounts())
+        self.assert_at(at[0])
+        return at[0]
+
+    def finishes(self, old, new):
+        r = self.rig
+        r.no_rules()
+        r.forget()
+        self.assert_renamed(self.rename(new), old, new)
+        self.assertEqual(files_in(r.place(new))["kept.txt"][1], b"Kept\n")
+
+    def clean_calls(self, **state):
+        """The tools a rename that is not cut off calls, in order, and how often each before it."""
+        r = self.begin(**state)
+        new = SCRATCH if state.get("at") == REPO else REPO
+        self.assert_done(self.rename(new), new)
+        out, seen = [], {}
+        for call in r.calls():
+            out.append((call["tool"], seen.get(call["tool"], 0)))
+            seen[call["tool"]] = seen.get(call["tool"], 0) + 1
+        return out
+
+    def every_cut(self, at="d", mount=True):
+        """Every place to cut a rename off: (what it is, a function that makes a run cut off there)."""
+        new = SCRATCH if at == REPO else REPO
+        calls = self.clean_calls(at=at, mount=mount)
+        self.assertGreaterEqual(len([t for t, _ in calls if t in ("mount", "umount", "chattr")]), 3, calls)
+
+        def at_call(tool, before, when):
+            def cut():
+                r = self.begin(at=at, mount=mount)
+                if before:
+                    r.rule(tool, times=before)
+                r.rule(tool, times=1, kill=when)
+                first = self.rename(new)
+                self.assertEqual(first.code, -signal.SIGKILL, "The run was not cut off: %r" % first.err[:600])
+            return cut
+
+        def at_commit(when):
+            def cut():
+                self.begin(at=at, mount=mount)
+                first, _ = self.watched(new, cut=when)
+                self.assertEqual(first.code, -signal.SIGKILL, "The run was not cut off: %r" % first.err[:600])
+            return cut
+
+        cuts = [("%s %d %s" % (tool, before, when), at_call(tool, before, when))
+                for tool, before in calls for when in ("before", "after")]
+        return new, cuts + [("the commit " + when, at_commit(when)) for when in ("before", "after")]
+
+    def cut_everywhere(self, at="d", mount=True):
+        new, cuts = self.every_cut(at, mount)
+        for what, cut in cuts:
+            with self.subTest(cut=what, then="boot"):
+                cut()
+                self.boots_to_one_place(at, new)
+            with self.subTest(cut=what, then="the same command"):
+                cut()
+                self.finishes(at, new)
+            with self.subTest(cut=what, then="boot and the same command"):
+                cut()
+                self.boots_to_one_place(at, new)
+                self.finishes(at, new)
+
+    def test_a_letter_cut_off_anywhere(self):
+        # Plants: REN-COMMIT-TWO-STEPS, REN-OLD-RECORD-FIRST, REN-NEW-RECORD-FIRST.
+        self.cut_everywhere()
+
+    def test_a_name_cut_off_anywhere(self):
+        self.cut_everywhere(at=REPO)
+
+    def test_an_unmounted_disk_cut_off_anywhere(self):
+        self.cut_everywhere(mount=False)
+
+    def test_a_put_back_cut_off_anywhere_boots_to_one_place(self):
+        # Plants: REN-NEW-RECORD-FIRST, REN-OLD-RECORD-FIRST.
+        # The mount at the new place fails, and the run is cut off at each call of the put-back.
+        def fail_the_first_mount(tool=None, before=0, when=None):
+            r = self.begin()
+            r.rule("mount", times=1, code=32, stderr="mount: the stand-in fails.\n",
+                   **({"kill": "before"} if tool == "mount" and before == 0 and when else {}))
+            if tool == "mount" and before:
+                if before > 1:
+                    r.rule(tool, times=before - 1)
+                r.rule(tool, times=1, kill=when)
+            elif tool and tool != "mount":
+                if before:
+                    r.rule(tool, times=before)
+                r.rule(tool, times=1, kill=when)
+            return r, self.rename()
+
+        r, result = fail_the_first_mount()
+        self.assertEqual(result.code, 1, result.err[:600])
+        calls, seen, failed = [], {}, False
+        for call in r.calls():
+            nth = seen.get(call["tool"], 0)
+            seen[call["tool"]] = nth + 1
+            if failed:
+                calls.append((call["tool"], nth))
+            failed = failed or call["tool"] == "mount"
+        self.assertIn("mount", [tool for tool, _ in calls], "No mount put the disk back")
+        for tool, before in calls:
+            for when in ("before", "after"):
+                with self.subTest(cut="%s %d %s" % (tool, before, when)):
+                    _, result = fail_the_first_mount(tool, before, when)
+                    self.assertEqual(result.code, -signal.SIGKILL, result.err[:600])
+                    self.boots_to_one_place("d", REPO)
+                    self.finishes("d", REPO)
+
+    def test_a_second_rename_to_a_third_name_after_a_cut_off_first(self):
+        # Plants: REN-OLD-FROM-MOUNT, REN-COMMIT-TWO-STEPS.
+        # Cut off after the commit: the record says where the disk is, and the third name is taken from there.
+        r = self.begin()
+        first, _ = self.watched(REPO, cut="after")
+        self.assertEqual(first.code, -signal.SIGKILL, first.err[:600])
+        r.forget()
+        self.assert_renamed(self.rename(THIRD), REPO, THIRD)
+        self.assertFalse(os.path.lexists(r.place("d")))
+        # Cut off before it, and then restarted: the disk is at its old place again.
+        r = self.begin()
+        self.watched(REPO, cut="before")
+        self.assertEqual(self.boots_to_one_place("d", REPO), "d")
+        r.forget()
+        self.assert_renamed(self.rename(THIRD), "d", THIRD)
+        # Cut off between the unmount and the mount, with no restart.
+        r = self.begin()
+        r.rule("umount", times=1, kill="after")
+        self.assertEqual(self.rename().code, -signal.SIGKILL)
+        r.no_rules()
+        r.forget()
+        self.assert_renamed(self.rename(THIRD), "d", THIRD)
+
+    def test_a_third_name_is_refused_while_the_disk_is_still_at_the_second_with_no_record_of_it(self):
+        # C1: mounted at a place that is neither the one asked for nor a record's. The first command ends it.
+        r = self.begin()
+        self.watched(REPO, cut="before")
+        self.assertEqual((r.mounted(REPO), r.record("d")), ((r.dev(), "rw"), VOL_D + "\n"))
+        self.refused(lambda: self.rename(THIRD), "/data/" + REPO)
+        self.finishes("d", REPO)
 
 
 # ---------------------------------------------------------------------------------------------

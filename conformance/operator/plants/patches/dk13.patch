@@ -1,0 +1,13 @@
+diff --git a/crates/agentspace-operator/src/disk.rs b/crates/agentspace-operator/src/disk.rs
+index 497d68f..1df2d95 100644
+--- a/crates/agentspace-operator/src/disk.rs
++++ b/crates/agentspace-operator/src/disk.rs
+@@ -283,7 +283,7 @@ fn rename(
+                 volume: &disk.id,
+                 to,
+             };
+-            if disks.on_the_host(step, None)? != 0 {
++            if disks.on_the_host(step, None)? == i32::MIN {
+                 return Err(Failure {
+                     message: format!(
+                         "agentspace: The host did not rename disk {label}, so it is still called that. The lines above say why; running the same command again goes on from there."

@@ -198,12 +198,15 @@ nothing was sent to this Linux host.";
 /// none: one line on stderr says so, and it exits 1. `None` for a volume, a letter or a name that is
 /// not in its form, since each goes inside the script and is refused rather than quoted.
 ///
-/// **A name's step says more when the program exits 2, its usage error**: an `agentspace-disk` older
-/// than names has no `--name`, and changes nothing. A letter's step is as it was before names.
+/// **A name's step and a rename say more when the program exits 2, its usage error**: an
+/// `agentspace-disk` older than names has no `--name`, one older than the rename has no `rename`, and
+/// either changes nothing. A letter's step is as it was before names.
 fn disk_script(step: DiskStep<'_>) -> Option<String> {
     const PROGRAM: &str = "/usr/local/sbin/agentspace-disk";
-    let (DiskStep::Check { name } | DiskStep::SetUp { name, .. } | DiskStep::Release { name, .. }) =
-        step;
+    let (DiskStep::Check { name }
+    | DiskStep::SetUp { name, .. }
+    | DiskStep::Release { name, .. }
+    | DiskStep::Rename { to: name, .. }) = step;
     let named = agentspace_values::is_disk_name_form(name);
     let place = match name {
         "D" | "E" | "F" | "G" => format!("--letter {name}"),
@@ -211,9 +214,11 @@ fn disk_script(step: DiskStep<'_>) -> Option<String> {
         _ => return None,
     };
     let arguments = match step {
-        DiskStep::Check { .. } if !named => return None,
+        DiskStep::Check { .. } | DiskStep::Rename { .. } if !named => return None,
         DiskStep::Check { .. } => format!("check {place}"),
-        DiskStep::SetUp { volume, .. } | DiskStep::Release { volume, .. }
+        DiskStep::SetUp { volume, .. }
+        | DiskStep::Release { volume, .. }
+        | DiskStep::Rename { volume, .. }
             if !is_volume_id(volume) =>
         {
             return None;
@@ -229,11 +234,17 @@ fn disk_script(step: DiskStep<'_>) -> Option<String> {
             let discard = if discard_work { " --discard-work" } else { "" };
             format!("release --volume {volume} {place}{discard}")
         }
+        DiskStep::Rename { volume, to } => format!("rename --volume {volume} --to {to}"),
+    };
+    let too_old = if matches!(step, DiskStep::Rename { .. }) {
+        "cannot rename a disk yet"
+    } else {
+        "is older than disks with names"
     };
     let run = if named {
         format!(
             "sudo -n {PROGRAM} {arguments}; c=$?; if test $c -eq 2; then \
-             echo 'agentspace-disk on this host is older than disks with names; run agentspace-operator sync first' >&2; \
+             echo 'agentspace-disk on this host {too_old}; run agentspace-operator sync first' >&2; \
              fi; exit $c"
         )
     } else {

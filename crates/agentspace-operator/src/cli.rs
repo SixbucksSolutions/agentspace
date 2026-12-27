@@ -17,7 +17,7 @@
 //! (D183 R4): `-Set` is `region`'s alone and `-Region` `network`'s alone, each a region's name, and
 //! neither command takes any other parameter but `-Quiet`; `network` needs `-Region`. From v1.15 the
 //! checks of `disk` follow those (D206 E2): `-Add`, `-Grow` and `-DiscardWork` are its alone, and from
-//! v1.16 `-Iops` and `-Mbps` (D217 K2); `-Remove` takes a value on its line, and it takes no `-All`,
+//! v1.16 `-Rename` and `-Name` (D219 N5) and `-Iops` and `-Mbps` (D217 K2); `-Remove` takes a value on its line, and it takes no `-All`,
 //! `-Alias`, `-InstanceType` or `-Unleased`. A disk's name or letter is checked there and not as it is
 //! read, since only there is the platform known (D219 N1). From v1.15
 //! `desktop` is for a `windows/amd64` host alone, which it means without `-Platform` too (D206 V4):
@@ -161,7 +161,7 @@ pub fn help(level: HelpLevel) -> &'static str {
 /// on a Linux platform, its name (D219 N1).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum DiskAction {
-    /// None of `-Add`, `-Grow` and `-Remove`: the host's disks are listed.
+    /// None of `-Add`, `-Grow`, `-Rename` and `-Remove`: the host's disks are listed.
     List,
     /// `-Add <name or letter> -GiB <n>`: a disk of at least `gib` GiB, and of at least the speed
     /// given, all within `disk_speed`'s limits.
@@ -173,6 +173,9 @@ pub enum DiskAction {
     },
     /// `-Grow <name or letter> -GiB <n>`: `gib` GiB more, 1 to `disk_max_gib`.
     Grow { name: String, gib: i32 },
+    /// `-Rename <name or letter> -Name <new name>`, a Linux host's alone (D219 N5): the disk's name is
+    /// `to` from then on.
+    Rename { name: String, to: String },
     /// `-Remove <name or letter>`, confirmed: the disk and everything on it. With `-DiscardWork`, a Linux
     /// host's alone, nobody looks for work on it first (D209 X13).
     Remove { name: String, discard_work: bool },
@@ -295,7 +298,12 @@ const CHECK_AND_CONFIRM: &str = "agentspace: -Check and -Confirm cannot be given
 /// `disk`'s own refusals, from v1.15 (D206 E2).
 const DISK_PLATFORM: &str =
     "agentspace: disk needs -Platform linux/arm64, linux/amd64 or windows/amd64.";
-const DISK_ONE_OF: &str = "agentspace: disk takes one of -Add, -Grow and -Remove.";
+const DISK_ONE_OF: &str = "agentspace: disk takes one of -Add, -Grow, -Rename and -Remove.";
+/// `-Rename`'s and `-Name`'s, from v1.16 (D219 N5).
+const NAME_APPLIES: &str = "agentspace: -Name applies to disk's -Rename alone.";
+const RENAME_NOT_WINDOWS: &str =
+    "agentspace: -Rename is not for a windows/amd64 host, whose disks have letters.";
+const RENAME_NEEDS_NAME: &str = "agentspace: disk -Rename needs -Name <new name>.";
 const DISK_GIB_APPLIES: &str = "agentspace: -GiB applies to disk's -Add and -Grow alone.";
 const DISK_CONFIRM_APPLIES: &str = "agentspace: -Confirm applies to disk's -Remove alone.";
 const DISK_NEEDS_CONFIRM: &str = "agentspace: disk -Remove needs -Confirm <host name>:<disk>.";
@@ -339,6 +347,9 @@ enum Param {
     Add,
     /// From v1.15: the name or letter of the disk `disk` grows (D206 E2).
     Grow,
+    /// From v1.16: the name or letter of the disk `disk` renames, and its new name (D219 N5).
+    Rename,
+    Name,
     /// From v1.15: `disk -Remove`'s switch that has nobody look for work first (D209 X13).
     DiscardWork,
     /// From v1.16: the IOPS and the MiB/s of the disk `disk` makes or raises (D217 K2).
@@ -382,6 +393,10 @@ impl Param {
             Some(Param::Add)
         } else if arg.eq_ignore_ascii_case("-Grow") {
             Some(Param::Grow)
+        } else if arg.eq_ignore_ascii_case("-Rename") {
+            Some(Param::Rename)
+        } else if arg.eq_ignore_ascii_case("-Name") {
+            Some(Param::Name)
         } else if arg.eq_ignore_ascii_case("-DiscardWork") {
             Some(Param::DiscardWork)
         } else if arg.eq_ignore_ascii_case("-Iops") {
@@ -415,6 +430,8 @@ impl Param {
             Param::Region => "-Region",
             Param::Add => "-Add",
             Param::Grow => "-Grow",
+            Param::Rename => "-Rename",
+            Param::Name => "-Name",
             Param::DiscardWork => "-DiscardWork",
             Param::Iops => "-Iops",
             Param::Mbps => "-Mbps",
@@ -490,7 +507,7 @@ fn shown(arg: &str) -> String {
 /// Which help a line that holds a help argument gets (gap FB-11): the line is read from left to
 /// right, the argument after `-GiB`, `-Alias`, `-Host`, `-InstanceType`, `-Platform`, `-Confirm`,
 /// from v1.10 `-Project`, from v1.11 `-Set` or `-Region`, from v1.15 `-Add` or `-Grow`, or from v1.16
-/// `-Iops` or `-Mbps`, and `-Remove` on a line whose command is `disk`, is that parameter's value unless it is help, an
+/// `-Rename`, `-Name`, `-Iops` or `-Mbps`, and `-Remove` on a line whose command is `disk`, is that parameter's value unless it is help, an
 /// argument that starts with `-` and is not a value counts as a parameter, known or not, and the
 /// command is the first argument that is none of a parameter, a parameter's value and help.
 fn help_level(args: &[String]) -> HelpLevel {
@@ -662,6 +679,10 @@ pub fn parse(args: &[String]) -> Parsed {
     let mut remove_disk: Option<String> = None;
     let mut seen_add = false;
     let mut seen_grow = false;
+    let mut rename: Option<String> = None;
+    let mut new_name: Option<String> = None;
+    let mut seen_rename = false;
+    let mut seen_name = false;
     let mut discard_work = false;
     let mut iops: Option<i32> = None;
     let mut mbps: Option<i32> = None;
@@ -689,6 +710,8 @@ pub fn parse(args: &[String]) -> Parsed {
                 Param::Region => &mut seen_region,
                 Param::Add => &mut seen_add,
                 Param::Grow => &mut seen_grow,
+                Param::Rename => &mut seen_rename,
+                Param::Name => &mut seen_name,
                 Param::DiscardWork => &mut discard_work,
                 Param::Iops => &mut seen_iops,
                 Param::Mbps => &mut seen_mbps,
@@ -780,6 +803,8 @@ pub fn parse(args: &[String]) -> Parsed {
                     // known (D219 N1). `-Remove` is here for `disk` alone.
                     Param::Add => add = Some(value.clone()),
                     Param::Grow => grow = Some(value.clone()),
+                    Param::Rename => rename = Some(value.clone()),
+                    Param::Name => new_name = Some(value.clone()),
                     Param::Remove => remove_disk = Some(value.clone()),
                     // Any argument, with no form of its own to check (operator.md, Command line).
                     Param::Confirm => confirm = Some(value.clone()),
@@ -844,12 +869,14 @@ pub fn parse(args: &[String]) -> Parsed {
             command.name()
         ));
     }
-    // `-Add` and `-Grow` (D206 E2), then `-DiscardWork` (D209 X13), from v1.15, in the same words and
-    // beside them.
+    // `-Add` and `-Grow` (D206 E2), then `-DiscardWork` (D209 X13), from v1.15, and `-Rename` and `-Name`
+    // (D219 N5), from v1.16, in the same words and beside them.
     for (given, p) in [
         (seen_add, Param::Add),
         (seen_grow, Param::Grow),
         (discard_work, Param::DiscardWork),
+        (seen_rename, Param::Rename),
+        (seen_name, Param::Name),
     ] {
         if given && command != Command::Disk {
             return Parsed::Failure(format!(
@@ -965,7 +992,8 @@ pub fn parse(args: &[String]) -> Parsed {
         let key = HostKey::new(&project, platform.as_str());
         let size = gib.zip(gib_text.as_deref());
         let action = match disk_action(
-            [add, grow, remove_disk],
+            [add, grow, rename, remove_disk],
+            new_name.as_deref(),
             size,
             (iops, mbps),
             confirm.as_deref(),
@@ -1195,28 +1223,39 @@ fn disk_of(param: Param, value: &str, platform: &str) -> Result<String, String> 
     if let Some(letter) = disk_letter(value) {
         return Ok(letter.to_string());
     }
-    let (param_name, given) = (param.name(), shown(value));
     if platform == WINDOWS_AMD64 {
         return Err(format!(
-            "agentspace: {param_name} MUST be a disk's letter, D, E, F or G, not '{given}'."
+            "agentspace: {} MUST be a disk's letter, D, E, F or G, not '{}'.",
+            param.name(),
+            shown(value)
         ));
     }
     let name = match disk_name(value) {
         Err(DiskNameError::SaysNothing) if param != Param::Add => Ok(value.to_string()),
         name => name,
     };
-    name.map_err(|why| {
-        format!(
-            "agentspace: {param_name} MUST be a disk's name, not '{given}': it {why}. {DISK_NAME_ADVICE}"
-        )
-    })
+    name.map_err(|why| not_a_name(param, value, why))
+}
+
+/// `-Name`'s value: a new disk's name, by every rule of one, so a letter is refused too (D219 N5).
+fn new_disk_name(value: &str) -> Result<String, String> {
+    disk_name(value).map_err(|why| not_a_name(Param::Name, value, why))
+}
+
+fn not_a_name(param: Param, value: &str, why: DiskNameError) -> String {
+    format!(
+        "agentspace: {} MUST be a disk's name, not '{}': it {why}. {DISK_NAME_ADVICE}",
+        param.name(),
+        shown(value)
+    )
 }
 
 /// `disk`'s own checks from its fourth on (D206 E2; operator.md, Command line), in their order, with the
-/// values of `-Add`, `-Grow` and `-Remove`, `size` the `-GiB` as read and as given, the `-Iops` and the
+/// values of `-Add`, `-Grow`, `-Rename` and `-Remove`, `to` the `-Name` as given, `size` the `-GiB` as read and as given, the `-Iops` and the
 /// `-Mbps`, and `key` the host: what the line asks for, or its whole usage error.
 fn disk_action(
-    [add, grow, remove]: [Option<String>; 3],
+    [add, grow, rename, remove]: [Option<String>; 4],
+    to: Option<&str>,
     size: Option<(i32, &str)>,
     (iops, mbps): (Option<i32>, Option<i32>),
     confirm: Option<&str>,
@@ -1227,15 +1266,37 @@ fn disk_action(
     let mut asked = [
         (Param::Add, add),
         (Param::Grow, grow),
+        (Param::Rename, rename),
         (Param::Remove, remove),
     ]
     .into_iter()
     .filter_map(|(param, value)| value.map(|value| (param, value)));
     let asked = match (asked.next(), asked.next()) {
         (_, Some(_)) => return Err(DISK_ONE_OF.to_string()),
-        (Some((param, value)), None) => Some((param, disk_of(param, &value, &key.platform)?)),
-        (None, None) => None,
+        (one, None) => one,
     };
+    let renames = matches!(asked, Some((Param::Rename, _)));
+    if to.is_some() && !renames {
+        return Err(NAME_APPLIES.to_string());
+    }
+    if renames && key.platform == WINDOWS_AMD64 {
+        return Err(RENAME_NOT_WINDOWS.to_string());
+    }
+    if renames && to.is_none() {
+        return Err(RENAME_NEEDS_NAME.to_string());
+    }
+    let asked = match asked {
+        Some((param, value)) => Some((param, disk_of(param, &value, &key.platform)?)),
+        None => None,
+    };
+    let to = to.map(new_disk_name).transpose()?;
+    if let (Some((_, name)), Some(to)) = (&asked, &to)
+        && name == to
+    {
+        return Err(format!(
+            "agentspace: Disk {name} already has that name, so nothing was changed."
+        ));
+    }
     let adds = matches!(asked, Some((Param::Add, _)));
     if size.is_some() && !matches!(asked, Some((Param::Add | Param::Grow, _))) {
         return Err(DISK_GIB_APPLIES.to_string());
@@ -1275,6 +1336,10 @@ fn disk_action(
             }
             DiskAction::Grow { name, gib }
         }
+        Some((Param::Rename, name)) => DiskAction::Rename {
+            name,
+            to: to.unwrap_or_default(),
+        },
         Some((_, name)) => DiskAction::Remove { name, discard_work },
         None => DiskAction::List,
     };
@@ -2850,6 +2915,7 @@ mod tests {
             &["-Remove", "-h", "disk"],
             &["-Add", "up", "-h", "disk"],
             &["-Grow", "up", "disk", "-h"],
+            &["-Rename", "up", "-Name", "down", "disk", "-h"],
         ] {
             assert_eq!(
                 p(line),
@@ -3123,6 +3189,140 @@ mod tests {
             disk_fails(&["-Add", REPO, "-GiB", "64"]),
             "agentspace: -Add MUST be a disk's letter, D, E, F or G, not 'agentspace-git-repo'."
         );
+    }
+
+    /// D219 N5: `-Rename` and its `-Name`, a Linux host's alone.
+    #[test]
+    fn a_rename_takes_a_disk_that_is_there_and_a_new_disks_name() {
+        for (platform, host) in LINUX {
+            let line = |rest: &[&str]| linux_disk(platform, rest);
+            for (old, held) in [
+                ("d", "D"),
+                ("G", "G"),
+                ("photo-raw", "photo-raw"),
+                // One that says nothing may be there, and this is how it gets a better one.
+                ("data-2", "data-2"),
+            ] {
+                let wanted = DiskAction::Rename {
+                    name: held.to_string(),
+                    to: REPO.to_string(),
+                };
+                for rest in [
+                    ["-Rename", old, "-Name", REPO],
+                    ["-name", REPO, "-RENAME", old],
+                ] {
+                    assert!(
+                        matches!(line(&rest), Parsed::Run(r) if r.disk.as_ref() == Some(&wanted)
+                            && r.host_key() == Some(HostKey::new("xpired", platform))),
+                        "{rest:?}"
+                    );
+                }
+            }
+            let not = |rest: &[&str]| match line(rest) {
+                Parsed::Failure(m) => m,
+                other => panic!("expected a failure for {rest:?}, got {other:?}"),
+            };
+            const FORM: &str = "it MUST be 3 to 40 lower-case letters, digits and single hyphens, of two words or more";
+            const NOTHING: &str = "it says nothing of what is on the disk, as a number, a single letter or a word such as data, disk or new does not";
+            for (rest, message) in [
+                // Check 4 and what follows it, before either value is looked at.
+                (
+                    &["-Rename", "C", "-Add", "C"][..],
+                    "agentspace: disk takes one of -Add, -Grow, -Rename and -Remove.",
+                ),
+                (&["-Rename", "D", "-Remove", "E", "-Name", "x"], DISK_ONE_OF),
+                (&["-Name", "C"], NAME_APPLIES),
+                (&["-Add", "C", "-Name", REPO], NAME_APPLIES),
+                (&["-Grow", "D", "-Name", REPO], NAME_APPLIES),
+                (&["-Remove", "D", "-Name", REPO], NAME_APPLIES),
+                (
+                    &["-Rename", "C"],
+                    "agentspace: disk -Rename needs -Name <new name>.",
+                ),
+                (
+                    &["-Rename", REPO, "-Name", REPO],
+                    "agentspace: Disk agentspace-git-repo already has that name, so nothing was changed.",
+                ),
+                (
+                    &["-Rename", "D", "-Name", REPO, "-GiB", "64"],
+                    DISK_GIB_APPLIES,
+                ),
+                (
+                    &["-Rename", "D", "-Name", REPO, "-Iops", "3000"],
+                    "agentspace: -Iops applies to disk's -Add alone.",
+                ),
+                (
+                    &["-Rename", "D", "-Name", REPO, "-Mbps", "125"],
+                    "agentspace: -Mbps applies to disk's -Add alone.",
+                ),
+                (
+                    &["-Rename", "D", "-Name", REPO, "-Confirm", "x"],
+                    DISK_CONFIRM_APPLIES,
+                ),
+                (
+                    &["-Rename", "D", "-Name", REPO, "-DiscardWork"],
+                    DISCARD_APPLIES,
+                ),
+                (&["-Rename"], "agentspace: -Rename needs a value."),
+                (
+                    &["-Rename", "D", "-Name"],
+                    "agentspace: -Name needs a value.",
+                ),
+                (
+                    &["-Name", REPO, "-Name", REPO],
+                    "agentspace: -Name is given more than once.",
+                ),
+                (
+                    &["-Rename", "D", "-Rename", "E"],
+                    "agentspace: -Rename is given more than once.",
+                ),
+            ] {
+                assert_eq!(not(rest), message, "{host}: {rest:?}");
+            }
+            // The old name is checked before the new one, and by its form alone.
+            for (rest, param, given, why) in [
+                (["C", "x"], "-Rename", "C", FORM),
+                ([REPO, "d"], "-Name", "d", FORM),
+                (["D", "E"], "-Name", "E", FORM),
+                (["D", "Git-Repo"], "-Name", "Git-Repo", FORM),
+                (["D", "a-b\n"], "-Name", "a-b?", FORM),
+                (["D", "data-2"], "-Name", "data-2", NOTHING),
+                (["data-2", "data-2"], "-Name", "data-2", NOTHING),
+            ] {
+                assert_eq!(
+                    not(&["-Rename", rest[0], "-Name", rest[1]]),
+                    format!(
+                        "agentspace: {param} MUST be a disk's name, not '{given}': {why}. {DISK_NAME_ADVICE}"
+                    )
+                );
+            }
+        }
+        // Windows' disks have letters, whatever the values are.
+        for rest in [
+            &["-Rename", "D", "-Name", REPO][..],
+            &["-Rename", "D"],
+            &["-Rename", REPO, "-Name", "x"],
+        ] {
+            assert_eq!(
+                disk_fails(rest),
+                "agentspace: -Rename is not for a windows/amd64 host, whose disks have letters."
+            );
+        }
+        assert_eq!(disk_fails(&["-Name", REPO]), NAME_APPLIES);
+        // With every other command each is refused right after -DiscardWork, and in that order.
+        for command in Command::ALL.iter().filter(|c| **c != Command::Disk) {
+            let name = command.name();
+            for (rest, param) in [
+                (&["-Name", "x", "-Rename", "D", "-Iops", "1"][..], "-Rename"),
+                (&["-Iops", "1", "-Name", "x"], "-Name"),
+                (&["-Rename", "D", "-DiscardWork"], "-DiscardWork"),
+            ] {
+                assert_eq!(
+                    fails(&[&[name], rest].concat()),
+                    format!("agentspace: {param} does not apply to {name}.")
+                );
+            }
+        }
     }
 
     /// D217 K2: `-Iops` and `-Mbps` are `disk -Add`'s, whole numbers, and within AWS's limits.

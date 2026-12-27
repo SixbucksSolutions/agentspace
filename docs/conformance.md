@@ -7683,6 +7683,101 @@ on Windows, plants included; those runs are the turn's Windows runner's. Also no
 answers about a change, the host's program with `--name`, a host's `check` that refuses, a shell that runs a name's
 command, a fifth disk, and a change AWS has taken and still shows the old figures of.
 
+### E1.16-T02-S04's cases and plants
+
+**RFC 2119 keywords again.** E1.16-T02-S04 (#0611; D219 N5, N6, N8) adds `disk -Rename <disk> -Name <new name>`, which
+gives a Linux host's data disk a name: the host's `agentspace-disk rename` moves it to `/data/<new name>`, and the
+laptop then gives the volume its tags. **A build before this story fails every case below** (run against the program and
+the operator of the head the story started from: each of the 43 new box cases failed; and DK17 to DK24, as written before the
+review changed DK19, DK22 and DK24 and added DK25, failed while the 21 older results passed); **a build with it MUST pass every case.** Every ID in these files is made up.
+
+| File | Cases it holds, or what changed | Spec section | Card |
+|---|---|---|---|
+| `box/tests/test_agentspace_disk.py`, changed | 43 cases more, 214 in all (171 before): `RenameCommandLine` (1), `Rename` (13), `RenameRefused` (11), `RenameInUse` (5), `RenamePutBack` (7) and `RenameCutOff` (6), below | [operator.md, disk on a Linux host](operator.md#disk-on-a-linux-host) | #0611 |
+| `conformance/operator/test-disk.ps1`, changed | DK17 to DK25 new, below. The stand-in `aws` answers `create-tags` and `delete-tags` over its volumes and gives the `agentspace-new-name` tag; the stand-in `ssh` answers `rename`. 30 results (21 before) | [operator.md, disk](operator.md#disk) | #0611 |
+| `conformance/operator/plants/patches/dk13.patch` to `dk16.patch`, new | The four plants below that `test-disk.ps1`'s results are tagged with; that folder's README, "The v1.16 disk plants", gives each one's fault and the operator crate's tests that failed under it | [operator.md, disk](operator.md#disk) | #0611 |
+| `conformance/operator/test-unmet-usage-help.ps1`, `test-unmet-platform-flag.ps1`, `test-unmet-host-retire.ps1` and `test-unmet-host-commands-line.ps1`, changed | The top-level help takes `-Rename` and `-Name`: its usage line, which is all that the last holds, its list of parameters and `disk`'s line in the list of commands | [operator.md, The top level](operator.md#the-top-level) | #0611 |
+
+The box test's classes of this story:
+
+| Class | What it shows |
+|---|---|
+| `RenameCommandLine` | A `rename` with anything but one `--volume` and one `--to`, each in its form, is a usage error that starts no program and changes nothing, and so is `--to` on any other form |
+| `Rename` | A letter and a name each become a name, with every file the same file and the disk itself unwritten; the order of the tools under the lock; one rename of the record as the commit, with the folder synced after it and never two records or none; the other disks left; a finished rename run again; a read-only disk stays one; an unmounted disk is checked first; the wait for the disk and for the lock; a volume with no record; a gone volume's record of the new name; an old place that holds files |
+| `RenameRefused` | Each refusal, with no unmount, no folder and no record: no such disk, a partition or a holder, a mount elsewhere or twice at one place, something else at the new place, a new place that holds files or is no folder, a name another disk has, two other records of the volume, and an unmounted disk that reads as new, holds no `ext4` or fails its check |
+| `RenameInUse` | A busy unmount names the holders, signals none, says what is mounted below, and leaves the disk writable at its old place; an unmount after which the disk is still held mounts it back |
+| `RenamePutBack` | A failure of `chattr`, of `mount`, of the read-back or of the commit puts the disk back as it was, over an old folder that holds files too, and clears the new place though a gone volume's record names it; a put-back that fails says both reasons, and the same command or a boot mounts it |
+| `RenameCutOff` | A letter's, a name's and an unmounted disk's rename, cut off before and after every tool call and before and after the commit: a boot of a restarted host mounts the disk at exactly one of the two places with one record, and the same command, with a boot first or without one, finishes. The same for each call of a put-back with a boot, and a rename to a third name after a cut-off one |
+
+`test-disk.ps1`'s cases of this story:
+
+| Case | What it shows |
+|---|---|
+| DK17 | A letter renamed: the two reads, the mark, one ssh that runs `agentspace-disk rename --volume <v> --to <name>`, `create-tags` of the two tags of the new name, then `delete-tags` of the letter's tag and the mark, with the lines and their order |
+| DK18 | A host that refuses changes no tag but the mark |
+| DK19 | Refused after the two reads with no ssh: a name another disk has, no disk of either name, a disk not attached, another disk's mark for the name, the disk's own mark for a third name; and a rename done already, with a letter's tag left or none, says so and exits 0 |
+| DK20 | A `create-tags` that fails after the host's step says how to finish, and the same command does, with no second mark |
+| DK21 | Fifteen refusals of the command line, each with its line and no AWS call |
+| DK22 | After such a failure, `-Add` of the new name takes the same volume and makes none: the host's `check`, its `set-up` by the new name at the size it has, the tags, then `modify-volume` when more is asked, and `set-up` again |
+| DK23 | A mark that AWS refuses gives its cause, and the host is not asked |
+| DK24 | A volume that AWS already calls by the new name, with its mark left, has the tags left taken away with no ssh, with a letter's tag and without; a refusal of that says how to finish |
+| DK25 | `-Add` of the new name of a marked disk whose host refuses the set-up makes no `modify-volume` and changes no tag |
+
+**The box plants** (one fault each) are loosened copies of `agentspace-disk`, made outside the repository, so the names
+are a record: each `Plants:` comment of the classes above names copies that case failed under. There are 31, and
+**every one failed at least one case**: 28 were run against the 40 cases there were before the review's changes, and the
+three those changes added, with the two of the 28 that edit the put-back, against the 43 there are now:
+
+| Plant | The one fault |
+|---|---|
+| `REN-COMMIT-TWO-STEPS`, `REN-NEW-RECORD-FIRST`, `REN-OLD-RECORD-FIRST` | The new record written and the old one then removed; the new record written before the unmount; the old record removed first |
+| `REN-LAZY`, `REN-NO-PUT-BACK`, `REN-COMMIT-NOT-PUT-BACK` | `umount -l`; no put-back; no put-back of a commit that fails |
+| `REN-FORMATS`, `REN-NO-CHECK` | A disk that reads as new is formatted; an unmounted disk is not checked |
+| `REN-TAKEN-REPLACED`, `REN-STALE-REFUSED`, `REN-TWO-RECORDS` | A name another disk has is taken; a gone volume's record of it is refused; two other records of the volume pass |
+| `REN-OLD-LEFT`, `REN-SYMLINK`, `REN-OLD-FILES-FAIL` | The old place left; a link left there; an old place that holds files makes it a failure |
+| `REN-NO-HOLDERS`, `REN-NO-MOUNTED-IN`, `REN-OTHER-VIEW` | The holders not named; what is mounted below not said; a disk still held after its unmount not seen |
+| `REN-MOUNTED-ANYWHERE`, `REN-PLACE-LATE` | A mount anywhere passes; the new place is looked at after the unmount |
+| `REN-NO-FSYNC`, `REN-NO-LOCK`, `REN-NO-WAIT`, `REN-AGAIN-UNMOUNTS` | No sync of the records' folder; no lock; no wait for the disk; a finished rename moves it again |
+| `REN-OLD-FROM-MOUNT`, `REN-NO-RECORD-WRITTEN` | The old name taken from the mount and not the record; a volume with no record gets none |
+| `REN-READ-ONLY-LOST`, `REN-TO-NOT-CHECKED`, `REN-ONE-REASON` | A read-only disk comes back writable; `--to`'s form not checked; a failed put-back gives one reason |
+| `REN-TWICE`, `REN-NOT-BACK-OVER-FILES`, `REN-GONE-RECORD-KEEPS-PLACE` | A disk mounted twice at one place passes; a put-back does not mount over an old folder that holds files; the new place stays where a gone volume's record names it |
+
+**The committed plants** of `test-disk.ps1` are `dk13` to `dk16`, each applied, built and run on a copy of the source
+(the second bullet below):
+
+| Plant | Its tag | The tagged result, which failed | Also failed |
+|---|---|---|---|
+| `dk13` | `dk13-rename-unheeded` | DK18 | None |
+| `dk14` | `dk14-no-mark` | DK17 | DK18, DK20, DK22 and DK23 |
+| `dk15` | `dk15-second-volume-for-a-mark` | DK22 | DK25 |
+| `dk16` | `dk16-marked-unheeded` | DK25 | None |
+
+**Eight more loosened copies** of the operator's source, not committed, each failed these results: the tags before the
+host's step (DK17, DK18, DK20); a mark made again (DK20); the letter's tag kept (DK17, DK20, DK22, DK24); a marked disk
+raised before the host's set-up (DK22, DK25); a taken name not refused, a mark replaced by a third name, or a letter's
+tag taken for an unfinished rename (DK19 each); a rename left unfinished for good (DK24). DK19, DK20, DK21, DK23 and DK24 carry no
+tag of a committed plant.
+
+**What `test-disk.ps1` showed, and where.** On `linux/arm64`, in a scratch driver that stands in for the harness's
+functions and runs the file's own two stand-in scripts:
+
+- **Against the operator built from the story's working tree before its commit**, with `SystemRoot` set to a folder
+  whose `ssh-keygen.exe` is the host's, DK1, DK6, DK7a to DK7c, DK11, DK14 to DK16, DK19, DK21, DK23 and DK24 passed,
+  which sign for no host.
+- **Against the same source with the access rules that are built for Windows alone stubbed as owner-only**, in a copy,
+  so that the operator signs for a host, **all 30 passed.** The plants above, the committed ones among them, were built
+  from that copy.
+
+**As root, over loop devices, and by no case here** (2026-12-27): [operator.md, disk on a Linux
+host](operator.md#disk-on-a-linux-host) says what of `rename` was tried on the kernel's own `mount`, `umount` and `chattr`.
+
+**What no case shows here:** a real volume, the real `mount`, `umount` and `chattr`, the program as root, a real boot
+and a real power cut, or that the synced record survives one; another view of the mounts that the kernel reports as
+busy, which a line in the stand-in's `mountinfo` stands for; a put-back whose own unmount fails; an old place that is a
+link; the 120-second wait for the lock; a host whose `agentspace-disk` cannot rename, of which DK17 judges the command's
+text alone; two disks marked for one name; the one line of an `-Add` whose tags AWS refuses; the add line that a `-Rename` of a marked
+disk that is not attached gives; a real `create-tags` or `delete-tags`; and **any of `test-disk.ps1` or the help files run on Windows**, which is the turn's Windows runner's.
+
 ### E1.16-T01-S02's cases and plants
 
 **RFC 2119 keywords again.** E1.16-T01-S02 (#0542; D215 R1 to R3, D216 P3 to P5) has a provisioning run end a deploy

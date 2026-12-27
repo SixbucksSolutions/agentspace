@@ -5,11 +5,13 @@
 //!
 //! - **What makes or raises a disk is [`agentspace_sync::disks`]'s**, which a lease's setup calls too, and
 //!   so are the read, the waits and the host's step that the other forms share with it. Here are the
-//!   command's own: the list, `-Grow`, `-Remove` and `retire`'s refusal.
+//!   command's own: the list, `-Grow`, `-Rename`, `-Remove` and `retire`'s refusal.
 //! - **Everything but the list holds the host's `provision.lock`**, one try, to its end, so it never
 //!   runs beside a provisioning run, a deploy, a retire or another `disk`.
 //! - **A grow adds, so one whose host step failed is finished by an add of the size the disk then has**,
 //!   and its failure says so.
+//! - **A rename is the host's first and AWS's second** (D219 N5), so a volume that AWS calls by the new
+//!   name is always one the host has renamed. The mark that goes on it before either changes nothing.
 //! - **A delete MUST NOT follow a detach that was not read as finished**, nor a release the host
 //!   refused.
 //! - **A Linux host looks for work that is only on a disk before it lets go of it** (D209 X13), so a
@@ -98,6 +100,7 @@ pub(crate) fn disk(parts: &Parts, host: &HostRef, action: DiskAction) -> Result<
                 .map_err(|e| e.failure)
         }
         DiskAction::Grow { name, gib } => grow(parts, host, &disks, name, i64::from(*gib)),
+        DiskAction::Rename { name, to } => rename(parts, host, &disks, name, to),
         DiskAction::Remove { name, discard_work } => {
             remove(parts, host, &disks, name, *discard_work)
         }
@@ -197,6 +200,115 @@ fn grow(
     parts
         .say
         .progress(&format!("Disk {label} is ready on '{name}'."), None);
+    Ok(())
+}
+
+/// `-Rename` of a Linux host's disk from `old`, a letter or a name, to the name `to` (D219 N5). Each step
+/// finds its work done or does it, so a run that stopped is finished by the same command.
+fn rename(
+    parts: &Parts,
+    host: &HostRef,
+    disks: &HostDisks,
+    old: &str,
+    to: &str,
+) -> Result<(), Failure> {
+    let (name, label) = (host.host_name(), label(old));
+    let instance = running(parts, host, disks)?;
+    let read = disks.read()?;
+    let marked = read
+        .iter()
+        .find(|disk| disk.name != old && disk.new_name.as_deref() == Some(to))
+        .map(Disk::label);
+    let from = disks.one_of(read.clone(), old)?;
+    let tagged = match (from, disks.one_of(read, to)?) {
+        (Some(_), Some(_)) => {
+            return Err(fail(format!(
+                "agentspace: Host '{name}' already has a disk {to}, so disk {label} was not renamed and nothing was changed."
+            )));
+        }
+        (None, None) => {
+            return Err(fail(format!(
+                "agentspace: Host '{name}' has no disk {label}, so nothing was renamed."
+            )));
+        }
+        // AWS calls it by its new name, so the host has done its part. Its own mark says that the old
+        // tags are still there; one for yet another name is a later rename's.
+        (None, Some(disk)) => {
+            if disk.new_name.as_deref() != Some(to) {
+                parts.say.progress(
+                    &format!(
+                        "Host '{name}' has no disk {label} and has a disk {to} already; there is nothing to rename."
+                    ),
+                    None,
+                );
+                return Ok(());
+            }
+            disks.drop_old_tags(&disk, old, to)
+        }
+        (Some(disk), None) => {
+            if let Some(other) = marked {
+                return Err(fail(format!(
+                    "agentspace: Disk {other} of '{name}' is being renamed to {to}, so disk {label} was not renamed and nothing was changed."
+                )));
+            }
+            // A mark MUST NOT be replaced while it is the one thing that finds the disk by that name. One for
+            // the name it has already finds nothing more.
+            if let Some(other) = &disk.new_name
+                && other != to
+                && *other != disk.name
+            {
+                return Err(fail(format!(
+                    "agentspace: Disk {label} of '{name}' is being renamed to {other}, so it was not given another name. Run '{}' first, then rename it again.",
+                    disks.rename_line(old, other)
+                )));
+            }
+            if disk.place(&instance.id) != Place::AttachedHere {
+                // An add of a marked disk's new name attaches it wherever its rename stopped. The host
+                // may have renamed it, and would then refuse the old name.
+                let mut disk = disk;
+                if let Some(mark) = disk.new_name.take() {
+                    disk.name = mark;
+                }
+                return Err(fail(format!(
+                    "agentspace: Disk {label} of '{name}' is not attached to it, so it was not renamed; run '{}' first.",
+                    add_line(&host.key, &disk, disk.gib)
+                )));
+            }
+            disks.mark(&disk, to)?;
+            parts.say.progress(
+                &format!("Renaming disk {label} to {to} on the host..."),
+                None,
+            );
+            let step = DiskStep::Rename {
+                volume: &disk.id,
+                to,
+            };
+            if disks.on_the_host(step, None)? != 0 {
+                return Err(Failure {
+                    message: format!(
+                        "agentspace: The host did not rename disk {label}, so it is still called that. The lines above say why; running the same command again goes on from there."
+                    ),
+                    caller: CallerFailure::CouldNotReach,
+                });
+            }
+            disks.name_as_the_host_does(&disk, to)
+        }
+    };
+    tagged.map_err(|e| {
+        parts.report.failure(&e.cause);
+        e.finish
+    })?;
+    parts.say.progress(
+        &format!("Disk {label} of '{name}' is {to} now, at /data/{to}."),
+        None,
+    );
+    parts.say.progress(
+        &format!(
+            "Change what still names /data/{}: each checkout with linked worktrees ('git worktree repair <path of each>'), the folder of a saved connection, and scripts.",
+            old.to_lowercase()
+        ),
+        None,
+    );
     Ok(())
 }
 

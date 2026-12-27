@@ -16,6 +16,8 @@
 //! - **A disk MUST NOT be shrunk, slowed or formatted anew.** A change gives AWS the larger of what is
 //!   there and what is asked, for the size, the IOPS and the MiB/s alike, in one call, since AWS takes
 //!   four changes of a disk in 24 hours, each only once the one before is completed.
+//! - **A rename marks the volume before the host does its part**, so that a rename that stopped is seen
+//!   by whoever asks for the new name, and is finished before the disk is raised.
 //! - **The host's own part is a [`HostPlatform`] row**, `disk_script`, sent over the host's own alias.
 //! - **Nothing here prints a failure**: each is returned, with the cause a lease has a line for.
 
@@ -47,6 +49,9 @@ const PROJECT_TAG: &str = "agentspace-project";
 const PLATFORM_TAG: &str = "agentspace-platform";
 const LETTER_TAG: &str = "agentspace-letter";
 const NAME_TAG: &str = "agentspace-name";
+/// The mark of a rename that has started (D219 N5): the name the disk is to have. It never says what the
+/// disk is called.
+const NEW_NAME_TAG: &str = "agentspace-new-name";
 
 const DESCRIBE_VOLUMES: &str = "ec2 describe-volumes";
 const DESCRIBE_MODIFICATIONS: &str = "ec2 describe-volumes-modifications";
@@ -64,6 +69,11 @@ pub struct Disk {
     pub id: String,
     /// Its letter, `D` to `G`, or, on Linux, its name.
     pub name: String,
+    /// On Linux, whether it has a letter's tag, which one with a name too was left by a rename that was
+    /// cut off.
+    pub has_letter_tag: bool,
+    /// On Linux, the name that a rename was giving it when it stopped, whether or not the host did it.
+    pub new_name: Option<String>,
     pub gib: i64,
     /// Its speed, where AWS gave it. [`HostDisks::make_or_raise`] alone needs both.
     pub iops: Option<i64>,
@@ -198,6 +208,26 @@ pub struct DiskFailure {
     pub cause: DiskCause,
 }
 
+/// Why the tags of a disk that the host has renamed were not finished: the cause's own line, and the one
+/// after it, which says how to finish. As a [`DiskFailure`] it is one line, the second and then the cause.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UnfinishedRename {
+    pub cause: Failure,
+    pub finish: Failure,
+}
+
+impl From<UnfinishedRename> for DiskFailure {
+    fn from(e: UnfinishedRename) -> DiskFailure {
+        let cause = e.cause.message.trim_end();
+        let cause = cause.strip_prefix("agentspace: ").unwrap_or(cause);
+        Failure {
+            message: format!("{} The cause: {cause}", e.finish.message),
+            caller: e.finish.caller,
+        }
+        .into()
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DiskCause {
     /// AWS has not finished its last change of the disk.
@@ -282,20 +312,22 @@ pub fn remove_line(key: &HostKey, name: &str, discard_work: bool) -> String {
     )
 }
 
+/// The value of a volume's tag, empty when it has the tag and AWS gave no text for it.
+fn tag<'a>(volume: &'a Value, key: &str) -> Option<&'a str> {
+    volume
+        .get("Tags")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .find(|tag| tag.get("Key").and_then(Value::as_str) == Some(key))
+        .map(|tag| tag.get("Value").and_then(Value::as_str).unwrap_or_default())
+}
+
 /// A volume's name or letter, by its tags, or the tag that is missing or not in its form. On Linux a
 /// name wins over a letter, since a rename makes the one tag before it removes the other.
 fn name_of(platform: &str, volume: &Value) -> Result<String, &'static str> {
-    let tag = |key: &str| {
-        volume
-            .get("Tags")
-            .and_then(Value::as_array)
-            .into_iter()
-            .flatten()
-            .find(|tag| tag.get("Key").and_then(Value::as_str) == Some(key))
-            .map(|tag| tag.get("Value").and_then(Value::as_str).unwrap_or_default())
-    };
-    let name = tag(NAME_TAG).filter(|_| platform != WINDOWS_AMD64);
-    match (name, tag(LETTER_TAG)) {
+    let name = tag(volume, NAME_TAG).filter(|_| platform != WINDOWS_AMD64);
+    match (name, tag(volume, LETTER_TAG)) {
         (Some(name), _) if is_disk_name_form(name) => Ok(name.to_string()),
         (None, Some(letter)) if is_letter(letter) => Ok(letter.to_string()),
         (None, Some(_)) => Err(LETTER_TAG),
@@ -351,9 +383,14 @@ pub fn read(aws: &dyn Aws, region: &str, key: &HostKey) -> Result<Vec<Disk>, Fai
                 })
             }
         };
+        let linux = key.platform != WINDOWS_AMD64;
         disks.push(Disk {
             id: id.to_string(),
             name,
+            has_letter_tag: linux && tag(volume, LETTER_TAG).is_some(),
+            new_name: tag(volume, NEW_NAME_TAG)
+                .filter(|name| linux && is_disk_name_form(name))
+                .map(str::to_string),
             gib,
             iops: number("Iops"),
             mbps: number("Throughput"),
@@ -439,7 +476,8 @@ impl HostDisks<'_> {
         self.one_of(self.read()?, name)
     }
 
-    fn one_of(&self, disks: Vec<Disk>, name: &str) -> Result<Option<Disk>, Failure> {
+    /// The one disk of `name` in a read, as [`HostDisks::find`] gives it.
+    pub fn one_of(&self, disks: Vec<Disk>, name: &str) -> Result<Option<Disk>, Failure> {
         let mut of_name: Vec<Disk> = disks.into_iter().filter(|d| d.name == name).collect();
         if of_name.len() > 1 {
             let ids: Vec<&str> = of_name.iter().map(|disk| disk.id.as_str()).collect();
@@ -451,6 +489,80 @@ impl HostDisks<'_> {
             )));
         }
         Ok(of_name.pop())
+    }
+
+    /// The one disk in a read that is marked for `name`, which a rename that stopped was giving it, or
+    /// `None`. Two are refused, naming both.
+    fn marked_for(&self, disks: &[Disk], name: &str) -> Result<Option<Disk>, Failure> {
+        let mut marked = disks
+            .iter()
+            .filter(|disk| disk.new_name.as_deref() == Some(name));
+        match (marked.next(), marked.next()) {
+            (Some(one), Some(other)) => Err(refused(format!(
+                "agentspace: Disks {} and {} of '{}' are both being renamed to {name}, so no disk was changed; take the tag {NEW_NAME_TAG} off the one that is not to have the name by hand first.",
+                one.label(),
+                other.label(),
+                self.host()
+            ))),
+            (one, _) => Ok(one.cloned()),
+        }
+    }
+
+    /// The command that gives a disk its new name, or finishes doing so.
+    pub fn rename_line(&self, name: &str, to: &str) -> String {
+        format!("{} -Rename {name} -Name {to}", command_line(self.key))
+    }
+
+    /// Marks the disk for the name it is to have, which MUST come before the host renames it: a disk that
+    /// is asked for by that name is then found, wherever the rename stopped (D219 N5). One that has the
+    /// mark is not marked again.
+    pub fn mark(&self, disk: &Disk, to: &str) -> Result<(), Failure> {
+        if disk.new_name.as_deref() == Some(to) {
+            return Ok(());
+        }
+        let mark = format!("Key={NEW_NAME_TAG},Value={to}");
+        Ok(self.change("create-tags", &["--resources", &disk.id, "--tags", &mark])?)
+    }
+
+    /// Has AWS call the disk what the host does, and takes the letter's tag and the mark away. **It MUST
+    /// NOT be called before the host has renamed the disk**: a volume's `agentspace-name` says that it has.
+    pub fn name_as_the_host_does(&self, disk: &Disk, to: &str) -> Result<(), UnfinishedRename> {
+        let name = format!("Key=Name,Value={}-{to}", self.host());
+        let own = format!("Key={NAME_TAG},Value={to}");
+        self.change(
+            "create-tags",
+            &["--resources", &disk.id, "--tags", &name, &own],
+        )
+        .map_err(|cause| UnfinishedRename {
+            cause: cause.into(),
+            finish: not_reached(format!(
+                "agentspace: The host has disk {} at /data/{to} now, but AWS still calls it {}. Run '{}' to finish.",
+                disk.label(),
+                disk.label(),
+                self.rename_line(&disk.name, to)
+            )),
+        })?;
+        self.drop_old_tags(disk, &disk.name, to)
+    }
+
+    /// The last step of a rename from `old`: takes the letter's tag, where there is one, and the mark away.
+    pub fn drop_old_tags(&self, disk: &Disk, old: &str, to: &str) -> Result<(), UnfinishedRename> {
+        let (letter, mark) = (format!("Key={LETTER_TAG}"), format!("Key={NEW_NAME_TAG}"));
+        let mut args = vec!["--resources", &disk.id, "--tags"];
+        if disk.has_letter_tag {
+            args.push(&letter);
+        }
+        args.push(&mark);
+        self.change("delete-tags", &args)
+            .map_err(|cause| UnfinishedRename {
+                cause: cause.into(),
+                finish: not_reached(format!(
+                    "agentspace: Disk {} of '{}' is {to} now, but the rename's old tags are still on it in AWS. Run '{}' to finish.",
+                    label(old),
+                    self.host(),
+                    self.rename_line(old, to)
+                )),
+            })
     }
 
     /// Reads the disk of `name` every 5 seconds, the first time at once, until `done` says so, for at
@@ -605,6 +717,9 @@ impl HostDisks<'_> {
     /// Each of its two waits on AWS ends after 5 minutes. **The host's step has no limit here**: the
     /// program there waits up to 4 minutes, and gives each of the three programs that work on a whole
     /// file system an hour. A raise that AWS refuses ends it before the disk is attached and set up.
+    ///
+    /// **A Linux disk that is marked for the name asked, when no disk has it, is the one that was asked
+    /// for** (D219 N5), so a rename that stopped never costs a second volume. Its rename is finished first.
     pub fn make_or_raise(
         &self,
         instance: &mut Instance,
@@ -618,7 +733,6 @@ impl HostDisks<'_> {
             iops: speed.iops.into(),
             mbps: speed.mbps.into(),
         };
-        let its_id = instance.id.clone();
         let zone = &instance.zone.clone().ok_or_else(|| {
             unexpected(
                 DESCRIBE_INSTANCES,
@@ -627,7 +741,9 @@ impl HostDisks<'_> {
         })?;
         let disks = self.read()?;
         let count = disks.len();
+        let marked = self.marked_for(&disks, name);
         let found = self.one_of(disks, name)?;
+        let marked = if found.is_none() { marked? } else { None };
 
         if !is_letter(name) && self.on_the_host(DiskStep::Check { name }, None)? != 0 {
             return Err(not_reached(format!(
@@ -636,68 +752,21 @@ impl HostDisks<'_> {
             .into());
         }
 
-        // What no wait can mend: a volume that was never made, and one another instance has.
-        let place = |disk: &Disk| match disk.place(&its_id) {
-            Place::Failed => Err(refused(format!(
-                "agentspace: Disk {label} of '{host}' is in the state error, so it cannot be used; remove it with {}, then add it again.",
-                remove_line(self.key, name, true)
-            ))),
-            Place::Elsewhere => Err(refused(format!(
-                "agentspace: Disk {label} of '{host}' is attached to another instance, so it was not attached to this one."
-            ))),
-            place => Ok(place),
+        let found = match marked {
+            Some(disk) => Some(self.finish_rename(disk, name, zone, instance)?),
+            None => found,
         };
-        let settled = |place: Place| matches!(place, Place::Available | Place::AttachedHere);
-        let wait = || self.wait(name, ("available", AGAIN), |disk| place(disk).map(settled));
-        let device = device(self.key, name, instance);
-        let (mut disk, gib) = if let Some(disk) = found {
-            let its_zone = disk.zone.as_deref().ok_or_else(|| {
-                let path = format!("Volumes[{}].AvailabilityZone", disk.index);
-                unexpected(DESCRIBE_VOLUMES, &path)
-            })?;
-            if its_zone != zone {
-                return Err(refused(format!(
-                    "agentspace: Disk {label} of '{host}' is in {its_zone} and the host is in {zone}, so it cannot be attached to this host; nothing was changed."
-                ))
-                .into());
-            }
-            let now = place(&disk)?;
-            if now != Place::AttachedHere {
-                device.clone()?;
-            }
-            let disk = if settled(now) { disk } else { wait()? };
+        let (disk, gib) = if let Some(disk) = found {
+            let disk = self.settle(disk, zone, instance)?;
             let gib = self.raise(&disk, figures)?;
             (disk, gib)
         } else {
             self.may_be_made(name, count)?;
-            device.clone()?;
+            device(self.key, name, instance)?;
             self.create(name, zone, figures)?;
-            (wait()?, figures.gib)
+            (self.wait_to_settle(name, &instance.id)?, figures.gib)
         };
-        if disk.place(&its_id) == Place::Available {
-            let device = device?;
-            instance
-                .devices
-                .get_or_insert_default()
-                .push(device.clone());
-            self.say
-                .progress(&format!("Attaching disk {label}..."), None);
-            self.change(
-                "attach-volume",
-                &[
-                    "--volume-id",
-                    &disk.id,
-                    "--instance-id",
-                    &its_id,
-                    "--device",
-                    &device,
-                ],
-            )
-            .map_err(Failure::from)?;
-            disk = self.wait(name, ("attached", AGAIN), |disk| {
-                place(disk).map(|place| place == Place::AttachedHere)
-            })?;
-        }
+        let disk = self.attach(disk, instance)?;
 
         if self.set_up(&disk, gib)? != 0 {
             return Err(not_reached(format!(
@@ -708,6 +777,118 @@ impl HostDisks<'_> {
         self.say
             .progress(&format!("Disk {label} is ready on '{host}'."), None);
         Ok(())
+    }
+
+    /// Finishes the rename that stopped of a disk that is marked for the name `to`, and gives the disk as
+    /// it is then. **The host decides**: it sets the disk up by its new name when it has renamed it, and
+    /// refuses when it has not, so nothing but an attach comes before that. Until AWS calls the disk by
+    /// its new name, its waits and lines are by the old one.
+    fn finish_rename(
+        &self,
+        disk: Disk,
+        to: &str,
+        zone: &str,
+        instance: &mut Instance,
+    ) -> Result<Disk, DiskFailure> {
+        let (host, label) = (self.host(), disk.label());
+        self.say.progress(
+            &format!(
+                "Disk {label} of '{host}' is being renamed to {to}, so it is the one that was asked for."
+            ),
+            None,
+        );
+        let disk = self.settle(disk, zone, instance)?;
+        let disk = self.attach(disk, instance)?;
+        let renamed = Disk {
+            name: to.to_string(),
+            has_letter_tag: false,
+            new_name: None,
+            ..disk.clone()
+        };
+        if self.set_up(&renamed, renamed.gib)? != 0 {
+            return Err(not_reached(format!(
+                "agentspace: The host did not take disk {label} of '{host}' as {to}, so its rename is not finished and its size and speed were not changed. The line above says why. Run '{}' first.",
+                self.rename_line(&disk.name, to)
+            ))
+            .into());
+        }
+        self.name_as_the_host_does(&disk, to)?;
+        Ok(renamed)
+    }
+
+    /// Where the disk is. Refuses what no wait can mend: a volume that was never made, and one another
+    /// instance has.
+    fn place(&self, disk: &Disk, instance: &str) -> Result<Place, Failure> {
+        let (host, label) = (self.host(), disk.label());
+        match disk.place(instance) {
+            Place::Failed => Err(refused(format!(
+                "agentspace: Disk {label} of '{host}' is in the state error, so it cannot be used; remove it with {}, then add it again.",
+                remove_line(self.key, &disk.name, true)
+            ))),
+            Place::Elsewhere => Err(refused(format!(
+                "agentspace: Disk {label} of '{host}' is attached to another instance, so it was not attached to this one."
+            ))),
+            place => Ok(place),
+        }
+    }
+
+    /// The disk once it is attached to the instance or to nothing. Before any wait it refuses one that the
+    /// instance cannot have.
+    fn settle(&self, disk: Disk, zone: &str, instance: &Instance) -> Result<Disk, Failure> {
+        let its_zone = disk.zone.as_deref().ok_or_else(|| {
+            let path = format!("Volumes[{}].AvailabilityZone", disk.index);
+            unexpected(DESCRIBE_VOLUMES, &path)
+        })?;
+        if its_zone != zone {
+            return Err(refused(format!(
+                "agentspace: Disk {} of '{}' is in {its_zone} and the host is in {zone}, so it cannot be attached to this host; nothing was changed.",
+                disk.label(),
+                self.host()
+            )));
+        }
+        let now = self.place(&disk, &instance.id)?;
+        if now != Place::AttachedHere {
+            device(self.key, &disk.name, instance)?;
+        }
+        if now == Place::Moving {
+            return self.wait_to_settle(&disk.name, &instance.id);
+        }
+        Ok(disk)
+    }
+
+    fn wait_to_settle(&self, name: &str, instance: &str) -> Result<Disk, Failure> {
+        self.wait(name, ("available", AGAIN), |disk| {
+            Ok(self.place(disk, instance)? != Place::Moving)
+        })
+    }
+
+    /// Attaches a disk that is attached to nothing, notes its device in `instance`, and gives the disk
+    /// once it is attached.
+    fn attach(&self, disk: Disk, instance: &mut Instance) -> Result<Disk, Failure> {
+        if disk.place(&instance.id) != Place::Available {
+            return Ok(disk);
+        }
+        let device = device(self.key, &disk.name, instance)?;
+        instance
+            .devices
+            .get_or_insert_default()
+            .push(device.clone());
+        self.say
+            .progress(&format!("Attaching disk {}...", disk.label()), None);
+        self.change(
+            "attach-volume",
+            &[
+                "--volume-id",
+                &disk.id,
+                "--instance-id",
+                &instance.id,
+                "--device",
+                &device,
+            ],
+        )?;
+        self.wait(&disk.name, ("attached", AGAIN), |disk| {
+            Ok(self.place(disk, &instance.id)? == Place::AttachedHere)
+        })
     }
 
     /// Refuses a disk that a Linux host may not be given: one with a letter (D219 N4), with a name that
