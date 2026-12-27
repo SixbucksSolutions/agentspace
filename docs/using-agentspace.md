@@ -94,10 +94,12 @@ the build does not serve it yet, it is not: each Linux size still has its old me
 
 ## agentspace is a fully managed service
 
+> "We are giving you like the biggest possible footgun in managed compute with unrestricted admin -- good luck and have fun!"
+
 **A project has root on its host, or is an administrator there, so it can change anything. It MUST NOT change what
 agentspace manages, and any bad results are the project's own to bear, not agentspace's problem** (D226): a host that does
 not come up, lost data, or no more service. Agentspace does not look for such changes, owes no mending, and MAY retire
-such a host.
+such a host. **It never takes root away, and never fences it in.**
 
 **What agentspace manages:**
 
