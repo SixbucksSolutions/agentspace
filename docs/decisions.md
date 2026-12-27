@@ -11411,7 +11411,8 @@ Each story also has its own dev lead, Opus/high. The times saved are the archite
 - **L4, the merge order** is the order they are ready in. Two stories touch docs/operator.md, in sections of their own.
 - **L5, S04's live check, after the merge and not inside the turn** (D220 E3): the keeper runs `aws-roles -Confirm agentspace-stacks` on his word, then makes, changes and deletes a throwaway host's stack and a network stack through the profile. This shows that the rights are enough, at any age.
 - **L6, after the merge, the proof.** It is the release's, not a story's:
-  1. The install, on Terry's typed word, and the keeper program restarted.
+  - **Terry's go-ahead for all of it, typed to the keeper on 2026-12-27,** once the architect says that a turn is merged and its Windows checks passed: install its programs, restart the keeper program and sync agentspace's host; run `aws-roles` with `-Confirm`, with S3's rights; make and delete the throwaway hosts, networks and stacks of v1.16's checks; and run the proof that night and the next day. T02's install waits until every project's keeper has been told of the memory change (D217 M6). Nobody signs in to AWS, and anything that fails or falls outside it stops and goes to him.
+  1. The install, and the keeper program restarted.
   2. **#0541's check at more than 12 hours, and again at more than 28, with no newer sign-in.** This morning's sign-in, issued at 9:07:30am Eastern as AWS lists it, reaches them at 9:07pm on 2026-12-27 and 1:07pm on 2026-12-28.
   3. A real lease for a throwaway project with no host, to `ready`, at more than 28 hours, then its retire.
   4. **v1.16 MUST NOT go to Completed, and no document or session MAY say that the sign-in lasts, before all three.** A kind of call that is refused becomes a story of T02.
