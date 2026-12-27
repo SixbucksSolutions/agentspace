@@ -51,4 +51,4 @@ None is laid out, and none MAY be until Terry says so.
 ## Not done yet
 
 - Both of v1.16's run records are written: [T01](runs/v1.16-t01.md) and [T02](runs/v1.16-t02.md). The logs are in `/data/d/keep/v1.16-runs-2026-12-27.tar.zst`.
-- agentspace's own disk is still `D`, at `/data/d`. It MUST become `agentspace-git-repo` (D219 N7), on Terry's word, at a quiet time.
+- agentspace's own disk is still `D`, at `/data/d`. It MUST become `agentspace-git-repo` (D219 N7), on Terry's word, at a quiet time. **That ends the architect's own session for good,** since its folder is there (D223 B10): the handoff is written first, and a new architect starts in the new folder.
