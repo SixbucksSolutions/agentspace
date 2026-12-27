@@ -557,7 +557,9 @@ lease API: projects ask for compute and get a way to SSH in, without knowing wha
   **T01 started at 11:12am Eastern, 2026-12-27,** seven dev leads, on Terry's one word for the whole epic (D220).
   **T02 started at 1:47pm that day,** four dev leads, once six of T01's seven stories were merged. The seventh, #0541, was held by a fault in its test, and no story of T02 waits on it (D220).
   **T02 ran 1:47pm to 4:52pm Eastern that day** and merged all four of its stories: #0611 (915d0201), #0608 (fd64754c), #0609 (709c5ba6) and #0610 (d2c30f32). All eleven stories of v1.16 are in Ready For Review.
-  **Its epic, #0543, stays In Progress** until D216 L6's proof has passed, and it is not installed yet.
+  **T02's programs were installed on the laptop at 5:01pm that day,** built from f1279a0b (8 files, all hashes equal), the keeper program restarted on them and agentspace's own host synced; every project's keeper had D217 M6's message at 4:54pm.
+  **Its live checks (D218 G8) passed by 5:23pm:** memory and disks from nothing, on a stopped host and on one in use, on Linux and on Windows; a file on each disk the same by hash after a change of machine; a rename; and a host of each system that came up with its disks deleted while it was stopped.
+  **No build before v1.16 MAY be installed any more** (D219 N8). **Its epic, #0543, stays In Progress** until D216 L6's proof has passed.
   **T01 ran 11:12am to 2:05pm Eastern that day** and merged all seven of its stories: #0605 (58a79ba8), #0540 (0506df2f), #0604 (36d5ef9c), #0607 (525a2412), #0542 (cfa3ab45), #0606 (6a0c3a1b) and #0541 (e38cd44d), each after its Windows check.
   **T01's programs were installed on the laptop at 2:08pm that day,** built from 5ca07ead (8 files, 0 mismatched), and the keeper program restarted on them with every holder kept. **The role `agentspace-stacks` was made at 2:11pm** by `aws-roles -Confirm`,
   with D215 S3's rights. D216 L5 then passed through it: a throwaway `linux/arm64` host was `ready` in 6 minutes 50 seconds, deployed again, released and retired, and a network was made and deleted in us-west-2. agentspace's own host is not synced until T02's sessions end.

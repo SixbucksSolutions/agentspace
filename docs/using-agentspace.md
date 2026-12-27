@@ -82,9 +82,12 @@ needs what it had MUST ask for it with `--memory`, on every lease:**
 - **While another lease holds the host at less memory, the new lease is `unsatisfiable` with `no_capacity`**, since
   the host cannot be changed under a lease. Release the project's other leases there first.
 
-**Not yet shown on a real host, as of 2026-12-27:** a lease with `--memory`, a lease with `--disk`, a disk with a
-name, and a Linux lease on the machines that the new sizes give, but for `xs`'s. A project's first lease with any of
-them SHOULD be checked on the host, with `nproc`, `free -g` and `df -h`, or on Windows in `pwsh` with
+**Shown on real hosts, 2026-12-27:** on `linux/arm64`, `m`, `m` with `--memory 16` and `m` with `--memory 32`, with one named
+disk and with two, on a new host and on a stopped one; on `windows/amd64`, `xl` with `--memory 128` and with a disk `D:`. A new
+Linux host with two disks was `ready` in 7 minutes 22 seconds, and a stopped one, with more memory and a larger disk, in 3 minutes
+42 seconds. A file on each disk was the same by its hash after its host's machine was changed and the disk grown. **Not yet shown:** any of
+it on `linux/amd64`, and the other sizes' new machines. A project's first lease with any of
+those SHOULD be checked on the host, with `nproc`, `free -g` and `df -h`, or on Windows in `pwsh` with
 `(Get-CimInstance Win32_ComputerSystem).TotalPhysicalMemory / 1GB` and `Get-Volume`. The system keeps a little of the
 memory, so each shows somewhat less than was asked.
 
@@ -638,8 +641,8 @@ agentspace lease create --project <project> --disk <project>-git-repo:32 --disk 
 ```
 
 **The project's keeper asks, and needs no word of Terry's for a new disk or a larger one** (D217 K5). A session on the
-host asks its project's keeper. **Only a removal takes Terry's word**, below. **No disk has been made by a lease, or
-under a name, on a real host yet.** Disks made with letters are in use on three hosts (2026-12-27).
+host asks its project's keeper. **Only a removal takes Terry's word**, below. Leases have
+made, grown and kept named disks on a real host (2026-12-27).
 
 ### A disk's name
 
@@ -698,7 +701,8 @@ here.
 ### No disk in `/etc/fstab`
 
 **`/data` is managed storage, and a project MUST NOT add a line for a data disk to `/etc/fstab`.** Agentspace mounts each
-disk itself, after the boot, and nothing waits for it, so a host comes up even when a disk is missing.
+disk itself, after the boot, and nothing waits for it, so a host comes up even when a disk is missing. That was shown on a real host, with one of two disks deleted while it was stopped,
+and then with both (2026-12-27).
 
 - **A line there for a disk that is gone can stop the boot, and ssh with it**, so nobody can log in to take it out. It has
   happened once, on a host set up by hand. `nofail` in the line helps for a disk of the project's own making. For agentspace's disks no line is
@@ -754,7 +758,8 @@ until it is given a name (D219 N4 to N7). It cannot be asked for in a lease on L
 
 - **Agentspace's keeper gives it its name, on Terry's word**, with `agentspace-operator disk -Rename`, at a time when
   nothing uses the disk: every session, shell and program that is in its folder is ended first, since the rename is refused
-  while one is there, and names it. The host MUST be running. What is on the disk stays. **No rename has run on a real host yet** (2026-12-27).
+  while one is there, and names it. The host MUST be running. What is on the disk stays. It was done twice on a real disk, and refused while
+  a program was in its folder (2026-12-27).
 - **No link is left at the old place**, so whatever still names it fails at once. The project MUST change each of these
   to `/data/<name>`:
   - The folder of its saved connection in the Claude desktop app.
@@ -1001,8 +1006,8 @@ needs Linux too names `--platform linux/arm64` first, then `--platform windows/a
 keeper, who adds the platform on Terry's word. Without the approval the lease is `unsatisfiable` with
 `no_capacity`.
 
-**Not yet shown on a real host, as of 2026-12-27:** a lease at `2xl` or `4xl`, a `--class` other than `r`, `--memory`,
-`--disk`, and a tool's own sign-in kept over a stop. What was shown, by leases at `xl`, and how long each took, is in the run record
+**Not yet shown on a real host, as of 2026-12-27:** a lease at `2xl` or `4xl`, a `--class` other than `r`,
+and a tool's own sign-in kept over a stop. `--memory 128` at `xl`, and `--disk D:` on a host in use and on a stopped one, were shown that day. What was shown, by leases at `xl`, and how long each took, is in the run record
 ([runs/v1.15-t02.md, The live GPU check](runs/v1.15-t02.md#the-live-gpu-check)).
 
 ### Asking for a Windows host
@@ -1168,7 +1173,8 @@ agentspace-desktop -- pwsh -NoProfile -File build-and-check.ps1 > build.log 2>&1
 - **A project MAY have up to four disks of its own, `D:` to `G:`**, each from 32 to 16,384 GiB (D206 E1 to
   E5). **It asks for them in its lease, by letter** (from v1.16; D217 K1 to K6), as in `--disk D:200`, and its keeper needs
   no word of Terry's for a new disk or a larger one. The lease is `ready` only once each disk it asks for is there, with
-  at least what it asked. No lease has made a disk on a real host yet (2026-12-27).
+  at least what it asked. A lease added `D:` to a host in use, with no restart, and another
+  grew it (2026-12-27).
 - **To make a disk larger or faster, ask for the same letter with the larger figure.** A smaller figure changes nothing.
   With no figures a disk has 16,000 IOPS and 1,000 MiB/s. Only a new lease asks for a disk; a `renew` does not. On a host
   in use, take a second lease beside the first, as [on Linux](#what-a-disk-does).
@@ -1219,7 +1225,8 @@ project MUST NOT:
 - **Change its letter, its partitions or its file system**, since agentspace finds and grows it by them.
 
 **A disk can be gone at the next start, and what lives on it is gone with it.** With a profile there, a login can fail, ssh
-among them. **None of this was tried on a host of agentspace's**, so what each would do there is not known.
+among them. **A host itself comes up without its added disks:** a Windows one whose `D:` was deleted while it was
+stopped was `ready`, with ssh, at its next lease (2026-12-27). What each thing on the list above would do there was not tried.
 
 ### Proof of life on a Windows host
 
