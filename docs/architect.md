@@ -905,6 +905,11 @@ reads before it prints it").
      word, never on a plain `git apply --check` in an extraction, which refuses every plant on a
      `.ps1` file for its line endings alone (#0449 was that misreading). To run a plant in an
      extraction, apply it with `git apply --ignore-whitespace`.
+   - **From #0541's merge, a pull request that touches a Rust crate, `scripts/watch-requests.ps1` or
+     `box/system/agentspace-ask` MUST also pass
+     `python3 -I scripts/test-aws-age-check.py --jobs 8 ListTests SourceTests PlantedSourceTests`**
+     (D215 C4), about half a minute: it fails for a kind of AWS call that `scripts/live/aws-calls.json`
+     lacks. The story that brings a new kind adds it to the list and to `scripts/live/aws-age-check.py`.
 4. **Prove a harness before calling a defect.** In v0.05 a no-stdout run first "showed" exit 0,
    because the harness gave the child a hidden console; with no console the build was right.
    **Before a conformance run against a build, check that every `AGENTSPACE_*_CMD` names a file
