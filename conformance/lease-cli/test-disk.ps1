@@ -27,7 +27,8 @@
 # Plants (docs/conformance.md, "v1.16-T01-S06's cases and plants"; conformance/lease-cli/plants/README.md): each result
 # names the plants it certainly fails on, and not every one, or says why it has none. md1 to md6 are the value rules, md7
 # one name twice, md8 a fifth disk, md11 the disk reason left out, md13 the document without disks and md14 the record
-# without a disk's figures.
+# without a disk's figures. md17 is an unknown key, md18, md19 and md20 the ranges of iops, mbps and the smallest size, md22
+# the label read before the disks, md23 a name on windows/arm64 and md24 the read of a record that names one disk twice.
 #
 # SAFETY. memory-disk-common.ps1's header.
 #
@@ -71,9 +72,9 @@ function ConvertTo-DkFlags {
   return $out.ToArray()
 }
 
-# A refusal of a disk value: invalid_value on field disk, with $Message ('' when the contract pins none), on $Platform.
+# A refusal of a disk value: invalid_value on field disk, with $Message, on $Platform.
 function Test-DkRefused {
-  param([Parameter(Mandatory)][AllowEmptyString()][string]$Value, [AllowEmptyString()][string]$Message = '', [Parameter(Mandatory)][string]$Why, [Parameter(Mandatory)][string]$Plant, [string]$Platform = 'linux/arm64', [string]$Shown = '')
+  param([Parameter(Mandatory)][AllowEmptyString()][string]$Value, [Parameter(Mandatory)][string]$Message, [Parameter(Mandatory)][string]$Why, [Parameter(Mandatory)][string]$Plant, [string]$Platform = 'linux/arm64', [string]$Shown = '')
   $line = @('create', '--project', 'mdheld') + $(if ($Platform -cne 'linux/arm64') { @('--platform', $Platform) } else { @() })
   $show = if ($Shown) { $Shown } else { $Value }
   $id = Get-MdId
@@ -154,7 +155,7 @@ try {
 
   # ===== Refusals: the form =====
 
-  $form = 'no plant: no md plant changes the form'
+  $form = 'no plant: no md plant changes this part of the form'
   foreach ($c in @(
       @{ V = 'agentspace-git-repo'; Why = 'no colon and no size' }
       @{ V = 'agentspace-git-repo 128'; Why = 'a space where the colon stands' }
@@ -167,11 +168,11 @@ try {
       @{ V = "agentspace-git-repo:128,iops=3000`n,mbps=200"; Q = 'agentspace-git-repo:128,iops=3000\u000a,mbps=200'; Why = 'a line feed inside, quoted as an escape' }
       @{ V = 'agentspace-git-repo:128,'; Why = 'a trailing comma' }
       @{ V = 'agentspace-git-repo:128,,mbps=200'; Why = 'an empty part' }
-      @{ V = 'agentspace-git-repo:128,foo=1'; Why = 'an unknown key'; P = 'plant md17-unknown-key-skipped' }
+      @{ V = 'agentspace-git-repo:128,foo=1'; Why = 'an unknown key'; P = 'plant md17-form-unknown-key' }
       @{ V = 'agentspace-git-repo:128,iops=3000,iops=3000'; Why = 'iops twice' }
       @{ V = 'agentspace-git-repo:128,mbps=200,MBPS=200'; Why = 'mbps twice, in two cases' }
       @{ V = 'agentspace-git-repo:128,iops'; Why = 'a key with no equals sign' }
-      @{ V = 'agentspace-git-repo:128,=3000'; Why = 'an equals sign with no key'; P = 'plant md17-unknown-key-skipped' })) {
+      @{ V = 'agentspace-git-repo:128,=3000'; Why = 'an equals sign with no key'; P = 'plant md17-form-unknown-key' })) {
     $quoted = if ($c.ContainsKey('Q')) { $c.Q } else { $c.V }
     Test-DkRefused -Value $c.V -Message (Get-DkForm $quoted) -Why $c.Why -Plant $(if ($c.ContainsKey('P')) { $c.P } else { $form })
   }
@@ -179,13 +180,15 @@ try {
       @{ V = 'D'; Why = 'no colon and no size' }
       @{ V = 'D 128'; Why = 'a space where the colon stands' }
       @{ V = 'D:128,'; Why = 'a trailing comma' }
-      @{ V = 'D:128,size=1'; Why = 'an unknown key'; P = 'plant md17-unknown-key-skipped' })) {
+      @{ V = 'D:128,size=1'; Why = 'an unknown key'; P = 'plant md17-form-unknown-key' })) {
     Test-DkRefused -Value $c.V -Message (Get-DkFormWin $c.V) -Why "$($c.Why), with Windows' form" -Plant $(if ($c.ContainsKey('P')) { $c.P } else { $form }) -Platform 'windows/amd64'
   }
-  # An empty size or figure is refused; the contract does not say whether as the form's or as the number's.
-  foreach ($v in 'agentspace-git-repo:', 'agentspace-git-repo:128,iops=', 'agentspace-git-repo:128,mbps=') {
-    $plant = if ($v.EndsWith('mbps=')) { 'plant md19-no-mbps-range' } else { $form }
-    Test-DkRefused -Value $v -Why 'an empty number, whichever of its two messages it has' -Plant $plant
+  # An empty size, iops or mbps has the form, and is no whole number, so its message is that number's own.
+  foreach ($c in @(
+      @{ V = 'agentspace-git-repo:'; M = (Get-DkSize 'agentspace-git-repo:'); P = 'plants md4-linux-disk-16384, md20-disk-under-32' }
+      @{ V = 'agentspace-git-repo:128,iops='; M = (Get-DkIops 'agentspace-git-repo:128,iops='); P = 'plant md18-iops-range' }
+      @{ V = 'agentspace-git-repo:128,mbps='; M = (Get-DkMbps 'agentspace-git-repo:128,mbps='); P = 'plant md19-mbps-range' })) {
+    Test-DkRefused -Value $c.V -Message $c.M -Why 'an empty number, refused as that number and not as the form' -Plant $c.P
   }
 
   # ===== Refusals: the name, on Linux and on Windows =====
@@ -227,29 +230,31 @@ try {
   # ===== Refusals: the size =====
 
   $big = 'plants md4-linux-disk-16384'
-  # Every Linux size refusal names the largest size, so md4, which raises it, fails each of them.
+  # Every Linux size refusal names the largest size, so md4, which raises it, fails each of them. A size that is no
+  # number is refused as one under 32, so md20 fails it.
   foreach ($c in @(
-      @{ S = '31'; P = "$big, md20-no-size-minimum" }, @{ S = '0'; P = "$big, md20-no-size-minimum" }, @{ S = '513'; P = $big }, @{ S = '1000'; P = $big }, @{ S = '16384'; P = $big },
-      @{ S = '-128'; P = "$big, md20-no-size-minimum" }, @{ S = '+128'; P = "$big, md20-no-size-minimum" }, @{ S = '128.5'; P = "$big, md20-no-size-minimum" }, @{ S = '128GiB'; P = "$big, md20-no-size-minimum" }, @{ S = 'abc'; P = "$big, md20-no-size-minimum" },
+      @{ S = '31'; P = "$big, md20-disk-under-32" }, @{ S = '0'; P = "$big, md20-disk-under-32" }, @{ S = '513'; P = $big }, @{ S = '1000'; P = $big }, @{ S = '16384'; P = $big },
+      @{ S = '-128'; P = "$big, md20-disk-under-32" }, @{ S = '+128'; P = "$big, md20-disk-under-32" }, @{ S = '128.5'; P = "$big, md20-disk-under-32" }, @{ S = '128GiB'; P = "$big, md20-disk-under-32" }, @{ S = 'abc'; P = "$big, md20-disk-under-32" },
       @{ S = '99999999999999999999'; P = $big })) {
     $v = "agentspace-git-repo:$($c.S)"
     Test-DkRefused -Value $v -Message (Get-DkSize $v) -Why 'a size that agentspace does not take with a name' -Plant $c.P
   }
   foreach ($s in '31', '16385', '0', '1TiB') {
     $v = "D:$s"
-    $plant = if ($s -ceq '16385') { 'no plant: md4 and md20 leave the largest Windows size' } else { 'plant md20-no-size-minimum' }
+    $plant = if ($s -ceq '16385') { 'no plant: md4 and md20 leave the largest Windows size' } else { 'plant md20-disk-under-32' }
     Test-DkRefused -Value $v -Message (Get-DkSize $v 16384) -Why 'a size that agentspace does not take with a letter' -Plant $plant -Platform 'windows/amd64'
   }
 
   # ===== Refusals: iops and mbps =====
 
+  # A figure that is no number is refused where its range is checked, so the plant of that range fails it too.
   foreach ($s in '2999', '80001', '0', '-3000', '3000.5', '3k', 'abc') {
     $v = "agentspace-git-repo:512,iops=$s"
-    Test-DkRefused -Value $v -Message (Get-DkIops $v) -Why 'iops that agentspace does not take' -Plant 'plant md18-no-iops-range'
+    Test-DkRefused -Value $v -Message (Get-DkIops $v) -Why 'iops that agentspace does not take' -Plant 'plant md18-iops-range'
   }
   foreach ($s in '124', '2001', '0', '-200', '1000MiB') {
     $v = "agentspace-git-repo:512,mbps=$s"
-    Test-DkRefused -Value $v -Message (Get-DkMbps $v) -Why 'mbps that agentspace does not take' -Plant 'plant md19-no-mbps-range'
+    Test-DkRefused -Value $v -Message (Get-DkMbps $v) -Why 'mbps that agentspace does not take' -Plant 'plant md19-mbps-range'
   }
 
   # ===== Refusals: the two ratios =====
@@ -276,11 +281,11 @@ try {
       @{ V = 'D:abc,'; M = (Get-DkForm 'D:abc,'); Say = 'the form before the name'; P = 'no plant: md1 takes the letter and the form is still read first' }
       @{ V = 'D:abc'; M = (Get-DkLetterOnLinux 'D:abc'); Say = 'the name before the size'; P = 'plant md1-letter-as-name' }
       @{ V = 'data-disk:1'; M = (Get-DkNoName 'data-disk:1'); Say = 'the name before the size'; P = 'plant md2-empty-words-taken' }
-      @{ V = 'ab-cd:31,iops=1'; M = (Get-DkSize 'ab-cd:31,iops=1'); Say = 'the size before iops'; P = 'plants md4-linux-disk-16384, md20-no-size-minimum' }
-      @{ V = 'ab-cd:31,iops=abc'; M = (Get-DkSize 'ab-cd:31,iops=abc'); Say = 'the size before iops that is no number'; P = 'plants md4-linux-disk-16384, md20-no-size-minimum' }
-      @{ V = 'ab-cd:128,mbps=124,iops=2999'; M = (Get-DkIops 'ab-cd:128,mbps=124,iops=2999'); Say = 'iops before mbps, whatever their order in the value'; P = 'plant md18-no-iops-range' }
+      @{ V = 'ab-cd:31,iops=1'; M = (Get-DkSize 'ab-cd:31,iops=1'); Say = 'the size before iops'; P = 'plants md4-linux-disk-16384, md20-disk-under-32' }
+      @{ V = 'ab-cd:31,iops=abc'; M = (Get-DkSize 'ab-cd:31,iops=abc'); Say = 'the size before iops that is no number'; P = 'plants md4-linux-disk-16384, md20-disk-under-32' }
+      @{ V = 'ab-cd:128,mbps=124,iops=2999'; M = (Get-DkIops 'ab-cd:128,mbps=124,iops=2999'); Say = 'iops before mbps, whatever their order in the value'; P = 'plant md18-iops-range' }
       @{ V = 'ab-cd:32,iops=16001,mbps=124'; M = (Get-DkIopsForSize 'ab-cd:32,iops=16001,mbps=124' 32 16000); Say = 'the iops for the size before the mbps range'; P = 'plant md5-no-iops-per-gib' }
-      @{ V = 'ab-cd:128,iops=3000,mbps=2001'; M = (Get-DkMbps 'ab-cd:128,iops=3000,mbps=2001'); Say = 'the mbps range before the mbps for the iops'; P = 'plant md19-no-mbps-range' })) {
+      @{ V = 'ab-cd:128,iops=3000,mbps=2001'; M = (Get-DkMbps 'ab-cd:128,iops=3000,mbps=2001'); Say = 'the mbps range before the mbps for the iops'; P = 'plant md19-mbps-range' })) {
     Test-DkRefused -Value $c.V -Message $c.M -Why "of two faults it reports $($c.Say)" -Plant $c.P
   }
 
@@ -307,12 +312,12 @@ try {
       @{ Line = ($W + @('--disk', 'x', '--size', 'toolarge9')); F = 'size'; Say = 'reports the size' }
       @{ Line = ($W + @('--disk', 'x', '--gpu', 'a100')); F = 'gpu'; Say = 'reports the GPU' }
       @{ Line = ($W + @('--disk', 'x', '--memory', '0')); F = 'memory'; Say = 'reports the memory, which is read before any disk'; P = 'plant md15-memory-zero' }
-      @{ Line = ($W + @('--label', '#', '--disk', 'x')); F = 'disk'; Say = 'reports the disk, which is read before the label'; P = 'plant md22-label-read-first' }
+      @{ Line = ($W + @('--label', '#', '--disk', 'x')); F = 'disk'; Say = 'reports the disk, which is read before the label'; P = 'plant md22-label-before-memory' }
       @{ Line = ($W + @('--ttl', '8', '--disk', 'x')); F = 'disk'; Say = 'reports the disk, which is read before the TTL' }
       @{ Line = ($W + (ConvertTo-DkFlags @('a-repo:64', 'D:128'))); F = 'disk'; M = (Get-DkLetterOnLinux 'D:128'); Say = 'reports the second disk when the first is good'; P = 'plant md1-letter-as-name' }
       @{ Line = ($W + (ConvertTo-DkFlags @('data-disk:64', 'D:128'))); F = 'disk'; M = (Get-DkNoName 'data-disk:64'); Say = 'reports the first bad disk in line order'; P = 'plant md2-empty-words-taken' }
-      @{ Line = ($W + (ConvertTo-DkFlags @('a-repo:64', 'b-repo:1', 'a-repo:64'))); F = 'disk'; M = (Get-DkSize 'b-repo:1'); Say = 'reports a bad disk before a name given twice'; P = 'plants md4-linux-disk-16384, md20-no-size-minimum' }
-      @{ Line = ($W + @('--label', '#') + (ConvertTo-DkFlags @('a-repo:64', 'a-repo:64'))); F = 'disk'; M = (Get-DkTwice 'a-repo'); Say = 'reports a name given twice before the label'; P = 'plants md7-twice-taken, md22-label-read-first' }
+      @{ Line = ($W + (ConvertTo-DkFlags @('a-repo:64', 'b-repo:1', 'a-repo:64'))); F = 'disk'; M = (Get-DkSize 'b-repo:1'); Say = 'reports a bad disk before a name given twice'; P = 'plants md4-linux-disk-16384, md20-disk-under-32' }
+      @{ Line = ($W + @('--label', '#') + (ConvertTo-DkFlags @('a-repo:64', 'a-repo:64'))); F = 'disk'; M = (Get-DkTwice 'a-repo'); Say = 'reports a name given twice before the label'; P = 'plants md7-twice-taken, md22-label-before-memory' }
       @{ Line = ($W + @('--ttl', '8') + (ConvertTo-DkFlags @('a-repo:64', 'a-repo:64'))); F = 'disk'; M = (Get-DkTwice 'a-repo'); Say = 'reports a name given twice before the TTL'; P = 'plant md7-twice-taken' })) {
     $plant = if ($c.ContainsKey('P')) { $c.P } else { 'no plant: no md plant changes this order' }
     $message = if ($c.ContainsKey('M')) { $c.M } else { '' }
@@ -320,7 +325,7 @@ try {
   }
 
   $recorded = Get-CcStateCanonical $lab
-  Test-Cc "$(Get-MdId) ($script:MdState): None of the usage errors and bad values above made a lease record (plants md2-empty-words-taken, md5-no-iops-per-gib, md6-no-mbps-per-iops, md17-unknown-key-skipped)" {
+  Test-Cc "$(Get-MdId) ($script:MdState): None of the usage errors and bad values above made a lease record (plants md2-empty-words-taken, md5-no-iops-per-gib, md6-no-mbps-per-iops, md17-form-unknown-key)" {
     if ($recorded -cne $stateAtStart) { return 'The lease state file changed after lines that were all refused' }
     $true
   }
@@ -396,7 +401,7 @@ try {
   Test-DkTaken -Say 'lists all five reasons of a platform, a profile, a size, memory and a disk' -Extra (@('--profile', 'agent-linux@1', '--size', 'xxl', '--memory', '8') + (ConvertTo-DkFlags @('a-repo:64'))) -Disk @('a-repo|64') -Memory '8' -Project 'mdother' -Platform 'darwin/arm64' -Size 'xxl' `
     -Codes @('unsupported_platform', 'unsupported_profile', 'unsupported_size', 'unsupported_memory', 'unsupported_disk') -Messages @((Get-LpPlatformMessage 'darwin/arm64'), (Get-LpProfileMessage 'agent-linux@1' 'darwin/arm64'), (Get-LpSizeMessage 'xxl'), (Get-MdMemoryReason '8'), (Get-MdDiskReason @('a-repo'))) -Plants 'plants md10-no-unsupported-memory, md11-no-unsupported-disk, md12-doc-no-memory, md13-doc-no-disks'
   Test-DkTaken -Say 'takes a letter on windows/arm64, whose OS is windows, and lists the platform''s reason and the disk''s' -Extra @('--disk', 'e:1000') -Disk @('E|1000') -Project 'mdother' -Platform 'windows/arm64' `
-    -Codes @('unsupported_platform', 'unsupported_disk') -Messages @((Get-LpPlatformMessage 'windows/arm64'), (Get-MdDiskReason @('E'))) -Plants "$taken, md23-windows-by-whole-name"
+    -Codes @('unsupported_platform', 'unsupported_disk') -Messages @((Get-LpPlatformMessage 'windows/arm64'), (Get-MdDiskReason @('E'))) -Plants "$taken, md23-windows-arm64-name"
   Test-DkTaken -Say 'takes a name on a platform that is not supported and whose OS is not windows' -Extra @('--disk', 'a-repo:64') -Disk @('a-repo|64') -Project 'mdother' -Platform 'darwin/arm64' `
     -Codes @('unsupported_platform', 'unsupported_disk') -Messages @((Get-LpPlatformMessage 'darwin/arm64'), (Get-MdDiskReason @('a-repo'))) -Plants $taken
 
@@ -444,7 +449,7 @@ try {
     foreach ($x in (Get-ConformanceErrorProblems -Run $r -Code internal)) { $p.Add($x) }
     [IO.File]::WriteAllText((Assert-ConformancePath -ConformanceHome $lab -Path $path), $text, [Text.UTF8Encoding]::new($false))
   }
-  Complete-ConformanceCheck -Name "$id ($script:MdState): A lease state file whose record names one disk twice is not valid, so list fails with internal (plant md24-twice-record-taken)" -Problems $p
+  Complete-ConformanceCheck -Name "$id ($script:MdState): A lease state file whose record names one disk twice is not valid, so list fails with internal (plant md24-file-disk-twice)" -Problems $p
 } catch {
   Write-ConformanceResult -Name 'test-disk.ps1: The check ran to its end without an unexpected error' -Status FAIL -Reason "$(ConvertTo-ConformanceMasked $_.Exception.Message) at line $($_.InvocationInfo.ScriptLineNumber)"
 } finally {

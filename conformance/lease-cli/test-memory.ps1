@@ -27,7 +27,7 @@
 # Plants (docs/conformance.md, "v1.16-T01-S06's cases and plants"; conformance/lease-cli/plants/README.md): each result
 # names the plants it certainly fails on, and not every one, or says why it has none. md9 is class beside memory, md10 the
 # memory reason left out, md12 the document without memory_gib, md15 memory 0 taken and md16 a resident lease's
-# memory_gib dropped.
+# memory_gib dropped. md21 is memory past 65536 taken, and md22 the label read before the memory.
 #
 # SAFETY. memory-disk-common.ps1's header.
 #
@@ -152,8 +152,8 @@ try {
   foreach ($c in @(
       @{ V = '0'; Why = 'zero'; Plant = $zero }
       @{ V = '000'; Why = 'zero with leading zeros'; Plant = $zero }
-      @{ V = '65537'; Why = 'one past the largest'; Plant = '(plant md21-memory-no-maximum)' }
-      @{ V = '99999999999999999999'; Why = 'a number that no integer holds'; Plant = '(plant md21-memory-no-maximum)' }
+      @{ V = '65537'; Why = 'one past the largest'; Plant = '(plant md21-memory-no-most)' }
+      @{ V = '99999999999999999999'; Why = 'a number that no integer holds'; Plant = '(plant md21-memory-no-most)' }
       @{ V = '-1'; Why = 'a sign, taken as the flag''s value and refused' }
       @{ V = '+1'; Why = 'a sign' }
       @{ V = '1.5'; Why = 'a fraction' }
@@ -184,7 +184,7 @@ try {
       @{ Line = ($W + @('--memory', '0', '--size', 'toolarge9')); F = 'size'; Say = 'reports the size' }
       @{ Line = ($W + @('--memory', '0', '--gpu', 'a100')); F = 'gpu'; Say = 'reports the GPU' }
       @{ Line = ($W + @('--disk', 'x', '--memory', '0')); F = 'memory'; Say = 'reports the memory, which is read before any disk'; Plant = $zero }
-      @{ Line = ($W + @('--label', '#', '--memory', '0')); F = 'memory'; Say = 'reports the memory, which is read before the label'; Plant = '(plants md15-memory-zero, md22-label-read-first)' }
+      @{ Line = ($W + @('--label', '#', '--memory', '0')); F = 'memory'; Say = 'reports the memory, which is read before the label'; Plant = '(plants md15-memory-zero, md22-label-before-memory)' }
       @{ Line = ($W + @('--ttl', '8', '--memory', '0')); F = 'memory'; Say = 'reports the memory, which is read before the TTL'; Plant = $zero }
       @{ Line = ($W + @('--memory', '8', '--label', '#')); F = 'label'; Say = 'reports the label, a good memory passing' }
       @{ Line = ($W + @('--memory', '8', '--ttl', '8')); F = 'ttl'; Say = 'reports the TTL, a good memory passing' })) {
