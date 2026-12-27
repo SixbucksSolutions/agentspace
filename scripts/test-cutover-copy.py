@@ -15,7 +15,9 @@ its Popen handle, never by a process ID.
 """
 
 import ast
+import concurrent.futures
 import contextlib
+import fcntl
 import hashlib
 import importlib.util
 import io
@@ -334,6 +336,8 @@ class Copying(Lab):
 
         self.tool.fill = fill
         text = self.copy(code=1, moves=True)
+        self.assertIn("This tool changed nothing in the source", text)
+        self.assertNotIn("is as it was", text)
         self.assertIn("Changed: a", text)
         self.assertIn("NOT proven", text)
         self.tool.fill = real
@@ -550,6 +554,110 @@ class Copying(Lab):
         with open(os.path.join(self.disk, aside[0], "dropped/file")) as src:
             self.assertEqual(src.read(), "was here")
 
+    def test_the_copy_changed_after_it_was_hashed(self):
+        """The size and the time of change are set back, so only the change time and a second look tell."""
+        self.make_repo()
+        real = self.tool.git_facts
+
+        def git_facts(top, plan):
+            if top == self.target:
+                path = top + "/README.md"
+                was = os.stat(path)
+                with open(path, "r+b") as out:
+                    out.write(b"NOT")
+                os.utime(path, ns=(was.st_atime_ns, was.st_mtime_ns))
+            return real(top, plan)
+
+        self.tool.git_facts = git_facts
+        text = self.copy(code=1)
+        self.assertIn("Changed in the copy while it was compared: README.md", text)
+        self.assertNotIn("Proven:", text)
+        self.tool.git_facts = real
+        self.copy()
+        self.assert_same()
+        self.tool.git_facts = git_facts
+        self.assertIn("Changed in the copy", self.set_aside(code=1))
+        self.assertTrue(os.path.isdir(self.source))
+
+    def test_the_proof_is_of_the_listing_that_was_compared(self):
+        self.write("file", b"mine")
+        real, seen = self.tool.programs_using, []
+
+        def programs_using(folder):
+            seen.append(folder)
+            if len(seen) == 2:  # The first look after the comparison
+                self.write("file", b"work", top=self.target)
+            return real(folder)
+
+        self.tool.programs_using = programs_using
+        self.copy()
+        self.tool.programs_using = real
+        self.assertIn("may hold new work", self.copy(code=2))
+
+    def test_a_program_begins_to_use_the_copy(self):
+        self.make_repo()
+        real, held = self.tool.git_facts, []
+
+        def git_facts(top, plan):
+            if top == self.target:
+                held.append(subprocess.Popen(["sleep", "600"], cwd=self.target))
+            return real(top, plan)
+
+        self.tool.git_facts = git_facts
+        try:
+            text = self.copy(code=1)
+            self.assertIn("began to use the copy meanwhile", text)
+            self.assertNotIn("Proven:", text)
+        finally:
+            for child in held:
+                child.kill()
+                child.wait()
+
+    def test_what_the_source_lacks_is_taken_off_the_copy(self):
+        self.write("sub/file")
+        os.setxattr(self.source + "/sub", "user.note", b"soon gone")
+        self.copy()
+        os.removexattr(self.source + "/sub", "user.note")
+        self.copy()
+        self.assertEqual(os.listxattr(self.target + "/sub"), [])
+
+    def test_a_default_access_list_on_the_disk(self):
+        self.write("sub/file")
+        entries = ((1, 7, 0xFFFFFFFF), (2, 7, 12345), (4, 5, 0xFFFFFFFF), (16, 7, 0xFFFFFFFF), (32, 5, 0xFFFFFFFF))
+        acl = struct.pack("<I", 2) + b"".join(struct.pack("<HHI", *e) for e in entries)
+        try:
+            os.setxattr(self.disk, "system.posix_acl_default", acl)
+        except OSError:
+            self.skipTest("This file system has no access lists")
+        self.copy()
+        self.assert_same()
+        for rel in ("", "/sub", "/sub/file"):
+            self.assertEqual(os.listxattr(self.target + rel), [])
+
+    def test_a_file_that_is_all_hole_takes_no_room(self):
+        with open(self.write("disk.img", b""), "r+b") as out:
+            out.truncate(10 << 30)
+        self.write("small", b"x" * 1000)
+        self.tool.free_space = lambda folder: (1 << 30, 10 ** 6)
+        real = self.tool.hash_file  # Ten GiB of nothing need not be read twice here
+        self.tool.hash_file = lambda path, *more: b"" if path.endswith("disk.img") else real(path, *more)
+        text = self.copy()
+        self.assertIn("Copied: 1000 bytes in 2 files", text)
+        self.assertEqual(os.stat(self.target + "/disk.img").st_size, 10 << 30)
+
+    def test_too_little_memory(self):
+        self.write("file")
+        self.tool.free_memory = lambda: 400 << 20
+        self.assertIn("not enough memory: 2 entries need about", self.copy(code=2))
+        text = self.run_tool("measure", "--from", self.source)
+        self.assertRegex(text, r"Memory: copy and set-aside need about .* for 2 entries; 400.0 MiB is free now")
+        self.assertIn("Reason: There is not enough memory", text)
+        self.tool.free_memory = lambda: 600 << 20
+        self.copy()
+
+    def test_the_real_memory_is_read(self):
+        self.assertGreater(load(TOOL).free_memory(), 1 << 20)
+
     def test_another_source_cannot_take_over_a_copy(self):
         self.write("file")
         self.copy()
@@ -574,6 +682,9 @@ class Copying(Lab):
             self.assertIn(words, self.run_tool("copy", "--from", source, "--to", self.target, code=2))
         self.assertIn("inside the other", self.run_tool(
             "copy", "--from", self.source, "--to", self.source + "/in", code=2))
+        for path in ("", "app", "./app", self.home + "/x/../app"):
+            for words in (("--from", path, "--to", self.target), ("--from", self.source, "--to", path)):
+                self.assertIn("by its full path", self.run_tool("copy", *words, code=2))
         self.assertIn("command line is not right", self.run_tool("copy", "--from", self.source, "--force", code=2))
 
 
@@ -614,9 +725,12 @@ class Git(Lab):
         self.make_repo()
         outside = self.home + "/wt outside"
         self.git("worktree", "add", "-q", "-b", "wt-out", outside)
+        self.write("wt outside/.env", b"ignored, and easily lost", top=self.home)
         text = self.copy(code=2)
         self.assertIn("a linked worktree outside the folder", text)
         self.assertIn("wt outside", text)
+        self.assertIn("git worktree move", text)
+        self.assertNotIn("worktree remove", text, "That deletes ignored files")
         main, self.source = self.source, outside
         self.assertIn("worktree of a repository outside", self.copy(code=2))
         self.source = main
@@ -624,6 +738,94 @@ class Git(Lab):
         shutil.rmtree(outside)
         self.assertIn("A linked worktree that is gone", self.copy())
         self.assert_same()
+
+    def test_the_advice_for_a_worktree_outside_works(self):
+        self.make_repo()
+        outside = self.home + "/wt"
+        self.git("worktree", "add", "-q", "-b", "wt-out", outside)
+        self.write("wt/.env", b"ignored", top=self.home)
+        self.git("worktree", "move", outside, self.source + "/wt")
+        self.copy()
+        with open(self.target + "/wt/.env") as src:
+            self.assertEqual(src.read(), "ignored")
+
+    def commit_in_the_copy(self, rel):
+        """Works in a worktree of the copy, and shows that the source does not notice."""
+        before = photo(self.source, exact=True)
+        self.write(rel + "/more", b"x", top=self.target)
+        self.git("add", "-A", at=self.target + "/" + rel)
+        self.git("commit", "-qm", "In the copy", at=self.target + "/" + rel)
+        self.git("worktree", "prune", "--expire", "now", at=self.target)
+        self.git("fsck", at=self.target)
+        self.assertEqual(before, photo(self.source, exact=True), "Git in the copy wrote to the source")
+        self.assertNotIn(os.fsencode(self.source + "/"), self.git("worktree", "list", "--porcelain", at=self.target))
+
+    def test_pointers_that_name_the_folder_in_another_way(self):
+        self.make_repo()
+        os.symlink(self.home, self.path("alias"))
+        name = os.path.basename(self.home)
+        for number, form in enumerate((self.home + "//app/", self.home + "/../" + name + "/app/",
+                                       self.path("alias") + "/app/./", self.home + "/app/.git/../")):
+            rel = "wt%d" % number
+            self.git("worktree", "add", "-q", "-b", rel, self.source + "/" + rel)
+            self.write(rel + "/.git", b"gitdir: " + os.fsencode(form + ".git/worktrees/" + rel) + b"\n")
+            self.write(".git/worktrees/%s/gitdir" % rel, os.fsencode(form + rel + "/.git") + b"\n")
+        self.git("clone", "-q", "--shared", self.source, self.source + "/target/clone")
+        self.write("target/clone/.git/objects/info/alternates", os.fsencode(self.home + "//app/.git/objects") + b"\n")
+        self.copy()
+        for number in range(4):
+            self.commit_in_the_copy("wt%d" % number)
+        with open(self.target + "/target/clone/.git/objects/info/alternates") as src:
+            self.assertEqual(src.read(), self.target + "/.git/objects\n")
+
+    def test_a_relative_pointer_that_leaves_and_comes_back(self):
+        self.make_repo()
+        self.git("worktree", "add", "-q", "-b", "wt", self.source + "/wt")
+        self.write("wt/.git", b"gitdir: ../../app/.git/worktrees/wt\n")
+        self.target = self.disk + "/renamed"
+        self.copy()
+        self.commit_in_the_copy("wt")
+
+    def test_a_repository_whose_objects_are_a_link(self):
+        self.make_repo()
+        self.git("worktree", "add", "-q", "-b", "wt", self.source + "/wt")
+        os.rename(self.source + "/.git/objects", self.source + "/target/objects")
+        os.symlink(self.source + "/target/objects", self.source + "/.git/objects")
+        self.assertIn(".git/objects is a link in git's own data", self.copy(code=2))
+        os.rename(self.source + "/.git/objects", self.path("link"))
+        os.symlink("../target/objects", self.source + "/.git/objects")
+        self.copy()
+        self.commit_in_the_copy("wt")
+
+    def test_a_pointer_of_a_repository_that_cannot_be_read(self):
+        self.make_repo()
+        self.git("worktree", "add", "-q", "-b", "wt", self.source + "/wt")
+        self.write("half/worktrees/one/gitdir", os.fsencode(self.source + "/wt/.git\n"))
+        self.assertIn("half/worktrees/one/gitdir names the old folder", self.copy(code=2))
+
+    def test_lock_files_are_named(self):
+        self.make_repo()
+        self.write(".git/index.lock", b"")
+        self.write("Cargo.lock", b"not git's")
+        text = self.copy()
+        self.assertIn(".git/index.lock is a lock of git's", text)
+        self.assertNotIn("Cargo.lock", text)
+        self.assertIn(".git/index.lock is a lock of git's", self.run_tool("measure", "--from", self.source))
+
+    def test_measure_runs_no_program_of_a_submodule(self):
+        self.make_repo()
+        library, trace = self.path("library"), self.path("ran")
+        subprocess.run(["git", "clone", "-q", self.path("origin.git"), library], check=True)
+        self.git("-c", "protocol.file.allow=always", "submodule", "add", "-q", library, "lib")
+        lib = self.source + "/lib"
+        self.git("config", "filter.big.clean", "touch '%s'; cat" % trace, at=lib)
+        self.write("lib/.gitattributes", b"*.md filter=big\n")
+        os.utime(lib + "/README.md", (1, 1))
+        self.run_tool("measure", "--from", self.source)
+        self.copy()
+        self.assertFalse(os.path.exists(trace))
+        self.git("status", at=lib)
+        self.assertTrue(os.path.exists(trace), "The filter would not have run in any case")
 
     def test_borrowed_objects_follow_the_copy(self):
         self.make_repo()
@@ -779,6 +981,186 @@ class SettingAside(Lab):
         self.tool.programs_using = real
         self.set_aside()
 
+    def test_a_write_just_before_the_rename(self):
+        """A program writes and is gone again after the last look, so nothing but the listing tells."""
+        self.write("file", b"first", 0o664)
+        self.write("other", b"x", 0o664)
+        real = self.tool.rename_new
+        for rel, where in (("file", "source"), ("new", "source"), ("file", "target")):
+            self.copy()
+
+            def rename_new(old, new):
+                if old == self.source:
+                    self.write(rel, b"last!", top=getattr(self, where))
+                real(old, new)
+
+            self.tool.rename_new = rename_new
+            text = self.set_aside(code=1)
+            self.assertIn("put back at once", text)
+            self.assertIn("Changed: %s in the %s" % (rel, "source" if where == "source" else "copy"), text)
+            with open(getattr(self, where) + "/" + rel) as src:
+                self.assertEqual(src.read(), "last!")
+            self.assertEqual(stat.S_IMODE(os.stat(self.source + "/other").st_mode), 0o664)
+            self.assertEqual([n for n in os.listdir(self.home) if n.endswith(time.strftime("%Y-%m-%d"))], [])
+            self.tool.rename_new = real
+
+    def test_cut_off_between_the_rename_and_the_last_look(self):
+        self.write("file", b"first", 0o664)
+        self.copy()
+        real = self.tool.last_look
+
+        def last_look(tree, result, source, old, target):
+            self.write("file", b"later", top=old)
+            raise KeyboardInterrupt
+
+        self.tool.last_look = last_look
+        self.set_aside(code=1)
+        self.assertFalse(os.path.lexists(self.source))
+        self.tool.last_look = real
+        text = self.set_aside(code=1)
+        self.assertIn("the folder was put back", text)
+        self.assertIn("not the same", text)
+        with open(self.source + "/file") as src:
+            self.assertEqual(src.read(), "later")
+
+    def test_modes_outside_are_never_touched(self):
+        """What was set aside is replaced by links, and by a file of the same name, before the undo."""
+        for rel in ("link", "deep/inner/file", "swapped", "kept"):
+            self.write(rel, b"x", 0o644)
+        self.copy()
+        self.set_aside()
+        old = self.source + "-old-" + time.strftime("%Y-%m-%d")
+        secret = os.fsdecode(self.write("outside/secret", b"x", 0o600, top=self.home))
+        inner = os.fsdecode(self.write("outside/inner/file", b"x", 0o600, top=self.home))
+        for folder in (old, old + "/deep"):
+            os.chmod(folder, 0o755)
+        for rel in ("link", "deep/inner", "swapped"):
+            os.chmod(old + "/" + rel, 0o755)
+            os.rename(old + "/" + rel, self.path("was-" + os.path.basename(rel)))
+        os.symlink(secret, old + "/link")
+        os.symlink(self.home + "/outside/inner", old + "/deep/inner")
+        self.write("swapped", b"another", 0o600, top=old)
+        text = self.undo(code=1)
+        for path in (secret, inner, self.source + "/swapped"):
+            self.assertEqual(stat.S_IMODE(os.stat(path).st_mode), 0o600, path)
+        self.assertEqual(stat.S_IMODE(os.stat(self.source + "/kept").st_mode), 0o644)
+        for rel in ("link", "deep/inner", "deep/inner/file", "swapped"):
+            self.assertIn("Mode not put back: %s\n" % rel, text)
+
+    def test_making_read_only_follows_no_link(self):
+        self.write("link", b"x", 0o644)
+        self.copy()
+        secret = os.fsdecode(self.write("secret", b"x", 0o666, top=self.home))
+        real = self.tool.last_look
+
+        def last_look(tree, result, source, old, target):
+            real(tree, result, source, old, target)
+            os.rename(old + "/link", self.path("was-link"))
+            os.symlink(secret, old + "/link")
+
+        self.tool.last_look = last_look
+        self.assertIn("Could not be made read-only: link", self.set_aside(code=1))
+        self.assertEqual(stat.S_IMODE(os.stat(secret).st_mode), 0o666)
+
+    def cut_while_protecting(self):
+        real = self.tool.protect
+
+        def protect(path, record):
+            raise KeyboardInterrupt
+
+        self.tool.protect = protect
+        self.set_aside(code=1)
+        self.tool.protect = real
+
+    def test_going_on_takes_the_lock_and_the_right_copy(self):
+        self.write("file")
+        self.copy()
+        self.cut_while_protecting()
+        fd = os.open(self.home, os.O_RDONLY)
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        try:
+            self.assertIn("Another run of this tool", self.set_aside(code=2))
+        finally:
+            os.close(fd)
+        right, self.target = self.target, self.disk + "/another"
+        self.assertIn("set aside for another copy", self.set_aside(code=2))
+        self.target = right
+        self.assertIn("Goes on from an earlier run", self.set_aside())
+
+    def test_set_aside_twice_says_so(self):
+        self.write("file")
+        self.copy()
+        self.set_aside()
+        text = self.set_aside()
+        self.assertIn("Set aside already", text)
+        self.assertIn("To put it back: python3 -I", text)
+
+    def test_an_undo_that_was_cut_off_is_not_done_again(self):
+        self.write("file", b"x", 0o664)
+        self.copy()
+        self.set_aside()
+        real = self.tool.finish_record
+
+        def finish_record(path):
+            raise KeyboardInterrupt
+
+        self.tool.finish_record = finish_record
+        self.undo(code=1)
+        self.tool.finish_record = real
+        os.chmod(self.source + "/file", 0o600)
+        self.assertIn("In its place already", self.undo())
+        self.assertEqual(stat.S_IMODE(os.stat(self.source + "/file").st_mode), 0o600)
+        self.assertIn("No folder that this tool set aside", self.undo(code=2))
+
+    def test_an_undo_cut_off_before_its_rename(self):
+        self.write("file", b"x", 0o664)
+        self.copy()
+        before = photo(self.source)
+        self.set_aside()
+        real = self.tool.set_modes
+
+        def set_modes(top, wanted):
+            raise KeyboardInterrupt
+
+        self.tool.set_modes = set_modes
+        self.undo(code=1)
+        self.tool.set_modes = real
+        self.assertIn("An undo of this was cut off", self.set_aside(code=2))
+        self.undo()
+        self.assertEqual(before, photo(self.source))
+
+    def test_moved_back_by_hand(self):
+        self.write("file", b"x", 0o664)
+        self.copy()
+        self.set_aside()
+        os.rename(self.source + "-old-" + time.strftime("%Y-%m-%d"), self.source)
+        before = photo(self.source)
+        self.assertIn("moved back by other means", self.undo(code=1))
+        self.assertEqual(before, photo(self.source))
+
+    def test_what_set_aside_could_not_see_or_change_is_named(self):
+        self.write("theirs", b"x", 0o666)
+        self.write("mine", b"x", 0o664)
+        real_scan, real_using = self.tool.scan, self.tool.programs_using
+
+        def scan(top):
+            tree = real_scan(top)
+            if "theirs" in tree.entries and not top.startswith(self.disk):
+                tree.entries["theirs"].uid = 4242
+            return tree
+
+        self.tool.scan = scan
+        self.tool.copy_file = (lambda real: lambda source, entry, *more: (
+            setattr(entry, "uid", os.geteuid()), real(source, entry, *more), setattr(
+                entry, "uid", 4242 if entry.rel == "theirs" else os.geteuid())))(self.tool.copy_file)
+        self.copy("--allow-owner-change")
+        self.tool.programs_using = lambda folder: (real_using(folder)[0], 7)
+        text = self.set_aside()
+        self.assertIn("could not be looked at: 7", text)
+        self.assertIn("belong to another user: 1\n  Entry: theirs\n", text)
+        old = self.source + "-old-" + time.strftime("%Y-%m-%d")
+        self.assertEqual(stat.S_IMODE(os.stat(old + "/theirs").st_mode), 0o666)
+
     def test_undo_leaves_a_new_folder_alone(self):
         self.write("file")
         self.copy()
@@ -794,14 +1176,15 @@ class Records(Lab):
         super().setUp()
         self.projects = self.home + "/.claude/projects"
         self.write("file")
+        self.copy()
         self.own = re.sub(r"[^A-Za-z0-9]", "-", self.source)
         self.new = re.sub(r"[^A-Za-z0-9]", "-", self.target)
 
     def record(self, rel, data=b"{}\n", mode=0o600):
         return self.write(rel, data, mode, top=self.projects)
 
-    def records(self, code=0):
-        return self.run_tool("claude-records", "--from", self.source, "--to", self.target, code=code)
+    def records(self, *more, code=0):
+        return self.run_tool("claude-records", "--from", self.source, "--to", self.target, *more, code=code)
 
     def test_the_name_rule(self):
         name = self.tool.record_name
@@ -842,6 +1225,23 @@ class Records(Lab):
             self.assertEqual(src.read(), "new memory")
         self.assertEqual(sorted(os.listdir(self.projects + "/" + self.new)), ["a.jsonl", "memory", "z.jsonl"])
 
+    def test_a_wrong_path_is_refused(self):
+        self.record(self.own + "/a.jsonl")
+        self.write("file", top=self.home + "/apple")
+        os.makedirs(self.disk + "/other")
+        right = self.source, self.target
+        for source, target in ((self.home + "/ap", right[1]), (self.home + "/apple", right[1]),
+                               (right[0], self.disk + "/apq"), (right[0], self.disk + "/other")):
+            self.source, self.target = source, target
+            self.assertIn("is not a copy of", self.records(code=2))
+        self.assertEqual(os.listdir(self.projects), [self.own])
+
+    def test_records_after_the_folder_was_set_aside(self):
+        self.record(self.own + "/a.jsonl")
+        self.set_aside()
+        self.records()
+        self.assertTrue(os.path.exists(self.projects + "/" + self.new + "/a.jsonl"))
+
     def test_a_record_still_being_written(self):
         self.record(self.own + "/a.jsonl", b"first")
         real = self.tool.copy_file
@@ -854,9 +1254,11 @@ class Records(Lab):
         self.assertIn("a session may still be writing", self.records(code=1))
 
     def test_no_records_and_a_long_name(self):
-        self.assertIn("No Claude records", self.records())
+        self.assertIn("No Claude records", self.records(code=3))
+        self.assertIn("No Claude records", self.records("--expect-none"))
         self.record(self.own + "/a.jsonl")
         self.target = self.disk + "/" + "long" * 50
+        self.copy()
         self.assertIn("more than 200 characters", self.records(code=2))
 
 
@@ -886,6 +1288,53 @@ class Measuring(Lab):
         self.assertEqual(facts["linked_worktrees"][0]["inside"], True)
         self.assertEqual(facts["claude_records"][0]["bytes"], 5)
         self.assertEqual([b["folder"] for b in facts["build_folders"]], ["target"])
+
+    def facts(self):
+        text = self.run_tool("measure", "--from", self.source)
+        return text, json.loads(self.run_tool("measure", "--from", self.source, "--json", plain=False))
+
+    def test_conditional_includes(self):
+        self.make_repo()
+        name = os.path.basename(self.home)
+        applies = ["gitdir:~/", "gitdir:~/app/", "gitdir:%s/app/.git" % self.home, "gitdir:app/", "gitdir/i:~/APP/",
+                   "gitdir:**/%s/a?p/**" % name, "gitdir:~/a*/.git"]
+        with open(self.home + "/.gitconfig", "a") as out:
+            for number, words in enumerate(applies + ["gitdir:~/apple/", "gitdir:/srv/", "gitdir:~/APP/", "onbranch:main"]):
+                out.write('[includeIf "%s"]\n\tpath = %s-%d\n' % (words, SECRET, number))
+        text, facts = self.facts()
+        self.assertEqual(facts["git_includes"], sorted(applies))
+        self.assertIn("Include: gitdir:~/app/", text)
+
+    def test_a_commit_held_by_a_tag_alone(self):
+        self.make_repo()
+        self.git("checkout", "-q", "--detach", "-f")
+        self.git("commit", "-q", "--allow-empty", "-m", "Tagged")
+        self.git("tag", "alone")
+        self.git("tag", "pushed", "main")
+        self.git("checkout", "-qf", "main")
+        text, facts = self.facts()
+        self.assertEqual(facts["repositories"][0]["tags_alone"], {"alone": 1})
+        self.assertIn("Tag alone: 1 commit", text)
+
+    def test_settings_of_claude_and_codex(self):
+        self.write("file")
+        text, facts = self.facts()
+        keys = ("claude_settings_entry", "codex_settings_entry", "codex_sessions")
+        self.assertEqual([facts[k] for k in keys], ["no such file", "no such file", "no"])
+        for folder, answer in ((self.source + "-other", "no"), (self.source, "yes"),
+                               (self.source + "/.claude/worktrees/one", "yes")):
+            self.write(".claude.json", json.dumps({"projects": {folder: {"x": SECRET}}, "k": SECRET}).encode(), top=self.home)
+            self.write(".codex/config.toml", ('k = "%s"\n[projects."%s"]\ntrust_level = "%s"\n' % (
+                SECRET, folder, SECRET)).encode(), top=self.home)
+            self.write(".codex/sessions/2026/12/27/rollout-1.jsonl", json.dumps(
+                {"type": "session_meta", "payload": {"cwd": folder, "k": SECRET}}).encode() + b"\n{}\n", top=self.home)
+            text, facts = self.facts()
+            self.assertEqual([facts[k] for k in keys], [answer] * 3)
+            self.assertIn("~/.claude.json, have an entry for it: %s" % answer, text)
+        self.write(".claude.json", b"{broken " + SECRET.encode(), top=self.home)
+        self.write(".codex/config.toml", b"= broken " + SECRET.encode(), top=self.home)
+        facts = self.facts()[1]
+        self.assertEqual([facts[k] for k in keys[:2]], ["not known, it cannot be read"] * 2)
 
     def test_no_line_shows_a_credential(self):
         self.assertEqual(self.tool.scrub("Error at https://u:%s@h/x" % SECRET), "Error at https://h/x")
@@ -934,11 +1383,11 @@ BROKEN = [
      "    result.changed = changed_entries(tree, scan_still(top))", "    result.changed = []"),
     ("The mount check is skipped", "    check_data_disk(target)\n", ""),
     ("A worktree goes on pointing at the old folder",
-     "            plan.rewrites[rel] = before + os.fsencode(new_top + path[len(top):]) + after", "            pass"),
+     '            plan.rewrites[rel] = b"gitdir: " + anew + b"\\n"', "            pass"),
     ("A program that uses the source is not looked for",
      "    found, unseen = programs_using(folder)\n    if found:", "    found, unseen = programs_using(folder)\n    if False:"),
     ("Undo does not put the modes back",
-     "            os.chmod(join(place, rel), mode)\n", "            pass\n"),
+     '    skipped = set_modes(old, record["modes"])', "    skipped = []"),
     ("Hard links become files of their own",
      "            os.link(join(target, first), join(target, name), follow_symlinks=False)",
      "            copy_file(join(top, name), tree.entries[name], join(target, name), None, progress)"),
@@ -950,31 +1399,90 @@ BROKEN = [
      "    if False:\n        raise Stopped(\"The two"),
     ("The repository's own filters run", ", settings=filters_off(where))\n        facts[\"git status\"]",
      ")\n        facts[\"git status\"]"),
+    ("1: Nothing is read again after the rename", "    if changed:\n        more", "    if False:\n        more"),
+    ("1: A run cut off before its last look is taken as checked",
+     '    if record["state"] == "checked":', '    if record["state"] in ("checked", "begun"):'),
+    ("2: Modes are changed by path, through links", "    skipped, below = [], {}\n",
+     "    for rel, (kind, mode, ino) in wanted.items():\n        os.chmod(join(top, rel), mode)\n    return []\n"
+     "    skipped, below = [], {}\n"),
+    ("2: Another entry of the same name gets the mode",
+     "        if (kind_of(info.st_mode), info.st_ino, info.st_dev, info.st_uid) != (kind, ino, device, os.geteuid()):",
+     "        if False:"),
+    ("3: The copy is not read again after the hashing",
+     "    for rel in changed_entries(copy, scan_still(target)):", "    for rel in ():"),
+    ("3: The proof takes a listing of its own", "fingerprint(result.copy)", "fingerprint(scan_still(target))"),
+    ("3: A program that uses the copy is not looked for",
+     "    visitors = programs_using(target)[0]", "    visitors = []"),
+    ("4: Going on takes no lock", "    held = lock_folders(*folders)", "    held = []"),
+    ("4: Going on does not look at --to", 'if r["target"] == target]', "if True]"),
+    ("5: The advice deletes ignored files", "git worktree move, which keeps every file in it",
+     "git worktree move, or git worktree remove"),
+    ("6: Records are copied for any two paths",
+     '    if marker is None or marker["source"] != source:\n        raise Refused("%s is not a copy of %s made by this tool, so',
+     '    if False:\n        raise Refused("%s is not a copy of %s made by this tool, so'),
+    ("6: No records is a success", "        return 3\n", "        return 0\n"),
+    ("7: Undo puts modes back in a folder that is in use again",
+     "        finish_record(path)\n        say(\"In its place",
+     "        set_modes(source, record[\"modes\"])\n        finish_record(path)\n        say(\"In its place"),
+    ("7: Undo does not record that it has begun", '    record["state"] = "undoing"\n', ""),
+    ("8: A pointer is rewritten only in its plain form", "        return leads, os.fsencode(there)\n",
+     "        return leads, os.fsencode(there) if os.path.normpath(path) == path and inside(path, top) else None\n"),
+    ("8: A link in git's own data is let through",
+     "        if anew is not None or not inside(leads, top):\n            plan.problems", "        if False:\n            plan.problems"),
+    ("8: A pointer left as it was is let through", "    for store in sorted(set(pointers) - held):", "    for store in ():"),
+    ("9: Measure looks into submodules through git",
+     '"--ignore-submodules=dirty", settings=filters_off(where))\n    facts', '"--ignore-submodules=none", settings=filters_off(where))\n    facts'),
+    ("10: An attribute the source lacks stays", "        os.removexattr(fd, name)", "        pass"),
+    ("11: The words say the source is as it was", "This tool changed nothing in the source.", "The source is as it was."),
+    ("11: A second set-aside does not say that it is done",
+     '        say("Set aside already, by an earlier run: %s" % show(record["old"]))\n', ""),
+    ("11: Set-aside does not say what it could not see",
+     '    if unseen:\n        say("Programs of other users, which could not be looked at: %d" % unseen)\n    result = compare',
+     "    result = compare"),
+    ("11: What belongs to another user is not named", '    if record["foreign"]:', "    if False:"),
+    ("11: A path that is not full is taken", '    if not path.startswith("/") or ".." in path.split("/"):', "    if False:"),
+    ("11: Lock files are not named", '        if name.endswith(".lock"):', "        if False:"),
+    ("11: A hole counts as data", "                self.rooms[entry.rel] = 0", "                self.rooms[entry.rel] = entry.size"),
+    ("12: Conditional includes are not named", "    return sorted(found)\n\n\ndef claude_entry", "    return []\n\n\ndef claude_entry"),
+    ("12: Tags are not looked at", "                tags[ref[len(\"refs/tags/\"):]] = int(count)", "                pass"),
+    ("12: Claude's settings are not looked at", "            projects = json.load(src).get(\"projects\", {})", "            projects = {}"),
+    ("12: Codex's settings are not looked at", "            projects = tomllib.load(src).get(\"projects\", {})", "            projects = {}"),
+    ("12: Codex's sessions are not looked at", '                            return "yes"\n', "                            pass\n"),
+    ("Memory is not checked", "    if need + MEMORY_MARGIN_BYTES > free:", "    if False:"),
 ]
 
 
 def run_broken():
     with open(TOOL) as src:
         whole = src.read()
+
+    def judge(number, name, text, instead, lab):
+        """Whether a test caught it, and the words for it."""
+        if whole.count(text) != 1:
+            return False, "Not applied, its text is there %d times: %s" % (whole.count(text), name)
+        path = os.path.join(lab, "broken-%02d.py" % number)
+        with open(path, "w") as out:
+            out.write(whole.replace(text, instead))
+        try:
+            compile(whole.replace(text, instead), path, "exec")
+        except SyntaxError:
+            return False, "Not applied, it is not Python any more: %s" % name
+        done = subprocess.run([sys.executable, "-I", os.path.abspath(__file__), "--tool", path],
+                              capture_output=True, text=True, errors="replace")
+        caught = sorted(set(re.findall(r"^(?:FAIL|ERROR): (\w+)", done.stderr, re.M)))
+        ran = re.search(r"^Ran (\d+) tests", done.stderr, re.M)
+        if done.returncode == 0 or not caught or not ran:
+            return False, "NOT CAUGHT: %s" % name
+        return True, "Caught: %s, by %d of %s tests: %s" % (name, len(caught), ran.group(1), ", ".join(caught))
+
     missed = 0
     with tempfile.TemporaryDirectory(prefix="cutover-broken-") as lab:
-        for number, (name, text, instead) in enumerate(BROKEN, 1):
-            if whole.count(text) != 1:
-                print("Not applied, its text is there %d times: %s" % (whole.count(text), name))
-                missed += 1
-                continue
-            path = os.path.join(lab, "broken-%02d.py" % number)
-            with open(path, "w") as out:
-                out.write(whole.replace(text, instead))
-            done = subprocess.run([sys.executable, "-I", os.path.abspath(__file__), "--tool", path],
-                                  capture_output=True, text=True, errors="replace")
-            caught = sorted(set(re.findall(r"^(?:FAIL|ERROR): (\w+)", done.stderr, re.M)))
-            ran = re.search(r"^Ran (\d+) tests", done.stderr, re.M)
-            if done.returncode == 0 or not caught or not ran:
-                missed += 1
-                print("NOT CAUGHT: %s" % name)
-            else:
-                print("Caught: %s, by %d of %s tests: %s" % (name, len(caught), ran.group(1), ", ".join(caught)), flush=True)
+        with concurrent.futures.ThreadPoolExecutor(max(1, min(12, (os.cpu_count() or 2) // 2))) as pool:
+            jobs = [pool.submit(judge, number, *one, lab) for number, one in enumerate(BROKEN, 1)]
+            for job in jobs:
+                good, words = job.result()
+                missed += not good
+                print(words, flush=True)
     print("Broken copies: %d; not caught: %d" % (len(BROKEN), missed))
     return 1 if missed else 0
 

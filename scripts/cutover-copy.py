@@ -7,12 +7,13 @@ Run on the project's host, as its own user, from a folder outside the one that m
 
   python3 -I cutover-copy.py measure        --from <folder> [--names] [--json]
   python3 -I cutover-copy.py copy           --from <folder> --to <folder> [--names] [--allow-owner-change]
-  python3 -I cutover-copy.py claude-records --from <folder> --to <folder> [--names]
+  python3 -I cutover-copy.py claude-records --from <folder> --to <folder> [--names] [--expect-none]
   python3 -I cutover-copy.py set-aside      --from <folder> --to <folder> [--names]
   python3 -I cutover-copy.py undo           --from <folder> [--old <folder>]
 
 Exit codes: 0, done and proven. 1, a difference, a change or a failure on the way, each named.
-2, refused before anything was changed.
+2, refused before anything was changed. 3, claude-records found no records at all, which --expect-none
+makes a 0. Each folder is given by its full path.
 
 The rules this file keeps, and a change to it MUST keep:
 
@@ -26,7 +27,11 @@ The rules this file keeps, and a change to it MUST keep:
 - A git worktree's two pointer files hold absolute paths. Copied as they are, git run in the NEW
   worktree would write to the OLD repository, so they are written into the copy already pointing at
   the copy. `git worktree repair` is not used: run in the copy it follows the old paths and rewrites
-  the files of the source.
+  the files of the source. A pointer that leads into the folder and cannot be written anew is refused.
+- A mode is changed in the folder set aside only through a descriptor that followed no link, and only
+  on the very entry that the record names (kind, owner and inode).
+- What was compared is what is there at the end: the source and the copy are both read again after the
+  hashing, and the source once more after its rename, which is taken back if anything had changed.
 - Names are printed with odd characters escaped. File contents, environment values, settings' values
   and remote URLs are never printed.
 """
@@ -46,12 +51,15 @@ import subprocess
 import sys
 import threading
 import time
+import tomllib
 
-VERSION = 1
+VERSION = 2
 MOUNT_ROOT = "/data"
 MARGIN_SHARE = 0.10
 MARGIN_BYTES = 1 << 30
 RECORDS_MARGIN_BYTES = 256 << 20
+ENTRY_MEMORY_BYTES = 2600
+MEMORY_MARGIN_BYTES = 512 << 20
 BLOCK = 1 << 20
 SHOWN = 20
 PROGRESS_SECONDS = 15
@@ -195,6 +203,70 @@ def link_new(fd, path):
         os.close(here)
 
 
+def free_memory():
+    """What the kernel says a new program can have without swapping, in bytes."""
+    with open("/proc/meminfo", encoding="ascii") as src:
+        for line in src:
+            if line.startswith("MemAvailable:"):
+                return int(line.split()[1]) * 1024
+    raise Refused("The memory that is free on this host cannot be told")
+
+
+def set_modes(top, wanted):
+    """Gives entries below a folder their modes, from {path there: (kind, mode, inode)}. It follows no
+    link, neither on the way nor at the end, and leaves an entry that is not the one named, on the same
+    disk and this user's own. Returns the paths it left."""
+    skipped, below = [], {}
+    look = os.O_PATH | os.O_NOFOLLOW | os.O_CLOEXEC
+    first = os.open(top, look | os.O_DIRECTORY)
+
+    def put(fd, rel):
+        kind, mode, ino = wanted[rel]
+        info = os.fstat(fd)
+        if (kind_of(info.st_mode), info.st_ino, info.st_dev, info.st_uid) != (kind, ino, device, os.geteuid()):
+            skipped.append(rel)
+            return
+        os.chmod("/proc/self/fd/%d" % fd, mode)
+        if stat.S_IMODE(os.fstat(fd).st_mode) != mode:
+            skipped.append(rel)
+
+    try:
+        device = os.fstat(first).st_dev
+        for rel in wanted:
+            if rel:
+                below.setdefault(parent_of(rel), []).append(rel)
+        for folder in sorted(below):
+            at = os.dup(first)
+            try:
+                try:
+                    for name in folder.split("/") if folder else ():
+                        deeper = os.open(name, look | os.O_DIRECTORY, dir_fd=at)
+                        os.close(at)
+                        at = deeper
+                except OSError:
+                    skipped.extend(below[folder])
+                    continue
+                for rel in below[folder]:
+                    try:
+                        fd = os.open(rel.rpartition("/")[2], look, dir_fd=at)
+                    except OSError:
+                        skipped.append(rel)
+                        continue
+                    try:
+                        put(fd, rel)
+                    except OSError:
+                        skipped.append(rel)
+                    finally:
+                        os.close(fd)
+            finally:
+                os.close(at)
+        if "" in wanted:
+            put(first, "")
+    finally:
+        os.close(first)
+    return sorted(skipped)
+
+
 def free_space(folder):
     info = os.statvfs(folder)
     return info.f_bavail * info.f_frsize, info.f_favail
@@ -209,6 +281,23 @@ def lock_folder(folder):
         os.close(fd)
         raise Refused("Another run of this tool is at work in %s" % show(folder))
     return fd
+
+
+def lock_folders(*folders):
+    """Holds several folders, each once, in one order."""
+    held = []
+    try:
+        for folder in sorted(set(folders)):
+            held.append(lock_folder(folder))
+    except BaseException:
+        unlock(held)
+        raise
+    return held
+
+
+def unlock(held):
+    for fd in held:
+        os.close(fd)
 
 
 def write_record(path, record):
@@ -309,19 +398,38 @@ class Entry:
         return (self.kind, self.mode, self.uid, self.gid, self.size, self.mtime, self.ctime,
                 self.ino, self.nlink, self.link)
 
-    def room(self):
-        """What the file takes on a disk. A file just written may show no blocks yet."""
-        return self.blocks or self.size
-
 
 class Tree:
     """Every entry below a folder by its path there, the folder itself as ''. Links are not followed."""
 
     def __init__(self, top):
         self.top, self.entries, self.unreadable, self.mounts = top, {}, [], []
+        self.rooms = {}
 
     def of(self, *kinds):
         return [e for e in self.entries.values() if e.kind in kinds]
+
+    def room(self, entry):
+        """What the entry takes on a disk, by its blocks. A file with none is all holes, or was written
+        a moment ago and has its data in memory still; the kernel tells the two apart."""
+        if entry.blocks or not entry.size or entry.kind != "file":
+            return entry.blocks
+        if entry.rel not in self.rooms:
+            fd = open_quiet(join(self.top, entry.rel))
+            try:
+                os.lseek(fd, 0, os.SEEK_DATA)
+                self.rooms[entry.rel] = entry.size
+            except OSError as error:
+                if error.errno != errno.ENXIO:
+                    raise
+                self.rooms[entry.rel] = 0
+            finally:
+                os.close(fd)
+        return self.rooms[entry.rel]
+
+    def data(self, entry):
+        """How much of the entry's data there is to read or write: a hole is none."""
+        return min(entry.size, self.room(entry))
 
     def link_groups(self):
         """The hard linked names in the folder: the first name, then all of them."""
@@ -389,6 +497,17 @@ def changed_entries(before, after):
         if name not in before.entries or name not in after.entries
         or before.entries[name].identity() != after.entries[name].identity()
     )
+
+
+def changed_by_others(before, after):
+    """As changed_entries, after this tool renamed the folder: that alone moves the change time of the
+    folder itself, and of nothing in it."""
+    names = changed_entries(before, after)
+    if names and not names[0]:
+        ours, theirs = before.entries[""].identity(), after.entries[""].identity()
+        if ours[:6] + ours[7:] == theirs[:6] + theirs[7:]:
+            names = names[1:]
+    return names
 
 
 def fingerprint(tree):
@@ -509,7 +628,7 @@ def check_data_disk(target):
 
 # ---------------------------------------------------------------- Git
 
-def git(where, *args, settings=(), text_in=None):
+def git(where, *args, settings=()):
     """Runs git with a clean environment. It takes no optional lock and starts no program that the
     repository's settings name, so it writes nothing."""
     env = {k: os.environ[k] for k in ("PATH", "HOME", "XDG_CONFIG_HOME") if k in os.environ}
@@ -550,7 +669,7 @@ def find_git(tree):
         def kind(name):
             return entries[prefix + name].kind if prefix + name in entries else None
 
-        if kind("HEAD") in ("file", "link") and kind("objects") == "folder" and kind("refs") == "folder":
+        if kind("HEAD") in ("file", "link") and kind("objects") in ("folder", "link") and kind("refs") in ("folder", "link"):
             stores.append(entry.rel)
         if kind(".git") in ("file", "folder"):
             works.append(entry.rel)
@@ -578,19 +697,32 @@ def plan_git(tree, target=None):
     plan.stores, plan.works = find_git(tree)
     new_top = target or top
 
-    def pointed(rel, words, base):
-        """Where a pointer leads, as an absolute path."""
+    def pointed(words, base):
+        """Where a pointer in the folder `base` leads, as the kernel follows it, and what to write in the
+        copy so that it leads to the same place there: None if it does so as it is, or leads outside."""
         path = os.fsdecode(words)
-        return path, os.path.normpath(path if path.startswith("/") else join(join(top, base), path))
+        leads = os.path.realpath(path if path.startswith("/") else join(top, base) + "/" + path)
+        if not inside(leads, top):
+            return leads, None
+        there = new_top + leads[len(top):]
+        if not path.startswith("/") and os.path.normpath(join(new_top, base) + "/" + path) == there:
+            return leads, None
+        return leads, os.fsencode(there)
 
-    def rewrite(rel, before, words, after=b""):
-        path = os.fsdecode(words)
-        if path.startswith("/") and inside(path, top):
-            plan.rewrites[rel] = before + os.fsencode(new_top + path[len(top):]) + after
-
+    held = set(plan.stores)
     for entry in tree.of("link"):
-        if entry.rel.rpartition("/")[2] == ".git":
+        name, folder = entry.rel.rpartition("/")[2], parent_of(entry.rel)
+        if name == ".git":
             plan.problems.append("%s is a link; git would go on using what it points at" % show(entry.rel))
+            continue
+        while folder and folder not in held:
+            folder = parent_of(folder)
+        if folder not in held or inside(entry.rel, (folder + "/" if folder else "") + "hooks"):
+            continue
+        leads, anew = pointed(os.fsencode(entry.link), parent_of(entry.rel))
+        if anew is not None or not inside(leads, top):
+            plan.problems.append("%s is a link in git's own data that a copy would share with the old folder, or "
+                                 "with one outside" % show(entry.rel))
     for work in plan.works:
         rel = work + "/.git" if work else ".git"
         if tree.entries[rel].kind != "file":
@@ -600,71 +732,85 @@ def plan_git(tree, target=None):
         if not words:
             plan.notes.append("%s is not a pointer that git reads; it is copied as it is" % show(rel))
             continue
-        path, leads = pointed(rel, words, work)
+        leads, anew = pointed(words, work)
         if not inside(leads, top):
             plan.problems.append(
                 "%s is a worktree of a repository outside the folder, at %s. A copy would share that "
                 "repository with the old folder. Push its work and move it on its own" % (
                     show(work) if work else "The folder", show(leads)))
-            continue
-        rewrite(rel, b"gitdir: ", words, b"\n")
+        elif anew is not None:
+            plan.rewrites[rel] = b"gitdir: " + anew + b"\n"
     pointers = {}
     for entry in tree.of("file"):
-        if entry.rel.rpartition("/")[2] in ("gitdir", "commondir"):
-            pointers.setdefault(parent_of(parent_of(entry.rel)), []).append(entry)
-    for store in plan.stores:
-        for entry in pointers.get(store + "/worktrees" if store else "worktrees", []):
-            name = entry.rel.rpartition("/")[2]
-            admin = parent_of(entry.rel)
+        name, folder = entry.rel.rpartition("/")[2], parent_of(entry.rel)
+        if name in ("gitdir", "commondir") and parent_of(folder).rpartition("/")[2] == "worktrees":
+            pointers.setdefault(parent_of(parent_of(folder)), []).append(entry)
+        if name.endswith(".lock"):
+            while folder and folder not in held:
+                folder = parent_of(folder)
+            if folder in held:
+                plan.notes.append("%s is a lock of git's: git is at work, or was cut off. It is copied, and git "
+                                  "refuses some work until a person takes it away" % show(entry.rel))
+    for store in sorted(set(pointers) - held):
+        for entry in pointers[store]:
             words = read_small(join(top, entry.rel)).strip(b"\r\n")
-            path, leads = pointed(entry.rel, words, admin)
-            if name == "commondir":
+            if words and pointed(words, parent_of(entry.rel))[1] is not None:
+                plan.problems.append("%s names the old folder, and the repository it belongs to is not one that "
+                                     "this tool can read" % show(entry.rel))
+    for store in plan.stores:
+        for entry in pointers.get(store, []):
+            words = read_small(join(top, entry.rel)).strip(b"\r\n")
+            leads, anew = pointed(words, parent_of(entry.rel))
+            if anew is not None:
+                plan.rewrites[entry.rel] = anew + b"\n"
+            if entry.rel.endswith("/commondir"):
                 if not inside(leads, top):
                     plan.problems.append("%s points outside the folder" % show(entry.rel))
-                rewrite(entry.rel, b"", words, b"\n")
                 continue
-            place = os.path.dirname(leads)
-            there = os.path.lexists(leads)
+            place, there = os.path.dirname(leads), os.path.lexists(leads)
             plan.linked.append({"repository": store, "path": place, "inside": inside(place, top), "exists": there})
-            if inside(leads, top):
-                rewrite(entry.rel, b"", words, b"\n")
-            elif there:
+            if not inside(leads, top) and there:
                 plan.problems.append(
                     "%s is a linked worktree outside the folder, of the repository in it. It would go on "
-                    "using the old folder, and break when that is set aside. Push its work and remove it with "
-                    "git worktree remove, or move it into the folder with git worktree move" % show(place))
-            else:
+                    "using the old folder, and break when that is set aside. Move it into the folder first, with "
+                    "git worktree move, which keeps every file in it" % show(place))
+            elif not there:
                 plan.notes.append("A linked worktree that is gone is still listed, at %s; the listing is "
                                   "copied as it is" % show(place))
-        rel = (store + "/" if store else "") + "objects/info/alternates"
+        prefix = store + "/" if store else ""
+        rel = prefix + "objects/info/alternates"
         if rel in tree.entries and tree.entries[rel].kind == "file":
             lines, moved = read_small(join(top, rel)).split(b"\n"), False
             for number, words in enumerate(lines):
                 if not words or words.startswith(b"#"):
                     continue
-                path, leads = pointed(rel, words, (store + "/" if store else "") + "objects")
-                if path.startswith("/") and inside(path, top):
-                    lines[number], moved = os.fsencode(new_top + path[len(top):]), True
-                elif not path.startswith("/") and not inside(leads, top):
+                if words.startswith(b'"'):
+                    plan.problems.append("%s names a folder in quotes, which this tool does not read" % show(rel))
+                    continue
+                leads, anew = pointed(words, prefix + "objects")
+                if anew is not None:
+                    lines[number], moved = anew, True
+                elif not inside(leads, top) and not words.startswith(b"/"):
                     plan.problems.append("%s borrows objects by a relative path that leaves the folder" % show(rel))
-                elif path.startswith("/"):
+                elif not inside(leads, top):
                     plan.notes.append("%s borrows objects from %s, outside the folder; the copy goes on doing so"
                                       % (show(rel), show(leads)))
             if moved:
                 plan.rewrites[rel] = b"\n".join(lines)
         for name in ("config", "config.worktree"):
-            rel = (store + "/" if store else "") + name
+            rel = prefix + name
             if rel not in tree.entries:
                 continue
             code, out, _ = git([], "config", "--file", join(top, rel), "-z", "--list")
             for item in out.split("\0"):
                 key, _, value = item.partition("\n")
                 if key == "core.worktree":
-                    _, leads = pointed(rel, os.fsencode(value), store)
-                    if value.startswith("/") or not inside(leads, top):
+                    leads, anew = pointed(os.fsencode(value), store)
+                    if value.startswith("/") or anew is not None or not inside(leads, top):
                         plan.problems.append("%s sets core.worktree to a path that a copy would share with "
                                              "the old folder" % show(rel))
-                elif re.search(re.escape(top) + r"(/|$)", value):
+                elif re.search(re.escape(top) + r"(/|$)", value) or (
+                        value.startswith("/") and inside(os.path.realpath(value), top)):
                     plan.notes.append("The git setting %s in %s names the old folder; it is copied as it is"
                                       % (show(key), show(rel)))
     return plan
@@ -709,9 +855,20 @@ def git_facts(top, plan):
 
 # ---------------------------------------------------------------- What stops a copy
 
+def memory_needed(tree):
+    """What copy and set-aside hold in memory at most: a figure for each entry and one for each character
+    of its path, a fifth above what 408,004 entries were measured at. What git itself needs is not in it."""
+    return len(tree.entries) * ENTRY_MEMORY_BYTES + 6 * sum(map(len, tree.entries))
+
+
 def find_problems(tree, plan, allow_owner):
     """Every reason a copy of this folder is refused, in plain words. `measure` prints the same list."""
     problems = []
+    need, free = memory_needed(tree), free_memory()
+    if need + MEMORY_MARGIN_BYTES > free:
+        problems.append("There is not enough memory: %s need about %s, with %s kept free beside it, and %s is free" % (
+            many(len(tree.entries), "entry", "entries"), size_words(need), size_words(MEMORY_MARGIN_BYTES),
+            size_words(free)))
     for rel in tree.unreadable:
         problems.append("%s cannot be read by this user" % (show(rel) if rel else "The folder"))
     for rel in tree.mounts:
@@ -811,23 +968,33 @@ def kept_attributes(place):
     return keep, lost
 
 
-def dress(place, entry, attributes):
-    """Gives a new file or folder its attributes, group, mode and times, in the order that keeps each."""
-    follow = {} if isinstance(place, int) else {"follow_symlinks": False}
+def dress(fd, entry, attributes):
+    """Gives a new file or folder its attributes, group, mode and times, in the order that keeps each. A
+    disk's own default access list, or an earlier run, may have given it one that the source lacks: that
+    attribute is taken off, and nothing else is ever taken away here."""
+    for name in sorted(set(kept_attributes(fd)[0]) - set(attributes)):
+        os.removexattr(fd, name)
     for name in sorted(attributes):
         if name.startswith("user."):
-            os.setxattr(place, name, attributes[name], **follow)
-    info = os.stat(place) if isinstance(place, int) else os.lstat(place)
-    if info.st_gid != entry.gid:
+            os.setxattr(fd, name, attributes[name])
+    if os.fstat(fd).st_gid != entry.gid:
         try:
-            os.chown(place, -1, entry.gid, **follow)
+            os.chown(fd, -1, entry.gid)
         except PermissionError:
             pass
-    os.chmod(place, entry.mode)
+    os.chmod(fd, entry.mode)
     for name in sorted(attributes):
         if not name.startswith("user."):
-            os.setxattr(place, name, attributes[name], **follow)
-    os.utime(place, ns=(entry.atime, entry.mtime), **follow)
+            os.setxattr(fd, name, attributes[name])
+    os.utime(fd, ns=(entry.atime, entry.mtime))
+
+
+def dress_folder(source, entry, path):
+    fd = os.open(path, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC)
+    try:
+        dress(fd, entry, kept_attributes(source)[0])
+    finally:
+        os.close(fd)
 
 
 def copy_file(source, entry, path, content, progress):
@@ -884,9 +1051,9 @@ def move_out_of_the_way(tree, plan, have, redo, aside):
     """In an unfinished copy, moves whatever is not the source's own entry beside the copy. It returns
     the names that moved; nothing is overwritten or deleted."""
     moved = []
-    for entry in have.of("folder"):
-        if entry.mode & 0o700 != 0o700:
-            os.chmod(join(have.top, entry.rel), entry.mode | 0o700)
+    shut = {e.rel: ("folder", e.mode | 0o700, e.ino) for e in have.of("folder") if e.mode & 0o700 != 0o700}
+    for rel in set_modes(have.top, shut):
+        raise Stopped("The folder %s in the copy cannot be opened for writing" % (show(rel) or "itself"))
     groups = tree.link_groups()
     leader = {name: first for first, names in groups.items() for name in names}
     for rel in sorted(have.entries):  # A folder comes before what is in it, and a group's first name first
@@ -920,7 +1087,7 @@ def fill(tree, plan, target, have):
     groups = tree.link_groups()
     followers = {name: first for first, names in groups.items() for name in names if name != first}
     files = [e for e in tree.of("file") if e.rel not in have.entries and e.rel not in followers]
-    progress = Progress("Copied", sum(e.size for e in files))
+    progress = Progress("Copied", sum(tree.data(e) for e in files))
     in_parallel(
         lambda e: copy_file(join(top, e.rel), e, join(target, e.rel), plan.rewrites.get(e.rel), progress),
         files, lambda e: e.size)
@@ -934,8 +1101,8 @@ def fill(tree, plan, target, have):
         if name not in have.entries and tree.entries[name].kind in COPIED_KINDS:
             os.link(join(target, first), join(target, name), follow_symlinks=False)
     for entry in sorted(tree.of("folder"), key=lambda e: e.rel, reverse=True):
-        dress(join(target, entry.rel), entry, kept_attributes(join(top, entry.rel))[0])
-    return sum(e.size for e in files), len(files)
+        dress_folder(join(top, entry.rel), entry, join(target, entry.rel))
+    return sum(tree.data(e) for e in files), len(files)
 
 
 # ---------------------------------------------------------------- Comparing
@@ -952,8 +1119,8 @@ class Comparison:
 
 
 def compare(tree, plan, target, allow_owner):
-    """Compares the whole source with the whole copy, and then that the source stood still meanwhile.
-    Nothing is written to either."""
+    """Compares the whole source with the whole copy, and then that both stood still meanwhile. Nothing
+    is written to either. result.copy is the listing of the copy that the proof is for."""
     result = Comparison()
     top = tree.top
     copy = scan_still(target)
@@ -998,7 +1165,7 @@ def compare(tree, plan, target, allow_owner):
         if names != theirs.get(first, [first]):
             result.differ(first, "The names that share its data (hard links) differ")
 
-    progress = Progress("Compared", sum(e.size for e in pairs))
+    progress = Progress("Compared", sum(tree.data(e) for e in pairs))
 
     def check(entry):
         path = join(top, entry.rel)
@@ -1006,7 +1173,7 @@ def compare(tree, plan, target, allow_owner):
         want = hash_file(path, False) if words is None else hashlib.sha256(words).digest()
         if want != hash_file(join(target, entry.rel), True):
             result.differ(entry.rel, "The content differs (SHA-256)")
-        progress.add(entry.size)
+        progress.add(tree.data(entry))
 
     def check_attributes(entry):
         ours, lost = kept_attributes(join(top, entry.rel))
@@ -1018,7 +1185,7 @@ def compare(tree, plan, target, allow_owner):
                 result.lost.append(entry.rel)
 
     in_parallel(check, pairs, lambda e: e.size)
-    result.files, result.bytes = len(pairs), sum(e.size for e in pairs)
+    result.files, result.bytes = len(pairs), sum(tree.data(e) for e in pairs)
     in_parallel(check_attributes, [e for e in tree.of(*COPIED_KINDS) if e.rel in copy.entries
                                    and copy.entries[e.rel].kind == e.kind], lambda e: 0)
     if plan.stores or plan.works:
@@ -1034,11 +1201,13 @@ def compare(tree, plan, target, allow_owner):
             if fault[0] != 0:
                 result.faults.append(place)
     result.changed = changed_entries(tree, scan_still(top))
+    for rel in changed_entries(copy, scan_still(target)):
+        result.differ(rel, "Changed in the copy while it was compared")
     result.copy = copy
     return result
 
 
-def say_comparison(result, source, target, names):
+def say_comparison(result, names):
     if result.lost:
         say("Extended attributes that only root can set, not copied: %s" % many(len(result.lost), "entry", "entries"))
         list_names("Entry", sorted(result.lost), names)
@@ -1061,7 +1230,10 @@ def say_comparison(result, source, target, names):
 
 def real_folder(path, word):
     """A folder given on the command line, as its one real path."""
-    plain = os.path.abspath(path)
+    if not path.startswith("/") or ".." in path.split("/"):
+        raise Refused("Give the %s folder by its full path, from / on and without '..'; this is not one: '%s'" % (
+            word, show(path)))
+    plain = "/" + os.path.normpath(path).lstrip("/")
     if os.path.islink(plain):
         raise Refused("%s is a link, not a folder; give the folder itself" % show(plain))
     real = os.path.join(os.path.realpath(os.path.dirname(plain)), os.path.basename(plain))
@@ -1124,8 +1296,15 @@ def branch_facts(top, store):
     stashes = 0
     if code == 0:
         stashes = len(git(where, "log", "-g", "--format=%H", "refs/stash", "--")[1].split())
+    tags = {}
+    alone = ("--not", "--remotes", "--branches", "--")
+    if git(where, "rev-list", "--max-count=1", "--tags", *alone)[1]:
+        for ref in git(where, "for-each-ref", "--format=%(refname)", "refs/tags")[1].splitlines():
+            code, count, _ = git(where, "rev-list", "--count", ref, *alone)
+            if code == 0 and int(count):
+                tags[ref[len("refs/tags/"):]] = int(count)
     remotes = git(where, "remote")[1].split("\n")
-    return {"repository": store, "branches": out.count("\n"), "unpushed": ahead, "stashes": stashes,
+    return {"repository": store, "branches": out.count("\n"), "unpushed": ahead, "tags_alone": tags, "stashes": stashes,
             "remotes": [r for r in remotes if r]}
 
 
@@ -1133,7 +1312,7 @@ def work_facts(tree, work):
     """The state of one working folder. An ignored folder counts with every file in it."""
     where = ["-C", join(tree.top, work)]
     code, out, _ = git(where, "status", "--porcelain=v2", "-z", "--branch", "--untracked-files=all",
-                       "--ignored=matching", "--ignore-submodules=none", settings=filters_off(where))
+                       "--ignored=matching", "--ignore-submodules=dirty", settings=filters_off(where))
     facts = {"folder": work, "readable": code == 0, "branch": None, "uncommitted": [], "untracked": [],
              "ignored": [], "ignored_files": 0, "detached_unpushed": 0}
     items = iter(out.split("\0"))
@@ -1181,7 +1360,7 @@ def folder_sizes(tree):
     for entry in tree.entries.values():
         if entry.kind == "folder":
             continue
-        room = entry.room()
+        room = tree.room(entry)
         if entry.nlink > 1:
             if (entry.dev, entry.ino) in seen:
                 room = 0
@@ -1233,6 +1412,99 @@ def find_records(source):
     return projects, own, mine, alike
 
 
+def include_applies(pattern, fold, place):
+    """Whether git's includeIf "gitdir:" pattern, made absolute already, covers a git folder."""
+    out, at = [], 0
+    while at < len(pattern):
+        if pattern.startswith("**/", at) and (at == 0 or pattern[at - 1] == "/"):
+            out.append("(?:.*/)?")
+            at += 3
+        elif pattern.startswith("**", at):
+            out.append(".*")
+            at += 2
+        elif pattern[at] == "*":
+            out.append("[^/]*")
+            at += 1
+        elif pattern[at] == "?":
+            out.append("[^/]")
+            at += 1
+        else:
+            out.append(re.escape(pattern[at]))
+            at += 1
+    return re.fullmatch("".join(out), place, re.S | (re.I if fold else 0)) is not None
+
+
+def git_includes(source, plan):
+    """The conditions of each includeIf "gitdir:" in the user's own git settings that cover a git folder
+    of this folder, or name a place in it. In the new place they no longer apply. A pattern with [ ] is
+    named only if it begins with the folder's path. What the include brings is not read."""
+    code, out, _ = git([], "config", "--list", "--show-origin", "--name-only", "-z")
+    items = out.split("\0")
+    places = [join(source, store) for store in plan.stores] or [source + "/.git"]
+    found = set()
+    for origin, key in zip(items[::2], items[1::2]):
+        match = re.fullmatch(r"includeif\.gitdir(/i)?:(.*)\.path", key, re.S)
+        if not match:
+            continue
+        pattern = match.group(2)
+        if pattern.startswith("~/"):
+            full = home_folder() + pattern[1:]
+        elif pattern.startswith("./"):
+            full = os.path.dirname(origin.partition(":")[2]) + pattern[1:]
+        elif pattern.startswith("/"):
+            full = pattern
+        else:
+            full = "**/" + pattern
+        if full.endswith("/"):
+            full += "**"
+        if inside(full, source) or any(include_applies(full, match.group(1), place) for place in places):
+            found.add("gitdir%s:%s" % (match.group(1) or "", pattern))
+    return sorted(found)
+
+
+def claude_entry(source):
+    """Whether ~/.claude.json has an entry for the folder or one in it: 'yes', 'no', or why not known."""
+    try:
+        with open(home_folder() + "/.claude.json", encoding="utf-8", errors="surrogateescape") as src:
+            projects = json.load(src).get("projects", {})
+        return "yes" if any(inside(name, source) for name in projects) else "no"
+    except FileNotFoundError:
+        return "no such file"
+    except (OSError, ValueError, AttributeError, TypeError):
+        return "not known, it cannot be read"
+
+
+def codex_entry(source):
+    """The same for ~/.codex/config.toml."""
+    try:
+        with open(home_folder() + "/.codex/config.toml", "rb") as src:
+            projects = tomllib.load(src).get("projects", {})
+        return "yes" if any(inside(name, source) for name in projects) else "no"
+    except FileNotFoundError:
+        return "no such file"
+    except (OSError, ValueError, AttributeError, TypeError):
+        return "not known, it cannot be read"
+
+
+def codex_sessions_in(source):
+    """Whether the first line of any of Codex's session files names the folder as where it began."""
+    words = re.compile(rb'"cwd"\s*:\s*' + re.escape(json.dumps(source, ensure_ascii=False).encode(
+        "utf-8", "surrogateescape")[:-1]) + rb'["/]')
+    unread = False
+    for top in ("sessions", "archived_sessions"):
+        for folder, _, names in os.walk(home_folder() + "/.codex/" + top):
+            for name in names:
+                if not name.endswith(".jsonl"):
+                    continue
+                try:
+                    with open(join(folder, name), "rb") as src:
+                        if words.search(src.readline(4 * BLOCK)):
+                            return "yes"
+                except OSError:
+                    unread = True
+    return "not known, some cannot be read" if unread else "no"
+
+
 def command_measure(args):
     source = existing_folder(args.source)
     tree = scan_still(source)
@@ -1258,6 +1530,8 @@ def command_measure(args):
         records.append({"name": name, "files": len(held.of("file")), "bytes": sum(e.size for e in held.of("file"))})
     kinds = {kind: len(tree.of(kind)) for kind in ("file", "folder", "link", "socket", "fifo", "device")}
     problems = find_problems(tree, plan, False)
+    includes = git_includes(source, plan)
+    claude, codex, codex_sessions = claude_entry(source), codex_entry(source), codex_sessions_in(source)
     old_links, leaving = links_to_mind(tree)
 
     def sized(names):
@@ -1276,6 +1550,8 @@ def command_measure(args):
             "claude_records": records, "claude_records_alike": alike,
             "links_to_old_folder": trim(old_links), "links_leaving": trim(leaving),
             "hard_linked_outside": trim(tree.linked_outside()),
+            "git_includes": includes, "claude_settings_entry": claude, "codex_settings_entry": codex,
+            "codex_sessions": codex_sessions, "memory_needed": memory_needed(tree), "memory_free": free_memory(),
             "stops_a_copy": problems, "notes": plan.notes,
         }, indent=1))
         return 0
@@ -1305,6 +1581,12 @@ def command_measure(args):
             say("    Branch %s: %s" % (show(name), "cannot be read" if count is None else many(count, "commit")))
         if len(shown) > SHOWN and not args.names:
             say("    And %d more; --names lists them all" % (len(shown) - SHOWN))
+        say("  Tags that alone hold commits, on no branch and no remote-tracking branch: %d" % len(facts["tags_alone"]))
+        tags = sorted(facts["tags_alone"].items())
+        for name, count in tags if args.names else tags[:SHOWN]:
+            say("    Tag %s: %s" % (show(name), many(count, "commit")))
+        if len(tags) > SHOWN and not args.names:
+            say("    And %d more; --names lists them all" % (len(tags) - SHOWN))
         say("  Stashes: %d" % facts["stashes"])
     for facts in works:
         name = show(facts["folder"]) or "the folder itself"
@@ -1333,6 +1615,15 @@ def command_measure(args):
         say("  Records %s: %s in %s" % (one["name"], size_words(one["bytes"]), many(one["files"], "file")))
     for name in alike:
         say("  Records that only begin alike, and claude-records leaves: %s" % name)
+    say("Settings outside the folder that go by its path, which nothing here moves:")
+    say("  Conditional includes in your git settings that apply to the old folder: %d" % len(includes))
+    for name in includes:
+        say("    Include: %s" % show(name))
+    say("  Claude's settings, ~/.claude.json, have an entry for it: %s" % claude)
+    say("  Codex's settings, ~/.codex/config.toml, have an entry for it: %s" % codex)
+    say("  Codex's sessions, in ~/.codex, have one that began in it: %s" % codex_sessions)
+    say("Memory: copy and set-aside need about %s for %s; %s is free now" % (
+        size_words(memory_needed(tree)), many(len(tree.entries), "entry", "entries"), size_words(free_memory())))
     say_notes(tree, plan, args.names)
     say("Stops a copy: %s" % (many(len(problems), "reason") if problems else "nothing found"))
     for words in problems:
@@ -1352,7 +1643,7 @@ def check_room(tree, plan, have, folder, margin_bytes):
             if (entry.dev, entry.ino) in seen:
                 continue
             seen.add((entry.dev, entry.ino))
-        need += entry.room()
+        need += tree.room(entry)
     margin = max(margin_bytes, int(need * MARGIN_SHARE))
     free, free_names = free_space(folder)
     if need + margin > free:
@@ -1437,17 +1728,20 @@ def copy_locked(args, source, target, began):
     say_notes(tree, plan, args.names)
 
     result = compare(tree, plan, target, args.allow_owner_change)
-    say_comparison(result, source, target, args.names)
-    users, _ = programs_using(source)
+    say_comparison(result, args.names)
+    users = programs_using(source)[0]
     if users:
         say("A program began to use the source meanwhile:%s" % busy_words(users))
-    if result.differences or result.changed or users:
+    visitors = programs_using(target)[0]
+    if visitors:
+        say("A program began to use the copy meanwhile:%s" % busy_words(visitors))
+    if result.differences or result.changed or users or visitors:
         marker["redo"] = sorted({rel for rel, _ in result.differences
                                  if rel in tree.entries and tree.entries[rel].kind != "folder"})
         write_record(marker_path, marker)
-        raise Stopped("The copy is NOT proven. The source is as it was. Run the same command again to put the "
-                      "copy right")
-    marker.update(state="proven", redo=[], fingerprint=fingerprint(scan_still(target)),
+        raise Stopped("The copy is NOT proven. This tool changed nothing in the source. Run the same command "
+                      "again to put the copy right")
+    marker.update(state="proven", redo=[], fingerprint=fingerprint(result.copy),
                   proven_at=time.strftime("%Y-%m-%dT%H:%M:%S%z"))
     write_record(marker_path, marker)
     say("Compared: %s in %s by SHA-256, every mode, time and link, and %s, in %.1f seconds" % (
@@ -1468,6 +1762,10 @@ def command_records(args):
             os.fsencode(path).decode("utf-8")
         except UnicodeDecodeError:
             raise Refused("%s is not a name that Claude Code's rule covers" % show(path))
+    marker = read_record(beside(target, ".json"), "copy") if os.path.isdir(target) else None
+    if marker is None or marker["source"] != source:
+        raise Refused("%s is not a copy of %s made by this tool, so no session would read the records there; check "
+                      "both paths, and run copy first" % (show(target), show(source)))
     projects, own, mine, alike = find_records(source)
     new = record_name(target)
     if own == new:
@@ -1482,7 +1780,10 @@ def command_records(args):
         say("Left, since its name only begins alike: %s" % name)
     if not pairs:
         say("No Claude records for %s, so there is nothing to copy" % show(source))
-        return 0
+        if args.expect_none:
+            return 0
+        say("If that is right, give --expect-none")
+        return 3
     if os.path.isdir(source):
         refuse_busy(source)
     lock = lock_folder(projects)
@@ -1503,7 +1804,7 @@ def records_locked(args, projects, pairs):
             raise Refused("%s is there and is not a folder" % show(there))
         jobs.append((tree, there, scan_still(there) if os.path.isdir(there) else Tree(there)))
     refuse_problems(["%s cannot be read" % show(rel) for rel in unreadable], projects)
-    need = sum(e.room() for tree, _, have in jobs for e in tree.of("file") if e.rel not in have.entries)
+    need = sum(tree.room(e) for tree, _, have in jobs for e in tree.of("file") if e.rel not in have.entries)
     free, _ = free_space(projects)
     if need + max(RECORDS_MARGIN_BYTES, int(need * MARGIN_SHARE)) > free:
         raise Refused("There is not enough room for a second copy of the records: they need %s, and %s is free"
@@ -1532,7 +1833,7 @@ def records_locked(args, projects, pairs):
         in_parallel(lambda e: copy_file(join(tree.top, e.rel), e, join(there, e.rel), None, progress),
                     missing, lambda e: e.size)
         for entry in sorted(fresh, key=lambda e: e.rel, reverse=True):
-            dress(join(there, entry.rel), entry, kept_attributes(join(tree.top, entry.rel))[0])
+            dress_folder(join(tree.top, entry.rel), entry, join(there, entry.rel))
         os.sync()
         lock = threading.Lock()
 
@@ -1587,14 +1888,16 @@ def is_that_folder(path, record):
     return stat.S_ISDIR(info.st_mode) and info.st_ino == record["ino"]
 
 
+def finish_record(path):
+    """Keeps a record that has done its work, under a name that no command reads again."""
+    rename_new(path, fresh(path + ".undone"))
+
+
 def protect(path, record):
     """Takes write permission away from the folder set aside. Each mode is in the record already."""
-    old, failed = record["old"], []
-    for rel, mode in sorted(record["modes"].items(), reverse=True):
-        try:
-            os.chmod(join(old, rel), mode & ~WRITE_BITS)
-        except OSError:
-            failed.append(rel)
+    old = record["old"]
+    failed = set_modes(old, {rel: (kind, mode & ~WRITE_BITS, ino)
+                             for rel, (kind, mode, ino) in record["modes"].items()})
     record["state"] = "done"
     write_record(path, record)
     say("Set aside: %s, now read-only" % show(old))
@@ -1602,6 +1905,9 @@ def protect(path, record):
     if record["shared"]:
         say("Left writable, since they share their data with a name outside the folder: %d" % len(record["shared"]))
         list_names("File", record["shared"], False)
+    if record["foreign"]:
+        say("Left writable, since they belong to another user: %d" % len(record["foreign"]))
+        list_names("Entry", record["foreign"], False)
     say("Nothing was deleted. To put it back: %s" % undo_words(record["source"], old))
     if failed:
         list_names("Could not be made read-only", failed, False)
@@ -1610,21 +1916,79 @@ def protect(path, record):
 
 
 def command_set_aside(args):
-    if not os.path.lexists(os.path.abspath(args.source)):
-        source = real_folder(args.source, "source")
-        for path, record in aside_records(source) if os.path.isdir(os.path.dirname(source)) else []:
-            if record["state"] == "begun" and is_that_folder(record["old"], record):
-                say("Goes on from an earlier run that was cut off")
-                return protect(path, record)
-    source, target = pair(args)
-    if not os.path.isdir(target) or os.path.islink(target):
-        raise Refused("There is no copy at %s" % show(target))
-    locks = [lock_folder(os.path.dirname(source)), lock_folder(os.path.dirname(target))]
+    source, target = real_folder(args.source, "source"), real_folder(args.target, "target")
+    folders = [os.path.dirname(source), os.path.dirname(target)]
+    for folder in folders:
+        if not os.path.isdir(folder):
+            raise Refused("There is no folder at %s" % show(folder))
+    held = lock_folders(*folders)
     try:
+        if not os.path.lexists(source):
+            done = go_on_setting_aside(source, target)
+            if done is not None:
+                return done
+        source, target = pair(args)
+        if not os.path.isdir(target) or os.path.islink(target):
+            raise Refused("There is no copy at %s" % show(target))
         return set_aside_locked(args, source, target)
     finally:
-        for lock in locks:
-            os.close(lock)
+        unlock(held)
+
+
+def go_on_setting_aside(source, target):
+    """What an earlier run left when the source is gone from its place. None means: begin anew."""
+    found = [(p, r) for p, r in aside_records(source) if is_that_folder(r["old"], r)]
+    found = [(p, r) for p, r in found if r["state"] != "done"] or found
+    if not found:
+        return None
+    mine = [(p, r) for p, r in found if r["target"] == target]
+    if not mine:
+        raise Refused("%s was set aside for another copy, %s, not for %s" % (
+            show(source), show(found[-1][1]["target"]), show(target)))
+    path, record = mine[-1]
+    if record["state"] == "done":
+        say("Set aside already, by an earlier run: %s" % show(record["old"]))
+        say("Nothing was deleted. To put it back: %s" % undo_words(source, record["old"]))
+        return 0
+    if record["state"] == "undoing":
+        raise Refused("An undo of this was cut off. Finish that first: %s" % undo_words(source, record["old"]))
+    if record["state"] == "checked":
+        say("Goes on from an earlier run that was cut off")
+        return protect(path, record)
+    rename_new(record["old"], source)
+    say("An earlier run was cut off before its last check, so the folder was put back, and all is done again")
+    return None
+
+
+def put_back(source, old, why):
+    try:
+        rename_new(old, source)
+    except OSError:
+        raise Stopped("%s. The folder is at %s and could not be put back, since something is at %s. Nothing in it "
+                      "was changed or deleted by this tool" % (why, show(old), show(source)))
+    raise Stopped("%s, so the folder was put back at once, and nothing in it was changed by this tool" % why)
+
+
+def last_look(tree, result, source, old, target):
+    """The source has its new name, and nobody can reach it by the old one. A program that still holds a
+    file of it is found first; what one wrote before it let go is found by the listing after that. The
+    order matters: the other way round, a last write could fall between the two."""
+    users = programs_using(old)[0] + programs_using(target)[0]
+    if users:
+        put_back(source, old, "A program began to use one of the two folders at the last moment:%s\nThat one is "
+                              "in use" % busy_words(users))
+    try:
+        changed = ["%s in the source" % (show(rel) or "The folder itself") for rel in changed_by_others(tree, scan(old))]
+        changed += ["%s in the copy" % (show(rel) or "The folder itself")
+                    for rel in changed_entries(result.copy, scan(target))]
+        if kept_attributes(old)[0] != kept_attributes(target)[0]:
+            changed.append("The attributes of the folder itself")
+    except FileNotFoundError:
+        changed = ["An entry that is gone again"]
+    if changed:
+        more = "\n  And %d more" % (len(changed) - SHOWN) if len(changed) > SHOWN else ""
+        put_back(source, old, "Something changed after the comparison:%s%s\nThe two are not proven the same" % (
+            "".join("\n  Changed: %s" % words for words in changed[:SHOWN]), more))
 
 
 def set_aside_locked(args, source, target):
@@ -1643,31 +2007,35 @@ def set_aside_locked(args, source, target):
     tree = scan_still(source)
     plan = plan_git(tree, target)
     refuse_problems(find_problems(tree, plan, allow_owner), source)
-    refuse_busy(source)
+    unseen = refuse_busy(source)
+    refuse_busy(target)
+    if unseen:
+        say("Programs of other users, which could not be looked at: %d" % unseen)
     result = compare(tree, plan, target, allow_owner)
-    say_comparison(result, source, target, args.names)
+    say_comparison(result, args.names)
     if result.differences or result.changed:
         raise Stopped("The two folders are not the same, so nothing was set aside and nothing was changed")
     say("Compared again: %s in %s by SHA-256, no difference, in %.1f seconds" % (
         size_words(result.bytes), many(result.files, "file"), time.monotonic() - began))
     refuse_busy(source)
+    refuse_busy(target)
     shared = set(tree.linked_outside())
-    modes = {e.rel: e.mode for e in tree.of("file", "folder")
-             if e.mode & WRITE_BITS and e.rel not in shared and e.uid == os.geteuid()}
+    open_to_write = [e for e in tree.of("file", "folder") if e.mode & WRITE_BITS]
     if earlier is not None:
         rename_new(record_path, fresh(record_path + ".unused"))
     record = {
         "tool": "cutover-copy", "kind": "set-aside", "version": VERSION, "state": "begun", "source": source,
-        "old": old, "target": target, "ino": tree.entries[""].ino, "modes": modes,
-        "shared": sorted(r for r in shared if tree.entries[r].mode & WRITE_BITS and tree.entries[r].kind == "file"),
+        "old": old, "target": target, "ino": tree.entries[""].ino,
+        "modes": {e.rel: (e.kind, e.mode, e.ino) for e in open_to_write
+                  if e.rel not in shared and e.uid == os.geteuid()},
+        "shared": sorted(e.rel for e in open_to_write if e.rel in shared and e.uid == os.geteuid()),
+        "foreign": sorted(e.rel for e in open_to_write if e.uid != os.geteuid()),
     }
     write_record(record_path, record)
     rename_new(source, old)
-    users, _ = programs_using(old)
-    if users:
-        rename_new(old, source)
-        raise Stopped("A program began to use the folder at the last moment, so it was put back at once:%s"
-                      % busy_words(users))
+    last_look(tree, result, source, old, target)
+    record["state"] = "checked"
+    write_record(record_path, record)
     return protect(record_path, record)
 
 
@@ -1675,17 +2043,17 @@ def command_undo(args):
     source = real_folder(args.source, "source")
     if not os.path.isdir(os.path.dirname(source)):
         raise Refused("There is no folder at %s" % show(os.path.dirname(source)))
-    lock = lock_folder(os.path.dirname(source))
+    held = lock_folders(os.path.dirname(source))
     try:
         return undo_locked(args, source)
     finally:
-        os.close(lock)
+        unlock(held)
 
 
 def undo_locked(args, source):
     found = [(p, r) for p, r in aside_records(source)
              if is_that_folder(r["old"], r) or is_that_folder(source, r)]
-    if args.old:
+    if args.old is not None:
         wanted = real_folder(args.old, "old")
         found = [(p, r) for p, r in found if r["old"] == wanted]
     if not found:
@@ -1694,29 +2062,29 @@ def undo_locked(args, source):
         raise Refused("More than one folder was set aside for %s; name one with --old:%s" % (
             show(source), "".join("\n  Folder: %s" % show(r["old"]) for _, r in found)))
     path, record = found[0]
-    if is_that_folder(record["old"], record):
-        if os.path.lexists(source):
-            raise Refused("Something is at %s, so the old folder is left where it is" % show(source))
-        place = record["old"]
-    else:
-        place = source
-    failed = []
-    for rel, mode in sorted(record["modes"].items()):
-        try:
-            os.chmod(join(place, rel), mode)
-            if stat.S_IMODE(os.lstat(join(place, rel)).st_mode) != mode:
-                failed.append(rel)
-        except OSError:
-            failed.append(rel)
-    if place != source:
-        rename_new(place, source)
-    if failed:
-        list_names("Mode not put back", failed, args.names)
-        raise Stopped("%s is back, but %s did not get its mode back; the record stays at %s" % (
-            show(source), many(len(failed), "entry", "entries"), show(path)))
-    rename_new(path, fresh(path + ".undone"))
-    say("Put back: %s, with %s as they were" % (show(source), many(len(record["modes"]), "mode")))
+    old = record["old"]
+    if is_that_folder(source, record):
+        # It may be in daily use by now, so its modes are its user's own and are not touched.
+        finish_record(path)
+        say("In its place already: %s. Only the record was finished, and no mode was touched" % show(source))
+        if record["state"] in ("checked", "done"):
+            raise Stopped("It was moved back by other means than undo, so it may still be read-only. Its modes are "
+                          "in the record, beside it")
+        return 0
+    if os.path.lexists(source):
+        raise Refused("Something is at %s, so the old folder is left where it is" % show(source))
+    record["state"] = "undoing"
+    write_record(path, record)
+    skipped = set_modes(old, record["modes"])
+    rename_new(old, source)
+    finish_record(path)
+    say("Put back: %s, with %s as they were" % (
+        show(source), many(len(record["modes"]) - len(skipped), "mode")))
     say("The copy at %s is left as it is; work in one of the two only" % show(record["target"]))
+    if skipped:
+        say("Left alone, since what is there now is not what was set aside: %d" % len(skipped))
+        list_names("Mode not put back", skipped, args.names)
+        raise Stopped("%s did not get its mode back" % many(len(skipped), "entry", "entries"))
     return 0
 
 
@@ -1736,10 +2104,13 @@ def parse(argv):
     parser.add_argument("--names", action="store_true")
     parser.add_argument("--json", action="store_true")
     parser.add_argument("--allow-owner-change", action="store_true")
+    parser.add_argument("--expect-none", action="store_true")
     args = parser.parse_args(argv)
     if (args.target is not None) != (args.command in ("copy", "claude-records", "set-aside")):
         raise Refused("--to goes with copy, claude-records and set-aside, and each of them needs it")
-    if args.old and args.command != "undo":
+    if args.expect_none and args.command != "claude-records":
+        raise Refused("--expect-none goes with claude-records alone")
+    if args.old is not None and args.command != "undo":
         raise Refused("--old goes with undo alone")
     if args.json and args.command != "measure":
         raise Refused("--json goes with measure alone")
