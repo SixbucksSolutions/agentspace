@@ -11373,7 +11373,7 @@ RFC 2119 keywords; the capitals are load-bearing. Laid out by D214 on Terry's "Y
 | E1.16-T01-S04, agentspace sets its roles up | #0604 | S1, S3, U1 to U4 | `agentspace-operator`, `infra/` | 2.5 h | 4 |
 | E1.16-T01-S05, the sign-in's end is said in time | #0605 | E1 to E3 | `agentspace-keeper` | 1.5 h | 5 |
 
-**The work graph: T01 holds all five, and there is no T02.** No story needs another's code: each owns its own crates, and what they share is pinned here. #0541 was named T02 because it proves #0540. Building the check needs only the pins, and running it is a step after the merge (D214 R4), so it starts now.
+**The work graph: T01 holds all five** (D218 adds two to it, and a T02, the same day). No story needs another's code: each owns its own crates, and what they share is pinned here. #0541 was named T02 because it proves #0540. Building the check needs only the pins, and running it is a step after the merge (D214 R4), so it starts now.
 
 **The pins:**
 - **P1, the name** `agentspace-stacks`, for the role and for the profile. Its header is `[profile agentspace-stacks]`, and `role_arn` and `source_profile` are its two lines.
@@ -11408,3 +11408,70 @@ Each story also has its own dev lead, Opus/high. The times saved are the archite
   4. **v1.16 MUST NOT go to Completed, and no document or session MAY say that the sign-in lasts, before all three.** A kind of call that is refused becomes a story of T02.
 - **L7, nobody signs in to AWS again until L6 has passed**, or its clock starts over. A new host asked in that time can be refused.
 - **L8, the `v1.16` milestone**, cap 4 hours, is added when #0543 enters In Progress on his approval.
+
+## D217: a lease asks for its memory and its disks, and a Linux size's own memory is a C type's
+
+RFC 2119 keywords; the capitals are load-bearing. **Terry, 2026-12-27, adding to v1.16:** "on linux, base memory per tshirt size is aws "C" instance memory. Leases can now include options (eg GPU model), so let's add AND document loudly for other agents first using agentspace that on both OS's one lease option can be you requested memory GB that is > default memory size for your tshirt size as well as extra disks with GB/IOPS/MB Bandwidth". The rest is the architect's. **None of it has run.** The types are from the map in `sizes.rs`, and no C type but `c9g.large` and `c8a.large` has served a Linux lease.
+
+**Memory:**
+- **M1, a Linux size's own memory is 2 GiB for each vCPU,** a C type's, on both Linux platforms. It replaces D131's floors of 4 GiB a vCPU from `s` up:
+
+  | Size | vCPUs | GiB until now | GiB from this install | `linux/arm64` | `linux/amd64` |
+  |---|---|---|---|---|---|
+  | `xs` | 2 | 4 | 4 | `c9g.large` | `c8a.large` |
+  | `s` | 2 | 8 | 4 | `c9g.large` | `c8a.large` |
+  | `m` | 4 | 16 | 8 | `c9g.xlarge` | `c8a.xlarge` |
+  | `l` | 8 | 32 | 16 | `c9g.2xlarge` | `c8a.2xlarge` |
+  | `xl` | 16 | 64 | 32 | `c9g.4xlarge` | `c8a.4xlarge` |
+  | `2xl` | 32 | 128 | 64 | `c9g.8xlarge` | `c8a.8xlarge` |
+  | `4xl` | 64 | 256 | 128 | `c9g.16xlarge` | `c8a.16xlarge` |
+
+  `xs` and `s` are then one machine, and both names stay. **Windows keeps its own** (D206 G4f), since his words are of Linux.
+- **M2, `--memory <GiB>` asks for more, on every platform.** It is a minimum, like a size: the lease gets the first of the C, M and R types with the size's vCPUs that has it, which have 2, 4 and 8 GiB a vCPU. A figure at or under the size's own is met by the size.
+- **M3, no more vCPUs than asked, ever.** Past the R type's memory the lease is `unsatisfiable` with a new reason, `unsupported_memory`, which names the most that size has and the smallest size that has enough. A GPU lease's memory is its machine's, so there too it is met or refused.
+- **M4, a plan asks for its memory by itself.** F1 (D131) still picks the size by its agents, and its 4.0 + 1.0n GiB becomes the lease's memory. So a plan gets no less memory than F1 gives it. `--memory` beside a plan takes the larger of the two.
+- **M5, `--class` stays as it is,** on Windows alone, and MUST NOT be given with `--memory`. The guide names `--memory` first.
+- **M6, what it does to a project:** after the install, its next lease on a stopped host changes that host to the C type, with half the memory from `s` up. **A project whose builds need what they had MUST ask `--memory`**, and each project's keeper is told before the install, with the figure that keeps what it has.
+
+**Disks:**
+- **K1, `--disk <letter>:<GiB>[,iops=<n>][,mbps=<n>]`,** up to four times, for the letters D to G, on every platform. With no figures it is what `disk -Add` makes today, 16,000 IOPS and 1,000 MiB/s.
+- **K2, its limits:** 32 to 512 GiB on Linux (D209 X3), 32 to 16,384 on Windows, and AWS's own for a gp3 volume's IOPS, bandwidth and their ratios, read from AWS's page when it is built. A figure outside them is refused before anything is made.
+- **K3, the lease is `ready` only once each disk it asks for is there,** mounted at `/data/<letter>` or as `<letter>:`, with at least what it asked. One that is missing is made, and one that is smaller or slower is raised. **None is ever shrunk, slowed or formatted anew,** and a disk there already keeps what is on it.
+- **K4, a disk outlives the lease,** and stays with the project's host until `agentspace-operator disk -Remove`. It is paid for while the host is stopped, too. No release, and no lease that leaves it out, removes one.
+- **K5, any session that may ask for a lease may ask for a disk.** It replaces D206 E4's typed word for a disk a lease asks for. A removal still takes it.
+- **K6, AWS lets a volume be changed once every 6 hours.** A lease that needs a second change says so in its line, by a new cause of its own, and is not left waiting without a word.
+
+**The contract:** both are additions to v3, `memory_gib` and `disks`, absent when not asked, as `gpu` is. **From the first lease with either, no older build MAY be installed** while a record holds one (D206 G2).
+
+**Said loudly:** docs/using-agentspace.md opens with one table of what a lease can ask for, on both systems, with a line to copy for each, before anything else about sizes. `agentspace lease create --help` lists the same. README names it, and AGENTS.md's sizing rules are brought up to M1.
+
+## D218: v1.16 grows by five stories: two in T01, and a T02 of three
+
+RFC 2119 keywords; the capitals are load-bearing. By D214, on Terry's "add 1.16 scope" (2026-12-27).
+
+| Story | Card | Rulings | Estimate | Waits on |
+|---|---|---|---|---|
+| E1.16-T01-S06, a lease can say its memory and its disks | #0606 | The contract, K1, K2, M5 | 2.5 h | Nothing |
+| E1.16-T01-S07, a disk is made, or raised, to what is asked | #0607 | K2, K3's making and raising | 2.5 h | Nothing |
+| E1.16-T02-S01, a lease gets the memory it asks for | #0608 | M1 to M4 | 2.5 h | T01-S06 |
+| E1.16-T02-S02, a lease is ready with its disks | #0609 | K3 to K6 | 2.5 h | T01-S06, T01-S07 |
+| E1.16-T02-S03, the guide says it first, and loudly | #0610 | Said loudly, M6 | 1.5 h | T01-S06 |
+
+- **G1, the graph.** S06 is the contract alone: the two flags, the schemas, the record and the lease's output, with the driver answering `unsatisfiable` to each until T02. S07 is the engine alone, under `agentspace-operator disk`. Neither needs the other. T02's three need the merged contract to compile, so they cannot start earlier, and none of them needs another.
+- **G2, M1 waits for T02,** though it adds no flag. A plan would otherwise lose half its memory before M4 can ask for it.
+- **G3, the pins T01 shares:** P8, the flags as M2 and K1 write them. P9, the members `memory_gib`, a whole number, and `disks`, a list of `letter` in upper case, `gib`, `iops` and `mbps`, the last two absent when not given. P10, the reasons `unsupported_memory` and `unsupported_disk`. P11, `disk -Add <letter> -GiB <n> [-Iops <n>] [-Mbps <n>]`.
+- **G4, the files T01's stories share:** S06 adds to the lease CLI's `create`, and S02 to its line for a refused stack. S07 changes `disk`'s help, and S04 adds a command there. Each is its own part of the file, and the later merge rebases.
+- **G5, the staffing,** beside a dev lead each, Opus/high:
+
+  | Story | Agents | Why it is split so |
+  |---|---|---|
+  | T01-S06 | Implementer, Opus/high; schema-writer, Sonnet/high, and case-writer, Sonnet/high, beside it; reviewer, Opus/high, after all three | Schemas and samples, and the lane's cases, are files of their own: about 40 minutes of 2.5 hours |
+  | T01-S07 | Implementer, Opus/high; case-writer, Sonnet/high, beside it; reviewer, Opus/high, after both | About 30 minutes |
+  | T02-S01 | Implementer, Opus/high; case-writer, Sonnet/high, beside it; reviewer, Opus/high, after both | About 30 minutes |
+  | T02-S02 | Implementer, Opus/high; case-writer, Sonnet/high, beside it; reviewer, Opus/high, after both | About 30 minutes |
+  | T02-S03 | Writer, Opus/high; reviewer, Opus/high, after it | Not split: one voice in one guide |
+
+- **G6, the caps:** T01 stays at 4 hours with seven stories and seven dev leads, 22 agents at once as run. T02 is 4 hours, and starts on Terry's word once every T01 pull request is merged. The release's cap is 8 hours. The `2xl` host holds both.
+- **G7, the Windows checks:** S06, the lease CLI's lane; S07, the operator's disk cases; T02-S01, the lease CLI's and the driver's size cases; T02-S02, the operator's provision cases.
+- **G8, live, before v1.16 is called done:** on a throwaway Linux host and a throwaway Windows host, each on Terry's word, a lease with more memory and one with a disk of its own figures, from nothing and on a stopped host. Then every project's keeper has M6's message.
+- **G9, the install.** T01's part of the AWS sign-in MAY be installed as soon as T01 is merged, since D216 L6's clock is running. Until T02 is installed, `--memory` and `--disk` are refused as not supported yet, and the guide MUST NOT offer them.

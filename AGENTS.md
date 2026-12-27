@@ -551,6 +551,8 @@ lease API: projects ask for compute and get a way to SSH in, without knowing wha
   as one turn, T01, cap 4 hours, on agentspace's EC2 host with a dev lead each. Its plan is [docs/plans/v1.16.json](docs/plans/v1.16.json). agentspace makes its stacks in sessions of a role of its own,
   sets its roles up by one command, and says a week ahead when the sign-in ends. He approved the rights of the new AWS role ("Approve the role", D215 S3) and the start of T01 the same day, on a `2xl` lease
   with a 128 GiB disk `E` for the turn's builds (D216 L1, L2).
+  **Terry added scope the same day** ("add 1.16 scope"; D217, D218): a lease asks for its memory in GiB and for extra disks with their GiB, IOPS and MiB/s, on Linux and
+  Windows, and a Linux size's own memory becomes a C type's, 2 GiB a vCPU. Two stories, #0606 and #0607, join T01, and T02 is three, #0608 to #0610, which starts only on his word.
   **Nobody signs in to AWS again until the proof has passed** (D216 L6, L7): calls at more than 12 hours and more than 28 after the sign-in of 9:07am Eastern, 2026-12-27.
 - **agentspace's own old connection name, `agentspace-project.agentspace`, is switched off** on Terry's word (done by 12:07pm Eastern, 2026-12-25; D199), by ssh
   configuration on the laptop alone, with no code change. Sessions MUST be started on `host-001.agentspace.project.agentspace`. No
