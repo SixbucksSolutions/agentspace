@@ -20,7 +20,7 @@ ready, for up to 30 minutes. The flags go together, except where the table says 
 | **A size**, `--size`: vCPUs, with a little memory | `xs` or `s`: 2 vCPUs, 4 GiB. `m`: 4 vCPUs, 8 GiB. `l`: 8 vCPUs, 16 GiB. `xl`: 16 vCPUs, 32 GiB. `2xl`: 32 vCPUs, 64 GiB. `4xl`: 64 vCPUs, 128 GiB. `agentspace lease create --project <project> --size xl --wait` | `xl`: 16 vCPUs, 64 GiB. `2xl`: 32 vCPUs, 64 GiB. `4xl`: 64 vCPUs, 128 GiB. No smaller one. `agentspace lease create --project <project> --platform windows/amd64 --size 2xl --wait` | `m` on Linux, `xl` on Windows |
 | **More memory**, `--memory`: the least the work needs, in GiB | Up to 8 GiB for each vCPU of the size, so `m` to 32, `l` to 64, `xl` to 128: `agentspace lease create --project <project> --size xl --memory 64 --wait` | The same, `xl` to 128, `2xl` to 256 and `4xl` to 512: `agentspace lease create --project <project> --platform windows/amd64 --size 2xl --memory 128 --wait` | The size's own memory |
 | **A disk**, `--disk`, up to four times. It stays until it is removed | By a name of two words or more, with hyphens, that says what is on it, 32 to 512 GiB. It is at `/data/<name>`: `agentspace lease create --project <project> --disk <project>-git-repo:32 --wait` | By a letter, `D` to `G`, 32 to 16,384 GiB: `agentspace lease create --project <project> --platform windows/amd64 --disk D:200 --wait` | No disk is added, and one that is there stays |
-| **A faster disk**, `iops=` and `mbps=` after its GiB. A small host cannot use one | 3,000 to 80,000 IOPS, at most 500 for each GiB, and 125 to 2,000 MiB/s, at most a quarter of the IOPS: `agentspace lease create --project <project> --size 2xl --disk <project>-build-output:128,iops=32000,mbps=2000 --wait` | The same: `agentspace lease create --project <project> --platform windows/amd64 --size 2xl --disk D:200,iops=32000,mbps=2000 --wait` | 16,000 IOPS and 1,000 MiB/s, which is fast |
+| **A faster disk**, `iops=` and `mbps=` after its GiB. A small host cannot use all of it | 3,000 to 80,000 IOPS, at most 500 for each GiB, and 125 to 2,000 MiB/s, at most a quarter of the IOPS: `agentspace lease create --project <project> --size 2xl --disk <project>-build-output:128,iops=32000,mbps=2000 --wait` | The same: `agentspace lease create --project <project> --platform windows/amd64 --size 2xl --disk D:200,iops=32000,mbps=2000 --wait` | 16,000 IOPS and 1,000 MiB/s, which is fast |
 | **A GPU**, `--gpu`. Not with a plan or `--resident` | None: a GPU is on Windows alone | `l4` or `l40s`, one a host. The memory is the machine's: with `l4` 64, 128 or 256 GiB at `xl`, `2xl` or `4xl`, with `l40s` 128, 256 or 512. `agentspace lease create --project <project> --platform windows/amd64 --gpu l4 --wait` | No GPU, and one that the host has is taken off once no lease holds the host |
 | **A label**, `--label`: what the host is for | A ticket's digits, or one word: `agentspace lease create --project <project> --label 0123 --wait` | The same, with `--platform windows/amd64` | The host's name in the console says nothing of it |
 | **A [plan](lease-api.md#plan)**, `--plan`, in place of a size | A file with the turn's agents, from which the size, the memory and the length come: `agentspace lease create --project <project> --plan plan.json --turn T01 --wait` | The same, `xl` at the least: `agentspace lease create --project <project> --platform windows/amd64 --plan plan.json --turn T01 --wait` | The size is `--size`'s |
@@ -633,8 +633,11 @@ here.
   therefore start small.
 - **Only a new lease asks for a disk; a `renew` does not.** While the project works on the host, its keeper takes a second
   lease beside the first, of the same size and memory and with the disk, and the sessions work on. **The first MUST NOT be
-  released before the second is `ready`**, or the host stops. Both are released when the work is done.
-- **With no figures a disk has 16,000 IOPS and 1,000 MiB/s**, and one that is there and slower is raised to them. The host's own disk is raised too, to at most that, at the
+  released before the second is `ready`**, or the host stops. Both are released when the work is done. The disk grows while
+  programs write to it, and the project's other disks stay, named or not.
+- **With no figures a disk has 16,000 IOPS and 1,000 MiB/s**, and one that is there and slower is raised to them. A machine
+  has a limit of its own, lower on a smaller size: an `m9g.8xlarge`, with 32 vCPUs, takes 1,500 MB/s at most. A lease is
+  not refused for it, and the disk is then as fast as the machine allows. The host's own disk is raised too, to at most that, at the
   host's next full run from v1.16 (D222).
 - **AWS allows four changes to one disk in 24 hours, each only once the one before is completed**, and a new speed can take
   hours to come, which the lease does not wait for. One that needs a change AWS will not make yet stays `pending` and says
@@ -649,8 +652,11 @@ here.
 ### Removing a disk
 
 - **A disk is paid for until it is removed**, whether its host runs or not, so a project SHOULD have one removed once it is
-  not needed. **It asks agentspace's keeper, who does it on Terry's word.** A project's session MUST NOT run the `disk`
-  command itself (D155). The host MUST be running, so the project holds a `ready` lease when it asks.
+  not needed. **It asks agentspace's keeper, who does it on Terry's word**, by a request that names the disk
+  ([What a project asks of agentspace's keeper](#what-a-project-asks-of-agentspaces-keeper); [an
+  example](#asking-agentspaces-keeper-from-codex)). A project's session MUST NOT run the `disk` command itself (D155).
+- **The host MUST be running**, so the project holds a `ready` lease when it asks, and every session, shell and program MUST
+  be out of the disk's folder, since a removal is refused while one is in it.
 - **A removal deletes everything on the disk, for good.** The host first looks for unsaved work in every git
   repository and worktree there, and refuses while it finds a change not committed, an untracked file, a
   stash, or a commit that no remote-tracking branch holds. **It does not see** a file that git ignores, such as
