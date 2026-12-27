@@ -7820,12 +7820,13 @@ pass every result line.** A build older than it fails the results that expect me
 and `mm5` ([operator](../conformance/operator/plants/README.md#the-v116-linux-ladder-plant)), defined there. Older plants
 whose text the story moved are named below.
 
-**Older plants this story moved.** 48 committed patches no longer applied to the story's code, and were made again with
-the same faults ([`check-plants-apply.ps1`](../scripts/check-plants-apply.ps1) finds none stale); `xt2`, which still
-applied, now spares a zone `c9g.16xlarge`, `4xl`'s type. They compile, and were not shown again against their cases. The plants of
-[v1.0-T03-S02's table](#v10-t03-s02s-cases-and-plants) that move `xs`'s type on a Linux platform (`p6`, `p8`, `p10`) and
-`p11` no longer change what a lease gets where `xs` and `s` are one type, and the tags of theirs that could not fail are
-taken off.
+**Older plants this story moved.** 48 committed patches no longer applied to the story's code, and were made again
+with the same faults ([`check-plants-apply.ps1`](../scripts/check-plants-apply.ps1) finds none stale); `xt2`, which
+still applied, now spares a zone `c9g.16xlarge`, `4xl`'s type. All compile. Each of the 32 operator ones was shown to
+fail tests of the crate it changes, and not against its cases again. The plants of [v1.0-T03-S02's
+table](#v10-t03-s02s-cases-and-plants) that move `xs`'s type on a Linux platform (`p6`, `p8`, `p10`) and `p11` no
+longer change what a lease gets where `xs` and `s` are one type, and the tags of theirs that could not fail are taken
+off.
 
 **What was run, and what no case shows:**
 - **On the EC2 host, over `linux/arm64`**, in throwaway copies of the two lanes that are not in the repository: stand-ins
