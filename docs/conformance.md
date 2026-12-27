@@ -7621,6 +7621,65 @@ built from 4d0412ae, the head the story started from, all but AR36 of the 36 res
 `ar45` was applied to a copy of the source, built and run, and **every result it is tagged on failed**. **This does not show** the `.cmd` stand-in, the harness, the held
 file, or any run on Windows.
 
+### E1.16-T01-S07's cases and plants
+
+**RFC 2119 keywords again.** E1.16-T01-S07 (#0607; D217 to D219) has `disk -Add` make a host's disk, or raise the one
+that is there, to the size and speed asked, and gives a Linux host's disk a name in place of a letter. **A build before
+this story fails DK1, DK6, DK14, DK15a, DK15b and DK16** (those six were shown to fail against the operator built
+at 078a6331 for `linux/arm64`); **a build with it MUST pass every result line.** Every ID in these files is made up.
+
+| File | Cases it holds, or what changed | Spec section | Card |
+|---|---|---|---|
+| `conformance/operator/test-disk.ps1`, changed | DK1, DK2, DK3, DK6, DK8 and DK9 changed, and DK12 to DK16 new, below. The stand-in `aws` gives a volume's IOPS and MiB/s and its `agentspace-name` tag, answers `describe-volumes-modifications`, changes all three figures, and gives the instance's `BlockDeviceMappings`; the stand-in `ssh` answers the host's `check` and a disk's name. 21 results (14 before) | [operator.md, disk](operator.md#disk) | #0607 |
+| `conformance/operator/test-unmet-usage-help.ps1`, `test-unmet-platform-flag.ps1`, `test-unmet-host-retire.ps1` and `test-unmet-host-commands-line.ps1`, changed | The top-level help takes `-Iops`, `-Mbps` and `<disk>`: its usage line, which is all that the last holds, and its list of parameters | [operator.md, The top level](operator.md#the-top-level) | #0607 |
+| `conformance/operator/plants/patches/dk3.patch` to `dk5.patch` and `dk8.patch` to `dk10.patch`, changed, and `dk11.patch` and `dk12.patch`, new | The six made again for the source that moved, with the same faults; the two below | [operator.md, disk](operator.md#disk) | #0607 |
+| `box/tests/test_agentspace_disk.py`, changed | The Linux host's program with a disk's name: `NameCommandLine`, `NameSetUp`, `NameRelease`, `NameCheck` and `NameBoot`, new | [operator.md, disk on a Linux host](operator.md#disk-on-a-linux-host) | #0607 |
+| `crates/agentspace-sync/src/disks_tests.rs`, new, and `crates/agentspace-operator/src/disk/tests.rs` and `tests/disk.rs`, changed | The engine over a stand-in EC2, and the command's lines, calls and refusals | [operator.md, disk](operator.md#disk) | #0607 |
+
+`test-disk.ps1`'s cases of this story:
+
+| Case | What it shows |
+|---|---|
+| DK1 | The list gives each disk's IOPS and MiB/s; on Linux the letters come before the names, a name wins over a letter on one volume, the longest label pads all of them, and a figure AWS did not give is left out |
+| DK2 | `-Add` with `-Iops` and `-Mbps` makes the volume with them |
+| DK3 | The `-Add` that finishes one whose host step failed says the disk has what was asked, and changes nothing in AWS |
+| DK6 | Nine more refusals, 16 in all, each with its line and no AWS call: a name on `windows/amd64`, a letter that no disk has and a name that says nothing on Linux, each of gp3's four limits, `-Iops` with `-Grow`, and a `-Confirm` that is not a named disk's |
+| DK8 | `-Add` of a name to a Linux host: the host's `check` over ssh before `create-volume`, the `agentspace-name` tag, the first device that neither a `/dev/sd` nor an `xvd` name has taken, and `set-up --name` |
+| DK9a, DK9b | A release that fails makes neither a detach nor a delete: a letter's, and a name's, which the host is asked for by `--name` |
+| DK12 | `-Add` of more than a disk has makes one `modify-volume` with the larger of each of the three figures, lowering none, says so, and then has the host grow to the new size |
+| DK13 | `-Add` of less than a disk has changes nothing in AWS, says so, and still runs the host's step |
+| DK14 | AWS's refusal of a fifth change in 24 hours gives its own line, with no host's step |
+| DK15a, DK15b | A change that AWS has not finished gives its own line, with no host's step: as `describe-volumes-modifications` shows it, with no `modify-volume`, and as AWS refuses a `-Grow` with it |
+| DK16 | `-Add` of a letter that a Linux host has no disk of is refused after the two reads |
+
+**The plants** (one fault each) of this story are `dk11` and `dk12` in `conformance/operator/plants/patches`; that
+folder's README, "The v1.16 disk plants", gives each one's fault, tag and what fails under it. Each applies and compiles
+for `x86_64-pc-windows-msvc`; neither `test-disk.ps1` result under them has been run, since both sign for the host.
+
+**What `test-disk.ps1` showed, and where.** On `linux/arm64`, in a scratch driver that stands in for the harness's
+functions and runs the file's own two stand-in scripts:
+
+- **Against the operator built at ec1f6bbb**, DK1, DK6, DK7a, DK7b, DK7c, DK11, DK14, DK15a, DK15b and
+  DK16 passed: the ten results that sign for no host. The other eleven were skipped there.
+- **Against a scratch fake of the operator**, written from the story's pins, all 21 passed. Loosened copies of the fake
+  then failed these results and no others: a list in which a letter wins over a name, or with no figures (DK1); a name
+  taken on Windows, a name that says nothing taken, no gp3 limits, `-Iops` taken with `-Grow`, or a `-Confirm` not
+  compared (DK6); a `-Grow` that gives the host the old size (DK4); AWS's refusals printed as they are (DK14, DK15b); a
+  change under way not looked at (DK15a); a new letter allowed on Linux (DK16); a volume made though the disk is there
+  (DK3, DK12, DK13, DK14, DK15a); a change made though nothing is under what is asked (DK2, DK3, DK8, DK13); no line that
+  a disk was left (DK3, DK13); no check of the host, or one after the volume is made (DK8); `/dev/sdf` always, or device
+  names compared whole (DK8); no line for a program older than names (DK8, DK9b); a release by letter for a name (DK9b);
+  a failed release not heeded (DK5b, DK9a, DK9b); no release at all (DK5a, DK5b, DK9a, DK9b, DK10); a raise that lowers,
+  or the old size given to the host after one (DK12).
+- **The judgments of the host's commands** passed the commands that `agentspace-platforms` and `agentspace-windows` give
+  for a name and a letter, and refused a name's with no line for an older program, with a `%`, with a `--discard-work`
+  not asked, with another size or name, and by letter.
+
+**What no case shows here:** DK2 to DK5, DK8 to DK10, DK12 and DK13 against the Rust operator, and any of this file run
+on Windows, plants included; those runs are the turn's Windows runner's. Also not here: a real volume, AWS's real
+answers about a change, the host's program with `--name`, a host's `check` that refuses, a shell that runs a name's
+command, a fifth disk, and a change AWS has taken and still shows the old figures of.
+
 ## The gaps
 
 **A gap is a spec section that no sorted check covers.** The sorted checks leave these.

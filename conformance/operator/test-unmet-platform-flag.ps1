@@ -46,7 +46,7 @@ $ErrorActionPreference = 'Stop'
 $script:PfHelp = @{}
 # top (operator.md lines 2223 to 2267)
 $script:PfHelp['top'] = @'
-Usage: agentspace-operator <command> [-Host <project> | -All] [-Platform <os/arch>] [-GiB <n>] [-Alias <alias>] [-InstanceType <type>] [-Confirm <host name>] [-Unleased] [-Project <project>] [-Remove] [-Set <region>] [-Region <region>] [-Add <letter>] [-Grow <letter>] [-DiscardWork] [-Join] [-Check] [-Quiet] [--help]
+Usage: agentspace-operator <command> [-Host <project> | -All] [-Platform <os/arch>] [-GiB <n>] [-Alias <alias>] [-InstanceType <type>] [-Confirm <host name>] [-Unleased] [-Project <project>] [-Remove] [-Set <region>] [-Region <region>] [-Add <disk>] [-Grow <disk>] [-Iops <n>] [-Mbps <n>] [-DiscardWork] [-Join] [-Check] [-Quiet] [--help]
 
 Manages agentspace's hosts from the laptop: each host's stack, its power, its
 system files and toolchain, the SSH CA they trust, the localswim Bot token
@@ -98,14 +98,14 @@ Parameters:
                    take none
   -All             For status, down and sync: every host, one at a time
   -GiB <n>         For grow: the GiB to add (default 2); for disk -Add: the
-                   new disk's size; for disk -Grow: the GiB to add
+                   disk's size; for disk -Grow: the GiB to add
   -Alias <alias>   For up: the SSH host alias the token push uses
                    (default: the host's own)
   -InstanceType <type>
                    For deploy: the instance type to give the host
   -Confirm <host name>
                    For retire: the host's name, typed out; for disk
-                   -Remove: <host name>:<letter>; for aws-roles:
+                   -Remove: <host name>:<disk>; for aws-roles:
                    agentspace-stacks
   -Unleased        For down: stop the host only if no live lease of the
                    project on its platform exists and no run is making it
@@ -115,11 +115,14 @@ Parameters:
   -Remove          For github-token: remove the project's token; for
                    tailscale-client: remove the client; for aws-roles:
                    remove the profiles, then the roles
-  -Remove <letter> For disk: the disk to remove, with everything on it
+  -Remove <disk>   For disk: the disk to remove, with everything on it
   -Set <region>    For region: the region new hosts are made in
   -Region <region> For network: the region to make the network in
-  -Add <letter>    For disk: the disk to make, D, E, F or G
-  -Grow <letter>   For disk: the disk to grow
+  -Add <disk>      For disk: the disk to make or raise, by its name on Linux
+                   and its letter, D, E, F or G, on Windows
+  -Grow <disk>     For disk: the disk to grow
+  -Iops <n>        For disk -Add: the disk's IOPS
+  -Mbps <n>        For disk -Add: the disk's MiB/s
   -DiscardWork     For disk -Remove on a Linux host: look for no unsaved work
   -Join            For desktop: let the host join Tailscale first
   -Check           For aws-roles: change nothing, and say what differs

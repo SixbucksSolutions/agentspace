@@ -3133,7 +3133,7 @@ operator -h | --help
 **Help** (v1.16's change to it, `aws-roles` and `-Check`, E1.16-T01-S04's text under D215 U1; v1.16's change to it, `<disk>` for `disk`'s `<letter>`, `-Iops` and `-Mbps`, E1.16-T01-S07's text under D217 K2 and D219 N1; v1.15's last change to it, `tailscale-client`, E1.15-T02-S08's text under D208 S11; v1.15's change to it, `disk`, `-Add`, `-Grow` and `-Remove <letter>`, E1.15-T01-S03's text under D206 E2; v1.15's change to it, `desktop` and `-Platform`'s text, E1.15-T01-S09's under D206 V4; v1.11's change to it, `region`, `network`, `-Set` and `-Region`, E1.11-T01-S02's text under D183 R4; v1.10's change to it, `github-token`, `-Project` and `-Remove`, E1.10-T01-S04's text under D181 G4; v0.12-T06's change to it, `retire` and `-Confirm`, E0.12-T06-S01's text, under the architect's rulings, 2026-11-28, for v0.12-T06, pins P1 and P11; architect, 2026-11-21, for v0.08-T01, as every help text v0.08 changes or adds is; v0.07's were for v0.07-T01; v0.09's change to it, and to `deploy`'s and `provision`'s, are architect, 2026-11-23, for v0.09-T01, pin P25; v0.12's change to it, and to the help of `deploy`, `up`, `sync`, `bootstrap`, `provision`, `down`, `status` and `grow`, written in E0.12-T01-S04 for the behaviour the architect ruled, 2026-11-26, for v0.12-T01, pins P9, P39 and P41 (the help's wording settled by the dev lead's review under a delegation, architect, 2026-11-26, for v0.12-T01, pin P53)):
 
 ```
-Usage: agentspace-operator <command> [-Host <project> | -All] [-Platform <os/arch>] [-GiB <n>] [-Alias <alias>] [-InstanceType <type>] [-Confirm <host name>] [-Unleased] [-Project <project>] [-Remove] [-Set <region>] [-Region <region>] [-Add <letter>] [-Grow <letter>] [-DiscardWork] [-Join] [-Check] [-Quiet] [--help]
+Usage: agentspace-operator <command> [-Host <project> | -All] [-Platform <os/arch>] [-GiB <n>] [-Alias <alias>] [-InstanceType <type>] [-Confirm <host name>] [-Unleased] [-Project <project>] [-Remove] [-Set <region>] [-Region <region>] [-Add <disk>] [-Grow <disk>] [-Iops <n>] [-Mbps <n>] [-DiscardWork] [-Join] [-Check] [-Quiet] [--help]
 
 Manages agentspace's hosts from the laptop: each host's stack, its power, its
 system files and toolchain, the SSH CA they trust, the localswim Bot token
@@ -7542,7 +7542,12 @@ an EBS volume of its own, no part of the host's stack, encrypted, `gp3`.
 `disk` is a person's command, or the keeper's for a project that asks: no agentspace program starts
 it.
 
-**None of what v1.16 changed here has run on a real host or against AWS** (2026-12-27).
+**None of what v1.16 changed here has run on a real host, and it has changed nothing in AWS** (2026-12-27). **Its
+three reads were measured by hand that day**, in us-east-2, on agentspace's own `linux/arm64` host: `Iops` and
+`Throughput` are numbers on a `gp3` volume; `BlockDeviceMappings` named `/dev/sda1`, `/dev/sdf` and `/dev/sdg` for the
+boot disk, D and E; a volume that was changed has one entry with its three targets, seen `completed` alone; and one that
+never was has none, with no error. **Not measured:** an entry while AWS is still at a change, how long a volume shows
+its old figures, and what AWS answers to a change that it refuses.
 
 **Help** (E1.15-T01-S03's text, under D206 E2, as E1.15-T02-S09 changed it, under D209 X7 and X13, and E1.16-T01-S07, under D217 K2 and D219 N1):
 
@@ -7723,7 +7728,8 @@ or formatted anew**. It is `agentspace_sync::disks`' one function, which a lease
      `agentspace: AWS is still making its last change of disk <label> of '<host>', which can take hours, so nothing was changed; run the same command again once it has finished.`
      `VolumeModificationRateExceeded` fails with
      `agentspace: AWS allows four changes of a disk in 24 hours, and disk <label> of '<host>' has had them, so nothing was changed; run the same command again later.`
-     Any other fails with the AWS CLI's error.
+     Any other fails with the AWS CLI's error. **`VolumeModificationRateExceeded` is unverified**: AWS's own list
+     of error codes, read 2026-12-27, has `IncorrectModificationState` and not it, and nobody here has met either. If AWS uses another, its own error is shown.
 6. **Attaches it**, when it is not attached to this instance: prints `Attaching disk <label>...`, attaches it, and
    waits until it is `attached`. The device is `xvdf`, `xvdg`, `xvdh` or
    `xvdi` for `D` to `G` on Windows. **On Linux it is the first of `/dev/sdf` to `/dev/sdp` whose last letter

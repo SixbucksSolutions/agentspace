@@ -2,9 +2,10 @@
 # RFC 2119 keywords in these comments; the capitals are load-bearing.
 #
 # Conformance check of the operator's `disk` command and of `retire`'s refusal of a host that still has a disk
-# (docs/operator.md, "disk" and "retire"; D206 E2 to E5; docs/conformance.md, "E1.15-T01-S03's cases"), and of
-# what `disk` does for a Linux host (D209 X3 to X15; "E1.15-T02-S09's cases").
-# Cards #0546 (E1.15-T01-S03) and #0567 (E1.15-T02-S09). The program under test is the one AGENTSPACE_OPERATOR_CMD names; unset, it
+# (docs/operator.md, "disk" and "retire"; D206 E2 to E5; docs/conformance.md, "E1.15-T01-S03's cases"), of what
+# `disk` does for a Linux host (D209 X3 to X15; "E1.15-T02-S09's cases"), and of a disk's name, its speed and
+# the raising of a disk that is there (D217 to D219; "E1.16-T01-S07's cases and plants").
+# Cards #0546 (E1.15-T01-S03), #0567 (E1.15-T02-S09) and #0607 (E1.16-T01-S07). The program under test is the one AGENTSPACE_OPERATOR_CMD names; unset, it
 # takes its default from conformance/defaults.ps1 (docs/conformance.md, "Naming the program under test").
 #
 # What it does: it runs the operator in a throwaway home (the harness's) with a stand-in `aws` that holds the
@@ -19,28 +20,41 @@
 # and starts the Windows stand-ins of ssh and aws through cmd.exe, with `=`, `,` and `[{...}]` in arguments.
 #
 # Cases (the IDs are this file's own, in each result's name):
-#   DK1  The list: one line for each disk in the order of the letters, on stderr, after one read; with none,
-#        `Disks     none`.
-#   DK2  -Add from nothing: the six AWS calls in order, the tags and the volume's kind among them, then one ssh
-#        that runs agentspace-disk.ps1 -SetUp with the volume, the letter and the size.
-#   DK3  -Add whose host step fails exits 1 with operator.md's line, and the same command again makes and
-#        attaches nothing and runs the host's step.
+#   DK1  The list: one line for each disk with its size, kind, IOPS and MiB/s, on stderr, after one read; on
+#        Linux the letters before the names, a name winning over a letter, every label padded to the longest,
+#        and a figure AWS did not give left out; with no disk, `Disks     none`.
+#   DK2  -Add from nothing with -Iops and -Mbps: the six AWS calls in order, the tags, the volume's kind and the
+#        speed asked among them, then one ssh that runs agentspace-disk.ps1 -SetUp with the volume, the letter
+#        and the size.
+#   DK3  -Add whose host step fails exits 1 with operator.md's line, and the same command again makes, changes
+#        and attaches nothing, says the disk has what was asked, and runs the host's step.
 #   DK4  -Grow changes the volume to the total, and runs the host's step with the total.
 #   DK5  -Remove from a running host: the host's release before the detach, the delete last (a); a release that
 #        fails leaves the volume attached, with neither a detach nor a delete (b).
 #   DK6  Refusals with no AWS call: a letter, a -Confirm that is not the disk's name, -Add with no -GiB, no
-#        -Platform, a Linux disk past 512 GiB, -DiscardWork without -Remove, and -DiscardWork for a
-#        windows/amd64 host.
+#        -Platform, a Linux disk past 512 GiB, -DiscardWork without -Remove, -DiscardWork for a windows/amd64
+#        host, a name on windows/amd64, a letter that no disk has and a name that says nothing on Linux, each of
+#        gp3's four limits, -Iops with -Grow, and a -Confirm that is not a named disk's name.
 #   DK7  retire of a host with a disk is refused, naming it, after one AWS call, and the registry is unchanged
 #        (a); so is a retire whose read of the disks fails, with the read's own text (b); and a retire of a
 #        linux/arm64 host with a disk is refused as a Windows host's is (c).
-#   DK8  -Add to a linux/arm64 host from nothing: the reads filter on its platform, the disk is attached at
-#        /dev/sdf, and one ssh runs agentspace-disk set-up with the volume, the letter and the size.
-#   DK9  -Remove from a running linux/arm64 host whose release fails makes neither a detach nor a delete.
+#   DK8  -Add of a name to a linux/arm64 host from nothing: the reads filter on its platform, the host's check
+#        over ssh comes before create-volume, the tags carry the name, the disk is attached at the first device
+#        the instance does not use, and one ssh runs agentspace-disk set-up with --name.
+#   DK9  -Remove from a running linux/arm64 host whose release fails makes neither a detach nor a delete: a
+#        letter's (a), and a name's, released by --name (b).
 #   DK10 -Remove from a running linux/arm64 host whose detach fails after the release ends with the line that
 #        says how to finish it.
 #   DK11 -Remove from a stopped linux/arm64 host is refused after its two reads, and with -DiscardWork
 #        detaches and deletes with no ssh.
+#   DK12 -Add of more than a disk has raises it by one modify-volume, lowering no figure, and then runs the
+#        host's set-up with the new size.
+#   DK13 -Add of less than a disk has changes nothing in AWS, says so, and still runs the host's step.
+#   DK14 AWS's refusal of a fifth change in 24 hours gives its line, with no host's step.
+#   DK15 AWS still making its last change gives its line, with no host's step: as the read of the changes shows
+#        it, with no modify-volume (a), and as AWS refuses a -Grow's change (b).
+#   DK16 -Add of a letter that a linux/arm64 host has no disk of is refused after the two reads, with no change
+#        in AWS and no ssh.
 #
 # Each case's tag is in the form scripts\plant-verdict.ps1 reads, `(no plant: <why>)`, or names its plant
 # (conformance/operator/plants).
@@ -49,19 +63,13 @@
 # SKIPPED line. Its judgments were shown on the EC2 host, on linux/arm64, in a scratch driver that stands in
 # for the harness's functions (a throwaway home, the process runner, the result line, a shell file for each
 # .cmd) and runs this file's own two stand-in scripts as written:
-# 1. Against the Rust operator built from e24ac2fb: DK1, DK6, DK7a and DK7b passed. DK2 to DK5 sign for the host,
-#    which only Windows can do, so they were not run against it.
-# 2. Against a scratch fake of the operator, a small pwsh program that makes the calls docs/operator.md gives:
-#    all nine results passed. Then each of these loosened fakes failed the results named and no others:
-#    one whose -Add makes a volume when the letter has one (DK3), one whose -Grow gives the host the old size
-#    (DK4), one that detaches and deletes after a failed release (DK5b), and one that asks for no release
-#    (DK5a, DK5b).
-# 3. Against the Rust operator built with the plant dk4-read-passes: DK7b failed and the others ran as before.
-# Not shown that way, and why: DK2 to DK5 against the Rust operator, the Windows `.cmd` wrappers and the quoting
-# of an argument through cmd.exe, and the harness's own functions.
-#
-# DK6's new lines, DK7c and DK8 to DK11 are #0567's. DK8 to DK10 sign for the host, so only Windows runs them;
-# docs/conformance.md, "E1.15-T02-S09's cases", says what was shown of the others and how.
+# 1. Against the Rust operator built from ec1f6bbb: DK1, DK6, DK7a to DK7c, DK11, DK14, DK15a, DK15b and DK16
+#    passed. The other eleven results sign for the host, which only Windows can do, so they were skipped.
+# 2. Against a scratch fake of the operator, a small pwsh program written from the story's pins: all 21 results
+#    passed, and loosened copies of the fake failed the results they were loosened for and no others
+#    (docs/conformance.md, "E1.16-T01-S07's cases and plants", names each).
+# Not shown that way, and why: the eleven results above against the Rust operator, the plants' results here,
+# the Windows `.cmd` wrappers and the quoting of an argument through cmd.exe, and the harness's own functions.
 #
 # Run as: pwsh -NoProfile -File conformance/operator/test-disk.ps1
 . (Join-Path $PSScriptRoot 'helpers.ps1')
@@ -79,6 +87,9 @@ $stack = 'agentspace-windows-amd64-host-xpired'
 $instance = 'i' + '-' + '0d1d1d1d1d1d1d1d1'
 $volD = 'vol' + '-' + '0d0d0d0d0d0d0d0d0'
 $volE = 'vol' + '-' + '0e0e0e0e0e0e0e0e0'
+$volF = 'vol' + '-' + '0f0f0f0f0f0f0f0f0'
+$diskName = 'agentspace-git-repo'
+$advice = 'Say what is on the disk, such as agentspace-git-repo, or which ticket it is for, such as 9876-scratch-storage.'
 $zone = 'us-east-2a'
 $alias = "agentspace-host.$hostName"
 $hostLine = 'D: 200.0 GiB, 199.9 GiB free'
@@ -111,11 +122,15 @@ function ConvertTo-VolumeDoc($v) {
   $attachments = @()
   if ($v.instance) { $attachments = @([ordered]@{ VolumeId = $v.id; InstanceId = $v.instance; State = 'attached' }) }
   $tags = @(
-    [ordered]@{ Key = 'Name'; Value = "$($state.host)-$($v.letter)" },
+    [ordered]@{ Key = 'Name'; Value = "$($state.host)-$(if ($v.name) { $v.name } else { $v.letter })" },
     [ordered]@{ Key = 'agentspace-project'; Value = $state.project },
-    [ordered]@{ Key = 'agentspace-platform'; Value = $state.platform },
-    [ordered]@{ Key = 'agentspace-letter'; Value = $v.letter })
-  return [ordered]@{ VolumeId = $v.id; Size = $v.size; State = $(if ($v.instance) { 'in-use' } else { 'available' }); AvailabilityZone = $state.zone; Attachments = $attachments; Tags = $tags }
+    [ordered]@{ Key = 'agentspace-platform'; Value = $state.platform })
+  if ($v.letter) { $tags += [ordered]@{ Key = 'agentspace-letter'; Value = $v.letter } }
+  if ($v.name) { $tags += [ordered]@{ Key = 'agentspace-name'; Value = $v.name } }
+  $doc = [ordered]@{ VolumeId = $v.id; Size = $v.size; VolumeType = 'gp3'; State = $(if ($v.instance) { 'in-use' } else { 'available' }); AvailabilityZone = $state.zone; Attachments = $attachments; Tags = $tags }
+  if ($v.iops) { $doc['Iops'] = $v.iops }
+  if ($v.throughput) { $doc['Throughput'] = $v.throughput }
+  return $doc
 }
 $out = $null
 $code = 0
@@ -127,21 +142,37 @@ if ($argv[1] -ceq 'detach-volume' -and (Test-Path -LiteralPath (Join-Path $dir '
   [Console]::Error.Write('An error occurred (IncorrectState) when calling the DetachVolume operation: planted')
   exit 254
 }
+if ($argv[1] -ceq 'modify-volume' -and (Test-Path -LiteralPath (Join-Path $dir 'modify.fail'))) {
+  $why = [IO.File]::ReadAllText((Join-Path $dir 'modify.fail'))
+  [Console]::Error.Write("An error occurred ($why) when calling the ModifyVolume operation: planted")
+  exit 254
+}
 switch ($argv[1]) {
   'describe-instances' {
-    $out = [ordered]@{ Reservations = @([ordered]@{ Instances = @([ordered]@{ InstanceId = (Get-Option '--instance-ids'); State = [ordered]@{ Name = $state.running }; Placement = [ordered]@{ AvailabilityZone = $state.zone }; InstanceType = 'g6.4xlarge' }) }) }
+    $mappings = @($state.devices | ForEach-Object { [ordered]@{ DeviceName = $_ } })
+    $out = [ordered]@{ Reservations = @([ordered]@{ Instances = @([ordered]@{ InstanceId = (Get-Option '--instance-ids'); State = [ordered]@{ Name = $state.running }; Placement = [ordered]@{ AvailabilityZone = $state.zone }; InstanceType = 'g6.4xlarge'; BlockDeviceMappings = $mappings }) }) }
   }
   'describe-volumes' { $out = [ordered]@{ Volumes = @($state.volumes | ForEach-Object { ConvertTo-VolumeDoc $_ }) } }
   'create-volume' {
-    $m = [regex]::Match((Get-Option '--tag-specifications'), 'Key=agentspace-letter,Value=([D-G])\}')
-    $v = @{ id = $state.newId; letter = $m.Groups[1].Value; size = [int](Get-Option '--size'); instance = '' }
+    $spec = Get-Option '--tag-specifications'
+    $v = @{ id = $state.newId; size = [int](Get-Option '--size'); instance = ''; iops = [int](Get-Option '--iops'); throughput = [int](Get-Option '--throughput')
+      letter = [regex]::Match($spec, 'Key=agentspace-letter,Value=([D-G])\}').Groups[1].Value
+      name = [regex]::Match($spec, 'Key=agentspace-name,Value=([a-z0-9-]+)\}').Groups[1].Value }
     $state.volumes = @($state.volumes) + @($v)
     $out = ConvertTo-VolumeDoc $v
   }
   'attach-volume' { (Get-Volume).instance = Get-Option '--instance-id'; $out = [ordered]@{ State = 'attaching' } }
   'detach-volume' { (Get-Volume).instance = ''; $out = [ordered]@{ State = 'detaching' } }
   'delete-volume' { $id = Get-Option '--volume-id'; $state.volumes = @($state.volumes | Where-Object { $_.id -cne $id }) }
-  'modify-volume' { (Get-Volume).size = [int](Get-Option '--size'); $out = [ordered]@{ VolumeModification = [ordered]@{ ModificationState = 'modifying' } } }
+  'describe-volumes-modifications' { $out = [ordered]@{ VolumesModifications = @($state.mods) } }
+  'modify-volume' {
+    $v = Get-Volume
+    foreach ($pair in @(@('--size', 'size'), @('--iops', 'iops'), @('--throughput', 'throughput'))) {
+      $given = Get-Option $pair[0]
+      if ($given -ne '') { $v[$pair[1]] = [int]$given }
+    }
+    $out = [ordered]@{ VolumeModification = [ordered]@{ VolumeId = $v.id; ModificationState = 'modifying'; TargetSize = $v.size; TargetIops = $v.iops; TargetThroughput = $v.throughput } }
+  }
   default { [Console]::Error.Write("An error occurred (Unexpected) when calling $($argv[1])"); $code = 254 }
 }
 [IO.File]::WriteAllText($stateFile, (ConvertTo-Json -InputObject $state -Depth 8))
@@ -150,7 +181,7 @@ exit $code
 '@
 
 # The stand-in `ssh`: it logs its arguments to `ssh-standin-calls.log` and `ssh` with the step to `order.log`,
-# prints the host's one line and exits 0; while the file `ssh.fail` is beside it, it prints a line on stderr and
+# prints the host's one line, none for a check, and exits 0; while the file `ssh.fail` is beside it, it prints a line on stderr and
 # exits 1 instead. It reads nothing and starts no program.
 $sshStandInScript = @'
 $ErrorActionPreference = 'Stop'
@@ -160,11 +191,14 @@ $argv = [string[]]$args
 $text = [string]$argv[$argv.Count - 1]
 $m = [regex]::Match($text, '-EncodedCommand ([A-Za-z0-9+/=]+)')
 if ($m.Success) { $text = [Text.Encoding]::Unicode.GetString([Convert]::FromBase64String($m.Groups[1].Value)) }
-$step = if ($text -cmatch '-Release|agentspace-disk release ') { 'release' } elseif ($text -cmatch '-SetUp|agentspace-disk set-up ') { 'setup' } else { 'other' }
+$step = if ($text -cmatch '-Release|agentspace-disk release ') { 'release' } elseif ($text -cmatch '-SetUp|agentspace-disk set-up ') { 'setup' } elseif ($text -cmatch 'agentspace-disk check ') { 'check' } else { 'other' }
 [IO.File]::AppendAllText((Join-Path $dir 'order.log'), ("ssh " + $step + "`n"))
 if (Test-Path -LiteralPath (Join-Path $dir 'ssh.fail')) { [Console]::Error.Write("The stand-in's host did not do it.`n"); exit 1 }
-if ($text -cmatch 'agentspace-disk set-up ') { [Console]::Out.Write("/data/d: 196.7 GiB, 186.6 GiB free`n") }
-elseif ($text -cmatch 'agentspace-disk release ') { [Console]::Out.Write("/data/d is let go of.`n") }
+if ($step -ceq 'check') { exit 0 }
+$named = [regex]::Match($text, '--name ([a-z0-9-]+)')
+$place = if ($named.Success) { $named.Groups[1].Value } else { 'd' }
+if ($text -cmatch 'agentspace-disk set-up ') { [Console]::Out.Write("/data/${place}: 196.7 GiB, 186.6 GiB free`n") }
+elseif ($text -cmatch 'agentspace-disk release ') { [Console]::Out.Write("/data/$place is let go of.`n") }
 else { [Console]::Out.Write("D: 200.0 GiB, 199.9 GiB free`n") }
 exit 0
 '@
@@ -210,6 +244,23 @@ function Get-DkRead([string]$Platform = 'windows/amd64') {
 function Get-DkLinuxStep([string]$Arguments) {
   return "if test -x /usr/local/sbin/agentspace-disk; then exec sudo -n /usr/local/sbin/agentspace-disk $Arguments; fi; echo 'agentspace-disk is not on this host; run agentspace-operator sync first' >&2; exit 1"
 }
+function Get-DkChangeRead { return , (Get-DkAws 'describe-volumes-modifications' @('--filters', "Name=volume-id,Values=$volD")) }
+function Get-DkChange([int]$Size, [int]$Iops, [int]$Mbps) {
+  return , (Get-DkAws 'modify-volume' @('--volume-id', $volD, '--size', "$Size", '--iops', "$Iops", '--throughput', "$Mbps"))
+}
+# The problems of the command a Linux host is sent for a disk with a name. Its shell is not pinned byte for byte,
+# as a letter's is: it runs agentspace-disk once with exactly these arguments, says what a host without the
+# program or with one too old for names needs, and holds nothing that a quoted argument of cmd.exe would change.
+function Add-DkNameStepProblems {
+  param($Problems, [string]$Text, [string]$Arguments, [string]$Label)
+  $program = 'sudo -n /usr/local/sbin/agentspace-disk '
+  if ([regex]::Matches($Text, [regex]::Escape($program)).Count -ne 1 -or
+    $Text -cnotmatch ([regex]::Escape($program + $Arguments) + '(?![A-Za-z0-9_-]| +-)')) { $Problems.Add("${Label}: does not run agentspace-disk once with exactly its arguments") }
+  if (-not $Text.Contains('test -x /usr/local/sbin/agentspace-disk') -or
+    -not $Text.Contains('agentspace-disk is not on this host; run agentspace-operator sync first')) { $Problems.Add("${Label}: says nothing for a host with no agentspace-disk") }
+  if (-not $Text.Contains('agentspace-disk on this host is older than disks with names; run agentspace-operator sync first')) { $Problems.Add("${Label}: says nothing for an agentspace-disk that has no --name") }
+  if ($Text -cmatch '[%"\\\r\n]') { $Problems.Add("${Label}: holds a percent, a quote, a backslash or a new line") }
+}
 # The problems of the ssh calls to the linux/arm64 host: -Want holds agentspace-disk's arguments, one a call.
 function Add-DkLinuxSshProblems {
   param($Problems, [object[]]$Calls, [string[]]$Want, [string]$Label)
@@ -220,7 +271,8 @@ function Add-DkLinuxSshProblems {
     if ($a.Count -ne 4 -or $a[0] -cne '-o' -or $a[1] -cne 'ClearAllForwardings=yes' -or $a[2] -cne $linuxAlias) {
       $Problems.Add("${Label}: ssh $($c + 1) is not -o ClearAllForwardings=yes, the host's alias and one remote command"); continue
     }
-    if ($a[3] -cne (Get-DkLinuxStep $Want[$c])) { $Problems.Add("${Label}: ssh $($c + 1) is not the Linux host's step with its arguments") }
+    if ($Want[$c] -cmatch ' --name ') { Add-DkNameStepProblems $Problems $a[3] $Want[$c] "${Label}: ssh $($c + 1)" }
+    elseif ($a[3] -cne (Get-DkLinuxStep $Want[$c])) { $Problems.Add("${Label}: ssh $($c + 1) is not the Linux host's step with its arguments") }
   }
 }
 function Get-DkInstanceCall { return , (Get-DkAws 'describe-instances' @('--instance-ids', $instance)) }
@@ -296,6 +348,7 @@ try {
     $sshFail = Join-Path $standins 'ssh.fail'
     $awsFail = Join-Path $standins 'aws.fail'
     $detachFail = Join-Path $standins 'detach.fail'
+    $modifyFail = Join-Path $standins 'modify.fail'
     $stateFile = Join-Path $standins 'disk-state.json'
     $agentspaceDir = Join-Path $h.UserProfile '.agentspace'
     $hostsFile = Join-Path $agentspaceDir 'hosts.json'
@@ -306,19 +359,21 @@ try {
 
     $linuxHostsText = '{"version":0,"hosts":[{"project":"' + $project + '","stack":"' + $linuxStack + '","state":"ready","instance_id":"' + $instance + '","instance_type":"m9g.xlarge"}]}' + "`n"
 
-    # A volume of the stand-in: attached to the host's instance, or -Free.
-    function New-DkVolume([string]$Id, [string]$Letter, [int]$Size, [switch]$Free) {
-      @{ id = $Id; letter = $Letter; size = $Size; instance = $(if ($Free) { '' } else { $instance }) }
+    # A volume of the stand-in: attached to the host's instance, or -Free. An empty letter or name is no such
+    # tag, and a figure of 0 is one AWS does not give.
+    function New-DkVolume([string]$Id, [string]$Letter, [int]$Size, [switch]$Free, [string]$Name = '', [int]$Iops = 16000, [int]$Mbps = 1000) {
+      @{ id = $Id; letter = $Letter; name = $Name; size = $Size; iops = $Iops; throughput = $Mbps; instance = $(if ($Free) { '' } else { $instance }) }
     }
     function Reset-DkLogs {
-      foreach ($f in @($awsLog, $wrapperLog, $sshLog, $orderLog, $sshFail, $awsFail, $detachFail)) {
+      foreach ($f in @($awsLog, $wrapperLog, $sshLog, $orderLog, $sshFail, $awsFail, $detachFail, $modifyFail)) {
         if (Test-Path -LiteralPath $f) { Remove-Item -LiteralPath (Assert-ConformancePath -ConformanceHome $h -Path $f) -Force }
       }
     }
-    # -Linux makes the home and the stand-in those of the project's linux/arm64 host.
-    function Reset-Dk([object[]]$Volumes = @(), [switch]$Linux, [string]$Running = 'running') {
+    # -Linux makes the home and the stand-in those of the project's linux/arm64 host. -Devices are the device
+    # names the instance already uses, and -Mods what AWS says of the volume's last change.
+    function Reset-Dk([object[]]$Volumes = @(), [switch]$Linux, [string]$Running = 'running', [string[]]$Devices = @('/dev/sda1'), [object[]]$Mods = @()) {
       Reset-DkLogs
-      $state = [ordered]@{ project = $project; host = $(if ($Linux) { $project } else { $hostName }); platform = $(if ($Linux) { 'linux/arm64' } else { 'windows/amd64' }); zone = $zone; running = $Running; newId = $volD; volumes = @($Volumes) }
+      $state = [ordered]@{ project = $project; host = $(if ($Linux) { $project } else { $hostName }); platform = $(if ($Linux) { 'linux/arm64' } else { 'windows/amd64' }); zone = $zone; running = $Running; newId = $volD; volumes = @($Volumes); devices = @($Devices); mods = @($Mods) }
       [IO.File]::WriteAllText((Assert-ConformancePath -ConformanceHome $h -Path $stateFile), (ConvertTo-Json -InputObject $state -Depth 6))
       [IO.File]::WriteAllBytes((Assert-ConformancePath -ConformanceHome $h -Path $hostsFile), $utf8.GetBytes($(if ($Linux) { $linuxHostsText } else { $hostsText })))
     }
@@ -339,22 +394,33 @@ try {
     }
 
     # ---- DK1: the list ----
-    Reset-Dk @((New-DkVolume $volE 'E' 64 -Free), (New-DkVolume $volD 'D' 200))
+    Reset-Dk @((New-DkVolume $volE 'E' 64 -Free -Iops 3000 -Mbps 125), (New-DkVolume $volD 'D' 200))
     $p = [System.Collections.Generic.List[string]]::new()
     $r = Get-DkDisk
-    Add-DkRunProblems $p $r 0 @("D:        200 GiB gp3 ($volD), attached", "E:        64 GiB gp3 ($volE), not attached") 'Two disks'
+    Add-DkRunProblems $p $r 0 @("D:        200 GiB gp3, 16000 IOPS, 1000 MiB/s ($volD), attached", "E:        64 GiB gp3, 3000 IOPS, 125 MiB/s ($volE), not attached") 'Two disks'
     Add-DkStdoutProblems $p $r @() 'Two disks'
     Add-DkCallProblems $p (Get-DkCallList $awsLog) @(, (Get-DkRead)) 'Two disks'
     Reset-Dk @()
     $r = Get-DkDisk
     Add-DkRunProblems $p $r 0 @('Disks     none') 'No disk'
     Add-DkCallProblems $p (Get-DkCallList $awsLog) @(, (Get-DkRead)) 'No disk'
-    Write-DkResult "${sec}: DK1 disk lists each disk in the order of the letters after one read, or says Disks none $noPlant" $p
+    # Two names and a letter. The disk that was renamed keeps its letter's tag beside its name's.
+    $scratch = '9876-scratch-storage'
+    Reset-Dk @((New-DkVolume $volE 'E' 200 -Name $diskName), (New-DkVolume $volF '' 64 -Free -Name $scratch -Iops 0 -Mbps 0), (New-DkVolume $volD 'D' 200)) -Linux
+    $r = Get-DkLinuxDisk
+    $wide = $scratch.Length + 1
+    Add-DkRunProblems $p $r 0 @(
+      ('D:'.PadRight($wide) + "200 GiB gp3, 16000 IOPS, 1000 MiB/s ($volD), attached"),
+      ($scratch.PadRight($wide) + "64 GiB gp3 ($volF), not attached"),
+      ($diskName.PadRight($wide) + "200 GiB gp3, 16000 IOPS, 1000 MiB/s ($volE), attached")) 'Names and a letter'
+    Add-DkCallProblems $p (Get-DkCallList $awsLog) @(, (Get-DkRead 'linux/arm64')) 'Names and a letter'
+    Write-DkResult "${sec}: DK1 disk lists each disk with its size and speed, letters before names, after one read, or says Disks none $noPlant" $p
 
     # ---- DK6: refusals with no AWS call ----
     Reset-Dk @((New-DkVolume $volD 'D' 200))
     $p = [System.Collections.Generic.List[string]]::new()
     $head = @('disk', '-Host', $project, '-Platform', 'windows/amd64')
+    $linuxHead = @('disk', '-Host', $project, '-Platform', 'linux/arm64')
     $refusals = @(
       @{ Label = 'A letter'; Args = $head + @('-Add', 'C', '-GiB', '64'); Line = "agentspace: -Add MUST be a disk's letter, D, E, F or G, not 'C'." },
       @{ Label = 'A -Confirm'; Args = $head + @('-Remove', 'D', '-Confirm', "${hostName}:E"); Line = "agentspace: -Confirm '${hostName}:E' is not the disk's name, '${hostName}:D'; nothing was removed." },
@@ -362,13 +428,22 @@ try {
       @{ Label = 'No platform'; Args = @('disk', '-Host', $project); Line = 'agentspace: disk needs -Platform linux/arm64, linux/amd64 or windows/amd64.' },
       @{ Label = 'A large Linux disk'; Args = @('disk', '-Host', $project, '-Platform', 'linux/arm64', '-Add', 'D', '-GiB', '513'); Line = "agentspace: -GiB MUST be from 32 to 512 for disk -Add, not '513'; the disk's speed needs 32 GiB or more." },
       @{ Label = '-DiscardWork with no -Remove'; Args = @('disk', '-Host', $project, '-Platform', 'linux/arm64', '-DiscardWork'); Line = "agentspace: -DiscardWork applies to disk's -Remove alone." },
-      @{ Label = '-DiscardWork for Windows'; Args = $head + @('-Remove', 'D', '-Confirm', "${hostName}:D", '-DiscardWork'); Line = 'agentspace: -DiscardWork is not for a windows/amd64 host, whose disks are removed with no look for work.' })
+      @{ Label = '-DiscardWork for Windows'; Args = $head + @('-Remove', 'D', '-Confirm', "${hostName}:D", '-DiscardWork'); Line = 'agentspace: -DiscardWork is not for a windows/amd64 host, whose disks are removed with no look for work.' },
+      @{ Label = 'A name for Windows'; Args = $head + @('-Add', $diskName, '-GiB', '64'); Line = "agentspace: -Add MUST be a disk's letter, D, E, F or G, not '$diskName'." },
+      @{ Label = 'A wrong letter on Linux'; Args = $linuxHead + @('-Add', 'C', '-GiB', '64'); Line = "agentspace: -Add MUST be a disk's name, not 'C': it MUST be 3 to 40 lower-case letters, digits and single hyphens, of two words or more. $advice" },
+      @{ Label = 'A name that says nothing'; Args = $linuxHead + @('-Add', 'data-disk', '-GiB', '64'); Line = "agentspace: -Add MUST be a disk's name, not 'data-disk': it says nothing of what is on the disk, as a number, a single letter or a word such as data, disk or new does not. $advice" },
+      @{ Label = 'IOPS out of range'; Args = $head + @('-Add', 'D', '-GiB', '64', '-Iops', '2999'); Line = "agentspace: A disk's IOPS MUST be from 3000 to 80000, not 2999." },
+      @{ Label = 'IOPS past the size'; Args = $head + @('-Add', 'D', '-GiB', '32', '-Iops', '16001'); Line = 'agentspace: A disk of 32 GiB can have at most 16000 IOPS, 500 for each GiB, not 16001.' },
+      @{ Label = 'MiB/s out of range'; Args = $head + @('-Add', 'D', '-GiB', '64', '-Mbps', '124'); Line = "agentspace: A disk's MiB/s MUST be from 125 to 2000, not 124." },
+      @{ Label = 'MiB/s past the IOPS'; Args = $head + @('-Add', 'D', '-GiB', '64', '-Iops', '3000', '-Mbps', '751'); Line = 'agentspace: A disk of 3000 IOPS can have at most 750 MiB/s, 1 for each 4 IOPS, not 751.' },
+      @{ Label = '-Iops with -Grow'; Args = $head + @('-Grow', 'D', '-GiB', '10', '-Iops', '4000'); Line = "agentspace: -Iops applies to disk's -Add alone." },
+      @{ Label = 'A -Confirm of a name'; Args = $linuxHead + @('-Remove', $diskName, '-Confirm', "${project}:agentspace-git"); Line = "agentspace: -Confirm '${project}:agentspace-git' is not the disk's name, '${project}:$diskName'; nothing was removed." })
     foreach ($case in $refusals) {
       $r = Invoke-Dk ([string[]]$case.Args)
       Add-DkRunProblems $p $r 1 @($case.Line) $case.Label
     }
     if ((Get-DkCallCount) -ne 0) { $p.Add("The runs made $(Get-DkCallCount) AWS calls, not 0") }
-    Write-DkResult "${sec}: DK6 disk refuses a letter, another disk's -Confirm, -Add with no -GiB, no platform, a Linux disk past 512 GiB and a misplaced -DiscardWork, each with its line and no AWS call $noPlant" $p
+    Write-DkResult "${sec}: DK6 disk refuses a wrong letter or name, another disk's -Confirm, a missing or wrong size or speed, no platform and a misplaced -DiscardWork or -Iops, each with its line and no AWS call $noPlant" $p
 
     # ---- DK7: retire of a host with a disk ----
     Reset-Dk @((New-DkVolume $volD 'D' 200))
@@ -412,29 +487,71 @@ try {
     Add-DkLinuxSshProblems $p (Get-DkCallList $sshLog) @() 'Remove with -DiscardWork'
     Write-DkResult "${sec}: DK11 disk -Remove from a stopped Linux host is refused after its two reads, and with -DiscardWork detaches and deletes with no ssh $noPlant" $p
 
+    # ---- DK14 and DK15: AWS's refusals of a change ----
+    $fourLine = "agentspace: AWS allows four changes of a disk in 24 hours, and disk D: of '$hostName' has had them, so nothing was changed; run the same command again later."
+    $stillLine = "agentspace: AWS is still making its last change of disk D: of '$hostName', which can take hours, so nothing was changed; run the same command again once it has finished."
+    Reset-Dk @((New-DkVolume $volD 'D' 200))
+    [IO.File]::WriteAllText((Assert-ConformancePath -ConformanceHome $h -Path $modifyFail), 'VolumeModificationRateExceeded')
+    $p = [System.Collections.Generic.List[string]]::new()
+    $r = Get-DkDisk @('-Add', 'D', '-GiB', '300')
+    Add-DkRunProblems $p $r 1 @("Raising disk D: of '$hostName' from 200 GiB, 16000 IOPS and 1000 MiB/s to 300 GiB, 16000 IOPS and 1000 MiB/s...", $fourLine) 'A fifth change'
+    Add-DkCallProblems $p (Get-DkCallList $awsLog) @((Get-DkInstanceCall), (Get-DkRead), (Get-DkChangeRead), (Get-DkChange 300 16000 1000)) 'A fifth change'
+    Add-DkSshProblems $p (Get-DkCallList $sshLog) @() 'A fifth change'
+    Write-DkResult "${sec}: DK14 disk -Add that AWS refuses as a fifth change in 24 hours says so, with no host's step $noPlant" $p
+
+    $making = [ordered]@{ VolumeId = $volD; ModificationState = 'optimizing'; TargetSize = 200; TargetIops = 16000; TargetThroughput = 1000 }
+    Reset-Dk @((New-DkVolume $volD 'D' 200)) -Mods @($making)
+    $p = [System.Collections.Generic.List[string]]::new()
+    $r = Get-DkDisk @('-Add', 'D', '-GiB', '300')
+    Add-DkRunProblems $p $r 1 @($stillLine) 'A change under way'
+    Add-DkCallProblems $p (Get-DkCallList $awsLog) @((Get-DkInstanceCall), (Get-DkRead), (Get-DkChangeRead)) 'A change under way'
+    Add-DkSshProblems $p (Get-DkCallList $sshLog) @() 'A change under way'
+    Write-DkResult "${sec}: DK15a disk -Add while AWS still makes the last change says so, with no change and no host's step $noPlant" $p
+
+    Reset-Dk @((New-DkVolume $volD 'D' 200))
+    [IO.File]::WriteAllText((Assert-ConformancePath -ConformanceHome $h -Path $modifyFail), 'IncorrectModificationState')
+    $p = [System.Collections.Generic.List[string]]::new()
+    $r = Get-DkDisk @('-Grow', 'D', '-GiB', '100')
+    Add-DkRunProblems $p $r 1 @('Growing disk D: from 200 to 300 GiB...', $stillLine) 'A grow refused'
+    Add-DkCallProblems $p (Get-DkCallList $awsLog) @((Get-DkInstanceCall), (Get-DkRead), (Get-DkAws 'modify-volume' @('--volume-id', $volD, '--size', '300'))) 'A grow refused'
+    Add-DkSshProblems $p (Get-DkCallList $sshLog) @() 'A grow refused'
+    Write-DkResult "${sec}: DK15b disk -Grow that AWS refuses as still making the last change says so, with no host's step $noPlant" $p
+
+    # ---- DK16: a new disk of a Linux host has no letter ----
+    Reset-Dk @() -Linux
+    $p = [System.Collections.Generic.List[string]]::new()
+    $r = Get-DkLinuxDisk @('-Add', 'D', '-GiB', '200')
+    Add-DkRunProblems $p $r 1 @("agentspace: Host '$project' has no disk D:, and a new disk of a Linux host MUST have a name, not a letter. $advice") 'Add'
+    Add-DkCallProblems $p (Get-DkCallList $awsLog) @((Get-DkInstanceCall), (Get-DkRead 'linux/arm64')) 'Add'
+    Add-DkLinuxSshProblems $p (Get-DkCallList $sshLog) @() 'Add'
+    Write-DkResult "${sec}: DK16 disk -Add of a letter that a Linux host has no disk of is refused, with no change in AWS and no ssh $noPlant" $p
+
     # ---- The cases that sign for the host ----
     $signedNames = @(
-      "${sec}: DK2 disk -Add from nothing makes, attaches and sets up the disk, in order (no plant: none made for this case)",
+      "${sec}: DK2 disk -Add from nothing makes a disk at the speed asked, attaches it and sets it up, in order $noPlant",
       "${sec}: DK3 disk -Add whose host step failed is finished by the same command, with no second volume (plant dk5-second-volume)",
       "${sec}: DK4 disk -Grow changes the volume to the total and has the host grow its file system to it $noPlant",
       "${sec}: DK5a disk -Remove from a running host has the host release it, then detaches it, then deletes it $noPlant",
       "${sec}: DK5b disk -Remove whose release failed makes neither a detach nor a delete $noPlant",
-      "${sec}: DK8 disk -Add to a Linux host attaches at /dev/sdf and runs agentspace-disk set-up, in order (plant dk8-windows-device)",
-      "${sec}: DK9 disk -Remove whose Linux release failed makes neither a detach nor a delete (plant dk9-release-unheeded)",
-      "${sec}: DK10 disk -Remove that fails after the Linux host let go says how to finish it (plant dk10-finish-without-discard)")
+      "${sec}: DK8 disk -Add of a name asks the Linux host first, attaches at the first free device and sets it up by name (plants dk8-windows-device, dk12-no-host-check)",
+      "${sec}: DK9a disk -Remove whose Linux release failed makes neither a detach nor a delete (plant dk9-release-unheeded)",
+      "${sec}: DK10 disk -Remove that fails after the Linux host let go says how to finish it (plant dk10-finish-without-discard)",
+      "${sec}: DK9b disk -Remove of a name releases it by name, and a failed release makes no detach (plant dk9-release-unheeded)",
+      "${sec}: DK12 disk -Add of more than a disk has raises it, lowering nothing, then has the host grow to the new size (plant dk11-old-size-to-host)",
+      "${sec}: DK13 disk -Add of less than a disk has leaves it, and still runs the host's step $noPlant")
     if (-not $h.CaReady) {
       foreach ($n in $signedNames) { Write-ConformanceResult -Name $n -Status SKIPPED -Reason $h.CaReason }
     } else {
       # ---- DK2: -Add from nothing ----
       Reset-Dk @()
       $p = [System.Collections.Generic.List[string]]::new()
-      $r = Get-DkDisk @('-Add', 'd', '-GiB', '200')
+      $r = Get-DkDisk @('-Add', 'd', '-GiB', '200', '-Iops', '4000', '-Mbps', '250')
       Add-DkRunProblems $p $r 0 @("Making disk D: of 200 GiB for '$hostName'...", 'Attaching disk D:...', 'Setting disk D: up on the host...', "Disk D: is ready on '$hostName'.") 'Add'
       Add-DkStdoutProblems $p $r @($hostLine) 'Add'
       $tags = "ResourceType=volume,Tags=[{Key=Name,Value=$hostName-D},{Key=agentspace-project,Value=$project},{Key=agentspace-platform,Value=windows/amd64},{Key=agentspace-letter,Value=D}]"
       Add-DkCallProblems $p (Get-DkCallList $awsLog) @(
         (Get-DkInstanceCall), (Get-DkRead),
-        (Get-DkAws 'create-volume' @('--availability-zone', $zone, '--volume-type', 'gp3', '--size', '200', '--iops', '16000', '--throughput', '1000', '--encrypted', '--tag-specifications', $tags)),
+        (Get-DkAws 'create-volume' @('--availability-zone', $zone, '--volume-type', 'gp3', '--size', '200', '--iops', '4000', '--throughput', '250', '--encrypted', '--tag-specifications', $tags)),
         (Get-DkRead),
         (Get-DkAws 'attach-volume' @('--volume-id', $volD, '--instance-id', $instance, '--device', 'xvdf')),
         (Get-DkRead)) 'Add'
@@ -449,7 +566,7 @@ try {
       Add-DkRunProblems $p $r 1 @("Making disk D: of 200 GiB for '$hostName'...", 'Attaching disk D:...', 'Setting disk D: up on the host...', "The stand-in's host did not do it.", 'agentspace: The host did not set disk D: up; the volume is made and attached, and running the same command again goes on from there. The line above says why.') 'The first add'
       Reset-DkLogs
       $r = Get-DkDisk @('-Add', 'D', '-GiB', '200')
-      Add-DkRunProblems $p $r 0 @('Setting disk D: up on the host...', "Disk D: is ready on '$hostName'.") 'The second add'
+      Add-DkRunProblems $p $r 0 @("Disk D: of '$hostName' already has 200 GiB, 16000 IOPS and 1000 MiB/s, at least what was asked, so it was left as it is.", 'Setting disk D: up on the host...', "Disk D: is ready on '$hostName'.") 'The second add'
       Add-DkCallProblems $p (Get-DkCallList $awsLog) @((Get-DkInstanceCall), (Get-DkRead)) 'The second add'
       Add-DkSshProblems $p (Get-DkCallList $sshLog) @("setup D 200 $volD") 'The second add'
       Write-DkResult $signedNames[1] $p
@@ -484,23 +601,25 @@ try {
       Add-DkCallProblems $p (Get-DkCallList $awsLog) @((Get-DkRead), (Get-DkInstanceCall)) 'Remove, refused'
       Write-DkResult $signedNames[4] $p
 
-      # ---- DK8: -Add from nothing to a Linux host ----
-      Reset-Dk @() -Linux
+      # ---- DK8: -Add of a name from nothing to a Linux host ----
+      # The instance already uses sdf, under the name Xen gives it, and sdg, so the first free one is sdh.
+      Reset-Dk @() -Linux -Devices @('/dev/sda1', 'xvdf', '/dev/sdg')
       $p = [System.Collections.Generic.List[string]]::new()
-      $r = Get-DkLinuxDisk @('-Add', 'D', '-GiB', '200')
-      Add-DkRunProblems $p $r 0 @("Making disk D: of 200 GiB for '$project'...", 'Attaching disk D:...', 'Setting disk D: up on the host...', "Disk D: is ready on '$project'.") 'Add'
-      Add-DkStdoutProblems $p $r @($linuxHostLine) 'Add'
-      $tags = "ResourceType=volume,Tags=[{Key=Name,Value=$project-D},{Key=agentspace-project,Value=$project},{Key=agentspace-platform,Value=linux/arm64},{Key=agentspace-letter,Value=D}]"
+      $r = Get-DkLinuxDisk @('-Add', $diskName, '-GiB', '200')
+      Add-DkRunProblems $p $r 0 @("Making disk $diskName of 200 GiB for '$project'...", "Attaching disk $diskName...", "Setting disk $diskName up on the host...", "Disk $diskName is ready on '$project'.") 'Add'
+      Add-DkStdoutProblems $p $r @("/data/${diskName}: 196.7 GiB, 186.6 GiB free") 'Add'
+      $tags = "ResourceType=volume,Tags=[{Key=Name,Value=$project-$diskName},{Key=agentspace-project,Value=$project},{Key=agentspace-platform,Value=linux/arm64},{Key=agentspace-name,Value=$diskName}]"
       Add-DkCallProblems $p (Get-DkCallList $awsLog) @(
         (Get-DkInstanceCall), (Get-DkRead 'linux/arm64'),
         (Get-DkAws 'create-volume' @('--availability-zone', $zone, '--volume-type', 'gp3', '--size', '200', '--iops', '16000', '--throughput', '1000', '--encrypted', '--tag-specifications', $tags)),
         (Get-DkRead 'linux/arm64'),
-        (Get-DkAws 'attach-volume' @('--volume-id', $volD, '--instance-id', $instance, '--device', '/dev/sdf')),
+        (Get-DkAws 'attach-volume' @('--volume-id', $volD, '--instance-id', $instance, '--device', '/dev/sdh')),
         (Get-DkRead 'linux/arm64')) 'Add'
-      Add-DkLinuxSshProblems $p (Get-DkCallList $sshLog) @("set-up --volume $volD --letter D --gib 200") 'Add'
+      Add-DkLinuxSshProblems $p (Get-DkCallList $sshLog) @("check --name $diskName", "set-up --volume $volD --name $diskName --gib 200") 'Add'
+      if (((Get-DkOrder) -join ',') -cne 'aws describe-instances,aws describe-volumes,ssh check,aws create-volume,aws describe-volumes,aws attach-volume,aws describe-volumes,ssh setup') { $p.Add('Add: the check did not come between the read of the disks and the making of the volume') }
       Write-DkResult $signedNames[5] $p
 
-      # ---- DK9: a Linux release that fails ----
+      # ---- DK9a: a Linux release that fails ----
       Reset-Dk @((New-DkVolume $volD 'D' 200)) -Linux
       [IO.File]::WriteAllText((Assert-ConformancePath -ConformanceHome $h -Path $sshFail), '1')
       $p = [System.Collections.Generic.List[string]]::new()
@@ -520,6 +639,37 @@ try {
       Add-DkCallProblems $p (Get-DkCallList $awsLog) @((Get-DkRead 'linux/arm64'), (Get-DkInstanceCall), (Get-DkAws 'detach-volume' @('--volume-id', $volD))) 'Remove, detach refused'
       Add-DkLinuxSshProblems $p (Get-DkCallList $sshLog) @("release --volume $volD --letter D") 'Remove, detach refused'
       Write-DkResult $signedNames[7] $p
+
+      # ---- DK9b: the release of a disk with a name ----
+      Reset-Dk @((New-DkVolume $volD '' 200 -Name $diskName)) -Linux
+      [IO.File]::WriteAllText((Assert-ConformancePath -ConformanceHome $h -Path $sshFail), '1')
+      $p = [System.Collections.Generic.List[string]]::new()
+      $r = Get-DkLinuxDisk @('-Remove', $diskName, '-Confirm', "${project}:$diskName")
+      Add-DkRunProblems $p $r 1 @("The stand-in's host did not do it.", "agentspace: The host did not let go of disk $diskName, so it was not removed. The lines above say why.") 'Remove, refused'
+      Add-DkCallProblems $p (Get-DkCallList $awsLog) @((Get-DkRead 'linux/arm64'), (Get-DkInstanceCall)) 'Remove, refused'
+      Add-DkLinuxSshProblems $p (Get-DkCallList $sshLog) @("release --volume $volD --name $diskName") 'Remove, refused'
+      Write-DkResult $signedNames[8] $p
+
+      # ---- DK12: -Add of more than the disk has ----
+      # The MiB/s asked are fewer than the disk's, so they stay: nothing is ever lowered.
+      Reset-Dk @((New-DkVolume $volD 'D' 200 -Iops 3000 -Mbps 750))
+      $p = [System.Collections.Generic.List[string]]::new()
+      $r = Get-DkDisk @('-Add', 'D', '-GiB', '300', '-Iops', '8000', '-Mbps', '500')
+      Add-DkRunProblems $p $r 0 @("Raising disk D: of '$hostName' from 200 GiB, 3000 IOPS and 750 MiB/s to 300 GiB, 8000 IOPS and 750 MiB/s...", 'AWS can take hours to bring disk D: to its new speed; it works meanwhile.', 'Setting disk D: up on the host...', "Disk D: is ready on '$hostName'.") 'Raise'
+      Add-DkStdoutProblems $p $r @($hostLine) 'Raise'
+      Add-DkCallProblems $p (Get-DkCallList $awsLog) @((Get-DkInstanceCall), (Get-DkRead), (Get-DkChangeRead), (Get-DkChange 300 8000 750)) 'Raise'
+      Add-DkSshProblems $p (Get-DkCallList $sshLog) @("setup D 300 $volD") 'Raise'
+      if (((Get-DkOrder) -join ',') -cne 'aws describe-instances,aws describe-volumes,aws describe-volumes-modifications,aws modify-volume,ssh setup') { $p.Add('Raise: the host step did not come after the change') }
+      Write-DkResult $signedNames[9] $p
+
+      # ---- DK13: -Add of less than the disk has ----
+      Reset-Dk @((New-DkVolume $volD 'D' 300))
+      $p = [System.Collections.Generic.List[string]]::new()
+      $r = Get-DkDisk @('-Add', 'D', '-GiB', '200')
+      Add-DkRunProblems $p $r 0 @("Disk D: of '$hostName' already has 300 GiB, 16000 IOPS and 1000 MiB/s, at least what was asked, so it was left as it is.", 'Setting disk D: up on the host...', "Disk D: is ready on '$hostName'.") 'Add'
+      Add-DkCallProblems $p (Get-DkCallList $awsLog) @((Get-DkInstanceCall), (Get-DkRead)) 'Add'
+      Add-DkSshProblems $p (Get-DkCallList $sshLog) @("setup D 300 $volD") 'Add'
+      Write-DkResult $signedNames[10] $p
     }
   }
 } catch {

@@ -1,0 +1,13 @@
+diff --git a/crates/agentspace-sync/src/disks.rs b/crates/agentspace-sync/src/disks.rs
+index 54f652d..9e40a3f 100644
+--- a/crates/agentspace-sync/src/disks.rs
++++ b/crates/agentspace-sync/src/disks.rs
+@@ -792,7 +792,7 @@ impl HostDisks<'_> {
+                 None,
+             );
+         }
+-        Ok(to.gib)
++        Ok(has.gib)
+     }
+ 
+     /// The size of the volume's last change, when that change already gives all that is asked: AWS can
