@@ -146,7 +146,8 @@ a host by hand. The whole life, from nothing to a retired host:
    keeps its disk: the checkout, the sign-ins and every file a session left.
 8. **The next piece of work takes a new lease.** On a Linux host already made, with nothing changed
    since its last full provisioning run, it is `ready` in well under 2 minutes: 25.2 seconds on
-   2026-12-13 (D162). A Windows host's time has not been measured. Steps 3 to 5 are not repeated.
+   2026-12-13 (D162). A stopped Windows GPU host was `ready` in 99 seconds,
+   once, on 2026-12-26. Steps 3 to 5 are not repeated.
 9. **When the project no longer needs the host, it is retired** ([The end of a
    host](#the-end-of-a-host)).
 
@@ -287,8 +288,8 @@ agentspace-operator desktop -Host <project>
 - **A GPU host joins Tailscale by itself once a Tailscale client is stored on the laptop** (from v1.15, #0562;
   D208 S8, S12), by `agentspace-operator tailscale-client`, a person's command, run once for every project: the host's next
   full run on which no lease holds it lets it join, with nobody clicking ([operator.md, Joining Tailscale by a
-  key](operator.md#joining-tailscale-by-a-key)). A host that did not join is `ready` all the same. One host has joined so, with nobody
-  clicking (2026-12-26); it was not one that a GPU lease made from nothing.
+  key](operator.md#joining-tailscale-by-a-key)). A host that did not join is `ready` all the same. One host joined so, with nobody
+  clicking on 2026-12-26 that a GPU lease made from nothing.
 - **To let a host join Tailscale by hand, add `-Join`.** The command installs Tailscale on a host that has none,
   which takes a few minutes, prints a link to open and approve, waits for at most 10 minutes, and then
   opens the desktop over Tailscale. **The desktop is stopped until the host has joined**, so who is
@@ -745,9 +746,9 @@ needs Linux too names `--platform linux/arm64` first, then `--platform windows/a
 keeper, who adds the platform on Terry's word. Without the approval the lease is `unsatisfiable` with
 `no_capacity`.
 
-**Not yet shown on a real host, as of 2026-12-26:** a lease with `--gpu` from `create` to `ready`, an
-`l40s`, a lease at `2xl` or `4xl`, a `--class`, a `lease touch` that reaches a Windows host,
-a tool's own sign-in kept over a stop, and how long a stopped GPU host takes to be `ready`.
+**Not yet shown on a real host, as of 2026-12-26:** a lease at `2xl` or `4xl`, a `--class` other than `r`, and a tool's
+own sign-in kept over a stop. What was shown that day, by leases at `xl`, and how long each took, is in the run record
+([runs/v1.15-t02.md, The live GPU check](runs/v1.15-t02.md#the-live-gpu-check)).
 
 ### Asking for a Windows host
 
@@ -792,10 +793,13 @@ agentspace lease create --project <project> --platform windows/amd64 --size 2xl 
 ### What to expect of a Windows lease
 
 - **The first lease makes the host, and is `pending` while it does.** A host with a GPU is also given its
-  driver, its signed-in desktop and the viewer's server, and restarts once on the way. That may take longer
-  than the 30 minutes `--wait` waits. The lease is then printed `pending`: run
+  driver, its signed-in desktop and the viewer's server, and restarts once on the way. One took 16 minutes 33 seconds on
+  2026-12-26. Should it take longer than the 30 minutes `--wait` waits, the lease is printed `pending`: run
   `agentspace lease get <id> --wait` again. A new Windows host with no GPU took about 12 minutes to be
-  `ready` on 2026-12-25. A GPU host's whole setup has not been timed.
+  `ready` on 2026-12-25.
+- **A lease that changes the host's type, to a GPU, off it or to another one, waits for AWS to change it**: 4 minutes 26 seconds to
+  10 minutes 51 seconds in three changes on 2026-12-26, the longest because AWS had none of the type at the first try.
+- **A stop took about 7 minutes in three of four on 2026-12-26**, and 46 seconds in the other.
 - **A project that wants its GPU MUST name `--gpu` on every lease.** When no lease is `ready` on the host
   and none is waiting for a GPU, a lease without `--gpu` takes the GPU off: the host is changed to one
   with none ([lease-api.md, A host's life follows its
@@ -848,7 +852,8 @@ agentspace lease create --project <project> --platform windows/amd64 --size 2xl 
 
 **A GPU host has `agent` signed in at its console at every boot, and an ssh session has no desktop of its
 own** (D206 P1 to P4). So a program that opens a window or draws with the GPU MUST be started like this,
-from either shell:
+from Git Bash or PowerShell 7 (`pwsh`). **It MUST NOT be started from Windows PowerShell 5.1**, which refuses it and leaves
+`$LASTEXITCODE` as it was, so it can look like a success (#0601):
 
 ```sh
 agentspace-desktop -- <command> [args...]
@@ -889,7 +894,8 @@ agentspace-desktop -- pwsh -NoProfile -File build-and-check.ps1 > build.log 2>&1
 - **When a tool needs a sign-in by hand, such as a launcher's, the project asks Terry**, who opens the desktop
   while the project holds a `ready` lease with `--gpu`. It is kept with `C:` over a stop, as the rest of `agent`'s
   profile is. No launcher's sign-in has been tried.
-- **A host with no GPU has no signed-in desktop.**
+- **A host that never had a GPU has no signed-in desktop.** One whose GPU was taken away by a lease with no `--gpu` keeps
+  it, without the GPU (D206 P5). A project MUST NOT build on that: work that draws asks for `--gpu`.
 - **For a person to see the desktop**, see [Seeing a Windows host's desktop](#seeing-a-windows-hosts-desktop).
 
 ### A Windows host's disks, and what a stop keeps
@@ -897,7 +903,8 @@ agentspace-desktop -- pwsh -NoProfile -File build-and-check.ps1 > build.log 2>&1
 - **`C:` is 100 GiB on a new Windows host** (D206 E1), for Windows and tools. A host made earlier keeps the size it
   had. **About 35.5 GiB of it was used before a project had put anything on it**, as read on 2026-12-26 on a test
   host with a 64 GiB `C:`, the GPU's driver, the viewer's server and Tailscale. With no GPU and a 100 GB
-  `C:`, a host made the same day had 73 of 99 GB free. No host made at 100 GiB has been read with a GPU's software on it.
+  `C:`, a host made the same day had 73 of 99 GB free. With a GPU's software on it too,
+  another had 63 of 99 GB free.
   Growing `C:` is agentspace's keeper's, on Terry's word each time.
 - **A project MAY have up to four disks of its own, `D:` to `G:`**, each from 32 to 16,384 GiB (D206 E1 to
   E5). It asks agentspace's keeper, and **a project's session MUST NOT run the `disk` command** (D155).

@@ -540,6 +540,10 @@ lease API: projects ask for compute and get a way to SSH in, without knowing wha
   **v1.15's programs, v1.14's with them, were installed on the laptop at 8:58pm Eastern, 2026-12-26,** built from fe43b136 (8 files, all hashes equal), on Terry's word ("Keeper has permission to both install and
   restart keeper"). The keeper program was restarted on them at 8:58pm and kept agentspace's holder; a plain lease was `ready` at once, and agentspace's host was synced by 9:01pm. Every other host takes the new files at its next
   full run. **From the first lease with `--gpu`, `--class` or `--label`, no older build MAY be installed** while any record holds one of them (D206 G2). Its cap is 28 hours: **every agentspace host MUST be stopped by 12:00pm Eastern, 2026-12-27** (Terry: "extend all your leases for v1.15 dev to 12 noon EST tomorrow"). Its Windows checks ran on EC2 test hosts from the afternoon on (D211).
+- **v1.15 is in Completed** (Terry, "Reviewed & approved" on the board, 10:52pm Eastern, 2026-12-26): #0536 and its 30 stories, all installed. Its live GPU check was still under way then; what it
+  finds is a card of its own. **Work stopped for the night that evening on his word** ("Shutting down for the night, have the keeper drop all agentspace leases"), read at 11:54pm, with the check's last steps and the move left.
+  **agentspace's own Linux host is replaced after it**, on Terry's word, by one with a 12 GiB boot disk and a data disk (#0581, D212). v1.16 (#0543) is next in order; it MUST NOT be laid
+  out until Terry says so. **The architect who lays it out reads [docs/handoff-v1.16.md](docs/handoff-v1.16.md) first**; it stands alone.
 - **v1.16 is now Actual long-lived AWS logins (#0543), and the releases after it moved down one** (Terry, 2026-12-25: "Let's make _actual_ long lived logins be 1.16 and
   push 1.16+ down"; D205): the parent of #0540, #0541 and #0542, all P0. #0337 is v1.17 and #0338 is v1.18; the bullets above name them as they were numbered then.
   **v1.15 (#0536) stays next**, since another project waits on it. Neither MAY be laid out until Terry says so.
