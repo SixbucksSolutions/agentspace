@@ -327,19 +327,33 @@ fn a_pending_lease_of_size_4xl_makes_the_deploy_pass_c9g_16xlarge() {
     one_pending_lease_case(Kind::Ready, "4xl", "c9g.16xlarge");
 }
 
-/// D217 M2: the memory a lease asks for counts, and its type is one no plain size has.
+/// D217 M2: the memory a lease asks for counts. One `pending` lease of size `m` that asks for `gib` GiB.
+/// **Each figure MUST be a test of its own**, since [`Rig::run`] starts the test again from its first line, so
+/// a test has one rig.
+fn memory_case(gib: u32, ty: &'static str) {
+    let record = leases::pending(IDS[0], PROJECT, "m");
+    let asks = record.replacen(
+        ",\"ttl_seconds\"",
+        &format!(",\"memory_gib\":{gib},\"ttl_seconds\""),
+        1,
+    );
+    assert_ne!(asks, record);
+    one_record_case(Kind::Ready, asks, "m with memory", ty);
+}
+
 #[test]
-fn a_pending_lease_that_asks_for_memory_makes_the_deploy_pass_the_type_that_has_it() {
-    for (gib, ty) in [(8, "c9g.xlarge"), (16, "m9g.xlarge"), (32, "r9g.xlarge")] {
-        let record = leases::pending(IDS[0], PROJECT, "m");
-        let asks = record.replacen(
-            ",\"ttl_seconds\"",
-            &format!(",\"memory_gib\":{gib},\"ttl_seconds\""),
-            1,
-        );
-        assert_ne!(asks, record);
-        one_record_case(Kind::Ready, asks, "m with memory", ty);
-    }
+fn a_pending_m_lease_with_its_sizes_own_8_gib_makes_the_deploy_pass_c9g_xlarge() {
+    memory_case(8, "c9g.xlarge");
+}
+
+#[test]
+fn a_pending_m_lease_with_16_gib_makes_the_deploy_pass_m9g_xlarge() {
+    memory_case(16, "m9g.xlarge");
+}
+
+#[test]
+fn a_pending_m_lease_with_32_gib_makes_the_deploy_pass_r9g_xlarge() {
+    memory_case(32, "r9g.xlarge");
 }
 
 #[test]

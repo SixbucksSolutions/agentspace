@@ -623,6 +623,8 @@ of `C:`, are [the operator's](../../operator/plants/README.md#the-v115-windows-c
 [`test-disk.ps1`](../test-disk.ps1) and [`test-v3-compatible.ps1`](../test-v3-compatible.ps1), and in one result of
 [`test-board-plan.ps1`](../test-board-plan.ps1), tagged `md10` to `md13`.
 
+- **The numbers in the table are E1.16-T01-S06's.** E1.16-T02-S01 (#0608) serves memory and rewrote `test-memory.ps1` from `MM59`
+  on, and added a result to `test-disk.ps1`, so from there a result's tag, and not its number here, says which plants fail it.
 - **`md2` to `md6` and `md18` to `md20` edit `agentspace-values/src/disks.rs`**, which is #0607's file. A plant is applied to
   an extraction alone, never to the files of a branch.
 

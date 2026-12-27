@@ -481,7 +481,7 @@ try {
       foreach ($x in (Get-MdRecordProblems -Lab $lab -Id $madeId -Memory '40')) { $p.Add($x) }
       if ($verb -cne 'list' -and $r.Json -is [hashtable] -and (ConvertTo-CcCanonical $r.Json) -cne (ConvertTo-CcCanonical $made.Json)) { $p.Add("$verb printed another document than create did") }
     }
-    Complete-ConformanceCheck -Name "$id (lease-api.md#agentspace-lease-$($verb)): lease $verb of an unsatisfiable lease made with --memory 40 keeps memory_gib, in what it prints and in the record (plants md12-doc-no-memory$(if ($verb -ceq 'release') { ', md10-no-unsupported-memory' }))" -Problems $p
+    Complete-ConformanceCheck -Name "$id (lease-api.md#agentspace-lease-$($verb)): lease $verb of an unsatisfiable lease made with --memory 40 keeps memory_gib, in what it prints and in the record (plant md12-doc-no-memory)" -Problems $p
   }
 
   # ===== A lease with neither flag, and a ready one whose record holds both members =====
