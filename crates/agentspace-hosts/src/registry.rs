@@ -294,6 +294,23 @@ pub fn set_full_run_keyed(
     })
 }
 
+/// Sets a host's `full_run_at` to `at` and its `fingerprint` together, in one write, and nothing else of any
+/// record (docs/state.md, The host registry, "Who writes it"; D162 Q2 as D217 K6 changes it): the end of a
+/// full provisioning run that did all its own work and left only leases that wait for a disk. Its
+/// `last_success_at` stays as it is, so the next run is due as after a failure, and MAY be a quick start.
+/// Its rules are [`set_full_run_keyed`]'s.
+pub fn set_full_run_alone_keyed(
+    home: &Path,
+    key: &HostKey,
+    at: &str,
+    fingerprint: &Fingerprint,
+) -> Result<(), HostsError> {
+    change_record(home, key, LOCK_WAIT, |h| {
+        h.full_run_at = Some(at.to_string());
+        h.fingerprint = Some(fingerprint.clone());
+    })
+}
+
 /// Removes a host's `full_run_at` and `fingerprint`, and with `and_instance_type` its
 /// `instance_type` too, in one write, and nothing else of any record (docs/state.md, The host
 /// registry, "Who writes it"; D162 Q2): step 4.2 of a provisioning run, which removes all three,
@@ -425,6 +442,7 @@ mod tests {
             "pub fn set_instance_keyed(",
             "pub fn set_last_success_at_keyed(",
             "pub fn set_full_run_keyed(",
+            "pub fn set_full_run_alone_keyed(",
             "pub fn remove_full_run_keyed(",
         ] {
             let body = source

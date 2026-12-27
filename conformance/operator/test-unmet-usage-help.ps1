@@ -299,9 +299,9 @@ Usage: agentspace-operator grow -Host <project> [-Platform <os/arch>] [-GiB <n>]
 
 Grows a host's root volume by -GiB, a whole number of 1 or more (default 2),
 and, if the host is running, its filesystem online; a stopped host grows its
-filesystem at next boot. EBS volumes never shrink, and allow one change
-every 6 hours. It needs -Host; -Platform picks the host's platform (default:
-linux/arm64).
+filesystem at next boot. EBS volumes never shrink, and AWS allows four
+changes of one in 24 hours, each once the one before has completed. It needs
+-Host; -Platform picks the host's platform (default: linux/arm64).
 
 Exit codes: 0 success, 1 failure.
 '@

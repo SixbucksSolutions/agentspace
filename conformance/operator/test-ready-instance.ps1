@@ -106,8 +106,10 @@ function Get-RiyRunPlan {
   $add = { param([string]$Part, [string[]]$Names) foreach ($x in $Names) { $plan.Add([pscustomobject]@{ Part = $Part; Name = $x }) } }
   # The deploy's calls, and the one that names the host in the EC2 console once it has succeeded.
   & $add 'wait' @('aws cloudformation describe-stacks', 'aws cloudformation deploy', 'aws cloudformation describe-stacks', 'aws ec2 create-tags')
-  # Step 5's start and wait, then `sync`'s own.
-  & $add 'wait' ($script:RiyWaited + $script:RiyWaited)
+  # Step 5's start and wait, the read of the boot disk (D222 V3), which no result asks about, then `sync`'s own wait.
+  & $add 'wait' $script:RiyWaited
+  & $add 'boot-disk' @('aws ec2 describe-volumes')
+  & $add 'wait' $script:RiyWaited
   & $add 'install' @('ssh:sync', 'scp', 'scp', 'ssh:sync')
   & $add 'unsure' $script:HpPatchWaitSequence
   & $add 'after' @('ssh:sync', 'scp', 'ssh:sync', 'ssh:push')

@@ -55,6 +55,8 @@ $signInReason = $script:HpSignIn.Substring('agentspace: '.Length)
 $stackNew = @('aws cloudformation describe-stacks', 'aws ssm get-parameter', 'aws cloudformation deploy', 'aws cloudformation describe-stacks', 'aws ec2 create-tags')
 $stackOld = @('aws cloudformation describe-stacks', 'aws cloudformation deploy', 'aws cloudformation describe-stacks', 'aws ec2 create-tags')
 $dsc = 'aws ec2 describe-instances'
+# The read of the boot disk, which a full run makes right after its start (D222 V3). The stand-in's has its speed.
+$dsv = 'aws ec2 describe-volumes'
 # The one read a provisioning run makes after its cloudformation deploy failed with AWS's refusal (D193 X6). The
 # stand-in answers it with nothing unless a case answers it, so no `deploy aws` line is written here; the line is
 # test-unmet-host-provision-size.ps1's.
@@ -174,13 +176,13 @@ Test-FailedStep @{
 Test-FailedStep @{
   N = 'a failed sync (its first copy)'; Seed = 'creating'
   Aws = @{}; Rules = @(@{ kind = 'scp'; nth = 1; code = 1; err = "scp wrote this`n" })
-  Seq = $stackNew + @($dsc, $dsc, $dsc, $dsc, 'ssh:sync', 'scp'); Shape = 'run begun,deploy done,start done,sync failed'
+  Seq = $stackNew + @($dsc, $dsc, $dsv, $dsc, $dsc, 'ssh:sync', 'scp'); Shape = 'run begun,deploy done,start done,sync failed'
   Msg = 'Copy to the instance failed.'; Id = $script:HpHostId; Has = 'scp wrote this'
 }
 Test-FailedStep @{
   N = 'a failed bootstrap (its ssh exits 7)'; Seed = 'none'
   Aws = @{}; Rules = @(@{ kind = 'ssh'; class = 'bootstrap'; code = 7 })
-  Seq = $stackNew + @($dsc, $dsc, $dsc, $dsc) + $syncCalls + @($dsc, $dsc, 'ssh:bootstrap'); Shape = 'run begun,deploy done,start done,sync done,bootstrap failed'
+  Seq = $stackNew + @($dsc, $dsc, $dsv, $dsc, $dsc) + $syncCalls + @($dsc, $dsc, 'ssh:bootstrap'); Shape = 'run begun,deploy done,start done,sync done,bootstrap failed'
   Msg = 'The toolchain bootstrap failed on the instance.'; Id = $script:HpHostId
 }
 Test-FailedStep @{
@@ -214,7 +216,7 @@ Test-FailedStep @{
 Test-FailedStep @{
   N = 'a failed bootstrap, for a ready host'; Seed = 'ready'
   Aws = @{}; Rules = @(@{ kind = 'ssh'; class = 'bootstrap'; code = 255 })
-  Seq = $stackOld + @($dsc, $dsc, $dsc, $dsc) + $syncCalls + @($dsc, $dsc, 'ssh:bootstrap'); Shape = 'run begun,deploy done,start done,sync done,bootstrap failed'
+  Seq = $stackOld + @($dsc, $dsc, $dsv, $dsc, $dsc) + $syncCalls + @($dsc, $dsc, 'ssh:bootstrap'); Shape = 'run begun,deploy done,start done,sync done,bootstrap failed'
   Msg = 'The toolchain bootstrap failed on the instance.'; Id = $script:HpHostId
 }
 

@@ -723,8 +723,8 @@ try {
       "${sec}: DK17 disk -Rename of a letter marks the volume, has the Linux host rename it, then tags it, in order (plant dk14-no-mark)",
       "${sec}: DK18 disk -Rename that the host refuses leaves the volume's names as they were (plant dk13-rename-unheeded)",
       "${sec}: DK20 disk -Rename whose tags AWS refused after the host's step is finished by the same command $noPlant",
-      "${sec}: DK22 disk -Add of the new name after such a run takes the same volume, makes no other, finishes the tags and only then raises it (plant dk15-second-volume-for-a-mark)",
-      "${sec}: DK25 disk -Add of the new name that the host refuses to set up changes no size and no tag (plant dk16-marked-unheeded)")
+      "${sec}: DK22 disk -Add of the new name after such a run takes the same volume, makes no other, finishes the tags and only then raises it (plants dk12-no-host-check, dk15-second-volume-for-a-mark)",
+      "${sec}: DK25 disk -Add of the new name that the host refuses to set up changes no size and no tag (plants dk12-no-host-check, dk16-marked-unheeded)")
     if (-not $h.CaReady) {
       foreach ($n in $signedNames) { Write-ConformanceResult -Name $n -Status SKIPPED -Reason $h.CaReason }
     } else {

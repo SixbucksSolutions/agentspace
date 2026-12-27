@@ -89,7 +89,7 @@ Invoke-HostFile -FileName 'test-unmet-grow-zero.ps1' -Body {
   # ============ The boundary ============
   Test-HostCase "${g}: grow -GiB 1 is not refused: it asks EC2 for the volume's size plus 1 (21 for a 20 GiB volume), and a stopped host grows its filesystem at next boot" @('grow', '-Host', 'swimcoach', '-GiB', '1') @{
     Exit = 0
-    Stderr = (Join-Lines @("Growing $(Get-VolumeOf $idBox) from 20 to 21 GiB (EBS allows one change per volume every 6 hours)...", 'The filesystem grows on its own at next boot.'))
+    Stderr = (Join-Lines @("Growing $(Get-VolumeOf $idBox) from 20 to 21 GiB (AWS allows four changes of a volume in 24 hours, each once the one before has completed)...", 'The filesystem grows on its own at next boot.'))
     Calls = @((Get-CallDescribe $idBox), (Get-CallVolumes $idBox), (Get-CallModify $idBox 21)) } -Setup { Set-TwoHosts }
 
   # ============ The refusal's place in the order of checks ============

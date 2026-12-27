@@ -1,8 +1,8 @@
-# The plants of E1.15-T01-S07, E1.0-T04-S01, E1.08-T01-S01, E1.08-T02-S01, E1.08-T02-S02, E1.08-T02-S04, E1.10-T01-S04, E1.11-T01-S03, E1.13-T01-S03, E1.13-T01-S05, E1.13-T01-S08, E1.14-T01-S08, E1.14-T02-S01, E1.15-T01-S02, E1.15-T01-S03, E1.15-T02-S04, E1.15-T02-S05, E1.15-T02-S06, E1.15-T02-S07, E1.15-T02-S08, E1.15-T02-S14, E1.15-T02-S15, E1.15-T02-S17, E1.15-T02-S18, E1.16-T01-S01, E1.16-T01-S04, E1.16-T01-S07 and E1.16-T01-S02
+# The plants of E1.15-T01-S07, E1.0-T04-S01, E1.08-T01-S01, E1.08-T02-S01, E1.08-T02-S02, E1.08-T02-S04, E1.10-T01-S04, E1.11-T01-S03, E1.13-T01-S03, E1.13-T01-S05, E1.13-T01-S08, E1.14-T01-S08, E1.14-T02-S01, E1.15-T01-S02, E1.15-T01-S03, E1.15-T02-S04, E1.15-T02-S05, E1.15-T02-S06, E1.15-T02-S07, E1.15-T02-S08, E1.15-T02-S14, E1.15-T02-S15, E1.15-T02-S17, E1.15-T02-S18, E1.16-T01-S01, E1.16-T01-S04, E1.16-T01-S07, E1.16-T01-S02 and E1.16-T02-S02
 
 RFC 2119 keywords; the capitals are load-bearing.
 
-**Twenty-seven stories' plants are here.** E1.15-T01-S07's, `gs1` to `gs20`, have their own section,
+**Twenty-eight stories' plants are here.** E1.15-T01-S07's, `gs1` to `gs20`, have their own section,
 [The v1.15 GPU setup plants](#the-v115-gpu-setup-plants). E1.08-T01-S01's, `sl1` to `sl11`, have their own section,
 [The v1.08 start gate plants](#the-v108-start-gate-plants), and so have E1.08-T02-S01's, `st1` to
 `st16`, [The v1.08 start log plants](#the-v108-start-log-plants), E1.08-T02-S04's, `ul1` to
@@ -29,8 +29,9 @@ and E1.15-T02-S18's, `rt1` to `rt7` and `rt9`, [The v1.15 Windows minimum and cl
 and E1.16-T01-S01's, `rs1` to `rs14`, [The v1.16 stacks role plants](#the-v116-stacks-role-plants),
 and E1.16-T01-S04's, `ar1` to `ar45`, [The v1.16 aws-roles plants](#the-v116-aws-roles-plants),
 and E1.16-T01-S07's and E1.16-T02-S04's, `dk11` to `dk16`, [The v1.16 disk plants](#the-v116-disk-plants),
-and E1.16-T01-S02's, `sr1` to `sr20`, [The v1.16 refused stack plants](#the-v116-refused-stack-plants).
-Everything else on this page is E1.0-T04-S01's, and its rules for a tag, a patch and a run bind all twenty-eight.
+and E1.16-T01-S02's, `sr1` to `sr20`, [The v1.16 refused stack plants](#the-v116-refused-stack-plants),
+and E1.16-T02-S02's, `ld1` to `ld4`, [The v1.16 lease disk plants](#the-v116-lease-disk-plants).
+Everything else on this page is E1.0-T04-S01's, and its rules for a tag, a patch and a run bind all twenty-nine.
 
 These are the plants of #0306 (E1.0-T04-S01; D128, "the box ends") that #0308 (E1.0-T05-S01) kept: R1,
 R1b, R3, R6 and R7 for the rules that make swimcoach an ordinary project, and S1 to S9 for
@@ -1315,7 +1316,7 @@ and plants", lists the cases.
 | Plant | Tag | The fault | Tagged results | Tests that fail under it on `linux/arm64` |
 |---|---|---|---|---|
 | dk11 | `dk11-old-size-to-host` | A disk that was raised has its host told the size it had before | DK12 | `a_disk_with_less_than_is_asked_is_raised_by_one_change_that_lowers_nothing` and 4 more |
-| dk12 | `dk12-no-host-check` | A disk with a name is made or raised without asking the host whether it can take it | DK8 | `a_host_that_cannot_take_a_named_disk_gets_none_made_raised_or_attached` and 11 more |
+| dk12 | `dk12-no-host-check` | A disk with a name is made or raised without asking the host whether it can take it | DK8, DK22 and DK25 | `a_host_that_cannot_take_a_named_disk_gets_none_made_raised_or_attached` and 11 more |
 | dk13 | `dk13-rename-unheeded` | `-Rename` changes the tags though the host did not rename the disk | DK18 | `a_rename_the_host_refuses_leaves_the_name_and_goes_on_by_the_same_command` and 1 more |
 | dk14 | `dk14-no-mark` | `-Rename` does not mark the volume first | DK17 | `a_rename_marks_the_volume_has_the_host_do_it_and_then_changes_the_tags` and 4 more |
 | dk15 | `dk15-second-volume-for-a-mark` | `-Add` makes a volume of a name that another is marked for | DK22 | `a_disk_marked_for_the_name_asked_is_the_one_that_was_asked_for` and 8 more |
@@ -1325,6 +1326,25 @@ and plants", lists the cases.
 `crates/agentspace-operator/src/disk.rs` and the others of `crates/agentspace-sync/src/disks.rs`. Each was applied, built
 and run on `linux/arm64` on 2026-12-27, where the tests in its row failed; none has been run on Windows.
 In `test-disk.ps1`, `dk14` fails DK18, DK20, DK22 and DK23 too, and `dk15` fails DK25 too.
+
+## The v1.16 lease disk plants
+
+**RFC 2119 keywords again.** E1.16-T02-S02 (#0609; D217 K3 to K6, D222) has a lease placed only with its disks and a
+boot disk raised. Its plants of the operator are `patches/ld1.patch` to `ld4.patch`, one edit to one file under
+`crates/` each; `ld5` and `ld6` are [the lease CLI folder's](../../lease-cli/plants/README.md). A tagged result MUST
+fail under its plant. [conformance.md](../../../docs/conformance.md), "E1.16-T02-S02's cases and plants", lists the
+cases.
+
+| Plant | Tag | File, under `crates/` | The fault | Tagged results |
+|---|---|---|---|---|
+| ld1 | `ld1-placed-on-failed-step` | `agentspace-sync/src/disks.rs` | A host step that exits 1 counts as done | `PL`, `AW5`, `REC1`, `REC2` and `NP` of [`test-lease-disks.ps1`](../test-lease-disks.ps1) |
+| ld2 | `ld2-disk-holds-back-plain` | `agentspace-driver-ec2/src/pending.rs` | No lease is placed while any lease waits for a disk | `PL`, `AW3` and `NP` of the same |
+| ld3 | `ld3-boot-refusal-fails-run` | `agentspace-sync/src/boot_disk.rs` | A boot disk not given its speed ends the run | `BD6` to `BD9` of [`test-boot-disk.ps1`](../test-boot-disk.ps1) |
+| ld4 | `ld4-one-change-each-lease` | `agentspace-sync/src/lease_disks.rs` | Each lease of a disk asks AWS for its own figures | `SH1` and `SH2` of `test-lease-disks.ps1` |
+
+The story's code also made `gp31`, `gs9`, `gs10`, `gs11`, `gs15`, `gs18`, `gs19`, `nc20`, `nc26`, `rc11`, `rc13`,
+`ri13`, `sn8`, `sn12`, `sr11` and `sr13` stale. Each was made again with the same fault and builds on `linux/arm64`;
+their tagged results were not run again, but for those of the lease CLI.
 
 ## The v1.16 refused stack plants
 

@@ -377,7 +377,7 @@ fn grow_changes_the_volume_of_the_host_on_the_platform_it_is_given() {
         assert_eq!(
             lines[0],
             format!(
-                "Growing {VOL} from 8 to 12 GiB (EBS allows one change per volume every 6 hours)..."
+                "Growing {VOL} from 8 to 12 GiB (AWS allows four changes of a volume in 24 hours, each once the one before has completed)..."
             ),
             "{shown}"
         );

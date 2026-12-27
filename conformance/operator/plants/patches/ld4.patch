@@ -1,0 +1,22 @@
+diff --git a/crates/agentspace-sync/src/lease_disks.rs b/crates/agentspace-sync/src/lease_disks.rs
+index 7de3af5f..4ab4e45a 100644
+--- a/crates/agentspace-sync/src/lease_disks.rs
++++ b/crates/agentspace-sync/src/lease_disks.rs
+@@ -267,7 +267,7 @@ impl Progress {
+                 }
+             }
+         }
+-        let Some(most) = asks.iter().map(|(_, f)| *f).reduce(Figures::most) else {
++        let Some(most) = asks.iter().map(|(_, f)| *f).reduce(|first, _| first) else {
+             return ended;
+         };
+         let mut tries = vec![(most, self.try_one(disks, instance, told, name, most))];
+@@ -277,7 +277,7 @@ impl Progress {
+             let tried = tries.iter().find(|(of, _)| *of == figures);
+             let end = match tried {
+                 Some((_, end)) => *end,
+-                None if refused => {
++                None if refused || shared.is_ok() => {
+                     let end = self.try_one(disks, instance, told, name, figures);
+                     tries.push((figures, end));
+                     end

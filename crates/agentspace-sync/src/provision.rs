@@ -5,17 +5,23 @@
 //!
 //! - **The steps MUST run in operator.md's order**: the record found (and the project list read
 //!   only for a project with no record), the log opened, the run lock taken without waiting, the
-//!   start recorded, then deploy, start and wait, `sync`, `bootstrap`, the GPU's setup on a host that
+//!   start recorded, then deploy, start and wait, the boot disk's speed ([`crate::boot_disk`]; D222 V3),
+//!   `sync`, `bootstrap`, the GPU's setup on a host that
 //!   has one ([`crate::gpu`]; D206 N3), `resync` (a second `sync`, quiet, D132), the record made
-//!   `ready`, `place_pending`, and the sign-in line. The first failure among steps 4 to 7 ends the
-//!   run; a failed `resync` is logged and ends nothing.
+//!   `ready`, `place_pending` with the disks its leases ask for, and the sign-in line. The first failure
+//!   among steps 4 to 7 ends the run; a failed `resync` or boot disk is logged and ends nothing.
+//! - **A lease that asks for a disk MUST be placed only once this run has seen each of its disks ready, and
+//!   MUST NOT keep any other lease waiting** ([`place_with_disks`]; [`crate::lease_disks`]; D217 K3): the
+//!   leases with no disk are placed first. A disk that fails leaves its lease `pending` and the host
+//!   `ready`, and the run exits 0.
 //! - **A run MUST NOT take a `ready` record out of `ready`** (D48; P3): on such a record step 3
 //!   writes `last_attempt_at` alone, removing `last_success_at`, a failure writes nothing, and step
 //!   8 writes only an `instance_id` that differs. `creating` and `failed` are for a host that was
 //!   never `ready`.
 //! - **Step 3's write MUST remove the record's `last_success_at`** (D77; pin P24), and **the run
 //!   MUST write `last_success_at` only at step 9's end, only when it succeeded**: `place_pending`
-//!   returned without error and failed or left no lease (pin P22). It is the time the run ended,
+//!   returned without error and failed or left no lease (pin P22), and no disk of a lease failed. It is
+//!   the time the run ended,
 //!   written under `hosts.lock` alone; a write that fails is logged `success failed` and changes
 //!   nothing else (pin P23).
 //! - **The deploy step MUST find its type in step 4's order** (D68, D71; pin P26): the lease state
@@ -41,7 +47,8 @@
 //!   every cause, D197 W1): `refused` for a step that ended on a command AWS refused, `no-capacity`
 //!   for a deploy or a start AWS has no host free for (D206 W7), `stack-refused` for a refused deploy
 //!   (D215 R1), and otherwise the step's own word. A
-//!   run whose pending leases could not all be placed leaves `place` and still exits 0. **A run that
+//!   run whose pending leases could not all be placed leaves `place` and still exits 0, or `disks`, with
+//!   each disk that failed, when nothing but those kept a lease waiting. **A run that
 //!   finds its lock held MUST leave none**, and a failed `resync`, `quick failed` and `success failed`,
 //!   which end nothing, leave none.
 //! - **The note MUST stay until a run ends with no failure, which removes it as its last act before
@@ -53,14 +60,16 @@
 //! - **A run MUST NOT read its stdin**, and nothing it writes to its stdout or stderr can fail it.
 //! - **From v1.06 a run computes its fingerprint once, after its lock and before step 4, and on a
 //!   record that was `ready` and holds one MAY make a quick start** (D162; `quick.rs`): start and
-//!   wait, record `ready`, place, with no deploy and no ssh, keeping `full_run_at` and the
-//!   fingerprint as read. A quick start that fails is logged `quick failed` and the same run goes on
-//!   in full from step 4, but for one AWS has no host free for, which ends the run (D206 W7). **A run
+//!   wait, record `ready`, place, with no deploy, and no ssh but what a lease's disks need, keeping
+//!   `full_run_at` and the fingerprint as read. A quick start that fails is logged `quick failed` and
+//!   the same run goes on in full from step 4, but for one AWS has no host free for, which ends the run (D206 W7). **A run
 //!   on a record that was `ready` whose fingerprint cannot be made MUST log `quick skipped` with
 //!   why**, whether or not one is recorded (D162 R3). **A full run
 //!   removes both in step 4.2's write, and writes both at its end only when it succeeded and its
-//!   resync logged `resync done`**, in the write of `last_success_at`.
+//!   resync logged `resync done`**, in the write of `last_success_at`; or, when all that is left of it is
+//!   leases that wait for a disk, by themselves (D217 K6), so that the next try is a quick start.
 
+use std::collections::HashSet;
 use std::ffi::OsString;
 use std::fs::{File, OpenOptions};
 use std::io::Write;
@@ -69,7 +78,7 @@ use std::time::Duration;
 
 use agentspace_ca::CaEnv;
 use agentspace_driver_ec2::{PendingPlaced, Unplaced};
-use agentspace_hosts::{Fingerprint, Host, HostKey, HostState, RunLock, SetupCause};
+use agentspace_hosts::{DiskFault, Fingerprint, Host, HostKey, HostState, RunLock, SetupCause};
 use agentspace_operator_api::{
     Aws, CallerLine, Context, Failure, Mode, ROLE_NOT_TAKEN, Remote, Say,
 };
@@ -79,6 +88,7 @@ use crate::deploy::{self, Attempt, FailedDeploy, full_home, read_hosts};
 use crate::deploy_events::FailedOperation;
 use crate::fingerprint::NoFingerprint;
 use crate::gpu;
+use crate::lease_disks;
 use crate::patch_wait::PatchOutcome;
 use crate::quick::{Choice, Inputs};
 use crate::zone::Creation;
@@ -652,16 +662,128 @@ pub(crate) fn driver_context(
     })
 }
 
-/// The driver's keyed step, `place_pending_keyed`, for the host `key` (pin P7). `Err`
-/// is a failure of the whole call; one lease's failure is in the result's `failed`.
-fn place_pending(
-    driver_ctx: &agentspace_driver_api::Context,
+/// One of the driver's two keyed placing steps, for a host and the leases whose disks are ready. `Err` is a
+/// failure of the whole call; one lease's failure is in the result's `unplaced`.
+type Place = fn(
+    &agentspace_driver_api::Context,
+    &HostKey,
+    &HashSet<String>,
+) -> Result<PendingPlaced, agentspace_driver_api::Failure>;
+
+/// What a placing step came to, once every lease it could place is placed ([`place_with_disks`]).
+struct Placement {
+    /// The last call's result, which says how each lease that is still `pending` stands.
+    placed: Result<PendingPlaced, Failure>,
+    /// Each disk that failed.
+    faults: Vec<DiskFault>,
+    /// Whether a lease that asks for more disks than the host can have could not be answered.
+    not_refused: bool,
+}
+
+impl Placement {
+    /// Whether nothing but a lease's disk kept a lease from being placed or answered.
+    fn is_done_but_for_disks(&self) -> bool {
+        succeeded(&self.placed) && !self.not_refused
+    }
+
+    /// Whether the run succeeded, as far as its placing goes (pin P22).
+    fn succeeded(&self) -> bool {
+        self.is_done_but_for_disks() && self.faults.is_empty()
+    }
+
+    /// The cause of the run's note (D197 W1; D217 K6): `place` when a placement failed for any reason but a
+    /// disk, `disks` when a disk did, and none otherwise.
+    fn cause(self) -> Option<SetupCause> {
+        if placement_failed(&self.placed) || self.not_refused {
+            Some(SetupCause::Place)
+        } else if self.faults.is_empty() {
+            None
+        } else {
+            Some(SetupCause::Disks(self.faults))
+        }
+    }
+}
+
+/// Places the leases that `place` places on the host `on`, and makes the disks they ask for (D217 K3): a
+/// call with no lease's disks ready, then, for as long as a lease this run has not tried waits for a disk,
+/// the making of those ([`lease_disks::Progress::make`]), with a call after each disk. **With no lease that waits for
+/// one it is the one call.** Neither the lease state lock nor `hosts.lock` is held as a disk is made.
+///
+/// Each call's result is logged and names the host ([`log_placed`], [`name_placed`]), and a call that fails
+/// ends it. Then each lease that still waits on a disk gets one line, `place failed lease=<id> reason=Its
+/// disk <name> is not ready on the host.`
+fn place_with_disks(
+    ctx: &Context,
+    env: Env<'_>,
+    on: &lease_disks::On<'_>,
+    log: &Log,
+    place: Place,
+) -> Placement {
+    let place_now = |ready: &HashSet<String>| {
+        let placed = driver_context(ctx, env).and_then(|d| {
+            place(&d, on.key, ready).map_err(|f| Failure {
+                message: format!("agentspace: {}", f.message),
+                caller: agentspace_operator_api::CallerFailure::Same,
+            })
+        });
+        match &placed {
+            Ok(placed) => log_placed(log, placed),
+            Err(f) => log.failed("place", f),
+        }
+        // Before the success, which is the last thing a run writes: no program sees it (pin P24).
+        name_placed(ctx, env, on.key, on.say, on.aws, log, &placed);
+        placed
+    };
+    let told = lease_disks::Told {
+        note: &|outcome, name, reason| {
+            let field = format!("disk={}", log_field(name));
+            log.line_with("disk", outcome, Some(&field), reason);
+        },
+        refuse: &|lease_id, message| refuse_disks_for(ctx, env, on.key, log, lease_id, message),
+        // What it comes to is in the last call's result.
+        place: &|ready| place_now(ready).ok().map(|placed| placed.waiting),
+    };
+    let mut disks = lease_disks::Progress::default();
+    let placed = loop {
+        let placed = place_now(disks.ready());
+        match &placed {
+            Ok(done) if disks.is_due(&done.waiting) => disks.make(on, &told, &done.waiting),
+            _ => break placed,
+        }
+    };
+    // A lease released meanwhile waits for nothing; when the last call failed, that is not known.
+    let still_waits = |id: &str| {
+        let waiting = placed.as_ref().map(|p| &p.waiting);
+        waiting.map_or(true, |w| w.iter().any(|l| l.lease_id == id))
+    };
+    for (id, names) in disks.unready().iter().filter(|(id, _)| still_waits(id)) {
+        let field = format!("lease={}", log_field(id));
+        let reason = lease_disks::not_ready(names);
+        log.line_with("place", "failed", Some(&field), Some(&reason));
+    }
+    Placement {
+        placed,
+        faults: disks.faults().to_vec(),
+        not_refused: disks.not_refused(),
+    }
+}
+
+/// The refusal of a lease whose disks are more than its host can have (D219 N3): the EC2 driver's
+/// `refuse_disks_keyed`, logged as step 9 logs its own. Whether the lease is answered, or is not `pending`
+/// any more.
+fn refuse_disks_for(
+    ctx: &Context,
+    env: Env<'_>,
     key: &HostKey,
-) -> Result<PendingPlaced, Failure> {
-    agentspace_driver_ec2::place_pending_keyed(driver_ctx, key).map_err(|f| Failure {
-        message: format!("agentspace: {}", f.message),
-        caller: agentspace_operator_api::CallerFailure::Same,
-    })
+    log: &Log,
+    lease_id: &str,
+    message: &str,
+) -> bool {
+    let answered = refuse_with(ctx, env, log, |d| {
+        agentspace_driver_ec2::refuse_disks_keyed(d, key, lease_id, message)
+            .map(|answer| answer.into_iter().collect())
+    });
+    answered.is_some_and(|a| !a.iter().any(|u| matches!(u, Unplaced::Failed(_))))
 }
 
 /// Step 9's lines for a call that returned: `place done placed=<n>`, then, in the order the call
@@ -729,8 +851,8 @@ fn refuse_gpu_for(
     });
 }
 
-/// Makes one of the driver's refusals and writes its lines, for [`refuse_unoffered_for`] and
-/// [`refuse_gpu_for`].
+/// Makes one of the driver's refusals and writes its lines, for [`refuse_unoffered_for`] and the others
+/// beside it. The leases it answered or could not, or `None` when the call as a whole failed.
 fn refuse_with(
     ctx: &Context,
     env: Env<'_>,
@@ -738,7 +860,7 @@ fn refuse_with(
     refuse: impl FnOnce(
         &agentspace_driver_api::Context,
     ) -> Result<Vec<Unplaced>, agentspace_driver_api::Failure>,
-) {
+) -> Option<Vec<Unplaced>> {
     let refused = driver_context(ctx, env).and_then(|d| {
         refuse(&d).map_err(|f| Failure {
             message: format!("agentspace: {}", f.message),
@@ -746,8 +868,14 @@ fn refuse_with(
         })
     });
     match refused {
-        Ok(unplaced) => log_unplaced(log, &unplaced),
-        Err(f) => log.failed("place", &f),
+        Ok(unplaced) => {
+            log_unplaced(log, &unplaced);
+            Some(unplaced)
+        }
+        Err(f) => {
+            log.failed("place", &f);
+            None
+        }
     }
 }
 
@@ -761,27 +889,12 @@ fn refuse_gpu_held_for(ctx: &Context, env: Env<'_>, key: &HostKey, log: &Log) {
 }
 
 /// The placing of the plain leases that wait on a host another lease holds, whose GPU setup failed (D206
-/// N3): the EC2 driver's `place_plain_keyed`, logged as step 9 logs its own. **`place_pending` MUST NOT
-/// be called here**: it judges by type, and so would place a GPU lease on a GPU that does not work.
-fn place_plain_for(
-    ctx: &Context,
-    env: Env<'_>,
-    key: &HostKey,
-    say: &dyn Say,
-    aws: &dyn Aws,
-    log: &Log,
-) {
-    let placed = driver_context(ctx, env).and_then(|d| {
-        agentspace_driver_ec2::place_plain_keyed(&d, key).map_err(|f| Failure {
-            message: format!("agentspace: {}", f.message),
-            caller: agentspace_operator_api::CallerFailure::Same,
-        })
-    });
-    match &placed {
-        Ok(placed) => log_placed(log, placed),
-        Err(f) => log.failed("place", f),
-    }
-    name_placed(ctx, env, key, say, aws, log, &placed);
+/// N3): the EC2 driver's `place_plain_keyed`, logged as step 9 logs its own, and with the disks they ask for
+/// made as there ([`place_with_disks`]). **`place_pending` MUST NOT
+/// be called here**: it judges by type, and so would place a GPU lease on a GPU that does not work. What
+/// comes of it changes nothing of the run, which its GPU's setup has failed.
+fn place_plain_for(ctx: &Context, env: Env<'_>, on: &lease_disks::On<'_>, log: &Log) {
+    place_with_disks(ctx, env, on, log, agentspace_driver_ec2::place_plain_keyed);
 }
 
 /// Names the host in the EC2 console when the placing step made a lease `ready` (D210 Y4). A failure is
@@ -1112,7 +1225,6 @@ fn deploy_failed(
 
 /// [`place_and_record_for`] for `project`'s `linux/arm64` host.
 #[cfg(test)]
-#[allow(clippy::too_many_arguments)]
 fn place_and_record(
     ctx: &Context,
     env: Env<'_>,
@@ -1121,77 +1233,69 @@ fn place_and_record(
     say: &dyn Say,
     aws: &dyn Aws,
     log: &Log,
-    full: Option<&Fingerprint>,
 ) {
-    place_and_record_for(
-        ctx,
-        env,
-        home,
-        &HostKey::linux_arm64(project),
-        say,
-        aws,
-        log,
-        full,
-    );
+    let key = HostKey::linux_arm64(project);
+    lease_disks::tests::with_no_host(&key, say, aws, |on| {
+        place_and_record_for(ctx, env, home, on, log, None);
+    });
 }
 
-/// Step 9 and its end, called by the run with `provision.lock` held: places the host `key`'s
-/// project's pending leases on its platform and logs the result; a failure of the call as a whole
+/// Step 9 and its end, called by the run with `provision.lock` held: places the pending leases of
+/// `on`'s host, its project's on its platform, with the disks they ask for ([`place_with_disks`]); a
+/// failure of the call as a whole
 /// leaves the host ready and the leases pending, warns, and the run still exits 0. Then, when the
 /// run succeeded, it records the success (D77; pins P22, P23 and P24), and otherwise writes
 /// nothing. `full` is the fingerprint of a full run whose resync logged `resync done`, which the
-/// success records with it (D162 Q2), and `None` for a quick start or any other run. Whether the
-/// placement failed ([`placement_failed`]), for the run's note.
-#[allow(clippy::too_many_arguments)]
+/// success records with it (D162 Q2), and `None` for a quick start or any other run. **With `full`, a run
+/// that did everything but a lease's disk records it without a success** (D217 K6), so that the next try is
+/// a quick start. The cause of the run's note ([`Placement::cause`]).
 fn place_and_record_for(
     ctx: &Context,
     env: Env<'_>,
     home: &Path,
-    key: &HostKey,
-    say: &dyn Say,
-    aws: &dyn Aws,
+    on: &lease_disks::On<'_>,
     log: &Log,
     full: Option<&Fingerprint>,
-) -> bool {
-    let placed = driver_context(ctx, env).and_then(|d| place_pending(&d, key));
-    match &placed {
-        Ok(placed) => log_placed(log, placed),
-        Err(f) => {
-            log.failed("place", f);
-            say.warning(&format!(
-                "agentspace: The pending leases of '{}' could not be placed: {}; the next run places them.",
-                shown_host(key),
-                log_reason(&f.message).trim_end_matches('.')
-            ));
-        }
+) -> Option<SetupCause> {
+    let key = on.key;
+    let placement = place_with_disks(
+        ctx,
+        env,
+        on,
+        log,
+        agentspace_driver_ec2::place_pending_with_disks_keyed,
+    );
+    if let Err(f) = &placement.placed {
+        on.say.warning(&format!(
+            "agentspace: The pending leases of '{}' could not be placed: {}; the next run places them.",
+            shown_host(key),
+            log_reason(&f.message).trim_end_matches('.')
+        ));
     }
-    // Before the success, which is the last thing a run writes: no program sees it (pin P24).
-    name_placed(ctx, env, key, say, aws, log, &placed);
-    if succeeded(&placed) {
+    if placement.succeeded() {
         record_success_for(home, key, log, full);
+    } else if let Some(print) = full.filter(|_| placement.is_done_but_for_disks()) {
+        record_full_run_alone(home, key, log, print);
     }
-    placement_failed(&placed)
+    placement.cause()
 }
 
 /// Step 9 of a full run and its end (D162 Q2): [`place_and_record_for`], whose success records
 /// `full_run_at` and the fingerprint computed at the run's start, `now_print`, with
 /// `last_success_at` in one write, only when there is one and the run's resync logged `resync
-/// done` (`resynced`). Otherwise a success records `last_success_at` alone. Whether the placement
-/// failed, as [`place_and_record_for`] answers it.
-#[allow(clippy::too_many_arguments)]
+/// done` (`resynced`). Otherwise a success records `last_success_at` alone. The cause of the run's note,
+/// as [`place_and_record_for`] answers it.
 fn finish_full_run(
     ctx: &Context,
     env: Env<'_>,
     home: &Path,
-    key: &HostKey,
-    say: &dyn Say,
-    aws: &dyn Aws,
+    on: &lease_disks::On<'_>,
     log: &Log,
     now_print: &Result<Fingerprint, NoFingerprint>,
     resynced: bool,
-) -> bool {
+) -> Option<SetupCause> {
     let full = now_print.as_ref().ok().filter(|_| resynced);
-    place_and_record_for(ctx, env, home, key, say, aws, log, full)
+    place_and_record_for(ctx, env, home, on, log, full)
 }
 
 /// Whether step 9 failed, by its result, for the run's note (D197 W1): the call as a whole, or the
@@ -1205,7 +1309,8 @@ fn placement_failed(placed: &Result<PendingPlaced, Failure>) -> bool {
 
 /// Whether the run succeeded, by step 9's result (D77's change note, pin P22): the call returned
 /// without error and no lease was failed or left. A lease the call placed or answered
-/// `unsatisfiable` (`place refused`) is not a failure.
+/// `unsatisfiable` (`place refused`) is not a failure, and one that waits for a disk is not named here: its
+/// disk's failure is [`Placement`]'s.
 fn succeeded(placed: &Result<PendingPlaced, Failure>) -> bool {
     placed.as_ref().is_ok_and(|p| {
         p.unplaced
@@ -1233,6 +1338,16 @@ fn record_success_for(home: &Path, key: &HostKey, log: &Log, full: Option<&Finge
         None => crate::registry::set_last_success_at_keyed(home, key, &ended),
     };
     if let Err(f) = written {
+        log.failed("success", &f);
+    }
+}
+
+/// The end of a full run that did everything but a lease's disk (D217 K6): `full_run_at` and `fingerprint`
+/// set to now and `print`, and `last_success_at` left as it is, which since the run's start is none. A write
+/// that fails is logged as [`record_success_for`] logs one.
+fn record_full_run_alone(home: &Path, key: &HostKey, log: &Log, print: &Fingerprint) {
+    let ended = agentspace_state::format_time(agentspace_state::now());
+    if let Err(f) = crate::registry::set_full_run_alone_keyed(home, key, &ended, print) {
         log.failed("success", &f);
     }
 }
@@ -1378,8 +1493,15 @@ pub(crate) fn run_keyed(
     // one AWS has no host free for (D206 W7); any other that fails is logged and the run goes on in
     // full from step 4, under the same lock (D162 Q6).
     let now_print = crate::fingerprint::compute(ctx, ca_env, platform, seams);
+    // What a lease's disks are reached with, in a quick start and in a full run.
+    let tools = lease_disks::Tools {
+        remote,
+        clock: seams.clock,
+        seam: platform,
+        sign: &|| lease_disks::prepare(ctx, ca_env, key, platform, seams),
+    };
     if quick_start(
-        ctx, env, &home, key, was_ready, &now_print, say, aws, seams, platform, &log,
+        ctx, env, &home, key, was_ready, &now_print, say, aws, seams, &tools, &log,
     )? {
         return Ok(());
     }
@@ -1419,6 +1541,12 @@ pub(crate) fn run_keyed(
     agentspace_run::note_ready_instance(&instance_id);
     log.line("start", "done", None);
 
+    // The boot disk's speed (D222 V3), before the steps that write to it. It fails nothing.
+    let note = |outcome: &str, field: Option<&str>, reason: Option<&str>| {
+        log.line_with("boot-disk", outcome, field, reason);
+    };
+    crate::boot_disk::give_speed(aws, &region, key, &instance_id, say, &note);
+
     // Step 6: sync, its patch wait and its forced push included. A wait that ended on `failed` is
     // recorded in the step's line, since a detached run's warning reaches no one (pin P27).
     let outcome = crate::syncing::sync_key(ctx, ca_env, key, say, aws, remote, seams)
@@ -1437,6 +1565,7 @@ pub(crate) fn run_keyed(
         say,
         seams,
         platform,
+        disks: &tools,
     };
     set_gpu_up(ctx, env, &home, key, &instance_id, &reach, &log)
         .map_err(|f| fail(SetupCause::Gpu, f))?;
@@ -1489,7 +1618,15 @@ pub(crate) fn run_keyed(
     );
 
     // Step 9, and the run's success when it succeeded, with its fingerprint (D162 Q2).
-    let unplaced = finish_full_run(ctx, env, &home, key, say, aws, &log, &now_print, resynced);
+    let on = lease_disks::On {
+        tools: &tools,
+        aws,
+        say,
+        key,
+        id: &instance_id,
+        region: &region,
+    };
+    let cause = finish_full_run(ctx, env, &home, &on, &log, &now_print, resynced);
 
     // Step 10: the sign-in line, only for a host that was not ready. From v0.08 a host runs only
     // while its project holds a live lease (D56), so the sign-ins are made under one (pin P20). A
@@ -1497,7 +1634,7 @@ pub(crate) fn run_keyed(
     if !was_ready {
         say.progress(sign_in_line(&key.platform), None);
     }
-    settle_note(&home, key, unplaced, &log);
+    settle_note(&home, key, cause, &log);
     log.line("run", "done", None);
     Ok(())
 }
@@ -1517,6 +1654,8 @@ struct GpuReach<'a> {
     say: &'a dyn Say,
     seams: &'a Seams<'a>,
     platform: &'a dyn agentspace_operator_api::HostPlatform,
+    /// What the disks of the plain leases are made with, on a host whose GPU cannot be set up.
+    disks: &'a lease_disks::Tools<'a>,
 }
 
 impl GpuReach<'_> {
@@ -1570,7 +1709,15 @@ fn set_gpu_up(
     if let Err(stop) = set {
         if matches!(stop, gpu::Stop::Held(_)) {
             refuse_gpu_held_for(ctx, env, key, log);
-            place_plain_for(ctx, env, key, reach.say, reach.aws, log);
+            let on = lease_disks::On {
+                tools: reach.disks,
+                aws: reach.aws,
+                say: reach.say,
+                key,
+                id,
+                region: &region,
+            };
+            place_plain_for(ctx, env, &on, log);
         }
         return Err(stop.failure());
     }
@@ -1654,8 +1801,8 @@ fn check_gpu_driver(
 /// The quick start (D162 Q4 to Q6), between step 3 and step 4 of the run on the host `key`: the
 /// choice, read under the lease state lock, and its `quick` line. **`Ok(true)` when the quick start
 /// ended the run**, its steps logged `quick begun`, `start done`, `record done`, step 9's lines and
-/// `run done`, with no deploy, no ssh, no sign-in line, and the fingerprint and its time kept as
-/// read. `Ok(false)` when the run goes on in full: no choice to make, `quick skipped` with its
+/// `run done`, with no deploy, no ssh but what a lease's disks need, no sign-in line, and the fingerprint
+/// and its time kept as read. `Ok(false)` when the run goes on in full: no choice to make, `quick skipped` with its
 /// reason, or `quick failed` with the start-and-wait's message, or, from v1.15 and after `start done`,
 /// with the GPU driver's check's ([`check_gpu_driver`]). **A start AWS has no host free for is `Err`, and
 /// ends the run** `no-capacity`, since a full run would only ask AWS for the same start again (D206 W7).
@@ -1680,7 +1827,7 @@ fn quick_start(
     say: &dyn Say,
     aws: &dyn Aws,
     seams: &Seams,
-    platform: &dyn agentspace_operator_api::HostPlatform,
+    tools: &lease_disks::Tools<'_>,
     log: &Log,
 ) -> Result<bool, Failure> {
     // No choice to make, and no lock taken for one, on a record that was not `ready`: such a run
@@ -1717,11 +1864,12 @@ fn quick_start(
         }
         _ => return Ok(false),
     };
-    start_quickly(ctx, env, home, key, &record, say, aws, seams, platform, log)
+    start_quickly(ctx, env, home, key, &record, say, aws, seams, tools, log)
 }
 
 /// The quick start once its choice is made, from its `quick begun` line, on the host `key` whose
-/// `record` the choice was made from; it answers as [`quick_start`] does.
+/// `record` the choice was made from; it answers as [`quick_start`] does. `tools` is what a lease's disks
+/// are reached with, and holds the host's platform.
 #[allow(clippy::too_many_arguments)]
 fn start_quickly(
     ctx: &Context,
@@ -1732,9 +1880,10 @@ fn start_quickly(
     say: &dyn Say,
     aws: &dyn Aws,
     seams: &Seams,
-    platform: &dyn agentspace_operator_api::HostPlatform,
+    tools: &lease_disks::Tools<'_>,
     log: &Log,
 ) -> Result<bool, Failure> {
+    let platform = tools.seam;
     log.line("quick", "begun", None);
     // Start and wait with no push, as `sync`'s start step does, through the record's instance ID
     // cache (D153 F1's ready: running, with its boot patch run finished).
@@ -1782,6 +1931,7 @@ fn start_quickly(
         say,
         seams,
         platform,
+        disks: tools,
     };
     if let Err(f) = check_gpu_driver(record, key, &instance_id, &reach) {
         agentspace_run::forget_ready_instance();
@@ -1797,8 +1947,16 @@ fn start_quickly(
         &format!("Recorded the host of '{}' as ready.", shown_host(key)),
         None,
     );
-    let unplaced = place_and_record_for(ctx, env, home, key, say, aws, log, None);
-    settle_note(home, key, unplaced, log);
+    let on = lease_disks::On {
+        tools,
+        aws,
+        say,
+        key,
+        id: &instance_id,
+        region: record.region(),
+    };
+    let cause = place_and_record_for(ctx, env, home, &on, log, None);
+    settle_note(home, key, cause, log);
     log.line("run", "done", None);
     Ok(true)
 }
@@ -1814,14 +1972,12 @@ pub(crate) fn start_quickly_of(
     say: &dyn Say,
     aws: &dyn Aws,
     seams: &Seams,
+    tools: &lease_disks::Tools<'_>,
+    env: Env<'_>,
 ) -> Result<bool, Failure> {
     let home = full_home(ctx);
     let log = open_log(&agentspace_hosts::host_log_path_keyed(&home, key))?;
-    let platform = crate::seam_for(&key.platform)?;
-    let env = |_: &str| None;
-    start_quickly(
-        ctx, &env, &home, key, record, say, aws, seams, platform, &log,
-    )
+    start_quickly(ctx, env, &home, key, record, say, aws, seams, tools, &log)
 }
 
 /// [`set_gpu_up`] for the host `key`, with a log of its own opened as a run opens it.
@@ -1833,6 +1989,7 @@ pub(crate) fn set_gpu_up_of(
     say: &dyn Say,
     aws: &dyn Aws,
     seams: &Seams,
+    disks: &lease_disks::Tools<'_>,
 ) -> Result<(), Failure> {
     let home = full_home(ctx);
     let log = open_log(&agentspace_hosts::host_log_path_keyed(&home, key))?;
@@ -1840,7 +1997,8 @@ pub(crate) fn set_gpu_up_of(
         aws,
         say,
         seams,
-        platform: crate::seam_for(&key.platform)?,
+        platform: disks.seam,
+        disks,
     };
     let env = |_: &str| None;
     set_gpu_up(ctx, &env, &home, key, id, &reach, &log)
@@ -1848,6 +2006,7 @@ pub(crate) fn set_gpu_up_of(
 
 /// [`set_tailscale_up`] for the host `key`, with `tools` and a log of its own opened as a run opens it.
 #[cfg(test)]
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn set_tailscale_up_of(
     ctx: &Context,
     key: &HostKey,
@@ -1855,6 +2014,7 @@ pub(crate) fn set_tailscale_up_of(
     say: &dyn Say,
     aws: &dyn Aws,
     seams: &Seams,
+    disks: &lease_disks::Tools<'_>,
     tools: &crate::tailscale::Tools<'_>,
 ) -> Result<(), Failure> {
     let home = full_home(ctx);
@@ -1863,10 +2023,28 @@ pub(crate) fn set_tailscale_up_of(
         aws,
         say,
         seams,
-        platform: crate::seam_for(&key.platform)?,
+        platform: disks.seam,
+        disks,
     };
     let env = |_: &str| None;
     set_tailscale_up(ctx, &env, &home, key, id, &reach, tools, &log)
+}
+
+/// [`finish_full_run`] and the note after it, as [`run_keyed`] puts them together, with a log of its own
+/// opened as a run opens it.
+#[cfg(test)]
+pub(crate) fn finish_full_run_of(
+    ctx: &Context,
+    on: &lease_disks::On<'_>,
+    print: &Fingerprint,
+    resynced: bool,
+    env: Env<'_>,
+) -> Result<(), Failure> {
+    let home = full_home(ctx);
+    let log = open_log(&agentspace_hosts::host_log_path_keyed(&home, on.key))?;
+    let cause = finish_full_run(ctx, env, &home, on, &log, &Ok(print.clone()), resynced);
+    settle_note(&home, on.key, cause, &log);
+    Ok(())
 }
 
 /// The cause of a run that `failure` ended at `step` (D195 R4, D197 W1): `refused` when it is a patch
@@ -1917,11 +2095,11 @@ fn drop_note_as_new(home: &Path, key: &HostKey, started: i64, log: &Log) {
 }
 
 /// The note as a run that reached its end leaves it, the last thing before its `run done` line
-/// (D197 W1, W2): `place` when a pending lease could not be placed (`unplaced`), and none, whatever
-/// run left it, when nothing failed.
-fn settle_note(home: &Path, key: &HostKey, unplaced: bool, log: &Log) {
-    if unplaced {
-        leave_note(home, key, SetupCause::Place, log);
+/// (D197 W1, W2): `cause` when a pending lease could not be placed, and none, whatever run left it, when
+/// nothing failed.
+fn settle_note(home: &Path, key: &HostKey, cause: Option<SetupCause>, log: &Log) {
+    if let Some(cause) = cause {
+        leave_note(home, key, cause, log);
     } else if let Err(e) = agentspace_hosts::remove_run_note(home, key) {
         log_note_failed(log, &e);
     }
@@ -2337,6 +2515,7 @@ mod tests {
                     },
                 ],
                 stable_alias: None,
+                waiting: Vec::new(),
             },
         );
         log_placed(&log, &PendingPlaced::default());
@@ -2375,6 +2554,7 @@ mod tests {
                 stable_alias: Some(
                     "something at its place is not a file, so a person has to move it".to_string(),
                 ),
+                waiting: Vec::new(),
             },
         );
         drop(log);
@@ -2465,8 +2645,8 @@ mod tests {
         let (_dir, home, key, log) = noting("provision-note-stuck");
         std::fs::create_dir(agentspace_hosts::host_run_refused_path_keyed(&home, &key)).unwrap();
         leave_note(&home, &key, SetupCause::Sync, &log);
-        settle_note(&home, &key, true, &log);
-        settle_note(&home, &key, false, &log);
+        settle_note(&home, &key, Some(SetupCause::Place), &log);
+        settle_note(&home, &key, None, &log);
         // Before the log is open there is none to say it in.
         leave_early_note(&home, &key, SetupCause::Log);
         drop(log);
@@ -2540,6 +2720,7 @@ mod tests {
                 placed: 1,
                 unplaced,
                 stable_alias: Some("It could not be written".to_string()),
+                waiting: Vec::new(),
             });
             assert_eq!(placement_failed(&placed), want, "{count} not placed");
         }
@@ -2590,20 +2771,13 @@ mod tests {
                 let log = open_log(&agentspace_hosts::host_log_path_keyed(&home, &key)).unwrap();
                 agentspace_hosts::write_run_note(&home, &key, SetupCause::Sync, 1_795_075_954)
                     .unwrap();
-                let unplaced = finish_full_run(
-                    &ctx,
-                    &no_env,
-                    &home,
-                    &key,
-                    &Warnings::default(),
-                    &NoCall,
-                    &log,
-                    &Ok(full_print()),
-                    resynced,
-                );
+                let say = Warnings::default();
+                let cause = lease_disks::tests::with_no_host(&key, &say, &NoCall, |on| {
+                    finish_full_run(&ctx, &no_env, &home, on, &log, &Ok(full_print()), resynced)
+                });
                 // Still the run before's while anything of this run is left to do.
                 assert_eq!(note_cause(&home, &key), Some(SetupCause::Sync), "{name}");
-                settle_note(&home, &key, unplaced, &log);
+                settle_note(&home, &key, cause, &log);
                 let want = fails.then_some(SetupCause::Place);
                 assert_eq!(note_cause(&home, &key), want, "{name}, resync {resynced}");
                 assert!(!log_text(&home, &key).contains(" note "), "{name}");
@@ -2619,6 +2793,7 @@ mod tests {
             placed: 1,
             unplaced: Vec::new(),
             stable_alias: Some("it could not be written".to_string()),
+            waiting: Vec::new(),
         })));
     }
 
@@ -2668,6 +2843,7 @@ mod tests {
                 placed: 1,
                 unplaced,
                 stable_alias: None,
+                waiting: Vec::new(),
             })
         };
         assert!(succeeded(&Ok(PendingPlaced::default())));
@@ -3313,7 +3489,7 @@ mod tests {
         let path = dir.path().join("provision.log");
         let log = open_log(&path).unwrap();
         let say = Warnings::default();
-        place_and_record(&ctx, &no_env, &home, BOX_PROJECT, &say, &NoCall, &log, None);
+        place_and_record(&ctx, &no_env, &home, BOX_PROJECT, &say, &NoCall, &log);
         drop(log);
         let hosts = read_hosts(&home).unwrap();
         let record = agentspace_hosts::host_for(&hosts, BOX_PROJECT)
@@ -3468,6 +3644,7 @@ mod tests {
                 placed,
                 unplaced: Vec::new(),
                 stable_alias: None,
+                waiting: Vec::new(),
             })
         };
         let failed = Err(Failure {
@@ -3575,6 +3752,7 @@ mod tests {
                 placed: 1,
                 unplaced: Vec::new(),
                 stable_alias: None,
+                waiting: Vec::new(),
             });
             let (key, say) = (HostKey::linux_arm64(BOX_PROJECT), Warnings::default());
             name_placed(&ctx, &env, &key, &say, &aws, &log, &placed);
@@ -3864,17 +4042,10 @@ mod tests {
         std::fs::write(state.join("leases.json"), bytes).unwrap();
         let path = dir.path().join("provision.log");
         let log = open_log(&path).unwrap();
-        finish_full_run(
-            &ctx,
-            &no_env,
-            &home,
-            &HostKey::linux_arm64(BOX_PROJECT),
-            &Warnings::default(),
-            &NoCall,
-            &log,
-            &now_print,
-            resynced,
-        );
+        let (key, say) = (HostKey::linux_arm64(BOX_PROJECT), Warnings::default());
+        lease_disks::tests::with_no_host(&key, &say, &NoCall, |on| {
+            finish_full_run(&ctx, &no_env, &home, on, &log, &now_print, resynced)
+        });
         drop(log);
         let hosts = read_hosts(&home).unwrap();
         let record = agentspace_hosts::host_for(&hosts, BOX_PROJECT)
@@ -4008,7 +4179,7 @@ mod tests {
         let path = dir.path().join("provision.log");
         let log = open_log(&path).unwrap();
         let say = Warnings::default();
-        place_and_record(&ctx, &no_env, &home, BOX_PROJECT, &say, &NoCall, &log, None);
+        place_and_record(&ctx, &no_env, &home, BOX_PROJECT, &say, &NoCall, &log);
         drop(log);
         let text = std::fs::read_to_string(&path).unwrap();
         assert!(text.contains(" place failed reason="), "{text}");

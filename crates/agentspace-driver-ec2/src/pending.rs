@@ -34,6 +34,10 @@
 //!   host's first GPU lease unplaced. The run has checked the host's GPU by then.
 //! - **[`place_plain`] is the same call for the leases that ask for no GPU** (D206 N3), and MUST leave
 //!   every lease that asks for one as it is, unplaced, unanswered and unnamed.
+//! - **From v1.16, a lease that asks for a disk MUST be placed only when the caller says that its disks are
+//!   ready** (D217 K3), and is otherwise passed over: its record and its files are left as they are, and it
+//!   is in the result's `waiting`, not in `unplaced`. This module knows nothing of the disks themselves,
+//!   and answers a lease that asks for more than the host can have through [`refuse_disks`] alone.
 //! - **A record with no `instance_type`, or with one the map does not hold, MUST leave every lease
 //!   it does not meet `pending`, written nothing, whatever leases hold the host**, since it is not
 //!   known to be smaller than any lease (architect, 2026-11-23, for v0.09-T03, pin P40).
@@ -60,7 +64,10 @@ use crate::text::{
     failure, no_capacity_gpu_host_zone, no_capacity_gpu_no_zone, no_capacity_no_place,
     no_capacity_no_place_for_memory, no_capacity_without_gpu, with_leftovers,
 };
-use crate::{PendingFailure, PendingPlaced, Unplaced};
+use crate::{DiskLease, PendingFailure, PendingPlaced, Unplaced};
+
+/// The reason of every refusal here but [`refuse_disks`]'s.
+const NO_CAPACITY: &str = "no_capacity";
 
 /// What follows a failure of the whole call: what it placed before stays `ready`.
 const REST_STAY: &str = "The leases not yet placed stay pending.";
@@ -122,8 +129,7 @@ fn place_one(
             whole("The lease's TTL is not one a certificate can be issued for.".to_string())
         })?;
     // The host has the memory the lease asks for, since step 2 takes no other ([`meets_lease_on`]; D217
-    // M2). A lease that asks for a disk is never `pending` from this build, which answers it
-    // `unsatisfiable` (`reasons.rs`; D218 G2). What the record says is passed on all the same.
+    // M2), and one that asks for a disk is here only once its disks are ready ([`place_those`]; D217 K3).
     let disks: Vec<DiskAsked<'_>> = record
         .disks
         .iter()
@@ -178,9 +184,14 @@ fn lease_failure(lease_id: String, f: Failure) -> PendingFailure {
 
 /// driver.md's place_pending, steps 1 to 3, for the host `key`, its project on its platform (D91).
 /// The call as a whole fails only at step 1, or at a hold's lock or read; a lease that cannot be
-/// placed or answered stays `pending`, is named in `unplaced`, and the others go on.
-pub fn place_pending(ctx: &Context, key: &HostKey) -> Result<PendingPlaced, Failure> {
-    place_those(ctx, key, &|_| true)
+/// placed or answered stays `pending`, is named in `unplaced`, and the others go on. `ready` holds the ID
+/// of each lease whose disks are ready; any other lease with a disk that the host meets is in `waiting`.
+pub fn place_pending(
+    ctx: &Context,
+    key: &HostKey,
+    ready: &HashSet<String>,
+) -> Result<PendingPlaced, Failure> {
+    place_those(ctx, key, ready, &|_| true)
 }
 
 /// D206 N3 in a provisioning run (v1.15; driver.md, place_pending): [`place_pending`] for the leases
@@ -190,8 +201,12 @@ pub fn place_pending(ctx: &Context, key: &HostKey) -> Result<PendingPlaced, Fail
 ///
 /// A lease that asks for a GPU is passed over at step 2 and at step 3, whether or not the host meets
 /// it: its record and its files are left as they are, and it is not in the result.
-pub fn place_plain(ctx: &Context, key: &HostKey) -> Result<PendingPlaced, Failure> {
-    place_those(ctx, key, &|r| r.gpu.is_none())
+pub fn place_plain(
+    ctx: &Context,
+    key: &HostKey,
+    ready: &HashSet<String>,
+) -> Result<PendingPlaced, Failure> {
+    place_those(ctx, key, ready, &|r| r.gpu.is_none())
 }
 
 /// [`place_pending`]'s steps 1 to 3, for the `pending` leases of the host `key` that `takes` takes.
@@ -199,6 +214,7 @@ pub fn place_plain(ctx: &Context, key: &HostKey) -> Result<PendingPlaced, Failur
 fn place_those(
     ctx: &Context,
     key: &HostKey,
+    ready: &HashSet<String>,
     takes: &dyn Fn(&Record) -> bool,
 ) -> Result<PendingPlaced, Failure> {
     if !hosts::is_normalized_project(&key.project) {
@@ -237,17 +253,28 @@ fn place_those(
         .as_deref()
         .filter(|t| is_mapped_on(platform, t));
 
-    // Step 2: the leases the host meets, one per hold of the lease state lock.
+    let waits = |r: &Record| !r.disks.is_empty() && !ready.contains(&r.id);
+
+    // Step 2: the leases the host meets, one per hold of the lease state lock. The last hold, which finds
+    // none left to try, reads the ones that wait for a disk.
     let mut tried = HashSet::new();
     let mut result = PendingPlaced::default();
     loop {
         let guard = agentspace_state::lock(&ctx.state_dir).map_err(store_failure)?;
         let mut file = agentspace_state::read(&ctx.state_dir).map_err(store_failure)?;
-        let Some(index) = file
-            .leases
-            .iter()
-            .position(|r| is_runs(r, key) && takes(r) && met(r) && !tried.contains(&r.id))
-        else {
+        let Some(index) = file.leases.iter().position(|r| {
+            is_runs(r, key) && takes(r) && met(r) && !waits(r) && !tried.contains(&r.id)
+        }) else {
+            let waiting = |r: &&Record| is_runs(r, key) && takes(r) && met(r) && waits(r);
+            result.waiting = file
+                .leases
+                .iter()
+                .filter(waiting)
+                .map(|r| DiskLease {
+                    lease_id: r.id.clone(),
+                    disks: r.disks.clone(),
+                })
+                .collect();
             break;
         };
         let id = file.leases[index].id.clone();
@@ -331,11 +358,15 @@ fn place_those(
             drop(guard);
             continue;
         };
-        result
-            .unplaced
-            .push(refuse(ctx, project, &mut file, index, &guard, &|r| {
-                no_capacity_held(platform, have, &r.project, r.into())
-            }));
+        result.unplaced.push(refuse(
+            ctx,
+            project,
+            &mut file,
+            index,
+            &guard,
+            NO_CAPACITY,
+            &|r| no_capacity_held(platform, have, &r.project, r.into()),
+        ));
         drop(guard);
     }
     Ok(result)
@@ -423,7 +454,23 @@ fn refuse_each(
     which: &dyn Fn(&Record) -> bool,
     message: &dyn Fn(&Record) -> String,
 ) -> Result<Vec<Unplaced>, Failure> {
-    refuse_each_while(ctx, key, &|_| true, which, message)
+    refuse_each_while(ctx, key, &|_| true, which, NO_CAPACITY, message)
+}
+
+/// D219 N3 in a provisioning run (v1.16; driver.md, "Unsatisfiable requests"): answers the one `pending`
+/// lease `lease_id` of the host `key` `unsatisfiable`, with exactly one reason, `unsupported_disk`, and
+/// `message`, as [`refuse_unoffered`] answers one. `None` when it is not `pending` there any more, and then
+/// nothing is written. The call fails as a whole as that one does.
+pub fn refuse_disks(
+    ctx: &Context,
+    key: &HostKey,
+    lease_id: &str,
+    message: &str,
+) -> Result<Option<Unplaced>, Failure> {
+    let its = |r: &Record| r.id == lease_id;
+    let text = |_: &Record| message.to_string();
+    refuse_each_while(ctx, key, &|_| true, &its, "unsupported_disk", &text)
+        .map(|mut refused| refused.pop())
 }
 
 /// D206 N3 in a provisioning run (v1.15; driver.md, "Unsatisfiable requests"): answers
@@ -441,12 +488,12 @@ pub fn refuse_gpu_held(ctx: &Context, key: &HostKey) -> Result<Vec<Unplaced>, Fa
     let platform = key.platform.as_str();
     let held = |leases: &[Record]| holds_host(leases, key, now());
     let asks_gpu = |r: &Record| r.gpu.is_some() && lease_type_on(platform, r.into()).is_some();
-    refuse_each_while(ctx, key, &held, &asks_gpu, &|r| {
+    refuse_each_while(ctx, key, &held, &asks_gpu, NO_CAPACITY, &|r| {
         no_capacity_without_gpu(&r.project, &r.size, r.gpu.as_deref().unwrap_or_default())
     })
 }
 
-/// [`refuse_each`], for as long as `still` holds. `still` is asked of the file's records as read in each
+/// [`refuse_each`] with the reason `code`, for as long as `still` holds. `still` is asked of the file's records as read in each
 /// hold, before a lease is taken in it, and the first hold in which it is false ends the call, with
 /// nothing refused there.
 fn refuse_each_while(
@@ -454,6 +501,7 @@ fn refuse_each_while(
     key: &HostKey,
     still: &dyn Fn(&[Record]) -> bool,
     which: &dyn Fn(&Record) -> bool,
+    code: &str,
     message: &dyn Fn(&Record) -> String,
 ) -> Result<Vec<Unplaced>, Failure> {
     if !hosts::is_normalized_project(&key.project) {
@@ -478,7 +526,15 @@ fn refuse_each_while(
             break;
         };
         judged.insert(file.leases[index].id.clone());
-        out.push(refuse(ctx, &key.project, &mut file, index, &guard, message));
+        out.push(refuse(
+            ctx,
+            &key.project,
+            &mut file,
+            index,
+            &guard,
+            code,
+            message,
+        ));
         drop(guard);
     }
     Ok(out)
@@ -486,7 +542,7 @@ fn refuse_each_while(
 
 /// Step 3.4's refusal of one lease, under the hold `guard` proves: its leftover files removed as
 /// release removes them (pin P21), then its record written `unsatisfiable`, with exactly one
-/// reason, `no_capacity`, and `message`'s text for it. Only `state` and `reasons` change. A removal
+/// reason, `code`, and `message`'s text for it. Only `state` and `reasons` change. A removal
 /// or a write that fails leaves it `pending`, named as a failure.
 fn refuse(
     ctx: &Context,
@@ -494,6 +550,7 @@ fn refuse(
     file: &mut agentspace_state::StateFile,
     index: usize,
     guard: &agentspace_state::LockGuard,
+    code: &str,
     message: &dyn Fn(&Record) -> String,
 ) -> Unplaced {
     let id = file.leases[index].id.clone();
@@ -509,7 +566,7 @@ fn refuse(
     let lease = &mut file.leases[index];
     lease.state = "unsatisfiable".to_string();
     lease.reasons = Some(vec![Reason {
-        code: "no_capacity".to_string(),
+        code: code.to_string(),
         message: message(lease),
     }]);
     match agentspace_state::write(&ctx.state_dir, file, guard) {
@@ -549,7 +606,7 @@ mod tests {
 
     /// The `linux/arm64` call these tests were written for, as `crate::place_pending` makes it.
     fn place_pending(c: &Context, project: &str) -> Result<PendingPlaced, Failure> {
-        super::place_pending(c, &HostKey::linux_arm64(project))
+        super::place_pending(c, &HostKey::linux_arm64(project), &HashSet::new())
     }
 
     // ---- v0.12: one host, a project's on one platform (D91) -----------------------------------
@@ -580,7 +637,7 @@ mod tests {
     }
 
     fn amd(c: &Context) -> Result<PendingPlaced, Failure> {
-        super::place_pending(c, &HostKey::new("other", AMD))
+        super::place_pending(c, &HostKey::new("other", AMD), &HashSet::new())
     }
 
     #[test]
@@ -733,11 +790,16 @@ mod tests {
         );
         let before = fs::read(&path).unwrap();
         assert_eq!(
-            super::place_pending(&c, &HostKey::new("other", "windows/amd64")),
+            super::place_pending(&c, &HostKey::new("other", "windows/amd64"), &HashSet::new()),
             Ok(PendingPlaced::default())
         );
         assert_eq!(fs::read(&path).unwrap(), before);
-        let f = super::place_pending(&c, &HostKey::new("other", "linux/amd64/v3")).unwrap_err();
+        let f = super::place_pending(
+            &c,
+            &HostKey::new("other", "linux/amd64/v3"),
+            &HashSet::new(),
+        )
+        .unwrap_err();
         assert_eq!(
             f.message,
             "The project's host could not be looked up: the platform is not in its normalized form. Every pending lease stays pending."
@@ -867,7 +929,7 @@ mod tests {
         assert_eq!(before[0].gpu.as_deref(), Some("l40s"));
         assert_eq!(before[1].gpu.as_deref(), Some("l4"));
         // There is no CA, so the one the host meets fails.
-        let done = super::place_pending(&c, &HostKey::new("other", WIN)).unwrap();
+        let done = super::place_pending(&c, &HostKey::new("other", WIN), &HashSet::new()).unwrap();
         assert_eq!(done.placed, 0);
         assert_eq!(kinds(&done), [("failed", C), ("refused", A)]);
         let after = records(&path);
@@ -1174,6 +1236,215 @@ mod tests {
         assert!(alias.exists());
     }
 
+    // ---- v1.16: a lease that asks for a disk (D217 K3, D219 N3) -------------------------------
+
+    /// `record`, asking for disks of 100 GiB by `names`.
+    fn asking(record: String, names: &[&str]) -> String {
+        let disks: Vec<String> = names
+            .iter()
+            .map(|name| format!(r#"{{"name":"{name}","gib":100}}"#))
+            .collect();
+        let disks = format!(r#","disks":[{}],"ttl_seconds""#, disks.join(","));
+        record.replace(r#","ttl_seconds""#, &disks)
+    }
+
+    fn waiting(done: &PendingPlaced) -> Vec<(&str, Vec<&str>)> {
+        done.waiting
+            .iter()
+            .map(|l| {
+                let names = l.disks.iter().map(|d| d.name.as_str()).collect();
+                (l.lease_id.as_str(), names)
+            })
+            .collect()
+    }
+
+    /// With no CA a lease that is tried fails, so "failed" is one the call would place. One that waits is
+    /// neither tried nor named in `unplaced`, and nothing of it is written, its leftovers included.
+    #[test]
+    fn a_lease_that_asks_for_a_disk_is_tried_only_when_its_disks_are_said_to_be_ready() {
+        let dir = tempfile::tempdir().unwrap();
+        let c = ctx(dir.path());
+        other_ready(&c, Some("m9g.xlarge"));
+        let path = write_state(
+            &c,
+            &[
+                asking(pending(C, "other", Some("ec2")), &["git-repo", "a-cache"]),
+                pending(A, "other", Some("ec2")),
+                asking(pending(B, "other", Some("ec2")), &["git-repo"]),
+                // Of another driver, and of another project: never this host's.
+                asking(pending(HELD, "other", Some("x")), &["git-repo"]),
+                asking(
+                    pending(
+                        "9f2a9c1e-5b7d-4a60-8c11-0d2e4f6a8b90",
+                        "swimcoach",
+                        Some("ec2"),
+                    ),
+                    &["git-repo"],
+                ),
+            ],
+        );
+        let before = fs::read(&path).unwrap();
+        let folder = c.home.join(".agentspace").join("leases").join(C);
+        fs::create_dir_all(&folder).unwrap();
+        let key = HostKey::linux_arm64("other");
+        let place = |ready: &[&str]| {
+            let ready = ready.iter().map(|id| id.to_string()).collect();
+            super::place_pending(&c, &key, &ready).unwrap()
+        };
+        let done = place(&[]);
+        assert_eq!(kinds(&done), [("failed", A)]);
+        let both = (C, vec!["git-repo", "a-cache"]);
+        assert_eq!(waiting(&done), [both.clone(), (B, vec!["git-repo"])]);
+        assert!(folder.exists());
+        let done = place(&[B]);
+        assert_eq!(kinds(&done), [("failed", A), ("failed", B)]);
+        assert_eq!(waiting(&done), [both]);
+        let done = place(&[B, C]);
+        assert_eq!(kinds(&done), [("failed", C), ("failed", A), ("failed", B)]);
+        assert!(waiting(&done).is_empty() && !folder.exists());
+        assert_eq!(fs::read(&path).unwrap(), before);
+        // The call every other caller makes has no lease whose disks are ready.
+        assert_eq!(crate::place_pending_keyed(&c, &key).unwrap(), place(&[]));
+    }
+
+    /// Step 3 judges it as any other: one the host does not meet is left while nothing holds the host, and
+    /// refused `no_capacity` while a live `ready` lease does, and never waits for its disk.
+    #[test]
+    fn a_lease_with_a_disk_that_the_host_does_not_meet_is_left_or_refused_as_any_other() {
+        for held in [false, true] {
+            let dir = tempfile::tempdir().unwrap();
+            let c = ctx(dir.path());
+            other_ready(&c, Some("m9g.xlarge"));
+            let mut leases = vec![asking(
+                pending_sized(A, "other", Some("ec2"), "l"),
+                &["git-repo"],
+            )];
+            leases.extend(held.then(|| ready(HELD, "other", 3600)));
+            let path = write_state(&c, &leases);
+            let done = place_pending(&c, "other").unwrap();
+            assert!(done.waiting.is_empty());
+            assert_eq!(kinds(&done), [(if held { "refused" } else { "left" }, A)]);
+            let after = &records(&path)[0];
+            let code = after.reasons.as_ref().map(|r| r[0].code.as_str());
+            assert_eq!(code, held.then_some("no_capacity"));
+            assert_eq!(after.disks.len(), 1);
+        }
+    }
+
+    /// A lease that asks for memory and a disk (D217 M2, K3): a host with the memory leaves it only its disk
+    /// to wait for, and one without refuses it for the memory while another lease holds it, or leaves it for
+    /// a run that changes the host, and then no disk of it is asked for.
+    #[test]
+    fn a_lease_with_memory_and_a_disk_waits_for_its_disk_only_on_a_host_with_the_memory() {
+        for (host, held, want) in [
+            ("m9g.xlarge", false, "waiting"),
+            ("m9g.xlarge", true, "waiting"),
+            // More than it asks.
+            ("r9g.2xlarge", true, "waiting"),
+            // The vCPUs of the size, and 8 GiB.
+            ("c9g.xlarge", false, "left"),
+            ("c9g.xlarge", true, "refused"),
+        ] {
+            let what = format!("{host} {held}");
+            let dir = tempfile::tempdir().unwrap();
+            let c = ctx(dir.path());
+            other_ready(&c, Some(host));
+            let lease = with_memory(pending(A, "other", Some("ec2")), 16);
+            let lease = asking(lease, &["git-repo"]);
+            let mut leases = vec![lease];
+            leases.extend(held.then(|| ready(HELD, "other", 3600)));
+            let path = write_state(&c, &leases);
+            let done = place_pending(&c, "other").unwrap();
+            if want == "waiting" {
+                assert_eq!(waiting(&done), [(A, vec!["git-repo"])], "{what}");
+                assert!(kinds(&done).is_empty(), "{what}");
+                let set = HashSet::from([A.to_string()]);
+                let done = super::place_pending(&c, &HostKey::linux_arm64("other"), &set).unwrap();
+                assert_eq!(kinds(&done), [("failed", A)], "{what}");
+                continue;
+            }
+            assert!(waiting(&done).is_empty(), "{what}");
+            assert_eq!(kinds(&done), [(want, A)], "{what}");
+            let after = &records(&path)[0];
+            assert_eq!((after.memory_gib, after.disks.len()), (Some(16), 1));
+            let reasons = after.reasons.as_ref().map(|r| {
+                assert_eq!(r.len(), 1);
+                (r[0].code.as_str(), r[0].message == less_than_asked("m", 16))
+            });
+            assert_eq!(reasons, held.then_some(("no_capacity", true)), "{what}");
+        }
+    }
+
+    /// The plain call takes the set too, and passes over a lease that asks for a GPU whatever its disks.
+    #[test]
+    fn the_plain_call_waits_for_a_plain_leases_disk_alone() {
+        let dir = tempfile::tempdir().unwrap();
+        let c = ctx(dir.path());
+        other_windows(&c, "g6.4xlarge");
+        write_state(
+            &c,
+            &[
+                asking(waits(A, "xl", Some("l4")), &["D"]),
+                asking(waits(B, "xl", None), &["E"]),
+                holds_windows(),
+            ],
+        );
+        let key = HostKey::new("other", WIN);
+        let done = place_plain(&c, &key, &HashSet::new()).unwrap();
+        assert!(done.unplaced.is_empty());
+        assert_eq!(waiting(&done), [(B, vec!["E"])]);
+        let ready = [A, B].map(str::to_string).into();
+        let done = place_plain(&c, &key, &ready).unwrap();
+        assert_eq!(kinds(&done), [("failed", B)]);
+        assert!(done.waiting.is_empty());
+    }
+
+    /// D219 N3: the one lease is answered with `unsupported_disk` and the message, its leftovers gone and
+    /// nothing else of any record changed; one that is not `pending` there is none of the call's.
+    #[test]
+    fn one_lease_is_refused_for_its_disks_with_the_message_given() {
+        const MESSAGE: &str = "Disk 'git-repo' cannot be added.";
+        let dir = tempfile::tempdir().unwrap();
+        let c = ctx(dir.path());
+        let path = write_state(
+            &c,
+            &[
+                asking(pending(B, "other", Some("ec2")), &["git-repo"]),
+                asking(pending(A, "other", Some("ec2")), &["git-repo"]),
+                ready(HELD, "other", 3600),
+            ],
+        );
+        let folder = c.home.join(".agentspace").join("leases").join(A);
+        fs::create_dir_all(&folder).unwrap();
+        let before = records(&path);
+        let key = HostKey::linux_arm64("other");
+        let refuse = |key: &HostKey, id: &str| crate::refuse_disks_keyed(&c, key, id, MESSAGE);
+        for (key, id) in [
+            (&key, HELD),
+            (&key, C),
+            (&HostKey::new("other", AMD), A),
+            (&HostKey::linux_arm64("swimcoach"), A),
+        ] {
+            assert_eq!(refuse(key, id), Ok(None));
+        }
+        assert_eq!(records(&path), before);
+        let refused = Unplaced::Refused {
+            lease_id: A.to_string(),
+        };
+        assert_eq!(refuse(&key, A), Ok(Some(refused)));
+        assert!(!folder.exists());
+        let after = records(&path);
+        let mut want = before.clone();
+        want[1].state = "unsatisfiable".to_string();
+        want[1].reasons = Some(vec![Reason {
+            code: "unsupported_disk".to_string(),
+            message: MESSAGE.to_string(),
+        }]);
+        assert_eq!(after, want);
+        // It is answered once.
+        assert_eq!(refuse(&key, A), Ok(None));
+    }
+
     // ---- v1.11: no zone offers the type (D183 Z2) ---------------------------------------------
 
     /// What [`refuse_unoffered`] answered, as (kind, lease) pairs, in its order.
@@ -1475,7 +1746,7 @@ mod tests {
             ],
         );
         let before = records(&path);
-        let done = super::place_pending(&c, &HostKey::new("other", WIN)).unwrap();
+        let done = super::place_pending(&c, &HostKey::new("other", WIN), &HashSet::new()).unwrap();
         assert_eq!(
             kinds(&done),
             [
@@ -1516,13 +1787,13 @@ mod tests {
         let key = HostKey::new("other", WIN);
         let path = write_state(&c, &[waits(A, "xl", Some("l4"))]);
         let written = fs::read(&path).unwrap();
-        let done = super::place_pending(&c, &key).unwrap();
+        let done = super::place_pending(&c, &key, &HashSet::new()).unwrap();
         assert_eq!(kinds(&done), [("left", A)]);
         assert_eq!(fs::read(&path).unwrap(), written);
 
         let path = write_state(&c, &[holds_windows(), waits(A, "xl", Some("l4"))]);
         let before = records(&path);
-        let done = super::place_pending(&c, &key).unwrap();
+        let done = super::place_pending(&c, &key, &HashSet::new()).unwrap();
         assert_eq!(kinds(&done), [("refused", A)]);
         assert_eq!(
             records(&path),
@@ -1555,7 +1826,7 @@ mod tests {
             let path = write_state(&c, &odd);
             let written = fs::read(&path).unwrap();
             let key = HostKey::new("other", WIN);
-            assert!(kinds(&super::place_pending(&c, &key).unwrap()).is_empty());
+            assert!(kinds(&super::place_pending(&c, &key, &HashSet::new()).unwrap()).is_empty());
             for zone in [None, Some("us-east-2a")] {
                 assert!(
                     refuse_gpu_unoffered(&c, &key, "g6.4xlarge", zone)
@@ -1583,7 +1854,7 @@ mod tests {
                     leases.push(holds_windows());
                 }
                 let path = write_state(&c, &leases);
-                let done = super::place_pending(&c, &key).unwrap();
+                let done = super::place_pending(&c, &key, &HashSet::new()).unwrap();
                 assert_eq!(kinds(&done), [(second, B)], "{size}, held {held}");
                 let after = records(&path);
                 assert_eq!(after[0].state, "pending", "{size}, held {held}");
@@ -1621,7 +1892,7 @@ mod tests {
                 }
                 let path = write_state(&c, &leases);
                 let written = fs::read(&path).unwrap();
-                let done = super::place_pending(&c, &key).unwrap();
+                let done = super::place_pending(&c, &key, &HashSet::new()).unwrap();
                 assert_eq!(
                     kinds(&done),
                     [("left", A), ("left", B), ("left", C)],
@@ -1784,7 +2055,7 @@ mod tests {
         let path = write_state(&c, &seed);
         let before = records(&path);
         assert_eq!(before[1].class.as_deref(), Some("c"));
-        let done = super::place_pending(&c, &key).unwrap();
+        let done = super::place_pending(&c, &key, &HashSet::new()).unwrap();
         assert_eq!(
             kinds(&done),
             [
@@ -1801,7 +2072,7 @@ mod tests {
         let path = write_state(&c, &held);
         let before = records(&path);
         // The plain leases' own call judges a class lease as `place_pending` does.
-        let done = place_plain(&c, &key).unwrap();
+        let done = place_plain(&c, &key, &HashSet::new()).unwrap();
         assert_eq!(
             kinds(&done),
             [
@@ -1845,7 +2116,8 @@ mod tests {
                 ],
             );
             let before = records(&path);
-            let done = super::place_pending(&c, &HostKey::new("other", WIN)).unwrap();
+            let done =
+                super::place_pending(&c, &HostKey::new("other", WIN), &HashSet::new()).unwrap();
             assert_eq!(kinds(&done), [(want, A)], "{have}");
             let smaller = "No capacity can be found for project 'other' at size '2xl': its host is serving other leases at a smaller size. Release them, or ask for a size they fit.";
             let refused = [(A, smaller)];
@@ -1918,7 +2190,7 @@ mod tests {
         let held: Vec<String> = waiting.iter().cloned().chain([holds_windows()]).collect();
         let path = write_state(&c, &held);
         let before = records(&path);
-        let done = super::place_pending(&c, &key).unwrap();
+        let done = super::place_pending(&c, &key, &HashSet::new()).unwrap();
         assert_eq!(
             kinds(&done),
             [
@@ -2073,7 +2345,7 @@ mod tests {
         ];
         let path = write_state(&c, &seed);
         let before = records(&path);
-        let done = super::place_pending(&c, &key).unwrap();
+        let done = super::place_pending(&c, &key, &HashSet::new()).unwrap();
         assert_eq!(
             kinds(&done),
             [("failed", A), ("failed", C), ("failed", E), ("refused", G)]
@@ -2186,7 +2458,7 @@ mod tests {
                 leases.push(holds_windows());
             }
             write_state(&c, &leases);
-            let done = super::place_pending(&c, &key).unwrap();
+            let done = super::place_pending(&c, &key, &HashSet::new()).unwrap();
             assert_eq!(kinds(&done), [("failed", A), ("failed", B)], "held {held}");
         }
     }
@@ -2345,6 +2617,7 @@ mod tests {
             &key,
             &|leases| holds_host(leases, &key, now()),
             &asks_gpu_as_the_holder_goes,
+            NO_CAPACITY,
             &|_| "Why.".to_string(),
         )
         .unwrap();
@@ -2421,12 +2694,12 @@ mod tests {
             let path = write_state(&c, &leases);
             let written = fs::read(&path).unwrap();
             let (of_gpu, of_plain) = (leftover_key(&c, A), leftover_key(&c, B));
-            let done = place_plain(&c, &key).unwrap();
+            let done = place_plain(&c, &key, &HashSet::new()).unwrap();
             assert_eq!(kinds(&done), [("failed", B)], "held {held}");
             assert!(of_gpu.exists(), "held {held}");
             assert!(!of_plain.exists(), "held {held}");
             assert_eq!(fs::read(&path).unwrap(), written, "held {held}");
-            let done = super::place_pending(&c, &key).unwrap();
+            let done = super::place_pending(&c, &key, &HashSet::new()).unwrap();
             assert_eq!(kinds(&done), [("failed", A), ("failed", B)], "held {held}");
             assert!(!of_gpu.exists(), "held {held}");
         }
@@ -2456,7 +2729,7 @@ mod tests {
             let before = records(&path);
             let bytes_before = record_texts(&path);
             let kind = if held { "refused" } else { "left" };
-            let done = place_plain(&c, &key).unwrap();
+            let done = place_plain(&c, &key, &HashSet::new()).unwrap();
             assert_eq!(kinds(&done), [(kind, B)], "held {held}");
             let bytes_after = record_texts(&path);
             assert_eq!(bytes_before.len(), leases.len());
@@ -2468,7 +2741,7 @@ mod tests {
             assert_eq!(records(&path), answered_with(&before, refused));
 
             write_state(&c, &leases);
-            let done = super::place_pending(&c, &key).unwrap();
+            let done = super::place_pending(&c, &key, &HashSet::new()).unwrap();
             assert_eq!(
                 kinds(&done),
                 [(kind, A), (kind, B), (kind, C)],
@@ -2494,10 +2767,13 @@ mod tests {
                 waits(E, "2xl", None),
             ],
         );
-        let done = crate::place_plain_keyed(&c, &HostKey::new("other", WIN)).unwrap();
+        let done =
+            crate::place_plain_keyed(&c, &HostKey::new("other", WIN), &HashSet::new()).unwrap();
         assert_eq!(kinds(&done), [("failed", B), ("refused", E)]);
         let written = fs::read(&path).unwrap();
-        assert!(crate::place_plain_keyed(&c, &HostKey::new("Other", WIN)).is_err());
+        assert!(
+            crate::place_plain_keyed(&c, &HostKey::new("Other", WIN), &HashSet::new()).is_err()
+        );
         assert_eq!(fs::read(&path).unwrap(), written);
     }
 

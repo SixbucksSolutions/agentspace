@@ -1,9 +1,10 @@
 diff --git a/crates/agentspace-sync/src/provision.rs b/crates/agentspace-sync/src/provision.rs
+index f332b85..4ed0cd9 100644
 --- a/crates/agentspace-sync/src/provision.rs
 +++ b/crates/agentspace-sync/src/provision.rs
-@@ -1394,7 +1394,7 @@
-         seams,
+@@ -1926,7 +1926,7 @@ fn start_quickly(
          platform,
+         disks: tools,
      };
 -    if let Err(f) = check_gpu_driver(record, key, &instance_id, &reach) {
 +    if let Err(f) = Ok::<(), Failure>(()) {

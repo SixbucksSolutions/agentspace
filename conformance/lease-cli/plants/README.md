@@ -639,11 +639,11 @@ of `C:`, are [the operator's](../../operator/plants/README.md#the-v115-windows-c
 | md7 | `md7-twice-taken` | `agentspace-cli/src/commands/create.rs` | One name twice is taken. The state crate then refuses the record, so `create` fails with `internal` | 8 of `test-disk.ps1`: `DK134` to `DK139`, `DK150`, `DK151` |
 | md8 | `md8-fifth-disk-taken` | `agentspace-cli/src/parse.rs` | A fifth `--disk` is taken, and the state crate refuses the record | 6 of `test-disk.ps1`: `DK6` to `DK11`. 1 of `test-v3-compatible.ps1` |
 | md9 | `md9-class-with-memory` | The same | `--class` with `--memory` is taken | 8 of `test-memory.ps1`: `MM16` to `MM23` |
-| md10 | `md10-no-unsupported-memory` | `agentspace-driver-ec2/src/reasons.rs` | `unsupported_memory` is left out | 30 of `test-memory.ps1`: `MM59` to `MM73`, `MM75` to `MM87`, `MM91`, `MM102`. 4 of `test-disk.ps1`: `DK192`, `DK194`, `DK198`, `DK201` |
-| md11 | `md11-no-unsupported-disk` | The same | `unsupported_disk` is left out | 52 of `test-disk.ps1`: `DK153` to `DK203`, `DK207` |
-| md12 | `md12-doc-no-memory` | `agentspace-state/src/lib.rs` | The lease document leaves `memory_gib` out | 39 of `test-memory.ps1`: `MM59` to `MM73`, `MM75` to `MM91`, `MM95` to `MM100`, `MM102`. 4 of `test-disk.ps1`: `DK192`, `DK194`, `DK198`, `DK201`. 1 of `test-v3-compatible.ps1` |
-| md13 | `md13-doc-no-disks` | The same | The lease document leaves `disks` out | 6 of `test-memory.ps1`: `MM95` to `MM100`. 55 of `test-disk.ps1`: `DK153` to `DK207`. 1 of `test-v3-compatible.ps1` |
-| md14 | `md14-record-no-figures` | `agentspace-cli/src/commands/create.rs` | The record drops each disk's `iops` and `mbps` | 23 of `test-disk.ps1`: `DK154` to `DK159`, `DK172` to `DK181`, `DK186`, `DK188`, `DK190`, `DK204` to `DK207` |
+| md10 | `md10-no-unsupported-memory` | `agentspace-driver-ec2/src/reasons.rs` | `unsupported_memory` is left out | 30 of `test-memory.ps1`: `MM59` to `MM73`, `MM75` to `MM87`, `MM91`, `MM102`. 4 of `test-disk.ps1`: `DK192`, `DK194`, `DK198`, `DK202` |
+| md11 | `md11-no-unsupported-disk` | The same | Retired by #0609: place answers no `unsupported_disk`, so there is nothing to leave out, and its patch was deleted | None |
+| md12 | `md12-doc-no-memory` | `agentspace-state/src/lib.rs` | The lease document leaves `memory_gib` out | 39 of `test-memory.ps1`: `MM59` to `MM73`, `MM75` to `MM91`, `MM95` to `MM100`, `MM102`. 4 of `test-disk.ps1`: `DK192`, `DK194`, `DK198`, `DK202`. 1 of `test-v3-compatible.ps1` |
+| md13 | `md13-doc-no-disks` | The same | The lease document leaves `disks` out | 6 of `test-memory.ps1`: `MM95` to `MM100`. 56 of `test-disk.ps1`: `DK153` to `DK208`. 1 of `test-v3-compatible.ps1` |
+| md14 | `md14-record-no-figures` | `agentspace-cli/src/commands/create.rs` | The record drops each disk's `iops` and `mbps` | 23 of `test-disk.ps1`: `DK154` to `DK159`, `DK172` to `DK181`, `DK186`, `DK188`, `DK190`, `DK205` to `DK208` |
 | md15 | `md15-memory-zero` | `agentspace-values/src/lib.rs` | Memory takes 0 | 5 of `test-memory.ps1`: `MM28`, `MM29`, `MM53` to `MM55`. 1 of `test-disk.ps1`: `DK144`. 1 of `test-v3-compatible.ps1` |
 | md16 | `md16-resident-memory-dropped` | `agentspace-cli/src/commands/create.rs` | A resident lease's `memory_gib` is dropped | 3 of `test-memory.ps1`: `MM78` to `MM80` |
 | md17 | `md17-form-unknown-key` | `agentspace-values/src/lib.rs` | A part of a disk with an unknown key, or none, is skipped | 4 of `test-disk.ps1`: `DK30`, `DK34`, `DK38`, `DK152` |
@@ -652,8 +652,8 @@ of `C:`, are [the operator's](../../operator/plants/README.md#the-v115-windows-c
 | md20 | `md20-disk-under-32` | The same | A disk may be under 32 GiB when its IOPS fit it, and is else refused for its IOPS | 14 of `test-disk.ps1`: `DK39`, `DK88`, `DK89`, `DK93` to `DK97`, `DK99`, `DK101`, `DK102`, `DK129`, `DK130`, `DK149` |
 | md21 | `md21-memory-no-most` | `agentspace-values/src/lib.rs` | Memory has no largest figure | 2 of `test-memory.ps1`: `MM30`, `MM31` |
 | md22 | `md22-label-before-memory` | `agentspace-cli/src/commands/create.rs` | The label is checked before the memory and the disks | 1 of `test-memory.ps1`: `MM54`. 2 of `test-disk.ps1`: `DK145`, `DK150` |
-| md23 | `md23-windows-arm64-name` | `agentspace-values/src/lib.rs` | Only `windows/amd64` takes a letter, not every platform whose OS is `windows` | 1 of `test-disk.ps1`: `DK202` |
-| md24 | `md24-file-disk-twice` | `agentspace-state/src/lib.rs` | A state file whose record names one disk twice is taken | 1 of `test-disk.ps1`: `DK208` |
+| md23 | `md23-windows-arm64-name` | `agentspace-values/src/lib.rs` | Only `windows/amd64` takes a letter, not every platform whose OS is `windows` | 1 of `test-disk.ps1`: `DK203` |
+| md24 | `md24-file-disk-twice` | `agentspace-state/src/lib.rs` | A state file whose record names one disk twice is taken | 1 of `test-disk.ps1`: `DK209` |
 
 **The crate tests that fail under `md17` to `md24`**, run on `linux/arm64` with each plant's own crate alone:
 
@@ -687,3 +687,19 @@ operator's](../../operator/plants/README.md#the-v116-linux-ladder-plant), each o
 | mm2 | `mm2-wrong-size-named` | `agentspace-driver-ec2/src/reasons.rs` | `unsupported_memory` names the largest size that has the memory, not the smallest |
 | mm3 | `mm3-plan-memory-off` | `agentspace-cli/src/commands/create.rs` | A plan's memory is left off the lease |
 | mm4 | `mm4-floor-out` | `agentspace-plan/src/size.rs` | A plan of 3 or 4 agents asks for F1's figure and not 16 GiB |
+
+## The v1.16 lease disk plants of the lease CLI
+
+**RFC 2119 keywords again.** E1.16-T02-S02 (#0609; D217 K6) has the lease CLI tell a pending lease of its disks that
+failed. Its two plants of the CLI are `patches/ld5.patch` and `ld6.patch`, one edit to
+`agentspace-cli/src/commands/show.rs` each; the other four are [the operator folder's](../../operator/plants/README.md).
+A tagged result of [`test-setup-cause-disks.ps1`](../test-setup-cause-disks.ps1) MUST fail under its plant.
+[conformance.md](../../../docs/conformance.md), "E1.16-T02-S02's cases and plants", lists the cases.
+
+| Plant | Tag | The fault |
+|---|---|---|
+| ld5 | `ld5-limit-wait-goes-on` | A wait ends on `disk-changing` alone, not on `disk-limit` |
+| ld6 | `ld6-told-of-others-disk` | A lease is told of any disk's fault, its own or not |
+
+The story's code also made `md10`, `rc34`, `wl1` to `wl3`, `wl7`, `wl10` and `ws9` stale; each was made again with the
+same fault.

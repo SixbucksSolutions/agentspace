@@ -13,22 +13,27 @@
 # - 32 to 512 GiB with a name, 32 to 16384 with a letter; 3000 to 80000 IOPS, at most 500 for each GiB; 125 to 2000 MiB/s,
 #   at most a quarter of the IOPS. IOPS not given count as 16000.
 # - A lease made with it holds `disks`, in the order given, after `memory_gib` and before `label` and `ttl_seconds`.
-# - Until #0609 the driver answers it `unsatisfiable` with `unsupported_disk`, and makes nothing. From v1.16's T02
-#   (E1.16-T02-S01, #0608) it serves memory, so --memory beside a disk adds `unsupported_memory`, before the disk's
-#   reason, only past the most the size has.
+# - From #0609 (E1.16-T02-S02; D217 K3) a lease that asks for a disk is never `ready` at once: it is `pending` on a
+#   host that another lease holds too, with a provisioning run started when one is due, and it keeps no other lease
+#   of that host `pending`. Place never answers `unsupported_disk`: only a run, which reads the host's disks, does
+#   (conformance/operator/test-lease-disks.ps1).
+# - --memory beside a disk is judged first (#0608; D217 M2, M3): past the most the size has it is `unsupported_memory`, and
+#   more than a held host has it is `no_capacity`, whatever the disk.
 #
 # The results, each DK<n> in the order printed:
 #   The usage errors of --disk, a fifth one among them.
 #   Every refusal of a value, its message byte for byte, the order of a disk's checks, a name given twice, the order in
 #     which bad values are reported, and that no refused line made a record.
 #   Every accepted form and each edge, on each platform, and every other flag beside it: document, record and list, the
-#     one reason, and that nothing was issued and no host made.
-#   Every reason it joins, and a plan no size holds.
+#     lease pending, and that nothing was issued.
+#   The reasons of a platform, a profile, a size and memory beside it, none of the disk's, and a plan no size holds.
 #   get, list and release of such a lease, and a state file whose record names one disk twice.
+#   The provisioning run such a lease starts, on a held host and on one that none holds, and what it keeps from other
+#     leases.
 #
 # Plants (docs/conformance.md, "v1.16-T01-S06's cases and plants"; conformance/lease-cli/plants/README.md): each result
 # names the plants it certainly fails on, and not every one, or says why it has none. md1 to md6 are the value rules, md7
-# one name twice, md8 a fifth disk, md11 the disk reason left out, md13 the document without disks and md14 the record
+# one name twice, md8 a fifth disk, md13 the document without disks and md14 the record
 # without a disk's figures. md17 is an unknown key, md18, md19 and md20 the ranges of iops, mbps and the smallest size, md22
 # the label read before the disks, md23 a name on windows/arm64 and md24 the read of a record that names one disk twice.
 #
@@ -83,17 +88,16 @@ function Test-DkRefused {
   Test-MdError "$id ($values): $(Format-ConformanceLine (@('lease') + $line + @('--disk', $show))) is invalid_value on field disk, exit 2: $Why ($Plant)" ($line + @('--disk', $Value)) -Code invalid_value -Field disk -Message $Message
 }
 
-# One accepted create that asks for disks: unsatisfiable with the disks' reason alone unless -Codes says otherwise, and the
+# One accepted create that asks for disks: pending unless -Codes gives the reasons it is unsatisfiable for, and the
 # member as given. $Disk is one `name|gib|iops|mbps` for each, as ConvertTo-MdDisksJson takes it.
 function Test-DkTaken {
   param(
     [Parameter(Mandatory)][string]$Say, [Parameter(Mandatory)][AllowEmptyString()][string[]]$Extra, [Parameter(Mandatory)][string[]]$Disk, [Parameter(Mandatory)][string]$Plants,
-    [string]$Platform = 'linux/arm64', [string]$Size = 'm', [string]$Project = 'mdheld', [string[]]$Codes = @(), [string[]]$Messages = @(), [string]$Memory = '', [switch]$Label, [switch]$Aws
+    [string]$Platform = 'linux/arm64', [string]$Size = 'm', [string]$Project = 'mdheld', [string[]]$Codes = @(), [string[]]$Messages = @(), [string]$Memory = '', [switch]$Label, [switch]$Aws, [hashtable]$Set = @{}
   )
-  if ($Codes.Count -eq 0) { $Codes = @('unsupported_disk'); $Messages = @((Get-MdDiskReason @($Disk | ForEach-Object { ($_ -split '\|')[0] }))) }
   $id = Get-MdId
   $line = @('lease', 'create', '--project', $Project) + $(if ($Platform -cne 'linux/arm64') { @('--platform', $Platform) } else { @() }) + $Extra
-  $p = Get-MdTakenProblems -Extra $Extra -Memory $Memory -Disks (ConvertTo-MdDisksJson -Disk $Disk) -Project $Project -Platform $Platform -Size $Size -Codes $Codes -Messages $Messages -Label:$Label -Aws:$Aws
+  $p = Get-MdTakenProblems -Extra $Extra -Memory $Memory -Disks (ConvertTo-MdDisksJson -Disk $Disk) -Project $Project -Platform $Platform -Size $Size -Codes $Codes -Messages $Messages -Label:$Label -Aws:$Aws -Env $Set
   Complete-ConformanceCheck -Name "$id ($script:MdCreate; $script:MdFields): $(Format-ConformanceLine $line) $Say ($Plants)" -Problems $p
 }
 
@@ -334,9 +338,9 @@ try {
 
   # ===== Every accepted form =====
 
-  $taken = 'plants md11-no-unsupported-disk, md13-doc-no-disks'
-  $figures = "$taken, md14-record-no-figures"
-  Test-DkTaken -Say 'keeps one disk with no figure as given, with no iops and mbps member, in the document, the record and the list, and makes nothing' -Extra @('--disk', 'agentspace-git-repo:128') -Disk @('agentspace-git-repo|128') -Plants $taken -Aws
+  $taken = 'plant md13-doc-no-disks'
+  $figures = 'plants md13-doc-no-disks, md14-record-no-figures'
+  Test-DkTaken -Say 'keeps one disk with no figure as given, with no iops and mbps member, in the document, the record and the list, pending on a host another lease holds, and issues nothing' -Extra @('--disk', 'agentspace-git-repo:128') -Disk @('agentspace-git-repo|128') -Plants $taken -Aws
   Test-DkTaken -Say 'keeps both figures' -Extra @('--disk', 'agentspace-git-repo:128,iops=16000,mbps=1000') -Disk @('agentspace-git-repo|128|16000|1000') -Plants $figures -Aws
   Test-DkTaken -Say 'keeps iops alone' -Extra @('--disk', 'agentspace-git-repo:128,iops=3000') -Disk @('agentspace-git-repo|128|3000') -Plants $figures
   Test-DkTaken -Say 'keeps mbps alone, iops counting 16000' -Extra @('--disk', 'agentspace-git-repo:128,mbps=2000') -Disk @('agentspace-git-repo|128||2000') -Plants $figures
@@ -387,27 +391,30 @@ try {
 
   # ===== Beside the other flags =====
 
-  $mem = 'plants md10-no-unsupported-memory, md11-no-unsupported-disk, md12-doc-no-memory, md13-doc-no-disks'
-  $held = 'plants md11-no-unsupported-disk, md12-doc-no-memory, md13-doc-no-disks'
-  Test-DkTaken -Say 'takes --memory, memory_gib and then disks, and keeps the disk''s reason alone, the memory fitting m' -Extra @('--disk', 'a-repo:64', '--memory', '32') -Disk @('a-repo|64') -Memory '32' -Plants $held -Aws
-  Test-DkTaken -Say 'lists the memory''s reason and then the disk''s, the memory past m' -Extra @('--disk', 'a-repo:64', '--memory', '64') -Disk @('a-repo|64') -Memory '64' -Codes @('unsupported_memory', 'unsupported_disk') -Messages @((Get-MdMemoryLarger -Gib '64' -Size 'm' -Most 32 -Enough 'l'), (Get-MdDiskReason @('a-repo'))) -Plants $mem -Aws
+  $mem = 'plants md10-no-unsupported-memory, md12-doc-no-memory, md13-doc-no-disks'
+  $held = 'plants md12-doc-no-memory, md13-doc-no-disks'
+  # A lease of memory and a disk (D217 M2, K3): the held m host has 8 GiB.
+  Test-DkTaken -Say 'takes --memory, memory_gib and then disks, pending on a held host that has the memory' -Extra @('--disk', 'a-repo:64', '--memory', '8') -Disk @('a-repo|64') -Memory '8' -Plants $held -Aws
+  Test-DkTaken -Say 'is no_capacity for the memory on a held host with less, before any disk is thought of' -Extra @('--disk', 'a-repo:64', '--memory', '32') -Disk @('a-repo|64') -Memory '32' -Codes @('no_capacity') -Messages @((Get-MdMemoryHeld '32' 'm')) -Plants $held
+  Test-DkTaken -Say 'has the memory''s reason alone, the memory past m' -Extra @('--disk', 'a-repo:64', '--memory', '64') -Disk @('a-repo|64') -Memory '64' -Codes @('unsupported_memory') -Messages @((Get-MdMemoryLarger -Gib '64' -Size 'm' -Most 32 -Enough 'l')) -Plants $mem -Aws
   Test-DkTaken -Say 'takes --class, disks right after class' -Extra @('--class', 'm', '--disk', 'D:128') -Disk @('D|128') -Platform 'windows/amd64' -Size 'xl' -Plants $taken
-  Test-DkTaken -Say 'takes --gpu and --memory, gpu, memory_gib and disks' -Extra @('--gpu', 'l4', '--memory', '64', '--disk', 'D:128') -Disk @('D|128') -Memory '64' -Platform 'windows/amd64' -Size 'xl' -Plants $held
+  Test-DkTaken -Say 'takes --gpu and --memory, gpu, memory_gib and disks, no_capacity on a held host with no GPU' -Extra @('--gpu', 'l4', '--memory', '64', '--disk', 'D:128') -Disk @('D|128') -Memory '64' -Platform 'windows/amd64' -Size 'xl' -Codes @('no_capacity') -Messages @('No capacity can be found for project ''mdheld'' at size ''xl'' with GPU ''l4'': its host is serving other leases without that GPU. Release them first.') -Plants $held
   Test-DkTaken -Say 'takes --resident, disks right after resident' -Extra @('--resident', '--disk', 'a-repo:64') -Disk @('a-repo|64') -Size 'xs' -Plants $taken
   Test-DkTaken -Say 'takes --plan, memory_gib, the plan''s own, after sized_for and then disks' -Extra @('--plan', 'ok.json', '--disk', 'a-repo:64') -Disk @('a-repo|64') -Memory '6' -Size 's' -Plants $taken
   Test-DkTaken -Say 'takes --label, disks before label' -Extra @('--label', '#0553', '--disk', 'a-repo:64') -Disk @('a-repo|64') -Label -Plants $taken
-  Test-DkTaken -Say 'takes --memory and --label, memory_gib, disks, label' -Extra @('--disk', 'a-repo:64', '--label', 'architect', '--memory', '16') -Disk @('a-repo|64') -Memory '16' -Label -Plants $held
-  Test-DkTaken -Say 'takes --size, --ttl and --wait' -Extra @('--size', 'l', '--ttl', '2h', '--wait', '--disk', 'a-repo:64') -Disk @('a-repo|64') -Size 'l' -Plants $taken
+  Test-DkTaken -Say 'takes --memory and --label, memory_gib, disks, label' -Extra @('--disk', 'a-repo:64', '--label', 'architect', '--memory', '8') -Disk @('a-repo|64') -Memory '8' -Label -Plants $held
+  Test-DkTaken -Say 'takes --size, --ttl and --wait, and prints the lease pending once the wait''s bound has passed' -Extra @('--size', 's', '--ttl', '2h', '--wait', '--disk', 'a-repo:64') -Disk @('a-repo|64') -Size 's' -Plants $taken -Set @{ AGENTSPACE_WAIT_SECONDS = '3' }
+  Test-DkTaken -Say 'is no_capacity on a held host smaller than its size, as a lease with no disk is, and keeps disks' -Extra @('--size', 'l', '--disk', 'a-repo:64') -Disk @('a-repo|64') -Size 'l' -Codes @('no_capacity') -Messages @((Get-LpSmallerMessage 'mdheld' 'l')) -Plants $taken
 
-  # ===== With the other reasons, in the contract's order =====
+  # ===== With the other reasons, none of them the disk's =====
 
-  Test-DkTaken -Say 'lists unsupported_size and then the disk''s reason' -Extra @('--size', 'xxl', '--disk', 'a-repo:64') -Disk @('a-repo|64') -Size 'xxl' -Codes @('unsupported_size', 'unsupported_disk') -Messages @((Get-LpSizeMessage 'xxl'), (Get-MdDiskReason @('a-repo'))) -Plants $taken
-  Test-DkTaken -Say 'lists all five reasons of a platform, a profile, a size, memory and a disk' -Extra (@('--profile', 'agent-linux@1', '--size', 'xxl', '--memory', '513') + (ConvertTo-DkFlags @('a-repo:64'))) -Disk @('a-repo|64') -Memory '513' -Project 'mdother' -Platform 'darwin/arm64' -Size 'xxl' `
-    -Codes @('unsupported_platform', 'unsupported_profile', 'unsupported_size', 'unsupported_memory', 'unsupported_disk') -Messages @((Get-LpPlatformMessage 'darwin/arm64'), (Get-LpProfileMessage 'agent-linux@1' 'darwin/arm64'), (Get-LpSizeMessage 'xxl'), (Get-MdMemoryAny -Gib '513' -Max 512), (Get-MdDiskReason @('a-repo'))) -Plants 'plants md10-no-unsupported-memory, md11-no-unsupported-disk, md12-doc-no-memory, md13-doc-no-disks'
-  Test-DkTaken -Say 'takes a letter on windows/arm64, whose OS is windows, and lists the platform''s reason and the disk''s' -Extra @('--disk', 'e:1000') -Disk @('E|1000') -Project 'mdother' -Platform 'windows/arm64' `
-    -Codes @('unsupported_platform', 'unsupported_disk') -Messages @((Get-LpPlatformMessage 'windows/arm64'), (Get-MdDiskReason @('E'))) -Plants "$taken, md23-windows-arm64-name"
+  Test-DkTaken -Say 'lists unsupported_size alone, with no reason of the disk''s' -Extra @('--size', 'xxl', '--disk', 'a-repo:64') -Disk @('a-repo|64') -Size 'xxl' -Codes @('unsupported_size') -Messages @((Get-LpSizeMessage 'xxl')) -Plants $taken
+  Test-DkTaken -Say 'lists the four reasons of a platform, a profile, a size and memory, with no reason of the disk''s' -Extra (@('--profile', 'agent-linux@1', '--size', 'xxl', '--memory', '513') + (ConvertTo-DkFlags @('a-repo:64'))) -Disk @('a-repo|64') -Memory '513' -Project 'mdother' -Platform 'darwin/arm64' -Size 'xxl' `
+    -Codes @('unsupported_platform', 'unsupported_profile', 'unsupported_size', 'unsupported_memory') -Messages @((Get-LpPlatformMessage 'darwin/arm64'), (Get-LpProfileMessage 'agent-linux@1' 'darwin/arm64'), (Get-LpSizeMessage 'xxl'), (Get-MdMemoryAny -Gib '513' -Max 512)) -Plants 'plants md10-no-unsupported-memory, md12-doc-no-memory, md13-doc-no-disks'
+  Test-DkTaken -Say 'takes a letter on windows/arm64, whose OS is windows, and lists the platform''s reason alone' -Extra @('--disk', 'e:1000') -Disk @('E|1000') -Project 'mdother' -Platform 'windows/arm64' `
+    -Codes @('unsupported_platform') -Messages @((Get-LpPlatformMessage 'windows/arm64')) -Plants 'plants md13-doc-no-disks, md23-windows-arm64-name'
   Test-DkTaken -Say 'takes a name on a platform that is not supported and whose OS is not windows' -Extra @('--disk', 'a-repo:64') -Disk @('a-repo|64') -Project 'mdother' -Platform 'darwin/arm64' `
-    -Codes @('unsupported_platform', 'unsupported_disk') -Messages @((Get-LpPlatformMessage 'darwin/arm64'), (Get-MdDiskReason @('a-repo'))) -Plants $taken
+    -Codes @('unsupported_platform') -Messages @((Get-LpPlatformMessage 'darwin/arm64')) -Plants $taken
 
   $id = Get-MdId
   $r = Invoke-MdLease -Arguments ($W + @('--plan', 'big.json') + (ConvertTo-DkFlags @('b-repo:64,iops=4000', 'a-repo:64')))
@@ -432,9 +439,10 @@ try {
       foreach ($x in (Get-ConformanceSuccessProblems -Run $r -Schema $schema)) { $p.Add($x) }
       foreach ($x in (Get-MdMemberProblems -Text $r.Stdout -Id $madeId -Disks $kept -What "What $verb printed")) { $p.Add($x) }
       foreach ($x in (Get-MdRecordProblems -Lab $lab -Id $madeId -Disks $kept)) { $p.Add($x) }
-      if ($verb -cne 'list' -and $r.Json -is [hashtable] -and (ConvertTo-CcCanonical $r.Json) -cne (ConvertTo-CcCanonical $made.Json)) { $p.Add("$verb printed another document than create did") }
+      if ($verb -ceq 'get' -and $r.Json -is [hashtable] -and (ConvertTo-CcCanonical $r.Json) -cne (ConvertTo-CcCanonical $made.Json)) { $p.Add("get printed another document than create did") }
+      if ($verb -ceq 'release' -and $r.Json -is [hashtable] -and $r.Json['state'] -cne 'released') { $p.Add("The released lease's state is $($r.Json['state'])") }
     }
-    Complete-ConformanceCheck -Name "$id (lease-api.md#agentspace-lease-$($verb)): lease $verb of an unsatisfiable lease made with two disks keeps them, in what it prints and in the record (plants md13-doc-no-disks, md14-record-no-figures$(if ($verb -ceq 'release') { ', md11-no-unsupported-disk' }))" -Problems $p
+    Complete-ConformanceCheck -Name "$id (lease-api.md#agentspace-lease-$($verb)): lease $verb of a pending lease made with two disks keeps them, in what it prints and in the record (plants md13-doc-no-disks, md14-record-no-figures)" -Problems $p
   }
 
   # ===== A state file whose record names one disk twice (state.md) =====
@@ -454,6 +462,33 @@ try {
     [IO.File]::WriteAllText((Assert-ConformancePath -ConformanceHome $lab -Path $path), $text, [Text.UTF8Encoding]::new($false))
   }
   Complete-ConformanceCheck -Name "$id ($script:MdState): A lease state file whose record names one disk twice is not valid, so list fails with internal (plant md24-file-disk-twice)" -Problems $p
+
+  # ===== The run a disk lease starts, and what it keeps from other leases (#0609; driver.md, rows 1 and 8) =====
+
+  # A project of a held host and one of a host that no lease holds, each with no last_attempt_at, so that a run is due.
+  Set-ConformanceListedElsewhere -ConformanceHome $lab -Name 'mdother'
+  [void](Set-LpHosts -Lab $lab -Records @(
+      (New-LpHostRecord -Project 'mdrun' -InstanceType $script:LpPlatform['linux/arm64'].Type['m']),
+      (New-LpHostRecord -Project 'mdfree' -InstanceType $script:LpPlatform['linux/arm64'].Type['m'])))
+  [void](Add-ConformanceHolderLease -ConformanceHome $lab -Project 'mdrun' -Platform 'linux/arm64')
+  foreach ($c in @(
+      @{ Project = 'mdrun'; Say = 'on a host another lease holds'; Then = 'ready'; ThenSay = 'ready at once, since the disk lease keeps no lease of a held host waiting' },
+      @{ Project = 'mdfree'; Say = 'on a host that no lease holds'; Then = 'pending'; ThenSay = 'pending, as with any pending lease that a run would place' })) {
+    $runs = New-PvStandIn -Lab $lab -Name "run-$($c.Project)"
+    $id = Get-MdId
+    $r = Invoke-MdLease -Arguments @('create', '--project', $c.Project, '--disk', 'agentspace-git-repo:64') -Set @{ AGENTSPACE_PROVISION_CMD = $runs.Path }
+    $p = Get-MdPendingProblems -Run $r -Project $c.Project
+    foreach ($x in (Get-PvStartedOnceProblems -StandIn $runs -Project $c.Project)) { $p.Add($x) }
+    Complete-ConformanceCheck -Name "$id ($script:MdCreate): create --disk $($c.Say) is pending, never ready at once, and starts one provisioning run of the host (no plant: none made for place's answer)" -Problems $p
+    $id = Get-MdId
+    $started = @(Get-PvStartedLines $runs).Count
+    $r = Invoke-MdLease -Arguments @('create', '--project', $c.Project) -Set @{ AGENTSPACE_PROVISION_CMD = $runs.Path }
+    $p = if ($c.Then -ceq 'pending') { Get-MdPendingProblems -Run $r -Project $c.Project } else { Get-ConformanceSuccessProblems -Run $r }
+    if ($c.Then -ceq 'ready' -and ($r.Json -isnot [hashtable] -or $r.Json['state'] -cne 'ready')) { $p.Add("The lease's state is not ready") }
+    if (@(Get-PvStartedLines $runs).Count -ne $started) { $p.Add('A second provisioning run was started') }
+    Complete-ConformanceCheck -Name "$id ($script:MdCreate): after it, a create with no disk $($c.Say) is $($c.ThenSay) (no plant: none made for row 1)" -Problems $p
+    Clear-PvCleanup -Lab $lab
+  }
 } catch {
   Write-ConformanceResult -Name 'test-disk.ps1: The check ran to its end without an unexpected error' -Status FAIL -Reason "$(ConvertTo-ConformanceMasked $_.Exception.Message) at line $($_.InvocationInfo.ScriptLineNumber)"
 } finally {

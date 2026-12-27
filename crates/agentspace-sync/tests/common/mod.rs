@@ -728,6 +728,12 @@ impl Rig {
                 "rule=0{US}describe-instance-information{US}0{US}{}{US}",
                 json_online()
             ),
+            // A full run's read of its host's boot disk (operator.md, provision; D222 V3), which has its
+            // speed already, so that the run changes nothing and says nothing of it.
+            format!(
+                "rule=0{US}describe-volumes{US}0{US}{}{US}",
+                json_boot_disk()
+            ),
             format!("rule=0{US}send-command{US}0{US}{}{US}", json_sent()),
             format!(
                 "rule=0{US}get-command-invocation{US}0{US}{}{US}",
@@ -1167,6 +1173,11 @@ pub const DEFAULT_IMAGE: &str = "ami-0d0d0d0d";
 /// `deploy` reads (D111).
 pub const ARM64_PARAMETER: &str =
     "/aws/service/canonical/ubuntu/server-minimal/26.04/stable/current/arm64/hvm/ebs-gp3/ami-id";
+
+/// `ec2 describe-volumes`' answer for a boot disk that has its speed. Its ID is made up.
+pub fn json_boot_disk() -> String {
+    "{\"Volumes\":[{\"VolumeId\":\"vol-0a40b1c2d3e4f5a6b\",\"VolumeType\":\"gp3\",\"Size\":100,\"Iops\":16000,\"Throughput\":1000}]}".to_string()
+}
 
 /// `ssm describe-instance-information`'s answer for a host whose Session Manager agent is online.
 pub fn json_online() -> String {

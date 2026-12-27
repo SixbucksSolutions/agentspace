@@ -122,10 +122,8 @@ lease holds changes that compute to what is asked.
 **A lease made with a plan asks for its memory by itself** (D217 M4), so it gets no less than it did, and it now has
 `memory_gib` ([Plan](#plan)).
 
-**The installed build does not serve `--disk` yet** (D218 G2, G9). It takes the flag, records what was asked and
-prints it, and answers every such lease `unsatisfiable`, with `unsupported_disk`: it makes no
-compute, no credential and no disk. So a caller SHOULD NOT give it until a later build of v1.16 serves it, which
-this section will say.
+**`--disk` is served from #0609**: the lease is `ready` only once each of its disks is on the host
+([Disk](#disk)).
 
 | Change | Where | Could fail a v3 schema |
 |---|---|---|
@@ -150,6 +148,8 @@ R2). This changes no document, schema, state, error or exit code.
 |---|---|---|
 | The one warning line that `get`, `get --wait` and `create --wait` MAY write when they succeed has two forms more: AWS refused the stack of the lease's host, or the role agentspace makes stacks with could not be taken, at the last try or at an earlier one. Until v1.16 it said that the try failed at its `deploy` step | [Why a lease stays pending](#why-a-lease-stays-pending) | No: stderr is text, and a success MAY already write a warning line |
 | A `--wait` ends at once, before its bound, when it finds that the last try ended so, and prints the lease `pending`, exit 0, as for a refused command | [`create`](#agentspace-lease-create), [`get`](#agentspace-lease-get) | No: a document and an exit code v3 already gives |
+| That line has four forms more for a lease that asked for disks (E1.16-T02-S02, #0609; D217 K6): a disk that could not be made or mounted, one AWS has not finished changing, one that has had AWS's four changes in 24 hours, and an earlier try that failed for a disk. A lease that asked for none is never told of one | [Why a lease stays pending](#why-a-lease-stays-pending) | No: stderr is text |
+| A `--wait` ends at once when AWS will not change one of the lease's own disks yet | The same two | No: as above |
 
 ## Changes in v1.15, within v3
 
@@ -653,12 +653,16 @@ agentspace lease <get or create>: warning: The lease's host is not ready: <why>
 | That read found the project on the list, with no host on the platform and no approval of it | `its project is not approved for the lease's platform. agentspace's keeper can put that right. The lease stays pending; ask again once that is put right.` | When two polls in a row find it |
 | That read could not read the host registry, or the project list when it needed it | `agentspace's host records or project list could not be read. agentspace's keeper can put that right. The lease stays pending; ask again once that is put right.` | When two polls in a row find it |
 | The command found a try due and could not start it, and has not started one, or read of one that failed, since | `a try at setting it up could not be started. agentspace's keeper can say why. The lease stays pending, and a later try can still place it.` | No |
+| From v1.16, the last try found that AWS had not finished its last change of a disk the lease asked for, and no later try has begun | `AWS is still making its last change of disk '<disk>', which can take hours, so it does not have what the lease asks yet. The lease stays pending: ask again later with agentspace lease get <id> --wait.` | At once |
+| From v1.16, the last try found that a disk the lease asked for has had all the changes AWS allows for now, and no later try has begun | `AWS allows four changes of a disk in 24 hours, and disk '<disk>' has had them, so it does not have what the lease asks yet. The lease stays pending: ask again later with agentspace lease get <id> --wait.` | At once |
+| From v1.16, the last try could not make a disk the lease asked for, or have the host mount it, and no later try has begun | `the last try at setting it up could not make or mount disk '<disk>'. agentspace's keeper can say why. The lease stays pending, and a later try can still place it.` | No |
 | The last try failed at one of its steps, and no later try has begun | `the last try at setting it up failed at its <step> step. agentspace's keeper can say why. The lease stays pending, and a later try can still place it.` | No |
 | From v1.15, the last try found that AWS has no host of its type free, and no later try has begun | `the last try at setting it up found that AWS has no <type> host free in <zones>. The lease stays pending, and a later try can still place it: run agentspace lease get <id> --wait to start one, at most one every 5 minutes.` | No |
 | The last try found one of the three things above, and no later try has begun | `the last try at setting it up <found>. The lease stays pending.` | No |
 | An earlier try ended because AWS refused a command, and a new one has begun since | `AWS refused a command in an earlier try at setting it up, and a new try has begun since. The lease stays pending.` | No |
 | From v1.16, an earlier try ended because AWS refused the host's stack, or because that role could not be taken, and a new one has begun since | `AWS refused its stack in an earlier try at setting it up, or the role agentspace makes stacks with could not be taken, and a new try has begun since. The lease stays pending.` | No |
 | From v1.15, an earlier try found that AWS has no host of its type free, and a new one has begun since | `an earlier try at setting it up found that AWS has no <type> host free in <zones>, and a new try has begun since. The lease stays pending.` | No |
+| From v1.16, an earlier try failed for a disk the lease asked for, and a new one has begun since | `an earlier try at setting it up could not give it disk '<disk>', and a new try has begun since. The lease stays pending.` | No |
 | An earlier try failed at one of its steps, or found one of the three things, and a new one has begun since | `an earlier try at setting it up <failed at its <step> step, or found>, and a new try has begun since. The lease stays pending.` | No |
 
 `<found>` is one of three: `found that its project is not on agentspace's project list`, `found that its project
@@ -671,6 +675,13 @@ ID. A later try asks again in every zone (#0558, D206 W7; [operator.md, No
 capacity](operator.md#no-capacity)). **Only a `create` for the project or a `get` of a `pending` lease starts one**, each
 poll of a `--wait` included, at most one every 5 minutes after a try that failed ([driver.md,
 Starting a provisioning run](driver.md#starting-a-provisioning-run)).
+
+`<disk>` is the disk's name, or its letter on Windows (#0609; [operator.md, A lease's
+disks](operator.md#a-leases-disks)). **A lease is told of the disks it asked for alone, and only of a try that ended after
+the lease was made**: a try that failed for another lease's disk, or before this lease was there, is no failure to it. **The
+try says which disk failed and not for whom**, so a lease can be told of a disk that it shares, though the disk has what
+this lease asks. With several of its own, one is told: the first that has had all its changes, else the
+first that AWS is still changing, else the first of the others.
 
 `<step>` is one of eight words (seven until v1.15, which added `gpu`), each a step of the run that sets the host up
 ([operator.md, provision](operator.md#provision)):
@@ -1454,7 +1465,7 @@ larger. One that is `plan_too_large` has `--memory`'s alone, or none.
 | `unsupported_profile` | No backend can provide the profile asked for, on the platform asked for: from agentspace's v0.12 release, a profile that does not go with the platform is this reason (D93; [Profile](#profile)). |
 | `unsupported_size` | No backend can provide the size asked for, on the platform asked for: from agentspace's v1.0 release, `xs` on `windows/amd64` is this reason (D131; [Size](#size)), and from v1.15, every size there but `xl`, `2xl` and `4xl`, and for a lease that asks for a GPU every size but those three on any platform (D206 G3, G4b; [GPU](#gpu)), and for a lease that asks for class `c` every size but `2xl` and `4xl` on any platform (D206 G4c; [Class](#class)), and for class `r` every size but `xl`, `2xl` and `4xl` (D206 G4f). |
 | `unsupported_memory` | From v1.16: no backend can provide the [memory](#memory) asked for with the vCPUs of the size asked for, or with the GPU (D217 M3). Beside `unsupported_size` it is listed only when no size has the memory. |
-| `unsupported_disk` | From v1.16: no backend can provide a [disk](#disk) asked for. **The installed build serves none, so every lease that asks for one has this reason**, but one that is `plan_too_large` (D218 G2). One reason names every disk. |
+| `unsupported_disk` | From v1.16: no backend can provide a [disk](#disk) asked for: the project's host would have more than the four disks it can have (#0609; D219 N3). **The lease is `pending` first**, since only the setup of its host finds how many the host has, so a caller MUST read the lease again to see it. One reason names every disk that is not there yet. |
 | `plan_too_large` | The lease's turn of its plan, from `--plan` or `--epic`, has more agents at once than agentspace sizes: more than 32 agents, agentspace's limit for one turn, or more than `xl`, the largest size a plan takes, holds at agentspace's footprint ([Plan](#plan); D131, D193). It is always the lease's only reason, and the lease's `size` is `xl` (D75, D81, D84). |
 | `no_capacity` | The request is supported, but no capacity can be found for it: in v3, its project is on the project list but has no host on the lease's platform and is not approved for one there (D91; from v1.13 a project that is not on the list is the error `unknown_project` instead, D191 U1), or its project's host on that platform is serving other leases at a smaller size (D66, D68), or, from v1.15, with less memory than the class asked for (D206 G4c, G4f), or, from v1.16, than the memory asked for (D217 M2), or, from v1.11, its project had no host there and no zone of the region a new one can go in offers the size (D183 Z2), or, from v1.15, the GPU asked for cannot be had: that host is in use and lacks the GPU or cannot set it up, no zone of the region offers it, or the host's own zone does not (D206 G5, G6, N3). |
 
@@ -1605,12 +1616,11 @@ quote the same normalized platform.
   - `Memory of <n> GiB is more than any size has: the most is <max> GiB, at size <largest>.`, beside `unsupported_size`.
   - For a lease that asks for a GPU they read `size '<size>' has with GPU '<gpu>'`, `The smallest size with that GPU that has
     it`, `No size with that GPU has it` and `any size has with GPU '<gpu>'` in those places.
-- **From v1.16, for a lease that asks for a disk, one more** (D218 G2, G9; #0606), until a build serves
-  them. agentspace's driver MUST emit it byte for byte, after every other reason that applies:
-  - `Disk '<name>' cannot be served yet; this build of agentspace adds no disk to a lease. Leave --disk out.`, where
-    `<name>` is the disk's normalized name. For several disks it begins `Disks '<name>' and '<name>' cannot be served
-    yet;` or `Disks '<name>', '<name>' and '<name>' cannot be served yet;`, each name in the order of `disks`, and goes on
-    the same.
+- **From v1.16, for a lease that asks for a disk, one more** (D219 N3; #0609). agentspace's driver MUST emit it byte for
+  byte, and it is then the lease's one reason:
+  - `Disk '<name>' cannot be added: a host can have four disks, and the project's host already has <a>, <b>, <c> and <d>. Ask for one of those by its name.`,
+    where `<name>` is the disk that the host does not have yet, and `<a>` to `<d>` are those it has. For several it
+    begins `Disks '<name>' and '<name>' cannot be added:`, each name in the order of `disks`, and goes on the same.
 - `Plan's busiest turn '<turn>' has <n> agents at once; the largest size a plan takes, xl, holds <m>.`
   (D75; from v0.10, #0050; from v1.13, #0518, in place of `...; the largest size, xl, holds <m>.`,
   since `2xl` is larger and no plan takes it, D193), where `<turn>` is `sized_for.turn`, written as the plan writes it,
@@ -2741,9 +2751,21 @@ vCPUs.
 
 **From v1.16 (#0606), `--disk` asks for a disk beside the host's own, by a name, a size and, when they matter, a speed**
 (D217 K1, K2; D219 N1, N2): `<name>:<GiB>[,iops=<n>][,mbps=<n>]`. It MAY be given up to four times, once for each disk.
-- **The installed build does not serve it yet.** Every lease that asks for a disk is `unsatisfiable`, with
-  `unsupported_disk` ([Fields](#fields); D218 G2, G9), and no disk is made. A plan that no size holds is
-  `plan_too_large` alone.
+- **The lease is `ready` only once each disk is on its host** (#0609; D217 K3), mounted at `/data/<name>`, or there as
+  `<letter>:` on Windows, with at least the size asked. So a lease that asks for a disk is always `pending` first, on a
+  host that other leases hold too, and a caller SHOULD give `--wait`. A lease that asks for none waits for no disk, but
+  for one that is being made as it comes to a host that no lease holds.
+- **A disk that is there is used as it is, with what is on it.** One that is not is made, and one that is smaller or
+  slower than asked is raised. **None is ever shrunk, slowed or formatted anew.** A raise of the speed MAY take hours, and
+  the lease does not wait for it.
+- **A disk outlives the lease** (D217 K4). It stays with the project's host, and is paid for while the host is stopped,
+  until a person has it removed (`agentspace-operator disk -Remove`), so a later lease that names it finds its files.
+  A lease that leaves it out changes nothing of it, and it is on the host all the same.
+- **Two leases that name one disk share it**, at the larger of the figures they ask for.
+- **A host has at most four disks.** A lease that would add a fifth becomes `unsatisfiable`, with `unsupported_disk`
+  ([Fields](#fields)), and nothing is made for it. A plan that no size holds is `plan_too_large` alone.
+- **AWS allows four changes of a disk in 24 hours, each once the one before is completed** (D217 K6). A lease that needs a
+  change AWS will not make yet stays `pending`, and says so ([Why a lease stays pending](#why-a-lease-stays-pending)).
 - **Its form:** the name, one `:`, the GiB, and then at most one `iops=` and one `mbps=`, in either order, each after
   one `,`. Surrounding whitespace is allowed around the whole value, and none inside it. The two keys are taken in any
   case. Each figure is ASCII digits alone, leading zeros allowed: a sign, a point or a unit is refused.
@@ -3150,7 +3172,7 @@ names or else the busiest, no size holds is never given the largest size a plan 
 | `--gpu <model>` | [GPU](#gpu) | None | `l4` or `l40s`, met on `windows/amd64` at `xl`, `2xl` and `4xl`. Not with `--plan`, `--board`, `--epic` or `--resident`. From v1.15 (#0544; D206 G1). |
 | `--class <class>` | [Class](#class) | None, met by the size's own minimum | `c`, `m` or `r`, met on `windows/amd64`, `c` at `2xl` and `4xl` and `m` and `r` at `xl`, `2xl` and `4xl`. Not with `--gpu`, `--plan`, `--board`, `--epic` or `--resident`. From v1.15 (#0574; D206 G4c), `r` from #0594 (D206 G4f). |
 | `--memory <GiB>` | [Memory](#memory) | None, met by the size's own memory, or with a plan what the plan asks | From 1 to 65536 GiB. Not with `--class`. From v1.16 (#0606, #0608; D217 M2, M5). At most 16 GiB at `xs` and `s`, then 32, 64, 128, 256 and 512, or a GPU's own; more is `unsatisfiable`. |
-| `--disk <name>:<GiB>[,iops=<n>][,mbps=<n>]` | [Disk](#disk) | None | A disk for the lease, by a name, or on Windows by a letter, as in `agentspace-git-repo:128` or `D:128`. MAY be given up to four times, once for each disk. With any other flag. From v1.16 (#0606; D217 K1, D219 N1). The installed build does not serve it yet, and answers the lease `unsatisfiable`. |
+| `--disk <name>:<GiB>[,iops=<n>][,mbps=<n>]` | [Disk](#disk) | None | A disk for the lease, by a name, or on Windows by a letter, as in `agentspace-git-repo:128` or `D:128`. MAY be given up to four times, once for each disk. With any other flag. From v1.16 (#0606, #0609; D217 K1, D219 N1). |
 | `--label <text>` | [Label](#label) | None | What the lease's host is for: a ticket, as in `0553`, or a keyword, as in `security_test`. With any other flag. From v1.15 (#0586; D210 Y9). |
 | `--ttl <duration>` | [TTL](#ttl) | `8h`, or with a plan the TTL its turn gives, or `24h` with `--resident` ([TTL](#ttl)) | From 1 minute to 24 hours. |
 | `--resident` | A switch; takes no value | Not resident | Makes a resident lease: `"resident": true`, size `xs` or `m`, `xs` by default, or from v1.15 `xl` on `windows/amd64`, where no `--size` is to be given (D206 G4b), and a TTL of 24 hours by default. Not with `--plan`, `--board`, `--epic` or, from v1.15, `--gpu` or `--class`, nor with a `--size` other than `xs` or `m`. From v1.2 (#0331; D138 R1 to R3, D139 E2; architect, 2026-12-05, for v1.2-T04, pins P1 to P5). |
@@ -3204,7 +3226,7 @@ console](operator.md#the-hosts-name-in-the-ec2-console) gives the name and the o
   does, with the lease printed `pending`, exit 0, and one warning line
   ([Why a lease stays pending](#why-a-lease-stays-pending)): from v1.13, when it finds that the last try at
   setting up the lease's host ended because AWS refused a command (D195 R4), or from v1.16 the host's stack
-  (D215 R2), and from v1.14, when two polls in
+  (D215 R2) or, for now, a change of one of the lease's own disks (#0609), and from v1.14, when two polls in
   a row find the same one of the three things that only a person can put right (D197 W3). **The lease is
   not released**, and a later `get` still carries on placing it.
   **No new try starts until 5 minutes after the last one began**, so a `--wait` asked within them ends at
@@ -3252,9 +3274,7 @@ for classes `m` and `r` what it is without `--class`, `xl` on `windows/amd64`.
 **`--memory <GiB>` asks for memory, and `--disk` for a disk** (from v1.16, #0606; D217, D219): [Memory](#memory) and
 [Disk](#disk) say which values are taken and how each is kept.
 - **Memory is served from #0608**, by the rules a size is ([Memory](#memory)).
-- **The installed build serves no disk yet**, so a lease that asks for one is `unsatisfiable` with
-  `unsupported_disk`, beside every other reason that applies ([Fields](#fields); D218 G2, G9). Nothing is issued,
-  and no compute or disk is made.
+- **A lease that asks for a disk is `pending` until the disk is on its host** (#0609; [Disk](#disk)).
 - **A plan that no size holds is still `plan_too_large` alone** (D81), and its lease keeps `memory_gib` and `disks`.
 - **The document and the record carry `memory_gib` and `disks`** in every state ([Fields](#fields);
   [docs/state.md](state.md#what-a-leases-memory-and-disks-add)).
@@ -3477,8 +3497,9 @@ Options:
                         Windows it is a letter, D to G, as in D:128. From 32 to 512 GiB,
                         or to 16384 on Windows. iops is 3000 to 80000, 16000 by default,
                         and at most 500 for each GiB. mbps is 125 to 2000, 1000 by
-                        default, and at most a quarter of iops. This build does not serve
-                        a disk yet, so the lease is unsatisfiable.
+                        default, and at most a quarter of iops. The lease is ready only
+                        once each disk is on its host, at /data/<name> on Linux. A disk
+                        stays when the lease ends, for the next one that names it.
   --plan <file>         Size the lease for a plan: a JSON file of turns, stories and
                         subagents. Picks the smallest size that holds its busiest turn,
                         and at least m from 3 agents, or xl on windows/amd64. Not with
@@ -3511,7 +3532,6 @@ xl, 2xl and 4xl, since every Windows host has at least 64 GiB of memory.
 A GPU, l4 or l40s, is met on windows/amd64 alone, at xl, 2xl and 4xl.
 A class, c, m or r, is met on windows/amd64 alone: c at 2xl and 4xl, and m and
 r at xl, 2xl and 4xl.
-No lease that asks for a disk can be met by this build yet.
 Any other well-formed value gives an unsatisfiable lease, never a substitute.
 So does a plan whose busiest turn, or the turn --turn names, no size holds.
 ```
@@ -3598,14 +3618,12 @@ Every other byte of this help is as in v1.05.
 Every other byte of this help is as
 in v1.13.
 
-**Five parts of this help changed in v1.16** (#0606, #0608; D217, D218 G9), within contract v3:
+**Four parts of this help changed in v1.16** (#0606, #0608, #0609; D217), within contract v3:
 - The usage line that begins `[--memory <GiB>]`, which is new and stands before the one that begins `[--label <text>]`.
 - The `--size` row's third line gives half the GiB it gave from `s` up, and its last says that `--memory` asks for more
   memory, where it said that a class does (#0608; D217 M1, M2).
 - The `--memory` row, of five lines, which is new and stands after the `--class` row.
-- The `--disk` row, of nine lines, which is new and stands after the `--memory` row.
-- The closing paragraph's seventh line, `No lease that asks for a disk can be met by this build yet.`, which is
-  new.
+- The `--disk` row, of ten lines, which is new and stands after the `--memory` row.
 
 Every other byte of this help is as in v1.15.
 
@@ -3650,7 +3668,8 @@ passed is printed as `expired`.
     later still after its bound.
   - **A wait ends before its bound in two cases alone. The first, from v1.13** (#0509, D195 R4), is when the last
     try at setting up the lease's host ended because AWS refused a command, or from v1.16 the host's stack, the
-    role agentspace makes stacks with not being taken included (D215 R2), and no later try has begun. Waiting on
+    role agentspace makes stacks with not being taken included (D215 R2), or because AWS will not change one of the
+    lease's own disks yet (#0609, D217 K6), and no later try has begun. Waiting on
     would not help until a person has put it right. The wait then prints the lease as it stands, `pending`,
     exits 0 and writes one warning line ([Why a lease stays
     pending](#why-a-lease-stays-pending)); the lease is unchanged. **A refusal that comes

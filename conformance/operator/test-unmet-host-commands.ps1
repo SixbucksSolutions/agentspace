@@ -116,7 +116,7 @@ Invoke-HostFile -FileName 'test-unmet-host-commands.ps1' -Body {
 
   # ============ grow -Host ============
   $s = 'operator.md#grow'
-  $growMsg = { param([string]$Id, [long]$From, [long]$To) "Growing $(Get-VolumeOf $Id) from $From to $To GiB (EBS allows one change per volume every 6 hours)..." }
+  $growMsg = { param([string]$Id, [long]$From, [long]$To) "Growing $(Get-VolumeOf $Id) from $From to $To GiB (AWS allows four changes of a volume in 24 hours, each once the one before has completed)..." }
   Test-HostCase "${s}: grow -Host <project> of a stopped host reads and changes that host's volume, prints the next-boot line, starts no ssh, and signs after step 2" @('grow', '-Host', 'agentspace') @{
     Exit = 0; Stderr = (Join-Lines @((& $growMsg $idA 20 22), 'The filesystem grows on its own at next boot.'))
     Calls = @((Get-CallDescribe $idA), (Get-CallVolumes $idA), (Get-CallModify $idA 22))

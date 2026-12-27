@@ -23,6 +23,8 @@
 #   them, to be noise. A read that fails MUST refuse, and a partition that has a file system MUST NOT be
 #   formatted, marker or not.
 # - Release takes the disk offline, so that the volume can be detached. It MUST NOT delete data.
+# - It MUST NOT exit 0 unless the partition is read back with its letter, since that exit is what makes the
+#   disk ready for a lease.
 # - It prints one line: on stdout when it is done, and on stderr when it is not. The line names a volume by
 #   its ID and a disk by its number. Exit 0 is done, 1 is not done and 2 is a usage error.
 #
@@ -436,8 +438,13 @@ try {
     # 9. The marker has done its work.
     $doing = 'Removing the marker of ' + $Volume
     Remove-AgentspaceMarker
+    # Exit 0 is what makes the disk ready for a lease, so the letter is read back and not taken on trust.
     $doing = 'Reading the ' + $Letter + ': volume'
-    $done = Get-AgentspaceVolume (@(Get-AgentspacePartitions $number)[0])
+    $partition = @(Get-AgentspacePartitions $number)[0]
+    if (-not (Test-AgentspaceLetter $partition)) {
+        Stop-AgentspaceDisk ($named + ' was given ' + $Letter + ':, but Windows does not show it there, so it is not set up. What is on it was not changed; running the same command again tries again.')
+    }
+    $done = Get-AgentspaceVolume $partition
     [Console]::Out.WriteLine($Letter + ': ' + (Format-AgentspaceGiB $done.Size) + ' GiB, ' + (Format-AgentspaceGiB $done.SizeRemaining) + ' GiB free')
     exit 0
 } catch {

@@ -1311,7 +1311,7 @@ fn grow_of_a_running_host_changes_the_volume_waits_and_grows_the_filesystem_over
         rig.say.lines(),
         vec![
             format!(
-                "Growing {VOLUME} from 8 to 10 GiB (EBS allows one change per volume every 6 hours)..."
+                "Growing {VOLUME} from 8 to 10 GiB (AWS allows four changes of a volume in 24 hours, each once the one before has completed)..."
             ),
             "Growing the filesystem online...".to_string(),
         ]
@@ -1343,6 +1343,37 @@ fn grow_reads_the_modify_answer_no_further_than_its_exit_code() {
         rig.aws.outputs(),
         vec![Output::Json, Output::Json, Output::Checked]
     );
+}
+
+/// D222 V3: AWS's refusal of a change while it is still making the last one says so, in words of its own,
+/// and nothing after it is done; every other refusal is AWS's own text.
+#[test]
+fn grow_says_when_aws_is_still_making_the_volumes_last_change() {
+    let changing = "An error occurred (IncorrectModificationState) when calling the ModifyVolume operation: Made-up words of AWS's.";
+    let used_up = "An error occurred (VolumeModificationRateExceeded) when calling the ModifyVolume operation: Made-up words of AWS's.";
+    for (text, message) in [
+        (
+            changing,
+            format!(
+                "agentspace: AWS is still making its last change of {VOLUME}, which can take hours, so nothing was grown; a new host's boot disk is given its speed by such a change, so run the same command again once it is done."
+            ),
+        ),
+        (used_up, format!("agentspace: {used_up}")),
+    ] {
+        let home = home_with_cache("grow-changing");
+        let refused = Err(AwsError::Failed(text.to_string()));
+        let rig = Rig::new(
+            &home,
+            false,
+            false,
+            vec![ok(instance("running")), ok(volume(8)), refused],
+        );
+        let failure = rig.run(&request(Command::Grow)).unwrap_err();
+        assert_eq!(failure.message, message);
+        assert_eq!(rig.aws.calls().len(), 3);
+        assert!(rig.remote.calls.borrow().is_empty());
+        assert!(rig.reach.calls().is_empty());
+    }
 }
 
 #[test]

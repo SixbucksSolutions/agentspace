@@ -11,7 +11,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use agentspace_driver_api::SetupCause as Cause;
+use agentspace_driver_api::{DiskFault, DiskWhy, SetupCause as Cause};
 use agentspace_driver_ec2::Ec2Driver;
 use agentspace_hosts::{
     HostKey, RunLock, SetupCause, host_dir_keyed, remove_run_note, run_is_running_keyed,
@@ -1105,14 +1105,30 @@ impl By {
 /// after it, and whose check at the read numbered `ready_at` makes it `ready`. A wait's bound is 10
 /// seconds, so one that nothing ends reads 4 times and sleeps 3.
 fn polled(by: By, polls: &[Poll], ready_at: Option<u32>) -> Waited {
+    polled_with(by, polls, ready_at, &[])
+}
+
+/// [`polled`] for a lease that asks for a disk of 100 GiB by each of `names`.
+fn polled_with(by: By, polls: &[Poll], ready_at: Option<u32>, names: &[&str]) -> Waited {
     let env = Env::new();
-    let args: &[&str] = match by {
-        By::Get => &["lease", "get", ID_A],
-        By::GetWait => &["lease", "get", ID_A, "--wait"],
-        By::CreateWait => &["lease", "create", "--project", "demo", "--wait"],
+    let disks: Vec<String> = names.iter().map(|name| format!("{name}:100")).collect();
+    let mut args = match by {
+        By::Get => vec!["lease", "get", ID_A],
+        By::GetWait => vec!["lease", "get", ID_A, "--wait"],
+        By::CreateWait => vec!["lease", "create", "--project", "demo", "--wait"],
     };
-    if by != By::CreateWait {
-        pending_a(&env);
+    if by == By::CreateWait {
+        args.extend(disks.iter().flat_map(|disk| ["--disk", disk]));
+    } else {
+        let mut lease = record(ID_A, "pending", Some("fake"));
+        let disk = |name: &&str| agentspace_state::Disk {
+            name: name.to_string(),
+            gib: 100,
+            iops: None,
+            mbps: None,
+        };
+        lease.disks = names.iter().map(disk).collect();
+        env.put(vec![lease]);
     }
     let log = Log::default();
     let placed = (by == By::CreateWait).then_some(Placed::Pending);
@@ -1123,7 +1139,7 @@ fn polled(by: By, polls: &[Poll], ready_at: Option<u32>) -> Waited {
     fake.on_setup = Box::new(move || at(&first, setups.replace(setups.get() + 1)).0);
     fake.on_pending = Box::new(move || at(&second, checks.replace(checks.get() + 1)).1);
     let bound = [("AGENTSPACE_WAIT_SECONDS", "10")];
-    let w = run_waiting(&env, args, &[Box::new(fake)], &[ID_A], &bound);
+    let w = run_waiting(&env, &args, &[Box::new(fake)], &[ID_A], &bound);
     assert!(!log_of(&log).iter().any(|l| l.contains("release")));
     w
 }
@@ -1132,9 +1148,15 @@ fn polled(by: By, polls: &[Poll], ready_at: Option<u32>) -> Waited {
 /// `sleeps` sleeps, and stderr is exactly the one line that ends with `rest`, or nothing.
 #[track_caller]
 fn assert_told(by: By, polls: &[Poll], sleeps: u32, rest: Option<&str>) {
-    let w = polled(by, polls, None);
+    assert_told_with(by, polls, sleeps, rest, &[]);
+}
+
+/// [`assert_told`] for a lease that asks for a disk by each of `names`.
+#[track_caller]
+fn assert_told_with(by: By, polls: &[Poll], sleeps: u32, rest: Option<&str>, names: &[&str]) {
+    let w = polled_with(by, polls, None, names);
     assert_eq!(doc(&w.out)["state"], "pending", "{by:?} {polls:?}");
-    let quiet = polled(by, &[QUIET], None);
+    let quiet = polled_with(by, &[QUIET], None, names);
     assert!(quiet.out.stderr.is_empty(), "{by:?}");
     assert_eq!(w.out.stdout, quiet.out.stdout, "{by:?} {polls:?}");
     let want = rest.map(|r| told(by.sub(), r)).unwrap_or_default();
@@ -1208,6 +1230,151 @@ fn a_try_with_no_host_free_names_its_type_and_zones_and_a_wait_goes_on() {
             }
         }
     }
+}
+
+/// A try that failed for `faults`, after every lease here was made.
+fn disks(faults: &[(&str, DiskWhy)]) -> Cause {
+    disks_at(i64::MAX, faults)
+}
+
+/// The same, of a try that said so at `at`.
+fn disks_at(at: i64, faults: &[(&str, DiskWhy)]) -> Cause {
+    let fault = |(name, why): &(&str, DiskWhy)| DiskFault {
+        name: name.to_string(),
+        why: *why,
+        at,
+    };
+    Cause::Disks(faults.iter().map(fault).collect())
+}
+
+/// The end of the line for a disk of the lease's own that failed, each way (lease-api.md, Output; D217 K6).
+fn disk_line(name: &str, why: DiskWhy) -> String {
+    match why {
+        DiskWhy::Failed => format!(
+            "the last try at setting it up could not make or mount disk '{name}'. agentspace's keeper can say why. The lease stays pending, and a later try can still place it."
+        ),
+        DiskWhy::Changing => format!(
+            "AWS is still making its last change of disk '{name}', which can take hours, so it does not have what the lease asks yet. The lease stays pending: ask again later with agentspace lease get <id> --wait."
+        ),
+        DiskWhy::NoMoreChanges => format!(
+            "AWS allows four changes of a disk in 24 hours, and disk '{name}' has had them, so it does not have what the lease asks yet. The lease stays pending: ask again later with agentspace lease get <id> --wait."
+        ),
+    }
+}
+
+fn disk_retried(name: &str) -> String {
+    format!(
+        "an earlier try at setting it up could not give it disk '{name}', and a new try has begun since. The lease stays pending."
+    )
+}
+
+const WHYS: [DiskWhy; 3] = [DiskWhy::Failed, DiskWhy::Changing, DiskWhy::NoMoreChanges];
+
+/// D217 K6: each way a disk of the lease's own failed is told in its own words; a change that AWS will not
+/// make yet ends a wait at once, as a refusal does, and a disk that failed does not, nor does any of them of
+/// an earlier try.
+#[test]
+fn a_disk_of_the_leases_own_is_told_and_a_change_aws_will_not_make_ends_a_wait() {
+    let name = "git-repo";
+    for why in WHYS {
+        let cause = disks(&[(name, why)]);
+        let retried = disk_retried(name);
+        let failed = disk_line(name, why);
+        let sleeps = if why == DiskWhy::Failed {
+            TO_THE_BOUND
+        } else {
+            0
+        };
+        for (setup, rest, sleeps) in [
+            (SetupCheck::Failed(cause.clone()), &failed, sleeps),
+            (SetupCheck::Retrying(cause), &retried, TO_THE_BOUND),
+        ] {
+            let polls = [(setup, PendingCheck::Nothing)];
+            assert_told_with(By::Get, &polls, 0, Some(rest), &[name]);
+            for by in WAITS {
+                assert_told_with(by, &polls, sleeps, Some(rest), &[name]);
+            }
+        }
+    }
+}
+
+/// D217 K6: a try that failed for a disk before the lease was made says nothing of it, since the lease can ask
+/// for what the disk has: it is not told, and its wait goes on to a try of its own.
+#[test]
+fn a_disk_that_failed_before_the_lease_was_made_is_no_failure_of_it() {
+    for why in WHYS {
+        let cause = disks_at(0, &[("git-repo", why)]);
+        for setup in [
+            SetupCheck::Failed(cause.clone()),
+            SetupCheck::Retrying(cause),
+        ] {
+            let polls = [(setup, PendingCheck::Nothing)];
+            assert_told_with(By::Get, &polls, 0, None, &["git-repo"]);
+            for by in WAITS {
+                assert_told_with(by, &polls, TO_THE_BOUND, None, &["git-repo"]);
+            }
+        }
+    }
+}
+
+/// D217 K6: a lease is told of its own disks alone, and of one of them: the one AWS will not change again
+/// today, then one it is still changing, then the first that failed. A lease none of whose disks is named,
+/// one that asks for none among them, hears of no failure, and its wait goes on.
+#[test]
+fn a_lease_is_told_of_the_disks_it_asked_for_alone() {
+    use DiskWhy::{Changing, Failed, NoMoreChanges};
+    let all = [
+        ("a-first", Failed),
+        ("b-second", Failed),
+        ("c-third", Changing),
+        ("d-fourth", NoMoreChanges),
+    ];
+    for (names, told) in [
+        (&["b-second", "a-first"][..], Some(("a-first", Failed))),
+        (&["b-second"], Some(("b-second", Failed))),
+        (&["b-second", "c-third"], Some(("c-third", Changing))),
+        (
+            &["c-third", "d-fourth", "a-first"],
+            Some(("d-fourth", NoMoreChanges)),
+        ),
+        (&["e-fifth", "c-third"], Some(("c-third", Changing))),
+        (&["e-fifth"], None),
+        (&[], None),
+    ] {
+        let line = told.map(|(name, why)| disk_line(name, why));
+        let ends = told.is_some_and(|(_, why)| why != Failed);
+        let polls = [failed_for(disks(&all))];
+        assert_told_with(By::Get, &polls, 0, line.as_deref(), names);
+        let sleeps = if ends { 0 } else { TO_THE_BOUND };
+        for by in WAITS {
+            assert_told_with(by, &polls, sleeps, line.as_deref(), names);
+        }
+        let retrying = [(SetupCheck::Retrying(disks(&all)), PendingCheck::Nothing)];
+        let line = told.map(|(name, _)| disk_retried(name));
+        assert_told_with(By::GetWait, &retrying, TO_THE_BOUND, line.as_deref(), names);
+    }
+    // A try that failed for another lease's disk alone is as one that did not fail: it ends what an earlier
+    // read heard.
+    let polls = [failed_for(Cause::Sync), failed_for(disks(&all))];
+    assert_told_with(By::GetWait, &polls, TO_THE_BOUND, None, &["e-fifth"]);
+}
+
+/// A change AWS will not make yet ends the wait, so it is told over a start that failed and what the check
+/// found, as a refusal is; a disk that failed is told after both, as any other step.
+#[test]
+fn a_change_aws_will_not_make_is_told_over_what_else_applies() {
+    let name = "git-repo";
+    for why in [DiskWhy::Changing, DiskWhy::NoMoreChanges] {
+        for answer in [PendingCheck::NotStarted, PendingCheck::Unreadable] {
+            let polls = [(SetupCheck::Failed(disks(&[(name, why)])), answer)];
+            for by in WAITS {
+                assert_told_with(by, &polls, 0, Some(&disk_line(name, why)), &[name]);
+            }
+        }
+    }
+    let failed = SetupCheck::Failed(disks(&[(name, DiskWhy::Failed)]));
+    let polls = [(failed, PendingCheck::NotStarted)];
+    assert_told_with(By::Get, &polls, 0, Some(NOT_STARTED), &[name]);
 }
 
 /// Every answer of the check: a start that failed is told, and the wait goes on; the three that only a

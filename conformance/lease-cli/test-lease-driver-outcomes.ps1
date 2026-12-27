@@ -62,13 +62,13 @@ try {
     @{ Name = 'A platform and a size'; Args = @('--platform', 'windows/arm64', '--size', 'xxl'); Codes = @('unsupported_platform', 'unsupported_size'); Values = @("'windows/arm64'", "'xxl'") }
     @{ Name = 'All three, given in upper case and with a padded version'; Args = @('--size', 'XXL', '--profile', 'Agent-Linux@03', '--platform', 'Windows/ARM64')
       Codes = @('unsupported_platform', 'unsupported_profile', 'unsupported_size'); Values = @("'windows/arm64'", "'agent-linux@3'", "'xxl'") }
-    # v1.16 (lease-api.md#fields; #0606, #0608): a lease that asks for memory past the most its size has, or for a disk,
-    # which no build serves until #0609, is unsatisfiable with a reason for each, after unsupported_size. The message holds
-    # the normalized figure or name.
+    # v1.16 (lease-api.md#fields; #0606, #0608): a lease that asks for memory past the most its size has is unsatisfiable
+    # with a reason for it, after unsupported_size, whose message holds the normalized figure. From #0609 a disk is no
+    # reason of place's (driver.md, "Unsatisfiable requests"), so a request that names one lists its other reasons alone.
     @{ Name = 'Memory past the most m has, given with a leading zero'; Args = @('--memory', '064'); Codes = @('unsupported_memory'); Values = @('64 GiB') }
-    @{ Name = 'A disk, named in capitals'; Args = @('--disk', 'A-Repo:64'); Codes = @('unsupported_disk'); Values = @("'a-repo'") }
-    @{ Name = 'All five: a platform, a profile, a size, memory past any size and two disks'; Args = @('--platform', 'darwin/arm64', '--profile', 'agent-linux@1', '--size', 'xxl', '--memory', '513', '--disk', 'b-repo:64', '--disk', 'a-repo:64')
-      Codes = @('unsupported_platform', 'unsupported_profile', 'unsupported_size', 'unsupported_memory', 'unsupported_disk'); Values = @("'darwin/arm64'", "'agent-linux@1'", "'xxl'", '513 GiB', "'b-repo' and 'a-repo'") }
+    @{ Name = 'A disk on an unsupported platform'; Args = @('--platform', 'darwin/arm64', '--disk', 'A-Repo:64'); Codes = @('unsupported_platform'); Values = @("'darwin/arm64'") }
+    @{ Name = 'All four: a platform, a profile, a size and memory, beside two disks'; Args = @('--platform', 'darwin/arm64', '--profile', 'agent-linux@1', '--size', 'xxl', '--memory', '513', '--disk', 'b-repo:64', '--disk', 'a-repo:64')
+      Codes = @('unsupported_platform', 'unsupported_profile', 'unsupported_size', 'unsupported_memory'); Values = @("'darwin/arm64'", "'agent-linux@1'", "'xxl'", '513 GiB') }
   )
   foreach ($case in $cases) {
     $issuedBefore = Get-CcIssued $lab

@@ -40,6 +40,7 @@ mod stop;
 mod text;
 mod walk;
 
+use std::collections::HashSet;
 use std::ffi::OsString;
 use std::path::Path;
 use std::sync::Arc;
@@ -211,6 +212,19 @@ pub struct PendingPlaced {
     /// failed write leaves the lease placed, and the next write repairs it, so only the last one is
     /// named. The run logs it as operator.md, provision, step 9 says.
     pub stable_alias: Option<String>,
+    /// From v1.16 (D217 K3): each `pending` lease that the host meets, asks for a disk, and was not in the
+    /// caller's set of leases whose disks are ready, in the file's order. It was neither tried nor changed,
+    /// and is not in [`PendingPlaced::unplaced`].
+    pub waiting: Vec<DiskLease>,
+}
+
+/// A `pending` lease that waits for its disks ([`PendingPlaced::waiting`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DiskLease {
+    /// The lease's normalized ID.
+    pub lease_id: String,
+    /// The disks it asked for, as it asked for them.
+    pub disks: Vec<agentspace_state::Disk>,
 }
 
 /// One lease [`place_pending`] did not place `ready`, and what became of it.
@@ -289,9 +303,36 @@ pub fn place_pending(ctx: &Context, project: &str) -> Result<PendingPlaced, Fail
 /// D91): it reads that host's record, places and answers only the project's `pending` leases on
 /// the key's platform, judges each type in the platform's column alone, and counts only the
 /// project's live `ready` leases on that platform as holding the host. The run that calls it passes
-/// its own platform, `linux/arm64` when it had no `-Platform` (pin P9).
+/// its own platform, `linux/arm64` when it had no `-Platform` (pin P9). A lease that asks for a disk is
+/// passed over ([`PendingPlaced::waiting`]): it is [`place_pending_with_disks_keyed`] with no lease whose
+/// disks are ready.
 pub fn place_pending_keyed(ctx: &Context, key: &HostKey) -> Result<PendingPlaced, Failure> {
-    pending::place_pending(ctx, key)
+    place_pending_with_disks_keyed(ctx, key, &HashSet::new())
+}
+
+/// [`place_pending_keyed`], which places a lease that asks for a disk too when its ID is in `ready`
+/// (v1.16; driver.md, place_pending; D217 K3). **The caller MUST put a lease there only once it has seen
+/// each of its disks set up on the host in the same run**, since nothing here looks at a disk.
+pub fn place_pending_with_disks_keyed(
+    ctx: &Context,
+    key: &HostKey,
+    ready: &HashSet<String>,
+) -> Result<PendingPlaced, Failure> {
+    pending::place_pending(ctx, key, ready)
+}
+
+/// D219 N3 in a provisioning run (v1.16; driver.md, "Unsatisfiable requests"): answers the `pending` lease
+/// `lease_id` of the host `key` `unsatisfiable`, with exactly one reason, `unsupported_disk`, and `message`.
+/// The run calls it for a lease whose disks are more than its host can have, before it makes anything for
+/// it. `None` when the lease is not `pending` there any more. It is answered, and the call fails, as
+/// [`refuse_unoffered_keyed`]'s.
+pub fn refuse_disks_keyed(
+    ctx: &Context,
+    key: &HostKey,
+    lease_id: &str,
+    message: &str,
+) -> Result<Option<Unplaced>, Failure> {
+    pending::refuse_disks(ctx, key, lease_id, message)
 }
 
 /// D183 Z2 in a provisioning run (v1.11; driver.md, "Unsatisfiable requests"; operator.md,
@@ -351,13 +392,18 @@ pub fn refuse_gpu_held_keyed(ctx: &Context, key: &HostKey) -> Result<Vec<Unplace
 }
 
 /// D206 N3 in a provisioning run (v1.15; driver.md, place_pending), beside [`refuse_gpu_held_keyed`]:
-/// [`place_pending_keyed`] for the `pending` leases of the host `key` that ask for no GPU, and for no
+/// [`place_pending_with_disks_keyed`] for the `pending` leases of the host `key` that ask for no GPU, and for no
 /// other. A run that cannot set the host's GPU up while another lease is `ready` there calls it, so
 /// that a plain lease does not wait for that setup.
 ///
 /// A `pending` lease that asks for a GPU is neither placed nor answered, whether or not the host meets
 /// it: its record is left as it is, and it is not in the result. Each other lease is placed or
-/// answered, and the call fails, as [`place_pending_keyed`]'s.
-pub fn place_plain_keyed(ctx: &Context, key: &HostKey) -> Result<PendingPlaced, Failure> {
-    pending::place_plain(ctx, key)
+/// answered, and the call fails, as [`place_pending_with_disks_keyed`]'s, `ready` meaning what it means
+/// there.
+pub fn place_plain_keyed(
+    ctx: &Context,
+    key: &HostKey,
+    ready: &HashSet<String>,
+) -> Result<PendingPlaced, Failure> {
+    pending::place_plain(ctx, key, ready)
 }

@@ -1,9 +1,9 @@
 diff --git a/crates/agentspace-cli/src/commands/show.rs b/crates/agentspace-cli/src/commands/show.rs
-index 5775dcb..b69094d 100644
+index e967568..5f14b30 100644
 --- a/crates/agentspace-cli/src/commands/show.rs
 +++ b/crates/agentspace-cli/src/commands/show.rs
-@@ -204,7 +204,11 @@ impl Heard {
-         twice
+@@ -209,7 +209,11 @@ impl Heard {
+             || awaits_aws(&setup).is_some()
              || matches!(
                  setup,
 -                SetupCheck::Failed(SetupCause::Refused | SetupCause::StackRefused)

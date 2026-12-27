@@ -29,6 +29,8 @@ test = false
 agentspace-operator-api = { path = "../agentspace-operator-api" }
 # write_atomically, the contract's times and the embedded schemas' validator.
 agentspace-state = { path = "../agentspace-state" }
+# is_disk_name_form, the form of a disk's name, for the `run-refused` note's disks (D219 N2).
+agentspace-values = { path = "../agentspace-values" }
 # The same pins agentspace-state uses. preserve_order keeps a document's members in the order they
 # were read; serde is only the Visitor and DeserializeSeed traits, for the repeated-member check.
 serde_json = { version = "=1.0.154", features = ["preserve_order"] }

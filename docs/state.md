@@ -1430,7 +1430,7 @@ schema disagree, both are wrong and MUST be fixed together.
 | `instance_type` | No | The instance type of the host's stack, its `InstanceType` parameter as `cloudformation describe-stacks` read it back after the last `deploy` that recorded it (D67, D71): `^[a-z0-9][a-z0-9-]*\.[a-z0-9][a-z0-9-]*$(?!\n)`, at most 64 characters, the form operator.md gives `-InstanceType`'s value ([operator.md, Command line](operator.md#command-line); architect, 2026-11-23, for v0.09-T01, pin P14). Absent until a `deploy` of v0.09 or later has recorded it, and while a provisioning run's deploy step, or a `deploy` that changes it, is under way ([The instance type](#the-instance-type)) |
 | `last_attempt_at` | No | The start time of the host's last provisioning run, UTC, in the contract's form `YYYY-MM-DDTHH:MM:SSZ` ([lease-api.md](lease-api.md#times)). Absent while no run has been started |
 | `last_success_at` | No | From v0.10: the time the host's last provisioning run that succeeded ended, UTC, in the same form as `last_attempt_at` (D77). Written only by that run, at its end, and removed by every write that sets `last_attempt_at` (architect, 2026-11-24, for v0.10-T01, pins P22 to P24). Absent while no run has succeeded since the last start ([The last success](#the-last-success)) |
-| `full_run_at` | No | From v1.06: the end of the host's last full provisioning run that succeeded by D77 and whose resync logged `resync done`, UTC, in `last_attempt_at`'s form, the same string that run wrote as `last_success_at` (D162 Q2). Every writer writes and removes it with `fingerprint`, in one write; a reader that finds one without the other makes no quick start from it. A quick start keeps it, so a later `last_success_at` may follow it. From v1.15 the EC2 driver's place reads whether it is there, for a lease that asks for a GPU alone (D206 N3; [driver.md, On a `ready` host](driver.md#on-a-ready-host), row 7) |
+| `full_run_at` | No | From v1.06: the end of the host's last full provisioning run that succeeded by D77 and whose resync logged `resync done`, UTC, in `last_attempt_at`'s form, the same string that run wrote as `last_success_at` (D162 Q2). From v1.16 also the end of one that failed by a lease's disk alone, which writes no `last_success_at` (#0609). Every writer writes and removes it with `fingerprint`, in one write; a reader that finds one without the other makes no quick start from it. A quick start keeps it, so a later `last_success_at` may follow it. From v1.15 the EC2 driver's place reads whether it is there, for a lease that asks for a GPU alone (D206 N3; [driver.md, On a `ready` host](driver.md#on-a-ready-host), row 7) |
 | `fingerprint` | No | From v1.06: what that full run sent the host, an object of exactly these five strings, in this order (D162 Q2, Q3): `system`, the SHA-256 of the platform's host files sorted by name, `^[0-9a-f]{64}$(?!\n)`; `ca`, the CA's fingerprint as `sync`'s CA check gives it, `^SHA256:[A-Za-z0-9+/]{43}$(?!\n)`; `claude_md`, the SHA-256 of the laptop's `CLAUDE.md`, or `absent` when it has none, `^([0-9a-f]{64}\|absent)$(?!\n)`; `localswim`, the localswim checkout's commit, one space and `go version`'s output, or `absent` when `sync` skips the localswim CLI, `^(absent\|[0-9a-f]{40} go[^\r\n]+)$(?!\n)`; `operator`, the SHA-256 of the running operator's own executable, `^[0-9a-f]{64}$(?!\n)`. A run on a host whose record was `ready` makes a quick start only while all five equal what a full run would send now ([operator.md, provision](operator.md#provision)) |
 
 `(?!\n)` after `$` means the value MUST NOT end in a line feed, which a bare `$` would allow; each
@@ -1549,7 +1549,9 @@ about, leaving every other record's members and values as it read them. The writ
   and `fingerprint` in its step 4.2's write, with `instance_type`, whether a type is then passed or
   none, and writes both at its end, in the write that records `last_success_at`, only when it
   succeeded by D77 and its resync logged `resync done`, with the fingerprint it computed at its
-  start and `full_run_at` the same string as that `last_success_at`. A `deploy` a person runs
+  start and `full_run_at` the same string as that `last_success_at`. **From v1.16 a full run whose only unplaced leases
+  wait for a disk writes both too**, in a write of their own with no `last_success_at` (#0609; [operator.md,
+  provision](operator.md#provision), step 9). A `deploy` a person runs
   removes both in its first record write when it passes a type, or when the record it has already
   read holds either of them (D162 R1); with no type and neither member, it takes no lock and writes
   nothing before `cloudformation deploy` (pin P30). `retire` removes the record. **A quick start, `sync`, the driver and the ProxyCommand MUST NOT add, change or remove
@@ -3777,7 +3779,12 @@ only when AWS refused a command that sets the host up (#0509, D195 R4), and it k
   zones it had none in, in the order they were tried, with none when none is known. **The type MUST be lowercase letters, digits
   and `-` about one `.`, and a zone lowercase letters, digits and `-`**; any other text makes the note one
   that cannot be read. **A program from before v1.15 takes this note as one it cannot read**, and says nothing of it.
-  **One from before v1.16 takes a `stack-refused` note so**, too.
+  **One from before v1.16 takes a `stack-refused` note so**, too, and a `disks` one.
+  **`disks`, from v1.16 (#0609, D217 K6), has a sentence of its own**: `This host's disks failed: `, then `<disk> <word>`
+  for each disk that failed, once, with `, ` between two, then a period. `<disk>` is its name, or its letter `D` to `G`,
+  and `<word>` is `disk-changing` when AWS had not finished its last change of it, `disk-limit` when it had had the four changes AWS allows in 24 hours, and
+  `disk` for anything else. A name MUST be of [a disk name's form](lease-api.md#disk); any other text makes the note one
+  that cannot be read.
   **It MUST NOT hold AWS's words or an ID**: those are in the run's
   [`provision.log`](#the-provisioning-runs-log).
 - **`refused`'s sentence MUST stay byte for byte as v1.13 wrote it** (D197 W5). A program of v1.13 reads that
@@ -3798,6 +3805,7 @@ only when AWS refused a command that sets the host up (#0509, D195 R4), and it k
 | `bootstrap` | Step 7 |
 | `gpu` | From v1.15: step 7's [GPU setup](operator.md#the-gpu-setup), an expired sign-in during it included (D206 N3), and the check of the desktop's viewer after [Tailscale was touched](operator.md#joining-tailscale-by-a-key) (D208 S11). Nothing else of joining Tailscale fails a run |
 | `place` | Step 9: the call failed as a whole, or for one lease or more. The run itself still exits 0 |
+| `disks` | From v1.16: step 9, where a disk that a lease asked for could not be made or raised, and no lease failed for another reason, which is `place` ([operator.md, A lease's disks](operator.md#a-leases-disks)). The run itself still exits 0 |
 
 - **Written by a provisioning run alone, as it fails**, over the note that is there, whether the run leaves the
   host `failed` or `ready`, and under the `provision.lock` it holds, but for a lock that cannot be opened. It is

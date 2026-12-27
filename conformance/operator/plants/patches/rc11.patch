@@ -1,11 +1,11 @@
 diff --git a/crates/agentspace-sync/src/provision.rs b/crates/agentspace-sync/src/provision.rs
-index c9d4537..562e78c 100644
+index f332b85..dc7f355 100644
 --- a/crates/agentspace-sync/src/provision.rs
 +++ b/crates/agentspace-sync/src/provision.rs
-@@ -1265,8 +1265,6 @@ fn drop_note_as_new(home: &Path, key: &HostKey, started: i64, log: &Log) {
- fn settle_note(home: &Path, key: &HostKey, unplaced: bool, log: &Log) {
-     if unplaced {
-         leave_note(home, key, SetupCause::Place, log);
+@@ -2093,8 +2093,6 @@ fn drop_note_as_new(home: &Path, key: &HostKey, started: i64, log: &Log) {
+ fn settle_note(home: &Path, key: &HostKey, cause: Option<SetupCause>, log: &Log) {
+     if let Some(cause) = cause {
+         leave_note(home, key, cause, log);
 -    } else if let Err(e) = agentspace_hosts::remove_run_note(home, key) {
 -        log_note_failed(log, &e);
      }

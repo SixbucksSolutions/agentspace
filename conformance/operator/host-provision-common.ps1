@@ -20,6 +20,12 @@
 #     check can change the throwaway home at a given point of a run.
 #     The three `ssm` calls of a finished patch check have default answers, `Online`, a command ID of
 #     zeros and `patched` (docs/operator.md, The patch wait), which a scenario's own key replaces.
+#     From v1.16 (#0609) the read of the boot disk that every full run makes, `ec2 describe-volumes` filtered on
+#     `/dev/sda1`, has a default too: one gp3 disk at 16,000 IOPS and 1,000 MiB/s, so a run asks nothing more of it
+#     (docs/operator.md, "The boot disk's speed"). A scenario's own `ec2 describe-volumes` replaces it.
+#     With a scenario's `disks` key the EC2 calls of a host's disks are answered from a file of volumes that the calls
+#     change (Get-DiskAnswer), and a disk's step on the host, of class `disk`, answers by the scenario's `diskSteps`.
+#     With its `leasesSnap` key the lease state file named there is kept at each call, beside hosts.json.
 #     With a scenario's `gpu` key, the Run Commands of the GPU setup (docs/operator.md, The GPU setup; #0550) are
 #     answered by what each asks and not by the order of the calls: `<part> check`, `<part> install`, `mark`,
 #     `restart` and `boot`, one answer per send with the last one repeating, and healthy by default. Each is noted in
@@ -123,8 +129,24 @@ if ($kind -eq 'curl') {
     }
   }
 }
+# The host's step of a disk (docs/operator.md, disk and "A lease's disks"; #0607, #0609): `<step> <name or letter>`,
+# read from the Linux host's command, or from a Windows host's encoded one.
+$disk = ''
+if ($kind -eq 'ssh' -and $a.Count -ge 1) {
+  $cmd = [string]$a[$a.Count - 1]
+  $enc = [regex]::Match($cmd, '-EncodedCommand ([A-Za-z0-9+/=]+)')
+  if ($enc.Success) { $cmd = [Text.Encoding]::Unicode.GetString([Convert]::FromBase64String($enc.Groups[1].Value)) }
+  if ($cmd -cmatch 'agentspace-disk\.ps1') {
+    $dm = [regex]::Match($cmd, '-(SetUp|Release) -Volume vol-[0-9a-f]+ -Letter ([D-G])\b')
+    if ($dm.Success) { $disk = $(if ($dm.Groups[1].Value -ceq 'SetUp') { 'set-up' } else { 'release' }) + ' ' + $dm.Groups[2].Value }
+  } else {
+    $dm = [regex]::Match($cmd, 'agentspace-disk (set-up|check|release)(?: --volume vol-[0-9a-f]+)? (?:--name|--letter) ([A-Za-z0-9-]+)')
+    if ($dm.Success) { $disk = $dm.Groups[1].Value + ' ' + $dm.Groups[2].Value }
+  }
+}
 if ($kind -eq 'ssh') {
   if ($tailscale) { $class = 'tailscale' }
+  elseif ($disk) { $class = 'disk' }
   elseif ($a -contains 'BatchMode=yes') { $class = 'push' }
   elseif ($stdin.Length -gt 0) { $class = 'bootstrap' }
   else { $class = 'sync' }
@@ -205,12 +227,104 @@ try { if (Test-Path -LiteralPath $hostsFile -PathType Leaf) { [IO.File]::WriteAl
 $prev = @()
 $callsFile = Join-Path $dir 'calls.jsonl'
 if (Test-Path -LiteralPath $callsFile) { $prev = @(Get-Content -LiteralPath $callsFile | Where-Object { $_.Trim() -ne '' } | ForEach-Object { ConvertFrom-Json -InputObject $_ -AsHashtable }) }
-$entry = [ordered]@{ n = $n; kind = $kind; t = [string][DateTime]::UtcNow.Ticks; a = $a; alias = $alias; class = $class; paths = $paths; opdirs = $opDirs; lockHeld = $lockHeld; locks = $lockStates; cwd = (Get-Location).Path; goenv = $goEnv; ready = $readyIs; tailscale = $tailscale; envSecrets = $envSecrets }
+$entry = [ordered]@{ n = $n; kind = $kind; t = [string][DateTime]::UtcNow.Ticks; a = $a; alias = $alias; class = $class; paths = $paths; opdirs = $opDirs; lockHeld = $lockHeld; locks = $lockStates; cwd = (Get-Location).Path; goenv = $goEnv; ready = $readyIs; tailscale = $tailscale; envSecrets = $envSecrets; disk = $disk }
+if ($cfg.ContainsKey('leasesSnap') -and $cfg['leasesSnap'] -and (Test-Path -LiteralPath $cfg['leasesSnap'] -PathType Leaf)) {
+  try { [IO.File]::WriteAllBytes((Join-Path $dir "snap\$n.leases.json"), [IO.File]::ReadAllBytes($cfg['leasesSnap'])) } catch { }
+}
 [IO.File]::AppendAllText($callsFile, ((ConvertTo-Json -InputObject $entry -Compress -Depth 8) + "`n"))
 
 # Which answer: aws by <service> <operation>; the others by rules.
 $step = $null
-if ($kind -eq 'aws') {
+# A boot disk that is at its speed already, which every full run reads once after its start and leaves alone
+# (docs/operator.md, "The boot disk's speed"; #0609). The read is filtered on the instance and `/dev/sda1`.
+function Get-BootAnswer {
+  $id = ''
+  foreach ($x in $a) { if ($x -cmatch '^Name=attachment\.instance-id,Values=(.+)$') { $id = $Matches[1] } }
+  $v = [ordered]@{ VolumeId = 'vol' + '-' + '0b0b0b0b0b0b0b0b0'; VolumeType = 'gp3'; Size = 100; Iops = 16000; Throughput = 1000; State = 'in-use'; Attachments = @([ordered]@{ InstanceId = $id; State = 'attached'; Device = '/dev/sda1' }) }
+  ConvertTo-Json -Compress -Depth 8 -InputObject ([ordered]@{ Volumes = @($v) })
+}
+# With a scenario's `disks` key the EC2 calls of a host's disks are answered from ec2-disks.json beside this script,
+# which holds the instance, its zone, its device names and its volumes, and which each call changes as AWS would, at
+# once. Set-HpScenario keeps that file, so that a run can go on from where another was cut off. `fail` of the key
+# names a call's error code (`create`, `attach`, or `modify` by disk name), and `hook` an operation after which the
+# stand-in waits at the hook `after-<operation>`, its change made.
+function Get-DiskAnswer {
+  $disks = $cfg['disks']
+  $file = Join-Path $dir 'ec2-disks.json'
+  $st = Get-Content -LiteralPath $file -Raw | ConvertFrom-Json -AsHashtable
+  $op = [string]$a[1]
+  $opt = { param($name) $i = [Array]::IndexOf($a, $name); if ($i -ge 0 -and $i + 1 -lt $a.Count) { [string]$a[$i + 1] } else { '' } }
+  $fail = { param($code, $operation) @{ out = ''; err = "An error occurred ($code) when calling the $operation operation: planted"; code = 254 } }
+  $byId = { param($id) @($st['volumes'] | Where-Object { $_['id'] -ceq $id })[0] }
+  $doc = {
+    param($v)
+    $tags = @([ordered]@{ Key = 'agentspace-project'; Value = $v['project'] }, [ordered]@{ Key = 'agentspace-platform'; Value = $v['platform'] })
+    if ($v['letter']) { $tags += [ordered]@{ Key = 'agentspace-letter'; Value = $v['letter'] } }
+    if ($v['name']) { $tags += [ordered]@{ Key = 'agentspace-name'; Value = $v['name'] } }
+    $att = @(); if ($v['instance']) { $att = @([ordered]@{ VolumeId = $v['id']; InstanceId = $v['instance']; State = 'attached' }) }
+    [ordered]@{ VolumeId = $v['id']; Size = $v['size']; VolumeType = 'gp3'; Iops = $v['iops']; Throughput = $v['mbps']; State = $(if ($v['instance']) { 'in-use' } else { 'available' }); AvailabilityZone = $st['zone']; Attachments = $att; Tags = $tags }
+  }
+  $out = $null
+  $answer = $null
+  switch -CaseSensitive ($op) {
+    'describe-instances' {
+      $mappings = @($st['devices'] | ForEach-Object { [ordered]@{ DeviceName = $_ } })
+      $out = [ordered]@{ Reservations = @([ordered]@{ Instances = @([ordered]@{ InstanceId = (& $opt '--instance-ids'); State = [ordered]@{ Name = 'running' }; LaunchTime = '2020-01-01T00:00:00+00:00'; Placement = [ordered]@{ AvailabilityZone = $st['zone'] }; InstanceType = 'm9g.xlarge'; BlockDeviceMappings = $mappings }) }) }
+    }
+    'describe-volumes' {
+      if (@($a | Where-Object { $_ -ceq 'Name=attachment.device,Values=/dev/sda1' }).Count -gt 0) { return @{ out = (Get-BootAnswer); code = 0 } }
+      $want = @{}
+      foreach ($x in $a) { if ($x -cmatch '^Name=tag:(agentspace-project|agentspace-platform),Values=(.+)$') { $want[$Matches[1]] = $Matches[2] } }
+      $out = [ordered]@{ Volumes = @($st['volumes'] | Where-Object { $_['project'] -ceq $want['agentspace-project'] -and $_['platform'] -ceq $want['agentspace-platform'] } | ForEach-Object { & $doc $_ }) }
+    }
+    'create-volume' {
+      if ($disks['fail'] -and $disks['fail']['create']) { return (& $fail $disks['fail']['create'] 'CreateVolume') }
+      $spec = & $opt '--tag-specifications'
+      $st['next'] = [int]$st['next'] + 1
+      $v = [ordered]@{ id = 'vol' + '-' + ('0c' + ('{0:x14}' -f [int]$st['next'])); project = [regex]::Match($spec, 'Key=agentspace-project,Value=([a-z0-9-]+)\}').Groups[1].Value
+        platform = [regex]::Match($spec, 'Key=agentspace-platform,Value=([a-z0-9/]+)\}').Groups[1].Value
+        name = [regex]::Match($spec, 'Key=agentspace-name,Value=([a-z0-9-]+)\}').Groups[1].Value; letter = [regex]::Match($spec, 'Key=agentspace-letter,Value=([D-G])\}').Groups[1].Value
+        size = [int](& $opt '--size'); iops = [int](& $opt '--iops'); mbps = [int](& $opt '--throughput'); instance = '' }
+      $st['volumes'] = @($st['volumes']) + @($v)
+      $out = & $doc $v
+    }
+    'attach-volume' {
+      if ($disks['fail'] -and $disks['fail']['attach']) { return (& $fail $disks['fail']['attach'] 'AttachVolume') }
+      $v = & $byId (& $opt '--volume-id'); $v['instance'] = & $opt '--instance-id'
+      $st['devices'] = @($st['devices']) + @(& $opt '--device')
+      $out = [ordered]@{ State = 'attaching' }
+    }
+    'modify-volume' {
+      $v = & $byId (& $opt '--volume-id')
+      $key = if ($v['name']) { $v['name'] } else { $v['letter'] }
+      if ($disks['fail'] -and $disks['fail']['modify'] -and $disks['fail']['modify'][$key]) { return (& $fail $disks['fail']['modify'][$key] 'ModifyVolume') }
+      foreach ($pair in @(@('--size', 'size'), @('--iops', 'iops'), @('--throughput', 'mbps'))) { $given = & $opt $pair[0]; if ($given) { $v[$pair[1]] = [int]$given } }
+      $out = [ordered]@{ VolumeModification = [ordered]@{ VolumeId = $v['id']; ModificationState = 'modifying'; TargetSize = $v['size']; TargetIops = $v['iops']; TargetThroughput = $v['mbps'] } }
+    }
+    'describe-volumes-modifications' {
+      $id = ''
+      foreach ($x in $a) { if ($x -cmatch '^Name=volume-id,Values=(.+)$') { $id = $Matches[1] } }
+      $list = @(); if ($st['changes'] -and $st['changes'][$id]) { $list = @($st['changes'][$id]) }
+      $out = [ordered]@{ VolumesModifications = $list }
+    }
+    'detach-volume' { $v = & $byId (& $opt '--volume-id'); $v['instance'] = ''; $out = [ordered]@{ State = 'detaching' } }
+    'delete-volume' { $id = & $opt '--volume-id'; $st['volumes'] = @($st['volumes'] | Where-Object { $_['id'] -cne $id }) }
+  }
+  [IO.File]::WriteAllText($file, (ConvertTo-Json -InputObject $st -Depth 8))
+  $answer = @{ out = $(if ($null -ne $out) { ConvertTo-Json -Compress -Depth 8 -InputObject $out } else { '' }); code = 0 }
+  if ($disks['hook'] -and $disks['hook'] -ceq $op) { $answer['hook'] = "after-$op" }
+  $answer
+}
+$diskOps = 'describe-volumes', 'create-volume', 'attach-volume', 'modify-volume', 'describe-volumes-modifications', 'detach-volume', 'delete-volume'
+if ($kind -eq 'aws' -and $cfg.ContainsKey('disks') -and $a[0] -ceq 'ec2' -and ($diskOps -ccontains $a[1] -or ($a[1] -ceq 'describe-instances' -and $a -ccontains '--instance-ids'))) {
+  $step = Get-DiskAnswer
+} elseif ($kind -eq 'ssh' -and $disk) {
+  # A disk's step on the host answers by `<step> <name or letter>` of the scenario's `diskSteps`, one answer per ask
+  # with the last one repeating; with none it did its work.
+  $answers = @(); if ($cfg.ContainsKey('diskSteps') -and $cfg['diskSteps'].ContainsKey($disk)) { $answers = @($cfg['diskSteps'][$disk]) }
+  $same = @($prev | Where-Object { $_['disk'] -ceq $disk }).Count
+  $step = if ($answers.Count -gt 0) { $answers[[Math]::Min($same, $answers.Count - 1)] } else { @{ code = 0 } }
+} elseif ($kind -eq 'aws') {
   $key = ($a | Select-Object -First 2) -join ' '
   $same = @($prev | Where-Object { $_['kind'] -eq 'aws' -and (($_['a'] | Select-Object -First 2) -join ' ') -eq $key }).Count
   $steps = $null
@@ -227,6 +341,7 @@ if ($kind -eq 'aws') {
       'ssm send-command' { '{"Command":{"CommandId":"00000000-0000-0000-0000-000000000000"}}' }
       'ssm get-command-invocation' { '{"Status":"Success","StandardOutputContent":"patched\n"}' }
       'ssm get-parameter' { '{"Parameter":{"Value":"ami' + '-' + ('0' * 17) + '"}}' }
+      'ec2 describe-volumes' { if ($a -ccontains 'Name=attachment.device,Values=/dev/sda1') { Get-BootAnswer } }
       default { $null }
     }
     if ($null -ne $default) { $step = @{ out = $default; code = 0 } }
@@ -400,7 +515,9 @@ function New-HpStandIns {
 # Writes the scenario and forgets the calls, the snapshots, the hook flags and the counters of the last
 # run. $Scenario holds aws (a hashtable of '<service> <operation>' to a list of steps), rules (ssh and
 # scp), go (one step), gpu (a hashtable of what a GPU setup command asks to a list of answers, each the
-# command's output, @{ status; details; out } or @{ noid } for a send that names no command), tailscale (a hashtable of
+# command's output, @{ status; details; out } or @{ noid } for a send that names no command), disks (@{ fail = @{ create;
+# attach; modify = @{ <name> = <code> } }; hook = <operation> }, the volumes themselves being ec2-disks.json's),
+# diskSteps (`<step> <name or letter>` to a list of answers), leasesSnap (the lease state file's path), tailscale (a hashtable of
 # what the Tailscale step asks to a list of answers, each @{ out; err; code; write; seconds }), secrets, zone and readyInstance (the made-up instance a call's `ready` is `match` for). A step
 # is @{ out; err; code; hook }, and a rule for a download scp (class 'download') MAY add file, the text the
 # local copy holds when the scp exits 0.

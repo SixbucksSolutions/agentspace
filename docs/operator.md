@@ -4799,6 +4799,8 @@ failure logged in `provision.log` and the leases `pending` for the next run. The
    the call**, as a quick start's does; a start that CloudFormation makes, with a new stack or a
    resize, is no `ec2 start-instances` and gets none ([state.md, The start
    log](state.md#the-start-log)).
+   **Then, from v1.16, it raises the host's boot disk from AWS's default speed** ([The boot disk's
+   speed](#the-boot-disks-speed); #0609, D222 V3), which fails nothing.
 6. **Runs `sync`**: every step of [sync](#sync), with `-Host <project>`, its patch wait and its
    forced push included. So a new host's first run has its patch run before its first lease is
    placed, with no 15-minute wait of `up`'s (D61's change, #0163); a wait that runs out fails the
@@ -4900,6 +4902,10 @@ failure logged in `provision.log` and the leases `pending` for the next run. The
    the warning and the exit code are confirmed by the architect, 2026-11-20, for v0.07-T01). The
    next run P2's rule allows places them.
 
+   **From v1.16 a lease that asks for a disk is placed only once this run has seen each of its disks on the
+   host** ([A lease's disks](#a-leases-disks); #0609, D217 K3). The leases that ask for none are placed first, and again
+   after each disk, so none of them fails by a disk. With no such lease, step 9 is as it was.
+
    **From v1.15, when the call placed at least one lease, the host is then named in the EC2 console** (#0585; [The
    host's name in the EC2 console](#the-hosts-name-in-the-ec2-console)), before the success is recorded, which stays
    the last thing a run writes. A call that placed none, or that failed as a whole, names nothing.
@@ -4909,7 +4915,7 @@ failure logged in `provision.log` and the leases `pending` for the next run. The
    `run done` line, still holding `provision.lock`:
    - **A run has succeeded only when the call returned without error and no lease was failed or
      left** (pin P22): the log has no `place failed` line, whether for the call or for a lease, and
-     no `place left lease=<id>` line. A lease the call placed or answered `unsatisfiable`, `place
+     no `place left lease=<id>` line, from the last call when a lease's disks made more than one. A lease the call placed or answered `unsatisfiable`, `place
      refused` included, is not a failure. **When it did not succeed, the run writes nothing** and
      goes on as it did before v0.10, so the 5 minutes hold for the next start
      ([driver.md, Starting a provisioning run](driver.md#starting-a-provisioning-run), step 2): a
@@ -4930,7 +4936,14 @@ failure logged in `provision.log` and the leases `pending` for the next run. The
      whose resync failed, or whose fingerprint could not be made, records `last_success_at` alone,
      with neither member, so the next run is a full run. A quick start's success records
      `last_success_at` alone, and keeps both members as it read them ([The quick
-     start](#the-quick-start)). A run that did not succeed by this list writes neither.
+     start](#the-quick-start)). A run that did not succeed by this list writes neither, but for the
+     next bullet's.
+   - **From v1.16 a full run whose only unplaced leases are those that wait for a disk writes `full_run_at` and
+     `fingerprint` all the same, and no `last_success_at`** (#0609, which changes D162 Q2), on the same condition
+     that its `resync` logged `resync done`, `full_run_at` being the time the run ended. The host itself was set up in
+     full, and AWS can refuse a disk's change for hours: without this each new try would be a full run, `sync` and
+     `bootstrap` included, on a host that other leases can be using. It has not succeeded, so the next start still
+     waits 5 minutes.
    - **A write that fails** (the lock not taken, the registry not readable, a write that fails)
      **is logged and changes nothing else**: one line, `<time> success failed reason=<why>`, with
      the registry's message as the reason, no warning, no change to the record and no change to the
@@ -4938,7 +4951,8 @@ failure logged in `provision.log` and the leases `pending` for the next run. The
      succeeds adds no line of its own.
 
    **From v1.14 a run whose call failed, as a whole or for any lease, leaves the note `place`** (#0529, D197
-   W1), and still exits 0. A lease answered `unsatisfiable`, or left for the next run, is no failure here.
+   W1), and still exits 0. A lease answered `unsatisfiable`, or left for the next run, is no failure here. **From
+   v1.16 a run whose only failures are disks leaves the note `disks`** ([A lease's disks](#a-leases-disks)).
 10. **Prints where the sign-in procedure is** (D52), as the run's last line, **only for a host
     that was not `ready` when the run began**, since a host that was
     already `ready` has had its sign-ins (the condition is confirmed by the architect, 2026-11-20, for v0.07-T01):
@@ -5024,7 +5038,7 @@ file's bytes and access rules are [state.md, A host's folder](state.md#a-hosts-f
 never rotated. **A line is** (architect, 2026-11-20, for v0.07-T01):
 
 ```
-<time> <step> <outcome>[ type=<type>][ zone=<zone>][ stack=<stack>][ gpu=<model>][ placed=<n>][ lease=<id>][ reason=<reason>]
+<time> <step> <outcome>[ type=<type>][ zone=<zone>][ stack=<stack>][ gpu=<model>][ iops=<n> mbps=<n>][ disk=<disk>][ placed=<n>][ lease=<id>][ reason=<reason>]
 ```
 
 - **`<time>`** is the time the line is written, in UTC, as `YYYY-MM-DDTHH:MM:SSZ`, the form of the
@@ -5033,7 +5047,7 @@ never rotated. **A line is** (architect, 2026-11-20, for v0.07-T01):
   v1.13 `note` (D195 R4; below), and,
   from v0.10, `success` (architect, 2026-11-24, for v0.10-T01, pin P23), and, from v1.06, `quick`
   (D162 Q5; below), and, from v1.15, `gpu` (D206 N3; below), `tailscale` (D208 S11; below) and
-  `name` (#0585; below), and, from v1.0-T05,
+  `name` (#0585; below), and, from v1.16, `boot-disk` and `disk` (#0609; below), and, from v1.0-T05,
   `resync`, whose line comes after `bootstrap done` and before step 8's: `resync done`, or
   `resync failed reason=<message>`, after which the run goes on (D132; step 7), either of them
   preceded by one `resync warning reason=<message>` line for each `install.sh: warning: ` line, on a
@@ -5115,6 +5129,16 @@ never rotated. **A line is** (architect, 2026-11-20, for v0.07-T01):
   console](#the-hosts-name-in-the-ec2-console)). It comes right after `deploy done`, and right after step 9's lines when
   that step placed a lease, so a run MAY have it twice. It is no step's closing line and changes nothing of the
   run. A host that was named has no line.
+- **The `boot-disk` step, from v1.16, has one line at most** (#0609, D222 V3; [The boot disk's
+  speed](#the-boot-disks-speed)), right after a full run's `start done`: `boot-disk raised iops=<n> mbps=<n>` when AWS
+  took the change, or `boot-disk failed reason=<why>`. A disk that has its speed already, or a change to it under way,
+  has no line. Neither changes anything of the run.
+- **The `disk` step, from v1.16, logs each disk that a lease asked for** (#0609; [A lease's
+  disks](#a-leases-disks)), after step 9's first `place done`: `disk begun disk=<disk>`, then `disk done disk=<disk>` or
+  `disk failed disk=<disk> reason=<message>`, `<disk>` being its name or its letter. After each disk come the lines of step 9's next
+  call, so **a run with such a lease has more than one `place done`**. Last, for each lease that is not placed for want
+  of a disk, comes `place failed lease=<id> reason=Its disk <disk> is not ready on the host.`, or `Its disks <disk> and
+  <disk> are not ready on the host.` No other line has the `disk` field.
 - **The `gpu` step, from v1.15, logs the GPU's setup** (D206 N3; [The GPU setup](#the-gpu-setup)). Its
   lines come between `bootstrap done` and the first `resync` line, on a host whose type has a GPU
   alone, and any other host's log has none:
@@ -5517,7 +5541,8 @@ made as follows, and a run MUST NOT build the localswim CLI to make one:
    Q7).
 3. **Records the host `ready`** as step 8 does, and logs `record done` and prints `Recorded the host
    of '<project>' as ready.`
-4. **Places the project's pending leases**, names the host in the EC2 console when it placed one (from v1.15;
+4. **Places the project's pending leases**, from v1.16 making the disks they ask for as step 9 does ([A lease's
+   disks](#a-leases-disks)), names the host in the EC2 console when it placed one (from v1.15;
    #0585), and records the run's success as step 9 does, with the
    same log lines, and then logs `run done`, having removed the host's `run-refused` note unless the placing
    failed, as step 10 does (from v1.14; #0529, D197 W2). It prints no sign-in line, which step 10 prints for a
@@ -5525,14 +5550,14 @@ made as follows, and a run MUST NOT build the localswim CLI to make one:
 
 **It skips** step 4's deploy (its stack and its type are untouched), `sync`, `bootstrap` and
 `resync`, and on a host with a GPU every part of its setup but the driver's check, so it sends the
-host nothing. **It keeps both members exactly as it read them**: its
+host nothing, but for the step of a disk that a lease asked for. It does not look at the boot disk. **It keeps both members exactly as it read them**: its
 success sets `last_success_at` alone, and `full_run_at` stays the time of the last full run, so the
 7 days count from that run and never from a quick start (D162 Q4).
 
 **Every other run is the full run above, and it says why** (D162 Q5, R3; [Its log](#provision),
 below): any condition that does not hold makes it. **A full run writes `full_run_at` and
-`fingerprint` only when it succeeded by D77 and its resync logged `resync done`** (step 9's
-success, above), so a run whose resync failed is followed by another full run. **Step 4.2 removes
+`fingerprint` only when it succeeded by D77, or from v1.16 failed by a lease's disk alone, and its resync logged
+`resync done`** (step 9's success, above), so a run whose resync failed is followed by another full run. **Step 4.2 removes
 both members with the type**, so a full run that fails or is killed anywhere after it leaves
 neither. **Nothing writes either but a full run's step 4.2 and its success, a person's `deploy`
 under the rule of [deploy](#deploy), and `retire`, which removes the record**: not the driver, a
@@ -5552,6 +5577,81 @@ differs from what the run computes.
 
 **The checks that show the quick start** are the rows of [Which checks show
 it](#which-checks-show-it), "What v1.06-T02-S01 adds".
+
+#### The boot disk's speed
+
+**From v1.16 a full run gives the host's boot disk 1,000 MiB/s and 16,000 IOPS, or 500 IOPS for each GiB when that is
+fewer** (#0609; D222 V1 to V3), so a 12 GiB one gets 6,000. AWS's own default for a `gp3` volume is 125 and 3,000. RFC
+2119 keywords; the capitals are load-bearing. It comes right after step 5, on every platform, so that `sync`,
+`bootstrap` and a GPU's installs have the speed, and never in a quick start.
+
+1. **Reads the boot disk**, by one `ec2 describe-volumes` in the host's region, filtered on `attachment.instance-id`, the
+   host's instance, and `attachment.device`, `/dev/sda1`, the name the stack's template gives it on both systems. The
+   answer MUST be one volume, of type `gp3`. It has no agentspace tag, so it is never taken for [a disk a project
+   adds](#disk).
+2. **Leaves one that has at least both figures**, with no other call and no line.
+3. **Reads its last change**, with `ec2 describe-volumes-modifications`. A change that has not failed and whose targets
+   hold both figures is done or under way, and AWS can still show the old ones: nothing more is asked.
+4. **Asks for the speed, by one `ec2 modify-volume`**, each figure the larger of what the disk has and what it is to
+   have, with no size. The host keeps running and the disk is in use throughout. It logs `boot-disk raised`.
+
+**The stack's template MUST NOT carry it**: a change of an instance's disks there can replace the instance of a host that
+exists. So a host that exists is raised at its next full run.
+
+**Anything that goes wrong is one warning, and the run goes on**: AWS's refusal, a read that fails, an answer with no
+such volume or another type. It logs `boot-disk failed` and prints
+`agentspace: The boot disk of '<host>' was not given its speed: <why>; the next full run tries again.` No lease, note or
+exit code changes by it.
+
+**It is one of the four changes AWS allows a volume in 24 hours**, each once the one before is completed (D217 K6), so
+**a [grow](#grow) soon after a host is made can be refused** until that change is done: about 35 minutes on the two
+volumes changed by hand on 2026-12-27, and AWS says that it can take hours.
+
+**It has not run on a real host** (2026-12-27): the step was tried against stand-ins alone. Its first read was made by
+hand that day, in us-east-2: the two filters gave exactly the boot disk, at `/dev/sda1`, on a `linux/arm64` host with
+two more disks attached and on a `windows/amd64` one, its figures as numbers.
+
+#### A lease's disks
+
+**From v1.16 a lease that asked for disks with `create --disk` is `ready` only once each of them is on the host**
+(#0609; D217 K3 to K6, D219; [lease-api.md, Disk](lease-api.md#disk)): mounted at `/data/<name>` on Linux or there as
+`<letter>:` on Windows, with at least the size it asked. **That is the host's word, never AWS's**: the disk's own step on
+the host, which finds the volume by its serial number, MUST have ended with exit 0 in this run. The speed is
+AWS's to keep: a raise it has taken can take hours, and the lease does not wait for it. RFC 2119 keywords; the capitals
+are load-bearing.
+
+**It is part of step 9**, in a full run, in [a quick start](#the-quick-start), and where a run places the plain
+leases of a host whose GPU cannot be set up, on a host that other leases hold as on any other. The run holds
+`provision.lock`, and holds neither the lease state lock nor `hosts.lock` while AWS or the host is asked for anything:
+1. **Places the leases that ask for no disk**, by `place_pending`, which names the ones it passed over
+   ([driver.md, place_pending](driver.md#place_pending)).
+2. **Refuses what can never fit.** A host has four disks at most (D219 N3). A lease whose disks, with those the host has
+   and those of the leases before it, come to more is answered `unsatisfiable` with `unsupported_disk`, before anything
+   is made for it, and its message names the disks the host has.
+3. **Makes each disk, or raises it, by [disk](#disk)'s `-Add`**, the same function by the same steps. It reads the
+   instance once for all of them.
+   - **Leases that ask for one name share the disk**, and the largest size, IOPS and MiB/s that any of them asks for is
+     asked of AWS in one change, since AWS allows four in 24 hours. When AWS refuses that change, a lease that asks for
+     less is tried by itself, once, so that a lease the disk already serves is not kept waiting.
+   - **A disk that is there and has enough costs no change**: its volume is read, attached when it is not, and its step on
+     the host runs again, which finds it mounted or mounts it with all that it held.
+4. **After each disk, places the leases whose disks are all there, and any that came meanwhile and asks for none**, by
+   `place_pending` again. A lease that came meanwhile and asks for a disk goes back to 2, once in a run. **One wait is
+   left**: on a host that no lease holds, a lease that asks for no disk and comes while one is being made is placed when
+   that one is done. A lease that is released meanwhile has none of its other disks made.
+
+**A disk that fails keeps its own lease `pending`, and nothing else**: the host is `ready`, every other lease is placed,
+the run exits 0, and every volume and what is on it is left as it is. It logs `disk failed`, and leaves the note
+[`disks`](state.md#the-provisioning-runs-refused-note), which says for each disk that failed whether AWS is still
+at its last change (`disk-changing`), it has had AWS's four changes in 24 hours (`disk-limit`), or anything else went wrong
+(`disk`), unless a lease could not be placed for another reason. The next run goes on from where this one stopped, as a
+repeated `-Add` does, one cut off between the make, the attach and the mount included.
+
+**No run, no release and no later lease removes, shrinks, slows or formats a disk** (D217 K4). It stays with the
+project's host, and is paid for while the host is stopped, until `disk -Remove`.
+
+**It has not run on a real host** (2026-12-27). The live check is one Linux and one Windows throwaway host, after the
+merge (D218 G8).
 
 #### The GPU setup
 
@@ -6368,10 +6468,13 @@ makes no AWS call, starts no program and writes nothing**, the host's key, certi
 included. A value that is not a decimal integer in range is the `-GiB` form's usage error, as for
 every command ([Command line](#command-line)).
 
-1. **Reads the root volume's size**, and prints `Growing <vol> from <size> to <new> GiB (EBS allows
-   one change per volume every 6 hours)...`, where `<new>` is `<size>` plus `<n>`.
-2. **Asks EC2 to change the volume to `<new>` GiB.** A refusal fails with the AWS CLI's error
-   ([AWS failures](#aws-failures)), which is what happens for a second change within 6 hours.
+1. **Reads the root volume's size**, and prints `Growing <vol> from <size> to <new> GiB (AWS allows four changes
+   of a volume in 24 hours, each once the one before has completed)...`, where `<new>` is `<size>` plus `<n>`.
+   Until v1.16 it named AWS's old rule, one change every 6 hours (#0609).
+2. **Asks EC2 to change the volume to `<new>` GiB.** From v1.16 AWS's `IncorrectModificationState` fails with
+   `agentspace: AWS is still making its last change of <vol>, which can take hours, so nothing was grown; a new host's boot disk is given its speed by such a change, so run the same command again once it is done.`
+   ([The boot disk's speed](#the-boot-disks-speed)). Any other refusal fails with the AWS CLI's error
+   ([AWS failures](#aws-failures)).
 3. **When the instance is running**, as step 1 read it, prints `Growing the filesystem online...`,
    waits 10 seconds, and starts one ssh (B-23, A-30):
 
@@ -6402,7 +6505,8 @@ every command ([Command line](#command-line)).
    host. Both messages rely on the host growing its root filesystem at every boot
    ([A Linux host's files](#a-linux-hosts-files)).
 
-**A volume never shrinks**, and EBS allows one change per volume every 6 hours.
+**A volume never shrinks**, and AWS allows four changes of one in 24 hours, each once the one before has completed
+(D217 K6).
 
 **`grow` changes the root volume alone.** The disks a project adds to its host are
 [disk](#disk)'s, `disk -Grow` among them (D206 E2, D209 X7).
@@ -6418,9 +6522,9 @@ Usage: agentspace-operator grow -Host <project> [-Platform <os/arch>] [-GiB <n>]
 
 Grows a host's root volume by -GiB, a whole number of 1 or more (default 2),
 and, if the host is running, its filesystem online; a stopped host grows its
-filesystem at next boot. EBS volumes never shrink, and allow one change
-every 6 hours. It needs -Host; -Platform picks the host's platform (default:
-linux/arm64).
+filesystem at next boot. EBS volumes never shrink, and AWS allows four
+changes of one in 24 hours, each once the one before has completed. It needs
+-Host; -Platform picks the host's platform (default: linux/arm64).
 
 Exit codes: 0 success, 1 failure.
 ```
@@ -7826,7 +7930,8 @@ be running.
 
 **It leaves the host with the disk, set up, and with at least the size and the speed asked** (D217 K3). One
 that is not there is made. One that is there is raised where it has less, and **MUST NOT be shrunk, slowed
-or formatted anew**. It is `agentspace_sync::disks`' one function, which a lease's setup is to call too.
+or formatted anew**. It is `agentspace_sync::disks`' one function, which a lease's setup calls too ([A lease's
+disks](#a-leases-disks)).
 
 1. **Reads the instance** with `ec2 describe-instances`: its `State.Name`,
    `Placement.AvailabilityZone` and, on a Linux platform, `BlockDeviceMappings`. One that is not `running` fails with

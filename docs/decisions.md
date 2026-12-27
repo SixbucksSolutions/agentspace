@@ -8389,7 +8389,7 @@ measurement at 4:14pm.** RFC 2119 keywords; the capitals are load-bearing.
 
 - **Q1, the driver:** unchanged. driver.md's "On a `ready` host" still starts a run, and the run
   alone chooses a quick start or a full run. No CLI or contract change.
-- **Q2, the record:** two optional members on a host's record in `hosts.json`. `full_run_at` is a
+- **Q2, the record** (**changed by D217 R4**, #0609, for a full run that failed by a lease's disk alone)**:** two optional members on a host's record in `hosts.json`. `full_run_at` is a
   UTC time in `last_attempt_at`'s form, the same instant the full run's `last_success_at` gets.
   `fingerprint` is an object of exactly five strings, `system`, `ca`, `claude_md`, `localswim`
   and `operator`. The writers are as the dev lead proposed:
@@ -11453,6 +11453,13 @@ RFC 2119 keywords; the capitals are load-bearing. **Terry, 2026-12-27, adding to
 - **K4, a disk outlives the lease,** and stays with the project's host until `agentspace-operator disk -Remove`. It is paid for while the host is stopped, too. No release, and no lease that leaves it out, removes one.
 - **K5, any session that may ask for a lease may ask for a disk.** It replaces D206 E4's typed word for a disk a lease asks for. A removal still takes it. **Once a week the keeper MUST send Terry a list of the disks on stopped hosts**, with each one's project, name, GiB, speed and how long it has stood, since each is paid for until it is removed (put to him on 2026-12-27; from T02's install).
 - **K6, AWS limits how often a volume is changed:** four changes in a rolling 24 hours, each only once the one before is completed (AWS's pages, read by #0607's dev lead on 2026-12-27; this said once in 6 hours, which is AWS's old rule). A lease that needs a change AWS will not make yet says so in its line, with a cause for each of the two refusals, and is not left waiting without a word.
+
+**Rulings on K3 to K6 and D222 V3 for #0609** (dev lead 2, confirmed by the architect, 2026-12-27; built, and run against stand-ins alone):
+- **R1, a lease that asks for a disk is never `ready` at once.** Only a run can ask the host whether the disk is there. The run places the leases that ask for none first, and again after each disk, so none of them fails by a disk, and one waits for a disk only when it comes while that disk is being made on a host no lease holds. On a held host, a lease that waits for its disk alone no longer keeps a new lease `pending`.
+- **R2, the host's note names each disk that failed,** as `disk`, `disk-changing` or `disk-limit`. A lease is told of its own disks alone, and only of a try that ended after it was made, and a `--wait` ends at once for the last two, which can last hours.
+- **R3, a lease that would take the host past four disks is `unsatisfiable`,** with `unsupported_disk`, and nothing is made for it. It would otherwise wait for ever.
+- **R4, this changes D162 Q2:** a full run whose only failure is a lease's disk records `full_run_at` and the fingerprint, though it has not succeeded and records no `last_success_at`. The host was set up in full, and AWS can refuse a disk's change for up to 24 hours: without it every new try would be a full run, `sync` and `bootstrap` included, on a host other leases can be using. A failure of `sync` or `bootstrap` still records nothing.
+- **R5, the boot disk is raised right after the start,** in a full run alone. It is one of AWS's four changes, so a `grow` in about the first half hour of a new host is refused until it is done, and says so. `grow`'s words no longer say one change every 6 hours.
 
 **The contract:** both are additions to v3, `memory_gib` and `disks`, absent when not asked, as `gpu` is. **From the first lease with either, no older build MAY be installed** while a record holds one (D206 G2).
 

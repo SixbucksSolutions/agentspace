@@ -1,8 +1,8 @@
 diff --git a/crates/agentspace-cli/src/commands/show.rs b/crates/agentspace-cli/src/commands/show.rs
-index 5775dcb..da44344 100644
+index e967568..6234c2d 100644
 --- a/crates/agentspace-cli/src/commands/show.rs
 +++ b/crates/agentspace-cli/src/commands/show.rs
-@@ -231,7 +231,8 @@ impl Heard {
+@@ -237,7 +237,8 @@ impl Heard {
              )
          } else if self.note == Some(SetupCheck::Failed(SetupCause::StackRefused)) {
              format!(
@@ -10,5 +10,5 @@ index 5775dcb..da44344 100644
 +                "the last try at setting it up {}. {LATER}",
 +                how(&SetupCause::Deploy)
              )
-         } else if let Some(found) = found {
-             format!("{found}. agentspace's keeper can put that right. {AGAIN}")
+         } else if let Some((name, why)) = self.note.as_ref().and_then(awaits_aws) {
+             if why == DiskWhy::NoMoreChanges {

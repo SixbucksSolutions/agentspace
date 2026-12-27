@@ -1,8 +1,8 @@
 diff --git a/crates/agentspace-cli/src/commands/show.rs b/crates/agentspace-cli/src/commands/show.rs
-index 5775dcb..c1cc2eb 100644
+index e967568..7b36f2a 100644
 --- a/crates/agentspace-cli/src/commands/show.rs
 +++ b/crates/agentspace-cli/src/commands/show.rs
-@@ -167,6 +167,8 @@ struct Heard {
+@@ -170,6 +170,8 @@ struct Heard {
      not_started: bool,
      /// The last read's check.
      pending: PendingCheck,
@@ -11,7 +11,7 @@ index 5775dcb..c1cc2eb 100644
  }
  
  impl Default for Heard {
-@@ -175,6 +177,7 @@ impl Default for Heard {
+@@ -178,6 +180,7 @@ impl Default for Heard {
              note: None,
              not_started: false,
              pending: PendingCheck::Nothing,
@@ -19,7 +19,7 @@ index 5775dcb..c1cc2eb 100644
          }
      }
  }
-@@ -199,7 +202,10 @@ impl Heard {
+@@ -203,7 +206,10 @@ impl Heard {
              _ if matches!(setup, SetupCheck::Failed(_)) => self.not_started = false,
              _ => {}
          }
@@ -30,4 +30,4 @@ index 5775dcb..c1cc2eb 100644
 +        }
          self.pending = pending;
          twice
-             || matches!(
+             || awaits_aws(&setup).is_some()

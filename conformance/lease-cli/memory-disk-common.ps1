@@ -12,8 +12,8 @@
 # - A disk's members are `name`, `gib`, `iops` and `mbps`, in that order, the last two absent when not given.
 # - From v1.16's T02 (E1.16-T02-S01, #0608; D217 M1 to M4) the driver serves memory: a lease gets its size's vCPUs and
 #   at least that memory, and `unsupported_memory` answers one past the most its size has, in three forms.
-# - Until #0609 the driver answers a lease that asks for a disk `unsatisfiable`, with `unsupported_disk`, and makes
-#   nothing.
+# - From #0609 (E1.16-T02-S02) a lease that asks for a disk has no reason of the disk's from place: it is `pending`, on a
+#   host that is held or not, until a run has set each disk up.
 #
 # SAFETY. The harness points USERPROFILE, HOME, LOCALAPPDATA and APPDATA into a throwaway home. Every create here is given
 # AGENTSPACE_PROVISION_CMD naming a stand-in under the home that records what it is given and makes no host, and every
@@ -61,15 +61,6 @@ function Get-MdMemoryAny {
 function Get-MdMemoryHeld {
   param([Parameter(Mandatory)][string]$Gib, [Parameter(Mandatory)][string]$Size, [string]$Project = 'mdheld')
   "No capacity can be found for project '$Project' at size '$Size' with $Gib GiB of memory: its host is serving other leases with less memory. Release them, or ask for less memory."
-}
-
-# The reason for one disk or several, in the order given, each name normalized.
-function Get-MdDiskReason {
-  param([Parameter(Mandatory)][string[]]$Name)
-  $tail = ' cannot be served yet; this build of agentspace adds no disk to a lease. Leave --disk out.'
-  if ($Name.Count -eq 1) { return "Disk '$($Name[0])'$tail" }
-  $first = @($Name[0..($Name.Count - 2)] | ForEach-Object { "'$_'" }) -join ', '
-  return "Disks $first and '$($Name[-1])'$tail"
 }
 
 # The `disks` array's JSON text, byte for byte, from one `name|gib|iops|mbps` for each disk, in order; an empty iops or
@@ -213,29 +204,48 @@ function Get-MdReasonProblems {
   return , $p
 }
 
-# One create on $Project that MUST be `unsatisfiable` with exactly the reasons given: the document, the record and the
-# list hold memory_gib and disks as given, nothing else changes (hosts.json, projects.json, every older record, no lease
-# folder, no alias file), no provisioning run is started and, with -Aws, the one AWS call is the sign-in check's.
-# $script:MdRun is the run.
+# The problems with a run that printed a `pending` lease for $Project: a success, its project, platform and size, and
+# none of reasons, expires_at, released_at and ssh.
+function Get-MdPendingProblems {
+  param([Parameter(Mandatory)]$Run, [Parameter(Mandatory)][string]$Project, [string]$Platform = 'linux/arm64', [string]$Size = 'm')
+  $p = Get-ConformanceSuccessProblems -Run $Run
+  $doc = $Run.Json
+  if ($doc -is [hashtable]) {
+    if ($doc['state'] -cne 'pending') { $p.Add("The lease's state is '$($doc['state'])', not pending") }
+    if ($doc['project'] -cne $Project -or $doc['platform'] -cne $Platform) { $p.Add('The lease is for another project or platform') }
+    if ($doc['size'] -cne $Size) { $p.Add("The lease's size is '$($doc['size'])', not $Size") }
+    foreach ($m in 'reasons', 'expires_at', 'released_at', 'ssh') { if ($doc.ContainsKey($m)) { $p.Add("A pending lease carries $m") } }
+  } else { $p.Add('The run printed no lease document') }
+  return , $p
+}
+
+# One create on $Project that MUST be `unsatisfiable` with exactly the reasons given, or, with no -Codes, `pending`:
+# the document, the record and the list hold memory_gib and disks as given, nothing else changes (projects.json, every
+# older record, no lease folder, no alias file) and, with -Aws, the one AWS call is the sign-in check's. An
+# unsatisfiable lease also leaves hosts.json as it was and starts no provisioning run; whether a pending one starts a
+# run is test-disk.ps1's own results'. $script:MdRun is the run.
 function Get-MdTakenProblems {
   param(
-    [Parameter(Mandatory)][AllowEmptyCollection()][AllowEmptyString()][string[]]$Extra, [AllowEmptyString()][string]$Memory = '', [AllowEmptyString()][string]$Disks = '',
-    [string]$Project = 'mdheld', [string]$Platform = 'linux/arm64', [string]$Size = 'm', [Parameter(Mandatory)][string[]]$Codes,
-    [Parameter(Mandatory)][string[]]$Messages, [switch]$Label, [switch]$Aws, [switch]$NoList
+    [Parameter(Mandatory)][AllowEmptyCollection()][AllowEmptyString()][string[]]$Extra, [AllowEmptyString()][string]$Memory = '', [AllowEmptyString()][string]$Disks = '', [hashtable]$Env = @{},
+    [string]$Project = 'mdheld', [string]$Platform = 'linux/arm64', [string]$Size = 'm', [AllowEmptyCollection()][string[]]$Codes = @(),
+    [AllowEmptyCollection()][string[]]$Messages = @(), [switch]$Label, [switch]$Aws, [switch]$NoList
   )
   $before = Get-LpSnapshot $script:MdLab
   $started = @(Get-PvStartedLines $script:MdStandIn).Count
   $set = @{}
+  foreach ($k in $Env.Keys) { $set[$k] = $Env[$k] }
   $name = 'md' + [guid]::NewGuid().ToString('N').Substring(0, 8)
   if ($Aws) { $set['AGENTSPACE_AWS_CMD'] = New-ConformanceAwsStandIn -ConformanceHome $script:MdLab -Name $name }
   $line = @('create', '--project', $Project)
   if ($Platform -cne 'linux/arm64') { $line += @('--platform', $Platform) }
   $r = Invoke-MdLease -Arguments ($line + $Extra) -Set $set
   $script:MdRun = $r
-  $p = Get-MdReasonProblems -Run $r -Project $Project -Codes $Codes -Messages $Messages -Platform $Platform -Size $Size
+  $pending = $Codes.Count -eq 0
+  $p = if ($pending) { Get-MdPendingProblems -Run $r -Project $Project -Platform $Platform -Size $Size }
+       else { Get-MdReasonProblems -Run $r -Project $Project -Codes $Codes -Messages $Messages -Platform $Platform -Size $Size }
   foreach ($x in (Get-MdBothProblems -Lab $script:MdLab -Run $r -Memory $Memory -Disks $Disks -Label:$Label)) { $p.Add($x) }
-  foreach ($x in (Get-LpChangeProblems -Before $before -After (Get-LpSnapshot $script:MdLab) -NewRecords 1)) { $p.Add($x) }
-  if (@(Get-PvStartedLines $script:MdStandIn).Count -ne $started) { $p.Add('A provisioning run was started') }
+  foreach ($x in (Get-LpChangeProblems -Before $before -After (Get-LpSnapshot $script:MdLab) -NewRecords 1 -RegistryChanges:$pending)) { $p.Add($x) }
+  if (-not $pending -and @(Get-PvStartedLines $script:MdStandIn).Count -ne $started) { $p.Add('A provisioning run was started') }
   if ($Aws) {
     $calls = Get-ConformanceAwsStandInCalls -ConformanceHome $script:MdLab -Name $name
     if ($calls.Count -ne 1 -or $calls[0] -cne $script:MdSignIn) { $p.Add("The AWS stand-in's calls are not the sign-in check's alone: $($calls.Count) call(s)") }

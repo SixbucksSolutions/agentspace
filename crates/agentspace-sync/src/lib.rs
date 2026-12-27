@@ -67,6 +67,7 @@
 
 #![forbid(unsafe_code)]
 
+mod boot_disk;
 mod bootstrap;
 mod capacity;
 mod console;
@@ -82,6 +83,7 @@ mod gpu;
 #[cfg(test)]
 mod gpu_tests;
 mod host;
+mod lease_disks;
 mod limited;
 mod logged_start;
 mod params;

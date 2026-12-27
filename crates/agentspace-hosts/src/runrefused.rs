@@ -1,17 +1,19 @@
 //! A host's `run-refused` note: why its last provisioning run failed, in one fixed word
 //! (docs/state.md, A host's folder; D195 R4; from v1.14 for every cause, D197 W1, W2, W5), and from
-//! v1.15 the instance type and the zones after the word of [`SetupCause::NoCapacity`] (D206 W7).
+//! v1.15 the instance type and the zones after the word of [`SetupCause::NoCapacity`] (D206 W7), and from
+//! v1.16 the disks of [`SetupCause::Disks`], each with a word of its own (D217 K6).
 //!
 //! RFC 2119 keywords, and the capitals are load-bearing.
 //!
 //! - **The note holds one sentence and the time it was written, and MUST NOT hold AWS's words or an
-//!   ID.** The sentence is fixed but for the type and zones of [`SetupCause::NoCapacity`]. Why the run
+//!   ID.** The sentence is fixed but for the type and zones of [`SetupCause::NoCapacity`] and the disks of
+//!   [`SetupCause::Disks`]. Why the run
 //!   failed is in its `provision.log`, when it could open one.
 //! - **The sentence of [`SetupCause::Refused`] MUST stay the one v1.13 wrote, byte for byte**, and a
 //!   build of v1.13 MUST read no other cause's: it knows that one sentence alone, so it takes every
 //!   other note as one it cannot read (D197 W5). The file keeps its name, `run-refused`, for the same
 //!   reason. A build before v1.15 reads no [`SetupCause::NoCapacity`] note, and one before v1.16 no
-//!   [`SetupCause::StackRefused`] note, for the same reason.
+//!   [`SetupCause::StackRefused`] or [`SetupCause::Disks`] note, for the same reason.
 //! - **Only a provisioning run writes or removes it, under its host's `provision.lock`** (one whose
 //!   lock cannot be opened writes it without): a run that fails writes it, over the one that is
 //!   there, and a run that ends with no failure removes it, as its last act (D197 W2). **A run MUST
@@ -24,6 +26,7 @@ use std::io;
 use std::path::Path;
 
 use agentspace_state::{format_time, parse_time};
+use agentspace_values::is_disk_name_form;
 
 use crate::key::HostKey;
 use crate::paths::host_run_refused_path_keyed;
@@ -64,11 +67,65 @@ pub enum SetupCause {
         instance_type: String,
         zones: Vec<String>,
     },
+    /// The host is ready, and each of these disks is not, so no lease that asks for one was placed (D217
+    /// K3). It MUST hold at least one, each name once and of a form [`is_disk`] takes, or the note cannot
+    /// be read back.
+    Disks(Vec<DiskFault>),
+}
+
+/// A disk that a run could not make ready ([`SetupCause::Disks`]).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DiskFault {
+    /// Its name, or its letter, `D` to `G`.
+    pub name: String,
+    pub why: DiskWhy,
+}
+
+/// Why a disk is not ready.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DiskWhy {
+    /// It could not be made, raised or mounted.
+    Failed,
+    /// AWS has not finished its last change of the disk.
+    Changing,
+    /// The disk has had the changes that AWS allows in 24 hours.
+    NoMoreChanges,
+}
+
+impl DiskWhy {
+    const ALL: [DiskWhy; 3] = [DiskWhy::Failed, DiskWhy::Changing, DiskWhy::NoMoreChanges];
+
+    /// Its fixed word.
+    fn word(self) -> &'static str {
+        match self {
+            DiskWhy::Failed => "disk",
+            DiskWhy::Changing => "disk-changing",
+            DiskWhy::NoMoreChanges => "disk-limit",
+        }
+    }
+}
+
+impl DiskFault {
+    /// The fault whose words in a note are `text`, or `None`.
+    fn of_text(text: &str) -> Option<DiskFault> {
+        let (name, word) = text.split_once(' ')?;
+        let why = DiskWhy::ALL.into_iter().find(|why| why.word() == word)?;
+        is_disk(name).then(|| DiskFault {
+            name: name.to_string(),
+            why,
+        })
+    }
+}
+
+/// Whether `name` can be a disk in a [`SetupCause::Disks`] note: of the form of a disk's name, or one
+/// letter, `D` to `G`.
+fn is_disk(name: &str) -> bool {
+    matches!(name, "D" | "E" | "F" | "G") || is_disk_name_form(name)
 }
 
 impl SetupCause {
-    /// Every cause whose note is one fixed sentence, which is all but [`SetupCause::NoCapacity`], in
-    /// the order a run can meet them, after `Refused`.
+    /// Every cause whose note is one fixed sentence, which is all but [`SetupCause::NoCapacity`] and
+    /// [`SetupCause::Disks`], in the order a run can meet them, after `Refused`.
     pub const ALL: [SetupCause; 13] = [
         SetupCause::Refused,
         SetupCause::NotListed,
@@ -102,6 +159,7 @@ impl SetupCause {
             SetupCause::Gpu => "gpu",
             SetupCause::Place => "place",
             SetupCause::NoCapacity { .. } => "no-capacity",
+            SetupCause::Disks(_) => "disks",
         }
     }
 
@@ -118,6 +176,13 @@ impl SetupCause {
                     zones => format!(" {}", zones.join(",")),
                 };
                 format!("{NO_CAPACITY}{instance_type}{zones}.")
+            }
+            SetupCause::Disks(faults) => {
+                let faults: Vec<String> = faults
+                    .iter()
+                    .map(|fault| format!("{} {}", fault.name, fault.why.word()))
+                    .collect();
+                format!("{DISKS}{}.", faults.join(", "))
             }
             other => format!("This host's setup failed: {}.", other.word()),
         }
@@ -141,6 +206,17 @@ impl SetupCause {
                 zones: zones.into_iter().map(str::to_string).collect(),
             });
         }
+        if let Some(rest) = sentence.strip_prefix(DISKS) {
+            let faults: Vec<DiskFault> = rest
+                .strip_suffix('.')?
+                .split(", ")
+                .map(DiskFault::of_text)
+                .collect::<Option<_>>()?;
+            let twice = |(at, fault): (usize, &DiskFault)| {
+                faults[..at].iter().any(|other| other.name == fault.name)
+            };
+            return (!faults.iter().enumerate().any(twice)).then_some(SetupCause::Disks(faults));
+        }
         SetupCause::ALL
             .into_iter()
             .find(|cause| cause.sentence() == sentence)
@@ -149,6 +225,9 @@ impl SetupCause {
 
 /// What a [`SetupCause::NoCapacity`] note's sentence starts with, before its type.
 const NO_CAPACITY: &str = "This host's setup failed: no-capacity ";
+
+/// What a [`SetupCause::Disks`] note's sentence starts with, before its first disk.
+const DISKS: &str = "This host's disks failed: ";
 
 /// Whether `text` can be a zone in a [`SetupCause::NoCapacity`] note: lowercase letters, digits and
 /// `-` alone, and at least one. Each half of its type, on either side of the `.`, is held to the same.
@@ -184,8 +263,8 @@ pub fn remove_run_note(home: &Path, key: &HostKey) -> io::Result<()> {
 }
 
 /// The host `key`'s note, or `None` when there is none, or it cannot be read or is not a whole note
-/// as [`write_run_note`] writes it: its line feed missing, a word that is not on the list, a type or a
-/// zone that is not of its form, or a time that is none.
+/// as [`write_run_note`] writes it: its line feed missing, a word that is not on the list, a type, a
+/// zone or a disk that is not of its form, or a time that is none.
 pub fn read_run_note(home: &Path, key: &HostKey) -> Option<RunNote> {
     let text = std::fs::read_to_string(host_run_refused_path_keyed(home, key)).ok()?;
     let (time, sentence) = text.strip_suffix('\n')?.split_once(' ')?;
@@ -336,6 +415,90 @@ mod tests {
             std::fs::write(&path, &text).unwrap();
             assert_eq!(read_run_note(home.path(), &key), None, "{text:?}");
         }
+    }
+
+    fn disks(faults: &[(&str, DiskWhy)]) -> SetupCause {
+        let fault = |(name, why): &(&str, DiskWhy)| DiskFault {
+            name: name.to_string(),
+            why: *why,
+        };
+        SetupCause::Disks(faults.iter().map(fault).collect())
+    }
+
+    /// D217 K6: a disks note holds each disk with its own word, in their order, and is read back as itself.
+    #[test]
+    fn a_disks_note_holds_each_disk_and_its_word_and_is_read_back() {
+        use DiskWhy::{Changing, Failed, NoMoreChanges};
+        let (home, key, path) = host();
+        let longest = "a-".repeat(19) + "bc";
+        for (faults, rest) in [
+            (&[("git-repo", Failed)][..], "git-repo disk".to_string()),
+            (&[("D", Changing)], "D disk-changing".to_string()),
+            (
+                &[
+                    ("9876-scratch-storage", NoMoreChanges),
+                    ("agentspace-git-repo", Failed),
+                    ("G", Changing),
+                ],
+                "9876-scratch-storage disk-limit, agentspace-git-repo disk, G disk-changing"
+                    .to_string(),
+            ),
+            (&[(longest.as_str(), Failed)], format!("{longest} disk")),
+        ] {
+            let cause = disks(faults);
+            assert_eq!(cause.word(), "disks");
+            write_run_note(home.path(), &key, cause.clone(), T0).unwrap();
+            let line = format!("2026-11-19T08:12:34Z This host's disks failed: {rest}.\n");
+            assert_eq!(std::fs::read_to_string(&path).unwrap(), line);
+            let want = Some(RunNote { at: T0, cause });
+            assert_eq!(read_run_note(home.path(), &key), want);
+            for end in 0..line.len() {
+                std::fs::write(&path, &line[..end]).unwrap();
+                assert_eq!(read_run_note(home.path(), &key), None, "Cut at {end}");
+            }
+        }
+    }
+
+    /// D217 K6: a disks note is none when a name is not a disk's, a word is not on the list, or a name is
+    /// there twice.
+    #[test]
+    fn a_disks_note_not_of_its_form_is_none() {
+        let (home, key, path) = host();
+        for rest in [
+            "",
+            ".",
+            "git-repo.",
+            "git-repo .",
+            " disk.",
+            "git-repo  disk.",
+            "git-repo Disk.",
+            "git-repo disks.",
+            "git-repo changing.",
+            "git-repo disk",
+            "git-repo disk..",
+            "git-repo disk,.",
+            "git-repo disk, .",
+            "git-repo disk,D disk.",
+            "git-repo disk;D disk.",
+            "git-repo disk, git-repo disk-changing.",
+            "Git-repo disk.",
+            "git_repo-x disk.",
+            "repo disk.",
+            "C disk.",
+            "H disk.",
+            "d disk.",
+            "D: disk.",
+            "../x-y disk.",
+            "vol-0a40b1c2d3e4f5a60 vol disk.",
+            "git-repo disk.\n",
+        ] {
+            let text = format!("2026-11-19T08:12:34Z This host's disks failed: {rest}\n");
+            std::fs::write(&path, &text).unwrap();
+            assert_eq!(read_run_note(home.path(), &key), None, "{text:?}");
+        }
+        // One of no disk is never read back.
+        write_run_note(home.path(), &key, disks(&[]), T0).unwrap();
+        assert_eq!(read_run_note(home.path(), &key), None);
     }
 
     /// Every cause's note is one fixed line with its time, and is read back as itself.
@@ -492,15 +655,17 @@ mod tests {
         Some((parse_time(time)?, word))
     }
 
-    /// D215 R1: v1.15's reader takes a `stack-refused` note as one it cannot read, and still reads every
-    /// other cause's.
+    /// D215 R1, D217 K6: v1.15's reader takes a `stack-refused` note and a disks one as notes it cannot
+    /// read, and still reads every other cause's.
     #[test]
-    fn the_build_before_reads_every_note_but_a_refused_stacks() {
+    fn the_build_before_reads_every_note_but_a_refused_stacks_and_the_disks() {
         let (home, key, path) = host();
-        for cause in SetupCause::ALL.into_iter().chain([full(&["us-east-2a"])]) {
+        let new = [SetupCause::StackRefused, disks(&[("D", DiskWhy::Failed)])];
+        let more = [full(&["us-east-2a"]), new[1].clone()];
+        for cause in SetupCause::ALL.into_iter().chain(more) {
             write_run_note(home.path(), &key, cause.clone(), T0).unwrap();
             let read = v1_15_reads(&std::fs::read_to_string(&path).unwrap());
-            let want = (cause != SetupCause::StackRefused).then(|| (T0, cause.word().to_string()));
+            let want = (!new.contains(&cause)).then(|| (T0, cause.word().to_string()));
             assert_eq!(read, want, "{}", cause.word());
         }
     }
@@ -510,7 +675,8 @@ mod tests {
     #[test]
     fn the_build_before_reads_refused_alone_and_its_own_note_is_read() {
         let (home, key, path) = host();
-        for cause in SetupCause::ALL.into_iter().chain([full(&["us-east-2a"])]) {
+        let more = [full(&["us-east-2a"]), disks(&[("D", DiskWhy::Failed)])];
+        for cause in SetupCause::ALL.into_iter().chain(more) {
             write_run_note(home.path(), &key, cause.clone(), T0).unwrap();
             let read = v1_13_reads(&std::fs::read_to_string(&path).unwrap());
             let want = (cause == SetupCause::Refused).then_some(T0);
