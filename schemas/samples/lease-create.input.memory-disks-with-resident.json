@@ -1,0 +1,13 @@
+{
+  "project": "xpired",
+  "resident": true,
+  "memory_gib": 8,
+  "disks": [
+    {
+      "name": "agentspace-git-repo",
+      "gib": 128,
+      "iops": 16000,
+      "mbps": 1000
+    }
+  ]
+}

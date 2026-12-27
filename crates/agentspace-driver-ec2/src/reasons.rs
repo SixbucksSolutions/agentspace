@@ -6,7 +6,7 @@
 //! - **Matching MUST be exact on the normalized values** (pin P21). `agent-linux@1` is not
 //!   `agent-linux`, and `linux/amd64/v3` is not `linux/amd64`.
 //! - **Every reason that applies MUST be listed, each code once, in lease-api.md's order:** the
-//!   platform, then the profile, then the size (pin P26).
+//!   platform, then the profile, then the size (pin P26), then the memory, then the disks (D218 G3).
 //! - **On a supported platform, a profile other than that platform's own MUST be
 //!   `unsupported_profile`; on a platform that is not supported, the profile MUST be
 //!   `unsupported_profile` only when no supported platform supports it** (D93; pin P2).
@@ -26,12 +26,15 @@
 //!   unchanged.
 //! - **The sizes that `windows/amd64`'s message, the GPU's and the class's list MUST be the map's**,
 //!   never typed again here (D206 G4b).
+//! - **Until v1.16-T02, a request that asks for memory MUST have `unsupported_memory`, and one that asks for
+//!   a disk `unsupported_disk`**, whatever the platform and size, after every other reason that applies
+//!   ([`reasons_of`]; D218 G2, G9): this build gives a lease neither, and says so.
 //! - **A request that asks for no GPU and no class, on any platform but `windows/amd64`, MUST give the reasons and
 //!   messages it gave before v1.15.**
 //! - **A reason's message MUST quote the value that cannot be met, MUST name no backend, and MUST
 //!   be driver.md's byte for byte.**
 
-use agentspace_driver_api::Reason;
+use agentspace_driver_api::{DiskAsked, PlaceRequest, Reason};
 
 use crate::sizes::{
     CLASS_PLATFORM, CLASSES, GPU_PLATFORM, class_sizes_on, class_type_on, gpu_sizes_on,
@@ -91,10 +94,51 @@ fn gpu_takes(gpu: &str, size: &str) -> bool {
     gpu_type_on(GPU_PLATFORM, gpu, size).is_some()
 }
 
-/// The reasons a request cannot be met, in lease-api.md's order: empty when nothing in the request is
-/// unsupported. `gpu` is the GPU model asked for and `class` the class, each `None` for none; a request
+/// Every reason a request cannot be met, in lease-api.md's order: empty when nothing in it is
+/// unsupported. `no_capacity` is decided by the host, never here.
+pub fn reasons_of(req: &PlaceRequest<'_>) -> Vec<Reason> {
+    let mut out = reasons(req.platform, req.profile, req.size, req.gpu, req.class);
+    if let Some(gib) = req.memory_gib {
+        out.push(Reason {
+            code: "unsupported_memory",
+            message: no_memory_yet(gib),
+        });
+    }
+    if !req.disks.is_empty() {
+        out.push(Reason {
+            code: "unsupported_disk",
+            message: no_disk_yet(req.disks),
+        });
+    }
+    out
+}
+
+/// `unsupported_memory`'s message until this driver serves a lease's memory (D218 G2, G9).
+fn no_memory_yet(gib: u32) -> String {
+    format!(
+        "Memory of {gib} GiB cannot be served yet; this build of agentspace gives a lease its size's own memory alone. Leave --memory out."
+    )
+}
+
+/// `unsupported_disk`'s message until this driver serves a lease's disks (D218 G2, G9), which names each
+/// of them in the order given.
+fn no_disk_yet(disks: &[DiskAsked<'_>]) -> String {
+    let names: Vec<String> = disks
+        .iter()
+        .map(|d| format!("'{}'", quote(d.name)))
+        .collect();
+    let names: Vec<&str> = names.iter().map(String::as_str).collect();
+    let word = if names.len() == 1 { "Disk" } else { "Disks" };
+    format!(
+        "{word} {} cannot be served yet; this build of agentspace adds no disk to a lease. Leave --disk out.",
+        listed(&names)
+    )
+}
+
+/// The reasons of a request's platform, profile, size, and GPU or class, in lease-api.md's order: empty
+/// when nothing among them is unsupported. `gpu` is the GPU model asked for and `class` the class, each `None` for none; a request
 /// has at most one of the two. `no_capacity` is decided by the host, never here.
-pub fn reasons(
+fn reasons(
     platform: &str,
     profile: &str,
     size: &str,
@@ -183,11 +227,11 @@ fn no_class_on(platform: &str, class: &str) -> String {
     )
 }
 
-/// `sizes`, smallest first, as a message lists them: `xl, 2xl and 4xl`.
-fn listed(sizes: &[&str]) -> String {
-    match sizes.split_last() {
+/// `words`, in their order, as a message lists them: `xl, 2xl and 4xl`.
+fn listed(words: &[&str]) -> String {
+    match words.split_last() {
         Some((last, rest)) if !rest.is_empty() => format!("{} and {last}", rest.join(", ")),
-        _ => sizes.concat(),
+        _ => words.concat(),
     }
 }
 
@@ -919,6 +963,140 @@ mod tests {
         assert_eq!(
             told(r),
             [gpu_platform("a\\u0001b", "l4"), gpu_size("c\\u000ad", "l4")]
+        );
+    }
+
+    // Memory and disks asked, which this build serves none of (D218 G2, G9). The messages are written out
+    // here, never taken from the code.
+
+    const D: DiskAsked<'static> = DiskAsked {
+        name: "D",
+        gib: 128,
+        iops: None,
+        mbps: None,
+    };
+
+    fn named(name: &str) -> DiskAsked<'_> {
+        DiskAsked { name, ..D }
+    }
+
+    fn asked<'a>(
+        platform: &'a str,
+        profile: &'a str,
+        size: &'a str,
+        memory_gib: Option<u32>,
+        disks: &'a [DiskAsked<'a>],
+    ) -> PlaceRequest<'a> {
+        PlaceRequest {
+            id: "3f2a9c1e-5b7d-4a60-8c11-0d2e4f6a8b90",
+            project: "swim",
+            platform,
+            profile,
+            size,
+            ttl_seconds: 3600,
+            gpu: None,
+            class: None,
+            memory_gib,
+            disks,
+        }
+    }
+
+    fn no_memory(gib: u32) -> (&'static str, String) {
+        (
+            "unsupported_memory",
+            format!(
+                "Memory of {gib} GiB cannot be served yet; this build of agentspace gives a lease its size's own memory alone. Leave --memory out."
+            ),
+        )
+    }
+
+    fn no_disks(which: &str) -> (&'static str, String) {
+        (
+            "unsupported_disk",
+            format!(
+                "{which} cannot be served yet; this build of agentspace adds no disk to a lease. Leave --disk out."
+            ),
+        )
+    }
+
+    #[test]
+    fn memory_on_a_supported_request_is_unsupported_memory_alone() {
+        for (platform, profile) in [
+            ("linux/arm64", "agent-linux"),
+            ("linux/amd64", "agent-linux"),
+            ("windows/amd64", "agent-windows"),
+        ] {
+            // One the size has already is no exception yet.
+            for gib in [1, 64, 65536] {
+                let req = asked(platform, profile, "xl", Some(gib), &[]);
+                assert_eq!(told(reasons_of(&req)), [no_memory(gib)], "{platform} {gib}");
+            }
+            assert!(reasons_of(&asked(platform, profile, "xl", None, &[])).is_empty());
+        }
+    }
+
+    #[test]
+    fn disks_on_a_supported_request_are_unsupported_disk_alone_each_named_in_order() {
+        let four = [
+            named("9876-scratch-storage"),
+            named("agentspace-git-repo"),
+            named("build-cache"),
+            named("a-models"),
+        ];
+        for (disks, which) in [
+            (&four[..1], "Disk '9876-scratch-storage'"),
+            (
+                &four[..2],
+                "Disks '9876-scratch-storage' and 'agentspace-git-repo'",
+            ),
+            (
+                &four[..3],
+                "Disks '9876-scratch-storage', 'agentspace-git-repo' and 'build-cache'",
+            ),
+            (
+                &four[..],
+                "Disks '9876-scratch-storage', 'agentspace-git-repo', 'build-cache' and 'a-models'",
+            ),
+        ] {
+            let req = asked("linux/arm64", "agent-linux", "m", None, disks);
+            assert_eq!(told(reasons_of(&req)), [no_disks(which)]);
+        }
+        let req = asked("windows/amd64", "agent-windows", "xl", None, &[D]);
+        assert_eq!(told(reasons_of(&req)), [no_disks("Disk 'D'")]);
+    }
+
+    #[test]
+    fn memory_and_disks_come_last_beside_every_other_reason_that_applies() {
+        let disks = [D, named("E")];
+        let both = [no_memory(64), no_disks("Disks 'D' and 'E'")];
+        let req = asked("windows/arm64", "x", "xxl", Some(64), &disks);
+        let mut want = told(reasons("windows/arm64", "x", "xxl", None, None));
+        assert_eq!(want.len(), 3);
+        want.extend(both.clone());
+        assert_eq!(told(reasons_of(&req)), want);
+        // Beside a GPU that the platform and the size have not, and beside one they have.
+        for (platform, size, others) in [("linux/arm64", "s", 2), ("windows/amd64", "xl", 0)] {
+            let req = PlaceRequest {
+                gpu: Some("l4"),
+                ..asked(
+                    platform,
+                    supported(platform).unwrap().profile,
+                    size,
+                    Some(64),
+                    &disks,
+                )
+            };
+            let got = told(reasons_of(&req));
+            assert_eq!(got[others..], both, "{platform}");
+        }
+        // And disks beside a class.
+        let req = PlaceRequest {
+            class: Some("c"),
+            ..asked("windows/amd64", "agent-windows", "xl", None, &disks)
+        };
+        assert_eq!(
+            told(reasons_of(&req)),
+            [class_c_size("xl"), both[1].clone()]
         );
     }
 

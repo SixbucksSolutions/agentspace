@@ -1,0 +1,13 @@
+{
+  "project": "xpired",
+  "platform": "windows/amd64",
+  "class": "r",
+  "disks": [
+    {
+      "name": "D",
+      "gib": 128,
+      "iops": 16000,
+      "mbps": 1000
+    }
+  ]
+}

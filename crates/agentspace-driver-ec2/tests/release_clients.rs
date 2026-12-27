@@ -77,6 +77,8 @@ impl Rel {
             ttl_seconds: ttl,
             gpu: None,
             class: None,
+            memory_gib: None,
+            disks: &[],
         };
         rel.fx.ensure_a_host();
         match rel.fx.driver().place(&rel.fx.ctx, &req) {

@@ -48,6 +48,18 @@ try {
     @{ Line = @('lease', 'release', $id, '--ttl', '8h'); Field = '' }
     @{ Line = @('lease', 'renew', $id, '--state', 'ready'); Field = '' }
     @{ Line = @('lease', 'list', '--bogus'); Field = '' }
+    # v1.16 (#0606): --memory and --disk are create's flags with a value, --memory once and --disk four times at most,
+    # and --class with --memory is a pair, whose field is class.
+    @{ Line = @('lease', 'create', '--project', 'x', '--memory'); Field = 'memory' }
+    @{ Line = @('lease', 'create', '--project', 'x', '--memory='); Field = 'memory' }
+    @{ Line = @('lease', 'create', '--project', 'x', '--memory', '8', '--Memory=8'); Field = 'memory' }
+    @{ Line = @('lease', 'create', '--project', 'x', '--disk'); Field = 'disk' }
+    @{ Line = @('lease', 'create', '--project', 'x', '--disk', ''); Field = 'disk' }
+    @{ Line = @('lease', 'create', '--project', 'x', '--disk', 'a-a:64', '--disk', 'b-b:64', '--disk', 'c-c:64', '--disk', 'd-d:64', '--disk', 'e-e:64'); Field = 'disk' }
+    @{ Line = @('lease', 'create', '--project', 'x', '--memory', '8', '--class', 'm'); Field = 'class' }
+    @{ Line = @('lease', 'create', '--project', 'x', '--class', 'm', '--memory', '8'); Field = 'class' }
+    @{ Line = @('lease', 'get', $id, '--memory', '8'); Field = '' }
+    @{ Line = @('lease', 'renew', $id, '--disk', 'agentspace-git-repo:64'); Field = '' }
     # An unexpected positional argument.
     @{ Line = @('lease', 'create', '--project', 'x', 'extra'); Field = '' }
     @{ Line = @('lease', 'get', $id, $id); Field = '' }

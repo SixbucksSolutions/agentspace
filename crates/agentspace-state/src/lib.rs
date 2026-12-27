@@ -106,6 +106,18 @@ pub struct Record {
     /// built reads as `None` and is written back byte for byte. Only `create` sets it, never beside `gpu`. A program
     /// that does not know it refuses a file that holds it.
     pub class: Option<String>,
+    /// The memory the lease was asked with, in GiB, from `create --memory` (docs/state.md, What a lease's
+    /// memory and disks add; D217 M2): 1 to 65536. Stored, and printed in the lease document, right after
+    /// `size`, `sized_for`, `resident`, `gpu` and `class`, on a plan's lease and a resident one too, and
+    /// left out when none was asked, so a record written before v1.16 reads as `None` and is written back
+    /// byte for byte. Only `create` sets it, never beside `class`, and it says what was asked, not that
+    /// the lease could be met. A program older than v1.16 refuses a file that holds it.
+    pub memory_gib: Option<u32>,
+    /// The disks the lease was asked with, from `create --disk`, in the order they were given
+    /// (docs/state.md, What a lease's memory and disks add; D217 K1, D219 N1): 1 to 4, each name once.
+    /// Stored, and printed in the lease document, right after `memory_gib`, and left out when there is
+    /// none. All else is as for `memory_gib`.
+    pub disks: Vec<Disk>,
     /// What the lease's host is for, from `create --label` (docs/state.md, What a label adds; D210 Y9):
     /// a ticket, `#` and at least four digits, or a keyword. Stored, and printed in the lease document,
     /// right before `ttl_seconds`, on a lease of any kind, and left out when none was given, so a record
@@ -118,6 +130,18 @@ pub struct Record {
     /// it reads as `None`, which a reader takes as its `created_at`, and is written back without it,
     /// byte for byte.
     pub touched_at: Option<String>,
+}
+
+/// One disk a lease was asked with, as asked: a figure that was not given is `None`, and is stored and
+/// printed as no member at all (docs/state.md, What a lease's memory and disks add; D217 K1, D219 N1).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Disk {
+    /// The disk's name, in lower case, or on a Windows platform its letter, in upper case.
+    pub name: String,
+    pub gib: i32,
+    pub iops: Option<i32>,
+    /// MiB/s.
+    pub mbps: Option<i32>,
 }
 
 /// A board lease's `plan_source` (docs/state.md; D86, D89; architect, 2026-11-25, for v0.11-T01,
@@ -221,6 +245,41 @@ fn plan_source_value(s: &PlanSource) -> Value {
     Value::Object(m)
 }
 
+/// A stored disk. The schema checks each figure before a record is read or written; a member out of form,
+/// a `null` among them, is read as nothing here rather than accepted.
+fn disk_from(v: &Value) -> Option<Disk> {
+    let o = v.as_object()?;
+    let figure = |v: &Value| i32::try_from(integer(v)?).ok();
+    let optional = |key: &str| match o.get(key) {
+        None => Some(None),
+        Some(v) => figure(v).map(Some),
+    };
+    Some(Disk {
+        name: text(o, "name")?,
+        gib: figure(o.get("gib")?)?,
+        iops: optional("iops")?,
+        mbps: optional("mbps")?,
+    })
+}
+
+/// The disks as the record stores them and the lease document prints them: `name`, `gib`, `iops` and
+/// `mbps`, in lease-api.md's order (Fields), the last two left out when they were not given.
+fn disks_value(disks: &[Disk]) -> Value {
+    let one = |d: &Disk| {
+        let mut m = Map::new();
+        m.insert("name".into(), d.name.clone().into());
+        m.insert("gib".into(), d.gib.into());
+        if let Some(n) = d.iops {
+            m.insert("iops".into(), n.into());
+        }
+        if let Some(n) = d.mbps {
+            m.insert("mbps".into(), n.into());
+        }
+        Value::Object(m)
+    };
+    Value::Array(disks.iter().map(one).collect())
+}
+
 /// `sized_for` as the lease document prints it: `plan`, `turn` and `agents`, in lease-api.md's
 /// order (Fields), with `plan` left out when the plan had no name, never written as `null`.
 fn sized_for_value(s: &SizedFor) -> Value {
@@ -286,6 +345,19 @@ fn record_from(v: &Value) -> Option<Record> {
             }
         }
     };
+    let memory_gib = match o.get("memory_gib") {
+        None => None,
+        Some(n) => Some(u32::try_from(integer(n)?).ok()?),
+    };
+    // The schema refuses an empty list, which would be written back as no member at all.
+    let disks = match o.get("disks") {
+        None => Vec::new(),
+        Some(list) => list
+            .as_array()?
+            .iter()
+            .map(disk_from)
+            .collect::<Option<Vec<_>>>()?,
+    };
     Some(Record {
         sized_for,
         plan,
@@ -293,6 +365,8 @@ fn record_from(v: &Value) -> Option<Record> {
         resident,
         gpu: optional("gpu")?,
         class: optional("class")?,
+        memory_gib,
+        disks,
         label: optional("label")?,
         id: text(o, "id")?,
         project: text(o, "project")?,
@@ -314,7 +388,7 @@ fn record_from(v: &Value) -> Option<Record> {
 /// The members of a record that a lease document shares, as stored, in lease-api.md's order
 /// (Fields): `sized_for` right after `size`, then `resident` on a resident lease alone (D138 R2),
 /// or `gpu` on a GPU lease alone (D206 G2), or `class` on a class lease alone (D206 G4c), and then
-/// `label` on any lease that has one (D210 Y9).
+/// `memory_gib` and `disks` (D217) and `label` (D210 Y9), each on any lease that has it.
 /// `driver`, `plan` and `plan_source` are never among them (D1; pin P25).
 fn base_members(r: &Record) -> Map<String, Value> {
     let mut o = Map::new();
@@ -335,6 +409,12 @@ fn base_members(r: &Record) -> Map<String, Value> {
     }
     if let Some(c) = &r.class {
         o.insert("class".into(), c.clone().into());
+    }
+    if let Some(n) = r.memory_gib {
+        o.insert("memory_gib".into(), n.into());
+    }
+    if !r.disks.is_empty() {
+        o.insert("disks".into(), disks_value(&r.disks));
     }
     if let Some(l) = &r.label {
         o.insert("label".into(), l.clone().into());
@@ -404,6 +484,15 @@ fn times_are_real(r: &Record) -> bool {
 fn ids_repeat(leases: &[Record]) -> bool {
     let mut seen = HashSet::new();
     !leases.iter().all(|r| seen.insert(r.id.as_str()))
+}
+
+/// Whether one record names one of its disks twice (state.md, What a lease's memory and disks add), which
+/// the schema cannot say of a name.
+fn a_disk_repeats(leases: &[Record]) -> bool {
+    leases.iter().any(|r| {
+        let mut seen = HashSet::new();
+        !r.disks.iter().all(|d| seen.insert(d.name.as_str()))
+    })
 }
 
 /// A pass over a JSON text that fails on an object naming one member twice, at any depth. A JSON
@@ -477,8 +566,8 @@ fn has_no_repeated_member(text: &str) -> bool {
 /// Reads the state file's bytes (state.md, The lease state file). A leading UTF-8 byte order mark
 /// and any JSON whitespace are accepted. Bytes that are not UTF-8, a document that fails its
 /// schema (a `version` other than 0 included), an object that names one member twice, two records
-/// with one `id`, and a time that names no real instant each make it not valid. Times stay the
-/// strings they were.
+/// with one `id`, a record that names one disk twice, and a time that names no real instant each make
+/// it not valid. Times stay the strings they were.
 pub fn parse(bytes: &[u8]) -> Result<StateFile, NotValid> {
     let bytes = bytes.strip_prefix(&[0xEF, 0xBB, 0xBF]).unwrap_or(bytes);
     let text = std::str::from_utf8(bytes).map_err(|_| not_valid(WHY_FILE))?;
@@ -497,7 +586,7 @@ pub fn parse(bytes: &[u8]) -> Result<StateFile, NotValid> {
     for item in items {
         leases.push(record_from(item).ok_or_else(|| not_valid(WHY_FILE))?);
     }
-    if !leases.iter().all(times_are_real) || ids_repeat(&leases) {
+    if !leases.iter().all(times_are_real) || ids_repeat(&leases) || a_disk_repeats(&leases) {
         return Err(not_valid(WHY_FILE));
     }
     Ok(StateFile { leases })
@@ -564,6 +653,18 @@ fn push_record(out: &mut String, r: &Record) {
     // never beside `gpu` either.
     if let Some(c) = &r.class {
         push_member(out, &mut first, "class", |o| push_string(o, c));
+    }
+    // On a lease of any kind that asked for them, the memory never beside `class` (state.md, What a
+    // lease's memory and disks add; D217).
+    if let Some(n) = r.memory_gib {
+        push_member(out, &mut first, "memory_gib", |o| {
+            o.push_str(&n.to_string())
+        });
+    }
+    if !r.disks.is_empty() {
+        push_member(out, &mut first, "disks", |o| {
+            push_value(o, &disks_value(&r.disks))
+        });
     }
     // On a lease of any kind that was given one (state.md, What a label adds; D210 Y9).
     if let Some(l) = &r.label {
@@ -634,7 +735,8 @@ fn push_record(out: &mut String, r: &Record) {
 
 /// Writes the state file's bytes: UTF-8 without a byte order mark, compact JSON with the members
 /// in state.md's order, then one line feed. A file that would not validate, that holds a time
-/// naming no real instant, or that repeats an `id` is refused, and nothing is produced.
+/// naming no real instant, that names one disk of a record twice, or that repeats an `id` is refused,
+/// and nothing is produced.
 pub fn serialize(file: &StateFile) -> Result<Vec<u8>, NotValid> {
     if ids_repeat(&file.leases) {
         return Err(not_valid(WHY_REPEAT));
@@ -647,6 +749,7 @@ pub fn serialize(file: &StateFile) -> Result<Vec<u8>, NotValid> {
     );
     if schemas::validate("leases.state", &Value::Object(doc)) != Some(true)
         || !file.leases.iter().all(times_are_real)
+        || a_disk_repeats(&file.leases)
     {
         return Err(not_valid(WHY_CHANGE));
     }
@@ -790,6 +893,8 @@ mod tests {
             resident: false,
             gpu: None,
             class: None,
+            memory_gib: None,
+            disks: Vec::new(),
             label: None,
             touched_at: None,
         }
@@ -804,6 +909,8 @@ mod tests {
             resident: false,
             gpu: None,
             class: None,
+            memory_gib: None,
+            disks: Vec::new(),
             label: None,
             ..plain()
         }
@@ -1032,6 +1139,8 @@ mod tests {
             resident: false,
             gpu: None,
             class: None,
+            memory_gib: None,
+            disks: Vec::new(),
             label: None,
             ..too_large()
         };
@@ -1844,6 +1953,278 @@ mod tests {
         ] {
             assert_eq!(serialize(&one(refused)).unwrap_err(), not_valid);
         }
+    }
+
+    // A lease that asked for memory or disks (state.md, What a lease's memory and disks add; D217, D219).
+
+    fn disk(name: &str, gib: i32, iops: Option<i32>, mbps: Option<i32>) -> Disk {
+        Disk {
+            name: name.to_string(),
+            gib,
+            iops,
+            mbps,
+        }
+    }
+
+    /// `r`, asking for 64 GiB of memory and for three disks, of both figures, one and none.
+    fn asking(r: Record) -> Record {
+        Record {
+            memory_gib: Some(64),
+            disks: vec![
+                disk("git-repo", 160, Some(80000), Some(2000)),
+                disk("build-cache", 32, None, Some(125)),
+                disk("9876-scratch", 512, None, None),
+            ],
+            ..r
+        }
+    }
+
+    /// The two members as [`asking`]'s record and document hold them.
+    const ASKED: &str = concat!(
+        r#""memory_gib":64,"disks":[{"name":"git-repo","gib":160,"iops":80000,"mbps":2000},"#,
+        r#"{"name":"build-cache","gib":32,"mbps":125},{"name":"9876-scratch","gib":512}],"#
+    );
+
+    /// The same plain lease on `windows/amd64`, asking for these disks.
+    fn on_windows(disks: Vec<Disk>) -> Record {
+        Record {
+            platform: "windows/amd64".to_string(),
+            profile: "agent-windows".to_string(),
+            size: "xl".to_string(),
+            disks,
+            ..plain()
+        }
+    }
+
+    /// Both are written right before the label on a lease of any kind, the memory first, and read back as
+    /// they were; a class lease MAY have disks, and no memory.
+    #[test]
+    fn memory_and_disks_are_written_before_the_label_on_a_lease_of_any_kind_and_read_back() {
+        for kind in [
+            plain(),
+            ready(plain()),
+            planned(),
+            board_lease(),
+            resident(),
+        ] {
+            for label in [None, Some("#0606".to_string())] {
+                let before = Record {
+                    label,
+                    ..asking(kind.clone())
+                };
+                let next = match &before.label {
+                    None => "\"ttl_seconds\":",
+                    Some(_) => "\"label\":\"#0606\",\"ttl_seconds\":",
+                };
+                let text = text_of(&one(before.clone()));
+                assert!(text.contains(&format!(",{ASKED}{next}")), "{text}");
+                let doc = lease_document(&before, at(CREATED));
+                assert!(
+                    doc.to_string().contains(&format!(",{ASKED}{next}")),
+                    "{doc}"
+                );
+                assert!(validate_output(OutputKind::Lease, &doc), "{doc}");
+                assert_eq!(parse(text.as_bytes()).unwrap().leases, [before]);
+            }
+        }
+        let gpu = Record {
+            memory_gib: Some(65536),
+            ..with_gpu()
+        };
+        let text = text_of(&one(gpu.clone()));
+        assert!(
+            text.contains(",\"gpu\":\"l4\",\"memory_gib\":65536,\"ttl_seconds\":"),
+            "{text}"
+        );
+        assert_eq!(parse(text.as_bytes()).unwrap().leases, [gpu]);
+        let class = Record {
+            disks: vec![disk("D", 16384, None, None)],
+            ..with_class()
+        };
+        let text = text_of(&one(class.clone()));
+        assert!(
+            text.contains(
+                ",\"class\":\"c\",\"disks\":[{\"name\":\"D\",\"gib\":16384}],\"ttl_seconds\":"
+            ),
+            "{text}"
+        );
+        assert_eq!(parse(text.as_bytes()).unwrap().leases, [class]);
+    }
+
+    /// The lease and list documents carry both in every state there is, and no member for a lease that
+    /// asked for neither.
+    #[test]
+    fn the_documents_carry_the_memory_and_the_disks_asked() {
+        for (r, now, state) in [
+            (plain(), CREATED, "pending"),
+            (ready(plain()), CREATED, "ready"),
+            (ready(plain()), EXPIRES, "expired"),
+            (released(ready(plain())), EXPIRES, "released"),
+            (
+                unsatisfiable(plain(), "unsupported_disk", "No disk yet."),
+                CREATED,
+                "unsatisfiable",
+            ),
+        ] {
+            let doc = lease_document(&asking(r), at(now));
+            assert_eq!(doc["state"], state);
+            assert!(doc.to_string().contains(ASKED), "{doc}");
+            assert!(validate_output(OutputKind::Lease, &doc), "{doc}");
+        }
+        let file = StateFile {
+            leases: vec![
+                asking(plain()),
+                Record {
+                    id: "9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d".to_string(),
+                    ..plain()
+                },
+            ],
+        };
+        let list = list_document(&file, None, &[], at(CREATED));
+        assert_eq!(list.to_string().matches(ASKED).count(), 1, "{list}");
+        assert_eq!(list.to_string().matches("disks").count(), 1, "{list}");
+        assert!(validate_output(OutputKind::LeaseList, &list));
+    }
+
+    /// A record without either member reads as one that asked for neither, and neither it nor its document
+    /// gains a byte.
+    #[test]
+    fn a_record_without_memory_or_disks_reads_as_neither_and_is_written_as_before() {
+        for before in each_kind() {
+            let text = text_of(&one(before.clone()));
+            assert!(!text.contains("memory") && !text.contains("disk"), "{text}");
+            let r = parse(text.as_bytes()).unwrap().leases.remove(0);
+            assert_eq!((r.memory_gib, r.disks.len()), (None, 0));
+            assert_eq!(r, before);
+            let doc = lease_document(&r, at(CREATED)).to_string();
+            assert!(!doc.contains("memory") && !doc.contains("disk"), "{doc}");
+        }
+    }
+
+    /// A stored name is held to its form alone, never to what its words say: a word that `create` takes
+    /// to say nothing, one added later among them, MUST NOT make a file that holds it unreadable.
+    #[test]
+    fn a_stored_disk_name_that_says_nothing_is_read_and_written_back() {
+        for name in ["data-disk", "disk-2", "a-b", "9876-5432"] {
+            let before = one(Record {
+                disks: vec![disk(name, 64, None, None)],
+                ..ready(plain())
+            });
+            let text = text_of(&before);
+            assert!(text.contains(&format!("\"name\":\"{name}\"")), "{text}");
+            let after = parse(text.as_bytes()).unwrap();
+            assert_eq!(after, before);
+            assert_eq!(text_of(&after), text);
+            let doc = lease_document(&after.leases[0], at(CREATED));
+            assert!(validate_output(OutputKind::Lease, &doc), "{doc}");
+        }
+    }
+
+    /// A whole number written as a JSON number with a fraction of zero is read as itself and written back
+    /// whole, as `agents` is.
+    #[test]
+    fn a_figure_written_with_a_fraction_of_zero_is_read_and_written_back_whole() {
+        let text = text_of(&one(asking(plain())));
+        let other = text
+            .replace("\"memory_gib\":64,", "\"memory_gib\":64.0,")
+            .replace("\"gib\":160,\"iops\":80000,", "\"gib\":160.0,\"iops\":8e4,");
+        assert_ne!(other, text);
+        let file = parse(other.as_bytes()).unwrap();
+        assert_eq!(file, one(asking(plain())));
+        assert_eq!(text_of(&file), text);
+    }
+
+    /// A member out of its rules makes the file not valid, and none is written.
+    #[test]
+    fn a_memory_or_a_disk_out_of_its_rules_is_refused() {
+        let text = text_of(&one(asking(plain())));
+        let first = r#"{"name":"git-repo","gib":160,"iops":80000,"mbps":2000}"#;
+        let list = &ASKED["\"memory_gib\":64,".len()..ASKED.len() - 1];
+        for (from, to) in [
+            ("\"memory_gib\":64", "\"memory_gib\":null"),
+            ("\"memory_gib\":64", "\"memory_gib\":0"),
+            ("\"memory_gib\":64", "\"memory_gib\":-1"),
+            ("\"memory_gib\":64", "\"memory_gib\":65537"),
+            ("\"memory_gib\":64", "\"memory_gib\":64.5"),
+            ("\"memory_gib\":64", "\"memory_gib\":\"64\""),
+            ("\"memory_gib\":64", "\"class\":\"m\",\"memory_gib\":64"),
+            (list, "\"disks\":[]"),
+            (list, "\"disks\":null"),
+            (list, "\"disks\":{}"),
+            (list, "\"disks\":[null]"),
+            (first, r#"{"gib":160}"#),
+            (first, r#"{"name":"git-repo"}"#),
+            (first, r#"{"name":"git-repo","gib":31}"#),
+            (first, r#"{"name":"git-repo","gib":513}"#),
+            (first, r#"{"name":"git-repo","gib":64,"iops":null}"#),
+            (first, r#"{"name":"git-repo","gib":64,"mbps":null}"#),
+            (first, r#"{"name":"git-repo","gib":64,"iops":2999}"#),
+            (first, r#"{"name":"git-repo","gib":64,"mbps":2001}"#),
+            (first, r#"{"name":"git-repo","gib":64,"size":1}"#),
+            (first, r#"{"name":"Git-repo","gib":64}"#),
+            (first, r#"{"name":"scratch","gib":64}"#),
+            (first, r#"{"name":"git-repo\n","gib":64}"#),
+            // A letter is a Windows disk's.
+            (first, r#"{"name":"D","gib":64}"#),
+            // One name twice, which no schema says.
+            (first, r#"{"name":"9876-scratch","gib":64}"#),
+        ] {
+            let bad = text.replacen(from, to, 1);
+            assert_ne!(bad, text, "{from}");
+            assert_eq!(
+                parse(bad.as_bytes()),
+                Err(NotValid(WHY_FILE.to_string())),
+                "{to}"
+            );
+        }
+        let five = ["a-one", "b-two", "c-three", "d-four", "e-five"];
+        let of = |names: &[&str]| -> Vec<Disk> {
+            names.iter().map(|n| disk(n, 64, None, None)).collect()
+        };
+        assert!(serialize(&one(on_windows(of(&["D", "E", "F", "G"])))).is_ok());
+        for refused in [
+            Record {
+                memory_gib: Some(0),
+                ..plain()
+            },
+            Record {
+                memory_gib: Some(64),
+                ..with_class()
+            },
+            Record {
+                disks: of(&five),
+                ..plain()
+            },
+            Record {
+                disks: of(&["git-repo", "build-cache", "git-repo"]),
+                ..plain()
+            },
+            on_windows(of(&["D", "D"])),
+            on_windows(of(&["H"])),
+            on_windows(of(&["d"])),
+            on_windows(of(&["git-repo"])),
+        ] {
+            assert_eq!(
+                serialize(&one(refused.clone())).unwrap_err(),
+                NotValid(WHY_CHANGE.to_string()),
+                "{refused:?}"
+            );
+        }
+    }
+
+    /// Two records MAY each name a disk alike: they are two hosts', or one host's at two times.
+    #[test]
+    fn two_records_with_a_disk_of_one_name_are_both_kept() {
+        let file = StateFile {
+            leases: vec![
+                asking(plain()),
+                Record {
+                    id: "9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d".to_string(),
+                    ..asking(ready(plain()))
+                },
+            ],
+        };
+        assert_eq!(parse(&serialize(&file).unwrap()).unwrap(), file);
     }
 
     // A lease with a label (state.md, What a label adds; D210 Y9).

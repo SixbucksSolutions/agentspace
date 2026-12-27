@@ -1,0 +1,31 @@
+{
+  "project": "xpired",
+  "plan": {
+    "turns": [
+      {
+        "name": "T01",
+        "stories": [
+          {
+            "name": "S01",
+            "subagents": [
+              {
+                "name": "a",
+                "model": "Opus",
+                "effort": "high"
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "memory_gib": 64,
+  "disks": [
+    {
+      "name": "agentspace-git-repo",
+      "gib": 128,
+      "iops": 16000,
+      "mbps": 1000
+    }
+  ]
+}

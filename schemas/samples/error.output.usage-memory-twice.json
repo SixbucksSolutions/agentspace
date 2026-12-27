@@ -1,0 +1,5 @@
+{
+  "code": "usage",
+  "message": "Option --memory is given twice. Give it once.",
+  "field": "memory"
+}

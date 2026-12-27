@@ -951,6 +951,19 @@ pub fn msg_bad_class(v: &str) -> String {
     format!("Class '{v}' is not a class that agentspace offers. Use c, m or r.")
 }
 
+pub fn msg_bad_memory(v: &str) -> String {
+    format!(
+        "Memory '{v}' is not a whole number of GiB that agentspace takes. Give 1 to 65536, as in '64'."
+    )
+}
+
+pub fn msg_bad_disk_letter(v: &str) -> String {
+    format!(
+        "Disk '{v}' is named by a letter, which is for Windows alone. Name it for what is on it or for \
+         its ticket, as in 'agentspace-git-repo' or '9876-scratch-storage'."
+    )
+}
+
 pub fn msg_bad_label(v: &str) -> String {
     format!(
         "Label '{v}' is not a label. Give a ticket, 1 to 6 digits with or without '#', or a \

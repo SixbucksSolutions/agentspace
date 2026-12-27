@@ -52,6 +52,7 @@ Exit codes:
 pub const CREATE: &str = r##"Usage: agentspace lease create --project <name> [--platform <os/arch>] [--profile <name>]
                                [--size <size> | --plan <file> | --board <id> --epic <ticket>]
                                [--gpu <model> | --class <class>] [--turn <name>]
+                               [--memory <GiB>] [--disk <name>:<GiB>[,iops=<n>][,mbps=<n>]]...
                                [--label <text>] [--ttl <duration>] [--resident] [--wait]
 
 Requests a lease for one agent of a project, and prints it as JSON.
@@ -79,6 +80,18 @@ Options:
                         512. With none, the size's own minimum. Needs --platform
                         windows/amd64, and c needs size 2xl or 4xl. Not with --gpu,
                         --plan, --board, --epic or --resident.
+  --memory <GiB>        The memory the lease asks for, at the least: 1 to 65536, as in 64.
+                        Not with --class. This build does not serve it yet, so the lease
+                        is unsatisfiable.
+  --disk <name>:<GiB>[,iops=<n>][,mbps=<n>]
+                        A disk for the lease, as in agentspace-git-repo:128,iops=16000.
+                        Repeat it for up to 4 disks. The name is two words or more, with
+                        hyphens, that say what is on it or which ticket it is for. On
+                        Windows it is a letter, D to G, as in D:128. From 32 to 512 GiB,
+                        or to 16384 on Windows. iops is 3000 to 80000, 16000 by default,
+                        and at most 500 for each GiB. mbps is 125 to 2000, 1000 by
+                        default, and at most a quarter of iops. This build does not serve
+                        a disk yet, so the lease is unsatisfiable.
   --plan <file>         Size the lease for a plan: a JSON file of turns, stories and
                         subagents. Picks the smallest size that holds its busiest turn,
                         and at least m from 3 agents, or xl on windows/amd64. Not with
@@ -111,6 +124,7 @@ xl, 2xl and 4xl, since every Windows host has at least 64 GiB of memory.
 A GPU, l4 or l40s, is met on windows/amd64 alone, at xl, 2xl and 4xl.
 A class, c, m or r, is met on windows/amd64 alone: c at 2xl and 4xl, and m and
 r at xl, 2xl and 4xl.
+No lease that asks for memory or a disk can be met by this build yet.
 Any other well-formed value gives an unsatisfiable lease, never a substitute.
 So does a plan whose busiest turn, or the turn --turn names, no size holds.
 "##;

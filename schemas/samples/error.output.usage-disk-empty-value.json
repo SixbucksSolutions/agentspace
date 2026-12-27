@@ -1,0 +1,5 @@
+{
+  "code": "usage",
+  "message": "Option --disk has an empty value. Run 'agentspace lease create --help'.",
+  "field": "disk"
+}

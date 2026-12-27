@@ -4,7 +4,7 @@
 //!
 //! The architect committed this crate before v0.05-T03 from the pin on cards #0105 and #0106, so
 //! that E0.05-T03-S01 implements it and E0.05-T03-S02 calls it at the same time. A change to it is
-//! the architect's. It holds no logic. Last changed 2026-12-26, for E1.15-T02-S06 (#0558; D206 W7).
+//! the architect's. It holds no logic. Last changed 2026-12-27, for E1.16-T01-S06 (#0606; D217).
 //!
 //! - **A driver MUST NOT read an environment variable, write to stdout or stderr, or prompt**
 //!   (driver.md, The boundary). The CLI builds the [`Context`].
@@ -72,12 +72,33 @@ pub struct PlaceRequest<'a> {
     /// never given with a `gpu`. A driver MUST NOT answer `ready` for a lease on a host with fewer vCPUs or
     /// less memory than the lease's size and class ask.
     pub class: Option<&'a str>,
+    /// The memory asked for, in GiB, 1 to 65536, or `None` for a lease that asks for its size's own (D217
+    /// M2). It is a minimum, and is never given with a `class`. A driver MUST NOT answer `ready` for a
+    /// lease on a host with less; one that cannot tell answers `unsupported_memory`.
+    pub memory_gib: Option<u32>,
+    /// The disks asked for, in the order they were given, at most 4 and each name once, and empty for a
+    /// lease that asks for none (D217 K1). A driver MUST NOT answer `ready` for a lease on a host without
+    /// each of them; one that adds no disk answers `unsupported_disk`.
+    pub disks: &'a [DiskAsked<'a>],
+}
+
+/// One disk a lease asks for (lease-api.md, Disk; D217 K1 and K2, D219 N1). Its figures are within the
+/// contract's limits, and one that was not given is `None`: the CLI fills in no default.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DiskAsked<'a> {
+    /// The disk's name, in lower case, or on a Windows platform its letter, `D` to `G`.
+    pub name: &'a str,
+    pub gib: i32,
+    pub iops: Option<i32>,
+    /// MiB/s.
+    pub mbps: Option<i32>,
 }
 
 /// Why a request cannot be met (lease-api.md, Fields: the reason codes and messages).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Reason {
-    /// One of `unsupported_platform`, `unsupported_profile`, `unsupported_size`, `no_capacity`.
+    /// One of `unsupported_platform`, `unsupported_profile`, `unsupported_size`, `unsupported_memory`,
+    /// `unsupported_disk`, `no_capacity`.
     pub code: &'static str,
     /// One sentence for a person, naming the value that cannot be met.
     pub message: String,
@@ -186,7 +207,7 @@ pub enum Placed {
     },
     /// Accepted and not yet ready; no credential was issued. The v0 driver never answers it.
     Pending,
-    /// The request cannot be met as asked; nothing was issued. 1 to 4 reasons, each code once, in
+    /// The request cannot be met as asked; nothing was issued. 1 to 6 reasons, each code once, in
     /// lease-api.md's order.
     Unsatisfiable { reasons: Vec<Reason> },
     /// The project has no host on the platform and is not on the project list (D191 U1; architect,

@@ -275,6 +275,17 @@ fn a_flag_that_another_subcommand_has_is_an_unknown_option() {
             None,
             &msg_unknown_option_sub("--class", "renew"),
         ),
+        // And so are `--memory` and `--disk` (D217).
+        case(
+            &["lease", "renew", ID, "--memory", "64"],
+            None,
+            &msg_unknown_option_sub("--memory", "renew"),
+        ),
+        case(
+            &["lease", "touch", ID, "--disk", "git-repo:64"],
+            None,
+            &msg_unknown_option_sub("--disk", "touch"),
+        ),
         // And so is `--label` (D210 Y9).
         case(
             &["lease", "renew", ID, "--label", "0553"],
@@ -427,6 +438,16 @@ fn a_flag_with_no_value_carries_the_flag_as_field() {
             &msg_needs_value("class", "create"),
         ),
         case(
+            &["lease", "create", "--project", "x", "--memory"],
+            Some("memory"),
+            &msg_needs_value("memory", "create"),
+        ),
+        case(
+            &["lease", "create", "--project", "x", "--disk"],
+            Some("disk"),
+            &msg_needs_value("disk", "create"),
+        ),
+        case(
             &["lease", "create", "--project", "x", "--label"],
             Some("label"),
             &msg_needs_value("label", "create"),
@@ -538,6 +559,16 @@ fn a_flag_with_an_empty_value_carries_the_flag_as_field() {
             &["lease", "create", "--project", "x", "--class="],
             Some("class"),
             &msg_empty_value("class", "create"),
+        ),
+        case(
+            &["lease", "create", "--project", "x", "--memory="],
+            Some("memory"),
+            &msg_empty_value("memory", "create"),
+        ),
+        case(
+            &["lease", "create", "--project", "x", "--disk="],
+            Some("disk"),
+            &msg_empty_value("disk", "create"),
         ),
         case(
             &["lease", "create", "--project", "x", "--label="],
@@ -685,6 +716,32 @@ fn a_flag_given_twice_carries_the_flag_as_field_whatever_case_each_is_in() {
             &["lease", "create", "--project=x", "--class=c", "--CLASS=m"],
             Some("class"),
             &msg_twice("class"),
+        ),
+        case(
+            &[
+                "lease",
+                "create",
+                "--project=x",
+                "--memory=64",
+                "--MEMORY=64",
+            ],
+            Some("memory"),
+            &msg_twice("memory"),
+        ),
+        // `--disk` is given up to four times, and a fifth is an error of its own (D217 K1).
+        case(
+            &[
+                "lease",
+                "create",
+                "--project=x",
+                "--disk=a",
+                "--disk=b",
+                "--DISK=a",
+                "--disk=c",
+                "--disk=d",
+            ],
+            Some("disk"),
+            "Option --disk is given more than 4 times. A lease asks for at most 4 disks.",
         ),
         case(
             &["lease", "create", "--project=x", "--label=5", "--LABEL=a"],

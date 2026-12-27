@@ -74,7 +74,7 @@ fn flags_of(sub: Sub) -> &'static [&'static str] {
     match sub {
         Sub::Create => &[
             "project", "platform", "profile", "plan", "board", "epic", "turn", "size", GPU, CLASS,
-            LABEL, "ttl", SWITCH, WAIT,
+            MEMORY, DISK, LABEL, "ttl", SWITCH, WAIT,
         ],
         Sub::Get => &[WAIT],
         Sub::Release => &[],
@@ -97,6 +97,18 @@ const GPU: &str = "gpu";
 /// `create`'s flag `--class`, from v1.15 (lease-api.md, Command lines; D206 G4c): an ordinary flag with
 /// a value.
 const CLASS: &str = "class";
+
+/// `create`'s flag `--memory`, from v1.16 (lease-api.md, Command lines; D217 M2, M5): an ordinary flag
+/// with a value, which goes with every other flag of `create` but `--class`.
+const MEMORY: &str = "memory";
+
+/// `create`'s flag `--disk`, from v1.16 (lease-api.md, Command lines; D217 K1): a flag with a value, given
+/// up to [`MOST_DISKS`] times, which goes with every other flag of `create`, so it is in none of
+/// [`PAIRS`].
+const DISK: &str = "disk";
+
+/// The most disks one lease asks for (D217 K1, D219 N3).
+const MOST_DISKS: usize = 4;
 
 /// `create`'s flag `--label`, from v1.15 (lease-api.md, Command lines; D210 Y9): an ordinary flag with a
 /// value, which goes with every other flag of `create`, so it is in none of [`PAIRS`].
@@ -193,8 +205,8 @@ fn unexpected_argument(arg: &Arg<'_>, sub: Sub) -> LeaseError {
 /// board-side flag, or `--plan`, first (lease-api.md, Command lines, "Which of create's pairs and
 /// partners is reported", rules 1 and 7; D75, D86), `--resident` first of its own six (D138
 /// R1, D139 E2; architect, 2026-12-05, for v1.2-T04, pins P2 and P3), then `--class` first of its own
-/// (D206 G4c), and otherwise `--gpu` first of its own (D206 G1).
-const PAIRS: [(&str, &str); 18] = [
+/// (D206 G4c; `--memory` among them, D217 M5), and otherwise `--gpu` first of its own (D206 G1).
+const PAIRS: [(&str, &str); 19] = [
     ("plan", "size"),
     ("board", "plan"),
     ("board", "size"),
@@ -213,6 +225,7 @@ const PAIRS: [(&str, &str); 18] = [
     (CLASS, "plan"),
     (CLASS, "board"),
     (CLASS, "epic"),
+    (CLASS, MEMORY),
 ];
 
 /// The sizes a resident lease takes, normalized (D139 E2, amending D138 R1; pin P3).
@@ -314,6 +327,9 @@ fn pair_error(pair: &Pair) -> LeaseError {
         (CLASS, "plan") => "Options --class and --plan cannot be given together; a plan asks for \
                             no class. Run 'agentspace lease create --help'."
             .to_owned(),
+        (CLASS, MEMORY) => "Options --class and --memory cannot be given together; each asks for \
+                            the lease's memory. Run 'agentspace lease create --help'."
+            .to_owned(),
         (CLASS, _) => format!(
             "Options --class and --{b} cannot be given together; the epic's plan asks for no \
              class. Run 'agentspace lease create --help'."
@@ -385,13 +401,14 @@ fn takes_id(sub: Sub) -> bool {
     )
 }
 
-/// Whether a flag MAY be given more than once: `list --state`, and from v1.13 `project create
-/// --platform`.
-fn may_repeat(sub: Sub, name: &str) -> bool {
-    matches!(
-        (sub, name),
-        (Sub::List, "state") | (Sub::ProjectCreate, "platform")
-    )
+/// How many times a flag MAY be given: `list --state`, and from v1.13 `project create --platform`, any
+/// number of times; from v1.16 `create --disk` up to [`MOST_DISKS`]; and every other once.
+fn most_times(sub: Sub, name: &str) -> usize {
+    match (sub, name) {
+        (Sub::List, "state") | (Sub::ProjectCreate, "platform") => usize::MAX,
+        (Sub::Create, DISK) => MOST_DISKS,
+        _ => 1,
+    }
 }
 
 /// Reads the command line, which is the arguments after the program's name.
@@ -486,12 +503,18 @@ pub fn parse(args: &[OsString]) -> Parsed {
                 });
                 continue;
             }
-            if !may_repeat(sub, flag.name) && flags.iter().any(|(n, _)| n == flag.name) {
+            let given = flags.iter().filter(|(n, _)| n == flag.name).count();
+            if given >= most_times(sub, flag.name) {
                 first_error.get_or_insert_with(|| {
-                    usage(
-                        format!("Option --{} is given twice. Give it once.", flag.name),
-                        Some(flag.name),
-                    )
+                    let message = if flag.name == DISK {
+                        format!(
+                            "Option --{DISK} is given more than {MOST_DISKS} times. A lease asks for \
+                             at most {MOST_DISKS} disks."
+                        )
+                    } else {
+                        format!("Option --{} is given twice. Give it once.", flag.name)
+                    };
+                    usage(message, Some(flag.name))
                 });
                 continue;
             }
@@ -718,6 +741,21 @@ mod tests {
                 ]
             ),
             other => panic!("{other:?}"),
+        }
+    }
+
+    /// `list --state` and `project create --platform` have no most, unlike `create --disk`.
+    #[test]
+    fn state_and_platform_repeat_with_no_most() {
+        for (words, flag) in [
+            (&["lease", "list"][..], "--state"),
+            (&["project", "create", "x"][..], "--platform"),
+        ] {
+            let line = [words, &[flag, "a"].repeat(9)].concat();
+            match run(&line) {
+                Parsed::Command(c) => assert_eq!(c.flags.len(), 9, "{line:?}"),
+                other => panic!("{line:?}: {other:?}"),
+            }
         }
     }
 
@@ -1748,6 +1786,182 @@ mod tests {
             run(&["lease", "create", "--label", "-h"]),
             Parsed::Help(help::CREATE, Some(Sub::Create))
         );
+    }
+
+    // `--memory` and `--disk` (D217 M2, M5 and K1).
+
+    const CLASS_MEMORY: &str = "Options --class and --memory cannot be given together; each asks for \
+                                the lease's memory. Run 'agentspace lease create --help'.";
+    const FIVE_DISKS: &str =
+        "Option --disk is given more than 4 times. A lease asks for at most 4 disks.";
+
+    /// Each is a flag with a value, in either form and any case, kept as given.
+    #[test]
+    fn memory_and_disk_are_flags_with_a_value_kept_as_given() {
+        for (rest, name, value) in [
+            (&["--memory", "64"][..], "memory", "64"),
+            (&["--MEMORY= 64 "][..], "memory", " 64 "),
+            (&["--memory", "-1"][..], "memory", "-1"),
+            (&["--disk", "git-repo:64"][..], "disk", "git-repo:64"),
+            (
+                &["--Disk=D:64,iops=3000,mbps=125"][..],
+                "disk",
+                "D:64,iops=3000,mbps=125",
+            ),
+            (&["--disk=--label"][..], "disk", "--label"),
+        ] {
+            let c = command_of_line(&create(rest));
+            assert!(
+                c.flags.contains(&(name.to_owned(), OsString::from(value))),
+                "{rest:?}: {:?}",
+                c.flags
+            );
+        }
+    }
+
+    /// Both go with every other flag of `create`, before it or after it, but `--memory` with `--class`.
+    #[test]
+    fn memory_and_disk_go_with_every_other_flag_of_create() {
+        let both = &["--memory", "64", "--disk", "git-repo:64"][..];
+        for (asked, others) in [
+            (both, &["--resident"][..]),
+            (both, &["--resident", "--size", "m"][..]),
+            (both, &["--plan", "p", "--turn", "T01"][..]),
+            (both, &["--board", B, "--epic", "7", "--turn", "T01"][..]),
+            (
+                both,
+                &["--platform", "windows/amd64", "--size", "xl", "--gpu", "l4"][..],
+            ),
+            (both, &["--label", "0606", "--ttl", "8h", "--wait"][..]),
+            (&both[2..], &["--class", "c"][..]),
+        ] {
+            for rest in [[asked, others].concat(), [others, asked].concat()] {
+                let c = command_of_line(&create(&rest));
+                let count = |name: &str| c.flags.iter().filter(|(n, _)| n == name).count();
+                assert_eq!(count("disk"), 1, "{rest:?}");
+                assert_eq!(count("memory"), asked.len() / 2 - 1, "{rest:?}");
+            }
+        }
+    }
+
+    /// `--memory` with `--class`, in either order, is usage on `class`, whatever their values, and stands
+    /// where its later flag does.
+    #[test]
+    fn class_with_memory_is_usage_for_class_in_either_order() {
+        for rest in [
+            &["--class", "c", "--memory", "64"][..],
+            &["--MEMORY=64", "--CLASS=m"][..],
+            &["--memory", "x", "--size", "2xl", "--class", "x"][..],
+            &["--class", "c", "--memory", "64", "--bogus"][..],
+            &["--class", "c", "--memory", "64", "--gpu", "l4"][..],
+        ] {
+            let e = usage_of_line(&create(rest));
+            assert_eq!(e.code, ErrorCode::Usage, "{rest:?}");
+            assert_eq!(
+                message_and_field(&e),
+                (CLASS_MEMORY, Some("class")),
+                "{rest:?}"
+            );
+        }
+        // Two pairs that end at one flag report the one whose earlier flag stands first.
+        let e = usage_of_line(&create(&["--gpu", "l4", "--memory", "64", "--class", "c"]));
+        assert_eq!(message_and_field(&e), (CLASS_GPU, Some("class")));
+        let e = usage_of_line(&create(&["--memory", "64", "--gpu", "l4", "--class", "c"]));
+        assert_eq!(message_and_field(&e), (CLASS_MEMORY, Some("class")));
+    }
+
+    /// A `--disk` MAY be given up to four times, kept in line order; a fifth with a value is usage on
+    /// `disk`, where it stands, and one with no value or an empty one is that first.
+    #[test]
+    fn disk_is_given_up_to_four_times_and_a_fifth_is_usage_for_disk() {
+        let four = ["--disk=a", "--disk=b", "--DISK=a", "--disk=c"];
+        let c = command_of_line(&create(&four));
+        let given: Vec<_> = c.flags.iter().filter(|(n, _)| n == "disk").collect();
+        assert_eq!(
+            given
+                .iter()
+                .map(|(_, v)| v.to_str().unwrap())
+                .collect::<Vec<_>>(),
+            ["a", "b", "a", "c"]
+        );
+        for (fifth, message) in [
+            (&["--disk", "e"][..], FIVE_DISKS),
+            (&["--disk=e", "--disk=f"][..], FIVE_DISKS),
+            (&["--disk=e", "--bogus"][..], FIVE_DISKS),
+            (
+                &["--disk"][..],
+                "Option --disk needs a value. Run 'agentspace lease create --help'.",
+            ),
+            (
+                &["--disk="][..],
+                "Option --disk has an empty value. Run 'agentspace lease create --help'.",
+            ),
+        ] {
+            let e = usage_of_line(&create(&[&four[..], fifth].concat()));
+            assert_eq!(e.code, ErrorCode::Usage, "{fifth:?}");
+            assert_eq!(message_and_field(&e), (message, Some("disk")), "{fifth:?}");
+        }
+    }
+
+    /// `--memory` given twice, and either with no value or an empty one, are the ordinary usage errors.
+    #[test]
+    fn memory_and_disk_with_no_value_or_an_empty_one_and_memory_twice_are_usage() {
+        for name in ["memory", "disk"] {
+            let flag = format!("--{name}");
+            let needs =
+                format!("Option --{name} needs a value. Run 'agentspace lease create --help'.");
+            let empty = format!(
+                "Option --{name} has an empty value. Run 'agentspace lease create --help'."
+            );
+            for (rest, message) in [
+                (&[flag.as_str()][..], &needs),
+                (&[flag.as_str(), "--wait"][..], &needs),
+                (&[flag.as_str(), ""][..], &empty),
+            ] {
+                let e = usage_of_line(&create(rest));
+                assert_eq!(message_and_field(&e), (message.as_str(), Some(name)));
+            }
+        }
+        let e = usage_of_line(&create(&["--memory", "64", "--MEMORY=64"]));
+        assert_eq!(
+            message_and_field(&e),
+            (
+                "Option --memory is given twice. Give it once.",
+                Some("memory")
+            )
+        );
+    }
+
+    /// Both are `create`'s alone: an unknown option on every other subcommand, with no `field`.
+    #[test]
+    fn memory_and_disk_are_unknown_options_on_every_other_subcommand() {
+        for flag in ["--memory", "--disk"] {
+            for (words, sub) in [
+                (&["lease", "get", "x"][..], "lease get"),
+                (&["lease", "renew", "x"][..], "lease renew"),
+                (&["lease", "touch", "x"][..], "lease touch"),
+                (&["lease", "release", "x"][..], "lease release"),
+                (&["lease", "list"][..], "lease list"),
+                (&["project", "create", "x"][..], "project create"),
+            ] {
+                let e = usage_of(&[words, &[flag, "64"]].concat());
+                assert_eq!(
+                    message_and_field(&e),
+                    (
+                        format!(
+                            "Unknown option '{flag}' for agentspace {sub}. Run 'agentspace {sub} \
+                             --help'."
+                        )
+                        .as_str(),
+                        None
+                    )
+                );
+            }
+            assert_eq!(
+                run(&["lease", "create", flag, "-h"]),
+                Parsed::Help(help::CREATE, Some(Sub::Create))
+            );
+        }
     }
 
     /// `--size 2xl` and `--size 4xl` in any case and with spaces around them are kept as given, and

@@ -41,7 +41,8 @@ $utf8 = [Text.UTF8Encoding]::new($false)
 # E1.05-T01-S01's commits 633bb26 (the EC2 driver) and 57df72c (the lease CLI); rr13's Rust test came in f7f5532;
 # rr6's, rr8's and rr13's were written again against 304187f's code (E1.14-T01-S02, #0523; D197 F1), after later
 # changes left their texts found no times, and make the same faults; rr5's and rr6's were written again against
-# 56c7b754's (E1.14-T02-S03, #0532), for the same reason; rr14's is the operator's retire as f173fed left it.
+# 56c7b754's (E1.14-T02-S03, #0532), for the same reason; rr8's once more against
+# #0606's (E1.16-T01-S06); rr14's is the operator's retire as f173fed left it.
 $defs = [ordered]@{
   rr1 = @{
     File = 'crates/agentspace-driver-ec2/src/host.rs'
@@ -134,10 +135,10 @@ $defs = [ordered]@{
   rr8 = @{
     File = 'crates/agentspace-cli/src/parse.rs'
     Old = @'
-            if !may_repeat(sub, flag.name) && flags.iter().any(|(n, _)| n == flag.name) {
+            if given >= most_times(sub, flag.name) {
 '@
     New = @'
-            if !may_repeat(sub, flag.name) && flag.name != WAIT && flags.iter().any(|(n, _)| n == flag.name) {
+            if given >= most_times(sub, flag.name) && flag.name != WAIT {
 '@
     Fault = 'A second --wait is accepted'
   }

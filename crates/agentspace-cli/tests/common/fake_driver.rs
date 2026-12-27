@@ -26,6 +26,9 @@ use std::sync::{Arc, Mutex, MutexGuard};
 /// The clock the fake's default answers use, in whole seconds since the Unix epoch.
 pub const ISSUE_TIME: i64 = 1_800_000_000;
 
+/// A disk a place was asked for: its name, its GiB, its IOPS and its MiB/s, as given.
+pub type DiskCall = (String, i32, Option<i32>, Option<i32>);
+
 /// One call the CLI made to a driver, with the values it passed.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Call {
@@ -40,6 +43,10 @@ pub enum Call {
         gpu: Option<String>,
         /// The class asked for, or `None` for none (D206 G4c).
         class: Option<String>,
+        /// The memory asked for, in GiB, or `None` for none (D217 M2).
+        memory_gib: Option<u32>,
+        /// The disks asked for, each as its name, GiB, IOPS and MiB/s (D217 K1).
+        disks: Vec<DiskCall>,
     },
     Renew {
         id: String,
@@ -273,6 +280,12 @@ impl Driver for FakeDriver {
                 ttl_seconds: req.ttl_seconds,
                 gpu: req.gpu.map(str::to_string),
                 class: req.class.map(str::to_string),
+                memory_gib: req.memory_gib,
+                disks: req
+                    .disks
+                    .iter()
+                    .map(|d| (d.name.to_string(), d.gib, d.iops, d.mbps))
+                    .collect(),
             },
         );
         let (scripted, issue, alias_files) = {

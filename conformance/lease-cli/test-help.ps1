@@ -14,7 +14,9 @@
 # ws8-help-no-windows (conformance/lease-cli/plants/README.md), which puts the old --resident row back, and from #0574
 # cs9-help-no-class, which leaves the --class rows out. #0574 (D206 G4c) changes the usage lines, the --size row and the
 # closing paragraph, and adds the --class rows. From #0586 they carry lb9-help-no-label too, which leaves the --label rows
-# out; #0586 (D210 Y9) adds those rows and [--label <text>] in the last usage line.
+# out; #0586 (D210 Y9) adds those rows and [--label <text>] in the last usage line. #0606 (D217) adds a usage line for
+# --memory and --disk, their rows after --class's, and a closing line that says neither can be met yet; no md plant
+# edits the help.
 
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'harness.ps1')
@@ -112,7 +114,7 @@ try {
   $d131Parts = [ordered]@{
     'the --size row, which names xs and says it is for linux only' = @('  --size <size>         Default m, or xl on windows/amd64 or with --gpu, or 2xl with', '                        --class c. One of xs, s, m, l, xl, 2xl or 4xl: at least 2, 2,', '                        4, 8, 16, 32 or 64 vCPUs and 4, 8, 16, 32, 64, 128 or 256 GiB.', '                        windows/amd64 takes xl, 2xl and 4xl alone, with at least 64, 64', '                        or 128 GiB. A size is a minimum; a class asks for more memory.')
     'the --plan row of ruling R7, which says a plan of 3 or more agents gets at least m' = @('  --plan <file>         Size the lease for a plan: a JSON file of turns, stories and', '                        subagents. Picks the smallest size that holds its busiest turn,', '                        and at least m from 3 agents, or xl on windows/amd64. Not with', '                        --size.')
-    'the closing paragraph, which says xs is met on linux/arm64 and linux/amd64' = @('In v3 only these can be met: linux/arm64 and linux/amd64 with agent-linux, at', 'the sizes xs, s, m, l, xl, 2xl and 4xl, and windows/amd64 with agent-windows, at', 'xl, 2xl and 4xl, since every Windows host has at least 64 GiB of memory.', 'A GPU, l4 or l40s, is met on windows/amd64 alone, at xl, 2xl and 4xl.', 'A class, c, m or r, is met on windows/amd64 alone: c at 2xl and 4xl, and m and', 'r at xl, 2xl and 4xl.', 'Any other well-formed value gives an unsatisfiable lease, never a substitute.', 'So does a plan whose busiest turn, or the turn --turn names, no size holds.')
+    'the closing paragraph, which says xs is met on linux/arm64 and linux/amd64' = @('In v3 only these can be met: linux/arm64 and linux/amd64 with agent-linux, at', 'the sizes xs, s, m, l, xl, 2xl and 4xl, and windows/amd64 with agent-windows, at', 'xl, 2xl and 4xl, since every Windows host has at least 64 GiB of memory.', 'A GPU, l4 or l40s, is met on windows/amd64 alone, at xl, 2xl and 4xl.', 'A class, c, m or r, is met on windows/amd64 alone: c at 2xl and 4xl, and m and', 'r at xl, 2xl and 4xl.', 'No lease that asks for memory or a disk can be met by this build yet.', 'Any other well-formed value gives an unsatisfiable lease, never a substitute.', 'So does a plan whose busiest turn, or the turn --turn names, no size holds.')
   }
   foreach ($key in $d131Parts.Keys) {
     $part = $d131Parts[$key]
@@ -133,9 +135,9 @@ try {
   $r = Invoke-AgentspaceCli -ConformanceHome $h -Arguments @('lease', 'create', '--help')
   $p = [System.Collections.Generic.List[string]]::new()
   $gpuRows = (@('  --gpu <model>         A GPU for the lease: l4 or l40s. Needs --platform windows/amd64', '                        and size xl, 2xl or 4xl. Not with --plan, --board, --epic or', '                        --resident.') -join "`n") + "`n"
-  $usageLines = (@('Usage: agentspace lease create --project <name> [--platform <os/arch>] [--profile <name>]', '                               [--size <size> | --plan <file> | --board <id> --epic <ticket>]', '                               [--gpu <model> | --class <class>] [--turn <name>]', '                               [--label <text>] [--ttl <duration>] [--resident] [--wait]') -join "`n") + "`n"
+  $usageLines = (@('Usage: agentspace lease create --project <name> [--platform <os/arch>] [--profile <name>]', '                               [--size <size> | --plan <file> | --board <id> --epic <ticket>]', '                               [--gpu <model> | --class <class>] [--turn <name>]', '                               [--memory <GiB>] [--disk <name>:<GiB>[,iops=<n>][,mbps=<n>]]...', '                               [--label <text>] [--ttl <duration>] [--resident] [--wait]') -join "`n") + "`n"
   $text = [string]$r.Stdout
-  if (-not $text.StartsWith($usageLines, [StringComparison]::Ordinal)) { $p.Add('The help does not start with the four usage lines, byte for byte') }
+  if (-not $text.StartsWith($usageLines, [StringComparison]::Ordinal)) { $p.Add('The help does not start with the five usage lines, byte for byte') }
   $atSize = $text.IndexOf("`n  --size <size> ", [StringComparison]::Ordinal)
   $atGpu = $text.IndexOf("`n" + $gpuRows, [StringComparison]::Ordinal)
   if ($atGpu -lt 0) { $p.Add('The help lacks the --gpu rows, byte for byte') }
@@ -148,6 +150,16 @@ try {
   $p = [System.Collections.Generic.List[string]]::new()
   if (-not $text.Contains("`n" + $gpuRows + $classRows)) { $p.Add('The help lacks the --class rows directly after the --gpu rows, byte for byte') }
   Complete-ConformanceCheck -Name "lease-api.md#agentspace-lease-create: create's help holds the --class rows directly after the --gpu rows, written out byte for byte (plant cs9-help-no-class)" -Problems $p
+
+  # #0606's --memory and --disk rows (D217, D219; lease-api.md's help block for lease create), written out here and not
+  # read from the doc: each flag has one row with an example, and they stand directly after the --class rows and before
+  # --plan's. Each row's words say that the lease is unsatisfiable until T02.
+  $memoryRows = (@('  --memory <GiB>        The memory the lease asks for, at the least: 1 to 65536, as in 64.', '                        Not with --class. This build does not serve it yet, so the lease', '                        is unsatisfiable.') -join "`n") + "`n"
+  $diskRows = (@('  --disk <name>:<GiB>[,iops=<n>][,mbps=<n>]', '                        A disk for the lease, as in agentspace-git-repo:128,iops=16000.', '                        Repeat it for up to 4 disks. The name is two words or more, with', '                        hyphens, that say what is on it or which ticket it is for. On', '                        Windows it is a letter, D to G, as in D:128. From 32 to 512 GiB,', '                        or to 16384 on Windows. iops is 3000 to 80000, 16000 by default,', '                        and at most 500 for each GiB. mbps is 125 to 2000, 1000 by', '                        default, and at most a quarter of iops. This build does not serve', '                        a disk yet, so the lease is unsatisfiable.') -join "`n") + "`n"
+  $p = [System.Collections.Generic.List[string]]::new()
+  foreach ($flag in '--memory', '--disk') { if ([regex]::Matches($text, "(?m)^  $flag ").Count -ne 1) { $p.Add("The help does not have one row for $flag") } }
+  if (-not $text.Contains("`n" + $classRows + $memoryRows + $diskRows + '  --plan <file> ')) { $p.Add('The help lacks the --memory and --disk rows between the --class and the --plan rows, byte for byte') }
+  Complete-ConformanceCheck -Name "lease-api.md#agentspace-lease-create: create's help names --memory and --disk, each with an example, in rows after --class's, written out byte for byte (no plant: no md plant edits the help)" -Problems $p
 
   # #0586's --label rows (D210 Y9; lease-api.md's help block for lease create), written out here and not read from the
   # doc: they stand after the --turn rows and directly before --ttl's, with no other option between.

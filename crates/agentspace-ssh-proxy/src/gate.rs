@@ -314,6 +314,8 @@ mod tests {
             resident: false,
             gpu: None,
             class: None,
+            memory_gib: None,
+            disks: Vec::new(),
             label: None,
             touched_at: None,
             id: "aaaaaaaa-0000-4000-8000-000000000001".to_string(),

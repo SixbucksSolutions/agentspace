@@ -843,6 +843,8 @@ fn a_ready_record_with_an_impossible_expiry_is_expired_with_no_ssh() {
         resident: false,
         gpu: None,
         class: None,
+        memory_gib: None,
+        disks: Vec::new(),
         label: None,
         touched_at: None,
         id: ID_A.to_string(),

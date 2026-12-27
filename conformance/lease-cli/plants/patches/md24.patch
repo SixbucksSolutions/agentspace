@@ -1,0 +1,13 @@
+diff --git a/crates/agentspace-state/src/lib.rs b/crates/agentspace-state/src/lib.rs
+index 6286b27..7805ef9 100644
+--- a/crates/agentspace-state/src/lib.rs
++++ b/crates/agentspace-state/src/lib.rs
+@@ -586,7 +586,7 @@ pub fn parse(bytes: &[u8]) -> Result<StateFile, NotValid> {
+     for item in items {
+         leases.push(record_from(item).ok_or_else(|| not_valid(WHY_FILE))?);
+     }
+-    if !leases.iter().all(times_are_real) || ids_repeat(&leases) || a_disk_repeats(&leases) {
++    if !leases.iter().all(times_are_real) || ids_repeat(&leases) {
+         return Err(not_valid(WHY_FILE));
+     }
+     Ok(StateFile { leases })

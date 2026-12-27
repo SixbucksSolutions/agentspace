@@ -1,13 +1,13 @@
 diff --git a/crates/agentspace-values/src/lib.rs b/crates/agentspace-values/src/lib.rs
-index 06f4b3b5..c592d3c2 100644
+index 96f7622d..338cc086 100644
 --- a/crates/agentspace-values/src/lib.rs
 +++ b/crates/agentspace-values/src/lib.rs
-@@ -268,7 +268,7 @@ pub fn class(v: &str) -> Result<String, ValueError> {
+@@ -273,7 +273,7 @@ pub fn class(v: &str) -> Result<String, ValueError> {
  }
  
  /// The classes a lease MAY ask for, normalized (D206 G4c, G4f).
 -const CLASSES: [&str; 3] = ["c", "m", "r"];
 +const CLASSES: [&str; 2] = ["c", "m"];
  
- /// A label, from v1.15: what a lease's host is for, a ticket or a keyword (lease-api.md, Label; D210
- /// Y9). A ticket is 1 to 6 digits, with or without one `#` before them, and its normal form is `#` and
+ /// The memory a lease asks for, from v1.16, in GiB: a whole number from 1 to 65536 (lease-api.md, Memory;
+ /// D217 M2). Normal form: the number, trimmed, its leading zeros dropped. The field is `memory`.

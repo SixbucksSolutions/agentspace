@@ -1,0 +1,14 @@
+{
+  "project": "xpired",
+  "platform": "  Windows/X86_64 ",
+  "disks": [
+    {
+      "name": " d ",
+      "gib": 1024
+    },
+    {
+      "name": "g",
+      "gib": 32
+    }
+  ]
+}

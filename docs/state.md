@@ -127,6 +127,10 @@ same way, `class` ([What a class lease adds](#what-a-class-lease-adds)).
 **A lease with a label (v1.15, D210 Y9, #0586).** A lease created with `create --label`, of any kind, keeps one more
 member in the same way, `label` ([What a label adds](#what-a-label-adds)).
 
+**A lease with memory or disks (v1.16, D217, D219, #0606).** A lease created with `create --memory` or `create --disk`
+keeps one or two more members in the same way, `memory_gib` and `disks`
+([What a lease's memory and disks add](#what-a-leases-memory-and-disks-add)).
+
 **A project list that agentspace writes (v1.13, D191 P1 to P7, #0510).** `agentspace project create`
 adds an entry to the project list, which until then a person alone wrote. Its form does not change
 ([The project list](#the-project-list)).
@@ -181,7 +185,8 @@ the conformance file for each of these points passes against it. The last column
   [what a recorded touch adds](#what-a-recorded-touch-adds),
   [what a GPU lease adds](#what-a-gpu-lease-adds),
   [what a class lease adds](#what-a-class-lease-adds),
-  [what a label adds](#what-a-label-adds), and
+  [what a label adds](#what-a-label-adds),
+  [what a lease's memory and disks add](#what-a-leases-memory-and-disks-add), and
   [live leases and the lease horizon](#live-leases-and-the-lease-horizon)
 - [The host registry](#the-host-registry), with
   [a host's platform and names](#a-hosts-platform-and-names), [the instance type](#the-instance-type)
@@ -603,6 +608,8 @@ be fixed together.
 - **`version`** is the integer `0`. A reader MUST refuse any other value as an invalid file.
 - **`leases`** is an array of records, one per lease, in the order they were created. Two records
   MUST NOT share an `id`.
+- **From v1.16 one record MUST NOT name one disk twice**, and a file in which one does is not valid in the same way
+  ([What a lease's memory and disks add](#what-a-leases-memory-and-disks-add)).
 - **A file that validates against the schema but holds two records with one `id` is not valid**,
   though the schema cannot refuse it. IDs are compared as the normalized lowercase strings they
   are stored as. A reader MUST treat such a file as one that does not validate (below): every lease
@@ -647,6 +654,10 @@ differences:
   ([lease-api.md](lease-api.md#fields)), `c`, `m` or `r`, on the record of every lease created with
   `create --class`, in every state, and on no other (D206 G4c). Its rules are in
   [What a class lease adds](#what-a-class-lease-adds).
+- **`memory_gib`** and **`disks`**, from v1.16, are the lease document's members of those names
+  ([lease-api.md](lease-api.md#fields)), on the record of every lease created with `create --memory` or `create --disk`,
+  in every state, and on no other (D217, D219). Their rules are in
+  [What a lease's memory and disks add](#what-a-leases-memory-and-disks-add).
 - **`label`**, from v1.15, is the lease document's member of that name
   ([lease-api.md](lease-api.md#fields)), a [label](lease-api.md#label) in its normalized form, on the record of every
   lease created with `create --label`, in every state, and on no other (D210 Y9). Its rules are in
@@ -697,7 +708,8 @@ pin P7). **Nor is `touched_at`, from v1.05**: any record MAY carry it, in every 
 ([What a recorded touch adds](#what-a-recorded-touch-adds)). **Nor is `gpu`, from v1.15**: a GPU lease's
 record carries it in every state ([What a GPU lease adds](#what-a-gpu-lease-adds)), **nor is `class`**, a class
 lease's ([What a class lease adds](#what-a-class-lease-adds)), **nor is `label`**, on a record of any kind
-([What a label adds](#what-a-label-adds)). **An `unsatisfiable` record whose
+([What a label adds](#what-a-label-adds)), **nor are `memory_gib` and `disks`, from v1.16**, on a record of any kind
+([What a lease's memory and disks add](#what-a-leases-memory-and-disks-add)). **An `unsatisfiable` record whose
 `reasons` hold `plan_too_large` has rules of its own**
 ([What a plan lease adds](#what-a-plan-lease-adds)).
 
@@ -727,7 +739,7 @@ point (2026-11-18):
 **How each command changes it:**
 - **`create`** appends one record. It writes `id`, `project`, `state`, `platform`, `profile`,
   `size`, then, from v0.10, `sized_for` for a lease created with a plan, then, from v1.2,
-  `resident` for a lease created with `--resident`, or from v1.15 `gpu` for one created with `--gpu` or `class` for one created with `--class`, then, from v1.15, `label` for a lease created with `--label`, then
+  `resident` for a lease created with `--resident`, or from v1.15 `gpu` for one created with `--gpu` or `class` for one created with `--class`, then, from v1.16, `memory_gib` for a lease created with `--memory` and `disks` for one created with `--disk`, then, from v1.15, `label` for a lease created with `--label`, then
   `ttl_seconds` and
   `created_at`, then `expires_at` and `ssh` for a `ready` lease or `reasons` for an `unsatisfiable`
   one, then `driver`, then, from v0.10, `plan` for a lease created with a plan
@@ -758,7 +770,7 @@ point (2026-11-18):
   v0.10, `sized_for` and `plan` (architect, 2026-11-24, for v0.10-T01, pin P17), from v0.11
   `plan_source` (architect, 2026-11-25, for v0.11-T01, pin P7), from v1.2 `resident`
   (architect, 2026-12-05, for v1.2-T04, pin P7), from v1.05 `touched_at` (D156 T10), and from v1.15
-  `gpu` (D206 G2), `class` (D206 G4c) and `label` (D210 Y9).
+  `gpu` (D206 G2), `class` (D206 G4c) and `label` (D210 Y9), and from v1.16 `memory_gib` and `disks` (D217).
   **A record
   that is not `pending` when the run re-reads the file for it under the lock is skipped, and never
   changed by the run**, so a lease released meanwhile is never placed. Which leases it places, and in what steps, is
@@ -771,7 +783,7 @@ point (2026-11-18):
   `unsatisfiable` and adds `reasons`, in one write, and keeps every other member as it was, `driver`
   included, from v0.10 `sized_for` and `plan` (pin P17), from v0.11 `plan_source` (architect,
   2026-11-25, for v0.11-T01, pin P7), from v1.2 `resident` (architect, 2026-12-05, for v1.2-T04, pin P7), and
-  from v1.15 `gpu` (D206 G2), `class` (D206 G4c) and `label` (D210 Y9); it adds no
+  from v1.15 `gpu` (D206 G2), `class` (D206 G4c) and `label` (D210 Y9), and from v1.16 `memory_gib` and `disks` (D217); it adds no
   `expires_at` and no `ssh`. A record that is not `pending` at that re-read is
   skipped, as above. Which leases it answers so, and the reason's message, are
   [driver.md](driver.md#place_pending)'s; the files it removes for such a lease are its own
@@ -783,7 +795,7 @@ point (2026-11-18):
   TTL used, and from v1.05 `touched_at` to the time it runs (D156 T10), and changes nothing else,
   `sized_for` and `plan` included (pin P17), from v0.11 `plan_source` (architect, 2026-11-25, for
   v0.11-T01, pin P7), from v1.2 `resident` (architect, 2026-12-05, for v1.2-T04, pin P7), and from v1.15
-  `gpu` (D206 G2), `class` (D206 G4c) and `label` (D210 Y9).
+  `gpu` (D206 G2), `class` (D206 G4c) and `label` (D210 Y9), and from v1.16 `memory_gib` and `disks` (D217).
   Without `--ttl` the TTL used is the record's own `ttl_seconds`, a resident lease's included.
 - **`lease touch`**, from v1.05, sets `touched_at` to the time it runs, on a `ready` record that
   has not expired or a `pending` one, and changes nothing else (D153 F11, D156 T10). On any other
@@ -796,7 +808,8 @@ point (2026-11-18):
   `unsatisfiable` record** changes nothing. **Every `release` keeps `sized_for` and `plan` as they
   were** (pin P17), **from v0.11 `plan_source`** (architect, 2026-11-25, for v0.11-T01, pin
   P7), **from v1.2 `resident`** (architect, 2026-12-05, for v1.2-T04, pin P7), **from v1.05
-`touched_at`** (D156 T10), **and from v1.15 `gpu`** (D206 G2), **`class`** (D206 G4c) **and `label`** (D210 Y9).
+`touched_at`** (D156 T10), **from v1.15 `gpu`** (D206 G2), **`class`** (D206 G4c) **and `label`** (D210 Y9), **and from v1.16
+`memory_gib` and `disks`** (D217).
 - **`get` and `list` MUST NOT write it, and the keeper, the ProxyCommand and the guard MUST NOT
   write it either** (the guard's: D56). `get`'s `check_pending` MAY start a provisioning run, which writes it later in a
   process of its own ([driver.md](driver.md#check_pending)); `get` itself never does (card #0143,
@@ -1150,7 +1163,7 @@ wrote, byte for byte.
 - **It stands right after `size`**, and before `ttl_seconds`. This fixes a record's bytes; a reader MUST
   NOT depend on member order.
 - **A record that holds it holds no `gpu`, `sized_for`, `plan`, `plan_source` or `resident`**, since `--class`
-  goes with none of them. The schema refuses each. It ties `class` to no platform or size: an
+  goes with none of them, **nor, from v1.16, `memory_gib`** (D217 M5). The schema refuses each. It ties `class` to no platform or size: an
   `unsatisfiable` record keeps what was asked.
 - **Only `create` writes it, once, in the record it appends**, and every other command keeps it as it does
   `gpu`.
@@ -1173,8 +1186,8 @@ wrote, byte for byte.
   `0` when there are 5 or 6, or a keyword of 1 to 40 letters, digits, `.`, `_` and `-` that starts with a letter. `null`
   and any other value make the file not valid ([The lease state file](#the-lease-state-file)). **A reader MUST read a
   missing member as no label given.**
-- **It stands right before `ttl_seconds`**, after `size` and after `sized_for`, `resident`, `gpu` or `class` when the
-  record has one. This fixes a record's bytes; a reader MUST NOT depend on member order.
+- **It stands right before `ttl_seconds`**, after `size` and after `sized_for`, `resident`, `gpu` or `class`, and from
+  v1.16 `memory_gib` and `disks`, when the record has one. This fixes a record's bytes; a reader MUST NOT depend on member order.
 - **A record of any kind MAY hold it**, beside every other member.
 - **Only `create` writes it, once, in the record it appends**, and every other command keeps it as it does
   `gpu`. A run that places the lease or answers it `unsatisfiable` keeps it too, and none adds it.
@@ -1190,6 +1203,52 @@ of v1.15 among them, and the file's `version` stays `0`. So the install rules of
 too: **the keeper program MUST be running on a build that knows `label` before the first lease with one is made,
 and a build that does not know it MUST NOT be installed again while any record holds one**
 ([operator.md, A lease state file that holds a GPU lease](operator.md#a-lease-state-file-that-holds-a-gpu-lease)).
+
+### What a lease's memory and disks add
+
+**From v1.16 the record of a lease created with `create --memory` or `create --disk` says what it asked for** (D217,
+D219; #0606). RFC 2119 keywords; the capitals are load-bearing. A record without either is what a build before #0606
+wrote, byte for byte.
+
+**`memory_gib`** is the lease document's member of that name ([lease-api.md](lease-api.md#fields)):
+- **It is a whole number of GiB from 1 to 65536, and nothing else.** `null` and any other value make the file not
+  valid ([The lease state file](#the-lease-state-file)). **A reader MUST read a missing member as no memory asked.**
+- **A record that holds it holds no `class`** (D217 M5). The schema refuses the two together.
+
+**`disks`** is the lease document's member of that name:
+- **It is a list of 1 to 4 disks, in the order they were given.** `null` and an empty list make the file not valid.
+  **A reader MUST read a missing member as no disk asked.**
+- **A disk is `name`, `gib`, `iops` and `mbps`, in that order, and no other member.** `iops` (3000 to 80000) and `mbps`
+  (125 to 2000) are left out when they were not given, never `null`, and no default is written in their place.
+- **The record's platform says what a name is** (D219 N1). Where its OS part is `windows`, a name is a letter, `D` to
+  `G`, and `gib` is 32 to 16384. On every other platform a name is a slug and `gib` is 32 to 512.
+- **The schema holds a slug's form alone:** 3 to 40 lowercase letters, digits and single hyphens, no hyphen first or
+  last, of two words or more. **It does not hold the words that say nothing** (D219 N2), which the create request's
+  schema and `create` refuse: a word added to that list later would else make every project's lease file unreadable
+  for one stored name. So a reader MUST accept a stored `data-disk`.
+- **One record MUST NOT name one disk twice.** A file in which one does is not valid, though the schema can refuse it
+  only for a Windows letter: every lease command then fails with `internal`, "could not be read", and changes nothing.
+  A change that would write such a record MUST be refused.
+- **A disk's two ratios** (at most 500 IOPS for each GiB, and at most 0.25 MiB/s for each IOPS) are checked when the
+  lease is created, not by the schema and not when the file is read.
+
+**Both members:**
+- **They stand after `size`** and after `sized_for`, `resident`, `gpu` or `class` when the record has one,
+  `memory_gib` and then `disks`, before `label` and `ttl_seconds`. This fixes a record's bytes; a reader MUST NOT
+  depend on member order.
+- **A record of any kind and in any state MAY hold them**, a plan lease's and a resident lease's among them, save
+  `memory_gib` beside `class`. A `plan_too_large` record keeps what was asked.
+- **They say what was asked, not that it could be met.** Until the EC2 driver serves them, every such lease is
+  `unsatisfiable` ([driver.md, Unsatisfiable requests](driver.md#unsatisfiable-requests)).
+- **Only `create` writes them, once, in the record it appends.** Every other command and a provisioning run MUST keep
+  them exactly as read, and MUST NOT add either to a record that lacks it.
+
+**A program built before #0606 refuses a lease state file that holds `memory_gib` or `disks` as not valid, by its
+schema**, and the file's `version` stays `0`. So the install rules of `gpu` above hold for both (D206 G2): **the keeper
+program MUST be running on a build that knows them before the first lease with either is made, an `unsatisfiable` one
+included, since it is recorded too, and a build that does not know them MUST NOT be installed again while any record
+holds one** ([operator.md, A lease state file that holds a GPU
+lease](operator.md#a-lease-state-file-that-holds-a-gpu-lease)).
 
 ## Live leases and the lease horizon
 

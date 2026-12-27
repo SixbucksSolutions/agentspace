@@ -63,6 +63,18 @@ try {
     @{ Line = @('lease', 'create', '--size', 'toolarge9', '--platform', 'linux', '--project', 'x'); Code = 'invalid_value'; Field = 'platform' }
     @{ Line = @('lease', 'create', '--project', 'x', '--ttl', '48h', '--profile', 'agent-linux@0'); Code = 'invalid_value'; Field = 'profile' }
     @{ Line = @('lease', 'create', '--project', 'x', '--ttl', '8', '--platform', 'linux/arm64'); Code = 'invalid_value'; Field = 'ttl' }
+    # v1.16 (#0606): a memory or a disk outside its form is invalid_value, never out_of_range, and is read after the
+    # size and before the TTL, memory before each disk.
+    @{ Line = @('lease', 'create', '--project', 'x', '--memory', '0'); Code = 'invalid_value'; Field = 'memory' }
+    @{ Line = @('lease', 'create', '--project', 'x', '--memory', '65537'); Code = 'invalid_value'; Field = 'memory' }
+    @{ Line = @('lease', 'create', '--project', 'x', '--memory', '64G'); Code = 'invalid_value'; Field = 'memory' }
+    @{ Line = @('lease', 'create', '--project', 'x', '--disk', 'agentspace-git-repo'); Code = 'invalid_value'; Field = 'disk' }
+    @{ Line = @('lease', 'create', '--project', 'x', '--disk', 'data-disk:64'); Code = 'invalid_value'; Field = 'disk' }
+    @{ Line = @('lease', 'create', '--project', 'x', '--disk', 'agentspace-git-repo:513'); Code = 'invalid_value'; Field = 'disk' }
+    @{ Line = @('lease', 'create', '--project', 'x', '--ttl', '8', '--memory', '0'); Code = 'invalid_value'; Field = 'memory' }
+    @{ Line = @('lease', 'create', '--project', 'x', '--disk', 'x', '--memory', '0'); Code = 'invalid_value'; Field = 'memory' }
+    @{ Line = @('lease', 'create', '--project', 'x', '--ttl', '8', '--disk', 'x'); Code = 'invalid_value'; Field = 'disk' }
+    @{ Line = @('lease', 'create', '--project', 'x', '--disk', 'x', '--size', 'toolarge9'); Code = 'invalid_value'; Field = 'size' }
     # get, renew and release: the ID is checked before anything else, and before any lookup.
     @{ Line = @('lease', 'get', 'not-a-uuid'); Code = 'invalid_value'; Field = 'id' }
     @{ Line = @('lease', 'get', ''); Code = 'invalid_value'; Field = 'id' }

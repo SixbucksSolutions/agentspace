@@ -77,7 +77,7 @@ use agentspace_hosts::{
 use agentspace_state::{Record as Lease, format_time, is_live, now, parse_time};
 
 use crate::ops::{self, HostLines};
-use crate::reasons::{reasons, supported};
+use crate::reasons::{reasons_of, supported};
 use crate::sizes::{
     gpu_of_type, is_mapped_on, is_smaller_on, lease_type_on, meets_lease_on, resize_target_keyed,
 };
@@ -508,7 +508,7 @@ fn place_checked(
     detach: &SharedDetach,
     ca: CaCheck,
 ) -> Result<Placed, Failure> {
-    let unmet = reasons(req.platform, req.profile, req.size, req.gpu, req.class);
+    let unmet = reasons_of(req);
     if !unmet.is_empty() {
         return Ok(Placed::Unsatisfiable { reasons: unmet });
     }
@@ -1043,6 +1043,8 @@ mod tests {
             ttl_seconds: 3600,
             gpu: None,
             class: None,
+            memory_gib: None,
+            disks: &[],
         }
     }
 
@@ -1099,6 +1101,31 @@ mod tests {
                 }]
             }
         );
+        // And so are the memory and the disks, which no lease of this build is served (D218 G2).
+        let asks = [agentspace_driver_api::DiskAsked {
+            name: "git-repo",
+            gib: 64,
+            iops: None,
+            mbps: None,
+        }];
+        for (memory_gib, disks, want) in [
+            (Some(64), &[][..], &["unsupported_memory"][..]),
+            (None, &asks[..], &["unsupported_disk"][..]),
+            (
+                Some(64),
+                &asks[..],
+                &["unsupported_memory", "unsupported_disk"][..],
+            ),
+        ] {
+            let mut r = request("other");
+            r.memory_gib = memory_gib;
+            r.disks = disks;
+            let Placed::Unsatisfiable { reasons } = place(&f.ctx, &r, &f.detach).unwrap() else {
+                panic!("Not unsatisfiable");
+            };
+            let codes: Vec<&str> = reasons.iter().map(|r| r.code).collect();
+            assert_eq!(codes, want);
+        }
         assert!(!f.ctx.home.join(".agentspace").join("hosts.lock").exists());
         assert!(f.starts().is_empty());
     }
@@ -1829,6 +1856,8 @@ mod tests {
             resident: false,
             gpu: None,
             class: None,
+            memory_gib: None,
+            disks: Vec::new(),
             label: None,
             touched_at: None,
             id: "5f2a9c1e-5b7d-4a60-8c11-0d2e4f6a8b90".to_string(),

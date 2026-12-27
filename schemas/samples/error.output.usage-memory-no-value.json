@@ -1,0 +1,5 @@
+{
+  "code": "usage",
+  "message": "Option --memory needs a value. Run 'agentspace lease create --help'.",
+  "field": "memory"
+}

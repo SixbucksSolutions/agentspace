@@ -388,7 +388,7 @@ pub fn gpu_ladder_on(platform: &str, gpu: &str) -> Vec<&'static str> {
 /// The instance type of a lease of `size` that asks for `class` on `platform`, each compared exactly
 /// (D206 G4c, G4f), or `None` where there is none. It is the class table's, which has none on a platform
 /// but `windows/amd64`. On any other platform class `m`'s is [`instance_type_on`]'s, as it was before D206
-/// G4f: a request for a class there is refused ([`crate::reasons::reasons`]), so only a record made by
+/// G4f: a request for a class there is refused ([`crate::reasons::reasons_of`]), so only a record made by
 /// hand asks.
 pub fn class_type_on(platform: &str, class: &str, size: &str) -> Option<&'static str> {
     if class == COLUMN_CLASS && platform != CLASS_PLATFORM {
@@ -750,6 +750,8 @@ mod tests {
             resident: false,
             gpu: None,
             class: None,
+            memory_gib: None,
+            disks: Vec::new(),
             label: None,
             touched_at: None,
             id: "id".to_string(),

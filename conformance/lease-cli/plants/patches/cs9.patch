@@ -1,8 +1,8 @@
 diff --git a/crates/agentspace-cli/src/help.rs b/crates/agentspace-cli/src/help.rs
-index 37363226..45510d3b 100644
+index ad275141..f7c0a75a 100644
 --- a/crates/agentspace-cli/src/help.rs
 +++ b/crates/agentspace-cli/src/help.rs
-@@ -74,11 +74,6 @@ Options:
+@@ -75,11 +75,6 @@ Options:
    --gpu <model>         A GPU for the lease: l4 or l40s. Needs --platform windows/amd64
                          and size xl, 2xl or 4xl. Not with --plan, --board, --epic or
                          --resident.
@@ -11,6 +11,6 @@ index 37363226..45510d3b 100644
 -                        512. With none, the size's own minimum. Needs --platform
 -                        windows/amd64, and c needs size 2xl or 4xl. Not with --gpu,
 -                        --plan, --board, --epic or --resident.
-   --plan <file>         Size the lease for a plan: a JSON file of turns, stories and
-                         subagents. Picks the smallest size that holds its busiest turn,
-                         and at least m from 3 agents, or xl on windows/amd64. Not with
+   --memory <GiB>        The memory the lease asks for, at the least: 1 to 65536, as in 64.
+                         Not with --class. This build does not serve it yet, so the lease
+                         is unsatisfiable.

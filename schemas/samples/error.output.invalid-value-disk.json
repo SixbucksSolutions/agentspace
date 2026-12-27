@@ -1,0 +1,5 @@
+{
+  "code": "invalid_value",
+  "message": "Disk 'data-disk:128' has no useful name. Use at least two words of lowercase letters and digits with single hyphens between them, 3 to 40 characters in all, that say what is on it or which ticket it is for, as in 'agentspace-git-repo' or '9876-scratch-storage'.",
+  "field": "disk"
+}

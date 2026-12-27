@@ -244,6 +244,8 @@ fn lease(n: u8, platform: &str, state: &str, label: Option<&str>, age: i64) -> R
         resident: false,
         gpu: None,
         class: None,
+        memory_gib: None,
+        disks: Vec::new(),
         label: label.map(str::to_owned),
         touched_at: None,
         project: "swim".to_owned(),

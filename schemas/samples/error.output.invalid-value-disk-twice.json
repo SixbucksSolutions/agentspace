@@ -1,0 +1,5 @@
+{
+  "code": "invalid_value",
+  "message": "Disk 'agentspace-git-repo' is given twice. Give each disk once.",
+  "field": "disk"
+}

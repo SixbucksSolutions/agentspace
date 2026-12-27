@@ -1,0 +1,12 @@
+diff --git a/crates/agentspace-cli/src/commands/create.rs b/crates/agentspace-cli/src/commands/create.rs
+index 806c6273..a4448d9f 100644
+--- a/crates/agentspace-cli/src/commands/create.rs
++++ b/crates/agentspace-cli/src/commands/create.rs
+@@ -278,7 +278,6 @@ fn disks(cmd: &ParsedCommand, platform: &str) -> Result<Vec<Disk>, LeaseError> {
+         .into_iter()
+         .map(|v| check_value(v, "disk", |v| agentspace_values::disk(platform, v)))
+         .collect::<Result<Vec<_>, _>>()?;
+-    agentspace_values::disks_named_once(&asked).map_err(value_error)?;
+     Ok(asked
+         .into_iter()
+         .map(|d| Disk {
