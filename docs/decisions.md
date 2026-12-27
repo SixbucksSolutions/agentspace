@@ -11400,7 +11400,7 @@ Each story also has its own dev lead, Opus/high. The times saved are the archite
 - **L2, before the start,** on Terry's word ("Yes", 2026-12-27): a disk `E` of 128 GiB at the host for the builds, removed at the turn's end. One build of the workspace is about 9 GB, five stories need up to about ten, and `D` has 30 GB free. The architect put PowerShell 7.7.1 and shellcheck on the host by hand, which the replaced one did not have. The laptop's PowerShell stays 7.6.11.
 - **L3, the Windows checks** are each story's touched tests and named files, on the laptop, run by the one runner as each pull request is ready: S01, the Run Command role's cases and new ones for stacks; S02, the lease CLI's show cases and the operator's provision cases; S03, its own test; S04, the operator's command-line and help cases; S05, the keeper lane.
 - **L4, the merge order** is the order they are ready in. Two stories touch docs/operator.md, in sections of their own.
-- **L5, S04's live check, inside the turn,** once Terry has approved S3: the keeper runs `aws-roles` with him at the console, then makes, changes and deletes a throwaway host's stack and a network stack through the profile. This shows that the rights are enough, at any age.
+- **L5, S04's live check, after the merge and not inside the turn** (D220 E3): the keeper runs `aws-roles` with him at the console, then makes, changes and deletes a throwaway host's stack and a network stack through the profile. This shows that the rights are enough, at any age.
 - **L6, after the merge, the proof.** It is the release's, not a story's:
   1. The install, on Terry's typed word, and the keeper program restarted.
   2. **#0541's check at more than 12 hours, and again at more than 28, with no newer sign-in.** This morning's sign-in, issued at 9:07:30am Eastern as AWS lists it, reaches them at 9:07pm on 2026-12-27 and 1:07pm on 2026-12-28.
@@ -11475,7 +11475,7 @@ RFC 2119 keywords; the capitals are load-bearing. By D214, on Terry's "add 1.16 
   | T02-S03 | Writer, Opus/high; reviewer, Opus/high, after it | Not split: one voice in one guide |
   | T02-S04 | Implementer, Opus/high; case-writer, Sonnet/high, beside it; reviewer, Opus/high, after both | About 25 minutes |
 
-- **G6, the caps:** T01 stays at 4 hours with seven stories and seven dev leads, 23 agents at once as run. T02 is 4 hours, and starts on Terry's word once every T01 pull request is merged. The release's cap is 8 hours. The `2xl` host holds both.
+- **G6, the caps:** T01 stays at 4 hours with seven stories and seven dev leads, 23 agents at once as run. T02 is 4 hours, and starts by itself once every T01 pull request is merged (D220). The release's cap is 8 hours. The `2xl` host holds both.
 - **G7, the Windows checks:** S06, the lease CLI's lane; S07, the operator's disk cases; T02-S01, the lease CLI's and the driver's size cases; T02-S02, the operator's provision cases.
 - **G8, live, before v1.16 is called done:** on a throwaway Linux host and a throwaway Windows host, each on Terry's word, a lease with more memory and one with a disk of its own figures, from nothing and on a stopped host. Then every project's keeper has M6's message.
 - **G9, the install.** T01's part of the AWS sign-in MAY be installed as soon as T01 is merged, since D216 L6's clock is running. Until T02 is installed, `--memory` and `--disk` are refused as not supported yet, and the guide MUST NOT offer them.
@@ -11492,3 +11492,15 @@ RFC 2119 keywords; the capitals are load-bearing. **Terry, 2026-12-27, adding to
 - **N6, no link is left at the old place.** A program that still names it fails at once, where a link would hide it for ever. The guide says what else to change: a project's checkouts, its saved connection's folder, and its scripts.
 - **N7, agentspace's own disk becomes `agentspace-git-repo`,** and every project's Linux disk MUST be given a useful name, of its project's choosing, each at a quiet time after T02's install and on Terry's word. The host is agentspace's keeper's to change, and the desktop's saved folder is his.
 - **What this turn cannot do:** the build disk of T01 is made by the installed program, so it is `/data/e` until it is removed at the turn's end.
+
+## D220: one launch key starts an epic, and nothing in it waits on Terry
+
+RFC 2119 keywords; the capitals are load-bearing. **Terry, 2026-12-27:** "yes ideally *all* agentspace turns are run in one Claude turn. Obviously a blocker that surfaces stops that. But my ideal workflow is I turn launch key and six hours later we have an epic worth of turn-indexed stories in RFR". It replaces a word of his for each turn, in AGENTS.md and in every layout since D101. The epic's start is still his alone.
+
+- **E1, his start of an epic starts all its turns.** The architect MUST start each turn as soon as every pull request of the turn before is merged, and asks nobody.
+- **E2, all that is his is asked before the key is turned,** in one list with a recommendation for each: the host's size and disks, a new right in AWS, the throwaway hosts, and what he has to be present for.
+- **E3, no step inside a turn MAY need him.** A live check that needs his hand, his screen or his typed yes comes after the merge, with the install, and the story's pull request says that it was not shown live. A fault it then finds is a new story of the epic.
+- **E4, every session of every turn is made on the turn in which he turns the key, and holds,** since the app starts a session only on a turn of his. The architect's "GO" starts it. This holds for the laptop's runner too, which the keeper makes.
+- **E5, what still stops it:** a blocker the work surfaces, brought to him at once and alone, while every story that it does not touch goes on.
+- **E6, six hours is the aim,** and a layout whose caps come to more MUST say so and why. v1.16's come to 8: two turns of 4 hours each, whose Windows checks share one laptop.
+- **What stays his:** an install, a retire, and anything costly to reverse, each after the epic's stories are in Ready For Review.

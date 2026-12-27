@@ -552,7 +552,7 @@ lease API: projects ask for compute and get a way to SSH in, without knowing wha
   sets its roles up by one command, and says a week ahead when the sign-in ends. He approved the rights of the new AWS role ("Approve the role", D215 S3) and the start of T01 the same day, on a `2xl` lease
   with a 128 GiB disk `E` for the turn's builds (D216 L1, L2).
   **Terry added scope the same day** ("add 1.16 scope"; D217, D218): a lease asks for its memory in GiB and for extra disks with their GiB, IOPS and MiB/s, on Linux and
-  Windows, and a Linux size's own memory becomes a C type's, 2 GiB a vCPU. Two stories, #0606 and #0607, join T01, and T02 is four, #0608 to #0611, which starts only on his word.
+  Windows, and a Linux size's own memory becomes a C type's, 2 GiB a vCPU. Two stories, #0606 and #0607, join T01, and T02 is four, #0608 to #0611, which starts by itself once T01 is merged (D220).
   **A data volume on Linux MUST have a useful name, never a letter** (D219; [Naming a data volume](#naming-a-data-volume)).
   **Nobody signs in to AWS again until the proof has passed** (D216 L6, L7): calls at more than 12 hours and more than 28 after the sign-in of 9:07am Eastern, 2026-12-27.
 - **agentspace's own old connection name, `agentspace-project.agentspace`, is switched off** on Terry's word (done by 12:07pm Eastern, 2026-12-25; D199), by ssh
@@ -1245,6 +1245,12 @@ Docs cite its cards as `#0001`.
     staffing is desired, and MUST be used whenever multiple agents add more value than coordination overhead. Work MUST NOT
     be split for the sheer sake of working in parallel: the division MUST cut the task's wall-clock time by at least 10% or
     5 minutes, whichever is greater.
+- **One launch key starts an epic, and all its turns run on it** (Terry, 2026-12-27, D220): "my ideal workflow is I turn launch
+  key and six hours later we have an epic worth of turn-indexed stories in RFR". Each turn MUST start as soon as every pull
+  request of the turn before is merged, with no further word. All that is his MUST be asked before the key is turned, no
+  step inside a turn MAY need him, and every session MUST be made on that turn of his and hold for the architect's "GO". A
+  blocker that surfaces goes to him at once, while the stories it does not touch go on. This replaces a word for each turn,
+  wherever this file or a layout asks for one. The epic's start, an install and a retire stay his.
 - **Every turn of an epic is laid out up front**, each with its execution and staffing plans, and
   re-planned when a turn hits unknowns (Terry, 2026-11-18; D29). A one-turn-at-a-time layout was
   tried and walked back the same day.
