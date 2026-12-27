@@ -11343,7 +11343,7 @@ RFC 2119 keywords; the capitals are load-bearing. **Terry, 2026-12-27: "Yes. Lay
 
 **agentspace sets its roles up (#0604):**
 - **U1, `agentspace-operator aws-roles`** makes both roles, `agentspace-run-command` and `agentspace-stacks`, and their profiles, from the policies built into it. It replaces README's steps by hand. A repeat changes nothing. `-Check` changes nothing and says what differs, and `-Remove` takes the profiles out first, then the roles.
-- **U2, it prints every change and asks for a typed yes before the first one.** With no console it fails and changes nothing, so no agent can make a role by itself. `-Check` needs no console.
+- **U2, it prints every change and asks for a typed yes before the first one.** With no console it fails and changes nothing, so no agent can make a role by itself. `-Check` needs no console. **Changed during T01** (Terry, 2026-12-27: "Can we take me out of the loop, Can you or keeper do it, at least with my explicit go ahead?"): `-Confirm agentspace-stacks` stands for the typed yes, as `retire -Confirm` does, so the keeper can run it. A session MUST NOT give it without his explicit word for these roles.
 - **U3, the settings file is Terry's.** The command MUST change its own two profiles alone, keep every other byte, and write through a temporary file in the same folder, with a copy of the old one kept.
 - **U4, it prints no account ID, ARN or user name** but in the changes it asks a yes for.
 
@@ -11409,7 +11409,7 @@ Each story also has its own dev lead, Opus/high. The times saved are the archite
 - **L2, before the start,** on Terry's word ("Yes", 2026-12-27): a disk `E` of 128 GiB at the host for the builds, removed at the turn's end. One build of the workspace is about 9 GB, five stories need up to about ten, and `D` has 30 GB free. The architect put PowerShell 7.7.1 and shellcheck on the host by hand, which the replaced one did not have. The laptop's PowerShell stays 7.6.11.
 - **L3, the Windows checks** are each story's touched tests and named files, on the laptop, run by the one runner as each pull request is ready: S01, the Run Command role's cases and new ones for stacks; S02, the lease CLI's show cases and the operator's provision cases; S03, its own test; S04, the operator's command-line and help cases; S05, the keeper lane.
 - **L4, the merge order** is the order they are ready in. Two stories touch docs/operator.md, in sections of their own.
-- **L5, S04's live check, after the merge and not inside the turn** (D220 E3): the keeper runs `aws-roles` with him at the console, then makes, changes and deletes a throwaway host's stack and a network stack through the profile. This shows that the rights are enough, at any age.
+- **L5, S04's live check, after the merge and not inside the turn** (D220 E3): the keeper runs `aws-roles -Confirm agentspace-stacks` on his word, then makes, changes and deletes a throwaway host's stack and a network stack through the profile. This shows that the rights are enough, at any age.
 - **L6, after the merge, the proof.** It is the release's, not a story's:
   1. The install, on Terry's typed word, and the keeper program restarted.
   2. **#0541's check at more than 12 hours, and again at more than 28, with no newer sign-in.** This morning's sign-in, issued at 9:07:30am Eastern as AWS lists it, reaches them at 9:07pm on 2026-12-27 and 1:07pm on 2026-12-28.
@@ -11512,7 +11512,7 @@ RFC 2119 keywords; the capitals are load-bearing. **Terry, 2026-12-27:** "yes id
 - **E4, every session of every turn is made on the turn in which he turns the key, and holds,** since the app starts a session only on a turn of his. The architect's "GO" starts it. This holds for the laptop's runner too, which the keeper makes.
 - **E5, what still stops it:** a blocker the work surfaces, brought to him at once and alone, while every story that it does not touch goes on.
 - **E6, six hours is the aim,** and a layout whose caps come to more MUST say so and why. v1.16's come to 8: two turns of 4 hours each, whose Windows checks share one laptop.
-- **What stays his:** an install, a retire, and anything costly to reverse, each after the epic's stories are in Ready For Review.
+- **What stays his:** an install, a retire, and anything costly to reverse, each after the epic's stories are in Ready For Review. **He gives each as a word, and the keeper does it:** one message of his, typed to the keeper, MAY cover all of them for a release, ahead of time and with its conditions. No step MAY need his hands where a program can take his word in their place.
 
 ## D221: a release's host is sized at its high water mark, and one size up
 
