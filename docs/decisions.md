@@ -11457,7 +11457,7 @@ RFC 2119 keywords; the capitals are load-bearing. By D214, on Terry's "add 1.16 
 | E1.16-T01-S06, a lease can say its memory and its disks | #0606 | The contract, K1, K2, M5 | 2.5 h | Nothing |
 | E1.16-T01-S07, a disk is made, or raised, to what is asked | #0607 | K2, K3's making and raising; D219 N1 to N4 | 3 h | Nothing |
 | E1.16-T02-S01, a lease gets the memory it asks for | #0608 | M1 to M4 | 2.5 h | T01-S06 |
-| E1.16-T02-S02, a lease is ready with its disks | #0609 | K3 to K6 | 2.5 h | T01-S06, T01-S07 |
+| E1.16-T02-S02, a lease is ready with its disks | #0609 | K3 to K6; D222 V1 to V3 | 2.75 h | T01-S06, T01-S07 |
 | E1.16-T02-S03, the guide says it first, and loudly | #0610 | Said loudly, M6 | 1.5 h | T01-S06 |
 | E1.16-T02-S04, a disk with a letter gets a name | #0611 | D219 N5, N6 | 2 h | T01-S07 |
 
@@ -11519,3 +11519,13 @@ RFC 2119 keywords; the capitals are load-bearing. **Terry, 2026-12-27:** "to be 
   - **v1.16:** 12 heavy runs at about 5 GiB each, a rough figure, and 27 GiB for 23 agents by F1, are about 87 GiB, which fits 128. So it asks for 256, which is what a Linux `4xl` has today.
   - **From T02's install** a plain Linux `4xl` has 128 GiB (D217 M1), so a release that needs twice as much asks `--size 4xl --memory 256`.
 - **What it cannot speed up:** the Windows checks, on one laptop at two at a time.
+
+## D222: no disk of a host runs at AWS's default speed
+
+RFC 2119 keywords; the capitals are load-bearing. **Terry, 2026-12-27:** "make sur ethe storage has proper IOPS and MB/s", and "AWS defaults are HDD perf". Measured on agentspace's own host the same day, by one `dd` each way with no cache: its 12 GiB boot disk, at gp3's own 3,000 IOPS and 125 MiB/s, wrote 143 MB/s and read 131.
+
+- **V1, every volume agentspace makes MUST be given its IOPS and MiB/s,** the boot disk among them, on Linux and Windows. AWS's own default MUST NOT be what a host runs on.
+- **V2, a boot disk gets 1,000 MiB/s and up to 16,000 IOPS,** as many as its size allows: AWS gives gp3 at most 500 IOPS a GiB, so a 12 GiB one gets 6,000. A disk asked for with no figures gets 16,000 and 1,000 (D217 K1).
+- **V3, a host's setup raises its boot disk after the host is made,** by the volume's own change and with no restart. It MUST NOT go into the stack's template, where a change to an instance's disks can replace the instance on a host that exists. A raise that AWS refuses is one warning line, and fails no lease. A host that exists is raised at its next full run.
+- **V4, the build disk of a release** is given what its turn needs, above V2: v1.16's `E` is asked at 32,000 IOPS and 2,000 MiB/s, the most throughput gp3 has.
+- **V5, the speed is measured on the host before the first dev lead starts,** and what was measured goes in the run record. The machine's own limit counts too, since a small one cannot use a fast disk.
