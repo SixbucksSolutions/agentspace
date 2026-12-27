@@ -4050,7 +4050,7 @@ throwaway home, writes there the `hosts.json` and the lease records it needs, a 
 needs one, and sets `AGENTSPACE_PROVISION_CMD` to v0.07's recording stand-in. RFC 2119 keywords,
 and the capitals are load-bearing.
 - **`<project>` is a project of the case's own**, other than `swimcoach`, and `<t:m>` is
-  `m9g.xlarge`, as in the v0.09 section. **"Starts nothing", "the registry as it was", "three
+  `c9g.xlarge`, as in the v0.09 section. **"Starts nothing", "the registry as it was", "three
   arguments" and "five arguments"** mean what the v0.09 and v0.12 sections say.
 - **A case that waits out the bound sets `AGENTSPACE_WAIT_SECONDS` to 6**, and one whose wait MUST
   end before the bound sets it to 60 (D156 T6). The poll interval is the CLI's own, so a case

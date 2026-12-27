@@ -5,7 +5,7 @@
   "platform": "linux/arm64",
   "profile": "agent-linux",
   "size": "m",
-  "memory_gib": 64,
+  "memory_gib": 32,
   "ttl_seconds": 28800,
   "created_at": "2026-12-25T15:00:00Z"
 }

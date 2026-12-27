@@ -127,8 +127,8 @@ same way, `class` ([What a class lease adds](#what-a-class-lease-adds)).
 **A lease with a label (v1.15, D210 Y9, #0586).** A lease created with `create --label`, of any kind, keeps one more
 member in the same way, `label` ([What a label adds](#what-a-label-adds)).
 
-**A lease with memory or disks (v1.16, D217, D219, #0606).** A lease created with `create --memory` or `create --disk`
-keeps one or two more members in the same way, `memory_gib` and `disks`
+**A lease with memory or disks (v1.16, D217, D219, #0606).** A lease created with `create --memory`, `create --disk` or,
+from #0608, a plan keeps one or two more members in the same way, `memory_gib` and `disks`
 ([What a lease's memory and disks add](#what-a-leases-memory-and-disks-add)).
 
 **A project list that agentspace writes (v1.13, D191 P1 to P7, #0510).** `agentspace project create`
@@ -656,7 +656,8 @@ differences:
   [What a class lease adds](#what-a-class-lease-adds).
 - **`memory_gib`** and **`disks`**, from v1.16, are the lease document's members of those names
   ([lease-api.md](lease-api.md#fields)), on the record of every lease created with `create --memory` or `create --disk`,
-  in every state, and on no other (D217, D219). Their rules are in
+  in every state, and `memory_gib` on that of a lease created with a plan too, but one that is `plan_too_large`, and on no
+  other (D217, D219). Their rules are in
   [What a lease's memory and disks add](#what-a-leases-memory-and-disks-add).
 - **`label`**, from v1.15, is the lease document's member of that name
   ([lease-api.md](lease-api.md#fields)), a [label](lease-api.md#label) in its normalized form, on the record of every
@@ -739,7 +740,7 @@ point (2026-11-18):
 **How each command changes it:**
 - **`create`** appends one record. It writes `id`, `project`, `state`, `platform`, `profile`,
   `size`, then, from v0.10, `sized_for` for a lease created with a plan, then, from v1.2,
-  `resident` for a lease created with `--resident`, or from v1.15 `gpu` for one created with `--gpu` or `class` for one created with `--class`, then, from v1.16, `memory_gib` for a lease created with `--memory` and `disks` for one created with `--disk`, then, from v1.15, `label` for a lease created with `--label`, then
+  `resident` for a lease created with `--resident`, or from v1.15 `gpu` for one created with `--gpu` or `class` for one created with `--class`, then, from v1.16, `memory_gib` for a lease created with `--memory` or with a plan that a size holds, and `disks` for one created with `--disk`, then, from v1.15, `label` for a lease created with `--label`, then
   `ttl_seconds` and
   `created_at`, then `expires_at` and `ssh` for a `ready` lease or `reasons` for an `unsatisfiable`
   one, then `driver`, then, from v0.10, `plan` for a lease created with a plan
@@ -1901,7 +1902,7 @@ pins P11, P26 and P30):
 it:
 - **`deploy -InstanceType <type>` passes that type, for every host** (D67, D71).
   A `deploy` without it passes the stack's previous value, or the template's default for a host's
-  stack it creates, and from v0.12 the type of the platform's default size for a new host of another
+  stack it creates, and from v0.12 a type that meets the platform's default size for a new host of another
   platform, `m8a.xlarge` on `linux/amd64` and from v1.15 `m8a.4xlarge` on `windows/amd64` (D206 G4b), where
   `linux/arm64`'s stays `m9g.xlarge` (architect, 2026-11-26, for v0.12-T01, pin P41; operator.md owns it). Neither reads `stack-parameters.json`'s `InstanceType`
   ([Files in the checkout](#files-in-the-checkout)).

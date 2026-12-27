@@ -4926,12 +4926,17 @@ fn a_board_leases_record_keeps_its_plan_and_where_it_came_from_and_no_output_pri
         }
     }
     for doc in docs.iter().chain(list["leases"].as_array().unwrap()) {
-        for schema in ["lease.output.schema.json", "v1/lease.output.schema.json"] {
+        let older = &without_a_plans_memory(doc);
+        for (schema, doc) in [
+            ("lease.output.schema.json", doc),
+            ("v1/lease.output.schema.json", older),
+        ] {
             let p = schema_problems(schema, doc);
             assert!(p.is_empty(), "{schema}: {p:?}\n{doc}");
         }
     }
-    let p = schema_problems("v1/lease-list.output.schema.json", &list);
+    let older = without_a_plans_memory(&list);
+    let p = schema_problems("v1/lease-list.output.schema.json", &older);
     assert!(p.is_empty(), "{p:?}");
     let p = schema_problems("lease-list.output.schema.json", &list);
     assert!(p.is_empty(), "{p:?}");
