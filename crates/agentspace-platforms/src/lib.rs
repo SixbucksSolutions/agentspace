@@ -189,33 +189,70 @@ const GROW_SCRIPT: &str = "sudo -n sh -c 'dev=$(findmnt -n -o SOURCE /); \
 disk=/dev/$(lsblk -n -o PKNAME $dev); part=$(cat /sys/class/block/${dev##*/}/partition); \
 growpart $disk $part; resize2fs $dev && df -h /'";
 
-/// The failure of a disk step whose volume or letter is not in its form, which is never sent.
-pub const BAD_DISK: &str = "agentspace: A disk's volume ID or letter is not in its form, so nothing \
-was sent to this Linux host.";
+/// The failure of a disk step whose volume, letter or name is not in its form, which is never sent.
+pub const BAD_DISK: &str = "agentspace: A disk's volume ID, letter or name is not in its form, so \
+nothing was sent to this Linux host.";
 
 /// `disk`'s remote step (operator.md, disk; D209 X7): run `agentspace-disk`, which holds every check,
 /// as root, and exit with its status. A host that has not been synced since the program was added has
-/// none: one line on stderr says so, and it exits 1.
-fn disk_script(step: DiskStep<'_>) -> String {
+/// none: one line on stderr says so, and it exits 1. `None` for a volume, a letter or a name that is
+/// not in its form, since each goes inside the script and is refused rather than quoted.
+///
+/// **A name's step says more when the program exits 2, its usage error**: an `agentspace-disk` older
+/// than names has no `--name`, and changes nothing. A letter's step is as it was before names.
+fn disk_script(step: DiskStep<'_>) -> Option<String> {
+    const PROGRAM: &str = "/usr/local/sbin/agentspace-disk";
+    let (DiskStep::Check { name } | DiskStep::SetUp { name, .. } | DiskStep::Release { name, .. }) =
+        step;
+    let named = agentspace_values::is_disk_name_form(name);
+    let place = match name {
+        "D" | "E" | "F" | "G" => format!("--letter {name}"),
+        _ if named => format!("--name {name}"),
+        _ => return None,
+    };
     let arguments = match step {
-        DiskStep::SetUp {
-            volume,
-            letter,
-            gib,
-        } => format!("set-up --volume {volume} --letter {letter} --gib {gib}"),
+        DiskStep::Check { .. } if !named => return None,
+        DiskStep::Check { .. } => format!("check {place}"),
+        DiskStep::SetUp { volume, .. } | DiskStep::Release { volume, .. }
+            if !is_volume_id(volume) =>
+        {
+            return None;
+        }
+        DiskStep::SetUp { volume, gib, .. } => {
+            format!("set-up --volume {volume} {place} --gib {gib}")
+        }
         DiskStep::Release {
             volume,
-            letter,
             discard_work,
+            ..
         } => {
             let discard = if discard_work { " --discard-work" } else { "" };
-            format!("release --volume {volume} --letter {letter}{discard}")
+            format!("release --volume {volume} {place}{discard}")
         }
     };
-    format!(
-        "if test -x /usr/local/sbin/agentspace-disk; then exec sudo -n /usr/local/sbin/agentspace-disk {arguments}; fi; \
+    let run = if named {
+        format!(
+            "sudo -n {PROGRAM} {arguments}; c=$?; if test $c -eq 2; then \
+             echo 'agentspace-disk on this host is older than disks with names; run agentspace-operator sync first' >&2; \
+             fi; exit $c"
+        )
+    } else {
+        format!("exec sudo -n {PROGRAM} {arguments}")
+    };
+    Some(format!(
+        "if test -x {PROGRAM}; then {run}; fi; \
          echo 'agentspace-disk is not on this host; run agentspace-operator sync first' >&2; exit 1"
-    )
+    ))
+}
+
+/// `vol-<hex>`, the one form of a volume ID that goes inside a script.
+fn is_volume_id(volume: &str) -> bool {
+    volume.strip_prefix("vol-").is_some_and(|hex| {
+        !hex.is_empty()
+            && hex
+                .bytes()
+                .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+    })
 }
 
 /// The horizon command for `horizon` Unix seconds (operator.md, guard, step 7). Today's
@@ -367,22 +404,10 @@ impl HostPlatform for Linux {
     }
 
     fn disk_script(&self, step: DiskStep<'_>) -> Result<String, Failure> {
-        // Both go inside the script, so each is checked again here and refused rather than quoted.
-        let (DiskStep::SetUp { volume, letter, .. } | DiskStep::Release { volume, letter, .. }) =
-            step;
-        let in_form = volume.strip_prefix("vol-").is_some_and(|hex| {
-            !hex.is_empty()
-                && hex
-                    .bytes()
-                    .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
-        });
-        if !in_form || !('D'..='G').contains(&letter) {
-            return Err(Failure {
-                message: BAD_DISK.to_string(),
-                caller: CallerFailure::NotAvailable,
-            });
-        }
-        Ok(disk_script(step))
+        disk_script(step).ok_or_else(|| Failure {
+            message: BAD_DISK.to_string(),
+            caller: CallerFailure::NotAvailable,
+        })
     }
 
     /// Both Linux platforms give the host the IANA name `agentspace-zone` converted the laptop's

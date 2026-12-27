@@ -161,22 +161,10 @@ impl HostPlatform for Windows {
     }
 
     fn disk_script(&self, step: DiskStep<'_>) -> Result<String, Failure> {
-        // Both go inside the script, so each is checked again here and refused rather than quoted.
-        let (DiskStep::SetUp { volume, letter, .. } | DiskStep::Release { volume, letter, .. }) =
-            step;
-        let in_form = volume.strip_prefix("vol-").is_some_and(|hex| {
-            !hex.is_empty()
-                && hex
-                    .bytes()
-                    .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
-        });
-        if !in_form || !('D'..='G').contains(&letter) {
-            return Err(Failure {
-                message: BAD_DISK.to_string(),
-                caller: CallerFailure::NotAvailable,
-            });
-        }
-        Ok(scripts::disk(step))
+        scripts::disk(step).ok_or_else(|| Failure {
+            message: BAD_DISK.to_string(),
+            caller: CallerFailure::NotAvailable,
+        })
     }
 
     fn desktop_proof_command(&self) -> Result<String, Failure> {

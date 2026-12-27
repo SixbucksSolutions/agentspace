@@ -1,0 +1,13 @@
+diff --git a/crates/agentspace-sync/src/disks.rs b/crates/agentspace-sync/src/disks.rs
+index 27da493..f75d83f 100644
+--- a/crates/agentspace-sync/src/disks.rs
++++ b/crates/agentspace-sync/src/disks.rs
+@@ -815,7 +815,7 @@ impl HostDisks<'_> {
+                 None,
+             );
+         }
+-        Ok(to.gib)
++        Ok(has.gib)
+     }
+ 
+     /// What the volume's last change gives it, or zeros when there was none or it failed: AWS can show

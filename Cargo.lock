@@ -266,6 +266,7 @@ name = "agentspace-platforms"
 version = "0.12.0"
 dependencies = [
  "agentspace-operator-api",
+ "agentspace-values",
  "agentspace-windows",
  "agentspace-zone",
  "tempfile",
@@ -346,6 +347,7 @@ dependencies = [
  "agentspace-push",
  "agentspace-run",
  "agentspace-state",
+ "agentspace-values",
  "jsonschema",
  "serde",
  "serde_json",

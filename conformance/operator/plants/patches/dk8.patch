@@ -1,13 +1,13 @@
-diff --git a/crates/agentspace-operator/src/disk.rs b/crates/agentspace-operator/src/disk.rs
-index 8386492..155807d 100644
---- a/crates/agentspace-operator/src/disk.rs
-+++ b/crates/agentspace-operator/src/disk.rs
-@@ -406,7 +406,7 @@ fn device(platform: &str, letter: char) -> String {
-     let start = if platform == WINDOWS_AMD64 {
-         "xvd"
-     } else {
--        "/dev/sd"
-+        "xvd"
+diff --git a/crates/agentspace-sync/src/disks.rs b/crates/agentspace-sync/src/disks.rs
+index 54f652d..13e9de4 100644
+--- a/crates/agentspace-sync/src/disks.rs
++++ b/crates/agentspace-sync/src/disks.rs
+@@ -393,7 +393,7 @@ fn device(host: &HostKey, name: &str, instance: &Instance) -> Result<String, Fai
      };
-     let end = match letter {
-         'D' => 'f',
+     ('f'..='p')
+         .find(|letter| !taken.iter().any(|device| last(device) == Some(*letter)))
+-        .map(|letter| format!("/dev/sd{letter}"))
++        .map(|letter| format!("xvd{letter}"))
+         .ok_or_else(|| {
+             refused(format!(
+                 "agentspace: Host '{}' has no device name left for disk {}, so nothing was changed.",

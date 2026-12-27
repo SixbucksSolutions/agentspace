@@ -1,8 +1,8 @@
-# The plants of E1.15-T01-S07, E1.0-T04-S01, E1.08-T01-S01, E1.08-T02-S01, E1.08-T02-S02, E1.08-T02-S04, E1.10-T01-S04, E1.11-T01-S03, E1.13-T01-S03, E1.13-T01-S05, E1.13-T01-S08, E1.14-T01-S08, E1.14-T02-S01, E1.15-T01-S02, E1.15-T01-S03, E1.15-T02-S04, E1.15-T02-S05, E1.15-T02-S06, E1.15-T02-S07, E1.15-T02-S08, E1.15-T02-S14, E1.15-T02-S15, E1.15-T02-S17, E1.15-T02-S18 and E1.16-T01-S01
+# The plants of E1.15-T01-S07, E1.0-T04-S01, E1.08-T01-S01, E1.08-T02-S01, E1.08-T02-S02, E1.08-T02-S04, E1.10-T01-S04, E1.11-T01-S03, E1.13-T01-S03, E1.13-T01-S05, E1.13-T01-S08, E1.14-T01-S08, E1.14-T02-S01, E1.15-T01-S02, E1.15-T01-S03, E1.15-T02-S04, E1.15-T02-S05, E1.15-T02-S06, E1.15-T02-S07, E1.15-T02-S08, E1.15-T02-S14, E1.15-T02-S15, E1.15-T02-S17, E1.15-T02-S18, E1.16-T01-S01, E1.16-T01-S04 and E1.16-T01-S07
 
 RFC 2119 keywords; the capitals are load-bearing.
 
-**Twenty-six stories' plants are here.** E1.15-T01-S07's, `gs1` to `gs20`, have their own section,
+**Twenty-seven stories' plants are here.** E1.15-T01-S07's, `gs1` to `gs20`, have their own section,
 [The v1.15 GPU setup plants](#the-v115-gpu-setup-plants). E1.08-T01-S01's, `sl1` to `sl11`, have their own section,
 [The v1.08 start gate plants](#the-v108-start-gate-plants), and so have E1.08-T02-S01's, `st1` to
 `st16`, [The v1.08 start log plants](#the-v108-start-log-plants), E1.08-T02-S04's, `ul1` to
@@ -27,8 +27,9 @@ and E1.15-T02-S15's, `lb10` to `lb18`, [The v1.15 label plants](#the-v115-label-
 and E1.15-T02-S17's, `wd1` and `wd2`, [The v1.15 Windows C: plants](#the-v115-windows-c-plants),
 and E1.15-T02-S18's, `rt1` to `rt7` and `rt9`, [The v1.15 Windows minimum and class r plants](#the-v115-windows-minimum-and-class-r-plants),
 and E1.16-T01-S01's, `rs1` to `rs14`, [The v1.16 stacks role plants](#the-v116-stacks-role-plants),
-and E1.16-T01-S04's, `ar1` to `ar45`, [The v1.16 aws-roles plants](#the-v116-aws-roles-plants).
-Everything else on this page is E1.0-T04-S01's, and its rules for a tag, a patch and a run bind all twenty-six.
+and E1.16-T01-S04's, `ar1` to `ar45`, [The v1.16 aws-roles plants](#the-v116-aws-roles-plants),
+and E1.16-T01-S07's, `dk11` and `dk12`, [The v1.16 disk plants](#the-v116-disk-plants).
+Everything else on this page is E1.0-T04-S01's, and its rules for a tag, a patch and a run bind all twenty-seven.
 
 These are the plants of #0306 (E1.0-T04-S01; D128, "the box ends") that #0308 (E1.0-T05-S01) kept: R1,
 R1b, R3, R6 and R7 for the rules that make swimcoach an ordinary project, and S1 to S9 for
@@ -733,31 +734,33 @@ These are the plants of the GPU setup of a provisioning run (E1.15-T01-S07, #055
 **RFC 2119 keywords again.** E1.15-T01-S03 (#0546; D206 E1 to E6) adds `agentspace-operator disk`, the host's
 `agentspace-disk.ps1` and `retire`'s refusal of a host that still has a disk. Its plants are `patches/dk1.patch` to
 `dk7.patch`. E1.15-T02-S09 (#0567) adds the Linux platforms, and `dk8.patch` to `dk10.patch`; it made `dk3` and `dk4`
-again, with the same faults. Their tags are on the results of [`test-disk.ps1`](../test-disk.ps1) and of
+again, with the same faults, and E1.16-T01-S07 (#0607) made `dk3`, `dk4`, `dk5`, `dk8`, `dk9` and `dk10` again for the
+source it moved. Their tags are on the results of [`test-disk.ps1`](../test-disk.ps1) and of
 [`test-agentspace-disk.ps1`](../../../box/windows/tests/test-agentspace-disk.ps1), and
 [conformance.md](../../../docs/conformance.md), "E1.15-T01-S03's cases and plants", lists them.
 
-- **Each is one fault in one file**, `box/windows/agentspace-disk.ps1` or `crates/agentspace-operator/src/disk.rs`,
-  and each patch is named for its number alone.
+- **Each is one fault in one file**, `box/windows/agentspace-disk.ps1`, `crates/agentspace-operator/src/disk.rs` or, from
+  #0607, `crates/agentspace-sync/src/disks.rs`, and each patch is named for its number alone.
 - **`dk1`, `dk2`, `dk6` and `dk7` need no build:** apply one to an extraction and give the script's test the extraction's
   `box/windows` as `-ScriptDir`.
 - **`dk3` to `dk5` each fail a test of the operator crate** (`cargo test -p agentspace-operator --test disk`), so they
   can be tried on Linux. `dk3`'s has no result in `test-disk.ps1`, since a detach that never finishes takes the
   command's 5 minutes; `dk5`'s result there, DK3, signs for the host and runs on Windows alone.
-- **`dk8` to `dk10` each fail a test of the operator crate on Linux**, `dk8` one of `--test disk` and two of
-  the crate's own (`--lib`), and the other two the crate's own alone. Their results in `test-disk.ps1` sign for the host and run on Windows alone.
+- **`dk8` to `dk10` each fail a test of the operator crate on Linux** (`--lib`), and `dk8` one of `--test disk` too. Their
+  results in `test-disk.ps1` sign for the host and run on Windows alone.
+- **`dk5` and `dk8` are of the engine, and fail its tests too** (`cargo test -p agentspace-sync --lib disks`).
 
 | Plant | Tag | The fault | Tagged results | Tests that fail under it on `linux/arm64` |
 |---|---|---|---|---|
 | dk1 | `dk1-format-unchecked` | A partition with no file system is formatted though it does not read to the hash in the marker | Three of the script's: Content \[marker-data\], Stopped \[changed-hash\] and Stopped \[midway\] | The same three, in a scratch driver |
 | dk2 | `dk2-marker-ignored` | Every disk counts as marked | The script's Content \[no-marker\] | The same one, in a scratch driver |
-| dk3 | `dk3-delete-unfinished` | `-Remove` deletes after a detach that was not read as finished | None | `a_detach_never_read_as_finished_is_not_followed_by_a_delete` and `a_remove_stopped_after_each_step_goes_on_with_the_same_command` |
-| dk4 | `dk4-read-passes` | `retire` takes a failed read of the disks for no disk | DK7b | `retire_refuses_when_the_disks_cannot_be_read` |
-| dk5 | `dk5-second-volume` | `-Add` makes a volume though the letter has one | DK3 | `an_add_stopped_after_the_create_attaches_the_same_volume` and 3 more |
+| dk3 | `dk3-delete-unfinished` | `-Remove` deletes after a detach that was not read as finished | None | `a_detach_never_read_as_finished_is_not_followed_by_a_delete`, `a_remove_stopped_after_each_step_goes_on_with_the_same_command` and three of the crate's own |
+| dk4 | `dk4-read-passes` | `retire` takes a failed read of the disks for no disk | DK7b | `retire_refuses_when_the_disks_cannot_be_read` and 3 more |
+| dk5 | `dk5-second-volume` | `-Add` makes a volume though the disk is there | DK3 | `an_add_stopped_after_the_create_attaches_the_same_volume` and 26 more |
 | dk6 | `dk6-noise-unchecked` | Only a disk's first and last 4 KiB are looked at | Four of the script's: Content \[noise\], Content \[wiped\], Content \[written-since\] and Stopped \[later-write\] | The same four, in a scratch driver |
 | dk7 | `dk7-hash-late` | A partition found with no hash is hashed as it is, then formatted | Four of the script's: Content \[no-hash\], Content \[written-since\], Content \[outside\] and Stopped \[unread\] | The same four, in a scratch driver |
-| dk8 | `dk8-windows-device` | A Linux host's disk is attached under the Windows device name | DK8 | `a_linux_add_from_nothing_makes_the_volume_and_attaches_it_at_its_device`, `a_linux_hosts_disk_is_made_grown_and_removed_with_its_own_tag_device_and_steps` and `each_letter_has_its_device_in_its_platforms_form` |
-| dk9 | `dk9-release-unheeded` | `-Remove` goes on though the Linux host did not let go | DK9 | `a_linux_disk_the_host_did_not_let_go_of_is_neither_detached_nor_deleted` and `an_instance_id_that_ec2_does_not_find_is_no_proof_while_the_stack_names_a_newer_one` |
+| dk8 | `dk8-windows-device` | A Linux host's disk is attached under the Windows device name | DK8 | `a_linux_disk_takes_the_first_device_that_nothing_of_the_instance_has` and 5 more |
+| dk9 | `dk9-release-unheeded` | `-Remove` goes on though the Linux host did not let go | DK9a and DK9b | `a_linux_disk_the_host_did_not_let_go_of_is_neither_detached_nor_deleted` and `an_instance_id_that_ec2_does_not_find_is_no_proof_while_the_stack_names_a_newer_one` |
 | dk10 | `dk10-finish-without-discard` | The line that says how to finish a removal leaves out `-DiscardWork` | DK10 | `every_failure_after_a_linux_host_let_go_ends_in_the_line_that_finishes_it` |
 
 ## The v1.15 Windows step message plants
@@ -1299,6 +1302,19 @@ fault of its row, and the results tagged with it MUST fail under it.** The files
 - **Some fail more than their row.** `ar1`, `ar8`, `ar9`, `ar27` and `ar42` fail most results that run `-Check`; `ar5` fails
   AR36 too, `ar6` AR6 and `ar10` AR37; `ar12` fails AR8, AR24 and AR38; `ar13` to `ar17` and `ar19` fail AR18; `ar18` fails AR17 and AR18; `ar24`
   fails AR20; `ar30` fails AR28; `ar31` fails AR29; and `ar44` fails AR36.
+
+## The v1.16 disk plants
+
+**RFC 2119 keywords again.** E1.16-T01-S07 (#0607; D217 to D219) has `disk -Add` make or raise a disk and gives a
+Linux host's disk a name. Its two plants are of `crates/agentspace-sync/src/disks.rs`, and each fault shows in the built
+program only after it has signed for the host, which Windows alone can do; their results in
+[`test-disk.ps1`](../test-disk.ps1) are run there. [conformance.md](../../../docs/conformance.md), "E1.16-T01-S07's cases
+and plants", lists the cases.
+
+| Plant | Tag | The fault | Tagged results | Tests that fail under it on `linux/arm64` |
+|---|---|---|---|---|
+| dk11 | `dk11-old-size-to-host` | A disk that was raised has its host told the size it had before | DK12 | `a_disk_with_less_than_is_asked_is_raised_by_one_change_that_lowers_nothing` and 4 more |
+| dk12 | `dk12-no-host-check` | A disk with a name is made or raised without asking the host whether it can take it | DK8 | `a_host_that_cannot_take_a_named_disk_gets_none_made_raised_or_attached` and 11 more |
 
 ## Retired by #0308
 

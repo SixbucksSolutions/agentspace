@@ -499,8 +499,8 @@ fn dispatch_command(request: &Request, parts: &Parts) -> Result<(), Failure> {
         ),
         // The command line gives `disk` an action always (D206 E2).
         Command::Disk => {
-            let action = request.disk.unwrap_or(crate::cli::DiskAction::List);
-            crate::disk::disk(parts, &host, action)
+            let asked = request.disk.clone();
+            crate::disk::disk(parts, &host, asked.unwrap_or(crate::cli::DiskAction::List))
         }
         Command::Bootstrap => parts.reach.bootstrap_keyed(
             parts.ctx,

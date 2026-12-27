@@ -8,8 +8,13 @@
 //! write to stdout or stderr or panic on any input. Every check matches the whole value. Letters
 //! and digits are ASCII only, and "any case" means ASCII case.
 
+mod disks;
 mod ttl;
 
+pub use disks::{
+    DISK_IOPS, DISK_MBPS, DISK_MIN_GIB, DISK_NAME_ADVICE, DiskLimit, DiskNameError, DiskSpeed,
+    disk_letter, disk_max_gib, disk_name, disk_speed, is_disk_name_form,
+};
 pub use ttl::ttl;
 
 /// The two codes a value check refuses with (lease-api.md, Exit codes and errors).

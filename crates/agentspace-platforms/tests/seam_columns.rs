@@ -170,67 +170,192 @@ fn the_linux_remote_command_form_gives_the_script_back_unchanged() {
     }
 }
 
-/// D209 X7: each Linux platform's disk step runs the host's own program as root, in one text.
-#[test]
-fn the_linux_disk_row_runs_the_hosts_program_as_root() {
-    const VOLUME: &str = "vol-0a40b1c2d3e4f5a60";
+const VOLUME: &str = "vol-0a40b1c2d3e4f5a60";
+
+/// Every disk step of `name`, and the arguments the host's program gets for each.
+fn disk_steps(name: &str) -> Vec<(DiskStep<'_>, String)> {
+    let place = if name.len() == 1 {
+        format!("--letter {name}")
+    } else {
+        format!("--name {name}")
+    };
     let release = |discard_work| DiskStep::Release {
         volume: VOLUME,
-        letter: 'G',
+        name,
         discard_work,
     };
-    let set_up = DiskStep::SetUp {
-        volume: VOLUME,
-        letter: 'D',
-        gib: 200,
-    };
+    vec![
+        (
+            DiskStep::SetUp {
+                volume: VOLUME,
+                name,
+                gib: 200,
+            },
+            format!("set-up --volume {VOLUME} {place} --gib 200"),
+        ),
+        (release(false), format!("release --volume {VOLUME} {place}")),
+        (
+            release(true),
+            format!("release --volume {VOLUME} {place} --discard-work"),
+        ),
+    ]
+}
+
+/// D209 X7: each Linux platform's disk step runs the host's own program as root, in one text, which for
+/// a letter is what it was before a disk had a name (D219).
+#[test]
+fn the_linux_disk_row_runs_the_hosts_program_as_root() {
+    let check = |name| (DiskStep::Check { name }, format!("check --name {name}"));
     for platform in ["linux/arm64", "linux/amd64"] {
-        for (step, arguments) in [
-            (
-                set_up,
-                "set-up --volume vol-0a40b1c2d3e4f5a60 --letter D --gib 200",
-            ),
-            (
-                release(false),
-                "release --volume vol-0a40b1c2d3e4f5a60 --letter G",
-            ),
-            (
-                release(true),
-                "release --volume vol-0a40b1c2d3e4f5a60 --letter G --discard-work",
-            ),
-        ] {
-            let script = seam(platform).disk_script(step).unwrap();
+        for (step, arguments) in disk_steps("D").into_iter().chain(disk_steps("G")) {
             assert_eq!(
-                script,
+                seam(platform).disk_script(step).unwrap(),
                 format!(
                     "if test -x /usr/local/sbin/agentspace-disk; then exec sudo -n /usr/local/sbin/agentspace-disk {arguments}; fi; echo 'agentspace-disk is not on this host; run agentspace-operator sync first' >&2; exit 1"
                 )
             );
-            // The remote command is the text itself, and nothing in it needs quoting on its way.
+        }
+        // A name whose words say nothing is a disk's all the same: that rule is the command's.
+        for name in ["agentspace-git-repo", "9876-scratch-storage", "data-2"] {
+            for (step, arguments) in disk_steps(name).into_iter().chain([check(name)]) {
+                assert_eq!(
+                    seam(platform).disk_script(step).unwrap(),
+                    format!(
+                        "if test -x /usr/local/sbin/agentspace-disk; then sudo -n /usr/local/sbin/agentspace-disk {arguments}; c=$?; if test $c -eq 2; then echo 'agentspace-disk on this host is older than disks with names; run agentspace-operator sync first' >&2; fi; exit $c; fi; echo 'agentspace-disk is not on this host; run agentspace-operator sync first' >&2; exit 1"
+                    )
+                );
+            }
+        }
+        // The remote command is the text itself, and nothing in it needs quoting on its way.
+        for (step, _) in disk_steps("D").into_iter().chain(disk_steps("db-1")) {
+            let script = seam(platform).disk_script(step).unwrap();
             assert_eq!(seam(platform).remote_command(&script).unwrap(), script);
             assert!(!script.contains(['%', '"', '\\', '\n']));
         }
-        for volume in ["", "vol-", "vol-0A", "vol-0a; x", "vol-0a\n", "i-0a"] {
-            let step = DiskStep::Release {
-                volume,
-                letter: 'D',
-                discard_work: true,
-            };
+    }
+}
+
+#[test]
+fn a_linux_disk_step_with_a_volume_a_letter_or_a_name_outside_its_form_is_refused() {
+    for platform in ["linux/arm64", "linux/amd64"] {
+        let refused = |step| {
             let failure = seam(platform).disk_script(step).unwrap_err();
             assert_eq!(failure.message, agentspace_platforms::BAD_DISK);
+        };
+        for volume in ["", "vol-", "vol-0A", "vol-0a; x", "vol-0a\n", "i-0a"] {
+            for name in ["D", "agentspace-git-repo"] {
+                refused(DiskStep::Release {
+                    volume,
+                    name,
+                    discard_work: true,
+                });
+                refused(DiskStep::SetUp {
+                    volume,
+                    name,
+                    gib: 200,
+                });
+            }
         }
-        for letter in ['C', 'H', 'd', ';'] {
-            let step = DiskStep::SetUp {
-                volume: VOLUME,
-                letter,
-                gib: 200,
-            };
-            let failure = seam(platform).disk_script(step).unwrap_err();
-            assert_eq!(
-                failure.message,
-                "agentspace: A disk's volume ID or letter is not in its form, so nothing was sent to this Linux host."
+        for name in [
+            "", "C", "H", "d", ";", "DE", "data", "Git-Repo", "a-b; x", "a-b\n", "../a-b", "a--b",
+        ] {
+            for (step, _) in disk_steps(name) {
+                refused(step);
+            }
+            refused(DiskStep::Check { name });
+        }
+        // The place of a letter is not asked about.
+        refused(DiskStep::Check { name: "D" });
+    }
+    for (step, _) in disk_steps("D") {
+        assert!(seam("windows/amd64").disk_script(step).is_ok());
+    }
+    for (step, _) in disk_steps("agentspace-git-repo") {
+        assert!(seam("windows/amd64").disk_script(step).is_err());
+    }
+}
+
+/// The Linux disk step's text, run by `/bin/sh` over stand-ins for sudo and the host's program, whose
+/// paths alone are changed in it.
+#[cfg(unix)]
+mod disk_step_run {
+    use std::os::unix::fs::PermissionsExt;
+    use std::path::Path;
+    use std::process::Command;
+
+    use super::*;
+
+    const NOT_THERE: &str =
+        "agentspace-disk is not on this host; run agentspace-operator sync first\n";
+    const OLDER: &str = "agentspace-disk on this host is older than disks with names; run agentspace-operator sync first\n";
+
+    fn program(path: &Path, text: &str) {
+        std::fs::write(path, text).unwrap();
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+
+    /// The step's exit code and stderr, and each start of a stand-in, when the host's program exits
+    /// `exit`, or is not there.
+    fn run(step: DiskStep<'_>, exit: Option<i32>) -> (Option<i32>, String, Vec<String>) {
+        let dir = tempfile::tempdir().unwrap();
+        let at = |name: &str| dir.path().join(name);
+        let (sudo, disk, log) = (at("sudo"), at("agentspace-disk"), at("log"));
+        program(
+            &sudo,
+            &format!(
+                "#!/bin/sh\necho \"sudo $1\" >> {}\nshift\nexec \"$@\"\n",
+                log.display()
+            ),
+        );
+        if let Some(exit) = exit {
+            program(
+                &disk,
+                &format!(
+                    "#!/bin/sh\necho \"disk $*\" >> {}\necho said >&2\nexit {exit}\n",
+                    log.display()
+                ),
             );
         }
+        let script = seam("linux/arm64").disk_script(step).unwrap();
+        let script = script
+            .replace("/usr/local/sbin/agentspace-disk", &disk.to_string_lossy())
+            .replace("sudo -n", &format!("{} -n", sudo.display()));
+        let out = Command::new("/bin/sh")
+            .args(["-c", &script])
+            .env_clear()
+            .output()
+            .unwrap();
+        assert!(out.stdout.is_empty());
+        let started = std::fs::read_to_string(&log).unwrap_or_default();
+        (
+            out.status.code(),
+            String::from_utf8(out.stderr).unwrap(),
+            started.lines().map(str::to_string).collect(),
+        )
     }
-    assert!(seam("windows/amd64").disk_script(release(false)).is_ok());
+
+    #[test]
+    fn a_step_runs_the_program_once_and_exits_with_its_code() {
+        for name in ["agentspace-git-repo", "D"] {
+            let mut steps = disk_steps(name);
+            if name != "D" {
+                let check = DiskStep::Check { name };
+                steps.push((check, format!("check --name {name}")));
+            }
+            for (step, arguments) in steps {
+                for exit in [0, 1, 2] {
+                    let (code, said, started) = run(step, Some(exit));
+                    assert_eq!(code, Some(exit), "{step:?}");
+                    // Only a program older than names is said to be one.
+                    let more = if exit == 2 && name != "D" { OLDER } else { "" };
+                    assert_eq!(said, format!("said\n{more}"), "{step:?} {exit}");
+                    let once = ["sudo -n".to_string(), format!("disk {arguments}")];
+                    assert_eq!(started, once, "{step:?} {exit}");
+                }
+                let (code, said, started) = run(step, None);
+                assert_eq!((code, said.as_str()), (Some(1), NOT_THERE));
+                assert!(started.is_empty());
+            }
+        }
+    }
 }

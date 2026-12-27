@@ -489,6 +489,9 @@ Linux host yet, as of 2026-12-26.**
 - **A project MAY have up to four data disks, `D` to `G`**, each from 32 to 512 GiB. It asks agentspace's
   keeper, and **a project's session MUST NOT run the `disk` command** (D155). Each new disk and its size,
   and each removal, take Terry's word.
+- **From v1.16 a new data disk on Linux is asked for by a useful name, not a letter**, such as
+  `agentspace-git-repo`, or `9876-scratch-storage` for ticket 9876, and is at `/data/<name>` (D219). A disk that
+  has a letter keeps it and its place.
 - **The host MUST be running for an add, a grow or a removal**, so the project holds a `ready` lease when it
   asks.
 - **When to ask for one:** before the first checkout, when the checkouts and their build output need more

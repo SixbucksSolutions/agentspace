@@ -1,14 +1,15 @@
 """Tests for box/system/agentspace-disk, the program that sets up, lets go of and mounts at boot the
 data disks a project adds to a Linux host, for its unit and for install.sh's step that installs them
-(E1.15-T02-S09, #0567; D209 X3 to X15; D206 E2 to E6).
+(E1.15-T02-S09, #0567; D209 X3 to X15; D206 E2 to E6), and for disks with a name (E1.16-T01-S07, #0607;
+D219 N1 to N4).
 
 RFC 2119 keywords; the capitals are load-bearing.
 
 Run on Linux, from the repository's root:
 python3 -I -m unittest discover -v -s box/tests -p test_agentspace_disk.py
 
-Every expectation is written from the story's contract (C1 to C10), never from the program's or the
-script's code. AGENTSPACE_DISK_PROGRAM and AGENTSPACE_INSTALL_SH name a copy to test in place of
+Every expectation is written from the stories' contracts (C1 to C10, and H1 to H8 for a name), never from
+the program's or the script's code. AGENTSPACE_DISK_PROGRAM and AGENTSPACE_INSTALL_SH name a copy to test in place of
 ../system/agentspace-disk and ../system/install.sh, which is how a planted copy is tried, and
 AGENTSPACE_DISK_SYSTEM names a copy of ../system for the text checks of the unit and the seams. Each
 "Plants:" comment names the planted copies its case catches.
@@ -152,12 +153,19 @@ def place(letter):
             "entries": len(os.listdir(path)) if isdir else None}
 
 
+def listed(*parts):
+    try:
+        return sorted(os.listdir(os.path.join(ROOT, *parts)))
+    except OSError:
+        return []
+
+
 def records():
     out = {}
-    for letter in "defg":
+    for name in listed("var", "lib", "agentspace", "disks"):
         try:
-            with open(os.path.join(ROOT, "var", "lib", "agentspace", "disks", letter)) as fh:
-                out[letter] = fh.read()
+            with open(os.path.join(ROOT, "var", "lib", "agentspace", "disks", name)) as fh:
+                out[name] = fh.read()
         except OSError:
             pass
     return out
@@ -182,7 +190,8 @@ try:
 except OSError:
     stdin = "?"
 record = {"tool": NAME, "args": ARGS, "stdin": stdin, "t": time.monotonic(),
-          "places": {x: place(x) for x in "defg"}, "records": records(), "lock": lock_held(),
+          "places": {x: place(x) for x in {*"defg", *listed("data")}},
+          "records": records(), "lock": lock_held(),
           "mounts": [[m["dev"], m["point"], m["opts"]] for m in mounts()]}
 with open(os.path.join(STATE, "calls"), "a") as fh:
     fh.write(json.dumps(record) + "\n")
@@ -436,9 +445,14 @@ class Result:
         return self.err.splitlines()
 
 
+def option(disk):
+    """How the command line says a disk: by its letter, or by its name."""
+    return ["--letter" if len(disk) == 1 else "--name", disk]
+
+
 class Rig:
     """A throwaway host: its /sys, /proc, /dev, /data and state under `root`, and beside it the
-    stand-ins, each disk's content, and the repositories' remotes."""
+    stand-ins, each disk's content, and the repositories' remotes. A `letter` MAY be a disk's name."""
 
     def __init__(self, case):
         self.case = case
@@ -716,14 +730,31 @@ class Rig:
         return self.finish(self.start(*args, wait=wait, env=env), started, timeout)
 
     def set_up(self, volume=VOL_D, letter="D", gib=1, **more):
-        return self.run("set-up", "--volume", volume, "--letter", letter, "--gib", str(gib), **more)
+        return self.run("set-up", "--volume", volume, *option(letter), "--gib", str(gib), **more)
 
     def release(self, volume=VOL_D, letter="D", discard=False, **more):
-        args = ["release", "--volume", volume, "--letter", letter]
+        args = ["release", "--volume", volume, *option(letter)]
         return self.run(*(args + (["--discard-work"] if discard else [])), **more)
+
+    def check(self, name, **more):
+        return self.run("check", "--name", name, **more)
 
     def boot(self, **more):
         return self.run("boot", **more)
+
+    def tree(self, *without):
+        """Everything of the host's folder but the parts named: each path, what it is, and when it was
+        last written, so a file made and removed again shows in its folder's time."""
+        out = {}
+        for folder, folders, files in os.walk(self.root):
+            folders[:] = [x for x in folders if os.path.relpath(os.path.join(folder, x), self.root) not in without]
+            for name in [".", *folders, *files]:
+                path = os.path.join(folder, name)
+                st = os.lstat(path)
+                out[os.path.relpath(path, self.root)] = (
+                    st.st_ino, st.st_mode, st.st_size, st.st_mtime_ns, st.st_ctime_ns,
+                    os.readlink(path) if os.path.islink(path) else None)
+        return out
 
     # ---- What was called ----
 
@@ -2505,6 +2536,528 @@ class Boot(DiskCase):
         self.assertEqual(len(result.outs() + result.errs()), 3)
         for letter in "def":
             self.assert_place_shut(letter)
+
+
+# ---------------------------------------------------------------------------------------------
+# A disk with a name (H1 to H8)
+# ---------------------------------------------------------------------------------------------
+
+REPO = "agentspace-git-repo"
+SCRATCH = "9876-scratch-storage"
+
+# Not a disk's name: each reaches a path, a record or a message if it gets past the command line.
+NOT_NAMES = ("", "a", "d", "D", "repo", "Agentspace-repo", "agentspace-Repo", "agentspace_git-repo",
+             "agentspace--repo", "-agentspace-repo", "agentspace-repo-", "-", "--", "agentspace-repo\n",
+             "\nagentspace-repo", "agentspace-repo\nx", "agentspace repo-x", "..", "../agentspace-repo",
+             "agentspace-repo/..", "agentspace-repo/x", "/agentspace-repo", "agentspace-repo.new",
+             "agentspace-repo\x7f", "agentspace-r\u00e9po", "agentspace-\uff11", "a-" + "b" * 39)
+
+
+class NameCase(DiskCase):
+
+    def assert_usage(self, *args):
+        result = self.rig.run(*args)
+        self.assertEqual((result.code, result.out, len(result.errs())), (2, "", 1),
+                         "%r: %r" % (args, result.err[:500]))
+        self.assertTrue(result.errs()[0].startswith("Usage: "), "%r: %r" % (args, result.err[:300]))
+
+    def assert_let_go(self, result, name=REPO):
+        r = self.rig
+        self.assertEqual((result.code, result.outs(), result.errs()), (0, ["/data/%s is let go of." % name], []),
+                         result.err[:2000])
+        self.assertIsNone(r.mounted(name))
+        self.assertIsNone(r.record(name))
+        self.assertFalse(os.path.lexists(r.place(name)), "The place is still there")
+        self.assert_never_lazy_or_forced()
+
+    def refused(self, run, *parts):
+        """One error that holds `parts`, no program that changes a disk, and the host as it was."""
+        r = self.rig
+        r.forget()
+        os.makedirs(os.path.join(r.root, "run"), exist_ok=True)  # The lock's folder MAY be made.
+        disks = [(r.dev(name), digest(r.dev(name))) for name in r.majors]
+        before = r.tree("run")
+        self.assert_one_error(run(), *parts)
+        self.assertEqual([c["tool"] for c in r.calls() if c["tool"] != "blkid"], [])
+        self.assertEqual(r.tree("run"), before, "The host changed")
+        for dev, was in disks:
+            self.assertEqual(digest(dev), was, "The disk's bytes changed")
+
+
+class NameCommandLine(NameCase):
+
+    def test_a_name_outside_the_form_is_a_usage_error_in_every_form_and_changes_nothing(self):
+        # Plants: H2-NEWLINE, H2-LONG, H2-ONE-WORD, H2-UPPER, H2-SLASH-AND-DOT, H2-DOUBLE-HYPHEN.
+        r = self.rig
+        r.set_up_state(letter=REPO)
+        before = r.tree()
+        for name in NOT_NAMES:
+            for args in (["set-up", "--volume", VOL_D, "--name", name, "--gib", "1"],
+                         ["release", "--volume", VOL_D, "--name", name, "--discard-work"],
+                         ["check", "--name", name]):
+                self.assert_usage(*args)
+        self.assertEqual(r.calls(), [], "A usage error started a program")
+        self.assertEqual(r.tree(), before)
+
+    def test_a_form_takes_one_letter_or_one_name_and_check_a_name_alone(self):
+        # Plants: H1-BOTH, H1-CHECK-TAKES-LETTER.
+        r = self.rig
+        r.disk()
+        before = r.tree()
+        gib = ["--gib", "1"]
+        for form, more in ((["set-up", "--volume", VOL_D], gib), (["release", "--volume", VOL_D], [])):
+            for disk in (["--letter", "D", "--name", REPO], ["--name", REPO, "--letter", "D"],
+                         ["--name", REPO, "--name", REPO], ["--name", REPO, "--name", SCRATCH], [], ["--name"],
+                         ["--letter", REPO], ["--name", "D"], ["--name=" + REPO]):
+                self.assert_usage(*form, *disk, *more)
+                self.assert_usage(*form, *more, *disk)
+        for args in ([], ["--letter", "D"], ["--letter", "D", "--name", REPO], ["--name", REPO, "--name", REPO],
+                     ["--name", REPO, "--volume", VOL_D], ["--name", REPO, "--gib", "1"], ["--name", REPO, "x"]):
+            self.assert_usage("check", *args)
+        for args in (["boot", "--name", REPO], ["boot", REPO], [REPO], ["--name", REPO]):
+            self.assert_usage(*args)
+        self.assertEqual(r.calls(), [])
+        self.assertEqual(r.tree(), before)
+
+    def test_the_shortest_and_the_longest_name_and_one_that_says_nothing_are_taken(self):
+        # Whether a name says something is the operator's rule and not this program's (H2).
+        for name in ("a-b", "a-" + "b" * 38, "1-2", "data-disk"):
+            with self.subTest(name=name):
+                self.rig = r = Rig(self)
+                dev = r.disk()
+                self.assertEqual(r.check(name).code, 0)
+                self.assert_done(r.set_up(letter=name), name)
+                self.assertEqual(r.mounted(name), (dev, "rw"))
+
+
+class NameSetUp(NameCase):
+
+    def test_a_new_disk_is_set_up_at_its_name_in_the_letters_order(self):
+        r = self.rig
+        dev = r.disk()
+        self.assert_done(r.set_up(letter=REPO), REPO)
+        self.assertEqual([c["tool"] for c in r.calls() if c["tool"] in ("chattr", "mkfs.ext4", "e2fsck", "mount")],
+                         ["chattr", "mkfs.ext4", "e2fsck", "mount"])
+        self.assertEqual(r.mkfs_calls()[0]["places"][REPO],
+                         {"exists": True, "dir": True, "immutable": True, "entries": 0})
+        self.assertEqual(r.mkfs_calls()[0]["args"], [*MKFS_OPTIONS, dev])
+        self.assertEqual(r.mounts_made()[0]["records"], {REPO: VOL_D + "\n"})
+        self.assertEqual(r.mounted(REPO), (dev, "rw"))
+        self.assertEqual(os.listdir(os.path.join(r.root, "data")), [REPO], "Another place was made")
+        self.assertEqual(os.listdir(os.path.dirname(r.record_path())), [REPO])
+        self.assertEqual(r.record(REPO), VOL_D + "\n")
+        self.assertEqual(stat.S_IMODE(os.stat(r.record_path(REPO)).st_mode), 0o644)
+        self.assertTrue(all(c["lock"] for c in r.calls() if c["tool"] != "blkid"))
+
+    def test_a_run_cut_off_at_any_step_is_finished_by_the_same_command(self):
+        for tool, when, formats in (("chattr", "after", 0), ("mkfs.ext4", "before", 1), ("mkfs.ext4", "after", 1),
+                                    ("e2fsck", "after", 1), ("mount", "before", 1), ("mount", "after", 1),
+                                    ("resize2fs", "before", 1), ("resize2fs", "after", 1)):
+            with self.subTest(tool=tool, when=when):
+                self.rig = r = Rig(self)
+                dev = r.disk()
+                r.rule(tool, kill=when, times=1)
+                first = r.set_up(letter=REPO)
+                self.assertEqual(first.code, -signal.SIGKILL, first.err[:600])
+                self.assertEqual(len(r.mkfs_calls()), formats)
+                if r.mounted(REPO) is None:
+                    self.assert_place_shut(REPO)
+                self.assertEqual(r.check(REPO).code, 0, "The operator's repeat would be refused")
+                self.assert_done(r.set_up(letter=REPO), REPO)
+                self.assertEqual(len(r.mkfs_calls()), 2 if (tool, when) == ("mkfs.ext4", "before") else 1)
+                self.assertEqual((r.mounted(REPO), len(r.mounts())), ((dev, "rw"), 2))
+                self.assertEqual(os.listdir(os.path.dirname(r.record_path())), [REPO])
+
+    def test_a_record_cut_off_before_its_rename_is_written_by_the_same_command(self):
+        for left in ("", "vol-0d0", VOL_D + "\n"):
+            with self.subTest(left=left):
+                self.rig = r = Rig(self)
+                dev = r.disk(holds="ext4")
+                r.make_place(REPO)
+                r.write(r.record_path(REPO + ".new"), left)
+                self.assertEqual((r.boot().code, r.mounted(REPO)), (0, None), "A cut-off record was mounted")
+                self.assert_done(r.set_up(letter=REPO), REPO)
+                self.assertEqual(r.mounted(REPO), (dev, "rw"))
+                self.assertEqual(os.listdir(os.path.dirname(r.record_path())), [REPO])
+
+    def test_a_disk_with_a_name_is_grown_and_made_writable_where_it_is(self):
+        r = self.rig
+        r.set_up_state(letter=REPO)
+        r.populate(lambda f: r.write(os.path.join(f, "kept.txt"), "Kept\n"), letter=REPO)
+        r.run_tool("mount", "-o", "remount,ro", r.place(REPO))
+        r.grow(2 * SIZE)
+        r.forget()
+        self.assert_done(r.set_up(letter=REPO, gib=2), REPO)
+        self.assertEqual(r.mounted(REPO), (r.dev(), "rw"))
+        self.assertEqual((len(r.calls("resize2fs")), r.mkfs_calls(), r.calls("umount")), (1, [], []))
+        self.assertEqual(read_text(os.path.join(r.place(REPO), "kept.txt")), "Kept\n")
+
+    def test_two_names_and_a_letter_are_set_up_side_by_side(self):
+        r = self.rig
+        disks = ((VOL_D, "nvme1n1", "D"), (VOL_E, "nvme2n1", REPO), (VOL_F, "nvme3n1", SCRATCH))
+        for volume, dev, disk in disks:
+            r.disk(volume, name=dev)
+            self.assert_done(r.set_up(volume, disk), disk.lower())
+        for volume, dev, disk in disks:
+            self.assertEqual(r.mounted(disk.lower()), (r.dev(dev), "rw"))
+            self.assertEqual(r.record(disk.lower()), volume + "\n")
+
+    def test_a_volume_recorded_at_one_place_is_refused_at_any_other(self):
+        # Plants: H6-LETTERS-ALONE, H6-NAMES-ALONE, H8-LETTER-REFUSED.
+        for at, asked in (("d", REPO), (REPO, "D"), (REPO, SCRATCH), (SCRATCH, REPO)):
+            for mount in (False, True):
+                with self.subTest(at=at, asked=asked, mount=mount):
+                    self.rig = r = Rig(self)
+                    r.set_up_state(letter=at, mount=mount)
+                    self.refused(lambda: r.set_up(letter=asked), VOL_D, "/data/" + at, "/data/" + asked.lower(),
+                                 "nothing was changed")
+                    self.assertFalse(os.path.lexists(r.place(asked.lower())), "The other place was made")
+                    # At its own place it is set up as before.
+                    self.assert_done(r.set_up(letter=at.upper() if at == "d" else at), at)
+
+    def test_a_volume_is_found_among_more_records_than_a_host_has_disks(self):
+        r = self.rig
+        for i in range(6):
+            r.set_record("vol-0%d" % i, "gone-disk-%d" % i)
+        r.set_up_state(letter="z-last", mount=False)
+        self.refused(lambda: r.set_up(letter=REPO), VOL_D, "/data/z-last")
+
+    def test_a_second_volume_is_refused_at_a_name_that_has_one(self):
+        for mount in (False, True):
+            with self.subTest(mount=mount):
+                self.rig = r = Rig(self)
+                r.set_up_state(VOL_E, name="nvme2n1", letter=REPO, mount=mount)
+                r.disk(VOL_D)
+                self.refused(lambda: r.set_up(letter=REPO), "/data/" + REPO, "nothing was changed")
+                self.assertEqual(r.record(REPO), VOL_E + "\n")
+
+    def test_a_records_folder_or_a_record_that_cannot_be_read_refuses_a_set_up(self):
+        r = self.rig
+        r.disk()
+        r.set_record(VOL_E, SCRATCH)
+        records = os.path.dirname(r.record_path())
+        os.chmod(records, 0)
+        try:
+            self.refused(lambda: r.set_up(letter=REPO), "/var/lib/agentspace/disks")
+        finally:
+            os.chmod(records, 0o755)
+        os.remove(r.record_path(SCRATCH))
+        os.mkdir(r.record_path(SCRATCH))
+        self.refused(lambda: r.set_up(letter=REPO), "/var/lib/agentspace/disks/" + SCRATCH)
+
+    def test_a_named_place_that_holds_files_or_is_a_link_is_refused(self):
+        r = self.rig
+        r.disk()
+        r.write(os.path.join(r.place(REPO), "left.txt"), "Work of the boot disk\n")
+        self.refused(lambda: r.set_up(letter=REPO), "/data/%s holds files" % REPO)
+        shutil.rmtree(r.place(REPO))
+        os.symlink(os.path.join(r.top, "outside"), r.place(REPO))
+        self.refused(lambda: r.set_up(letter=REPO), "/data/%s is not a folder of its own" % REPO)
+
+
+class NameRelease(NameCase):
+
+    def work(self, name=REPO):
+        def fill(f):
+            self.rig.repo(os.path.join(f, "proj"))
+            self.rig.write(os.path.join(f, "proj", "new.txt"), "New\n")
+        self.rig.populate(fill, letter=name)
+
+    def test_work_refuses_a_removal_in_the_names_words_and_none_lets_go(self):
+        # Plants: H7-COLON-FOR-ALL.
+        for mount in (True, False):
+            with self.subTest(mount=mount):
+                self.rig = r = Rig(self)
+                r.set_up_state(letter=REPO, mount=mount)
+                r.set_record(VOL_GONE, "d")
+                r.set_record(VOL_GONE, SCRATCH)
+                self.work()
+                result = r.release(letter=REPO)
+                self.assertEqual((result.code, result.out), (1, ""))
+                self.assertEqual(result.errs(), [
+                    "Disk %s holds work that is only there, so it was not removed:" % REPO,
+                    "  /data/%s/proj: %s" % (REPO, UNTRACKED), LAST_LINE])
+                self.assertEqual(r.record(REPO), VOL_D + "\n")
+                self.assertEqual(r.mounted(REPO), (r.dev(), "rw") if mount else None)
+                r.populate(lambda f: os.remove(os.path.join(f, "proj", "new.txt")), letter=REPO)
+                self.assert_let_go(r.release(letter=REPO))
+                self.assertEqual((r.record("d"), r.record(SCRATCH)), (VOL_GONE + "\n",) * 2)
+
+    def test_the_refusals_call_a_letter_as_before_and_a_name_by_itself(self):
+        # Plants: H7-COLON-FOR-ALL, H7-COLON-FOR-NONE.
+        for disk, said in (("D", "Disk D:"), (REPO, "Disk " + REPO)):
+            with self.subTest(disk=disk):
+                self.rig = r = Rig(self)
+                r.set_up_state(letter=disk.lower())
+                r.rule("umount", code=32, stderr="umount: target is busy.\n")
+                self.assert_one_error(r.release(letter=disk), said + " is in use, so it was not let go of (")
+                r.no_rules()
+                r.rule("mount", match=["remount", "ro"], superblock="rw")
+                self.assert_one_error(r.release(letter=disk), said + " is still writable, ")
+                r.no_rules()
+                r.rule("umount", code=32, stderr="umount: target is busy.\n")
+                r.rule("mount", match=["remount", "rw"], code=32, stderr="mount: the stand-in fails.\n")
+                result = r.release(letter=disk)
+                self.assertEqual((result.code, len(result.errs())), (1, 2), result.err[:600])
+                self.assertTrue(result.errs()[1].startswith(said + " is left read-only, "), result.err[:600])
+                self.assertIn("agentspace-operator disk -Add %s with the size and speed it has" % disk, result.errs()[1])
+                r.no_rules()
+                self.assert_done(r.set_up(letter=disk), disk.lower())
+                self.assertEqual(r.mounted(disk.lower()), (r.dev(), "rw"))
+
+    def test_a_removal_cut_off_at_any_step_is_finished_by_the_same_command(self):
+        for tool, when, match in (("mount", "after", ["remount", "ro"]), ("umount", "before", []),
+                                  ("umount", "after", []), ("chattr", "before", ["-i"]),
+                                  ("chattr", "after", ["-i"])):
+            with self.subTest(tool=tool, when=when):
+                self.rig = r = Rig(self)
+                r.set_up_state(letter=REPO)
+                r.set_up_state(VOL_E, name="nvme2n1", letter="d")
+                r.rule(tool, kill=when, times=1, match=match)
+                first = r.release(letter=REPO)
+                self.assertEqual(first.code, -signal.SIGKILL, first.err[:600])
+                self.assert_let_go(r.release(letter=REPO))
+                self.assertEqual((r.record("d"), r.mounted("d")), (VOL_E + "\n", (r.dev("nvme2n1"), "rw")))
+
+    def test_discard_work_lets_go_of_a_name_whose_volume_is_gone(self):
+        r = self.rig
+        r.set_record(VOL_GONE, REPO)
+        r.make_place(REPO)
+        self.assert_let_go(r.release(VOL_GONE, REPO, discard=True))
+
+    def test_a_disk_mounted_at_one_place_is_not_let_go_of_at_another(self):
+        for at, asked in (("d", REPO), (REPO, "D"), (REPO, SCRATCH)):
+            for discard in (False, True):
+                with self.subTest(at=at, asked=asked, discard=discard):
+                    self.rig = r = Rig(self)
+                    r.set_up_state(letter=at)
+                    self.refused(lambda: r.release(letter=asked, discard=discard), "is mounted at /data/" + at)
+
+    def test_an_unmounted_disk_asked_for_at_another_place_is_still_looked_at_for_work(self):
+        for at, asked in (("d", REPO), (REPO, "D")):
+            with self.subTest(at=at, asked=asked):
+                self.rig = r = Rig(self)
+                r.set_up_state(letter=at, mount=False)
+                r.populate(lambda f: r.write(os.path.join(r.repo(os.path.join(f, "proj")), "new.txt"), "New\n"),
+                           letter=at)
+                result = r.release(letter=asked)
+                self.assertEqual((result.code, result.out), (1, ""))
+                self.assertIn("  /data/%s/proj: %s" % (asked.lower(), UNTRACKED), result.errs())
+                self.assertEqual((r.record(at), r.mounted(asked.lower())), (VOL_D + "\n", None))
+
+    def test_a_place_that_holds_files_is_never_removed_with_its_record(self):
+        r = self.rig
+        r.set_record(VOL_GONE, REPO)
+        r.write(os.path.join(r.place(REPO), "left.txt"), "Work of the boot disk\n")
+        self.assertEqual(r.release(VOL_GONE, REPO, discard=True).code, 0)
+        self.assertEqual(os.listdir(r.place(REPO)), ["left.txt"])
+
+
+class NameCheck(NameCase):
+
+    def answers(self, *parts):
+        """What check says, and that it wrote nothing, not even a lock file, and started nothing."""
+        r = self.rig
+        r.forget()
+        before = r.tree()
+        result = r.check(REPO)
+        self.assertEqual(r.tree(), before, "check changed the host")
+        self.assertEqual(r.calls(), [], "check started a program")
+        if parts:
+            self.assert_one_error(result, *parts)
+        else:
+            self.assertEqual((result.code, result.out, result.err), (0, "", ""))
+
+    def test_it_says_nothing_where_a_disk_can_be_mounted_and_writes_nothing(self):
+        # Plants: H4-LOCKS, H4-MAKES, H4-SAYS.
+        r = self.rig
+        self.answers()  # No /data, no records and no /run/agentspace.
+        self.assertFalse(os.path.lexists(os.path.join(r.root, "run")))
+        os.mkdir(os.path.join(r.root, "data"))
+        self.answers()
+        r.make_place(REPO)
+        self.answers()
+        r.write(os.path.join(r.place("d"), "other.txt"), "Another place's\n")
+        self.answers()
+
+    def test_a_place_with_a_file_system_mounted_is_set_ups_to_judge(self):
+        # Plants: H4-MOUNTED-REFUSED.
+        r = self.rig
+        r.set_up_state(letter=REPO)
+        r.populate(lambda f: r.write(os.path.join(f, "work.txt"), "Kept\n"), letter=REPO)
+        self.answers()
+
+    def test_it_refuses_a_place_that_no_disk_could_be_mounted_at(self):
+        # Plants: H4-FILES-PASS, H4-DATA-NOT-LOOKED-AT.
+        r = self.rig
+        data, outside = os.path.join(r.root, "data"), os.path.join(r.top, "outside")
+        r.write(os.path.join(r.place(REPO), "left.txt"), "Work of the boot disk\n")
+        self.answers("/data/%s holds files of the boot disk" % REPO)
+        shutil.rmtree(r.place(REPO))
+        r.write(r.place(REPO), "Not a folder\n")
+        self.answers("/data/%s is not a folder of its own" % REPO)
+        os.remove(r.place(REPO))
+        for target in (outside, os.path.join(outside, "nothing")):
+            os.symlink(target, r.place(REPO))
+            self.answers("/data/%s is not a folder of its own" % REPO)
+            os.remove(r.place(REPO))
+        os.rmdir(data)
+        r.write(data, "Not a folder\n")
+        self.answers("/data is not a folder of its own")
+        os.remove(data)
+        os.symlink(outside, data)
+        self.answers("/data is not a folder of its own")
+        os.remove(data)
+        os.makedirs(r.place(REPO))
+        os.chmod(r.place(REPO), 0)
+        self.answers("/data/" + REPO)
+        os.chmod(r.place(REPO), 0o755)
+
+    def test_it_refuses_when_it_cannot_read_what_is_mounted(self):
+        os.remove(self.rig.mountinfo)
+        self.answers("/proc/self/mountinfo")
+
+    def test_it_answers_while_another_run_holds_the_lock(self):
+        # Plants: H4-LOCKS.
+        r = self.rig
+        os.makedirs(os.path.join(r.root, "run", "agentspace"))
+        fd = os.open(os.path.join(r.root, "run", "agentspace", "disks.lock"), os.O_RDWR | os.O_CREAT, 0o600)
+        self.addCleanup(os.close, fd)
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        self.answers()
+
+
+class NameBoot(NameCase):
+
+    def ready(self, result):
+        """The places of the lines that say a disk is ready, in order."""
+        return [re.fullmatch(r"/data/(\S+): \d+\.\d GiB, \d+\.\d GiB free", x)[1] for x in result.outs()]
+
+    def test_letters_are_mounted_first_and_then_names_in_order(self):
+        # Plants: H5-NAMES-FIRST, H5-LETTERS-ALONE.
+        r = self.rig
+        for volume, disk, dev in ((VOL_D, "g", "nvme1n1"), (VOL_E, REPO, "nvme2n1"), (VOL_F, SCRATCH, "nvme3n1"),
+                                  (VOL_GONE, "d", "nvme4n1")):
+            r.set_up_state(volume, name=dev, letter=disk, mount=False)
+        r.forget()
+        result = r.boot()
+        self.assertEqual((result.code, result.err), (0, ""))
+        self.assertEqual(self.ready(result), ["d", "g", SCRATCH, REPO])
+        self.assertEqual([c["args"][-2:] for c in r.calls("mount")],
+                         [[r.dev(dev), r.place(disk)] for dev, disk in (("nvme4n1", "d"), ("nvme1n1", "g"),
+                                                                        ("nvme3n1", SCRATCH), ("nvme2n1", REPO))])
+        self.assertEqual((r.mkfs_calls(), r.calls("resize2fs")), ([], []))
+        # Again, with all of them mounted, it changes nothing.
+        r.forget()
+        self.assertEqual(self.ready(r.boot()), ["d", "g", SCRATCH, REPO])
+        self.assertEqual(r.calls(), [])
+
+    def test_a_missing_and_a_broken_disk_keep_no_other_from_being_mounted(self):
+        # Plants: H5-UNREAD-RECORD-ENDS-IT.
+        r = self.rig
+        for disk in ("d", "aa-missing"):
+            r.set_record(VOL_GONE, disk)
+            r.make_place(disk)
+        r.set_up_state(VOL_E, name="nvme2n1", letter="bb-broken", mount=False)
+        r.set_up_state(VOL_F, name="nvme3n1", letter=REPO, mount=False)
+        r.set_record("not a volume", "cc-no-volume")
+        os.mkdir(r.record_path("dd-a-folder"))
+        r.rule("e2fsck", match=["nvme2n1"], code=4, stdout="The stand-in found errors\n")
+        result = r.boot()
+        self.assertEqual((result.code, self.ready(result), len(result.errs())), (1, [REPO], 5), result.err[:2000])
+        for word in ("/data/d", "/data/aa-missing", VOL_E, "disks/cc-no-volume", "disks/dd-a-folder"):
+            self.assertEqual(len([x for x in result.errs() if re.search(re.escape(word) + r"(?![\w-])", x)]), 1,
+                             "%s: %r" % (word, result.err[:2000]))
+        self.assertEqual(r.mounted(REPO), (r.dev("nvme3n1"), "rw"))
+        for disk in ("d", "aa-missing", "bb-broken"):
+            self.assert_place_shut(disk)
+
+    def test_a_file_that_is_no_disks_record_is_one_line_and_is_not_mounted(self):
+        # Plants: H5-ANY-FILE, H5-STRAY-SILENT, H5-STRAY-IS-NO-FAILURE.
+        r = self.rig
+        r.set_up_state(VOL_E, name="nvme2n1", letter=REPO, mount=False)
+        r.disk(VOL_D, holds="ext4")
+        strays = ["D", "c", "de", "repo", "Agentspace-repo", "a-" + "b" * 39, "bad-name\n", ".hidden-name",
+                  REPO + ".new.new", "repo.new", ".new"]
+        for name in strays:
+            r.set_record(VOL_D, name)
+        places = sorted(os.listdir(os.path.join(r.root, "data")))
+        result = r.boot()
+        self.assertEqual((result.code, self.ready(result)), (1, [REPO]), result.err[:3000])
+        self.assertEqual(sorted(x.split(" ")[0] for x in result.errs()),
+                         sorted("/var/lib/agentspace/disks/" + x.replace("\n", "?") for x in strays))
+        self.assertEqual(sorted(os.listdir(os.path.join(r.root, "data"))), places, "A place was made")
+        self.assertEqual(len(r.mounts_made()), 1)
+        # None of them is a record for a set-up either.
+        self.assert_done(r.set_up(VOL_D, SCRATCH), SCRATCH)
+
+    def test_what_a_cut_off_write_left_is_passed_over_with_no_line_and_no_failure(self):
+        # Plants: H5-NEW-IS-STRAY.
+        r = self.rig
+        r.set_up_state(letter=REPO, mount=False)
+        for name in ("d.new", REPO + ".new", SCRATCH + ".new"):
+            r.set_record(VOL_E, name)
+        result = r.boot()
+        self.assertEqual((result.code, self.ready(result), result.err), (0, [REPO], ""))
+        self.assertEqual(os.listdir(os.path.join(r.root, "data")), [REPO])
+
+    def test_a_records_folder_that_cannot_be_listed_is_a_failure_with_its_reason(self):
+        # Plants: H5-UNREAD-IS-NO-DISKS.
+        r = self.rig
+        r.set_record(VOL_D, REPO)
+        records = os.path.dirname(r.record_path())
+        os.chmod(records, 0)
+        try:
+            self.assert_one_error(r.boot(), "Permission denied", "/var/lib/agentspace/disks")
+        finally:
+            os.chmod(records, 0o755)
+        shutil.rmtree(records)
+        r.write(records, "Not a folder\n")
+        self.assert_one_error(r.boot(), "Not a directory", "/var/lib/agentspace/disks")
+
+    def test_one_volume_in_two_records_is_mounted_once(self):
+        r = self.rig
+        r.set_up_state(letter="d", mount=False)
+        r.set_record(VOL_D, REPO)
+        result = r.boot()
+        self.assertEqual((result.code, self.ready(result), len(result.errs())), (1, ["d"], 1), result.err[:600])
+        self.assertEqual(len(r.mounts()), 2)
+
+    def test_a_new_disk_is_not_formatted_and_the_line_names_it_for_the_operator(self):
+        r = self.rig
+        dev = r.disk()
+        r.make_place(REPO)
+        r.set_record(VOL_D, REPO)
+        before = digest(dev)
+        self.assert_one_error(r.boot(), "agentspace-operator disk -Add %s with the size and speed it has" % REPO)
+        self.assertEqual((digest(dev), r.mkfs_calls(), r.calls("mount")), (before, [], []))
+        self.assert_place_shut(REPO)
+
+    def test_six_missing_disks_have_one_wait_and_the_lock_is_free_in_it(self):
+        # Plants: H5-A-WAIT-EACH.
+        r = self.rig
+        names = ["d"] + ["gone-disk-%d" % i for i in range(5)]
+        for i, name in enumerate(names):
+            r.set_record("vol-0%d" % i, name)
+        r.set_up_state(VOL_E, name="nvme2n1", letter=REPO, mount=False)
+        started = time.monotonic()
+        p = r.start("boot", wait="8")
+        while not r.mounted(REPO) and time.monotonic() - started < 6:
+            time.sleep(0.1)
+        self.assertTrue(r.mounted(REPO), "The disk that is there waited for the others")
+        time.sleep(1)
+        fd = os.open(os.path.join(r.root, "run", "agentspace", "disks.lock"), os.O_RDWR)
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        finally:
+            os.close(fd)
+        self.assertIsNone(p.poll())
+        result = r.finish(p, started)
+        self.assertEqual((result.code, self.ready(result), len(result.errs())), (1, [REPO], 6), result.err[:2000])
+        self.assertGreaterEqual(result.seconds, 7, "It did not wait")
+        self.assertLess(result.seconds, 14, "Each disk had a wait of its own")
+        for name in names:
+            self.assert_place_shut(name)
 
 
 # ---------------------------------------------------------------------------------------------

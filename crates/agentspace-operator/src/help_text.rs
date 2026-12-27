@@ -7,7 +7,7 @@
 
 use std::sync::LazyLock;
 
-pub(crate) const TOP: &str = r##"Usage: agentspace-operator <command> [-Host <project> | -All] [-Platform <os/arch>] [-GiB <n>] [-Alias <alias>] [-InstanceType <type>] [-Confirm <host name>] [-Unleased] [-Project <project>] [-Remove] [-Set <region>] [-Region <region>] [-Add <letter>] [-Grow <letter>] [-DiscardWork] [-Join] [-Check] [-Quiet] [--help]
+pub(crate) const TOP: &str = r##"Usage: agentspace-operator <command> [-Host <project> | -All] [-Platform <os/arch>] [-GiB <n>] [-Alias <alias>] [-InstanceType <type>] [-Confirm <host name>] [-Unleased] [-Project <project>] [-Remove] [-Set <region>] [-Region <region>] [-Add <disk>] [-Grow <disk>] [-Iops <n>] [-Mbps <n>] [-DiscardWork] [-Join] [-Check] [-Quiet] [--help]
 
 Manages agentspace's hosts from the laptop: each host's stack, its power, its
 system files and toolchain, the SSH CA they trust, the localswim Bot token
@@ -59,14 +59,14 @@ Parameters:
                    take none
   -All             For status, down and sync: every host, one at a time
   -GiB <n>         For grow: the GiB to add (default 2); for disk -Add: the
-                   new disk's size; for disk -Grow: the GiB to add
+                   disk's size; for disk -Grow: the GiB to add
   -Alias <alias>   For up: the SSH host alias the token push uses
                    (default: the host's own)
   -InstanceType <type>
                    For deploy: the instance type to give the host
   -Confirm <host name>
                    For retire: the host's name, typed out; for disk
-                   -Remove: <host name>:<letter>; for aws-roles:
+                   -Remove: <host name>:<disk>; for aws-roles:
                    agentspace-stacks
   -Unleased        For down: stop the host only if no live lease of the
                    project on its platform exists and no run is making it
@@ -76,11 +76,14 @@ Parameters:
   -Remove          For github-token: remove the project's token; for
                    tailscale-client: remove the client; for aws-roles:
                    remove the profiles, then the roles
-  -Remove <letter> For disk: the disk to remove, with everything on it
+  -Remove <disk>   For disk: the disk to remove, with everything on it
   -Set <region>    For region: the region new hosts are made in
   -Region <region> For network: the region to make the network in
-  -Add <letter>    For disk: the disk to make, D, E, F or G
-  -Grow <letter>   For disk: the disk to grow
+  -Add <disk>      For disk: the disk to make or raise, by its name on Linux
+                   and its letter, D, E, F or G, on Windows
+  -Grow <disk>     For disk: the disk to grow
+  -Iops <n>        For disk -Add: the disk's IOPS
+  -Mbps <n>        For disk -Add: the disk's MiB/s
   -DiscardWork     For disk -Remove on a Linux host: look for no unsaved work
   -Join            For desktop: let the host join Tailscale first
   -Check           For aws-roles: change nothing, and say what differs
@@ -364,40 +367,54 @@ more than six. No VPC or subnet ID is ever printed.
 Exit codes: 0 success; 1 failure.
 "##;
 
-pub(crate) const DISK: &str = r##"Usage: agentspace-operator disk -Host <project> -Platform <os/arch> [-Add <letter> -GiB <n> | -Grow <letter> -GiB <n> | -Remove <letter> -Confirm <host name>:<letter> [-DiscardWork]] [-Quiet]
+pub(crate) const DISK: &str = r##"Usage: agentspace-operator disk -Host <project> -Platform <os/arch> [-Add <disk> -GiB <n> [-Iops <n>] [-Mbps <n>] | -Grow <disk> -GiB <n> | -Remove <disk> -Confirm <host name>:<disk> [-DiscardWork]] [-Quiet]
 
-Lists, adds, grows or removes the disks a project adds to its host. Each is
-an EBS volume of its own, encrypted, gp3 at 16,000 IOPS and 1,000 MiB/s, and
-stays when the host stops. A letter is D, E, F or G, and stays the disk's
-own. On Windows it is the drive's letter; on Linux the disk is at
-/data/<letter>, in lower case. With none of -Add, -Grow and -Remove it lists
-the host's disks.
+Lists, adds, grows or removes the disks a project adds to its host, up to
+four. Each is an EBS volume of its own, encrypted, gp3, and stays when the
+host stops. With none of -Add, -Grow and -Remove it lists the host's disks.
+
+<disk> is a disk's name on Linux, where the disk is at /data/<name>, and its
+letter on Windows, D, E, F or G, which is the drive's. A name is 3 to 40
+lower-case letters, digits and single hyphens, of two words or more, and says
+what is on the disk, such as agentspace-git-repo, or which ticket it is for,
+such as 9876-scratch-storage. A Linux disk that was made with a letter keeps
+it, at /data/<letter> in lower case, and no new one gets a letter.
 
   -Host <project>   The project whose host it is; required.
   -Platform <os/arch>
                     The host's platform, linux/arm64, linux/amd64 or
                     windows/amd64; required.
-  -Add <letter>     Make a disk of -GiB GiB, 32 to 512 on Linux and 32 to
-                    16384 on Windows, and give it its place on the host. Run
-                    it again to finish an add that stopped part way.
-  -Grow <letter>    Add -GiB GiB to the disk, and to its file system. AWS
-                    allows four changes per disk in 24 hours.
-  -Remove <letter>  Delete the disk and everything on it, for good. A Linux
+  -Add <disk>       Make a disk of -GiB GiB and give it its place on the
+                    host. One that is there already is raised to the size
+                    and speed asked, and is never shrunk, slowed or
+                    formatted anew. Run it again to finish an add that
+                    stopped part way.
+  -Grow <disk>      Add -GiB GiB to the disk, and to its file system.
+  -Remove <disk>    Delete the disk and everything on it, for good. A Linux
                     host first looks for work in git that is only there, and
                     refuses when it finds any.
   -DiscardWork      With -Remove on Linux: look for no work.
-  -GiB <n>          For -Add, the disk's size; for -Grow, the GiB to add.
-  -Confirm <host name>:<letter>
-                    For -Remove: the disk's name, typed out, such as
-                    <project>:D for a linux/arm64 host and
-                    <project>.windows-amd64:D for a windows/amd64 one.
+  -GiB <n>          For -Add, the disk's size, 32 to 512 on Linux and 32 to
+                    16384 on Windows; for -Grow, the GiB to add.
+  -Iops <n>         For -Add: the disk's IOPS, 3000 to 80000 and at most 500
+                    for each GiB; 16000 without it.
+  -Mbps <n>         For -Add: the disk's MiB/s, 125 to 2000 and at most 1 for
+                    each 4 IOPS; without it 1000, or as many as the IOPS
+                    allow when that is fewer.
+  -Confirm <host name>:<disk>
+                    For -Remove: the host's name and the disk, typed out,
+                    such as <project>:agentspace-git-repo for a linux/arm64
+                    host and <project>.windows-amd64:D for a windows/amd64
+                    one.
   -Quiet            Print no progress; the list and failures still print.
 
 -Add and -Grow need the host running: take a lease first. So does -Remove on
 Linux without -DiscardWork. The list and every other -Remove do not. All but
 the list refuse a host that a provisioning run, a deploy or another disk
-command is working on. A disk that holds anything is never formatted. retire
-refuses a host that still has a disk.
+command is working on. AWS allows four changes of a disk in 24 hours, each
+only once the one before is completed, and can take hours to bring a disk to
+a new speed. A disk that holds anything is never formatted. retire refuses a
+host that still has a disk.
 
 Exit codes: 0 success, or no disk to remove; 1 failure.
 "##;

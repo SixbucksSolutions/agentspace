@@ -19,6 +19,7 @@
 //!   The functions that take a project mean that project's `linux/arm64` host.
 //! - [`LoggedStart`], the start gate of every program of agentspace's, which leaves a line in
 //!   `start.log` for each start its inner gate allows (D171 G3).
+//! - [`disks`]: a host's extra disks, for the operator's `disk` and a lease's setup (D217, D219).
 //! - `sync_target_using` and `deploy_target_sized_using`, the same over `Seams`, and
 //!   `Seams::real_except_go`, which
 //!   gives them the operator's own clock, CA check and push with a `go` finder and a localswim
@@ -71,6 +72,7 @@ mod capacity;
 mod console;
 mod deploy;
 mod deploy_events;
+pub mod disks;
 mod embedded;
 mod files;
 mod fingerprint;

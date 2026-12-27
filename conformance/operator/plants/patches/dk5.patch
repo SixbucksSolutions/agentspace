@@ -1,13 +1,13 @@
-diff --git a/crates/agentspace-operator/src/disk.rs b/crates/agentspace-operator/src/disk.rs
-index 42d44b2..7c196aa 100644
---- a/crates/agentspace-operator/src/disk.rs
-+++ b/crates/agentspace-operator/src/disk.rs
-@@ -398,7 +398,7 @@ fn add(parts: &Parts, host: &HostRef, letter: char, gib: i64) -> Result<(), Fail
-         )
-     })?;
+diff --git a/crates/agentspace-sync/src/disks.rs b/crates/agentspace-sync/src/disks.rs
+index 54f652d..29b8fee 100644
+--- a/crates/agentspace-sync/src/disks.rs
++++ b/crates/agentspace-sync/src/disks.rs
+@@ -611,7 +611,7 @@ impl HostDisks<'_> {
+         })?;
+         let disks = self.read()?;
+         let count = disks.len();
+-        let found = self.one_of(disks, name)?;
++        let found = self.one_of(disks, name)?.filter(|_| false);
  
--    let found = find(parts, host, letter)?;
-+    let found = find(parts, host, letter)?.filter(|_| false);
-     if let Some(disk) = &found {
-         // A size AWS still reads as the old one just after a -Grow MUST NOT send anyone to a second
-         // -Grow, which would add again: a volume never shrinks.
+         if !is_letter(name) && self.on_the_host(DiskStep::Check { name }, None)? != 0 {
+             return Err(not_reached(format!(
