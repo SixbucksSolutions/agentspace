@@ -147,9 +147,9 @@
       "pattern": "^[D-G]$(?!\\n)"
     },
     "disk_name": {
-      "description": "A disk's name on a platform that is not a windows one: 3 to 40 lowercase letters, digits and single hyphens, no hyphen first or last, of at least two words, not all of which are words that say nothing (data, disk, disks, drive, drives, ebs, extra, mount, new, storage, vol, volume, volumes, ssd, a number or a single letter) (D219 N2).",
+      "description": "A disk's name on a platform that is not a windows one, by its form alone: 3 to 40 lowercase letters, digits and single hyphens, no hyphen first or last, of two words or more. The words that say nothing are not held here: a word added to that list later would else make every project's lease state file unreadable for one stored name. The request's schema and create refuse them (D219 N2).",
       "type": "string",
-      "pattern": "^(?=[a-z0-9-]{3,40}$)(?!(?:(?:data|disk|disks|drive|drives|ebs|extra|mount|new|storage|vol|volume|volumes|ssd|[0-9]+|[a-z])-)*(?:data|disk|disks|drive|drives|ebs|extra|mount|new|storage|vol|volume|volumes|ssd|[0-9]+|[a-z])$)[a-z0-9]+(?:-[a-z0-9]+)+$(?!\\n)"
+      "pattern": "^(?=[a-z0-9-]{3,40}$)[a-z0-9]+(?:-[a-z0-9]+)+$(?!\\n)"
     },
     "lease_id": {
       "description": "A UUIDv4 in lowercase.",
