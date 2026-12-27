@@ -553,7 +553,7 @@ lease API: projects ask for compute and get a way to SSH in, without knowing wha
   with a 128 GiB disk `E` for the turn's builds (D216 L1, L2).
   **Terry added scope the same day** ("add 1.16 scope"; D217, D218): a lease asks for its memory in GiB and for extra disks with their GiB, IOPS and MiB/s, on Linux and
   Windows, and a Linux size's own memory becomes a C type's, 2 GiB a vCPU. Two stories, #0606 and #0607, join T01, and T02 is four, #0608 to #0611, which starts only on his word.
-  **Linux disks get names in place of letters** (D219; [Naming a data volume](#naming-a-data-volume)).
+  **A data volume on Linux MUST have a useful name, never a letter** (D219; [Naming a data volume](#naming-a-data-volume)).
   **Nobody signs in to AWS again until the proof has passed** (D216 L6, L7): calls at more than 12 hours and more than 28 after the sign-in of 9:07am Eastern, 2026-12-27.
 - **agentspace's own old connection name, `agentspace-project.agentspace`, is switched off** on Terry's word (done by 12:07pm Eastern, 2026-12-25; D199), by ssh
   configuration on the laptop alone, with no code change. Sessions MUST be started on `host-001.agentspace.project.agentspace`. No
@@ -917,11 +917,11 @@ as needed, up to 64 GiB, "so it stays a minimum of 60% used".**
 ## Naming a data volume
 
 **Terry, 2026-12-27, standing order: "Linux volumes mounted below `/data` RFC-MUST be named with a meaningful slug-based name"** (D219). `/data/d` says nothing, and a drive letter is a Windows idea.
-- **On every system that mounts a volume at a path, Linux among them, a data volume MUST have a useful name, and MUST be mounted at `/data/<name>`.** A drive letter, a number or a word such as `data` or `disk` MUST NOT be the name.
+- **A data volume MUST have a useful name, and MUST be mounted at `/data/<name>`, on every system that mounts a volume at a path, Linux among them.** No exception. A drive letter, a number or a word such as `data` or `disk` MUST NOT be the name.
 - **The name is a slug of at least two words that says what is on the volume, or which card it is for:** `/data/agentspace-git-repo`, or `/data/9876-scratch-storage`, where 9876 is a localswim card.
 - **It holds however the volume is made:** by a lease, by `agentspace-operator disk`, by hand, in a script, and in an example in a doc.
 - **Windows keeps its drive letters**, D: to G:, since a volume there is known by its letter.
-- **Until v1.16's T02 is installed, the programs know letters alone**, so agentspace's own disk is `/data/d` and T01's build disk is `/data/e`. Each Linux disk there is gets its name after that install, by `disk -Rename`, at a quiet time and on Terry's word (D219 N5, N7).
+- **Until v1.16's T02 is installed, the programs know letters alone**, so agentspace's own disk is `/data/d` and T01's build disk is `/data/e`. Each Linux disk there is MUST be given its name after that install, by `disk -Rename`, at a quiet time and on Terry's word (D219 N5, N7).
 
 ## Sizing a host before it runs agents
 

@@ -11480,7 +11480,7 @@ RFC 2119 keywords; the capitals are load-bearing. By D214, on Terry's "add 1.16 
 - **G8, live, before v1.16 is called done:** on a throwaway Linux host and a throwaway Windows host, each on Terry's word, a lease with more memory and one with a disk of its own figures, from nothing and on a stopped host. Then every project's keeper has M6's message.
 - **G9, the install.** T01's part of the AWS sign-in MAY be installed as soon as T01 is merged, since D216 L6's clock is running. Until T02 is installed, `--memory` and `--disk` are refused as not supported yet, and the guide MUST NOT offer them.
 
-## D219: a disk on a Linux host has a name that means something
+## D219: a disk on a Linux host MUST have a useful name
 
 RFC 2119 keywords; the capitals are load-bearing. **Terry, 2026-12-27, adding to v1.16:** "Linux volumes mounted below `/data` RFC-MUST be named with a meaningful slug-based name", since "`/data/d` tells me fuckall, that is Windows concepts infecting a real OS", and "I want `/data/agentspace-git-repo` and `/data/9876-scratch-storage` where 9876 is a localswim ticket number". It replaces D209 X8's letters. The rest is the architect's.
 
@@ -11490,5 +11490,5 @@ RFC 2119 keywords; the capitals are load-bearing. **Terry, 2026-12-27, adding to
 - **N4, a new disk with a letter on Linux is refused** from this install, in words that say to give a name. One that is there keeps its place at `/data/<letter>` and works, boots and is removed as before, until N5.
 - **N5, `disk -Rename <letter or name> -Name <new name>`** gives a Linux disk its name: the tag, the place and the boot's record. It is refused while anything uses the disk, as a removal is, and it never forces one. A run that is cut off is finished by a repeat, and the host mounts the disk at one place or the other, never at neither.
 - **N6, no link is left at the old place.** A program that still names it fails at once, where a link would hide it for ever. The guide says what else to change: a project's checkouts, its saved connection's folder, and its scripts.
-- **N7, agentspace's own disk becomes `agentspace-git-repo`,** and every project's Linux disk gets a name of its project's choosing, each at a quiet time after T02's install and on Terry's word. The host is agentspace's keeper's to change, and the desktop's saved folder is his.
+- **N7, agentspace's own disk becomes `agentspace-git-repo`,** and every project's Linux disk MUST be given a useful name, of its project's choosing, each at a quiet time after T02's install and on Terry's word. The host is agentspace's keeper's to change, and the desktop's saved folder is his.
 - **What this turn cannot do:** the build disk of T01 is made by the installed program, so it is `/data/e` until it is removed at the turn's end.
