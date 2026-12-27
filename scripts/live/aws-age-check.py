@@ -9,8 +9,8 @@ A person runs it on the laptop, signed in to AWS:
 
 - It makes REAL things in AWS: a network, a host, a disk, a topic, a queue and a role, all named for this run.
   The host lives for about half an hour. It removes them all at the end, whatever happened, and its last line
-  says whether anything is left. After a closed window, a power cut or a line that names something not removed,
-  it MUST be run again with --clean-up <run>, the run its first line gave.
+  says whether anything is left in the region it names. After a closed window, a power cut or a line that names
+  something not removed, it MUST be run again with --clean-up <run>, and the --region, that its first line gave.
 - --dry-run starts no program and prints every call.
 - One run is NOT proof that the sign-in lasts. Nobody MAY say so until a run at more than 12 hours and a run at
   more than 28 hours, on one sign-in, have both passed (D216 L6), each with its control refused (D215 C3).
@@ -19,12 +19,15 @@ A person runs it on the laptop, signed in to AWS:
   remove with --clean-up.
 - A thing that does not carry this run's own name MUST NOT be deleted or changed, so every delete goes through
   one guard, and the removal finds things by their names, never by what the run remembers.
+- Every call MUST run as the sign-in whose age is given. So it refuses to start while a variable of the AWS CLI's
+  gives it keys, or while the profile the calls would run as is not the one signed in to.
 - The session of a role MUST NOT be written, printed or logged, and every line is masked before it is written.
 - A story that brings a new kind of AWS call MUST add it here, as a step of STEPS, and to aws-calls.json.
   scripts/test-aws-age-check.py compares that list with the source.
 
-Exit 0: every listed call worked, the control was judged, no newer sign-in came, and nothing is left. Exit 1:
-anything else that ran. Exit 2: refused before anything was made.
+Exit 0: every listed call worked, the control was judged, no newer sign-in came, and nothing is left; or
+--clean-up found something and removed it all. Exit 1: anything else that ran, and any line that could not be
+written. Exit 2: refused before anything was made.
 """
 
 import argparse
@@ -64,12 +67,25 @@ IMAGE = "/aws/service/canonical/ubuntu/server-minimal/26.04/stable/current/arm64
 FIRST_TYPE, SECOND_TYPE = "c9g.large", "m9g.large"
 PREFIX = "agentspace-check-"
 A_RUN = "[0-9]{8}[a-z]{2}"
+A_REGION = "[a-z]{2}(?:-[a-z]{2,12}){1,3}-[0-9]{1,2}"
+# IAM has no regions, so the role says in its description which one its run was in.
+ROLE_WORDS = "agentspace's check of its AWS calls, in "
 
 WORKED, REFUSED, FAILED, NOT_MADE = "Worked", "Refused", "Failed", "Not made"
 
 # Waits are counted in reads, a pause apart.
 READS = 60
 STACK_READS = 180
+# A message or a command that does not come through is sent this often in all.
+MESSAGES, SENDS = 6, 5
+# How a command ends that never ran to its end on the host, such as one sent while its agent restarted.
+PASSING = {"Undeliverable", "DeliveryTimedOut", "Terminated", "TimedOut", "Cancelled"}
+
+# Keys that the AWS CLI takes before any profile.
+KEYS = ("AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY", "AWS_SESSION_TOKEN", "AWS_SECURITY_TOKEN")
+# What the AWS CLI would mix into a session, taken out as crates/agentspace-run/src/session.rs does.
+NOT_THE_SESSIONS = ("AWS_SECURITY_TOKEN", "AWS_CREDENTIAL_EXPIRATION", "AWS_ACCOUNT_ID")
+ROLE_ARN = re.compile(r"arn:[!-9;-~]+:iam::[0-9]{12}:role/(?:[!-~]*[!-.0-~])")
 
 CONTROL_TEMPLATE = """AWSTemplateFormatVersion: "2010-09-09"
 Description: agentspace's check of its AWS calls: one topic, asked as the plain sign-in.
@@ -125,7 +141,9 @@ def text_at(value, *path):
 MASKS = [re.compile(p, re.IGNORECASE) for p in (
     r"\b[a-z][a-z0-9+.-]*://\S+",                                                   # URLs
     r"\barn:[^\s\"'<>()\[\]{}]+",                                                   # ARNs
-    r"[A-Z]:[\\/]+Users[\\/]+(?:[^\\/:\"'<>|\r\n]+[\\/]+)*[^\\/\s:\"'<>|]*",        # Windows homes
+    # Windows homes, and the same as a POSIX shell on Windows writes them
+    r"(?:[A-Z]:|(?<![\w.])(?:/mnt|/cygdrive)?/[A-Z])[\\/]+Users[\\/]+"
+    r"(?:[^\\/:\"'<>|\r\n]+[\\/]+)*[^\\/\s:\"'<>|]*",
     r"(?<![\w.])/(?:home|Users)/[^\s:\"'<>]+",                                      # Other homes
     r"(?<![\w./])/root(?:/[^\s:\"'<>]*)?(?!\w)",
     r"[\w.+%-]+@[\w-]+(?:\.[\w-]+)+",                                               # Email addresses
@@ -163,6 +181,12 @@ class Mask:
         self.own = re.compile(
             rf"({PREFIX}(?:{re.escape(run)}|{A_RUN})(?:-(?:network|host|requests|control|disk))?(?![A-Za-z0-9]))")
         self.homes = [re.compile(re.escape(home) + r"[^\s:\"'<>]*", re.IGNORECASE) for home in home_folders()]
+        self.profile = None
+
+    def hide_profile(self, name):
+        """From here on the profile signed in to is taken out too: a person's own word, unless it is `default`."""
+        if name != "default":
+            self.profile = re.compile(rf"(?<!\w){re.escape(name)}(?!\w)", re.IGNORECASE)
 
     def __call__(self, text):
         text = " ".join(re.sub(r"[\x00-\x1f\x7f-\x9f]", " ", text).split())
@@ -171,6 +195,8 @@ class Mask:
         text = IPV6.sub(self._ipv6, text)
         text = IPV4.sub("<...>", text)
         text = LONG_RUN.sub(self._long_run, text)
+        if self.profile:
+            text = "".join(p if i % 2 else self.profile.sub("<...>", p) for i, p in enumerate(self.own.split(text)))
         return text.encode("ascii", "replace").decode("ascii")
 
     @staticmethod
@@ -298,8 +324,9 @@ def child_environment(session=None):
     env["AWS_CLI_OUTPUT_ENCODING"] = "UTF-8"
     env["AWS_PAGER"] = ""
     if session:
-        env.pop("AWS_PROFILE", None)
-        env.pop("AWS_DEFAULT_PROFILE", None)
+        # As the product gives it: AWS_PROFILE stays, since the keys win over it.
+        for name in NOT_THE_SESSIONS:
+            env.pop(name, None)
         env.update(session)
     return env
 
@@ -310,7 +337,8 @@ def end_child(child):
         taskkill = os.path.join(os.environ.get("SystemRoot", r"C:\Windows"), "System32", "taskkill.exe")
         try:
             subprocess.run([taskkill, "/T", "/F", "/PID", str(child.pid)], stdin=subprocess.DEVNULL,
-                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=30)
+                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=30,
+                           creationflags=subprocess.CREATE_NO_WINDOW)
         except (OSError, subprocess.SubprocessError):
             pass
         child.kill()
@@ -338,8 +366,11 @@ def run_process(command, env, bound, until, watch):
     open stdin and is ended as soon as its output holds those bytes, which is then a success. `watch` is called
     many times a second; when it answers True the process is ended and Cut is raised.
     """
-    # Ctrl+C reaches every process on the console, so a child gets a group of its own.
-    group = {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP} if WINDOWS else {"start_new_session": True}
+    # Ctrl+C reaches every process of the console's group, so a child gets a group of its own. Ctrl+Break and the
+    # window's closing reach every process on the console, whatever its group, so on Windows it gets no console
+    # of ours either: a short call MUST be let end, and one of the removal's MUST NOT be cut.
+    group = {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP | subprocess.CREATE_NO_WINDOW} if WINDOWS \
+        else {"start_new_session": True}
     try:
         child = subprocess.Popen(command, env=env, stdin=subprocess.PIPE if until else subprocess.DEVNULL,
                                  stdout=subprocess.PIPE, stderr=subprocess.PIPE, **group)
@@ -449,7 +480,7 @@ STEPS = (
          ("a region seen to hold no requests topic or queue",)),
     Step("queue_found", "sqs get-queue-url", None, (REQUESTS_STACK,)),
     Step("published", "sns publish", None, (REQUESTS_STACK,)),
-    Step("received", "sqs receive-message", None, ("the queue's URL", "a request sent")),
+    Step("received", "sqs receive-message", None, ("the queue's URL", "a request sent"), ("sns publish",)),
     Step("message_deleted", "sqs delete-message", None, ("a request received",)),
     Step("role_made", "iam create-role"),
     Step("role_read", "iam get-role", None, ("a role",)),
@@ -461,7 +492,7 @@ STEPS = (
     Step("policy_attached", None, None, ("a role's policy",)),
     Step("attached_policies_listed", "iam list-attached-role-policies", None, ("a role",)),
     Step("policy_detached", "iam detach-role-policy", None, ("an attached policy",)),
-    Step("role_policy_deleted", "iam delete-role-policy", None, ("a role's policy",)),
+    Step("role_policy_deleted", "iam delete-role-policy", None, ("a role's policy", "the attached policy off")),
     Step("role_deleted", "iam delete-role", None, ("a role",)),
 )
 
@@ -515,21 +546,34 @@ def number_from(name, default):
     return value if 0 <= value < 1e6 else default
 
 
+def region_words(region):
+    return "" if region == DEFAULT_REGION else f" --region {region}"
+
+
+def region_of(role):
+    """The region that a role of this check says its run was in, or None."""
+    said = re.fullmatch(f"{ROLE_WORDS}({A_REGION})(?:, changed)?", text_at(role, "Description") or "")
+    return said.group(1) if said else None
+
+
 class Check:
     dry = False
+    unwritten = False   # Of the class: main answers for a line that any of them could not write.
 
     def __init__(self, region, run, aws):
         self.region, self.run, self.aws = region, run, aws
         self.own = f"{PREFIX}{run}"
         self.host_name = f"agentspace-host-{self.own}"
         self.mask = Mask(run)
-        self.region_words = "" if region == DEFAULT_REGION else f" --region {region}"
+        self.region_words = region_words(region)
         self.pause_seconds = number_from("AGENTSPACE_CHECK_PAUSE", 10.0)
         self.call_seconds = number_from("AGENTSPACE_CHECK_CALL_SECONDS", None)
         self.listed = {}
         self.facts, self.notes, self.settled = {}, {}, {}
         self.templates = {}
         self.issued_at = self.started_age = None
+        self.profile = "default"    # The profile signed in to.
+        self.found = False          # Whether the removal saw anything of this run.
         self.signals = self.signals_said = 0
         self.removing = False       # From here on a signal cuts nothing short.
         self.reporting = False      # Whether cases have lines: not under --clean-up or --dry-run.
@@ -544,7 +588,8 @@ class Check:
         try:
             sys.stdout.write(self.mask(line) + "\n")
             sys.stdout.flush()
-        except (OSError, ValueError):
+        except (OSError, ValueError, AttributeError):
+            Check.unwritten = True
             try:
                 sys.stdout = open(os.devnull, "w")
             except OSError:
@@ -650,8 +695,9 @@ class Check:
         """A new session of agentspace-stacks as (environment, None), or (None, why it could not be taken)."""
         name = self.call("configure get", "role_arn", "--profile", STACKS)
         role = name.out.strip()
-        if not name.ok or not role:
-            why = name.err.strip() or f"The profile {STACKS} holds no role_arn"
+        if not name.ok or not (self.dry or ROLE_ARN.fullmatch(role)):
+            why = name.err.strip() or (f"The role_arn of the profile {STACKS} is not the ARN of a role" if role else
+                                       f"The profile {STACKS} has no role_arn")
             self.note("configure get", FAILED, why, part="role")
             return None, why
         self.note("configure get", WORKED, part="role")
@@ -664,9 +710,10 @@ class Check:
             return None, taken.reason
         members = ("AccessKeyId", "SecretAccessKey", "SessionToken")
         values = [text_at(taken.json, "Credentials", member) for member in members]
-        if None in values:
-            self.note("sts assume-role", FAILED, "The answer held no session")
-            return None, "The answer held no session"
+        if not all(value and re.fullmatch("[!-~]+", value) for value in values):
+            why = "The answer of sts assume-role is not of its form"
+            self.note("sts assume-role", FAILED, why)
+            return None, why
         self.note("sts assume-role", WORKED)
         return dict(zip(("AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY", "AWS_SESSION_TOKEN"), values)), None
 
@@ -679,26 +726,58 @@ class Check:
             return Answer(None, err=f"The role {STACKS} could not be taken: {why}", role_not_taken=True)
         return self.call(kind, *args, session=session)
 
-    # --- The age -------------------------------------------------------------------------------------------
+    # --- The identity and the age --------------------------------------------------------------------------
+
+    def find_profile(self):
+        """The profile signed in to. This asks AWS nothing."""
+        for profile, held in ((STACKS, self.stacks_profile), (RUN_COMMAND, self.run_command_profile)):
+            if held:
+                answer = self.call("configure get", "source_profile", "--profile", profile)
+                # The AWS CLI says nothing of a value that is not there.
+                if answer.code is None or not answer.ok and answer.err.strip():
+                    raise Refuse("The profile signed in to could not be read, so nothing was asked")
+                if answer.out.strip():
+                    self.profile = answer.out.strip()
+                    break
+        self.mask.hide_profile(self.profile)
+
+    def refuse_another_identity(self):
+        """Every call MUST run as the sign-in whose age is given, for a clean-up too: another account's empty
+        answer would read as nothing left. A line names the variable alone, never what it holds."""
+        for name in KEYS:
+            if os.environ.get(name):
+                raise Refuse(f"{name} is set, so the calls would not run as the sign-in, and nothing was asked. "
+                             "Run this without it")
+        try:
+            self.find_profile()
+        except Cut:
+            raise Refuse("Interrupted before anything was asked") from None
+        # Either one: which of the two the AWS CLI takes first is its own matter.
+        named = [name for name in ("AWS_PROFILE", "AWS_DEFAULT_PROFILE") if os.environ.get(name)]
+        for name in named:
+            if os.environ[name] != self.profile:
+                raise Refuse(f"{name} names another profile than the one signed in to, so nothing was asked")
+        if not named and self.profile != "default":
+            raise Refuse("AWS_PROFILE is not set, and the profile signed in to is not the default one, so nothing "
+                         "was asked. Set it to the source_profile of the settings")
 
     def read_age(self):
-        """When the newest sign-in was issued, as (seconds, None), or (None, why it could not be read) (P7)."""
-        source = ""
-        for profile, held in ((STACKS, self.stacks_profile), (RUN_COMMAND, self.run_command_profile)):
-            if held and not source:
-                source = self.call("configure get", "source_profile", "--profile", profile).out.strip()
-        answer = self.call("configure get", "region", *(["--profile", source] if source else []))
+        """When the newest sign-in was issued and by which client, as (seconds, client, None), or (None, None, why
+        it could not be read) (P7)."""
+        profile = ["--profile", self.profile] if self.profile != "default" else []
+        answer = self.call("configure get", "region", *profile)
         region = answer.out.strip()
         if not answer.ok or not region:
             why = "The profile signed in to has no region"
             self.note("configure get", FAILED, why, part="region")
-            return None, why
+            return None, None, why
         self.note("configure get", WORKED, part="region")
         listed = self.call("signin list-sessions", region=region)
         if not listed.ok:
             self.note_answer("signin list-sessions", listed)
-            return None, listed.reason
-        times = [dig(entry, "issuedAt") for entry in items(listed.json, "items") if dig(entry, "status") == "ACTIVE"]
+            return None, None, listed.reason
+        active = [entry for entry in items(listed.json, "items") if dig(entry, "status") == "ACTIVE"]
+        times = [dig(entry, "issuedAt") for entry in active]
         why = None
         if not times:
             why = "AWS lists no sign-in that is ACTIVE"
@@ -707,7 +786,9 @@ class Check:
         elif max(times) > time.time() + 300:
             why = "The newest sign-in is later than this machine's clock"
         self.note("signin list-sessions", FAILED if why else WORKED, why or "")
-        return (None, why) if why else (max(times), None)
+        if why:
+            return None, None, why
+        return max(times), client_of(active[times.index(max(times))]), None
 
     # --- The steps -----------------------------------------------------------------------------------------
 
@@ -739,7 +820,7 @@ class Check:
         """An earlier run's things MUST stop this one: they cost money, and a person may take this run's last line
         for theirs. Nothing of them is removed here, since that run may still be under way. The answers name
         everything in the account, so a name without the prefix MUST go no further than `names`."""
-        found = []
+        found, regions = [], {}
         for what, kind, args, member, name_at in (
                 ("stack", "cloudformation describe-stacks", (), "Stacks", "StackName"),
                 ("disk", "ec2 describe-volumes", ("--filters", f"Name=tag:agentspace-project,Values={PREFIX}*"),
@@ -754,19 +835,26 @@ class Check:
                 why = self.mask(f"The answer held no {member} that can be read" if answer.ok else answer.reason)
                 raise Refuse(f"What an earlier run left could not be looked for, so nothing was made: {why[:300]}")
             found += [(what, name) for name in names if name.startswith(PREFIX)]
+            if what == "role":
+                regions = {text_at(role, "RoleName"): region_of(role) for role in items(answer.json, member)}
         if not found:
             return
         runs = {}
         for what, name in sorted(found):
-            part = {"stack": f"-(?:{'|'.join(STACK_PARTS)})", "disk": "-disk", "role": ""}[what]
+            # A host's own role has a name of CloudFormation's making: its stack's, `Role`, and a random end.
+            part = {"stack": f"-(?:{'|'.join(STACK_PARTS)})", "disk": "-disk",
+                    "role": "(?:-host-Role-[A-Za-z0-9]+)?"}[what]
             known = re.fullmatch(f"{PREFIX}({A_RUN}){part}", name)
             if known:
                 runs.setdefault(known.group(1), set()).add(what)
             else:
                 self.say(f"The {what} {name} is of no run that --clean-up knows, so a person MUST look at it")
         for run, whats in sorted(runs.items()):
-            # A role is in every region, so a run that shows here by its role alone may have more in another.
-            where = " and the --region its first line gave, if any" if whats == {"role"} else self.region_words
+            # A role is in every region, so a run that shows here by its roles alone may have more in another.
+            where = self.region_words
+            if whats == {"role"}:
+                region = regions.get(PREFIX + run)
+                where = region_words(region) if region else " and the --region its first line gave, if any"
             self.say(f"Run {run} left something, or is still under way. Once it has ended, run this with "
                      f"--clean-up {run}{where}")
         raise Refuse("Things of an earlier run are there, so nothing was made")
@@ -779,25 +867,37 @@ class Check:
         return name if project and name == f"{project}-disk" else project
 
     def list_topics(self):
-        """The ARN of every topic in the region, or None for an answer that does not say."""
+        """(the ARN of every topic in the region, None), or (None, why) for an answer that does not say."""
         answer = self.call("sns list-topics")
         listed = dig(answer.json, "Topics") if answer.ok else None
         names = [text_at(topic, "TopicArn") for topic in listed] if isinstance(listed, list) else [None]
-        return None if None in names else names
+        if None in names:
+            return None, "The answer held no Topics that can be read" if answer.ok else answer.reason
+        return names, None
+
+    def requests_names(self):
+        """(what already has the requests stack's one name, None), or (None, why that is not known), or two Nones
+        when AWS says that nothing has it."""
+        queue = self.call("sqs get-queue-url", "--queue-name", REQUESTS)
+        if queue.ok and text_at(queue.json, "QueueUrl"):
+            return f"A queue named {REQUESTS} is already in {self.region}", None
+        no_queue = not queue.ok and re.search("NonExistentQueue|QueueDoesNotExist|queue does not exist", queue.reason)
+        if not no_queue and queue.result != WORKED:
+            self.note_answer("sqs get-queue-url", queue)
+        topics, why = self.list_topics()
+        if any(name.endswith(f":{REQUESTS}") for name in topics or []):
+            return f"A topic named {REQUESTS} is already in {self.region}", None
+        if not no_queue:
+            why = "The answer held no QueueUrl" if queue.ok else queue.reason
+        return None, f"Whether a queue or a topic named {REQUESTS} is there could not be read: {why}" if why else None
 
     def look_ups(self):
         """A live queue or topic of the requests stack's name MUST stop the run: its stack would take the name,
         and its delete would then take the live one. An answer that does not say is a reason not to make it."""
-        queue = self.call("sqs get-queue-url", "--queue-name", REQUESTS)
-        if queue.ok and text_at(queue.json, "QueueUrl"):
-            raise Refuse(f"A queue named {REQUESTS} is already in {self.region}, so nothing was made")
-        no_queue = not queue.ok and re.search("NonExistentQueue|QueueDoesNotExist|queue does not exist", queue.reason)
-        if not no_queue and queue.result != WORKED:
-            self.note_answer("sqs get-queue-url", queue)
-        topics = self.list_topics()
-        if any(name.endswith(f":{REQUESTS}") for name in topics or []):
-            raise Refuse(f"A topic named {REQUESTS} is already in {self.region}, so nothing was made")
-        if no_queue and topics is not None:
+        there, unread = self.requests_names()
+        if there:
+            raise Refuse(f"{there}, so nothing was made")
+        if not unread:
             self.fact("a region seen to hold no requests topic or queue")
 
     def zones(self):
@@ -835,7 +935,9 @@ class Check:
         args = ["--stack-name", stack, "--template-file", self.templates[template]]
         if iam:
             args += ["--capabilities", "CAPABILITY_IAM"]
-        args += ["--no-fail-on-empty-changeset", "--tags", f"project={stack}"]
+        # As the product gives it: the value that the template sets on its own things.
+        project = {"host": self.host_name, "network": "agentspace-network", "requests": "agentspace"}.get(part, stack)
+        args += ["--no-fail-on-empty-changeset", "--tags", f"project={project}"]
         if overrides:
             args += ["--parameter-overrides", *overrides]
         answer = self.call_stack("cloudformation deploy", *args, as_sign_in=as_sign_in)
@@ -1004,18 +1106,34 @@ class Check:
                 return
         self.note(kind, FAILED, f"The host was not Online in {READS} reads")
 
-    def command_sent(self):
+    def command_sent(self, tries=3):
         kind = "ssm send-command"
         # The host's first boot updates it, which can restart the agent, so a send is asked again.
         answer = self.ask(kind, "--instance-ids", self.facts["a host"], "--document-name", "AWS-RunShellScript",
                           "--comment", "agentspace check: uptime", "--parameters", "commands=uptime",
-                          profile=RUN_COMMAND if self.run_command_profile else None, tries=3)
+                          profile=RUN_COMMAND if self.run_command_profile else None, tries=tries)
         if answer.ok:
             self.fact("a command sent", self.want(kind, text_at(answer.json, "Command", "CommandId"), "CommandId"))
+        return answer.result
 
     def command_read(self):
-        """AWS answers a send it will refuse with success, and the refusal comes in the result (D195 R4). So
-        that is the send's line, and the read, which said so, worked."""
+        """A command that never ran to its end is sent again, so that a restart of the host's agent does not
+        spend a run that waited a day for its sign-in's age."""
+        for turn in range(SENDS):
+            if turn:
+                self.pause()
+                result = self.command_sent(tries=1)
+                if result == REFUSED:
+                    return
+                if result == FAILED:
+                    continue
+            if not self.command_passed_by():
+                return
+
+    def command_passed_by(self):
+        """Reads the command to its end, and answers whether another send may do better. AWS answers a send it
+        will refuse with success, and the refusal comes in the result (D195 R4). So that is the send's line, and
+        the read, which said so, worked."""
         kind, sent = "ssm get-command-invocation", "ssm send-command"
         status = None
         for read in range(READS):
@@ -1024,7 +1142,7 @@ class Check:
             answer = self.ask(kind, "--command-id", self.facts["a command sent"],
                               "--instance-id", self.facts["a host"])
             if answer.result == REFUSED:
-                return
+                return False
             status = text_at(answer.json, "Status") if answer.ok else None
             if status not in (None, "Pending", "InProgress", "Delayed", "Cancelling"):
                 break
@@ -1032,16 +1150,18 @@ class Check:
             if status is None:
                 self.note(kind, FAILED, f"No result could be read in {READS} reads")
             self.note(sent, FAILED, f"The command had not ended in {READS} reads")
-            return
-        if status != "Success":
-            detail = text_at(answer.json, "StatusDetails") or status
-            refused = status == "Failed" and detail == "AccessDenied"
-            self.note(sent, REFUSED if refused else FAILED, f"The command ended {status}, {detail}")
+            return False
+        if status == "Success":
+            return False
+        detail = text_at(answer.json, "StatusDetails") or status
+        refused = status == "Failed" and detail == "AccessDenied"
+        self.note(sent, REFUSED if refused else FAILED, f"The command ended {status}, {detail}")
+        return bool(PASSING & {status, detail.replace(" ", "")}) and "AccessDenied" not in answer.out
 
     def session(self):
         # sshd speaks first, so its greeting shows the whole way there and back. No key is offered.
         self.ask("ssm start-session", "--target", self.facts["a host"], "--document-name", "AWS-StartSSHSession",
-                 "--parameters", "portNumber=22", until=b"SSH-2.0-", tries=3)
+                 "--parameters", "portNumber=22", until=b"SSH-2.0-", tries=10)
 
     # The disk. Every read is by its tag, as the removal's is.
 
@@ -1113,7 +1233,7 @@ class Check:
         for read in range(READS):
             if read:
                 self.pause()
-            answer = self.ask(kind, "--volume-ids", self.facts["a disk asked to grow"])
+            answer = self.ask(kind, "--filters", f"Name=volume-id,Values={self.facts['a disk asked to grow']}")
             if answer.result == REFUSED:
                 return
             state = text_at(answer.json, "VolumesModifications", 0, "ModificationState") if answer.ok else None
@@ -1164,6 +1284,11 @@ class Check:
                          [f"InstanceType={SECOND_TYPE}"], "UPDATE", iam=True)
 
     def requests_made(self):
+        # The first look is half an hour old, and somebody can have made the live ones in this region since.
+        there, unread = self.requests_names()
+        if there or unread:
+            self.note("cloudformation deploy", NOT_MADE, there or unread, "the requests stack made")
+            return
         self.deploy_case("the requests stack made", REQUESTS_STACK, "requests", "requests", [], "CREATE")
 
     def queue_found(self):
@@ -1177,20 +1302,25 @@ class Check:
         for read in range(6):
             if read:
                 self.pause()
-            topic = next((name for name in self.list_topics() or [] if name.endswith(f":{REQUESTS}")), None)
+            topic = next((name for name in self.list_topics()[0] or [] if name.endswith(f":{REQUESTS}")), None)
             if topic:
                 break
         else:
             self.note("sns publish", NOT_MADE, "needs the requests topic, which was not listed")
             return
-        answer = self.ask("sns publish", "--topic-arn", topic, "--message", self.own, "--message-group-id", self.own,
-                          "--message-deduplication-id", self.own)
-        if answer.ok:
-            self.fact("a request sent")
+        if self.publish(topic, 1):
+            self.fact("a request sent", topic)
+
+    def publish(self, topic, number):
+        # AWS drops a message whose deduplication ID it has seen, delivered or not.
+        return self.ask("sns publish", "--topic-arn", topic, "--message", self.own, "--message-group-id", self.own,
+                        "--message-deduplication-id", f"{self.own}-{number}").ok
 
     def received(self):
+        """The queue's policy can take a minute to hold, and SNS drops what the queue refuses until then. So the
+        request is sent again after each read that found nothing."""
         kind = "sqs receive-message"
-        for _ in range(5):
+        for read in range(1, MESSAGES + 1):
             answer = self.ask(kind, "--queue-url", self.facts["the queue's URL"], "--max-number-of-messages", "10",
                               "--wait-time-seconds", "20", "--visibility-timeout", "60",
                               "--message-system-attribute-names", "MessageGroupId")
@@ -1202,7 +1332,9 @@ class Check:
                     return
             if not answer.ok:
                 self.pause()
-        self.note(kind, FAILED, "The request had not come in 5 reads")
+            elif read < MESSAGES:
+                self.publish(self.facts["a request sent"], read + 1)
+        self.note(kind, FAILED, f"The request had not come in {MESSAGES} reads")
 
     def message_deleted(self):
         # One argument, as scripts/watch-requests.ps1 gives it: a handle can start with a hyphen.
@@ -1216,8 +1348,8 @@ class Check:
                         again="NoSuchEntity|DeleteConflict|ConcurrentModification")
 
     def role_made(self):
-        if self.ask("iam create-role", "--role-name", self.own,
-                    "--assume-role-policy-document", compact(TRUST)).ok:
+        if self.ask("iam create-role", "--role-name", self.own, "--assume-role-policy-document", compact(TRUST),
+                    "--description", ROLE_WORDS + self.region).ok:
             self.fact("a role")
 
     def role_read(self):
@@ -1226,7 +1358,7 @@ class Check:
             self.want("iam get-role", text_at(answer.json, "Role", "RoleName"), "Role")
 
     def role_changed(self):
-        self.ask_iam("update-role", "--description", f"{self.own}, changed")
+        self.ask_iam("update-role", "--description", f"{ROLE_WORDS}{self.region}, changed")
 
     def role_trust_changed(self):
         self.ask_iam("update-assume-role-policy", "--policy-document", compact(CHANGED_TRUST))
@@ -1259,6 +1391,9 @@ class Check:
             if "NoSuchEntity" not in answer.reason:
                 break
         self.note("iam detach-role-policy", NOT_MADE, f"needs an attached policy: {answer.reason}")
+        # An attach that gave no answer can still have been made.
+        if self.detach_policy():
+            self.fact("the attached policy off")
 
     def attached_policies_listed(self):
         kind = "iam list-attached-role-policies"
@@ -1267,7 +1402,8 @@ class Check:
             self.want(kind, dig(answer.json, "AttachedPolicies"), "AttachedPolicies")
 
     def policy_detached(self):
-        self.ask_iam("detach-role-policy", "--policy-arn", READ_ONLY)
+        if self.ask_iam("detach-role-policy", "--policy-arn", READ_ONLY).ok:
+            self.fact("the attached policy off")
 
     def role_policy_deleted(self):
         self.guard(self.own)
@@ -1319,7 +1455,10 @@ class Check:
             if not answer.ok:
                 return "gone" if "does not exist" in answer.reason else None
             status = text_at(answer.json, "Stacks", 0, "StackStatus")
-            return "gone" if status == "DELETE_COMPLETE" else status
+            if status == "DELETE_COMPLETE":
+                return "gone"
+            self.found = True
+            return status
         return self.look(read)
 
     def wait_for_stack(self, stack, done):
@@ -1371,20 +1510,24 @@ class Check:
         own_route = part == "control"
         routes = [own_route, not own_route] if self.stacks_profile else [True]
         for number, as_sign_in in enumerate(routes):
-            for _ in range(1 if number else 2):
+            result, reason = self.delete_stack(part, as_sign_in)
+            first = reason if result == FAILED and not number else None
+            if first:
                 result, reason = self.delete_stack(part, as_sign_in)
-                if result != FAILED:
-                    break
             if case and not number:
                 self.note(DELETE, result, reason, case)
                 self.settle(DELETE, case)
+            if first and result == WORKED:
+                self.say(f"The first delete of {self.own}-{part} failed: {self.mask(first)[:300]}")
             if result == WORKED:
                 break
         if part == "network":
             self.settle(DELETE_WAIT)
 
     def find_disks(self):
-        return self.look_twice(lambda: self.own_disks(self.list_disks()))
+        disks = self.look_twice(lambda: self.own_disks(self.list_disks()))
+        self.found = self.found or bool(disks)
+        return disks
 
     def remove_disks(self):
         for disk in self.find_disks() or []:
@@ -1411,12 +1554,20 @@ class Check:
     def role_there(self):
         """Whether the role is there, or None when that could not be read."""
         answer = self.call("iam get-role", "--role-name", self.own)
+        self.found = self.found or answer.ok
         return True if answer.ok else False if "NoSuchEntity" in answer.reason else None
 
     def detach_policy(self):
-        """Asked without a look, so that a look that is refused cannot keep it on. Of a role or a policy that is
-        not there AWS says so, and nothing is changed."""
-        self.call("iam detach-role-policy", "--role-name", self.guard(self.own), "--policy-arn", READ_ONLY)
+        """Whether the attached policy is known to be off. The detach is asked without a look, so that a look that
+        is refused cannot keep it on. Of a role or a policy that is not there AWS says so, and nothing is changed."""
+        name = self.guard(self.own)
+        answer = self.call("iam detach-role-policy", "--role-name", name, "--policy-arn", READ_ONLY)
+        self.found = self.found or answer.ok
+        if answer.ok or "NoSuchEntity" in answer.reason:
+            return True
+        listed = self.call("iam list-attached-role-policies", "--role-name", name)
+        attached = dig(listed.json, "AttachedPolicies") if listed.ok else None
+        return isinstance(attached, list) and READ_ONLY not in [text_at(p, "PolicyArn") for p in attached]
 
     def remove_role(self):
         if self.look_twice(self.role_there) is False:
@@ -1425,7 +1576,9 @@ class Check:
         for turn in range(6):
             if turn:
                 self.pause()
-            self.detach_policy()
+            # The denial goes last: without it the attached policy would give its right.
+            if not self.detach_policy():
+                continue
             listed = self.call("iam list-role-policies", "--role-name", name)
             for policy in items(listed.json, "PolicyNames") if listed.ok else []:
                 if policy == name:
@@ -1490,6 +1643,7 @@ class Check:
 
     def begin(self):
         self.stacks_profile, self.run_command_profile = has_profile(STACKS), has_profile(RUN_COMMAND)
+        self.refuse_another_identity()
         self.say(f"Run {self.run} in {self.region}, begun {clock_text(datetime.datetime.now())}. If this window "
                  f"closes, run it again with --clean-up {self.run}{self.region_words}")
 
@@ -1524,12 +1678,13 @@ class Check:
         self.reporting = True
         self.begin()
         try:
-            self.issued_at, why = self.read_age()
+            self.issued_at, client, why = self.read_age()
         except Cut:
             raise Refuse("Interrupted before anything was made") from None
         if self.issued_at is None:
             raise Refuse(f"The sign-in's age could not be read: {self.mask(why)[:300]}")
         self.started_age = self.age()
+        self.say(f"The newest ACTIVE sign-in is {self.age_text(self.started_age)} old, made by {client}")
         undone = self.take_steps()
         self.safely(lambda: self.settle_undone(undone))
         left = self.remove_everything()
@@ -1577,15 +1732,28 @@ class Check:
 
     def say_left(self, left):
         if left:
-            self.say(f"Not removed: {', '.join(left)}. Run it again with --clean-up {self.run}{self.region_words}")
+            network = f"{self.own}-network"
+            # Its VPC carries the live network's tags, so a person could take the one for the other.
+            by_hand = f". Delete the stack {network}, never its VPC by hand" if network in left else ""
+            self.say(f"Not removed: {', '.join(left)} in {self.region}. Run it again with --clean-up "
+                     f"{self.run}{self.region_words}{by_hand}")
+        elif self.reporting or self.found:
+            self.say(f"Nothing of run {self.run} is left in {self.region}")
         else:
-            self.say("Everything this run made is gone")
+            self.say(f"Nothing of run {self.run} was found in {self.region}. A run's first line gives its number and "
+                     "its region")
 
     def clean_up(self):
         self.begin()
         left = self.remove_everything()
         self.say_left(left)
-        return 1 if left or self.unexpected else 0
+        return 1 if left or self.unexpected or not self.found else 0
+
+
+def client_of(entry):
+    """What made the sign-in, in words. AWS documents CLI and MCP. It is said beside the age and decides nothing."""
+    client = text_at(entry, "clientType") or ""
+    return client if re.fullmatch("[A-Za-z0-9_-]{1,20}", client) else "an unnamed client"
 
 
 def compact(document):
@@ -1615,7 +1783,8 @@ class DryRun(Check):
         words = (f"'{w}'" if '"' in w else f'"{w}"' if " " in w or not w else w for w in line)
         try:
             print(f"{route}: aws {' '.join(words)}", flush=True)
-        except OSError:
+        except (OSError, ValueError, AttributeError):
+            Check.unwritten = True
             sys.stdout = open(os.devnull, "w")
 
     def start(self, kind, line, session, until, long):
@@ -1684,7 +1853,8 @@ class DryRun(Check):
         }.get(kind, {})))
 
     def run_all(self):
-        self.issued_at, _ = self.read_age()
+        self.find_profile()
+        self.issued_at, _, _ = self.read_age()
         self.take_steps()
         self.remove_everything()
         self.read_age()
@@ -1710,7 +1880,7 @@ def parse(argv):
     given = parser.parse_args(argv)
     if given.region.lower() == LIVE_REGION:
         raise Refuse(f"Refused: {LIVE_REGION} holds agentspace's live topic, queue and hosts, so nothing was asked")
-    if not re.fullmatch(r"[a-z]{2}(-[a-z]{2,12}){1,3}-[0-9]{1,2}", given.region):
+    if not re.fullmatch(A_REGION, given.region):
         raise Refuse("The region is not of the form us-east-1")
     if given.clean_up is not None and not re.fullmatch(A_RUN, given.clean_up):
         raise Refuse("The run is not of its form, 8 digits and 2 letters, as a run's first line gives it")
@@ -1722,6 +1892,12 @@ def new_run():
 
 
 def main(argv):
+    code = run(argv)
+    # Whoever reads the lines has not seen them all, so no other answer would be the whole of it.
+    return 1 if Check.unwritten else code
+
+
+def run(argv):
     check = Check(DEFAULT_REGION, new_run(), [])
     try:
         given = parse(argv)

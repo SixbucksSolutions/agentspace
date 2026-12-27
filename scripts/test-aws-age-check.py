@@ -35,6 +35,7 @@ import sys
 import tempfile
 import threading
 import time
+import types
 import unittest
 from pathlib import Path
 
@@ -501,7 +502,11 @@ SECRET_STEM = "SESSION" + "SECRETVALUE"
 TOKEN_STEM = "SESSION" + "TOKENVALUE"
 SESSION_MARKS = (AKID_STEM, SECRET_STEM, TOKEN_STEM)
 SESSION_VARS = ("AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY", "AWS_SESSION_TOKEN")
-PROFILE_VARS = ("AWS_PROFILE", "AWS_DEFAULT_PROFILE")
+# What the AWS CLI would mix into a session.
+MIXED_VARS = ("AWS_SECURITY_TOKEN", "AWS_CREDENTIAL_EXPIRATION", "AWS_ACCOUNT_ID")
+SIGNED_IN = "signed-in"
+REQUESTS = "agentspace-requests.fifo"
+ROLE_WORDS = "agentspace's check of its AWS calls, in "
 SIGN_IN_REGION = "us-west-2"
 IMAGE_PARAMETER = (
     "/aws/service/canonical/ubuntu/server-minimal/26.04/stable/current/arm64/hvm/ebs-gp3/ami-id"
@@ -532,9 +537,16 @@ LIVE = (LIVE_NETWORK, SOMEBODYS, resource_id("vpc", 9001), resource_id("subnet",
         resource_id("vol", 9003))
 
 
+def names_live(argument):
+    """Which of them an argument names. A network's stack carries the live one's project tag, as the
+    product gives it, and that names no thing."""
+    return [n for n in LIVE if n in argument and argument != "project=" + LIVE_NETWORK]
+
+
 def live_things():
     def stack(name, outputs):
         return {
+            "region": "us-east-1",
             "id": "arn:" + "aws:cloudformation:us-east-1:" + ACCOUNT + ":stack/" + name + "/9",
             "status": "CREATE_COMPLETE", "next": [], "events": [], "outputs": outputs,
             "parameters": {}, "types": [], "text": "",
@@ -545,14 +557,23 @@ def live_things():
             LIVE_NETWORK: stack(LIVE_NETWORK, {"VpcId": LIVE[2], "Subnet1": LIVE[3]}),
             SOMEBODYS: stack(SOMEBODYS, {}),
         },
-        "roles": {SOMEBODYS: {"trust": {}, "policies": {}, "attached": []}},
+        "roles": {SOMEBODYS: a_role()},
         "volumes": {LIVE[4]: a_volume(SOMEBODYS + "-disk", SOMEBODYS)},
     }
+
+
+# CloudFormation's name of a host's role: its stack's, the role's name in the template, a random end.
+HOST_ROLE_END = "-Role-1A2B3C4D5E6F"
+
+
+def a_role(**more):
+    return dict({"trust": {}, "policies": {}, "attached": [], "description": ""}, **more)
 
 
 def a_volume(name, project, **more):
     return dict({
         "size": 8, "iops": 3000, "throughput": 125, "type": "gp3", "zone": "us-east-1b",
+        "region": "us-east-1",
         "tags": {"Name": name, "agentspace-project": project},
         "attachment": None, "state": "available", "next": [],
     }, **more)
@@ -587,6 +608,8 @@ def new_state():
     return dict({
         "serial": 0, "sessions": 0, "instances": {}, "queues": {}, "topics": [], "commands": {},
         "matched": {}, "sign_ins": None, "foreign_policy": False,
+        # A new queue's policy does not hold yet, so what SNS brings it is dropped, this often.
+        "denied": 1, "seen": [],
     }, **live_things())
 
 
@@ -652,7 +675,7 @@ SPECS = {
     "ec2 describe-instance-type-offerings": spec("location-type:1 filters:+"),
     "ec2 describe-instances": spec("", "instance-ids:+ filters:+"),
     "ec2 describe-volumes": spec("", "volume-ids:+ filters:+"),
-    "ec2 describe-volumes-modifications": spec("volume-ids:+"),
+    "ec2 describe-volumes-modifications": spec("filters:+"),
     "ec2 create-tags": spec("resources:+ tags:+"),
     "ec2 create-volume": spec(
         "availability-zone:1 volume-type:1 size:1 iops:1 throughput:1 encrypted:0 "
@@ -841,7 +864,7 @@ class StandIn:
         names, session = self.session()
         entry = {
             "phase": "start", "pid": os.getpid(), "args": self.argv, "vars": names,
-            "session": session, "profile_env": [n for n in PROFILE_VARS if n in os.environ],
+            "session": session, "mixed": [n for n in MIXED_VARS if n in os.environ],
         }
         if not WINDOWS:
             entry["pgrp"] = os.getpgrp()
@@ -854,14 +877,18 @@ class StandIn:
             return refusal.status
         stack = options.get("stack-name", [""])[0]
         entry.update(kind=kind, region=region, stack=stack)
+        self.region = region
         if kind == "cloudformation deploy":
             template = Path(options["template-file"][0])
             text = template.read_text(encoding="utf-8") if template.is_file() else ""
             entry["requests_policy"] = "PolicyName: agentspace-requests" in text
+            entry["tags"] = options.get("tags", [])
+            entry["template_projects"] = sorted(set(
+                re.findall(r"\{ Key: project, Value: ([^}]*?) \}", text)))
         self.log(entry)
         status = 0
         try:
-            if any(name in argument for argument in self.argv for name in LIVE):
+            if any(names_live(argument) for argument in self.argv):
                 raise aws_error("LiveThing", "call", "That is not the check's.")
             if session == "unknown" or (names and len(names) != 3):
                 raise aws_error("InvalidClientTokenId", "call", "The token is invalid.")
@@ -935,7 +962,8 @@ class StandIn:
 
     # Settings, sts and signin.
     def do_configure_get(self, region, one, options, profile):
-        values = settings_values(profile or os.environ.get("AWS_PROFILE"))
+        values = settings_values(
+            profile or os.environ.get("AWS_PROFILE") or os.environ.get("AWS_DEFAULT_PROFILE"))
         if values is None:
             raise Refusal("The config profile ({}) could not be found".format(profile), 255)
         value = values.get(one["name"])
@@ -970,7 +998,7 @@ class StandIn:
         items = self.state["sign_ins"] if region == SIGN_IN_REGION else []
         return {"items": items}
 
-    # sqs and sns.
+    # sqs and sns. A queue and a topic are kept as `<region>/<name>`.
     def queue_url(self, name, region):
         return "https://sqs.{}.amazonaws.com/{}/{}".format(region, ACCOUNT, name)
 
@@ -978,7 +1006,7 @@ class StandIn:
         return "arn:" + "aws:sns:{}:{}:{}".format(region, ACCOUNT, name)
 
     def queue_by_url(self, url, operation):
-        name = url.rsplit("/", 1)[-1]
+        name = self.region + "/" + url.rsplit("/", 1)[-1]
         if name not in self.state["queues"]:
             raise aws_error(
                 "AWS.SimpleQueueService.NonExistentQueue", operation,
@@ -992,13 +1020,19 @@ class StandIn:
         return {"QueueUrl": url}
 
     def do_sns_list_topics(self, region, one, options):
-        return {"Topics": [{"TopicArn": self.topic_arn(t, region)} for t in self.state["topics"]]}
+        here = [t.split("/") for t in self.state["topics"]]
+        return {"Topics": [{"TopicArn": self.topic_arn(t, r)} for r, t in here if r == region]}
 
     def do_sns_publish(self, region, one, options):
-        name = one["topic-arn"].rsplit(":", 1)[-1]
+        name = region + "/" + one["topic-arn"].rsplit(":", 1)[-1]
         if name not in self.state["topics"]:
             raise aws_error("NotFound", "publish", "Topic does not exist")
-        for queue in self.state["queues"].values():
+        # One seen before is answered as any other, and brought to nobody.
+        new = one["message-deduplication-id"] not in self.state["seen"]
+        self.state["seen"].append(one["message-deduplication-id"])
+        dropped = new and self.state["denied"] > 0
+        self.state["denied"] -= dropped
+        for queue in [self.state["queues"][name]] if new and not dropped else []:
             number = self.serial()
             queue["messages"].append(
                 {"MessageId": "m%d" % number, "ReceiptHandle": "r%d" % number,
@@ -1025,7 +1059,7 @@ class StandIn:
     # CloudFormation.
     def find_stack(self, name):
         for key, stack in self.state["stacks"].items():
-            if name in (key, stack["id"]):
+            if name in (key, stack["id"]) and stack["region"] == self.region:
                 return key, stack
         return None, None
 
@@ -1041,6 +1075,7 @@ class StandIn:
 
     def remove_stack(self, name):
         stack = self.state["stacks"].pop(name)
+        self.state["roles"].pop(name + HOST_ROLE_END, None)
         if stack.get("instance"):
             instance = self.state["instances"][stack["instance"]]
             instance.update(state="terminated", next=[])
@@ -1048,10 +1083,9 @@ class StandIn:
                 if volume.get("attachment") and volume["attachment"]["instance"] == stack["instance"]:
                     volume.update(attachment=None, state="available", next=[])
         if "AWS::SQS::Queue" in stack["types"]:
-            self.state["queues"].pop("agentspace-requests.fifo", None)
-            self.state["topics"] = [
-                t for t in self.state["topics"] if t != "agentspace-requests.fifo"
-            ]
+            name = stack["region"] + "/" + REQUESTS
+            self.state["queues"].pop(name, None)
+            self.state["topics"] = [t for t in self.state["topics"] if t != name]
 
     def event(self, name, stack, status, reason=None, logical=None):
         number = self.serial()
@@ -1070,7 +1104,7 @@ class StandIn:
         name = one["stack-name"]
         text, types, declared = template_shape(one["template-file"])
         given = dict(p.partition("=")[::2] for p in options.get("parameter-overrides", []))
-        stack = self.state["stacks"].get(name)
+        stack = self.find_stack(name)[1]
         creating = stack is None
         action = fault.get("do") if fault else None
         if stack and (stack["status"] == "ROLLBACK_COMPLETE" or "IN_PROGRESS" in stack["status"]):
@@ -1107,6 +1141,7 @@ class StandIn:
                     region, ACCOUNT, name, "%08d" % self.serial()
                 ),
                 "events": [], "outputs": {}, "parameters": {}, "types": [], "text": "",
+                "region": region,
             }
             self.state["stacks"][name] = stack
         verb = "CREATE" if creating else "UPDATE"
@@ -1130,7 +1165,7 @@ class StandIn:
                 255,
             )
         stack.update(parameters=values, types=sorted(types), text=text)
-        self.make_resources(stack, types, values)
+        self.make_resources(name, stack, types, values)
         if action == "hang":
             # The operation goes on in AWS whatever becomes of the CLI.
             stack["next"] = [verb + "_IN_PROGRESS"] * 2 + [verb + "_COMPLETE"]
@@ -1156,7 +1191,9 @@ class StandIn:
         stack["zone"] = subnets[values["SubnetId"]]
         return None
 
-    def make_resources(self, stack, types, values):
+    def make_resources(self, name, stack, types, values):
+        if "AWS::IAM::Role" in types:
+            self.state["roles"][name + HOST_ROLE_END] = a_role(policies={"agentspace": {}})
         if "AWS::EC2::VPC" in types:
             outputs = stack["outputs"]
             outputs.setdefault("VpcId", resource_id("vpc", self.serial()))
@@ -1176,14 +1213,14 @@ class StandIn:
                 stack["outputs"]["InstanceId"] = instance
                 self.state["instances"][instance] = {
                     "state": "running", "next": [], "type": kind, "zone": stack["zone"],
-                    "root": resource_id("vol", number), "ping": 0,
+                    "root": resource_id("vol", number), "ping": 0, "region": stack["region"],
                     "tags": {"project": values.get("HostName", "")},
                 }
         if "AWS::SQS::Queue" in types:
-            self.state["queues"].setdefault("agentspace-requests.fifo", {"messages": []})
+            self.state["queues"].setdefault(stack["region"] + "/" + REQUESTS, {"messages": []})
         if "AWS::SNS::Topic" in types and "AWS::SQS::Queue" in types:
-            if "agentspace-requests.fifo" not in self.state["topics"]:
-                self.state["topics"].append("agentspace-requests.fifo")
+            if stack["region"] + "/" + REQUESTS not in self.state["topics"]:
+                self.state["topics"].append(stack["region"] + "/" + REQUESTS)
 
     def describe_one(self, name, stack):
         return {
@@ -1204,7 +1241,8 @@ class StandIn:
     def do_cloudformation_describe_stacks(self, region, one, options, fault):
         if "stack-name" not in one:
             return {"Stacks": [
-                self.describe_one(name, stack) for name, stack in self.state["stacks"].items()]}
+                self.describe_one(name, stack) for name, stack in self.state["stacks"].items()
+                if stack["region"] == region]}
         name, stack = self.find_stack(one["stack-name"])
         if stack:
             self.step(stack)
@@ -1236,6 +1274,9 @@ class StandIn:
         fails = in_use or (fault and fault.get("do") == "delete_fail")
         stack.update(status="DELETE_IN_PROGRESS")
         stack["next"] = ["DELETE_IN_PROGRESS", "DELETE_FAILED" if fails else "GONE"]
+        if fault and "message" in fault:
+            self.event(name, stack, "DELETE_IN_PROGRESS", "User Initiated")
+            self.event(name, stack, "DELETE_FAILED", fault["message"], "Resource")
         return None
 
     def do_cloudformation_wait(self, region, one, options, fault, waiter):
@@ -1282,6 +1323,9 @@ class StandIn:
             ]
         }
 
+    def here(self, table):
+        return {k: v for k, v in self.state[table].items() if v["region"] == self.region}
+
     def matches(self, tags, filters):
         for text in filters:
             found = re.fullmatch(r"Name=([^,]+),Values=(.*)", text)
@@ -1297,12 +1341,12 @@ class StandIn:
     def do_ec2_describe_instances(self, region, one, options):
         wanted = options.get("instance-ids")
         for instance in wanted or []:
-            if instance not in self.state["instances"]:
+            if instance not in self.here("instances"):
                 raise aws_error(
                     "InvalidInstanceID.NotFound", "describe-instances", "No such instance."
                 )
         answer = []
-        for key, instance in self.state["instances"].items():
+        for key, instance in self.here("instances").items():
             if wanted and key not in wanted:
                 continue
             if not self.matches(instance["tags"], options.get("filters", [])):
@@ -1322,7 +1366,7 @@ class StandIn:
         return {"Reservations": [{"Instances": [e]} for e in answer]}
 
     def volume(self, key, operation):
-        if key not in self.state["volumes"]:
+        if key not in self.here("volumes"):
             raise aws_error(
                 "InvalidVolume.NotFound", operation, "The volume does not exist."
             )
@@ -1333,7 +1377,7 @@ class StandIn:
         for key in wanted or []:
             self.volume(key, "describe-volumes")
         answer = []
-        for key, volume in list(self.state["volumes"].items()):
+        for key, volume in self.here("volumes").items():
             if wanted and key not in wanted:
                 continue
             # A volume marked `any` stands for a look-up that gave back more than was asked.
@@ -1376,7 +1420,7 @@ class StandIn:
                 raise usage("a tag is not Key=,Value=")
             tags[found.group(1)] = found.group(2)
         for key in options["resources"]:
-            thing = self.state["instances"].get(key) or self.state["volumes"].get(key)
+            thing = self.here("instances").get(key) or self.here("volumes").get(key)
             if not thing:
                 raise aws_error("InvalidID", "create-tags", "No such resource.")
             thing["tags"].update(tags)
@@ -1394,14 +1438,14 @@ class StandIn:
         self.state["volumes"][key] = {
             "size": int(one["size"]), "iops": int(one["iops"]),
             "throughput": int(one["throughput"]), "type": one["volume-type"],
-            "zone": one["availability-zone"], "tags": tags, "attachment": None,
+            "zone": one["availability-zone"], "tags": tags, "attachment": None, "region": region,
             "state": "creating", "next": ["creating", "available"],
         }
         return {"VolumeId": key, "State": "creating", "Size": int(one["size"])}
 
     def do_ec2_attach_volume(self, region, one, options):
         volume = self.volume(one["volume-id"], "attach-volume")
-        instance = self.state["instances"].get(one["instance-id"])
+        instance = self.here("instances").get(one["instance-id"])
         if volume["state"] != "available" or volume["attachment"]:
             raise aws_error("IncorrectState", "attach-volume", "The volume is not available.")
         if not instance or instance["zone"] != volume["zone"]:
@@ -1416,13 +1460,15 @@ class StandIn:
         return {"VolumeModification": {"VolumeId": one["volume-id"], "ModificationState": "modifying"}}
 
     def do_ec2_describe_volumes_modifications(self, region, one, options):
-        changes = self.volume(one["volume-ids"], "describe-volumes-modifications").get("changes")
+        found = re.fullmatch(r"Name=volume-id,Values=([^,]*)", " ".join(options["filters"]))
+        if not found:
+            raise usage("a filter is not Name=volume-id,Values=")
+        changes = self.here("volumes").get(found.group(1), {}).get("changes")
         if not changes:
-            raise aws_error("InvalidVolumeModification.NotFound", "describe-volumes-modifications",
-                            "The volume has no change.")
+            return {"VolumesModifications": []}
         state = changes.pop(0) if len(changes) > 1 else changes[0]
         return {"VolumesModifications": [
-            {"VolumeId": one["volume-ids"], "ModificationState": state, "TargetSize": 33}]}
+            {"VolumeId": found.group(1), "ModificationState": state, "TargetSize": 33}]}
 
     def do_ec2_detach_volume(self, region, one, options):
         volume = self.volume(one["volume-id"], "detach-volume")
@@ -1443,7 +1489,7 @@ class StandIn:
 
     def do_ec2_start_instances(self, region, one, options):
         for key in options["instance-ids"]:
-            instance = self.state["instances"][key]
+            instance = self.here("instances")[key]
             if instance["state"] != "stopped":
                 raise aws_error("IncorrectInstanceState", "start-instances", "Not stopped.")
             instance.update(state="pending", next=["pending", "running"], ping=0)
@@ -1451,13 +1497,13 @@ class StandIn:
 
     def do_ec2_stop_instances(self, region, one, options):
         for key in options["instance-ids"]:
-            instance = self.state["instances"][key]
+            instance = self.here("instances")[key]
             instance.update(state="stopping", next=["stopping", "stopped"])
         return {"StoppingInstances": []}
 
     def do_ec2_wait(self, region, one, options, fault, waiter):
         for key in options["instance-ids"]:
-            instance = self.state["instances"][key]
+            instance = self.here("instances")[key]
             while instance["next"]:
                 self.step(instance, "state")
             if instance["state"] != "stopped":
@@ -1471,7 +1517,7 @@ class StandIn:
         return {"Parameter": {"Name": one["name"], "Value": resource_id("ami", 7)}}
 
     def online(self, key):
-        instance = self.state["instances"].get(key)
+        instance = self.here("instances").get(key)
         if not instance or instance["state"] != "running":
             return False
         instance["ping"] += 1
@@ -1487,7 +1533,7 @@ class StandIn:
         ]}
 
     def do_ssm_send_command(self, region, one, options, profile):
-        instance = self.state["instances"].get(one["instance-ids"])
+        instance = self.here("instances").get(one["instance-ids"])
         if not instance or instance["state"] != "running" or instance["ping"] <= 2:
             raise aws_error("InvalidInstanceId", "send-command", "Instances not in a valid state.")
         number = self.serial()
@@ -1506,7 +1552,7 @@ class StandIn:
         return {"Status": status, "StatusDetails": status, "StandardOutputContent": "up 1 min"}
 
     def do_ssm_start_session(self, region, one, options, profile):
-        instance = self.state["instances"].get(one["target"])
+        instance = self.here("instances").get(one["target"])
         if not instance or instance["state"] != "running":
             raise aws_error("TargetNotConnected", "start-session", "Target is not connected.")
         if one["document-name"] != "AWS-StartSSHSession" or one["parameters"] != "portNumber=22":
@@ -1534,8 +1580,8 @@ class StandIn:
         name = one["role-name"]
         if name in self.state["roles"]:
             raise aws_error("EntityAlreadyExists", "create-role", "The role exists.")
-        role = {"trust": self.document(one["assume-role-policy-document"]), "policies": {},
-                "attached": []}
+        role = a_role(trust=self.document(one["assume-role-policy-document"]),
+                      description=one.get("description", ""))
         if self.state["foreign_policy"]:
             role["policies"]["somebody-elses"] = {}
         self.state["roles"][name] = role
@@ -1545,7 +1591,7 @@ class StandIn:
         role = self.role(one["role-name"], "get-role")
         return {"Role": {
             "RoleName": one["role-name"], "Arn": role_arn(one["role-name"]),
-            "AssumeRolePolicyDocument": role["trust"],
+            "AssumeRolePolicyDocument": role["trust"], "Description": role["description"],
         }}
 
     def do_iam_put_role_policy(self, region, one, options):
@@ -1585,7 +1631,9 @@ class StandIn:
         return ""
 
     def do_iam_list_roles(self, region, one, options):
-        return {"Roles": [{"RoleName": n, "Arn": role_arn(n)} for n in self.state["roles"]]}
+        return {"Roles": [
+            {"RoleName": n, "Arn": role_arn(n), "Description": role["description"]}
+            for n, role in self.state["roles"].items()]}
 
     def do_iam_update_role(self, region, one, options):
         self.role(one["role-name"], "update-role")["description"] = one["description"]
@@ -1664,8 +1712,10 @@ def sign_in_items(age_seconds):
     """An older entry first and last, so that "the latest issuedAt" is a choice."""
     now = int(time.time())
     return [
-        {"issuedAt": now - age_seconds - 200000, "expiresAt": now + 100, "status": "ACTIVE"},
-        {"issuedAt": now - age_seconds, "expiresAt": now + 7000000, "status": "ACTIVE"},
+        {"issuedAt": now - age_seconds - 200000, "expiresAt": now + 100, "status": "ACTIVE",
+         "clientType": "MCP"},
+        {"issuedAt": now - age_seconds, "expiresAt": now + 7000000, "status": "ACTIVE",
+         "clientType": "CLI"},
         {"issuedAt": now - age_seconds - 90000, "expiresAt": now + 200, "status": "ACTIVE"},
     ]
 
@@ -1689,7 +1739,7 @@ def compiled():
     when the process ends."""
     folder = tempfile.TemporaryDirectory(prefix="age-compiled-")
     text = Path(__file__).read_text(encoding="utf-8").partition("\n# The bench: ")[0]
-    text = re.sub(r"(?m)^import (?:argparse|py_compile|queue|unittest)$", "", text)
+    text = re.sub(r"(?m)^import (?:argparse|py_compile|queue|types|unittest)$", "", text)
     source = Path(folder.name) / "stand_in.py"
     source.write_text(text, encoding="utf-8")
     py_compile.compile(str(source), cfile=str(source) + "c", doraise=True)
@@ -1718,6 +1768,12 @@ class Bench:
         if settings is None:
             settings = self.usual_settings(stacks, run_command)
         self.settings.write_text(settings, encoding="utf-8")
+        # What the calls run as is what is signed in to. The rest is what a session MUST NOT be given.
+        profile = SIGNED_IN if "source_profile = " + SIGNED_IN in settings else "default"
+        self.variables = {
+            "AWS_PROFILE": profile, "AWS_DEFAULT_PROFILE": profile, "AWS_SECURITY_TOKEN": "",
+            "AWS_CREDENTIAL_EXPIRATION": iso(0), "AWS_ACCOUNT_ID": ACCOUNT,
+        }
         state = new_state()
         state["sign_ins"] = sign_in_items(age)
         write_json(self.aws / "state.json", state)
@@ -1798,16 +1854,16 @@ class Bench:
             AWS_CONFIG_FILE=str(self.settings),
             AWS_SHARED_CREDENTIALS_FILE=str(self.home / ".aws" / "credentials"),
             AWS_EC2_METADATA_DISABLED="true",
-            AWS_PROFILE="default", AWS_DEFAULT_PROFILE="default",
             TMP=str(self.tmp), TEMP=str(self.tmp), TMPDIR=str(self.tmp),
             PATH=str(self.empty),
             AGENTSPACE_AWS_CMD=str(self.program),
             AGENTSPACE_CHECK_PAUSE=pause,
             AGENTSPACE_CHECK_CALL_SECONDS=seconds,
         )
+        env.update(self.variables)
         return env
 
-    def start(self, *args, **knobs):
+    def start(self, *args, stdout=None, **knobs):
         out = open(self.folder / "stdout", "wb")
         err = open(self.folder / "stderr", "wb")
         extra = (
@@ -1817,7 +1873,7 @@ class Bench:
         try:
             return subprocess.Popen(
                 [sys.executable, "-I", "-B", str(self.check)] + list(args),
-                stdin=subprocess.DEVNULL, stdout=out, stderr=err, env=self.env(**knobs),
+                stdin=subprocess.DEVNULL, stdout=stdout or out, stderr=err, env=self.env(**knobs),
                 cwd=str(self.folder), **extra
             )
         finally:
@@ -1964,9 +2020,9 @@ def leaks(result):
         found.append("An ARN is in the output")
     if re.search(r"\b(i|vol|vpc|subnet|sg|ami|snap)-[0-9a-f]{8,}", text):
         found.append("A resource ID is in the output")
-    for address in ("198.51.100.77", "10." + "20.3.4", "exampleoperator"):
+    for address in ("198.51.100.77", "10." + "20.3.4", "exampleoperator", SIGNED_IN):
         if address in text:
-            found.append("An address or a user of an answer is in the output")
+            found.append("An address, a user or the profile signed in to is in the output")
     if "Traceback" in text:
         found.append("A traceback is in the output")
     if any(b > 126 or (b < 32 and b not in (10, 13)) for b in result.raw):
@@ -2018,7 +2074,10 @@ def not_removed_problems(result, name):
         problems.append("The last line is not 'Not removed: ...'")
     if name not in last:
         problems.append("The last line does not name what is left")
-    if not last.endswith("Run it again with --clean-up {}".format(result.run)):
+    ending = " in us-east-1. Run it again with --clean-up {}".format(result.run)
+    if result.name("-network") in last:
+        ending += ". Delete the stack {}, never its VPC by hand".format(result.name("-network"))
+    if not last.endswith(ending):
         problems.append("The last line does not say how to remove it")
     if result.code != 1:
         problems.append("Exit {}".format(result.code))
@@ -2067,7 +2126,8 @@ NO_PROFILE = (
     "nothing about the role"
 )
 YOUNG = "The sign-in was under 12 hours old, so this run shows nothing about an old one"
-ALL_GONE = "Everything this run made is gone"
+ALL_GONE = "Nothing of run {} is left in {}"
+NONE_FOUND = ("Nothing of run {} was found in {}. A run's first line gives its number and its region")
 
 
 def unrefused_control_problems(result):
@@ -2080,7 +2140,7 @@ def live_problems(bench):
     """The live network, and everything else of others, is in no call at all."""
     return [
         "A {} named {}".format(e["kind"], name)
-        for e in bench.log() for name in LIVE if any(name in a for a in e["args"])
+        for e in bench.log() for a in e["args"] for name in names_live(a)
     ]
 
 
@@ -2155,9 +2215,9 @@ class Base(unittest.TestCase):
     def clean(self, result):
         self.assertEqual(leaks(result), [], result.brief())
 
-    def nothing_left(self, result):
+    def nothing_left(self, result, region="us-east-1"):
         self.assertEqual(result.bench.left(), [], result.brief())
-        self.assertEqual(result.last, ALL_GONE, result.brief())
+        self.assertEqual(result.last, ALL_GONE.format(result.run, region), result.brief())
 
 
 class ListTests(Base):
@@ -2408,6 +2468,8 @@ class WholeRunTests(Base):
             r"run it again with --clean-up \d{8}[a-z]{2}$",
         )
         self.assertEqual(result.lines[0].count(result.run), 2)
+        self.assertRegex(
+            result.lines[1], r"^The newest ACTIVE sign-in is 13 h \d\d min old, made by CLI$")
         now = time.gmtime()
         month, day, hour = (int(result.run[at:at + 2]) for at in (0, 2, 4))
         self.assertEqual((month, day), (now.tm_mon, now.tm_mday), "The run is named by the UTC day")
@@ -2462,7 +2524,7 @@ class WholeRunTests(Base):
             stack_call = e["kind"] in ("cloudformation deploy", "cloudformation delete-stack")
             if stack_call and not e["stack"].endswith("-control"):
                 self.assertEqual(e["vars"], list(SESSION_VARS), e["args"][:2])
-                self.assertEqual(e["profile_env"], [], "The profile variables are taken out")
+                self.assertEqual(e["mixed"], [], "Nothing is mixed into the session")
                 sessions.append(e["session"])
                 self.assertEqual(
                     log[at - 1]["args"],
@@ -2476,6 +2538,7 @@ class WholeRunTests(Base):
                 )
             else:
                 self.assertEqual(e["vars"], [], e["args"][:2])
+                self.assertIn("AWS_ACCOUNT_ID", e["mixed"], "The bench sets what is taken out")
             if e["kind"] == "ssm send-command":
                 self.assertEqual(
                     e["args"][4:8], ["--output", "json", "--profile", "agentspace-run-command"])
@@ -2535,6 +2598,12 @@ class WholeRunTests(Base):
         self.assertEqual(overrides(deploys[4]).get("InstanceType"), "m9g.large")
         self.assertTrue(deploys[4]["requests_policy"], "Changed to the shipped template")
 
+        for e in deploys:
+            # The value that the template sets, or the stack's own name where it sets none.
+            wanted = [v.replace("!Ref HostName", "agentspace-host-" + result.name())
+                      for v in e["template_projects"]] or [e["stack"]]
+            self.assertEqual(e["tags"], ["project=" + v for v in wanted], e["stack"])
+
         offerings = bench.calls("ec2 describe-instance-type-offerings")[0]["args"]
         self.assertEqual(
             offerings[6:],
@@ -2556,6 +2625,14 @@ class WholeRunTests(Base):
             for flag in ("--role-name", "--policy-name"):
                 if flag in e["args"]:
                     self.assertEqual(e["args"][e["args"].index(flag) + 1], result.name(), flag)
+        for kind, words in (("iam create-role", "us-east-1"), ("iam update-role", "us-east-1, changed")):
+            args = bench.calls(kind)[0]["args"]
+            self.assertEqual(args[args.index("--description") + 1], ROLE_WORDS + words)
+
+    def test_a_request_that_was_dropped_is_sent_again(self):
+        sent = [e["args"][-1] for e in self.whole().bench.calls("sns publish")]
+        self.assertEqual(len(sent), 2)
+        self.assertEqual(len(set(sent)), 2, "Each with a deduplication ID of its own")
 
     def test_the_change_of_the_disk_is_read_to_its_end(self):
         self.assertEqual(growth_problems(self.whole()), [])
@@ -2604,6 +2681,7 @@ class VariedRunTests(Base):
             if e["kind"] not in ("configure get", "signin list-sessions")
         }
         self.assertEqual(regions, {"eu-west-1"})
+        self.nothing_left(result, "eu-west-1")
 
     def test_no_run_command_profile(self):
         bench = Bench(self, run_command=False)
@@ -2630,6 +2708,7 @@ class NewCallTests(Base):
         self.assertEqual(attached_problems(result), [], result.brief())
         self.assertEqual(
             result.verdict("iam list-attached-role-policies"), ["Worked"], result.brief())
+        self.assertEqual(result.verdict("iam delete-role-policy"), ["Worked"], result.brief())
         self.assertEqual(result.code, 1, result.brief())
         self.nothing_left(result)
 
@@ -2640,6 +2719,20 @@ class NewCallTests(Base):
         self.assertEqual(bench.calls("iam attach-role-policy"), [], result.brief())
         self.assertEqual(result.verdict("iam detach-role-policy"), ["Not made"], result.brief())
         self.nothing_left(result)
+
+    REFUSED_DETACH = {
+        "kind": "iam detach-role-policy", "do": "error", "code": "AccessDenied", "message": "no"}
+
+    def test_the_denial_stays_while_the_attached_policy_does(self):
+        bench = Bench(self, faults=[self.REFUSED_DETACH])
+        result = bench.run()
+        self.clean(result)
+        self.assertEqual(result.verdict("iam detach-role-policy"), ["Refused"], result.brief())
+        self.assertEqual(result.verdict("iam delete-role-policy"), ["Not made"], result.brief())
+        self.assertEqual(bench.calls("iam delete-role-policy"), [])
+        role = bench.state()["roles"][result.name()]
+        self.assertEqual((list(role["policies"]), len(role["attached"])), ([result.name()], 1))
+        self.assertEqual(not_removed_problems(result, result.name()), [], result.brief())
 
     def test_a_change_of_a_disk_that_fails(self):
         result = Bench(self, faults=[{
@@ -2672,22 +2765,34 @@ class LeftBeforeTests(Base):
     """What an earlier run left is named, and stops the next run before it makes anything."""
 
     A, B, C, ODD = "12260101ab", "12250303cd", "12240505ef", "agentspace-check-by-hand"
+    # Known by a role alone: its words name another region, this one, and none of the known form.
+    D, E, F = "12230707ij", "12220808kl", "12210909mn"
+    # Known by what CloudFormation left of a host's stack.
+    G = "12201010op"
 
-    def bench(self):
+    def bench(self, region="us-east-1"):
         bench = Bench(self)
-        stack = live_things()["stacks"][SOMEBODYS]
-        role = live_things()["roles"][SOMEBODYS]
+        stack = dict(live_things()["stacks"][SOMEBODYS], region=region)
+        role = a_role()
         own = "agentspace-check-"
+
+        def volume(name, project):
+            return a_volume(name, project, region=region)
         bench.add(
             stacks={own + self.A + "-host": stack, self.ODD: stack,
                     own + "12200202zz-host": dict(stack, status="DELETE_COMPLETE")},
             volumes={
-                resource_id("vol", 9101): a_volume(own + self.A + "-disk", own + self.A),
-                resource_id("vol", 9102): a_volume(own + self.B + "-disk", own + self.B),
-                resource_id("vol", 9103): a_volume("other", own + "12230606gh"),
+                resource_id("vol", 9101): volume(own + self.A + "-disk", own + self.A),
+                resource_id("vol", 9102): volume(own + self.B + "-disk", own + self.B),
+                resource_id("vol", 9103): volume("other", own + "12230606gh"),
             },
             roles={own + self.C: role, own + self.A + "-odd": role, "x-" + own + self.B: role,
-                   own + "AKIA" + "IOSFODNN7EXAMPLE": role},
+                   own + "AKIA" + "IOSFODNN7EXAMPLE": role,
+                   own + self.D: a_role(description=ROLE_WORDS + "eu-west-1, changed"),
+                   own + self.E: a_role(description=ROLE_WORDS + "us-east-1"),
+                   own + self.F: a_role(description=ROLE_WORDS + "eu-west-1 & more"),
+                   own + self.A + "-host" + HOST_ROLE_END: role,
+                   own + self.G + "-host" + HOST_ROLE_END: role},
         )
         return bench
 
@@ -2695,13 +2800,18 @@ class LeftBeforeTests(Base):
             "--clean-up {}")
     LAST = "Things of an earlier run are there, so nothing was made"
 
+    UNSAID = " and the --region its first line gave, if any"
+
     def lines(self):
         odd = "The {} {} is of no run that --clean-up knows, so a person MUST look at it"
         return [
             odd.format("stack", self.ODD), odd.format("role", "agentspace-check-" + self.A + "-odd"),
             odd.format("disk", "agentspace-check-12230606gh"),
             self.HEAD.format(self.A, self.A), self.HEAD.format(self.B, self.B),
-            self.HEAD.format(self.C, self.C) + " and the --region its first line gave, if any",
+            self.HEAD.format(self.C, self.C) + self.UNSAID,
+            self.HEAD.format(self.D, self.D) + " --region eu-west-1",
+            self.HEAD.format(self.E, self.E), self.HEAD.format(self.F, self.F) + self.UNSAID,
+            self.HEAD.format(self.G, self.G) + self.UNSAID,
             self.LAST,
         ]
 
@@ -2714,12 +2824,15 @@ class LeftBeforeTests(Base):
         self.assertEqual(result.last, self.LAST)
         self.assertEqual([l for l in result.lines if "12200202zz" in l], [], "One that is deleted")
         self.assertNotIn("IOSFODNN7", result.out, "Somebody's text is masked")
+        self.assertEqual(result.out.count(" is of no run that "), 4, "A host's own role is of its run")
         for key in ("stacks", "volumes", "roles"):
             self.assertEqual(bench.state()[key], before[key], "Nothing is changed")
 
     def test_another_region_is_named(self):
-        result = self.bench().run("--region", "eu-west-1")
-        self.assertIn(self.HEAD.format(self.B, self.B) + " --region eu-west-1", result.lines)
+        result = self.bench("eu-west-1").run("--region", "eu-west-1")
+        for run in (self.B, self.D):
+            self.assertIn(self.HEAD.format(run, run) + " --region eu-west-1", result.lines)
+        self.assertIn(self.HEAD.format(self.E, self.E), result.lines, "Its role names the default")
 
     LOOKS = (("cloudformation describe-stacks", "Stacks"), ("ec2 describe-volumes", "Volumes"),
              ("iam list-roles", "Roles"))
@@ -2741,7 +2854,8 @@ class LeftBeforeTests(Base):
         bench = self.bench()
         result = bench.run("--clean-up", self.A)
         self.clean(result)
-        self.assertEqual((result.code, result.last), (0, ALL_GONE), result.brief())
+        self.assertEqual(
+            (result.code, result.last), (0, ALL_GONE.format(self.A, "us-east-1")), result.brief())
         self.assertEqual(bench.calls("iam list-roles"), [])
         text = json.dumps(bench.state())
         self.assertNotIn(self.A + "-host", text)
@@ -2890,6 +3004,51 @@ class RefusalTests(Base):
         self.nothing_left(result)
 
 
+class WaitTests(Base):
+    """What a host or a queue is not ready for yet MUST NOT spend a run that waited a day."""
+
+    @staticmethod
+    def ends(status, detail, **more):
+        return dict({"kind": "ssm get-command-invocation", "do": "answer",
+                     "value": {"Status": status, "StatusDetails": detail}}, **more)
+
+    def test_a_host_that_comes_back_late(self):
+        # Four commands are lost, each in its own way, and nine sessions find no agent.
+        lost = (("Failed", "Undeliverable"), ("TimedOut", "DeliveryTimedOut"),
+                ("Failed", "Terminated"), ("Cancelled", "Cancelled"))
+        bench = Bench(self, faults=[self.ends(*pair, last=1) for pair in lost] + [
+            {"kind": "ssm start-session", "do": "error", "code": "TargetNotConnected",
+             "message": "no", "last": 9}])
+        result = bench.run()
+        self.assertEqual(result.code, 0, result.brief())
+        self.assertEqual(len(bench.calls("ssm send-command")), 5)
+        self.assertEqual(len(bench.calls("ssm start-session")), 10)
+        self.nothing_left(result)
+
+    def test_a_command_that_never_comes_through(self):
+        for end, sends, verdict in (
+            (("TimedOut", "Execution Timed Out"), 5, "Failed"), (("Failed", "Failed"), 1, "Failed"),
+            (("Cancelled", "AccessDenied"), 1, "Failed"),
+        ):
+            with self.subTest(end=end):
+                bench = Bench(self, faults=[self.ends(*end)])
+                result = bench.run()
+                self.assertEqual(result.verdict("ssm send-command"), [verdict], result.brief())
+                self.assertIn(end[1], result.reason("ssm send-command")[0])
+                self.assertEqual(len(bench.calls("ssm send-command")), sends)
+                self.assertEqual(result.code, 1, result.brief())
+
+    def test_a_queue_that_never_lets_the_topic_in(self):
+        bench = Bench(self)
+        bench.change(denied=99)
+        result = bench.run()
+        self.assertEqual(result.verdict("sqs receive-message"), ["Failed"], result.brief())
+        self.assertEqual(result.verdict("sns publish"), ["Worked"], result.brief())
+        self.assertEqual(
+            [len(bench.calls(k)) for k in ("sns publish", "sqs receive-message")], [6, 6])
+        self.nothing_left(result)
+
+
 class HalfMadeTests(Base):
     def test_rollback_complete(self):
         bench = Bench(self, faults=[{
@@ -3005,21 +3164,103 @@ class HalfMadeTests(Base):
 
     def test_clean_up_of_a_run_killed_with_an_attached_policy(self):
         result, before = self.killed_at("iam list-attached-role-policies")
-        first = result.bench.log()[before]
+        first = next(e for e in result.bench.log()[before:] if e["kind"] != "configure get")
         self.assertEqual(first["kind"], "iam detach-role-policy", "Before the stacks, not after them")
 
-    def test_clean_up_with_nothing_there(self):
-        bench = Bench(self)
-        result = bench.run("--clean-up", "12270101ab")
+    def test_a_first_delete_that_failed_is_said(self):
+        why = "A made-up reason for arn:" + "aws:iam::" + ACCOUNT + ":role/x " + "word " * 80
+        result = Bench(self, faults=[dict(self.DELETE_FAULT, last=1, message=why)]).run()
+        self.clean(result)
         self.assertEqual(result.code, 0, result.brief())
-        self.assertEqual(result.last, ALL_GONE, result.brief())
+        at = next(n for n, l in enumerate(result.lines) if ": cloudformation delete-stack, a host's" in l)
+        self.assertTrue(result.lines[at].startswith("Worked, "), result.brief())
+        head = "The first delete of {} failed: ".format(result.name("-host"))
+        said = result.lines[at + 1]
+        self.assertTrue(said.startswith(head + "A made-up reason for <...> word"), result.brief())
+        self.assertLessEqual(len(said), len(head) + 300)
+        self.assertEqual(result.out.count("The first delete of "), 1)
+        self.nothing_left(result)
 
-    def test_clean_up_whose_look_up_fails_counts_as_not_removed(self):
-        bench = Bench(self, faults=[{
+
+class CleanUpTests(Base):
+    """--clean-up of a run whose things are put there, so that each rule of the removal has one case."""
+
+    RUN = "12270101ab"
+    OWN = "agentspace-check-" + RUN
+    VOLUME = resource_id("vol", 9201)
+    ATTACHED = {"attachment": {"instance": resource_id("i", 9202), "device": "/dev/sdf"},
+                "state": "in-use"}
+    READ_ONLY = "arn:" + "aws:iam::aws:policy/AmazonSSMReadOnlyAccess"
+
+    def cleaned(self, faults=(), args=(), bench=None, **things):
+        bench = bench or Bench(self, faults=faults)
+        bench.add(**things)
+        result = bench.run("--clean-up", self.RUN, *args)
+        self.clean(result)
+        return result
+
+    def all_gone(self, result, region="us-east-1"):
+        self.assertEqual(result.code, 0, result.brief())
+        self.nothing_left(result, region)
+
+    def a_disk(self, **more):
+        return {self.VOLUME: a_volume(self.OWN + "-disk", self.OWN, **more)}
+
+    def a_run_role(self, **more):
+        return {self.OWN: a_role(policies={self.OWN: {}}, **more)}
+
+    def test_nothing_there(self):
+        result = self.cleaned()
+        self.assertEqual(result.code, 1, result.brief())
+        self.assertEqual(result.last, NONE_FOUND.format(self.RUN, "us-east-1"), result.brief())
+
+    def test_another_region_than_the_runs(self):
+        result = self.cleaned(volumes=self.a_disk(region="eu-west-1"))
+        self.assertEqual(result.code, 1, result.brief())
+        self.assertEqual(result.last, NONE_FOUND.format(self.RUN, "us-east-1"), result.brief())
+        self.assertEqual(result.bench.left(), ["volume"])
+        result = self.cleaned(args=("--region", "eu-west-1"), bench=result.bench)
+        self.all_gone(result, "eu-west-1")
+
+    def test_a_disk_that_something_holds_is_detached(self):
+        self.all_gone(self.cleaned(volumes=self.a_disk(**self.ATTACHED)))
+
+    def test_a_disk_of_another_name_is_left_as_it_is(self):
+        # Only a disk with both of this run's tags is its own, and a detach is a change too.
+        disks = {self.VOLUME: a_volume("somebody", self.OWN, **self.ATTACHED)}
+        result = self.cleaned(volumes=disks)
+        self.assertEqual(result.bench.state()["volumes"][self.VOLUME], disks[self.VOLUME], result.brief())
+        self.assertNotIn("Unexpected error", result.out)
+
+    def test_a_role_with_both_its_policies(self):
+        self.all_gone(self.cleaned(roles=self.a_run_role(attached=[self.READ_ONLY])))
+
+    def test_a_detach_that_is_refused(self):
+        # With the policy on, the denial stays; with it seen off, the role goes.
+        fault = NewCallTests.REFUSED_DETACH
+        self.all_gone(self.cleaned(faults=[fault], roles=self.a_run_role()))
+        result = self.cleaned(faults=[fault], roles=self.a_run_role(attached=[self.READ_ONLY]))
+        self.assertEqual(result.bench.calls("iam delete-role-policy"), [])
+        self.assertEqual(not_removed_problems(result, self.OWN), [], result.brief())
+
+    def test_a_role_that_cannot_be_looked_up_is_not_gone(self):
+        # AWS refuses every look and every delete of it, and says nothing of whether it is there.
+        faults = [{"kind": "iam " + operation, "do": "error", "code": "AccessDenied", "message": "no"}
+                  for operation in ("get-role", "delete-role")]
+        result = self.cleaned(faults=faults, roles=self.a_run_role())
+        self.assertEqual(not_removed_problems(result, self.OWN), [], result.brief())
+
+    def test_a_role_that_is_not_listed_at_first(self):
+        # Both looks of the first round miss it, so the look at the end and the second round are what find it.
+        # A look that asked once would miss it there too.
+        self.all_gone(self.cleaned(faults=[{
+            "kind": "iam get-role", "do": "error", "code": "NoSuchEntity", "message": "no", "last": 2}],
+            roles=self.a_run_role()))
+
+    def test_a_look_up_that_fails_counts_as_not_removed(self):
+        result = self.cleaned(faults=[{
             "kind": "cloudformation describe-stacks", "do": "error", "code": "Throttling",
-            "message": "Rate exceeded",
-        }])
-        result = bench.run("--clean-up", "12270101ab")
+            "message": "Rate exceeded"}])
         self.assertEqual(result.code, 1, result.brief())
         self.assertTrue(result.last.startswith("Not removed: "), result.brief())
 
@@ -3092,6 +3333,17 @@ class AgeTests(Base):
     def test_an_entry_with_no_time(self):
         self.unread(items=[{"status": "ACTIVE"}])
 
+    def test_a_time_later_than_the_clock(self):
+        self.unread(items=[{"issuedAt": int(time.time()) + 3600, "status": "ACTIVE"}])
+
+    def test_what_made_the_sign_in(self):
+        said = load_check().client_of
+        for client in ("CLI", "MCP", "a_new-Client2", "x" * 20):
+            self.assertEqual(said({"clientType": client}), client)
+        for entry in ({}, {"clientType": None}, {"clientType": 7}, {"clientType": ""}, None,
+                      {"clientType": "x" * 21}, {"clientType": "a b"}, {"clientType": "CLI\n"}):
+            self.assertEqual(said(entry), "an unnamed client", entry)
+
     NONE_ACTIVE = "The sign-in's age could not be read: AWS lists no sign-in that is ACTIVE"
 
     def test_none_that_is_active(self):
@@ -3136,8 +3388,11 @@ class AgeTests(Base):
         self.assertNotIn("newer sign-in", result.out)
 
     def test_under_twelve_hours(self):
-        result = Bench(self, age=3600 + 5).run()
+        bench = Bench(self)
+        bench.change(sign_ins=[{"issuedAt": int(time.time()) - 3605, "status": "ACTIVE"}])
+        result = bench.run()
         self.assertEqual(result.code, 0, result.brief())
+        self.assertRegex(result.lines[1], "made by an unnamed client$")
         self.assertIn(YOUNG, result.lines, result.brief())
         cases, _ = result.cases()
         self.assertLessEqual({r[1] for rows in cases.values() for r in rows},
@@ -3253,24 +3508,77 @@ class RefusedToStartTests(Base):
         bench.program = bench.aws / "nothing-here"
         self.refused(bench)
 
+    BOTH = ((), ("--clean-up", "12270101ab"))
+
+    def test_keys_in_the_environment(self):
+        for name in SESSION_VARS + ("AWS_SECURITY_TOKEN",):
+            for args in self.BOTH:
+                with self.subTest(name=name, args=args):
+                    bench = Bench(self)
+                    bench.variables[name] = "planted-value"
+                    result = self.refused(bench, *args)
+                    self.assertEqual(bench.log(), [])
+                    self.assertTrue(result.last.startswith(name + " is set"), result.brief())
+                    self.assertNotIn("planted-value", result.out + result.err)
+
+    def test_another_profile_than_the_one_signed_in_to(self):
+        for variables, name in (
+            ({"AWS_PROFILE": "elsewhere"}, "AWS_PROFILE"),
+            ({"AWS_DEFAULT_PROFILE": "elsewhere"}, "AWS_DEFAULT_PROFILE"),
+            ({"AWS_PROFILE": SIGNED_IN, "AWS_DEFAULT_PROFILE": "elsewhere"}, "AWS_DEFAULT_PROFILE"),
+            ({}, "AWS_PROFILE"),
+        ):
+            for args in self.BOTH:
+                with self.subTest(variables=variables, args=args):
+                    bench = Bench(self)
+                    bench.variables = variables
+                    result = self.refused(bench, *args)
+                    self.assertEqual([e["kind"] for e in bench.calls()], ["configure get"])
+                    self.assertTrue(result.last.startswith(name + " "), result.brief())
+                    self.assertNotIn("elsewhere", result.out + result.err)
+
+    def test_the_profile_signed_in_to_in_either_variable_or_by_default(self):
+        for stacks, variables in (
+            (True, {"AWS_DEFAULT_PROFILE": SIGNED_IN}), (True, {"AWS_PROFILE": SIGNED_IN}), (False, {}),
+        ):
+            bench = Bench(self, stacks=stacks, run_command=stacks)
+            bench.variables = variables
+            result = bench.run("--clean-up", "12270101ab")
+            self.assertEqual(result.last, NONE_FOUND.format(result.run, "us-east-1"), result.brief())
+
+    def test_a_profile_that_cannot_be_read(self):
+        self.refused(Bench(self, faults=[{
+            "kind": "configure get", "do": "error", "message": "The settings cannot be parsed"}]))
+
     def test_a_queue_already_there(self):
         bench = Bench(self)
-        bench.change(queues={"agentspace-requests.fifo": {"messages": []}})
+        bench.change(queues={"us-east-1/" + REQUESTS: {"messages": []}})
         result = self.refused(bench)
         self.assertIn("agentspace-requests", result.out + result.err)
 
     def test_a_topic_already_there(self):
         bench = Bench(self)
-        bench.change(topics=["agentspace-requests.fifo"])
+        bench.change(topics=["us-east-1/" + REQUESTS])
         result = self.refused(bench)
         self.assertIn("agentspace-requests", result.out + result.err)
 
     def test_a_look_up_that_cannot_tell_makes_no_requests_stack(self):
         # The stack would take a live queue's or topic's name, and its delete would take the live one.
-        for kind in ("sqs get-queue-url", "sns list-topics"):
-            with self.subTest(kind=kind):
-                bench = Bench(self, faults=[{
-                    "kind": kind, "do": "error", "code": "AccessDenied", "message": "no"}])
+        # Looked for at the start, and again right before the stack is asked for.
+        unread = {"do": "error", "code": "AccessDenied", "message": "no"}
+        queue = {"QueueUrl": "https://sqs.us-east-1.amazonaws.com/" + ACCOUNT + "/" + REQUESTS}
+        topic = {"TopicArn": "arn:" + "aws:sns:us-east-1:" + ACCOUNT + ":" + REQUESTS}
+        for kind, first, fault, words in (
+            ("sqs get-queue-url", 1, unread, "needs "),
+            ("sns list-topics", 1, unread, "needs "),
+            ("sqs get-queue-url", 2, unread, "could not be read: "),
+            ("sns list-topics", 2, unread, "could not be read: "),
+            ("sqs get-queue-url", 2, {"do": "answer", "value": queue}, "A queue named " + REQUESTS),
+            ("sns list-topics", 2, {"do": "answer", "value": {"Topics": [topic]}},
+             "A topic named " + REQUESTS),
+        ):
+            with self.subTest(kind=kind, first=first, words=words):
+                bench = Bench(self, faults=[dict(fault, kind=kind, first=first)])
                 result = bench.run()
                 self.clean(result)
                 self.assertEqual(result.code, 1, result.brief())
@@ -3280,6 +3588,8 @@ class RefusedToStartTests(Base):
                 self.assertEqual(
                     result.verdict("cloudformation deploy", "the requests stack made"),
                     ["Not made"], result.brief())
+                self.assertIn(
+                    words, result.reason("cloudformation deploy", "the requests stack made")[0])
                 self.nothing_left(result)
 
 
@@ -3291,6 +3601,7 @@ class DryRunTests(Base):
         self.assertEqual(bench.log(), [], "No process is started")
         # The policy of AWS's own names no account.
         result.out = result.out.replace("arn:" + "aws:iam::aws:policy/", "")
+        result.out = result.out.replace("--tags project=" + LIVE_NETWORK, "")
         self.assertEqual(leaks(result), [])
         calls = []
         for line in result.lines:
@@ -3400,6 +3711,18 @@ class SignalTests(Base):
         self.assertIn("Still removing", result.out + result.err, result.brief())
         self.interrupted(result)
 
+    def test_in_the_removal_alone(self):
+        bench = Bench(self, faults=[{
+            "kind": "cloudformation delete-stack", "stack": "-host", "do": "slow", "seconds": 2}])
+        process = bench.start()
+        bench.mark("slow", process)
+        self.send(process, self.signals()[0])
+        result = bench.finish(process)
+        self.assertIn("Interrupted", result.lines, result.brief())
+        self.assertEqual({r[0] for rows in result.cases()[0].values() for r in rows}, {"Worked"})
+        self.assertEqual(result.code, 1, result.brief())
+        self.nothing_left(result)
+
     def test_in_a_change_of_a_stack_which_is_waited_for_before_its_delete(self):
         bench = Bench(self, faults=[{
             "kind": "cloudformation deploy", "stack": "-network", "do": "hang", "first": 2,
@@ -3430,7 +3753,8 @@ class SignalTests(Base):
         self.assertIn(" worked, on a sign-in 1 h 00 min old at the start", end[0], result.brief())
         self.assertEqual(end[1:3], [NO_PROFILE, YOUNG], result.brief())
         self.assertIn("newer sign-in", end[3].lower(), result.brief())
-        self.assertEqual(end[4:], ["Interrupted", ALL_GONE], result.brief())
+        self.assertEqual(
+            end[4:], ["Interrupted", ALL_GONE.format(result.run, "us-east-1")], result.brief())
 
     def test_the_removal_order(self):
         bench = Bench(self, faults=[{"kind": "ec2 modify-volume", "do": "slow", "seconds": 2}])
@@ -3457,6 +3781,7 @@ class SignalTests(Base):
 class UnexpectedTests(Base):
     """An error the check did not look for, planted in one step and in one removal."""
 
+    RUN = CleanUpTests.RUN
     UNSAID = "text-that-must-stay-unsaid"
 
     def raised(self, old):
@@ -3475,6 +3800,26 @@ class UnexpectedTests(Base):
             sorted(result.cases()[0]), sorted((k, c) for k, c, _ in listed_cases()),
             result.brief())
         self.nothing_left(result)
+
+    def test_in_a_clean_up(self):
+        bench = Bench(self)
+        old = "    def remove_disks(self):\n"
+        bench.plant(old, old + "        raise KeyError()\n")
+        result = CleanUpTests.cleaned(self, bench=bench, roles={CleanUpTests.OWN: a_role()})
+        self.assertIn("Unexpected error: KeyError", result.lines, result.brief())
+        self.assertEqual(result.code, 1, result.brief())
+        self.nothing_left(result)
+
+    def test_a_line_that_cannot_be_written(self):
+        bench = Bench(self)
+        process = bench.start(stdout=subprocess.PIPE)
+        self.assertIn(b" in us-east-1, begun ", process.stdout.readline())
+        process.stdout.close()
+        result = bench.finish(process)
+        self.assertEqual(result.code, 1, result.brief())
+        self.assertEqual(bench.left(), [], "And the removal goes on")
+        self.assertEqual(
+            {e["status"] for e in bench.log("end") if e["kind"] == "ec2 delete-volume"}, {0})
 
     def test_in_a_removal(self):
         # The volume's removal fails; the others MUST still be made.
@@ -3511,6 +3856,7 @@ def shaped():
         ("/home/examplehome/.aws/config", "examplehome"),
         ("C:\\Users\\otherhome\\thing.txt", "otherhome"),
         ("/Users/thirdhome/x", "thirdhome"),
+        ("/c/Users/fourthhome/x", "fourthhome"),
         ("AbCdEfGhIjKlMnOpQrStUvWx12", "GhIjKlMn"),
         ("c2VjcmV0/dmFsdWU+aGVyZQ==abc1234567", "dmFsdWU"),
     ]
@@ -3577,7 +3923,7 @@ class MaskTests(Base):
         run_of_text = "Zq9Xw8Vu7Ts6Rr5Qp4On3Ml2Kj1Hg0Fe9Dc8Ba7"
         bench = Bench(self, faults=[
             {"kind": "sts get-caller-identity", "do": "error", "code": "AccessDenied",
-             "message": "a\x1b[31mred\x07bell\r\nnext\ttab caf\u00e9 end"},
+             "message": "a\x1b[31mred\x07bell\r\nnext\ttab caf\u00e9 for (signed-in) end"},
             {"kind": "ec2 create-tags", "do": "error", "code": "AccessDenied",
              "message": "word " * 200},
             {"kind": "iam get-role", "do": "error", "code": None,
@@ -3624,6 +3970,48 @@ class MaskUnitTests(Base):
             line = "{}, {}".format(kind, case)
             self.assertEqual(self.mask(line), line)
 
+    def test_the_profile_signed_in_to(self):
+        own = "agentspace-check-" + self.RUN + "-host"
+        for profile, text, wanted in (
+            ("my-work", "The profile (my-work) of My-Work's my-works", "The profile (<...>) of <...>'s my-works"),
+            ("agentspace", own + " of agentspace", own + " of <...>"),
+            ("default", "The default one", "The default one"),
+        ):
+            mask = load_check().Mask(self.RUN)
+            mask.hide_profile(profile)
+            self.assertEqual(mask(text), wanted)
+
+
+class EventUnitTests(Base):
+    def test_a_failure_of_another_operation_is_not_this_ones(self):
+        module = load_check()
+        check = module.Check("us-east-1", "12270101ab", [])
+        stack = {"ResourceType": "AWS::CloudFormation::Stack", "PhysicalResourceId": "s", "StackId": "s"}
+        events = [{"ResourceStatus": "UPDATE_FAILED", "ResourceStatusReason": "Later"},
+                  {"ResourceStatus": "UPDATE_FAILED", "ResourceStatusReason": "Oldest"},
+                  dict(stack, ResourceStatus="UPDATE_IN_PROGRESS"),
+                  {"ResourceStatus": "CREATE_FAILED", "ResourceStatusReason": "Before"},
+                  dict(stack, ResourceStatus="CREATE_IN_PROGRESS")]
+        check.stack_events = lambda _stack: module.Answer(0, json.dumps({"StackEvents": events}))
+        self.assertEqual(check.failed_event("x", "UPDATE"), "Oldest")
+        for operation in ("CREATE", "DELETE"):
+            self.assertIsNone(check.failed_event("x", operation), operation)
+
+
+class WindowsUnitTests(Base):
+    def test_a_child_is_out_of_reach_of_the_consoles_ctrl_break(self):
+        module, asked = load_check(), {}
+
+        def popen(_command, **options):
+            asked.update(options)
+            raise OSError()
+
+        module.WINDOWS = True
+        module.subprocess = types.SimpleNamespace(
+            CREATE_NEW_PROCESS_GROUP=0x200, CREATE_NO_WINDOW=0x8000000, PIPE=-1, DEVNULL=-3, Popen=popen)
+        module.run_process(["x"], {}, 1, None, lambda: False)
+        self.assertEqual(asked["creationflags"], 0x8000200)
+
 
 class GuardUnitTests(Base):
     def test_only_this_runs_names_pass_the_guard(self):
@@ -3651,7 +4039,8 @@ class PlantTests(Base):
         self.assertNotIn("Unexpected error", text, result.brief())
         self.assertTrue(result.run, result.brief())
         self.assertTrue(
-            result.last == ALL_GONE or result.last.startswith("Not removed: "), result.brief())
+            result.last == ALL_GONE.format(result.run, "us-east-1")
+            or result.last.startswith("Not removed: "), result.brief())
 
     def test_no_mask(self):
         bench = Bench(self)
@@ -3664,7 +4053,7 @@ class PlantTests(Base):
 
     def test_a_last_line_that_says_all_is_gone(self):
         bench = Bench(self, faults=[HalfMadeTests.DELETE_FAULT])
-        bench.plant("        if left:\n            self.say(", "        if False:\n            self.say(")
+        bench.plant("        if left:\n            network = ", "        if False:\n            network = ")
         result = bench.run()
         self.sound(result)
         self.assertNotEqual(
@@ -3770,12 +4159,12 @@ class PlantTests(Base):
 
     def test_a_removal_that_leaves_the_policy_on(self):
         bench = Bench(self)
-        bench.plant('        self.call("iam detach-role-policy", "--role-name", self.guard(self.own), '
-                    '"--policy-arn", READ_ONLY)\n', "        self.guard(self.own)\n")
-        case = HalfMadeTests("test_clean_up_with_nothing_there")
+        bench.plant('        answer = self.call("iam detach-role-policy", "--role-name", name, '
+                    '"--policy-arn", READ_ONLY)\n', "        answer = Answer(0)\n")
+        case = HalfMadeTests("test_delete_failed")
         result, _ = case.cleaned_after_a_kill(bench, "iam list-attached-role-policies")
         self.sound(result)
-        self.assertNotEqual(result.last, ALL_GONE, result.brief())
+        self.assertTrue(result.last.startswith("Not removed: "), result.brief())
         self.assertIn("role " + result.name(), bench.left())
 
     FILTER = ("                and wanted <= {(text_at(t, \"Key\"), text_at(t, \"Value\")) "
