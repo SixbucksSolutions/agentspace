@@ -4900,7 +4900,8 @@ draft 2020-12, one file per document (D20).** The names follow `<document>.<dire
     (D138 R3, ruled for #0352). From v1.15 the same holds of a command line with none of `--resident`,
     `--gpu`, `--class` and `--label` that shows no GPU lease, no class lease and no lease with a label (D206 G2, G4c;
     D210 Y9), and from v1.16 of one with neither `--memory` nor `--disk` besides that shows no lease made with either
-    (D217).
+    (D217), **and from #0608 of one with no plan, from `--plan` or `--epic`, that shows no lease made with one**, but one that
+    is `plan_too_large` (D217 M4).
   - **They also show where v3 parts from v2:** v3's conformance MUST show that a resident lease's
     document, alone and in a list, and an error naming `resident` validate against v3's schemas
     and fail v2's, so a validator that accepted everything could not pass the check above.
@@ -5009,7 +5010,8 @@ v2 is listed in [Changes in v0.12, within v2](#changes-in-v012-within-v2) and
 **What v3 keeps of v2** (D138 R3, ruled for #0352). From v1.15, "without `--resident`" below means with
 none of `--resident`, `--gpu`, `--class` and `--label`, and the document of a GPU lease, of a class lease and of a lease
 with a label differs from v2's as a resident one's does (D206 G2, G4c; D210 Y9). **From v1.16 `--memory` and `--disk` are
-among those flags too**, and so is a lease made with either among those leases (D217). From v1.15 a `create` on `windows/amd64` is answered by that platform's own sizes, `xl`, `2xl` and `4xl`,
+among those flags too**, and so is a lease made with either among those leases (D217). **From #0608 so are `--plan` and
+`--epic`**, whose lease has `memory_gib`, and no other member that v2 did not give it (D217 M4). From v1.15 a `create` on `windows/amd64` is answered by that platform's own sizes, `xl`, `2xl` and `4xl`,
 and takes `xl` by default, where v2 took `m` (D206 G4b); its document has the same members, meaning the same:
 - **A command line without `--resident`, in any case and in either form, MUST print the JSON
   document v2 printed for it as v1.0 left it, and MUST fail with the errors v2 failed with:** the
@@ -5090,6 +5092,8 @@ v1", word for word as they stood in contract v2 at agentspace's v1.0 release.
 - **`sized_for.turn` names the turn `--turn` named, for a lease made with it** (D84). That lease
   could not be made in v1, and for every lease made without `--turn` the member means what it
   meant in v1.
+- **From #0608 a plan's lease has `memory_gib` too** (D217 M4), which v1's and v2's schemas refuse, within v3 by the ruling
+  above on v1.16. With that member left out its document is what v1's and v2's schemas take.
 - **Reporting every new error under `plan`, to stay v1, was not taken** (D87): a caller acts on
   `field`, and `plan` for a bad `--board` would send it to fix a flag it never gave.
 
