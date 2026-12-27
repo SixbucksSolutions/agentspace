@@ -994,8 +994,8 @@ D127's per-agent figure; Terry left the choice of option (a) to the architect.
     ask for the next size above. One host of that size runs every turn of the release back to back, with no resize between them.
     **Its memory is estimated, then doubled** (Terry, the same day: "if you can do it in 64, ask for 128. If you estimate 256, ask for 512").
     From v1.16's install that MUST be asked by `--memory`, as in `--size 4xl --memory 256`, since a plain Linux `4xl` then has 128 GiB (D221 Z6).
-  - **A price difference MUST be given to Terry as a percent, not in dollars** (Terry, 2026-12-27: "$ is way less interseting to me than % delta"). For C, M and R types 10 to 20% needs no
-    discussion. **At 50% or more** the request MUST say what it buys and why nothing cheaper does: "It isn't an auto no, but i know I need to explore more when some agent asks for it".
+  - **A price difference MUST be given to Terry as a percent, not in dollars** (Terry, 2026-12-27: "$ is way less interseting to me than % delta"). **Up to 30% more an hour
+    needs no word of his when the one who asks says that it gets work to production faster** (Terry, the same evening: "if they swear they can get stuff to prod faster for <= 30% per hour, fuck it, cook my dude"). **At 50% or more** the request MUST say what it buys and why nothing cheaper does: "It isn't an auto no, but i know I need to explore more when some agent asks for it".
   - **Price MUST NOT decide a turn's size** (Terry, 2026-12-25, on v1.14's lease: "I am more time sensitive than money", 11:11am
     Eastern, then "prices are a non factor", 11:12am). The architect recommends the size that finishes soonest, and says what else limits the turn.
 - **A host SHOULD be `linux/arm64` unless the work needs `linux/amd64`** (Terry, 2026-12-23: "I'm fine with amd64
