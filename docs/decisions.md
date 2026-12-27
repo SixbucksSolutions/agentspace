@@ -11319,7 +11319,7 @@ RFC 2119 keywords; the capitals are load-bearing. **Terry, 2026-12-27: "Yes. Lay
 - **S2, the programs MUST make, change and delete a stack in a session of that role** whenever the settings hold the profile: `cloudformation deploy` and `cloudformation delete-stack`, and no other call. Without the profile, every call is as before v1.16, so removing it is the way back.
   - **Each such call MUST begin with a new session,** an hour long, asked with `sts assume-role` as the plain sign-in, and given to that one AWS CLI process in its environment. It MUST NOT be written to disk, printed or logged. The AWS CLI's own cache can hand out a session with minutes left, and a change of type has taken over 10.
   - **A role that cannot be taken is a failure, never a reason to go on as the plain sign-in** (D195 R4).
-- **S3, its rights,** and no others. **Terry approved them on 2026-12-27** ("Approve the role"). Making the role still takes his typed yes at the console (U2). Each is held to names that start `agentspace-` wherever AWS allows it:
+- **S3, its rights,** and no others. **Terry approved them on 2026-12-27** ("Approve the role"). Making the role takes his yes too, typed at the console or given in words (U2). Each is held to names that start `agentspace-` wherever AWS allows it:
 
   | Service | What | Held to |
   |---|---|---|
