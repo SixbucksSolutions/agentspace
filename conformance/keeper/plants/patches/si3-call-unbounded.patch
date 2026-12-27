@@ -1,0 +1,13 @@
+diff --git a/crates/agentspace-keeper/src/sign_in.rs b/crates/agentspace-keeper/src/sign_in.rs
+index 071508c5..c9348ce4 100644
+--- a/crates/agentspace-keeper/src/sign_in.rs
++++ b/crates/agentspace-keeper/src/sign_in.rs
+@@ -426,7 +426,7 @@ impl Read {
+                 args: &all,
+                 env: &[],
+                 cwd: &self.setup.home,
+-                bound: left,
++                bound: Duration::from_secs(600),
+                 ending: Some(&self.ending),
+             })
+             .map_err(|e| match e {

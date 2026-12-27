@@ -1,0 +1,13 @@
+diff --git a/crates/agentspace-keeper/src/sign_in.rs b/crates/agentspace-keeper/src/sign_in.rs
+index 071508c5..5fec930f 100644
+--- a/crates/agentspace-keeper/src/sign_in.rs
++++ b/crates/agentspace-keeper/src/sign_in.rs
+@@ -114,7 +114,7 @@ impl ThreadSignInChecks {
+         ThreadSignInChecks {
+             runner,
+             clock,
+-            offset_at: agentspace_zone::local_utc_offset,
++            offset_at: |_| None,
+             limit: BOUND,
+             ending: Arc::new(AtomicBool::new(false)),
+             running: Arc::new(AtomicBool::new(false)),

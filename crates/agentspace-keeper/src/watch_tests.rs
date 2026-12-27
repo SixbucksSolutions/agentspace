@@ -1,7 +1,8 @@
 //! The keeper's loop, walked on a fake clock and fakes for every trait (docs/keeper.md,
 //! Watching). The implementer's own tests; the test author's are `tests/spec_watch*.rs`.
 
-use crate::{Deps, Env, GuardLockTry, GuardStarter, Records, run};
+use crate::idle::{IdleCall, IdleRun, IdleRunError, IdleRunner};
+use crate::{Deps, Env, GuardLockTry, GuardStarter, Records, ThreadSignInChecks, run};
 use agentspace_keeper_api::{
     Clock, HolderRecord, Locks, Matcher, ProcessInfo, Processes, Query, StartRequest, Started,
     Starter, Stopped, Taken,
@@ -148,6 +149,18 @@ struct World {
     idle_until: Cell<Option<Duration>>,
     /// A start of an idle check panics.
     idle_panics: Cell<bool>,
+    /// What the loop did, in order: each start and the end of the read of the sign-in's end, each
+    /// start and end of the idle check, and each pass.
+    order: RefCell<Vec<&'static str>>,
+    /// The real read of the sign-in's end, when a test gives one; else none is made.
+    sign_in: RefCell<Option<std::sync::Arc<ThreadSignInChecks>>>,
+    /// A start and the end of the read of the sign-in's end panic.
+    sign_in_panics: Cell<bool>,
+    /// The runner of a real read, whose first program each start waits for, so that a read is
+    /// under way, blocked, for every pass after it.
+    hangs: RefCell<Option<std::sync::Arc<Hangs>>>,
+    /// What `AGENTSPACE_AWS_CMD` names, when a test gives a stand-in.
+    aws_cmd: RefCell<Option<PathBuf>>,
 }
 
 /// One start of the guard the fake was asked for.
@@ -197,6 +210,11 @@ impl World {
             idle_ends: RefCell::new(Vec::new()),
             idle_until: Cell::new(None),
             idle_panics: Cell::new(false),
+            order: RefCell::new(Vec::new()),
+            sign_in: RefCell::new(None),
+            sign_in_panics: Cell::new(false),
+            hangs: RefCell::new(None),
+            aws_cmd: RefCell::new(None),
         })
     }
 
@@ -311,6 +329,7 @@ impl Starter for W {
 
 impl Locks for W {
     fn pass(&self, _: &Path) -> Taken {
+        self.0.order.borrow_mut().push("pass");
         self.0.pass_locks.set(self.0.pass_locks.get() + 1);
         Taken::Held(Box::new(()))
     }
@@ -366,6 +385,7 @@ impl GuardStarter for W {
 /// no program.
 impl crate::IdleChecks for W {
     fn start(&self, _: &crate::IdleSetup) {
+        self.0.order.borrow_mut().push("idle start");
         if self.0.idle_panics.get() {
             panic!("The idle check's start fell over.");
         }
@@ -383,7 +403,42 @@ impl crate::IdleChecks for W {
         }
     }
     fn end(&self) {
+        self.0.order.borrow_mut().push("idle end");
         self.0.idle_ends.borrow_mut().push(self.0.second());
+    }
+}
+
+/// The read of the sign-in's end: each start and end is recorded, and nothing is read unless a test
+/// gives the real one.
+impl crate::SignInChecks for W {
+    fn start(&self, setup: &crate::IdleSetup) {
+        self.0.order.borrow_mut().push("sign-in start");
+        if self.0.sign_in_panics.get() {
+            panic!("The read's start fell over.");
+        }
+        if let Some(real) = self.0.sign_in.borrow().as_ref() {
+            real.start(setup);
+        }
+        // Only once `start` has returned: a start that waited for the read would never get here.
+        if let Some(hangs) = self.0.hangs.borrow().as_ref() {
+            let until = std::time::Instant::now() + Duration::from_secs(60);
+            while hangs.0.load(std::sync::atomic::Ordering::SeqCst) == 0 {
+                assert!(
+                    std::time::Instant::now() < until,
+                    "The read started no program"
+                );
+                std::thread::sleep(Duration::from_millis(1));
+            }
+        }
+    }
+    fn end(&self) {
+        self.0.order.borrow_mut().push("sign-in end");
+        if self.0.sign_in_panics.get() {
+            panic!("The read's end fell over.");
+        }
+        if let Some(real) = self.0.sign_in.borrow().as_ref() {
+            real.end();
+        }
     }
 }
 
@@ -459,6 +514,8 @@ struct Ran {
     stand_in: PathBuf,
     /// `idle.log`'s lines, without their times.
     idle: Vec<String>,
+    /// Whether the run left the record of a read of the sign-in's end.
+    sign_in_read: bool,
 }
 
 /// A line of the guard's start: `guard started` or its `failed` line.
@@ -529,11 +586,17 @@ fn watch(world: &Rc<World>, extra: &[&str]) -> Ran {
     } else {
         stand_in.clone().into_os_string()
     };
+    let aws_os = world
+        .aws_cmd
+        .borrow()
+        .as_ref()
+        .map(|p| p.clone().into_os_string());
     let var = move |name: &str| -> Option<OsString> {
         match name {
             "USERPROFILE" | "HOME" => Some(home_os.clone()),
             "AGENTSPACE_STATE_DIR" => Some(state_os.clone()),
             "AGENTSPACE_GUARD_CMD" => Some(stand_in_os.clone()),
+            "AGENTSPACE_AWS_CMD" => aws_os.clone(),
             _ => None,
         }
     };
@@ -553,6 +616,7 @@ fn watch(world: &Rc<World>, extra: &[&str]) -> Ran {
         records: &w,
         guard: &w,
         idle: &w,
+        sign_in: &w,
     };
     let mut args: Vec<String> = vec!["-Watch".into(), "-SshExe".into()];
     args.push(ssh.to_string_lossy().into_owned());
@@ -577,6 +641,7 @@ fn watch(world: &Rc<World>, extra: &[&str]) -> Ran {
         home,
         stand_in,
         idle: timeless(&idle),
+        sign_in_read: state.join("sign-in-read.json").exists(),
     }
 }
 
@@ -1634,4 +1699,104 @@ fn a_holder_the_keeper_stopped_gets_no_reason() {
     let ran = watch_undivided(&w, "3");
     assert_eq!(ran.lines[..2], [started(101), stopped(101)]);
     assert_eq!(holds(&ran), vec!["grace seconds=95 host=swimcoach"]);
+}
+
+// ---- The read of the sign-in's end in the loop (D215 E1) ----
+
+/// Each iteration asks for a read just before its pass, after the check's start, and a keeper's end
+/// ends the read before the check.
+// Plants: si-start-after-the-pass, si-end-after-the-check.
+#[test]
+fn the_sign_ins_read_is_asked_before_each_pass_and_ended_first() {
+    let w = World::new();
+    let ran = watch(&w, &["-MaxPasses", "3"]);
+    assert_eq!(ran.code, 0);
+    assert_eq!(
+        *w.order.borrow(),
+        vec![
+            "idle start",
+            "sign-in start",
+            "pass",
+            "sign-in start",
+            "pass",
+            "sign-in start",
+            "pass",
+            "sign-in end",
+            "idle end",
+        ]
+    );
+}
+
+/// A panic in the start or the end of the read ends nothing in the loop.
+// Plants: si-start-panic-escapes, si-end-panic-escapes.
+#[test]
+fn a_panic_of_the_sign_ins_read_ends_nothing() {
+    let w = World::new();
+    w.sign_in_panics.set(true);
+    let ran = watch(&w, &["-MaxPasses", "3"]);
+    assert_eq!(ran.code, 0);
+    assert_eq!(w.pass_locks.get(), 3);
+    assert_eq!(w.idle_ends.borrow().len(), 1);
+}
+
+/// A runner whose program hangs until the keeper's end, and counts its starts.
+struct Hangs(std::sync::atomic::AtomicU32);
+
+impl IdleRunner for Hangs {
+    fn run(&self, call: &IdleCall) -> Result<IdleRun, IdleRunError> {
+        use std::sync::atomic::Ordering;
+        self.0.fetch_add(1, Ordering::SeqCst);
+        let until = std::time::Instant::now() + Duration::from_secs(60);
+        while !call.ending.is_some_and(|e| e.load(Ordering::SeqCst)) {
+            assert!(std::time::Instant::now() < until, "The keeper never ended");
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        Err(IdleRunError::Ended)
+    }
+}
+
+/// A clock of the read's own that stands still.
+struct Still;
+
+impl Clock for Still {
+    fn utc_now_ms(&self) -> i64 {
+        BASE_SECS * 1000
+    }
+    fn monotonic(&self) -> Duration {
+        Duration::from_secs(1)
+    }
+    fn sleep(&self, _: Duration) {}
+}
+
+/// A read that is blocked holds no pass, no start of the guard and no start of the check, and the
+/// keeper's end ends it, with no line and no record.
+#[test]
+fn a_blocked_read_holds_nothing_of_the_loop() {
+    let tmp = tempfile::Builder::new()
+        .prefix("agentspace-keeper-unit-watch-aws-")
+        .tempdir()
+        .unwrap();
+    let aws = tmp.path().canonicalize().unwrap().join("aws-stand-in.exe");
+    std::fs::write(&aws, b"stand-in").unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&aws, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    let runner = std::sync::Arc::new(Hangs(std::sync::atomic::AtomicU32::new(0)));
+    let w = World::new();
+    *w.aws_cmd.borrow_mut() = Some(aws);
+    *w.hangs.borrow_mut() = Some(runner.clone());
+    *w.sign_in.borrow_mut() = Some(std::sync::Arc::new(ThreadSignInChecks::new(
+        runner.clone(),
+        std::sync::Arc::new(Still),
+    )));
+    let ran = watch(&w, &["-MaxPasses", "3"]);
+    assert_eq!(ran.code, 0);
+    assert_eq!(w.pass_locks.get(), 3);
+    assert_eq!(w.guard_starts.borrow().len(), 1);
+    assert_eq!(w.idle_starts.borrow().len(), 1);
+    assert_eq!(runner.0.load(std::sync::atomic::Ordering::SeqCst), 1);
+    assert_eq!(ran.idle, Vec::<String>::new());
+    assert!(!ran.sign_in_read, "A read cut short writes no record");
 }

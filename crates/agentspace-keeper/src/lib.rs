@@ -32,6 +32,9 @@
 //! - [`IdleRunner`]: the seam for that check's programs, the operator, the lease CLI and ssh, each
 //!   bounded and killed with its tree at its bound (D130; D153 F13, D156 T10);
 //!   [`ProcessIdleRunner`] is the real one, and a test gives its own.
+//! - [`SignInChecks`]: the keeper's seam for the read of when the AWS sign-in ends, at most once a
+//!   day, beside the loop (D215 E1 to E3); [`ThreadSignInChecks`] is the real one, over an
+//!   [`IdleRunner`] and the keeper's clock. A test of the loop gives one that starts nothing.
 //! - [`GuardStarter`]: the keeper's seam for the guard's start, the try of `guard.lock` and the
 //!   detached start (keeper.md, Starting the guard; D56, D63); [`DetachGuard`] is the real one,
 //!   over `agentspace-detach`, and a test gives its own, which starts nothing.
@@ -49,6 +52,7 @@ mod idle;
 mod log;
 mod pass;
 mod records;
+mod sign_in;
 mod watch;
 
 use agentspace_hosts::HostKey;
@@ -65,6 +69,7 @@ pub use idle::{
 };
 pub use pass::{Action, PassContext, PassReport, run_pass};
 pub use records::FileRecords;
+pub use sign_in::{SignInChecks, ThreadSignInChecks};
 
 /// The holder records: `<state folder>\board-holder.<host name>.json` for each host (state.md,
 /// Another host's holder), whose host name is its project on `linux/arm64` and
@@ -164,10 +169,16 @@ pub struct Deps<'a> {
     /// (`-Watch`) uses it, at its check's due points and at its end; a pass and a one-pass run never
     /// do. A test MUST give a fake that starts no real program unless it means to.
     pub idle: &'a dyn IdleChecks,
+    /// The read of the sign-in's end, which runs beside the loop (D215 E1 to E3). Only a keeper
+    /// (`-Watch`) uses it, before each pass and at its end. A test MUST give a fake that starts no
+    /// real program unless it means to.
+    pub sign_in: &'a dyn SignInChecks,
 }
 
 #[cfg(test)]
 mod idle_tests;
+#[cfg(test)]
+mod sign_in_tests;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]

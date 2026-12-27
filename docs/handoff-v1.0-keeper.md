@@ -41,11 +41,19 @@ of ItineraryWatch's measured turns. This file stands alone.
      lines are in [When a host sends a request](#when-a-host-sends-a-request), below. It MUST NOT be armed before
      the `agentspace-requests` stack is made, which waits on Terry's word.
    - A sampler watch, if a sampler runs (below).
-   - **When the AWS sign-in ends**, read once, not watched (D191 K4): `aws signin list-sessions --region us-west-2
-     --status ACTIVE --query "items[].[issuedAt,expiresAt]" --output table`, in Unix seconds, naming the region Terry
-     signed in to. From 7 days before the newest one ends, the keeper MUST tell Terry the date, once a day, and ask him
-     to run `aws login --remote`. Since 2026-12-24 that is us-west-2, the region of the
-     default profile (`aws configure get region`). The one of 9:07am Eastern, 2026-12-27, ends at 10:07am, 2027-03-27.
+   - **When the AWS sign-in ends** (D215 E1 to E3; #0605). From #0605's install the keeper program reads it
+     once a day and, from 8 days before the end, writes `sign-in ends` or `sign-in ended` with the date to
+     `idle.log` ([keeper.md, The sign-in's end](keeper.md#the-sign-ins-end)), which you follow under
+     [When the proof-of-life check acts or fails](#when-the-proof-of-life-check-acts-or-fails). This replaces
+     D191 K4 from that install.
+     - **Until that install**, you MUST read it yourself, once: `aws signin list-sessions --region us-west-2
+       --status ACTIVE --query "items[].[issuedAt,expiresAt]" --output table`, in Unix seconds, naming the
+       region Terry signed in to. From 7 days before the newest one ends, you MUST tell Terry the date, once a
+       day, and ask him to run `aws login --remote`. Since 2026-12-24 that is us-west-2, the region of the
+       default profile (`aws configure get region`). The one of 9:07am Eastern, 2026-12-27, ends at 10:07am,
+       2027-03-27.
+     - **With a line**, you MUST tell Terry the date once a day and ask for `aws login --remote`, whose link
+       goes into a fresh Incognito window, with every other Incognito window closed first.
    - **Once a week, from v1.16-T02's install, a list to Terry of the disks on stopped hosts** (D217 K5): each one's project, name, GiB,
      speed and how long it has stood. Each is paid for until it is removed.
    - **An old sign-in cannot make a new host** (2026-12-25; #0540, #0541, #0542): on one about 28 hours old AWS refused a new host's stack and the
@@ -235,15 +243,35 @@ keywords; the capitals are load-bearing. Two acts are yours:
 proof-of-life check, and it pushes nothing** (D153 F10, F13; D156 T10; D130 R2 on pin P3): its lines
 go to `idle.log` in `%USERPROFILE%\.agentspace`, and **you MUST follow that file under a Monitor
 and relay its `alive acted` and `idle failed` lines to Terry**, as docs/keeper.md, "The idle
-backstop", says. There is no warning line: a host none of whose proof is under an hour old has its
+backstop", says, and from #0605's install its `sign-in ends` and `sign-in ended` lines too, as
+"The sign-in's end" says. There is no warning line: a host none of whose proof is under an hour old has its
 live leases released at the next check. Arm the follower once the file exists, creating it empty
 when it is missing (docs/state.md, "The keeper's logs", allows a follower that), since a follower
 handed a missing file exits at once and looks armed:
 
 ```
-pwsh -NoProfile -Command '$p = Join-Path $env:USERPROFILE ".agentspace\idle.log"; if (-not (Test-Path -LiteralPath $p)) { New-Item -ItemType File -Path $p | Out-Null }; Get-Content -LiteralPath $p -Wait -Tail 0 | Where-Object { $_ -match " (alive acted|idle failed) " }'
+pwsh -NoProfile -Command '$p = Join-Path $env:USERPROFILE ".agentspace\idle.log"; if (-not (Test-Path -LiteralPath $p)) { New-Item -ItemType File -Path $p | Out-Null }; Get-Content -LiteralPath $p -Wait -Tail 0 | Where-Object { $_ -match " (alive acted|idle failed|sign-in ends|sign-in ended) " }'
 ```
 
+**The follower starts at the file's end, so it never shows a line written before it was armed, or in
+the gap before a re-arm, and the sign-in's line comes once a day. So when your session starts, and at
+every re-arm of the follower, you MUST read the lines of the last 24 hours in `idle.log` that match
+`sign-in ends|sign-in ended|idle failed step=sign-in`, and MUST act on the newest that you have not
+told Terry yet**, as the bullets below say. This command only reads; `Get-Content` shares the file
+for reading and writing, and each line starts with its UTC time:
+
+```
+pwsh -NoProfile -Command '$p = Join-Path $env:USERPROFILE ".agentspace\idle.log"; $since = [DateTime]::UtcNow.AddHours(-24).ToString("yyyy-MM-ddTHH:mm:ssZ", [cultureinfo]::InvariantCulture); if (Test-Path -LiteralPath $p) { Get-Content -LiteralPath $p | Where-Object { $_ -match " (sign-in ends|sign-in ended|idle failed step=sign-in) " -and $_.Substring(0, 20) -ge $since } }'
+```
+
+- **On `sign-in ends`**, tell Terry the date the line gives, once a day, and ask him to run `aws login
+  --remote` before it. Say to paste the link it prints into a fresh Incognito window, with every other
+  Incognito window closed first (AGENTS.md).
+- **On `sign-in ended`**, tell Terry at once that the sign-in has ended, with the date, and ask for `aws
+  login --remote` the same way. Calls that need AWS fail until he has signed in.
+- **On `idle failed step=sign-in`**, tell Terry the reason. It says that the keeper program could not read
+  when the sign-in ends, not that it has ended, unless the reason itself says that the sign-in has expired;
+  then ask for `aws login --remote` as above. The program tries again a day later.
 - **On `alive acted`**, tell Terry which project and platform had its leases released, how many
   (`released=` of `of=`), and its `last=` proof as `h:mm` plus `am` or `pm` in the laptop's zone
   read from the clock; and message that project's keeper, so it can tell Terry in its own session.

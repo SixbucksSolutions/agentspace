@@ -1,0 +1,13 @@
+diff --git a/crates/agentspace-keeper/src/sign_in.rs b/crates/agentspace-keeper/src/sign_in.rs
+index 071508c5..0c5172b8 100644
+--- a/crates/agentspace-keeper/src/sign_in.rs
++++ b/crates/agentspace-keeper/src/sign_in.rs
+@@ -156,7 +156,7 @@ impl ThreadSignInChecks {
+         {
+             let mut last = locked(&self.last);
+             if last.is_none() {
+-                *last = read_record(&setup.state_dir);
++                *last = None;
+             }
+             if !is_due(*last, now) {
+                 return;

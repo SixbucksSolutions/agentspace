@@ -51,6 +51,7 @@ in [decisions.md](decisions.md), cited as `D<n>`.
 - [Starting the guard](#starting-the-guard) (v0.08, D56)
 - [Watching](#watching) (card #0068)
 - [The idle backstop](#the-idle-backstop) (#0297, D130; from #0432, D153 F10, F11, F13, D156 T10, T11)
+- [The sign-in's end](#the-sign-ins-end) (#0605, D215 E1 to E3, D216 P7)
 - [Locks](#locks)
 - [Log lines](#log-lines)
 - [The installed task](#the-installed-task)
@@ -114,6 +115,10 @@ in [decisions.md](decisions.md), cited as `D<n>`.
     They run one at a time, each bounded and killed with its tree at its bound, on the check's own
     thread, which holds no pass and no wait (#0470, D171 G5), and never in a one-pass run
     ([When it runs](#when-it-runs)).
+  - **And the read of the sign-in's end, from #0605 (D215 E1).** For it, and for nothing else, a
+    keeper starts the AWS CLI itself and reads its answers, at most once a day, on a thread of its
+    own and never in a one-pass run ([The sign-in's end](#the-sign-ins-end)). The AWS CLI makes the
+    one AWS call of it, and the keeper opens no connection of its own.
 - **A host's platform is a parameter of the contract (D4).** Nothing here depends on the host's OS,
   with one exception, marked "v0.06's box" where it appears: the default release grace is derived
   from the sshd keepalive settings measured there, which every host gets from `sync`
@@ -193,13 +198,15 @@ share modes and access rules. This table says only what the keeper does with it.
 | `board-holder-launcher-errors.log` | Written by the task's launcher, never by the keeper ([The task's launcher](#the-tasks-launcher)). |
 | `guard.lock`, the guard's lock | Beside `hosts.json`, so in `%USERPROFILE%\.agentspace` and never moved by `AGENTSPACE_STATE_DIR` ([state.md, The guard's lock](state.md#the-guards-lock)). A keeper tries it, and closes it at once if it got it, only to learn whether a guard runs, before each attempt of the guard's start. It never holds it beyond that try, its try never creates it or its folder, and it never writes or removes it ([guard.lock: tried, never held](#guardlock-tried-never-held)). A one-pass run never opens it. |
 | `guard.log`, the guard's log | Never opened, read, written or removed by the keeper. The guard writes it ([state.md, The guard's log](state.md#the-guards-log); [operator.md, guard](operator.md#guard)). |
-| `idle.log`, the idle backstop's log | In the state folder. A keeper appends the check's lines to it, and never reads, rotates or removes it; a one-pass run never opens it ([Its log](#its-log); [state.md, The keeper's logs](state.md#the-keepers-logs)). |
+| `idle.log`, the idle backstop's log | In the state folder. A keeper appends the check's lines to it, and from #0605 the lines of the sign-in's read, and never reads, rotates or removes it; a one-pass run never opens it ([Its log](#its-log); [The sign-in's end](#the-sign-ins-end); [state.md, The keeper's logs](state.md#the-keepers-logs)). |
+| `sign-in-read.json`, the record of the sign-in's read | In the state folder, from #0605. A keeper reads it while its process holds no time of a last read, and replaces it at the end of each read; a one-pass run never opens it ([The sign-in's end](#the-sign-ins-end); [state.md, The record of the sign-in's read](state.md#the-record-of-the-sign-ins-read)). |
 | `milestones\`, the milestones copies | A folder in the state folder. From #0432 a keeper never reads, lists, writes, creates or removes it or a file in it (D156 T10, S6); until then its check read every `.json` file in it ([Terry's input](#terrys-input); [state.md, The milestones copies](state.md#the-milestones-copies)). |
 | Claude Code's transcripts, `<home>\.claude\projects\` | From #0432 never read, listed, written, created or removed by a keeper (D156 T10, S6); until then its check read them ([Terry's input](#terrys-input); [state.md, Files agentspace reads and never writes](state.md#files-agentspace-reads-and-never-writes)). `<home>` is the keeper's `USERPROFILE`. A running host's transcripts are read through ssh ([A running host's read](#a-running-hosts-read)). |
 
 **The keeper keeps no file for the idle backstop's state either.** Whether a check is under way, and
 the time the last one ended, live in the keeper's process alone ([When it runs](#when-it-runs)); `idle.log` is written for
-people and is never read back.
+people and is never read back. **The one record kept is that of the sign-in's read**,
+`sign-in-read.json`, which holds the time of the last read and nothing else.
 
 **The keeper keeps no file for the guard's start.** The time of its last attempt lives in the
 keeper's process alone ([When the keeper starts it](#when-the-keeper-starts-it)), and the guard
@@ -450,6 +457,9 @@ keeps one holder running on that host through a ready lease's alias
   the passes (D171 G5): a host none of whose proof is under an hour old has every live lease on it
   released ([The idle backstop](#the-idle-backstop)).
   A one-pass run does not.
+- **A keeper says a week ahead when the AWS sign-in ends (D215 E1 to E3)**: it reads that end at
+  most once a day, beside the passes, and writes its line to `idle.log`
+  ([The sign-in's end](#the-sign-ins-end)). A one-pass run does not.
 - **It MUST NOT stop a process it did not start.** A recorded PID is trusted only when the
   process's start time and command line match the record ([Trusting the record](#trusting-the-record)).
 - **The holder MUST outlive whatever started it**: the pass, the keeper, an agent's tool call and
@@ -619,6 +629,8 @@ pass ran and logged what happened; the next pass tries again.
   meets an error writes its line to `idle.log` and the keeper goes on, and no exit code of a
   program the check runs is ever the keeper's ([What a check changes](#what-a-check-changes)). A
   check the keeper's end cuts short changes none either ([The keeper's end](#the-keepers-end)).
+- **The read of the sign-in's end never changes an exit code** either, whether it fails, writes a
+  line or is cut short ([The sign-in's end](#the-sign-ins-end)).
 - **An error before the first pass, such as a state folder that cannot be created, ends any run
   with exit 1 and nothing logged**, since there may be nowhere to log. The prototype then prints its
   runtime's error record on stderr; the rewrite SHOULD print one line starting with its own name
@@ -641,9 +653,9 @@ pass ran and logged what happened; the next pass tries again.
 
 - **Every line the keeper logs is also written to stdout**, as it is logged
   ([Log lines](#log-lines)). Usage errors go to stderr only. Nothing else is written to either.
-  **The idle backstop's lines go to `idle.log` alone**, never to stdout or to
-  `board-holder.log` ([Its log](#its-log)), so a check that reads a keeper's stdout or
-  `board-holder.log` line for line sees no line of the backstop's.
+  **The idle backstop's lines, and the sign-in read's, go to `idle.log` alone**, never to stdout or
+  to `board-holder.log` ([Its log](#its-log)), so a check that reads a keeper's stdout or
+  `board-holder.log` line for line sees no line of either.
   Under the installed task, the keeper's stdout and stderr reach no one, so `board-holder.log` is
   the only record of what it did ([The task's launcher](#the-tasks-launcher)).
 - **The keeper reads no stdin.**
@@ -709,6 +721,9 @@ pass ran and logged what happened; the next pass tries again.
     #0470), with which the alias's ProxyCommand MUST NOT start the host
     ([A running host's read](#a-running-hosts-read)). The other three MUST NOT be given it, and the
     keeper's own environment MUST NOT be changed for it.
+- **The AWS CLI of the sign-in's read inherits the keeper's own environment, whole** (D215 E1), so a
+  check's keeper runs the check's stand-in that `AGENTSPACE_AWS_CMD` names
+  ([The sign-in's end](#the-sign-ins-end)).
 
 ## A pass
 
@@ -1521,9 +1536,10 @@ it, how, with what environment, and what the keeper logs.
 
 - **The keeper still never talks to AWS or a host itself** (D56;
   [Where it runs](#where-it-runs)). It starts a program, as it starts holders, and that program
-  does the talking. **The guard's start never waits for or reads the guard**; the one place a
-  keeper waits for a program and reads its answer is the idle backstop's check (D130, which
-  changes D56's wording for that check alone; [The idle backstop](#the-idle-backstop)).
+  does the talking. **The guard's start never waits for or reads the guard**; a keeper
+  waits for a program and reads its answer in two places alone: the idle backstop's check (D130,
+  which changes D56's wording for that check; [The idle backstop](#the-idle-backstop)) and, from
+  #0605, the read of the sign-in's end ([The sign-in's end](#the-sign-ins-end)).
 - **Why the keeper** is D56's: only the laptop knows that a lease ended, the keeper already reads
   the lease state file every 30 seconds, and its task already runs at every logon, so the guard
   needs no scheduled task of its own.
@@ -1795,7 +1811,9 @@ loop is v0.06's step for step**: every look, pass, line and wait is the same, bu
 field of [Log lines](#log-lines) and, from v0.08, the guard's start and its lines (step 2;
 [Starting the guard](#starting-the-guard)), which add lines and change no look, pass or wait,
 and, from #0297, the idle backstop's check (step 2; [The idle backstop](#the-idle-backstop)), which
-writes to `idle.log` alone and changes no look, pass or line of `board-holder.log`.
+writes to `idle.log` alone and changes no look, pass or line of `board-holder.log`, and, from
+#0605, the read of the sign-in's end (step 2; [The sign-in's end](#the-sign-ins-end)), which writes
+to `idle.log` alone too.
 
 1. **The look**, before the pass, at each host on which the keeper tracks a holder
    and then the others in the order their turns took in the keeper's last pass, which is
@@ -1833,6 +1851,10 @@ writes to `idle.log` alone and changes no look, pass or line of `board-holder.lo
    at once: the check runs on a thread of its own (#0470, D171 G5), and its slow steps are bounded
    ([A check](#a-check)). It changes no host's state, no hold-off and no exit code, whatever it
    does or logs.
+   **Then the start of the read of the sign-in's end** (#0605; D215 E1): asked for once in every
+   iteration, just before the pass, and it starts a read only when one is due, at most once a day.
+   The keeper goes on at once. It changes no host's state, no hold-off and no exit code
+   ([The sign-in's end](#the-sign-ins-end)).
 3. **The pass**, with the pass time taken now ([A pass](#a-pass)). It counts toward `-MaxPasses`
    whether or not it ran to the end. A host whose hold-off is still running gets its turn, but no
    holder is started on it ([The order of a pass](#the-order-of-a-pass)).
@@ -1861,8 +1883,8 @@ writes to `idle.log` alone and changes no look, pass or line of `board-holder.lo
 
    A pass that logged `skipped`, or failed before any host's turn, changes no host's state; a pass
    that worked out its hosts still resets K2's count, as the paragraph above says.
-5. **If `-MaxPasses` passes have run, end the check under way, if any, then exit 0**
-   ([The keeper's end](#the-keepers-end)).
+5. **If `-MaxPasses` passes have run, end the read of the sign-in's end and then the check under
+   way, if any, then exit 0** ([The keeper's end](#the-keepers-end)).
 6. **The hold-offs the pass set**, each counted from the end of the pass, one per host whose turn
    calls for one, logged in the order of the turns:
 
@@ -1926,7 +1948,9 @@ to `idle.log` as `idle failed step=check reason=The check stopped on an error: <
 `board-holder.log`, and counts as a check ([A check](#a-check)). The check's own thread writes it, or
 the loop when the error is in the check's start. **Every iteration MUST wait at least `-IntervalSeconds`, on every
 path, the error paths included**, so no failure can make a tight loop (D14). A wait whose line
-cannot be logged still waits its full time.
+cannot be logged still waits its full time. An error that escapes the read of the sign-in's end is
+written to `idle.log` as `idle failed step=sign-in`, and counts as the day's read
+([The sign-in's end](#the-sign-ins-end)).
 
 **The keeper's state lives only in its process.** Each host's count of fast failures, tracked
 holder, proof and hold-off start empty in a new keeper, and so does the time of its last attempt
@@ -1934,12 +1958,16 @@ of the guard's start, so a new keeper's first iteration starts the guard
 ([When the keeper starts it](#when-the-keeper-starts-it)). So does what it knows of the idle
 backstop's checks, the one under way and the end of the last, so a new keeper's first iteration
 starts a check ([When it runs](#when-it-runs)). What a new keeper inherits is the
-records, and its first pass adopts the holder each host's record names, if it is trusted.
+records, and its first pass adopts the holder each host's record names, if it is trusted. It
+inherits the time of the last read of the sign-in's end as well, from `sign-in-read.json`, so it
+does not read again within the day ([The sign-in's end](#the-sign-ins-end)).
 
 ### The keeper's end
 
-**A keeper that has run `-MaxPasses` passes ends its idle backstop's check before it exits**
-(#0470, D171 G5, D172 K8). With none under way it exits at once. With one under way:
+**A keeper that has run `-MaxPasses` passes ends the read of the sign-in's end, and then its idle
+backstop's check, before it exits** (#0470, D171 G5, D172 K8; #0605). **A read under way** is ended
+at once with its program's tree, starts no further program, and writes no line and no record. With
+no check under way it then exits at once. With one under way:
 - **No further program is started**, of any of the check's four kinds
   ([Its programs](#its-programs)).
 - **A `status -All`, a `status -Host` or an ssh read under way is ended at once**, with its whole
@@ -2200,6 +2228,7 @@ pass also logs a line for every other host it acts on.
 | A guard is still running when the start falls due | No line; the start comes at the next point at which no guard holds `guard.lock` |
 | The guard's program is missing, or `guard.lock` cannot be opened | `failed lease=- alias=- pid=- reason=The guard could not be started: ...` about every 300 seconds, and every host's lines as before |
 | From #0432, a host none of whose proof is under an hour old while a lease on it is live, a resident lease included | No line in `board-holder.log` for it. In `idle.log`, one `alive acted` line for the host at the first check that finds it stale; the release ends its holder, and `board-holder.log` shows the grace after it as for any release ([The idle backstop](#the-idle-backstop)) |
+| From #0605, the AWS sign-in ends within 8 days, or has ended | No line in `board-holder.log`. In `idle.log`, one `sign-in ends` or `sign-in ended` line a day ([The sign-in's end](#the-sign-ins-end)) |
 
 **Passes are spaced by the wait plus the pass's own time**, so a keeper notices a holder's end up
 to `-IntervalSeconds` after it, and the grace counts from that notice. A pass that starts holders
@@ -2632,14 +2661,15 @@ P2 and P7; D156 T10, T11; D171 G5):
 
 ### Its log
 
-**`idle.log`, in the state folder, holds the check's lines** (D130; R2 on pin P3). Its bytes,
+**`idle.log`, in the state folder, holds the check's lines** (D130; R2 on pin P3), and from #0605
+the lines of the sign-in's read, in the same bytes ([The sign-in's end](#the-sign-ins-end)). Its bytes,
 sharing, writer and readers are [state.md, The keeper's logs](state.md#the-keepers-logs)'s:
 UTF-8 with no byte order mark, each line ending in one LF, appended whole, as `guard.log`'s are.
 The file is opened for each line, an open that fails is tried up to 5 times 50 milliseconds
 apart, and a line that still cannot be written is dropped. It is created with its first line.
 **Its lines go nowhere else**: not to stdout, `board-holder.log` or `guard.log`.
 
-**Its two lines, pinned byte for byte** (D156 T10, S7):
+**The check's two lines, pinned byte for byte** (D156 T10, S7):
 
 ```
 <time> alive acted project=<project> platform=<os/arch> last=<time> released=<n> of=<m>
@@ -2658,7 +2688,8 @@ apart, and a line that still cannot be written is dropped. It is created with it
   equal.
 - **No warning line is written** (D156 T10, S6); the `idle warning` and `idle acted` lines of the
   backstop before #0432 are not written by a keeper from #0432.
-- **`<step>`** is one of `leases`, `status`, `host`, `release` and `check`, in lowercase.
+- **`<step>`** is one of `leases`, `status`, `host`, `release` and `check`, in lowercase. The read
+  of the sign-in's end has a step of its own, `sign-in` ([The sign-in's end](#the-sign-ins-end)).
   **` host=<host name>`** is written for `step=host` and `step=release`.
 - **`<reason>`** runs to the end of the line, under the reason rules of a pass's line
   ([A pass's line](#a-passs-line)): each run of control characters written as one space, trimmed,
@@ -2822,6 +2853,191 @@ it. **For a `windows/amd64` host** (#0554), the Windows read's script has run by
 transcripts, one at a path of 384 characters among them. One held open with no sharing gave exit 3, and
 one held open by its writer was read. **Not shown there**: the installed keeper reading a Windows host,
 and a release there after an hour without proof. The cases' ssh is a stand-in, and the crate's runs of the script reach no host.
+
+## The sign-in's end
+
+**From #0605's install, a keeper says a week ahead when the AWS sign-in ends** (D215 E1 to E3; D216
+P7). Terry signs in to AWS in his browser, about every 90 days. The keeper reads when the newest
+sign-in ends, at most once every 24 hours, and writes one line a day to `idle.log` from 8 days
+before that end. The keeper session follows that file and relays the lines. This replaces D191 K4,
+which made it a duty of the keeper session.
+
+- **Only a keeper reads it; a one-pass run never does.**
+- **The read changes nothing** but `idle.log` and the record of the last read. It changes no pass,
+  holder, start of the guard, proof-of-life check, lock, `board-holder.log` or exit code.
+- **A read that fails is one line, and changes nothing else** (D215 E3).
+
+### When the read is made
+
+- **The keeper asks for a read once in every iteration, just before the pass**, after the start of
+  the proof-of-life check ([Watching](#watching), step 2). The start returns at once. It does
+  nothing when a read is under way, when the keeper is ending, or when none is due.
+- **A read runs on a thread of its own.** It never holds a pass, a look, a wait, the guard's start,
+  a holder or the proof-of-life check, and none of them holds it.
+- **A read is due when the time of the last one is not known, is 24 hours old or more, or lies after
+  now**, as it does once a clock has been set back.
+- **The time of the last read is held in the keeper's process, and in
+  `<state folder>\sign-in-read.json`**, so that a keeper started again within the day does not read
+  again ([state.md, The record of the sign-in's read](state.md#the-record-of-the-sign-ins-read)).
+  The file is read only while the process holds no time. A file that is missing, that cannot be
+  read or that is not of its form is no known read, with no line. A file that cannot be written
+  changes nothing else: the process still holds the day.
+- **A failed read counts as the day's read exactly like a good one**, so there is at most one read
+  and one line a day. A read that stops on an error, and a read whose thread Windows cannot start,
+  count the same way.
+- **So a failed read, such as one made at wake before the network is up, costs that day's warning.**
+  It leaves its one failed line, and the read is tried again a day later, since a read is made at
+  most once in 24 hours.
+- **A line that cannot be written to `idle.log` is dropped, and the day still counts**, for the same
+  reason.
+- **At the end of a read, the order is the line, then the record, then the process's memory.**
+
+### The calls
+
+**Each call is one start of the AWS CLI, one after another, through the runner of the idle
+backstop's programs** ([Its programs](#its-programs)): in a job object of its own, unthrottled,
+with no window, in the home folder, with the keeper's own environment.
+
+| # | Command | What the keeper reads |
+|---|---|---|
+| 1 | `aws configure get source_profile --profile agentspace-stacks` | Its exit and stdout |
+| 2 | `aws configure get source_profile --profile agentspace-run-command`, only when row 1 exits other than 0 or answers nothing | Its exit and stdout |
+| 3 | `aws configure get region`, with `--profile <source profile>` when row 1 or 2 gave one | Its exit and stdout |
+| 4 | `aws signin list-sessions --region <region> --output json`, with no `--profile` (D216 P7) | Its exit, stdout and stderr |
+
+- **One limit of 60 seconds holds all the calls of a read together.** Each call is bounded by what
+  is left of it, and none is started with nothing left. A call that reaches its bound is killed
+  with its whole tree.
+- **The profile and the region are the call's stdout, trimmed.** An exit other than 0 of rows 1 and
+  2 means only that the profile is not there. A source profile that starts with `-` or holds a
+  control character counts as none.
+- **The region MUST be ASCII lowercase letters, digits and `-` alone**, not empty, at most 64
+  characters, and MUST NOT start with `-`.
+- **agentspace's own regions file and host registry MUST NOT be read for the region.** AWS lists a
+  sign-in only in the region signed in to, which is that of the profile he signs in to, whatever
+  region the hosts are in (D215 E1).
+- **The AWS CLI is found at each read**, as every program of agentspace finds it: the program
+  `AGENTSPACE_AWS_CMD` names, when it is set and not blank, else the AWS CLI v2 at its fixed path,
+  else `aws` on `PATH` ([operator.md, The test seam](operator.md#the-test-seam)). A relative value of
+  the variable is made full against the keeper's working folder. A `.cmd` or `.bat` runs through
+  `cmd.exe`, as a program of the check's does.
+- **A keeper that ends by `-MaxPasses` ends the read first**, before the check
+  ([The keeper's end](#the-keepers-end)). No further program is started, one under way is ended at
+  once with its tree, and the thread is waited for. **A read cut short writes no line and no
+  record.**
+
+### The answer
+
+**The answer of `aws signin list-sessions` MUST be a JSON object whose `items` is an array of
+objects**, each with a `status` that is a string.
+
+- **Only an entry whose `status` is exactly `ACTIVE` counts** (D216 P7 as changed, 2026-12-27). In
+  each such entry, `issuedAt` and `expiresAt` MUST be JSON integers, whole Unix seconds, both above
+  0 and below 253402300800, and `expiresAt` MUST be greater than `issuedAt`.
+- **An entry of another status is passed over whole**, whatever its times are, since its shape is
+  not known.
+- **The newest sign-in is the active entry with the greatest `issuedAt`** (D216 P7); of equal ones,
+  the one with the earlier `expiresAt`. Its `expiresAt` is the end, even when an older entry ends
+  later.
+- **An entry with no `status` that is a string, or an active one whose times are not of that form,
+  makes the whole answer not of its form**, since the newest can then not be known.
+- **An empty stdout, an empty `items`, and entries of which none is `ACTIVE` are no active sign-in
+  listed.** AWS prints nothing for a region with none. **That is a failed read, and MUST NOT be said
+  to have ended.**
+- **A `nextToken` at the top level that is not `null` makes the answer not of its form**, since it is
+  then not whole. The AWS CLI follows the pages itself, and no token was there with six entries
+  (the keeper's measure on the laptop, 2026-12-27).
+- **Other members are not looked at.**
+- **What was measured** on the laptop on 2026-12-27: the key `items`, both times bare numbers; seven
+  entries, every one `ACTIVE`; and `configure get source_profile` answers exit 0 for
+  `agentspace-run-command` and exit 255 for a profile that is not there. **How AWS lists a sign-in
+  that has ended is not known.**
+
+### Its lines
+
+**Its lines go to `idle.log` alone**, in the bytes of [Its log](#its-log), each after the current UTC
+second and a space. **They are pinned byte for byte:**
+
+```
+sign-in ends at=<YYYY-MM-DD> <h:mmam|pm> do=aws login --remote
+sign-in ended at=<YYYY-MM-DD> <h:mmam|pm> do=aws login --remote
+idle failed step=sign-in reason=<reason>
+```
+
+| The newest active sign-in's end, at the read | Line |
+|---|---|
+| More than 8 days (691200 seconds) after now | None |
+| 8 days or less after now, and after now | `sign-in ends` |
+| Now or before | `sign-in ended` |
+
+- **The limit is 8 days, though D215 E2 asks for a week's notice.** A read is made about once a day:
+  the next is due 24 hours after the end of the last, at the next pass. So the first line comes about
+  7 to 8 days before the end, for a keeper that runs all day; one that did not run that day says it
+  at its next read. No line names a number of days.
+- **A line is written with the day's read, never from a stored end**, so it stops at the first read
+  after a new sign-in.
+- **The time is the end in the laptop's zone, with the offset of that instant**, since a daylight
+  saving change can lie between now and then. It is cut down to its whole minute, never rounded up.
+  With no offset from the system it is written in UTC, with ` UTC` after it:
+  `at=2027-03-27 2:07pm UTC`.
+- **No line holds AWS's own text, an ARN, an account, a session, a region, a profile or a path.**
+
+**The reasons of a failed read, and no others:**
+
+| When | `<reason>` |
+|---|---|
+| `AGENTSPACE_AWS_CMD` names no program that can be run | `The program that AGENTSPACE_AWS_CMD names does not exist.` |
+| No seam, and no AWS CLI is found | `The AWS CLI is not installed.` |
+| A `.cmd` or `.bat`, with `SystemRoot` unset or empty | `Windows' command interpreter cannot be found, because SystemRoot is not set.` |
+| A call could not be started | `<command> could not be started: <why>`, `<command>` being `aws configure get` or `aws signin list-sessions` |
+| The limit is reached | `The read of the AWS sign-in's end did not end within 60 seconds.` |
+| Row 4 exits other than 0, and its stderr says surely that the sign-in has expired or is missing | `aws signin list-sessions exited <n>: the AWS sign-in has expired. Run aws login --remote.` |
+| Row 4 exits other than 0 otherwise | `aws signin list-sessions exited <n>.` |
+| Row 3 exits other than 0 or answers nothing | `The AWS settings name no region.` |
+| Row 3's answer is not of a region's form | `The region in the AWS settings is not of a region's form.` |
+| Row 4 lists no active sign-in | `aws signin list-sessions listed no active sign-in.` |
+| Row 4's answer is not of its form | `The answer of aws signin list-sessions is not of its form.` |
+| An error stopped the read, a panic included | `The read of the AWS sign-in's end stopped on an error: <message>` |
+| Windows could not start the read's thread | `The read of the AWS sign-in's end could not be started: Windows error <n>.` |
+
+**Surely** is the operator's own test of an AWS CLI's text, but for a text that holds `certificate`
+or `signature expired` in any case, as the EC2 driver's sign-in check has it
+([driver.md, check_sign_in](driver.md#check_sign_in)). A certificate that has expired and a wrong
+clock are not the sign-in.
+
+### The sign-in's conformance cases
+
+**Each behavior below is one that a stand-in can show, and MUST be a conformance case of the
+keeper, in `conformance/keeper/test-unmet-keeper-sign-in.ps1`** (#0605). Each result is named
+`keeper.md#the-sign-ins-end (S<n>): <text>`, and its plants are
+[conformance/keeper/sign-in-plants.md](../conformance/keeper/sign-in-plants.md)'s. Each case removes
+the record its home starts with, and names the stand-in `aws-sign-in-stub.cmd` with
+`AGENTSPACE_AWS_CMD`.
+
+| # | The case | It shows |
+|---|---|---|
+| S1 | A sign-in that ends in 9 days | The three calls, the record and no line |
+| S2 | One that ends in 6 days and 5 hours | The exact line, the date and time those of the laptop's zone at that instant |
+| S3 | One that ended a day ago | `sign-in ended` |
+| S4 | Several entries | The newest by `issuedAt` is read, though others end later |
+| S5 | Both profiles in turn, with a default region and a regions file that name others | The region asked is the source profile's |
+| S6 | No region | The reason, and no `list-sessions` |
+| S7 | An empty answer | `listed no active sign-in`, and nothing said to have ended |
+| S8 | An expired sign-in | The reason that names `aws login --remote` |
+| S9 | A keeper started again within the day | No call and no line |
+| S10 | A `list-sessions` that hangs | It is ended after 60 seconds with its tree and one line, while passes and checks go on |
+| S11 | The argument vectors | The three calls, in order, no `--profile` at `list-sessions` |
+| S12 | An answer and an error full of made-up IDs | No line holds any of them |
+| S13 | A newer entry of another status, made up, that ends later, beside an older `ACTIVE` one that ends in 3 days | The exact line of the `ACTIVE` one |
+| S14 | Entries of which none is `ACTIVE` | `listed no active sign-in`, and nothing said to have ended |
+
+**What the keeper crate's own tests show, and no case does**: the edges of the limit of 8 days and
+of the day, the daylight saving change and the date in another zone, the minute cut down and the
+UTC form, every malformed answer, each reason, the shared limit of 60 seconds, a clock set back, a
+record that cannot be written, a panic, a thread that cannot be started, a relative seam and no AWS
+CLI at all (`crates/agentspace-keeper/src/sign_in_tests.rs`), and, in `watch_tests.rs`, where the
+loop asks and ends. **What no stand-in can show is live**: the real AWS CLI's answer and text, and
+the installed keeper's first line.
 
 ## Locks
 
@@ -3559,6 +3775,13 @@ page documents:
   each, so a case's check writes `idle failed step=status` and starts nothing;
   `test-unmet-keeper-idle.ps1` names its stand-ins ([Its conformance cases](#its-conformance-cases)).
   Until #0432 a check with no `<home>\.claude\projects` folder needed none.
+- **From #0605, every check that runs a keeper (`-Watch`) MUST write a fresh `sign-in-read.json`
+  into its state folder, or name an AWS stand-in with `AGENTSPACE_AWS_CMD`**, or its keeper's read
+  of the sign-in's end starts the real AWS CLI ([The sign-in's end](#the-sign-ins-end)). The record
+  is `{"version":0,"read_at":"<now>"}` and one LF, `<now>` being the current UTC second as
+  `YYYY-MM-DDTHH:MM:SSZ`. `keeper-common.ps1` writes it into every case's home and names a tripwire
+  too, the crate's `tests/common` writes it for every `-Watch` run of the built program, and
+  `test-unmet-keeper-sign-in.ps1` removes it and names its stand-in.
 - **From #0470, a check that needs the idle backstop's work done MUST NOT count on it within a number
   of passes** (D171 G5, D172 K8): it waits, with a deadline, for the calls or the line that show it,
   and then stops its keeper, since a keeper that ends by `-MaxPasses` cuts the check short

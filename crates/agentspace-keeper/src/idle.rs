@@ -91,6 +91,8 @@ pub const IDLE_OPERATOR_CMD: &str = "AGENTSPACE_IDLE_OPERATOR_CMD";
 pub const IDLE_LEASE_CMD: &str = "AGENTSPACE_IDLE_LEASE_CMD";
 /// The variable that names a stand-in for ssh, read by the keeper alone (P7).
 pub const IDLE_SSH_CMD: &str = "AGENTSPACE_IDLE_SSH_CMD";
+/// The variable that names a stand-in for the AWS CLI, as every program of agentspace reads it.
+const AWS_CMD: &str = "AGENTSPACE_AWS_CMD";
 
 /// The operator's program, beside the keeper's own.
 const OPERATOR_FILE: &str = "agentspace-operator.exe";
@@ -163,6 +165,8 @@ pub(crate) enum Step {
     Host,
     Release,
     Check,
+    /// The read of the sign-in's end (`sign_in`), whose failed line is this module's form.
+    SignIn,
 }
 
 impl Step {
@@ -173,6 +177,7 @@ impl Step {
             Step::Host => "host",
             Step::Release => "release",
             Step::Check => "check",
+            Step::SignIn => "sign-in",
         }
     }
 }
@@ -527,6 +532,10 @@ pub struct IdleSetup {
     lease: Source,
     ssh: Source,
     system_root: Option<String>,
+    /// What the read of the sign-in's end finds the AWS CLI by (`sign_in`): `AGENTSPACE_AWS_CMD`,
+    /// made full, when it is set and not blank, and `PATH`. Neither is ever printed.
+    pub(crate) aws: Option<PathBuf>,
+    pub(crate) path: Option<OsString>,
 }
 
 /// `The operator program is not installed beside this program.`, as the guard's start says it.
@@ -574,6 +583,9 @@ impl IdleSetup {
                     .to_string()
             })
             .filter(|r| !r.is_empty());
+        let aws = non_empty(var, AWS_CMD)
+            .filter(|v| !v.to_string_lossy().trim().is_empty())
+            .map(|v| full(PathBuf::from(v), cwd));
         IdleSetup {
             state_dir: state_dir.to_path_buf(),
             home: home.to_path_buf(),
@@ -581,6 +593,8 @@ impl IdleSetup {
             lease,
             ssh,
             system_root,
+            aws,
+            path: var("PATH"),
         }
     }
 
@@ -606,8 +620,17 @@ impl IdleSetup {
                 path
             }
         };
+        self.through_interpreter(path)
+    }
+
+    /// What to start for the program file at `path`: the file itself, or for a `.cmd` or `.bat`
+    /// the command interpreter with the file among the arguments before the call's own.
+    pub(crate) fn through_interpreter(
+        &self,
+        path: &Path,
+    ) -> Result<(PathBuf, Vec<String>), String> {
         if !is_batch(&path.to_string_lossy()) {
-            return Ok((path.clone(), Vec::new()));
+            return Ok((path.to_path_buf(), Vec::new()));
         }
         let Some(root) = self.system_root.as_deref() else {
             return Err(NO_INTERPRETER.to_string());
@@ -1540,7 +1563,7 @@ pub struct ThreadIdleChecks {
 }
 
 /// A lock's value, whatever a thread that held it did: no code here panics while it holds one.
-fn locked<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
+pub(crate) fn locked<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
