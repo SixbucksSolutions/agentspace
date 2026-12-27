@@ -552,7 +552,9 @@ lease API: projects ask for compute and get a way to SSH in, without knowing wha
   sets its roles up by one command, and says a week ahead when the sign-in ends. He approved the rights of the new AWS role ("Approve the role", D215 S3) and the start of T01 the same day, on a `2xl` lease
   with a 128 GiB disk `E` for the turn's builds (D216 L1, L2).
   **Terry added scope the same day** ("add 1.16 scope"; D217, D218): a lease asks for its memory in GiB and for extra disks with their GiB, IOPS and MiB/s, on Linux and
-  Windows, and a Linux size's own memory becomes a C type's, 2 GiB a vCPU. Two stories, #0606 and #0607, join T01, and T02 is three, #0608 to #0610, which starts only on his word.
+  Windows, and a Linux size's own memory becomes a C type's, 2 GiB a vCPU. Two stories, #0606 and #0607, join T01, and T02 is four, #0608 to #0611, which starts only on his word.
+  **A disk on a Linux host MUST have a meaningful slug for its name, at `/data/<name>`, such as `/data/agentspace-git-repo` or `/data/9876-scratch-storage`, 9876 a card** (Terry, the same day; D219), once v1.16 is
+  installed. Until then the installed programs know letters alone, so agentspace's own disk is `/data/d`.
   **Nobody signs in to AWS again until the proof has passed** (D216 L6, L7): calls at more than 12 hours and more than 28 after the sign-in of 9:07am Eastern, 2026-12-27.
 - **agentspace's own old connection name, `agentspace-project.agentspace`, is switched off** on Terry's word (done by 12:07pm Eastern, 2026-12-25; D199), by ssh
   configuration on the laptop alone, with no code change. Sessions MUST be started on `host-001.agentspace.project.agentspace`. No

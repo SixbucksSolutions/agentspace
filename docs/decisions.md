@@ -11443,35 +11443,52 @@ RFC 2119 keywords; the capitals are load-bearing. **Terry, 2026-12-27, adding to
 
 **The contract:** both are additions to v3, `memory_gib` and `disks`, absent when not asked, as `gpu` is. **From the first lease with either, no older build MAY be installed** while a record holds one (D206 G2).
 
+**Changed the same day by D219:** on Linux a disk has a name, not a letter.
+
 **Said loudly:** docs/using-agentspace.md opens with one table of what a lease can ask for, on both systems, with a line to copy for each, before anything else about sizes. `agentspace lease create --help` lists the same. README names it, and AGENTS.md's sizing rules are brought up to M1.
 
-## D218: v1.16 grows by five stories: two in T01, and a T02 of three
+## D218: v1.16 grows by six stories: two in T01, and a T02 of four
 
 RFC 2119 keywords; the capitals are load-bearing. By D214, on Terry's "add 1.16 scope" (2026-12-27).
 
 | Story | Card | Rulings | Estimate | Waits on |
 |---|---|---|---|---|
 | E1.16-T01-S06, a lease can say its memory and its disks | #0606 | The contract, K1, K2, M5 | 2.5 h | Nothing |
-| E1.16-T01-S07, a disk is made, or raised, to what is asked | #0607 | K2, K3's making and raising | 2.5 h | Nothing |
+| E1.16-T01-S07, a disk is made, or raised, to what is asked | #0607 | K2, K3's making and raising; D219 N1 to N4 | 3 h | Nothing |
 | E1.16-T02-S01, a lease gets the memory it asks for | #0608 | M1 to M4 | 2.5 h | T01-S06 |
 | E1.16-T02-S02, a lease is ready with its disks | #0609 | K3 to K6 | 2.5 h | T01-S06, T01-S07 |
 | E1.16-T02-S03, the guide says it first, and loudly | #0610 | Said loudly, M6 | 1.5 h | T01-S06 |
+| E1.16-T02-S04, a disk with a letter gets a name | #0611 | D219 N5, N6 | 2 h | T01-S07 |
 
-- **G1, the graph.** S06 is the contract alone: the two flags, the schemas, the record and the lease's output, with the driver answering `unsatisfiable` to each until T02. S07 is the engine alone, under `agentspace-operator disk`. Neither needs the other. T02's three need the merged contract to compile, so they cannot start earlier, and none of them needs another.
+- **G1, the graph.** S06 is the contract alone: the two flags, the schemas, the record and the lease's output, with the driver answering `unsatisfiable` to each until T02. S07 is the engine alone, under `agentspace-operator disk`. Neither needs the other. T02's four need what T01 merges, so they cannot start earlier, and none of them needs another.
 - **G2, M1 waits for T02,** though it adds no flag. A plan would otherwise lose half its memory before M4 can ask for it.
-- **G3, the pins T01 shares:** P8, the flags as M2 and K1 write them. P9, the members `memory_gib`, a whole number, and `disks`, a list of `letter` in upper case, `gib`, `iops` and `mbps`, the last two absent when not given. P10, the reasons `unsupported_memory` and `unsupported_disk`. P11, `disk -Add <letter> -GiB <n> [-Iops <n>] [-Mbps <n>]`.
+- **G3, the pins T01 shares:** P8, the flags as M2 and K1 write them. P9, the members `memory_gib`, a whole number, and `disks`, a list of `name` (D219 N1: a Linux disk's name, or a Windows disk's letter in upper case), `gib`, `iops` and `mbps`, the last two absent when not given. P10, the reasons `unsupported_memory` and `unsupported_disk`. P11, `disk -Add <name or letter> -GiB <n> [-Iops <n>] [-Mbps <n>]`.
 - **G4, the files T01's stories share:** S06 adds to the lease CLI's `create`, and S02 to its line for a refused stack. S07 changes `disk`'s help, and S04 adds a command there. Each is its own part of the file, and the later merge rebases.
 - **G5, the staffing,** beside a dev lead each, Opus/high:
 
   | Story | Agents | Why it is split so |
   |---|---|---|
   | T01-S06 | Implementer, Opus/high; schema-writer, Sonnet/high, and case-writer, Sonnet/high, beside it; reviewer, Opus/high, after all three | Schemas and samples, and the lane's cases, are files of their own: about 40 minutes of 2.5 hours |
-  | T01-S07 | Implementer, Opus/high; case-writer, Sonnet/high, beside it; reviewer, Opus/high, after both | About 30 minutes |
+  | T01-S07 | Implementer, Opus/high; host-script-writer, Opus/high, and case-writer, Sonnet/high, beside it; reviewer, Opus/high, after all three | The host's script and its tests are Python files of their own (D219): about 45 minutes of 3 hours |
   | T02-S01 | Implementer, Opus/high; case-writer, Sonnet/high, beside it; reviewer, Opus/high, after both | About 30 minutes |
   | T02-S02 | Implementer, Opus/high; case-writer, Sonnet/high, beside it; reviewer, Opus/high, after both | About 30 minutes |
   | T02-S03 | Writer, Opus/high; reviewer, Opus/high, after it | Not split: one voice in one guide |
+  | T02-S04 | Implementer, Opus/high; case-writer, Sonnet/high, beside it; reviewer, Opus/high, after both | About 25 minutes |
 
-- **G6, the caps:** T01 stays at 4 hours with seven stories and seven dev leads, 22 agents at once as run. T02 is 4 hours, and starts on Terry's word once every T01 pull request is merged. The release's cap is 8 hours. The `2xl` host holds both.
+- **G6, the caps:** T01 stays at 4 hours with seven stories and seven dev leads, 23 agents at once as run. T02 is 4 hours, and starts on Terry's word once every T01 pull request is merged. The release's cap is 8 hours. The `2xl` host holds both.
 - **G7, the Windows checks:** S06, the lease CLI's lane; S07, the operator's disk cases; T02-S01, the lease CLI's and the driver's size cases; T02-S02, the operator's provision cases.
 - **G8, live, before v1.16 is called done:** on a throwaway Linux host and a throwaway Windows host, each on Terry's word, a lease with more memory and one with a disk of its own figures, from nothing and on a stopped host. Then every project's keeper has M6's message.
 - **G9, the install.** T01's part of the AWS sign-in MAY be installed as soon as T01 is merged, since D216 L6's clock is running. Until T02 is installed, `--memory` and `--disk` are refused as not supported yet, and the guide MUST NOT offer them.
+
+## D219: a disk on a Linux host has a name that means something
+
+RFC 2119 keywords; the capitals are load-bearing. **Terry, 2026-12-27, adding to v1.16:** "Linux volumes mounted below `/data` RFC-MUST be named with a meaningful slug-based name", since "`/data/d` tells me fuckall, that is Windows concepts infecting a real OS", and "I want `/data/agentspace-git-repo` and `/data/9876-scratch-storage` where 9876 is a localswim ticket number". It replaces D209 X8's letters. The rest is the architect's.
+
+- **N1, on Linux a disk is asked for, listed, tagged and mounted by its name,** at `/data/<name>`. **A letter is Windows' alone.** So a lease asks `--disk agentspace-git-repo:128` on Linux and `--disk D:128` on Windows.
+- **N2, a name** is lower-case letters, digits and single hyphens, 3 to 40 characters, of at least two words, and a card's four digits MAY be the first. **One that says nothing is refused, with an example of each kind in the words:** a single letter or word, or only words such as `data`, `disk`, `drive`, `volume`, `extra`, `new` and numbers. A program cannot tell every empty name, so the guide says what a good one says: what is on it, or whose ticket it is for.
+- **N3, up to four disks a host,** as now. The place where AWS attaches one is picked from the free ones and means nothing: the volume's ID says which disk it is (D209 X11).
+- **N4, a new disk with a letter on Linux is refused** from this install, in words that say to give a name. One that is there keeps its place at `/data/<letter>` and works, boots and is removed as before, until N5.
+- **N5, `disk -Rename <letter or name> -Name <new name>`** gives a Linux disk its name: the tag, the place and the boot's record. It is refused while anything uses the disk, as a removal is, and it never forces one. A run that is cut off is finished by a repeat, and the host mounts the disk at one place or the other, never at neither.
+- **N6, no link is left at the old place.** A program that still names it fails at once, where a link would hide it for ever. The guide says what else to change: a project's checkouts, its saved connection's folder, and its scripts.
+- **N7, agentspace's own disk becomes `agentspace-git-repo`,** and every project's Linux disk gets a name of its project's choosing, each at a quiet time after T02's install and on Terry's word. The host is agentspace's keeper's to change, and the desktop's saved folder is his.
+- **What this turn cannot do:** the build disk of T01 is made by the installed program, so it is `/data/e` until it is removed at the turn's end.
