@@ -11257,3 +11257,13 @@ RFC 2119 keywords; the capitals are load-bearing. Terry, 2026-12-26, on how long
   up to `ready`. It moved 8.5 GiB in 147,000 operations in all, about 70 seconds' work at the volume's own rate, so a faster volume would save about a minute at most.
   AWS gave no data for its two checks of a volume's limit, and a minute's average can hide a short burst. A GPU host, whose driver is a large install, is not measured.
 - **R8, each host is a throwaway:** made on his word, listed by the card or work it is for, and retired when the turn's checks end.
+
+## D212: agentspace's own Linux host is replaced by one with a small boot disk and a data disk
+
+RFC 2119 keywords; the capitals are load-bearing. Terry, 2026-12-26, late: "We have way too much storage on this instance, so moving you to a 1.15 style linux host", then "Yes, replace it". It is #0581, ahead of the other projects' moves (#0577 to #0580, #0582 to #0584).
+
+- **R1, the host is replaced under its own name, not joined by a second one** (architect). A project has one host on a platform, so a second lease on `linux/arm64` lands on the host there is. A second project name was the other way: it needs a GitHub token of its own, and puts the architect on another host than the dev leads.
+- **R2, the old host is retired only after** everything in git is pushed, the architect's handoff is on `main`, and what git does not hold is on the laptop and read back there by hash. The retire deletes its 180 GiB disk for good.
+- **R3, the new host** has a 12 GiB boot disk (D209 X19), a data disk `D` of 64 GiB at `/data/d`, and a lease of size `m` with `--label architect`. Checkouts, build output and run folders MUST be on `D`; the home folder keeps the sign-ins, the toolchains and the sessions' own records.
+- **R4, before a turn with dev leads `D` is grown for their builds,** on Terry's word. The old host had 180 GiB for v1.14's and v1.15's turns; how much of it a turn used at its peak was not measured. A disk never shrinks, so a turn's builds MAY have a disk of their own, `E`, removed at the turn's end.
+- **R5, a new host has no sign-in of Codex.** Terry signs it in once by hand. The project's GitHub token and Claude Code's sign-in are agentspace's to bring.
