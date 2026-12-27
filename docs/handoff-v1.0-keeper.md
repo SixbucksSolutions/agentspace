@@ -277,8 +277,9 @@ pwsh -NoProfile -Command '$p = Join-Path $env:USERPROFILE ".agentspace\idle.log"
   read from the clock; and message that project's keeper, so it can tell Terry in its own session.
   **That message MUST cite [using-agentspace.md](using-agentspace.md) and MUST name no operator
   command** (D153 F9): it says that the project's leases on that platform were released for want
-  of proof of life for an hour, that a new lease is `agentspace lease create --project <project>
-  --wait`, that `agentspace-touch -- <command>` keeps a long quiet job's host alive, and that
+  of proof of life for an hour, that a new lease is taken with the project's own lease line, with its
+  size, memory and disks (a plain `agentspace lease create --project <project> --wait` has half the
+  memory from v1.16 on), that `agentspace-touch -- <command>` keeps a long quiet job's host alive, and that
   anything below the lease is asked of you. The check stops no host: the lease CLI's last release
   does from #0430's install (7:48am Eastern, 2026-12-12; D153 F3), and the guard still stops a
   host no live lease explains, within 25 minutes (D56). Confirm
