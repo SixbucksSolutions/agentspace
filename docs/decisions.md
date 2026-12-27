@@ -11418,6 +11418,7 @@ Each story also has its own dev lead, Opus/high. The times saved are the archite
   3. A real lease for a throwaway project with no host, to `ready`, at more than 28 hours, then its retire.
   4. **v1.16 MUST NOT go to Completed, and no document or session MAY say that the sign-in lasts, before all three.** A kind of call that is refused becomes a story of T02.
 - **L7, nobody signs in to AWS again until L6 has passed**, or its clock starts over. A new host asked in that time can be refused.
+  - **The architect holds the AWS sign-in as a lock** (Terry, 2026-12-27: "Architect holds AWS creds mutex and does so until and unless you explicit release"). **Nobody MAY sign in to AWS, sign out, or change the laptop's AWS settings, and no session of any project MAY ask Terry to, until the architect says in words that the lock is released.** A session whose AWS call is refused in that time brings it to the architect. The architect releases it once L6 has passed, or sooner if something needs a sign-in more than the proof does, and says so to Terry and to the keeper, and here.
 - **L8, the `v1.16` milestone**, cap 4 hours, is added when #0543 enters In Progress on his approval.
 
 ## D217: a lease asks for its memory and its disks, and a Linux size's own memory is a C type's
