@@ -1,0 +1,10 @@
+{
+  "project": "xpired",
+  "disks": [
+    {
+      "gib": 128,
+      "iops": 16000,
+      "mbps": 1000
+    }
+  ]
+}

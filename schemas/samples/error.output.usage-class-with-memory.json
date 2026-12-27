@@ -1,0 +1,5 @@
+{
+  "code": "usage",
+  "message": "Options --class and --memory cannot be given together; each asks for the lease's memory. Run 'agentspace lease create --help'.",
+  "field": "class"
+}

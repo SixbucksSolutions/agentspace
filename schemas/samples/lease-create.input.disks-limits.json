@@ -1,0 +1,26 @@
+{
+  "project": "xpired",
+  "disks": [
+    {
+      "name": "agentspace-xxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+      "gib": 32,
+      "iops": 3000,
+      "mbps": 750
+    },
+    {
+      "name": "agentspace-data",
+      "gib": 512,
+      "iops": 80000,
+      "mbps": 2000
+    },
+    {
+      "name": "disk-images",
+      "gib": 512
+    },
+    {
+      "name": "9876-scratch",
+      "gib": 32,
+      "mbps": 125
+    }
+  ]
+}

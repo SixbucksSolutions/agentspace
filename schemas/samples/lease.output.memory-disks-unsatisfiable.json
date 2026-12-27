@@ -1,0 +1,33 @@
+{
+  "id": "6d1e8b2a-4c3f-4a7e-9b5d-2e8f1a0c7b39",
+  "project": "xpired",
+  "state": "unsatisfiable",
+  "platform": "linux/arm64",
+  "profile": "agent-linux",
+  "size": "m",
+  "memory_gib": 64,
+  "disks": [
+    {
+      "name": "agentspace-git-repo",
+      "gib": 128,
+      "iops": 16000,
+      "mbps": 1000
+    },
+    {
+      "name": "9876-scratch-storage",
+      "gib": 64
+    }
+  ],
+  "ttl_seconds": 28800,
+  "created_at": "2026-12-25T15:00:00Z",
+  "reasons": [
+    {
+      "code": "unsupported_memory",
+      "message": "Memory of 64 GiB cannot be served yet; this build of agentspace gives a lease its size's own memory alone. Leave --memory out."
+    },
+    {
+      "code": "unsupported_disk",
+      "message": "Disks 'agentspace-git-repo' and '9876-scratch-storage' cannot be served yet; this build of agentspace adds no disk to a lease. Leave --disk out."
+    }
+  ]
+}

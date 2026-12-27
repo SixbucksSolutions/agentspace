@@ -1,0 +1,25 @@
+{
+  "project": "xpired",
+  "disks": [
+    {
+      "name": "agentspace-part-ax",
+      "gib": 32
+    },
+    {
+      "name": "agentspace-part-bx",
+      "gib": 32
+    },
+    {
+      "name": "agentspace-part-cx",
+      "gib": 32
+    },
+    {
+      "name": "agentspace-part-dx",
+      "gib": 32
+    },
+    {
+      "name": "agentspace-part-ex",
+      "gib": 32
+    }
+  ]
+}

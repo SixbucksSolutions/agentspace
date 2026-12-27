@@ -30,15 +30,17 @@
         "released_at": { "$ref": "#/$defs/time" },
         "ssh": { "$ref": "#/$defs/ssh" },
         "reasons": {
-          "description": "Every reason that applies, each code at most once, in the order unsupported_platform, unsupported_profile, unsupported_size, plan_too_large, no_capacity. plan_too_large is always the only reason. The order is not checked here.",
+          "description": "Every reason that applies, each code at most once, in the order unsupported_platform, unsupported_profile, unsupported_size, unsupported_memory, unsupported_disk, plan_too_large, no_capacity. plan_too_large is always the only reason. The order is not checked here.",
           "type": "array",
           "minItems": 1,
-          "maxItems": 4,
+          "maxItems": 6,
           "items": { "$ref": "#/$defs/reason" },
           "allOf": [
             { "contains": { "properties": { "code": { "const": "unsupported_platform" } } }, "minContains": 0, "maxContains": 1 },
             { "contains": { "properties": { "code": { "const": "unsupported_profile" } } }, "minContains": 0, "maxContains": 1 },
             { "contains": { "properties": { "code": { "const": "unsupported_size" } } }, "minContains": 0, "maxContains": 1 },
+            { "contains": { "properties": { "code": { "const": "unsupported_memory" } } }, "minContains": 0, "maxContains": 1 },
+            { "contains": { "properties": { "code": { "const": "unsupported_disk" } } }, "minContains": 0, "maxContains": 1 },
             { "contains": { "properties": { "code": { "const": "plan_too_large" } } }, "minContains": 0, "maxContains": 1 },
             { "contains": { "properties": { "code": { "const": "no_capacity" } } }, "minContains": 0, "maxContains": 1 }
           ]
@@ -55,6 +57,19 @@
         "class": {
           "description": "On a lease created with create --class, in every state, and on no other: the class asked for, c, m or r, m included, and left out on every other lease (D206 G4c, G4f). It says what was asked, not that it could be met, so an unsatisfiable lease of any platform or size carries it. A class lease has no GPU and no plan, so no gpu and no sized_for, and is not resident. Readers MUST NOT depend on where it stands among the members.",
           "enum": ["c", "m", "r"]
+        },
+        "memory_gib": {
+          "description": "On a lease created with create --memory, in every state, and on no other: the memory asked for, in GiB, and left out on every other lease, never null (D217 M2). It says what was asked, not that it could be met, so an unsatisfiable lease of any platform or size carries it. Never beside class. It stands after size, sized_for, resident, gpu and class and before disks and label, but readers MUST NOT depend on where it stands among the members.",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 65536
+        },
+        "disks": {
+          "description": "On a lease created with create --disk, in every state, and on no other: the disks asked for, 1 to 4, in the order they were given, and left out on every other lease, never null or empty (D217 K1, D219). Each name is a letter, at 32 to 16384 GiB, where the platform is a windows one, and a name, at 32 to 512 GiB, on every other. It says what was asked, not that it could be met. A name given twice on a platform that is not a windows one, and a disk's two ratios (at most 500 IOPS for each GiB, IOPS not given counting as 16000, and at most 0.25 MiB/s for each IOPS), are checked after parsing, not here. It stands right before label, but readers MUST NOT depend on where it stands among the members.",
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 4,
+          "items": { "$ref": "#/$defs/disk" }
         },
         "label": {
           "description": "On a lease created with create --label, in every state, and on no other: what the lease's host is for, a ticket as # and at least four digits, a longer one with no leading zero, or a keyword as it was given, and left out on every other lease (D210 Y9). A lease of any kind may have one. It says what the client said, and nothing checks that a ticket exists. Readers MUST NOT depend on where it stands among the members.",
@@ -77,7 +92,20 @@
         },
         {
           "if": { "required": ["class"] },
-          "then": { "properties": { "gpu": false, "resident": false, "sized_for": false } }
+          "then": { "properties": { "gpu": false, "memory_gib": false, "resident": false, "sized_for": false } }
+        },
+        {
+          "if": { "required": ["platform"], "properties": { "platform": { "pattern": "^windows/" } } },
+          "then": { "properties": { "disks": {
+            "items": { "properties": { "name": { "$ref": "#/$defs/disk_letter" } } },
+            "allOf": [
+              {"contains": {"required": ["name"], "properties": {"name": {"const": "D"}}}, "minContains": 0, "maxContains": 1},
+              {"contains": {"required": ["name"], "properties": {"name": {"const": "E"}}}, "minContains": 0, "maxContains": 1},
+              {"contains": {"required": ["name"], "properties": {"name": {"const": "F"}}}, "minContains": 0, "maxContains": 1},
+              {"contains": {"required": ["name"], "properties": {"name": {"const": "G"}}}, "minContains": 0, "maxContains": 1}
+            ]
+          } } },
+          "else": { "properties": { "disks": { "items": { "properties": { "name": { "$ref": "#/$defs/disk_name" }, "gib": { "maximum": 512 } } } } } }
         },
         {
           "if": { "required": ["state"], "properties": { "state": { "const": "pending" } } },
@@ -100,6 +128,28 @@
           "then": { "required": ["reasons"], "properties": { "expires_at": false, "released_at": false, "ssh": false } }
         }
       ]
+    },
+    "disk": {
+      "description": "A disk a lease asked for. Its name is a disk_letter where the lease's platform is a windows one, and a disk_name on every other. iops and mbps are left out when not given, never null.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "gib"],
+      "properties": {
+        "name": { "type": "string" },
+        "gib": { "type": "integer", "minimum": 32, "maximum": 16384 },
+        "iops": { "type": "integer", "minimum": 3000, "maximum": 80000 },
+        "mbps": { "type": "integer", "minimum": 125, "maximum": 2000 }
+      }
+    },
+    "disk_letter": {
+      "description": "A Windows disk's letter, D to G, in upper case (D219 N1).",
+      "type": "string",
+      "pattern": "^[D-G]$(?!\\n)"
+    },
+    "disk_name": {
+      "description": "A disk's name on a platform that is not a windows one: 3 to 40 lowercase letters, digits and single hyphens, no hyphen first or last, of at least two words, not all of which are words that say nothing (data, disk, disks, drive, drives, ebs, extra, mount, new, storage, vol, volume, volumes, ssd, a number or a single letter) (D219 N2).",
+      "type": "string",
+      "pattern": "^(?=[a-z0-9-]{3,40}$)(?!(?:(?:data|disk|disks|drive|drives|ebs|extra|mount|new|storage|vol|volume|volumes|ssd|[0-9]+|[a-z])-)*(?:data|disk|disks|drive|drives|ebs|extra|mount|new|storage|vol|volume|volumes|ssd|[0-9]+|[a-z])$)[a-z0-9]+(?:-[a-z0-9]+)+$(?!\\n)"
     },
     "lease_id": {
       "description": "A UUIDv4 in lowercase.",
@@ -170,7 +220,7 @@
       "properties": {
         "code": {
           "type": "string",
-          "enum": ["unsupported_platform", "unsupported_profile", "unsupported_size", "plan_too_large", "no_capacity"]
+          "enum": ["unsupported_platform", "unsupported_profile", "unsupported_size", "unsupported_memory", "unsupported_disk", "plan_too_large", "no_capacity"]
         },
         "message": {
           "description": "One sentence for a person, with no control characters, not starting with a space.",

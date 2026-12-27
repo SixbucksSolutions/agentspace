@@ -1,0 +1,9 @@
+{
+  "project": "xpired",
+  "disks": [
+    {
+      "name": "agentspace-git-repo",
+      "gib": 31
+    }
+  ]
+}

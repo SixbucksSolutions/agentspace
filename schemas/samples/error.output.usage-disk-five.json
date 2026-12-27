@@ -1,0 +1,5 @@
+{
+  "code": "usage",
+  "message": "Option --disk is given more than 4 times. A lease asks for at most 4 disks.",
+  "field": "disk"
+}

@@ -1,0 +1,32 @@
+{
+  "id": "6d1e8b2a-4c3f-4a7e-9b5d-2e8f1a0c7b39",
+  "project": "xpired",
+  "state": "pending",
+  "platform": "linux/arm64",
+  "profile": "agent-linux",
+  "size": "m",
+  "disks": [
+    {
+      "name": "agentspace-xxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+      "gib": 32,
+      "iops": 3000,
+      "mbps": 750
+    },
+    {
+      "name": "agentspace-data",
+      "gib": 512,
+      "iops": 80000,
+      "mbps": 2000
+    },
+    {
+      "name": "disk-images",
+      "gib": 512
+    },
+    {
+      "name": "9876-scratch",
+      "gib": 32
+    }
+  ],
+  "ttl_seconds": 28800,
+  "created_at": "2026-12-25T15:00:00Z"
+}

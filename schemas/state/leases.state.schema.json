@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/SixbucksSolutions/agentspace/schemas/state/v0/leases.state.schema.json",
   "title": "Lease state file (laptop, internal)",
-  "description": "The lease CLI's state file, %USERPROFILE%\\.agentspace\\leases.json (D8, D21). Internal: it is not part of the lease contract, and no caller reads it. One record per lease, holding the lease document's fields with its state as stored (pending, ready, released or unsatisfiable; expired is derived when the record is read, never stored), plus the opaque name of the driver that placed it, which never reaches any output. From v1.2 a lease created with --resident also carries resident, always true, as the lease document does, and has no plan. From v0.10 a lease created with a plan also carries sized_for, as the lease document does, and plan, the plan document as parsed, which no output holds; the two come together, with driver, on every such record in every state, and on no other. Strict like the contract's output schemas: anchored patterns end with $(?!\\n). Every member it shares with the lease document has lease.output.schema.json's pattern, except ssh.user, which is narrower. A file in which two records share an id is not valid, though this schema cannot refuse it. See docs/state.md.",
+  "description": "The lease CLI's state file, %USERPROFILE%\\.agentspace\\leases.json (D8, D21). Internal: it is not part of the lease contract, and no caller reads it. One record per lease, holding the lease document's fields with its state as stored (pending, ready, released or unsatisfiable; expired is derived when the record is read, never stored), plus the opaque name of the driver that placed it, which never reaches any output. From v1.2 a lease created with --resident also carries resident, always true, as the lease document does, and has no plan. From v0.10 a lease created with a plan also carries sized_for, as the lease document does, and plan, the plan document as parsed, which no output holds; the two come together, with driver, on every such record in every state, and on no other. Strict like the contract's output schemas: anchored patterns end with $(?!\\n). Every member it shares with the lease document has lease.output.schema.json's pattern, except ssh.user, which is narrower. A file in which two records share an id is not valid, nor is one in which a record names one disk twice, though this schema can refuse neither, save a windows record's letter given twice. From v1.16 a record of a lease created with --memory or --disk carries memory_gib or disks, as the lease document does. See docs/state.md.",
   "type": "object",
   "additionalProperties": false,
   "required": ["version", "leases"],
@@ -38,6 +38,19 @@
           "description": "On the record of a lease created with create --class, in every state, and on no other: the class asked for, c, m or r, m included, and left out on every other record, so a record written without it stays valid (D206 G4c, G4f). Written once by create, right after size, kept by renew, touch, release and a provisioning run, and printed in the lease document as it is stored. It says what was asked, not that it could be met, so an unsatisfiable lease of any platform or size holds it. A class lease has no GPU and no plan and is not resident. A program that does not know the member refuses a file that holds it.",
           "enum": ["c", "m", "r"]
         },
+        "memory_gib": {
+          "description": "On the record of a lease created with create --memory, in every state, and on no other: the memory asked for, in GiB, and left out on every other record, never null, so a record written without it stays valid (D217 M2). Written once by create, right before disks, label and ttl_seconds, kept by renew, touch, release and a provisioning run, and printed in the lease document as it is stored. It says what was asked, not that it could be met. Never beside class. A record of a plan or a resident lease MAY hold it. A program that does not know the member refuses a file that holds it.",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 65536
+        },
+        "disks": {
+          "description": "On the record of a lease created with create --disk, in every state, and on no other: the disks asked for, 1 to 4, in the order they were given, and left out on every other record, never null or empty, so a record written without it stays valid (D217 K1, D219). Written once by create, right before label and ttl_seconds, kept by renew, touch, release and a provisioning run, and printed in the lease document as it is stored. Each name is a letter, at 32 to 16384 GiB, where the record's platform is a windows one, and a name, at 32 to 512 GiB, on every other. A name given twice on a platform that is not a windows one makes the file not valid, though this schema cannot refuse it; a disk's two ratios are checked when the lease is created, not here. A program that does not know the member refuses a file that holds it.",
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 4,
+          "items": { "$ref": "#/$defs/disk" }
+        },
         "label": {
           "description": "On the record of a lease created with create --label, in every state, and on no other: what the lease's host is for, a ticket as # and at least four digits, a longer one with no leading zero, or a keyword as it was given, and left out on every other record, so a record written without it stays valid (D210 Y9). Written once by create, right before ttl_seconds, kept by renew, touch, release and a provisioning run, and printed in the lease document as it is stored. A lease of any kind may have one. A program that does not know the member refuses a file that holds it.",
           "type": "string",
@@ -53,15 +66,17 @@
         "released_at": { "$ref": "#/$defs/time" },
         "ssh": { "$ref": "#/$defs/ssh" },
         "reasons": {
-          "description": "Every reason that applies, each code at most once. plan_too_large is always the only reason.",
+          "description": "Every reason that applies, each code at most once, in the order unsupported_platform, unsupported_profile, unsupported_size, unsupported_memory, unsupported_disk, plan_too_large, no_capacity. plan_too_large is always the only reason. The order is not checked here.",
           "type": "array",
           "minItems": 1,
-          "maxItems": 4,
+          "maxItems": 6,
           "items": { "$ref": "#/$defs/reason" },
           "allOf": [
             { "contains": { "properties": { "code": { "const": "unsupported_platform" } } }, "minContains": 0, "maxContains": 1 },
             { "contains": { "properties": { "code": { "const": "unsupported_profile" } } }, "minContains": 0, "maxContains": 1 },
             { "contains": { "properties": { "code": { "const": "unsupported_size" } } }, "minContains": 0, "maxContains": 1 },
+            { "contains": { "properties": { "code": { "const": "unsupported_memory" } } }, "minContains": 0, "maxContains": 1 },
+            { "contains": { "properties": { "code": { "const": "unsupported_disk" } } }, "minContains": 0, "maxContains": 1 },
             { "contains": { "properties": { "code": { "const": "plan_too_large" } } }, "minContains": 0, "maxContains": 1 },
             { "contains": { "properties": { "code": { "const": "no_capacity" } } }, "minContains": 0, "maxContains": 1 }
           ]
@@ -100,7 +115,20 @@
         },
         {
           "if": { "required": ["class"] },
-          "then": { "properties": { "gpu": false, "resident": false, "sized_for": false, "plan": false, "plan_source": false } }
+          "then": { "properties": { "gpu": false, "memory_gib": false, "resident": false, "sized_for": false, "plan": false, "plan_source": false } }
+        },
+        {
+          "if": { "required": ["platform"], "properties": { "platform": { "pattern": "^windows/" } } },
+          "then": { "properties": { "disks": {
+            "items": { "properties": { "name": { "$ref": "#/$defs/disk_letter" } } },
+            "allOf": [
+              {"contains": {"required": ["name"], "properties": {"name": {"const": "D"}}}, "minContains": 0, "maxContains": 1},
+              {"contains": {"required": ["name"], "properties": {"name": {"const": "E"}}}, "minContains": 0, "maxContains": 1},
+              {"contains": {"required": ["name"], "properties": {"name": {"const": "F"}}}, "minContains": 0, "maxContains": 1},
+              {"contains": {"required": ["name"], "properties": {"name": {"const": "G"}}}, "minContains": 0, "maxContains": 1}
+            ]
+          } } },
+          "else": { "properties": { "disks": { "items": { "properties": { "name": { "$ref": "#/$defs/disk_name" }, "gib": { "maximum": 512 } } } } } }
         },
         {
           "if": { "required": ["state"], "properties": { "state": { "const": "pending" } } },
@@ -119,6 +147,28 @@
           "then": { "required": ["reasons"], "properties": { "expires_at": false, "released_at": false, "ssh": false } }
         }
       ]
+    },
+    "disk": {
+      "description": "A disk a lease asked for. Its name is a disk_letter where the lease's platform is a windows one, and a disk_name on every other. iops and mbps are left out when not given, never null.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "gib"],
+      "properties": {
+        "name": { "type": "string" },
+        "gib": { "type": "integer", "minimum": 32, "maximum": 16384 },
+        "iops": { "type": "integer", "minimum": 3000, "maximum": 80000 },
+        "mbps": { "type": "integer", "minimum": 125, "maximum": 2000 }
+      }
+    },
+    "disk_letter": {
+      "description": "A Windows disk's letter, D to G, in upper case (D219 N1).",
+      "type": "string",
+      "pattern": "^[D-G]$(?!\\n)"
+    },
+    "disk_name": {
+      "description": "A disk's name on a platform that is not a windows one: 3 to 40 lowercase letters, digits and single hyphens, no hyphen first or last, of at least two words, not all of which are words that say nothing (data, disk, disks, drive, drives, ebs, extra, mount, new, storage, vol, volume, volumes, ssd, a number or a single letter) (D219 N2).",
+      "type": "string",
+      "pattern": "^(?=[a-z0-9-]{3,40}$)(?!(?:(?:data|disk|disks|drive|drives|ebs|extra|mount|new|storage|vol|volume|volumes|ssd|[0-9]+|[a-z])-)*(?:data|disk|disks|drive|drives|ebs|extra|mount|new|storage|vol|volume|volumes|ssd|[0-9]+|[a-z])$)[a-z0-9]+(?:-[a-z0-9]+)+$(?!\\n)"
     },
     "lease_id": {
       "type": "string",
@@ -167,7 +217,7 @@
       "properties": {
         "code": {
           "type": "string",
-          "enum": ["unsupported_platform", "unsupported_profile", "unsupported_size", "plan_too_large", "no_capacity"]
+          "enum": ["unsupported_platform", "unsupported_profile", "unsupported_size", "unsupported_memory", "unsupported_disk", "plan_too_large", "no_capacity"]
         },
         "message": {
           "type": "string",
