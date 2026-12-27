@@ -592,16 +592,31 @@ fn every_document_a_line_without_resident_prints_validates_against_v2s_schemas()
 
     let mut kinds = std::collections::BTreeMap::new();
     let mut states = std::collections::BTreeSet::new();
+    let mut planned = 0;
     for out in &outs {
-        let (kind, d) = printed(out);
+        let (kind, mut d) = printed(out);
         *kinds.entry(kind).or_insert(0) += 1;
         if kind == "lease" {
             states.insert(d["state"].as_str().unwrap().to_owned());
         }
         assert!(d.get("resident").is_none(), "{d}");
         assert!(v3(kind).is_valid(&d), "v3 refuses {d}");
+        // From v1.16 the lease of a plan that a size holds has the memory its agents need, a member v2 did
+        // not have (D217 M4). All else in its document is v2's still, and no other lease has one.
+        let leases = match d.get_mut("leases") {
+            Some(list) => list.as_array_mut().unwrap().iter_mut().collect(),
+            None => vec![&mut d],
+        };
+        for lease in leases {
+            let o = lease.as_object_mut().unwrap();
+            if o.shift_remove("memory_gib").is_some() {
+                assert!(o.contains_key("sized_for"), "{o:?}");
+                planned += 1;
+            }
+        }
         assert!(v2(kind).is_valid(&d), "v2 refuses {d}");
     }
+    assert!(planned > 0);
     for s in ["ready", "pending", "unsatisfiable", "expired", "released"] {
         assert!(states.contains(s), "No {s} lease was printed: {states:?}");
     }

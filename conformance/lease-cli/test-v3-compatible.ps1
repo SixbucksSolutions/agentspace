@@ -7,7 +7,9 @@
 # stdout or on stderr, and every `get` and `list` whose output holds no resident lease and none with a `gpu`, a `class`, a `label`, a
 # `memory_gib` or `disks`, validates against v2's schema in `schemas/v2/` as well as against v3's at the top of `schemas/`; and every
 # document that holds a resident lease or one of those members, and every error that names the field `resident`, `gpu`, `class`,
-# `label`, `memory` or `disk`, validates against v3's and fails v2's. It drives the lease CLI only as a separate process, through the
+# `label`, `memory` or `disk`, validates against v3's and fails v2's. From v1.16's T02 (E1.16-T02-S01, #0608; D217 M4)
+# the lease of a plan a size holds has `memory_gib` too, with neither flag given, so such a document fails v2's and passes
+# it once that member alone is taken out. It drives the lease CLI only as a separate process, through the
 # harness, in a throwaway home, with a stand-in provisioning run and a host registry the check seeds, as
 # test-v2-compatible.ps1 does. Every expectation is taken from docs/lease-api.md, never from a program's output.
 #
@@ -135,12 +137,26 @@ function Test-V3Line {
     }
     if ($null -ne $doc) {
       $script:V3Docs++
-      $v2 = Test-ConformanceSchema -Json $text.TrimEnd("`n") -Schema $schemas.V2
-      if ($Resident -and $v2) { $p.Add("The document validates against $($schemas.V2), contract v2's schema, which has no place for resident") }
-      if (-not $Resident -and -not $v2) { $p.Add("The document does not validate against $($schemas.V2), contract v2's schema") }
+      $older = $text.TrimEnd("`n")
       $leases = @()
       if ($Kind -ceq 'lease') { $leases = @($doc) }
       elseif ($Kind -ceq 'list') { $leases = @($doc['leases']) }
+      # From v1.16 a plan's lease holds memory_gib (D217 M4), which only v3's schema has: a document with one MUST fail
+      # v2's, and is judged by v2's once that member alone is taken out.
+      $asked = $false
+      foreach ($l in $leases) {
+        if ($l -isnot [hashtable] -or -not $l.ContainsKey('sized_for')) { continue }
+        if (@($l['reasons'] | Where-Object { $null -ne $_ } | ForEach-Object { [string]$_['code'] }) -ccontains 'plan_too_large') { continue }
+        $asked = $true
+        if (-not $l.ContainsKey('memory_gib')) { $p.Add('The lease of a plan a size holds has no memory_gib') }
+      }
+      if ($asked) {
+        if (Test-ConformanceSchema -Json $older -Schema $schemas.V2) { $p.Add("The document validates against $($schemas.V2), contract v2's schema, which has no place for memory_gib") }
+        $older = $older -replace '"memory_gib":[0-9]+,', ''
+      }
+      $v2 = Test-ConformanceSchema -Json $older -Schema $schemas.V2
+      if ($Resident -and $v2) { $p.Add("The document validates against $($schemas.V2), contract v2's schema, which has no place for resident") }
+      if (-not $Resident -and -not $v2) { $p.Add("The document does not validate against $($schemas.V2), contract v2's schema") }
       $any = $false
       foreach ($l in $leases) {
         if ($l -isnot [hashtable]) { continue }
@@ -149,7 +165,8 @@ function Test-V3Line {
           if ($l['resident'] -isnot [bool] -or $l['resident'] -ne $true) { $p.Add('A resident member is not true') }
           $script:V3ResidentStates[[string]$l['state']] = $true
         } else { $script:V3States[[string]$l['state']] = $true }
-        foreach ($m in 'memory_gib', 'disks') { if ($l.ContainsKey($m)) { $p.Add("A lease holds $m, which only a line with --memory or --disk makes") } }
+        if ($l.ContainsKey('disks')) { $p.Add('A lease holds disks, which only a line with --disk makes') }
+        if ($l.ContainsKey('memory_gib') -and -not $l.ContainsKey('sized_for')) { $p.Add('A lease holds memory_gib, which only --memory or a plan gives it') }
       }
       if ($Kind -ne 'error' -and $Resident -and -not $any) { $p.Add('The document holds no resident lease') }
       if ($Kind -ne 'error' -and -not $Resident -and $any) { $p.Add('The document holds a resident lease, which this line MUST NOT print') }

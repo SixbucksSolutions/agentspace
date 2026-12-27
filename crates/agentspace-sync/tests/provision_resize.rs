@@ -37,9 +37,9 @@ use common::provlog::LogLine;
 use common::*;
 use hostcalls::setup::*;
 
-/// The type a ready host's record holds before the run, and the one its stack holds after it.
+/// The type a ready host's record holds before the run, and the one its stack holds after it, `l`'s own.
 const BEFORE: &str = "m9g.large";
-const AFTER: &str = "m9g.2xlarge";
+const AFTER: &str = "c9g.2xlarge";
 /// What the parameters file of `prov_rig_with` names for `InstanceType`: no call may carry it.
 const FILE_TYPE: &str = "m9g.24xlarge";
 
@@ -245,12 +245,17 @@ fn a_ready_host_with_no_recorded_type_gets_it_from_its_first_run() {
 // ------------------------------------------------------------------ Pending leases
 
 /// One `pending` lease of `size` for a host as `kind` says: the deploy passes `ty`, the type of
-/// that size, as D65's table gives it, and logs it.
+/// that size, as D217 M1's table gives it, and logs it.
 fn one_pending_lease_case(kind: Kind, size: &'static str, ty: &'static str) {
+    one_record_case(kind, leases::pending(IDS[0], PROJECT, size), size, ty);
+}
+
+/// The same for `record`, one `pending` lease, which `size` says in a failure.
+fn one_record_case(kind: Kind, record: String, size: &'static str, ty: &'static str) {
     let rig = rig_with(
         kind,
         Some(BEFORE),
-        Some(vec![leases::pending(IDS[0], PROJECT, size)]),
+        Some(vec![record.clone()]),
         stack_of_kind(kind, ty),
     );
     rig.run(move |rig| {
@@ -276,9 +281,7 @@ fn one_pending_lease_case(kind: Kind, size: &'static str, ty: &'static str) {
         rig.check(
             log.watched("aws", deploy.n, "leases.json")
                 .map(str::to_string)
-                == Some(as_watched(&leases::file(&[leases::pending(
-                    IDS[0], PROJECT, size,
-                )]))),
+                == Some(as_watched(&leases::file(std::slice::from_ref(&record)))),
             "Step 4 MUST read the lease state file and write nothing to it",
         );
         let line = deploy_line(rig);
@@ -295,33 +298,62 @@ fn one_pending_lease_case(kind: Kind, size: &'static str, ty: &'static str) {
 }
 
 #[test]
-fn a_pending_lease_of_size_s_makes_the_deploy_pass_m9g_large_for_a_new_host() {
-    one_pending_lease_case(Kind::Failed, "s", "m9g.large");
+fn a_pending_lease_of_size_s_makes_the_deploy_pass_c9g_large_for_a_new_host() {
+    one_pending_lease_case(Kind::Failed, "s", "c9g.large");
 }
 
 #[test]
-fn a_pending_lease_of_size_m_makes_the_deploy_pass_m9g_xlarge_even_where_it_changes_nothing() {
-    one_pending_lease_case(Kind::Ready, "m", "m9g.xlarge");
+fn a_pending_lease_of_size_m_makes_the_deploy_pass_c9g_xlarge() {
+    one_pending_lease_case(Kind::Ready, "m", "c9g.xlarge");
 }
 
 #[test]
-fn a_pending_lease_of_size_l_makes_the_deploy_pass_m9g_2xlarge_to_a_ready_host() {
-    one_pending_lease_case(Kind::Ready, "l", "m9g.2xlarge");
+fn a_pending_lease_of_size_l_makes_the_deploy_pass_c9g_2xlarge_to_a_ready_host() {
+    one_pending_lease_case(Kind::Ready, "l", "c9g.2xlarge");
 }
 
 #[test]
-fn a_pending_lease_of_size_xl_makes_the_deploy_pass_m9g_4xlarge_for_a_host_with_no_record() {
-    one_pending_lease_case(Kind::NoRecord, "xl", "m9g.4xlarge");
+fn a_pending_lease_of_size_xl_makes_the_deploy_pass_c9g_4xlarge_for_a_host_with_no_record() {
+    one_pending_lease_case(Kind::NoRecord, "xl", "c9g.4xlarge");
 }
 
 #[test]
-fn a_pending_lease_of_size_2xl_makes_the_deploy_pass_m9g_8xlarge() {
-    one_pending_lease_case(Kind::Ready, "2xl", "m9g.8xlarge");
+fn a_pending_lease_of_size_2xl_makes_the_deploy_pass_c9g_8xlarge() {
+    one_pending_lease_case(Kind::Ready, "2xl", "c9g.8xlarge");
 }
 
 #[test]
-fn a_pending_lease_of_size_4xl_makes_the_deploy_pass_m9g_16xlarge() {
-    one_pending_lease_case(Kind::Ready, "4xl", "m9g.16xlarge");
+fn a_pending_lease_of_size_4xl_makes_the_deploy_pass_c9g_16xlarge() {
+    one_pending_lease_case(Kind::Ready, "4xl", "c9g.16xlarge");
+}
+
+/// D217 M2: the memory a lease asks for counts. One `pending` lease of size `m` that asks for `gib` GiB.
+/// **Each figure MUST be a test of its own**, since [`Rig::run`] starts the test again from its first line, so
+/// a test has one rig.
+fn memory_case(gib: u32, ty: &'static str) {
+    let record = leases::pending(IDS[0], PROJECT, "m");
+    let asks = record.replacen(
+        ",\"ttl_seconds\"",
+        &format!(",\"memory_gib\":{gib},\"ttl_seconds\""),
+        1,
+    );
+    assert_ne!(asks, record);
+    one_record_case(Kind::Ready, asks, "m with memory", ty);
+}
+
+#[test]
+fn a_pending_m_lease_with_its_sizes_own_8_gib_makes_the_deploy_pass_c9g_xlarge() {
+    memory_case(8, "c9g.xlarge");
+}
+
+#[test]
+fn a_pending_m_lease_with_16_gib_makes_the_deploy_pass_m9g_xlarge() {
+    memory_case(16, "m9g.xlarge");
+}
+
+#[test]
+fn a_pending_m_lease_with_32_gib_makes_the_deploy_pass_r9g_xlarge() {
+    memory_case(32, "r9g.xlarge");
 }
 
 #[test]
@@ -457,7 +489,7 @@ fn a_live_ready_lease_holding_the_host_stops_the_resize_and_the_type_read_back_i
 fn an_expired_ready_lease_holds_no_host_so_the_pending_lease_resizes_it() {
     holder_case(
         leases::ready(IDS[0], PROJECT, "m", PAST),
-        Some("m9g.4xlarge"),
+        Some("c9g.4xlarge"),
     );
 }
 
@@ -465,13 +497,13 @@ fn an_expired_ready_lease_holds_no_host_so_the_pending_lease_resizes_it() {
 fn another_projects_ready_lease_holds_no_host_of_this_one() {
     holder_case(
         leases::ready(IDS[0], "otherproject", "m", FAR),
-        Some("m9g.4xlarge"),
+        Some("c9g.4xlarge"),
     );
 }
 
 #[test]
 fn a_pending_lease_alone_holds_no_hosts_size() {
-    holder_case(leases::pending(IDS[0], PROJECT, "s"), Some("m9g.4xlarge"));
+    holder_case(leases::pending(IDS[0], PROJECT, "s"), Some("c9g.4xlarge"));
 }
 
 // ------------------------------------------------------------------ A failed deploy step

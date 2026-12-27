@@ -59,7 +59,7 @@
           "enum": ["c", "m", "r"]
         },
         "memory_gib": {
-          "description": "On a lease created with create --memory, in every state, and on no other: the memory asked for, in GiB, and left out on every other lease, never null (D217 M2). It says what was asked, not that it could be met, so an unsatisfiable lease of any platform or size carries it. Never beside class. It stands after size, sized_for, resident, gpu and class and before disks and label, but readers MUST NOT depend on where it stands among the members.",
+          "description": "On a lease created with create --memory, in every state, and from #0608 on one created with a plan that a size holds, and on no other: the memory asked for, in GiB, by --memory or by the plan, the larger when both ask (D217 M2, M4), and left out on every other lease, never null. It says what was asked, not that it could be met, so an unsatisfiable lease of any platform or size carries it. Never beside class. It stands after size, sized_for, resident, gpu and class and before disks and label, but readers MUST NOT depend on where it stands among the members.",
           "type": "integer",
           "minimum": 1,
           "maximum": 65536

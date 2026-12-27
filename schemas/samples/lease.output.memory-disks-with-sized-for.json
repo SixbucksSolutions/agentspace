@@ -10,7 +10,7 @@
     "turn": "T01",
     "agents": 4
   },
-  "memory_gib": 64,
+  "memory_gib": 32,
   "disks": [
     {
       "name": "agentspace-git-repo",

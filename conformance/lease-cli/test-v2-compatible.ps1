@@ -111,8 +111,8 @@ function Get-VkSchemas([string]$Kind) {
   }
 }
 
-# The problems with a run's document, which MUST validate against v2's schema and v1's, and v0's unless the line has a
-# plan. A success is judged as lease-api.md, Output, says; a failure as Exit codes and errors says. -Plan marks a line
+# The problems with a run's document, which MUST validate against v2's schema and v1's (but for the memory_gib a
+# plan's lease holds from v1.16), and v0's unless the line has a plan. A success is judged as lease-api.md, Output, says; a failure as Exit codes and errors says. -Plan marks a line
 # that gives --plan (or whose plan has a budget): such a document MAY hold what v1 added, and v0 has no place for it.
 # A line with no plan gets none of it, and no field that names board, epic or turn.
 function Get-VkProblems {
@@ -136,12 +136,26 @@ function Get-VkProblems {
   $script:VkDocs++
   # The error helper above reads the top level's error schema, which is v3's, as the success helper does: v2's is this
   # file's, checked here for both.
-  if (-not (Test-ConformanceSchema -Json $text.TrimEnd("`n") -Schema $schemas.V2)) { $p.Add("The document does not validate against $($schemas.V2), contract v2's schema") }
-  if (-not (Test-ConformanceSchema -Json $text.TrimEnd("`n") -Schema $schemas.V1)) { $p.Add("The document does not validate against $($schemas.V1), contract v1's schema") }
-  if (-not $Plan -and -not (Test-ConformanceSchema -Json $text.TrimEnd("`n") -Schema $schemas.V0)) { $p.Add("The document does not validate against $($schemas.V0), contract v0's schema") }
   $leases = @()
   if ($Kind -ceq 'lease') { $leases = @($doc) }
   elseif ($Kind -ceq 'list') { $leases = @($doc['leases']) }
+  # From v1.16 a plan's lease holds memory_gib (D217 M4), which only v3's schemas have: a document with one MUST fail
+  # v2's and v1's, and pass them once that member alone is taken out.
+  $older = $text.TrimEnd("`n")
+  $asked = $false
+  foreach ($l in $leases) {
+    if ($l -isnot [hashtable]) { continue }
+    $fits = $l.ContainsKey('sized_for') -and -not (@($l['reasons'] | Where-Object { $null -ne $_ } | ForEach-Object { [string]$_['code'] }) -ccontains 'plan_too_large')
+    if ($fits) { $asked = $true; if (-not $l.ContainsKey('memory_gib')) { $p.Add('The lease of a plan a size holds has no memory_gib') } }
+    elseif ($l.ContainsKey('memory_gib')) { $p.Add('A lease made with no plan that a size holds has memory_gib') }
+  }
+  if ($asked) {
+    foreach ($v in 'V2', 'V1') { if (Test-ConformanceSchema -Json $older -Schema $schemas[$v]) { $p.Add("The document validates against $($schemas[$v]), which has no place for the memory_gib it holds") } }
+    $older = $older -replace '"memory_gib":[0-9]+,', ''
+  }
+  if (-not (Test-ConformanceSchema -Json $older -Schema $schemas.V2)) { $p.Add("The document does not validate against $($schemas.V2), contract v2's schema") }
+  if (-not (Test-ConformanceSchema -Json $older -Schema $schemas.V1)) { $p.Add("The document does not validate against $($schemas.V1), contract v1's schema") }
+  if (-not $Plan -and -not (Test-ConformanceSchema -Json $older -Schema $schemas.V0)) { $p.Add("The document does not validate against $($schemas.V0), contract v0's schema") }
   foreach ($l in $leases) {
     if ($l -isnot [hashtable]) { continue }
     if (-not $Plan -and $l.ContainsKey('sized_for')) { $p.Add('A lease made with no plan holds sized_for') }
@@ -510,7 +524,7 @@ try {
   # ===== Controls: what v1 and v2 added MUST fail the schemas that lack it, so the checks above are not vacuous =====
   # Each is run, and its document is validated against v2's, v1's and v0's, each by its own expectation.
   $controls = @(
-    @{ Why = 'a lease made with --plan holds sized_for, which v0 never printed'; A = @('lease', 'create', '--project', 'v2c-nocap', '--plan', $okPlan); Kind = 'lease'; Exit = 0; V2 = $true; V1 = $true; V0 = $false }
+    @{ Why = 'a lease made with --plan holds sized_for, which v0 never printed, and from v1.16 memory_gib, which only v3 has'; A = @('lease', 'create', '--project', 'v2c-nocap', '--plan', $okPlan); Kind = 'lease'; Exit = 0; V2 = $true; V1 = $true; V0 = $false; Memory = $true }
     @{ Why = 'a lease whose plan no size holds has the reason plan_too_large and sized_for, which v0 never printed'; A = @('lease', 'create', '--project', 'v2c-nocap', '--plan', $bigPlan); Kind = 'lease'; Exit = 0; V2 = $true; V1 = $true; V0 = $false }
     @{ Why = '--plan with --size is a usage error for the field plan, which v0 never named'; A = @('lease', 'create', '--project', 'v2c-nocap', '--plan', $okPlan, '--size', 'm'); Kind = 'error'; Exit = 2; V2 = $true; V1 = $true; V0 = $false }
     @{ Why = 'a plan that is not a file is invalid_value for the field plan, which v0 never named'; A = @('lease', 'create', '--project', 'v2c-nocap', '--plan', 'missing.json'); Kind = 'error'; Exit = 2; V2 = $true; V1 = $true; V0 = $false }
@@ -527,6 +541,7 @@ try {
   )
   foreach ($c in $controls) {
     $which = @(if ($c.V2) { "validates against v2's schema" } else { "fails v2's" }) + @(if ($c.V1) { "validates against v1's" } else { "fails v1's" }) + @(if ($c.V0) { "validates against v0's" } else { "fails v0's" })
+    if ($c.Memory) { $which += 'once its memory_gib is taken out' }
     $name = "lease-api.md#schemas: Control: $($c.Why), so it $($which -join ', ')"
     $p = [System.Collections.Generic.List[string]]::new()
     try {
@@ -536,8 +551,14 @@ try {
       if ($run.ExitCode -ne $c.Exit) { $p.Add("Exit $($run.ExitCode), not $($c.Exit)") }
       if ([string]::IsNullOrWhiteSpace($text)) { $p.Add('There is no document') }
       else {
+        $older = $text.TrimEnd("`n")
+        if ($c.Memory) {
+          if ($older -cnotmatch '"memory_gib":6,') { $p.Add('The document does not hold the memory_gib of a plan of 2 agents, 6') }
+          elseif (Test-ConformanceSchema -Json $older -Schema $schemas.V2) { $p.Add("The document validates against $($schemas.V2), which has no place for memory_gib") }
+          $older = $older -replace '"memory_gib":[0-9]+,', ''
+        }
         foreach ($v in @(@('V2', $c.V2), @('V1', $c.V1), @('V0', $c.V0))) {
-          $ok = Test-ConformanceSchema -Json $text.TrimEnd("`n") -Schema $schemas[$v[0]]
+          $ok = Test-ConformanceSchema -Json $older -Schema $schemas[$v[0]]
           if ($ok -and -not $v[1]) { $p.Add("The document validates against $($schemas[$v[0]]), which has no place for what was added after it") }
           if (-not $ok -and $v[1]) { $p.Add("The document does not validate against $($schemas[$v[0]])") }
         }

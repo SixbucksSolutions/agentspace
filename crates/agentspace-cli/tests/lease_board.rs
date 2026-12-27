@@ -4926,12 +4926,17 @@ fn a_board_leases_record_keeps_its_plan_and_where_it_came_from_and_no_output_pri
         }
     }
     for doc in docs.iter().chain(list["leases"].as_array().unwrap()) {
-        for schema in ["lease.output.schema.json", "v1/lease.output.schema.json"] {
+        let older = &without_a_plans_memory(doc);
+        for (schema, doc) in [
+            ("lease.output.schema.json", doc),
+            ("v1/lease.output.schema.json", older),
+        ] {
             let p = schema_problems(schema, doc);
             assert!(p.is_empty(), "{schema}: {p:?}\n{doc}");
         }
     }
-    let p = schema_problems("v1/lease-list.output.schema.json", &list);
+    let older = without_a_plans_memory(&list);
+    let p = schema_problems("v1/lease-list.output.schema.json", &older);
     assert!(p.is_empty(), "{p:?}");
     let p = schema_problems("lease-list.output.schema.json", &list);
     assert!(p.is_empty(), "{p:?}");
@@ -5322,7 +5327,25 @@ fn both_versions(schema: &str, doc: &Value) -> Vec<String> {
     p
 }
 
+/// `doc`, a lease or a list, without the `memory_gib` that the lease of a plan a size holds has from v1.16
+/// (D217 M4), which the schemas before v3's do not know. All else in it is theirs still, and only a lease
+/// with `sized_for` has one.
+fn without_a_plans_memory(doc: &Value) -> Value {
+    let mut doc = doc.clone();
+    let leases = match doc.get_mut("leases") {
+        Some(list) => list.as_array_mut().unwrap().iter_mut().collect(),
+        None => vec![&mut doc],
+    };
+    for lease in leases {
+        let o = lease.as_object_mut().unwrap();
+        let memory = o.remove("memory_gib");
+        assert!(memory.is_none() || o.contains_key("sized_for"), "{o:?}");
+    }
+    doc
+}
+
 fn v2_and_v1(schema: &str, doc: &Value) -> Vec<String> {
+    let doc = &without_a_plans_memory(doc);
     let mut p: Vec<String> = schema_problems(&format!("v2/{schema}"), doc)
         .into_iter()
         .map(|e| format!("v2: {e}"))
@@ -5453,7 +5476,8 @@ fn every_document_of_a_line_with_none_of_the_new_flags_validates_against_v2_v1_a
 fn a_plan_lease_validates_against_v2_and_v1_and_not_v0_and_so_does_a_board_lease() {
     // lease-api.md, Versioning: "every lease and list document v2 prints validates against v1's
     // schemas, whatever made the lease"; a lease with sized_for fails v0's. A plan with a
-    // budget_minutes, which v1 refused, still prints a v1 lease.
+    // budget_minutes, which v1 refused, still prints a v1 lease. From v1.16 that is so of all but the
+    // memory a plan's lease asks for by itself (D217 M4), which each of these has.
     let rig = Rig::new();
     let file = rig.plan_file(&plan_a());
     let tiny = json!({"turns": [turn("T1", None, vec![wide("S", 2)])]});
@@ -5487,10 +5511,13 @@ fn a_plan_lease_validates_against_v2_and_v1_and_not_v0_and_so_does_a_board_lease
     ];
     let mut problems = Vec::new();
     for (what, d) in &docs {
+        if d["memory_gib"].as_u64().is_none() {
+            problems.push(format!("{what}: no memory_gib"));
+        }
         for p in v2_and_v1("lease.output.schema.json", d) {
             problems.push(format!("{what}: {p}"));
         }
-        if schema_problems("v0/lease.output.schema.json", d).is_empty() {
+        if schema_problems("v0/lease.output.schema.json", &without_a_plans_memory(d)).is_empty() {
             problems.push(format!(
                 "{what}: v0's schema accepts a lease with sized_for"
             ));
@@ -5583,7 +5610,7 @@ fn an_error_naming_board_epic_or_turn_validates_against_v2_and_fails_v1() {
 // ---- The built program, with the real DPAPI, in a moved home -----------------------------------------------------
 
 /// The lease document a successful run of the built program printed, checked against the top
-/// level's schema, contract v3's, and v1's.
+/// level's schema, contract v3's, and, its plan's memory aside ([`without_a_plans_memory`]), v1's.
 #[track_caller]
 fn run_doc(run: &Run) -> Value {
     assert_eq!(
@@ -5597,8 +5624,11 @@ fn run_doc(run: &Run) -> Value {
     let text = std::str::from_utf8(&run.stdout).expect("Stdout is UTF-8");
     assert!(text.ends_with('\n') && text.matches('\n').count() == 1);
     let doc: Value = serde_json::from_str(text.trim_end()).expect("Stdout is one JSON document");
-    for schema in ["lease.output.schema.json", "v1/lease.output.schema.json"] {
-        let p = schema_problems(schema, &doc);
+    for (schema, doc) in [
+        ("lease.output.schema.json", &doc),
+        ("v1/lease.output.schema.json", &without_a_plans_memory(&doc)),
+    ] {
+        let p = schema_problems(schema, doc);
         assert!(p.is_empty(), "{schema}: {p:?}");
     }
     doc

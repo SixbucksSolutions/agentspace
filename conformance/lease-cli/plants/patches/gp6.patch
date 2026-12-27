@@ -1,13 +1,12 @@
 diff --git a/crates/agentspace-driver-ec2/src/host.rs b/crates/agentspace-driver-ec2/src/host.rs
-index ec0ed572..d58df1b3 100644
 --- a/crates/agentspace-driver-ec2/src/host.rs
 +++ b/crates/agentspace-driver-ec2/src/host.rs
-@@ -333,7 +333,7 @@ pub(crate) fn no_capacity_held(
-     class: Option<&str>,
- ) -> String {
-     match (gpu, class) {
--        (Some(gpu), _) if gpu_of_type(platform, instance_type) != Some(gpu) => {
-+        (Some(gpu), _) if gpu_of_type(platform, instance_type) == Some("none") => {
+@@ -330,7 +330,7 @@
+     let size = asks.size;
+     let has_the_vcpus = !is_smaller_on(platform, instance_type, size);
+     match (asks.gpu, asks.class, asks.memory_gib) {
+-        (Some(gpu), ..) if gpu_of_type(platform, instance_type) != Some(gpu) => {
++        (Some(gpu), ..) if gpu_of_type(platform, instance_type) == Some("none") => {
              no_capacity_without_gpu(project, size, gpu)
          }
-         (None, Some(class)) if !is_smaller_on(platform, instance_type, size) => {
+         (None, Some(class), _) if has_the_vcpus => no_capacity_less_memory(project, size, class),

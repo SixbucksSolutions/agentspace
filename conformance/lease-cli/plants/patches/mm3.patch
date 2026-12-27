@@ -1,0 +1,13 @@
+diff --git a/crates/agentspace-cli/src/commands/create.rs b/crates/agentspace-cli/src/commands/create.rs
+index 6c2ab2d3..eed20428 100644
+--- a/crates/agentspace-cli/src/commands/create.rs
++++ b/crates/agentspace-cli/src/commands/create.rs
+@@ -250,7 +250,7 @@
+         }
+     };
+     // The larger of the plan's memory and `--memory`'s (D217 M4); `None` is under every figure.
+-    let memory_gib = memory_gib.max(gives.as_ref().and_then(|g| g.memory_gib));
++    let memory_gib = memory_gib.max(None);
+     // `--ttl` wins over the plan's, and a turn with no budget, or no plan, gives the default:
+     // 24 hours for a resident lease, and 8 otherwise (lease-api.md, TTL; D24, D85; D138 R1, pin
+     // P5).

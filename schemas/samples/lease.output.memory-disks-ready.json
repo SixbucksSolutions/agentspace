@@ -5,7 +5,7 @@
   "platform": "linux/arm64",
   "profile": "agent-linux",
   "size": "m",
-  "memory_gib": 64,
+  "memory_gib": 32,
   "disks": [
     {
       "name": "agentspace-git-repo",

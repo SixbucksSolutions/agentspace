@@ -4,8 +4,10 @@
 //! new figure changes which size a plan gets, never what a field means. A turn of `n` agents at
 //! once needs a base plus `n` times a per-agent figure, of vCPUs and of memory. The base holds the
 //! OS, the resident architect and one Rust build's working set (D131, settling D116). The sizes
-//! and their floors are the contract's (docs/lease-api.md, Size; D65). The sizes each footprint
-//! gives are computed from the two, never written out. The TTL factor (D85) sits here too, beside
+//! and their vCPUs are the contract's (docs/lease-api.md, Size; D65). The sizes each footprint
+//! gives are computed from it and the ladder, never written out. From v1.16 a plan's lease also asks for
+//! the memory F1 gives it, by itself ([`memory_gib_for`]; D217 M4), since a size's own memory on a Linux
+//! platform is less than its agents need. The TTL factor (D85) sits here too, beside
 //! the footprint.
 //!
 //! RFC 2119 keywords, and the capitals are load-bearing.
@@ -13,6 +15,8 @@
 //! - **A plan MUST NOT be sized below `s`**, so the ladder MUST NOT hold `xs` (D131).
 //! - **A plan of 3 or more agents at once MUST get at least `m`** (D131), as a floor in
 //!   [`size_for`], never by changing the footprint, so the ladder above `m` stays F1's.
+//! - **A plan's lease MUST ask for at least the memory its agents need at the footprint** (D217 M4), and at
+//!   least [`FLOOR_MEMORY_GIB`] where the floor of `m`, and not F1, picks its size.
 //! - **More than [`MOST_AGENTS`] agents at once MUST get no size**, whatever `xl` would hold
 //!   (D75, D81, D131).
 
@@ -40,6 +44,11 @@ const FLOOR_AGENTS: u32 = 3;
 /// The smallest size a plan of [`FLOOR_AGENTS`] or more agents at once gets (D131).
 const FLOOR_SIZE: &str = "m";
 
+/// The memory, in GiB, that a plan lifted to [`FLOOR_SIZE`] by [`FLOOR_AGENTS`] asks for, 3 or 4 agents at
+/// F1 (the architect's ruling of 2026-12-27 on D217 M4): what `m` had when D131 set that floor, since such
+/// turns were slow for want of a larger host than F1 gave them.
+const FLOOR_MEMORY_GIB: u32 = 16;
+
 /// agentspace's TTL factor, in percent of a turn's budget: half again, 1.5 (D85). It sits beside the
 /// footprint, outside the contract, as the footprint does (D76): a new factor changes which TTL a
 /// plan gets, never what a field means.
@@ -54,12 +63,14 @@ pub fn ttl_seconds_for(budget_minutes: u32) -> u32 {
     u32::try_from(minutes.saturating_mul(60)).unwrap_or(u32::MAX)
 }
 
-/// The ladder a plan is sized on: a size of lease-api.md's table, its floor of vCPUs and its floor
-/// of memory in GiB, smallest first. It starts at `s` and never holds `xs` (D131), and ends at `xl`:
-/// `2xl` and `4xl` are asked by name alone (D193, D206 G4d).
+/// The ladder a plan is sized on: a size of lease-api.md's table, its vCPUs, and the most memory in GiB a
+/// plan sized at it needs at the footprint, smallest first. **That memory is not the size's own**: on a
+/// Linux platform a size has half of it from v1.16 (D217 M1), and the plan's lease asks for what it needs
+/// ([`memory_gib_for`]), which every size can have. The ladder starts at `s` and never holds `xs` (D131), and
+/// ends at `xl`: `2xl` and `4xl` are asked by name alone (D193, D206 G4d).
 const SIZES: [(&str, u32, u32); 4] = [("s", 2, 8), ("m", 4, 16), ("l", 8, 32), ("xl", 16, 64)];
 
-/// How many agents at once a size's floors hold at the footprint: the fewer of what its vCPUs hold
+/// How many agents at once a rung of the ladder holds at the footprint: the fewer of what its vCPUs hold
 /// and what its memory holds once the base is taken, in 64 bits, with the subtraction saturating at
 /// 0 and the division rounding down. A per-agent figure of 0 holds any number.
 fn holds(vcpus: u32, memory_gib: u32) -> u32 {
@@ -74,18 +85,48 @@ fn holds(vcpus: u32, memory_gib: u32) -> u32 {
     u32::try_from(by_cpu.min(by_memory)).unwrap_or(u32::MAX)
 }
 
-/// The smallest of `s`, `m`, `l` and `xl` whose vCPUs and memory both hold `agents` at the
+/// The smallest of `s`, `m`, `l` and `xl` whose vCPUs and memory on the ladder both hold `agents` at the
 /// footprint, and never below `m` for 3 or more, or `None` for more than [`MOST_AGENTS`] or when no
 /// size holds them (docs/lease-api.md, Plan; D75, D131).
 pub fn size_for(agents: u32) -> Option<&'static str> {
     if agents > MOST_AGENTS {
         return None;
     }
+    let floor = place_of(FLOOR_SIZE).filter(|_| agents >= FLOOR_AGENTS);
+    let place = by_footprint(agents)?.max(floor.unwrap_or(0));
+    Some(SIZES[place].0)
+}
+
+/// The place on the ladder of the smallest size that holds `agents` at the footprint, no floor applied.
+fn by_footprint(agents: u32) -> Option<usize> {
     SIZES
         .iter()
-        .skip_while(|(name, _, _)| agents >= FLOOR_AGENTS && *name != FLOOR_SIZE)
-        .find(|(_, vcpus, memory_gib)| agents <= holds(*vcpus, *memory_gib))
-        .map(|(name, _, _)| *name)
+        .position(|(_, vcpus, memory_gib)| agents <= holds(*vcpus, *memory_gib))
+}
+
+/// The place of the size `name` on the ladder.
+fn place_of(name: &str) -> Option<usize> {
+    SIZES.iter().position(|(n, _, _)| *n == name)
+}
+
+/// The memory a plan's lease of `agents` at once asks for, in GiB, or `None` where [`size_for`] gives no
+/// size (docs/lease-api.md, Plan; D217 M4): the base and each agent's memory at the footprint, rounded up
+/// to a whole GiB, and at least [`FLOOR_MEMORY_GIB`] where the floor of `m`, and not the footprint, picks
+/// the size.
+pub fn memory_gib_for(agents: u32) -> Option<u32> {
+    let size = size_for(agents)?;
+    let needed = whole_gib(u64::from(BASE_MIB) + u64::from(agents) * u64::from(PER_AGENT_MIB));
+    let lifted = place_of(size) > by_footprint(agents);
+    Some(if lifted {
+        needed.max(FLOOR_MEMORY_GIB)
+    } else {
+        needed
+    })
+}
+
+/// `mib` in GiB, rounded up to a whole one.
+fn whole_gib(mib: u64) -> u32 {
+    u32::try_from(mib.div_ceil(1024)).unwrap_or(u32::MAX)
 }
 
 /// The most agents at once a plan's turn may have: the fewer of [`MOST_AGENTS`] and what the
@@ -210,6 +251,54 @@ mod tests {
     fn twenty_eight_agents_get_l_and_twenty_nine_xl() {
         assert_eq!(size_for(28), Some("l"));
         assert_eq!(size_for(29), Some("xl"));
+    }
+
+    /// Written out by hand (D217 M4, with the architect's ruling of 2026-12-27 on 3 and 4 agents).
+    #[test]
+    fn each_count_asks_for_f1s_memory_and_16_gib_where_the_floor_of_m_picks_the_size() {
+        for (agents, gib) in [
+            (0, 4),
+            (1, 5),
+            (2, 6),
+            (3, 16),
+            (4, 16),
+            (5, 9),
+            (6, 10),
+            (11, 15),
+            (12, 16),
+            (13, 17),
+            (27, 31),
+            (28, 32),
+            (29, 33),
+            (32, 36),
+        ] {
+            assert_eq!(memory_gib_for(agents), Some(gib), "agents {agents}");
+        }
+        for agents in [33, 64, 200, u32::MAX] {
+            assert_eq!(memory_gib_for(agents), None, "agents {agents}");
+        }
+    }
+
+    #[test]
+    fn a_plans_memory_is_never_under_f1s_nor_over_its_rung_of_the_ladder() {
+        for agents in 0..=200 {
+            let (Some(gib), Some(size)) = (memory_gib_for(agents), size_for(agents)) else {
+                assert_eq!((memory_gib_for(agents), size_for(agents)), (None, None));
+                assert!(agents > 32, "agents {agents}");
+                continue;
+            };
+            assert!(gib >= 4 + agents, "agents {agents}: {gib}");
+            let (_, _, most) = SIZES.iter().find(|(n, ..)| *n == size).unwrap();
+            assert!(gib <= *most, "agents {agents}: {gib} at {size}");
+        }
+    }
+
+    #[test]
+    fn a_part_of_a_gib_is_rounded_up() {
+        for (mib, gib) in [(0, 0), (1, 1), (1024, 1), (1025, 2), (4096, 4), (4097, 5)] {
+            assert_eq!(whole_gib(mib), gib, "{mib} MiB");
+        }
+        assert_eq!(whole_gib(u64::MAX), u32::MAX);
     }
 
     #[test]

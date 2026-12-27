@@ -300,6 +300,7 @@ function Test-PeFile {
 function Get-PeSizedForProblems {
   param($Doc, [string]$Turn, [int]$Agents, [AllowNull()]$PlanName)
   $p = [System.Collections.Generic.List[string]]::new()
+  foreach ($x in (Get-PspMemoryProblems -Doc $Doc -Agents $Agents)) { $p.Add($x) }
   $sf = $Doc['sized_for']
   if ($sf -isnot [hashtable]) { $p.Add('There is no sized_for'); return , $p }
   $want = @('agents', 'turn') + $(if ($null -ne $PlanName) { @('plan') } else { @() })

@@ -66,11 +66,13 @@ $oldTime = '2026-01-01T00:00:00Z'
 $idL = '11111111-1111-4111-8111-111111111111'
 $idS = '22222222-2222-4222-8222-222222222222'
 $idOther = '33333333-3333-4333-8333-333333333333'
-# linux/arm64's ladder, smallest first (crates/agentspace-driver-ec2/src/sizes.rs), and the types of the sizes the
-# leases ask: `l` is m9g.2xlarge, `s` m9g.large. The one place this file restates them.
-$ladder = @('c9g.large', 'm9g.large', 'm9g.xlarge', 'm9g.2xlarge', 'm9g.4xlarge', 'm9g.8xlarge', 'm9g.16xlarge')
-$typeL = 'm9g.2xlarge'
-$typeS = 'm9g.large'
+# linux/arm64's ladder, the column's C types and then the M and R types (D217 M2; the story's pin P5), and the types of
+# the sizes the leases ask: `l` is c9g.2xlarge, `s` c9g.large, and `l` with 32 GiB m9g.2xlarge. The one place this file
+# restates them.
+$ladder = @('c9g.large', 'c9g.xlarge', 'c9g.2xlarge', 'c9g.4xlarge', 'c9g.8xlarge', 'c9g.16xlarge', 'm9g.large', 'm9g.xlarge', 'm9g.2xlarge', 'm9g.4xlarge', 'm9g.8xlarge', 'm9g.16xlarge', 'r9g.large', 'r9g.xlarge', 'r9g.2xlarge', 'r9g.4xlarge', 'r9g.8xlarge', 'r9g.16xlarge')
+$typeL = 'c9g.2xlarge'
+$typeS = 'c9g.large'
+$typeLarger = 'm9g.2xlarge'
 
 # ---- Made-up identifiers, in AWS's shapes, built from parts so that no line holds one whole ----
 function New-ZpId([string]$Prefix, [string]$Tail) { $Prefix + '-' + $Tail }
@@ -89,10 +91,12 @@ function Write-ZoneRegions($H, [string]$Current, [string]$Region, [string[]]$Zon
   $doc = [ordered]@{ version = 0; current = $Current; networks = @([ordered]@{ region = $Region; vpc = $zpVpc[$Region]; subnets = $subnets }) }
   Write-HpFile -H $H -Path (Join-Path $H.UserProfile '.agentspace/regions.json') -Text ((ConvertTo-Json -Compress -Depth 8 -InputObject $doc) + "`n")
 }
-# One lease of `linux/arm64` as `create` writes a pending one, of the size and the project given.
-function New-ZpLease([string]$Id, [string]$Size, [string]$Project = 'agentspace') {
+# One lease of `linux/arm64` as `create` writes a pending one, of the size and the project given, and with -Memory its
+# memory_gib.
+function New-ZpLease([string]$Id, [string]$Size, [string]$Project = 'agentspace', [int]$Memory = 0) {
   $r = New-HpLeaseRecord -Id $Id -Project $Project
   $r['size'] = $Size
+  if ($Memory -gt 0) { $r['memory_gib'] = $Memory }
   $r
 }
 # The offerings answer, in the JSON the AWS CLI prints: every zone of $Zones offers every type of $Types.
@@ -106,11 +110,11 @@ function Set-ZpScenario($H, $S, [string]$OfferingsDoc) {
   Set-HpScenario -H $H -S $S -LockProject 'agentspace' -Scenario @{ aws = $aws; rules = @() }
 }
 # Seeds a scenario's home, and runs the first `provision`.
-function Start-ZpScenario($H, $S, [string]$Current, [string[]]$Zones, $Leases) {
+function Start-ZpScenario($H, $S, [string]$Current, [string[]]$Zones, $Leases, [string]$Lacked = $typeL) {
   Initialize-HpHome -H $H -HostsText (Get-HpHostsText -BoxId $script:HpBoxId -Records @((New-HpRecord 'agentspace' 'creating' '' $oldTime)))
   Set-HpLeases $H $Leases
   Write-ZoneRegions $H $Current $Current $Zones
-  Set-ZpScenario $H $S (New-ZpOfferings $Zones @($ladder | Where-Object { $_ -cne $typeL }))
+  Set-ZpScenario $H $S (New-ZpOfferings $Zones @($ladder | Where-Object { $_ -cne $Lacked }))
 }
 
 # ---- What the spec writes ----
@@ -146,12 +150,15 @@ function Test-ZpRefusal {
   param(
     [Parameter(Mandatory)]$H, [Parameter(Mandatory)]$S, [Parameter(Mandatory)]$Run, [Parameter(Mandatory)][string]$Letter, [Parameter(Mandatory)][string]$What,
     [Parameter(Mandatory)][string]$Region, [Parameter(Mandatory)][string]$Current, [Parameter(Mandatory)]$Seeds, [Parameter(Mandatory)][string]$RefusedId,
-    [Parameter(Mandatory)][string]$RefusedSize, [Parameter(Mandatory)][hashtable]$Plants, [Parameter(Mandatory)][DateTime]$T0, [Parameter(Mandatory)][DateTime]$T1
+    [Parameter(Mandatory)][string]$RefusedSize, [Parameter(Mandatory)][hashtable]$Plants, [Parameter(Mandatory)][DateTime]$T0, [Parameter(Mandatory)][DateTime]$T1,
+    # The type the run decides, and the refused lease's reason, when they are not the l lease's and the plain one's.
+    [string]$Type = $typeL, [string]$Reason = ''
   )
+  if (-not $Reason) { $Reason = Get-ZpReason 'agentspace' $RefusedSize }
   $calls = @(Get-HpCalls $S)
   $log = Read-HpLog $H 'agentspace'
   $lines = Get-HpLines $Run.Stderr
-  $message = Get-ZpMessage $Current $typeL
+  $message = Get-ZpMessage $Current $Type
 
   $p = New-HpProblems
   Add-HpRunProblems $p $Run 1
@@ -175,7 +182,7 @@ function Test-ZpRefusal {
     else {
       if (@($reasons[0].Keys).Count -ne 2) { $p.Add('The reason holds a member besides code and message') }
       if ($reasons[0]['code'] -cne 'no_capacity') { $p.Add('The reason''s code is not no_capacity') }
-      if ($reasons[0]['message'] -cne (Get-ZpReason 'agentspace' $RefusedSize)) { $p.Add('The reason''s message is not the spec''s, "No capacity for project <project> at size <size>: no zone of agentspace''s current region offers it."') }
+      if ($reasons[0]['message'] -cne $Reason) { $p.Add('The reason''s message is not the spec''s, byte for byte') }
     }
     $changed = @($r.Keys | Where-Object { $_ -cnotin 'state', 'reasons' -and (Format-ZpCanon $r[$_]) -cne (Format-ZpCanon $seed[$_]) })
     $added = @($r.Keys | Where-Object { $_ -cnotin 'state', 'reasons' -and -not $seed.Contains($_) })
@@ -189,7 +196,7 @@ function Test-ZpRefusal {
   if ((Get-HpLogShape $log) -cne $wantShape) { $p.Add("The log's lines are not: $wantShape") }
   else {
     if ($log.Lines[1].Rest -cne " lease=$RefusedId") { $p.Add('The place line is not place refused lease=<the refused lease''s id>') }
-    $wantRest = " type=$typeL reason=$message"
+    $wantRest = " type=$Type reason=$message"
     if ($log.Lines[2].Rest -cne $wantRest) { $p.Add('The deploy line is not deploy failed type=<type> reason=<the no-zone message without its prefix>') }
     foreach ($l in $log.Lines) { if (-not (Test-HpTimeBetween $l.Time $T0 $T1)) { $p.Add("The $($l.Step) $($l.Outcome) line's time is not the time it was written"); break } }
   }
@@ -215,7 +222,7 @@ function Test-ZpRefusal {
 # ---- Scenario A: one pending lease whose type no zone offers, us-east-2 ----
 $zones2 = @('us-east-2a', 'us-east-2b', 'us-east-2c')
 $zones1 = @('us-east-1a', 'us-east-1b', 'us-east-1c')
-Invoke-HpInHome -Name "A: ${sec}: a creating run with one pending lease sized l and no zone offering m9g.2xlarge" -Body {
+Invoke-HpInHome -Name "A: ${sec}: a creating run with one pending lease sized l and no zone offering c9g.2xlarge" -Body {
   param($h, $s)
   $seeds = @{ $idL = (New-ZpLease $idL 'l') }
   Start-ZpScenario $h $s 'us-east-2' $zones2 @($seeds[$idL])
@@ -231,7 +238,7 @@ Invoke-HpInHome -Name "A: ${sec}: a creating run with one pending lease sized l 
 }
 
 # ---- Scenario B: two pending leases, one refused; a later run ----
-Invoke-HpInHome -Name "B: ${sec}: a creating run with a pending lease sized l and one sized s, and no zone offering m9g.2xlarge" -Body {
+Invoke-HpInHome -Name "B: ${sec}: a creating run with a pending lease sized l and one sized s, and no zone offering c9g.2xlarge" -Body {
   param($h, $s)
   $seeds = @{ $idL = (New-ZpLease $idL 'l'); $idS = (New-ZpLease $idS 's'); $idOther = (New-ZpLease $idOther 'l' 'other') }
   Start-ZpScenario $h $s 'us-east-2' $zones2 @($seeds[$idL], $seeds[$idS], $seeds[$idOther])
@@ -255,7 +262,7 @@ Invoke-HpInHome -Name "B: ${sec}: a creating run with a pending lease sized l an
   if ($null -ne $now -and $now['state'] -cne 'pending') { $p.Add('The s lease is not still pending') }
   Write-HpProblems "B: ${sec}: pending leases sized l and s, current region us-east-2: only the lease whose type no zone offers is refused, and the s lease and the other project's lease stay as they were, member for member (plant zn12-refuse-all)" $p
 
-  # A later run: the refused lease is not pending, so the run sizes by the s lease alone, m9g.large, and an offerings
+  # A later run: the refused lease is not pending, so the run sizes by the s lease alone, c9g.large, and an offerings
   # answer that holds nothing refuses that one too; the lease refused before is left exactly as the first run left it.
   $afterFirst = Format-ZpCanon (Get-ZpLease $h $idL)
   Set-ZpScenario $h $s (New-ZpOfferings @() @())
@@ -272,7 +279,7 @@ Invoke-HpInHome -Name "B: ${sec}: a creating run with a pending lease sized l an
   $wantLast = @(" lease=$idS", " type=$typeS reason=$msgS")
   $tail = @($log.Lines | Select-Object -Last 3)
   if ($log.Lines.Count -ne 6 -or ((@($tail | ForEach-Object { "$($_.Step) $($_.Outcome)" })) -join ',') -cne 'run begun,place refused,deploy failed') { $p.Add('The second run''s lines are not run begun, place refused and deploy failed after the first run''s three') }
-  elseif ($tail[1].Rest -cne $wantLast[0] -or $tail[2].Rest -cne $wantLast[1]) { $p.Add('The second run''s place line does not name the s lease, or its deploy line is not for the type m9g.large') }
+  elseif ($tail[1].Rest -cne $wantLast[0] -or $tail[2].Rest -cne $wantLast[1]) { $p.Add('The second run''s place line does not name the s lease, or its deploy line is not for the type c9g.large') }
   $got = Get-ZpCallTexts $calls
   $wantCalls = @((Get-ZpCallStack 'us-east-2'), "ec2 describe-instance-type-offerings --region us-east-2 --output json --location-type availability-zone --filters Name=instance-type,Values=$($ladder -join ',')")
   if (($got -join "`n") -cne ($wantCalls -join "`n")) { $p.Add('The second run''s calls are not the existence check and the offerings read alone') }
@@ -286,7 +293,7 @@ Invoke-HpInHome -Name "B: ${sec}: a creating run with a pending lease sized l an
 }
 
 # ---- Scenario C: the current region is us-east-1, which has a network ----
-Invoke-HpInHome -Name "C: ${sec}: a creating run in current region us-east-1 with one pending lease sized l and no zone offering m9g.2xlarge" -Body {
+Invoke-HpInHome -Name "C: ${sec}: a creating run in current region us-east-1 with one pending lease sized l and no zone offering c9g.2xlarge" -Body {
   param($h, $s)
   $seeds = @{ $idL = (New-ZpLease $idL 'l') }
   Start-ZpScenario $h $s 'us-east-1' $zones1 @($seeds[$idL])
@@ -298,6 +305,39 @@ Invoke-HpInHome -Name "C: ${sec}: a creating run in current region us-east-1 wit
     calls = '(plants zn5-count-no-zone, zn9-create-default)'
     lease = '(plants zn5-count-no-zone, zn9-create-default, zn11-refuse-none)'
     log = '(plants zn5-count-no-zone, zn9-create-default, zn11-refuse-none)'
+  }
+}
+
+# ---- Scenarios D and E: a lease with memory (#0608; the story's pin P6) ----
+# D: the l lease asks for 32 GiB, more than its size's own 16, so the run decides m9g.2xlarge, and the refusal names the
+# memory. E: it asks for 16 GiB, its size's own, so the run decides c9g.2xlarge and the refusal is a plain lease's.
+Invoke-HpInHome -Name "D: ${sec}: a creating run with one pending lease sized l with 32 GiB and no zone offering m9g.2xlarge" -Body {
+  param($h, $s)
+  $seeds = @{ $idL = (New-ZpLease $idL 'l' -Memory 32) }
+  Start-ZpScenario $h $s 'us-east-2' $zones2 @($seeds[$idL]) -Lacked $typeLarger
+  $t0 = [DateTime]::UtcNow
+  $r = Invoke-HpOperator -H $h -S $s -Arguments @('provision', '-Host', 'agentspace')
+  $t1 = [DateTime]::UtcNow
+  Test-ZpRefusal -H $h -S $s -Run $r -Letter 'D' -What 'one pending lease sized l with 32 GiB' -Region 'us-east-2' -Current 'us-east-2' -Seeds $seeds -RefusedId $idL -RefusedSize 'l' -T0 $t0 -T1 $t1 -Type $typeLarger `
+    -Reason "No capacity for project 'agentspace' at size 'l' with 32 GiB of memory: no zone of agentspace's current region offers it." -Plants @{
+    exit = '(plant mm1-memory-not-met)'
+    calls = '(plant mm5-ladder-column-only)'
+    lease = '(plant mm1-memory-not-met)'
+    log = '(plant mm1-memory-not-met)'
+  }
+}
+Invoke-HpInHome -Name "E: ${sec}: a creating run with one pending lease sized l with 16 GiB and no zone offering c9g.2xlarge" -Body {
+  param($h, $s)
+  $seeds = @{ $idL = (New-ZpLease $idL 'l' -Memory 16) }
+  Start-ZpScenario $h $s 'us-east-2' $zones2 @($seeds[$idL])
+  $t0 = [DateTime]::UtcNow
+  $r = Invoke-HpOperator -H $h -S $s -Arguments @('provision', '-Host', 'agentspace')
+  $t1 = [DateTime]::UtcNow
+  Test-ZpRefusal -H $h -S $s -Run $r -Letter 'E' -What 'one pending lease sized l with 16 GiB, its size''s own' -Region 'us-east-2' -Current 'us-east-2' -Seeds $seeds -RefusedId $idL -RefusedSize 'l' -T0 $t0 -T1 $t1 -Plants @{
+    exit = '(no plant: the run decides the size''s own type, and no mm plant changes it)'
+    calls = '(plant mm5-ladder-column-only)'
+    lease = '(no plant: no mm plant changes a plain lease''s refusal)'
+    log = '(no plant: the run decides the size''s own type, and no mm plant changes it)'
   }
 }
 

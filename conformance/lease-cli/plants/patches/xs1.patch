@@ -1,13 +1,12 @@
 diff --git a/crates/agentspace-plan/src/size.rs b/crates/agentspace-plan/src/size.rs
-index c9c5a12..ff13c01 100644
 --- a/crates/agentspace-plan/src/size.rs
 +++ b/crates/agentspace-plan/src/size.rs
-@@ -57,7 +57,7 @@ pub fn ttl_seconds_for(budget_minutes: u32) -> u32 {
- /// The ladder a plan is sized on: a size of lease-api.md's table, its floor of vCPUs and its floor
- /// of memory in GiB, smallest first. It starts at `s` and never holds `xs` (D131), and ends at `xl`:
- /// `2xl` and `4xl` are asked by name alone (D193, D206 G4d).
+@@ -68,7 +68,7 @@
+ /// Linux platform a size has half of it from v1.16 (D217 M1), and the plan's lease asks for what it needs
+ /// ([`memory_gib_for`]), which every size can have. The ladder starts at `s` and never holds `xs` (D131), and
+ /// ends at `xl`: `2xl` and `4xl` are asked by name alone (D193, D206 G4d).
 -const SIZES: [(&str, u32, u32); 4] = [("s", 2, 8), ("m", 4, 16), ("l", 8, 32), ("xl", 16, 64)];
 +const SIZES: [(&str, u32, u32); 4] = [("s", 2, 8), ("m", 4, 16), ("l", 8, 32), ("4xl", 64, 256)];
  
- /// How many agents at once a size's floors hold at the footprint: the fewer of what its vCPUs hold
+ /// How many agents at once a rung of the ladder holds at the footprint: the fewer of what its vCPUs hold
  /// and what its memory holds once the base is taken, in 64 bits, with the subtraction saturating at

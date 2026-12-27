@@ -60,19 +60,20 @@ function New-GpRecord {
 }
 # One lease record, its members in the order the program writes them, so that a record the program leaves as it
 # was is the same text. -N is one hex digit, its place in the made-up IDs. -Gpu is `l4`, `l40s` or empty, and
-# -Class `c`, `m`, `r` or empty; a lease has at most one of the two. A `ready` one expires far in the future and so
+# -Class `c`, `m`, `r` or empty; a lease has at most one of the two. -Memory is its memory_gib, 0 for none (#0608). A `ready` one expires far in the future and so
 # holds the host.
 function New-GpLease {
   param(
     [Parameter(Mandatory)][string]$N, [Parameter(Mandatory)][string]$Size, [string]$Gpu = '',
     [string]$Platform = 'windows/amd64', [string]$State = 'pending', [string]$Created = '2026-11-21T00:00:00Z',
-    [string]$Project = 'agentspace', [string]$Class = ''
+    [string]$Project = 'agentspace', [string]$Class = '', [int]$Memory = 0
   )
   $id = ($N * 8) + '-4545-4545-8545-' + ($N * 12)
   $profile1 = if ($Platform -ceq 'windows/amd64') { 'agent-windows' } else { 'agent-linux' }
   $r = [ordered]@{ id = $id; project = $Project; state = $State; platform = $Platform; profile = $profile1; size = $Size }
   if ($Gpu) { $r['gpu'] = $Gpu }
   if ($Class) { $r['class'] = $Class }
+  if ($Memory -gt 0) { $r['memory_gib'] = $Memory }
   $r['ttl_seconds'] = 3600
   $r['created_at'] = $Created
   if ($State -ceq 'ready') { $r['expires_at'] = '2099-01-01T00:00:00Z' }

@@ -1,13 +1,13 @@
 diff --git a/crates/agentspace-driver-ec2/src/sizes.rs b/crates/agentspace-driver-ec2/src/sizes.rs
-index d14ef1b..0f9ee55 100644
 --- a/crates/agentspace-driver-ec2/src/sizes.rs
 +++ b/crates/agentspace-driver-ec2/src/sizes.rs
-@@ -480,7 +480,7 @@ pub fn meets_lease_on(
-     };
-     let want = gpu_type_on(platform, gpu, size).and(size_place(size));
-     let have = gpu_types(platform, gpu).and_then(|types| place_in(types, instance_type));
--    matches!((have, want), (Some((have, _)), Some(want)) if have >= want)
-+    matches!((have, want), (Some((have, _)), Some(want)) if have >= want.min(4))
- }
- 
- /// driver.md's `meets_on(<platform>, <instance type>, <size>)`: [`meets_lease_on`] for a lease that
+@@ -649,7 +649,8 @@
+     let own = own_type_on(platform, asks).and_then(|t| holds(platform, t));
+     match (holds(platform, instance_type), own) {
+         (Some((vcpus, gib)), Some((want_vcpus, own_gib))) => {
+-            vcpus >= want_vcpus && gib >= own_gib.max(asks.memory_gib.unwrap_or(0))
++            (asks.gpu.is_some() && vcpus >= 16)
++                || vcpus >= want_vcpus && gib >= own_gib.max(asks.memory_gib.unwrap_or(0))
+         }
+         _ => false,
+     }

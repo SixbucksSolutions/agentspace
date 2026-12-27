@@ -1596,7 +1596,8 @@ Going back to such a build takes the same three steps, and every live lease with
 and disks add](state.md#what-a-leases-memory-and-disks-add)). **The three rules above hold for both as for `gpu`**, with "a
 build older than v1.15" read as one built before #0606, and with these differences: a lease of any kind on any platform
 MAY hold them, and **one refused as `unsatisfiable` holds them too**, so a single `create --memory` that was never served
-is enough. Going back to such a build takes the same three steps.
+is enough. **From #0608 so is the first lease made with a plan**, from `--plan` or `--epic`, that a size holds: its record has
+the memory the plan asks for (D217 M4). Going back to such a build takes the same three steps.
 
 #### Windows hosts smaller than 64 GiB, at the install
 
@@ -2610,7 +2611,7 @@ Windows spec's choice it rests on (N3 to N23; architect, 2026-11-26, for v0.12-T
 | What the platform supplies | `linux/arm64` | `linux/amd64` | `windows/amd64` |
 |---|---|---|---|
 | **Its image parameter**: the `ImageId` a stack that `deploy` creates is given | The Ubuntu 26.04 LTS **`server-minimal`** `arm64` image that Canonical's public Systems Manager parameter `/aws/service/canonical/ubuntu/server-minimal/26.04/stable/current/arm64/hvm/ebs-gp3/ami-id` names (D183 M1), read exactly as `linux/amd64`'s is: one `ssm get-parameter --name <parameter>` (JSON), once, as the stack is created, and passed as `ImageId=<image>`; never passed again, so an update keeps its previous value and a live host keeps its image; the same two failure messages, and the image ID in no printed line. The full image's parameter (D111) is kept beside it in `agentspace-platforms`, as `LINUX_ARM64_FULL_IMAGE`, so a return to the full image is one line (D183 M2). **A build that names the minimal image MUST NOT be installed on the laptop before the keeper's live gate on a throwaway `linux/arm64` host has passed** (D183 M4; D184 L5, L6): until then the installed programs keep making new hosts from the full image. **A gate that fails MUST return this setting to `LINUX_ARM64_FULL_IMAGE` before any install** (D183 M2, M4). It replaces the template's default image, which named an image of one region only and is removed ([The stack](#the-stack); D111; D183 M1 to M4; dev lead, 2026-11-28, for v1.0-T00, pins L2 and L5) | The Ubuntu 26.04 LTS **`server-minimal`** `amd64` image that Canonical's public Systems Manager parameter `/aws/service/canonical/ubuntu/server-minimal/26.04/stable/current/amd64/hvm/ebs-gp3/ami-id` names (D183 M1), read with `ssm get-parameter` once, as the stack is created, and passed as `ImageId=<image>`; never passed again, so an update keeps its previous value and a live host keeps its image (architect, 2026-11-26, for v0.12-T01, pin P43). The full image's parameter (D91's reading, D94) is kept beside it in `agentspace-platforms`, as `LINUX_AMD64_FULL_IMAGE`, so a return to the full image is one line (D183 M2). **A build that names the minimal image MUST NOT be installed on the laptop before the keeper's live gate on a throwaway `linux/arm64` host has passed**, which stands for `linux/amd64` too (D183 M4; D184 L5, L6). **A gate that fails MUST return this setting to `LINUX_AMD64_FULL_IMAGE` before any install** (D183 M2, M4) | The Windows Server 2025 Datacenter English Full Base image (D97) that Amazon's public Systems Manager parameter `/aws/service/ami-windows-latest/Windows_Server-2025-English-Full-Base` names, read and passed exactly as `linux/amd64`'s is: input, the parameter's name; output, `ImageId=<image>`; failure, `deploy`'s step 3 messages for a failed or malformed read, before any call that changes anything (pin P43) |
-| **A new stack's instance type, when `deploy` is given no `-InstanceType`** (architect, 2026-11-26, for v0.12-T01, pin P41) | None: the template's default, `m9g.xlarge`, `m`'s type in the `linux/arm64` map, applies, as before v0.12 | `m8a.xlarge`, `m`'s type in the EC2 driver's `linux/amd64` map (D94; [driver.md, Sizes and instance types](driver.md#sizes-and-instance-types)), passed as `InstanceType=m8a.xlarge` | From v1.15 `m8a.4xlarge`, `xl`'s type in the EC2 driver's `windows/amd64` map and the smallest there (D206 G4b; until then `m8a.xlarge`, `m`'s: D94, D101), passed as `InstanceType=m8a.4xlarge`, last, as on `linux/amd64` |
+| **A new stack's instance type, when `deploy` is given no `-InstanceType`** (architect, 2026-11-26, for v0.12-T01, pin P41) | None: the template's default, `m9g.xlarge`, which meets `m` on `linux/arm64` (its own type until v1.16, D217 M1), applies, as before v0.12 | `m8a.xlarge`, which meets `m` on `linux/amd64` (its own type until v1.16, D217 M1; D94; [driver.md, Sizes and instance types](driver.md#sizes-and-instance-types)), passed as `InstanceType=m8a.xlarge` | From v1.15 `m8a.4xlarge`, `xl`'s type in the EC2 driver's `windows/amd64` map and the smallest there (D206 G4b; until then `m8a.xlarge`, `m`'s: D94, D101), passed as `InstanceType=m8a.4xlarge`, last, as on `linux/amd64` |
 | **A new stack's other creation parameters**, after `ImageId=<image>` and before `InstanceType` (N3) | None | None | `RootVolumeGiB=100` from v1.15 (D206 E1), `30`, the Windows image's own minimum, before it (D97), then `HostOs=windows`, which picks the template's Windows first boot ([The template's Windows first boot](#the-templates-windows-first-boot)); each one argument. No failure of its own: a template that lacks `HostOs` fails `cloudformation deploy`, as any parameter it does not know does |
 | **Its first-boot user data** | The template's, unchanged: it updates and upgrades packages, installs `git`, `tmux`, `jq`, `ripgrep` and `unzip`, adds `SshPublicKey` for `ubuntu`, and installs `CaPublicKey` with its sshd drop-in when it is not empty ([The stack](#the-stack)) | The same, since it names no architecture (D94) | The template's Windows branch, which `HostOs=windows` picks, run once by EC2Launch under Windows PowerShell 5.1 as SYSTEM ([The template's Windows first boot](#the-templates-windows-first-boot)). The operator passes nothing else for it |
 | **Its bootstrap** | `box/bootstrap.sh`, carried in the operator, sent on one ssh's stdin and run by bash as `ubuntu` ([bootstrap](#bootstrap)) | The same (D94) | `box/windows/bootstrap.ps1`, carried in the operator: copied with one `scp` into the login user's home as `.agentspace-bootstrap.ps1`, then run under Windows PowerShell 5.1 with `-File` by one ssh, which removes the copy and exits with the script's status, never sent on stdin (finding 5 of the spike). A failed copy or a non-zero exit fails with `bootstrap`'s own message ([bootstrap on a Windows host](#bootstrap-on-a-windows-host)) |
@@ -2665,9 +2666,10 @@ Windows spec's choice it rests on (N3 to N23; architect, 2026-11-26, for v0.12-T
 - **Why a new `linux/amd64` stack is given a type** (architect, 2026-11-26, for v0.12-T01, pin
   P41): the template's
   default, `m9g.xlarge`, is a Graviton type, which cannot start an `amd64` image, so a stack
-  created on `linux/amd64` with no type would fail. `m8a.xlarge` is the default size's type in
-  that platform's map, as `m9g.xlarge` is in `linux/arm64`'s (D65, D94), so a host made with no
-  type meets the default size. From v1.15 `windows/amd64`'s is `m8a.4xlarge`, its own default size's,
+  created on `linux/amd64` with no type would fail. `m8a.xlarge` meets the default size `m` on
+  that platform, as `m9g.xlarge` does on `linux/arm64` (D65, D94), each with twice its memory from v1.16, when `m`'s own types
+  became `c8a.xlarge` and `c9g.xlarge` (D217 M1). A run gives a host the type its leases ask, so only a person's `deploy`
+  with no `-InstanceType` makes one at these. From v1.15 `windows/amd64`'s is `m8a.4xlarge`, its own default size's,
   `xl` (D206 G4b). The operator still maps no size to a type (D67): this is the one
   type per platform the template's default stands for on `linux/arm64`.
 - **The template's `HostName` has no default** (D128, which ends D44's `HostName` default and its
@@ -2824,7 +2826,7 @@ seed's record of the original host. E1.0-T04-S01's cases show each.
 | A person's `deploy` refused while its host's `provision.lock` is held (architect, 2026-11-23, for v0.09-T01, pin P34): with the lock held by the case, `deploy`, `deploy -Host swimcoach` and `deploy -Host <project>`, each with and without `-InstanceType m9g.2xlarge`, exiting 1 with exactly `agentspace: A provisioning run or deploy for '<project>' is already running; the deploy did not run.` on stderr (`swimcoach` for the original host; pin P36), nothing on stdout, no call the stand-in `aws` records (no existence check, no `cloudformation deploy`, no `describe-stacks`), no ssh or scp started, and no file changed in the throwaway home (`hosts.json` byte for byte, its `instance_type` kept, no `operator\` folder, `provision.log` unchanged or absent); the order: a usage error, a host check and a project with no record each reported before the lock, and a missing `id_ed25519.pub` reported after it, so the refusal comes first; a folder at the lock's path giving `agentspace: Cannot take <path>: <error>.`, exit 1 and no AWS call; with the lock free, the lock held from before the stand-in `aws`'s first call to the end of the `sync` step (the stand-in `aws` and `ssh` each trying it and finding it held), and free once `deploy` has exited | Conformance case, E0.09-T04-S02 |
 | `provision`'s lease state lock held (architect, 2026-11-23, for v0.09-T01, pin P35): with `leases.lock` held by the case past its 30 seconds, the run's one `deploy` line `<time> deploy failed reason=The lease state lock <path> is held by another program; try again.`, with no `type` field and the reason without the `agentspace: ` prefix, `agentspace: The lease state lock <path> is held by another program; try again.` as the run's last stderr line, exit 1, no call the stand-in `aws` records, the record's `instance_type` kept, a `ready` host left `ready` and a `creating` host recorded `failed`, and the leases `pending` | Conformance case, E0.09-T04-S02 |
 | `provision`'s lease state lock that cannot be taken for another reason (pin P35): a folder at `leases.lock`'s path giving `<time> deploy failed reason=Cannot take <path>: <error>.` in the log, `agentspace: Cannot take <path>: <error>.` as the run's last stderr line, `<path>` the lock's full path, exit 1, no call the stand-in `aws` records, the record's `instance_type` kept, and the leases `pending` | Conformance case, E0.09-T04-S02 |
-| `provision`'s type, against a seeded lease state file: `pending` leases of sizes `s` and `l` giving `InstanceType=m9g.2xlarge`; one of `m` alone `m9g.xlarge`; from v1.13 one of `2xl` alone `m9g.8xlarge` (D193), and from v1.15 one of `4xl` alone `m9g.16xlarge` (D206 G4d); one of `xxl` alone no type; a `pending` `l` whose `driver` is not the EC2 driver's name, or that has none, ignored; another project's `pending` `l` ignored; a live `ready` lease of the project beside a `pending` `l` giving no type, the deploy still recording the type it reads back; an expired `ready` record beside it not counting, so the type is given; `released` and `unsatisfiable` records ignored; no lease state file giving no type and a run that goes on; `AGENTSPACE_STATE_DIR` moving the file read, and the lock taken; `-Host swimcoach` finding swimcoach's leases. The locks (pin P26): the record's `instance_type` removed before the stand-in `aws` is first called, whether or not a type is then passed, and `leases.lock` and `hosts.lock` both free when it is called (the stand-in trying each); the lease state lock's failures in their own rows, beside the `deploy` refusal's; a `cloudformation deploy` that fails, with a type and without one, leaving the record without `instance_type` | Conformance case, E0.09-T04-S02; `resize_target` itself by `agentspace-driver-ec2`'s tests (driver.md's rows); the run's use of it by `agentspace-sync`'s tests, E0.09-T03-S02 |
+| `provision`'s type, against a seeded lease state file: `pending` leases of sizes `s` and `l` giving `InstanceType=c9g.2xlarge`; one of `m` alone `c9g.xlarge`; from v1.13 one of `2xl` alone `c9g.8xlarge` (D193), and from v1.15 one of `4xl` alone `c9g.16xlarge` (D206 G4d), each the `m9g` type of its size until v1.16 (D217 M1); one of `xxl` alone no type; a `pending` `l` whose `driver` is not the EC2 driver's name, or that has none, ignored; another project's `pending` `l` ignored; a live `ready` lease of the project beside a `pending` `l` giving no type, the deploy still recording the type it reads back; an expired `ready` record beside it not counting, so the type is given; `released` and `unsatisfiable` records ignored; no lease state file giving no type and a run that goes on; `AGENTSPACE_STATE_DIR` moving the file read, and the lock taken; `-Host swimcoach` finding swimcoach's leases. The locks (pin P26): the record's `instance_type` removed before the stand-in `aws` is first called, whether or not a type is then passed, and `leases.lock` and `hosts.lock` both free when it is called (the stand-in trying each); the lease state lock's failures in their own rows, beside the `deploy` refusal's; a `cloudformation deploy` that fails, with a type and without one, leaving the record without `instance_type` | Conformance case, E0.09-T04-S02; `resize_target` itself by `agentspace-driver-ec2`'s tests (driver.md's rows); the run's use of it by `agentspace-sync`'s tests, E0.09-T03-S02 |
 | `provision`'s lease state file not valid (bad JSON, two records with one `id`, a folder at its path): `deploy failed reason=The lease state file <path> cannot be read: <reason>.` in the log, no AWS call the stand-in records, a `ready` host left `ready`, a `creating` host recorded `failed`, the record left without `instance_type` (pin P26), the leases `pending`, exit 1 | Conformance case, E0.09-T04-S02 |
 | `provision`'s log lines: `deploy done type=<type>` and `deploy failed type=<type> reason=<message>` when a type was found, with the field in its place; `deploy done` with no `type` when none was; a resize on a `ready` host running every step (`deploy`, `start`, `sync`, `bootstrap`, `record`, `place`), its record `ready` throughout, and on a failed `cloudformation deploy` the record still `ready`, without `instance_type`, the leases `pending` and exit 1 | Conformance case, E0.09-T04-S02 |
 | `place_pending` placing only the leases the host meets, and its answer for the rest | driver.md's rows for v0.09 (E0.09-T04-S01 and the driver crate's tests); this page's run only logs what the call returns |
@@ -3081,7 +3083,7 @@ test makes an AWS call.
 
 | Behavior | Shown by |
 |---|---|
-| A pending `2xl` lease giving `InstanceType=m9g.8xlarge`; a new host's zone lacking only the `8xlarge` type passed over | `conformance/operator/test-unmet-host-provision-size.ps1`, `test-unmet-host-deploy-zone.ps1` and `test-unmet-host-provision-zone.ps1` |
+| A pending `2xl` lease giving `InstanceType=c9g.8xlarge`; a new host's zone lacking only the `8xlarge` type passed over | `conformance/operator/test-unmet-host-provision-size.ps1`, `test-unmet-host-deploy-zone.ps1` and `test-unmet-host-provision-zone.ps1` |
 | `deploy aws reason=<reason>` from the oldest failed event of this operation, none when its beginning event was not read or has no `Timestamp`, the deploy added no event, the read failed or the answer has no reason, and the call's exact arguments | `conformance/operator/test-unmet-host-provision-size.ps1` |
 | The beginning event counted at exactly 60 seconds before the run's deploy and not at 61, and each form of its `Timestamp` | `agentspace-sync`'s tests, since no case can set the run's clock |
 | No read after a deploy refused for an expired sign-in; a start refused past the vCPU limit logged with AWS's text | `conformance/operator/test-unmet-host-provision-failures.ps1` |
@@ -3684,8 +3686,8 @@ was in one zone, and that zone's outage stopped them all.
   one that passes a GPU type makes two reads of its own
   ([A host that becomes a GPU host](#a-host-that-becomes-a-gpu-host)). **Not checked:** an update that
   gives a host a type with no GPU that its zone does not offer fails in CloudFormation. That can be a `c8a`, an `r8a` or a
-  larger `m8a` type on `windows/amd64`, or a platform's `16xlarge` type in the zone of a host made before v1.15
-  (D206 G4d, G4f). In a provisioning run the lease that asked for that type then stays `pending`, and every later run
+  larger `m8a` type on `windows/amd64`, a platform's `16xlarge` type in the zone of a host made before v1.15
+  (D206 G4d, G4f), or from v1.16 a C or an R type on a Linux platform, in the zone of a host made before then (D217). In a provisioning run the lease that asked for that type then stays `pending`, and every later run
   fails the same way, so a plain `xl` lease that waits beside it stays `pending` too. The way out is to release
   the lease that asked for it, and to ask for another type: **in a zone without `c8a.8xlarge` a plain `2xl` on
   `windows/amd64` waits so, and is asked again with `--class m` or at a smaller size**; a class `r` lease in a zone without
@@ -3694,7 +3696,9 @@ was in one zone, and that zone's outage stopped them all.
   ladders, of class `c` and of the GPUs were read that
   day in zones a, b and c of us-east-2 and a to d of us-east-1, whose zone f lacks `m9g.16xlarge` and `g6e.16xlarge`.
   The three `r8a` types of class `r` were read that day in zones a, b and c of us-east-2, which offer them, and in no other
-  region.
+  region. **On 2026-12-27 all 36 `c9g`, `m9g`, `r9g`, `c8a`, `m8a` and `r8a` types from `large` to `16xlarge` were read in zones
+  a, b and c of us-east-2 and a to d of us-east-1, which offer every one**, so no host of ours is in a zone that lacks one.
+  us-east-1f has no `arm64` one.
   So **a region or zone that is new to agentspace MUST be looked at for these types before a host that may be resized
   to one is made in it.** A subnet
   that changes in the laptop's files changes no live host.
@@ -3745,21 +3749,22 @@ was in one zone, and that zone's outage stopped them all.
      availability-zone --filters Name=instance-type,Values=<types>` (JSON), `<types>` the
      platform's ladder joined by commas, then the size asked when it is not one of them. **The
      ladder** is the EC2 driver's `instance_type_on(<platform>, <size>)` for each size of `SIZES`,
-     smallest first, a size with no type on the platform left out ([driver.md, Sizes and instance
-     types](driver.md#sizes-and-instance-types)): seven types on `linux/arm64` and `linux/amd64`
-     (six until v1.15), and from v1.15 three on `windows/amd64`, which has none under `xl` (D206 G4b; five until
-     then), `m8a.4xlarge`, `c8a.8xlarge` and `c8a.16xlarge` (D206 G4f), **and then the class types there that no plain
-     size has**, the driver's `class_ladder_on`: `m8a.8xlarge`, `m8a.16xlarge`, `r8a.4xlarge`, `r8a.8xlarge` and
-     `r8a.16xlarge`, in that order (D206 G4c, G4f), whatever the size asked, so that the host can
-     later take a lease of any class. **From v1.13 the ladder holds the type
+     smallest first, a size with no type on the platform left out and a type two sizes share given once ([driver.md, Sizes and
+     instance types](driver.md#sizes-and-instance-types)): six types on `linux/arm64` and `linux/amd64`, `c9g.large` to
+     `c9g.16xlarge` and `c8a.large` to `c8a.16xlarge` (D217 M1; seven until v1.16), and from v1.15 three on `windows/amd64`, which has none under `xl` (D206 G4b; five until
+     then), `m8a.4xlarge`, `c8a.8xlarge` and `c8a.16xlarge` (D206 G4f), **and then the types there with more memory, which no plain
+     size has**, the driver's `memory_ladder_on`: `m8a.8xlarge`, `m8a.16xlarge`, `r8a.4xlarge`, `r8a.8xlarge` and
+     `r8a.16xlarge` on `windows/amd64`, in that order (D206 G4c, G4f), and from v1.16 on each Linux platform its six M types
+     and then its six R types (D217 M2), eighteen in all, whatever the size asked, so that the host can
+     later take a lease of any class or memory. **From v1.13 the ladder holds the type
      of `2xl`, the `8xlarge` one, so a new host's zone MUST offer it too; a host that exists keeps
      its zone** (D193 X5). **From v1.15 the same holds of `4xl`'s, the `16xlarge` one** (D206 G4d). **From v1.15, when the size asked is a GPU type** of `windows/amd64`,
      `<types>` MUST be the ladder, its class types included, and then that model's types, three of them, smallest first (D206 G6, G4b), so
      that the host can later take any size, with the GPU or without it. For a plain type no GPU type
      is asked about, and the call is as before. A type a zone lacks is absent from the answer, which is no failure.
   3. **The candidates** (Z2): **a zone with no subnet in the network MUST NOT be one.** Of the rest, the
-     zones that offer every type asked about; with none, from v1.15, the zones that offer every one but those class types
-     (D206 G4c, G4f), so that where no zone has all five a plain or a GPU host goes where it would with no class: a zone
+     zones that offer every type asked about; with none, from v1.15, the zones that offer every one but those with more memory
+     (D206 G4c, G4f), so that where no zone has them all a host goes where it would with none asked: on Windows a zone
      with no `r8a` type is taken at this step, and one without `c8a.8xlarge`, a plain size's type, is not;
      with none, the zones that offer the size asked; with none of those, **no zone** (below). The size asked
      MUST be offered in each of these. So a later resize never meets a type
@@ -3807,7 +3812,8 @@ was in one zone, and that zone's outage stopped them all.
     v1.15, when the size asked is a GPU type, the leases answered are instead those that ask for its
     model, whatever their size, and no other** (D206 G6). **A lease that asks for a class is judged by that
     class's own type** (D206 G4c), so a class `r` lease stays `pending` where its type is offered and the
-    plain one is not, and is answered where the plain one is offered and its own is not. **When the size asked is a type
+    plain one is not, and is answered where the plain one is offered and its own is not. **So is a lease that asks for
+    memory, from v1.16, on every platform** (D217 M2). **When the size asked is a type
     that no waiting lease asks for by itself, as `m8a.8xlarge` is for a plain `2xl` beside a class `r` `xl`, and every lease's
     own type is offered, none is answered and all stay `pending`** (D206 G4f;
     [driver.md, Sizes and instance types](driver.md#sizes-and-instance-types)). Then
@@ -4676,8 +4682,8 @@ failure logged in `provision.log` and the leases `pending` for the next run. The
         types](driver.md#sizes-and-instance-types); D71's pin): the instance type of the largest
         size among the project's `pending` records whose `driver` is the EC2 driver's name and
         whose size is in `SIZES`, the leases a run would place, or none (pins P18 and P20), and from
-        v1.15 on `windows/amd64` the smallest type that meets every one of them, of a GPU's when one of them asks for a
-        GPU (D206 G5, G4c, G4f). **So a host that no lease holds changes to the type the waiting leases need, larger or
+        v1.15 on `windows/amd64`, and from v1.16 on every platform, the smallest type that meets every one of them, of a GPU's
+        when one of them asks for a GPU (D206 G5, G4c, G4f; D217 M2). **So a host that no lease holds changes to the type the waiting leases need, larger or
         smaller, and the run that changes it is a full run**: an unheld `m8a.8xlarge` host with a plain `2xl` waiting becomes
         `c8a.8xlarge`. **The
         run never maps a size to a type itself** (D67: the map is the driver's alone). A `pending`

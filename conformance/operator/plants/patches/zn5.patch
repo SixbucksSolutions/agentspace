@@ -1,16 +1,15 @@
 diff --git a/crates/agentspace-sync/src/zone.rs b/crates/agentspace-sync/src/zone.rs
-index ee750ebe..a021b705 100644
 --- a/crates/agentspace-sync/src/zone.rs
 +++ b/crates/agentspace-sync/src/zone.rs
-@@ -445,6 +445,7 @@ pub(crate) fn creation_placement(
+@@ -448,6 +448,7 @@
      let offerings = read_offerings(aws, region, &asked)?;
-     let class_types = class_ladder_on(platform);
-     let candidates = candidates(&ladder, &class_types, size_asked, subnets, &offerings);
+     let memory_types = memory_ladder_on(platform);
+     let candidates = candidates(&ladder, &memory_types, size_asked, subnets, &offerings);
 +    let counted = read_counted(aws, region)?;
      if candidates.is_empty() {
          return Err(Creation::NoZone(NoZone {
              region: region.to_string(),
-@@ -452,7 +453,6 @@ pub(crate) fn creation_placement(
+@@ -455,7 +456,6 @@
              offered: offered_types(&asked, subnets, &offerings),
          }));
      }

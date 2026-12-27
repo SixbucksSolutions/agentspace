@@ -1,0 +1,13 @@
+diff --git a/crates/agentspace-driver-ec2/src/sizes.rs b/crates/agentspace-driver-ec2/src/sizes.rs
+index dda43c7a..03d1f243 100644
+--- a/crates/agentspace-driver-ec2/src/sizes.rs
++++ b/crates/agentspace-driver-ec2/src/sizes.rs
+@@ -649,7 +649,7 @@
+     let own = own_type_on(platform, asks).and_then(|t| holds(platform, t));
+     match (holds(platform, instance_type), own) {
+         (Some((vcpus, gib)), Some((want_vcpus, own_gib))) => {
+-            vcpus >= want_vcpus && gib >= own_gib.max(asks.memory_gib.unwrap_or(0))
++            vcpus >= want_vcpus && gib >= own_gib
+         }
+         _ => false,
+     }

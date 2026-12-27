@@ -1,0 +1,13 @@
+diff --git a/crates/agentspace-plan/src/size.rs b/crates/agentspace-plan/src/size.rs
+index 45d7785d..fc53863f 100644
+--- a/crates/agentspace-plan/src/size.rs
++++ b/crates/agentspace-plan/src/size.rs
+@@ -118,7 +118,7 @@
+     let needed = whole_gib(u64::from(BASE_MIB) + u64::from(agents) * u64::from(PER_AGENT_MIB));
+     let lifted = place_of(size) > by_footprint(agents);
+     Some(if lifted {
+-        needed.max(FLOOR_MEMORY_GIB)
++        needed.max(FLOOR_MEMORY_GIB.min(needed))
+     } else {
+         needed
+     })

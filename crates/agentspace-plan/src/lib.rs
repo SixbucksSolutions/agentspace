@@ -4,8 +4,9 @@
 //! [`parse`] checks a plan document's bytes against every rule lease-api.md gives a plan, in its
 //! table's order, and counts each turn's agents at once. [`Plan::turn_agents`] and
 //! [`Plan::budget_minutes`] cut one turn from the plan (D84). [`size_for`] picks the smallest size
-//! that holds a number of agents at agentspace's per-agent footprint, and [`ttl_seconds_for`] the
-//! TTL a turn's budget gives at agentspace's TTL factor; both figures live here alone (D73, D85).
+//! that holds a number of agents at agentspace's per-agent footprint, [`memory_gib_for`] the memory its
+//! lease asks for at that footprint (D217 M4), and [`ttl_seconds_for`] the TTL a turn's budget gives at
+//! agentspace's TTL factor; every such figure lives here alone (D73, D85).
 //!
 //! Portable, with no Windows code. The crate reads no file, writes nothing to stdout or stderr, and
 //! never panics on its input. A [`PlanError`]'s message is the `<why>` alone; the lease CLI frames
@@ -18,7 +19,7 @@ mod size;
 pub use document::{MAX_FILE_BYTES, WHY_TOO_LARGE, WHY_UNREADABLE};
 pub use size::{
     BASE_MIB, BASE_MILLIVCPUS, MOST_AGENTS, PER_AGENT_MIB, PER_AGENT_MILLIVCPUS,
-    TTL_FACTOR_PERCENT, most_agents, size_for, ttl_seconds_for,
+    TTL_FACTOR_PERCENT, memory_gib_for, most_agents, size_for, ttl_seconds_for,
 };
 
 use serde_json::Value;

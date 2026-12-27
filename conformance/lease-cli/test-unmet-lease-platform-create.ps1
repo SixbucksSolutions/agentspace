@@ -156,8 +156,7 @@ foreach ($plat in 'linux/amd64', 'windows/amd64') {
       # The stand-in that MUST NOT start is watched once, after the last create, and its problems join the last check's.
       if ($size -ceq '4xl') { foreach ($x in (Get-PvNoStartProblems -StandIn $standIn)) { $p.Add($x) } }
       $tag = switch ("$($sub.Platform) $size") {
-        'linux/amd64 xs' { ' (plants p7-arm-on-amd64, p11-xs-after-s, p12-xs-unsupported)' }
-        'linux/amd64 s' { ' (plant p11-xs-after-s)' }
+        'linux/amd64 xs' { ' (plant p12-xs-unsupported)' }
         'windows/amd64 xl' { ' (plant p9-intel-on-windows)' }
         'linux/amd64 4xl' { ' (plant xs4-amd64-column-no-4xl)' }
         'windows/amd64 2xl' { ' (plant wr3-win-floors-linux)' }

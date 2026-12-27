@@ -880,11 +880,11 @@ cases are in `test-gpu-host-type.ps1` (type), `test-gpu-host-zone.ps1` (zone) an
 | Plant | File | The fault | Results it MUST fail |
 |---|---|---|---|
 | ct1 (`ct1-class-type-beside-plain-2xl`) | `agentspace-driver-ec2/src/sizes.rs` | `resize_target_keyed` takes the first waiting class lease's type without asking that it meets every waiting lease | 10: type Q, Z, AA, AM, AN, AO, AP, AQ, AR; zone AL |
-| ct2 (`ct2-ladder-no-class`) | `agentspace-sync/src/zone.rs` | `ladder` leaves out the class table's types, so `m8a.8xlarge`, `m8a.16xlarge` and the `r8a` types are neither asked about nor asked of a zone | 12: zone A, B, AA, AD, AE, AF, AG, I, T, U, AH, AL |
-| ct3 (`ct3-class-type-not-listed`) | `agentspace-driver-ec2/src/sizes.rs` | `types_on` leaves out the class table's types, so no run picks one and the refusal names none | 32: type Q, R, AH, AI, AJ, AK, AL, AM, AN, AP, AQ, AR; zone AJ, AK, AL; instance type file, 17: every refusal on `windows/amd64` |
+| ct2 (`ct2-ladder-no-class`) | `agentspace-sync/src/zone.rs` | `ladder` leaves out, on `windows/amd64`, the types that only a class has, so `m8a.8xlarge`, `m8a.16xlarge` and the `r8a` types are neither asked about nor asked of a zone | 12: zone A, B, AA, AD, AE, AF, AG, I, T, U, AH, AL |
+| ct3 (`ct3-class-type-not-listed`) | `agentspace-driver-ec2/src/sizes.rs` | `types_on` leaves out, on `windows/amd64`, the types that only a class has, so no run picks one and the refusal names none | 32: type Q, R, AH, AI, AJ, AK, AL, AM, AN, AP, AQ, AR; zone AJ, AK, AL; instance type file, 17: every refusal on `windows/amd64` |
 | ct4 (`ct4-unoffered-judges-plain-type`) | `agentspace-driver-ec2/src/pending.rs` | `refuse_unoffered` judges a class lease by its platform's plain type | 2: zone AJ, AK |
 | ct5 (`ct5-class-type-never-chosen`) | `agentspace-driver-ec2/src/sizes.rs` | `resize_target_keyed` judges a type by each waiting lease's size alone, whatever class it asks for | 17: type Q, R, AH, AI, AJ, AK, AL, AM, AN, AP, AQ, AR, AS, AU; zone AJ, AK, AL |
-| ct6 (`ct6-class-type-not-mapped`) | `agentspace-driver-ec2/src/sizes.rs` | `own_place` does not look in the class table, so a type that only a class has is one the map does not hold | 22: type Q, R, AH, AI, AJ, AK, AL, AM, AN, AP, AQ, AR, AS, AU; zone AJ, AK, AL; instance type file, 5: the accepted types that only a class has |
+| ct6 (`ct6-class-type-not-mapped`) | `agentspace-driver-ec2/src/sizes.rs` | `own_place` does not look in the class table on `windows/amd64`, so a type that only a class has is one the map does not hold | 22: type Q, R, AH, AI, AJ, AK, AL, AM, AN, AP, AQ, AR, AS, AU; zone AJ, AK, AL; instance type file, 5: the accepted types that only a class has |
 | ct7 (`ct7-no-step-without-class`) | `agentspace-sync/src/zone.rs` | `candidates` goes from the whole ladder straight to the size asked | 2: zone Y, Z |
 
 - **`ct1`, `ct3`, `ct5` and `ct6` were made again for #0594**, with the same faults in its code, and the results above are its
@@ -903,8 +903,8 @@ cases are in `test-gpu-host-type.ps1` (type), `test-gpu-host-zone.ps1` (zone) an
 | Plant | File | The fault | Results it MUST fail |
 |---|---|---|---|
 | xt1 (`xt1-class-4xl-never-chosen`) | `agentspace-driver-ec2/src/sizes.rs` | `resize_target_keyed` judges a type by the size alone for a class lease at `4xl`, so class `m` or `r` alone there gets `c8a.16xlarge` | 2: type AH, AK |
-| xt2 (`xt2-arm64-zone-need-not-offer-4xl`) | `agentspace-sync/src/zone.rs` | `candidates` does not ask a zone for `m9g.16xlarge`; the offerings read still names it | 1: deploy zone, the zone that lacks only `m9g.16xlarge` |
-| xt3 (`xt3-amd64-ladder-no-4xl`) | `agentspace-sync/src/zone.rs` | `ladder` leaves out `m8a.16xlarge` on `linux/amd64` | 1: deploy zone, the `linux/amd64` creation |
+| xt2 (`xt2-arm64-zone-need-not-offer-4xl`) | `agentspace-sync/src/zone.rs` | `candidates` does not ask a zone for `c9g.16xlarge`, `4xl`'s type (`m9g.16xlarge` until v1.16); the offerings read still names it | 1: deploy zone, the zone that lacks only `c9g.16xlarge` |
+| xt3 (`xt3-amd64-ladder-no-4xl`) | `agentspace-sync/src/zone.rs` | `ladder` leaves out `c8a.16xlarge`, `4xl`'s type, on `linux/amd64` (`m8a.16xlarge` until v1.16) | 1: deploy zone, the `linux/amd64` creation |
 | xt4 (`xt4-win-ladder-no-m8a-4xl`) | `agentspace-sync/src/zone.rs` | `ladder` leaves out `m8a.16xlarge` on `windows/amd64` | 6: zone A, B, AA, I, T, U |
 | xt5 (`xt5-win-ladder-no-c8a-4xl`) | `agentspace-sync/src/zone.rs` | `ladder` leaves out `c8a.16xlarge` on `windows/amd64` | 6: zone A, B, AB, I, T, U |
 | xt6 (`xt6-gpu-ladder-no-4xl`) | `agentspace-sync/src/zone.rs` | `creation_ladder` adds a model's types without its `16xlarge` | 4: zone A, B, AC, I |
@@ -1146,12 +1146,12 @@ its plant.
 | Plant | File, under `crates/` | The fault | Results it MUST fail |
 |---|---|---|---|
 | rt1 (`rt1-win-2xl-plain-m8a`) | `agentspace-driver-ec2/src/sizes.rs` | `windows/amd64`'s plain type at `2xl` is `m8a.8xlarge`, as before the story. It takes the size's floor for its memory, and the order of the types asked about and named changes with it | 36: type N, O, P, S, V, AF, AM, AN; zone A, B, I, J, T, U, Y, V, W, AJ, AL; instance type file, 17: every refusal on `windows/amd64` |
-| rt2 (`rt2-smaller-leases-not-counted`) | `agentspace-driver-ec2/src/sizes.rs` | `resize_target_keyed` asks only the leases of the largest size waiting to be met, so a plain `2xl` beside class `r`'s `xl` gives `c8a.8xlarge` | 5: type AM, AN, AP, AR; zone AL |
-| rt3 (`rt3-most-memory-wins`) | `agentspace-driver-ec2/src/sizes.rs` | Of the types with the fewest vCPUs that meet every waiting lease, the one with the most memory is taken, so a plain `xl` gives `r8a.4xlarge` | 39: type G, L at `m8a.xlarge`, L at `m8a.2xlarge`, N, O, P, Q, R, S, V, W, X, Y, Z, AA, AB, AD, AF, AG, AH, AM, AN, AO, AP, AR, AW; zone J, K, T, U, Y, AH, AI, V, W, AJ, AK, AL, X |
-| rt4 (`rt4-class-ladder-holds-plain`) | `agentspace-driver-ec2/src/sizes.rs` | `class_ladder_on` gives every type of the class table, those a plain size has too, so the second step of a new host's zone asks for no plain type, and `types_on` names three types twice | 18: zone Y; instance type file, 17: every refusal on `windows/amd64` |
+| rt2 (`rt2-smaller-leases-not-counted`) | `agentspace-driver-ec2/src/sizes.rs` | `resize_target_keyed` asks, on `windows/amd64`, only the leases of the largest size waiting to be met, so a plain `2xl` beside class `r`'s `xl` gives `c8a.8xlarge` | 5: type AM, AN, AP, AR; zone AL |
+| rt3 (`rt3-most-memory-wins`) | `agentspace-driver-ec2/src/sizes.rs` | Of the types with the fewest vCPUs that meet every waiting lease, the one with the most memory is taken on `windows/amd64`, so a plain `xl` gives `r8a.4xlarge` | 39: type G, L at `m8a.xlarge`, L at `m8a.2xlarge`, N, O, P, Q, R, S, V, W, X, Y, Z, AA, AB, AD, AF, AG, AH, AM, AN, AO, AP, AR, AW; zone J, K, T, U, Y, AH, AI, V, W, AJ, AK, AL, X |
+| rt4 (`rt4-class-ladder-holds-plain`) | `agentspace-driver-ec2/src/sizes.rs` | `memory_ladder_on` gives every type of the class table, those a plain size has too, and `types_on` no longer gives each once, so the second step of a new host's zone asks for no plain type, and `types_on` names three types twice | 18: zone Y; instance type file, 17: every refusal on `windows/amd64` |
 | rt5 (`rt5-gpu-by-largest-size`) | `agentspace-driver-ec2/src/sizes.rs` | With a GPU lease waiting, the type is the model's at the largest size counted, whatever memory a class lease asks for | 2: type AS, AU |
 | rt6 (`rt6-g6-8xlarge-64-gib`) | `agentspace-driver-ec2/src/sizes.rs` | `GPU_TYPES` gives `g6.8xlarge` 64 GiB, its size's floor, in place of its own 128 | 1: type AS |
-| rt7 (`rt7-zone-ladder-no-r8a`) | `agentspace-sync/src/zone.rs` | `ladder` leaves out the `r8a` types, so a new host's zone need not offer them and they are not asked about | 10: zone A, B, AE, AF, AG, I, T, U, AH, AL |
+| rt7 (`rt7-zone-ladder-no-r8a`) | `agentspace-sync/src/zone.rs` | `ladder` leaves out the `r8a` types on `windows/amd64`, so a new host's zone need not offer them and they are not asked about | 10: zone A, B, AE, AF, AG, I, T, U, AH, AL |
 | rt9 (`rt9-larger-host-kept`) | `agentspace-sync/src/provision.rs` | A run passes no type for a host that no lease holds when its recorded type meets every waiting lease, so a larger host keeps its type | 6: type G, S, V, AD, AG, AW |
 
 | Plant | Tests that fail under it on `linux/arm64`, in the crates `agentspace-driver-ec2`, `agentspace-sync` and `agentspace-operator` |
@@ -1365,6 +1365,16 @@ a plain `git apply`. [conformance.md](../../../docs/conformance.md) lists the ca
 | sr18 | `sr18-no-refused-line` | `agentspace-sync/src/provision.rs` | The log has no `deploy refused` line | `a_creation_refused_in_its_events_is_removed_and_the_next_run_creates`, `a_full_zones_removal_that_is_refused_is_the_cause` and 7 more |
 | sr19 | `sr19-any-rollback-reason-taken` | `agentspace-sync/src/deploy_events.rs` | Any text on the stack's own rollback event is taken as a reason | `nothing_else_on_a_rollback_event_is_a_reason` |
 | sr20 | `sr20-role-events-read` | `agentspace-sync/src/provision.rs` | The events are read though the role could not be taken | `a_role_that_is_not_taken_leaves_a_stack_made_beside_it`, `a_creation_refused_in_its_calls_text_alone_logs_that_text` and 1 more |
+
+## The v1.16 Linux ladder plant
+
+**RFC 2119 keywords again.** E1.16-T02-S01 (#0608; D217 M2) asks a new Linux host's zone for the M and R types too. Its
+plant here is `mm5`, in `patches`, beside [the lease CLI's `mm1` to
+`mm4`](../../lease-cli/plants/README.md#the-v116-memory-and-plan-plants). A tagged result MUST fail under it.
+
+| Plant | Tag | File, under `crates/` | The fault |
+|---|---|---|---|
+| mm5 | `mm5-ladder-column-only` | `agentspace-sync/src/zone.rs` | A Linux platform's ladder is its column alone, with no M or R type |
 
 ## Retired by #0308
 

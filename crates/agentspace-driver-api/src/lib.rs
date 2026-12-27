@@ -74,7 +74,8 @@ pub struct PlaceRequest<'a> {
     pub class: Option<&'a str>,
     /// The memory asked for, in GiB, 1 to 65536, or `None` for a lease that asks for its size's own (D217
     /// M2). It is a minimum, and is never given with a `class`. A driver MUST NOT answer `ready` for a
-    /// lease on a host with less; one that cannot tell answers `unsupported_memory`.
+    /// lease on a host with less; one that has no host of the size with it, or cannot tell, answers
+    /// `unsupported_memory`.
     pub memory_gib: Option<u32>,
     /// The disks asked for, in the order they were given, at most 4 and each name once, and empty for a
     /// lease that asks for none (D217 K1). A driver MUST NOT answer `ready` for a lease on a host without

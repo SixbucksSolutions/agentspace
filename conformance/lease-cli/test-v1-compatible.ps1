@@ -385,7 +385,7 @@ try {
   $okPath = Join-Path $plansDir 'ok.json'
   $bigPath = Join-Path $plansDir 'big.json'
   $controls = @(
-    @{ Why = 'a lease made with --plan holds sized_for, which v0 never printed'; A = @('lease', 'create', '--project', 'vc-nocap', '--plan', $okPath); Kind = 'lease' }
+    @{ Why = 'a lease made with --plan holds sized_for, which v0 never printed, and from v1.16 memory_gib, without which it'; A = @('lease', 'create', '--project', 'vc-nocap', '--plan', $okPath); Kind = 'lease'; Memory = $true }
     @{ Why = 'a lease whose plan no size holds has the reason plan_too_large and sized_for, which v0 never printed'; A = @('lease', 'create', '--project', 'vc-nocap', '--plan', $bigPath); Kind = 'lease' }
     @{ Why = '--plan with --size is a usage error for the field plan, which v0 never named'; A = @('lease', 'create', '--project', 'vc-nocap', '--plan', $okPath, '--size', 'm'); Kind = 'error' }
     @{ Why = 'a plan that is not a file is invalid_value for the field plan, which v0 never named'; A = @('lease', 'create', '--project', 'vc-nocap', '--plan', ($okPath + '.missing')); Kind = 'error' }
@@ -401,7 +401,14 @@ try {
       if ($run.ExitCode -ne $want) { $p.Add("Exit $($run.ExitCode), not $want") }
       if ([string]::IsNullOrWhiteSpace($text)) { $p.Add('There is no document') }
       else {
-        if (-not (Test-ConformanceSchema -Json $text.TrimEnd("`n") -Schema $schemas.V1)) { $p.Add("The document does not validate against $($schemas.V1)") }
+        $older = $text.TrimEnd("`n")
+        # A plan's memory_gib, which only contract v3 has, is taken out before v1's schema, which MUST refuse it.
+        if ($c.Memory) {
+          if ($older -cnotmatch '"memory_gib":6,') { $p.Add('The document does not hold the memory_gib of a plan of 2 agents, 6') }
+          elseif (Test-ConformanceSchema -Json $older -Schema $schemas.V1) { $p.Add("The document validates against $($schemas.V1), which has no place for memory_gib") }
+          $older = $older -replace '"memory_gib":[0-9]+,', ''
+        }
+        if (-not (Test-ConformanceSchema -Json $older -Schema $schemas.V1)) { $p.Add("The document does not validate against $($schemas.V1)") }
         if (Test-ConformanceSchema -Json $text.TrimEnd("`n") -Schema $schemas.V0) { $p.Add("The document validates against $($schemas.V0), which has no place for what v1 added") }
       }
     } catch { $p.Add("It threw: $($_.Exception.Message)") }

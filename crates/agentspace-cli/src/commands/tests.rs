@@ -1292,6 +1292,8 @@ mod label;
 mod memory_disk;
 /// The lease CLI's `--plan` (E0.10-T03-S01, #0219).
 mod plan;
+/// The memory a plan's lease asks for (E1.16-T02-S01, #0608).
+mod plan_memory;
 /// `project create` (E1.13-T01-S06, #0510).
 pub(crate) mod project;
 /// How `touch` and `renew` reach the lease's host (E1.08-T01-S02, #0469).

@@ -199,6 +199,18 @@ pub fn no_capacity_less_memory(project: &str, size: &str, class: &str) -> String
     )
 }
 
+/// D217 M2's `no_capacity` message (v1.16; driver.md, "On a `ready` host"), for a lease that asks for `gib`
+/// GiB of memory while another live `ready` lease of its project holds the host, and the host has the vCPUs
+/// of the size asked for and less memory than that. **It MUST be emitted byte for byte.** It names no
+/// instance type (D1). `project` and `size` are the normalized values, quoted as every reason quotes.
+pub fn no_capacity_less_than_asked(project: &str, size: &str, gib: u32) -> String {
+    format!(
+        "No capacity can be found for project '{}' at size '{}' with {gib} GiB of memory: its host is serving other leases with less memory. Release them, or ask for less memory.",
+        quote(project),
+        quote(size)
+    )
+}
+
 /// D183 Z2's `no_capacity` message (v1.11; driver.md, "Unsatisfiable requests"), for a `pending`
 /// lease whose size's instance type no zone of the current region with a subnet in agentspace's
 /// network offers, so that no host can be made for it there and no stack is made. `project` and
@@ -208,6 +220,17 @@ pub fn no_capacity_less_memory(project: &str, size: &str, class: &str) -> String
 pub fn no_capacity_no_place(project: &str, size: &str) -> String {
     format!(
         "No capacity for project '{}' at size '{}': no zone of agentspace's current region offers it.",
+        quote(project),
+        quote(size)
+    )
+}
+
+/// As [`no_capacity_no_place`], for a lease that asks for `gib` GiB of memory, more than its size's own
+/// (D217 M2), so that a larger size, or the same with less memory, can still be offered. **It MUST be
+/// emitted byte for byte.** It names no backend, no instance type (D1), and no region or zone by name.
+pub fn no_capacity_no_place_for_memory(project: &str, size: &str, gib: u32) -> String {
+    format!(
+        "No capacity for project '{}' at size '{}' with {gib} GiB of memory: no zone of agentspace's current region offers it.",
         quote(project),
         quote(size)
     )
@@ -383,6 +406,35 @@ mod tests {
             no_capacity_no_place("a\nb", "m"),
             "No capacity for project 'a\\u000ab' at size 'm': no zone of agentspace's current region offers it."
         );
+    }
+
+    #[test]
+    fn the_messages_of_a_lease_that_asks_for_memory_are_byte_for_byte_and_name_no_backend() {
+        // D217 M2, M3.
+        let held = no_capacity_less_than_asked("demo", "m", 16);
+        let no_zone = no_capacity_no_place_for_memory("demo", "xl", 128);
+        assert_eq!(
+            held,
+            "No capacity can be found for project 'demo' at size 'm' with 16 GiB of memory: its host is serving other leases with less memory. Release them, or ask for less memory."
+        );
+        assert_eq!(
+            no_zone,
+            "No capacity for project 'demo' at size 'xl' with 128 GiB of memory: no zone of agentspace's current region offers it."
+        );
+        for m in [&held, &no_zone] {
+            for word in ["AWS", "EC2", "ec2", "xlarge", "us-east", "subnet", "vpc-"] {
+                assert!(!m.contains(word), "{word}: {m}");
+            }
+        }
+        for odd in [
+            no_capacity_less_than_asked("a\nb", "2\nxl", 1),
+            no_capacity_no_place_for_memory("a\nb", "2\nxl", 1),
+        ] {
+            assert!(
+                odd.contains("'a\\u000ab' at size '2\\u000axl' with 1 GiB"),
+                "{odd}"
+            );
+        }
     }
 
     #[test]

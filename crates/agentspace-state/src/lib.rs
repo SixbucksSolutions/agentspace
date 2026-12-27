@@ -106,8 +106,8 @@ pub struct Record {
     /// built reads as `None` and is written back byte for byte. Only `create` sets it, never beside `gpu`. A program
     /// that does not know it refuses a file that holds it.
     pub class: Option<String>,
-    /// The memory the lease was asked with, in GiB, from `create --memory` (docs/state.md, What a lease's
-    /// memory and disks add; D217 M2): 1 to 65536. Stored, and printed in the lease document, right after
+    /// The memory the lease was asked with, in GiB, from `create --memory` or its plan, the larger of the two
+    /// (docs/state.md, What a lease's memory and disks add; D217 M2, M4): 1 to 65536. Stored, and printed in the lease document, right after
     /// `size`, `sized_for`, `resident`, `gpu` and `class`, on a plan's lease and a resident one too, and
     /// left out when none was asked, so a record written before v1.16 reads as `None` and is written back
     /// byte for byte. Only `create` sets it, never beside `class`, and it says what was asked, not that

@@ -1,13 +1,12 @@
 diff --git a/crates/agentspace-driver-ec2/src/sizes.rs b/crates/agentspace-driver-ec2/src/sizes.rs
-index d14ef1b..6a9b1fb 100644
 --- a/crates/agentspace-driver-ec2/src/sizes.rs
 +++ b/crates/agentspace-driver-ec2/src/sizes.rs
-@@ -586,7 +586,7 @@ pub fn resize_target_keyed(leases: &[Record], key: &HostKey) -> Option<&'static
+@@ -757,7 +757,7 @@
+     // The leases that set the type: those with no GPU, and those of the model.
      let counted = || waiting().filter(|r| r.gpu.is_none() || r.gpu.as_deref() == model);
      let largest = counted().filter_map(|r| size_place(&r.size)).max()?;
-     let meets_all = |t: &str| {
--        counted().all(|r| {
-+        counted().any(|r| {
-             let (gpu, class) = (r.gpu.as_deref(), r.class.as_deref());
-             meets_lease_on(platform, t, &r.size, gpu, class)
-         })
+-    let meets_all = |t: &str| counted().all(|r| meets_lease_on(platform, t, r.into()));
++    let meets_all = |t: &str| counted().any(|r| meets_lease_on(platform, t, r.into()));
+     let at_the_largest = Asks {
+         gpu: model,
+         ..Asks::plain(SIZES[largest])

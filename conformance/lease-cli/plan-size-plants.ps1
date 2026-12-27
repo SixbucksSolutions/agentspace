@@ -36,6 +36,27 @@ $script:PspTags = @{
   32 = @('xs1-plan-picks-4xl')
 }
 
+# The GiB of memory a plan's lease asks for by itself, by the agents at once of its busiest turn (E1.16-T02-S01, #0608;
+# D217 M4, the story's pin P7), written out, never computed: D131's 4.0 + 1.0n GiB, but 16 for 3 or 4 agents, where the
+# floor of `m` and not that fit picks the size. A plan of more than 32 agents has no size, and asks for none. Its plants
+# are conformance/lease-cli/plants/README.md's "The v1.16 memory and plan plants".
+$script:PspMemory = @{
+  1 = 5; 2 = 6; 3 = 16; 4 = 16; 5 = 9; 6 = 10; 7 = 11; 8 = 12; 9 = 13; 10 = 14; 11 = 15; 12 = 16; 13 = 17; 14 = 18; 15 = 19; 16 = 20
+  17 = 21; 18 = 22; 19 = 23; 20 = 24; 21 = 25; 22 = 26; 23 = 27; 24 = 28; 25 = 29; 26 = 30; 27 = 31; 28 = 32; 29 = 33; 30 = 34; 31 = 35; 32 = 36
+}
+
+# The problems with a lease's memory_gib, for a lease of a plan of $Agents agents at once and no --memory: the table's
+# figure, or no member when the table has none.
+function Get-PspMemoryProblems {
+  param([Parameter(Mandatory)]$Doc, [Parameter(Mandatory)][int]$Agents)
+  $p = [System.Collections.Generic.List[string]]::new()
+  $want = $script:PspMemory[$Agents]
+  if ($null -eq $want) { if ($Doc.ContainsKey('memory_gib')) { $p.Add("A lease of a plan of $Agents agents, which no size holds, has a memory_gib") } }
+  elseif (-not $Doc.ContainsKey('memory_gib')) { $p.Add("The lease of a plan of $Agents agents has no memory_gib") }
+  elseif (($Doc['memory_gib'] -isnot [int] -and $Doc['memory_gib'] -isnot [long]) -or $Doc['memory_gib'] -ne $want) { $p.Add("memory_gib is not $want, a plan of $Agents agents' own") }
+  return , $p
+}
+
 # The tag of a case that asserts the size $Agents agents at once get, with a leading space for a name to end in, or ''
 # for a count no plant changes. A name MUST NOT carry the tag of a count it does not assert.
 function Get-PspTag {

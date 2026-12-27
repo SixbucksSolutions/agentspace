@@ -24,10 +24,11 @@
 //!   `no_capacity`, only when a live `ready` lease of the project holds the host**, judged in a
 //!   hold of its own of the lease state lock after every lease the host meets has been placed, and
 //!   MUST stay `pending` when none does. A lease whose size has no type there is neither placed nor
-//!   answered (pin P20), nor is one that asks for a GPU no run could place (D206 G5).
-//! - **From v1.15 the host MUST meet a lease by its GPU and its class too** (D206 G4c, G5), and the message
-//!   is the one
-//!   place gives for the same lease and host, from the same function.
+//!   answered (pin P20), nor is one that asks for a GPU no run could place (D206 G5) or for more memory
+//!   than its size can have (D217 M3).
+//! - **From v1.15 the host MUST meet a lease by its GPU and its class too** (D206 G4c, G5), **and from v1.16
+//!   by its memory** (D217 M2), so a lease is never placed on a host with less than it asks for. The message
+//!   is the one place gives for the same lease and host, from the same function.
 //! - **It MUST NOT ask whether the record holds a `full_run_at`, as place does for a GPU lease** (D206
 //!   N3): a run calls it before that run's end writes the member, so asking here would leave every
 //!   host's first GPU lease unplaced. The run has checked the host's GPU by then.
@@ -52,11 +53,12 @@ use agentspace_state::{Reason, Record, Ssh, StoreError, format_time, now};
 use crate::host::{holds_host, no_capacity_held, registry_why};
 use crate::ops::{self, HostLines};
 use crate::sizes::{
-    gpu_of_type, is_mapped_on, is_runs, lease_type_on, meets_lease_on, size_of_type,
+    asks_past_its_own_memory, gpu_of_type, is_mapped_on, is_runs, lease_type_on, meets_lease_on,
+    size_of_type,
 };
 use crate::text::{
     failure, no_capacity_gpu_host_zone, no_capacity_gpu_no_zone, no_capacity_no_place,
-    no_capacity_without_gpu, with_leftovers,
+    no_capacity_no_place_for_memory, no_capacity_without_gpu, with_leftovers,
 };
 use crate::{PendingFailure, PendingPlaced, Unplaced};
 
@@ -119,7 +121,8 @@ fn place_one(
         .ok_or_else(|| {
             whole("The lease's TTL is not one a certificate can be issued for.".to_string())
         })?;
-    // A lease that asks for memory or a disk is never `pending` from this build, which answers each
+    // The host has the memory the lease asks for, since step 2 takes no other ([`meets_lease_on`]; D217
+    // M2). A lease that asks for a disk is never `pending` from this build, which answers it
     // `unsatisfiable` (`reasons.rs`; D218 G2). What the record says is passed on all the same.
     let disks: Vec<DiskAsked<'_>> = record
         .disks
@@ -224,10 +227,9 @@ fn place_those(
     // P28). A record with none meets nothing.
     let instance_type = record.instance_type;
     let met = |r: &Record| {
-        instance_type.as_deref().is_some_and(|t| {
-            let (gpu, class) = (r.gpu.as_deref(), r.class.as_deref());
-            meets_lease_on(platform, t, &r.size, gpu, class)
-        })
+        instance_type
+            .as_deref()
+            .is_some_and(|t| meets_lease_on(platform, t, r.into()))
     };
     // Only a type the map holds on the platform is known not to meet a lease; with none, or one the
     // map does not hold, step 3 answers nothing (architect, 2026-11-23, for v0.09-T03, pin P40).
@@ -305,10 +307,9 @@ fn place_those(
 
     // Step 3: the leases that some run could place and that the host does not meet, one per hold of
     // the lease state lock, each judged by the file read in its own hold (pin P1). A lease at a size
-    // with no type there, a plain one, its class's or its GPU's, is not among them (D206 G4b, G4c, G5).
-    let answerable = |r: &Record| {
-        takes(r) && lease_type_on(platform, &r.size, r.gpu.as_deref(), r.class.as_deref()).is_some()
-    };
+    // with no type there, a plain one, its class's, its GPU's or its memory's, is not among them (D206 G4b,
+    // G4c, G5; D217 M3).
+    let answerable = |r: &Record| takes(r) && lease_type_on(platform, r.into()).is_some();
     let mut judged = HashSet::new();
     loop {
         let guard = agentspace_state::lock(&ctx.state_dir).map_err(store_failure)?;
@@ -333,22 +334,21 @@ fn place_those(
         result
             .unplaced
             .push(refuse(ctx, project, &mut file, index, &guard, &|r| {
-                let (gpu, class) = (r.gpu.as_deref(), r.class.as_deref());
-                no_capacity_held(platform, have, &r.project, &r.size, gpu, class)
+                no_capacity_held(platform, have, &r.project, r.into())
             }));
         drop(guard);
     }
     Ok(result)
 }
 
-/// D183 Z2 in a provisioning run (v1.11; driver.md, "Unsatisfiable requests"): answers
-/// `unsatisfiable` each `pending` lease of the host `key`, its project on its platform, placed by
-/// this driver, whose own type, its class included ([`lease_type_on`]; D206 G4c), is one that `offered`
-/// does not hold, with exactly one reason, `no_capacity`, and [`no_capacity_no_place`]'s message for its
-/// project and its
-/// size. `offered` is every instance type that some zone of the current region with a subnet in
-/// agentspace's network offers, compared exactly. The run calls it when no such zone offers the
-/// type its creating deploy asked for, so no stack is made.
+/// D183 Z2 in a provisioning run (v1.11; driver.md, "Unsatisfiable requests"): answers `unsatisfiable` each
+/// `pending` lease of the host `key`, its project on its platform, placed by this driver, whose own type,
+/// its class and its memory included ([`lease_type_on`]; D206 G4c, D217 M2), is one that `offered` does not
+/// hold, with exactly one reason, `no_capacity`, and [`no_capacity_no_place`]'s message for its project and
+/// its size, or, when it asks for more memory than its size's own type has,
+/// [`no_capacity_no_place_for_memory`]'s. `offered` is every instance type that some zone of the current
+/// region with a subnet in agentspace's network offers, compared exactly. The run calls it when no such
+/// zone offers the type its creating deploy asked for, so no stack is made.
 ///
 /// - **It takes the lease state lock once per lease, and re-reads the lease state file in each
 ///   hold**, as step 3 does; the run released that lock before any call to AWS (operator.md,
@@ -360,7 +360,8 @@ fn place_those(
 ///   and so is every other record. It reads no host record, starts nothing and calls no backend.
 /// - **A lease that asks for a GPU is left as it is** (D206 G6): a run that calls this decided a type
 ///   with no GPU, so the GPU lease came after its decision and its own type was never asked for. The
-///   run asks for every class's type whatever it decided, so a class lease that came after is judged.
+///   run asks for every type with no GPU whatever it decided, so a class lease, or one that asks for
+///   memory, that came after is judged.
 ///
 /// The result names each lease it answered or could not answer, in the order it judged them. The
 /// call fails as a whole only for a key that is not valid, or at a hold's lock or read.
@@ -372,11 +373,14 @@ pub fn refuse_unoffered(
     let platform = key.platform.as_str();
     let unoffered = |r: &Record| {
         r.gpu.is_none()
-            && lease_type_on(platform, &r.size, None, r.class.as_deref())
-                .is_some_and(|t| !offered.iter().any(|o| o == t))
+            && lease_type_on(platform, r.into()).is_some_and(|t| !offered.iter().any(|o| o == t))
     };
-    refuse_each(ctx, key, &unoffered, &|r| {
-        no_capacity_no_place(&r.project, &r.size)
+    refuse_each(ctx, key, &unoffered, &|r| match r
+        .memory_gib
+        .filter(|_| asks_past_its_own_memory(platform, r.into()))
+    {
+        Some(gib) => no_capacity_no_place_for_memory(&r.project, &r.size, gib),
+        None => no_capacity_no_place(&r.project, &r.size),
     })
 }
 
@@ -403,9 +407,8 @@ pub fn refuse_gpu_unoffered(
     ) else {
         return Ok(Vec::new());
     };
-    let of_model = |r: &Record| {
-        r.gpu.as_deref() == Some(gpu) && lease_type_on(platform, &r.size, Some(gpu), None).is_some()
-    };
+    let of_model =
+        |r: &Record| r.gpu.as_deref() == Some(gpu) && lease_type_on(platform, r.into()).is_some();
     refuse_each(ctx, key, &of_model, &|r| match host_zone {
         None => no_capacity_gpu_no_zone(&r.project, &r.size, gpu, asked),
         Some(zone) => no_capacity_gpu_host_zone(&r.project, &r.size, gpu, zone, asked),
@@ -437,9 +440,7 @@ fn refuse_each(
 pub fn refuse_gpu_held(ctx: &Context, key: &HostKey) -> Result<Vec<Unplaced>, Failure> {
     let platform = key.platform.as_str();
     let held = |leases: &[Record]| holds_host(leases, key, now());
-    let asks_gpu = |r: &Record| {
-        r.gpu.is_some() && lease_type_on(platform, &r.size, r.gpu.as_deref(), None).is_some()
-    };
+    let asks_gpu = |r: &Record| r.gpu.is_some() && lease_type_on(platform, r.into()).is_some();
     refuse_each_while(ctx, key, &held, &asks_gpu, &|r| {
         no_capacity_without_gpu(&r.project, &r.size, r.gpu.as_deref().unwrap_or_default())
     })
@@ -678,21 +679,23 @@ mod tests {
     }
 
     #[test]
-    fn a_pending_xs_lease_is_tried_on_a_c8a_large_host() {
-        let dir = tempfile::tempdir().unwrap();
-        let c = ctx(dir.path());
-        other_amd_ready(&c, Some("c8a.large"));
-        write_state(&c, &[on(AMD, pending_sized(A, "other", Some("ec2"), "xs"))]);
-        let done = amd(&c).unwrap();
-        assert_eq!(kinds(&done), [("failed", A)]);
+    fn a_pending_xs_or_s_lease_is_tried_on_a_c8a_large_host() {
+        for size in ["xs", "s"] {
+            let dir = tempfile::tempdir().unwrap();
+            let c = ctx(dir.path());
+            other_amd_ready(&c, Some("c8a.large"));
+            write_state(&c, &[on(AMD, pending_sized(A, "other", Some("ec2"), size))]);
+            let done = amd(&c).unwrap();
+            assert_eq!(kinds(&done), [("failed", A)], "{size}");
+        }
     }
 
     #[test]
-    fn a_pending_s_lease_on_a_c8a_large_host_nothing_holds_is_left_for_a_resize() {
+    fn a_pending_m_lease_on_a_c8a_large_host_nothing_holds_is_left_for_a_resize() {
         let dir = tempfile::tempdir().unwrap();
         let c = ctx(dir.path());
         other_amd_ready(&c, Some("c8a.large"));
-        let path = write_state(&c, &[on(AMD, pending_sized(A, "other", Some("ec2"), "s"))]);
+        let path = write_state(&c, &[on(AMD, pending_sized(A, "other", Some("ec2"), "m"))]);
         let before = fs::read(&path).unwrap();
         let done = amd(&c).unwrap();
         assert_eq!(kinds(&done), [("left", A)]);
@@ -700,14 +703,14 @@ mod tests {
     }
 
     #[test]
-    fn a_pending_s_lease_on_a_held_c8a_large_host_is_refused() {
+    fn a_pending_m_lease_on_a_held_c8a_large_host_is_refused() {
         let dir = tempfile::tempdir().unwrap();
         let c = ctx(dir.path());
         other_amd_ready(&c, Some("c8a.large"));
         let path = write_state(
             &c,
             &[
-                on(AMD, pending_sized(A, "other", Some("ec2"), "s")),
+                on(AMD, pending_sized(A, "other", Some("ec2"), "m")),
                 on(AMD, ready(HELD, "other", 3600)),
             ],
         );
@@ -1187,15 +1190,26 @@ mod tests {
             .collect()
     }
 
-    /// Every `linux/arm64` type but `m9g.2xlarge`, `l`'s.
+    /// Every `linux/arm64` type but `c9g.2xlarge`, `l`'s.
     fn all_but_l() -> Vec<String> {
         [
             "c9g.large",
+            "c9g.xlarge",
+            "c9g.4xlarge",
+            "c9g.8xlarge",
+            "c9g.16xlarge",
             "m9g.large",
             "m9g.xlarge",
+            "m9g.2xlarge",
             "m9g.4xlarge",
             "m9g.8xlarge",
             "m9g.16xlarge",
+            "r9g.large",
+            "r9g.xlarge",
+            "r9g.2xlarge",
+            "r9g.4xlarge",
+            "r9g.8xlarge",
+            "r9g.16xlarge",
         ]
         .map(str::to_string)
         .to_vec()
@@ -1211,9 +1225,9 @@ mod tests {
         let path = write_state(
             &c,
             &[
-                // Refused: the key's, this driver's, `l` is m9g.2xlarge, which is not offered.
+                // Refused: the key's, this driver's, `l` is c9g.2xlarge, which is not offered.
                 pending_sized(A, "other", Some("ec2"), "l"),
-                // Left: `s` is m9g.large, which is offered.
+                // Left: `s` is c9g.large, which is offered.
                 pending_sized(B, "other", Some("ec2"), "s"),
                 // Left: another driver's, another platform's, another project's.
                 pending_sized(C, "other", Some("x"), "l"),
@@ -1322,11 +1336,11 @@ mod tests {
         assert_eq!(after[0].state, "pending");
         assert_eq!(after[1].state, "unsatisfiable");
         assert_eq!(after[2].state, "pending");
-        // On linux/amd64 `s` is m8a.large, offered here, so it is left.
+        // On linux/amd64 `s` is c8a.large, offered here, so it is left.
         let path = write_state(&c, &[on(AMD, pending_sized(A, "other", Some("ec2"), "s"))]);
         let before = fs::read(&path).unwrap();
         let done =
-            refuse_unoffered(&c, &HostKey::new("other", AMD), &["m8a.large".to_string()]).unwrap();
+            refuse_unoffered(&c, &HostKey::new("other", AMD), &["c8a.large".to_string()]).unwrap();
         assert!(done.is_empty());
         assert_eq!(fs::read(&path).unwrap(), before);
     }
@@ -1369,7 +1383,7 @@ mod tests {
         let key = HostKey::linux_arm64("other");
         assert_eq!(
             crate::sizes::resize_target_keyed(&records(&path), &key),
-            Some("m9g.2xlarge")
+            Some("c9g.2xlarge")
         );
         let done = refuse_unoffered(&c, &key, &all_but_l()).unwrap();
         assert_eq!(answered(&done), [("refused", A)]);
@@ -1378,7 +1392,7 @@ mod tests {
         // Only `m`'s type is selected now.
         assert_eq!(
             crate::sizes::resize_target_keyed(&after, &key),
-            Some("m9g.xlarge")
+            Some("c9g.xlarge")
         );
         let written = fs::read(&path).unwrap();
         let placed = place_pending(&c, "other").unwrap();
@@ -1930,6 +1944,199 @@ mod tests {
             records(&path),
             answered_with(&before, &[(A, NONE), (B, NONE)])
         );
+    }
+
+    // ---- v1.16: a lease that asks for memory (D217 M2, M3; #0608) -------------------------------
+
+    /// `record`, asking for `gib` GiB of memory.
+    fn with_memory(record: String, gib: u32) -> String {
+        record.replace(
+            r#","ttl_seconds""#,
+            &format!(r#","memory_gib":{gib},"ttl_seconds""#),
+        )
+    }
+
+    /// The message of a lease of `size` that asks for `gib` GiB, which a held host has too little of.
+    fn less_than_asked(size: &str, gib: u32) -> String {
+        format!(
+            "No capacity can be found for project 'other' at size '{size}' with {gib} GiB of memory: its host is serving other leases with less memory. Release them, or ask for less memory."
+        )
+    }
+
+    /// What a run does with each kind of waiting lease on a host of `c9g.xlarge`, 4 vCPUs and 8 GiB: it tries
+    /// those the host has the memory for, and **never one it has too little for**, which it answers with
+    /// place's message while a lease holds the host and leaves while none does. A lease with more memory
+    /// than its size can have, which only a hand edit makes, is neither tried nor answered.
+    #[test]
+    fn a_run_tries_only_the_leases_whose_memory_the_host_has() {
+        const F: &str = "7f2a9c1e-5b7d-4a60-8c11-0d2e4f6a8b90";
+        let dir = tempfile::tempdir().unwrap();
+        let c = ctx(dir.path());
+        other_ready(&c, Some("c9g.xlarge"));
+        let sized = |id, size| pending_sized(id, "other", Some("ec2"), size);
+        let seed = [
+            with_memory(sized(A, "m"), 16),
+            with_memory(sized(B, "m"), 8),
+            with_memory(sized(C, "s"), 8),
+            with_memory(sized(E, "s"), 9),
+            with_memory(sized(F, "l"), 8),
+            with_memory(sized(G, "m"), 33),
+        ];
+        let path = write_state(&c, &seed);
+        let before = records(&path);
+        assert_eq!(before[0].memory_gib, Some(16));
+        let done = place_pending(&c, "other").unwrap();
+        assert_eq!(done.placed, 0);
+        assert_eq!(
+            kinds(&done),
+            [
+                ("failed", B),
+                ("failed", C),
+                ("left", A),
+                ("left", E),
+                ("left", F)
+            ]
+        );
+        assert_eq!(records(&path), before, "Each keeps its memory");
+
+        let held: Vec<String> = seed
+            .iter()
+            .cloned()
+            .chain([ready(HELD, "other", 3600)])
+            .collect();
+        let path = write_state(&c, &held);
+        let before = records(&path);
+        let done = place_pending(&c, "other").unwrap();
+        assert_eq!(
+            kinds(&done),
+            [
+                ("failed", B),
+                ("failed", C),
+                ("refused", A),
+                ("refused", E),
+                ("refused", F)
+            ]
+        );
+        let smaller = "No capacity can be found for project 'other' at size 'l': its host is serving other leases at a smaller size. Release them, or ask for a size they fit.";
+        assert_eq!(
+            records(&path),
+            answered_with(
+                &before,
+                &[
+                    (A, &less_than_asked("m", 16)),
+                    (E, &less_than_asked("s", 9)),
+                    (F, smaller)
+                ]
+            )
+        );
+    }
+
+    /// Once a run has given the host the type the waiting leases ask for, it tries every one of them: the
+    /// record passes through the run whole.
+    #[test]
+    fn the_type_a_run_gives_for_a_memory_meets_every_lease_that_set_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let c = ctx(dir.path());
+        let path = write_state(
+            &c,
+            &[
+                with_memory(pending_sized(A, "other", Some("ec2"), "m"), 32),
+                pending_sized(B, "other", Some("ec2"), "l"),
+            ],
+        );
+        let key = HostKey::linux_arm64("other");
+        let target = crate::sizes::resize_target_keyed(&records(&path), &key);
+        assert_eq!(target, Some("m9g.2xlarge"));
+        other_ready(&c, target);
+        let before = records(&path);
+        let done = place_pending(&c, "other").unwrap();
+        assert_eq!(kinds(&done), [("failed", A), ("failed", B)]);
+        assert_eq!(records(&path), before);
+    }
+
+    /// A GPU lease's memory is its machine's: on a held host of its own model it is tried when the host has
+    /// it, and one past its GPU's type at its size is neither tried nor answered, though a larger host of
+    /// the model has the memory. The refusal for a held host whose GPU cannot be set up passes over it too.
+    #[test]
+    fn a_gpu_leases_memory_is_judged_too() {
+        let dir = tempfile::tempdir().unwrap();
+        let c = ctx(dir.path());
+        let key = HostKey::new("other", WIN);
+        other_windows(&c, "g6.8xlarge");
+        let seed = [
+            with_memory(waits(A, "xl", Some("l4")), 64),
+            with_memory(waits(B, "xl", Some("l4")), 65),
+            with_memory(waits(C, "2xl", Some("l4")), 128),
+            with_memory(waits(E, "xl", None), 128),
+            with_memory(waits(G, "2xl", None), 129),
+            holds_windows(),
+        ];
+        let path = write_state(&c, &seed);
+        let before = records(&path);
+        let done = super::place_pending(&c, &key).unwrap();
+        assert_eq!(
+            kinds(&done),
+            [("failed", A), ("failed", C), ("failed", E), ("refused", G)]
+        );
+        let less = less_than_asked("2xl", 129);
+        assert_eq!(records(&path), answered_with(&before, &[(G, &less)]));
+
+        write_state(&c, &seed);
+        let done = refuse_gpu_held(&c, &key).unwrap();
+        assert_eq!(answered(&done), [("refused", A), ("refused", C)]);
+        write_state(&c, &seed);
+        let done = refuse_gpu_unoffered(&c, &key, "g6.8xlarge", None).unwrap();
+        assert_eq!(answered(&done), [("refused", A), ("refused", C)]);
+    }
+
+    /// [`refuse_unoffered`] judges a lease by its own type, its memory included (D217 M2): one whose memory's
+    /// type no zone offers is refused with its memory named, beside a plain one of its size that is offered,
+    /// and the other way round. A memory its size's own type has is that lease's own, and keeps that message.
+    #[test]
+    fn an_unoffered_memorys_type_refuses_the_leases_that_ask_for_it_and_no_other() {
+        let with_16 = "No capacity for project 'other' at size 'm' with 16 GiB of memory: no zone of agentspace's current region offers it.";
+        let plain = "No capacity for project 'other' at size 'm': no zone of agentspace's current region offers it.";
+        for (offered, refused) in [
+            (&["c9g.xlarge", "r9g.xlarge"][..], &[(A, with_16)][..]),
+            (
+                &["m9g.xlarge", "r9g.xlarge"][..],
+                &[(B, plain), (C, plain)][..],
+            ),
+            (&["c9g.xlarge", "m9g.xlarge", "r9g.xlarge"][..], &[][..]),
+            (
+                &["m9g.large", "c9g.2xlarge"][..],
+                &[
+                    (A, with_16),
+                    (B, plain),
+                    (C, plain),
+                    (
+                        E,
+                        "No capacity for project 'other' at size 'm' with 32 GiB of memory: no zone of agentspace's current region offers it.",
+                    ),
+                ][..],
+            ),
+        ] {
+            let dir = tempfile::tempdir().unwrap();
+            let c = ctx(dir.path());
+            let m = |id| pending_sized(id, "other", Some("ec2"), "m");
+            let path = write_state(
+                &c,
+                &[
+                    with_memory(m(A), 16),
+                    m(B),
+                    with_memory(m(C), 8),
+                    with_memory(m(E), 32),
+                    // No type at its size, so never refused here.
+                    with_memory(m(G), 33),
+                ],
+            );
+            let before = records(&path);
+            let offered: Vec<String> = offered.iter().map(|t| t.to_string()).collect();
+            let done = refuse_unoffered(&c, &HostKey::linux_arm64("other"), &offered).unwrap();
+            let ids: Vec<(&str, &str)> = refused.iter().map(|(id, _)| ("refused", *id)).collect();
+            assert_eq!(answered(&done), ids, "{offered:?}");
+            assert_eq!(records(&path), answered_with(&before, refused));
+        }
     }
 
     /// The two refusals of GPU leases leave every class lease.

@@ -39,7 +39,7 @@
           "enum": ["c", "m", "r"]
         },
         "memory_gib": {
-          "description": "On the record of a lease created with create --memory, in every state, and on no other: the memory asked for, in GiB, and left out on every other record, never null, so a record written without it stays valid (D217 M2). Written once by create, right before disks, label and ttl_seconds, kept by renew, touch, release and a provisioning run, and printed in the lease document as it is stored. It says what was asked, not that it could be met. Never beside class. A record of a plan or a resident lease MAY hold it. A program that does not know the member refuses a file that holds it.",
+          "description": "On the record of a lease created with create --memory, in every state, and from #0608 on one created with a plan that a size holds, and on no other: the memory asked for, in GiB, by --memory or by the plan, the larger when both ask, and left out on every other record, never null, so a record written without it stays valid (D217 M2, M4). Written once by create, right before disks, label and ttl_seconds, kept by renew, touch, release and a provisioning run, and printed in the lease document as it is stored. It says what was asked, not that it could be met. Never beside class. A record of a plan or a resident lease MAY hold it. A program that does not know the member refuses a file that holds it.",
           "type": "integer",
           "minimum": 1,
           "maximum": 65536
