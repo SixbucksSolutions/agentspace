@@ -100,7 +100,8 @@ def wait_stopped(host, platform):
     end = time.monotonic() + 600
     while time.monotonic() < end:
         answer = run([BIN / f"agentspace-operator{END}", "status", "-Host", host, "-Platform", platform], 120, "status")
-        state = re.search(r"^State +(\S+)", answer.stdout, re.M)
+        # The operator writes its table to stderr.
+        state = re.search(r"^State +(\S+)", answer.stdout + "\n" + answer.stderr, re.M)
         if state and state[1] == "stopped":
             return
         if state and state[1] == "terminated":
