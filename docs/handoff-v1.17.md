@@ -1,0 +1,55 @@
+# The architect's handoff after v1.16's build
+
+RFC 2119 keywords; the capitals are load-bearing. Written 2026-12-27, evening, before the host was made smaller. It stands alone. Times are Eastern.
+
+## Start here
+
+1. **v1.16 (#0543) is built, merged and installed, and is NOT done.** All eleven stories are in Ready For Review. The programs of f1279a0b are on the laptop since 5:01pm, and every live check of D218 G8 passed. What is left is the proof that the AWS sign-in lasts, below.
+2. **The architect holds the AWS sign-in as a lock** (D216 L7, Terry's words). Nobody signs in to AWS until the architect says, in words, to Terry and to the keeper, that it is released. It is released once the proof has passed.
+3. **Terry's rules of the day** are in AGENTS.md and D213 to D227. In short: take your own calls as approved; bring him one thing at a time with a recommendation, in a few lines; never say that something works unless all of it was tested, and say what was not.
+4. The running notes of 2026-12-27 are on the host, `/data/d/briefs/v1.16/notes.md`, outside the repository.
+
+## The proof (D216 L6)
+
+The keeper runs it on the laptop: `py -3 scripts\live\aws-age-check.py`, from 8e06bd39 or later, about 14 minutes. The sign-in is of 9:07am, 2026-12-27.
+
+| When | What | State |
+|---|---|---|
+| 2:25pm and 3:04pm | Two rehearsals, at 5 and 6 hours | 49 of 49 calls worked in both. The second gave exit 0. They say nothing about age |
+| After 9:07pm, 2026-12-27 | Over 12 hours | To run. Its control MAY not be refused, since the day before a plain call still worked at 13 hours; then it shows nothing about the role |
+| After 1:07pm, 2026-12-28 | Over 28 hours | To run. **This one decides** |
+| The same hour | A real lease for a throwaway project with no host, to `ready`, then its retire | To run |
+
+**When all have passed:** #0543 goes to Ready For Review, the `v1.16` milestone ends in `scripts/milestones.json`, the keeper sends `stop`, the lock is released in words, and the run record says what was seen. **A call that is refused at 28 hours is a story, and v1.16 stays open.**
+
+## The seven moves to named data disks (D223)
+
+- **The trial is mileagedollartracker (#0582),** begun this evening on Terry's word. Its own keeper is the manager, by `/data/d/briefs/v1.16/move-mdt.md`; the general steps are `move-steps.md` beside it. Its boot disk's snapshot comes first.
+- **The six others start only when it is clean:** ItineraryWatch, swimcoach, mobileflow and personal-assistant whole; **Xpired and CitiesSpire already have a 64 GiB disk `D`,** which is renamed (`disk -Rename`), and a build disk. Each has a keeper session on the laptop, and CitiesSpire's is titled "Agentspace keeper setup".
+- Terry approved all seven moves, their snapshots, and Computer Use for the clicks in the desktop app, **asked for each time.** No connection name changes (D223 B4, step 7). Nothing is deleted without his word: no snapshot, no old folder.
+- The four data disks of Xpired and CitiesSpire were lowered to 3,000 IOPS and 125 MiB/s this evening, one of the four changes that AWS allows a disk in 24 hours.
+
+## The scope ahead
+
+None is laid out, and none MAY be until Terry says so.
+
+| Release | Card | What |
+|---|---|---|
+| v1.17 | #0620 | Boot disks fast only where it matters (D227). v1.16 raises every host's boot disk at its next full set-up, about $50 a month for a Linux host, stopped or not. The timing of both systems at both speeds runs this evening on v116-0620 and v116-0620-arm; its numbers belong in the card. AWS's own advice for a boot disk is gp3's base speed on both |
+| v1.18 | #0614 | Storage as cheap as it can be while a host is stopped, and what a project asks for at each lease (D224 T6). #0619 is settled first: proof of life against expiration |
+| v1.19 | #0615 | Several hosts a project, each named for why it exists (D225) |
+| v1.20, v1.21 | #0337, #0338 | As their cards say |
+| Loose | #0612, #0613, #0616 (P5), #0617, #0618 (P5) | Kills by a bare number; a missing schema; scripts to Python; Windows tests that cannot pass on a test host; saving an expired lease's disks. #0563 is still in Backlog and SHOULD be offered for v1.17 |
+
+## For the next release's layout
+
+- **Main host `2xl`, and the Windows test hosts from the first minute,** one to build for each pull request and the rest for conformance files. 64 vCPUs were idle most of the day, and the wait was for Windows (D221 Z7, D211 R9).
+- A Linux lease names its memory now: a turn's host as `--size 2xl --memory 256`, and the architect's own as `--resident --size m --memory 16`.
+- **A host made anew needs by hand:** PowerShell 7 (until #0616), shellcheck, the Rust target x86_64-pc-windows-msvc, git's identity in the checkout.
+- **Messages:** to a busy session on the same host, send to its name as `ListAgents` prints it; a message to a `local_` ID waits for its turn's end. Remote Control on a session keeps it from being archived: turn it off first.
+
+## Not done yet
+
+- docs/runs/v1.16-t02.md is not written: its source is the notes, and the logs in `/data/d/keep/v1.16-runs-2026-12-27.tar.zst`.
+- docs/architect.md lacks the day's lessons: Windows hosts at the start, one rig a test, a lab's own count of leases, a test's code read in the review.
+- agentspace's own disk is still `D`, at `/data/d`. It MUST become `agentspace-git-repo` (D219 N7), on Terry's word, at a quiet time.
