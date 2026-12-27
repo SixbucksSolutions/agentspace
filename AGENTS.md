@@ -498,8 +498,8 @@ lease API: projects ask for compute and get a way to SSH in, without knowing wha
   that day, five dev leads on agentspace's EC2 host, its milestone `v1.14-T02`, cap 5 hours.
 - **v1.14-T02 ran 3:56pm to 6:57pm Eastern, 2026-12-25:** it merged #0531 (7636dc48), #0530 (8e3ad19a), #0538 (b4e5ca85), #0532 (6a9f184a) and #0533
   (f23689ad), each program's after its Windows check. Its run record is [docs/runs/v1.14-t02.md](docs/runs/v1.14-t02.md). **v1.14's epic, #0499, is in Ready
-  For Review**, all 13 of its stories merged, and its milestones are ended, so `milestones.json` holds none. **Nothing of v1.14 is installed:** the
-  keeper's live check on a throwaway `linux/arm64` host (D198 N5) comes first, on Terry's word, then the install in N7's order. Its found card, #0539, is in
+  For Review**, all 13 of its stories merged, and its milestones are ended, so `milestones.json` holds none. **It was installed with v1.15, at 8:58pm Eastern, 2026-12-26.** Its
+  live check on a throwaway `linux/arm64` host (D198 N5) had passed the evening before. Its found card, #0539, is in
   Backlog until Terry says which release takes it.
 - **v1.14 is in Completed** (Terry, "Reviewed & approved" on the board, 7:44pm Eastern, 2026-12-25): #0499 and its 13 stories, while its live check was still under way
   and with nothing installed. What the check finds is a card of its own. v1.15 (#0536) is next in order; it MUST NOT be laid out until Terry says so.
@@ -531,12 +531,15 @@ lease API: projects ask for compute and get a way to SSH in, without knowing wha
   screen is locked until the morning. So the stop comes once all that is left of T01 needs him or that screen, and T01 is finished in the next work session, before T02 starts.
   **The latest time for that stop is 10:00pm Eastern, 2026-12-26** (Terry, a little before 12:54am that day: "yeah go ahead and extend to 10pm tomorrow rather than 0453"); it was 4:53am, T01's first cap.
 - **v1.15-T01 ran 8:52pm, 2026-12-25, to 7:07am Eastern, 2026-12-26:** it merged all ten of its stories, #0544 to #0552 and #0560, the last as 2163cf00, and they are in Ready For Review with #0561. Its run record is
-  [docs/runs/v1.15-t01.md](docs/runs/v1.15-t01.md), which marks what is still OPEN. Nothing of it is installed. Its found cards, #0563 to #0566, are in Backlog until Terry says which release takes them.
+  [docs/runs/v1.15-t01.md](docs/runs/v1.15-t01.md), which marks what is still OPEN. It was installed with T02's, on 2026-12-26. Its found cards, #0563 to #0566, are in Backlog until Terry says which release takes them.
 - **T02 is held, and starts only when Terry says so** (7:49am Eastern, 2026-12-26: "actually hold the start"), which replaces his earlier word for it. It has a ninth story on his word that morning, #0567: new Linux hosts get a small boot disk, and
   a project adds data disks of up to 512 GiB (D209). **The architect who runs it reads [docs/handoff-v1.15-t02.md](docs/handoff-v1.15-t02.md) first**; it stands alone, and holds what T01 left open with Terry.
 - **T02 started on Terry's word at 8:00am Eastern, 2026-12-26,** with seven dev leads, and has nineteen stories: #0553 to #0559, #0562, #0567, #0568, two faults it found itself, #0588 and #0595, and seven he added that day: #0573 to #0575, #0593 and #0594, for the sizes of a host (D206 G4b to G4f, E1), and #0585 and #0586, for the names the EC2 console shows and the ticket or keyword a client gives a host (D210).
   **All nineteen were merged by 5:57pm that day**, the last as 5ecf4403, and are in Ready For Review. **v1.15's epic, #0536, is in Ready For Review** (8:57pm that day), all 30 of its stories merged and the last Windows run clean, and its milestones are ended, so `milestones.json` holds none. Its run record is
-  [docs/runs/v1.15-t02.md](docs/runs/v1.15-t02.md). **The install comes before the live GPU check** (D207 L5 as changed on Terry's word). Its cap is 28 hours: **every agentspace host MUST be stopped by 12:00pm Eastern, 2026-12-27** (Terry: "extend all your leases for v1.15 dev to 12 noon EST tomorrow"). Its Windows checks ran on EC2 test hosts from the afternoon on (D211).
+  [docs/runs/v1.15-t02.md](docs/runs/v1.15-t02.md). **The install comes before the live GPU check** (D207 L5 as changed on Terry's word).
+  **v1.15's programs, v1.14's with them, were installed on the laptop at 8:58pm Eastern, 2026-12-26,** built from fe43b136 (8 files, all hashes equal), on Terry's word ("Keeper has permission to both install and
+  restart keeper"). The keeper program was restarted on them at 8:58pm and kept agentspace's holder; a plain lease was `ready` at once, and agentspace's host was synced by 9:01pm. Every other host takes the new files at its next
+  full run. **From the first lease with `--gpu`, `--class` or `--label`, no older build MAY be installed** while any record holds one of them (D206 G2). Its cap is 28 hours: **every agentspace host MUST be stopped by 12:00pm Eastern, 2026-12-27** (Terry: "extend all your leases for v1.15 dev to 12 noon EST tomorrow"). Its Windows checks ran on EC2 test hosts from the afternoon on (D211).
 - **v1.16 is now Actual long-lived AWS logins (#0543), and the releases after it moved down one** (Terry, 2026-12-25: "Let's make _actual_ long lived logins be 1.16 and
   push 1.16+ down"; D205): the parent of #0540, #0541 and #0542, all P0. #0337 is v1.17 and #0338 is v1.18; the bullets above name them as they were numbered then.
   **v1.15 (#0536) stays next**, since another project waits on it. Neither MAY be laid out until Terry says so.
@@ -851,7 +854,7 @@ as needed, up to 64 GiB, "so it stays a minimum of 60% used".**
   keeper grew it 8 to 20 GiB (`grow -Host swimcoach -GiB 12`, checked against `status -Host`
   first) at 11:35am Eastern: 19G, 6.3G used (34%), below the floor on his word. Until #0303's
   install, a new host had to be grown before its bootstrap could finish; from it (10:03am Eastern,
-  2026-12-02, D132), a new host starts at 20 GiB and makes its swap file only after the bootstrap,
+  2026-12-02, D132), a new host starts at 20 GiB (a new Linux host at 12 since #0568's install, 8:58pm Eastern, 2026-12-26, D209) and makes its swap file only after the bootstrap,
   so it is grown only under the rules above.
 - **ItineraryWatch's host, during its v0.6-T01, on Terry's word** (2026-12-01, "Grow to 50 GB"):
   four stories' Rust target folders took it from 31% to 87% in about 25 minutes. The keeper grew it
@@ -918,7 +921,6 @@ D127's per-agent figure; Terry left the choice of option (a) to the architect.
 - **Every Windows host MUST have at least 16 vCPUs, 64 GiB of memory and a C: of 100 GiB, with a GPU or without** (Terry, 2026-12-26: "no let's set 64 GB as smallest RAM
   for any Windows instances, GPU or not", then "Let's make the following minimums on Windows"; D206 G4b, E1). So a Windows lease is `xl`, `2xl` or `4xl`, and `xl` when it names no size.
   **A size there is a minimum, 16 vCPUs and 64 GiB, 32 and 64, or 64 and 128, and `--class m` or `--class r` asks for more memory** (Terry: "tshirt sets CPU count and memory floor"; D206 G4f).
-  Until v1.15 is installed, a Windows lease MUST be asked with `--size xl` or `--size 2xl`, and with no class.
 - **Cents an hour SHOULD NOT outweigh speed or Terry's time** (Terry, 2026-11-30: "We're messing
   around at single digit cents per hour and I'm spending $200/month on claude so I need to
   remember my time literally is money."). Between two sizes that both fit, the one that keeps
@@ -1053,7 +1055,9 @@ resident rules, which end at that install. RFC 2119 keywords; the capitals are l
   releases each live lease of a host whose newest proof is an hour old or more, with one
   `alive acted` line in `idle.log` (docs/keeper.md, "The idle backstop"). It reads a running
   `linux/arm64` host over ssh with `AGENTSPACE_NO_PROOF=1`, so its own read proves nothing (D156
-  T11). It stops no host: the lease CLI's last release of a project's leases on a platform does,
+  T11). **From #0554's install (8:58pm Eastern, 2026-12-26) it reads a running `linux/amd64` or `windows/amd64` host too** (D206 W3): a Linux host in the
+  same way, and a Windows host by one PowerShell 7 script, where a connection stamps nothing. A host that cannot be read is left, with one `idle failed`
+  line. It stops no host: the lease CLI's last release of a project's leases on a platform does,
   from E1.05-T02-S01's install (#0430, 7:48am Eastern, 2026-12-12; D153 F3, D158), and the guard
   still stops a host no live lease explains (D56).
 - **A host also stops itself** after an hour without proof, with no patch run under way (D153
