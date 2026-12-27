@@ -313,6 +313,24 @@ fn a_size_an_iops_or_an_mbps_that_is_no_whole_number_in_range_is_refused_as_that
     }
 }
 
+/// The smallest disk is a rule of its own, and not only what 16000 IOPS ask for.
+#[test]
+fn a_disk_under_32_gib_is_refused_for_its_size_though_its_iops_would_fit_it() {
+    for (platform, bad, most) in [
+        (LINUX, "git-repo:31,iops=3000", 512),
+        (LINUX, "git-repo:6,iops=3000,mbps=125", 512),
+        (WINDOWS, "D:31,iops=3000", 16384),
+    ] {
+        assert_eq!(
+            refused(platform, bad),
+            format!(
+                "Disk '{bad}' has no size that agentspace takes. Give a whole number of GiB from 32 to \
+                 {most}."
+            )
+        );
+    }
+}
+
 #[test]
 fn a_speed_the_size_or_the_iops_do_not_allow_is_refused_with_the_most_that_they_do() {
     for (platform, bad) in [

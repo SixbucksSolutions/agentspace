@@ -1,0 +1,21 @@
+diff --git a/crates/agentspace-cli/src/commands/create.rs b/crates/agentspace-cli/src/commands/create.rs
+index 806c627..2c251b4 100644
+--- a/crates/agentspace-cli/src/commands/create.rs
++++ b/crates/agentspace-cli/src/commands/create.rs
+@@ -203,13 +203,13 @@ fn request(
+     let class = flag(cmd, "class")
+         .map(|v| check_value(v, "class", agentspace_values::class))
+         .transpose()?;
++    let label = flag(cmd, "label")
++        .map(|v| check_value(v, "label", agentspace_values::label))
++        .transpose()?;
+     let memory_gib = flag(cmd, "memory")
+         .map(|v| check_value(v, "memory", agentspace_values::memory))
+         .transpose()?;
+     let disks = disks(cmd, &platform)?;
+-    let label = flag(cmd, "label")
+-        .map(|v| check_value(v, "label", agentspace_values::label))
+-        .transpose()?;
+     let ttl = flag(cmd, "ttl")
+         .map(|v| check_value(v, "ttl", agentspace_values::ttl))
+         .transpose()?;
