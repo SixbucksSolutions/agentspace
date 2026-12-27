@@ -28,7 +28,7 @@ and E1.15-T02-S17's, `wd1` and `wd2`, [The v1.15 Windows C: plants](#the-v115-wi
 and E1.15-T02-S18's, `rt1` to `rt7` and `rt9`, [The v1.15 Windows minimum and class r plants](#the-v115-windows-minimum-and-class-r-plants),
 and E1.16-T01-S01's, `rs1` to `rs14`, [The v1.16 stacks role plants](#the-v116-stacks-role-plants),
 and E1.16-T01-S04's, `ar1` to `ar45`, [The v1.16 aws-roles plants](#the-v116-aws-roles-plants),
-and E1.16-T01-S07's, `dk11` and `dk12`, [The v1.16 disk plants](#the-v116-disk-plants),
+and E1.16-T01-S07's and E1.16-T02-S04's, `dk11` to `dk16`, [The v1.16 disk plants](#the-v116-disk-plants),
 and E1.16-T01-S02's, `sr1` to `sr20`, [The v1.16 refused stack plants](#the-v116-refused-stack-plants).
 Everything else on this page is E1.0-T04-S01's, and its rules for a tag, a patch and a run bind all twenty-eight.
 
@@ -736,7 +736,7 @@ These are the plants of the GPU setup of a provisioning run (E1.15-T01-S07, #055
 `agentspace-disk.ps1` and `retire`'s refusal of a host that still has a disk. Its plants are `patches/dk1.patch` to
 `dk7.patch`. E1.15-T02-S09 (#0567) adds the Linux platforms, and `dk8.patch` to `dk10.patch`; it made `dk3` and `dk4`
 again, with the same faults, and E1.16-T01-S07 (#0607) made `dk3`, `dk4`, `dk5`, `dk8`, `dk9` and `dk10` again for the
-source it moved. Their tags are on the results of [`test-disk.ps1`](../test-disk.ps1) and of
+source it moved; E1.16-T02-S04 (#0611) made `dk5` and `dk12` again for its own. Their tags are on the results of [`test-disk.ps1`](../test-disk.ps1) and of
 [`test-agentspace-disk.ps1`](../../../box/windows/tests/test-agentspace-disk.ps1), and
 [conformance.md](../../../docs/conformance.md), "E1.15-T01-S03's cases and plants", lists them.
 
@@ -1307,7 +1307,7 @@ fault of its row, and the results tagged with it MUST fail under it.** The files
 ## The v1.16 disk plants
 
 **RFC 2119 keywords again.** E1.16-T01-S07 (#0607; D217 to D219) has `disk -Add` make or raise a disk and gives a
-Linux host's disk a name. Its two plants are of `crates/agentspace-sync/src/disks.rs`, and each fault shows in the built
+Linux host's disk a name. Its two plants, `dk11` and `dk12`, are of `crates/agentspace-sync/src/disks.rs`, and each fault shows in the built
 program only after it has signed for the host, which Windows alone can do; their results in
 [`test-disk.ps1`](../test-disk.ps1) are run there. [conformance.md](../../../docs/conformance.md), "E1.16-T01-S07's cases
 and plants", lists the cases.
@@ -1316,6 +1316,15 @@ and plants", lists the cases.
 |---|---|---|---|---|
 | dk11 | `dk11-old-size-to-host` | A disk that was raised has its host told the size it had before | DK12 | `a_disk_with_less_than_is_asked_is_raised_by_one_change_that_lowers_nothing` and 4 more |
 | dk12 | `dk12-no-host-check` | A disk with a name is made or raised without asking the host whether it can take it | DK8 | `a_host_that_cannot_take_a_named_disk_gets_none_made_raised_or_attached` and 11 more |
+| dk13 | `dk13-rename-unheeded` | `-Rename` changes the tags though the host did not rename the disk | DK18 | `a_rename_the_host_refuses_leaves_the_name_and_goes_on_by_the_same_command` and 1 more |
+| dk14 | `dk14-no-mark` | `-Rename` does not mark the volume first | DK17 | `a_rename_marks_the_volume_has_the_host_do_it_and_then_changes_the_tags` and 4 more |
+| dk15 | `dk15-second-volume-for-a-mark` | `-Add` makes a volume of a name that another is marked for | DK22 | `a_disk_marked_for_the_name_asked_is_the_one_that_was_asked_for` and 8 more |
+| dk16 | `dk16-marked-unheeded` | `-Add` of a marked disk goes on to its tags and its size though the host did not take it | DK25 | `a_marked_disk_that_its_host_has_not_renamed_is_refused_and_not_raised` and 2 more |
+
+`dk13` to `dk16` are E1.16-T02-S04's (#0611; D219 N5), which gives a disk that is there another name. `dk13` is of
+`crates/agentspace-operator/src/disk.rs` and the others of `crates/agentspace-sync/src/disks.rs`. Each was applied, built
+and run on `linux/arm64` on 2026-12-27, where the tests in its row failed; none has been run on Windows.
+In `test-disk.ps1`, `dk14` fails DK18, DK20, DK22 and DK23 too, and `dk15` fails DK25 too.
 
 ## The v1.16 refused stack plants
 

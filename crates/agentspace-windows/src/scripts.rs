@@ -240,7 +240,7 @@ exit 0\n";
 /// broken XML and showed an error in its place.
 ///
 /// `None` for a volume or a letter that is not in its form, since each goes inside the script and is
-/// refused rather than quoted, and for a name's check, since a Windows disk has a letter alone.
+/// refused rather than quoted, and for a name's check and a rename, since a Windows disk has a letter alone.
 pub fn disk(step: DiskStep<'_>) -> Option<String> {
     let (DiskStep::SetUp { volume, name, .. } | DiskStep::Release { volume, name, .. }) = step
     else {

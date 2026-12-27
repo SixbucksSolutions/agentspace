@@ -4,8 +4,10 @@
 # Conformance check of the operator's `disk` command and of `retire`'s refusal of a host that still has a disk
 # (docs/operator.md, "disk" and "retire"; D206 E2 to E5; docs/conformance.md, "E1.15-T01-S03's cases"), of what
 # `disk` does for a Linux host (D209 X3 to X15; "E1.15-T02-S09's cases"), and of a disk's name, its speed and
-# the raising of a disk that is there (D217 to D219; "E1.16-T01-S07's cases and plants").
-# Cards #0546 (E1.15-T01-S03), #0567 (E1.15-T02-S09) and #0607 (E1.16-T01-S07). The program under test is the one AGENTSPACE_OPERATOR_CMD names; unset, it
+# the raising of a disk that is there (D217 to D219; "E1.16-T01-S07's cases and plants"), and of the new name
+# that `disk -Rename` gives a disk of a Linux host (D219 N5; "E1.16-T02-S04's cases and plants").
+# Cards #0546 (E1.15-T01-S03), #0567 (E1.15-T02-S09), #0607 (E1.16-T01-S07) and #0611 (E1.16-T02-S04).
+# The program under test is the one AGENTSPACE_OPERATOR_CMD names; unset, it
 # takes its default from conformance/defaults.ps1 (docs/conformance.md, "Naming the program under test").
 #
 # What it does: it runs the operator in a throwaway home (the harness's) with a stand-in `aws` that holds the
@@ -55,6 +57,21 @@
 #        it, with no modify-volume (a), and as AWS refuses a -Grow's change (b).
 #   DK16 -Add of a letter that a linux/arm64 host has no disk of is refused after the two reads, with no change
 #        in AWS and no ssh.
+#   DK17 -Rename of a letter on a linux/arm64 host: the two reads, the mark, one ssh that runs agentspace-disk
+#        rename with --volume and --to, the two tags of the new name, then the letter's tag and the mark taken
+#        away, with the exact arguments and lines.
+#   DK18 -Rename that the host refuses changes no tag but the mark, and exits 1 with operator.md's line.
+#   DK19 -Rename refused after the two reads, with no ssh: a name that another disk has, no disk of either name,
+#        a disk not attached, another disk's mark for that name, and the disk's own mark for a third; and one done
+#        already, with a letter's tag left or none, says so and exits 0.
+#   DK20 -Rename whose create-tags fails after the host's step says how to finish, and the same command does.
+#   DK21 The command line's refusals of a rename, with no AWS call.
+#   DK22 -Add of the new name after such a run takes that volume and makes no other: the host's check, its set-up
+#        by the new name at the size it has, the tags, then the raise when more is asked, and the set-up again.
+#   DK23 -Rename whose mark AWS refuses says why, and the host is not asked.
+#   DK24 -Rename of a disk that AWS calls by the new name already and that still has its mark takes the tags left
+#        away, with no ssh.
+#   DK25 -Add of the new name of a marked disk whose host refuses the set-up: no modify-volume and no tag changed.
 #
 # Each case's tag is in the form scripts\plant-verdict.ps1 reads, `(no plant: <why>)`, or names its plant
 # (conformance/operator/plants).
@@ -70,6 +87,12 @@
 #    (docs/conformance.md, "E1.16-T01-S07's cases and plants", names each).
 # Not shown that way, and why: the eleven results above against the Rust operator, the plants' results here,
 # the Windows `.cmd` wrappers and the quoting of an argument through cmd.exe, and the harness's own functions.
+# DK17 to DK25, and the 21 before them again, were shown in the same kind of driver, on linux/arm64, against
+# the Rust operator built from #0611's working tree: DK19, DK21, DK23 and DK24, which sign for no host, as it
+# was built; and all 30 against a copy of the source with the access rules that are built for Windows alone
+# stubbed as owner-only, so that it signs. Loosened copies of that copy failed DK17 to DK25 as
+# docs/conformance.md, "E1.16-T02-S04's cases and plants", says, and each of the committed plants dk13 to dk16
+# failed the result tagged with it. No run of them on Windows was made there.
 #
 # Run as: pwsh -NoProfile -File conformance/operator/test-disk.ps1
 . (Join-Path $PSScriptRoot 'helpers.ps1')
@@ -127,6 +150,7 @@ function ConvertTo-VolumeDoc($v) {
     [ordered]@{ Key = 'agentspace-platform'; Value = $state.platform })
   if ($v.letter) { $tags += [ordered]@{ Key = 'agentspace-letter'; Value = $v.letter } }
   if ($v.name) { $tags += [ordered]@{ Key = 'agentspace-name'; Value = $v.name } }
+  if ($v.newName) { $tags += [ordered]@{ Key = 'agentspace-new-name'; Value = $v.newName } }
   $doc = [ordered]@{ VolumeId = $v.id; Size = $v.size; VolumeType = 'gp3'; State = $(if ($v.instance) { 'in-use' } else { 'available' }); AvailabilityZone = $state.zone; Attachments = $attachments; Tags = $tags }
   if ($v.iops) { $doc['Iops'] = $v.iops }
   if ($v.throughput) { $doc['Throughput'] = $v.throughput }
@@ -147,7 +171,34 @@ if ($argv[1] -ceq 'modify-volume' -and (Test-Path -LiteralPath (Join-Path $dir '
   [Console]::Error.Write("An error occurred ($why) when calling the ModifyVolume operation: planted")
   exit 254
 }
+# The tags after --tags, and which of a rename's calls this is: its mark, or the new name's own.
+$tagArgs = @()
+if ($argv[1] -ceq 'create-tags' -or $argv[1] -ceq 'delete-tags') {
+  $tagArgs = @($argv | Select-Object -Skip ([Array]::IndexOf($argv, '--tags') + 1))
+}
+$tagFail = $null
+if ($argv[1] -ceq 'create-tags' -and ($tagArgs -join ' ') -cmatch 'Key=agentspace-new-name,') { $tagFail = 'mark.fail' }
+elseif ($argv[1] -ceq 'create-tags') { $tagFail = 'tags.fail' }
+elseif ($argv[1] -ceq 'delete-tags') { $tagFail = 'untag.fail' }
+if ($tagFail -and (Test-Path -LiteralPath (Join-Path $dir $tagFail))) {
+  $operation = if ($argv[1] -ceq 'create-tags') { 'CreateTags' } else { 'DeleteTags' }
+  [Console]::Error.Write("An error occurred (UnauthorizedOperation) when calling the $operation operation: planted")
+  exit 254
+}
 switch ($argv[1]) {
+  'create-tags' {
+    $v = @($state.volumes | Where-Object { $_.id -ceq (Get-Option '--resources') })[0]
+    foreach ($tag in $tagArgs) {
+      $m = [regex]::Match($tag, '^Key=([^,]+),Value=(.*)$')
+      if ($m.Groups[1].Value -ceq 'agentspace-name') { $v.name = $m.Groups[2].Value }
+      elseif ($m.Groups[1].Value -ceq 'agentspace-new-name') { $v.newName = $m.Groups[2].Value }
+    }
+  }
+  'delete-tags' {
+    $v = @($state.volumes | Where-Object { $_.id -ceq (Get-Option '--resources') })[0]
+    if ($tagArgs -ccontains 'Key=agentspace-letter') { $v.letter = '' }
+    if ($tagArgs -ccontains 'Key=agentspace-new-name') { $v.newName = '' }
+  }
   'describe-instances' {
     $mappings = @($state.devices | ForEach-Object { [ordered]@{ DeviceName = $_ } })
     $out = [ordered]@{ Reservations = @([ordered]@{ Instances = @([ordered]@{ InstanceId = (Get-Option '--instance-ids'); State = [ordered]@{ Name = $state.running }; Placement = [ordered]@{ AvailabilityZone = $state.zone }; InstanceType = 'g6.4xlarge'; BlockDeviceMappings = $mappings }) }) }
@@ -155,7 +206,10 @@ switch ($argv[1]) {
   'describe-volumes' { $out = [ordered]@{ Volumes = @($state.volumes | ForEach-Object { ConvertTo-VolumeDoc $_ }) } }
   'create-volume' {
     $spec = Get-Option '--tag-specifications'
-    $v = @{ id = $state.newId; size = [int](Get-Option '--size'); instance = ''; iops = [int](Get-Option '--iops'); throughput = [int](Get-Option '--throughput')
+    # A volume made beside one that is there has an ID of its own, so a disk made by mistake is told from it.
+    $id = [string]$state.newId
+    if (@($state.volumes | Where-Object { $_.id -ceq $id }).Count -gt 0) { $id = 'vol' + '-' + '0a0a0a0a0a0a0a0a0' }
+    $v = @{ id = $id; size = [int](Get-Option '--size'); instance = ''; iops = [int](Get-Option '--iops'); throughput = [int](Get-Option '--throughput')
       letter = [regex]::Match($spec, 'Key=agentspace-letter,Value=([D-G])\}').Groups[1].Value
       name = [regex]::Match($spec, 'Key=agentspace-name,Value=([a-z0-9-]+)\}').Groups[1].Value }
     $state.volumes = @($state.volumes) + @($v)
@@ -191,13 +245,13 @@ $argv = [string[]]$args
 $text = [string]$argv[$argv.Count - 1]
 $m = [regex]::Match($text, '-EncodedCommand ([A-Za-z0-9+/=]+)')
 if ($m.Success) { $text = [Text.Encoding]::Unicode.GetString([Convert]::FromBase64String($m.Groups[1].Value)) }
-$step = if ($text -cmatch '-Release|agentspace-disk release ') { 'release' } elseif ($text -cmatch '-SetUp|agentspace-disk set-up ') { 'setup' } elseif ($text -cmatch 'agentspace-disk check ') { 'check' } else { 'other' }
+$step = if ($text -cmatch 'agentspace-disk rename ') { 'rename' } elseif ($text -cmatch '-Release|agentspace-disk release ') { 'release' } elseif ($text -cmatch '-SetUp|agentspace-disk set-up ') { 'setup' } elseif ($text -cmatch 'agentspace-disk check ') { 'check' } else { 'other' }
 [IO.File]::AppendAllText((Join-Path $dir 'order.log'), ("ssh " + $step + "`n"))
-if (Test-Path -LiteralPath (Join-Path $dir 'ssh.fail')) { [Console]::Error.Write("The stand-in's host did not do it.`n"); exit 1 }
+if ((Test-Path -LiteralPath (Join-Path $dir 'ssh.fail')) -or ($step -ceq 'setup' -and (Test-Path -LiteralPath (Join-Path $dir 'setup.fail')))) { [Console]::Error.Write("The stand-in's host did not do it.`n"); exit 1 }
 if ($step -ceq 'check') { exit 0 }
-$named = [regex]::Match($text, '--name ([a-z0-9-]+)')
+$named = [regex]::Match($text, '--(?:name|to) ([a-z0-9-]+)')
 $place = if ($named.Success) { $named.Groups[1].Value } else { 'd' }
-if ($text -cmatch 'agentspace-disk set-up ') { [Console]::Out.Write("/data/${place}: 196.7 GiB, 186.6 GiB free`n") }
+if ($step -ceq 'rename' -or $text -cmatch 'agentspace-disk set-up ') { [Console]::Out.Write("/data/${place}: 196.7 GiB, 186.6 GiB free`n") }
 elseif ($text -cmatch 'agentspace-disk release ') { [Console]::Out.Write("/data/$place is let go of.`n") }
 else { [Console]::Out.Write("D: 200.0 GiB, 199.9 GiB free`n") }
 exit 0
@@ -261,6 +315,18 @@ function Add-DkNameStepProblems {
   if (-not $Text.Contains('agentspace-disk on this host is older than disks with names; run agentspace-operator sync first')) { $Problems.Add("${Label}: says nothing for an agentspace-disk that has no --name") }
   if ($Text -cmatch '[%"\\\r\n]') { $Problems.Add("${Label}: holds a percent, a quote, a backslash or a new line") }
 }
+# The problems of the command a Linux host is sent for a rename: as a name's, but it says what a host whose
+# agentspace-disk cannot rename needs.
+function Add-DkRenameStepProblems {
+  param($Problems, [string]$Text, [string]$Arguments, [string]$Label)
+  $program = 'sudo -n /usr/local/sbin/agentspace-disk '
+  if ([regex]::Matches($Text, [regex]::Escape($program)).Count -ne 1 -or
+    $Text -cnotmatch ([regex]::Escape($program + $Arguments) + '(?![A-Za-z0-9_-]| +-)')) { $Problems.Add("${Label}: does not run agentspace-disk once with exactly its arguments") }
+  if (-not $Text.Contains('test -x /usr/local/sbin/agentspace-disk') -or
+    -not $Text.Contains('agentspace-disk is not on this host; run agentspace-operator sync first')) { $Problems.Add("${Label}: says nothing for a host with no agentspace-disk") }
+  if (-not $Text.Contains('agentspace-disk on this host cannot rename a disk yet; run agentspace-operator sync first')) { $Problems.Add("${Label}: says nothing for an agentspace-disk that cannot rename") }
+  if ($Text -cmatch '[%"\\\r\n]') { $Problems.Add("${Label}: holds a percent, a quote, a backslash or a new line") }
+}
 # The problems of the ssh calls to the linux/arm64 host: -Want holds agentspace-disk's arguments, one a call.
 function Add-DkLinuxSshProblems {
   param($Problems, [object[]]$Calls, [string[]]$Want, [string]$Label)
@@ -271,7 +337,8 @@ function Add-DkLinuxSshProblems {
     if ($a.Count -ne 4 -or $a[0] -cne '-o' -or $a[1] -cne 'ClearAllForwardings=yes' -or $a[2] -cne $linuxAlias) {
       $Problems.Add("${Label}: ssh $($c + 1) is not -o ClearAllForwardings=yes, the host's alias and one remote command"); continue
     }
-    if ($Want[$c] -cmatch ' --name ') { Add-DkNameStepProblems $Problems $a[3] $Want[$c] "${Label}: ssh $($c + 1)" }
+    if ($Want[$c] -cmatch '^rename ') { Add-DkRenameStepProblems $Problems $a[3] $Want[$c] "${Label}: ssh $($c + 1)" }
+    elseif ($Want[$c] -cmatch ' --name ') { Add-DkNameStepProblems $Problems $a[3] $Want[$c] "${Label}: ssh $($c + 1)" }
     elseif ($a[3] -cne (Get-DkLinuxStep $Want[$c])) { $Problems.Add("${Label}: ssh $($c + 1) is not the Linux host's step with its arguments") }
   }
 }
@@ -349,6 +416,10 @@ try {
     $awsFail = Join-Path $standins 'aws.fail'
     $detachFail = Join-Path $standins 'detach.fail'
     $modifyFail = Join-Path $standins 'modify.fail'
+    $markFail = Join-Path $standins 'mark.fail'
+    $tagsFail = Join-Path $standins 'tags.fail'
+    $untagFail = Join-Path $standins 'untag.fail'
+    $setupFail = Join-Path $standins 'setup.fail'
     $stateFile = Join-Path $standins 'disk-state.json'
     $agentspaceDir = Join-Path $h.UserProfile '.agentspace'
     $hostsFile = Join-Path $agentspaceDir 'hosts.json'
@@ -361,11 +432,11 @@ try {
 
     # A volume of the stand-in: attached to the host's instance, or -Free. An empty letter or name is no such
     # tag, and a figure of 0 is one AWS does not give.
-    function New-DkVolume([string]$Id, [string]$Letter, [int]$Size, [switch]$Free, [string]$Name = '', [int]$Iops = 16000, [int]$Mbps = 1000) {
-      @{ id = $Id; letter = $Letter; name = $Name; size = $Size; iops = $Iops; throughput = $Mbps; instance = $(if ($Free) { '' } else { $instance }) }
+    function New-DkVolume([string]$Id, [string]$Letter, [int]$Size, [switch]$Free, [string]$Name = '', [int]$Iops = 16000, [int]$Mbps = 1000, [string]$NewName = '') {
+      @{ id = $Id; letter = $Letter; name = $Name; newName = $NewName; size = $Size; iops = $Iops; throughput = $Mbps; instance = $(if ($Free) { '' } else { $instance }) }
     }
     function Reset-DkLogs {
-      foreach ($f in @($awsLog, $wrapperLog, $sshLog, $orderLog, $sshFail, $awsFail, $detachFail, $modifyFail)) {
+      foreach ($f in @($awsLog, $wrapperLog, $sshLog, $orderLog, $sshFail, $awsFail, $detachFail, $modifyFail, $markFail, $tagsFail, $untagFail, $setupFail)) {
         if (Test-Path -LiteralPath $f) { Remove-Item -LiteralPath (Assert-ConformancePath -ConformanceHome $h -Path $f) -Force }
       }
     }
@@ -392,6 +463,20 @@ try {
       if (Test-Path -LiteralPath $wrapperLog -PathType Leaf) { $wrapped = @(Get-Content -LiteralPath $wrapperLog | Where-Object { $_.Trim() -ne '' }).Count }
       return [Math]::Max(@((Get-DkCallList $awsLog)).Count, $wrapped)
     }
+
+    # A rename's three tag calls (docs/operator.md, "disk on a Linux host").
+    function Get-DkMark([string]$Name) { return , (Get-DkAws 'create-tags' @('--resources', $volD, '--tags', "Key=agentspace-new-name,Value=$Name")) }
+    function Get-DkNameTags([string]$Name) { return , (Get-DkAws 'create-tags' @('--resources', $volD, '--tags', "Key=Name,Value=$project-$Name", "Key=agentspace-name,Value=$Name")) }
+    function Get-DkUntag([switch]$NoLetter) {
+      $keys = if ($NoLetter) { @('Key=agentspace-new-name') } else { @('Key=agentspace-letter', 'Key=agentspace-new-name') }
+      return , (Get-DkAws 'delete-tags' (@('--resources', $volD, '--tags') + $keys))
+    }
+    $renaming = "Renaming disk D: to $diskName on the host..."
+    $renamed = @("Disk D: of '$project' is $diskName now, at /data/$diskName.",
+      "Change what still names /data/d: each checkout with linked worktrees ('git worktree repair <path of each>'), the folder of a saved connection, and scripts.")
+    $renameLine = "agentspace-operator disk -Host $project -Platform linux/arm64 -Rename D -Name $diskName"
+    $tagsRefused = 'agentspace: An error occurred (UnauthorizedOperation) when calling the CreateTags operation: planted'
+    $unfinished = "agentspace: The host has disk D: at /data/$diskName now, but AWS still calls it D:. Run '$renameLine' to finish."
 
     # ---- DK1: the list ----
     Reset-Dk @((New-DkVolume $volE 'E' 64 -Free -Iops 3000 -Mbps 125), (New-DkVolume $volD 'D' 200))
@@ -527,6 +612,101 @@ try {
     Add-DkLinuxSshProblems $p (Get-DkCallList $sshLog) @() 'Add'
     Write-DkResult "${sec}: DK16 disk -Add of a letter that a Linux host has no disk of is refused, with no change in AWS and no ssh $noPlant" $p
 
+    # ---- DK19: a rename refused after the two reads ----
+    $p = [System.Collections.Generic.List[string]]::new()
+    $two = @((Get-DkInstanceCall), (Get-DkRead 'linux/arm64'))
+    $rename = @('-Rename', 'D', '-Name', $diskName)
+    $refused = @(
+      @{ Label = 'A taken name'; Volumes = @((New-DkVolume $volD 'D' 200), (New-DkVolume $volE '' 200 -Name $diskName)); Args = $rename
+        Line = "agentspace: Host '$project' already has a disk $diskName, so disk D: was not renamed and nothing was changed." },
+      @{ Label = 'Neither disk'; Volumes = @((New-DkVolume $volD 'D' 200)); Args = @('-Rename', 'F', '-Name', $diskName)
+        Line = "agentspace: Host '$project' has no disk F:, so nothing was renamed." },
+      @{ Label = 'A disk not attached'; Volumes = @((New-DkVolume $volD 'D' 200 -Free)); Args = $rename
+        Line = "agentspace: Disk D: of '$project' is not attached to it, so it was not renamed; run 'agentspace-operator disk -Host $project -Platform linux/arm64 -Add D -GiB 200' first." },
+      @{ Label = 'Another disk marked for the name'; Volumes = @((New-DkVolume $volD 'D' 200), (New-DkVolume $volE 'E' 200 -NewName $diskName)); Args = $rename
+        Line = "agentspace: Disk E: of '$project' is being renamed to $diskName, so disk D: was not renamed and nothing was changed." },
+      @{ Label = 'A disk marked for a third name'; Volumes = @((New-DkVolume $volD 'D' 200 -NewName 'swimcoach-build-cache')); Args = $rename
+        Line = "agentspace: Disk D: of '$project' is being renamed to swimcoach-build-cache, so it was not given another name. Run 'agentspace-operator disk -Host $project -Platform linux/arm64 -Rename D -Name swimcoach-build-cache' first, then rename it again." })
+    foreach ($case in $refused) {
+      Reset-Dk $case.Volumes -Linux
+      $r = Get-DkLinuxDisk ([string[]]$case.Args)
+      Add-DkRunProblems $p $r 1 @($case.Line) $case.Label
+      Add-DkCallProblems $p (Get-DkCallList $awsLog) $two $case.Label
+      Add-DkLinuxSshProblems $p (Get-DkCallList $sshLog) @() $case.Label
+    }
+    # With no mark, a letter's tag beside the name is nobody's rename.
+    foreach ($letter in @('', 'D')) {
+      $label = if ($letter) { 'A rename done already, its letter left' } else { 'A rename done already' }
+      Reset-Dk @((New-DkVolume $volD $letter 200 -Name $diskName)) -Linux
+      $r = Get-DkLinuxDisk $rename
+      Add-DkRunProblems $p $r 0 @("Host '$project' has no disk D: and has a disk $diskName already; there is nothing to rename.") $label
+      Add-DkCallProblems $p (Get-DkCallList $awsLog) $two $label
+      Add-DkLinuxSshProblems $p (Get-DkCallList $sshLog) @() $label
+    }
+    Write-DkResult "${sec}: DK19 disk -Rename of a taken name, of no disk, of a disk not attached, onto another's mark or of a disk marked for a third name is refused after two reads, with no ssh and no change, and one done already says so $noPlant" $p
+
+    # ---- DK21: the command line's refusals of a rename ----
+    Reset-Dk @((New-DkVolume $volD 'D' 200)) -Linux
+    $p = [System.Collections.Generic.List[string]]::new()
+    $linuxHead = @('disk', '-Host', $project, '-Platform', 'linux/arm64')
+    $head = @('disk', '-Host', $project, '-Platform', 'windows/amd64')
+    $form = "it MUST be 3 to 40 lower-case letters, digits and single hyphens, of two words or more. $advice"
+    $refusals = @(
+      @{ Label = '-Rename with -Add'; Args = $linuxHead + @('-Add', $diskName, '-GiB', '64', '-Rename', 'D', '-Name', $diskName); Line = 'agentspace: disk takes one of -Add, -Grow, -Rename and -Remove.' },
+      @{ Label = '-Name alone'; Args = $linuxHead + @('-Name', $diskName); Line = "agentspace: -Name applies to disk's -Rename alone." },
+      @{ Label = 'A rename on Windows'; Args = $head + @('-Rename', 'D', '-Name', $diskName); Line = 'agentspace: -Rename is not for a windows/amd64 host, whose disks have letters.' },
+      @{ Label = 'No -Name'; Args = $linuxHead + @('-Rename', 'D'); Line = 'agentspace: disk -Rename needs -Name <new name>.' },
+      @{ Label = 'A wrong old letter'; Args = $linuxHead + @('-Rename', 'C', '-Name', $diskName); Line = "agentspace: -Rename MUST be a disk's name, not 'C': $form" },
+      @{ Label = 'A letter as the new name'; Args = $linuxHead + @('-Rename', 'D', '-Name', 'E'); Line = "agentspace: -Name MUST be a disk's name, not 'E': $form" },
+      @{ Label = 'A new name that says nothing'; Args = $linuxHead + @('-Rename', 'D', '-Name', 'data-disk'); Line = "agentspace: -Name MUST be a disk's name, not 'data-disk': it says nothing of what is on the disk, as a number, a single letter or a word such as data, disk or new does not. $advice" },
+      @{ Label = 'The same name'; Args = $linuxHead + @('-Rename', $diskName, '-Name', $diskName); Line = "agentspace: Disk $diskName already has that name, so nothing was changed." },
+      @{ Label = '-GiB with -Rename'; Args = $linuxHead + @('-Rename', 'D', '-Name', $diskName, '-GiB', '64'); Line = "agentspace: -GiB applies to disk's -Add and -Grow alone." },
+      @{ Label = '-Iops with -Rename'; Args = $linuxHead + @('-Rename', 'D', '-Name', $diskName, '-Iops', '4000'); Line = "agentspace: -Iops applies to disk's -Add alone." },
+      @{ Label = '-Mbps with -Rename'; Args = $linuxHead + @('-Rename', 'D', '-Name', $diskName, '-Mbps', '250'); Line = "agentspace: -Mbps applies to disk's -Add alone." },
+      @{ Label = '-Confirm with -Rename'; Args = $linuxHead + @('-Rename', 'D', '-Name', $diskName, '-Confirm', "${project}:D"); Line = "agentspace: -Confirm applies to disk's -Remove alone." },
+      @{ Label = '-DiscardWork with -Rename'; Args = $linuxHead + @('-Rename', 'D', '-Name', $diskName, '-DiscardWork'); Line = "agentspace: -DiscardWork applies to disk's -Remove alone." },
+      @{ Label = '-Rename for another command'; Args = @('status', '-Host', $project, '-Rename', 'D'); Line = 'agentspace: -Rename does not apply to status.' },
+      @{ Label = '-Name for another command'; Args = @('status', '-Host', $project, '-Name', $diskName); Line = 'agentspace: -Name does not apply to status.' })
+    foreach ($case in $refusals) {
+      $r = Invoke-Dk ([string[]]$case.Args)
+      Add-DkRunProblems $p $r 1 @($case.Line) $case.Label
+    }
+    if ((Get-DkCallCount) -ne 0) { $p.Add("The runs made $(Get-DkCallCount) AWS calls, not 0") }
+    Write-DkResult "${sec}: DK21 disk -Rename and -Name are refused with another form, for Windows, alone, with a wrong or same name, with a size, speed, -Confirm or -DiscardWork and for another command, each with its line and no AWS call $noPlant" $p
+
+    # ---- DK23: a mark that AWS refuses ----
+    Reset-Dk @((New-DkVolume $volD 'D' 200)) -Linux
+    [IO.File]::WriteAllText((Assert-ConformancePath -ConformanceHome $h -Path $markFail), '1')
+    $p = [System.Collections.Generic.List[string]]::new()
+    $r = Get-DkLinuxDisk $rename
+    Add-DkRunProblems $p $r 1 @($tagsRefused) 'A mark refused'
+    Add-DkCallProblems $p (Get-DkCallList $awsLog) @((Get-DkInstanceCall), (Get-DkRead 'linux/arm64'), (Get-DkMark $diskName)) 'A mark refused'
+    Add-DkLinuxSshProblems $p (Get-DkCallList $sshLog) @() 'A mark refused'
+    Write-DkResult "${sec}: DK23 disk -Rename whose mark AWS refuses says why, and the host is not asked $noPlant" $p
+
+    # ---- DK24: a rename that the host has done, with tags left to take away ----
+    $p = [System.Collections.Generic.List[string]]::new()
+    Reset-Dk @((New-DkVolume $volD 'D' 200 -Name $diskName -NewName $diskName)) -Linux
+    [IO.File]::WriteAllText((Assert-ConformancePath -ConformanceHome $h -Path $untagFail), '1')
+    $r = Get-DkLinuxDisk $rename
+    Add-DkRunProblems $p $r 1 @('agentspace: An error occurred (UnauthorizedOperation) when calling the DeleteTags operation: planted',
+      "agentspace: Disk D: of '$project' is $diskName now, but the rename's old tags are still on it in AWS. Run '$renameLine' to finish.") 'The letter tag refused'
+    Add-DkCallProblems $p (Get-DkCallList $awsLog) @((Get-DkInstanceCall), (Get-DkRead 'linux/arm64'), (Get-DkUntag)) 'The letter tag refused'
+    Reset-DkLogs
+    $r = Get-DkLinuxDisk $rename
+    Add-DkRunProblems $p $r 0 $renamed 'The same command'
+    Add-DkCallProblems $p (Get-DkCallList $awsLog) @((Get-DkInstanceCall), (Get-DkRead 'linux/arm64'), (Get-DkUntag)) 'The same command'
+    Add-DkLinuxSshProblems $p (Get-DkCallList $sshLog) @() 'The same command'
+    # A name to a name, with the mark left: there is no letter's tag to take.
+    $scratch = '9876-scratch-storage'
+    Reset-Dk @((New-DkVolume $volD '' 200 -Name $diskName -NewName $diskName)) -Linux
+    $r = Get-DkLinuxDisk @('-Rename', $scratch, '-Name', $diskName)
+    Add-DkRunProblems $p $r 0 @("Disk $scratch of '$project' is $diskName now, at /data/$diskName.",
+      "Change what still names /data/${scratch}: each checkout with linked worktrees ('git worktree repair <path of each>'), the folder of a saved connection, and scripts.") 'A mark left'
+    Add-DkCallProblems $p (Get-DkCallList $awsLog) @((Get-DkInstanceCall), (Get-DkRead 'linux/arm64'), (Get-DkUntag -NoLetter)) 'A mark left'
+    Add-DkLinuxSshProblems $p (Get-DkCallList $sshLog) @() 'A mark left'
+    Write-DkResult "${sec}: DK24 disk -Rename of a disk that AWS calls by the new name already takes the letter's tag and the mark away, with no ssh, and a refusal of that says how to finish $noPlant" $p
+
     # ---- The cases that sign for the host ----
     $signedNames = @(
       "${sec}: DK2 disk -Add from nothing makes a disk at the speed asked, attaches it and sets it up, in order $noPlant",
@@ -539,7 +719,12 @@ try {
       "${sec}: DK10 disk -Remove that fails after the Linux host let go says how to finish it (plant dk10-finish-without-discard)",
       "${sec}: DK9b disk -Remove of a name releases it by name, and a failed release makes no detach (plant dk9-release-unheeded)",
       "${sec}: DK12 disk -Add of more than a disk has raises it, lowering nothing, then has the host grow to the new size (plant dk11-old-size-to-host)",
-      "${sec}: DK13 disk -Add of less than a disk has leaves it, and still runs the host's step $noPlant")
+      "${sec}: DK13 disk -Add of less than a disk has leaves it, and still runs the host's step $noPlant",
+      "${sec}: DK17 disk -Rename of a letter marks the volume, has the Linux host rename it, then tags it, in order (plant dk14-no-mark)",
+      "${sec}: DK18 disk -Rename that the host refuses leaves the volume's names as they were (plant dk13-rename-unheeded)",
+      "${sec}: DK20 disk -Rename whose tags AWS refused after the host's step is finished by the same command $noPlant",
+      "${sec}: DK22 disk -Add of the new name after such a run takes the same volume, makes no other, finishes the tags and only then raises it (plant dk15-second-volume-for-a-mark)",
+      "${sec}: DK25 disk -Add of the new name that the host refuses to set up changes no size and no tag (plant dk16-marked-unheeded)")
     if (-not $h.CaReady) {
       foreach ($n in $signedNames) { Write-ConformanceResult -Name $n -Status SKIPPED -Reason $h.CaReason }
     } else {
@@ -671,6 +856,87 @@ try {
       Add-DkCallProblems $p (Get-DkCallList $awsLog) @((Get-DkInstanceCall), (Get-DkRead)) 'Add'
       Add-DkSshProblems $p (Get-DkCallList $sshLog) @("setup D 300 $volD") 'Add'
       Write-DkResult $signedNames[10] $p
+
+      $renameCalls = @((Get-DkInstanceCall), (Get-DkRead 'linux/arm64'), (Get-DkMark $diskName), (Get-DkNameTags $diskName), (Get-DkUntag))
+      $renameStep = @("rename --volume $volD --to $diskName")
+      $hostRenamed = "/data/${diskName}: 196.7 GiB, 186.6 GiB free"
+
+      # ---- DK17: a letter renamed ----
+      Reset-Dk @((New-DkVolume $volD 'D' 200)) -Linux
+      $p = [System.Collections.Generic.List[string]]::new()
+      $r = Get-DkLinuxDisk $rename
+      Add-DkRunProblems $p $r 0 (@($renaming) + $renamed) 'Rename'
+      Add-DkStdoutProblems $p $r @($hostRenamed) 'Rename'
+      Add-DkCallProblems $p (Get-DkCallList $awsLog) $renameCalls 'Rename'
+      Add-DkLinuxSshProblems $p (Get-DkCallList $sshLog) $renameStep 'Rename'
+      if (((Get-DkOrder) -join ',') -cne 'aws describe-instances,aws describe-volumes,aws create-tags,ssh rename,aws create-tags,aws delete-tags') { $p.Add('Rename: the mark, the host step and the tags did not come in their order') }
+      Write-DkResult $signedNames[11] $p
+
+      # ---- DK18: a host that refuses ----
+      Reset-Dk @((New-DkVolume $volD 'D' 200)) -Linux
+      [IO.File]::WriteAllText((Assert-ConformancePath -ConformanceHome $h -Path $sshFail), '1')
+      $p = [System.Collections.Generic.List[string]]::new()
+      $r = Get-DkLinuxDisk $rename
+      Add-DkRunProblems $p $r 1 @($renaming, "The stand-in's host did not do it.", 'agentspace: The host did not rename disk D:, so it is still called that. The lines above say why; running the same command again goes on from there.') 'Rename, refused'
+      Add-DkCallProblems $p (Get-DkCallList $awsLog) @((Get-DkInstanceCall), (Get-DkRead 'linux/arm64'), (Get-DkMark $diskName)) 'Rename, refused'
+      Add-DkLinuxSshProblems $p (Get-DkCallList $sshLog) $renameStep 'Rename, refused'
+      Write-DkResult $signedNames[12] $p
+
+      # ---- DK20: the tags refused after the host's step, then the same command ----
+      Reset-Dk @((New-DkVolume $volD 'D' 200)) -Linux
+      [IO.File]::WriteAllText((Assert-ConformancePath -ConformanceHome $h -Path $tagsFail), '1')
+      $p = [System.Collections.Generic.List[string]]::new()
+      $r = Get-DkLinuxDisk $rename
+      Add-DkRunProblems $p $r 1 @($renaming, $tagsRefused, $unfinished) 'The first rename'
+      Add-DkCallProblems $p (Get-DkCallList $awsLog) @((Get-DkInstanceCall), (Get-DkRead 'linux/arm64'), (Get-DkMark $diskName), (Get-DkNameTags $diskName)) 'The first rename'
+      Reset-DkLogs
+      $r = Get-DkLinuxDisk $rename
+      Add-DkRunProblems $p $r 0 (@($renaming) + $renamed) 'The second rename'
+      # The volume has its mark already, so it is not marked again.
+      Add-DkCallProblems $p (Get-DkCallList $awsLog) @((Get-DkInstanceCall), (Get-DkRead 'linux/arm64'), (Get-DkNameTags $diskName), (Get-DkUntag)) 'The second rename'
+      Add-DkLinuxSshProblems $p (Get-DkCallList $sshLog) $renameStep 'The second rename'
+      Write-DkResult $signedNames[13] $p
+
+      # ---- DK22: the tags refused after the host's step, then -Add of the new name ----
+      # The host sets the disk up by its new name at the size it has, the tags are finished, and only then is it
+      # raised, when more is asked; then it is set up again, as every add does.
+      $p = [System.Collections.Generic.List[string]]::new()
+      $asked = "Disk D: of '$project' is being renamed to $diskName, so it is the one that was asked for."
+      foreach ($gib in @(200, 300)) {
+        $label = "The add of $gib GiB"
+        Reset-Dk @((New-DkVolume $volD 'D' 200)) -Linux
+        [IO.File]::WriteAllText((Assert-ConformancePath -ConformanceHome $h -Path $tagsFail), '1')
+        $r = Get-DkLinuxDisk $rename
+        Add-DkRunProblems $p $r 1 @($renaming, $tagsRefused, $unfinished) 'The rename'
+        Reset-DkLogs
+        $r = Get-DkLinuxDisk @('-Add', $diskName, '-GiB', "$gib")
+        if ($r.ExitCode -ne 0) { $p.Add("${label}: exit $($r.ExitCode), not 0") }
+        $said = Get-DkLines $r.Stderr
+        if ($said.Count -lt 1 -or $said[0] -cne $asked) { $p.Add("${label}: does not say first that the disk being renamed is the one asked for") }
+        $calls = @((Get-DkInstanceCall), (Get-DkRead 'linux/arm64'), (Get-DkNameTags $diskName), (Get-DkUntag))
+        $order = 'aws describe-instances,aws describe-volumes,ssh check,ssh setup,aws create-tags,aws delete-tags,ssh setup'
+        if ($gib -gt 200) {
+          $calls += @((Get-DkChangeRead), (Get-DkChange $gib 16000 1000))
+          $order = 'aws describe-instances,aws describe-volumes,ssh check,ssh setup,aws create-tags,aws delete-tags,aws describe-volumes-modifications,aws modify-volume,ssh setup'
+        }
+        Add-DkCallProblems $p (Get-DkCallList $awsLog) $calls $label
+        Add-DkLinuxSshProblems $p (Get-DkCallList $sshLog) @("check --name $diskName", "set-up --volume $volD --name $diskName --gib 200", "set-up --volume $volD --name $diskName --gib $gib") $label
+        if (((Get-DkOrder) -join ',') -cne $order) { $p.Add("${label}: the set-up, the tags and the raise did not come in their order") }
+      }
+      Write-DkResult $signedNames[14] $p
+
+      # ---- DK25: a host that refuses that first set-up ----
+      Reset-Dk @((New-DkVolume $volD 'D' 200 -NewName $diskName)) -Linux
+      [IO.File]::WriteAllText((Assert-ConformancePath -ConformanceHome $h -Path $setupFail), '1')
+      $p = [System.Collections.Generic.List[string]]::new()
+      $r = Get-DkLinuxDisk @('-Add', $diskName, '-GiB', '300')
+      if ($r.ExitCode -ne 1) { $p.Add("The add: exit $($r.ExitCode), not 1") }
+      $said = Get-DkLines $r.Stderr
+      $refusal = "agentspace: The host did not take disk D: of '$project' as $diskName, so its rename is not finished and its size and speed were not changed. The line above says why. Run '$renameLine' first."
+      if ($said.Count -lt 3 -or $said[0] -cne $asked -or $said[-2] -cne "The stand-in's host did not do it." -or $said[-1] -cne $refusal) { $p.Add("The add: stderr is not the disk's line, the host's and the refusal") }
+      Add-DkCallProblems $p (Get-DkCallList $awsLog) @((Get-DkInstanceCall), (Get-DkRead 'linux/arm64')) 'The add'
+      Add-DkLinuxSshProblems $p (Get-DkCallList $sshLog) @("check --name $diskName", "set-up --volume $volD --name $diskName --gib 200") 'The add'
+      Write-DkResult $signedNames[15] $p
     }
   }
 } catch {

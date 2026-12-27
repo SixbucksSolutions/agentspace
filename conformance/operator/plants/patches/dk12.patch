@@ -1,10 +1,10 @@
 diff --git a/crates/agentspace-sync/src/disks.rs b/crates/agentspace-sync/src/disks.rs
-index 54f652d..dc975b6 100644
+index 3588638..b86d4c7 100644
 --- a/crates/agentspace-sync/src/disks.rs
 +++ b/crates/agentspace-sync/src/disks.rs
-@@ -613,7 +613,7 @@ impl HostDisks<'_> {
-         let count = disks.len();
+@@ -745,7 +745,7 @@ impl HostDisks<'_> {
          let found = self.one_of(disks, name)?;
+         let marked = if found.is_none() { marked? } else { None };
  
 -        if !is_letter(name) && self.on_the_host(DiskStep::Check { name }, None)? != 0 {
 +        if false && self.on_the_host(DiskStep::Check { name }, None)? != 0 {

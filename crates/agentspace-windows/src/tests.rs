@@ -462,7 +462,7 @@ fn a_disk_step_with_a_volume_or_a_letter_outside_its_form_is_refused() {
             assert_eq!(WINDOWS.disk_script(step).unwrap_err().message, BAD_DISK);
         }
     }
-    // A name is Linux' alone, and so is the check of one.
+    // A name is Linux' alone, and so are the check of one and a rename.
     for name in ["C", "H", "d", "", "DE", "agentspace-git-repo"] {
         for step in [
             DiskStep::SetUp {
@@ -480,8 +480,15 @@ fn a_disk_step_with_a_volume_or_a_letter_outside_its_form_is_refused() {
         }
     }
     for name in ["D", "agentspace-git-repo"] {
-        let step = DiskStep::Check { name };
-        assert_eq!(WINDOWS.disk_script(step).unwrap_err().message, BAD_DISK);
+        for step in [
+            DiskStep::Check { name },
+            DiskStep::Rename {
+                volume: VOLUME,
+                to: name,
+            },
+        ] {
+            assert_eq!(WINDOWS.disk_script(step).unwrap_err().message, BAD_DISK);
+        }
     }
 }
 

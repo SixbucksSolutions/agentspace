@@ -277,6 +277,14 @@ fn delete_call(volume: &str) -> Vec<String> {
     aws("ec2", "delete-volume", &["--volume-id", volume])
 }
 
+fn tags_call(operation: &str, volume: &str, tags: &[&str]) -> Vec<String> {
+    aws(
+        "ec2",
+        operation,
+        &[&["--resources", volume, "--tags"], tags].concat(),
+    )
+}
+
 fn modify_call(volume: &str, size: u32) -> Vec<String> {
     aws(
         "ec2",
@@ -385,6 +393,8 @@ impl Laptop {
             "ec2-detach-volume",
             "ec2-delete-volume",
             "ec2-modify-volume",
+            "ec2-create-tags",
+            "ec2-delete-tags",
         ] {
             self.ok(key, "{}\n");
         }
@@ -606,7 +616,7 @@ fn disk_needs_a_host_and_a_platform_that_agentspace_supports() {
 
 #[test]
 fn one_action_at_a_time_and_gib_with_add_and_grow_alone() {
-    const ONE: &str = "agentspace: disk takes one of -Add, -Grow and -Remove.";
+    const ONE: &str = "agentspace: disk takes one of -Add, -Grow, -Rename and -Remove.";
     cli::assert_failure(&line(&["-Add", "D", "-Grow", "D", "-GiB", "64"]), ONE);
     cli::assert_failure(&line(&["-Add", "D", "-Remove", "D", "-GiB", "64"]), ONE);
     cli::assert_failure(&line(&["-Grow", "D", "-Remove", "E"]), ONE);
@@ -1934,6 +1944,37 @@ fn a_named_linux_disk_is_listed_and_removed_by_its_name() {
     );
 }
 
+/// D219 N5: the volume is marked before its host is asked, and is called what it was until the host has
+/// answered. A host nobody can sign for is asked nothing.
+#[test]
+fn a_rename_whose_host_cannot_be_asked_leaves_a_mark_and_nothing_else() {
+    for nix in [ARM, AMD] {
+        let laptop = nix.laptop("running", &[Volume::attached(VOL_D, "D", 64)]);
+        let run = nix.disk(&laptop, &["-Rename", "d", "-Name", REPO]);
+        assert_eq!(run.code, Some(1), "{}", run.err());
+        assert_eq!(
+            lines(&run).first().map(String::as_str),
+            Some("Renaming disk D: to agentspace-git-repo on the host...")
+        );
+        assert_eq!(
+            laptop.calls(),
+            [
+                instance_call(INSTANCE),
+                nix.read_call(),
+                tags_call(
+                    "create-tags",
+                    VOL_D,
+                    &["Key=agentspace-new-name,Value=agentspace-git-repo"]
+                ),
+            ]
+        );
+    }
+    cli::assert_failure(
+        &line(&["-Rename", "D", "-Name", REPO]),
+        "agentspace: -Rename is not for a windows/amd64 host, whose disks have letters.",
+    );
+}
+
 // Plants: G-PLATFORM-TAG, G-LINUX-MAX-16384, G-GROW-TOTAL.
 #[test]
 fn a_linux_grow_past_512_is_refused_before_any_change() {
@@ -2289,6 +2330,8 @@ mod signed {
             "ec2-detach-volume",
             "ec2-delete-volume",
             "ec2-modify-volume",
+            "ec2-create-tags",
+            "ec2-delete-tags",
         ] {
             rig.ok(key, "{}\n");
         }
@@ -2556,9 +2599,14 @@ mod signed {
             .collect();
         assert_eq!(sent.len(), arguments.len(), "ssh calls");
         for (text, wanted) in sent.iter().zip(arguments) {
-            let run = if wanted.contains("--name ") {
+            let too_old = if wanted.starts_with("rename ") {
+                "cannot rename a disk yet"
+            } else {
+                "is older than disks with names"
+            };
+            let run = if wanted.starts_with("rename ") || wanted.contains("--name ") {
                 format!(
-                    "sudo -n /usr/local/sbin/agentspace-disk {wanted}; c=$?; if test $c -eq 2; then echo 'agentspace-disk on this host is older than disks with names; run agentspace-operator sync first' >&2; fi; exit $c"
+                    "sudo -n /usr/local/sbin/agentspace-disk {wanted}; c=$?; if test $c -eq 2; then echo 'agentspace-disk on this host {too_old}; run agentspace-operator sync first' >&2; fi; exit $c"
                 )
             } else {
                 format!("exec sudo -n /usr/local/sbin/agentspace-disk {wanted}")
@@ -2645,6 +2693,73 @@ mod signed {
         assert_eq!(
             rig.keys(),
             ["ec2-describe-instances", "ec2-describe-volumes", "ssh"]
+        );
+    }
+
+    #[test]
+    fn a_linux_rename_has_the_host_do_it_before_aws_calls_the_disk_so() {
+        for nix in [ARM, AMD] {
+            let Some(rig) = signed_linux(nix) else { return };
+            linux_reads(&rig, nix, &[&[Volume::attached(VOL_D, "D", 64)]]);
+            let (code, said) = linux(&rig, nix, &["-Rename", "D", "-Name", REPO]);
+            assert_eq!(code, Some(0), "{said:?}");
+            assert_eq!(
+                rig.keys(),
+                [
+                    "ec2-describe-instances",
+                    "ec2-describe-volumes",
+                    "ec2-create-tags",
+                    "ssh",
+                    "ec2-create-tags",
+                    "ec2-delete-tags",
+                ]
+            );
+            let args: Vec<Vec<String>> = rig.calls().iter().map(|c| c.args.clone()).collect();
+            assert_eq!(
+                args[4],
+                tags_call(
+                    "create-tags",
+                    VOL_D,
+                    &[
+                        &format!("Key=Name,Value={}-{REPO}", nix.host),
+                        &format!("Key=agentspace-name,Value={REPO}"),
+                    ]
+                )
+            );
+            assert_eq!(
+                args[5],
+                tags_call(
+                    "delete-tags",
+                    VOL_D,
+                    &["Key=agentspace-letter", "Key=agentspace-new-name"]
+                )
+            );
+            assert_linux_steps(&rig, nix, &[format!("rename --volume {VOL_D} --to {REPO}")]);
+        }
+    }
+
+    #[test]
+    fn a_linux_host_that_does_not_rename_keeps_the_disks_name() {
+        let Some(rig) = signed_linux(ARM) else { return };
+        linux_reads(&rig, ARM, &[&[Volume::attached(VOL_D, "D", 64)]]);
+        rig.fail("ssh", "planted host line\n", 1);
+        let (code, said) = linux(&rig, ARM, &["-Rename", "D", "-Name", REPO]);
+        assert_eq!(code, Some(1), "{said:?}");
+        assert!(said.contains(&"planted host line".to_string()), "{said:?}");
+        assert_eq!(
+            said.last().map(String::as_str),
+            Some(
+                "agentspace: The host did not rename disk D:, so it is still called that. The lines above say why; running the same command again goes on from there."
+            )
+        );
+        assert_eq!(
+            rig.keys(),
+            [
+                "ec2-describe-instances",
+                "ec2-describe-volumes",
+                "ec2-create-tags",
+                "ssh",
+            ]
         );
     }
 

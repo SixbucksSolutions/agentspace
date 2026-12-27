@@ -174,6 +174,14 @@ pub enum DiskStep<'a> {
         /// Whether a Linux host lets go with no look for work. The Windows step looks for none.
         discard_work: bool,
     },
+    /// Move the volume's disk from where the host's own record has it to `/data/<to>`, and change
+    /// nothing on it (D219 N5). It names no old name. A Windows host has no such step.
+    Rename {
+        /// The volume's ID, `vol-<hex>`.
+        volume: &'a str,
+        /// The disk's new name.
+        to: &'a str,
+    },
 }
 
 /// [`HostPlatform::disk_script`]'s failure for a platform that has no such step, in the words of
@@ -258,7 +266,7 @@ pub trait HostPlatform: Sync {
         None
     }
 
-    /// Its disk step: the script that sets one of the host's own disks up, lets go of it, or asks
+    /// Its disk step: the script that sets one of the host's own disks up, renames it, lets go of it, or asks
     /// whether one can have a place there, before
     /// [`HostPlatform::remote_command`] wraps it (operator.md, disk; D206 E2 to E5, D209 X7). Every
     /// platform has one; the default fails as not built.

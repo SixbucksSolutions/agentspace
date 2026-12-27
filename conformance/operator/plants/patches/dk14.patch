@@ -1,0 +1,13 @@
+diff --git a/crates/agentspace-sync/src/disks.rs b/crates/agentspace-sync/src/disks.rs
+index 3588638..c44e137 100644
+--- a/crates/agentspace-sync/src/disks.rs
++++ b/crates/agentspace-sync/src/disks.rs
+@@ -517,7 +517,7 @@ impl HostDisks<'_> {
+     /// is asked for by that name is then found, wherever the rename stopped (D219 N5). One that has the
+     /// mark is not marked again.
+     pub fn mark(&self, disk: &Disk, to: &str) -> Result<(), Failure> {
+-        if disk.new_name.as_deref() == Some(to) {
++        if disk.new_name.as_deref() != Some("") {
+             return Ok(());
+         }
+         let mark = format!("Key={NEW_NAME_TAG},Value={to}");

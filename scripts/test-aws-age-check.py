@@ -434,7 +434,7 @@ def source_problems(root, listed):
 BY_HAND = """
     cloudformation delete-stack, cloudformation deploy, cloudformation describe-stack-events,
     cloudformation describe-stacks, cloudformation wait stack-delete-complete, ec2 attach-volume,
-    ec2 create-tags, ec2 create-volume, ec2 delete-volume, ec2 describe-availability-zones,
+    ec2 create-tags, ec2 create-volume, ec2 delete-tags, ec2 delete-volume, ec2 describe-availability-zones,
     ec2 describe-instance-type-offerings, ec2 describe-instances, ec2 describe-volumes,
     ec2 detach-volume, ec2 modify-volume, ec2 start-instances, ec2 stop-instances,
     ec2 wait instance-stopped, sns publish, sqs delete-message, sqs get-queue-url,
@@ -467,7 +467,7 @@ PINNED = {
     "sts get-caller-identity": (SIGN_IN, 1),
 }
 for _op in (
-    "attach-volume create-tags create-volume delete-volume describe-availability-zones "
+    "attach-volume create-tags create-volume delete-tags delete-volume describe-availability-zones "
     "describe-instance-type-offerings describe-instances describe-volumes detach-volume "
     "describe-volumes-modifications modify-volume start-instances stop-instances"
 ).split():
@@ -680,6 +680,7 @@ SPECS = {
     "ec2 describe-volumes": spec("", "volume-ids:+ filters:+"),
     "ec2 describe-volumes-modifications": spec("filters:+"),
     "ec2 create-tags": spec("resources:+ tags:+"),
+    "ec2 delete-tags": spec("resources:+ tags:+"),
     "ec2 create-volume": spec(
         "availability-zone:1 volume-type:1 size:1 iops:1 throughput:1 encrypted:0 "
         "tag-specifications:+"
@@ -1428,6 +1429,18 @@ class StandIn:
             if not thing:
                 raise aws_error("InvalidID", "create-tags", "No such resource.")
             thing["tags"].update(tags)
+        return ""
+
+    def do_ec2_delete_tags(self, region, one, options):
+        for key in options["resources"]:
+            thing = self.here("instances").get(key) or self.here("volumes").get(key)
+            if not thing:
+                raise aws_error("InvalidID", "delete-tags", "No such resource.")
+            for text in options["tags"]:
+                found = re.fullmatch(r"Key=([^,]+)", text)
+                if not found:
+                    raise usage("a tag to delete is not Key=")
+                thing["tags"].pop(found.group(1), None)
         return ""
 
     def do_ec2_create_volume(self, region, one, options):

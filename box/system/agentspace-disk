@@ -1,13 +1,14 @@
 #!/usr/bin/python3 -I
-"""Sets up, lets go of, or mounts at boot the disks a project added to its Linux host (D209, D219).
+"""Sets up, renames, lets go of, or mounts at boot the disks a project added to its Linux host (D209, D219).
 
 Installed at /usr/local/sbin/agentspace-disk, mode 0755, by install.sh. agentspace-operator disk runs
-the first three forms over ssh as root, and agentspace-disks.service runs the last at every boot.
+every form but the last over ssh as root, and agentspace-disks.service runs that one at every boot.
 docs/operator.md, "disk on a Linux host", describes it. Python 3, standard library only.
 
     agentspace-disk set-up --volume <volume ID> (--letter <D to G> | --name <name>) --gib <n>
     agentspace-disk release --volume <volume ID> (--letter <D to G> | --name <name>) [--discard-work]
     agentspace-disk check --name <name>
+    agentspace-disk rename --volume <volume ID> --to <new name>
     agentspace-disk boot
 
 RFC 2119 keywords; the capitals are load-bearing.
@@ -29,6 +30,10 @@ RFC 2119 keywords; the capitals are load-bearing.
   work can be made during the first look. It MUST NOT unmount lazily or by force, or signal a program
   it did not start. A git of its own is ended whole; any other program of its own is never signalled,
   and one that passes its time limit keeps the lock until it ends.
+- A rename moves a disk from its place to a name's, and reads, writes and looks for nothing on it. It
+  takes no old name, since the record says where the disk is. One rename(2) of the record's file is its
+  commit: cut off before it, a boot mounts the disk at its old place, and cut off after it, at the new
+  one. A rename that fails before it puts the disk back.
 - git MUST NOT run as root, since a repository's own settings can start programs.
 - Every step finds its work done or does it, so a run that stopped is finished by the same command.
 - check says whether a disk can be mounted at a name's place. It MUST NOT change anything or take the
@@ -63,7 +68,7 @@ NAME = "agentspace-disk"
 LETTERS = ("D", "E", "F", "G")
 USAGE = (f"Usage: {NAME} set-up --volume <volume ID> (--letter <D to G> | --name <name>) --gib <n>, or {NAME} "
          "release --volume <volume ID> (--letter <D to G> | --name <name>) [--discard-work], or "
-         f"{NAME} check --name <name>, or {NAME} boot")
+         f"{NAME} check --name <name>, or {NAME} rename --volume <volume ID> --to <new name>, or {NAME} boot")
 
 ROOT = os.environ.get("AGENTSPACE_DISK_ROOT", "")
 SYS_BLOCK = ROOT + "/sys/block"
@@ -125,6 +130,10 @@ class Refused(Exception):
 
 class Unreadable(Exception):
     """What git could not read; the message is its first line."""
+
+
+# What a step that was not done raises.
+NOT_DONE = (Refused, OSError, ValueError, KeyError, IndexError)
 
 
 class Mount(NamedTuple):
@@ -538,10 +547,15 @@ def check_record(volume, name):
         if named != name and read_record(named) == volume:
             raise Refused(f"Volume {volume} is recorded as the disk at {shown(place_of(named))}, so it was not "
                           f"set up at {shown(place_of(name))} and nothing was changed.")
+    refuse_another(volume, name, "set up")
+
+
+def refuse_another(volume, name, not_done):
+    """Refuses the place of a volume other than this one that is a disk of this host."""
     other = read_record(name)
     if other and other != volume and find(other):
         raise Refused(f"{shown(place_of(name))} is the place of volume {other}, which is a disk of this "
-                      f"host, so {volume} was not set up and nothing was changed.")
+                      f"host, so {volume} was not {not_done} and nothing was changed.")
 
 
 def write_record(volume, name):
@@ -560,18 +574,29 @@ def write_record(volume, name):
     sync_records()
 
 
+def is_real_folder(path):
+    return os.path.isdir(path) and not os.path.islink(path)
+
+
+def remove_place(name):
+    """Takes away the place of a disk that is not mounted, unless it holds something, is no folder, or
+    something is mounted at it."""
+    place = place_of(name)
+    if not any(mount.point == place for mount in read_mounts()):
+        if is_real_folder(place) and not os.listdir(place):
+            must("chattr", "-i", place, limit_s=SHORT_S, words=f"{shown(place)} could not be opened to be removed")
+            os.rmdir(place)
+
+
 def let_go(volume, name):
     """The record and the place of a disk that is not mounted. A place that another volume's record
     names, that holds something or that something is mounted at is left as it is."""
     if read_record(name) == volume:
         os.unlink(record_of(name))
         sync_records()
-    place = place_of(name)
-    if read_record(name) is None and not any(mount.point == place for mount in read_mounts()):
-        if os.path.isdir(place) and not os.path.islink(place) and not os.listdir(place):
-            must("chattr", "-i", place, limit_s=SHORT_S, words=f"{shown(place)} could not be opened to be removed")
-            os.rmdir(place)
-    say(1, f"{shown(place)} is let go of.")
+    if read_record(name) is None:
+        remove_place(name)
+    say(1, f"{shown(place_of(name))} is let go of.")
 
 
 # Mounting.
@@ -658,18 +683,18 @@ def holders(device):
     return found
 
 
-def busy(name, said):
+def busy(name, said, not_done="let go of"):
     found = holders(os.stat(place_of(name)).st_dev)
     who = "These programs hold it: " + ", ".join(found) if found else "No program that holds it was found"
-    return Refused(f"Disk {label(name)} is in use, so it was not let go of ({said}). {who}.")
+    return Refused(f"Disk {label(name)} is in use, so it was not {not_done} ({said}). {who}.")
 
 
-def unmount(disk, name):
+def unmount(disk, name, not_done="let go of"):
     code, _, said = tool("umount", place_of(name))
     if code != 0:
-        raise busy(name, said)
+        raise busy(name, said, not_done)
     if disk.mounts() or is_held(disk):
-        raise Refused(f"Disk {label(name)} was unmounted and is still in use, so it was not let go of. A program "
+        raise Refused(f"Disk {label(name)} was unmounted and is still in use, so it was not {not_done}. A program "
                       "with its own view of this host's mounts holds it, and a restart of the host ends that.")
 
 
@@ -738,6 +763,128 @@ def release_unmounted(disk, name):
             raise Refused(f"{in_words(failed)}\n{in_words(also)} It is left mounted read-only.") from None
         raise
     unmount(disk, name)
+
+
+# Renaming (D219 N5).
+
+def rename(volume, to):
+    if not wait_for(lambda: find(volume)):
+        raise Refused(f"Volume {volume} did not show as a disk of this host within {WAIT_S:g} seconds, so it was "
+                      "not renamed.")
+    with Lock():
+        disk = find(volume)
+        if disk is None:
+            raise Refused(f"Volume {volume} went away while it was worked on.")
+        old, mounted = where_it_is(disk, to)
+        there = mounted is not None and mounted.point == place_of(to)
+        if mounted is None:
+            if judge(disk, "renamed"):
+                raise Refused(f"Volume {volume} was not renamed: it has no file system yet, so no place of its own "
+                              "to move. agentspace-operator disk -Add with the size and speed it has sets it up "
+                              "first.")
+            check_file_system(disk, "renamed")
+        options = ("-o", "ro") if mounted and mounted.read_only else ()
+        if old or not there:
+            try:
+                move(disk, old, to, options, mounted)
+            except NOT_DONE as failed:
+                raise Refused(in_words(failed) + put_back(disk, old, to, options)) from None
+        else:
+            write_record(volume, to)
+        # A run that was killed right after its commit may not have done this.
+        sync_records()
+        say_ready(to)
+
+
+def where_it_is(disk, to):
+    """The other disk whose record names the volume, or None, and the volume's mount, or None when it is
+    not mounted. Refuses a rename that MUST NOT start, and changes nothing."""
+    volume = disk.volume
+    named = [name for name in recorded()[0] if name != to and read_record(name) == volume]
+    if len(named) > 1:
+        places = " and ".join(shown(place_of(name)) for name in named)
+        raise Refused(f"Volume {volume} is recorded as the disk at {places}, so it was not renamed and nothing "
+                      "was changed.")
+    old = named[0] if named else None
+    refuse_another(volume, to, "renamed")
+    mounts = disk.mounts()
+    there = any(mount.point == place_of(to) for mount in mounts)
+    mounted = own_mount(disk, to if there or not old else old)
+    if len(mounts) > 1:
+        raise Refused(f"Volume {volume} is mounted {len(mounts)} times at {shown(mounted.point)}, so it was not "
+                      "renamed and nothing was changed.")
+    if not there:
+        if any(mount.point == place_of(to) for mount in read_mounts()):
+            raise Refused(f"Something else is mounted at {shown(place_of(to))}, so nothing was changed.")
+        check_place(to)
+    return old, mounted
+
+
+def move(disk, old, to, options, mounted):
+    """Takes the disk from where it is to its new place, each step finding its work done or doing it. Its last
+    step is the commit, so there is never a moment with two records of the disk, or with none."""
+    there = mounted is not None and mounted.point == place_of(to)
+    if mounted and not there:
+        unmount_to_move(disk, old)
+    if old:
+        remove_place(old)
+        place = place_of(old)
+        if os.path.lexists(place):
+            why = "holds files of the boot disk" if is_real_folder(place) else "is not a folder of its own"
+            say(2, f"{shown(place)} {why}, so it was left there.")
+    if not there:
+        make_place(to)
+        mount_at_place(disk, to, *options)
+    if old:
+        os.rename(record_of(old), record_of(to))
+    else:
+        write_record(disk.volume, to)
+
+
+def unmount_to_move(disk, name):
+    below = [shown(mount.point) for mount in read_mounts() if mount.point.startswith(place_of(name) + "/")]
+    try:
+        unmount(disk, name, "renamed")
+    except Refused as refused:
+        raise Refused(f"{refused} Mounted in it: {', '.join(below)}." if below else str(refused)) from None
+
+
+def put_back(disk, old, to, options):
+    """Undoes a move that failed before its commit, and gives what to add to its reason. A disk that is
+    still at its old place is left as it is. The disk's own mount decides what is said."""
+    def is_at(name):
+        with contextlib.suppress(OSError):
+            return name is not None and any(mount.point == place_of(name) for mount in disk.mounts())
+        return False
+
+    def go_back():
+        if is_at(to):
+            code, _, said = tool("umount", place_of(to))
+            if code != 0:
+                raise busy(to, said, "put back")
+        if old:
+            place = place_of(old)
+            # The disk was mounted over a folder with files, if there is one, and is again.
+            if not (is_folder(place) and os.listdir(place)):
+                make_place(old)
+            mount_at_place(disk, old, *options)
+
+    if is_at(old):
+        return ""
+    also = []
+    for step in (go_back, lambda: remove_place(to)):
+        try:
+            step()
+        except NOT_DONE as failed:
+            also.append(in_words(failed))
+    if is_at(old):
+        return "\n".join([f" It is back at {shown(place_of(old))}.", *also])
+    if old:
+        also.append(f"Disk {label(old)} is not back at {shown(place_of(old))}. The same command, or a restart of the "
+                    "host, mounts it again.")
+    elif also:
+        also.append("The same command goes on from there.")
+    return "".join("\n" + line for line in also)
 
 
 # The look for work (C6).
@@ -1005,6 +1152,7 @@ def read_arguments(arguments):
     forms = {"set-up": ({"--volume", "--gib"}, {"--letter", "--name"}),
              "release": ({"--volume"}, {"--letter", "--name"}),
              "check": (set(), {"--name"}),
+             "rename": ({"--volume", "--to"}, set()),
              "boot": (set(), set())}
     if form not in forms:
         return None
@@ -1020,7 +1168,8 @@ def read_arguments(arguments):
         else:
             return None
     named = either & values.keys()
-    checks = {"--volume": VOLUME_RE, "--gib": GIB_RE, "--letter": re.compile("[D-G]"), "--name": DISK_NAME_RE}
+    checks = {"--volume": VOLUME_RE, "--gib": GIB_RE, "--letter": re.compile("[D-G]"), "--name": DISK_NAME_RE,
+              "--to": DISK_NAME_RE}
     if (len(named) != bool(either)
             or any(not checks[option].fullmatch(values.get(option, "")) for option in needed | named)):
         return None
@@ -1053,9 +1202,11 @@ def main():
             check(name)
         elif form == "set-up":
             set_up(values["--volume"], name, int(values["--gib"]))
+        elif form == "rename":
+            rename(values["--volume"], values["--to"])
         else:
             release(values["--volume"], name, "--discard-work" in values)
-    except (Refused, OSError, ValueError, KeyError, IndexError) as failed:
+    except NOT_DONE as failed:
         say(2, in_words(failed))
         return 1
     return 0

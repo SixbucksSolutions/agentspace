@@ -235,6 +235,48 @@ fn the_linux_disk_row_runs_the_hosts_program_as_root() {
     }
 }
 
+fn rename(volume: &'static str, to: &'static str) -> DiskStep<'static> {
+    DiskStep::Rename { volume, to }
+}
+
+/// D219 N5: a rename names the volume and the new name alone.
+#[test]
+fn a_linux_disks_rename_runs_the_hosts_program_as_root() {
+    for platform in ["linux/arm64", "linux/amd64"] {
+        for name in ["agentspace-git-repo", "9876-scratch-storage", "data-2"] {
+            let script = seam(platform).disk_script(rename(VOLUME, name)).unwrap();
+            assert_eq!(
+                script,
+                format!(
+                    "if test -x /usr/local/sbin/agentspace-disk; then sudo -n /usr/local/sbin/agentspace-disk rename --volume {VOLUME} --to {name}; c=$?; if test $c -eq 2; then echo 'agentspace-disk on this host cannot rename a disk yet; run agentspace-operator sync first' >&2; fi; exit $c; fi; echo 'agentspace-disk is not on this host; run agentspace-operator sync first' >&2; exit 1"
+                )
+            );
+            assert_eq!(seam(platform).remote_command(&script).unwrap(), script);
+        }
+        for step in [
+            rename("vol-0a; x", "agentspace-git-repo"),
+            rename("i-0a", "agentspace-git-repo"),
+            rename("", "agentspace-git-repo"),
+            rename(VOLUME, "D"),
+            rename(VOLUME, "d"),
+            rename(VOLUME, ""),
+            rename(VOLUME, "Git-Repo"),
+            rename(VOLUME, "a-b; x"),
+            rename(VOLUME, "../a-b"),
+        ] {
+            let failure = seam(platform).disk_script(step).unwrap_err();
+            assert_eq!(failure.message, agentspace_platforms::BAD_DISK, "{step:?}");
+        }
+    }
+    for name in ["agentspace-git-repo", "D"] {
+        assert!(
+            seam("windows/amd64")
+                .disk_script(rename(VOLUME, name))
+                .is_err()
+        );
+    }
+}
+
 #[test]
 fn a_linux_disk_step_with_a_volume_a_letter_or_a_name_outside_its_form_is_refused() {
     for platform in ["linux/arm64", "linux/amd64"] {
@@ -357,5 +399,28 @@ mod disk_step_run {
                 assert!(started.is_empty());
             }
         }
+    }
+
+    /// A host's program that has names and no rename exits 2 too, and what is said is not that it is
+    /// older than names.
+    #[test]
+    fn a_rename_says_that_a_host_cannot_do_one_yet() {
+        const NOT_YET: &str = "agentspace-disk on this host cannot rename a disk yet; run agentspace-operator sync first\n";
+        let step = rename(VOLUME, "agentspace-git-repo");
+        for (exit, more) in [(0, ""), (1, ""), (2, NOT_YET)] {
+            let (code, said, started) = run(step, Some(exit));
+            assert_eq!(code, Some(exit));
+            assert_eq!(said, format!("said\n{more}"));
+            assert_eq!(
+                started,
+                [
+                    "sudo -n".to_string(),
+                    format!("disk rename --volume {VOLUME} --to agentspace-git-repo")
+                ]
+            );
+        }
+        let (code, said, started) = run(step, None);
+        assert_eq!((code, said.as_str()), (Some(1), NOT_THERE));
+        assert!(started.is_empty());
     }
 }

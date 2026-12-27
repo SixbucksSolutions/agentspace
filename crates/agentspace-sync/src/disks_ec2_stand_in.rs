@@ -22,7 +22,7 @@ pub(crate) const SECOND: &str = "vol-0b51c2d3e4f5a6071";
 /// The GiB, the IOPS and the MiB/s.
 pub(crate) type Figures = (i64, i64, i64);
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub(crate) struct Vol {
     pub(crate) id: String,
     /// Its letter or its name, which says the tag it has.
@@ -37,7 +37,7 @@ pub(crate) struct Vol {
     /// The device name it is attached as.
     pub(crate) device: String,
     /// Tags it has beside its own, read before it.
-    pub(crate) more_tags: Vec<(&'static str, &'static str)>,
+    pub(crate) more_tags: Vec<(String, String)>,
 }
 
 /// A volume that is attached to nothing, at the speed a disk is made with.
@@ -65,6 +65,24 @@ impl Vol {
         self.device = device.to_string();
         self
     }
+    /// One more tag, in the place of one of its key.
+    pub(crate) fn tagged(mut self, key: &str, value: &str) -> Vol {
+        self.more_tags.retain(|(k, _)| k != key);
+        self.more_tags.push((key.to_string(), value.to_string()));
+        self
+    }
+    /// What a tag's change leaves: a name in place of a letter leaves the letter's tag.
+    fn retagged(mut self, key: &str, value: &str) -> Vol {
+        if key != "agentspace-name" {
+            return self.tagged(key, value);
+        }
+        if self.name.len() == 1 {
+            let letter = std::mem::take(&mut self.name);
+            self = self.tagged("agentspace-letter", &letter);
+        }
+        self.name = value.to_string();
+        self
+    }
     pub(crate) fn state(mut self, state: &str) -> Vol {
         self.state = state.to_string();
         self
@@ -88,9 +106,10 @@ impl Vol {
             "agentspace-name"
         };
         let mut tags = vec![json!({"Key": "agentspace-project", "Value": PROJECT})];
-        let more = self.more_tags.iter().copied();
+        let more = self.more_tags.iter();
         tags.extend(
-            more.chain([(own, self.name.as_str())])
+            more.map(|(key, value)| (key.as_str(), value.as_str()))
+                .chain([(own, self.name.as_str())])
                 .map(|(key, value)| json!({"Key": key, "Value": value})),
         );
         let (gib, iops, mbps) = self.shown.unwrap_or(self.figures);
@@ -283,9 +302,22 @@ impl Ec2 {
             );
             return Ok(json!({}));
         }
-        let id = of("--volume-id").unwrap();
+        let id = of("--volume-id").or_else(|| of("--resources")).unwrap();
         let v = volumes.iter_mut().find(|v| v.id == id).expect("a volume");
+        // Everything after `--tags` is a tag, `Key=<key>` with `,Value=<value>` after it or not.
+        let tags = call.args.iter().skip_while(|a| **a != "--tags").skip(1);
+        let mut tags = tags.map(|tag| {
+            let tag = tag.strip_prefix("Key=").unwrap();
+            tag.split_once(",Value=").unwrap_or((tag, ""))
+        });
         match call.operation {
+            "create-tags" => {
+                *v = tags.fold(v.clone(), |v, (key, value)| v.retagged(key, value));
+            }
+            "delete-tags" => {
+                let gone: Vec<&str> = tags.by_ref().map(|(key, _)| key).collect();
+                v.more_tags.retain(|(key, _)| !gone.contains(&key.as_str()));
+            }
             "attach-volume" => {
                 assert_eq!(v.state, "available", "attached only when available");
                 let device = of("--device").unwrap();

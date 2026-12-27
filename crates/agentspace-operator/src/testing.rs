@@ -186,6 +186,8 @@ impl Clock for FakeClock {
 pub(crate) struct FakeRemote {
     pub(crate) calls: RefCell<Vec<(Vec<String>, Option<String>)>>,
     pub(crate) exit: i32,
+    /// The exits of the first ssh commands, in turn, before `exit` is every other's.
+    pub(crate) first: RefCell<VecDeque<i32>>,
 }
 
 impl FakeRemote {
@@ -193,6 +195,7 @@ impl FakeRemote {
         FakeRemote {
             calls: RefCell::default(),
             exit,
+            first: RefCell::default(),
         }
     }
 }
@@ -203,7 +206,7 @@ impl Remote for FakeRemote {
             options.iter().map(|s| s.to_string()).collect(),
             remote_command.map(str::to_string),
         ));
-        Ok(self.exit)
+        Ok(self.first.borrow_mut().pop_front().unwrap_or(self.exit))
     }
     fn scp(&self, args: &[&str]) -> Result<i32, Failure> {
         if let [.., from, to] = args
@@ -329,6 +332,7 @@ impl HostPlatform for StandinSeam {
     fn disk_script(&self, step: DiskStep<'_>) -> Result<String, Failure> {
         Ok(match step {
             DiskStep::Check { name } => format!("check {name}"),
+            DiskStep::Rename { volume, to } => format!("rename {volume} {to}"),
             DiskStep::SetUp { volume, name, gib } => format!("set-up {volume} {name} {gib}"),
             // The Windows step takes the volume alone.
             DiskStep::Release { volume, .. } if self.platform.starts_with("windows/") => {
