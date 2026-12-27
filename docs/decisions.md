@@ -11501,6 +11501,7 @@ RFC 2119 keywords; the capitals are load-bearing. **Terry, 2026-12-27, adding to
 - **N5, `disk -Rename <letter or name> -Name <new name>`** gives a Linux disk its name: the tag, the place and the boot's record. It is refused while anything uses the disk, as a removal is, and it never forces one. A run that is cut off is finished by a repeat, and the host mounts the disk at one place or the other, never at neither.
 - **N6, no link is left at the old place.** A program that still names it fails at once, where a link would hide it for ever. The guide says what else to change: a project's checkouts, its saved connection's folder, and its scripts.
 - **N7, agentspace's own disk becomes `agentspace-git-repo`,** and every project's Linux disk MUST be given a useful name, of its project's choosing, each at a quiet time after T02's install and on Terry's word. The host is agentspace's keeper's to change, and the desktop's saved folder is his.
+- **N8, no older build after the first named disk** (found by #0607's dev lead). Once a Linux host has a disk with a name, a build from before v1.16 fails `disk` and `retire` for that host, and an older `agentspace-disk` does not mount it at boot. Nothing is lost by either, but **no older build MAY be installed, and no older script synced, while a host has one**.
 - **What this turn cannot do:** the build disk of T01 is made by the installed program, so it is `/data/e` until it is removed at the turn's end.
 
 ## D220: one launch key starts an epic, and nothing in it waits on Terry
