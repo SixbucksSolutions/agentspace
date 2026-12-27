@@ -11261,6 +11261,7 @@ RFC 2119 keywords; the capitals are load-bearing. Terry, 2026-12-26, on how long
   AWS gave no data for its two checks of a volume's limit, and a minute's average can hide a short burst. **A GPU host, measured once that evening with the installed programs, is not held up by it either:** ready in 16 minutes 33 seconds, its busiest minutes
   80 of 125 MiB/s and 880 of 3,000 IOPS. It moved 23 GiB in 321,000 operations, a little over 3 minutes' work at the volume's own rate, so a faster volume would save 3 minutes at the very most.
 - **R8, each host is a throwaway:** made on his word, listed by the card or work it is for, and retired when the turn's checks end.
+- **R9, a release that changes a program of the laptop's has its Windows test hosts from the start of its first turn** (architect, 2026-12-27), asked for with the rest before the launch key (D220 E2). v1.16 did not: by 12:35pm three pull requests waited on one laptop while the Linux host was 97% idle. **Terry's word for v1.16:** "yes add as many windows hosts at whatever specs you need. Please avoid g6(e) instances unless that is what is being worked", in answer to a question that named Microsoft's license for R6's tools. Eight were asked, `xl` with no GPU.
 
 ## D212: agentspace's own Linux host is replaced by one with a small boot disk and a data disk
 
