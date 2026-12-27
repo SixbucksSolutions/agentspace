@@ -11363,7 +11363,7 @@ RFC 2119 keywords; the capitals are load-bearing. **Terry, 2026-12-27: "Yes. Lay
 
 ## D216: v1.16's layout: five stories at once, in one turn
 
-RFC 2119 keywords; the capitals are load-bearing. Laid out by D214 on Terry's "Yes. Lay it out" (2026-12-27). **T01 starts only on his word.** He approved the role's rights, D215 S3, the same day.
+RFC 2119 keywords; the capitals are load-bearing. Laid out by D214 on Terry's "Yes. Lay it out" (2026-12-27). He approved the role's rights, D215 S3, and the start of T01 the same day.
 
 | Story | Card | Rulings | Owns | Estimate | Dev lead |
 |---|---|---|---|---|---|
@@ -11396,8 +11396,8 @@ RFC 2119 keywords; the capitals are load-bearing. Laid out by D214 on Terry's "Y
 
 Each story also has its own dev lead, Opus/high. The times saved are the architect's estimates.
 
-- **L1, the turn:** cap 4 hours, five dev leads, `Agentspace Inception v1.16 T01 dev lead <n> (EC2)`, and one Windows runner. The plan, [plans/v1.16.json](plans/v1.16.json), counts 11 agents at once, which `m` holds; as run it is 15 with the five leads. **The host is `xl` already and stays so**, with no resize.
-- **L2, before the start,** each on Terry's word: a disk `E` of 128 GiB at the host for the builds, removed at the turn's end. One build of the workspace is about 9 GB, five stories need up to about ten, and `D` has 30 GB free. The architect puts back PowerShell 7 on the host, which the replaced one does not have.
+- **L1, the turn:** cap 4 hours, five dev leads, `Agentspace Inception v1.16 T01 dev lead <n> (EC2)`, and one Windows runner. The plan, [plans/v1.16.json](plans/v1.16.json), counts 11 agents at once, which `m` holds; as run it is 15 with the five leads. **The host is a `2xl`** (Terry, 2026-12-27: "make sure host is right sized for agentspace lease. Find what feels righ then go up one tshirt size"). `xl` is what fits: v1.13-T01's six dev leads reached 15.9 of its 16 cores. The resize restarts the host, so it is made before any dev lead works. Each lead's session is made first and holds, since the app starts a session only on a turn of Terry's, and the architect's "GO" starts it once the host is back.
+- **L2, before the start,** on Terry's word ("Yes", 2026-12-27): a disk `E` of 128 GiB at the host for the builds, removed at the turn's end. One build of the workspace is about 9 GB, five stories need up to about ten, and `D` has 30 GB free. The architect put PowerShell 7.7.1 and shellcheck on the host by hand, which the replaced one did not have. The laptop's PowerShell stays 7.6.11.
 - **L3, the Windows checks** are each story's touched tests and named files, on the laptop, run by the one runner as each pull request is ready: S01, the Run Command role's cases and new ones for stacks; S02, the lease CLI's show cases and the operator's provision cases; S03, its own test; S04, the operator's command-line and help cases; S05, the keeper lane.
 - **L4, the merge order** is the order they are ready in. Two stories touch docs/operator.md, in sections of their own.
 - **L5, S04's live check, inside the turn,** once Terry has approved S3: the keeper runs `aws-roles` with him at the console, then makes, changes and deletes a throwaway host's stack and a network stack through the profile. This shows that the rights are enough, at any age.
