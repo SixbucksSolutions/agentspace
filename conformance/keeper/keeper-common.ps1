@@ -551,7 +551,15 @@ function New-CaseHome([hashtable]$Environment = @{}) {
   }
   Set-CaseEnvironment $child
   Write-CaseRegistry $h
+  Write-CaseSignInRead $h
   $h
+}
+
+# A read of the AWS sign-in's end made now, so that no keeper of a case starts an aws for a day (keeper.md, The sign-in's end; Checking the
+# keeper). Every case's home has one; test-unmet-keeper-sign-in.ps1 removes it.
+function Write-CaseSignInRead($CaseHome) {
+  $text = '{"version":0,"read_at":"' + [DateTime]::UtcNow.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", $ci) + '"}' + "`n"
+  [IO.File]::WriteAllText((Assert-ConformancePath -ConformanceHome $runHome -Path (Join-Path $CaseHome.StateDir 'sign-in-read.json')), $text, [Text.UTF8Encoding]::new($false))
 }
 
 # The lease fixtures: fixed times, so no case depends on the clock.

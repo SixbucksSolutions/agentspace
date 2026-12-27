@@ -172,8 +172,15 @@ impl World {
             records: self,
             guard: self,
             idle: self,
+            sign_in: self,
         }
     }
+}
+
+/// The read of the sign-in's end: it starts nothing.
+impl crate::SignInChecks for World {
+    fn start(&self, _: &crate::IdleSetup) {}
+    fn end(&self) {}
 }
 
 /// The idle check: it records each start and runs nothing.

@@ -32,6 +32,9 @@ agentspace-detach = { path = "../agentspace-detach" }
 agentspace-run = { path = "../agentspace-run" }
 # The operator's sign-in message, which the proof check looks for in a failed `status -All` (D191 I5).
 agentspace-operator-api = { path = "../agentspace-operator-api" }
+# The laptop's offset at an instant and a time of day, for the line that says when the sign-in ends
+# (D215 E2).
+agentspace-zone = { path = "../agentspace-zone" }
 # The one line that runs a script on a Windows host, for the proof check's read of one (D206 W3).
 agentspace-windows = { path = "../agentspace-windows" }
 # The idle check's milestone files, read as JSON (D130; #0297's pin P4). The version the tests

@@ -230,6 +230,7 @@ fn a_keeper_with_dead_pipes_runs_its_passes() {
         .share_mode(0)
         .open(bin.state.join("board-holder.lock"))
         .expect("The test takes the pass lock");
+    bin.seed_sign_in_read();
     let mut cmd = Command::new(BIN);
     cmd.args(["-Watch", "-MaxPasses", "2", "-IntervalSeconds", "1"])
         .arg("-SshExe")

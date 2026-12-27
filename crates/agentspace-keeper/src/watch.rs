@@ -27,6 +27,11 @@
 //! **A keeper that ends by `-MaxPasses` ends its check first** (D172 K8), the keeper lock still held:
 //! a read under way is ended at once, and a `lease release` under way is waited for.
 //!
+//! **A keeper reads when the AWS sign-in ends** (D215 E1 to E3): just before each pass, after the
+//! check's start, it asks `sign_in` to start a read, which starts one only when one is due, once a
+//! day, on a thread of its own. It changes no host's state, hold-off or exit code. A keeper that
+//! ends by `-MaxPasses` ends that read before it ends its check.
+//!
 //! **No error ends the loop** (keeper.md, Watching): the look, the guard's start, the pass and the
 //! wait each run on their own, and a panic that escapes one is caught, logged as a keeper's
 //! `failed` line with the matching reason of keeper.md's Reasons, and the loop goes on as for any
@@ -401,6 +406,11 @@ pub(crate) fn watch(keeping: &Keeping, deps: &Deps, stdout: &mut dyn Write) -> i
         // (#0297's pin P8). The check runs on beside the pass (D171 G5).
         idle_before_pass(keeping, deps, &mut state);
 
+        // 2b. The read of the sign-in's end, just before the pass, after the idle check's start. It
+        // starts one only when one is due, and it runs on beside the pass (D215 E1). A panic in the
+        // start ends nothing: the real one logs its own.
+        let _ = guarded(|| deps.sign_in.start(&keeping.idle));
+
         // 3. The pass, with the pass time taken now. It counts whether or not it ran to the end.
         // The monotonic time is read in the same guard: a holder this pass started or adopted is
         // tracked from the end of the pass.
@@ -491,9 +501,11 @@ pub(crate) fn watch(keeping: &Keeping, deps: &Deps, stdout: &mut dyn Write) -> i
             }
         }
 
-        // 5. `-MaxPasses` passes have run. The check ends first: a read under way at once, a lease
-        // release under way at its own end or bound (D172 K8).
+        // 5. `-MaxPasses` passes have run. The read of the sign-in's end is ended first, then the
+        // check: a read under way at once, a lease release under way at its own end or bound (D172
+        // K8).
         if options.max_passes.is_some_and(|max| passes >= max) {
+            let _ = guarded(|| deps.sign_in.end());
             let _ = guarded(|| deps.idle.end());
             return 0;
         }

@@ -274,6 +274,12 @@ impl IdleChecks for World {
     }
 }
 
+/// The read of the sign-in's end: it starts nothing (`sign_in_tests` has its own).
+impl crate::SignInChecks for World {
+    fn start(&self, _: &IdleSetup) {}
+    fn end(&self) {}
+}
+
 impl IdleRunner for World {
     fn run(&self, call: &IdleCall) -> Answer {
         let call = Call::of(call);
@@ -396,6 +402,7 @@ impl World {
             records: self,
             guard: self,
             idle: self,
+            sign_in: self,
         }
     }
     /// `status -All` reports these hosts.

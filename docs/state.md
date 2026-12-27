@@ -267,7 +267,7 @@ starts; unset or empty means the default. What each means to the lease CLI is
 | Variable | Moves | Does not move |
 |---|---|---|
 | `USERPROFILE` | Everything on this page under `%USERPROFILE%`: `.agentspace` and all in it, and `.ssh`; and `.aws`, which the AWS CLI reads, and from #0297 until #0432 `.claude\projects`, which the keeper's idle backstop read ([Files agentspace reads and never writes](#files-agentspace-reads-and-never-writes)) | The checkout; `%LOCALAPPDATA%`; and where a program finds agentspace's other programs, which is its own folder ([operator.md](operator.md#how-each-program-finds-the-others)) |
-| `AGENTSPACE_STATE_DIR` | The lease state file and its lock, the release log ([The release log](#the-release-log); architect, 2026-11-21, for v0.08-T01), and every keeper file but the task's launcher program, the task launcher's error log included, as the task's logon environment sets it ([The keeper's logs](#the-keepers-logs)), and another host's holder record and holder log among them ([Another host's holder](#another-hosts-holder)); from #0297 `idle.log` and the `milestones\` folder with every copy in it ([The milestones copies](#the-milestones-copies)) | The lease folders, the CA, every host's push stamp, the host registry and its lock, the guard's log and lock (D63), `start.log` ([The start log](#the-start-log)), the project list, every host's folder, agentspace's `known_hosts`, the retired instance-ID cache, the stack parameters file, the operator's folder, the install folder with the task's launcher in it, the prototype's `BoardHolderLauncher.exe`, and the project tooling, which stay under `%USERPROFILE%\.agentspace` |
+| `AGENTSPACE_STATE_DIR` | The lease state file and its lock, the release log ([The release log](#the-release-log); architect, 2026-11-21, for v0.08-T01), and every keeper file but the task's launcher program, the task launcher's error log included, as the task's logon environment sets it ([The keeper's logs](#the-keepers-logs)), and another host's holder record and holder log among them ([Another host's holder](#another-hosts-holder)); from #0297 `idle.log` and the `milestones\` folder with every copy in it ([The milestones copies](#the-milestones-copies)); from #0605 `sign-in-read.json` ([The record of the sign-in's read](#the-record-of-the-sign-ins-read)) | The lease folders, the CA, every host's push stamp, the host registry and its lock, the guard's log and lock (D63), `start.log` ([The start log](#the-start-log)), the project list, every host's folder, agentspace's `known_hosts`, the retired instance-ID cache, the stack parameters file, the operator's folder, the install folder with the task's launcher in it, the prototype's `BoardHolderLauncher.exe`, and the project tooling, which stay under `%USERPROFILE%\.agentspace` |
 | `AGENTSPACE_SSH_DIR` | `config`, its backups, `agentspace.d` and the alias files, for `create` and `release`, and `config`, its backups and `agentspace.d` for the operator; a host's operator alias and its temporary file, for the operator's commands that write it ([A host's operator alias](#a-hosts-operator-alias)); and from v1.0-T00 a project's stable alias and its temporary file, for `create`, `renew`, `release` and a provisioning run's `place_pending` ([A project's stable alias](#a-projects-stable-alias); D118) | The user's `known_hosts`, agentspace's `known_hosts`, and the user's own key; ssh itself reads neither variable |
 | `LOCALAPPDATA` | The localswim receipt, which the operator reads ([Files agentspace reads and never writes](#files-agentspace-reads-and-never-writes)) | Anything agentspace writes |
 
@@ -564,7 +564,8 @@ section, which this table only summarizes. "Never" under Removed means agentspac
 | `<state folder>\board-holder-launch.<hex>.json`, `.claim`, `.result.json` | [A holder's launch files](#a-holders-launch-files) | The keeper and its launcher | The same | The keeper, in the same pass; a late launcher's result file never |
 | `<state folder>\board-holder-launch.<hex>.json.<hex>.tmp`, `board-holder-launch.<hex>.result.json.<hex>.tmp` | The launch request's and result's temporary files | The keeper and its launcher | None | At once |
 | `<state folder>\board-holder-launcher-errors.log` | [The task launcher's error log](#the-keepers-logs) | The task's launcher | People | Never |
-| `<state folder>\idle.log` | [The idle backstop's log](#the-keepers-logs), from #0297 (D130) | A keeper's idle backstop check, which appends to it, and nobody else | People, and the keeper session's follower ([docs/handoff-v1.0-keeper.md](handoff-v1.0-keeper.md)) | Never |
+| `<state folder>\sign-in-read.json` | [The record of the sign-in's read](#the-record-of-the-sign-ins-read), from #0605 (D215 E1) | A keeper's read of the sign-in's end, which replaces it | A keeper | Never by agentspace |
+| `<state folder>\idle.log` | [The idle backstop's log](#the-keepers-logs), from #0297 (D130) | A keeper's idle backstop check, and from #0605 its read of the sign-in's end, which append to it, and nobody else | People, and the keeper session's follower ([docs/handoff-v1.0-keeper.md](handoff-v1.0-keeper.md)) | Never |
 | `<state folder>\milestones\` | [The milestones copies](#the-milestones-copies)' folder, from #0297 (D130) | The first writer of a copy, which creates it | A keeper's idle backstop check listed it until #0432; nothing of agentspace's from it (D156 T10) | Never |
 | `<state folder>\milestones\<project>.json` | [A milestones copy](#the-milestones-copies): a verbatim copy of one project's `milestones.json` | agentspace's `scripts\report-milestones.ps1` for `agentspace.json`, at every pass; another project's keeper for its own | A keeper's idle backstop check, read-only, until #0432; nothing of agentspace's from it (D156 T10) | Never by agentspace |
 | `<state folder>\milestones\<project>.json.<hex>.tmp` | A copy's temporary file | Its writer | None | At once |
@@ -4243,7 +4244,8 @@ file as a file: its path, format, bytes, access rules, share modes, writer, read
 **Every keeper file but the task's launcher is in `<state folder>`**, the same folder as the lease
 state file, so `AGENTSPACE_STATE_DIR` moves them with it. From #0297 that includes `idle.log`
 ([The keeper's logs](#the-keepers-logs)) and the `milestones\` folder the keeper reads
-([The milestones copies](#the-milestones-copies)). The keeper creates the folder if it is
+([The milestones copies](#the-milestones-copies)), and from #0605 `sign-in-read.json`
+([The record of the sign-in's read](#the-record-of-the-sign-ins-read)). The keeper creates the folder if it is
 missing. **Access rules, for every keeper file:** inherited; the keeper sets none.
 
 **Every JSON file the keeper or its launcher writes:**
@@ -4441,6 +4443,25 @@ files that nothing removes later ([Q4](#open-questions)):
   it names, if it started one, runs with no record
   ([keeper.md#starting-a-holder](keeper.md#starting-a-holder)).
 
+### The record of the sign-in's read
+
+**`<state folder>\sign-in-read.json` holds the time of the keeper's last read of when the AWS
+sign-in ends** (#0605; D215 E1), so that a keeper started again within the day does not read again
+([keeper.md, The sign-in's end](keeper.md#the-sign-ins-end)). It is one object and one LF:
+
+```
+{"version":0,"read_at":"2026-12-27T15:00:00Z"}
+```
+
+- **`version`** is the number 0, and **`read_at`** the UTC second at the end of the read, in the form
+  `YYYY-MM-DDTHH:MM:SSZ`. **It MUST NOT hold anything else**: no end of a sign-in, account, region,
+  profile or ID.
+- **It is written at the end of every read, a failed one included**, replaced atomically as every
+  JSON file of the keeper is. A read that the keeper's end cuts short writes none.
+- **A file that is missing, cannot be read, is not an object of those two members alone, or holds a
+  `read_at` that is not of that form, is no known read**, and so is one whose time lies after now.
+  The keeper then reads again. A file that cannot be written changes nothing else.
+
 ### The keeper's logs
 
 **Each is a text log, appended to and never rewritten in place; the form of every line, and the
@@ -4454,7 +4475,7 @@ once a holder it started there is gone ([keeper.md, The holder's log](keeper.md#
 | `board-holder-ssh.log` | The holder, through the handle the launcher gives it (stdout and stderr together) | The holder's raw output, in the console's code page | Renamed to `.log.1` by the keeper's rotation ([keeper.md#log-lines](keeper.md#log-lines)) |
 | `board-holder-ssh.log.1` | The rotation | As above | Replaced by the next rotation |
 | `board-holder-launcher-errors.log` | The task's launcher, only when it refuses its arguments or cannot start the keeper | UTF-8 without a BOM, one line per entry, each ending in CR LF | Never removed |
-| `idle.log`, from #0297 | A keeper's idle backstop check alone, never a pass or a one-pass run ([keeper.md, Its log](keeper.md#its-log); D130, pin P3) | UTF-8 without a BOM, one line per entry, each ending in LF, as [the guard's log](#the-guards-log) | Never rotated or removed by agentspace |
+| `idle.log`, from #0297 | A keeper's idle backstop check, and from #0605 its read of the sign-in's end, never a pass or a one-pass run ([keeper.md, Its log](keeper.md#its-log), [The sign-in's end](keeper.md#the-sign-ins-end); D130, pin P3) | UTF-8 without a BOM, one line per entry, each ending in LF, as [the guard's log](#the-guards-log) | Never rotated or removed by agentspace |
 
 **`idle.log` is the guard's log's twin in bytes and sharing** (D130, pin P3), and differs from it
 only in where it is and who writes it:
@@ -4474,7 +4495,9 @@ only in where it is and who writes it:
   to Terry ([docs/handoff-v1.0-keeper.md](handoff-v1.0-keeper.md)). No program of agentspace reads
   it back, the keeper included, and no conformance case before #0297 reads it.
 - **It MUST NOT hold a lease ID, an alias, a path or a secret**: UTC times, counts, host names and
-  the reasons keeper.md pins only ([keeper.md, Its log](keeper.md#its-log)).
+  the reasons keeper.md pins only ([keeper.md, Its log](keeper.md#its-log)), and, in the sign-in
+  read's lines, the date and time of the sign-in's end in the laptop's zone
+  ([keeper.md, The sign-in's end](keeper.md#the-sign-ins-end)).
 
 **Share modes:**
 - **`board-holder.log` is opened for append, sharing read and write**, so two writers and any

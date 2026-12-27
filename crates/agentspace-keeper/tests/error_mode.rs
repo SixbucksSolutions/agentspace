@@ -212,6 +212,17 @@ fn end_started_guard(stdout: &str) {
 fn a_guard_that_is_not_a_program_fails_its_attempt_at_once() {
     let home = Home::new("keeper");
     let guard = not_a_program(&home, "bin/guard.exe");
+    // A read of the sign-in's end made now, so that this keeper starts no `aws` (keeper.md,
+    // Checking the keeper).
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs();
+    let now = agentspace_state::format_time(i64::try_from(now).unwrap());
+    home.file(
+        "state/sign-in-read.json",
+        format!("{{\"version\":0,\"read_at\":\"{now}\"}}\n").as_bytes(),
+    );
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_agentspace-keeper"));
     cmd.args(["-Watch", "-MaxPasses", "1", "-IntervalSeconds", "1"])
         .current_dir(home.folder("work"))

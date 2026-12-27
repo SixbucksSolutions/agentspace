@@ -546,6 +546,13 @@ impl agentspace_keeper::IdleChecks for InertChecks<'_> {
     fn end(&self) {}
 }
 
+/// The read of the sign-in's end (`Deps::sign_in`, D215 E1) in every world of these tests: it
+/// starts nothing, so no in-process test starts an `aws`.
+impl agentspace_keeper::SignInChecks for InertChecks<'_> {
+    fn start(&self, _: &agentspace_keeper::IdleSetup) {}
+    fn end(&self) {}
+}
+
 /// What a run in process gave back.
 pub struct Ran {
     pub exit: i32,
@@ -591,6 +598,7 @@ pub fn keeper_run(
         records,
         guard,
         idle: &idle,
+        sign_in: &idle,
     };
     let mut stdout: Vec<u8> = Vec::new();
     let mut stderr: Vec<u8> = Vec::new();
@@ -937,6 +945,24 @@ pub fn assert_stdout_is_log_since(h: &Harness, before: &[u8], ran: &Ran) {
 // The binary
 // ---------------------------------------------------------------------------------------------
 
+/// The record of the last read of the sign-in's end, in the state folder.
+pub const SIGN_IN_READ: &str = "sign-in-read.json";
+
+/// Writes `sign-in-read.json` into `state`, made if missing, with the time now.
+pub fn write_sign_in_read(state: &Path) {
+    std::fs::create_dir_all(state).unwrap();
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs();
+    let now = agentspace_state::format_time(i64::try_from(now).unwrap());
+    std::fs::write(
+        state.join(SIGN_IN_READ),
+        format!("{{\"version\":0,\"read_at\":\"{now}\"}}\n"),
+    )
+    .unwrap();
+}
+
 /// The built binary, `agentspace-keeper` (`agentspace-keeper.exe` on Windows).
 pub const BIN: &str = env!("CARGO_BIN_EXE_agentspace-keeper");
 
@@ -1062,9 +1088,29 @@ impl Bin {
         cmd.env("SystemRoot", system_root());
     }
 
+    /// Writes the record of a read of the sign-in's end made now into the state folder this home
+    /// names, so that a keeper here reads nothing and starts no `aws` for a day (keeper.md, The
+    /// sign-in's end; Checking the keeper). With `AGENTSPACE_STATE_DIR` unset or empty it writes
+    /// nothing. Every keeper (`-Watch`) of a test MUST have it: [`Bin::command`] writes it for a
+    /// `-Watch` run, and a test that builds its own command calls this.
+    pub fn seed_sign_in_read(&self) {
+        let state = self
+            .vars
+            .iter()
+            .find(|(n, _)| n == "AGENTSPACE_STATE_DIR")
+            .and_then(|(_, v)| v.clone())
+            .filter(|v| !v.is_empty());
+        if let Some(state) = state {
+            write_sign_in_read(&self.home.join(state));
+        }
+    }
+
     /// A run of the binary in this throwaway home, not yet started: its variables, its working
     /// folder and its piped standard streams.
     pub fn command(&self, args: &[&str]) -> Command {
+        if args.contains(&"-Watch") {
+            self.seed_sign_in_read();
+        }
         let mut cmd = Command::new(BIN);
         cmd.args(args)
             .current_dir(&self.home)
@@ -1104,10 +1150,13 @@ impl Bin {
         }
     }
 
-    /// Whether the run left `board-holder.log` or any other file in the state folder.
+    /// Whether the run left `board-holder.log` or any other file in the state folder. The record
+    /// that [`Bin::seed_sign_in_read`] wrote is not the run's.
     pub fn state_is_empty(&self) -> bool {
         match std::fs::read_dir(&self.state) {
-            Ok(mut d) => d.next().is_none(),
+            Ok(d) => d
+                .filter_map(Result::ok)
+                .all(|e| e.file_name() == SIGN_IN_READ),
             Err(_) => true,
         }
     }

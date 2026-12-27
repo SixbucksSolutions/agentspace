@@ -13,6 +13,7 @@
 //! | `Records` | `FileRecords`, the holder record's file |
 //! | `Clock` | the system's |
 //! | `IdleChecks` | `ThreadIdleChecks`, which runs each proof-of-life check on a thread of its own (D171 G5), over `ProcessIdleRunner`, which runs each child in a job object of its own and kills the job at the child's bound (D130; D138, J1), and over the system's clocks |
+//! | `SignInChecks` | `ThreadSignInChecks`, which reads when the AWS sign-in ends at most once a day, on a thread of its own, over `ProcessIdleRunner` and the system's clocks (D215 E1 to E3) |
 //! | `GuardStarter` | `DetachGuard` over `agentspace-detach`'s `WmiDetach` (Windows; `NoDetach` elsewhere), with the names of the keeper's own environment variables |
 //!
 //! **The program runs unthrottled, in either role** (D161 P1, D171 G6). `main` turns Windows'
@@ -36,7 +37,8 @@
 #![forbid(unsafe_code)]
 
 use agentspace_keeper::{
-    Deps, DetachGuard, Env, FileRecords, PROGRAM, ProcessIdleRunner, ThreadIdleChecks, run,
+    Deps, DetachGuard, Env, FileRecords, PROGRAM, ProcessIdleRunner, ThreadIdleChecks,
+    ThreadSignInChecks, run,
 };
 use agentspace_keeper_api::Clock;
 use agentspace_keeper_files::HolderMatcher;
@@ -211,6 +213,8 @@ fn keeper(args: &[String]) -> i32 {
     let detach = Arc::new(agentspace_detach::NoDetach);
     let guard = DetachGuard::new(detach, names);
     let idle = ThreadIdleChecks::new(Arc::new(ProcessIdleRunner::new()), Arc::new(SystemClock));
+    let sign_in =
+        ThreadSignInChecks::new(Arc::new(ProcessIdleRunner::new()), Arc::new(SystemClock));
     let deps = Deps {
         processes: &processes,
         matcher: &matcher,
@@ -220,6 +224,7 @@ fn keeper(args: &[String]) -> i32 {
         records: &records,
         guard: &guard,
         idle: &idle,
+        sign_in: &sign_in,
     };
     guarded_run(
         args,
@@ -373,6 +378,12 @@ mod tests {
         fn end(&self) {}
     }
 
+    /// The read of the sign-in's end for these tests: it starts nothing.
+    impl agentspace_keeper::SignInChecks for Fake {
+        fn start(&self, _: &agentspace_keeper::IdleSetup) {}
+        fn end(&self) {}
+    }
+
     /// Runs `guarded_run` over the fake in a throwaway home; gives the code, stdout and stderr.
     fn run_fake(fake: &Fake, args: &[&str]) -> (i32, String, String) {
         let dir = tempfile::Builder::new()
@@ -412,6 +423,7 @@ mod tests {
             records: &records,
             guard: fake,
             idle: fake,
+            sign_in: fake,
         };
         let args: Vec<String> = args.iter().map(|a| (*a).to_string()).collect();
         let (mut out, mut err) = (Vec::new(), Vec::new());
