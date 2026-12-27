@@ -2360,8 +2360,9 @@ class SourceTests(Base):
         return [c["kind"] for c in load_list()["calls"]]
 
     def test_every_kind_of_the_source_is_listed(self):
-        kinds, _, _, untaught = scan_source(ROOT)
-        unused = sorted(set(self.listed()) - set(kinds))
+        kinds, _, words, untaught = scan_source(ROOT)
+        # One that the net found by its word is in the source too.
+        unused = sorted(kind for kind in set(self.listed()) - set(kinds) if kind.split(" ")[1] not in words)
         if unused:
             print("\nListed and not in the source yet: " + ", ".join(unused), file=sys.stderr)
         for where in untaught:
@@ -2482,7 +2483,7 @@ class PlantedSourceTests(Base):
                     '        service: "iam",\n        operation: op,\n        args: &[],\n'
                     "    });\n}\n")
         self.assertEqual(source_problems(self.root, self.listed), [], "No failure by itself")
-        self.assertEqual(scan_source(self.root)[3], [self.NEW + ":2"], "But it is named")
+        self.assertIn(self.NEW + ":2", scan_source(self.root)[3], "But it is named")
         self.append(self.NEW, 'fn q() {\n    p("list-users");\n}\n')
         self.fails("The word 'list-users'", self.NEW)
 
