@@ -4200,6 +4200,15 @@ class EndingTests(Base):
         self.assertEqual(gone(folder, 1), 1, "The process that the call started goes on")
         self.assertEqual(end_all(folder), 0)
 
+    @unittest.skipUnless(WINDOWS, "Elsewhere what a call left is not looked for once the call has ended")
+    def test_what_a_call_that_ended_itself_left_is_ended(self):
+        module, folder = load_check(), self.folder()
+        code = self.CODE.replace("stand_in.stay(sys.argv[2], 60)", "import time; time.sleep(1)")
+        answer = module.run_process([sys.executable, "-c", code, compiled().name, folder, self.CODE],
+                                    dict(os.environ), 60, None, lambda: False)
+        self.assertTrue(answer.ok)
+        self.assertEqual(gone(folder), 0)
+
     @unittest.skipIf(WINDOWS, "Windows ends a job at once, with nothing that a process can pass over")
     def test_a_call_that_passes_over_the_first_signal_is_ended(self):
         module, folder = load_check(), self.folder()
@@ -4725,34 +4734,55 @@ def side_by_side(module, jobs, verbose):
 
 
 class Others:
-    """Processes that are not the test's, for `--beside-others`: some that live all along, and many that start and
-    end all the time, so that the system gives the numbers of the test's own out again and again. Each MUST end by
-    itself, with its own exit code. On 2026-12-27 the test ended such ones on a laptop, and nothing in it looked."""
+    """Processes that are not the test's, for `--beside-others`: ones that come and go, so that the system gives the
+    numbers of the test's own out again, and ones that stay for some seconds and are started all along, so that
+    they are what gets such a number and is alive when somebody looks for it. Each MUST end by itself, with its
+    own exit code. On 2026-12-27 the test ended such ones on a laptop, and nothing in it looked. None harmed is
+    evidence and no proof."""
 
-    CODE = "import sys, time; sys.stdin.read() if sys.argv[1] == 'stays' else time.sleep(float(sys.argv[1])); sys.exit(7)"
+    CODE = "import sys; sys.stdin.read(); sys.exit(7)"
+    STAYS, MOST = 8.0, 12       # Seconds, past the 5 that a stand-in is given; and how many at once a thread.
 
     def __init__(self):
         self.over, self.count, self.harmed, self.lock = threading.Event(), 0, [], threading.Lock()
-        self.staying = [self.start("stays", stdin=subprocess.PIPE) for _ in range(8)]
-        self.threads = [threading.Thread(target=self.churn, args=(n,), daemon=True) for n in range(4)]
+        self.staying = [self.start() for _ in range(8)]
+        self.threads = [threading.Thread(target=self.churn, daemon=True) for _ in range(4)]
         for thread in self.threads:
             thread.start()
 
-    def start(self, how, stdin=subprocess.DEVNULL):
-        return subprocess.Popen([sys.executable, "-I", "-S", "-c", self.CODE, how], stdin=stdin, **OWN_CONSOLE)
+    def start(self):
+        """One that ends when its stdin does."""
+        return subprocess.Popen([sys.executable, "-I", "-S", "-c", self.CODE], stdin=subprocess.PIPE, **OWN_CONSOLE)
 
-    def ended(self, what, process):
+    def harm(self, line):
+        with self.lock:
+            self.harmed.append(line)
+
+    def let_end(self, process):
+        if process.poll() is not None:
+            self.harm("One had ended before it was let to, with exit code {}".format(process.returncode))
+        with contextlib.suppress(OSError):
+            process.stdin.close()
         code = process.wait()
         with self.lock:
             self.count += 1
-            if code != 7:
-                self.harmed.append("{} ended with exit code {}".format(what, code))
+        if code != 7:
+            self.harm("One ended with exit code {}".format(code))
 
-    def churn(self, number):
-        while not self.over.is_set():
-            batch = [self.start(str(0.05 * (n + number % 4))) for n in range(4)]
-            for process in batch:
-                self.ended("One that comes and goes", process)
+    def churn(self):
+        kept = []
+        try:
+            while not self.over.is_set():
+                self.let_end(self.start())
+                if len(kept) < self.MOST:
+                    kept.append((time.monotonic() + self.STAYS, self.start()))
+                while kept and kept[0][0] < time.monotonic():
+                    self.let_end(kept.pop(0)[1])
+        except Exception as error:
+            # A thread that ends without a word would read as none harmed.
+            self.harm("No more could be started: {}".format(type(error).__name__))
+        for _, process in kept:
+            self.let_end(process)
 
     def end(self):
         """What was harmed, one line each."""
@@ -4760,10 +4790,7 @@ class Others:
         for thread in self.threads:
             thread.join()
         for process in self.staying:
-            if process.poll() is not None:
-                self.harmed.append("One that stays had ended before the test did")
-            process.stdin.close()
-            self.ended("One that stays", process)
+            self.let_end(process)
         return self.harmed
 
 

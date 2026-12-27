@@ -455,7 +455,8 @@ def run_process(command, env, bound, until, watch):
         if child.poll() is None:
             end_child(child, job)
         if job:
-            # What a call started MUST NOT outlive it, also when the call ended first.
+            # On Windows what a call started MUST NOT outlive it, also when the call ended first. Elsewhere its
+            # group may be another's once it has been waited for, so there it is left.
             job.end()
             job.close()
         for reader in readers:
