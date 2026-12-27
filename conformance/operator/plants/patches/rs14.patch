@@ -1,0 +1,14 @@
+diff --git a/crates/agentspace-run/src/session.rs b/crates/agentspace-run/src/session.rs
+index ee57b4e..febf62c 100644
+--- a/crates/agentspace-run/src/session.rs
++++ b/crates/agentspace-run/src/session.rs
+@@ -91,6 +91,9 @@ fn role_arn(program: &Program) -> Result<String, AwsError> {
+     let answer = ask(program, &args)?;
+     let role = String::from_utf8_lossy(&answer.stdout).trim().to_string();
+     if !answer.status.success() || role.is_empty() {
++        if is_sign_in_failure(&String::from_utf8_lossy(&answer.stderr)) {
++            return Err(AwsError::SignIn);
++        }
+         let none = format!("The profile {STACKS_PROFILE} has no role_arn.");
+         return Err(not_taken(&words_or(&answer.stderr, none)));
+     }

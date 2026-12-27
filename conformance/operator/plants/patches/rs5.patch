@@ -1,0 +1,14 @@
+diff --git a/crates/agentspace-run/src/session.rs b/crates/agentspace-run/src/session.rs
+index ee57b4e..e431f91 100644
+--- a/crates/agentspace-run/src/session.rs
++++ b/crates/agentspace-run/src/session.rs
+@@ -123,9 +123,6 @@ fn assume(program: &Program, region: &str, role: &str) -> Result<Session, AwsErr
+         ],
+     )?;
+     if !answer.status.success() {
+-        if is_sign_in_failure(&String::from_utf8_lossy(&answer.stderr)) {
+-            return Err(AwsError::SignIn);
+-        }
+         let code = exit_code(answer.status);
+         let none = format!("The AWS CLI failed with exit code {code}.");
+         return Err(not_taken(&words_or(&answer.stderr, none)));

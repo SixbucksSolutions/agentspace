@@ -1,8 +1,8 @@
 diff --git a/crates/agentspace-run/src/lib.rs b/crates/agentspace-run/src/lib.rs
-index f6f5ca2c..dfbb9892 100644
+index 5eb4d26..d4d7254 100644
 --- a/crates/agentspace-run/src/lib.rs
 +++ b/crates/agentspace-run/src/lib.rs
-@@ -729,10 +729,6 @@ fn aws_failure(
+@@ -772,10 +772,6 @@ fn aws_failure(
      if text.is_empty() {
          text = String::from_utf8_lossy(stdout).trim().to_string();
      }
@@ -10,6 +10,6 @@ index f6f5ca2c..dfbb9892 100644
 -    if through_profile && is_profile_without_credentials(&text) {
 -        return AwsError::Failed(text);
 -    }
-     if is_sign_in_failure(&text) {
+     if !in_session && is_sign_in_failure(&text) {
          return AwsError::SignIn;
      }

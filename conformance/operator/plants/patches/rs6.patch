@@ -1,0 +1,12 @@
+diff --git a/crates/agentspace-run/src/session.rs b/crates/agentspace-run/src/session.rs
+index 7eccb35..16a2340 100644
+--- a/crates/agentspace-run/src/session.rs
++++ b/crates/agentspace-run/src/session.rs
+@@ -33,7 +33,6 @@ const SET: [&str; 3] = [
+ /// before `AWS_SESSION_TOKEN`, `AWS_CREDENTIAL_EXPIRATION` as the session's end, and, by its source,
+ /// `AWS_ACCOUNT_ID` as its account.
+ const REMOVED: &[&str] = &[
+-    "AWS_SECURITY_TOKEN",
+     "AWS_CREDENTIAL_EXPIRATION",
+     "AWS_ACCOUNT_ID",
+ ];

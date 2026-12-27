@@ -1,0 +1,13 @@
+diff --git a/crates/agentspace-run/src/session.rs b/crates/agentspace-run/src/session.rs
+index ee57b4e..6079111 100644
+--- a/crates/agentspace-run/src/session.rs
++++ b/crates/agentspace-run/src/session.rs
+@@ -40,7 +40,7 @@ const REMOVED: &[&str] = &[
+ /// Whether `call` runs in a session of the role: `cloudformation deploy` and `cloudformation
+ /// delete-stack`, and no other (D215 S2). Reading a stack and waiting for one MUST NOT.
+ fn takes_session(call: &Call) -> bool {
+-    call.service == "cloudformation" && matches!(call.operation, "deploy" | "delete-stack")
++    call.service == "cloudformation" && matches!(call.operation, "deploy")
+ }
+ 
+ /// The three values of one session, for one process.

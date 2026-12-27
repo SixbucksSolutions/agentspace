@@ -1,8 +1,8 @@
-# The plants of E1.15-T01-S07, E1.0-T04-S01, E1.08-T01-S01, E1.08-T02-S01, E1.08-T02-S02, E1.08-T02-S04, E1.10-T01-S04, E1.11-T01-S03, E1.13-T01-S03, E1.13-T01-S05, E1.13-T01-S08, E1.14-T01-S08, E1.14-T02-S01, E1.15-T01-S02, E1.15-T01-S03, E1.15-T02-S04, E1.15-T02-S05, E1.15-T02-S06, E1.15-T02-S07, E1.15-T02-S08, E1.15-T02-S14, E1.15-T02-S15, E1.15-T02-S17 and E1.15-T02-S18
+# The plants of E1.15-T01-S07, E1.0-T04-S01, E1.08-T01-S01, E1.08-T02-S01, E1.08-T02-S02, E1.08-T02-S04, E1.10-T01-S04, E1.11-T01-S03, E1.13-T01-S03, E1.13-T01-S05, E1.13-T01-S08, E1.14-T01-S08, E1.14-T02-S01, E1.15-T01-S02, E1.15-T01-S03, E1.15-T02-S04, E1.15-T02-S05, E1.15-T02-S06, E1.15-T02-S07, E1.15-T02-S08, E1.15-T02-S14, E1.15-T02-S15, E1.15-T02-S17, E1.15-T02-S18 and E1.16-T01-S01
 
 RFC 2119 keywords; the capitals are load-bearing.
 
-**Twenty-four stories' plants are here.** E1.15-T01-S07's, `gs1` to `gs20`, have their own section,
+**Twenty-five stories' plants are here.** E1.15-T01-S07's, `gs1` to `gs20`, have their own section,
 [The v1.15 GPU setup plants](#the-v115-gpu-setup-plants). E1.08-T01-S01's, `sl1` to `sl11`, have their own section,
 [The v1.08 start gate plants](#the-v108-start-gate-plants), and so have E1.08-T02-S01's, `st1` to
 `st16`, [The v1.08 start log plants](#the-v108-start-log-plants), E1.08-T02-S04's, `ul1` to
@@ -25,8 +25,9 @@ and E1.15-T02-S08's, `ts1` to `ts42`, [The v1.15 Tailscale plants](#the-v115-tai
 and E1.15-T02-S14's, `nt1` to `nt14`, [The v1.15 host name plants](#the-v115-host-name-plants),
 and E1.15-T02-S15's, `lb10` to `lb18`, [The v1.15 label plants](#the-v115-label-plants),
 and E1.15-T02-S17's, `wd1` and `wd2`, [The v1.15 Windows C: plants](#the-v115-windows-c-plants),
-and E1.15-T02-S18's, `rt1` to `rt7` and `rt9`, [The v1.15 Windows minimum and class r plants](#the-v115-windows-minimum-and-class-r-plants).
-Everything else on this page is E1.0-T04-S01's, and its rules for a tag, a patch and a run bind all twenty-four.
+and E1.15-T02-S18's, `rt1` to `rt7` and `rt9`, [The v1.15 Windows minimum and class r plants](#the-v115-windows-minimum-and-class-r-plants),
+and E1.16-T01-S01's, `rs1` to `rs14`, [The v1.16 stacks role plants](#the-v116-stacks-role-plants).
+Everything else on this page is E1.0-T04-S01's, and its rules for a tag, a patch and a run bind all twenty-five.
 
 These are the plants of #0306 (E1.0-T04-S01; D128, "the box ends") that #0308 (E1.0-T05-S01) kept: R1,
 R1b, R3, R6 and R7 for the rules that make swimcoach an ordinary project, and S1 to S9 for
@@ -533,8 +534,8 @@ one MUST fail are in [conformance.md](../../../docs/conformance.md), "E1.13-T01-
 | Plant | File | The fault | Rust tests that fail under it on `linux/arm64` |
 |---|---|---|---|
 | rc1 | `agentspace-run/src/lib.rs` | No call carries `--profile` | `only_send_command_carries_the_profile_and_only_when_it_is_there` and 1 more |
-| rc2 | `agentspace-run/src/lib.rs` | `send-command` carries `--profile` whether or not the profile is there | `only_send_command_carries_the_profile_and_only_when_it_is_there` and 2 more |
-| rc3 | `agentspace-run/src/lib.rs` | Only the file `AWS_CONFIG_FILE` names is read | `the_settings_file_is_the_variables_else_the_homes` and 5 more |
+| rc2 | `agentspace-run/src/lib.rs` | `send-command` carries `--profile` whether or not the profile is there | `only_send_command_carries_the_profile_and_only_when_it_is_there` and 4 more |
+| rc3 | `agentspace-run/src/lib.rs` | Only the file `AWS_CONFIG_FILE` names is read | `the_settings_file_is_the_variables_else_the_homes` and 15 more |
 | rc4 | `agentspace-box/src/refused.rs` | A result `Failed` with `AccessDenied` is not taken as refused | `only_a_failed_result_whose_detail_is_access_denied_is_refused` and 8 more |
 | rc5 | `agentspace-sync/src/provision.rs` | A refused provisioning run writes no note; the other causes do | `a_run_that_fails_at_a_step_leaves_that_steps_cause` and 1 more |
 | rc6 | `agentspace-box/src/refused.rs` | Without the profile, the cause names the sign-in first | `the_messages_are_the_designs_and_name_the_profile_before_the_sign_in` |
@@ -1199,6 +1200,42 @@ call by name printed the command's output past a redirection or a pipeline. Its 
 | at8 | `at8-loop-never-stamps` | The loop stamps nothing after the first stamp | 9: the 1-second case by `-File`, the two by name and the six of how long the stamping lasts |
 | at9 | `at9-ends-with-caller` | The stamping ends once the calling process has gone | 2: the killed shell by name under PowerShell 7 and by `-File` |
 | at10 | `at10-last-code-kept` | A call by name whose process cannot start answers the last program's exit code | 2: the command line too long to start |
+
+## The v1.16 stacks role plants
+
+**RFC 2119 keywords again.** E1.16-T01-S01 (#0540; D215 S1 and S2; D216 P1 to P3) has `cloudformation deploy` and
+`cloudformation delete-stack` run in a session of the AWS role `agentspace-stacks`. Its plants are `patches/rs1.patch`
+to `rs14.patch`. Their tags are on the results of [`test-stacks-role.ps1`](../test-stacks-role.ps1), and
+[conformance.md](../../../docs/conformance.md#e116-t01-s01s-cases-and-plants) lists the cases.
+
+- **Each is one fault in one file under `crates/`**, so its patch is applied with a plain `git apply`. The program
+  under test is `agentspace-operator`, built from the planted tree.
+- **Each patch is named for its number alone**, and a tag adds the name, as `(plant rs1-no-session)`.
+- **The Rust tests named below were run on `linux/arm64`**, those of `agentspace-run`, one plant at a time, each in a
+  build of its own.
+- **Every result tagged with a plant failed under it** on `linux/arm64` on 2026-12-27, for the reason its fault gives,
+  through a scratch copy of the harness adapted to Linux and against the planted `agentspace-operator`. **None has run
+  under a plant on Windows yet**
+  ([conformance.md](../../../docs/conformance.md#e116-t01-s01s-cases-and-plants), "What was run, and what was not").
+- **`rc2`, `rc3`, `rc38` and `rc41` of [The v1.13 Run Command plants](#the-v113-run-command-plants) were re-made by this
+  story** for the functions it renamed and changed, each with the same fault.
+
+| Plant | Tag | File | The fault | Rust tests that fail under it on `linux/arm64` |
+|---|---|---|---|---|
+| rs1 | `rs1-no-session` | `agentspace-run/src/session.rs` | Neither call takes a session | `a_deploy_and_a_delete_run_in_a_session_and_no_other_call_does` and 9 more |
+| rs2 | `rs2-delete-plain` | `agentspace-run/src/session.rs` | `delete-stack` goes as the plain sign-in | `a_deploy_and_a_delete_run_in_a_session_and_no_other_call_does` and 9 more |
+| rs3 | `rs3-reads-too` | `agentspace-run/src/session.rs` | `describe-stacks` takes a session too | `a_deploy_and_a_delete_run_in_a_session_and_no_other_call_does` and 1 more |
+| rs4 | `rs4-plain-retry` | `agentspace-run/src/lib.rs` | A role that cannot be taken, or a sign-in lost at it, is followed by the call as the plain sign-in | `a_role_that_cannot_be_taken_fails_the_call_and_says_why` and 2 more |
+| rs5 | `rs5-lost-sign-in-missed` | `agentspace-run/src/session.rs` | `sts assume-role`'s failure does not go through the sign-in test, so a lost sign-in is told as a role that cannot be taken | `a_sign_in_lost_at_the_assume_role_is_the_lost_sign_in` |
+| rs6 | `rs6-old-token-kept` | `agentspace-run/src/session.rs` | `AWS_SECURITY_TOKEN` is not removed | `the_session_reaches_the_one_process_alone_in_place_of_what_was_inherited` and 1 more |
+| rs7 | `rs7-answer-shown` | `agentspace-run/src/session.rs` | A failed `sts assume-role`'s stdout is used in the error text when its stderr is empty | `a_role_that_cannot_be_taken_fails_the_call_and_says_why` |
+| rs8 | `rs8-silent-role` | `agentspace-run/src/lib.rs` | A deploy's role failure is not written to stderr | `a_role_that_cannot_be_taken_fails_the_call_and_says_why` and 1 more |
+| rs9 | `rs9-session-kept` | `agentspace-run/src/session.rs` | The first session is kept and used for later calls of the program | `each_call_takes_a_session_of_its_own` and 5 more |
+| rs10 | `rs10-inside-as-sign-in` | `agentspace-run/src/lib.rs` | A failure inside the session goes through the sign-in test | `a_failure_inside_the_session_is_never_the_lost_sign_in` |
+| rs11 | `rs11-form-unchecked` | `agentspace-run/src/session.rs` | An answer with an empty or missing member is used as it is | `a_role_that_cannot_be_taken_fails_the_call_and_says_why` and 1 more |
+| rs12 | `rs12-half-made-plain` | `agentspace-run/src/session.rs` | A profile with no `role_arn` counts as no profile | `a_role_that_cannot_be_taken_fails_the_call_and_says_why` |
+| rs13 | `rs13-expiry-kept` | `agentspace-run/src/session.rs` | `AWS_CREDENTIAL_EXPIRATION` and `AWS_ACCOUNT_ID` are not removed | `the_session_reaches_the_one_process_alone_in_place_of_what_was_inherited` and 1 more |
+| rs14 | `rs14-get-as-sign-in` | `agentspace-run/src/session.rs` | `configure get`'s failure goes through the sign-in test, so `expired` or `aws login` in its words makes it a lost sign-in | `a_role_that_cannot_be_taken_fails_the_call_and_says_why` |
 
 ## Retired by #0308
 

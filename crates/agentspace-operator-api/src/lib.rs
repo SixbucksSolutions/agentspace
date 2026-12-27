@@ -128,15 +128,21 @@ pub struct Call<'a> {
 /// Why an AWS CLI call failed (operator.md, AWS failures).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum AwsError {
-    /// The sign-in has expired or is missing (#0034).
+    /// The sign-in has expired or is missing (#0034), also when it is `sts assume-role`, asked for a session
+    /// of [`STACKS_PROFILE`]'s role, that found so. Never a call that ran in such a session, which does not
+    /// use the sign-in.
     SignIn,
-    /// Any other failure: the CLI's own error text, trimmed.
+    /// Any other failure: the CLI's own error text, trimmed, or, for a call that was not made because
+    /// its role could not be taken, a text that starts [`ROLE_NOT_TAKEN`].
     Failed(String),
     /// The program could not be run: the whole `agentspace: ` message.
     CannotRun(String),
 }
 
 /// The AWS CLI, or the program `AGENTSPACE_AWS_CMD` names (operator.md, The test seam).
+///
+/// `cloudformation deploy` and `cloudformation delete-stack` run in a session of [`STACKS_PROFILE`]'s
+/// role when the settings hold it, and the caller does nothing for it (D215 S2).
 pub trait Aws {
     /// The parsed answer for [`Output::Json`], `Value::Null` otherwise.
     fn call(&self, call: &Call) -> Result<serde_json::Value, AwsError>;
@@ -144,7 +150,8 @@ pub trait Aws {
     /// [`Aws::call`], and whether that very call was sent through [`RUN_COMMAND_PROFILE`] (D195
     /// R3), so that what a caller says of a refused command cannot disagree with the call's own
     /// arguments. The default answers `false`, since an implementation that does not say so sends
-    /// every call with the plain sign-in.
+    /// every call with the plain sign-in. It says nothing of [`STACKS_PROFILE`]: `false` for a call that
+    /// ran in a session of that role.
     fn call_routed(&self, call: &Call) -> (Result<serde_json::Value, AwsError>, bool) {
         (self.call(call), false)
     }
@@ -154,6 +161,15 @@ pub trait Aws {
 /// when the settings hold it (D195 R2, R3): it names a small role taken on top of the sign-in, which
 /// AWS does not refuse once the sign-in is 12 hours old.
 pub const RUN_COMMAND_PROFILE: &str = "agentspace-run-command";
+
+/// The profile of the AWS CLI's settings, and the role it names, in a session of which `cloudformation
+/// deploy` and `cloudformation delete-stack`, and no other call, run when the settings hold it (D215
+/// S1, S2; D216 P1). It is never passed as `--profile` with those calls.
+pub const STACKS_PROFILE: &str = "agentspace-stacks";
+
+/// The start of [`AwsError::Failed`]'s text when [`STACKS_PROFILE`]'s role could not be taken, the reason
+/// after it (D216 P3). The call was then not made.
+pub const ROLE_NOT_TAKEN: &str = "The role agentspace-stacks could not be taken: ";
 
 /// ssh and scp: Windows OpenSSH by full path, or the programs the test seam names
 /// (operator.md, Programs it starts).

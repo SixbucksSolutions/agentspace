@@ -3194,6 +3194,7 @@ page gives no count of v0.08's.
 | `conformance/operator/test-gpu-setup.ps1` | The GPU setup of a provisioning run on a `windows/amd64` host, and the quick start's check of the driver: [E1.15-T01-S07's cases and plants](#e115-t01-s07s-cases-and-plants) | [operator.md, The GPU setup](operator.md#the-gpu-setup); D206 N2, N3 | #0550 (E1.15-T01-S07) |
 | `conformance/operator/test-host-name-tags.ps1` | The one `ec2 create-tags` call that names a host in the EC2 console, after a person's `deploy` and in a provisioning run, by a lease's label or the host's number: [v1.15-T02-S14's cases and plants](#v115-t02-s14s-cases-and-plants), [v1.15-T02-S15's](#v115-t02-s15s-cases-and-plants) | [operator.md, The host's name in the EC2 console](operator.md#the-hosts-name-in-the-ec2-console); D210 | #0585 (E1.15-T02-S14), #0586 (E1.15-T02-S15) |
 | `conformance/operator/test-codex-rules.ps1` | `sync`'s row 6a, which brings Codex's rules up to date on a Linux host: its one ssh's exact arguments, its place after the `CLAUDE.md` copy and before the localswim build, and no line about it; the call still made with no `CLAUDE.md`; the call alone exiting 1, 255 or 3, each giving exactly its one warning, exit 0 and every later call, and with `-Quiet` no warning; a provisioning run printing the warning once and logging the resync's as `resync warning reason=<message>`, the host recorded `ready`; and a `windows/amd64` host's `sync` making no such call. Each result names its plant, `cr1` to `cr5`. An ssh that cannot be started on that call alone has no stand-in and is the crate's test | [operator.md, sync](operator.md#sync); D197 R1 to R3 | #0530 (E1.14-T02-S01) |
+| `conformance/operator/test-stacks-role.ps1` | The stacks role: `cloudformation deploy` and `cloudformation delete-stack` in a session of `agentspace-stacks` when the AWS CLI's settings hold that profile: [E1.16-T01-S01's cases and plants](#e116-t01-s01s-cases-and-plants) | [operator.md, The stacks profile](operator.md#the-stacks-profile); D215 S1, S2; D216 P1 to P3 | #0540 (E1.16-T01-S01) |
 | `box/tests/test_agentspace_codex_rules.py` | Not a `test-unmet-*` file and not run by the harness: `agentspace-codex-rules`'s own test, what it writes to `~/.codex/AGENTS.md` from the preface and `~/.claude/CLAUDE.md`, the file it leaves alone, its whole-or-nothing write, its lines and exit codes ([The idle check's test](#the-idle-checks-test)) | [operator.md, What sync installs](operator.md#what-sync-installs); D197 R1 to R3 | #0530 (E1.14-T02-S01) |
 | `scripts/test-watch-requests.ps1` | Not a `test-unmet-*` file and not run by the harness: the test of the keeper's request watch, `scripts/watch-requests.ps1`, on throwaway homes under `target/test-watch-requests/` with a stand-in `aws` whose queue is FIFO. It holds each line the watch prints, the record and the mark before each delete, a repeat printed once, the order of a project's requests when one cannot be finished, the failed reads and the window. Run it on Windows or on Linux with `pwsh -NoProfile -File scripts/test-watch-requests.ps1`, PowerShell 7.5 or later, which takes about two and a half minutes; `-Script <path>` tries a planted copy | [operator.md, Requests to the keeper](operator.md#requests-to-the-keeper), [handoff-v1.0-keeper.md, When a host sends a request](handoff-v1.0-keeper.md#when-a-host-sends-a-request) | #0527 (E1.14-T01-S06), changed by #0538 (E1.14-T02-S05) |
 | `test-unmet-usage-help.ps1`, `test-unmet-host-commands-line.ps1` and `host-commands-common.ps1`, changed | No case of their own to list here: the first gained `guard`'s help block and `guard` in its command lists; the second `guard`'s refusals of `-Host`, `-All`, `-Alias` and `-InstanceType`, and `-GiB` checked for form and ignored; the third `Compare-Text` masking the spec line it quotes (architect, 2026-11-22) | [operator.md, Command line](operator.md#command-line), [guard](operator.md#guard) | #0182 |
@@ -7483,6 +7484,86 @@ The cases by name are run from a driver script of each case's own, under PowerSh
 the live try of the story has both, and Ctrl+C typed at a GPU host's own desktop through the viewer, whose exit code
 was not read. The Git Bash shim is not run by these cases.
 
+### E1.16-T01-S01's cases and plants
+
+**RFC 2119 keywords again.** E1.16-T01-S01 (#0540; D215 S1 and S2; D216 P1 to P3) runs `cloudformation deploy` and
+`cloudformation delete-stack`, and no other call, in a new session of the AWS role `agentspace-stacks` when the AWS CLI's
+settings file holds that profile. A case makes the profile by writing a made-up settings file in its throwaway home, and
+no real settings file is read. Every value of a session is made up. **A build before #0540 fails every result but those
+that show behavior it already has, which carry no plant, and a build with it MUST pass every result line.**
+
+| File | Cases it holds, or what changed | Spec section | Card |
+|---|---|---|---|
+| `conformance/operator/test-stacks-role.ps1`, new | 39 results: with the profile (5), the removal of an empty stack (1), without the profile (8), a role that cannot be taken or a sign-in lost at it, by a deploy (12) and by a retire (6), a failure inside the session (2), inherited variables (4) and the search for the sessions' values (1) | [operator.md, The stacks profile](operator.md#the-stacks-profile) | #0540 |
+| `conformance/operator/plants/patches/rs1.patch` to `rs14.patch` and the plants README, new | No case: the plants below, one fault under `crates/` each. `rc2`, `rc3`, `rc38` and `rc41` of #0509 were re-made for functions this story renamed or changed, each with the same fault | [plants/README.md](../conformance/operator/plants/README.md#the-v116-stacks-role-plants) | #0540 |
+
+| `-Case` | The run | What it shows |
+|---|---|---|
+| `new-host`, `resize`, `network`, `retire` | With the profile: a new host's deploy, a resize of a host in us-east-1, `network -Region us-east-1`, and `retire` of a host in us-west-2 | Right before the stack call come `configure get role_arn --profile agentspace-stacks` and `sts assume-role` with exactly their arguments and the call's region; the stack call has its arguments of Calls by command; its three credential variables hold that session's three values, and no other call's environment holds any |
+| `profile-home` | The profile in `.aws\config` under `USERPROFILE`, with `AWS_CONFIG_FILE` unset | The same, for a new host's deploy |
+| `empty-stack` | A provisioning run that AWS has no host free for | The `deploy` and the `delete-stack` that removes its empty stack each take a session of their own, and the reads and the wait take none |
+| `absent-none-*`, `absent-other-*`, `absent-run-command-*` | No settings file; headers that are not the profile's; the Run Command profile alone | No `configure get`, no `sts`, no session value in any environment, and the calls as they were before |
+| `deploy-half-made`, `deploy-get-words`, `deploy-get-expired`, `deploy-not-an-arn`, `deploy-refused`, `deploy-invalid-token`, `deploy-no-stderr`, `deploy-not-json`, `deploy-empty-token`, `deploy-missing-member`, `deploy-spaced-member` | A role that cannot be taken, at `configure get` or at `sts assume-role` | Exit 1, `agentspace: The role agentspace-stacks could not be taken: <reason>` once with that way's reason, no `cloudformation deploy`, no lost sign-in's message, and no call after the step that failed |
+| `retire-half-made`, `retire-get-expired`, `retire-refused`, `retire-no-stderr`, `retire-empty-token` | The same for `retire` | The same line once, no `delete-stack`, the record and the host's files kept |
+| `deploy-expired`, `retire-expired` | `sts assume-role` failing with words on stderr that hold `expired` and `aws login`, and credentials on stdout | Exit 1, the lost sign-in's message once, no line of the role's, none of the AWS CLI's words, no stack call, and for `retire` the record and the host's files kept |
+| `inside-deploy`, `inside-retire` | A call that fails in its session with words that hold `expired` and `Unable to locate credentials` | A failed deploy, or the AWS CLI's text, and never the lost sign-in's message |
+| `inherited-deploy`, `inherited-retire` | An inherited `AWS_SECURITY_TOKEN`, `AWS_CREDENTIAL_EXPIRATION`, `AWS_ACCOUNT_ID` and `AWS_PROFILE` | The stack call holds none of the first three and keeps the fourth; every other call holds the three, so the case is shown to test something |
+| `search-finds` | Values planted in files of the home, in stdout, stderr and an argument, and a file held open with no sharing | The search that every run's result makes finds each, counts the file it cannot read, and passes over the stand-ins' own folder and the home's owner lock alone |
+
+- **Each variable is checked by name.** The stand-in `aws` logs which of the scenario's `secrets` its environment holds,
+  and a second script of the file's own, run before it, logs which secret each of the AWS CLI's credential variables holds.
+  Neither log holds a value.
+- **Every result of a run also searches what the run left** for the sessions' values: stdout, stderr, every argument of
+  every call, and every file under the throwaway home but the stand-ins' own folder, as UTF-8 and as UTF-16LE. One more
+  file is passed over, by its full path: the home's owner lock, `agentspace-conformance.lock` in its root, which the
+  harness holds open with no sharing and leaves empty. Any other file that cannot be read fails the result.
+
+**The plants** (one fault each; a result's tag names the plants it MUST fail under). Their patches are `rs1.patch` to
+`rs14.patch` in `conformance/operator/plants/patches`; that folder's README, "The v1.16 stacks role plants", gives the file
+each one edits and the Rust tests it fails.
+
+| Plant | The fault | The results tagged with it, by `-Case` |
+|---|---|---|
+| `rs1-no-session` | Neither call takes a session | Every case with the profile: `new-host`, `resize`, `network`, `retire`, `profile-home`, `empty-stack`, the twelve `deploy-*` and six `retire-*` ways, `inside-*`, and the token, expiry and `inherited-retire` results |
+| `rs2-delete-plain` | `delete-stack` goes as the plain sign-in | `retire`, `empty-stack`, the six `retire-*` ways, `inside-retire` and `inherited-retire` |
+| `rs3-reads-too` | `describe-stacks` takes a session too | `new-host`, `resize`, `network`, `retire` and `empty-stack` |
+| `rs4-plain-retry` | A role that cannot be taken, or a sign-in lost at it, is followed by the call as the plain sign-in | The twelve `deploy-*` and six `retire-*` ways |
+| `rs5-lost-sign-in-missed` | `sts assume-role`'s failure does not go through the sign-in test | `deploy-expired` and `retire-expired` |
+| `rs6-old-token-kept` | `AWS_SECURITY_TOKEN` is not removed | The token result of `inherited-deploy`, and `inherited-retire` |
+| `rs7-answer-shown` | A failed `sts assume-role`'s stdout is the error text when its stderr is empty | `deploy-no-stderr` and `retire-no-stderr` |
+| `rs8-silent-role` | A deploy's role failure is not written to stderr | The twelve `deploy-*` ways but `deploy-expired`, whose message is the command's own |
+| `rs9-session-kept` | The first session is kept and used for later calls | `empty-stack` |
+| `rs10-inside-as-sign-in` | A failure inside the session goes through the sign-in test | `inside-deploy` and `inside-retire` |
+| `rs11-form-unchecked` | An answer with an empty or missing member is used as it is | `deploy-empty-token`, `deploy-missing-member` and `retire-empty-token` |
+| `rs12-half-made-plain` | A profile with no `role_arn` counts as no profile | `deploy-half-made` and `retire-half-made` |
+| `rs13-expiry-kept` | `AWS_CREDENTIAL_EXPIRATION` and `AWS_ACCOUNT_ID` are not removed | The expiry result of `inherited-deploy`, and `inherited-retire` |
+| `rs14-get-as-sign-in` | `configure get`'s failure goes through the sign-in test | `deploy-get-expired` and `retire-get-expired` |
+
+A result can fail under a plant that it does not name: every run reads a stack first, so under `rs3` `profile-home` and
+`deploy-refused` fail too.
+
+**What no case shows here:**
+
+- How the real AWS CLI reads the environment, the three removed variables' precedence among them, and whether a real role
+  can be taken or covers a stack's calls.
+- A sign-in that is hours or days old: D216's live proof shows it.
+- That the settings file is read again before each call: no case changes it during a run.
+- A session value written outside the throwaway home, such as in the machine's temporary folder.
+- An answer whose member is not a string, and an AWS CLI that cannot be started for `configure get` or `sts assume-role`.
+- A provisioning run's log and note when the role cannot be taken.
+
+**What was run, and what was not.** The lane runs only on Windows, and **no case has run there yet**. On 2026-12-27 the
+file was run on `linux/arm64` against `agentspace-operator` built from the story's tree, through a scratch copy of the
+harness that is not in the repository. That copy differs from the committed one in this: its paths are Linux's, its
+stand-ins are shell scripts, `ssh-keygen` makes the throwaway CA in place of the operator's `ca`, and the check of the
+CA files' access rules is left out of the program. The case file's own code was the committed one, but for the slashes in its
+paths.
+- **With no plant all 39 results passed.**
+- **Under each of the 14 plants every result tagged with it failed**, for the reason its fault gives, and
+  `absent-none-new` passed. `new-host` passed under every plant but `rs1` and `rs3`, which it names.
+- **Not shown by those runs:** anything of Windows, such as how a `.cmd` stand-in is given its arguments and
+  environment, and the paths with a backslash.
+
 ## The gaps
 
 **A gap is a spec section that no sorted check covers.** The sorted checks leave these.
@@ -7562,6 +7643,7 @@ a check for it can be added by a later story without changing a spec.
 | keeper.md: Streams and environment (the holder and its launcher run in the user's logon environment, D35) | `conformance/keeper/test-holder-environment.ps1` | The holder's environment names show neither a sentinel set only for the keeper, nor `AGENTSPACE_STATE_DIR`, nor any `AGENTSPACE_*` name, with `SystemRoot` present as a control, and the holder's `USERPROFILE` is not the keeper's changed one (a yes or no marker, never the value). **Not shown:** the launcher's own environment (only the holder's is seen) and that the keeper itself held the sentinel (set before the start, not observable from outside; the check makes it a precondition) |
 | operator.md: The Bot credential (the token push) | `test-unmet-push.ps1` writes its fake credential as `bot.json`, with the hex that PowerShell's `ConvertFrom-SecureString` makes of a dummy token as `token_dpapi_hex` | **Later, not blocking:** making the blob with `CryptProtectData` directly, as [operator.md, The Bot credential](operator.md#the-bot-credential) describes a test's credential, would make the check independent of PowerShell's own DPAPI call. It changes how a fixture is made and shows nothing new |
 | keeper.md: The installed task, the launcher, stopping and starting | None. **From v0.08, the installed keeper restarted to load v0.08's build and logging `guard started pid=<pid>` is E0.08-T05-S01's (#0186) live check** ([v0.08's rows](#coverage-of-the-operator-and-the-keeper), below) | **Later, not blocking:** the task is the machine's Task Scheduler entry, which a throwaway home does not isolate, so a check would register a real task in the user's account. The installer's usage errors change nothing on the machine ([docs/keeper.md, The installer](keeper.md#the-installer); D37; B-51), so a check of them would register no task, but none is written yet: no conformance variable names the installer ([Naming the program under test](#naming-the-program-under-test)), and it runs only from the install folder (D37), so such a check needs a fifth variable and an install to point it at. The three installer cases were in `scripts/` as prototype code until E0.06-T06-S01 removed them |
+| operator.md: The stacks profile (D215 S1, S2; D216 P1 to P3) | `conformance/operator/test-stacks-role.ps1` (39 results, through the seam; [E1.16-T01-S01's cases and plants](#e116-t01-s01s-cases-and-plants)) | **Later, not blocking:** how the real AWS CLI reads a session from the environment, a real role and a sign-in that is hours old, which no stand-in has; the live proof of D216 shows them |
 
 The numbers in "Checked by" are the results of each file, run against the prototype or against a
 stand-in of a conforming build, as [The operator and the token push](#the-operator-and-the-token-push)
