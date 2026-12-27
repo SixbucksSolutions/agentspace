@@ -1,0 +1,850 @@
+//! A host's extra disks (docs/operator.md, disk; D206 E2 to E5, D209 X7 to X12, D217 K2 and K3, D219):
+//! what makes one disk or raises it, for `disk -Add` and a lease's setup, and what `disk`'s other forms
+//! share with it.
+//!
+//! RFC 2119 keywords, and the capitals are load-bearing.
+//!
+//! - **A volume's tags are the one record of it**: its project, its platform, and its name or letter.
+//!   No state file says what disks a host has, so every read is one `ec2 describe-volumes` over the
+//!   first two.
+//! - **A member an answer lacks, and a volume ID that is not `vol-<hex>`, fail the command before
+//!   either is used** in a call or in the script a host runs.
+//! - **The caller MUST hold the host's `provision.lock`** from before the first read to the end of any
+//!   change, so that nothing here runs beside a provisioning run, a deploy, a retire or a `disk`.
+//! - **Every step finds its work done or does it**, so a call of [`HostDisks::make_or_raise`] that
+//!   stopped is finished by the same call.
+//! - **A disk MUST NOT be shrunk, slowed or formatted anew.** A change gives AWS the larger of what is
+//!   there and what is asked, for the size, the IOPS and the MiB/s alike, in one call, since AWS takes
+//!   four changes of a disk in 24 hours, each only once the one before is completed.
+//! - **The host's own part is a [`HostPlatform`] row**, `disk_script`, sent over the host's own alias.
+//! - **Nothing here prints a failure**: each is returned, with the cause a lease has a line for.
+
+use std::fmt;
+use std::time::Duration;
+
+use agentspace_box::Clock;
+use agentspace_hosts::HostKey;
+use agentspace_operator_api::{
+    Aws, AwsError, Call, CallerFailure, DiskStep, Failure, HostPlatform, Output, Remote, Say,
+};
+use agentspace_values::{DISK_NAME_ADVICE, disk_name, disk_speed, is_disk_name_form};
+use serde_json::Value;
+
+use crate::steps::CLEAR_FORWARDS;
+
+/// The pause between two reads of a wait.
+pub const PAUSE: Duration = Duration::from_secs(5);
+/// The longest a wait lasts, counted from its first read.
+pub const DEADLINE: Duration = Duration::from_secs(5 * 60);
+
+/// The platform whose disks have letters.
+const WINDOWS_AMD64: &str = "windows/amd64";
+/// The most disks a Linux host can have (D219 N3). A Windows host has four letters.
+const MOST_DISKS: usize = 4;
+
+/// The tags that are a disk's record (D206 E3, D219 N1): a letter's tag, or a name's.
+const PROJECT_TAG: &str = "agentspace-project";
+const PLATFORM_TAG: &str = "agentspace-platform";
+const LETTER_TAG: &str = "agentspace-letter";
+const NAME_TAG: &str = "agentspace-name";
+
+const DESCRIBE_VOLUMES: &str = "ec2 describe-volumes";
+const DESCRIBE_MODIFICATIONS: &str = "ec2 describe-volumes-modifications";
+const DESCRIBE_INSTANCES: &str = "ec2 describe-instances";
+
+/// How the deadline's sentence ends when the same command goes on from where it stopped.
+pub const AGAIN: &str = "; running the same command again goes on from there";
+
+/// One of a host's disks, as `ec2 describe-volumes` gives it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Disk {
+    pub id: String,
+    /// Its letter, `D` to `G`, or, on Linux, its name.
+    pub name: String,
+    pub gib: i64,
+    /// Its speed, where AWS gave it. [`HostDisks::make_or_raise`] alone needs both.
+    pub iops: Option<i64>,
+    pub mbps: Option<i64>,
+    pub kind: String,
+    pub state: String,
+    /// Its one attachment, when it has one: a disk is never attached to two instances.
+    pub attachment: Option<Attachment>,
+    /// The zone, needed by an add alone, which fails without it.
+    zone: Option<String>,
+    /// Its place in the answer, for a message that names a member.
+    index: usize,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Attachment {
+    pub instance: String,
+    pub state: String,
+}
+
+/// Where a disk is, as an add sees it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Place {
+    Available,
+    AttachedHere,
+    /// Attached, or being attached, to another instance.
+    Elsewhere,
+    /// The volume's own `error` state: it was never made.
+    Failed,
+    /// On its way to one of the others: creating, attaching here, or detaching.
+    Moving,
+}
+
+impl Disk {
+    pub fn place(&self, instance: &str) -> Place {
+        match (self.state.as_str(), &self.attachment) {
+            ("error", None) => Place::Failed,
+            ("available", None) => Place::Available,
+            (_, Some(a)) if a.leaving() => Place::Moving,
+            (_, Some(a)) if a.instance != instance => Place::Elsewhere,
+            (_, Some(a)) if a.state == "attached" => Place::AttachedHere,
+            _ => Place::Moving,
+        }
+    }
+
+    /// Whether it is attached to nothing and can be deleted. One in the `error` state never was
+    /// attached, and never becomes `available`.
+    pub fn detached(&self) -> bool {
+        self.attachment.is_none() && matches!(self.state.as_str(), "available" | "error")
+    }
+
+    pub fn label(&self) -> String {
+        label(&self.name)
+    }
+
+    fn figures(&self) -> Result<Figures, Failure> {
+        let missing = |member| {
+            let path = format!("Volumes[{}].{member}", self.index);
+            unexpected(DESCRIBE_VOLUMES, &path)
+        };
+        Ok(Figures {
+            gib: self.gib,
+            iops: self.iops.ok_or_else(|| missing("Iops"))?,
+            mbps: self.mbps.ok_or_else(|| missing("Throughput"))?,
+        })
+    }
+}
+
+impl Attachment {
+    /// `busy` is a detach that waits for the instance to let go.
+    pub fn leaving(&self) -> bool {
+        matches!(self.state.as_str(), "detaching" | "detached" | "busy")
+    }
+}
+
+/// A disk's size and speed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Figures {
+    gib: i64,
+    iops: i64,
+    mbps: i64,
+}
+
+impl Figures {
+    /// Whether each is at least `asked`'s.
+    fn hold(self, asked: Figures) -> bool {
+        self.gib >= asked.gib && self.iops >= asked.iops && self.mbps >= asked.mbps
+    }
+
+    /// The larger of each, so that nothing is ever lowered.
+    fn raised_to(self, asked: Figures) -> Figures {
+        Figures {
+            gib: self.gib.max(asked.gib),
+            iops: self.iops.max(asked.iops),
+            mbps: self.mbps.max(asked.mbps),
+        }
+    }
+}
+
+impl fmt::Display for Figures {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let Figures { gib, iops, mbps } = self;
+        write!(f, "{gib} GiB, {iops} IOPS and {mbps} MiB/s")
+    }
+}
+
+/// An instance, as one `ec2 describe-instances` gives it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Instance {
+    pub id: String,
+    pub state: String,
+    zone: Option<String>,
+    /// The device names it has, or `None` when the answer had no `BlockDeviceMappings`.
+    devices: Option<Vec<String>>,
+}
+
+/// A disk as it is asked for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Asked<'a> {
+    /// Its letter, `D` to `G`, or, on Linux, its name.
+    pub name: &'a str,
+    pub gib: i32,
+    /// Without them, `agentspace_values::disk_speed`'s own.
+    pub iops: Option<i32>,
+    pub mbps: Option<i32>,
+}
+
+/// Why a disk was not made or raised, or a change of one not made.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DiskFailure {
+    pub failure: Failure,
+    pub cause: DiskCause,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DiskCause {
+    /// AWS has not finished its last change of the disk.
+    StillChanging,
+    /// The disk has had the changes that AWS allows in 24 hours.
+    NoMoreChanges,
+    Other,
+}
+
+impl From<Failure> for DiskFailure {
+    fn from(failure: Failure) -> DiskFailure {
+        DiskFailure {
+            failure,
+            cause: DiskCause::Other,
+        }
+    }
+}
+
+fn refused(message: String) -> Failure {
+    Failure {
+        message,
+        caller: CallerFailure::Same,
+    }
+}
+
+fn not_reached(message: String) -> Failure {
+    Failure {
+        message,
+        caller: CallerFailure::CouldNotReach,
+    }
+}
+
+fn unexpected(call: &str, path: &str) -> Failure {
+    not_reached(format!(
+        "agentspace: Unexpected answer from {call}: no {path}."
+    ))
+}
+
+/// Whether a disk's `name` is a letter, as it is held: one of `D` to `G`, in upper case.
+fn is_letter(name: &str) -> bool {
+    matches!(name, "D" | "E" | "F" | "G")
+}
+
+/// How a message shows a disk: `D:` for a letter, and a name as it is.
+pub fn label(name: &str) -> String {
+    if is_letter(name) {
+        format!("{name}:")
+    } else {
+        name.to_string()
+    }
+}
+
+/// `vol-<hex>`, the one form of a volume ID that goes into a call or a script.
+fn is_volume_id(text: &str) -> bool {
+    text.strip_prefix("vol-").is_some_and(|hex| {
+        !hex.is_empty()
+            && hex
+                .bytes()
+                .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+    })
+}
+
+/// The start of every `disk` line a message gives for this host.
+pub fn command_line(key: &HostKey) -> String {
+    format!(
+        "agentspace-operator disk -Host {} -Platform {}",
+        key.project, key.platform
+    )
+}
+
+/// The whole command that removes a disk, in quotes. On Linux it can have nobody look for work first.
+pub fn remove_line(key: &HostKey, name: &str, discard_work: bool) -> String {
+    let discard = if discard_work && key.platform != WINDOWS_AMD64 {
+        " -DiscardWork"
+    } else {
+        ""
+    };
+    format!(
+        "'{} -Remove {name} -Confirm {}:{name}{discard}'",
+        command_line(key),
+        key.host_name()
+    )
+}
+
+/// A volume's name or letter, by its tags, or the tag that is missing or not in its form. On Linux a
+/// name wins over a letter, since a rename makes the one tag before it removes the other.
+fn name_of(platform: &str, volume: &Value) -> Result<String, &'static str> {
+    let tag = |key: &str| {
+        volume
+            .get("Tags")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .find(|tag| tag.get("Key").and_then(Value::as_str) == Some(key))
+            .map(|tag| tag.get("Value").and_then(Value::as_str).unwrap_or_default())
+    };
+    let name = tag(NAME_TAG).filter(|_| platform != WINDOWS_AMD64);
+    match (name, tag(LETTER_TAG)) {
+        (Some(name), _) if is_disk_name_form(name) => Ok(name.to_string()),
+        (None, Some(letter)) if is_letter(letter) => Ok(letter.to_string()),
+        (None, Some(_)) => Err(LETTER_TAG),
+        (None, None) if platform == WINDOWS_AMD64 => Err(LETTER_TAG),
+        _ => Err(NAME_TAG),
+    }
+}
+
+/// The host's disks, the letters first and then the names, each in order: one `ec2 describe-volumes`
+/// by the two tags, in the host's region. One that is being deleted is not there.
+pub fn read(aws: &dyn Aws, region: &str, key: &HostKey) -> Result<Vec<Disk>, Failure> {
+    let of_project = format!("Name=tag:{PROJECT_TAG},Values={}", key.project);
+    let of_platform = format!("Name=tag:{PLATFORM_TAG},Values={}", key.platform);
+    let answer = aws.call(&Call {
+        region,
+        service: "ec2",
+        operation: "describe-volumes",
+        args: &["--filters", &of_project, &of_platform],
+        output: Output::Json,
+    })?;
+    let volumes = answer
+        .get("Volumes")
+        .and_then(Value::as_array)
+        .ok_or_else(|| unexpected(DESCRIBE_VOLUMES, "Volumes"))?;
+    let mut disks = Vec::new();
+    for (index, volume) in volumes.iter().enumerate() {
+        let missing =
+            |member: &str| unexpected(DESCRIBE_VOLUMES, &format!("Volumes[{index}].{member}"));
+        let text = |member: &str| volume.get(member).and_then(Value::as_str);
+        let number = |member: &str| volume.get(member).and_then(Value::as_i64);
+        let state = text("State").ok_or_else(|| missing("State"))?;
+        if matches!(state, "deleting" | "deleted") {
+            continue;
+        }
+        let id = text("VolumeId")
+            .filter(|id| is_volume_id(id))
+            .ok_or_else(|| missing("VolumeId"))?;
+        let gib = number("Size").ok_or_else(|| missing("Size"))?;
+        let name = name_of(&key.platform, volume).map_err(|tag| missing(&format!("Tags {tag}")))?;
+        let attachment = match volume.pointer("/Attachments/0") {
+            None => None,
+            Some(element) => {
+                let member = |name: &str| {
+                    element
+                        .get(name)
+                        .and_then(Value::as_str)
+                        .map(str::to_string)
+                        .ok_or_else(|| missing(&format!("Attachments[0].{name}")))
+                };
+                Some(Attachment {
+                    instance: member("InstanceId")?,
+                    state: member("State")?,
+                })
+            }
+        };
+        disks.push(Disk {
+            id: id.to_string(),
+            name,
+            gib,
+            iops: number("Iops"),
+            mbps: number("Throughput"),
+            kind: text("VolumeType").unwrap_or("gp3").to_string(),
+            state: state.to_string(),
+            attachment,
+            zone: text("AvailabilityZone").map(str::to_string),
+            index,
+        });
+    }
+    disks.sort_by(|a, b| (!is_letter(&a.name), &a.name).cmp(&(!is_letter(&b.name), &b.name)));
+    Ok(disks)
+}
+
+/// The device name a disk is attached as. The host finds a disk by its serial alone, so it means
+/// nothing more: a letter's own on Windows, and on Linux the first of `/dev/sdf` to `/dev/sdp` whose
+/// last letter no device name of the instance's has (D219 N3).
+fn device(host: &HostKey, name: &str, instance: &Instance) -> Result<String, Failure> {
+    if host.platform == WINDOWS_AMD64 {
+        let end = match name {
+            "D" => 'f',
+            "E" => 'g',
+            "F" => 'h',
+            _ => 'i',
+        };
+        return Ok(format!("xvd{end}"));
+    }
+    let taken = instance.devices.as_ref().ok_or_else(|| {
+        unexpected(
+            DESCRIBE_INSTANCES,
+            "Reservations[0].Instances[0].BlockDeviceMappings",
+        )
+    })?;
+    // `/dev/sdf`, `sdf` and `xvdf` are one device, and `/dev/sda1` is of `a`.
+    let last = |device: &String| {
+        device
+            .trim_end_matches(|c: char| c.is_ascii_digit())
+            .chars()
+            .next_back()
+    };
+    ('f'..='p')
+        .find(|letter| !taken.iter().any(|device| last(device) == Some(*letter)))
+        .map(|letter| format!("/dev/sd{letter}"))
+        .ok_or_else(|| {
+            refused(format!(
+                "agentspace: Host '{}' has no device name left for disk {}, so nothing was changed.",
+                host.host_name(),
+                label(name)
+            ))
+        })
+}
+
+/// A host's disks and what they are reached through. **Whoever makes a change through it MUST hold the
+/// host's `provision.lock`.**
+pub struct HostDisks<'a> {
+    pub aws: &'a dyn Aws,
+    /// The host's region.
+    pub region: &'a str,
+    pub say: &'a dyn Say,
+    pub clock: &'a dyn Clock,
+    pub remote: &'a dyn Remote,
+    /// The host's platform's rows.
+    pub seam: &'a dyn HostPlatform,
+    pub key: &'a HostKey,
+    /// The host's operator alias, which [`HostDisks::sign`] makes good.
+    pub alias: &'a str,
+    /// Writes the alias, and the key and a fresh certificate for it.
+    pub sign: &'a dyn Fn() -> Result<(), Failure>,
+}
+
+impl HostDisks<'_> {
+    fn host(&self) -> String {
+        self.key.host_name()
+    }
+
+    /// The host's disks ([`read`]).
+    pub fn read(&self) -> Result<Vec<Disk>, Failure> {
+        read(self.aws, self.region, self.key)
+    }
+
+    /// The host's one disk of `name`, or `None`. Two are refused, naming both.
+    pub fn find(&self, name: &str) -> Result<Option<Disk>, Failure> {
+        self.one_of(self.read()?, name)
+    }
+
+    fn one_of(&self, disks: Vec<Disk>, name: &str) -> Result<Option<Disk>, Failure> {
+        let mut of_name: Vec<Disk> = disks.into_iter().filter(|d| d.name == name).collect();
+        if of_name.len() > 1 {
+            let ids: Vec<&str> = of_name.iter().map(|disk| disk.id.as_str()).collect();
+            return Err(refused(format!(
+                "agentspace: Host '{}' has more than one disk {} ({}), so no disk was changed; delete the one that is not wanted by hand first.",
+                self.host(),
+                label(name),
+                ids.join(" and ")
+            )));
+        }
+        Ok(of_name.pop())
+    }
+
+    /// Reads the disk of `name` every 5 seconds, the first time at once, until `done` says so, for at
+    /// most 5 minutes. A disk no read shows is one that does not show yet. `what` is in the deadline's
+    /// sentence, what the disk was waited for to be, and `then` ends it: [`AGAIN`], or nothing when the
+    /// caller says itself how to go on.
+    pub fn wait(
+        &self,
+        name: &str,
+        (what, then): (&str, &str),
+        done: impl Fn(&Disk) -> Result<bool, Failure>,
+    ) -> Result<Disk, Failure> {
+        let start = self.clock.now();
+        loop {
+            if let Some(disk) = self.find(name)?
+                && done(&disk)?
+            {
+                return Ok(disk);
+            }
+            let waited = self.clock.now().saturating_sub(start);
+            if waited >= DEADLINE {
+                return Err(not_reached(format!(
+                    "agentspace: Waited 5 minutes for disk {} of '{}' to be {what}, and it is not{then}.",
+                    label(name),
+                    self.host()
+                )));
+            }
+            self.clock.sleep(PAUSE.min(DEADLINE - waited));
+        }
+    }
+
+    /// One EC2 call that changes something, whose answer is read no further than its exit code.
+    pub fn change(&self, operation: &str, args: &[&str]) -> Result<(), AwsError> {
+        self.aws
+            .call(&Call {
+                region: self.region,
+                service: "ec2",
+                operation,
+                args,
+                output: Output::Checked,
+            })
+            .map(|_| ())
+    }
+
+    /// Changes the volume, with a cause and words of its own for each of AWS's two refusals.
+    pub fn modify(&self, disk: &Disk, to: &[&str]) -> Result<(), DiskFailure> {
+        let args = [&["--volume-id", disk.id.as_str()], to].concat();
+        self.change("modify-volume", &args).map_err(|e| match &e {
+            AwsError::Failed(text) if text.contains("(IncorrectModificationState)") => {
+                self.still_changing(disk)
+            }
+            AwsError::Failed(text) if text.contains("(VolumeModificationRateExceeded)") => {
+                DiskFailure {
+                    failure: refused(format!(
+                        "agentspace: AWS allows four changes of a disk in 24 hours, and disk {} of '{}' has had them, so nothing was changed; run the same command again later.",
+                        disk.label(),
+                        self.host()
+                    )),
+                    cause: DiskCause::NoMoreChanges,
+                }
+            }
+            _ => Failure::from(e).into(),
+        })
+    }
+
+    fn still_changing(&self, disk: &Disk) -> DiskFailure {
+        DiskFailure {
+            failure: refused(format!(
+                "agentspace: AWS is still making its last change of disk {} of '{}', which can take hours, so nothing was changed; run the same command again once it has finished.",
+                disk.label(),
+                self.host()
+            )),
+            cause: DiskCause::StillChanging,
+        }
+    }
+
+    /// An instance, by one `ec2 describe-instances`.
+    pub fn instance(&self, id: &str) -> Result<Instance, Failure> {
+        let answer = self.aws.call(&Call {
+            region: self.region,
+            service: "ec2",
+            operation: "describe-instances",
+            args: &["--instance-ids", id],
+            output: Output::Json,
+        })?;
+        let element = answer.pointer("/Reservations/0/Instances/0");
+        let text = |pointer: &str| {
+            element
+                .and_then(|e| e.pointer(pointer))
+                .and_then(Value::as_str)
+                .map(str::to_string)
+        };
+        let state = text("/State/Name").ok_or_else(|| {
+            unexpected(
+                DESCRIBE_INSTANCES,
+                "Reservations[0].Instances[0].State.Name",
+            )
+        })?;
+        let devices = element
+            .and_then(|e| e.get("BlockDeviceMappings"))
+            .and_then(Value::as_array)
+            .map(|mappings| {
+                mappings
+                    .iter()
+                    .filter_map(|m| m.get("DeviceName").and_then(Value::as_str))
+                    .map(str::to_string)
+                    .collect()
+            });
+        Ok(Instance {
+            id: id.to_string(),
+            state,
+            zone: text("/Placement/AvailabilityZone"),
+            devices,
+        })
+    }
+
+    /// Signs for the host and runs its own part over its alias: the script's exit code. `progress` is
+    /// said between the two.
+    pub fn on_the_host(&self, step: DiskStep<'_>, progress: Option<&str>) -> Result<i32, Failure> {
+        (self.sign)()?;
+        if let Some(line) = progress {
+            self.say.progress(line, None);
+        }
+        let command = self.seam.remote_command(&self.seam.disk_script(step)?)?;
+        self.remote
+            .ssh(&["-o", CLEAR_FORWARDS, self.alias], Some(&command))
+    }
+
+    /// Sets the disk up on the host, with the size its volume has: the exit code of the host's script.
+    pub fn set_up(&self, disk: &Disk, gib: i64) -> Result<i32, Failure> {
+        self.on_the_host(
+            DiskStep::SetUp {
+                volume: &disk.id,
+                name: &disk.name,
+                gib,
+            },
+            Some(&format!("Setting disk {} up on the host...", disk.label())),
+        )
+    }
+
+    /// Makes the disk on `instance`, which the caller has seen running, or raises the one that is there
+    /// to at least what is asked, and has the host set it up (operator.md, disk, `-Add`). A call that
+    /// stopped anywhere is finished by the same call.
+    ///
+    /// **The caller MUST hold the host's `provision.lock`**, from before it read the instance. It prints
+    /// no failure: the caller does, and decides what a [`DiskCause`] means to it.
+    pub fn make_or_raise(&self, instance: &Instance, asked: &Asked<'_>) -> Result<(), DiskFailure> {
+        let (host, name, label) = (self.host(), asked.name, label(asked.name));
+        let speed = disk_speed(&self.key.platform, asked.gib, asked.iops, asked.mbps)
+            .map_err(|limit| refused(format!("agentspace: {limit}.")))?;
+        let figures = Figures {
+            gib: asked.gib.into(),
+            iops: speed.iops.into(),
+            mbps: speed.mbps.into(),
+        };
+        let zone = instance.zone.as_deref().ok_or_else(|| {
+            unexpected(
+                DESCRIBE_INSTANCES,
+                "Reservations[0].Instances[0].Placement.AvailabilityZone",
+            )
+        })?;
+        let disks = self.read()?;
+        let count = disks.len();
+        let found = self.one_of(disks, name)?;
+
+        if !is_letter(name) && self.on_the_host(DiskStep::Check { name }, None)? != 0 {
+            return Err(not_reached(format!(
+                "agentspace: The host cannot take disk {label} yet, so nothing was changed. The line above says why."
+            ))
+            .into());
+        }
+
+        // What no wait can mend: a volume that was never made, and one another instance has.
+        let place = |disk: &Disk| match disk.place(&instance.id) {
+            Place::Failed => Err(refused(format!(
+                "agentspace: Disk {label} of '{host}' is in the state error, so it cannot be used; remove it with {}, then add it again.",
+                remove_line(self.key, name, true)
+            ))),
+            Place::Elsewhere => Err(refused(format!(
+                "agentspace: Disk {label} of '{host}' is attached to another instance, so it was not attached to this one."
+            ))),
+            place => Ok(place),
+        };
+        let settled = |place: Place| matches!(place, Place::Available | Place::AttachedHere);
+        let wait = || self.wait(name, ("available", AGAIN), |disk| place(disk).map(settled));
+        let device = device(self.key, name, instance);
+        let (mut disk, gib) = if let Some(disk) = found {
+            let its_zone = disk.zone.as_deref().ok_or_else(|| {
+                let path = format!("Volumes[{}].AvailabilityZone", disk.index);
+                unexpected(DESCRIBE_VOLUMES, &path)
+            })?;
+            if its_zone != zone {
+                return Err(refused(format!(
+                    "agentspace: Disk {label} of '{host}' is in {its_zone} and the host is in {zone}, so it cannot be attached to this host; nothing was changed."
+                ))
+                .into());
+            }
+            let now = place(&disk)?;
+            if now != Place::AttachedHere {
+                device.clone()?;
+            }
+            let disk = if settled(now) { disk } else { wait()? };
+            let gib = self.raise(&disk, figures)?;
+            (disk, gib)
+        } else {
+            self.may_be_made(name, count)?;
+            device.clone()?;
+            self.create(name, zone, figures)?;
+            (wait()?, figures.gib)
+        };
+        if disk.place(&instance.id) == Place::Available {
+            self.say
+                .progress(&format!("Attaching disk {label}..."), None);
+            self.change(
+                "attach-volume",
+                &[
+                    "--volume-id",
+                    &disk.id,
+                    "--instance-id",
+                    &instance.id,
+                    "--device",
+                    &device?,
+                ],
+            )
+            .map_err(Failure::from)?;
+            disk = self.wait(name, ("attached", AGAIN), |disk| {
+                place(disk).map(|place| place == Place::AttachedHere)
+            })?;
+        }
+
+        if self.set_up(&disk, gib)? != 0 {
+            return Err(not_reached(format!(
+                "agentspace: The host did not set disk {label} up; the volume is made and attached, and running the same command again goes on from there. The line above says why."
+            ))
+            .into());
+        }
+        self.say
+            .progress(&format!("Disk {label} is ready on '{host}'."), None);
+        Ok(())
+    }
+
+    /// Refuses a disk that a Linux host may not be given: one with a letter (D219 N4), with a name that
+    /// says nothing (N2), or past the four it can have (N3).
+    fn may_be_made(&self, name: &str, count: usize) -> Result<(), Failure> {
+        if self.key.platform == WINDOWS_AMD64 {
+            return Ok(());
+        }
+        let host = self.host();
+        if is_letter(name) {
+            return Err(refused(format!(
+                "agentspace: Host '{host}' has no disk {name}:, and a new disk of a Linux host MUST have a name, not a letter. {DISK_NAME_ADVICE}"
+            )));
+        }
+        if let Err(why) = disk_name(name) {
+            return Err(refused(format!(
+                "agentspace: A new disk MUST NOT be called '{name}': it {why}. {DISK_NAME_ADVICE}"
+            )));
+        }
+        if count >= MOST_DISKS {
+            return Err(refused(format!(
+                "agentspace: Host '{host}' already has four disks, the most a host can have, so no disk was made."
+            )));
+        }
+        Ok(())
+    }
+
+    fn create(&self, name: &str, zone: &str, figures: Figures) -> Result<(), Failure> {
+        let host = self.host();
+        let Figures { gib, iops, mbps } = figures;
+        self.say.progress(
+            &format!("Making disk {} of {gib} GiB for '{host}'...", label(name)),
+            None,
+        );
+        let its_tag = if is_letter(name) {
+            LETTER_TAG
+        } else {
+            NAME_TAG
+        };
+        let tags = format!(
+            "ResourceType=volume,Tags=[{{Key=Name,Value={host}-{name}}},{{Key={PROJECT_TAG},Value={}}},{{Key={PLATFORM_TAG},Value={}}},{{Key={its_tag},Value={name}}}]",
+            self.key.project, self.key.platform
+        );
+        self.change(
+            "create-volume",
+            &[
+                "--availability-zone",
+                zone,
+                "--volume-type",
+                "gp3",
+                "--size",
+                &gib.to_string(),
+                "--iops",
+                &iops.to_string(),
+                "--throughput",
+                &mbps.to_string(),
+                "--encrypted",
+                "--tag-specifications",
+                &tags,
+            ],
+        )
+        .map_err(Failure::from)
+    }
+
+    /// Raises a disk that has less than `asked` in anything, by one change, and gives the size it has
+    /// then, in GiB.
+    fn raise(&self, disk: &Disk, asked: Figures) -> Result<i64, DiskFailure> {
+        let (host, label) = (self.host(), disk.label());
+        let has = disk.figures()?;
+        if has.hold(asked) {
+            self.say.progress(
+                &format!(
+                    "Disk {label} of '{host}' already has {has}, at least what was asked, so it was left as it is."
+                ),
+                None,
+            );
+            return Ok(has.gib);
+        }
+        if let Some(gib) = self.changed_already(disk, asked)? {
+            return Ok(gib);
+        }
+        let to = has.raised_to(asked);
+        self.say.progress(
+            &format!("Raising disk {label} of '{host}' from {has} to {to}..."),
+            None,
+        );
+        self.modify(
+            disk,
+            &[
+                "--size",
+                &to.gib.to_string(),
+                "--iops",
+                &to.iops.to_string(),
+                "--throughput",
+                &to.mbps.to_string(),
+            ],
+        )?;
+        if to.iops > has.iops || to.mbps > has.mbps {
+            self.say.progress(
+                &format!(
+                    "AWS can take hours to bring disk {label} to its new speed; it works meanwhile."
+                ),
+                None,
+            );
+        }
+        Ok(to.gib)
+    }
+
+    /// The size of the volume's last change, when that change already gives all that is asked: AWS can
+    /// show the old figures for a while after it took one, and a second would be one of the four it
+    /// allows. `None` when a change is to be made. One that AWS has not finished, and that gives less, is
+    /// refused.
+    fn changed_already(&self, disk: &Disk, asked: Figures) -> Result<Option<i64>, DiskFailure> {
+        const LIST: &str = "VolumesModifications";
+        let of_volume = format!("Name=volume-id,Values={}", disk.id);
+        let answer = self
+            .aws
+            .call(&Call {
+                region: self.region,
+                service: "ec2",
+                operation: "describe-volumes-modifications",
+                args: &["--filters", &of_volume],
+                output: Output::Json,
+            })
+            .map_err(Failure::from)?;
+        let changes = answer
+            .get(LIST)
+            .and_then(Value::as_array)
+            .ok_or_else(|| unexpected(DESCRIBE_MODIFICATIONS, LIST))?;
+        let Some(last) = changes.first() else {
+            return Ok(None);
+        };
+        let state = last
+            .get("ModificationState")
+            .and_then(Value::as_str)
+            .ok_or_else(|| {
+                let path = format!("{LIST}[0].ModificationState");
+                unexpected(DESCRIBE_MODIFICATIONS, &path)
+            })?;
+        // A target that is not there holds nothing.
+        let target = |member: &str| last.get(member).and_then(Value::as_i64).unwrap_or(0);
+        let targets = Figures {
+            gib: target("TargetSize"),
+            iops: target("TargetIops"),
+            mbps: target("TargetThroughput"),
+        };
+        match state {
+            "failed" => Ok(None),
+            _ if targets.hold(asked) => Ok(Some(targets.gib)),
+            "completed" => Ok(None),
+            _ => Err(self.still_changing(disk)),
+        }
+    }
+}
+
+#[cfg(test)]
+#[path = "disks_ec2_stand_in.rs"]
+mod ec2_stand_in;
+#[cfg(test)]
+#[path = "disks_tests.rs"]
+mod tests;

@@ -34,6 +34,8 @@ agentspace-driver-ec2 = { path = "../agentspace-driver-ec2" }
 # The platform seam: for_platform, which picks each host's rows, and the Linux rows themselves
 # (operator.md, The platform seam; D101). It depends on no crate that depends on this one.
 agentspace-platforms = { path = "../agentspace-platforms" }
+# A disk's name, letter and limits, which are never restated (disks.rs; D217 K2, D219 N2).
+agentspace-values = { path = "../agentspace-values" }
 # The versions already in Cargo.lock. serde: only DeserializeSeed and Visitor, for the
 # repeated-member check of the stack parameters file. jsonschema: the stack parameters schema,
 # carried inside the operator, with no remote reference fetched (D38).

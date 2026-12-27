@@ -328,20 +328,17 @@ impl HostPlatform for StandinSeam {
     }
     fn disk_script(&self, step: DiskStep<'_>) -> Result<String, Failure> {
         Ok(match step {
-            DiskStep::SetUp {
-                volume,
-                letter,
-                gib,
-            } => format!("set-up {volume} {letter} {gib}"),
+            DiskStep::Check { name } => format!("check {name}"),
+            DiskStep::SetUp { volume, name, gib } => format!("set-up {volume} {name} {gib}"),
             // The Windows step takes the volume alone.
             DiskStep::Release { volume, .. } if self.platform.starts_with("windows/") => {
                 format!("release {volume}")
             }
             DiskStep::Release {
                 volume,
-                letter,
+                name,
                 discard_work,
-            } => format!("release {volume} {letter} {discard_work}"),
+            } => format!("release {volume} {name} {discard_work}"),
         })
     }
 }

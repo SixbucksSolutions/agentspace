@@ -132,12 +132,12 @@ fn encoded_commands() -> Vec<Sent> {
     for step in [
         DiskStep::SetUp {
             volume: LONGEST_VOLUME,
-            letter: 'G',
+            name: "G",
             gib: 16384,
         },
         DiskStep::Release {
             volume: VOLUME,
-            letter: 'D',
+            name: "D",
             discard_work: false,
         },
     ] {
@@ -279,7 +279,7 @@ fn every_encoded_row_fits_the_form() {
     };
     let set_up = DiskStep::SetUp {
         volume: LONGEST_VOLUME,
-        letter: 'G',
+        name: "G",
         gib: 16384,
     };
     let lines = [
@@ -406,14 +406,14 @@ fn the_disk_steps_run_the_hosts_script_under_powershell_7_and_exit_with_its_code
     let set_up = WINDOWS
         .disk_script(DiskStep::SetUp {
             volume: VOLUME,
-            letter: 'D',
+            name: "D",
             gib: 200,
         })
         .unwrap();
     let release = WINDOWS
         .disk_script(DiskStep::Release {
             volume: VOLUME,
-            letter: 'E',
+            name: "E",
             discard_work: false,
         })
         .unwrap();
@@ -450,24 +450,37 @@ fn a_disk_step_with_a_volume_or_a_letter_outside_its_form_is_refused() {
         for step in [
             DiskStep::Release {
                 volume,
-                letter: 'D',
+                name: "D",
                 discard_work: false,
             },
             DiskStep::SetUp {
                 volume,
-                letter: 'D',
+                name: "D",
                 gib: 32,
             },
         ] {
             assert_eq!(WINDOWS.disk_script(step).unwrap_err().message, BAD_DISK);
         }
     }
-    for letter in ['C', 'H', 'd'] {
-        let step = DiskStep::SetUp {
-            volume: VOLUME,
-            letter,
-            gib: 32,
-        };
+    // A name is Linux' alone, and so is the check of one.
+    for name in ["C", "H", "d", "", "DE", "agentspace-git-repo"] {
+        for step in [
+            DiskStep::SetUp {
+                volume: VOLUME,
+                name,
+                gib: 32,
+            },
+            DiskStep::Release {
+                volume: VOLUME,
+                name,
+                discard_work: false,
+            },
+        ] {
+            assert_eq!(WINDOWS.disk_script(step).unwrap_err().message, BAD_DISK);
+        }
+    }
+    for name in ["D", "agentspace-git-repo"] {
+        let step = DiskStep::Check { name };
         assert_eq!(WINDOWS.disk_script(step).unwrap_err().message, BAD_DISK);
     }
 }
@@ -853,9 +866,10 @@ mod run {
             scripts::PATCH_CHECK.to_string(),
             scripts::disk(DiskStep::Release {
                 volume: super::VOLUME,
-                letter: 'D',
+                name: "D",
                 discard_work: false,
-            }),
+            })
+            .unwrap(),
         ];
         scripts.extend(super::gpu_commands("l40s").into_iter().map(|(c, _)| c));
         for (n, script) in scripts.iter().enumerate() {
@@ -1297,9 +1311,10 @@ mod run {
         std::fs::write(folder.join("agentspace-disk.ps1"), "exit 0\n").unwrap();
         let disk = scripts::disk(DiskStep::Release {
             volume: super::VOLUME,
-            letter: 'D',
+            name: "D",
             discard_work: false,
         })
+        .unwrap()
         .replace(PROGRAM_DATA, &plain(&folder));
 
         for (script, start) in [
@@ -1485,9 +1500,10 @@ mod run {
         std::fs::create_dir_all(&folder).unwrap();
         let step = scripts::disk(DiskStep::SetUp {
             volume: super::VOLUME,
-            letter: 'D',
+            name: "D",
             gib: 32,
         })
+        .unwrap()
         .replace(PROGRAM_DATA, &plain(&folder));
         let missing = run_at_home(&dir, &step, b"");
         assert_eq!(code(&missing), Some(1));

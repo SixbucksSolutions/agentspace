@@ -141,18 +141,25 @@ pub struct GpuSetup {
     pub boot_command: String,
 }
 
-/// What a host is told to do with one of its own disks (operator.md, disk; D206 E2 to E5). A volume
-/// is named by its ID, never by its number, size or place on the host.
+/// What a host is told to do with one of its own disks (operator.md, disk; D206 E2 to E5, D219 N1). A
+/// volume is named by its ID, never by its number, size or place on the host. **A disk's `name` is its
+/// letter, `D` to `G` in upper case, or, on Linux alone, its name.**
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DiskStep<'a> {
+    /// Say whether a disk can be mounted at a name's place, `/data/<name>`, and change nothing. It is
+    /// asked before the volume is made or changed. A letter has no such step.
+    Check {
+        /// The disk's name.
+        name: &'a str,
+    },
     /// Find the volume, make its file system when the disk is new, grow it to `gib`, and give it its
-    /// letter last, which is its place `/data/<letter>` on Linux. On a disk already set up it changes
-    /// nothing.
+    /// place last: its letter on Windows, and `/data/<name>` or `/data/<letter>` on Linux. On a disk
+    /// already set up it changes nothing.
     SetUp {
         /// The volume's ID, `vol-<hex>`.
         volume: &'a str,
-        /// Its letter, `D` to `G`, in upper case.
-        letter: char,
+        /// The disk's name or letter.
+        name: &'a str,
         /// The size the volume has, in GiB.
         gib: i64,
     },
@@ -162,8 +169,8 @@ pub enum DiskStep<'a> {
     Release {
         /// The volume's ID, `vol-<hex>`.
         volume: &'a str,
-        /// Its letter, `D` to `G`, in upper case, which the Windows step does not need.
-        letter: char,
+        /// The disk's name or letter, which the Windows step does not need.
+        name: &'a str,
         /// Whether a Linux host lets go with no look for work. The Windows step looks for none.
         discard_work: bool,
     },
@@ -251,7 +258,8 @@ pub trait HostPlatform: Sync {
         None
     }
 
-    /// Its disk step: the script that sets one of the host's own disks up, or lets go of it, before
+    /// Its disk step: the script that sets one of the host's own disks up, lets go of it, or asks
+    /// whether one can have a place there, before
     /// [`HostPlatform::remote_command`] wraps it (operator.md, disk; D206 E2 to E5, D209 X7). Every
     /// platform has one; the default fails as not built.
     fn disk_script(&self, step: DiskStep<'_>) -> Result<String, Failure> {

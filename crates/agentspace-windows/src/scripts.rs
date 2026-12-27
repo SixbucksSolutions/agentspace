@@ -238,17 +238,29 @@ exit 0\n";
 /// PowerShell 5.1 wrote a progress record as CLIXML, the one of its own first module load included,
 /// under a header line, and a PowerShell 7 that ran the operator then read the host's one line as
 /// broken XML and showed an error in its place.
-pub fn disk(step: DiskStep<'_>) -> String {
+///
+/// `None` for a volume or a letter that is not in its form, since each goes inside the script and is
+/// refused rather than quoted, and for a name's check, since a Windows disk has a letter alone.
+pub fn disk(step: DiskStep<'_>) -> Option<String> {
+    let (DiskStep::SetUp { volume, name, .. } | DiskStep::Release { volume, name, .. }) = step
+    else {
+        return None;
+    };
+    let in_form = volume.strip_prefix("vol-").is_some_and(|hex| {
+        !hex.is_empty()
+            && hex
+                .bytes()
+                .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+    });
+    if !in_form || !matches!(name, "D" | "E" | "F" | "G") {
+        return None;
+    }
     let arguments = match step {
-        DiskStep::SetUp {
-            volume,
-            letter,
-            gib,
-        } => format!("-SetUp -Volume {volume} -Letter {letter} -GiB {gib}"),
-        DiskStep::Release { volume, .. } => format!("-Release -Volume {volume}"),
+        DiskStep::SetUp { gib, .. } => format!("-SetUp -Volume {volume} -Letter {name} -GiB {gib}"),
+        _ => format!("-Release -Volume {volume}"),
     };
     let header = plain_errors("Starting the disk step");
-    format!(
+    Some(format!(
         "{header}\
          $f = '{PROGRAM_DATA}\\agentspace-disk.ps1'\n\
          if (-not [IO.File]::Exists($f)) {{\n\
@@ -259,7 +271,7 @@ pub fn disk(step: DiskStep<'_>) -> String {
          $c = $LASTEXITCODE\n\
          if ($null -eq $c) {{ $c = 1 }}\n\
          exit $c\n"
-    )
+    ))
 }
 
 /// The push's remote half (The token push to a Windows host; What the host does, steps 1 to 8),

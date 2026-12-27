@@ -18,6 +18,8 @@ path = "src/lib.rs"
 [dependencies]
 agentspace-operator-api = { path = "../agentspace-operator-api" }
 agentspace-windows = { path = "../agentspace-windows" }
+# The form of a disk's name, checked before it goes inside a script (D219 N2).
+agentspace-values = { path = "../agentspace-values" }
 # The push's zone check, `is_valid_zone`, the last guard of the Linux push script, as the push's
 # own remote command has it today (operator.md, The time zone). A leaf crate.
 agentspace-zone = { path = "../agentspace-zone" }

@@ -78,11 +78,12 @@ fn standin() -> &'static Path {
     })
 }
 
-/// One volume of an answer to `ec2 describe-volumes`, tagged as a disk of the host with `letter`.
+/// One volume of an answer to `ec2 describe-volumes`, tagged as a disk of the host called `name`.
 #[derive(Clone)]
 struct Volume {
     id: &'static str,
-    letter: char,
+    /// Its letter, or, on Linux, its name, which says the tag it has.
+    name: &'static str,
     size: u32,
     state: &'static str,
     zone: &'static str,
@@ -91,10 +92,10 @@ struct Volume {
 }
 
 impl Volume {
-    fn available(id: &'static str, letter: char, size: u32) -> Volume {
+    fn available(id: &'static str, name: &'static str, size: u32) -> Volume {
         Volume {
             id,
-            letter,
+            name,
             size,
             state: "available",
             zone: ZONE,
@@ -102,34 +103,34 @@ impl Volume {
         }
     }
 
-    fn creating(id: &'static str, letter: char, size: u32) -> Volume {
+    fn creating(id: &'static str, name: &'static str, size: u32) -> Volume {
         Volume {
             state: "creating",
-            ..Volume::available(id, letter, size)
+            ..Volume::available(id, name, size)
         }
     }
 
-    fn attached(id: &'static str, letter: char, size: u32) -> Volume {
+    fn attached(id: &'static str, name: &'static str, size: u32) -> Volume {
         Volume {
             state: "in-use",
             attachment: Some((INSTANCE, "attached")),
-            ..Volume::available(id, letter, size)
+            ..Volume::available(id, name, size)
         }
     }
 
-    fn attaching(id: &'static str, letter: char, size: u32) -> Volume {
+    fn attaching(id: &'static str, name: &'static str, size: u32) -> Volume {
         Volume {
             state: "in-use",
             attachment: Some((INSTANCE, "attaching")),
-            ..Volume::available(id, letter, size)
+            ..Volume::available(id, name, size)
         }
     }
 
-    fn detaching(id: &'static str, letter: char, size: u32) -> Volume {
+    fn detaching(id: &'static str, name: &'static str, size: u32) -> Volume {
         Volume {
             state: "in-use",
             attachment: Some((INSTANCE, "detaching")),
-            ..Volume::available(id, letter, size)
+            ..Volume::available(id, name, size)
         }
     }
 
@@ -142,14 +143,14 @@ impl Volume {
             format!(
                 "{{\"VolumeId\":\"{}\",\"InstanceId\":\"{instance}\",\"Device\":\"{}\",\"State\":\"{state}\"}}",
                 self.id,
-                device(self.letter)
+                device(self.name)
             )
         });
         let tags = [
-            ("Name", format!("{HOST}-{}", self.letter)),
+            ("Name", format!("{HOST}-{}", self.name)),
             ("agentspace-project", PROJECT.to_string()),
             ("agentspace-platform", PLATFORM.to_string()),
-            ("agentspace-letter", self.letter.to_string()),
+            (tag_of(self.name), self.name.to_string()),
         ]
         .map(|(k, v)| format!("{{\"Key\":\"{k}\",\"Value\":\"{v}\"}}"))
         .join(",");
@@ -160,6 +161,14 @@ impl Volume {
     }
 }
 
+fn tag_of(name: &str) -> &'static str {
+    if name.len() == 1 {
+        "agentspace-letter"
+    } else {
+        "agentspace-name"
+    }
+}
+
 fn volumes(list: &[Volume]) -> String {
     let all: Vec<String> = list.iter().map(Volume::json).collect();
     format!("{{\"Volumes\":[{}]}}\n", all.join(","))
@@ -167,17 +176,17 @@ fn volumes(list: &[Volume]) -> String {
 
 fn instance(id: &str, state: &str) -> String {
     format!(
-        "{{\"Reservations\":[{{\"Instances\":[{{\"InstanceId\":\"{id}\",\"State\":{{\"Name\":\"{state}\"}},\"Placement\":{{\"AvailabilityZone\":\"{ZONE}\"}},\"InstanceType\":\"g6.4xlarge\"}}]}}]}}\n"
+        "{{\"Reservations\":[{{\"Instances\":[{{\"InstanceId\":\"{id}\",\"State\":{{\"Name\":\"{state}\"}},\"Placement\":{{\"AvailabilityZone\":\"{ZONE}\"}},\"InstanceType\":\"g6.4xlarge\",\"BlockDeviceMappings\":[{{\"DeviceName\":\"/dev/sda1\"}}]}}]}}]}}\n"
     )
 }
 
-fn device(letter: char) -> &'static str {
+fn device(letter: &str) -> &'static str {
     match letter {
-        'D' => "xvdf",
-        'E' => "xvdg",
-        'F' => "xvdh",
-        'G' => "xvdi",
-        _ => panic!("a disk's letter"),
+        "E" => "xvdg",
+        "F" => "xvdh",
+        "G" => "xvdi",
+        // Where a disk with a name is means nothing.
+        _ => "xvdf",
     }
 }
 
@@ -219,9 +228,10 @@ fn instance_call(id: &str) -> Vec<String> {
     aws("ec2", "describe-instances", &["--instance-ids", id])
 }
 
-fn create_call(letter: char, size: u32) -> Vec<String> {
+fn create_call(letter: &str, size: u32) -> Vec<String> {
     let tags = format!(
-        "ResourceType=volume,Tags=[{{Key=Name,Value={HOST}-{letter}}},{{Key=agentspace-project,Value={PROJECT}}},{{Key=agentspace-platform,Value={PLATFORM}}},{{Key=agentspace-letter,Value={letter}}}]"
+        "ResourceType=volume,Tags=[{{Key=Name,Value={HOST}-{letter}}},{{Key=agentspace-project,Value={PROJECT}}},{{Key=agentspace-platform,Value={PLATFORM}}},{{Key={},Value={letter}}}]",
+        tag_of(letter)
     );
     aws(
         "ec2",
@@ -244,7 +254,7 @@ fn create_call(letter: char, size: u32) -> Vec<String> {
     )
 }
 
-fn attach_call(volume: &str, letter: char) -> Vec<String> {
+fn attach_call(volume: &str, letter: &str) -> Vec<String> {
     aws(
         "ec2",
         "attach-volume",
@@ -673,7 +683,7 @@ fn confirm_is_the_disks_name_byte_for_byte() {
     );
     cli::assert_failure(
         &line(&["-Remove", "D"]),
-        "agentspace: disk -Remove needs -Confirm <host name>:<letter>.",
+        "agentspace: disk -Remove needs -Confirm <host name>:<disk>.",
     );
     for wrong in [
         "xpired.windows-amd64:E",
@@ -721,18 +731,18 @@ fn a_host_with_no_disk_lists_none_after_one_read() {
 fn the_list_is_in_letter_order_and_leaves_out_a_deleted_disk() {
     let laptop = Laptop::new();
     laptop.reads(&[&[
-        Volume::available(VOL_E, 'E', 64),
-        Volume::attached(VOL_D, 'D', 200),
-        Volume::available("vol-0f00000000000000f", 'F', 100).state("deleting"),
-        Volume::available("vol-0a00000000000000a", 'G', 100).state("deleted"),
+        Volume::available(VOL_E, "E", 64),
+        Volume::attached(VOL_D, "D", 200),
+        Volume::available("vol-0f00000000000000f", "F", 100).state("deleting"),
+        Volume::available("vol-0a00000000000000a", "G", 100).state("deleted"),
     ]]);
     let run = laptop.disk(&[]);
     assert_eq!(run.code, Some(0), "{}", run.err());
     assert_eq!(
         lines(&run),
         [
-            format!("D:        200 GiB gp3 ({VOL_D}), attached"),
-            format!("E:        64 GiB gp3 ({VOL_E}), not attached"),
+            format!("D:        200 GiB gp3, 16000 IOPS, 1000 MiB/s ({VOL_D}), attached"),
+            format!("E:        64 GiB gp3, 16000 IOPS, 1000 MiB/s ({VOL_E}), not attached"),
         ]
     );
     assert_eq!(laptop.calls(), [read_call()]);
@@ -741,12 +751,14 @@ fn the_list_is_in_letter_order_and_leaves_out_a_deleted_disk() {
 #[test]
 fn a_state_that_is_neither_in_use_nor_available_is_listed_as_it_is() {
     let laptop = Laptop::new();
-    laptop.reads(&[&[Volume::creating(VOL_D, 'D', 64)]]);
+    laptop.reads(&[&[Volume::creating(VOL_D, "D", 64)]]);
     let run = laptop.disk(&[]);
     assert_eq!(run.code, Some(0), "{}", run.err());
     assert_eq!(
         lines(&run),
-        [format!("D:        64 GiB gp3 ({VOL_D}), creating")]
+        [format!(
+            "D:        64 GiB gp3, 16000 IOPS, 1000 MiB/s ({VOL_D}), creating"
+        )]
     );
 }
 
@@ -755,7 +767,7 @@ fn a_volume_id_that_is_not_one_is_never_used() {
     let laptop = Laptop::new();
     laptop.instance("stopped");
     laptop.changes_succeed();
-    laptop.reads(&[&[Volume::available("vol-nothex", 'D', 64)]]);
+    laptop.reads(&[&[Volume::available("vol-nothex", "D", 64)]]);
     let run = laptop.disk(&["-Remove", "D", "-Confirm", "xpired.windows-amd64:D"]);
     failed_naming(&run, &["Unexpected answer from ec2 describe-volumes"]);
     assert_eq!(laptop.calls(), [read_call()]);
@@ -831,8 +843,8 @@ fn two_volumes_of_one_letter_are_named_and_nothing_is_changed() {
         laptop.instance("running");
         laptop.changes_succeed();
         laptop.reads(&[&[
-            Volume::available(VOL_D, 'D', 64),
-            Volume::available(VOL_D2, 'D', 64),
+            Volume::available(VOL_D, "D", 64),
+            Volume::available(VOL_D2, "D", 64),
         ]]);
         let run = laptop.disk(rest);
         failed_naming(&run, &[VOL_D, VOL_D2]);
@@ -872,10 +884,10 @@ fn an_add_from_nothing_makes_the_volume_waits_attaches_and_waits() {
     laptop.changes_succeed();
     laptop.reads(&[
         &[],
-        &[Volume::creating(VOL_D, 'D', 200)],
-        &[Volume::available(VOL_D, 'D', 200)],
-        &[Volume::attaching(VOL_D, 'D', 200)],
-        &[Volume::attached(VOL_D, 'D', 200)],
+        &[Volume::creating(VOL_D, "D", 200)],
+        &[Volume::available(VOL_D, "D", 200)],
+        &[Volume::attaching(VOL_D, "D", 200)],
+        &[Volume::attached(VOL_D, "D", 200)],
     ]);
     let run = laptop.disk(&["-Add", "D", "-GiB", "200"]);
     assert_eq!(
@@ -883,10 +895,10 @@ fn an_add_from_nothing_makes_the_volume_waits_attaches_and_waits() {
         [
             instance_call(INSTANCE),
             read_call(),
-            create_call('D', 200),
+            create_call("D", 200),
             read_call(),
             read_call(),
-            attach_call(VOL_D, 'D'),
+            attach_call(VOL_D, "D"),
             read_call(),
             read_call(),
         ]
@@ -901,7 +913,7 @@ fn an_add_from_nothing_makes_the_volume_waits_attaches_and_waits() {
 
 #[test]
 fn each_letter_has_its_device_and_tag_and_is_taken_in_any_case() {
-    for (given, letter) in [("e", 'E'), ("F", 'F'), ("g", 'G')] {
+    for (given, letter) in [("e", "E"), ("F", "F"), ("g", "G")] {
         let id = VOL_E;
         let laptop = Laptop::new();
         laptop.instance("running");
@@ -950,9 +962,9 @@ fn an_add_stopped_after_the_create_attaches_the_same_volume() {
         laptop.forget();
         laptop.instance("running");
         laptop.changes_succeed();
-        let creating = [Volume::creating(VOL_D, 'D', 64)];
-        let available = [Volume::available(VOL_D, 'D', 64)];
-        let attached = [Volume::attached(VOL_D, 'D', 64)];
+        let creating = [Volume::creating(VOL_D, "D", 64)];
+        let available = [Volume::available(VOL_D, "D", 64)];
+        let attached = [Volume::attached(VOL_D, "D", 64)];
         let mut reads: Vec<&[Volume]> = Vec::new();
         if still_creating {
             reads.extend([&creating[..], &creating, &available, &attached]);
@@ -967,7 +979,7 @@ fn an_add_stopped_after_the_create_attaches_the_same_volume() {
             laptop
                 .calls()
                 .iter()
-                .filter(|c| **c == attach_call(VOL_D, 'D'))
+                .filter(|c| **c == attach_call(VOL_D, "D"))
                 .count(),
             1,
             "{keys:?}"
@@ -980,7 +992,7 @@ fn an_add_whose_attach_failed_attaches_the_same_volume() {
     let laptop = Laptop::new();
     laptop.instance("running");
     laptop.changes_succeed();
-    laptop.reads(&[&[Volume::available(VOL_D, 'D', 64)]]);
+    laptop.reads(&[&[Volume::available(VOL_D, "D", 64)]]);
     laptop.fail("ec2-attach-volume", "planted attach failure");
     failed_with(
         &laptop.disk(&["-Add", "D", "-GiB", "64"]),
@@ -991,15 +1003,15 @@ fn an_add_whose_attach_failed_attaches_the_same_volume() {
         [
             instance_call(INSTANCE),
             read_call(),
-            attach_call(VOL_D, 'D'),
+            attach_call(VOL_D, "D"),
         ]
     );
     laptop.forget();
     laptop.instance("running");
     laptop.changes_succeed();
     laptop.reads(&[
-        &[Volume::available(VOL_D, 'D', 64)],
-        &[Volume::attached(VOL_D, 'D', 64)],
+        &[Volume::available(VOL_D, "D", 64)],
+        &[Volume::attached(VOL_D, "D", 64)],
     ]);
     laptop.disk(&["-Add", "D", "-GiB", "64"]);
     assert_eq!(
@@ -1007,7 +1019,7 @@ fn an_add_whose_attach_failed_attaches_the_same_volume() {
         [
             instance_call(INSTANCE),
             read_call(),
-            attach_call(VOL_D, 'D'),
+            attach_call(VOL_D, "D"),
             read_call(),
         ]
     );
@@ -1019,8 +1031,8 @@ fn an_add_stopped_after_the_attach_makes_and_attaches_nothing_again() {
         let laptop = Laptop::new();
         laptop.instance("running");
         laptop.changes_succeed();
-        let now = [Volume::attaching(VOL_D, 'D', 64)];
-        let done = [Volume::attached(VOL_D, 'D', 64)];
+        let now = [Volume::attaching(VOL_D, "D", 64)];
+        let done = [Volume::attached(VOL_D, "D", 64)];
         if attaching {
             laptop.reads(&[&now, &now, &done]);
         } else {
@@ -1046,12 +1058,12 @@ fn an_add_waits_for_a_disk_that_is_detaching() {
     let laptop = Laptop::new();
     laptop.instance("running");
     laptop.changes_succeed();
-    let going = [Volume::detaching(VOL_D, 'D', 64)];
-    let free = [Volume::available(VOL_D, 'D', 64)];
-    let done = [Volume::attached(VOL_D, 'D', 64)];
+    let going = [Volume::detaching(VOL_D, "D", 64)];
+    let free = [Volume::available(VOL_D, "D", 64)];
+    let done = [Volume::attached(VOL_D, "D", 64)];
     laptop.reads(&[&going, &going, &free, &done]);
     let run = laptop.disk(&["-Add", "D", "-GiB", "64"]);
-    let attach = attach_call(VOL_D, 'D');
+    let attach = attach_call(VOL_D, "D");
     let calls = laptop.calls();
     let position = calls.iter().position(|c| *c == attach);
     // Refused at once, or attached once the volume was read as available; never attached sooner.
@@ -1066,27 +1078,79 @@ fn an_add_waits_for_a_disk_that_is_detaching() {
 }
 
 #[test]
-fn an_add_refuses_a_disk_it_cannot_go_on_with() {
-    let other_size = [Volume::available(VOL_D, 'D', 100)];
+fn an_add_raises_a_disk_that_is_there_by_one_change_and_lowers_nothing() {
+    let modifications = aws(
+        "ec2",
+        "describe-volumes-modifications",
+        &["--filters", &format!("Name=volume-id,Values={VOL_D}")],
+    );
+    let raised = |iops: &str| {
+        aws(
+            "ec2",
+            "modify-volume",
+            &[
+                "--volume-id",
+                VOL_D,
+                "--size",
+                "200",
+                "--iops",
+                iops,
+                "--throughput",
+                "1000",
+            ],
+        )
+    };
+    for (speed, iops) in [
+        (&["-Iops", "20000"][..], "20000"),
+        (&["-Iops", "3000", "-Mbps", "125"], "16000"),
+        (&[], "16000"),
+    ] {
+        let laptop = Laptop::new();
+        laptop.instance("running");
+        laptop.changes_succeed();
+        laptop.ok(
+            "ec2-describe-volumes-modifications",
+            "{\"VolumesModifications\":[]}\n",
+        );
+        laptop.reads(&[&[Volume::attached(VOL_D, "D", 100)]]);
+        let run = laptop.disk(&[&["-Add", "D", "-GiB", "200"], speed].concat());
+        assert_eq!(
+            laptop.calls(),
+            [
+                instance_call(INSTANCE),
+                read_call(),
+                modifications.clone(),
+                raised(iops),
+            ]
+        );
+        let line = format!(
+            "Raising disk D: of 'xpired.windows-amd64' from 100 GiB, 16000 IOPS and 1000 MiB/s to 200 GiB, {iops} IOPS and 1000 MiB/s..."
+        );
+        assert!(lines(&run).contains(&line), "{}", run.err());
+    }
+    // One that is larger is left, and its host's step is asked for.
     let laptop = Laptop::new();
     laptop.instance("running");
-    laptop.changes_succeed();
-    laptop.reads(&[&other_size]);
-    failed_with(
-        &laptop.disk(&["-Add", "D", "-GiB", "200"]),
-        "agentspace: Host 'xpired.windows-amd64' already has a D: of 100 GiB, not 200. If a -Grow to 200 GiB was just run, run this again in a minute; if none was, disk -Grow D adds to it.",
-    );
+    laptop.reads(&[&[Volume::attached(VOL_D, "D", 300)]]);
+    let run = laptop.disk(&["-Add", "D", "-GiB", "200"]);
     assert_eq!(laptop.calls(), [instance_call(INSTANCE), read_call()]);
+    assert_eq!(
+        lines(&run)[0],
+        "Disk D: of 'xpired.windows-amd64' already has 300 GiB, 16000 IOPS and 1000 MiB/s, at least what was asked, so it was left as it is."
+    );
+}
 
+#[test]
+fn an_add_refuses_a_disk_it_cannot_go_on_with() {
     let elsewhere = Volume {
         zone: OTHER_ZONE,
-        ..Volume::available(VOL_D, 'D', 64)
+        ..Volume::available(VOL_D, "D", 64)
     };
-    let broken = Volume::available(VOL_D, 'D', 64).state("error");
+    let broken = Volume::available(VOL_D, "D", 64).state("error");
     let taken = Volume {
         state: "in-use",
         attachment: Some((OTHER_INSTANCE, "attached")),
-        ..Volume::available(VOL_D, 'D', 64)
+        ..Volume::available(VOL_D, "D", 64)
     };
     for (volume, says) in [(elsewhere, "attach"), (broken, "-Remove"), (taken, "D:")] {
         let laptop = Laptop::new();
@@ -1112,8 +1176,8 @@ fn a_grow_adds_to_the_disks_size_in_one_change() {
     laptop.instance("running");
     laptop.changes_succeed();
     laptop.reads(&[&[
-        Volume::attached(VOL_E, 'E', 64),
-        Volume::attached(VOL_D, 'D', 100),
+        Volume::attached(VOL_E, "E", 64),
+        Volume::attached(VOL_D, "D", 100),
     ]]);
     let run = laptop.disk(&["-Grow", "d", "-GiB", "50"]);
     assert_eq!(
@@ -1136,7 +1200,7 @@ fn a_grow_refuses_a_disk_that_is_not_there_not_attached_or_would_be_too_large() 
     let laptop = Laptop::new();
     laptop.instance("running");
     laptop.changes_succeed();
-    laptop.reads(&[&[Volume::attached(VOL_E, 'E', 64)]]);
+    laptop.reads(&[&[Volume::attached(VOL_E, "E", 64)]]);
     failed_with(
         &laptop.disk(&["-Grow", "D", "-GiB", "50"]),
         "agentspace: Host 'xpired.windows-amd64' has no disk D:; disk -Add D makes one.",
@@ -1146,7 +1210,7 @@ fn a_grow_refuses_a_disk_that_is_not_there_not_attached_or_would_be_too_large() 
     let laptop = Laptop::new();
     laptop.instance("running");
     laptop.changes_succeed();
-    laptop.reads(&[&[Volume::available(VOL_D, 'D', 100)]]);
+    laptop.reads(&[&[Volume::available(VOL_D, "D", 100)]]);
     failed_naming(
         &laptop.disk(&["-Grow", "D", "-GiB", "50"]),
         &["-Add", "100"],
@@ -1156,7 +1220,7 @@ fn a_grow_refuses_a_disk_that_is_not_there_not_attached_or_would_be_too_large() 
     let laptop = Laptop::new();
     laptop.instance("running");
     laptop.changes_succeed();
-    laptop.reads(&[&[Volume::attached(VOL_D, 'D', 16000)]]);
+    laptop.reads(&[&[Volume::attached(VOL_D, "D", 16000)]]);
     failed_naming(&laptop.disk(&["-Grow", "D", "-GiB", "385"]), &["16384"]);
     assert_eq!(laptop.calls(), [instance_call(INSTANCE), read_call()]);
 }
@@ -1165,7 +1229,7 @@ fn a_grow_refuses_a_disk_that_is_not_there_not_attached_or_would_be_too_large() 
 fn a_volume_change_aws_refuses_fails_the_grow_with_its_text() {
     let laptop = Laptop::new();
     laptop.instance("running");
-    laptop.reads(&[&[Volume::attached(VOL_D, 'D', 100)]]);
+    laptop.reads(&[&[Volume::attached(VOL_D, "D", 100)]]);
     laptop.fail("ec2-modify-volume", "planted modify failure");
     failed_with(
         &laptop.disk(&["-Grow", "D", "-GiB", "50"]),
@@ -1201,8 +1265,8 @@ fn reads_then_delete(calls: &[Vec<String>], after: usize) {
 fn a_remove_of_a_disk_that_is_not_there_says_so_and_changes_nothing() {
     for list in [
         Vec::new(),
-        vec![Volume::available(VOL_D, 'D', 64).state("deleting")],
-        vec![Volume::available(VOL_E, 'E', 64)],
+        vec![Volume::available(VOL_D, "D", 64).state("deleting")],
+        vec![Volume::available(VOL_E, "E", 64)],
     ] {
         let laptop = Laptop::new();
         laptop.changes_succeed();
@@ -1221,9 +1285,9 @@ fn a_disk_on_a_stopped_host_is_detached_read_as_available_and_then_deleted() {
     laptop.instance("stopped");
     laptop.changes_succeed();
     laptop.reads(&[
-        &[Volume::attached(VOL_D, 'D', 64)],
-        &[Volume::detaching(VOL_D, 'D', 64)],
-        &[Volume::available(VOL_D, 'D', 64)],
+        &[Volume::attached(VOL_D, "D", 64)],
+        &[Volume::detaching(VOL_D, "D", 64)],
+        &[Volume::available(VOL_D, "D", 64)],
     ]);
     let run = laptop.disk(&REMOVE_D);
     assert_eq!(run.code, Some(0), "{}", run.err());
@@ -1257,9 +1321,9 @@ fn the_instance_asked_about_is_the_one_the_disk_is_attached_to() {
     let elsewhere = Volume {
         state: "in-use",
         attachment: Some((OTHER_INSTANCE, "attached")),
-        ..Volume::available(VOL_D, 'D', 64)
+        ..Volume::available(VOL_D, "D", 64)
     };
-    laptop.reads(&[&[elsewhere], &[Volume::available(VOL_D, 'D', 64)]]);
+    laptop.reads(&[&[elsewhere], &[Volume::available(VOL_D, "D", 64)]]);
     let run = laptop.disk(&REMOVE_D);
     assert_eq!(run.code, Some(0), "{}", run.err());
     let calls = laptop.calls();
@@ -1285,7 +1349,7 @@ fn a_disk_another_running_instance_has_is_not_removed() {
     let elsewhere = Volume {
         state: "in-use",
         attachment: Some((OTHER_INSTANCE, "attached")),
-        ..Volume::available(VOL_D, 'D', 64)
+        ..Volume::available(VOL_D, "D", 64)
     };
     laptop.reads(&[&[elsewhere]]);
     failed_with(
@@ -1299,7 +1363,7 @@ fn a_disk_another_running_instance_has_is_not_removed() {
 fn a_disk_that_is_not_attached_is_deleted_with_no_detach_and_no_instance_read() {
     let laptop = Laptop::new();
     laptop.changes_succeed();
-    laptop.reads(&[&[Volume::available(VOL_D, 'D', 64)]]);
+    laptop.reads(&[&[Volume::available(VOL_D, "D", 64)]]);
     let run = laptop.disk(&REMOVE_D);
     assert_eq!(run.code, Some(0), "{}", run.err());
     let calls = laptop.calls();
@@ -1315,7 +1379,7 @@ fn a_remove_on_a_running_host_that_cannot_sign_detaches_and_deletes_nothing() {
     let laptop = Laptop::new();
     laptop.instance("running");
     laptop.changes_succeed();
-    laptop.reads(&[&[Volume::attached(VOL_D, 'D', 64)]]);
+    laptop.reads(&[&[Volume::attached(VOL_D, "D", 64)]]);
     let run = laptop.disk(&REMOVE_D);
     assert_eq!(run.code, Some(1), "{}", run.err());
     assert_eq!(laptop.calls(), [read_call(), instance_call(INSTANCE)]);
@@ -1327,7 +1391,7 @@ fn a_remove_stopped_after_each_step_goes_on_with_the_same_command() {
     let laptop = Laptop::new();
     laptop.instance("stopped");
     laptop.changes_succeed();
-    laptop.reads(&[&[Volume::attached(VOL_D, 'D', 64)]]);
+    laptop.reads(&[&[Volume::attached(VOL_D, "D", 64)]]);
     laptop.fail("ec2-detach-volume", "planted detach failure");
     failed_with(
         &laptop.disk(&REMOVE_D),
@@ -1345,7 +1409,7 @@ fn a_remove_stopped_after_each_step_goes_on_with_the_same_command() {
     laptop.nth(
         "ec2-describe-volumes",
         1,
-        &volumes(&[Volume::attached(VOL_D, 'D', 64)]),
+        &volumes(&[Volume::attached(VOL_D, "D", 64)]),
     );
     laptop.fail_nth("ec2-describe-volumes", 2, "planted read failure");
     failed_with(&laptop.disk(&REMOVE_D), "agentspace: planted read failure");
@@ -1364,9 +1428,9 @@ fn a_remove_stopped_after_each_step_goes_on_with_the_same_command() {
     laptop.instance("stopped");
     laptop.changes_succeed();
     laptop.reads(&[
-        &[Volume::detaching(VOL_D, 'D', 64)],
-        &[Volume::detaching(VOL_D, 'D', 64)],
-        &[Volume::available(VOL_D, 'D', 64)],
+        &[Volume::detaching(VOL_D, "D", 64)],
+        &[Volume::detaching(VOL_D, "D", 64)],
+        &[Volume::available(VOL_D, "D", 64)],
     ]);
     laptop.fail("ec2-delete-volume", "planted delete failure");
     failed_with(
@@ -1380,7 +1444,7 @@ fn a_remove_stopped_after_each_step_goes_on_with_the_same_command() {
     // Run again with the volume detached: the delete alone is left.
     laptop.forget();
     laptop.changes_succeed();
-    laptop.reads(&[&[Volume::available(VOL_D, 'D', 64)]]);
+    laptop.reads(&[&[Volume::available(VOL_D, "D", 64)]]);
     let run = laptop.disk(&REMOVE_D);
     assert_eq!(run.code, Some(0), "{}", run.err());
     let calls = laptop.calls();
@@ -1402,8 +1466,8 @@ fn a_detach_never_read_as_finished_is_not_followed_by_a_delete() {
     laptop.instance("stopped");
     laptop.changes_succeed();
     laptop.reads(&[
-        &[Volume::attached(VOL_D, 'D', 64)],
-        &[Volume::detaching(VOL_D, 'D', 64)],
+        &[Volume::attached(VOL_D, "D", 64)],
+        &[Volume::detaching(VOL_D, "D", 64)],
     ]);
     let started = std::time::Instant::now();
     let run = laptop.disk(&REMOVE_D);
@@ -1449,13 +1513,13 @@ fn stack_call() -> Vec<String> {
 fn retire_refuses_a_host_with_a_disk_and_names_it_after_one_read() {
     for (list, has) in [
         (
-            vec![Volume::available(VOL_D, 'D', 200)],
+            vec![Volume::available(VOL_D, "D", 200)],
             "disk D: (200 GiB)",
         ),
         (
             vec![
-                Volume::attached(VOL_E, 'E', 64),
-                Volume::available(VOL_D, 'D', 200),
+                Volume::attached(VOL_E, "E", 64),
+                Volume::available(VOL_D, "D", 200),
             ],
             "disks D: (200 GiB) and E: (64 GiB)",
         ),
@@ -1490,7 +1554,7 @@ fn retire_refuses_when_the_disks_cannot_be_read() {
 #[test]
 fn retire_goes_on_when_the_host_has_no_disk_left() {
     let laptop = Laptop::new();
-    laptop.reads(&[&[Volume::available(VOL_D, 'D', 200).state("deleting")]]);
+    laptop.reads(&[&[Volume::available(VOL_D, "D", 200).state("deleting")]]);
     laptop.fail("cloudformation-describe-stacks", NO_STACK);
     let run = laptop.run(&RETIRE);
     assert_eq!(run.code, Some(0), "{}", run.err());
@@ -1501,7 +1565,7 @@ fn retire_goes_on_when_the_host_has_no_disk_left() {
 fn retire_checks_the_leases_before_it_reads_a_disk() {
     let laptop = Laptop::new();
     laptop.write_leases(&[PENDING_LEASE.to_string()]);
-    laptop.reads(&[&[Volume::available(VOL_D, 'D', 200)]]);
+    laptop.reads(&[&[Volume::available(VOL_D, "D", 200)]]);
     failed_with(
         &laptop.run(&RETIRE),
         "agentspace: Project 'xpired' has a live lease on windows/amd64, so its host 'xpired.windows-amd64' is not retired.",
@@ -1532,12 +1596,12 @@ const AMD: Nix = Nix {
     stack: "agentspace-linux-amd64-host-xpired",
 };
 
-fn linux_device(letter: char) -> &'static str {
+fn linux_device(letter: &str) -> &'static str {
     match letter {
-        'D' => "/dev/sdf",
-        'E' => "/dev/sdg",
-        'F' => "/dev/sdh",
-        'G' => "/dev/sdi",
+        "D" => "/dev/sdf",
+        "E" => "/dev/sdg",
+        "F" => "/dev/sdh",
+        "G" => "/dev/sdi",
         _ => panic!("a disk's letter"),
     }
 }
@@ -1560,7 +1624,7 @@ impl Nix {
         let mut text = volumes(list)
             .replace("windows/amd64", self.platform)
             .replace(HOST, self.host);
-        for letter in ['D', 'E', 'F', 'G'] {
+        for letter in ["D", "E", "F", "G"] {
             text = text.replace(
                 &format!("\"Device\":\"{}\"", device(letter)),
                 &format!("\"Device\":\"{}\"", linux_device(letter)),
@@ -1599,7 +1663,7 @@ impl Nix {
         )
     }
 
-    fn create_call(self, letter: char, size: u32) -> Vec<String> {
+    fn create_call(self, letter: &str, size: u32) -> Vec<String> {
         create_call(letter, size)
             .into_iter()
             .map(|a| {
@@ -1609,7 +1673,8 @@ impl Nix {
             .collect()
     }
 
-    fn attach_call(self, volume: &str, letter: char) -> Vec<String> {
+    /// The first device that is free, whatever the disk is called.
+    fn attach_call(self, volume: &str) -> Vec<String> {
         aws(
             "ec2",
             "attach-volume",
@@ -1619,7 +1684,7 @@ impl Nix {
                 "--instance-id",
                 INSTANCE,
                 "--device",
-                linux_device(letter),
+                "/dev/sdf",
             ],
         )
     }
@@ -1777,49 +1842,106 @@ fn discard_work_is_disks_removes_alone_and_not_windows() {
     );
 }
 
-// Plants: G-DEVICE, G-PLATFORM-TAG.
+const REPO: &str = "agentspace-git-repo";
+
+/// D219 N4: a letter makes no new disk on Linux, and attaches one that is there.
 #[test]
-fn a_linux_add_from_nothing_makes_the_volume_and_attaches_it_at_its_device() {
+fn a_letter_makes_no_new_linux_disk_and_attaches_the_one_that_is_there() {
     for nix in [ARM, AMD] {
-        for (letter, given) in [('D', "D"), ('E', "e"), ('F', "F"), ('G', "g")] {
+        for (letter, given) in [("D", "D"), ("E", "e"), ("F", "F"), ("G", "g")] {
+            let laptop = nix.laptop("running", &[]);
+            failed_with(
+                &nix.disk(&laptop, &["-Add", given, "-GiB", "100"]),
+                &format!(
+                    "agentspace: Host '{}' has no disk {letter}:, and a new disk of a Linux host MUST have a name, not a letter. Say what is on the disk, such as agentspace-git-repo, or which ticket it is for, such as 9876-scratch-storage.",
+                    nix.host
+                ),
+            );
+            assert_eq!(laptop.calls(), [instance_call(INSTANCE), nix.read_call()]);
+
             let laptop = nix.laptop("running", &[]);
             nix.reads(
                 &laptop,
                 &[
-                    &[],
                     &[Volume::available(VOL_D, letter, 100)],
                     &[Volume::attached(VOL_D, letter, 100)],
                 ],
             );
             // The host's own step signs for the host, which fails here where no CA can be made.
-            let run = nix.disk(&laptop, &["-Add", given, "-GiB", "100"]);
+            nix.disk(&laptop, &["-Add", given, "-GiB", "100"]);
             assert_eq!(
                 laptop.calls(),
                 [
                     instance_call(INSTANCE),
                     nix.read_call(),
-                    nix.create_call(letter, 100),
+                    nix.attach_call(VOL_D),
                     nix.read_call(),
-                    nix.attach_call(VOL_D, letter),
-                    nix.read_call(),
-                ],
-                "{}",
-                run.err()
+                ]
             );
-            let making = format!("Making disk {letter}: of 100 GiB for '{}'...", nix.host);
-            assert!(lines(&run).contains(&making), "{}", run.err());
         }
     }
+}
+
+/// The host is asked whether it can take the disk before AWS is asked for anything, so a host nobody
+/// can sign for gets none.
+#[test]
+fn a_named_linux_disk_is_not_made_when_its_host_cannot_be_asked() {
+    for nix in [ARM, AMD] {
+        for list in [vec![], vec![Volume::available(VOL_D, REPO, 64)]] {
+            let laptop = nix.laptop("running", &list);
+            let run = nix.disk(&laptop, &["-Add", REPO, "-GiB", "100"]);
+            assert_eq!(run.code, Some(1), "{}", run.err());
+            assert_eq!(laptop.calls(), [instance_call(INSTANCE), nix.read_call()]);
+        }
+    }
+}
+
+#[test]
+fn a_named_linux_disk_is_listed_and_removed_by_its_name() {
+    let laptop = ARM.laptop(
+        "stopped",
+        &[
+            Volume::available(VOL_E, REPO, 64),
+            Volume::available(VOL_D, "D", 32),
+        ],
+    );
+    assert_eq!(
+        lines(&ARM.disk(&laptop, &[])),
+        [
+            format!(
+                "D:                  32 GiB gp3, 16000 IOPS, 1000 MiB/s ({VOL_D}), not attached"
+            ),
+            format!(
+                "agentspace-git-repo 64 GiB gp3, 16000 IOPS, 1000 MiB/s ({VOL_E}), not attached"
+            ),
+        ]
+    );
+    let run = ARM.disk(
+        &laptop,
+        &[
+            "-Remove",
+            REPO,
+            "-Confirm",
+            "xpired:agentspace-git-repo",
+            "-DiscardWork",
+        ],
+    );
+    assert_eq!(run.code, Some(0), "{}", run.err());
+    assert_eq!(laptop.calls().last(), Some(&delete_call(VOL_E)));
+    assert_eq!(
+        lines(&run).last().map(String::as_str),
+        Some("Disk agentspace-git-repo of 'xpired' is gone.")
+    );
 }
 
 // Plants: G-PLATFORM-TAG, G-LINUX-MAX-16384, G-GROW-TOTAL.
 #[test]
 fn a_linux_grow_past_512_is_refused_before_any_change() {
-    let laptop = ARM.laptop("running", &[Volume::attached(VOL_D, 'D', 500)]);
+    let laptop = ARM.laptop("running", &[Volume::attached(VOL_D, "D", 500)]);
     failed_naming(&ARM.disk(&laptop, &["-Grow", "D", "-GiB", "13"]), &["512"]);
     no_volume_change(&laptop);
 
-    let laptop = ARM.laptop("running", &[Volume::attached(VOL_D, 'D', 500)]);
+    let laptop = ARM.laptop("running", &[Volume::attached(VOL_D, "D", 500)]);
     ARM.disk(&laptop, &["-Grow", "D", "-GiB", "12"]);
     assert_eq!(
         laptop.calls(),
@@ -1835,7 +1957,7 @@ fn a_linux_grow_past_512_is_refused_before_any_change() {
 #[test]
 fn every_disk_line_a_linux_message_gives_names_the_hosts_platform() {
     for nix in [ARM, AMD] {
-        let laptop = nix.laptop("running", &[Volume::available(VOL_D, 'D', 100)]);
+        let laptop = nix.laptop("running", &[Volume::available(VOL_D, "D", 100)]);
         failed_naming(
             &nix.disk(&laptop, &["-Grow", "D", "-GiB", "1"]),
             &[&format!("{} -Add D -GiB 100", nix.line())],
@@ -1843,7 +1965,7 @@ fn every_disk_line_a_linux_message_gives_names_the_hosts_platform() {
         no_volume_change(&laptop);
 
         // A volume in the state error is removed with -DiscardWork, since nobody can look at it.
-        let broken = [Volume::available(VOL_D, 'D', 64).state("error")];
+        let broken = [Volume::available(VOL_D, "D", 64).state("error")];
         let laptop = nix.laptop("running", &broken);
         failed_naming(
             &nix.disk(&laptop, &["-Add", "D", "-GiB", "64"]),
@@ -1868,8 +1990,8 @@ fn not_attached(nix: Nix, size: u32) -> String {
 // Plants: G-PLATFORM-IN-LINES, G-NOT-ATTACHED-GOES-ON.
 #[test]
 fn a_linux_remove_is_refused_without_discard_work_when_the_disk_is_not_attached() {
-    let detaching = [Volume::detaching(VOL_D, 'D', 64)];
-    let free = [Volume::available(VOL_D, 'D', 64)];
+    let detaching = [Volume::detaching(VOL_D, "D", 64)];
+    let free = [Volume::available(VOL_D, "D", 64)];
     for nix in [ARM, AMD] {
         for list in [&free[..], &detaching] {
             let laptop = nix.laptop("running", list);
@@ -1881,7 +2003,7 @@ fn a_linux_remove_is_refused_without_discard_work_when_the_disk_is_not_attached(
     let elsewhere = Volume {
         state: "in-use",
         attachment: Some((OTHER_INSTANCE, "attached")),
-        ..Volume::available(VOL_D, 'D', 64)
+        ..Volume::available(VOL_D, "D", 64)
     };
     let laptop = ARM.laptop("running", &[elsewhere]);
     laptop.ok(
@@ -1899,7 +2021,7 @@ fn a_linux_remove_is_refused_without_discard_work_when_the_disk_is_not_attached(
 fn a_linux_remove_is_refused_without_discard_work_when_the_host_is_not_running() {
     for nix in [ARM, AMD] {
         for state in ["stopped", "stopping", "pending"] {
-            let laptop = nix.laptop(state, &[Volume::attached(VOL_D, 'D', 64)]);
+            let laptop = nix.laptop(state, &[Volume::attached(VOL_D, "D", 64)]);
             failed_with(
                 &nix.remove(&laptop, false),
                 &format!(
@@ -1923,7 +2045,7 @@ fn a_linux_disk_another_running_instance_has_is_not_removed_with_or_without_disc
         let elsewhere = Volume {
             state: "in-use",
             attachment: Some((OTHER_INSTANCE, "attached")),
-            ..Volume::available(VOL_D, 'D', 64)
+            ..Volume::available(VOL_D, "D", 64)
         };
         let laptop = ARM.laptop("running", &[elsewhere]);
         laptop.ok(
@@ -1943,14 +2065,14 @@ fn a_linux_disk_another_running_instance_has_is_not_removed_with_or_without_disc
 fn a_linux_remove_on_a_running_host_that_cannot_sign_detaches_and_deletes_nothing() {
     // With no certificate authority in the home the host cannot be reached, so nobody can look.
     for discard in [false, true] {
-        let laptop = ARM.laptop("running", &[Volume::attached(VOL_D, 'D', 64)]);
+        let laptop = ARM.laptop("running", &[Volume::attached(VOL_D, "D", 64)]);
         let run = ARM.remove(&laptop, discard);
         assert_eq!(run.code, Some(1), "{}", run.err());
         no_volume_change(&laptop);
     }
     // With -DiscardWork a running host is asked even for a disk it does not have attached, so that
     // the record there goes; here it cannot be asked, and nothing is deleted.
-    let laptop = ARM.laptop("running", &[Volume::available(VOL_D, 'D', 64)]);
+    let laptop = ARM.laptop("running", &[Volume::available(VOL_D, "D", 64)]);
     let run = ARM.remove(&laptop, true);
     assert_eq!(run.code, Some(1), "{}", run.err());
     assert!(
@@ -1969,8 +2091,8 @@ fn a_linux_remove_with_discard_work_on_a_stopped_host_detaches_and_deletes() {
         nix.reads(
             &laptop,
             &[
-                &[Volume::attached(VOL_D, 'D', 64)],
-                &[Volume::available(VOL_D, 'D', 64)],
+                &[Volume::attached(VOL_D, "D", 64)],
+                &[Volume::available(VOL_D, "D", 64)],
             ],
         );
         let run = nix.remove(&laptop, true);
@@ -1990,7 +2112,7 @@ fn a_linux_remove_with_discard_work_on_a_stopped_host_detaches_and_deletes() {
             Some(&format!("Disk D: of '{}' is gone.", nix.host))
         );
 
-        let laptop = nix.laptop("stopped", &[Volume::available(VOL_D, 'D', 64)]);
+        let laptop = nix.laptop("stopped", &[Volume::available(VOL_D, "D", 64)]);
         let run = nix.remove(&laptop, true);
         assert_eq!(run.code, Some(0), "{}", run.err());
         assert_eq!(laptop.calls().last(), Some(&delete_call(VOL_D)));
@@ -2022,7 +2144,7 @@ impl Nix {
 fn a_linux_remove_with_discard_work_deletes_an_unattached_disk_whose_host_is_gone() {
     for nix in [ARM, AMD] {
         for terminated in [false, true] {
-            let laptop = nix.laptop("terminated", &[Volume::available(VOL_D, 'D', 64)]);
+            let laptop = nix.laptop("terminated", &[Volume::available(VOL_D, "D", 64)]);
             if !terminated {
                 laptop.fail("ec2-describe-instances", NO_INSTANCE);
             }
@@ -2054,7 +2176,7 @@ fn a_linux_remove_with_discard_work_is_refused_when_a_read_of_its_host_failed() 
     ];
     for failure in failures {
         for of_the_stack in [false, true] {
-            let laptop = ARM.laptop("stopped", &[Volume::available(VOL_D, 'D', 64)]);
+            let laptop = ARM.laptop("stopped", &[Volume::available(VOL_D, "D", 64)]);
             if of_the_stack {
                 laptop.fail("ec2-describe-instances", NO_INSTANCE);
                 laptop.fail("cloudformation-describe-stacks", failure);
@@ -2069,7 +2191,7 @@ fn a_linux_remove_with_discard_work_is_refused_when_a_read_of_its_host_failed() 
         }
     }
     // An answer with no state in it says nothing of the host either.
-    let laptop = ARM.laptop("stopped", &[Volume::available(VOL_D, 'D', 64)]);
+    let laptop = ARM.laptop("stopped", &[Volume::available(VOL_D, "D", 64)]);
     laptop.ok("ec2-describe-instances", "{\"Reservations\":[]}\n");
     laptop.fail("cloudformation-describe-stacks", &ARM.no_stack());
     failed_naming(&ARM.remove(&laptop, true), &["Unexpected answer"]);
@@ -2088,7 +2210,7 @@ fn retire_args(nix: Nix) -> Vec<&'static str> {
 #[test]
 fn retire_refuses_a_linux_host_with_a_disk_and_names_it_after_one_read() {
     for nix in [ARM, AMD] {
-        let laptop = nix.laptop("stopped", &[Volume::available(VOL_D, 'D', 200)]);
+        let laptop = nix.laptop("stopped", &[Volume::available(VOL_D, "D", 200)]);
         laptop.fail("cloudformation-describe-stacks", NO_STACK);
         let before = laptop.hosts();
         let run = laptop.run(&retire_args(nix));
@@ -2225,7 +2347,7 @@ mod signed {
             .collect()
     }
 
-    fn assert_set_up(step: &str, volume: &str, letter: char, size: u32) {
+    fn assert_set_up(step: &str, volume: &str, letter: &str, size: u32) {
         for part in [
             "agentspace-disk.ps1".to_string(),
             "-SetUp".to_string(),
@@ -2255,8 +2377,8 @@ mod signed {
             &rig,
             &[
                 &[],
-                &[Volume::available(VOL_D, 'D', 200)],
-                &[Volume::attached(VOL_D, 'D', 200)],
+                &[Volume::available(VOL_D, "D", 200)],
+                &[Volume::attached(VOL_D, "D", 200)],
             ],
         );
         let (code, said) = disk(&rig, &["-Add", "D", "-GiB", "200"]);
@@ -2274,7 +2396,7 @@ mod signed {
             ]
         );
         let steps = steps(&rig);
-        assert_set_up(&steps[0], VOL_D, 'D', 200);
+        assert_set_up(&steps[0], VOL_D, "D", 200);
         let at = |wanted: &str| said.iter().position(|l| l == wanted);
         let setting = at("Setting disk D: up on the host...");
         let ready = at("Disk D: is ready on 'xpired.windows-amd64'.");
@@ -2285,7 +2407,7 @@ mod signed {
     #[test]
     fn an_add_whose_host_step_failed_runs_that_step_again_and_nothing_else() {
         let Some(rig) = signed_rig() else { return };
-        reads(&rig, &[&[Volume::attached(VOL_D, 'D', 64)]]);
+        reads(&rig, &[&[Volume::attached(VOL_D, "D", 64)]]);
         rig.fail("ssh", "planted host line\n", 1);
         let (code, said) = disk(&rig, &["-Add", "D", "-GiB", "64"]);
         assert_eq!(code, Some(1), "{said:?}");
@@ -2309,8 +2431,8 @@ mod signed {
         reads(
             &rig,
             &[
-                &[Volume::attached(VOL_D, 'D', 100)],
-                &[Volume::attached(VOL_D, 'D', 150)],
+                &[Volume::attached(VOL_D, "D", 100)],
+                &[Volume::attached(VOL_D, "D", 150)],
             ],
         );
         rig.fail("ssh", "planted host line\n", 1);
@@ -2338,7 +2460,7 @@ mod signed {
             ]
         );
         for step in steps(&rig) {
-            assert_set_up(&step, VOL_D, 'D', 150);
+            assert_set_up(&step, VOL_D, "D", 150);
         }
     }
 
@@ -2348,8 +2470,8 @@ mod signed {
         reads(
             &rig,
             &[
-                &[Volume::attached(VOL_D, 'D', 64)],
-                &[Volume::available(VOL_D, 'D', 64)],
+                &[Volume::attached(VOL_D, "D", 64)],
+                &[Volume::available(VOL_D, "D", 64)],
             ],
         );
         let (code, said) = disk(&rig, &REMOVE_D);
@@ -2375,7 +2497,7 @@ mod signed {
     #[test]
     fn a_failed_release_is_followed_by_no_detach_and_no_delete() {
         let Some(rig) = signed_rig() else { return };
-        reads(&rig, &[&[Volume::attached(VOL_D, 'D', 64)]]);
+        reads(&rig, &[&[Volume::attached(VOL_D, "D", 64)]]);
         rig.fail("ssh", "planted host line\n", 1);
         let (code, said) = disk(&rig, &REMOVE_D);
         assert_eq!(code, Some(1), "{said:?}");
@@ -2434,8 +2556,15 @@ mod signed {
             .collect();
         assert_eq!(sent.len(), arguments.len(), "ssh calls");
         for (text, wanted) in sent.iter().zip(arguments) {
+            let run = if wanted.contains("--name ") {
+                format!(
+                    "sudo -n /usr/local/sbin/agentspace-disk {wanted}; c=$?; if test $c -eq 2; then echo 'agentspace-disk on this host is older than disks with names; run agentspace-operator sync first' >&2; fi; exit $c"
+                )
+            } else {
+                format!("exec sudo -n /usr/local/sbin/agentspace-disk {wanted}")
+            };
             let whole = format!(
-                "if test -x /usr/local/sbin/agentspace-disk; then exec sudo -n /usr/local/sbin/agentspace-disk {wanted}; fi; echo 'agentspace-disk is not on this host; run agentspace-operator sync first' >&2; exit 1"
+                "if test -x /usr/local/sbin/agentspace-disk; then {run}; fi; echo 'agentspace-disk is not on this host; run agentspace-operator sync first' >&2; exit 1"
             );
             assert!(
                 text.contains(&whole),
@@ -2458,7 +2587,7 @@ mod signed {
     }
 
     #[test]
-    fn a_linux_add_sets_the_disk_up_on_the_host() {
+    fn a_linux_add_asks_the_host_and_then_makes_the_disk_and_sets_it_up() {
         for nix in [ARM, AMD] {
             let Some(rig) = signed_linux(nix) else { return };
             linux_reads(
@@ -2466,18 +2595,57 @@ mod signed {
                 nix,
                 &[
                     &[],
-                    &[Volume::available(VOL_D, 'D', 200)],
-                    &[Volume::attached(VOL_D, 'D', 200)],
+                    &[Volume::available(VOL_D, REPO, 200)],
+                    &[Volume::attached(VOL_D, REPO, 200)],
                 ],
             );
-            let (code, said) = linux(&rig, nix, &["-Add", "D", "-GiB", "200"]);
+            let (code, said) = linux(&rig, nix, &["-Add", REPO, "-GiB", "200"]);
             assert_eq!(code, Some(0), "{said:?}");
+            assert_eq!(
+                rig.keys(),
+                [
+                    "ec2-describe-instances",
+                    "ec2-describe-volumes",
+                    "ssh",
+                    "ec2-create-volume",
+                    "ec2-describe-volumes",
+                    "ec2-attach-volume",
+                    "ec2-describe-volumes",
+                    "ssh",
+                ]
+            );
+            let args: Vec<Vec<String>> = rig.calls().iter().map(|c| c.args.clone()).collect();
+            assert_eq!(args[3], nix.create_call(REPO, 200));
+            assert_eq!(args[5], nix.attach_call(VOL_D));
             assert_linux_steps(
                 &rig,
                 nix,
-                &[format!("set-up --volume {VOL_D} --letter D --gib 200")],
+                &[
+                    format!("check --name {REPO}"),
+                    format!("set-up --volume {VOL_D} --name {REPO} --gib 200"),
+                ],
             );
         }
+    }
+
+    #[test]
+    fn a_linux_host_that_cannot_take_a_disk_gets_none() {
+        let Some(rig) = signed_linux(ARM) else { return };
+        linux_reads(&rig, ARM, &[&[]]);
+        rig.fail("ssh", "planted host line\n", 1);
+        let (code, said) = linux(&rig, ARM, &["-Add", REPO, "-GiB", "200"]);
+        assert_eq!(code, Some(1), "{said:?}");
+        assert!(said.contains(&"planted host line".to_string()), "{said:?}");
+        assert_eq!(
+            said.last().map(String::as_str),
+            Some(
+                "agentspace: The host cannot take disk agentspace-git-repo yet, so nothing was changed. The line above says why."
+            )
+        );
+        assert_eq!(
+            rig.keys(),
+            ["ec2-describe-instances", "ec2-describe-volumes", "ssh"]
+        );
     }
 
     #[test]
@@ -2488,8 +2656,8 @@ mod signed {
                 &rig,
                 ARM,
                 &[
-                    &[Volume::attached(VOL_D, 'D', 64)],
-                    &[Volume::available(VOL_D, 'D', 64)],
+                    &[Volume::attached(VOL_D, "D", 64)],
+                    &[Volume::available(VOL_D, "D", 64)],
                 ],
             );
             let confirm = ARM.confirm();
@@ -2513,7 +2681,7 @@ mod signed {
     #[test]
     fn a_linux_host_that_does_not_let_go_keeps_its_disk() {
         let Some(rig) = signed_linux(ARM) else { return };
-        linux_reads(&rig, ARM, &[&[Volume::attached(VOL_D, 'D', 64)]]);
+        linux_reads(&rig, ARM, &[&[Volume::attached(VOL_D, "D", 64)]]);
         rig.fail("ssh", "planted host line\n", 1);
         let confirm = ARM.confirm();
         let (code, said) = linux(&rig, ARM, &remove_args(&confirm, false));
@@ -2534,7 +2702,7 @@ mod signed {
     #[test]
     fn a_running_linux_host_is_asked_to_let_go_of_a_disk_it_does_not_have_attached() {
         let Some(rig) = signed_linux(ARM) else { return };
-        linux_reads(&rig, ARM, &[&[Volume::available(VOL_D, 'D', 64)]]);
+        linux_reads(&rig, ARM, &[&[Volume::available(VOL_D, "D", 64)]]);
         let confirm = ARM.confirm();
         let (code, said) = linux(&rig, ARM, &remove_args(&confirm, true));
         assert_eq!(code, Some(0), "{said:?}");
@@ -2554,8 +2722,8 @@ mod signed {
                     &rig,
                     nix,
                     &[
-                        &[Volume::attached(VOL_D, 'D', 64)],
-                        &[Volume::available(VOL_D, 'D', 64)],
+                        &[Volume::attached(VOL_D, "D", 64)],
+                        &[Volume::available(VOL_D, "D", 64)],
                     ],
                 );
                 rig.fail(failing, "planted aws failure", 254);
