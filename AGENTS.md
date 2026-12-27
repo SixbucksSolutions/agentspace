@@ -1158,6 +1158,12 @@ stub's child then ran `claude -c`, which continued its dev lead's own conversati
 29 seconds. That copy told the architect that the story was blocked; it changed no file. A check that uses
 such a stub MUST show that its interpreter is python3 before it runs, and that no stub is left after it.
 
+**A test MUST NOT end a process by its process ID alone** (found in v1.16-T01, 2026-12-27). A system gives an ID again once its program has ended, and
+Windows does so within seconds. #0541's test ended whatever still had the ID of one of its own finished programs. On Terry's laptop, from about 12:49pm to 1:00pm Eastern, that
+ended six test programs of another story, the ssh and scp of new hosts being set up, and the keeper's request watch, and nobody can tell what else, since Windows writes nothing for
+it. A test MUST hold the process's handle, or a job object, or compare its start time first. **A test's own code is read in a review as the product's is, above all what it ends or
+deletes,** before it runs on the laptop: the architect had read the script, and not its test.
+
 **A test MUST NOT print, log or format the values of an environment it captured** (found in
 v0.06-T01, 2026-11-19). E0.06-T01-S04's harness recorded the whole environment a fake ssh saw and
 derived `Debug` on it, so one failing assertion printed every variable into a subagent's tool
