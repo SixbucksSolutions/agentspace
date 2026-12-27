@@ -41,10 +41,9 @@ agentspace lease create --project <project> --platform windows/amd64 --size 2xl 
 - **A disk stays, and is paid for, until it is removed**, while the host is stopped too (D217 K4). No release removes
   one, and neither does a lease that leaves it out. Removing one takes Terry's word
   ([A Linux host's disks](#a-linux-hosts-disks), [A Windows host's disks](#a-windows-hosts-disks-and-what-a-stop-keeps)).
-- **Treat `/data` on Linux, and `D:` to `G:` on Windows, as managed storage, because they are.** On Linux a project MUST NOT
-  touch `/etc/fstab` for a disk: agentspace mounts each one, and a line there can keep the host from starting ([No disk in
-  `/etc/fstab`](#no-disk-in-etcfstab)). On Windows it MUST NOT build Windows itself or a user's profile on one ([An added
-  disk is managed storage](#an-added-disk-is-managed-storage)).
+- **agentspace is a fully managed service.** What it manages on a host, `/data` and `D:` to `G:` among it, a project MUST
+  NOT change, and bad results of a change are not agentspace's problem ([the
+  list](#agentspace-is-a-fully-managed-service)).
 - **Another platform is another host**, with disks of its own, and the project MUST be approved for it first:
   agentspace's keeper adds it on Terry's word.
 - **A project's keeper on the laptop runs these lines, or Terry.** A session on a host asks its project's keeper
@@ -92,6 +91,37 @@ memory, so each shows somewhat less than was asked.
 **To tell whether v1.16 is installed**, run `agentspace lease create --help`. If it lists no `--memory`, or says that
 the build does not serve it yet, it is not: each Linux size still has its old memory, and a lease MUST leave
 `--memory` and `--disk` out, since it gets nothing at all with them.
+
+## agentspace is a fully managed service
+
+**A project has root on its host, or is an administrator there, so it can change anything. It MUST NOT change what
+agentspace manages, and any bad results are the project's own to bear, not agentspace's problem** (D226): a host that does
+not come up, lost data, or no more service. Agentspace does not look for such changes, owes no mending, and MAY retire
+such a host.
+
+**What agentspace manages:**
+
+| | On Linux | On Windows |
+|---|---|---|
+| **The added disks** | Their places under `/data`, their mounts and file systems, and `/etc/fstab` for them | The letters `D:` to `G:`, their partitions and file systems |
+| **The way in** | sshd, its settings and `/etc/ssh/sshrc`, the key it trusts, and the Session Manager agent | sshd, its settings, the key it trusts and its default shell, and the Session Manager agent |
+| **The login user** | `ubuntu` and its `sudo` | `agent`, its password and its place in Administrators |
+| **Its own programs** | What is named `agentspace-*` in `/usr/local` and in systemd, `/etc/agentspace` and `/var/lib/agentspace` | `C:\ProgramData\agentspace` and the tasks under `\agentspace\` |
+| **Patching** | The patch run at each boot and its restart | The same, and Windows Update's settings |
+| **The network** | The host's own network settings, and the ports 8811 and 53147, which carry the board | The same |
+| **Swap, logs and metrics** | `/swapfile`, the journal's size limit and the CloudWatch agent | The CloudWatch agent |
+| **Wrappers and sign-ins** | `gh`, `git` and `localswim` in `/usr/local/bin`, and `~/.config/agentspace` | `localswim`, gh's sign-in file, `GH_CONFIG_DIR`, and Git's sign-in to `github.com` |
+| **The agents' rules and settings** | `~/.claude/CLAUDE.md`, `~/.codex/AGENTS.md` and `/etc/codex/config.toml` | `CLAUDE.md` in `agent`'s `.claude` |
+| **On a GPU host** | None | The GPU's driver, the signed-in desktop, DCV and Tailscale |
+| **In AWS** | The host, its disks, their tags and all else that is there for it | The same |
+
+**All the rest is the project's, to use freely:** its files, checkouts and build output, the packages and toolchains it
+installs, the programs it runs, and its sessions with their own settings. Agentspace brings Node, `uv` and, on Linux, Codex
+to their newest version at each boot, so a project that needs an older one SHOULD install its own beside it.
+
+**A project that needs something on the list changed asks agentspace's keeper** ([What a project asks of agentspace's
+keeper](#what-a-project-asks-of-agentspaces-keeper)). Two examples are worked out below: [no disk in
+`/etc/fstab`](#no-disk-in-etcfstab), and [what an added Windows disk is not for](#an-added-disk-is-managed-storage).
 
 ## About this guide
 
@@ -660,10 +690,9 @@ disk itself, after the boot, and nothing waits for it, so a host comes up even w
 - **A line there for a disk that is gone can stop the boot, and ssh with it**, so nobody can log in to take it out. It has
   happened on a host. `nofail` in the line helps for a disk of the project's own making. For agentspace's disks no line is
   right.
-- **Such an edit can keep agentspace from serving the project at all**: a host that does not come up takes no lease, no
-  repair over ssh and no new disk.
-- **The project has root on its host, so this is its own to keep.** Agentspace does not look for such lines and does not
-  mend them. A host that does not come up for one is the project's loss, with whatever was on its own disk alone.
+- **Such an edit can keep agentspace from serving the project at all**, and that is the project's own to bear ([agentspace
+  is a fully managed service](#agentspace-is-a-fully-managed-service)). Agentspace does not look for such lines and does not
+  mend them.
 - **In its place, ask for the disk in the lease**, and have a script that needs it wait for
   `mountpoint /data/<name>` to succeed.
 
