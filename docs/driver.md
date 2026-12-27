@@ -367,6 +367,8 @@ credential, makes the lease reachable, and says how.**
 | Size | A normalized [size](lease-api.md#size) | Any well-formed one, supported or not. |
 | GPU | `l4`, `l40s` or none, a normalized [GPU](lease-api.md#gpu) | From v1.15 (D206 G1, G2; #0544): the model the lease asks for, from the record's `gpu` or `create --gpu`, never re-derived. None says that the lease asks for no GPU, and is a request as it was before v1.15. |
 | Class | `c`, `m`, `r` or none, a normalized [class](lease-api.md#class) | From v1.15 (D206 G4c, #0574; `r` by D206 G4f, #0594): the class the lease asks for, from the record's `class` or `create --class`, never re-derived, and never beside a GPU. None is judged by the size's own minimum on the platform, not as `m`. |
+| Memory | A whole number of GiB, 1 to 65536, or none, a normalized memory ([lease-api.md](lease-api.md#fields)) | From v1.16 (D217 M2; #0606): `memory_gib`, what the lease asks for, from the record's `memory_gib` or `create --memory`, never re-derived, and never beside a class. None says that the lease asks for its size's own. |
+| Disks | A list of 0 to 4 disks, each a name, GiB, and optional IOPS and MiB/s, in the order given | From v1.16 (D217 K1, D219; #0606): `disks`, from the record's `disks` or `create --disk`, normalized and never re-derived. Each name is a letter where the platform's OS part is `windows`, and a slug on every other. A figure not given is none. |
 | TTL | A whole number of seconds, from 60 to 86400 | The CLI has refused anything else. A driver MUST NOT clamp it. |
 | OpenSSH client folder | Optional text | The caller's `AGENTSPACE_SSH_DIR` when it is set and not empty, and otherwise absent. The folder whose configuration the alias is added to. For tests and worktrees ([lease-api.md](lease-api.md#environment)). |
 | Transport override | Optional text | The caller's `AGENTSPACE_PROXY_COMMAND` when it is set and not empty, and otherwise absent. Replaces the driver's own way to reach the host ([Reachability](#reachability)). For tests and worktrees. |
@@ -398,7 +400,7 @@ driver's release step also appends one line to `release.log` in it
 | State | Other members | Meaning |
 |---|---|---|
 | `ready` | Host alias, user, expires at | The lease's credential and alias are in place, and a connection through the alias is expected to succeed until the expiry. From v1.05, the host takes SSH now (D153 F1) |
-| `unsatisfiable` | Reasons, 1 to 4 | The request cannot be met as asked ([Unsatisfiable requests](#unsatisfiable-requests)). Nothing was issued |
+| `unsatisfiable` | Reasons, 1 to 6 | The request cannot be met as asked ([Unsatisfiable requests](#unsatisfiable-requests)). Nothing was issued |
 | `pending` | None | Accepted, not yet ready. No credential has been issued. The prototype's driver never answers it; the EC2 driver answers it from v0.07 for a project whose host is not `ready`, and from v0.09 for one whose `ready` host is to be resized for it, or has no recorded type the map holds, or that has a `pending` lease already, and from v1.05 for a lease exactly its `ready` host's size while no other live `ready` lease of the project on the platform holds the host (D153 F1, D156 T4; [Where it places a lease](#where-it-places-a-lease)), and from v1.15 for a lease that asks for a GPU on a host with no full run recorded ([On a `ready` host](#on-a-ready-host), row 7) |
 
 - **From v1.13, place MAY also answer that the project is unknown** (D191 U1; architect, 2026-12-23, for
@@ -1304,6 +1306,29 @@ once, in lease-api.md's order: the platform, then the profile, then the size**
   - **For class `c` or `r`, any size the class table has no type for ([Sizes and instance
     types](#sizes-and-instance-types)) MUST be `unsupported_size`, whatever the platform**, so `linux/arm64`
     with size `s` lists both. For class `m` the size is judged as for a request that asks for no class.
+
+**From v1.16 a request MAY ask for memory or disks, which the EC2 driver does not serve yet** (D217, D218; #0606).
+Until it does (v1.16's second turn), it answers every lease that asks for either `unsatisfiable`, on every platform and
+at every size, and MUST NOT make, start, resize or change anything for it, nor issue a credential:
+- **A request that asks for memory adds `unsupported_memory`**, and one that asks for any disk adds
+  `unsupported_disk`, once however many disks it asks for.
+- **Every other reason that applies MUST be listed with them**, in the order `unsupported_platform`,
+  `unsupported_profile`, `unsupported_size`, `unsupported_memory`, `unsupported_disk`.
+- **A plan that no size holds is still `plan_too_large` alone**, which `create` answers without asking a driver
+  ([Place a lease](#place-a-lease)). Its record keeps `memory_gib` and `disks`.
+
+It MUST emit these byte for byte, where `<n>` is the GiB asked and `<name>` a disk's normalized name:
+
+```
+Memory of <n> GiB cannot be served yet; this build of agentspace gives a lease its size's own memory alone. Leave --memory out.
+Disk '<name>' cannot be served yet; this build of agentspace adds no disk to a lease. Leave --disk out.
+```
+
+With several disks the second names them all, in the order given, with `Disks` for `Disk`:
+
+```
+Disks '<a>', '<b>' and '<c>' cannot be served yet; this build of agentspace adds no disk to a lease. Leave --disk out.
+```
 
 **The login user is the platform's** (D95; architect, 2026-11-26, for v0.12-T01, pin P19): the
 driver writes `ubuntu` on both Linux platforms, as before v0.12, and `agent`, the Windows host's one
