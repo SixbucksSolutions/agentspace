@@ -111,7 +111,8 @@ def wait_stopped(host, platform):
 
 
 def ssh(alias, command, seconds):
-    return run([SSH, "-o", "BatchMode=yes", "-o", "ConnectTimeout=5", alias, command], seconds, "ssh")
+    # A connection through agentspace's proxy takes about 6 s by itself, so a short limit never gets one.
+    return run([SSH, "-o", "BatchMode=yes", "-o", "ConnectTimeout=30", alias, command], seconds, "ssh")
 
 
 def restart(host, system):
@@ -128,7 +129,7 @@ def restart(host, system):
     end = time.monotonic() + 300
     while True:
         try:
-            if "timing-ok" in ssh(alias, "echo timing-ok", 30).stdout:
+            if "timing-ok" in ssh(alias, "echo timing-ok", 60).stdout:
                 break
         except Missed:
             pass
