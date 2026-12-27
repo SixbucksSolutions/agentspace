@@ -11529,7 +11529,8 @@ RFC 2119 keywords; the capitals are load-bearing. **Terry, 2026-12-27:** "to be 
 - **Z6, the memory is estimated, then doubled** (Terry, the same day: "64 cores are approved and then rightsizes memory and then x2 memory. if you can do it in 64, ask for 128. If you estimate 256, ask for 512. Speed >> Cost"). The layout MUST estimate the memory of the high water mark, take the step that holds it (64, 128, 256 GiB and so on), and ask for twice that step.
   - **v1.16:** 12 heavy runs at about 5 GiB each, a rough figure, and 27 GiB for 23 agents by F1, are about 87 GiB, which fits 128. So it asks for 256, which is what a Linux `4xl` has today.
   - **From T02's install** a plain Linux `4xl` has 128 GiB (D217 M1), so a release that needs twice as much asks `--size 4xl --memory 256`.
-- **What it cannot speed up:** the Windows checks, on one laptop at two at a time.
+- **Z7, resources go to what the work waits on** (Terry, the same day: "That is the kind of use of time >> money I like seeing. As long as they are funadamentally accelerating time to prod, I love knowing we are utiliizing resources aggressiely"). The architect MUST look for what holds a turn up at its layout, and again within its first half hour and at each merge, by measuring: load, memory, disk, and what waits in a queue. What is short MUST be asked for at once, and nothing is added to what is idle.
+- **What it cannot speed up:** the Windows checks, on one laptop at two at a time. So v1.16 got eight Windows test hosts at about 12:36pm, an hour and a half in (D211 R9).
 
 ## D222: no disk of a host runs at AWS's default speed
 
