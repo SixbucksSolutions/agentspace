@@ -41,9 +41,9 @@ agentspace lease create --project <project> --platform windows/amd64 --size 2xl 
 - **A disk stays, and is paid for, until it is removed**, while the host is stopped too (D217 K4). No release removes
   one, and neither does a lease that leaves it out. Removing one takes Terry's word
   ([A Linux host's disks](#a-linux-hosts-disks), [A Windows host's disks](#a-windows-hosts-disks-and-what-a-stop-keeps)).
-- **agentspace is a fully managed service.** What it manages on a host, `/data` and `D:` to `G:` among it, a project MUST
-  NOT change, and bad results of a change are not agentspace's problem ([the
-  list](#agentspace-is-a-fully-managed-service)).
+- **agentspace is a fully managed service.** A project writes what it likes on its disks, and MUST NOT change what
+  agentspace manages, the disks' own places and mounts among it. Bad results of such a change are not agentspace's problem
+  ([The list](#agentspace-is-a-fully-managed-service)).
 - **Another platform is another host**, with disks of its own, and the project MUST be approved for it first:
   agentspace's keeper adds it on Terry's word.
 - **A project's keeper on the laptop runs these lines, or Terry.** A session on a host asks its project's keeper
