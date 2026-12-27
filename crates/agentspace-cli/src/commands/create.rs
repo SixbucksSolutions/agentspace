@@ -4,11 +4,11 @@
 use std::collections::HashSet;
 
 use agentspace_driver_api::{
-    Context, Driver, LeaseRef, PlaceRequest, Placed, Reason as DriverReason,
+    Context, DiskAsked, Driver, LeaseRef, PlaceRequest, Placed, Reason as DriverReason,
 };
 use agentspace_push::{DpapiUnprotect, StdFiles};
 use agentspace_state::{
-    LockGuard, NotValid, PlanSource, Reason, Record, SizedFor, Ssh, StateFile, format_time,
+    Disk, LockGuard, NotValid, PlanSource, Reason, Record, SizedFor, Ssh, StateFile, format_time,
     lease_document, lock, read, serialize, write,
 };
 use serde_json::Value;
@@ -20,8 +20,8 @@ use super::release::release_id;
 use super::show::{Wait, show, wait_bound};
 use super::sign_in;
 use super::support::{
-    Purpose, alias_of, check_value, context, driver_failure, failed, flag, keep_stable,
-    lease_document_is_valid, name_host, paths, state_dir, store_error, unwritable_why,
+    Purpose, alias_of, check_value, context, driver_failure, failed, flag, flags, keep_stable,
+    lease_document_is_valid, name_host, paths, state_dir, store_error, unwritable_why, value_error,
 };
 use crate::parse::WAIT;
 use crate::quote::escape_controls;
@@ -44,6 +44,13 @@ struct Request {
     /// The class `--class` asked for, normalized, `m` included, or `None` without it (lease-api.md,
     /// `create`; D206 G4c). The parser gives it with no GPU and no plan and never on a resident lease.
     class: Option<String>,
+    /// The memory `--memory` asked for, in GiB, or `None` without it (lease-api.md, `create`; D217 M2).
+    /// It goes with every other flag but `--class`, which the parser refuses beside it, so a plan's lease
+    /// and a resident one have it too.
+    memory_gib: Option<u32>,
+    /// The disks each `--disk` asked for, in line order, at most 4 and each name once, with the figures
+    /// that were given alone (lease-api.md, `create`; D217 K1, D219 N1). They go with every other flag.
+    disks: Vec<Disk>,
     /// What `--label` says the lease's host is for, normalized, or `None` without it (lease-api.md,
     /// `create`; D210 Y9). It goes with every other flag. No driver is told it.
     label: Option<String>,
@@ -149,8 +156,8 @@ const PLAN_LARGEST_SIZE: &str = "xl";
 /// The values in lease-api.md's order for `create` (Exit codes and errors, "When several errors
 /// apply", step 2; pins P13 and P20): the forms of project, platform and profile; the `--plan` file
 /// read and checked; the forms of board, epic and turn; size, then the GPU (D206 G1) or the class (D206
-/// G4c), which are never both given, then the label (D210 Y9), then the TTL's form and range; the board
-/// read; and `--turn` matched against the plan. A line with none of `--board`, `--epic` and
+/// G4c), which are never both given, then the memory, each disk in line order and a disk named twice
+/// (D217), then the label (D210 Y9), then the TTL's form and range; the board read; and `--turn` matched against the plan. A line with none of `--board`, `--epic` and
 /// `--turn` is so checked in v1's order. The plan is read, and the board too, here, before
 /// `create` waits for any other command and before it reads the lease records (pin P28;
 /// Concurrency and atomicity).
@@ -196,6 +203,10 @@ fn request(
     let class = flag(cmd, "class")
         .map(|v| check_value(v, "class", agentspace_values::class))
         .transpose()?;
+    let memory_gib = flag(cmd, "memory")
+        .map(|v| check_value(v, "memory", agentspace_values::memory))
+        .transpose()?;
+    let disks = disks(cmd, &platform)?;
     let label = flag(cmd, "label")
         .map(|v| check_value(v, "label", agentspace_values::label))
         .transpose()?;
@@ -251,11 +262,32 @@ fn request(
         size,
         gpu,
         class,
+        memory_gib,
+        disks,
         label,
         ttl_seconds,
         plan: planned,
         resident,
     })
+}
+
+/// The disks of the line's `--disk` flags, each checked in line order for the lease's normalized
+/// platform, and then that no two have one name (lease-api.md, Disk; D217 K1, D219 N1).
+fn disks(cmd: &ParsedCommand, platform: &str) -> Result<Vec<Disk>, LeaseError> {
+    let asked = flags(cmd, "disk")
+        .into_iter()
+        .map(|v| check_value(v, "disk", |v| agentspace_values::disk(platform, v)))
+        .collect::<Result<Vec<_>, _>>()?;
+    agentspace_values::disks_named_once(&asked).map_err(value_error)?;
+    Ok(asked
+        .into_iter()
+        .map(|d| Disk {
+            name: d.name,
+            gib: d.gib,
+            iops: d.iops,
+            mbps: d.mbps,
+        })
+        .collect())
 }
 
 /// The profile a lease that names none gets: `agent-windows` on `windows/amd64`, and `agent-linux`
@@ -373,6 +405,10 @@ fn record_of(
         gpu: req.gpu.clone(),
         // The same for the class asked (docs/state.md, What a class lease adds; D206 G4c).
         class: req.class.clone(),
+        // The same for the memory and the disks asked, a plan's lease and a resident one included
+        // (docs/state.md, What a lease's memory and disks add; D217).
+        memory_gib: req.memory_gib,
+        disks: req.disks.clone(),
         // The same for what the host is for (docs/state.md, What a label adds; D210 Y9).
         label: req.label.clone(),
         id: id.to_owned(),
@@ -512,6 +548,16 @@ fn create_once(
     };
     let ctx = context(world, &paths, Sub::Create, Purpose::Place)?;
     let id = draw_id(world, &file, &req.project)?;
+    let disks: Vec<DiskAsked<'_>> = req
+        .disks
+        .iter()
+        .map(|d| DiskAsked {
+            name: &d.name,
+            gib: d.gib,
+            iops: d.iops,
+            mbps: d.mbps,
+        })
+        .collect();
     let placed = match req.plan.as_ref().filter(|p| !p.fits) {
         // No driver is asked to place it, so no driver sees a size the plan does not fit (D81).
         Some(planned) => {
@@ -532,6 +578,8 @@ fn create_once(
                     ttl_seconds: req.ttl_seconds,
                     gpu: req.gpu.as_deref(),
                     class: req.class.as_deref(),
+                    memory_gib: req.memory_gib,
+                    disks: &disks,
                 },
             )
             .map_err(|f| driver_failure(Sub::Create, &f))?,

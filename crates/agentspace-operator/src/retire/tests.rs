@@ -326,6 +326,8 @@ fn lease(
         resident: false,
         gpu: None,
         class: None,
+        memory_gib: None,
+        disks: Vec::new(),
         label: None,
         touched_at: None,
         id: "00000000-0000-4000-8000-000000000001".into(),
@@ -1844,6 +1846,8 @@ fn a_lease_created_while_the_stack_is_deleted_answers_pending_never_ready() {
                     ttl_seconds: 3600,
                     gpu: None,
                     class: None,
+                    memory_gib: None,
+                    disks: &[],
                 };
                 *placed.borrow_mut() = Some(driver.place(&driver_ctx, &request));
                 drop(held);

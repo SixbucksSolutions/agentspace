@@ -611,6 +611,8 @@ mod tests {
             resident: false,
             gpu: None,
             class: None,
+            memory_gib: None,
+            disks: Vec::new(),
             label: None,
             touched_at: None,
             id: format!("00000000-0000-4000-8000-{:012x}", alias.len()),

@@ -45,7 +45,7 @@
 
 use std::collections::HashSet;
 
-use agentspace_driver_api::{Context, Failure, LeaseRef, PlaceRequest, Placed};
+use agentspace_driver_api::{Context, DiskAsked, Failure, LeaseRef, PlaceRequest, Placed};
 use agentspace_hosts::{self as hosts, HostKey, HostState, HostsError};
 use agentspace_state::{Reason, Record, Ssh, StoreError, format_time, now};
 
@@ -119,6 +119,18 @@ fn place_one(
         .ok_or_else(|| {
             whole("The lease's TTL is not one a certificate can be issued for.".to_string())
         })?;
+    // A lease that asks for memory or a disk is never `pending` from this build, which answers each
+    // `unsatisfiable` (`reasons.rs`; D218 G2). What the record says is passed on all the same.
+    let disks: Vec<DiskAsked<'_>> = record
+        .disks
+        .iter()
+        .map(|d| DiskAsked {
+            name: &d.name,
+            gib: d.gib,
+            iops: d.iops,
+            mbps: d.mbps,
+        })
+        .collect();
     let req = PlaceRequest {
         id: &record.id,
         project: &record.project,
@@ -128,6 +140,8 @@ fn place_one(
         ttl_seconds,
         gpu: record.gpu.as_deref(),
         class: record.class.as_deref(),
+        memory_gib: record.memory_gib,
+        disks: &disks,
     };
     match ops::issue_ready(ctx, &req, host)? {
         Placed::Ready {

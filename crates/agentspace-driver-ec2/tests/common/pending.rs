@@ -302,6 +302,8 @@ impl Fx {
             ttl_seconds: ttl,
             gpu: None,
             class: None,
+            memory_gib: None,
+            disks: &[],
         }
     }
 

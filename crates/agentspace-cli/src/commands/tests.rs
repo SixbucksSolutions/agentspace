@@ -125,12 +125,22 @@ impl Driver for Fake {
         self.name
     }
     fn place(&self, ctx: &Context, req: &PlaceRequest) -> Result<Placed, Failure> {
-        // The GPU and the class are logged only when one is asked, so a test that compares a whole line
-        // without them fails when a lease that asked for none passes one (D206 G1, G4c).
+        // The GPU, the class, the memory and the disks are logged only when one is asked, so a test that
+        // compares a whole line without them fails when a lease that asked for none passes one (D206 G1,
+        // G4c; D217).
         let gpu = req.gpu.map(|g| format!(" gpu={g}")).unwrap_or_default();
         let class = req.class.map(|c| format!(" class={c}")).unwrap_or_default();
+        let memory = req
+            .memory_gib
+            .map(|n| format!(" memory={n}"))
+            .unwrap_or_default();
+        let disks: String = req
+            .disks
+            .iter()
+            .map(|d| format!(" disk={}:{}:{:?}:{:?}", d.name, d.gib, d.iops, d.mbps))
+            .collect();
         self.log.borrow_mut().push(format!(
-            "place {} {} {} {} {} {} proxy={:?}{gpu}{class}",
+            "place {} {} {} {} {} {} proxy={:?}{gpu}{class}{memory}{disks}",
             req.id,
             req.project,
             req.platform,
@@ -336,6 +346,8 @@ fn record(id: &str, state: &str, driver: Option<&str>) -> Record {
         resident: false,
         gpu: None,
         class: None,
+        memory_gib: None,
+        disks: Vec::new(),
         label: None,
         touched_at: None,
         id: id.to_owned(),
@@ -1276,6 +1288,8 @@ mod class;
 mod known_project;
 /// The lease CLI's `--label` (E1.15-T02-S15, #0586).
 mod label;
+/// The lease CLI's `--memory` and `--disk` (E1.16-T01-S06, #0606).
+mod memory_disk;
 /// The lease CLI's `--plan` (E0.10-T03-S01, #0219).
 mod plan;
 /// `project create` (E1.13-T01-S06, #0510).

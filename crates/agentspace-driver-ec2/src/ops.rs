@@ -441,6 +441,8 @@ mod tests {
             ttl_seconds: 3600,
             gpu: None,
             class: None,
+            memory_gib: None,
+            disks: &[],
         }
     }
 

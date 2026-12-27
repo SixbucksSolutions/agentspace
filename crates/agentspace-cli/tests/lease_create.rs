@@ -19,9 +19,10 @@ use common::{
 };
 use fake_driver::{Call, alias_of, fail, fail_with, reason};
 use lab::{
-    ID1, ID2, ID3, Lab, MSG_NO_DRIVER, NOW, Rec, count_of, fmt_time, msg_bad_class, msg_bad_gpu,
-    msg_bad_label, msg_bad_platform, msg_bad_profile, msg_bad_project, msg_bad_size, msg_ttl_m,
-    msg_ttl_no_unit, msg_ttl_not_duration, msg_ttl_range, same_alias_id,
+    ID1, ID2, ID3, Lab, MSG_NO_DRIVER, NOW, Rec, count_of, fmt_time, msg_bad_class,
+    msg_bad_disk_letter, msg_bad_gpu, msg_bad_label, msg_bad_memory, msg_bad_platform,
+    msg_bad_profile, msg_bad_project, msg_bad_size, msg_ttl_m, msg_ttl_no_unit,
+    msg_ttl_not_duration, msg_ttl_range, same_alias_id,
 };
 use serde_json::{Value, json};
 
@@ -50,6 +51,8 @@ fn place_call(
         ttl_seconds: ttl,
         gpu: None,
         class: None,
+        memory_gib: None,
+        disks: Vec::new(),
     }
 }
 
@@ -326,6 +329,8 @@ fn create_gpu_in_any_case_asks_the_driver_for_the_model_and_records_it() {
                 ttl_seconds: 28800,
                 gpu: Some(model.to_string()),
                 class: None,
+                memory_gib: None,
+                disks: Vec::new(),
             }],
             "{given:?}"
         );
@@ -371,10 +376,63 @@ fn create_class_in_any_case_asks_the_driver_for_it_and_records_it() {
                 ttl_seconds: 28800,
                 gpu: None,
                 class: Some(class.to_string()),
+                memory_gib: None,
+                disks: Vec::new(),
             }],
             "{given:?}"
         );
     }
+}
+
+#[test]
+fn create_memory_and_disks_ask_the_driver_for_them_and_record_them() {
+    // D217 M2 and K1, D219 N1: normalized as every value is, and printed and stored as asked, with no
+    // figure that was not given.
+    let (mut lab, h) = Lab::with_fake();
+    lab.script_ids(&[ID1]);
+    h.script_place(Ok(Placed::Pending));
+    let doc = lab
+        .run(&[
+            "lease",
+            "create",
+            "--project",
+            "swim",
+            "--memory",
+            " 064 ",
+            "--disk",
+            "Git-Repo:128,mbps=750,iops=3000",
+            "--disk=9876-scratch:32",
+        ])
+        .lease_doc();
+    let want = json!({
+        "id": ID1, "project": "swim", "state": "pending", "platform": "linux/arm64",
+        "profile": "agent-linux", "size": "m", "memory_gib": 64,
+        "disks": [
+            {"name": "git-repo", "gib": 128, "iops": 3000, "mbps": 750},
+            {"name": "9876-scratch", "gib": 32},
+        ],
+        "ttl_seconds": 28800, "created_at": fmt_time(NOW),
+    });
+    assert_eq!(doc, want);
+    assert_eq!(lab.records(), [with_driver_member(&want, "fake")]);
+    assert_eq!(
+        h.calls(),
+        [Call::Place {
+            id: ID1.to_string(),
+            project: "swim".to_string(),
+            platform: "linux/arm64".to_string(),
+            profile: "agent-linux".to_string(),
+            size: "m".to_string(),
+            ttl_seconds: 28800,
+            gpu: None,
+            class: None,
+            memory_gib: Some(64),
+            disks: vec![
+                ("git-repo".to_string(), 128, Some(3000), Some(750)),
+                ("9876-scratch".to_string(), 32, None, None),
+            ],
+        }]
+    );
 }
 
 #[test]
@@ -531,6 +589,16 @@ fn create_usage_errors_ask_no_driver_and_write_nothing() {
         Some("class"),
         Some(&msg_needs_value("class", "create")),
     );
+    run(&["--project", "a", "--memory"]).expect_error(
+        "usage",
+        Some("memory"),
+        Some(&msg_needs_value("memory", "create")),
+    );
+    run(&["--project", "a", "--disk"]).expect_error(
+        "usage",
+        Some("disk"),
+        Some(&msg_needs_value("disk", "create")),
+    );
     run(&["--project", "a", "--label"]).expect_error(
         "usage",
         Some("label"),
@@ -641,6 +709,25 @@ fn create_reports_the_first_bad_value_in_the_tables_order() {
             "invalid_value",
             "class",
             msg_bad_class(" X"),
+        ),
+        // The memory after either, then the disks, and both before the label (D217).
+        (
+            vec!["--project", "ok", "--memory", "0", "--gpu", "a10g"],
+            "invalid_value",
+            "gpu",
+            msg_bad_gpu("a10g"),
+        ),
+        (
+            vec!["--project", "ok", "--disk", "D:64", "--memory", " 64GB"],
+            "invalid_value",
+            "memory",
+            msg_bad_memory(" 64GB"),
+        ),
+        (
+            vec!["--project", "ok", "--label", "#abc", "--disk", " D:64"],
+            "invalid_value",
+            "disk",
+            msg_bad_disk_letter(" D:64"),
         ),
         // The label after either, and before the TTL (D210 Y9).
         (
