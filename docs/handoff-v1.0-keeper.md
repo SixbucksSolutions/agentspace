@@ -46,6 +46,8 @@ of ItineraryWatch's measured turns. This file stands alone.
      signed in to. From 7 days before the newest one ends, the keeper MUST tell Terry the date, once a day, and ask him
      to run `aws login --remote`. Since 2026-12-24 that is us-west-2, the region of the
      default profile (`aws configure get region`). The one of 9:07am Eastern, 2026-12-27, ends at 10:07am, 2027-03-27.
+   - **Once a week, from v1.16-T02's install, a list to Terry of the disks on stopped hosts** (D217 K5): each one's project, name, GiB,
+     speed and how long it has stood. Each is paid for until it is removed.
    - **An old sign-in cannot make a new host** (2026-12-25; #0540, #0541, #0542): on one about 28 hours old AWS refused a new host's stack and the
      `agentspace-requests` stack, though the session lasts 90 days. Until #0540 is installed, look at the sign-in's age first when a new
      stack is refused, in every region he may have signed in to, since `list-sessions` shows one region's sessions alone.
