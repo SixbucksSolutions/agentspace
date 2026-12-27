@@ -11541,3 +11541,31 @@ RFC 2119 keywords; the capitals are load-bearing. **Terry, 2026-12-27:** "make s
 - **V3, a host's setup raises its boot disk after the host is made,** by the volume's own change and with no restart. It MUST NOT go into the stack's template, where a change to an instance's disks can replace the instance on a host that exists. A raise that AWS refuses is one warning line, and fails no lease. A host that exists is raised at its next full run.
 - **V4, the build disk of a release** is given what its turn needs, above V2: v1.16's `E` is asked at 32,000 IOPS and 2,000 MiB/s, the most throughput gp3 has.
 - **V5, the speed is measured on the host before the first dev lead starts,** and what was measured goes in the run record. The machine's own limit counts too, since a small one cannot use a fast disk.
+
+## D223: every project moves to named data disks, the new connection name and new sessions, on the host it has
+
+RFC 2119 keywords; the capitals are load-bearing. **Terry, 2026-12-27:** he asked how to move every project "to the 1.15 era of multiple disks", with this order: "maximize data safety, minimal Terry involvement, minimal wall clock time". Then: "also want to cut over to new DNS names. *.project.agentspace and purge all old Claude sessions", and to the plan below, **"yes move all projects"**. It covers the Linux hosts of ItineraryWatch (#0577), swimcoach (#0578), CitiesSpire (#0579), Xpired (#0580), mileagedollartracker (#0582), mobileflow (#0583) and personal-assistant (#0584). **None of it has run.**
+
+- **B1, the host stays, and gets disks.** It is not replaced. A replacement deletes the old disk, and needs a new sign-in of Codex by Terry where a project uses it. So a boot disk keeps its size, which this move accepts. It changes what those cards were named for, a small boot disk; a project gets that whenever its host is next made anew.
+- **B2, not before v1.16's T02 is installed and its live checks (D218 G8) have passed.** From then a lease makes the disks by name, so no disk is made with a letter and renamed. The same lease asks `--memory` for what the host has now (D217 M6), and each project's keeper gets one message for both.
+- **B3, one project first, mileagedollartracker.** The other six start only once it is clean, side by side, each when its own keeper says that its work is quiet, and never in the middle of a turn. The first one is timed.
+- **B4, the steps, in this order.** A step that fails stops that project's move, and the old folder and the old name go on as before.
+  1. The project's sessions push their work and write a handoff on its `main`. Any session still working ends the move for now.
+  2. The host is stopped, and **a snapshot of its boot disk is made and read as `completed`** before anything else is touched.
+  3. What is on the host is measured. One lease then makes the disks.
+  4. The project's folder is copied whole, with untracked and ignored files, stashes and every branch, and each file is compared by hash. Claude's memory and session records for the folder are copied too, to where the new folder's sessions read them.
+  5. The old folder is renamed and made read-only, so that no session works in it by mistake.
+  6. A new session starts on `host-001.<project>.project.agentspace` in the new folder. It MUST read its handoff, see its files, and reach GitHub and the board.
+  7. Only then is the old connection name switched off, by one more block in D199 O2's file, with O6's checks.
+  8. Only then are the project's old sessions on that host archived. **"Purge" is an archive, never a delete.** A session that works, or holds what is not saved, is left and named to Terry.
+- **B5, nothing is deleted.** A snapshot, an old folder and an archived session each go only on Terry's word for it. Whether an archived session can be opened once its old connection is gone is not known, which is one reason for step 4's copy of its records.
+- **B6, the disks, to begin with,** each measured first and changed if the measure says so. A disk grows while in use and never shrinks, so they start small:
+
+  | Project | `<project>-git-repo` | `<project>-build-output` |
+  |---|---|---|
+  | ItineraryWatch, swimcoach, Xpired | 32 GiB | 128 GiB |
+  | CitiesSpire | 32 GiB | 64 GiB |
+  | mileagedollartracker, mobileflow, personal-assistant | 32 GiB | None |
+
+  Builds have a disk of their own, so that a build that fills it cannot stop work on the repository. The figures are estimates, from AGENTS.md's record of past grows.
+- **B7, who does what.** agentspace's keeper does the snapshots, the leases' disks, the names and the ssh file. Each project's own keeper does its handoff and its sessions, and says when it is quiet. **Terry's part, for each project:** the new saved connection and folder in the desktop app, from text he can paste, and the old connection's removal once he is told it is safe. The keepers' own sessions on the laptop stay.
