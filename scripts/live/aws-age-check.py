@@ -1,11 +1,11 @@
-"""The check of every kind of AWS call agentspace makes, on a sign-in of a known age (#0541; D215 C1 to C4,
+r"""The check of every kind of AWS call agentspace makes, on a sign-in of a known age (#0541; D215 C1 to C4,
 D216 P7 and L6). Process tool, not product.
 
 RFC 2119 keywords; the capitals are load-bearing.
 
 A person runs it on the laptop, signed in to AWS:
 
-    py -3 scripts\\live\\aws-age-check.py [--region <region>] [--dry-run | --clean-up <run>]
+    py -3 scripts\live\aws-age-check.py [--region <region>] [--dry-run | --clean-up <run>]
 
 - It makes REAL things in AWS: a network, a host, a disk, a topic, a queue and a role, all named for this run.
   The host lives for about half an hour. It removes them all at the end, whatever happened, and its last line
@@ -78,7 +78,8 @@ Resources:
 TRUST = {"Version": "2012-10-17", "Statement": [
     {"Effect": "Allow", "Principal": {"Service": "ec2.amazonaws.com"}, "Action": "sts:AssumeRole"}]}
 CHANGED_TRUST = {"Version": "2012-10-17", "Statement": [
-    {"Sid": "Changed", "Effect": "Allow", "Principal": {"Service": "ec2.amazonaws.com"}, "Action": "sts:AssumeRole"}]}
+    {"Sid": "Changed", "Effect": "Allow", "Principal": {"Service": "ec2.amazonaws.com"},
+     "Action": "sts:AssumeRole"}]}
 POLICY = {"Version": "2012-10-17", "Statement": [{"Effect": "Deny", "Action": "*", "Resource": "*"}]}
 
 
@@ -437,7 +438,7 @@ STEPS = (
     Step("requests_made", "cloudformation deploy", "the requests stack made",
          ("a region seen to hold no requests topic or queue",)),
     Step("queue_found", "sqs get-queue-url", None, (REQUESTS_STACK,)),
-    Step("published", "sns publish", None, (REQUESTS_STACK, "the account's number")),
+    Step("published", "sns publish", None, (REQUESTS_STACK,)),
     Step("received", "sqs receive-message", None, ("the queue's URL", "a request sent")),
     Step("message_deleted", "sqs delete-message", None, ("a request received",)),
     Step("role_made", "iam create-role"),
@@ -717,12 +718,15 @@ class Check:
 
     def identity(self):
         answer = self.ask("sts get-caller-identity")
-        if not answer.ok:
-            return
-        account = self.want("sts get-caller-identity", text_at(answer.json, "Account"), "Account")
-        self.fact("the account's number", account)
-        parts = (text_at(answer.json, "Arn") or "").split(":")
-        self.fact("partition", parts[1] if len(parts) > 1 and parts[1] else "aws")
+        if answer.ok:
+            self.want("sts get-caller-identity", text_at(answer.json, "Account"), "Account")
+
+    def list_topics(self):
+        """The ARN of every topic in the region, or None for an answer that does not say."""
+        answer = self.call("sns list-topics")
+        listed = dig(answer.json, "Topics") if answer.ok else None
+        names = [text_at(topic, "TopicArn") for topic in listed] if isinstance(listed, list) else [None]
+        return None if None in names else names
 
     def look_ups(self):
         """A live queue or topic of the requests stack's name MUST stop the run: its stack would take the name,
@@ -733,12 +737,10 @@ class Check:
         no_queue = not queue.ok and re.search("NonExistentQueue|QueueDoesNotExist|queue does not exist", queue.reason)
         if not no_queue and queue.result != WORKED:
             self.note_answer("sqs get-queue-url", queue)
-        topics = self.call("sns list-topics")
-        listed = dig(topics.json, "Topics") if topics.ok else None
-        names = [text_at(topic, "TopicArn") or "" for topic in listed] if isinstance(listed, list) else None
-        if names is not None and any(name.endswith(f":{REQUESTS}") for name in names):
+        topics = self.list_topics()
+        if any(name.endswith(f":{REQUESTS}") for name in topics or []):
             raise Refuse(f"A topic named {REQUESTS} is already in {self.region}, so nothing was made")
-        if no_queue and names is not None and all(names):
+        if no_queue and topics is not None:
             self.fact("a region seen to hold no requests topic or queue")
 
     def zones(self):
@@ -842,13 +844,16 @@ class Check:
         if NETWORK not in self.facts:
             return
         # No line of its own: the case is a host's stack. A read that fails is that case's failure too.
-        kind = "cloudformation describe-stacks"
-        answer = self.call(kind, "--stack-name", f"{self.own}-network")
-        if not answer.ok:
-            self.note_answer(kind, answer)
-        outputs = self.outputs(answer)
-        if "VpcId" in outputs and "Subnet1" in outputs:
-            self.fact("the network's IDs", (outputs["VpcId"], outputs["Subnet1"]))
+        for read in range(3):
+            if read:
+                self.pause()
+            answer = self.call("cloudformation describe-stacks", "--stack-name", f"{self.own}-network")
+            if not answer.ok:
+                self.note_answer("cloudformation describe-stacks", answer)
+            outputs = self.outputs(answer)
+            if "VpcId" in outputs and "Subnet1" in outputs:
+                self.fact("the network's IDs", (outputs["VpcId"], outputs["Subnet1"]))
+                return
 
     @staticmethod
     def outputs(answer):
@@ -1093,9 +1098,16 @@ class Check:
             self.fact("the queue's URL", self.want(kind, text_at(answer.json, "QueueUrl"), "QueueUrl"))
 
     def published(self):
-        # The topic's name as box/system/agentspace-ask makes it, since its stack gives no output.
-        topic = ":".join(("arn", self.facts["partition"], "sns", self.region, self.facts["the account's number"],
-                          REQUESTS))
+        # The stack gives no output, and look_ups saw no topic of this name before it was made, so it is this run's.
+        for read in range(6):
+            if read:
+                self.pause()
+            topic = next((name for name in self.list_topics() or [] if name.endswith(f":{REQUESTS}")), None)
+            if topic:
+                break
+        else:
+            self.note("sns publish", NOT_MADE, "needs the requests topic, which was not listed")
+            return
         answer = self.ask("sns publish", "--topic-arn", topic, "--message", self.own, "--message-group-id", self.own,
                           "--message-deduplication-id", self.own)
         if answer.ok:
@@ -1537,7 +1549,8 @@ class DryRun(Check):
             "sts get-caller-identity": {"Account": "<account>"},
             "sts assume-role": {"Credentials": dict.fromkeys(("AccessKeyId", "SecretAccessKey", "SessionToken"),
                                                              "<session>")},
-            "sns list-topics": {"Topics": []},
+            "sns list-topics": {"Topics": [{"TopicArn": f"<topic>:{REQUESTS}"}] * (
+                f"{self.own}-requests" in self.stacks)},
             "ec2 describe-availability-zones": {"AvailabilityZones": [{"ZoneName": z} for z in zones]},
             "ec2 describe-instance-type-offerings": {"InstanceTypeOfferings": [
                 {"Location": z, "InstanceType": t} for z in zones for t in (FIRST_TYPE, SECOND_TYPE)]},
