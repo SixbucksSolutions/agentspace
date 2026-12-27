@@ -43,7 +43,7 @@ The moves of other projects' Linux hosts to small boot disks are #0577 to #0580 
 **v1.16 (#0543), actual long-lived AWS logins, is next in order and all P0** (D205): #0540, #0542, then #0541. **It was laid out on 2026-12-27 (D214 to D216), so those decisions are right where this differs**, and nobody signs in to AWS again until D216 L6 has passed.
 - **What is known:** the sign-in lasts 90 days. Commands on hosts go through the role `agentspace-run-command` (D195). A new host's stack was refused on a sign-in about 28 hours old. Setting an instance's tags worked at 12.07 hours, and five disk calls at 13 hours 14 minutes, when a plain Run Command was not refused yet either. **So 12 hours is where refusals can begin, not where they do**, and a check counts only with a control that is refused.
 - **Until it is built,** the architect asks Terry for `aws login --remote` before a new host is made, if the last sign-in is over 12 hours old.
-- After it: v1.17 (#0614), v1.18 (#0338) and v1.19 (#0337), by D224.
+- After it: v1.17 (#0614), v1.18 (#0615), v1.19 (#0337) and v1.20 (#0338), by D224 and D225.
 
 ## What a turn needs on this host
 

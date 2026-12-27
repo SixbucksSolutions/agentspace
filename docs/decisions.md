@@ -11584,3 +11584,12 @@ RFC 2119 keywords; the capitals are load-bearing. **Terry, 2026-12-27:** "v1.18 
 - **T3, text written before this decision that names v1.17 means #0337,** now v1.19.
 - **T4, what it means for D223:** v1.17 makes a data disk ephemeral at a release unless it is asked to be kept, and D223 puts each project's repository on one. **So before v1.17's install every project MUST have its repository's disk marked or named as kept,** and its keeper told.
 - **T5, the design is the architect's** (Terry, the same day: "that attachment was rough concept", "I gave you L8 vision, you turn into vision/intent into a good feature"). #0614 gives the intent, the calls made so far and two ways to build it, a copy to a smaller disk or an EBS snapshot, to be measured before one is chosen. **A lease that ends by itself keeps every disk**, and only a release that somebody asks for deletes one.
+
+## D225: v1.18 is More than one host a project, and nothing else; #0338 becomes v1.20
+
+RFC 2119 keywords; the capitals are load-bearing. **Terry, 2026-12-27:** "I want 1.18 to be leanly scoped to multi-host-per-project. Leases need to say project, hostname, and OS/arch.", and of #0338: "If it doesn't meet my narrow scope for 1.18 it goes into 1.19 or later".
+
+- **V1, v1.18 is a card of its own, #0615, in Backlog.** A project MAY have several hosts of one platform, a lease MUST say its project, its hostname and its OS/arch, and each host has its own size, disks, proof of life and stop. **Nothing else is in it.** It MUST NOT be broken into stories until Terry says so. It will replace D25's one host for each project and platform.
+- **V2, #0338 becomes v1.20, whole.** Its eight folded cards, #0005, #0008, #0010, #0011, #0014, #0015, #0016 and #0017, were read, and none is about several hosts of a project. It comes after v1.19 (#0337), which keeps its number. This replaces D224 T2's order of the two: Terry had moved #0338 up for the hosts he took it to hold.
+- **V3, the order on the board:** #0543 `blocks` #0614, which `blocks` #0615, which `blocks` #0337, which `blocks` #0338.
+- **V4, `host-001` MUST go on naming the host it names now** (D194), since D223 moves every project's saved connection to it.

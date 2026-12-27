@@ -40,7 +40,7 @@ a lease. Where it stands is [handoff-mvp.md](handoff-mvp.md), and the contract i
 | Size limits | Size classes, v0.09, sized from a plan in v0.10 |
 | A second host and placement | A host per project, v0.07 |
 | A per-lease worktree | After 1.0 (#0005) |
-| Revocation | v1.18 (#0338), moved from v1.10 by D181 (#0010), renamed by D185, D186, D190, D201 and D205 |
+| Revocation | v1.20 (#0338), moved from v1.10 by D181 (#0010), renamed by D185, D186, D190, D201 and D205 |
 | A hosted API | After 1.0 (#0011) |
 
 ## The road to 1.0
@@ -135,7 +135,7 @@ v1.1"); its plan is #0329's plan block and [plans/v1.1.json](plans/v1.1.json).
 epic is in Ready For Review. All four are installed: #0283, #0324 and #0326 ([runs/v1.1-t01.md](runs/v1.1-t01.md), The install);
 #0341 was installed at 9:00am Eastern on 2026-12-03 ([runs/v1.1-t02.md](runs/v1.1-t02.md), The install).
 
-## After v1.1: v1.2 to v1.19
+## After v1.1: v1.2 to v1.20
 
 **Terry, 2026-12-02: the Backlog is release epics, not loose cards** (D136). The architect
 triaged every card into eight releases, most pressing first. Each folds its cards in whole, and
@@ -181,7 +181,7 @@ It was laid out the same day, in one turn (D191, D192), with Terry's #0509 and #
 **#0537, Terry's own card, was folded into v1.16 the same day** (D203): the laptop's message queue gives way to Amazon SNS and SQS.
 **That evening a new release, v1.16 (#0543), actual long-lived AWS logins, went in after v1.15, and the releases after it moved down one** (D205; Terry: "Let's
 make _actual_ long lived logins be 1.16 and push 1.16+ down"): #0337 is v1.17 and #0338 is v1.18. It was laid out on 2026-12-27 (D215, D216), its plan in [plans/v1.16.json](plans/v1.16.json).
-**v1.17 is a new release, Rightsize storage on lease grab/release (#0614)** (Terry, 2026-12-27; D224): #0338 stays v1.18, and #0337 is v1.19, after it. None of the three is laid out.
+**v1.17 is a new release, Rightsize storage on lease grab/release (#0614)** (Terry, 2026-12-27; D224). **v1.18 is More than one host a project (#0615)** (Terry, the same day; D225). Then #0337 is v1.19 and #0338 is v1.20. None of the four is laid out.
 **v1.15 was laid out the same evening** (D206, D207), in two turns, its plan in [plans/v1.15.json](plans/v1.15.json).
 
 | Release | Epic | What | Cards |
@@ -202,8 +202,9 @@ make _actual_ long lived logins be 1.16 and push 1.16+ down"): #0337 is v1.17 an
 | **v1.15** | #0536 | **Support GPU instance types** (D201): a lease can ask for a Windows host with an NVIDIA GPU, on AWS's g6 and g6e instances, with a signed-in desktop that can be seen, and disks a project adds; **and Windows hosts, finished** (D202): the idle check's first boot, the keeper's read of a Windows host, Windows Update, sync's text, and the project's GitHub token there | Asked for by Terry, 2026-12-25; #0274, #0313, #0275, #0272, moved from #0337 by D202; laid out as #0544 to #0559, in two turns (D206, D207), with #0560 to #0562 added (D208) |
 | **v1.16** | #0543 | **Actual long-lived AWS logins** (D205): every AWS call agentspace makes works for as long as the sign-in lasts, shown past 12 hours and past 28, and a refusal caused by an old sign-in says so | #0540, #0541 and #0542, found in v1.14's live check, P0 on Terry's word, with #0604 and #0605; laid out by D215 and D216; and a lease's memory and disks (D217 to D219), #0606 to #0611 |
 | **v1.17** | #0614 | **Rightsize storage on lease grab/release** (D224): storage follows the lease: a data disk nobody asked to keep goes at the release, a kept one costs what it holds, and a new lease asks for the room it wants | From Terry's notes, attached to #0614 |
-| **v1.18** | #0338 | **Beyond one host a project** (D1, D25): a worktree per lease, board access for many leases, a hosted control plane, revoking a released lease's certificate, a container driver, more backends and a placement policy; MAY be split when pulled in | #0005, #0008, #0011, #0015, #0016, #0017, #0010 (D181), #0014 (D183); renamed from v1.13 by D185 |
+| **v1.18** | #0615 | **More than one host a project** (D225): a lease names its project, its hostname and its OS/arch, and nothing else is in it | Terry, 2026-12-27 |
 | **v1.19** | #0337 | **Hosts nobody can reach, a region with no network that says so, and messages on AWS's own queues** (D202, D203): no connection from the internet reaches a host, checked at every start (D200); pending leases answered where a region has no network; and the laptop's message queue retired for Amazon SNS and SQS | #0535 and #0537, asked for by Terry, 2026-12-25; found in v1.11-T01: #0498; its Windows cards moved to v1.15 by D202 |
+| **v1.20** | #0338 | **Beyond one host a project** (D1, D25): a worktree per lease, board access for many leases, a hosted control plane, revoking a released lease's certificate, a container driver, more backends and a placement policy; MAY be split when pulled in | #0005, #0008, #0011, #0015, #0016, #0017, #0010 (D181), #0014 (D183); renamed from v1.13 by D185 |
 
 ## Someday, maybe
 
