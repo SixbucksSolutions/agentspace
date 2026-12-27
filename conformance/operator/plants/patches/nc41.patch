@@ -1,13 +1,13 @@
 diff --git a/crates/agentspace-sync/src/provision.rs b/crates/agentspace-sync/src/provision.rs
-index 89d221c..96dd905 100644
+index 01dc118..83dbe2d 100644
 --- a/crates/agentspace-sync/src/provision.rs
 +++ b/crates/agentspace-sync/src/provision.rs
-@@ -859,7 +859,7 @@ fn end_deploy(
-                 return end(failed, SetupCause::Deploy);
-             }
-             Err(NotRemoved::Unremoved(why)) => {
--                log.line_with("deploy", "unremoved", Some(&stack_field), Some(&why));
-+                log.line_with("deploy", "kept", Some(&stack_field), Some(&why));
-                 let said = format!("Stack '{stack}' was not seen removed: {why}");
-                 say.progress(&said, None);
-                 return end(failed, SetupCause::Deploy);
+@@ -982,7 +982,7 @@ fn remove_stack(
+         Err(NotRemoved::Kept(why)) => tell_kept(at, stack, why),
+         Err(NotRemoved::Unremoved(why)) => {
+             at.log
+-                .line_with("deploy", "unremoved", Some(&field), Some(why));
++                .line_with("deploy", "kept", Some(&field), Some(why));
+             let said = format!("Stack '{stack}' was not seen removed: {why}");
+             at.say.progress(&said, None);
+         }

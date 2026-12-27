@@ -14,7 +14,8 @@ $script:RrLong = 40
 # `note:<word>`, the note's word, where the last try failed and no later one has begun; `old:<word>`, where a later one
 # has begun since; `check:not-listed`, `check:not-approved` and `check:unreadable`, what the driver's check of a pending
 # lease found; and `not-started`, a try that could not be started. From #0558 (D206 W7) a note's word MAY also be
-# `no-capacity <type>[ <zone>[,<zone>]...]`, the cause and its values as the note holds them.
+# `no-capacity <type>[ <zone>[,<zone>]...]`, the cause and its values as the note holds them. From #0542 (D215 R2) it
+# MAY also be `stack-refused`, whose two lines are its own.
 function Get-ScWarning {
   param([Parameter(Mandatory)][ValidateSet('get', 'create')][string]$Command, [Parameter(Mandatory)][string]$Key)
   $kind, $word = $Key -split ':', 2
@@ -35,12 +36,14 @@ function Get-ScWarning {
   $rest = switch -CaseSensitive ($kind) {
     'note' {
       if ($word -ceq 'refused') { "AWS refused a command that sets it up. agentspace's keeper can say why. The lease stays pending; ask again once that is put right." }
+      elseif ($word -ceq 'stack-refused') { "AWS refused its stack, or the role agentspace makes stacks with could not be taken. agentspace's keeper can put that right: agentspace-operator aws-roles -Check first, then aws login --remote. The lease stays pending; ask again once that is put right." }
       elseif ($word -cin $steps) { "the last try at setting it up $what. agentspace's keeper can say why. The lease stays pending, and a later try can still place it." }
       elseif ($word -clike 'no-capacity *') { "the last try at setting it up $what. The lease stays pending, and a later try can still place it: run agentspace lease get <id> --wait to start one, at most one every 5 minutes." }
       elseif ($found.ContainsKey($word)) { "the last try at setting it up $what. The lease stays pending." }
     }
     'old' {
       if ($word -ceq 'refused') { 'AWS refused a command in an earlier try at setting it up, and a new try has begun since. The lease stays pending.' }
+      elseif ($word -ceq 'stack-refused') { 'AWS refused its stack in an earlier try at setting it up, or the role agentspace makes stacks with could not be taken, and a new try has begun since. The lease stays pending.' }
       elseif ($what) { "an earlier try at setting it up $what, and a new try has begun since. The lease stays pending." }
     }
     'check' {

@@ -89,6 +89,7 @@ mod patch_wait;
 mod provision;
 mod quick;
 mod registry;
+mod stack_refusal;
 mod steps;
 mod syncing;
 mod tailscale;

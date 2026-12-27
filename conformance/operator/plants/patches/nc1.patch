@@ -1,11 +1,11 @@
 diff --git a/crates/agentspace-sync/src/provision.rs b/crates/agentspace-sync/src/provision.rs
-index 89d221c..b88cea8 100644
+index 01dc118..6f34a86 100644
 --- a/crates/agentspace-sync/src/provision.rs
 +++ b/crates/agentspace-sync/src/provision.rs
-@@ -866,7 +866,7 @@ fn end_deploy(
+@@ -913,7 +913,7 @@ fn end_deploy(
              }
+             Err(_) => return end(failed, SetupCause::Deploy),
          }
-         log.line_with("deploy", "removed", Some(&stack_field), None);
 -        if !attempt.go_on() {
 +        if true || !attempt.go_on() {
              let message = format!(

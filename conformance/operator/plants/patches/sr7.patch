@@ -1,0 +1,13 @@
+diff --git a/crates/agentspace-sync/src/provision.rs b/crates/agentspace-sync/src/provision.rs
+index 01dc118..24d478c 100644
+--- a/crates/agentspace-sync/src/provision.rs
++++ b/crates/agentspace-sync/src/provision.rs
+@@ -958,7 +958,7 @@ fn refused_stack(
+     let why = stack_refusal::without_ids(why, stack);
+     at.log.line("deploy", "aws", Some(&why));
+     tell_refused(at, stack);
+-    if attempt.creation.is_some()
++    if false
+         && let Some(operation) = operation
+     {
+         // Whatever becomes of it, no other zone is tried and the run ends on the refusal.

@@ -10,8 +10,8 @@
 //! - **`--wait`'s bound MUST be read through the world's `var` only when `--wait` is given**, and
 //!   the clock MUST be read after each sleep to keep it (D156 T6).
 //! - **`--wait` ends before its bound in two cases alone** (D195 R4, D197 W3; #0532): at once when the
-//!   driver says that the last try at setting up the lease's host ended because a command was refused
-//!   (driver.md, check_setup), and when two polls in a row find the same one of a project that is not
+//!   driver says that the last try at setting up the lease's host ended because a command, or from v1.16
+//!   the host's stack (D215 R2), was refused (driver.md, check_setup), and when two polls in a row find the same one of a project that is not
 //!   listed, a project that is not approved for the platform, and records that cannot be read
 //!   (driver.md, check_pending). It then prints the lease as it stands, `pending`, exit 0.
 //! - **A `get`, and a `create` with `--wait`, whose lease is still `pending` as the command ends MUST
@@ -181,10 +181,10 @@ impl Default for Heard {
 
 impl Heard {
     /// Takes one read's answers, and says whether they end a `--wait` before its bound (D195 R4, D197
-    /// W3). **Two cases alone do:** the last try was refused; and this read and the one before it found
-    /// the same one of the three things only a person can put right ([`only_a_person_cures`]). One such
-    /// read alone MUST NOT end a wait, and any other answer between two starts the count again. **A
-    /// note that names one of the three MUST NOT end one either.**
+    /// W3). **Two cases alone do:** the last try, or its stack (D215 R2), was refused; and this read and
+    /// the one before it found the same one of the three things only a person can put right
+    /// ([`only_a_person_cures`]). One such read alone MUST NOT end a wait, and any other answer between
+    /// two starts the count again. **A note that names one of the three MUST NOT end one either.**
     fn poll(&mut self, answers: Answers) -> bool {
         let Answers { setup, pending } = answers;
         match setup {
@@ -201,7 +201,11 @@ impl Heard {
         }
         let twice = only_a_person_cures(pending) && pending == self.pending;
         self.pending = pending;
-        twice || setup == SetupCheck::Failed(SetupCause::Refused)
+        twice
+            || matches!(
+                setup,
+                SetupCheck::Failed(SetupCause::Refused | SetupCause::StackRefused)
+            )
     }
 
     /// The one warning line for a lease that is still `pending` as the command ends, worded as
@@ -225,6 +229,10 @@ impl Heard {
             format!(
                 "AWS refused a command that sets it up. agentspace's keeper can say why. {AGAIN}"
             )
+        } else if self.note == Some(SetupCheck::Failed(SetupCause::StackRefused)) {
+            format!(
+                "AWS refused its stack, or the role agentspace makes stacks with could not be taken. agentspace's keeper can put that right: agentspace-operator aws-roles -Check first, then aws login --remote. {AGAIN}"
+            )
         } else if let Some(found) = found {
             format!("{found}. agentspace's keeper can put that right. {AGAIN}")
         } else if self.not_started {
@@ -243,6 +251,7 @@ impl Heard {
                     how(cause)
                 ),
                 SetupCheck::Retrying(SetupCause::Refused) => "AWS refused a command in an earlier try at setting it up, and a new try has begun since. The lease stays pending.".to_owned(),
+                SetupCheck::Retrying(SetupCause::StackRefused) => "AWS refused its stack in an earlier try at setting it up, or the role agentspace makes stacks with could not be taken, and a new try has begun since. The lease stays pending.".to_owned(),
                 SetupCheck::Retrying(cause) => format!(
                     "an earlier try at setting it up {}, and a new try has begun since. The lease stays pending.",
                     how(cause)
@@ -270,6 +279,7 @@ fn only_a_person_cures(pending: PendingCheck) -> bool {
 fn is_step(cause: &SetupCause) -> bool {
     match cause {
         SetupCause::Refused
+        | SetupCause::StackRefused
         | SetupCause::NotListed
         | SetupCause::NotApproved
         | SetupCause::Unreadable
@@ -298,7 +308,7 @@ fn how(cause: &SetupCause) -> String {
                 in_zones(zones)
             );
         }
-        SetupCause::Refused => "was refused by AWS",
+        SetupCause::Refused | SetupCause::StackRefused => "was refused by AWS",
         SetupCause::NotListed => "found that its project is not on agentspace's project list",
         SetupCause::NotApproved => {
             "found that its project is not approved for the lease's platform"

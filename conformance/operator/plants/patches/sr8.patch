@@ -1,0 +1,20 @@
+diff --git a/crates/agentspace-sync/src/provision.rs b/crates/agentspace-sync/src/provision.rs
+index 01dc118..ecefebf 100644
+--- a/crates/agentspace-sync/src/provision.rs
++++ b/crates/agentspace-sync/src/provision.rs
+@@ -958,6 +958,15 @@ fn refused_stack(
+     let why = stack_refusal::without_ids(why, stack);
+     at.log.line("deploy", "aws", Some(&why));
+     tell_refused(at, stack);
++    if attempt.creation.is_none() {
++        let _ = at.aws.call(&agentspace_operator_api::Call {
++            region: &attempt.region,
++            service: "cloudformation",
++            operation: "delete-stack",
++            args: &["--stack-name", stack],
++            output: agentspace_operator_api::Output::Checked,
++        });
++    }
+     if attempt.creation.is_some()
+         && let Some(operation) = operation
+     {

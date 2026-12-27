@@ -1,4 +1,4 @@
-# The plants of E1.15-T01-S07, E1.0-T04-S01, E1.08-T01-S01, E1.08-T02-S01, E1.08-T02-S02, E1.08-T02-S04, E1.10-T01-S04, E1.11-T01-S03, E1.13-T01-S03, E1.13-T01-S05, E1.13-T01-S08, E1.14-T01-S08, E1.14-T02-S01, E1.15-T01-S02, E1.15-T01-S03, E1.15-T02-S04, E1.15-T02-S05, E1.15-T02-S06, E1.15-T02-S07, E1.15-T02-S08, E1.15-T02-S14, E1.15-T02-S15, E1.15-T02-S17, E1.15-T02-S18, E1.16-T01-S01, E1.16-T01-S04 and E1.16-T01-S07
+# The plants of E1.15-T01-S07, E1.0-T04-S01, E1.08-T01-S01, E1.08-T02-S01, E1.08-T02-S02, E1.08-T02-S04, E1.10-T01-S04, E1.11-T01-S03, E1.13-T01-S03, E1.13-T01-S05, E1.13-T01-S08, E1.14-T01-S08, E1.14-T02-S01, E1.15-T01-S02, E1.15-T01-S03, E1.15-T02-S04, E1.15-T02-S05, E1.15-T02-S06, E1.15-T02-S07, E1.15-T02-S08, E1.15-T02-S14, E1.15-T02-S15, E1.15-T02-S17, E1.15-T02-S18, E1.16-T01-S01, E1.16-T01-S04, E1.16-T01-S07 and E1.16-T01-S02
 
 RFC 2119 keywords; the capitals are load-bearing.
 
@@ -28,8 +28,9 @@ and E1.15-T02-S17's, `wd1` and `wd2`, [The v1.15 Windows C: plants](#the-v115-wi
 and E1.15-T02-S18's, `rt1` to `rt7` and `rt9`, [The v1.15 Windows minimum and class r plants](#the-v115-windows-minimum-and-class-r-plants),
 and E1.16-T01-S01's, `rs1` to `rs14`, [The v1.16 stacks role plants](#the-v116-stacks-role-plants),
 and E1.16-T01-S04's, `ar1` to `ar45`, [The v1.16 aws-roles plants](#the-v116-aws-roles-plants),
-and E1.16-T01-S07's, `dk11` and `dk12`, [The v1.16 disk plants](#the-v116-disk-plants).
-Everything else on this page is E1.0-T04-S01's, and its rules for a tag, a patch and a run bind all twenty-seven.
+and E1.16-T01-S07's, `dk11` and `dk12`, [The v1.16 disk plants](#the-v116-disk-plants),
+and E1.16-T01-S02's, `sr1` to `sr20`, [The v1.16 refused stack plants](#the-v116-refused-stack-plants).
+Everything else on this page is E1.0-T04-S01's, and its rules for a tag, a patch and a run bind all twenty-eight.
 
 These are the plants of #0306 (E1.0-T04-S01; D128, "the box ends") that #0308 (E1.0-T05-S01) kept: R1,
 R1b, R3, R6 and R7 for the rules that make swimcoach an ordinary project, and S1 to S9 for
@@ -1315,6 +1316,46 @@ and plants", lists the cases.
 |---|---|---|---|---|
 | dk11 | `dk11-old-size-to-host` | A disk that was raised has its host told the size it had before | DK12 | `a_disk_with_less_than_is_asked_is_raised_by_one_change_that_lowers_nothing` and 4 more |
 | dk12 | `dk12-no-host-check` | A disk with a name is made or raised without asking the host whether it can take it | DK8 | `a_host_that_cannot_take_a_named_disk_gets_none_made_raised_or_attached` and 11 more |
+
+## The v1.16 refused stack plants
+
+**RFC 2119 keywords again.** E1.16-T01-S02 (#0542; D215 R1 to R3) gives a deploy that AWS refused, or whose role could
+not be taken, the cause `stack-refused`, removes the empty stack of a first creation, and has a lease command say so.
+Its plants are `patches/sr1.patch` to `sr20.patch`, one fault in one file under `crates/` each, so each is applied with
+a plain `git apply`. [conformance.md](../../../docs/conformance.md) lists the cases that carry their tags.
+
+- **`sr11` to `sr14` are the note's reader's and the lease CLI's:** the program under test is `agentspace`. The others
+  are run under `agentspace-operator`, and `sr12` can fail an operator's result that reads the note back too.
+- **AWS's events of 2026-12-25 had a refusal in two shapes:** on each resource's own `CREATE_FAILED` event, and on the
+  stack's own `ROLLBACK_IN_PROGRESS` event with no `_FAILED` event at all. `sr3` leaves both unread. `sr6` leaves the
+  second alone unread, so a result of the first shape MUST NOT carry its tag.
+- **`sr19` leaves an import that is never used.** The build warns of it and MUST NOT be given `-D warnings`.
+- **The Rust tests in the table were read from planted runs**, one extraction and one target folder for each plant, on
+  `linux/arm64`, over the library tests of `agentspace-hosts`, `agentspace-driver-ec2`, `agentspace-sync` and
+  `agentspace-cli`. No plant was built for Windows in them.
+
+| Plant | Tag | File | The fault | Rust test that fails under it |
+|---|---|---|---|---|
+| sr1 | `sr1-cause-stays-deploy` | `agentspace-sync/src/provision.rs` | A refused deploy leaves the note `deploy` | `a_creation_refused_in_its_events_is_removed_and_the_next_run_creates`, `a_refused_update_removes_nothing` and 8 more |
+| sr2 | `sr2-print-unread` | `agentspace-sync/src/provision.rs` | The failed call's own text is not looked at | `a_creation_refused_in_its_calls_text_alone_logs_that_text`, `a_refusal_in_the_calls_text_wins_over_no_capacity_in_the_events` and 4 more |
+| sr3 | `sr3-event-unread` | `agentspace-sync/src/provision.rs` | The events' reason is not looked at for a refusal | `a_creation_refused_in_its_events_is_removed_and_the_next_run_creates`, `a_second_zone_that_is_refused_ends_the_run_and_leaves_no_stack` and 4 more |
+| sr4 | `sr4-role-unread` | `agentspace-sync/src/stack_refusal.rs` | The role's text is not known as a refusal | `each_text_of_a_refusal_matches`, `a_creation_refused_in_its_calls_text_alone_logs_that_text` and 3 more |
+| sr5 | `sr5-token-unread` | `agentspace-sync/src/stack_refusal.rs` | `The security token included in the request is ` is not known | `each_text_of_a_refusal_matches`, `a_creation_refused_in_its_events_is_removed_and_the_next_run_creates` and 6 more |
+| sr6 | `sr6-rollback-event-unread` | `agentspace-sync/src/deploy_events.rs` | The refusal on the stack's own rollback event is not looked at | `a_refusal_on_the_stacks_own_rollback_is_the_reason_when_nothing_failed`, `a_creation_refused_in_its_events_is_removed_and_the_next_run_creates` and 2 more |
+| sr7 | `sr7-stack-left` | `agentspace-sync/src/provision.rs` | A refused creation's stack is not removed | `a_creation_refused_in_its_events_is_removed_and_the_next_run_creates`, `a_refusal_in_the_calls_text_wins_over_no_capacity_in_the_events` and 3 more |
+| sr8 | `sr8-update-removed` | `agentspace-sync/src/provision.rs` | A refused update's stack is deleted | `a_refused_update_removes_nothing` |
+| sr9 | `sr9-any-failure-refused` | `agentspace-sync/src/provision.rs` | Every failed deploy is taken for a refusal | `a_stack_that_failed_for_anything_else_is_left`, `a_resize_not_rolled_back_or_past_the_vcpu_limit_stays_the_steps` and 24 more |
+| sr10 | `sr10-next-zone-tried` | `agentspace-sync/src/provision.rs` | A refused creation goes on in the next zone | `a_creation_refused_in_its_events_is_removed_and_the_next_run_creates`, `a_creation_refused_in_its_calls_text_alone_logs_that_text` and 6 more |
+| sr11 | `sr11-wait-goes-on` | `agentspace-cli/src/commands/show.rs` | The note does not end a wait | `every_cause_of_a_failed_try_is_told_once_and_a_refusal_alone_ends_a_wait`, `two_watchers_of_one_host_both_learn_of_one_failure` and 2 more |
+| sr12 | `sr12-note-unread` | `agentspace-hosts/src/runrefused.rs` | The word is not read from the note | `each_causes_note_is_its_one_fixed_line_and_is_read_back`, `a_note_of_every_cause_is_that_causes_own_answer` and 15 more |
+| sr13 | `sr13-line-as-step` | `agentspace-cli/src/commands/show.rs` | The lease's line is the deploy step's | `every_cause_of_a_failed_try_is_told_once_and_a_refusal_alone_ends_a_wait`, `one_line_is_told_when_more_than_one_thing_applies` and 2 more |
+| sr14 | `sr14-old-read-as-last` | `agentspace-driver-ec2/src/host.rs` | An older note of the cause gives the last try's line, and ends a wait | `a_note_of_every_cause_is_that_causes_own_answer` and `two_watchers_of_one_host_both_learn_of_one_failure` |
+| sr15 | `sr15-role-told-as-refusal` | `agentspace-sync/src/stack_refusal.rs` | A role that could not be taken gets the message of AWS's own refusal | `a_refusals_message_says_what_to_do_and_not_that_the_sign_in_expired`, `a_creation_refused_in_its_calls_text_alone_logs_that_text` and 3 more |
+| sr16 | `sr16-refused-removal-is-deploy` | `agentspace-sync/src/provision.rs` | A refused removal after no capacity leaves the note `deploy` | `a_full_zones_removal_that_is_refused_is_the_cause` |
+| sr17 | `sr17-rollback-failed-is-deploy` | `agentspace-sync/src/provision.rs` | A refused update whose rollback failed leaves the note `deploy` | `a_refused_update_removes_nothing` |
+| sr18 | `sr18-no-refused-line` | `agentspace-sync/src/provision.rs` | The log has no `deploy refused` line | `a_creation_refused_in_its_events_is_removed_and_the_next_run_creates`, `a_full_zones_removal_that_is_refused_is_the_cause` and 7 more |
+| sr19 | `sr19-any-rollback-reason-taken` | `agentspace-sync/src/deploy_events.rs` | Any text on the stack's own rollback event is taken as a reason | `nothing_else_on_a_rollback_event_is_a_reason` |
+| sr20 | `sr20-role-events-read` | `agentspace-sync/src/provision.rs` | The events are read though the role could not be taken | `a_role_that_is_not_taken_leaves_a_stack_made_beside_it`, `a_creation_refused_in_its_calls_text_alone_logs_that_text` and 1 more |
 
 ## Retired by #0308
 

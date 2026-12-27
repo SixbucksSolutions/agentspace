@@ -1,0 +1,13 @@
+diff --git a/crates/agentspace-cli/src/commands/show.rs b/crates/agentspace-cli/src/commands/show.rs
+index 5775dcb..ac12173 100644
+--- a/crates/agentspace-cli/src/commands/show.rs
++++ b/crates/agentspace-cli/src/commands/show.rs
+@@ -204,7 +204,7 @@ impl Heard {
+         twice
+             || matches!(
+                 setup,
+-                SetupCheck::Failed(SetupCause::Refused | SetupCause::StackRefused)
++                SetupCheck::Failed(SetupCause::Refused)
+             )
+     }
+ 

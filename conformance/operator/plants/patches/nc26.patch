@@ -1,17 +1,17 @@
 diff --git a/crates/agentspace-cli/src/commands/show.rs b/crates/agentspace-cli/src/commands/show.rs
-index b53ca51..6baefb5 100644
+index 5775dcb..b69094d 100644
 --- a/crates/agentspace-cli/src/commands/show.rs
 +++ b/crates/agentspace-cli/src/commands/show.rs
-@@ -201,7 +201,11 @@ impl Heard {
-         }
-         let twice = only_a_person_cures(pending) && pending == self.pending;
-         self.pending = pending;
--        twice || setup == SetupCheck::Failed(SetupCause::Refused)
-+        twice
-+            || matches!(
-+                setup,
-+                SetupCheck::Failed(SetupCause::Refused | SetupCause::NoCapacity { .. })
-+            )
+@@ -204,7 +204,11 @@ impl Heard {
+         twice
+             || matches!(
+                 setup,
+-                SetupCheck::Failed(SetupCause::Refused | SetupCause::StackRefused)
++                SetupCheck::Failed(
++                    SetupCause::Refused
++                        | SetupCause::StackRefused
++                        | SetupCause::NoCapacity { .. }
++                )
+             )
      }
  
-     /// The one warning line for a lease that is still `pending` as the command ends, worded as

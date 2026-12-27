@@ -1,0 +1,12 @@
+diff --git a/crates/agentspace-sync/src/stack_refusal.rs b/crates/agentspace-sync/src/stack_refusal.rs
+index b946825..da7df95 100644
+--- a/crates/agentspace-sync/src/stack_refusal.rs
++++ b/crates/agentspace-sync/src/stack_refusal.rs
+@@ -49,7 +49,6 @@ pub(crate) fn is_stack_refusal(text: &str) -> bool {
+         "UnrecognizedClientException",
+         "is not authorized to perform",
+         "not authorized to perform this operation",
+-        ROLE_NOT_TAKEN,
+     ]
+     .iter()
+     .any(|words| text.contains(words))

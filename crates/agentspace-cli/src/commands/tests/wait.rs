@@ -981,7 +981,7 @@ fn a_failed_command_writes_its_error_document_alone_beside_a_refusal() {
 
 /// Every cause of a failed try, with the end of its line when the last try failed for it, and when a
 /// later one has begun since, each written out from lease-api.md's Output.
-const CAUSES: [(Cause, &str, &str); 12] = [
+const CAUSES: [(Cause, &str, &str); 13] = [
     (
         Cause::Refused,
         REFUSED,
@@ -1017,6 +1017,7 @@ const CAUSES: [(Cause, &str, &str); 12] = [
         "the last try at setting it up failed at its deploy step. agentspace's keeper can say why. The lease stays pending, and a later try can still place it.",
         "an earlier try at setting it up failed at its deploy step, and a new try has begun since. The lease stays pending.",
     ),
+    (Cause::StackRefused, STACK_REFUSED, STACK_REFUSED_RETRIED),
     (
         Cause::Start,
         "the last try at setting it up failed at its start step. agentspace's keeper can say why. The lease stays pending, and a later try can still place it.",
@@ -1044,12 +1045,20 @@ const CAUSES: [(Cause, &str, &str); 12] = [
     ),
 ];
 
+const STACK_REFUSED: &str = "AWS refused its stack, or the role agentspace makes stacks with could not be taken. agentspace's keeper can put that right: agentspace-operator aws-roles -Check first, then aws login --remote. The lease stays pending; ask again once that is put right.";
+const STACK_REFUSED_RETRIED: &str = "AWS refused its stack in an earlier try at setting it up, or the role agentspace makes stacks with could not be taken, and a new try has begun since. The lease stays pending.";
 const SYNC: &str = "the last try at setting it up failed at its sync step. agentspace's keeper can say why. The lease stays pending, and a later try can still place it.";
 const SYNC_RETRIED: &str = "an earlier try at setting it up failed at its sync step, and a new try has begun since. The lease stays pending.";
 const NOT_STARTED: &str = "a try at setting it up could not be started. agentspace's keeper can say why. The lease stays pending, and a later try can still place it.";
 const NOT_LISTED: &str = "its project is not on agentspace's project list. agentspace's keeper can put that right. The lease stays pending; ask again once that is put right.";
 const NOT_APPROVED: &str = "its project is not approved for the lease's platform. agentspace's keeper can put that right. The lease stays pending; ask again once that is put right.";
 const UNREADABLE: &str = "agentspace's host records or project list could not be read. agentspace's keeper can put that right. The lease stays pending; ask again once that is put right.";
+
+/// The two causes of a last try that end a wait at once, each with its line (D195 R4, D215 R2).
+const REFUSALS: [(Cause, &str); 2] = [
+    (Cause::Refused, REFUSED),
+    (Cause::StackRefused, STACK_REFUSED),
+];
 
 /// The three answers of a check that end a wait when two polls in a row give the same one.
 const FOUND: [(PendingCheck, &str); 3] = [
@@ -1138,8 +1147,8 @@ fn assert_told(by: By, polls: &[Poll], sleeps: u32, rest: Option<&str>) {
 const TO_THE_BOUND: u32 = 3;
 
 /// Every cause of a note, in each of its two forms, is told in its own words, once: by a `get` at once,
-/// and by a wait as it ends, however many reads found it. The last try's refusal alone ends a wait, at
-/// its first read here: a note of a step, of a try before the present one, and of a project not
+/// and by a wait as it ends, however many reads found it. The last try's refusal alone, of a command or of
+/// the stack (D215 R2), ends a wait, at its first read here: a note of a step, of a try before the present one, and of a project not
 /// listed, not approved or records not read, does not.
 #[test]
 fn every_cause_of_a_failed_try_is_told_once_and_a_refusal_alone_ends_a_wait() {
@@ -1150,7 +1159,10 @@ fn every_cause_of_a_failed_try_is_told_once_and_a_refusal_alone_ends_a_wait() {
         ] {
             let polls = [(setup.clone(), PendingCheck::Nothing)];
             assert_told(By::Get, &polls, 0, Some(rest));
-            let sleeps = if setup == SetupCheck::Failed(Cause::Refused) {
+            let sleeps = if REFUSALS
+                .iter()
+                .any(|(refusal, _)| setup == SetupCheck::Failed(refusal.clone()))
+            {
                 0
             } else {
                 TO_THE_BOUND
@@ -1326,11 +1338,12 @@ fn a_wait_tells_how_things_stand_as_it_ends() {
 /// A wait that saw a failure, and then a refusal, ends there and names the refusal alone.
 #[test]
 fn a_wait_that_saw_a_failure_and_then_a_refusal_names_the_refusal() {
-    let refused = || failed_for(Cause::Refused);
     let no_start = || check_says(PendingCheck::NotStarted);
     for by in WAITS {
-        let polls = [failed_for(Cause::Sync), no_start(), refused()];
-        assert_told(by, &polls, 2, Some(REFUSED));
+        for (refusal, line) in REFUSALS {
+            let polls = [failed_for(Cause::Sync), no_start(), failed_for(refusal)];
+            assert_told(by, &polls, 2, Some(line));
+        }
     }
 }
 
@@ -1339,11 +1352,17 @@ fn a_wait_that_saw_a_failure_and_then_a_refusal_names_the_refusal() {
 #[test]
 fn one_line_is_told_when_more_than_one_thing_applies() {
     for (answer, rest) in FOUND {
-        let refused = [(SetupCheck::Failed(Cause::Refused), answer)];
-        assert_told(By::Get, &refused, 0, Some(REFUSED));
+        for (refusal, line) in REFUSALS {
+            let refused = [(SetupCheck::Failed(refusal), answer)];
+            assert_told(By::Get, &refused, 0, Some(line));
+            for by in WAITS {
+                assert_told(by, &refused, 0, Some(line));
+            }
+        }
         for setup in [
             SetupCheck::Failed(Cause::Sync),
             SetupCheck::Retrying(Cause::Refused),
+            SetupCheck::Retrying(Cause::StackRefused),
         ] {
             let polls = [(setup, answer)];
             assert_told(By::Get, &polls, 0, Some(rest));
@@ -1355,8 +1374,10 @@ fn one_line_is_told_when_more_than_one_thing_applies() {
         let polls = [check_says(PendingCheck::NotStarted), check_says(answer)];
         assert_told(By::GetWait, &polls, 2, Some(rest));
     }
-    let both = (SetupCheck::Failed(Cause::Refused), PendingCheck::NotStarted);
-    assert_told(By::Get, &[both], 0, Some(REFUSED));
+    for (refusal, line) in REFUSALS {
+        let both = (SetupCheck::Failed(refusal), PendingCheck::NotStarted);
+        assert_told(By::Get, &[both], 0, Some(line));
+    }
     let both = (SetupCheck::Retrying(Cause::Sync), PendingCheck::NotStarted);
     assert_told(By::Get, &[both], 0, Some(NOT_STARTED));
 }
@@ -1451,6 +1472,12 @@ fn two_watchers_of_one_host_both_learn_of_one_failure() {
     for (cause, first_line, first_sleeps, second_line) in [
         (SetupCause::Sync, SYNC_RETRIED, 13, SYNC_RETRIED),
         (SetupCause::Refused, REFUSED, 2, CAUSES[0].2),
+        (
+            SetupCause::StackRefused,
+            STACK_REFUSED,
+            2,
+            STACK_REFUSED_RETRIED,
+        ),
     ] {
         let w = Ec2Wait::new();
         let run = RefCell::new(try_run_lock_keyed(w.home(), &w.key).unwrap());

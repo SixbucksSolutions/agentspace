@@ -2971,6 +2971,10 @@ mod host_deploy_and_provision {
             struct Cloud {
                 zoned: Zoned,
                 ends: RefCell<VecDeque<Option<&'static str>>>,
+                /// The text of a `deploy` call that failed, which says nothing of why until a test does.
+                text: &'static str,
+                /// The events of the stack a failed `deploy` made, for its ID and its reason.
+                events: fn(&str, &str, i64) -> Value,
                 made: Cell<usize>,
                 live: RefCell<Option<(String, &'static str, Option<&'static str>)>>,
                 removing: Cell<bool>,
@@ -2987,6 +2991,8 @@ mod host_deploy_and_provision {
                     Cloud {
                         zoned,
                         ends: RefCell::new(ends.iter().copied().collect()),
+                        text: "boom",
+                        events: creation_events,
                         made: Cell::new(0),
                         live: RefCell::default(),
                         removing: Cell::new(false),
@@ -3068,7 +3074,7 @@ mod host_deploy_and_provision {
                             };
                             *self.live.borrow_mut() = Some((id(self.made.get()), status, failed));
                             match failed {
-                                Some(_) => Err(AwsError::Failed("boom".into())),
+                                Some(_) => Err(AwsError::Failed(self.text.into())),
                                 None => Ok(Value::Null),
                             }
                         }
@@ -3078,7 +3084,7 @@ mod host_deploy_and_provision {
                             let Some((of, _, Some(reason))) = live.as_ref() else {
                                 return missing();
                             };
-                            Ok(creation_events(of, reason, 1))
+                            Ok((self.events)(of, reason, 1))
                         }
                         ("cloudformation", "delete-stack") => {
                             assert_eq!(call.output, Output::Checked);
@@ -3411,7 +3417,7 @@ mod host_deploy_and_provision {
             fn a_stack_that_failed_for_anything_else_is_left() {
                 for reason in [
                     VCPU_EVENT,
-                    "You are not authorized to perform this operation.",
+                    "Template error: instance of Fn::GetAtt references undefined resource Role",
                 ] {
                     let aws = is_left(
                         "kept-else",
@@ -3875,6 +3881,468 @@ mod host_deploy_and_provision {
                 assert!(log_lines(&w).iter().any(|l| l == "deploy done"));
                 assert_eq!(cause(&w), Some(SetupCause::Start));
                 assert!(!aws.lines.borrow().iter().any(|l| l == PLACE_CALL));
+            }
+
+            /// A deploy AWS refused, or whose role could not be taken (D215 R1 to R3; #0542).
+            mod refused {
+                use super::*;
+
+                /// The two texts met on 2026-12-25: at two resources of the `agentspace-requests` stack, and on
+                /// a new host's stack itself.
+                const TOKEN: &str = "The security token included in the request is invalid";
+                const DENIED: &str = "AccessDenied. User doesn't have permission to call ec2:DescribeSubnets. Rollback requested by user.";
+                /// The runner's form for a role that cannot be taken (D216 P3), with a made-up reason.
+                const ROLE: &str =
+                    "The role agentspace-stacks could not be taken: The profile names no role";
+
+                /// The events of a creation refused for `text`, begun `from_now` seconds from now, in the two
+                /// shapes met on 2026-12-25: [`TOKEN`] at each resource, and any other text on the stack's own
+                /// rollback event alone, with no `_FAILED` event at all.
+                fn refused_events(of: &str, text: &str, from_now: i64) -> Value {
+                    let at = agentspace_state::format_time(agentspace_state::now() + from_now);
+                    let event = |kind: &str, status: &str, reason: Option<&str>| {
+                        let mut event = json!({"ResourceType": kind, "StackId": of,
+                                               "PhysicalResourceId": "", "ResourceStatus": status,
+                                               "Timestamp": at});
+                        if kind == "AWS::CloudFormation::Stack" {
+                            event["PhysicalResourceId"] = json!(of);
+                        }
+                        if let Some(reason) = reason {
+                            event["ResourceStatusReason"] = json!(reason);
+                        }
+                        event
+                    };
+                    let stack =
+                        |status: &str, reason| event("AWS::CloudFormation::Stack", status, reason);
+                    let mut events = vec![stack("ROLLBACK_COMPLETE", None)];
+                    if text == TOKEN {
+                        let named = "The following resource(s) failed to create: [Queue, Topic]. Rollback requested by user.";
+                        events.push(stack("ROLLBACK_IN_PROGRESS", Some(named)));
+                        for kind in ["AWS::SQS::Queue", "AWS::SNS::Topic"] {
+                            events.push(event(kind, "CREATE_FAILED", Some(TOKEN)));
+                        }
+                    } else {
+                        events.push(stack("ROLLBACK_IN_PROGRESS", Some(text)));
+                    }
+                    for status in ["CREATE_IN_PROGRESS", "REVIEW_IN_PROGRESS"] {
+                        events.push(stack(status, Some("User Initiated")));
+                    }
+                    json!({"StackEvents": events})
+                }
+
+                /// [`Cloud::new`] over every zone, whose refused creations' events are [`refused_events`].
+                fn refusing(w: &World, ends: &[Option<&'static str>]) -> Cloud {
+                    let mut aws = Cloud::new(w, offerings(&LADDER, &ZONES), ends);
+                    aws.events = |of, reason, from_now| {
+                        if reason == FULL {
+                            creation_events(of, reason, from_now)
+                        } else {
+                            refused_events(of, reason, from_now)
+                        }
+                    };
+                    aws
+                }
+
+                const DO: &str =
+                    "Run 'agentspace-operator aws-roles -Check' first, then 'aws login --remote'.";
+                const REFUSED_LINE: &str = "deploy refused stack=agentspace-host-example";
+                const REMOVED_LINE: &str = "deploy removed stack=agentspace-host-example";
+
+                /// What a run says of the refusal `text`, without its `agentspace: `.
+                fn message(text: &str) -> String {
+                    if text == ROLE {
+                        format!(
+                            "The role agentspace-stacks could not be taken for stack '{STACK}'. {DO}"
+                        )
+                    } else {
+                        format!("AWS refused stack '{STACK}'. {DO}")
+                    }
+                }
+
+                /// Runs `w`'s host, which MUST end on the refusal `text` with the cause `stack-refused`, and
+                /// gives the lines of its deploy step.
+                #[track_caller]
+                fn ends_refused(w: &World, aws: &Cloud, text: &str) -> Vec<String> {
+                    let say = FakeSay::default();
+                    let f = run(w, aws, &say).unwrap_err();
+                    let message = format!("agentspace: {}", message(text));
+                    assert_eq!(f, crate::step_failed(&message), "{text}");
+                    assert_eq!(cause(w), Some(SetupCause::StackRefused), "{text}");
+                    assert!(!say.lines().iter().any(|l| l.contains(ID_MARK)), "{text}");
+                    deploy_lines(w)
+                }
+
+                /// The last line of a refused creation, or of an update given `instance_type`.
+                fn failed_line(instance_type: &str, text: &str) -> String {
+                    format!(
+                        "deploy failed type={instance_type} reason={}",
+                        message(text)
+                    )
+                }
+
+                /// `aws`, whose `cloudformation deploy` fails with `text` before it makes or changes anything,
+                /// so that the events tell of nothing.
+                fn refused_call(aws: &mut Cloud, text: &'static str) {
+                    aws.instead = Box::new(move |line| {
+                        if line.contains(" describe-stack-events ") {
+                            return Some(missing());
+                        }
+                        line.starts_with("cloudformation deploy ")
+                            .then(|| Err(AwsError::Failed(text.into())))
+                    });
+                }
+
+                /// A creation refused in its events: its stack is removed by its ID, no other zone is tried,
+                /// and the next run finds no stack and creates it.
+                #[test]
+                fn a_creation_refused_in_its_events_is_removed_and_the_next_run_creates() {
+                    for text in [TOKEN, DENIED] {
+                        let w = new_host("refused-event");
+                        let aws = refusing(&w, &[Some(text), None]);
+                        let lines = ends_refused(&w, &aws, text);
+                        assert_eq!(
+                            lines,
+                            [
+                                format!("deploy aws reason={text}"),
+                                REFUSED_LINE.to_string(),
+                                REMOVED_LINE.to_string(),
+                                failed_line("m9g.large", text),
+                            ]
+                        );
+                        assert_eq!(
+                            aws.stack_calls()[3..],
+                            [
+                                "describe-stacks [json] <1>",
+                                "delete-stack [checked] <1>",
+                                "wait [checked] stack-delete-complete | <1>",
+                            ]
+                        );
+                        assert_eq!(aws.left(), None);
+                        assert_eq!(record(&w, PROJECT).state, HostState::Failed);
+                        let state = home(&w).join(".agentspace");
+                        assert_eq!(
+                            agentspace_state::read(&state).unwrap().leases,
+                            [pending(1, "s")]
+                        );
+
+                        let _ = run(&w, &aws, &FakeSay::default());
+                        assert_eq!(aws.left(), Some(2), "{text}");
+                        assert_eq!(
+                            deploy_lines(&w).last().unwrap(),
+                            "deploy done type=m9g.large"
+                        );
+                    }
+                }
+
+                /// A creation refused in the call's own text, before there is a stack: the text is logged, there
+                /// is nothing to remove, and no line of a removal.
+                #[test]
+                fn a_creation_refused_in_its_calls_text_alone_logs_that_text() {
+                    for text in [TOKEN, DENIED, ROLE] {
+                        let w = new_host("refused-call");
+                        let mut aws = refusing(&w, &[None]);
+                        refused_call(&mut aws, text);
+                        let lines = ends_refused(&w, &aws, text);
+                        assert_eq!(
+                            lines,
+                            [
+                                format!("deploy aws reason={text}"),
+                                REFUSED_LINE.to_string(),
+                                failed_line("m9g.large", text),
+                            ]
+                        );
+                        let calls = aws.stack_calls();
+                        let read = calls[2..]
+                            .iter()
+                            .map(|c| c.starts_with("describe-stack-events "));
+                        // The role's call was never made, so its events are not asked for.
+                        let want = if text == ROLE { vec![] } else { vec![true] };
+                        assert_eq!(read.collect::<Vec<_>>(), want, "{calls:?}");
+
+                        aws.instead = Box::new(|_| None);
+                        let _ = run(&w, &aws, &FakeSay::default());
+                        assert_eq!(aws.left(), Some(1), "{text}");
+                    }
+                }
+
+                /// With the role not taken this try made no stack, so one that somebody else's creation
+                /// left in the same seconds is neither read nor removed.
+                #[test]
+                fn a_role_that_is_not_taken_leaves_a_stack_made_beside_it() {
+                    let w = new_host("role-beside");
+                    let mut aws = refusing(&w, &[Some(DENIED)]);
+                    aws.text = ROLE;
+                    let lines = ends_refused(&w, &aws, ROLE);
+                    assert_eq!(
+                        lines,
+                        [
+                            format!("deploy aws reason={ROLE}"),
+                            REFUSED_LINE.to_string(),
+                            failed_line("m9g.large", ROLE),
+                        ]
+                    );
+                    let calls = aws.stack_calls();
+                    assert_eq!(calls.len(), 2, "{calls:?}");
+                }
+
+                /// A refusal in the call's own text is enough, and wins over no capacity in the events: it is
+                /// the reason logged, no zone is told full, and none is tried next.
+                #[test]
+                fn a_refusal_in_the_calls_text_wins_over_no_capacity_in_the_events() {
+                    let w = new_host("refused-both");
+                    let mut aws = refusing(&w, &[Some(FULL)]);
+                    aws.text = DENIED;
+                    let lines = ends_refused(&w, &aws, DENIED);
+                    assert_eq!(
+                        lines,
+                        [
+                            format!("deploy aws reason={DENIED}"),
+                            REFUSED_LINE.to_string(),
+                            REMOVED_LINE.to_string(),
+                            failed_line("m9g.large", DENIED),
+                        ]
+                    );
+                    assert_eq!(aws.left(), None);
+                }
+
+                /// A refusal in the zone after a full one ends the run as it would have in the first.
+                #[test]
+                fn a_second_zone_that_is_refused_ends_the_run_and_leaves_no_stack() {
+                    let w = new_host("refused-second");
+                    let ends = [Some(FULL), Some(TOKEN)];
+                    let aws = refusing(&w, &ends);
+                    let lines = ends_refused(&w, &aws, TOKEN);
+                    assert_eq!(
+                        lines[3..],
+                        [
+                            format!("deploy aws reason={TOKEN}"),
+                            REFUSED_LINE.to_string(),
+                            REMOVED_LINE.to_string(),
+                            failed_line("m9g.large", TOKEN),
+                        ]
+                    );
+                    assert_eq!((aws.left(), aws.made.get()), (None, 2));
+                }
+
+                /// A refused creation's stack is held to the same rules as a full one's: one that was there
+                /// before, or began before, is left. The cause is the refusal's all the same.
+                #[test]
+                fn a_refused_creations_stack_that_is_not_certainly_this_trys_is_left() {
+                    let first = Cell::new(true);
+                    let there: Instead = Box::new(move |line| {
+                        (line.contains(" describe-stacks ") && first.replace(false))
+                            .then(|| status("REVIEW_IN_PROGRESS"))
+                    });
+                    let before: Instead = Box::new(|line| {
+                        line.contains(" describe-stack-events ")
+                            .then(|| Ok(refused_events(&id(1), TOKEN, -30)))
+                    });
+                    for (instead, why) in [
+                        (there, "A stack was there before this try."),
+                        (before, "The creation began before this try's deploy."),
+                    ] {
+                        let w = new_host("refused-kept");
+                        let mut aws = refusing(&w, &[Some(TOKEN)]);
+                        aws.instead = instead;
+                        let lines = ends_refused(&w, &aws, TOKEN);
+                        assert_eq!(
+                            lines[1..],
+                            [
+                                REFUSED_LINE.to_string(),
+                                format!("deploy kept stack={STACK} reason={why}"),
+                                failed_line("m9g.large", TOKEN),
+                            ]
+                        );
+                        assert!(!asked_to_remove(&aws), "{why}");
+                        assert_eq!(aws.left(), Some(1), "{why}");
+                    }
+                }
+
+                /// A refused creation whose removal fails too says so once more, and is refused once.
+                #[test]
+                fn a_refused_creation_whose_removal_fails_is_not_said_to_be_left() {
+                    for removal in ["Throttled", DENIED] {
+                        let w = new_host("refused-unremoved");
+                        let mut aws = refusing(&w, &[Some(TOKEN)]);
+                        aws.instead = Box::new(move |line| {
+                            line.contains(" delete-stack ")
+                                .then(|| Err(AwsError::Failed(removal.into())))
+                        });
+                        let lines = ends_refused(&w, &aws, TOKEN);
+                        assert_eq!(
+                            lines[1..],
+                            [
+                                REFUSED_LINE.to_string(),
+                                format!("deploy unremoved stack={STACK} reason={removal}"),
+                                failed_line("m9g.large", TOKEN),
+                            ]
+                        );
+                    }
+                }
+
+                /// A creation that met no capacity and whose removal, or its wait, AWS refused ends on that
+                /// refusal, which is told after the removal's own line. A read before the removal that AWS
+                /// refused is none: nothing was asked to be removed.
+                #[test]
+                fn a_full_zones_removal_that_is_refused_is_the_cause() {
+                    for step in [" delete-stack ", " wait "] {
+                        for text in [TOKEN, DENIED, ROLE] {
+                            let w = new_host("full-refused");
+                            let mut aws = refusing(&w, &[Some(FULL)]);
+                            aws.instead = Box::new(move |line| {
+                                line.contains(step)
+                                    .then(|| Err(AwsError::Failed(text.into())))
+                            });
+                            let lines = ends_refused(&w, &aws, text);
+                            assert_eq!(
+                                lines,
+                                [
+                                    format!("deploy aws reason={FULL}"),
+                                    "deploy full type=m9g.large zone=us-east-2a".to_string(),
+                                    format!("deploy unremoved stack={STACK} reason={text}"),
+                                    REFUSED_LINE.to_string(),
+                                    failed_line("m9g.large", text),
+                                ]
+                            );
+                        }
+                    }
+                    let by_id = format!(
+                        "cloudformation describe-stacks [json] --stack-name | {}",
+                        id(1)
+                    );
+                    is_left(
+                        "full-unread",
+                        Box::new(move |line| {
+                            (line == by_id).then(|| Err(AwsError::Failed(DENIED.into())))
+                        }),
+                        Some(DENIED),
+                    );
+                }
+
+                /// A refused update, in its events or in the call's text, removes nothing and leaves the host
+                /// `ready`, and is refused even when its rollback failed too.
+                #[test]
+                fn a_refused_update_removes_nothing() {
+                    for text in [TOKEN, DENIED] {
+                        for newest in ["UPDATE_ROLLBACK_COMPLETE", "UPDATE_ROLLBACK_FAILED"] {
+                            let (w, mut aws) = resized("refused-update", text, newest);
+                            if text == DENIED {
+                                rolled_back_alone(&mut aws, newest);
+                            }
+                            update_is_refused(&w, &aws, text);
+                        }
+                    }
+                    for text in [TOKEN, DENIED, ROLE] {
+                        let (w, mut aws) =
+                            resized("refused-update-call", FULL, "UPDATE_ROLLBACK_COMPLETE");
+                        refused_call(&mut aws, text);
+                        update_is_refused(&w, &aws, text);
+                    }
+                }
+
+                /// Has `aws`'s update refused on the stack's own rollback event alone, as a creation was. That an
+                /// update's events have this shape was not met: it is made up.
+                fn rolled_back_alone(aws: &mut Cloud, newest: &str) {
+                    let mut events = vcpu_events_at(0).unwrap();
+                    let list = events["StackEvents"].as_array_mut().unwrap();
+                    list[0]["ResourceStatus"] = json!(newest);
+                    list[1]["ResourceStatusReason"] = json!(DENIED);
+                    list.remove(2);
+                    let other = std::mem::replace(&mut aws.instead, Box::new(|_| None));
+                    aws.instead = Box::new(move |line| {
+                        if line.contains(" describe-stack-events ") {
+                            return Some(Ok(events.clone()));
+                        }
+                        other(line)
+                    });
+                }
+
+                #[track_caller]
+                fn update_is_refused(w: &World, aws: &Cloud, text: &str) {
+                    let lines = ends_refused(w, aws, text);
+                    assert_eq!(
+                        lines,
+                        [
+                            format!("deploy aws reason={text}"),
+                            REFUSED_LINE.to_string(),
+                            failed_line("m9g.2xlarge", text),
+                        ]
+                    );
+                    let calls = aws.stack_calls();
+                    let read = calls[2..]
+                        .iter()
+                        .map(|c| c.starts_with("describe-stack-events "));
+                    let want = if text == ROLE { vec![] } else { vec![true] };
+                    assert_eq!(read.collect::<Vec<_>>(), want, "{calls:?}");
+                    assert!(aws.live.borrow().is_some(), "{text}");
+                    assert_eq!(record(w, PROJECT).state, HostState::Ready);
+                }
+
+                /// A refusal of a call before the deploy, the existence check or the image, stays the `deploy`
+                /// step's, with AWS's text as before and no line of a refused stack.
+                #[test]
+                fn a_refused_read_before_the_deploy_stays_the_steps() {
+                    for (read, text) in [
+                        (" describe-stacks ", DENIED),
+                        ("ssm get-parameter ", "AccessDeniedException"),
+                    ] {
+                        let w = new_host("refused-read");
+                        let mut aws = refusing(&w, &[]);
+                        aws.instead = Box::new(move |line| {
+                            line.contains(read)
+                                .then(|| Err(AwsError::Failed(text.into())))
+                        });
+                        let f = run(&w, &aws, &FakeSay::default()).unwrap_err();
+                        assert_eq!(f.message, format!("agentspace: {text}"));
+                        assert_eq!(cause(&w), Some(SetupCause::Deploy), "{read}");
+                        let lines = deploy_lines(&w);
+                        assert_eq!(lines.len(), 1, "{lines:?}");
+                        assert!(lines[0].starts_with("deploy failed "), "{lines:?}");
+                    }
+                }
+
+                /// The stack's ID in a refusal's text is written as its name, whichever text is logged.
+                #[test]
+                fn a_refusals_line_holds_no_id() {
+                    let named = |of: &str| format!("not authorized on {of} (AccessDenied)");
+                    // Leaked, since the stand-in keeps a `&'static str`.
+                    let text: &'static str = named(&id(1)).leak();
+                    let w = new_host("refused-id-event");
+                    let aws = refusing(&w, &[Some(text)]);
+                    let lines = ends_refused(&w, &aws, text);
+                    assert_eq!(lines[0], format!("deploy aws reason={}", named(STACK)));
+
+                    let w = new_host("refused-id-call");
+                    let mut aws = refusing(&w, &[]);
+                    refused_call(&mut aws, text);
+                    let lines = ends_refused(&w, &aws, text);
+                    assert_eq!(lines[0], format!("deploy aws reason={}", named(STACK)));
+                }
+
+                /// A person's `deploy` that is refused, or whose role could not be taken, fails as before, since
+                /// why was printed. It reads no events and removes nothing.
+                #[test]
+                fn a_persons_refused_deploy_fails_as_before() {
+                    for text in [TOKEN, DENIED, ROLE] {
+                        let w = new_host("refused-person");
+                        let mut aws = refusing(&w, &[]);
+                        refused_call(&mut aws, text);
+                        let f = w.run(|seams| {
+                            crate::deploy::host_stack(
+                                &w.ctx,
+                                &CaEnv::default(),
+                                PROJECT,
+                                Some("m9g.large"),
+                                &FakeSay::default(),
+                                &aws,
+                                seams,
+                            )
+                        });
+                        assert_eq!(f.unwrap_err(), crate::step_failed(DEPLOY_FAILED), "{text}");
+                        assert_eq!(aws.stack_calls().len(), 2, "{text}");
+                        assert_eq!(cause(&w), None, "{text}");
+                    }
+                }
             }
         }
 
@@ -6962,7 +7430,7 @@ mod host_deploy_and_provision {
                 ),
                 (
                     "deploy: AWS denies it",
-                    SetupCause::Deploy,
+                    SetupCause::StackRefused,
                     |_| {},
                     || {
                         let mut aws = sound();
@@ -7037,10 +7505,10 @@ mod host_deploy_and_provision {
                     assert_eq!(note.cause, want, "{what}, {state:?}");
                     assert!(note.at >= begun, "{what}, {state:?}");
                     let lines = log_lines(&w);
-                    let step = if want == SetupCause::Refused {
-                        "sync"
-                    } else {
-                        want.word()
+                    let step = match want {
+                        SetupCause::Refused => "sync",
+                        SetupCause::StackRefused => "deploy",
+                        _ => want.word(),
                     };
                     let failed = format!("{step} failed");
                     assert!(

@@ -6,9 +6,9 @@
 # command ends, for how things stand then. The document, the state and the exit code do not change.
 #
 # What it shows: a note of every word, older than the host record's last_attempt_at and written since it, with its
-# exact line, and that only a refusal of the current try ends a wait. A note of `not-listed`, `not-approved` or
+# exact line, and that only a refusal of the current try, of a command or of a stack, ends a wait. A note of `not-listed`, `not-approved` or
 # `unreadable` warns and ends none. `get` and `get --wait` are run for every word. `create --wait` is run for
-# `refused`, `bootstrap` and `not-listed` alone, a refusal, a step and a thing only a person can put right, since
+# `refused`, `stack-refused`, `bootstrap` and `not-listed` alone, a refusal, a step and a thing only a person can put right, since
 # `create --wait` waits through the same code. A plain `create` says nothing.
 #
 # From #0558 (E1.15-T02-S06; D206 W7) a note MAY say `no-capacity`, with the type that AWS had no host of and the zones
@@ -16,6 +16,11 @@
 # wait. `create --wait` is run for the one-zone note alone. A build before #0558 reads such a note as of no cause and
 # fails every result that expects its line. Their plants are in docs/conformance.md, "E1.15-T02-S06's cases and
 # plants".
+#
+# From #0542 (E1.16-T01-S02; D215 R2) a note MAY say `stack-refused`, for a stack that AWS refused or a role that could
+# not be taken. It has two lines of its own, of the last try and of an earlier one, and the first ends a wait at once,
+# as a `refused` note's does. A build before #0542 reads such a note as of no cause and fails every result of it that
+# expects a line. Their plants are in docs/conformance.md, "E1.16-T01-S02's cases and plants".
 #
 # The exact lines are Get-ScWarning's (lease-setup-common.ps1). test-setup-cause.ps1 holds the other cases of the
 # story, and test-run-refused-note.ps1 those of a refusal. A build before #0532 fails every result that expects a line
@@ -46,7 +51,7 @@ $ErrorActionPreference = 'Stop'
 $script:ScFullOne = 'no-capacity m9g.4xlarge us-east-2b'
 $script:ScFullThree = 'no-capacity m9g.2xlarge us-east-2c,us-east-2a,us-east-2b'
 $script:ScFullNone = 'no-capacity g6.4xlarge'
-$script:ScCreateWords = 'refused', 'bootstrap', 'not-listed', $script:ScFullOne
+$script:ScCreateWords = 'refused', 'stack-refused', 'bootstrap', 'not-listed', $script:ScFullOne
 $getSec = 'lease-api.md#agentspace-lease-get'
 $createSec = 'lease-api.md#agentspace-lease-create'
 
@@ -63,6 +68,14 @@ function Get-ScNoteTag([string]$Word, [string]$Kind, [string]$Command) {
     if ($Command -ceq 'get') { $plants += 'wl6-line-written-twice' }
     return " (plant$(if ($plants.Count -gt 1) { 's' }) $($plants -join ', '))"
   }
+  if ($Word -ceq 'stack-refused') {
+    $plants += 'sr12-note-unread'
+    if ($Kind -ceq 'old') { $plants += 'sr14-old-read-as-last' }
+    else {
+      $plants += 'sr13-line-as-step'
+      if ($Command -cne 'get') { $plants += 'sr11-wait-goes-on' }
+    }
+  }
   if ($Kind -ceq 'old') { $plants += 'wl4-old-note-silent' }
   elseif ($Command -cne 'get' -and $Word -cin 'log', 'record', 'deploy', 'start', 'sync', 'bootstrap', 'gpu', 'place') { $plants += 'wl1-step-note-ends-wait' }
   elseif ($Command -cne 'get' -and $Word -cin 'not-listed', 'not-approved', 'unreadable') { $plants += 'wl7-listed-note-ends-wait' }
@@ -75,7 +88,7 @@ function Get-ScNoteTag([string]$Word, [string]$Kind, [string]$Command) {
 # One home a word. No run is due for the 4 minutes a home's cases take, so nothing starts and the note stands as it was
 # written. A wait that MUST NOT end is let run to a second poll, and one whose note names what a check also finds to a
 # third, since two polls in a row of the check's own answer end a wait.
-foreach ($word in 'refused', 'not-listed', 'not-approved', 'unreadable', 'log', 'record', 'deploy', 'start', 'sync', 'bootstrap', 'gpu', 'place', $script:ScFullOne, $script:ScFullThree, $script:ScFullNone) {
+foreach ($word in 'refused', 'stack-refused', 'not-listed', 'not-approved', 'unreadable', 'log', 'record', 'deploy', 'start', 'sync', 'bootstrap', 'gpu', 'place', $script:ScFullOne, $script:ScFullThree, $script:ScFullNone) {
   Use-PvLab -Name "A note of '$word' ($getSec; D197 W1 to W5): With a pending lease on a ready host and no run due," -Body {
     param($lab)
     $lease = Initialize-RrHome -Lab $lab
@@ -86,7 +99,7 @@ foreach ($word in 'refused', 'not-listed', 'not-approved', 'unreadable', 'log', 
     foreach ($age in @(@{ Say = 'older than last_attempt_at'; Ago = 600; Kind = 'old' }, @{ Say = 'written since last_attempt_at'; Ago = 30; Kind = 'note' })) {
       Set-ScNote $lab $word $age.Ago
       $key = "$($age.Kind):$word"
-      $ends = $key -ceq 'note:refused'
+      $ends = $key -cin 'note:refused', 'note:stack-refused'
       $bound = if ($ends) { $script:RrLong } elseif ($age.Kind -ceq 'note' -and $word -cin 'not-listed', 'not-approved', 'unreadable') { $script:RrShort } else { 3 }
       $atLeast = if ($ends) { 0 } elseif ($bound -eq 3) { 4 } else { $bound }
       $under = if ($ends) { 25 } else { 40 }

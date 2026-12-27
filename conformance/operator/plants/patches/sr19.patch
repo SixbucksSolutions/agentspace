@@ -1,0 +1,13 @@
+diff --git a/crates/agentspace-sync/src/deploy_events.rs b/crates/agentspace-sync/src/deploy_events.rs
+index eaba145..fc208d1 100644
+--- a/crates/agentspace-sync/src/deploy_events.rs
++++ b/crates/agentspace-sync/src/deploy_events.rs
+@@ -122,7 +122,7 @@ pub(crate) fn failed_operation(answer: &Value, started: SystemTime) -> Option<Fa
+                 status,
+                 "ROLLBACK_IN_PROGRESS" | "UPDATE_ROLLBACK_IN_PROGRESS"
+             ) {
+-                rolled_back = member(event, "ResourceStatusReason").filter(|r| is_stack_refusal(r));
++                rolled_back = member(event, "ResourceStatusReason").filter(|r| !r.is_empty());
+             }
+         }
+         if status.ends_with("_FAILED")

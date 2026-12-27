@@ -1,0 +1,14 @@
+diff --git a/crates/agentspace-cli/src/commands/show.rs b/crates/agentspace-cli/src/commands/show.rs
+index 5775dcb..da44344 100644
+--- a/crates/agentspace-cli/src/commands/show.rs
++++ b/crates/agentspace-cli/src/commands/show.rs
+@@ -231,7 +231,8 @@ impl Heard {
+             )
+         } else if self.note == Some(SetupCheck::Failed(SetupCause::StackRefused)) {
+             format!(
+-                "AWS refused its stack, or the role agentspace makes stacks with could not be taken. agentspace's keeper can put that right: agentspace-operator aws-roles -Check first, then aws login --remote. {AGAIN}"
++                "the last try at setting it up {}. {LATER}",
++                how(&SetupCause::Deploy)
+             )
+         } else if let Some(found) = found {
+             format!("{found}. agentspace's keeper can put that right. {AGAIN}")

@@ -1,0 +1,13 @@
+diff --git a/crates/agentspace-sync/src/deploy_events.rs b/crates/agentspace-sync/src/deploy_events.rs
+index eaba145..ee7d095 100644
+--- a/crates/agentspace-sync/src/deploy_events.rs
++++ b/crates/agentspace-sync/src/deploy_events.rs
+@@ -108,7 +108,7 @@ pub(crate) fn failed_operation(answer: &Value, started: SystemTime) -> Option<Fa
+             newest_own.get_or_insert(status);
+             if matches!(status, "CREATE_IN_PROGRESS" | "UPDATE_IN_PROGRESS") {
+                 let reason = oldest
+-                    .or(rolled_back)
++                    .or(rolled_back.filter(|_| false))
+                     .filter(|_| is_since(event, started, CLOCK_DIFFERENCE))?;
+                 let created = member(event, "StackId").filter(|_| status == "CREATE_IN_PROGRESS");
+                 return Some(FailedOperation {

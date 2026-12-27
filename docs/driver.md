@@ -842,14 +842,14 @@ caller why the lease stays `pending`. It changes nothing. The code's boundary ha
 
 **The result is one of four, and there is no failure** (`SetupCheck` in the code's boundary):
 - **`failed`, with a cause**: the last try failed for it, and no later one has begun. The CLI writes its one warning
-  line. **A `--wait` ends on the cause `refused` alone** ([lease-api.md, `get`](lease-api.md#agentspace-lease-get)).
+  line. **A `--wait` ends on the causes `refused` and, from v1.16, `stack_refused` alone** ([lease-api.md, `get`](lease-api.md#agentspace-lease-get)).
 - **`retrying`, with a cause**: an earlier try failed for it, and a later one has begun since. The CLI tells it
   as the earlier try's, and it ends no wait.
 - **`not_failed`**: no try is known to have failed since one last succeeded.
 - **`unsure`**: what decides it is missing or could not be read. The CLI goes on, says nothing of it, and keeps
   what an earlier poll of the same wait found.
 
-**The cause is one of thirteen** (`SetupCause` in the code's boundary; eleven until v1.15). The CLI's words for each are
+**The cause is one of fourteen** (`SetupCause` in the code's boundary; eleven until v1.15, thirteen until v1.16). The CLI's words for each are
 [lease-api.md, Why a lease stays pending](lease-api.md#why-a-lease-stays-pending)'s:
 
 | Cause | The try |
@@ -858,12 +858,13 @@ caller why the lease stays `pending`. It changes nothing. The code's boundary ha
 | `not_listed`, `not_approved` | Found the project off the project list, or not approved for the platform |
 | `unreadable` | Could not read the host registry or the project list |
 | `log`, `record`, `deploy`, `start`, `sync`, `bootstrap`, `gpu` (from v1.15), `place` | Failed at that step |
+| `stack_refused` (from v1.16; #0542, D215 R1) | Ended because the backend refused what the deploy step asked of it to make or change the host, or because the right to ask it could not be had |
 | `no_capacity` (from v1.15; #0558, D206 W7) | Found that the backend has no host of the type free. It carries that type and the zones that had none, in the order they were tried, and no zones when none is known |
 
 **What a driver MUST and MUST NOT do in it:**
 - **It MUST NOT write anything, take any lock, call its backend or start a program.**
 - **It MUST NOT answer `failed` of a try that a later one has followed**, since a `--wait` ends on
-  `failed` with `refused`. It answers `retrying`.
+  `failed` with `refused` or `stack_refused`. It answers `retrying`.
 - **The answer carries no detail but `no_capacity`'s type and zones.** The backend's words, and any ID, stay in the
   driver's own log.
 

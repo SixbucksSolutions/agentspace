@@ -102,6 +102,8 @@ pub(crate) struct NewStack {
 pub(crate) struct FailedDeploy {
     /// The step's failure, and all that a person's `deploy` gives.
     pub failure: Failure,
+    /// The failed call's own text, which can say that AWS refused the stack (D215 R1).
+    pub text: String,
     /// The wall clock's time right before the call, which tells this operation's events from an older
     /// one's.
     pub started: SystemTime,
@@ -606,10 +608,11 @@ fn run_deploy(
     });
     match answer {
         Ok(_) => Ok(()),
-        Err(AwsError::Failed(_)) => Err(Creation::Deploy(Box::new(FailedDeploy {
+        Err(AwsError::Failed(text)) => Err(Creation::Deploy(Box::new(FailedDeploy {
             failure: step_failed(
                 "agentspace: Stack deploy failed; see the stack events in the console.",
             ),
+            text,
             started,
             attempt,
         }))),

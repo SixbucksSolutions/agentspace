@@ -1,0 +1,15 @@
+diff --git a/crates/agentspace-sync/src/provision.rs b/crates/agentspace-sync/src/provision.rs
+index 01dc118..81a5cc0 100644
+--- a/crates/agentspace-sync/src/provision.rs
++++ b/crates/agentspace-sync/src/provision.rs
+@@ -886,6 +886,10 @@ fn end_deploy(
+             .find(|said| stack_refusal::is_stack_refusal(said));
+         if let Some(why) = refusal {
+             refused_stack(at, &attempt, operation.as_ref(), why);
++            if attempt.go_on() {
++                deployed = again(attempt);
++                continue;
++            }
+             let refused = stack_refusal::refused(&stack, why);
+             return end(Creation::Failed(refused), SetupCause::StackRefused);
+         }

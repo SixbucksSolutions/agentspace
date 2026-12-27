@@ -34,9 +34,13 @@
 //! - **A creation AWS has no host free for goes on in the next zone** ([`end_deploy`]; D206 W7), once
 //!   the run has removed the empty stack its own try left, and never before. A stack that is not
 //!   certainly that one is left, and ends the run.
+//! - **A deploy AWS refused, or whose role could not be taken, ends the run with a cause of its own**,
+//!   and no other zone is tried ([`refused_stack`]; D215 R1, R3). A creation's empty stack is removed by the
+//!   same rules, and an update removes nothing.
 //! - **A run that fails leaves the host's `run-refused` note, with its cause** (D195 R4; from v1.14 for
 //!   every cause, D197 W1): `refused` for a step that ended on a command AWS refused, `no-capacity`
-//!   for a deploy or a start AWS has no host free for (D206 W7), and otherwise the step's own word. A
+//!   for a deploy or a start AWS has no host free for (D206 W7), `stack-refused` for a refused deploy
+//!   (D215 R1), and otherwise the step's own word. A
 //!   run whose pending leases could not all be placed leaves `place` and still exits 0. **A run that
 //!   finds its lock held MUST leave none**, and a failed `resync`, `quick failed` and `success failed`,
 //!   which end nothing, leave none.
@@ -66,16 +70,19 @@ use std::time::Duration;
 use agentspace_ca::CaEnv;
 use agentspace_driver_ec2::{PendingPlaced, Unplaced};
 use agentspace_hosts::{Fingerprint, Host, HostKey, HostState, RunLock, SetupCause};
-use agentspace_operator_api::{Aws, CallerLine, Context, Failure, Mode, Remote, Say};
+use agentspace_operator_api::{
+    Aws, CallerLine, Context, Failure, Mode, ROLE_NOT_TAKEN, Remote, Say,
+};
 
 use crate::capacity::{self, NotRemoved};
 use crate::deploy::{self, Attempt, FailedDeploy, full_home, read_hosts};
+use crate::deploy_events::FailedOperation;
 use crate::fingerprint::NoFingerprint;
 use crate::gpu;
 use crate::patch_wait::PatchOutcome;
 use crate::quick::{Choice, Inputs};
 use crate::zone::Creation;
-use crate::{Seams, step_failed};
+use crate::{Seams, stack_refusal, step_failed};
 
 /// The resync's [`Say`] (D132; Q1's ruling; D138 S1): the run's own, with every progress line
 /// suppressed, as `-Quiet` suppresses them, so the second `sync` repeats none of the first's lines.
@@ -823,16 +830,19 @@ struct Failing<'a> {
 ///
 /// **A failed `cloudformation deploy` call first reads AWS's reason from the stack's events**
 /// ([`deploy_events::read`](crate::deploy_events::read); D193 X6), and when there is one writes `deploy
-/// aws reason=<the reason>`. **One that says AWS has no host of the type free is acted on** (D206 W7),
-/// with one `deploy full` line ([`tell_full`]):
+/// aws reason=<the reason>`. It MUST NOT read them when the role that makes stacks could not be taken: that
+/// call was never made, so an operation they tell of is somebody else's. **One that says AWS refused the stack, or a call whose own text does, ends the
+/// run `stack-refused`** ([`refused_stack`]; D215 R1), whatever else either says. **One that says AWS has no
+/// host of the type free is acted on** (D206 W7), with one `deploy full` line ([`tell_full`]):
 /// - **A creation is made again in the next zone**, in the order
 ///   [`creation_placement`](crate::zone::creation_placement) gave them, once
 ///   [`capacity::remove_own_stack`] has removed the stack this try left, logged `deploy removed
 ///   stack=<stack>`, and a new existence check has found none. With every zone full the run ends
 ///   `no-capacity`, and no stack is left.
 /// - **A stack that MUST NOT be removed is left**, logged `deploy kept stack=<stack> reason=<why>`, and
-///   one whose removal was asked for and not seen to end is logged `deploy unremoved` in the same form. No
-///   other zone is then tried, and the run ends as for any other failed deploy.
+///   one whose removal was asked for and not seen to end is logged `deploy unremoved` in the same form
+///   ([`remove_stack`]). No other zone is then tried, and the run ends as for any other failed deploy, or
+///   `stack-refused` when the removal is what AWS refused.
 /// - An update ends the run `no-capacity`, unless its rollback failed too, which a person MUST put
 ///   right.
 fn end_deploy(
@@ -860,17 +870,34 @@ fn end_deploy(
                 return Ok(instance_id);
             }
             Err(Creation::Deploy(failed)) => failed,
-            // Never `refused`, which is a Run Command's alone: a deploy AWS denies is `deploy`.
+            // A call before the deploy that failed, an expired sign-in, or no zone for the host.
             Err(other) => return end(other, SetupCause::Deploy),
         };
         let FailedDeploy {
             failure,
+            text,
             started,
             mut attempt,
         } = *failed;
         let failed = Creation::Failed(failure);
         let (region, stack) = (attempt.region.clone(), attempt.stack.clone());
-        let Some(operation) = crate::deploy_events::read(aws, &region, &stack, started) else {
+        // With the role not taken the call was never made, so no event can be this try's.
+        let operation = if text.starts_with(ROLE_NOT_TAKEN) {
+            None
+        } else {
+            crate::deploy_events::read(aws, &region, &stack, started)
+        };
+        let reason = operation.as_ref().map(|o| o.reason.as_str());
+        let refusal = [Some(text.as_str()), reason]
+            .into_iter()
+            .flatten()
+            .find(|said| stack_refusal::is_stack_refusal(said));
+        if let Some(why) = refusal {
+            refused_stack(at, &attempt, operation.as_ref(), why);
+            let refused = stack_refusal::refused(&stack, why);
+            return end(Creation::Failed(refused), SetupCause::StackRefused);
+        }
+        let Some(operation) = operation else {
             return end(failed, SetupCause::Deploy);
         };
         log.line("deploy", "aws", Some(&operation.reason));
@@ -885,25 +912,15 @@ fn end_deploy(
         let instance_type = attempt.instance_type.clone().unwrap_or_default();
         tell_full(at, "deploy", &instance_type, creation.zone.as_deref());
         full.extend(creation.zone.clone());
-        let stack_field = format!("stack={}", log_field(&stack));
-        let kept = |why: &str| {
-            log.line_with("deploy", "kept", Some(&stack_field), Some(why));
-            say.progress(&format!("Left stack '{stack}' as it is: {why}"), None);
-        };
-        match capacity::remove_own_stack(aws, say, &attempt, &operation) {
+        match remove_stack(at, &attempt, &operation) {
             Ok(()) => {}
-            Err(NotRemoved::Kept(why)) => {
-                kept(&why);
-                return end(failed, SetupCause::Deploy);
+            Err(NotRemoved::Unremoved(why)) if stack_refusal::is_stack_refusal(&why) => {
+                tell_refused(at, &stack);
+                let refused = stack_refusal::refused(&stack, &why);
+                return end(Creation::Failed(refused), SetupCause::StackRefused);
             }
-            Err(NotRemoved::Unremoved(why)) => {
-                log.line_with("deploy", "unremoved", Some(&stack_field), Some(&why));
-                let said = format!("Stack '{stack}' was not seen removed: {why}");
-                say.progress(&said, None);
-                return end(failed, SetupCause::Deploy);
-            }
+            Err(_) => return end(failed, SetupCause::Deploy),
         }
-        log.line_with("deploy", "removed", Some(&stack_field), None);
         if !attempt.go_on() {
             let message = format!(
                 "agentspace: AWS has no {instance_type} host free in {}; no stack was left.",
@@ -919,7 +936,11 @@ fn end_deploy(
         match deploy::stack_status(aws, &region, &stack) {
             Ok(None) => {}
             Ok(Some(_)) => {
-                kept("A stack of that name was made since the last try.");
+                tell_kept(
+                    at,
+                    &stack,
+                    "A stack of that name was made since the last try.",
+                );
                 return end(failed, SetupCause::Deploy);
             }
             Err(f) => return end(Creation::Failed(f), SetupCause::Deploy),
@@ -929,6 +950,71 @@ fn end_deploy(
         }
         deployed = again(attempt);
     }
+}
+
+/// The lines of a deploy AWS refused, or whose role could not be taken (D215 R1, R3; operator.md, provision,
+/// "A refused stack"): `deploy aws reason=<why>`, `why` being the text that is the refusal, `deploy refused
+/// stack=<stack>`, and for a creation whose events were read what became of the stack it left
+/// ([`remove_stack`]). An update's stack is left, whatever its events say.
+fn refused_stack(
+    at: &Failing<'_>,
+    attempt: &Attempt,
+    operation: Option<&FailedOperation>,
+    why: &str,
+) {
+    let stack = attempt.stack.as_str();
+    let why = stack_refusal::without_ids(why, stack);
+    at.log.line("deploy", "aws", Some(&why));
+    tell_refused(at, stack);
+    if attempt.creation.is_some()
+        && let Some(operation) = operation
+    {
+        // Whatever becomes of it, no other zone is tried and the run ends on the refusal.
+        let _ = remove_stack(at, attempt, operation);
+    }
+}
+
+/// [`capacity::remove_own_stack`] for the stack `attempt`, a creation that failed, left, with its one line:
+/// `deploy removed stack=<stack>`, or `deploy kept` or `deploy unremoved` with `reason=<why>`, which are said
+/// too.
+fn remove_stack(
+    at: &Failing<'_>,
+    attempt: &Attempt,
+    operation: &FailedOperation,
+) -> Result<(), NotRemoved> {
+    let stack = attempt.stack.as_str();
+    let removed = capacity::remove_own_stack(at.aws, at.say, attempt, operation);
+    let field = stack_field(stack);
+    match &removed {
+        Ok(()) => at.log.line_with("deploy", "removed", Some(&field), None),
+        Err(NotRemoved::Kept(why)) => tell_kept(at, stack, why),
+        Err(NotRemoved::Unremoved(why)) => {
+            at.log
+                .line_with("deploy", "unremoved", Some(&field), Some(why));
+            let said = format!("Stack '{stack}' was not seen removed: {why}");
+            at.say.progress(&said, None);
+        }
+    }
+    removed
+}
+
+/// Logs `deploy refused stack=<stack>`. The run's failure says what to do, so nothing is printed here.
+fn tell_refused(at: &Failing<'_>, stack: &str) {
+    at.log
+        .line_with("deploy", "refused", Some(&stack_field(stack)), None);
+}
+
+/// Logs `deploy kept stack=<stack> reason=<why>`, and says it, for a stack that MUST NOT be removed.
+fn tell_kept(at: &Failing<'_>, stack: &str, why: &str) {
+    at.log
+        .line_with("deploy", "kept", Some(&stack_field(stack)), Some(why));
+    at.say
+        .progress(&format!("Left stack '{stack}' as it is: {why}"), None);
+}
+
+/// The `stack` field of a log line, which holds the stack's name and never its ID.
+fn stack_field(stack: &str) -> String {
+    format!("stack={}", log_field(stack))
 }
 
 /// Logs `<step> full type=<type>[ zone=<zone>]`, and says it, for a deploy or a start AWS had no host of
@@ -1785,7 +1871,7 @@ pub(crate) fn set_tailscale_up_of(
 /// The cause of a run that `failure` ended at `step` (D195 R4, D197 W1): `refused` when it is a patch
 /// check, or a command of the GPU setup, that AWS refused, at its send or in its result, whatever the
 /// step, and the step itself otherwise. What AWS has no host free for is [`end_deploy`]'s and
-/// [`full_host`]'s to say.
+/// [`full_host`]'s to say, and a refused stack [`end_deploy`]'s.
 fn cause_of(step: SetupCause, failure: &Failure) -> SetupCause {
     if agentspace_box::is_refused_check(&failure.message) {
         SetupCause::Refused
@@ -3566,6 +3652,7 @@ mod tests {
         let refused = || {
             Creation::Deploy(Box::new(FailedDeploy {
                 failure: failed.clone(),
+                text: "boom".to_string(),
                 started: std::time::SystemTime::now(),
                 attempt: Attempt {
                     region: "us-east-1".to_string(),

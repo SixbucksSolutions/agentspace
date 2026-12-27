@@ -10,7 +10,8 @@
 //! - **The sentence of [`SetupCause::Refused`] MUST stay the one v1.13 wrote, byte for byte**, and a
 //!   build of v1.13 MUST read no other cause's: it knows that one sentence alone, so it takes every
 //!   other note as one it cannot read (D197 W5). The file keeps its name, `run-refused`, for the same
-//!   reason. A build before v1.15 reads no [`SetupCause::NoCapacity`] note, for the same reason.
+//!   reason. A build before v1.15 reads no [`SetupCause::NoCapacity`] note, and one before v1.16 no
+//!   [`SetupCause::StackRefused`] note, for the same reason.
 //! - **Only a provisioning run writes or removes it, under its host's `provision.lock`** (one whose
 //!   lock cannot be opened writes it without): a run that fails writes it, over the one that is
 //!   there, and a run that ends with no failure removes it, as its last act (D197 W2). **A run MUST
@@ -44,6 +45,8 @@ pub enum SetupCause {
     Record,
     /// The deploy step.
     Deploy,
+    /// AWS refused the host's stack, or the role that makes stacks could not be taken (D215 R1).
+    StackRefused,
     /// The start and its wait.
     Start,
     /// The `sync` step.
@@ -66,7 +69,7 @@ pub enum SetupCause {
 impl SetupCause {
     /// Every cause whose note is one fixed sentence, which is all but [`SetupCause::NoCapacity`], in
     /// the order a run can meet them, after `Refused`.
-    pub const ALL: [SetupCause; 12] = [
+    pub const ALL: [SetupCause; 13] = [
         SetupCause::Refused,
         SetupCause::NotListed,
         SetupCause::NotApproved,
@@ -74,6 +77,7 @@ impl SetupCause {
         SetupCause::Log,
         SetupCause::Record,
         SetupCause::Deploy,
+        SetupCause::StackRefused,
         SetupCause::Start,
         SetupCause::Sync,
         SetupCause::Bootstrap,
@@ -91,6 +95,7 @@ impl SetupCause {
             SetupCause::Log => "log",
             SetupCause::Record => "record",
             SetupCause::Deploy => "deploy",
+            SetupCause::StackRefused => "stack-refused",
             SetupCause::Start => "start",
             SetupCause::Sync => "sync",
             SetupCause::Bootstrap => "bootstrap",
@@ -198,7 +203,7 @@ mod tests {
     const T0: i64 = 1_795_075_954;
 
     /// Each cause's whole note as of [`T0`], written out, so that a changed word fails here.
-    const LINES: [(SetupCause, &str); 12] = [
+    const LINES: [(SetupCause, &str); 13] = [
         (
             SetupCause::Refused,
             "2026-11-19T08:12:34Z AWS refused a command that sets this host up.\n",
@@ -226,6 +231,10 @@ mod tests {
         (
             SetupCause::Deploy,
             "2026-11-19T08:12:34Z This host's setup failed: deploy.\n",
+        ),
+        (
+            SetupCause::StackRefused,
+            "2026-11-19T08:12:34Z This host's setup failed: stack-refused.\n",
         ),
         (
             SetupCause::Start,
@@ -406,6 +415,7 @@ mod tests {
             // A word that is not on the list, `refused` in the others' sentence included.
             "2026-11-19T08:12:34Z This host's setup failed: resync.\n",
             "2026-11-19T08:12:34Z This host's setup failed: refused.\n",
+            "2026-11-19T08:12:34Z This host's setup failed: stack-refused us-east-2a.\n",
             "2026-11-19T08:12:34Z This host's setup failed: Deploy.\n",
             "2026-11-19T08:12:34Z This host's setup failed: .\n",
             "2026-11-19T08:12:34Z This host's setup failed.\n",
@@ -432,6 +442,67 @@ mod tests {
     fn v1_13_reads(text: &str) -> Option<i64> {
         const SENTENCE: &str = "AWS refused a command that sets this host up.\n";
         parse_time(text.strip_suffix(SENTENCE)?.strip_suffix(' ')?)
+    }
+
+    /// v1.15's reader of a note's sentence, copied from it as it was built, with the word in the place of
+    /// the cause.
+    fn v1_15_reads(text: &str) -> Option<(i64, String)> {
+        const NO_CAPACITY: &str = "This host's setup failed: no-capacity ";
+        const WORDS: [&str; 12] = [
+            "refused",
+            "not-listed",
+            "not-approved",
+            "unreadable",
+            "log",
+            "record",
+            "deploy",
+            "start",
+            "sync",
+            "bootstrap",
+            "gpu",
+            "place",
+        ];
+        fn sentence(word: &str) -> String {
+            match word {
+                "refused" => "AWS refused a command that sets this host up.".to_string(),
+                other => format!("This host's setup failed: {other}."),
+            }
+        }
+        fn of_sentence(sentence_read: &str) -> Option<String> {
+            if let Some(rest) = sentence_read.strip_prefix(NO_CAPACITY) {
+                let rest = rest.strip_suffix('.')?;
+                let (instance_type, zones) = match rest.split_once(' ') {
+                    Some((instance_type, zones)) => (instance_type, zones.split(',').collect()),
+                    None => (rest, Vec::new()),
+                };
+                let (family, size) = instance_type.split_once('.')?;
+                let whole = [family, size]
+                    .iter()
+                    .chain(&zones)
+                    .all(|word| is_zone_name(word));
+                return whole.then(|| "no-capacity".to_string());
+            }
+            WORDS
+                .into_iter()
+                .find(|word| sentence(word) == sentence_read)
+                .map(str::to_string)
+        }
+        let (time, sentence) = text.strip_suffix('\n')?.split_once(' ')?;
+        let word = of_sentence(sentence)?;
+        Some((parse_time(time)?, word))
+    }
+
+    /// D215 R1: v1.15's reader takes a `stack-refused` note as one it cannot read, and still reads every
+    /// other cause's.
+    #[test]
+    fn the_build_before_reads_every_note_but_a_refused_stacks() {
+        let (home, key, path) = host();
+        for cause in SetupCause::ALL.into_iter().chain([full(&["us-east-2a"])]) {
+            write_run_note(home.path(), &key, cause.clone(), T0).unwrap();
+            let read = v1_15_reads(&std::fs::read_to_string(&path).unwrap());
+            let want = (cause != SetupCause::StackRefused).then(|| (T0, cause.word().to_string()));
+            assert_eq!(read, want, "{}", cause.word());
+        }
     }
 
     /// D197 W5: v1.13's reader still reads a `refused` note, and reads no other cause's, which it

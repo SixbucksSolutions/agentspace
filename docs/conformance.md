@@ -3193,6 +3193,7 @@ page gives no count of v0.08's.
 | `box/tests/test_agentspace_ask.py` | Not a `test-unmet-*` file and not run by the harness: `agentspace-ask`'s own test, its refusals, its metadata calls, its message and signature, its group and its deduplication ID, its tries and its outcomes, through its three seams ([The idle check's test](#the-idle-checks-test)) | [operator.md, Requests to the keeper](operator.md#requests-to-the-keeper) | #0526 (E1.14-T01-S05), changed by #0538 (E1.14-T02-S05) |
 | `box/tests/test_agentspace_answer.py` | Not a `test-unmet-*` file and not run by the harness: `agentspace-answer`'s own test, its refusals, the Codex it runs and how, and its exit codes, through its one seam ([The idle check's test](#the-idle-checks-test)) | [operator.md, Requests to the keeper](operator.md#requests-to-the-keeper) | #0526 (E1.14-T01-S05) |
 | `conformance/operator/test-unmet-host-provision-capacity.ps1` | What `provision` does when AWS has no host of the type free, at a creation, a resize or a start: [E1.15-T02-S06's cases and plants](#e115-t02-s06s-cases-and-plants) | [operator.md, provision](operator.md#provision); D206 W7 | #0558 (E1.15-T02-S06) |
+| `conformance/operator/test-unmet-host-provision-refused.ps1` | What `provision` does when AWS refuses a host's stack, or the role that makes stacks cannot be taken: [E1.16-T01-S02's cases and plants](#e116-t01-s02s-cases-and-plants) | [operator.md, provision](operator.md#provision); D215 R1 to R3 | #0542 (E1.16-T01-S02) |
 | `conformance/operator/test-gpu-setup.ps1` | The GPU setup of a provisioning run on a `windows/amd64` host, and the quick start's check of the driver: [E1.15-T01-S07's cases and plants](#e115-t01-s07s-cases-and-plants) | [operator.md, The GPU setup](operator.md#the-gpu-setup); D206 N2, N3 | #0550 (E1.15-T01-S07) |
 | `conformance/operator/test-host-name-tags.ps1` | The one `ec2 create-tags` call that names a host in the EC2 console, after a person's `deploy` and in a provisioning run, by a lease's label or the host's number: [v1.15-T02-S14's cases and plants](#v115-t02-s14s-cases-and-plants), [v1.15-T02-S15's](#v115-t02-s15s-cases-and-plants) | [operator.md, The host's name in the EC2 console](operator.md#the-hosts-name-in-the-ec2-console); D210 | #0585 (E1.15-T02-S14), #0586 (E1.15-T02-S15) |
 | `conformance/operator/test-codex-rules.ps1` | `sync`'s row 6a, which brings Codex's rules up to date on a Linux host: its one ssh's exact arguments, its place after the `CLAUDE.md` copy and before the localswim build, and no line about it; the call still made with no `CLAUDE.md`; the call alone exiting 1, 255 or 3, each giving exactly its one warning, exit 0 and every later call, and with `-Quiet` no warning; a provisioning run printing the warning once and logging the resync's as `resync warning reason=<message>`, the host recorded `ready`; and a `windows/amd64` host's `sync` making no such call. Each result names its plant, `cr1` to `cr5`. An ssh that cannot be started on that call alone has no stand-in and is the crate's test | [operator.md, sync](operator.md#sync); D197 R1 to R3 | #0530 (E1.14-T02-S01) |
@@ -6424,8 +6425,8 @@ the create's lease appears.
 
 | File | Cases it holds, or what changed | Spec section | Card |
 |---|---|---|---|
-| `conformance/lease-cli/test-setup-cause-notes.ps1`, new | 55 results (51 until #0550 added the word `gpu`), in about 5 minutes: a note of each of the twelve words, older than the record's `last_attempt_at` and written since, for `get` and `get --wait` (48); the same for `create --wait` with a note of `refused`, `bootstrap` and `not-listed` alone, since it waits through the same code (6); and a plain `create` (1) | [lease-api.md, agentspace lease get](lease-api.md#agentspace-lease-get), [driver.md, check_setup](driver.md#check_setup) | #0532 |
-| `conformance/lease-cli/test-setup-cause.ps1`, new | 34 results, in about 7 minutes: not listed, not approved, an unreadable registry and an unreadable project list, for the three commands (12); no operator program, for the three commands, and a `hosts.lock` that cannot be opened (5); two waits on one host (1); one bad read, two, and two that are not in a row or not of one cause (5); a lease that becomes ready, a note that goes and one that changes (3); which line wins (7); and a wait that fails (1) | [lease-api.md, agentspace lease get](lease-api.md#agentspace-lease-get), [driver.md, check_setup](driver.md#check_setup) and [check_pending](driver.md#check_pending) | #0532 |
+| `conformance/lease-cli/test-setup-cause-notes.ps1`, new | 75 results (51 at first, 55 from #0550's word `gpu`, 69 from #0558's notes and 75 from #0542's `stack-refused`), in about 6 minutes: a note of each of the twelve words of #0532, older than the record's `last_attempt_at` and written since, for `get` and `get --wait` (48); the same for `create --wait` with a note of `refused`, `bootstrap` and `not-listed` alone, since it waits through the same code (6); and a plain `create` (1) | [lease-api.md, agentspace lease get](lease-api.md#agentspace-lease-get), [driver.md, check_setup](driver.md#check_setup) | #0532 |
+| `conformance/lease-cli/test-setup-cause.ps1`, new | 36 results (34 until #0542), in about 7 minutes: not listed, not approved, an unreadable registry and an unreadable project list, for the three commands (12); no operator program, for the three commands, and a `hosts.lock` that cannot be opened (5); two waits on one host (1); one bad read, two, and two that are not in a row or not of one cause (5); a lease that becomes ready, a note that goes and one that changes (3); which line wins (9, two of them #0542's); and a wait that fails (1) | [lease-api.md, agentspace lease get](lease-api.md#agentspace-lease-get), [driver.md, check_setup](driver.md#check_setup) and [check_pending](driver.md#check_pending) | #0532 |
 | `conformance/lease-cli/lease-setup-common.ps1`, new | No results of its own: the exact warning lines, the helpers that `test-run-refused-note.ps1` held, moved here, and the writers of a note of any word, for the three files | [lease-api.md, agentspace lease get](lease-api.md#agentspace-lease-get) | #0532 |
 | `conformance/lease-cli/test-run-refused-note.ps1`, changed | 24 results, as before. Seven expect a line where they expected an empty stderr: the four of a refusal's note older than `last_attempt_at`, and the three of a note of `bootstrap` | [lease-api.md, agentspace lease get](lease-api.md#agentspace-lease-get) | #0532 |
 | `conformance/lease-cli/test-unmet-pending-get-list-release.ps1`, changed | No result added or dropped. Six expect a line where they expected an empty stderr: C13's `hosts.json` and `projects.json` that cannot be read and its missing program, C19's missing program, and C25's two of a project that is not listed | [lease-api.md, agentspace lease get](lease-api.md#agentspace-lease-get) | #0532 |
@@ -6439,13 +6440,13 @@ fails. A result under "Also fails" carries no tag of the plant, and `scripts\pla
 | `wl1-step-note-ends-wait` | A note of a step ends a wait, as a refusal's does | In the notes file, `get --wait` for each of the eight step words written since, and `create --wait` for `bootstrap`; in the other, the lease that becomes ready, the note that goes, the note that changes, the registry that becomes unreadable, the `get --wait` with a `bootstrap` note and a start that fails, the note that replaces a failed start, and the wait that fails | `test-run-refused-note.ps1`'s `get --wait` and `create --wait` for a note of `bootstrap` |
 | `wl2-one-bad-read-ends-wait` | One read that finds what only a person can cure ends a wait | The `get --wait` of the four checks; the registry unreadable at one poll, at two, and at the first and third; the project list unreadable at one; not listed, unreadable, not listed; and the registry that becomes unreadable | The `create --wait` of the four checks, where the create's own start is quick enough |
 | `wl3-count-not-restarted` | Another answer between two does not start the count again | The registry unreadable at the first and third polls; and not listed, unreadable, not listed | None |
-| `wl4-old-note-silent` | A note older than `last_attempt_at` says nothing | The notes file's 27 results of an older note | `test-run-refused-note.ps1`'s four results of an older refused note |
+| `wl4-old-note-silent` | A note older than `last_attempt_at` says nothing | The notes file's 37 results of an older note | `test-run-refused-note.ps1`'s four results of an older refused note |
 | `wl5-start-error-dropped` | The check's answer drops a try that could not be started: a program that cannot be found is nothing to say, and a start that answered an error reads as started | The three commands with no operator program; `get` and `get --wait` with a `bootstrap` note and no program; and the failed start that stays the line | `test-unmet-pending-get-list-release.ps1`'s C13 and C19 with no program |
 | `wl6-line-written-twice` | The warning line is written twice | The plain `get` of every word, older and newer | Every other result that expects a line |
 | `wl7-listed-note-ends-wait` | A note of `not-listed`, `not-approved` or `unreadable` ends a wait | The `get --wait` of those three words written since, and the `create --wait` of `not-listed` | None |
 | `wl8-found-in-check-silent` | Not listed, not approved and unreadable answer nothing to say | The twelve results of the four checks; the registry unreadable at two polls; and the registry that becomes unreadable | `test-unmet-pending-get-list-release.ps1`'s C13 with a file that cannot be read, and C25's two of a project that is not listed |
 | `wl9-ready-lease-warned` | A lease that ends a wait `ready` gets the line heard before | The lease that becomes ready; and not listed, unreadable, not listed | None |
-| `wl10-other-line-first` | A start that failed is told before a refusal | `get` and `get --wait` with a `refused` note and a start that fails | None |
+| `wl10-other-line-first` | A start that failed is told before a refusal | `get` and `get --wait` with a `refused` note, and with a `stack-refused` one, and a start that fails | None |
 
 - **Two of these show in a result by its time as well as its bytes:** a wait that a plant ends early returns before the
   least time the result gives.
@@ -6951,7 +6952,7 @@ matches; no case reaches AWS, and every ID is made up.
 | `B-all-full` | Every zone full: each tried once, fewest hosts then name, each stack removed; the message, the log, the note, the lease still pending and the record failed |
 | `C-first-rule`, `D-size-rule` | A zone that offers the size alone is not tried after the zones that offer the whole ladder; with none of those, each zone that offers the size is tried |
 | `E-no-network` | No network listed: one try, the stack removed, and the message's `the host's zone` |
-| `F-review` to `F-made-between` | A stack that is not this run's is left and logged `deploy kept`, one whose removal fails is logged `deploy unremoved`, and one found made between two tries is not tried over: no further deploy, the deploy's own message, the cause `deploy` and the line's reason |
+| `F-review` to `F-made-between` | A stack that is not this run's is left and logged `deploy kept`, one whose removal fails is logged `deploy unremoved`, and one found made between two tries is not tried over: no further deploy, the deploy's own message, the cause `deploy` and the line's reason. From #0542 `F-delete-fails`, whose `delete-stack` AWS refuses, has the message and the cause `stack-refused` in their place |
 | `G-resize` to `G-rollback-failed` | A resize: the cause, the type and the zone from the instance read, a failed read, the vCPU limit, and `UPDATE_ROLLBACK_FAILED` |
 | `H-start` to `H-start-vcpu` | A start on a full run, with the instance read and without it, and past the vCPU limit |
 | `I-quick`, `I-quick-vcpu` | A quick start with no capacity ends the run; any other quick failure goes on in full |
@@ -7680,6 +7681,83 @@ on Windows, plants included; those runs are the turn's Windows runner's. Also no
 answers about a change, the host's program with `--name`, a host's `check` that refuses, a shell that runs a name's
 command, a fifth disk, and a change AWS has taken and still shows the old figures of.
 
+### E1.16-T01-S02's cases and plants
+
+**RFC 2119 keywords again.** E1.16-T01-S02 (#0542; D215 R1 to R3, D216 P3 to P5) has a provisioning run end a deploy
+that AWS refused, or whose role could not be taken, with the cause `stack-refused`, remove the empty stack of its own
+creation, try no other zone, and say so in one message; the lease CLI says it in one line. **A build before this story
+fails every result that expects that cause, and a build with it MUST pass every result line.** No case reaches AWS,
+and every ID is made up. Two shapes of the stack's events are AWS's own, read for two refused creations of 2026-12-25;
+every other shape and text is made up, and an update's refusal was never met.
+
+| File | Cases it holds, or what changed | Spec section | Card |
+|---|---|---|---|
+| `conformance/operator/test-unmet-host-provision-refused.ps1`, new | 88 results: the table below, through `host-provision-common.ps1`'s stand-ins, which are unchanged | [operator.md, provision](operator.md#provision) and [state.md, The provisioning run's refused note](state.md#the-provisioning-runs-refused-note) | #0542 |
+| `conformance/operator/test-unmet-host-provision-capacity.ps1`, changed | 58 results, as before. `F-delete-fails`, whose `delete-stack` AWS refuses, now expects the cause `stack-refused`, one `deploy refused` line and the message of a refused stack | The same | #0542 |
+| `conformance/operator/test-setup-note.ps1`, changed | 28 results, as before. A `cloudformation deploy` that AWS denies now leaves the note of `stack-refused`, not of `deploy` | [state.md, The provisioning run's refused note](state.md#the-provisioning-runs-refused-note) | #0542 |
+| `conformance/lease-cli/test-setup-cause-notes.ps1` and `lease-setup-common.ps1`, changed | 75 results, 6 of them new: a `stack-refused` note older than `last_attempt_at` and written since, for `get`, `get --wait` and `create --wait` | [lease-api.md, Why a lease stays pending](lease-api.md#why-a-lease-stays-pending) | #0542 |
+| `conformance/lease-cli/test-setup-cause.ps1`, changed | 36 results, 2 of them new: a `stack-refused` note that counts is told over a try that could not be started, for `get` and `get --wait` | The same | #0542 |
+| `conformance/lease-cli/test-run-refused-note.ps1`, changed | 39 results, as before: its header names the new cause, which ends a wait | The same | #0542 |
+
+`test-unmet-host-provision-refused.ps1`'s cases, by the key `-Case` takes:
+
+| Case | What it shows |
+|---|---|
+| `A-events-host`, `A-events-queue` | A creation refused in the stack's events, in the two real shapes: the run's own stack is read, deleted and waited for by its ID, no other zone is tried, and the log, the message, the note, the lease and the record |
+| `B-print-token`, `B-print-permission` | A creation refused in what the deploy prints, with no event of this try: the call's own text is logged, and no `delete-stack` is made |
+| `B-print-other-event` | The same beside an event's reason that is no refusal: the call's text is logged, and the stack is removed |
+| `C-access-denied` to `C-has-expired` | Each other text that counts, one result each |
+| `D-role` | The role not taken: the events, which tell of somebody else's stack, are not read and nothing is removed; the message names the stack, and the role's text is in the log, and on stderr once |
+| `E` | The next run after a removed stack makes it again, and ends ready with no note |
+| `F-there-before`, `F-status`, `F-delete-refused` | A stack that is kept, or not seen removed: the cause is still `stack-refused` |
+| `G-update` to `G-rollback-failed` | A refused update, in a `_FAILED` event, on the rollback event, in the printed text and with a failed rollback: no `delete-stack`, and the host stays ready |
+| `H-delete-refused`, `H-wait-refused`, `H-delete-role` | No capacity, and then the removal refused or the role not taken: `deploy unremoved`, `deploy refused` and the cause `stack-refused` |
+| `I-vcpu` to `I-nested` | What is no refusal keeps its cause and message, a rollback event's other text among them, which is no reason |
+| `J-person-role`, `J-person-aws` | A person's `deploy` keeps its message and reads no events |
+
+**The plants**, one fault each, `sr1` to `sr20`, are `conformance/operator/plants/patches/sr1.patch` to `sr20.patch`,
+those of the lease CLI among them; [their README](../conformance/operator/plants/README.md) has their section. Each
+result's name carries the tag of every plant it MUST fail under, or says why it has none.
+
+| Plant | The one fault | The results it MUST fail |
+|---|---|---|
+| `sr1-cause-stays-deploy` | A refused deploy leaves the note `deploy` | 22: 21 of the refused file, the note results of `A` to `D`, `F` and `G` and the `C` words; and `test-setup-note.ps1`'s denied deploy |
+| `sr2-print-unread` | The failed call's own text is not looked at | 22: 21 of the refused file, in `B`, the printed `C` words, `D-role` and `G-update-print`; and `test-setup-note.ps1`'s denied deploy |
+| `sr3-event-unread` | The events' reason is not looked at for a refusal | 32 of the refused file: `A`, `C-unrecognized` and the two expired words, `E`, `F`, and `G` but for its printed one |
+| `sr4-role-unread` | The role's text is not known as a refusal | 6: `D-role` and `H-delete-role` |
+| `sr5-token-unread` | `The security token included in the request is ` is not known | 8: `A-events-queue`, `B-print-token` and `C-is-expired` |
+| `sr6-rollback-event-unread` | The stack's own rollback event is not looked at | 19: `A-events-host`, `E`, `F` and `G-update-rollback-event` |
+| `sr7-stack-left` | A refused creation's stack is not removed | 12: `A`, `B-print-other-event`, `E` and `F` |
+| `sr8-update-removed` | A refused update's stack is deleted | 4: the calls of each `G` case |
+| `sr9-any-failure-refused` | Every failed deploy is taken for a refusal | 24: 23 of the refused file, the `I` cases but the two before and at the sign-in, and the log or message of refusals whose reason is in the events; and `F-delete-fails`' log result in the capacity file |
+| `sr10-next-zone-tried` | A refused creation goes on in the next zone | 44 of the refused file: every creation of `A`, `B`, `C`, `D` and `F` |
+| `sr11-wait-goes-on` | The note does not end a wait | 3: `get --wait` and `create --wait` in the notes file, and `get --wait` in `test-setup-cause.ps1` |
+| `sr12-note-unread` | The word is not read from the note | 8: every new result of the two lease files |
+| `sr13-line-as-step` | The lease's line is the deploy step's | 5: the three of a note written since, in the notes file, and the two of `test-setup-cause.ps1` |
+| `sr14-old-read-as-last` | An older note gives the last try's line, and ends a wait | 3: the three of an older note |
+| `sr15-role-told-as-refusal` | A role that could not be taken gets the message of AWS's own refusal | 4: `D-role` and `H-delete-role` |
+| `sr16-refused-removal-is-deploy` | A refused removal after no capacity leaves the note `deploy` | 4: the notes of the three `H` cases, and `F-delete-fails`' log result |
+| `sr17-rollback-failed-is-deploy` | A refused update whose rollback failed leaves the note `deploy` | 1: the note of `G-rollback-failed` |
+| `sr18-no-refused-line` | The log has no `deploy refused` line | 26: 24 log or word results of the refused file, `F-delete-fails`' log result and `test-setup-note.ps1`'s denied deploy |
+| `sr19-any-rollback-reason-taken` | Any text on the stack's own rollback event is taken as a reason | 3: `I-rollback-other`, `I-rollback-capacity` and `I-update-rollback-other` |
+| `sr20-role-events-read` | The events are read though the role could not be taken | 2: the calls and the log of `D-role` |
+
+**Also fails:** under `sr9`, 45 results of `test-unmet-host-provision-capacity.ps1` that carry no tag of it, since every
+failed deploy of that file then reads as a refusal. No other file was run whole under it but the refused one.
+
+**What was run:** On `linux/arm64`, which the harness skips, in a driver kept outside the repository. The driver
+replaces the Windows check, the `.cmd` stand-ins, the paths split on `\` and `PATH`, and its builds answer the two
+access checks that are built for Windows alone as owner-only. Against the committed code, the refused file passed 88 of
+88, the capacity file 58 of 58 and the notes file 75 of 75. `test-setup-note.ps1` passed 26 of 28,
+`test-setup-cause.ps1` 34 of 36 and `test-run-refused-note.ps1` 35 of 39: the other eight need a read-only file that
+stops a write, or a run that Linux cannot start, and fail the same way against `main`. Each plant failed the results
+above, the operator lane's plants in the three operator files (the capacity file as `F-delete-fails` alone, but for
+`sr9`) and the lease CLI's in the new results alone. **None of these files has been run on Windows**; that run is the
+turn's Windows runner's.
+
+**What no case shows here:** A real refusal, the text the operator's runner writes when it cannot take the role, and a
+refused update's events, which were never met.
+
 ## The gaps
 
 **A gap is a spec section that no sorted check covers.** The sorted checks leave these.
@@ -7824,7 +7902,7 @@ check that shows it, never "Later".
 | driver.md: place_pending, and a run's records | `test-unmet-host-provision-place.ps1`, with a seeded lease state file: a failure costing one lease while the others are placed, a killed placement's leftovers removed first, a lease released meanwhile never placed, a missing ProxyCommand program leaving every lease `pending`, and the ready-host rule. That `place_pending` takes the lock once per lease is the driver crate's own test, `tests\pending_place_pending.rs` ([operator.md, Which checks show it](operator.md#which-checks-show-it); architect, 2026-11-21) | A real run placing a real lease: D53's check of a first agentspace lease |
 | operator.md: the command line, `-Host` and `-All`, the host registry, signing, the operator's folder and its sweep | `test-unmet-host-commands-line.ps1`, `test-unmet-host-commands.ps1`, `test-unmet-host-commands-all.ps1`, `test-unmet-host-commands-up.ps1`, `test-unmet-host-deploy.ps1` (the registry's write, with `test-unmet-host-deploy-registry.ps1`) and `test-unmet-host-deploy-folders.ps1` (the operator's folder and its sweep) | Every command with `-Host` started from Git Bash (#0027, carried by D55): E0.07-T05-S01's live check. The laptop's AWS sign-in needing no new permission (D44): E0.07-T05-S01's live check, by its run with today's sign-in |
 | operator.md: `deploy -Host`, its arguments, the stack's status, `stack-parameters.json` and `-InstanceType` | `test-unmet-host-deploy.ps1` and `test-unmet-host-deploy-registry.ps1`, through the stand-in `aws` | `deploy -Host` creating a stack, and the host coming up from it: E0.07-T05-S01's live check. The box's stack's change set: D53's check, shown by E0.07-T01-S05 (#0145) and checked again by E0.07-T05-S01 (#0159) as its step 5 |
-| operator.md: `provision`, its steps, records, log lines and locks | `test-unmet-host-provision.ps1` (the steps, records, log and ready-host rule), `test-unmet-host-provision-failures.ps1` (each step failing), `test-unmet-host-provision-start.ps1` (the first steps, the locks and steps 3 and 8 on the registry), `test-unmet-host-provision-place.ps1` (step 9), `test-unmet-host-provision-zone.ps1` (step 4.4's refusal of the leases when no zone offers their type, from v1.11), `test-unmet-host-provision-capacity.ps1` (no capacity at a creation, a resize or a start, from v1.15) and `test-setup-note.ps1` (the note a run leaves of why it failed, from v1.14), run as `provision -Host <project>` with the seam set | `provision` making a real host: E0.07-T05-S01's live check |
+| operator.md: `provision`, its steps, records, log lines and locks | `test-unmet-host-provision.ps1` (the steps, records, log and ready-host rule), `test-unmet-host-provision-failures.ps1` (each step failing), `test-unmet-host-provision-start.ps1` (the first steps, the locks and steps 3 and 8 on the registry), `test-unmet-host-provision-place.ps1` (step 9), `test-unmet-host-provision-zone.ps1` (step 4.4's refusal of the leases when no zone offers their type, from v1.11), `test-unmet-host-provision-capacity.ps1` (no capacity at a creation, a resize or a start, from v1.15), `test-unmet-host-provision-refused.ps1` (a refused stack or role, from v1.16) and `test-setup-note.ps1` (the note a run leaves of why it failed, from v1.14), run as `provision -Host <project>` with the seam set | `provision` making a real host: E0.07-T05-S01's live check |
 | operator.md: `bootstrap` | `test-unmet-host-bootstrap-sync.ps1`: its ssh's arguments, the script's bytes on its stdin, and its failure message | `bootstrap` installing the toolchain, and a second run changing nothing that matters: E0.07-T05-S01's live check |
 | operator.md: `sync -Host` and `sync -All` | `test-unmet-host-bootstrap-sync.ps1`: the host's alias in every ssh and scp, and the calls in order for `sync`, `sync -Host` and `sync -Host swimcoach`; `test-unmet-host-bootstrap-sync-all.ps1`: `sync -All`'s `system\` and one build, its `Host` lines, a skipped host, the closing count and its exit code | `sync` on a new host, its copies, the install and the CA it trusts, and `sync -All`'s copies to real hosts: E0.07-T05-S01's live check. `go` and `ssh-keygen` have no seam ([operator.md Q30](operator.md#open-questions)) |
 | operator.md: the operator's alias file and certificate | `test-unmet-host-alias-file.ps1`: the alias file's bytes, the `Include` line, a foreign file refused, a lease's `create` and `release` leaving it, and that the operator never writes agentspace's known-hosts file; `test-unmet-host-alias-no-proxy-program.ps1`: the refusal without `agentspace-ssh-proxy.exe` beside the operator; `test-unmet-host-alias-certificate.ps1`: the certificate's fields against a throwaway CA | A new host accepting the operator's certificate, and its key accepted on first use into agentspace's known-hosts file: E0.07-T05-S01's live check |

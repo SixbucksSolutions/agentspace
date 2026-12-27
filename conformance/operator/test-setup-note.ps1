@@ -7,18 +7,21 @@
 # line feed. The sentence of a refused command is `AWS refused a command that sets this host up.`, and of every
 # other cause `This host's setup failed: <word>.`, with the word not-listed, not-approved, unreadable, log, record,
 # deploy, start, sync, bootstrap, gpu or place, or, from #0558, no-capacity with its type and zones, whose runs are in
-# test-unmet-host-provision-capacity.ps1. The refused cause's runs are in test-run-command-role.ps1; the lease CLI's
+# test-unmet-host-provision-capacity.ps1, or, from #0542, stack-refused, whose runs are in
+# test-unmet-host-provision-refused.ps1. The refused cause's runs are in test-run-command-role.ps1; the lease CLI's
 # reading of the note is ..\lease-cli\test-run-refused-note.ps1.
 #
 # A build before #0529 reports a FAIL for every result that expects a note of another cause than refused. A build of
-# the story MUST pass every result line.
+# the story MUST pass every result line. From #0542 a `cloudformation deploy` that AWS denies leaves the note of
+# stack-refused, not of deploy, so a build before it fails that one case. The note of deploy is shown by the cases of a
+# lost sign-in and of an unreadable lease state file.
 #
 # What it does: each case makes its own throwaway home (the harness's, with a throwaway CA) and the stand-ins of
 # host-provision-common.ps1, makes one thing fail, or nothing, and then reads the note's bytes. A case that needs the
 # home changed while a run works holds that run at a stand-in's hook. A note a case seeds is a file the case writes.
 #
 # The plants each result names, `rc11`, `rc12`, `sn1`, `sn3` to `sn9` and `sn13`, are in docs/conformance.md,
-# "E1.14-T01-S08's cases and plants".
+# "E1.14-T01-S08's cases and plants", and `sr1`, `sr2` and `sr18` in "E1.16-T01-S02's cases and plants".
 #
 # SAFETY. The harness points USERPROFILE, HOME, LOCALAPPDATA and APPDATA into the throwaway home and removes every
 # AWS credential. Before any program that can reach AWS starts, the check confirms under the same environment that
@@ -229,9 +232,10 @@ if (Get-Selected 'log-lock') {
 
 # ---- Each step that ends a run -------------------------------------------------------------------------------------
 $steps = @(
-  @{ Key = 'deploy'; Word = 'deploy'; Say = 'a cloudformation deploy that AWS denies, which is no refused patch check'
+  @{ Key = 'deploy'; Word = 'stack-refused'; Say = 'a cloudformation deploy that AWS denies, which is no refused patch check'
     Aws = @{ 'cloudformation deploy' = @((New-HpStep '' "$deployDenied`n" 255)) }
-    Shape = 'run begun,deploy failed'; Message = '^agentspace: Stack deploy failed; see the stack events in the console\.$' }
+    Shape = 'run begun,deploy aws,deploy refused,deploy failed'; Plants = 'sr1-cause-stays-deploy, sr2-print-unread, sr18-no-refused-line'
+    Message = '^' + [regex]::Escape("agentspace: AWS refused stack 'agentspace-host-agentspace'. Run 'agentspace-operator aws-roles -Check' first, then 'aws login --remote'.") + '$' }
   @{ Key = 'deploy-signin'; Word = 'deploy'; Say = 'a lost AWS sign-in at the stack''s existence check'
     Aws = @{ 'cloudformation describe-stacks' = @((New-HpStep '' 'Unable to locate credentials. You can configure credentials by running "aws login".' 255)) }
     Shape = 'run begun,deploy failed'; Message = '^' + [regex]::Escape($script:HpSignIn) + '$' }
@@ -250,7 +254,7 @@ $steps = @(
 )
 foreach ($f in $steps) {
   if (-not (Get-Selected $f.Key)) { continue }
-  $name = "${pv}: $($f.Say) fails provision as before and leaves the note of $($f.Word) (plants rc12-note-any-failure, sn1-only-refused)"
+  $name = "${pv}: $($f.Say) fails provision $(if ($f.Word -ceq 'stack-refused') { 'with the message of a refused stack' } else { 'as before' }) and leaves the note of $($f.Word) (plants rc12-note-any-failure, sn1-only-refused$(if ($f.Plants) { ", $($f.Plants)" }))"
   Invoke-HpInHome -Name $name -Body {
     param($h, $s)
     $rules = if ($f.Rules) { $f.Rules } else { @((Get-HpBootstrapRule)) }

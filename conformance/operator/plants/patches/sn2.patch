@@ -1,10 +1,10 @@
 diff --git a/crates/agentspace-sync/src/provision.rs b/crates/agentspace-sync/src/provision.rs
-index 89d221c..05addd6 100644
+index 01dc118..b2add54 100644
 --- a/crates/agentspace-sync/src/provision.rs
 +++ b/crates/agentspace-sync/src/provision.rs
-@@ -1683,11 +1683,7 @@ pub(crate) fn set_gpu_up_of(
+@@ -1865,11 +1865,7 @@ pub(crate) fn set_tailscale_up_of(
  /// step, and the step itself otherwise. What AWS has no host free for is [`end_deploy`]'s and
- /// [`full_host`]'s to say.
+ /// [`full_host`]'s to say, and a refused stack [`end_deploy`]'s.
  fn cause_of(step: SetupCause, failure: &Failure) -> SetupCause {
 -    if agentspace_box::is_refused_check(&failure.message) {
 -        SetupCause::Refused
