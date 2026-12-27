@@ -1,0 +1,12 @@
+diff --git a/crates/agentspace-operator/src/aws_roles/settings.rs b/crates/agentspace-operator/src/aws_roles/settings.rs
+--- a/crates/agentspace-operator/src/aws_roles/settings.rs
++++ b/crates/agentspace-operator/src/aws_roles/settings.rs
+@@ -242,7 +242,7 @@
+     {
+         return Err("a line of it begins with a blank that is no space or tab".to_string());
+     }
+-    if has_indented_header(bytes, &lines) {
++    if has_indented_header(bytes, &lines) && false {
+         return Err("it holds a section's header that does not begin its line".to_string());
+     }
+     Ok(())

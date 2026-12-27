@@ -60,11 +60,11 @@ fn the_two_command_list_messages_name_guard() {
     // operator.md, Command line, Usage errors: the text, byte for byte.
     assert_failure::<&str>(
         &[],
-        "agentspace: No command given. The commands are deploy, up, sync, bootstrap, provision, ca, down, status, grow, guard, retire, github-token, region, network, disk, desktop and tailscale-client.",
+        "agentspace: No command given. The commands are deploy, up, sync, bootstrap, provision, ca, down, status, grow, guard, retire, github-token, region, network, disk, desktop, tailscale-client and aws-roles.",
     );
     assert_failure(
         &["bogus"],
-        "agentspace: Unknown command 'bogus'. The commands are deploy, up, sync, bootstrap, provision, ca, down, status, grow, guard, retire, github-token, region, network, disk, desktop and tailscale-client.",
+        "agentspace: Unknown command 'bogus'. The commands are deploy, up, sync, bootstrap, provision, ca, down, status, grow, guard, retire, github-token, region, network, disk, desktop, tailscale-client and aws-roles.",
     );
 }
 
@@ -255,11 +255,11 @@ fn the_top_levels_help_lists_guard() {
     );
     // From v1.10 (D181 G4) the sentence names `github-token` too, which takes `-Project`, and
     // from v1.11 (D183 R4) `region` and `network`, which take no host,
-    // as from v1.15 `tailscale-client` does not (D208 S11).
+    // as from v1.15 `tailscale-client` does not (D208 S11), nor from v1.16 `aws-roles` (D215 U1).
     assert!(doc.contains(
         "Every command but ca, guard, github-token, region,
-network and tailscale-client names its host with -Host, or every host with
--All."
+network, tailscale-client and aws-roles names its host with -Host, or every
+host with -All."
     ));
     for spelling in ["-h", "--help"] {
         assert_help(&[spelling], "top");

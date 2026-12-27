@@ -1,0 +1,11 @@
+diff --git a/crates/agentspace-operator/src/aws_roles.rs b/crates/agentspace-operator/src/aws_roles.rs
+--- a/crates/agentspace-operator/src/aws_roles.rs
++++ b/crates/agentspace-operator/src/aws_roles.rs
+@@ -159,7 +159,6 @@
+     let roles = read_roles(world.aws, &mask, |role| {
+         wanted.iter().find(|w| w.role == role)
+     })?;
+-    warn_of_history(world, &file);
+     if request.check {
+         return check(world, &file, &user, &roles);
+     }

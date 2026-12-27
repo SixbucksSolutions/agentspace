@@ -1,0 +1,12 @@
+diff --git a/crates/agentspace-operator/src/aws_roles.rs b/crates/agentspace-operator/src/aws_roles.rs
+--- a/crates/agentspace-operator/src/aws_roles.rs
++++ b/crates/agentspace-operator/src/aws_roles.rs
+@@ -470,7 +470,7 @@
+     Ok(Some(There {
+         at_the_path: path == "/",
+         trust_is_right: wanted.is_some_and(|w| *trust == w.documents.trust),
+-        lasts_an_hour: seconds == 3600,
++        lasts_an_hour: seconds > 0,
+         policy_is_right,
+         inline,
+         attached,

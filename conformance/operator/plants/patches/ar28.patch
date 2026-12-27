@@ -1,0 +1,12 @@
+diff --git a/crates/agentspace-operator/src/aws_roles/settings.rs b/crates/agentspace-operator/src/aws_roles/settings.rs
+--- a/crates/agentspace-operator/src/aws_roles/settings.rs
++++ b/crates/agentspace-operator/src/aws_roles/settings.rs
+@@ -92,7 +92,7 @@
+ 
+ /// Whether a line is blank, or a comment at any indent: it says nothing to the AWS CLI.
+ fn says_nothing(text: &[u8]) -> bool {
+-    matches!(text.get(indent(text)), None | Some(b'#' | b';'))
++    text.iter().all(|b| is_blank(*b)) || matches!(text.first(), Some(b'#' | b';'))
+ }
+ 
+ /// Whether a line, less its indent, is some section's header to the AWS CLI: `[`, at least one character

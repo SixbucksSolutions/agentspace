@@ -4,8 +4,8 @@ RFC 2119 keywords; the capitals are load-bearing.
 
 **The reference for the operator: the laptop-side commands that manage agentspace's hosts
 (`deploy`, `up`, `sync`, `bootstrap`, `provision`, `ca`, `down`, `status`, `grow`, `guard`,
-`retire`, `github-token`, `region`, `network`, `disk`, `desktop`, `tailscale-client`), the
-SSH ProxyCommand, and the localswim token push.** It is written so that the operator can be rebuilt
+`retire`, `github-token`, `region`, `network`, `disk`, `desktop`, `tailscale-client`,
+`aws-roles`), the SSH ProxyCommand, and the localswim token push.** It is written so that the operator can be rebuilt
 without reading any of its code (D20, D34). It names every command, parameter, message, stream and
 exit code, which host each command and each connection reaches, the protocol of the token push,
 a host as the laptop sees it, and the AWS calls each command makes. The reasoning behind each rule
@@ -121,7 +121,7 @@ the one part of this page that a lease's client sees, so D1 binds it, and everyt
   [`down`](#down), [`status`](#status), [`grow`](#grow), [`guard`](#guard), [`retire`](#retire),
   [`github-token`](#github-token), [`region`](#region), [`network`](#network),
   [`disk`](#disk),
-  [`desktop`](#desktop), [`tailscale-client`](#tailscale-client)
+  [`desktop`](#desktop), [`tailscale-client`](#tailscale-client), [`aws-roles`](#aws-roles)
 - [Starting a host and waiting for it](#starting-a-host-and-waiting-for-it)
 - [The host's name in the EC2 console](#the-hosts-name-in-the-ec2-console)
 - [The ProxyCommand](#the-proxycommand)
@@ -182,6 +182,7 @@ operator network -Region <region> [-Quiet]
 operator disk -Host <project> -Platform <os/arch> [-Add <letter> -GiB <n> | -Grow <letter> -GiB <n> | -Remove <letter> -Confirm <host name>:<letter> [-DiscardWork]] [-Quiet]
 operator desktop -Host <project> [-Platform windows/amd64] [-Join] [-Quiet]
 operator tailscale-client [-Remove] [-Quiet]
+operator aws-roles [-Check | [-Remove] [-Confirm agentspace-stacks]] [-Quiet]
 operator -h | --help
 operator <command> -h | --help
 ```
@@ -195,14 +196,15 @@ which its ProxyCommand adds `-ExecutionPolicy Bypass`.
 - **`<command>` is the first positional argument** and MUST be one of `deploy`, `up`, `sync`,
   `bootstrap`, `provision`, `ca`, `down`, `status`, `grow`, `guard`, from v0.12-T06 `retire`
   (D104), from v1.10 `github-token` (D181 G4), from v1.11 `region` and `network` (D183 R4) and from
-  v1.15 `disk` (D206 E2), `desktop` (D206 V4) and `tailscale-client` (D208 S11), whole: it is matched without regard to case, and never as an abbreviation (`st` is
+  v1.15 `disk` (D206 E2), `desktop` (D206 V4) and `tailscale-client` (D208 S11), and from
+  v1.16 `aws-roles` (D215 U1), whole: it is matched without regard to case, and never as an abbreviation (`st` is
   unknown).
 - **Parameter names are matched without regard to case**, and a value follows its name as the next
   argument (`-GiB 4`). **The argument after `-GiB`, `-Alias`, `-Host`, `-InstanceType`,
   `-Platform`, `-Confirm`, from v1.10 `-Project`, from v1.11 `-Set` or `-Region` or, from v1.15,
   `-Add` or `-Grow` is its value, whatever it looks like**, so
   `-Alias -Fx` gives `-Alias` the value `-Fx`, and `-GiB -1` gives `-GiB` the value -1.
-  `-All`, `-Quiet`, `-Unleased`, `-Remove` and, from v1.15, `-Join` are switches, and take no value, **but for `-Remove` on
+  `-All`, `-Quiet`, `-Unleased`, `-Remove`, from v1.15 `-Join` and, from v1.16, `-Check` are switches, and take no value, **but for `-Remove` on
   a line whose command is `disk`, from v1.15, where it takes a value as `-Add` does** (D206 E2). The
   command is found first for this: the first argument that is a command's name, in any case, and is
   not the value of another parameter. So no line that names no `disk` is read in another way than
@@ -210,12 +212,13 @@ which its ProxyCommand adds `-ExecutionPolicy Bypass`.
   The one exception is help, below. The rewrite MAY accept other spellings the prototype's shell
   accepts (a unique prefix such as `-Q`, `-GiB:4`, `-Command status`, or a common parameter such as
   `-Verbose`, accepted and ignored), and a caller MUST NOT depend on them. **`-Confirm` is
-  `retire`'s and, from v1.15, `disk`'s own parameter, and MUST NOT be read as a common parameter accepted and ignored**,
+  `retire`'s, from v1.15 `disk`'s and from v1.16 `aws-roles`' own parameter, and MUST NOT be read as a common parameter accepted and
+  ignored**,
   though PowerShell names one so.
 - **`-Confirm`'s value is any argument**, compared byte for byte with the host's name by `retire`'s
   check ([retire](#retire)); it has no form of its own to check, so an empty value is refused only
   as a value that is not the host's name. `disk`'s check compares it the same way with the disk's
-  name, `<host name>:<letter>` ([disk](#disk)).
+  name, `<host name>:<letter>` ([disk](#disk)), and `aws-roles`' with `agentspace-stacks` ([aws-roles](#aws-roles)).
 - **`-GiB`'s value MUST be a decimal integer:** an optional `+` or `-`, then one or more ASCII
   digits, from -2147483648 to 2147483647. Anything else is a usage error. The rewrite MAY accept
   other forms the prototype's shell converts (`0x10` as 16, `1e1` as 10, `2.5` as 2, an empty value
@@ -362,15 +365,17 @@ which its ProxyCommand adds `-ExecutionPolicy Bypass`.
   included, because it runs where nobody can answer (inside a ProxyCommand, and under the lease
   CLI). **The one exception is `github-token`, from v1.10**, a person's command, which
   asks for its token on stdin ([github-token](#github-token); D181 G4), **and from v1.15
-  `tailscale-client`**, which asks for its secret there ([tailscale-client](#tailscale-client)). From v1.13 `agentspace project
-  create` starts it too, at a console alone, for the person who typed it (D191 P6).
+  `tailscale-client`**, which asks for its secret there ([tailscale-client](#tailscale-client)), **and from v1.16
+  `aws-roles`**, which asks for a yes at a console, and with no console fails unless `-Confirm` was given
+  ([aws-roles](#aws-roles); D215 U2). From v1.13
+  `agentspace project create` starts `github-token` too, at a console alone, for the person who typed it (D191 P6).
 
   | Problem | Message |
   |---|---|
   | An argument that looks like a GitHub token, by the token guard above, before everything else | `agentspace: A GitHub token MUST NOT be given on the command line. github-token reads it from stdin.` |
   | An argument that holds a Tailscale secret, by the same guard, right after it, from v1.15 | `agentspace: A Tailscale secret MUST NOT be given on the command line. tailscale-client reads it from stdin.` |
-  | No command | `agentspace: No command given. The commands are deploy, up, sync, bootstrap, provision, ca, down, status, grow, guard, retire, github-token, region, network, disk, desktop and tailscale-client.` |
-  | An unknown command `<arg>` | `agentspace: Unknown command '<arg>'. The commands are deploy, up, sync, bootstrap, provision, ca, down, status, grow, guard, retire, github-token, region, network, disk, desktop and tailscale-client.` |
+  | No command | `agentspace: No command given. The commands are deploy, up, sync, bootstrap, provision, ca, down, status, grow, guard, retire, github-token, region, network, disk, desktop, tailscale-client and aws-roles.` |
+  | An unknown command `<arg>` | `agentspace: Unknown command '<arg>'. The commands are deploy, up, sync, bootstrap, provision, ca, down, status, grow, guard, retire, github-token, region, network, disk, desktop, tailscale-client and aws-roles.` |
   | A second positional argument `<arg>` | `agentspace: Unexpected argument '<arg>'.` |
   | An unknown parameter `<arg>` (an argument that starts with `-` and is not a parameter's value) | `agentspace: Unknown parameter '<arg>'.` |
   | A parameter given twice, `-Quiet` and `-All` included | `agentspace: <name> is given more than once.` |
@@ -388,7 +393,7 @@ which its ProxyCommand adds `-ExecutionPolicy Bypass`.
 
   `<name>` is the parameter as this page spells it (`-GiB`, `-Alias`, `-Host`, `-InstanceType`,
   `-Platform`, `-Confirm`, `-All`, `-Quiet`, `-Unleased`, `-Project`, `-Remove`, `-Set`, `-Region`,
-  `-Add`, `-Grow`, `-DiscardWork`, `-Join`),
+  `-Add`, `-Grow`, `-DiscardWork`, `-Join`, `-Check`),
   whatever case was given. `<platform>` is the value as the lease
   CLI's parser normalizes it, for a value that parser accepts; such a value holds only ASCII
   letters, digits and `/`. A value it refuses is reported as `<arg>`, the argument as given, as in
@@ -402,7 +407,8 @@ which its ProxyCommand adds `-ExecutionPolicy Bypass`.
   its "MUST", are confirmed by the architect, 2026-11-21, for v0.08-T01, S01 batch; the
   command-list messages' `retire`, last, is E0.12-T06-S01's, added in the order the commands were
   added, its `github-token` is E1.10-T01-S04's, its `region` and `network` are E1.11-T01-S02's, and
-  its `disk`, its `desktop` and its `tailscale-client`, last, are E1.15-T01-S03's, E1.15-T01-S09's and E1.15-T02-S08's. `<arg>` is the argument as given, with each control character in it
+  its `disk`, its `desktop` and its `tailscale-client` are E1.15-T01-S03's, E1.15-T01-S09's and E1.15-T02-S08's, and
+  its `aws-roles`, last, is E1.16-T01-S04's. `<arg>` is the argument as given, with each control character in it
   written as `?`, so that the message stays one line: so `grow -GiB -0` reports `'-0'` and
   `grow -GiB +0` reports `'+0'`.
 - **The checks run in this order, and the first failure ends the command:** from v1.10 the token
@@ -449,11 +455,11 @@ which its ProxyCommand adds `-ExecutionPolicy Bypass`.
 | `-Host <project>` | Project name | None: every command that takes it needs it, or `-All` where `-All` applies (D128) | `deploy`, `up`, `sync`, `bootstrap`, `provision`, `down`, `status`, `grow`, `retire` (D104, D128), from v1.15 `disk` (D206) and `desktop` | The project whose host the command acts on (D49, D55). `-Host swimcoach` names swimcoach's record, an ordinary host's (D128). `ca` and `guard` given `-Host` fail. [Which host a command acts on](#which-host-a-command-acts-on). |
 | `-Platform <os/arch>` | Platform | `linux/arm64`; for `desktop`, `windows/amd64` | `deploy`, `up`, `sync`, `bootstrap`, `provision`, `down`, `status`, `grow`, `retire` (D91, D101, D104), from v1.15 `disk`, which needs it and has no default (D206 E2, D209 X7), and `desktop`, which takes `windows/amd64` alone | The platform of the project's host the command acts on: `linux/arm64`, `linux/amd64` or `windows/amd64`, normalized, in every form the lease CLI's `--platform` takes ([Command line](#command-line); architect, 2026-11-26, for v0.12-T01, pins P1, P9 and P38). With `-Host`, `-Platform linux/arm64` is the same as no `-Platform` in every respect. **It needs `-Host`**: `-Platform` without `-Host` fails, so swimcoach's host on another platform is named `-Host swimcoach -Platform <platform>`. `ca` and `guard` given `-Platform` fail, and so does `-Platform` with `-All`, which acts on every platform's hosts (architect, 2026-11-26, for v0.12-T01, pin P39). [A host's platform and its names](#a-hosts-platform-and-its-names). |
 | `-InstanceType <type>` | EC2 instance type | None: the stack's previous value, or the template's default for a stack `deploy` creates | `deploy`, for every host | The instance type the host's stack is deployed with (P13, architect, 2026-11-20, for v0.07-T01; D67, D71). **It is the one way any host changes size** (D67): `stack-parameters.json`'s `InstanceType` is not passed and not used ([deploy](#deploy), step 2; architect, 2026-11-23, for v0.09-T01, pin P6). A provisioning run gives its deploy step one from its project's `pending` leases when no live `ready` lease holds the host ([provision](#provision), step 4), and its command line takes none. Any other command given `-InstanceType` fails. |
-| `-Confirm <host name>` (from v0.12-T06), or for `disk`, `<host name>:<letter>` (from v1.15) | A host's name, or a disk's | None | `retire`, which requires it (D104; architect, 2026-11-28, for v0.12-T06, pin P1); `disk -Remove`, which requires it (D206 E2) | The host's name, typed out: `<project>` on `linux/arm64`, `<project>.<os>-<arch>` on any other platform, compared byte for byte with the name `-Host` and `-Platform` give ([retire](#retire)); for `disk -Remove`, that name, a colon and the disk's letter in upper case, such as `xpired:D` for a `linux/arm64` host and `xpired.windows-amd64:D` for a `windows/amd64` one ([disk](#disk)). Any other command given `-Confirm` fails (host check 6). |
+| `-Confirm <host name>` (from v0.12-T06), or for `disk`, `<host name>:<letter>` (from v1.15) | A host's name, or a disk's | None | `retire`, which requires it (D104; architect, 2026-11-28, for v0.12-T06, pin P1); `disk -Remove`, which requires it (D206 E2) | The host's name, typed out: `<project>` on `linux/arm64`, `<project>.<os>-<arch>` on any other platform, compared byte for byte with the name `-Host` and `-Platform` give ([retire](#retire)); for `disk -Remove`, that name, a colon and the disk's letter in upper case, such as `xpired:D` for a `linux/arm64` host and `xpired.windows-amd64:D` for a `windows/amd64` one ([disk](#disk)). From v1.16 `aws-roles` takes it too, with the one value `agentspace-stacks`, in place of the yes it asks for ([aws-roles](#aws-roles); D215 U2). Any other command given `-Confirm` fails (host check 6). |
 | `-All` | Switch | Off | `status`, `down`, `sync` | Every host in the host registry, one at a time ([Every host at once](#every-host-at-once--all)). Any other command given `-All` fails, and so does `-All` with `-Host`. |
 | `-Unleased` (from v1.05) | Switch | Off | `down`, with `-Host` | Stop the host only when no live lease of the project on its platform exists and no provisioning run or deploy is making it (D153 F3, D158 U4; [down](#down)). Any other command given `-Unleased` fails, and so does `-Unleased` with `-All` or without `-Host`. The lease CLI's last release asks for it. |
 | `-Project <project>` (from v1.10) | Project name | None | `github-token`, which requires it (D181 G4) | The project whose GitHub token `github-token` stores or removes, normalized as `-Host`'s value is ([github-token](#github-token)). Any other command given `-Project` fails. |
-| `-Remove` (from v1.10) | Switch | Off | `github-token`; from v1.15 `tailscale-client` | Deletes the project's stored GitHub token in place of storing one; the project list and stdin are not read ([github-token](#github-token)). For `tailscale-client`, deletes the stored Tailscale client, and stdin is not read ([tailscale-client](#tailscale-client)). Any other command but `disk` given `-Remove` fails. |
+| `-Remove` (from v1.10) | Switch | Off | `github-token`; from v1.15 `tailscale-client`; from v1.16 `aws-roles` | Deletes the project's stored GitHub token in place of storing one; the project list and stdin are not read ([github-token](#github-token)). For `tailscale-client`, deletes the stored Tailscale client, and stdin is not read ([tailscale-client](#tailscale-client)). For `aws-roles`, takes the two profiles out and deletes the two roles, on a typed yes or with `-Confirm agentspace-stacks` ([aws-roles](#aws-roles)). Any other command but `disk` given `-Remove` fails. |
 | `-Remove <letter>` (from v1.15) | Disk's letter, `D` to `G` | None | `disk` | The disk to delete, with everything on it ([disk](#disk)). It takes a value on a line whose command is `disk`, and on no other. |
 | `-Add <letter>` (from v1.15) | Disk's letter, `D` to `G` | None | `disk` | The disk to make, of `-GiB` GiB ([disk](#disk)). Any other command given `-Add` fails. |
 | `-Grow <letter>` (from v1.15) | Disk's letter, `D` to `G` | None | `disk` | The disk to add `-GiB` GiB to ([disk](#disk)). Any other command given `-Grow` fails. |
@@ -461,7 +467,8 @@ which its ProxyCommand adds `-ExecutionPolicy Bypass`.
 | `-Set <region>` (from v1.11) | AWS region's name | None: `region` then only lists | `region` | The region to make current, the one a new host's stack is made in (D183 R1, R4; [region](#region)). Any other command given `-Set` fails. |
 | `-Region <region>` (from v1.11) | AWS region's name | None | `network`, which requires it (D183 R4) | The region to make agentspace's network in ([network](#network)). Any other command given `-Region` fails. |
 | `-Join` (from v1.15) | Switch | Off | `desktop` | Lets the host join Tailscale, which a person approves, before the desktop is opened (D208 S4; [desktop](#desktop)). Any other command given `-Join` fails. |
-| `-Quiet` | Switch | Off | Every command | Suppresses every message that is not a failure and not `status`'s report, warnings included ([Messages](#messages)); for `github-token` and `tailscale-client`, every line it prints to stdout ([github-token](#github-token)); for `region`, every line but its listing ([region](#region)); for `disk`, every line but its list ([disk](#disk)). |
+| `-Check` (from v1.16) | Switch | Off | `aws-roles` | Changes nothing, and says what differs ([aws-roles](#aws-roles); D215 U1). Any other command given `-Check` fails, and so does `-Check` with `-Remove` or `-Confirm`. |
+| `-Quiet` | Switch | Off | Every command | Suppresses every message that is not a failure and not `status`'s report, warnings included ([Messages](#messages)); for `github-token` and `tailscale-client`, every line it prints to stdout ([github-token](#github-token)); for `region`, every line but its listing ([region](#region)); for `disk`, every line but its list ([disk](#disk)); for `aws-roles`, its `Done:` lines alone ([aws-roles](#aws-roles)). |
 | `-h`, `--help` | Switch | | Every level | Prints the help of the level it is at to stdout and exits 0, doing nothing else. The prototype has no help of its own ([Q2](#open-questions)); the texts below are what the rewrite MUST print, naming the operator `agentspace-operator` ([Programs and install layout](#the-programs)). |
 
 **`github-token`'s checks come right after the command is found, from v1.10** (D181 G4), before
@@ -470,7 +477,8 @@ the `-Alias` checks, so a line refused before v1.10 keeps its message: a line ho
 1. **Any command but `github-token` given `-Project`** fails with
    `agentspace: -Project does not apply to <command>.`, and **given `-Remove`** with
    `agentspace: -Remove does not apply to <command>.`, checked in that order. From v1.15
-   `tailscale-client` takes `-Remove`, and refuses `-Project` as every other command does.
+   `tailscale-client` takes `-Remove`, and from v1.16 `aws-roles`, and each refuses `-Project` as every other
+   command does.
 2. **`github-token` given any other parameter** fails with
    `agentspace: <name> does not apply to github-token.`, the first given of `-Host`, `-Platform`,
    `-All`, `-GiB`, `-Alias`, `-InstanceType`, `-Confirm` and `-Unleased`, in that order,
@@ -488,7 +496,7 @@ before the `-Alias` checks, so a line refused before v1.11 keeps its message: a 
    `-Region`** with `agentspace: -Region does not apply to <command>.`, checked in that order. **From
    v1.15, any command but `disk` given `-Add`, then `-Grow`, then `-DiscardWork`,** fails right after
    them with `agentspace: <name> does not apply to <command>.` (D206 E2, D209 X13).
-2. **`region`, `network` or, from v1.15, `tailscale-client` given any other parameter** fails with
+2. **`region`, `network`, from v1.15 `tailscale-client` or, from v1.16, `aws-roles` given any other parameter** fails with
    `agentspace: <name> does not apply to <command>.`, the first given of `-Host`, `-Platform`,
    `-All`, `-GiB`, `-Alias`, `-InstanceType`, `-Confirm` and `-Unleased`, in that order, whatever
    order the line gives them in. `-Project` and `-Remove` are refused by `github-token`'s check 1,
@@ -503,6 +511,13 @@ before the `-Alias` checks, so a line refused before v1.11 keeps its message: a 
 **`-Join`'s check comes right after those, from v1.15** (D208 S4), before the `-Alias` checks: any
 command but `desktop` given `-Join` fails with `agentspace: -Join does not apply to <command>.` A line
 holding `-Join` was an unknown parameter before.
+
+**`-Check`'s check comes right after it, from v1.16** (D215 U1), for the same reason: any command but `aws-roles` given
+`-Check` fails with `agentspace: -Check does not apply to <command>.` **`aws-roles` given both `-Check` and `-Remove`**
+fails, after check 2 above, with `agentspace: -Check and -Remove cannot be given together.`, then **both `-Check` and `-Confirm`** with
+`agentspace: -Check and -Confirm cannot be given together.`, then **a `-Confirm` whose value is not `agentspace-stacks`**, compared byte for
+byte, with `agentspace: -Confirm '<arg>' is not 'agentspace-stacks'; nothing was changed.` (D215 U2). A line that passes runs
+`aws-roles`, after the home and the system folder; no other check applies to it, and it looks up no host.
 
 **`disk`'s checks come right after those, from v1.15** (D206 E2), in this order, and a line that
 passes them runs `disk`, after the home and the system folder; no other check below applies to it:
@@ -590,9 +605,10 @@ passes them runs `disk`, after the home and the system folder; no other check be
    after check 5 and before any AWS call, so no line refused before v1.2 changes its message but
    a `deploy` line whose type is outside its platform's families.
 6. **From v0.12-T06: `-Confirm` given with any command but `retire`** fails with
-   `agentspace: -Confirm applies to retire and disk alone.`, in the form of check 5's message (D104;
+   `agentspace: -Confirm applies to retire, disk and aws-roles alone.`, in the form of check 5's message (D104;
    architect, 2026-11-28, for v0.12-T06, pins P1 and P21). Until v1.15 it read `agentspace: -Confirm
-   applies to retire alone.` (D206 E2); `disk`'s own checks, above, decide its `-Confirm`.
+   applies to retire alone.` (D206 E2), and until v1.16 `agentspace: -Confirm applies to retire and disk alone.`; the own
+   checks of `disk` and of `aws-roles`, above, decide their `-Confirm`.
 7. **From v0.12-T06: `retire` without `-Confirm`** fails with
    `agentspace: retire needs -Confirm <host name>.`, with `<host name>` written as those eleven
    characters, in the form of check 4's message (architect, 2026-11-28, for v0.12-T06, pins P1
@@ -689,7 +705,9 @@ Nothing is started before these checks either, and none reads a file.
   `agentspace project create` starts it, at a console alone and with its stdout sent to stderr (D191 P6),
   and no other agentspace program does, so it never runs inside a ProxyCommand, under the keeper or under
   `agentspace lease`. **`tailscale-client` is the other exception, from v1.15**, in the same way, and no
-  agentspace program starts it ([tailscale-client](#tailscale-client)).
+  agentspace program starts it ([tailscale-client](#tailscale-client)). **From v1.16 `aws-roles` reads its stdin
+  too**, one line, and only when stdin and stderr are both a console; every line of its own goes to stderr
+  ([aws-roles](#aws-roles)).
 - **Help goes to stdout**, with exit 0. **Help that cannot be written**, to a full or closed
   stdout, fails with `agentspace: Could not write the help to stdout.` on stderr and exit 1
   (architect, 2026-11-19, for E0.06-T01-S01).
@@ -723,7 +741,7 @@ some cases
 ### Messages
 
 - **Each message is one line**, except the few that this page shows on several lines, ending in a
-  line feed. A message starts with a capital, or with `agentspace: `, or with a path or an
+  line feed. [`aws-roles`](#aws-roles)' question alone, from v1.16, has no line feed: the answer is typed after it. A message starts with a capital, or with `agentspace: `, or with a path or an
   identifier.
 - **A failure starts `agentspace: `**, followed by the text this page gives.
 - **A warning starts `agentspace: ` too**, and does not change the exit code. Only the token push,
@@ -738,7 +756,8 @@ some cases
   ([tailscale-client](#tailscale-client)), and `-Quiet` withholds every one of them, its link
   included, as it withholds a progress message.
 - **`-Quiet` suppresses progress messages and warnings.** Failures, `status`'s report, from v1.11
-  `region`'s listing ([region](#region)), from v1.15 `disk`'s list ([disk](#disk)), from v1.15 [`desktop`](#desktop)'s link to join Tailscale
+  `region`'s listing ([region](#region)), from v1.15 `disk`'s list ([disk](#disk)), from v1.16 all
+  that [`aws-roles`](#aws-roles) prints but its `Done:` lines, from v1.15 [`desktop`](#desktop)'s link to join Tailscale
   and the two lines around it,
   its host's certificate's fingerprint and its two lines that say that it holds the connection, and the
   `Host` line that `-All` prints before each host always print. `guard`'s progress lines are
@@ -971,7 +990,7 @@ accepted).
 **From v1.13 each `ssm send-command` MUST pass `--profile agentspace-run-command` when the AWS CLI's settings
 file holds a profile of that name, and no other call MUST pass it** (#0509, D195 R3): a command sent through
 that profile's role is not refused at 12 hours ([README, The Run Command
-role](../README.md#the-run-command-role)). It comes right after `--output json`. With no such profile the call
+role](../README.md#the-run-command-role)). [`aws-roles`](#aws-roles) makes the role and the profile, from v1.16. It comes right after `--output json`. With no such profile the call
 is exactly the one of v1.12.
 - **The settings file is looked at right before each send**, so a profile made or removed takes effect at
   once, in a program that is already running too.
@@ -1068,9 +1087,10 @@ call to AWS, by `configure get` and `configure export-credentials`:
 
 | Variable | Read or set | Meaning |
 |---|---|---|
-| `AWS_CONFIG_FILE`, `HOME` | Read before each `ssm send-command`, with `USERPROFILE`, from v1.13, and from v1.16 before each `cloudformation deploy` and `cloudformation delete-stack` | Where the AWS CLI's settings file is, in which the operator, the ProxyCommand and the guard look for the Run Command profile ([The Run Command profile](#the-run-command-profile)), and the operator for the stacks profile ([The stacks profile](#the-stacks-profile)). `HOME` is read off Windows alone. The AWS CLI reads both itself, as it always did. |
+| `AWS_CONFIG_FILE`, `HOME` | Read before each `ssm send-command`, with `USERPROFILE`, from v1.13, and from v1.16 before each `cloudformation deploy` and `cloudformation delete-stack` | Where the AWS CLI's settings file is, in which the operator, the ProxyCommand and the guard look for the Run Command profile ([The Run Command profile](#the-run-command-profile)), and the operator for the stacks profile ([The stacks profile](#the-stacks-profile)). `HOME` is read off Windows alone. The AWS CLI reads both itself, as it always did. **From v1.16 `aws-roles` changes the file that `AWS_CONFIG_FILE` names, else `%USERPROFILE%\.aws\config`** ([aws-roles](#aws-roles)); it reads no `HOME`. |
 | `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_SESSION_TOKEN` | Set for `cloudformation deploy` and `cloudformation delete-stack` alone, from v1.16, when the settings hold the stacks profile | The session of the role, for that one process ([The stacks profile](#the-stacks-profile)). **Their values MUST NOT be printed, logged or written to disk.** The operator reads none of them, and every other program inherits what the operator was given. |
 | `AWS_SECURITY_TOKEN`, `AWS_CREDENTIAL_EXPIRATION`, `AWS_ACCOUNT_ID` | Removed for the same two calls alone, from v1.16, with the same profile | The AWS CLI would mix an inherited one into the session ([The stacks profile](#the-stacks-profile)). |
+| `AWS_PROFILE` | Read by `aws-roles`, from v1.16 | The profile a person signs in to, for the `source_profile` of a profile it writes when neither of the two has one already ([aws-roles](#aws-roles)). The AWS CLI reads it itself. |
 | `AGENTSPACE_NESTED` | Read at start; set to `1` for everything the operator starts | When it is set to a non-empty value as the operator starts, `up` does not push the token. Every ssh the operator starts runs the ProxyCommand and so `up` again ([below](#every-ssh-runs-the-proxycommand)), and this keeps that nested `up` from pushing a second time. **From v1.08 the ProxyCommand's start gate allows a start when it is set and `AGENTSPACE_NO_START` is not, and reads no lease** ([A host starts only for a live lease](#a-host-starts-only-for-a-live-lease)). |
 | `AGENTSPACE_NO_START` | Read by the ProxyCommand; set to `1` for the ssh of its token push, and from v1.15 for every ssh of [`desktop`](#desktop) | When it is set to a non-empty value as the ProxyCommand starts, nothing that ProxyCommand does starts a stopped host or waits for a `stopping` one, whatever `AGENTSPACE_NESTED` and the leases say, and it prints `agentspace: The host is not running, and this connection may not start it; no connection was opened.` and exits 1 instead ([A host starts only for a live lease](#a-host-starts-only-for-a-live-lease); D171 G2; D172 K3). A host that is `running` is still reached. It is read as `AGENTSPACE_NESTED` is, so unset and empty are the same. The ProxyCommand sets it to `1` for its token push's ssh ([What the laptop sends](#what-the-laptop-sends), step 2), and the keeper for its proof read's ssh (D171 G2; D172 K3); `up`, `sync`, `bootstrap` and `provision` never read it and never set it. |
 | `AGENTSPACE_READY_INSTANCE` | Read by a nested `up`; set for, or removed from, everything the operator and the ProxyCommand start | The ID of the instance that the operator's own start and wait has found ready in this command, so that the nested `up` of each connection it makes does not wait for that instance again ([Starting a host and waiting for it](#starting-a-host-and-waiting-for-it), step 2; D171 G7; D172 K13; E1.08-T02-S02). **A nested `up`, the ProxyCommand's and the operator's, MUST read it only when `AGENTSPACE_NESTED` is set**, and an empty value is an unset one. **The operator MUST set it only for the programs it starts after that wait, and MUST remove it from the environment of every program it starts while it has found no instance ready**, an inherited value included. The ProxyCommand MUST NOT set it: it removes it from everything it starts. **Its value is an instance ID, so it MUST NOT be printed or logged.** |
@@ -1286,6 +1306,7 @@ names](#a-hosts-platform-and-its-names)).
 | `%USERPROFILE%\.agentspace\projects.json` | `provision` (and the EC2 driver); from v1.10 `github-token`, for the project's `repository` | Never; from v1.13 `agentspace project create` adds a project ([lease-api.md](lease-api.md#agentspace-project-create), D191 P1), and agentspace's keeper changes an entry on Terry's word (D54, D181 G3) | The project list: the projects that MAY have a host made, from v0.12 on which platforms (D91), and from v1.10 each project's GitHub repository ([state.md, The project list](state.md#the-project-list)) |
 | `%USERPROFILE%\.agentspace\github\<project>.json`, its folder and its temporary file | `agentspace-state`'s `github_token`, through which the token push reads it (D181 G5, D182 L4) | `github-token`, which makes the folder owner-only when it is missing; removed by `github-token -Remove` alone | A project's GitHub token, encrypted with DPAPI for the Windows user alone, owner-only, and the time it was stored (D181 G4; [state.md, A project's GitHub token](state.md#a-projects-github-token)) |
 | `%USERPROFILE%\.agentspace\tailscale-client.json`, and its temporary file, from v1.15 | `agentspace-state`'s `tailscale_client`, through which `provision`'s `tailscale` step reads it | `tailscale-client`; removed by `tailscale-client -Remove` alone | The secret of the one Tailscale client that makes a key for each new Windows GPU host, encrypted with DPAPI for the Windows user alone, owner-only, and the time it was stored (D208 S11; [state.md, The Tailscale client](state.md#the-tailscale-client)) |
+| The AWS CLI's settings file, `%USERPROFILE%\.aws\config` or the one `AWS_CONFIG_FILE` names, its temporary file, and `<file name>.agentspace-<yyyymmddThhmmssZ>` beside it, from v1.16 | Every send of a command, for the profile's header ([The Run Command profile](#the-run-command-profile)); `aws-roles`; the AWS CLI | `aws-roles`, its two profiles alone, on a typed yes; the copy, once a run and never over a file that is there. Nothing deletes a copy | The person's own settings, and the copy as they were before a run changed them ([aws-roles](#aws-roles); D215 U3) |
 | `%USERPROFILE%\.agentspace\regions.json`, and its temporary file | From v1.11 `region` and `network`; from v1.11 a stack deploy that creates a host, for the current region and its network (D183 R1, R2) | From v1.11 `region -Set`, which writes `current` alone, and `network`, which adds its region's network; `scripts/set-v111-us-east-2-zones.ps1`, once, for `us-east-2`'s network made before v1.11 (D184 L4) | The regions file: the current region, the one a new host is made in, and each region's network, its VPC and one subnet per zone, never printed (D183 R1, R3; [state.md, The regions file](state.md#the-regions-file)) |
 | `%USERPROFILE%\.agentspace\localswim-pushed.sha256` and `localswim-pushed.json` | Nothing, from v1.0-T05 | Nothing, from v1.0-T05 | v0.06's root push stamp, no host's: no program reads or writes either, and one left behind stays as it is (D128; [The stamp](#the-stamp)) |
 | `%USERPROFILE%\.agentspace\hosts\<host folder>\localswim-pushed.json` | `up` | `up`, `sync`; removed by `retire` | A host's push stamp, every host's (D50, D128; [state.md, A host's folder](state.md#a-hosts-folder)) |
@@ -1406,7 +1427,7 @@ settles [Q10](#open-questions) here, and keeper.md's [Q3, Q8 and Q10](keeper.md#
 |---|---|---|---|---|
 | `agentspace.exe` | The lease CLI, run as `agentspace` | [lease-api.md](lease-api.md) | Console program | `AGENTSPACE_CMD` |
 | `agentspace` | The lease CLI's wrapper for Git Bash and other POSIX shells: it runs `agentspace.exe` from its own folder with its arguments unchanged and MSYS path conversion off, as [lease-api.md, The program](lease-api.md#the-program) allows | lease-api.md | POSIX `sh` script, no extension, with LF line ends and `#!/bin/sh` as its first line, which is what makes Git Bash run a file with no extension | None |
-| `agentspace-operator.exe` | The operator: `deploy`, `up`, `sync`, `bootstrap`, `provision`, `ca`, `down`, `status`, `grow`, `guard`, `retire`, `github-token`, from v1.11 `region` and `network`, and from v1.15 `disk`, `desktop` and `tailscale-client` | [Command line](#command-line) | Console program | `AGENTSPACE_OPERATOR_CMD` |
+| `agentspace-operator.exe` | The operator: `deploy`, `up`, `sync`, `bootstrap`, `provision`, `ca`, `down`, `status`, `grow`, `guard`, `retire`, `github-token`, from v1.11 `region` and `network`, from v1.15 `disk`, `desktop` and `tailscale-client`, and from v1.16 `aws-roles` | [Command line](#command-line) | Console program | `AGENTSPACE_OPERATOR_CMD` |
 | `agentspace-ssh-proxy.exe` | The ProxyCommand | [The ProxyCommand](#the-proxycommand) | Console program | `AGENTSPACE_SSH_PROXY_CMD` |
 | `agentspace-keeper.exe` | The keeper | [keeper.md, Command line](keeper.md#command-line) | Console program | `AGENTSPACE_KEEPER_CMD` |
 | `agentspace-keeper-task.exe` | The keeper task's launcher, which the logon task runs | [keeper.md, The task's launcher](keeper.md#the-tasks-launcher) | Windows program, with no console | None |
@@ -3053,6 +3074,19 @@ reaches Tailscale, AWS or a host.
 | The script's `-Join -KeyStdin`, its key file's rules and its deletion | `box/windows/tests/test-agentspace-tailscale.ps1`, on Windows alone |
 | Tailscale's own answers, and a new host that joins with nobody clicking | Not shown by a check: a live run on a new GPU host |
 
+**What E1.16-T01-S04 adds, [`aws-roles`](#aws-roles) (#0604), is shown against stand-ins alone** (D215 U1 to U4). No test
+reaches AWS or a real settings file.
+
+| Behavior | Shown by |
+|---|---|
+| The command line, the help, `-Check` for every way a role and a profile can differ, the settings files that are refused, the masked words of a failed read, making and `-Remove` with no console, and both of them whole with `-Confirm`, against answers written beforehand | `conformance/operator/test-aws-roles.ps1`, and crate tests of `agentspace-operator` |
+| Making, mending and removing, over a stand-in that holds roles as AWS does; each call refused in turn and a second run finishing; the order of the roles and the profiles; and every answer but a yes | Crate tests of `agentspace-operator`, `aws_roles/tests.rs`, whose console is a stand-in |
+| The settings file's bytes: each kind of line ending, text that is not UTF-8, nested and repeated options, and making and then removing | The same crate's `aws_roles/settings/tests.rs` |
+| The built program at a real terminal: a typed yes taken, and one stream alone at a terminal refused | The same crate's `tests/aws_roles.rs`, at a pseudo-terminal on Linux alone |
+| The stacks' role's rights, against the templates | The same crate's `tests/stacks_role_policy.rs` |
+| IAM's own answers, and that AWS lets a session of either role do its work | Not shown by a check: the keeper's live check (D216 L5) |
+| A yes typed at a console of Windows | Not shown by a check: a person's own run |
+
 ## Commands
 
 ### The top level
@@ -3065,21 +3099,22 @@ operator network -Region <region> [-Quiet]
 operator disk -Host <project> -Platform <os/arch> [-Add <letter> -GiB <n> | -Grow <letter> -GiB <n> | -Remove <letter> -Confirm <host name>:<letter> [-DiscardWork]] [-Quiet]
 operator desktop -Host <project> [-Platform windows/amd64] [-Join] [-Quiet]
 operator tailscale-client [-Remove] [-Quiet]
+operator aws-roles [-Check | [-Remove] [-Confirm agentspace-stacks]] [-Quiet]
 operator -h | --help
 ```
 
-**Help** (v1.15's last change to it, `tailscale-client`, E1.15-T02-S08's text under D208 S11; v1.15's change to it, `disk`, `-Add`, `-Grow` and `-Remove <letter>`, E1.15-T01-S03's text under D206 E2; v1.15's change to it, `desktop` and `-Platform`'s text, E1.15-T01-S09's under D206 V4; v1.11's change to it, `region`, `network`, `-Set` and `-Region`, E1.11-T01-S02's text under D183 R4; v1.10's change to it, `github-token`, `-Project` and `-Remove`, E1.10-T01-S04's text under D181 G4; v0.12-T06's change to it, `retire` and `-Confirm`, E0.12-T06-S01's text, under the architect's rulings, 2026-11-28, for v0.12-T06, pins P1 and P11; architect, 2026-11-21, for v0.08-T01, as every help text v0.08 changes or adds is; v0.07's were for v0.07-T01; v0.09's change to it, and to `deploy`'s and `provision`'s, are architect, 2026-11-23, for v0.09-T01, pin P25; v0.12's change to it, and to the help of `deploy`, `up`, `sync`, `bootstrap`, `provision`, `down`, `status` and `grow`, written in E0.12-T01-S04 for the behaviour the architect ruled, 2026-11-26, for v0.12-T01, pins P9, P39 and P41 (the help's wording settled by the dev lead's review under a delegation, architect, 2026-11-26, for v0.12-T01, pin P53)):
+**Help** (v1.16's change to it, `aws-roles` and `-Check`, E1.16-T01-S04's text under D215 U1; v1.15's last change to it, `tailscale-client`, E1.15-T02-S08's text under D208 S11; v1.15's change to it, `disk`, `-Add`, `-Grow` and `-Remove <letter>`, E1.15-T01-S03's text under D206 E2; v1.15's change to it, `desktop` and `-Platform`'s text, E1.15-T01-S09's under D206 V4; v1.11's change to it, `region`, `network`, `-Set` and `-Region`, E1.11-T01-S02's text under D183 R4; v1.10's change to it, `github-token`, `-Project` and `-Remove`, E1.10-T01-S04's text under D181 G4; v0.12-T06's change to it, `retire` and `-Confirm`, E0.12-T06-S01's text, under the architect's rulings, 2026-11-28, for v0.12-T06, pins P1 and P11; architect, 2026-11-21, for v0.08-T01, as every help text v0.08 changes or adds is; v0.07's were for v0.07-T01; v0.09's change to it, and to `deploy`'s and `provision`'s, are architect, 2026-11-23, for v0.09-T01, pin P25; v0.12's change to it, and to the help of `deploy`, `up`, `sync`, `bootstrap`, `provision`, `down`, `status` and `grow`, written in E0.12-T01-S04 for the behaviour the architect ruled, 2026-11-26, for v0.12-T01, pins P9, P39 and P41 (the help's wording settled by the dev lead's review under a delegation, architect, 2026-11-26, for v0.12-T01, pin P53)):
 
 ```
-Usage: agentspace-operator <command> [-Host <project> | -All] [-Platform <os/arch>] [-GiB <n>] [-Alias <alias>] [-InstanceType <type>] [-Confirm <host name>] [-Unleased] [-Project <project>] [-Remove] [-Set <region>] [-Region <region>] [-Add <letter>] [-Grow <letter>] [-DiscardWork] [-Join] [-Quiet] [--help]
+Usage: agentspace-operator <command> [-Host <project> | -All] [-Platform <os/arch>] [-GiB <n>] [-Alias <alias>] [-InstanceType <type>] [-Confirm <host name>] [-Unleased] [-Project <project>] [-Remove] [-Set <region>] [-Region <region>] [-Add <letter>] [-Grow <letter>] [-DiscardWork] [-Join] [-Check] [-Quiet] [--help]
 
 Manages agentspace's hosts from the laptop: each host's stack, its power, its
 system files and toolchain, the SSH CA they trust, the localswim Bot token
 and each project's GitHub token they use, the region and network new hosts are
 made in, and the disks a project adds to its host. A project has a host on
 each platform it uses. Every command but ca, guard, github-token, region,
-network and tailscale-client names its host with -Host, or every host with
--All.
+network, tailscale-client and aws-roles names its host with -Host, or every
+host with -All.
 
 Commands:
   deploy     Create or update a host's stack, then run sync
@@ -3110,6 +3145,8 @@ Commands:
              Store the Tailscale client that lets a new Windows GPU host
              join your Tailscale network, encrypted, read from stdin; or
              remove it
+  aws-roles  Make agentspace's two AWS roles and their profiles in your AWS
+             settings, after a yes; check them; or remove them
 
 Parameters:
   -Host <project>  The project whose host to act on; every command but ca
@@ -3128,14 +3165,16 @@ Parameters:
                    For deploy: the instance type to give the host
   -Confirm <host name>
                    For retire: the host's name, typed out; for disk
-                   -Remove: <host name>:<letter>
+                   -Remove: <host name>:<letter>; for aws-roles:
+                   agentspace-stacks
   -Unleased        For down: stop the host only if no live lease of the
                    project on its platform exists and no run is making it
   -Project <project>
                    For github-token: the project whose GitHub token to store
                    or remove
   -Remove          For github-token: remove the project's token; for
-                   tailscale-client: remove the client
+                   tailscale-client: remove the client; for aws-roles:
+                   remove the profiles, then the roles
   -Remove <letter> For disk: the disk to remove, with everything on it
   -Set <region>    For region: the region new hosts are made in
   -Region <region> For network: the region to make the network in
@@ -3143,6 +3182,7 @@ Parameters:
   -Grow <letter>   For disk: the disk to grow
   -DiscardWork     For disk -Remove on a Linux host: look for no unsaved work
   -Join            For desktop: let the host join Tailscale first
+  -Check           For aws-roles: change nothing, and say what differs
   -Quiet           Print no progress or warnings; failures, status and
                    disk's list still print
   -h, --help       Print this help, or a command's, and exit
@@ -6726,8 +6766,8 @@ this section's plain text.
   P1). **`-Platform <os/arch>` is optional, and picks the project's
   host on that platform**, `linux/arm64` without it, exactly as for every other command
   ([Command line](#command-line); pin P1).
-- **`-Confirm <host name>` is required**, and is `retire`'s and, with another value, `disk`'s alone
-  (pin P1; D206 E2): `retire` without it is
+- **`-Confirm <host name>` is required**, and is `retire`'s and, with another value, `disk`'s
+  (pin P1; D206 E2), and from v1.16 with a third value `aws-roles`': `retire` without it is
   refused by host check 7, and any other command given it by host check 6
   ([Command line](#command-line)). **The argument after `-Confirm` is its value, whatever it looks
   like**, as for `-Alias`, so `-Confirm -x` gives it the value `-x`.
@@ -7108,7 +7148,8 @@ token](state.md#a-projects-github-token)); the token push carries it to the proj
 G5; [The token push](#the-token-push)). **It is a person's command**: from v1.13 `agentspace project
 create` starts it at a console alone, for the person who typed it ([lease-api.md, `project
 create`](lease-api.md#agentspace-project-create); D191 P6), and no other agentspace program does. With
-[`tailscale-client`](#tailscale-client), from v1.15, it is one of the two commands that read their stdin. It reaches no host, makes no AWS call, starts
+[`tailscale-client`](#tailscale-client), from v1.15, it is one of the two commands that read their stdin when it is no console
+([`aws-roles`](#aws-roles), from v1.16, reads a yes from a console alone). It reaches no host, makes no AWS call, starts
 no program and reads no host's record.
 
 **Help:**
@@ -8199,6 +8240,169 @@ can happen.
 followed by a test marker) and MUST NOT print it or an environment it captured.
 
 **What only Windows shows:** DPAPI's round trip, the owner-only file, and the console's echo.
+
+### aws-roles
+
+```
+operator aws-roles [-Check | [-Remove] [-Confirm agentspace-stacks]] [-Quiet]
+```
+
+**Makes the two AWS roles agentspace works through, and a profile of the same name for each in the AWS CLI's settings file on the
+laptop; checks them; or removes them** (D215 S1, S3, U1 to U4; from E1.16-T01-S04, #0604). RFC 2119 keywords; the capitals are
+load-bearing. The roles are `agentspace-run-command`, which sends commands to agentspace's hosts ([README, The Run Command
+role](../README.md#the-run-command-role); D195), and `agentspace-stacks`, which makes, changes and deletes agentspace's stacks (D215
+S3), in that order everywhere below. No agentspace program starts it, and it reaches no host.
+
+**Help:**
+
+```
+Usage: agentspace-operator aws-roles [-Check | [-Remove] [-Confirm agentspace-stacks]] [-Quiet]
+
+Makes the two AWS roles agentspace works through, agentspace-run-command and
+agentspace-stacks, and a profile of the same name for each in your AWS
+settings file. Your IAM user alone may take them. It prints every change
+first, and makes none before you type yes, or without -Confirm. Run it again
+at any time: what is already right is left as it is.
+
+  -Check   Change nothing, and say what differs. It needs no console.
+  -Remove  Take the two profiles out of the settings file, and then delete the
+           two roles. agentspace then calls AWS as your own sign-in.
+  -Confirm agentspace-stacks
+           Ask nothing, and need no console. A session MUST NOT give it
+           without Terry's explicit word for these roles.
+  -Quiet   Print no progress; the changes, the question, what -Check finds and
+           failures still print.
+
+Only the two profiles are changed in the settings file, and a copy of the file
+as it was is kept beside it. With neither a console to type at nor -Confirm,
+it changes nothing.
+
+Exit codes: 0 success, or nothing to change; 1 failure, no yes, or -Check
+found something that differs.
+```
+
+**Its command line** ([Command line](#command-line)): `aws-roles` takes `-Check`, or `-Remove` or none of the two with or without
+`-Confirm agentspace-stacks`, and `-Quiet`, and no other parameter. Every line it prints goes to stderr. **`-Quiet` withholds its `Done:` lines and nothing else.**
+
+**What a role and a profile MUST be:**
+- **A role** is at the path `/`; its sessions last 3600 seconds at most; the document that says who may take it, and its one inline
+  policy, which has the role's own name, are equal as JSON to the ones built into the program; and it has no other inline policy and no
+  attached one. The built-in documents are [`infra/run-command-role-trust.json`](../infra/run-command-role-trust.json) and
+  [`-policy.json`](../infra/run-command-role-policy.json), and
+  [`infra/stacks-role-trust.json`](../infra/stacks-role-trust.json) and [`-policy.json`](../infra/stacks-role-policy.json), as they
+  are at build time, with the account's ID and the user's name, all that follows `user/` in the user's ARN, in place of `<account-id>`
+  and `<user-name>`.
+- **A profile** is `[profile <role>]`, with `role_arn = arn:aws:iam::<account>:role/<role>` and a `source_profile` that names a profile
+  that is neither of the two. A `source_profile` that can stand is left as it is. Else it becomes the first that either profile has and
+  that can stand, `agentspace-run-command`'s first; else `AWS_PROFILE`'s value, when it is set, not empty, neither of the two and one
+  a settings file can hold; else `default`.
+
+**What it does, in this order**, the first failure ending it with exit 1:
+1. **Making and `-Remove` need a yes: a console to ask at, whose stdin and stderr MUST both be terminals, or `-Confirm
+   agentspace-stacks`.** With neither it fails before it reads a file or makes a call, with `agentspace: aws-roles needs a yes typed at a
+   console, and there is none here, or -Confirm agentspace-stacks. Nothing was changed. aws-roles -Check needs neither.` (one line).
+   - **`-Confirm agentspace-stacks` stands for the typed yes** (D215 U2), as `retire`'s does: nothing is asked and no console is needed.
+     **A session MUST NOT give it without Terry's explicit word for these roles**, and his word covers only what it names (D216 L6, D220).
+     The changes it lists name the account and the user, so a session MUST NOT copy them to a card, a commit, a document or a message.
+   - **No environment variable and no test seam MAY stand in for either.** A session MUST NOT give the program a terminal of its own
+     making to type the yes at: the command cannot tell that from a person.
+2. **It reads the settings file** (below).
+3. **It reads AWS**, one call at a time, with the plain sign-in ([Calls by command](#calls-by-command)): whose sign-in it is,
+   and then each role. An ARN that is not `arn:aws:iam::<12 digits>:user/<name>`, with the same 12 digits in
+   `Account`, fails with `agentspace: aws-roles needs the sign-in of an IAM user, and this one is not one. Nothing was changed.`
+   A failed call, an answer without a member it needs, and a list that says it is cut short fail with `agentspace: AWS could not be
+   read: <reason>. Nothing was changed.` (one line); an answer is never guessed at.
+4. **With `-Check`, it says what differs and ends** (below).
+5. **It refuses what is not this account's or not agentspace's.** `-Remove` fails when a profile's `role_arn` names another account
+   than the one signed in to, since its role would not be found and would be told as gone, right after AWS has said whose sign-in it
+   is, with `agentspace: The profile <role> is for a role of another AWS account than the one signed in to. Nothing was changed. Sign in
+   to that account, or run aws-roles first, which corrects the profile.` (one line). **A role of either name at another path** fails, for
+   making and for `-Remove`, with `agentspace: The role <role> is not at the path / in AWS, so it is not one agentspace made. Nothing was
+   changed.` (one line).
+6. **It lists every change and asks.** With nothing to change it says so and ends with exit 0. Else it prints `These changes will be
+   made:`, each change with its number, `<n>. `, and then `Type yes to make them, or anything else to stop: ` with no line end, and
+   reads one line. Only `yes`, in any case, with or without blanks around it, goes on. Anything else, the end of input included, fails
+   with `agentspace: No yes was given. Nothing was changed.`
+   **With `-Confirm` it lists the changes all the same**, prints no question and goes on.
+7. **It makes the changes in their order**, each followed by the progress line `Done: <n> of <m>.` One that fails ends the command
+   with `agentspace: Change <n> of <m> failed: <reason>. <n-1> were made; run aws-roles again to make the rest.` (one line), or for
+   `-Remove` with `run aws-roles -Remove again to remove the rest.` at its end. What was made stays, and a second run does the rest. A
+   role whose removal failed can have lost its policies already.
+
+An expired sign-in is the operator's own message at any call ([AWS failures](#aws-failures)).
+
+**Making.** With nothing to change it prints `The two AWS roles and their profiles are as agentspace makes them.` Its changes, for each
+role those it needs, and **only then the profiles**, since the programs go through a profile from the moment it is there:
+
+| Change | What it prints |
+|---|---|
+| A role that is not there | `Make the role <role>. <user ARN> alone may take it, for an hour at a time.` |
+| Another may take it | `Let <user ARN> alone take the role <role>.` |
+| Its sessions' length | `Let a session of the role <role> last an hour.` |
+| Its policy, not there or another | `Give the role <role> these rights and no others:`, then the policy, as indented JSON on the lines below |
+| Each other policy, inline ones first | `Take the policy <name> off the role <role>.` |
+| A profile that is not there | `Add the profile <role> to <path>:`, then its three lines |
+| A profile that differs | `Correct the profile <role> in <path>:`, then the header, `role_arn` and `source_profile` as they will be. Its other options stay, and are not printed |
+
+At the end it prints `The two AWS roles and their profiles are made.`, and when it made a role ` A new role can take a minute to work
+everywhere in AWS.` after it, on the same line.
+
+**`-Check`** prints one line for each role and then for each profile, whatever `-Quiet` says: `The role <role> is as agentspace makes
+it.` or `The role <role> differs: <what>, <what>.`, and the same with `profile`. When anything differs it then fails with `agentspace:
+aws-roles would change what differs. Nothing was changed.`, exit 1; else it exits 0. **It makes only the reads of step 3, writes no
+file and asks nothing. It takes neither role, so it does not show that AWS lets them work.** `<what>` is, in this order:
+- **Of a role:** `it is not there`; `it is at another path`; `another may take it`; `a session lasts another time than an hour`; `its
+  policy is not there`; `its policy is another`; `it has 1 other policy` or `it has <n> other policies`.
+- **Of a profile:** `it is not there`; `it has no role_arn`; `its role_arn is another`; `it has no source_profile`; `its source_profile
+  is one of agentspace's`. An empty value is none, and so is a `source_profile` that goes on over a second line.
+
+**`-Remove`** makes these changes, each for what is there: first, as one change, `Take the profile <role> out of <path>.`, or `Take the
+profiles agentspace-run-command and agentspace-stacks out of <path>.` when both are; then for each role `Delete the role <role> and its
+rights.`, every inline and attached policy taken off it first. At the end it prints `The two profiles and the two AWS roles are gone.
+agentspace calls AWS as your own sign-in.` (one line). With nothing there it prints `Neither AWS role is there, and neither profile.` and
+exits 0. The question, the yes and the failures are as for making.
+
+**The settings file** (D215 U3). It is the file `AWS_CONFIG_FILE` names when that is set, else `%USERPROFILE%\.aws\config`. An
+`AWS_CONFIG_FILE` that is empty, begins with `~`, or holds `%` or `$` fails with `agentspace: AWS_CONFIG_FILE does not name a file by its
+full path, so the AWS settings file was not found. Nothing was changed.`
+- **It is the person's file. Every byte outside the two profiles MUST stay as it is**, whatever its line endings and its encoding. The
+  one thing added there is an ending for a last line that has none.
+- **A header is what [The Run Command profile](#the-run-command-profile) takes for one.** A profile ends before the next section's
+  header; the blank lines and comments right above that line belong to it, and not to the profile. Options are read as the AWS CLI reads
+  them: names without regard to case, `=` or `:`, and a line indented further than an option above it as more of that option's value.
+- **A new profile goes at the end**, one blank line below what is above it. **A correction** changes the value of `role_arn` or
+  `source_profile` alone, or adds the missing line right after the header, as deep as the options below it. New lines have the ending of
+  the file's first line, and in a file with none CRLF on Windows and LF elsewhere.
+- **`-Remove` takes out a profile's own lines**, and the one empty line above it that making could have put there, so making and then
+  removing gives back the bytes there were, but for the ending above.
+- **These are refused before any call**, for `-Check` too, with `agentspace: The AWS settings file cannot be changed: <reason>. Nothing
+  was changed.`: a profile of agentspace's that stands twice, or gives `role_arn` or `source_profile` twice; a file that holds a NUL byte;
+  a folder at its path; a file that cannot be read; and **a file that the AWS CLI reads another way than this command does**, which a
+  change could break: one with a section's header that does not begin its line, where the line does not go on with the option above it;
+  one with a line that begins with a blank other than a space or a tab, such as a no-break space from a web page; and one of the two
+  profiles with such a blank anywhere in it outside its comments. A missing file is an empty one, and it and its folder are made.
+- **Right before each write the file is read again**, and one that is not what the changes were made from is left, with the reason `the
+  file changed while this ran`. Before the first write of a run a copy of the file as it was is kept beside it, named `<file
+  name>.agentspace-<yyyymmddThhmmssZ>`, never over a file that is there. The new content then replaces the file at once ([state.md,
+  Replacing a file](state.md#replacing-a-file)). A symbolic link stays a link: the file it names is replaced, and the copy is beside that
+  file. **On Windows the new file and the copy have the access rules of their folder**, not those the old file had of its own. **Nothing deletes a copy**, and a person MAY.
+
+**It warns of the AWS CLI's history file.** With `cli_history = enabled` in a profile, the AWS CLI writes every answer it gets
+through that profile, a role's session among them, to `~/.aws/cli/history/history.db`, and a session MUST NOT be on disk
+(D215 S2). So making and `-Check` print, whatever `-Quiet` says and before what they found, one line for each profile that has it, of
+the one the program signs in by (`AWS_PROFILE`, else `default`), the `source_profile` when it is another, and agentspace's two:
+`Warning: The AWS CLI writes the sessions of agentspace's roles to its history file, since cli_history is enabled in the profile
+<which>. Turn it off with: aws configure set cli_history disabled`, with ` --profile <name>` after it where one is needed (one line).
+`<which>` is `you sign in by`, `agentspace's profiles name as their source_profile` or the role's name. **It is a warning alone**: the
+setting is the person's, so the command never changes it, and it is no difference to `-Check`. The settings file alone is looked at, so a
+`cli_history` in the AWS CLI's credentials file is not seen. Turning it off does not delete what the history file holds already.
+
+**What it MUST NOT print** (D215 U4). The account's ID, an ARN and the user's name stand only in the changes it lists before the yes, or lists with
+`-Confirm`. In every
+`<reason>` each ARN is `<arn>`, each run of 12 digits or more `<account>`, and the user's name `<user>`, on one line with no full stop at
+its end. Until AWS has said whose sign-in it is the name is not known, so there it is hidden inside an ARN alone. No
+value of the settings file is ever printed but a `source_profile`, in a change it lists.
+
 
 <a id="starting-the-box-and-waiting-for-it"></a>
 
@@ -11279,8 +11483,11 @@ or queue into a FIFO one. The stack, its template and the role's policy keep the
   the repository's root. No agentspace program makes it, and no install or `sync` needs it:
 
   ```
-  aws cloudformation deploy --region us-east-2 --stack-name agentspace-requests --template-file infra/agentspace-requests.yaml --tags project=agentspace
+  aws cloudformation deploy --region us-east-2 --stack-name agentspace-requests --template-file infra/agentspace-requests.yaml --tags project=agentspace --profile agentspace-stacks
   ```
+
+  **It MUST name `--profile agentspace-stacks`** ([aws-roles](#aws-roles)), as every change or delete of this stack by hand
+  MUST: AWS can refuse a stack asked by the sign-in alone once that is some hours old, and no program adds the profile here.
 
 - **It holds no ID**, takes no parameter and has no output.
 - **A host MAY publish to the topic and MUST NOT be able to read the queue.** Its role's
@@ -14373,7 +14580,7 @@ names no host and whose every call passes `--region <region>`, the region its `-
 place of `us-east-2` ([network](#network)). It adds one call no command made before,
 `ec2 describe-availability-zones`.
 
-**v1.16 adds two calls no command made before**, `configure get` and `sts assume-role`, and no command (#0540;
+**v1.16 adds two calls no command made before**, `configure get` and `sts assume-role` (#0540;
 D215 S2). **When the AWS CLI's settings file holds the profile `agentspace-stacks`, each `cloudformation deploy` and
 each `cloudformation delete-stack` below is three calls, in this order:**
 1. `configure get role_arn --profile agentspace-stacks`, with no `--region` and no `--output`.
@@ -14383,6 +14590,10 @@ each `cloudformation delete-stack` below is three calls, in this order:**
 
 A failure of the first or the second makes no third ([The stacks profile](#the-stacks-profile)). The rows below call
 the first two **the role's two calls**. With no such profile neither is made, and no other call has them.
+
+**It adds one command too, `aws-roles`** (D215 U1; #0604), whose calls are of `sts` and `iam`, two services no command called before.
+They name no host, and each passes `--region us-east-2`, which IAM, one for the whole account, does not act by. **It makes
+every one with the plain sign-in.**
 
 **v1.15 adds one command, `disk`** (D206 E2, E3), and four calls no command made before:
 `ec2 create-volume`, `ec2 attach-volume`, `ec2 detach-volume` and `ec2 delete-volume`. **It adds one
@@ -14412,6 +14623,7 @@ name in the EC2 console](#the-hosts-name-in-the-ec2-console); #0585).
 | `disk -Host <project> -Platform <platform>` (from v1.15) | The list: the read alone, `ec2 describe-volumes --filters Name=tag:agentspace-project,Values=<project> Name=tag:agentspace-platform,Values=<platform>` (JSON), each filter one argument. **`-Add`**: `ec2 describe-instances --instance-ids <id>` (JSON), and nothing more for a host that is not running; the read; with no volume of the letter, `ec2 create-volume --availability-zone <zone> --volume-type gp3 --size <n> --iops 16000 --throughput 1000 --encrypted --tag-specifications ResourceType=volume,Tags=[{Key=Name,Value=<host name>-<letter>},{Key=agentspace-project,Value=<project>},{Key=agentspace-platform,Value=<platform>},{Key=agentspace-letter,Value=<letter>}]`, the specification one argument, then the read until it is `available`; for one not attached yet, `ec2 attach-volume --volume-id <vol> --instance-id <id> --device <device>`, then the read until it is `attached`. **`-Grow`**: `ec2 describe-instances`, the read, then `ec2 modify-volume --volume-id <vol> --size <total>`. **`-Remove`**: the read; for an attached volume, `ec2 describe-instances --instance-ids <the attachment's instance>` (JSON), then `ec2 detach-volume --volume-id <vol>`; the read until it is detached; then `ec2 delete-volume --volume-id <vol>`. On a Linux platform the instances read are, for a disk attached to an instance that is not the host's own, that one, and then the host's own, and nothing more when the removal is refused; an unattached one without `-DiscardWork` is refused after the read, and with it the host's own instance is read before the delete: when that read answers `InvalidInstanceID.NotFound` or the state `terminated`, `cloudformation describe-stacks --stack-name <stack>` (JSON) follows, and `ec2 describe-instances` of the instance it names when that is another one. The one ssh of `-Add`, `-Grow` and a running host's `-Remove` makes its own nested `up`'s calls and a tunnel. **None at all** when the command line refuses it, the host has no record, or the host's `provision.lock` is held or cannot be taken ([disk](#disk)) |
 | `desktop` (from v1.15) | `ec2 describe-instances --instance-ids <id>` (JSON), read for `State.Name`, once, before any ssh, and nothing after it ([desktop](#desktop)) |
 | `network -Region <region>` (from v1.11) | `ec2 describe-availability-zones --filters Name=state,Values=available Name=zone-type,Values=availability-zone` (JSON), each filter one argument; then `cloudformation describe-stacks --stack-name agentspace-network` (JSON), the existence check ([network](#network), step 3), and nothing more when its `StackStatus` fails it, when a create finds more than six zones, when an update's `Parameters` are not of their form, or when an update finds a new zone with no empty slot; then the role's two calls when the settings hold the stacks profile (from v1.16); then `cloudformation deploy --stack-name agentspace-network --template-file %USERPROFILE%\.agentspace\operator\<hex>\agentspace-network.yaml --no-fail-on-empty-changeset --tags project=agentspace-network --parameter-overrides Zone1=<zone or empty> ... Zone6=<zone or empty>` (output passed through), all six slots in slot order, one argument each, `ZoneK=<zone>` for a slot that holds a zone and `ZoneK=` for an empty one; the slots are stable for the stack's life: a create fills them in the order of the zones' names, and an update keeps each zone the stack's `Parameters` hold in its slot, a zone no longer offered included, and puts each new zone in the lowest empty slot; then `cloudformation describe-stacks --stack-name agentspace-network` (JSON). Each passes `--region <region>`. **None at all** when the regions file cannot be read, is not valid or already lists a network for `<region>`; nothing after the first when the region has no available zone; nothing after the existence check when it fails; and nothing after the deploy when it fails ([network](#network)) |
+| `aws-roles` (from v1.16) | **To read**, `<role>` being `agentspace-run-command` and then `agentspace-stacks`: `sts get-caller-identity` (JSON); then for each role `iam get-role --role-name <role>` (JSON), and when it is there `iam list-role-policies --role-name <role>` (JSON), `iam get-role-policy --role-name <role> --policy-name <role>` (JSON) when that name is in the list and this is not `-Remove`, and `iam list-attached-role-policies --role-name <role>` (JSON). `-Check` makes no other call. **To make**, after the yes, only what a role needs: `iam create-role --role-name <role> --max-session-duration 3600 --assume-role-policy-document <document>`, or for a role that is there `iam update-assume-role-policy --role-name <role> --policy-document <document>` and `iam update-role --role-name <role> --max-session-duration 3600`; `iam put-role-policy --role-name <role> --policy-name <role> --policy-document <document>`; `iam delete-role-policy --role-name <role> --policy-name <name>` for each other inline policy; `iam detach-role-policy --role-name <role> --policy-arn <arn>` for each attached one. **To remove**, after the yes, for each role that is there: `iam delete-role-policy` for each inline policy, `iam detach-role-policy` for each attached one, then `iam delete-role --role-name <role>`. Each changing call is JSON, and a `<document>` is one argument of compact JSON ([aws-roles](#aws-roles)) |
 | The ProxyCommand | `up`'s, then `ssm start-session --target <id> --document-name AWS-StartSSHSession --parameters portNumber=22`, the tunnel |
 
 **Which failures are tolerated:** a failed `ec2 create-tags` is one warning, an expired sign-in included ([The host's
@@ -14432,7 +14644,8 @@ host and exits 1 at its end, unless it is #0034's sign-in failure, which ends it
 check reads it ([retire](#retire)), and from v1.11 `network`'s existence check reads it the same
 way, as no stack ([network](#network), step 3); and from v1.13 a provisioning run's
 `cloudformation describe-stack-events`, whose failure, sign-in or other, is ignored, the run's
-failure staying the deploy's ([provision](#provision), step 4.4; D193 X6); and from v1.15 a call of [No
+failure staying the deploy's ([provision](#provision), step 4.4; D193 X6); and from v1.16 an `iam get-role` of
+`aws-roles` whose error text holds `NoSuchEntity` is a role that is not there ([aws-roles](#aws-roles)); and from v1.15 a call of [No
 capacity](#no-capacity) that fails while the run removes its empty stack, or reads a host's zone, after which
 the failure is the deploy's or the start's own. Every other failed call
 fails the command, under [AWS failures](#aws-failures).
@@ -14441,7 +14654,7 @@ fails the command, under [AWS failures](#aws-failures).
 prints; `[0]` is the first element of an array. Every other member is ignored, and the answers of
 `ec2 start-instances`, `ec2 stop-instances`, `ec2 modify-volume`, from v0.12-T06
 `cloudformation delete-stack` and, from v1.15, `cloudformation wait stack-delete-complete`, `ec2 create-volume`, `ec2 attach-volume`,
-`ec2 detach-volume` and `ec2 delete-volume` are not read beyond their exit code.
+`ec2 detach-volume` and `ec2 delete-volume` and, from v1.16, every changing call of `aws-roles` are not read beyond their exit code.
 
 | Call | Members read | Used for |
 |---|---|---|
@@ -14472,6 +14685,8 @@ prints; `[0]` is the first element of an array. Every other member is ignored, a
 | `ssm get-command-invocation` | `Status`, and once it is not `Pending`, `InProgress` or `Delayed`, `StandardOutputContent`, trimmed; from v1.13 `StatusDetails` too, of a `Status` of `Failed` | The patch check's answer ([What up waits for](#what-up-waits-for)), and whether AWS refused it ([AWS failures](#aws-failures)) |
 | `ec2 describe-availability-zones`, as `network`'s (from v1.11) | `AvailabilityZones[].ZoneName`, every element's, each a zone of the region given: its name and one lowercase letter | The zones the network's subnets go in, in the order of their names ([network](#network), step 2). No `AvailabilityZones` array, an element with no string `ZoneName`, a name not of the region and a name given twice each fail with `agentspace: Unexpected answer from ec2 describe-availability-zones: <what>.` |
 | `cloudformation describe-stacks`, as `network`'s read of `agentspace-network` (from v1.11) | `Stacks[0].Outputs`: the `OutputValue` of the elements whose `OutputKey` is `VpcId`, and for each slot `N` deployed with a zone, `ZoneN` and `SubnetN` | The network's record: its VPC and each zone's subnet, a zone the region no longer offers included ([network](#network), step 5). Each of the `1 + 2n` outputs that is missing or not of its form (a VPC ID's, the zone passed as `ZoneN`, a subnet ID's) counts once, and any count above 0 fails with a message that gives the count and quotes no value |
+| `sts get-caller-identity`, as `aws-roles`' (from v1.16) | `Account` and `Arn` | Whose IAM user the roles are for, and that it is one ([aws-roles](#aws-roles)) |
+| `iam get-role`, `iam list-role-policies`, `iam get-role-policy` and `iam list-attached-role-policies`, as `aws-roles`' (from v1.16) | `Role.Path`, `Role.MaxSessionDuration` and `Role.AssumeRolePolicyDocument`, an object; `PolicyNames`, every element, strings; `PolicyDocument`, an object; `AttachedPolicies`, every element's `PolicyName` and `PolicyArn`, strings; and in both lists `IsTruncated`, which fails the command when it is `true` | What differs from the roles agentspace makes ([aws-roles](#aws-roles)). For `-Remove`, `Role.Path` and the policies' names and ARNs alone are used |
 
 (The three `ssm` rows were split off below the rulings by an edit on 2026-11-19 and put back by
 the architect the same afternoon, found in E0.06-T01-S03's review.) **A member's path in a message

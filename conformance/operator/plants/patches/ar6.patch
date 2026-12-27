@@ -1,0 +1,21 @@
+diff --git a/crates/agentspace-operator/src/aws_roles.rs b/crates/agentspace-operator/src/aws_roles.rs
+--- a/crates/agentspace-operator/src/aws_roles.rs
++++ b/crates/agentspace-operator/src/aws_roles.rs
+@@ -145,13 +145,16 @@
+     } else {
+         console
+     };
+-    if !request.check && !console.is_there() {
++    if false {
+         return Err(failure(NO_CONSOLE.to_string()));
+     }
+     let file = SettingsFile::read(world)?;
+     let mut mask = Mask::default();
+     let user = caller(world.aws, &mask)?;
+     mask.names = user.names();
++    if !request.check && !console.is_there() {
++        return Err(failure(NO_CONSOLE.to_string()));
++    }
+     if request.remove {
+         return remove(world, &file, &user, &mask, console);
+     }

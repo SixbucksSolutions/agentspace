@@ -1,0 +1,12 @@
+diff --git a/crates/agentspace-operator/src/aws_roles/policies.rs b/crates/agentspace-operator/src/aws_roles/policies.rs
+--- a/crates/agentspace-operator/src/aws_roles/policies.rs
++++ b/crates/agentspace-operator/src/aws_roles/policies.rs
+@@ -44,7 +44,7 @@
+ 
+ /// `role`'s two documents for `user`, or why a built-in file cannot be used.
+ pub(crate) fn documents(role: &str, user: &User) -> Result<Documents, String> {
+-    let (trust, policy): (&[u8], &[u8]) = if role == RUN_COMMAND {
++    let (trust, policy): (&[u8], &[u8]) = if role == RUN_COMMAND || role == STACKS {
+         (
+             include_bytes!("../../../../infra/run-command-role-trust.json"),
+             include_bytes!("../../../../infra/run-command-role-policy.json"),

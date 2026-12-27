@@ -1,0 +1,13 @@
+diff --git a/crates/agentspace-operator/src/aws_roles.rs b/crates/agentspace-operator/src/aws_roles.rs
+--- a/crates/agentspace-operator/src/aws_roles.rs
++++ b/crates/agentspace-operator/src/aws_roles.rs
+@@ -269,7 +269,8 @@
+ fn unreadable(error: AwsError, mask: &Mask) -> Failure {
+     match error {
+         // The operator's own messages, which quote nothing of AWS's.
+-        AwsError::SignIn | AwsError::CannotRun(_) => own(error),
++        AwsError::SignIn => unread("the sign-in has expired"),
++        AwsError::CannotRun(_) => own(error),
+         AwsError::Failed(text) => unread(&mask.reason(&text)),
+     }
+ }

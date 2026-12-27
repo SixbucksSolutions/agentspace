@@ -7,9 +7,10 @@
 //! - [`parse`] reads a command line into [`Parsed`]: help ([`HelpLevel`]), a [`Request`] to run,
 //!   or the whole `agentspace: ` line of a usage error or an `-Alias` refusal.
 //! - [`help`] gives the help text of a [`HelpLevel`], byte for byte as operator.md gives it.
-//! - [`Command`] names the seventeen commands, `retire` from v0.12-T06 (D104), `github-token` from
+//! - [`Command`] names the eighteen commands, `retire` from v0.12-T06 (D104), `github-token` from
 //!   v1.10 (D181 G4), `region` and `network` from v1.11 (D183 R4), and `disk` (D206 E2),
-//!   `desktop` (D206 V4) and `tailscale-client` (D208 S11) last, from v1.15, a line of `disk`'s having a [`DiskAction`]; [`Command::name`] is operator.md's spelling.
+//!   `desktop` (D206 V4) and `tailscale-client` (D208 S11), from v1.15, a line of `disk`'s having a [`DiskAction`],
+//!   and `aws-roles` (D215 U1) last, from v1.16; [`Command::name`] is operator.md's spelling.
 //! - [`Printer`] implements the pinned [`Say`] for a person's command and for caller mode, to any
 //!   writer, and prints a [`Failure`] with [`Printer::failure`].
 //! - [`context_from`] builds the pinned [`Context`] from an injectable variable lookup, or fails
@@ -20,7 +21,9 @@
 //!   such a lookup.
 //! - [`run`] is the program: it parses, checks the home and the system folder, prints and
 //!   dispatches, and returns the exit code, 0 or 1. `github-token` and `tailscale-client` run there, not
-//!   through [`dispatch`], since they read stdin; [`run_with_stdin`] gives them a test's input.
+//!   through [`dispatch`], since they read stdin; [`run_with_stdin`] gives them a test's input. So does
+//!   `aws-roles`, which changes nothing unless stdin and stderr are both a console: under
+//!   [`run_with_stdin`] there is none (D215 U1).
 //! - [`dispatch`] is where a parsed command runs and gives an [`Outcome`] or a [`Failure`], over
 //!   [`Parts`]: the pinned [`Aws`], [`Remote`]
 //!   and [`Say`], a [`Clock`], a [`Report`] for `status`'s lines and a [`Reach`] for the token
@@ -43,6 +46,7 @@
 #![forbid(unsafe_code)]
 
 mod access;
+mod aws_roles;
 mod cache;
 mod cli;
 mod commands;
@@ -154,7 +158,8 @@ pub fn run(
 
 /// [`run`], with `stdin` in place of the process's own for `github-token` and `tailscale-client`, the
 /// two commands that read it (operator.md, each one's section), so that a test gives them their input. The console's
-/// echo is left alone, since `stdin` is not the console.
+/// echo is left alone, since `stdin` is not the console. For the same reason `aws-roles` has no
+/// console here, whatever the process's own stdin is, and `stdin` is not read for its yes.
 pub fn run_with_stdin(
     args: &[String],
     lookup: EnvLookup,
@@ -226,6 +231,34 @@ fn run_reading(
                     message,
                     caller: CallerFailure::Same,
                 })
+            });
+            match result {
+                Ok(()) => 0,
+                Err(failure) => {
+                    say.failure(&failure);
+                    1
+                }
+            }
+        }
+        Parsed::Run(request) if request.command == Command::AwsRoles => {
+            let say = Printer::new(Mode::Person, request.quiet, false, stderr);
+            let result = context_from(lookup).and_then(|context| {
+                let env = Env::snapshot(lookup);
+                let runner = agentspace_run::Runner::with_lookup(context.clone(), env.lookup());
+                let world = aws_roles::World {
+                    home: &context.home,
+                    lookup: &env.lookup(),
+                    aws: &runner,
+                    say: &say,
+                    report: &say,
+                    now: &agentspace_state::now,
+                };
+                // The process's own console or none: nothing a caller gives stands in for it.
+                if stdin.is_some() {
+                    aws_roles::run(&request, &world, &mut aws_roles::NoConsole)
+                } else {
+                    aws_roles::run(&request, &world, &mut aws_roles::SystemConsole)
+                }
             });
             match result {
                 Ok(()) => 0,
@@ -475,6 +508,9 @@ mod tests {
             } else if c == Command::TailscaleClient {
                 // It takes no host, and with `-Remove` reads no stdin (D208 S11).
                 vec![c.name(), "-Remove"]
+            } else if c == Command::AwsRoles {
+                // It takes no host (D215 U1).
+                vec![c.name(), "-Check"]
             } else if c == Command::Region {
                 // It takes no host, and `-Set` alone (D183 R4).
                 vec![c.name()]

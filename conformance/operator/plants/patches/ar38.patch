@@ -1,0 +1,12 @@
+diff --git a/crates/agentspace-operator/src/aws_roles.rs b/crates/agentspace-operator/src/aws_roles.rs
+--- a/crates/agentspace-operator/src/aws_roles.rs
++++ b/crates/agentspace-operator/src/aws_roles.rs
+@@ -270,7 +270,7 @@
+     match error {
+         // The operator's own messages, which quote nothing of AWS's.
+         AwsError::SignIn | AwsError::CannotRun(_) => own(error),
+-        AwsError::Failed(text) => unread(&mask.reason(&text)),
++        AwsError::Failed(text) => unread(&{ let _ = mask.reason(""); text }),
+     }
+ }
+ 

@@ -1,0 +1,13 @@
+diff --git a/crates/agentspace-operator/src/aws_roles/settings.rs b/crates/agentspace-operator/src/aws_roles/settings.rs
+--- a/crates/agentspace-operator/src/aws_roles/settings.rs
++++ b/crates/agentspace-operator/src/aws_roles/settings.rs
+@@ -124,7 +124,8 @@
+     let unquoted = ['"', '\'']
+         .iter()
+         .find_map(|&quote| name.strip_prefix(quote)?.strip_suffix(quote));
+-    unquoted.unwrap_or(name) == profile
++    let _ = unquoted;
++    name == profile
+ }
+ 
+ /// One option of a profile, by the numbers of its lines.

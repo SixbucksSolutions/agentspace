@@ -7,15 +7,15 @@
 
 use std::sync::LazyLock;
 
-pub(crate) const TOP: &str = r##"Usage: agentspace-operator <command> [-Host <project> | -All] [-Platform <os/arch>] [-GiB <n>] [-Alias <alias>] [-InstanceType <type>] [-Confirm <host name>] [-Unleased] [-Project <project>] [-Remove] [-Set <region>] [-Region <region>] [-Add <letter>] [-Grow <letter>] [-DiscardWork] [-Join] [-Quiet] [--help]
+pub(crate) const TOP: &str = r##"Usage: agentspace-operator <command> [-Host <project> | -All] [-Platform <os/arch>] [-GiB <n>] [-Alias <alias>] [-InstanceType <type>] [-Confirm <host name>] [-Unleased] [-Project <project>] [-Remove] [-Set <region>] [-Region <region>] [-Add <letter>] [-Grow <letter>] [-DiscardWork] [-Join] [-Check] [-Quiet] [--help]
 
 Manages agentspace's hosts from the laptop: each host's stack, its power, its
 system files and toolchain, the SSH CA they trust, the localswim Bot token
 and each project's GitHub token they use, the region and network new hosts are
 made in, and the disks a project adds to its host. A project has a host on
 each platform it uses. Every command but ca, guard, github-token, region,
-network and tailscale-client names its host with -Host, or every host with
--All.
+network, tailscale-client and aws-roles names its host with -Host, or every
+host with -All.
 
 Commands:
   deploy     Create or update a host's stack, then run sync
@@ -46,6 +46,8 @@ Commands:
              Store the Tailscale client that lets a new Windows GPU host
              join your Tailscale network, encrypted, read from stdin; or
              remove it
+  aws-roles  Make agentspace's two AWS roles and their profiles in your AWS
+             settings, after a yes; check them; or remove them
 
 Parameters:
   -Host <project>  The project whose host to act on; every command but ca
@@ -64,14 +66,16 @@ Parameters:
                    For deploy: the instance type to give the host
   -Confirm <host name>
                    For retire: the host's name, typed out; for disk
-                   -Remove: <host name>:<letter>
+                   -Remove: <host name>:<letter>; for aws-roles:
+                   agentspace-stacks
   -Unleased        For down: stop the host only if no live lease of the
                    project on its platform exists and no run is making it
   -Project <project>
                    For github-token: the project whose GitHub token to store
                    or remove
   -Remove          For github-token: remove the project's token; for
-                   tailscale-client: remove the client
+                   tailscale-client: remove the client; for aws-roles:
+                   remove the profiles, then the roles
   -Remove <letter> For disk: the disk to remove, with everything on it
   -Set <region>    For region: the region new hosts are made in
   -Region <region> For network: the region to make the network in
@@ -79,6 +83,7 @@ Parameters:
   -Grow <letter>   For disk: the disk to grow
   -DiscardWork     For disk -Remove on a Linux host: look for no unsaved work
   -Join            For desktop: let the host join Tailscale first
+  -Check           For aws-roles: change nothing, and say what differs
   -Quiet           Print no progress or warnings; failures, status and
                    disk's list still print
   -h, --help       Print this help, or a command's, and exit
@@ -444,4 +449,29 @@ given on the command line, by every command. The secret is never printed, and
 Tailscale is not asked whether it is good.
 
 Exit codes: 0 stored or removed, or nothing to remove; 1 failure.
+"##;
+
+pub(crate) const AWS_ROLES: &str = r##"Usage: agentspace-operator aws-roles [-Check | [-Remove] [-Confirm agentspace-stacks]] [-Quiet]
+
+Makes the two AWS roles agentspace works through, agentspace-run-command and
+agentspace-stacks, and a profile of the same name for each in your AWS
+settings file. Your IAM user alone may take them. It prints every change
+first, and makes none before you type yes, or without -Confirm. Run it again
+at any time: what is already right is left as it is.
+
+  -Check   Change nothing, and say what differs. It needs no console.
+  -Remove  Take the two profiles out of the settings file, and then delete the
+           two roles. agentspace then calls AWS as your own sign-in.
+  -Confirm agentspace-stacks
+           Ask nothing, and need no console. A session MUST NOT give it
+           without Terry's explicit word for these roles.
+  -Quiet   Print no progress; the changes, the question, what -Check finds and
+           failures still print.
+
+Only the two profiles are changed in the settings file, and a copy of the file
+as it was is kept beside it. With neither a console to type at nor -Confirm,
+it changes nothing.
+
+Exit codes: 0 success, or nothing to change; 1 failure, no yes, or -Check
+found something that differs.
 "##;

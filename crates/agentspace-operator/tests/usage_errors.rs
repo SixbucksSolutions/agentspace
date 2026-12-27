@@ -195,10 +195,11 @@ fn every_command_checks_gib_s_form() {
         let line = format!("{} -GiB 7", command_args(command).join(" "));
         if matches!(
             command,
-            "github-token" | "region" | "network" | "tailscale-client"
+            "github-token" | "region" | "network" | "tailscale-client" | "aws-roles"
         ) {
             // From v1.10 `github-token` takes no `-GiB` at all (D181 G4), nor from v1.11 do
-            // `region` and `network` (D183 R4), nor from v1.15 does `tailscale-client` (D208 S11).
+            // `region` and `network` (D183 R4), nor from v1.15 does `tailscale-client` (D208 S11),
+            // nor from v1.16 `aws-roles` (D215 U1).
             assert_line_fails(
                 &line,
                 &format!("agentspace: -GiB does not apply to {command}."),

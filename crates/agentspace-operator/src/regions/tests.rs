@@ -175,6 +175,7 @@ fn request(command: Command) -> Request {
         network_region: None,
         disk: None,
         join: false,
+        check: false,
     }
 }
 

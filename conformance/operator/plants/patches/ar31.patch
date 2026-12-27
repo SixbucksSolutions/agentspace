@@ -1,0 +1,12 @@
+diff --git a/crates/agentspace-operator/src/aws_roles/settings.rs b/crates/agentspace-operator/src/aws_roles/settings.rs
+--- a/crates/agentspace-operator/src/aws_roles/settings.rs
++++ b/crates/agentspace-operator/src/aws_roles/settings.rs
+@@ -199,7 +199,7 @@
+         let after = mark + 1;
+         let value = trimmed(&text[after..]);
+         found.push(Opt {
+-            name: text[..mark][trimmed(&text[..mark])].to_ascii_lowercase(),
++            name: text[..mark][trimmed(&text[..mark])].to_vec(),
+             value: line.start + after + value.start..line.start + after + value.end,
+             parted: value.start > 0,
+             more: Vec::new(),

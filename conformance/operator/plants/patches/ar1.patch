@@ -1,0 +1,13 @@
+diff --git a/crates/agentspace-operator/src/cli.rs b/crates/agentspace-operator/src/cli.rs
+--- a/crates/agentspace-operator/src/cli.rs
++++ b/crates/agentspace-operator/src/cli.rs
+@@ -419,8 +419,7 @@
+             | Param::All
+             | Param::Unleased
+             | Param::DiscardWork
+-            | Param::Join
+-            | Param::Check => false,
++            | Param::Join => false,
+             Param::Remove => for_disk,
+             _ => true,
+         }

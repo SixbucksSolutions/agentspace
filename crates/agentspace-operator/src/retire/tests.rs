@@ -392,11 +392,11 @@ fn retire_needs_host_then_confirm_and_any_other_command_refuses_confirm() {
     );
     assert_eq!(
         refused(&["status", "-Confirm", "x"]),
-        "agentspace: -Confirm applies to retire and disk alone."
+        "agentspace: -Confirm applies to retire, disk and aws-roles alone."
     );
     assert_eq!(
         refused(&["provision", "-Host", "x", "-Confirm", "x"]),
-        "agentspace: -Confirm applies to retire and disk alone."
+        "agentspace: -Confirm applies to retire, disk and aws-roles alone."
     );
     // Check 5 before checks 6 and 7.
     assert_eq!(

@@ -1,0 +1,13 @@
+diff --git a/crates/agentspace-operator/src/aws_roles.rs b/crates/agentspace-operator/src/aws_roles.rs
+--- a/crates/agentspace-operator/src/aws_roles.rs
++++ b/crates/agentspace-operator/src/aws_roles.rs
+@@ -981,6 +981,9 @@
+         line("role", role.role, role_differs(role));
+     }
+     for (role, profile) in ROLES.into_iter().zip(&file.profiles) {
++        if let Some(source) = profile.as_ref().and_then(|p| p.source_profile.as_deref()) {
++            world.report.report(&String::from_utf8_lossy(source));
++        }
+         line(
+             "profile",
+             role,

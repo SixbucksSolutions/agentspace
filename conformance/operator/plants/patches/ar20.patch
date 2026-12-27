@@ -1,0 +1,13 @@
+diff --git a/crates/agentspace-operator/src/aws_roles.rs b/crates/agentspace-operator/src/aws_roles.rs
+--- a/crates/agentspace-operator/src/aws_roles.rs
++++ b/crates/agentspace-operator/src/aws_roles.rs
+@@ -1006,8 +1006,8 @@
+             what.push(words.to_string());
+         }
+     };
++    say(!there.trust_is_right, "another may take it");
+     say(!there.at_the_path, "it is at another path");
+-    say(!there.trust_is_right, "another may take it");
+     say(
+         !there.lasts_an_hour,
+         "a session lasts another time than an hour",

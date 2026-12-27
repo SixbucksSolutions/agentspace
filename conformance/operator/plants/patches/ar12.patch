@@ -1,0 +1,12 @@
+diff --git a/crates/agentspace-operator/src/aws_roles.rs b/crates/agentspace-operator/src/aws_roles.rs
+--- a/crates/agentspace-operator/src/aws_roles.rs
++++ b/crates/agentspace-operator/src/aws_roles.rs
+@@ -418,7 +418,7 @@
+ ) -> Result<Option<There>, Failure> {
+     let named = ["--role-name", role];
+     let answer = match read(aws, "iam", "get-role", &named) {
+-        Err(AwsError::Failed(text)) if text.contains("NoSuchEntity") => return Ok(None),
++        Err(AwsError::Failed(text)) if text.contains("NoSuchEntity") && false => return Ok(None),
+         answer => answer.map_err(|error| unreadable(error, mask))?,
+     };
+     let held = &answer["Role"];

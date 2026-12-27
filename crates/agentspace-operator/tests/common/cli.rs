@@ -15,10 +15,10 @@ use std::process::{Command, Stdio};
 use std::sync::OnceLock;
 
 /// The text every unknown-command and no-command message ends with.
-pub const COMMANDS_SENTENCE: &str = "The commands are deploy, up, sync, bootstrap, provision, ca, down, status, grow, guard, retire, github-token, region, network, disk, desktop and tailscale-client.";
+pub const COMMANDS_SENTENCE: &str = "The commands are deploy, up, sync, bootstrap, provision, ca, down, status, grow, guard, retire, github-token, region, network, disk, desktop, tailscale-client and aws-roles.";
 pub const ALIAS_APPLIES: &str = "agentspace: -Alias applies to up alone.";
 pub const ALIAS_INVALID: &str = "agentspace: -Alias MUST be an SSH host alias of letters, digits, '.', '_' and '-' that does not start with '-'.";
-pub const COMMANDS: [&str; 17] = [
+pub const COMMANDS: [&str; 18] = [
     "deploy",
     "up",
     "sync",
@@ -36,6 +36,7 @@ pub const COMMANDS: [&str; 17] = [
     "disk",
     "desktop",
     "tailscale-client",
+    "aws-roles",
 ];
 
 /// The host checks' messages (docs/operator.md, Command line, "The host checks run next").
@@ -75,6 +76,9 @@ pub fn command_args(command: &str) -> Vec<&str> {
     } else if command.eq_ignore_ascii_case("tailscale-client") {
         // From v1.15 (D208 S11): no host, and `-Remove`, so no stdin is read.
         vec![command, "-Remove"]
+    } else if command.eq_ignore_ascii_case("aws-roles") {
+        // From v1.16 (D215 U1): no host, and `-Check`, so no console is needed.
+        vec![command, "-Check"]
     } else if command.eq_ignore_ascii_case("region") {
         // From v1.11 (D183 R4): no host, and `-Set` is optional.
         vec![command]
@@ -414,6 +418,9 @@ impl Home {
             .env_remove("AGENTSPACE_PROXY_COMMAND")
             .env_remove("AGENTSPACE_GUARD_CMD")
             .env_remove("AGENTSPACE_OPERATOR_CMD")
+            // The AWS CLI's settings file is the home's own, never the one the runner's names.
+            .env_remove("AWS_CONFIG_FILE")
+            .env_remove("AWS_PROFILE")
             .env_remove("RUST_BACKTRACE")
             .current_dir(self.dir.path())
             .stdin(Stdio::null());

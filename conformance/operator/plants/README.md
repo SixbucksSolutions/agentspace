@@ -2,7 +2,7 @@
 
 RFC 2119 keywords; the capitals are load-bearing.
 
-**Twenty-five stories' plants are here.** E1.15-T01-S07's, `gs1` to `gs20`, have their own section,
+**Twenty-six stories' plants are here.** E1.15-T01-S07's, `gs1` to `gs20`, have their own section,
 [The v1.15 GPU setup plants](#the-v115-gpu-setup-plants). E1.08-T01-S01's, `sl1` to `sl11`, have their own section,
 [The v1.08 start gate plants](#the-v108-start-gate-plants), and so have E1.08-T02-S01's, `st1` to
 `st16`, [The v1.08 start log plants](#the-v108-start-log-plants), E1.08-T02-S04's, `ul1` to
@@ -26,8 +26,9 @@ and E1.15-T02-S14's, `nt1` to `nt14`, [The v1.15 host name plants](#the-v115-hos
 and E1.15-T02-S15's, `lb10` to `lb18`, [The v1.15 label plants](#the-v115-label-plants),
 and E1.15-T02-S17's, `wd1` and `wd2`, [The v1.15 Windows C: plants](#the-v115-windows-c-plants),
 and E1.15-T02-S18's, `rt1` to `rt7` and `rt9`, [The v1.15 Windows minimum and class r plants](#the-v115-windows-minimum-and-class-r-plants),
-and E1.16-T01-S01's, `rs1` to `rs14`, [The v1.16 stacks role plants](#the-v116-stacks-role-plants).
-Everything else on this page is E1.0-T04-S01's, and its rules for a tag, a patch and a run bind all twenty-five.
+and E1.16-T01-S01's, `rs1` to `rs14`, [The v1.16 stacks role plants](#the-v116-stacks-role-plants),
+and E1.16-T01-S04's, `ar1` to `ar45`, [The v1.16 aws-roles plants](#the-v116-aws-roles-plants).
+Everything else on this page is E1.0-T04-S01's, and its rules for a tag, a patch and a run bind all twenty-six.
 
 These are the plants of #0306 (E1.0-T04-S01; D128, "the box ends") that #0308 (E1.0-T05-S01) kept: R1,
 R1b, R3, R6 and R7 for the rules that make swimcoach an ordinary project, and S1 to S9 for
@@ -1236,6 +1237,68 @@ to `rs14.patch`. Their tags are on the results of [`test-stacks-role.ps1`](../te
 | rs12 | `rs12-half-made-plain` | `agentspace-run/src/session.rs` | A profile with no `role_arn` counts as no profile | `a_role_that_cannot_be_taken_fails_the_call_and_says_why` |
 | rs13 | `rs13-expiry-kept` | `agentspace-run/src/session.rs` | `AWS_CREDENTIAL_EXPIRATION` and `AWS_ACCOUNT_ID` are not removed | `the_session_reaches_the_one_process_alone_in_place_of_what_was_inherited` and 1 more |
 | rs14 | `rs14-get-as-sign-in` | `agentspace-run/src/session.rs` | `configure get`'s failure goes through the sign-in test, so `expired` or `aws login` in its words makes it a lost sign-in | `a_role_that_cannot_be_taken_fails_the_call_and_says_why` |
+
+## The v1.16 aws-roles plants
+
+**RFC 2119 keywords again.** E1.16-T01-S04 (#0604) adds `agentspace-operator aws-roles`. Its plants are `ar1` to `ar45`,
+tagged on the results of [`test-aws-roles.ps1`](../test-aws-roles.ps1), and
+[conformance.md](../../../docs/conformance.md#e116-t01-s04s-cases-and-plants) lists the cases. **Each patch holds the one
+fault of its row, and the results tagged with it MUST fail under it.** The files named are under `crates/agentspace-operator/src/`.
+
+| Plant | Tag | File | The fault | MUST fail |
+|---|---|---|---|---|
+| ar1 | `ar1-check-takes-value` | `cli.rs` | `-Check` takes the next argument as its value | AR1 |
+| ar2 | `ar2-check-not-refused` | `cli.rs` | A command other than `aws-roles` given `-Check` is not refused | AR2 |
+| ar3 | `ar3-host-taken` | `cli.rs` | The table of parameters that `aws-roles` refuses leaves out `-Host` | AR3 |
+| ar4 | `ar4-check-and-remove-taken` | `cli.rs` | `-Check` with `-Remove` is not refused | AR4 |
+| ar5 | `ar5-no-console-check` | `aws_roles.rs` | Making and `-Remove` never ask whether there is a console | AR5, AR6 |
+| ar6 | `ar6-console-check-after-reads` | `aws_roles.rs` | The console is asked for only after AWS has been read | AR5 |
+| ar7 | `ar7-remove-not-guarded` | `aws_roles.rs` | `-Remove` goes on with no console | AR6 |
+| ar8 | `ar8-stacks-given-run-command-documents` | `aws_roles/policies.rs` | The stacks role is given the run-command role's two documents | AR7 |
+| ar9 | `ar9-stacks-read-first` | `aws_roles.rs` | The stacks role is read first | AR7 |
+| ar10 | `ar10-quiet-silences-check` | `aws_roles.rs` | What `-Check` finds is printed as progress, which `-Quiet` drops | AR8 |
+| ar11 | `ar11-user-name-last-part` | `aws_roles.rs` | The user's name is what follows the last `/` of the ARN | AR9 |
+| ar12 | `ar12-missing-role-is-a-failed-read` | `aws_roles.rs` | `NoSuchEntity` is a failed read, not a role that is not there | AR10 |
+| ar13 | `ar13-path-not-compared` | `aws_roles.rs` | A role at any path is at `/` | AR11 |
+| ar14 | `ar14-trust-not-compared` | `aws_roles.rs` | Any trust document is the right one | AR12 |
+| ar15 | `ar15-duration-not-compared` | `aws_roles.rs` | Any session duration is an hour | AR13 |
+| ar16 | `ar16-missing-policy-passes` | `aws_roles.rs` | A role with no policy of its name does not differ by it | AR14 |
+| ar17 | `ar17-policy-not-compared` | `aws_roles.rs` | Any policy document is the right one | AR15 |
+| ar18 | `ar18-other-inline-not-counted` | `aws_roles.rs` | Other inline policies are not counted | AR16 |
+| ar19 | `ar19-attached-not-counted` | `aws_roles.rs` | Attached policies are not counted | AR17 |
+| ar20 | `ar20-what-order` | `aws_roles.rs` | The trust is named before the path | AR18 |
+| ar21 | `ar21-header-matched-by-prefix` | `aws_roles/settings.rs` | A header whose name starts with a role's is that role's | AR19 |
+| ar22 | `ar22-role-arn-not-required` | `aws_roles.rs` | A profile with no `role_arn` does not differ by it | AR20 |
+| ar23 | `ar23-role-arn-not-compared` | `aws_roles.rs` | Any `role_arn` is the right one | AR21 |
+| ar24 | `ar24-source-profile-not-required` | `aws_roles.rs` | A profile with no `source_profile` does not differ by it | AR22 |
+| ar25 | `ar25-only-itself-refused` | `aws_roles.rs` | A `source_profile` naming the other of the two is taken | AR23 |
+| ar26 | `ar26-check-makes-the-folder` | `aws_roles.rs` | Reading the settings makes their folder | AR24 |
+| ar27 | `ar27-only-lf-ends-a-line` | `aws_roles/settings.rs` | A line ends at a line feed alone, and keeps its carriage return | AR25 |
+| ar28 | `ar28-indented-comment-read-as-a-next-line` | `aws_roles/settings.rs` | A comment is known only at the start of its line, so an indented one is a value's next line | AR25 |
+| ar29 | `ar29-indented-header-let-by` | `aws_roles/settings.rs` | A file with an indented header is not refused | AR26 |
+| ar30 | `ar30-quoted-header-missed` | `aws_roles/settings.rs` | A header's name is not unquoted | AR26 |
+| ar31 | `ar31-option-name-by-case` | `aws_roles/settings.rs` | An option's name is compared with its case | AR27 |
+| ar32 | `ar32-first-of-two-headers` | `aws_roles/settings.rs` | Of two headers of one profile the first is taken | AR28 |
+| ar33 | `ar33-unreadable-read-as-empty` | `aws_roles.rs` | A file that cannot be read is read as no file | AR29 |
+| ar34 | `ar34-second-option-ignored` | `aws_roles/settings.rs` | Of an option given twice the first is taken | AR29 |
+| ar35 | `ar35-default-place-wrong` | `aws_roles.rs` | With `AWS_CONFIG_FILE` unset the file is `.aws\credentials` | AR30 |
+| ar36 | `ar36-empty-falls-back` | `aws_roles.rs` | An empty `AWS_CONFIG_FILE` is an unset one | AR31 |
+| ar37 | `ar37-expired-is-a-failed-read` | `aws_roles.rs` | An expired sign-in is a failed read | AR32 |
+| ar38 | `ar38-words-not-masked` | `aws_roles.rs` | AWS's words are printed as they came | AR33, AR36 |
+| ar39 | `ar39-caller-not-checked` | `aws_roles.rs` | A caller that is no IAM user is taken | AR34 |
+| ar40 | `ar40-truncated-taken-whole` | `aws_roles.rs` | `IsTruncated` is not looked at | AR35 |
+| ar41 | `ar41-missing-member-is-empty` | `aws_roles.rs` | A list an answer does not hold is an empty one | AR35 |
+| ar42 | `ar42-value-printed` | `aws_roles.rs` | `-Check` prints each profile's `source_profile` | AR36 |
+| ar43 | `ar43-history-not-warned-of` | `aws_roles.rs` | The AWS CLI's history file is not warned of | AR37 |
+| ar44 | `ar44-confirm-any-value` | `cli.rs` | `aws-roles`' `-Confirm` takes any value | AR40 |
+| ar45 | `ar45-confirm-not-taken` | `aws_roles.rs` | `-Confirm` does not stand for the yes | AR38, AR39 |
+
+- **Each was applied, built and run on 2026-12-27** on `linux/arm64`, with the scratch driver that
+  [conformance.md](../../../docs/conformance.md#e116-t01-s04s-cases-and-plants) describes, and the results in its row failed.
+  None was run on Windows.
+- **Some fail more than their row.** `ar1`, `ar8`, `ar9`, `ar27` and `ar42` fail most results that run `-Check`; `ar5` fails
+  AR36 too, `ar6` AR6 and `ar10` AR37; `ar12` fails AR8, AR24 and AR38; `ar13` to `ar17` and `ar19` fail AR18; `ar18` fails AR17 and AR18; `ar24`
+  fails AR20; `ar30` fails AR28; `ar31` fails AR29; and `ar44` fails AR36.
 
 ## Retired by #0308
 

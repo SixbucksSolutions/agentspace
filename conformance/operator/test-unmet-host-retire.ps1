@@ -88,15 +88,15 @@ $ErrorActionPreference = 'Stop'
 # ---- The spec's texts, copied from docs/operator.md and never from a run ----
 
 $script:RtHelpTop = @'
-Usage: agentspace-operator <command> [-Host <project> | -All] [-Platform <os/arch>] [-GiB <n>] [-Alias <alias>] [-InstanceType <type>] [-Confirm <host name>] [-Unleased] [-Project <project>] [-Remove] [-Set <region>] [-Region <region>] [-Add <letter>] [-Grow <letter>] [-DiscardWork] [-Join] [-Quiet] [--help]
+Usage: agentspace-operator <command> [-Host <project> | -All] [-Platform <os/arch>] [-GiB <n>] [-Alias <alias>] [-InstanceType <type>] [-Confirm <host name>] [-Unleased] [-Project <project>] [-Remove] [-Set <region>] [-Region <region>] [-Add <letter>] [-Grow <letter>] [-DiscardWork] [-Join] [-Check] [-Quiet] [--help]
 
 Manages agentspace's hosts from the laptop: each host's stack, its power, its
 system files and toolchain, the SSH CA they trust, the localswim Bot token
 and each project's GitHub token they use, the region and network new hosts are
 made in, and the disks a project adds to its host. A project has a host on
 each platform it uses. Every command but ca, guard, github-token, region,
-network and tailscale-client names its host with -Host, or every host with
--All.
+network, tailscale-client and aws-roles names its host with -Host, or every
+host with -All.
 
 Commands:
   deploy     Create or update a host's stack, then run sync
@@ -127,6 +127,8 @@ Commands:
              Store the Tailscale client that lets a new Windows GPU host
              join your Tailscale network, encrypted, read from stdin; or
              remove it
+  aws-roles  Make agentspace's two AWS roles and their profiles in your AWS
+             settings, after a yes; check them; or remove them
 
 Parameters:
   -Host <project>  The project whose host to act on; every command but ca
@@ -145,14 +147,16 @@ Parameters:
                    For deploy: the instance type to give the host
   -Confirm <host name>
                    For retire: the host's name, typed out; for disk
-                   -Remove: <host name>:<letter>
+                   -Remove: <host name>:<letter>; for aws-roles:
+                   agentspace-stacks
   -Unleased        For down: stop the host only if no live lease of the
                    project on its platform exists and no run is making it
   -Project <project>
                    For github-token: the project whose GitHub token to store
                    or remove
   -Remove          For github-token: remove the project's token; for
-                   tailscale-client: remove the client
+                   tailscale-client: remove the client; for aws-roles:
+                   remove the profiles, then the roles
   -Remove <letter> For disk: the disk to remove, with everything on it
   -Set <region>    For region: the region new hosts are made in
   -Region <region> For network: the region to make the network in
@@ -160,6 +164,7 @@ Parameters:
   -Grow <letter>   For disk: the disk to grow
   -DiscardWork     For disk -Remove on a Linux host: look for no unsaved work
   -Join            For desktop: let the host join Tailscale first
+  -Check           For aws-roles: change nothing, and say what differs
   -Quiet           Print no progress or warnings; failures, status and
                    disk's list still print
   -h, --help       Print this help, or a command's, and exit
@@ -202,7 +207,7 @@ function Get-RtHelp([string]$Text) { (($Text -replace "`r`n", "`n") + "`n") }
 
 $script:RtSignIn = "agentspace: AWS sign-in has expired. Run 'aws login --remote' and open its link in a fresh Incognito window, then retry."
 $script:RtCredText = 'Unable to locate credentials. You can configure credentials by running "aws login".'
-$script:RtCommands = 'The commands are deploy, up, sync, bootstrap, provision, ca, down, status, grow, guard, retire, github-token, region, network, disk, desktop and tailscale-client.'
+$script:RtCommands = 'The commands are deploy, up, sync, bootstrap, provision, ca, down, status, grow, guard, retire, github-token, region, network, disk, desktop, tailscale-client and aws-roles.'
 $script:RtTmpHex = 'a1b2c3d4e5f60718'
 $script:RtKeygen = Join-Path $env:SystemRoot 'System32\OpenSSH\ssh-keygen.exe'
 
@@ -741,9 +746,9 @@ Invoke-HostFile -FileName 'test-unmet-host-retire.ps1' -Body {
   )
   foreach ($cmd in 'deploy', 'up', 'sync', 'bootstrap', 'provision', 'ca', 'down', 'status', 'grow', 'guard') {
     $line = if ($cmd -ceq 'provision') { @($cmd, '-Host', 'x', '-Confirm', 'x') } else { @($cmd, '-Confirm', 'x') }
-    $lines += , @("$cmd -Confirm x is refused by check 6, which only retire passes", $line, 'agentspace: -Confirm applies to retire and disk alone.')
+    $lines += , @("$cmd -Confirm x is refused by check 6, which only retire passes", $line, 'agentspace: -Confirm applies to retire, disk and aws-roles alone.')
   }
-  $lines += , @('-Confirm before the command: -Confirm x status', @('-Confirm', 'x', 'status'), 'agentspace: -Confirm applies to retire and disk alone.')
+  $lines += , @('-Confirm before the command: -Confirm x status', @('-Confirm', 'x', 'status'), 'agentspace: -Confirm applies to retire, disk and aws-roles alone.')
   $lines += , @('no command: the command-list message names retire last', @(), "agentspace: No command given. $($script:RtCommands)")
   $lines += , @('an unknown command: the command-list message names retire last', @('bogus'), "agentspace: Unknown command 'bogus'. $($script:RtCommands)")
   $lines += , @('ret is an unknown command, never an abbreviation of retire', @('ret'), "agentspace: Unknown command 'ret'. $($script:RtCommands)")
