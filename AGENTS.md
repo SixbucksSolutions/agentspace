@@ -547,6 +547,10 @@ lease API: projects ask for compute and get a way to SSH in, without knowing wha
 - **v1.16 is now Actual long-lived AWS logins (#0543), and the releases after it moved down one** (Terry, 2026-12-25: "Let's make _actual_ long lived logins be 1.16 and
   push 1.16+ down"; D205): the parent of #0540, #0541 and #0542, all P0. #0337 is v1.17 and #0338 is v1.18; the bullets above name them as they were numbered then.
   **v1.15 (#0536) stays next**, since another project waits on it. Neither MAY be laid out until Terry says so.
+- **v1.16 (#0543) is laid out on Terry's word** ("Yes. Lay it out.", 2026-12-27; its design D215, its layout D216): five stories, #0540, #0542, #0541, #0604 and #0605, in Ready For Work,
+  as one turn, T01, cap 4 hours, on agentspace's EC2 host with a dev lead each. Its plan is [docs/plans/v1.16.json](docs/plans/v1.16.json). agentspace makes its stacks in sessions of a role of its own,
+  sets its roles up by one command, and says a week ahead when the sign-in ends. **T01 starts only on his word, and no AWS role is made before he approves its rights** (D215 S3).
+  **Nobody signs in to AWS again until the proof has passed** (D216 L6, L7): calls at more than 12 hours and more than 28 after the sign-in of about 9:00am Eastern, 2026-12-27.
 - **agentspace's own old connection name, `agentspace-project.agentspace`, is switched off** on Terry's word (done by 12:07pm Eastern, 2026-12-25; D199), by ssh
   configuration on the laptop alone, with no code change. Sessions MUST be started on `host-001.agentspace.project.agentspace`. No
   other project's old name is touched. #0534, a code change for it, is dropped.
@@ -1216,6 +1220,16 @@ Docs cite its cards as `#0001`.
     card has no stories until Terry says to lay out its release; then a story carries it and cites
     its number. An epic is not done while a folded card in it is not, so a folded card keeps its
     epic open until it is laid out and merged, or moved to another epic.
+- **"Lay it out" always means this** (Terry, 2026-12-27, D214):
+  - **Stories by turn.** Every story MUST be sized to a single Claude turn, and MUST reach Ready For Review in the Claude
+    turn it starts in, as long as the work surfaces no blocker.
+  - **A work graph by turn.** The stories that start a turn together MUST have zero dependencies on each other: each is a
+    totally isolated chunk of work. Each story MUST start in the earliest possible turn in which all its entry requirements
+    are met: greedy starts, no pipeline stalls.
+  - **A staffing plan.** Every story MUST list the agents tasked to it, each with its model and effort level. Parallel
+    staffing is desired, and MUST be used whenever multiple agents add more value than coordination overhead. Work MUST NOT
+    be split for the sheer sake of working in parallel: the division MUST cut the task's wall-clock time by at least 10% or
+    5 minutes, whichever is greater.
 - **Every turn of an epic is laid out up front**, each with its execution and staffing plans, and
   re-planned when a turn hits unknowns (Terry, 2026-11-18; D29). A one-turn-at-a-time layout was
   tried and walked back the same day.
@@ -1229,8 +1243,8 @@ Docs cite its cards as `#0001`.
   where it runs (`Agentspace Inception v1.07 T01 dev lead 1 (EC2)` and `... T01 dev lead
   (laptop)`), under one turn milestone whose cap is the longer side's. Until D166, v1.3 and
   v1.4 laid out a laptop turn beside an EC2 turn as two turns.
-- **Stories** are children of their epic, and MUST each be under 3 hours of active work to reach
-  Ready For Review; one that cannot be goes to Terry first. They are titled `EN.nn: title` in the
+- **Stories** are children of their epic, and MUST each be sized to a single Claude turn (D214; under
+  3 hours of active work until 2026-12-27); one that cannot be goes to Terry first. They are titled `EN.nn: title` in the
   MVP, and `EX.YY-Tnn-Smm: title` in a release (D29): `nn` is the earliest turn whose entry
   requirements the story meets, and `mm` numbers the stories within that turn, restarting at 01,
   such as `E0.02-T03-S01`. v0.02's T1 and T2 stories keep their earlier `0.02.Tm.n` names. An epic goes to In Progress as soon as work

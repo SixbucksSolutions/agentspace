@@ -11280,3 +11280,129 @@ RFC 2119 keywords; the capitals are load-bearing. Terry, 2026-12-27, in the star
 - **R2, what stays his is unchanged** (architect's reading): laying out a release, starting a turn, an install, a disk grown past the standing rule, a retire, and anything costly to reverse (D19).
 - **R3, a message to him MUST hold one thing that is his,** with a recommendation.
 - **R4, "works" and "done" MUST NOT be said of anything not tested whole,** and what was not tested MUST be named.
+
+## D214: what "lay it out" means
+
+RFC 2119 keywords; the capitals are load-bearing. **Terry, 2026-12-27:** "When I say lay it out, that always means (as in like AGENTS.md definition)", then the list that R1 to R3 hold. AGENTS.md, "The board", carries it. It replaces the 3-hour bound on a story (D29) and changes nothing of D166: a turn is still the cards that run at the same time.
+
+- **R1, stories by turn.** Every story MUST be sized to a single Claude turn, and MUST reach Ready For Review in the Claude turn it starts in, unless the work surfaces a blocker.
+- **R2, a work graph by turn.**
+  - The stories that start a turn together MUST have no dependency on each other: each is a wholly isolated piece of work.
+  - Each story MUST start in the earliest turn in which all its entry requirements are met. Starts are greedy, with no pipeline stall.
+- **R3, a staffing plan.**
+  - Every story MUST list its agents, each with its model and its effort.
+  - Parallel staffing is wanted, and MUST be used whenever several agents add more value than coordinating them costs.
+  - Work MUST NOT be split for the sake of working in parallel. A split MUST cut the task's wall-clock time by at least 10% or 5 minutes, whichever is greater.
+- **R4, what follows from them** (architect):
+  - **Each story has a dev lead of its own**, since a lead that takes two stories one after the other stalls the second.
+  - **What two stories share is a pin in the layout decision, written before either starts**, so that neither waits on the other's code.
+  - **A check that needs time to pass, such as a sign-in's age, is not part of a story.** It is a step of the release after the merge, named in the layout, and the release MUST NOT be called done before it.
+
+## D215: v1.16's design: agentspace takes its own AWS sessions, sets its own roles up, and says when the sign-in ends
+
+RFC 2119 keywords; the capitals are load-bearing. **Terry, 2026-12-27: "Yes. Lay it out."**, and, while it was being designed, "aws signin: should be handled by agentspae mostly, yeah?". **Nothing here has been tried with a stack.** The rights in S3 are read from the templates and are Terry's to approve before any role is made.
+
+**What was seen, and what is inferred:**
+
+| Seen | When |
+|---|---|
+| Run Command, a new SNS topic and queue in a stack, and a new host's stack were refused | On sign-ins of 12 to 28 hours |
+| Topics and queues listed directly, `sts`, `ec2` reads, starts, tags and disk calls worked | On the same or like ages |
+| A host's change of type through CloudFormation worked | At over 18 and at about 20 hours (#0540's comments) |
+| Run Command through a role taken on top of the same old sign-in worked | At over 12 hours (D191, D195) |
+
+**Inferred:** AWS refuses what one of its services does onward in the sign-in's name, and not what the sign-in asks directly. That fits every refusal seen. It does not explain the two changes of type that worked, and no page of AWS's was found that says it. So the design rests on the last row, and the proof (#0541) on calls, never on this explanation.
+
+**The stacks' own role (#0540):**
+- **S1, one role, `agentspace-stacks`,** that Terry's IAM user alone may take, and one profile of the same name in the laptop's AWS settings: `role_arn`, and `source_profile`, the profile he signs in to.
+- **S2, the programs MUST make, change and delete a stack in a session of that role** whenever the settings hold the profile: `cloudformation deploy` and `cloudformation delete-stack`, and no other call. Without the profile, every call is as before v1.16, so removing it is the way back.
+  - **Each such call MUST begin with a new session,** an hour long, asked with `sts assume-role` as the plain sign-in, and given to that one AWS CLI process in its environment. It MUST NOT be written to disk, printed or logged. The AWS CLI's own cache can hand out a session with minutes left, and a change of type has taken over 10.
+  - **A role that cannot be taken is a failure, never a reason to go on as the plain sign-in** (D195 R4).
+- **S3, its rights,** and no others. Each is held to names that start `agentspace-` wherever AWS allows it:
+
+  | Service | What | Held to |
+  |---|---|---|
+  | CloudFormation | Make, change, delete and read stacks and change sets | Stacks `agentspace-*` |
+  | EC2, a host | Run, stop, start, change and terminate instances, and their security groups and tags | Changes and deletes: things tagged `project` = `agentspace-*` where AWS supports the condition |
+  | EC2, a region's network | Make and delete a VPC, subnets, an internet gateway, a route table and routes | As above |
+  | EC2 | Read | None; AWS offers none |
+  | IAM | Make, change, read and delete roles, their inline policies and instance profiles; hand a role to EC2 | Names `agentspace-*`; to EC2 alone |
+  | CloudWatch | Make, read and delete alarms | Alarms `agentspace-*` |
+  | SNS and SQS | Make, change, read and delete the requests topic and queue | `agentspace-requests.fifo` |
+
+  - **What it means:** whoever holds this role can make another role with any right, since it may make roles. It gives nothing to anyone who is not already signed in as Terry, who can do all of it today. It MUST NOT be able to change itself or `agentspace-run-command`: both are denied by name.
+  - **A right the live check shows is missing goes to Terry before it is added.**
+- **S4, not taken:**
+  - **A CloudFormation service role,** which only CloudFormation could use. AWS says that one can never be taken off a stack again, so there is no way back, and nobody has shown it on an old sign-in. It is the next choice if the role above is refused.
+  - **One role for every call.** The board and every ssh connection would then end with it if it broke, and those calls have worked at every age tried. A kind of call that #0541 shows refused joins the role then.
+  - **A stored access key** (README's rule).
+
+**agentspace sets its roles up (#0604):**
+- **U1, `agentspace-operator aws-roles`** makes both roles, `agentspace-run-command` and `agentspace-stacks`, and their profiles, from the policies built into it. It replaces README's steps by hand. A repeat changes nothing. `-Check` changes nothing and says what differs, and `-Remove` takes the profiles out first, then the roles.
+- **U2, it prints every change and asks for a typed yes before the first one.** With no console it fails and changes nothing, so no agent can make a role by itself. `-Check` needs no console.
+- **U3, the settings file is Terry's.** The command MUST change its own two profiles alone, keep every other byte, and write through a temporary file in the same folder, with a copy of the old one kept.
+- **U4, it prints no account ID, ARN or user name** but in the changes it asks a yes for.
+
+**A refusal says what it is (#0542):**
+- **R1, a new cause, `stack-refused`,** in the host's note and in the lease's one line, when AWS refused a stack for want of a right or of a valid token, or when the role could not be taken. It names `agentspace-operator aws-roles -Check`, then `aws login --remote`. It MUST NOT claim that the sign-in is old, which the text cannot show.
+- **R2, a `--wait` ends there at once,** with the lease `pending` and exit 0, as for a refused command (D195 R4).
+- **R3, a first creation that was refused leaves no stack behind.** A stack left `ROLLBACK_COMPLETE` fails every later try until a person deletes it. It is removed by the rules of D206 W7a, as for no capacity.
+
+**The sign-in's end (#0605):**
+- **E1, the keeper program reads when the newest sign-in ends** at most once every 24 hours, with `aws signin list-sessions`, in the regions its hosts are in and in the current one.
+- **E2, from 7 days before that end it writes one line a day** to `idle.log`, which the keeper session already follows and relays. It replaces D191 K4, a duty of the session.
+- **E3, a read that fails is one line, and changes nothing else** the keeper does.
+- **What stays Terry's:** the sign-in itself, in his browser, about every 90 days.
+
+**The proof (#0541):**
+- **C1, one script on the laptop makes every kind of AWS call agentspace makes**, by the route the programs use, on throwaway things alone, and leaves nothing behind.
+- **C2, each line gives the sign-in's age, read from AWS.** An age that cannot be read is a failure.
+- **C3, it has a control:** a stack asked as the plain sign-in. **A run whose control is not refused MUST NOT be called proof that the role is what helped**, and says so. It still shows that each call works at that age.
+- **C4, the list of kinds is a file that a test compares with the source,** so a new kind of call cannot be left out.
+
+## D216: v1.16's layout: five stories at once, in one turn
+
+RFC 2119 keywords; the capitals are load-bearing. Laid out by D214 on Terry's "Yes. Lay it out" (2026-12-27). **T01 starts only on his word, and no role is made before he approves D215 S3.**
+
+| Story | Card | Rulings | Owns | Estimate | Dev lead |
+|---|---|---|---|---|---|
+| E1.16-T01-S01, stacks go through the role | #0540 | S1, S2 | `agentspace-run`, `agentspace-operator-api` | 2 h | 1 |
+| E1.16-T01-S02, a refusal says what it is | #0542 | R1 to R3 | `agentspace-sync`, `agentspace-hosts`, the lease CLI's text | 2 h | 2 |
+| E1.16-T01-S03, the check of every AWS call | #0541 | C1 to C4 | `scripts/live/`, two new files and their test | 2 h | 3 |
+| E1.16-T01-S04, agentspace sets its roles up | #0604 | S1, S3, U1 to U4 | `agentspace-operator`, `infra/` | 2.5 h | 4 |
+| E1.16-T01-S05, the sign-in's end is said in time | #0605 | E1 to E3 | `agentspace-keeper` | 1.5 h | 5 |
+
+**The work graph: T01 holds all five, and there is no T02.** No story needs another's code: each owns its own crates, and what they share is pinned here. #0541 was named T02 because it proves #0540. Building the check needs only the pins, and running it is a step after the merge (D214 R4), so it starts now.
+
+**The pins:**
+- **P1, the name** `agentspace-stacks`, for the role and for the profile. Its header is `[profile agentspace-stacks]`, and `role_arn` and `source_profile` are its two lines.
+- **P2, how a session is asked:** `aws configure get role_arn --profile agentspace-stacks`, then `aws sts assume-role --region <region> --output json --role-arn <it> --role-session-name agentspace --duration-seconds 3600`.
+- **P3, a role that cannot be taken** is `AwsError::Failed`, whose text starts `The role agentspace-stacks could not be taken: `. `cloudformation deploy`'s own error text stays in `AwsError::Failed` as today.
+- **P4, the note's new word** is `stack-refused`.
+- **P5, the command** is `agentspace-operator aws-roles [-Check | -Remove]`.
+- **P6, the new kinds of call,** in #0541's list from the start: `configure get`, `sts assume-role`, `signin list-sessions`, and `iam`'s for a role and its inline policy. The test fails for a kind in the source that the list lacks, and only names one that the source does not have yet.
+
+**The staffing:**
+
+| Story | Agents, each with its model and effort | Why it is split so |
+|---|---|---|
+| S01 | Implementer, Opus/high; case-writer, Sonnet/high, beside it; reviewer, Opus/high, after both | The conformance cases need the pins alone: about 30 minutes saved of 2 hours |
+| S02 | Implementer, Opus/high; case-writer, Sonnet/high, beside it; reviewer, Opus/high, after both | The same: about 30 minutes |
+| S03 | Implementer, Opus/high; test-writer, Sonnet/high, beside it; reviewer, Opus/high, after both | The test against the source is a file of its own: about 25 minutes |
+| S04 | Command-writer, Opus/high; policy-writer, Opus/high, and case-writer, Sonnet/high, both beside it; reviewer, Opus/high, after all three | The policy and its test against the templates share no file with the command: about 40 minutes of 2.5 hours |
+| S05 | Implementer, Sonnet/high; reviewer, Opus/high, after it | Not split: one small change in one crate, whose tests its writer knows best |
+
+Each story also has its own dev lead, Opus/high. The times saved are the architect's estimates.
+
+- **L1, the turn:** cap 4 hours, five dev leads, `Agentspace Inception v1.16 T01 dev lead <n> (EC2)`, and one Windows runner. The plan, [plans/v1.16.json](plans/v1.16.json), counts 11 agents at once, which `m` holds; as run it is 15 with the five leads. **The host is `xl` already and stays so**, with no resize.
+- **L2, before the start,** each on Terry's word: a disk `E` of 128 GiB at the host for the builds, removed at the turn's end. One build of the workspace is about 9 GB, five stories need up to about ten, and `D` has 30 GB free. The architect puts back PowerShell 7 on the host, which the replaced one does not have.
+- **L3, the Windows checks** are each story's touched tests and named files, on the laptop, run by the one runner as each pull request is ready: S01, the Run Command role's cases and new ones for stacks; S02, the lease CLI's show cases and the operator's provision cases; S03, its own test; S04, the operator's command-line and help cases; S05, the keeper lane.
+- **L4, the merge order** is the order they are ready in. Two stories touch docs/operator.md, in sections of their own.
+- **L5, S04's live check, inside the turn,** once Terry has approved S3: the keeper runs `aws-roles` with him at the console, then makes, changes and deletes a throwaway host's stack and a network stack through the profile. This shows that the rights are enough, at any age.
+- **L6, after the merge, the proof.** It is the release's, not a story's:
+  1. The install, on Terry's typed word, and the keeper program restarted.
+  2. **#0541's check at more than 12 hours, and again at more than 28, with no newer sign-in.** This morning's sign-in, of about 9:00am, reaches them at about 9:00pm on 2026-12-27 and about 1:00pm on 2026-12-28.
+  3. A real lease for a throwaway project with no host, to `ready`, at more than 28 hours, then its retire.
+  4. **v1.16 MUST NOT go to Completed, and no document or session MAY say that the sign-in lasts, before all three.** A kind of call that is refused becomes a story of T02.
+- **L7, nobody signs in to AWS again until L6 has passed**, or its clock starts over. A new host asked in that time can be refused.
+- **L8, the `v1.16` milestone**, cap 4 hours, is added when #0543 enters In Progress on his approval.
