@@ -11426,7 +11426,7 @@ RFC 2119 keywords; the capitals are load-bearing. **Terry, 2026-12-27, adding to
   | `2xl` | 32 | 128 | 64 | `c9g.8xlarge` | `c8a.8xlarge` |
   | `4xl` | 64 | 256 | 128 | `c9g.16xlarge` | `c8a.16xlarge` |
 
-  `xs` and `s` are then one machine, and both names stay. **Windows keeps its own** (D206 G4f), since his words are of Linux.
+  `xs` and `s` are then one machine, and both names stay. **Windows keeps its own** (D206 G4f), since his words are of Linux. **No Windows host, of any size, has under 64 GiB** (Terry, the same day: "windows has at LEAST" 64 GB "memory floor for all sizes"), and `--memory` MUST NOT lower it.
 - **M2, `--memory <GiB>` asks for more, on every platform.** It is a minimum, like a size: the lease gets the first of the C, M and R types with the size's vCPUs that has it, which have 2, 4 and 8 GiB a vCPU. A figure at or under the size's own is met by the size.
 - **M3, no more vCPUs than asked, ever.** Past the R type's memory the lease is `unsatisfiable` with a new reason, `unsupported_memory`, which names the most that size has and the smallest size that has enough. A GPU lease's memory is its machine's, so there too it is met or refused.
 - **M4, a plan asks for its memory by itself.** F1 (D131) still picks the size by its agents, and its 4.0 + 1.0n GiB becomes the lease's memory. So a plan gets no less memory than F1 gives it. `--memory` beside a plan takes the larger of the two.
