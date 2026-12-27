@@ -11331,6 +11331,10 @@ RFC 2119 keywords; the capitals are load-bearing. **Terry, 2026-12-27: "Yes. Lay
   | SNS and SQS | Make, change, read and delete the requests topic and queue | `agentspace-requests.fifo` |
 
   - **What it means:** whoever holds this role can make another role with any right, since it may make roles. It gives nothing to anyone who is not already signed in as Terry, who can do all of it today: his IAM user holds `AdministratorAccess` (the keeper, 2026-12-27). It MUST NOT be able to change itself or `agentspace-run-command`: both are denied by name.
+  - **Three rights were added on Terry's word during T01** ("Yes, add all three", 2026-12-27), after #0604's dev lead compared the table with what CloudTrail holds of CloudFormation's own calls for our stacks, 17 windows over 88 days:
+    - `ssm:ListAssociations` and `iam:GetAccountSummary`, both reads, for which AWS offers no narrower resource. CloudFormation made the first in 15 windows and the second in 12.
+    - `iam:CreateServiceLinkedRole`, for the one role `AWSServiceRoleForCloudWatchEvents` and the service `events.amazonaws.com` alone. AWS's page asks it of whoever makes an alarm that acts on an instance, as each host's does. **Whether AWS checks it when the role is there already is not known.**
+    - Every other call CloudFormation made is in the table, and each thing was tagged `project` in the call that made it, so the tag conditions hold. A network's delete was not among them.
   - **A right the live check shows is missing goes to Terry before it is added.**
 - **S4, not taken:**
   - **A CloudFormation service role,** which only CloudFormation could use. AWS says that one can never be taken off a stack again, so there is no way back, and nobody has shown it on an old sign-in. It is the next choice if the role above is refused.
