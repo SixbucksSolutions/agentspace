@@ -1,15 +1,15 @@
-//! A record's `full_run_at` and `fingerprint`, and their two setters (docs/state.md, "The host
+//! A record's `full_run_at` and `fingerprint`, and their three setters (docs/state.md, "The host
 //! registry"; docs/decisions.md D162 Q2 and Q3; E1.06-T02-S01, card #0443): the sample that holds
 //! them, the file written back byte for byte, every other writer keeping them as read, and
-//! `set_full_run_keyed` and `remove_full_run_keyed`, each one write under `hosts.lock` that
+//! `set_full_run_keyed`, `set_full_run_alone_keyed` and `remove_full_run_keyed`, each one write under `hosts.lock` that
 //! changes nothing else.
 
 mod common;
 
 use agentspace_hosts::{
     ABSENT, Fingerprint, HostKey, HostState, Hosts, HostsError, read, remove_full_run_keyed,
-    set_full_run_keyed, set_instance_keyed, set_instance_type_keyed, set_last_success_at_keyed,
-    try_lock, write,
+    set_full_run_alone_keyed, set_full_run_keyed, set_instance_keyed, set_instance_type_keyed,
+    set_last_success_at_keyed, try_lock, write,
 };
 use common::*;
 
@@ -138,6 +138,35 @@ fn a_full_run_with_a_part_not_of_its_form_or_a_bad_time_writes_nothing() {
     let e =
         set_full_run_keyed(t.path(), &agentspace(), "2026-12-14 10:00:00", &print()).unwrap_err();
     assert!(is_change_not_valid(&e), "{e:?}");
+    assert_eq!(file_text(&t), FILE);
+}
+
+/// D217 K6: the full run's two members alone, in one write, whether or not the record holds a success; the
+/// other setter's rules for a bad value and a host with no record are this one's too.
+#[test]
+fn a_full_run_that_left_a_disk_sets_its_two_members_and_no_success() {
+    let t = put_file();
+    let mut expected = read(t.path()).unwrap();
+    for (key, at) in [(agentspace(), 1), (swimcoach(), 0)] {
+        set_full_run_alone_keyed(t.path(), &key, "2026-12-14T10:00:00Z", &print()).unwrap();
+        let r = &mut expected.hosts[at];
+        r.full_run_at = Some("2026-12-14T10:00:00Z".to_string());
+        r.fingerprint = Some(print());
+        assert_eq!(read(t.path()).unwrap(), expected);
+    }
+    assert!(try_lock(t.path()).unwrap().is_some());
+
+    let t = put_file();
+    let mut bad = print();
+    bad.ca = "SHA256:short".to_string();
+    let at = "2026-12-14T10:00:00Z";
+    let e = set_full_run_alone_keyed(t.path(), &agentspace(), at, &bad).unwrap_err();
+    assert!(is_change_not_valid(&e), "{e:?}");
+    let e = set_full_run_alone_keyed(t.path(), &agentspace(), "today", &print()).unwrap_err();
+    assert!(is_change_not_valid(&e), "{e:?}");
+    let none = HostKey::linux_arm64("nothing");
+    let e = set_full_run_alone_keyed(t.path(), &none, at, &print()).unwrap_err();
+    assert!(matches!(e, HostsError::Unwritable(_)), "{e:?}");
     assert_eq!(file_text(&t), FILE);
 }
 

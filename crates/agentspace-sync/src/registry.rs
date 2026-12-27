@@ -235,6 +235,20 @@ pub(crate) fn set_full_run_keyed(
         .map_err(|e| record_failure(home, key, &e))
 }
 
+/// Sets the host `key`'s record's `full_run_at` to `at` and its `fingerprint` to `fingerprint`, in one
+/// write under `hosts.lock` alone, changing nothing else of any record, its `last_success_at` included
+/// (D217 K6): the end of a full run that left only leases that wait for a disk. A failure is the
+/// registry's message.
+pub(crate) fn set_full_run_alone_keyed(
+    home: &Path,
+    key: &HostKey,
+    at: &str,
+    fingerprint: &agentspace_hosts::Fingerprint,
+) -> Result<(), Failure> {
+    agentspace_hosts::set_full_run_alone_keyed(home, key, at, fingerprint)
+        .map_err(|e| record_failure(home, key, &e))
+}
+
 /// Removes the host `key`'s record's `full_run_at` and `fingerprint`, and with
 /// `and_instance_type` its `instance_type`, in one write under `hosts.lock` (D162 Q2): step 4.2 of
 /// a run, and the first record write of a `deploy` that passes a type or whose record holds either

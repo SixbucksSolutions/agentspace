@@ -670,7 +670,7 @@ try {
 
       # ============================ grow ============================
       $s = 'operator.md#grow'
-      $growMsg1 = { param([long]$From = 20, [long]$To = 22) "Growing $vol from $From to $To GiB (EBS allows one change per volume every 6 hours)..." }
+      $growMsg1 = { param([long]$From = 20, [long]$To = 22) "Growing $vol from $From to $To GiB (AWS allows four changes of a volume in 24 hours, each once the one before has completed)..." }
       $boot = 'The filesystem grows on its own at next boot.'
       $online = 'Growing the filesystem online...'
       $failedOnline = { param([long]$To = 22) "agentspace: Growing the filesystem online failed; the volume is already $To GiB, and the filesystem grows on its own at next boot." }
@@ -756,10 +756,15 @@ try {
       }
 
       # ---- A refused volume change, and the AWS failures ----
-      Test-Case "${s}: a refused volume change (a second change within 6 hours) fails with the CLI's error after the first message, and starts no ssh" @('grow', '-Host', 'swimcoach') @{
+      Test-Case "${s}: a refused volume change (a fifth change within 24 hours) fails with the CLI's error after the first message, and starts no ssh" @('grow', '-Host', 'swimcoach') @{
         Exit = 1; Stderr = (Join-Lines @((& $growMsg1), 'agentspace: An error occurred (VolumeModificationRateExceeded) when calling the ModifyVolume operation: You''ve reached the maximum modification rate per volume limit.')); Calls = (& $growCalls); SshCalls = 0 } -Setup {
         Set-Healthy
         Set-Answer 'ec2-modify-volume' -Err 'An error occurred (VolumeModificationRateExceeded) when calling the ModifyVolume operation: You''ve reached the maximum modification rate per volume limit.' -Code 254
+      }
+      Test-Case "${s}: a volume change that AWS refuses since its last one is not done fails with a line of its own, and starts no ssh (D217 K6)" @('grow', '-Host', 'swimcoach') @{
+        Exit = 1; Stderr = (Join-Lines @((& $growMsg1), "agentspace: AWS is still making its last change of $vol, which can take hours, so nothing was grown; a new host's boot disk is given its speed by such a change, so run the same command again once it is done.")); Calls = (& $growCalls); SshCalls = 0 } -Setup {
+        Set-Healthy
+        Set-Answer 'ec2-modify-volume' -Err 'An error occurred (IncorrectModificationState) when calling the ModifyVolume operation: The volume is currently in the OPTIMIZING state.' -Code 254
       }
       Test-Case "${s}: -GiB 0 is refused by grow as less than 1 (D61), with no AWS call and no ssh" @('grow', '-Host', 'swimcoach', '-GiB', '0') @{
         Exit = 1; Stderr = "agentspace: -GiB MUST be 1 or more for grow, not '0'.`n"; Calls = @(); SshCalls = 0 }

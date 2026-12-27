@@ -1,12 +1,14 @@
 diff --git a/crates/agentspace-sync/src/provision.rs b/crates/agentspace-sync/src/provision.rs
-index c9d4537..b58c1c2 100644
+index f332b85..00eb5aa 100644
 --- a/crates/agentspace-sync/src/provision.rs
 +++ b/crates/agentspace-sync/src/provision.rs
-@@ -1264,7 +1264,7 @@ fn drop_note_as_new(home: &Path, key: &HostKey, started: i64, log: &Log) {
- /// run left it, when nothing failed.
- fn settle_note(home: &Path, key: &HostKey, unplaced: bool, log: &Log) {
-     if unplaced {
--        leave_note(home, key, SetupCause::Place, log);
+@@ -2091,8 +2091,8 @@ fn drop_note_as_new(home: &Path, key: &HostKey, started: i64, log: &Log) {
+ /// (D197 W1, W2): `cause` when a pending lease could not be placed, and none, whatever run left it, when
+ /// nothing failed.
+ fn settle_note(home: &Path, key: &HostKey, cause: Option<SetupCause>, log: &Log) {
+-    if let Some(cause) = cause {
+-        leave_note(home, key, cause, log);
++    if let Some(_cause) = cause {
 +        // Nothing says so.
      } else if let Err(e) = agentspace_hosts::remove_run_note(home, key) {
          log_note_failed(log, &e);

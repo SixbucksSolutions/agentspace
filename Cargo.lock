@@ -135,6 +135,7 @@ version = "0.7.0"
 dependencies = [
  "agentspace-operator-api",
  "agentspace-state",
+ "agentspace-values",
  "serde",
  "serde_json",
  "tempfile",

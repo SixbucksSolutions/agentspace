@@ -18,7 +18,8 @@ use agentspace_box::{Clock, InstanceIdCache};
 use agentspace_ca::CaEnv;
 use agentspace_hosts::{Host as Record, HostKey, HostState, Hosts, host_for_keyed};
 use agentspace_operator_api::{
-    Aws, Call, CallerFailure, Context, Failure, HostPlatform, Output, Remote, SIGN_IN_MESSAGE, Say,
+    Aws, AwsError, Call, CallerFailure, Context, Failure, HostPlatform, Output, Remote,
+    SIGN_IN_MESSAGE, Say,
 };
 use serde_json::Value;
 
@@ -1079,6 +1080,9 @@ fn grow_remote_command(parts: &Parts, host: &HostRef) -> Result<String, Failure>
 /// The host's key, certificate and alias are made after step 2, whether or
 /// not the host is running, and before step 3's ssh, which goes through the host's alias. A failure
 /// there fails `grow`, and the volume's change stands.
+///
+/// **A change that AWS refuses because it is still making its last one has a line of its own**: a full run
+/// changes a new host's boot disk to give it its speed (D222 V3), and that can take hours.
 pub fn grow(parts: &Parts, host: &HostRef, gib: i32) -> Result<(), Failure> {
     let id = instance_id(parts, host)?;
     let instance = describe_instance(parts.aws, &host.region, &id, false)?;
@@ -1091,17 +1095,26 @@ pub fn grow(parts: &Parts, host: &HostRef, gib: i32) -> Result<(), Failure> {
     let new = size + i64::from(gib);
     parts.say.progress(
         &format!(
-            "Growing {volume} from {size} to {new} GiB (EBS allows one change per volume every 6 hours)..."
+            "Growing {volume} from {size} to {new} GiB (AWS allows four changes of a volume in 24 hours, each once the one before has completed)..."
         ),
         None,
     );
     let new_text = new.to_string();
-    parts.aws.call(&Call {
+    let grown = parts.aws.call(&Call {
         region: &host.region,
         service: "ec2",
         operation: "modify-volume",
         args: &["--volume-id", volume, "--size", &new_text],
         output: Output::Checked,
+    });
+    grown.map_err(|e| match e {
+        AwsError::Failed(text) if text.contains("(IncorrectModificationState)") => Failure {
+            message: format!(
+                "agentspace: AWS is still making its last change of {volume}, which can take hours, so nothing was grown; a new host's boot disk is given its speed by such a change, so run the same command again once it is done."
+            ),
+            caller: CallerFailure::Same,
+        },
+        other => Failure::from(other),
     })?;
     sign(parts, host)?;
     if instance.state == "running" {

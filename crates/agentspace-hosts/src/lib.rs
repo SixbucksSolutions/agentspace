@@ -64,14 +64,15 @@ pub use projects::{
     platform_place, read_projects,
 };
 pub use registry::{
-    HostsLock, lock, read, remove_full_run_keyed, set_full_run_keyed, set_instance,
-    set_instance_keyed, set_instance_type, set_instance_type_keyed, set_last_success_at,
-    set_last_success_at_keyed, try_lock, write,
+    HostsLock, lock, read, remove_full_run_keyed, set_full_run_alone_keyed, set_full_run_keyed,
+    set_instance, set_instance_keyed, set_instance_type, set_instance_type_keyed,
+    set_last_success_at, set_last_success_at_keyed, try_lock, write,
 };
 pub use runlock::{
     RunLock, run_is_running, run_is_running_keyed, try_run_lock, try_run_lock_keyed,
 };
 pub use runrefused::{
-    RunNote, SetupCause, is_zone_name, read_run_note, remove_run_note, write_run_note,
+    DiskFault, DiskWhy, RunNote, SetupCause, is_zone_name, read_run_note, remove_run_note,
+    write_run_note,
 };
 pub use startlog::{StartAlias, StartAsked, StartProgram, log_start};

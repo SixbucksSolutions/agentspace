@@ -4,7 +4,7 @@
 //!
 //! The architect committed this crate before v0.05-T03 from the pin on cards #0105 and #0106, so
 //! that E0.05-T03-S01 implements it and E0.05-T03-S02 calls it at the same time. A change to it is
-//! the architect's. It holds no logic. Last changed 2026-12-27, for E1.16-T01-S06 (#0606; D217).
+//! the architect's. It holds no logic. Last changed 2026-12-27, for E1.16-T02-S02 (#0609; D217).
 //!
 //! - **A driver MUST NOT read an environment variable, write to stdout or stderr, or prompt**
 //!   (driver.md, The boundary). The CLI builds the [`Context`].
@@ -79,7 +79,8 @@ pub struct PlaceRequest<'a> {
     pub memory_gib: Option<u32>,
     /// The disks asked for, in the order they were given, at most 4 and each name once, and empty for a
     /// lease that asks for none (D217 K1). A driver MUST NOT answer `ready` for a lease on a host without
-    /// each of them; one that adds no disk answers `unsupported_disk`.
+    /// each of them. One that cannot tell at once answers `pending`, and a lease whose host cannot have as many
+    /// becomes `unsatisfiable` later, with `unsupported_disk`.
     pub disks: &'a [DiskAsked<'a>],
 }
 
@@ -122,8 +123,8 @@ pub enum ProjectCheck {
 
 /// Why a try at setting up a `pending` lease's host failed (driver.md, check_setup; D197 W1, W3;
 /// #0532). It is the boundary's own list, since this crate depends on nothing: a driver maps its own
-/// causes onto it. It names no backend, host or path, and [`SetupCause::NoCapacity`] alone carries
-/// anything with it.
+/// causes onto it. It names no backend, host or path, and [`SetupCause::NoCapacity`] and
+/// [`SetupCause::Disks`] alone carry anything with them.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SetupCause {
     /// The driver's backend refused a command that sets the host up.
@@ -159,14 +160,41 @@ pub enum SetupCause {
         instance_type: String,
         zones: Vec<String>,
     },
+    /// The host is ready, and each of these disks is not, so no lease that asks for one was placed (D217
+    /// K3, K6). It holds at least one, each name once.
+    Disks(Vec<DiskFault>),
+}
+
+/// A disk that a try could not make ready ([`SetupCause::Disks`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DiskFault {
+    /// The disk's name, or its letter, as [`DiskAsked::name`] gives it.
+    pub name: String,
+    pub why: DiskWhy,
+    /// When the try said so, in whole seconds since the epoch. **It says nothing of a lease made later**,
+    /// which that try has not seen, and which can ask for less.
+    pub at: i64,
+}
+
+/// Why a disk is not ready ([`DiskFault`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DiskWhy {
+    /// It could not be made, raised or mounted.
+    Failed,
+    /// The driver's backend is still making its last change of the disk, and MAY take hours.
+    Changing,
+    /// The disk has had the changes that the driver's backend allows in 24 hours.
+    NoMoreChanges,
 }
 
 /// What the last failed try at setting up a `pending` lease's host says (driver.md, check_setup;
-/// D195 R4, D197 W3). There is no failure, and no detail but [`SetupCause::NoCapacity`]'s.
+/// D195 R4, D197 W3). There is no failure, and no detail but [`SetupCause::NoCapacity`]'s
+/// and [`SetupCause::Disks`]'s.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SetupCheck {
     /// The last try failed, for this cause, and no later one has begun. The CLI says so in one warning
-    /// line, and a `--wait` ends on [`SetupCause::Refused`] and [`SetupCause::StackRefused`] alone.
+    /// line, and a `--wait` ends on [`SetupCause::Refused`], [`SetupCause::StackRefused`] and a disk of the
+    /// lease's own that the backend will not change yet alone.
     Failed(SetupCause),
     /// An earlier try failed, for this cause, and a later one has begun since. The CLI says so in one
     /// warning line, and no `--wait` ends on it.
@@ -357,8 +385,9 @@ pub trait Driver {
     /// - `home` is the home folder made full, when the CLI has one.
     /// - It MUST NOT write anything, take a lock or call its backend.
     /// - It MUST NOT answer [`SetupCheck::Failed`] of a try that a later one has followed, since a
-    ///   `--wait` ends on that answer for [`SetupCause::Refused`] and [`SetupCause::StackRefused`]: that
-    ///   is [`SetupCheck::Retrying`].
+    ///   `--wait` can end on that answer: that is [`SetupCheck::Retrying`].
+    /// - It answers for the host, so [`SetupCause::Disks`] MAY name disks the lease did not ask for. The CLI
+    ///   tells a lease of its own alone.
     ///
     /// The default answers [`SetupCheck::Unsure`], since a driver that keeps no such record cannot
     /// tell.

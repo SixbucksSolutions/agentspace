@@ -252,7 +252,9 @@ function global:Set-Partition {
     $p = Find-WtPartition $InputObject $DiskNumber $PartitionNumber $DriveLetter
     Add-WtCall "Set-Partition $($p.DiskNumber) $($p.PartitionNumber) letter=$NewDriveLetter"
     Stop-WtIfPlanned 'Set-Partition'
-    if ($null -ne $NewDriveLetter) { $p.DriveLetter = ([string]$NewDriveLetter).ToUpperInvariant() }
+    # Windows can take the call and not show the letter.
+    $lost = @($global:WtState.failOnce) -contains 'Set-Partition-letter-lost'
+    if ($null -ne $NewDriveLetter -and -not $lost) { $p.DriveLetter = ([string]$NewDriveLetter).ToUpperInvariant() }
     Save-WtState
   }
 }
@@ -768,6 +770,25 @@ try {
     $r = Invoke-WtSetUp -Case $c
     Assert-WtDone -Case $c -Result $r -Line $wholeLine
     Assert-WtEqual ((Get-WtWrites -Case $c) -join ',') '' 'The writes'
+  }
+
+  Test-WtCase 'Letter [read back]: A disk whose letter Windows takes and does not show fails, with nothing on it changed again, and the next run gives it' {
+    foreach ($new in @($true, $false)) {
+      if ($new) { $c = New-WtHost -FailOnce @('Set-Partition-letter-lost') } else {
+        $c = New-WtHost -FailOnce @('Set-Partition-letter-lost') -Disks @((New-WtDisk -Style 'GPT')) -Partitions @((New-WtPart -Reserved), (New-WtPart -FileSystem 'NTFS'))
+      }
+      $r = Invoke-WtSetUp -Case $c
+      Assert-WtFailed -Case $c -Result $r
+      Assert-WtNothingForbidden -Case $c
+      Assert-Wt ($r.Stderr -match '^Disk 1 \(vol-0d00000000000000d\) was given D:, but Windows does not show it there') ("The line MUST say what was not seen: {0}" -f $r.Stderr.Trim())
+      # Windows shows letters again: the same command finishes it, and formats nothing.
+      $state = Get-WtState -Case $c
+      $state.failOnce = @()
+      Write-WtText -TestHome $testHome -Path (Join-Path $c.Dir 'state.json') -Text ($state | ConvertTo-Json -Depth 6)
+      Assert-WtDone -Case $c -Result (Invoke-WtSetUp -Case $c) -Line $wholeLine
+      Assert-WtEqual ((Get-WtWrites -Case $c) -join ',') 'Set-Partition' 'The writes of the second run'
+      Assert-WtOnLetter -Case $c
+    }
   }
 
   # --- A step stopped half way ------------------------------------------------------------------------------------

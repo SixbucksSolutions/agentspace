@@ -19,7 +19,7 @@ fn cached_rig() -> Option<Rig> {
 
 fn growing(from: u32, to: u32) -> String {
     format!(
-        "Growing {VOL} from {from} to {to} GiB (EBS allows one change per volume every 6 hours)..."
+        "Growing {VOL} from {from} to {to} GiB (AWS allows four changes of a volume in 24 hours, each once the one before has completed)..."
     )
 }
 

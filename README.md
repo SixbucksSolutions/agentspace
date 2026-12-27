@@ -1367,7 +1367,7 @@ RFC 2119 keywords; the capitals are load-bearing.
   It MUST be set as the system zone, never by exporting `TZ` or by editing the box's copy of
   `CLAUDE.md`. Machine-readable timestamps keep their own form.
 - **The disk SHOULD stay above about 70% used**, by Terry's preference: grow it in small steps
-  when it passes 85%. EBS volumes cannot shrink, and allow one change every 6 hours.
+  when it passes 85%. EBS volumes cannot shrink, and AWS allows four changes of one in 24 hours, each once the one before has completed.
 - **Long agent runs SHOULD run under `agentspace-touch --` or a Claude Code session, or from v1.14
   a Codex one, and MUST run under a live lease that covers them. A long command during which no session
   writes MUST run under `agentspace-touch --`** (D197). The idle check counts a stamp of

@@ -260,7 +260,7 @@ fn not_reached(message: String) -> Failure {
     }
 }
 
-fn unexpected(call: &str, path: &str) -> Failure {
+pub(crate) fn unexpected(call: &str, path: &str) -> Failure {
     not_reached(format!(
         "agentspace: Unexpected answer from {call}: no {path}."
     ))
@@ -269,6 +269,54 @@ fn unexpected(call: &str, path: &str) -> Failure {
 /// Whether a disk's `name` is a letter, as it is held: one of `D` to `G`, in upper case.
 fn is_letter(name: &str) -> bool {
     matches!(name, "D" | "E" | "F" | "G")
+}
+
+/// What the last change of a volume asked for: its state, and its targets. A target the answer lacks is 0,
+/// which holds nothing.
+pub(crate) struct LastChange {
+    pub(crate) state: String,
+    pub(crate) gib: i64,
+    pub(crate) iops: i64,
+    pub(crate) mbps: i64,
+}
+
+/// The last change of the volume `id`, by one `ec2 describe-volumes-modifications`, or `None` when it
+/// never had one.
+pub(crate) fn last_change_of(
+    aws: &dyn Aws,
+    region: &str,
+    id: &str,
+) -> Result<Option<LastChange>, Failure> {
+    const LIST: &str = "VolumesModifications";
+    let of_volume = format!("Name=volume-id,Values={id}");
+    let answer = aws.call(&Call {
+        region,
+        service: "ec2",
+        operation: "describe-volumes-modifications",
+        args: &["--filters", &of_volume],
+        output: Output::Json,
+    })?;
+    let changes = answer
+        .get(LIST)
+        .and_then(Value::as_array)
+        .ok_or_else(|| unexpected(DESCRIBE_MODIFICATIONS, LIST))?;
+    let Some(last) = changes.first() else {
+        return Ok(None);
+    };
+    let state = last
+        .get("ModificationState")
+        .and_then(Value::as_str)
+        .ok_or_else(|| {
+            let path = format!("{LIST}[0].ModificationState");
+            unexpected(DESCRIBE_MODIFICATIONS, &path)
+        })?;
+    let target = |member: &str| last.get(member).and_then(Value::as_i64).unwrap_or(0);
+    Ok(Some(LastChange {
+        state: state.to_string(),
+        gib: target("TargetSize"),
+        iops: target("TargetIops"),
+        mbps: target("TargetThroughput"),
+    }))
 }
 
 /// How a message shows a disk: `D:` for a letter, and a name as it is.
@@ -281,7 +329,7 @@ pub fn label(name: &str) -> String {
 }
 
 /// `vol-<hex>`, the one form of a volume ID that goes into a call or a script.
-fn is_volume_id(text: &str) -> bool {
+pub(crate) fn is_volume_id(text: &str) -> bool {
     text.strip_prefix("vol-").is_some_and(|hex| {
         !hex.is_empty()
             && hex
@@ -1008,40 +1056,15 @@ impl HostDisks<'_> {
             iops: 0,
             mbps: 0,
         };
-        const LIST: &str = "VolumesModifications";
-        let of_volume = format!("Name=volume-id,Values={}", disk.id);
-        let answer = self
-            .aws
-            .call(&Call {
-                region: self.region,
-                service: "ec2",
-                operation: "describe-volumes-modifications",
-                args: &["--filters", &of_volume],
-                output: Output::Json,
-            })
-            .map_err(Failure::from)?;
-        let changes = answer
-            .get(LIST)
-            .and_then(Value::as_array)
-            .ok_or_else(|| unexpected(DESCRIBE_MODIFICATIONS, LIST))?;
-        let Some(last) = changes.first() else {
+        let Some(last) = last_change_of(self.aws, self.region, &disk.id)? else {
             return Ok(NOTHING);
         };
-        let state = last
-            .get("ModificationState")
-            .and_then(Value::as_str)
-            .ok_or_else(|| {
-                let path = format!("{LIST}[0].ModificationState");
-                unexpected(DESCRIBE_MODIFICATIONS, &path)
-            })?;
-        // A target that is not there holds nothing.
-        let target = |member: &str| last.get(member).and_then(Value::as_i64).unwrap_or(0);
         let targets = Figures {
-            gib: target("TargetSize"),
-            iops: target("TargetIops"),
-            mbps: target("TargetThroughput"),
+            gib: last.gib,
+            iops: last.iops,
+            mbps: last.mbps,
         };
-        match state {
+        match last.state.as_str() {
             "failed" => Ok(NOTHING),
             "completed" => Ok(targets),
             _ if targets.hold(asked) => Ok(targets),
@@ -1052,7 +1075,7 @@ impl HostDisks<'_> {
 
 #[cfg(test)]
 #[path = "disks_ec2_stand_in.rs"]
-mod ec2_stand_in;
+pub(crate) mod ec2_stand_in;
 #[cfg(test)]
 #[path = "disks_tests.rs"]
 mod tests;

@@ -30,15 +30,14 @@
 //!   [`too_much_memory`]), judged at its size, by a GPU's own table when it asks for one, whatever the
 //!   platform. **At a size that is a reason of its own, it MUST be one only when no size has that memory.**
 //!   The message says the most the size has and the smallest size that has enough, or the most any size has.
-//! - **Until v1.16's disks (#0609), a request that asks for a disk MUST have `unsupported_disk`**, whatever the
-//!   platform and size, after every other reason that applies ([`reasons_of`]; D218 G2, G9): this build
-//!   gives a lease none, and says so.
-//! - **A request that asks for no GPU, no class, no memory and no disk, on any platform but `windows/amd64`, MUST
+//! - **A disk is no reason here**: a lease's disks are made by its host's run, which alone knows what disks
+//!   the host has and answers `unsupported_disk` (`pending.rs`, `refuse_disks`; D219 N3).
+//! - **A request that asks for no GPU, no class and no memory, on any platform but `windows/amd64`, MUST
 //!   give the reasons and messages it gave before v1.15.**
 //! - **A reason's message MUST quote the value that cannot be met, MUST name no backend, and MUST
 //!   be driver.md's byte for byte.**
 
-use agentspace_driver_api::{DiskAsked, PlaceRequest, Reason};
+use agentspace_driver_api::{PlaceRequest, Reason};
 
 use crate::sizes::{
     CLASS_PLATFORM, CLASSES, GPU_PLATFORM, SIZES, class_sizes_on, class_type_on, gpu_sizes_on,
@@ -111,12 +110,6 @@ pub fn reasons_of(req: &PlaceRequest<'_>) -> Vec<Reason> {
             message,
         });
     }
-    if !req.disks.is_empty() {
-        out.push(Reason {
-            code: "unsupported_disk",
-            message: no_disk_yet(req.disks),
-        });
-    }
     out
 }
 
@@ -162,21 +155,6 @@ fn too_much_memory(platform: &str, size: &str, gpu: Option<&str>, gib: u32) -> O
         "Memory of {gib} GiB is more than size '{}' has{with}, which is {most} GiB at most. {ask}",
         quote(size)
     ))
-}
-
-/// `unsupported_disk`'s message until this driver serves a lease's disks (D218 G2, G9), which names each
-/// of them in the order given.
-fn no_disk_yet(disks: &[DiskAsked<'_>]) -> String {
-    let names: Vec<String> = disks
-        .iter()
-        .map(|d| format!("'{}'", quote(d.name)))
-        .collect();
-    let names: Vec<&str> = names.iter().map(String::as_str).collect();
-    let word = if names.len() == 1 { "Disk" } else { "Disks" };
-    format!(
-        "{word} {} cannot be served yet; this build of agentspace adds no disk to a lease. Leave --disk out.",
-        listed(&names)
-    )
 }
 
 /// The reasons of a request's platform, profile, size, and GPU or class, in lease-api.md's order: empty
@@ -362,6 +340,7 @@ fn unsupported_size(size: &str) -> String {
 mod tests {
     use super::*;
     use crate::sizes::{GPUS, lease_type_on};
+    use agentspace_driver_api::DiskAsked;
 
     fn codes(r: &[Reason]) -> Vec<&'static str> {
         r.iter().map(|r| r.code).collect()
@@ -1010,8 +989,8 @@ mod tests {
         );
     }
 
-    // Memory asked (D217 M3), and disks, which this build serves none of (D218 G2, G9). The messages are
-    // written out here, never taken from the code.
+    // Memory asked (D217 M3), and disks, which are no reason here. The messages are written out here, never
+    // taken from the code.
 
     const D: DiskAsked<'static> = DiskAsked {
         name: "D",
@@ -1043,15 +1022,6 @@ mod tests {
             memory_gib,
             disks,
         }
-    }
-
-    fn no_disks(which: &str) -> (&'static str, String) {
-        (
-            "unsupported_disk",
-            format!(
-                "{which} cannot be served yet; this build of agentspace adds no disk to a lease. Leave --disk out."
-            ),
-        )
     }
 
     /// A request with its platform's own profile, for `gpu` and `memory_gib`.
@@ -1352,38 +1322,40 @@ mod tests {
         );
     }
 
+    /// D217 K3, D219 N3: a disk is no reason on any platform, alone, beside a GPU or a class, or beside a
+    /// request's other reasons, which are what they are without it.
     #[test]
-    fn disks_on_a_supported_request_are_unsupported_disk_alone_each_named_in_order() {
+    fn a_disk_is_never_a_reason_here() {
         let four = [
-            named("9876-scratch-storage"),
-            named("agentspace-git-repo"),
-            named("build-cache"),
-            named("a-models"),
-        ];
-        for (disks, which) in [
-            (&four[..1], "Disk '9876-scratch-storage'"),
-            (
-                &four[..2],
-                "Disks '9876-scratch-storage' and 'agentspace-git-repo'",
-            ),
-            (
-                &four[..3],
-                "Disks '9876-scratch-storage', 'agentspace-git-repo' and 'build-cache'",
-            ),
-            (
-                &four[..],
-                "Disks '9876-scratch-storage', 'agentspace-git-repo', 'build-cache' and 'a-models'",
-            ),
+            "9876-scratch-storage",
+            "agentspace-git-repo",
+            "build-cache",
+            "a-models",
+        ]
+        .map(named);
+        let letters = ["D", "E", "F", "G"].map(named);
+        for (platform, profile, size, disks) in [
+            ("linux/arm64", "agent-linux", "m", &four),
+            ("linux/amd64", "agent-linux", "xs", &four),
+            ("windows/amd64", "agent-windows", "xl", &letters),
         ] {
-            let req = asked("linux/arm64", "agent-linux", "m", None, disks);
-            assert_eq!(told(reasons_of(&req)), [no_disks(which)]);
+            for count in 0..=disks.len() {
+                let req = asked(platform, profile, size, None, &disks[..count]);
+                assert!(reasons_of(&req).is_empty(), "{platform} {count}");
+            }
         }
-        let req = asked("windows/amd64", "agent-windows", "xl", None, &[D]);
-        assert_eq!(told(reasons_of(&req)), [no_disks("Disk 'D'")]);
+        for (gpu, class) in [(Some("l4"), None), (None, Some("r"))] {
+            let base = asked("windows/amd64", "agent-windows", "xl", None, &letters);
+            assert!(reasons_of(&PlaceRequest { gpu, class, ..base }).is_empty());
+        }
+        let bad = asked("windows/arm64", "x", "xxl", None, &letters);
+        let want = told(reasons("windows/arm64", "x", "xxl", None, None));
+        assert_eq!(want.len(), 3);
+        assert_eq!(told(reasons_of(&bad)), want);
     }
 
     #[test]
-    fn memory_and_disks_come_last_beside_every_other_reason_that_applies() {
+    fn memory_comes_last_beside_every_other_reason_that_applies() {
         let disks = [D, named("E")];
         let past = |with: &str, most: u32| {
             (
@@ -1393,11 +1365,10 @@ mod tests {
                 ),
             )
         };
-        let no_disk = no_disks("Disks 'D' and 'E'");
         let req = asked("windows/arm64", "x", "xxl", Some(513), &disks);
         let mut want = told(reasons("windows/arm64", "x", "xxl", None, None));
         assert_eq!(want.len(), 3);
-        want.extend([past("", 512), no_disk.clone()]);
+        want.push(past("", 512));
         assert_eq!(told(reasons_of(&req)), want);
         // Beside a GPU that the platform and the size have not.
         let req = PlaceRequest {
@@ -1405,9 +1376,9 @@ mod tests {
             ..asked("linux/arm64", "agent-linux", "s", Some(513), &disks)
         };
         let got = told(reasons_of(&req));
-        assert_eq!(got.len(), 4);
-        assert_eq!(got[2..], [past(" with GPU 'l4'", 256), no_disk.clone()]);
-        // A lease with both keeps the disks' reason alone when its memory can be served.
+        assert_eq!(got.len(), 3);
+        assert_eq!(got[2..], [past(" with GPU 'l4'", 256)]);
+        // A lease with both has no reason here when its memory can be served.
         for (platform, size, gpu) in [
             ("linux/arm64", "l", None),
             ("windows/amd64", "xl", None),
@@ -1417,15 +1388,14 @@ mod tests {
                 disks: &disks,
                 ..with_memory(platform, size, gpu, 64)
             };
-            let want = std::slice::from_ref(&no_disk);
-            assert_eq!(told(reasons_of(&req)), want, "{platform}");
+            assert!(reasons_of(&req).is_empty(), "{platform}");
         }
         // And disks beside a class.
         let req = PlaceRequest {
             class: Some("c"),
             ..asked("windows/amd64", "agent-windows", "xl", None, &disks)
         };
-        assert_eq!(told(reasons_of(&req)), [class_c_size("xl"), no_disk]);
+        assert_eq!(told(reasons_of(&req)), [class_c_size("xl")]);
     }
 
     #[test]

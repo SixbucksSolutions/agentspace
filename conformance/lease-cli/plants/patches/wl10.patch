@@ -1,8 +1,8 @@
 diff --git a/crates/agentspace-cli/src/commands/show.rs b/crates/agentspace-cli/src/commands/show.rs
-index 5775dcb..86a221f 100644
+index e967568..a1ff8cc 100644
 --- a/crates/agentspace-cli/src/commands/show.rs
 +++ b/crates/agentspace-cli/src/commands/show.rs
-@@ -225,7 +225,9 @@ impl Heard {
+@@ -231,7 +231,9 @@ impl Heard {
              }
              PendingCheck::Nothing | PendingCheck::Started | PendingCheck::NotStarted => None,
          };
@@ -13,8 +13,8 @@ index 5775dcb..86a221f 100644
              format!(
                  "AWS refused a command that sets it up. agentspace's keeper can say why. {AGAIN}"
              )
-@@ -235,8 +237,6 @@ impl Heard {
-             )
+@@ -251,8 +253,6 @@ impl Heard {
+             }
          } else if let Some(found) = found {
              format!("{found}. agentspace's keeper can put that right. {AGAIN}")
 -        } else if self.not_started {

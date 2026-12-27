@@ -290,12 +290,12 @@ impl Ec2 {
                 .and_then(|(_, rest)| rest.split_once('}'))
                 .unwrap()
                 .0;
-            let id = if volumes.iter().any(|v| v.id == VOLUME) {
-                SECOND
-            } else {
-                VOLUME
+            let id = match volumes.len() {
+                _ if !volumes.iter().any(|v| v.id == VOLUME) => VOLUME.to_string(),
+                _ if !volumes.iter().any(|v| v.id == SECOND) => SECOND.to_string(),
+                more => format!("vol-0c62d3e4f5a60718{more}"),
             };
-            let made = vol(id, name, number("--size").unwrap());
+            let made = vol(&id, name, number("--size").unwrap());
             volumes.push(
                 made.speed(number("--iops").unwrap(), number("--throughput").unwrap())
                     .state("creating"),

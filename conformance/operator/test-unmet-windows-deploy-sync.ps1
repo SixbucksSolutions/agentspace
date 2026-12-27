@@ -448,7 +448,7 @@ Invoke-HostFile -FileName 'test-unmet-windows-deploy-sync.ps1' -Push -Body {
 
   # ============ W27: grow on a Windows host ============
   $s27 = 'operator.md#grow'
-  $growMsg = { param([string]$Id, [long]$From, [long]$To) "Growing $(Get-VolumeOf $Id) from $From to $To GiB (EBS allows one change per volume every 6 hours)..." }
+  $growMsg = { param([string]$Id, [long]$From, [long]$To) "Growing $(Get-VolumeOf $Id) from $From to $To GiB (AWS allows four changes of a volume in 24 hours, each once the one before has completed)..." }
   $growCalls = @((Get-CallDescribe $idW), (Get-CallVolumes $idW), (Get-CallModify $idW 104))
   Test-HostCase "${s27}: W27 grow -Host <project> -Platform windows/amd64 -GiB 4 of a running host makes the host's own AWS calls on its 100 GiB volume, waits 10 seconds, then sends one encoded remote command through the alias that names neither growpart nor resize2fs" @('grow', '-Host', $project, '-Platform', $wn, '-GiB', '4') @{
     Exit = 0; StderrLines = @((& $growMsg $idW 100 104), 'Growing the filesystem online...'); Calls = $growCalls; SshCalls = 'any'

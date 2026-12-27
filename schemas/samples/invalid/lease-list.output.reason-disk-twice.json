@@ -20,11 +20,11 @@
       "reasons": [
         {
           "code": "unsupported_disk",
-          "message": "Disk 'agentspace-git-repo' cannot be served yet; this build of agentspace adds no disk to a lease. Leave --disk out."
+          "message": "Disk 'agentspace-git-repo' cannot be added: a host can have four disks, and the project's host already has build-cache, disk-images, model-files and test-runs. Ask for one of those by its name."
         },
         {
           "code": "unsupported_disk",
-          "message": "Disk 'agentspace-git-repo' cannot be served yet; this build of agentspace adds no disk to a lease. Leave --disk out."
+          "message": "Disk 'agentspace-git-repo' cannot be added: a host can have four disks, and the project's host already has build-cache, disk-images, model-files and test-runs. Ask for one of those by its name."
         }
       ]
     }

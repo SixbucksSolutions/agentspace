@@ -17,6 +17,7 @@ use agentspace_operator_api::{
 use serde_json::{Value, json};
 
 use crate::Seams;
+use crate::lease_disks::tests::no_host_tools;
 
 /// `sync` of swimcoach's host over [`Seams`]: the home is given swimcoach's record first when it
 /// has no registry (D128).
@@ -63,6 +64,8 @@ pub(crate) const ID: &str = "i-1234567890abcdef0";
 /// The `InstanceType` parameter the fake stack reports, as `describe-stacks` reads it back.
 pub(crate) const STACK_TYPE: &str = "m9g.xlarge";
 const FP: &str = "SHA256:fakefingerprint";
+/// The filter that asks for a host's boot disk (D222 V3).
+const BOOT_DEVICE: &str = "Name=attachment.device,Values=/dev/sda1";
 
 /// A throwaway folder under the temp folder, removed when it drops.
 pub(crate) struct Scratch(PathBuf);
@@ -157,7 +160,7 @@ pub(crate) fn exit_stand_in(dir: &Path, name: &str, code: i32) -> PathBuf {
 
 /// Records every line, in order, as `progress: `, `warning: ` or `detail: `.
 #[derive(Default)]
-struct FakeSay(RefCell<Vec<String>>);
+pub(crate) struct FakeSay(RefCell<Vec<String>>);
 
 impl Say for FakeSay {
     fn mode(&self) -> Mode {
@@ -175,7 +178,7 @@ impl Say for FakeSay {
 }
 
 impl FakeSay {
-    fn lines(&self) -> Vec<String> {
+    pub(crate) fn lines(&self) -> Vec<String> {
         self.0.borrow().clone()
     }
 }
@@ -183,7 +186,7 @@ impl FakeSay {
 /// Answers the calls of `sync` and `deploy`: a box `running` since long ago, a stack that exists,
 /// `UPDATE_COMPLETE`, with an `InstanceId` output, and a patch wait whose host is `Online` and answers `patched`. Records each
 /// call as one line.
-struct FakeAws {
+pub(crate) struct FakeAws {
     calls: RefCell<Vec<String>>,
     deploy: RefCell<Result<Value, AwsError>>,
     stack: RefCell<Value>,
@@ -200,6 +203,18 @@ struct FakeAws {
     events: RefCell<Result<Value, AwsError>>,
     /// `ec2 create-tags`' answer, which names a host (D210).
     tags: RefCell<Result<Value, AwsError>>,
+    /// `ec2 describe-volumes`' answer for the host's boot disk (D222 V3). The host has no other.
+    boot_disk: RefCell<Result<Value, AwsError>>,
+    /// `ec2 modify-volume`'s answer, for a boot disk that is slower than it should be.
+    modify: RefCell<Result<Value, AwsError>>,
+}
+
+/// A host's boot disk of 20 GiB at `iops` and `mbps`, as `ec2 describe-volumes` gives it. Its ID is made up.
+fn boot_disk(iops: i64, mbps: i64) -> Value {
+    json!({"Volumes": [{
+        "VolumeId": "vol-0a40b1c2d3e4f5a6b", "VolumeType": "gp3", "Size": 20, "Iops": iops,
+        "Throughput": mbps
+    }]})
 }
 
 impl Default for FakeAws {
@@ -228,6 +243,8 @@ impl Default for FakeAws {
             start: RefCell::new(Err(AwsError::Failed("unexpected call".into()))),
             events: RefCell::new(Err(AwsError::Failed("unexpected call".into()))),
             tags: RefCell::new(Ok(Value::Null)),
+            boot_disk: RefCell::new(Ok(boot_disk(10_000, 1_000))),
+            modify: RefCell::new(Ok(Value::Null)),
         }
     }
 }
@@ -258,6 +275,12 @@ impl Aws for FakeAws {
             ("ec2", "start-instances") => self.start.borrow().clone(),
             ("cloudformation", "describe-stack-events") => self.events.borrow().clone(),
             ("ec2", "create-tags") => self.tags.borrow().clone(),
+            ("ec2", "describe-volumes") if call.args.contains(&BOOT_DEVICE) => {
+                self.boot_disk.borrow().clone()
+            }
+            ("ec2", "describe-volumes") => Ok(json!({"Volumes": []})),
+            ("ec2", "describe-volumes-modifications") => Ok(json!({"VolumesModifications": []})),
+            ("ec2", "modify-volume") => self.modify.borrow().clone(),
             ("ssm", "get-command-invocation") => Ok(json!({
                 "Status": "Success",
                 "StandardOutputContent": format!("{}\n", self.answer.borrow())
@@ -359,9 +382,9 @@ impl Clock for FakeClock {
 
 /// One run's world: a throwaway home, a localswim checkout, a `go` stand-in, and what the CA
 /// check and the push did.
-struct World {
+pub(crate) struct World {
     dir: Scratch,
-    ctx: Context,
+    pub(crate) ctx: Context,
     go: Option<PathBuf>,
     checkout: PathBuf,
     ca: Result<String, Failure>,
@@ -390,7 +413,7 @@ const OPERATOR_HASH: &str = "abababababababababababababababababababababababababa
 const GOOD_CA: &str = "SHA256:abcdefghijklmnopqrstuvwxyzABCDEFGHIJ+/01234";
 
 impl World {
-    fn new(name: &str) -> World {
+    pub(crate) fn new(name: &str) -> World {
         let dir = Scratch::new(name);
         let mut ctx = ctx_in(dir.path());
         std::fs::create_dir_all(&ctx.home).unwrap();
@@ -472,7 +495,7 @@ impl World {
         self
     }
 
-    fn run<T>(&self, f: impl FnOnce(&Seams) -> T) -> T {
+    pub(crate) fn run<T>(&self, f: impl FnOnce(&Seams) -> T) -> T {
         let ca_check = |_: &Context, _: &CaEnv| {
             self.ca_checked.set(true);
             self.ca.clone()
@@ -5734,6 +5757,8 @@ mod host_deploy_and_provision {
                     .any(|c| c.starts_with("ec2 describe-instances")),
                 "{calls:?}"
             );
+            // Nor is anything asked of the boot disk, or of any other.
+            assert!(calls.iter().all(|c| !c.contains("volume")), "{calls:?}");
             assert!(remote.lines().is_empty(), "{:?}", remote.lines());
             assert!(w.pushed.borrow().is_empty());
             assert!(
@@ -5754,6 +5779,152 @@ mod host_deploy_and_provision {
                 agentspace_state::parse_time(r.last_success_at.as_deref().unwrap()).unwrap();
             assert!(success >= attempt && attempt > agentspace_state::now() - 600);
             assert_ne!(r.last_success_at, r.full_run_at);
+        }
+
+        /// D222 V3: a full run gives a slow boot disk its speed right after its start and before its
+        /// `sync`, and a refusal or a read that fails is one line
+        /// and one warning, and changes nothing else of the run. A quick start asks nothing of it.
+        #[test]
+        fn a_full_run_gives_the_boot_disk_its_speed_after_its_start_and_no_failure_of_it_is_the_runs()
+         {
+            let full = |set: &dyn Fn(&FakeAws)| {
+                let w = World::new("boot-disk").with_deploy_files().printable();
+                seed(&w, HostState::Ready, |r| {
+                    r.fingerprint.as_mut().unwrap().system = "f".repeat(64)
+                });
+                let aws = ScriptedAws::new(vec![status("UPDATE_COMPLETE"), outputs()]);
+                set(&aws.inner);
+                let say = FakeSay::default();
+                // **It MUST end at the install**: on Windows the bootstrap would start the real `ssh`, which
+                // no stand-in here takes the place of.
+                let ended = run(&w, &aws, &say, &FakeRemote::failing(4, 1));
+                // This world's folder is in a message off Windows, where no key can be made.
+                let world = w.dir.path().display().to_string();
+                let same = |text: &String| text.replace(&world, "<world>");
+                let ended = ended.map_err(|f| same(&f.message));
+                let lines: Vec<String> = log_lines(&w).iter().map(same).collect();
+                let calls: Vec<String> = aws
+                    .calls()
+                    .into_iter()
+                    .filter(|c| c.contains("volume"))
+                    .collect();
+                let warned = say
+                    .lines()
+                    .iter()
+                    .filter(|l| l.contains("boot disk"))
+                    .count();
+                (ended, lines, calls, warned)
+            };
+            let (as_before, right, calls, warned) = full(&|_| {});
+            assert_eq!((calls.len(), warned), (1, 0));
+            let at = right.iter().position(|l| l == "start done").unwrap();
+            assert!(right[at + 1].starts_with("sync "), "{right:?}");
+            let slow = |aws: &FakeAws| *aws.boot_disk.borrow_mut() = Ok(boot_disk(3_000, 125));
+            let refusal = "An error occurred (UnauthorizedOperation)";
+            type Set<'a> = &'a dyn Fn(&FakeAws);
+            let cases: [(Set<'_>, String, usize, usize); 3] = [
+                (
+                    &slow,
+                    "boot-disk raised iops=10000 mbps=1000".to_string(),
+                    3,
+                    0,
+                ),
+                (
+                    &|aws| {
+                        slow(aws);
+                        *aws.modify.borrow_mut() = Err(AwsError::Failed(refusal.to_string()));
+                    },
+                    format!("boot-disk failed reason={refusal}"),
+                    3,
+                    1,
+                ),
+                (
+                    &|aws| *aws.boot_disk.borrow_mut() = Err(AwsError::Failed(refusal.to_string())),
+                    format!("boot-disk failed reason={refusal}"),
+                    1,
+                    1,
+                ),
+            ];
+            for (set, line, made, warnings) in cases {
+                let (ended, lines, calls, warned) = full(set);
+                assert_eq!(ended, as_before, "{line}");
+                assert_eq!((calls.len(), warned), (made, warnings), "{line}: {calls:?}");
+                assert_eq!(lines[at + 1], line);
+                // Every other line is what it was.
+                let mut rest = lines;
+                rest.remove(at + 1);
+                assert_eq!(rest, right);
+            }
+        }
+
+        /// A whole run gives a lease's disks the access `sync` prepares (D217 K3): the CA is checked and the
+        /// host's key made before the first ssh, which off Windows cannot be done. The disk fails there, or
+        /// on Windows at the call that would make it, and the run still ends well.
+        #[test]
+        fn a_run_prepares_the_hosts_access_for_a_leases_disks() {
+            let w = World::new("quick-disk").printable();
+            seed(&w, HostState::Ready, |r| {
+                r.instance_type = Some("c9g.xlarge".to_string())
+            });
+            let mut lease = super::setup_note::pending("m");
+            lease.disks = vec![agentspace_state::Disk {
+                name: "git-repo".to_string(),
+                gib: 100,
+                iops: None,
+                mbps: None,
+            }];
+            let id = lease.id.clone();
+            let bytes = agentspace_state::serialize(&agentspace_state::StateFile {
+                leases: vec![lease],
+            })
+            .unwrap();
+            std::fs::write(home(&w).join(".agentspace").join("leases.json"), bytes).unwrap();
+            let (aws, remote) = (ScriptedAws::new(vec![]), FakeRemote::default());
+            *aws.inner.describe.borrow_mut() = Ok(json!({"Reservations": [{"Instances": [{
+                "State": {"Name": "running"}, "LaunchTime": "2020-01-01T00:00:00+00:00",
+                "Placement": {"AvailabilityZone": "us-east-2b"},
+                "BlockDeviceMappings": [{"DeviceName": "/dev/sda1"}]
+            }]}]}));
+            run(&w, &aws, &FakeSay::default(), &remote).unwrap();
+            let lines = log_lines(&w);
+            let why = if cfg!(windows) {
+                "unexpected call"
+            } else {
+                "Could not make the operator's key "
+            };
+            let at = lines
+                .iter()
+                .position(|l| l == "place done placed=0")
+                .unwrap();
+            assert_eq!(lines[at + 1], "disk begun disk=git-repo", "{lines:?}");
+            assert!(
+                lines[at + 2].starts_with(&format!("disk failed disk=git-repo reason={why}")),
+                "{lines:?}"
+            );
+            assert_eq!(
+                lines[at + 3..],
+                [
+                    "place done placed=0".to_string(),
+                    format!(
+                        "place failed lease={id} reason=Its disk git-repo is not ready on the host."
+                    ),
+                    "run done".to_string(),
+                ]
+            );
+            // The host's own question, and nothing else, reached the host.
+            assert_eq!(remote.lines().len(), usize::from(cfg!(windows)));
+            let note = agentspace_hosts::read_run_note(
+                &home(&w),
+                &agentspace_hosts::HostKey::linux_arm64(PROJECT),
+            );
+            assert!(matches!(
+                note.unwrap().cause,
+                agentspace_hosts::SetupCause::Disks(_)
+            ));
+            // The full run before it stands, so the next try is a quick start too.
+            let r = record(&w, PROJECT);
+            assert!(r.full_run_at.is_some() && r.fingerprint.is_some());
+            assert_eq!(r.last_success_at, None);
         }
 
         #[test]
@@ -6891,7 +7062,8 @@ mod host_deploy_and_provision {
 
         fn step(w: &World, key: &HostKey, aws: &dyn Aws) -> Result<(), Failure> {
             w.run(|seams| {
-                crate::provision::set_gpu_up_of(&w.ctx, key, ID, &FakeSay::default(), aws, seams)
+                let (say, disks) = (FakeSay::default(), no_host_tools(&key.platform));
+                crate::provision::set_gpu_up_of(&w.ctx, key, ID, &say, aws, seams, &disks)
             })
         }
 
@@ -6904,6 +7076,8 @@ mod host_deploy_and_provision {
                     &FakeSay::default(),
                     aws,
                     seams,
+                    &no_host_tools(&key.platform),
+                    &|_| None,
                 )
             })
             .unwrap()
@@ -7159,7 +7333,10 @@ mod host_deploy_and_provision {
                 limits: crate::tailscale::LIMITS,
             };
             let ended = w.run(|seams| {
-                crate::provision::set_tailscale_up_of(&w.ctx, key, ID, &say, aws, seams, &tools)
+                let disks = no_host_tools(&key.platform);
+                crate::provision::set_tailscale_up_of(
+                    &w.ctx, key, ID, &say, aws, seams, &disks, &tools,
+                )
             });
             let looked = [looked[0].get(), looked[1].get()];
             (ended.map_err(|f| f.message), say.lines(), looked)
@@ -7410,7 +7587,7 @@ mod host_deploy_and_provision {
         }
 
         /// A `pending` lease of `PROJECT` at `size`, as the EC2 driver places one.
-        fn pending(size: &str) -> agentspace_state::Record {
+        pub(super) fn pending(size: &str) -> agentspace_state::Record {
             agentspace_state::Record {
                 sized_for: None,
                 plan: None,
@@ -10298,7 +10475,12 @@ mod ready_instance {
         );
         assert!(before.iter().all(|e| e.ends_with(" none")), "{before:?}");
         assert!(before.ends_with(&WAIT.map(str::to_string)), "{before:?}");
-        assert_eq!(events[waited + 1], "ca first", "{events:?}");
+        // The boot disk's read, the first call after the wait (D222 V3), then `sync`.
+        assert_eq!(
+            events[waited + 1..=waited + 2],
+            ["aws describe-volumes first", "ca first"],
+            "{events:?}"
+        );
     }
 
     /// A full run whose step 5 fails leaves nothing noted.

@@ -1,7 +1,8 @@
 diff --git a/crates/agentspace-driver-ec2/src/reasons.rs b/crates/agentspace-driver-ec2/src/reasons.rs
+index 9403d5a5..baa6687f 100644
 --- a/crates/agentspace-driver-ec2/src/reasons.rs
 +++ b/crates/agentspace-driver-ec2/src/reasons.rs
-@@ -102,15 +102,6 @@
+@@ -101,15 +101,6 @@ fn gpu_takes(gpu: &str, size: &str) -> bool {
  /// unsupported. `no_capacity` is decided by the host, never here.
  pub fn reasons_of(req: &PlaceRequest<'_>) -> Vec<Reason> {
      let mut out = reasons(req.platform, req.profile, req.size, req.gpu, req.class);
@@ -14,6 +15,6 @@ diff --git a/crates/agentspace-driver-ec2/src/reasons.rs b/crates/agentspace-dri
 -            message,
 -        });
 -    }
-     if !req.disks.is_empty() {
-         out.push(Reason {
-             code: "unsupported_disk",
+     out
+ }
+ 

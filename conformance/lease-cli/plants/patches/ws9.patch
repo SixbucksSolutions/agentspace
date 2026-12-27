@@ -1,8 +1,8 @@
 diff --git a/crates/agentspace-driver-ec2/src/host.rs b/crates/agentspace-driver-ec2/src/host.rs
-index eff27b0..25c3659 100644
+index d480782..c25131c 100644
 --- a/crates/agentspace-driver-ec2/src/host.rs
 +++ b/crates/agentspace-driver-ec2/src/host.rs
-@@ -254,7 +254,7 @@ fn on_ready(
+@@ -282,7 +282,7 @@ fn on_ready(
      }
      // Row 2: no type, or one the map does not hold on the platform, whatever other leases hold the
      // host.
@@ -10,4 +10,4 @@ index eff27b0..25c3659 100644
 +    let Some(have) = instance_type else {
          return OnReady::Pending;
      };
-     let held = holds_host(leases, key, now);
+     // Row 7, from v1.15: a GPU lease that rows 3 and 4 would place on a held host, while no full run

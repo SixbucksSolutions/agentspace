@@ -11,12 +11,15 @@
 //!   the clock MUST be read after each sleep to keep it (D156 T6).
 //! - **`--wait` ends before its bound in two cases alone** (D195 R4, D197 W3; #0532): at once when the
 //!   driver says that the last try at setting up the lease's host ended because a command, or from v1.16
-//!   the host's stack (D215 R2), was refused (driver.md, check_setup), and when two polls in a row find the same one of a project that is not
+//!   the host's stack (D215 R2) or a change of a disk the lease asked for (D217 K6), was refused
+//!   (driver.md, check_setup), and when two polls in a row find the same one of a project that is not
 //!   listed, a project that is not approved for the platform, and records that cannot be read
 //!   (driver.md, check_pending). It then prints the lease as it stands, `pending`, exit 0.
 //! - **A `get`, and a `create` with `--wait`, whose lease is still `pending` as the command ends MUST
 //!   write one warning line at most, for how things stand then** ([`Heard`]). A lease printed in any
 //!   other state gets none, and a command that fails writes its error document alone.
+//! - **A lease MUST be told of the disks it asked for alone** ([`of_its_disks`]; D217 K6): a disk that
+//!   failed for another lease is no failure of its host's setup for it.
 //! - **`--wait` MUST check the sign-in before its first read, and again as `sign_in.rs` says**
 //!   (lease-api.md, The sign-in check; #0502).
 
@@ -24,8 +27,8 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::Path;
 use std::time::Duration;
 
-use agentspace_driver_api::{LeaseRef, PendingCheck, SetupCause, SetupCheck};
-use agentspace_state::{OutputKind, Record, lease_document, list_document, read};
+use agentspace_driver_api::{DiskFault, DiskWhy, LeaseRef, PendingCheck, SetupCause, SetupCheck};
+use agentspace_state::{OutputKind, Record, lease_document, list_document, parse_time, read};
 use serde_json::Value;
 
 use super::sign_in;
@@ -181,7 +184,8 @@ impl Default for Heard {
 
 impl Heard {
     /// Takes one read's answers, and says whether they end a `--wait` before its bound (D195 R4, D197
-    /// W3). **Two cases alone do:** the last try, or its stack (D215 R2), was refused; and this read and
+    /// W3). **Two cases alone do:** the last try, its stack (D215 R2) or a change of the lease's own disk
+    /// that AWS will not make yet ([`awaits_aws`]), was refused; and this read and
     /// the one before it found the same one of the three things only a person can put right
     /// ([`only_a_person_cures`]). One such read alone MUST NOT end a wait, and any other answer between
     /// two starts the count again. **A note that names one of the three MUST NOT end one either.**
@@ -202,6 +206,7 @@ impl Heard {
         let twice = only_a_person_cures(pending) && pending == self.pending;
         self.pending = pending;
         twice
+            || awaits_aws(&setup).is_some()
             || matches!(
                 setup,
                 SetupCheck::Failed(SetupCause::Refused | SetupCause::StackRefused)
@@ -214,6 +219,7 @@ impl Heard {
     /// failed, and what the last failed try says.
     fn line(&self, sub: Sub) -> Option<String> {
         const AGAIN: &str = "The lease stays pending; ask again once that is put right.";
+        const ASK_LATER: &str = "so it does not have what the lease asks yet. The lease stays pending: ask again later with agentspace lease get <id> --wait.";
         const LATER: &str = "agentspace's keeper can say why. The lease stays pending, and a later try can still place it.";
         let found = match self.pending {
             PendingCheck::NotListed => Some("its project is not on agentspace's project list"),
@@ -233,6 +239,16 @@ impl Heard {
             format!(
                 "AWS refused its stack, or the role agentspace makes stacks with could not be taken. agentspace's keeper can put that right: agentspace-operator aws-roles -Check first, then aws login --remote. {AGAIN}"
             )
+        } else if let Some((name, why)) = self.note.as_ref().and_then(awaits_aws) {
+            if why == DiskWhy::NoMoreChanges {
+                format!(
+                    "AWS allows four changes of a disk in 24 hours, and disk '{name}' has had them, {ASK_LATER}"
+                )
+            } else {
+                format!(
+                    "AWS is still making its last change of disk '{name}', which can take hours, {ASK_LATER}"
+                )
+            }
         } else if let Some(found) = found {
             format!("{found}. agentspace's keeper can put that right. {AGAIN}")
         } else if self.not_started {
@@ -252,6 +268,10 @@ impl Heard {
                 ),
                 SetupCheck::Retrying(SetupCause::Refused) => "AWS refused a command in an earlier try at setting it up, and a new try has begun since. The lease stays pending.".to_owned(),
                 SetupCheck::Retrying(SetupCause::StackRefused) => "AWS refused its stack in an earlier try at setting it up, or the role agentspace makes stacks with could not be taken, and a new try has begun since. The lease stays pending.".to_owned(),
+                SetupCheck::Retrying(SetupCause::Disks(faults)) => format!(
+                    "an earlier try at setting it up could not give it disk '{}', and a new try has begun since. The lease stays pending.",
+                    first_disk(faults)
+                ),
                 SetupCheck::Retrying(cause) => format!(
                     "an earlier try at setting it up {}, and a new try has begun since. The lease stays pending.",
                     how(cause)
@@ -291,7 +311,53 @@ fn is_step(cause: &SetupCause) -> bool {
         | SetupCause::Sync
         | SetupCause::Bootstrap
         | SetupCause::Gpu
-        | SetupCause::Place => true,
+        | SetupCause::Place
+        | SetupCause::Disks(_) => true,
+    }
+}
+
+/// The disk that AWS will not change yet, and which of its two refusals it is, when that is what the last try
+/// failed for ([`of_its_disks`]). An earlier try's is none, since a later one can have cured it.
+fn awaits_aws(setup: &SetupCheck) -> Option<(&str, DiskWhy)> {
+    match setup {
+        SetupCheck::Failed(SetupCause::Disks(faults)) => faults
+            .first()
+            .filter(|fault| fault.why != DiskWhy::Failed)
+            .map(|fault| (fault.name.as_str(), fault.why)),
+        _ => None,
+    }
+}
+
+/// The name of the one disk a lease is told of ([`of_its_disks`]).
+fn first_disk(faults: &[DiskFault]) -> &str {
+    faults.first().map_or("", |fault| fault.name.as_str())
+}
+
+/// What the last failed try says to the lease `record` (D217 K6): of a try that failed for disks alone, the
+/// one of its own that says the most, which is one AWS will not change again today, then one it is still
+/// changing, then any other. **When it asked for none of them, or was made after the try said so, the try
+/// has not failed for it**: a lease made later can ask for less, and its own try is still to come.
+fn of_its_disks(setup: SetupCheck, record: &Record) -> SetupCheck {
+    let told = |faults: Vec<DiskFault>| {
+        let made = parse_time(&record.created_at);
+        let its = |fault: &&DiskFault| {
+            record.disks.iter().any(|d| d.name == fault.name)
+                && made.is_none_or(|made| made <= fault.at)
+        };
+        let of = |why| faults.iter().filter(its).find(|fault| fault.why == why);
+        of(DiskWhy::NoMoreChanges)
+            .or_else(|| of(DiskWhy::Changing))
+            .or_else(|| of(DiskWhy::Failed))
+            .map(|fault| SetupCause::Disks(vec![fault.clone()]))
+    };
+    match setup {
+        SetupCheck::Failed(SetupCause::Disks(faults)) => {
+            told(faults).map_or(SetupCheck::NotFailed, SetupCheck::Failed)
+        }
+        SetupCheck::Retrying(SetupCause::Disks(faults)) => {
+            told(faults).map_or(SetupCheck::NotFailed, SetupCheck::Retrying)
+        }
+        other => other,
     }
 }
 
@@ -307,6 +373,9 @@ fn how(cause: &SetupCause) -> String {
                 "found that AWS has no {instance_type} host free in {}",
                 in_zones(zones)
             );
+        }
+        SetupCause::Disks(faults) => {
+            return format!("could not make or mount disk '{}'", first_disk(faults));
         }
         SetupCause::Refused | SetupCause::StackRefused => "was refused by AWS",
         SetupCause::NotListed => "found that its project is not on agentspace's project list",
@@ -382,7 +451,8 @@ fn read_once(
 
 /// What the stored driver says of the last failed try at setting up a pending lease's host (driver.md,
 /// check_setup). As for [`check_pending`], a record with no driver, or with one this program does not
-/// have, and a panic in the driver, are an answer that is not sure.
+/// have, and a panic in the driver, are an answer that is not sure. Its answer is for the host, and this one
+/// for the lease ([`of_its_disks`]).
 fn check_setup(world: &World<'_>, paths: &Paths, record: &Record) -> SetupCheck {
     if record.driver.is_none() {
         return SetupCheck::Unsure;
@@ -390,10 +460,11 @@ fn check_setup(world: &World<'_>, paths: &Paths, record: &Record) -> SetupCheck 
     let Ok(driver) = stored_driver(world, record, Sub::Get) else {
         return SetupCheck::Unsure;
     };
-    catch_unwind(AssertUnwindSafe(|| {
+    let setup = catch_unwind(AssertUnwindSafe(|| {
         driver.check_setup(paths.home(), &record.project, &record.platform)
     }))
-    .unwrap_or(SetupCheck::Unsure)
+    .unwrap_or(SetupCheck::Unsure);
+    of_its_disks(setup, record)
 }
 
 /// Asks the stored driver to check a pending lease (driver.md, check_pending). The check changes

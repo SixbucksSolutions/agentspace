@@ -1,9 +1,9 @@
 diff --git a/crates/agentspace-hosts/src/runrefused.rs b/crates/agentspace-hosts/src/runrefused.rs
-index c52bd73..3af6089 100644
+index 24655d8..e6e281c 100644
 --- a/crates/agentspace-hosts/src/runrefused.rs
 +++ b/crates/agentspace-hosts/src/runrefused.rs
-@@ -183,7 +183,7 @@ pub fn remove_run_note(home: &Path, key: &HostKey) -> io::Result<()> {
- /// zone that is not of its form, or a time that is none.
+@@ -267,7 +267,7 @@ pub fn remove_run_note(home: &Path, key: &HostKey) -> io::Result<()> {
+ /// zone or a disk that is not of its form, or a time that is none.
  pub fn read_run_note(home: &Path, key: &HostKey) -> Option<RunNote> {
      let text = std::fs::read_to_string(host_run_refused_path_keyed(home, key)).ok()?;
 -    let (time, sentence) = text.strip_suffix('\n')?.split_once(' ')?;

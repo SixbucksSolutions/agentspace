@@ -92,8 +92,9 @@ Options:
                         Windows it is a letter, D to G, as in D:128. From 32 to 512 GiB,
                         or to 16384 on Windows. iops is 3000 to 80000, 16000 by default,
                         and at most 500 for each GiB. mbps is 125 to 2000, 1000 by
-                        default, and at most a quarter of iops. This build does not serve
-                        a disk yet, so the lease is unsatisfiable.
+                        default, and at most a quarter of iops. The lease is ready only
+                        once each disk is on its host, at /data/<name> on Linux. A disk
+                        stays when the lease ends, for the next one that names it.
   --plan <file>         Size the lease for a plan: a JSON file of turns, stories and
                         subagents. Picks the smallest size that holds its busiest turn,
                         and at least m from 3 agents, or xl on windows/amd64. Not with
@@ -126,7 +127,6 @@ xl, 2xl and 4xl, since every Windows host has at least 64 GiB of memory.
 A GPU, l4 or l40s, is met on windows/amd64 alone, at xl, 2xl and 4xl.
 A class, c, m or r, is met on windows/amd64 alone: c at 2xl and 4xl, and m and
 r at xl, 2xl and 4xl.
-No lease that asks for a disk can be met by this build yet.
 Any other well-formed value gives an unsatisfiable lease, never a substitute.
 So does a plan whose busiest turn, or the turn --turn names, no size holds.
 "##;

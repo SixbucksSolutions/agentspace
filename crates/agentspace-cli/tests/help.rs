@@ -371,7 +371,7 @@ const CREATE_HELP_PARTS: [&[&str]; 7] = [
         "                        16 GiB at xs and s, then 32, 64, 128, 256 and 512, or half of",
         "                        it with an l4. A plan asks for its own, and the larger counts.",
         "                        Not with --class.",
-        // What this build does not serve yet, which the row says (D218 G9).
+        // When the lease is ready, and that a disk outlives it (D217 K3, K4).
         "  --disk <name>:<GiB>[,iops=<n>][,mbps=<n>]",
         "                        A disk for the lease, as in agentspace-git-repo:128,iops=16000.",
         "                        Repeat it for up to 4 disks. The name is two words or more, with",
@@ -379,8 +379,9 @@ const CREATE_HELP_PARTS: [&[&str]; 7] = [
         "                        Windows it is a letter, D to G, as in D:128. From 32 to 512 GiB,",
         "                        or to 16384 on Windows. iops is 3000 to 80000, 16000 by default,",
         "                        and at most 500 for each GiB. mbps is 125 to 2000, 1000 by",
-        "                        default, and at most a quarter of iops. This build does not serve",
-        "                        a disk yet, so the lease is unsatisfiable.",
+        "                        default, and at most a quarter of iops. The lease is ready only",
+        "                        once each disk is on its host, at /data/<name> on Linux. A disk",
+        "                        stays when the lease ends, for the next one that names it.",
         // The `--plan` row of the architect's ruling R7 (D131's floor of `m` for 3 or more agents).
         "  --plan <file>         Size the lease for a plan: a JSON file of turns, stories and",
         "                        subagents. Picks the smallest size that holds its busiest turn,",
@@ -407,7 +408,6 @@ const CREATE_HELP_PARTS: [&[&str]; 7] = [
         "A GPU, l4 or l40s, is met on windows/amd64 alone, at xl, 2xl and 4xl.",
         "A class, c, m or r, is met on windows/amd64 alone: c at 2xl and 4xl, and m and",
         "r at xl, 2xl and 4xl.",
-        "No lease that asks for a disk can be met by this build yet.",
         "Any other well-formed value gives an unsatisfiable lease, never a substitute.",
         "So does a plan whose busiest turn, or the turn --turn names, no size holds.",
     ],

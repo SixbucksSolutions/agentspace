@@ -53,6 +53,10 @@
 //!   holds no `full_run_at`** (D206 N3): it is `pending`, with a run when one is due, since only a
 //!   full run that succeeded shows that the host's GPU works. A plain lease's answer MUST NOT depend
 //!   on that member.
+//! - **From v1.16, a lease that asks for a disk MUST NOT be placed at once** (D217 K3): where the table
+//!   would place it, it is `pending`, with a run when one is due, since only a run that saw each disk's
+//!   step on the host end well knows that they are there. **While it waits on a host that a live `ready`
+//!   lease holds and that it is met by, it MUST NOT keep another lease from being placed.**
 //! - **Place MUST decide from `agentspace_hosts::read` under `hosts.lock`, and MUST start every
 //!   write of `hosts.json` from what that read gave, under the same hold** (pins P31 and P38). A
 //!   missing file reads as no records (D128): a lease on a platform the project list approves for
@@ -70,8 +74,8 @@ use std::time::{Duration, Instant};
 use agentspace_credential::{ca_failure_message, check_ca};
 use agentspace_detach::Detach;
 use agentspace_driver_api::{
-    Context, Failure, LeaseRef, PendingCheck, PlaceRequest, Placed, ProjectCheck, Reason,
-    SetupCause as Cause, SetupCheck,
+    Context, DiskFault, DiskWhy, Failure, LeaseRef, PendingCheck, PlaceRequest, Placed,
+    ProjectCheck, Reason, SetupCause as Cause, SetupCheck,
 };
 use agentspace_hosts::{
     self as hosts, Host, HostKey, HostState, Hosts, HostsError, HostsLock, RunNote, SetupCause,
@@ -194,9 +198,10 @@ enum OnReady {
     /// Row 3 while another live `ready` lease holds the host, and row 4: placed on the host at once,
     /// unless row 7 applies.
     Ready,
-    /// Rows 1, 2 and 6, from v1.05 row 3 while nothing holds the host (D153 F1, D156 T4), and from
+    /// Rows 1, 2 and 6, from v1.05 row 3 while nothing holds the host (D153 F1, D156 T4), from
     /// v1.15 row 7, a GPU lease that rows 3 and 4 would place on a host with no `full_run_at` (D206
-    /// N3): `pending`, and a run started when one is due.
+    /// N3), and from v1.16 a lease with a disk that any row would place ([`decide_on_ready`]):
+    /// `pending`, and a run started when one is due.
     Pending,
     /// Row 5: `unsatisfiable`, with [`no_capacity_held`]'s message.
     Refused,
@@ -245,6 +250,10 @@ pub(crate) fn holds_host(leases: &[Lease], key: &HostKey, now: i64) -> bool {
 /// full run that began, or a person's `deploy`, removes it. So the run that follows is a full
 /// one, which checks the host's GPU before the lease is met. No other answer reads `full_run`: a GPU
 /// lease the held host does not meet is refused all the same, and a plain lease is placed as before.
+///
+/// **From v1.16, row 1 passes over a `pending` lease that asks for a disk while a live `ready` lease holds
+/// the host and the host meets it already** (D217 K3, K6): it can wait hours for AWS to change its disk,
+/// and needs nothing else of the host. With nothing holding the host it counts as before.
 fn on_ready(
     asks: Asks<'_>,
     instance_type: Option<&str>,
@@ -254,10 +263,20 @@ fn on_ready(
     now: i64,
 ) -> OnReady {
     let platform = key.platform.as_str();
+    let held = holds_host(leases, key, now);
+    let waits_for_its_disk = |l: &Lease| {
+        let met = |have| meets_lease_on(platform, have, l.into());
+        held && l.state == "pending" && !l.disks.is_empty() && instance_type.is_some_and(met)
+    };
     // Row 1: a `pending` lease a run would place is `resize_target_keyed`'s selection (pins P2,
     // P18 and P20; D91), so the project's every new lease on the platform is `pending` while one
     // exists.
-    if resize_target_keyed(leases, key).is_some() {
+    let counted: Vec<Lease> = leases
+        .iter()
+        .filter(|l| !waits_for_its_disk(l))
+        .cloned()
+        .collect();
+    if resize_target_keyed(&counted, key).is_some() {
         return OnReady::Pending;
     }
     // Row 2: no type, or one the map does not hold on the platform, whatever other leases hold the
@@ -265,7 +284,6 @@ fn on_ready(
     let Some(have) = instance_type.filter(|t| is_mapped_on(platform, t)) else {
         return OnReady::Pending;
     };
-    let held = holds_host(leases, key, now);
     // Row 7, from v1.15: a GPU lease that rows 3 and 4 would place on a held host, while no full run
     // of it is recorded (D206 N3).
     let meets = meets_lease_on(platform, have, asks);
@@ -298,6 +316,9 @@ fn on_ready(
 /// state lock (driver.md, "On a `ready` host", the last bullet; Lock order). A missing file is no
 /// leases; one that cannot be read or does not validate fails the place with `internal`, before
 /// anything is written or started.
+///
+/// **A lease that asks for a disk is never [`OnReady::Ready`]** (D217 K3): it is `pending` where the table
+/// would place it, and a run makes its disks and places it.
 fn decide_on_ready(
     ctx: &Context,
     req: &PlaceRequest,
@@ -305,14 +326,18 @@ fn decide_on_ready(
     key: &HostKey,
 ) -> Result<OnReady, Failure> {
     let file = agentspace_state::read(&ctx.state_dir).map_err(|_| lookup(LEASES_WHY))?;
-    Ok(on_ready(
+    let answer = on_ready(
         req.into(),
         host.instance_type.as_deref(),
         host.full_run_at.is_some(),
         &file.leases,
         key,
         now(),
-    ))
+    );
+    Ok(match answer {
+        OnReady::Ready if !req.disks.is_empty() => OnReady::Pending,
+        answer => answer,
+    })
 }
 
 /// The `no_capacity` message for a lease that a host of `instance_type` on `platform` does not meet
@@ -436,7 +461,7 @@ fn setup_note(home: &Path, key: &HostKey) -> SetupNote {
 
 /// The boundary's cause for a note's. **The match MUST NOT hold a wildcard**, so that a cause added to
 /// agentspace-hosts' list does not build until it has one here.
-fn boundary_cause(cause: SetupCause) -> Cause {
+fn boundary_cause(cause: SetupCause, at: i64) -> Cause {
     match cause {
         SetupCause::Refused => Cause::Refused,
         SetupCause::NotListed => Cause::NotListed,
@@ -458,6 +483,23 @@ fn boundary_cause(cause: SetupCause) -> Cause {
             instance_type,
             zones,
         },
+        SetupCause::Disks(faults) => {
+            let fault = |fault| boundary_fault(fault, at);
+            Cause::Disks(faults.into_iter().map(fault).collect())
+        }
+    }
+}
+
+/// The boundary's fault of a disk for a note's of the time `at`, under [`boundary_cause`]'s rule.
+fn boundary_fault(fault: hosts::DiskFault, at: i64) -> DiskFault {
+    DiskFault {
+        name: fault.name,
+        why: match fault.why {
+            hosts::DiskWhy::Failed => DiskWhy::Failed,
+            hosts::DiskWhy::Changing => DiskWhy::Changing,
+            hosts::DiskWhy::NoMoreChanges => DiskWhy::NoMoreChanges,
+        },
+        at,
     }
 }
 
@@ -475,8 +517,8 @@ pub fn check_setup(home: Option<&Path>, project: &str, platform: &str) -> SetupC
         return SetupCheck::Unsure;
     }
     match setup_note(home, &HostKey::new(project, platform)) {
-        SetupNote::Counts(note) => SetupCheck::Failed(boundary_cause(note.cause)),
-        SetupNote::Older(note) => SetupCheck::Retrying(boundary_cause(note.cause)),
+        SetupNote::Counts(note) => SetupCheck::Failed(boundary_cause(note.cause, note.at)),
+        SetupNote::Older(note) => SetupCheck::Retrying(boundary_cause(note.cause, note.at)),
         SetupNote::None => SetupCheck::NotFailed,
         SetupNote::Unsure => SetupCheck::Unsure,
     }
@@ -1091,8 +1133,7 @@ mod tests {
                 }]
             }
         );
-        // And so are more memory than the size can have (D217 M3), and a disk, which no lease of this build
-        // is served (D218 G2).
+        // And so are more memory than the size can have (D217 M3). A disk is no reason.
         let asks = [agentspace_driver_api::DiskAsked {
             name: "git-repo",
             gib: 64,
@@ -1101,12 +1142,7 @@ mod tests {
         }];
         for (memory_gib, disks, want) in [
             (Some(64), &[][..], &["unsupported_memory"][..]),
-            (None, &asks[..], &["unsupported_disk"][..]),
-            (
-                Some(64),
-                &asks[..],
-                &["unsupported_memory", "unsupported_disk"][..],
-            ),
+            (Some(64), &asks[..], &["unsupported_memory"][..]),
         ] {
             let mut r = request("other");
             r.memory_gib = memory_gib;
@@ -1937,6 +1973,164 @@ mod tests {
             lease("pending", "q", Some("ec2"), "l"),
         ];
         assert_eq!(decide("m", Some("m9g.xlarge"), &not_a_runs), OnReady::Ready);
+    }
+
+    /// `lease`, with a disk asked.
+    fn with_a_disk(mut lease: Lease) -> Lease {
+        lease.disks = vec![agentspace_state::Disk {
+            name: "git-repo".to_string(),
+            gib: 100,
+            iops: None,
+            mbps: None,
+        }];
+        lease
+    }
+
+    /// D217 K3 and K6: a lease that waits for a disk on a host it is met by, which a live `ready` lease
+    /// holds, keeps no other lease waiting. It counts for row 1 as before when nothing holds the host, and
+    /// when the host does not meet it; and a lease with no disk beside it counts all the same.
+    #[test]
+    fn row_1_passes_over_a_lease_that_only_waits_for_its_disk() {
+        let has = Some("m9g.xlarge");
+        for size in ["s", "m"] {
+            let waits = with_a_disk(waiting("p", size));
+            let held = [holding("p"), waits.clone()];
+            assert_eq!(decide("m", has, &held), OnReady::Ready, "{size}");
+            assert_eq!(decide("s", has, &held), OnReady::Ready, "{size}");
+            assert_eq!(decide("l", has, &held), OnReady::Refused, "{size}");
+            // Row 2 is as it was.
+            assert_eq!(decide("m", None, &held), OnReady::Pending, "{size}");
+            assert_eq!(
+                decide("m", has, std::slice::from_ref(&waits)),
+                OnReady::Pending
+            );
+            let expired = Lease {
+                expires_at: Some(format_time(NOW - 1)),
+                ..holding("p")
+            };
+            assert_eq!(
+                decide("m", has, &[expired, waits.clone()]),
+                OnReady::Pending
+            );
+            let and_plain = [holding("p"), waits, waiting("p", "s")];
+            assert_eq!(decide("m", has, &and_plain), OnReady::Pending);
+        }
+        // The host does not meet it, so a run would resize the host for it.
+        let larger = [holding("p"), with_a_disk(waiting("p", "l"))];
+        assert_eq!(decide("m", has, &larger), OnReady::Pending);
+        // Another project's holder holds nothing here.
+        let other = [holding("q"), with_a_disk(waiting("p", "m"))];
+        assert_eq!(decide("m", has, &other), OnReady::Pending);
+    }
+
+    /// D217 K3: a lease that asks for a disk is never placed at once, and is otherwise answered as one that
+    /// asks for none.
+    #[test]
+    fn a_lease_that_asks_for_a_disk_is_never_placed_at_once() {
+        let asks = [agentspace_driver_api::DiskAsked {
+            name: "git-repo",
+            gib: 64,
+            iops: None,
+            mbps: None,
+        }];
+        let f = fx();
+        let mut host = Host::new(&HostKey::linux_arm64("other"), HostState::Ready);
+        host.instance_type = Some("m9g.xlarge".to_string());
+        let key = host.key();
+        let live = |mut lease: Lease| {
+            lease.expires_at = Some(ago(-600));
+            lease
+        };
+        for (leases, size, plain, with_disk) in [
+            (
+                vec![live(holding("other"))],
+                "m",
+                OnReady::Ready,
+                OnReady::Pending,
+            ),
+            (
+                vec![live(holding("other"))],
+                "s",
+                OnReady::Ready,
+                OnReady::Pending,
+            ),
+            (
+                vec![live(holding("other"))],
+                "l",
+                OnReady::Refused,
+                OnReady::Refused,
+            ),
+            (vec![], "m", OnReady::Pending, OnReady::Pending),
+        ] {
+            let file = agentspace_state::StateFile { leases };
+            let text = agentspace_state::serialize(&file).unwrap();
+            f.write("leases.json", std::str::from_utf8(&text).unwrap());
+            for (disks, want) in [(&[][..], plain), (&asks[..], with_disk)] {
+                let mut req = request("other");
+                req.size = size;
+                req.disks = disks;
+                let got = decide_on_ready(&f.ctx, &req, &host, &key).unwrap();
+                assert_eq!(got, want, "{size}, {} disks", disks.len());
+            }
+        }
+    }
+
+    /// D217 M2 and K3 together: a lease that asks for memory and a disk is refused for the memory on a held
+    /// host without it, before any disk is thought of, and is `pending` for its disk on one that has it. One
+    /// that waits on a held host keeps a new lease `pending` only when the host has not its memory.
+    #[test]
+    fn a_lease_with_memory_and_a_disk_is_judged_by_its_memory_first() {
+        let asks = [agentspace_driver_api::DiskAsked {
+            name: "git-repo",
+            gib: 64,
+            iops: None,
+            mbps: None,
+        }];
+        let f = fx();
+        let key = HostKey::linux_arm64("other");
+        let live = |mut lease: Lease| {
+            lease.expires_at = Some(ago(-600));
+            lease
+        };
+        let decide = |has: &str, leases: &[Lease], memory: Option<u32>, disks| {
+            let mut host = Host::new(&key, HostState::Ready);
+            host.instance_type = Some(has.to_string());
+            let file = agentspace_state::StateFile {
+                leases: leases.to_vec(),
+            };
+            let text = agentspace_state::serialize(&file).unwrap();
+            f.write("leases.json", std::str::from_utf8(&text).unwrap());
+            let mut req = request("other");
+            (req.size, req.memory_gib, req.disks) = ("m", memory, disks);
+            decide_on_ready(&f.ctx, &req, &host, &key).unwrap()
+        };
+        let held = [live(holding("other"))];
+        // 8 GiB, 16 and 32, each with the size's 4 vCPUs.
+        for (has, held_answer) in [
+            ("c9g.xlarge", OnReady::Refused),
+            ("m9g.xlarge", OnReady::Pending),
+            ("r9g.xlarge", OnReady::Pending),
+        ] {
+            assert_eq!(
+                decide(has, &held, Some(16), &asks[..]),
+                held_answer,
+                "{has}"
+            );
+            assert_eq!(
+                decide(has, &[], Some(16), &asks[..]),
+                OnReady::Pending,
+                "{has}"
+            );
+            let mut waits = with_a_disk(waiting("other", "m"));
+            waits.memory_gib = Some(16);
+            waits.id = "9f2a9c1e-5b7d-4a60-8c11-0d2e4f6a8b90".to_string();
+            let and_it = [held[0].clone(), waits];
+            let plain = match held_answer {
+                OnReady::Refused => OnReady::Pending,
+                _ => OnReady::Ready,
+            };
+            assert_eq!(decide(has, &and_it, None, &[][..]), plain, "{has}");
+        }
     }
 
     #[test]
@@ -4180,6 +4374,41 @@ mod tests {
             let f = tried_for(WIN, ATTEMPT, "2026-12-24T08:59:59Z", noted);
             assert_eq!(setup(&f, WIN), SetupCheck::Retrying(want));
         }
+    }
+
+    /// D217 K6: a disks note's names and words reach the boundary as they are, in their order.
+    #[test]
+    fn a_disks_note_carries_each_disk_and_its_why_to_the_boundary() {
+        const ATTEMPT: &str = "2026-12-24T09:00:00Z";
+        let whys = [
+            ("git-repo", hosts::DiskWhy::Changing, DiskWhy::Changing),
+            ("9876-scratch", hosts::DiskWhy::Failed, DiskWhy::Failed),
+            ("D", hosts::DiskWhy::NoMoreChanges, DiskWhy::NoMoreChanges),
+        ];
+        let noted = SetupCause::Disks(
+            whys.map(|(name, why, _)| hosts::DiskFault {
+                name: name.to_string(),
+                why,
+            })
+            .to_vec(),
+        );
+        let want = |at: &str| {
+            let at = parse_time(at).unwrap();
+            Cause::Disks(
+                whys.map(|(name, _, why)| DiskFault {
+                    name: name.to_string(),
+                    why,
+                    at,
+                })
+                .to_vec(),
+            )
+        };
+        const NOTED: &str = "2026-12-24T09:12:00Z";
+        let f = tried_for(ARM, ATTEMPT, NOTED, noted.clone());
+        assert_eq!(setup(&f, ARM), SetupCheck::Failed(want(NOTED)));
+        const EARLIER: &str = "2026-12-24T08:59:59Z";
+        let f = tried_for(ARM, ATTEMPT, EARLIER, noted);
+        assert_eq!(setup(&f, ARM), SetupCheck::Retrying(want(EARLIER)));
     }
 
     /// The note's cause and time are what [`setup_note`] gives of one that counts.

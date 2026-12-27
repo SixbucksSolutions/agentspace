@@ -1,9 +1,10 @@
 diff --git a/crates/agentspace-sync/src/provision.rs b/crates/agentspace-sync/src/provision.rs
+index f332b85..c1222cc 100644
 --- a/crates/agentspace-sync/src/provision.rs
 +++ b/crates/agentspace-sync/src/provision.rs
-@@ -1146,8 +1146,7 @@
-         seams,
+@@ -1560,8 +1560,7 @@ pub(crate) fn run_keyed(
          platform,
+         disks: &tools,
      };
 -    set_gpu_up(ctx, env, &home, key, &instance_id, &reach, &log)
 -        .map_err(|f| fail(SetupCause::Gpu, f))?;
