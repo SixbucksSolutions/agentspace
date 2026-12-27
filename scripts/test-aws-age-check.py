@@ -1701,7 +1701,10 @@ def living(folder):
     path = Path(folder) / ("living-" + secrets.token_hex(8))
     with open(path, "ab+") as file:
         # A test that looks holds the lock for a moment.
+        end = time.monotonic() + 10
         while not takes(file):
+            if time.monotonic() > end:
+                raise RuntimeError("No lock could be taken in the folder for temporary files")
             time.sleep(0.01)
         try:
             yield
@@ -1712,7 +1715,8 @@ def living(folder):
 
 
 def running(folder):
-    """How many processes hold a lock in `folder`. The file of one that has ended is taken away."""
+    """How many processes hold a lock in `folder`. No file is taken away here: a process can have made it and
+    not hold it yet, and would then live unseen."""
     count = 0
     for path in Path(folder).glob("living-*"):
         try:
@@ -1720,8 +1724,6 @@ def running(folder):
                 held = not takes(file)
                 if not held:
                     lets_go(file)
-            if not held:
-                path.unlink()
         except FileNotFoundError:
             continue
         except OSError:
@@ -2133,11 +2135,11 @@ def leaks(result):
     return found
 
 
-def load_check():
+def load_check(path=CHECK):
     """The check as a module, for what is asked of it without a run. Importing it does nothing."""
     import importlib.util
 
-    spec = importlib.util.spec_from_file_location("aws_age_check", CHECK)
+    spec = importlib.util.spec_from_file_location("aws_age_check", path)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
@@ -3809,6 +3811,17 @@ class SignalTests(Base):
             self.assertNotEqual(groups[0], process.pid, "A child has a process group of its own")
         self.interrupted(result)
 
+    def test_in_a_session(self):
+        bench = Bench(self, faults=[{"kind": "ssm start-session", "do": "hang"}])
+        process = bench.start()
+        bench.mark("hang", process)
+        began = time.monotonic()
+        self.send(process, self.signals()[0])
+        result = bench.finish(process)
+        self.assertLess(time.monotonic() - began, 45, "The session was ended, not waited for")
+        self.assertEqual(result.verdict("ssm start-session"), ["Not made"], result.brief())
+        self.interrupted(result)
+
     def test_while_a_policy_is_attached(self):
         bench = Bench(self, faults=[{
             "kind": "iam list-attached-role-policies", "do": "slow", "seconds": 2}])
@@ -4046,7 +4059,8 @@ class MaskTests(Base):
 
     def test_control_characters_and_the_cut(self):
         run_of_text = "Zq9Xw8Vu7Ts6Rr5Qp4On3Ml2Kj1Hg0Fe9Dc8Ba7"
-        bench = Bench(self, faults=[
+        # By processes, since what one writes is bytes that need not be text.
+        bench = Bench(self, processes=True, faults=[
             {"kind": "sts get-caller-identity", "do": "error", "code": "AccessDenied",
              "message": "a\x1b[31mred\x07bell\r\nnext\ttab caf\u00e9 for (signed-in) end"},
             {"kind": "ec2 create-tags", "do": "error", "code": "AccessDenied",
@@ -4143,7 +4157,8 @@ class EndingTests(Base):
 
     CODE = ("import subprocess, sys; sys.path.insert(0, sys.argv[1]); import stand_in\n"
             "context = stand_in.living(sys.argv[2]); context.__enter__()\n"
-            "if len(sys.argv) > 3: subprocess.Popen([sys.executable, '-c', sys.argv[3]] + sys.argv[1:3])\n"
+            "if len(sys.argv) > 3:\n"
+            "    subprocess.Popen([sys.executable, '-c', sys.argv[3]] + sys.argv[1:3], stdout=-3, stderr=-3)\n"
             "print(1, flush=True)\n"
             "stand_in.stay(sys.argv[2], 60)\n")
 
@@ -4170,8 +4185,50 @@ class EndingTests(Base):
         self.assertEqual(gone(ours), 0, "The call and the process it started have ended")
         self.assertEqual(running(others), 1, "A process that is not the call's goes on")
 
+    def test_a_call_that_ends_one_process_alone_fails_that(self):
+        folder = self.folder()
+        old, new = ("            job.end()\n", "            pass\n") if WINDOWS else (
+            "os.killpg(child.pid, number)", "child.send_signal(number)")
+        text = CHECK.read_text(encoding="utf-8")
+        self.assertEqual(text.count(old), 2 if WINDOWS else 1)
+        copy = Path(folder) / "loosened.py"
+        copy.write_text(text.replace(old, new), encoding="utf-8")
+        module = load_check(copy)
+        with self.assertRaises(module.Cut):
+            module.run_process(self.command(folder, self.CODE), dict(os.environ), 60, None,
+                               lambda: running(folder) == 2)
+        self.assertEqual(gone(folder, 1), 1, "The process that the call started goes on")
+        self.assertEqual(end_all(folder), 0)
+
+    @unittest.skipIf(WINDOWS, "Windows ends a job at once, with nothing that a process can pass over")
+    def test_a_call_that_passes_over_the_first_signal_is_ended(self):
+        module, folder = load_check(), self.folder()
+        code = "import signal; signal.signal(signal.SIGTERM, signal.SIG_IGN)\n" + self.CODE
+        with self.assertRaises(module.Cut):
+            module.run_process([sys.executable, "-c", code, compiled().name, folder], dict(os.environ), 60, None,
+                               lambda: running(folder) == 1)
+        self.assertEqual(gone(folder), 0)
+
+    def session(self, code):
+        module = load_check()
+        return module.run_process([sys.executable, "-c", code], dict(os.environ), 60, b"SSH-2.0-", lambda: False)
+
+    def test_a_session_has_an_open_stdin_and_is_ended_at_its_greeting(self):
+        began = time.monotonic()
+        answer = self.session(
+            "import sys, threading, time\nreader = threading.Thread(target=sys.stdin.read, daemon=True)\n"
+            "reader.start(); reader.join(0.5)\n"
+            "print('SSH-2.0-x' if reader.is_alive() else 'closed', flush=True); time.sleep(60)")
+        self.assertTrue(answer.ok)
+        self.assertLess(time.monotonic() - began, 40)
+
+    def test_a_session_with_no_greeting_fails_whatever_its_exit_code(self):
+        answer = self.session("print('something else')")
+        self.assertFalse(answer.ok)
+        self.assertEqual(answer.reason, "The session ended with no answer from sshd")
+
     def test_neither_file_ends_a_process_by_a_number_that_can_be_anothers(self):
-        """Of what the code says, its comments and docstrings aside. The one plant is written as text."""
+        """Of what the code says, its plants included, its comments and docstrings aside."""
         for path in (CHECK, Path(__file__)):
             tree = ast.parse(path.read_text(encoding="utf-8"))
             names = [node.attr for node in ast.walk(tree) if isinstance(node, ast.Attribute)]
@@ -4183,7 +4240,7 @@ class EndingTests(Base):
                     if isinstance(node, ast.Expr) and isinstance(node.value, ast.Constant)}
             words = [node.value for node in ast.walk(tree)
                      if isinstance(node, ast.Constant) and isinstance(node.value, str) and node.value not in said]
-            for word in ("task" + "kill", "Terminate" + "Process", "Open" + "Process"):
+            for word in ("task" + "kill", "Terminate" + "Process", "Open" + "Process", "os." + "kill("):
                 self.assertNotIn(word, names, path.name)
                 self.assertEqual([w[:80] for w in words if word in w], [], path.name)
 
@@ -4403,17 +4460,20 @@ if __name__ == "__main__":
              "        runner.FOLDERS.append(folder)\n" + STAYS)
     # A process that is no stand-in, whose number the log of a run holds: what a number given out again is.
     NOT_OURS = ("    def test_not_ours(self):\n        folder = tempfile.mkdtemp()\n" + STAYS +
+                "        self.addCleanup(child.wait)\n        self.addCleanup(runner.end_all, folder)\n"
                 "        bench = runner.Bench(self)\n"
                 "        with open(bench.aws / 'log.jsonl', 'a') as log:\n"
                 "            print(runner.json.dumps({'phase': 'start', 'pid': child.pid}), file=log)\n"
                 "        bench.close()\n"
-                "        self.assertEqual(runner.gone(folder, 1), 1, 'A process that is not ours was ended')\n"
-                "        self.assertEqual(runner.end_all(folder), 0)\n        child.wait()\n")
-    # The fault of 2026-12-27, put back. The one process it can reach is the test's own, not waited for yet,
-    # so its number cannot be anybody else's.
+                "        would = os.path.exists(os.path.join(tempfile.gettempdir(), 'would-end'))\n"
+                "        self.assertFalse(would, 'A process that is not ours was ended')\n"
+                "        self.assertEqual(runner.gone(folder, 1), 1, 'A process that is not ours was ended')\n")
+    # The fault of 2026-12-27, put back but for the kill itself, which MUST NOT stand here even as a plant: it
+    # writes down which numbers it would have ended.
     BY_NUMBER = ("        left = gone(self.aws)\n        if left:\n",
                  "        left = gone(self.aws)\n        for entry in self.log():\n"
-                 "            os.kill(entry['pid'], signal.SIGTERM)\n        if left:\n")
+                 "            with open(Path(tempfile.gettempdir()) / 'would-end', 'a') as out:\n"
+                 "                print(entry['pid'], file=out)\n        if left:\n")
 
     def small(self, more="", loosened=None, args=("--jobs", "2")):
         folder = Path(tempfile.mkdtemp(prefix="age-runner-"))
@@ -4485,6 +4545,19 @@ if __name__ == "__main__":
     def test_a_loosened_runner_fails_these(self):
         self.assertFalse(self.dies(('"bad": [[name, words] for name in unit]', '"bad": []')))
         self.assertFalse(self.missing(("in sorted(asked - ended - named)]", "in ()]")))
+
+    def test_beside_others(self):
+        code, out = self.small(args=("--jobs", "2", "--beside-others"))
+        self.assertEqual(code, 0, out)
+        count, harmed = re.search(r"\nOthers: (\d+) processes ran beside the test, (\d+) harmed\s*$", out).groups()
+        self.assertGreater(int(count), 8, out)
+        self.assertEqual(harmed, "0", out)
+
+    def test_others_that_are_ended_are_seen(self):
+        others = Others()
+        others.staying[0].kill()
+        others.staying[0].wait()
+        self.assertEqual(len(others.end()), 2, "It had ended, and not as it should")
 
     def test_a_name_runs_that_test_alone(self):
         code, out = self.small(self.DIES, args=("SmallTests.test_other",))
@@ -4586,6 +4659,9 @@ def side_by_side(module, jobs, verbose):
     def ask(process, unit):
         """Whether the worker answered. One that did not has failed what it was asked."""
         since = time.monotonic()
+        # No test takes near this long. The worker goes by its handle, and then fails what it was asked.
+        limit = threading.Timer(900, process.kill)
+        limit.start()
         try:
             process.stdin.write(json.dumps(unit) + "\n")
             process.stdin.flush()
@@ -4594,6 +4670,8 @@ def side_by_side(module, jobs, verbose):
             process.kill()
             words = "The worker ended with exit code {} and no result".format(process.wait())
             answer = {"ended": [], "bad": [[name, words] for name in unit], "said": ""}
+        finally:
+            limit.cancel()
         with lock:
             ended.update(answer["ended"])
             bad.extend(answer["bad"])
@@ -4646,18 +4724,71 @@ def side_by_side(module, jobs, verbose):
     return 1 if bad else 0
 
 
+class Others:
+    """Processes that are not the test's, for `--beside-others`: some that live all along, and many that start and
+    end all the time, so that the system gives the numbers of the test's own out again and again. Each MUST end by
+    itself, with its own exit code. On 2026-12-27 the test ended such ones on a laptop, and nothing in it looked."""
+
+    CODE = "import sys, time; sys.stdin.read() if sys.argv[1] == 'stays' else time.sleep(float(sys.argv[1])); sys.exit(7)"
+
+    def __init__(self):
+        self.over, self.count, self.harmed, self.lock = threading.Event(), 0, [], threading.Lock()
+        self.staying = [self.start("stays", stdin=subprocess.PIPE) for _ in range(8)]
+        self.threads = [threading.Thread(target=self.churn, args=(n,), daemon=True) for n in range(4)]
+        for thread in self.threads:
+            thread.start()
+
+    def start(self, how, stdin=subprocess.DEVNULL):
+        return subprocess.Popen([sys.executable, "-I", "-S", "-c", self.CODE, how], stdin=stdin, **OWN_CONSOLE)
+
+    def ended(self, what, process):
+        code = process.wait()
+        with self.lock:
+            self.count += 1
+            if code != 7:
+                self.harmed.append("{} ended with exit code {}".format(what, code))
+
+    def churn(self, number):
+        while not self.over.is_set():
+            batch = [self.start(str(0.05 * (n + number % 4))) for n in range(4)]
+            for process in batch:
+                self.ended("One that comes and goes", process)
+
+    def end(self):
+        """What was harmed, one line each."""
+        self.over.set()
+        for thread in self.threads:
+            thread.join()
+        for process in self.staying:
+            if process.poll() is not None:
+                self.harmed.append("One that stays had ended before the test did")
+            process.stdin.close()
+            self.ended("One that stays", process)
+        return self.harmed
+
+
 def main(argv, module):
     parser = argparse.ArgumentParser(allow_abbrev=False)
     parser.add_argument("--jobs", type=int, default=min(8, max(1, (os.cpu_count() or 2) // 2)))
     parser.add_argument("-v", "--verbose", action="store_true")
     parser.add_argument("--worker", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--alone", action="store_true", help=argparse.SUPPRESS)
+    parser.add_argument("--beside-others", action="store_true", help="Run beside processes that are not the test's, "
+                        "and fail when one of them is ended")
     parser.add_argument("names", nargs="*", help="Run these tests alone, one after another")
     given = parser.parse_args(argv)
     if given.jobs < 1:
         parser.error("--jobs MUST be 1 or more")
     if given.worker:
         return worker(module)
+    if given.beside_others:
+        others = Others()
+        code = main([word for word in argv if word != "--beside-others"], module)
+        harmed = others.end()
+        print("Others: {} processes ran beside the test, {} harmed".format(others.count, len(harmed)))
+        for line in harmed[:20]:
+            print(line)
+        return 1 if harmed else code
     if given.names and WINDOWS and not given.alone:
         done = subprocess.run(
             [sys.executable, "-I", "-B", str(Path(module.__file__).resolve()), "--alone"] + argv,

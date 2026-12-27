@@ -335,6 +335,8 @@ class Job:
     """On Windows, the process of one call and all that it starts, as the system itself keeps them together. The
     Session Manager plugin is started by the AWS CLI, and MUST end with it."""
 
+    refused = False     # Of the class: whether Windows ever put a call in no job, which is said.
+
     def __init__(self, child):
         import ctypes
         from ctypes import wintypes
@@ -349,8 +351,9 @@ class Job:
         self.kernel = kernel
         self.handle = kernel.CreateJobObjectW(None, None)
         # By the handle that Popen holds, never by the process's number. One that has ended already is not taken.
-        if self.handle:
-            kernel.AssignProcessToJobObject(self.handle, int(child._handle))
+        if not (self.handle and kernel.AssignProcessToJobObject(self.handle, int(child._handle))) \
+                and child.poll() is None:
+            Job.refused = True
 
     def end(self):
         if self.handle:
@@ -374,8 +377,11 @@ def end_child(child, job):
     if WINDOWS:
         if job:
             job.end()
-        # By Popen's own handle, for a child that no job took.
-        child.kill()
+        # By Popen's own handle, for a child that no job took. One that is just ending can refuse it.
+        try:
+            child.kill()
+        except OSError:
+            pass
     else:
         for number, seconds in ((signal.SIGTERM, 5), (signal.SIGKILL, 0)):
             try:
@@ -449,6 +455,8 @@ def run_process(command, env, bound, until, watch):
         if child.poll() is None:
             end_child(child, job)
         if job:
+            # What a call started MUST NOT outlive it, also when the call ended first.
+            job.end()
             job.close()
         for reader in readers:
             if reader.ident is not None:
@@ -1773,6 +1781,9 @@ class Check:
         return 0 if good else 1
 
     def say_left(self, left):
+        if Job.refused:
+            self.say("Windows would not hold a call and what it started together, so a program that a call started, "
+                     "such as session-manager-plugin.exe, can still run on this machine")
         if left:
             network = f"{self.own}-network"
             # Its VPC carries the live network's tags, so a person could take the one for the other.
