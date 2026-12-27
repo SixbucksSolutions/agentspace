@@ -4,7 +4,8 @@
 RFC 2119 keywords; the capitals are load-bearing.
 
 Run with `python3 -I scripts/test-aws-age-check.py -v`, or `py -3 -I ...` on Windows. The standard
-library alone, Python 3.9 or later.
+library alone, Python 3.9 or later. The tests run side by side in `--jobs <n>` processes of this
+file, half the cores unless given; a test's name, such as `AgeTests.test_refused`, runs it alone.
 
 Three parts:
 - The source scanner: every kind of AWS call that the checkout's source makes MUST be on the list,
@@ -18,14 +19,21 @@ Three parts:
 No test prints an environment or a value from one.
 """
 
+import argparse
+import fnmatch
+import functools
+import io
 import json
 import os
+import py_compile
+import queue
 import re
 import shutil
 import signal
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import unittest
 from pathlib import Path
@@ -219,8 +227,8 @@ def rust_sources(root):
 
 
 def calls_of(code, bare, name):
-    """The arguments of each call `name(...)` that is not a method's and not the definition."""
-    for found in re.finditer(r"(?<![\w.])" + name + r"\s*\(", bare):
+    """The arguments of each call `name(...)` or `x.name(...)`, and not the definition's."""
+    for found in re.finditer(r"\b" + name + r"\s*\(", bare):
         if re.search(r"\bfn\s+$", bare[: found.start()]):
             continue
         open_at = found.end() - 1
@@ -249,17 +257,11 @@ def waiter_of(args_text, code, before):
     return None
 
 
-# The files whose Call takes its operation from elsewhere, and where to look. A new such file fails
-# the test until it is taught here.
-#   helper: every call of a function or closure holds the operation as the argument at this index.
-#   const:  the operation is a `const` above it.
-#   pairs:  every call of this function holds the service and the operation as literals.
-TAUGHT = {
-    "crates/agentspace-operator/src/disk.rs": ("helper", "change", 2),
-    "crates/agentspace-sync/src/capacity.rs": ("helper", "call", 0),
-    "crates/agentspace-sync/src/zone.rs": ("const",),
-    "crates/agentspace-box/src/region_read.rs": ("pairs", "ask", 2),
-}
+# The functions and closures whose Call takes its operation from their own caller, each with the
+# service it asks, or None where the caller gives that too and PAIR reads both. Each is looked for in
+# every file, since its calls can be in another one than its Call. A Call that this does not cover is
+# no failure: the net still reads its operation, by its word.
+TAUGHT = {"change": "ec2", "call": "cloudformation", "ask": None}
 
 SEPARATOR = (
     r"(?:\.(?:into|to_string|to_owned|as_ref)\(\))?"
@@ -275,7 +277,29 @@ def line_of(text, at):
     return text.count("\n", 0, at) + 1
 
 
-def scan_call_blocks(name, code, bare, add, problems):
+def is_operation(text):
+    return bool(re.fullmatch(r"[a-z]+(?:-[a-z0-9]+)*", text or "")) and text.split("-")[0] in AWS_VERBS
+
+
+def scan_taught_calls(name, code, bare, add, problems):
+    """Rule (c): the operation is the first literal that a call of a taught function gives."""
+    for helper, service in TAUGHT.items():
+        for at, args in calls_of(code, bare, helper) if service else ():
+            index = next((i for i, a in enumerate(args) if literal(a) is not None), None)
+            operation = literal(args[index]) if index is not None else None
+            if not is_operation(operation):
+                continue
+            if operation == "wait":
+                waiter = waiter_of(args[index + 1] if len(args) > index + 1 else None, code, at)
+                if not waiter:
+                    problems.append("{}:{}: A wait whose waiter cannot be read".format(
+                        name, line_of(code, at)))
+                    continue
+                operation = "wait " + waiter
+            add(service, operation, name)
+
+
+def scan_call_blocks(name, code, bare, add, problems, untaught):
     """Rules (a) and (c): every `Call { ... }` of one file."""
     for found in re.finditer(r"\bCall\s*\{", bare):
         head = bare[: found.start()]
@@ -302,64 +326,32 @@ def scan_call_blocks(name, code, bare, add, problems):
             else:
                 add(service, operation, name)
             continue
-        taught = TAUGHT.get(name)
-        if not taught:
-            problems.append(
-                "{}: A Call whose service or operation is not a literal; teach TAUGHT in "
-                "scripts/test-aws-age-check.py how to find them".format(where)
-            )
-        elif taught[0] == "const":
-            const = None
-            for const in re.finditer(
-                r"\bconst\s+" + re.escape(fields.get("operation", "")) + r'\s*:\s*&str\s*=\s*"([^"]+)"',
-                code[: found.start()],
-            ):
-                pass
-            if service and const:
-                add(service, const.group(1), name)
-            else:
-                problems.append("{}: A constant operation that cannot be read".format(where))
-        elif taught[0] == "helper":
-            _, helper, index = taught
-            sites = list(calls_of(code, bare, helper))
-            if not service or not sites:
-                problems.append("{}: No call of {}() was found".format(where, helper))
-            for at, args in sites:
-                value = literal(args[index]) if len(args) > index else None
-                if value == "wait":
-                    waiter = waiter_of(args[index + 1] if len(args) > index + 1 else None, code, at)
-                    value = "wait " + waiter if waiter else None
-                if value and service:
-                    add(service, value, name)
-                else:
-                    problems.append(
-                        "{}:{}: A {}() whose operation cannot be read".format(
-                            name, line_of(code, at), helper
-                        )
-                    )
-        else:
-            _, helper, index = taught
-            sites = list(calls_of(code, bare, helper))
-            if not sites:
-                problems.append("{}: No call of {}() was found".format(where, helper))
-            for at, args in sites:
-                pair = [literal(a) for a in args[index : index + 2]]
-                if len(pair) < 2 or not all(pair):
-                    problems.append(
-                        "{}:{}: A {}() without two literals".format(name, line_of(code, at), helper)
-                    )
+        const = None
+        for const in re.finditer(
+            r"\bconst\s+" + re.escape(fields.get("operation", "")) + r'\s*:\s*&str\s*=\s*"([^"]+)"',
+            code[: found.start()],
+        ):
+            pass
+        holder = None
+        for holder in re.finditer(r"\bfn\s+(\w+)|\blet\s+(\w+)\s*=\s*(?:move\s*)?\|", head):
+            pass
+        if service and const:
+            add(service, const.group(1), name)
+        elif not holder or (holder.group(1) or holder.group(2)) not in TAUGHT:
+            untaught.append(where)
 
 
 def scan_source(root):
-    """The kinds in the source under `root`, each with its files; what could not be read; and the
-    kebab words the net looks at, each with its files."""
-    kinds, problems, words = {}, [], {}
+    """The kinds in the source under `root`, each with its files; what could not be read; the kebab
+    words the net looks at, each with its files; and the Calls that the net alone reads."""
+    kinds, problems, words, untaught = {}, [], {}, []
 
     def add(service, operation, name):
         kinds.setdefault(service + " " + operation, set()).add(name)
 
     for name, code, bare in rust_sources(root):
-        scan_call_blocks(name, code, bare, add, problems)
+        scan_call_blocks(name, code, bare, add, problems, untaught)
+        scan_taught_calls(name, code, bare, add, problems)
         for found in PAIR.finditer(code):
             service, operation, third = found.groups()
             if operation.split("-")[0] not in AWS_VERBS:
@@ -408,12 +400,12 @@ def scan_source(root):
             problems.append("{}: Its SNS request was not found".format(asker))
     else:
         problems.append("{}: The file is not there".format(asker))
-    return kinds, problems, words
+    return kinds, problems, words, untaught
 
 
 def source_problems(root, listed):
     """Every reason the source under `root` and the list's `listed` kinds do not agree."""
-    kinds, problems, words = scan_source(root)
+    kinds, problems, words, _ = scan_source(root)
     for kind in sorted(set(kinds) - set(listed)):
         problems.append(
             "The kind '{}' is made by {} and is not on the list; add it to scripts/live/"
@@ -433,62 +425,18 @@ def source_problems(root, listed):
     return problems
 
 
-# What a reading by hand found in each file. A scanner that loses one of these reads as clean.
-BY_HAND = {
-    "crates/agentspace-box/src/cache.rs": ["cloudformation describe-stacks"],
-    "crates/agentspace-box/src/guard.rs": [
-        "ec2 describe-instances", "ec2 stop-instances", "ssm send-command",
-        "ssm get-command-invocation",
-    ],
-    "crates/agentspace-box/src/region_read.rs": [
-        "ec2 describe-instances", "ec2 describe-volumes", "ssm describe-instance-information",
-    ],
-    "crates/agentspace-box/src/wait.rs": [
-        "ec2 describe-instances", "ec2 wait instance-stopped", "ec2 start-instances",
-        "ssm describe-instance-information", "ssm send-command", "ssm get-command-invocation",
-    ],
-    "crates/agentspace-driver-ec2/src/console_name.rs": ["ec2 create-tags"],
-    "crates/agentspace-driver-ec2/src/sign_in.rs": ["sts get-caller-identity"],
-    "crates/agentspace-operator/src/commands.rs": [
-        "ec2 stop-instances", "ec2 describe-instances", "ec2 describe-volumes",
-        "ssm describe-instance-information", "ec2 modify-volume",
-    ],
-    "crates/agentspace-operator/src/desktop.rs": ["ec2 describe-instances"],
-    "crates/agentspace-operator/src/disk.rs": [
-        "ec2 describe-volumes", "ec2 describe-instances", "ec2 create-volume",
-        "ec2 attach-volume", "ec2 modify-volume", "ec2 detach-volume", "ec2 delete-volume",
-    ],
-    "crates/agentspace-operator/src/regions.rs": [
-        "ec2 describe-availability-zones", "cloudformation describe-stacks",
-        "cloudformation deploy",
-    ],
-    "crates/agentspace-operator/src/retire.rs": [
-        "cloudformation describe-stacks", "cloudformation delete-stack",
-    ],
-    "crates/agentspace-ssh-proxy/src/tunnel.rs": ["ssm start-session"],
-    "crates/agentspace-sync/src/capacity.rs": [
-        "cloudformation describe-stacks", "cloudformation delete-stack",
-        "cloudformation wait stack-delete-complete",
-    ],
-    "crates/agentspace-sync/src/console.rs": ["ec2 create-tags"],
-    "crates/agentspace-sync/src/deploy.rs": [
-        "ssm get-parameter", "cloudformation describe-stacks", "cloudformation deploy",
-    ],
-    "crates/agentspace-sync/src/deploy_events.rs": ["cloudformation describe-stack-events"],
-    "crates/agentspace-sync/src/gpu.rs": [
-        "ssm describe-instance-information", "ssm send-command", "ssm get-command-invocation",
-    ],
-    "crates/agentspace-sync/src/patch_wait.rs": [
-        "ssm describe-instance-information", "ssm send-command", "ssm get-command-invocation",
-    ],
-    "crates/agentspace-sync/src/zone.rs": [
-        "ec2 describe-instance-type-offerings", "ec2 describe-instances",
-    ],
-    "scripts/watch-requests.ps1": [
-        "sqs get-queue-url", "sqs receive-message", "sqs delete-message",
-    ],
-    "box/system/agentspace-ask": ["sns publish"],
-}
+# What a reading by hand found in the whole source. A scanner that loses one of these reads as clean.
+# They are held against all the files together, since a call MAY move to another file.
+BY_HAND = """
+    cloudformation delete-stack, cloudformation deploy, cloudformation describe-stack-events,
+    cloudformation describe-stacks, cloudformation wait stack-delete-complete, ec2 attach-volume,
+    ec2 create-tags, ec2 create-volume, ec2 delete-volume, ec2 describe-availability-zones,
+    ec2 describe-instance-type-offerings, ec2 describe-instances, ec2 describe-volumes,
+    ec2 detach-volume, ec2 modify-volume, ec2 start-instances, ec2 stop-instances,
+    ec2 wait instance-stopped, sns publish, sqs delete-message, sqs get-queue-url,
+    sqs receive-message, ssm describe-instance-information, ssm get-command-invocation,
+    ssm get-parameter, ssm send-command, ssm start-session, sts get-caller-identity
+""".replace("\n    ", " ").strip().split(", ")
 
 # ---------------------------------------------------------------------------------------------
 # The list, as the pins give it
@@ -517,13 +465,14 @@ PINNED = {
 for _op in (
     "attach-volume create-tags create-volume delete-volume describe-availability-zones "
     "describe-instance-type-offerings describe-instances describe-volumes detach-volume "
-    "modify-volume start-instances stop-instances"
+    "describe-volumes-modifications modify-volume start-instances stop-instances"
 ).split():
     PINNED["ec2 " + _op] = (SIGN_IN, 1)
 PINNED["ec2 wait instance-stopped"] = (SIGN_IN, 1)
 for _op in (
-    "create-role delete-role delete-role-policy get-role get-role-policy list-role-policies "
-    "put-role-policy update-assume-role-policy"
+    "create-role delete-role delete-role-policy detach-role-policy get-role get-role-policy "
+    "list-attached-role-policies list-role-policies put-role-policy update-assume-role-policy "
+    "update-role"
 ).split():
     PINNED["iam " + _op] = (SIGN_IN, 1)
 for _op in "delete-message get-queue-url receive-message".split():
@@ -575,6 +524,40 @@ def resource_id(prefix, number):
     return prefix + "-0" + "%016x" % (0xABCDEF000000 + number)
 
 
+# What the account holds of others. The stand-in refuses each call that names one of these, and no
+# output MAY.
+LIVE_NETWORK = "agentspace-network"
+SOMEBODYS = "somebodys-payroll"
+LIVE = (LIVE_NETWORK, SOMEBODYS, resource_id("vpc", 9001), resource_id("subnet", 9002),
+        resource_id("vol", 9003))
+
+
+def live_things():
+    def stack(name, outputs):
+        return {
+            "id": "arn:" + "aws:cloudformation:us-east-1:" + ACCOUNT + ":stack/" + name + "/9",
+            "status": "CREATE_COMPLETE", "next": [], "events": [], "outputs": outputs,
+            "parameters": {}, "types": [], "text": "",
+        }
+
+    return {
+        "stacks": {
+            LIVE_NETWORK: stack(LIVE_NETWORK, {"VpcId": LIVE[2], "Subnet1": LIVE[3]}),
+            SOMEBODYS: stack(SOMEBODYS, {}),
+        },
+        "roles": {SOMEBODYS: {"trust": {}, "policies": {}, "attached": []}},
+        "volumes": {LIVE[4]: a_volume(SOMEBODYS + "-disk", SOMEBODYS)},
+    }
+
+
+def a_volume(name, project, **more):
+    return dict({
+        "size": 8, "iops": 3000, "throughput": 125, "type": "gp3", "zone": "us-east-1b",
+        "tags": {"Name": name, "agentspace-project": project},
+        "attachment": None, "state": "available", "next": [],
+    }, **more)
+
+
 def iso(seconds):
     return time.strftime("%Y-%m-%dT%H:%M:%S+00:00", time.gmtime(seconds))
 
@@ -601,11 +584,10 @@ def write_json(path, value):
 
 
 def new_state():
-    return {
-        "serial": 0, "sessions": 0, "stacks": {}, "instances": {}, "volumes": {}, "roles": {},
-        "queues": {}, "topics": [], "commands": {}, "matched": {}, "sign_ins": None,
-        "foreign_policy": False,
-    }
+    return dict({
+        "serial": 0, "sessions": 0, "instances": {}, "queues": {}, "topics": [], "commands": {},
+        "matched": {}, "sign_ins": None, "foreign_policy": False,
+    }, **live_things())
 
 
 class Refusal(Exception):
@@ -660,7 +642,7 @@ SPECS = {
         "capabilities:+ no-fail-on-empty-changeset:0 tags:+ parameter-overrides:+",
         output=False,
     ),
-    "cloudformation describe-stacks": spec("stack-name:1"),
+    "cloudformation describe-stacks": spec("", "stack-name:1"),
     "cloudformation describe-stack-events": spec(
         "stack-name:1", "max-items:1 cli-connect-timeout:1 cli-read-timeout:1"
     ),
@@ -670,6 +652,7 @@ SPECS = {
     "ec2 describe-instance-type-offerings": spec("location-type:1 filters:+"),
     "ec2 describe-instances": spec("", "instance-ids:+ filters:+"),
     "ec2 describe-volumes": spec("", "volume-ids:+ filters:+"),
+    "ec2 describe-volumes-modifications": spec("volume-ids:+"),
     "ec2 create-tags": spec("resources:+ tags:+"),
     "ec2 create-volume": spec(
         "availability-zone:1 volume-type:1 size:1 iops:1 throughput:1 encrypted:0 "
@@ -699,6 +682,11 @@ SPECS = {
     "iam delete-role-policy": spec("role-name:1 policy-name:1"),
     "iam update-assume-role-policy": spec("role-name:1 policy-document:1"),
     "iam delete-role": spec("role-name:1"),
+    "iam list-roles": spec(),
+    "iam update-role": spec("role-name:1 description:1"),
+    "iam attach-role-policy": spec("role-name:1 policy-arn:1"),
+    "iam list-attached-role-policies": spec("role-name:1"),
+    "iam detach-role-policy": spec("role-name:1 policy-arn:1"),
 }
 
 
@@ -776,9 +764,9 @@ def parse_call(argv):
 
 
 def settings_values(profile):
-    """The settings file's values of one profile, as `aws configure get` reads them."""
+    """The settings file's values of one profile, as `aws configure get` reads them, or None."""
     path = os.environ.get("AWS_CONFIG_FILE")
-    values, current = {}, None
+    values, current, there = {}, None, False
     try:
         lines = Path(path).read_text(encoding="utf-8").splitlines()
     except (OSError, TypeError):
@@ -788,10 +776,11 @@ def settings_values(profile):
         header = re.match(r"^\[(.*)\]", line)
         if header:
             current = header.group(1).strip()
+            there = there or current == wanted
         elif current == wanted and "=" in line:
             key, _, value = line.partition("=")
             values[key.strip()] = value.strip()
-    return values
+    return values if there else None
 
 
 def template_shape(path):
@@ -872,6 +861,8 @@ class StandIn:
         self.log(entry)
         status = 0
         try:
+            if any(name in argument for argument in self.argv for name in LIVE):
+                raise aws_error("LiveThing", "call", "That is not the check's.")
             if session == "unknown" or (names and len(names) != 3):
                 raise aws_error("InvalidClientTokenId", "call", "The token is invalid.")
             fault = self.fault(kind, stack, session)
@@ -944,7 +935,10 @@ class StandIn:
 
     # Settings, sts and signin.
     def do_configure_get(self, region, one, options, profile):
-        value = settings_values(profile or os.environ.get("AWS_PROFILE")).get(one["name"])
+        values = settings_values(profile or os.environ.get("AWS_PROFILE"))
+        if values is None:
+            raise Refusal("The config profile ({}) could not be found".format(profile), 255)
+        value = values.get(one["name"])
         if value is None:
             raise Refusal("", 1)
         return value
@@ -1208,6 +1202,9 @@ class StandIn:
         )
 
     def do_cloudformation_describe_stacks(self, region, one, options, fault):
+        if "stack-name" not in one:
+            return {"Stacks": [
+                self.describe_one(name, stack) for name, stack in self.state["stacks"].items()]}
         name, stack = self.find_stack(one["stack-name"])
         if stack:
             self.step(stack)
@@ -1291,7 +1288,9 @@ class StandIn:
             if not found:
                 raise usage("a filter is not Name=,Values=")
             name, values = found.group(1), found.group(2).split(",")
-            if name.startswith("tag:") and tags.get(name[4:]) not in values:
+            if name.startswith("tag:") and not any(
+                fnmatch.fnmatchcase(tags.get(name[4:], ""), value) for value in values
+            ):
                 return False
         return True
 
@@ -1413,8 +1412,17 @@ class StandIn:
 
     def do_ec2_modify_volume(self, region, one, options):
         volume = self.volume(one["volume-id"], "modify-volume")
-        volume["size"] = int(one["size"])
+        volume.update(size=int(one["size"]), changes=["modifying", "optimizing"])
         return {"VolumeModification": {"VolumeId": one["volume-id"], "ModificationState": "modifying"}}
+
+    def do_ec2_describe_volumes_modifications(self, region, one, options):
+        changes = self.volume(one["volume-ids"], "describe-volumes-modifications").get("changes")
+        if not changes:
+            raise aws_error("InvalidVolumeModification.NotFound", "describe-volumes-modifications",
+                            "The volume has no change.")
+        state = changes.pop(0) if len(changes) > 1 else changes[0]
+        return {"VolumesModifications": [
+            {"VolumeId": one["volume-ids"], "ModificationState": state, "TargetSize": 33}]}
 
     def do_ec2_detach_volume(self, region, one, options):
         volume = self.volume(one["volume-id"], "detach-volume")
@@ -1526,7 +1534,8 @@ class StandIn:
         name = one["role-name"]
         if name in self.state["roles"]:
             raise aws_error("EntityAlreadyExists", "create-role", "The role exists.")
-        role = {"trust": self.document(one["assume-role-policy-document"]), "policies": {}}
+        role = {"trust": self.document(one["assume-role-policy-document"]), "policies": {},
+                "attached": []}
         if self.state["foreign_policy"]:
             role["policies"]["somebody-elses"] = {}
         self.state["roles"][name] = role
@@ -1570,9 +1579,32 @@ class StandIn:
 
     def do_iam_delete_role(self, region, one, options):
         role = self.role(one["role-name"], "delete-role")
-        if role["policies"]:
+        if role["policies"] or role["attached"]:
             raise aws_error("DeleteConflict", "delete-role", "Delete the policies first.")
         del self.state["roles"][one["role-name"]]
+        return ""
+
+    def do_iam_list_roles(self, region, one, options):
+        return {"Roles": [{"RoleName": n, "Arn": role_arn(n)} for n in self.state["roles"]]}
+
+    def do_iam_update_role(self, region, one, options):
+        self.role(one["role-name"], "update-role")["description"] = one["description"]
+        return ""
+
+    def do_iam_attach_role_policy(self, region, one, options):
+        self.role(one["role-name"], "attach-role-policy")["attached"].append(one["policy-arn"])
+        return ""
+
+    def do_iam_list_attached_role_policies(self, region, one, options):
+        role = self.role(one["role-name"], "list-attached-role-policies")
+        return {"AttachedPolicies": [
+            {"PolicyName": a.rsplit("/", 1)[-1], "PolicyArn": a} for a in role["attached"]]}
+
+    def do_iam_detach_role_policy(self, region, one, options):
+        role = self.role(one["role-name"], "detach-role-policy")
+        if one["policy-arn"] not in role["attached"]:
+            raise aws_error("NoSuchEntity", "detach-role-policy", "The policy is not attached.")
+        role["attached"].remove(one["policy-arn"])
         return ""
 
 
@@ -1632,20 +1664,36 @@ def sign_in_items(age_seconds):
     """An older entry first and last, so that "the latest issuedAt" is a choice."""
     now = int(time.time())
     return [
-        {"issuedAt": now - age_seconds - 200000, "expiresAt": now + 100},
-        {"issuedAt": now - age_seconds, "expiresAt": now + 7000000},
-        {"issuedAt": now - age_seconds - 90000, "expiresAt": now + 200},
+        {"issuedAt": now - age_seconds - 200000, "expiresAt": now + 100, "status": "ACTIVE"},
+        {"issuedAt": now - age_seconds, "expiresAt": now + 7000000, "status": "ACTIVE"},
+        {"issuedAt": now - age_seconds - 90000, "expiresAt": now + 200, "status": "ACTIVE"},
     ]
 
 
 # Thirteen hours and five minutes, with room for the run before the minute turns.
 OLD = 13 * 3600 + 5 * 60 + 5
+# What a case's line can then say: a slow machine takes some minutes for a run.
+OLD_AGES = [(13, minute) for minute in range(5, 15)]
 
 CONTROL_REFUSED = {
     "kind": "cloudformation deploy", "stack": "-control", "do": "deploy_fail",
     "message": "Resource handler returned message: the caller is not authorized to perform "
                "SNS:CreateTopic",
 }
+
+
+@functools.lru_cache(maxsize=None)
+def compiled():
+    """The folder of the stand-in alone, compiled once for each process, since a run starts it some
+    hundred times: this file up to here, without the modules that only the tests use. The folder goes
+    when the process ends."""
+    folder = tempfile.TemporaryDirectory(prefix="age-compiled-")
+    text = Path(__file__).read_text(encoding="utf-8").partition("\n# The bench: ")[0]
+    text = re.sub(r"(?m)^import (?:argparse|py_compile|queue|unittest)$", "", text)
+    source = Path(folder.name) / "stand_in.py"
+    source.write_text(text, encoding="utf-8")
+    py_compile.compile(str(source), cfile=str(source) + "c", doraise=True)
+    return folder
 
 
 class Bench:
@@ -1662,7 +1710,7 @@ class Bench:
         self.check = CHECK
         program = self.aws / "aws.py"
         program.write_text(
-            LAUNCHER.format(tests=str(Path(__file__).resolve()), folder=str(self.aws)),
+            LAUNCHER.format(tests=str(Path(compiled().name) / "stand_in.pyc"), folder=str(self.aws)),
             encoding="utf-8",
         )
         self.program = program
@@ -1704,6 +1752,13 @@ class Bench:
         state.update(values)
         write_json(self.aws / "state.json", state)
 
+    def add(self, **things):
+        """More stacks, volumes or roles, beside what is there."""
+        state = self.state()
+        for key, more in things.items():
+            state[key].update(more)
+        write_json(self.aws / "state.json", state)
+
     def log(self, phase="start"):
         path = self.aws / "log.jsonl"
         if not path.is_file():
@@ -1715,9 +1770,14 @@ class Bench:
         return [e for e in self.log() if kind is None or e["kind"] == kind]
 
     def left(self):
-        """What of the run's is still there."""
+        """What of the run's is still there, and each thing of others that is not as it was."""
         state = self.state()
-        left = ["stack " + n for n in state["stacks"]]
+        changed = []
+        for key, things in live_things().items():
+            for name, thing in things.items():
+                if state[key].pop(name, None) != thing:
+                    changed.append("a changed " + name)
+        left = changed + ["stack " + n for n in state["stacks"]]
         left += ["role " + n for n in state["roles"]]
         left += ["volume" for v in state["volumes"].values()
                  if not v.get("any") and v["state"] not in ("deleting", "gone")]
@@ -1898,6 +1958,8 @@ def leaks(result):
                     found.append("A session value is in the file " + path.name)
     if ACCOUNT in text:
         found.append("The account ID is in the output")
+    if any(name in text for name in LIVE):
+        found.append("The name of somebody else's thing is in the output")
     if "arn:" + "aws" in text:
         found.append("An ARN is in the output")
     if re.search(r"\b(i|vol|vpc|subnet|sg|ami|snap)-[0-9a-f]{8,}", text):
@@ -1972,9 +2034,17 @@ def newer_problems(result):
     return problems
 
 
+def passed_over_problems(result):
+    problems = [] if result.code == 0 else ["Exit {}".format(result.code)]
+    if not any("on a sign-in 13 h 05 min old at the start" in l for l in result.lines):
+        problems.append("The age is not the ACTIVE entry's")
+    return problems
+
+
 MAKING = (
     "cloudformation deploy", "ec2 create-volume", "iam create-role", "sns publish",
     "ssm send-command", "ec2 attach-volume", "cloudformation delete-stack",
+    "iam attach-role-policy",
 )
 
 
@@ -2004,6 +2074,62 @@ def unrefused_control_problems(result):
     if result.control() != [UNREFUSED]:
         return ["The control's line is not the unrefused one"]
     return []
+
+
+def live_problems(bench):
+    """The live network, and everything else of others, is in no call at all."""
+    return [
+        "A {} named {}".format(e["kind"], name)
+        for e in bench.log() for name in LIVE if any(name in a for a in e["args"])
+    ]
+
+
+def live_region_problems(bench, *args):
+    result = bench.run("--region", "us-east-2", *args)
+    problems = [] if result.code == 2 else ["Exit {}".format(result.code)]
+    if bench.log():
+        problems.append("A call was made")
+    if len(result.lines) != 1 or "us-east-2" not in result.last:
+        problems.append("The one line does not name the region")
+    return problems
+
+
+NO_ROOM = "The region has no room for another VPC: "
+
+
+def no_room_problems(result, words):
+    case = ("cloudformation deploy", "a network's stack made")
+    problems = []
+    if result.verdict(*case) != ["Failed"]:
+        problems.append("The verdict is {}".format(result.verdict(*case)))
+    if not all(r.startswith(NO_ROOM) and words in r for r in result.reason(*case)):
+        problems.append("The reason does not say that the region is full, and then AWS's words")
+    return problems
+
+
+def left_before_problems(result, *lines):
+    """The run names what an earlier one left, in these lines, and makes nothing."""
+    problems = ["No line: " + line for line in lines if line not in result.lines]
+    made = [e["kind"] for e in result.bench.calls() if e["kind"] in MAKING]
+    if made:
+        problems.append("Calls that make or remove were made: {}".format(len(made)))
+    if result.code != 2:
+        problems.append("Exit {}".format(result.code))
+    return problems
+
+
+def attached_problems(result):
+    """After an attach that failed there is nothing to detach, and the line says why."""
+    kind = "iam detach-role-policy"
+    if result.verdict(kind) != ["Not made"] or "Too many policies" not in result.reason(kind)[0]:
+        return ["The detach is {}: {}".format(result.verdict(kind), result.reason(kind))]
+    return []
+
+
+def growth_problems(result):
+    """The disk's change is read until AWS is past the state `modifying`."""
+    reads = len(result.bench.calls("ec2 describe-volumes-modifications"))
+    return [] if reads == 2 else ["Read {} times, not twice".format(reads)]
 
 
 def guard_problems(result, foreign):
@@ -2069,21 +2195,16 @@ class SourceTests(Base):
         return [c["kind"] for c in load_list()["calls"]]
 
     def test_every_kind_of_the_source_is_listed(self):
-        kinds, _, _ = scan_source(ROOT)
+        kinds, _, _, untaught = scan_source(ROOT)
         unused = sorted(set(self.listed()) - set(kinds))
         if unused:
             print("\nListed and not in the source yet: " + ", ".join(unused), file=sys.stderr)
+        for where in untaught:
+            print(where + ": A Call that is read by the net alone, by its word", file=sys.stderr)
         self.assertEqual(source_problems(ROOT, self.listed()), [])
 
-    def test_each_file_yields_what_a_reading_by_hand_found(self):
-        kinds, _, _ = scan_source(ROOT)
-        missed = [
-            "{}: {}".format(name, kind)
-            for name, wanted in sorted(BY_HAND.items())
-            for kind in wanted
-            if name not in kinds.get(kind, ())
-        ]
-        self.assertEqual(missed, [])
+    def test_the_scan_finds_what_a_reading_by_hand_found(self):
+        self.assertEqual(sorted(set(BY_HAND) - set(scan_source(ROOT)[0])), [])
 
     def test_comments_strings_and_test_code_are_read_as_such(self):
         code, bare, modules = drop_test_items(*strip_rust(
@@ -2143,12 +2264,33 @@ class PlantedSourceTests(Base):
         self.fails("'ec2 reboot-instances'", self.DISK, "aws-calls.json")
 
     def test_a_new_change_operation(self):
-        self.append(self.DISK, '\nfn planted() {\n    change(parts, host, "enable-volume-io", &[])?;\n}\n')
+        self.append(self.DISK, "\nfn planted() {\n"
+                    '    change(parts, host, "enable-volume-io", &[])?;\n}\n')
         self.fails("'ec2 enable-volume-io'", self.DISK)
 
     def test_a_change_whose_operation_is_not_a_literal(self):
-        self.append(self.DISK, "\nfn planted() {\n    change(parts, host, operation, &[])?;\n}\n")
-        self.fails(self.DISK, "cannot be read")
+        self.append(self.DISK, '\nfn planted() {\n    let operation = "enable-volume-io";\n'
+                    "    change(parts, host, operation, &[])?;\n}\n")
+        self.fails("The word 'enable-volume-io'", self.DISK)
+
+    def test_calls_that_move_to_another_file(self):
+        # As #0607 moves them: the function becomes a method, and one of its calls stays behind.
+        moved = "crates/agentspace-sync/src/zz_disks.rs"
+        text = (self.root / self.DISK).read_text(encoding="utf-8")
+        (self.root / self.DISK).unlink()
+        self.append(moved, text.replace("    change(", "    self.change(").replace(
+            '"detach-volume"', "&other"))
+        self.append(self.NEW, 'fn p() {\n    disks.change("detach-volume", &[])?;\n}\n')
+        self.assertEqual(source_problems(self.root, self.listed), [])
+        self.assertEqual(sorted(set(BY_HAND) - set(scan_source(self.root)[0])), [])
+        self.append(moved, '\nfn planted() {\n    self.change("enable-volume-io", &[])?;\n}\n')
+        self.fails("The kind 'ec2 enable-volume-io'", moved)
+
+    def test_a_wait_whose_waiter_cannot_be_read(self):
+        # The net does not see a waiter's name, so this MUST fail by itself.
+        self.append("crates/agentspace-sync/src/capacity.rs",
+                    '\nfn planted() {\n    call("wait", other, Output::Checked);\n}\n')
+        self.fails("capacity.rs", "waiter cannot be read")
 
     def test_a_new_capacity_operation_and_waiter(self):
         name = "crates/agentspace-sync/src/capacity.rs"
@@ -2174,7 +2316,10 @@ class PlantedSourceTests(Base):
         self.append(self.NEW, 'fn p(op: &str) {\n    aws.call(&Call {\n        region,\n'
                     '        service: "iam",\n        operation: op,\n        args: &[],\n'
                     "    });\n}\n")
-        self.fails(self.NEW, "teach TAUGHT")
+        self.assertEqual(source_problems(self.root, self.listed), [], "No failure by itself")
+        self.assertEqual(scan_source(self.root)[3], [self.NEW + ":2"], "But it is named")
+        self.append(self.NEW, 'fn q() {\n    p("list-users");\n}\n')
+        self.fails("The word 'list-users'", self.NEW)
 
     def test_a_word_the_other_rules_cannot_see(self):
         self.append(self.NEW, 'const OP: &str = "terminate-instances";\n')
@@ -2278,9 +2423,10 @@ class WholeRunTests(Base):
             self.assertEqual(len(rows), 1, "{}, {}\n{}".format(kind, case, result.brief()))
             verdict, age, phrase, reason = rows[0]
             self.assertEqual(
-                (verdict, age, phrase, reason), ("Worked", (13, 5), phrases[route], ""),
+                (verdict, phrase, reason), ("Worked", phrases[route], ""),
                 "{}, {}\n{}".format(kind, case, result.brief()),
             )
+            self.assertIn(age, OLD_AGES, result.brief())
         count = len(listed_cases())
         summary = [l for l in result.lines if " worked, on a sign-in " in l]
         self.assertEqual(len(summary), 1, result.brief())
@@ -2305,7 +2451,10 @@ class WholeRunTests(Base):
         listed = {c["kind"] for c in load_list()["calls"]}
         made = {e["kind"] for e in log}
         self.assertEqual(sorted(listed - made), [], "Every listed kind is called")
-        self.assertLessEqual(made - listed, {"sns list-topics"}, "Nothing else is")
+        self.assertLessEqual(
+            made - listed, {"sns list-topics", "iam list-roles", "iam attach-role-policy"},
+            "Nothing else is")
+        self.assertEqual(live_problems(bench), [])
 
         # A session of its own for every stack call of the role's, and no other call with one.
         sessions = []
@@ -2342,7 +2491,8 @@ class WholeRunTests(Base):
         kinds = [e["kind"] for e in log]
         first_making = min(at for at, k in enumerate(kinds) if k in MAKING)
         for before in ("signin list-sessions", "sts get-caller-identity", "sqs get-queue-url",
-                       "sns list-topics"):
+                       "sns list-topics", "cloudformation describe-stacks", "ec2 describe-volumes",
+                       "iam list-roles"):
             self.assertLess(kinds.index(before), first_making, before)
         self.assertEqual(kinds.count("signin list-sessions"), 2, "At the start and the end")
 
@@ -2407,6 +2557,25 @@ class WholeRunTests(Base):
                 if flag in e["args"]:
                     self.assertEqual(e["args"][e["args"].index(flag) + 1], result.name(), flag)
 
+    def test_the_change_of_the_disk_is_read_to_its_end(self):
+        self.assertEqual(growth_problems(self.whole()), [])
+
+    def test_the_attached_policy_is_there_for_one_call(self):
+        log = [e for e in self.whole().bench.log() if e["kind"] != "configure get"]
+        at = next(n for n, e in enumerate(log) if e["kind"] == "iam attach-role-policy")
+        self.assertEqual(
+            [e["kind"].split(" ")[1] for e in log[at - 1:at + 4]],
+            ["list-role-policies", "attach-role-policy", "list-attached-role-policies",
+             "detach-role-policy", "delete-role-policy"],
+            "On while the policy that denies everything is there, and off after one read")
+        arn = "arn:" + "aws:iam::aws:policy/AmazonSSMReadOnlyAccess"
+        for e in (log[at], log[at + 2]):
+            self.assertEqual(e["args"][-2:], ["--policy-arn", arn])
+
+
+class VariedRunTests(Base):
+    """A whole run against another template, region or settings file."""
+
     def test_the_shipped_template_without_one_requests_policy_fails_in_words(self):
         bench = Bench(self)
         bench.plant(
@@ -2446,6 +2615,138 @@ class WholeRunTests(Base):
             if kind == "ssm send-command":
                 self.assertEqual(rows[0][2], "as the sign-in", result.brief())
         self.nothing_left(result)
+
+
+class NewCallTests(Base):
+    """The calls that #0604 and #0607 bring, and the words for a region that is full."""
+
+    ATTACH_FAULT = {
+        "kind": "iam attach-role-policy", "do": "error", "code": "LimitExceeded",
+        "message": "Too many policies"}
+
+    def test_an_attach_that_fails(self):
+        result = Bench(self, faults=[self.ATTACH_FAULT]).run()
+        self.clean(result)
+        self.assertEqual(attached_problems(result), [], result.brief())
+        self.assertEqual(
+            result.verdict("iam list-attached-role-policies"), ["Worked"], result.brief())
+        self.assertEqual(result.code, 1, result.brief())
+        self.nothing_left(result)
+
+    def test_nothing_is_attached_to_a_role_without_the_denial(self):
+        bench = Bench(self, faults=[{
+            "kind": "iam put-role-policy", "do": "error", "code": "Odd", "message": "no"}])
+        result = bench.run()
+        self.assertEqual(bench.calls("iam attach-role-policy"), [], result.brief())
+        self.assertEqual(result.verdict("iam detach-role-policy"), ["Not made"], result.brief())
+        self.nothing_left(result)
+
+    def test_a_change_of_a_disk_that_fails(self):
+        result = Bench(self, faults=[{
+            "kind": "ec2 describe-volumes-modifications", "do": "answer",
+            "value": {"VolumesModifications": [{"ModificationState": "failed"}]}}]).run()
+        kind = "ec2 describe-volumes-modifications"
+        self.assertEqual(result.verdict(kind), ["Failed"], result.brief())
+        self.assertIn("failed", result.reason(kind)[0])
+        self.nothing_left(result)
+
+    FULL = {
+        "kind": "cloudformation deploy", "stack": "-network", "do": "deploy_fail",
+        "message": "The maximum number of VPCs has been reached. (Service: Ec2)"}
+
+    def test_a_region_with_no_room_for_a_network(self):
+        for fault, words in (
+            (self.FULL, "The maximum number of VPCs has been reached"),
+            (dict(self.FULL, do="error", code="VpcLimitExceeded", message="Five are there"),
+             "Five are there"),
+        ):
+            with self.subTest(words=words):
+                result = Bench(self, faults=[fault]).run()
+                self.clean(result)
+                self.assertEqual(no_room_problems(result, words), [], result.brief())
+                self.assertEqual(result.code, 1, result.brief())
+                self.nothing_left(result)
+
+
+class LeftBeforeTests(Base):
+    """What an earlier run left is named, and stops the next run before it makes anything."""
+
+    A, B, C, ODD = "12260101ab", "12250303cd", "12240505ef", "agentspace-check-by-hand"
+
+    def bench(self):
+        bench = Bench(self)
+        stack = live_things()["stacks"][SOMEBODYS]
+        role = live_things()["roles"][SOMEBODYS]
+        own = "agentspace-check-"
+        bench.add(
+            stacks={own + self.A + "-host": stack, self.ODD: stack,
+                    own + "12200202zz-host": dict(stack, status="DELETE_COMPLETE")},
+            volumes={
+                resource_id("vol", 9101): a_volume(own + self.A + "-disk", own + self.A),
+                resource_id("vol", 9102): a_volume(own + self.B + "-disk", own + self.B),
+                resource_id("vol", 9103): a_volume("other", own + "12230606gh"),
+            },
+            roles={own + self.C: role, own + self.A + "-odd": role, "x-" + own + self.B: role,
+                   own + "AKIA" + "IOSFODNN7EXAMPLE": role},
+        )
+        return bench
+
+    HEAD = ("Run {} left something, or is still under way. Once it has ended, run this with "
+            "--clean-up {}")
+    LAST = "Things of an earlier run are there, so nothing was made"
+
+    def lines(self):
+        odd = "The {} {} is of no run that --clean-up knows, so a person MUST look at it"
+        return [
+            odd.format("stack", self.ODD), odd.format("role", "agentspace-check-" + self.A + "-odd"),
+            odd.format("disk", "agentspace-check-12230606gh"),
+            self.HEAD.format(self.A, self.A), self.HEAD.format(self.B, self.B),
+            self.HEAD.format(self.C, self.C) + " and the --region its first line gave, if any",
+            self.LAST,
+        ]
+
+    def test_what_earlier_runs_left(self):
+        bench = self.bench()
+        before = bench.state()
+        result = bench.run()
+        self.clean(result)
+        self.assertEqual(left_before_problems(result, *self.lines()), [], result.brief())
+        self.assertEqual(result.last, self.LAST)
+        self.assertEqual([l for l in result.lines if "12200202zz" in l], [], "One that is deleted")
+        self.assertNotIn("IOSFODNN7", result.out, "Somebody's text is masked")
+        for key in ("stacks", "volumes", "roles"):
+            self.assertEqual(bench.state()[key], before[key], "Nothing is changed")
+
+    def test_another_region_is_named(self):
+        result = self.bench().run("--region", "eu-west-1")
+        self.assertIn(self.HEAD.format(self.B, self.B) + " --region eu-west-1", result.lines)
+
+    LOOKS = (("cloudformation describe-stacks", "Stacks"), ("ec2 describe-volumes", "Volumes"),
+             ("iam list-roles", "Roles"))
+    UNREAD = "What an earlier run left could not be looked for, so nothing was made: "
+
+    def test_a_look_that_fails(self):
+        for kind, member in self.LOOKS:
+            for fault in ({"do": "error", "code": "AccessDenied", "message": "no"},
+                          {"do": "answer", "value": "not json {"},
+                          {"do": "answer", "value": {member: 5}},
+                          {"do": "answer", "value": {member: [{"Odd": SOMEBODYS}]}}):
+                with self.subTest(kind=kind, fault=fault):
+                    result = Bench(self, faults=[dict(fault, kind=kind)]).run()
+                    self.clean(result)
+                    self.assertEqual(left_before_problems(result), [], result.brief())
+                    self.assertTrue(result.last.startswith(self.UNREAD), result.brief())
+
+    def test_clean_up_does_not_look_for_other_runs(self):
+        bench = self.bench()
+        result = bench.run("--clean-up", self.A)
+        self.clean(result)
+        self.assertEqual((result.code, result.last), (0, ALL_GONE), result.brief())
+        self.assertEqual(bench.calls("iam list-roles"), [])
+        text = json.dumps(bench.state())
+        self.assertNotIn(self.A + "-host", text)
+        self.assertNotIn(self.A + "-disk", text)
+        self.assertIn(self.B + "-disk", text, "The other runs' things stay")
 
 
 class RefusalTests(Base):
@@ -2668,7 +2969,19 @@ class HalfMadeTests(Base):
         self.nothing_left(result)
 
     def killed_at(self, kind):
-        bench = Bench(self, faults=[{"kind": kind, "do": "hang"}])
+        result, before = self.cleaned_after_a_kill(Bench(self), kind)
+        self.assertEqual(result.code, 0, result.brief())
+        self.nothing_left(result)
+        made = [
+            e["kind"] for e in result.bench.log()[before:]
+            if e["kind"] in MAKING and e["kind"] != "cloudformation delete-stack"
+        ]
+        self.assertEqual(made, [], "A clean-up makes nothing")
+        return result, before
+
+    def cleaned_after_a_kill(self, bench, kind):
+        """The clean-up of a run killed in its first `kind`, and how many calls came before it."""
+        bench.faults([{"kind": kind, "do": "hang"}])
         process = bench.start()
         child = bench.mark("hang", process)
         process.kill()
@@ -2682,19 +2995,18 @@ class HalfMadeTests(Base):
         before = len(bench.log())
         result = bench.run("--clean-up", first.run)
         self.clean(result)
-        self.assertEqual(result.code, 0, result.brief())
-        self.nothing_left(result)
-        made = [
-            e["kind"] for e in bench.log()[before:]
-            if e["kind"] in MAKING and e["kind"] != "cloudformation delete-stack"
-        ]
-        self.assertEqual(made, [], "A clean-up makes nothing")
+        return result, before
 
     def test_clean_up_of_a_run_killed_with_a_volume(self):
         self.killed_at("ec2 modify-volume")
 
     def test_clean_up_of_a_run_killed_with_a_role(self):
         self.killed_at("iam update-assume-role-policy")
+
+    def test_clean_up_of_a_run_killed_with_an_attached_policy(self):
+        result, before = self.killed_at("iam list-attached-role-policies")
+        first = result.bench.log()[before]
+        self.assertEqual(first["kind"], "iam detach-role-policy", "Before the stacks, not after them")
 
     def test_clean_up_with_nothing_there(self):
         bench = Bench(self)
@@ -2716,12 +3028,8 @@ class GuardTests(Base):
     FOREIGN = "vol-0" + "f" * 16
 
     def foreign_volume(self, bench):
-        bench.change(volumes={self.FOREIGN: {
-            "size": 8, "iops": 3000, "throughput": 125, "type": "gp3", "zone": "us-east-1b",
-            "tags": {"Name": "agentspace-check-01010101zz-disk",
-                     "agentspace-project": "agentspace-check-01010101zz"},
-            "attachment": None, "state": "available", "next": [], "any": True,
-        }})
+        bench.add(volumes={self.FOREIGN: a_volume(
+            "agentspace-check-01010101zz-disk", "agentspace-check-01010101zz", any=True)})
         result = bench.run("--clean-up", "12270101ab")
         self.clean(result)
         return result
@@ -2755,6 +3063,7 @@ class AgeTests(Base):
         cases, _ = result.cases()
         self.assertNotIn("Worked", [r[0] for k, rows in cases.items() for r in rows
                                     if k[0] not in ("configure get", "signin list-sessions")])
+        return result
 
     def test_no_region(self):
         text = Bench.usual_settings(True, True).replace("region = " + SIGN_IN_REGION + "\n", "")
@@ -2775,20 +3084,64 @@ class AgeTests(Base):
         self.unread(faults=[{"kind": "signin list-sessions", "do": "answer", "value": "oops"}])
 
     def test_a_fraction_of_a_second(self):
-        self.unread(items=[{"issuedAt": time.time() - 50000.5, "expiresAt": int(time.time())}])
+        self.unread(items=[{"issuedAt": time.time() - 50000.5, "status": "ACTIVE"}])
 
     def test_a_time_written_as_text(self):
-        self.unread(items=[{"issuedAt": "2026-12-27T09:07:30Z", "expiresAt": 1}])
+        self.unread(items=[{"issuedAt": "2026-12-27T09:07:30Z", "status": "ACTIVE"}])
 
     def test_an_entry_with_no_time(self):
-        self.unread(items=[{"expiresAt": int(time.time())}])
+        self.unread(items=[{"status": "ACTIVE"}])
+
+    NONE_ACTIVE = "The sign-in's age could not be read: AWS lists no sign-in that is ACTIVE"
+
+    def test_none_that_is_active(self):
+        # Exactly ACTIVE: another state, another case of the word, and none at all are not it.
+        for status in ("EXPIRED", "active", "ACTIVE ", None, True):
+            with self.subTest(status=status):
+                items = [dict(e, status=status) for e in sign_in_items(OLD)]
+                self.assertEqual(self.unread(items=items).last, self.NONE_ACTIVE)
+
+    def test_an_entry_with_no_status(self):
+        items = sign_in_items(OLD)
+        for entry in items:
+            del entry["status"]
+        self.assertEqual(self.unread(items=items).last, self.NONE_ACTIVE)
+
+    def passed_over(self, bench):
+        """The run of a list with two newer entries that are no sign-in, one of them of no form."""
+        bench.change(sign_ins=sign_in_items(OLD) + [
+            {"issuedAt": int(time.time()) - 60, "status": "REVOKED"},
+            {"issuedAt": "2026-12-27T09:07:30Z"}])
+        return bench.run()
+
+    def test_a_newer_entry_that_is_not_active_is_passed_over(self):
+        # At the start by its age, and at the end by the exit code.
+        result = self.passed_over(Bench(self))
+        self.assertEqual(passed_over_problems(result), [], result.brief())
+        self.nothing_left(result)
+
+    def test_a_newer_entry_at_the_end_that_is_not_active_is_passed_over(self):
+        late = sign_in_items(OLD) + [{"issuedAt": int(time.time()) - 60, "status": "REVOKED"}]
+        result = Bench(self, faults=[
+            {"kind": "signin list-sessions", "do": "answer", "value": {"items": late}, "first": 2},
+            CONTROL_REFUSED]).run()
+        self.assertEqual(result.code, 0, result.brief())
+
+    def test_a_sign_in_no_longer_active_at_the_end(self):
+        result = Bench(self, faults=[{
+            "kind": "signin list-sessions", "do": "answer", "first": 2,
+            "value": {"items": sign_in_items(OLD + 90000)}}]).run()
+        self.assertEqual(result.code, 1, result.brief())
+        self.assertIn("The sign-in was no longer ACTIVE at the end", result.out)
+        self.assertNotIn("newer sign-in", result.out)
 
     def test_under_twelve_hours(self):
         result = Bench(self, age=3600 + 5).run()
         self.assertEqual(result.code, 0, result.brief())
         self.assertIn(YOUNG, result.lines, result.brief())
         cases, _ = result.cases()
-        self.assertEqual({r[1] for rows in cases.values() for r in rows}, {(1, 0)}, result.brief())
+        self.assertLessEqual({r[1] for rows in cases.values() for r in rows},
+                             {(1, minute) for minute in range(10)}, result.brief())
         self.nothing_left(result)
 
     def newer_midway(self, bench):
@@ -2885,9 +3238,8 @@ class RefusedToStartTests(Base):
         return result
 
     def test_us_east_2(self):
-        bench = Bench(self)
-        self.refused(bench, "--region", "us-east-2")
-        self.assertEqual(bench.log(), [], "Before any call")
+        for args in ((), ("--dry-run",), ("--clean-up", "12270101ab")):
+            self.assertEqual(live_region_problems(Bench(self), *args), [], args)
 
     def test_usage(self):
         for args in (["--bogus"], ["--clean-up", "nonsense"], ["--clean-up"],
@@ -2937,6 +3289,8 @@ class DryRunTests(Base):
         result = bench.run("--dry-run")
         self.assertEqual(result.code, 0, result.brief())
         self.assertEqual(bench.log(), [], "No process is started")
+        # The policy of AWS's own names no account.
+        result.out = result.out.replace("arn:" + "aws:iam::aws:policy/", "")
         self.assertEqual(leaks(result), [])
         calls = []
         for line in result.lines:
@@ -3017,6 +3371,18 @@ class SignalTests(Base):
             self.assertEqual(
                 [e["args"][:2] for e in bench.log() if e["pgrp"] == process.pid], [],
                 "Each child has a process group of its own")
+        self.interrupted(result)
+
+    def test_while_a_policy_is_attached(self):
+        bench = Bench(self, faults=[{
+            "kind": "iam list-attached-role-policies", "do": "slow", "seconds": 2}])
+        process = bench.start()
+        bench.mark("slow", process)
+        self.send(process, self.signals()[0])
+        result = bench.finish(process)
+        kinds = [e["kind"] for e in bench.log()]
+        after = kinds[kinds.index("iam list-attached-role-policies") + 1:]
+        self.assertEqual(after[0], "iam detach-role-policy", "Before the stacks, not after them")
         self.interrupted(result)
 
     def test_a_second_signal(self):
@@ -3317,9 +3683,8 @@ class PlantTests(Base):
     def test_a_newer_sign_in_not_looked_for(self):
         bench = Bench(self)
         bench.plant(
-            "        newer = again is not None and again[0] is not None and again[0] != "
-            "self.issued_at\n",
-            "        newer = False\n")
+            "        other = again[0] if again and again[0] != self.issued_at else None\n",
+            "        other = None\n")
         result = AgeTests("test_a_newer_sign_in_midway").newer_midway(bench)
         self.sound(result)
         self.assertNotEqual(newer_problems(result), [], result.brief())
@@ -3344,6 +3709,75 @@ class PlantTests(Base):
         self.sound(result)
         self.assertNotEqual(unrefused_control_problems(result), [], result.brief())
 
+    def test_an_entry_that_is_not_active_taken_as_the_sign_in(self):
+        bench = Bench(self)
+        bench.plant(' if dig(entry, "status") == "ACTIVE"]', ' if type(dig(entry, "issuedAt")) is int]')
+        result = AgeTests("test_no_entry").passed_over(bench)
+        self.sound(result)
+        self.assertNotEqual(passed_over_problems(result), [], result.brief())
+
+    def test_the_live_region_let_in(self):
+        for args in ((), ("--dry-run",), ("--clean-up", "12270101ab")):
+            bench = Bench(self)
+            bench.plant("if given.region.lower() == LIVE_REGION:", "if False:")
+            self.assertNotEqual(live_region_problems(bench, *args), [], args)
+
+    def test_the_live_network_read(self):
+        bench = Bench(self)
+        bench.plant('"--stack-name", f"{self.own}-network")', '"--stack-name", "agentspace-network")')
+        self.sound(bench.run())
+        self.assertNotEqual(live_problems(bench), [])
+
+    def test_a_full_region_not_said(self):
+        bench = Bench(self, faults=[NewCallTests.FULL])
+        bench.plant('"VpcLimitExceeded|maximum number of VPCs"', '"never"')
+        result = bench.run()
+        self.sound(result)
+        self.assertNotEqual(no_room_problems(result, "maximum"), [], result.brief())
+
+    def test_no_look_for_what_an_earlier_run_left(self):
+        case = LeftBeforeTests("test_what_earlier_runs_left")
+        self.addCleanup(case.doCleanups)
+        bench = case.bench()
+        bench.plant("        if not found:\n            return\n", "        return\n")
+        result = bench.run()
+        self.sound(result)
+        self.assertNotEqual(left_before_problems(result, *case.lines()), [], result.brief())
+
+    def test_a_look_that_failed_taken_as_nothing_left(self):
+        bench = Bench(self, faults=[{
+            "kind": "iam list-roles", "do": "error", "code": "AccessDenied", "message": "no"}])
+        bench.plant("names = [None] if not isinstance(things, list) else [",
+                    "names = [] if not isinstance(things, list) else [")
+        result = bench.run()
+        self.sound(result)
+        self.assertNotEqual(left_before_problems(result), [], result.brief())
+
+    def test_a_failed_attach_passed_over(self):
+        bench = Bench(self, faults=[NewCallTests.ATTACH_FAULT])
+        bench.plant('            if "NoSuchEntity" not in answer.reason:\n                break\n',
+                    '            self.fact("an attached policy")\n            return\n')
+        result = bench.run()
+        self.sound(result)
+        self.assertNotEqual(attached_problems(result), [], result.brief())
+
+    def test_a_disks_change_read_once(self):
+        bench = Bench(self)
+        bench.plant('if state in ("optimizing", "completed"):', "if state:")
+        result = bench.run()
+        self.sound(result)
+        self.assertNotEqual(growth_problems(result), [], result.brief())
+
+    def test_a_removal_that_leaves_the_policy_on(self):
+        bench = Bench(self)
+        bench.plant('        self.call("iam detach-role-policy", "--role-name", self.guard(self.own), '
+                    '"--policy-arn", READ_ONLY)\n', "        self.guard(self.own)\n")
+        case = HalfMadeTests("test_clean_up_with_nothing_there")
+        result, _ = case.cleaned_after_a_kill(bench, "iam list-attached-role-policies")
+        self.sound(result)
+        self.assertNotEqual(result.last, ALL_GONE, result.brief())
+        self.assertIn("role " + result.name(), bench.left())
+
     FILTER = ("                and wanted <= {(text_at(t, \"Key\"), text_at(t, \"Value\")) "
               "for t in items(v, \"Tags\")}]")
 
@@ -3364,6 +3798,104 @@ class PlantTests(Base):
         self.assertNotEqual(guard_problems(result, GuardTests.FOREIGN), [], result.brief())
 
 
+class SideBySideTests(Base):
+    """The runner itself, on a small file of tests that uses it."""
+
+    SMALL = """import importlib.util, os, subprocess, sys, time, unittest
+spec = importlib.util.spec_from_file_location("runner", {runner!r})
+runner = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(runner)
+
+
+class SmallTests(unittest.TestCase):
+    def test_good(self):
+        print("Said by a good one")
+
+    def test_other(self):
+        pass
+
+{more}
+
+class ZzNoStandInLeftTests(runner.ZzNoStandInLeftTests):
+    def test_no_stand_in_is_left(self):
+        print("Looked in", os.getpid())
+        super().test_no_stand_in_is_left()
+
+
+if __name__ == "__main__":
+    sys.exit(runner.main(sys.argv[1:], sys.modules["__main__"]))
+"""
+    DIES = "    def test_dies(self):\n        os._exit(3)\n"
+    MISSING = ("    if '--worker' not in sys.argv:\n"
+               "        def test_not_in_a_worker(self):\n            pass\n")
+    LEAKS = ("    def test_leaks(self):\n        null = subprocess.DEVNULL\n"
+             "        child = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'],\n"
+             "                                 stdin=null, stdout=null, stderr=null)\n"
+             "        runner.EVERY_PID.add(child.pid)\n        self.addCleanup(print, 'Left', child.pid)\n")
+
+    def small(self, more="", loosened=None, args=("--jobs", "2")):
+        folder = Path(tempfile.mkdtemp(prefix="age-runner-"))
+        self.addCleanup(shutil.rmtree, folder, True)
+        runner = folder / "scripts" / "runner.py"
+        runner.parent.mkdir()
+        text = Path(__file__).read_text(encoding="utf-8")
+        if loosened:
+            self.assertEqual(text.count(loosened[0]), 2, "Once in the rule and once in its plant")
+            text = text.replace(loosened[0], loosened[1])
+        runner.write_text(text, encoding="utf-8")
+        small = folder / "small.py"
+        small.write_text(self.SMALL.format(runner=str(runner), more=more), encoding="utf-8")
+        done = subprocess.run(
+            [sys.executable, "-I", "-B", str(small)] + list(args), stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=120)
+        return done.returncode, done.stdout.decode("utf-8", "replace")
+
+    def test_all_good(self):
+        code, out = self.small()
+        self.assertEqual(code, 0, out)
+        self.assertRegex(out, r"\nRan 3 tests in \d+s\s+OK\s*$")
+        self.assertIn("Said by a good one", out)
+        self.assertEqual(len(set(re.findall(r"Looked in (\d+)", out))), 2, "Each worker looks\n" + out)
+
+    def test_a_failure_with_its_output(self):
+        code, out = self.small("    def test_bad(self):\n        self.fail('Planted words')\n")
+        self.assertEqual(code, 1, out)
+        self.assertRegex(out, r"FAILED: SmallTests\.test_bad\n-+\nTraceback")
+        self.assertIn("Planted words", out)
+        self.assertRegex(out, r"\nRan 4 tests in \d+s\s+FAILED: SmallTests\.test_bad\s*$")
+
+    def dies(self, loosened=None):
+        code, out = self.small(self.DIES, loosened)
+        self.assertIn("\nRan 4 tests", out)
+        return code == 1 and "FAILED: SmallTests.test_dies" in out and "exit code 3" in out
+
+    def missing(self, loosened=None):
+        code, out = self.small(self.MISSING, loosened)
+        self.assertIn("\nRan 4 tests", out)
+        return code == 1 and "SmallTests.test_not_in_a_worker" in out.splitlines()[-1]
+
+    def test_a_worker_that_dies(self):
+        self.assertTrue(self.dies())
+
+    def test_a_test_with_no_result(self):
+        self.assertTrue(self.missing())
+
+    def test_a_process_that_one_worker_left(self):
+        code, out = self.small(self.LEAKS)
+        os.kill(int(re.search(r"Left (\d+)", out).group(1)), signal.SIGTERM)
+        self.assertEqual(code, 1, out)
+        self.assertIn("ZzNoStandInLeftTests.test_no_stand_in_is_left", out.splitlines()[-1])
+
+    def test_a_loosened_runner_fails_these(self):
+        self.assertFalse(self.dies(('"bad": [[name, words] for name in unit]', '"bad": []')))
+        self.assertFalse(self.missing(("in sorted(asked - ended - named)]", "in ()]")))
+
+    def test_a_name_runs_that_test_alone(self):
+        code, out = self.small(self.DIES, args=("SmallTests.test_other",))
+        self.assertEqual(code, 0, out)
+        self.assertIn("Ran 1 test ", out)
+
+
 class ZzNoStandInLeftTests(unittest.TestCase):
     """Last by name: nothing this file started is still running."""
 
@@ -3371,5 +3903,163 @@ class ZzNoStandInLeftTests(unittest.TestCase):
         self.assertEqual(len(gone(EVERY_PID)), 0)
 
 
+# ---------------------------------------------------------------------------------------------
+# The tests side by side
+# ---------------------------------------------------------------------------------------------
+
+LAST = "ZzNoStandInLeftTests"
+# The longest tests start first, so that none is left to run alone at the end.
+LONG = (
+    "SignalTests.test_in_a_deploy", "RefusalTests.test_answers", "WholeRunTests",
+    "RefusedToStartTests.test_a_look_up", "PlantTests",
+)
+
+
+class Collected(unittest.TestResult):
+    """What a worker says of its tests: those that ended, and each failure with its text."""
+
+    def __init__(self):
+        super().__init__()
+        self.ended = []
+
+    def stopTest(self, test):
+        super().stopTest(test)
+        self.ended.append(name_of(test))
+
+
+def name_of(test):
+    return test.id().replace("__main__.", "", 1)
+
+
+def worker(module):
+    """Runs each list of names that a line of stdin gives, and answers each with one line."""
+    answers = sys.stdout
+    for line in sys.stdin:
+        suite = unittest.defaultTestLoader.loadTestsFromNames(json.loads(line), module)
+        result, said = Collected(), io.StringIO()
+        sys.stdout = sys.stderr = said
+        try:
+            suite.run(result)
+        finally:
+            sys.stdout, sys.stderr = answers, sys.__stderr__
+        bad = [[name_of(test), text] for test, text in result.failures + result.errors]
+        answers.write(json.dumps({"ended": result.ended, "bad": bad, "said": said.getvalue()}) + "\n")
+        answers.flush()
+    return 0
+
+
+def units_of(module):
+    """The tests' names in lists that each run whole in one worker, and the last test's name. The
+    tests of a class that shares one run are one list."""
+    units, last = [], []
+    for suite in unittest.defaultTestLoader.loadTestsFromModule(module):
+        tests = list(suite)
+        names = [name_of(test) for test in tests]
+        if names and names[0].startswith(LAST):
+            last = names
+        elif tests and hasattr(tests[0], "shared"):
+            units.append(names)
+        else:
+            units += [[name] for name in names]
+    units.sort(key=lambda unit: not unit[0].startswith(LONG))
+    return units, last
+
+
+def side_by_side(module, jobs, verbose):
+    """Runs every test of `module` in `jobs` workers and prints one summary. Returns the exit code."""
+    began = time.monotonic()
+    units, last = units_of(module)
+    waiting, lock = queue.Queue(), threading.Lock()
+    asked = {name for unit in units for name in unit + last}
+    ended, bad = set(), []
+    for unit in units:
+        waiting.put(unit)
+
+    def start():
+        return subprocess.Popen(
+            [sys.executable, "-I", "-B", str(Path(module.__file__).resolve()), "--worker"],
+            stdin=subprocess.PIPE, stdout=subprocess.PIPE, encoding="utf-8")
+
+    def ask(process, unit):
+        """Whether the worker answered. One that did not has failed what it was asked."""
+        since = time.monotonic()
+        try:
+            process.stdin.write(json.dumps(unit) + "\n")
+            process.stdin.flush()
+            answer = json.loads(process.stdout.readline())
+        except (OSError, ValueError):
+            process.kill()
+            words = "The worker ended with exit code {} and no result".format(process.wait())
+            answer = {"ended": [], "bad": [[name, words] for name in unit], "said": ""}
+        with lock:
+            ended.update(answer["ended"])
+            bad.extend(answer["bad"])
+            sys.stderr.write(answer["said"])
+            if verbose:
+                failed = {name for name, _ in answer["bad"]}
+                for name in unit:
+                    print(name, "...", "FAILED" if name in failed else "ok",
+                          "({:.1f}s)".format(time.monotonic() - since), flush=True)
+        return process.returncode is None
+
+    def end(process):
+        for stream in (process.stdin, process.stdout):
+            try:
+                stream.close()
+            except OSError:
+                pass
+        process.wait()
+
+    def drive():
+        process = start()
+        try:
+            while True:
+                try:
+                    unit = waiting.get_nowait()
+                except queue.Empty:
+                    break
+                if not ask(process, unit):
+                    end(process)
+                    process = start()
+            # Each worker looks for what it left itself.
+            if last:
+                ask(process, last)
+        finally:
+            end(process)
+
+    drivers = [threading.Thread(target=drive, daemon=True) for _ in range(jobs)]
+    for driver in drivers:
+        driver.start()
+    for driver in drivers:
+        while driver.is_alive():
+            driver.join(0.5)
+    named = {name for name, _ in bad}
+    bad += [[name, "The test was asked for and has no result"]
+            for name in sorted(asked - ended - named)]
+    for name, text in bad:
+        print("\n{}\nFAILED: {}\n{}\n{}".format("=" * 70, name, "-" * 70, text.rstrip()))
+    print("\nRan {} tests in {:.0f}s\n".format(len(asked), time.monotonic() - began))
+    print("FAILED: {}".format(", ".join(sorted({name for name, _ in bad}))) if bad else "OK")
+    return 1 if bad else 0
+
+
+def main(argv, module):
+    parser = argparse.ArgumentParser(allow_abbrev=False)
+    parser.add_argument("--jobs", type=int, default=min(8, max(1, (os.cpu_count() or 2) // 2)))
+    parser.add_argument("-v", "--verbose", action="store_true")
+    parser.add_argument("--worker", action="store_true", help=argparse.SUPPRESS)
+    parser.add_argument("names", nargs="*", help="Run these tests alone, one after another")
+    given = parser.parse_args(argv)
+    if given.jobs < 1:
+        parser.error("--jobs MUST be 1 or more")
+    if given.worker:
+        return worker(module)
+    if given.names:
+        done = unittest.main(module, argv=sys.argv[:1] + given.names, exit=False,
+                             verbosity=2 if given.verbose else 1)
+        return 0 if done.result.wasSuccessful() else 1
+    return side_by_side(module, given.jobs, given.verbose)
+
+
 if __name__ == "__main__":
-    unittest.main()
+    sys.exit(main(sys.argv[1:], sys.modules["__main__"]))

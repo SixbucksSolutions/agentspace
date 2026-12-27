@@ -15,6 +15,8 @@ A person runs it on the laptop, signed in to AWS:
 - One run is NOT proof that the sign-in lasts. Nobody MAY say so until a run at more than 12 hours and a run at
   more than 28 hours, on one sign-in, have both passed (D216 L6), each with its control refused (D215 C3).
 - It MUST NOT run in us-east-2, where agentspace's live queue, topic and hosts are.
+- It makes nothing while an earlier run's things are in the region: it names each such run, for a person to
+  remove with --clean-up.
 - A thing that does not carry this run's own name MUST NOT be deleted or changed, so every delete goes through
   one guard, and the removal finds things by their names, never by what the run remembers.
 - The session of a role MUST NOT be written, printed or logged, and every line is masked before it is written.
@@ -60,6 +62,8 @@ RUN_COMMAND = "agentspace-run-command"
 REQUESTS = "agentspace-requests.fifo"
 IMAGE = "/aws/service/canonical/ubuntu/server-minimal/26.04/stable/current/arm64/hvm/ebs-gp3/ami-id"
 FIRST_TYPE, SECOND_TYPE = "c9g.large", "m9g.large"
+PREFIX = "agentspace-check-"
+A_RUN = "[0-9]{8}[a-z]{2}"
 
 WORKED, REFUSED, FAILED, NOT_MADE = "Worked", "Refused", "Failed", "Not made"
 
@@ -81,6 +85,9 @@ CHANGED_TRUST = {"Version": "2012-10-17", "Statement": [
     {"Sid": "Changed", "Effect": "Allow", "Principal": {"Service": "ec2.amazonaws.com"},
      "Action": "sts:AssumeRole"}]}
 POLICY = {"Version": "2012-10-17", "Statement": [{"Effect": "Deny", "Action": "*", "Resource": "*"}]}
+# AWS's own policy, attached for the moment it takes to list it and take it off. It gives a right to read, so it
+# goes on only while POLICY is there, whose denial wins over it, and it is the first thing a removal takes away.
+READ_ONLY = "arn:" + "aws:iam::aws:policy/AmazonSSMReadOnlyAccess"
 
 
 class Refuse(Exception):
@@ -149,11 +156,12 @@ def home_folders():
 
 
 class Mask:
-    """Takes out of a line what names the account, its things or the person. The run's own names stay."""
+    """Takes out of a line what names the account, its things or the person. The names that this check gives
+    its things stay, this run's and any other's."""
 
     def __init__(self, run):
         self.own = re.compile(
-            rf"(agentspace-check-{re.escape(run)}(?:-(?:network|host|requests|control|disk))?(?![A-Za-z0-9]))")
+            rf"({PREFIX}(?:{re.escape(run)}|{A_RUN})(?:-(?:network|host|requests|control|disk))?(?![A-Za-z0-9]))")
         self.homes = [re.compile(re.escape(home) + r"[^\s:\"'<>]*", re.IGNORECASE) for home in home_folders()]
 
     def __call__(self, text):
@@ -408,6 +416,7 @@ DISKS = ("ec2 describe-volumes",)
 
 STEPS = (
     Step("identity", "sts get-caller-identity"),
+    Step("left_before"),
     Step("look_ups"),
     Step("zones", "ec2 describe-availability-zones"),
     Step("offerings", "ec2 describe-instance-type-offerings"),
@@ -429,6 +438,7 @@ STEPS = (
     Step("disk_made", "ec2 create-volume", None, ("a host's zone",), DISKS),
     Step("disk_attached", "ec2 attach-volume", None, ("a free disk",), DISKS),
     Step("disk_grown", "ec2 modify-volume", None, ("a disk",), DISKS),
+    Step("disk_growth_read", "ec2 describe-volumes-modifications", None, ("a disk asked to grow",)),
     Step("disk_detached", "ec2 detach-volume", None, ("an attached disk",), DISKS),
     Step("disk_deleted", "ec2 delete-volume", None, ("a free disk",), DISKS),
     Step("host_stopped", "ec2 stop-instances", None, ("a host",)),
@@ -443,10 +453,14 @@ STEPS = (
     Step("message_deleted", "sqs delete-message", None, ("a request received",)),
     Step("role_made", "iam create-role"),
     Step("role_read", "iam get-role", None, ("a role",)),
+    Step("role_changed", "iam update-role", None, ("a role",)),
     Step("role_trust_changed", "iam update-assume-role-policy", None, ("a role",)),
     Step("role_policy_written", "iam put-role-policy", None, ("a role",)),
     Step("role_policy_read", "iam get-role-policy", None, ("a role's policy",)),
     Step("role_policies_listed", "iam list-role-policies", None, ("a role",)),
+    Step("policy_attached", None, None, ("a role's policy",)),
+    Step("attached_policies_listed", "iam list-attached-role-policies", None, ("a role",)),
+    Step("policy_detached", "iam detach-role-policy", None, ("an attached policy",)),
     Step("role_policy_deleted", "iam delete-role-policy", None, ("a role's policy",)),
     Step("role_deleted", "iam delete-role", None, ("a role",)),
 )
@@ -506,7 +520,7 @@ class Check:
 
     def __init__(self, region, run, aws):
         self.region, self.run, self.aws = region, run, aws
-        self.own = f"agentspace-check-{run}"
+        self.own = f"{PREFIX}{run}"
         self.host_name = f"agentspace-host-{self.own}"
         self.mask = Mask(run)
         self.region_words = "" if region == DEFAULT_REGION else f" --region {region}"
@@ -684,10 +698,10 @@ class Check:
         if not listed.ok:
             self.note_answer("signin list-sessions", listed)
             return None, listed.reason
-        times = [dig(entry, "issuedAt") for entry in items(listed.json, "items")]
+        times = [dig(entry, "issuedAt") for entry in items(listed.json, "items") if dig(entry, "status") == "ACTIVE"]
         why = None
         if not times:
-            why = "AWS lists no sign-in"
+            why = "AWS lists no sign-in that is ACTIVE"
         elif not all(type(t) is int and t > 0 for t in times):
             why = "A sign-in's issuedAt is not whole seconds"
         elif max(times) > time.time() + 300:
@@ -720,6 +734,49 @@ class Check:
         answer = self.ask("sts get-caller-identity")
         if answer.ok:
             self.want("sts get-caller-identity", text_at(answer.json, "Account"), "Account")
+
+    def left_before(self):
+        """An earlier run's things MUST stop this one: they cost money, and a person may take this run's last line
+        for theirs. Nothing of them is removed here, since that run may still be under way. The answers name
+        everything in the account, so a name without the prefix MUST go no further than `names`."""
+        found = []
+        for what, kind, args, member, name_at in (
+                ("stack", "cloudformation describe-stacks", (), "Stacks", "StackName"),
+                ("disk", "ec2 describe-volumes", ("--filters", f"Name=tag:agentspace-project,Values={PREFIX}*"),
+                 "Volumes", None),
+                ("role", "iam list-roles", (), "Roles", "RoleName")):
+            answer = self.call(kind, *args)
+            things = dig(answer.json, member) if answer.ok else None
+            names = [None] if not isinstance(things, list) else [
+                text_at(thing, name_at) if name_at else self.disk_name(thing) for thing in things
+                if dig(thing, "StackStatus") != "DELETE_COMPLETE"]
+            if None in names:
+                why = self.mask(f"The answer held no {member} that can be read" if answer.ok else answer.reason)
+                raise Refuse(f"What an earlier run left could not be looked for, so nothing was made: {why[:300]}")
+            found += [(what, name) for name in names if name.startswith(PREFIX)]
+        if not found:
+            return
+        runs = {}
+        for what, name in sorted(found):
+            part = {"stack": f"-(?:{'|'.join(STACK_PARTS)})", "disk": "-disk", "role": ""}[what]
+            known = re.fullmatch(f"{PREFIX}({A_RUN}){part}", name)
+            if known:
+                runs.setdefault(known.group(1), set()).add(what)
+            else:
+                self.say(f"The {what} {name} is of no run that --clean-up knows, so a person MUST look at it")
+        for run, whats in sorted(runs.items()):
+            # A role is in every region, so a run that shows here by its role alone may have more in another.
+            where = " and the --region its first line gave, if any" if whats == {"role"} else self.region_words
+            self.say(f"Run {run} left something, or is still under way. Once it has ended, run this with "
+                     f"--clean-up {run}{where}")
+        raise Refuse("Things of an earlier run are there, so nothing was made")
+
+    @staticmethod
+    def disk_name(disk):
+        """The disk's Name, when both its tags are as a run gives them, for the removal finds it by both."""
+        tags = {text_at(t, "Key"): text_at(t, "Value") for t in items(disk, "Tags")}
+        project, name = tags.get("agentspace-project"), tags.get("Name")
+        return name if project and name == f"{project}-disk" else project
 
     def list_topics(self):
         """The ARN of every topic in the region, or None for an answer that does not say."""
@@ -785,8 +842,10 @@ class Check:
         if answer.ok:
             return WORKED, ""
         event = None if answer.role_not_taken else self.failed_event(stack, operation)
-        result = REFUSED if is_refusal(event or "") else answer.result
-        return result, event or answer.reason
+        reason = event or answer.reason
+        if part == "network" and re.search("VpcLimitExceeded|maximum number of VPCs", reason):
+            return FAILED, f"The region has no room for another VPC: {reason}"
+        return REFUSED if is_refusal(event or "") else answer.result, reason
 
     def failed_event(self, stack, operation):
         """Why the stack's newest `operation` failed: the oldest failure's reason, as
@@ -1046,7 +1105,23 @@ class Check:
     def disk_grown(self):
         kind = "ec2 modify-volume"
         if self.ask(kind, "--volume-id", self.facts["a disk"], "--size", "33").ok:
+            self.fact("a disk asked to grow", self.facts["a disk"])
             self.wait_for_disk(kind, "grown", lambda ds: ds and dig(ds[0], "Size") == 33)
+
+    def disk_growth_read(self):
+        kind, state = "ec2 describe-volumes-modifications", None
+        for read in range(READS):
+            if read:
+                self.pause()
+            answer = self.ask(kind, "--volume-ids", self.facts["a disk asked to grow"])
+            if answer.result == REFUSED:
+                return
+            state = text_at(answer.json, "VolumesModifications", 0, "ModificationState") if answer.ok else None
+            if state in ("optimizing", "completed"):
+                return
+            if state == "failed":
+                break
+        self.note(kind, FAILED, f"The disk's change was last seen {state or 'unread'}")
 
     def disk_detached(self):
         kind = "ec2 detach-volume"
@@ -1150,6 +1225,9 @@ class Check:
         if answer.ok:
             self.want("iam get-role", text_at(answer.json, "Role", "RoleName"), "Role")
 
+    def role_changed(self):
+        self.ask_iam("update-role", "--description", f"{self.own}, changed")
+
     def role_trust_changed(self):
         self.ask_iam("update-assume-role-policy", "--policy-document", compact(CHANGED_TRUST))
 
@@ -1167,6 +1245,29 @@ class Check:
         answer = self.ask_iam("list-role-policies")
         if answer.ok:
             self.want(kind, dig(answer.json, "PolicyNames"), "PolicyNames")
+
+    def policy_attached(self):
+        """The product does not make this call, so it is not on the list: it gives the next two something to read
+        and to take off."""
+        for turn in range(6):
+            if turn:
+                self.pause()
+            answer = self.call("iam attach-role-policy", "--role-name", self.own, "--policy-arn", READ_ONLY)
+            if answer.ok:
+                self.fact("an attached policy")
+                return
+            if "NoSuchEntity" not in answer.reason:
+                break
+        self.note("iam detach-role-policy", NOT_MADE, f"needs an attached policy: {answer.reason}")
+
+    def attached_policies_listed(self):
+        kind = "iam list-attached-role-policies"
+        answer = self.ask_iam("list-attached-role-policies")
+        if answer.ok:
+            self.want(kind, dig(answer.json, "AttachedPolicies"), "AttachedPolicies")
+
+    def policy_detached(self):
+        self.ask_iam("detach-role-policy", "--policy-arn", READ_ONLY)
 
     def role_policy_deleted(self):
         self.guard(self.own)
@@ -1312,6 +1413,11 @@ class Check:
         answer = self.call("iam get-role", "--role-name", self.own)
         return True if answer.ok else False if "NoSuchEntity" in answer.reason else None
 
+    def detach_policy(self):
+        """Asked without a look, so that a look that is refused cannot keep it on. Of a role or a policy that is
+        not there AWS says so, and nothing is changed."""
+        self.call("iam detach-role-policy", "--role-name", self.guard(self.own), "--policy-arn", READ_ONLY)
+
     def remove_role(self):
         if self.look_twice(self.role_there) is False:
             return
@@ -1319,6 +1425,7 @@ class Check:
         for turn in range(6):
             if turn:
                 self.pause()
+            self.detach_policy()
             listed = self.call("iam list-role-policies", "--role-name", name)
             for policy in items(listed.json, "PolicyNames") if listed.ok else []:
                 if policy == name:
@@ -1354,6 +1461,8 @@ class Check:
         as a disk that the host held, or a stack that a cut deploy made after it was looked for."""
         self.removing = True
         self.signals_said = min(self.signals, 1)
+        # First, and again with its role: the stacks take many minutes, and it is the one thing that gives a right.
+        self.safely(self.detach_policy)
         left = self.things()
         for _ in range(2):
             for _name, remove, _gone in left:
@@ -1438,7 +1547,7 @@ class Check:
 
     def finish(self, left):
         again = self.safely(self.read_age)
-        newer = again is not None and again[0] is not None and again[0] != self.issued_at
+        other = again[0] if again and again[0] != self.issued_at else None
         for kind, need in ENDING.items():
             missing = f"No profile {STACKS}" if kind == "sts assume-role" and not self.stacks_profile else None
             self.settle(kind, None, missing or f"needs {need}")
@@ -1455,12 +1564,14 @@ class Check:
                      "about the role")
         if self.started_age < 12 * 3600:
             self.say("The sign-in was under 12 hours old, so this run shows nothing about an old one")
-        if newer:
-            self.say("A newer sign-in came during the run, so this run shows nothing sure about the old one")
+        if other:
+            self.say("A newer sign-in came during the run, so this run shows nothing sure about the old one"
+                     if other > self.issued_at else
+                     "The sign-in was no longer ACTIVE at the end, so this run shows nothing sure about it")
         if self.signals:
             self.say("Interrupted")
         self.say_left(left)
-        good = (worked == len(self.settled) and self.control_judged and not newer and not self.signals
+        good = (worked == len(self.settled) and self.control_judged and not other and not self.signals
                 and not self.unexpected and not left)
         return 0 if good else 1
 
@@ -1519,7 +1630,7 @@ class DryRun(Check):
             self.stacks.add(stack)
         elif kind == DELETE:
             self.stacks.discard(stack)
-        elif kind == "cloudformation describe-stacks" and stack not in self.stacks:
+        elif kind == "cloudformation describe-stacks" and stack and stack not in self.stacks:
             return Answer(255, err="does not exist")
         elif kind == "sqs get-queue-url" and f"{self.own}-requests" not in self.stacks:
             return Answer(255, err="NonExistentQueue")
@@ -1545,7 +1656,8 @@ class DryRun(Check):
                 line[2], "<region signed in to>"))
         zones = ["<zone 1>", "<zone 2>"]
         return Answer(0, json.dumps({
-            "signin list-sessions": {"items": [{"issuedAt": int(time.time())}]},
+            "signin list-sessions": {"items": [{"issuedAt": int(time.time()), "status": "ACTIVE"}]},
+            "iam list-roles": {"Roles": []},
             "sts get-caller-identity": {"Account": "<account>"},
             "sts assume-role": {"Credentials": dict.fromkeys(("AccessKeyId", "SecretAccessKey", "SessionToken"),
                                                              "<session>")},
@@ -1556,13 +1668,14 @@ class DryRun(Check):
                 {"Location": z, "InstanceType": t} for z in zones for t in (FIRST_TYPE, SECOND_TYPE)]},
             "cloudformation describe-stacks": {"Stacks": [{"StackStatus": "CREATE_COMPLETE", "Outputs": [
                 {"OutputKey": key, "OutputValue": value} for key, value in (
-                    ("VpcId", "<network>"), ("Subnet1", "<subnet>"), ("InstanceId", "<instance>"))]}]},
+                    ("VpcId", "<network>"), ("Subnet1", "<subnet>"), ("InstanceId", "<instance>"))]}] * bool(stack)},
             "cloudformation describe-stack-events": {"StackEvents": [{}]},
             "ssm get-parameter": {"Parameter": {"Value": "<image>"}},
             "ec2 describe-instances": {"Reservations": [{"Instances": [{
                 "State": {"Name": "running"}, "Placement": {"AvailabilityZone": zones[0]},
                 "BlockDeviceMappings": [{"Ebs": {"VolumeId": "<root disk>"}}]}]}]},
             "ec2 describe-volumes": {"Volumes": [self.disk] if self.disk else []},
+            "ec2 describe-volumes-modifications": {"VolumesModifications": [{"ModificationState": "completed"}]},
             "ssm describe-instance-information": {"InstanceInformationList": [{"PingStatus": "Online"}]},
             "ssm send-command": {"Command": {"CommandId": "<command>"}},
             "ssm get-command-invocation": {"Status": "Success"},
@@ -1599,7 +1712,7 @@ def parse(argv):
         raise Refuse(f"Refused: {LIVE_REGION} holds agentspace's live topic, queue and hosts, so nothing was asked")
     if not re.fullmatch(r"[a-z]{2}(-[a-z]{2,12}){1,3}-[0-9]{1,2}", given.region):
         raise Refuse("The region is not of the form us-east-1")
-    if given.clean_up is not None and not re.fullmatch("[0-9]{8}[a-z]{2}", given.clean_up):
+    if given.clean_up is not None and not re.fullmatch(A_RUN, given.clean_up):
         raise Refuse("The run is not of its form, 8 digits and 2 letters, as a run's first line gives it")
     return given
 
