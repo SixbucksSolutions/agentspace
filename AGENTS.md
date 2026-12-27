@@ -1007,8 +1007,7 @@ D127's per-agent figure; Terry left the choice of option (a) to the architect.
   `c8a.large` on `linux/amd64`, for a long-lived lease whose sessions build nothing, such as a
   resident architect's between turns. A plan MUST NOT be sized `xs`, and `windows/amd64` answers it
   `unsatisfiable` with `unsupported_size`. A resident lease MAY also take `m` (D139 E2, amending
-  D138's R1), which is the architect's size during Terry's work sessions. From v1.16's install that `m` has 8 GiB, and
-  `--memory 16` beside `--resident --size m` keeps what it had.
+  D138's R1), which is the architect's size during Terry's work sessions. From v1.16's install a plain `m` has 8 GiB.
 - **The size is asked through the lease, never set by hand for a turn** (D69). The lease resizes the
   host when no ready lease holds it (D66, D68), which stops and starts the instance and keeps the
   disk. A host serving other leases at a smaller size answers `no_capacity`, so those leases are
@@ -1029,8 +1028,10 @@ D127's per-agent figure; Terry left the choice of option (a) to the architect.
   `scripts\heavy-gate.ps1` from a `git archive` of the head, posts the counts as a PR comment, and
   writes no code. The architect MUST NOT merge such a PR before that comment. Only a story with no
   Linux-testable part MAY be laid out on the laptop.
-- **The architect's resident lease is made at `m` when Terry's work session starts** (D139 E2), so
-  a turn's plan of `m` or smaller is placed on the same host with no resize. A plan sized `l` or
+- **The architect's resident lease is made at `m` when Terry's work session starts** (D139 E2), **and from v1.16's install it
+  MUST ask `--memory 16` too** (`--resident --size m --memory 16`; D217 M4, M6), so
+  a turn's plan of `m` or smaller is placed on the same host with no resize. Held at 8 GiB, a plan of 3 agents or more is
+  refused with `no_capacity`. A plan sized `l` or
   `xl` resizes the host, which restarts it and ends the architect's session, so such a turn MUST be
   brought to Terry before its lease is asked.
 - **Each use is sized for its own peak**: the next lease at a smaller size brings the host back down

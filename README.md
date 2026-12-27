@@ -7,8 +7,8 @@ stopped once its project holds no live lease, and from v1.05 the last release of
 on its platform stops it at once, when its host is ready ([A host's life](#a-hosts-life)). Lead
 agents are told to "run this in agentspace".
 
-**New to agentspace? Everything a lease can ask for is in one table, with a line to copy for each:
-[What a lease can ask for](docs/using-agentspace.md#what-a-lease-can-ask-for)**: size, memory, disks, GPU, label,
+**New to agentspace? [What a lease can ask for](docs/using-agentspace.md#what-a-lease-can-ask-for) is one table, with
+a line to copy for each**: size, memory, disks, GPU, label,
 plan and length, on Linux and on Windows. From v1.16 a Linux size has half the memory it had, and `--memory` asks for
 more (D217).
 
