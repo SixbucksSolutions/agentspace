@@ -331,28 +331,62 @@ def child_environment(session=None):
     return env
 
 
-def end_child(child):
-    """Ends the process and what it started: `ssm start-session` starts the Session Manager plugin."""
+class Job:
+    """On Windows, the process of one call and all that it starts, as the system itself keeps them together. The
+    Session Manager plugin is started by the AWS CLI, and MUST end with it."""
+
+    def __init__(self, child):
+        import ctypes
+        from ctypes import wintypes
+        kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+        for name, answer, *takes in (
+                ("CreateJobObjectW", wintypes.HANDLE, ctypes.c_void_p, wintypes.LPCWSTR),
+                ("AssignProcessToJobObject", wintypes.BOOL, wintypes.HANDLE, wintypes.HANDLE),
+                ("TerminateJobObject", wintypes.BOOL, wintypes.HANDLE, wintypes.UINT),
+                ("CloseHandle", wintypes.BOOL, wintypes.HANDLE)):
+            function = getattr(kernel, name)
+            function.restype, function.argtypes = answer, takes
+        self.kernel = kernel
+        self.handle = kernel.CreateJobObjectW(None, None)
+        # By the handle that Popen holds, never by the process's number. One that has ended already is not taken.
+        if self.handle:
+            kernel.AssignProcessToJobObject(self.handle, int(child._handle))
+
+    def end(self):
+        if self.handle:
+            self.kernel.TerminateJobObject(self.handle, 1)
+
+    def close(self):
+        if self.handle:
+            self.kernel.CloseHandle(self.handle)
+            self.handle = None
+
+
+def end_child(child, job):
+    """Ends the process, which has not been waited for, and what it started.
+
+    A process MUST NOT be ended by a number that can be somebody else's by then: a system gives a number out
+    again, Windows within seconds. So on Windows it goes by handles alone. `taskkill /T` MUST NOT come back: it
+    finds children by their parent's number, and would take a stranger whose parent, long ended, once had the
+    number of ours. Elsewhere the number is the child's own, and its group's, until the child is waited for, so
+    both signals are sent before that.
+    """
     if WINDOWS:
-        taskkill = os.path.join(os.environ.get("SystemRoot", r"C:\Windows"), "System32", "taskkill.exe")
-        try:
-            subprocess.run([taskkill, "/T", "/F", "/PID", str(child.pid)], stdin=subprocess.DEVNULL,
-                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=30,
-                           creationflags=subprocess.CREATE_NO_WINDOW)
-        except (OSError, subprocess.SubprocessError):
-            pass
+        if job:
+            job.end()
+        # By Popen's own handle, for a child that no job took.
         child.kill()
     else:
-        # The child leads a process group of its own, so its process ID names the group.
-        for number in (signal.SIGTERM, signal.SIGKILL):
+        for number, seconds in ((signal.SIGTERM, 5), (signal.SIGKILL, 0)):
             try:
                 os.killpg(child.pid, number)
             except (ProcessLookupError, PermissionError):
                 break
-            try:
-                child.wait(5)
-            except subprocess.TimeoutExpired:
-                pass
+            end = time.monotonic() + seconds
+            # WNOWAIT looks and leaves the child as it is.
+            while time.monotonic() < end and not os.waitid(
+                    os.P_PID, child.pid, os.WEXITED | os.WNOHANG | os.WNOWAIT):
+                time.sleep(0.05)
     try:
         child.wait(10)
     except subprocess.TimeoutExpired:
@@ -376,6 +410,7 @@ def run_process(command, env, bound, until, watch):
                                  stdout=subprocess.PIPE, stderr=subprocess.PIPE, **group)
     except OSError:
         return Answer(None, err="The AWS CLI could not be started")
+    job = None
     out, err = bytearray(), bytearray()
 
     def read(stream, into):
@@ -392,6 +427,8 @@ def run_process(command, env, bound, until, watch):
                for pair in ((child.stdout, out), (child.stderr, err))]
     ended_for = None
     try:
+        # At once, since what the child starts before it is in the job is not.
+        job = Job(child) if WINDOWS else None
         for reader in readers:
             reader.start()
         deadline = time.monotonic() + bound
@@ -410,7 +447,9 @@ def run_process(command, env, bound, until, watch):
     finally:
         # A child MUST NOT outlive its call, whatever is raised here.
         if child.poll() is None:
-            end_child(child)
+            end_child(child, job)
+        if job:
+            job.close()
         for reader in readers:
             if reader.ident is not None:
                 reader.join(5)

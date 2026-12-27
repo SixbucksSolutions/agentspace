@@ -20,6 +20,8 @@ No test prints an environment or a value from one.
 """
 
 import argparse
+import ast
+import contextlib
 import fnmatch
 import functools
 import io
@@ -28,6 +30,7 @@ import os
 import py_compile
 import queue
 import re
+import secrets
 import shutil
 import signal
 import subprocess
@@ -786,9 +789,9 @@ def parse_call(argv):
     return (key + " " + waiter if waiter else key), region, profile, options, waiter
 
 
-def settings_values(profile):
+def settings_values(env, profile):
     """The settings file's values of one profile, as `aws configure get` reads them, or None."""
-    path = os.environ.get("AWS_CONFIG_FILE")
+    path = env.get("AWS_CONFIG_FILE")
     values, current, there = {}, None, False
     try:
         lines = Path(path).read_text(encoding="utf-8").splitlines()
@@ -833,8 +836,9 @@ def template_shape(path):
 
 
 class StandIn:
-    def __init__(self, folder, argv):
-        self.folder, self.argv = Path(folder), argv
+    def __init__(self, folder, argv, env):
+        self.folder, self.argv, self.env = Path(folder), argv, env
+        self.id = secrets.token_hex(8)
         self.state = read_json(self.folder / "state.json", None) or new_state()
         self.faults = read_json(self.folder / "faults.json", [])
 
@@ -851,11 +855,11 @@ class StandIn:
 
     def session(self):
         """(the names of the session variables set, the number of the session they are)."""
-        names = [n for n in SESSION_VARS if os.environ.get(n)]
+        names = [n for n in SESSION_VARS if self.env.get(n)]
         if not names:
             return names, None
         for number in range(1, self.state["sessions"] + 1):
-            if all(os.environ.get(n) == v for n, v in session_values(number).items()):
+            if all(self.env.get(n) == v for n, v in session_values(number).items()):
                 return names, number
         return names, "unknown"
 
@@ -863,8 +867,8 @@ class StandIn:
     def run(self):
         names, session = self.session()
         entry = {
-            "phase": "start", "pid": os.getpid(), "args": self.argv, "vars": names,
-            "session": session, "mixed": [n for n in MIXED_VARS if n in os.environ],
+            "phase": "start", "id": self.id, "args": self.argv, "vars": names,
+            "session": session, "mixed": [n for n in MIXED_VARS if n in self.env],
         }
         if not WINDOWS:
             entry["pgrp"] = os.getpgrp()
@@ -901,7 +905,7 @@ class StandIn:
             self.save()
             sys.stderr.write("\n" + refusal.text + "\n")
             status = refusal.status
-        self.log({"phase": "end", "pid": os.getpid(), "kind": kind, "status": status})
+        self.log({"phase": "end", "id": self.id, "kind": kind, "status": status})
         return status
 
     def fault(self, kind, stack, session):
@@ -928,10 +932,10 @@ class StandIn:
         return text.replace("{stack}", stack).replace("{run}", run)
 
     def hang(self, kind, seconds, mark):
-        """Say where the call is, then stay there."""
+        """Say where the call is, then stay there, unless the test says to end."""
         self.save()
-        (self.folder / ("mark-" + mark)).write_text(str(os.getpid()), encoding="utf-8")
-        time.sleep(seconds)
+        (self.folder / ("mark-" + mark)).write_text(self.id, encoding="utf-8")
+        stay(self.folder, seconds)
         self.state = read_json(self.folder / "state.json", self.state)
 
     def do(self, kind, region, profile, options, fault):
@@ -963,7 +967,7 @@ class StandIn:
     # Settings, sts and signin.
     def do_configure_get(self, region, one, options, profile):
         values = settings_values(
-            profile or os.environ.get("AWS_PROFILE") or os.environ.get("AWS_DEFAULT_PROFILE"))
+            self.env, profile or self.env.get("AWS_PROFILE") or self.env.get("AWS_DEFAULT_PROFILE"))
         if values is None:
             raise Refusal("The config profile ({}) could not be found".format(profile), 255)
         value = values.get(one["name"])
@@ -1656,8 +1660,139 @@ class StandIn:
         return ""
 
 
+# A test here MUST NOT end a process by its number, nor take a number for a process of its own. A system
+# gives a number out again once its process has ended, Windows within seconds, and a process that then
+# has it is somebody else's: on 2026-12-27 this file ended other programs on a laptop that way (#0541).
+# So no number of a stand-in is kept at all. A stand-in holds a file of its own locked for as long as it
+# lives, which the system lets go however it ends, and it ends itself when a file says so. Neither can
+# reach a process that is not a stand-in of this run. A comparison of start times would still leave a
+# moment between the look and the kill; here nothing is killed.
+
+
+def takes(file):
+    """Whether this process now holds the lock of `file`, which no other holds then."""
+    try:
+        if WINDOWS:
+            import msvcrt
+
+            file.seek(0)
+            msvcrt.locking(file.fileno(), msvcrt.LK_NBLCK, 1)
+        else:
+            import fcntl
+
+            fcntl.flock(file, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        return False
+    return True
+
+
+def lets_go(file):
+    """Windows may let a lock go only some time after its file is closed, unless it is told to."""
+    if WINDOWS:
+        import msvcrt
+
+        file.seek(0)
+        msvcrt.locking(file.fileno(), msvcrt.LK_UNLCK, 1)
+
+
+@contextlib.contextmanager
+def living(folder):
+    """While this lasts, or until the process ends in any way, `running(folder)` counts it."""
+    path = Path(folder) / ("living-" + secrets.token_hex(8))
+    with open(path, "ab+") as file:
+        # A test that looks holds the lock for a moment.
+        while not takes(file):
+            time.sleep(0.01)
+        try:
+            yield
+        finally:
+            lets_go(file)
+    with contextlib.suppress(OSError):
+        path.unlink()
+
+
+def running(folder):
+    """How many processes hold a lock in `folder`. The file of one that has ended is taken away."""
+    count = 0
+    for path in Path(folder).glob("living-*"):
+        try:
+            with open(path, "rb+") as file:
+                held = not takes(file)
+                if not held:
+                    lets_go(file)
+            if not held:
+                path.unlink()
+        except FileNotFoundError:
+            continue
+        except OSError:
+            # Windows gives no file that is being taken away, so this one is looked at again.
+            held = True
+        count += held
+    return count
+
+
+def gone(folder, seconds=5.0):
+    """How many processes still hold a lock in `folder` once none does, or after `seconds`."""
+    end = time.monotonic() + seconds
+    while True:
+        left = running(folder)
+        if not left or time.monotonic() > end:
+            return left
+        time.sleep(0.05)
+
+
+def stay(folder, seconds):
+    """Waits, and ends this process when the test asks for it."""
+    end = time.monotonic() + seconds
+    while time.monotonic() < end:
+        if (Path(folder) / "stop").exists():
+            sys.exit(9)
+        time.sleep(0.02)
+
+
+def end_all(folder):
+    """Asks each process that stays in `folder` to end, and says how many did not."""
+    (Path(folder) / "stop").touch()
+    try:
+        return gone(folder, 15)
+    finally:
+        (Path(folder) / "stop").unlink()
+
+
 def stand_in(folder, argv):
-    return StandIn(folder, argv).run()
+    with living(folder):
+        return StandIn(folder, argv, os.environ).run()
+
+
+def drive(check, argv):
+    """The check at `check`, with its calls answered in its own process. It makes some hundred calls, and a
+    process for each is most of a run's time, above all on Windows. Everything else is the check's own. A call
+    that a fault makes wait is still a process, since only one can be waited for, cut or left behind."""
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location("aws_age_check", check)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    by_process = module.run_process
+
+    def answer(command, env, bound, until, watch):
+        folder, line = Path(command[1]).parent, command[2:]
+        waits = [rule["kind"] for rule in read_json(folder / "faults.json", [])
+                 if rule["do"] in ("hang", "slow")]
+        if any(line[:2] == kind.split(" ")[:2] for kind in waits):
+            return by_process(command, env, bound, until, watch)
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = StandIn(folder, line, env).run()
+        watch()
+        if until:
+            found = until.decode() in out.getvalue()
+            return module.Answer(0) if found else module.Answer(
+                code or 1, out.getvalue(), err.getvalue() or "The session ended with no answer from sshd")
+        return module.Answer(code, out.getvalue(), err.getvalue())
+
+    module.run_process = answer
+    return module.main(argv)
 
 
 LAUNCHER = """import importlib.util, sys
@@ -1665,47 +1800,15 @@ sys.dont_write_bytecode = True
 spec = importlib.util.spec_from_file_location("age_check_tests", {tests!r})
 module = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(module)
-sys.exit(module.stand_in({folder!r}, sys.argv[1:]))
+sys.exit(module.{call}({folder!r}, sys.argv[1:]))
 """
 
 # ---------------------------------------------------------------------------------------------
 # The bench: one throwaway folder, its home, its stand-in and its runs
 # ---------------------------------------------------------------------------------------------
 
-EVERY_PID = set()
-
-
-def alive(pid):
-    if WINDOWS:
-        import ctypes
-
-        kernel = ctypes.windll.kernel32
-        handle = kernel.OpenProcess(0x1000, False, pid)
-        if not handle:
-            return False
-        code = ctypes.c_ulong()
-        kernel.GetExitCodeProcess(handle, ctypes.byref(code))
-        kernel.CloseHandle(handle)
-        return code.value == 259
-    try:
-        state = Path("/proc/%d/stat" % pid).read_text().rsplit(")", 1)[1].split()[0]
-        return state != "Z"
-    except OSError:
-        pass
-    try:
-        os.kill(pid, 0)
-    except OSError:
-        return False
-    return not Path("/proc").is_dir()
-
-
-def gone(pids, seconds=5.0):
-    end = time.time() + seconds
-    while True:
-        left = [p for p in pids if alive(p)]
-        if not left or time.time() > end:
-            return left
-        time.sleep(0.05)
+# Every folder that a process of this file may hold a lock in.
+FOLDERS = []
 
 
 def sign_in_items(age_seconds):
@@ -1739,7 +1842,7 @@ def compiled():
     when the process ends."""
     folder = tempfile.TemporaryDirectory(prefix="age-compiled-")
     text = Path(__file__).read_text(encoding="utf-8").partition("\n# The bench: ")[0]
-    text = re.sub(r"(?m)^import (?:argparse|py_compile|queue|types|unittest)$", "", text)
+    text = re.sub(r"(?m)^import (?:argparse|ast|py_compile|queue|subprocess|types|unittest)$", "", text)
     source = Path(folder.name) / "stand_in.py"
     source.write_text(text, encoding="utf-8")
     py_compile.compile(str(source), cfile=str(source) + "c", doraise=True)
@@ -1748,7 +1851,8 @@ def compiled():
 
 class Bench:
     def __init__(self, case, stacks=True, run_command=True, faults=(), control=CONTROL_REFUSED,
-                 age=OLD, settings=None):
+                 age=OLD, settings=None, processes=False):
+        self.processes = processes      # Whether every call is a process of its own, as in a real run.
         self.folder = Path(tempfile.mkdtemp(prefix="age-check-"))
         case.addCleanup(self.close)
         self.home = self.folder / "home"
@@ -1757,13 +1861,10 @@ class Bench:
         self.empty = self.folder / "empty"
         for folder in (self.home / ".aws", self.aws, self.tmp, self.empty):
             folder.mkdir(parents=True)
+        FOLDERS.append(self.aws)
         self.check = CHECK
-        program = self.aws / "aws.py"
-        program.write_text(
-            LAUNCHER.format(tests=str(Path(compiled().name) / "stand_in.pyc"), folder=str(self.aws)),
-            encoding="utf-8",
-        )
-        self.program = program
+        self.program = self.aws / "aws.py"
+        self.launcher(self.program, "stand_in", self.aws)
         self.settings = self.home / ".aws" / "config"
         if settings is None:
             settings = self.usual_settings(stacks, run_command)
@@ -1778,6 +1879,12 @@ class Bench:
         state["sign_ins"] = sign_in_items(age)
         write_json(self.aws / "state.json", state)
         self.faults(list(faults) + ([control] if control else []))
+
+    @staticmethod
+    def launcher(path, call, folder):
+        path.write_text(
+            LAUNCHER.format(tests=str(Path(compiled().name) / "stand_in.pyc"), call=call, folder=str(folder)),
+            encoding="utf-8")
 
     @staticmethod
     def usual_settings(stacks, run_command):
@@ -1870,9 +1977,13 @@ class Bench:
             {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP}
             if WINDOWS else {"start_new_session": True}
         )
+        started = self.check
+        if not self.processes:
+            started = self.folder / "drive.py"
+            self.launcher(started, "drive", self.check)
         try:
             return subprocess.Popen(
-                [sys.executable, "-I", "-B", str(self.check)] + list(args),
+                [sys.executable, "-I", "-B", str(started)] + list(args),
                 stdin=subprocess.DEVNULL, stdout=stdout or out, stderr=err, env=self.env(**knobs),
                 cwd=str(self.folder), **extra
             )
@@ -1897,7 +2008,7 @@ class Bench:
         end = time.time() + seconds
         while time.time() < end:
             if path.is_file() and path.read_text(encoding="utf-8"):
-                return int(path.read_text(encoding="utf-8"))
+                return path.read_text(encoding="utf-8")
             if process.poll() is not None:
                 break
             time.sleep(0.02)
@@ -1920,21 +2031,13 @@ class Bench:
         target.write_text(text.replace(old, new), encoding="utf-8")
         self.check = tree / "scripts" / "live" / "aws-age-check.py"
 
-    def pids(self):
-        return {e["pid"] for e in self.log()}
-
     def close(self):
-        pids = self.pids()
-        EVERY_PID.update(pids)
-        left = gone(pids)
-        for pid in left:
-            try:
-                os.kill(pid, signal.SIGTERM if WINDOWS else signal.SIGKILL)
-            except OSError:
-                pass
+        left = gone(self.aws)
+        if left:
+            end_all(self.aws)
         shutil.rmtree(self.folder, ignore_errors=True)
         if left:
-            raise AssertionError("{} stand-in processes were left running".format(len(left)))
+            raise AssertionError("{} stand-in processes were left running".format(left))
 
 
 CASE_LINE = re.compile(
@@ -2455,7 +2558,7 @@ class WholeRunTests(Base):
     @classmethod
     def whole(cls):
         if cls.shared is None:
-            cls.shared = Bench(ClassCleanup(cls)).run()
+            cls.shared = Bench(ClassCleanup(cls), processes=True).run()
         return cls.shared
 
     def test_lines(self):
@@ -3149,11 +3252,11 @@ class HalfMadeTests(Base):
         """The clean-up of a run killed in its first `kind`, and how many calls came before it."""
         bench.faults([{"kind": kind, "do": "hang"}])
         process = bench.start()
-        child = bench.mark("hang", process)
+        bench.mark("hang", process)
         process.kill()
         process.wait()
-        os.kill(child, signal.SIGTERM if WINDOWS else signal.SIGKILL)
-        self.assertEqual(gone([child]), [])
+        self.assertEqual(running(bench.aws), 1, "The call outlives the run that is killed")
+        self.assertEqual(end_all(bench.aws), 0)
         first = Result(bench, -9)
         self.assertTrue(first.run, "The first line was flushed before the run was killed")
         self.assertTrue(bench.left(), "The killed run left something")
@@ -3649,9 +3752,11 @@ class SignalTests(Base):
         return [signal.SIGINT, signal.SIGTERM, signal.SIGHUP]
 
     def send(self, process, number):
-        """To the check's whole group, as a terminal does."""
+        """To the check's whole group, as a terminal does. Its number is its own until it has been waited for,
+        so this MUST be sent to a process that is not known to have ended."""
+        self.assertIsNone(process.poll(), "The run had ended before the signal")
         if WINDOWS:
-            os.kill(process.pid, number)
+            process.send_signal(number)
         else:
             os.killpg(process.pid, number)
 
@@ -3675,14 +3780,14 @@ class SignalTests(Base):
                 bench = Bench(self, faults=[{
                     "kind": "cloudformation deploy", "stack": "-host", "do": "hang"}])
                 process = bench.start()
-                child = bench.mark("hang", process)
+                bench.mark("hang", process)
                 early = (bench.folder / "stdout").read_text(encoding="utf-8")
                 self.assertIn("sts get-caller-identity", early, "Each line is flushed")
                 began = time.time()
                 self.send(process, number)
                 result = bench.finish(process)
                 self.assertLess(time.time() - began, 45, "The deploy was ended, not waited for")
-                self.assertEqual(gone([child]), [])
+                self.assertEqual(gone(bench.aws), 0)
                 self.assertEqual(bench.calls("ssm send-command"), [], "No further step starts")
                 self.interrupted(result)
 
@@ -3692,16 +3797,16 @@ class SignalTests(Base):
         child = bench.mark("slow", process)
         self.send(process, self.signals()[0])
         result = bench.finish(process)
-        ended = [e for e in bench.log("end") if e["pid"] == child]
+        ended = [e for e in bench.log("end") if e["id"] == child]
         self.assertEqual([e["status"] for e in ended], [0], "The short call was let end")
         self.assertEqual(bench.calls("ssm send-command"), [], "No further step starts")
         self.assertEqual(result.verdict("ec2 create-tags"), ["Worked"], result.brief())
         # Windows has no call that reads another process's group, so this is shown on Linux alone;
         # there the CTRL_BREAK above, which reaches the check's group only, shows the same.
         if not WINDOWS:
-            self.assertEqual(
-                [e["args"][:2] for e in bench.log() if e["pgrp"] == process.pid], [],
-                "Each child has a process group of its own")
+            groups = [e["pgrp"] for e in bench.log() if e["id"] == child]
+            self.assertEqual(len(groups), 1)
+            self.assertNotEqual(groups[0], process.pid, "A child has a process group of its own")
         self.interrupted(result)
 
     def test_while_a_policy_is_attached(self):
@@ -4033,6 +4138,56 @@ class WindowsUnitTests(Base):
         self.assertEqual(asked["creationflags"], 0x8000200)
 
 
+class EndingTests(Base):
+    """What the check ends: the process of its call and what that started, and nothing else."""
+
+    CODE = ("import subprocess, sys; sys.path.insert(0, sys.argv[1]); import stand_in\n"
+            "context = stand_in.living(sys.argv[2]); context.__enter__()\n"
+            "if len(sys.argv) > 3: subprocess.Popen([sys.executable, '-c', sys.argv[3]] + sys.argv[1:3])\n"
+            "print(1, flush=True)\n"
+            "stand_in.stay(sys.argv[2], 60)\n")
+
+    def folder(self):
+        folder = tempfile.mkdtemp(prefix="age-ending-")
+        FOLDERS.append(folder)
+        self.addCleanup(shutil.rmtree, folder, True)
+        self.addCleanup(end_all, folder)
+        return folder
+
+    def command(self, folder, *more):
+        return [sys.executable, "-c", self.CODE, compiled().name, folder, *more]
+
+    def test_a_call_that_is_cut_takes_what_it_started_and_no_more(self):
+        module, ours, others = load_check(), self.folder(), self.folder()
+        other = subprocess.Popen(self.command(others), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE)
+        self.addCleanup(other.wait)
+        self.addCleanup(end_all, others)
+        self.addCleanup(other.stdout.close)
+        other.stdout.readline()
+        with self.assertRaises(module.Cut):
+            module.run_process(self.command(ours, self.CODE), dict(os.environ), 60, None,
+                               lambda: running(ours) == 2)
+        self.assertEqual(gone(ours), 0, "The call and the process it started have ended")
+        self.assertEqual(running(others), 1, "A process that is not the call's goes on")
+
+    def test_neither_file_ends_a_process_by_a_number_that_can_be_anothers(self):
+        """Of what the code says, its comments and docstrings aside. The one plant is written as text."""
+        for path in (CHECK, Path(__file__)):
+            tree = ast.parse(path.read_text(encoding="utf-8"))
+            names = [node.attr for node in ast.walk(tree) if isinstance(node, ast.Attribute)]
+            by_os = [node.attr for node in ast.walk(tree) if isinstance(node, ast.Attribute)
+                     and isinstance(node.value, ast.Name) and node.value.id == "os"]
+            self.assertNotIn("kill", by_os, path.name)
+            self.assertEqual(by_os.count("killpg"), 1, "To a child that is not waited for yet, " + path.name)
+            said = {node.value.value for node in ast.walk(tree)
+                    if isinstance(node, ast.Expr) and isinstance(node.value, ast.Constant)}
+            words = [node.value for node in ast.walk(tree)
+                     if isinstance(node, ast.Constant) and isinstance(node.value, str) and node.value not in said]
+            for word in ("task" + "kill", "Terminate" + "Process", "Open" + "Process"):
+                self.assertNotIn(word, names, path.name)
+                self.assertEqual([w[:80] for w in words if word in w], [], path.name)
+
+
 class GuardUnitTests(Base):
     def test_only_this_runs_names_pass_the_guard(self):
         check = load_check().Check("us-east-1", "12270101ab", [])
@@ -4210,7 +4365,7 @@ class PlantTests(Base):
 class SideBySideTests(Base):
     """The runner itself, on a small file of tests that uses it."""
 
-    SMALL = """import importlib.util, os, subprocess, sys, time, unittest
+    SMALL = """import importlib.util, os, subprocess, sys, tempfile, time, unittest
 spec = importlib.util.spec_from_file_location("runner", {runner!r})
 runner = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(runner)
@@ -4237,10 +4392,28 @@ if __name__ == "__main__":
     DIES = "    def test_dies(self):\n        os._exit(3)\n"
     MISSING = ("    if '--worker' not in sys.argv:\n"
                "        def test_not_in_a_worker(self):\n            pass\n")
-    LEAKS = ("    def test_leaks(self):\n        null = subprocess.DEVNULL\n"
-             "        child = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'],\n"
-             "                                 stdin=null, stdout=null, stderr=null)\n"
-             "        runner.EVERY_PID.add(child.pid)\n        self.addCleanup(print, 'Left', child.pid)\n")
+    # A process that stays in a folder of the runner's until it is told to end.
+    STAYS = ("        code = 'import sys; sys.path.insert(0, sys.argv[1]); import stand_in; '\n"
+             "        code += 'context = stand_in.living(sys.argv[2]); context.__enter__(); '\n"
+             "        code += 'print(1, flush=True); stand_in.stay(sys.argv[2], 60)'\n"
+             "        child = subprocess.Popen([sys.executable, '-c', code, runner.compiled().name, folder],\n"
+             "                                 stdin=subprocess.DEVNULL, stdout=subprocess.PIPE)\n"
+             "        child.stdout.readline()\n")
+    LEAKS = ("    def test_leaks(self):\n        folder = tempfile.mkdtemp()\n"
+             "        runner.FOLDERS.append(folder)\n" + STAYS)
+    # A process that is no stand-in, whose number the log of a run holds: what a number given out again is.
+    NOT_OURS = ("    def test_not_ours(self):\n        folder = tempfile.mkdtemp()\n" + STAYS +
+                "        bench = runner.Bench(self)\n"
+                "        with open(bench.aws / 'log.jsonl', 'a') as log:\n"
+                "            print(runner.json.dumps({'phase': 'start', 'pid': child.pid}), file=log)\n"
+                "        bench.close()\n"
+                "        self.assertEqual(runner.gone(folder, 1), 1, 'A process that is not ours was ended')\n"
+                "        self.assertEqual(runner.end_all(folder), 0)\n        child.wait()\n")
+    # The fault of 2026-12-27, put back. The one process it can reach is the test's own, not waited for yet,
+    # so its number cannot be anybody else's.
+    BY_NUMBER = ("        left = gone(self.aws)\n        if left:\n",
+                 "        left = gone(self.aws)\n        for entry in self.log():\n"
+                 "            os.kill(entry['pid'], signal.SIGTERM)\n        if left:\n")
 
     def small(self, more="", loosened=None, args=("--jobs", "2")):
         folder = Path(tempfile.mkdtemp(prefix="age-runner-"))
@@ -4249,14 +4422,16 @@ if __name__ == "__main__":
         runner.parent.mkdir()
         text = Path(__file__).read_text(encoding="utf-8")
         if loosened:
-            self.assertEqual(text.count(loosened[0]), 2, "Once in the rule and once in its plant")
+            # A plant of one line stands here too, and one of several lines is written otherwise here.
+            self.assertEqual(text.count(loosened[0]), 1 if "\n" in loosened[0] else 2)
             text = text.replace(loosened[0], loosened[1])
         runner.write_text(text, encoding="utf-8")
         small = folder / "small.py"
         small.write_text(self.SMALL.format(runner=str(runner), more=more), encoding="utf-8")
         done = subprocess.run(
             [sys.executable, "-I", "-B", str(small)] + list(args), stdin=subprocess.DEVNULL,
-            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=120)
+            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=120,
+            env=dict(os.environ, TMP=str(folder), TEMP=str(folder), TMPDIR=str(folder)))
         return done.returncode, done.stdout.decode("utf-8", "replace")
 
     def test_all_good(self):
@@ -4291,9 +4466,21 @@ if __name__ == "__main__":
 
     def test_a_process_that_one_worker_left(self):
         code, out = self.small(self.LEAKS)
-        os.kill(int(re.search(r"Left (\d+)", out).group(1)), signal.SIGTERM)
         self.assertEqual(code, 1, out)
         self.assertIn("ZzNoStandInLeftTests.test_no_stand_in_is_left", out.splitlines()[-1])
+
+    def not_ours(self, loosened=None):
+        code, out = self.small(self.NOT_OURS, loosened)
+        self.assertIn("\nRan 4 tests", out)
+        if code:
+            self.assertIn("A process that is not ours was ended", out)
+        return code == 0
+
+    def test_a_process_that_is_not_ours_is_left_alone(self):
+        self.assertTrue(self.not_ours())
+
+    def test_the_kill_by_number_put_back_fails_that(self):
+        self.assertFalse(self.not_ours(self.BY_NUMBER))
 
     def test_a_loosened_runner_fails_these(self):
         self.assertFalse(self.dies(('"bad": [[name, words] for name in unit]', '"bad": []')))
@@ -4309,12 +4496,19 @@ class ZzNoStandInLeftTests(unittest.TestCase):
     """Last by name: nothing this file started is still running."""
 
     def test_no_stand_in_is_left(self):
-        self.assertEqual(len(gone(EVERY_PID)), 0)
+        left = [folder for folder in FOLDERS if gone(folder)]
+        for folder in left:
+            end_all(folder)
+        self.assertEqual(len(left), 0)
 
 
 # ---------------------------------------------------------------------------------------------
 # The tests side by side
 # ---------------------------------------------------------------------------------------------
+
+# A test sends Ctrl+Break. On Windows that goes to processes of the sender's console, so each process that
+# runs tests MUST have a console that nothing else is on: not the person's, and not another run's.
+OWN_CONSOLE = {"creationflags": subprocess.CREATE_NO_WINDOW} if WINDOWS else {}
 
 LAST = "ZzNoStandInLeftTests"
 # The longest tests start first, so that none is left to run alone at the end.
@@ -4387,7 +4581,7 @@ def side_by_side(module, jobs, verbose):
     def start():
         return subprocess.Popen(
             [sys.executable, "-I", "-B", str(Path(module.__file__).resolve()), "--worker"],
-            stdin=subprocess.PIPE, stdout=subprocess.PIPE, encoding="utf-8")
+            stdin=subprocess.PIPE, stdout=subprocess.PIPE, encoding="utf-8", **OWN_CONSOLE)
 
     def ask(process, unit):
         """Whether the worker answered. One that did not has failed what it was asked."""
@@ -4457,12 +4651,19 @@ def main(argv, module):
     parser.add_argument("--jobs", type=int, default=min(8, max(1, (os.cpu_count() or 2) // 2)))
     parser.add_argument("-v", "--verbose", action="store_true")
     parser.add_argument("--worker", action="store_true", help=argparse.SUPPRESS)
+    parser.add_argument("--alone", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("names", nargs="*", help="Run these tests alone, one after another")
     given = parser.parse_args(argv)
     if given.jobs < 1:
         parser.error("--jobs MUST be 1 or more")
     if given.worker:
         return worker(module)
+    if given.names and WINDOWS and not given.alone:
+        done = subprocess.run(
+            [sys.executable, "-I", "-B", str(Path(module.__file__).resolve()), "--alone"] + argv,
+            stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, **OWN_CONSOLE)
+        print(done.stdout.decode("utf-8", "replace"))
+        return done.returncode
     if given.names:
         done = unittest.main(module, argv=sys.argv[:1] + given.names, exit=False,
                              verbosity=2 if given.verbose else 1)
