@@ -104,21 +104,35 @@ of the change.
 ## Changes in v1.16, within v3
 
 **agentspace's v1.16 release (#0543) lets a lease say how much memory it needs, and which disks, within contract
-v3** (E1.16-T01-S06, #0606; D217, D218, D219). The contract's version stays v3, and its schemas keep their `$id`s. **A
-command line with neither `--memory` nor `--disk`, whose output holds no lease made with either, prints what v1.15
-printed, to the byte**, but for the help of `create`, and for the warning line and the earlier end of a `--wait` that
+v3** (E1.16-T01-S06, #0606; D217, D218, D219), and halves the memory a Linux size has from `s` up (E1.16-T02-S01, #0608;
+D217 M1). The contract's version stays v3, and its schemas keep their `$id`s. **A
+command line with none of `--memory`, `--disk`, `--plan` and `--epic`, whose output holds no lease made with any of them,
+prints what v1.15 printed, to the byte**, but for the help of `create`, and for the warning line and the earlier end of a `--wait` that
 #0542 adds, as said below.
 
-**The installed build does not serve either yet** (D218 G2, G9). It takes both flags, records what was asked and
-prints it, and answers every such lease `unsatisfiable`, with `unsupported_memory` or `unsupported_disk`: it makes no
-compute, no credential and no disk. So a caller SHOULD NOT give either until a later build of v1.16 serves them, which
+**From #0608 `--memory` is served, on every platform** ([Memory](#memory)): the lease gets compute with its size's vCPUs and at
+least that memory, or is `unsatisfiable` when no such compute exists.
+
+**A Linux size has half the memory it had, from `s` up, and a caller that needs what it had MUST ask for it** (D217 M1, M6;
+#0608): 2 GiB for each vCPU, where it was 4. `--memory 8` at `s`, 16 at `m`, 32 at `l`, 64 at `xl`, 128 at `2xl` and 256 at
+`4xl` each ask for what the size gave until then. `xs`, and every size on `windows/amd64`, are as they were. **It fails no
+v3 schema**, since `size` is the same text, and it breaks no lease that is `ready`. A project's next lease on compute that no
+lease holds changes that compute to what is asked.
+
+**A lease made with a plan asks for its memory by itself** (D217 M4), so it gets no less than it did, and it now has
+`memory_gib` ([Plan](#plan)).
+
+**The installed build does not serve `--disk` yet** (D218 G2, G9). It takes the flag, records what was asked and
+prints it, and answers every such lease `unsatisfiable`, with `unsupported_disk`: it makes no
+compute, no credential and no disk. So a caller SHOULD NOT give it until a later build of v1.16 serves it, which
 this section will say.
 
 | Change | Where | Could fail a v3 schema |
 |---|---|---|
 | `create --memory <GiB>` asks for memory, at the least, on any platform, and goes with every other flag but `--class` (D217 M2, M5) | [`create`](#agentspace-lease-create), [Memory](#memory), [Command lines](#command-lines) | No: an input v3 refused |
 | `create --disk <name>:<GiB>[,iops=<n>][,mbps=<n>]`, up to four times, asks for a disk, by a name, or on Windows by a letter, and goes with every other flag (D217 K1, D219 N1) | [`create`](#agentspace-lease-create), [Disk](#disk), [Command lines](#command-lines) | No: an input v3 refused |
-| `memory_gib` and `disks`, new members of the lease document, each on every lease made with its flag, in every state, and on no other | [Fields](#fields) | Yes: the lease and list schemas gain them in place, as `gpu`. Only a caller that reads a lease made with `--memory` or `--disk` can receive one |
+| `memory_gib` and `disks`, new members of the lease document, each on every lease made with its flag, in every state, and `memory_gib` on every lease made with a plan that a size holds too, from #0608 | [Fields](#fields) | Yes: the lease and list schemas gain them in place, as `gpu`. Only a caller that reads a lease made with `--memory`, `--disk` or a plan can receive one |
+| A size on `linux/arm64` and `linux/amd64` asks for 2 GiB of memory for each vCPU, where from `s` up it asked for 4 (#0608) | [Size](#size) | No: no document names a size's memory |
 | `unsupported_memory` and `unsupported_disk`, new reason codes, between `unsupported_size` and `plan_too_large`, so a lease has up to 6 reasons | [Fields](#fields) | Yes: the lease and list schemas gain them in place, by the same rule. Only a caller that reads a lease made with either flag can receive one |
 | `memory_gib` and `disks`, new members of the `create` request document, and its schema's refusal of `memory_gib` beside a `class` | [`create`](#agentspace-lease-create), [Schemas](#schemas) | No: an input v3 refused |
 | `memory` and `disk`, new values of the error document's `field`, of `usage` and `invalid_value` alone, and two new cases in which `usage` carries `field`, twenty-six in all | [Exit codes and errors](#exit-codes-and-errors) | Yes: the error schema gains them in place, as `gpu`. Only a command line with either flag can receive one |
@@ -126,7 +140,8 @@ this section will say.
 
 - **The lease state file gains both members too, and a program older than v1.16 refuses a file that holds either**
   ([docs/state.md, What a lease's memory and disks add](state.md#what-a-leases-memory-and-disks-add); D206 G2). So
-  from the first lease made with `--memory` or `--disk`, no older build MAY be installed while a record holds one.
+  from the first lease made with `--memory` or `--disk`, no older build MAY be installed while a record holds one. **From
+  #0608 the first lease made with a plan does the same**, with neither flag given, since its record has `memory_gib`.
 
 **v1.16 also says when a lease stays `pending` because AWS refused the host's stack** (E1.16-T01-S02, #0542; D215 R1,
 R2). This changes no document, schema, state, error or exit code.
@@ -1295,7 +1310,7 @@ and `list` prints an array of them.** Its schema is
 | `resident` | Boolean, always `true` | Every lease created with `--resident`, in every state, from v1.2 | The lease is a resident lease ([`create`](#agentspace-lease-create); D138 R2 and R3; architect, 2026-12-05, for v1.2-T04, pin P6). Never `false`: a lease that is not resident has no `resident` member. |
 | `gpu` | String, `l4` or `l40s` | Every lease created with `--gpu`, in every state, from v1.15 | The [GPU](#gpu) model asked for, normalized (D206 G1, G2). A lease that asked for none has no `gpu` member. |
 | `class` | String, `c`, `m` or `r` | Every lease created with `--class`, in every state, from v1.15 | The [class](#class) asked for, normalized (D206 G4c). A lease that asked for none has no `class` member. |
-| `memory_gib` | Integer, 1 to 65536 | Every lease created with `--memory`, in every state, from v1.16 | The [memory](#memory) asked for, in GiB (D217 M2). A lease that asked for none has no `memory_gib` member. |
+| `memory_gib` | Integer, 1 to 65536 | Every lease created with `--memory`, in every state, from v1.16, and from #0608 every lease created with a plan but one that is `plan_too_large` | The [memory](#memory) asked for, in GiB (D217 M2): `--memory`'s, the plan's ([Plan](#plan); D217 M4), or the larger when both ask. A lease that asked for none has no `memory_gib` member. |
 | `disks` | Array of objects, 1 to 4 | Every lease created with `--disk`, in every state, from v1.16 | The [disks](#disk) asked for, in the order they were given (D217 K1). A lease that asked for none has no `disks` member. |
 | `disks[].name` | String | Inside each disk | The disk's name, in lowercase, or on a Windows platform its letter, `D` to `G`, in uppercase (D219 N1). |
 | `disks[].gib` | Integer, 32 to 512, or to 16384 on a Windows platform | Inside each disk | The disk's size asked for, in GiB. |
@@ -1412,8 +1427,10 @@ plan, resident, with a GPU, with a class or with none of them.
   missing member as no label given.** It is never `null`.
 - **Two leases MAY have the same label**, so it MUST NOT be used to find a lease; its `id` is what names one.
 
-**`memory_gib` says a lease was created with `create --memory`, and `disks` that it was created with `create --disk`**
-(from v1.16, #0606; D217, D219), each on a lease of any kind: with a plan, resident, with a GPU or with none of them.
+**`memory_gib` says a lease was created with `create --memory` or with a plan, and `disks` that it was created with `create
+--disk`** (from v1.16, #0606, #0608; D217, D219), each on a lease of any kind: with a plan, resident, with a GPU or with none of
+them. **A plan's lease has the memory its plan asks for, `sized_for` beside it saying so**, or `--memory`'s when that is
+larger. One that is `plan_too_large` has `--memory`'s alone, or none.
 - **`create` sets each, and nothing changes it afterwards:** `get`, `renew`, `touch`, `release` and `list` print it as
   `create` did, in every state, `expired` and `released` included.
 - **Each says what was asked, normalized, not that the request could be met**, so an `unsatisfiable` lease carries it
@@ -1436,10 +1453,10 @@ plan, resident, with a GPU, with a class or with none of them.
 | `unsupported_platform` | No backend can provide the platform asked for: from v1.15, for a lease that asks for a GPU, every platform but `windows/amd64` is this reason (D206 G3; [GPU](#gpu)), and so it is for one that asks for a class (D206 G4c; [Class](#class)). |
 | `unsupported_profile` | No backend can provide the profile asked for, on the platform asked for: from agentspace's v0.12 release, a profile that does not go with the platform is this reason (D93; [Profile](#profile)). |
 | `unsupported_size` | No backend can provide the size asked for, on the platform asked for: from agentspace's v1.0 release, `xs` on `windows/amd64` is this reason (D131; [Size](#size)), and from v1.15, every size there but `xl`, `2xl` and `4xl`, and for a lease that asks for a GPU every size but those three on any platform (D206 G3, G4b; [GPU](#gpu)), and for a lease that asks for class `c` every size but `2xl` and `4xl` on any platform (D206 G4c; [Class](#class)), and for class `r` every size but `xl`, `2xl` and `4xl` (D206 G4f). |
-| `unsupported_memory` | From v1.16: no backend can provide the [memory](#memory) asked for. **The installed build serves none, so every lease that asks for memory has this reason**, whatever its platform and size, but one that is `plan_too_large`, which is always alone (D218 G2). |
+| `unsupported_memory` | From v1.16: no backend can provide the [memory](#memory) asked for with the vCPUs of the size asked for, or with the GPU (D217 M3). Beside `unsupported_size` it is listed only when no size has the memory. |
 | `unsupported_disk` | From v1.16: no backend can provide a [disk](#disk) asked for. **The installed build serves none, so every lease that asks for one has this reason**, but one that is `plan_too_large` (D218 G2). One reason names every disk. |
 | `plan_too_large` | The lease's turn of its plan, from `--plan` or `--epic`, has more agents at once than agentspace sizes: more than 32 agents, agentspace's limit for one turn, or more than `xl`, the largest size a plan takes, holds at agentspace's footprint ([Plan](#plan); D131, D193). It is always the lease's only reason, and the lease's `size` is `xl` (D75, D81, D84). |
-| `no_capacity` | The request is supported, but no capacity can be found for it: in v3, its project is on the project list but has no host on the lease's platform and is not approved for one there (D91; from v1.13 a project that is not on the list is the error `unknown_project` instead, D191 U1), or its project's host on that platform is serving other leases at a smaller size (D66, D68), or, from v1.15, with less memory than the class asked for (D206 G4c, G4f), or, from v1.11, its project had no host there and no zone of the region a new one can go in offers the size (D183 Z2), or, from v1.15, the GPU asked for cannot be had: that host is in use and lacks the GPU or cannot set it up, no zone of the region offers it, or the host's own zone does not (D206 G5, G6, N3). |
+| `no_capacity` | The request is supported, but no capacity can be found for it: in v3, its project is on the project list but has no host on the lease's platform and is not approved for one there (D91; from v1.13 a project that is not on the list is the error `unknown_project` instead, D191 U1), or its project's host on that platform is serving other leases at a smaller size (D66, D68), or, from v1.15, with less memory than the class asked for (D206 G4c, G4f), or, from v1.16, than the memory asked for (D217 M2), or, from v1.11, its project had no host there and no zone of the region a new one can go in offers the size (D183 Z2), or, from v1.15, the GPU asked for cannot be had: that host is in use and lacks the GPU or cannot set it up, no zone of the region offers it, or the host's own zone does not (D206 G5, G6, N3). |
 
 **Every reason that applies MUST be listed, each code once,** in the order of the table, so a
 request with an unsupported platform and an unsupported size gets two reasons, **with one
@@ -1486,7 +1503,7 @@ these cases:
   [docs/driver.md](driver.md#where-it-places-a-lease)'s and [docs/state.md](state.md)'s.
 - **From v0.09 (#0049), for a project whose host is serving another of the project's `ready`
   leases, and is smaller than the size asked for** (D66), or, from v1.15, has less memory than the
-  [class](#class) asked for (D206 G4c, G4f). Changing the host's size would stop it
+  [class](#class) asked for (D206 G4c, G4f), or, from v1.16, than the [memory](#memory) asked for (D217 M2). Changing the host's size would stop it
   under those leases, so the request is refused at once, rather than left to wait for them to end.
   The answer changes nothing: no lease of the project, and not the host's size or state. A host
   whose size agentspace has not yet recorded is never refused so: the request is `pending`
@@ -1579,10 +1596,17 @@ quote the same normalized platform.
   - `Size '<size>' has no class '<class>' on windows/amd64, where every host has at least 64 GiB of memory; class r takes sizes xl, 2xl and 4xl. Ask for one with --size xl, or a larger size.`,
     for class `r` at every size but `xl`, `2xl` and `4xl`, on any platform (D206 G4f). Class `m`'s size is judged,
     and its message given, as for a lease that asks for no class.
-- **From v1.16, for a lease that asks for memory or for a disk, two more** (D218 G2, G9; #0606), until a build serves
-  them. agentspace's driver MUST emit each byte for byte, after every other reason that applies:
-  - `Memory of <n> GiB cannot be served yet; this build of agentspace gives a lease its size's own memory alone. Leave --memory out.`,
-    where `<n>` is the lease's `memory_gib`.
+- **From v1.16, for a lease that asks for more memory than its size can have** (D217 M3; #0608), `unsupported_memory` has one of
+  these, which agentspace's driver MUST emit byte for byte. `<n>` is the lease's `memory_gib`, `<most>` the most GiB the size
+  can have, `<enough>` the smallest size that can have `<n>`, and `<max>` and `<largest>` the most any size can have and that
+  size:
+  - `Memory of <n> GiB is more than size '<size>' has, which is <most> GiB at most. The smallest size that has it is <enough>: ask for that size, or for less memory.`
+  - `Memory of <n> GiB is more than size '<size>' has, which is <most> GiB at most. No size has it: the most is <max> GiB, at size <largest>.`
+  - `Memory of <n> GiB is more than any size has: the most is <max> GiB, at size <largest>.`, beside `unsupported_size`.
+  - For a lease that asks for a GPU they read `size '<size>' has with GPU '<gpu>'`, `The smallest size with that GPU that has
+    it`, `No size with that GPU has it` and `any size has with GPU '<gpu>'` in those places.
+- **From v1.16, for a lease that asks for a disk, one more** (D218 G2, G9; #0606), until a build serves
+  them. agentspace's driver MUST emit it byte for byte, after every other reason that applies:
   - `Disk '<name>' cannot be served yet; this build of agentspace adds no disk to a lease. Leave --disk out.`, where
     `<name>` is the disk's normalized name. For several disks it begins `Disks '<name>' and '<name>' cannot be served
     yet;` or `Disks '<name>', '<name>' and '<name>' cannot be served yet;`, each name in the order of `disks`, and goes on
@@ -1622,12 +1646,16 @@ quote the same normalized platform.
   for a [class](#class), when the host has at least the vCPUs of the size asked for and less memory than the class
   asks, as one with 32 vCPUs and 64 GiB has for a lease of class `m` at `2xl`. `<class>` is the normalized class. A host
   with fewer vCPUs than the size gives the message above instead, and so does every refusal of a lease that asks
-  for neither a class nor a GPU. agentspace's driver MUST emit it byte for byte.
+  for no class, no GPU and no memory. agentspace's driver MUST emit it byte for byte.
+- `No capacity can be found for project '<project>' at size '<size>' with <n> GiB of memory: its host is serving other leases with less memory. Release them, or ask for less memory.`
+  (D217 M2; from v1.16, #0608), by the same rule, for a lease that asks for [memory](#memory), `<n>` being its `memory_gib`.
 - `No capacity for project '<project>' at size '<size>': no zone of agentspace's current region offers it.`
   (D183 Z2; from v1.11), where `<project>` is the normalized project and `<size>` the normalized size. It is
   the message of a `pending` lease that asks for no GPU, whose project had no host on its platform, when no
   zone a new host can go in offers the size. agentspace's driver MUST emit it byte for byte
-  ([driver.md](driver.md#unsatisfiable-requests)).
+  ([driver.md](driver.md#unsatisfiable-requests)). **From v1.16, for a lease that asks for more memory than its size's own, it is**
+  `No capacity for project '<project>' at size '<size>' with <n> GiB of memory: no zone of agentspace's current region offers it.`
+  (D217 M2; #0608).
 - **From v1.15, for a lease that asks for a GPU, `no_capacity` has three messages more** (D206 G5, G6, N3),
   one for each of the three cases above, in their order. agentspace's driver MUST emit each byte for byte.
   `<project>`, `<size>` and `<gpu>` are the lease's own normalized values, `<asked>` is the size asked of
@@ -1857,6 +1885,10 @@ the guide a project follows:
     lease that asks for a GPU waits, it is the smallest compute of that GPU that meets every waiting lease with no GPU and
     every one with that GPU. Where none does, as for class `r` at `4xl` beside an `l4`, it is that GPU's compute at the
     largest size among them, and the class `r` lease is then refused while another lease holds that compute.
+
+  **From v1.16 (#0608) the [memory](#memory) a lease asks for counts in the same way, on every platform** (D217 M2): an `m` lease
+  that asks for 16 GiB is not met by compute with 4 vCPUs and 8 GiB, and is `no_capacity` while another lease of the
+  project is `ready` on it. **Compute with too little memory MUST NOT be given to a lease as `ready`.**
 
   How the change is made is [docs/driver.md, On a `ready` host](driver.md#on-a-ready-host)'s and
   [A resizing run](driver.md#a-resizing-run)'s, and how the guard and the host's own stops meet it are
@@ -2113,8 +2145,8 @@ Its one story's peak is 3: the implementer, the test author and the runner start
 the others, and the reviewer starts after all three. Its one turn, `T03`, has 4 agents at once,
 the story's 3 and 1 for its dev lead. So its busiest turn is `T03`, with 4, and at today's
 footprint the lease's size is `m`, since a turn of 3 or more agents at once gets at least `m`
-(D131; under D73's footprint it was `s`), and its `sized_for` is
-`{"plan":"v0.09","turn":"T03","agents":4}`.
+(D131; under D73's footprint it was `s`), its `sized_for` is
+`{"plan":"v0.09","turn":"T03","agents":4}`, and from v1.16 its `memory_gib` is 16.
 
 **Names** (architect, 2026-11-24, for v0.10-T01, pin P2): the plan's, each turn's, each story's
 and each subagent's `name`, and each entry of `after`.
@@ -2240,15 +2272,24 @@ TTL are given and judged as they are without a plan ([`create`](#agentspace-leas
   ItineraryWatch with at least 10% over each turn's memory peak
   ([runs/v1.0-host-sizing.md](runs/v1.0-host-sizing.md#the-fit-f1-and-the-resident-size-xs-2026-12-01)).
   By it `s` holds 4 agents at once, `m` 12, `l` 28 and `xl` 60. **With the floor and the limit, a
-  turn on a Linux platform gets** (D131):
+  turn on a Linux platform gets** (D131, and from v1.16 the memory by D217 M4):
 
-  | Agents at once | Size picked |
-  |---|---|
-  | Up to 2 | `s` |
-  | 3 to 12 | `m` |
-  | 13 to 28 | `l` |
-  | 29 to 32 | `xl` |
-  | More than 32 | None: `plan_too_large`, below |
+  | Agents at once | Size picked | Memory asked, GiB |
+  |---|---|---|
+  | 2 | `s` | 6 |
+  | 3 and 4 | `m` | 16 |
+  | 5 to 12 | `m` | 9 to 16, 4 more than the agents |
+  | 13 to 28 | `l` | 17 to 32, 4 more than the agents |
+  | 29 to 32 | `xl` | 33 to 36, 4 more than the agents |
+  | More than 32 | None: `plan_too_large`, below | None |
+
+- **From v1.16 a plan's lease asks for the footprint's memory by itself** (D217 M4; #0608), rounded up to a whole GiB, since a
+  Linux size's own memory became half of what the footprint counts on. **A turn of 3 or 4 agents asks for 16 GiB**, since the
+  floor, and not the footprint, gives it `m`, and the footprint's 7 or 8 would leave it half the memory it had. So
+  no plan of up to 32 agents gets less memory than it did before v1.16.
+  - **The lease carries it as `memory_gib`**, on every platform. On `windows/amd64` it is under what every host there has, and
+    changes nothing.
+  - **`--memory` beside a plan takes the larger of the two**, so it MAY ask for more, and never lowers what the plan asks.
 
 - **Why `m` for 3 or more agents at once, where `s` holds 4** (D131): four measured build turns of
   3 or 4 agents would each have run about 1 to 4.5 minutes slower on `s`'s 2 vCPUs, and by
@@ -2531,24 +2572,28 @@ busiest turn, as in v1 ([Plan](#plan)). `--turn` needs a plan, from `--plan` or 
     `unsatisfiable` with `unsupported_size`, as any lease of that size there is.
 - **A size is a minimum of vCPUs and a minimum of memory** (D65, D206 G4f): the compute that serves a lease
   of that size has at least that many vCPUs and at least that much memory. **The vCPUs are the same on every
-  platform. From v1.15 (#0594) the memory is the platform's**: on `windows/amd64`, `2xl` and `4xl` ask for half of
-  what they ask for on Linux. A size names nothing else, and never a machine type (D1).
+  platform. From v1.15 (#0594) the memory is the platform's**: on `windows/amd64` every size has
+  at least 64 GiB, and `2xl` and `4xl` asked for half of what they did on Linux until v1.16, when Linux's came down to the same. A size names nothing else, and never a machine type (D1).
 
   | Size | vCPUs | Memory on `linux/arm64` and `linux/amd64` | Memory on `windows/amd64` |
   |---|---|---|---|
   | `xs` | 2 | 4 GiB | Not supported |
-  | `s` | 2 | 8 GiB | Not supported |
-  | `m` | 4 | 16 GiB | Not supported |
-  | `l` | 8 | 32 GiB | Not supported |
-  | `xl` | 16 | 64 GiB | 64 GiB |
-  | `2xl` | 32 | 128 GiB | 64 GiB |
-  | `4xl` | 64 | 256 GiB | 128 GiB |
+  | `s` | 2 | 4 GiB | Not supported |
+  | `m` | 4 | 8 GiB | Not supported |
+  | `l` | 8 | 16 GiB | Not supported |
+  | `xl` | 16 | 32 GiB | 64 GiB |
+  | `2xl` | 32 | 64 GiB | 64 GiB |
+  | `4xl` | 64 | 128 GiB | 128 GiB |
+
+  **On Linux that is 2 GiB for each vCPU, from v1.16** (D217 M1; #0608). Until then `s` to `4xl` had twice as much there, 8,
+  16, 32, 64, 128 and 256 GiB. `xs` and `s` now ask for the same, and both names stay.
 
   On each platform, each size has at least the vCPUs and the memory of the one before it, so compute of a size
-  meets a lease of any size before it that asks for no class. On Linux, `xs` to `s` keeps the vCPUs and doubles the
-  memory, and every other step doubles both. On `windows/amd64`, `xl` to `2xl` doubles the vCPUs and keeps the memory,
-  and `2xl` to `4xl` doubles both. **A lease that needs more memory than its size asks for on `windows/amd64` asks for a
-  [class](#class)**: `m` or `r` (D206 G4f). A plan asks for no class.
+  meets a lease of any size before it that asks for no class and no memory. On Linux every step but `xs` to `s` doubles both.
+  On `windows/amd64`, `xl` to `2xl` doubles the vCPUs and keeps the memory,
+  and `2xl` to `4xl` doubles both. **A lease that needs more memory than its size asks for says how much, with
+  [`--memory`](#memory)**, on every platform (D217 M2), or on `windows/amd64` with a [class](#class), `m` or `r` (D206 G4f). A
+  plan asks for its memory by itself ([Plan](#plan)).
 - **Supported in v3:** `s`, `m`, `l` and `xl`, as from agentspace's v0.09 release (#0049; D65), on
   every supported platform: `linux/arm64`, and from agentspace's v0.12 release (#0051) `linux/amd64`
   and `windows/amd64` too (D93, D94). Before v0.09, `m` alone was. **From agentspace's v1.0
@@ -2580,7 +2625,8 @@ busiest turn, as in v1 ([Plan](#plan)). `--turn` needs a plan, from `--plan` or 
   lists `unsupported_size` alone.
 - **A lease is met by compute at least its size, in both vCPUs and memory** (D66), and from v1.15, when it
   asks for a GPU, with that [GPU](#gpu) (D206 G5). The memory asked is the size's own minimum on the lease's
-  platform, or with a [class](#class) the class's, which is never less (D206 G4c, G4f). A lease placed
+  platform, or with a [class](#class) the class's, which is never less (D206 G4c, G4f), or from v1.16 what `--memory` or the
+  plan asks for, when that is more (D217 M2, M4). A lease placed
   on larger compute is met, not swapped (D5), and its `size` stays the size asked for, so nothing
   in the lease shows the difference (D1). When compute of another size has to be changed to meet a
   lease, and when a lease is refused with `no_capacity` instead, is
@@ -2657,16 +2703,35 @@ vCPUs.
 
 **From v1.16 (#0606), `--memory` says how much memory a lease asks for, in GiB** (D217 M2). It is a minimum, as a
 [size](#size) is: a figure at or under the size's own memory is met by the size.
-- **The installed build does not serve it yet.** Every lease that asks for memory is `unsatisfiable`, with
-  `unsupported_memory` ([Fields](#fields); D218 G2, G9), one that asks for no more than its size has among them. A plan
-  that no size holds is `plan_too_large` alone.
+- **It is served from #0608, on every platform** (D217 M2): the lease gets compute with its size's vCPUs and at least that
+  memory. **How much a size can have**, in GiB, its own minimum first and its most last:
+
+  | Size | vCPUs | On `linux/arm64` and `linux/amd64` | On `windows/amd64` | With an `l4` | With an `l40s` |
+  |---|---|---|---|---|---|
+  | `xs` and `s` | 2 | 4, 8 or 16 | Not supported | Not supported | Not supported |
+  | `m` | 4 | 8, 16 or 32 | Not supported | Not supported | Not supported |
+  | `l` | 8 | 16, 32 or 64 | Not supported | Not supported | Not supported |
+  | `xl` | 16 | 32, 64 or 128 | 64 or 128 | 64 | 128 |
+  | `2xl` | 32 | 64, 128 or 256 | 64, 128 or 256 | 128 | 256 |
+  | `4xl` | 64 | 128, 256 or 512 | 128, 256 or 512 | 256 | 512 |
+
+  A figure between two of them gets the next one up. So `--size m --memory 10` gets 4 vCPUs and 16 GiB.
+- **More than the size can have is `unsatisfiable`, with `unsupported_memory`** ([Fields](#fields); D217 M3), whose message says
+  the most the size can have, and the smallest size that has enough. **A lease is never given more vCPUs than its size
+  has in place of the memory.** A plan that no size holds is `plan_too_large` alone.
+- **It MUST NOT lower anything**: a `windows/amd64` lease has at least 64 GiB whatever it asks, and a plan's lease what its plan
+  asks ([Plan](#plan)).
+- **No lease that asks for memory has been served by a real host yet (2026-12-27)**, so how fast one is, and how long the change
+  of a host takes, are not measured.
 - **Accepted:** a whole number of GiB from 1 to 65536, in ASCII digits alone, leading zeros allowed, with surrounding
   whitespace. Any other value is refused with `invalid_value` for `memory`, among them `0`, `64GiB`, `64.0`, `+64` and
   `65537`. **A figure outside the range is `invalid_value` too, never `out_of_range`**, which stays the TTL's.
 - **Normalized to:** the number, with no leading zeros. The lease carries it as `memory_gib`, a JSON number.
-- **Default:** none, and the lease then has no `memory_gib`.
+- **Default:** none, and the lease then has its size's own minimum and no `memory_gib`, or with a plan what the plan asks.
 - **`--memory` MUST NOT be given with `--class`** ([Command lines](#command-lines); D217 M5): each asks for the lease's
   memory. It goes with every other flag, on every platform.
+- **When it is met at once, waits, or is refused with `no_capacity`** is
+  [A host's life follows its leases](#a-hosts-life-follows-its-leases)'s, as for a size.
 - **It changes nothing else the lease gets**: not its size, a plan's among them, and not its TTL.
 
 ### Disk
@@ -3081,7 +3146,7 @@ names or else the busiest, no size holds is never given the largest size a plan 
 | `--size <size>` | [Size](#size) | `m`, without a plan, or `xs` with `--resident`; from v1.15 `xl` on `windows/amd64`, with or without `--resident`, and with `--gpu` (D206 G4a, G4b), and `2xl` with `--class c` (D206 G4c) | `s`, `m`, `l` and `xl` are supported in v3, as from v0.09 (#0049), `2xl` from v1.13 (#0518; D193), `4xl` from v1.15 (#0575; D206 G4d), and `xs` on `linux/arm64` and `linux/amd64`, from v1.0 (#0053; D131). From v1.15 `windows/amd64` supports `xl`, `2xl` and `4xl` alone (#0573; D206 G4b). Not with `--plan`, `--board` or `--epic`; with `--resident`, only `xs` or `m` (architect, 2026-12-05, for v1.2-T04, pins P3 and P4). |
 | `--gpu <model>` | [GPU](#gpu) | None | `l4` or `l40s`, met on `windows/amd64` at `xl`, `2xl` and `4xl`. Not with `--plan`, `--board`, `--epic` or `--resident`. From v1.15 (#0544; D206 G1). |
 | `--class <class>` | [Class](#class) | None, met by the size's own minimum | `c`, `m` or `r`, met on `windows/amd64`, `c` at `2xl` and `4xl` and `m` and `r` at `xl`, `2xl` and `4xl`. Not with `--gpu`, `--plan`, `--board`, `--epic` or `--resident`. From v1.15 (#0574; D206 G4c), `r` from #0594 (D206 G4f). |
-| `--memory <GiB>` | [Memory](#memory) | None, met by the size's own memory | From 1 to 65536 GiB. Not with `--class`. From v1.16 (#0606; D217 M2, M5). The installed build does not serve it yet, and answers the lease `unsatisfiable`. |
+| `--memory <GiB>` | [Memory](#memory) | None, met by the size's own memory, or with a plan what the plan asks | From 1 to 65536 GiB. Not with `--class`. From v1.16 (#0606, #0608; D217 M2, M5). At most 16 GiB at `xs` and `s`, then 32, 64, 128, 256 and 512, or a GPU's own; more is `unsatisfiable`. |
 | `--disk <name>:<GiB>[,iops=<n>][,mbps=<n>]` | [Disk](#disk) | None | A disk for the lease, by a name, or on Windows by a letter, as in `agentspace-git-repo:128` or `D:128`. MAY be given up to four times, once for each disk. With any other flag. From v1.16 (#0606; D217 K1, D219 N1). The installed build does not serve it yet, and answers the lease `unsatisfiable`. |
 | `--label <text>` | [Label](#label) | None | What the lease's host is for: a ticket, as in `0553`, or a keyword, as in `security_test`. With any other flag. From v1.15 (#0586; D210 Y9). |
 | `--ttl <duration>` | [TTL](#ttl) | `8h`, or with a plan the TTL its turn gives, or `24h` with `--resident` ([TTL](#ttl)) | From 1 minute to 24 hours. |
@@ -3183,8 +3248,9 @@ for classes `m` and `r` what it is without `--class`, `xl` on `windows/amd64`.
 
 **`--memory <GiB>` asks for memory, and `--disk` for a disk** (from v1.16, #0606; D217, D219): [Memory](#memory) and
 [Disk](#disk) say which values are taken and how each is kept.
-- **The installed build serves neither yet**, so such a lease is `unsatisfiable` with `unsupported_memory`,
-  `unsupported_disk` or both, beside every other reason that applies ([Fields](#fields); D218 G2, G9). Nothing is issued,
+- **Memory is served from #0608**, by the rules a size is ([Memory](#memory)).
+- **The installed build serves no disk yet**, so a lease that asks for one is `unsatisfiable` with
+  `unsupported_disk`, beside every other reason that applies ([Fields](#fields); D218 G2, G9). Nothing is issued,
   and no compute or disk is made.
 - **A plan that no size holds is still `plan_too_large` alone** (D81), and its lease keeps `memory_gib` and `disks`.
 - **The document and the record carry `memory_gib` and `disks`** in every state ([Fields](#fields);
@@ -3252,6 +3318,8 @@ v1.15 `xl` on `windows/amd64`** (D75, D84, D131, D206 G4b), as [Plan](#plan) say
   plan ([docs/driver.md](driver.md)). A plan that fits but asks for a platform or profile that
   cannot be met gets `sized_for`, the size picked, and the reasons a `--size` lease would get
   (architect, 2026-11-24, for v0.10-T01, pin P16).
+- **From v1.16 it asks for its memory too**, as a `--memory` of the figure [Plan](#plan) gives would, or `--memory`'s own
+  when that is larger (D217 M4). So "the same other flags" above includes that `--memory`.
 - **The lease's `size` is the size picked, and its `sized_for` says what it was sized for**, in
   every state ([Fields](#fields); D75). A lease made without a plan has no `sized_for`.
 
@@ -3383,9 +3451,9 @@ Options:
                         Accepts name or name@version.
   --size <size>         Default m, or xl on windows/amd64 or with --gpu, or 2xl with
                         --class c. One of xs, s, m, l, xl, 2xl or 4xl: at least 2, 2,
-                        4, 8, 16, 32 or 64 vCPUs and 4, 8, 16, 32, 64, 128 or 256 GiB.
+                        4, 8, 16, 32 or 64 vCPUs and 4, 4, 8, 16, 32, 64 or 128 GiB.
                         windows/amd64 takes xl, 2xl and 4xl alone, with at least 64, 64
-                        or 128 GiB. A size is a minimum; a class asks for more memory.
+                        or 128 GiB. A size is a minimum; --memory asks for more memory.
   --gpu <model>         A GPU for the lease: l4 or l40s. Needs --platform windows/amd64
                         and size xl, 2xl or 4xl. Not with --plan, --board, --epic or
                         --resident.
@@ -3395,8 +3463,10 @@ Options:
                         windows/amd64, and c needs size 2xl or 4xl. Not with --gpu,
                         --plan, --board, --epic or --resident.
   --memory <GiB>        The memory the lease asks for, at the least: 1 to 65536, as in 64.
-                        Not with --class. This build does not serve it yet, so the lease
-                        is unsatisfiable.
+                        With none, the size's own minimum. The most a size can have is
+                        16 GiB at xs and s, then 32, 64, 128, 256 and 512, or half of
+                        it with an l4. A plan asks for its own, and the larger counts.
+                        Not with --class.
   --disk <name>:<GiB>[,iops=<n>][,mbps=<n>]
                         A disk for the lease, as in agentspace-git-repo:128,iops=16000.
                         Repeat it for up to 4 disks. The name is two words or more, with
@@ -3438,7 +3508,7 @@ xl, 2xl and 4xl, since every Windows host has at least 64 GiB of memory.
 A GPU, l4 or l40s, is met on windows/amd64 alone, at xl, 2xl and 4xl.
 A class, c, m or r, is met on windows/amd64 alone: c at 2xl and 4xl, and m and
 r at xl, 2xl and 4xl.
-No lease that asks for memory or a disk can be met by this build yet.
+No lease that asks for a disk can be met by this build yet.
 Any other well-formed value gives an unsatisfiable lease, never a substitute.
 So does a plan whose busiest turn, or the turn --turn names, no size holds.
 ```
@@ -3525,12 +3595,13 @@ Every other byte of this help is as in v1.05.
 Every other byte of this help is as
 in v1.13.
 
-**Four parts of this help changed in v1.16** (#0606; D217, D218 G9), within contract v3, and each says what is not served
-yet:
+**Five parts of this help changed in v1.16** (#0606, #0608; D217, D218 G9), within contract v3:
 - The usage line that begins `[--memory <GiB>]`, which is new and stands before the one that begins `[--label <text>]`.
-- The `--memory` row, of three lines, which is new and stands after the `--class` row.
+- The `--size` row's third line gives half the GiB it gave from `s` up, and its last says that `--memory` asks for more
+  memory, where it said that a class does (#0608; D217 M1, M2).
+- The `--memory` row, of five lines, which is new and stands after the `--class` row.
 - The `--disk` row, of nine lines, which is new and stands after the `--memory` row.
-- The closing paragraph's seventh line, `No lease that asks for memory or a disk can be met by this build yet.`, which is
+- The closing paragraph's seventh line, `No lease that asks for a disk can be met by this build yet.`, which is
   new.
 
 Every other byte of this help is as in v1.15.
@@ -4987,9 +5058,10 @@ and takes `xl` by default, where v2 took `m` (D206 G4b); its document has the sa
   of `--resident`, `--gpu`, `--class` and `--label`, whose output holds no lease made with any of them.**
 - **v1.16's `memory_gib` and `disks`, its reason codes `unsupported_memory` and `unsupported_disk`, and its `field` values
   `memory` and `disk` stay within v3 by ruling too** (D217, D218 G3; [Changes in v1.16, within
-  v3](#changes-in-v116-within-v3)): each is added in place, as v1.15's were, since only a caller that gives `--memory` or
-  `--disk`, or reads a lease made with either, can receive one. **The promise above holds from v1.16 for a command line
-  that gives neither of the two besides.**
+  v3](#changes-in-v116-within-v3)): each is added in place, as v1.15's were, since only a caller that gives `--memory`,
+  `--disk` or a plan, or reads a lease made with one of them, can receive one. **The promise above holds from v1.16 for a
+  command line that gives none of the three besides.** A Linux size's smaller memory (D217 M1; #0608) stays within v3 by the
+  same ruling, as `windows/amd64`'s did in v1.15.
 - **v1.08's changes stay within v3 as well, and need no ruling to**: no document, field, error or
   exit code changes, and the one new output is a warning line on stderr, which a success MAY already
   write ([Changes in v1.08, within v3](#changes-in-v108-within-v3)).

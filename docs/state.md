@@ -1206,14 +1206,17 @@ and a build that does not know it MUST NOT be installed again while any record h
 
 ### What a lease's memory and disks add
 
-**From v1.16 the record of a lease created with `create --memory` or `create --disk` says what it asked for** (D217,
-D219; #0606). RFC 2119 keywords; the capitals are load-bearing. A record without either is what a build before #0606
+**From v1.16 the record of a lease created with `create --memory`, `create --disk` or a plan says what it asked for** (D217,
+D219; #0606, #0608). RFC 2119 keywords; the capitals are load-bearing. A record without either is what a build before #0606
 wrote, byte for byte.
 
 **`memory_gib`** is the lease document's member of that name ([lease-api.md](lease-api.md#fields)):
 - **It is a whole number of GiB from 1 to 65536, and nothing else.** `null` and any other value make the file not
   valid ([The lease state file](#the-lease-state-file)). **A reader MUST read a missing member as no memory asked.**
 - **A record that holds it holds no `class`** (D217 M5). The schema refuses the two together.
+- **From #0608 a plan lease's record always holds it**, but for one that is `plan_too_large` and was given no `--memory`: what
+  the plan asks for, or `--memory`'s when that is larger (D217 M4). A run sizes the host from the record alone, so it
+  MUST be there. A plan lease recorded before then has none, and is read as asking for its size's own.
 
 **`disks`** is the lease document's member of that name:
 - **It is a list of 1 to 4 disks, in the order they were given.** `null` and an empty list make the file not valid.
@@ -1238,7 +1241,7 @@ wrote, byte for byte.
   depend on member order.
 - **A record of any kind and in any state MAY hold them**, a plan lease's and a resident lease's among them, save
   `memory_gib` beside `class`. A `plan_too_large` record keeps what was asked.
-- **They say what was asked, not that it could be met.** Until the EC2 driver serves them, every such lease is
+- **They say what was asked, not that it could be met.** Until the EC2 driver serves disks, every lease that asks for one is
   `unsatisfiable` ([driver.md, Unsatisfiable requests](driver.md#unsatisfiable-requests)).
 - **Only `create` writes them, once, in the record it appends.** Every other command and a provisioning run MUST keep
   them exactly as read, and MUST NOT add either to a record that lacks it.

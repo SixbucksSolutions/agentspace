@@ -72,7 +72,7 @@
       "reasons": [
         {
           "code": "unsupported_memory",
-          "message": "Memory of 64 GiB cannot be served yet; this build of agentspace gives a lease its size's own memory alone. Leave --memory out."
+          "message": "Memory of 64 GiB is more than size 'm' has, which is 32 GiB at most. The smallest size that has it is l: ask for that size, or for less memory."
         },
         {
           "code": "unsupported_disk",

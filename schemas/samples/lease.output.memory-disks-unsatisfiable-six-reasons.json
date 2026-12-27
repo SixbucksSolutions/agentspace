@@ -5,7 +5,7 @@
   "platform": "linux/riscv64",
   "profile": "agent-gpu",
   "size": "8xl",
-  "memory_gib": 64,
+  "memory_gib": 1024,
   "disks": [
     {
       "name": "agentspace-git-repo",
@@ -31,7 +31,7 @@
     },
     {
       "code": "unsupported_memory",
-      "message": "Memory of 64 GiB cannot be served yet; this build of agentspace gives a lease its size's own memory alone. Leave --memory out."
+      "message": "Memory of 1024 GiB is more than any size has: the most is 512 GiB, at size 4xl."
     },
     {
       "code": "unsupported_disk",
