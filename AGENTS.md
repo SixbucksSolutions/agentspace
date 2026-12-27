@@ -539,7 +539,7 @@ lease API: projects ask for compute and get a way to SSH in, without knowing wha
   [docs/runs/v1.15-t02.md](docs/runs/v1.15-t02.md). **The install comes before the live GPU check** (D207 L5 as changed on Terry's word).
   **v1.15's programs, v1.14's with them, were installed on the laptop at 8:58pm Eastern, 2026-12-26,** built from fe43b136 (8 files, all hashes equal), on Terry's word ("Keeper has permission to both install and
   restart keeper"). The keeper program was restarted on them at 8:58pm and kept agentspace's holder; a plain lease was `ready` at once, and agentspace's host was synced by 9:01pm. Every other host takes the new files at its next
-  full run. **From the first lease with `--gpu`, `--class` or `--label`, no older build MAY be installed** while any record holds one of them (D206 G2). Its cap is 28 hours: **every agentspace host MUST be stopped by 12:00pm Eastern, 2026-12-27** (Terry: "extend all your leases for v1.15 dev to 12 noon EST tomorrow"). Its Windows checks ran on EC2 test hosts from the afternoon on (D211).
+  full run. **From the first lease with `--gpu`, `--class` or `--label`, no older build MAY be installed** while any record holds one of them (D206 G2). Its cap is 28 hours: **every agentspace host MUST be stopped by 10:00pm Eastern, 2026-12-27** (Terry, typed to the keeper that morning: "push them to 10pm tonight laptop time"; it was 12:00pm). Its Windows checks ran on EC2 test hosts from the afternoon on (D211).
 - **v1.15 is in Completed** (Terry, "Reviewed & approved" on the board, 10:52pm Eastern, 2026-12-26): #0536 and its 30 stories, all installed. Its live GPU check was still under way then; what it
   finds is a card of its own. **Work stopped for the night that evening on his word** ("Shutting down for the night, have the keeper drop all agentspace leases"), read at 11:54pm, with the check's last steps and the move left.
   **agentspace's own Linux host is replaced after it**, on Terry's word, by one with a 12 GiB boot disk and a data disk (#0581, D212). v1.16 (#0543) is next in order; it MUST NOT be laid
@@ -780,6 +780,9 @@ its subagents.
 **Terry, 2026-11-17: "you're my proxy".** Dev leads and subagents MUST NOT ask Terry directly.
 - **A question meant for Terry goes to the architect.** The architect answers it when it can, from
   the docs, the decisions, or a check of its own.
+- **The architect's own calls are approved** (Terry, 2026-12-27, D213): "Take your own calls as approved. Bring me only what is
+  mine, one thing per message, each with a recommendation. Never tell me something works or is done unless all of it was
+  tested. Say what wasn't."
 - **The architect asks Terry only for what only he can do:** a check outside the Claude app, a
   click in its UI, or a call that would commit agentspace to something costly to reverse (D19).
   It relays his answer back.

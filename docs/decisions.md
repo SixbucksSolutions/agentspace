@@ -11268,6 +11268,15 @@ RFC 2119 keywords; the capitals are load-bearing. Terry, 2026-12-26, late: "We h
 
 - **R1, the host is replaced under its own name, not joined by a second one** (architect). A project has one host on a platform, so a second lease on `linux/arm64` lands on the host there is. A second project name was the other way: it needs a GitHub token of its own, and puts the architect on another host than the dev leads.
 - **R2, the old host is retired only after** everything in git is pushed, the architect's handoff is on `main`, and what git does not hold is on the laptop and read back there by hash. The retire deletes its 180 GiB disk for good.
-- **R3, the new host** has a 12 GiB boot disk (D209 X19), a data disk `D` of 64 GiB at `/data/d`, and a lease with `--label architect`, of size `xl` on 2026-12-27, a day of many dev leads (Terry: "Yes, xl"), and `m` by the standing rule (D139 E2). Checkouts, build output and run folders MUST be on `D`; the home folder keeps the sign-ins, the toolchains and the sessions' own records.
+- **R3, the new host** has a 12 GiB boot disk (D209 X19), a data disk `D` of 32 GiB at `/data/d` (Terry chose 32, not the 64 first written here, as the keeper reported on 2026-12-27), and a lease with `--label architect`, of size `xl` on 2026-12-27, a day of many dev leads (Terry: "Yes, xl"), and `m` by the standing rule (D139 E2). Checkouts, build output and run folders MUST be on `D`; the home folder keeps the sign-ins, the toolchains and the sessions' own records.
 - **R4, before a turn with dev leads `D` is grown for their builds,** on Terry's word. The old host had 180 GiB for v1.14's and v1.15's turns; how much of it a turn used at its peak was not measured. A disk never shrinks, so a turn's builds MAY have a disk of their own, `E`, removed at the turn's end.
 - **R5, a new host has no sign-in of Codex.** Terry signs it in once by hand. The project's GitHub token and Claude Code's sign-in are agentspace's to bring.
+
+## D213: the architect's own calls are approved, and it brings Terry only what is his
+
+RFC 2119 keywords; the capitals are load-bearing. Terry, 2026-12-27, in the starting prompt he gave the architect on the new host: "Take your own calls as approved. Bring me only what is mine, one thing per message, each with a recommendation. Never tell me something works or is done unless all of it was tested. Say what wasn't."
+
+- **R1, the architect MUST settle design and process details itself** and record them here. It MUST NOT ask him to confirm one.
+- **R2, what stays his is unchanged** (architect's reading): laying out a release, starting a turn, an install, a disk grown past the standing rule, a retire, and anything costly to reverse (D19).
+- **R3, a message to him MUST hold one thing that is his,** with a recommendation.
+- **R4, "works" and "done" MUST NOT be said of anything not tested whole,** and what was not tested MUST be named.
