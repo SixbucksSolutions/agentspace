@@ -11351,7 +11351,7 @@ RFC 2119 keywords; the capitals are load-bearing. **Terry, 2026-12-27: "Yes. Lay
 **The sign-in's end (#0605):**
 - **E1, the keeper program reads when the newest sign-in ends** at most once every 24 hours, with `aws signin list-sessions`, in the region of the profile he signs in to (pin P7).
   **Corrected the same day, before any story started:** it named the regions of the hosts. AWS lists a session in the region signed in to alone, which is us-west-2 now, where no host is: us-east-2 lists only the sign-in of 2026-12-23, and us-west-2 the six since.
-- **E2, from 7 days before that end it writes one line a day** to `idle.log`, which the keeper session already follows and relays. It replaces D191 K4, a duty of the session.
+- **E2, from 8 days before that end, so that the first line comes at least 7 whole days ahead, it writes one line a day** to `idle.log`, which the keeper session already follows and relays. It replaces D191 K4, a duty of the session.
 - **E3, a read that fails is one line, and changes nothing else** the keeper does.
 - **What stays Terry's:** the sign-in itself, in his browser, about every 90 days.
 
@@ -11378,8 +11378,12 @@ RFC 2119 keywords; the capitals are load-bearing. Laid out by D214 on Terry's "Y
 **The pins:**
 - **P1, the name** `agentspace-stacks`, for the role and for the profile. Its header is `[profile agentspace-stacks]`, and `role_arn` and `source_profile` are its two lines.
 - **P2, how a session is asked:** `aws configure get role_arn --profile agentspace-stacks`, then `aws sts assume-role --region <region> --output json --role-arn <it> --role-session-name agentspace --duration-seconds 3600`.
-- **P3, a role that cannot be taken** is `AwsError::Failed`, whose text starts `The role agentspace-stacks could not be taken: `. `cloudformation deploy`'s own error text stays in `AwsError::Failed` as today.
-- **P4, the note's new word** is `stack-refused`.
+- **P3, a role that cannot be taken** is `AwsError::Failed`, whose text starts `The role agentspace-stacks could not be taken: `. `cloudformation deploy`'s own error text stays in `AwsError::Failed` as today. **As ruled during T01:**
+  - `sts assume-role` runs as the plain sign-in, so one that fails because the sign-in is lost is `AwsError::SignIn`, as for every plain call. `AccessDenied`, "The security token included in the request is invalid", an answer not of its form and a failed `aws configure get` are P3's text.
+  - Inside the session every failure is `Failed`, one that says `expired` too, since that process does not use the sign-in.
+  - For a call that streams its output, the runner writes P3's text to stderr itself, so nothing else prints it a second time.
+  - The AWS CLI's own history (`cli_history = enabled`) would put a session on disk, so `aws-roles` and `-Check` warn when it is on. It is off by default.
+- **P4, the note's new word** is `stack-refused`. **AWS can refuse a new stack with no `_FAILED` event at all:** on 2026-12-25 its words for a host's stack were on the stack's own `ROLLBACK_IN_PROGRESS` event, which the reader of D193 X6 does not look at (#0542, from the real events). So with no `_FAILED` reason, that event counts, for a refusal's text alone.
 - **P5, the command** is `agentspace-operator aws-roles [-Check | -Remove]`.
 - **P6, the new kinds of call,** in #0541's list from the start: `configure get`, `sts assume-role`, `signin list-sessions`, and `iam`'s for a role and its inline policy. The test fails for a kind in the source that the list lacks, and only names one that the source does not have yet.
 - **P7, the newest sign-in** is the entry with the latest `issuedAt` of `aws signin list-sessions --region <region> --output json`, whose `issuedAt` and `expiresAt` are whole Unix seconds. `<region>` is what `aws configure get region` gives for the signed-in profile: `source_profile` of `agentspace-stacks` or `agentspace-run-command` when one is there, else the default. No region, or no entry, is a sign-in that could not be read, never one that has ended. Not every region is asked: one of 33 did not answer the keeper on 2026-12-27.
