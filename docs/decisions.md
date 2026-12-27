@@ -11577,5 +11577,5 @@ RFC 2119 keywords; the capitals are load-bearing. **Terry, 2026-12-27:** he aske
 RFC 2119 keywords; the capitals are load-bearing. **Terry, 2026-12-27:** "v1.18 (0338) becomes v1.18", "v.1.17 (0337) becomes v1.19", and "Newly freed up v1.17 becomes a brand new epic called "rightsize storage on lease grab/release"", "all in backlog".
 
 - **T1, the new epic is #0614, v1.17, in Backlog, with no description** until Terry attaches his notes; the architect then writes it from them. It MUST NOT be broken into stories until he says so.
-- **T2, taken as he wrote it:** #0338 stays v1.18 and #0337 goes from v1.17 to v1.19, after it, each keeping its card and folded cards. So #0543 `blocks` #0614, which `blocks` #0338, which `blocks` #0337. Earlier releases moved down in their order instead, so he was asked to say if he meant that.
+- **T2, taken as he wrote it:** #0338 stays v1.18 and #0337 goes from v1.17 to v1.19, after it, each keeping its card and folded cards. So #0543 `blocks` #0614, which `blocks` #0338, which `blocks` #0337. The change of order is meant (Terry, the same day: "yes pulled 0338 up in priority ahead of 0337").
 - **T3, text written before this decision that names v1.17 means #0337,** now v1.19.
