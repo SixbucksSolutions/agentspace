@@ -11531,7 +11531,7 @@ RFC 2119 keywords; the capitals are load-bearing. **Terry, 2026-12-27:** "to be 
   - **v1.16:** 12 heavy runs at about 5 GiB each, a rough figure, and 27 GiB for 23 agents by F1, are about 87 GiB, which fits 128. So it asks for 256, which is what a Linux `4xl` has today.
   - **From T02's install** a plain Linux `4xl` has 128 GiB (D217 M1), so a release that needs twice as much asks `--size 4xl --memory 256`.
 - **Z7, resources go to what the work waits on** (Terry, the same day: "That is the kind of use of time >> money I like seeing. As long as they are funadamentally accelerating time to prod, I love knowing we are utiliizing resources aggressiely"). The architect MUST look for what holds a turn up at its layout, and again within its first half hour and at each merge, by measuring: load, memory, disk, and what waits in a queue. What is short MUST be asked for at once, and nothing is added to what is idle.
-- **What it cannot speed up:** the Windows checks, on one laptop at two at a time. So v1.16 got eight Windows test hosts at about 12:36pm, an hour and a half in (D211 R9).
+- **What it cannot speed up:** the Windows checks, on one laptop at two at a time. So v1.16 got eight Windows test hosts at about 12:36pm, an hour and a half in (D211 R9). **The count of test hosts is part of that look:** at 2:05pm the architect measured its own host alone, idle, and told Terry that nothing would help; he asked about "quantity of hosts", and eight more were asked for T02's checks, sixteen in all. The pull requests of one turn come at about the same time, so the hosts MUST be counted for all of them at once.
 
 ## D222: no disk of a host runs at AWS's default speed
 
