@@ -566,7 +566,7 @@ def wait_for(spool, plan, minutes, quiet=False, known=None):
         if left and time.monotonic() > until:
             break
         if left:
-            time.sleep(PAUSE)
+            time.sleep(PAUSE * max(1, len(left) / 8))  # Each look is an ssh for each host, on the laptop somebody uses.
     return results, sorted(left)
 
 
