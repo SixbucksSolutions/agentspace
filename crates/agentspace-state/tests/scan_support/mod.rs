@@ -10,7 +10,8 @@
 //! two differ: an open made while Defender's hold stood did not end it, and here it does. What the two
 //! share is that a write which opens the file first goes through, and one that does not is refused.
 //!
-//! Windows only. Nothing here ends a process or deletes a file; only the throwaway file is held.
+//! Windows only. Nothing here ends a process. Only the throwaway file is held, and only `spare.txt`, which
+//! is made here beside it, is deleted.
 #![allow(unsafe_code)]
 
 use std::ffi::c_void;
@@ -171,8 +172,8 @@ fn try_hold(path: &Path) -> Option<Held> {
 }
 
 /// Puts a program at `path` and holds it. The hold ends `stays` after the file is first opened, and
-/// that open waits as long; or it ends after 60 seconds. Before it returns, a plain rename over the file is shown to be
-/// refused with Windows error 5, and the hold to be still there.
+/// that open waits as long; or it ends after 60 seconds. Before it returns, a plain rename over the
+/// file is shown to be refused with Windows error 5, and the hold to be still there.
 ///
 /// The thread's answer is whether it was an open that ended the hold.
 pub fn hold_until_opened(path: &Path, stays: Duration) -> JoinHandle<bool> {

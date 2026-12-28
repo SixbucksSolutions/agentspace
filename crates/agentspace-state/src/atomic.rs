@@ -157,12 +157,12 @@ fn create_temp(
 /// it without sharing delete, a virus scanner holds it, or its deletion is pending) is tried again
 /// every 50 milliseconds, and stops within 5 seconds, then fails with `ErrorKind::TimedOut` and
 /// `the file stayed in use: <code>`. Any other failure of the rename fails at once with
-/// `the file could not be replaced: <code>`, and a temporary file that could not be made, written or flushed fails at once in words
-/// that say which, with the same `<code>` ([`WriteFailure`]): `Windows error <n>` on Windows and
-/// `error <n>` elsewhere (`sys::describe_code`). A replace never creates a folder (state.md,
-/// Replacing a file): a missing folder is an error and leaves nothing behind, and the caller makes
-/// the folder first. The temporary file is deleted if anything fails before the move, and a failed
-/// rename leaves none either.
+/// `the file could not be replaced: <code>`, and a temporary file that could not be made, written or
+/// flushed fails at once in words that say which, with the same `<code>` ([`WriteFailure`]):
+/// `Windows error <n>` on Windows and `error <n>` elsewhere (`sys::describe_code`). A replace never
+/// creates a folder (state.md, Replacing a file): a missing folder is an error and leaves nothing
+/// behind, and the caller makes the folder first. The temporary file is deleted if anything fails
+/// before the move, and a failed rename leaves none either.
 pub fn write_atomically(path: &Path, bytes: &[u8]) -> io::Result<()> {
     write_atomically_within(path, bytes, REPLACE_WAIT).map_err(io::Error::from)
 }

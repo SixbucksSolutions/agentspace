@@ -1459,7 +1459,9 @@ could never be stopped later, and logs `failed` with the holder's PID:
 `the file stayed in use: Windows error <n>` when the record stayed in use for the replace's 5
 seconds, `the file could not be replaced: Windows error <n>` for any other failure of the rename,
 which is not tried again, and `a folder is where the file belongs` when a folder is at the record's
-path. So a line reads, for example, `The record could not be written, so the holder was stopped, or
+path. A temporary file that failed before the rename is not tried again either, and is `the temporary
+file could not be made: Windows error <n>`, `the temporary file could not be written: Windows error
+<n>` or `the temporary file could not be flushed to the disk: Windows error <n>`. So a line reads, for example, `The record could not be written, so the holder was stopped, or
 had exited: the file could not be replaced: Windows error 5`.
 
 **Every other failure of steps 1 to 8** logs `failed lease=<id> alias=<alias> pid=- reason=The
