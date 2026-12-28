@@ -477,8 +477,15 @@ Windows' own `ssh.exe`. The file names no gap: every row has its result lines.
   - **The supervisor starts two clients, and holds the exit of one of them.** It is that one's debugger,
     and Windows does not let a process finish its exit before its debugger lets that exit go on. The
     release's first walk ends both and goes on waiting for the held one. Once the other has exited, the
-    supervisor starts the second client and records it, and only then lets the held one go. So every
-    later walk begins with the second client running, and MUST end it: the count owed is exactly 3.
+    supervisor starts the second client, and lets the held one go only when that client is there and
+    recorded. So every later walk begins with the second client running, and MUST end it: the count owed
+    is exactly 3.
+  - **There and recorded MUST mean both: the supervisor has recorded the client's start, and the client
+    has recorded itself.** A walk ends a client's console host before the client, and a client that is
+    still starting then ends by itself, with exit code 0xC0000142, which a release does not count
+    ([driver.md, The count](driver.md#the-count)). Of 16,000 stand-ins ended so within 30 milliseconds of
+    their start, 189 did, and of 16,000 that had recorded themselves, none (two Windows test hosts,
+    2026-12-28).
   - **It is made once, and nothing of it is `SKIPPED`.** It replaces the case's three tries, its rule for
     a late second client and its list of Windows errors, which the same card had put in before.
   - **A hold MUST NOT last more than 5 seconds**, half of what a walk waits. When the second client is not

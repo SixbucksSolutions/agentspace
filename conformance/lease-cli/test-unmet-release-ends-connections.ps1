@@ -38,9 +38,9 @@
 #   reach), and reads `stub.cfg` beside itself once, at its start, which is its whole instruction:
 #     child|<label>|<program>|<arguments>             starts a child
 #     held|<label>|<program>|<arguments>              starts a child as a debugger, and holds its exit when it
-#                                                     is ended, until the `respawn` line's process is recorded,
-#                                                     for 5 seconds at most (R15); `<label>.hold` says how the
-#                                                     hold went
+#                                                     is ended, until the `respawn` line's process has recorded
+#                                                     itself, for 5 seconds at most (R15); `<label>.hold`
+#                                                     says how the hold went
 #     respawn|<watched label>|<label>|<program>|<arguments>   starts one more process, once, when the
 #                                                     watched child has exited (R15); a start that fails is
 #                                                     `<label>.failed`, holding the call that failed and its
@@ -90,13 +90,16 @@
 #   - It starts two clients, the first and the held one, and is the held one's debugger. The release's first walk
 #     ends both. Windows does not let a process finish its exit before its debugger lets that exit go on, so the
 #     walk goes on waiting for the held one.
-#   - Once the first has exited, the supervisor starts the second client and records it, and only then lets the
-#     held one go. So every later walk begins with the second client running, and MUST end it. The count owed is 3.
+#   - Once the first has exited, the supervisor starts the second client, and lets the held one go only when that
+#     client is there and recorded: the supervisor has recorded its start, and the client has recorded itself. So
+#     every later walk begins with the second client running, and MUST end it. The count owed is 3.
+#   - The second client MUST be whole by then. A walk ends a client's console host before the client, and one that
+#     is still starting can then end by itself, which a release does not count (driver.md, "The count").
 #   - The case is made once, and nothing of it is SKIPPED.
 #   - A hold MUST NOT last more than 5 seconds, so that the walk's own 10 never run out. When the second client is
-#     not recorded by then, or the hold did not hold, the run showed nothing of a client that came back. The two
-#     results that judge the second client then FAIL with that as their one reason, and do not judge the release
-#     (plants sc9-second-delayed, sc10-no-hold).
+#     not there and recorded by then, or the hold did not hold, the run showed nothing of a client that came back.
+#     The two results that judge the second client then FAIL with that as their one reason, and do not judge the
+#     release (plants sc9-second-delayed, sc10-no-hold).
 #   - The held client is the supervisor's own child, held by the debug session of the thread that started it, and
 #     never found by a number. That session ends with the supervisor, and Windows then ends the held client too.
 #   - Its four results: the release ended both clients, and the supervisor, which is no client, keeps running; the
@@ -175,7 +178,7 @@ public static class Stub
 
     static string dir;
 
-    // Set once the second client was recorded, or its start failed.
+    // Set once the second client was recorded and has recorded itself, or its start failed.
     static readonly ManualResetEvent respawned = new ManualResetEvent(false);
 
     static Process Launch(string program, string arguments)
@@ -235,14 +238,16 @@ public static class Stub
     static void Respawn(Process watched, string label, string program, string arguments)
     {
         watched.WaitForExit();
-        LaunchNative(label, program, arguments, 0);
+        // The program's own record, which it makes first of all, is `pids.txt` in its own folder.
+        string own = Path.Combine(Path.GetDirectoryName(program), "pids.txt");
+        if (LaunchNative(label, program, arguments, 0) != IntPtr.Zero) WaitForFile(own);
         respawned.Set();
     }
 
     // Starts a client as this thread's debuggee, and holds its exit. Windows does not let the client finish exiting
     // before this thread continues the exit event, and ends the client when this process ends. `<label>.hold` is
-    // written while the event is in hand: kept, expired when the second client was not recorded in time, or
-    // nothing-held when the client had finished its exit all the same.
+    // written while the event is in hand: kept, expired when the second client was not there and recorded in time,
+    // or nothing-held when the client had finished its exit all the same.
     static void Hold(string label, string program, string arguments)
     {
         IntPtr client = LaunchNative(label, program, arguments, DEBUG_ONLY_THIS_PROCESS);
