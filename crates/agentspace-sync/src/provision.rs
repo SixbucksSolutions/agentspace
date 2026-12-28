@@ -1611,8 +1611,10 @@ pub(crate) fn run_keyed(
         // Its type found in steps 4.1 to 4.4, then deploy's existence check and steps 1 to 5 (never its
         // `sync`) with `-InstanceType` when a type was found, and none otherwise (D68, D71; pin P26).
         let found = find_type_for(ctx, env, &home, key).map_err(|f| fail(SetupCause::Deploy, f))?;
-        let deployed =
-            deploy::host_stack_creating(ctx, ca_env, key, platform, found, say, aws, seams);
+        let unshared = |line: &str| log.line("deploy", "unshared", Some(line));
+        let deployed = deploy::host_stack_creating(
+            ctx, ca_env, key, platform, found, say, &unshared, aws, seams,
+        );
         let again = |attempt: Attempt| deploy::make(ctx, key, attempt, say, aws, seams);
         let instance_id =
             end_deploy(ctx, env, &at, found, deployed, &again).map_err(|(f, cause)| {

@@ -2472,7 +2472,8 @@ no writer replaces such a file.
   `regions.json.before-v1.11` first.
 
 **Who reads it:** `region`; `network`; and from E1.11-T01-S03 a stack deploy that creates a host,
-for the current region and its network (D183 R1, R2). **Its IDs MUST NOT be printed** by any of
+for the current region and its network (D183 R1, R2); and from v1.19 `shared`, for its region's VPC
+([operator.md, shared](operator.md#shared)). **Its IDs MUST NOT be printed** by any of
 them (D183 R3), nor committed: a test uses made-up IDs in AWS's shapes.
 
 - **`AGENTSPACE_STATE_DIR` does not move it.** **Access rules:** inherited; agentspace sets none.
@@ -5070,7 +5071,7 @@ format. None is committed.
     silently, unlike the prototype's lines, where any line not of the form `<Name>=<value>` is
     skipped.
   - **A file that names `ImageId` is not valid**, as one that names `SshPublicKey`, `HostName`,
-    `CaPublicKey` or `HostOs` is not, though its schema does not forbid it: `deploy` sets
+    `CaPublicKey`, `HostOs` or, from v1.19, `SharedInstanceProfile` or `SharedSecurityGroup` is not, though its schema does not forbid it: `deploy` sets
     `ImageId` itself when it creates a stack, from the platform's public parameter, and it MUST
     NOT be set from anywhere else: an `ImageId` reaching a live stack replaces the instance and
     destroys its disk. The check is operator.md's, step 2 of

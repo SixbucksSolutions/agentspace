@@ -84,8 +84,13 @@ fn a_new_hosts_stack_gets_the_instance_type_with_the_creation_parameters() {
         );
         let log = rig.log();
         let aws = log.calls("aws");
-        let template = template_arg(&aws[2].args);
-        let call = &aws[2].args;
+        rig.same_list(
+            "The read of what is shared",
+            &aws[2].args,
+            &shared_read_args(),
+        );
+        let template = template_arg(&aws[3].args);
+        let call = &aws[3].args;
         let at = call
             .iter()
             .position(|a| a == "--parameter-overrides")

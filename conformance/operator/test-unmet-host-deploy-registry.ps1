@@ -58,7 +58,7 @@ Invoke-HostFile -FileName 'test-unmet-host-deploy-registry.ps1' -Body {
   # image's public parameter (pin L2), the deploy, the read of the stack's output, the call that names the host in the EC2
   # console (here with no number, as there is no project list), then sync's start-and-wait of a running host launched long ago.
   # Then the patch wait's three Session Manager calls, which sync makes after its install (operator.md, The patch wait).
-  $fullCalls = @((Get-CallStack $stack), (Get-CallGetParameter $armParameter), (Get-DeployCall $stack $createOverrides), (Get-CallStack $stack), (Get-CallTags $idNew), (Get-CallDescribe $idNew), (Get-CallDescribe $idNew)) + @(Get-PatchWaitCalls $idNew)
+  $fullCalls = @((Get-CallStack $stack), (Get-CallGetParameter $armParameter), (Get-CallShared), (Get-DeployCall $stack $createOverrides), (Get-CallStack $stack), (Get-CallTags $idNew), (Get-CallDescribe $idNew), (Get-CallDescribe $idNew)) + @(Get-PatchWaitCalls $idNew)
   function Set-FullFlow([string[]]$Records, $StackSteps) {
     Set-HostsRecords $Records
     Set-AwsScenario (Merge-Scenario (Get-HealthyAnswers -Id $script:IdNew) @{ "cloudformation describe-stacks $stack" = @($StackSteps) })
@@ -67,7 +67,7 @@ Invoke-HostFile -FileName 'test-unmet-host-deploy-registry.ps1' -Body {
   # ============ Step 5: the instance ID removed from the record, read from the stack, written again ============
   $d = 'operator.md#deploy'
   Test-HostCase "${d}: deploy -Host <project> of a new stack that succeeds prints Instance: <id>, writes the ID into the host's record, leaves its state alone, and runs sync, exit 0" @('deploy', '-Host', 'agentspace') @{
-    Exit = 0; StderrLines = @($deploying, "Instance: $idNew", 'Copying box/system to the instance...'); Calls = $fullCalls; SshCalls = 'any'; ScpCalls = 'any'
+    Exit = 0; StderrLines = @((Get-NoSharedLine), $deploying, "Instance: $idNew", 'Copying box/system to the instance...'); Calls = $fullCalls; SshCalls = 'any'; ScpCalls = 'any'
     Check = { param($run, $started) & $registryIs $recNew 'the two records, the host''s holding the stack''s InstanceId output with its state and last attempt as they were' } } -Setup {
     Set-FullFlow $recNone @($doesNotExist, $stackDone)
   }
@@ -139,14 +139,14 @@ Invoke-HostFile -FileName 'test-unmet-host-deploy-registry.ps1' -Body {
   # ============ A failed cloudformation deploy ============
   $f = 'operator.md#deploy'
   Test-HostCase "${f}: a non-zero exit of cloudformation deploy fails with Stack deploy failed, exit 1, passes the CLI's stderr through, and goes no further: no read of the stack's events (plant vl2-person-deploy)" @('deploy', '-Host', 'agentspace') @{
-    Exit = 1; StderrLines = @($deploying, 'An error occurred (ValidationError) when calling the CreateChangeSet operation: no', $deployFailed)
-    Calls = @((Get-CallStack $stack), (Get-CallGetParameter $armParameter), (Get-DeployCall $stack $createOverrides))
+    Exit = 1; StderrLines = @((Get-NoSharedLine), $deploying, 'An error occurred (ValidationError) when calling the CreateChangeSet operation: no', $deployFailed)
+    Calls = @((Get-CallStack $stack), (Get-CallGetParameter $armParameter), (Get-CallShared), (Get-DeployCall $stack $createOverrides))
     Check = { param($run, $started) & $registryIs $recNone 'the two records as they were' } } -Setup {
     Set-HostsRecords $recNone
     Set-AwsScenario @{ "cloudformation describe-stacks $stack" = @($doesNotExist); 'cloudformation deploy' = @((New-Step '' ("An error occurred (ValidationError) when calling the CreateChangeSet operation: no`n") 255)) }
   }
   Test-HostCase "${f}: an expired sign-in in cloudformation deploy's error text prints exactly the sign-in message instead" @('deploy', '-Host', 'agentspace') @{
-    Exit = 1; Calls = @((Get-CallStack $stack), (Get-CallGetParameter $armParameter), (Get-DeployCall $stack $createOverrides))
+    Exit = 1; Calls = @((Get-CallStack $stack), (Get-CallGetParameter $armParameter), (Get-CallShared), (Get-DeployCall $stack $createOverrides))
     Check = { param($run, $started)
       $lines = @($run.Stderr -split "`n" | Where-Object { $_ -ne '' })
       if ($lines[-1] -cne $signIn) { 'The last line is not the sign-in message' }

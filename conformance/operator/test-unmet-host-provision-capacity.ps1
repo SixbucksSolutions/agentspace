@@ -230,6 +230,8 @@ $callOfferings = "ec2 describe-instance-type-offerings --location-type availabil
 $stateFilter = 'Name=instance-state-name,Values=pending,running,shutting-down,stopping,stopped'
 $callCount = "ec2 describe-instances --filters Name=tag:project,Values=agentspace-host-*,agentspace-*-host-* $stateFilter"
 $callImage = "ssm get-parameter --name $($script:HpArmImageParameter)"
+# The one read of what the region's new hosts share that a creation makes, after its image's (#0646).
+$callShared = 'cloudformation describe-stacks --stack-name agentspace-shared'
 $callEvents = "cloudformation describe-stack-events --stack-name $stack --max-items 100 --cli-connect-timeout 5 --cli-read-timeout 10"
 $callWhere = "ec2 describe-instances --filters Name=tag:project,Values=$stack $stateFilter"
 function Get-NcCallById([string]$Id) { "cloudformation describe-stacks --stack-name $Id" }
@@ -322,7 +324,7 @@ if (Get-Selected 'A-next-zone') {
     $calls = @(Get-HpCalls $s)
     $log = Read-HpLog $h 'agentspace'
     $texts = @($calls | ForEach-Object { Get-NcText $_ })
-    $want = @($callStack, $callOfferings, $callCount, $callImage, 'cloudformation deploy', $callEvents, (Get-NcCallById $id1), (Get-NcCallDelete $id1), (Get-NcCallWait $id1))
+    $want = @($callStack, $callOfferings, $callCount, $callImage, $callShared, 'cloudformation deploy', $callEvents, (Get-NcCallById $id1), (Get-NcCallDelete $id1), (Get-NcCallWait $id1))
 
     $p = New-HpProblems
     for ($i = 0; $i -lt $want.Count; $i++) {
@@ -355,6 +357,52 @@ if (Get-Selected 'A-next-zone') {
     Add-NcNoIdProblem $p $r $log
     if (Test-Path -LiteralPath (Get-NcNotePath $h)) { $p.Add('A run-refused note was left by a run that ended well') }
     Write-HpProblems "A: ${sec}: the log holds deploy aws, deploy full type=<type> zone=<zone> and deploy removed stack=<name> before the deploy done line, no line or output holds the stack's ID, and no note is left (plants nc1-no-next-zone, nc12-id-logged)" $p
+  }
+}
+
+# ==== A, with a usable agentspace-shared: the next zone keeps what the first was given ==================
+if (Get-Selected 'A-shared-kept') {
+  Invoke-HpInHome -Name "A-shared: ${sec}: a creation whose first zone is full, with a usable agentspace-shared" -Body {
+    param($h, $s)
+    Initialize-Nc $h -Leases @((New-NcLease))
+    $id1 = Get-NcStackId 1
+    $profileName = 'agentspace-shared-LinuxInstanceProfile-made0up1'
+    $groupId = New-NcId 'sg' '0d0d0d0d0d0d0d0d1'
+    $outputs = @(
+      @{ OutputKey = 'LinuxInstanceProfile'; OutputValue = $profileName }
+      @{ OutputKey = 'WindowsInstanceProfile'; OutputValue = 'agentspace-shared-WindowsInstanceProfile-made0up2' }
+      @{ OutputKey = 'SecurityGroup'; OutputValue = $groupId }
+      @{ OutputKey = 'VpcId'; OutputValue = $ncVpc }
+    )
+    $aws = @{
+      'cloudformation describe-stacks' = @((New-HpNoStack $stack), (New-NcById $id1), (New-HpNoStack $stack), (New-HpStack $stack 'CREATE_COMPLETE' $script:HpHostId $typeM))
+      'cloudformation describe-stacks agentspace-shared' = @((New-HpStep (ConvertTo-Json -Compress -Depth 6 -InputObject @{ Stacks = @(@{ StackName = 'agentspace-shared'; StackStatus = 'CREATE_COMPLETE'; Outputs = $outputs }) })))
+      'ec2 describe-instance-type-offerings' = @((Get-NcWholeOfferings))
+      'ec2 describe-instances' = @((New-NcInstances @('us-east-2c')))
+      'cloudformation deploy' = @((New-NcRefusedDeploy), (New-HpStep "deploy-out`n"))
+      'cloudformation describe-stack-events' = @((New-NcEvents -StackId $id1 -Reason (Get-NcSufficient $typeM 'us-east-2a')))
+      'cloudformation delete-stack' = @((New-HpStep ''))
+      'cloudformation wait' = @((New-HpStep ''))
+    }
+    Set-NcScenario $h $s $aws @((Get-HpBootstrapRule))
+    $r = Invoke-NcProvision $h $s
+    $calls = @(Get-HpCalls $s)
+    $log = Read-HpLog $h 'agentspace'
+    $p = New-HpProblems
+    Add-HpRunProblems $p $r 0
+    foreach ($m in (Get-HpSharedReadProblems $calls 'Create')) { $p.Add($m) }
+    $deploys = @(Get-NcDeploys $calls)
+    if ($deploys.Count -ne 2) { $p.Add("There were $($deploys.Count) cloudformation deploy calls, not 2; the calls: $(Get-NcNames $calls)") }
+    $given = @(foreach ($d in $deploys) {
+        $over = @(Get-NcOverrides $d)
+        (@($over | Where-Object { $_.StartsWith('Shared', [StringComparison]::Ordinal) }) -join ' ')
+      })
+    foreach ($g in $given) { if ($g -cne "SharedInstanceProfile=$profileName SharedSecurityGroup=$groupId") { $p.Add('A deploy was not given the shared profile and security group, in that order') } }
+    $tried = @(Get-NcTried $calls)
+    if (($tried -join ',') -cne 'us-east-2a,us-east-2b') { $p.Add("The deploys named the subnets of: $($tried -join ', '), not of us-east-2a and then us-east-2b") }
+    $text = if ($null -ne $log.Bytes) { [Text.Encoding]::UTF8.GetString($log.Bytes) } else { '' }
+    if ($text.Contains($profileName) -or $text.Contains($groupId) -or $r.Stderr.Contains($profileName) -or $r.Stderr.Contains($groupId)) { $p.Add('A line holds the profile''s name or the group''s ID') }
+    Write-HpProblems "A-shared: ${sec}: the try in the next zone keeps both shared parameters, and agentspace-shared is read once, before the first deploy (no plant: none of the story's plants edits a retry)" $p
   }
 }
 
@@ -493,7 +541,7 @@ if (Get-Selected 'E-no-network') {
     Add-HpRunProblems $p $r 1
     Add-NcLastLineProblem $p $r $message
     $texts = @($calls | ForEach-Object { if ((Get-HpCallName $_) -ceq 'aws cloudformation deploy') { 'cloudformation deploy' } else { Get-NcText $_ } })
-    $want = @($callStack, $callImage, 'cloudformation deploy', $callEvents, (Get-NcCallById $id1), (Get-NcCallDelete $id1), (Get-NcCallWait $id1))
+    $want = @($callStack, $callImage, $callShared, 'cloudformation deploy', $callEvents, (Get-NcCallById $id1), (Get-NcCallDelete $id1), (Get-NcCallWait $id1))
     if (($texts -join "`n") -cne ($want -join "`n")) { $p.Add("The calls are not one try's, its stack removed by its ID and nothing after; the calls: $(Get-NcNames $calls)") }
     Write-HpProblems "E: ${sec}: with no network there is one place to try and no offerings or count: exit 1 with the message that says the host's zone, the stack deleted and waited for by its ID and no second deploy (plants nc4-stack-left, nc5-last-stack-left, nc6-delete-by-name, nc32-no-network-tried-again)" $p
 
@@ -551,7 +599,7 @@ function Test-NcLeft($C) {
     $p = New-HpProblems
     Add-HpRunProblems $p $r 1
     Add-NcLastLineProblem $p $r $message
-    $head = @($callStack, $callOfferings, $callCount, $callImage, 'cloudformation deploy', $callEvents)
+    $head = @($callStack, $callOfferings, $callCount, $callImage, $callShared, 'cloudformation deploy', $callEvents)
     $texts = @($calls | ForEach-Object { if ((Get-HpCallName $_) -ceq 'aws cloudformation deploy') { 'cloudformation deploy' } else { Get-NcText $_ } })
     $tail = @($C.After | ForEach-Object { switch ($_) { 'describe' { Get-NcCallById $id1 } 'delete' { Get-NcCallDelete $id1 } 'wait' { Get-NcCallWait $id1 } 'check' { $callStack } } })
     $got = @($texts | Select-Object -Skip $head.Count)

@@ -211,12 +211,13 @@ Invoke-HostFile -FileName 'test-unmet-host-required.ps1' -Push -Body {
   Test-HostCase "${r4}: status -Host swimcoach of the ordinary record reports its instance and signs for it" @('status', '-Host', 'swimcoach') @{
     Exit = 0; Stderr = (Get-StatusLines $idA); Calls = @((Get-CallDescribe $idA), (Get-CallVolumes $idA), (Get-CallSsm $idA))
     Check = { param($run, $started) Get-SignProblems 'swimcoach' } } -Setup $ordinary
-  Test-HostCase "${r4}: deploy -Host swimcoach of a stack that does not exist makes agentspace-host-swimcoach, and no call names another stack" @('deploy', '-Host', 'swimcoach') @{
+  Test-HostCase "${r4}: deploy -Host swimcoach of a stack that does not exist makes agentspace-host-swimcoach, and no call names another stack but the one read of agentspace-shared" @('deploy', '-Host', 'swimcoach') @{
     Exit = 1; Calls = 'any'
     Check = { param($run, $started)
       $calls = @(Get-AwsCalls)
       if ($calls.Count -lt 1 -or $calls[0].Text -cne (Get-CallStack 'agentspace-host-swimcoach')) { 'The first call is not the existence check of agentspace-host-swimcoach' }
-      if (@($calls | Where-Object { $_.Text -cmatch '(--stack-name|StackName=) ?(?!agentspace-host-swimcoach(\s|$))\S' }).Count -gt 0) { 'A call names a stack other than agentspace-host-swimcoach' } } } -Setup {
+      if (@($calls | Where-Object { $_.Text -ceq (Get-CallShared) }).Count -ne 1) { 'There is not one read of agentspace-shared' }
+      if (@($calls | Where-Object { $_.Text -cne (Get-CallShared) -and $_.Text -cmatch '(--stack-name|StackName=) ?(?!agentspace-host-swimcoach(\s|$))\S' }).Count -gt 0) { 'A call names a stack other than agentspace-host-swimcoach' } } } -Setup {
     Set-HostsRecords @((New-HostRecord -Project 'swimcoach' -Stack 'agentspace-host-swimcoach'))
     Set-AwsScenario @{ 'cloudformation describe-stacks agentspace-host-swimcoach' = @(New-Step '' 'An error occurred (ValidationError) when calling the DescribeStacks operation: Stack with id agentspace-host-swimcoach does not exist' 254) }
   }

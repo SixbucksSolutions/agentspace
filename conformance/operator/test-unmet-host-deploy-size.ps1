@@ -325,7 +325,7 @@ Invoke-HostFile -FileName 'test-unmet-host-deploy-size.ps1' -Body {
   $createOverrides = @("SshPublicKey=$($fx.PubKey)", "SubnetId=$($fx.SubnetValue)", "VpcId=$($fx.VpcValue)", "HostName=$stack", "CaPublicKey=$ca", "ImageId=$($script:StandInImage)")
   $armParameter = $script:ArmImageParameter
   Test-SizeCase "${r3}: a new host's stack, with a file that names InstanceType $type4 and -InstanceType $type2, passes the creation parameters and InstanceType=$type2 last, and not the file's value" @('deploy', '-Host', 'agentspace', '-InstanceType', $type2) @{
-    Exit = 1; Calls = @((Get-CallStack $stack), (Get-CallGetParameter $armParameter), (Get-DeployCall $stack ($createOverrides + "InstanceType=$type2")), (Get-CallStack $stack)) } -Setup {
+    Exit = 1; Calls = @((Get-CallStack $stack), (Get-CallGetParameter $armParameter), (Get-CallShared), (Get-DeployCall $stack ($createOverrides + "InstanceType=$type2")), (Get-CallStack $stack)) } -Setup {
     Set-Target $initialCreating @{ $hostKey = @((New-Step '' (Get-DoesNotExist $stack) 254), (New-Step (New-StackDoc -StackName $stack))) }
     & $paramsWithType
   }

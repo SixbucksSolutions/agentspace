@@ -497,7 +497,7 @@ pub(crate) fn host_zone_offers(
 /// `stack-parameters.json`'s `SubnetId` and `VpcId`, as a creation took them before v1.11: the
 /// file read and checked, then each value found by its name, and a file that names either not
 /// failing with `agentspace: <path> MUST name SubnetId and VpcId for a new host's stack.`
-fn file_pair(path: &Path) -> Result<(String, String), Failure> {
+pub(crate) fn file_pair(path: &Path) -> Result<(String, String), Failure> {
     let parameters = params::read(path)?;
     let find = |name: &str| {
         parameters

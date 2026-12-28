@@ -1,0 +1,12 @@
+diff --git a/crates/agentspace-sync/src/shared.rs b/crates/agentspace-sync/src/shared.rs
+--- a/crates/agentspace-sync/src/shared.rs
++++ b/crates/agentspace-sync/src/shared.rs
+@@ -179,7 +179,7 @@
+     }) {
+         Ok(answer) => answer,
+         Err(AwsError::Failed(text)) if text.to_lowercase().contains("does not exist") => {
+-            return Ok(Err(Reason::NoStack));
++            return Err(AwsError::Failed(text).into());
+         }
+         Err(AwsError::Failed(_)) => return Ok(Err(Reason::NotRead)),
+         Err(lost @ (AwsError::SignIn | AwsError::CannotRun(_))) => return Err(lost.into()),

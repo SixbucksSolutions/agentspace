@@ -14,11 +14,11 @@ use agentspace_operator_api::{Aws, AwsError, Call, Failure, Output};
 use agentspace_state::{Network, Regions, Subnet};
 use serde_json::{Value, json};
 
-use super::{Existence, MAX_ZONES, STACK, TEMPLATE, decide};
+use super::{Existence, MAX_ZONES, NETWORK, STACK, TEMPLATE};
 use crate::testing::{FakeClock, FakeReach, FakeRemote, FakeSay, TempHome};
 use crate::{Command, DEFAULT_GIB, Outcome, Parts, Request, dispatch};
 
-const VPC: &str = "vpc-0a0a0a0a0a0a0a0a0";
+pub(crate) const VPC: &str = "vpc-0a0a0a0a0a0a0a0a0";
 
 fn subnet_id(n: usize) -> String {
     format!("subnet-0b0b0b0b0b0b0b0b{n}")
@@ -26,18 +26,18 @@ fn subnet_id(n: usize) -> String {
 
 /// One call as the stand-in saw it.
 #[derive(Debug, Clone)]
-struct Seen {
-    region: String,
-    line: String,
-    args: Vec<String>,
-    output: Output,
-    /// For `cloudformation deploy`: whether the `--template-file` it named held the carried
-    /// template at the time of the call.
-    template_there: Option<bool>,
+pub(crate) struct Seen {
+    pub(crate) region: String,
+    pub(crate) line: String,
+    pub(crate) args: Vec<String>,
+    pub(crate) output: Output,
+    /// For `cloudformation deploy`: what the `--template-file` it named held at the time of the call,
+    /// nothing when it was not there.
+    pub(crate) template: Option<Vec<u8>>,
 }
 
 /// An AWS CLI that answers from a script and records every call, its region included.
-struct RegionAws {
+pub(crate) struct RegionAws {
     seen: RefCell<Vec<Seen>>,
     answers: RefCell<VecDeque<Result<Value, AwsError>>>,
     /// Run once, on the `cloudformation deploy` call, before it answers: what another command
@@ -54,11 +54,11 @@ impl RegionAws {
         }
     }
 
-    fn seen(&self) -> Vec<Seen> {
+    pub(crate) fn seen(&self) -> Vec<Seen> {
         self.seen.borrow().clone()
     }
 
-    fn lines(&self) -> Vec<String> {
+    pub(crate) fn lines(&self) -> Vec<String> {
         self.seen().into_iter().map(|s| s.line).collect()
     }
 }
@@ -66,24 +66,23 @@ impl RegionAws {
 impl Aws for RegionAws {
     fn call(&self, call: &Call) -> Result<Value, AwsError> {
         let args: Vec<String> = call.args.iter().map(|a| a.to_string()).collect();
-        let template_there =
+        let template =
             (call.service == "cloudformation" && call.operation == "deploy").then(|| {
                 args.iter()
                     .position(|a| a == "--template-file")
                     .and_then(|i| args.get(i + 1))
                     .and_then(|p| std::fs::read(p).ok())
-                    .is_some_and(|bytes| bytes == TEMPLATE)
+                    .unwrap_or_default()
             });
+        let is_deploy = template.is_some();
         self.seen.borrow_mut().push(Seen {
             region: call.region.to_string(),
             line: format!("{} {}", call.service, call.operation),
             args,
             output: call.output,
-            template_there,
+            template,
         });
-        if template_there.is_some()
-            && let Some(hook) = self.on_deploy.borrow_mut().take()
-        {
+        if is_deploy && let Some(hook) = self.on_deploy.borrow_mut().take() {
             hook();
         }
         self.answers
@@ -93,10 +92,10 @@ impl Aws for RegionAws {
     }
 }
 
-struct Rig {
+pub(crate) struct Rig {
     home: TempHome,
-    say: FakeSay,
-    aws: RegionAws,
+    pub(crate) say: FakeSay,
+    pub(crate) aws: RegionAws,
     remote: FakeRemote,
     clock: FakeClock,
     reach: FakeReach,
@@ -104,7 +103,7 @@ struct Rig {
 }
 
 impl Rig {
-    fn new(name: &str, quiet: bool, answers: Vec<Result<Value, AwsError>>) -> Rig {
+    pub(crate) fn new(name: &str, quiet: bool, answers: Vec<Result<Value, AwsError>>) -> Rig {
         let home = TempHome::new(name);
         std::fs::create_dir_all(home.ctx().home).unwrap();
         Rig {
@@ -118,11 +117,11 @@ impl Rig {
         }
     }
 
-    fn home(&self) -> std::path::PathBuf {
+    pub(crate) fn home(&self) -> std::path::PathBuf {
         self.home.ctx().home
     }
 
-    fn run(&self, request: &Request) -> Result<(), Failure> {
+    pub(crate) fn run(&self, request: &Request) -> Result<(), Failure> {
         let ctx = self.home.ctx();
         dispatch(
             request,
@@ -141,23 +140,23 @@ impl Rig {
     }
 
     /// The bytes of regions.json, or `None` when there is none.
-    fn file(&self) -> Option<Vec<u8>> {
+    pub(crate) fn file(&self) -> Option<Vec<u8>> {
         std::fs::read(agentspace_state::regions_path(&self.home())).ok()
     }
 
-    fn write(&self, regions: &Regions) {
+    pub(crate) fn write(&self, regions: &Regions) {
         agentspace_state::write_regions(&self.home(), regions).unwrap();
     }
 
     /// The command folders left under `operator`, by count.
-    fn command_folders(&self) -> usize {
+    pub(crate) fn command_folders(&self) -> usize {
         std::fs::read_dir(self.home().join(".agentspace").join("operator"))
             .map(|d| d.count())
             .unwrap_or(0)
     }
 }
 
-fn request(command: Command) -> Request {
+pub(crate) fn request(command: Command) -> Request {
     Request {
         command,
         gib: DEFAULT_GIB,
@@ -194,7 +193,7 @@ fn network(region: &str) -> Request {
 }
 
 /// A network of `region` with `zones` zones, `a` onwards, and made-up IDs.
-fn listed(region: &str, zones: usize) -> Network {
+pub(crate) fn listed(region: &str, zones: usize) -> Network {
     Network {
         region: region.to_string(),
         vpc: VPC.to_string(),
@@ -438,7 +437,7 @@ fn network_makes_its_calls_in_order_each_in_its_region_and_records_the_network()
     // The deploy: the template in the command's own folder, written before the call.
     let deploy = &seen[2];
     assert_eq!(deploy.output, Output::PassThrough);
-    assert_eq!(deploy.template_there, Some(true));
+    assert!(deploy.template.as_deref() == Some(TEMPLATE));
     let template = deploy.args[3].clone();
     assert!(template.ends_with("agentspace-network.yaml"));
     let folder = std::path::Path::new(&template).parent().unwrap();
@@ -844,7 +843,7 @@ fn existence_check_update_complete_deploys_an_update() {
             "cloudformation describe-stacks"
         ]
     );
-    assert_eq!(rig.aws.seen()[2].template_there, Some(true));
+    assert!(rig.aws.seen()[2].template.as_deref() == Some(TEMPLATE));
     assert!(
         agentspace_state::read_regions(&rig.home())
             .unwrap()
@@ -892,7 +891,7 @@ fn existence_check_review_in_progress_is_created_with_the_create_call() {
     let review = run_with_status("network-existence-review", stack_in("REVIEW_IN_PROGRESS"));
     assert_eq!(calls_of_a_run(&review), calls_of_a_run(&missing));
     assert_eq!(review.aws.seen()[2].line, "cloudformation deploy");
-    assert_eq!(review.aws.seen()[2].template_there, Some(true));
+    assert!(review.aws.seen()[2].template.as_deref() == Some(TEMPLATE));
     assert!(
         agentspace_state::read_regions(&review.home())
             .unwrap()
@@ -900,7 +899,7 @@ fn existence_check_review_in_progress_is_created_with_the_create_call() {
             .is_some()
     );
     assert_eq!(
-        decide("REVIEW_IN_PROGRESS", "us-east-1"),
+        NETWORK.decide("REVIEW_IN_PROGRESS", "us-east-1"),
         Ok(Existence::Create)
     );
 }
@@ -916,7 +915,7 @@ fn existence_check_each_status_an_update_starts_from_deploys_an_update() {
         "IMPORT_ROLLBACK_COMPLETE",
     ] {
         assert_eq!(
-            decide(status, "us-east-1"),
+            NETWORK.decide(status, "us-east-1"),
             Ok(Existence::Update),
             "{status}"
         );
@@ -945,7 +944,7 @@ fn existence_check_every_other_in_progress_status_tries_later() {
         "IMPORT_IN_PROGRESS",
     ] {
         assert_eq!(
-            decide(status, "us-east-1").unwrap_err().message,
+            NETWORK.decide(status, "us-east-1").unwrap_err().message,
             format!(
                 "agentspace: Stack 'agentspace-network' is {status}; try again once that operation has finished."
             )
@@ -1006,7 +1005,7 @@ fn existence_check_another_status_fails_naming_it_and_never_delete_stack() {
         ("SOMETHING_NEW", "SOMETHING_NEW"),
         ("BAD\nSTATUS\u{1b}", "BAD?STATUS?"),
     ] {
-        let message = decide(status, "us-east-1").unwrap_err().message;
+        let message = NETWORK.decide(status, "us-east-1").unwrap_err().message;
         assert_eq!(
             message,
             format!(

@@ -113,6 +113,20 @@ fn the_log_holds_the_runs_own_lines_alone_and_the_programs_output_goes_to_its_st
         let say = rig.say();
         rig.succeeded(rig.do_provision(&say, PROJECT), "provision");
         check_log_holds_own_lines_alone(rig, PROJECT);
+        let log = rig.provision_log(PROJECT).unwrap_or_default();
+        let deploy: Vec<&str> = log
+            .lines()
+            .filter_map(|l| l.split_once(' '))
+            .map(|(_, line)| line)
+            .take(3)
+            .collect();
+        rig.check(
+            deploy.len() == 3
+                && deploy[0] == "run begun"
+                && deploy[1] == format!("deploy unshared reason={}", common::provlog::UNSHARED)
+                && deploy[2].starts_with("deploy done"),
+            &format!("The log MUST say why the new host shares nothing, right after `run begun`: {deploy:?}"),
+        );
     }) else {
         return;
     };
@@ -212,13 +226,22 @@ fn a_new_hosts_run_records_it_creating_then_ready_and_runs_every_step_in_order()
             );
         }
         let aws = log.calls("aws");
-        let template = template_arg(&aws[2].args);
+        rig.same_list(
+            "The read of what is shared",
+            &aws[2].args,
+            &shared_read_args(),
+        );
+        rig.check(
+            say.progress_lines().iter().filter(|l| *l == NOTHING_SHARED).count() == 1,
+            "The run MUST say once that its host makes its own role and group",
+        );
+        let template = template_arg(&aws[3].args);
         rig.same_list(
             "The cloudformation deploy call",
-            &aws[2].args,
+            &aws[3].args,
             &deploy_call_args(&stack, &template, &creation_overrides(rig, &stack)),
         );
-        let hex = check_template(rig, &log, 3, &template);
+        let hex = check_template(rig, &log, 4, &template);
         rig.same(
             "The folder of the template and of box/system: one for the whole run",
             &common::expect::command_folder_of(&log.calls("scp")[0].args[4]).unwrap_or_default(),

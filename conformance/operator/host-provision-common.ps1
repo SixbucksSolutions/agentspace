@@ -315,7 +315,12 @@ if ($kind -eq 'aws' -and $cfg.ContainsKey('disks') -and $a[0] -ceq 'ec2' -and ($
   $step = if ($answers.Count -gt 0) { $answers[[Math]::Min($same, $answers.Count - 1)] } else { @{ code = 0 } }
 } elseif ($kind -eq 'aws') {
   $key = ($a | Select-Object -First 2) -join ' '
-  $same = @($prev | Where-Object { $_['kind'] -eq 'aws' -and (($_['a'] | Select-Object -First 2) -join ' ') -eq $key }).Count
+  # The read of what a region's new hosts share (docs/operator.md, What a new host shares; #0646) has a key of its own,
+  # 'cloudformation describe-stacks agentspace-shared', and is not counted among the reads of a host's stack. With no
+  # key of its own it is answered as AWS answers for a stack that is not there.
+  $sharedKey = 'cloudformation describe-stacks agentspace-shared'
+  if ($key -ceq 'cloudformation describe-stacks' -and $a -ccontains 'agentspace-shared') { $key = $sharedKey }
+  $same = @($prev | Where-Object { $_['kind'] -eq 'aws' -and $(if (($_['a'] | Select-Object -First 2) -join ' ' -ceq 'cloudformation describe-stacks' -and $_['a'] -ccontains 'agentspace-shared') { $sharedKey } else { ($_['a'] | Select-Object -First 2) -join ' ' }) -eq $key }).Count
   $steps = $null
   if ($cfg.ContainsKey('aws') -and $cfg['aws'].ContainsKey($key)) { $steps = @($cfg['aws'][$key]) }
   if ($steps -and $steps.Count -gt 0) { $step = $steps[[Math]::Min($same, $steps.Count - 1)] }
@@ -333,6 +338,7 @@ if ($kind -eq 'aws' -and $cfg.ContainsKey('disks') -and $a[0] -ceq 'ec2' -and ($
       default { $null }
     }
     if ($null -ne $default) { $step = @{ out = $default; code = 0 } }
+    if ($key -ceq $sharedKey) { $step = @{ out = ''; err = 'An error occurred (ValidationError) when calling the DescribeStacks operation: Stack with id agentspace-shared does not exist'; code = 254 } }
   }
   # The Run Commands of the GPU setup, for a scenario with a `gpu` key alone (#0550).
   if ($cfg.ContainsKey('gpu')) {
@@ -728,6 +734,11 @@ function Split-HpSeconds([AllowEmptyString()][string]$Rest) {
 # The lines of the provisioning log: each parsed into Time, Step, Outcome, the rest and, for a `done` line, its
 # Seconds, which `Rest` then does not hold (Split-HpSeconds). $Raw holds the lines as written, and $Bytes the
 # file's bytes (or $null when there is no file).
+#
+# **A new host's `deploy unshared` line is in Unshared and not in Lines** (operator.md, provision; #0646), so a case's
+# lines are its steps' alone. It is taken out only in its place, right before the deploy step's next line, and only with
+# the exact reason of a region that has no agentspace-shared, as the stand-in answers: any other stays in Lines, where a
+# case's comparison finds it. test-shared-stack.ps1 holds the line itself, in the file as it was written.
 function Read-HpLog($H, [string]$Project) {
   $f = Get-HpLogFile $H $Project
   $bytes = Get-HpFileBytes $f
@@ -747,7 +758,12 @@ function Read-HpLog($H, [string]$Project) {
       }
       [pscustomobject]@{ Raw = $l; Ok = $m.Success; Time = $m.Groups['t'].Value; Step = $m.Groups['step'].Value; Outcome = $m.Groups['out'].Value; Rest = $rest; Seconds = $seconds }
     })
-  [pscustomobject]@{ Bytes = $bytes; Lines = $parsed }
+  $own = @(for ($i = 0; $i -lt $parsed.Count - 1; $i++) {
+      $l = $parsed[$i]
+      if ($l.Step -ceq 'deploy' -and $l.Outcome -ceq 'unshared' -and $parsed[$i + 1].Step -ceq 'deploy' -and $parsed[$i + 1].Outcome -cne 'unshared' -and
+        $l.Rest -cmatch '^ reason=.* longer: (?<region>[a-z0-9-]+) has no stack ' -and $l.Rest -ceq " reason=$(Get-HpNoSharedLine $Matches['region'])") { $l }
+    })
+  [pscustomobject]@{ Bytes = $bytes; Lines = @($parsed | Where-Object { $own -notcontains $_ }); Unshared = $own }
 }
 # What D244 B10 says of a run's seconds, over the lines of one run that ended well: every `done` line has them,
 # no other line holds the field, and `run done`'s, the time of the whole run, are not under any step's.
@@ -934,12 +950,41 @@ function Get-HpPatchWaitCalls([string]$Id) {
   $calls.Add([string[]]@('ssm', 'get-command-invocation', '--region', 'us-east-2', '--output', 'json', '--command-id', $script:HpPatchWaitCommandId, '--instance-id', $Id))
   $calls.ToArray()
 }
+# The line a deploy prints for a stack it creates when the region has no agentspace-shared, which is how the stand-in
+# answers by default (docs/operator.md, What a new host shares; #0646), and the arguments of the one read it makes.
+function Get-HpNoSharedLine([string]$Region = 'us-east-2') { "This host's stack makes its own role and security group, about 2 minutes longer: $Region has no stack agentspace-shared; 'agentspace-operator shared -Region $Region' makes one." }
+function Get-HpCallSharedArgs([string]$Region = 'us-east-2') { , [string[]]@('cloudformation', 'describe-stacks', '--region', $Region, '--output', 'json', '--stack-name', 'agentspace-shared') }
+# Problems found in a run's reads of agentspace-shared (#0646): a run that created a stack MUST make exactly one, with
+# the arguments of Get-HpCallSharedArgs, after its image read and before its first cloudformation deploy; any other
+# run MUST make none.
+function Get-HpSharedReadProblems($Calls, [ValidateSet('Create', 'Update', 'None')][string]$Deploy, [string]$Region = 'us-east-2') {
+  $problems = [System.Collections.Generic.List[string]]::new()
+  $all = @($Calls)
+  $reads = @(); $deployAt = -1; $imageAt = -1
+  for ($i = 0; $i -lt $all.Count; $i++) {
+    $c = $all[$i]
+    if ($c['kind'] -ne 'aws') { continue }
+    if ($c['a'] -ccontains 'agentspace-shared') { $reads += , @($i, @($c['a'])) }
+    if ($c['a'][0] -ceq 'ssm' -and $c['a'][1] -ceq 'get-parameter' -and $imageAt -lt 0) { $imageAt = $i }
+    if ($c['a'][0] -ceq 'cloudformation' -and $c['a'][1] -ceq 'deploy' -and $deployAt -lt 0) { $deployAt = $i }
+  }
+  if ($Deploy -ne 'Create') {
+    if ($reads.Count -ne 0) { $problems.Add("There were $($reads.Count) reads of agentspace-shared, not none, for a run whose deploy created no stack") }
+    return $problems.ToArray()
+  }
+  if ($reads.Count -ne 1) { $problems.Add("There were $($reads.Count) reads of agentspace-shared, not the creating deploy's one"); return $problems.ToArray() }
+  if ((@($reads[0][1]) -join "`n") -cne ((Get-HpCallSharedArgs $Region) -join "`n")) { $problems.Add("The read of the shared stack is not 'cloudformation describe-stacks --region $Region --output json --stack-name agentspace-shared'") }
+  if ($imageAt -lt 0 -or $reads[0][0] -lt $imageAt) { $problems.Add('The read of agentspace-shared did not come after the image read') }
+  if ($deployAt -lt 0 -or $reads[0][0] -gt $deployAt) { $problems.Add('The read of agentspace-shared did not come before cloudformation deploy') }
+  $problems.ToArray()
+}
 # Problems found in a run's image reads, its `ssm get-parameter` calls (deploy, step 3; pins L2 and L3 of v1.0-T00;
 # the architect's P13 of v1.0-T00). $Deploy says what the run's deploy did: 'Create', a stack it created, which
 # MUST make exactly one read, of linux/arm64's public parameter, with the arguments of Calls by command, before
 # `cloudformation deploy`; 'Update', a stack it updated, and 'None', a run with no deploy, which MUST make none.
 function Get-HpImageReadProblems($Calls, [ValidateSet('Create', 'Update', 'None')][string]$Deploy) {
   $problems = [System.Collections.Generic.List[string]]::new()
+  foreach ($m in (Get-HpSharedReadProblems $Calls $Deploy)) { $problems.Add($m) }
   $all = @($Calls)
   $reads = @(); $deployAt = -1
   for ($i = 0; $i -lt $all.Count; $i++) {

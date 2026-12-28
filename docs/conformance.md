@@ -8381,6 +8381,42 @@ user's too, or on a machine with no such folder.**
 - **No plant shows the guard file's own question**, since a planted guard fails that script's static case first, and the
   script is then never run.
 
+### E1.19-T01-S01's cases and plants
+
+**RFC 2119 keywords again.** E1.19-T01-S01 (#0646; D244 B1) gives a new host's stack a role, an instance profile and a
+security group that were made before it, and adds the operator's `shared -Region <region>`, which makes them. **A build older
+than this story's fails its new file**, since it has no `shared` and makes no read of `agentspace-shared`. **A build of
+v1.19 on MUST pass every result line.** Every ID in the cases is made up.
+
+| File | Cases it holds, or what changed | Spec section | Card |
+|---|---|---|---|
+| `conformance/operator/test-shared-stack.ps1`, new | 114 results, in the parts below | [operator.md, What a new host shares](operator.md#what-a-new-host-shares) and [shared](operator.md#shared) | #0646 |
+| `host-commands-common.ps1` and `host-provision-common.ps1` of the operator's folder, changed | No case of their own. Their stand-in `aws` answers the read of `agentspace-shared` from a key of its own, and with none as AWS answers for a stack that is not there. **A key for every stack never answers it.** `Get-HpSharedReadProblems` holds the read exactly: one for a run that creates a stack, after the image's and before the deploy, and none for any other. `Read-HpLog` gives a new host's `deploy unshared` line apart from the others, and only when it is in its place with its exact text | [operator.md, Calls by command](operator.md#calls-by-command) | #0646 |
+| `conformance/operator/test-unmet-host-provision-capacity.ps1`, changed | One case more, `A-shared-kept`: the try in the next zone keeps both parameters, and reads nothing again | [operator.md, No capacity](operator.md#no-capacity) | #0646 |
+| `conformance/operator/test-stacks-role.ps1`, changed | One command more, `shared`, whose deploy alone takes a session of the stacks role | [operator.md, The stacks profile](operator.md#the-stacks-profile) | #0646 |
+| `test-unmet-usage-help.ps1`, `test-unmet-host-retire.ps1`, `test-unmet-platform-flag.ps1`, `test-unmet-host-commands-line.ps1` and `test-aws-roles.ps1` of the operator's folder, changed | The help, the list of commands, and the refusals by name, with `shared` | [operator.md, The top level](operator.md#the-top-level) | #0646 |
+| The other files of the folder that make a stack, changed | The one call more, asserted where the calls are, and the one line more | [operator.md, deploy](operator.md#deploy) | #0646 |
+| `box/tests/test_agentspace_ask.py`, changed | 3 tests more: a host on the shared profile takes its project from its machine's tag, is refused with no such tag, and a host with its own profile is not asked for it | [operator.md, Requests to the keeper](operator.md#requests-to-the-keeper) | #0646 |
+
+**The parts of `test-shared-stack.ps1`:**
+
+| Part | What it shows |
+|---|---|
+| A | A stack that `deploy` creates, on each platform: one read of `agentspace-shared`, in the region the stack is made in, then both parameters in their place, and no line of it |
+| B | Each reason the shared stack cannot be used: its exact line, neither parameter, and the run's end as before; a lost sign-in there; the same in a provisioning run, whose log takes the line |
+| C | A stack that `deploy` updates: no such read and neither parameter |
+| D | A stack parameters file that names either parameter |
+| E | `shared`: the stack made and brought up to date, each refusal with no call after it, its command line and its help |
+| F | `retire`, which names `agentspace-shared` in no call |
+
+**The plants** are `sh1` to `sh4`, in
+[conformance/operator/plants](../conformance/operator/plants/README.md#the-v119-shared-stack-plants): a wider right in the shared
+role, another region's shared stack, a missing one that fails the run, and an update that reads and passes the shared ones. `sh1`
+is caught by a crate's test, since no case reads a role's rights.
+
+**What no case shows:** that AWS takes the template, how long it takes, and that a host on the shared role reaches Session
+Manager, patches itself and can send a request. The live hosts of the story's pull request show those.
+
 ### E1.19-T01-S03's cases and plants
 
 **RFC 2119 keywords again.** E1.19-T01-S03 (#0648; D244 B4, B10) makes a run that only changes a host's size deploy the

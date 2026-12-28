@@ -54,7 +54,7 @@ pub fn host_given_words(words: Vec<String>) -> Vec<String> {
         .as_deref()
         // `github-token` takes no host: its `-Project` names a project (D181 G4); nor do `region`
         // and `network`, from v1.11 (D183 R4), nor `tailscale-client`, from v1.15 (D208 S11),
-        // nor `aws-roles`, from v1.16 (D215 U1).
+        // nor `aws-roles`, from v1.16 (D215 U1), nor `shared`, from v1.19 (D244 B1).
         .is_some_and(|c| {
             !matches!(
                 c,
@@ -64,6 +64,7 @@ pub fn host_given_words(words: Vec<String>) -> Vec<String> {
                     | "github-token"
                     | "region"
                     | "network"
+                    | "shared"
                     | "tailscale-client"
                     | "aws-roles"
             )

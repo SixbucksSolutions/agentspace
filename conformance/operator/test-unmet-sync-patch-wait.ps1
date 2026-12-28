@@ -690,7 +690,7 @@ if (Get-Selected 'failed-later-row') {
 # for v1.0-T00, pin L2), the deploy, the instance ID read, the call that names the host in the EC2 console, the two start and waits' describe-instances,
 # the sync, and bootstrap.
 function Get-ProvisionWant([string[]]$Wait, [switch]$Create) {
-  @('aws cloudformation describe-stacks') + $(if ($Create) { @('aws ssm get-parameter') } else { @() }) + @('aws cloudformation deploy', 'aws cloudformation describe-stacks', 'aws ec2 create-tags') + @(1..4 | ForEach-Object { 'aws ec2 describe-instances' }) +
+  @('aws cloudformation describe-stacks') + $(if ($Create) { @('aws ssm get-parameter', 'aws cloudformation describe-stacks') } else { @() }) + @('aws cloudformation deploy', 'aws cloudformation describe-stacks', 'aws ec2 create-tags') + @(1..4 | ForEach-Object { 'aws ec2 describe-instances' }) +
   @('ssh:sync', 'scp', 'scp', 'ssh:sync') + $Wait + @('ssh:sync', 'scp', 'ssh:sync', 'ssh:push') + @(1..2 | ForEach-Object { 'aws ec2 describe-instances' }) + @('ssh:bootstrap') +
   # The resync after the bootstrap (D132): the start and wait, then sync again, whose wait finds the stand-in's last
   # answer at once, one round. Its install is followed by the one scp that reads back the install's warnings

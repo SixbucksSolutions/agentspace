@@ -1,8 +1,8 @@
 diff --git a/crates/agentspace-sync/src/deploy.rs b/crates/agentspace-sync/src/deploy.rs
-index eb03424..b5a8d67 100644
+index c132e37..4e79694 100644
 --- a/crates/agentspace-sync/src/deploy.rs
 +++ b/crates/agentspace-sync/src/deploy.rs
-@@ -184,9 +184,7 @@ fn remove_before_deploy(
+@@ -189,9 +189,7 @@ fn remove_before_deploy(
              *h != before
          });
      }
@@ -14,10 +14,10 @@ index eb03424..b5a8d67 100644
  }
  
 diff --git a/crates/agentspace-sync/src/provision.rs b/crates/agentspace-sync/src/provision.rs
-index c140907..0bd062d 100644
+index 67231e8..e2b2f71 100644
 --- a/crates/agentspace-sync/src/provision.rs
 +++ b/crates/agentspace-sync/src/provision.rs
-@@ -1608,6 +1608,13 @@ pub(crate) fn run_keyed(
+@@ -1611,6 +1611,13 @@ pub(crate) fn run_keyed(
          // Its type found in steps 4.1 to 4.4, then deploy's existence check and steps 1 to 5 (never its
          // `sync`) with `-InstanceType` when a type was found, and none otherwise (D68, D71; pin P26).
          let found = find_type_for(ctx, env, &home, key).map_err(|f| fail(SetupCause::Deploy, f))?;
@@ -28,6 +28,6 @@ index c140907..0bd062d 100644
 +            crate::registry::set_full_run_alone_keyed(&home, key, at, print)
 +                .map_err(|f| fail(SetupCause::Deploy, f))?;
 +        }
-         let deployed =
-             deploy::host_stack_creating(ctx, ca_env, key, platform, found, say, aws, seams);
-         let again = |attempt: Attempt| deploy::make(ctx, key, attempt, say, aws, seams);
+         let unshared = |line: &str| log.line("deploy", "unshared", Some(line));
+         let deployed = deploy::host_stack_creating(
+             ctx, ca_env, key, platform, found, say, &unshared, aws, seams,

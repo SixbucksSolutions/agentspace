@@ -89,14 +89,14 @@ Invoke-HostFile -FileName 'test-unmet-windows-deploy-sync.ps1' -Push -Body {
   $noOutput = New-Step (New-StackDoc -StackName $stackW)
   $noImageInOutput = { param($run) foreach ($t in @($run.Stdout, $run.Stderr)) { if ($t.Contains($image)) { 'A line the operator printed holds the image ID' } } }
   Test-HostCase "${s23}: W23 deploy -Host <project> -Platform windows/amd64 for a stack that does not exist reads the image parameter once, then passes the stack, HostName, ImageId, RootVolumeGiB=100, HostOs=windows and InstanceType=m8a.4xlarge last, each one argument (plants wt1-win-new-host-xlarge, wd1-win-root-64, wd2-win-root-default)" @('deploy', '-Host', $project, '-Platform', $wn) @{
-    Exit = 1; Stderr = (Join-Lines @($deploying, $noInstanceId))
-    Calls = @((Get-CallStack $stackW), (Get-WnCallGetParameter $script:WnImageParameter), (Get-WnDeployCall $stackW ($createOverrides + 'InstanceType=m8a.4xlarge')), (Get-CallStack $stackW))
+    Exit = 1; Stderr = (Join-Lines @((Get-NoSharedLine), $deploying, $noInstanceId))
+    Calls = @((Get-CallStack $stackW), (Get-WnCallGetParameter $script:WnImageParameter), (Get-CallShared), (Get-WnDeployCall $stackW ($createOverrides + 'InstanceType=m8a.4xlarge')), (Get-CallStack $stackW))
     Check = { param($run, $started) & $noImageInOutput $run } } -Setup {
     Set-WnStackCase @((New-Step '' (Get-WnDoesNotExist $stackW) 254), $noOutput) @{ 'ssm get-parameter' = @(Get-WnImageAnswer $image) }
   }
   Test-HostCase "${s23}: W23 deploy -Host <project> -Platform windows/amd64 -InstanceType <type> of a new stack passes InstanceType=<type> last in place of the platform's type (plants wd1-win-root-64, wd2-win-root-default)" @('deploy', '-Host', $project, '-Platform', $wn, '-InstanceType', 'm8a.8xlarge') @{
     Exit = 1
-    Calls = @((Get-CallStack $stackW), (Get-WnCallGetParameter $script:WnImageParameter), (Get-WnDeployCall $stackW ($createOverrides + 'InstanceType=m8a.8xlarge')), (Get-CallStack $stackW))
+    Calls = @((Get-CallStack $stackW), (Get-WnCallGetParameter $script:WnImageParameter), (Get-CallShared), (Get-WnDeployCall $stackW ($createOverrides + 'InstanceType=m8a.8xlarge')), (Get-CallStack $stackW))
     Check = { param($run, $started) & $noImageInOutput $run } } -Setup {
     Set-WnStackCase @((New-Step '' (Get-WnDoesNotExist $stackW) 254), $noOutput) @{ 'ssm get-parameter' = @(Get-WnImageAnswer $image) }
   }

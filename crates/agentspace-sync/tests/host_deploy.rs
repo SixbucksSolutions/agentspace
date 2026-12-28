@@ -42,29 +42,35 @@ fn a_new_hosts_stack_is_created_with_only_the_creation_parameters() {
         let log = rig.log();
         let aws = log.calls("aws");
 
-        // The existence check first, then the image's read (D111), then the deploy, then the
-        // output's read, then the host's name in the console (D210), then sync's start.
+        // The existence check first, then the image's read (D111), then the read of what the region
+        // shares (D244 B1), then the deploy, then the output's read, then the host's name in the
+        // console (D210), then sync's start.
         rig.same_list(
             "The existence check",
             &aws[0].args,
             &describe_stacks_args(&stack),
         );
         rig.same_list("The image's read", &aws[1].args, &arm64_image_read_args());
-        let template = template_arg(&aws[2].args);
+        rig.same_list(
+            "The read of what is shared",
+            &aws[2].args,
+            &shared_read_args(),
+        );
+        let template = template_arg(&aws[3].args);
         rig.same_list(
             "The cloudformation deploy call",
-            &aws[2].args,
+            &aws[3].args,
             &deploy_call_args(&stack, &template, &creation_overrides(rig, &stack)),
         );
-        let hex = check_template(rig, &log, 3, &template);
+        let hex = check_template(rig, &log, 4, &template);
         rig.same_list(
             "The call that reads the instance ID",
-            &aws[3].args,
+            &aws[4].args,
             &describe_stacks_args(&stack),
         );
         rig.same_list(
             "The first call of sync's start-and-wait, for the instance the stack made",
-            &aws[5].args,
+            &aws[6].args,
             &describe_instances_args(ID2),
         );
 
@@ -77,28 +83,29 @@ fn a_new_hosts_stack_is_created_with_only_the_creation_parameters() {
 
         // The messages, in order, then sync's.
         let lines = say.progress_lines();
+        rig.same("The first message", &lines[0], NOTHING_SHARED);
         rig.same(
-            "The first message",
-            &lines[0],
+            "The second message",
+            &lines[1],
             &format!("Deploying stack '{stack}' in us-east-2..."),
         );
-        rig.same("The second message", &lines[1], &format!("Instance: {ID2}"));
+        rig.same("The third message", &lines[2], &format!("Instance: {ID2}"));
 
         // The registry: the old ID removed before the read, the new one written, nothing else.
         rig.check(
-            log.watched("aws", 3, "hosts.json")
+            log.watched("aws", 4, "hosts.json")
                 .unwrap_or("")
                 .contains(ID),
             "Before the deploy call the record still holds the instance ID it had",
         );
         rig.check(
-            !log.watched("aws", 4, "hosts.json")
+            !log.watched("aws", 5, "hosts.json")
                 .unwrap_or("x")
                 .contains("instance_id"),
             "The instance ID MUST be removed from the record before it is read from the stack",
         );
         rig.check(
-            log.watched("aws", 5, "hosts.json")
+            log.watched("aws", 6, "hosts.json")
                 .unwrap_or("")
                 .contains(&format!("\"instance_id\":\"{ID2}\"")),
             "The record MUST hold the instance ID the stack's output names before the host is named and started",
@@ -153,10 +160,15 @@ fn a_stack_in_review_in_progress_is_created_with_the_creation_parameters() {
         rig.succeeded(rig.do_deploy_target(&say, PROJECT), "deploy -Host");
         let log = rig.log();
         let aws = log.calls("aws");
-        let template = template_arg(&aws[2].args);
+        rig.same_list(
+            "The read of what is shared",
+            &aws[2].args,
+            &shared_read_args(),
+        );
+        let template = template_arg(&aws[3].args);
         rig.same_list(
             "The cloudformation deploy call",
-            &aws[2].args,
+            &aws[3].args,
             &deploy_call_args(&stack, &template, &creation_overrides(rig, &stack)),
         );
     });

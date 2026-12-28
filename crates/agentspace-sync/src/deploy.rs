@@ -22,6 +22,11 @@
 //!   (step 5; P11, P23, P30), each under `hosts.lock`. A read-back that fails or is malformed
 //!   leaves no type; a stack with no usable `InstanceType` parameter fails the deploy (P22).
 //!   `deploy` never sets a `state`.
+//! - **A stack this deploy creates is given what its region shares, when there is a usable
+//!   `agentspace-shared`** (D244 B1; [`mod@crate::shared`]): one read of it in the region the stack is
+//!   made in, after the image's and before the first record write, then both its parameters or
+//!   neither. **A stack it updates MUST NOT be given either, and no read is made for it**, so a host
+//!   keeps the role and the group it has.
 //! - **An update given a GPU type is refused before anything is changed when the host's zone does not
 //!   offer it** (D206 G6; [`zone::host_zone_offers`]).
 //! - **Every call about a host names its region** (D183 R1, R2, R7): the existence check the
@@ -43,7 +48,7 @@ use serde_json::Value;
 
 use crate::files::{self, Places};
 use crate::zone::{self, Creation, Place};
-use crate::{Seams, read_public_key, registry, step_failed, text};
+use crate::{Seams, read_public_key, registry, shared, step_failed, text};
 
 /// What the existence check found (operator.md, deploy).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -153,8 +158,8 @@ pub(crate) fn change_record(
 /// removed, whatever it held (D67's change note; pin P11), and its `full_run_at` and `fingerprint`
 /// with it, in the same write (D162 Q2); with no type, the two members alone are removed, and only
 /// when `holds_full_run`, the record the existence check read holding either of them. That read
-/// holds, since a deploy and a provisioning run each hold `provision.lock`, and only a run's end
-/// adds them. **Without a type and with neither member, no lock is taken and nothing is written**,
+/// holds, since only a run adds them, and a run holds the same `provision.lock` as a deploy does.
+/// **Without a type and with neither member, no lock is taken and nothing is written**,
 /// as before v1.06, so a person's `deploy` that asks for no change waits on no `hosts.lock` before
 /// `cloudformation deploy`, and keeps the type until its own read-back (pin P30). A record that
 /// holds none of them is left as it is, and a host with no record fails (D128). A lock not taken,
@@ -244,8 +249,18 @@ pub(crate) fn host_stack_keyed(
     aws: &dyn Aws,
     seams: &Seams,
 ) -> Result<String, Failure> {
-    let id = host_stack_creating(ctx, ca_env, key, platform, instance_type, say, aws, seams)
-        .map_err(Creation::into_failure)?;
+    let id = host_stack_creating(
+        ctx,
+        ca_env,
+        key,
+        platform,
+        instance_type,
+        say,
+        &|_| {},
+        aws,
+        seams,
+    )
+    .map_err(Creation::into_failure)?;
     // The host's name in the EC2 console, whose failure warns and fails nothing (D210 Y4).
     let _ = crate::console::name_host(ctx, &crate::PROCESS_ENV, key, say, aws);
     Ok(id)
@@ -271,6 +286,10 @@ pub(crate) fn host_stack_keyed(
 /// name it too; a creation's name the current region, read by [`creation_regions`] right after the
 /// existence check and before step 1, whose failure and refusal come before any call that changes
 /// anything, the CA check and the image read (D183 R7).
+///
+/// **`unshared` is given the line that says why a stack it creates makes its own role and group**, beside
+/// `say`: a provisioning run's log holds no progress line, and a run that the lease CLI starts prints to
+/// nobody.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn host_stack_creating(
     ctx: &Context,
@@ -279,6 +298,7 @@ pub(crate) fn host_stack_creating(
     platform: &dyn HostPlatform,
     instance_type: Option<&str>,
     say: &dyn Say,
+    unshared: &dyn Fn(&str),
     aws: &dyn Aws,
     seams: &Seams,
 ) -> Result<String, Creation> {
@@ -359,6 +379,15 @@ pub(crate) fn host_stack_creating(
                     .iter()
                     .map(|p| p.to_string()),
             );
+            // What the region's new hosts share, or the one line that says why this one does not.
+            match shared::for_a_new_host(aws, region, &vpc)? {
+                Ok(shared) => overrides.extend(shared.overrides(platform.platform())),
+                Err(reason) => {
+                    let line = reason.line(region);
+                    say.progress(&line, None);
+                    unshared(&line);
+                }
+            }
             // `InstanceType` last: `-InstanceType`'s, or the platform's type for a new stack.
             if let Some(t) = instance_type.or(platform.new_stack_instance_type()) {
                 overrides.push(format!("InstanceType={t}"));
@@ -542,7 +571,7 @@ pub(crate) fn decide(
 
 /// A status as it is shown in a message: each control character written `?`, so the message
 /// stays one line.
-fn printable(s: &str) -> String {
+pub(crate) fn printable(s: &str) -> String {
     s.chars()
         .map(|c| if c.is_control() { '?' } else { c })
         .collect()

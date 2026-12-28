@@ -1,14 +1,13 @@
 diff --git a/crates/agentspace-sync/src/deploy.rs b/crates/agentspace-sync/src/deploy.rs
-index a4e4ac4..618b17f 100644
+index c132e37..7b46625 100644
 --- a/crates/agentspace-sync/src/deploy.rs
 +++ b/crates/agentspace-sync/src/deploy.rs
-@@ -185,8 +185,12 @@ pub(crate) fn host_stack_keyed(
-     aws: &dyn Aws,
-     seams: &Seams,
- ) -> Result<String, Failure> {
--    let id = host_stack_creating(ctx, ca_env, key, platform, instance_type, say, aws, seams)
--        .map_err(Creation::into_failure)?;
-+    let id = host_stack_creating(ctx, ca_env, key, platform, instance_type, say, aws, seams).map_err(|failed| {
+@@ -260,7 +260,12 @@ pub(crate) fn host_stack_keyed(
+         aws,
+         seams,
+     )
+-    .map_err(Creation::into_failure)?;
++    .map_err(|failed| {
 +        if let Creation::Deploy { region, stack, started, .. } = &failed {
 +            crate::deploy_events::read_reason(aws, region, stack, *started);
 +        }

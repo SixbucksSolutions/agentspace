@@ -1,0 +1,12 @@
+diff --git a/crates/agentspace-sync/src/deploy.rs b/crates/agentspace-sync/src/deploy.rs
+--- a/crates/agentspace-sync/src/deploy.rs
++++ b/crates/agentspace-sync/src/deploy.rs
+@@ -380,7 +380,7 @@
+                     .map(|p| p.to_string()),
+             );
+             // What the region's new hosts share, or the one line that says why this one does not.
+-            match shared::for_a_new_host(aws, region, &vpc)? {
++            match shared::for_a_new_host(aws, DEFAULT_REGION, &vpc)? {
+                 Ok(shared) => overrides.extend(shared.overrides(platform.platform())),
+                 Err(reason) => {
+                     let line = reason.line(region);

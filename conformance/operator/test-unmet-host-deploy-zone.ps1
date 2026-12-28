@@ -26,10 +26,11 @@
 #      Name=instance-state-name,Values=pending,running,shutting-down,stopping,stopped`, only when a zone is a
 #      candidate.
 #   4. `ssm get-parameter`, the image, after the CA check, which makes no call.
-#   5. `cloudformation deploy`, with the zone's subnet and the network's VPC as `SubnetId=` and `VpcId=`.
-#   6. `cloudformation describe-stacks`, step 5's read, in the current region.
-# With no network listed for us-east-2 the calls are 1, 4, 5 and 6, with the file's pair. A stack that exists is
-# updated with calls 1, 5 and 6 alone, all in the record's region.
+#   5. `cloudformation describe-stacks` of agentspace-shared, in the current region (#0646).
+#   6. `cloudformation deploy`, with the zone's subnet and the network's VPC as `SubnetId=` and `VpcId=`.
+#   7. `cloudformation describe-stacks`, step 5's read, in the current region.
+# With no network listed for us-east-2 the calls are 1, 4, 5, 6 and 7, with the file's pair. A stack that exists is
+# updated with calls 1, 6 and 7 alone, all in the record's region.
 #
 # The messages are the spec's, exactly: the no-zone message and the no-network refusal of operator.md, "Where a
 # new host goes", and each malformed answer of the two new reads as zone.rs words them.
@@ -232,7 +233,7 @@ Invoke-HostFile -FileName 'test-unmet-host-deploy-zone.ps1' -Body {
   function Get-ZoneRun {
     param([string]$ForStack = $stack, [string]$Region = 'us-east-2', [string]$RecordRegion = 'us-east-2', [string[]]$Types = $arm, [Parameter(Mandatory)][string]$Zone, [string[]]$Tail = @(), [string]$Parameter = $armParameter, $Network = $null)
     $n = if ($null -ne $Network) { $Network } elseif ($Region -ceq 'us-east-2') { $net2 } else { $net1 }
-    @((Get-ZoneCallStack $ForStack $RecordRegion), (Get-ZoneCallOfferings $Region $Types), (Get-ZoneCallHosts $Region), (Get-ZoneCallImage $Region $Parameter),
+    @((Get-ZoneCallStack $ForStack $RecordRegion), (Get-ZoneCallOfferings $Region $Types), (Get-ZoneCallHosts $Region), (Get-ZoneCallImage $Region $Parameter), (Get-CallShared $Region),
       (Get-ZoneDeployCall $ForStack $Region (Get-ZoneOverrides $ForStack $n.Subnets[$Zone] $n.Vpc $image $Tail)), (Get-ZoneCallStack $ForStack $Region))
   }
   # A host whose record exists and whose stack is answered by $Steps (existence check, then step 5), with the zone reads' answers.
@@ -359,7 +360,7 @@ Invoke-HostFile -FileName 'test-unmet-host-deploy-zone.ps1' -Body {
 
   # ============ Case 6: no network listed for us-east-2 is today's behaviour (Z3) ============
   # The file's SubnetId and VpcId, and neither zone read in the calls.
-  $zRun = @((Get-ZoneCallStack $stack 'us-east-2'), (Get-ZoneCallImage 'us-east-2' $armParameter),
+  $zRun = @((Get-ZoneCallStack $stack 'us-east-2'), (Get-ZoneCallImage 'us-east-2' $armParameter), (Get-CallShared 'us-east-2'),
     (Get-ZoneDeployCall $stack 'us-east-2' (Get-ZoneOverrides $stack $fx.SubnetValue $fx.VpcValue $image)), (Get-ZoneCallStack $stack 'us-east-2'))
   foreach ($case in @(@('there is no regions.json at all', $false), @('regions.json names current us-east-2 and lists no network', $true))) {
     $zWhy = $case[0]; $zFile = $case[1]
@@ -404,7 +405,8 @@ Invoke-HostFile -FileName 'test-unmet-host-deploy-zone.ps1' -Body {
         if ($null -eq $zWant -and $null -ne $zGot) { 'The record carries a region member, which a writer omits for us-east-2' }
         if ($null -ne $zWant -and $zGot -cne $zWant) { "The record's region is not $zWant" }
         if (@(Get-MadeCalls 'cloudformation deploy').Count -ne 1) { 'cloudformation deploy was not called once, so the record was not read at the step the case means' }
-        if ($zDeployFails -and @(Get-MadeCalls 'cloudformation describe-stacks').Count -ne 1) { 'Step 5 read the stack, though cloudformation deploy failed' } } } -ZSetup {
+        if (@(Get-MadeCalls 'cloudformation describe-stacks' | Where-Object { $_.Text -ceq (Get-CallShared $(if ($null -eq $zWant) { 'us-east-2' } else { $zWant })) }).Count -ne 1) { 'There is not one read of agentspace-shared in the region the host is made in' }
+        if ($zDeployFails -and @(Get-MadeCalls 'cloudformation describe-stacks' | Where-Object { $_.a -cnotcontains 'agentspace-shared' }).Count -ne 1) { 'Step 5 read the stack, though cloudformation deploy failed' } } } -ZSetup {
       $zMore = Get-ZoneAnswers $zOff ([ordered]@{})
       if ($zDeployFails) { $zMore['cloudformation deploy'] = @($deployFails) }
       Set-ZoneStack @($absent, $noOutput) $zMore

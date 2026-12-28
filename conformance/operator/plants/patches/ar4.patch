@@ -1,9 +1,10 @@
 diff --git a/crates/agentspace-operator/src/cli.rs b/crates/agentspace-operator/src/cli.rs
+index 622ca4f..2835d03 100644
 --- a/crates/agentspace-operator/src/cli.rs
 +++ b/crates/agentspace-operator/src/cli.rs
-@@ -900,7 +900,7 @@
-         if command == Command::Network && network_region.is_none() {
-             return Parsed::Failure(NETWORK_NEEDS_REGION.to_string());
+@@ -931,7 +931,7 @@ pub fn parse(args: &[String]) -> Parsed {
+         if command == Command::Shared && network_region.is_none() {
+             return Parsed::Failure(SHARED_NEEDS_REGION.to_string());
          }
 -        if check && remove {
 +        if check && remove && false {
