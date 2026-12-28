@@ -295,7 +295,12 @@ try {
   Test-WtCase 'Seam [T-REAL] [T-NAMED]: Every function the stand-in replaces, and every path of a real program, is only where the seam is unset' {
     $choice = @($tree.EndBlock.Statements | Where-Object { $_ -is [Management.Automation.Language.IfStatementAst] -and $_.Clauses[0].Item1.Extent.Text.Trim() -ceq '$underSeam' })
     Assert-WtEqual $choice.Count 1 'Places that read the seam'
-    Assert-WtEqual $choice[0].Clauses[0].Item2.Extent.Text.Trim(' ', '{', '}', "`r", "`n") '. $standIn' 'What runs under the seam'
+    # The two short waits and the fetch's folder before the stand-in, which MAY set others, and the refusal of one that
+    # names no folder after it.
+    $under = @($choice[0].Clauses[0].Item2.Statements | ForEach-Object { ($_.Extent.Text -replace '\s+', ' ').Trim() })
+    $underWanted = @('$busyWaitSeconds = 2', '$fetchWaitSeconds = 10', '$fetchFolder = ''''', '. $standIn',
+      'if ([string]::IsNullOrEmpty($fetchFolder)) { [Console]::Error.WriteLine($scriptName + '': its stand-in names no $fetchFolder; nothing was done''); exit 1 }')
+    Assert-WtEqual ($under -join ' | ') ($underWanted -join ' | ') 'What runs under the seam'
     $from = $choice[0].ElseClause.Extent.StartOffset
     $to = $choice[0].ElseClause.Extent.EndOffset
     $names = @([regex]::Matches($standInText, '(?m)^function ([A-Za-z]+-Tailscale\w*)') | ForEach-Object { $_.Groups[1].Value })
@@ -307,8 +312,11 @@ try {
     $outside = @(Find-WtAst { param($n) $n -is [Management.Automation.Language.Ast] } | Where-Object { $_.Extent.StartOffset -lt $from -or $_.Extent.StartOffset -gt $to })
     $paths = @($outside | Where-Object { $_ -is [Management.Automation.Language.StringConstantExpressionAst] -or $_ -is [Management.Automation.Language.ExpandableStringExpressionAst] } | Where-Object { $_.Value -match '(?i)[A-Z]:\\|HKLM|tailscale\.exe|msiexec\.exe' })
     Assert-WtEqual $paths.Count 0 'Paths of the machine named outside the real functions'
-    $reach = @($outside | Where-Object { $_ -is [Management.Automation.Language.CommandAst] } | ForEach-Object { [string]$_.GetCommandName() } | Where-Object { $_ -cnotmatch '^[A-Z][a-z]+-Tailscale' -and $_ -cnotin 'Join-Path', 'Get-FileHash', 'Remove-Item', 'ConvertFrom-Json', '' } | Select-Object -Unique)
+    $reach = @($outside | Where-Object { $_ -is [Management.Automation.Language.CommandAst] } | ForEach-Object { [string]$_.GetCommandName() } | Where-Object { $_ -cnotmatch '^[A-Z][a-z]+-Tailscale' -and $_ -cnotin 'Join-Path', 'Get-FileHash', 'Test-Path', 'Remove-Item', 'Start-Sleep', 'ConvertFrom-Json', '' } | Select-Object -Unique)
     Assert-WtEqual ($reach -join ', ') '' 'Commands outside the real functions that could reach the machine'
+    # What is looked for or removed there is the fetch's or the download's, which under the seam are the test's own.
+    $pathUses = @($outside | Where-Object { $_ -is [Management.Automation.Language.CommandAst] -and $_.GetCommandName() -cin 'Test-Path', 'Remove-Item' } | ForEach-Object { $_.Extent.Text } | Where-Object { $_ -cnotmatch '^(Test-Path|Remove-Item) -LiteralPath \$(fetchFolder|fetchLockPath|installerPath)\b' })
+    Assert-WtEqual ($pathUses -join ' | ') '' 'Paths looked for or removed outside the real functions'
     $starts = @($outside | Where-Object { $_ -is [Management.Automation.Language.TypeExpressionAst] -and $_.TypeName.FullName -match 'Process|Registry|ServiceController' })
     Assert-WtEqual $starts.Count 0 'Programs, services and the registry reached outside the real functions'
   }
@@ -802,6 +810,8 @@ try {
   $bare = @{ version = ''; status = 'missing'; startType = 'missing'; policies = @{} }
   $taken = "$stop|$msiexec|set shortcut gone|$start"
   $fetchedNot = "$stop|$download|$msiexec|set shortcut gone|$start"
+  # The waits of one file that stays held: nine of 3 seconds between ten tries.
+  $triedAgain = (@('wait 3') * 9) -join '|'
 
   function Set-WtTail($Case, [hashtable]$Change) {
     $s = Read-WtTail $Case
@@ -901,7 +911,8 @@ try {
     try { Assert-WtSaid (Invoke-WtTail $c '-Fetch') 1 'Tailscale was not fetched: another fetch is running on this host, so this one did nothing.' '' } finally { $held.Dispose() }
     Assert-WtEqual (Get-WtFetchNames $c) "$installerName.part" 'What the running fetch has there MUST be left'
     $held = [IO.File]::Open((Join-Path (Read-WtTail $c).fetch "$installerName.part"), 'Open', 'Read', 'None')
-    try { Assert-WtSaid (Invoke-WtTail $c '-Fetch') 1 'Tailscale was not fetched: what an earlier fetch left could not be removed.' '' } finally { $held.Dispose() }
+    # The removal is tried ten times, with the stand-in's wait between, before anything is looked at.
+    try { Assert-WtSaid (Invoke-WtTail $c '-Fetch') 1 'Tailscale was not fetched: what an earlier fetch left could not be removed.' $triedAgain } finally { $held.Dispose() }
   }
 
   # --- -Install with what -Fetch left --------------------------------------------------------------------------------
@@ -960,6 +971,7 @@ try {
     $held = Open-WtTailLock $c 'tailscale-fetch.lock'
     try { Assert-WtSaid (Invoke-WtTail $c '-Install') 0 "$works$viewerDone" $fetchedNot } finally { $held.Dispose() }
     Assert-WtEqual (Get-WtFetchNames $c) $installerName 'The fetch''s folder MUST be left while a fetch holds the lock'
+    Assert-Wt ($scriptCode -cmatch '(?m)^\$fetchWaitSeconds = 900\r?$') 'On a host the wait MUST be 900 seconds'
   }
   Test-WtCase 'Fetched [T-MOVE]: When the fetched installer cannot be moved, the install downloads for itself and succeeds, and warns that the fetch''s folder stays' {
     $c = New-WtFetched
@@ -967,7 +979,9 @@ try {
     $held = [IO.File]::Open((Join-Path (Read-WtTail $c).fetch $installerName), 'Open', 'Read', 'Read')
     try { $r = Invoke-WtTail $c '-Install' } finally { $held.Dispose() }
     Assert-Wt ($r.ExitCode -eq 0 -and $r.Last -ceq "$works$viewerDone") ("Exit {0}: {1}" -f $r.ExitCode, $r.Last)
-    Assert-WtEqual $r.Log $fetchedNot 'What was done'
+    # Before DCV is stopped the move is tried ten times and then the folder's removal; at the install's end the removal
+    # once more.
+    Assert-WtEqual $r.Log "$triedAgain|$triedAgain|$fetchedNot|$triedAgain" 'What was done'
     Assert-Wt ($r.Stderr.Contains("agentspace-tailscale: warning: $((Read-WtTail $c).fetch) could not be removed; the next install tries again")) 'The warning of the folder that stays'
   }
   Test-WtCase 'Fetched [T-CLEAN]: An install that has nothing to do removes the fetch''s folder, and while a fetch holds the lock it leaves it' {

@@ -147,7 +147,7 @@ if (Get-Selected 'one-restart') {
       if (@($hostAsks | Where-Object { $_['n'] -lt $sends[3]['n'] -or $_['n'] -gt $sends[4]['n'] }).Count -ne 0) { $p.Add('The Tailscale step''s work was not between the install and the mark of the restart') }
       $mark = Get-GsCommand $sends[4]; $restart = Get-GsCommand $sends[5]; $boot = Get-GsCommand $sends[6]
       if (-not ($mark.Contains('Volatile') -and $mark.Contains('agentspace-restart'))) { $p.Add("The mark is not the volatile key agentspace-restart. Found: $(Format-GsText $mark)") }
-      if ($restart -cnotmatch 'shutdown\.exe[''")]*\s+/r\s+/t\s+5\b') { $p.Add("The restart is not shutdown.exe /r /t 5. Found: $(Format-GsText $restart)") }
+      if ($restart -cnotmatch 'shutdown\.exe[''")]*\s+/r\s+/t\s+1\b') { $p.Add("The restart is not shutdown.exe /r /t 1. Found: $(Format-GsText $restart)") }
       if (-not $boot.Contains('agentspace-restart')) { $p.Add("The boot question does not ask of the key agentspace-restart. Found: $(Format-GsText $boot)") }
       $between = @($calls | Where-Object { $_['n'] -gt $sends[8]['n'] -and $_['n'] -lt $sends[9]['n'] -and $_['kind'] -eq 'aws' -and (Get-GsArgument $_ '--comment') -ceq 'agentspace sync: patch check' })
       if ($between.Count -lt 1) { $p.Add("No patch check was asked between the new boot and the checks after it. Found: $(Format-GsCalls @($calls | Where-Object { $_['n'] -gt $sends[8]['n'] -and $_['n'] -lt $sends[9]['n'] }))") }
@@ -211,7 +211,8 @@ if (Get-Selected 'bad-exit') {
     $calls = @(Get-HpCalls $s)
     $p = New-HpProblems
     Add-GsFailedProblems $p $h $r $calls "agentspace: The GPU setup of $hostId failed at its desktop: its check ended with 1: The desktop script broke." "This host's setup failed: gpu."
-    Add-GsAskedProblem $p $s 'driver check,desktop check'
+    # One command asks all three checks (#0650), so the two that answered well were asked too.
+    Add-GsAskedProblem $p $s 'driver check,desktop check,viewer check'
     Write-HpProblems $name $p
   }
 }
@@ -225,7 +226,8 @@ if (Get-Selected 'refused') {
     $calls = @(Get-HpCalls $s)
     $p = New-HpProblems
     Add-GsFailedProblems $p $h $r $calls '' 'AWS refused a command that sets this host up.'
-    Add-GsAskedProblem $p $s 'driver check'
+    # The one command that was refused asks all three checks, and no other follows it.
+    Add-GsAskedProblem $p $s 'driver check,desktop check,viewer check'
     Write-HpProblems $name $p
   }
 }

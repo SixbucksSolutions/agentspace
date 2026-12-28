@@ -1084,7 +1084,8 @@ try {
   $fetch = @('-Fetch', '-Gpu', 'l4')
   $fetched = 'GPU fetch: done; the driver 621.40 was fetched and unpacked, for -Install to take'
   $took = 'Took what -Fetch left: the driver 621.40, unpacked'
-  $waiting = 'A -Fetch is still running; it is waited for, for at most 900 seconds'
+  # Under the seam the wait is 10 seconds; the host's 900 is read from the script's text, with the other limits.
+  $waiting = 'A -Fetch is still running; it is waited for, for at most 10 seconds'
 
   # Runs -Fetch and asserts its exit code, its last line whole and an empty stderr, and that gpu.log ends with that line.
   function Assert-WtGpuFetch {
@@ -1379,7 +1380,11 @@ try {
         while (-not $there) {
           Assert-Wt (-not $run.Process.HasExited -and $clock.Elapsed.TotalSeconds -lt 120) 'The install MUST say that it waits for the fetch, and go on running'
           Start-Sleep -Milliseconds 300
-          try { $there = @(Get-WtGpuLog -Case $c | Where-Object { $_.EndsWith($waiting) }).Count -gt 0 } catch [IO.IOException] { }
+          try {
+            # Shared with the writer: a line that the script cannot append while it is read would be lost.
+            $stream = [IO.FileStream]::new((Join-Path $c.State 'gpu.log'), 'Open', 'Read', 'ReadWrite')
+            try { $there = [IO.StreamReader]::new($stream).ReadToEnd().Contains($waiting) } finally { $stream.Dispose() }
+          } catch [IO.IOException] { }
         }
         Start-Sleep -Seconds 3
         Assert-Wt (-not $run.Process.HasExited) 'The install MUST wait for the fetch'
@@ -1405,7 +1410,7 @@ try {
     } finally { $held.Dispose() }
     Assert-WtEqual (Get-WtDownloads -Case $c) 2 'Downloads of the two runs'
     Assert-WtEqual (Get-WtTaken -Case $c) 0 'gpu.log''s line of what was taken'
-    Assert-WtEqual (@(Get-WtGpuLog -Case $c | Where-Object { $_.EndsWith('The -Fetch did not end in 900 seconds, so nothing of it is taken') }).Count) 1 'gpu.log''s line of the wait''s end'
+    Assert-WtEqual (@(Get-WtGpuLog -Case $c | Where-Object { $_.EndsWith('The -Fetch did not end in 10 seconds, so nothing of it is taken') }).Count) 1 'gpu.log''s line of the wait''s end'
     Assert-Wt (Test-Path -LiteralPath (Get-WtReady -Case $c)) 'gpu-fetch MUST be left while a fetch holds the lock'
     Assert-WtNoWork -Case $c
   }
@@ -1518,7 +1523,7 @@ try {
   }
   Test-WtGpuCase 'Host (text): The download''s limits are install.ps1''s, -Check''s limits stay under 60 seconds, and the setup is waited for with no limit' {
     Assert-Wt ($ast.Extent.Text.Contains('$download = @{ UseBasicParsing = $true; Uri = $url; OutFile = $packagePath; TimeoutSec = 600; OperationTimeoutSeconds = 60 }')) 'The download''s call'
-    foreach ($want in @('$cimLimitSeconds = 15', '$programLimitSeconds = 3', '$smiLimitSeconds = 30', '$stopLimitSeconds = 5', '$checkWaitSeconds = 60', '$gpuNeededGiB = 8', '$downloadTries = 3')) {
+    foreach ($want in @('$cimLimitSeconds = 15', '$programLimitSeconds = 3', '$smiLimitSeconds = 30', '$stopLimitSeconds = 5', '$checkWaitSeconds = 60', '$gpuNeededGiB = 8', '$downloadTries = 3', '$fetchWaitSeconds = 900')) {
       Assert-Wt (@($ast.EndBlock.Statements | Where-Object { $_.Extent.Text -ceq $want }).Count -eq 1) ('The script MUST set {0} at its top level' -f $want)
     }
     # What -Check can wait for is the first four together, 53 seconds, and 1 more for a second query's least time.

@@ -110,7 +110,7 @@ $guardConditions = @{
   'SYSTEM, and as agent for -Start and -Stop alone' = '-not $underSeam -and -not (Test-AgentspaceMayRun $form ([System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value) ([System.Security.Principal.WindowsIdentity]::GetCurrent().Name))'
 }
 # What sets the form that a guard's condition names: this one statement, before the guard.
-$formText = '$form = if ($args.Count -eq 1 -and @(''-Check'', ''-Install'', ''-Start'', ''-Stop'') -contains [string]$args[0]) { [string]$args[0] } else { '''' }'
+$formText = '$form = if ($args.Count -eq 1 -and @(''-Check'', ''-Install'', ''-Fetch'', ''-Start'', ''-Stop'') -contains [string]$args[0]) { [string]$args[0] } else { '''' }'
 # The same for a script with no seam, whose guard has no $underSeam to test.
 $guardConditionsUnseamed = @{
   SYSTEM = '[System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value -ne ''S-1-5-18'''
@@ -388,6 +388,7 @@ $dcvAccountCases = [ordered]@{}
 foreach ($row in @(
     @('agent-install', 'machine', '\agent', '-Install', '0', 'refuses the host''s agent -Install'),
     @('agent-check', 'machine', '\agent', '-Check', '0', 'refuses the host''s agent -Check'),
+    @('agent-fetch', 'machine', '\agent', '-Fetch', '0', 'refuses the host''s agent -Fetch'),
     @('agent-start', 'machine', '\agent', '-Start', '1', 'lets the host''s agent run -Start'),
     @('agent-stop', 'machine-lower', '\AGENT', '-Stop', '1', 'lets the host''s agent run -Stop, written in another case'),
     @('agent-none', 'machine', '\agent', '', '1', 'lets the host''s agent''s bad arguments through to their own refusal, exit 2'),
@@ -398,7 +399,7 @@ foreach ($row in @(
     @('admin-none', 'machine', '\Administrator', '', '0', 'refuses another account''s bad arguments'))) {
   $dcvAccountCases[$row[0]] = @{ Kind = $row[1]; Data = $row[2]; Form = $row[3]; Sid = 'S-1-5-21-1-2-3-1001'; Want = $row[4]; Title = $row[5] }
 }
-foreach ($form in @('-Install', '-Check', '-Start', '-Stop')) { $dcvAccountCases['system' + $form] = @{ Kind = 'as-is'; Data = 'NT AUTHORITY\SYSTEM'; Form = $form; Sid = 'S-1-5-18'; Want = '1'; Title = ('lets SYSTEM run ' + $form) } }
+foreach ($form in @('-Install', '-Check', '-Fetch', '-Start', '-Stop')) { $dcvAccountCases['system' + $form] = @{ Kind = 'as-is'; Data = 'NT AUTHORITY\SYSTEM'; Form = $form; Sid = 'S-1-5-18'; Want = '1'; Title = ('lets SYSTEM run ' + $form) } }
 # The child that evaluates an account test: it defines the helpers from the definitions' text alone,
 # builds each name, and prints each label with 1, 0, or x for an answer that is not one boolean. It
 # never prints a name. A row with a SID gives the helper the form, the SID and the name.

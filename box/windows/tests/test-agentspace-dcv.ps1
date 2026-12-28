@@ -1478,7 +1478,8 @@ try {
   $dcvUrlSaid = 'https://d1uj6qtbmh3dt5.cloudfront.net/2026.0/Servers/' + $msiName
   $dcvFetched = "DCV fetch: done; $pinned was fetched, for -Install to take"
   $dcvTook = "Took what -Fetch left: $msiName; its SHA-256 is the pinned one"
-  $dcvWaiting = 'A -Fetch is still running; it is waited for, for at most 900 seconds'
+  # Under the seam the wait is 10 seconds; the host's 900 is read from the script's text, with the waits of msiexec.
+  $dcvWaiting = 'A -Fetch is still running; it is waited for, for at most 10 seconds'
   $installedNow = "DCV install: done; DCV runs and listens on $both; the server was started; $pinned was installed"
 
   # Runs -Fetch and asserts its exit code, its one line whole, an empty stderr, no address, and that dcv.log ends with it.
@@ -1671,7 +1672,11 @@ try {
         while (-not $there) {
           Assert-Wt (-not $run.Process.HasExited -and $clock.Elapsed.TotalSeconds -lt 120) 'The install MUST say that it waits for the fetch, and go on running'
           Start-Sleep -Milliseconds 300
-          try { $there = (Get-WtDcvSaid $c $dcvWaiting) -gt 0 } catch [IO.IOException] { }
+          try {
+            # Shared with the writer: a line that the script cannot append while it is read would be lost.
+            $stream = [IO.FileStream]::new((Join-Path $c.State 'dcv.log'), 'Open', 'Read', 'ReadWrite')
+            try { $there = [IO.StreamReader]::new($stream).ReadToEnd().Contains($dcvWaiting) } finally { $stream.Dispose() }
+          } catch [IO.IOException] { }
         }
         Start-Sleep -Seconds 3
         Assert-Wt (-not $run.Process.HasExited) 'The install MUST wait for the fetch'
@@ -1694,7 +1699,7 @@ try {
     $held = [IO.File]::Open((Join-Path $c.State 'dcv-fetch.lock'), 'OpenOrCreate', 'ReadWrite', 'None')
     try { [void](Assert-WtDcvRun -Case $c -Argument '-Install' -Exit 0 -Last $installedNow) } finally { $held.Dispose() }
     Assert-WtEqual (Get-WtDcvDownloads $c) 2 'Downloads of the two runs'
-    Assert-WtEqual (Get-WtDcvSaid $c 'The -Fetch did not end in 900 seconds, so nothing of it is taken') 1 'dcv.log''s line of the wait''s end'
+    Assert-WtEqual (Get-WtDcvSaid $c 'The -Fetch did not end in 10 seconds, so nothing of it is taken') 1 'dcv.log''s line of the wait''s end'
     Assert-WtEqual (Get-WtDcvSaid $c $dcvTook) 0 'dcv.log''s line of what was taken'
     Assert-WtEqual (Get-WtFetchNames $c) $msiName 'dcv-fetch MUST be left while a fetch holds the lock'
   }
@@ -1835,8 +1840,8 @@ try {
     Assert-WtEqual $mine.Count 10 'The script''s settings'
     Assert-WtEqual ($mine -join "`n") ($table -join "`n") 'The settings'
   }
-  Test-WtDcvCase 'Text [W-BUSY]: On a host a busy Windows Installer is tried again every 3 seconds, for 300 seconds' {
-    foreach ($text in '$busyPauseSeconds = 3', '$busyWaitSeconds = 300') { Assert-Wt ($code -cmatch ('(?m)^' + [regex]::Escape($text) + '$')) ('The script MUST hold ' + $text) }
+  Test-WtDcvCase 'Text [W-BUSY]: On a host a busy Windows Installer is tried again every 3 seconds, for 300 seconds, and a running fetch is waited for for 900 seconds' {
+    foreach ($text in '$busyPauseSeconds = 3', '$busyWaitSeconds = 300', '$fetchWaitSeconds = 900') { Assert-Wt ($code -cmatch ('(?m)^' + [regex]::Escape($text) + '$')) ('The script MUST hold ' + $text) }
   }
   Test-WtDcvCase 'Text: What a host is told, that no case here can run: sc.exe''s orders, the server''s own process, the driver''s date, the settings'' key, the rule''s name, the task and the mutex' {
     foreach ($text in @('''C:\Windows\System32\sc.exe''', '@(''config'', $dcvService, ''start='', ''demand'')', '@(''failure'', $dcvService, ''reset='', [string]$recoveryResetSeconds, ''actions='', $steps)', '@(''failureflag'', $dcvService, ''1'')',
