@@ -45,8 +45,19 @@ pub(super) struct Said {
     /// Whether it said more than was kept.
     pub(super) cut: bool,
     /// What it said of the forwarded port ([`Forwarded`]), which is kept when its bytes are not.
-    has_port: Option<bool>,
+    port: Option<Port>,
     closed: bool,
+}
+
+/// What is known of the forwarded port.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Port {
+    /// It is this ssh's.
+    Opened,
+    /// ssh said that it could not listen there.
+    NotOpened,
+    /// ssh's stderr has closed with neither said, so neither will be.
+    Unsaid,
 }
 
 /// One stream, filled by its reading thread.
@@ -73,23 +84,23 @@ impl Stream {
         self.0.1.notify_all();
     }
 
-    /// Takes `is_ssh_s` as the answer to whether the forwarded port is this ssh's, unless there is one.
-    fn decide(&self, is_ssh_s: bool) {
+    /// Takes `port` as what was said of the forwarded port, unless something was said already.
+    fn decide(&self, port: Port) {
         let mut said = self.0.0.lock().unwrap_or_else(PoisonError::into_inner);
-        said.has_port.get_or_insert(is_ssh_s);
+        said.port.get_or_insert(port);
         self.0.1.notify_all();
     }
 
-    /// Whether the forwarded port is this ssh's, as soon as it was said, or `None` when it was not
-    /// said within `limit`. A stream that has closed says nothing more, so that is a `false`.
-    fn has_port(&self, limit: Duration) -> Option<bool> {
+    /// What was said of the forwarded port, as soon as it was, or `None` when nothing was within
+    /// `limit` and more MAY come.
+    fn port(&self, limit: Duration) -> Option<Port> {
         let said = self.0.0.lock().unwrap_or_else(PoisonError::into_inner);
         let (said, _) = self
             .0
             .1
-            .wait_timeout_while(said, limit, |said| !said.closed && said.has_port.is_none())
+            .wait_timeout_while(said, limit, |said| !said.closed && said.port.is_none())
             .unwrap_or_else(PoisonError::into_inner);
-        said.has_port.or(said.closed.then_some(false))
+        said.port.or(said.closed.then_some(Port::Unsaid))
     }
 
     /// What was said, once the stream has closed, or what there is of it after `limit`.
@@ -283,13 +294,13 @@ pub(super) struct Forwarded {
 
 impl Forwarded {
     /// What `line` says of the port, if anything.
-    fn read(&self, line: &[u8]) -> Option<bool> {
+    fn read(&self, line: &[u8]) -> Option<Port> {
         let line = line.strip_suffix(b"\r").unwrap_or(line);
         if line.ends_with(self.is_its_own.as_bytes()) {
-            return Some(true);
+            return Some(Port::Opened);
         }
         let is_not = self.is_not.iter().any(|w| line.ends_with(w.as_bytes()));
-        is_not.then_some(false)
+        is_not.then_some(Port::NotOpened)
     }
 }
 
@@ -303,10 +314,12 @@ pub(super) struct Held {
     events: Receiver<Event>,
     /// For the viewer's thread; it also keeps `events` open.
     sender: SyncSender<Event>,
+    /// The lines it was sent whose answers have not been read.
+    owed: usize,
 }
 
 impl Held {
-    /// Starts it. `forwarded` is given for a tunnel, for [`Held::has_port`].
+    /// Starts it. `forwarded` is given for a tunnel, for [`Held::port`].
     pub(super) fn start(
         program: &Program,
         args: &[&str],
@@ -327,8 +340,8 @@ impl Held {
                 filled.add(more);
                 // Each line as it comes, since a later one MAY push it out of what is kept.
                 lines.add(more, |line| {
-                    if let Some(has_port) = forwarded.as_ref().and_then(|f| f.read(line)) {
-                        filled.decide(has_port);
+                    if let Some(port) = forwarded.as_ref().and_then(|f| f.read(line)) {
+                        filled.decide(port);
                     }
                 });
             },
@@ -360,18 +373,38 @@ impl Held {
             stderr: said,
             events,
             sender,
+            owed: 0,
         })
     }
 
     /// Asks the host to stamp its proof of life once. `false` when the connection takes no line.
-    /// There is never more than one line unanswered, so this never waits on a full pipe.
+    /// There are never more than two lines unanswered, so this never waits on a full pipe.
     pub(super) fn ask_for_a_stamp(&mut self) -> bool {
-        self.stdin.as_mut().is_some_and(|stdin| {
+        let is_sent = self.stdin.as_mut().is_some_and(|stdin| {
             stdin
                 .write_all(b"stamp\n")
                 .and_then(|()| stdin.flush())
                 .is_ok()
-        })
+        });
+        self.owed += usize::from(is_sent);
+        is_sent
+    }
+
+    /// Asks the host for one more answer, and gives whether it came within `limit`. **An answer to an
+    /// earlier line is not it**, since the host MAY have given that one before it was lost: the lines
+    /// are answered in order, so the last one is what leaves none owed.
+    pub(super) fn answers_once_more(&mut self, limit: Duration) -> bool {
+        let deadline = Instant::now() + limit;
+        if !self.ask_for_a_stamp() {
+            return false;
+        }
+        while self.owed > 0 {
+            match self.next(deadline) {
+                Next::Answer(_) | Next::ViewerEnded => {}
+                Next::Ended | Next::TimeOver => return false,
+            }
+        }
+        true
     }
 
     /// Whether ssh has ended.
@@ -379,10 +412,10 @@ impl Held {
         self.ssh.ended().is_some()
     }
 
-    /// Whether the forwarded port is this ssh's ([`Forwarded`]), waited for until `limit`, and `None`
-    /// when ssh has not said it by then.
-    pub(super) fn has_port(&self, limit: Duration) -> Option<bool> {
-        self.stderr.has_port(limit)
+    /// What ssh said of the forwarded port ([`Forwarded`]), waited for until `limit`, and `None` when
+    /// it has said nothing by then.
+    pub(super) fn port(&self, limit: Duration) -> Option<Port> {
+        self.stderr.port(limit)
     }
 
     /// Waits for what happens next, until `deadline`. Its process is looked at every second too,
@@ -391,7 +424,10 @@ impl Held {
         loop {
             let left = deadline.saturating_duration_since(Instant::now());
             match self.events.recv_timeout(left.min(LOOK)) {
-                Ok(Event::Answer(stamped)) => return Next::Answer(stamped),
+                Ok(Event::Answer(stamped)) => {
+                    self.owed = self.owed.saturating_sub(1);
+                    return Next::Answer(stamped);
+                }
                 Ok(Event::ViewerEnded) => return Next::ViewerEnded,
                 Ok(Event::Ended) | Err(RecvTimeoutError::Disconnected) => return Next::Ended,
                 Err(RecvTimeoutError::Timeout) if self.has_ended() => return Next::Ended,
@@ -475,11 +511,11 @@ mod tests {
             is_not: ["not listen to port: 500".to_string(), "No.".to_string()],
         };
         for (line, want) in [
-            ("debug1: port 500 is mine.\r", Some(true)),
+            ("debug1: port 500 is mine.\r", Some(Port::Opened)),
             ("debug1: port 500 is mine. x", None),
-            ("f: could not listen to port: 500\r", Some(false)),
+            ("f: could not listen to port: 500\r", Some(Port::NotOpened)),
             ("f: could not listen to port: 5000", None),
-            ("No.", Some(false)),
+            ("No.", Some(Port::NotOpened)),
             ("", None),
         ] {
             assert_eq!(forwarded.read(line.as_bytes()), want, "{line:?}");
@@ -487,17 +523,22 @@ mod tests {
     }
 
     #[test]
-    fn what_was_said_of_the_port_outlives_the_bytes_and_a_closed_stream_is_a_no() {
-        let stream = Stream::default();
-        assert_eq!(stream.has_port(Duration::ZERO), None);
-        stream.decide(true);
-        stream.add(&vec![b'a'; 2 * KEPT]);
-        stream.decide(false);
-        stream.close();
-        assert_eq!(stream.has_port(Duration::ZERO), Some(true));
+    fn what_was_said_of_the_port_outlives_the_bytes_and_a_closed_stream_said_nothing() {
+        for (said, later) in [
+            (Port::Opened, Port::NotOpened),
+            (Port::NotOpened, Port::Opened),
+        ] {
+            let stream = Stream::default();
+            assert_eq!(stream.port(Duration::ZERO), None);
+            stream.decide(said);
+            stream.add(&vec![b'a'; 2 * KEPT]);
+            stream.decide(later);
+            stream.close();
+            assert_eq!(stream.port(Duration::ZERO), Some(said));
+        }
         let silent = Stream::default();
         silent.close();
-        assert_eq!(silent.has_port(Duration::from_secs(60)), Some(false));
+        assert_eq!(silent.port(Duration::from_secs(60)), Some(Port::Unsaid));
     }
 
     #[test]

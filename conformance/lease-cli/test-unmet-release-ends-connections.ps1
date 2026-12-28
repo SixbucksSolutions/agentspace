@@ -37,10 +37,14 @@
 #   Windows'. A stand-in waits until it is ended (or for 5 minutes, which only a case that died would
 #   reach), and reads `stub.cfg` beside itself once, at its start, which is its whole instruction:
 #     child|<label>|<program>|<arguments>             starts a child
+#     held|<label>|<program>|<arguments>              starts a child as a debugger, and holds its exit when it
+#                                                     is ended, until the `respawn` line's process has recorded
+#                                                     itself, for 5 seconds at most (R15); `<label>.hold`
+#                                                     says how the hold went
 #     respawn|<watched label>|<label>|<program>|<arguments>   starts one more process, once, when the
-#                                                     watched child has exited, and then writes the
-#                                                     watched child's exit time, as a file time, to
-#                                                     `<watched label>.exited` beside itself (R15)
+#                                                     watched child has exited (R15); a start that fails is
+#                                                     `<label>.failed`, holding the call that failed and its
+#                                                     Windows error
 #     watch|<file>|<output file>                      writes `exists` or `absent` to the output file every
 #                                                     100 milliseconds, by whether the file exists (R2)
 #     run|<label>|<program>|<arguments>|<out>|<err>   starts a program as a child, its streams captured to
@@ -80,43 +84,27 @@
 # - Whether a process ended is asked by a bounded poll, never by a fixed sleep that assumes a timing. R14
 #   waits for a 60-second lease's `expires_at` to pass, which is bounded at 70 + 15 seconds after the
 #   lease's creation (`$r14Created + 70 + 15`).
-# - R15's second client is started by a stand-in the moment its first has exited, which the spec asks for.
-#   The case never asserts which of the two walks ended the second client, and runs once. The stand-in
-#   starts its second client by direct process creation, warmed first, so that it is created within the
-#   release's run, about 150 milliseconds, as often as it can be.
-#   - Its four results (D175 K15, #0477): the first client was ended and the supervisor, which is no client,
-#     keeps running (plants sc3-ends-supervisor, sc4-spares-ssh); the second client was ended (plants
-#     ll2-no-second-walk, sc2-no-second-client); the document; and the line with its count of at least 2
-#     (plants ll2-no-second-walk, sc2-no-second-client, sc5-count-short). The first of them MUST be judged
-#     in every run and MUST NOT be SKIPPED, however late the second client is.
-#   - A late second client skips its own end and the count's 2, and nothing else: the first client's 1 is
-#     still owed, so a late run's count under 1 is a FAIL, and so is any other fault of the line.
-#   - A run that recorded no second client never tried the count of 2, so it is a FAIL on the second client's
-#     result and on the count's, and each says so.
-#   - The cut-off is the release's own ` last-look=<n>`, the last field of its release.log line, and
-#     nothing else (D172 K11, #0472): the file time, by the precise clock, right after the release's last
-#     walk that read a process list took its first, the only list it finds clients in. A second client
-#     still running after the release, whose creation time is strictly later than it, is in no list that
-#     walk looked in, so it is outside what a release claims (driver.md, "Release a lease"), and its own
-#     end and the count's 2 are SKIPPED with that reason. One created at or before it MUST NOT be
-#     reported SKIPPED: an equal reading does not show that the client came after the look. A line with no
-#     last-look is a FAIL, never SKIPPED.
-#   - A walk MUST also be shown to have looked after the first client was gone. The second client is always
-#     created after that, so a release that made no second walk would otherwise read as a late client, and
-#     be SKIPPED. The stand-in records the first client's exit time, the kernel's, once it has started the
-#     second; a last-look at or before it, or no such record, is a FAIL on the two results that judge the
-#     second client, and this rule comes before the SKIP above: the release made no second walk, or its
-#     last walk could not read the process list (plant ll2-no-second-walk).
-#   - The FAIL that is left to a right build: the look is read just after the list is taken, so a client
-#     created between the two, or just before the list and missed by it, is not in the list and not later
-#     than the look; nor is one that is in the list ended when it is so new that its command line cannot be
-#     read yet. The error is toward FAIL.
-#   - The precondition: a process's creation and exit times, stamped by the kernel, can be compared with the
-#     precise clock the look is read from. The crate tests
-#     a_creation_stamp_is_never_later_than_a_precise_read_made_right_after_the_start and
-#     an_exit_stamp_lies_between_precise_reads_made_right_before_the_end_and_right_after_it
-#     (crates/agentspace-connections/tests/end_clients.rs) show it, and MUST pass on a Windows machine before
-#     R15 is believed there.
+# - R15 judges a client that comes back while the release runs, and it is no race (#0599; the architect's
+#   ruling, 2026-12-28). A walk waits, for up to 10 seconds, until each client it ended has exited. The
+#   supervisor uses that:
+#   - It starts two clients, the first and the held one, and is the held one's debugger. The release's first walk
+#     ends both. Windows does not let a process finish its exit before its debugger lets that exit go on, so the
+#     walk goes on waiting for the held one.
+#   - Once the first has exited, the supervisor starts the second client, and lets the held one go only when that
+#     client is there and recorded: the supervisor has recorded its start, and the client has recorded itself. So
+#     every later walk begins with the second client running, and MUST end it. The count owed is 3.
+#   - The second client MUST be whole by then. A walk ends a client's console host before the client, and one that
+#     is still starting can then end by itself, which a release does not count (driver.md, "The count").
+#   - The case is made once, and nothing of it is SKIPPED.
+#   - A hold MUST NOT last more than 5 seconds, so that the walk's own 10 never run out. When the second client is
+#     not there and recorded by then, or the hold did not hold, the run showed nothing of a client that came back.
+#     The two results that judge the second client then FAIL with that as their one reason, and do not judge the
+#     release (plants sc9-second-delayed, sc10-no-hold).
+#   - The held client is the supervisor's own child, held by the debug session of the thread that started it, and
+#     never found by a number. That session ends with the supervisor, and Windows then ends the held client too.
+#   - Its four results: the release ended both clients, and the supervisor, which is no client, keeps running; the
+#     second client was ended; the document; and the line with its count of 3. The case never asserts which of the
+#     later walks ended the second client.
 # - csc.exe is looked up only under %SystemRoot%\Microsoft.NET\Framework64 and \Framework (v4.0.30319),
 #   never on PATH or in the checkout, and the check reports SKIPPED when neither holds one (architect,
 #   2026-11-22, for v0.08-T04).
@@ -172,10 +160,26 @@ public static class Stub
     [DllImport("kernel32.dll")]
     static extern bool CloseHandle(IntPtr h);
 
-    [DllImport("kernel32.dll")]
+    [DllImport("kernel32.dll", SetLastError = true)]
+    static extern bool WaitForDebugEvent(IntPtr debugEvent, uint milliseconds);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    static extern bool ContinueDebugEvent(int processId, int threadId, uint status);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    static extern uint WaitForSingleObject(IntPtr h, uint milliseconds);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
     static extern bool GetProcessTimes(IntPtr h, out long creation, out long exit, out long kernel, out long user);
 
+    const uint CREATE_NO_WINDOW = 0x08000000, DEBUG_ONLY_THIS_PROCESS = 2, INFINITE = 0xFFFFFFFF, WAIT_TIMEOUT = 258;
+    const int EXCEPTION = 1, CREATE_PROCESS = 3, EXIT_PROCESS = 5, LOAD_DLL = 6, BREAKPOINT = unchecked((int)0x80000003);
+    const uint DBG_CONTINUE = 0x00010002, DBG_EXCEPTION_NOT_HANDLED = 0x80010001;
+
     static string dir;
+
+    // Set once the second client was recorded and has recorded itself, or its start failed.
+    static readonly ManualResetEvent respawned = new ManualResetEvent(false);
 
     static Process Launch(string program, string arguments)
     {
@@ -185,21 +189,38 @@ public static class Stub
         return Process.Start(psi);
     }
 
-    // The quickest way to make a process, for a client that comes back the moment its first is ended.
-    static bool LaunchNative(string label, string program, string arguments)
+    // Starts a process, records it, and returns its handle, or records the failure and returns none.
+    static IntPtr LaunchNative(string label, string program, string arguments, uint flags)
     {
         STARTUPINFO si = new STARTUPINFO();
         si.cb = Marshal.SizeOf(typeof(STARTUPINFO));
         PROCESS_INFORMATION pi;
         StringBuilder cmd = new StringBuilder("\"" + program + "\" " + arguments);
-        if (!CreateProcessW(program, cmd, IntPtr.Zero, IntPtr.Zero, false, 0x08000000, IntPtr.Zero, null, ref si, out pi)) return false;
-        long creation, exit, kernel, user;
-        bool timed = GetProcessTimes(pi.hProcess, out creation, out exit, out kernel, out user);
+        if (!CreateProcessW(program, cmd, IntPtr.Zero, IntPtr.Zero, false, CREATE_NO_WINDOW | flags, IntPtr.Zero, null, ref si, out pi))
+        {
+            RecordFailure(label, "CreateProcessW", Marshal.GetLastWin32Error());
+            return IntPtr.Zero;
+        }
         CloseHandle(pi.hThread);
-        CloseHandle(pi.hProcess);
-        // The process may be ended before anything else reads it, so its creation time comes from the handle.
-        if (timed) Record(label, pi.dwProcessId, creation);
-        return timed;
+        long creation, exit, kernel, user;
+        if (GetProcessTimes(pi.hProcess, out creation, out exit, out kernel, out user)) Record(label, pi.dwProcessId, creation);
+        else RecordFailure(label, "GetProcessTimes", Marshal.GetLastWin32Error());
+        return pi.hProcess;
+    }
+
+    // The call that failed and its Windows error, as `<label>.failed` beside the stand-in.
+    static void RecordFailure(string label, string call, int error)
+    {
+        WriteWhole(label + ".failed", call + " " + error + "\n");
+    }
+
+    static void WriteWhole(string name, string text)
+    {
+        for (int i = 0; i < 100; i++)
+        {
+            try { File.WriteAllText(Path.Combine(dir, name), text); return; }
+            catch (IOException) { Thread.Sleep(10); }
+        }
     }
 
     static void Record(string label, int id, long start)
@@ -214,20 +235,50 @@ public static class Stub
 
     static void Record(string label, Process p) { Record(label, p.Id, p.StartTime.ToFileTimeUtc()); }
 
-    // Starts the second client first, so that nothing delays it, and only then records when the watched child
-    // exited, read from the handle held on it since its start.
-    static void Respawn(Process watched, string watchedLabel, string label, string program, string arguments)
+    static void Respawn(Process watched, string label, string program, string arguments)
     {
         watched.WaitForExit();
-        LaunchNative(label, program, arguments);
-        long creation, exit, kernel, user;
-        bool timed = GetProcessTimes(watched.Handle, out creation, out exit, out kernel, out user);
-        GC.KeepAlive(watched);
-        if (!timed || exit == 0) return;
-        for (int i = 0; i < 100; i++)
+        // The program's own record, which it makes first of all, is `pids.txt` in its own folder.
+        string own = Path.Combine(Path.GetDirectoryName(program), "pids.txt");
+        if (LaunchNative(label, program, arguments, 0) != IntPtr.Zero) WaitForFile(own);
+        respawned.Set();
+    }
+
+    // Starts a client as this thread's debuggee, and holds its exit. Windows does not let the client finish exiting
+    // before this thread continues the exit event, and ends the client when this process ends. `<label>.hold` is
+    // written while the event is in hand: kept, expired when the second client was not there and recorded in time,
+    // or nothing-held when the client had finished its exit all the same.
+    static void Hold(string label, string program, string arguments)
+    {
+        IntPtr client = LaunchNative(label, program, arguments, DEBUG_ONLY_THIS_PROCESS);
+        if (client == IntPtr.Zero) return;
+        // A DEBUG_EVENT: its code, process ID and thread ID, then what the code tells, from the next pointer on.
+        IntPtr e = Marshal.AllocHGlobal(256);
+        int told = IntPtr.Size == 8 ? 16 : 12, code = 0;
+        bool started = false;
+        while (code != EXIT_PROCESS && WaitForDebugEvent(e, INFINITE))
         {
-            try { File.WriteAllText(Path.Combine(dir, watchedLabel + ".exited"), exit + "\n"); return; }
-            catch (IOException) { Thread.Sleep(10); }
+            code = Marshal.ReadInt32(e, 0);
+            int processId = Marshal.ReadInt32(e, 4), threadId = Marshal.ReadInt32(e, 8);
+            uint status = DBG_CONTINUE;
+            if (code == EXCEPTION)
+            {
+                // The first breakpoint is the loader's, for the debugger. Every other exception is the client's own.
+                if (!started && Marshal.ReadInt32(e, told) == BREAKPOINT) started = true;
+                else status = DBG_EXCEPTION_NOT_HANDLED;
+            }
+            else if (code == CREATE_PROCESS || code == LOAD_DLL)
+            {
+                IntPtr file = Marshal.ReadIntPtr(e, told);
+                if (file != IntPtr.Zero) CloseHandle(file);
+            }
+            else if (code == EXIT_PROCESS)
+            {
+                bool there = respawned.WaitOne(5000);
+                bool exiting = WaitForSingleObject(client, 0) == WAIT_TIMEOUT;
+                WriteWhole(label + ".hold", !exiting ? "nothing-held" : there ? "kept" : "expired");
+            }
+            ContinueDebugEvent(processId, threadId, status);
         }
     }
 
@@ -309,6 +360,7 @@ public static class Stub
                     started[f[1]] = c;
                     Record(f[1], c);
                 }
+                else if (f.Length == 4 && f[0] == "held") Background(delegate() { Hold(f[1], f[2], f[3]); });
                 else if (f.Length == 5 && f[0] == "respawn") respawns.Add(f);
                 else if (f.Length == 2 && f[0] == "gate") gate = f[1];
                 else if ((f.Length == 3 && f[0] == "watch") || (f.Length == 6 && f[0] == "run")) later.Add(f);
@@ -318,8 +370,8 @@ public static class Stub
         {
             Process watched;
             if (!started.TryGetValue(f[1], out watched)) continue;
-            string watchedLabel = f[1], label = f[2], program = f[3], arguments = f[4];
-            Background(delegate() { Respawn(watched, watchedLabel, label, program, arguments); });
+            string label = f[2], program = f[3], arguments = f[4];
+            Background(delegate() { Respawn(watched, label, program, arguments); });
         }
         // Every child is running before a watch begins or a program is run, so that the program sees them.
         foreach (string[] f in later)
@@ -439,7 +491,8 @@ function Get-CeStandDir($Lab, [string]$Case, [string]$Name) { Join-Path $Lab.Roo
 
 # One stand-in: a folder of its own holding a copy of the program under the image file name Image, and the
 # stub.cfg that says what it does. Kids are @{ Label; Stand; Args } (a child, which is another New-CeStand
-# result), Respawns are @{ Watch; Label; Stand; Args }, and Extra is raw stub.cfg lines (watch, gate and run).
+# result), with Held = $true for one whose exit the stand-in holds, Respawns are @{ Watch; Label; Stand; Args },
+# and Extra is raw stub.cfg lines (watch, gate and run).
 # A stand-in records itself and each kid, and Wait-CeStarted waits for that many records.
 function New-CeStand {
   param(
@@ -451,7 +504,7 @@ function New-CeStand {
   New-Item -ItemType Directory -Force -Path (Assert-ConformancePath -ConformanceHome $Lab -Path $dir) | Out-Null
   $exe = Join-Path $dir $Image
   Copy-Item -LiteralPath $Base -Destination (Assert-ConformancePath -ConformanceHome $Lab -Path $exe) -Force
-  $lines = @(foreach ($k in $Kids) { 'child|{0}|{1}|{2}' -f $k.Label, $k.Stand.Exe, $k.Args })
+  $lines = @(foreach ($k in $Kids) { '{0}|{1}|{2}|{3}' -f $(if ($k.Held) { 'held' } else { 'child' }), $k.Label, $k.Stand.Exe, $k.Args })
   $lines += @(foreach ($r in $Respawns) { 'respawn|{0}|{1}|{2}|{3}' -f $r.Watch, $r.Label, $r.Stand.Exe, $r.Args })
   $lines += @($Extra)
   [IO.File]::WriteAllText((Assert-ConformancePath -ConformanceHome $Lab -Path (Join-Path $dir 'stub.cfg')), ((@($lines) -join "`n") + "`n"), $utf8)
@@ -567,22 +620,6 @@ function Start-CeStand {
   if ($r[1] -ne 0) { $Stand.Launched.Add([pscustomobject]@{ Label = 'launched'; ProcessId = [int]$r[0]; Start = [long]$r[1] }) }
 }
 
-# Runs a stand-in once under a command line that names no alias and ends it, so that its program has been
-# read and scanned once before a supervisor starts it: a process made at the moment a client is ended
-# then appears within milliseconds, and not after the 50 or more that a first run of a new file can take.
-# It leaves nothing recorded.
-function Invoke-CeWarm {
-  param([Parameter(Mandatory)]$Lab, [Parameter(Mandatory)]$Stand)
-  Start-CeStand -Lab $Lab -Stand $Stand -Line "$($Stand.Image) warm-up"
-  $until = [DateTime]::UtcNow.AddMilliseconds($script:CeReadyMs)
-  while (-not (@(Read-CePids $Stand | Where-Object { $_.Label -ceq 'self' })[0]) -and [DateTime]::UtcNow -lt $until) { Start-Sleep -Milliseconds 50 }
-  foreach ($r in @(Get-CeAllRecs $Stand)) { Stop-CeRec $r }
-  [void](Wait-CeEnded -Stands @($Stand))
-  $Stand.Launched.Clear()
-  $log = Join-Path $Stand.Dir 'pids.txt'
-  if (Test-Path -LiteralPath $log) { Remove-Item -LiteralPath (Assert-ConformancePath -ConformanceHome $Lab -Path $log) -Force }
-}
-
 # Waits, with a bound, until every stand-in of the trees has recorded itself and its children.
 function Wait-CeStarted {
   param([Parameter(Mandatory)][object[]]$Tops)
@@ -661,9 +698,6 @@ function Split-CeLook([string]$Text) {
   if (-not $m.Success -or -not [long]::TryParse($m.Groups[2].Value, [ref]$n)) { return [pscustomobject]@{ Text = $Text; Look = $null } }
   [pscustomobject]@{ Text = $m.Groups[1].Value; Look = $n }
 }
-
-# The look of a whole line of release.log, or $null when it has none.
-function Get-CeLineLook([string]$Line) { (Split-CeLook $Line.TrimEnd("`n")).Look }
 
 # The problems with a log line of one release: its time between the two bounds, the lease ID, the look that
 # a line which says `Ended` MUST end with, between the same bounds, and the text before it, which $TextPattern
@@ -815,63 +849,25 @@ function Invoke-CeRelease {
   [pscustomobject]@{ Run = $run; From = $from; To = [DateTime]::UtcNow; Seconds = $sw.Elapsed.TotalSeconds; AllBefore = $before.All; LeaseBefore = $before.Lease }
 }
 
-# The exit time a supervisor stand-in recorded of the child it watched, as a file time, or $null when there is
-# no whole record yet.
-function Read-CeExitRecord($Stand, [string]$Label) {
-  $bytes = Read-CeStandFile (Join-Path $Stand.Dir "$Label.exited")
-  if ($null -eq $bytes) { return $null }
-  $m = [regex]::Match($utf8.GetString($bytes), '\A([0-9]+)\n\z')
-  $n = [long]0
-  if (-not $m.Success -or -not [long]::TryParse($m.Groups[1].Value, [ref]$n)) { return $null }
-  return $n
+# What a supervisor stand-in's own file says, or '' when it is not there.
+function Read-CeWord($Stand, [string]$Name) {
+  $bytes = Read-CeStandFile (Join-Path $Stand.Dir $Name)
+  if ($null -eq $bytes) { '' } else { $utf8.GetString($bytes).Trim() }
 }
 
-# What R15 makes of its second client (D172 K11; the header's R15 comment gives the rule). Every time is a file
-# time, and $null when it could not be read. Returns Late, which is $true only when the second client is running
-# and was created strictly after the last look, with that look shown to be after the first client's exit; and
-# Why, the reason no walk was shown to have looked after the first client was gone, or '' when one was. A Why
-# is a FAIL on both R15 results that judge the second client, and is never Late.
-function Get-CeSecondVerdict {
-  param([bool]$SecondAlive, $SecondStart, $LastLook, $FirstExit)
-  $why = if ($null -eq $LastLook) { 'The release''s release.log line gives no last-look, so no walk is shown to have looked after the first client was gone' }
-    elseif ($null -eq $FirstExit) { 'The supervisor recorded no exit time of the first client, so no walk is shown to have looked after it was gone' }
-    elseif ([long]$LastLook -le [long]$FirstExit) { 'The release''s last walk to read the process list looked at or before the first client''s exit, so no walk looked for a client that came back: the release made no second walk, or its last walk could not read the process list' }
-    else { '' }
-  $late = ($why -eq '' -and $SecondAlive -and $null -ne $SecondStart -and [long]$SecondStart -gt [long]$LastLook)
-  [pscustomobject]@{ Late = $late; Why = $why }
-}
-
-# The problems with the count of R15's line (D175 K15): 2 are owed, and 1, the first client's, when the second
-# client was late. With no second client recorded, the count of 2 was never tried, which is a problem whatever
-# was counted. Count is $null when none could be read, which is a problem the line's own checks report.
-function Get-CeCountProblems {
-  param($Count, [bool]$SecondRecorded, [bool]$Late)
-  $p = New-CeProblems
-  if (-not $SecondRecorded) {
-    $seen = if ($null -eq $Count) { 'no count could be read' } else { "the count read is $Count" }
-    $p.Add("No second client was recorded, so the count of 2 was never tried: $seen")
-  } elseif ($null -ne $Count) {
-    if ($Late -and $Count -lt 1) { $p.Add("The count is $Count, and 1 was owed, the first client's, though the second client was late") }
-    if (-not $Late -and $Count -lt 2) { $p.Add("The count is $Count, under 2") }
-  }
-  return , $p
-}
-
-# R15's measurement: when the second client was created and when the release last looked, in milliseconds, as
-# numbers alone. One fixed form, which a runner counts by an anchored pattern, the last part of a reason:
-#   Second client created ms: from release start <n>, from release exit <n>, from last-look <n>; last-look ms: from first client exit <n>
-# Each <n> is a number with one decimal and an optional minus sign, the moment named first less the one named
-# after `from`, so negative when the first-named is earlier, or none when either could not be read. The
-# release's start and exit are the harness's StartTimeUtc and ExitTimeUtc on the run.
-function Get-CeMeasureText($Run, $SecondStart, $LastLook, $FirstExit) {
-  $ms = {
-    param($Moment, $Base)
-    if ($null -eq $Moment -or $null -eq $Base) { 'none' } else { (([long]$Moment - [long]$Base) / 10000.0).ToString('0.0', [Globalization.CultureInfo]::InvariantCulture) }
-  }
-  # A run without the harness's member gives $null, as a moment the harness could not read does.
-  $runStart = $Run.StartTimeUtc
-  $runExit = $Run.ExitTimeUtc
-  "Second client created ms: from release start $(& $ms $SecondStart $runStart), from release exit $(& $ms $SecondStart $runExit), from last-look $(& $ms $SecondStart $LastLook); last-look ms: from first client exit $(& $ms $LastLook $FirstExit)"
+# Why a run of R15 had no second client running when the first walk returned, or '' when it had one. A run
+# without one shows nothing of a client that came back.
+function Get-CeNoReturnReason($Supervisor, [string]$HoldAtReturn, $Second) {
+  $hold = Read-CeWord $Supervisor 'held.hold'
+  $failed = Read-CeWord $Supervisor 'second.failed'
+  $why = if ($hold -ceq '') { 'the supervisor''s held client was not ended' }
+    elseif ($hold -ceq 'nothing-held') { 'the hold did nothing, since the held client had finished its exit before the supervisor let it go' }
+    elseif ($HoldAtReturn -ceq '') { 'the release returned while the held client was still exiting, so no walk waited for it' }
+    elseif ($failed) { "the second client could not be started: $($failed -replace ' (\d+)$', ' failed with Windows error $1')" }
+    elseif ($hold -ceq 'expired') { 'the second client was not there and recorded within the 5 seconds that the held client''s exit was held' }
+    elseif ($null -eq $Second) { 'no second client was recorded' }
+    else { return '' }
+  "This run shows nothing of a client that came back: $why"
 }
 
 # An error's text, masked before it is printed (AGENTS.md, Terry's real files): the throwaway homes' roots are
@@ -1399,78 +1395,36 @@ try {
         Add-CeProblemResult -Name (Get-CeName $aStable 'S-WARN' 'Release of a ready lease whose project''s other ready lease, the one the stable alias would point at, has no alias file exits 0 with its document, and standard error is exactly the one warning line with the copy reason (plant pl12-no-warning)') -Problems $p
       }
 
-      # === R15: a client that comes back is ended too, with no timing assumed =====================================
+      # === R15: a client that comes back is ended too =============================================================
       Invoke-CeCase $aOrder 'R15' {
         $l = New-CeCaseLease -Lab $lab -Anchor $aOrder -Row 'R15'; if (-not $l) { return }
         $first = New-CeStand -Lab $lab -Base $base -Case r15 -Name 'ssh-first' -Image 'ssh.exe'
+        $held = New-CeStand -Lab $lab -Base $base -Case r15 -Name 'ssh-held' -Image 'ssh.exe'
         $second = New-CeStand -Lab $lab -Base $base -Case r15 -Name 'ssh-second' -Image 'ssh.exe'
         $sup = New-CeStand -Lab $lab -Base $base -Case r15 -Name supervisor -Image 'desktop-standin.exe' `
-          -Kids @(@{ Label = 'first'; Stand = $first; Args = $l.Alias }) -Respawns @(@{ Watch = 'first'; Label = 'second'; Stand = $second; Args = $l.Alias })
-        Invoke-CeWarm -Lab $lab -Stand $second
+          -Kids @(@{ Label = 'first'; Stand = $first; Args = $l.Alias }, @{ Label = 'held'; Stand = $held; Args = $l.Alias; Held = $true }) `
+          -Respawns @(@{ Watch = 'first'; Label = 'second'; Stand = $second; Args = $l.Alias })
         Start-CeStand -Lab $lab -Stand $sup -Line 'desktop-standin.exe'
-        if (-not (Wait-CeStarted -Tops @($sup))) { Write-ConformanceResult -Name (Get-CeName $aOrder 'R15' 'Setup, the supervisor stand-in started its first client') -Status FAIL -Reason 'A stand-in did not record itself within 30 seconds'; return }
+        if (-not (Wait-CeStarted -Tops @($sup))) { Write-ConformanceResult -Name (Get-CeName $aOrder 'R15' 'Setup, the supervisor stand-in started its two clients') -Status FAIL -Reason 'A stand-in did not record itself within 30 seconds'; return }
         $rel = Invoke-CeRelease -Lab $lab -Id $l.Id
-        # The second client starts when the first has exited, and the supervisor records that exit last. Waits, with
-        # a bound, for both records.
+        # The hold is written before the held client is let go, so a release that waited for it finds it written.
+        $holdAtReturn = Read-CeWord $sup 'held.hold'
         $until = [DateTime]::UtcNow.AddMilliseconds($script:CeEndMs)
-        $secondRec = $null
-        $firstExit = $null
-        while ($true) {
-          $secondRec = @(Read-CePids $sup | Where-Object { $_.Label -ceq 'second' })[0]
-          $firstExit = Read-CeExitRecord $sup 'first'
-          if (($null -ne $secondRec -and $null -ne $firstExit) -or [DateTime]::UtcNow -ge $until) { break }
-          Start-Sleep -Milliseconds 50
-        }
-        $null = Wait-CeEnded -Stands @($first)
-        $untilEnd = [DateTime]::UtcNow.AddMilliseconds($script:CeEndMs)
-        while ($null -ne $secondRec -and (Test-CeAlive $secondRec) -and [DateTime]::UtcNow -lt $untilEnd) { Start-Sleep -Milliseconds 50 }
-        $secondAlive = ($null -ne $secondRec -and (Test-CeAlive $secondRec))
-        # The cut-off is the look of R15's own release, so it is read only when that release appended one line.
-        $lines = @(Get-CeLogLines $lab $l.Id)
-        $gained = $lines.Count - $rel.LeaseBefore
-        $lastLook = $null
-        if ($gained -eq 1) { $lastLook = Get-CeLineLook $lines[$lines.Count - 1] }
-        $secondStart = $null
-        if ($null -ne $secondRec) { $secondStart = [long]$secondRec.Start }
-        $verdict = Get-CeSecondVerdict -SecondAlive $secondAlive -SecondStart $secondStart -LastLook $lastLook -FirstExit $firstExit
-        $measured = Get-CeMeasureText -Run $rel.Run -SecondStart $secondStart -LastLook $lastLook -FirstExit $firstExit
-        $lateText = "The stand-in started its second client after the release's last walk looked for clients, which does not show the build wrong (cut-off: the line's last-look)"
-        # The first client's end and the supervisor's life, judged in every run, late or not (D175 K15).
+        while (-not (Read-CeWord $sup 'held.hold') -and [DateTime]::UtcNow -lt $until) { Start-Sleep -Milliseconds 50 }
+        $secondRec = @(Read-CePids $sup | Where-Object { $_.Label -ceq 'second' })[0]
+        $noReturn = Get-CeNoReturnReason $sup $holdAtReturn $secondRec
+
         $p = New-CeProblems
-        if (Test-CeStandAlive $first) { $p.Add('The first client is still running') }
+        $left = Get-CeAliveNames @($first, $held)
+        if ($left) { $p.Add("Still running after the release: $left") }
         if (-not (Test-CeStandAlive $sup)) { $p.Add('The supervisor, which is no client, was ended') }
-        if ($p.Count -gt 0) { $p.Add($measured) }
-        Add-CeProblemResult -Name (Get-CeName $aOrder 'R15' 'With a supervisor that is no match and starts one new ssh.exe <a> once its first is ended, the release ends the first and the supervisor keeps running (plants sc3-ends-supervisor, sc4-spares-ssh)') -Problems $p
-        $secondName = Get-CeName $aOrder 'R15' 'The ssh.exe <a> that came back while the release ran is ended too, by a release whose last walk looked after the first was gone (plants ll2-no-second-walk, sc2-no-second-client)'
-        if ($verdict.Late) { Write-ConformanceResult -Name $secondName -Status SKIPPED -Reason (ConvertTo-ConformanceMasked "$lateText; $measured") }
-        else {
-          $p = New-CeProblems
-          if ($null -eq $secondRec) { $p.Add('No second client was recorded, which the supervisor starts only once its first is ended') }
-          if ($verdict.Why) { $p.Add($verdict.Why) }
-          # A correct build can miss a second client under load, so this reason says so at once (architect,
-          # 2026-11-22, for v0.08-T04: R15 is in #0189's family, and is rerun alone before it is a finding).
-          if ($secondAlive) { $p.Add('The second client is still running. This MAY be timing under load: rerun this file alone before calling it a finding (#0189)') }
-          if ($p.Count -gt 0) { $p.Add($measured) }
-          Add-CeProblemResult -Name $secondName -Problems $p
-        }
-        Add-CeProblemResult -Name (Get-CeName $aOrder 'R15' 'Release of the lease whose client came back exits 0 with the lease document as v0.07''s') -Problems (Get-CeDocProblems -Run $rel.Run -Id $l.Id -Created $l.Doc -Expires $true)
+        Add-CeProblemResult -Name (Get-CeName $aOrder 'R15' 'With a supervisor that is no match and has two ssh.exe <a>, and starts one new ssh.exe <a> once the first is ended, the release ends the two and the supervisor keeps running (plants sc3-ends-supervisor, sc4-spares-ssh)') -Problems $p
         $p = New-CeProblems
-        $count = $null
-        if ($gained -ne 1) { $p.Add("release.log gained $gained lines for the lease, not 1") }
-        else {
-          foreach ($q in (Get-CeLineProblems -Line $lines[$lines.Count - 1] -Id $l.Id -TextPattern '\AEnded (\d+) of the lease''s connections\.\z' -From $rel.From -To $rel.To)) { $p.Add($q) }
-          $nm = [regex]::Match($lines[$lines.Count - 1], 'Ended (\d+) of')
-          if ($nm.Success) { $count = [int]$nm.Groups[1].Value }
-        }
-        foreach ($q in (Get-CeCountProblems -Count $count -SecondRecorded ($null -ne $secondRec) -Late $verdict.Late)) { $p.Add($q) }
-        if ($verdict.Why) { $p.Add($verdict.Why) }
-        $countName = Get-CeName $aLog 'R15' 'The release.log line is Ended <n> of the lease''s connections. with <n> at least 2, and no could-not-be-ended part (plants ll2-no-second-walk, sc2-no-second-client, sc5-count-short)'
-        # Late, the count of 2 was never owed, so a result that would be PASS is SKIPPED.
-        if ($verdict.Late -and $p.Count -eq 0) { Write-ConformanceResult -Name $countName -Status SKIPPED -Reason (ConvertTo-ConformanceMasked "$lateText; the count read is $count, and only 1 was owed, the first client's; $measured") }
-        else {
-          if ($p.Count -gt 0) { $p.Add($measured) }
-          Add-CeProblemResult -Name $countName -Problems $p
-        }
+        if ($noReturn) { $p.Add($noReturn) } elseif (Test-CeAlive $secondRec) { $p.Add('The second client is still running') }
+        Add-CeProblemResult -Name (Get-CeName $aOrder 'R15' 'The ssh.exe <a> that came back while the first walk ran is ended too (plants ll2-no-second-walk, sc2-no-second-client, sc4-spares-ssh, sc8-no-program, sc9-second-delayed, sc10-no-hold)') -Problems $p
+        Add-CeProblemResult -Name (Get-CeName $aOrder 'R15' 'Release of the lease whose client came back exits 0 with the lease document as v0.07''s') -Problems (Get-CeDocProblems -Run $rel.Run -Id $l.Id -Created $l.Doc -Expires $true)
+        $p = if ($noReturn) { $noReturn } else { Get-CeLogProblems -Lab $lab -Id $l.Id -Rel $rel -TextPattern '\AEnded 3 of the lease''s connections\.\z' }
+        Add-CeProblemResult -Name (Get-CeName $aLog 'R15' 'release.log gains Ended 3 of the lease''s connections. (plants ll2-no-second-walk, sc2-no-second-client, sc4-spares-ssh, sc5-count-short, sc6-new-client-not-counted, sc8-no-program, sc9-second-delayed, sc10-no-hold)') -Problems $p
       }
 
       # === R14: an expired lease, released once its expires_at has passed =========================================

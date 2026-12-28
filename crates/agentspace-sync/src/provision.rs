@@ -605,6 +605,27 @@ fn record_ready_for(home: &Path, key: &HostKey, instance_id: &str) -> Result<(),
     })
 }
 
+/// [`record_ready_for`] with its log line and its progress line, for a full run and a quick start alike.
+/// One that fails leaves the note of `record`.
+fn record_the_end(
+    home: &Path,
+    key: &HostKey,
+    instance_id: &str,
+    log: &Log,
+    say: &dyn Say,
+) -> Result<(), Failure> {
+    record_ready_for(home, key, instance_id).inspect_err(|f| {
+        log.failed("record", f);
+        leave_note(home, key, SetupCause::Record, log);
+    })?;
+    log.line("record", "done", None);
+    say.progress(
+        &format!("Recorded the host of '{}' as ready.", shown_host(key)),
+        None,
+    );
+    Ok(())
+}
+
 /// The EC2 driver's `Context` for step 9, built from the run's environment as the lease CLI
 /// builds its own (operator.md, Environment variables; P12): `USERPROFILE` is the operator's
 /// home, and the state folder, the ssh folder and the ProxyCommand line come from
@@ -1600,15 +1621,7 @@ pub(crate) fn run_keyed(
     );
 
     // Step 8.
-    record_ready_for(&home, key, &instance_id).inspect_err(|f| {
-        log.failed("record", f);
-        leave_note(&home, key, SetupCause::Record, &log);
-    })?;
-    log.line("record", "done", None);
-    say.progress(
-        &format!("Recorded the host of '{}' as ready.", shown_host(key)),
-        None,
-    );
+    record_the_end(&home, key, &instance_id, &log, say)?;
 
     // Step 9, and the run's success when it succeeded, with its fingerprint (D162 Q2).
     let on = lease_disks::On {
@@ -1931,15 +1944,7 @@ fn start_quickly(
         log.line("quick", "failed", Some(&f.message));
         return Ok(false);
     }
-    record_ready_for(home, key, &instance_id).inspect_err(|f| {
-        log.failed("record", f);
-        leave_note(home, key, SetupCause::Record, log);
-    })?;
-    log.line("record", "done", None);
-    say.progress(
-        &format!("Recorded the host of '{}' as ready.", shown_host(key)),
-        None,
-    );
+    record_the_end(home, key, &instance_id, log, say)?;
     let on = lease_disks::On {
         tools,
         aws,

@@ -926,7 +926,12 @@ pub(crate) fn start_run(
 }
 
 #[cfg(test)]
+#[path = "../../agentspace-hosts/tests/common/free_within.rs"]
+mod free_within;
+
+#[cfg(test)]
 mod tests {
+    use super::free_within::{FREE_WITHIN, free_within};
     use super::*;
     use crate::sizes::{SIZES, instance_type_for};
     use std::sync::Mutex;
@@ -1859,14 +1864,10 @@ mod tests {
         }
     }
 
-    /// Waits up to 2 seconds for a `hosts.lock` that was let go to be free: on Unix another test's
-    /// child MAY hold a dropped lock from its fork until its exec.
+    /// Waits for a `hosts.lock` that was let go to be free (see [`free_within`]).
     fn comes_free(home: &Path) {
-        let begun = Instant::now();
-        while hosts::try_lock(home).unwrap().is_none() {
-            assert!(begun.elapsed() < Duration::from_secs(2), "Still held");
-            std::thread::sleep(Duration::from_millis(20));
-        }
+        let is_free = free_within(FREE_WITHIN, || hosts::try_lock(home).unwrap().is_some());
+        assert!(is_free, "Still held");
     }
 
     // ---- v0.09: D66's table (driver.md, "On a `ready` host") ----------------------------------

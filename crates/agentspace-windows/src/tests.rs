@@ -1,7 +1,8 @@
 //! The crate's own tests of its rows: the pure rows, and, on Windows, each script run by the
 //! laptop's Windows PowerShell 5.1 in a throwaway folder under the checkout's `target`, with every
-//! path that names the host's folders replaced by one in that folder first. No test runs a script
-//! with a zone, so none can change the laptop's time zone, and none names a real home.
+//! path that names the host's folders replaced first by a variable that holds one in that folder. A
+//! script with a zone runs only with its setter replaced, so no test can change the laptop's time
+//! zone, and none names a real home.
 //!
 //! RFC 2119 keywords, and the capitals are load-bearing.
 
@@ -778,8 +779,65 @@ mod run {
             .join("../../target/s06impl-unit")
             .join(format!("{name}-{}-{n}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(dir.join("home")).unwrap();
+        furnish(&dir);
         std::fs::canonicalize(&dir).unwrap()
+    }
+
+    /// Makes the throwaway home and the working folder that a program run in `dir` needs.
+    fn furnish(dir: &Path) {
+        std::fs::create_dir_all(dir.join("home").join(LOCAL_APP_DATA)).unwrap();
+        std::fs::create_dir_all(dir.join(WORK)).unwrap();
+    }
+
+    /// The home's folder for its user's application data, which every real home has. Windows PowerShell
+    /// 5.1 asks Windows for it, which goes by `USERPROFILE` and not by `LOCALAPPDATA`, and is given an
+    /// empty text when it is not there. A 5.1 that runs for more than about 10 seconds then writes its
+    /// module cache to `Microsoft\Windows\PowerShell` in its working folder (#0592; measured on a
+    /// Windows test host, 2026-12-28).
+    const LOCAL_APP_DATA: &str = r"AppData\Local";
+
+    /// The working folder of every program a test starts, in the test's own throwaway folder.
+    const WORK: &str = "work";
+
+    /// What the crate's folder holds in the repository. A file added there MUST be added here.
+    const CRATE_FOLDER: [&str; 5] = [
+        "Cargo.toml",
+        "box_windows.files",
+        "build.rs",
+        "src",
+        "tests",
+    ];
+
+    /// #0592: a program that a test started has left nothing in its working folder, where a path that
+    /// lost its start ends up, and there is nothing new in the crate's folder. The working folder is the
+    /// test's own, so of the tests that run side by side the one at fault is the one that fails.
+    fn assert_nothing_left(dir: &Path) {
+        let left = names(&dir.join(WORK));
+        assert!(left.is_empty(), "left in the working folder: {left:?}");
+        let crate_folder = Path::new(env!("CARGO_MANIFEST_DIR"));
+        assert_eq!(
+            names(crate_folder),
+            CRATE_FOLDER,
+            "the crate's folder holds something else. A `Microsoft` folder there MAY be one that these \
+             tests left before #0592: delete it by hand"
+        );
+    }
+
+    /// The names in a folder, sorted.
+    fn names(folder: &Path) -> Vec<String> {
+        let mut names: Vec<String> = std::fs::read_dir(folder)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().into_string().unwrap())
+            .collect();
+        names.sort();
+        names
+    }
+
+    /// `command` run to its end, with nothing left behind ([`assert_nothing_left`]).
+    fn output_of(dir: &Path, command: &mut Command) -> Output {
+        let output = command.output().unwrap();
+        assert_nothing_left(dir);
+        output
     }
 
     /// A path as the scripts' PowerShell reads it: no `\\?\` prefix.
@@ -793,6 +851,12 @@ mod run {
         PathBuf::from(root).join(r"System32\WindowsPowerShell\v1.0\powershell.exe")
     }
 
+    /// The variables of a child's environment that hold the throwaway home and the throwaway folder in
+    /// place of `C:\ProgramData\agentspace`. A script names a variable and never the folder itself, so
+    /// that its length, which the one command line limits, is the same from every checkout (#0592).
+    const HOME_NAME: &str = "AS_HOME";
+    const DATA_NAME: &str = "AS_DATA";
+
     /// Windows PowerShell with the throwaway home in place of every home variable, and `TMP` and
     /// `TEMP` kept as they are.
     fn command(dir: &Path) -> Command {
@@ -803,10 +867,13 @@ mod run {
     fn at_throwaway_home(dir: &Path, mut command: Command) -> Command {
         let home = dir.join("home");
         command
+            .current_dir(plain(&dir.join(WORK)))
             .env("USERPROFILE", &home)
             .env("HOME", &home)
             .env("LOCALAPPDATA", &home)
             .env("APPDATA", &home)
+            .env(HOME_NAME, plain(&home))
+            .env(DATA_NAME, plain(&dir.join("agentspace")))
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
         command
@@ -823,7 +890,9 @@ mod run {
             .spawn()
             .unwrap();
         child.stdin.take().unwrap().write_all(stdin).unwrap();
-        child.wait_with_output().unwrap()
+        let output = child.wait_with_output().unwrap();
+        assert_nothing_left(dir);
+        output
     }
 
     /// Refuses, before anything runs, a script that still names the laptop's real `ProgramData`
@@ -840,12 +909,37 @@ mod run {
         script
     }
 
-    /// A script with `$HOME` replaced by the throwaway home, run through the encoded form.
+    /// A script with `$HOME`, and `C:\ProgramData\agentspace` where a single-quoted text starts with
+    /// it, named by the variables that hold the throwaway folders. Such a text is given double quotes,
+    /// since single ones expand no variable.
+    fn housed(script: &str) -> String {
+        let script = script.replace("$HOME", &format!("$env:{HOME_NAME}"));
+        let start = format!("'{PROGRAM_DATA}");
+        let mut parts = script.split(start.as_str());
+        let mut housed = parts.next().unwrap().to_string();
+        for part in parts {
+            let (rest, after) = part.split_once('\'').expect("the text's end");
+            assert!(!rest.contains(['$', '`', '"']), "changed by double quotes");
+            housed.push_str(&format!("\"$env:{DATA_NAME}{rest}\"{after}"));
+        }
+        housed
+    }
+
+    /// The one line for `script`, [`housed`] and [`isolated`]. A script that names a folder of this
+    /// checkout is refused, since its length would be the checkout's to decide.
+    fn line_for(script: &str) -> String {
+        let script = housed(script);
+        let checkout = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        assert!(
+            !script.contains(&plain(&checkout.canonicalize().unwrap())),
+            "the script names the checkout's own folder"
+        );
+        WINDOWS.remote_command(isolated(&script)).unwrap()
+    }
+
+    /// `script` run through the encoded form at the throwaway home ([`line_for`]).
     fn run_at_home(dir: &Path, script: &str, stdin: &[u8]) -> Output {
-        let home = plain(&dir.join("home"));
-        let script = script.replace("$HOME", &format!("'{home}'"));
-        let line = WINDOWS.remote_command(isolated(&script)).unwrap();
-        run_line(dir, &line, stdin)
+        run_line(dir, &line_for(script), stdin)
     }
 
     fn code(output: &Output) -> Option<i32> {
@@ -854,6 +948,29 @@ mod run {
 
     fn stdout(output: &Output) -> String {
         String::from_utf8_lossy(&output.stdout).into_owned()
+    }
+
+    /// #0592: a Windows PowerShell 5.1 that runs long enough to write its module cache writes it in the
+    /// throwaway home, and nothing in its working folder.
+    #[test]
+    fn a_powershell_that_runs_for_14_seconds_leaves_its_cache_in_the_throwaway_home() {
+        let dir = scratch("cache");
+        // The search for a command that is in no module loaded yet is what fills the cache.
+        let script = "try { Get-Disk | Out-Null } catch { }; Start-Sleep -Seconds 14";
+        output_of(
+            &dir,
+            command(&dir)
+                .args(["-NoProfile", "-NonInteractive", "-Command", script])
+                .stdin(Stdio::null()),
+        );
+        let cache = dir
+            .join("home")
+            .join(LOCAL_APP_DATA)
+            .join(r"Microsoft\Windows\PowerShell\ModuleAnalysisCache");
+        assert!(
+            cache.is_file(),
+            "no cache was written, so this shows nothing"
+        );
     }
 
     #[test]
@@ -890,11 +1007,12 @@ mod run {
             last = scripts.len() - 1,
             dir = plain(&dir),
         );
-        let output = command(&dir)
-            .args(["-NoProfile", "-NonInteractive", "-Command", &check])
-            .stdin(Stdio::null())
-            .output()
-            .unwrap();
+        let output = output_of(
+            &dir,
+            command(&dir)
+                .args(["-NoProfile", "-NonInteractive", "-Command", &check])
+                .stdin(Stdio::null()),
+        );
         assert_eq!(
             code(&output),
             Some(0),
@@ -942,19 +1060,20 @@ mod run {
             );
         let file = dir.join("command.ps1");
         std::fs::write(&file, isolated(&text)).unwrap();
-        let output = self::command(dir)
-            .args([
-                "-NoProfile",
-                "-NonInteractive",
-                "-ExecutionPolicy",
-                "Bypass",
-                "-File",
-            ])
-            .arg(plain(&file))
-            .env("PSExecutionPolicyPreference", "Bypass")
-            .stdin(Stdio::null())
-            .output()
-            .unwrap();
+        let output = output_of(
+            dir,
+            self::command(dir)
+                .args([
+                    "-NoProfile",
+                    "-NonInteractive",
+                    "-ExecutionPolicy",
+                    "Bypass",
+                    "-File",
+                ])
+                .arg(plain(&file))
+                .env("PSExecutionPolicyPreference", "Bypass")
+                .stdin(Stdio::null()),
+        );
         // The agent would restart the host for a command that exits 3010.
         assert_eq!(code(&output), Some(0), "{}", stdout(&output));
         stdout(&output)
@@ -1045,7 +1164,7 @@ mod run {
         );
         let (one, two) = (dir.join("one"), dir.join("two"));
         for folder in [&one, &two] {
-            std::fs::create_dir_all(folder).unwrap();
+            furnish(folder);
         }
         std::thread::scope(|scope| {
             let runs = [&one, &two].map(|folder| {
@@ -1098,15 +1217,13 @@ mod run {
         let dir = scratch("horizon");
         let folder = dir.join("agentspace");
         let run = |horizon: u64| {
-            let text = WINDOWS
-                .horizon_command(horizon)
-                .unwrap()
-                .replace(PROGRAM_DATA, &plain(&folder));
-            command(&dir)
-                .args(["-NoProfile", "-NonInteractive", "-Command", isolated(&text)])
-                .stdin(Stdio::null())
-                .output()
-                .unwrap()
+            let text = housed(&WINDOWS.horizon_command(horizon).unwrap());
+            output_of(
+                &dir,
+                command(&dir)
+                    .args(["-NoProfile", "-NonInteractive", "-Command", isolated(&text)])
+                    .stdin(Stdio::null()),
+            )
         };
         let first = run(1_795_000_000);
         assert_eq!(code(&first), Some(0));
@@ -1117,12 +1234,11 @@ mod run {
         let second = run(7);
         assert_eq!(code(&second), Some(0));
         assert_eq!(std::fs::read(folder.join("lease-horizon")).unwrap(), b"7\n");
-        let mut left: Vec<String> = std::fs::read_dir(&folder)
-            .unwrap()
-            .map(|e| e.unwrap().file_name().into_string().unwrap())
-            .collect();
-        left.sort();
-        assert_eq!(left, ["lease-horizon"], "no temporary file is left");
+        assert_eq!(
+            names(&folder),
+            ["lease-horizon"],
+            "no temporary file is left"
+        );
     }
 
     #[test]
@@ -1130,15 +1246,14 @@ mod run {
         let dir = scratch("horizon-fails");
         let blocker = dir.join("a-file");
         std::fs::write(&blocker, b"x").unwrap();
-        let text = WINDOWS
-            .horizon_command(5)
-            .unwrap()
-            .replace(PROGRAM_DATA, &plain(&blocker.join("agentspace")));
-        let output = command(&dir)
-            .args(["-NoProfile", "-NonInteractive", "-Command", isolated(&text)])
-            .stdin(Stdio::null())
-            .output()
-            .unwrap();
+        let text = housed(&WINDOWS.horizon_command(5).unwrap());
+        let output = output_of(
+            &dir,
+            command(&dir)
+                .env(DATA_NAME, plain(&blocker.join("agentspace")))
+                .args(["-NoProfile", "-NonInteractive", "-Command", isolated(&text)])
+                .stdin(Stdio::null()),
+        );
         assert_eq!(code(&output), Some(1));
     }
 
@@ -1146,11 +1261,12 @@ mod run {
     /// empty stdin. agentspace's hosts set one, which no test here has.
     fn run_in_cmd(dir: &Path, line: &str) -> Output {
         let mut command = at_throwaway_home(dir, Command::new("cmd"));
-        command
-            .raw_arg(format!("/d /c {line}"))
-            .stdin(Stdio::null())
-            .output()
-            .unwrap()
+        output_of(
+            dir,
+            command
+                .raw_arg(format!("/d /c {line}"))
+                .stdin(Stdio::null()),
+        )
     }
 
     fn stderr(output: &Output) -> String {
@@ -1211,7 +1327,6 @@ mod run {
     #[test]
     fn the_header_makes_every_end_one_plain_line_under_windows_powershell() {
         let dir = scratch("header");
-        let missing = plain(&dir.join("no-such-item"));
         for (case, body, start, holds) in [
             (
                 "a throw",
@@ -1227,7 +1342,7 @@ mod run {
             ),
             (
                 "a cmdlet that fails",
-                format!("Get-Item -LiteralPath '{missing}'\n"),
+                "Get-Item -LiteralPath (Join-Path $HOME 'no-such-item')\n".to_string(),
                 "Testing failed: ",
                 "no-such-item",
             ),
@@ -1247,8 +1362,7 @@ mod run {
             ),
         ] {
             let script = format!("{}{body}exit 0\n", scripts::plain_errors("Testing"));
-            let line = WINDOWS.remote_command(isolated(&script)).unwrap();
-            let output = run_in_cmd(&dir, &line);
+            let output = run_in_cmd(&dir, &line_for(&script));
             assert_eq!(code(&output), Some(1), "{case}: {}", stderr(&output));
             assert_one_line(&output, start);
             assert!(
@@ -1304,12 +1418,12 @@ mod run {
         let dir = scratch("no-program");
         let windows_powershell =
             r#""$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe""#;
-        let missing = format!("'{}'", plain(&dir.join("no-such.exe")));
+        let missing = "(Join-Path $HOME 'no-such.exe')";
         let copy = dir.join("home").join(BOOTSTRAP_COPY);
         std::fs::write(&copy, "exit 0\n").unwrap();
 
         let without = |script: String, program: &str| {
-            let changed = script.replace(program, &missing);
+            let changed = script.replace(program, missing);
             assert_ne!(changed, script, "the script does not name {program}");
             changed
         };
@@ -1321,8 +1435,7 @@ mod run {
             name: "D",
             discard_work: false,
         })
-        .unwrap()
-        .replace(PROGRAM_DATA, &plain(&folder));
+        .unwrap();
 
         for (script, start) in [
             (
@@ -1468,9 +1581,8 @@ mod run {
     #[test]
     fn the_localswim_step_says_that_its_staged_copy_could_not_be_removed() {
         let dir = scratch("localswim-held");
-        let folder = dir.join("localswim");
-        let script = scripts::install_localswim()
-            .replace(r"C:\ProgramData\agentspace\localswim", &plain(&folder));
+        let folder = dir.join("agentspace").join("localswim");
+        let script = scripts::install_localswim();
         let staged = dir
             .join("home")
             .join(WINDOWS.sync_plan().unwrap().localswim_staging);
@@ -1510,8 +1622,7 @@ mod run {
             name: "D",
             gib: 32,
         })
-        .unwrap()
-        .replace(PROGRAM_DATA, &plain(&folder));
+        .unwrap();
         let missing = run_at_home(&dir, &step, b"");
         assert_eq!(code(&missing), Some(1));
         assert_eq!(
@@ -1589,9 +1700,8 @@ mod run {
     #[test]
     fn the_localswim_step_moves_the_old_copy_aside_installs_and_removes_the_staged_one() {
         let dir = scratch("localswim");
-        let folder = dir.join("localswim");
-        let script = scripts::install_localswim()
-            .replace(r"C:\ProgramData\agentspace\localswim", &plain(&folder));
+        let folder = dir.join("agentspace").join("localswim");
+        let script = scripts::install_localswim();
         let staged = dir
             .join("home")
             .join(WINDOWS.sync_plan().unwrap().localswim_staging);
@@ -1702,11 +1812,12 @@ mod run {
             plain(path),
             if system { ", 'S-1-5-18'" } else { "" }
         );
-        let output = command(dir)
-            .args(["-NoProfile", "-NonInteractive", "-Command", &check])
-            .stdin(Stdio::null())
-            .output()
-            .unwrap();
+        let output = output_of(
+            dir,
+            command(dir)
+                .args(["-NoProfile", "-NonInteractive", "-Command", &check])
+                .stdin(Stdio::null()),
+        );
         stdout(&output)
     }
 
@@ -1715,12 +1826,7 @@ mod run {
     const THREE_RULES: &str = "True 3 3 3 0";
 
     fn files_beside(path: &Path) -> Vec<String> {
-        let mut names: Vec<String> = std::fs::read_dir(path.parent().unwrap())
-            .unwrap()
-            .map(|e| e.unwrap().file_name().into_string().unwrap())
-            .collect();
-        names.sort();
-        names
+        names(path.parent().unwrap())
     }
 
     #[test]
@@ -2037,12 +2143,12 @@ mod run {
         assert!(took < 25, "the run took {took} seconds");
     }
 
-    /// The push with a zone, its setter replaced by `stand_in` so no test can change the laptop's
+    /// The push with `zone`, its setter replaced by `stand_in` so no test can change the laptop's
     /// time zone ([`isolated`] refuses any script that still holds `Set-TimeZone`), and how long
     /// the one run took.
-    fn push_with_setter(dir: &Path, stand_in: &str) -> (Output, std::time::Duration) {
+    fn push_with_setter(dir: &Path, zone: &str, stand_in: &str) -> (Output, std::time::Duration) {
         let script = WINDOWS
-            .push_script(SAMPLE_ZONE)
+            .push_script(zone)
             .unwrap()
             .replace("Set-TimeZone -Id $n -ErrorAction Stop", stand_in);
         let started = std::time::Instant::now();
@@ -2067,20 +2173,20 @@ mod run {
     #[test]
     fn the_push_prints_zone_and_the_zone_after_the_hash_when_the_setter_succeeds() {
         let dir = scratch("push-zone-set");
-        let (output, _) = push_with_setter(&dir, "$null = $n");
-        assert_eq!(code(&output), Some(0));
-        let printed = stdout(&output);
-        assert!(
-            hash_then(&printed, &format!("zone {SAMPLE_ZONE}")),
-            "{printed}"
-        );
-        assert!(!printed.contains("zone-failed"));
+        // The longest zone too, whose script leaves the line the least room.
+        for zone in [SAMPLE_ZONE, &super::longest_zone()] {
+            let (output, _) = push_with_setter(&dir, zone, "$null = $n");
+            assert_eq!(code(&output), Some(0), "{zone}");
+            let printed = stdout(&output);
+            assert!(hash_then(&printed, &format!("zone {zone}")), "{printed}");
+            assert!(!printed.contains("zone-failed"));
+        }
     }
 
     #[test]
     fn the_push_answers_zone_failed_and_exits_zero_when_the_setter_fails() {
         let dir = scratch("push-zone-failed");
-        let (output, _) = push_with_setter(&dir, "Write-Error x");
+        let (output, _) = push_with_setter(&dir, SAMPLE_ZONE, "Write-Error x");
         assert_eq!(code(&output), Some(0));
         let printed = stdout(&output);
         assert!(hash_then(&printed, "zone-failed"), "{printed}");
@@ -2093,7 +2199,8 @@ mod run {
     #[test]
     fn the_push_kills_a_setter_still_running_a_second_after_its_5_seconds() {
         let dir = scratch("push-zone-hung");
-        let (output, took) = push_with_setter(&dir, "[Threading.Thread]::Sleep(60000)");
+        let (output, took) =
+            push_with_setter(&dir, SAMPLE_ZONE, "[Threading.Thread]::Sleep(60000)");
         assert_eq!(code(&output), Some(0));
         let printed = stdout(&output);
         assert!(hash_then(&printed, "zone-failed"), "{printed}");

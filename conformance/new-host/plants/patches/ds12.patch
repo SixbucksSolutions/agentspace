@@ -31,4 +31,4 @@ index c9d4537..5ca605b 100644
 +    let resynced = false;
  
      // Step 8.
-     record_ready_for(&home, key, &instance_id).inspect_err(|f| {
+     record_the_end(&home, key, &instance_id, &log, say)?;

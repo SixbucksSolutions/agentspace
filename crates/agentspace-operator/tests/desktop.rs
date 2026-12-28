@@ -103,7 +103,9 @@ const JOINED: &str = "The host has joined Tailscale.";
 const CHECKING: &str = "Having the host check its Tailscale, and set it up again when it is not right. That can take a few minutes, and its desktop is then stopped meanwhile.";
 const LOOKING: &str = "Asking whether the host's desktop runs.";
 const WAITING_FOR_IT: &str = "Waiting for the host's desktop to start, for at most 60 seconds.";
-const UNDER_WAY: [&str; 11] = [
+const ANOTHER_PORT: &str = "The tunnel's port on this machine could not be opened, so the connection is opened again on another port.";
+const UNDER_WAY: [&str; 12] = [
+    ANOTHER_PORT,
     CHECKING,
     LOOKING,
     WAITING_FOR_IT,
@@ -685,8 +687,16 @@ impl Case {
             .collect()
     }
 
+    /// What was started, in order. An ssh whose port was another program's is left out, since that MAY
+    /// happen by chance in any case with a tunnel; [`Case::tunnels`] has them all.
     fn kinds(&self) -> Vec<String> {
-        self.calls().into_iter().map(|c| c.kind).collect()
+        let mut kinds: Vec<String> = self.calls().into_iter().map(|c| c.kind).collect();
+        for _ in self.events("bind-failed") {
+            if let Some(at) = kinds.windows(2).position(|two| two == ["held", "held"]) {
+                kinds.remove(at);
+            }
+        }
+        kinds
     }
 
     fn calls_of(&self, kind: &str) -> Vec<Call> {
@@ -847,8 +857,17 @@ impl Case {
         self.nothing_left();
     }
 
+    /// How many lines the held ssh was sent before the viewer closed, and after it.
+    fn lines_beside_the_viewer(&self) -> (usize, usize) {
+        let closed = self.events("viewer-end")[0].0;
+        let lines = self.events("line");
+        let before = lines.iter().filter(|line| line.0 < closed).count();
+        (before, lines.len() - before)
+    }
+
     /// An ordinary end, the viewer closed by the person: exit 0, the viewer's file gone, the ssh
-    /// gone, and the held ssh saw its input closed.
+    /// gone, and the held ssh saw its input closed. One whose port was taken is ended with no more
+    /// words, so it saw none.
     fn ended_by_the_viewer(&self, done: &Done) {
         assert_eq!(done.code, Some(0), "{}: {}", self.name, done.err);
         assert_eq!(done.out, "", "{}: nothing goes to stdout", self.name);
@@ -856,7 +875,7 @@ impl Case {
         self.ssh_is_gone();
         assert_eq!(
             self.events("eof").len(),
-            self.calls_of("held").len(),
+            self.calls_of("held").len() - self.events("bind-failed").len(),
             "{}: ssh's input closed",
             self.name
         );
@@ -870,9 +889,20 @@ impl Case {
         self.nothing_left();
     }
 
-    /// The held ssh of the tunnel: its arguments exactly, and the local port.
-    fn tunnel_port(&self) -> u16 {
-        let held = self.only("held");
+    /// Every held ssh of the tunnel, by its local port, in the order they were started. Each has the
+    /// tunnel's arguments exactly, and was started only when the one before it was gone.
+    fn tunnels(&self) -> Vec<u16> {
+        let ports: Vec<u16> = self
+            .calls_of("held")
+            .iter()
+            .map(|held| self.port_of(held))
+            .collect();
+        let beside: Vec<String> = self.events("beside").into_iter().map(|e| e.1).collect();
+        assert_eq!(beside, vec!["0"; ports.len()], "{}: one ssh", self.name);
+        ports
+    }
+
+    fn port_of(&self, held: &Call) -> u16 {
         assert_eq!(held.args.len(), 9, "{}: {:?}", self.name, held.args);
         let spec = held.args[6].clone();
         let port: u16 = spec
@@ -897,12 +927,21 @@ impl Case {
         );
         assert!(held.args[8].starts_with(HELD_ENCODED), "{}", self.name);
         assert_ne!(port, 8443, "{}: the port is never a fixed one", self.name);
-        // The probe's listener was closed before ssh started, so ssh could listen there.
-        assert!(
-            self.events("bind-failed").is_empty(),
-            "{}: the port was still taken when ssh started",
-            self.name
-        );
+        port
+    }
+
+    /// The local port of the tunnel that opened: the last one tried. Each before it was one that
+    /// another program had by the time ssh wanted it, which MAY happen in any case.
+    fn tunnel_port(&self) -> u16 {
+        let mut ports = self.tunnels();
+        let port = ports.pop().expect("a tunnel");
+        let taken: Vec<String> = self
+            .events("bind-failed")
+            .into_iter()
+            .map(|e| e.1)
+            .collect();
+        let tried: Vec<String> = ports.iter().map(u16::to_string).collect();
+        assert_eq!(tried, taken, "{}: tried again for no reason", self.name);
         port
     }
 
@@ -1436,10 +1475,11 @@ fn over_tailscale_opens_the_viewer_and_ends_when_it_closes() {
     // Each ssh tells its ProxyCommand to start no host, for one that stops after the check.
     let told: Vec<String> = case.events("no-start").into_iter().map(|e| e.1).collect();
     assert_eq!(told, ["address 1", "held 1", "certificate 1"]);
-    // One stamp at once; the next is 5 minutes away.
+    // One stamp at once; the next is 5 minutes away. The last question comes once the viewer has
+    // closed.
     assert_eq!(
-        case.events("line").len(),
-        1,
+        case.lines_beside_the_viewer(),
+        (1, 1),
         "stamps with the real interval"
     );
     assert!(
@@ -1969,7 +2009,9 @@ fn a_join_shows_the_link_waits_for_the_host_and_opens_over_tailscale() {
 #[test]
 fn the_wait_for_a_join_outlives_a_failed_question_and_keeps_the_host_up() {
     let mut case = Case::new("a question that fails");
-    case.change("AGENTSPACE_DESKTOP_TEST_SECONDS", Some("9".into()));
+    // The wait is two stamps long, 24 seconds here. The host has joined at its third question, which
+    // comes 15 seconds in and later on a slow machine.
+    case.change("AGENTSPACE_DESKTOP_TEST_SECONDS", Some("12".into()));
     case.joins_at(4);
     case.answer("address.2", 255, "");
     case.answer("address.3", 0, "not an address\n");
@@ -1978,7 +2020,7 @@ fn the_wait_for_a_join_outlives_a_failed_question_and_keeps_the_host_up() {
     assert!(done.has_line(OVER_TAILSCALE), "{}", done.err);
     let left = case.events("eof")[0].0;
     let stamps = case.events("line").iter().filter(|e| e.0 < left).count();
-    assert_eq!(stamps, 2, "one at once and one after 9 seconds");
+    assert_stamps(stamps, 2, 12, &done);
 }
 
 #[test]
@@ -2247,7 +2289,7 @@ fn a_join_that_is_cut_off_says_that_the_desktop_may_be_stopped() {
         if code == 12 {
             // The host is kept up for as long as the script works.
             assert!(done.took >= Duration::from_secs(12), "{:?}", done.took);
-            assert_eq!(case.events("line").len(), 2, "at once and after 6 seconds");
+            assert_stamps(case.events("line").len(), 2, 6, &done);
         }
     }
 }
@@ -2338,7 +2380,7 @@ fn an_install_that_does_not_end_well_asks_for_no_join() {
         assert_eq!(case.kinds(), ["aws", "address", "held", "install"], "{code}");
         if !hang.is_empty() {
             assert!(done.took >= Duration::from_secs(18), "{:?}", done.took);
-            assert_eq!(case.events("line").len(), 3, "stamped every 6 seconds");
+            assert_stamps(case.events("line").len(), 3, 6, &done);
         }
     }
 }
@@ -2611,7 +2653,17 @@ fn a_port_that_another_program_took_opens_no_viewer() {
         case.held(&format!("listen=taken says={says} ignore_eof=1"));
         let done = case.run_desktop();
         assert_eq!(done.code, Some(1), "{says}: {}", done.err);
-        assert!(done.has_line(PORT_SHUT), "{says}: {}", done.err);
+        let last = done.lines().last().copied();
+        assert_eq!(last, Some(PORT_SHUT), "{says}: {}", done.err);
+        // Only what ssh said is a reason to try again, and 3 tries are all there are.
+        let tries = if says == "nothing" { 1 } else { 3 };
+        let ports = case.tunnels();
+        assert_eq!(ports.len(), tries, "{says}: {}", done.err);
+        let again = done.lines().iter().filter(|l| **l == ANOTHER_PORT).count();
+        assert_eq!(again, tries - 1, "{says}: {}", done.err);
+        for (n, port) in ports.iter().enumerate() {
+            assert!(!ports[..n].contains(port), "{says}: tried twice: {ports:?}");
+        }
         assert!(!done.err.contains("debug1"), "{says}: {}", done.err);
         // No more is asserted of the others, which a loaded machine makes slow.
         let waited = done.took >= Duration::from_secs(10);
@@ -2621,6 +2673,78 @@ fn a_port_that_another_program_took_opens_no_viewer() {
         assert_eq!(case.host_files(), Vec::<String>::new());
         case.nothing_left();
     }
+}
+
+/// Another program takes the port after it was chosen and before ssh wants it. The next try is on
+/// another port, which is the one that everything after it uses.
+#[test]
+fn a_port_that_is_taken_once_is_tried_again_on_another() {
+    for (says, taken) in [("all", 1), ("one", 2), ("late", 1)] {
+        let case = Case::new("a port taken before ssh opens it");
+        case.answer("address", 11, "Tailscale is not installed.\n");
+        case.held(&format!("listen=taken says={says} taken={taken}"));
+        let done = case.run_desktop();
+        case.ended_by_the_viewer(&done);
+        let port = case.tunnel_port();
+        case.assert_connection("127.0.0.1", port, "websocket");
+        case.reached_its_own_host();
+        assert!(done.shows_fingerprint(), "{says}: {}", done.err);
+
+        let ports = case.tunnels();
+        // A chance collision MAY add one, never take one away.
+        assert!(ports.len() > taken, "{says}: {ports:?}");
+        assert!(!ports[..ports.len() - 1].contains(&port), "{ports:?}");
+        let again = done.lines().iter().filter(|l| **l == ANOTHER_PORT).count();
+        assert_eq!(again, ports.len() - 1, "{says}: {}", done.err);
+        assert!(!done.has_line(PORT_SHUT), "{says}: {}", done.err);
+        assert_eq!(case.calls_of("viewer").len(), 1);
+        assert_eq!(case.calls_of("certificate").len(), 1);
+    }
+}
+
+/// A port that the system gave is free when ssh wants it, so the first try opens. Another program MAY
+/// have taken it by chance, and not in three runs one after the other.
+#[test]
+fn a_tunnel_opens_at_the_first_try() {
+    let is_first = (0..3).any(|_| {
+        let case = Case::new("the first try");
+        case.answer("address", 11, "Tailscale is not installed.\n");
+        let (done, _) = case.tunnel_run(&DESKTOP);
+        case.tunnels().len() == 1 && !done.has_line(ANOTHER_PORT)
+    });
+    assert!(is_first, "each of three tunnels took more than one try");
+}
+
+/// The proof of life that cannot be stamped is said once, whatever the number of tries.
+#[test]
+fn a_warning_is_said_once_over_two_tries() {
+    let case = Case::new("a warning and a second try");
+    case.answer("address", 11, "Tailscale is not installed.\n");
+    case.held("listen=taken taken=1 answers=failed");
+    let done = case.run_desktop();
+    case.ended_by_the_viewer(&done);
+    assert!(case.tunnels().len() > 1);
+    let warned = done.lines().iter().filter(|l| **l == UNSTAMPED).count();
+    assert_eq!(warned, 1, "{}", done.err);
+}
+
+/// An ssh that ends has said nothing of its port, so it is not tried again. This one ends once the
+/// host has answered.
+#[test]
+fn an_ssh_that_ends_before_its_port_opens_is_not_tried_again() {
+    let case = Case::new("an ssh that ends early");
+    case.answer("address", 11, "Tailscale is not installed.\n");
+    case.held("listen=no ends_after=1");
+    let done = case.run_desktop();
+    assert_eq!(done.code, Some(1), "{}", done.err);
+    let last = done.lines().last().copied();
+    assert_eq!(last, Some(PORT_SHUT), "{}", done.err);
+    assert_eq!(case.tunnels().len(), 1, "{}", done.err);
+    assert!(!done.has_line(ANOTHER_PORT), "{}", done.err);
+    case.ssh_is_gone();
+    assert_eq!(case.calls_of("viewer").len(), 0, "no viewer");
+    assert_eq!(case.host_files(), Vec::<String>::new());
+    case.nothing_left();
 }
 
 /// The tunnel's ssh says how it works as well, and that is never what went wrong.
@@ -2640,6 +2764,7 @@ fn a_tunnel_that_fails_shows_what_ssh_said_last_of_the_failure() {
     for own in ["debug1", "Transferred", "Bytes per second"] {
         assert!(!done.err.contains(own), "{own}: {}", done.err);
     }
+    assert_eq!(case.tunnels().len(), 1, "it is not tried again");
     assert_eq!(case.calls_of("viewer").len(), 0, "no viewer");
     case.nothing_left();
 }
@@ -2680,8 +2805,16 @@ fn stamps_at_once_and_once_each_interval_while_the_desktop_is_open() {
     case.stamp_every_second();
     let done = case.run_desktop();
     case.ended_by_the_viewer(&done);
-    let lines = case.events("line");
-    // One at once and one a second for as long as the command ran, and no more.
+    let mut lines = case.events("line");
+    // The last question, and a stamp that was due before the viewer's end was seen.
+    let (stamps, last) = case.lines_beside_the_viewer();
+    assert!((1..=2).contains(&last), "{last} lines after the viewer");
+    assert!(
+        lines.iter().all(|l| l.0 <= done.ended_ms),
+        "none after the end"
+    );
+    lines.truncate(stamps);
+    // One at once and one a second for as long as the viewer was open, and no more.
     let most = done.took.as_secs() as usize + 2;
     assert!(
         (4..=most).contains(&lines.len()),
@@ -2699,9 +2832,16 @@ fn stamps_at_once_and_once_each_interval_while_the_desktop_is_open() {
         "{} lines within {span} ms: not one an interval",
         lines.len()
     );
+}
+
+/// The host was stamped `least` times or more, at one an `interval` of seconds. On a slow machine the
+/// command takes longer, and then rightly stamps more often.
+fn assert_stamps(stamps: usize, least: usize, interval: u64, done: &Done) {
+    let most = 1 + (done.took.as_secs() / interval) as usize;
     assert!(
-        lines.iter().all(|l| l.0 <= done.ended_ms),
-        "none after the end"
+        (least..=most).contains(&stamps),
+        "{stamps} stamps in {:?}, at one every {interval} seconds",
+        done.took
     );
 }
 
@@ -3695,6 +3835,131 @@ fn a_viewer_that_closes_because_the_host_was_lost_is_a_lost_connection() {
     assert!(done.has_line(LOST), "{}", done.err);
 }
 
+/// The same with each order forced: ssh has ended before the viewer closes.
+#[test]
+fn a_viewer_that_closes_after_ssh_has_ended_is_a_lost_connection() {
+    let case = Case::new("ssh ends, then the viewer");
+    case.viewer("quit_after=ssh");
+    let running = open_past_a_short_viewer(&case);
+    case.set("die", "255");
+    let done = running.wait(Duration::from_secs(40));
+    lost_with_its_viewer(&case, &done);
+    assert!(case.events("died")[0].0 <= case.events("viewer-end")[0].0);
+}
+
+/// The viewer closes, and ssh ends some seconds later: the viewer MAY notice a lost host well before
+/// ssh does. The host answers nothing meanwhile.
+#[test]
+fn a_viewer_that_closes_before_ssh_ends_is_a_lost_connection() {
+    let case = Case::new("the viewer ends, then ssh");
+    case.held("answers=ok,silent");
+    case.viewer("");
+    let running = open_past_a_short_viewer(&case);
+    case.set("viewer.close", "");
+    case.wait_for("the viewer to end", Duration::from_secs(30), || {
+        !case.events("viewer-end").is_empty()
+    });
+    thread::sleep(Duration::from_secs(3));
+    case.set("die", "255");
+    let done = running.wait(Duration::from_secs(60));
+    lost_with_its_viewer(&case, &done);
+    // ssh's end is what is seen, and not the end of the wait for an answer.
+    let late = done.ended_ms - case.events("died")[0].0;
+    assert!(late < 15_000, "ssh's end was seen {late} ms late");
+}
+
+/// The viewer closes, and ssh stays with a host that answers nothing any more. That is given 30
+/// seconds.
+#[test]
+fn a_viewer_that_closes_while_the_host_answers_nothing_is_a_lost_connection() {
+    let case = Case::new("the viewer ends, and ssh stays");
+    case.held("answers=ok,silent ignore_eof=1");
+    case.viewer("");
+    let running = open_past_a_short_viewer(&case);
+    case.set("viewer.close", "");
+    let done = running.wait(Duration::from_secs(90));
+    lost_with_its_viewer(&case, &done);
+    let waited = done.ended_ms - case.events("viewer-end")[0].0;
+    assert!(
+        (29_000..=50_000).contains(&waited),
+        "the last answer is waited for 30 seconds: {waited} ms"
+    );
+    assert_eq!(case.lines_beside_the_viewer(), (1, 1));
+}
+
+/// A stamp still waited for its answer when the viewer closed. That answer says nothing of the host
+/// after the viewer's end, so only the one after it does.
+#[test]
+fn an_answer_owed_from_before_the_viewer_closed_is_not_the_last_one() {
+    for last in ["silent", "ok"] {
+        let mut case = Case::new("an answer that is owed");
+        // The second line is the one stamp of the viewer's time, and is answered after its end.
+        case.change("AGENTSPACE_DESKTOP_TEST_SECONDS", Some("8".into()));
+        // 20 seconds late, the owed one would leave a wait that begins anew with it 50 to end.
+        let owed_ms = if last == "silent" { 20_000 } else { 1000 };
+        case.held(&format!("answers=ok,owed,{last} owed_ms={owed_ms}"));
+        case.viewer("");
+        let running = case.desktop();
+        case.wait_for("the second line", Duration::from_secs(60), || {
+            case.events("line").len() == 2
+        });
+        case.set("viewer.close", "");
+        let done = running.wait(Duration::from_secs(90));
+        if last == "ok" {
+            case.ended_by_the_viewer(&done);
+        } else {
+            lost_with_its_viewer(&case, &done);
+            let waited = done.ended_ms - case.events("viewer-end")[0].0;
+            assert!(
+                (29_000..45_000).contains(&waited),
+                "30 seconds are all there are, whatever is owed: {waited} ms"
+            );
+        }
+        assert_eq!(case.lines_beside_the_viewer(), (2, 1), "{last}");
+        let owed = &case.events("answer")[1];
+        assert_eq!(owed.1, "owed");
+        assert!(owed.0 >= case.events("viewer-end")[0].0, "{last}");
+    }
+}
+
+/// A viewer that a person closes on a sound host ends the command at once: the last question costs
+/// one answer, and its `failed` is no reason for a warning, since nothing is left to keep up.
+#[test]
+fn a_viewer_closed_on_a_sound_host_ends_the_command_at_once() {
+    let case = Case::new("a sound end");
+    case.held("answers=ok,failed");
+    let done = case.run_desktop();
+    case.ended_by_the_viewer(&done);
+    assert_eq!(case.lines_beside_the_viewer(), (1, 1));
+    assert!(!done.has_line(UNSTAMPED), "{}", done.err);
+    // Less than either wait there is: 30 seconds for a host, and 10 for an ssh, that does not answer.
+    let after = done.ended_ms - case.events("viewer-end")[0].0;
+    assert!(after < 9_500, "ended {after} ms after the viewer");
+}
+
+/// Starts the command and gives it back once its viewer has been open for longer than one that is
+/// taken to have handed over.
+fn open_past_a_short_viewer(case: &Case) -> Running {
+    let running = case.desktop();
+    case.wait_for("the viewer", Duration::from_secs(30), || {
+        !case.events("viewer-start").is_empty()
+    });
+    thread::sleep(Duration::from_secs(6));
+    running
+}
+
+/// What a lost connection leaves whose viewer has closed too: the line, exit 1, and no process and no
+/// connection file.
+fn lost_with_its_viewer(case: &Case, done: &Done) {
+    assert_eq!(done.code, Some(1), "{}: {}", case.name, done.err);
+    let last = done.lines().last().copied();
+    assert_eq!(last, Some(LOST), "{}: {}", case.name, done.err);
+    case.ssh_is_gone();
+    assert_eq!(case.calls_of("held").len(), 1, "{}", case.name);
+    assert_eq!(case.host_files(), Vec::<String>::new(), "{}", case.name);
+    case.nothing_left();
+}
+
 /// The port that a lost tunnel let go MAY be another program's by the time the viewer would open.
 #[test]
 fn a_connection_lost_while_the_certificate_is_read_opens_no_viewer() {
@@ -3855,7 +4120,7 @@ fn main() {
             event("stdin", &format!("{kind} {}", input.len()));
             answer(kind, before + 1);
         }
-        "held" => held(&args),
+        "held" => held(&args, before + 1),
         "viewer" => viewer(&args),
         _ => std::process::exit(97),
     }
@@ -3951,8 +4216,36 @@ fn serve(port: u16) {
                 }
             });
         }
-        Err(_) => event("bind-failed", &port.to_string()),
+        Err(_) => {
+            event("bind-failed", &port.to_string());
+            not_listening(port, true);
+        }
     }
+}
+
+/// What OpenSSH 10.2 said of a port it could not listen on, against a real sshd (2026-12-28). It goes
+/// on all the same. The last line is said when no forward of its configuration works.
+fn not_listening(port: u16, has_no_other: bool) {
+    eprint!("bind [127.0.0.1]:{port}: Address already in use\r\n");
+    eprint!("channel_setup_fwd_listener_tcpip: cannot listen to port: {port}\r\n");
+    if has_no_other {
+        eprint!("Could not request local forwarding.\r\n");
+    }
+}
+
+/// How many other processes of this one's role are alive: those whose lock is held.
+fn others_alive(role: &str) -> usize {
+    let (start, own) = (format!("live-{role}-"), format!("live-{role}-{}", std::process::id()));
+    fs::read_dir(dir())
+        .expect("the folder")
+        .filter_map(Result::ok)
+        .filter(|e| {
+            let name = e.file_name().to_string_lossy().into_owned();
+            name.starts_with(&start) && name != own
+        })
+        .filter_map(|e| fs::OpenOptions::new().read(true).write(true).open(e.path()).ok())
+        .filter(|file| file.try_lock().is_err())
+        .count()
 }
 
 fn die() {
@@ -3979,7 +4272,8 @@ fn die() {
     }
 }
 
-fn held(args: &[String]) {
+fn held(args: &[String], nth: usize) {
+    event("beside", &others_alive("ssh").to_string());
     die();
     let port = args
         .iter()
@@ -3987,7 +4281,11 @@ fn held(args: &[String]) {
         .and_then(|i| args.get(i + 1))
         .and_then(|s| s.split(':').nth(1))
         .and_then(|p| p.parse::<u16>().ok());
-    let listen = setting("held.cfg", "listen").unwrap_or_else(|| "yes".to_string());
+    let mut listen = setting("held.cfg", "listen").unwrap_or_else(|| "yes".to_string());
+    // The port is another program's for the first ones alone.
+    if number("held.cfg", "taken").is_some_and(|taken| nth as u64 > taken) {
+        listen = "yes".to_string();
+    }
     if let Some(port) = port {
         // Said before the port is tried, so it says nothing of whose it is.
         debug(&format!("Local forwarding listening on 127.0.0.1 port {port}."));
@@ -3996,15 +4294,10 @@ fn held(args: &[String]) {
         }
         if listen == "taken" {
             // The other program is a listener of this one's own.
-            std::mem::forget(TcpListener::bind(("127.0.0.1", port)).expect("the port"));
-            let says = setting("held.cfg", "says").unwrap_or_default();
-            let words = move || {
-                eprintln!("bind [127.0.0.1]:{port}: Address already in use");
-                eprintln!("channel_setup_fwd_listener_tcpip: cannot listen to port: {port}");
-                if says == "all" {
-                    eprintln!("Could not request local forwarding.");
-                }
-            };
+            std::mem::forget(TcpListener::bind(("127.0.0.1", port)));
+            event("bind-failed", &port.to_string());
+            let has_no_other = setting("held.cfg", "says").as_deref() == Some("all");
+            let words = move || not_listening(port, has_no_other);
             match setting("held.cfg", "says").as_deref() {
                 Some("nothing") => {}
                 Some("late") => {
@@ -4069,11 +4362,24 @@ fn held(args: &[String]) {
                         thread::sleep(Duration::from_millis(ms));
                     }
                 }
+                // Answered some time after the viewer has closed, as a host does that is slow.
+                if what == "owed" {
+                    while !has_event("viewer-end") {
+                        thread::sleep(Duration::from_millis(10));
+                    }
+                    let late = number("held.cfg", "owed_ms").expect("how late");
+                    thread::sleep(Duration::from_millis(late));
+                }
                 if what != "silent" {
                     event("answer", &what);
+                    let word = if what == "owed" { "ok" } else { &what };
                     let mut out = std::io::stdout();
-                    let _ = out.write_all(format!("{what}{eol}").as_bytes());
+                    let _ = out.write_all(format!("{word}{eol}").as_bytes());
                     let _ = out.flush();
+                }
+                if number("held.cfg", "ends_after") == Some(count as u64) {
+                    event("ended", "");
+                    std::process::exit(255);
                 }
                 if count == 1 {
                     if let (Some(port), Some(ms)) = (port, listen.strip_prefix("after:")) {
@@ -4099,6 +4405,11 @@ fn held(args: &[String]) {
     event("left", "");
 }
 
+fn has_event(name: &str) -> bool {
+    let events = text("events").unwrap_or_default();
+    events.lines().any(|line| line.split(' ').next() == Some(name))
+}
+
 fn viewer(args: &[String]) {
     let read = args
         .first()
@@ -4119,12 +4430,16 @@ fn viewer(args: &[String]) {
     println!("viewer-noise");
     eprintln!("viewer-noise");
     event("viewer-start", "");
-    let after_died = setting("viewer.cfg", "quit_after").is_some();
+    // `died` is written just before ssh ends, so a viewer that waits for it alone MAY close first.
+    // One that waits for `ssh` closes only once ssh is gone.
+    let quit_after = setting("viewer.cfg", "quit_after");
     let started = Instant::now();
     let quit = number("viewer.cfg", "quit_ms").map(Duration::from_millis);
     while quit.is_none_or(|q| started.elapsed() < q) && !dir().join("viewer.close").exists() {
-        if after_died && fs::read_to_string(dir().join("events")).unwrap_or_default().contains("died ") {
-            break;
+        if quit_after.is_some() && has_event("died") {
+            if quit_after.as_deref() != Some("ssh") || others_alive("ssh") == 0 {
+                break;
+            }
         }
         thread::sleep(Duration::from_millis(10));
     }

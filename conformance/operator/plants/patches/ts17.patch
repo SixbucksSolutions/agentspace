@@ -8,6 +8,6 @@ diff --git a/crates/agentspace-sync/src/provision.rs b/crates/agentspace-sync/sr
 +    crate::tailscale::with_real_tools(ctx, env, home, |tools| {
 +        set_tailscale_up(ctx, env, home, key, &instance_id, &reach, tools, log)
 +    })?;
-     record_ready_for(home, key, &instance_id).inspect_err(|f| {
-         log.failed("record", f);
-         leave_note(home, key, SetupCause::Record, log);
+     record_the_end(home, key, &instance_id, log, say)?;
+     let on = lease_disks::On {
+         tools,

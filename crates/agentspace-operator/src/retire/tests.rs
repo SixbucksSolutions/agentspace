@@ -22,6 +22,10 @@ use std::ffi::OsString;
 use std::sync::{Arc, Mutex};
 use std::time::SystemTime;
 
+#[path = "../../../agentspace-hosts/tests/common/free_within.rs"]
+mod free_within;
+use free_within::{FREE_WITHIN, free_within};
+
 const PROJECT: &str = "demo";
 const WINDOWS: &str = "windows/amd64";
 const INSTANCE: &str = "i-0123456789abcdef0";
@@ -861,7 +865,9 @@ fn every_refusal_is_before_any_aws_call_and_the_type_goes_only_once_all_have_pas
                 .cloned()
                 .expect("The record is kept through the delete");
             let lease_lock_free = lease_lock_is_free(&home.join(".agentspace"));
-            let hosts_lock_free = agentspace_hosts::try_lock(&home).unwrap().is_some();
+            let hosts_lock_free = free_within(FREE_WITHIN, || {
+                agentspace_hosts::try_lock(&home).unwrap().is_some()
+            });
             let run_lock_held = agentspace_hosts::run_is_running_keyed(&home, &key).unwrap();
             seen.borrow_mut().push((
                 call.split(' ').nth(1).unwrap().to_string(),

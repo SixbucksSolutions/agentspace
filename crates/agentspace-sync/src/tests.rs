@@ -19,6 +19,9 @@ use serde_json::{Value, json};
 use crate::Seams;
 use crate::lease_disks::tests::no_host_tools;
 
+#[path = "../../agentspace-hosts/tests/common/free_within.rs"]
+mod free_within;
+
 /// `sync` of swimcoach's host over [`Seams`]: the home is given swimcoach's record first when it
 /// has no registry (D128).
 fn sync_using(
@@ -8197,6 +8200,7 @@ mod host_deploy_and_provision {
     /// D71; pins P5, P11, P22, P23, P24, P26, P30, P32, P34, P35 and P36).
     mod sized {
         use super::*;
+        use crate::tests::free_within::{FREE_WITHIN, free_within};
         use std::ffi::OsString;
 
         /// What one AWS call found when it was made: the registry's text, and whether each lock
@@ -8245,20 +8249,12 @@ mod host_deploy_and_provision {
             }
         }
 
-        /// Whether `hosts.lock` is free, tried again for up to 2 seconds before it says held: on
-        /// Unix another test's child MAY hold a dropped lock from its fork until its exec. The
-        /// run's own lock, which MUST be held, is tried once.
+        /// Whether `hosts.lock` is free, tried again for up to [`FREE_WITHIN`] before it says held
+        /// (see [`free_within`]). The run's own lock, which MUST be held, is tried once.
         fn hosts_lock_comes_free(home: &Path) -> bool {
-            let begun = std::time::Instant::now();
-            loop {
-                if agentspace_hosts::try_lock(home).is_ok_and(|l| l.is_some()) {
-                    return true;
-                }
-                if begun.elapsed() >= std::time::Duration::from_secs(2) {
-                    return false;
-                }
-                std::thread::sleep(std::time::Duration::from_millis(20));
-            }
+            free_within(FREE_WITHIN, || {
+                agentspace_hosts::try_lock(home).is_ok_and(|l| l.is_some())
+            })
         }
 
         impl Aws for Probe {
