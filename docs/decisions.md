@@ -11831,3 +11831,103 @@ RFC 2119 keywords; the capitals are load-bearing. **Terry, 2026-12-28, during v1
 - **K2, his two conditions stay:** the fleet is made ahead, and is stopped while there is nothing to run (D234 U6, D235). Its disks still live 3 to 4 hours at the most.
 - **K3, a file that takes far longer than the others is cut by case,** so that a host takes a part of it, since past that file no host makes a run shorter (architect).
 - **K4, still asked of him each time:** the number, and Microsoft's license for Windows hosts (D235).
+
+## D238: v1.18's design, and what its trial showed
+
+RFC 2119 keywords; the capitals are load-bearing. Terry's words for the trial, 2026-12-28: "you may have the keeper make up to 2 throwaway Windows test hosts to try the test user idea, and I accept Microsoft's license for their build tools". Two `windows/amd64` hosts at `xl`, from 8:19am, at `main` 68003373, whose code is v1.17's. The times below are from their logs.
+
+**The question was whether the tests pass on a test host when they run as a plain local user that has a password,** and not as `agent`. They do.
+
+| What ran as that user | Result | Before, as `agent` |
+|---|---|---|
+| Every crate, `cargo test --workspace`, one test program after another | 289 of the 362 test programs done when this was written, 0 failed. The rest passed in the wide run below | 206 names failed in seven crates |
+| Every crate's 362 test programs, ten at a time | 9,351 passed in 345 seconds. Three failed: two want `CARGO_PKG_NAME`, which `cargo` sets and the trial did not, and one is a chance failure that no card had (T9) | Not tried |
+| `conformance/operator`, all 82 files | Clean, 0 failed, 0 skipped, once an empty `C:\Projects\localswim` was there | 5 files could not run there, and `test-aws-roles` never had |
+| `conformance/lease-cli`, all 76 files | Clean | 7 files could not run there |
+| `conformance/keeper`, 14, and `conformance/schemas`, 2 | Clean | `test-unmet-keeper-sign-in` never had |
+| `box/windows/tests`, 17 files | 11 clean. 6 failed, for three causes: the machine's own agentspace folder changed (5 files), the localswim CLI is installed there (1), and a case that showed nothing (1) | None had ever run on a host |
+
+Of the 126 files that had ended at 8:46am, 102 had exactly the laptop's last count. The others had more results than the laptop's last run, since cases were added after it, or are among the six.
+
+- **T1, tests run on a Windows test host as a plain local user with a password.** Windows then encrypts for that user, and a name that no word of agentspace holds ends the false hits.
+- **T2, the test user:** a random password made on the host, given to Windows for the user and for its scheduled task, printed nowhere and written to no file. The user is in `Users` alone, with the right to log on as a batch job. It dies with the host. **This changes D211 R5, for the test user alone:** `agent` still has no password there, and there is no automatic sign-in. R3 stays: the test user is no administrator, so nothing has to drop its rights.
+- **T3, the programs are built on the test host itself,** from GitHub's archive of the pushed commit, which took 62 seconds. It replaces D211 R4's "whose hashes are read on both sides", since nothing is copied. No credential goes on a host, as before.
+- **T4, a host runs eight files at a time.** Two hosts did all of the above in about 25 minutes, and no file failed for the load. At 14 at a time, with the processor at 100%, one run of 30 could not remove its own folder.
+- **T5, a relay takes the place of the Windows runner's round trips.** A program on the laptop passes a script from agentspace's EC2 host to a test host and gives back its masked output, about 4 to 9 seconds each way. It runs only `ssh` there, reaches only the hosts on its own command line, and copies no key. So a dev lead on EC2 tries a Windows change by itself.
+- **T6, the Windows check of a pull request is run by the architect,** through that relay, at the head it reviews, and its counts go in the pull request's comment. For work that test hosts can show, it replaces the runner session of D139 E1 and E4. A dev lead's own runs do not count for it.
+- **T7, a long piece is cut by its cases.** Twelve files take a `-Case` already, so a list can name parts with no change to a test. `test-gpu-tailscale.ps1`, 36 minutes, went in 8 parts, the longest 6.4 minutes, and their results add up to its 92.
+- **T8, the time-outs of #0564, #0566 and #0591 are the laptop's own.** On a host, ten runs of `test-sign-in-expired.ps1` and ten of `test-agentspace-gpu.ps1`, with the processor at 100% for a part of them, had no time-out. So load is not the cause, and it is looked for on the laptop.
+- **T9, chance failures the trial saw:** #0599 in 2 of 10 runs, each with a count of 2 in the release's own log, so the release did end the second client and only the stand-in's record of it was missing. `a_viewer_that_closes_because_the_host_was_lost_is_a_lost_connection` (agentspace-operator, tests/desktop.rs:3682) in 2 of 11 runs beside other work, and not in the one run without: the command ended with 0 where 1 is owed. Whether the test or the program is at fault is not known. `[W-PACKAGE-HELD]` of the GPU file in 2 of 11.
+- **T10, what the check is worth stays.** A test that finds a user's name inside another word, or judges by a folder that others write to, is wrong on any machine, and is mended though the test user hides the first.
+
+**Not shown:** a host with a GPU; Windows 11, which the laptop alone has (D211 R2); and more than 14 pieces at a time.
+
+## D239: v1.18's layout: seven stories at once, in one turn
+
+RFC 2119 keywords; the capitals are load-bearing. Laid out by D214 on Terry's word, 2026-12-28: "This is my word to lay out v1.18 (#0623) now, as a one-time exception to the rule that it waits for v1.16 to be in Completed. Lay it out for my review", and "Build nothing until I turn the key." **The exception is for this release alone.** D238 is the design.
+
+| Story | Card | Carries | Estimate | Dev lead | Where |
+|---|---|---|---|---|---|
+| E1.18-T01-S01, one program runs the test fleet, as a test user | #0629 | #0617, #0600's cause | 3 h | 1 | EC2 |
+| E1.18-T01-S02, a name is looked for as a word | #0630 | #0598, #0600 | 2 h | 2 | EC2 |
+| E1.18-T01-S03, a host's own writes fail no test | #0631 | #0617's comments, part of #0612 | 2.5 h | 3 | EC2 |
+| E1.18-T01-S04, what fails by chance, and why | #0632 | #0539, #0592, #0599, #0627, and D238 T9's new one | 3 h | 4 | EC2 |
+| E1.18-T01-S05, checks that can fail, and a schema | #0633 | #0596, #0597, #0613 | 2 h | 5 | EC2 |
+| E1.18-T01-S06, nothing is ended by its number alone | #0634 | #0612 | 2.5 h | 6 | EC2 |
+| E1.18-T01-S07, the laptop's own time-outs | #0635 | #0564, #0566, #0591 | 2.5 h at the most | 7 | Laptop |
+
+**The work graph: T01 holds all seven,** each starts at once, and nothing comes after it but the live check. The trial let the release shrink: what its cards guessed at as 148 tests to mend is one user on the test host, so no story waits for another.
+
+**The pins:**
+- **P1, one owner a file,** by each card's "Owns". The files that two stories would want: `conformance/mask-common.ps1` is S02's; `conformance/lease-cli/harness.ps1` and `test-agentspace-gpu.ps1` are S07's; `test-agentspace-files.ps1` and `box/windows/install.ps1` are S06's; `windows-test-common.ps1` and every other file of box/windows/tests are S03's; `host-provision-common.ps1` is S02's for the fake credential and nobody else's. Each writes its own part of docs/conformance.md, whose counts the last to merge counts again. The architect writes AGENTS.md, README, roadmap.md, architect.md and this file.
+- **P2, how a process of a test's own is ended:** `Stop-WtOwnProcess -ProcessId <n> -StartTime <file time>` in windows-test-common.ps1, S03's, ends it only if both agree, and gives whether it did. S03 pushes it within its first half hour, and S07 uses it.
+- **P3, what S06's check takes as sound:** a kill through a process object or handle that the same program started; one by a number and its start time together; and a job object. It is run on a local merge of S03's and S07's heads until they are merged.
+- **P4, the order of the merges** is the order they are ready in, with S06 last of the EC2 ones. If S07 has not merged by then, its lines go on S06's list of known ones, by file and line, and S07 takes them off.
+- **P5, a test host is told by its number, and each dev lead has its own:** 1 has 11 to 14, 2 has 15 to 17, 3 has 18 to 21, 4 has 22 to 25, 5 has 26 to 28, 6 has 29 to 31, and the architect 32 to 34. A lead that wants more asks the architect.
+- **P6, a run on a test host is of a pushed commit,** which the host fetches by itself (D238 T3).
+- **P7, no pull request that changes `scripts/live/aws-age-check.py` or its lists merges** before v1.16's deciding proof has been read, due at 1:20pm on 2026-12-28 (D234 P8).
+
+**The staffing,** 22 agents at once, seven of them dev leads. Every dev lead is Opus/high, with one story:
+
+| Story | Agents, each with its model and effort | Why it is split so |
+|---|---|---|
+| S01 | Implementer, Opus/high; test-writer, Sonnet/high, and docs-writer, Sonnet/high, beside it; reviewer, Opus/high, after all three | The tests against stand-ins and the guide are files of their own: about 1 hour of 4 |
+| S02 | Implementer, Opus/high; case-writer, Sonnet/high, beside it; reviewer, Opus/high, after both | Rust and PowerShell share a rule and no file: about 30 minutes of 2.5 hours |
+| S03 | Implementer, Opus/high; case-writer, Sonnet/high, beside it; reviewer, Opus/high, after both | The disk file's parts are apart from the last look: about 40 minutes of 3 hours |
+| S04 | Implementer-program, Opus/high; implementer-locks, Sonnet/high; implementer-windows, Opus/high; reviewer, Opus/high, after all three | Faults in files of their own: about 2 hours of 5 |
+| S05 | Implementer, Opus/high; schema-writer, Sonnet/high, beside it; reviewer, Opus/high, after both | A tool and checks against a schema: about 40 minutes of 2.5 hours |
+| S06 | Implementer, Opus/high; check-writer, Sonnet/high, beside it; reviewer, Opus/high, after both | The product's script against the check: about 1 hour of 3.5 |
+| S07 | The dev lead itself looks for the cause; case-writer, Sonnet/high, beside it; reviewer, Opus/high, after both | A search for one cause is not divided, and the laptop runs two things at a time |
+
+The times saved are the architect's estimates.
+
+**The resources,** by what the turn waits on. One whole Windows run is 559 pieces and about 300 minutes, and the longest piece takes 9.1. Worked out from the measured pieces, eight to a host; the fleet's sizes past two hosts were not run:
+
+| Hosts | One whole run | Ten whole runs, begun together | Hosts' price against 24 |
+|---|---|---|---|
+| 1 | 37 min | 6.2 h | |
+| 4 | 9.4 min | 94 min | |
+| 8 | 9.1 min | 47 min | -67% |
+| **24** | **9.1 min** | **16 min** | **The same as v1.17's** |
+| 48 | 9.1 min | 9.1 min | +100% |
+| 96 | 9.1 min | 9.1 min | +300% |
+
+| What | How much | What it buys |
+|---|---|---|
+| Windows test hosts | **24,** `xl`, no GPU: 192 files at once | Each lead on EC2 has a whole run on its own hosts in 10 to 13 minutes, with nobody before it, and its own list far sooner. After the last merge, ten whole runs at the same time end in 16 minutes, where the card asks for two, so that chance failures come out in one go. v1.17 ran 75 files and five crates in 12 minutes on as many |
+| The laptop's relay | One program, no cost | A dev lead tries a change on Windows in seconds. In v1.17 each such try went by three sessions |
+| agentspace's own host | `2xl` with `--memory 128`: 32 vCPUs, the same as v1.17's | High water mark: 20 agents, six of them dev leads. v1.13-T01's six leads peaked at 15.9 of `xl`'s 16 cores, so `xl` fits and one up is `2xl` (D221 Z1). Memory: about 24 GiB for the agents and 30 for six runs, so 64, and doubled (Z6) |
+| Its disk for builds | `0623-build-output`, 128 GiB, **at the lowest speed** | v1.17 used 38 GiB. A whole test build writes 3.4 GiB and takes 16.7 seconds on the slow disk against 17.2 in memory, and four at once take 101. So the fast disk of v1.17 would save about half a minute a burst, and is not asked for |
+
+- **Terry allows hundreds of hosts (D237), and they were looked at.** AWS's quota lets about 119 of these run. Past 24 a whole run is no shorter, and ten at once are 7 minutes shorter at 48, once in the turn, for twice the price.
+- **The longest piece is what holds a whole run at 9 minutes.** S03 and S05 cut the two longest files. Then `viewer-broken` of `test-gpu-tailscale.ps1` is the longest, 6.4 minutes, and it waits 5 minutes because the program does.
+- **No Linux test host:** every crate's tests take 10.8 minutes on agentspace's own host, one program after another, with the processor nearly idle (6,650 passed, 0 failed). They wait and do not compute, so they are run side by side there, as on Windows, and a second host would add nothing.
+- **Also looked at and not asked:** a `4xl`, since v1.16-T02's four dev leads left one 95% idle; local NVMe, since the build disk holds nothing up; and Spot and prebuilt images, which are v1.21's (#0626).
+
+**The rest:**
+- **L1, the turn:** cap 4 hours, `Agentspace Inception v1.18 T01 dev lead <n> (EC2)`, and `dev lead 7 (laptop)`. The plan is [plans/v1.18.json](plans/v1.18.json). The milestones `v1.18` and `v1.18-T01`, 4 hours each, are added when the dev leads run and #0623 enters In Progress.
+- **L2, the order at the start.** Terry's paste to the keeper comes first: agentspace's lease is replaced, which ends the architect's program, and the 24 hosts are made in waves of 16 and 8, about 25 minutes, and put to sleep. Once the architect's session is open again, his word to it is the key, and the seven dev leads start. The laptop's one is started by the keeper, on the turn of the paste, and holds until the architect's "GO".
+- **L3, the hosts' life:** each is stopped while it has nothing to run, and all are retired as soon as the live check has passed, and by 4 hours after they were made. What is untested then gets new ones.
+- **L4, the live check is the epic's done-when:** after the last merge, S01's program runs the whole Windows check at `main`, ten times at once. Every crate, both lanes, the keeper's lane, the schemas and box/windows/tests are in it. A failure is a story of this epic, not noise. Then one new Windows host is set up by the merged programs, since S06 changes `install.ps1`.
+- **L5, the laptop's last look** (D211 R2) is the files that v1.18 changed, at `main`, two at a time.
+- **L6, the install,** on Terry's word given ahead: v1.16 is in Completed, L4 has passed, and no lease is `pending`. v1.17 is not installed yet. If it still waits then, one install carries both, with D234 L5 to L7's steps.
