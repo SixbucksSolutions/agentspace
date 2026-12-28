@@ -386,8 +386,8 @@ fn create_class_in_any_case_asks_the_driver_for_it_and_records_it() {
 
 #[test]
 fn create_memory_and_disks_ask_the_driver_for_them_and_record_them() {
-    // D217 M2 and K1, D219 N1: normalized as every value is, and printed and stored as asked, with no
-    // figure that was not given.
+    // D217 M2, D219 N1, D230 X2: normalized as every value is, and printed and stored as asked, with a
+    // size alone.
     let (mut lab, h) = Lab::with_fake();
     lab.script_ids(&[ID1]);
     h.script_place(Ok(Placed::Pending));
@@ -400,7 +400,7 @@ fn create_memory_and_disks_ask_the_driver_for_them_and_record_them() {
             "--memory",
             " 064 ",
             "--disk",
-            "Git-Repo:128,mbps=750,iops=3000",
+            "Git-Repo:128",
             "--disk=9876-scratch:32",
         ])
         .lease_doc();
@@ -408,7 +408,7 @@ fn create_memory_and_disks_ask_the_driver_for_them_and_record_them() {
         "id": ID1, "project": "swim", "state": "pending", "platform": "linux/arm64",
         "profile": "agent-linux", "size": "m", "memory_gib": 64,
         "disks": [
-            {"name": "git-repo", "gib": 128, "iops": 3000, "mbps": 750},
+            {"name": "git-repo", "gib": 128},
             {"name": "9876-scratch", "gib": 32},
         ],
         "ttl_seconds": 28800, "created_at": fmt_time(NOW),
@@ -428,8 +428,8 @@ fn create_memory_and_disks_ask_the_driver_for_them_and_record_them() {
             class: None,
             memory_gib: Some(64),
             disks: vec![
-                ("git-repo".to_string(), 128, Some(3000), Some(750)),
-                ("9876-scratch".to_string(), 32, None, None),
+                ("git-repo".to_string(), 128),
+                ("9876-scratch".to_string(), 32),
             ],
         }]
     );

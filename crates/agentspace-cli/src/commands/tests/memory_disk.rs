@@ -37,40 +37,35 @@ fn state_text(env: &Env) -> String {
     std::fs::read_to_string(env.state_dir().join("leases.json")).unwrap()
 }
 
-fn disk(name: &str, gib: i32, iops: Option<i32>, mbps: Option<i32>) -> Disk {
+/// A disk as a new lease's record holds it: a size alone (D230 X4).
+fn disk(name: &str, gib: i32) -> Disk {
     Disk {
         name: name.to_owned(),
         gib,
-        iops,
-        mbps,
+        iops: None,
+        mbps: None,
     }
 }
 
-/// A record that asked for 64 GiB and two disks.
-fn asked(id: &str, state: &str) -> Record {
-    Record {
-        memory_gib: Some(64),
-        disks: vec![
-            disk("git-repo", 128, Some(3000), None),
-            disk("build-cache", 32, None, None),
-        ],
-        ..record(id, state, Some("fake"))
-    }
-}
-
-/// [`asked`]'s two members, as every document prints them.
+/// The flags of a lease that asks for 64 GiB and two disks, and its two members, as every document prints
+/// them.
+const ASKS: [&str; 3] = [
+    "--memory=64",
+    "--disk=git-repo:128",
+    "--disk=build-cache:32",
+];
 fn asked_members() -> [(&'static str, Value); 2] {
     [
         ("memory_gib", json!(64)),
         (
             "disks",
-            json!([{"name":"git-repo","gib":128,"iops":3000},{"name":"build-cache","gib":32}]),
+            json!([{"name":"git-repo","gib":128},{"name":"build-cache","gib":32}]),
         ),
     ]
 }
 
 /// The memory and the disks, in any spelling, are printed and recorded in their one form, right after
-/// `size` and before the label, in the order given, with the figures given alone, and the driver is told
+/// `size` and before the label, in the order given, with their GiB alone, and the driver is told
 /// just that.
 #[test]
 fn create_prints_records_and_asks_for_the_memory_and_the_disks() {
@@ -78,12 +73,12 @@ fn create_prints_records_and_asks_for_the_memory_and_the_disks() {
     let log = Log::default();
     let line = create(&[
         "--disk",
-        " Git-Repo:0128,IOPS=3000\n",
+        " Git-Repo:0128\n",
         "--MEMORY= 0064 ",
         "--label=606",
-        "--DISK=9876-scratch-storage:512,mbps=2000,iops=8000",
+        "--DISK=9876-scratch-storage:512",
         "--disk=build-cache:32",
-        "--disk=model-files:64,mbps=125",
+        "--disk=model-files:64",
     ]);
     let d = doc(&env.run(&line, &fake(&log), &[ID_A]));
     let keys: Vec<&String> = d.as_object().unwrap().keys().collect();
@@ -93,9 +88,9 @@ fn create_prints_records_and_asks_for_the_memory_and_the_disks() {
         ["memory_gib", "disks", "label", "ttl_seconds"]
     );
     let stored = concat!(
-        r#""size":"m","memory_gib":64,"disks":[{"name":"git-repo","gib":128,"iops":3000},"#,
-        r#"{"name":"9876-scratch-storage","gib":512,"iops":8000,"mbps":2000},"#,
-        r#"{"name":"build-cache","gib":32},{"name":"model-files","gib":64,"mbps":125}],"#,
+        r#""size":"m","memory_gib":64,"disks":[{"name":"git-repo","gib":128},"#,
+        r#"{"name":"9876-scratch-storage","gib":512},"#,
+        r#"{"name":"build-cache","gib":32},{"name":"model-files","gib":64}],"#,
         r##""label":"#0606","ttl_seconds":28800,"##
     );
     assert!(d.to_string().contains(stored), "{d}");
@@ -105,19 +100,17 @@ fn create_prints_records_and_asks_for_the_memory_and_the_disks() {
     assert_eq!(
         r.disks,
         [
-            disk("git-repo", 128, Some(3000), None),
-            disk("9876-scratch-storage", 512, Some(8000), Some(2000)),
-            disk("build-cache", 32, None, None),
-            disk("model-files", 64, None, Some(125)),
+            disk("git-repo", 128),
+            disk("9876-scratch-storage", 512),
+            disk("build-cache", 32),
+            disk("model-files", 64),
         ]
     );
     assert_eq!(
         log_of(&log),
         [format!(
             "place {ID_A} demo linux/arm64 agent-linux m 28800 proxy=None memory=64 \
-             disk=git-repo:128:Some(3000):None \
-             disk=9876-scratch-storage:512:Some(8000):Some(2000) disk=build-cache:32:None:None \
-             disk=model-files:64:None:Some(125)"
+             disk=git-repo:128 disk=9876-scratch-storage:512 disk=build-cache:32 disk=model-files:64"
         )]
     );
 }
@@ -129,7 +122,7 @@ fn a_disk_on_windows_has_its_letter_in_upper_case() {
     let line = create(&["--disk", "d:16384", "--platform", "Windows/x86_64"]);
     let d = doc(&env.run(&line, &fake(&Log::default()), &[ID_A]));
     assert_eq!(d["disks"], json!([{"name":"D","gib":16384}]));
-    assert_eq!(env.records()[0].disks, [disk("D", 16384, None, None)]);
+    assert_eq!(env.records()[0].disks, [disk("D", 16384)]);
 }
 
 /// Each goes with every other flag, `--memory` with `--class` alone left out, and changes nothing else that
@@ -202,16 +195,7 @@ fn a_plan_too_large_lease_keeps_the_memory_and_the_disks() {
         .insert("AGENTSPACE_PROXY_COMMAND".to_owned(), "proxy %h".into());
     std::fs::write(env.dir.path().join("plan.json"), too_large_plan()).unwrap();
     let log = Log::default();
-    let line = create(&[
-        "--plan",
-        "plan.json",
-        "--memory",
-        "64",
-        "--disk",
-        "git-repo:128,iops=3000",
-        "--disk",
-        "build-cache:32",
-    ]);
+    let line = create(&[&["--plan", "plan.json"], &ASKS[..]].concat());
     let d = doc(&env.run(&line, &fake(&log), &[ID_A]));
     let codes: Vec<&Value> = d["reasons"]
         .as_array()
@@ -224,8 +208,8 @@ fn a_plan_too_large_lease_keeps_the_memory_and_the_disks() {
         assert_eq!(d[name], value);
     }
     let r = env.records().remove(0);
-    let want = asked(ID_A, "unsatisfiable");
-    assert_eq!((r.memory_gib, r.disks), (want.memory_gib, want.disks));
+    let disks = vec![disk("git-repo", 128), disk("build-cache", 32)];
+    assert_eq!((r.memory_gib, r.disks), (Some(64), disks));
     assert!(log_of(&log).is_empty());
 }
 
@@ -247,12 +231,7 @@ fn a_pending_or_unsatisfiable_lease_has_the_memory_and_the_disks() {
         let mut f = Fake::new("fake", &Log::default());
         f.placed = placed;
         let drivers: Vec<Box<dyn Driver>> = vec![Box::new(f)];
-        let line = create(&[
-            "--memory=64",
-            "--disk=git-repo:128,iops=3000",
-            "--disk=build-cache:32",
-        ]);
-        let d = doc(&env.run(&line, &drivers, &[ID_A]));
+        let d = doc(&env.run(&create(&ASKS), &drivers, &[ID_A]));
         assert_eq!(d["state"], state);
         for (name, value) in asked_members() {
             assert_eq!(d[name], value, "{state}");
@@ -304,6 +283,27 @@ fn a_refused_memory_or_disk_is_invalid_value_with_nothing_asked_or_recorded() {
              as in 'D:128'."
                 .to_owned(),
         ),
+        // A speed, before every other fault of the disk it is given with.
+        (
+            vec!["--disk=git-repo:64", "--disk", "D:0,IOPS=3000"],
+            "disk",
+            "Disk 'D:0,IOPS=3000' asks for a speed, and a disk has a size alone. Leave out what comes \
+             after the GiB, as in 'agentspace-git-repo:128'."
+                .to_owned(),
+        ),
+        (
+            [&WINDOWS[..], &["--disk", "D:64,mbps"]].concat(),
+            "disk",
+            "Disk 'D:64,mbps' asks for a speed, and a disk has a size alone. Leave out what comes after \
+             the GiB, as in 'D:128'."
+                .to_owned(),
+        ),
+        (
+            vec!["--disk", "git-repo:64,"],
+            "disk",
+            "Disk 'git-repo:64,' is not a disk. Give <name>:<GiB>, as in 'agentspace-git-repo:128'."
+                .to_owned(),
+        ),
         // A name twice, after a later disk's own fault.
         (
             vec!["--disk=git-repo:64", "--disk=git-repo:64", "--disk=d:64"],
@@ -352,33 +352,58 @@ fn a_refused_memory_or_disk_is_invalid_value_with_nothing_asked_or_recorded() {
 }
 
 /// `get`, `list`, `renew`, `touch` and `release` show and keep both members in every state, and add none to
-/// a lease without them.
+/// a lease without them. **A speed that a record of before v1.17 holds is printed and kept byte for byte**
+/// (D230 X4), and no renewal drops it.
 #[test]
-fn every_other_command_keeps_the_memory_and_the_disks() {
+fn every_other_command_keeps_the_memory_and_the_disks_and_an_old_records_speed() {
+    let of_before = vec![
+        Disk {
+            iops: Some(3000),
+            mbps: Some(750),
+            ..disk("git-repo", 128)
+        },
+        Disk {
+            iops: Some(16000),
+            ..disk("photo-raw", 64)
+        },
+        disk("build-cache", 32),
+    ];
+    let text = concat!(
+        r#""memory_gib":64,"disks":[{"name":"git-repo","gib":128,"iops":3000,"mbps":750},"#,
+        r#"{"name":"photo-raw","gib":64,"iops":16000},{"name":"build-cache","gib":32}],"#
+    );
     let mut env = Env::new();
     env.quiet_ssh();
     env.put(vec![
-        asked(ID_A, "ready"),
+        Record {
+            memory_gib: Some(64),
+            disks: of_before.clone(),
+            ..record(ID_A, "ready", Some("fake"))
+        },
         record(ID_B, "ready", Some("fake")),
     ]);
+    assert!(state_text(&env).contains(text));
     let log = Log::default();
     for command in ["get", "renew", "touch", "release", "release", "get"] {
         for (at, id) in [ID_A, ID_B].into_iter().enumerate() {
-            let d = doc(&env.run(&["lease", command, id], &fake(&log), &[]));
-            for (name, value) in asked_members() {
-                assert_eq!(d.get(name), (at == 0).then_some(&value), "{command} {id}");
+            let out = env.run(&["lease", command, id], &fake(&log), &[]);
+            let d = doc(&out);
+            let printed = String::from_utf8(out.stdout).unwrap();
+            assert_eq!(printed.contains(text), at == 0, "{command} {printed}");
+            for name in ["memory_gib", "disks"] {
+                assert_eq!(d.get(name).is_some(), at == 0, "{command} {id}");
             }
             let list = doc(&env.run(&["lease", "list"], &[], &[]));
             let leases = list["leases"].as_array().unwrap();
             assert_eq!(leases.iter().find(|l| l["id"] == id), Some(&d), "{command}");
             let r = env.records().remove(at);
-            let want = asked(ID_A, "ready");
-            let kept = (at == 0).then_some((want.memory_gib, want.disks));
+            let kept = (at == 0).then(|| (Some(64), of_before.clone()));
             assert_eq!(
                 (r.memory_gib, r.disks),
                 kept.unwrap_or_default(),
                 "{command}: the record"
             );
+            assert_eq!(state_text(&env).matches(text).count(), 1, "{command}");
         }
     }
     assert_eq!(env.records()[0].state, "released");

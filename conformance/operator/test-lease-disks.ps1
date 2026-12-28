@@ -2,8 +2,8 @@
 # RFC 2119 keywords in these comments; the capitals are load-bearing.
 #
 # Conformance check of a provisioning run for a lease that asks for disks (E1.16-T02-S02, #0609; D217 K3 to K6,
-# D219; docs/operator.md, "A lease's disks"; docs/state.md, "The provisioning run's refused note";
-# docs/conformance.md, "E1.16-T02-S02's cases and plants"), on a linux/arm64 and a windows/amd64 host. The
+# D219, D230 X2 and X4; docs/operator.md, "A lease's disks"; docs/state.md, "The provisioning run's refused note";
+# docs/conformance.md, "E1.16-T02-S02's cases and plants" and "E1.17-T01-S02's cases and plants"), on a linux/arm64 and a windows/amd64 host. The
 # program under test is the one AGENTSPACE_OPERATOR_CMD names; unset, it takes its default from
 # conformance/defaults.ps1.
 #
@@ -14,8 +14,9 @@
 # record what a quick start needs, and the quick start's cases begin from that record.
 #
 # What it shows: a lease is `ready` only after its disk's calls and the host's step, in a full run, a quick start
-# and on a held host; leases of one disk share one change with the larger figures; a plain lease waits for no
-# disk; each failure leaves its own note, log lines and exit 0; a fifth disk is refused with nothing made; a run
+# and on a held host; a new disk is made at 3,000 IOPS and 125 MiB/s, one that is there keeps its speed, and a
+# change names its size alone, whatever speeds an older lease record holds; leases of one disk share one change at the
+# largest GiB; a plain lease waits for no disk; each failure leaves its own note, log lines and exit 0; a fifth disk is refused with nothing made; a run
 # cut off after the create, after the attach or during the host's step is finished by the next with no second
 # volume; a disk that is there and right costs no change; a full run whose disk failed records what a quick
 # start needs and no success; and no run detaches or deletes a volume, or calls AWS under the lease state lock
@@ -24,7 +25,8 @@
 # Cases (the IDs are this file's own, in each result's name; `lin` and `win` name the platform):
 #   FR  A full run with one new disk (lin, win).
 #   QS  A quick start with one new disk (lin, win).
-#   RD  A disk that is there and right: the calls a run makes for it (lin, win).
+#   RD  A slower disk that is there and large enough, asked for by a lease recorded with speeds: the calls a run makes
+#       for it (lin, win).
 #   HH  A host that another ready lease holds (lin, win).
 #   SH  Two leases of one new disk (lin, win), and of one disk that is there (lin).
 #   PL  A plain lease beside a disk whose host step fails (lin, win).
@@ -67,7 +69,7 @@ $id4 = '44444444-dddd-4444-8444-444444444444'
 $idHolds = '99999999-eeee-4999-8999-999999999999'
 function Get-LdVolumeId([int]$N) { 'vol' + '-' + ('0d' + ('{0:x14}' -f $N)) }
 
-# A disk as a lease record holds it; iops and mbps only when given.
+# A disk as a lease record holds it; iops and mbps only when given, as a record of before v1.17 may hold them.
 function New-LdDisk([string]$Name, [int]$Gib, [int]$Iops = 0, [int]$Mbps = 0) {
   $d = [ordered]@{ name = $Name; gib = $Gib }
   if ($Iops) { $d['iops'] = $Iops }
@@ -145,8 +147,8 @@ function Get-LdShape($H, $Pf) {
       })) -join ','
 }
 
-# The disk work of a run's calls, one string each, in order: the volume calls by operation with their figures, the
-# boot disk's read left out, and the host's steps as `disk:<step> <name>`.
+# The disk work of a run's calls, one string each, in order: the volume calls by operation with their figures,
+# and the host's steps as `disk:<step> <name>`.
 function Get-LdWork($Calls) {
   @($Calls | ForEach-Object {
       if ($_['kind'] -ceq 'ssh' -and $_['disk']) { "disk:$($_['disk'])" }
@@ -154,7 +156,7 @@ function Get-LdWork($Calls) {
         $a = @($_['a'])
         $opt = { param($n) $i = [Array]::IndexOf($a, $n); if ($i -ge 0) { $a[$i + 1] } else { '-' } }
         switch -CaseSensitive ($a[1]) {
-          'describe-volumes' { if ($a -cnotcontains 'Name=attachment.device,Values=/dev/sda1') { 'describe-volumes' } }
+          'describe-volumes' { 'describe-volumes' }
           'describe-volumes-modifications' { 'describe-volumes-modifications' }
           'create-volume' { "create-volume $(& $opt '--size') $(& $opt '--iops') $(& $opt '--throughput')" }
           'attach-volume' { 'attach-volume' }
@@ -299,8 +301,8 @@ $fullHead = 'run begun,deploy done,start done,sync done,bootstrap done,resync do
 function Get-LdDiskShape([string]$Head, [int]$First, [string[]]$Lines, [int]$Then, [string]$Failed = '') {
   "$Head,place done placed=$First," + ($Lines -join ',') + ",place done placed=$Then" + $Failed + ',run done'
 }
-function Get-LdNewWork($Pf, [string]$Name, [int]$Gib = 64, [int]$Iops = 16000, [int]$Mbps = 1000) {
-  @($(if ($Pf.Check) { "disk:check $Name" })) + @("create-volume $Gib $Iops $Mbps", 'attach-volume', "disk:set-up $Name")
+function Get-LdNewWork($Pf, [string]$Name, [int]$Gib = 64) {
+  @($(if ($Pf.Check) { "disk:check $Name" })) + @("create-volume $Gib 3000 125", 'attach-volume', "disk:set-up $Name")
 }
 
 # A run that makes one new disk, full or quick: its calls, its log, and the lease ready only once the host's step
@@ -337,7 +339,7 @@ foreach ($pf in $lin, $win) {
 
   Invoke-HpInHome -Name "${sec}: FR $t" -Body {
     param($h, $s)
-    Invoke-LdCase "FR $t a full run places a lease that asks for a new disk only after its calls and the host's step (no plant: ld1 shows what a step that fails leaves)" {
+    Invoke-LdCase "FR $t a full run places a lease that asks for a new disk only after its calls and the host's step (plant dk17-create-old-speed)" {
       param($p)
       Initialize-LdHome $h $pf
       Set-HpLeases $h @((New-LdLease $pf $id1 @((New-LdDisk $disk 64))))
@@ -350,7 +352,7 @@ foreach ($pf in $lin, $win) {
 
   Invoke-HpInHome -Name "${sec}: MD $t" -Body {
     param($h, $s)
-    Invoke-LdCase "MD $t a lease that asks for memory and a disk, on a host with less memory that no lease holds: the run gives the host the type with the memory, then makes the disk, and places the lease (no plant: ld1 shows what a step that fails leaves)" {
+    Invoke-LdCase "MD $t a lease that asks for memory and a disk, on a host with less memory that no lease holds: the run gives the host the type with the memory, then makes the disk, and places the lease (plant dk17-create-old-speed)" {
       param($p)
       Initialize-LdHome $h $pf
       $lease = New-LdLease $pf $id1 @((New-LdDisk $disk 64))
@@ -372,7 +374,7 @@ foreach ($pf in $lin, $win) {
     param($h, $s)
     $registry = Invoke-LdFirstRun $h $s $pf
 
-    Invoke-LdCase "QS $t a quick start places a lease that asks for a new disk only after its calls and the host's step, with no read of the boot disk (no plant: the quick start's own steps are FR's)" {
+    Invoke-LdCase "QS $t a quick start places a lease that asks for a new disk only after its calls and the host's step, with no read of the boot disk (plant dk17-create-old-speed)" {
       param($p)
       Reset-LdHome $h $s $pf $registry @((New-LdLease $pf $id1 @((New-LdDisk $disk 64))))
       Set-LdScenario $h $s $pf
@@ -381,7 +383,7 @@ foreach ($pf in $lin, $win) {
       if (@(Get-HpCalls $s | Where-Object { $_['kind'] -ceq 'aws' -and @($_['a']) -ccontains 'Name=attachment.device,Values=/dev/sda1' }).Count) { $p.Add('A quick start read the boot disk') }
     }
 
-    Invoke-LdCase "RD $t a disk that is there and right asks AWS for no change, and costs one read of the instance and two of the disks (no plant: none changes these calls)" {
+    Invoke-LdCase "RD $t a slower disk that is there and large enough, asked for by a lease recorded with speeds, keeps its speed: no change is asked of AWS, and it costs one read of the instance and two of the disks (no plant: the engine is given no speed to send)" {
       param($p)
       Reset-LdHome $h $s $pf $registry @((New-LdLease $pf $id1))
       Set-LdScenario $h $s $pf
@@ -391,7 +393,7 @@ foreach ($pf in $lin, $win) {
       $plainLog = Get-LdShape $h $pf
       if ($plainLog -cne "$quickHead,place done placed=1,run done") { $p.Add("The log of a lease with no disk is $plainLog") }
       if (@(Get-LdWork (Get-HpCalls $s)).Count) { $p.Add('A lease with no disk made a disk call') }
-      Reset-LdHome $h $s $pf $registry @((New-LdLease $pf $id1 @((New-LdDisk $disk 64)))) @((New-LdVolume $pf 1 $disk 128))
+      Reset-LdHome $h $s $pf $registry @((New-LdLease $pf $id1 @((New-LdDisk $disk 64 16000 1000)))) @((New-LdVolume $pf 1 $disk 128 3000 125))
       Set-LdScenario $h $s $pf
       $r = Invoke-LdRun $h $s $pf
       Add-HpRunProblems $p $r 0
@@ -405,10 +407,10 @@ foreach ($pf in $lin, $win) {
       Add-LdSafeProblems $p $calls
       Add-LdStateProblem $p $h $id1 'The lease' 'ready'
       $v = @(Get-LdVolumes $s)
-      if ($v.Count -ne 1 -or $v[0]['size'] -ne 128 -or $v[0]['iops'] -ne 16000 -or $v[0]['mbps'] -ne 1000) { $p.Add('The volume was changed') }
+      if ($v.Count -ne 1 -or $v[0]['size'] -ne 128 -or $v[0]['iops'] -ne 3000 -or $v[0]['mbps'] -ne 125) { $p.Add('The volume was changed') }
     }
 
-    Invoke-LdCase "HH $t a host that another ready lease holds gets the disk, and the lease that holds it is left as it was (no plant: a held host takes the same steps)" {
+    Invoke-LdCase "HH $t a host that another ready lease holds gets the disk, and the lease that holds it is left as it was (plant dk17-create-old-speed)" {
       param($p)
       Reset-LdHome $h $s $pf $registry @((New-LdLease $pf $idHolds @() 'ready'), (New-LdLease $pf $id1 @((New-LdDisk $disk 64))))
       $held = ConvertTo-Json -Compress -Depth 8 -InputObject (Get-LdLease $h $idHolds)
@@ -418,14 +420,14 @@ foreach ($pf in $lin, $win) {
       if ((ConvertTo-Json -Compress -Depth 8 -InputObject (Get-LdLease $h $idHolds)) -cne $held) { $p.Add('The lease that holds the host was changed') }
     }
 
-    Invoke-LdCase "SH1 $t two leases that name one new disk share one volume and one change at the larger figures, and both are placed (plant ld4-one-change-each-lease)" {
+    Invoke-LdCase "SH1 $t two leases that name one new disk, recorded with speeds, share one volume made at the larger GiB at 3,000 IOPS and 125 MiB/s, and both are placed (plants ld4-one-change-each-lease, dk17-create-old-speed)" {
       param($p)
       Reset-LdHome $h $s $pf $registry @((New-LdLease $pf $id1 @((New-LdDisk $disk 64 4000))), (New-LdLease $pf $id2 @((New-LdDisk $disk 128 8000 500))))
       Set-LdScenario $h $s $pf
       $r = Invoke-LdRun $h $s $pf
       Add-HpRunProblems $p $r 0
       $calls = @(Get-HpCalls $s)
-      Add-LdListProblem $p 'The disk changes' @(Get-LdChanges $calls) @(Get-LdNewWork $pf $disk 128 8000 1000)
+      Add-LdListProblem $p 'The disk changes' @(Get-LdChanges $calls) @(Get-LdNewWork $pf $disk 128)
       Add-LdSafeProblems $p $calls
       Add-LdStateProblem $p $h $id1 'The first lease' 'ready'
       Add-LdStateProblem $p $h $id2 'The second lease' 'ready'
@@ -433,7 +435,7 @@ foreach ($pf in $lin, $win) {
       if ((Get-LdShape $h $pf) -cne $want) { $p.Add("The log is $(Get-LdShape $h $pf), not $want") }
     }
 
-    Invoke-LdCase "PL $t a plain lease beside a disk whose host step fails is placed before the disk is touched, and the other stays pending with the note disk (plants ld1-placed-on-failed-step, ld2-disk-holds-back-plain)" {
+    Invoke-LdCase "PL $t a plain lease beside a disk whose host step fails is placed before the disk is touched, and the other stays pending with the note disk (plants ld1-placed-on-failed-step, ld2-disk-holds-back-plain, dk17-create-old-speed)" {
       param($p)
       Reset-LdHome $h $s $pf $registry @((New-LdLease $pf $id1 @((New-LdDisk $disk 64))), (New-LdLease $pf $id2))
       Set-LdScenario $h $s $pf -Steps @{ "set-up $disk" = @(@{ code = 1; err = "planted`n" }) }
@@ -482,8 +484,8 @@ foreach ($pf in $lin, $win) {
     if ($pf.Tag -cne 'lin') { return }
 
     foreach ($aw in @(
-        @{ Id = 'AW1'; Code = 'IncorrectModificationState'; Word = 'disk-changing'; Say = 'AWS refuses the change as still changing'; Tag = '(no plant: none made for this word)' },
-        @{ Id = 'AW2'; Code = 'VolumeModificationRateExceeded'; Word = 'disk-limit'; Say = 'AWS refuses the change as past the four in 24 hours'; Tag = '(no plant: none made for this word)' })) {
+        @{ Id = 'AW1'; Code = 'IncorrectModificationState'; Word = 'disk-changing'; Say = 'AWS refuses the change as still changing'; Tag = '(plant dk18-modify-sends-speed)' },
+        @{ Id = 'AW2'; Code = 'VolumeModificationRateExceeded'; Word = 'disk-limit'; Say = 'AWS refuses the change as past the four in 24 hours'; Tag = '(plant dk18-modify-sends-speed)' })) {
       Invoke-LdCase "$($aw.Id) lin $($aw.Say): the lease stays pending with the note $($aw.Word), no host step, exit 0 $($aw.Tag)" {
         param($p)
         Reset-LdHome $h $s $pf $registry @((New-LdLease $pf $id1 @((New-LdDisk $disk 256)))) @((New-LdVolume $pf 1 $disk 128))
@@ -491,7 +493,7 @@ foreach ($pf in $lin, $win) {
         $r = Invoke-LdRun $h $s $pf
         Add-HpRunProblems $p $r 0
         $calls = @(Get-HpCalls $s)
-        Add-LdListProblem $p 'The disk changes' @(Get-LdChanges $calls) @("disk:check $disk", 'modify-volume 256 16000 1000')
+        Add-LdListProblem $p 'The disk changes' @(Get-LdChanges $calls) @("disk:check $disk", 'modify-volume 256 - -')
         Add-LdSafeProblems $p $calls
         Add-LdStateProblem $p $h $id1 'The lease' 'pending'
         Add-LdFailedDiskProblem $p $h $pf $disk
@@ -504,7 +506,7 @@ foreach ($pf in $lin, $win) {
       param($p)
       $v = New-LdVolume $pf 1 $disk 64
       Reset-LdHome $h $s $pf $registry @((New-LdLease $pf $id1 @((New-LdDisk $disk 512))), (New-LdLease $pf $id2 @((New-LdDisk $disk 256)))) @($v) `
-        @{ $v['id'] = @(@{ VolumeId = $v['id']; ModificationState = 'modifying'; TargetSize = 256; TargetIops = 16000; TargetThroughput = 1000 }) }
+        @{ $v['id'] = @(@{ VolumeId = $v['id']; ModificationState = 'modifying'; TargetSize = 256; TargetIops = 3000; TargetThroughput = 125 }) }
       Set-LdScenario $h $s $pf
       $r = Invoke-LdRun $h $s $pf
       Add-HpRunProblems $p $r 0
@@ -578,7 +580,7 @@ foreach ($pf in $lin, $win) {
       if (@(Get-LdVolumes $s).Count -ne 4) { $p.Add('There are not four volumes') }
     }
 
-    Invoke-LdCase 'FD2 lin on a host with three disks the first lease in the file gets the fourth, and the next new name is refused (no plant: none made for the limit)' {
+    Invoke-LdCase 'FD2 lin on a host with three disks the first lease in the file gets the fourth, and the next new name is refused (plant dk17-create-old-speed)' {
       param($p)
       Reset-LdHome $h $s $pf $registry @((New-LdLease $pf $id1 @((New-LdDisk 'x-disk-repo' 64))), (New-LdLease $pf $id2 @((New-LdDisk 'y-disk-repo' 64)))) @($fourVolumes[0..2])
       Set-LdScenario $h $s $pf
@@ -640,17 +642,19 @@ foreach ($pf in $lin, $win) {
       if ($v.Count -ne 1 -or $v[0]['size'] -ne 64 -or $v[0]['iops'] -ne 3000 -or $v[0]['instance']) { $p.Add('The volume was changed') }
     }
 
-    Invoke-LdCase 'SH2 lin two leases of one disk that is there and smaller get it raised by one change at the larger figures, lowering none (plant ld4-one-change-each-lease)' {
+    Invoke-LdCase 'SH2 lin two leases of one disk that is there and smaller get it raised by one change of its size alone, at the larger GiB, its speed left (plants ld4-one-change-each-lease, dk18-modify-sends-speed)' {
       param($p)
-      Reset-LdHome $h $s $pf $registry @((New-LdLease $pf $id1 @((New-LdDisk $disk 64 8000))), (New-LdLease $pf $id2 @((New-LdDisk $disk 512 3000 700)))) @((New-LdVolume $pf 1 $disk 256 4000 750))
+      Reset-LdHome $h $s $pf $registry @((New-LdLease $pf $id1 @((New-LdDisk $disk 384 8000))), (New-LdLease $pf $id2 @((New-LdDisk $disk 512 3000 700)))) @((New-LdVolume $pf 1 $disk 256 4000 750))
       Set-LdScenario $h $s $pf
       $r = Invoke-LdRun $h $s $pf
       Add-HpRunProblems $p $r 0
       $calls = @(Get-HpCalls $s)
-      Add-LdListProblem $p 'The disk changes' @(Get-LdChanges $calls) @("disk:check $disk", 'modify-volume 512 8000 1000', "disk:set-up $disk")
+      Add-LdListProblem $p 'The disk changes' @(Get-LdChanges $calls) @("disk:check $disk", 'modify-volume 512 - -', "disk:set-up $disk")
       Add-LdSafeProblems $p $calls
       Add-LdStateProblem $p $h $id1 'The first lease' 'ready'
       Add-LdStateProblem $p $h $id2 'The second lease' 'ready'
+      $v = @(Get-LdVolumes $s)
+      if ($v.Count -ne 1 -or $v[0]['size'] -ne 512 -or $v[0]['iops'] -ne 4000 -or $v[0]['mbps'] -ne 750) { $p.Add('The volume is not 512 GiB at the speed it had') }
     }
   }
 }

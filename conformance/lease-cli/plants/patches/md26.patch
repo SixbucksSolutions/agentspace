@@ -1,0 +1,14 @@
+diff --git a/crates/agentspace-values/src/lib.rs b/crates/agentspace-values/src/lib.rs
+index 67d085a..a8e6a00 100644
+--- a/crates/agentspace-values/src/lib.rs
++++ b/crates/agentspace-values/src/lib.rs
+@@ -323,7 +323,8 @@ pub fn disk(platform: &str, v: &str) -> Result<Disk, ValueError> {
+         ("<name>", "agentspace-git-repo")
+     };
+     let t = trim(v);
+-    if asks_for_a_speed(t) {
++    let good_name = |(n, _): (&str, &str)| disk(platform, &format!("{n}:32")).is_ok();
++    if asks_for_a_speed(t) && t.split_once(':').is_some_and(good_name) {
+         return Err(refused(format!(
+             "asks for a speed, and a disk has a size alone. Leave out what comes after the GiB, as in \
+              '{example}:128'."

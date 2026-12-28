@@ -137,7 +137,7 @@ impl Driver for Fake {
         let disks: String = req
             .disks
             .iter()
-            .map(|d| format!(" disk={}:{}:{:?}:{:?}", d.name, d.gib, d.iops, d.mbps))
+            .map(|d| format!(" disk={}:{}", d.name, d.gib))
             .collect();
         self.log.borrow_mut().push(format!(
             "place {} {} {} {} {} {} proxy={:?}{gpu}{class}{memory}{disks}",

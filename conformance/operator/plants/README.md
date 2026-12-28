@@ -1,4 +1,4 @@
-# The plants of E1.15-T01-S07, E1.0-T04-S01, E1.08-T01-S01, E1.08-T02-S01, E1.08-T02-S02, E1.08-T02-S04, E1.10-T01-S04, E1.11-T01-S03, E1.13-T01-S03, E1.13-T01-S05, E1.13-T01-S08, E1.14-T01-S08, E1.14-T02-S01, E1.15-T01-S02, E1.15-T01-S03, E1.15-T02-S04, E1.15-T02-S05, E1.15-T02-S06, E1.15-T02-S07, E1.15-T02-S08, E1.15-T02-S14, E1.15-T02-S15, E1.15-T02-S17, E1.15-T02-S18, E1.16-T01-S01, E1.16-T01-S04, E1.16-T01-S07, E1.16-T01-S02, E1.16-T02-S02 and E1.17-T01-S01
+# The plants of E1.15-T01-S07, E1.0-T04-S01, E1.08-T01-S01, E1.08-T02-S01, E1.08-T02-S02, E1.08-T02-S04, E1.10-T01-S04, E1.11-T01-S03, E1.13-T01-S03, E1.13-T01-S05, E1.13-T01-S08, E1.14-T01-S08, E1.14-T02-S01, E1.15-T01-S02, E1.15-T01-S03, E1.15-T02-S04, E1.15-T02-S05, E1.15-T02-S06, E1.15-T02-S07, E1.15-T02-S08, E1.15-T02-S14, E1.15-T02-S15, E1.15-T02-S17, E1.15-T02-S18, E1.16-T01-S01, E1.16-T01-S04, E1.16-T01-S07, E1.16-T01-S02, E1.16-T02-S02, E1.17-T01-S01 and E1.17-T01-S02
 
 RFC 2119 keywords; the capitals are load-bearing.
 
@@ -31,7 +31,8 @@ and E1.16-T01-S04's, `ar1` to `ar45`, [The v1.16 aws-roles plants](#the-v116-aws
 and E1.16-T01-S07's and E1.16-T02-S04's, `dk11` to `dk16`, [The v1.16 disk plants](#the-v116-disk-plants),
 and E1.16-T01-S02's, `sr1` to `sr20`, [The v1.16 refused stack plants](#the-v116-refused-stack-plants),
 and E1.16-T02-S02's, `ld1`, `ld2` and `ld4`, [The v1.16 lease disk plants](#the-v116-lease-disk-plants),
-and E1.17-T01-S01's, `br1`, [The v1.17 boot disk plant](#the-v117-boot-disk-plant).
+and E1.17-T01-S01's, `br1`, [The v1.17 boot disk plant](#the-v117-boot-disk-plant),
+and E1.17-T01-S02's, `dk17` to `dk19`, [The v1.17 disk plants](#the-v117-disk-plants).
 Everything else on this page is E1.0-T04-S01's, and its rules for a tag, a patch and a run bind all thirty.
 
 These are the plants of #0306 (E1.0-T04-S01; D128, "the box ends") that #0308 (E1.0-T05-S01) kept: R1,
@@ -1316,7 +1317,7 @@ and plants", lists the cases.
 
 | Plant | Tag | The fault | Tagged results | Tests that fail under it on `linux/arm64` |
 |---|---|---|---|---|
-| dk11 | `dk11-old-size-to-host` | A disk that was raised has its host told the size it had before | DK12 | `a_disk_with_less_than_is_asked_is_raised_by_one_change_that_lowers_nothing` and 4 more |
+| dk11 | `dk11-old-size-to-host` | A disk that was raised has its host told the size it had before | DK12 | `a_disk_with_fewer_gib_than_is_asked_is_raised_by_one_change_of_its_size_alone` and 8 more of `agentspace-sync` |
 | dk12 | `dk12-no-host-check` | A disk with a name is made or raised without asking the host whether it can take it | DK8, DK22 and DK25 | `a_host_that_cannot_take_a_named_disk_gets_none_made_raised_or_attached` and 11 more |
 | dk13 | `dk13-rename-unheeded` | `-Rename` changes the tags though the host did not rename the disk | DK18 | `a_rename_the_host_refuses_leaves_the_name_and_goes_on_by_the_same_command` and 1 more |
 | dk14 | `dk14-no-mark` | `-Rename` does not mark the volume first | DK17 | `a_rename_marks_the_volume_has_the_host_do_it_and_then_changes_the_tags` and 4 more |
@@ -1327,6 +1328,9 @@ and plants", lists the cases.
 `crates/agentspace-operator/src/disk.rs` and the others of `crates/agentspace-sync/src/disks.rs`. Each was applied, built
 and run on `linux/arm64` on 2026-12-27, where the tests in its row failed; none has been run on Windows.
 In `test-disk.ps1`, `dk14` fails DK18, DK20, DK22 and DK23 too, and `dk15` fails DK25 too.
+
+E1.17-T01-S02 (#0625) made `dk11` and `dk16` again for the source it moved, with the same faults. In its
+[`test-disk.ps1`](../test-disk.ps1), `dk11` fails DK22 too, and `dk5` fails DK12 to DK14 and DK15a beside DK3.
 
 ## The v1.16 lease disk plants
 
@@ -1344,11 +1348,31 @@ results tagged with it were `BD6` to `BD9` of `test-boot-disk.ps1`, which was de
 |---|---|---|---|---|
 | ld1 | `ld1-placed-on-failed-step` | `agentspace-sync/src/disks.rs` | A host step that exits 1 counts as done | `PL`, `AW5`, `REC1`, `REC2` and `NP` of [`test-lease-disks.ps1`](../test-lease-disks.ps1) |
 | ld2 | `ld2-disk-holds-back-plain` | `agentspace-driver-ec2/src/pending.rs` | No lease is placed while any lease waits for a disk | `PL`, `AW3` and `NP` of the same |
-| ld4 | `ld4-one-change-each-lease` | `agentspace-sync/src/lease_disks.rs` | Each lease of a disk asks AWS for its own figures | `SH1` and `SH2` of `test-lease-disks.ps1` |
+| ld4 | `ld4-one-change-each-lease` | `agentspace-sync/src/lease_disks.rs` | Each lease of a disk asks AWS for its own GiB | `SH1` and `SH2` of `test-lease-disks.ps1` |
 
 The story's code also made `gp31`, `gs9`, `gs10`, `gs11`, `gs15`, `gs18`, `gs19`, `nc20`, `nc26`, `rc11`, `rc13`,
 `ri13`, `sn8`, `sn12`, `sr11` and `sr13` stale. Each was made again with the same fault and builds on `linux/arm64`;
 their tagged results were not run again, but for those of the lease CLI.
+
+E1.17-T01-S02 (#0625) made `ld4` again for the source it moved. `ld1`, `ld2` and `ld4` were applied, built and run on
+its [`test-lease-disks.ps1`](../test-lease-disks.ps1) on `linux/arm64` on 2026-12-28, where each tagged result failed.
+
+## The v1.17 disk plants
+
+**RFC 2119 keywords again.** E1.17-T01-S02 (#0625; D230 X2 to X4, D234 P4) has a disk asked for by its size alone. Its
+plants are `patches/dk17.patch` to `dk19.patch`, one edit to one file under `crates/` each. A tagged result MUST fail
+under its plant. [conformance.md](../../../docs/conformance.md), "E1.17-T01-S02's cases and plants", lists the cases.
+
+| Plant | Tag | File, under `crates/` | The fault | Tagged results | Tests that fail under it on `linux/arm64` |
+|---|---|---|---|---|---|
+| dk17 | `dk17-create-old-speed` | `agentspace-sync/src/disks.rs` | A disk is made at 16,000 IOPS and 1,000 MiB/s | DK2 and DK8 of [`test-disk.ps1`](../test-disk.ps1); FR, MD, QS, HH, PL, SH1 and FD2 of [`test-lease-disks.ps1`](../test-lease-disks.ps1) | 6 of `agentspace-sync`, `a_new_disk_is_checked_for_made_attached_and_set_up_in_that_order` among them |
+| dk18 | `dk18-modify-sends-speed` | The same | A change that raises a disk's size names a speed too | DK12, DK14 and DK22 of `test-disk.ps1`; AW1, AW2 and SH2 of `test-lease-disks.ps1` | 13 of `agentspace-sync`, `a_disk_with_fewer_gib_than_is_asked_is_raised_by_one_change_of_its_size_alone` among them |
+| dk19 | `dk19-speed-ignored` | `agentspace-operator/src/cli.rs` | `-Iops` and `-Mbps` are skipped with their values, and not refused | DK6 and DK21 of `test-disk.ps1` | `a_speed_is_refused_before_anything_is_read_or_written`, `a_disks_speed_is_refused_in_each_form_of_disk` and `a_disks_speed_is_refused_where_it_stands_on_any_line` of `agentspace-operator` |
+
+**What was run, on `linux/arm64`,** 2026-12-28: each was applied and built and its crate's tests run, then
+`test-disk.ps1` against each, and `test-lease-disks.ps1` against `dk17` and `dk18`, in a throwaway copy of the lane, where
+each tagged result that passes there without a plant failed. `FR` and `MD` of `test-lease-disks.ps1` fail there with and without a plant, so only Windows can show
+those. None has been run on Windows.
 
 ## The v1.16 refused stack plants
 

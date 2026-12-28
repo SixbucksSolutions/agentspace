@@ -279,7 +279,8 @@ fn request(
 }
 
 /// The disks of the line's `--disk` flags, each checked in line order for the lease's normalized
-/// platform, and then that no two have one name (lease-api.md, Disk; D217 K1, D219 N1).
+/// platform, and then that no two have one name (lease-api.md, Disk; D219 N1, D230 X2). A new
+/// lease's record holds no speed (X4).
 fn disks(cmd: &ParsedCommand, platform: &str) -> Result<Vec<Disk>, LeaseError> {
     let asked = flags(cmd, "disk")
         .into_iter()
@@ -291,8 +292,8 @@ fn disks(cmd: &ParsedCommand, platform: &str) -> Result<Vec<Disk>, LeaseError> {
         .map(|d| Disk {
             name: d.name,
             gib: d.gib,
-            iops: d.iops,
-            mbps: d.mbps,
+            iops: None,
+            mbps: None,
         })
         .collect())
 }
@@ -561,8 +562,6 @@ fn create_once(
         .map(|d| DiskAsked {
             name: &d.name,
             gib: d.gib,
-            iops: d.iops,
-            mbps: d.mbps,
         })
         .collect();
     let placed = match req.plan.as_ref().filter(|p| !p.fits) {

@@ -1137,8 +1137,6 @@ mod tests {
         let asks = [agentspace_driver_api::DiskAsked {
             name: "git-repo",
             gib: 64,
-            iops: None,
-            mbps: None,
         }];
         for (memory_gib, disks, want) in [
             (Some(64), &[][..], &["unsupported_memory"][..]),
@@ -2030,8 +2028,6 @@ mod tests {
         let asks = [agentspace_driver_api::DiskAsked {
             name: "git-repo",
             gib: 64,
-            iops: None,
-            mbps: None,
         }];
         let f = fx();
         let mut host = Host::new(&HostKey::linux_arm64("other"), HostState::Ready);
@@ -2083,8 +2079,6 @@ mod tests {
         let asks = [agentspace_driver_api::DiskAsked {
             name: "git-repo",
             gib: 64,
-            iops: None,
-            mbps: None,
         }];
         let f = fx();
         let key = HostKey::linux_arm64("other");

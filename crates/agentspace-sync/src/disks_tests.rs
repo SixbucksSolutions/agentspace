@@ -1,5 +1,5 @@
 //! What makes or raises a disk, over a stand-in for EC2 and one for ssh (docs/operator.md, disk; D217
-//! K2 and K3, D219). The host's own part is the platform's real text, and an exit code.
+//! K3, D219, D230 X2). The host's own part is the platform's real text, and an exit code.
 
 use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
@@ -37,8 +37,9 @@ fn attach_call(device: &str) -> String {
     format!("ec2 attach-volume --volume-id {VOLUME} --instance-id {INSTANCE} --device {device}")
 }
 
-fn modify_call((gib, iops, mbps): Given) -> String {
-    format!("ec2 modify-volume --volume-id {VOLUME} --size {gib} --iops {iops} --throughput {mbps}")
+/// The whole of a change: it names no speed.
+fn modify_call(gib: i64) -> String {
+    format!("ec2 modify-volume --volume-id {VOLUME} --size {gib}")
 }
 
 /// The device a disk's first attach takes.
@@ -138,13 +139,8 @@ impl Ran {
     }
 }
 
-fn asked(name: &str, gib: i32, iops: Option<i32>, mbps: Option<i32>) -> Asked<'_> {
-    Asked {
-        name,
-        gib,
-        iops,
-        mbps,
-    }
+fn asked(name: &str, gib: i32) -> Asked<'_> {
+    Asked { name, gib }
 }
 
 impl World {
@@ -246,46 +242,41 @@ fn a_new_disk_is_checked_for_made_attached_and_set_up_in_that_order() {
     for ((platform, host, name), tag) in
         [(NAMED, "agentspace-name"), (WINDOWS, "agentspace-letter")]
     {
-        for (iops, mbps, made) in [
-            (None, None, "--iops 16000 --throughput 1000"),
-            (Some(32_000), Some(2_000), "--iops 32000 --throughput 2000"),
-            (Some(3_000), None, "--iops 3000 --throughput 750"),
-        ] {
-            let w = World::new(platform, vec![]);
-            let ran = w.run(asked(name, 200, iops, mbps), &[]);
-            assert_eq!(ran.result, Ok(()));
-            let read = read_call(platform);
-            assert_eq!(
-                ran.calls,
-                [
-                    INSTANCES,
-                    &read,
-                    &format!(
-                        "ec2 create-volume --availability-zone {ZONE} --volume-type gp3 --size 200 {made} --encrypted --tag-specifications ResourceType=volume,Tags=[{{Key=Name,Value={host}-{name}}},{{Key=agentspace-project,Value=demo}},{{Key=agentspace-platform,Value={platform}}},{{Key={tag},Value={name}}}]"
-                    ),
-                    &read,
-                    &read,
-                    &attach_call(first_device(platform)),
-                    &read,
-                    &read,
-                ]
-            );
-            let label = label(name);
-            assert_eq!(
-                ran.lines,
-                [
-                    format!("Making disk {label} of 200 GiB for '{host}'..."),
-                    format!("Attaching disk {label}..."),
-                    format!("Setting disk {label} up on the host..."),
-                    format!("Disk {label} is ready on '{host}'."),
-                ]
-            );
-            assert_eq!(ran.ssh, w.whole(name, 200));
-            assert_eq!(w.signed.get(), ran.ssh.len());
-            assert_eq!(*w.slept.0.borrow(), [PAUSE, PAUSE]);
-            assert!(w.ec2.regions.borrow().iter().all(|r| r == REGION));
-            assert_eq!(w.ec2.outputs.borrow()[2], Output::Checked);
-        }
+        let w = World::new(platform, vec![]);
+        let ran = w.run(asked(name, 200), &[]);
+        assert_eq!(ran.result, Ok(()));
+        let read = read_call(platform);
+        assert_eq!(
+            ran.calls,
+            [
+                INSTANCES,
+                &read,
+                &format!(
+                    "ec2 create-volume --availability-zone {ZONE} --volume-type gp3 --size 200 --iops 3000 --throughput 125 --encrypted --tag-specifications ResourceType=volume,Tags=[{{Key=Name,Value={host}-{name}}},{{Key=agentspace-project,Value=demo}},{{Key=agentspace-platform,Value={platform}}},{{Key={tag},Value={name}}}]"
+                ),
+                &read,
+                &read,
+                &attach_call(first_device(platform)),
+                &read,
+                &read,
+            ]
+        );
+        let label = label(name);
+        assert_eq!(
+            ran.lines,
+            [
+                format!("Making disk {label} of 200 GiB for '{host}'..."),
+                format!("Attaching disk {label}..."),
+                format!("Setting disk {label} up on the host..."),
+                format!("Disk {label} is ready on '{host}'."),
+            ]
+        );
+        assert_eq!(ran.ssh, w.whole(name, 200));
+        assert_eq!(w.signed.get(), ran.ssh.len());
+        assert_eq!(*w.slept.0.borrow(), [PAUSE, PAUSE]);
+        assert!(w.ec2.regions.borrow().iter().all(|r| r == REGION));
+        assert_eq!(w.ec2.outputs.borrow()[2], Output::Checked);
+        assert_eq!(w.volumes()[0].figures, (200, 3_000, 125));
     }
 }
 
@@ -301,7 +292,7 @@ fn a_host_that_cannot_take_a_named_disk_gets_none_made_raised_or_attached() {
             vec![there(platform, name, 100)],
         ] {
             let w = World::new(platform, volumes);
-            let ran = w.run(asked(name, 200, None, None), &[exit]);
+            let ran = w.run(asked(name, 200), &[exit]);
             assert_eq!(
                 ran.refusal(),
                 (
@@ -316,7 +307,7 @@ fn a_host_that_cannot_take_a_named_disk_gets_none_made_raised_or_attached() {
     }
     // In a run that goes on, the check came before the first change and the set-up after the last.
     let w = World::new(platform, vec![]);
-    assert_eq!(w.run(asked(name, 200, None, None), &[]).changed, [0, 2]);
+    assert_eq!(w.run(asked(name, 200), &[]).changed, [0, 2]);
 }
 
 #[test]
@@ -333,13 +324,13 @@ fn a_new_linux_disk_with_a_letter_or_a_name_that_says_nothing_is_refused() {
     ] {
         // A disk of another letter is no reason to make one.
         let w = World::new(LINUX_ARM64, vec![vol(SECOND, "E", 64)]);
-        let ran = w.run(asked(name, 200, None, None), &[]);
+        let ran = w.run(asked(name, 200), &[]);
         assert_eq!(ran.refusal(), (message, DiskCause::Other));
         assert_eq!(ran.changes(), [""; 0]);
     }
     // A text that is no name and no letter never reaches the host or AWS.
     let w = World::new(LINUX_ARM64, vec![]);
-    let ran = w.run(asked("a; reboot", 200, None, None), &[]);
+    let ran = w.run(asked("a; reboot", 200), &[]);
     assert_eq!(ran.refusal().0, agentspace_platforms::BAD_DISK);
     assert!(ran.ssh.is_empty() && ran.changes().is_empty());
 }
@@ -355,7 +346,7 @@ fn a_fifth_linux_disk_is_refused_and_one_of_the_four_is_not() {
         ]
     };
     let w = World::new(LINUX_ARM64, four());
-    let ran = w.run(asked("test-results", 200, None, None), &[]);
+    let ran = w.run(asked("test-results", 200), &[]);
     assert_eq!(
         ran.refusal(),
         (
@@ -364,7 +355,7 @@ fn a_fifth_linux_disk_is_refused_and_one_of_the_four_is_not() {
         )
     );
     assert_eq!(ran.changes(), [""; 0]);
-    let ran = w.run(asked("agentspace-git-repo", 200, None, None), &[]);
+    let ran = w.run(asked("agentspace-git-repo", 200), &[]);
     assert_eq!(ran.result, Ok(()));
 }
 
@@ -410,7 +401,7 @@ fn a_linux_disk_takes_the_first_device_that_nothing_of_the_instance_has() {
         volumes.push(vol(VOLUME, name, 200));
         let w = World::new(LINUX_ARM64, volumes);
         *w.ec2.devices.borrow_mut() = Some(others.iter().map(|d| d.to_string()).collect());
-        let ran = w.run(asked(name, 200, None, None), &[]);
+        let ran = w.run(asked(name, 200), &[]);
         assert_eq!(ran.result, Ok(()));
         assert_eq!(ran.changes(), [attach_call(device)]);
     }
@@ -419,10 +410,7 @@ fn a_linux_disk_takes_the_first_device_that_nothing_of_the_instance_has() {
 #[test]
 fn two_disks_made_over_one_read_of_the_instance_take_two_devices() {
     let w = World::new(LINUX_ARM64, vec![]);
-    let both = [
-        asked("git-repo", 64, None, None),
-        asked("9876-scratch-storage", 128, None, None),
-    ];
+    let both = [asked("git-repo", 64), asked("9876-scratch-storage", 128)];
     assert_eq!(w.run_each(&both, &[]).result, Ok(()));
     let devices: Vec<String> = w.volumes().into_iter().map(|v| v.device).collect();
     assert_eq!(devices, ["/dev/sdf", "/dev/sdg"]);
@@ -446,17 +434,17 @@ fn a_linux_disk_with_no_device_to_take_is_not_made_or_attached() {
         for volumes in [vec![], vec![vol(VOLUME, name, 100)]] {
             let w = World::new(platform, volumes);
             *w.ec2.devices.borrow_mut() = devices.clone();
-            let ran = w.run(asked(name, 200, None, None), &[]);
+            let ran = w.run(asked(name, 200), &[]);
             assert_eq!(ran.refusal(), (message, DiskCause::Other));
             assert_eq!(ran.changes(), [""; 0]);
         }
         // One that is attached already takes none, and Windows never asks.
         let w = World::new(platform, vec![there(platform, name, 100).at("")]);
         *w.ec2.devices.borrow_mut() = devices.clone();
-        assert_eq!(w.run(asked(name, 200, None, None), &[]).result, Ok(()));
+        assert_eq!(w.run(asked(name, 200), &[]).result, Ok(()));
         let w = World::new(WINDOWS_AMD64, vec![]);
         *w.ec2.devices.borrow_mut() = devices.clone();
-        assert_eq!(w.run(asked("D", 200, None, None), &[]).result, Ok(()));
+        assert_eq!(w.run(asked("D", 200), &[]).result, Ok(()));
     }
 }
 
@@ -464,7 +452,7 @@ fn a_linux_disk_with_no_device_to_take_is_not_made_or_attached() {
 fn each_windows_letter_has_its_own_device() {
     for (name, device) in [("D", "xvdf"), ("E", "xvdg"), ("F", "xvdh"), ("G", "xvdi")] {
         let w = World::new(WINDOWS_AMD64, vec![vol(VOLUME, name, 200)]);
-        let ran = w.run(asked(name, 200, None, None), &[]);
+        let ran = w.run(asked(name, 200), &[]);
         assert_eq!(ran.changes(), [attach_call(device)]);
     }
 }
@@ -472,64 +460,24 @@ fn each_windows_letter_has_its_own_device() {
 // ---- The limits ----------------------------------------------------------------------------------
 
 #[test]
-fn a_figure_past_a_limit_is_refused_before_any_call() {
+fn a_size_past_a_limit_is_refused_before_any_call() {
     let linux = "agentspace: A disk's size MUST be from 32 to 512 GiB, not";
     let windows = "agentspace: A disk's size MUST be from 32 to 16384 GiB, not";
-    for (platform, gib, iops, mbps, message) in [
-        (LINUX_ARM64, 31, None, None, format!("{linux} 31.")),
-        (LINUX_ARM64, 513, None, None, format!("{linux} 513.")),
-        (WINDOWS_AMD64, 31, None, None, format!("{windows} 31.")),
-        (WINDOWS_AMD64, 16_385, None, None, format!("{windows} 16385.")),
-        (
-            LINUX_ARM64,
-            512,
-            Some(2_999),
-            None,
-            "agentspace: A disk's IOPS MUST be from 3000 to 80000, not 2999.".to_string(),
-        ),
-        (
-            LINUX_ARM64,
-            512,
-            Some(80_001),
-            None,
-            "agentspace: A disk's IOPS MUST be from 3000 to 80000, not 80001.".to_string(),
-        ),
-        (
-            LINUX_ARM64,
-            100,
-            Some(50_001),
-            None,
-            "agentspace: A disk of 100 GiB can have at most 50000 IOPS, 500 for each GiB, not 50001."
-                .to_string(),
-        ),
-        (
-            WINDOWS_AMD64,
-            512,
-            None,
-            Some(124),
-            "agentspace: A disk's MiB/s MUST be from 125 to 2000, not 124.".to_string(),
-        ),
-        (
-            WINDOWS_AMD64,
-            512,
-            None,
-            Some(2_001),
-            "agentspace: A disk's MiB/s MUST be from 125 to 2000, not 2001.".to_string(),
-        ),
-        (
-            WINDOWS_AMD64,
-            512,
-            Some(4_000),
-            Some(1_001),
-            "agentspace: A disk of 4000 IOPS can have at most 1000 MiB/s, 1 for each 4 IOPS, not 1001."
-                .to_string(),
-        ),
+    for (platform, gib, message) in [
+        (LINUX_ARM64, 31, format!("{linux} 31.")),
+        (LINUX_ARM64, 513, format!("{linux} 513.")),
+        (WINDOWS_AMD64, 31, format!("{windows} 31.")),
+        (WINDOWS_AMD64, 16_385, format!("{windows} 16385.")),
     ] {
-        let name = if platform == WINDOWS_AMD64 { "D" } else { NAMED.2 };
+        let name = if platform == WINDOWS_AMD64 {
+            "D"
+        } else {
+            NAMED.2
+        };
         // Of a disk that is there and larger too: what is asked is refused, not what it has.
         for volumes in [vec![], vec![there(platform, name, 512)]] {
             let w = World::new(platform, volumes);
-            let ran = w.run(asked(name, gib, iops, mbps), &[]);
+            let ran = w.run(asked(name, gib), &[]);
             assert_eq!(ran.refusal(), (message.as_str(), DiskCause::Other));
             assert_eq!(ran.calls, [INSTANCES]);
             assert!(ran.ssh.is_empty() && ran.lines.is_empty());
@@ -539,102 +487,80 @@ fn a_figure_past_a_limit_is_refused_before_any_call() {
 
 // ---- A disk that is there ------------------------------------------------------------------------
 
-/// What is there and what is asked, each as GiB, IOPS and MiB/s, and what it is raised to.
-const RAISES: [(Given, Given, Given); 6] = [
-    // The size, the speed, and all of it.
-    (
-        (100, 16_000, 1_000),
-        (200, 16_000, 1_000),
-        (200, 16_000, 1_000),
-    ),
-    (
-        (200, 3_000, 125),
-        (200, 16_000, 1_000),
-        (200, 16_000, 1_000),
-    ),
-    (
-        (100, 3_000, 125),
-        (200, 32_000, 2_000),
-        (200, 32_000, 2_000),
-    ),
-    // One of them raised while another is more than was asked, which is not lowered.
-    ((200, 6_000, 1_000), (200, 8_000, 500), (200, 8_000, 1_000)),
-    (
-        (200, 16_000, 250),
-        (200, 4_000, 1_000),
-        (200, 16_000, 1_000),
-    ),
-    ((500, 3_000, 125), (32, 16_000, 1_000), (500, 16_000, 1_000)),
+/// The speeds a disk that is there can have: faster than one is made, as one is made, and slower in
+/// either figure or in both.
+const SPEEDS: [(i64, i64); 6] = [
+    (16_000, 1_000),
+    (80_000, 2_000),
+    (3_000, 125),
+    (100, 125),
+    (3_000, 100),
+    (100, 10),
 ];
-
-fn figures_of((gib, iops, mbps): Given) -> String {
-    format!("{gib} GiB, {iops} IOPS and {mbps} MiB/s")
-}
 
 fn at_figures(platform: &str, name: &str, figures: Given) -> Vol {
     there(platform, name, figures.0).speed(figures.1, figures.2)
 }
 
 #[test]
-fn a_disk_with_less_than_is_asked_is_raised_by_one_change_that_lowers_nothing() {
+fn a_disk_with_fewer_gib_than_is_asked_is_raised_by_one_change_of_its_size_alone() {
     for (platform, host, name) in EACH {
-        for (has, (gib, iops, mbps), to) in RAISES {
-            let w = World::new(platform, vec![at_figures(platform, name, has)]);
-            let ask = || {
-                let whole = |n: i64| i32::try_from(n).unwrap();
-                asked(name, whole(gib), Some(whole(iops)), Some(whole(mbps)))
-            };
-            let ran = w.run(ask(), &[]);
+        for (iops, mbps) in SPEEDS {
+            let w = World::new(
+                platform,
+                vec![at_figures(platform, name, (100, iops, mbps))],
+            );
+            let ran = w.run(asked(name, 200), &[]);
             assert_eq!(ran.result, Ok(()));
             assert_eq!(
                 ran.calls,
-                [INSTANCES, &read_call(platform), CHANGES, &modify_call(to),]
+                [INSTANCES, &read_call(platform), CHANGES, &modify_call(200)]
             );
-            let label = label(name);
-            let mut lines = vec![format!(
-                "Raising disk {label} of '{host}' from {} to {}...",
-                figures_of(has),
-                figures_of(to)
-            )];
-            if (has.1, has.2) != (to.1, to.2) {
-                lines.push(format!(
-                    "AWS can take hours to bring disk {label} to its new speed; it works meanwhile."
-                ));
-            }
-            lines.push(format!("Setting disk {label} up on the host..."));
-            lines.push(format!("Disk {label} is ready on '{host}'."));
-            assert_eq!(ran.lines, lines);
-            assert_eq!(ran.ssh, w.whole(name, to.0));
-            // The same again changes nothing, and has the host finish what was cut off.
-            let ran = w.run(ask(), &[]);
-            assert_eq!(ran.result, Ok(()));
-            assert_eq!(ran.changes(), [""; 0]);
-            assert_eq!(ran.ssh, w.whole(name, to.0));
-        }
-    }
-}
-
-#[test]
-fn a_disk_with_all_that_is_asked_is_left_as_it_is_and_the_hosts_step_still_runs() {
-    for (platform, host, name) in EACH {
-        for has in [(200, 16_000, 1_000), (400, 32_000, 2_000)] {
-            let w = World::new(platform, vec![at_figures(platform, name, has)]);
-            let ran = w.run(asked(name, 200, None, None), &[]);
-            assert_eq!(ran.result, Ok(()));
-            assert_eq!(ran.calls, [INSTANCES, &read_call(platform)]);
             let label = label(name);
             assert_eq!(
                 ran.lines,
                 [
-                    format!(
-                        "Disk {label} of '{host}' already has {}, at least what was asked, so it was left as it is.",
-                        figures_of(has)
-                    ),
+                    format!("Raising disk {label} of '{host}' from 100 to 200 GiB..."),
                     format!("Setting disk {label} up on the host..."),
                     format!("Disk {label} is ready on '{host}'."),
                 ]
             );
-            assert_eq!(ran.ssh, w.whole(name, has.0));
+            assert_eq!(ran.ssh, w.whole(name, 200));
+            assert_eq!(w.volumes()[0].figures, (200, iops, mbps));
+            // The same again changes nothing, and has the host finish what was cut off.
+            let ran = w.run(asked(name, 200), &[]);
+            assert_eq!(ran.result, Ok(()));
+            assert_eq!(ran.changes(), [""; 0]);
+            assert_eq!(ran.ssh, w.whole(name, 200));
+        }
+    }
+}
+
+/// Its last change is not read either.
+#[test]
+fn a_disk_with_the_gib_asked_is_left_as_it_is_whatever_its_speed_and_the_hosts_step_still_runs() {
+    for (platform, host, name) in EACH {
+        for (iops, mbps) in SPEEDS {
+            for gib in [200, 400] {
+                let volume = at_figures(platform, name, (gib, iops, mbps));
+                let w = World::new(platform, vec![volume.clone()]);
+                let ran = w.run(asked(name, 200), &[]);
+                assert_eq!(ran.result, Ok(()));
+                assert_eq!(ran.calls, [INSTANCES, &read_call(platform)]);
+                let label = label(name);
+                assert_eq!(
+                    ran.lines,
+                    [
+                        format!(
+                            "Disk {label} of '{host}' already has {gib} GiB, at least what was asked, so it was left as it is."
+                        ),
+                        format!("Setting disk {label} up on the host..."),
+                        format!("Disk {label} is ready on '{host}'."),
+                    ]
+                );
+                assert_eq!(ran.ssh, w.whole(name, gib));
+                assert_eq!(w.volumes(), [volume]);
+            }
         }
     }
 }
@@ -643,78 +569,56 @@ fn a_disk_with_all_that_is_asked_is_left_as_it_is_and_the_hosts_step_still_runs(
 fn a_disk_that_is_not_attached_is_raised_and_then_attached() {
     for (platform, _, name) in EACH {
         let w = World::new(platform, vec![vol(VOLUME, name, 100)]);
-        let ran = w.run(asked(name, 200, None, None), &[]);
+        let ran = w.run(asked(name, 200), &[]);
         assert_eq!(ran.result, Ok(()));
         assert_eq!(
             ran.changes(),
-            [
-                modify_call((200, 16_000, 1_000)),
-                attach_call(first_device(platform))
-            ]
+            [modify_call(200), attach_call(first_device(platform))]
         );
         assert_eq!(ran.ssh, w.whole(name, 200));
     }
 }
 
-/// Every state of the volume's last change, against what is asked, with the volume still shown at its
-/// old figures.
+/// Every state of the volume's last change, against the GiB asked, with the volume still shown at its old
+/// size. The speed a change was for is nothing here, whatever it is.
 #[test]
-fn what_aws_says_of_the_last_change_decides_whether_there_is_another() {
-    let old = (100, 3_000, 125);
-    let ask = (200, 16_000, 1_000);
-    let less = (150, 16_000, 1_000);
+fn the_gib_of_the_last_change_decide_whether_there_is_another() {
     for (platform, host, name) in EACH {
-        for (state, targets, changes) in [
-            ("modifying", ask, false),
-            ("optimizing", ask, false),
-            ("completed", ask, false),
-            ("optimizing", (300, 20_000, 1_000), false),
-            // One that failed gave the volume nothing, whatever it was for.
-            ("failed", ask, true),
-            ("failed", less, true),
-            ("completed", less, true),
-            ("completed", (200, 16_000, 500), true),
-            ("completed", (200, 3_000, 1_000), true),
-        ] {
-            let w = World::new(platform, vec![at_figures(platform, name, old)]);
-            let last = (VOLUME.to_string(), state.to_string(), targets);
-            w.ec2.changes.borrow_mut().push(last);
-            let ran = w.run(asked(name, 200, None, None), &[]);
-            assert_eq!(ran.result, Ok(()), "{state} {targets:?}");
-            if changes {
-                assert_eq!(ran.changes(), [modify_call(ask)], "{state} {targets:?}");
-                assert_eq!(ran.ssh, w.whole(name, 200));
-            } else {
-                assert_eq!(ran.changes(), [""; 0], "{state} {targets:?}");
-                assert_eq!(ran.ssh, w.whole(name, targets.0));
-            }
-        }
-        // Finished, with more of some figures than is asked and than AWS shows yet: none is lowered.
-        let w = World::new(platform, vec![at_figures(platform, name, old)]);
-        let last = (
-            VOLUME.to_string(),
-            "completed".to_string(),
-            (150, 32_000, 2_000),
-        );
-        w.ec2.changes.borrow_mut().push(last);
-        let ran = w.run(asked(name, 200, None, None), &[]);
-        assert_eq!(ran.changes(), [modify_call((200, 32_000, 2_000))]);
-        // Not finished, and less than is asked in any one figure: a cause of its own, and no change.
         let still = format!(
             "agentspace: AWS is still making its last change of disk {} of '{host}', which can take hours, so nothing was changed; run the same command again once it has finished.",
             label(name)
         );
-        for state in ["modifying", "optimizing"] {
-            for targets in [less, (200, 15_999, 1_000), (200, 16_000, 999)] {
-                let w = World::new(platform, vec![at_figures(platform, name, old)]);
-                let last = (VOLUME.to_string(), state.to_string(), targets);
-                w.ec2.changes.borrow_mut().push(last);
-                let ran = w.run(asked(name, 200, None, None), &[]);
+        let after = |state: &str, targets: Given| {
+            let w = World::new(platform, vec![there(platform, name, 100)]);
+            let last = (VOLUME.to_string(), state.to_string(), targets);
+            w.ec2.changes.borrow_mut().push(last);
+            let ran = w.run(asked(name, 200), &[]);
+            (w, ran)
+        };
+        for (iops, mbps) in [(16_000, 1_000), (3_000, 125), (100, 0), (0, 0)] {
+            for state in ["modifying", "optimizing", "completed"] {
+                for gib in [200, 300] {
+                    let (w, ran) = after(state, (gib, iops, mbps));
+                    assert_eq!(ran.result, Ok(()), "{state} {gib} {iops}");
+                    assert_eq!(ran.changes(), [""; 0], "{state} {gib} {iops}");
+                    assert_eq!(ran.ssh, w.whole(name, gib));
+                }
+            }
+            // One that failed gave the volume nothing, whatever it was for.
+            for (state, gib) in [("failed", 200), ("failed", 150), ("completed", 199)] {
+                let (w, ran) = after(state, (gib, iops, mbps));
+                assert_eq!(ran.result, Ok(()), "{state} {gib} {iops}");
+                assert_eq!(ran.changes(), [modify_call(200)], "{state} {gib} {iops}");
+                assert_eq!(ran.ssh, w.whole(name, 200));
+            }
+            // Not finished, and fewer GiB than are asked: a cause of its own, and no change.
+            for state in ["modifying", "optimizing"] {
+                let (w, ran) = after(state, (199, iops, mbps));
                 assert_eq!(ran.refusal(), (still.as_str(), DiskCause::StillChanging));
                 assert_eq!(
                     ran.calls,
                     [INSTANCES, &read_call(platform), CHANGES],
-                    "{state} {targets:?}"
+                    "{state} {iops}"
                 );
                 assert_eq!(ran.ssh, w.whole(name, 0)[..ran.ssh.len()]);
                 assert!(ran.lines.is_empty());
@@ -757,9 +661,9 @@ fn each_refusal_of_a_change_by_aws_has_its_cause_and_nothing_follows_it() {
             let w = World::new(platform, vec![vol(VOLUME, name, 100)]);
             let answer = ("ec2 modify-volume".to_string(), Err(error));
             w.ec2.answers.borrow_mut().push(answer);
-            let ran = w.run(asked(name, 200, None, None), &[]);
+            let ran = w.run(asked(name, 200), &[]);
             assert_eq!(ran.refusal(), (message.as_str(), cause));
-            assert_eq!(ran.changes(), [modify_call((200, 16_000, 1_000))]);
+            assert_eq!(ran.changes(), [modify_call(200)]);
             assert_eq!(ran.calls.len(), 4, "{:?}", ran.calls);
             assert_eq!(ran.ssh, w.whole(name, 0)[..ran.ssh.len()]);
             assert_eq!(ran.lines.len(), 1, "{:?}", ran.lines);
@@ -776,10 +680,10 @@ fn a_new_disk_stopped_at_any_call_is_finished_by_the_same_call_with_one_volume()
             for stop in [Stop::Before(at), Stop::After(at)] {
                 let w = World::new(platform, vec![]);
                 w.ec2.stop.set(Some(stop));
-                let ran = w.run(asked(name, 200, None, None), &[]);
+                let ran = w.run(asked(name, 200), &[]);
                 assert!(ran.result.is_err(), "{stop:?}");
                 w.ec2.stop.set(None);
-                let ran = w.run(asked(name, 200, None, None), &[]);
+                let ran = w.run(asked(name, 200), &[]);
                 assert_eq!(ran.result, Ok(()), "{stop:?}");
                 assert_eq!(ran.ssh, w.whole(name, 200), "{stop:?}");
                 let volumes = w.volumes();
@@ -789,7 +693,7 @@ fn a_new_disk_stopped_at_any_call_is_finished_by_the_same_call_with_one_volume()
                     Some((INSTANCE.to_string(), "attached".to_string())),
                     "{stop:?}"
                 );
-                assert_eq!(volumes[0].figures, (200, 16_000, 1_000));
+                assert_eq!(volumes[0].figures, (200, 3_000, 125));
             }
         }
     }
@@ -797,10 +701,9 @@ fn a_new_disk_stopped_at_any_call_is_finished_by_the_same_call_with_one_volume()
 
 #[test]
 fn a_raise_stopped_at_any_step_is_finished_by_the_same_call_with_one_change() {
-    let to = (200, 32_000, 1_000);
     for (platform, _, name) in EACH {
-        let ask = || asked(name, 200, Some(32_000), None);
-        // AWS shows the new figures at once, or still the old ones.
+        let ask = || asked(name, 200);
+        // AWS shows the new size at once, or still the old one.
         for late in [false, true] {
             let start = || {
                 let w = World::new(
@@ -816,7 +719,7 @@ fn a_raise_stopped_at_any_step_is_finished_by_the_same_call_with_one_change() {
                 let all = made + ran.changes().len();
                 assert_eq!(all, 1, "{why} {late}: {:?}", ran.calls);
                 assert_eq!(ran.ssh, w.whole(name, 200), "{why} {late}");
-                assert_eq!(w.volumes()[0].figures, to);
+                assert_eq!(w.volumes()[0].figures, (200, 3_000, 125));
             };
             // The instance, the disks, the last change, and the change.
             for at in 0..4 {
@@ -833,7 +736,7 @@ fn a_raise_stopped_at_any_step_is_finished_by_the_same_call_with_one_change() {
             let w = start();
             let exits: &[i32] = if is_letter(name) { &[1] } else { &[0, 1] };
             let ran = w.run(ask(), exits);
-            assert_eq!(ran.changes(), [modify_call(to)]);
+            assert_eq!(ran.changes(), [modify_call(200)]);
             assert!(ran.refusal().0.contains("did not set disk"));
             finish(&w, 1, "the host's step");
         }
@@ -844,7 +747,7 @@ fn a_raise_stopped_at_any_step_is_finished_by_the_same_call_with_one_change() {
 fn a_host_step_that_failed_says_so_and_is_finished_by_the_same_call() {
     for ((platform, _, name), exits) in [(NAMED, &[0, 1][..]), (WINDOWS, &[1])] {
         let w = World::new(platform, vec![]);
-        let ran = w.run(asked(name, 200, None, None), exits);
+        let ran = w.run(asked(name, 200), exits);
         assert_eq!(
             ran.refusal(),
             (
@@ -856,7 +759,7 @@ fn a_host_step_that_failed_says_so_and_is_finished_by_the_same_call() {
                 DiskCause::Other
             )
         );
-        let ran = w.run(asked(name, 200, None, None), &[]);
+        let ran = w.run(asked(name, 200), &[]);
         assert_eq!(ran.result, Ok(()));
         assert_eq!(ran.calls, [INSTANCES, &read_call(platform)]);
     }
@@ -864,7 +767,7 @@ fn a_host_step_that_failed_says_so_and_is_finished_by_the_same_call() {
 
 #[test]
 fn a_disk_that_is_on_its_way_is_waited_for_before_it_is_raised_or_attached() {
-    let to = modify_call((200, 16_000, 1_000));
+    let to = modify_call(200);
     for (platform, _, name) in EACH {
         let attach = attach_call(first_device(platform));
         for (volume, changes, reads) in [
@@ -886,7 +789,7 @@ fn a_disk_that_is_on_its_way_is_waited_for_before_it_is_raised_or_attached() {
             ),
         ] {
             let w = World::new(platform, vec![volume.clone()]);
-            let ran = w.run(asked(name, 200, None, None), &[]);
+            let ran = w.run(asked(name, 200), &[]);
             assert_eq!(ran.result, Ok(()), "{volume:?}");
             assert_eq!(ran.changes(), changes, "{volume:?}");
             let read = read_call(platform);
@@ -908,7 +811,7 @@ fn a_wait_ends_after_five_minutes_and_says_what_it_waited_for() {
             vec![vol(VOLUME, name, 200).on(OTHER, "detaching")],
         );
         w.ec2.stuck.set(true);
-        let ran = w.run(asked(name, 200, None, None), &[]);
+        let ran = w.run(asked(name, 200), &[]);
         assert_eq!(
             ran.refusal().0,
             format!(
@@ -962,7 +865,7 @@ fn a_disk_that_cannot_be_had_is_refused_before_any_change() {
             ),
         ] {
             let w = World::new(platform, volumes);
-            let ran = w.run(asked(name, 200, None, None), &[]);
+            let ran = w.run(asked(name, 200), &[]);
             assert_eq!(ran.refusal(), (message.as_str(), DiskCause::Other));
             assert_eq!(ran.calls, [INSTANCES, &read_call(platform)]);
             assert!(ran.lines.is_empty());
@@ -1126,7 +1029,7 @@ fn finishing(w: &World, has: i64, gib: i64) -> Vec<String> {
 /// What the host's refusal of a marked disk is said with.
 fn not_taken(platform: &str, host: &str, old: &str, label: &str) -> String {
     format!(
-        "agentspace: The host did not take disk {label} of '{host}' as {REPO}, so its rename is not finished and its size and speed were not changed. The line above says why. Run 'agentspace-operator disk -Host demo -Platform {platform} -Rename {old} -Name {REPO}' first."
+        "agentspace: The host did not take disk {label} of '{host}' as {REPO}, so its rename is not finished and its size was not changed. The line above says why. Run 'agentspace-operator disk -Host demo -Platform {platform} -Rename {old} -Name {REPO}' first."
     )
 }
 
@@ -1134,7 +1037,7 @@ fn not_taken(platform: &str, host: &str, old: &str, label: &str) -> String {
 fn a_disk_marked_for_the_name_asked_is_the_one_that_was_asked_for() {
     for (platform, host, old, label) in RENAMED {
         let w = World::new(platform, vec![marked(platform, old, 200)]);
-        let ran = w.run(asked(REPO, 200, None, None), &[]);
+        let ran = w.run(asked(REPO, 200), &[]);
         ran.result.as_ref().unwrap();
         let [name, drop] = finish_calls(host, old);
         assert_eq!(
@@ -1153,7 +1056,7 @@ fn a_disk_marked_for_the_name_asked_is_the_one_that_was_asked_for() {
                 ),
                 format!("Setting disk {REPO} up on the host..."),
                 format!(
-                    "Disk {REPO} of '{host}' already has 200 GiB, 16000 IOPS and 1000 MiB/s, at least what was asked, so it was left as it is."
+                    "Disk {REPO} of '{host}' already has 200 GiB, at least what was asked, so it was left as it is."
                 ),
                 format!("Setting disk {REPO} up on the host..."),
                 format!("Disk {REPO} is ready on '{host}'."),
@@ -1167,7 +1070,7 @@ fn a_disk_marked_for_the_name_asked_is_the_one_that_was_asked_for() {
             volumes[0].more_tags,
             [("Name".to_string(), format!("{host}-{REPO}"))]
         );
-        let again = w.run(asked(REPO, 200, None, None), &[]);
+        let again = w.run(asked(REPO, 200), &[]);
         assert_eq!(again.changes(), [""; 0]);
     }
 }
@@ -1181,14 +1084,14 @@ fn a_marked_disk_that_its_host_has_not_renamed_is_refused_and_not_raised() {
         for exit in [1, 2, 255] {
             let volume = marked(platform, old, 200);
             let w = World::new(platform, vec![volume.clone()]);
-            let ran = w.run(asked(REPO, 500, Some(32_000), Some(2_000)), &[0, exit]);
+            let ran = w.run(asked(REPO, 500), &[0, exit]);
             let message = not_taken(platform, host, old, label);
             assert_eq!(ran.refusal(), (message.as_str(), DiskCause::Other));
             assert_eq!(ran.calls, [INSTANCES, &read_call(platform)]);
             assert_eq!(ran.ssh, finishing(&w, 200, 500)[..2]);
             assert_eq!(w.volumes(), [volume]);
             // Asked for by its own name it is what it was, and the mark changes nothing.
-            let own = w.run(asked(old, 200, None, None), &[]);
+            let own = w.run(asked(old, 200), &[]);
             own.result.as_ref().unwrap();
             assert_eq!(own.changes(), [""; 0]);
             assert_eq!(own.ssh, w.whole(old, 200));
@@ -1201,7 +1104,7 @@ fn a_marked_disk_that_its_host_has_not_renamed_is_refused_and_not_raised() {
 fn a_marked_disk_that_its_host_has_renamed_is_named_first_and_then_raised_once() {
     for (platform, host, old, label) in RENAMED {
         let w = World::new(platform, vec![marked(platform, old, 200)]);
-        let ran = w.run(asked(REPO, 500, None, None), &[]);
+        let ran = w.run(asked(REPO, 500), &[]);
         ran.result.as_ref().unwrap();
         let [name, drop] = finish_calls(host, old);
         assert_eq!(
@@ -1212,7 +1115,7 @@ fn a_marked_disk_that_its_host_has_renamed_is_named_first_and_then_raised_once()
                 &name,
                 &drop,
                 CHANGES,
-                &modify_call((500, 16_000, 1_000)),
+                &modify_call(500),
             ]
         );
         assert_eq!(ran.ssh, finishing(&w, 200, 500));
@@ -1224,9 +1127,7 @@ fn a_marked_disk_that_its_host_has_renamed_is_named_first_and_then_raised_once()
                     "Disk {label} of '{host}' is being renamed to {REPO}, so it is the one that was asked for."
                 ),
                 format!("Setting disk {REPO} up on the host..."),
-                format!(
-                    "Raising disk {REPO} of '{host}' from 200 GiB, 16000 IOPS and 1000 MiB/s to 500 GiB, 16000 IOPS and 1000 MiB/s..."
-                ),
+                format!("Raising disk {REPO} of '{host}' from 200 to 500 GiB..."),
                 format!("Setting disk {REPO} up on the host..."),
                 format!("Disk {REPO} is ready on '{host}'."),
             ]
@@ -1246,17 +1147,12 @@ fn a_marked_disk_is_waited_for_and_attached_by_the_name_aws_has() {
         for state in ["creating", "available"] {
             let volume = vol(VOLUME, old, 100).state(state).tagged(MARK, REPO);
             let w = World::new(platform, vec![volume.clone()]);
-            let ran = w.run(asked(REPO, 200, None, None), &[]);
+            let ran = w.run(asked(REPO, 200), &[]);
             ran.result.as_ref().unwrap();
             let [name, drop] = finish_calls(host, old);
             assert_eq!(
                 ran.changes(),
-                [
-                    &attach_call("/dev/sdf"),
-                    &name,
-                    &drop,
-                    &modify_call((200, 16_000, 1_000)),
-                ]
+                [&attach_call("/dev/sdf"), &name, &drop, &modify_call(200),]
             );
             assert_eq!(ran.lines[1], format!("Attaching disk {label}..."));
             assert_eq!(ran.ssh, finishing(&w, 100, 200));
@@ -1265,7 +1161,7 @@ fn a_marked_disk_is_waited_for_and_attached_by_the_name_aws_has() {
 
             // An attach that was made before the host refused stays, and nothing else was changed.
             let w = World::new(platform, vec![volume]);
-            let ran = w.run(asked(REPO, 200, None, None), &[0, 1]);
+            let ran = w.run(asked(REPO, 200), &[0, 1]);
             assert_eq!(ran.refusal().0, not_taken(platform, host, old, label));
             assert_eq!(ran.changes(), [attach_call("/dev/sdf")]);
             assert_eq!(w.volumes()[0].name, old);
@@ -1283,7 +1179,7 @@ fn a_marked_disk_is_waited_for_and_attached_by_the_name_aws_has() {
             (vol(VOLUME, old, 200).on(OTHER, "attached"), elsewhere),
         ] {
             let w = World::new(platform, vec![volume.tagged(MARK, REPO)]);
-            let ran = w.run(asked(REPO, 500, None, None), &[]);
+            let ran = w.run(asked(REPO, 500), &[]);
             assert_eq!(ran.refusal().0, message);
             assert_eq!(ran.changes(), [""; 0]);
             assert_eq!(ran.ssh, w.sent(&[DiskStep::Check { name: REPO }]));
@@ -1296,13 +1192,7 @@ fn a_marked_disk_is_waited_for_and_attached_by_the_name_aws_has() {
 fn a_marked_disk_that_was_attached_leaves_its_device_to_no_other() {
     let volume = vol(VOLUME, "D", 100).tagged(MARK, REPO);
     let w = World::new(LINUX_ARM64, vec![volume]);
-    let ran = w.run_each(
-        &[
-            asked(REPO, 100, None, None),
-            asked("photo-raw", 64, None, None),
-        ],
-        &[],
-    );
+    let ran = w.run_each(&[asked(REPO, 100), asked("photo-raw", 64)], &[]);
     ran.result.as_ref().unwrap();
     let devices: Vec<&str> = ran
         .changes()
@@ -1322,7 +1212,7 @@ fn a_marked_disk_stopped_at_any_call_is_finished_by_the_same_call_with_one_volum
             for stop in [Stop::Before(at), Stop::After(at)] {
                 let w = World::new(platform, vec![marked(platform, old, 200)]);
                 w.ec2.stop.set(Some(stop));
-                let ran = w.run(asked(REPO, 200, None, None), &[]);
+                let ran = w.run(asked(REPO, 200), &[]);
                 // A lease has one line for a failure, so the cause is at the end of the one that says how
                 // to finish.
                 let cut = "agentspace: The call was cut off.";
@@ -1342,7 +1232,7 @@ fn a_marked_disk_stopped_at_any_call_is_finished_by_the_same_call_with_one_volum
                     "{stop:?}"
                 );
                 w.ec2.stop.set(None);
-                let ran = w.run(asked(REPO, 200, None, None), &[]);
+                let ran = w.run(asked(REPO, 200), &[]);
                 ran.result.as_ref().unwrap();
                 assert!(!ran.changes().iter().any(|c| c.contains("create-volume")));
                 let volumes = w.volumes();
@@ -1362,14 +1252,14 @@ fn a_mark_is_nothing_beside_a_disk_of_the_name_or_for_another_name() {
     let own = there(LINUX_ARM64, REPO, 200);
     let mut other = vol(SECOND, "D", 200).tagged(MARK, REPO);
     let w = World::new(LINUX_ARM64, vec![own, other.clone()]);
-    let ran = w.run(asked(REPO, 200, None, None), &[]);
+    let ran = w.run(asked(REPO, 200), &[]);
     ran.result.as_ref().unwrap();
     assert_eq!(ran.changes(), [""; 0]);
     assert_eq!(ran.ssh, w.whole(REPO, 200));
     // For another name, the disk that was asked for is made.
     other = other.tagged(MARK, "photo-raw");
     let w = World::new(LINUX_ARM64, vec![other]);
-    let ran = w.run(asked(REPO, 200, None, None), &[]);
+    let ran = w.run(asked(REPO, 200), &[]);
     ran.result.as_ref().unwrap();
     assert_eq!(w.volumes().len(), 2);
     // On Windows a mark is no disk's.
@@ -1377,7 +1267,7 @@ fn a_mark_is_nothing_beside_a_disk_of_the_name_or_for_another_name() {
         WINDOWS_AMD64,
         vec![vol(SECOND, "E", 200).tagged(MARK, REPO)],
     );
-    w.run(asked("D", 200, None, None), &[]).result.unwrap();
+    w.run(asked("D", 200), &[]).result.unwrap();
     assert_eq!(w.volumes().len(), 2);
 }
 
@@ -1390,7 +1280,7 @@ fn two_disks_marked_for_one_name_are_refused_before_the_host_is_asked() {
             vol(SECOND, "photo-raw", 200).tagged(MARK, REPO),
         ],
     );
-    let ran = w.run(asked(REPO, 200, None, None), &[]);
+    let ran = w.run(asked(REPO, 200), &[]);
     assert_eq!(
         ran.refusal().0,
         "agentspace: Disks D: and photo-raw of 'demo' are both being renamed to agentspace-git-repo, so no disk was changed; take the tag agentspace-new-name off the one that is not to have the name by hand first."
@@ -1399,44 +1289,52 @@ fn two_disks_marked_for_one_name_are_refused_before_the_host_is_asked() {
     assert!(ran.ssh.is_empty());
 }
 
+/// A volume at 100 GiB as AWS describes it, without the members `lacks`.
+fn described(lacks: &[&str]) -> serde_json::Value {
+    let mut volume = json!({
+        "VolumeId": VOLUME, "Size": 100, "Iops": 3000, "Throughput": 125, "State": "in-use",
+        "AvailabilityZone": ZONE, "Tags": [{"Key": "agentspace-letter", "Value": "D"}],
+        "Attachments": [{"InstanceId": INSTANCE, "State": "attached"}],
+    });
+    for member in lacks {
+        volume.as_object_mut().unwrap().remove(*member).unwrap();
+    }
+    json!({ "Volumes": [volume] })
+}
+
 #[test]
-fn a_disk_whose_speed_or_last_change_aws_did_not_give_is_not_changed() {
-    let volume = |member: &str| {
-        let mut volume = json!({
-            "VolumeId": VOLUME, "Size": 100, "Iops": 3000, "Throughput": 125, "State": "available",
-            "AvailabilityZone": ZONE, "Tags": [{"Key": "agentspace-letter", "Value": "D"}],
-        });
-        volume.as_object_mut().unwrap().remove(member);
-        json!({ "Volumes": [volume] })
-    };
-    for (member, modifications, path) in [
-        ("Iops", None, "describe-volumes: no Volumes[0].Iops"),
+fn a_disk_whose_speed_aws_did_not_give_is_left_or_raised_as_any_other() {
+    for lacks in [&["Iops"][..], &["Throughput"], &["Iops", "Throughput"]] {
+        for (gib, changes) in [(100, vec![]), (200, vec![modify_call(200)])] {
+            let w = World::new(LINUX_ARM64, vec![there(LINUX_ARM64, "D", 100)]);
+            *w.ec2.answer.borrow_mut() = Some(described(lacks));
+            let ran = w.run(asked("D", gib), &[]);
+            assert_eq!(ran.result, Ok(()), "{lacks:?} {gib}");
+            assert_eq!(ran.changes(), changes, "{lacks:?}");
+            assert_eq!(ran.ssh, w.whole("D", gib.into()));
+        }
+    }
+}
+
+#[test]
+fn a_disk_whose_last_change_aws_did_not_give_is_not_changed() {
+    for (modifications, path) in [
+        (json!({}), "VolumesModifications"),
         (
-            "Throughput",
-            None,
-            "describe-volumes: no Volumes[0].Throughput",
-        ),
-        (
-            "none",
-            Some(json!({})),
-            "describe-volumes-modifications: no VolumesModifications",
-        ),
-        (
-            "none",
-            Some(json!({"VolumesModifications": [{"TargetSize": 200}]})),
-            "describe-volumes-modifications: no VolumesModifications[0].ModificationState",
+            json!({"VolumesModifications": [{"TargetSize": 200}]}),
+            "VolumesModifications[0].ModificationState",
         ),
     ] {
         let w = World::new(LINUX_ARM64, vec![vol(VOLUME, "D", 100)]);
-        *w.ec2.answer.borrow_mut() = Some(volume(member));
-        if let Some(answer) = modifications {
-            let answer = (CHANGES.to_string(), Ok(answer));
-            w.ec2.answers.borrow_mut().push(answer);
-        }
-        let ran = w.run(asked("D", 200, None, None), &[]);
+        *w.ec2.answer.borrow_mut() = Some(described(&[]));
+        let answer = (CHANGES.to_string(), Ok(modifications));
+        w.ec2.answers.borrow_mut().push(answer);
+        let ran = w.run(asked("D", 200), &[]);
         assert_eq!(
             ran.refusal().0,
-            format!("agentspace: Unexpected answer from ec2 {path}.")
+            format!(
+                "agentspace: Unexpected answer from ec2 describe-volumes-modifications: no {path}."
+            )
         );
         assert_eq!(ran.changes(), [""; 0]);
     }

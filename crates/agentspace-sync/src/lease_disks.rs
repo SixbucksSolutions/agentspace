@@ -10,7 +10,7 @@
 //! - **A disk that cannot be made ready changes nothing it already is**: its lease waits, and no volume,
 //!   attachment or file system is undone. The next run goes on from there.
 //! - **Nothing here removes, detaches, shrinks or slows a disk**, whoever stops asking for it (D217 K4).
-//! - **Leases that ask for one name share the disk, at the largest of each figure they ask**, in one change,
+//! - **Leases that ask for one name share the disk, at the largest GiB any of them asks**, in one change,
 //!   since AWS takes four in 24 hours.
 
 use std::collections::HashSet;
@@ -20,7 +20,7 @@ use agentspace_ca::CaEnv;
 use agentspace_driver_ec2::DiskLease;
 use agentspace_hosts::{DiskFault, DiskWhy, HostKey};
 use agentspace_operator_api::{Aws, CallerFailure, Context, Failure, HostPlatform, Remote, Say};
-use agentspace_values::disk_speed;
+use agentspace_values::check_disk_gib;
 
 use crate::Seams;
 use crate::disks::{Asked, Disk, DiskCause, HostDisks, Instance};
@@ -88,24 +88,6 @@ pub(crate) struct Progress {
     faults: Vec<DiskFault>,
     /// Whether a lease that had to be refused could not be.
     not_refused: bool,
-}
-
-/// A disk's figures as one lease asks for them, its defaults filled in.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-struct Figures {
-    gib: i32,
-    iops: i32,
-    mbps: i32,
-}
-
-impl Figures {
-    fn most(self, other: Figures) -> Figures {
-        Figures {
-            gib: self.gib.max(other.gib),
-            iops: self.iops.max(other.iops),
-            mbps: self.mbps.max(other.mbps),
-        }
-    }
 }
 
 impl Progress {
@@ -238,9 +220,9 @@ impl Progress {
     /// Makes the disk `name` as the leases of `granted` that ask for it and are not `gone` need it, and says of
     /// each, by its place there, whether it is ready for it.
     ///
-    /// The largest of each figure is asked for in one change. **When AWS will not make that change now, a
-    /// lease that asks for less is tried once with its own figures**, so that one the disk serves already is
-    /// not kept waiting by another's raise. Any other failure is every lease's.
+    /// The largest GiB is asked for in one change. **When AWS will not make that change now, a lease that
+    /// asks for fewer is tried once with its own**, so that one the disk serves already is not kept waiting
+    /// by another's raise. Any other failure is every lease's.
     fn make_one(
         &mut self,
         disks: &HostDisks<'_>,
@@ -258,15 +240,8 @@ impl Progress {
             .filter(|(at, _)| !gone[*at])
             .filter_map(|(at, l)| Some((at, l.disks.iter().find(|d| d.name == name)?)))
         {
-            match disk_speed(&disks.key.platform, disk.gib, disk.iops, disk.mbps) {
-                Ok(speed) => asks.push((
-                    lease,
-                    Figures {
-                        gib: disk.gib,
-                        iops: speed.iops,
-                        mbps: speed.mbps,
-                    },
-                )),
+            match check_disk_gib(&disks.key.platform, disk.gib) {
+                Ok(()) => asks.push((lease, disk.gib)),
                 // The lease CLI checked it, so only a record changed by hand is here.
                 Err(limit) => {
                     (told.note)("begun", name, None);
@@ -276,19 +251,19 @@ impl Progress {
                 }
             }
         }
-        let Some(most) = asks.iter().map(|(_, f)| *f).reduce(Figures::most) else {
+        let Some(most) = asks.iter().map(|(_, gib)| *gib).max() else {
             return ended;
         };
         let mut tries = vec![(most, self.try_one(disks, instance, told, name, most))];
         let shared = tries[0].1;
-        for (lease, figures) in asks {
+        for (lease, gib) in asks {
             let refused = matches!(shared, Err(DiskWhy::Changing | DiskWhy::NoMoreChanges));
-            let tried = tries.iter().find(|(of, _)| *of == figures);
+            let tried = tries.iter().find(|(of, _)| *of == gib);
             let end = match tried {
                 Some((_, end)) => *end,
                 None if refused => {
-                    let end = self.try_one(disks, instance, told, name, figures);
-                    tries.push((figures, end));
+                    let end = self.try_one(disks, instance, told, name, gib);
+                    tries.push((gib, end));
                     end
                 }
                 None => shared,
@@ -305,16 +280,10 @@ impl Progress {
         instance: &mut Instance,
         told: &Told<'_>,
         name: &str,
-        Figures { gib, iops, mbps }: Figures,
+        gib: i32,
     ) -> Result<(), DiskWhy> {
         (told.note)("begun", name, None);
-        let asked = Asked {
-            name,
-            gib,
-            iops: Some(iops),
-            mbps: Some(mbps),
-        };
-        match disks.make_or_raise(instance, &asked) {
+        match disks.make_or_raise(instance, &Asked { name, gib }) {
             Ok(()) => {
                 (told.note)("done", name, None);
                 Ok(())

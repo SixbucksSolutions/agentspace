@@ -995,8 +995,6 @@ mod tests {
     const D: DiskAsked<'static> = DiskAsked {
         name: "D",
         gib: 128,
-        iops: None,
-        mbps: None,
     };
 
     fn named(name: &str) -> DiskAsked<'_> {

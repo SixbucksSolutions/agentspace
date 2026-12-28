@@ -8,7 +8,8 @@ exit code, and gives the `--help` text at every level word for word. The JSON sc
 [`schemas/`](../schemas) are part of this contract, except those under `schemas/v0/`,
 `schemas/v1/` and `schemas/v2/`, which are contract v0's, v1's and v2's ([Schemas](#schemas)).
 Where this page and a schema disagree, both are wrong and MUST be fixed together. What agentspace's
-v1.16 release changes within contract v3 is in
+v1.17 release changes within contract v3 is in
+[Changes in v1.17, within v3](#changes-in-v117-within-v3), what its v1.16 release changed in
 [Changes in v1.16, within v3](#changes-in-v116-within-v3), what its v1.15 release changed in
 [Changes in v1.15, within v3](#changes-in-v115-within-v3), what its v1.14 release changed in
 [Changes in v1.14, within v3](#changes-in-v114-within-v3), what its v1.13 release changed in
@@ -63,6 +64,7 @@ of the change.
 
 ## Contents
 
+- [Changes in v1.17, within v3](#changes-in-v117-within-v3)
 - [Changes in v1.16, within v3](#changes-in-v116-within-v3)
 - [Changes in v1.15, within v3](#changes-in-v115-within-v3)
 - [Changes in v1.14, within v3](#changes-in-v114-within-v3)
@@ -100,6 +102,23 @@ of the change.
 - [Versioning](#versioning)
 - [Hardening carried in](#hardening-carried-in)
 - [Open questions](#open-questions)
+
+## Changes in v1.17, within v3
+
+**agentspace's v1.17 release (#0620) has a disk asked for by its size alone** (E1.17-T01-S02, #0625; D230 X2 to X4, X10;
+D234 P3). The contract's version stays v3, and its schemas keep their `$id`s. **A caller that gives `iops=` or `mbps=`
+after a disk's GiB is broken by this, and MUST leave them out** (D230 X10): the command fails with `invalid_value` for
+`disk`, and no lease is made. **A command line that gives neither prints what v1.16 printed, to the byte, but for the help
+of `create`.**
+
+| Change | Where | Could fail a v3 schema |
+|---|---|---|
+| `create --disk <name>:<GiB>` takes no speed: a part after the GiB whose key is `iops` or `mbps`, in any case and with any value, is refused, with a message of its own | [Disk](#disk), [Messages](#messages) | No schema, but **it breaks a caller that gave either** |
+| The two messages for a `--disk` outside its form name `<name>:<GiB>`, or `<letter>:<GiB>`, alone, and the four for a speed's ranges are gone | [Messages](#messages) | No: a message is text |
+| A disk of the `create` request document has `name` and `gib` alone, so `iops` and `mbps` are unknown members, `null` too | [`create`](#agentspace-lease-create), [Schemas](#schemas) | Yes: **a request v3 accepted is refused** |
+| A disk that is made has 3,000 IOPS and 125 MiB/s, and one that is there keeps the speed it has: a raise gives it more GiB alone (D230 X2, X4) | [Disk](#disk) | No: no document changes |
+| `disks[].iops` and `disks[].mbps` are in the lease document only for a lease made before v1.17 that was given them, and no program acts on them | [Fields](#fields) | No: the lease and list schemas keep both |
+| `create`'s help: the usage line that names `--disk`, and the `--disk` row | [`create`](#agentspace-lease-create) | No: help is text, not a document |
 
 ## Changes in v1.16, within v3
 
@@ -1325,8 +1344,8 @@ and `list` prints an array of them.** Its schema is
 | `disks` | Array of objects, 1 to 4 | Every lease created with `--disk`, in every state, from v1.16 | The [disks](#disk) asked for, in the order they were given (D217 K1). A lease that asked for none has no `disks` member. |
 | `disks[].name` | String | Inside each disk | The disk's name, in lowercase, or on a Windows platform its letter, `D` to `G`, in uppercase (D219 N1). |
 | `disks[].gib` | Integer, 32 to 512, or to 16384 on a Windows platform | Inside each disk | The disk's size asked for, in GiB. |
-| `disks[].iops` | Integer, 3000 to 80000 | Inside each disk that was given `iops=` | The IOPS asked for. |
-| `disks[].mbps` | Integer, 125 to 2000 | Inside each disk that was given `mbps=` | The bandwidth asked for, in MiB/s. |
+| `disks[].iops` | Integer, 3000 to 80000 | Inside a disk of a lease made before v1.17 that was given `iops=` | The IOPS asked for then. No program acts on it (D230 X3, X4). |
+| `disks[].mbps` | Integer, 125 to 2000 | Inside a disk of a lease made before v1.17 that was given `mbps=` | The MiB/s asked for then. No program acts on it (D230 X3, X4). |
 | `label` | String, [label](#label) | Every lease created with `--label`, in every state, from v1.15 | What the lease's host is for, normalized: a ticket as `#` and 4 to 6 digits, or a keyword as it was typed (D210 Y9). A lease created without one has no `label` member. |
 | `ttl_seconds` | Integer, 60 to 86400 | Always | The TTL of the current certificate, or of the one asked for if none was issued. |
 | `created_at` | String, [time](#times) | Always | When `create` recorded the lease: a whole second during the `create` command. |
@@ -1448,9 +1467,9 @@ larger. One that is `plan_too_large` has `--memory`'s alone, or none.
   too, one that is `plan_too_large` included.
 - **A lease that asked for none has no such member**, never one that is `null` or an empty list, so it prints as it did
   in v1.15. **A reader MUST read a missing `memory_gib` as no memory asked, and a missing `disks` as no disk asked.**
-- **`iops` and `mbps` are in a disk only when they were given**, and never `null`. A figure that was not given is not
-  filled in, though the disk has a default for it ([Disk](#disk)). A disk's members stand in the order `name`, `gib`,
-  `iops` and `mbps`.
+- **`iops` and `mbps` are in a disk only of a lease made before v1.17 that was given them**, and never `null`. Such a
+  lease keeps them in every state, as `create` printed them, and no program acts on them (D230 X3, X4). A disk's members
+  stand in the order `name`, `gib`, `iops` and `mbps`.
 - **They stand right after `size` and whichever of `sized_for`, `resident`, `gpu` and `class` the lease has, `memory_gib`
   first, and before `label`.** A reader MUST NOT depend on it.
 - **A lease with `memory_gib` has no `class`**, since the two are never given together (D217 M5), and the lease and list
@@ -2749,26 +2768,26 @@ vCPUs.
 
 ### Disk
 
-**From v1.16 (#0606), `--disk` asks for a disk beside the host's own, by a name, a size and, when they matter, a speed**
-(D217 K1, K2; D219 N1, N2): `<name>:<GiB>[,iops=<n>][,mbps=<n>]`. It MAY be given up to four times, once for each disk.
+**From v1.16 (#0606), `--disk` asks for a disk beside the host's own, by a name and a size** (D217 K1, K2; D219 N1, N2):
+`<name>:<GiB>`. It MAY be given up to four times, once for each disk. **From v1.17 a disk has a size alone, with no speed
+to ask for** (#0625; D230 X2, X3).
 - **The lease is `ready` only once each disk is on its host** (#0609; D217 K3), mounted at `/data/<name>`, or there as
   `<letter>:` on Windows, with at least the size asked. So a lease that asks for a disk is always `pending` first, on a
   host that other leases hold too, and a caller SHOULD give `--wait`. A lease that asks for none waits for no disk, but
   for one that is being made as it comes to a host that no lease holds.
-- **A disk that is there is used as it is, with what is on it.** One that is not is made, and one that is smaller or
-  slower than asked is raised. **None is ever shrunk, slowed or formatted anew.** A raise of the speed MAY take hours, and
-  the lease does not wait for it.
+- **A disk that is there is used as it is, with what is on it.** One that is not is made, at 3,000 IOPS and 125 MiB/s,
+  AWS's lowest for a `gp3` volume. One that is smaller than asked is raised, its GiB alone, and keeps the speed it has
+  (D230 X2). **None is ever shrunk, slowed or formatted anew.**
 - **A disk outlives the lease** (D217 K4). It stays with the project's host, and is paid for while the host is stopped,
   until a person has it removed (`agentspace-operator disk -Remove`), so a later lease that names it finds its files.
   A lease that leaves it out changes nothing of it, and it is on the host all the same.
-- **Two leases that name one disk share it**, at the larger of the figures they ask for.
+- **Two leases that name one disk share it**, at the larger GiB that they ask for.
 - **A host has at most four disks.** A lease that would add a fifth becomes `unsatisfiable`, with `unsupported_disk`
   ([Fields](#fields)), and nothing is made for it. A plan that no size holds is `plan_too_large` alone.
 - **AWS allows four changes of a disk in 24 hours, each once the one before is completed** (D217 K6). A lease that needs a
   change AWS will not make yet stays `pending`, and says so ([Why a lease stays pending](#why-a-lease-stays-pending)).
-- **Its form:** the name, one `:`, the GiB, and then at most one `iops=` and one `mbps=`, in either order, each after
-  one `,`. Surrounding whitespace is allowed around the whole value, and none inside it. The two keys are taken in any
-  case. Each figure is ASCII digits alone, leading zeros allowed: a sign, a point or a unit is refused.
+- **Its form:** the name, one `:` and the GiB, and nothing after it. Surrounding whitespace is allowed around the whole
+  value, and none inside it. The GiB is ASCII digits alone, leading zeros allowed: a sign, a point or a unit is refused.
 - **The platform decides what the name is** (D219 N1), the part of it before the `/`:
 
   | Platform | The name | GiB |
@@ -2781,15 +2800,16 @@ vCPUs.
   `drives`, `ebs`, `extra`, `mount`, `new`, `storage`, `vol`, `volume`, `volumes`, `ssd`, a word of digits alone and a
   single letter. So `data-disk`, `disk-2`, `9876-data` and `a-b` are refused, and `disk-images` and `9876-scratch` are
   taken. A letter is refused on a platform that takes names, and a name on one that takes letters.
-- **The speed:** `iops` is 3000 to 80000, and `mbps`, in MiB/s, is 125 to 2000. **A disk takes at most 500 IOPS for each
-  GiB, and at most a quarter of a MiB/s for each of its IOPS.** IOPS that are not given are 16000, and MiB/s that are not
-  given are 1000, or a quarter of the IOPS when that is less, so `iops=3000` alone is taken.
+- **The smallest disk is 32 GiB**, which is agentspace's own limit (D234 P6).
+- **There is no speed to give** (D230 X3; D234 P3). Of what comes after the first `:`, any part after the first, set off
+  by `,`, whose key is `iops` or `mbps` in any case, trimmed, asks for a speed, whatever its value: the key is the text
+  before the part's first `=`, or the whole part when it has none.
 - **Any value outside these is refused with `invalid_value` for `disk`, never `out_of_range`**, before anything is made.
-  The message is for the first fault in this order: the form, the name or the letter, the GiB, the IOPS, the IOPS against
-  the GiB, the MiB/s, and the MiB/s against the IOPS ([Messages](#messages)). A figure that is no whole number, an empty
-  one included, is refused where its range is checked.
-- **Normalized to:** whitespace trimmed, a name in lowercase, a letter in uppercase, and each figure with no leading
-  zeros. The lease carries it in `disks`, with `iops` and `mbps` only when they were given.
+  The message is for the first fault in this order: a speed, whatever else is wrong with the value, the form, the name or
+  the letter, and the GiB ([Messages](#messages)). A GiB that is no whole number, an empty one included, is refused where
+  its range is checked.
+- **Normalized to:** whitespace trimmed, a name in lowercase, a letter in uppercase, and the GiB with no leading zeros.
+  The lease carries it in `disks`, as `name` and `gib`.
 - **Each disk of a lease MUST have its own name**, compared once normalized: one given twice is refused with
   `invalid_value` for `disk`, once every disk has passed its own checks.
 - **Default:** none, and the lease then has no `disks`.
@@ -3131,7 +3151,7 @@ MUST be printed exactly as above**, and no other help changed for this story.
 agentspace lease create --project <name> [--platform <os/arch>] [--profile <name>]
                         [--size <size> | --plan <file> | --board <id> --epic <ticket>]
                         [--gpu <model> | --class <class>] [--turn <name>]
-                        [--memory <GiB>] [--disk <name>:<GiB>[,iops=<n>][,mbps=<n>]]...
+                        [--memory <GiB>] [--disk <name>:<GiB>]...
                         [--label <text>] [--ttl <duration>] [--resident] [--wait]
 ```
 
@@ -3172,7 +3192,7 @@ names or else the busiest, no size holds is never given the largest size a plan 
 | `--gpu <model>` | [GPU](#gpu) | None | `l4` or `l40s`, met on `windows/amd64` at `xl`, `2xl` and `4xl`. Not with `--plan`, `--board`, `--epic` or `--resident`. From v1.15 (#0544; D206 G1). |
 | `--class <class>` | [Class](#class) | None, met by the size's own minimum | `c`, `m` or `r`, met on `windows/amd64`, `c` at `2xl` and `4xl` and `m` and `r` at `xl`, `2xl` and `4xl`. Not with `--gpu`, `--plan`, `--board`, `--epic` or `--resident`. From v1.15 (#0574; D206 G4c), `r` from #0594 (D206 G4f). |
 | `--memory <GiB>` | [Memory](#memory) | None, met by the size's own memory, or with a plan what the plan asks | From 1 to 65536 GiB. Not with `--class`. From v1.16 (#0606, #0608; D217 M2, M5). At most 16 GiB at `xs` and `s`, then 32, 64, 128, 256 and 512, or a GPU's own; more is `unsatisfiable`. |
-| `--disk <name>:<GiB>[,iops=<n>][,mbps=<n>]` | [Disk](#disk) | None | A disk for the lease, by a name, or on Windows by a letter, as in `agentspace-git-repo:128` or `D:128`. MAY be given up to four times, once for each disk. With any other flag. From v1.16 (#0606, #0609; D217 K1, D219 N1). |
+| `--disk <name>:<GiB>` | [Disk](#disk) | None | A disk for the lease, by a name, or on Windows by a letter, as in `agentspace-git-repo:128` or `D:128`. MAY be given up to four times, once for each disk. With any other flag. From v1.16 (#0606, #0609; D217 K1, D219 N1); a size alone from v1.17 (#0625; D230 X3). |
 | `--label <text>` | [Label](#label) | None | What the lease's host is for: a ticket, as in `0553`, or a keyword, as in `security_test`. With any other flag. From v1.15 (#0586; D210 Y9). |
 | `--ttl <duration>` | [TTL](#ttl) | `8h`, or with a plan the TTL its turn gives, or `24h` with `--resident` ([TTL](#ttl)) | From 1 minute to 24 hours. |
 | `--resident` | A switch; takes no value | Not resident | Makes a resident lease: `"resident": true`, size `xs` or `m`, `xs` by default, or from v1.15 `xl` on `windows/amd64`, where no `--size` is to be given (D206 G4b), and a TTL of 24 hours by default. Not with `--plan`, `--board`, `--epic` or, from v1.15, `--gpu` or `--class`, nor with a `--size` other than `xs` or `m`. From v1.2 (#0331; D138 R1 to R3, D139 E2; architect, 2026-12-05, for v1.2-T04, pins P1 to P5). |
@@ -3400,11 +3420,10 @@ v1.2, `resident`, from v1.15, `gpu`, `class` and `label`, and, from v1.16, `memo
   allowed, or `null` or absent for none** (D206 G4c).
 - **`memory_gib`, from v1.16, is a whole number from 1 to 65536, a JSON number, or `null` or absent for none** (D217 M2).
 - **`disks`, from v1.16, is a list of 1 to 4 disks, or `null` or absent for none** (D217 K1, D219 N1). An empty list is
-  refused. Each disk is an object with `name` and `gib`, and `iops` and `mbps`, each a JSON number, or `null` or absent
-  when it is not given. `name` is a name or a letter in [Disk](#disk)'s accepted forms, as the `platform` decides, with
-  surrounding whitespace allowed. The two limits that tie a disk's figures to each other, and a name given twice, are
-  checked once the request is read, not by the schema, which refuses only a Windows letter given
-  twice.
+  refused. Each disk is an object with `name` and `gib`, and no other member, so from v1.17 `iops` and `mbps` are refused,
+  `null` too (D230 X10). `name` is a name or a letter in [Disk](#disk)'s accepted forms, as the `platform` decides, with
+  surrounding whitespace allowed, and `gib` is a JSON number. A name given twice is checked once the request is read, not
+  by the schema, which refuses only a Windows letter given twice.
 - **`label`, from v1.15, is a string, a ticket or a keyword in [Label](#label)'s accepted forms, surrounding whitespace
   allowed, or `null` or absent for none** (D210 Y9). A JSON number is refused. It goes beside any other member.
 - **The schema refuses each of these, as the command line does**, where "without" and "beside"
@@ -3457,7 +3476,7 @@ A plan whose lease's turn no size holds is not an error: its lease is `unsatisfi
 Usage: agentspace lease create --project <name> [--platform <os/arch>] [--profile <name>]
                                [--size <size> | --plan <file> | --board <id> --epic <ticket>]
                                [--gpu <model> | --class <class>] [--turn <name>]
-                               [--memory <GiB>] [--disk <name>:<GiB>[,iops=<n>][,mbps=<n>]]...
+                               [--memory <GiB>] [--disk <name>:<GiB>]...
                                [--label <text>] [--ttl <duration>] [--resident] [--wait]
 
 Requests a lease for one agent of a project, and prints it as JSON.
@@ -3490,16 +3509,14 @@ Options:
                         16 GiB at xs and s, then 32, 64, 128, 256 and 512, or half of
                         it with an l4. A plan asks for its own, and the larger counts.
                         Not with --class.
-  --disk <name>:<GiB>[,iops=<n>][,mbps=<n>]
-                        A disk for the lease, as in agentspace-git-repo:128,iops=16000.
-                        Repeat it for up to 4 disks. The name is two words or more, with
+  --disk <name>:<GiB>   A disk for the lease, as in agentspace-git-repo:128. Repeat it
+                        for up to 4 disks. The name is two words or more, with
                         hyphens, that say what is on it or which ticket it is for. On
                         Windows it is a letter, D to G, as in D:128. From 32 to 512 GiB,
-                        or to 16384 on Windows. iops is 3000 to 80000, 16000 by default,
-                        and at most 500 for each GiB. mbps is 125 to 2000, 1000 by
-                        default, and at most a quarter of iops. The lease is ready only
-                        once each disk is on its host, at /data/<name> on Linux. A disk
-                        stays when the lease ends, for the next one that names it.
+                        or to 16384 on Windows. A disk has a size alone. The lease is
+                        ready only once each disk is on its host, at /data/<name> on
+                        Linux. A disk stays when the lease ends, for the next one that
+                        names it.
   --plan <file>         Size the lease for a plan: a JSON file of turns, stories and
                         subagents. Picks the smallest size that holds its busiest turn,
                         and at least m from 3 agents, or xl on windows/amd64. Not with
@@ -3626,6 +3643,12 @@ in v1.13.
 - The `--disk` row, of ten lines, which is new and stands after the `--memory` row.
 
 Every other byte of this help is as in v1.15.
+
+**Two parts of this help changed in v1.17** (#0625; D230 X3), within contract v3:
+- The usage line that begins `[--memory <GiB>]`, whose `--disk` takes a name and a size alone.
+- The `--disk` row, of eight lines, which no longer names a speed.
+
+Every other byte of this help is as in v1.16.
 
 ### agentspace lease get
 
@@ -4617,16 +4640,13 @@ them differently where this page does not say MUST.
 | `invalid_value` | `gpu` | `GPU '<value>' is not a GPU that agentspace offers. Use l4 or l40s.` |
 | `invalid_value` | `class` | `Class '<value>' is not a class that agentspace offers. Use c, m or r.` |
 | `invalid_value` | `memory` | `Memory '<value>' is not a whole number of GiB that agentspace takes. Give 1 to 65536, as in '64'.` |
-| `invalid_value` | `disk`, outside its form, on a platform that takes names | `Disk '<value>' is not a disk. Give <name>:<GiB>, and after it ',iops=<n>' or ',mbps=<n>' or both, as in 'agentspace-git-repo:128,iops=16000,mbps=1000'.`, where `<name>`, `<GiB>` and `<n>` are written so |
-| `invalid_value` | `disk`, outside its form, on a Windows platform | `Disk '<value>' is not a disk. Give <letter>:<GiB>, and after it ',iops=<n>' or ',mbps=<n>' or both, as in 'D:128,iops=16000,mbps=1000'.`, where `<letter>`, `<GiB>` and `<n>` are written so |
+| `invalid_value` | `disk`, a speed after the GiB | `Disk '<value>' asks for a speed, and a disk has a size alone. Leave out what comes after the GiB, as in 'agentspace-git-repo:128'.`, or on a Windows platform the same with `as in 'D:128'.` |
+| `invalid_value` | `disk`, outside its form, on a platform that takes names | `Disk '<value>' is not a disk. Give <name>:<GiB>, as in 'agentspace-git-repo:128'.`, where `<name>` and `<GiB>` are written so |
+| `invalid_value` | `disk`, outside its form, on a Windows platform | `Disk '<value>' is not a disk. Give <letter>:<GiB>, as in 'D:128'.`, where `<letter>` and `<GiB>` are written so |
 | `invalid_value` | `disk`, one letter as its name, on a platform that takes names | `Disk '<value>' is named by a letter, which is for Windows alone. Name it for what is on it or for its ticket, as in 'agentspace-git-repo' or '9876-scratch-storage'.` |
 | `invalid_value` | `disk`, any other name that is not one | `Disk '<value>' has no useful name. Use at least two words of lowercase letters and digits with single hyphens between them, 3 to 40 characters in all, that say what is on it or which ticket it is for, as in 'agentspace-git-repo' or '9876-scratch-storage'.` |
 | `invalid_value` | `disk`, not `D` to `G`, on a Windows platform | `Disk '<value>' is not named by a letter from D to G, which every disk on Windows is, as in 'D:128'.` |
 | `invalid_value` | `disk`, its GiB | `Disk '<value>' has no size that agentspace takes. Give a whole number of GiB from 32 to <most>.`, where `<most>` is `512`, or `16384` on a Windows platform |
-| `invalid_value` | `disk`, its IOPS | `Disk '<value>' has no iops that agentspace takes. Give a whole number from 3000 to 80000.` |
-| `invalid_value` | `disk`, its IOPS against its GiB | `Disk '<value>' asks for too many IOPS for its size: <GiB> GiB takes at most <most>. Give fewer, or a larger disk.`, where `<most>` is 500 for each GiB |
-| `invalid_value` | `disk`, its MiB/s | `Disk '<value>' has no mbps that agentspace takes. Give a whole number from 125 to 2000.` |
-| `invalid_value` | `disk`, its MiB/s against its IOPS | `Disk '<value>' asks for too many MiB/s for its IOPS: <iops> IOPS takes at most <most>. Give mbps=<most> or less, or more iops.`, where `<iops>` is `16000` when none was given and `<most>` is a quarter of it, rounded down |
 | `invalid_value` | `disk`, given twice | `Disk '<name>' is given twice. Give each disk once.`, where `<name>` is the disk's normalized name |
 | `invalid_value` | `label` | `Label '<value>' is not a label. Give a ticket, 1 to 6 digits with or without '#', or a keyword of 1 to 40 letters, digits, '.', '_' and '-' that starts with a letter.` |
 | `invalid_value` | `ttl`, all digits once trimmed | `TTL '<value>' has no unit. Give one, as in '8h'.` |
@@ -4797,13 +4817,14 @@ draft 2020-12, one file per document (D20).** The names follow `<document>.<dire
     when there are 5 or 6, or a keyword. They refuse it beside no other member.
   - **From v1.16 they allow `memory_gib` as a whole number from 1 to 65536**, and refuse it beside a `class` (D217 M5),
     **and `disks` as 1 to 4 disks**, each with a letter where the lease's platform is a `windows/...` one and a name on
-    every other, each within its GiB, IOPS and MiB/s (D217 K2, D219 N1). Neither member is ever `null`, nor is `iops` or
-    `mbps`. They tie neither to a size, since an `unsatisfiable` lease keeps what it asked for.
+    every other, each within its GiB (D217 K2, D219 N1). Neither member is ever `null`. They tie neither to a size, since
+    an `unsatisfiable` lease keeps what it asked for. **From v1.17 a disk there MAY still have `iops` and `mbps`, with
+    their ranges, neither ever `null`, since a lease made before v1.17 holds them** (D230 X3).
     - **They check a name's form alone, never what its words say.** `data-disk` validates, though `create` refuses it: a
       word that is taken to say nothing MAY be added later ([Disk](#disk)), and that MUST NOT make a lease document, or a
       lease state file that a build has already written, not valid. The state file's schema does the same.
-    - **They do not check the two limits that tie a disk's figures to each other**, nor a name given twice, but for a
-      letter. A lease state file that names one disk of a lease twice is not valid all the same
+    - **They do not check a name given twice**, but for a letter. A lease state file that names one disk of a lease twice
+      is not valid all the same
       ([docs/state.md](state.md#what-a-leases-memory-and-disks-add)).
   - **The error schema does not check which `usage` errors carry `field`.** It allows `field` on
     any `usage` error and requires it on none, because the twenty-six cases that MUST carry it
@@ -4844,7 +4865,8 @@ draft 2020-12, one file per document (D20).** The names follow `<document>.<dire
   beside a `plan`, `board` or `epic`, or beside a `size` other than `xs` or `m`** (architect, 2026-12-05, for v1.2-T04).
   **From v1.15 it refuses a `gpu` beside a `plan`, `board` or `epic`, or a `resident` of `true`** (D206 G1),
   and a `class` beside any of those or a `gpu` (D206 G4c). **It refuses a `label` beside nothing** (D210 Y9).
-  **From v1.16 it refuses a `memory_gib` beside a `class`** (D217 M5), and `disks` beside nothing.
+  **From v1.16 it refuses a `memory_gib` beside a `class`** (D217 M5), and `disks` beside nothing. **From v1.17 it
+  refuses an `iops` or a `mbps` in a disk** (D230 X10).
 - **Input patterns accept whitespace as one character class that lists the `White_Space`
   characters of [Input tolerance](#input-tolerance) and no others**, written out as
   `[\t-\r \u0085\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]`, never as `\s`. `\s`
@@ -5086,6 +5108,10 @@ and takes `xl` by default, where v2 took `m` (D206 G4b); its document has the sa
   `--disk` or a plan, or reads a lease made with one of them, can receive one. **The promise above holds from v1.16 for a
   command line that gives none of the three besides.** A Linux size's smaller memory (D217 M1; #0608) stays within v3 by the
   same ruling, as `windows/amd64`'s did in v1.15.
+- **v1.17's change to a disk stays within v3 by ruling too** (D230 X10; [Changes in v1.17, within
+  v3](#changes-in-v117-within-v3)): `iops` and `mbps` leave the command line and the request, which breaks a caller that
+  gave either. Every caller is a project of Terry's, and is told of it (D230 X7, D234 L7). The lease and list documents
+  keep both members.
 - **v1.08's changes stay within v3 as well, and need no ruling to**: no document, field, error or
   exit code changes, and the one new output is a warning line on stderr, which a success MAY already
   write ([Changes in v1.08, within v3](#changes-in-v108-within-v3)).

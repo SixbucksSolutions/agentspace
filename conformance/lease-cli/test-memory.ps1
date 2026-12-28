@@ -524,8 +524,9 @@ try {
     $pend = Invoke-MdLease -Arguments @('create', '--project', 'mdpend')
     Complete-ConformanceCheck -Name "$(Get-MdId) ($script:MdFields; $script:MdState): A pending lease with neither flag has today's members alone, in the document and the record $plain" -Problems (Get-MmPlainProblems -Run $pend -State pending)
 
-    # Until #0609 no create makes a ready lease that asks for a disk, so the two members are put into the record of a plain
-    # ready lease by hand, where the schema of the state file allows them, and each command MUST keep and print them.
+    # No create makes a ready lease that asks for a disk at once, and none writes iops or mbps, so the two members are put
+    # into the record of a plain ready lease by hand, as a record of before v1.17 may hold them, where the schema of the
+    # state file allows them, and each command MUST keep and print them.
     $seedDisks = ConvertTo-MdDisksJson -Disk @('agentspace-git-repo|64|3000|125', '9876-scratch|32')
     function New-MmSeeded {
       $r = Invoke-MdLease -Arguments @('create', '--project', 'mdheld')
@@ -542,7 +543,7 @@ try {
     }
     function Test-MmKept {
       param([Parameter(Mandatory)][string]$Say, [Parameter(Mandatory)][AllowEmptyString()][string]$Id, [Parameter(Mandatory)][string]$Verb, [string]$State = 'ready', [string[]]$Extra = @(), [string]$Spec)
-      $name = "$(Get-MdId) ($Spec): $Say (plants md12-doc-no-memory, md13-doc-no-disks)"
+      $name = "$(Get-MdId) ($Spec): $Say (plants md12-doc-no-memory, md13-doc-no-disks, md27-old-record-loses-figures)"
       $p = [System.Collections.Generic.List[string]]::new()
       if (-not $Id) { $p.Add('There was no ready lease to add the members to') }
       else {

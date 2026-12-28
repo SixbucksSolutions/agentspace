@@ -25,7 +25,7 @@ const PLATFORM: &str = "windows/amd64";
 const HOST: &str = "demo.windows-amd64";
 
 const READ: &str = "ec2 describe-volumes --filters Name=tag:agentspace-project,Values=demo Name=tag:agentspace-platform,Values=windows/amd64";
-const CREATE: &str = "ec2 create-volume --availability-zone eu-west-3b --volume-type gp3 --size 200 --iops 16000 --throughput 1000 --encrypted --tag-specifications ResourceType=volume,Tags=[{Key=Name,Value=demo.windows-amd64-D},{Key=agentspace-project,Value=demo},{Key=agentspace-platform,Value=windows/amd64},{Key=agentspace-letter,Value=D}]";
+const CREATE: &str = "ec2 create-volume --availability-zone eu-west-3b --volume-type gp3 --size 200 --iops 3000 --throughput 125 --encrypted --tag-specifications ResourceType=volume,Tags=[{Key=Name,Value=demo.windows-amd64-D},{Key=agentspace-project,Value=demo},{Key=agentspace-platform,Value=windows/amd64},{Key=agentspace-letter,Value=D}]";
 const ATTACH: &str = "ec2 attach-volume --volume-id vol-0a40b1c2d3e4f5a60 --instance-id i-0123456789abcdef0 --device xvdf";
 const DETACH: &str = "ec2 detach-volume --volume-id vol-0a40b1c2d3e4f5a60";
 const DELETE: &str = "ec2 delete-volume --volume-id vol-0a40b1c2d3e4f5a60";
@@ -302,21 +302,17 @@ fn an_add_makes_attaches_and_sets_a_disk_up_in_that_order() {
     assert_eq!(ran.ssh, [SET_UP]);
 }
 
-/// `-Iops` and `-Mbps` reach the change, beside the larger of what is there and what is asked.
 #[test]
-fn an_add_raises_the_disk_that_is_there_to_the_size_and_speed_asked() {
+fn an_add_raises_the_disk_that_is_there_to_the_size_asked_and_changes_nothing_else() {
     let w = World::windows(
         "disk-add-raise",
         vec![vol(VOLUME, "D", 100).on(INSTANCE, "attached")],
     );
-    let ran = w.disk(
-        &["-Add", "d", "-GiB", "200", "-Iops", "8000", "-Mbps", "2000"],
-        0,
-    );
+    let ran = w.disk(&["-Add", "d", "-GiB", "200"], 0);
     ran.result.unwrap();
     assert_eq!(
         w.ec2.calls().last().unwrap(),
-        "ec2 modify-volume --volume-id vol-0a40b1c2d3e4f5a60 --size 200 --iops 16000 --throughput 2000"
+        "ec2 modify-volume --volume-id vol-0a40b1c2d3e4f5a60 --size 200"
     );
     assert_eq!(ran.ssh, [SET_UP]);
 }
@@ -403,22 +399,13 @@ fn a_grow_whose_host_step_failed_is_finished_by_an_add_of_the_new_size() {
     assert_eq!(ran.refusal(), not_grown);
 }
 
-/// The line that finishes a disk slower than `-Add` makes one says its speed, so that it changes none.
+/// The line gives the size the disk has and nothing after it, and the disk keeps the speed it has.
 #[test]
 fn a_line_that_adds_a_disk_again_never_raises_it() {
-    for ((iops, mbps), speed) in [
-        ((16_000, 1_000), ""),
-        ((32_000, 2_000), ""),
-        ((3_000, 125), " -Iops 3000 -Mbps 125"),
-        ((3_000, 750), " -Iops 3000"),
-        ((16_000, 500), " -Mbps 500"),
-        ((20_000, 999), " -Mbps 999"),
-    ] {
+    for (iops, mbps) in [(16_000, 1_000), (3_000, 125), (100, 10)] {
         let volume = || vol(VOLUME, "D", 200).speed(iops, mbps);
         let line = |platform, gib| {
-            format!(
-                "agentspace-operator disk -Host demo -Platform {platform} -Add D -GiB {gib}{speed}"
-            )
+            format!("agentspace-operator disk -Host demo -Platform {platform} -Add D -GiB {gib}")
         };
         let again = |w: &World, text: &str| {
             let (_, line) = text.split_once("agentspace-operator ").unwrap();
@@ -1747,7 +1734,7 @@ fn an_add_of_the_new_name_after_a_refused_rename_changes_nothing_in_aws() {
             assert_eq!(
                 ran.refusal(),
                 format!(
-                    "agentspace: The host did not take disk {label} of '{host}' as {REPO}, so its rename is not finished and its size and speed were not changed. The line above says why. Run 'agentspace-operator disk -Host demo -Platform {platform} -Rename {old} -Name {REPO}' first."
+                    "agentspace: The host did not take disk {label} of '{host}' as {REPO}, so its rename is not finished and its size was not changed. The line above says why. Run 'agentspace-operator disk -Host demo -Platform {platform} -Rename {old} -Name {REPO}' first."
                 )
             );
             assert!(!w.ec2.calls().iter().any(|c| is_change(c)));

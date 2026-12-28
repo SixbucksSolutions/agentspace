@@ -1803,11 +1803,7 @@ mod tests {
             (&["--MEMORY= 64 "][..], "memory", " 64 "),
             (&["--memory", "-1"][..], "memory", "-1"),
             (&["--disk", "git-repo:64"][..], "disk", "git-repo:64"),
-            (
-                &["--Disk=D:64,iops=3000,mbps=125"][..],
-                "disk",
-                "D:64,iops=3000,mbps=125",
-            ),
+            (&["--Disk=D:64,iops=3000"][..], "disk", "D:64,iops=3000"),
             (&["--disk=--label"][..], "disk", "--label"),
         ] {
             let c = command_of_line(&create(rest));

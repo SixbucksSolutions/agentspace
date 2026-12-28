@@ -12,8 +12,8 @@ mod disks;
 mod ttl;
 
 pub use disks::{
-    DISK_IOPS, DISK_MBPS, DISK_MIN_GIB, DISK_NAME_ADVICE, DiskLimit, DiskNameError, DiskSpeed,
-    disk_letter, disk_max_gib, disk_name, disk_speed, is_disk_name_form,
+    DISK_MIN_GIB, DISK_NAME_ADVICE, DiskNameError, DiskSizeError, check_disk_gib, disk_letter,
+    disk_max_gib, disk_name, is_disk_name_form,
 };
 pub use ttl::ttl;
 
@@ -301,35 +301,37 @@ fn whole(v: &str) -> Option<u32> {
     (!v.is_empty() && v.bytes().all(|b| b.is_ascii_digit())).then(|| v.parse().unwrap_or(u32::MAX))
 }
 
-/// A disk a lease asks for, normalized (lease-api.md, Disk; D217 K1, D219 N1). A figure that was not given
-/// is `None`, and is never filled in here.
+/// A disk a lease asks for, normalized (lease-api.md, Disk; D219 N1, D230 X2).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Disk {
     /// The disk's name, in lower case, or on Windows its letter, in upper case.
     pub name: String,
     pub gib: i32,
-    pub iops: Option<i32>,
-    /// MiB/s.
-    pub mbps: Option<i32>,
 }
 
-/// A disk, from v1.16: `<name>:<GiB>[,iops=<n>][,mbps=<n>]` (lease-api.md, Disk; D217 K1 and K2, D219 N1
-/// and N2). `platform` is normalized, and its OS part decides: `windows` takes a letter for the name, and
-/// every other a name of two words or more. The rules of a name, a letter, a size and a speed are
-/// `disks.rs`'s, and a figure that is no whole number is refused where its range is checked. The field is
-/// `disk`, and the code is always `invalid_value`.
+/// A disk, from v1.16: `<name>:<GiB>` (lease-api.md, Disk; D219 N1 and N2, D230 X3, D234 P3). `platform` is
+/// normalized, and its OS part decides: `windows` takes a letter for the name, and every other a name of two
+/// words or more. The rules of a name, a letter and a size are `disks.rs`'s, and a size that is no whole
+/// number is refused where its range is checked. A text that asks for a speed is refused as that, whatever
+/// else is wrong with it. The field is `disk`, and the code is always `invalid_value`.
 pub fn disk(platform: &str, v: &str) -> Result<Disk, ValueError> {
     let on_windows = platform.split('/').next() == Some("windows");
     let refused = |why: String| invalid("disk", format!("Disk {} {why}", quote(v)));
-    let Some((name, gib, iops, mbps)) = disk_parts(trim(v)) else {
-        let (form, example) = if on_windows {
-            ("<letter>", "D")
-        } else {
-            ("<name>", "agentspace-git-repo")
-        };
+    let (form, example) = if on_windows {
+        ("<letter>", "D")
+    } else {
+        ("<name>", "agentspace-git-repo")
+    };
+    let t = trim(v);
+    if asks_for_a_speed(t) {
         return Err(refused(format!(
-            "is not a disk. Give {form}:<GiB>, and after it ',iops=<n>' or ',mbps=<n>' or both, as in \
-             '{example}:128,iops=16000,mbps=1000'."
+            "asks for a speed, and a disk has a size alone. Leave out what comes after the GiB, as in \
+             '{example}:128'."
+        )));
+    }
+    let Some((name, gib)) = disk_parts(t) else {
+        return Err(refused(format!(
+            "is not a disk. Give {form}:<GiB>, as in '{example}:128'."
         )));
     };
     let name = if on_windows {
@@ -356,35 +358,13 @@ pub fn disk(platform: &str, v: &str) -> Result<Disk, ValueError> {
     // One Windows platform's limits are every Windows platform's here, since a lease on one that is not
     // supported is still recorded with its letters.
     let limits_of = if on_windows { WINDOWS } else { platform };
-    disk_speed(limits_of, gib, iops, mbps).map_err(|limit| {
-        refused(match limit {
-            DiskLimit::Gib { max, .. } => format!(
-                "has no size that agentspace takes. Give a whole number of GiB from {DISK_MIN_GIB} to \
-                 {max}."
-            ),
-            DiskLimit::Iops { .. } => {
-                "has no iops that agentspace takes. Give a whole number from 3000 to 80000."
-                    .to_owned()
-            }
-            DiskLimit::IopsForGib { gib, max, .. } => format!(
-                "asks for too many IOPS for its size: {gib} GiB takes at most {max}. Give fewer, or a \
-                 larger disk."
-            ),
-            DiskLimit::Mbps { .. } => {
-                "has no mbps that agentspace takes. Give a whole number from 125 to 2000.".to_owned()
-            }
-            DiskLimit::MbpsForIops { iops, max, .. } => format!(
-                "asks for too many MiB/s for its IOPS: {iops} IOPS takes at most {max}. Give \
-                 mbps={max} or less, or more iops."
-            ),
-        })
+    check_disk_gib(limits_of, gib).map_err(|limit| {
+        refused(format!(
+            "has no size that agentspace takes. Give a whole number of GiB from {DISK_MIN_GIB} to {}.",
+            limit.max
+        ))
     })?;
-    Ok(Disk {
-        name,
-        gib,
-        iops,
-        mbps,
-    })
+    Ok(Disk { name, gib })
 }
 
 /// The platform whose limits `disks.rs` gives a disk with a letter.
@@ -393,32 +373,27 @@ const WINDOWS: &str = "windows/amd64";
 /// A good name of each kind, for the end of a refused name's message.
 const GOOD_DISK_NAMES: &str = "as in 'agentspace-git-repo' or '9876-scratch-storage'";
 
-/// The name, the GiB, the IOPS and the MiB/s of a disk's text, as they stand in it, or `None` when it has
-/// not their form. A figure that is no whole number is 0, which is outside every range.
-fn disk_parts(t: &str) -> Option<(&str, i32, Option<i32>, Option<i32>)> {
+/// Whether a disk's text gives an `iops` or an `mbps` after its GiB, in any case and with any value or none.
+fn asks_for_a_speed(t: &str) -> bool {
+    let after = t.split_once(':').map_or("", |(_, after)| after);
+    after.split(',').skip(1).any(|part| {
+        let key = trim(part.split('=').next().unwrap_or_default());
+        key.eq_ignore_ascii_case("iops") || key.eq_ignore_ascii_case("mbps")
+    })
+}
+
+/// The name and the GiB of a disk's text, as they stand in it, or `None` when it has not their form. A size
+/// that is no whole number is 0, which is outside every range.
+fn disk_parts(t: &str) -> Option<(&str, i32)> {
     if t.contains(is_trim_space) {
         return None;
     }
-    let (name, figures) = t.split_once(':')?;
-    if name.is_empty() || figures.contains(':') {
+    let (name, gib) = t.split_once(':')?;
+    if name.is_empty() || gib.contains([':', ',']) {
         return None;
     }
-    let figure = |v: &str| whole(v).map_or(0, |n| i32::try_from(n).unwrap_or(i32::MAX));
-    let mut parts = figures.split(',');
-    let gib = figure(parts.next()?);
-    let (mut iops, mut mbps) = (None, None);
-    for part in parts {
-        let (key, value) = part.split_once('=')?;
-        let asked = match key.to_ascii_lowercase().as_str() {
-            "iops" => &mut iops,
-            "mbps" => &mut mbps,
-            _ => return None,
-        };
-        if asked.replace(figure(value)).is_some() {
-            return None;
-        }
-    }
-    Some((name, gib, iops, mbps))
+    let gib = whole(gib).map_or(0, |n| i32::try_from(n).unwrap_or(i32::MAX));
+    Some((name, gib))
 }
 
 /// Refuses disks of one lease that name one disk twice (lease-api.md, Disk). The field is `disk`.

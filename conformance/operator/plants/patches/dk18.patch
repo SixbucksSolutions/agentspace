@@ -1,0 +1,17 @@
+diff --git a/crates/agentspace-sync/src/disks.rs b/crates/agentspace-sync/src/disks.rs
+index eda0568..5140b63 100644
+--- a/crates/agentspace-sync/src/disks.rs
++++ b/crates/agentspace-sync/src/disks.rs
+@@ -973,7 +973,11 @@ impl HostDisks<'_> {
+             &format!("Raising disk {label} of '{host}' from {has} to {asked} GiB..."),
+             None,
+         );
+-        self.modify(disk, &["--size", &asked.to_string()], ONCE_FINISHED)?;
++        self.modify(
++            disk,
++            &["--size", &asked.to_string(), "--iops", NEW_IOPS, "--throughput", NEW_MBPS],
++            ONCE_FINISHED,
++        )?;
+         Ok(asked)
+     }
+ 

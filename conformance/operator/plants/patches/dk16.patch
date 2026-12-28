@@ -1,13 +1,13 @@
 diff --git a/crates/agentspace-sync/src/disks.rs b/crates/agentspace-sync/src/disks.rs
-index 3588638..0860ffb 100644
+index eda0568..0dcd46a 100644
 --- a/crates/agentspace-sync/src/disks.rs
 +++ b/crates/agentspace-sync/src/disks.rs
-@@ -805,7 +805,7 @@ impl HostDisks<'_> {
+@@ -806,7 +806,7 @@ impl HostDisks<'_> {
              new_name: None,
              ..disk.clone()
          };
 -        if self.set_up(&renamed, renamed.gib)? != 0 {
 +        if self.set_up(&renamed, renamed.gib)? == i32::MIN {
              return Err(not_reached(format!(
-                 "agentspace: The host did not take disk {label} of '{host}' as {to}, so its rename is not finished and its size and speed were not changed. The line above says why. Run '{}' first.",
+                 "agentspace: The host did not take disk {label} of '{host}' as {to}, so its rename is not finished and its size was not changed. The line above says why. Run '{}' first.",
                  self.rename_line(&disk.name, to)

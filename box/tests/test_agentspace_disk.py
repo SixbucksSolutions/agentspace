@@ -2800,7 +2800,7 @@ class NameRelease(NameCase):
                 result = r.release(letter=disk)
                 self.assertEqual((result.code, len(result.errs())), (1, 2), result.err[:600])
                 self.assertTrue(result.errs()[1].startswith(said + " is left read-only, "), result.err[:600])
-                self.assertIn("agentspace-operator disk -Add %s with the size and speed it has" % disk, result.errs()[1])
+                self.assertIn("agentspace-operator disk -Add %s with the size it has" % disk, result.errs()[1])
                 r.no_rules()
                 self.assert_done(r.set_up(letter=disk), disk.lower())
                 self.assertEqual(r.mounted(disk.lower()), (r.dev(), "rw"))
@@ -3029,7 +3029,7 @@ class NameBoot(NameCase):
         r.make_place(REPO)
         r.set_record(VOL_D, REPO)
         before = digest(dev)
-        self.assert_one_error(r.boot(), "agentspace-operator disk -Add %s with the size and speed it has" % REPO)
+        self.assert_one_error(r.boot(), "agentspace-operator disk -Add %s with the size it has" % REPO)
         self.assertEqual((digest(dev), r.mkfs_calls(), r.calls("mount")), (before, [], []))
         self.assert_place_shut(REPO)
 
@@ -3487,7 +3487,7 @@ class RenameRefused(RenameCase):
         r.make_place("d")
         r.set_record(VOL_D, "d")
         self.turned_down("Volume %s was not renamed: it has no file system yet, so no place of its own to move. "
-                         "agentspace-operator disk -Add with the size and speed it has sets it up first." % VOL_D)
+                         "agentspace-operator disk -Add with the size it has sets it up first." % VOL_D)
         self.assertEqual(r.mkfs_calls(), [])
         self.assertEqual(digest(dev), digest(r.dev()))
 

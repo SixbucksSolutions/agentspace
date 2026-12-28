@@ -1,4 +1,4 @@
-//! A host's extra disks (docs/operator.md, disk; D206 E2 to E5, D209 X7 to X12, D217 K2 and K3, D219):
+//! A host's extra disks (docs/operator.md, disk; D206 E2 to E5, D209 X7 to X12, D217 K3, D219, D230 X2):
 //! what makes one disk or raises it, for `disk -Add` and a lease's setup, and what `disk`'s other forms
 //! share with it.
 //!
@@ -7,21 +7,20 @@
 //! - **A volume's tags are the one record of it**: its project, its platform, and its name or letter.
 //!   No state file says what disks a host has, so every read is one `ec2 describe-volumes` over the
 //!   first two.
-//! - **A member an answer lacks, and a volume ID that is not `vol-<hex>`, fail the command before
-//!   either is used** in a call or in the script a host runs.
+//! - **A member an answer lacks, a disk's speed apart, and a volume ID that is not `vol-<hex>`, fail the
+//!   command before either is used** in a call or in the script a host runs.
 //! - **The caller MUST hold the host's `provision.lock`** from before the first read to the end of any
 //!   change, so that nothing here runs beside a provisioning run, a deploy, a retire or a `disk`.
 //! - **Every step finds its work done or does it**, so a call of [`HostDisks::make_or_raise`] that
 //!   stopped is finished by the same call.
-//! - **A disk MUST NOT be shrunk, slowed or formatted anew.** A change gives AWS the larger of what is
-//!   there and what is asked, for the size, the IOPS and the MiB/s alike, in one call, since AWS takes
-//!   four changes of a disk in 24 hours, each only once the one before is completed.
+//! - **A disk MUST NOT be shrunk, slowed or formatted anew.** It is asked for by its size alone: one is
+//!   made at AWS's lowest speed, and one that is there keeps the speed it has, so a change MUST name no
+//!   speed. AWS takes four changes of a disk in 24 hours, each only once the one before is completed.
 //! - **A rename marks the volume before the host does its part**, so that a rename that stopped is seen
 //!   by whoever asks for the new name, and is finished before the disk is raised.
 //! - **The host's own part is a [`HostPlatform`] row**, `disk_script`, sent over the host's own alias.
 //! - **Nothing here prints a failure**: each is returned, with the cause a lease has a line for.
 
-use std::fmt;
 use std::time::Duration;
 
 use agentspace_box::Clock;
@@ -29,7 +28,7 @@ use agentspace_hosts::HostKey;
 use agentspace_operator_api::{
     Aws, AwsError, Call, CallerFailure, DiskStep, Failure, HostPlatform, Output, Remote, Say,
 };
-use agentspace_values::{DISK_NAME_ADVICE, disk_name, disk_speed, is_disk_name_form};
+use agentspace_values::{DISK_NAME_ADVICE, check_disk_gib, disk_name, is_disk_name_form};
 use serde_json::Value;
 
 use crate::steps::CLEAR_FORWARDS;
@@ -43,6 +42,10 @@ pub const DEADLINE: Duration = Duration::from_secs(5 * 60);
 const WINDOWS_AMD64: &str = "windows/amd64";
 /// The most disks a Linux host can have (D219 N3). A Windows host has four letters.
 const MOST_DISKS: usize = 4;
+/// The IOPS and the MiB/s a disk is made with, AWS's lowest for gp3 (D230 X2). Both are in the call that
+/// makes it, so that a change of AWS's own defaults changes nothing here.
+const NEW_IOPS: &str = "3000";
+const NEW_MBPS: &str = "125";
 
 /// The tags that are a disk's record (D206 E3, D219 N1): a letter's tag, or a name's.
 const PROJECT_TAG: &str = "agentspace-project";
@@ -75,7 +78,7 @@ pub struct Disk {
     /// On Linux, the name that a rename was giving it when it stopped, whether or not the host did it.
     pub new_name: Option<String>,
     pub gib: i64,
-    /// Its speed, where AWS gave it. [`HostDisks::make_or_raise`] alone needs both.
+    /// Its speed, where AWS gave it, for a list alone: no change depends on it.
     pub iops: Option<i64>,
     pub mbps: Option<i64>,
     pub kind: String,
@@ -128,55 +131,12 @@ impl Disk {
     pub fn label(&self) -> String {
         label(&self.name)
     }
-
-    fn figures(&self) -> Result<Figures, Failure> {
-        let missing = |member| {
-            let path = format!("Volumes[{}].{member}", self.index);
-            unexpected(DESCRIBE_VOLUMES, &path)
-        };
-        Ok(Figures {
-            gib: self.gib,
-            iops: self.iops.ok_or_else(|| missing("Iops"))?,
-            mbps: self.mbps.ok_or_else(|| missing("Throughput"))?,
-        })
-    }
 }
 
 impl Attachment {
     /// `busy` is a detach that waits for the instance to let go.
     pub fn leaving(&self) -> bool {
         matches!(self.state.as_str(), "detaching" | "detached" | "busy")
-    }
-}
-
-/// A disk's size and speed.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-struct Figures {
-    gib: i64,
-    iops: i64,
-    mbps: i64,
-}
-
-impl Figures {
-    /// Whether each is at least `asked`'s.
-    fn hold(self, asked: Figures) -> bool {
-        self.gib >= asked.gib && self.iops >= asked.iops && self.mbps >= asked.mbps
-    }
-
-    /// The larger of each, so that nothing is ever lowered.
-    fn raised_to(self, asked: Figures) -> Figures {
-        Figures {
-            gib: self.gib.max(asked.gib),
-            iops: self.iops.max(asked.iops),
-            mbps: self.mbps.max(asked.mbps),
-        }
-    }
-}
-
-impl fmt::Display for Figures {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let Figures { gib, iops, mbps } = self;
-        write!(f, "{gib} GiB, {iops} IOPS and {mbps} MiB/s")
     }
 }
 
@@ -196,9 +156,6 @@ pub struct Asked<'a> {
     /// Its letter, `D` to `G`, or, on Linux, its name.
     pub name: &'a str,
     pub gib: i32,
-    /// Without them, `agentspace_values::disk_speed`'s own.
-    pub iops: Option<i32>,
-    pub mbps: Option<i32>,
 }
 
 /// Why a disk was not made or raised, or a change of one not made.
@@ -260,7 +217,7 @@ fn not_reached(message: String) -> Failure {
     }
 }
 
-pub(crate) fn unexpected(call: &str, path: &str) -> Failure {
+fn unexpected(call: &str, path: &str) -> Failure {
     not_reached(format!(
         "agentspace: Unexpected answer from {call}: no {path}."
     ))
@@ -271,22 +228,10 @@ fn is_letter(name: &str) -> bool {
     matches!(name, "D" | "E" | "F" | "G")
 }
 
-/// What the last change of a volume asked for: its state, and its targets. A target the answer lacks is 0,
-/// which holds nothing.
-pub(crate) struct LastChange {
-    pub(crate) state: String,
-    pub(crate) gib: i64,
-    pub(crate) iops: i64,
-    pub(crate) mbps: i64,
-}
-
-/// The last change of the volume `id`, by one `ec2 describe-volumes-modifications`, or `None` when it
-/// never had one.
-pub(crate) fn last_change_of(
-    aws: &dyn Aws,
-    region: &str,
-    id: &str,
-) -> Result<Option<LastChange>, Failure> {
+/// The state of the last change of the volume `id` and the GiB it gives, by one
+/// `ec2 describe-volumes-modifications`, or `None` when it never had one. GiB that the answer lacks are 0,
+/// which are enough for nothing.
+fn last_change_of(aws: &dyn Aws, region: &str, id: &str) -> Result<Option<(String, i64)>, Failure> {
     const LIST: &str = "VolumesModifications";
     let of_volume = format!("Name=volume-id,Values={id}");
     let answer = aws.call(&Call {
@@ -310,13 +255,8 @@ pub(crate) fn last_change_of(
             let path = format!("{LIST}[0].ModificationState");
             unexpected(DESCRIBE_MODIFICATIONS, &path)
         })?;
-    let target = |member: &str| last.get(member).and_then(Value::as_i64).unwrap_or(0);
-    Ok(Some(LastChange {
-        state: state.to_string(),
-        gib: target("TargetSize"),
-        iops: target("TargetIops"),
-        mbps: target("TargetThroughput"),
-    }))
+    let gib = last.get("TargetSize").and_then(Value::as_i64).unwrap_or(0);
+    Ok(Some((state.to_string(), gib)))
 }
 
 /// How a message shows a disk: `D:` for a letter, and a name as it is.
@@ -329,7 +269,7 @@ pub fn label(name: &str) -> String {
 }
 
 /// `vol-<hex>`, the one form of a volume ID that goes into a call or a script.
-pub(crate) fn is_volume_id(text: &str) -> bool {
+fn is_volume_id(text: &str) -> bool {
     text.strip_prefix("vol-").is_some_and(|hex| {
         !hex.is_empty()
             && hex
@@ -774,13 +714,9 @@ impl HostDisks<'_> {
         asked: &Asked<'_>,
     ) -> Result<(), DiskFailure> {
         let (host, name, label) = (self.host(), asked.name, label(asked.name));
-        let speed = disk_speed(&self.key.platform, asked.gib, asked.iops, asked.mbps)
+        check_disk_gib(&self.key.platform, asked.gib)
             .map_err(|limit| refused(format!("agentspace: {limit}.")))?;
-        let figures = Figures {
-            gib: asked.gib.into(),
-            iops: speed.iops.into(),
-            mbps: speed.mbps.into(),
-        };
+        let asked = i64::from(asked.gib);
         let zone = &instance.zone.clone().ok_or_else(|| {
             unexpected(
                 DESCRIBE_INSTANCES,
@@ -806,13 +742,13 @@ impl HostDisks<'_> {
         };
         let (disk, gib) = if let Some(disk) = found {
             let disk = self.settle(disk, zone, instance)?;
-            let gib = self.raise(&disk, figures)?;
+            let gib = self.raise(&disk, asked)?;
             (disk, gib)
         } else {
             self.may_be_made(name, count)?;
             device(self.key, name, instance)?;
-            self.create(name, zone, figures)?;
-            (self.wait_to_settle(name, &instance.id)?, figures.gib)
+            self.create(name, zone, asked)?;
+            (self.wait_to_settle(name, &instance.id)?, asked)
         };
         let disk = self.attach(disk, instance)?;
 
@@ -855,7 +791,7 @@ impl HostDisks<'_> {
         };
         if self.set_up(&renamed, renamed.gib)? != 0 {
             return Err(not_reached(format!(
-                "agentspace: The host did not take disk {label} of '{host}' as {to}, so its rename is not finished and its size and speed were not changed. The line above says why. Run '{}' first.",
+                "agentspace: The host did not take disk {label} of '{host}' as {to}, so its rename is not finished and its size was not changed. The line above says why. Run '{}' first.",
                 self.rename_line(&disk.name, to)
             ))
             .into());
@@ -964,9 +900,8 @@ impl HostDisks<'_> {
         Ok(())
     }
 
-    fn create(&self, name: &str, zone: &str, figures: Figures) -> Result<(), Failure> {
+    fn create(&self, name: &str, zone: &str, gib: i64) -> Result<(), Failure> {
         let host = self.host();
-        let Figures { gib, iops, mbps } = figures;
         self.say.progress(
             &format!("Making disk {} of {gib} GiB for '{host}'...", label(name)),
             None,
@@ -990,9 +925,9 @@ impl HostDisks<'_> {
                 "--size",
                 &gib.to_string(),
                 "--iops",
-                &iops.to_string(),
+                NEW_IOPS,
                 "--throughput",
-                &mbps.to_string(),
+                NEW_MBPS,
                 "--encrypted",
                 "--tag-specifications",
                 &tags,
@@ -1001,73 +936,42 @@ impl HostDisks<'_> {
         .map_err(Failure::from)
     }
 
-    /// Raises a disk that has less than `asked` in anything, by one change, and gives the size it has
-    /// then, in GiB. What its last change gave it counts as what it has, since AWS can show less.
-    fn raise(&self, disk: &Disk, asked: Figures) -> Result<i64, DiskFailure> {
-        let (host, label) = (self.host(), disk.label());
-        let has = disk.figures()?;
-        if has.hold(asked) {
+    /// Raises a disk that has fewer GiB than `asked`, by one change that names its size alone, and gives the
+    /// GiB it has then. What its last change gave it counts as what it has, since AWS can show less.
+    fn raise(&self, disk: &Disk, asked: i64) -> Result<i64, DiskFailure> {
+        let (host, label, has) = (self.host(), disk.label(), disk.gib);
+        if has >= asked {
             self.say.progress(
                 &format!(
-                    "Disk {label} of '{host}' already has {has}, at least what was asked, so it was left as it is."
+                    "Disk {label} of '{host}' already has {has} GiB, at least what was asked, so it was left as it is."
                 ),
                 None,
             );
-            return Ok(has.gib);
+            return Ok(has);
         }
-        let given = self.last_change(disk, asked)?;
-        if given.hold(asked) {
-            return Ok(given.gib);
+        if let Some(given) = self.last_change(disk, asked)? {
+            return Ok(given);
         }
-        let to = has.raised_to(asked).raised_to(given);
         self.say.progress(
-            &format!("Raising disk {label} of '{host}' from {has} to {to}..."),
+            &format!("Raising disk {label} of '{host}' from {has} to {asked} GiB..."),
             None,
         );
-        self.modify(
-            disk,
-            &[
-                "--size",
-                &to.gib.to_string(),
-                "--iops",
-                &to.iops.to_string(),
-                "--throughput",
-                &to.mbps.to_string(),
-            ],
-            ONCE_FINISHED,
-        )?;
-        if to.iops > has.iops || to.mbps > has.mbps {
-            self.say.progress(
-                &format!(
-                    "AWS can take hours to bring disk {label} to its new speed; it works meanwhile."
-                ),
-                None,
-            );
-        }
-        Ok(to.gib)
+        self.modify(disk, &["--size", &asked.to_string()], ONCE_FINISHED)?;
+        Ok(asked)
     }
 
-    /// What the volume's last change gives it, or zeros when there was none or it failed: AWS can show
-    /// the old figures for a while after it took one, and a second would be one of the four it allows. A
-    /// change that AWS has not finished, and that gives less than is asked, is refused.
-    fn last_change(&self, disk: &Disk, asked: Figures) -> Result<Figures, DiskFailure> {
-        const NOTHING: Figures = Figures {
-            gib: 0,
-            iops: 0,
-            mbps: 0,
+    /// The GiB that the volume's last change gives it, when they are at least `asked`: AWS can show the old
+    /// size for a while after it took a change, and a second would be one of the four it allows. `None`
+    /// when there was no change, when it failed, or when it is done and gave fewer. One that AWS has not
+    /// finished, and that gives fewer, is refused.
+    fn last_change(&self, disk: &Disk, asked: i64) -> Result<Option<i64>, DiskFailure> {
+        let Some((state, gib)) = last_change_of(self.aws, self.region, &disk.id)? else {
+            return Ok(None);
         };
-        let Some(last) = last_change_of(self.aws, self.region, &disk.id)? else {
-            return Ok(NOTHING);
-        };
-        let targets = Figures {
-            gib: last.gib,
-            iops: last.iops,
-            mbps: last.mbps,
-        };
-        match last.state.as_str() {
-            "failed" => Ok(NOTHING),
-            "completed" => Ok(targets),
-            _ if targets.hold(asked) => Ok(targets),
+        match state.as_str() {
+            "failed" => Ok(None),
+            _ if gib >= asked => Ok(Some(gib)),
+            "completed" => Ok(None),
             _ => Err(self.still_changing(disk, ONCE_FINISHED)),
         }
     }

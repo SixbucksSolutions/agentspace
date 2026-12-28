@@ -40,7 +40,7 @@ pub(crate) struct Vol {
     pub(crate) more_tags: Vec<(String, String)>,
 }
 
-/// A volume that is attached to nothing, at the speed a disk is made with.
+/// A volume that is attached to nothing, faster than a disk is made: what was made before v1.17 is.
 pub(crate) fn vol(id: &str, name: &str, gib: i64) -> Vol {
     Vol {
         id: id.to_string(),

@@ -1,0 +1,36 @@
+diff --git a/crates/agentspace-cli/src/help.rs b/crates/agentspace-cli/src/help.rs
+index 4a721e2..c0fc88c 100644
+--- a/crates/agentspace-cli/src/help.rs
++++ b/crates/agentspace-cli/src/help.rs
+@@ -52,7 +52,7 @@ Exit codes:
+ pub const CREATE: &str = r##"Usage: agentspace lease create --project <name> [--platform <os/arch>] [--profile <name>]
+                                [--size <size> | --plan <file> | --board <id> --epic <ticket>]
+                                [--gpu <model> | --class <class>] [--turn <name>]
+-                               [--memory <GiB>] [--disk <name>:<GiB>]...
++                               [--memory <GiB>] [--disk <name>:<GiB>[,iops=<n>][,mbps=<n>]]...
+                                [--label <text>] [--ttl <duration>] [--resident] [--wait]
+ 
+ Requests a lease for one agent of a project, and prints it as JSON.
+@@ -85,14 +85,16 @@ Options:
+                         16 GiB at xs and s, then 32, 64, 128, 256 and 512, or half of
+                         it with an l4. A plan asks for its own, and the larger counts.
+                         Not with --class.
+-  --disk <name>:<GiB>   A disk for the lease, as in agentspace-git-repo:128. Repeat it
+-                        for up to 4 disks. The name is two words or more, with
++  --disk <name>:<GiB>[,iops=<n>][,mbps=<n>]
++                        A disk for the lease, as in agentspace-git-repo:128,iops=16000.
++                        Repeat it for up to 4 disks. The name is two words or more, with
+                         hyphens, that say what is on it or which ticket it is for. On
+                         Windows it is a letter, D to G, as in D:128. From 32 to 512 GiB,
+-                        or to 16384 on Windows. A disk has a size alone. The lease is
+-                        ready only once each disk is on its host, at /data/<name> on
+-                        Linux. A disk stays when the lease ends, for the next one that
+-                        names it.
++                        or to 16384 on Windows. iops is 3000 to 80000, 16000 by default,
++                        and at most 500 for each GiB. mbps is 125 to 2000, 1000 by
++                        default, and at most a quarter of iops. The lease is ready only
++                        once each disk is on its host, at /data/<name> on Linux. A disk
++                        stays when the lease ends, for the next one that names it.
+   --plan <file>         Size the lease for a plan: a JSON file of turns, stories and
+                         subagents. Picks the smallest size that holds its busiest turn,
+                         and at least m from 3 agents, or xl on windows/amd64. Not with

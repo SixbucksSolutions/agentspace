@@ -3,10 +3,12 @@
 #
 # Conformance check of the operator's `disk` command and of `retire`'s refusal of a host that still has a disk
 # (docs/operator.md, "disk" and "retire"; D206 E2 to E5; docs/conformance.md, "E1.15-T01-S03's cases"), of what
-# `disk` does for a Linux host (D209 X3 to X15; "E1.15-T02-S09's cases"), and of a disk's name, its speed and
+# `disk` does for a Linux host (D209 X3 to X15; "E1.15-T02-S09's cases"), and of a disk's name and
 # the raising of a disk that is there (D217 to D219; "E1.16-T01-S07's cases and plants"), and of the new name
-# that `disk -Rename` gives a disk of a Linux host (D219 N5; "E1.16-T02-S04's cases and plants").
-# Cards #0546 (E1.15-T01-S03), #0567 (E1.15-T02-S09), #0607 (E1.16-T01-S07) and #0611 (E1.16-T02-S04).
+# that `disk -Rename` gives a disk of a Linux host (D219 N5; "E1.16-T02-S04's cases and plants"), and of a disk
+# asked for by its size alone (D230 X2 to X4, D234 P4 and P6; "E1.17-T01-S02's cases and plants").
+# Cards #0546 (E1.15-T01-S03), #0567 (E1.15-T02-S09), #0607 (E1.16-T01-S07), #0611 (E1.16-T02-S04) and #0625
+# (E1.17-T01-S02).
 # The program under test is the one AGENTSPACE_OPERATOR_CMD names; unset, it
 # takes its default from conformance/defaults.ps1 (docs/conformance.md, "Naming the program under test").
 #
@@ -25,18 +27,18 @@
 #   DK1  The list: one line for each disk with its size, kind, IOPS and MiB/s, on stderr, after one read; on
 #        Linux the letters before the names, a name winning over a letter, every label padded to the longest,
 #        and a figure AWS did not give left out; with no disk, `Disks     none`.
-#   DK2  -Add from nothing with -Iops and -Mbps: the six AWS calls in order, the tags, the volume's kind and the
-#        speed asked among them, then one ssh that runs agentspace-disk.ps1 -SetUp with the volume, the letter
-#        and the size.
+#   DK2  -Add from nothing: the six AWS calls in order, the tags, the volume's kind, 3,000 IOPS and 125 MiB/s
+#        among them, then one ssh that runs agentspace-disk.ps1 -SetUp with the volume, the letter and the size.
 #   DK3  -Add whose host step fails exits 1 with operator.md's line, and the same command again makes, changes
 #        and attaches nothing, says the disk has what was asked, and runs the host's step.
 #   DK4  -Grow changes the volume to the total, and runs the host's step with the total.
 #   DK5  -Remove from a running host: the host's release before the detach, the delete last (a); a release that
 #        fails leaves the volume attached, with neither a detach nor a delete (b).
 #   DK6  Refusals with no AWS call: a letter, a -Confirm that is not the disk's name, -Add with no -GiB, no
-#        -Platform, a Linux disk past 512 GiB, -DiscardWork without -Remove, -DiscardWork for a windows/amd64
-#        host, a name on windows/amd64, a letter that no disk has and a name that says nothing on Linux, each of
-#        gp3's four limits, -Iops with -Grow, and a -Confirm that is not a named disk's name.
+#        -Platform, a size under 32 GiB or past the platform's largest, -DiscardWork without -Remove,
+#        -DiscardWork for a windows/amd64 host, a name on windows/amd64, a letter that no disk has and a name
+#        that says nothing on Linux, -Iops and -Mbps wherever the line has them, and a -Confirm that is not a
+#        named disk's name. A help argument still wins, and a GitHub token's refusal comes first.
 #   DK7  retire of a host with a disk is refused, naming it, after one AWS call, and the registry is unchanged
 #        (a); so is a retire whose read of the disks fails, with the read's own text (b); and a retire of a
 #        linux/arm64 host with a disk is refused as a Windows host's is (c).
@@ -49,9 +51,10 @@
 #        says how to finish it.
 #   DK11 -Remove from a stopped linux/arm64 host is refused after its two reads, and with -DiscardWork
 #        detaches and deletes with no ssh.
-#   DK12 -Add of more than a disk has raises it by one modify-volume, lowering no figure, and then runs the
-#        host's set-up with the new size.
-#   DK13 -Add of less than a disk has changes nothing in AWS, says so, and still runs the host's step.
+#   DK12 -Add of more than a disk has raises it by one modify-volume that names its size alone, whatever the
+#        disk's speed, or whether AWS gives one, and then runs the host's set-up with the new size.
+#   DK13 -Add of no more than a disk has, a faster or a slower one, changes nothing in AWS, says so, and still
+#        runs the host's step; so does one whose last change AWS still makes but gives the size asked.
 #   DK14 AWS's refusal of a fifth change in 24 hours gives its line, with no host's step.
 #   DK15 AWS still making its last change gives its line, with no host's step: as the read of the changes shows
 #        it, with no modify-volume (a), and as AWS refuses a -Grow's change (b).
@@ -299,8 +302,8 @@ function Get-DkLinuxStep([string]$Arguments) {
   return "if test -x /usr/local/sbin/agentspace-disk; then exec sudo -n /usr/local/sbin/agentspace-disk $Arguments; fi; echo 'agentspace-disk is not on this host; run agentspace-operator sync first' >&2; exit 1"
 }
 function Get-DkChangeRead { return , (Get-DkAws 'describe-volumes-modifications' @('--filters', "Name=volume-id,Values=$volD")) }
-function Get-DkChange([int]$Size, [int]$Iops, [int]$Mbps) {
-  return , (Get-DkAws 'modify-volume' @('--volume-id', $volD, '--size', "$Size", '--iops', "$Iops", '--throughput', "$Mbps"))
+function Get-DkChange([int]$Size) {
+  return , (Get-DkAws 'modify-volume' @('--volume-id', $volD, '--size', "$Size"))
 }
 # The problems of the command a Linux host is sent for a disk with a name. Its shell is not pinned byte for byte,
 # as a letter's is: it runs agentspace-disk once with exactly these arguments, says what a host without the
@@ -506,29 +509,48 @@ try {
     $p = [System.Collections.Generic.List[string]]::new()
     $head = @('disk', '-Host', $project, '-Platform', 'windows/amd64')
     $linuxHead = @('disk', '-Host', $project, '-Platform', 'linux/arm64')
+    $noIops = 'agentspace: A disk has a size alone, so leave -Iops out.'
+    $noMbps = 'agentspace: A disk has a size alone, so leave -Mbps out.'
     $refusals = @(
       @{ Label = 'A letter'; Args = $head + @('-Add', 'C', '-GiB', '64'); Line = "agentspace: -Add MUST be a disk's letter, D, E, F or G, not 'C'." },
       @{ Label = 'A -Confirm'; Args = $head + @('-Remove', 'D', '-Confirm', "${hostName}:E"); Line = "agentspace: -Confirm '${hostName}:E' is not the disk's name, '${hostName}:D'; nothing was removed." },
       @{ Label = 'No -GiB'; Args = $head + @('-Add', 'D'); Line = 'agentspace: disk -Add needs -GiB <n>.' },
       @{ Label = 'No platform'; Args = @('disk', '-Host', $project); Line = 'agentspace: disk needs -Platform linux/arm64, linux/amd64 or windows/amd64.' },
-      @{ Label = 'A large Linux disk'; Args = @('disk', '-Host', $project, '-Platform', 'linux/arm64', '-Add', 'D', '-GiB', '513'); Line = "agentspace: -GiB MUST be from 32 to 512 for disk -Add, not '513'; the disk's speed needs 32 GiB or more." },
+      @{ Label = 'A large Linux disk'; Args = $linuxHead + @('-Add', 'D', '-GiB', '513'); Line = "agentspace: -GiB MUST be from 32 to 512 for disk -Add, not '513'; both limits are agentspace's own." },
+      @{ Label = 'A small Linux disk'; Args = $linuxHead + @('-Add', $diskName, '-GiB', '31'); Line = "agentspace: -GiB MUST be from 32 to 512 for disk -Add, not '31'; both limits are agentspace's own." },
+      @{ Label = 'A large Windows disk'; Args = $head + @('-Add', 'D', '-GiB', '16385'); Line = "agentspace: -GiB MUST be from 32 to 16384 for disk -Add, not '16385'; both limits are agentspace's own." },
+      @{ Label = 'A small Windows disk'; Args = $head + @('-Add', 'D', '-GiB', '31'); Line = "agentspace: -GiB MUST be from 32 to 16384 for disk -Add, not '31'; both limits are agentspace's own." },
       @{ Label = '-DiscardWork with no -Remove'; Args = @('disk', '-Host', $project, '-Platform', 'linux/arm64', '-DiscardWork'); Line = "agentspace: -DiscardWork applies to disk's -Remove alone." },
       @{ Label = '-DiscardWork for Windows'; Args = $head + @('-Remove', 'D', '-Confirm', "${hostName}:D", '-DiscardWork'); Line = 'agentspace: -DiscardWork is not for a windows/amd64 host, whose disks are removed with no look for work.' },
       @{ Label = 'A name for Windows'; Args = $head + @('-Add', $diskName, '-GiB', '64'); Line = "agentspace: -Add MUST be a disk's letter, D, E, F or G, not '$diskName'." },
       @{ Label = 'A wrong letter on Linux'; Args = $linuxHead + @('-Add', 'C', '-GiB', '64'); Line = "agentspace: -Add MUST be a disk's name, not 'C': it MUST be 3 to 40 lower-case letters, digits and single hyphens, of two words or more. $advice" },
       @{ Label = 'A name that says nothing'; Args = $linuxHead + @('-Add', 'data-disk', '-GiB', '64'); Line = "agentspace: -Add MUST be a disk's name, not 'data-disk': it says nothing of what is on the disk, as a number, a single letter or a word such as data, disk or new does not. $advice" },
-      @{ Label = 'IOPS out of range'; Args = $head + @('-Add', 'D', '-GiB', '64', '-Iops', '2999'); Line = "agentspace: A disk's IOPS MUST be from 3000 to 80000, not 2999." },
-      @{ Label = 'IOPS past the size'; Args = $head + @('-Add', 'D', '-GiB', '32', '-Iops', '16001'); Line = 'agentspace: A disk of 32 GiB can have at most 16000 IOPS, 500 for each GiB, not 16001.' },
-      @{ Label = 'MiB/s out of range'; Args = $head + @('-Add', 'D', '-GiB', '64', '-Mbps', '124'); Line = "agentspace: A disk's MiB/s MUST be from 125 to 2000, not 124." },
-      @{ Label = 'MiB/s past the IOPS'; Args = $head + @('-Add', 'D', '-GiB', '64', '-Iops', '3000', '-Mbps', '751'); Line = 'agentspace: A disk of 3000 IOPS can have at most 750 MiB/s, 1 for each 4 IOPS, not 751.' },
-      @{ Label = '-Iops with -Grow'; Args = $head + @('-Grow', 'D', '-GiB', '10', '-Iops', '4000'); Line = "agentspace: -Iops applies to disk's -Add alone." },
+      @{ Label = '-Iops with -Add'; Args = $head + @('-Add', 'D', '-GiB', '64', '-Iops', '4000'); Line = $noIops },
+      @{ Label = '-Mbps with -Add'; Args = $head + @('-Add', 'D', '-GiB', '64', '-Mbps', '250'); Line = $noMbps },
+      @{ Label = 'The speed a disk is made at, -Iops first'; Args = $linuxHead + @('-Add', $diskName, '-GiB', '64', '-Iops', '3000', '-Mbps', '125'); Line = $noIops },
+      @{ Label = '-Mbps before -Iops'; Args = $linuxHead + @('-Add', $diskName, '-GiB', '64', '-Mbps', '125', '-Iops', '3000'); Line = $noMbps },
+      @{ Label = '-iops in lower case'; Args = $head + @('-Add', 'D', '-GiB', '64', '-iops', '4000'); Line = $noIops },
+      @{ Label = '-MBPS in capitals'; Args = $head + @('-MBPS', '250', '-Add', 'D', '-GiB', '64'); Line = $noMbps },
+      @{ Label = '-Iops with no value'; Args = $head + @('-Add', 'D', '-GiB', '64', '-Iops'); Line = $noIops },
+      @{ Label = '-Mbps with no value, before -Add'; Args = $head + @('-Mbps', '-Add', 'D', '-GiB', '64'); Line = $noMbps },
+      @{ Label = '-Iops that is no number'; Args = $head + @('-Add', 'D', '-GiB', '64', '-Iops', 'abc'); Line = $noIops },
+      @{ Label = '-Iops with -Grow'; Args = $head + @('-Grow', 'D', '-GiB', '10', '-Iops', '4000'); Line = $noIops },
+      @{ Label = '-Mbps with no form'; Args = $head + @('-Mbps', '250'); Line = $noMbps },
+      @{ Label = '-Iops for another command'; Args = @('status', '-Host', $project, '-Iops', '4000'); Line = $noIops },
+      @{ Label = '-Mbps for retire'; Args = @('retire', '-Host', $project, '-Platform', 'windows/amd64', '-Confirm', $hostName, '-Mbps', '250'); Line = $noMbps },
+      @{ Label = 'A token beside -Iops'; Args = $head + @('-Add', 'D', '-GiB', '64', '-Iops', '4000', ('gh' + 'p_' + ('a' * 36))); Line = 'agentspace: A GitHub token MUST NOT be given on the command line. github-token reads it from stdin.' },
       @{ Label = 'A -Confirm of a name'; Args = $linuxHead + @('-Remove', $diskName, '-Confirm', "${project}:agentspace-git"); Line = "agentspace: -Confirm '${project}:agentspace-git' is not the disk's name, '${project}:$diskName'; nothing was removed." })
     foreach ($case in $refusals) {
       $r = Invoke-Dk ([string[]]$case.Args)
       Add-DkRunProblems $p $r 1 @($case.Line) $case.Label
     }
+    # A help argument anywhere on the line wins, and the argument after -Iops still counts as its value.
+    foreach ($line in @(@('disk', '-Iops', '4000', '-h'), @('disk', '-Mbps', '--help'))) {
+      $r = Invoke-Dk ([string[]]$line)
+      if ($r.ExitCode -ne 0 -or -not ([string]$r.Stdout).StartsWith('Usage: agentspace-operator disk ', [StringComparison]::Ordinal)) { $p.Add("Help beside $($line[1]): exit $($r.ExitCode), or not the help of disk") }
+    }
     if ((Get-DkCallCount) -ne 0) { $p.Add("The runs made $(Get-DkCallCount) AWS calls, not 0") }
-    Write-DkResult "${sec}: DK6 disk refuses a wrong letter or name, another disk's -Confirm, a missing or wrong size or speed, no platform and a misplaced -DiscardWork or -Iops, each with its line and no AWS call $noPlant" $p
+    Write-DkResult "${sec}: DK6 disk refuses a wrong letter or name, another disk's -Confirm, a missing or wrong size, no platform, a misplaced -DiscardWork and -Iops or -Mbps anywhere, each with its line and no AWS call (plant dk19-speed-ignored)" $p
 
     # ---- DK7: retire of a host with a disk ----
     Reset-Dk @((New-DkVolume $volD 'D' 200))
@@ -580,10 +602,10 @@ try {
     [IO.File]::WriteAllText((Assert-ConformancePath -ConformanceHome $h -Path $modifyFail), 'VolumeModificationRateExceeded')
     $p = [System.Collections.Generic.List[string]]::new()
     $r = Get-DkDisk @('-Add', 'D', '-GiB', '300')
-    Add-DkRunProblems $p $r 1 @("Raising disk D: of '$hostName' from 200 GiB, 16000 IOPS and 1000 MiB/s to 300 GiB, 16000 IOPS and 1000 MiB/s...", $fourLine) 'A fifth change'
-    Add-DkCallProblems $p (Get-DkCallList $awsLog) @((Get-DkInstanceCall), (Get-DkRead), (Get-DkChangeRead), (Get-DkChange 300 16000 1000)) 'A fifth change'
+    Add-DkRunProblems $p $r 1 @("Raising disk D: of '$hostName' from 200 to 300 GiB...", $fourLine) 'A fifth change'
+    Add-DkCallProblems $p (Get-DkCallList $awsLog) @((Get-DkInstanceCall), (Get-DkRead), (Get-DkChangeRead), (Get-DkChange 300)) 'A fifth change'
     Add-DkSshProblems $p (Get-DkCallList $sshLog) @() 'A fifth change'
-    Write-DkResult "${sec}: DK14 disk -Add that AWS refuses as a fifth change in 24 hours says so, with no host's step $noPlant" $p
+    Write-DkResult "${sec}: DK14 disk -Add that AWS refuses as a fifth change in 24 hours says so, with no host's step (plant dk18-modify-sends-speed)" $p
 
     $making = [ordered]@{ VolumeId = $volD; ModificationState = 'optimizing'; TargetSize = 200; TargetIops = 16000; TargetThroughput = 1000 }
     Reset-Dk @((New-DkVolume $volD 'D' 200)) -Mods @($making)
@@ -661,8 +683,8 @@ try {
       @{ Label = 'A new name that says nothing'; Args = $linuxHead + @('-Rename', 'D', '-Name', 'data-disk'); Line = "agentspace: -Name MUST be a disk's name, not 'data-disk': it says nothing of what is on the disk, as a number, a single letter or a word such as data, disk or new does not. $advice" },
       @{ Label = 'The same name'; Args = $linuxHead + @('-Rename', $diskName, '-Name', $diskName); Line = "agentspace: Disk $diskName already has that name, so nothing was changed." },
       @{ Label = '-GiB with -Rename'; Args = $linuxHead + @('-Rename', 'D', '-Name', $diskName, '-GiB', '64'); Line = "agentspace: -GiB applies to disk's -Add and -Grow alone." },
-      @{ Label = '-Iops with -Rename'; Args = $linuxHead + @('-Rename', 'D', '-Name', $diskName, '-Iops', '4000'); Line = "agentspace: -Iops applies to disk's -Add alone." },
-      @{ Label = '-Mbps with -Rename'; Args = $linuxHead + @('-Rename', 'D', '-Name', $diskName, '-Mbps', '250'); Line = "agentspace: -Mbps applies to disk's -Add alone." },
+      @{ Label = '-Iops with -Rename'; Args = $linuxHead + @('-Rename', 'D', '-Name', $diskName, '-Iops', '4000'); Line = 'agentspace: A disk has a size alone, so leave -Iops out.' },
+      @{ Label = '-Mbps with -Rename'; Args = $linuxHead + @('-Rename', 'D', '-Name', $diskName, '-Mbps', '250'); Line = 'agentspace: A disk has a size alone, so leave -Mbps out.' },
       @{ Label = '-Confirm with -Rename'; Args = $linuxHead + @('-Rename', 'D', '-Name', $diskName, '-Confirm', "${project}:D"); Line = "agentspace: -Confirm applies to disk's -Remove alone." },
       @{ Label = '-DiscardWork with -Rename'; Args = $linuxHead + @('-Rename', 'D', '-Name', $diskName, '-DiscardWork'); Line = "agentspace: -DiscardWork applies to disk's -Remove alone." },
       @{ Label = '-Rename for another command'; Args = @('status', '-Host', $project, '-Rename', 'D'); Line = 'agentspace: -Rename does not apply to status.' },
@@ -672,7 +694,7 @@ try {
       Add-DkRunProblems $p $r 1 @($case.Line) $case.Label
     }
     if ((Get-DkCallCount) -ne 0) { $p.Add("The runs made $(Get-DkCallCount) AWS calls, not 0") }
-    Write-DkResult "${sec}: DK21 disk -Rename and -Name are refused with another form, for Windows, alone, with a wrong or same name, with a size, speed, -Confirm or -DiscardWork and for another command, each with its line and no AWS call $noPlant" $p
+    Write-DkResult "${sec}: DK21 disk -Rename and -Name are refused with another form, for Windows, alone, with a wrong or same name, with a size, speed, -Confirm or -DiscardWork and for another command, each with its line and no AWS call (plant dk19-speed-ignored)" $p
 
     # ---- DK23: a mark that AWS refuses ----
     Reset-Dk @((New-DkVolume $volD 'D' 200)) -Linux
@@ -709,21 +731,21 @@ try {
 
     # ---- The cases that sign for the host ----
     $signedNames = @(
-      "${sec}: DK2 disk -Add from nothing makes a disk at the speed asked, attaches it and sets it up, in order $noPlant",
+      "${sec}: DK2 disk -Add from nothing makes a disk at 3,000 IOPS and 125 MiB/s, attaches it and sets it up, in order (plant dk17-create-old-speed)",
       "${sec}: DK3 disk -Add whose host step failed is finished by the same command, with no second volume (plant dk5-second-volume)",
       "${sec}: DK4 disk -Grow changes the volume to the total and has the host grow its file system to it $noPlant",
       "${sec}: DK5a disk -Remove from a running host has the host release it, then detaches it, then deletes it $noPlant",
       "${sec}: DK5b disk -Remove whose release failed makes neither a detach nor a delete $noPlant",
-      "${sec}: DK8 disk -Add of a name asks the Linux host first, attaches at the first free device and sets it up by name (plants dk8-windows-device, dk12-no-host-check)",
+      "${sec}: DK8 disk -Add of a name asks the Linux host first, makes the disk at 3,000 IOPS and 125 MiB/s, attaches it at the first free device and sets it up by name (plants dk8-windows-device, dk12-no-host-check, dk17-create-old-speed)",
       "${sec}: DK9a disk -Remove whose Linux release failed makes neither a detach nor a delete (plant dk9-release-unheeded)",
       "${sec}: DK10 disk -Remove that fails after the Linux host let go says how to finish it (plant dk10-finish-without-discard)",
       "${sec}: DK9b disk -Remove of a name releases it by name, and a failed release makes no detach (plant dk9-release-unheeded)",
-      "${sec}: DK12 disk -Add of more than a disk has raises it, lowering nothing, then has the host grow to the new size (plant dk11-old-size-to-host)",
-      "${sec}: DK13 disk -Add of less than a disk has leaves it, and still runs the host's step $noPlant",
+      "${sec}: DK12 disk -Add of more than a disk has raises it by its size alone, whatever its speed, then has the host grow to the new size (plants dk11-old-size-to-host, dk18-modify-sends-speed)",
+      "${sec}: DK13 disk -Add of no more than a disk has, a faster or slower one, leaves it, and still runs the host's step $noPlant",
       "${sec}: DK17 disk -Rename of a letter marks the volume, has the Linux host rename it, then tags it, in order (plant dk14-no-mark)",
       "${sec}: DK18 disk -Rename that the host refuses leaves the volume's names as they were (plant dk13-rename-unheeded)",
       "${sec}: DK20 disk -Rename whose tags AWS refused after the host's step is finished by the same command $noPlant",
-      "${sec}: DK22 disk -Add of the new name after such a run takes the same volume, makes no other, finishes the tags and only then raises it (plants dk12-no-host-check, dk15-second-volume-for-a-mark)",
+      "${sec}: DK22 disk -Add of the new name after such a run takes the same volume, makes no other, finishes the tags and only then raises it (plants dk12-no-host-check, dk15-second-volume-for-a-mark, dk18-modify-sends-speed)",
       "${sec}: DK25 disk -Add of the new name that the host refuses to set up changes no size and no tag (plants dk12-no-host-check, dk16-marked-unheeded)")
     if (-not $h.CaReady) {
       foreach ($n in $signedNames) { Write-ConformanceResult -Name $n -Status SKIPPED -Reason $h.CaReason }
@@ -731,13 +753,13 @@ try {
       # ---- DK2: -Add from nothing ----
       Reset-Dk @()
       $p = [System.Collections.Generic.List[string]]::new()
-      $r = Get-DkDisk @('-Add', 'd', '-GiB', '200', '-Iops', '4000', '-Mbps', '250')
+      $r = Get-DkDisk @('-Add', 'd', '-GiB', '200')
       Add-DkRunProblems $p $r 0 @("Making disk D: of 200 GiB for '$hostName'...", 'Attaching disk D:...', 'Setting disk D: up on the host...', "Disk D: is ready on '$hostName'.") 'Add'
       Add-DkStdoutProblems $p $r @($hostLine) 'Add'
       $tags = "ResourceType=volume,Tags=[{Key=Name,Value=$hostName-D},{Key=agentspace-project,Value=$project},{Key=agentspace-platform,Value=windows/amd64},{Key=agentspace-letter,Value=D}]"
       Add-DkCallProblems $p (Get-DkCallList $awsLog) @(
         (Get-DkInstanceCall), (Get-DkRead),
-        (Get-DkAws 'create-volume' @('--availability-zone', $zone, '--volume-type', 'gp3', '--size', '200', '--iops', '4000', '--throughput', '250', '--encrypted', '--tag-specifications', $tags)),
+        (Get-DkAws 'create-volume' @('--availability-zone', $zone, '--volume-type', 'gp3', '--size', '200', '--iops', '3000', '--throughput', '125', '--encrypted', '--tag-specifications', $tags)),
         (Get-DkRead),
         (Get-DkAws 'attach-volume' @('--volume-id', $volD, '--instance-id', $instance, '--device', 'xvdf')),
         (Get-DkRead)) 'Add'
@@ -752,7 +774,7 @@ try {
       Add-DkRunProblems $p $r 1 @("Making disk D: of 200 GiB for '$hostName'...", 'Attaching disk D:...', 'Setting disk D: up on the host...', "The stand-in's host did not do it.", 'agentspace: The host did not set disk D: up; the volume is made and attached, and running the same command again goes on from there. The line above says why.') 'The first add'
       Reset-DkLogs
       $r = Get-DkDisk @('-Add', 'D', '-GiB', '200')
-      Add-DkRunProblems $p $r 0 @("Disk D: of '$hostName' already has 200 GiB, 16000 IOPS and 1000 MiB/s, at least what was asked, so it was left as it is.", 'Setting disk D: up on the host...', "Disk D: is ready on '$hostName'.") 'The second add'
+      Add-DkRunProblems $p $r 0 @("Disk D: of '$hostName' already has 200 GiB, at least what was asked, so it was left as it is.", 'Setting disk D: up on the host...', "Disk D: is ready on '$hostName'.") 'The second add'
       Add-DkCallProblems $p (Get-DkCallList $awsLog) @((Get-DkInstanceCall), (Get-DkRead)) 'The second add'
       Add-DkSshProblems $p (Get-DkCallList $sshLog) @("setup D 200 $volD") 'The second add'
       Write-DkResult $signedNames[1] $p
@@ -797,7 +819,7 @@ try {
       $tags = "ResourceType=volume,Tags=[{Key=Name,Value=$project-$diskName},{Key=agentspace-project,Value=$project},{Key=agentspace-platform,Value=linux/arm64},{Key=agentspace-name,Value=$diskName}]"
       Add-DkCallProblems $p (Get-DkCallList $awsLog) @(
         (Get-DkInstanceCall), (Get-DkRead 'linux/arm64'),
-        (Get-DkAws 'create-volume' @('--availability-zone', $zone, '--volume-type', 'gp3', '--size', '200', '--iops', '16000', '--throughput', '1000', '--encrypted', '--tag-specifications', $tags)),
+        (Get-DkAws 'create-volume' @('--availability-zone', $zone, '--volume-type', 'gp3', '--size', '200', '--iops', '3000', '--throughput', '125', '--encrypted', '--tag-specifications', $tags)),
         (Get-DkRead 'linux/arm64'),
         (Get-DkAws 'attach-volume' @('--volume-id', $volD, '--instance-id', $instance, '--device', '/dev/sdh')),
         (Get-DkRead 'linux/arm64')) 'Add'
@@ -837,24 +859,40 @@ try {
       Write-DkResult $signedNames[8] $p
 
       # ---- DK12: -Add of more than the disk has ----
-      # The MiB/s asked are fewer than the disk's, so they stay: nothing is ever lowered.
-      Reset-Dk @((New-DkVolume $volD 'D' 200 -Iops 3000 -Mbps 750))
+      # A faster disk, as one made before v1.17 is, a slower one, and one AWS gives no speed for: each is raised by
+      # its size alone, and keeps its speed.
       $p = [System.Collections.Generic.List[string]]::new()
-      $r = Get-DkDisk @('-Add', 'D', '-GiB', '300', '-Iops', '8000', '-Mbps', '500')
-      Add-DkRunProblems $p $r 0 @("Raising disk D: of '$hostName' from 200 GiB, 3000 IOPS and 750 MiB/s to 300 GiB, 8000 IOPS and 750 MiB/s...", 'AWS can take hours to bring disk D: to its new speed; it works meanwhile.', 'Setting disk D: up on the host...', "Disk D: is ready on '$hostName'.") 'Raise'
-      Add-DkStdoutProblems $p $r @($hostLine) 'Raise'
-      Add-DkCallProblems $p (Get-DkCallList $awsLog) @((Get-DkInstanceCall), (Get-DkRead), (Get-DkChangeRead), (Get-DkChange 300 8000 750)) 'Raise'
-      Add-DkSshProblems $p (Get-DkCallList $sshLog) @("setup D 300 $volD") 'Raise'
-      if (((Get-DkOrder) -join ',') -cne 'aws describe-instances,aws describe-volumes,aws describe-volumes-modifications,aws modify-volume,ssh setup') { $p.Add('Raise: the host step did not come after the change') }
+      foreach ($c in @(@{ Label = 'A faster disk'; Iops = 16000; Mbps = 1000 }, @{ Label = 'A slower disk'; Iops = 3000; Mbps = 125 }, @{ Label = 'A disk with no speed'; Iops = 0; Mbps = 0 })) {
+        Reset-Dk @((New-DkVolume $volD 'D' 200 -Iops $c.Iops -Mbps $c.Mbps))
+        $r = Get-DkDisk @('-Add', 'D', '-GiB', '300')
+        Add-DkRunProblems $p $r 0 @("Raising disk D: of '$hostName' from 200 to 300 GiB...", 'Setting disk D: up on the host...', "Disk D: is ready on '$hostName'.") $c.Label
+        Add-DkStdoutProblems $p $r @($hostLine) $c.Label
+        Add-DkCallProblems $p (Get-DkCallList $awsLog) @((Get-DkInstanceCall), (Get-DkRead), (Get-DkChangeRead), (Get-DkChange 300)) $c.Label
+        Add-DkSshProblems $p (Get-DkCallList $sshLog) @("setup D 300 $volD") $c.Label
+        if (((Get-DkOrder) -join ',') -cne 'aws describe-instances,aws describe-volumes,aws describe-volumes-modifications,aws modify-volume,ssh setup') { $p.Add("$($c.Label): the host step did not come after the change") }
+      }
       Write-DkResult $signedNames[9] $p
 
-      # ---- DK13: -Add of less than the disk has ----
-      Reset-Dk @((New-DkVolume $volD 'D' 300))
+      # ---- DK13: -Add of no more than the disk has ----
       $p = [System.Collections.Generic.List[string]]::new()
-      $r = Get-DkDisk @('-Add', 'D', '-GiB', '200')
-      Add-DkRunProblems $p $r 0 @("Disk D: of '$hostName' already has 300 GiB, 16000 IOPS and 1000 MiB/s, at least what was asked, so it was left as it is.", 'Setting disk D: up on the host...', "Disk D: is ready on '$hostName'.") 'Add'
-      Add-DkCallProblems $p (Get-DkCallList $awsLog) @((Get-DkInstanceCall), (Get-DkRead)) 'Add'
-      Add-DkSshProblems $p (Get-DkCallList $sshLog) @("setup D 300 $volD") 'Add'
+      foreach ($c in @(
+          @{ Label = 'A larger, faster disk'; Size = 300; Iops = 16000; Mbps = 1000 }
+          @{ Label = 'A slower disk of the size asked'; Size = 200; Iops = 3000; Mbps = 125 }
+          @{ Label = 'A disk with no speed'; Size = 200; Iops = 0; Mbps = 0 })) {
+        Reset-Dk @((New-DkVolume $volD 'D' $c.Size -Iops $c.Iops -Mbps $c.Mbps))
+        $r = Get-DkDisk @('-Add', 'D', '-GiB', '200')
+        Add-DkRunProblems $p $r 0 @("Disk D: of '$hostName' already has $($c.Size) GiB, at least what was asked, so it was left as it is.", 'Setting disk D: up on the host...', "Disk D: is ready on '$hostName'.") $c.Label
+        Add-DkCallProblems $p (Get-DkCallList $awsLog) @((Get-DkInstanceCall), (Get-DkRead)) $c.Label
+        Add-DkSshProblems $p (Get-DkCallList $sshLog) @("setup D $($c.Size) $volD") $c.Label
+      }
+      # A change that AWS still makes is judged by the size it gives alone: at least the GiB asked is enough, and
+      # no other change is made.
+      $growing = [ordered]@{ VolumeId = $volD; ModificationState = 'optimizing'; TargetSize = 300; TargetIops = 3000; TargetThroughput = 125 }
+      Reset-Dk @((New-DkVolume $volD 'D' 200)) -Mods @($growing)
+      $r = Get-DkDisk @('-Add', 'D', '-GiB', '300')
+      Add-DkRunProblems $p $r 0 @('Setting disk D: up on the host...', "Disk D: is ready on '$hostName'.") 'A change that gives the size'
+      Add-DkCallProblems $p (Get-DkCallList $awsLog) @((Get-DkInstanceCall), (Get-DkRead), (Get-DkChangeRead)) 'A change that gives the size'
+      Add-DkSshProblems $p (Get-DkCallList $sshLog) @("setup D 300 $volD") 'A change that gives the size'
       Write-DkResult $signedNames[10] $p
 
       $renameCalls = @((Get-DkInstanceCall), (Get-DkRead 'linux/arm64'), (Get-DkMark $diskName), (Get-DkNameTags $diskName), (Get-DkUntag))
@@ -916,7 +954,7 @@ try {
         $calls = @((Get-DkInstanceCall), (Get-DkRead 'linux/arm64'), (Get-DkNameTags $diskName), (Get-DkUntag))
         $order = 'aws describe-instances,aws describe-volumes,ssh check,ssh setup,aws create-tags,aws delete-tags,ssh setup'
         if ($gib -gt 200) {
-          $calls += @((Get-DkChangeRead), (Get-DkChange $gib 16000 1000))
+          $calls += @((Get-DkChangeRead), (Get-DkChange $gib))
           $order = 'aws describe-instances,aws describe-volumes,ssh check,ssh setup,aws create-tags,aws delete-tags,aws describe-volumes-modifications,aws modify-volume,ssh setup'
         }
         Add-DkCallProblems $p (Get-DkCallList $awsLog) $calls $label
@@ -932,7 +970,7 @@ try {
       $r = Get-DkLinuxDisk @('-Add', $diskName, '-GiB', '300')
       if ($r.ExitCode -ne 1) { $p.Add("The add: exit $($r.ExitCode), not 1") }
       $said = Get-DkLines $r.Stderr
-      $refusal = "agentspace: The host did not take disk D: of '$project' as $diskName, so its rename is not finished and its size and speed were not changed. The line above says why. Run '$renameLine' first."
+      $refusal = "agentspace: The host did not take disk D: of '$project' as $diskName, so its rename is not finished and its size was not changed. The line above says why. Run '$renameLine' first."
       if ($said.Count -lt 3 -or $said[0] -cne $asked -or $said[-2] -cne "The stand-in's host did not do it." -or $said[-1] -cne $refusal) { $p.Add("The add: stderr is not the disk's line, the host's and the refusal") }
       Add-DkCallProblems $p (Get-DkCallList $awsLog) @((Get-DkInstanceCall), (Get-DkRead 'linux/arm64')) 'The add'
       Add-DkLinuxSshProblems $p (Get-DkCallList $sshLog) @("check --name $diskName", "set-up --volume $volD --name $diskName --gib 200") 'The add'

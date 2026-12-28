@@ -9,7 +9,8 @@
 # Every expectation is taken from the story's contract and docs/lease-api.md, never from a program's output:
 # - `memory_gib` and `disks` stand right after the last of `size`, `sized_for`, `resident`, `gpu` and `class`, and before
 #   `label` and `ttl_seconds`, `memory_gib` first; a lease made without one has no such member, not even null or [].
-# - A disk's members are `name`, `gib`, `iops` and `mbps`, in that order, the last two absent when not given.
+# - A disk a lease is made with has `name` and `gib` alone. A record of before v1.17 may hold `iops` and `mbps` after
+#   them, in that order, and is printed with what it holds.
 # - From v1.16's T02 (E1.16-T02-S01, #0608; D217 M1 to M4) the driver serves memory: a lease gets its size's vCPUs and
 #   at least that memory, and `unsupported_memory` answers one past the most its size has, in three forms.
 # - From #0609 (E1.16-T02-S02) a lease that asks for a disk has no reason of the disk's from place: it is `pending`, on a
@@ -63,8 +64,8 @@ function Get-MdMemoryHeld {
   "No capacity can be found for project '$Project' at size '$Size' with $Gib GiB of memory: its host is serving other leases with less memory. Release them, or ask for less memory."
 }
 
-# The `disks` array's JSON text, byte for byte, from one `name|gib|iops|mbps` for each disk, in order; an empty iops or
-# mbps field, or a missing one, is a member that is absent.
+# The `disks` array's JSON text, byte for byte, from one `name|gib` for each disk, in order. `name|gib|iops|mbps` is a
+# record of before v1.17: an empty iops or mbps field, or a missing one, is a member that is absent.
 function ConvertTo-MdDisksJson {
   param([Parameter(Mandatory)][string[]]$Disk)
   $items = foreach ($d in $Disk) {

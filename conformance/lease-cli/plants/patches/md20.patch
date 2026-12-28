@@ -1,13 +1,13 @@
 diff --git a/crates/agentspace-values/src/disks.rs b/crates/agentspace-values/src/disks.rs
-index 1370291..a97aa7e 100644
+index e9a429c..fc9a847 100644
 --- a/crates/agentspace-values/src/disks.rs
 +++ b/crates/agentspace-values/src/disks.rs
-@@ -165,7 +165,7 @@ pub fn disk_speed(
-     mbps: Option<i32>,
- ) -> Result<DiskSpeed, DiskLimit> {
+@@ -112,7 +112,7 @@ impl fmt::Display for DiskSizeError {
+ /// Whether a disk of `platform` can have `gib` GiB, which is all a disk is asked for with (D230 X2).
+ pub fn check_disk_gib(platform: &str, gib: i32) -> Result<(), DiskSizeError> {
      let max = disk_max_gib(platform);
--    if !(DISK_MIN_GIB..=max).contains(&gib) {
-+    if gib > max {
-         return Err(DiskLimit::Gib { given: gib, max });
-     }
-     let iops = iops.unwrap_or(DISK_IOPS);
+-    if (DISK_MIN_GIB..=max).contains(&gib) {
++    if gib <= max {
+         Ok(())
+     } else {
+         Err(DiskSizeError { given: gib, max })

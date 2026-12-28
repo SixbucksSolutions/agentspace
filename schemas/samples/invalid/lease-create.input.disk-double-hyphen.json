@@ -3,9 +3,7 @@
   "disks": [
     {
       "name": "agentspace--git",
-      "gib": 128,
-      "iops": 16000,
-      "mbps": 1000
+      "gib": 128
     }
   ]
 }

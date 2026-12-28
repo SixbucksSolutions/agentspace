@@ -1,13 +1,13 @@
 diff --git a/crates/agentspace-values/src/lib.rs b/crates/agentspace-values/src/lib.rs
-index 96f7622..3e9d05f 100644
+index 67d085a..d8325e8 100644
 --- a/crates/agentspace-values/src/lib.rs
 +++ b/crates/agentspace-values/src/lib.rs
-@@ -319,7 +319,7 @@ pub struct Disk {
- /// `disks.rs`'s, and a figure that is no whole number is refused where its range is checked. The field is
- /// `disk`, and the code is always `invalid_value`.
+@@ -315,7 +315,7 @@ pub struct Disk {
+ /// number is refused where its range is checked. A text that asks for a speed is refused as that, whatever
+ /// else is wrong with it. The field is `disk`, and the code is always `invalid_value`.
  pub fn disk(platform: &str, v: &str) -> Result<Disk, ValueError> {
 -    let on_windows = platform.split('/').next() == Some("windows");
 +    let on_windows = platform == WINDOWS;
      let refused = |why: String| invalid("disk", format!("Disk {} {why}", quote(v)));
-     let Some((name, gib, iops, mbps)) = disk_parts(trim(v)) else {
-         let (form, example) = if on_windows {
+     let (form, example) = if on_windows {
+         ("<letter>", "D")

@@ -1,5 +1,5 @@
 //! The memory and the disks a lease asks for (docs/lease-api.md, Memory and Disk; docs/decisions.md,
-//! D217 M2, K1 and K2, D219 N1 and N2; #0606). Each message is written out here, never taken from the
+//! D217 M2, D219 N1 and N2, D230 X3, D234 P3; #0606, #0625). Each message is written out here, never taken from the
 //! code.
 
 use agentspace_values::{Disk, ValueCode, disk, disks_named_once, memory, quote};
@@ -7,12 +7,10 @@ use agentspace_values::{Disk, ValueCode, disk, disks_named_once, memory, quote};
 const LINUX: &str = "linux/arm64";
 const WINDOWS: &str = "windows/amd64";
 
-fn a_disk(name: &str, gib: i32, iops: Option<i32>, mbps: Option<i32>) -> Disk {
+fn a_disk(name: &str, gib: i32) -> Disk {
     Disk {
         name: name.to_owned(),
         gib,
-        iops,
-        mbps,
     }
 }
 
@@ -77,37 +75,17 @@ fn memory_is_a_whole_number_of_gib_from_1_to_65536() {
 }
 
 #[test]
-fn a_disk_on_linux_has_a_name_kept_in_lower_case_and_the_figures_given() {
+fn a_disk_on_linux_has_a_name_kept_in_lower_case_and_its_gib() {
     for (given, want) in [
         (
             "agentspace-git-repo:128",
-            a_disk("agentspace-git-repo", 128, None, None),
+            a_disk("agentspace-git-repo", 128),
         ),
         (
             " 9876-Scratch-STORAGE:0512\n",
-            a_disk("9876-scratch-storage", 512, None, None),
+            a_disk("9876-scratch-storage", 512),
         ),
-        (
-            "9876-scratch:32,iops=16000",
-            a_disk("9876-scratch", 32, Some(16000), None),
-        ),
-        (
-            "agentspace-data:32,MBPS=0125",
-            a_disk("agentspace-data", 32, None, Some(125)),
-        ),
-        (
-            "disk-images:160,Mbps=2000,IOPS=80000",
-            a_disk("disk-images", 160, Some(80000), Some(2000)),
-        ),
-        // The MiB/s that are not given are what the IOPS allow, so 3000 IOPS alone are taken.
-        (
-            "disk-images:32,iops=3000",
-            a_disk("disk-images", 32, Some(3000), None),
-        ),
-        (
-            "disk-images:32,iops=3000,mbps=750",
-            a_disk("disk-images", 32, Some(3000), Some(750)),
-        ),
+        ("agentspace-data:32", a_disk("agentspace-data", 32)),
     ] {
         for platform in [LINUX, "linux/amd64", "linux/arm64/v9", "freebsd/amd64"] {
             assert_eq!(
@@ -122,12 +100,9 @@ fn a_disk_on_linux_has_a_name_kept_in_lower_case_and_the_figures_given() {
 #[test]
 fn a_disk_on_any_windows_platform_has_a_letter_kept_in_upper_case_and_up_to_16384_gib() {
     for (given, want) in [
-        ("D:128", a_disk("D", 128, None, None)),
-        ("\tg:16384 ", a_disk("G", 16384, None, None)),
-        (
-            "e:32,mbps=1000,iops=16000",
-            a_disk("E", 32, Some(16000), Some(1000)),
-        ),
+        ("D:128", a_disk("D", 128)),
+        ("\tg:16384 ", a_disk("G", 16384)),
+        ("e:32", a_disk("E", 32)),
     ] {
         for platform in [WINDOWS, "windows/arm64", "windows/arm64/v9"] {
             assert_eq!(
@@ -149,40 +124,83 @@ fn a_text_that_has_not_the_form_is_refused_with_each_systems_own_example() {
         ":128",
         ":",
         "git-repo:128:",
+        "git-repo:128:64",
         "git-repo:128:iops=3000",
         "git-repo:128,",
-        "git-repo:128,,iops=3000",
-        "git-repo:128,iops",
+        "git-repo:128,,",
         "git-repo:128,3000",
         "git-repo:128,=3000",
         "git-repo:128,size=3000",
-        "git-repo:128,iops=3000,iops=3000",
-        "git-repo:128,mbps=125,MBPS=125",
-        "git-repo:128,iops=3000,mbps=125,",
-        "git-repo:128;iops=3000 ,mbps=125",
+        "git-repo:128,iopsy=3000",
+        "git-repo,iops=3000",
         "git repo:128",
         "git-repo :128",
         "git-repo: 128",
-        "git-repo:128, iops=3000",
-        "git-repo:128,iops =3000",
-        "git-repo:128,iops=\u{3000}3000",
+        "git-repo:12\u{3000}8",
     ] {
         assert_eq!(
             refused(LINUX, bad),
             format!(
-                "Disk {} is not a disk. Give <name>:<GiB>, and after it ',iops=<n>' or ',mbps=<n>' or \
-                 both, as in 'agentspace-git-repo:128,iops=16000,mbps=1000'.",
+                "Disk {} is not a disk. Give <name>:<GiB>, as in 'agentspace-git-repo:128'.",
                 quote(bad)
             )
         );
         assert_eq!(
             refused(WINDOWS, bad),
             format!(
-                "Disk {} is not a disk. Give <letter>:<GiB>, and after it ',iops=<n>' or ',mbps=<n>' \
-                 or both, as in 'D:128,iops=16000,mbps=1000'.",
+                "Disk {} is not a disk. Give <letter>:<GiB>, as in 'D:128'.",
                 quote(bad)
             )
         );
+    }
+}
+
+/// Whatever its value, its case and what else is wrong with the text.
+#[test]
+fn a_speed_is_refused_as_that_whatever_else_is_wrong() {
+    for bad in [
+        "git-repo:128,iops=3000",
+        "git-repo:128,mbps=125",
+        "git-repo:128,iops=16000,mbps=1000",
+        "git-repo:128,IOPS=3000",
+        "git-repo:128,Mbps=125",
+        "git-repo:128,iops=0",
+        "git-repo:128,iops=",
+        "git-repo:128,iops=fast=er",
+        "git-repo:128,iops",
+        "git-repo:128,MBPS",
+        "git-repo:128, iops=3000",
+        "git-repo:128,iops =3000",
+        "git-repo:128,mbps=\u{3000}125",
+        " git-repo:128,iops=3000\n",
+        "git-repo:128,,iops=3000",
+        "git-repo:128,size=3,mbps=125",
+        "git-repo:128,iops=3000,iops=3000",
+        "git-repo:128:64,iops=3000",
+        "git repo:128,iops=3000",
+        ":128,iops=3000",
+        ":,iops",
+        "D:128,iops=3000",
+        "H:128,iops=3000",
+        "data-disk:128,iops=3000",
+        "git-repo:31,iops=3000",
+        "git-repo:,mbps=125",
+    ] {
+        for (platforms, example) in [
+            ([LINUX, "linux/amd64"], "agentspace-git-repo:128"),
+            ([WINDOWS, "windows/arm64"], "D:128"),
+        ] {
+            for platform in platforms {
+                assert_eq!(
+                    refused(platform, bad),
+                    format!(
+                        "Disk {} asks for a speed, and a disk has a size alone. Leave out what comes \
+                         after the GiB, as in '{example}'.",
+                        quote(bad)
+                    )
+                );
+            }
+        }
     }
 }
 
@@ -258,7 +276,7 @@ fn a_disk_on_windows_that_is_not_d_to_g_is_refused() {
 }
 
 #[test]
-fn a_size_an_iops_or_an_mbps_that_is_no_whole_number_in_range_is_refused_as_that() {
+fn a_size_that_is_no_whole_number_in_range_is_refused_as_that() {
     let no_number = [
         "",
         "0",
@@ -270,6 +288,8 @@ fn a_size_an_iops_or_an_mbps_that_is_no_whole_number_in_range_is_refused_as_that
         "x",
         "\u{0666}4",
         "4294967360",
+        "128;iops=3000",
+        "iops=3000",
     ];
     for figure in no_number.iter().copied().chain(["31", "513", "16384"]) {
         let bad = format!("git-repo:{figure}");
@@ -293,78 +313,17 @@ fn a_size_an_iops_or_an_mbps_that_is_no_whole_number_in_range_is_refused_as_that
             );
         }
     }
-    for figure in no_number.iter().copied().chain(["2999", "80001"]) {
-        let bad = format!("git-repo:512,iops={figure}");
-        assert_eq!(
-            refused(LINUX, &bad),
-            format!(
-                "Disk '{bad}' has no iops that agentspace takes. Give a whole number from 3000 to 80000."
-            )
-        );
-    }
-    for figure in no_number.iter().copied().chain(["124", "2001"]) {
-        let bad = format!("git-repo:512,mbps={figure}");
-        assert_eq!(
-            refused(LINUX, &bad),
-            format!(
-                "Disk '{bad}' has no mbps that agentspace takes. Give a whole number from 125 to 2000."
-            )
-        );
-    }
-}
-
-/// The smallest disk is a rule of its own, and not only what 16000 IOPS ask for.
-#[test]
-fn a_disk_under_32_gib_is_refused_for_its_size_though_its_iops_would_fit_it() {
-    for (platform, bad, most) in [
-        (LINUX, "git-repo:31,iops=3000", 512),
-        (LINUX, "git-repo:6,iops=3000,mbps=125", 512),
-        (WINDOWS, "D:31,iops=3000", 16384),
-    ] {
-        assert_eq!(
-            refused(platform, bad),
-            format!(
-                "Disk '{bad}' has no size that agentspace takes. Give a whole number of GiB from 32 to \
-                 {most}."
-            )
-        );
-    }
-}
-
-#[test]
-fn a_speed_the_size_or_the_iops_do_not_allow_is_refused_with_the_most_that_they_do() {
-    for (platform, bad) in [
-        (LINUX, "git-repo:32,iops=16001"),
-        (WINDOWS, "D:32,iops=16001"),
-    ] {
-        assert_eq!(
-            refused(platform, bad),
-            format!(
-                "Disk '{bad}' asks for too many IOPS for its size: 32 GiB takes at most 16000. Give \
-                 fewer, or a larger disk."
-            )
-        );
-    }
-    assert_eq!(
-        refused(LINUX, "git-repo:64,iops=3001,mbps=751"),
-        "Disk 'git-repo:64,iops=3001,mbps=751' asks for too many MiB/s for its IOPS: 3001 IOPS takes at \
-         most 750. Give mbps=750 or less, or more iops."
-    );
 }
 
 /// The checks are made in one order, so a disk with several faults is told the first.
 #[test]
 fn a_disk_with_several_faults_is_refused_for_the_first_of_them() {
     for (bad, says) in [
-        ("d:0,iops=0,mbps=0,", "is not a disk"),
-        ("d:0,iops=0,mbps=0", "is named by a letter"),
-        ("a-b:0,iops=0,mbps=0", "has no useful name"),
-        ("git-repo:0,iops=0,mbps=0", "has no size"),
-        ("git-repo:32,iops=0,mbps=0", "has no iops"),
-        ("git-repo:32,mbps=0,iops=0", "has no iops"),
-        ("git-repo:32,iops=80000,mbps=0", "asks for too many IOPS"),
-        ("git-repo:32,iops=3000,mbps=0", "has no mbps"),
-        ("git-repo:32,iops=3000,mbps=2000", "asks for too many MiB/s"),
+        ("d:0:,iops=0", "asks for a speed"),
+        ("d:0:", "is not a disk"),
+        ("d:0", "is named by a letter"),
+        ("a-b:0", "has no useful name"),
+        ("git-repo:0", "has no size"),
     ] {
         let message = refused(LINUX, bad);
         assert!(
