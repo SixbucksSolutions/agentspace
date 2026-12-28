@@ -75,9 +75,10 @@ pub fn create_temp_file(path: &Path) -> io::Result<File> {
 /// What a Windows error code from the POSIX rename says (state.md, Replacing a file).
 /// - **A sharing or lock violation** is another process holding the target, or its folder, without
 ///   sharing delete: `Held`, and the caller tries again.
-/// - **Access denied** comes from two causes. A target whose deletion is pending (deleted while
-///   another process still has it open) refuses the rename until that process lets go, which is
-///   `Held`. A read-only target refuses it for good, which is `Other`. `target_attributes` tells
+/// - **Access denied** comes from three causes. A target whose deletion is pending (deleted while
+///   another process still has it open) refuses the rename until that process lets go, and one that
+///   Windows Defender holds until Defender does (`open_target`): both are `Held`. A read-only target
+///   refuses it for good, which is `Other`. `target_attributes` tells
 ///   them apart: access denied is `Held` only when the target exists, is a regular file (not a
 ///   folder or a link) and is not read-only. It is called for access denied alone. A target whose
 ///   entry is not found is `Other` here; `rename_and_classify` tries the rename once more before it
@@ -342,8 +343,9 @@ pub fn replace(temp: &File, from: &Path, to: &Path) -> Result<(), ReplaceFailure
 ///
 /// Measured on Windows Server 2025 build 26100, 2026-12-28, side by side under one load: 38 of 84,350
 /// replaces were refused with Windows error 5, two of them for 21 and 23 seconds, and none of 165,450
-/// whose target was opened first. Windows Defender is what holds the file: in a folder it was told to
-/// leave alone, none of 18,405 was refused. Why the open keeps the refusal away is not known.
+/// whose target was opened first; with this open as it stands, none of 272,210, and 25 of 310,090
+/// without it. Windows Defender is what holds the file: in a folder it was told to leave alone, none
+/// of 18,405 was refused. Why the open keeps the refusal away is not known.
 fn open_target(to: &Path) {
     let opened = OpenOptions::new()
         .read(true)

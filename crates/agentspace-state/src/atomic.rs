@@ -150,9 +150,12 @@ fn create_temp(
 /// only where the file system refuses those semantics). A reader sees the old file or the new
 /// one, never part of either.
 ///
+/// On Windows the file is opened for reading and closed once before the rename, within the same 5
+/// seconds (state.md, Opening the file first).
+///
 /// A rename that fails because the file is in use (`ReplaceFailure::Held`: another process holds
-/// it without sharing delete, or its deletion is pending) is tried again every 50 milliseconds, and
-/// stops within 5 seconds, then fails with `ErrorKind::TimedOut` and `the file stayed in use:
+/// it without sharing delete, a virus scanner holds it, or its deletion is pending) is tried again
+/// every 50 milliseconds, and stops within 5 seconds, then fails with `ErrorKind::TimedOut` and `the file stayed in use:
 /// <code>`. Any other failure of the rename fails at once with `the file could not be replaced:
 /// <code>`, and a temporary file that could not be made, written or flushed fails at once in words
 /// that say which, with the same `<code>` ([`WriteFailure`]): `Windows error <n>` on Windows and

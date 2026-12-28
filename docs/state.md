@@ -374,7 +374,9 @@ has been observed there.
    `MoveFileEx` with `MOVEFILE_REPLACE_EXISTING`. (Corrected by the architect, 2026-11-19, from
    E0.05-T02-S01: classic `MoveFileEx` cannot replace a file that any process holds open, even one
    that shares delete, so the rule below that such a reader "never blocks the rename" held only
-   for a POSIX rename. Checked on Windows 11 build 26300.)
+   for a POSIX rename. Checked on Windows 11 build 26300.) **On Windows the writer MUST open the
+   file for reading and close it, once, before the first try of the rename**
+   ([Opening the file first](#opening-the-file-first)).
 3. Delete the temporary file if anything failed before the move.
 
 **Two files are replaced differently, each for its own reason:**
@@ -412,11 +414,13 @@ for E1.0-T02-S02, #0289). A writer that retries MUST treat these as the file in 
 these, and retries them within the bounds above:
 - **From the POSIX rename:** a sharing violation (Windows error 32) or a lock violation (33), which
   is another process holding the file, or its folder, without sharing delete; and **access denied
-  (5) when the file exists, is a regular file (not a folder or a link) and is not read-only.** The
-  last is taken to be a file whose deletion is pending: it was deleted while another process still
-  had it open, it stays in its folder until that process lets go, and the rename is refused until
-  then. An access-control refusal reads the same, so it is taken for one too: it is waited on for
-  the writer's bounds, and then fails with `the file stayed in use: Windows error 5`.
+  (5) when the file exists, is a regular file (not a folder or a link) and is not read-only.** Two
+  things that end by themselves give the last. One is a file whose deletion is pending: it was
+  deleted while another process still had it open, it stays in its folder until that process lets
+  go, and the rename is refused until then. The other is a file that Windows Defender holds
+  ([Opening the file first](#opening-the-file-first)). An access-control refusal reads the same, so
+  it is taken for one of them too: it is waited on for the writer's bounds, and then fails with `the
+  file stayed in use: Windows error 5`.
   The writer MUST tell it from a read-only file by the file's attributes, read without opening the
   file (from its folder's entry, `FindFirstFileW`), since a file whose deletion is pending cannot
   be opened. **`FindFirstFileW`'s name and the POSIX rename's own name MUST each be made absolute
@@ -481,6 +485,46 @@ state file's are its `<why>` ([lease-api.md, Messages](lease-api.md#messages)). 
 `agentspace-state`'s, serves every writer, so this list, the access-denied rule included, applies to
 each**, the lease store's writer of the lease state file among them, which keeps its own bounds,
 every 20 milliseconds for up to 10 seconds (the architect, 2026-11-30, ruling R9 of v1.0-T02).
+
+#### Opening the file first
+
+**On Windows, once the temporary file is flushed and before the first try of the rename, the writer
+MUST open the file it is about to replace for reading, and close it** (architect, 2026-12-28, for
+E1.18-T01-S08, #0636). It applies to every writer that replaces a file through `agentspace-state`,
+and to no write that is one attempt (below).
+- **It is the file to be replaced that is opened, not the temporary file.** In every refusal
+  measured, `System` had the file to be replaced open, and nobody but the writer had the temporary
+  file open.
+- **The open MUST share read, write and delete, MUST NOT follow a link, and reads nothing.** What it
+  finds is passed over without a word: a file that is missing, held, a folder or not readable is the
+  rename's to report.
+- **Its time is part of the writer's bound**, 10 or 5 seconds. An open cannot be cut short, so it
+  MUST be made on a thread of its own, and the writer MUST NOT wait for it past the bound. If it has
+  not come back by then, the rename is tried once, and a refusal that means the file is in use fails
+  at once with `the file stayed in use`. The late thread closes its handle when its open returns and
+  touches nothing else. A thread that cannot be started is passed over.
+- **It is made once, not before each retry.** An open made while a hold stood did not end the hold.
+
+**What was measured**, on Windows Server 2025 build 26100 with Windows Defender's real-time scan on,
+2026-12-28. A file written a moment ago is now and then refused to the rename with Windows error 5
+(NT status `0xC0000022`), though it is a regular file that opens for reading:
+
+| Way, side by side under one load | Replaces | Refused at least once | Longest |
+|---|---|---|---|
+| With no open first, two hosts | 84,350 | 38 | 23.0 s, and one of 21.4 s |
+| The file opened first, on the writer's own thread, the same two hosts | 165,450 | 0 | None |
+| With no open first, four hosts | 310,090 | 25 | 1.6 s |
+| As it is built, the same four hosts | 272,210 | 0 | None |
+
+- **Defender is what holds it:** at the same time, in a folder that it was told to leave alone, 0 of
+  18,405 replaces were refused, and in one that it scans, 70 of 21,855.
+- **The open took the time in its place,** 1.6 seconds at the longest.
+- **A rename by a new handle over the held file is refused too**, and so are the classic rename and
+  `MoveFileEx`. `ReplaceFile` goes through, and MUST NOT be used for these files: a program that
+  looked all the while found no file in 11,522 of 41,307 looks, and a missing file is read as no
+  records.
+- **Not known:** why the open keeps the refusal away, and how often Windows 11 refuses, which was
+  not measured.
 
 **Every other write on this page is one attempt, with no retry:** `config`'s replace, its backup
 and a new `config`, the alias file's move, a host's operator alias's move, a project's stable
