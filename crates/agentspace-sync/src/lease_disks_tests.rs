@@ -1420,7 +1420,10 @@ fn a_plain_lease_on_a_held_host_whose_gpu_failed_gets_its_disk() {
         lease(2, on, "pending", &[("D", 100)]),
     ];
     let mut case = Case::new(on, vec![], leases);
-    case.gpu_line = Some("agentspace-result 10 It does not work.");
+    // The look at the three parts.
+    case.gpu_line = Some(
+        "agentspace-result 10 It does not work.\r\nagentspace-result 0 It works.\r\nagentspace-result 0 It works.\r\n",
+    );
     let clock = Slept::default();
     let tools = Tools {
         remote: &case,

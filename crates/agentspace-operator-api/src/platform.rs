@@ -132,6 +132,10 @@ pub struct GpuSetup {
     /// The parts, in the order they are checked and installed: the driver, which MUST be the first,
     /// then the desktop and the viewer.
     pub parts: Vec<GpuPart>,
+    /// Asks whether the parts work, all at the same time, in one command (#0650). It prints one
+    /// `agentspace-result <code> <line>` line for each of `parts`, in their order, as that part's own
+    /// [`GpuPart::check_command`] does, and changes nothing.
+    pub look_command: String,
     /// Marks this boot, and prints `marked` only once the mark is there. The mark MUST be one the
     /// host loses at a restart.
     pub mark_command: String,

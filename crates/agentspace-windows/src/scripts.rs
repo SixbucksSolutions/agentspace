@@ -442,22 +442,45 @@ if($z){[Console]::Out.Flush();[Environment]::Exit(0)}
 fn gpu_part(script: &str, arguments: &str, install: bool) -> String {
     GPU_PART
         .replace("<FIRST>", if install { GPU_INSTALL_FIRST } else { "" })
+        .replace("<START>", &gpu_start(script, arguments))
+        .replace("<NEW>", GPU_NEW)
+        .replace("<END>", GPU_END)
+        .replace("<THROWN>", GPU_THROWN)
+        .replace("<SAY>", GPU_SAY)
+}
+
+/// [`GPU_START`] for one script and its arguments.
+fn gpu_start(script: &str, arguments: &str) -> String {
+    GPU_START
         .replace("<SCRIPT>", &format!("{PROGRAM_DATA}\\{script}"))
         .replace("<ARGUMENTS>", arguments)
 }
 
-/// [`gpu_part`]'s text, `<FIRST>`, `<SCRIPT>` and `<ARGUMENTS>` standing for what it fills in.
+/// [`gpu_part`]'s text, `<FIRST>` standing for what an install does first and each other word in `<>` for
+/// a piece that [`GPU_LOOK`] has too.
 const GPU_PART: &str = r#"$ErrorActionPreference = 'Continue'
 $ProgressPreference = 'SilentlyContinue'
-$resultCode = 'none'
-$line = ''
 $clear = $true
 $held = $false
+<NEW><FIRST>try {
+if (-not $clear) { $line = 'Another install of the GPU setup may still be running.' }
+else {
+<START>}
+<END>} <THROWN>if ($held) { try { $gate.ReleaseMutex() } catch { } }
+<SAY>exit 0
+"#;
+
+/// What is known of a script before it is started: nothing.
+const GPU_NEW: &str = r#"$resultCode = 'none'
+$line = ''
+$child = $null
 $outPath = $null
 $errPath = $null
-<FIRST>try {
-if (-not $clear) { $line = 'Another install of the GPU setup may still be running.' }
-elseif (-not (Test-Path -LiteralPath '<SCRIPT>' -PathType Leaf)) { $line = 'The script <SCRIPT> is not there.' }
+"#;
+
+/// The start of one script, `<SCRIPT>` with `<ARGUMENTS>`, as `$child`; or `$line`, which says why it cannot
+/// be started.
+const GPU_START: &str = r#"if (-not (Test-Path -LiteralPath '<SCRIPT>' -PathType Leaf)) { $line = 'The script <SCRIPT> is not there.' }
 elseif (-not (Test-Path -LiteralPath 'C:\Program Files\PowerShell\7\pwsh.exe' -PathType Leaf)) { $line = 'PowerShell 7 is not there.' }
 else {
 $outPath = [IO.Path]::GetTempFileName()
@@ -465,6 +488,11 @@ $errPath = [IO.Path]::GetTempFileName()
 $run = '/d /s /c ""C:\Program Files\PowerShell\7\pwsh.exe" -NoProfile -NonInteractive -File "<SCRIPT>" <ARGUMENTS> > "' + $outPath + '" 2> "' + $errPath + '""'
 $child = Start-Process -FilePath ($env:SystemRoot + '\System32\cmd.exe') -ArgumentList $run -WindowStyle Hidden -PassThru -ErrorAction Stop
 $null = $child.Handle
+}
+"#;
+
+/// The end of `$child`, waited for, and its exit code and last line.
+const GPU_END: &str = r#"if ($null -ne $child) {
 $child.WaitForExit()
 $resultCode = [string]$child.ExitCode
 foreach ($path in $outPath, $errPath) {
@@ -476,13 +504,57 @@ if ($piece -ne '') { $line = $piece }
 }
 }
 }
-} catch { $line = ([string]$_.Exception.Message -replace '[\x00-\x1f\x7f-\x9f]', ' ' -replace '[^\x20-\x7e]', '?').Trim() }
-if ($held) { try { $gate.ReleaseMutex() } catch { } }
-foreach ($path in $outPath, $errPath) { if ($path) { Remove-Item -LiteralPath $path -Force -ErrorAction SilentlyContinue } }
+"#;
+
+/// The `catch` of the two pieces above, whose words are then the script's line.
+const GPU_THROWN: &str = r#"catch { $line = ([string]$_.Exception.Message -replace '[\x00-\x1f\x7f-\x9f]', ' ' -replace '[^\x20-\x7e]', '?').Trim() }
+"#;
+
+/// The script's one line on stdout, and its two files removed.
+const GPU_SAY: &str = r#"foreach ($path in $outPath, $errPath) { if ($path) { Remove-Item -LiteralPath $path -Force -ErrorAction SilentlyContinue } }
 if ($resultCode -eq '') { $resultCode = 'none' }
 if ($line.Length -gt 300) { $line = $line.Substring(0, 300) }
 [Console]::Out.WriteLine('agentspace-result ' + $resultCode + ' ' + $line)
+"#;
+
+/// The GPU setup's look at all its parts in one command (#0650): it starts every script of `checks`, each with its
+/// arguments, before it waits for any, and prints one line for each, in their order, as that part's own command
+/// does. It is sent as [`gpu_part`]'s is and under the same rules; it stamps nothing and takes no mutex.
+///
+/// - **One that cannot be started, or that fails, MUST NOT cost another its line**: its own says so.
+/// - The lines come only once the scripts before them have ended, so one that never ends costs the whole look its
+///   answer, at Run Command's limit.
+fn gpu_look(checks: &[(&str, String)]) -> String {
+    let starts: String = checks
+        .iter()
+        .map(|(script, arguments)| GPU_LOOK_START.replace("<START>", &gpu_start(script, arguments)))
+        .collect();
+    GPU_LOOK
+        .replace("<STARTS>", &starts)
+        .replace("<NEW>", GPU_NEW)
+        .replace("<END>", GPU_END)
+        .replace("<THROWN>", GPU_THROWN)
+        .replace("<SAY>", GPU_SAY)
+}
+
+/// [`gpu_look`]'s text: every script started, and then each one's end.
+const GPU_LOOK: &str = r#"$ErrorActionPreference = 'Continue'
+$ProgressPreference = 'SilentlyContinue'
+$looks = @()
+<STARTS>foreach ($look in $looks) {
+$resultCode = 'none'
+$line = $look.Line
+$child = $look.Child
+$outPath = $look.Out
+$errPath = $look.Err
+try {
+<END>} <THROWN><SAY>}
 exit 0
+"#;
+
+/// One script's start in [`GPU_LOOK`], kept for its end.
+const GPU_LOOK_START: &str = r#"<NEW>try {
+<START>} <THROWN>$looks += New-Object PSObject -Property @{ Line = $line; Child = $child; Out = $outPath; Err = $errPath }
 "#;
 
 /// What an install's command does before its script:
@@ -707,22 +779,22 @@ pub fn gpu_setup(gpu: &str) -> Option<GpuSetup> {
     if gpu != "l4" && gpu != "l40s" {
         return None;
     }
-    let parts = GPU_PARTS.map(|(name, script, takes_gpu)| {
-        let with = |switch: &str| {
-            if takes_gpu {
-                format!("{switch} -Gpu {gpu}")
-            } else {
-                switch.to_string()
-            }
-        };
-        GpuPart {
-            name,
-            check_command: gpu_part(script, &with("-Check"), false),
-            install_command: gpu_part(script, &with("-Install"), true),
+    let with = |switch: &str, takes_gpu: bool| {
+        if takes_gpu {
+            format!("{switch} -Gpu {gpu}")
+        } else {
+            switch.to_string()
         }
+    };
+    let parts = GPU_PARTS.map(|(name, script, takes_gpu)| GpuPart {
+        name,
+        check_command: gpu_part(script, &with("-Check", takes_gpu), false),
+        install_command: gpu_part(script, &with("-Install", takes_gpu), true),
     });
+    let checks = GPU_PARTS.map(|(_, script, takes_gpu)| (script, with("-Check", takes_gpu)));
     Some(GpuSetup {
         parts: parts.into(),
+        look_command: gpu_look(&checks),
         ahead_fetch_command: gpu_ahead(gpu, false),
         ahead_install_command: gpu_ahead(gpu, true),
         mark_command: RESTART_MARK.to_string(),

@@ -160,7 +160,7 @@ fn encoded_commands() -> Vec<Sent> {
 
 /// The items of `scripts.rs` that are no script of the encoded form: what Run Command sends, a
 /// piece of another script, or no script at all.
-const NOT_ENCODED: [&str; 27] = [
+const NOT_ENCODED: [&str; 36] = [
     "PROGRAM_DATA",
     "WINDOWS_POWERSHELL",
     "plain_errors",
@@ -173,7 +173,16 @@ const NOT_ENCODED: [&str; 27] = [
     "PUSH",
     "PUSH_ZONE",
     "gpu_part",
+    "gpu_start",
     "GPU_PART",
+    "GPU_NEW",
+    "GPU_START",
+    "GPU_END",
+    "GPU_THROWN",
+    "GPU_SAY",
+    "gpu_look",
+    "GPU_LOOK",
+    "GPU_LOOK_START",
     "GPU_INSTALL_FIRST",
     "GPU_PARTS",
     "gpu_ahead",
@@ -631,6 +640,7 @@ fn gpu_commands(gpu: &str) -> Vec<(String, bool)> {
         commands.push((part.check_command, false));
         commands.push((part.install_command, true));
     }
+    commands.push((setup.look_command, false));
     commands.push((setup.mark_command, false));
     commands.push((setup.restart_command, false));
     commands.push((setup.boot_command, false));
@@ -693,6 +703,35 @@ fn the_gpu_setups_parts_are_the_three_scripts_in_order() {
     }
 }
 
+/// #0650: the look runs the very program and arguments of each part's own check, in the parts' order, each
+/// once, and every one is started before the first is waited for. It changes nothing on the host.
+#[test]
+fn the_look_starts_every_parts_own_check_before_it_waits_for_any() {
+    for gpu in GPUS {
+        let setup = WINDOWS.gpu_setup(gpu).unwrap();
+        let look = &setup.look_command;
+        let mut last = 0;
+        for part in &setup.parts {
+            let run = part
+                .check_command
+                .lines()
+                .find(|line| line.starts_with("$run = "))
+                .unwrap();
+            assert!(run.contains(" -Check"), "{run}");
+            assert_eq!(look.matches(run).count(), 1, "{run}");
+            let at = look.find(run).unwrap();
+            assert!(at > last, "{run}");
+            last = at;
+        }
+        assert_eq!(look.matches("Start-Process").count(), setup.parts.len());
+        assert_eq!(look.matches("WaitForExit()").count(), 1);
+        assert!(look.rfind("Start-Process") < look.find("WaitForExit()"));
+        for word in ["-Install", "-Fetch", "Mutex", "alive"] {
+            assert!(!look.contains(word), "{word}");
+        }
+    }
+}
+
 /// The SSM Agent on Windows takes an exit code of 3010 as an order to restart the host and run the
 /// command again, so no command MAY pass a script's code on; and Run Command reads two braces in a row
 /// as a parameter.
@@ -709,6 +748,12 @@ fn every_gpu_command_ends_by_exiting_zero_and_holds_no_double_brace() {
                 "<FIRST>",
                 "<SCRIPT>",
                 "<ARGUMENTS>",
+                "<NEW>",
+                "<START>",
+                "<STARTS>",
+                "<END>",
+                "<THROWN>",
+                "<SAY>",
                 "<GATE>",
                 "<CLEAR>",
                 "<INSTALLS>",
@@ -1170,11 +1215,17 @@ mod run {
                 r"C:\ProgramData\agentspace\alive",
                 &plain(&dir.join("alive")),
             );
-        let file = dir.join("command.ps1");
-        std::fs::write(&file, isolated(&text)).unwrap();
+        run_as_agent(dir, "command.ps1", &text)
+    }
+
+    /// Runs `text` under Windows PowerShell 5.1 as Run Command does, from the script file `name` in `dir`,
+    /// and gives its stdout.
+    fn run_as_agent(dir: &Path, name: &str, text: &str) -> String {
+        let file = dir.join(name);
+        std::fs::write(&file, isolated(text)).unwrap();
         let output = output_of(
             dir,
-            self::command(dir)
+            command(dir)
                 .args([
                     "-NoProfile",
                     "-NonInteractive",
@@ -1189,6 +1240,131 @@ mod run {
         // The agent would restart the host for a command that exits 3010.
         assert_eq!(code(&output), Some(0), "{}", stdout(&output));
         stdout(&output)
+    }
+
+    /// Runs the look at all the parts, with `works` in place of the driver's, the desktop's and the viewer's
+    /// scripts (none there for `None`), and Windows PowerShell's program, or one that is not there, as its
+    /// PowerShell 7. In a stand-in `$dir` is `dir`, `Add-File` makes a file there, and `Wait-File` waits for one
+    /// for at most a minute.
+    fn gpu_look(dir: &Path, works: [Option<&str>; 3], interpreter: Option<&Path>) -> String {
+        let folder = dir.join("agentspace");
+        std::fs::create_dir_all(&folder).unwrap();
+        let names = [
+            "agentspace-gpu.ps1",
+            "agentspace-desktop-setup.ps1",
+            "agentspace-dcv.ps1",
+        ];
+        for (name, work) in names.iter().zip(works) {
+            let _ = std::fs::remove_file(folder.join(name));
+            if let Some(work) = work {
+                let stand_in = format!(
+                    "param([switch]$Check, [string]$Gpu)\r\n\
+                     $dir = '{}'\r\n\
+                     function Add-File([string]$File) {{ [IO.File]::WriteAllText($dir + '\\' + $File, '') }}\r\n\
+                     function Wait-File([string]$File) {{ foreach ($look in 1..600) {{ if (Test-Path -LiteralPath ($dir + '\\' + $File)) {{ return }}; Start-Sleep -Milliseconds 100 }}; Write-Output ($File + ' never came'); exit 99 }}\r\n\
+                     {work}\r\n",
+                    plain(dir)
+                );
+                std::fs::write(folder.join(name), stand_in).unwrap();
+            }
+        }
+        let missing = dir.join("no-pwsh.exe");
+        let mut text = WINDOWS.gpu_setup("l4").unwrap().look_command;
+        for (real, own) in [
+            (PROGRAM_DATA, plain(&folder)),
+            (
+                r"C:\Program Files\PowerShell\7\pwsh.exe",
+                plain(interpreter.unwrap_or(&missing)),
+            ),
+        ] {
+            assert!(text.contains(real), "{real}");
+            text = text.replace(real, &own);
+        }
+        run_as_agent(dir, "look.ps1", &text)
+    }
+
+    /// One line for each part, with its own code and its last line, whatever the others came to.
+    #[test]
+    fn a_look_prints_each_parts_code_and_last_line_in_the_parts_order() {
+        let dir = scratch("gpu-look");
+        let powershell = powershell();
+        let look = |works| gpu_look(&dir, works, Some(&powershell));
+        let form = "Write-Output ('Checked [' + $Gpu + '] ' + $Check); exit 0";
+        assert_eq!(
+            look([Some(form); 3]),
+            "agentspace-result 0 Checked [l4] True\r\nagentspace-result 0 Checked [] True\r\nagentspace-result 0 Checked [] True\r\n"
+        );
+        // One fails, one prints several lines, and one says it on stderr alone.
+        assert_eq!(
+            look([
+                Some(
+                    "Write-Output 'One.'; Write-Output 'Two.'; Write-Output ''; Write-Output 'Last.'; exit 0"
+                ),
+                Some("Write-Output 'Nobody is signed in.'; exit 10"),
+                Some("[Console]::Error.WriteLine('Broken.'); exit 3010"),
+            ]),
+            "agentspace-result 0 Last.\r\nagentspace-result 10 Nobody is signed in.\r\nagentspace-result 3010 Broken.\r\n"
+        );
+        // A line that is cut, one that prints nothing, and one that throws, each on one line.
+        let said = look([
+            Some("[Console]::Out.WriteLine('x' * 1000); exit 0"),
+            Some("exit 0"),
+            Some("throw 'It broke'"),
+        ]);
+        let lines: Vec<&str> = said.lines().collect();
+        assert_eq!(lines.len(), 3, "{said}");
+        assert_eq!(lines[0], format!("agentspace-result 0 {}", "x".repeat(300)));
+        assert_eq!(lines[1], "agentspace-result 0 ");
+        assert!(lines[2].starts_with("agentspace-result 1 "), "{said}");
+    }
+
+    /// One whose script is not there costs the others nothing, and with no PowerShell 7 none starts.
+    #[test]
+    fn a_look_gives_none_for_a_part_that_did_not_start() {
+        let dir = scratch("gpu-look-none");
+        let powershell = powershell();
+        let works = Some("Write-Output 'It works.'; exit 0");
+        let folder = plain(&dir.join("agentspace"));
+        assert_eq!(
+            gpu_look(&dir, [works, None, works], Some(&powershell)),
+            format!(
+                "agentspace-result 0 It works.\r\nagentspace-result none The script {folder}\\agentspace-desktop-setup.ps1 is not there.\r\nagentspace-result 0 It works.\r\n"
+            )
+        );
+        assert_eq!(
+            gpu_look(&dir, [works; 3], None),
+            "agentspace-result none PowerShell 7 is not there.\r\n".repeat(3)
+        );
+    }
+
+    /// Each script waits for the other two to have started, so three in a row would never end; and they end in
+    /// the other order than the lines': the driver's last and the viewer's first.
+    #[test]
+    fn a_look_runs_the_checks_side_by_side_and_keeps_the_parts_order() {
+        let dir = scratch("gpu-look-order");
+        let powershell = powershell();
+        let work = |name: &str, after: &str| {
+            let after = match after {
+                "" => String::new(),
+                after => format!("Wait-File '{after}-ends'; "),
+            };
+            format!(
+                "Add-File '{name}-begins'; foreach ($one in 'driver', 'desktop', 'viewer') {{ Wait-File ($one + '-begins') }}; {after}Write-Output 'The {name}.'; Add-File '{name}-ends'; exit 0"
+            )
+        };
+        let works = [
+            work("driver", "desktop"),
+            work("desktop", "viewer"),
+            work("viewer", ""),
+        ];
+        assert_eq!(
+            gpu_look(
+                &dir,
+                [Some(&works[0]), Some(&works[1]), Some(&works[2])],
+                Some(&powershell)
+            ),
+            "agentspace-result 0 The driver.\r\nagentspace-result 0 The desktop.\r\nagentspace-result 0 The viewer.\r\n"
+        );
     }
 
     #[test]
@@ -1365,24 +1541,7 @@ mod run {
 
     /// Runs `text` as Run Command does, from a script file, and gives its stdout.
     fn run_ahead(dir: &Path, text: &str) -> String {
-        let file = dir.join("ahead.ps1");
-        std::fs::write(&file, isolated(text)).unwrap();
-        let output = output_of(
-            dir,
-            command(dir)
-                .args([
-                    "-NoProfile",
-                    "-NonInteractive",
-                    "-ExecutionPolicy",
-                    "Bypass",
-                    "-File",
-                ])
-                .arg(plain(&file))
-                .env("PSExecutionPolicyPreference", "Bypass")
-                .stdin(Stdio::null()),
-        );
-        assert_eq!(code(&output), Some(0), "{}", stdout(&output));
-        let said = stdout(&output);
+        let said = run_as_agent(dir, "ahead.ps1", text);
         assert_eq!(said.lines().count(), 1, "{said}");
         said
     }

@@ -6941,8 +6941,9 @@ mod host_deploy_and_provision {
             }
         }
 
-        /// An AWS CLI that answers each command of the GPU setup with `line`, notes the command's
-        /// text, and answers every other call as [`FakeAws`] does.
+        /// An AWS CLI that answers each command of the GPU setup with `line`, and a look at all the parts
+        /// with one such line for each, notes the command's text, and answers every other call as
+        /// [`FakeAws`] does.
         struct GpuAws {
             inner: FakeAws,
             line: &'static str,
@@ -6982,14 +6983,23 @@ mod host_deploy_and_provision {
                     "get-command-invocation" if self.last_is_gpu.get() => Ok(json!({
                         "Status": "Success",
                         "StandardOutputContent": format!("{}\r\n", self.line)
+                            .repeat(checks_in(self.gpu_sent.borrow().last().unwrap()).max(1))
                     })),
                     _ => answer,
                 }
             }
         }
 
+        /// How many parts a command of the GPU setup checks.
+        fn checks_in(command: &str) -> usize {
+            command.matches(".ps1\\\" -Check").count()
+        }
+
         const WORKS: &str = "agentspace-result 0 It works.";
         const BROKEN: &str = "agentspace-result 10 It does not work.";
+        /// Two looks at all the parts.
+        const ALL_WORK: &str = "agentspace-result 0 It works.\r\nagentspace-result 0 It works.\r\nagentspace-result 0 It works.\r\n";
+        const NO_DESKTOP: &str = "agentspace-result 0 It works.\r\nagentspace-result 10 It does not work.\r\nagentspace-result 0 It works.\r\n";
 
         /// `PROJECT`'s host on `platform`, `creating`, with `instance_type` recorded.
         fn typed(w: &World, platform: &str, instance_type: Option<&str>) -> (HostKey, Host) {
@@ -7054,7 +7064,8 @@ mod host_deploy_and_provision {
                     [format!("gpu begun gpu={gpu}"), "gpu done".to_string()]
                 );
                 let sent = aws.gpu_sent.borrow();
-                assert_eq!(sent.len(), 3);
+                assert_eq!(sent.len(), 1);
+                assert_eq!(checks_in(&sent[0]), 3);
                 assert!(sent[0].contains(&format!("-Check -Gpu {gpu} ")), "{gpu}");
             }
         }
@@ -7254,8 +7265,13 @@ mod host_deploy_and_provision {
                 let out = if asked.is_empty() {
                     return answer;
                 } else if asked.contains("-Check") {
-                    let works = !desktop || self.there.get();
-                    if works { WORKS } else { BROKEN }
+                    // The desktop is the second of the three.
+                    assert_eq!(checks_in(&asked), 3);
+                    if self.there.get() {
+                        ALL_WORK
+                    } else {
+                        NO_DESKTOP
+                    }
                 } else if asked.contains("-Install") {
                     assert!(desktop, "Another part was installed");
                     self.there.set(!self.restarts);
@@ -7422,8 +7438,8 @@ mod host_deploy_and_provision {
                     held,
                     "{what}"
                 );
-                // The three checks alone, and else an install too, which answers 10 here and so fails.
-                assert_eq!(aws.sent(), if held { 3 } else { 4 }, "{what}");
+                // The look alone, and else an install too, which answers 10 here and so fails.
+                assert_eq!(aws.sent(), if held { 1 } else { 2 }, "{what}");
             }
         }
 
@@ -7493,7 +7509,7 @@ mod host_deploy_and_provision {
             write_lease(&w, PROJECT, WINDOWS, "ready", "2099-01-01T00:00:00Z");
             let aws = GpuAws::saying(WORKS);
             step(&w, &key, &aws).unwrap();
-            assert_eq!(aws.sent(), 3);
+            assert_eq!(aws.sent(), 1);
         }
 
         /// Leases that cannot be read are never taken for none.
@@ -7506,7 +7522,7 @@ mod host_deploy_and_provision {
             std::fs::write(dir.join("leases.json"), "not json").unwrap();
             let aws = GpuAws::saying(BROKEN);
             assert!(step(&w, &key, &aws).is_err());
-            assert_eq!(aws.sent(), 3);
+            assert_eq!(aws.sent(), 1);
         }
 
         /// The run's `tailscale` step on `key`'s host, with no program to start: how it ended, what it

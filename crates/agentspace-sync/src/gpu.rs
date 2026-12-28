@@ -6,6 +6,8 @@
 //! - **It checks the platform's three parts, installs what is missing, restarts the host once when an
 //!   install asked for it, and checks all three again** ([`set_up`]). A quick start only checks the
 //!   driver ([`check_driver`]).
+//! - **All three are checked by one command, the platform's look, which runs their checks at the same time**
+//!   (#0650). A look that does not give exactly one result for each part gave no answer, of any part.
 //! - **A full run sends one command ahead** ([`start_ahead`]; D244 B5), as soon as the host has started: it
 //!   fetches what the setup needs while the first sync and the bootstrap still run, and on a host whose record
 //!   was not `ready` as the run began it installs it too. It is not waited for, and none of its ends is a
@@ -54,7 +56,7 @@ pub(crate) const AHEAD_COMMENT: &str = "agentspace provision: gpu ahead";
 /// How long Run Command may wait to deliver a command, in seconds, so that one the host never took
 /// cannot run later.
 pub(crate) const DELIVERY_SECONDS: u64 = 300;
-/// The execution time of a part's check, in seconds.
+/// The execution time of a part's check, and of a look at all of them, in seconds.
 pub(crate) const CHECK_SECONDS: u64 = 120;
 /// The execution time of a part's install, in seconds.
 pub(crate) const INSTALL_SECONDS: u64 = 1800;
@@ -82,9 +84,9 @@ pub(crate) const RESTART_LIMIT: Duration = Duration::from_secs(15 * 60);
 pub(crate) const RESTART_INTERVAL: Duration = Duration::from_secs(5);
 /// How long the checks after an install are retried, from the first pass.
 pub(crate) const RECHECK_LIMIT: Duration = Duration::from_secs(5 * 60);
-/// The pause between two passes.
-pub(crate) const RECHECK_INTERVAL: Duration = Duration::from_secs(10);
-/// How long one check of a retried pass is waited for, so that one whose end is lost leaves time for
+/// The pause between two passes, each of which is one command.
+pub(crate) const RECHECK_INTERVAL: Duration = Duration::from_secs(3);
+/// How long the command of a retried pass is waited for, so that one whose end is lost leaves time for
 /// another.
 pub(crate) const RECHECK_WAIT: Duration = Duration::from_secs(60);
 /// How long the quick start's driver check is retried, from the first.
@@ -98,7 +100,7 @@ const QUICK_POLLS_ALONE: Option<Duration> = Some(Duration::ZERO);
 /// The warning of a patch run that failed in the boot the restart made, which fails nothing.
 const PATCH_FAILED: &str = "The patch run after the GPU setup's restart failed; the setup goes on. See the host's patch log.";
 
-/// What the one line of a part's command starts with.
+/// What each line of a part's command, and of a look, starts with.
 const RESULT_PREFIX: &str = "agentspace-result ";
 /// What stands for a part's line when it printed none.
 const NO_LINE: &str = "it printed nothing";
@@ -292,9 +294,11 @@ pub(crate) fn set_up(
         .progress(&format!("Checking the GPU setup of {}...", on.id), None);
     let unended = ahead.filter(|ahead| !has_ended(on, ahead, note, false));
     let may_install = unended.is_some_and(|ahead| ahead.installs);
+    let looked = send_until_taken(on, &setup.look_command, CHECK_SECONDS, None, Resend::Always)?
+        .results(setup.parts.len())
+        .map_err(|why| no_answer(on, unanswered(&setup.parts), &why))?;
     let mut due: Vec<(&GpuPart, String)> = Vec::new();
-    for (n, part) in setup.parts.iter().enumerate() {
-        let said = result_of(on, part, &part.check_command, CHECK_SECONDS, Resend::Always)?;
+    for (n, (part, said)) in setup.parts.iter().zip(looked).enumerate() {
         match said.code.as_str() {
             // The driver is the first part.
             WORKS if n == 0 && may_install => {
@@ -353,7 +357,7 @@ pub(crate) fn set_up(
         restart_once(on, &setup, note)?;
     }
 
-    until_working(on, &setup.parts, RECHECK_LIMIT)?.map_err(|bad| {
+    until_working(on, &setup.look_command, &setup.parts, RECHECK_LIMIT)?.map_err(|bad| {
         Stop::Failed(failed_at(
             on,
             bad.part,
@@ -368,8 +372,17 @@ pub(crate) fn check_driver(on: &On<'_>) -> Result<(), Failure> {
     let setup = setup_of(on)?;
     on.say
         .progress(&format!("Checking the GPU driver of {}...", on.id), None);
-    let driver = &setup.parts[..setup.parts.len().min(1)];
-    until_working(on, driver, DRIVER_LIMIT)?.map_err(|bad| match &bad.last {
+    // The driver is the first part.
+    let Some(driver) = setup.parts.first() else {
+        return Ok(());
+    };
+    let checked = until_working(
+        on,
+        &driver.check_command,
+        std::slice::from_ref(driver),
+        DRIVER_LIMIT,
+    )?;
+    checked.map_err(|bad| match &bad.last {
         Ok(said) => ended(on, bad.part, "check", said),
         Err(why) => no_answer(on, bad.part, why),
     })
@@ -380,10 +393,12 @@ pub(crate) fn check_driver(on: &On<'_>) -> Result<(), Failure> {
 /// come back. It installs nothing and restarts nothing.
 pub(crate) fn check_viewer(on: &On<'_>) -> Result<(), Failure> {
     let setup = setup_of(on)?;
-    let viewer = setup.parts.iter().position(|part| part.name == "viewer");
+    let viewer = setup.parts.iter().find(|part| part.name == "viewer");
     // A setup with no part of that name has every part checked, so that none is passed over.
-    let parts = viewer.map_or(&setup.parts[..], |at| &setup.parts[at..=at]);
-    until_working(on, parts, RECHECK_LIMIT)?.map_err(|bad| {
+    let (command, parts) = viewer.map_or((&setup.look_command, &setup.parts[..]), |viewer| {
+        (&viewer.check_command, std::slice::from_ref(viewer))
+    });
+    until_working(on, command, parts, RECHECK_LIMIT)?.map_err(|bad| {
         failed_at(
             on,
             bad.part,
@@ -517,14 +532,20 @@ fn wait_for_new_boot(on: &On<'_>, question: &str) -> Result<(), Failure> {
     }
 }
 
+/// The part that a message names when a look at `parts` gave no answer, which says nothing of any one of
+/// them: the first, since the others need it.
+fn unanswered(parts: &[GpuPart]) -> &'static str {
+    parts.first().map_or("checks", |part| part.name)
+}
+
 /// The first part that did not work in a retried check's last pass, and what its check came to: its
-/// result, or why there was none.
-struct NotWorking<'a> {
-    part: &'a str,
+/// result, or why there was none, which is then the whole pass's and is given to the first part.
+struct NotWorking {
+    part: &'static str,
     last: Result<Said, String>,
 }
 
-impl NotWorking<'_> {
+impl NotWorking {
     /// Its line, for a message.
     fn line(&self) -> String {
         match &self.last {
@@ -534,32 +555,37 @@ impl NotWorking<'_> {
     }
 }
 
-/// Checks `parts`, all in one pass, until every one works in the same pass, for `limit` from the first
-/// pass. Any other answer, or none, is a part that does not work yet; the outer failure is one that ends
-/// the step at once.
-fn until_working<'a>(
+/// Checks `parts` by `command`, which gives one result for each of them in their order, until every one
+/// works in the same pass, for `limit` from the first pass. Any other answer, or none, is a part that does
+/// not work yet; the outer failure is one that ends the step at once.
+fn until_working(
     on: &On<'_>,
-    parts: &'a [GpuPart],
+    command: &str,
+    parts: &[GpuPart],
     limit: Duration,
-) -> Result<Result<(), NotWorking<'a>>, Failure> {
+) -> Result<Result<(), NotWorking>, Failure> {
     let started = on.clock.now();
     loop {
-        let mut bad = None;
-        for part in parts {
-            let tried = try_once(
-                on,
-                &part.check_command,
-                CHECK_SECONDS,
-                Some((started + limit).min(on.clock.now() + RECHECK_WAIT)),
-            )?;
-            let last = tried.result();
-            if bad.is_none() && !last.as_ref().is_ok_and(|said| said.code == WORKS) {
-                bad = Some(NotWorking {
+        let tried = try_once(
+            on,
+            command,
+            CHECK_SECONDS,
+            Some((started + limit).min(on.clock.now() + RECHECK_WAIT)),
+        )?;
+        let bad = match tried.results(parts.len()) {
+            Ok(looked) => parts
+                .iter()
+                .zip(looked)
+                .find(|(_, said)| said.code != WORKS)
+                .map(|(part, said)| NotWorking {
                     part: part.name,
-                    last,
-                });
-            }
-        }
+                    last: Ok(said),
+                }),
+            Err(why) => Some(NotWorking {
+                part: unanswered(parts),
+                last: Err(why),
+            }),
+        };
         let Some(bad) = bad else {
             return Ok(Ok(()));
         };
@@ -583,11 +609,20 @@ impl Said {
     /// The result in a command's stdout, whose one line that is not blank MUST be
     /// `agentspace-result <code> <line>`; `None` for anything else.
     fn read(stdout: &str) -> Option<Said> {
-        let mut lines = stdout.lines().filter(|line| !line.trim().is_empty());
-        let rest = lines.next()?.strip_prefix(RESULT_PREFIX)?;
-        if lines.next().is_some() {
-            return None;
-        }
+        Said::read_all(stdout, 1)?.pop()
+    }
+
+    /// The `count` results in a command's stdout, whose lines that are not blank MUST each be one, and be
+    /// as many; `None` for anything else.
+    fn read_all(stdout: &str, count: usize) -> Option<Vec<Said>> {
+        let lines = stdout.lines().filter(|line| !line.trim().is_empty());
+        let said: Vec<Said> = lines.map(Said::of_line).collect::<Option<_>>()?;
+        (said.len() == count).then_some(said)
+    }
+
+    /// The result in one line.
+    fn of_line(line: &str) -> Option<Said> {
+        let rest = line.strip_prefix(RESULT_PREFIX)?;
         let (code, line) = rest.split_once(' ').unwrap_or((rest, ""));
         let code = code.trim();
         if code != "none" && code.parse::<i64>().is_err() {
@@ -625,12 +660,22 @@ impl Tried {
         matches!(self, Tried::Answered(stdout) if stdout.trim() == word)
     }
 
-    /// A part's result, or why there is none.
-    fn result(self) -> Result<Said, String> {
+    /// What it answered, as `read` reads it, or why there is no answer.
+    fn read<T>(self, read: impl Fn(&str) -> Option<T>) -> Result<T, String> {
         match self {
-            Tried::Answered(stdout) => Said::read(&stdout).ok_or_else(|| UNEXPECTED.to_string()),
+            Tried::Answered(stdout) => read(&stdout).ok_or_else(|| UNEXPECTED.to_string()),
             Tried::NotTaken(why) | Tried::Unknown(why) | Tried::NoAnswer(why) => Err(why),
         }
+    }
+
+    /// A part's result, or why there is none.
+    fn result(self) -> Result<Said, String> {
+        self.read(Said::read)
+    }
+
+    /// The results of a command that gives `count` of them, or why there is none.
+    fn results(self, count: usize) -> Result<Vec<Said>, String> {
+        self.read(|stdout| Said::read_all(stdout, count))
     }
 }
 

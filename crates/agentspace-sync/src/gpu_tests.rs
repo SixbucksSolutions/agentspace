@@ -131,6 +131,7 @@ impl HostPlatform for Made {
                     install_command: format!("install {name} {gpu}"),
                 })
                 .collect(),
+            look_command: format!("look {gpu}"),
             mark_command: MARK.to_string(),
             restart_command: RESTART.to_string(),
             boot_command: BOOT.to_string(),
@@ -145,6 +146,8 @@ impl HostPlatform for Made {
 /// Which command of the platform's a Run Command carries.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 enum Cmd {
+    /// The one look at all three parts.
+    Look,
     Check(usize),
     Install(usize),
     Mark,
@@ -161,6 +164,9 @@ impl Cmd {
             if command.starts_with(start) {
                 return Cmd::Ahead(installs);
             }
+        }
+        if command.starts_with("look ") {
+            return Cmd::Look;
         }
         for (i, name) in PARTS.iter().enumerate() {
             if command.starts_with(&format!("check {name} ")) {
@@ -181,6 +187,7 @@ impl Cmd {
 
     fn shown(self) -> String {
         match self {
+            Cmd::Look => "look".to_string(),
             Cmd::Check(i) => format!("check {}", PARTS[i]),
             Cmd::Install(i) => format!("install {}", PARTS[i]),
             Cmd::Mark => "mark".to_string(),
@@ -203,6 +210,8 @@ enum Reply {
     Out(&'static str),
     /// The invocation ends in `Success` with `agentspace-result <code> <line>`.
     Result(&'static str, &'static str),
+    /// A look that ends in `Success` with this result of this part, the others' being the model's own.
+    Part(usize, &'static str, &'static str),
     /// The invocation ends in this status, with these details and this output.
     Ended(&'static str, &'static str, &'static str),
     /// The invocation never ends.
@@ -383,7 +392,11 @@ impl Host {
 
     /// The model's own output of a command, which the command's effect goes with.
     fn run(&self, cmd: Cmd) -> String {
+        if cmd == Cmd::Look {
+            return (0..3).map(|i| self.run(Cmd::Check(i))).collect();
+        }
         self.with(|s| match cmd {
+            Cmd::Look => unreachable!(),
             Cmd::Check(i) if s.there[i] => format!("agentspace-result 0 {}\r\n", WORKS[i]),
             Cmd::Check(i) => format!("agentspace-result 10 {}\r\n", MISSING[i]),
             Cmd::Install(i) => {
@@ -635,6 +648,14 @@ impl Aws for Host {
                     Some(Reply::Result(code, line)) => {
                         success(format!("agentspace-result {code} {line}\r\n"))
                     }
+                    Some(Reply::Part(part, code, line)) => {
+                        assert_eq!(cmd, Cmd::Look);
+                        let lines = (0..3).map(|i| match i == part {
+                            true => format!("agentspace-result {code} {line}\r\n"),
+                            false => self.run(Cmd::Check(i)),
+                        });
+                        success(lines.collect())
+                    }
                     Some(Reply::Ended(status, details, out)) => Ok(json!({
                         "Status": status, "StatusDetails": details, "ResponseCode": -1,
                         "StandardOutputContent": out, "StandardErrorContent": ""
@@ -672,7 +693,8 @@ impl Say for Host {
 
 // ---- What is expected -----------------------------------------------------------------------
 
-const CHECKS: [&str; 3] = ["check driver", "check desktop", "check viewer"];
+/// One pass of the three checks, which is one command.
+const CHECKS: [&str; 1] = ["look"];
 /// The work the run gives the set-up to do before a restart.
 const BEFORE_RESTART: &str = "before the restart";
 
@@ -733,12 +755,11 @@ fn with_every_part_there_nothing_is_installed_and_nothing_restarted() {
         let host = Host::ready();
         assert_eq!(host.set_up(gpu), Ok(()));
         assert_eq!(host.trace(), lines(&CHECKS), "{gpu}");
-        // Each check is the one of the GPU asked for.
-        for (i, sent) in host.sends().iter().enumerate() {
-            let parameters = sent.args.last().unwrap();
-            let want = format!("check {} {gpu}", PARTS[i]);
-            assert!(parameters.contains(&want), "{gpu}: {parameters}");
-        }
+        // The look is the one of the GPU asked for.
+        assert_eq!(
+            parameters(&host.sends()[0])["commands"],
+            json!([format!("look {gpu}")])
+        );
     }
 }
 
@@ -795,8 +816,8 @@ fn a_check_with_an_exit_outside_the_contract_fails_at_once() {
     for (part, code) in [(0, "1"), (1, "3010"), (2, "none"), (0, "none"), (2, "2")] {
         let host = Host::new([false; 3], ["0"; 3]);
         host.next(
-            Cmd::Check(part),
-            &[Reply::Result(code, "It broke:  twice over.")],
+            Cmd::Look,
+            &[Reply::Part(part, code, "It broke:  twice over.")],
         );
         let failure = host.set_up("l4").unwrap_err();
         assert_eq!(
@@ -806,7 +827,7 @@ fn a_check_with_an_exit_outside_the_contract_fails_at_once() {
                 &format!("its check ended with {code}: It broke:  twice over.")
             )
         );
-        assert_eq!(host.trace(), lines(&CHECKS[..=part]), "{code}");
+        assert_eq!(host.trace(), lines(&CHECKS), "{code}");
         assert_eq!(host.installs(), 0, "{code}");
         no_restart(&host);
     }
@@ -828,7 +849,7 @@ fn an_install_with_an_exit_outside_the_contract_fails_and_no_later_part_is_insta
         );
         assert_eq!(host.installs(), part + 1, "{code}");
         // The checks were made once, and none again.
-        assert_eq!(host.count(Cmd::Check(0)), 1);
+        assert_eq!(host.count(Cmd::Look), 1);
         no_restart(&host);
     }
     // An install that asked for a restart before the one that fails restarts nothing.
@@ -857,16 +878,15 @@ fn a_part_that_still_fails_after_its_setup_is_named_at_the_five_minute_bound() {
         );
         assert_eq!(host.installs(), 2, "A second install: {exit}");
         assert_eq!(host.count(Cmd::Restart), restarts, "{exit}");
-        // All three are asked in each pass, so a pass is never cut at the first that fails.
-        let driver = host.sends_of(Cmd::Check(0));
-        let viewer = host.sends_of(Cmd::Check(2));
-        assert_eq!(driver.len(), viewer.len(), "{exit}");
-        let passes = &driver[1..];
+        // Each pass is one look and nothing else.
+        assert!((0..3).all(|part| host.count(Cmd::Check(part)) == 0));
+        let looks = host.sends_of(Cmd::Look);
+        let passes = &looks[1..];
         assert!(passes.len() >= 3, "{exit}: {} passes", passes.len());
         for pair in passes.windows(2) {
             let gap = pair[1].at - pair[0].at;
             assert!(
-                gap >= secs(10) && gap <= secs(20),
+                gap >= secs(3) && gap <= secs(5),
                 "{exit}: {gap:?} between passes"
             );
         }
@@ -882,17 +902,18 @@ fn a_part_that_still_fails_after_its_setup_is_named_at_the_five_minute_bound() {
 fn a_part_that_passes_only_on_a_later_pass_is_passed() {
     let host = Host::missing(1, "0");
     host.next(
-        Cmd::Check(1),
+        Cmd::Look,
         &[
             // The first check, then one pass for each way of not being ready.
-            Reply::Result("10", "Not there."),
-            Reply::Result("10", "Not yet."),
-            Reply::Result("1", "A bad exit."),
-            Reply::Result("none", "It did not start."),
-            Reply::Result("3010", "A restart, asked by a check."),
+            Reply::Part(1, "10", "Not there."),
+            Reply::Part(1, "10", "Not yet."),
+            Reply::Part(1, "1", "A bad exit."),
+            Reply::Part(1, "none", "It did not start."),
+            Reply::Part(1, "3010", "A restart, asked by a check."),
             Reply::Out(""),
             Reply::Out("something else\r\n"),
-            Reply::Ended("Failed", "Failed", "agentspace-result 0 No.\r\n"),
+            Reply::Out(TWO_WORK),
+            Reply::Ended("Failed", "Failed", THREE_WORK),
             Reply::Ended("TimedOut", "ExecutionTimedOut", ""),
             Reply::SendFails("An error occurred (ThrottlingException): slow down"),
             Reply::NoId,
@@ -901,9 +922,91 @@ fn a_part_that_passes_only_on_a_later_pass_is_passed() {
     assert_eq!(host.set_up("l4"), Ok(()));
     assert_eq!(host.installs(), 1);
     no_restart(&host);
-    assert_eq!(host.count(Cmd::Check(1)), 12, "{:?}", host.trace());
-    assert_eq!(host.count(Cmd::Check(0)), 12);
-    assert_eq!(host.count(Cmd::Check(2)), 12);
+    assert_eq!(host.count(Cmd::Look), 13, "{:?}", host.trace());
+}
+
+/// Three lines of a look, each saying that its part works.
+const THREE_WORK: &str =
+    "agentspace-result 0 One.\r\nagentspace-result 0 Two.\r\nagentspace-result 0 Three.\r\n";
+/// Such a look with a line short.
+const TWO_WORK: &str = "agentspace-result 0 One.\r\nagentspace-result 0 Two.\r\n";
+
+/// A look MUST give one result for each part. One that gives fewer, more or something else has answered
+/// nothing of any part, so nothing is installed by it, and the message names the first part.
+#[test]
+fn a_look_that_is_not_one_result_for_each_part_is_no_answer_of_any() {
+    for out in [
+        "",
+        "agentspace-result 10 Missing.\r\n",
+        TWO_WORK,
+        "agentspace-result 0 1.\r\nagentspace-result 0 2.\r\nagentspace-result 0 3.\r\nagentspace-result 0 4.\r\n",
+        "agentspace-result 0 1.\r\nsomething else\r\nagentspace-result 0 3.\r\n",
+        "agentspace-result 0 1.\r\nagentspace-result 10 2.\r\nagentspace-result what 3.\r\n",
+        "something else\r\nagentspace-result 0 1.\r\nagentspace-result 0 2.\r\nagentspace-result 0 3.\r\n",
+    ] {
+        let host = Host::ready();
+        host.next(Cmd::Look, &[Reply::Out(out)]);
+        assert_eq!(
+            host.set_up("l4").unwrap_err().message,
+            part_failed(
+                "driver",
+                "its command got no answer (an unexpected answer)."
+            ),
+            "{out:?}"
+        );
+        assert_eq!(host.trace(), lines(&CHECKS), "{out:?}");
+    }
+    // Blank lines count for nothing, and a result with no words is one.
+    let host = Host::ready();
+    host.next(
+        Cmd::Look,
+        &[Reply::Out(
+            "\r\nagentspace-result 0 1.\r\n\r\nagentspace-result 0 \r\nagentspace-result 0 3.\r\n",
+        )],
+    );
+    assert_eq!(host.set_up("l4"), Ok(()));
+    assert_eq!(host.installs(), 0);
+}
+
+/// Of the parts that do not work in the last pass the first is named; a last pass with no answer names the
+/// driver, with why there was none.
+#[test]
+fn a_last_pass_names_the_first_part_that_does_not_work_or_the_driver_when_it_had_no_answer() {
+    let why_after = |reply: Reply| {
+        let host = Host::missing(1, "0");
+        host.next(Cmd::Look, &[Reply::Part(1, "10", "Not there.")]);
+        host.always(Cmd::Look, reply);
+        let message = host.set_up("l4").unwrap_err().message;
+        assert_eq!(host.installs(), 1, "{message}");
+        message
+    };
+    let still = |part: &str, line: &str| {
+        part_failed(
+            part,
+            &format!("it still does not work after its setup: {line}"),
+        )
+    };
+    assert_eq!(
+        why_after(Reply::Out(
+            "agentspace-result 0 1.\r\nagentspace-result 10 Two.\r\nagentspace-result 1 Three.\r\n"
+        )),
+        still("desktop", "Two.")
+    );
+    assert_eq!(
+        why_after(Reply::Part(2, "10", "No viewer.")),
+        still("viewer", "No viewer.")
+    );
+    assert_eq!(
+        why_after(Reply::Ended("Failed", "Failed", THREE_WORK)),
+        still("driver", "its command got no answer (Failed).")
+    );
+    assert_eq!(
+        why_after(Reply::Out(TWO_WORK)),
+        still(
+            "driver",
+            "its command got no answer (an unexpected answer)."
+        )
+    );
 }
 
 // ---- The restart ----------------------------------------------------------------------------
@@ -988,7 +1091,7 @@ fn a_host_that_does_not_restart_is_told_apart_from_one_that_does_not_come_back()
     assert!(elapsed >= secs(900) && elapsed <= secs(930), "{elapsed:?}");
     assert_eq!(host.count(Cmd::Restart), 1);
     assert_eq!(host.count(Cmd::Patch), 0);
-    assert_eq!(host.count(Cmd::Check(0)), 1);
+    assert_eq!(host.count(Cmd::Look), 1);
 
     // It answers `same-boot` for a while, goes down and stays down.
     for down_after in [secs(120), secs(0)] {
@@ -1010,7 +1113,7 @@ fn a_host_that_does_not_restart_is_told_apart_from_one_that_does_not_come_back()
         );
         assert_eq!(host.count(Cmd::Restart), 1);
         assert_eq!(host.count(Cmd::Patch), 0);
-        assert_eq!(host.count(Cmd::Check(0)), 1);
+        assert_eq!(host.count(Cmd::Look), 1);
     }
 
     // It is down when first asked and comes back inside the bound.
@@ -1082,14 +1185,8 @@ fn a_second_restart_by_the_new_boots_patch_run_is_waited_out() {
     assert_eq!(host.count(Cmd::Restart), 1);
     let asked: Vec<u8> = host.sends_of(Cmd::Patch).iter().map(|s| s.boot).collect();
     assert_eq!((asked.first(), asked.last()), (Some(&2), Some(&3)));
-    for part in 0..3 {
-        let boots: Vec<u8> = host
-            .sends_of(Cmd::Check(part))
-            .iter()
-            .map(|s| s.boot)
-            .collect();
-        assert_eq!(boots, [1, 3], "{part}");
-    }
+    let boots: Vec<u8> = host.sends_of(Cmd::Look).iter().map(|s| s.boot).collect();
+    assert_eq!(boots, [1, 3]);
 }
 
 #[test]
@@ -1112,7 +1209,7 @@ fn a_patch_run_of_the_new_boot_that_failed_is_a_warning_and_no_failure() {
     );
     let reason = host.with(|s| s.notes[3].1.clone());
     assert!(reason.is_some_and(|r| !r.is_empty()));
-    assert_eq!(host.count(Cmd::Check(0)), 2);
+    assert_eq!(host.count(Cmd::Look), 2);
 }
 
 // ---- One command ----------------------------------------------------------------------------
@@ -1145,11 +1242,11 @@ fn each_send_has_its_arguments_its_time_limits_and_the_hosts_region() {
     );
     assert_eq!(
         parameters(first),
-        json!({ "commands": ["check driver l4"], "executionTimeout": ["120"] })
+        json!({ "commands": ["look l4"], "executionTimeout": ["120"] })
     );
     for sent in host.sends() {
         let limit = match sent.cmd {
-            Cmd::Check(_) => "120",
+            Cmd::Look | Cmd::Check(_) => "120",
             Cmd::Install(_) => "1800",
             Cmd::Mark | Cmd::Restart | Cmd::Boot => "60",
             // The patch wait's own command, with its own comment and arguments. No ahead command is sent here.
@@ -1169,11 +1266,12 @@ fn each_send_has_its_arguments_its_time_limits_and_the_hosts_region() {
 
 #[test]
 fn a_command_that_never_ends_fails_after_its_time_and_five_minutes() {
-    for (cmd, part, execution) in [(Cmd::Check(1), 1, 120), (Cmd::Install(1), 1, 1800)] {
-        let host = Host::missing(part, "0");
+    // A look with no answer says nothing of any part, and names the first.
+    for (cmd, named, execution) in [(Cmd::Look, 0, 120), (Cmd::Install(1), 1, 1800)] {
+        let host = Host::missing(1, "0");
         host.always(cmd, Reply::Hang);
         let message = host.set_up("l4").unwrap_err().message;
-        let start = part_failed(PARTS[part], "its command got no answer (");
+        let start = part_failed(PARTS[named], "its command got no answer (");
         assert!(message.starts_with(&start), "{message}");
         assert!(message.ends_with(")."), "{message}");
         assert_eq!(host.count(cmd), 1, "{message}");
@@ -1198,10 +1296,10 @@ fn a_command_that_never_ends_fails_after_its_time_and_five_minutes() {
 #[test]
 fn a_status_that_is_not_success_fails_and_is_named() {
     for (cmd, status) in [
-        (Cmd::Check(0), "TimedOut"),
+        (Cmd::Look, "TimedOut"),
         (Cmd::Install(0), "TimedOut"),
         (Cmd::Install(0), "Failed"),
-        (Cmd::Check(0), "Cancelled"),
+        (Cmd::Look, "Cancelled"),
     ] {
         let host = Host::missing(0, "0");
         host.always(
@@ -1255,12 +1353,12 @@ fn a_host_not_online_or_a_send_that_fails_is_tried_again_for_five_minutes() {
 
     let host = Host::ready();
     host.always(
-        Cmd::Check(0),
+        Cmd::Look,
         Reply::SendFails("An error occurred (ThrottlingException)"),
     );
     let message = host.set_up("l4").unwrap_err().message;
     assert!(message.starts_with(&start), "{message}");
-    let sends = host.sends_of(Cmd::Check(0));
+    let sends = host.sends_of(Cmd::Look);
     assert!(sends.len() >= 60 && sends.len() <= 62, "{}", sends.len());
     for pair in sends.windows(2) {
         assert_eq!(pair[1].at - pair[0].at, secs(5));
@@ -1275,22 +1373,21 @@ fn a_refused_command_fails_at_once_wherever_it_comes_from() {
     let refused = || Reply::Ended("Failed", "AccessDenied", "");
     // The command, its attempt that is refused, and whether the install before asks a restart.
     let places = [
-        (Cmd::Check(0), 1, "0"),
-        (Cmd::Check(2), 1, "0"),
+        (Cmd::Look, 1, "0"),
         (Cmd::Install(0), 1, "0"),
-        (Cmd::Check(0), 2, "0"),
+        (Cmd::Look, 2, "0"),
         (Cmd::Mark, 1, "3010"),
         (Cmd::Restart, 1, "3010"),
         (Cmd::Boot, 1, "3010"),
         (Cmd::Patch, 1, "3010"),
-        (Cmd::Check(1), 2, "3010"),
+        (Cmd::Look, 2, "3010"),
     ];
     for (cmd, attempt, exit) in places {
         for reply in [refused(), Reply::SendFails(DENIED)] {
             let host = Host::missing(0, exit);
             let mut replies = Vec::new();
             for _ in 1..attempt {
-                replies.push(Reply::Result("10", "Missing."));
+                replies.push(Reply::Part(0, "10", "Missing."));
             }
             replies.push(reply.clone());
             host.next(cmd, &replies);
@@ -1362,7 +1459,7 @@ fn a_held_host_whose_parts_all_work_is_set_up_with_nothing_installed() {
     host.with(|s| s.held_from = Some(1));
     assert_eq!(host.stopped("l4"), Ok(()));
     assert_only_checked(&host);
-    assert_eq!(host.sends().len(), 3);
+    assert_eq!(host.trace(), lines(&CHECKS));
 }
 
 #[test]
@@ -1380,7 +1477,7 @@ fn a_held_host_whose_check_fails_is_neither_installed_on_nor_restarted() {
     // A check that broke has failed as well.
     let host = Host::ready();
     host.with(|s| s.held_from = Some(1));
-    host.next(Cmd::Check(1), &[Reply::Result("1", "It broke.")]);
+    host.next(Cmd::Look, &[Reply::Part(1, "1", "It broke.")]);
     let stop = host.stopped("l4").unwrap_err();
     assert_eq!(
         stop.clone().failure().message,
@@ -1419,7 +1516,7 @@ fn a_lease_that_becomes_ready_during_the_setup_stops_the_next_install_and_the_re
 fn a_command_with_no_answer_on_a_held_host_is_a_failure_a_later_run_can_put_right() {
     let host = Host::ready();
     host.with(|s| s.held_from = Some(1));
-    host.next(Cmd::Check(0), &[Reply::Ended("Failed", "Failed", "")]);
+    host.next(Cmd::Look, &[Reply::Ended("Failed", "Failed", "")]);
     assert!(matches!(host.stopped("l4"), Err(Stop::Failed(_))));
 }
 
@@ -1433,11 +1530,11 @@ fn a_check_whose_end_is_lost_leaves_time_for_another() {
 
     let host = Host::missing(0, "0");
     host.next(
-        Cmd::Check(0),
-        &[Reply::Result("10", "No driver."), Reply::Hang],
+        Cmd::Look,
+        &[Reply::Part(0, "10", "No driver."), Reply::Hang],
     );
     assert_eq!(host.set_up("l4"), Ok(()));
-    assert_eq!(host.count(Cmd::Check(0)), 3);
+    assert_eq!(host.count(Cmd::Look), 3);
 }
 
 #[test]
@@ -1456,7 +1553,7 @@ fn the_driver_check_passes_later() {
     assert_eq!(host.count(Cmd::Check(0)), 4);
     assert_eq!(host.sends().len(), 4);
     for pair in host.sends().windows(2) {
-        assert!(pair[1].at - pair[0].at >= secs(10), "{pair:?}");
+        assert!(pair[1].at - pair[0].at >= secs(3), "{pair:?}");
     }
 }
 
