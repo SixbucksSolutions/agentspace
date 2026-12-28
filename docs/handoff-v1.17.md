@@ -17,7 +17,7 @@ The keeper runs it on the laptop: `py -3 scripts\live\aws-age-check.py`, from 8e
 |---|---|---|
 | 2:25pm and 3:04pm | Two rehearsals, at 5 and 6 hours | 49 of 49 calls worked in both. The second gave exit 0. They say nothing about age |
 | 9:09pm, 2026-12-27 | 12 hours 2 minutes | **Exit 0, 50 of 50 calls worked, nothing left. Its control was not refused,** so it shows that each call works at that age and nothing about the role (D215 C3) |
-| About 1:00am, 2026-12-28 | Nearly 16 hours | To run again, for a control that is refused |
+| About 9:30am, 2026-12-28 | Over 24 hours | To run again, for a control that is refused |
 | After 1:07pm, 2026-12-28 | Over 28 hours | To run. **This one decides** |
 | The same hour | A real lease for a throwaway project with no host, to `ready`, then its retire | To run |
 
