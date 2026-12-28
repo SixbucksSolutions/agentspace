@@ -3,8 +3,11 @@
 //!
 //! RFC 2119 keywords, and the capitals are load-bearing.
 //!
-//! Windows refuses a link to a program that was made a moment ago while a scanner reads it, with
-//! error 5 (found under load, 2026-12-28). So a refused link is tried again, for LIMIT at most.
+//! Several test programs can build one stand-in at the same time. Until #0638 each renamed its own
+//! over the one in place, and a link to the one being replaced failed: not found on Linux, 2 of 100
+//! programs, and most likely error 5 on Windows, 3 of 40 under load (2026-12-28). So nothing is
+//! replaced. A refused link is tried again as well, for LIMIT at most, since another program, such as a
+//! scanner, MAY hold a file that was made a moment ago.
 
 use std::fs;
 use std::io;
@@ -16,8 +19,7 @@ const LIMIT: Duration = Duration::from_secs(10);
 /// Links `to` to the program `from`. `Ok(false)` when there is something at `to` already, which is
 /// never replaced.
 ///
-/// The program is opened for reading first: that waits for a scanner that has it, where the link
-/// alone is refused.
+/// The program is opened for reading first, so that one that cannot be read yet is tried again too.
 pub fn link(from: &Path, to: &Path) -> io::Result<bool> {
     let until = Instant::now() + LIMIT;
     loop {

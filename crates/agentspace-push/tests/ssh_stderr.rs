@@ -89,7 +89,7 @@ fn write_ssh(sb: &Sandbox, stderr_bytes: &[u8], then: Then) {
             if then == Then::ConfirmLeavingAHolder {
                 // The holder leaves `holder-ended.txt` as it ends, so the test can see whether it has.
                 fs::write(sb.standin.join("holder.cmd"), HOLDER_CMD).unwrap();
-                line("start \"\" /b cmd /c \"call \"%~dp0holder.cmd\"\"");
+                line("start \"\" /b cmd /c call \"%~dp0holder.cmd\"");
             }
             line(&format!("echo {}", hash_line()));
             line(&format!("echo zone {NEW_YORK}"));
@@ -330,7 +330,9 @@ fn in_caller_mode_a_process_holding_the_pipe_open_does_not_lengthen_the_push() {
     // The holder may hold the stdout pipe as well, which is waited for, here for at most 1.5
     // seconds.
     let ssh = relaying_ssh(&sb, sink, false, (20_000, 1_500));
+    let started = Instant::now();
     let result = run_ssh(&ssh);
+    let took = started.elapsed();
     // That the holder still runs shows that its end was not waited for, however long the stand-in took
     // to start.
     let ended = sb.standin.join("holder-ended.txt");
@@ -351,6 +353,11 @@ fn in_caller_mode_a_process_holding_the_pipe_open_does_not_lengthen_the_push() {
         "The ssh did not exit on its own: {result:?}"
     );
     assert!(!ended_first, "The push waited for the pipe's other holder");
+    // Never longer than the push's own two limits together, 20 and 1.5 seconds, with 6 to spare.
+    assert!(
+        took < Duration::from_millis(27_500),
+        "The push took {took:?}, more than its two limits together"
+    );
     assert_eq!(at_return, b"ssh: a warning\r\nssh: another warning\r\n");
     assert_eq!(later, at_return);
     // It did run, then: a holder that never started leaves no file.

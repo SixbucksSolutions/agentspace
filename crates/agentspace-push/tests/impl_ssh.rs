@@ -9,7 +9,7 @@ mod impl_support;
 use agentspace_push::{SSH_LIMIT, STDOUT_WAIT, SshResult, SshRun, SystemSsh, ssh_args};
 use impl_support::{
     Bystander, CONTENT, HUNG_TREE, Sandbox, end_own_process, ended_within, is_running,
-    left_running, proc_running, remote_command, until_recorded,
+    left_running, remote_command, until_recorded,
 };
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
@@ -256,7 +256,9 @@ fn a_stdout_that_does_not_end_is_waited_for_a_while_and_taken_as_empty() {
     let result = run(&short, &standard_args(), CONTENT.as_bytes());
     let took = started.elapsed();
     let sleeper = sb.pid("grand", 1);
-    let still_held = sleeper.map(proc_running);
+    // Watched for a while: a process that ends closes the pipe before it counts as ended, so a push that
+    // waited for its end could still find it running at first.
+    let still_held = sleeper.map(|p| !ended_within(p, 3 * SECOND));
     if let Some(sleeper) = sleeper {
         end_own_process(sleeper);
     }
@@ -270,7 +272,8 @@ fn a_stdout_that_does_not_end_is_waited_for_a_while_and_taken_as_empty() {
         "The process that holds the stdout was waited for to its end, or was not recorded (None)"
     );
     assert!(stdout.is_empty(), "The stdout was not taken as empty");
-    assert!(took >= 2 * SECOND, "It took {took:?}");
+    // Never longer than the push's own two limits together, 20 and 2 seconds, with 6 to spare.
+    assert!(took >= 2 * SECOND && took < 28 * SECOND, "It took {took:?}");
 }
 
 #[test]
