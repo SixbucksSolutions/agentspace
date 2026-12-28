@@ -8197,7 +8197,7 @@ apply D153 F3; U1 narrows it.
 - **U3, a failed release step asks nothing:** the stop is asked only after a release step that
   succeeded. A retry of a lease already `released` succeeds, and asks again when no live lease
   remains, which `-Unleased` makes harmless.
-- **U4, `-Unleased`'s protocol,** as `retire` takes its locks, in the order of the locks (state.md):
+- **U4, P6's text says that both limits are agentspace's own:** 32 GiB at the least, and at the most 512 on Linux and 16,384 on Windows.
   it needs `-Host`, and with `-All` is a usage error; it tries the host's `provision.lock` without
   waiting and holds it for its life, and finding it held stops nothing; it then waits for the lease
   state lock, reads the lease state file, and with a live lease of the project on the platform
@@ -11346,7 +11346,7 @@ RFC 2119 keywords; the capitals are load-bearing. **Terry, 2026-12-27: "Yes. Lay
 - **U1, `agentspace-operator aws-roles`** makes both roles, `agentspace-run-command` and `agentspace-stacks`, and their profiles, from the policies built into it. It replaces README's steps by hand. A repeat changes nothing. `-Check` changes nothing and says what differs, and `-Remove` takes the profiles out first, then the roles.
 - **U2, it prints every change and asks for a typed yes before the first one.** With no console it fails and changes nothing, so no agent can make a role by itself. `-Check` needs no console. **Changed during T01** (Terry, 2026-12-27: "Can we take me out of the loop, Can you or keeper do it, at least with my explicit go ahead?"): `-Confirm agentspace-stacks` stands for the typed yes, as `retire -Confirm` does, so the keeper can run it. A session MUST NOT give it without his explicit word for these roles.
 - **U3, the settings file is Terry's.** The command MUST change its own two profiles alone, keep every other byte, and write through a temporary file in the same folder, with a copy of the old one kept.
-- **U4, it prints no account ID, ARN or user name** but in the changes it asks a yes for.
+- **U4, P6's text says that both limits are agentspace's own:** 32 GiB at the least, and at the most 512 on Linux and 16,384 on Windows.
 
 **A refusal says what it is (#0542):**
 - **R1, a new cause, `stack-refused`,** in the host's note and in the lease's one line, when AWS refused a stack for want of a right or of a valid token, or when the role could not be taken. It names `agentspace-operator aws-roles -Check`, then `aws login --remote`. It MUST NOT claim that the sign-in is old, which the text cannot show.
@@ -11783,3 +11783,10 @@ Each story has its own dev lead, Opus/high, and the turn one Windows runner on t
 - **L5, the install,** on Terry's word given ahead: v1.16 is in Completed, both stories are merged, the Windows checks and L4 have passed, and no lease is `pending`. Then the programs, the keeper program's restart, and agentspace's host's sync.
 - **L6, after it,** the keeper reads every volume once and lowers what is above 3,000 and 125 (Terry, 2026-12-27), and D222 and AGENTS.md's words on it end (D230 X8).
 - **L7, D230 X7's order is changed: a project's lease line loses its figures right AFTER the install, not before it.** The installed programs raise a disk that is named without them, so a line changed early would bring back the speed it is there to avoid. After the install a line that still has them is refused with words that say what to leave out, and nothing is made. The architect tells each project's keeper when, and each checks `create --help` for itself first. Xpired's, mileagedollartracker's and CitiesSpire's want Terry's own word for it; swimcoach's, mobileflow's and personal-assistant's do not, and in ItineraryWatch its architect makes the change.
+
+**Rulings during T01** (architect, 2026-12-28):
+- **U1, S02 also owns three texts of `box/system/agentspace-disk`** and their tests, which P1 left out. They told a person to run `disk -Add` with a speed, which P4 refuses. They now name the size alone, and the script does nothing else in another way. The file is part of what a Linux host is set up with, so each host's next start after the install is a full run, a few minutes longer. G6 still holds, since S01's draft does not have it.
+- **U2, P4's refusal is given for any command,** with any value or none, as the line is read. Help still comes first.
+- **U3, P3 looks at a part's key alone,** trimmed, in any case, with or without `=`, and before every other check of the disk.
+- **U4, P6's text says that both limits are agentspace's own:** 32 GiB at the least, and at the most 512 on Linux and 16,384 on Windows.
+- **U5, a disk that grows is asked for by its size alone,** and AWS says that it then keeps its speed. L4 shows it on a real disk that has 16,000 and 1,000.
