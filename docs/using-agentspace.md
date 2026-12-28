@@ -14,7 +14,7 @@ problem. So a project's agent MUST read this part before its first lease.
 | | agentspace | The project |
 |---|---|---|
 | **Compute** | Gives a host of at least the size that was asked, and says so when it cannot | Asks for what its work needs, and releases what it does not |
-| **Storage** | Keeps each data disk, with what is on it, over a stop, a start and a change of size. No release and no lease's end deletes one today | Asks for enough, and says which disk may go. A removal is for good |
+| **Storage** | **MUST keep every data disk that is to last between leases, each file on it bit for bit as it was,** as far as AWS keeps the disk ([what that means](#what-agentspace-promises-of-a-disk)). MUST NOT delete one unless it is certain that it may | Asks for enough, and says which disk may go. A removal is for good |
 | **Data** | **MUST NOT recover it, and MUST NOT copy it by itself.** What is deleted is gone, whoever deleted it | [Protects it, whole](#data-protection-is-the-projects). It MUST keep a copy, off the host, of what it cannot make again |
 | **The host** | Gives root, never takes it away, and keeps [what it manages](#agentspace-is-a-fully-managed-service) working and patched | Does what it likes with the rest. It MUST NOT change what agentspace manages. If it does, a host that does not come up, lost data and no more service are its own |
 | **The lease** | Stops the host when the last lease ends, or after an hour with no sign of life | MUST keep its lease alive while it works, by [working on the host or a touch](#proof-of-life). Programs that run when a host stops are ended |
@@ -137,6 +137,19 @@ the build does not serve it yet, it is not: each Linux size still has its old me
 agentspace manages, and any bad results are the project's own to bear, not agentspace's problem** (D226): a host that does
 not come up, lost data, or no more service. Agentspace does not look for such changes, owes no mending, and MAY retire
 such a host. **It never takes root away, and never fences it in.**
+
+### What agentspace promises of a disk
+
+- **agentspace MUST bring every data disk that is marked to last between leases to the next one, with every file on it bit
+  for bit as it was,** and its owner, rights and times: over a release, a stop, a start, a change of size and a change of
+  machine. Today every data disk is marked so by itself, until it is removed.
+- **When it puts another disk in the place of one, it MUST compare the two, file by file, before the old one goes.**
+- **It MUST NOT delete a disk unless it is certain that it may.** Not sure is no.
+- **"As it was" is what had reached the disk** when the host stopped. What a program still held in memory is the project's.
+- **The promise ends where AWS's ends, and agentspace MUST NOT claim more.** A disk is in one Availability Zone, and **the
+  loss of that zone is the loss of the data.** AWS gives such a disk (gp3) a durability of 99.8% to 99.9% a year, so of a
+  thousand disks one or two are lost in a year ([AWS's page](https://docs.aws.amazon.com/ebs/latest/userguide/ebs-volume-types.html),
+  read 2026-12-28). AWS's service level agreement for EBS is about a disk being reachable, and promises nothing about data.
 
 ### Data protection is the project's
 
