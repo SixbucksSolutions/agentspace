@@ -4140,7 +4140,7 @@ and adds two process scripts (D28: process tools, not product).
 | File | What changed | Card |
 |---|---|---|
 | `conformance/lease-cli/test-stable-alias-lease-commands.ps1` | **A case's plant tag MUST name only a plant the case fails on**, and `(no plant: <why>)` names the rule a case guards that no plant breaks. The 11 cases that passed on their tagged plant (pl03 one, pl06 five, pl07 one, pl10 one, pl14 two, and pl08 one, which #0285 did not list) were each given a stronger assertion, the tag of a plant they fail on, or `(no plant: ...)`. Against the plants rebuilt from the file's own plant table, every tagged case fails on its plant and none passes; against the base, 118 passed | #0296 |
-| `scripts\plant-verdict.ps1` | No case: it reads a plant run's masked output and refuses a verdict with any tagged PASS, or with no tagged FAIL, or with no PASS or FAIL line at all | #0296 |
+| `scripts\plant-verdict.ps1` | No case: it reads a plant run's masked output and refuses a verdict with any tagged PASS, or with no tagged FAIL, or with no PASS or FAIL line at all. From #0633 it takes a whole tag as well as an ID, and refuses an ID that names two plants in the output ([v1.18-T01-S05's](#v118-t01-s05s-checks-that-can-fail)) | #0296; #0596 |
 | `scripts\fmt-check.ps1` | No case: `cargo fmt -p <member> --check` for every workspace member read from `cargo metadata`, failing on a formatting difference and on os error 206 alike | #0296 |
 
 - **A plant's verdict MUST be read with `scripts\plant-verdict.ps1`**, never from a count of
@@ -4465,8 +4465,9 @@ request's body).
   that holds a digit and both letter cases into `<token>` (`scripts\live\mask.ps1`, rule 17), and
   `plant-verdict.ps1` reads masked output only, so a longer tag is never seen: `R1b`'s first tag was 33.
   **A case that no plant of the table can reach says `(no plant: <why>)`**, never a tag it cannot fail on.
-  **A tag MUST open its own parentheses**, `(plant <id>-<name>)`: `plant-verdict.ps1` reads only that form,
-  so a tag inside other words, such as `(step 1; plant ...)`, is never counted. Two were found that way.
+  **A tag MUST be written `(plant <id>-<name>)` or `(plants <id>-<name>, <id>-<name>)`**, in parentheses of its own
+  or after other words and a `;`, such as `(step 1; plant <id>-<name>)`. `plant-verdict.ps1` reads both from #0633
+  (#0596); until then a tag after other words was never counted, so a tagged PASS could hide there.
 - **`[control]` proves nothing.** The table below was checked rule by rule against the code: for each
   rule, the line its plant breaks is named, and a case is listed against it only when its run passes
   through that line.
@@ -4961,7 +4962,7 @@ block for `lease create`, and driver.md's [What it supports](driver.md#what-it-s
   on linux/arm64 and linux/amd64.` (from #0575; `s, m, l, xl and 2xl` from v1.13, D193; `s, m, l and xl` until then), and the help's `--size` row and closing paragraph say the same of `xs`. **From #0573
   `windows/amd64` has its own message**, and no size under `xl` ([v1.15-T02-S11's](#v115-t02-s11s-cases-and-plants)).
 - **A case that a plant is meant to fail on names it, in the form `scripts\plant-verdict.ps1` reads**:
-  `(plant <id>-<name>)` or `(plants <id>-<name>, <id>-<name>)`, opening its own parentheses, each tag shorter than
+  `(plant <id>-<name>)` or `(plants <id>-<name>, <id>-<name>)`, each tag shorter than
   32 characters (the live mask hides a longer one). **A plant's verdict MUST be read with that script**: every case
   tagged with it fails, and none passes. **A tag MUST name only a plant its case fails on**, and a case that
   asserts a size by a count of agents takes its tag from `conformance/lease-cli/plan-size-plants.ps1`, a table
@@ -8117,6 +8118,27 @@ operator ([theirs](../conformance/operator/plants/README.md#the-v117-disk-plants
   `test-lease-disks.ps1`, whose full run has a resync warning there.
 - **No case shows a real volume** or what AWS gives one made with these figures: the live check before the install does
   (D234 L4).
+
+### v1.18-T01-S05's: checks that can fail
+
+RFC 2119 keywords; the capitals are load-bearing. #0633 mends checks that passed whatever they were given. It changes
+no program.
+
+- **A plant's verdict** (#0596). `scripts/plant-verdict.ps1` reads a tag wherever its list stands in the brackets, and
+  its header gives the whole rule. **`-Plant` takes an ID or a whole tag, and the whole tag SHOULD be given**, since two
+  plants can share an ID: `gp1` is `gp1-driver-no-gpu` in the lease CLI's lane and `gp1-2xl-gets-xl-type` in the
+  operator's. An ID that names two in one output is no verdict, exit 2. Its test is `scripts/test-plant-verdict.ps1`.
+- **A function that gives its lines as one object** (#0597). `Get-HpLines`, `Read-LogLines` and others end in `, $lines`,
+  so that `$x = f` keeps a list of one line a list. **Where the lines are piped, walked or counted, the call MUST stand in
+  parentheses**, `(f) | Where-Object ...`, or be assigned first. Bare, the next command gets every line at once, and what
+  it lets through counts as 0 or 1 whatever the lines hold.
+- **`scripts/test-line-checks.ps1` searches `conformance`, `box/windows` and `scripts` for such calls with PowerShell's
+  parser, and MUST exit 0 on a head that changes a `.ps1` file there.** It also runs the three checks that #0597 mended
+  on a stderr without their line, with it twice and with it once.
+- **What it found**, at 9c600ec8: the three of the operator's lane, `test-gpu-setup.ps1`, `gpu-setup-common.ps1` and
+  `test-unmet-host-provision-refused.ps1`, and six of the keeper's. One of those six could not fail as it says:
+  `test-keeper.ps1`'s rotation case, which says that one `rotated` line is logged and would have taken two for one. The
+  other five gave the right answer, and stand in parentheses now all the same.
 
 ## The gaps
 

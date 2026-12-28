@@ -48,8 +48,10 @@ plant table, rule by rule, with the cases that hold each plant, is in
   holding a digit and both letter cases into `<token>` (`scripts\live\mask.ps1`, rule 17), and
   `scripts\plant-verdict.ps1` reads masked output only. **A case no plant reaches says
   `(no plant: <why>)`**, never a tag it cannot fail on.
-- **A tag MUST open its own parentheses**, `(plant <id>-<name>)`: `scripts\plant-verdict.ps1` reads only that
-  form, so a tag inside other words, such as `(step 1; plant ...)`, is never counted.
+- **A tag MUST be written `(plant <id>-<name>)` or `(plants <id>-<name>, <id>-<name>)`**, in parentheses of its
+  own or after other words and a `;`, such as `(D210 Y1; plants <id>-<name>)`: `scripts\plant-verdict.ps1`
+  reads both (#0596). **Its whole tag SHOULD be given as `-Plant`**, since two plants can share an ID, such as
+  `gp1-driver-no-gpu` and `gp1-2xl-gets-xl-type`, and the script refuses an ID that names two in one output.
 - **A plant is a test asset. It MUST NOT be applied to a build that ships**, nor to a worktree: it is
   applied to a `git archive` of the head extracted outside every worktree, and built with a
   `CARGO_TARGET_DIR` of its own.

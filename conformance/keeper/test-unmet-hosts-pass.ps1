@@ -134,7 +134,7 @@ function Test-Selected([string]$Id) { $Id -like $Case }
       }
       $r = Invoke-CapturedPass $now 1
       $rec = Read-HostRecord $boxProject
-      $lines = @(Read-LogLines | ForEach-Object { ($_ -replace ' pid=\d+', ' pid=<pid>') })
+      $lines = @((Read-LogLines) | ForEach-Object { ($_ -replace ' pid=\d+', ' pid=<pid>') })
       $after = if (Test-Path -LiteralPath $leftover) { [IO.File]::ReadAllBytes($leftover) } else { $null }
       $runs += [pscustomobject]@{ Code = $r.Code; Complete = $r.Complete; Lines = $lines; Lease = $(if ($rec) { $rec['lease_id'] } else { $null }); Before = $plantBytes; After = $after }
       Stop-RunProcesses
