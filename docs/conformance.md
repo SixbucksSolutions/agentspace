@@ -8278,7 +8278,8 @@ judge by a folder, a list or a time that something else writes to.**
 | `box/windows/tests/test-agentspace-desktop-setup.ps1` | The programs the setup left are those started before it ended, since its process ID can then be another program's | #0631 |
 | `box/windows/tests/test-agentspace-tailscale.ps1` | The child that MUST be gone is known by its ID and its start time | #0631 |
 | `box/windows/tests/test-agentspace-dcv.ps1` | A stand-in's process that is left is ended by its ID and its start time together | #0631 |
-| `box/windows/tests/test-agentspace-desktop.ps1` | The same, or through the process object the case holds. The connection that is gone is a number no process has, since an ended process's own can be given again. One run of the file at a time on a machine, since it looks at the machine's list of pipes | #0631 |
+| `box/windows/tests/test-agentspace-desktop.ps1` | The same, or through the process object the case holds. The connection that is gone is a number no process has, since an ended process's own can be given again. One run of the file at a time on a machine, since it looks at the machine's list of pipes: several on one host wait for each other, about 4 minutes each. Its command writes to its error output 5 ms after its output, so that the two do not break at the same instant | #0631 |
+| `box/windows/agentspace-desktop.ps1` | The program: whether a copy of the command's output has ended is looked at once. It was looked at twice, and an output that broke between the two, with the ssh connection lost, was closed to a command that has to run on | #0631 |
 | `box/windows/tests/test-agentspace-disk.ps1` | Its cases run in six parts at the same time, as those of the GPU and DCV files do, each part with the last look of its own | #0631 |
 
 **The last looks of the conformance lanes**, read for the same fault on 2026-12-28; none has it, and none was changed:
@@ -8292,8 +8293,8 @@ judge by a folder, a list or a time that something else writes to.**
 | The operator lane's end of a case (`operator/host-commands-common.ps1`) | The machine's process list, by descent, with the ID and the start time | Sound |
 | `lease-cli/test-lease-concurrency.ps1`, not a last look: its commands are all running before it lets the lock go | The command lines of every process, by words such as `gatea` | Two runs of this one file at the same time could each take the other's for its own, and let go early. That weakens the case and cannot fail it |
 
-**The plants**, one fault in one script each, are `lk1.patch` to `lk5.patch` in `conformance/operator/plants/patches`
-([their README section](../conformance/operator/plants/README.md#the-v118-last-look-plants)). Each writes one small new
+**The plants**, one fault in one script each, are `lk1.patch` to `lk5.patch` and `dt1.patch` in `conformance/operator/plants/patches`
+([their README section](../conformance/operator/plants/README.md#the-v118-last-look-plants)). Each `lk` one writes one small new
 file of its own name in the folder, `leak-plant-lk<n>.txt`, and nothing else there. **A run with a plant MUST be a plain
 user's too, or on a machine with no such folder.**
 
@@ -8304,6 +8305,7 @@ user's too, or on a machine with no such folder.**
 | `lk3-leak-ignored` | `agentspace-patch.ps1` makes a file there by a cmdlet with `-ErrorAction Ignore` | The last look of `test-agentspace-patch.ps1` alone |
 | `lk4-leak-by-child` | `install.ps1` starts a PowerShell that writes there and swallows the refusal | The last look of `test-agentspace-install.ps1` alone |
 | `lk5-leak-by-move` | `agentspace-patch-check.ps1` moves a file there, in a `try` with an empty `catch` | The last look of `test-agentspace-patch-check.ps1` alone |
+| `dt1-two-looks` | `agentspace-desktop.ps1` looks twice again, with 40 ms between the two looks. It writes nowhere | `Connection [D-CLOSED] ...` of `test-agentspace-desktop.ps1` alone |
 
 **What was run, and what no case shows:**
 - **On Windows test hosts, as the plain test user,** with a program writing in the machine's own folder ten times a

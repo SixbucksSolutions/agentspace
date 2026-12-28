@@ -89,7 +89,7 @@ switch ($mode) {
     $to = @($more[1].Split('/') | ForEach-Object { [IO.Pipes.AnonymousPipeClientStream]::new('Out', [Microsoft.Win32.SafeHandles.SafePipeHandle]::new([P.H]::GetStdHandle([int]$_), $false)) })
     $clock = [Diagnostics.Stopwatch]::StartNew()
     $end = 'nobody left'
-    try { while ($clock.Elapsed.TotalSeconds -lt [int]$more[2]) { foreach ($one in $to) { Send-Text $one 'line' }; Start-Sleep -Milliseconds 20 }; $end = 'still written' } catch { }
+    try { while ($clock.Elapsed.TotalSeconds -lt [int]$more[2]) { foreach ($one in $to) { Send-Text $one 'line'; Start-Sleep -Milliseconds 5 }; Start-Sleep -Milliseconds 20 }; $end = 'still written' } catch { }
     [IO.File]::WriteAllText($more[0], $end)
     exit 6
   }
@@ -379,7 +379,7 @@ try {
     }
   }
   # The process that stands for sshd's is one this case starts, and it is ended through its own Process or left running.
-  Test-WtCase 'Connection [D-CLOSED] [D-DROPPED] [D-DROPPED-LATE] [D-CONN-STAMP] [D-CONN-GONE]: A closed pipe is told to the command, a lost connection leaves it running to its own end, and neither is stamped after that' {
+  Test-WtCase 'Connection [D-CLOSED] [D-DROPPED] [D-DROPPED-LATE] [D-CONN-STAMP] [D-CONN-GONE]: A closed pipe is told to the command, a lost connection leaves it running to its own end, and neither is stamped after that (plant dt1-two-looks)' {
     foreach ($way in 'closed', 'lost', 'lost late', 'lost before the client looked') {
       $c = New-WtDesk
       # One that is gone is a number no process has, which Windows refuses as it does an ended one's. An ended one's own

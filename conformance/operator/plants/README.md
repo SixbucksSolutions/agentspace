@@ -33,7 +33,7 @@ and E1.16-T01-S02's, `sr1` to `sr20`, [The v1.16 refused stack plants](#the-v116
 and E1.16-T02-S02's, `ld1`, `ld2` and `ld4`, [The v1.16 lease disk plants](#the-v116-lease-disk-plants),
 and E1.17-T01-S01's, `br1`, [The v1.17 boot disk plant](#the-v117-boot-disk-plant),
 and E1.17-T01-S02's, `dk17` to `dk19`, [The v1.17 disk plants](#the-v117-disk-plants),
-and E1.18-T01-S03's, `lk1` to `lk5`, [The v1.18 last look plants](#the-v118-last-look-plants).
+and E1.18-T01-S03's, `lk1` to `lk5` and `dt1`, [The v1.18 last look plants](#the-v118-last-look-plants).
 Everything else on this page is E1.0-T04-S01's, and its rules for a tag, a patch and a run bind all thirty.
 
 These are the plants of #0306 (E1.0-T04-S01; D128, "the box ends") that #0308 (E1.0-T05-S01) kept: R1,
@@ -1440,7 +1440,7 @@ Its plant is `patches/br1.patch`. A tagged result MUST fail under it. [conforman
 ## The v1.18 last look plants
 
 **RFC 2119 keywords again.** E1.18-T01-S03 (#0631) has the files of `box/windows/tests/` ask whether a script under test
-went to the machine's own agentspace folder. Its plants are `patches/lk1.patch` to `lk5.patch`. A tagged result MUST
+went to the machine's own agentspace folder. Its plants are `patches/lk1.patch` to `lk5.patch`, and `dt1.patch` for the race it mended in `agentspace-desktop.ps1`. A tagged result MUST
 fail under its plant. [conformance.md](../../../docs/conformance.md), "E1.18-T01-S03's cases and plants", says what each
 run shows.
 
@@ -1448,7 +1448,7 @@ run shows.
   `-ScriptDir`.
 - **A run MUST start the script that the plant is in,** since the tags are on each file's last result alone. So it is the
   whole file, or `-Only` with a case that starts the script beside the tag.
-- **Each writes one small new file there, `leak-plant-lk<n>.txt`, wherever it is let.** So a run MUST be a plain user's,
+- **Each `lk` one writes one small new file there, `leak-plant-lk<n>.txt`, wherever it is let.** So a run MUST be a plain user's,
   or on a machine with no such folder; as an administrator on a host the test stops before it starts the script.
 
 | Plant | Tag | File, under `box/windows/` | The fault | Tagged results |
@@ -1458,6 +1458,7 @@ run shows.
 | lk3 | `lk3-leak-ignored` | `agentspace-patch.ps1` | A cmdlet with `-ErrorAction Ignore` makes a file there | The last of `test-agentspace-patch.ps1` |
 | lk4 | `lk4-leak-by-child` | `install.ps1` | A PowerShell that it starts writes there and catches the refusal | The last of `test-agentspace-install.ps1` |
 | lk5 | `lk5-leak-by-move` | `agentspace-patch-check.ps1` | It moves a file there and catches the refusal, whose message names no path | The last of `test-agentspace-patch-check.ps1` |
+| dt1 | `dt1-two-looks` | `agentspace-desktop.ps1` | It asks whether an output broke, and 40 ms later whether it ended | `Connection [D-CLOSED] ...` of `test-agentspace-desktop.ps1` |
 
 ## Retired by #0308
 
