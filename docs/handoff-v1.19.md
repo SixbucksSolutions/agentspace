@@ -66,12 +66,11 @@ shows it, which v1.19 needs anyway.
 
 Each is done when it is struck here or in [runs/v1.18-t01.md](runs/v1.18-t01.md).
 
-1. **The install of v1.17 and v1.18 together.** The keeper has the word since 3:12pm. It reports the time, 8 hashes, the restart of the keeper program, agentspace's host synced, and every disk lowered to 3,000 IOPS and 125 MiB/s.
-   Then: put it in AGENTS.md and the run record, take the sentence that begins "Until v1.17's install" out of AGENTS.md's "Naming a data volume", and tell Terry in a line, with what was not tested.
-2. **Lease lines that still give `iops=` and `mbps=`:** the keeper names the projects. Each change takes Terry's word to that project, one message each, with a paste.
+1. **Done: the install** of v1.17 and v1.18, 3:17pm (the run record has it).
+2. **One lease line still gives `iops=` and `mbps=`, which the installed program refuses:** MileageDollarTracker's (its AGENTS.md and docs/handoff-data-disk.md). It changes it on Terry's word to it, and he has the paste.
 3. **#393,** one line in a test: `/data/d/briefs/v1.18/dl-full.txt` has its 30-minute run, due about 3:45pm. When it is clean: comment the counts on the pull request, beginning `**Windows check` and naming the full head, and
    `bash /data/d/briefs/v1.18/merge.sh 393 <head> 0`. Then `git worktree remove /data/0623-build-output/runs/dl-w`.
-4. **The Linux host that a full boot disk locked** (v0623-lin-1). The keeper reports whether a larger disk brought it back. Put what it finds on #0641, whose subject it is: a project that builds in its home folder could lock itself out.
+4. **Done: the Linux host that locked** (v0623-lin-1) is retired, and its cause is not known. What was seen is on #0641.
 5. **Every `v0623` host retired,** the last by its fourth hour, and AWS read for what is left. Host 40 goes when 3 is done.
 6. **Dev lead 1's session** (`local_b5859912-1b95-444b-8726-bd68e38353b1`) is archived once the keeper has ended both relays, since one runs from its worktree, `.claude/worktrees/v118-s01`. Then the worktree goes.
 7. **Branches to delete on GitHub:** `v1.18/architect-try386`, `v1.18/architect-try391`, `v1.18/e1.18-t01-s02`, `-s04-plants` and `-s06-plants`, and every local `v1.18/` branch.

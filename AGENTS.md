@@ -967,7 +967,7 @@ as needed, up to 64 GiB, "so it stays a minimum of 60% used".**
 - **The name is a slug of at least two words that says what is on the volume, or which card it is for:** `/data/agentspace-git-repo`, or `/data/9876-scratch-storage`, where 9876 is a localswim card.
 - **It holds however the volume is made:** by a lease, by `agentspace-operator disk`, by hand, in a script, and in an example in a doc.
 - **Windows keeps its drive letters**, D: to G:, since a volume there is known by its letter.
-- **Every EBS volume runs at AWS's lowest speed,** 3,000 IOPS and 125 MiB/s, and a project asks for its size alone (Terry, 2026-12-27: "all disks stay at slowest", "only lever we expose to customers is EBS volume size, full stop the end"; D227 W6). It replaces D222, that none MAY run so. Fast storage is local NVMe, from #0614 (D228).
+- **Every EBS volume runs at AWS's lowest speed,** 3,000 IOPS and 125 MiB/s, and a project asks for its size alone (Terry, 2026-12-27: "all disks stay at slowest", "only lever we expose to customers is EBS volume size, full stop the end"; D227 W6). It replaces D222, that none MAY run so. Fast storage is local NVMe, from #0640 (D228, D241).
 - **Until v1.16's T02 is installed, the programs know letters alone**, so agentspace's own disk is `/data/d` and T01's build disk is `/data/e`. Each Linux disk there is MUST be given its name after that install, by `disk -Rename`, at a quiet time and on Terry's word (D219 N5, N7).
 
 ## Sizing a host before it runs agents
