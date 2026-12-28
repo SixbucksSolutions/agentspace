@@ -57,12 +57,15 @@ agentspace lease create --project <project> --platform windows/amd64 --size 2xl 
 
 **From v1.17 a disk is asked for by its size alone** (D230 X2, X3). It is made at AWS's lowest speed for its kind, 3,000
 IOPS and 125 MiB/s. No lease changes the speed of one that is there. **Right after the install of v1.17, agentspace's
-keeper lowers every disk that was made faster to that, once** (D234 L6), and nothing on it is lost.
+keeper lowers every disk that was made faster to that, once** (D234 L6), and nothing on it is lost. That is one of the
+four changes AWS allows a disk in 24 hours, so until AWS has finished it a lease that asks for a larger disk stays `pending`.
 
 - **A `--disk` that still gives `iops=` or `mbps=` is refused from v1.17**, with exit 2, and no lease is made. **What comes
   after the GiB is to be left out.**
 - **To tell whether v1.17 is installed**, run `agentspace lease create --help`. Until its install the older program is
-  there, and its help names `iops`. A lease line is changed after the install, not before (D234 L7).
+  there, and its help names `iops`. It makes a disk whose line gives no speed at 16,000 IOPS and 1,000 MiB/s, and raises
+  one that is slower, so a line that gives `iops=` and `mbps=` keeps them until the install, and loses them right after it
+  (D234 L7).
 - **A project that finds a disk too slow for a build tells agentspace's keeper the time of one build** (D230 X6).
 
 ### Changed in v1.16: a Linux size has half the memory it had
@@ -332,7 +335,7 @@ agentspace lease create --project <project> --plan <file> --turn <turn> --wait
 - **`--disk <name>:<GiB>` asks for a disk** (from v1.16; D217 K1), and the lease is `ready` only once it is there
   ([A Linux host's disks](#a-linux-hosts-disks); [A Windows host's
   disks](#a-windows-hosts-disks-and-what-a-stop-keeps); [lease-api.md, Disk](lease-api.md#disk)). **There MUST be no space
-  after the `:` or a `,`.**
+  after the `:`.**
 - **`windows/amd64` has other sizes and another default, and alone has `--gpu` and `--class`**
   ([Windows and GPU hosts](#windows-and-gpu-hosts)).
 - **An agent that asks for a lease SHOULD say what its host is for** (from v1.15, #0586; D210 Y9): the ticket, as in
@@ -691,7 +694,7 @@ here.
   there already, with at least what is asked, is left as it is, with what is on it. Two leases that ask for one name share
   the one disk.
 - **To make a disk larger, ask for the same name with the larger figure.** It is raised in place, and nothing on
-  it is lost. **It is never shrunk, slowed or formatted anew**, so a smaller figure changes nothing. A disk SHOULD
+  it is lost. **No lease ever shrinks it, slows it or formats it anew**, so a smaller figure changes nothing. A disk SHOULD
   therefore start small.
 - **Only a new lease asks for a disk; a `renew` does not.** While the project works on the host, its keeper takes a second
   lease beside the first, of the same size and memory and with the disk, and the sessions work on. **The first MUST NOT be

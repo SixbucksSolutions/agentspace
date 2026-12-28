@@ -5570,8 +5570,7 @@ it](#which-checks-show-it), "What v1.06-T02-S01 adds".
 (#0609; D217 K3 to K6, D219; [lease-api.md, Disk](lease-api.md#disk)): mounted at `/data/<name>` on Linux or there as
 `<letter>:` on Windows, with at least the size it asked. **That is the host's word, never AWS's**: the disk's own step on
 the host, which finds the volume by its serial number, MUST have ended with exit 0 in this run. The speed is
-AWS's to keep: a raise it has taken can take hours, and the lease does not wait for it. RFC 2119 keywords; the capitals
-are load-bearing.
+whatever the disk has, and no lease changes it (D230 X2). RFC 2119 keywords; the capitals are load-bearing.
 
 **It is part of step 9**, in a full run, in [a quick start](#the-quick-start), and where a run places the plain
 leases of a host whose GPU cannot be set up, on a host that other leases hold as on any other. The run holds

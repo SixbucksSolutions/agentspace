@@ -20,7 +20,6 @@ use agentspace_ca::CaEnv;
 use agentspace_driver_ec2::DiskLease;
 use agentspace_hosts::{DiskFault, DiskWhy, HostKey};
 use agentspace_operator_api::{Aws, CallerFailure, Context, Failure, HostPlatform, Remote, Say};
-use agentspace_values::check_disk_gib;
 
 use crate::Seams;
 use crate::disks::{Asked, Disk, DiskCause, HostDisks, Instance};
@@ -232,25 +231,13 @@ impl Progress {
         granted: &[&DiskLease],
         gone: &[bool],
     ) -> Vec<(usize, bool)> {
-        let mut ended = Vec::new();
-        let mut asks = Vec::new();
-        for (lease, disk) in granted
+        let asks: Vec<(usize, i32)> = granted
             .iter()
             .enumerate()
             .filter(|(at, _)| !gone[*at])
-            .filter_map(|(at, l)| Some((at, l.disks.iter().find(|d| d.name == name)?)))
-        {
-            match check_disk_gib(&disks.key.platform, disk.gib) {
-                Ok(()) => asks.push((lease, disk.gib)),
-                // The lease CLI checked it, so only a record changed by hand is here.
-                Err(limit) => {
-                    (told.note)("begun", name, None);
-                    (told.note)("failed", name, Some(&format!("{limit}.")));
-                    self.fault(name, DiskWhy::Failed);
-                    ended.push((lease, false));
-                }
-            }
-        }
+            .filter_map(|(at, l)| Some((at, l.disks.iter().find(|d| d.name == name)?.gib)))
+            .collect();
+        let mut ended = Vec::new();
         let Some(most) = asks.iter().map(|(_, gib)| *gib).max() else {
             return ended;
         };

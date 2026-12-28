@@ -1,17 +1,17 @@
 diff --git a/crates/agentspace-sync/src/lease_disks.rs b/crates/agentspace-sync/src/lease_disks.rs
-index 92b2782..5144dc3 100644
+index 466a7fed..00fc8224 100644
 --- a/crates/agentspace-sync/src/lease_disks.rs
 +++ b/crates/agentspace-sync/src/lease_disks.rs
-@@ -251,7 +251,7 @@ impl Progress {
-                 }
-             }
-         }
+@@ -238,7 +238,7 @@ impl Progress {
+             .filter_map(|(at, l)| Some((at, l.disks.iter().find(|d| d.name == name)?.gib)))
+             .collect();
+         let mut ended = Vec::new();
 -        let Some(most) = asks.iter().map(|(_, gib)| *gib).max() else {
 +        let Some(most) = asks.iter().map(|(_, gib)| *gib).next() else {
              return ended;
          };
          let mut tries = vec![(most, self.try_one(disks, instance, told, name, most))];
-@@ -261,7 +261,7 @@ impl Progress {
+@@ -248,7 +248,7 @@ impl Progress {
              let tried = tries.iter().find(|(of, _)| *of == gib);
              let end = match tried {
                  Some((_, end)) => *end,

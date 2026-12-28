@@ -611,17 +611,20 @@ fn the_gib_of_the_last_change_decide_whether_there_is_another() {
                 assert_eq!(ran.changes(), [modify_call(200)], "{state} {gib} {iops}");
                 assert_eq!(ran.ssh, w.whole(name, 200));
             }
-            // Not finished, and fewer GiB than are asked: a cause of its own, and no change.
+            // Not finished, and fewer GiB than are asked, a change of the speed alone among them: a cause of
+            // its own, and no change.
             for state in ["modifying", "optimizing"] {
-                let (w, ran) = after(state, (199, iops, mbps));
-                assert_eq!(ran.refusal(), (still.as_str(), DiskCause::StillChanging));
-                assert_eq!(
-                    ran.calls,
-                    [INSTANCES, &read_call(platform), CHANGES],
-                    "{state} {iops}"
-                );
-                assert_eq!(ran.ssh, w.whole(name, 0)[..ran.ssh.len()]);
-                assert!(ran.lines.is_empty());
+                for gib in [100, 199] {
+                    let (w, ran) = after(state, (gib, iops, mbps));
+                    assert_eq!(ran.refusal(), (still.as_str(), DiskCause::StillChanging));
+                    assert_eq!(
+                        ran.calls,
+                        [INSTANCES, &read_call(platform), CHANGES],
+                        "{state} {gib} {iops}"
+                    );
+                    assert_eq!(ran.ssh, w.whole(name, 0)[..ran.ssh.len()]);
+                    assert!(ran.lines.is_empty());
+                }
             }
         }
     }
@@ -1312,6 +1315,28 @@ fn a_disk_whose_speed_aws_did_not_give_is_left_or_raised_as_any_other() {
             assert_eq!(ran.result, Ok(()), "{lacks:?} {gib}");
             assert_eq!(ran.changes(), changes, "{lacks:?}");
             assert_eq!(ran.ssh, w.whole("D", gib.into()));
+        }
+    }
+}
+
+/// GiB that the last change lacks are enough for nothing.
+#[test]
+fn a_last_change_with_no_size_never_counts_as_the_raise() {
+    for (state, changes) in [
+        ("modifying", None),
+        ("optimizing", None),
+        ("completed", Some(modify_call(200))),
+    ] {
+        let w = World::new(LINUX_ARM64, vec![there(LINUX_ARM64, "D", 100)]);
+        let last = json!({"VolumesModifications": [{"ModificationState": state}]});
+        let answer = (CHANGES.to_string(), Ok(last));
+        w.ec2.answers.borrow_mut().push(answer);
+        let ran = w.run(asked("D", 200), &[]);
+        assert_eq!(ran.changes(), Vec::from_iter(changes.clone()), "{state}");
+        if changes.is_some() {
+            assert_eq!(ran.result, Ok(()), "{state}");
+        } else {
+            assert_eq!(ran.refusal().1, DiskCause::StillChanging, "{state}");
         }
     }
 }
