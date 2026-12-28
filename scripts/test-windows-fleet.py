@@ -28,7 +28,6 @@ import concurrent.futures
 import datetime
 import fcntl
 import hashlib
-import io
 import json
 import os
 import queue
@@ -40,7 +39,6 @@ import sys
 import tempfile
 import threading
 import time
-import traceback
 import unittest
 
 sys.dont_write_bytecode = True
@@ -299,6 +297,9 @@ def host(project):
                 marker = json.loads(found.group(1))
             except ValueError:
                 pass
+    if data.strip():
+        with open(p("raw", "%05d-%s-%d.ps1" % (len(os.listdir(p("raw"))), project, os.getpid())), "wb") as handle:
+            handle.write(data)
     number = len(os.listdir(p("sent")))
     with open(p("sent", "%05d-%s-%d" % (number, project, os.getpid())), "w", encoding="utf-8") as handle:
         handle.write("\n".join(seen))
@@ -468,7 +469,8 @@ class Lab(unittest.TestCase):
         self.addCleanup(shutil.rmtree, self.lab, True)
         self.stand, self.home, self.spool = self.path("stand"), self.path("home"), self.path("spool")
         for folder in (self.home, self.path("tmp"), self.path("bin"), self.path("tools"), self.stand,
-                       self.path("stand/feed-out"), self.path("stand/feed-sent"), self.path("stand/sent")):
+                       self.path("stand/feed-out"), self.path("stand/feed-sent"), self.path("stand/sent"),
+                       self.path("stand/raw")):
             os.makedirs(folder, exist_ok=True)
         for name in STUBS:
             self.program("bin/" + name, STUB)
@@ -1304,7 +1306,9 @@ class Feed(Lab):
         self.write("stand/cut.json", "2")
         self.flag("go")
         self.until(lambda: self.host_events("once", "end"), "the script to end")
-        time.sleep(0.3)
+        tries = lambda: len([one for one in self.calls("ssh") if FEED_REAL in one["args"]])
+        seen = tries()
+        self.until(lambda: tries() >= seen + 3, "the relay to try the feed again while it is held")
         os.remove(self.path("stand/hold"))
         code, said = self.ended(process, 30)
         self.assertEqual(code, 0, said)
@@ -1554,8 +1558,7 @@ class Host(Lab):
         self.script_entry("t-work", self.noting("work", go="go"))
         self.until(lambda: os.path.exists(alive), "the stamp while there is work", 30)
         self.flag_file("go")
-        self.piece("t-work")
-        time.sleep(0.5)
+        self.piece("t-work")  # The result is written after the last stamp.
         os.remove(alive)
         self.quiet(1.5, lambda: not os.path.exists(alive), "A serve with no work stamped the proof of life")
 
@@ -1924,6 +1927,27 @@ class Check(Repo):
         self.assertNotEqual(code, 0, said)
         self.assertEqual(self.read("stand/hosts/%s/out/%s.json" % (project(11), self.plan_of("t1")["pieces"][0]["name"])),
                          kept, "A result on a host was written over")
+
+    def test_every_script_that_goes_to_a_host_is_sound_powershell(self):
+        # The fake hosts do not run these scripts, so pwsh at least reads each one.
+        self.up()
+        self.configure(results=[["test-clean", {"failed": 1, "exit": 1}]])
+        code, said = self.check(PLAIN_FILES[:1])
+        self.assertEqual(code, 1, said)
+        encoded = [part for one in self.calls("ssh") for part in " ".join(one["args"]).split("-EncodedCommand ")[1:]]
+        self.assertTrue(encoded, "No bootstrap was seen")
+        self.write("stand/raw/bootstrap.ps1", base64.b64decode(encoded[0].split()[0]).decode("utf-16-le"))
+        for name in ("windows-fleet-tools.ps1", "windows-fleet-user.ps1"):
+            shutil.copy(os.path.join(LIVE, name), self.path("stand/raw/" + name))
+        scripts = os.listdir(self.path("stand/raw"))
+        self.assertGreaterEqual(len(scripts), 3 + 4, "Not the bootstrap, the two set-up scripts and the run's four")
+        reader = self.write("parse.ps1", "param($Folder)\nforeach ($f in Get-ChildItem -LiteralPath $Folder -File) {\n"
+                            "  $errors = $null\n  [void][System.Management.Automation.Language.Parser]::ParseFile("
+                            "$f.FullName, [ref]$null, [ref]$errors)\n"
+                            "  if ($errors) { \"BAD $($f.Name): $($errors[0].Message)\" }\n}\n'READ'\n")
+        code, said = self.run_program(["/snap/bin/pwsh", "-NoProfile", "-NonInteractive", "-File", reader,
+                                       self.path("stand/raw")], env=self.env(PATH="/usr/bin:/bin"))
+        self.assertEqual((code, said.split()), (0, ["READ"]), said)
 
     def test_prove_compares_whole_and_parts(self):
         self.up()

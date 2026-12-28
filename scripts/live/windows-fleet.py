@@ -96,6 +96,7 @@ MASKS = [(re.compile(p, f), to) for p, f, to in (
      0, "<ssh key>"),
     (BEFORE + r"AAAA[BCE][A-Za-z0-9+/=]{40,}", 0, "<ssh key>"),
     (BEFORE + r"agentspace-[a-z0-9-]+-[0-9a-f]{8}" + AFTER, re.I, "<alias>"),
+    (BEFORE + r"host-\d+(?:\.[a-z0-9-]+)+\.agentspace" + AFTER, re.I, "<alias>"),
     (r"\barn:aws[a-z-]*:[^\s\"'\\<>]+", re.I, "<arn>"),
     (BEFORE + r"(?:AKIA|ASIA|AROA|AIDA|AGPA|ANPA|AIPA|ABIA|ACCA)[A-Z0-9]{12,}" + AFTER, 0, "<access key>"),
     (r"((?:token|secret|password|passwd|api_?key)[\w-]*\\?[\"']?\s*[=:]\s*\\?[\"'])[^\"'\\]+", re.I, r"\1<secret>"),
@@ -428,8 +429,7 @@ class Relay:
                 return None  # The connection is gone. The next one sends it.
 
     def answer(self, job, code, seconds, text):
-        names = [self.source, *(self.fleet.alias(n) for n in self.numbers())]
-        text = mask(text, names)
+        text = mask(text, [self.source])
         if len(text) > MOST_TEXT:
             text = f"{text[:MOST_TEXT // 2]}\n[Cut: {len(text) - MOST_TEXT} characters are left out here]\n{text[-MOST_TEXT // 2:]}"
         document = {"id": job["id"], "host": job.get("host"), "exit": code, "seconds": round(seconds, 1), "done": 1,
@@ -439,12 +439,6 @@ class Relay:
             while len(self.answered) > 100 and next(iter(self.answered.values()))[1] is not None:
                 self.answered.popitem(last=False)
         say(f"{clock()} {mask(str(job.get('host')))} {job['id']}: exit {code} after {seconds:.0f} s")
-
-    def numbers(self):
-        try:
-            return list(self.fleet.hosts())
-        except Refused:
-            return []
 
     def take(self, job):
         """One line of the feed. It MAY hold anything, so each thing in it is looked at before it is used."""
