@@ -1139,6 +1139,21 @@ class Timing(Lab):
         order = [c["args"][0] for c in self.calls(host=ARM, program="agentspace-operator")]
         self.assertEqual(order[order.index("status"):], ["status"] * 4 + ["disk", "disk", "retire"])
 
+    def test_a_host_whose_own_part_has_ended_is_free_while_its_twin_is_still_made(self):
+        self.relay()
+        self.conf(sleep_lease=["b"])
+        make = self.start([PYTHON, "-I", self.program, "--spool", self.path("spool"), "make", "--card", CARD, "--system", "arm",
+                           "--commit", NEW, "--against", OLD], self.env(HOME=self.path("ec2")), "make")
+        self.until("the first one is made", lambda: os.path.exists(os.path.join(self.work, "hosts.json"))
+                   and self.hosts().get(ARM, {}).get("state") == "made")
+        self.until("it is given back", lambda: "at work" not in self.ec2("script", ARM, text="echo free\n")[1])
+        self.assertIn("at work already", self.ec2("script", ARM_B, text="echo free\n")[1])
+        self.assertEqual(self.ec2("retire", ARM)[0], 0)
+        self.assertIsNone(make.poll(), "The other one was not under way any more")
+        self.write("stand/go-lease", "")
+        self.assertEqual(make.wait(30), 0, self.read(make.log))
+        self.assertEqual((self.retired(ARM), self.hosts()[ARM_B]["state"]), (True, "made"))
+
     def test_a_retire_goes_on_past_one_that_is_retired_already(self):
         self.relay()
         self.make("--against", OLD)

@@ -813,11 +813,25 @@ class Work:
                 self.all.one(name, old)
 
     def on(self, names, what, work):
+        """All of the hosts are taken before any work starts, and each is given back when its own part has ended, so that a host
+        that is ready can be read, or retired, while another of its job is still on its way."""
         self.named(names)
-        with contextlib.ExitStack() as taken:
+        taken = {}
+        try:
             for name in names:
-                taken.enter_context(self.all.taken(name, what))
-            return self.each(names, work)
+                one = self.all.taken(name, what)
+                one.__enter__()
+                taken[name] = one
+
+            def own(name, together):
+                try:
+                    return work(name, together)
+                finally:
+                    taken.pop(name).__exit__(None, None, None)
+            return self.each(names, own)
+        finally:
+            for one in taken.values():
+                one.__exit__(None, None, None)
 
     def make(self, job):
         card, systems, commits, size = (job.get(k) for k in ("card", "systems", "commits", "size"))
