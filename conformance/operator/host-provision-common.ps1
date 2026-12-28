@@ -347,16 +347,23 @@ if ($kind -eq 'aws' -and $cfg.ContainsKey('disks') -and $a[0] -ceq 'ec2' -and ($
       elseif ($part -and $text -match '-Check\b') { "$part check" }
       else { 'unknown' }
       $log = Join-Path $dir 'gpu-calls.log'
-      $asked = @(); if (Test-Path -LiteralPath $log) { $asked = @(Get-Content -LiteralPath $log) }
-      $same = @($asked | Where-Object { $_ -ceq $what }).Count
-      [IO.File]::AppendAllText($log, "$what`n")
-      $answers = @(); if ($cfg['gpu'].ContainsKey($what)) { $answers = @($cfg['gpu'][$what]) }
-      $answer = if ($answers.Count -gt 0) { $answers[[Math]::Min($same, $answers.Count - 1)] }
-      elseif ($what -like '* check') { "agentspace-result 0 The $part works.`r`n" }
-      elseif ($what -like '* install') { "agentspace-result 0 The $part is installed.`r`n" }
-      elseif ($what -ceq 'mark') { "marked`r`n" }
-      elseif ($what -ceq 'boot') { "restarted`r`n" }
-      else { '' }
+      # One command that asks all three checks (#0650) counts as the three asks, and answers one line for each.
+      $look = $text -match '-Check\b' -and $text -notmatch '-Install\b' -and $text -match 'agentspace-gpu\.ps1' -and $text -match 'agentspace-desktop-setup\.ps1' -and $text -match 'agentspace-dcv\.ps1'
+      $each = @(foreach ($one in $(if ($look) { 'driver check', 'desktop check', 'viewer check' } else { $what })) {
+        $name = if ($look) { ($one -split ' ')[0] } else { $part }
+        $asked = @(); if (Test-Path -LiteralPath $log) { $asked = @(Get-Content -LiteralPath $log) }
+        $same = @($asked | Where-Object { $_ -ceq $one }).Count
+        [IO.File]::AppendAllText($log, "$one`n")
+        $answers = @(); if ($cfg['gpu'].ContainsKey($one)) { $answers = @($cfg['gpu'][$one]) }
+        if ($answers.Count -gt 0) { $answers[[Math]::Min($same, $answers.Count - 1)] }
+        elseif ($one -like '* check') { "agentspace-result 0 The $name works.`r`n" }
+        elseif ($one -like '* install') { "agentspace-result 0 The $name is installed.`r`n" }
+        elseif ($one -ceq 'mark') { "marked`r`n" }
+        elseif ($one -ceq 'boot') { "restarted`r`n" }
+        else { '' }
+      })
+      $other = @($each | Where-Object { $_ -isnot [string] })
+      $answer = if ($other.Count -gt 0) { $other[0] } else { $each -join '' }
       if ($answer -is [string]) { $answer = @{ status = 'Success'; details = 'Success'; out = $answer } }
       if ($answer['noid']) {
         # A send that names no command, so that whether AWS took it is not known.
