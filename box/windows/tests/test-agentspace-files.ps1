@@ -50,9 +50,14 @@
 #   (target\runs\windows\plants\table.md). The bounds of D121's amended ruling: the download's exact call, splatted, with
 #   -TimeoutSec 600, and -OperationTimeoutSeconds 60 added only under $PSVersionTable.PSVersion.Major -ge 7, each part
 #   asserted exactly from the parse tree ([W-NOTIMEOUT], [W-NOSTALL], [W-STALLALWAYS]), the ctl waited for at most 120
-#   seconds and stopped with its children past it (the limit passed as a parameter, so a case runs in seconds), and msiexec's wait with no limit, each shown on a plant. The taskkill
-#   that stops it, from install.ps1's parse tree: taskkill.exe by its path in the System folder, called once by
-#   & $taskkill /T /F /PID $process.Id, and named by no other code ([W-TASKKILL-BARE], [W-TASKKILL-PID]). The review's
+#   seconds and stopped with its children past it (the limit passed as a parameter, so a case runs in seconds), and msiexec's wait with no limit, each shown on a plant. What
+#   ends the ctl, the job object of Invoke-AgentspaceProgramLimited (#0612, #0634), from install.ps1's parse tree and the
+#   C#'s: started suspended, in the job before it runs, ended by the job past the limit, with no kill-on-close, and
+#   nothing in install.ps1 that ends a process by its number ([W-LIMIT-...]). That function alone is also run, under
+#   Windows PowerShell 5.1 and PowerShell 7, against a small program made here by 5.1's Add-Type in the throwaway home:
+#   ended with its child and grandchild, also when the child has ended before; a program whose starter's number the
+#   ended one got left alone; a child left running by one that ends in time; and its streams ([W-LIMIT-RUN...]).
+#   A test here ends a program only by a handle it holds (Get-WtHeldProgram). The review's
 #   rulings (D121, as amended at the review): the ctl's stdout and stderr drained to nothing, shown by a ctl stand-in that
 #   writes on both streams when it fails ([W-PASSTHROUGH]); the service waited for at most 30 seconds to read Running
 #   after the ctl, by exactly $service.WaitForStatus('Running', [TimeSpan]::FromSeconds($ServiceWaitSeconds)) on the
@@ -296,62 +301,119 @@ function Get-WtCwWaitCalls {
   return @($def[0].FindAll({ param($n) $n -is [System.Management.Automation.Language.InvokeMemberExpressionAst] -and $n.Member -is [System.Management.Automation.Language.StringConstantExpressionAst] -and $n.Member.Value -ieq 'WaitForStatus' }, $true) | ForEach-Object { $_.Extent.Text })
 }
 
-# The taskkill lines of Invoke-AgentspaceProgramLimited (D121), found from the script's parse tree and tokens and never by
-# matching text: the one assignment of $taskkill, the one call of it, the variable $process the call takes its PID from, and
-# every token of the script that names taskkill (a comment is no token of code). Returns one line per problem; none means
-# both lines are exactly as ruled and taskkill appears nowhere else.
-function Get-WtTaskkillProblems {
+# How Invoke-AgentspaceProgramLimited ends a program past its limit (D121; #0612, #0634), found from parse trees and tokens
+# and never by matching text: PowerShell's for install.ps1, and the C# compiler's own, which PowerShell 7 carries, for the
+# C# the function gives Add-Type, a string to PowerShell's parser. A comment in either is no code. Returns one line per
+# problem; none means that:
+# - No code of install.ps1 names taskkill, tskill, wmic, Stop-Process or its aliases, GetProcessById, OpenProcess or a
+#   Terminate, and its one Kill is of the object the plain start started, so nothing in it ends a program that it reaches by
+#   its number.
+# - Start makes a job, starts the program suspended, puts it in the job and resumes it, and Wait waits for it and past the
+#   limit ends the job: each method makes exactly those calls, in that order.
+# - The C# sets no limit on the job, so none that ends what is in it when its last handle is closed, and it reads no
+#   program's number.
+# - A program that has run is never started again. In Start nothing follows the resume but the return, and the try whose catch
+#   warns and goes on to the plain start holds the type and Start alone, with Wait right after it.
+# - Each wait of the plain start has a limit.
+# It cannot see a name put together at run time, what another program that install.ps1 starts ends, that Windows does what the
+# calls ask, or C# too new for Windows PowerShell 5.1. The [W-LIMIT-RUN...] cases run the function, under 5.1 too, for that.
+$limitFunction = 'Invoke-AgentspaceProgramLimited'
+$limitType = 'AgentspaceLimitedProgram'
+$limitCalls = [ordered]@{
+  Start = @(
+    'CreateJobObjectW(IntPtr.Zero, null)'
+    'CreateProcessW(null, new StringBuilder(commandLine), IntPtr.Zero, IntPtr.Zero, true, CreateSuspended, IntPtr.Zero, null, ref startup, out program)'
+    'AssignProcessToJobObject(running.job, running.process)'
+    'ResumeThread(program.Thread)'
+    'TerminateProcess(running.process, 1)'
+    'WaitForSingleObject(running.process, 10000)')
+  Wait = @(
+    'WaitForSingleObject(process, milliseconds)'
+    'TerminateJobObject(job, 1)')
+}
+$limitFirstStart = 'if -not (''AgentspaceLimitedProgram'' -as [type]) { Add-Type }; $program = [AgentspaceLimitedProgram]::Start(''"'' + $FilePath + ''" '' + $arguments); catch Write-AgentspaceWarning; if ($null -ne $program) { return $program.Wait($LimitSeconds * 1000) }'
+function Get-WtLimitProblems {
   param([Parameter(Mandatory)][string]$Text)
   $tokens = $null; $errors = $null
   $parsed = [System.Management.Automation.Language.Parser]::ParseInput($Text, [ref]$tokens, [ref]$errors)
   if (@($errors).Count -gt 0) { return @('The script does not parse') }
-  $defs = @($parsed.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -ieq 'Invoke-AgentspaceProgramLimited' }, $true))
-  if ($defs.Count -ne 1) { return @('The script MUST define Invoke-AgentspaceProgramLimited once, and defines it ' + $defs.Count + ' times') }
+  $defs = @($parsed.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -ieq $limitFunction }, $true))
+  if ($defs.Count -ne 1) { return @('The script MUST define ' + $limitFunction + ' once, and defines it ' + $defs.Count + ' times') }
   $def = $defs[0]
   $problems = @()
-  $isAssign = { param($n, $v) $n -is [System.Management.Automation.Language.AssignmentStatementAst] -and $n.Left -is [System.Management.Automation.Language.VariableExpressionAst] -and $n.Left.VariablePath.UserPath -ieq $v }
 
-  # Every token of code that names taskkill, in order: the variable, the file's name, the variable again, and no other.
-  $named = @($tokens | Where-Object { $_.Kind -ne [System.Management.Automation.Language.TokenKind]::Comment -and $_.Text -match '(?i)taskkill' } | ForEach-Object { $_.Text })
-  if (($named -join ' ') -cne '$taskkill ''taskkill.exe'' $taskkill') { $problems += ('The tokens of code that name taskkill MUST be $taskkill, ''taskkill.exe'' and $taskkill, and are: ' + ($named -join ' ')) }
+  # The C#: the one string the script's one Add-Type is given.
+  $adds = @($parsed.FindAll({ param($n) $n -is [System.Management.Automation.Language.CommandAst] -and $n.GetCommandName() -ieq 'Add-Type' }, $true))
+  $source = $null
+  if ($adds.Count -eq 1 -and @($adds[0].CommandElements).Count -eq 3 -and $adds[0].CommandElements[1].Extent.Text -ceq '-TypeDefinition' -and $adds[0].CommandElements[2] -is [System.Management.Automation.Language.StringConstantExpressionAst]) { $source = $adds[0].CommandElements[2] }
+  else { $problems += 'The script MUST make one type, by Add-Type -TypeDefinition and one constant string' }
 
-  # The path, assigned once, in the function, by exactly this line.
-  $paths = @($parsed.FindAll({ param($n) & $isAssign $n 'taskkill' }, $true))
-  if ($paths.Count -ne 1) { $problems += ('$taskkill MUST be assigned exactly once, and is assigned ' + $paths.Count + ' times') }
-  else {
-    if ($paths[0].Extent.StartOffset -lt $def.Extent.StartOffset -or $paths[0].Extent.EndOffset -gt $def.Extent.EndOffset) { $problems += '$taskkill MUST be assigned inside Invoke-AgentspaceProgramLimited' }
-    $want = '$taskkill = Join-Path ([Environment]::GetFolderPath(''System'')) ''taskkill.exe'''
-    if ((Format-WtPinText $paths[0]) -cne $want) { $problems += ('The assignment MUST be ' + $want + ', and is ' + (Format-WtPinText $paths[0])) }
+  # What install.ps1's PowerShell may not name, in any token of code but the C#'s, and the one Kill it may call.
+  $code = @($tokens | Where-Object { $_.Kind -ne [System.Management.Automation.Language.TokenKind]::Comment -and ($null -eq $source -or $_.Extent.StartOffset -ne $source.Extent.StartOffset) })
+  foreach ($word in @('taskkill', 'tskill', 'wmic', 'Stop-Process', 'GetProcessById', 'OpenProcess', 'Terminate')) {
+    $named = @($code | Where-Object { $_.Text -match ('(?i)(?<![a-z])' + $word + '(?![a-z])') })
+    if ($named.Count -gt 0) { $problems += ('No code MAY name ' + $word + ', and it is named ' + $named.Count + ' times') }
   }
+  $aliases = @($parsed.FindAll({ param($n) $n -is [System.Management.Automation.Language.CommandAst] -and $n.GetCommandName() -in 'spps', 'kill' }, $true))
+  if ($aliases.Count -gt 0) { $problems += ('No code MAY run an alias of Stop-Process, and ' + $aliases[0].GetCommandName() + ' is run') }
+  $kills = @($parsed.FindAll({ param($n) $n -is [System.Management.Automation.Language.InvokeMemberExpressionAst] -and $n.Member.Extent.Text.Trim("'", '"') -ieq 'Kill' }, $true))
+  $mine = @($def.FindAll({ param($n) $n -is [System.Management.Automation.Language.InvokeMemberExpressionAst] -and $n.Extent.Text -ceq '$process.Kill()' }, $true))
+  $started = @($def.FindAll({ param($n) $n -is [System.Management.Automation.Language.AssignmentStatementAst] -and $n.Left.Extent.Text -ieq '$process' }, $true) | ForEach-Object { $_.Right.Extent.Text })
+  if ($kills.Count -ne 1 -or $mine.Count -ne 1 -or ($started -join ', ') -cne '[System.Diagnostics.Process]::Start($startInfo)') {
+    $problems += ('The one Kill MUST be $process.Kill() of the program the plain start started, and called are: ' + (@($kills | ForEach-Object { Format-WtPinText $_ }) -join ', ') + ', $process being ' + ($started -join ', '))
+  }
+  $waits = @($def.FindAll({ param($n) $n -is [System.Management.Automation.Language.InvokeMemberExpressionAst] -and $n.Member.Extent.Text -ieq 'WaitForExit' }, $true) | ForEach-Object { $_.Extent.Text }) -join ', '
+  if ($waits -cne '$process.WaitForExit($LimitSeconds * 1000), $process.WaitForExit(10000)') { $problems += ('The plain start MUST wait for its limit and then for 10 seconds, and waits by: ' + $waits) }
 
-  # The process the PID comes from: $process, assigned once in the function, to the one the helper started.
-  $procs = @($def.FindAll({ param($n) & $isAssign $n 'process' }, $true))
-  if ($procs.Count -ne 1) { $problems += ('$process MUST be assigned exactly once in the function, and is assigned ' + $procs.Count + ' times') }
-  elseif ((Format-WtPinText $procs[0].Right) -cne '[System.Diagnostics.Process]::Start($startInfo)') { $problems += ('$process MUST hold [System.Diagnostics.Process]::Start($startInfo), and holds ' + (Format-WtPinText $procs[0].Right)) }
+  # The first start: the try that goes on to the plain one, statement by statement, and what comes right after it.
+  $body = @($def.Body.EndBlock.Statements)
+  $tries = @($body | Where-Object { $_ -is [System.Management.Automation.Language.TryStatementAst] })
+  $said = @()
+  if ($tries.Count -ge 1) {
+    foreach ($s in $tries[0].Body.Statements) {
+      if ($s -is [System.Management.Automation.Language.IfStatementAst]) { $said += ('if ' + $s.Clauses[0].Item1.Extent.Text + ' { ' + (@($s.Clauses[0].Item2.Statements | ForEach-Object { ($_.Extent.Text -split '\s')[0] }) -join '; ') + ' }') } else { $said += (Format-WtPinText $s) }
+    }
+    foreach ($c in $tries[0].CatchClauses) { $said += ('catch ' + (@($c.Body.Statements | ForEach-Object { ($_.Extent.Text -split '\s')[0] }) -join '; ')) }
+    $said += (Format-WtPinText $body[$body.IndexOf($tries[0]) + 1])
+  }
+  if (($said -join '; ') -cne $limitFirstStart) { $problems += ('A program that has run MUST NOT be started again: the first start MUST be ' + $limitFirstStart + ', and is ' + ($said -join '; ')) }
+  if ($null -eq $source) { return $problems }
 
-  # The call, once, in the function: & $taskkill /T /F /PID $process.Id 2>$null | Out-Null, element by element.
-  $calls = @($parsed.FindAll({ param($n) $n -is [System.Management.Automation.Language.CommandAst] -and $n.CommandElements[0] -is [System.Management.Automation.Language.VariableExpressionAst] -and $n.CommandElements[0].VariablePath.UserPath -ieq 'taskkill' }, $true))
-  if ($calls.Count -ne 1) { $problems += ('$taskkill MUST be invoked exactly once, and is invoked ' + $calls.Count + ' times'); return $problems }
-  $call = $calls[0]
-  if ($call.Extent.StartOffset -lt $def.Extent.StartOffset -or $call.Extent.EndOffset -gt $def.Extent.EndOffset) { $problems += 'The call MUST be inside Invoke-AgentspaceProgramLimited' }
-  if ([string]$call.InvocationOperator -cne 'Ampersand') { $problems += 'The call MUST be made with the & operator' }
-  $els = @($call.CommandElements)
-  if ($els.Count -ne 5) { $problems += ('The call MUST have the invoked variable and four arguments, and has ' + $els.Count + ' elements'); return $problems }
-  $flags = @('/T', '/F', '/PID')
-  for ($i = 0; $i -lt 3; $i++) {
-    $e = $els[$i + 1]
-    if (-not ($e -is [System.Management.Automation.Language.StringConstantExpressionAst] -and [string]$e.StringConstantType -ceq 'BareWord' -and $e.Value -ceq $flags[$i])) { $problems += ('Argument ' + ($i + 1) + ' MUST be the bare word ' + $flags[$i] + ', and is ' + $e.Extent.Text) }
+  # The C#'s own parse tree.
+  if (-not ('Microsoft.CodeAnalysis.CSharp.CSharpSyntaxTree' -as [type])) { [void][Reflection.Assembly]::LoadFrom((Join-Path $PSHOME 'Microsoft.CodeAnalysis.CSharp.dll')) }
+  $tree = [Microsoft.CodeAnalysis.CSharp.CSharpSyntaxTree]::ParseText($source.Value)
+  $wrong = @($tree.GetDiagnostics())
+  if ($wrong.Count -gt 0) { $problems += ('The C# MUST parse: ' + $wrong[0].ToString()) }
+  $root = $tree.GetRoot()
+  $nodes = @($root.DescendantNodes())
+  $names = @($root.DescendantTokens() | Where-Object { $_.Parent.GetType().Name -cne 'LiteralExpressionSyntax' } | ForEach-Object { $_.ValueText })
+  if ($names -ccontains 'SetInformationJobObject') { $problems += 'The job MUST have no limit of its own (kill-on-close is one), and the C# names SetInformationJobObject' }
+  foreach ($word in @('OpenProcess', 'GetProcessById', 'Kill', 'Diagnostics')) { if ($names -ccontains $word) { $problems += ('The C# MUST reach no program by its number, and names ' + $word) } }
+  if (@($names | Where-Object { $_ -ceq 'ProcessId' }).Count -ne 1) { $problems += 'The C# MUST NOT read a program''s number: ProcessId is named once, where the structure is laid out' }
+  $flag = @($nodes | Where-Object { $_.GetType().Name -ceq 'VariableDeclaratorSyntax' -and $_.Identifier.ValueText -ceq 'CreateSuspended' })
+  if ($flag.Count -ne 1 -or $flag[0].Initializer.Value.ToString() -cne '0x4') { $problems += 'The program MUST be started suspended: CreateSuspended MUST be CREATE_SUSPENDED, 0x4' }
+
+  # Each method's calls of the functions $limitCalls names: those, each once, by exactly its text, in that order.
+  $watched = @($limitCalls.Values | ForEach-Object { $_ } | ForEach-Object { $_.Substring(0, $_.IndexOf('(')) } | Select-Object -Unique)
+  $calls = @($nodes | Where-Object { $_.GetType().Name -ceq 'InvocationExpressionSyntax' -and $watched -ccontains $_.Expression.ToString() })
+  $by = @{}
+  foreach ($c in $calls) { $by[$c.Expression.ToString()] = $c }
+  if ($by.ContainsKey('CreateProcessW') -and [string]$by['CreateProcessW'].ArgumentList.Arguments[5] -cne 'CreateSuspended') { $problems += ('The program MUST be started suspended, and its flags are ' + $by['CreateProcessW'].ArgumentList.Arguments[5]) }
+  if (-not ($by.ContainsKey('AssignProcessToJobObject') -and $by.ContainsKey('ResumeThread')) -or $by['AssignProcessToJobObject'].SpanStart -gt $by['ResumeThread'].SpanStart) { $problems += 'The program MUST be put in the job before it is resumed' }
+  if (-not $by.ContainsKey('TerminateJobObject')) { $problems += 'The job MUST be ended past the limit, and never is' }
+  $expected = 0
+  foreach ($method in $limitCalls.Keys) {
+    $expected += $limitCalls[$method].Count
+    $in = @($nodes | Where-Object { $_.GetType().Name -ceq 'MethodDeclarationSyntax' -and $_.Identifier.ValueText -ceq $method -and $null -ne $_.Body })
+    $made = @($calls | Where-Object { $in.Count -eq 1 -and $in[0].Span.Contains($_.Span) } | ForEach-Object { $_.ToString() -replace '\s+', ' ' })
+    if (($made -join '; ') -cne ($limitCalls[$method] -join '; ')) { $problems += ($method + ' MUST call, in this order, ' + ($limitCalls[$method] -join '; ') + ', and calls ' + ($made -join '; ')) }
   }
-  $pid4 = $els[4]
-  if (-not ($pid4 -is [System.Management.Automation.Language.MemberExpressionAst] -and -not $pid4.Static -and $pid4.Expression -is [System.Management.Automation.Language.VariableExpressionAst] -and $pid4.Expression.VariablePath.UserPath -ceq 'process' -and $pid4.Member -is [System.Management.Automation.Language.StringConstantExpressionAst] -and $pid4.Member.Value -ceq 'Id')) {
-    $problems += ('The PID MUST be $process.Id, and is ' + $pid4.Extent.Text)
-  }
-  $reds = @($call.Redirections)
-  if ($reds.Count -ne 1 -or -not ($reds[0] -is [System.Management.Automation.Language.FileRedirectionAst]) -or [string]$reds[0].FromStream -cne 'Error' -or $reds[0].Location.Extent.Text -cne '$null') { $problems += 'The call MUST redirect only stderr to $null (2>$null)' }
-  $pipe = $call.Parent
-  if (-not ($pipe -is [System.Management.Automation.Language.PipelineAst]) -or (Format-WtPinText $pipe) -cne '& $taskkill /T /F /PID $process.Id 2>$null | Out-Null') {
-    $problems += ('The call MUST be the pipeline & $taskkill /T /F /PID $process.Id 2>$null | Out-Null, and is ' + (Format-WtPinText $call.Parent))
-  }
+  if ($calls.Count -ne $expected) { $problems += 'No other part of the C# MAY start, wait for or end a program' }
+  # What failed after the resume would lead to a second start of a program that has run, so only the return follows it.
+  $resume = @($nodes | Where-Object { $_.GetType().Name -ceq 'IfStatementSyntax' -and $_.Condition.ToString() -ceq 'ResumeThread(program.Thread) == uint.MaxValue' })
+  $after = ''
+  if ($resume.Count -eq 1) { $after = @($resume[0].Parent.Statements | Where-Object { $_.SpanStart -gt $resume[0].SpanStart } | ForEach-Object { $_.ToString() -replace '\s+', ' ' }) -join ' ' }
+  if ($after -cne 'resumed = true; return running;') { $problems += ('In Start nothing MAY follow the resume but the return, and what follows is: ' + $after) }
   return $problems
 }
 
@@ -715,13 +777,199 @@ function Get-WtCwWaits {
   return @(Get-WtLines -Text (Read-WtText -Path $p) | ForEach-Object { $_.Trim() })
 }
 
+# A running program as an object whose handle is held from here on, so its number cannot become another's, or $null when no
+# program has the number now, or one that started at another time. What a test ends, it ends by such an object.
+function Get-WtHeldProgram {
+  param([Parameter(Mandatory)][int]$Number, [Parameter(Mandatory)][DateTime]$StartedUtc)
+  $held = $null
+  try {
+    $held = [Diagnostics.Process]::GetProcessById($Number)
+    [void]$held.SafeHandle
+    if ([Math]::Abs(($held.StartTime.ToUniversalTime() - $StartedUtc).TotalMilliseconds) -lt 1 -and -not $held.HasExited) { return $held }
+  } catch { }
+  if ($null -ne $held) { $held.Dispose() }
+  return $null
+}
+
+# Ends held programs, each by its handle.
+function Stop-WtHeldPrograms {
+  param([AllowEmptyCollection()][object[]]$Held = @())
+  foreach ($p in $Held) {
+    if ($null -eq $p) { continue }
+    try { if (-not $p.HasExited) { $p.Kill(); [void]$p.WaitForExit(10000) } } catch { }
+    $p.Dispose()
+  }
+}
+
 # The ctl stand-in's cmd.exe processes still running after a run, found by the stand-in's own path in their command
-# line (compared, never printed). They are stopped here, so a failure leaves nothing behind.
+# line (compared, never printed). They are stopped here, so a failure leaves nothing behind: each by the handle of the
+# program with that number and that start time.
 function Get-WtCwSurvivors {
   param([Parameter(Mandatory)]$Run)
   $found = @(Get-CimInstance -ClassName Win32_Process -Filter "Name = 'cmd.exe'" | Where-Object { $null -ne $_.CommandLine -and $_.CommandLine.Contains($Run.CtlRunner) })
-  foreach ($p in $found) { try { Stop-Process -Id $p.ProcessId -Force -ErrorAction Stop } catch { } }
+  foreach ($p in $found) { Stop-WtHeldPrograms -Held @(Get-WtHeldProgram -Number $p.ProcessId -StartedUtc $p.CreationDate.ToUniversalTime()) }
   return $found.Count
+}
+
+# The program the [W-LIMIT-RUN...] cases have Invoke-AgentspaceProgramLimited run, made once, in the throwaway home, by
+# Windows PowerShell 5.1's Add-Type. A program it starts gets its own streams. Each that is to be looked for writes
+# <folder>\<name>.txt: its number, its start time as a file time, and how many characters its stdin held (-1, not read). One
+# that waits does so for at most 120 seconds, so nothing is left for long whatever a case does. Its first argument says what
+# it does:
+#   hold <folder> <name> [<name>...]   Writes its record, starts itself with the names left, and waits
+#   gone <folder> <a> <b> <c>          As hold, but <b> ends once <c>, which it started, has written its record
+#   start <folder> <name> <child>      Writes its record, starts a hold of the child, and exits 0 once that has its record
+#   leave <folder> <name> <child>      As start, but reads its stdin, writes a line on both streams, and exits 5
+#   once <folder>                      Adds a line to <folder>\starts.log and exits 6
+#   stay <folder> <name>               As once, then writes its record and waits
+#   flood <bytes>                      Writes that many bytes on each of its streams, and exits 7
+#   pick <folder> <file>               Exits 9, or, when the file holds its own number, writes the record "picked" and waits
+$limitProgramSource = @'
+using System;
+using System.Diagnostics;
+using System.IO;
+using System.Reflection;
+using System.Threading;
+
+public static class WtLimitProgram {
+    static void Record(string folder, string name, int read) {
+        Process me = Process.GetCurrentProcess();
+        string path = Path.Combine(folder, name + ".txt");
+        File.WriteAllText(path + ".new", me.Id + " " + me.StartTime.ToFileTimeUtc() + " " + read);
+        File.Move(path + ".new", path);
+    }
+    static void Start(string mode, string folder, string[] names, int from) {
+        string arguments = mode + " \"" + folder + "\"";
+        for (int i = from; i < names.Length; i++) arguments += " " + names[i];
+        ProcessStartInfo info = new ProcessStartInfo(Assembly.GetExecutingAssembly().Location, arguments);
+        info.UseShellExecute = false;
+        Process.Start(info).Dispose();
+    }
+    static void WaitFor(string folder, string name) {
+        for (int i = 0; i < 6000 && !File.Exists(Path.Combine(folder, name + ".txt")); i++) Thread.Sleep(10);
+    }
+    public static int Main(string[] args) {
+        string mode = args[0];
+        if (mode == "flood") {
+            string line = new string('x', 1023) + "\n";
+            for (int i = 0; i < int.Parse(args[1]) / 1024; i++) { Console.Out.Write(line); Console.Error.Write(line); }
+            return 7;
+        }
+        string folder = args[1];
+        if (mode == "pick") {
+            if (Array.IndexOf(File.ReadAllLines(args[2]), Process.GetCurrentProcess().Id.ToString()) < 0) return 9;
+            Record(folder, "picked", -1);
+        } else if (mode == "once" || mode == "stay") {
+            File.AppendAllText(Path.Combine(folder, "starts.log"), mode + "\n");
+            if (mode == "once") return 6;
+            Record(folder, args[2], -1);
+        } else {
+            Record(folder, args[2], mode == "leave" ? Console.In.ReadToEnd().Length : -1);
+            if (mode == "gone") Start("start", folder, args, 3);
+            else if (args.Length > 3) Start("hold", folder, args, 3);
+            if (mode == "leave") { Console.Out.WriteLine("on stdout"); Console.Error.WriteLine("on stderr"); }
+            if (mode == "start" || mode == "leave") { WaitFor(folder, args[3]); return mode == "leave" ? 5 : 0; }
+        }
+        Thread.Sleep(120000);
+        return 0;
+    }
+}
+'@
+$script:limitProgram = $null
+function Get-WtLimitProgram {
+  if ($null -ne $script:limitProgram) { return $script:limitProgram }
+  $dir = New-WtCase -TestHome $testHome
+  Write-WtText -TestHome $testHome -Path (Join-Path $dir 'limit.cs') -Text $limitProgramSource
+  $exe = Join-Path $dir 'limit-program.exe'
+  $r = Invoke-WtScriptBlock -Shell $winPowerShell -Snippet ('$ErrorActionPreference = ''Stop''; Add-Type -TypeDefinition ([IO.File]::ReadAllText(' + (Format-WtCwLiteral (Join-Path $dir 'limit.cs')) + ')) -OutputAssembly ' + (Format-WtCwLiteral $exe) + ' -OutputType ConsoleApplication')
+  Assert-Wt (Test-Path -LiteralPath $exe) ("The program the cases run could not be made. {0}" -f (Format-WtRun $r))
+  $script:limitProgram = $exe
+  return $exe
+}
+
+# Starts a program in the home's environment with its streams held here, and a line on its stdin.
+function Start-WtLimitProcess {
+  param([Parameter(Mandatory)][string]$FilePath, [Parameter(Mandatory)][string[]]$Arguments)
+  $childEnv = Get-ConformanceChildEnvironment -ConformanceHome $testHome -Override @{}
+  $info = [Diagnostics.ProcessStartInfo]::new($FilePath)
+  foreach ($a in $Arguments) { $info.ArgumentList.Add($a) }
+  $info.UseShellExecute = $false
+  $info.RedirectStandardInput = $true
+  $info.RedirectStandardOutput = $true
+  $info.RedirectStandardError = $true
+  $info.WorkingDirectory = $testHome.UserProfile
+  foreach ($name in $childEnv.Keys) { if ($null -eq $childEnv[$name]) { [void]$info.Environment.Remove($name) } else { $info.Environment[$name] = [string]$childEnv[$name] } }
+  $p = [Diagnostics.Process]::Start($info)
+  $run = [pscustomobject]@{ Process = $p; Out = $p.StandardOutput.ReadToEndAsync(); Err = $p.StandardError.ReadToEndAsync(); Warnings = $null }
+  $p.StandardInput.Write("a line of the caller's stdin`n")
+  $p.StandardInput.Close()
+  return $run
+}
+
+# Runs PowerShell code that calls Invoke-AgentspaceProgramLimited, taken with its helpers from install.ps1's parse tree
+# alone, in a fresh process of the PowerShell given. $Call reads the program's path as $exe and writes what it has to say
+# with Say. $Fault puts one text in place of another in the function first. It does not wait for the run:
+# Complete-WtLimitRun does. The warnings go to stderr and to the file Warnings names, as install.ps1's do.
+function Start-WtLimitRun {
+  param([Parameter(Mandatory)][string]$Shell, [Parameter(Mandatory)][string]$Call, [string[]]$Fault = @())
+  $exe = Get-WtLimitProgram
+  $ast = Get-WtScriptAst -Name 'install.ps1'
+  $defs = @(@('ConvertTo-AgentspaceArgument', 'Write-AgentspaceError', 'Write-AgentspaceWarning', $limitFunction) | ForEach-Object { Get-WtFunctionText -Ast $ast -Name 'install.ps1' -Function $_ })
+  if ($Fault.Count -eq 2) {
+    Assert-WtEqual ([regex]::Matches($defs[-1], [regex]::Escape($Fault[0])).Count) 1 'The text the fault takes the place of'
+    $defs[-1] = $defs[-1].Replace($Fault[0], $Fault[1])
+  }
+  $dir = New-WtCase -TestHome $testHome
+  $driver = Join-Path $dir 'limit-driver.ps1'
+  $text = "`$ErrorActionPreference = 'Stop'`n`$ProgressPreference = 'SilentlyContinue'`n" + ($defs -join "`n`n") + "`n" +
+    "function Say(`$Value) { if (`$null -eq `$Value) { [Console]::Out.WriteLine('null') } else { [Console]::Out.WriteLine([string]`$Value + ' ' + `$Value.GetType().Name) } }`n" +
+    '$installWarnings = ' + (Format-WtCwLiteral (Join-Path $dir 'install-warnings')) + "`n" + '$exe = ' + (Format-WtCwLiteral $exe) + "`n" + $Call + "`nexit 0`n"
+  Write-WtText -TestHome $testHome -Path $driver -Text $text
+  $run = Start-WtLimitProcess -FilePath $Shell -Arguments @('-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', $driver)
+  $run.Warnings = Join-Path $dir 'install-warnings'
+  return $run
+}
+
+# Waits for a run's own end and returns its exit code. Its streams are read by Read-WtLimitRun, once nothing that inherited
+# them is left.
+function Complete-WtLimitRun {
+  param([Parameter(Mandatory)]$Run, [int]$TimeoutSeconds = 120)
+  if (-not $Run.Process.WaitForExit($TimeoutSeconds * 1000)) { $Run.Process.Kill($true); throw 'The run of the function did not end' }
+  return $Run.Process.ExitCode
+}
+function Read-WtLimitRun {
+  param([Parameter(Mandatory)]$Run)
+  Assert-Wt ([Threading.Tasks.Task]::WaitAll([Threading.Tasks.Task[]]@($Run.Out, $Run.Err), 10000)) 'The run''s streams stayed open'
+  return [pscustomobject]@{ Out = ((Get-WtLines -Text $Run.Out.Result) -join ' | '); Err = ((Get-WtLines -Text $Run.Err.Result) -join ' | ') }
+}
+
+# A record the program wrote, waited for: its number, its start time and what its stdin held.
+function Wait-WtLimitRecord {
+  param([Parameter(Mandatory)][string]$Folder, [Parameter(Mandatory)][string]$Name, [int]$TimeoutSeconds = 20)
+  $p = Join-Path $Folder ($Name + '.txt')
+  $clock = [Diagnostics.Stopwatch]::StartNew()
+  while (-not (Test-Path -LiteralPath $p)) {
+    if ($clock.Elapsed.TotalSeconds -gt $TimeoutSeconds) { throw ('The program "' + $Name + '" wrote no record, so nothing was shown') }
+    Start-Sleep -Milliseconds 20
+  }
+  $f = (Read-WtText -Path $p) -split ' '
+  return [pscustomobject]@{ Name = $Name; Number = [int]$f[0]; StartedUtc = [DateTime]::FromFileTimeUtc([long]$f[1]); Stdin = [int]$f[2] }
+}
+function Get-WtHeldRecord {
+  param([Parameter(Mandatory)]$Record)
+  $held = Get-WtHeldProgram -Number $Record.Number -StartedUtc $Record.StartedUtc
+  Assert-Wt ($null -ne $held) ('The program "' + $Record.Name + '" MUST run at this point, and does not, so nothing was shown')
+  return $held
+}
+
+# How many times the program was started, and how many of the starts are still there, one never let run among them: programs
+# whose command line holds the case's folder (compared, never printed). Those are ended here, each by its handle.
+function Get-WtLimitStarts {
+  param([Parameter(Mandatory)][string]$Folder)
+  $log = Join-Path $Folder 'starts.log'
+  $there = @(Get-CimInstance -ClassName Win32_Process -Filter "Name = 'limit-program.exe'" | Where-Object { $null -ne $_.CommandLine -and $_.CommandLine.Contains($Folder) } | ForEach-Object { Get-WtHeldProgram -Number $_.ProcessId -StartedUtc $_.CreationDate.ToUniversalTime() } | Where-Object { $null -ne $_ })
+  Stop-WtHeldPrograms -Held $there
+  return [pscustomobject]@{ Ran = $(if (Test-Path -LiteralPath $log) { @(Get-WtLines -Text (Read-WtText -Path $log)).Count } else { 0 }); Left = $there.Count }
 }
 
 # The ctl's call as the step makes it: the PowerShell that runs it, by the arguments Amazon's form gives, the
@@ -913,16 +1161,27 @@ try {
   }
 
   # --- localswim.ps1's first refusal ---------------------------------------------------------------------------------------
-  $cliPath = Join-Path ([Environment]::GetFolderPath('CommonApplicationData')) 'agentspace\localswim\localswim.exe'
+  # The machine may have the CLI at its fixed path, as every host has, so the run is of a copy whose one $cliPath line
+  # names a folder of the test's own, with no CLI in it. The first case holds the script's own line.
+  $cliLine = '$cliPath = ''C:\ProgramData\agentspace\localswim\localswim.exe'''
+  Test-WtCase 'Localswim [W-CLIPATH]: The script looks for the CLI at its fixed path, C:\ProgramData\agentspace\localswim\localswim.exe, assigned once' {
+    $all = @((Get-WtScriptAst -Name 'localswim.ps1').FindAll({ param($n) $n -is [System.Management.Automation.Language.AssignmentStatementAst] -and $n.Left.Extent.Text -ieq '$cliPath' }, $true))
+    Assert-WtEqual (($all | ForEach-Object { Format-WtPinText $_ }) -join ' | ') $cliLine 'The assignments of $cliPath'
+  }
   foreach ($shellLabel in @('PowerShell 7', 'Windows PowerShell 5.1')) {
     $labelCopy = $shellLabel
     Test-WtCase "Localswim: Under $labelCopy, with the CLI not installed, it refuses with its message and exit 1" {
-      if (Test-Path -LiteralPath $cliPath) { throw 'The machine has the localswim CLI installed at its fixed path, so rule 1 cannot be shown here' }
+      $dir = New-WtCase -TestHome $testHome
+      $real = Read-WtScriptText 'localswim.ps1'
+      Assert-WtEqual ([regex]::Matches($real, [regex]::Escape($cliLine)).Count) 1 'The $cliPath line, which the copy replaces'
+      $copy = Join-Path $dir 'localswim.ps1'
+      Write-WtText -TestHome $testHome -Path $copy -Text $real.Replace($cliLine, '$cliPath = ' + (Format-WtCwLiteral (Join-Path $dir 'no-cli\localswim.exe')))
+      Assert-Wt (-not (Read-WtText -Path $copy).Contains($cliLine)) 'The copy MUST NOT look at the fixed path'
       # A credential file is there, so the refusal shown is the CLI's and not the credentials'.
       Write-WtText -TestHome $testHome -Path (Join-Path $testHome.UserProfile '.config\localswim\bot.env') -Text "LOCALSWIM_URL=http://127.0.0.1:1`nLOCALSWIM_TOKEN=test-only`n"
       $shell = if ($labelCopy -eq 'PowerShell 7') { $script:WtPwsh } else { $winPowerShell }
       $childEnv = Get-ConformanceChildEnvironment -ConformanceHome $testHome -Override @{}
-      $r = Start-ConformanceProcess -FilePath $shell -Arguments @('-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $resolvedDir 'localswim.ps1'), 'card', 'get', '1') -ChildEnvironment $childEnv -TimeoutSeconds 60 -WorkingDirectory $testHome.UserProfile
+      $r = Start-ConformanceProcess -FilePath $shell -Arguments @('-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', $copy, 'card', 'get', '1') -ChildEnvironment $childEnv -TimeoutSeconds 60 -WorkingDirectory $testHome.UserProfile
       Assert-WtEqual $r.ExitCode 1 'Exit code'
       Assert-Wt ($r.Stderr.Contains('localswim: The CLI is not installed; run agentspace-operator sync for this host on the laptop.')) ("stderr MUST hold the refusal. {0}" -f (Format-WtRun $r))
       Assert-WtEqual $r.Stdout.Trim() '' 'stdout'
@@ -1463,45 +1722,58 @@ function Start-ScheduledTask {
     Assert-Wt ($wait.Contains('$process.WaitForExit()')) 'Invoke-AgentspaceProgram MUST wait with no limit: $process.WaitForExit()'
     Assert-Wt (-not ($wait -match '(?i)kill|taskkill|Stop-Process')) 'Invoke-AgentspaceProgram MUST NOT stop the program it waits for'
   }
-  # D121's taskkill pair, from the parse tree: the path of taskkill.exe from the System folder, and the call of it by that
-  # path with the PID of the process the helper started. The dynamic case of the limit stays as it is (W-CTLWAIT).
-  Test-WtCase 'CloudWatch (taskkill) [W-TASKKILL-BARE] [W-TASKKILL-PID]: Invoke-AgentspaceProgramLimited assigns $taskkill from the System folder once and calls it once, by & $taskkill /T /F /PID $process.Id 2>$null | Out-Null, and no other code names taskkill' {
-    Assert-WtEqual ((Get-WtTaskkillProblems -Text (Read-WtScriptText 'install.ps1')) -join ' | ') '' 'The taskkill problems of install.ps1'
+  # How a program past its limit is ended (D121; #0612, #0634), from the parse trees: Get-WtLimitProblems. The cases that run
+  # the function are the [W-LIMIT-RUN...] ones below.
+  Test-WtCase 'CloudWatch (limit) [W-LIMIT-TASKKILL] [W-LIMIT-RESUME] [W-LIMIT-SUSPEND] [W-LIMIT-END] [W-LIMIT-CLOSE] [W-LIMIT-TWICE]: Invoke-AgentspaceProgramLimited starts its program suspended, puts it in a job before it resumes it, ends the job past the limit, sets no limit on the job, starts no program again that has run, and nothing in install.ps1 ends a process by its number' {
+    Assert-WtEqual ((Get-WtLimitProblems -Text (Read-WtScriptText 'install.ps1')) -join ' | ') '' 'The problems of install.ps1'
   }
-  # The plants of W-TASKKILL-BARE and W-TASKKILL-PID are made in the test, on copies of install.ps1's text, and refused.
-  Test-WtCase 'CloudWatch (taskkill) [control]: the check refuses a planted bare taskkill (path line removed, or kept and unused), a PID from anything but $process, other flags, another taskkill, a second assignment and a $process assigned otherwise' {
+  # The plants, made in the test on copies of install.ps1's text, each refused by the words of its own reason.
+  Test-WtCase 'CloudWatch (limit) [control]: the check refuses each planted text for its own reason: taskkill in its old form, by full path, bare, quoted; Stop-Process and its alias; a Kill or a Terminate by number, in PowerShell and in the C#; the resume before the job; no suspended start; a job never ended; kill-on-close; a second start after the program has run; and a wait with no limit' {
     $real = (Read-WtScriptText 'install.ps1').Replace("`r`n", "`n")
-    Assert-WtEqual (@(Get-WtTaskkillProblems -Text $real).Count) 0 'The problems of the real script, the plants'' base'
-    $pathLine = '    $taskkill = Join-Path ([Environment]::GetFolderPath(''System'')) ''taskkill.exe''' + "`n"
-    $callText = '& $taskkill /T /F /PID $process.Id 2>$null | Out-Null'
-    $startText = '$process = [System.Diagnostics.Process]::Start($startInfo)'
-    Assert-WtEqual ([regex]::Matches($real, [regex]::Escape($pathLine)).Count) 1 'The path line in install.ps1'
-    Assert-WtEqual ([regex]::Matches($real, [regex]::Escape($callText)).Count) 1 'The call in install.ps1'
+    Assert-WtEqual ((Get-WtLimitProblems -Text $real) -join ' | ') '' 'The problems of the real script, the plants'' base'
+    $suspended = 'true, CreateSuspended, IntPtr.Zero'
+    $flag = 'const uint CreateSuspended = 0x4;'
+    $assign = '            if (!AssignProcessToJobObject(running.job, running.process)) throw new Win32Exception();' + "`n"
+    $resume = '            if (ResumeThread(program.Thread) == uint.MaxValue) throw new Win32Exception();' + "`n"
+    $end = '                if (!TerminateJobObject(job, 1)) throw new Win32Exception();' + "`n"
+    $import = '    [DllImport("kernel32.dll", SetLastError = true)] static extern uint ResumeThread(IntPtr thread);' + "`n"
+    $start = '        $program = [AgentspaceLimitedProgram]::Start(''"'' + $FilePath + ''" '' + $arguments)' + "`n"
+    $limited = 'if ($process.WaitForExit($LimitSeconds * 1000)) { return $process.ExitCode }'
+    $kill = 'try { $process.Kill() } catch { }'
+    foreach ($part in @($suspended, $flag, $assign, $resume, $end, $import, $start, $limited, $kill)) { Assert-WtEqual ([regex]::Matches($real, [regex]::Escape($part)).Count) 1 ('The text in install.ps1: ' + $part.Trim()) }
+    $old = '$taskkill = Join-Path ([Environment]::GetFolderPath(''System'')) ''taskkill.exe''; try { & $taskkill /T /F /PID $process.Id 2>$null | Out-Null } catch { }'
     $plants = [ordered]@{
-      'bare, path line removed' = $real.Replace($pathLine, '').Replace($callText, '& taskkill /T /F /PID $process.Id 2>$null | Out-Null')
-      'bare, path line kept' = $real.Replace($callText, '& taskkill /T /F /PID $process.Id 2>$null | Out-Null')
-      'bare, quoted' = $real.Replace($callText, '& ''taskkill'' /T /F /PID $process.Id 2>$null | Out-Null')
-      'PID of the script' = $real.Replace($callText, '& $taskkill /T /F /PID $PID 2>$null | Out-Null')
-      'PID of another variable' = $real.Replace($callText, '& $taskkill /T /F /PID $startInfo.Id 2>$null | Out-Null')
-      'PID of a property other than Id' = $real.Replace($callText, '& $taskkill /T /F /PID $process.Handle 2>$null | Out-Null')
-      'no /T' = $real.Replace($callText, '& $taskkill /F /PID $process.Id 2>$null | Out-Null')
-      'no /F' = $real.Replace($callText, '& $taskkill /T /PID $process.Id 2>$null | Out-Null')
-      'no 2>$null' = $real.Replace($callText, '& $taskkill /T /F /PID $process.Id | Out-Null')
-      'the path from another folder' = $real.Replace($pathLine, '    $taskkill = Join-Path ([Environment]::GetFolderPath(''Windows'')) ''taskkill.exe''' + "`n")
-      'another taskkill' = $real + "`ntaskkill /F /IM msiexec.exe`n"
-      'a second assignment' = $real.Replace($callText, '$taskkill = ''taskkill.exe''; ' + $callText)
-      '$process assigned otherwise' = $real.Replace($startText, '$process = Get-Process -Id $PID')
+      'W-LIMIT-TASKKILL, the old form' = @($real.Replace($kill, $old), 'name taskkill, and it is named 3 times')
+      'W-LIMIT-TASKPATH, by its full path' = @(($real + "`nC:\Windows\System32\taskkill.exe /F /PID 4242`n"), 'name taskkill')
+      'W-LIMIT-TASKBARE, bare' = @(($real + "`ntaskkill /F /IM msiexec.exe`n"), 'name taskkill')
+      'W-LIMIT-TASKQUOTED, quoted' = @(($real + "`n& 'taskkill' /F /PID 4242`n"), 'name taskkill')
+      'W-LIMIT-STOPPROC, Stop-Process -Id' = @(($real + "`nStop-Process -Id 4242 -Force`n"), 'name Stop-Process')
+      'W-LIMIT-ALIAS, its alias' = @(($real + "`nspps 4242`n"), 'an alias of Stop-Process, and spps is run')
+      'W-LIMIT-NUMBER, a Kill by number' = @(($real + "`n[Diagnostics.Process]::GetProcessById(4242).Kill()`n"), 'name GetProcessById')
+      'W-LIMIT-GETPROC, Get-Process -Id and its Kill' = @(($real + "`n(Get-Process -Id 4242).Kill()`n"), 'called are: $process.Kill(), (Get-Process -Id 4242).Kill()')
+      'W-LIMIT-OTHER, $process another program' = @($real.Replace($kill, '$process = Get-Process -Id $PID; ' + $kill), '$process being [System.Diagnostics.Process]::Start($startInfo), Get-Process -Id $PID')
+      'W-LIMIT-CIM, CIM''s Terminate' = @(($real + "`nGet-CimInstance Win32_Process -Filter 'ProcessId = 4242' | Invoke-CimMethod -MethodName Terminate`n"), 'name Terminate')
+      'W-LIMIT-OPEN, a handle opened by number in the C#' = @($real.Replace('TerminateProcess(running.process, 1);', 'TerminateProcess(OpenProcess(1, false, program.ProcessId), 1);'), 'reach no program by its number, and names OpenProcess')
+      'W-LIMIT-RESUME, resumed before it is in the job' = @($real.Replace($assign + $resume, $resume + $assign), 'MUST be put in the job before it is resumed')
+      'W-LIMIT-SUSPEND, not started suspended' = @($real.Replace($suspended, 'true, 0, IntPtr.Zero'), 'started suspended, and its flags are 0')
+      'W-LIMIT-FLAG, another value under the flag''s name' = @($real.Replace($flag, 'const uint CreateSuspended = 0x0;'), 'CreateSuspended MUST be CREATE_SUSPENDED')
+      'W-LIMIT-END, the job never ended' = @($real.Replace($end, ''), 'MUST be ended past the limit, and never is')
+      'W-LIMIT-CLOSE, kill-on-close' = @($real.Replace($import, $import + $import.Replace('uint ResumeThread(IntPtr thread)', 'bool SetInformationJobObject(IntPtr job, int kind, IntPtr limits, int size)')), 'kill-on-close is one')
+      'W-LIMIT-TWICE, a failed wait leads to a second start' = @($real.Replace($start, $start + '        return $program.Wait($LimitSeconds * 1000)' + "`n"), 'MUST NOT be started again')
+      'W-LIMIT-AFTER, a failure after the resume leads to a second start' = @($real.Replace($resume, $resume + '            if (!CloseHandle(program.Thread)) throw new Win32Exception();' + "`n"), 'nothing MAY follow the resume but the return')
+      'W-LIMIT-ENDLESS, the plain start waits with no limit' = @($real.Replace($limited, '$process.WaitForExit(); return $process.ExitCode'), 'MUST wait for its limit')
     }
     foreach ($k in $plants.Keys) {
-      Assert-Wt ($plants[$k] -cne $real) ("The plant '{0}' MUST change the text" -f $k)
-      Assert-Wt (@(Get-WtTaskkillProblems -Text $plants[$k]).Count -ge 1) ("The check MUST refuse the plant '{0}'" -f $k)
+      Assert-Wt ($plants[$k][0] -cne $real) ("The plant '{0}' MUST change the text" -f $k)
+      $found = @(Get-WtLimitProblems -Text $plants[$k][0]) -join ' | '
+      Assert-Wt ($found.Contains($plants[$k][1])) ("The check MUST refuse the plant '{0}' with '{1}', and says: {2}" -f $k, $plants[$k][1], $found)
     }
   }
-  Test-WtCase 'CloudWatch (taskkill) [control]: the check accepts the real text with one more comment that names taskkill, since a comment is no code' {
-    $real = Read-WtScriptText 'install.ps1'
-    $commented = $real + "`n# A comment that says taskkill /F /IM msiexec.exe`n"
-    Assert-Wt ($commented -cne $real) 'The comment MUST change the text'
-    Assert-WtEqual (@(Get-WtTaskkillProblems -Text $commented).Count) 0 'The problems of the text with a comment naming taskkill'
+  Test-WtCase 'CloudWatch (limit) [control]: the check accepts the real text with one more comment that names taskkill, in PowerShell and in the C#, since a comment is no code' {
+    $real = (Read-WtScriptText 'install.ps1').Replace("`r`n", "`n")
+    $commented = $real.Replace('    const uint CreateSuspended', "    // Never taskkill /F, nor SetInformationJobObject.`n    const uint CreateSuspended") + "`n# A comment that says taskkill /F /IM msiexec.exe`n"
+    Assert-WtEqual ([regex]::Matches($commented, 'taskkill').Count - [regex]::Matches($real, 'taskkill').Count) 2 'The comments put in'
+    Assert-WtEqual ((Get-WtLimitProblems -Text $commented) -join ' | ') '' 'The problems of the text with the comments'
   }
   Test-WtCase 'CloudWatch (call) [W-EXIT]: the catch around the step has no exit, so a failed step leaves install.ps1''s exit status as it was' {
     $try = Get-WtCwTry -Ast (Get-WtScriptAst -Name 'install.ps1')
@@ -1774,6 +2046,190 @@ function Start-ScheduledTask {
     $c = Get-WtCwRun -State @{ NoConfig = $true }
     Assert-WtEqual ((Get-WtCwCalls -Run $c) -join ' | ') '' 'The calls of msiexec, the ctl and Set-Service'
     Assert-Wt (-not (Test-Path -LiteralPath $c.Record)) 'A step with no staged config MUST NOT write the record'
+  }
+
+  # --- What Invoke-AgentspaceProgramLimited does, run alone (#0612, #0634): what the pin above cannot see. On a host it
+  # runs under PowerShell 7, and install.ps1 is read by both, so each case is shown under both. Each run is a new process, so the type is made in it for the first time ---
+  foreach ($shellLabel in @('Windows PowerShell 5.1', 'PowerShell 7')) {
+    $labelCopy = $shellLabel
+    $shell = if ($labelCopy -eq 'PowerShell 7') { $script:WtPwsh } else { $winPowerShell }
+
+    Test-WtCase "CloudWatch (limit run) [W-LIMIT-RUN-TREE]: Under $labelCopy, a program past its limit is ended with its child and its grandchild, and `$null comes back" {
+      $dir = New-WtCase -TestHome $testHome
+      $held = @(); $run = $null
+      try {
+        $run = Start-WtLimitRun -Shell $shell -Call ('Say (Invoke-AgentspaceProgramLimited $exe @(''hold'', ' + (Format-WtCwLiteral $dir) + ', ''first'', ''child'', ''grandchild'') 8)')
+        foreach ($name in @('first', 'child', 'grandchild')) { $held += Get-WtHeldRecord -Record (Wait-WtLimitRecord -Folder $dir -Name $name) }
+        Assert-WtEqual (Complete-WtLimitRun -Run $run) 0 'Exit code of the run'
+        $left = @(@('first', 'child', 'grandchild') | Where-Object { -not $held[@('first', 'child', 'grandchild').IndexOf($_)].WaitForExit(2000) })
+        Assert-WtEqual ($left -join ', ') '' 'What still runs after the limit'
+        $said = Read-WtLimitRun -Run $run
+        Assert-WtEqual $said.Out 'null' 'What the function returned'
+        Assert-WtEqual $said.Err '' 'stderr'
+      } finally { Stop-WtHeldPrograms -Held $held; if ($null -ne $run) { Stop-WtHeldPrograms -Held @($run.Process) } }
+    }
+
+    Test-WtCase "CloudWatch (limit run) [W-LIMIT-RUN-GONE]: Under $labelCopy, a grandchild is ended at the limit though the child that started it has ended before" {
+      $dir = New-WtCase -TestHome $testHome
+      $held = @(); $run = $null
+      try {
+        $run = Start-WtLimitRun -Shell $shell -Call ('Say (Invoke-AgentspaceProgramLimited $exe @(''gone'', ' + (Format-WtCwLiteral $dir) + ', ''first'', ''child'', ''grandchild'') 8)')
+        $held += Get-WtHeldRecord -Record (Wait-WtLimitRecord -Folder $dir -Name 'first')
+        $held += Get-WtHeldRecord -Record (Wait-WtLimitRecord -Folder $dir -Name 'grandchild')
+        $child = Wait-WtLimitRecord -Folder $dir -Name 'child'
+        $clock = [Diagnostics.Stopwatch]::StartNew()
+        while ($true) {
+          $now = Get-WtHeldProgram -Number $child.Number -StartedUtc $child.StartedUtc
+          if ($null -eq $now) { break }
+          $now.Dispose()
+          Assert-Wt ($clock.Elapsed.TotalSeconds -lt 20) 'The child MUST end by itself, and runs, so nothing was shown'
+          Start-Sleep -Milliseconds 20
+        }
+        Assert-Wt (-not $held[0].HasExited -and -not $held[1].HasExited) 'The first program and the grandchild MUST still run once the child has ended, so nothing was shown'
+        Assert-WtEqual (Complete-WtLimitRun -Run $run) 0 'Exit code of the run'
+        Assert-Wt ($held[0].WaitForExit(2000)) 'The first program still runs after the limit'
+        Assert-Wt ($held[1].WaitForExit(2000)) 'The grandchild, whose own parent had ended, still runs after the limit'
+        Assert-WtEqual (Read-WtLimitRun -Run $run).Out 'null' 'What the function returned'
+      } finally { Stop-WtHeldPrograms -Held $held; if ($null -ne $run) { Stop-WtHeldPrograms -Held @($run.Process) } }
+    }
+
+    # Windows gives a number again, so a program that has nothing to do with the limited one can have a starter that had the
+    # limited one's number. taskkill /T takes it for a child. Strangers whose starters have ended are made first; then the
+    # function runs a program again and again that ends at once, unless its number is one of those starters'.
+    Test-WtCase "CloudWatch (limit run) [W-LIMIT-RUN-REUSE]: Under $labelCopy, a program is left alone when the one that started it had the number that the ended one has now" {
+      $dir = New-WtCase -TestHome $testHome
+      $held = @(); $run = $null
+      try {
+        $starters = @{}
+        foreach ($i in 1..60) {
+          $a = Start-WtLimitProcess -FilePath (Get-WtLimitProgram) -Arguments @('start', $dir, "starter$i", "stranger$i")
+          Assert-Wt ($a.Process.WaitForExit(20000)) 'A stranger''s starter MUST end'
+          $a.Process.Dispose()
+          $starters[(Wait-WtLimitRecord -Folder $dir -Name "starter$i").Number] = $i
+          $held += Get-WtHeldRecord -Record (Wait-WtLimitRecord -Folder $dir -Name "stranger$i")
+        }
+        $numbers = Join-Path $dir 'numbers.list'
+        Write-WtText -TestHome $testHome -Path $numbers -Text (($starters.Keys -join "`n") + "`n")
+        $call = '$end = [DateTime]::UtcNow.AddSeconds(60); $tries = 0' + "`n" +
+          'do { $tries++; $r = Invoke-AgentspaceProgramLimited $exe @(''pick'', ' + (Format-WtCwLiteral $dir) + ', ' + (Format-WtCwLiteral $numbers) + ') 2 } while ($null -ne $r -and [DateTime]::UtcNow -lt $end)' + "`n" +
+          'Say $r; [Console]::Out.WriteLine($tries)'
+        $run = Start-WtLimitRun -Shell $shell -Call $call
+        Assert-WtEqual (Complete-WtLimitRun -Run $run) 0 'Exit code of the run'
+        $said = Read-WtLimitRun -Run $run
+        Assert-Wt ($said.Out.StartsWith('null | ')) ('No program got the number of a stranger''s starter, so nothing was shown: {0}' -f $said.Out)
+        $picked = Wait-WtLimitRecord -Folder $dir -Name 'picked' -TimeoutSeconds 1
+        Assert-Wt ($starters.ContainsKey($picked.Number)) 'The number of the ended program MUST be a starter''s, so nothing was shown'
+        Assert-Wt ($null -eq (Get-WtHeldProgram -Number $picked.Number -StartedUtc $picked.StartedUtc)) 'The program past its limit MUST have ended'
+        Assert-Wt (-not $held[$starters[$picked.Number] - 1].WaitForExit(1000)) 'The stranger whose starter had the ended program''s number MUST run on, and was ended with it'
+        Assert-WtEqual (@($held | Where-Object { $_.HasExited }).Count) 0 'The strangers that were ended'
+      } finally { Stop-WtHeldPrograms -Held $held; if ($null -ne $run) { Stop-WtHeldPrograms -Held @($run.Process) } }
+    }
+
+    Test-WtCase "CloudWatch (limit run) [W-LIMIT-RUN-LEAVES]: Under $labelCopy, a program that ends in time gives its exit code, a child it left running runs on, its stdin is empty, and nothing it writes reaches the caller" {
+      $dir = New-WtCase -TestHome $testHome
+      $held = @(); $run = $null
+      try {
+        $run = Start-WtLimitRun -Shell $shell -Call ('Say (Invoke-AgentspaceProgramLimited $exe @(''leave'', ' + (Format-WtCwLiteral $dir) + ', ''first'', ''child'') 60)')
+        $first = Wait-WtLimitRecord -Folder $dir -Name 'first'
+        $held += Get-WtHeldRecord -Record (Wait-WtLimitRecord -Folder $dir -Name 'child')
+        Assert-WtEqual (Complete-WtLimitRun -Run $run) 0 'Exit code of the run'
+        Assert-Wt (-not $held[0].WaitForExit(1000)) 'A child left running by a program that ended in time MUST run on, and has ended'
+        Assert-WtEqual $first.Stdin 0 'The characters the program read from its stdin'
+        # The child inherited the run's own streams, which end with it.
+        Stop-WtHeldPrograms -Held $held; $held = @()
+        $said = Read-WtLimitRun -Run $run
+        Assert-WtEqual $said.Out '5 Int32' 'stdout: what the function returned, and nothing of the program''s'
+        Assert-WtEqual $said.Err '' 'stderr'
+      } finally { Stop-WtHeldPrograms -Held $held; if ($null -ne $run) { Stop-WtHeldPrograms -Held @($run.Process) } }
+    }
+
+    Test-WtCase "CloudWatch (limit run) [W-LIMIT-RUN-FLOOD]: Under $labelCopy, a program that writes 1 MiB on each of its streams ends in time, the first time, when the type is made, and a second time in one session, and none of it reaches the caller" {
+      $run = Start-WtLimitRun -Shell $shell -Call '[Console]::Out.WriteLine("there before: " + [bool](''AgentspaceLimitedProgram'' -as [type])); foreach ($i in 1, 2) { Say (Invoke-AgentspaceProgramLimited $exe @(''flood'', ''1048576'') 60) }; [Console]::Out.WriteLine("there after: " + [bool](''AgentspaceLimitedProgram'' -as [type]))'
+      try {
+        Assert-WtEqual (Complete-WtLimitRun -Run $run) 0 'Exit code of the run'
+        $said = Read-WtLimitRun -Run $run
+        Assert-WtEqual $said.Out 'there before: False | 7 Int32 | 7 Int32 | there after: True' 'stdout: the type, and what the function returned'
+        Assert-WtEqual $said.Err '' 'stderr, a warning of the plain start among it'
+      } finally { Stop-WtHeldPrograms -Held @($run.Process) }
+    }
+
+    # The plain start, for a program that could not be put in a job, and only for one that has not run (the ruling of
+    # 2026-12-28 on #0634): the fault is put in the text of the function that the case runs.
+    $faults = [ordered]@{
+      'the type cannot be made' = @('public sealed class AgentspaceLimitedProgram {', 'public sealed class AgentspaceLimitedProgram { broken')
+      'the program cannot be put in the job' = @('AssignProcessToJobObject(running.job, running.process)', 'AssignProcessToJobObject(IntPtr.Zero, running.process)')
+      'the program cannot be resumed' = @('ResumeThread(program.Thread)', 'ResumeThread(IntPtr.Zero)')
+    }
+    foreach ($faultName in $faults.Keys) {
+      $faultCopy = $faultName
+      Test-WtCase "CloudWatch (limit run) [W-LIMIT-RUN-PLAIN]: Under $labelCopy, when $faultCopy, it runs once, its exit code comes back, and one warning says so" {
+        $dir = New-WtCase -TestHome $testHome
+        $run = Start-WtLimitRun -Shell $shell -Fault $faults[$faultCopy] -Call ('Say (Invoke-AgentspaceProgramLimited $exe @(''once'', ' + (Format-WtCwLiteral $dir) + ') 60)')
+        try {
+          Assert-WtEqual (Complete-WtLimitRun -Run $run) 0 'Exit code of the run'
+          $said = Read-WtLimitRun -Run $run
+          Assert-WtEqual $said.Out '6 Int32' 'What the function returned'
+          Assert-Wt ($said.Err -cmatch '^install\.ps1: warning: what [^|]+ starts cannot be ended with it: [^|]+; it is started without a job object, and past its limit it alone is ended$') ('stderr MUST be the one warning: {0}' -f $said.Err)
+          Assert-WtEqual ((Get-WtLines -Text (Read-WtText -Path $run.Warnings)) -join ' | ') $said.Err 'The warnings'' file'
+          $starts = Get-WtLimitStarts -Folder $dir
+          Assert-WtEqual $starts.Ran 1 'How often the program ran'
+          Assert-WtEqual $starts.Left 0 'Starts still there, one never resumed among them'
+        } finally { [void](Get-WtLimitStarts -Folder $dir); Stop-WtHeldPrograms -Held @($run.Process) }
+      }
+      Test-WtCase "CloudWatch (limit run) [W-LIMIT-RUN-PLAIN]: Under $labelCopy, when $faultCopy, it runs once and is ended past its limit all the same, and `$null comes back" {
+        $dir = New-WtCase -TestHome $testHome
+        $held = @(); $run = $null
+        try {
+          $run = Start-WtLimitRun -Shell $shell -Fault $faults[$faultCopy] -Call ('Say (Invoke-AgentspaceProgramLimited $exe @(''stay'', ' + (Format-WtCwLiteral $dir) + ', ''first'') 5)')
+          $held += Get-WtHeldRecord -Record (Wait-WtLimitRecord -Folder $dir -Name 'first')
+          Assert-WtEqual (Complete-WtLimitRun -Run $run) 0 'Exit code of the run'
+          Assert-Wt ($held[0].WaitForExit(2000)) 'The program still runs after its limit'
+          Assert-WtEqual (Read-WtLimitRun -Run $run).Out 'null' 'What the function returned'
+          $starts = Get-WtLimitStarts -Folder $dir
+          Assert-WtEqual $starts.Ran 1 'How often the program ran'
+          Assert-WtEqual $starts.Left 0 'Starts still there, one never resumed among them'
+        } finally { [void](Get-WtLimitStarts -Folder $dir); Stop-WtHeldPrograms -Held $held; if ($null -ne $run) { Stop-WtHeldPrograms -Held @($run.Process) } }
+      }
+    }
+
+    Test-WtCase "CloudWatch (limit run) [W-LIMIT-RUN-TWICE]: Under $labelCopy, a program that has run is not started again when the wait for it fails: that is thrown, with no warning" {
+      $dir = New-WtCase -TestHome $testHome
+      $fault = @('if (WaitForSingleObject(process, milliseconds) == 0) {', 'if (WaitForSingleObject(process, milliseconds) == 0) { throw new InvalidOperationException("a planted failure");')
+      $run = Start-WtLimitRun -Shell $shell -Fault $fault -Call ('try { Say (Invoke-AgentspaceProgramLimited $exe @(''once'', ' + (Format-WtCwLiteral $dir) + ') 60) } catch { [Console]::Out.WriteLine(''threw: '' + $_.Exception.GetBaseException().Message) }')
+      try {
+        Assert-WtEqual (Complete-WtLimitRun -Run $run) 0 'Exit code of the run'
+        Assert-WtEqual (Get-WtLimitStarts -Folder $dir).Ran 1 'How often the program ran'
+        $said = Read-WtLimitRun -Run $run
+        Assert-WtEqual $said.Out 'threw: a planted failure' 'What the function did'
+        Assert-WtEqual $said.Err '' 'stderr'
+      } finally { [void](Get-WtLimitStarts -Folder $dir); Stop-WtHeldPrograms -Held @($run.Process) }
+    }
+
+    Test-WtCase "CloudWatch (limit run) [W-LIMIT-RUN-HANDLES]: Under $labelCopy, the function leaves no handle open, whether the program ends in time, passes its limit or cannot be started, which it throws" {
+      $dir = New-WtCase -TestHome $testHome
+      $call = @'
+function Get-Handles { $me = [Diagnostics.Process]::GetCurrentProcess(); $n = $me.HandleCount; $me.Dispose(); $n }
+$threw = 0
+foreach ($way in 'ends', 'passes', 'missing') {
+    foreach ($i in 0..20) {
+        if ($i -eq 1) { [GC]::Collect(); [GC]::WaitForPendingFinalizers(); $before = Get-Handles }
+        if ($way -eq 'ends') { [void](Invoke-AgentspaceProgramLimited $exe @('flood', '0') 60) }
+        elseif ($way -eq 'passes') { [void](Invoke-AgentspaceProgramLimited $exe @('hold', __DIR__, ('n' + $i)) 0) }
+        else { try { [void](Invoke-AgentspaceProgramLimited ($exe + '.no') @('flood', '0') 60) } catch { $threw++ } }
+    }
+    [GC]::Collect(); [GC]::WaitForPendingFinalizers()
+    if ((Get-Handles) - $before -ge 15) { [Console]::Out.WriteLine($way + ': 20 calls left ' + ((Get-Handles) - $before) + ' handles open') }
+}
+[Console]::Out.WriteLine('threw ' + $threw)
+'@
+      $run = Start-WtLimitRun -Shell $shell -Call $call.Replace('__DIR__', (Format-WtCwLiteral $dir))
+      try {
+        Assert-WtEqual (Complete-WtLimitRun -Run $run) 0 'Exit code of the run'
+        $said = Read-WtLimitRun -Run $run
+        Assert-WtEqual $said.Out 'threw 21' 'What the run says of its handles, and how often a program that is not there was thrown'
+        Assert-WtEqual (@($said.Err -split ' \| ').Count) 21 ('The warnings, one for each program that is not there: {0}' -f $said.Err)
+      } finally { Stop-WtHeldPrograms -Held @($run.Process) }
+    }
   }
 
   # --- The run cases never reach the laptop's service controller ---
