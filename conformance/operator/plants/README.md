@@ -1446,6 +1446,8 @@ run shows.
 
 - **They need no build:** apply one to an extraction and give the script's test the extraction's `box/windows` as
   `-ScriptDir`.
+- **A run MUST start the script that the plant is in,** since the tags are on each file's last result alone. So it is the
+  whole file, or `-Only` with a case that starts the script beside the tag.
 - **Each writes one small new file there, `leak-plant-lk<n>.txt`, wherever it is let.** So a run MUST be a plain user's,
   or on a machine with no such folder; as an administrator on a host the test stops before it starts the script.
 

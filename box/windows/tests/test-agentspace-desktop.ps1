@@ -187,7 +187,8 @@ function Get-WtCommandMode([string]$Place) {
 }
 function Get-WtProbe([string[]]$Rest) { return @('--', $script:WtPwsh, '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', $probe) + $Rest }
 
-# The program's pipes on this machine, and those that came since a look, which two runs of this file at once would mix.
+# The program's pipes on this machine, and those that came since a look. Nothing tells one run's from another's, so a
+# run of this file waits until no other one is on (below).
 function Get-WtDeskPipes { return @([IO.Directory]::GetFiles('\\.\pipe\') | Where-Object { $_ -like '*agentspace-desktop-*' }) }
 function Wait-WtDeskPipes([string[]]$Before) {
   $made = @()
@@ -200,7 +201,8 @@ function Wait-WtDeskPipes([string[]]$Before) {
 function Read-WtDeskNote($Case) {
   # Longer than the 30 seconds the program itself waits for its worker.
   for ($i = 0; $i -lt 450; $i++) {
-    if (Test-Path -LiteralPath $Case.Note) { $t = Read-WtText -Path $Case.Note; if ($t -match '^\d+ \d+( \d+ \d+)?$') { return [long[]]($t -split ' ') } }
+    # The command MAY be writing it, which refuses the read.
+    if (Test-Path -LiteralPath $Case.Note) { $t = try { Read-WtText -Path $Case.Note } catch { '' }; if ($t -match '^\d+ \d+( \d+ \d+)?$') { return [long[]]($t -split ' ') } }
     Start-Sleep -Milliseconds 100
   }
   throw 'The command never started'
@@ -231,7 +233,13 @@ function Stop-WtOwn([object[]]$Own) {
   }
 }
 
+# One run of this file at a time on a machine, since it looks at the machine's list of pipes. A run that was ended
+# while it held this leaves it to the next one.
+$turn = [Threading.Mutex]::new($false, 'Global\agentspace-test-desktop')
+$myTurn = $false
 try {
+  try { $myTurn = $turn.WaitOne([TimeSpan]::FromMinutes(60)) } catch [Threading.AbandonedMutexException] { $myTurn = $true }
+  if (-not $myTurn) { throw 'Another run of this file did not end in 60 minutes' }
   Assert-WtScriptExists -Path $scriptPath
   $realBefore = Get-WtRealMark
 

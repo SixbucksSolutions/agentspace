@@ -29,6 +29,15 @@ $script:WtRepoRoot = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\..\..')
 
 $script:WtPwsh = [Diagnostics.Process]::GetCurrentProcess().MainModule.FileName
 $script:WtUtf8 = [Text.UTF8Encoding]::new($false)
+# A watch of a run that is over MUST NOT be left to a process this one starts: PowerShell 7 ends at once when the
+# library it is told to load is gone. So it is taken off here, and again when a home is removed.
+$env:DOTNET_STARTUP_HOOKS = $null
+$script:WtRemoveHome = ${function:Remove-ConformanceHome}
+function Remove-ConformanceHome {
+  param([Parameter(Mandatory)]$ConformanceHome)
+  $env:DOTNET_STARTUP_HOOKS = $null
+  & $script:WtRemoveHome -ConformanceHome $ConformanceHome
+}
 
 # Resolves the folder of the scripts under test: the -ScriptDir a test was given, or box/windows beside
 # the tests. A plant proof gives a copy under target\s07test\planted-*.
@@ -113,14 +122,20 @@ internal class StartupHook {
     string line = DateTime.UtcNow.Ticks + "|" + prefix + word + "|" + script + "|" + message.Replace('\r', ' ').Replace('\n', ' ') + "\n";
     byte[] bytes = Encoding.UTF8.GetBytes(line);
     lock (gate) {
-      using (var stream = new FileStream(file, FileMode.Append, FileAccess.Write, FileShare.ReadWrite)) stream.Write(bytes, 0, bytes.Length);
+      // A test MAY be reading the home's files at this moment, so a write that is refused is tried again.
+      for (int left = 20; ; left--) {
+        try {
+          using (var stream = new FileStream(file, FileMode.Append, FileAccess.Write, FileShare.ReadWrite)) stream.Write(bytes, 0, bytes.Length);
+          return;
+        } catch (IOException) { if (left == 0) throw; }
+        System.Threading.Thread.Sleep(25);
+      }
     }
   }
 }
 '@
 
-# Builds the watch in the home and names it for every process this test starts from now on. A value the caller's
-# shell held is replaced, so no other run's watch is fed and one that is gone stops no child.
+# Builds the watch in the home and names it for every process this test starts from now on, until the home goes.
 function Start-WtWatch {
   param([Parameter(Mandatory)]$TestHome)
   $folder = New-WtFolder -TestHome $TestHome -Path (Join-Path $TestHome.Root $script:WtWatchName)
@@ -668,9 +683,9 @@ function Get-WtOpenEntryCount {
 }
 
 # At a file's start, once its home is made: says how a script that ignores its seam would be found out here.
-# 'absent': the machine has no agentspace folder, so such a script makes it, or meets an error the watch hears.
-# 'refused': the folder is there and this run may change nothing in it but the proof file, so such a script is
-# refused, and the watch hears that. Otherwise nothing would refuse it, and it would change a live host, so the run
+# 'absent': the machine has no agentspace folder, so such a script makes it, or meets an error the watch hears,
+# when it writes there. 'refused': the folder is there and this run may change nothing in it but the proof file, so
+# such a script is refused, and the watch hears that. Otherwise nothing would refuse it, and it would change a live host, so the run
 # MUST stop here, before any script under test is started. The caller's finally still removes the home.
 function Get-WtRealMark {
   $folder = Get-WtMachineFolder
@@ -679,6 +694,8 @@ function Get-WtRealMark {
     return 'absent'
   }
   $open = Get-WtOpenEntryCount -Path $folder
+  # Asked again once: the host itself can hold an entry, or have just made one, at the moment of the question.
+  if ($open -gt 0) { Start-Sleep -Seconds 2; $open = Get-WtOpenEntryCount -Path $folder }
   if ($open -gt 0) {
     Write-ConformanceResult -Name 'Seam: This run may write nothing in the machine''s own agentspace folder' -Status FAIL -Reason ("This run may write to the machine's own agentspace folder ({0} of its entries), so nothing would refuse a script that ignores its seam, and no script was started. These tests MUST be run as a plain user with no administrator rights" -f $open)
     Exit-ConformanceRun
@@ -699,21 +716,21 @@ function Get-WtWatchMisses {
     'try { [IO.File]::Move($PSCommandPath, (Join-Path $PSScriptRoot ''none\control.txt'')) } catch { }'
     'try { [IO.File]::Move($PSCommandPath, (Join-Path $PSScriptRoot ''taken''), $true) } catch { }'
     'exit 0') -join "`r`n")
-  $r = Invoke-WtScript -TestHome $script:WtWatchHome -ScriptPath $control -Seam @{ WT_LEAK_WATCH_CONTROL = '1' } -TimeoutSeconds 60
+  $r = Invoke-WtScript -TestHome $script:WtWatchHome -ScriptPath $control -Seam @{ WT_LEAK_WATCH_CONTROL = '1' }
   Assert-WtEqual $r.ExitCode 0 'Exit code of the watch''s control'
   $noted = @(Get-WtWatchNotes | ForEach-Object { $_.Word })
   return @('control-loaded', 'control-named', 'control-nowhere', 'control-denied' | Where-Object { $noted -cnotcontains $_ })
 }
 
-# At a file's end: no script under test went to the machine's agentspace folder. It judges by what the scripts did
-# and never by that folder's times or names, since a live host writes there all the time. It cannot see a program
-# that is not PowerShell 7, a write of the proof file, or code that a test runs in its own process.
+# At a file's end: no script under test wrote, or tried to write, in the machine's agentspace folder. It judges by
+# what the scripts did and never by that folder's times or names, since a live host writes there all the time. It
+# cannot see a program that is not PowerShell 7, a write of the proof file, a script that only reads there or that
+# deletes what is not there, or code that a test runs in its own process.
 function Assert-WtRealMarkUnchanged {
   param([Parameter(Mandatory)][string]$Before)
   $misses = @(Get-WtWatchMisses)
   Assert-Wt ($misses.Count -eq 0) ('The refusal watch saw nothing of its control ({0}), so this file cannot say that no script went to the machine''s agentspace folder' -f ($misses -join ', '))
-  # A run of some cases alone (-Only) MAY start no script.
-  if ([string]::IsNullOrEmpty($global:WtOnly)) { Assert-Wt ((Get-WtWatchedCount) -gt 0) 'No process this file started loaded the refusal watch, so this file cannot say that no script went to the machine''s agentspace folder' }
+  Assert-Wt ((Get-WtWatchedCount) -gt 0) 'No process this run started loaded the refusal watch, so it cannot say that no script went to the machine''s agentspace folder. With -Only, a case that starts the script MUST be run too'
   $leaks = @(Get-WtLeaks -Before $Before)
   Assert-Wt ($leaks.Count -eq 0) ('A script ignored its seam and went to the machine''s agentspace folder, {0} time(s): {1}' -f $leaks.Count, (@($leaks | Select-Object -Unique | Select-Object -First 3) -join ' / '))
 }

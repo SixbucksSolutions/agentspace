@@ -773,7 +773,8 @@ try {
     Assert-Wt ($null -eq $r.ExitCode) 'A program past its limit MUST give no exit code'
     Assert-Wt ($clock.Elapsed.TotalSeconds -lt 30) 'It MUST end soon after its limit'
     # The child's ID may be another program's by now, so it is known by its start too (Stop-WtProcess).
-    $child = (Read-WtText -Path $pidFile) -split ' '
+    $child = @((Read-WtText -Path $pidFile) -split ' ')
+    Assert-Wt ($child.Count -eq 2) 'Not shown: the child was not noted'
     try { [void](Get-Process -Id ([int]$child[0]) -ErrorAction Stop).WaitForExit(5000) } catch { }
     Assert-Wt (-not (Stop-WtProcess -Id ([int]$child[0]) -Started ([long]$child[1]))) 'Its child MUST be stopped with it'
     $r = Invoke-TailscaleProgram $script:WtPwsh @('-NoProfile', '-Command', "[Console]::Error.Write('x' * 300000); [Console]::Out.Write('done'); exit 7") 30

@@ -8242,29 +8242,33 @@ judge by a folder, a list or a time that something else writes to.**
 
 **The last look**, which every one of these files ends with, now asks whether a script under test went there:
 - **At its start a file finds out what the run may do in the folder** (`Get-WtRealMark`). It asks Windows for each right
-  that a change needs, on the folder and on everything in it, and gives each back at once, so it changes nothing.
-  - **The folder is not there**, as on the laptop: a script that ignores its seam makes it, or meets an error.
+  to add, write or delete, on the folder and on what is in it, and gives each back at once, so it changes nothing. It
+  asks once more before it says that the run may write there.
+  - **The folder is not there**, as on the laptop: a script that ignores its seam and writes makes it, or meets an
+    error.
   - **It is there, and the run may change nothing in it but `alive`**, the proof file, which every user may write by
     design ([operator.md, The proof of life](operator.md#the-proof-of-life)): such a script is refused.
-  - **It is there, and the run may change more:** nothing would refuse such a script. The file MUST then report one
-    `FAIL` and stop before it starts any script. **So on a machine that has the folder, these tests MUST be run as a
-    plain user with no administrator rights** (D238 T1).
+  - **It is there, and the run may change more:** nothing would refuse such a script. The file, or each part of one that
+    runs in parts, MUST then report one `FAIL` and stop before it starts any script. **So on a machine that has the
+    folder, these tests MUST be run as a plain user with no administrator rights** (D238 T1).
 - **The refusal watch hears a refusal that a script swallows.** It is a small library that `New-WtHome` builds in the
   throwaway home and that every PowerShell 7 a file starts loads first, by .NET's `DOTNET_STARTUP_HOOKS`, and so does
   each one that those start. It is told of every exception as it is thrown, one that is caught or dropped by
   `-ErrorAction Ignore` too, and notes in the home each refusal, and each path that is not there, whose message names
   the folder.
-  - **Windows names no path when it refuses to move or to replace a file, or to change its access rules.** Such a refusal is noted as well, when a
-    script's own line or cmdlet made it, and it fails the last look though it could be of another folder. A sound script
-    MUST NOT meet one.
+  - **Windows names no path when it refuses to move or to replace a file, or to change its access rules.** Such a
+    refusal is noted as well, when a script's own line or cmdlet made it, and it fails the last look though it could be
+    of another folder. A sound script MUST NOT meet one.
   - A test MUST NOT load the watch into its own process, which could then not remove its home.
 - **At its end a file MUST pass three checks** (`Assert-WtRealMarkUnchanged`): the watch notes three planned errors of a
   PowerShell started for that alone, which go nowhere near the folder; at least one other process of the run loaded the
-  watch, but in a run of some cases alone (`-Only`); and the watch noted nothing of a script's. Where the folder was not
-  there, it still MUST NOT be.
-- **What the last look cannot see:** a program that is not PowerShell 7, Windows PowerShell 5.1 and `cmd.exe` among them;
-  a write of `alive`; a change of a file's times or attributes alone, where the host's rules allow it; a move of a whole
-  folder into it, whose refusal names the folder moved; and code that a test runs in its own process.
+  watch; and the watch noted nothing of a script's. Where the folder was not there, it still MUST NOT be.
+- **What the last look cannot see:** a program that is not PowerShell 7, Windows PowerShell 5.1 and `cmd.exe` among them
+  (some cases of `test-agentspace-touch.ps1` and `test-agentspace-files.ps1` run a script under 5.1, and one of
+  `test-agentspace-desktop.ps1` runs it as the command); a write of `alive`; a script that only reads there, or that
+  deletes a file that is not there or makes a folder that is; a change of a file's times or attributes alone, where the
+  host's rules allow it; a move of a whole folder into it, whose refusal names the folder moved; and code that a test
+  runs in its own process.
 
 | File | What changed | Card |
 |---|---|---|
@@ -8273,11 +8277,25 @@ judge by a folder, a list or a time that something else writes to.**
 | `box/windows/tests/test-agentspace-github.ps1` | Git's SYSTEM configuration and `GH_CONFIG_DIR` are compared only on a machine with no agentspace folder: a host's own install writes both, and a plain user can write neither | #0631 |
 | `box/windows/tests/test-agentspace-desktop-setup.ps1` | The programs the setup left are those started before it ended, since its process ID can then be another program's | #0631 |
 | `box/windows/tests/test-agentspace-tailscale.ps1` | The child that MUST be gone is known by its ID and its start time | #0631 |
+| `box/windows/tests/test-agentspace-dcv.ps1` | A stand-in's process that is left is ended by its ID and its start time together | #0631 |
+| `box/windows/tests/test-agentspace-desktop.ps1` | The same, or through the process object the case holds. The connection that is gone is a number no process has, since an ended process's own can be given again. One run of the file at a time on a machine, since it looks at the machine's list of pipes | #0631 |
+| `box/windows/tests/test-agentspace-disk.ps1` | Its cases run in six parts at the same time, as those of the GPU and DCV files do, each part with the last look of its own | #0631 |
+
+**The last looks of the conformance lanes**, read for the same fault on 2026-12-28; none has it, and none was changed:
+
+| Last look | What it judges by | Finding |
+|---|---|---|
+| `Remove-ConformanceHome` (`lease-cli/harness.ps1`), for the lease CLI and operator lanes: no provisioning run, no ssh and no unplanned AWS call | Files that the stand-ins write in the run's own throwaway home | Sound |
+| The same function: the home is gone | The run's own home, which holds an owner lock | Sound. A program that outlives its case can hold a file there, and that is a fault to report |
+| The sweep of leaked homes at a run's start | Other runs' homes under the temp folder | Prints counts and fails nothing |
+| The keeper lane's "The run leaves no process behind" (`keeper/keeper-common.ps1`) | The machine's process list, but only processes under the run's own, each by its ID and its start time | Sound. An orphan it cannot tie to the run is a warning and never a failure |
+| The operator lane's end of a case (`operator/host-commands-common.ps1`) | The machine's process list, by descent, with the ID and the start time | Sound |
+| `lease-cli/test-lease-concurrency.ps1`, not a last look: its commands are all running before it lets the lock go | The command lines of every process, by words such as `gatea` | Two runs of this one file at the same time could each take the other's for its own, and let go early. That weakens the case and cannot fail it |
 
 **The plants**, one fault in one script each, are `lk1.patch` to `lk5.patch` in `conformance/operator/plants/patches`
-([their README section](../conformance/operator/plants/README.md#the-v118-last-look-plants)). Each writes one small
-new file of its own name in the folder, `leak-plant-lk<n>.txt`, and nothing else there. **A run with a plant MUST be a
-plain user's too, or on a machine with no such folder.**
+([their README section](../conformance/operator/plants/README.md#the-v118-last-look-plants)). Each writes one small new
+file of its own name in the folder, `leak-plant-lk<n>.txt`, and nothing else there. **A run with a plant MUST be a plain
+user's too, or on a machine with no such folder.**
 
 | Plant | The one fault | The results it MUST fail |
 |---|---|---|
@@ -8288,10 +8306,16 @@ plain user's too, or on a machine with no such folder.**
 | `lk5-leak-by-move` | `agentspace-patch-check.ps1` moves a file there, in a `try` with an empty `catch` | The last look of `test-agentspace-patch-check.ps1` alone |
 
 **What was run, and what no case shows:**
+- **On Windows test hosts, as the plain test user,** with a program writing in the machine's own folder ten times a
+  second: at `main` before this story, all 17 files failed. With it, none of the files it owns failed by its last look.
+  Each plant failed the results above and no other. With the hook taken out of the shared file, every last look failed
+  by its own control. Run as an administrator, a file stopped before it started any script.
 - **On the EC2 host, over `linux/arm64`,** the watch was built from the source in `windows-test-common.ps1`, with a
   folder that refuses in place of the real one: it noted each way of writing that was tried, and noted nothing of the
   four sound scripts that run there. `lk1`, `lk2`, `lk3` and `lk5` were each noted. Windows' own two messages with no
   path, and the question about rights, are Windows' alone.
+- **No committed case shows** the stop when the run may write in the folder, or `Stop-WtProcess` sparing a process that
+  has the number now. Both were tried by hand.
 - **No plant shows the guard file's own question**, since a planted guard fails that script's static case first, and the
   script is then never run.
 
