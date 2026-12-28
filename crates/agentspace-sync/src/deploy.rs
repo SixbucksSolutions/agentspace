@@ -249,8 +249,18 @@ pub(crate) fn host_stack_keyed(
     aws: &dyn Aws,
     seams: &Seams,
 ) -> Result<String, Failure> {
-    let id = host_stack_creating(ctx, ca_env, key, platform, instance_type, say, aws, seams)
-        .map_err(Creation::into_failure)?;
+    let id = host_stack_creating(
+        ctx,
+        ca_env,
+        key,
+        platform,
+        instance_type,
+        say,
+        &|_| {},
+        aws,
+        seams,
+    )
+    .map_err(Creation::into_failure)?;
     // The host's name in the EC2 console, whose failure warns and fails nothing (D210 Y4).
     let _ = crate::console::name_host(ctx, &crate::PROCESS_ENV, key, say, aws);
     Ok(id)
@@ -276,6 +286,10 @@ pub(crate) fn host_stack_keyed(
 /// name it too; a creation's name the current region, read by [`creation_regions`] right after the
 /// existence check and before step 1, whose failure and refusal come before any call that changes
 /// anything, the CA check and the image read (D183 R7).
+///
+/// **`unshared` is given the line that says why a stack it creates makes its own role and group**, beside
+/// `say`: a provisioning run's log holds no progress line, and a run that the lease CLI starts prints to
+/// nobody.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn host_stack_creating(
     ctx: &Context,
@@ -284,6 +298,7 @@ pub(crate) fn host_stack_creating(
     platform: &dyn HostPlatform,
     instance_type: Option<&str>,
     say: &dyn Say,
+    unshared: &dyn Fn(&str),
     aws: &dyn Aws,
     seams: &Seams,
 ) -> Result<String, Creation> {
@@ -367,7 +382,11 @@ pub(crate) fn host_stack_creating(
             // What the region's new hosts share, or the one line that says why this one does not.
             match shared::for_a_new_host(aws, region, &vpc)? {
                 Ok(shared) => overrides.extend(shared.overrides(platform.platform())),
-                Err(reason) => say.progress(&reason.line(region), None),
+                Err(reason) => {
+                    let line = reason.line(region);
+                    say.progress(&line, None);
+                    unshared(&line);
+                }
             }
             // `InstanceType` last: `-InstanceType`'s, or the platform's type for a new stack.
             if let Some(t) = instance_type.or(platform.new_stack_instance_type()) {

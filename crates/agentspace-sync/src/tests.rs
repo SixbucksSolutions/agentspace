@@ -3254,14 +3254,23 @@ mod host_deploy_and_provision {
             /// Every stack's ID holds this, and nothing a run says or logs MAY.
             const ID_MARK: &str = "arn:";
 
-            /// `lines` up to a run's `deploy` step's end, which is what these tests hold.
+            /// What a run logs of a new host in a region with no `agentspace-shared`, before the `deploy` step's
+            /// other lines.
+            const UNSHARED: &str = "deploy unshared reason=This host's stack makes its own role and security group, about 2 minutes longer: us-east-2 has no stack agentspace-shared; 'agentspace-operator shared -Region us-east-2' makes one.";
+
+            /// `lines` up to a run's `deploy` step's end, which is what these tests hold, less a first
+            /// [`UNSHARED`], which `mod shared` holds.
             fn deploy_lines(w: &World) -> Vec<String> {
                 let lines = log_lines(w);
                 assert!(!lines.iter().any(|l| l.contains(ID_MARK)), "{lines:?}");
-                lines
+                let mut lines: Vec<String> = lines
                     .into_iter()
                     .filter(|l| l.starts_with("deploy "))
-                    .collect()
+                    .collect();
+                if lines.first().is_some_and(|l| l == UNSHARED) {
+                    lines.remove(0);
+                }
+                lines
             }
 
             /// One full zone: its stack is removed and waited for by its ID, and never by its name, the
@@ -4364,6 +4373,23 @@ mod host_deploy_and_provision {
                     }
                     assert_eq!(lines.iter().filter(|l| *l == SHARED_READ).count(), 1);
                     assert!(!say.lines().iter().any(|l| l.starts_with(OWN)));
+                    assert!(!log_lines(&w).iter().any(|l| l.contains("unshared")));
+                }
+
+                /// A run's log says why its new host shares nothing, once, however many zones it tries, before
+                /// anything else of its `deploy` step. The run's own streams reach nobody when a lease starts it.
+                #[test]
+                fn a_runs_log_says_why_its_new_host_shares_nothing() {
+                    let w = new_host("shared-logged");
+                    let aws = Cloud::new(&w, offerings(&LADDER, &ZONES), &[Some(FULL), None]);
+                    let say = FakeSay::default();
+                    let _ = run(&w, &aws, &say);
+                    assert_eq!(aws.left(), Some(2));
+                    let lines = log_lines(&w);
+                    assert_eq!(lines[..2], ["run begun", UNSHARED]);
+                    assert_eq!(lines.iter().filter(|l| l.contains("unshared")).count(), 1);
+                    let said = UNSHARED.replace("deploy unshared reason=", "progress: ");
+                    assert_eq!(say.lines().iter().filter(|l| **l == said).count(), 1);
                 }
             }
 

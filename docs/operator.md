@@ -3698,7 +3698,8 @@ of these hold:
 nothing. A try in another zone, or after a refused stack, keeps both and reads nothing again.
 
 **Otherwise it MUST pass neither, and the host's stack makes its own role, instance profile and security group, as before
-v1.19.** One progress line, which a provisioning run's log takes too, says so:
+v1.19.** One progress line says so, which a provisioning run also writes into its log as `deploy unshared reason=<the
+line>` ([provision](#provision)):
 `This host's stack makes its own role and security group, about 2 minutes longer: <reason>.`, `<reason>` being the first of
 these that holds:
 
@@ -5123,13 +5124,14 @@ never rotated. **A line is** (architect, 2026-11-20, for v0.07-T01):
 - **`<outcome>`** is `begun` (for `run` and, from v1.06, `quick`), `done`, `failed`, or, from v0.09,
   `refused` or `left` (for `place` alone; architect, 2026-11-23, for v0.09-T01, pin P37), or, from
   v1.06, `skipped` (for `quick`, D162 Q5, and, from v1.15, for `tailscale`, D208 S11), or, from v1.13, `aws` (for `deploy` alone; D193
-  X6; below), or, from v1.15, `full` (for `deploy` and `start`), `removed`, `kept` or `unremoved` (for `deploy` alone;
+  X6; below), or, from v1.19, `unshared` (for `deploy` alone; below), or, from v1.15, `full` (for `deploy` and `start`), `removed`, `kept` or `unremoved` (for `deploy` alone;
   D206 W7; below), none of which is a step's closing line, or, from v1.2,
   `warning` (for `resync`, D138 S1, and, from v1.13, for `quick`, D195 R5, below), which is no step's
   closing line and takes the same `reason=` as `failed` does, with no other field. For `resync` its reason is the rest of an `install.sh:
   warning: ` or `install.ps1: warning: ` line of the install warnings file the resync copied back, `The install's warnings
   could not be read back from the host.` when the copy failed, or a warning `sync` gave. A
-  run's lines are `run begun`, then `done` or `failed` for each step it reached, in order, with a
+  run's lines are `run begun`, then `done` or `failed` for each step it reached, in order, from v1.19 with a `deploy
+  unshared` line, when it has one, before the `deploy` step's other lines, with a
   `deploy aws` line, when it has one, before its `deploy failed`, from v1.15 with the lines of [No
   capacity](#no-capacity) after it, or from v1.16 those of [A refused stack](#a-refused-stack), and step 9's
   lines for each lease after its `place done` (below), then `success failed` when it could not write
@@ -5139,7 +5141,7 @@ never rotated. **A line is** (architect, 2026-11-20, for v0.07-T01):
   patch wait ended on `failed`: `<time> sync done; the patch run failed, see the host's journal`,
   exactly, with no other field (architect, 2026-11-21, for v0.08-T01, pin P27).
 - **`reason`** is written for `failed`, from v1.06 for the `quick` step's `skipped` as well
-  (D162 Q5), from v1.13 for its `warning` (D195 R5), as for `resync`'s, from v1.13 for `deploy aws`, whose reason is AWS's (below), and from v1.15 for `deploy kept` and `deploy unremoved`. It is the last field
+  (D162 Q5), from v1.13 for its `warning` (D195 R5), as for `resync`'s, from v1.13 for `deploy aws`, whose reason is AWS's (below), and from v1.15 for `deploy kept` and `deploy unremoved`, and from v1.19 for `deploy unshared`. It is the last field
   and runs to the end of the line: the
   failure message without its `agentspace: ` prefix, with each control character in it written as
   `?`. It MUST NOT hold the token or any text of the Bot credential ([Secrecy](#secrecy)), which no
@@ -5288,6 +5290,9 @@ never rotated. **A line is** (architect, 2026-11-20, for v0.07-T01):
   given ([A refused stack](#a-refused-stack)). `<reason>` is the reason as read, or that text, each control
   character in it written `?`. The line has no `type` field. **From v1.15 a creation writes one for each zone it tried in vain**, so a run whose
   step ends `deploy done` can have some.
+- **`deploy unshared reason=<line>`, from v1.19**, says why a new host's stack makes its own role and security group, in the
+  words of [What a new host shares](#what-a-new-host-shares). It comes before every other line of the `deploy` step, once at
+  most, and a run whose host uses the shared ones, or whose stack is there already, has none.
 - **`<step> full type=<type>[ zone=<zone>]`, from v1.15**, for `deploy` and `start`, says that AWS has no host
   of that type free in that zone ([No capacity](#no-capacity); D206 W7). It comes right after the
   `deploy aws` line, or before the `start failed` or `quick failed` line. With no zone known it has no `zone`
