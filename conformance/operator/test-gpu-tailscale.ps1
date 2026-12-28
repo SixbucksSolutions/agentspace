@@ -132,7 +132,7 @@ function Add-TjAskedProblem($P, $S, [string]$Want) {
     $text = @($c['a']) -join "`n"
     # The ahead command names Tailscale's script, to fetch and install it, and nothing of a join.
     if ((Get-GsArgument $c '--comment') -ceq $aheadComment) {
-      if ($text -match '-Join|-KeyStdin|tskey') { $P.Add("Call $($c['n']), the ahead command, holds something of a Tailscale join") }
+      if ($text -cmatch '-Join|-KeyStdin' -or $text -match 'tskey') { $P.Add("Call $($c['n']), the ahead command, holds something of a Tailscale join") }
     } elseif ($text -match 'tailscale') { $P.Add("Call $($c['n']) ($(Get-HpCallName $c)) names Tailscale to AWS") }
   }
 }
