@@ -1126,7 +1126,7 @@ class Relay(Lab):
         self.assertIn("on stderr", out, "What the script wrote to stderr did not come back")
 
     def test_plant_a_relay_that_skips_its_mask_is_caught(self):
-        programs = self.plant("windows-fleet.py", "text = mask(text, names)", "pass")
+        programs = self.plant("windows-fleet.py", "text = mask(text, [self.source])", "pass")
         fleet = self.fleet({11: "set up"})
         self.start([PYTHON, os.path.join(programs, "windows-fleet.py"), "relay", "--fleet", fleet, "--from", FEED_FAKE])
         values = made_up_values(self.lab)
