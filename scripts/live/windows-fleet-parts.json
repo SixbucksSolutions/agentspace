@@ -200,6 +200,13 @@
       "seconds": [379, 97, 257, 224, 161, 109, 118, 157],
       "whole": 92
     },
+    "conformance/operator/test-unmet-host-deploy-size.ps1": {
+      "flag": "-Case",
+      "parts": ["*.A", "*.B", "*.C", "*.D", "*.E", "*.F"],
+      "seconds": [108, 79, 88, 84, 95, 92],
+      "whole": 158,
+      "names": "[\"']((?:\\$r\\d|deploy)[\\w-]*\\.[A-Z])[\"']"
+    },
     "conformance/operator/test-unmet-sync-patch-wait.ps1": {
       "flag": "-Case",
       "parts": ["[a-e]*", "f*", "[i-o]*", "p*", "[q-s]*"],
