@@ -101,7 +101,9 @@ All on the laptop, each as `uv run scripts\live\windows-fleet.py <command> --fle
 | Look | `status` | Says `PAST 4 HOURS` when so |
 | Retire | `retire --hosts 11-38 --confirm <card>` | One host at a time (#0628). MUST be done as soon as the code is in production, and at the latest 4 hours after the hosts were made |
 
-- `make` run again goes on: a set-up host is left alone, and a failed one is tried again. A host whose
+- `make` run again goes on: a set-up host is left alone, and a failed one is tried again.
+- **How long, measured once each on 2026-12-28:** one host made and set up, 11 minutes; `wake`, 73 seconds to 2 minutes;
+  `retire`, 72 seconds. The whole check on two hosts, 26 minutes. A host whose
   `make` failed MAY be awake, so run `make` again or `sleep` it.
 - A host that nobody uses goes to sleep by itself after an hour. Each script that the relay runs
   stamps the host's proof of life, and so does the test user's task while it has work.
@@ -234,7 +236,7 @@ skips some cases when Git Bash is not in its usual folder; in the trial it skipp
 - A host with a GPU.
 - Windows 11 as a test host.
 - More than 14 pieces at a time on one host. A host runs eight by default.
-- The fleet's sizes past two hosts with these programs; D239's run times were worked out.
+- More than three hosts in one check, and ten whole runs at once; D239's run times for them were worked out.
 - The on-request cases, such as `-Case deadline`, on the fleet. Such a piece has a limit of over 2 hours.
 - The empty-program run of [conformance.md](conformance.md#running-the-suite-against-a-builds-output-folder).
 - The process tools' own tests, `scripts/test-*`, which `whole` does not hold.
