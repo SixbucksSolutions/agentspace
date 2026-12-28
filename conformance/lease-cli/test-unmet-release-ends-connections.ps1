@@ -100,11 +100,20 @@
 #   - A late second client leaves 1 owed, the first client's, so a late try's count under 1 is a FAIL, and so
 #     is any other fault of its line.
 #   - A second client can be ended while Windows still makes it (#0599; the release finds it in the process
-#     list before CreateProcessW has returned). The start then fails with Windows error 5, and the stand-in
-#     records that failure. Such a client leaves no process to look at, so what shows that the release ended
-#     it is the release's own count of at least 2, the first client being 1. With a lower count both results
-#     FAIL (plants sc6-new-client-not-counted, sc7-start-never-made). A start that failed in any other way, or no record at all, is a FAIL
-#     of both, whatever the count, and each says so (plants sc8-no-program, sc2-no-second-client).
+#     list before CreateProcessW has returned). The start then fails with Windows error 5,
+#     299 or 14001, and the stand-in records that failure. Such a client leaves no process to look at, so what
+#     shows that the release ended it is the release's own count of at least 2, the first client being 1. With
+#     a lower count both results FAIL (plants sc6-new-client-not-counted, sc7-start-never-made). A start that
+#     failed in any other way, or no record at all, is a FAIL of both, whatever the count, and each says so
+#     (plants sc8-no-program, sc2-no-second-client).
+#   - Those three errors are what was measured, on two Windows test hosts on 2026-12-28, with 1,172,000 starts
+#     of a stand-in ssh.exe that another thread ended at a moment drawn at random: 5 in 533,391 of them, 299 in
+#     3,009 and 14001 in 1, and no other error. In the half that found the process as a release does, by the
+#     process list, only 5 and 299 came. The code goes by the moment of the end, so a run may not show each.
+#   - The rule names the errors, and does not take any failed start with a count of 2, since a start can fail
+#     with nothing there to end, as with a program that is missing. A release that counts one client too many
+#     would then pass with a second client that never was. It still passes when such a start fails with one of
+#     the three for a reason of its own. The cost is that an error nobody measured is a FAIL of a right build.
 #   - The cut-off is the release's own ` last-look=<n>`, the last field of its release.log line, and
 #     nothing else (D172 K11, #0472): the file time, by the precise clock, right after the release's last
 #     walk that read a process list took its first, the only list it finds clients in. A second client
@@ -144,9 +153,14 @@ $utf8 = [Text.UTF8Encoding]::new($false)
 $script:CeStands = [System.Collections.Generic.List[object]]::new()
 $script:CeReadyMs = 30000
 $script:CeEndMs = 10000
-# How often R15 tries at most, and the Windows error CreateProcessW gives for a process that is ended while it is made.
+# How often R15 tries at most.
 $script:CeComeBackTries = 3
-$script:CeEndedWhileMade = 5
+# The Windows errors CreateProcessW gave for a process that was ended while it was made: every one that was
+# measured (the header's R15 comment). A start that failed with any other is a FAIL.
+$script:CeAccessDenied = 5    # ERROR_ACCESS_DENIED
+$script:CePartialCopy = 299   # ERROR_PARTIAL_COPY
+$script:CeSideBySide = 14001  # ERROR_SXS_CANT_GEN_ACTCTX
+$script:CeEndedWhileMade = @($script:CeAccessDenied, $script:CePartialCopy, $script:CeSideBySide)
 $aTree = 'driver.md#each-with-its-tree'
 $aCount = 'driver.md#the-count'
 $aOrder = 'driver.md#the-order-of-a-release'
@@ -870,14 +884,14 @@ function Read-CeFailRecord($Stand, [string]$Label) {
 
 # What became of R15's second client, from the stand-in's records alone:
 #   started     It ran, and its creation time was recorded.
-#   ended-early Its start failed with the error of a process that is ended while Windows makes it. This says only
+#   ended-early Its start failed with an error of a process that is ended while Windows makes it. This says only
 #               how the start failed. That the release ended it is shown by the release's count, and by nothing else.
 #   failed      Its start failed in any other way.
 #   none        Nothing was recorded.
 function Get-CeSecondFate([bool]$Recorded, $Failed) {
   if ($Recorded) { return 'started' }
   if ($null -eq $Failed) { return 'none' }
-  if ($Failed.Call -ceq 'CreateProcessW' -and $Failed.Error -eq $script:CeEndedWhileMade) { return 'ended-early' }
+  if ($Failed.Call -ceq 'CreateProcessW' -and $Failed.Error -in $script:CeEndedWhileMade) { return 'ended-early' }
   return 'failed'
 }
 
@@ -907,7 +921,7 @@ function Get-CeSecondProblems {
   $p = New-CeProblems
   switch ($Fate) {
     'none' { $p.Add('No second client was recorded, nor a start of one that failed, and the supervisor starts it once its first is ended') }
-    'failed' { $p.Add("The second client could not be started, and not as one ended while it was made: $(Get-CeFailText $Failed), where that one gives CreateProcessW and $($script:CeEndedWhileMade)") }
+    'failed' { $p.Add("The second client could not be started, and not as one ended while it was made: $(Get-CeFailText $Failed), where that one gives CreateProcessW and one of $($script:CeEndedWhileMade -join ', ')") }
     'ended-early' {
       if ($null -eq $Count -or $Count -lt 2) {
         $seen = if ($null -eq $Count) { 'no count could be read' } else { "the count read is $Count" }

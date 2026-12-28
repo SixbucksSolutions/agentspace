@@ -491,10 +491,12 @@ Windows' own `ssh.exe`. The file names no gap: every row has its result lines.
   - **A late second client leaves a count of 1 owed**, the first client's: a count under 1 is a `FAIL`
     (plant `sc5-count-short`).
   - **A second client that was ended while Windows still made it is judged by the release's count
-    alone** (#0599). Its start fails with Windows error 5, which the stand-in records, and no process is
-    left to look at. A count of at least 2 is the proof that the release ended it; a lower one is a
-    `FAIL` of both results that judge the second client (plants `sc6-new-client-not-counted`,
-    `sc7-start-never-made`).
+    alone** (#0599). Its start fails with Windows error 5, 299 or 14001, which the stand-in records, and
+    no process is left to look at. A count of at least 2 is the proof that the release ended it; a lower
+    one is a `FAIL` of both results that judge the second client (plants `sc6-new-client-not-counted`,
+    `sc7-start-never-made`). The three errors are every one that 1,172,000 measured starts gave on two
+    Windows test hosts (2026-12-28), and the file's header has the count of each. **Another error MUST NOT
+    be added to them unless it was seen in a start that was shown to be ended while it was made.**
   - **A start that failed in any other way, and a run that recorded no second client, MUST `FAIL` the
     second client's result and the count's**, each saying so, since the count of 2 was never tried
     (plants `sc8-no-program`, `sc2-no-second-client`).

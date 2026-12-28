@@ -264,8 +264,8 @@ client's end; and 4, the count. Result 3, the document, passes on each of them.
 | sc4 | `agentspace-connections/src/walk.rs` | No `ssh.exe` is ever found to be a client (`sc4-spares-ssh`) | 1 FAILs for the first client still running, and 2 and 4 FAIL, since no second client is started. Every other case with an `ssh.exe` client MAY fail too |
 | sc5 | `agentspace-connections/src/line.rs` | The line's count is 1 lower than it was, 0 staying 0 (`sc5-count-short`) | 4 FAILs, at 0 with `sc1` and at 1 without it. 1 PASSes, and 2 FAILs as late with `sc1`, after one try; without it, it PASSes, or FAILs when the second client was ended while it was made. Every other case that reads a count MAY fail too |
 | sc6 | `agentspace-connections/src/walk.rs` | A client created less than 100 milliseconds before the walk's look is ended and not counted (`sc6-new-client-not-counted`) | 1 PASSes, and 4 FAILs at a count of 1. 2 FAILs when the second client was ended while it was made, and PASSes when it ran first |
-| sc7 | The test file, its stand-in | No second client is started, and its start is recorded as one that failed with Windows error 5 (`sc7-start-never-made`) | On a right build 1 PASS, and 2 and 4 FAIL at a count of 1 |
-| sc8 | The test file, its stand-in | The second client's program is not there, so its start fails with Windows error 2 (`sc8-no-program`) | On a right build 1 PASS, and 2 and 4 FAIL, each saying that it could not be started |
+| sc7 | The test file, its stand-in | No second client is started, and its start is recorded as one that failed with Windows error 5, one of the three that a client ended while it is made gives (`sc7-start-never-made`) | On a right build 1 PASS, and 2 and 4 FAIL at a count of 1 |
+| sc8 | The test file, its stand-in | The second client's program is not there, so its start fails with Windows error 2, which is none of those three (`sc8-no-program`) | On a right build 1 PASS, and 2 and 4 FAIL, each saying that it could not be started |
 
 ## The v1.08 reach plants
 
