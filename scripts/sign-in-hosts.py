@@ -1,10 +1,14 @@
+# /// script
+# requires-python = ">=3.11"
+# dependencies = []
+# ///
 r"""Signs Codex and Claude in on every host that is up, one after the other (D229 H9, H10). Process tool, not product.
 
 RFC 2119 keywords; the capitals are load-bearing.
 
 Terry runs it, on the laptop, in a terminal of his own:
 
-    py -3 scripts\sign-in-hosts.py [--only codex|claude] [--check] [<project> ...]
+    uv run scripts\sign-in-hosts.py [--only codex|claude] [--check] [<project> ...]
 
 - An agent MUST NOT run it without --check: a sign-in is a person's. With --check it only says who is signed in.
 - It takes each Linux host with a ready lease, or those of the projects named, and asks it whether each program is

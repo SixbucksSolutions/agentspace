@@ -616,7 +616,7 @@ lease API: projects ask for compute and get a way to SSH in, without knowing wha
   E0.06-T06-S01 (2026-11-20)**, `bin\` and its files in `scripts\` included. It remains in git
   history, in every commit before that story's, and its code there MUST NOT be read (D20). The
   **A new automation script MUST be Python, not PowerShell, unless it makes sense on Windows alone** (Terry, 2026-12-27: "I strongly prefer Python
-  to PowerShell for scripting when scripts may be relevant to Linux", and "PS1 is fine if they ONLY make sense on Windows"). The older ones move to Python by #0616, at P5. A new file in a suite that is PowerShell already, such as a conformance case, stays PowerShell. The
+  to PowerShell for scripting when scripts may be relevant to Linux", and "PS1 is fine if they ONLY make sense on Windows"). **It is run with `uv run`,** on Windows and on Linux (Terry, 2026-12-28: "I vastly prefer it for building/running Python"), and MUST carry its Python version and its packages in its own header, as `scripts/sign-in-hosts.py` does (PEP 723). A script that has to work where uv is not MAY name `python3` or `py -3` as well. The older ones move to Python by #0616, at P5. A new file in a suite that is PowerShell already, such as a conformance case, stays PowerShell. The
   PowerShell that remains is the conformance suite, the architect's process tools in `scripts\`
   and a crate's test stand-in, none of them product (D28, D42). The programs are the installed Rust ones, in
   `%USERPROFILE%\.agentspace\bin` ([README, Build and Install it](README.md#build)).
