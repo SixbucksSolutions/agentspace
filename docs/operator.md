@@ -3695,7 +3695,7 @@ of these hold:
 - `VpcId` is the VPC the host is made in. A security group belongs to one VPC, and AWS refuses a machine a group of another.
 
 **Then `deploy` passes `SharedInstanceProfile`, the profile of the host's system, and `SharedSecurityGroup`,** and prints
-nothing. A try in another zone, or after a refused stack, keeps both and reads nothing again.
+nothing. A run's try in another zone keeps both and reads nothing again ([No capacity](#no-capacity)).
 
 **Otherwise it MUST pass neither, and the host's stack makes its own role, instance profile and security group, as before
 v1.19.** One progress line says so, which a provisioning run also writes into its log as `deploy unshared reason=<the
@@ -3711,10 +3711,13 @@ these that holds:
 | An output that is missing, given twice or not of its form | `<k> of the 4 outputs of agentspace-shared in <region> are missing or not of their form` |
 | Another VPC | `agentspace-shared in <region> is for another VPC` |
 
-- **Nothing about the shared stack MAY fail a `deploy` or a provisioning run**, and neither waits for it or makes it. A
-  lost sign-in, and an AWS CLI that cannot be started, fail the `deploy` there as at any other call, since the next one
+- **Nothing that this read finds MAY fail a `deploy` or a provisioning run**, and neither waits for the shared stack or makes
+  it. A lost sign-in, and an AWS CLI that cannot be started, fail the `deploy` there as at any other call, since the next one
   would fail the same way.
-- **No line of the operator's holds the profile's name, the group's ID or the VPC's.**
+- **The read goes by what the stack says, and does not ask whether its profile and its group are still there.** With one of them
+  deleted by hand, a new host's stack is given it all the same, and fails ([shared](#shared)).
+- **No line that the operator writes about it holds the profile's name, the group's ID or the VPC's.** AWS's own words can, in the
+  output of `cloudformation deploy` and in a run's `deploy aws` line.
 - **A host on the shared profile shows its machine's tags in its instance metadata**, since `agentspace-ask` can no longer read
   its project from the profile's name ([Requests to the keeper](#requests-to-the-keeper)). The template sets
   `InstanceMetadataTags` there, and on no other host.
@@ -7213,9 +7216,9 @@ is the host's record's `stack`, and `<host alias>` its operator alias and host-k
    `<region>` being the host's region, where the delete is made (D183 R2)
    (pin P21). A failure fails `retire` under [AWS failures](#aws-failures), #0034's sign-in message
    first, and removes nothing more (pin P7). **The stack's delete removes every resource the stack
-   holds**, the instance and its root volume, which the stack deletes with the instance, the role,
-   the instance profile, the security group and the alarm ([The stack](#the-stack)), and touches no
-   other stack (D44). **A running instance is not refused**: the delete terminates it (pin P9).
+   holds**, the instance and its root volume, which the stack deletes with the instance, the alarm, and
+   the role, the instance profile and the security group when they are the host's own ([The stack](#the-stack)), and
+   touches no other stack (D44). **A running instance is not refused**: the delete terminates it (pin P9).
 8. **Waits for the delete to end, by the operator's own poll** (pin P4), never by
    `aws cloudformation wait stack-delete-complete`, whose fixed time limit and one exit code cannot
    tell `DELETE_FAILED` from a timeout. It reads `cloudformation describe-stacks --stack-name
@@ -7867,6 +7870,9 @@ other parameter. Every AWS call it makes names that region (D183 R2).
 nothing when nothing differs. **A change of a role there reaches every host that uses it at once**, and no host's own
 `deploy` brings it. **The roles there MUST have the rights that a host's own role has** ([The stack](#the-stack)), and a
 change of one MUST be made in both templates: a test compares them.
+
+**Nothing in the stack MAY be changed or deleted by hand.** `shared` asks for what the template says, not for what is there, so it
+is expected to find nothing to do and to put nothing back. This was not tried.
 
 **No command deletes the stack.** Deleting it by hand while a host uses it would take that host's role, and with it the
 host's Session Manager connection.
