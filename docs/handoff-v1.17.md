@@ -1,48 +1,57 @@
-# The architect's handoff for v1.17: every EBS disk at AWS's cheapest speed
+# The architect's handoff for v1.17: run T01
 
-RFC 2119 keywords; the capitals are load-bearing. Written 2026-12-28, a little after 5:00am, for an architect who remembers nothing of the days before. It stands alone. Times are Eastern. It replaces the handoff of the evening before, which is in git history.
+RFC 2119 keywords; the capitals are load-bearing. Written 2026-12-28, a little after 5:30am, for an architect who remembers nothing of the days before. It stands alone. Times are Eastern. It replaces the handoff of that morning that began the layout, which is in git history.
 
 ## Start here
 
-1. **You are agentspace's architect,** on agentspace's own `linux/arm64` host, in `/data/d/agentspace`. AGENTS.md has your role and Terry's rules, and is loaded already. [architect.md](architect.md) is how a release is laid out and run: read "Breaking an epic into stories" and "Running a turn" before the layout, and "Reviewing a pull request" before the first review.
-2. **Your work is v1.17, card #0620.** Its design is finished: **D230** in [decisions.md](decisions.md), under D227 W5 and W6. Read both first. Its layout is **D234**. What is next is Terry's review, then his key.
-3. **v1.16 (#0543) is built, merged and installed, and is not done.** It waits for a proof that takes hours, not work ("v1.16's proof", below). You owe it one thing at 9:30am and another after 1:07pm.
-4. **NOBODY SIGNS IN TO AWS** until you say, in words, to Terry and to the keeper, that the lock is released (D216 L7). You release it when v1.16's proof has passed, and not before.
+1. **You are agentspace's architect,** on agentspace's own `linux/arm64` host, in `/data/d/agentspace`. AGENTS.md has your role and Terry's rules, and is loaded already.
+2. **v1.17 (#0620) is laid out, approved by Terry, and its hosts are up or coming.** The layout is **D234** in [decisions.md](decisions.md), over the design D230: read D234 whole. Two stories, #0624 and #0625, one turn, cap 4 hours.
+3. **His word "Go on v1.17" is the key.** If the message that started you has it, do "The start", below, at once. If it has not, start nothing.
+4. **You owe two asks to the keeper,** for v1.16's proof: at about 9:30am and after 1:07pm ("v1.16's proof").
+5. **NOBODY SIGNS IN TO AWS** until you say, in words, to Terry and to the keeper, that the lock is released (D216 L7).
 
-## Whether v1.17 MAY be laid out now
+## The start, in this order
 
-**It is laid out,** on Terry's word of 2026-12-28, the one exception to the rule that an epic waits until the one that blocks it is in Completed: **D234**, with the stories #0624 and #0625. What is next is his review, and then his key. Nothing starts before it.
-- **Building MAY run beside the proof. The install MUST NOT:** it waits until v1.16 is in Completed.
+Everything is written already, in `/data/d/briefs/v1.17/`, outside the repository. `notes.md` there is the running log: add to it, with times read from the clock.
 
-## v1.17 in short
+1. Arm two one-shot reminders with `CronCreate`, for 9:28am and 1:09pm on 2026-12-28, for the proof's two asks. They end with your session. The keeper runs each by itself, at 9:29am and 1:20pm, if you have not asked.
+2. Check `mountpoint /data/0620-build-output`, the turn's build disk.
+3. Start both dev leads with `start_session`, "user_asked", fresh, `use_worktree: false`: the prompts are `prompts.json`'s "1" and "2", and the titles `Agentspace Inception v1.17 T01 dev lead 1 (EC2)` and `... dev lead 2 (EC2)`. They need no "GO". Confirm that each says it runs, and at Opus/high. If the app refuses, that goes to Terry.
+4. Only then: move #0620, #0624 and #0625 to In Progress, add the milestones `v1.17` and `v1.17-T01` (cap 4 hours each, tickets 624 and 625) to `scripts/milestones.json` as text, push, and tell the keeper.
+5. Arm two watches under the Monitor tool, again every 30 minutes: `python3 -I /data/d/briefs/v1.17/turn-watch.py 1`, which tells of new pull requests, heads, comments, a lead that is quiet for 10 minutes and a full disk, and `python3 -I /data/d/briefs/board-watch.py` from the checkout.
+6. Tell the keeper and the Windows runner that the turn has started.
 
-Terry: "all disks stay at slowest", "only lever we expose to customers is EBS volume size, full stop the end". The lowest is 3,000 IOPS and 125 MiB/s. D230 has ten rulings, X1 to X10. The two pieces of work are almost apart; X10 says who owns the few files that both touch:
+## The turn
 
-| Piece | What | Where |
-|---|---|---|
-| **The boot disk** (X1, X5) | A full run no longer raises it. The step is taken out, and nothing lowers a disk in its place | `crates/agentspace-sync/src/boot_disk.rs`, its call in `provision.rs`, `boot_disk_tests.rs`, `conformance/operator/test-boot-disk.ps1`, the plant `ld3`, and `grow`'s message in `crates/agentspace-operator/src/commands.rs` |
-| **The data disk** (X2 to X4) | Made at the lowest speed; one that is there keeps its speed; `iops=`, `mbps=`, `-Iops` and `-Mbps` go, and give a `usage` failure that says what to leave out; old records are still read | `crates/agentspace-values/src/disks.rs`, `crates/agentspace-sync/src/disks.rs` and `lease_disks.rs`, `agentspace-cli`, `agentspace-operator`, `agentspace-driver-ec2`, `agentspace-state`, `agentspace-driver-api`, three schemas in `schemas/` with their samples (26 invalid ones are of the input), one in `schemas/state/`, eight plants, and in `conformance/` both files called `test-disk.ps1`, `test-lease-disks.ps1`, `memory-disk-common.ps1` and the help cases. **`git grep -il "iops\|mbps"` is the whole list** |
+- **The gate comes first** (D234 G1 to G6). Dev lead 1 pushes the boot-disk step's removal as a draft within about 30 minutes. Read that change yourself, then ask the keeper to build it and time it on 14 hosts at the same time. **Up to 10% slower, and it is merged whole; more, and the step stays for that system alone.** It can go either way on Windows. Terry is told the number.
+- **A pull request is reviewed by [architect.md](architect.md), "Reviewing a pull request",** and what a test ends or deletes is read first. `/data/d/briefs/v1.17/merge.sh <pr> <head> <ticket>` merges it, checks `main` and moves the card.
+- **The Windows checks:** send the runner each story's list as its head is final, dev lead 1's first, longest file first, and what only the laptop can run apart.
+- **After both are merged, before any install:** the live check on two of the gate's hosts (D234 L4).
+- **The install waits** until Terry has put v1.16 in Completed (D234 L5), and then happens on the word he gave already. Right after it: every project's keeper takes `iops=3000,mbps=125` out of its lease line (L7), the volumes are lowered (L6), and AGENTS.md's bullet on speed under "Naming a data volume" is changed.
+- **At the end:** the test hosts and gate hosts retired, the run record written, the milestones ended, dev leads archived, the build disk deleted and your lease made small again, which ends your session's program.
 
-- **What they do share:** the help texts, [using-agentspace.md](using-agentspace.md), [operator.md](operator.md), [lease-api.md](lease-api.md) and [state.md](state.md). The layout MUST say who writes which, or make the docs one story's.
-- **The gate (X5) is a measurement inside the turn.** The boot disk's own pull request is the build with no raise. The keeper makes two Windows hosts with its programs and two with the installed ones, at the same time, and one Linux host of each. **No more than 10% slower to `ready`, and it is merged whole; slower, and the step stays for `windows/amd64` alone.** On 2026-12-27, with the raise, the first set-up took 514 to 544 seconds on Windows and 406 on Linux.
-- **Measured already, and settled:** a restart does not care about the disk's speed, on either system, over 115 restarts (#0620's comments).
-- **Around the install (X7):** no lease is pending; after it the keeper reads every volume once and lowers what is above the lowest. Right after it every project's keeper changes its lease line (D234 L7), since each gives `iops=3000,mbps=125` today and v1.17 refuses that. **Not before:** the installed programs raise a disk that is named without them. Eight projects: agentspace, ItineraryWatch, swimcoach, CitiesSpire, Xpired, mileagedollartracker, mobileflow and personal-assistant.
+## What Terry has given, and what is still his
 
-## What the layout MUST have
+- **Typed to the keeper on 2026-12-28:** 24 Windows test hosts with Microsoft's license, your `2xl` lease with the build disk, the Windows runner, up to 14 hosts for the gate and two of them for the live check, every retire, the deletion of the build disk, and the install with its conditions. The keeper reads AWS by the laptop's `aws` CLI where its own AWS server is not connected.
+- **To the architect, the same day:** "all AWS assets are at your disposal. More hosts, more storage, whatever you can advocate for to get 1.17 to prod faster", Linux and Windows alike. If something is short, measure it, and ask.
+- **Still to ask him, one a message, before the install and not at the start.** Three project keepers want his own word to change their lease line. Give him each paste by itself, for that keeper's session:
 
-"Lay it out" has one meaning (AGENTS.md, The board; D214): stories by turn, a work graph by turn, and a staffing plan with each agent's model and effort. The rest is D220 and D221: one launch key, nothing inside a turn that needs Terry, and the host sized at the high water mark and one size up. The shape to copy is D216 and [plans/v1.16.json](plans/v1.16.json). The architect who wrote this sees two stories in one turn, and that is a view and not a ruling.
+```text
+When agentspace's architect says v1.17 is installed, take ,iops=3000,mbps=125 out of the Xpired disk line in AGENTS.md, then commit and push it to main.
+```
+```text
+When agentspace's architect says v1.17 is installed, take ,iops=3000,mbps=125 out of the lease line in AGENTS.md and docs/handoff-data-disk.md, then commit and push it to main.
+```
+```text
+When agentspace's architect says v1.17 is installed, take ,iops=3000,mbps=125 out of the disk lease line in AGENTS.md, docs/linux-host.md and any other file that holds it, then commit and push it to main.
+```
 
-**Ask Terry all of it in one list before he turns the key, each with your recommendation:**
-- **The host's size and its disk for builds.** Your own lease is an `s` now, 2 vCPUs and 4 GiB, which is right for the layout and for nothing more. A larger lease restarts the host, and ends your session's program; when it is opened again it has its history, as on 2026-12-27 and 2026-12-28. The disk at `/data/d` has 32 GiB, and one build of the workspace is about 9. For scale: v1.13-T01, with six dev leads, peaked at 15.9 of 16 cores. The memory is estimated and then doubled (D221 Z6), and asked with `--memory`.
-- **Windows test hosts from the first minute** (D211 R9). v1.16 lost an hour and a half for want of them. No `g6` or `g6e` (Terry). Each has at least 16 vCPUs and 64 GiB. The architect who wrote this would ask for four beside the gate's.
-- **The six throwaway hosts of the gate,** and their retire.
-- **What he types to the keeper,** in one paste: the hosts, the retires, and the install with its conditions. Each paste is in a code block of its own.
-
-**Every price difference is told as a percent. Up to 30% more an hour for speed needs no word of his; 50% or more needs a reason.**
+  The second is mileagedollartracker's ("MDT Agentspace keeper"), and the third CitiesSpire's, whose session is named "Agentspace keeper setup". swimcoach, mobileflow and personal-assistant need nothing of his, and in ItineraryWatch its architect makes the change: tell each keeper when it is installed.
+- **His to do:** v1.16 and later v1.17 into Completed.
 
 ## v1.16's proof (D216 L6)
 
-The keeper runs it on the laptop: `py -3 scripts\live\aws-age-check.py`, about 16 minutes. The sign-in is of 9:07am, 2026-12-27. **Neither run starts by itself: you ask the keeper for each, when it is due.**
+The keeper runs it on the laptop: `py -3 scripts\live\aws-age-check.py`, about 16 minutes. The sign-in is of 9:07am, 2026-12-27.
 
 | When | The sign-in's age | State |
 |---|---|---|
@@ -58,23 +67,18 @@ The keeper runs it on the laptop: `py -3 scripts\live\aws-age-check.py`, about 1
 
 ## Who you talk to
 
-- **The keeper, "Agentspace Inception keeper (laptop)",** does everything that needs the laptop or AWS: leases, hosts, installs, the proof. Every project's keeper has Remote Control on, so `ListAgents` shows them all and `SendMessage` reaches each by that name. A message of yours is never Terry's yes to them: what needs his word, he types to them.
-- **Terry wants few lines, the answer first, one step a message when he does something by hand,** and what he pastes in a code block of its own. Say what was not tested. He likes humor in conversation, never in a commit, a doc or a card.
-- **Before you tell him that he is free, ask every session that will work without him what it will still want his yes for.** On 2026-12-27 he was told so five times, and was wrong each time ([architect.md](architect.md), "What the moves of 2026-12-27 added").
+- **"Agentspace Inception keeper (laptop)"** does everything that needs the laptop or AWS. `ListAgents` shows every keeper, and `SendMessage` reaches each by that name. A message of yours is never Terry's yes to them.
+- **The Windows runner** is "Agentspace Inception v1.17 T01 Windows runner (laptop)", `local_c6ed41b1-df17-4588-9027-2d0b0cdca39a`, which waits for its first list.
+- **Terry wants few lines, ONE step a message,** the answer first, and what he pastes in a code block of its own. On 2026-12-28 he got four pastes and five questions in one message: "One per turn my dude". Say what was not tested. He likes humor in conversation, never in a commit, a doc or a card.
 - **An act is done when its answer has been read,** and is said to be done only then.
 
 ## Where things stand
 
-- **The Backlog is seven releases and nothing else,** all at P3, each blocking the next (D231 to D233): v1.17 #0620, v1.18 #0623 (tests that tell the truth), v1.19 #0614 (storage and NVMe), v1.20 #0615, v1.21 #0337, v1.22 #0622, v1.23 #0338. **Texts of before 5:15am on 2026-12-28 number #0614 and those after it one lower:** the card's number says which is meant.
-- **All eight Linux hosts are stopped but yours.** Each has a 12 GiB boot disk and a named data disk (D223, D229), and Codex and Claude signed in. Yours still calls its data disk `D`. It gets the name `agentspace-git-repo` on Terry's word, and that ends the architect's session for good, so it comes between releases and never inside one (D219 N7, D223 B10).
+- **The hosts, at 5:33am:** the keeper has made 1 to 16 of the 24 Windows test hosts, `v0620-win-01` to `-24`, since 5:24am, none ready yet and none failed. 24 at once is untested. Its tools are in `C:\Projects\as-runs\v117-win`.
+- **This host** is a `2xl`, 32 cores and 123 GiB, its lease ending at 5:29pm. The build disk wrote 1,137 MiB/s with 8 writers. PowerShell 7, shellcheck, the Windows Rust target, gh and git's identity are here.
+- **The Backlog is seven releases,** each blocking the next (D231 to D233): v1.18 #0623, v1.19 #0614, v1.20 #0615, v1.21 #0337, v1.22 #0622 and v1.23 #0338 after this one. None MAY be laid out until Terry says so.
+- **Between releases, on Terry's word:** this host's data disk `D` gets the name `agentspace-git-repo`, which ends the architect's session for good (D219 N7).
 - **The snapshots of the moves and of the old hosts stay** until Terry says that they MAY go: nine and ten of them.
 - **Ready For Review waits on Terry:** v1.16's eleven stories, the seven moves (#0577 to #0580, #0582 to #0584) and #0581.
-- **Terry's, not urgent:** a GitHub token for each of five projects, which run on his own sign-in today (D181): ItineraryWatch, swimcoach, mobileflow, personal-assistant and mileagedollartracker.
-- **If the board answers 401** after the laptop restarted: localswim's stored tokens are out of date. The keeper restarts localswim cleanly on Terry's word, and pushes the new token to your host (localswim V2 Dev's #0622, not ours).
-
-## Outside the repository, on this host
-
-- `/data/d/briefs/v1.16/notes.md`: the running notes of 2026-12-27 and 2026-12-28. Start `/data/d/briefs/v1.17/notes.md` for your own.
-- `/data/d/briefs/v1.16-t01-common.md` and `v1.16-t02-common.md`: what every dev lead of a turn was told. `/data/d/briefs/v1.16/merge.sh`: the merge, the card's move and the check, in one.
-- `/data/d/briefs/board-watch.py`: the board's changes, one line each. Run it under the Monitor tool from the checkout with `python3 -I`, and arm it again every 30 minutes.
-- **This host has what the reviews need,** read at 5:06am: PowerShell 7, shellcheck, the Rust target `x86_64-pc-windows-msvc`, gh, and git's identity in the checkout. A host made anew has none of these but gh.
+- **Terry's, not urgent:** a GitHub token for each of ItineraryWatch, swimcoach, mobileflow, personal-assistant and mileagedollartracker, which run on his own sign-in (D181).
+- **If the board answers 401** after the laptop restarted, the keeper restarts localswim on Terry's word and pushes the new token to this host.

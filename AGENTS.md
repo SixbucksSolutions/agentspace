@@ -568,7 +568,7 @@ lease API: projects ask for compute and get a way to SSH in, without knowing wha
 - **v1.17 (#0620), every EBS disk at AWS's cheapest speed, is laid out on Terry's word** (2026-12-28: "This is my word to lay out v1.17 (#0620) now, as a one-time exception to
   the rule that it waits for v1.16 to be in Completed"; its design D230, its layout D234): two stories, #0624 and #0625, in Ready For Work, as one turn, T01, cap 4 hours, on agentspace's EC2
   host with a dev lead each. Its plan is [docs/plans/v1.17.json](docs/plans/v1.17.json). The first asks, by a measurement inside the turn, whether a new Windows host is set up as fast with a slow boot
-  disk. **Nothing starts until he turns the key, and it MUST NOT be installed until v1.16 is in Completed.** v1.18 (#0623) and the releases after it MUST NOT be laid out until he says so.
+  disk. Terry approved the layout that morning. **Nothing starts until he turns the key, and it MUST NOT be installed until v1.16 is in Completed.** **The architect who runs it reads [docs/handoff-v1.17.md](docs/handoff-v1.17.md) first, then D234.** v1.18 (#0623) and the releases after it MUST NOT be laid out until he says so.
 - **agentspace's own old connection name, `agentspace-project.agentspace`, is switched off** on Terry's word (done by 12:07pm Eastern, 2026-12-25; D199), by ssh
   configuration on the laptop alone, with no code change. Sessions MUST be started on `host-001.agentspace.project.agentspace`. No
   other project's old name is touched. #0534, a code change for it, is dropped.
