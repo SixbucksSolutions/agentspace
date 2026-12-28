@@ -212,10 +212,16 @@ def drop_tree(folder, inside):
 
 # ---- The programs that are started ------------------------------------------------------------------------------------
 
-def run(command, env=None, cwd=None, given=b"", seconds=120):
-    """windows-fleet.py's run, with an environment and a folder. Output goes to files: a detached program would hold a pipe."""
+def run(command, env=None, cwd=None, given=b"", seconds=120, low=False):
+    """windows-fleet.py's run, with an environment and a folder. Output goes to files: a detached program would hold a pipe.
+    `low` runs it, and what it starts, below everything else, so that a build does not slow the hosts that are timed."""
+    if low:
+        way = {"creationflags": subprocess.BELOW_NORMAL_PRIORITY_CLASS} if WINDOWS else {"preexec_fn": lambda: os.nice(10)}
+    else:
+        way = {}
     with tempfile.TemporaryFile() as out, tempfile.TemporaryFile() as err:
-        process = subprocess.Popen([str(c) for c in command], stdin=subprocess.PIPE, stdout=out, stderr=err, env=env, cwd=cwd)
+        process = subprocess.Popen([str(c) for c in command], stdin=subprocess.PIPE, stdout=out, stderr=err, env=env, cwd=cwd,
+                                   **way)
         fleet.running.add(process)
         try:
             process.communicate(given, timeout=seconds)
@@ -386,6 +392,10 @@ def age(host):
 class Builds:
     def __init__(self, work):
         self.folder, self.lock = pathlib.Path(work).resolve() / "b", threading.Lock()
+        self.times = []  # When each build began and ended, the last one with no end while it runs.
+
+    def ran_since(self, began):
+        return any(end is None or end >= began for _, end in list(self.times))
 
     def bin(self, sha):
         """The folder of the commit's programs, built when they are not there. One build at a time."""
@@ -405,22 +415,29 @@ class Builds:
                 drop_tree(old, self.folder) if old.is_dir() and not is_link(old) else old.unlink()
             began = time.monotonic()
             say(f"{clock()} {sha[:8]}: Its programs are being built")
-            tree = there / "s"  # A short folder: the build's paths are long on Windows.
-            self.sources(sha, tree)
-            code, out, err = run([CARGO, "xtask", "dist", "--release"], cwd=tree, seconds=5400)
-            if code != 0:
-                raise Trouble(f"The build of {sha[:8]}: {ended(code)}: {last_line(err, out)}")
-            shutil.copytree(tree / "target" / "dist", there / "bin")
-            for program in ("agentspace", "agentspace-operator", "agentspace-ssh-proxy"):
-                if not (there / "bin" / f"{program}{END}").is_file():
-                    raise Trouble(f"The build of {sha[:8]} gave no {program}")
-            (there / "whole").write_text(sha + "\n")
+            self.times.append((began, None))
             try:
-                drop_tree(tree, self.folder)
-            except (OSError, Trouble) as e:  # Windows can hold a new file for a moment. The programs are whole all the same.
-                say(f"{clock()} {sha[:8]}: Its sources are left there: {type(e).__name__}")
+                self.build(sha, there)
+            finally:
+                self.times[-1] = (began, time.monotonic())
             say(f"{clock()} {sha[:8]}: Built in {time.monotonic() - began:.0f} s")
             return there / "bin"
+
+    def build(self, sha, there):
+        tree = there / "s"  # A short folder: the build's paths are long on Windows.
+        self.sources(sha, tree)
+        code, out, err = run([CARGO, "xtask", "dist", "--release"], cwd=tree, seconds=5400, low=True)
+        if code != 0:
+            raise Trouble(f"The build of {sha[:8]}: {ended(code)}: {last_line(err, out)}")
+        shutil.copytree(tree / "target" / "dist", there / "bin")
+        for program in ("agentspace", "agentspace-operator", "agentspace-ssh-proxy"):
+            if not (there / "bin" / f"{program}{END}").is_file():
+                raise Trouble(f"The build of {sha[:8]} gave no {program}")
+        (there / "whole").write_text(sha + "\n")
+        try:
+            drop_tree(tree, self.folder)
+        except (OSError, Trouble) as e:  # Windows can hold a new file for a moment. The programs are whole all the same.
+            say(f"{clock()} {sha[:8]}: Its sources are left there: {type(e).__name__}")
 
     def sources(self, sha, tree):
         with urllib.request.urlopen(f"{ARCHIVE}{sha}.zip", timeout=300) as answer:
@@ -716,12 +733,12 @@ class Work:
         rows, gate = {}, threading.Barrier(len(names))
 
         def one(name):
-            row, passed = {}, False
+            row, passed, began = {}, False, time.monotonic()
 
             def together(seconds):
-                nonlocal passed
+                nonlocal passed, began
                 gate.wait(seconds)
-                passed = True
+                passed, began = True, time.monotonic()
             try:
                 row = work(name, together)
             except (Trouble, Refused) as e:
@@ -732,6 +749,8 @@ class Work:
                 row = {"error": f"{type(e).__name__} in the relay"}
             if "error" in row and not passed:  # One that fails after the start stops no other.
                 gate.abort()
+            if "ready_s" in row and self.builds.ran_since(began):
+                row["build_beside"] = True
             host = self.all.hosts()[name]
             rows[name] = {"name": name, "system": host["platform"], "commit": host["commit"], "size": host["size"],
                           "bare": host["bare"]} | row
@@ -995,6 +1014,8 @@ def table(rows):
     lines = [["Seconds", *heads]] + [[key] + [f"{c[key]:g}" if key in c else "" for c in columns] for key in order]
     text = ["| " + " | ".join(line) + " |" for line in lines]
     text.insert(1, "|" + "---|" * len(lines[0]))
+    text += [f"{r['name']}: The laptop built a commit's programs meanwhile, so its times MAY be longer"
+             for r in rows if r.get("build_beside")]
     text += [f"{r['name']}: No `cargo` on this host, so its first work is the clone alone." for r in rows if r.get("no_cargo")]
     text += [f"{r['name']}: FAILED. {r['error']}" for r in rows if r.get("error")]
     return "\n".join(text)

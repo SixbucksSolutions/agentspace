@@ -209,7 +209,9 @@ CARGO = COMMON + r'''
 import shutil
 with open("marker.txt") as handle:
     sha = handle.read().strip()
-note("calls.jsonl", args=ARGS, commit=sha)
+note("calls.jsonl", args=ARGS, commit=sha, nice=os.nice(0))
+if config().get("slow_build") == sha:
+    wait_file("go-build")
 if config().get("build_fail") == sha:
     print("error: could not compile " + config().get("said", ""), file=sys.stderr)
     sys.exit(101)
@@ -1039,6 +1041,24 @@ class Timing(Lab):
         self.assertNotIn("--gpu", made["v%s-win-01a" % CARD])
         for args in made.values():
             self.assertEqual(args[args.index("--size") + 1], "xl")
+
+
+    def test_a_build_beside_a_timing_is_told_and_runs_below_everything_else(self):
+        self.relay()
+        self.assertNotIn("meanwhile", self.make(), "Its own build ended before its start")
+        self.conf(slow_build=OLD, sleep_lease=["a"])
+        first = self.start([PYTHON, "-I", self.program, "--spool", self.path("spool"), "restart", ARM],
+                           self.env(HOME=self.path("ec2")), "restart")
+        self.until("the restart asks for its lease", lambda: len(self.calls("lease", "create")) == 2)
+        other = self.start([PYTHON, "-I", self.program, "--spool", self.path("spool"), "make", "--card", CARD, "--system",
+                            "amd", "--commit", OLD], self.env(HOME=self.path("ec2")), "make")
+        self.until("the other build runs", lambda: len(self.calls("xtask")) == 2)
+        self.write("stand/go-lease", "")
+        self.assertEqual(first.wait(30), 0)
+        self.assertIn("%s: The laptop built a commit's programs meanwhile" % ARM, self.read(first.log))
+        self.write("stand/go-build", "")
+        self.assertEqual(other.wait(30), 0, self.read(other.log))
+        self.assertEqual([c["nice"] for c in self.calls("xtask")], [os.nice(0) + 10] * 2)
 
 
 class Failures(Lab):
