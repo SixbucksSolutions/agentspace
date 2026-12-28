@@ -84,8 +84,8 @@ Invoke-HostFile -FileName 'test-unmet-host-deploy.ps1' -Body {
   # ============ The existence check, and a stack that does not exist ============
   $x = 'operator.md#deploy'
   Test-HostCase "${x}: deploy -Host <project> asks first whether the stack exists, with describe-stacks of its own stack; one that does not exist is created with the creation parameters: SshPublicKey, SubnetId and VpcId alone of the file, HostName and CaPublicKey, in that order" @('deploy', '-Host', 'agentspace') @{
-    Exit = 1; Stderr = (Join-Lines @($deploying, $noInstanceId))
-    Calls = @((Get-CallStack $stack), (Get-CallGetParameter $armParameter), (Get-DeployCall $stack $createOverrides), (Get-CallStack $stack))
+    Exit = 1; Stderr = (Join-Lines @((Get-NoSharedLine), $deploying, $noInstanceId))
+    Calls = @((Get-CallStack $stack), (Get-CallGetParameter $armParameter), (Get-CallShared), (Get-DeployCall $stack $createOverrides), (Get-CallStack $stack))
     Check = { param($run, $started)
       $d = @(Get-AwsCalls | Where-Object { $_.Text -like 'cloudformation deploy*' })
       if ($d.Count -eq 1 -and $d[0].tpl -and -not $d[0].tpl.exists) { 'The template did not exist when cloudformation deploy was called' } } } -Setup {
@@ -105,11 +105,11 @@ Invoke-HostFile -FileName 'test-unmet-host-deploy.ps1' -Body {
     Set-ParamsFile ('{"version":0,"parameters":{"VpcId":"' + $fx.VpcValue + '","InstanceType":"m9g.4xlarge","SubnetId":"' + $fx.SubnetValue + '","RootVolumeGiB":"40"}}')
   }
   Test-HostCase "${x}: a failure whose text holds 'does not exist' in capitals still takes the create path" @('deploy', '-Host', 'agentspace') @{
-    Exit = 1; Calls = @((Get-CallStack $stack), (Get-CallGetParameter $armParameter), (Get-DeployCall $stack $createOverrides), (Get-CallStack $stack)) } -Setup {
+    Exit = 1; Calls = @((Get-CallStack $stack), (Get-CallGetParameter $armParameter), (Get-CallShared), (Get-DeployCall $stack $createOverrides), (Get-CallStack $stack)) } -Setup {
     Set-HostStack @((New-Step '' 'AN ERROR OCCURRED: STACK WITH ID X DOES NOT EXIST' 254), $noOutput)
   }
   Test-HostCase "${x}: the output of cloudformation deploy is passed through as it is written, and a stack in REVIEW_IN_PROGRESS takes the create path with the creation parameters" @('deploy', '-Host', 'agentspace') @{
-    Exit = 1; Stdout = "deploy-stdout-marker`n"; Calls = @((Get-CallStack $stack), (Get-CallGetParameter $armParameter), (Get-DeployCall $stack $createOverrides), (Get-CallStack $stack)) } -Setup {
+    Exit = 1; Stdout = "deploy-stdout-marker`n"; Calls = @((Get-CallStack $stack), (Get-CallGetParameter $armParameter), (Get-CallShared), (Get-DeployCall $stack $createOverrides), (Get-CallStack $stack)) } -Setup {
     Set-HostStack @((New-Step (New-StackDoc -StackName $stack -Status 'REVIEW_IN_PROGRESS')), $noOutput) -More @{ 'cloudformation deploy' = @(New-Step "deploy-stdout-marker`n") }
   }
 
@@ -134,13 +134,13 @@ Invoke-HostFile -FileName 'test-unmet-host-deploy.ps1' -Body {
     Hide-Ca
   }
   Test-HostCase "${x}: deploy -Host <project> -InstanceType <type> of a new stack passes the creation parameters, with InstanceType=<type> last" @('deploy', '-Host', 'agentspace', '-InstanceType', 'm9g.2xlarge') @{
-    Exit = 1; Calls = @((Get-CallStack $stack), (Get-CallGetParameter $armParameter), (Get-DeployCall $stack ($createOverrides + 'InstanceType=m9g.2xlarge')), (Get-CallStack $stack)) } -Setup $setupNew
+    Exit = 1; Calls = @((Get-CallStack $stack), (Get-CallGetParameter $armParameter), (Get-CallShared), (Get-DeployCall $stack ($createOverrides + 'InstanceType=m9g.2xlarge')), (Get-CallStack $stack)) } -Setup $setupNew
   Test-HostCase "${x}: deploy -Host <project> -InstanceType <type> of a stack in REVIEW_IN_PROGRESS passes the creation parameters, with InstanceType=<type> last" @('deploy', '-Host', 'agentspace', '-InstanceType', 'm9g.metal-24xl') @{
-    Exit = 1; Calls = @((Get-CallStack $stack), (Get-CallGetParameter $armParameter), (Get-DeployCall $stack ($createOverrides + 'InstanceType=m9g.metal-24xl')), (Get-CallStack $stack)) } -Setup {
+    Exit = 1; Calls = @((Get-CallStack $stack), (Get-CallGetParameter $armParameter), (Get-CallShared), (Get-DeployCall $stack ($createOverrides + 'InstanceType=m9g.metal-24xl')), (Get-CallStack $stack)) } -Setup {
     Set-HostStack @((New-Step (New-StackDoc -StackName $stack -Status 'REVIEW_IN_PROGRESS')), $noOutput)
   }
   Test-HostCase "${x}: deploy -Quiet prints no Deploying line, and still prints a failure" @('deploy', '-Host', 'agentspace', '-Quiet') @{
-    Exit = 1; Stderr = "$noInstanceId`n"; Calls = @((Get-CallStack $stack), (Get-CallGetParameter $armParameter), (Get-DeployCall $stack $createOverrides), (Get-CallStack $stack)) } -Setup $setupNew
+    Exit = 1; Stderr = "$noInstanceId`n"; Calls = @((Get-CallStack $stack), (Get-CallGetParameter $armParameter), (Get-CallShared), (Get-DeployCall $stack $createOverrides), (Get-CallStack $stack)) } -Setup $setupNew
 
   # ============ The status that stops deploy, before any cloudformation deploy ============
   $rb = "agentspace: Stack '$stack' is ROLLBACK_COMPLETE, which no update can start from. Look at its events, delete it with 'aws cloudformation delete-stack --region us-east-2 --stack-name $stack', then run 'agentspace-operator provision -Host agentspace' again."

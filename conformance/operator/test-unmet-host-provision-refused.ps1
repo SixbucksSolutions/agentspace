@@ -251,11 +251,13 @@ $callOfferings = "ec2 describe-instance-type-offerings --location-type availabil
 $stateFilter = 'Name=instance-state-name,Values=pending,running,shutting-down,stopping,stopped'
 $callCount = "ec2 describe-instances --filters Name=tag:project,Values=agentspace-host-*,agentspace-*-host-* $stateFilter"
 $callImage = "ssm get-parameter --name $($script:HpArmImageParameter)"
+# The one read of what the region's new hosts share that a creation makes, after its image's (#0646).
+$callShared = 'cloudformation describe-stacks --stack-name agentspace-shared'
 $callEvents = "cloudformation describe-stack-events --stack-name $stack --max-items 100 --cli-connect-timeout 5 --cli-read-timeout 10"
 $callById = "cloudformation describe-stacks --stack-name $(Get-RsStackId 1)"
 $callDelete = "cloudformation delete-stack --stack-name $(Get-RsStackId 1)"
 $callWait = "cloudformation wait stack-delete-complete --stack-name $(Get-RsStackId 1)"
-$head = @($callStack, $callOfferings, $callCount, $callImage, 'cloudformation deploy', $callEvents)
+$head = @($callStack, $callOfferings, $callCount, $callImage, $callShared, 'cloudformation deploy', $callEvents)
 # The calls are exactly $Want, in order.
 function Add-RsCallsProblem($P, $Calls, [string[]]$Want, [string]$What) {
   $got = @($Calls | ForEach-Object { Get-RsText $_ })

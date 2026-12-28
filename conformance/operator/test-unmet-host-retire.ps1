@@ -95,8 +95,8 @@ system files and toolchain, the SSH CA they trust, the localswim Bot token
 and each project's GitHub token they use, the region and network new hosts are
 made in, and the disks a project adds to its host. A project has a host on
 each platform it uses. Every command but ca, guard, github-token, region,
-network, tailscale-client and aws-roles names its host with -Host, or every
-host with -All.
+network, shared, tailscale-client and aws-roles names its host with -Host, or
+every host with -All.
 
 Commands:
   deploy     Create or update a host's stack, then run sync
@@ -120,6 +120,8 @@ Commands:
   region     Show the current region and the regions with a network, or
              set the current region
   network    Make agentspace's network in a region that has none
+  shared     Make what the new hosts of a region share: roles, instance
+             profiles and a security group; or bring it up to date
   disk       List, add, grow, rename or remove the disks a project adds to
              its host
   desktop    Open the desktop of a project's Windows GPU host in Amazon
@@ -160,7 +162,7 @@ Parameters:
                    remove the profiles, then the roles
   -Remove <disk>   For disk: the disk to remove, with everything on it
   -Set <region>    For region: the region new hosts are made in
-  -Region <region> For network: the region to make the network in
+  -Region <region> For network and shared: the region to make them in
   -Add <disk>      For disk: the disk to make or raise, by its name on Linux
                    and its letter, D, E, F or G, on Windows
   -Grow <disk>     For disk: the disk to grow
@@ -174,8 +176,8 @@ Parameters:
   -h, --help       Print this help, or a command's, and exit
 
 The operator's own messages go to stderr; deploy, sync, bootstrap, provision,
-grow, network and disk pass other programs' output through. up writes nothing to
-stdout, so it is safe in an SSH ProxyCommand. github-token and
+grow, network, shared and disk pass other programs' output through. up writes
+nothing to stdout, so it is safe in an SSH ProxyCommand. github-token and
 tailscale-client print their link and their result to stdout. A GitHub token
 or a Tailscale secret on the command line is refused, by every command.
 
@@ -211,7 +213,7 @@ function Get-RtHelp([string]$Text) { (($Text -replace "`r`n", "`n") + "`n") }
 
 $script:RtSignIn = "agentspace: AWS sign-in has expired. Run 'aws login --remote' and open its link in a fresh Incognito window, then retry."
 $script:RtCredText = 'Unable to locate credentials. You can configure credentials by running "aws login".'
-$script:RtCommands = 'The commands are deploy, up, sync, bootstrap, provision, ca, down, status, grow, guard, retire, github-token, region, network, disk, desktop, tailscale-client and aws-roles.'
+$script:RtCommands = 'The commands are deploy, up, sync, bootstrap, provision, ca, down, status, grow, guard, retire, github-token, region, network, shared, disk, desktop, tailscale-client and aws-roles.'
 $script:RtTmpHex = 'a1b2c3d4e5f60718'
 $script:RtKeygen = Join-Path $env:SystemRoot 'System32\OpenSSH\ssh-keygen.exe'
 

@@ -137,7 +137,9 @@ function Add-HnCallProblems($P, $Calls, [int]$Count, [string]$Platform = 'linux/
 }
 # The deploy's own calls come first, and the naming call right after the read of the stack that gives the instance.
 function Add-HnPlaceProblems($P, $Calls, [switch]$Create) {
-  $want = @('aws cloudformation describe-stacks') + $(if ($Create) { @('aws ssm get-parameter') } else { @() }) + @('aws cloudformation deploy', 'aws cloudformation describe-stacks', $tagCall)
+  # A creation's one read of agentspace-shared, exactly, and none for a stack that is updated (#0646).
+  foreach ($m in (Get-HpSharedReadProblems $Calls $(if ($Create) { 'Create' } else { 'Update' }))) { $P.Add($m) }
+  $want = @('aws cloudformation describe-stacks') + $(if ($Create) { @('aws ssm get-parameter', 'aws cloudformation describe-stacks') } else { @() }) + @('aws cloudformation deploy', 'aws cloudformation describe-stacks', $tagCall)
   $got = @(Get-HpSequence $Calls | Select-Object -First $want.Count)
   if (($got -join ',') -cne ($want -join ',')) { $P.Add("The first calls are not $($want -join ', '): they are $($got -join ', ')") }
 }

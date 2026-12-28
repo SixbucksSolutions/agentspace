@@ -51,6 +51,10 @@ $deployFailed = 'agentspace: Stack deploy failed; see the stack events in the co
 $signInWords = 'sign-in has expired'
 $templatePattern = 're:\\\.agentspace\\operator\\[0-9a-f]{32}\\agentspace\.yaml$'
 $networkTemplatePattern = 're:\\\.agentspace\\operator\\[0-9a-f]{32}\\agentspace-network\.yaml$'
+$sharedTemplatePattern = 're:\\\.agentspace\\operator\\[0-9a-f]{32}\\agentspace-shared\.yaml$'
+# The stack of `shared`, and the VPC, of a made-up ID, that its stack is in.
+$sharedStack = 'agentspace-shared'
+$sharedVpc = 'vpc-' + ('0a' * 8) + '2'
 function Get-Selected([string]$Key) { $Key -like $Case }
 
 # ---- The made-up values --------------------------------------------------------------------------------------------
@@ -157,7 +161,7 @@ function New-SrNetworkOutputs {
   New-HpStep (ConvertTo-Json -Compress -Depth 6 -InputObject @{ Stacks = @(@{ StackName = $networkStack; StackStatus = 'CREATE_COMPLETE'; Outputs = $outputs }) })
 }
 # The AWS answers of one command's run, the role's among them.
-function Get-SrAws([ValidateSet('new', 'resize', 'network', 'retire')][string]$Command) {
+function Get-SrAws([ValidateSet('new', 'resize', 'network', 'shared', 'retire')][string]$Command) {
   $aws = @{
     'configure get'   = @((New-HpStep "$roleArn`r`n"))
     'sts assume-role' = @((New-SrAnswer 1), (New-SrAnswer 2), (New-SrAnswer 3))
@@ -174,6 +178,16 @@ function Get-SrAws([ValidateSet('new', 'resize', 'network', 'retire')][string]$C
     'network' {
       $aws['ec2 describe-availability-zones'] = @((New-HpStep '{"AvailabilityZones":[{"ZoneName":"us-east-1b"},{"ZoneName":"us-east-1a"}]}'))
       $aws['cloudformation describe-stacks'] = @((New-HpNoStack $networkStack), (New-SrNetworkOutputs))
+      $aws['cloudformation deploy'] = @((New-HpStep "deploy-out`n"))
+    }
+    'shared' {
+      $outputs = @(
+        @{ OutputKey = 'LinuxInstanceProfile'; OutputValue = 'agentspace-shared-LinuxInstanceProfile-made0up1' }
+        @{ OutputKey = 'WindowsInstanceProfile'; OutputValue = 'agentspace-shared-WindowsInstanceProfile-made0up2' }
+        @{ OutputKey = 'SecurityGroup'; OutputValue = ('sg-' + ('0d' * 8) + '1') }
+        @{ OutputKey = 'VpcId'; OutputValue = $sharedVpc }
+      )
+      $aws['cloudformation describe-stacks agentspace-shared'] = @((New-HpNoStack $sharedStack), (New-HpStep (ConvertTo-Json -Compress -Depth 6 -InputObject @{ Stacks = @(@{ StackName = $sharedStack; StackStatus = 'CREATE_COMPLETE'; Outputs = $outputs }) })))
       $aws['cloudformation deploy'] = @((New-HpStep "deploy-out`n"))
     }
     'retire' {
@@ -194,11 +208,13 @@ function Set-SrScenario($H, $S, [hashtable]$Aws) {
 # InstanceId output, so that no sync runs.
 $script:SrCommands = @{
   new     = @{ Args = @('deploy', '-Host', 'agentspace'); Region = 'us-east-2'; Exit = 1; Stack = 'cloudformation deploy'
-    Calls = @('cloudformation describe-stacks', 'ssm get-parameter', 'cloudformation deploy', 'cloudformation describe-stacks') }
+    Calls = @('cloudformation describe-stacks', 'ssm get-parameter', 'cloudformation describe-stacks', 'cloudformation deploy', 'cloudformation describe-stacks') }
   resize  = @{ Args = @('deploy', '-Host', 'agentspace', '-InstanceType', 'm9g.2xlarge'); Region = 'us-east-1'; Exit = 1; Stack = 'cloudformation deploy'
     Calls = @('cloudformation describe-stacks', 'cloudformation deploy', 'cloudformation describe-stacks') }
   network = @{ Args = @('network', '-Region', 'us-east-1'); Region = 'us-east-1'; Exit = 0; Stack = 'cloudformation deploy'
     Calls = @('ec2 describe-availability-zones', 'cloudformation describe-stacks', 'cloudformation deploy', 'cloudformation describe-stacks') }
+  shared  = @{ Args = @('shared', '-Region', 'us-east-2'); Region = 'us-east-2'; Exit = 0; Stack = 'cloudformation deploy'
+    Calls = @('cloudformation describe-stacks', 'cloudformation deploy', 'cloudformation describe-stacks') }
   retire  = @{ Args = @('retire', '-Host', 'agentspace', '-Confirm', 'agentspace'); Region = 'us-west-2'; Exit = 0; Stack = 'cloudformation delete-stack'
     Calls = @('ec2 describe-volumes', 'cloudformation describe-stacks', 'cloudformation delete-stack', 'cloudformation describe-stacks') }
 }
@@ -217,6 +233,10 @@ function Get-SrStackArgs([string]$Command) {
       @('cloudformation', 'deploy', '--region', $region, '--stack-name', $networkStack, '--template-file', $networkTemplatePattern,
         '--no-fail-on-empty-changeset', '--tags', "project=$networkStack", '--parameter-overrides',
         'Zone1=us-east-1a', 'Zone2=us-east-1b', 'Zone3=', 'Zone4=', 'Zone5=', 'Zone6=')
+    }
+    'shared' {
+      @('cloudformation', 'deploy', '--region', $region, '--stack-name', $sharedStack, '--template-file', $sharedTemplatePattern,
+        '--capabilities', 'CAPABILITY_IAM', '--no-fail-on-empty-changeset', '--tags', "project=$sharedStack", '--parameter-overrides', "VpcId=$sharedVpc")
     }
     'retire' { @('cloudformation', 'delete-stack', '--region', $region, '--output', 'json', '--stack-name', $stack) }
   }
@@ -238,9 +258,11 @@ function Initialize-SrRun {
   $records = switch ($Command) {
     'new' { @((New-HpRecord 'agentspace' 'creating' '' $oldTime)) }
     'network' { @() }
+    'shared' { @() }
     default { @((New-SrReadyRecord $region)) }
   }
   Initialize-HpHome -H $H -HostsText (Get-HpHostsText -BoxId $script:HpBoxId -Records @($records))
+  if ($Command -ceq 'shared') { Write-HpFile -H $H -Path (Join-Path $H.UserProfile '.agentspace\stack-parameters.json') -Text ('{"version":0,"parameters":{"SubnetId":"SUBNET_VALUE","VpcId":"' + $sharedVpc + '"}}') }
   if ($Command -ceq 'retire') {
     Set-HpLeases $H @()
     $files = @(Get-SrHostFiles $H)
@@ -342,6 +364,21 @@ function Add-SrLeakProblems($P, $H, $S, $Run) {
   foreach ($f in @(Find-SrValueFiles $H.Root (Get-HpStandInDir $H) $values)) { $P.Add("The file $f holds a session's value, or could not be searched") }
 }
 
+# The reads of agentspace-shared (#0646), exactly: a new host's deploy makes the one read of docs/operator.md, What a
+# new host shares; `shared` makes its existence check before its deploy and reads the outputs after it; no other
+# command reads it.
+function Add-SrSharedReadProblems($P, $Calls, [string]$Command) {
+  if ($Command -cne 'shared') {
+    foreach ($m in (Get-HpSharedReadProblems $Calls $(if ($Command -ceq 'new') { 'Create' } else { 'None' }))) { $P.Add($m) }
+    return
+  }
+  $reads = @($Calls | Where-Object { $_['kind'] -eq 'aws' -and (Get-HpCallName $_) -ceq 'aws cloudformation describe-stacks' })
+  if ($reads.Count -ne 2) { $P.Add("There were $($reads.Count) reads of a stack, not shared's two"); return }
+  foreach ($r in $reads) {
+    if ((@($r['a']) -join "`n") -cne ((Get-HpCallSharedArgs $script:SrCommands['shared'].Region) -join "`n")) { $P.Add('A read of shared is not its describe-stacks of agentspace-shared') }
+  }
+}
+
 # ---- A run with the profile, as it MUST go ---------------------------------------------------------------------------
 function Add-SrTakenRunProblems($P, $H, $S, $Run, [string]$Command) {
   $c = $script:SrCommands[$Command]
@@ -349,6 +386,7 @@ function Add-SrTakenRunProblems($P, $H, $S, $Run, [string]$Command) {
   Add-HpRunProblems $P $Run $c.Exit
   $want = @(foreach ($name in $c.Calls) { if ($name -ceq $c.Stack) { 'configure get'; 'sts assume-role' }; $name })
   Add-SrSequenceProblem $P $calls $want
+  Add-SrSharedReadProblems $P $calls $Command
   $at = @(Find-SrCalls $calls $c.Stack)
   if ($at.Count -ne 1) { $P.Add("There were $($at.Count) $($c.Stack) calls, not 1") }
   else {
@@ -366,6 +404,7 @@ $taken = @(
   @{ Key = 'new-host'; Command = 'new'; Say = "a new host's deploy"; Tags = 'rs1-no-session, rs3-reads-too' }
   @{ Key = 'resize'; Command = 'resize'; Say = "a resize of a host in us-east-1"; Tags = 'rs1-no-session, rs3-reads-too' }
   @{ Key = 'network'; Command = 'network'; Say = 'network -Region us-east-1'; Tags = 'rs1-no-session, rs3-reads-too' }
+  @{ Key = 'shared'; Command = 'shared'; Say = 'shared -Region us-east-2'; Tags = 'rs1-no-session, rs3-reads-too' }
   @{ Key = 'retire'; Command = 'retire'; Say = 'retire of a host in us-west-2'; Tags = 'rs1-no-session, rs2-delete-plain, rs3-reads-too' }
 )
 foreach ($f in $taken) {

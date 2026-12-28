@@ -391,9 +391,9 @@ try {
       Add-ArUnchanged $p 'After them all' $before
     }
 
-    Invoke-ArCase "${line}: AR2 -Check is refused by name for each of the seventeen other commands, before or after the command, with exit 1 and nothing started (plant ar2-check-not-refused)" {
+    Invoke-ArCase "${line}: AR2 -Check is refused by name for each of the eighteen other commands, before or after the command, with exit 1 and nothing started (plant ar2-check-not-refused)" {
       param($p)
-      $others = 'deploy', 'up', 'sync', 'bootstrap', 'provision', 'ca', 'down', 'status', 'grow', 'guard', 'retire', 'github-token', 'region', 'network', 'disk', 'desktop', 'tailscale-client'
+      $others = 'deploy', 'up', 'sync', 'bootstrap', 'provision', 'ca', 'down', 'status', 'grow', 'guard', 'retire', 'github-token', 'region', 'network', 'shared', 'disk', 'desktop', 'tailscale-client'
       $rows = @(foreach ($c in $others) { , @($c, @($c, '-Check')) }) + @(, @('status', @('-Check', 'status'))) + @(, @('down', @('down', '-cHeCk', '-Host', 'agentspace')))
       foreach ($row in $rows) {
         $label = $row[1] -join ' '
