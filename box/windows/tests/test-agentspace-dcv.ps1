@@ -1478,7 +1478,7 @@ try {
   $dcvUrlSaid = 'https://d1uj6qtbmh3dt5.cloudfront.net/2026.0/Servers/' + $msiName
   $dcvFetched = "DCV fetch: done; $pinned was fetched, for -Install to take"
   $dcvTook = "Took what -Fetch left: $msiName; its SHA-256 is the pinned one"
-  # Under the seam the wait is 10 seconds; the host's 900 is read from the script's text, with the waits of msiexec.
+  # Under the seam the wait is 10 seconds; the host's 300 is read from the script's text, with the waits of msiexec.
   $dcvWaiting = 'A -Fetch is still running; it is waited for, for at most 10 seconds'
   $installedNow = "DCV install: done; DCV runs and listens on $both; the server was started; $pinned was installed"
 
@@ -1840,8 +1840,8 @@ try {
     Assert-WtEqual $mine.Count 10 'The script''s settings'
     Assert-WtEqual ($mine -join "`n") ($table -join "`n") 'The settings'
   }
-  Test-WtDcvCase 'Text [W-BUSY]: On a host a busy Windows Installer is tried again every 3 seconds, for 300 seconds, and a running fetch is waited for for 900 seconds' {
-    foreach ($text in '$busyPauseSeconds = 3', '$busyWaitSeconds = 300', '$fetchWaitSeconds = 900') { Assert-Wt ($code -cmatch ('(?m)^' + [regex]::Escape($text) + '$')) ('The script MUST hold ' + $text) }
+  Test-WtDcvCase 'Text [W-BUSY]: On a host a busy Windows Installer is tried again every 3 seconds, for 300 seconds, and a running fetch is waited for for 300 seconds' {
+    foreach ($text in '$busyPauseSeconds = 3', '$busyWaitSeconds = 300', '$fetchWaitSeconds = 300') { Assert-Wt ($code -cmatch ('(?m)^' + [regex]::Escape($text) + '$')) ('The script MUST hold ' + $text) }
   }
   Test-WtDcvCase 'Text: What a host is told, that no case here can run: sc.exe''s orders, the server''s own process, the driver''s date, the settings'' key, the rule''s name, the task and the mutex' {
     foreach ($text in @('''C:\Windows\System32\sc.exe''', '@(''config'', $dcvService, ''start='', ''demand'')', '@(''failure'', $dcvService, ''reset='', [string]$recoveryResetSeconds, ''actions='', $steps)', '@(''failureflag'', $dcvService, ''1'')',

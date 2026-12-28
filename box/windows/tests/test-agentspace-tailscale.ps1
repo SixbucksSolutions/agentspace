@@ -971,7 +971,7 @@ try {
     $held = Open-WtTailLock $c 'tailscale-fetch.lock'
     try { Assert-WtSaid (Invoke-WtTail $c '-Install') 0 "$works$viewerDone" $fetchedNot } finally { $held.Dispose() }
     Assert-WtEqual (Get-WtFetchNames $c) $installerName 'The fetch''s folder MUST be left while a fetch holds the lock'
-    Assert-Wt ($scriptCode -cmatch '(?m)^\$fetchWaitSeconds = 900\r?$') 'On a host the wait MUST be 900 seconds'
+    Assert-Wt ($scriptCode -cmatch '(?m)^\$fetchWaitSeconds = 300\r?$') 'On a host the wait MUST be 300 seconds'
   }
   Test-WtCase 'Fetched [T-MOVE]: When the fetched installer cannot be moved, the install downloads for itself and succeeds, and warns that the fetch''s folder stays' {
     $c = New-WtFetched
@@ -1008,6 +1008,13 @@ try {
     $c = New-WtTail $bare
     $held = Open-WtTailLock $c 'tailscale-install.lock'
     try { Assert-WtSaid (Invoke-WtTail $c '-Install') 1 'Tailscale was not set up: another install of it is running on this host, so this one did nothing.' '' } finally { $held.Dispose() }
+  }
+
+  Test-WtCase 'Install [T-ONE-INSTALL-KEY]: A second install beside a running one leaves the key''s file of the join that may be running where it is' {
+    $c = New-WtTail ($bare + @{ keyFile = 'left' })
+    $held = Open-WtTailLock $c 'tailscale-install.lock'
+    try { Assert-WtSaid (Invoke-WtTail $c '-Install') 1 'Tailscale was not set up: another install of it is running on this host, so this one did nothing.' '' } finally { $held.Dispose() }
+    Assert-WtEqual (Read-WtTail $c).keyFile 'left' 'The key''s file'
   }
 
   # --- Windows Installer busy (#0650, P3) ----------------------------------------------------------------------------
