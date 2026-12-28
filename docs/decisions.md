@@ -11785,7 +11785,7 @@ Each story has its own dev lead, Opus/high, and the turn one Windows runner on t
 - **L7, D230 X7's order is changed: a project's lease line loses its figures right AFTER the install, not before it.** The installed programs raise a disk that is named without them, so a line changed early would bring back the speed it is there to avoid. After the install a line that still has them is refused with words that say what to leave out, and nothing is made. The architect tells each project's keeper when, and each checks `create --help` for itself first. Xpired's, mileagedollartracker's and CitiesSpire's want Terry's own word for it; swimcoach's, mobileflow's and personal-assistant's do not, and in ItineraryWatch its architect makes the change.
 
 **Rulings during T01** (architect, 2026-12-28):
-- **U1, S02 also owns three texts of `box/system/agentspace-disk`** and their tests, which P1 left out. They told a person to run `disk -Add` with a speed, which P4 refuses. They now name the size alone, and the script does nothing else in another way. The file is part of what a Linux host is set up with, so each host's next start after the install is a full run, a few minutes longer. G6 still holds, since S01's draft does not have it.
+- **U1, S02 also owns three texts of `box/system/agentspace-disk`** and their tests, which P1 left out. They told a person to run `disk -Add` with a speed, which P4 refuses. They now name the size alone, and the script does nothing else in another way. It costs no start: each host's first start after ANY install is a full run, since the operator's own hash is in its fingerprint (D162 Q3). G6 still holds, since S01's draft does not have it.
 - **U2, P4's refusal is given for any command,** with any value or none, as the line is read. Help still comes first.
 - **U3, P3 looks at a part's key alone,** trimmed, in any case, with or without `=`, and before every other check of the disk.
 - **U4, P6's text says that both limits are agentspace's own:** 32 GiB at the least, and at the most 512 on Linux and 16,384 on Windows.
@@ -11800,6 +11800,7 @@ Each story has its own dev lead, Opus/high, and the turn one Windows runner on t
   | `linux/amd64`, `m` | 2 | 420.3 | 420.1 | 100.0% |
 
   Hosts of one kind differed by up to 3.9%, so no difference is seen. A host with a GPU was not timed.
+  No host was made again in a second zone. Two `linux/amd64` hosts whose disk had been raised were `ready` again by a quick start in 32.8 and 33.4 seconds. **The same start with a slow disk was not timed:** the two hosts for it were started by the installed programs, which set them up in full and raised them.
 
 ## D235: a big test fleet, made ahead, asleep until there is work, is how a release is tested
 
