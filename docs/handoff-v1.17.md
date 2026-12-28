@@ -51,8 +51,9 @@ None is laid out, and none MAY be until Terry says so.
 | v1.17 | #0620 | Every EBS disk, boot and data, at AWS's lowest speed (D227 W5, W6). Restarts were measured on 2026-12-27 and do not care about it, on either system. **It begins with a gate:** a first Windows set-up without v1.16's raise, no more than 10% slower. Until its install v1.16 raises every host's boot disk at its next full set-up, stopped or not about $50 a month for a Linux host |
 | v1.18 | #0614 | Storage as cheap as it can be while a host is stopped, and what a project asks for at each lease (D224 T6). Fast storage is a machine with local NVMe, never faster EBS (D228). #0619, folded into it, is settled first: proof of life against expiration |
 | v1.19 | #0615 | Several hosts a project, each named for why it exists (D225) |
-| v1.20, v1.21 | #0337, #0338 | As their cards say |
-| v1.22 | #0622 | Tech debt: 21 small cards folded in, last in order (D231). No loose card is left in Backlog |
+| v1.20 | #0337 | Nobody gets in who shouldn't: no way in from the internet, and a private GPU desktop (D232) |
+| v1.21 | #0622 | Tech debt: 23 cards folded in (D231, D232). No loose card is left in Backlog |
+| v1.22 | #0338 | agentspace without the laptop. Direction only (D232) |
 
 ## For the next release's layout
 

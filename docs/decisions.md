@@ -11687,3 +11687,14 @@ RFC 2119 keywords; the capitals are load-bearing. **Terry, 2026-12-28:** asked w
 - **B3, v1.22 (#0622) is new, last in order, and holds the other 21.** A card folded into a release holds it open until it is done, so what has no reason to be in v1.17 to v1.21 is not put there. A turn of another release MAY take one of them along.
 - **B4,** #0338 `blocks` #0622. #0581 is done and in Ready For Review. All numbered releases in Backlog are at P3 (Terry, the same morning).
 
+## D232: v1.20 to v1.22 are each about one thing
+
+RFC 2119 keywords; the capitals are load-bearing. **Terry, 2026-12-28:** "also check 1.20 and 1.21. They look a little misc. We might be able to consolidate more between 1.20-1.22", then "whatever you recommend, none of those are urgent".
+
+- **G1, v1.20 (#0337) is "Nobody gets in who shouldn't":** #0535, #0571 and #0570. #0537 and #0498 are not about that and go to Tech debt.
+- **G2, v1.21 is Tech debt (#0622),** which was v1.22 for an hour (D231), with 23 cards. It goes before the far end, since it is work that is known.
+- **G3, v1.22 (#0338) is "agentspace without the laptop":** #0011 and #0010.
+- **G4, two are OBE.** #0005, a worktree for each lease: Claude Code makes its own, and every project's checkout has held them since v1.0. #0008, board access that survives many leases: the keeper program holds that connection by itself, bound to no session, and v1.19 (#0615) has to bring it to each of a project's hosts anyway.
+- **G5, four are in docs/roadmap.md's someday-maybe list and off the board:** #0014, #0015, #0016 and #0017. A release that holds an idea nobody needs yet is never done.
+- **G6, the order:** #0337 `blocks` #0622, which `blocks` #0338. Text of before this decision that names v1.21 means #0338.
+
