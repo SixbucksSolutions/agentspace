@@ -28,7 +28,7 @@ use agentspace_keeper_files::{
     Claim, LaunchResult, parse_claim, parse_launch_request, serialize_launch_result,
 };
 use common::{
-    ALIAS, Captured, Change, FakeMatcher, Fixture, Kind, LEASE, look, parse_ms, running,
+    ALIAS, Captured, Change, DirWatch, FakeMatcher, Fixture, Kind, LEASE, look, parse_ms, running,
     start_watched, stub_args, stub_exe, wait_for,
 };
 
@@ -77,14 +77,30 @@ fn since_deadline_taken(cap: &Captured, change: &Change) -> f64 {
 /// its claim at once after it made it, so a watcher held back by load can find it already gone;
 /// the reason's last sentence, which each caller checks, is then the pass's own report that its
 /// `abandoned` claim was made, since it says so only once that claim's create succeeded.
+///
+/// The watcher can also read the claim once it is made and before it is written, and find it gone at
+/// its next look (#0637). Such a read is allowed when it is a beginning of `abandoned` and its LF,
+/// the empty one included, and any other bytes fail: they are not the pass's claim.
 fn assert_withdrawn_with_abandoned(cap: &Captured) {
-    match cap.claim.as_ref() {
-        Some(bytes) => assert_eq!(
+    match (&cap.claim, &cap.claim_unfinished) {
+        (Some(bytes), _) => assert_eq!(
             parse_claim(bytes),
             Some(Claim::Abandoned),
-            "The pass's claim says `abandoned`."
+            "The pass's claim says `abandoned`, and this one was read whole as `{}`.",
+            bytes.escape_ascii()
         ),
-        None => eprintln!("The pass removed its claim before the watcher could read it."),
+        (None, Some(bytes)) => {
+            assert!(
+                b"abandoned\n".starts_with(bytes),
+                "The pass's claim says `abandoned`, and this one was read unfinished as `{}`.",
+                bytes.escape_ascii()
+            );
+            eprintln!(
+                "The pass removed its claim when the watcher had read `{}` of it.",
+                bytes.escape_ascii()
+            );
+        }
+        (None, None) => eprintln!("The pass removed its claim before the watcher could read it."),
     }
 }
 
@@ -167,7 +183,12 @@ fn an_unanswered_request_is_withdrawn_with_abandoned_at_35_seconds_and_a_late_la
         (34.95..=38.0).contains(&withdrawn),
         "The withdrawal comes 35 seconds after the deadline was taken: {withdrawn:.2} seconds."
     );
-    assert_withdrawn_with_abandoned(cap);
+    // The late launcher runs only once it has read exactly `abandoned` and its LF in the claim, which
+    // is the proof. When both files were gone by then, it made a claim of its own under the same name,
+    // before it looked for the request, and the watcher can have read that one in the pass's place.
+    if late_result != Some(true) {
+        assert_withdrawn_with_abandoned(cap);
+    }
     assert!(
         !fx.profile.join("spec-starts.txt").exists(),
         "The late launcher started no holder."
@@ -364,4 +385,135 @@ fn a_create_that_fails_does_not_wait_for_an_answer_and_withdraws_the_request_at_
     );
     assert_withdrawn_with_abandoned(&watch.captured()[0]);
     assert!(fx.launch_files().is_empty());
+}
+
+// ---------------------------------------------------------------------------------------------
+// A launch file that is read before it is whole (#0637). These specs start no pass: they make the
+// file by hand, step by step, under the same watcher.
+// ---------------------------------------------------------------------------------------------
+
+/// Makes one launch file of `kind` under a watcher, empty first and then one of `parts` at a time,
+/// and removes it. Each part is written only once the watcher has read what was there before it, and
+/// the file goes only once the watcher has read its last bytes: as the file's whole read when
+/// `ends_whole`, and as an unfinished one when not. So no case can pass on a file that nobody read.
+fn made_by_hand(kind: Kind, parts: &[&[u8]], ends_whole: bool) -> Captured {
+    let fx = Fixture::new("by-hand");
+    let mut watch = DirWatch::start(&fx.state, &fx.reaper);
+    let ending = match kind {
+        Kind::Request => "json",
+        Kind::Claim => "claim",
+        Kind::Result => "result.json",
+    };
+    let path = fx.state.join(format!("board-holder-launch.f0.{ending}"));
+    // As the product makes a claim: create-new, sharing read.
+    let mut file = OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .share_mode(1)
+        .open(&path)
+        .expect("The file can be made.");
+    let mut written = Vec::new();
+    for step in 0..=parts.len() {
+        if step > 0 {
+            file.write_all(parts[step - 1])
+                .expect("The part can be written.");
+            written.extend_from_slice(parts[step - 1]);
+        }
+        let whole = ends_whole && step == parts.len();
+        let read = wait_for(Duration::from_secs(20), || {
+            let cap = watch.captured().into_iter().next()?;
+            let (read, unfinished) = match kind {
+                Kind::Request => (cap.request, cap.request_unfinished),
+                Kind::Claim => (cap.claim, cap.claim_unfinished),
+                Kind::Result => (cap.result, cap.result_unfinished),
+            };
+            let bytes = if whole { read } else { unfinished };
+            (bytes.as_ref() == Some(&written)).then_some(())
+        });
+        assert!(
+            read.is_some(),
+            "The watcher read `{}` of the {kind:?}, whole: {whole}. It has {:?}.",
+            written.escape_ascii(),
+            watch.captured()
+        );
+    }
+    drop(file);
+    std::fs::remove_file(&path).expect("The file can be removed.");
+    watch.stop();
+    let changes: Vec<(Kind, bool)> = watch.changes().iter().map(|c| (c.kind, c.added)).collect();
+    assert_eq!(
+        changes,
+        vec![(kind, true), (kind, false)],
+        "The watcher saw the file appear, and then go."
+    );
+    let mut captured = watch.captured();
+    assert_eq!(captured.len(), 1, "One launch's file was seen.");
+    captured.remove(0)
+}
+
+#[test]
+fn a_claim_that_goes_away_empty_is_no_capture_and_is_allowed() {
+    let cap = made_by_hand(Kind::Claim, &[], false);
+    assert_eq!(
+        cap.claim, None,
+        "A claim that never was whole was not read."
+    );
+    assert_eq!(cap.claim_unfinished.as_deref(), Some(&b""[..]));
+    assert_withdrawn_with_abandoned(&cap);
+}
+
+#[test]
+fn a_claim_that_goes_away_half_written_is_no_capture_and_is_allowed() {
+    let cap = made_by_hand(Kind::Claim, &[b"aban"], false);
+    assert_eq!(
+        cap.claim, None,
+        "A claim that never was whole was not read."
+    );
+    assert_eq!(cap.claim_unfinished.as_deref(), Some(&b"aban"[..]));
+    assert_withdrawn_with_abandoned(&cap);
+}
+
+#[test]
+fn a_request_that_goes_away_empty_is_no_capture() {
+    let cap = made_by_hand(Kind::Request, &[], false);
+    assert_eq!(
+        cap.request, None,
+        "A request that never was whole was not read."
+    );
+    assert_eq!(cap.request_unfinished.as_deref(), Some(&b""[..]));
+}
+
+#[test]
+fn a_result_that_goes_away_empty_is_no_capture() {
+    let cap = made_by_hand(Kind::Result, &[], false);
+    assert_eq!(
+        cap.result, None,
+        "A result that never was whole was not read."
+    );
+    assert_eq!(cap.result_unfinished.as_deref(), Some(&b""[..]));
+}
+
+#[test]
+fn a_claim_that_takes_a_while_to_be_written_is_captured_whole() {
+    let cap = made_by_hand(Kind::Claim, &[b"aban", b"doned", b"\n"], true);
+    assert_eq!(cap.claim.as_deref(), Some(&b"abandoned\n"[..]));
+    assert_eq!(
+        cap.claim_unfinished, None,
+        "A claim that was read whole in the end is not unfinished."
+    );
+    assert_withdrawn_with_abandoned(&cap);
+}
+
+#[test]
+#[should_panic(expected = "this one was read whole as `launcher 4242\\n`")]
+fn a_whole_claim_with_another_word_is_not_a_withdrawal() {
+    let cap = made_by_hand(Kind::Claim, &[b"launcher 4242\n"], true);
+    assert_withdrawn_with_abandoned(&cap);
+}
+
+#[test]
+#[should_panic(expected = "this one was read unfinished as `laun`")]
+fn half_of_another_word_is_not_a_withdrawal() {
+    let cap = made_by_hand(Kind::Claim, &[b"laun"], false);
+    assert_withdrawn_with_abandoned(&cap);
 }
