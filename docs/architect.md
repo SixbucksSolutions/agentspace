@@ -931,6 +931,15 @@ reads before it prints it").
    - **From #0633's merge (bbc16f04, 2026-12-28), a pull request that changes a `.ps1` file under `conformance`,
      `box/windows` or `scripts` MUST pass `pwsh -NoProfile -File scripts/test-line-checks.ps1`** (#0597), about 15
      seconds, in an extraction of the head.
+   - **From #0634's merge (def59639, 2026-12-28), every pull request's head MUST pass `python3 -I
+     scripts/check-kill-by-number.py`** (exit 0, a second): nothing of ours ends a process by its number alone.
+     A line that is sound as it is goes on its SOUND list, with why, in the same pull request.
+   - **Before a merge, the checks that read the whole tree MUST be run on the merged tree, and not on the head
+     alone** (2026-12-28): the line checks, the plants, the alias names, the anchors and the check above, about 40
+     seconds side by side, on `git archive` of what `git merge-tree --write-tree origin/main <head>` gives. #0633 added
+     a check and #0630 two lines that it refuses, each clean by itself, and `main` failed from the second merge until
+     a third pull request. **A pull request whose test meets another story's new test helper is also run on Windows
+     merged with `main`**, as #0634's was.
    - **From #0459's merge (76a7841, 2026-12-14; D165 R10, R10a), every pull request's head MUST
      also pass `pwsh -NoProfile -File scripts/check-plants-apply.ps1`**, in an extraction of the
      head: exit 0 with

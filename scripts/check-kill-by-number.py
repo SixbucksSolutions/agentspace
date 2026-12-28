@@ -20,7 +20,7 @@ It prints one line for each problem, then the counts. Exit 0: none. 1: one or mo
 there was nothing to read.
 
 A line that a rule catches and that is sound is on SOUND, with its reason. An entry covers one text in one file, a stated
-number of times. A line that another story of v1.18 mends is on MENDED. An entry whose line is in the tree no more is
+number of times. A line that another story of the same turn mends is on MENDED. An entry whose line is in the tree no more is
 printed as `Gone:` and fails nothing.
 
 It reads text and proves nothing. It does not see:
@@ -142,23 +142,9 @@ SOUND = (
      "Planted texts, test names and patterns in quoted strings, which the test reads and never runs."),
 )
 
-# The lines that other stories of v1.18-T01 mend (D239 P3).
-_MEND = "Another story of v1.18-T01 mends it (D239 P3)."
-MENDED = (
-    ("box/windows/tests/test-agentspace-dcv.ps1",
-     "foreach ($process in $left) { %s -Id $process.ProcessId -Force -ErrorAction SilentlyContinue }" % SP, 2, _MEND),
-    ("box/windows/tests/test-agentspace-desktop.ps1",
-     "function Stop-WtOwn([int[]]$ProcessIds) { foreach ($id in $ProcessIds) { %s -Id $id -Force -ErrorAction "
-     "SilentlyContinue } }" % SP, 1, _MEND),
-    ("box/windows/tests/test-agentspace-gpu.ps1",
-     "foreach ($process in $left) { %s -Id $process.ProcessId -Force -ErrorAction SilentlyContinue }" % SP, 1, _MEND),
-    ("box/windows/tests/test-agentspace-gpu.ps1",
-     "foreach ($process in $left) { try { [Diagnostics.Process]::GetProcessById([int]$process.ProcessId).Kill($true) } "
-     "catch { } }", 1, _MEND),
-    ("box/windows/tests/test-agentspace-tailscale.ps1",
-     "if ($null -ne $child) { [void]$child.WaitForExit(5000); $left = -not $child.HasExited; if ($left) { $child.Kill() "
-     "}; Assert-Wt (-not $left) 'Its child MUST be stopped with it' }", 1, _MEND),
-)
+# The lines that another story of the same turn mends, so that no order of merges can break the check. Each entry has a
+# SOUND entry's form, and goes once that story is merged. v1.18-T01's five went on 2026-12-28 (D239 P3).
+MENDED = ()
 
 
 class Unreadable(Exception):

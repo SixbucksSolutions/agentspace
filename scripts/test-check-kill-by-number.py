@@ -192,15 +192,22 @@ class ListTests(unittest.TestCase):
         self.assertIn(full("Gone: SOUND: " + ANSWER + ": " + ENTRY.strip()), out.splitlines())
 
     def test_a_mended_line_is_covered_and_said_to_be_gone_once_mended(self):
-        file = "box/windows/tests/test-agentspace-desktop.ps1"
-        line = ("function Stop-WtOwn([int[]]$ProcessIds) { foreach ($id in $ProcessIds) { @SP@ -Id $id -Force "
-                "-ErrorAction SilentlyContinue } }\n")
+        # The list is empty between turns, so this runs a copy of the check that has one entry.
+        file = "box/windows/tests/test-agentspace-planted.ps1"
+        line = "foreach ($id in $left) { @SP@ -Id $id -Force }\n"
+        text = CHECK.read_text("utf-8")
+        self.assertEqual(text.count("\nMENDED = ()\n"), 1, "The list of lines to mend is not empty, so this test needs another way")
+        with tempfile.TemporaryDirectory() as folder:
+            check = Path(folder, "check.py")
+            check.write_text(text.replace("\nMENDED = ()\n", "\nMENDED = ((%r, %r, 1, 'Planted'),)\n" % (file, full(line).strip())), "utf-8")
+            code, out = run({file: line}, check)
+            self.assertEqual(code, 0, out)
+            self.assertIn("1 on MENDED", out)
+            code, out = run({file: "$x = 1\n"}, check)
+            self.assertEqual(code, 0, out)
+            self.assertIn("Gone: MENDED: " + file, out)
         code, out = run({file: line})
-        self.assertEqual(code, 0, out)
-        self.assertIn("1 on MENDED", out)
-        code, out = run({file: "$x = 1\n"})
-        self.assertEqual(code, 0, out)
-        self.assertIn("Gone: MENDED: " + file, out)
+        self.assertEqual(code, 1, out)
 
     def test_the_entry_for_quoted_strings_does_not_cover_code(self):
         code, out = run({FILES_TEST: "$a = 'no @TK@ here'\n$b = \"@SP@ -Id 4\"\n"})
