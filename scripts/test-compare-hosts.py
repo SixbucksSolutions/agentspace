@@ -359,6 +359,10 @@ class Lists(Case):
                  ({"differences": [entry(pattern="^/.*$")]}, "matches everything"),
                  ({"differences": [entry(pattern="^(?:x|.+)$")]}, "matches everything"),
                  ({"unhashed": [{**good, "pattern": "^.+$"}]}, "matches everything"),
+                 ({"timed": [good]}, "has no line"),
+                 ({"timed": [{**good, "line": "^.*$"}]}, "takes every line"),
+                 ({"timed": [{**good, "line": "# at .+$"}]}, "has a line that is not anchored"),
+                 ({"timed": [{**good, "line": "^# at .+$", "systems": ["windows/amd64"]}]}, "is for Linux alone"),
                  ({"differences": [entry(pattern="/etc/zq")]}, "not anchored"),
                  ({"differences": [entry(pattern="^/etc/zq\\$")]}, "not anchored"),
                  ({"differences": [entry(pattern="^($")]}, "does not read"),
@@ -627,6 +631,21 @@ class Collector(Case):
         one = self.walk(self.tree("one"), "ip-10-0-1-2", ARM[0])
         two = self.walk(self.tree("two", "ip-10-0-3-4", ARM[1], "i-0fedcba9876543210"), "ip-10-0-3-4", ARM[1])
         self.assertEqual(one, two)
+
+    def test_a_line_that_holds_a_time_is_left_out_and_every_other_line_counts(self):
+        shipped = [t for t in compare.read_lists(compare.LISTS)["timed"] if "sudoers" in t["pattern"]]
+        self.assertEqual(len(shipped), 1)
+        head = "# Created by cloud-init v. 26.2-0ubuntu1~26.04.3 on Mon, 28 Dec 2026 22:0%d:53 +0000\n"
+        rule = "\n# User rules for ubuntu\nubuntu ALL=(ALL) NOPASSWD:ALL\n"
+        texts = {"one": head % 1 + rule, "later": head % 2 + rule, "more": head % 1 + rule + "x ALL=(ALL) NOPASSWD:ALL\n",
+                 "hidden": (head % 1).rstrip() + "; x ALL=(ALL) NOPASSWD:ALL\n" + rule}
+        hashes = {}
+        for name, text in texts.items():
+            self.put(f"{name}/etc/sudoers.d/90-cloud-init-users", text)
+            made = linux.Host({"timed": shipped}, top=self.path(name), name="x")
+            hashes[name] = dict(linux.files(made))["/etc/sudoers.d/90-cloud-init-users"]["sha256"]
+        self.assertEqual(hashes["one"], hashes["later"])
+        self.assertEqual(len({hashes[n] for n in ("one", "more", "hidden")}), 3)
 
     def test_a_tree_that_is_too_large_fails_the_section(self):
         top = self.tree("one")

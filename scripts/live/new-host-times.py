@@ -105,7 +105,7 @@ try {
     ForEach-Object { [Console]::Out.WriteLine([string]$_) }
   $c=$LASTEXITCODE
 } finally { [IO.File]::Delete($f) }
-exit $c
+"NEW-HOSTS-EXIT $c"; exit $c
 """
 POWERSHELL51 = "powershell -NoProfile -NonInteractive -EncodedCommand " + base64.b64encode(BOOT51.encode("utf-16-le")).decode()
 
@@ -507,6 +507,8 @@ class Host:
         if self.host["system"] == "gpu" and (real / self.CLIENT).is_file():
             # A second name of the one file, never a copy: it keeps the owner-only rules that its reader asks for.
             os.link(real / self.CLIENT, self.home / self.CLIENT)
+        # What the lease CLI writes for no lease. A bare host never has one, and its retire refuses to guess without the file.
+        (self.home / ".agentspace" / "leases.json").write_bytes(b'{"version":0,"leases":[]}\n')
         self.operator("ca", seconds=120)
         repository = f"SixbucksSolutions/{self.name}"
         self.lease_cli("project", "create", self.name, "--platform", self.platform, "--repository", repository)
@@ -696,6 +698,10 @@ class Host:
         else:
             text = text.rstrip() + b"\n#fleet-end"
         code, out, err = self.ssh_run(way, given=text, seconds=seconds)
+        if self.host["bare"]:  # Its sshd's own shell makes a 1 of every exit but 0, so the boot says the script's.
+            told = re.search(r"^NEW-HOSTS-EXIT (-?\d+)\r?\n?\Z", out, re.M)
+            if told:
+                code, out = int(told[1]) & 0xFF, out[:told.start()]
         return code, out + ("\n[stderr]\n" + err if err.strip() else "")
 
     # -- Its end

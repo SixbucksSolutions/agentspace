@@ -162,7 +162,8 @@ if shell == "powershell":  # The boot itself runs, with the PowerShell that is h
     boot = base64.b64decode(blob).decode("utf-16-le").replace('"$PSHOME\\powershell.exe"', "'" + config()["pwsh"] + "'")
     argv = [config()["pwsh"], "-NoProfile", "-NonInteractive", "-EncodedCommand",
             base64.b64encode(boot.encode("utf-16-le")).decode()]
-    sys.exit(follow(subprocess.Popen(argv, stdin=subprocess.PIPE, env=env, cwd=home), data))
+    # sshd's own shell on a bare host answers 1 for every exit but 0.
+    sys.exit(min(1, follow(subprocess.Popen(argv, stdin=subprocess.PIPE, env=env, cwd=home), data)))
 with open(os.path.join(home, "script.ps1"), "wb") as handle:
     handle.write(data)
 sys.exit(follow(subprocess.Popen([config()["pwsh"], "-NoProfile", "-NonInteractive", "-File",
@@ -266,6 +267,10 @@ def read(name, default):
         return default
 
 
+def held():
+    return read("leases.json", {"leases": []})["leases"]
+
+
 def write(name, value):
     (A / name).write_text(json.dumps(value))
 
@@ -319,7 +324,7 @@ if NAME == "agentspace-operator":
             sys.exit(1)
         (A / "ca").mkdir(exist_ok=True)
     elif ARGS[0] == "status":
-        leases = read("leases.json", [])
+        leases = held()
         state = "running" if any(x["state"] in ("ready", "pending") for x in leases) else "stopped"
         polls = read("polls.json", 0)
         if state == "stopped" and leases and polls < conf.get("stop_polls", 0):
@@ -329,6 +334,9 @@ if NAME == "agentspace-operator":
     elif ARGS[0] == "retire":
         if not (H / ".aws" / "config").is_file():
             print("agentspace: No sign-in.", file=sys.stderr)
+            sys.exit(1)
+        if read("leases.json", None) is None:
+            print("agentspace: The lease state file cannot be read: the file does not exist.", file=sys.stderr)
             sys.exit(1)
         if named("run_under_way") and not os.path.exists(p("run-ended")):
             print("agentspace: A provisioning run or deploy for '" + me + "' is already running; nothing was removed.",
@@ -358,18 +366,18 @@ elif ARGS[:2] == ["project", "create"]:
     write("projects.json", [ARGS[2]])
     print("{}")
 elif ARGS[:2] == ["lease", "list"]:
-    print(json.dumps({"leases": read("leases.json", [])}))
+    print(json.dumps({"leases": held()}))
 elif ARGS[:2] == ["lease", "release"]:
-    leases = read("leases.json", [])
+    leases = held()
     for x in leases:
         x["state"] = "released"
-    write("leases.json", leases)
+    write("leases.json", {"version": 0, "leases": leases})
     write("polls.json", 0)
     print("{}")
 elif ARGS[:2] == ["lease", "get"]:
-    leases = read("leases.json", [])
+    leases = held()
     leases[-1]["state"] = "ready"
-    write("leases.json", leases)
+    write("leases.json", {"version": 0, "leases": leases})
     print(json.dumps(leases[-1]))
 elif ARGS[:2] == ["lease", "create"]:
     if named("sleep_lease"):
@@ -381,9 +389,9 @@ elif ARGS[:2] == ["lease", "create"]:
         sys.exit(0)
     record(platform)
     log(platform, steps())
-    leases = read("leases.json", [])
+    leases = held()
     leases.append({"id": str(len(leases)), "state": "pending" if conf.get("pending_first") else "ready"})
-    write("leases.json", leases)
+    write("leases.json", {"version": 0, "leases": leases})
     print(json.dumps(leases[-1]))
 else:
     sys.exit(97)
@@ -1198,6 +1206,7 @@ class Bare(Lab):
         code, said = self.ec2("script", self.NAME_, text="'it ran ' + [int][char]'\u00e9'\nexit 7\n")
         self.assertEqual(code, 7, said)
         self.assertIn("it ran 233", said)
+        self.assertNotIn("NEW-HOSTS-EXIT", said)
         used = [(c["program"], c["args"][:2]) for c in self.lines()[mark:]]
         self.assertEqual(used[0], ("agentspace-operator", ["status", "-Host"]), used)
         self.assertEqual(used[1], ("ssh", ["agentspace-host.%s.windows-amd64" % self.NAME_, "powershell"]), used)
@@ -1205,6 +1214,9 @@ class Bare(Lab):
         self.assertIn("$PSHOME\\powershell.exe", boot)
         self.assertEqual(self.ec2("restart", self.NAME_)[0], 1)
         self.assertEqual(self.ec2("first-work", self.NAME_)[0], 1)
+        with open(os.path.join(self.home(self.NAME_), ".agentspace/leases.json"), "rb") as handle:
+            self.assertEqual(handle.read(), b'{"version":0,"leases":[]}\n')
+        self.assertEqual(self.ec2("retire", self.NAME_)[0], 0)
         self.parse(self.path("stand/boot-powershell.ps1"))
 
     def test_a_bare_host_that_ssh_does_not_reach_is_a_failure(self):

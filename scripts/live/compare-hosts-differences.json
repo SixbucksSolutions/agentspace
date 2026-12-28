@@ -98,7 +98,7 @@
       "reason": "AWS credentials may lie here."},
     {
       "systems": ["linux/arm64", "linux/amd64"],
-      "pattern": "^/(?:home/ubuntu|root)/\\.(?:netrc|git-credentials|npmrc|bash_history|claude\\.json[^/]*)$",
+      "pattern": "^/(?:home/ubuntu|root)/\\.(?:netrc|git-credentials|npmrc|bash_history|(?:claude/backups/\\.)?claude\\.json.*)$",
       "reason": "A password or a token may lie in it."},
     {
       "systems": ["linux/arm64", "linux/amd64"],
@@ -115,7 +115,7 @@
       "reason": "Where keys and tokens may lie."},
     {
       "systems": ["windows/amd64"],
-      "pattern": "^C:/Users/agent/\\.(?:netrc|git-credentials|npmrc|bash_history|claude\\.json[^/]*)$",
+      "pattern": "^C:/Users/agent/\\.(?:netrc|git-credentials|npmrc|bash_history|(?:claude/backups/\\.)?claude\\.json[^/]*)$",
       "reason": "A password or a token may lie in it."},
     {
       "systems": ["windows/amd64"],
@@ -129,6 +129,13 @@
       "systems": ["windows/amd64"],
       "pattern": "^C:/Users/agent/(?i:ntuser)\\.[^/]*$",
       "reason": "The user's registry hive and its logs, which Windows holds locked."}
+  ],
+  "timed": [
+    {
+      "systems": ["linux/arm64", "linux/amd64"],
+      "pattern": "^/etc/sudoers\\.d/90-cloud-init-users$",
+      "line": "^# Created by cloud-init v\\. [^ ]+ on [A-Za-z0-9,:+ ]+$",
+      "reason": "cloud-init writes its own version and the time of the first boot above the rules, which count all the same."}
   ],
   "generated": [
     {
@@ -194,6 +201,21 @@
       "pattern": "^linux-(?:[a-z0-9.-]*?-)?(?P<v>[0-9]+\\.[0-9]+\\.[0-9]+-[0-9]+)(?:-[a-z]+)?(?::[a-z0-9]+)?$",
       "reason": "Ubuntu puts the kernel's version into the package's name."},
     {
+      "section": "files",
+      "systems": ["linux/arm64", "linux/amd64"],
+      "pattern": "^/home/ubuntu/\\.claude/backups/\\.claude\\.json\\.backup\\.(?P<v>[0-9]{13})$",
+      "reason": "Claude Code names a backup by its time, and keeps no other difference in the name."},
+    {
+      "section": "files",
+      "systems": ["linux/arm64", "linux/amd64"],
+      "pattern": "^/home/ubuntu/\\.codex/tmp/arg0-linux/codex-arg0(?P<v>[A-Za-z0-9]{6})(?:/[^/]+)?$",
+      "reason": "Codex names the folder of its last run by chance."},
+    {
+      "section": "files",
+      "systems": ["windows/amd64"],
+      "pattern": "^C:/Users/agent/\\.claude/backups/\\.claude\\.json\\.backup\\.(?P<v>[0-9]{13})$",
+      "reason": "Claude Code names a backup by its time, and keeps no other difference in the name."},
+    {
       "section": "programs",
       "systems": ["windows/amd64"],
       "pattern": "^.*?(?P<v>[0-9]+(?:\\.[0-9]+){1,3}).*$",
@@ -206,6 +228,30 @@
       "pattern": "^/etc/machine-id$",
       "fields": ["sha256"],
       "reason": "Each installation makes its own machine ID at its first boot."},
+    {
+      "section": "files",
+      "systems": ["linux/arm64", "linux/amd64"],
+      "pattern": "^(?:/etc/ssh|/var/lib/agentspace/sshd-previous)/agentspace_ca\\.pub$",
+      "fields": ["sha256"],
+      "reason": "Each host of new-host-times.py has a CA of its own. The look's own login shows that it is the right one."},
+    {
+      "section": "files",
+      "systems": ["linux/arm64", "linux/amd64"],
+      "pattern": "^/home/ubuntu/\\.codex/installation_id$",
+      "fields": ["sha256"],
+      "reason": "Codex gives each installation an identifier of its own."},
+    {
+      "section": "files",
+      "systems": ["linux/arm64", "linux/amd64"],
+      "pattern": "^/home/ubuntu/\\.local/state/gh/device-id$",
+      "fields": ["sha256"],
+      "reason": "gh gives each installation an identifier of its own."},
+    {
+      "section": "files",
+      "systems": ["linux/arm64", "linux/amd64"],
+      "pattern": "^/opt/aws/amazon-cloudwatch-agent/var/amazon-cloudwatch-agent\\.pid$",
+      "fields": ["sha256", "size"],
+      "reason": "The agent writes its own process number in it."},
     {
       "section": "files",
       "systems": ["linux/arm64", "linux/amd64"],
@@ -326,6 +372,12 @@
       "pattern": "^run-[^/]*\\.service$",
       "fields": ["presence"],
       "reason": "A unit under /run is made while a program runs and is gone after."},
+    {
+      "section": "files",
+      "systems": ["windows/amd64"],
+      "pattern": "^C:/ProgramData/ssh/agentspace_ca\\.pub$",
+      "fields": ["sha256"],
+      "reason": "Each host of new-host-times.py has a CA of its own. The look's own login shows that it is the right one."},
     {
       "section": "files",
       "systems": ["windows/amd64"],

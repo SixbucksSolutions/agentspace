@@ -49,6 +49,7 @@ class Host:
         self.home = "/home/ubuntu"
         self.trees = {t["path"] for t in lists.get("trees", [])}
         self.unhashed = [re.compile(u["pattern"]) for u in lists.get("unhashed", [])]
+        self.timed = [(re.compile(t["pattern"]), re.compile(t["line"].encode())) for t in lists.get("timed", [])]
         self.project = lists.get("project", "")
         self.deadline = time.monotonic() + SECONDS
         self.swaps = []
@@ -73,9 +74,12 @@ class Host:
             text = pattern.sub(to, text)
         return text
 
-    def normal_bytes(self, data):
+    def normal_bytes(self, data, path=""):
         for pattern, to in self.byte_swaps:
             data = pattern.sub(to, data)
+        for pattern, line in self.timed:  # Its lines that hold a time alone go. Every other line counts.
+            if pattern.fullmatch(path):
+                data = b"".join(x for x in data.splitlines(True) if not line.fullmatch(x.rstrip(b"\r\n")))
         return data
 
     def left(self):
@@ -131,7 +135,7 @@ def owner_of(number, lookup):
         return str(number)
 
 
-def digest(path, host, size):
+def digest(path, host, size, name=""):
     """The SHA-256 and the size of a regular file, a small file with the host's own names taken out of it."""
     flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
     try:
@@ -142,7 +146,7 @@ def digest(path, host, size):
         if not stat.S_ISREG(os.fstat(source.fileno()).st_mode):
             raise OSError("it is no file any more")
         if size <= MOST_NORMALISED:
-            data = host.normal_bytes(source.read(MOST_NORMALISED + 1))
+            data = host.normal_bytes(source.read(MOST_NORMALISED + 1), name)
             return hashlib.sha256(data).hexdigest(), len(data)
         whole = hashlib.sha256()
         for block in iter(lambda: source.read(1 << 20), b""):
@@ -175,7 +179,7 @@ def entry(host, path):
             fields["sha256"] = "too large to take"
         else:
             try:
-                fields["sha256"], size = digest(host.at(path), host, info.st_size)
+                fields["sha256"], size = digest(host.at(path), host, info.st_size, path)
                 fields["size"] = str(size)
             except OSError:
                 fields["state"] = "unreadable"
