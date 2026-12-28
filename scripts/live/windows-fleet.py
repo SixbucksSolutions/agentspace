@@ -376,7 +376,8 @@ def every(fleet, numbers, work, at_once=None, gap=0.0):
 
     def one(number):
         try:
-            say(f"{clock()} {number}: {work(number)}")
+            done = work(number)
+            say(f"{clock()} {number}: {done}")  # The time that it ended, not the time that it began.
         except (Trouble, Refused) as e:
             failed.append(number)
             say(f"{clock()} {number}: FAILED. {e}")

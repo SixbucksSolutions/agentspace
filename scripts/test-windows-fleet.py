@@ -972,6 +972,23 @@ class Laptop(Lab):
         self.assertEqual(len(self.agentspace_calls("lease", "release")), 2)
         self.assertIn((project(12), "ready"), self.lease_states(), "A host that was not asked for was put to sleep")
 
+    def test_a_result_line_has_the_time_that_the_work_ended(self):
+        # The program runs with a clock whose minute is the number of agentspace commands that have ended.
+        fleet = self.fleet({11: "set up"})
+        self.leases((11, "ready"))
+        clock = ("import json, runpy, sys, time\n"
+                 "def now(form, *_):\n"
+                 "    with open(%r) as calls: return '01:%%02dPM' %% sum(bool(json.loads(x).get('end')) for x in calls)\n"
+                 "time.strftime = now\n"
+                 "sys.argv = sys.argv[1:]\n"
+                 "runpy.run_path(sys.argv[0], run_name='__main__')\n" % self.path("stand/calls.jsonl"))
+        self.write("clock.py", clock)
+        self.write("stand/calls.jsonl", "")
+        argv = self.laptop_argv("sleep", "--fleet", fleet, "--hosts", "11")
+        code, said = self.run_program([PYTHON, self.path("clock.py"), *argv[1:]])
+        self.assertEqual(code, 0, said)
+        self.assertRegex(said, "(?m)^1:02pm 11: Its leases are released", "The line has a time before its work's end")
+
     def test_wake_leases_at_once_only_the_hosts_with_no_ready_lease(self):
         fleet = self.fleet({11: "set up", 12: "set up", 13: "set up"})
         self.leases((11, "ready"), (12, "released"))
