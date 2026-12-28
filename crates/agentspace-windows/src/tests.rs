@@ -160,7 +160,7 @@ fn encoded_commands() -> Vec<Sent> {
 
 /// The items of `scripts.rs` that are no script of the encoded form: what Run Command sends, a
 /// piece of another script, or no script at all.
-const NOT_ENCODED: [&str; 20] = [
+const NOT_ENCODED: [&str; 27] = [
     "PROGRAM_DATA",
     "WINDOWS_POWERSHELL",
     "plain_errors",
@@ -176,6 +176,13 @@ const NOT_ENCODED: [&str; 20] = [
     "GPU_PART",
     "GPU_INSTALL_FIRST",
     "GPU_PARTS",
+    "gpu_ahead",
+    "ahead_script",
+    "GPU_AHEAD_SCRIPTS",
+    "GPU_AHEAD",
+    "GPU_AHEAD_GATE",
+    "GPU_AHEAD_CLEAR",
+    "GPU_AHEAD_INSTALLS",
     "gpu_setup",
     "RESTART_MARK",
     "RESTART",
@@ -630,6 +637,15 @@ fn gpu_commands(gpu: &str) -> Vec<(String, bool)> {
     commands
 }
 
+/// The two ahead commands of `gpu`'s setup, each with whether it installs too.
+fn ahead_commands(gpu: &str) -> [(String, bool); 2] {
+    let setup = WINDOWS.gpu_setup(gpu).unwrap();
+    [
+        (setup.ahead_fetch_command, false),
+        (setup.ahead_install_command, true),
+    ]
+}
+
 #[test]
 fn the_gpu_setup_is_of_the_two_gpus_and_of_no_other_word() {
     for gpu in GPUS {
@@ -683,13 +699,22 @@ fn the_gpu_setups_parts_are_the_three_scripts_in_order() {
 #[test]
 fn every_gpu_command_ends_by_exiting_zero_and_holds_no_double_brace() {
     for gpu in GPUS {
-        for (command, _) in gpu_commands(gpu) {
+        for (command, _) in gpu_commands(gpu).into_iter().chain(ahead_commands(gpu)) {
             assert!(command.ends_with("\nexit 0\n"), "{command}");
             assert_eq!(command.matches("exit ").count(), 1, "{command}");
             assert!(!command.contains("{{") && !command.contains("}}"));
             assert!(!command.contains("3010"));
             assert!(!command.contains('\r') && command.is_ascii());
-            for left in ["<FIRST>", "<SCRIPT>", "<ARGUMENTS>"] {
+            for left in [
+                "<FIRST>",
+                "<SCRIPT>",
+                "<ARGUMENTS>",
+                "<GATE>",
+                "<CLEAR>",
+                "<INSTALLS>",
+                "<SCRIPTS>",
+                "<GPU>",
+            ] {
                 assert!(!command.contains(left), "{left}");
             }
         }
@@ -727,6 +752,92 @@ fn an_install_alone_waits_for_any_other_install() {
                 assert!(command.contains("AbandonedMutexException"));
                 // A list that fails leaves `$others` as it was, which is not empty.
                 assert!(command.contains("$others = @('not known')\ntry { $others = "));
+            }
+        }
+    }
+}
+
+/// D244 B5: the ahead command knows each of its four scripts by the bytes that `sync` sends, so it never
+/// starts one of another version.
+#[test]
+fn the_ahead_commands_wait_for_the_scripts_that_sync_sends() {
+    for (name, bytes) in scripts::GPU_AHEAD_SCRIPTS {
+        let sent = BOX_WINDOWS.iter().find(|(sent, _)| *sent == name).unwrap();
+        assert_eq!(sent.1, bytes, "{name}");
+        for gpu in GPUS {
+            for (command, _) in ahead_commands(gpu) {
+                let line = scripts::ahead_script(name, bytes);
+                assert_eq!(command.matches(&line).count(), 1, "{name}");
+                assert_eq!(
+                    command.contains(&format!(" '{name}' '-Fetch")),
+                    !name.contains("desktop"),
+                    "{name}"
+                );
+            }
+        }
+    }
+    // The empty file's hash is a published one.
+    assert_eq!(
+        scripts::ahead_script("a.ps1", b""),
+        "'a.ps1 0 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855'"
+    );
+}
+
+/// The one that fetches holds nothing of an install. The other installs in a row, the driver last, under the
+/// mutex of the installs, which it does not wait for.
+#[test]
+fn an_ahead_command_installs_only_under_the_installs_mutex_and_in_order() {
+    for gpu in GPUS {
+        let [(fetches, _), (installs, _)] = ahead_commands(gpu);
+        let driver_fetch = format!("'agentspace-gpu.ps1' '-Fetch -Gpu {gpu}'");
+        assert!(fetches.contains(&driver_fetch) && installs.contains(&driver_fetch));
+        for word in [
+            "-Install",
+            "Threading.Mutex",
+            "desktop-setup.ps1'",
+            "Win32_Process",
+        ] {
+            assert!(!fetches.contains(word), "{word}");
+        }
+        let at = |text: &str| installs.find(text).unwrap_or_else(|| panic!("{text}"));
+        let driver_install = format!("'agentspace-gpu.ps1' '-Install -Gpu {gpu}'");
+        let order = [
+            r"'Global\agentspace-gpu-install'",
+            "WaitOne(0)",
+            "while (-not (Test-AheadScripts)",
+            driver_fetch.as_str(),
+            "'agentspace-desktop-setup.ps1' '-Install'",
+            "'agentspace-tailscale.ps1' '-Install'",
+            "'agentspace-dcv.ps1' '-Install'",
+            driver_install.as_str(),
+            "ReleaseMutex()",
+        ];
+        for pair in order.windows(2) {
+            assert!(at(pair[0]) < at(pair[1]), "{pair:?}");
+        }
+        assert!(installs.contains("AbandonedMutexException"));
+        // A list that fails leaves `$others` as it was, which is not empty.
+        assert!(installs.contains("$others = @('not known')\ntry { $others = "));
+    }
+}
+
+/// `install.ps1` makes the proof file, with its rules. An ahead command MUST NOT make it: this call throws
+/// when the file is not there. It joins nothing and holds no key.
+#[test]
+fn an_ahead_command_stamps_the_proof_of_life_and_never_makes_it() {
+    for gpu in GPUS {
+        for (command, _) in ahead_commands(gpu) {
+            assert_eq!(command.matches(r"agentspace\alive").count(), 1);
+            assert_eq!(command.matches("SetLastWriteTimeUtc").count(), 1);
+            for word in [
+                "WriteAllBytes",
+                "WriteAllText",
+                "New-Item",
+                "-Join",
+                "tskey",
+                "-KeyStdin",
+            ] {
+                assert!(!command.contains(word), "{word}");
             }
         }
     }
@@ -996,6 +1107,7 @@ mod run {
             .unwrap(),
         ];
         scripts.extend(super::gpu_commands("l40s").into_iter().map(|(c, _)| c));
+        scripts.extend(super::ahead_commands("l40s").map(|(c, _)| c));
         for (n, script) in scripts.iter().enumerate() {
             std::fs::write(dir.join(format!("s{n}.txt")), script).unwrap();
         }
@@ -1174,6 +1286,308 @@ mod run {
                 assert_eq!(run.join().unwrap(), "agentspace-result 0 Alone.\r\n");
             }
         });
+    }
+
+    /// A stand-in for each of the ahead command's scripts: it notes its name and its form as it starts and
+    /// as it ends, in `log.txt`, and does `$work` between.
+    fn ahead_stand_in(dir: &Path, name: &str, work: &str) -> Vec<u8> {
+        format!(
+            "param([switch]$Install, [switch]$Fetch, [string]$Gpu)\r\n\
+             $what = '{name} ' + $(if ($Install) {{ 'install' }} else {{ 'fetch' }}) + $Gpu\r\n\
+             $dir = '{dir}'\r\n\
+             function Add-Note([string]$Text) {{ foreach ($try in 1..50) {{ try {{ [IO.File]::AppendAllText($dir + '\\log.txt', $Text + \"`n\"); return }} catch {{ Start-Sleep -Milliseconds 100 }} }} }}\r\n\
+             function Wait-File([string]$File) {{ foreach ($look in 1..600) {{ if (Test-Path -LiteralPath ($dir + '\\' + $File)) {{ return }}; Start-Sleep -Milliseconds 100 }}; exit 99 }}\r\n\
+             Add-Note ($what + ' begins')\r\n\
+             {work}\r\n\
+             Add-Note ($what + ' ends')\r\n\
+             exit 0\r\n",
+            dir = plain(dir),
+        )
+        .into_bytes()
+    }
+
+    /// The four stand-ins, each doing `work` of its name.
+    fn ahead_stand_ins(dir: &Path, work: impl Fn(&str) -> String) -> Vec<(&'static str, Vec<u8>)> {
+        scripts::GPU_AHEAD_SCRIPTS
+            .iter()
+            .map(|(script, _)| {
+                let name = script
+                    .trim_start_matches("agentspace-")
+                    .trim_end_matches(".ps1");
+                (*script, ahead_stand_in(dir, name, &work(name)))
+            })
+            .collect()
+    }
+
+    /// Puts the scripts where the ahead command looks for them.
+    fn put(dir: &Path, scripts: &[(&str, Vec<u8>)]) {
+        std::fs::create_dir_all(dir.join("agentspace")).unwrap();
+        for (name, bytes) in scripts {
+            std::fs::write(dir.join("agentspace").join(name), bytes).unwrap();
+        }
+    }
+
+    /// The mutex that stands for the installs' own in `dir`'s test alone.
+    fn ahead_mutex(dir: &Path) -> String {
+        format!("s05-{}", dir.file_name().unwrap().to_str().unwrap())
+    }
+
+    /// An ahead command's text for the throwaway folder: it waits for `scripts`' own bytes, and for at most 4
+    /// seconds; its mutex and what it takes for an install left behind are this test's own; and its PowerShell 7
+    /// is Windows PowerShell's program.
+    fn ahead_text(dir: &Path, installs: bool, scripts: &[(&str, Vec<u8>)]) -> String {
+        let [(fetch, _), (install, _)] = super::ahead_commands("l4");
+        let mut text = if installs { install } else { fetch };
+        for ((name, real), (_, stand_in)) in scripts::GPU_AHEAD_SCRIPTS.iter().zip(scripts) {
+            let line = scripts::ahead_script(name, real);
+            assert_eq!(text.matches(&line).count(), 1);
+            text = text.replace(&line, &scripts::ahead_script(name, stand_in));
+        }
+        let mutex = ahead_mutex(dir);
+        for (real, own) in [
+            (PROGRAM_DATA, plain(&dir.join("agentspace"))),
+            (
+                r"C:\Program Files\PowerShell\7\pwsh.exe",
+                plain(&powershell()),
+            ),
+            ("TotalMinutes -ge 20", "TotalSeconds -ge 4".to_string()),
+        ] {
+            assert!(text.contains(real), "{real}");
+            text = text.replace(real, &own);
+        }
+        text.replace(r"Global\agentspace-gpu-install", &mutex)
+            .replace("Name = 'pwsh.exe'", "Name = 'powershell.exe'")
+            .replace(
+                r"*\agentspace-*.ps1* -Install*",
+                &format!("*{mutex}-left.ps1*"),
+            )
+    }
+
+    /// Runs `text` as Run Command does, from a script file, and gives its stdout.
+    fn run_ahead(dir: &Path, text: &str) -> String {
+        let file = dir.join("ahead.ps1");
+        std::fs::write(&file, isolated(text)).unwrap();
+        let output = output_of(
+            dir,
+            command(dir)
+                .args([
+                    "-NoProfile",
+                    "-NonInteractive",
+                    "-ExecutionPolicy",
+                    "Bypass",
+                    "-File",
+                ])
+                .arg(plain(&file))
+                .env("PSExecutionPolicyPreference", "Bypass")
+                .stdin(Stdio::null()),
+        );
+        assert_eq!(code(&output), Some(0), "{}", stdout(&output));
+        let said = stdout(&output);
+        assert_eq!(said.lines().count(), 1, "{said}");
+        said
+    }
+
+    fn ahead_log(dir: &Path) -> Vec<String> {
+        std::fs::read_to_string(dir.join("log.txt"))
+            .unwrap_or_default()
+            .lines()
+            .map(str::to_string)
+            .collect()
+    }
+
+    /// The words of an ahead command with each count of seconds as `N`.
+    fn without_seconds(said: &str) -> String {
+        let mut words: Vec<&str> = said.trim_end().split(' ').collect();
+        for n in 1..words.len() {
+            if words[n - 1] == "in" && words[n].bytes().all(|b| b.is_ascii_digit()) {
+                words[n] = "N";
+            }
+        }
+        words.join(" ")
+    }
+
+    /// Each fetch waits for the other two, so three in a row would never end; and the driver's waits for the
+    /// desktop's install, so the installs do not wait for the fetches.
+    #[test]
+    fn an_ahead_command_fetches_at_the_same_time_and_installs_meanwhile_in_a_row() {
+        let dir = scratch("ahead");
+        let scripts = ahead_stand_ins(&dir, |name| {
+            let more = match name {
+                "gpu" => "Wait-File 'desktop-setup-installed'",
+                _ => "",
+            };
+            format!(
+                "if ($Fetch) {{ [IO.File]::WriteAllText($dir + '\\{name}-fetching', ''); foreach ($one in 'gpu', 'dcv', 'tailscale') {{ Wait-File ($one + '-fetching') }}; {more} }} else {{ Start-Sleep -Milliseconds 300; [IO.File]::WriteAllText($dir + '\\{name}-installed', '') }}"
+            )
+        });
+        put(&dir, &scripts);
+        let alive = dir.join("agentspace").join("alive");
+        std::fs::write(&alive, "").unwrap();
+        let old = std::time::SystemTime::now() - std::time::Duration::from_secs(3600);
+        std::fs::File::options()
+            .write(true)
+            .open(&alive)
+            .unwrap()
+            .set_modified(old)
+            .unwrap();
+        let said = run_ahead(&dir, &ahead_text(&dir, true, &scripts));
+        assert_eq!(
+            without_seconds(&said),
+            "agentspace-result 0 fetched: driver 0 in N s, viewer 0 in N s, route 0 in N s; installed: desktop 0 in N s, route 0 in N s, viewer 0 in N s, driver 0 in N s"
+        );
+        let installs: Vec<String> = ahead_log(&dir)
+            .into_iter()
+            .filter(|line| line.contains(" install"))
+            .collect();
+        assert_eq!(
+            installs,
+            [
+                "desktop-setup install begins",
+                "desktop-setup install ends",
+                "tailscale install begins",
+                "tailscale install ends",
+                "dcv install begins",
+                "dcv install ends",
+                "gpu installl4 begins",
+                "gpu installl4 ends",
+            ]
+        );
+        assert!(ahead_log(&dir).contains(&"gpu fetchl4 ends".to_string()));
+        assert!(
+            std::fs::metadata(&alive).unwrap().modified().unwrap()
+                > old + std::time::Duration::from_secs(1800)
+        );
+    }
+
+    /// A code of 3010 is written in a word, a piece that fails stops no other, and the file `alive` is not made.
+    #[test]
+    fn an_ahead_commands_words_give_each_code_and_it_goes_on_after_a_failure() {
+        let dir = scratch("ahead-codes");
+        let scripts = ahead_stand_ins(&dir, |name| {
+            match name {
+                "desktop-setup" => "exit 3010",
+                "tailscale" => "Write-Output 'It failed.'; exit 1",
+                _ => "",
+            }
+            .to_string()
+        });
+        put(&dir, &scripts);
+        let said = run_ahead(&dir, &ahead_text(&dir, true, &scripts));
+        assert_eq!(
+            without_seconds(&said),
+            "agentspace-result 0 fetched: driver 0 in N s, viewer 0 in N s, route 1 in N s; installed: desktop restart in N s, route 1 in N s, viewer 0 in N s, driver 0 in N s"
+        );
+        assert!(!dir.join("agentspace").join("alive").exists());
+    }
+
+    #[test]
+    fn an_ahead_command_that_only_fetches_installs_nothing_and_takes_no_mutex() {
+        let dir = scratch("ahead-fetch");
+        let scripts = ahead_stand_ins(&dir, |_| String::new());
+        put(&dir, &scripts);
+        let text = ahead_text(&dir, false, &scripts);
+        assert!(!text.contains(&ahead_mutex(&dir)));
+        assert_eq!(
+            without_seconds(&run_ahead(&dir, &text)),
+            "agentspace-result 0 fetched: driver 0 in N s, viewer 0 in N s, route 0 in N s"
+        );
+        assert!(!ahead_log(&dir).iter().any(|line| line.contains("install")));
+    }
+
+    /// One script that is not there, or of another version, or half of one, holds all of them back.
+    #[test]
+    fn an_ahead_command_runs_nothing_until_every_script_is_this_versions() {
+        let dir = scratch("ahead-wait");
+        let scripts = ahead_stand_ins(&dir, |_| String::new());
+        let late = "agentspace-result 1 PowerShell 7 and the scripts of this version were not there within 20 minutes, or another install still ran, so nothing was done.\r\n";
+        for (n, installs) in [(0, false), (3, true)] {
+            for wrong in [
+                None,
+                Some(scripts[n].1[..10].to_vec()),
+                Some({
+                    let mut same_length = scripts[n].1.clone();
+                    same_length[0] ^= 1;
+                    same_length
+                }),
+            ] {
+                put(&dir, &scripts);
+                let path = dir.join("agentspace").join(scripts[n].0);
+                match wrong {
+                    None => std::fs::remove_file(&path).unwrap(),
+                    Some(bytes) => std::fs::write(&path, bytes).unwrap(),
+                }
+                assert_eq!(run_ahead(&dir, &ahead_text(&dir, installs, &scripts)), late);
+                assert!(ahead_log(&dir).is_empty());
+            }
+        }
+        // The last one comes while the command waits.
+        let text =
+            ahead_text(&dir, false, &scripts).replace("TotalSeconds -ge 4", "TotalSeconds -ge 120");
+        put(&dir, &scripts[1..]);
+        let _ = std::fs::remove_file(dir.join("agentspace").join(scripts[0].0));
+        let said = std::thread::scope(|scope| {
+            let run = scope.spawn(|| run_ahead(&dir, &text));
+            std::thread::sleep(std::time::Duration::from_secs(5));
+            assert!(ahead_log(&dir).is_empty());
+            put(&dir, &scripts[..1]);
+            run.join().unwrap()
+        });
+        assert!(said.starts_with("agentspace-result 0 fetched: "), "{said}");
+    }
+
+    /// It does not wait for the mutex, and it waits for an install whose own command is gone.
+    #[test]
+    fn an_ahead_command_never_installs_beside_another_install() {
+        let dir = scratch("ahead-mutex");
+        let scripts = ahead_stand_ins(&dir, |_| String::new());
+        put(&dir, &scripts);
+        let text = ahead_text(&dir, true, &scripts);
+
+        // Holds the mutex until its stdin ends.
+        let holder = format!(
+            "$gate = New-Object System.Threading.Mutex($false, '{}'); [void]$gate.WaitOne(); [Console]::Out.WriteLine('held'); [void][Console]::In.ReadLine()",
+            ahead_mutex(&dir)
+        );
+        let mut child = command(&dir)
+            .args(["-NoProfile", "-NonInteractive", "-Command", &holder])
+            .stdin(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let mut first = [0; 4];
+        std::io::Read::read_exact(child.stdout.as_mut().unwrap(), &mut first).unwrap();
+        let said = run_ahead(&dir, &text);
+        drop(child.stdin.take());
+        child.wait().unwrap();
+        assert_eq!(&first, b"held");
+        assert_eq!(
+            said,
+            "agentspace-result 1 Another install of the GPU setup is running, so nothing was done.\r\n"
+        );
+        assert!(ahead_log(&dir).is_empty());
+
+        let left = dir.join(format!("{}-left.ps1", ahead_mutex(&dir)));
+        std::fs::write(
+            &left,
+            "[Console]::Out.WriteLine('runs'); [void][Console]::In.ReadLine()\r\n",
+        )
+        .unwrap();
+        let mut child = command(&dir)
+            .args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-File"])
+            .arg(plain(&left))
+            .stdin(Stdio::piped())
+            .spawn()
+            .unwrap();
+        std::io::Read::read_exact(child.stdout.as_mut().unwrap(), &mut first).unwrap();
+        let said = run_ahead(&dir, &text);
+        drop(child.stdin.take());
+        child.wait().unwrap();
+        assert_eq!(&first, b"runs");
+        assert!(said.starts_with("agentspace-result 1 "), "{said}");
+        assert!(ahead_log(&dir).is_empty());
+
+        // Free again, it installs.
+        let said = run_ahead(&dir, &text);
+        assert!(said.contains("; installed: desktop 0 in "), "{said}");
     }
 
     #[test]

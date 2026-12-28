@@ -19,6 +19,7 @@
 //! lines of its own.
 
 use agentspace_operator_api::{DiskStep, GpuPart, GpuSetup};
+use sha2::{Digest, Sha256};
 
 use std::net::Ipv4Addr;
 
@@ -521,6 +522,185 @@ const GPU_PARTS: [(&str, &str, bool); 3] = [
     ("viewer", "agentspace-dcv.ps1", false),
 ];
 
+/// The GPU setup's ahead command (D244 B5, #0650): on a host whose first sync still runs, it waits for
+/// PowerShell 7 and for this build's own scripts, then runs the three `-Fetch` at the same time, and with
+/// `installs` the installs too, in a row. Run by Run Command under Windows PowerShell 5.1 as SYSTEM, sent
+/// as [`gpu_part`]'s is, and under the same three rules: it exits 0, its exit codes are only printed, and
+/// it holds no two braces in a row.
+///
+/// - **It prints one line**, `agentspace-result 0 <words>`, the words giving each piece, its exit code,
+///   `restart` for the one that asks for a restart and `none` for one that did not start, and its whole
+///   seconds; or `agentspace-result 1 <words>` when it did not get to its work.
+/// - **It waits for at most 20 minutes until PowerShell 7 is there and each of the four scripts has the
+///   length and the SHA-256 of the one that this build holds**, and looks each second. So it runs no script of
+///   an older version, and none that is half copied. It opens a script for a moment only, and only when its
+///   length is right, and shares it with whoever replaces it.
+/// - **With `installs` it MUST NOT run beside another install.** It takes the mutex that an install's own
+///   command takes ([`GPU_INSTALL_FIRST`]), at its very start and with no wait: when it cannot have it at
+///   once, it does nothing. It holds it to its end, so an install that is sent meanwhile waits for all of
+///   this. An install whose own command is gone is waited for too, in the 20 minutes above.
+/// - **It MUST NOT make the file `alive`**, whose rules `install.ps1` sets as it makes it: the proof of life is
+///   stamped before each piece, and only where the file is there.
+/// - One piece that fails does not stop the next. The driver is installed last, since its fetch is the longest
+///   and goes on meanwhile.
+fn gpu_ahead(gpu: &str, installs: bool) -> String {
+    let scripts: Vec<String> = GPU_AHEAD_SCRIPTS
+        .iter()
+        .map(|(name, bytes)| ahead_script(name, bytes))
+        .collect();
+    let (gate, clear, work) = if installs {
+        (GPU_AHEAD_GATE, GPU_AHEAD_CLEAR, GPU_AHEAD_INSTALLS)
+    } else {
+        ("", "", "")
+    };
+    GPU_AHEAD
+        .replace("<GATE>", gate)
+        .replace("<CLEAR>", clear)
+        .replace("<INSTALLS>", work)
+        .replace("<SCRIPTS>", &scripts.join(",\n"))
+        .replace("<GPU>", gpu)
+}
+
+/// One script as the ahead command knows it: its name, its length and its SHA-256.
+pub(crate) fn ahead_script(name: &str, bytes: &[u8]) -> String {
+    let hash: String = Sha256::digest(bytes)
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect();
+    format!("'{name} {} {hash}'", bytes.len())
+}
+
+/// The scripts that the ahead command runs, and waits for, as `sync` sends them.
+pub(crate) const GPU_AHEAD_SCRIPTS: [(&str, &[u8]); 4] = [
+    (
+        "agentspace-gpu.ps1",
+        include_bytes!("../../../box/windows/agentspace-gpu.ps1"),
+    ),
+    (
+        "agentspace-dcv.ps1",
+        include_bytes!("../../../box/windows/agentspace-dcv.ps1"),
+    ),
+    (
+        "agentspace-tailscale.ps1",
+        include_bytes!("../../../box/windows/agentspace-tailscale.ps1"),
+    ),
+    (
+        "agentspace-desktop-setup.ps1",
+        include_bytes!("../../../box/windows/agentspace-desktop-setup.ps1"),
+    ),
+];
+
+/// [`gpu_ahead`]'s text. The wait goes by a stopwatch, since a new host's clock can be set while this runs. `3000 + 10` is the code of a restart, whose
+/// digits no command of the setup holds.
+const GPU_AHEAD: &str = r#"$ErrorActionPreference = 'Continue'
+$ProgressPreference = 'SilentlyContinue'
+$resultCode = '1'
+$line = ''
+$held = $true
+$outputs = @()
+$scripts = @(
+<SCRIPTS>
+)
+function Test-AheadScripts {
+if (-not (Test-Path -LiteralPath 'C:\Program Files\PowerShell\7\pwsh.exe' -PathType Leaf)) { return $false }
+foreach ($wanted in $scripts) {
+$name, $length, $hash = $wanted -split ' '
+$stream = $null
+$sha = $null
+try {
+$found = New-Object IO.FileInfo(('C:\ProgramData\agentspace\' + $name))
+if (-not $found.Exists -or $found.Length -ne [long]$length) { return $false }
+$stream = [IO.File]::Open($found.FullName, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]'ReadWrite, Delete')
+$sha = [Security.Cryptography.SHA256]::Create()
+if (([BitConverter]::ToString($sha.ComputeHash($stream)) -replace '-', '') -ne $hash) { return $false }
+} catch { return $false } finally {
+if ($null -ne $sha) { $sha.Dispose() }
+if ($null -ne $stream) { $stream.Dispose() }
+}
+}
+return $true
+}
+function Test-AheadClear {
+<CLEAR>return $true
+}
+function Start-AheadPiece([string]$Name, [string]$File, [string]$Arguments) {
+$piece = New-Object PSObject -Property @{ Name = $Name; Child = $null }
+try { [IO.File]::SetLastWriteTimeUtc('C:\ProgramData\agentspace\alive', [DateTime]::UtcNow) } catch { }
+try {
+$outPath = [IO.Path]::GetTempFileName()
+$errPath = [IO.Path]::GetTempFileName()
+$script:outputs += @($outPath, $errPath)
+$run = '/d /s /c ""C:\Program Files\PowerShell\7\pwsh.exe" -NoProfile -NonInteractive -File "C:\ProgramData\agentspace\' + $File + '" ' + $Arguments + ' > "' + $outPath + '" 2> "' + $errPath + '""'
+$piece.Child = Start-Process -FilePath ($env:SystemRoot + '\System32\cmd.exe') -ArgumentList $run -WindowStyle Hidden -PassThru -ErrorAction Stop
+$null = $piece.Child.Handle
+} catch { }
+return $piece
+}
+function Wait-AheadPiece($Piece) {
+try {
+$Piece.Child.WaitForExit()
+$code = [string]$Piece.Child.ExitCode
+if ($code -eq [string](3000 + 10)) { $code = 'restart' }
+} catch { return $Piece.Name + ' none' }
+$took = ''
+try { $took = ' in ' + [int]($Piece.Child.ExitTime - $Piece.Child.StartTime).TotalSeconds + ' s' } catch { }
+return $Piece.Name + ' ' + $code + $took
+}
+<GATE>try {
+if (-not $held) { $line = 'Another install of the GPU setup is running, so nothing was done.' }
+else {
+$clock = [Diagnostics.Stopwatch]::StartNew()
+$come = $true
+while (-not (Test-AheadScripts) -or -not (Test-AheadClear)) {
+if ($clock.Elapsed.TotalMinutes -ge 20) { $come = $false; break }
+Start-Sleep -Seconds 1
+}
+if (-not $come) { $line = 'PowerShell 7 and the scripts of this version were not there within 20 minutes, or another install still ran, so nothing was done.' }
+else {
+$fetches = @(
+(Start-AheadPiece 'driver' 'agentspace-gpu.ps1' '-Fetch -Gpu <GPU>'),
+(Start-AheadPiece 'viewer' 'agentspace-dcv.ps1' '-Fetch'),
+(Start-AheadPiece 'route' 'agentspace-tailscale.ps1' '-Fetch')
+)
+$installed = ''
+<INSTALLS>$line = 'fetched: ' + (@($fetches | ForEach-Object { Wait-AheadPiece $_ }) -join ', ') + $installed
+$resultCode = '0'
+}
+}
+} catch { $line = ([string]$_.Exception.Message -replace '[\x00-\x1f\x7f-\x9f]', ' ' -replace '[^\x20-\x7e]', '?').Trim() }
+if ($null -ne $gate) { try { $gate.ReleaseMutex() } catch { } }
+foreach ($path in $outputs) { Remove-Item -LiteralPath $path -Force -ErrorAction SilentlyContinue }
+if ($line.Length -gt 300) { $line = $line.Substring(0, 300) }
+[Console]::Out.WriteLine('agentspace-result ' + $resultCode + ' ' + $line)
+exit 0
+"#;
+
+/// The mutex of an install's own command, taken at once or not at all. One that an earlier command left as it died
+/// is free.
+const GPU_AHEAD_GATE: &str = r#"$held = $false
+try {
+$gate = New-Object System.Threading.Mutex($false, 'Global\agentspace-gpu-install')
+try { $held = $gate.WaitOne(0) } catch [System.Threading.AbandonedMutexException] { $held = $true }
+} catch { }
+"#;
+
+/// Whether no install runs whose own command is gone, as [`GPU_INSTALL_FIRST`] asks it: processes that cannot
+/// be listed are not taken for none.
+const GPU_AHEAD_CLEAR: &str = r#"$others = @('not known')
+try { $others = @(Get-CimInstance -ClassName Win32_Process -Filter "Name = 'pwsh.exe'" -ErrorAction Stop | Where-Object { [string]$_.CommandLine -like '*\agentspace-*.ps1* -Install*' }) } catch { }
+if ($others.Count -ne 0) { return $false }
+"#;
+
+/// The installs, each waited for before the next is started.
+const GPU_AHEAD_INSTALLS: &str = r#"$done = @(
+(Wait-AheadPiece (Start-AheadPiece 'desktop' 'agentspace-desktop-setup.ps1' '-Install')),
+(Wait-AheadPiece (Start-AheadPiece 'route' 'agentspace-tailscale.ps1' '-Install')),
+(Wait-AheadPiece (Start-AheadPiece 'viewer' 'agentspace-dcv.ps1' '-Install')),
+(Wait-AheadPiece (Start-AheadPiece 'driver' 'agentspace-gpu.ps1' '-Install -Gpu <GPU>'))
+)
+$installed = '; installed: ' + ($done -join ', ')
+"#;
+
 /// The host's GPU setup for `gpu`, `l4` or `l40s` (D206 N2, N3); `None` for any other word, which so
 /// never reaches a command.
 pub fn gpu_setup(gpu: &str) -> Option<GpuSetup> {
@@ -543,6 +723,8 @@ pub fn gpu_setup(gpu: &str) -> Option<GpuSetup> {
     });
     Some(GpuSetup {
         parts: parts.into(),
+        ahead_fetch_command: gpu_ahead(gpu, false),
+        ahead_install_command: gpu_ahead(gpu, true),
         mark_command: RESTART_MARK.to_string(),
         restart_command: RESTART.to_string(),
         boot_command: RESTART_BOOT.to_string(),

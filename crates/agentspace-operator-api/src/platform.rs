@@ -139,6 +139,13 @@ pub struct GpuSetup {
     pub restart_command: String,
     /// Prints `same-boot` while the mark is there, else `restarted`.
     pub boot_command: String,
+    /// The ahead command that only fetches (D244 B5): sent once as a run begins, while the first sync still
+    /// runs, and never waited for. It waits for the scripts by itself, fetches what the parts' installs need
+    /// and prints one `agentspace-result <code> <words>` line. It installs nothing.
+    pub ahead_fetch_command: String,
+    /// The ahead command that fetches, and installs meanwhile what it can, for a host that no lease can
+    /// hold. No install command of [`GpuSetup::parts`] runs beside it: each waits for its end.
+    pub ahead_install_command: String,
 }
 
 /// What a host is told to do with one of its own disks (operator.md, disk; D206 E2 to E5, D219 N1). A
