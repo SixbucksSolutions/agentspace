@@ -1189,7 +1189,7 @@ class Timing(Lab):
     def test_a_step_that_says_its_own_seconds_is_told_by_them(self):
         self.relay()
         self.conf(log={"a": [[0, "run begun"], [9, "deploy done type=m9g.xlarge seconds=8"], [5, "sync done seconds=77 reason=x"],
-                             [1, "run done"]]})
+                             [1, "run done seconds=94"]]})
         said = self.make()
         self.assertIn("| `deploy done` | 8 |", said)
         self.assertIn("| `sync done` | 77 |", said)

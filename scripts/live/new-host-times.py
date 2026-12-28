@@ -586,7 +586,7 @@ class Host:
                    "s": round((at - before).total_seconds()) if before else 0}
             part = re.match(r"name=(\S+) seconds=(\d+)", m[4] or "") if m[3] == "part" else None
             own = re.search(r"(?:^| )seconds=(\d+)(?= reason=|$)", m[4] or "")
-            if own and m[3] == "done":
+            if own and m[3] == "done" and m[2] != "run":  # The run's own are the whole run's, and no step's.
                 row["s"] = int(own[1])
             if part:  # Parts run beside each other, so each says its own seconds, and the step's own line the whole.
                 row |= {"outcome": f"part {part[1]}", "s": int(part[2])}
