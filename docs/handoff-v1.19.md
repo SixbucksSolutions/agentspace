@@ -68,12 +68,11 @@ Each is done when it is struck here or in [runs/v1.18-t01.md](runs/v1.18-t01.md)
 
 1. **Done: the install** of v1.17 and v1.18, 3:17pm (the run record has it).
 2. **One lease line still gives `iops=` and `mbps=`, which the installed program refuses:** MileageDollarTracker's (its AGENTS.md and docs/handoff-data-disk.md). It changes it on Terry's word to it, and he has the paste.
-3. **#393,** one line in a test: `/data/d/briefs/v1.18/dl-full.txt` has its 30-minute run, due about 3:45pm. When it is clean: comment the counts on the pull request, beginning `**Windows check` and naming the full head, and
-   `bash /data/d/briefs/v1.18/merge.sh 393 <head> 0`. Then `git worktree remove /data/0623-build-output/runs/dl-w`.
+3. **Done: #393,** merged as 3af0c7b7 at 3:41pm, after its 30-minute run passed.
 4. **Done: the Linux host that locked** (v0623-lin-1) is retired, and its cause is not known. What was seen is on #0641.
 5. **Every `v0623` host retired,** the last by its fourth hour, and AWS read for what is left. Host 40 goes when 3 is done.
 6. **Dev lead 1's session** (`local_b5859912-1b95-444b-8726-bd68e38353b1`) is archived once the keeper has ended both relays, since one runs from its worktree, `.claude/worktrees/v118-s01`. Then the worktree goes.
-7. **Branches to delete on GitHub:** `v1.18/architect-try386`, `v1.18/architect-try391`, `v1.18/e1.18-t01-s02`, `-s04-plants` and `-s06-plants`, and every local `v1.18/` branch.
+7. **Done: the branches,** on GitHub and here.
 8. **At the very end, the keeper removes the disk `0623-build-output` and puts agentspace's lease back to `xl`** (Terry's word, given). That restarts this host and ends this session's program. So nothing MAY run here then, and Terry has to
    be told just before it.
 
