@@ -88,7 +88,7 @@ function Get-GsFrom($Calls) {
 
 # ---- All three parts there --------------------------------------------------------------------------------------------
 if (Get-Selected 'all-there') {
-  $name = "${gs}: a full run of a ready g6.4xlarge Windows host that no lease holds, whose three parts work, sends the ahead command that fetches alone, once, after the deploy and before the first sync, asks for its end once, checks each part once, and the viewer once more after the Tailscale step, installs and restarts nothing of the setup, logs gpu ahead after start done and again after gpu begun gpu=l4, and records the host ready (plants gs11-no-gpu-step, gs21-no-ahead, gs22-ahead-installs-ready)"
+  $name = "${gs}: a full run of a ready g6.4xlarge Windows host that no lease holds, whose three parts work, sends the ahead command that fetches alone, once, with 30 seconds to be delivered, after the deploy and before the first sync, asks for its end once, checks each part once, and the viewer once more after the Tailscale step, installs and restarts nothing of the setup, logs gpu ahead after start done and again after gpu begun gpu=l4, and records the host ready (plants gs11-no-gpu-step, gs21-no-ahead, gs22-ahead-installs-ready, gs37-ahead-delivery-300)"
   Invoke-HpInHome -Name $name -Body {
     param($h, $s)
     Initialize-GsHome $h $s
@@ -344,15 +344,19 @@ if (Get-Selected 'unmapped-type') {
 }
 
 # ---- The ahead command ----------------------------------------------------------------------------------------------
-# A host that was not ready as the run began is sent the ahead command that installs too. The step still checks, and
-# installs what does not work; while the ahead command is not known to have ended, it installs the driver even when
-# the driver's check passes, since that install waits on the host for the ahead command's.
+# A host that was not ready as the run began is sent the ahead command that installs too. Once that has ended with the
+# result 0, the step checks, and installs what does not work. While it is not known to have ended, the step installs the
+# driver BEFORE it looks at any part, since that install waits on the host for the ahead command's installs, then asks
+# for the ahead command's end once more, then looks, and installs the driver no second time.
 $noSignIn = "agentspace-result 10 No one is signed in.`r`n"
 $driverMissing = "agentspace-result 10 The NVIDIA driver is not installed.`r`n"
 $threeChecks = 'driver check,desktop check,viewer check'
 # The log of a run that restarts its host: the Tailscale step's lines stand between the last install and the restart.
 $restartShape = $fullShape.Replace('gpu done,tailscale begun,tailscale installed,tailscale skipped', 'gpu installing,gpu installed,tailscale begun,tailscale installed,tailscale skipped,gpu restarting,gpu restarted,gpu done')
 function Add-GsReadyProblem($P, $H) { $rec = Get-GsRecord $H; if ($null -eq $rec -or $rec['state'] -cne 'ready') { $P.Add("The host is not recorded ready. Found: $(Format-GsRecord $rec)") } }
+# The sends of a run whose ahead command is not known to have ended, on a host where all three parts work.
+$installFirst = "driver install,$threeChecks,viewer check"
+$aheadUnendedReason = ' reason=driver: The ahead command is not known to have ended, so its end is waited for.'
 
 if (Get-Selected 'ahead-not-ready') {
   $name = "${gs}: A host that was not ready as the run began is sent the one ahead command that fetches and installs, and a part that works then is not installed again by the step (plants gs21-no-ahead, gs24-ahead-never-installs, gs26-ended-ahead-forces-driver)"
@@ -372,23 +376,37 @@ if (Get-Selected 'ahead-not-ready') {
     Write-HpProblems $name $p
   }
 }
-if (Get-Selected 'ahead-gave-up') {
-  $name = "${gs}: An ahead command that ended without getting to its work does not fail the run, its words are logged, and the step installs no part whose check passes (plant gs26-ended-ahead-forces-driver)"
+# An ahead command that gave another result than 0: its words are logged, it is not asked for again, and it is not
+# known to have ended, since another install may still run on the host.
+function Test-GsOtherResult([string]$Id, [string]$What, [string]$Words) {
+  if (-not (Get-Selected $Id)) { return }
+  $name = "${gs}: $What (plant gs34-any-result-ends)"
   Invoke-HpInHome -Name $name -Body {
     param($h, $s)
     Initialize-GsHome $h $s -State 'failed'
-    Set-GsScenario $h $s -AheadEnd (New-GsAheadEnd -Out "agentspace-result 1 The scripts did not come.`r`n")
+    Set-GsScenario $h $s -AheadEnd (New-GsAheadEnd -Out "agentspace-result 1 $Words`r`n")
     $r = Invoke-GsProvision $h $s
     $p = New-HpProblems
     Add-HpRunProblems $p $r 0
-    Add-GsAskedProblem $p $s $fullAsked
-    Add-GsRestProblem $p (Get-GsLog $h).Lines 'gpu' 'ahead' ' reason=Fetching and installing| reason=The scripts did not come.'
+    Add-GsAskedProblem $p $s $installFirst
+    $asks = @(Get-GsAheadAsks @(Get-HpCalls $s)).Count
+    if ($asks -ne 1) { $p.Add("The ahead command, which gave its result, was asked for $asks times, not once") }
+    $log = Get-GsLog $h
+    Add-GsShapeProblem $p $log.Lines ($fullShape.Replace('gpu begun,gpu ahead,gpu done', 'gpu begun,gpu ahead,gpu installing,gpu installed,gpu done'))
+    Add-GsRestProblem $p $log.Lines 'gpu' 'ahead' " reason=Fetching and installing| reason=$Words"
+    Add-GsRestProblem $p $log.Lines 'gpu' 'installing' $aheadUnendedReason
+    Add-GsRestProblem $p $log.Lines 'gpu' 'installed' ' reason=driver: The driver is installed.'
     Add-GsReadyProblem $p $h
+    Add-GsNoNoteProblem $p $h
     Write-HpProblems $name $p
   }
 }
+Test-GsOtherResult -Id 'ahead-gave-up' -What 'An ahead command that ended without getting to its work does not fail the run, its words are logged, and the step installs the driver once, before it looks, though every check passes' `
+  -Words 'The scripts did not come.'
+Test-GsOtherResult -Id 'ahead-other-install' -What 'An ahead command that did nothing because another install runs is not known to have ended: the step installs the driver once, though every check passes, and the run ends ready' `
+  -Words 'Another install of the GPU setup is running, so nothing was done.'
 if (Get-Selected 'ahead-failed') {
-  $name = "${gs}: An ahead command that failed does not fail the run, and the step installs what does not work by itself and records the host ready (plant gs32-failed-ahead-fails-run)"
+  $name = "${gs}: An ahead command that failed does not fail the run: the step installs the driver first, asks for the ahead command once more, installs what else does not work, and the driver no second time though the look still finds it missing, and records the host ready (plants gs32-failed-ahead-fails-run, gs36-driver-installed-twice)"
   Invoke-HpInHome -Name $name -Body {
     param($h, $s)
     Initialize-GsHome $h $s -State 'failed'
@@ -399,14 +417,18 @@ if (Get-Selected 'ahead-failed') {
     $r = Invoke-GsProvision $h $s
     $p = New-HpProblems
     Add-HpRunProblems $p $r 0
-    Add-GsAskedProblem $p $s "$threeChecks,driver install,desktop install,$threeChecks,viewer check"
+    Add-GsAskedProblem $p $s "driver install,$threeChecks,desktop install,$threeChecks,viewer check"
+    $log = Get-GsLog $h
+    Add-GsShapeProblem $p $log.Lines ($fullShape.Replace('gpu begun,gpu ahead,gpu done', 'gpu begun,gpu installing,gpu installed,gpu ahead,gpu installing,gpu installed,gpu done'))
+    Add-GsRestProblem $p $log.Lines 'gpu' 'ahead' ' reason=Fetching and installing| reason=It gave no result (Failed).'
+    Add-GsRestProblem $p $log.Lines 'gpu' 'installing' "$aheadUnendedReason| reason=desktop: No one is signed in."
     Add-GsReadyProblem $p $h
     Add-GsNoNoteProblem $p $h
     Write-HpProblems $name $p
   }
 }
 if (Get-Selected 'ahead-unended') {
-  $name = "${gs}: While the ahead command that installs is not known to have ended, the driver is installed even though its check passes, the ahead command is asked for once more after the installs, and the run goes on (plant gs25-unended-ahead-not-waited)"
+  $name = "${gs}: While the ahead command that installs is not known to have ended, the driver is installed before any part is looked at, though every check passes, the ahead command is asked for once more between that install and the look, and the run goes on (plants gs25-unended-ahead-not-waited, gs35-look-before-install)"
   Invoke-HpInHome -Name $name -Body {
     param($h, $s)
     Initialize-GsHome $h $s -State 'failed'
@@ -416,12 +438,15 @@ if (Get-Selected 'ahead-unended') {
     $p = New-HpProblems
     Add-HpRunProblems $p $r 0
     Add-GsAheadProblems $p $calls 'install'
-    Add-GsAskedProblem $p $s "$threeChecks,driver install,$threeChecks,viewer check"
-    $asks = @(Get-GsAheadAsks $calls).Count
-    if ($asks -ne 2) { $p.Add("The ahead command was asked for $asks times, not once before the checks and once after the installs") }
+    Add-GsAskedProblem $p $s $installFirst
+    $asks = @(Get-GsAheadAsks $calls)
+    $sends = @(Get-GsSends $calls)
+    if ($asks.Count -ne 2) { $p.Add("The ahead command was asked for $($asks.Count) times, not once before the driver's install and once after it") }
+    elseif ($sends.Count -ge 2 -and -not ($asks[0]['n'] -lt $sends[0]['n'] -and $asks[1]['n'] -gt $sends[0]['n'] -and $asks[1]['n'] -lt $sends[1]['n'])) { $p.Add('The ahead command was not asked for once before the driver''s install and once between that install and the look') }
     $log = Get-GsLog $h
     Add-GsShapeProblem $p $log.Lines ($fullShape.Replace('gpu begun,gpu ahead,gpu done', 'gpu begun,gpu installing,gpu installed,gpu done'))
     Add-GsRestProblem $p $log.Lines 'gpu' 'ahead' ' reason=Fetching and installing'
+    Add-GsRestProblem $p $log.Lines 'gpu' 'installing' $aheadUnendedReason
     Add-GsReadyProblem $p $h
     Write-HpProblems $name $p
   }
@@ -443,15 +468,18 @@ if (Get-Selected 'ahead-unended-ready') {
   }
 }
 if (Get-Selected 'ahead-unended-restart') {
-  $name = "${gs}: A driver installed because the ahead command is not known to have ended, which asks for a restart, gets one restart and never a second, after the Tailscale step's work (plants gs4-two-restarts, gs25-unended-ahead-not-waited, ts43-no-step-before-restart)"
+  $name = "${gs}: A driver installed because the ahead command is not known to have ended, which asks for a restart and which the look before the restart still finds missing, is not installed again, and gets one restart and never a second, after the Tailscale step's work (plants gs4-two-restarts, gs25-unended-ahead-not-waited, gs36-driver-installed-twice, ts43-no-step-before-restart)"
   Invoke-HpInHome -Name $name -Body {
     param($h, $s)
     Initialize-GsHome $h $s -State 'failed'
-    Set-GsScenario $h $s -AheadEnd (New-GsAheadEnd -Status 'InProgress' -Out '') -Gpu @{ 'driver install' = @("agentspace-result 3010 The driver needs a restart.`r`n") }
+    Set-GsScenario $h $s -AheadEnd (New-GsAheadEnd -Status 'InProgress' -Out '') -Gpu @{
+      'driver check'   = @($driverMissing, "agentspace-result 0 The driver works.`r`n")
+      'driver install' = @("agentspace-result 3010 The driver needs a restart.`r`n")
+    }
     $r = Invoke-GsProvision $h $s
     $p = New-HpProblems
     Add-HpRunProblems $p $r 0
-    Add-GsAskedProblem $p $s "$threeChecks,driver install,mark,restart,boot,$threeChecks"
+    Add-GsAskedProblem $p $s "driver install,$threeChecks,mark,restart,boot,$threeChecks"
     $step = @(Get-HpTailscaleAsked $s) -join ','
     if ($step -cne 'address,install') { $p.Add("The Tailscale step did not ask address and install once each. Found: $(Format-GsText $step)") }
     Add-GsShapeProblem $p (Get-GsLog $h).Lines ($restartShape.Replace('gpu begun,gpu ahead,', 'gpu begun,'))
@@ -502,10 +530,29 @@ function Test-GsUnknownSend([string]$Id, [string]$What, [string]$State, [string]
     Write-HpProblems $name $p
   }
 }
-Test-GsUnknownSend -Id 'ahead-unknown' -What 'An ahead command that installs, whose send is not known to have been taken, is not sent again, is one gpu warning and never the run''s failure, and the step installs the driver though every check passes' `
-  -State 'failed' -Kind 'gs31-unknown-send-forgotten' -Asked "$threeChecks,driver install,$threeChecks,viewer check"
+Test-GsUnknownSend -Id 'ahead-unknown' -What 'An ahead command that installs, whose send is not known to have been taken, is not sent again, is one gpu warning and never the run''s failure, and the step installs the driver, before it looks, though every check passes' `
+  -State 'failed' -Kind 'gs31-unknown-send-forgotten' -Asked $installFirst
 Test-GsUnknownSend -Id 'ahead-unknown-ready' -What 'An ahead command that only fetches, whose send is not known to have been taken, is one gpu warning and the step installs nothing that works' `
   -State 'ready' -Kind 'gs28-unended-fetch-installs-driver' -Asked $fullAsked
+if (Get-Selected 'ahead-held-not-ready') {
+  $name = "${gs}: A host that was not ready as the run began and that a live ready lease holds all the same is sent no ahead command, and is checked with nothing installed (plants gs23-ahead-on-held-host, gs33-ahead-lease-read-only-when-ready)"
+  Invoke-HpInHome -Name $name -Body {
+    param($h, $s)
+    Initialize-GsHome $h $s -State 'failed'
+    Set-GsScenario $h $s -Ahead 'none'
+    # A record that no run leaves: not ready, with a ready lease, set by hand.
+    Set-HpLeases $h @((New-GsLease $idHolds 'ready' ''))
+    $r = Invoke-GsProvision $h $s
+    $p = New-HpProblems
+    Add-HpRunProblems $p $r 0
+    Add-GsAheadProblems $p @(Get-HpCalls $s) 'none'
+    Add-GsAskedProblem $p $s $threeChecks
+    Add-GsShapeProblem $p (Get-GsLog $h).Lines ($fullShape.Replace('gpu ahead,', '').Replace('tailscale installed,', ''))
+    Add-GsLeaseProblem $p $h $idHolds 'The lease that holds the host' 'ready'
+    Write-HpProblems $name $p
+  }
+}
+
 $throttled = 'An error occurred (ThrottlingException) when calling the SendCommand operation: Rate exceeded'
 if (Get-Selected 'ahead-retried') {
   $name = "${gs}: An ahead command that AWS surely did not take is sent again, and once taken it is asked for and logged as any other (plant gs30-ahead-not-tried-again)"

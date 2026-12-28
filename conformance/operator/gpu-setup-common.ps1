@@ -11,7 +11,8 @@
 # B5; docs/operator.md, The GPU setup). The stand-in of host-provision-common.ps1 answers a send with another comment
 # as it answers the patch check's, so Set-GsScenario gives the run's sends as a list, the ahead's own at its place, and
 # writes the ahead command's end where the stand-in reads a made-up command's end from. **A run that sends no ahead
-# command MUST be given -Ahead none**, else its patch check gets the ahead's ID.
+# command MUST be given -Ahead none**, else its patch check gets the ahead's ID. **Only an end with the result 0 says
+# that the ahead command has ended**: with any other, and with none, the step installs the driver before it looks.
 . (Join-Path $PSScriptRoot 'host-provision-common.ps1')
 
 $hostId = $script:HpHostId
@@ -67,7 +68,8 @@ function Add-GsAheadProblems($P, $Calls, [ValidateSet('install', 'fetch', 'none'
   $c = $sends[0]
   if ((Get-GsArgument $c '--instance-ids') -cne $hostId) { $P.Add('The ahead command is not sent to the host''s instance') }
   if ((Get-GsArgument $c '--document-name') -cne 'AWS-RunPowerShellScript') { $P.Add("The ahead command does not name AWS-RunPowerShellScript. Found: $(Format-GsText (Get-GsArgument $c '--document-name'))") }
-  if ((Get-GsArgument $c '--timeout-seconds') -cne '300') { $P.Add("The ahead command has no --timeout-seconds 300. Found: $(Format-GsText (Get-GsArgument $c '--timeout-seconds'))") }
+  # It is delivered within 30 seconds or never, unlike every other command of the setup.
+  if ((Get-GsArgument $c '--timeout-seconds') -cne '30') { $P.Add("The ahead command has no --timeout-seconds 30. Found: $(Format-GsText (Get-GsArgument $c '--timeout-seconds'))") }
   if ((Get-GsArgument $c '--region') -cne 'us-east-2') { $P.Add("The ahead command is not sent in the host's region. Found: $(Format-GsText (Get-GsArgument $c '--region'))") }
   $json = $null
   try { $json = ConvertFrom-Json -InputObject (Get-GsArgument $c '--parameters') -AsHashtable } catch { }
