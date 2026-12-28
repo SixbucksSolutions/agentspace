@@ -1100,7 +1100,7 @@ class Timing(Lab):
     def test_a_build_beside_a_timing_is_told_and_runs_below_everything_else(self):
         self.relay()
         self.assertNotIn("meanwhile", self.make(), "Its own build ended before its start")
-        self.conf(slow_build=OLD, sleep_lease=["a"])
+        self.conf(slow_build=OLD, sleep_lease=[ARM])
         first = self.start([PYTHON, "-I", self.program, "--spool", self.path("spool"), "restart", ARM],
                            self.env(HOME=self.path("ec2")), "restart")
         self.until("the restart asks for its lease", lambda: len(self.calls("lease", "create")) == 2)
