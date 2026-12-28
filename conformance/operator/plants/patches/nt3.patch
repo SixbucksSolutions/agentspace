@@ -1,20 +1,20 @@
 diff --git a/crates/agentspace-sync/src/deploy.rs b/crates/agentspace-sync/src/deploy.rs
-index a4e4ac4..20ea91d 100644
+index c132e37..faee225 100644
 --- a/crates/agentspace-sync/src/deploy.rs
 +++ b/crates/agentspace-sync/src/deploy.rs
-@@ -188,7 +188,6 @@ pub(crate) fn host_stack_keyed(
-     let id = host_stack_creating(ctx, ca_env, key, platform, instance_type, say, aws, seams)
-         .map_err(Creation::into_failure)?;
+@@ -262,7 +262,6 @@ pub(crate) fn host_stack_keyed(
+     )
+     .map_err(Creation::into_failure)?;
      // The host's name in the EC2 console, whose failure warns and fails nothing (D210 Y4).
 -    let _ = crate::console::name_host(ctx, &crate::PROCESS_ENV, key, say, aws);
      Ok(id)
  }
  
 diff --git a/crates/agentspace-sync/src/provision.rs b/crates/agentspace-sync/src/provision.rs
-index 35189a8..f246c71 100644
+index 7ecc288..579c67a 100644
 --- a/crates/agentspace-sync/src/provision.rs
 +++ b/crates/agentspace-sync/src/provision.rs
-@@ -1308,7 +1308,6 @@ pub(crate) fn run_keyed(
+@@ -1540,7 +1540,6 @@ pub(crate) fn run_keyed(
              leave_note(&home, key, cause, &log);
              f
          })?;
