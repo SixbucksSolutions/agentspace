@@ -141,7 +141,7 @@ function Test-NrRefusalDue([int]$Count, $ReleasedAt, [double]$Took) {
 # The problem of a refused run whose retry lines do not fit its time, if there is one.
 function Get-NrRetryProblems($Run, $ReleasedAt, [double]$Took) {
   $n = Get-NrRetryCount $Run
-  if (-not (Test-NrRefusalDue $n $ReleasedAt $Took)) { "There are $n retry lines in a run of $([int]$Took) milliseconds$(if ($null -ne $ReleasedAt) { ", its hold released at $([int]$ReleasedAt)" }), which the read's rule does not allow" }
+  if (-not (Test-NrRefusalDue $n $ReleasedAt $Took)) { "Retry lines: $n, in a run of $([int]$Took) milliseconds$(if ($null -ne $ReleasedAt) { ", its hold released at $([int]$ReleasedAt)" }), which the read's rule does not allow" }
 }
 # The refusal's line (operator.md, "The refusal's line"). $State is the lease's state, or '' for the line that says
 # the lease records could not be read.
