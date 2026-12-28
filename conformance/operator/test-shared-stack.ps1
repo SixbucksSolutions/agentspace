@@ -308,7 +308,7 @@ Invoke-HostFile -FileName 'test-shared-stack.ps1' -Body {
   Test-Unusable 'a missing output of a stack made for another VPC, the outputs'' reason coming first' (New-Step (New-SharedDoc -Outputs @(@('LinuxInstanceProfile', $east2.Linux), @('WindowsInstanceProfile', $east2.Windows), @('VpcId', $vpcOther)))) (Get-OutputsReason 1) $formTag
   Test-Unusable 'an agentspace-shared made for another VPC than the host''s' (New-SharedStep $east2 $vpcOther) 'agentspace-shared in us-east-2 is for another VPC' '(no plant: none of the story''s plants edits the VPC''s comparison)'
 
-  Test-HostCase "${a}: -Quiet prints no line for a shared stack that cannot be used (no plant: none of the story's plants edits the progress line)" @('deploy', '-Host', 'agentspace', '-Quiet') @{
+  Test-HostCase "${a}: -Quiet prints no line for a shared stack that cannot be used (plant sh3-missing-fails-the-run)" @('deploy', '-Host', 'agentspace', '-Quiet') @{
     Exit = 1; Stderr = "$noInstanceId`n"; Calls = $plain } -Setup { Set-ShHost }
   Test-HostCase "${a}: a lost sign-in at the read of agentspace-shared ends deploy there with the sign-in message, before cloudformation deploy and before any write (no plant: none of the story's plants edits a lost sign-in)" @('deploy', '-Host', 'agentspace') @{
     Exit = 1; Stderr = "$signIn`n"; Calls = @((Get-CallStack $stack), (Get-CallGetParameter $armParameter), (Get-CallShared))
@@ -379,7 +379,7 @@ Invoke-HostFile -FileName 'test-shared-stack.ps1' -Body {
       Set-ShHost
       Set-ParamsFile $members
     }
-    Test-HostCase "${d}: a stack parameters file that names $mem is not read for a host's stack that exists, so it is not refused (no plant: none of the story's plants edits the file's check)" @('deploy', '-Host', 'agentspace') @{
+    Test-HostCase "${d}: a stack parameters file that names $mem is not read for a host's stack that exists, so it is not refused (plant sh4-update-reads-shared)" @('deploy', '-Host', 'agentspace') @{
       Exit = 1; Calls = $updated } -Setup {
       Set-ShHost -First (New-Step (New-StackDoc -StackName $stack -Status 'UPDATE_COMPLETE'))
       Set-ParamsFile $members
