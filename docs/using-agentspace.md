@@ -14,7 +14,7 @@ problem. So a project's agent MUST read this part before its first lease.
 | | agentspace | The project |
 |---|---|---|
 | **Compute** | Gives a host of at least the size that was asked, and says so when it cannot | Asks for what its work needs, and releases what it does not |
-| **Storage** | **MUST keep every data disk that is to last between leases, each file on it bit for bit as it was,** as far as AWS keeps the disk ([what that means](#what-agentspace-promises-of-a-disk)). MUST NOT delete one unless it is certain that it may | Asks for enough, and says which disk may go. A removal is for good |
+| **Storage** | **MUST keep every data disk that is to last between leases with exactly the files it had: none missing, none extra, each bit for bit the same,** as far as AWS keeps the disk ([what that means](#what-agentspace-promises-of-a-disk)). MUST NOT delete one unless it is certain that it may | Asks for enough, and says which disk may go. A removal is for good |
 | **Data** | **MUST NOT recover it, and MUST NOT copy it by itself.** What is deleted is gone, whoever deleted it | [Protects it, whole](#data-protection-is-the-projects). It MUST keep a copy, off the host, of what it cannot make again |
 | **The host** | Gives root, never takes it away, and keeps [what it manages](#agentspace-is-a-fully-managed-service) working and patched | Does what it likes with the rest. It MUST NOT change what agentspace manages. If it does, a host that does not come up, lost data and no more service are its own |
 | **The lease** | Stops the host when the last lease ends, or after an hour with no sign of life | MUST keep its lease alive while it works, by [working on the host or a touch](#proof-of-life). Programs that run when a host stops are ended |
@@ -140,10 +140,13 @@ such a host. **It never takes root away, and never fences it in.**
 
 ### What agentspace promises of a disk
 
-- **agentspace MUST bring every data disk that is marked to last between leases to the next one, with every file on it bit
-  for bit as it was,** and its owner, rights and times: over a release, a stop, a start, a change of size and a change of
+- **agentspace MUST bring every data disk that is marked to last between leases to the next one with exactly the files it
+  had:** every file that was there is there, **none is missing and none is extra**, and the contents of each are bit for bit
+  the same, with its owner, rights and times. It holds over a release, a stop, a start, a change of size and a change of
   machine. Today every data disk is marked so by itself, until it is removed.
-- **When it puts another disk in the place of one, it MUST compare the two, file by file, before the old one goes.**
+- **agentspace writes no file of its own on a data disk.** What the file system keeps for itself is no file of the
+  project's: `lost+found` on Linux, and `System Volume Information` and `$RECYCLE.BIN` on Windows.
+- **When it puts another disk in the place of one, it MUST compare the two before the old one goes: the same files, no more and no fewer, and each file's contents.**
 - **It MUST NOT delete a disk unless it is certain that it may.** Not sure is no.
 - **"As it was" is what had reached the disk** when the host stopped. What a program still held in memory is the project's.
 - **The promise ends where AWS's ends, and agentspace MUST NOT claim more.** A disk is in one Availability Zone, and **the
