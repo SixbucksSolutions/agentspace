@@ -67,7 +67,6 @@
 
 #![forbid(unsafe_code)]
 
-mod boot_disk;
 mod bootstrap;
 mod capacity;
 mod console;

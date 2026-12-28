@@ -64,8 +64,6 @@ pub(crate) const ID: &str = "i-1234567890abcdef0";
 /// The `InstanceType` parameter the fake stack reports, as `describe-stacks` reads it back.
 pub(crate) const STACK_TYPE: &str = "m9g.xlarge";
 const FP: &str = "SHA256:fakefingerprint";
-/// The filter that asks for a host's boot disk (D222 V3).
-const BOOT_DEVICE: &str = "Name=attachment.device,Values=/dev/sda1";
 
 /// A throwaway folder under the temp folder, removed when it drops.
 pub(crate) struct Scratch(PathBuf);
@@ -203,18 +201,6 @@ pub(crate) struct FakeAws {
     events: RefCell<Result<Value, AwsError>>,
     /// `ec2 create-tags`' answer, which names a host (D210).
     tags: RefCell<Result<Value, AwsError>>,
-    /// `ec2 describe-volumes`' answer for the host's boot disk (D222 V3). The host has no other.
-    boot_disk: RefCell<Result<Value, AwsError>>,
-    /// `ec2 modify-volume`'s answer, for a boot disk that is slower than it should be.
-    modify: RefCell<Result<Value, AwsError>>,
-}
-
-/// A host's boot disk of 20 GiB at `iops` and `mbps`, as `ec2 describe-volumes` gives it. Its ID is made up.
-fn boot_disk(iops: i64, mbps: i64) -> Value {
-    json!({"Volumes": [{
-        "VolumeId": "vol-0a40b1c2d3e4f5a6b", "VolumeType": "gp3", "Size": 20, "Iops": iops,
-        "Throughput": mbps
-    }]})
 }
 
 impl Default for FakeAws {
@@ -243,8 +229,6 @@ impl Default for FakeAws {
             start: RefCell::new(Err(AwsError::Failed("unexpected call".into()))),
             events: RefCell::new(Err(AwsError::Failed("unexpected call".into()))),
             tags: RefCell::new(Ok(Value::Null)),
-            boot_disk: RefCell::new(Ok(boot_disk(10_000, 1_000))),
-            modify: RefCell::new(Ok(Value::Null)),
         }
     }
 }
@@ -275,12 +259,7 @@ impl Aws for FakeAws {
             ("ec2", "start-instances") => self.start.borrow().clone(),
             ("cloudformation", "describe-stack-events") => self.events.borrow().clone(),
             ("ec2", "create-tags") => self.tags.borrow().clone(),
-            ("ec2", "describe-volumes") if call.args.contains(&BOOT_DEVICE) => {
-                self.boot_disk.borrow().clone()
-            }
             ("ec2", "describe-volumes") => Ok(json!({"Volumes": []})),
-            ("ec2", "describe-volumes-modifications") => Ok(json!({"VolumesModifications": []})),
-            ("ec2", "modify-volume") => self.modify.borrow().clone(),
             ("ssm", "get-command-invocation") => Ok(json!({
                 "Status": "Success",
                 "StandardOutputContent": format!("{}\n", self.answer.borrow())
@@ -5781,80 +5760,48 @@ mod host_deploy_and_provision {
             assert_ne!(r.last_success_at, r.full_run_at);
         }
 
-        /// D222 V3: a full run gives a slow boot disk its speed right after its start and before its
-        /// `sync`, and a refusal or a read that fails is one line
-        /// and one warning, and changes nothing else of the run. A quick start asks nothing of it.
+        /// A full run leaves its host's boot disk at the speed it was made with (D230 X1): it asks AWS
+        /// nothing about a volume, logs and warns nothing of a disk, and goes from its start to its `sync`.
+        fn a_full_run_leaves_the_boot_disk_alone(platform: &str) {
+            let w = World::new("full-run-cheap").with_deploy_files();
+            let key = seed_on(&w, platform);
+            let aws = ScriptedAws::new(vec![status("CREATE_COMPLETE"), outputs()]);
+            let say = FakeSay::default();
+            // **It MUST end at the install, the fourth call to the host**: on Windows the bootstrap would
+            // start the real `ssh`, which no stand-in here takes the place of. Off Windows it ends in
+            // `sync` too, before the first, where no key can be made.
+            let remote = FakeRemote::failing(4, 1);
+            w.run(|seams| {
+                crate::provision_keyed_using(
+                    &w.ctx,
+                    &CaEnv::default(),
+                    &key,
+                    &say,
+                    &aws,
+                    &remote,
+                    seams,
+                )
+            })
+            .unwrap_err();
+            assert_eq!(remote.lines().len(), if cfg!(windows) { 4 } else { 0 });
+            let lines = log_lines_of(&w, &key);
+            assert_eq!(lines[..3], ["run begun", "deploy done", "start done"]);
+            assert!(lines[3].starts_with("sync failed reason="), "{lines:?}");
+            assert_eq!(lines.len(), 4, "{lines:?}");
+            let calls = aws.calls();
+            assert!(calls.iter().all(|c| !c.contains("volume")), "{calls:?}");
+            let said = say.lines();
+            assert!(said.iter().all(|l| !l.contains("disk")), "{said:?}");
+        }
+
         #[test]
-        fn a_full_run_gives_the_boot_disk_its_speed_after_its_start_and_no_failure_of_it_is_the_runs()
-         {
-            let full = |set: &dyn Fn(&FakeAws)| {
-                let w = World::new("boot-disk").with_deploy_files().printable();
-                seed(&w, HostState::Ready, |r| {
-                    r.fingerprint.as_mut().unwrap().system = "f".repeat(64)
-                });
-                let aws = ScriptedAws::new(vec![status("UPDATE_COMPLETE"), outputs()]);
-                set(&aws.inner);
-                let say = FakeSay::default();
-                // **It MUST end at the install**: on Windows the bootstrap would start the real `ssh`, which
-                // no stand-in here takes the place of.
-                let ended = run(&w, &aws, &say, &FakeRemote::failing(4, 1));
-                // This world's folder is in a message off Windows, where no key can be made.
-                let world = w.dir.path().display().to_string();
-                let same = |text: &String| text.replace(&world, "<world>");
-                let ended = ended.map_err(|f| same(&f.message));
-                let lines: Vec<String> = log_lines(&w).iter().map(same).collect();
-                let calls: Vec<String> = aws
-                    .calls()
-                    .into_iter()
-                    .filter(|c| c.contains("volume"))
-                    .collect();
-                let warned = say
-                    .lines()
-                    .iter()
-                    .filter(|l| l.contains("boot disk"))
-                    .count();
-                (ended, lines, calls, warned)
-            };
-            let (as_before, right, calls, warned) = full(&|_| {});
-            assert_eq!((calls.len(), warned), (1, 0));
-            let at = right.iter().position(|l| l == "start done").unwrap();
-            assert!(right[at + 1].starts_with("sync "), "{right:?}");
-            let slow = |aws: &FakeAws| *aws.boot_disk.borrow_mut() = Ok(boot_disk(3_000, 125));
-            let refusal = "An error occurred (UnauthorizedOperation)";
-            type Set<'a> = &'a dyn Fn(&FakeAws);
-            let cases: [(Set<'_>, String, usize, usize); 3] = [
-                (
-                    &slow,
-                    "boot-disk raised iops=10000 mbps=1000".to_string(),
-                    3,
-                    0,
-                ),
-                (
-                    &|aws| {
-                        slow(aws);
-                        *aws.modify.borrow_mut() = Err(AwsError::Failed(refusal.to_string()));
-                    },
-                    format!("boot-disk failed reason={refusal}"),
-                    3,
-                    1,
-                ),
-                (
-                    &|aws| *aws.boot_disk.borrow_mut() = Err(AwsError::Failed(refusal.to_string())),
-                    format!("boot-disk failed reason={refusal}"),
-                    1,
-                    1,
-                ),
-            ];
-            for (set, line, made, warnings) in cases {
-                let (ended, lines, calls, warned) = full(set);
-                assert_eq!(ended, as_before, "{line}");
-                assert_eq!((calls.len(), warned), (made, warnings), "{line}: {calls:?}");
-                assert_eq!(lines[at + 1], line);
-                // Every other line is what it was.
-                let mut rest = lines;
-                rest.remove(at + 1);
-                assert_eq!(rest, right);
-            }
+        fn a_full_run_of_a_linux_arm64_host_leaves_its_boot_disk_alone() {
+            a_full_run_leaves_the_boot_disk_alone("linux/arm64");
+        }
+
+        #[test]
+        fn a_full_run_of_a_windows_host_leaves_its_boot_disk_alone() {
+            a_full_run_leaves_the_boot_disk_alone("windows/amd64");
         }
 
         /// A whole run gives a lease's disks the access `sync` prepares (D217 K3): the CA is checked and the
@@ -10475,12 +10422,8 @@ mod ready_instance {
         );
         assert!(before.iter().all(|e| e.ends_with(" none")), "{before:?}");
         assert!(before.ends_with(&WAIT.map(str::to_string)), "{before:?}");
-        // The boot disk's read, the first call after the wait (D222 V3), then `sync`.
-        assert_eq!(
-            events[waited + 1..=waited + 2],
-            ["aws describe-volumes first", "ca first"],
-            "{events:?}"
-        );
+        // `sync`, with no call between.
+        assert_eq!(events[waited + 1], "ca first", "{events:?}");
     }
 
     /// A full run whose step 5 fails leaves nothing noted.
