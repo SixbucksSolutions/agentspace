@@ -1,0 +1,14 @@
+diff --git a/crates/agentspace-sync/src/quick.rs b/crates/agentspace-sync/src/quick.rs
+index e0bd9eb..b342a81 100644
+--- a/crates/agentspace-sync/src/quick.rs
++++ b/crates/agentspace-sync/src/quick.rs
+@@ -135,6 +135,9 @@ pub(crate) fn choose(inputs: &Inputs) -> Choice {
+     if !age.is_some_and(|age| (0..WEEK_SECONDS).contains(&age)) {
+         return full(TOO_OLD);
+     }
++    if other.is_some() {
++        return Choice::Resize;
++    }
+     let differs = [
+         (recorded.system != now_print.system, SYSTEM_DIFFERS),
+         (recorded.ca != now_print.ca, CA_DIFFERS),

@@ -1,0 +1,12 @@
+diff --git a/crates/agentspace-sync/src/provision.rs b/crates/agentspace-sync/src/provision.rs
+index 67945a3..6b8dfa3 100644
+--- a/crates/agentspace-sync/src/provision.rs
++++ b/crates/agentspace-sync/src/provision.rs
+@@ -1934,7 +1934,6 @@ fn resized(
+         let is_as_expected = keeps_its_gpu
+             && record.state == HostState::Ready
+             && chosen.instance_id.is_some()
+-            && record.instance_id == chosen.instance_id
+             && record.instance_type.as_deref() == expected
+             && record.full_run_at.is_none()
+             && record.fingerprint.is_none();
