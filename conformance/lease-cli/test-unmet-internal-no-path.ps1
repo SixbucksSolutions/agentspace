@@ -98,7 +98,7 @@ try {
     foreach ($names in @(@('agent', 'PLANTED-PC7', 'user'), @('PlantedUser99', 'agent', 'computer'))) {
       $env:USERNAME = $names[0]; $env:COMPUTERNAME = $names[1]
       foreach ($text in 'held by agent.', 'held by AGENT', 'held in ~\Users\Agent\x') {
-        if (@(Get-UnmetNameProblems -Text $text | Where-Object { $_ -like "*caller's $($names[2]) name" }).Count -ne 1) { $p.Add("It missed the planted $($names[2]) name") }
+        if (@((Get-UnmetNameProblems -Text $text) | Where-Object { $_ -like "*caller's $($names[2]) name" }).Count -ne 1) { $p.Add("It missed the planted $($names[2]) name") }
       }
       if ((Get-UnmetNameProblems -Text 'agentspace could not renew the lease').Count -ne 0) { $p.Add('It found the planted name inside agentspace') }
     }

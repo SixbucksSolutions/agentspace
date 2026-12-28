@@ -90,7 +90,7 @@ try {
   # ---- The four places in their source --------------------------------------------------------------------------
   $probe = [System.Management.Automation.Language.Parser]::ParseInput('$hex = ConvertFrom-SecureString -SecureString $s', [ref]$null, [ref]$null)
   $p = [System.Collections.Generic.List[string]]::new()
-  if (@(Get-SourceProblems -Ast $probe | Where-Object { $_ -like 'It calls ConvertFrom-SecureString itself*' }).Count -eq 0) { $p.Add('It did not flag a planted line') }
+  if (@((Get-SourceProblems -Ast $probe) | Where-Object { $_ -like 'It calls ConvertFrom-SecureString itself*' }).Count -eq 0) { $p.Add('It did not flag a planted line') }
   Write-Check 'The source check flags a planted line that calls ConvertFrom-SecureString itself' $p
   foreach ($file in 'host-commands-common.ps1', 'host-proxy-common.ps1', 'host-provision-common.ps1', 'test-unmet-push.ps1') {
     $errors = $null
