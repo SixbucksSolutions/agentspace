@@ -692,6 +692,11 @@ laptop, Windows runners included. Found the same day: neither could start an EC2
 Terry worked over Remote Control, and the architect's start succeeded once he typed to it from the
 desktop app. A start the app refuses goes to Terry, never around the refusal.
 
+**Every session the keeper starts on the laptop MUST have Remote Control turned on** (Terry, typed to
+the keeper, 2026-12-28, a standing order: "all sessions you launch on laptop MUST have remote control
+turned on to let architect communicate directly"). The keeper MUST turn it on right after the start,
+with no further word from Terry, and MUST tell him if the app refuses.
+
 **Terry, 2026-11-16 (decision D16):**
 - **The architect** owns the design. It reviews each pull request independently, squash merges
   it, and deletes the branch.
