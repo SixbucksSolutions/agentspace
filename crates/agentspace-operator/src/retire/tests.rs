@@ -620,6 +620,39 @@ fn a_host_in_another_region_is_retired_in_it_and_the_line_names_it() {
     );
 }
 
+/// What a region's hosts share outlives each of them (D244 B1): a retire asks AWS about its host's own
+/// stack and disks alone, for a host of each platform and for a project called `shared`, and no line of
+/// it names the shared stack.
+#[test]
+fn a_retire_never_names_the_stack_that_hosts_share() {
+    for platform in [LINUX_ARM64, "linux/amd64", WINDOWS] {
+        let w = World::new("retire-shares", platform);
+        w.make_laptop_files();
+        let stack = w.key.stack_name();
+        let aws = HookAws::new(vec![status("CREATE_COMPLETE"), deleted(), gone()]);
+        let (result, lines) = w.retire(&aws, &TestClock::default(), false);
+        result.unwrap();
+        let describe = format!("cloudformation describe-stacks --stack-name {stack}");
+        assert_eq!(
+            aws.calls(),
+            [
+                disk_read(platform),
+                describe.clone(),
+                format!("cloudformation delete-stack --stack-name {stack}"),
+                describe,
+            ],
+            "{platform}"
+        );
+        for line in aws.calls().iter().chain(&lines) {
+            assert!(!line.contains("agentspace-shared"), "{platform}: {line}");
+        }
+        assert_ne!(
+            HostKey::new("shared", platform).stack_name(),
+            "agentspace-shared"
+        );
+    }
+}
+
 #[test]
 fn a_windows_hosts_names_are_its_host_names() {
     let w = World::new("retire-windows", WINDOWS);
