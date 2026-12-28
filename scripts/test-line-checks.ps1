@@ -55,8 +55,8 @@ function Write-Report([string]$Name, [bool]$Ok, [string]$Why) {
 }
 
 # ---- The search -------------------------------------------------------------------------------------------------
-# A function's name without its scope prefix, in lower case: PowerShell reads names without regard to case.
-function Get-PlainName([string]$Name) { ($Name -replace '^(?:script|global|local|private):', '').ToLowerInvariant() }
+# A function's name without its scope prefix. The tables below read names without regard to case, as PowerShell does.
+function Get-PlainName([string]$Name) { $Name -replace '^(?:script|global|local|private):', '' }
 
 # Where the value of a pipeline goes, climbing out of the statements around it: `value` is a use that gets the
 # object itself, `lines` one that takes it for its lines and gets them all as one, and `output` the output of the
@@ -243,7 +243,7 @@ function Get-CheckProblems([string[]]$Texts, [scriptblock]$Call, [string]$Stderr
   function ConvertTo-HpMasked($Text) { $Text }
   foreach ($t in $Texts) { . ([scriptblock]::Create($t)) }
   $problems = [Collections.Generic.List[string]]::new()
-  & $Call $problems ([pscustomobject]@{ Stderr = $Stderr })
+  try { & $Call $problems ([pscustomobject]@{ Stderr = $Stderr }) } catch { return 'an error and no' }
   $problems.Count
 }
 function Test-LineCheck($C) {
@@ -377,19 +377,19 @@ try {
   Add-PlantedFile 'sourced' 'conformance/x/b.ps1' ". (Join-Path (Split-Path -Parent `$PSScriptRoot) 'y\plain.ps1')`n$use"
   Add-PlantedFile 'sourced' 'conformance/y/plain.ps1' $plain
   Test-Search 'place a function of the file that is dot-sourced, and not one of the same name elsewhere' 'sourced' @('conformance/x/a.ps1:2')
-  Add-PlantedFile 'chain' 'box/windows/first.ps1' $rows
+  Add-PlantedFile 'chain' 'box/windows/first.ps1' $plain
   Add-PlantedFile 'chain' 'box/windows/second.ps1' ". (Join-Path `$PSScriptRoot 'first.ps1')"
   Add-PlantedFile 'chain' 'box/windows/tests/a.ps1' "`$path = Join-Path `$PSScriptRoot '..\second.ps1'`n. `$path`n$use"
-  Add-PlantedFile 'chain' 'scripts/plain.ps1' $plain
-  Test-Search 'place a function two files away, the first named by a variable' 'chain' @('box/windows/tests/a.ps1:3')
+  Add-PlantedFile 'chain' 'scripts/rows.ps1' $rows
+  Test-Search 'place a function two files away, the first named by a variable, and not one elsewhere' 'chain' @()
   Add-PlantedFile 'above' 'conformance/main.ps1' ". (Join-Path `$PSScriptRoot 'rows.ps1')`n. (Join-Path `$PSScriptRoot 'part.ps1')"
-  Add-PlantedFile 'above' 'conformance/rows.ps1' $rows
+  Add-PlantedFile 'above' 'conformance/rows.ps1' $plain
   Add-PlantedFile 'above' 'conformance/part.ps1' $use
-  Add-PlantedFile 'above' 'scripts/plain.ps1' $plain
-  Test-Search 'place a function of the file that dot-sources the caller' 'above' @('conformance/part.ps1:1')
-  Add-PlantedFile 'own' 'conformance/a.ps1' "$plain`n$use"
+  Add-PlantedFile 'above' 'scripts/rows.ps1' $rows
+  Test-Search 'place a function by the file that dot-sources the caller, and not one elsewhere' 'above' @()
+  Add-PlantedFile 'own' 'conformance/a.ps1' ". (Join-Path `$PSScriptRoot 'b.ps1')`n$plain`n$use"
   Add-PlantedFile 'own' 'conformance/b.ps1' $rows
-  Test-Search 'place a function of the caller''s own file, before one elsewhere' 'own' @()
+  Test-Search 'place a function of the caller''s own file, before one it dot-sources' 'own' @()
   Add-PlantedFile 'taken' 'box/windows/a.ps1' $rows
   Add-PlantedFile 'taken' 'box/windows/tests/t.ps1' $use
   Test-Search 'place a function in no file that is reached, by its name' 'taken' @('box/windows/tests/t.ps1:1')
