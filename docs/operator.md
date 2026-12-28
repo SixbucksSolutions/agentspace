@@ -5918,6 +5918,13 @@ it:
 It stamps the host's proof of life before each piece, and **MUST NOT make the file `alive`**, which `sync`'s install makes
 with its rules. It holds no key, and **the join of Tailscale stays over ssh alone**. It restarts nothing.
 
+**Seen on one new `g6.4xlarge`, 2026-12-28**, by a build that also held #0649: the ahead command's own line was `fetched: viewer 0 in 2
+s, route 0 in 3 s; installed: route 0 in 17 s, viewer 0 in 92 s, desktop restart in 7 s, driver 0 in 136 s`, all of it while the
+first `sync` and the bootstrap ran. DCV's `msiexec` met the CloudWatch agent's, exited 1618 once, and was started again 3 seconds
+later. The step then took about 175 seconds from `bootstrap done` through the restart and Tailscale to `gpu done`, against 442 and 487
+on two hosts made the old way that day. The host's PATH, programs, services, tasks, DCV's settings, firewall rules and listeners were
+the same as on one of those two.
+
 **The new boot is known by a mark, never by a clock.** Before it asks for the restart the run makes the
 registry key `HKLM\SOFTWARE\agentspace-restart`, which is volatile, so Windows drops it when it
 restarts; one that is there already is kept. **Only the answer that the key is gone MUST count as the new boot.** The old boot, which can
