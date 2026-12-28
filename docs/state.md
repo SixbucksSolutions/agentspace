@@ -454,25 +454,33 @@ these, and retries them within the bounds above:
   Windows error 3 on Windows 11 build 26300. A name that cannot be made absolute, or that holds a
   NUL, MUST be refused as a real fault (Windows error 161).
 
-**Every other failure of the rename MUST fail at once, and carries its code in the error of every
-writer that has no text of its own; the lease state file's writer and the host registry's keep their
-own text, with no code (below).** `write_atomically` names the code in its error, so that a failure
-seen in a log says which it was:
-- **Retried until the wait ran out:** `the file stayed in use: Windows error <n>`, `<n>` being the
-  last try's code.
-- **Failed at once:** `the file could not be replaced: Windows error <n>`.
-- **On a system other than Windows**, the rename is one attempt, and the system's own text for the
-  code stands in place of `Windows error <n>`, such as `Permission denied (os error 13)`.
+**Every other failure of the rename MUST fail at once. Every writer's error MUST say which step
+failed, and MUST end with the system's own error number where the system gave one** (architect,
+2026-12-28, for E1.18-T01-S08, #0636, which replaces the rule that the lease state file's writer and
+the host registry's gave no number), so that a failure seen in a log or a message says which it was:
+
+| What failed | The host registry, the project list, the keeper's files and every other caller of `write_atomically` | The lease state file |
+|---|---|---|
+| The temporary file could not be made | `the temporary file could not be made: Windows error <n>` | `the new state file could not be made: Windows error <n>` |
+| The new content could not be written to it | `the temporary file could not be written: Windows error <n>` | `the new state file could not be written: Windows error <n>` |
+| It could not be flushed to the disk | `the temporary file could not be flushed to the disk: Windows error <n>` | `the new state file could not be flushed to the disk: Windows error <n>` |
+| The rename, retried until the wait ran out, `<n>` being the last try's number | `the file stayed in use: Windows error <n>` | `the state file stayed in use: Windows error <n>` |
+| The rename, failed at once | `the file could not be replaced: Windows error <n>` | `the state file could not be replaced: Windows error <n>` |
+| A folder is at the file's path | `a folder is where the file belongs`, and the host registry and the project list `something that is not a file is where the file belongs` | `a folder is where the state file belongs` |
+
+- **On a system other than Windows**, `error <n>` stands in place of `Windows error <n>`, such as
+  `the file could not be replaced: error 13`, and the rename is one attempt.
+- **The number stands alone.** The text MUST NOT carry the system's own words, which follow the
+  system's language, nor a meaning in English, a path, which would carry the user's profile, or a
+  name.
+- **A failure to which the system gave no number ends at the words.**
 
 These texts are lowercase because each follows its caller's own words, as in
-`The launch request could not be written: the file could not be replaced: Windows error 5`. They
-MUST NOT carry a path, which would carry the user's profile. The lease state file's writer keeps
-its `<why>` ([lease-api.md, Messages](lease-api.md#messages)), and the host registry's writer its
-own text, each with no code; both retry the same failures as above. **This list, the access-denied
-rule included, applies to every writer that replaces a file through `agentspace-state`'s
-`sys::replace`**, the lease store's writer of the lease state file among them, which keeps its own
-bounds, every 20 milliseconds for up to 10 seconds (the architect, 2026-11-30, ruling R9 of
-v1.0-T02).
+`The launch request could not be written: the file could not be replaced: Windows error 5`. The lease
+state file's are its `<why>` ([lease-api.md, Messages](lease-api.md#messages)). **One replace,
+`agentspace-state`'s, serves every writer, so this list, the access-denied rule included, applies to
+each**, the lease store's writer of the lease state file among them, which keeps its own bounds,
+every 20 milliseconds for up to 10 seconds (the architect, 2026-11-30, ruling R9 of v1.0-T02).
 
 **Every other write on this page is one attempt, with no retry:** `config`'s replace, its backup
 and a new `config`, the alias file's move, a host's operator alias's move, a project's stable
@@ -491,7 +499,7 @@ for the push stamp and the host registry, a host's folder for that host's push s
 into a folder that is missing fails, and leaves nothing behind.
 `agentspace-state`'s `write_atomically` is that replace, for every file the rewrite writes this way,
 and `write_atomically_within` is the same replace with the caller's wait, which the host registry
-uses with its 10 seconds.
+and the project list use with their 10 seconds.
 
 ## Every file at a glance
 
