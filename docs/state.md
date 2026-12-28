@@ -530,12 +530,26 @@ and to no write that is one attempt (below).
   `MoveFileEx`. `ReplaceFile` goes through, and MUST NOT be used for these files: a program that
   looked all the while found no file in 11,522 of 41,307 looks, and a missing file is read as no
   records.
-- **The thread alone does not do it, and it is not shown that this file alone does.** Two more rounds of 4 minutes on the
-  same four hosts, each way side by side: with no open, 36 of 167,665 refused, against 0 of 145,180 with
-  the file opened, 0 of 120,060 with the temporary file opened in its place, and 1 of 145,495 with the
-  file opened for its attributes alone; then, in a round with far fewer refusals, 5 of 127,110 with no
-  open, 4 of 127,245 with the thread and no open, 2 of 115,530 with a sleep of 1 millisecond in its
-  place, 0 of 89,965 with one of 20, and 0 of 114,765 with the file opened.
+- **The thread alone does not do it, and it is not shown that opening this file is the only cure.** Two
+  more rounds of 4 minutes were run on the same four hosts, every way of a round side by side. The
+  second had far fewer refusals, so its numbers are thin:
+
+  | Way | Round | Replaces | Refused at least once |
+  |---|---|---|---|
+  | No open | 1 | 167,665 | 36 |
+  | The file opened | 1 | 145,180 | 0 |
+  | The temporary file opened in its place | 1 | 120,060 | 0 |
+  | The file opened for its attributes alone | 1 | 145,495 | 1 |
+  | No open | 2 | 127,110 | 5 |
+  | The thread, and no open | 2 | 127,245 | 4 |
+  | A sleep of 1 millisecond in its place | 2 | 115,530 | 2 |
+  | A sleep of 20 milliseconds in its place | 2 | 89,965 | 0 |
+  | The file opened | 2 | 114,765 | 0 |
+
+  So opening the temporary file did as well, and a sleep of 20 milliseconds may. The writer opens the
+  file to be replaced, since that is the one seen held, and MUST NOT rest on a sleep, which a slower
+  machine can outlast (architect, 2026-12-28). **Over all four rounds, 104 of 689,215 replaces were
+  refused with no open first, and 0 of 697,605 with this file opened first.**
 - **Not known:** why the open keeps the refusal away, and how often Windows 11 refuses, which was
   not measured.
 
