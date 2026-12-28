@@ -178,6 +178,24 @@
        ]
       }
      ]
+    },
+    {
+     "name": "E1.18-T01-S08",
+     "subagents": [
+      {
+       "name": "implementer",
+       "model": "Opus",
+       "effort": "high"
+      },
+      {
+       "name": "reviewer",
+       "model": "Opus",
+       "effort": "high",
+       "after": [
+        "implementer"
+       ]
+      }
+     ]
     }
    ]
   }
