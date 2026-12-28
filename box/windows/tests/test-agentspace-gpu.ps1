@@ -1542,11 +1542,11 @@ try {
     try { [void](Get-AgentspaceGpuWorkProgram 0) } catch { $said = [string]$_.Exception.Message }
     Assert-WtEqual $said ('what runs from ' + $workDir + ' could not be read in 0 seconds') 'Past its limit'
   }
-  Test-WtGpuCase 'Host (text) [W-ASK-KINDS]: An install asks again for every failure one more ask can change, and for a driver that is not there only after its setup' {
+  Test-WtGpuCase 'Host (text) [W-ASK-KINDS]: An install and a fetch ask again for every failure one more ask can change, and for a driver that is not there only after the setup' {
     $kinds = @($ast.EndBlock.Statements | Where-Object { $_.Extent.Text -clike '$askAgainKinds =*' } | ForEach-Object { $_.Extent.Text })
     Assert-WtEqual ($kinds -join '|') '$askAgainKinds = @(''license'', ''no-gpu'', ''no-answer'', ''exit'', ''unreadable'')' 'The kinds'
     $asks = @($ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.CommandAst] -and $n.GetCommandName() -eq 'Wait-AgentspaceGpuCheck' }, $true) | ForEach-Object { $_.Extent.Text })
-    Assert-WtEqual ($asks -join '|') 'Wait-AgentspaceGpuCheck ($askAgainKinds + ''not-installed'')|Wait-AgentspaceGpuCheck $askAgainKinds' 'The asks, after the setup and before a download'
+    Assert-WtEqual ($asks -join '|') 'Wait-AgentspaceGpuCheck ($askAgainKinds + ''not-installed'')|Wait-AgentspaceGpuCheck $askAgainKinds|Wait-AgentspaceGpuCheck $askAgainKinds' 'The asks, after the setup, before a download and before a fetch'
   }
   Test-WtGpuCase 'Host (text): Every program is named by its full path, and nothing restarts the host' {
     foreach ($want in @('C:\Windows\System32\nvidia-smi.exe', 'C:\Windows\System32\tar.exe', 'C:\ProgramData\agentspace')) {

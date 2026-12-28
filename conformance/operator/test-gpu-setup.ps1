@@ -474,20 +474,36 @@ function Add-GsNoAheadProblems($P, $H, $S, $Run) {
   Add-GsNoNoteProblem $P $H
 }
 $desktopMissing = @{ 'desktop check' = @($noSignIn, "agentspace-result 0 The desktop works.`r`n") }
-if (Get-Selected 'ahead-unknown') {
-  $name = "${gs}: An ahead command whose send is not known to have been taken is not sent again, is one gpu warning and never the run's failure, and the step does the work itself (plants gs27-ahead-failure-fails-run, gs29-ahead-sent-twice)"
+# A send that names no command: AWS may have taken it. For a command that installs it is one that is not known to have
+# ended, so the driver is installed though its check passes, and no end is asked for, since there is no ID to ask by.
+# For one that only fetches it changes nothing of the step.
+function Test-GsUnknownSend([string]$Id, [string]$What, [string]$State, [string]$Kind, [string]$Asked) {
+  if (-not (Get-Selected $Id)) { return }
+  $name = "${gs}: $What (plants gs27-ahead-failure-fails-run, gs29-ahead-sent-twice, $Kind)"
   Invoke-HpInHome -Name $name -Body {
     param($h, $s)
-    Initialize-GsHome $h $s -State 'failed'
-    Set-GsScenario $h $s -Sends @('{"Command":{}}', $zeroSend) -Gpu $desktopMissing
+    Initialize-GsHome $h $s -State $State
+    Set-GsScenario $h $s -Sends @('{"Command":{}}', $zeroSend)
     $r = Invoke-GsProvision $h $s
     $p = New-HpProblems
-    Add-GsNoAheadProblems $p $h $s $r
-    $sends = @(Get-GsAheadSends @(Get-HpCalls $s)).Count
+    Add-HpRunProblems $p $r 0
+    Add-GsAskedProblem $p $s $Asked
+    $calls = @(Get-HpCalls $s)
+    $sends = @(Get-GsAheadSends $calls).Count
     if ($sends -ne 1) { $p.Add("The ahead command was sent $sends times, not once") }
+    $asks = @(Get-GsAheadAsks $calls).Count
+    if ($asks -ne 0) { $p.Add("The end of a command that AWS named no ID for was asked $asks times") }
+    $warnings = @((Get-GsLog $h).Lines | Where-Object { $_.Step -ceq 'gpu' -and $_.Outcome -ceq 'warning' }).Count
+    if ($warnings -ne 1) { $p.Add("The log does not hold one gpu warning line. Found: $(Format-GsLog (Get-GsLog $h).Lines)") }
+    Add-GsReadyProblem $p $h
+    Add-GsNoNoteProblem $p $h
     Write-HpProblems $name $p
   }
 }
+Test-GsUnknownSend -Id 'ahead-unknown' -What 'An ahead command that installs, whose send is not known to have been taken, is not sent again, is one gpu warning and never the run''s failure, and the step installs the driver though every check passes' `
+  -State 'failed' -Kind 'gs31-unknown-send-forgotten' -Asked "$threeChecks,driver install,$threeChecks,viewer check"
+Test-GsUnknownSend -Id 'ahead-unknown-ready' -What 'An ahead command that only fetches, whose send is not known to have been taken, is one gpu warning and the step installs nothing that works' `
+  -State 'ready' -Kind 'gs28-unended-fetch-installs-driver' -Asked $fullAsked
 $throttled = 'An error occurred (ThrottlingException) when calling the SendCommand operation: Rate exceeded'
 if (Get-Selected 'ahead-retried') {
   $name = "${gs}: An ahead command that AWS surely did not take is sent again, and once taken it is asked for and logged as any other (plant gs30-ahead-not-tried-again)"
