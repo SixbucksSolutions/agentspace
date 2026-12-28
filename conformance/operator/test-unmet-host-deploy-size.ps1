@@ -35,13 +35,42 @@
 # The program under test is the one AGENTSPACE_OPERATOR_CMD names; unset, it takes its default from
 # conformance/defaults.ps1 (docs/conformance.md, "Naming the program under test").
 #
-# Run as: pwsh -NoProfile -File conformance/operator/test-unmet-host-deploy-size.ps1
+# Run as: pwsh -NoProfile -File conformance/operator/test-unmet-host-deploy-size.ps1 [-Case <wildcard>]
+#
+# -Case runs a part of the file, so that several hosts can run its parts at once (#0633). The wildcard is matched
+# against a case's key, `<row>.<part>`, or `<row>-held-<what>.<part>` for the cases that wait out hosts.lock's 30
+# seconds, so that `*.A` runs part A, `deploy-lock*` one row, and `*-held*` the ten held cases. Every case has
+# exactly one key. **A run that gives -Case is not a complete run.** A -Case that selects no case fails: its run
+# counts no result. The six parts, their cases and the seconds each is estimated to take (not measured: estimates
+# from the whole file's 544 seconds on a Windows test host, with about 31 for each held case):
+#   -Case *.A   19 cases, about 85 s:   deploy-plain, deploy-args, deploy-record, deploy-step4-nofile
+#   -Case *.B   54 cases, about 95 s:   deploy-line, deploy-step4-held
+#   -Case *.C   30 cases, about 90 s:   deploy-lock, deploy-fail-after-held-remove-swimcoach
+#   -Case *.D   14 cases, about 80 s:   deploy-fail-after-describe-host, deploy-fail-after-parameter-host,
+#                                       deploy-fail-after-held-remove-host
+#   -Case *.E   21 cases, about 95 s:   deploy-fail-after-parameter-swimcoach, deploy-fail-after-held-write-swimcoach
+#   -Case *.F   20 cases, about 90 s:   deploy-fail-after-describe-swimcoach, deploy-step4,
+#                                       deploy-fail-after-held-write-host
+# A new case MUST be run through Test-SizeCase, under the key of its group.
+param(
+  [string]$Case = '*'
+)
 . (Join-Path $PSScriptRoot 'host-commands-common.ps1')
 
 $ErrorActionPreference = 'Stop'
 $signIn = "agentspace: AWS sign-in has expired. Run 'aws login --remote' and open its link in a fresh Incognito window, then retry."
 $deployFailed = 'agentspace: Stack deploy failed; see the stack events in the console.'
 $templatePattern = 're:\\\.agentspace\\operator\\[0-9a-f]{32}\\agentspace\.yaml$'
+
+# -Case under a name of its own: PowerShell's names have no case, so the loops' `$case` would hide `$Case`.
+$script:CaseSelector = $Case
+# The key of the group of cases being run, set before each group.
+$script:CaseKey = ''
+# Test-HostCase, with its parameters, when -Case selects the group's key. Every case MUST be run through it.
+function Test-SizeCase {
+  if (-not $script:CaseKey) { throw 'A case has no key' }
+  if ($script:CaseKey -like $script:CaseSelector) { Test-HostCase @args }
+}
 
 # The `cloudformation deploy` call of Calls by command, as a list of arguments (as test-unmet-host-deploy.ps1's).
 function Get-DeployCall([string]$Stack, [string[]]$Overrides = @()) {
@@ -152,7 +181,7 @@ Invoke-HostFile -FileName 'test-unmet-host-deploy-size.ps1' -Body {
     Merge-Scenario (Get-HealthyAnswers -Id $idNew) @{ $(if ($Target -eq 'swimcoach') { $swKey } else { $hostKey }) = $steps }
   }
   function Test-Usage([string]$Name, [AllowEmptyString()][string[]]$Arguments, [string]$Message, [scriptblock]$Setup = {}, [hashtable]$Environment = @{}) {
-    Test-HostCase $Name $Arguments @{ Exit = 1; Stderr = "$Message`n"; Calls = @() } -Setup $Setup -Environment $Environment
+    Test-SizeCase $Name $Arguments @{ Exit = 1; Stderr = "$Message`n"; Calls = @() } -Setup $Setup -Environment $Environment
   }
   $setupInitial = { Set-HostsRecords $initial }
   # swimcoach's stack exists, so that its existence check finds a state an update starts from.
@@ -164,7 +193,8 @@ Invoke-HostFile -FileName 'test-unmet-host-deploy-size.ps1' -Body {
   # Row: A plain deploy of a host does not change its type when stack-parameters.json names another
   # ======================================================================================================
   $r9 = 'deploy-plain'
-  Test-HostCase "${r9}: a plain deploy of swimcoach's host, with stack-parameters.json naming InstanceType $type4 and its stack at $type1, passes no InstanceType and none of the file's value, leaves the file, and records $type1, the stack's" @('deploy', '-Host', 'swimcoach') @{
+  $script:CaseKey = "$r9.A"
+  Test-SizeCase "${r9}: a plain deploy of swimcoach's host, with stack-parameters.json naming InstanceType $type4 and its stack at $type1, passes no InstanceType and none of the file's value, leaves the file, and records $type1, the stack's" @('deploy', '-Host', 'swimcoach') @{
     Exit = 0; Calls = 'any'; SshCalls = 'any'; ScpCalls = 'any'
     Check = { param($run, $started)
       $d = @(Get-AwsCalls | Where-Object { $_.a[1] -ceq 'deploy' })
@@ -183,6 +213,7 @@ Invoke-HostFile -FileName 'test-unmet-host-deploy-size.ps1' -Body {
   # Row: The command line (operator.md, "Which checks show it", the first v0.09 row)
   # ======================================================================================================
   $r1 = 'deploy-line'
+  $script:CaseKey = "$r1.B"
   # Each line passes the host checks and goes on to the AWS stand-in: the deploy of swimcoach's stack with
   # InstanceType last, and the read of its stack. Nothing on stderr names -InstanceType (v0.07's check 6
   # printed `-InstanceType needs -Host <project> of a host that is not the box; ...`, which no line prints).
@@ -196,7 +227,7 @@ Invoke-HostFile -FileName 'test-unmet-host-deploy-size.ps1' -Body {
     )) {
     $quiet = $case[1] -contains '-Quiet'
     $errText = if ($quiet) { "$noIdSw`n" } else { Join-Lines @($depSw, $noIdSw) }
-    Test-HostCase "${r1}: deploy -InstanceType $type2 $($case[0]) passes the host checks and reaches the AWS stand-in, with swimcoach's stack" ([string[]]$case[1]) @{
+    Test-SizeCase "${r1}: deploy -InstanceType $type2 $($case[0]) passes the host checks and reaches the AWS stand-in, with swimcoach's stack" ([string[]]$case[1]) @{
       Exit = 1; Stderr = $errText; Calls = 'any'
       Check = { param($run, $started)
         $c = @(Get-AwsCalls)
@@ -204,16 +235,16 @@ Invoke-HostFile -FileName 'test-unmet-host-deploy-size.ps1' -Body {
         elseif ($c[1].a[$c[1].a.Count - 1] -cne "InstanceType=$type2") { 'The last argument of cloudformation deploy is not InstanceType=<the type>' }
         foreach ($bad in $v07Check6) { if ($run.Stderr.Contains($bad)) { "Stderr holds v0.07's check-6 text '$bad'" } } } } -Setup $setupSw
   }
-  Test-HostCase "${r1}: deploy -InstanceType $type2 with -Host <project> passes the host checks and reaches the AWS stand-in, with the project's stack" @('deploy', '-Host', 'agentspace', '-InstanceType', $type2) @{
+  Test-SizeCase "${r1}: deploy -InstanceType $type2 with -Host <project> passes the host checks and reaches the AWS stand-in, with the project's stack" @('deploy', '-Host', 'agentspace', '-InstanceType', $type2) @{
     Exit = 1; Stderr = (Join-Lines @($depHost, $noIdHost)); Calls = @((Get-CallStack $stack), (Get-DeployCall $stack @("InstanceType=$type2")), (Get-CallStack $stack)) } -Setup {
     Set-Target $initial @{ $hostKey = @(New-Step (New-StackDoc -StackName $stack -Status 'UPDATE_COMPLETE')) }
   }
-  Test-HostCase "${r1}: deploy -InstanceType $type2 with -Host Agentspace, in capitals, finds the project's record and reaches the AWS stand-in" @('deploy', '-Host', 'Agentspace', '-InstanceType', $type2) @{
+  Test-SizeCase "${r1}: deploy -InstanceType $type2 with -Host Agentspace, in capitals, finds the project's record and reaches the AWS stand-in" @('deploy', '-Host', 'Agentspace', '-InstanceType', $type2) @{
     Exit = 1; Stderr = (Join-Lines @($depHost, $noIdHost)); Calls = @((Get-CallStack $stack), (Get-DeployCall $stack @("InstanceType=$type2")), (Get-CallStack $stack)) } -Setup {
     Set-Target $initial @{ $hostKey = @(New-Step (New-StackDoc -StackName $stack -Status 'UPDATE_COMPLETE')) }
   }
   # An instance type the EC2 driver's map holds no size for is accepted: the operator knows no size (D67).
-  Test-HostCase "${r1}: deploy -InstanceType m9g.metal-24xl, a latest-family type that no size maps to, is passed on as it is" @('deploy', '-Host', 'swimcoach', '-InstanceType', 'm9g.metal-24xl') @{
+  Test-SizeCase "${r1}: deploy -InstanceType m9g.metal-24xl, a latest-family type that no size maps to, is passed on as it is" @('deploy', '-Host', 'swimcoach', '-InstanceType', 'm9g.metal-24xl') @{
     Exit = 1; Calls = 'any'
     Check = { param($run, $started)
       $c = @(Get-AwsCalls)
@@ -227,7 +258,7 @@ Invoke-HostFile -FileName 'test-unmet-host-deploy-size.ps1' -Body {
     )) {
     Test-Usage "${r1}: deploy -InstanceType $type2 $($case[0]) goes on to the home and system folder checks: with SystemRoot unset it reports the system folder, makes no call and writes no lock" ([string[]]$case[1]) $noSystem -Setup $setupInitial -Environment @{ SystemRoot = $null }
   }
-  Test-HostCase "${r1}: the system folder check writes nothing for deploy -InstanceType: no hosts folder, no alias, no ssh config, hosts.json as it was" @('deploy', '-Host', 'swimcoach', '-InstanceType', $type2) @{
+  Test-SizeCase "${r1}: the system folder check writes nothing for deploy -InstanceType: no hosts folder, no alias, no ssh config, hosts.json as it was" @('deploy', '-Host', 'swimcoach', '-InstanceType', $type2) @{
     Exit = 1; Stderr = "$noSystem`n"; Calls = @()
     Check = { param($run, $started)
       Get-NothingSignedProblems
@@ -268,7 +299,7 @@ Invoke-HostFile -FileName 'test-unmet-host-deploy-size.ps1' -Body {
   Test-Usage "${r1}: the form check comes before the host checks: deploy -All -InstanceType Bad" @('deploy', '-All', '-InstanceType', 'Bad') (& $typeMsg 'Bad') -Setup $setupInitial
   Test-Usage "${r1}: -InstanceType with no value, as the last argument of deploy -Host swimcoach" @('deploy', '-Host', 'swimcoach', '-InstanceType') 'agentspace: -InstanceType needs a value.' -Setup $setupInitial
   Test-Usage "${r1}: -InstanceType given twice to deploy -Host swimcoach" @('deploy', '-Host', 'swimcoach', '-InstanceType', $type2, '-InstanceType', $type4) 'agentspace: -InstanceType is given more than once.' -Setup $setupInitial
-  Test-HostCase "${r1}: deploy -Host nobody -InstanceType <type> is refused for the project's missing record, after the form check and with no AWS call" @('deploy', '-Host', 'nobody', '-InstanceType', $type2) @{
+  Test-SizeCase "${r1}: deploy -Host nobody -InstanceType <type> is refused for the project's missing record, after the form check and with no AWS call" @('deploy', '-Host', 'nobody', '-InstanceType', $type2) @{
     Exit = 1; Stderr = "agentspace: Project 'nobody' has no host; provision -Host nobody makes one.`n"; Calls = @() } -Setup $setupInitial
 
   # ======================================================================================================
@@ -276,14 +307,15 @@ Invoke-HostFile -FileName 'test-unmet-host-deploy-size.ps1' -Body {
   # What they do not show: a file that names InstanceType beside a host's stack.
   # ======================================================================================================
   $r3 = 'deploy-args host'
-  Test-HostCase "${r3}: a host's stack it updates, with a file that names InstanceType and no -InstanceType, passes no parameter at all, and leaves the file" @('deploy', '-Host', 'agentspace') @{
+  $script:CaseKey = 'deploy-args.A'
+  Test-SizeCase "${r3}: a host's stack it updates, with a file that names InstanceType and no -InstanceType, passes no parameter at all, and leaves the file" @('deploy', '-Host', 'agentspace') @{
     Exit = 1; Stderr = (Join-Lines @($depHost, $noIdHost)); Calls = @((Get-CallStack $stack), (Get-DeployCall $stack), (Get-CallStack $stack))
     Check = { param($run, $started) if (-not (Test-SameBytes (Get-FileBytesOrNull $fx.ParamsFile) $script:ParamsBytes)) { 'stack-parameters.json was changed' } } } -Setup {
     Set-Target $initial @{ $hostKey = @(New-Step (New-StackDoc -StackName $stack -Status 'UPDATE_COMPLETE')) }
     & $paramsWithType
     $script:ParamsBytes = Get-FileBytesOrNull $fx.ParamsFile
   }
-  Test-HostCase "${r3}: a host's stack it updates, with a file that names InstanceType and -InstanceType $type2, passes InstanceType=$type2 alone" @('deploy', '-Host', 'agentspace', '-InstanceType', $type2) @{
+  Test-SizeCase "${r3}: a host's stack it updates, with a file that names InstanceType and -InstanceType $type2, passes InstanceType=$type2 alone" @('deploy', '-Host', 'agentspace', '-InstanceType', $type2) @{
     Exit = 1; Stderr = (Join-Lines @($depHost, $noIdHost)); Calls = @((Get-CallStack $stack), (Get-DeployCall $stack @("InstanceType=$type2")), (Get-CallStack $stack)) } -Setup {
     Set-Target $initial @{ $hostKey = @(New-Step (New-StackDoc -StackName $stack -Status 'UPDATE_COMPLETE')) }
     & $paramsWithType
@@ -292,7 +324,7 @@ Invoke-HostFile -FileName 'test-unmet-host-deploy-size.ps1' -Body {
   # A linux/arm64 host's creation parameters: ImageId=<image> right after CaPublicKey (dev lead, 2026-11-28, for v1.0-T00, pin L2).
   $createOverrides = @("SshPublicKey=$($fx.PubKey)", "SubnetId=$($fx.SubnetValue)", "VpcId=$($fx.VpcValue)", "HostName=$stack", "CaPublicKey=$ca", "ImageId=$($script:StandInImage)")
   $armParameter = $script:ArmImageParameter
-  Test-HostCase "${r3}: a new host's stack, with a file that names InstanceType $type4 and -InstanceType $type2, passes the creation parameters and InstanceType=$type2 last, and not the file's value" @('deploy', '-Host', 'agentspace', '-InstanceType', $type2) @{
+  Test-SizeCase "${r3}: a new host's stack, with a file that names InstanceType $type4 and -InstanceType $type2, passes the creation parameters and InstanceType=$type2 last, and not the file's value" @('deploy', '-Host', 'agentspace', '-InstanceType', $type2) @{
     Exit = 1; Calls = @((Get-CallStack $stack), (Get-CallGetParameter $armParameter), (Get-DeployCall $stack ($createOverrides + "InstanceType=$type2")), (Get-CallStack $stack)) } -Setup {
     Set-Target $initialCreating @{ $hostKey = @((New-Step '' (Get-DoesNotExist $stack) 254), (New-Step (New-StackDoc -StackName $stack))) }
     & $paramsWithType
@@ -302,13 +334,14 @@ Invoke-HostFile -FileName 'test-unmet-host-deploy-size.ps1' -Body {
   # Row: The record of the type, after a successful cloudformation deploy
   # ======================================================================================================
   $r4 = 'deploy-record'
+  $script:CaseKey = "$r4.A"
   # The state the removal at step 5 leaves, seen by the stand-in aws at its describe-stacks call: the target
   # with neither instance_id nor instance_type, every other member and record as they were.
   function Get-RemovalProblems([string]$Target) {
     $want = Get-Text (Get-Want $Target '' '')
     if ((Get-HostsAt 'describe-stacks') -cne $want) { 'The record the stack was read under is not the target''s with neither instance_id nor instance_type, every other member and record as they were' }
   }
-  Test-HostCase "${r4}: swimcoach's plain deploy writes the stack's InstanceType $type2, read back, beside the new instance_id, over a record that held $type1, and every other member and record is as it was" @('deploy', '-Host', 'swimcoach') @{
+  Test-SizeCase "${r4}: swimcoach's plain deploy writes the stack's InstanceType $type2, read back, beside the new instance_id, over a record that held $type1, and every other member and record is as it was" @('deploy', '-Host', 'swimcoach') @{
     Exit = 0; Calls = 'any'; SshCalls = 'any'; ScpCalls = 'any'
     Check = { param($run, $started)
       & $registryIs (Get-Want 'swimcoach' $idNew $type2) 'swimcoach''s record holding the new instance ID and the stack''s type, every other record as it was'
@@ -319,51 +352,51 @@ Invoke-HostFile -FileName 'test-unmet-host-deploy-size.ps1' -Body {
       if ($dc.Count -ge 1 -and $dc[0].hosts -cne (Get-Text $initial)) { 'A plain deploy wrote the registry before cloudformation deploy' } } } -Setup {
     Set-Target $initial (Get-SuccessScn 'swimcoach' $type2)
   }
-  Test-HostCase "${r4}: swimcoach's deploy -InstanceType $type2 records the type the stack reports, $type2" @('deploy', '-Host', 'swimcoach', '-InstanceType', $type2) @{
+  Test-SizeCase "${r4}: swimcoach's deploy -InstanceType $type2 records the type the stack reports, $type2" @('deploy', '-Host', 'swimcoach', '-InstanceType', $type2) @{
     Exit = 0; Calls = 'any'; SshCalls = 'any'; ScpCalls = 'any'
     Check = { param($run, $started)
       & $registryIs (Get-Want 'swimcoach' $idNew $type2) "swimcoach's record holding the new instance ID and $type2, every other record as it was"
       Get-RegistryProblems } } -Setup { Set-Target $initial (Get-SuccessScn 'swimcoach' $type2) }
-  Test-HostCase "${r4}: the type is the stack's, never -InstanceType's: deploy -InstanceType $type2 with a stack that reports $type4 records $type4" @('deploy', '-Host', 'swimcoach', '-InstanceType', $type2) @{
+  Test-SizeCase "${r4}: the type is the stack's, never -InstanceType's: deploy -InstanceType $type2 with a stack that reports $type4 records $type4" @('deploy', '-Host', 'swimcoach', '-InstanceType', $type2) @{
     Exit = 0; Calls = 'any'; SshCalls = 'any'; ScpCalls = 'any'
     Check = { param($run, $started)
       & $registryIs (Get-Want 'swimcoach' $idNew $type4) 'swimcoach''s record holding the type the stack reported'
       Get-RegistryProblems } } -Setup { Set-Target $initial (Get-SuccessScn 'swimcoach' $type4) }
-  Test-HostCase "${r4}: swimcoach's record that held no instance_type gains the stack's, with the instance_id, from a plain deploy" @('deploy', '-Host', 'swimcoach') @{
+  Test-SizeCase "${r4}: swimcoach's record that held no instance_type gains the stack's, with the instance_id, from a plain deploy" @('deploy', '-Host', 'swimcoach') @{
     Exit = 0; Calls = 'any'; SshCalls = 'any'; ScpCalls = 'any'
     Check = { param($run, $started)
       & $registryIs (Get-Want 'swimcoach' $idNew $type1) 'swimcoach''s record holding the new instance ID and the stack''s type'
       Get-RegistryProblems } } -Setup {
     Set-Target @((Get-Rec 'swimcoach' 'ready' $idBox ''), $alphaInit, $zeta) (Get-SuccessScn 'swimcoach' $type1)
   }
-  Test-HostCase "${r4}: another host's plain deploy of a stack it updates records the stack's type $type4 and the new instance_id in that host's record alone" @('deploy', '-Host', 'agentspace') @{
+  Test-SizeCase "${r4}: another host's plain deploy of a stack it updates records the stack's type $type4 and the new instance_id in that host's record alone" @('deploy', '-Host', 'agentspace') @{
     Exit = 0; Calls = 'any'; SshCalls = 'any'; ScpCalls = 'any'
     Check = { param($run, $started)
       & $registryIs (Get-Want 'host' $idNew $type4) 'the host''s record holding the new instance ID and the stack''s type, swimcoach''s and every other record as they were'
       Get-RegistryProblems
       Get-RemovalProblems 'host' } } -Setup { Set-Target $initial (Get-SuccessScn 'host' $type4) }
-  Test-HostCase "${r4}: another host's deploy -InstanceType $type2 of a stack it updates records the stack's type $type2" @('deploy', '-Host', 'agentspace', '-InstanceType', $type2) @{
+  Test-SizeCase "${r4}: another host's deploy -InstanceType $type2 of a stack it updates records the stack's type $type2" @('deploy', '-Host', 'agentspace', '-InstanceType', $type2) @{
     Exit = 0; Calls = 'any'; SshCalls = 'any'; ScpCalls = 'any'
     Check = { param($run, $started)
       & $registryIs (Get-Want 'host' $idNew $type2) "the host's record holding the new instance ID and $type2"
       Get-RegistryProblems } } -Setup { Set-Target $initial (Get-SuccessScn 'host' $type2) }
-  Test-HostCase "${r4}: another host's deploy -InstanceType $type2 of a stack it creates records the stack's type in a record that stays creating, with its last_attempt_at and no other change" @('deploy', '-Host', 'agentspace', '-InstanceType', $type2) @{
+  Test-SizeCase "${r4}: another host's deploy -InstanceType $type2 of a stack it creates records the stack's type in a record that stays creating, with its last_attempt_at and no other change" @('deploy', '-Host', 'agentspace', '-InstanceType', $type2) @{
     Exit = 0; Calls = 'any'; SshCalls = 'any'; ScpCalls = 'any'
     Check = { param($run, $started)
       & $registryIs (Get-Want 'host' $idNew $type2 'creating') 'the host''s record, still creating, holding the new instance ID and the stack''s type'
       Get-RegistryProblems } } -Setup { Set-Target $initialCreating (Get-SuccessScn 'host' $type2 -Create) }
-  Test-HostCase "${r4}: a deploy of a new stack with no -InstanceType records the type the stack reports, the template's default" @('deploy', '-Host', 'agentspace') @{
+  Test-SizeCase "${r4}: a deploy of a new stack with no -InstanceType records the type the stack reports, the template's default" @('deploy', '-Host', 'agentspace') @{
     Exit = 0; Calls = 'any'; SshCalls = 'any'; ScpCalls = 'any'
     Check = { param($run, $started)
       & $registryIs (Get-Want 'host' $idNew $type1 'creating') 'the host''s record holding the new instance ID and the stack''s type'
       Get-RegistryProblems } } -Setup { Set-Target $initialCreating (Get-SuccessScn 'host' $type1 -Create) }
   $long64 = 'm9g.' + ('x' * 60)
-  Test-HostCase "${r4}: a type of 64 characters, the member's longest, is recorded as the stack reports it" @('deploy', '-Host', 'swimcoach') @{
+  Test-SizeCase "${r4}: a type of 64 characters, the member's longest, is recorded as the stack reports it" @('deploy', '-Host', 'swimcoach') @{
     Exit = 0; Calls = 'any'; SshCalls = 'any'; ScpCalls = 'any'
     Check = { param($run, $started)
       & $registryIs (Get-Want 'swimcoach' $idNew $long64) 'swimcoach''s record holding the 64-character type'
       Get-RegistryProblems } } -Setup { Set-Target $initial (Get-SuccessScn 'swimcoach' $long64) }
-  Test-HostCase "${r4}: a type the stand-in changes between two deploys is recorded anew by the second" @('deploy', '-Host', 'swimcoach', '-InstanceType', $type2) @{
+  Test-SizeCase "${r4}: a type the stand-in changes between two deploys is recorded anew by the second" @('deploy', '-Host', 'swimcoach', '-InstanceType', $type2) @{
     Exit = 0; Calls = 'any'; SshCalls = 'any'; ScpCalls = 'any'
     Check = { param($run, $started)
       & $registryIs (Get-Want 'swimcoach' $idNew $type2) "swimcoach's record holding $type2 after the first deploy"
@@ -374,7 +407,7 @@ Invoke-HostFile -FileName 'test-unmet-host-deploy-size.ps1' -Body {
       if ($r2.ExitCode -ne 0) { 'The second deploy did not succeed' }
       & $registryIs (Get-Want 'swimcoach' $idNew $type4) "swimcoach's record holding $type4 after the second deploy"
       Get-RegistryProblems } } -Setup { Set-Target $initial (Get-SuccessScn 'swimcoach' $type2) }
-  Test-HostCase "${r4}: the second deploy of a host, after a first that recorded $type2, records the type the stack now reports, $typeL" @('deploy', '-Host', 'agentspace') @{
+  Test-SizeCase "${r4}: the second deploy of a host, after a first that recorded $type2, records the type the stack now reports, $typeL" @('deploy', '-Host', 'agentspace') @{
     Exit = 0; Calls = 'any'; SshCalls = 'any'; ScpCalls = 'any'
     Check = { param($run, $started)
       & $registryIs (Get-Want 'host' $idNew $type2) "the host's record holding $type2 after the first deploy"
@@ -390,7 +423,7 @@ Invoke-HostFile -FileName 'test-unmet-host-deploy-size.ps1' -Body {
   # be seen, so the watcher is shown to see.)
   foreach ($target in 'swimcoach', 'host') {
     $tg = $target
-    Test-HostCase "${r4}: the instance_id and the instance_type are written in one write ($tg): no text of hosts.json holds one without the other, and the watcher saw the record before, with neither, and after" (Get-ArgsOf $tg $type2) @{
+    Test-SizeCase "${r4}: the instance_id and the instance_type are written in one write ($tg): no text of hosts.json holds one without the other, and the watcher saw the record before, with neither, and after" (Get-ArgsOf $tg $type2) @{
       Exit = 0; Calls = 'any'; SshCalls = 'any'; ScpCalls = 'any'
       Check = { param($run, $started)
         $seen = @(Stop-HostsWatcher)
@@ -421,23 +454,24 @@ Invoke-HostFile -FileName 'test-unmet-host-deploy-size.ps1' -Body {
       $kinds = if ($tg -eq 'swimcoach') { $kindsSwStop } else { $kindsHostStop }
       $lab = "$tg, $(if ($ty) { "with -InstanceType $ty" } else { 'with no -InstanceType' })"
       $argv = Get-ArgsOf $tg $ty
+      $script:CaseKey = if ($tg -eq 'swimcoach') { "$r5-describe-swimcoach.F" } else { "$r5-describe-host.D" }
       # describe-stacks fails: its text, exit 1, no instance_id and no instance_type (a plain deploy loses its type here too, pin P30), no sync.
-      Test-HostCase "${r5}: a describe-stacks that fails after a successful cloudformation deploy fails deploy with the CLI's text, exit 1, and leaves the record with no instance_id and no instance_type, and runs no sync ($lab)" $argv @{
+      Test-SizeCase "${r5}: a describe-stacks that fails after a successful cloudformation deploy fails deploy with the CLI's text, exit 1, and leaves the record with no instance_id and no instance_type, and runs no sync ($lab)" $argv @{
         Exit = 1; Stderr = (Join-Lines @($dep, 'agentspace: An error occurred (AccessDenied) when calling the DescribeStacks operation: User is not authorized')); Calls = 'any'
         Check = { param($run, $started) Test-Kinds $kinds; & $registryIs (Get-Want $tg '' '') 'the target''s record with no instance_id and no instance_type, every other record as it was'; Get-RegistryProblems } } -Setup {
         Set-Target $initial (Get-Scn $tg @((New-Step '' 'An error occurred (AccessDenied) when calling the DescribeStacks operation: User is not authorized' 254)))
       }
-      Test-HostCase "${r5}: a describe-stacks that fails because the sign-in has expired prints exactly the sign-in message there, with the same record ($lab)" $argv @{
+      Test-SizeCase "${r5}: a describe-stacks that fails because the sign-in has expired prints exactly the sign-in message there, with the same record ($lab)" $argv @{
         Exit = 1; Stderr = (Join-Lines @($dep, $signIn)); Calls = 'any'
         Check = { param($run, $started) Test-Kinds $kinds; & $registryIs (Get-Want $tg '' '') 'the target''s record with no instance_id and no instance_type' } } -Setup {
         Set-Target $initial (Get-Scn $tg @((New-Step '' 'Unable to locate credentials. You can configure credentials by running "aws login".' 255)))
       }
-      Test-HostCase "${r5}: an answer with no InstanceId output writes neither the instance_id nor the instance_type, whatever it says of the type ($lab)" $argv @{
+      Test-SizeCase "${r5}: an answer with no InstanceId output writes neither the instance_id nor the instance_type, whatever it says of the type ($lab)" $argv @{
         Exit = 1; Stderr = (Join-Lines @($dep, "agentspace: Stack '$sn' has no InstanceId output.")); Calls = 'any'
         Check = { param($run, $started) Test-Kinds $kinds; & $registryIs (Get-Want $tg '' '') 'the target''s record with neither'; Get-RegistryProblems } } -Setup {
         Set-Target $initial (Get-Scn $tg @((New-Step (New-StackDoc -StackName $sn -InstanceType $type2))))
       }
-      Test-HostCase "${r5}: the InstanceId output is checked first: no InstanceId and no InstanceType parameter gives the InstanceId message and writes neither ($lab)" $argv @{
+      Test-SizeCase "${r5}: the InstanceId output is checked first: no InstanceId and no InstanceType parameter gives the InstanceId message and writes neither ($lab)" $argv @{
         Exit = 1; Stderr = (Join-Lines @($dep, "agentspace: Stack '$sn' has no InstanceId output.")); Calls = 'any'
         Check = { param($run, $started) & $registryIs (Get-Want $tg '' '') 'the target''s record with neither' } } -Setup {
         Set-Target $initial (Get-Scn $tg @((New-Step (New-RawStack $sn '' '[]'))))
@@ -473,7 +507,8 @@ Invoke-HostFile -FileName 'test-unmet-host-deploy-size.ps1' -Body {
       $sn = Get-StackName $tg; $dep = Get-DepLine $tg
       $kinds = if ($tg -eq 'swimcoach') { $kindsSwStop } else { $kindsHostStop }
       $lab = "$tg, $(if ($ty) { "with -InstanceType $ty" } else { 'with no -InstanceType' })"
-      Test-HostCase "${r5}: $($v[0]) fails deploy with the no-InstanceType-parameter message, writes the instance_id alone and no instance_type, prints no Instance line and runs no sync ($lab)" (Get-ArgsOf $tg $ty) @{
+      $script:CaseKey = if ($tg -eq 'swimcoach') { "$r5-parameter-swimcoach.E" } else { "$r5-parameter-host.D" }
+      Test-SizeCase "${r5}: $($v[0]) fails deploy with the no-InstanceType-parameter message, writes the instance_id alone and no instance_type, prints no Instance line and runs no sync ($lab)" (Get-ArgsOf $tg $ty) @{
         Exit = 1; Stderr = (Join-Lines @($dep, "agentspace: Stack '$sn' has no InstanceType parameter.")); Calls = 'any'
         Check = { param($run, $started)
           Test-Kinds $kinds
@@ -504,7 +539,8 @@ Invoke-HostFile -FileName 'test-unmet-host-deploy-size.ps1' -Body {
     $afterCalls = $calls.Count
     # Plain: the record keeps its instance_id and its type. With -InstanceType: step 4 removed the type, the instance_id stays.
     $wantRec = if ($ty) { Get-Want $tg (@($idBox, $idA)[[int]($tg -eq 'host')]) '' } else { $initial }
-    Test-HostCase "${r5}: hosts.lock held past its 30 seconds $($case[2]) ($tg, $(if ($ty) { "with -InstanceType $ty" } else { 'with no -InstanceType' })) gives the lock's message, exit 1, no describe-stacks after it, and the record keeps its instance_id$(if (-not $ty) { ' and its instance_type' } else { ', its type removed by step 4' })" (Get-ArgsOf $tg $ty) @{
+    $script:CaseKey = if ($tg -eq 'swimcoach') { "$r5-held-remove-swimcoach.C" } else { "$r5-held-remove-host.D" }
+    Test-SizeCase "${r5}: hosts.lock held past its 30 seconds $($case[2]) ($tg, $(if ($ty) { "with -InstanceType $ty" } else { 'with no -InstanceType' })) gives the lock's message, exit 1, no describe-stacks after it, and the record keeps its instance_id$(if (-not $ty) { ' and its instance_type' } else { ', its type removed by step 4' })" (Get-ArgsOf $tg $ty) @{
       Exit = 1; Calls = 'any'
       Check = { param($run, $started)
         $h = Stop-LockHolder
@@ -524,7 +560,8 @@ Invoke-HostFile -FileName 'test-unmet-host-deploy-size.ps1' -Body {
     $tg = $case[0]; $ty = $case[1]
     $calls = @('cloudformation describe-stacks', 'cloudformation deploy', 'cloudformation describe-stacks')
     $afterCalls = $calls.Count
-    Test-HostCase "${r5}: hosts.lock held past its 30 seconds $($case[2]), after a removal the case lets through ($tg, $(if ($ty) { "with -InstanceType $ty" } else { 'with no -InstanceType' })), gives the lock's message, exit 1, and the record with neither" (Get-ArgsOf $tg $ty) @{
+    $script:CaseKey = if ($tg -eq 'swimcoach') { "$r5-held-write-swimcoach.E" } else { "$r5-held-write-host.F" }
+    Test-SizeCase "${r5}: hosts.lock held past its 30 seconds $($case[2]), after a removal the case lets through ($tg, $(if ($ty) { "with -InstanceType $ty" } else { 'with no -InstanceType' })), gives the lock's message, exit 1, and the record with neither" (Get-ArgsOf $tg $ty) @{
       Exit = 1; Calls = 'any'
       Check = { param($run, $started)
         $h = Stop-LockHolder
@@ -547,13 +584,14 @@ Invoke-HostFile -FileName 'test-unmet-host-deploy-size.ps1' -Body {
   foreach ($target in 'swimcoach', 'host') {
     $tg = $target
     $stackName = Get-StackName $tg
+    $script:CaseKey = "$r6.F"
     foreach ($case in @(
         @('another type', $(if ($tg -eq 'swimcoach') { $type1 } else { $typeL })),
         @('the same type', $type2)
       )) {
       $held = $case[1]
       $recs = if ($tg -eq 'swimcoach') { @((Get-Rec 'swimcoach' 'ready' $idBox $held), $alphaInit, $zeta) } else { @($swInit, (Get-Rec 'agentspace' 'ready' $idA $held), $zeta) }
-      Test-HostCase "${r6}: deploy -InstanceType $type2 removes the instance_type of a record that held $($case[0]) ($held) before cloudformation deploy, changing nothing else ($tg)" (Get-ArgsOf $tg $type2) @{
+      Test-SizeCase "${r6}: deploy -InstanceType $type2 removes the instance_type of a record that held $($case[0]) ($held) before cloudformation deploy, changing nothing else ($tg)" (Get-ArgsOf $tg $type2) @{
         Exit = 1; Calls = 'any'
         Check = { param($run, $started)
           Test-Kinds $(if ($tg -eq 'swimcoach') { $kindsSwStop } else { $kindsHostStop })
@@ -562,7 +600,7 @@ Invoke-HostFile -FileName 'test-unmet-host-deploy-size.ps1' -Body {
         Set-Target $recs (Get-Scn $tg @((New-Step (New-StackDoc -StackName $stackName))))
       }
     }
-    Test-HostCase "${r6}: deploy -InstanceType $type2 leaves a record that held no instance_type without one, and every other record as it was, before cloudformation deploy ($tg)" (Get-ArgsOf $tg $type2) @{
+    Test-SizeCase "${r6}: deploy -InstanceType $type2 leaves a record that held no instance_type without one, and every other record as it was, before cloudformation deploy ($tg)" (Get-ArgsOf $tg $type2) @{
       Exit = 1; Calls = 'any'
       Check = { param($run, $started)
         # Left as it is, in the loose form the case wrote, or rewritten with the same records: either shows the record without a type.
@@ -576,7 +614,7 @@ Invoke-HostFile -FileName 'test-unmet-host-deploy-size.ps1' -Body {
       Set-HostsFile $script:LooseBytes
     }
     # No write without -InstanceType: the bytes at the deploy call are the case's own, even loosely written.
-    Test-HostCase "${r6}: a deploy with no -InstanceType writes nothing before cloudformation deploy, and a cloudformation deploy that fails leaves the registry byte for byte, its type kept, and reads no stack events ($tg) (plant vl2-person-deploy)" (Get-ArgsOf $tg '') @{
+    Test-SizeCase "${r6}: a deploy with no -InstanceType writes nothing before cloudformation deploy, and a cloudformation deploy that fails leaves the registry byte for byte, its type kept, and reads no stack events ($tg) (plant vl2-person-deploy)" (Get-ArgsOf $tg '') @{
       Exit = 1; StderrLines = @($(Get-DepLine $tg), 'An error occurred (ValidationError) when calling the CreateChangeSet operation: no', $deployFailed); Calls = 'any'
       Check = { param($run, $started)
         Test-Kinds @('cloudformation describe-stacks', 'cloudformation deploy')
@@ -587,7 +625,7 @@ Invoke-HostFile -FileName 'test-unmet-host-deploy-size.ps1' -Body {
       Set-Target $initial (Get-Scn $tg @() (New-Step '' "An error occurred (ValidationError) when calling the CreateChangeSet operation: no`n" 255))
       Set-HostsFile $script:LooseBytes
     }
-    Test-HostCase "${r6}: a cloudformation deploy that fails with -InstanceType leaves the record without instance_type, and its instance_id and everything else as they were, and reads no stack events ($tg) (plant vl2-person-deploy)" (Get-ArgsOf $tg $type2) @{
+    Test-SizeCase "${r6}: a cloudformation deploy that fails with -InstanceType leaves the record without instance_type, and its instance_id and everything else as they were, and reads no stack events ($tg) (plant vl2-person-deploy)" (Get-ArgsOf $tg $type2) @{
       Exit = 1; StderrLines = @($(Get-DepLine $tg), 'An error occurred (ValidationError) when calling the CreateChangeSet operation: no', $deployFailed); Calls = 'any'
       Check = { param($run, $started)
         Test-Kinds @('cloudformation describe-stacks', 'cloudformation deploy')
@@ -596,7 +634,8 @@ Invoke-HostFile -FileName 'test-unmet-host-deploy-size.ps1' -Body {
       Set-Target $initial (Get-Scn $tg @() (New-Step '' "An error occurred (ValidationError) when calling the CreateChangeSet operation: no`n" 255))
     }
     # hosts.lock held at step 4: the lock's message, exit 1, no cloudformation deploy.
-    Test-HostCase "${r6}: hosts.lock held past its 30 seconds at step 4 gives the lock's message, exit 1, no cloudformation deploy, and the registry as it was ($tg)" (Get-ArgsOf $tg $type2) @{
+    $script:CaseKey = "$r6-held.B"
+    Test-SizeCase "${r6}: hosts.lock held past its 30 seconds at step 4 gives the lock's message, exit 1, no cloudformation deploy, and the registry as it was ($tg)" (Get-ArgsOf $tg $type2) @{
       Exit = 1; Calls = 'any'
       Check = { param($run, $started)
         Get-LockProblems $run $true
@@ -613,12 +652,13 @@ Invoke-HostFile -FileName 'test-unmet-host-deploy-size.ps1' -Body {
   # Row: A person's deploy's step 4 with no hosts.json
   # ======================================================================================================
   $r7 = 'deploy-step4-nofile'
+  $script:CaseKey = "$r7.A"
   # A missing file reads as a registry with no records (D128, which ends D45's seed): no project has a
   # host, swimcoach included, so a deploy is refused before any AWS call and writes nothing, with or
   # without -InstanceType.
   $noHostMsg = "agentspace: Project 'swimcoach' has no host; provision -Host swimcoach makes one.`n"
   foreach ($line in @(@('deploy', '-Host', 'swimcoach'), @('deploy', '-Host', 'swimcoach', '-InstanceType', $type2))) {
-    Test-HostCase "${r7}: $($line -join ' ') with no hosts.json is refused with the no-host message: no AWS call, and no hosts.json is written (plant R3-missing-file-is-empty)" ([string[]]$line) @{
+    Test-SizeCase "${r7}: $($line -join ' ') with no hosts.json is refused with the no-host message: no AWS call, and no hosts.json is written (plant R3-missing-file-is-empty)" ([string[]]$line) @{
       Exit = 1; Stderr = $noHostMsg; Calls = @(); SshCalls = @(); ScpCalls = @()
       Check = { param($run, $started) if (Test-Path -LiteralPath $fx.HostsFile) { 'A hosts.json was written by a refused deploy' } } } -Setup {
       Remove-HomePath $fx.HostsFile
@@ -630,6 +670,7 @@ Invoke-HostFile -FileName 'test-unmet-host-deploy-size.ps1' -Body {
   # Row: A person's deploy refused while its host's provision.lock is held
   # ======================================================================================================
   $r8 = 'deploy-lock'
+  $script:CaseKey = "$r8.C"
   $refusal = { param([string]$P) "agentspace: A provisioning run or deploy for '$P' is already running; the deploy did not run." }
   # The files of the home, by path, size and time, and the folders: a change anywhere in it shows.
   function Get-HomeSnapshot {
@@ -665,7 +706,7 @@ Invoke-HostFile -FileName 'test-unmet-host-deploy-size.ps1' -Body {
         if ($StdoutFirst -and -not $run.Stdout.StartsWith($StdoutFirst + "`n")) { 'Stdout does not start with the first line of the help the spec names' } } }
     if (-not $StderrPattern) { $expect.Stderr = $Stderr }
     if ($StdoutFirst) { $expect.StdoutAny = $true }
-    Test-HostCase $Name $Arguments $expect -Environment $Environment -Setup {
+    Test-SizeCase $Name $Arguments $expect -Environment $Environment -Setup {
       if ($null -ne $Registry) { Set-HostsFile $Registry } else { Set-HostsRecords $initial }
       Set-AwsScenario @{}
       if ($NoPubKey) { Remove-HomePath $fx.PubKeyFile }
@@ -693,12 +734,12 @@ Invoke-HostFile -FileName 'test-unmet-host-deploy-size.ps1' -Body {
     Test-Refused -Name "${r8}: $($case[0]) is refused while the lock of '$($case[2])' is held: exit 1, exactly the message with the project, nothing on stdout, no AWS call, ssh or scp, and no file of the home changed, hosts.json and its instance_type, provision.log and the operator folder included" -Arguments ([string[]]$case[1]) -Hold $case[2] -Stderr ((& $refusal $case[2]) + "`n") -Log:($case[2] -ceq 'agentspace')
   }
   Test-Refused -Name "${r8}: the lock is under the home's .agentspace folder, which AGENTSPACE_STATE_DIR does not move: deploy -InstanceType with the state folder elsewhere is refused" -Arguments @('deploy', '-Host', 'swimcoach', '-InstanceType', $type2) -Hold 'swimcoach' -Stderr ((& $refusal 'swimcoach') + "`n") -Environment @{ AGENTSPACE_STATE_DIR = (Join-Path $fx.H.Root 'elsewhere') }
-  Test-HostCase "${r8}: swimcoach's lock held does not refuse another host's deploy: deploy -Host <project> goes on to the AWS stand-in" @('deploy', '-Host', 'agentspace', '-InstanceType', $type2) @{
+  Test-SizeCase "${r8}: swimcoach's lock held does not refuse another host's deploy: deploy -Host <project> goes on to the AWS stand-in" @('deploy', '-Host', 'agentspace', '-InstanceType', $type2) @{
     Exit = 1; Stderr = (Join-Lines @($depHost, $noIdHost)); Calls = @((Get-CallStack $stack), (Get-DeployCall $stack @("InstanceType=$type2")), (Get-CallStack $stack)) } -Setup {
     Set-Target $initial @{ $hostKey = @(New-Step (New-StackDoc -StackName $stack -Status 'UPDATE_COMPLETE')) }
     Hold-ProvisionLock 'swimcoach'
   }
-  Test-HostCase "${r8}: another host's lock held does not refuse swimcoach's deploy: deploy -Host swimcoach goes on to the AWS stand-in" @('deploy', '-Host', 'swimcoach', '-InstanceType', $type2) @{
+  Test-SizeCase "${r8}: another host's lock held does not refuse swimcoach's deploy: deploy -Host swimcoach goes on to the AWS stand-in" @('deploy', '-Host', 'swimcoach', '-InstanceType', $type2) @{
     Exit = 1; Stderr = (Join-Lines @($depSw, $noIdSw)); Calls = 'any'; Check = { param($run, $started) Test-Kinds $kindsSwStop } } -Setup {
     Set-Target $initial @{ $swKey = @(New-Step (New-StackDoc -StackName $swStack)) }
     Hold-ProvisionLock 'agentspace'
@@ -735,7 +776,7 @@ Invoke-HostFile -FileName 'test-unmet-host-deploy-size.ps1' -Body {
     )) {
     $tg = $case[1]; $ty = $case[2]; $proj = Get-ProjectOf $tg
     $argv = Get-ArgsOf $tg $ty
-    Test-HostCase "${r8}: $($case[0]): provision.lock of '$proj' alone is held at every call of the stand-in aws, ssh and scp, from the first AWS call to the end of sync, and is free once deploy has exited, the file kept" ([string[]]$argv) @{
+    Test-SizeCase "${r8}: $($case[0]): provision.lock of '$proj' alone is held at every call of the stand-in aws, ssh and scp, from the first AWS call to the end of sync, and is free once deploy has exited, the file kept" ([string[]]$argv) @{
       Exit = 0; Calls = 'any'; SshCalls = 'any'; ScpCalls = 'any'
       Check = { param($run, $started)
         $aws = @(Get-AwsCalls); $ssh = @(Get-SshCalls); $scp = @(Get-ScpCalls)

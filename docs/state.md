@@ -4528,6 +4528,12 @@ sign-in ends** (#0605; D215 E1), so that a keeper started again within the day d
 {"version":0,"read_at":"2026-12-27T15:00:00Z"}
 ```
 
+Its schema is
+[`schemas/state/sign-in-read.state.schema.json`](../schemas/state/sign-in-read.state.schema.json),
+which no program carries (#0613). Where this section and the schema disagree, both are wrong and
+MUST be fixed together. The keeper's reader is stricter than the schema, as the schema's description
+says, and it takes the last of a member named twice.
+
 - **`version`** is the number 0, and **`read_at`** the UTC second at the end of the read, in the form
   `YYYY-MM-DDTHH:MM:SSZ`. **It MUST NOT hold anything else**: no end of a sign-in, account, region,
   profile or ID.
