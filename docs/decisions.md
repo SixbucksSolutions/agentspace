@@ -11587,6 +11587,7 @@ RFC 2119 keywords; the capitals are load-bearing. **Terry, 2026-12-27:** he aske
   - **A build folder that can be made again stays out of the copy:** the project deletes it before the copy, and until v1.18 builds into a folder on the boot disk, where it builds today, by `CARGO_TARGET_DIR` or its tool's own setting.
   - **Every lease line of a moved project gives the lowest figures itself,** 3,000 IOPS and 125 MiB/s, since v1.16 raises a disk that is named without figures. That is the speed its repository had on the boot disk before. mileagedollartracker's line is changed the same way.
 - **B12, Computer Use cannot do the app's part of a move** (tried 2026-12-27, on Terry's word): the Claude app is never granted to Claude, by the app's own rule, and nobody MAY look for a way round it. Clicks in the app are Terry's. What a session on the laptop has tools for, such as archiving, is a keeper's, on his word to it.
+- **B13, what the moves showed** (2026-12-27): a build folder keeps the old path inside it and MUST be made anew after a move or a rename (Xpired: 18 C++ tests failed until it was); a lingering `sftp-server` of the app is cleared by a release and a new lease; the app can show a session as "failed" that runs all the same; and a session on a host cannot be started for Terry while he works over Remote Control. The project's own tests are the check that finds what is left.
 
 ## D224: v1.17 is Rightsize storage on lease grab/release, and #0337 becomes v1.19
 
