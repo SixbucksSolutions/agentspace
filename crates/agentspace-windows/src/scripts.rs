@@ -595,8 +595,8 @@ const GPU_PARTS: [(&str, &str, bool); 3] = [
 ];
 
 /// The GPU setup's ahead command (D244 B5, #0650): on a host whose first sync still runs, it waits for
-/// PowerShell 7 and for this build's own scripts, then runs the three `-Fetch` at the same time, and with
-/// `installs` the installs too, in a row. Run by Run Command under Windows PowerShell 5.1 as SYSTEM, sent
+/// PowerShell 7 and for this build's own scripts, then runs the three `-Fetch` at the same time; with
+/// `installs` it fetches the viewer and Tailscale, and installs all four parts meanwhile. Run by Run Command under Windows PowerShell 5.1 as SYSTEM, sent
 /// as [`gpu_part`]'s is, and under the same three rules: it exits 0, its exit codes are only printed, and
 /// it holds no two braces in a row.
 ///
@@ -613,21 +613,23 @@ const GPU_PARTS: [(&str, &str, bool); 3] = [
 ///   this. An install whose own command is gone is waited for too, in the 20 minutes above.
 /// - **It MUST NOT make the file `alive`**, whose rules `install.ps1` sets as it makes it: the proof of life is
 ///   stamped before each piece, and only where the file is there.
-/// - One piece that fails does not stop the next. The driver is installed last, since its fetch is the longest
-///   and goes on meanwhile.
+/// - One piece that fails does not stop the next. The driver is installed beside the three others, which are
+///   installed in a row, since Windows Installer takes one package at a time. Both at once was run three times on a
+///   GPU host, 2026-12-28.
 fn gpu_ahead(gpu: &str, installs: bool) -> String {
     let scripts: Vec<String> = GPU_AHEAD_SCRIPTS
         .iter()
         .map(|(name, bytes)| ahead_script(name, bytes))
         .collect();
-    let (gate, clear, work) = if installs {
-        (GPU_AHEAD_GATE, GPU_AHEAD_CLEAR, GPU_AHEAD_INSTALLS)
+    let (gate, clear, driver, work) = if installs {
+        (GPU_AHEAD_GATE, GPU_AHEAD_CLEAR, "", GPU_AHEAD_INSTALLS)
     } else {
-        ("", "", "")
+        ("", "", GPU_AHEAD_DRIVER, "")
     };
     GPU_AHEAD
         .replace("<GATE>", gate)
         .replace("<CLEAR>", clear)
+        .replace("<DRIVER>", driver)
         .replace("<INSTALLS>", work)
         .replace("<SCRIPTS>", &scripts.join(",\n"))
         .replace("<GPU>", gpu)
@@ -730,8 +732,7 @@ Start-Sleep -Seconds 1
 if (-not $come) { $line = 'PowerShell 7 and the scripts of this version were not there within 20 minutes, or another install still ran, so nothing was done.' }
 else {
 $fetches = @(
-(Start-AheadPiece 'driver' 'agentspace-gpu.ps1' '-Fetch -Gpu <GPU>'),
-(Start-AheadPiece 'viewer' 'agentspace-dcv.ps1' '-Fetch'),
+<DRIVER>(Start-AheadPiece 'viewer' 'agentspace-dcv.ps1' '-Fetch'),
 (Start-AheadPiece 'route' 'agentspace-tailscale.ps1' '-Fetch')
 )
 $installed = ''
@@ -763,12 +764,19 @@ try { $others = @(Get-CimInstance -ClassName Win32_Process -Filter "Name = 'pwsh
 if ($others.Count -ne 0) { return $false }
 "#;
 
-/// The installs, each waited for before the next is started.
-const GPU_AHEAD_INSTALLS: &str = r#"$done = @(
+/// The driver's fetch, of the command that installs nothing.
+const GPU_AHEAD_DRIVER: &str = r#"(Start-AheadPiece 'driver' 'agentspace-gpu.ps1' '-Fetch -Gpu <GPU>'),
+"#;
+
+/// The installs. The driver's is started first and waited for last: its setup is not Windows Installer's, so it
+/// goes on beside the three others, which wait for each other. It fetches for itself, since a fetch of the driver
+/// beside its install would find that install running.
+const GPU_AHEAD_INSTALLS: &str = r#"$driver = Start-AheadPiece 'driver' 'agentspace-gpu.ps1' '-Install -Gpu <GPU>'
+$done = @(
 (Wait-AheadPiece (Start-AheadPiece 'desktop' 'agentspace-desktop-setup.ps1' '-Install')),
 (Wait-AheadPiece (Start-AheadPiece 'route' 'agentspace-tailscale.ps1' '-Install')),
 (Wait-AheadPiece (Start-AheadPiece 'viewer' 'agentspace-dcv.ps1' '-Install')),
-(Wait-AheadPiece (Start-AheadPiece 'driver' 'agentspace-gpu.ps1' '-Install -Gpu <GPU>'))
+(Wait-AheadPiece $driver)
 )
 $installed = '; installed: ' + ($done -join ', ')
 "#;

@@ -5720,15 +5720,16 @@ it:
 2. **It waits until PowerShell 7 is there and until each of the four scripts it runs has the SHA-256 of the one that the
    operator holds**, for at most 20 minutes. So it MUST NOT run a script of another version, or one that is half copied.
    When it installs it also waits for an install whose own command is gone. When any of these does not come, it does nothing.
-3. **It starts the three fetches at the same time**: `agentspace-gpu.ps1 -Fetch`, `agentspace-dcv.ps1 -Fetch` and
-   `agentspace-tailscale.ps1 -Fetch`. Each downloads and checks its pinned package and installs nothing.
-4. **When it installs, it starts the installs at once, each after the one before**: the desktop, Tailscale, the viewer and
-   the driver, since Windows Installer installs one package at a time. The driver is the last, since its fetch takes the
-   longest. Each install takes what was fetched, and waits for a fetch of its own part that still runs. One that fails does
-   not stop the next, and the step then does it again.
-5. **It ends when all of them have**, and prints one line, such as `agentspace-result 0 fetched: driver 0 in 55 s, viewer 0
-   in 4 s, route 0 in 3 s; installed: desktop restart in 9 s, route 0 in 14 s, viewer 0 in 21 s, driver 0 in 72 s`. `route`
-   is Tailscale, a number is an exit code, `restart` is 3010, and `none` is a piece that did not start.
+3. **It starts the fetches at the same time**: `agentspace-gpu.ps1 -Fetch`, `agentspace-dcv.ps1 -Fetch` and
+   `agentspace-tailscale.ps1 -Fetch`. Each downloads and checks its pinned package and installs nothing. When it installs
+   it leaves the driver's out, since the driver's install fetches for itself.
+4. **When it installs, it starts the installs at once, in two rows beside each other.** One is the driver's alone, whose
+   setup is not Windows Installer's. The other is the desktop, Tailscale and the viewer, each after the one before, since
+   Windows Installer installs one package at a time. The viewer's and Tailscale's take what was fetched, and wait for a
+   fetch of their own that still runs. One that fails does not stop the others, and the step then does it again.
+5. **It ends when all of them have**, and prints one line, such as `agentspace-result 0 fetched: viewer 0 in 4 s, route 0
+   in 3 s; installed: desktop restart in 9 s, route 0 in 14 s, viewer 0 in 40 s, driver 0 in 117 s`. `route` is
+   Tailscale, a number is an exit code, `restart` is 3010, and `none` is a piece that did not start.
    `agentspace-result 1 <why>` says that it did none of its work.
 
 It stamps the host's proof of life before each piece, and **MUST NOT make the file `alive`**, which `sync`'s install makes

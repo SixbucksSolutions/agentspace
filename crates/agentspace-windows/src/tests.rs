@@ -160,7 +160,7 @@ fn encoded_commands() -> Vec<Sent> {
 
 /// The items of `scripts.rs` that are no script of the encoded form: what Run Command sends, a
 /// piece of another script, or no script at all.
-const NOT_ENCODED: [&str; 36] = [
+const NOT_ENCODED: [&str; 37] = [
     "PROGRAM_DATA",
     "WINDOWS_POWERSHELL",
     "plain_errors",
@@ -191,6 +191,7 @@ const NOT_ENCODED: [&str; 36] = [
     "GPU_AHEAD",
     "GPU_AHEAD_GATE",
     "GPU_AHEAD_CLEAR",
+    "GPU_AHEAD_DRIVER",
     "GPU_AHEAD_INSTALLS",
     "gpu_setup",
     "RESTART_MARK",
@@ -810,12 +811,13 @@ fn the_ahead_commands_wait_for_the_scripts_that_sync_sends() {
         let sent = BOX_WINDOWS.iter().find(|(sent, _)| *sent == name).unwrap();
         assert_eq!(sent.1, bytes, "{name}");
         for gpu in GPUS {
-            for (command, _) in ahead_commands(gpu) {
+            for (command, installs) in ahead_commands(gpu) {
                 let line = scripts::ahead_script(name, bytes);
                 assert_eq!(command.matches(&line).count(), 1, "{name}");
                 assert_eq!(
                     command.contains(&format!(" '{name}' '-Fetch")),
-                    !name.contains("desktop"),
+                    // The driver's install fetches for itself.
+                    !name.contains("desktop") && !(installs && name.contains("gpu")),
                     "{name}"
                 );
             }
@@ -828,14 +830,14 @@ fn the_ahead_commands_wait_for_the_scripts_that_sync_sends() {
     );
 }
 
-/// The one that fetches holds nothing of an install. The other installs in a row, the driver last, under the
-/// mutex of the installs, which it does not wait for.
+/// The one that fetches holds nothing of an install. The other starts the driver's install first, which fetches for
+/// itself, and the three others in a row beside it, under the mutex of the installs, which it does not wait for.
 #[test]
 fn an_ahead_command_installs_only_under_the_installs_mutex_and_in_order() {
     for gpu in GPUS {
         let [(fetches, _), (installs, _)] = ahead_commands(gpu);
         let driver_fetch = format!("'agentspace-gpu.ps1' '-Fetch -Gpu {gpu}'");
-        assert!(fetches.contains(&driver_fetch) && installs.contains(&driver_fetch));
+        assert!(fetches.contains(&driver_fetch) && !installs.contains("-Fetch -Gpu"));
         for word in [
             "-Install",
             "Threading.Mutex",
@@ -850,11 +852,13 @@ fn an_ahead_command_installs_only_under_the_installs_mutex_and_in_order() {
             r"'Global\agentspace-gpu-install'",
             "WaitOne(0)",
             "while (-not (Test-AheadScripts)",
-            driver_fetch.as_str(),
+            "'agentspace-dcv.ps1' '-Fetch'",
+            "'agentspace-tailscale.ps1' '-Fetch'",
+            driver_install.as_str(),
             "'agentspace-desktop-setup.ps1' '-Install'",
             "'agentspace-tailscale.ps1' '-Install'",
             "'agentspace-dcv.ps1' '-Install'",
-            driver_install.as_str(),
+            "(Wait-AheadPiece $driver)",
             "ReleaseMutex()",
         ];
         for pair in order.windows(2) {
@@ -1565,18 +1569,26 @@ mod run {
         words.join(" ")
     }
 
-    /// Each fetch waits for the other two, so three in a row would never end; and the driver's waits for the
-    /// desktop's install, so the installs do not wait for the fetches.
+    /// Each fetch waits for the other, so two in a row would never end. The viewer's waits for the desktop's install,
+    /// so the installs do not wait for the fetches. The driver's install waits for the viewer's to end, and the
+    /// desktop's for the driver's to begin, so the driver's goes on beside the three others.
     #[test]
-    fn an_ahead_command_fetches_at_the_same_time_and_installs_meanwhile_in_a_row() {
+    fn an_ahead_command_fetches_at_the_same_time_and_installs_the_driver_beside_the_others() {
         let dir = scratch("ahead");
         let scripts = ahead_stand_ins(&dir, |name| {
             let more = match name {
-                "gpu" => "Wait-File 'desktop-setup-installed'",
+                "dcv" => "Wait-File 'desktop-setup-installed'",
+                _ => "",
+            };
+            let first = match name {
+                "gpu" => {
+                    "[IO.File]::WriteAllText($dir + '\\gpu-installing', ''); Wait-File 'dcv-installed'"
+                }
+                "desktop-setup" => "Wait-File 'gpu-installing'",
                 _ => "",
             };
             format!(
-                "if ($Fetch) {{ [IO.File]::WriteAllText($dir + '\\{name}-fetching', ''); foreach ($one in 'gpu', 'dcv', 'tailscale') {{ Wait-File ($one + '-fetching') }}; {more} }} else {{ Start-Sleep -Milliseconds 300; [IO.File]::WriteAllText($dir + '\\{name}-installed', '') }}"
+                "if ($Fetch) {{ [IO.File]::WriteAllText($dir + '\\{name}-fetching', ''); foreach ($one in 'dcv', 'tailscale') {{ Wait-File ($one + '-fetching') }}; {more} }} else {{ {first}; Start-Sleep -Milliseconds 300; [IO.File]::WriteAllText($dir + '\\{name}-installed', '') }}"
             )
         });
         put(&dir, &scripts);
@@ -1592,11 +1604,11 @@ mod run {
         let said = run_ahead(&dir, &ahead_text(&dir, true, &scripts));
         assert_eq!(
             without_seconds(&said),
-            "agentspace-result 0 fetched: driver 0 in N s, viewer 0 in N s, route 0 in N s; installed: desktop 0 in N s, route 0 in N s, viewer 0 in N s, driver 0 in N s"
+            "agentspace-result 0 fetched: viewer 0 in N s, route 0 in N s; installed: desktop 0 in N s, route 0 in N s, viewer 0 in N s, driver 0 in N s"
         );
         let installs: Vec<String> = ahead_log(&dir)
             .into_iter()
-            .filter(|line| line.contains(" install"))
+            .filter(|line| line.contains(" install") && !line.starts_with("gpu "))
             .collect();
         assert_eq!(
             installs,
@@ -1607,11 +1619,11 @@ mod run {
                 "tailscale install ends",
                 "dcv install begins",
                 "dcv install ends",
-                "gpu installl4 begins",
-                "gpu installl4 ends",
             ]
         );
-        assert!(ahead_log(&dir).contains(&"gpu fetchl4 ends".to_string()));
+        let log = ahead_log(&dir);
+        assert!(log.contains(&"gpu installl4 ends".to_string()));
+        assert!(!log.iter().any(|line| line.starts_with("gpu fetch")));
         assert!(
             std::fs::metadata(&alive).unwrap().modified().unwrap()
                 > old + std::time::Duration::from_secs(1800)
@@ -1634,7 +1646,7 @@ mod run {
         let said = run_ahead(&dir, &ahead_text(&dir, true, &scripts));
         assert_eq!(
             without_seconds(&said),
-            "agentspace-result 0 fetched: driver 0 in N s, viewer 0 in N s, route 1 in N s; installed: desktop restart in N s, route 1 in N s, viewer 0 in N s, driver 0 in N s"
+            "agentspace-result 0 fetched: viewer 0 in N s, route 1 in N s; installed: desktop restart in N s, route 1 in N s, viewer 0 in N s, driver 0 in N s"
         );
         assert!(!dir.join("agentspace").join("alive").exists());
     }
