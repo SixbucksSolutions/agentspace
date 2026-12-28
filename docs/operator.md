@@ -3717,7 +3717,16 @@ these that holds:
   host with a role of its own keeps it, and a host on the shared ones keeps those. The template gives a stack with both
   parameters empty exactly what it gave before v1.19.
 - **An operator older than v1.19 MUST NOT deploy a host that is on the shared ones.** Its template has neither parameter,
-  so it would make the host a role and a group of its own and try to put them on a running machine.
+  so its deploy would make the host a role and a group of its own and try to put them on the machine. **That loses no disk:**
+  by AWS's documentation neither change replaces the instance. A change of `IamInstanceProfile` is "No interruption" and one of
+  `SecurityGroupIds` is "Some interruptions", so the host may restart, with whatever runs on it. By reading, the role
+  `agentspace-stacks` may not swap a machine's profile, so AWS would refuse that update and put the stack back. None of this was tried.
+
+**What it saves was measured on 2026-12-28**, on three stacks made at the same moment, once: AWS took 25.0 seconds for a Linux
+host's stack on the shared ones and 25.5 for a Windows one, against 174.5 for one that makes its own, and `cloudformation
+deploy` took 40.0, 39.8 and 190.7. **The AWS CLI looks at a stack every 30 seconds**, so a machine that takes about 5 seconds more
+than those 13 costs one more look, 30 seconds. The alarm names the machine's ID, so it starts only once the machine is
+there, and takes about 3 of the 25.
 
 #### Where a new host goes
 
