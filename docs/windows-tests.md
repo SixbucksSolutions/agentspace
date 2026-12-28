@@ -117,12 +117,16 @@ Tests run as `quokka`, a local user in the group `Users` alone, through a schedu
 - **The password** is random and made on the host. It is given to Windows for the user and for the
   task, and Windows keeps it for the task. The programs print it nowhere and write it to no file. It
   dies with the host. `agent` still has no password, and there is no automatic sign-in.
-- **The programs put no credential and no key on a host.** The host fetches the public repository.
-- **Not settled:** a test host is made by a lease, so agentspace's own set-up sends it what it sends
-  every host, which by [operator.md, The token push](operator.md#the-token-push) includes the
-  board's Bot token.
-  [D211](decisions.md#d211-windows-checks-run-on-ec2-test-hosts-and-the-laptop-keeps-what-they-cannot-show)
-  R4 says that no board token goes on a test host.
+- **No credential MAY be on a test host**
+  ([D211](decisions.md#d211-windows-checks-run-on-ec2-test-hosts-and-the-laptop-keeps-what-they-cannot-show)
+  R4). The fleet's programs send none, and the host fetches the public repository. But agentspace's own
+  set-up of a host sends the board's Bot token to every host, at each sync
+  ([operator.md, The token push](operator.md#the-token-push)), and a test host is made like any other. So
+  `ready`, which runs before every `check`, `prove` and `head`, deletes that one file,
+  `C:\Users\agent\.config\localswim\bot.env`, on the hosts it was given. It does not open it, says that it
+  deleted it, and does not call a host ready when it could not. A later sync, such as a lease's full
+  set-up, brings the file back, and the next `ready` deletes it again. The test user cannot read it
+  meanwhile: `agent`'s profile gives it no right.
 
 ## How to read a result
 
@@ -164,7 +168,7 @@ It is read from the commit under test when that commit has it.
 - **How:** the file takes `-Case` (its `flag`), and its row under `cut` gives `parts`, one pattern
   each, and `whole`, the number of results of the whole file. Every case MUST be picked by exactly one
   part, and every part MUST pick one, or the run is refused. `on_request` names cases that no part
-  picks on purpose.
+  picks on purpose. `seconds` MAY say how long each part takes, in the parts' order.
 - **The whole count:** `prove <hosts> --at <sha> --tag <tag> <file>` runs the file whole and in its
   parts, compares the result lines, and prints the count for `whole`. The row MUST be in the pushed
   commit first: add it, push, run `prove`, then set `whole` to the printed number.
@@ -221,7 +225,6 @@ skips some cases when Git Bash is not in its usual folder; in the trial it skipp
 - Windows 11 as a test host.
 - More than 14 pieces at a time on one host. A host runs eight by default.
 - The fleet's sizes past two hosts with these programs; D239's run times were worked out.
-- The on-request cases. `-Case deadline` of `test-unmet-sync-patch-wait.ps1` takes about 32 minutes,
-  and the program ends that piece at about 30, so it is not expected to fit.
+- The on-request cases, such as `-Case deadline`, on the fleet. Such a piece has a limit of over 2 hours.
 - The empty-program run of [conformance.md](conformance.md#running-the-suite-against-a-builds-output-folder).
 - The process tools' own tests, `scripts/test-*`, which `whole` does not hold.
