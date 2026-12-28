@@ -586,6 +586,8 @@ lease API: projects ask for compute and get a way to SSH in, without knowing wha
   **v1.18 is in Completed** (Terry, 3:14pm that day), and so `milestones.json` holds none.
 - **What is in a release, and the order of the releases, is the architect's since 2026-12-28** (D241 to D243): v1.19 (#0639), from a new host to work running on it, much faster, is next. **The architect who plans it reads [docs/handoff-v1.19.md](docs/handoff-v1.19.md) first**; it stands alone. The user guide begins with
   [the contract](docs/using-agentspace.md#the-contract) since that day, and a change of what agentspace owes MUST go in there first.
+- **v1.17's and v1.18's programs were installed on the laptop at 3:17pm Eastern, 2026-12-28,** one release build of c07f49e9, whose program sources are `main`'s (8 files, all hashes equal), on Terry's word
+  for v1.18, the keeper program restarted on it with its four holders kept, and agentspace's own host synced at 3:18pm. **A disk line has its size alone now:** `iops=` and `mbps=` MUST be left out, and no project's programs raise a disk.
 - **agentspace's own old connection name, `agentspace-project.agentspace`, is switched off** on Terry's word (done by 12:07pm Eastern, 2026-12-25; D199), by ssh
   configuration on the laptop alone, with no code change. Sessions MUST be started on `host-001.agentspace.project.agentspace`. No
   other project's old name is touched. #0534, a code change for it, is dropped.
@@ -965,8 +967,7 @@ as needed, up to 64 GiB, "so it stays a minimum of 60% used".**
 - **The name is a slug of at least two words that says what is on the volume, or which card it is for:** `/data/agentspace-git-repo`, or `/data/9876-scratch-storage`, where 9876 is a localswim card.
 - **It holds however the volume is made:** by a lease, by `agentspace-operator disk`, by hand, in a script, and in an example in a doc.
 - **Windows keeps its drive letters**, D: to G:, since a volume there is known by its letter.
-- **Every EBS volume runs at AWS's lowest speed,** 3,000 IOPS and 125 MiB/s, and a project asks for its size alone (Terry, 2026-12-27: "all disks stay at slowest", "only lever we expose to customers is EBS volume size, full stop the end"; D227 W6). It replaces D222, that none MAY run so. Until v1.17's install the
-  programs still raise one at a full set-up, or when a lease names it with no figures, so the keeper lowers it by hand, and a lease line gives `iops=3000,mbps=125`. Fast storage is local NVMe, from #0614 (D228).
+- **Every EBS volume runs at AWS's lowest speed,** 3,000 IOPS and 125 MiB/s, and a project asks for its size alone (Terry, 2026-12-27: "all disks stay at slowest", "only lever we expose to customers is EBS volume size, full stop the end"; D227 W6). It replaces D222, that none MAY run so. Fast storage is local NVMe, from #0614 (D228).
 - **Until v1.16's T02 is installed, the programs know letters alone**, so agentspace's own disk is `/data/d` and T01's build disk is `/data/e`. Each Linux disk there is MUST be given its name after that install, by `disk -Rename`, at a quiet time and on Terry's word (D219 N5, N7).
 
 ## Sizing a host before it runs agents
