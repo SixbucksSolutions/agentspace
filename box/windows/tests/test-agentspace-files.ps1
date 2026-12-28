@@ -948,16 +948,20 @@ function Read-WtLimitRun {
   return [pscustomobject]@{ Out = ((Get-WtLines -Text $Run.Out.Result) -join ' | '); Err = ((Get-WtLines -Text $Run.Err.Result) -join ' | ') }
 }
 
-# A record the program wrote, waited for: its number, its start time and what its stdin held.
+# A record the program wrote, waited for: its number, its start time and what its stdin held. The rename that puts it there
+# can still hold the file when it is first seen, so a read that fails is tried again.
 function Wait-WtLimitRecord {
   param([Parameter(Mandatory)][string]$Folder, [Parameter(Mandatory)][string]$Name, [int]$TimeoutSeconds = 20)
   $p = Join-Path $Folder ($Name + '.txt')
   $clock = [Diagnostics.Stopwatch]::StartNew()
-  while (-not (Test-Path -LiteralPath $p)) {
+  $text = $null
+  while ($null -eq $text) {
+    if (Test-Path -LiteralPath $p) { try { $text = Read-WtText -Path $p } catch { } }
+    if ($null -ne $text) { break }
     if ($clock.Elapsed.TotalSeconds -gt $TimeoutSeconds) { throw ('The program "' + $Name + '" wrote no record, so nothing was shown') }
     Start-Sleep -Milliseconds 20
   }
-  $f = (Read-WtText -Path $p) -split ' '
+  $f = $text -split ' '
   return [pscustomobject]@{ Name = $Name; Number = [int]$f[0]; StartedUtc = [DateTime]::FromFileTimeUtc([long]$f[1]); Stdin = [int]$f[2] }
 }
 function Get-WtHeldRecord {
@@ -975,6 +979,14 @@ function Get-WtLimitStarts {
   $there = @(Get-CimInstance -ClassName Win32_Process -Filter "Name = 'limit-program.exe'" | Where-Object { $null -ne $_.CommandLine -and $_.CommandLine.Contains($Folder) } | ForEach-Object { Get-WtHeldProgram -Number $_.ProcessId -StartedUtc $_.CreationDate.ToUniversalTime() } | Where-Object { $null -ne $_ })
   Stop-WtHeldPrograms -Held $there
   return [pscustomobject]@{ Ran = $(if (Test-Path -LiteralPath $log) { @(Get-WtLines -Text (Read-WtText -Path $log)).Count } else { 0 }); Left = $there.Count }
+}
+
+# What every case ends with, whatever it showed: the run, the programs it holds, and all that its folder's programs left.
+function Stop-WtLimitCase {
+  param([Parameter(Mandatory)][string]$Folder, [AllowNull()]$Run, [AllowEmptyCollection()][object[]]$Held = @())
+  if ($null -ne $Run) { Stop-WtHeldPrograms -Held @($Run.Process) }
+  Stop-WtHeldPrograms -Held $Held
+  [void](Get-WtLimitStarts -Folder $Folder)
 }
 
 # The run of the [W-LIMIT-RUN-REUSE] case. WtNumbers makes short threads one after another, each of which takes the next
@@ -2117,7 +2129,7 @@ function Start-ScheduledTask {
         $said = Read-WtLimitRun -Run $run
         Assert-WtEqual $said.Out 'null' 'What the function returned'
         Assert-WtEqual $said.Err '' 'stderr'
-      } finally { Stop-WtHeldPrograms -Held @($held.Values); if ($null -ne $run) { Stop-WtHeldPrograms -Held @($run.Process) } }
+      } finally { Stop-WtLimitCase -Folder $dir -Run $run -Held @($held.Values) }
     }
 
     Test-WtCase "CloudWatch (limit run) [W-LIMIT-RUN-GONE]: Under $labelCopy, a grandchild is ended at the limit though the child that started it has ended before" {
@@ -2141,7 +2153,7 @@ function Start-ScheduledTask {
         Assert-Wt ($held[0].WaitForExit(2000)) 'The first program still runs after the limit'
         Assert-Wt ($held[1].WaitForExit(2000)) 'The grandchild, whose own parent had ended, still runs after the limit'
         Assert-WtEqual (Read-WtLimitRun -Run $run).Out 'null' 'What the function returned'
-      } finally { Stop-WtHeldPrograms -Held $held; if ($null -ne $run) { Stop-WtHeldPrograms -Held @($run.Process) } }
+      } finally { Stop-WtLimitCase -Folder $dir -Run $run -Held $held }
     }
 
     # Windows gives a number again once every number freed before it has been given (measured on Windows Server 2025, #0634:
@@ -2175,7 +2187,7 @@ function Start-ScheduledTask {
         Assert-Wt ($null -eq (Get-WtHeldProgram -Number $picked.Number -StartedUtc $picked.StartedUtc)) 'The program past its limit MUST have ended'
         Assert-Wt (-not $starters[[string]$picked.Number].WaitForExit(1000)) 'The stranger whose starter had the ended program''s number MUST run on, and was ended with it'
         Assert-WtEqual (@($held | Where-Object { $_.HasExited }).Count) 0 'The strangers that were ended'
-      } finally { Stop-WtHeldPrograms -Held $held; if ($null -ne $run) { Stop-WtHeldPrograms -Held @($run.Process) } }
+      } finally { Stop-WtLimitCase -Folder $dir -Run $run -Held $held }
     }
 
     Test-WtCase "CloudWatch (limit run) [W-LIMIT-RUN-LEAVES]: Under $labelCopy, a program that ends in time gives its exit code, a child it left running runs on, its stdin is empty, and nothing it writes reaches the caller" {
@@ -2193,7 +2205,7 @@ function Start-ScheduledTask {
         $said = Read-WtLimitRun -Run $run
         Assert-WtEqual $said.Out '5 Int32' 'stdout: what the function returned, and nothing of the program''s'
         Assert-WtEqual $said.Err '' 'stderr'
-      } finally { Stop-WtHeldPrograms -Held $held; if ($null -ne $run) { Stop-WtHeldPrograms -Held @($run.Process) } }
+      } finally { Stop-WtLimitCase -Folder $dir -Run $run -Held $held }
     }
 
     Test-WtCase "CloudWatch (limit run) [W-LIMIT-RUN-FLOOD]: Under $labelCopy, a program that writes 1 MiB on each of its streams ends in time, the first time, when the type is made, and a second time in one session, and none of it reaches the caller" {
@@ -2245,7 +2257,7 @@ function Start-ScheduledTask {
           Assert-WtEqual $said.Out '6 Int32' 'What the function returned'
           Assert-Wt ($said.Err -cmatch '^install\.ps1: warning: what [^|]+ starts cannot be ended with it: [^|]+; it is started without a job object, and past its limit it alone is ended$') ('stderr MUST be the one warning: {0}' -f $said.Err)
           Assert-WtEqual ((Get-WtLines -Text (Read-WtText -Path $run.Warnings)) -join ' | ') $said.Err 'The warnings'' file'
-        } finally { [void](Get-WtLimitStarts -Folder $dir); Stop-WtHeldPrograms -Held @($run.Process) }
+        } finally { Stop-WtLimitCase -Folder $dir -Run $run }
       }
       Test-WtCase "CloudWatch (limit run) [W-LIMIT-RUN-PLAIN]: Under $labelCopy, when $faultCopy, it runs once and is ended past its limit all the same, and `$null comes back" {
         $dir = New-WtCase -TestHome $testHome
@@ -2259,14 +2271,14 @@ function Start-ScheduledTask {
           Assert-WtEqual $starts.Ran 1 'How often the program ran'
           Assert-WtEqual $starts.Left 0 'Starts still there, one never resumed among them'
           Assert-WtEqual (Read-WtLimitRun -Run $run).Out 'null' 'What the function returned'
-        } finally { [void](Get-WtLimitStarts -Folder $dir); Stop-WtHeldPrograms -Held $held; if ($null -ne $run) { Stop-WtHeldPrograms -Held @($run.Process) } }
+        } finally { Stop-WtLimitCase -Folder $dir -Run $run -Held $held }
       }
     }
 
     # What fails once the program has run: its exit code cannot be read, or its job cannot be ended.
     foreach ($after in @(
         @('its exit code cannot be read', 'GetExitCodeProcess(process, out code)', 'GetExitCodeProcess(IntPtr.Zero, out code)', '''once'', __DIR__', '60'),
-        @('its job cannot be ended', 'TerminateJobObject(job, 1)', 'TerminateJobObject(IntPtr.Zero, 1)', '''stay'', __DIR__, ''first''', '3'))) {
+        @('its job cannot be ended', 'TerminateJobObject(job, 1)', 'TerminateJobObject(IntPtr.Zero, 1)', '''stay'', __DIR__, ''first''', '5'))) {
       $afterCopy = $after
       Test-WtCase "CloudWatch (limit run) [W-LIMIT-RUN-TWICE]: Under $labelCopy, when $($after[0]), a program that has run is not started again: that is thrown, with no warning, and nothing is left running" {
         $dir = New-WtCase -TestHome $testHome
@@ -2279,7 +2291,7 @@ function Start-ScheduledTask {
           $said = Read-WtLimitRun -Run $run
           Assert-WtEqual $said.Out 'threw Win32Exception' 'What the function did'
           Assert-WtEqual $said.Err '' 'stderr'
-        } finally { [void](Get-WtLimitStarts -Folder $dir); Stop-WtHeldPrograms -Held @($run.Process) }
+        } finally { Stop-WtLimitCase -Folder $dir -Run $run }
       }
     }
 
