@@ -736,6 +736,25 @@ These are the plants of the GPU setup of a provisioning run (E1.15-T01-S07, #055
 | gs19 | `gs19-held-plain-lease-left` | `agentspace-sync/src/provision.rs` | The plain lease that waits on a held host is not placed | `a_host_another_ready_lease_holds_is_only_checked` |
 | gs20 | `gs20-no-patch-wait` | `agentspace-sync/src/gpu.rs` | The new boot's patch run is not waited for | `a_second_restart_by_the_new_boots_patch_run_is_waited_out` |
 
+**E1.19-T01-S05's** (#0650; D244 B5), of the ahead command of a full run. Their tags are on results of
+`test-gpu-setup.ps1`; `gs4` is also on its `ahead-unended-restart`. Their patches are to be made once the operator's
+side is committed.
+
+| Plant | Tag | File | The fault |
+|---|---|---|---|
+| gs21 | `gs21-no-ahead` | `agentspace-sync/src/provision.rs` | A full run sends no ahead command |
+| gs22 | `gs22-ahead-installs-ready` | `agentspace-sync/src/provision.rs` | The ahead command of a host that was `ready` installs too |
+| gs23 | `gs23-ahead-on-held-host` | `agentspace-sync/src/provision.rs` | The leases are not asked before the ahead command, so a held host is sent one |
+| gs24 | `gs24-ahead-never-installs` | `agentspace-sync/src/provision.rs` | A host that was not `ready` is sent the one that only fetches |
+| gs25 | `gs25-unended-ahead-not-waited` | `agentspace-sync/src/gpu.rs` | An ahead command not known to have ended does not make the step install the driver |
+| gs26 | `gs26-ended-ahead-forces-driver` | `agentspace-sync/src/gpu.rs` | The driver is installed though the ahead command has ended |
+| gs27 | `gs27-ahead-failure-fails-run` | `agentspace-sync/src/gpu.rs` | An ahead command that cannot be sent fails the run |
+| gs28 | `gs28-unended-fetch-installs-driver` | `agentspace-sync/src/gpu.rs` | An unended ahead command that only fetches makes the step install the driver |
+| gs29 | `gs29-ahead-sent-twice` | `agentspace-sync/src/gpu.rs` | A send not known to have been taken is sent again |
+| gs30 | `gs30-ahead-not-tried-again` | `agentspace-sync/src/gpu.rs` | A send that AWS surely did not take is not sent again |
+| gs31 | `gs31-unknown-send-forgotten` | `agentspace-sync/src/gpu.rs` | A send not known to have been taken is taken as no ahead command |
+| gs32 | `gs32-failed-ahead-fails-run` | `agentspace-sync/src/gpu.rs` | An ahead command that ended in `Failed` fails the run |
+
 ## The v1.15 disk plants
 
 **RFC 2119 keywords again.** E1.15-T01-S03 (#0546; D206 E1 to E6) adds `agentspace-operator disk`, the host's
@@ -1055,6 +1074,17 @@ plants for that alone.**
 | ts40 | `ts40-client-in-environment` | `agentspace-sync/src/limited.rs` | curl's environment holds the client's secret | 7, among them `a_host_that_has_not_joined_joins_by_its_own_key` and `tailscales_refusals_are_warnings` |
 | ts41 | `ts41-real-viewer-not-checked` | `agentspace-sync/src/provision.rs` | The check that a full run gives the step looks at nothing, where it is the GPU setup's own check of the viewer | None |
 | ts42 | `ts42-tailscale-by-run-command` | `agentspace-sync/src/provision.rs` | The host is also asked for Tailscale's status by a Run Command, which holds no secret | None |
+
+**E1.19-T01-S05's** (#0650; D244 B5), of the Tailscale step's place when a restart is due. Their tags are on the
+`restart-first` results of `test-gpu-tailscale.ps1`, and `ts43` also on `one-restart` and `ahead-unended-restart` of
+`test-gpu-setup.ps1`. Their patches are to be made once the operator's side is committed.
+
+| Plant | Tag | File | The fault |
+|---|---|---|---|
+| ts43 | `ts43-no-step-before-restart` | `agentspace-sync/src/provision.rs` | The step runs after the setup though a restart is due |
+| ts44 | `ts44-step-twice` | `agentspace-sync/src/provision.rs` | The step runs before the restart and again after the setup |
+| ts45 | `ts45-viewer-checked-before-restart` | `agentspace-sync/src/tailscale.rs` | The step checks the viewer before the restart too |
+| ts46 | `ts46-leases-read-before-step` | `agentspace-sync/src/gpu.rs` | The leases are read before the step, not after it, so a lease that came meanwhile is restarted under |
 
 ## The v1.15 host name plants
 

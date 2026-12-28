@@ -386,7 +386,7 @@ if (Get-Selected 'ahead-gave-up') {
   }
 }
 if (Get-Selected 'ahead-failed') {
-  $name = "${gs}: An ahead command that failed does not fail the run, and the step installs what does not work by itself and records the host ready (plant gs27-ahead-failure-fails-run)"
+  $name = "${gs}: An ahead command that failed does not fail the run, and the step installs what does not work by itself and records the host ready (plant gs32-failed-ahead-fails-run)"
   Invoke-HpInHome -Name $name -Body {
     param($h, $s)
     Initialize-GsHome $h $s -State 'failed'

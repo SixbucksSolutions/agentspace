@@ -196,9 +196,9 @@
   "cut": {
     "conformance/operator/test-gpu-tailscale.ps1": {
       "flag": "-Case",
-      "parts": ["v*", "[a-b]*", "c*", "[h-i]*", "j*", "k*", "[l-q]*", "t*"],
-      "seconds": [379, 97, 257, 224, 161, 109, 118, 157],
-      "whole": 92
+      "parts": ["v*", "[a-b]*", "c*", "[h-i]*", "j*", "k*", "[l-r]*", "t*"],
+      "seconds": [379, 97, 257, 224, 161, 109, 200, 157],
+      "whole": 98
     },
     "conformance/operator/test-unmet-host-deploy-size.ps1": {
       "flag": "-Case",
