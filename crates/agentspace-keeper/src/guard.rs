@@ -18,6 +18,10 @@
 //! program and never waits for it, tracks it, reads `guard.log` or learns how it exited. The idle
 //! check is the one exception, and it is `idle`'s, never this module's (D130).
 
+#[cfg(test)]
+#[path = "../../agentspace-hosts/tests/common/free_within.rs"]
+mod free_within;
+
 use crate::args::is_batch;
 use agentspace_detach::Detach;
 use std::ffi::{OsStr, OsString};
@@ -497,6 +501,7 @@ pub(crate) fn attempt(setup: &GuardSetup, starter: &dyn GuardStarter) -> Outcome
 
 #[cfg(test)]
 mod tests {
+    use super::free_within::{FREE_WITHIN, free_within};
     use super::*;
     use std::cell::RefCell;
     use std::collections::HashMap;
@@ -1008,10 +1013,19 @@ mod tests {
         std::fs::create_dir_all(lock.parent().unwrap()).unwrap();
         std::fs::write(&lock, b"").unwrap();
         let real = DetachGuard::new(Arc::new(agentspace_detach::NoDetach), Vec::new());
-        assert_eq!(real.try_lock(t.path()), GuardLockTry::Free);
-        // The handle was closed: a guard can take it at once.
-        let taken = agentspace_hosts::try_guard_lock(t.path()).unwrap();
-        assert!(taken.is_some(), "The try left no handle open");
+        // Both takes wait (free_within): a child that another test forks MAY hold a dropped lock.
+        assert!(
+            free_within(FREE_WITHIN, || real.try_lock(t.path())
+                == GuardLockTry::Free),
+            "A lock nobody holds reads as free"
+        );
+        // The handle was closed: a guard can take it.
+        assert!(
+            free_within(FREE_WITHIN, || agentspace_hosts::try_guard_lock(t.path())
+                .unwrap()
+                .is_some()),
+            "The try left no handle open"
+        );
         assert_eq!(std::fs::metadata(&lock).unwrap().len(), 0);
     }
 

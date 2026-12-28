@@ -244,6 +244,20 @@ def parse_t(s):
     return datetime.fromisoformat(s.replace("Z", "+00:00"))
 
 
+def tree_report(what, proc, err):
+    """How a tree's root stands, and the end of what the tree wrote on stderr. The root's children
+    inherit that file, so it holds a launching shell's and a burner's stderr too. A program of a tree
+    MUST NOT write on stderr anything read from an environment, since this prints it."""
+    code = proc.poll()
+    state = "was still running" if code is None else "had ended with %d" % code
+    try:
+        with open(err, "rb") as f:
+            text = f.read()[-3000:].decode("utf-8", "replace").strip()
+    except OSError:
+        text = ""
+    return "%s %s. Its tree's stderr: %s" % (what, state, "\n" + text if text else "none")
+
+
 class Burner:
     """The test's handle on one metered burner (BURNER_SCRIPT), by the base path of its files."""
 
@@ -297,15 +311,16 @@ class Stub:
         self.cwd = os.path.join(tmp, "cwd-" + self.token)
         os.makedirs(self.cmd_dir)
         os.makedirs(self.cwd)
+        self.err = os.path.join(tmp, "err-" + self.token)
         self.n = 0
         # A test run inside an agent's session inherits that session's CLAUDE_PID or CODEX_THREAD_ID,
         # which MUST NOT reach the stub tree: only a case that plants one sets it.
         env = {k: v for k, v in os.environ.items() if k not in ("CLAUDE_PID", "CODEX_THREAD_ID")}
-        self.root = subprocess.Popen(
-            [sys.executable, "-c", ROOT_CODE, self.token, self.cmd_dir],
-            cwd=self.cwd, start_new_session=True, env=env,
-            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL)
+        with open(self.err, "wb") as err:
+            self.root = subprocess.Popen(
+                [sys.executable, "-c", ROOT_CODE, self.token, self.cmd_dir],
+                cwd=self.cwd, start_new_session=True, env=env,
+                stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=err)
 
     def _spawn(self, code, args, env=None):
         marker = os.path.join(self.cmd_dir, "marker-%d" % (self.n + 1))
@@ -362,6 +377,7 @@ class SampleTestBase(unittest.TestCase):
         self.runs = []
         self.pids = []
         self.stubs = []
+        self.standins = []  # (name, process, stderr file) of each stand-in the test started.
         self.journals = []
 
     def tearDown(self):
@@ -511,9 +527,21 @@ class SampleTestBase(unittest.TestCase):
     def burner_started(self, burner):
         """Waits for the burner's PID, and has tearDown kill it. Returns the burner."""
         pid = wait_for(burner.pid, HANG_S)
-        self.assertIsNotNone(pid, "The burner never wrote its PID")
+        if pid is None:
+            self.fail("\n".join(["The burner never wrote its PID"] + self.why_no_burner(burner)))
         self.pids.append(pid)
         return burner
+
+    def why_no_burner(self, burner):
+        """What is known of the trees that could have started a burner, one text each."""
+        said = []
+        if burner.launch_marker:
+            ended = os.path.exists(burner.launch_marker)
+            said.append("The launching shell had %s." % ("ended" if ended else "not ended"))
+        said += [tree_report("The stub root", s.root, s.err) for s in self.stubs]
+        said += [tree_report("The stand-in %s" % name, proc, err)
+                 for name, proc, err in self.standins]
+        return said
 
     def wait_sample_after_cpu(self, run, burner, seconds, pred=lambda s: True, timeout=HANG_S):
         """Waits until the burner says it has used `seconds` of CPU, then for the first session line
@@ -811,11 +839,11 @@ class TestMeasurement(SampleTestBase):
         stub.root.wait(timeout=HANG_S)
         # No regex metacharacters, so the match text appears literally in the command line.
         token = "stubroot%s" % uuid.uuid4().hex[:12]
-        root = subprocess.Popen(
-            [sys.executable, "-c", ROOT_CODE, token, stub.cmd_dir, "agentspace-sample"],
-            cwd=stub.cwd, start_new_session=True,
-            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL)
+        with open(stub.err, "ab") as err:
+            root = subprocess.Popen(
+                [sys.executable, "-c", ROOT_CODE, token, stub.cmd_dir, "agentspace-sample"],
+                cwd=stub.cwd, start_new_session=True,
+                stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=err)
         stub.root = root
         self.start("mention", "--interval", "1", "--match", token)
         s = self.wait_session("mention")
@@ -5444,10 +5472,13 @@ class Agents:
     def start(self, name, program, args, own_cpu=0.0):
         """Starts a stand-in as the test's own child, leading its own session."""
         spec = self.spec(name, program, args, own_cpu)
-        proc = subprocess.Popen(
-            spec["argv"], executable=spec["executable"], cwd=spec["cwd"],
-            env=dict(self.env, **spec["env"]), start_new_session=True,
-            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        errors = os.path.join(self.h.tmp, "err-%s-%s" % (self.token, name))
+        with open(errors, "wb") as err:
+            proc = subprocess.Popen(
+                spec["argv"], executable=spec["executable"], cwd=spec["cwd"],
+                env=dict(self.env, **spec["env"]), start_new_session=True,
+                stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=err)
+        self.h.standins.append((name, proc, errors))
         self.h.addCleanup(proc.wait)
         self.h.pids.append(proc.pid)
         self.procs[name] = proc
@@ -5471,12 +5502,14 @@ class Agents:
         return pid
 
     def order(self, name, spec):
-        """Asks a stand-in to start a process."""
+        """Asks a stand-in to start a process. The order is written under a name that does not begin
+        as an order's does, so that the stand-in never reads one that is not whole."""
         self.count += 1
-        path = os.path.join(self.orders, "%s.order.%03d" % (name, self.count))
-        with open(path + ".new", "w") as f:
+        order = "%s.order.%03d" % (name, self.count)
+        unfinished = os.path.join(self.orders, "new." + order)
+        with open(unfinished, "w") as f:
             json.dump(dict(spec, env=spec.get("env", {})), f)
-        os.replace(path + ".new", os.path.join(self.orders, "%s.order.%03d" % (name, self.count)))
+        os.replace(unfinished, os.path.join(self.orders, order))
 
     def burner(self, name, tag):
         """Has a stand-in start a metered burner as its own child."""
@@ -5662,6 +5695,32 @@ class CodexThreadScenario(ScenarioBase):
         self.assertGreaterEqual(self.surface_count, 6)
         self.assertEqual(self.leaks, [], "Reached an output: %s" % ", ".join(self.leaks))
         self.assertTrue(self.all_gone, "A stand-in was still running")
+
+
+class StandInOrders(SampleTestBase):
+    """The stand-ins' orders, which a test writes while a stand-in reads their folder."""
+
+    def test_a_stand_in_does_not_read_an_order_before_it_is_whole(self):
+        # A writer that loses the CPU inside an order MUST NOT end the stand-in: every case that waits
+        # for its burner would then say only that the burner never wrote its PID (#0539).
+        agents = Agents(self)
+        agents.start("exec", "codex", ["exec"])
+        proc = agents.procs["exec"]
+        real_dump = json.dump
+
+        def slow_dump(*args, **kwargs):
+            time.sleep(0.5)  # The stand-in looks for orders every 0.05 s.
+            real_dump(*args, **kwargs)
+
+        with mock.patch.object(json, "dump", slow_dump):
+            marker = agents.spawn_env(
+                "exec", "import sys; open(sys.argv[1], 'w').write('ready')", {})
+        self.assertTrue(
+            wait_for(lambda: os.path.exists(marker) or proc.poll() is not None, HANG_S),
+            "The stand-in neither ran the order nor ended within %s s" % HANG_S)
+        self.assertIsNone(proc.poll(), tree_report("The stand-in exec", proc, self.standins[0][2]))
+        agents.quit("exec")
+        self.assertTrue(wait_for(lambda: not agents.left(), HANG_S), "A stand-in was still running")
 
 
 if __name__ == "__main__":

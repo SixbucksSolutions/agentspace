@@ -19,6 +19,10 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
+#[path = "../../../agentspace-hosts/tests/common/free_within.rs"]
+mod free_within;
+use free_within::{FREE_WITHIN, free_within};
+
 // ---- Times --------------------------------------------------------------------------------------
 
 /// A time in the contract's form, `YYYY-MM-DDTHH:MM:SSZ`.
@@ -65,9 +69,11 @@ pub struct Observed {
 /// Looks at the throwaway home as a start would find it.
 pub fn observe(home: &Path, project: &str) -> Observed {
     Observed {
-        hosts_lock_free: agentspace_hosts::try_lock(home)
-            .map(|l| l.is_some())
-            .unwrap_or(false),
+        hosts_lock_free: free_within(FREE_WITHIN, || {
+            agentspace_hosts::try_lock(home)
+                .map(|l| l.is_some())
+                .unwrap_or(false)
+        }),
         host_dir_exists: agentspace_hosts::host_dir(home, project).is_dir(),
         provision_lock_exists: agentspace_hosts::host_run_lock_path(home, project).exists(),
         provision_log_exists: agentspace_hosts::host_log_path(home, project).exists(),
