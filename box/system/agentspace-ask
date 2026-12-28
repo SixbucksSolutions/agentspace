@@ -19,8 +19,8 @@ RFC 2119 keywords; the capitals are load-bearing.
 - The account, the project, the host's name and the credentials come from the instance metadata
   service (IMDSv2). The project and the host's name are in the stack's name, which is the start of the
   host's own instance profile's name, and the value of its tag `project` on a host whose profile is
-  the one that its region's hosts share (#0646). It signs the call itself, so no AWS tool or key is on the host. It ignores
-  AWS_EC2_METADATA_DISABLED, which is for AWS's own tools.
+  the one that its region's hosts share (#0646). It signs the call itself, so no AWS tool or key is
+  on the host. It ignores AWS_EC2_METADATA_DISABLED, which is for AWS's own tools.
 - Exit 0: sent, one line on stdout. Exit 1: one line on stderr that says why not, and either
   "nothing was sent" or "it may have been sent". Exit 2: a usage line on stderr.
 - It tries at most 3 times, with the same message, and only when no answer came or AWS answered 5xx.
