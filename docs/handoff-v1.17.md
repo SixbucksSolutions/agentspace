@@ -10,6 +10,8 @@ RFC 2119 keywords; the capitals are load-bearing. Written 2026-12-28 at 7:16am, 
 
 ## The keeper's list, in this order
 
+**1, 2 and 3 are done and passed by 7:42am, 2026-12-28** ([runs/v1.17-t01.md](runs/v1.17-t01.md), "After the merge"). What is left is 4 and 5. The architect is back since 7:48am that day, and holds the lock.
+
 ### 1. The live check, part 2 (D234 L4), as soon as `main` is built
 
 Part 1 is done (6:53am): the installed programs made two fast disks, 64 GiB at 16,000 IOPS and 1,000 MiB/s by AWS's word, with a file of 100 MiB on each whose hash you have. The hosts are v117-0624-a1-raise (`linux/arm64`) and v117-0624-w1-raise (`windows/amd64`).
