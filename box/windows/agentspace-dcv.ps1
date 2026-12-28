@@ -7,6 +7,8 @@
 #                                 and ends within 60 seconds.
 #   agentspace-dcv.ps1 -Install   Exit 0 when done, 3010 when the host needs a restart first, 1 when it
 #                                 failed. It never restarts the host.
+#   agentspace-dcv.ps1 -Fetch     Exit 0 when the pinned package is fetched for a later -Install, or there is
+#                                 nothing to fetch, 1 when it failed. It installs nothing.
 #   agentspace-dcv.ps1 -Start     Exit 0 when DCV runs and listens on every address it should and on no
 #                                 other, 1 when not. It ends within 180 seconds. Each boot's task runs it,
 #                                 and a join of Tailscale does (#0560); it is safe at any time.
@@ -45,16 +47,32 @@
 #   2. Answers 3010 again, with nothing started, while dcv-restart was written this boot (N2). It is written
 #      as soon as msiexec asks for a restart, so that whatever fails after that does not lose it.
 #   3. Passes over the install when the pinned version is there, its service too. Else it needs 2 GiB free on
-#      C:, downloads the pinned package into dcv-work in at most 3 tries, checks its SHA-256 before anything
-#      opens it, and runs msiexec, with no limit, since an install MUST NOT be stopped half way. With no
-#      service, a DCV that Windows still lists is removed first: msiexec does not put it right.
+#      C:. It waits for a -Fetch that still runs, for at most 900 seconds, and then takes the package that
+#      -Fetch left, by moving it into dcv-work, when its SHA-256 is the pinned one there. One that is not, or
+#      that cannot be moved, is thrown away, and the package is downloaded into dcv-work in at most 3 tries: a
+#      fetch that failed MUST NOT fail an install. The SHA-256 is checked before anything opens the package.
+#      It runs msiexec, with no limit, since an install MUST NOT be stopped half way. An msiexec that exits 1618
+#      has installed nothing, since another install has Windows Installer: it is started again every 3 seconds
+#      until 300 seconds have gone by since the first 1618. No other code is tried again. With no service, a DCV
+#      that Windows still lists is removed first: msiexec does not put it right.
 #   4. Removes a firewall rule of DCV's own, NICE DCV Server (In).
 #   5. With the server stopped when a setting has another value or none: the service's Manual start, then a
 #      list of addresses that is absent or unsafe, as loopback alone, then the other settings, the one that
 #      asks for no password last; and then the recovery and the boot's task. The server is stopped for a
 #      changed setting only, since a person may be connected.
 #   6. Does -Start's work, unless msiexec asked for a restart: the next boot's task then starts the server.
-# It needs neither the NVIDIA driver to have had its restart nor anybody signed in.
+# It needs neither the NVIDIA driver to have had its restart nor anybody signed in. At its end, whatever the
+# answer, it removes dcv-fetch, unless a -Fetch still runs, with a warning when it cannot.
+#
+# -Fetch runs beside an install and beside every other form, and changes the answer of none. It installs nothing,
+# starts nothing of the package, stops nothing and changes no setting: it writes dcv-fetch and dcv-fetch.lock in
+# the state folder, and its lines in dcv.log. It holds dcv-fetch.lock open, shared with nobody, to the end of its
+# process, so a second one meanwhile fails with nothing done. It first removes what an earlier fetch left, unless
+# that is the package with the pinned SHA-256. It has nothing to fetch, exit 0, on a host with no NVIDIA device;
+# while an install runs; while a restart that an install asked for is still to come; when the pinned version is
+# installed, or which one is cannot be told, since -Install then installs none; and when the package is there. Else
+# it downloads the package as step 3 does, under another name, checks its SHA-256, and only then gives it its own
+# name. When it fails it removes dcv-fetch again.
 #
 # -Start waits at most 75 seconds for the address of a Tailscale that has joined and has none yet, and then
 # starts the server on loopback alone, saying so, exit 1. It writes the addresses, and starts the server;
@@ -155,7 +173,9 @@ $downloadTries = 3
 $downloadPauseSeconds = 5
 # How long msiexec is tried again while another install holds Windows Installer, and how far apart.
 $busyWaitSeconds = 300
-$busyPauseSeconds = 15
+$busyPauseSeconds = 3
+# How long an install waits for a fetch that still runs.
+$fetchWaitSeconds = 900
 
 function Write-AgentspaceError([string]$Text) {
     [Console]::Error.WriteLine($Text)
@@ -235,7 +255,7 @@ $underSeam = ($seamSet.Count -eq $seamNames.Count)
 
 # The form asked for, or '' when the arguments are no one form. It is read here, with no effect, since the guard
 # has to know it, and not by a param block.
-$form = if ($args.Count -eq 1 -and @('-Check', '-Install', '-Start', '-Stop') -contains [string]$args[0]) { [string]$args[0] } else { '' }
+$form = if ($args.Count -eq 1 -and @('-Check', '-Install', '-Fetch', '-Start', '-Stop') -contains [string]$args[0]) { [string]$args[0] } else { '' }
 
 # The account guard (pin P13): without its seam it acts on the machine it runs on, so it runs only as SYSTEM
 # (S-1-5-18), as a full run and the boot's task run it, and for -Start and -Stop as the host's own agent, as a
@@ -248,7 +268,7 @@ if (-not $underSeam -and -not (Test-AgentspaceMayRun $form ([System.Security.Pri
 }
 
 if ($form -eq '') {
-    Write-AgentspaceError ($scriptName + ': give -Check, -Install, -Start or -Stop, exactly one, and nothing else; nothing was done')
+    Write-AgentspaceError ($scriptName + ': give -Check, -Install, -Fetch, -Start or -Stop, exactly one, and nothing else; nothing was done')
     exit 2
 }
 $action = $form.Substring(1).ToLowerInvariant()
@@ -295,6 +315,7 @@ if ($underSeam) {
     $downloadPauseSeconds = 0
     $busyWaitSeconds = 2
     $busyPauseSeconds = 0
+    $fetchWaitSeconds = 10
     # Every function named *-AgentspaceHost*, the test's own.
     . $facts.host
 } else {
@@ -521,6 +542,10 @@ $workDir = Join-Path $stateDir 'dcv-work'
 $restartPath = Join-Path $stateDir 'dcv-restart'
 $lockPath = Join-Path $stateDir 'dcv-install.lock'
 $startLockPath = Join-Path $stateDir 'dcv-start.lock'
+$packageName = [IO.Path]::GetFileName($DcvUrl)
+$fetchDir = Join-Path $stateDir 'dcv-fetch'
+$fetchedPath = Join-Path $fetchDir $packageName
+$fetchLockPath = $fetchDir + '.lock'
 
 function Write-AgentspaceWarning([string]$Text) {
     Write-AgentspaceLog $logPath ('Warning: ' + $Text)
@@ -1196,7 +1221,7 @@ function Write-AgentspaceRestart {
 # shell, so that it inherits none of this script's streams: it starts DCV's own services, and a stream they held
 # would keep the caller's session open.
 function Invoke-AgentspaceMsi([string[]]$Arguments, [string]$Doing) {
-    $busyClock = [System.Diagnostics.Stopwatch]::StartNew()
+    $busyClock = $null
     while ($true) {
         $startInfo = [System.Diagnostics.ProcessStartInfo]::new()
         $startInfo.FileName = $msiexecExe
@@ -1210,8 +1235,10 @@ function Invoke-AgentspaceMsi([string[]]$Arguments, [string]$Doing) {
         $process.WaitForExit()
         $code = $process.ExitCode
         Write-AgentspaceLog $logPath ('msiexec exited ' + $code + ' after ' + [int]$clock.Elapsed.TotalSeconds + ' seconds')
-        # 1618: another install has Windows Installer.
-        if ($code -ne 1618 -or $busyClock.Elapsed.TotalSeconds -ge $busyWaitSeconds) { break }
+        # 1618: another install has Windows Installer, and this one did nothing.
+        if ($code -ne 1618) { break }
+        if ($null -eq $busyClock) { $busyClock = [System.Diagnostics.Stopwatch]::StartNew() }
+        if ($busyClock.Elapsed.TotalSeconds -ge $busyWaitSeconds) { break }
         Start-Sleep -Milliseconds ([Math]::Max($askAgainMilliseconds, $busyPauseSeconds * 1000))
     }
     if ($code -eq 3010 -or $code -eq 1641) {
@@ -1224,33 +1251,121 @@ function Invoke-AgentspaceMsi([string[]]$Arguments, [string]$Doing) {
     return @{ Code = 0; Text = '' }
 }
 
-# Step 3's install, inside dcv-work, which the caller made and removes. Code is msiexec's meaning: 0, 3010
-# or 1.
-function Install-AgentspaceDcvPackage {
-    $packagePath = Join-Path $workDir ([IO.Path]::GetFileName($DcvUrl))
+# The SHA-256 of a file, as the pin is written.
+function Get-AgentspaceHash([string]$Path) {
+    return (Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash.ToLowerInvariant()
+}
+
+# Whether the package that a fetch left is there, whole.
+function Test-AgentspaceFetched {
+    return ((Test-Path -LiteralPath $fetchedPath -PathType Leaf) -and (Get-AgentspaceHash $fetchedPath) -ceq $packageSha256)
+}
+
+# Moves the package that a fetch left to PackagePath, and checks its SHA-256 there. It says why that was not done,
+# or ''.
+function Move-AgentspaceFetched([string]$PackagePath) {
+    if (-not (Test-Path -LiteralPath $fetchedPath -PathType Leaf)) { return 'it is not whole' }
+    $why = ''
+    for ($try = 1; $try -le $removeTries; $try++) {
+        if ($try -gt 1) { Start-Sleep -Milliseconds $askAgainMilliseconds }
+        try {
+            [IO.File]::Move($fetchedPath, $PackagePath, $true)
+            $why = ''
+            break
+        } catch {
+            $why = Format-AgentspaceOneLine $_.Exception.Message
+        }
+    }
+    if ($why -ne '') { return $why }
+    if ((Get-AgentspaceHash $PackagePath) -ceq $packageSha256) { return '' }
+    [void](Remove-AgentspacePath $PackagePath)
+    return 'its SHA-256 is not the pinned one'
+}
+
+# Takes what a fetch left, for an install, and says whether it did. A fetch that still runs is waited for first.
+# What is not taken is thrown away, unless that fetch still runs. It never throws: whatever goes wrong here, the
+# caller downloads for itself.
+function Receive-AgentspaceFetched([string]$PackagePath) {
+    $fetchLock = $null
+    try {
+        if (-not (Test-Path -LiteralPath $fetchLockPath) -and -not (Test-Path -LiteralPath $fetchDir)) { return $false }
+        $fetchLock = Open-AgentspaceLock $fetchLockPath 0
+        if ($null -eq $fetchLock) {
+            Write-AgentspaceLog $logPath ('A -Fetch is still running; it is waited for, for at most ' + $fetchWaitSeconds + ' seconds')
+            $fetchLock = Open-AgentspaceLock $fetchLockPath $fetchWaitSeconds
+        }
+        if ($null -eq $fetchLock) {
+            Write-AgentspaceLog $logPath ('The -Fetch did not end in ' + $fetchWaitSeconds + ' seconds, so nothing of it is taken')
+            return $false
+        }
+        if (-not (Test-Path -LiteralPath $fetchDir)) { return $false }
+        try { $why = Move-AgentspaceFetched $PackagePath } catch { $why = Format-AgentspaceOneLine $_.Exception.Message }
+        if ($why -eq '') {
+            Write-AgentspaceLog $logPath ('Took what -Fetch left: ' + $packageName + '; its SHA-256 is the pinned one')
+        } else {
+            Write-AgentspaceLog $logPath ('What -Fetch left is thrown away: ' + $why)
+        }
+        [void](Remove-AgentspacePath $fetchDir)
+        return ($why -eq '')
+    } catch {
+        Write-AgentspaceLog $logPath ('What -Fetch left could not be asked for: ' + (Format-AgentspaceOneLine $_.Exception.Message))
+        return $false
+    } finally {
+        if ($null -ne $fetchLock) { $fetchLock.Dispose() }
+    }
+}
+
+# Removes dcv-fetch at an install's end, unless a fetch still runs. It never throws.
+function Clear-AgentspaceFetched {
+    try {
+        if (-not (Test-Path -LiteralPath $fetchDir)) { return }
+        $fetchLock = Open-AgentspaceLock $fetchLockPath 0
+        if ($null -eq $fetchLock) { return }
+        try {
+            if (-not (Remove-AgentspacePath $fetchDir)) { Write-AgentspaceWarning ($fetchDir + ' could not be removed: a file in it is in use or cannot be deleted; the next install tries again') }
+        } finally {
+            $fetchLock.Dispose()
+        }
+    } catch {
+        Write-AgentspaceWarning ($fetchDir + ' could not be removed: ' + (Format-AgentspaceOneLine $_.Exception.Message) + '; the next install tries again')
+    }
+}
+
+# Downloads the pinned package to PackagePath and checks its SHA-256, before anything opens it. It gives '' when
+# done, and else the answer's text, with no file left there.
+function Save-AgentspacePackage([string]$PackagePath) {
     $downloaded = $false
     $lastError = ''
     for ($try = 1; $try -le $downloadTries -and -not $downloaded; $try++) {
         if ($try -gt 1) { Start-Sleep -Seconds $downloadPauseSeconds }
         Write-AgentspaceLog $logPath ('Download, try ' + $try + ' of ' + $downloadTries + ': ' + $DcvUrl)
         try {
-            Save-AgentspaceHostPackage $DcvUrl $packagePath
+            Save-AgentspaceHostPackage $DcvUrl $PackagePath
             $downloaded = $true
         } catch {
             $lastError = Format-AgentspaceOneLine $_.Exception.Message
             Write-AgentspaceLog $logPath ('Download failed: ' + $lastError)
-            [void](Remove-AgentspacePath $packagePath)
+            [void](Remove-AgentspacePath $PackagePath)
         }
     }
-    if (-not $downloaded) {
-        return @{ Code = 1; Text = ('failed; ' + $dcvName + ' could not be downloaded in ' + $downloadTries + ' tries: ' + $lastError) }
-    }
-    # The hash, before anything opens the package.
-    $actual = (Get-FileHash -LiteralPath $packagePath -Algorithm SHA256).Hash.ToLowerInvariant()
+    if (-not $downloaded) { return ('failed; ' + $dcvName + ' could not be downloaded in ' + $downloadTries + ' tries: ' + $lastError) }
+    $actual = Get-AgentspaceHash $PackagePath
     if ($actual -cne $packageSha256) {
-        return @{ Code = 1; Text = ('failed; DCV''s package has SHA-256 ' + $actual + ', not the pinned ' + $packageSha256 + '; nothing was installed') }
+        [void](Remove-AgentspacePath $PackagePath)
+        return ('failed; DCV''s package has SHA-256 ' + $actual + ', not the pinned ' + $packageSha256 + '; nothing was installed')
     }
     Write-AgentspaceLog $logPath 'Downloaded; its SHA-256 is the pinned one'
+    return ''
+}
+
+# Step 3's install, inside dcv-work, which the caller made and removes. Code is msiexec's meaning: 0, 3010
+# or 1.
+function Install-AgentspaceDcvPackage {
+    $packagePath = Join-Path $workDir $packageName
+    if (-not (Receive-AgentspaceFetched $packagePath)) {
+        $fault = Save-AgentspacePackage $packagePath
+        if ($fault -ne '') { return @{ Code = 1; Text = $fault } }
+    }
 
     # A DCV with no service that Windows still lists, of any build: msiexec exits 1603 over it, with and without
     # REINSTALL, as was seen live, and installs once it is removed. Only now, so that a failed download leaves the
@@ -1355,6 +1470,45 @@ function Get-AgentspaceInstallAnswer {
     return @{ Code = $started.Code; Text = ($started.Text + '; ' + $installed.Text) }
 }
 
+# Why there is nothing to fetch, in words, or '' when there is. An install that runs is looked for before the
+# restart, so that one which ends between the two is seen by what it asked for.
+function Get-AgentspaceNoFetchReason {
+    if (@(Get-AgentspaceNvidiaDevices).Count -eq 0) { return 'this host has no NVIDIA device, so nothing was fetched' }
+    if ((Test-AgentspaceLockHeld $lockPath) -or (Test-AgentspaceLeftInstall)) { return 'an install is running on this host, so nothing was fetched' }
+    if (Test-AgentspaceRestartDue) { return 'a restart is still needed, which an install in this boot asked for, so nothing was fetched' }
+    $there = Get-AgentspaceDcvInstalled
+    if ($there -ceq 'pinned') { return ($dcvName + ' is installed, so nothing was fetched') }
+    if ($there -ceq 'unknown') { return 'DCV is installed, and dcv.exe gave no version in 3 tries, so nothing was fetched' }
+    if (Test-AgentspaceFetched) { return ($dcvName + ' was fetched already') }
+    return ''
+}
+
+# -Fetch's work, with its lock held.
+function Get-AgentspaceFetchAnswer {
+    $gone = $true
+    if ((Test-Path -LiteralPath $fetchDir) -and -not (Test-AgentspaceFetched)) {
+        Write-AgentspaceLog $logPath 'Removing what an earlier -Fetch left, which is not whole'
+        $gone = Remove-AgentspacePath $fetchDir
+    }
+    $reason = Get-AgentspaceNoFetchReason
+    if ($reason -ne '') { return @{ Code = 0; Text = ('done; ' + $reason) } }
+    if (-not $gone) { return @{ Code = 1; Text = ('failed; ' + $fetchDir + ' could not be removed: a file in it is in use or cannot be deleted; nothing was downloaded') } }
+
+    $whole = $false
+    try {
+        New-Item -ItemType Directory -Path $fetchDir -Force | Out-Null
+        $partPath = $fetchedPath + '.part'
+        $fault = Save-AgentspacePackage $partPath
+        if ($fault -ne '') { return @{ Code = 1; Text = $fault } }
+        # Last: an install takes nothing of another name.
+        [IO.File]::Move($partPath, $fetchedPath, $true)
+        $whole = $true
+    } finally {
+        if (-not $whole -and -not (Remove-AgentspacePath $fetchDir)) { Write-AgentspaceWarning ($fetchDir + ' could not be removed: a file in it is in use or cannot be deleted; the next install tries again') }
+    }
+    return @{ Code = 0; Text = ('done; ' + $dcvName + ' was fetched, for -Install to take') }
+}
+
 $script:restarted = ''
 $script:checkPlaces = ''
 $script:bootSeconds = $null
@@ -1404,7 +1558,20 @@ try {
             $result = @{ Code = 1; Text = 'failed; another install is running on this host, so this one did nothing' }
         } else {
             Write-AgentspaceLog $logPath 'Install started'
-            $result = Get-AgentspaceInstallAnswer
+            try {
+                $result = Get-AgentspaceInstallAnswer
+            } finally {
+                Clear-AgentspaceFetched
+            }
+        }
+    } elseif ($action -ceq 'fetch') {
+        # As the install's: never closed here.
+        $fetchLock = Open-AgentspaceLock $fetchLockPath 3
+        if ($null -eq $fetchLock) {
+            $result = @{ Code = 1; Text = 'failed; another fetch is running on this host, so this one did nothing' }
+        } else {
+            Write-AgentspaceLog $logPath 'Fetch started'
+            $result = Get-AgentspaceFetchAnswer
         }
     } elseif ($action -ceq 'stop') {
         $result = Get-AgentspaceStopAnswer
