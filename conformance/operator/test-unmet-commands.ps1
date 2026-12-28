@@ -762,7 +762,7 @@ try {
         Set-Answer 'ec2-modify-volume' -Err 'An error occurred (VolumeModificationRateExceeded) when calling the ModifyVolume operation: You''ve reached the maximum modification rate per volume limit.' -Code 254
       }
       Test-Case "${s}: a volume change that AWS refuses since its last one is not done fails with a line of its own, and starts no ssh (D217 K6)" @('grow', '-Host', 'swimcoach') @{
-        Exit = 1; Stderr = (Join-Lines @((& $growMsg1), "agentspace: AWS is still making its last change of $vol, which can take hours, so nothing was grown; a new host's boot disk is given its speed by such a change, so run the same command again once it is done.")); Calls = (& $growCalls); SshCalls = 0 } -Setup {
+        Exit = 1; Stderr = (Join-Lines @((& $growMsg1), "agentspace: AWS is still making its last change of $vol, which can take hours, so nothing was grown; run the same command again once it is done.")); Calls = (& $growCalls); SshCalls = 0 } -Setup {
         Set-Healthy
         Set-Answer 'ec2-modify-volume' -Err 'An error occurred (IncorrectModificationState) when calling the ModifyVolume operation: The volume is currently in the OPTIMIZING state.' -Code 254
       }

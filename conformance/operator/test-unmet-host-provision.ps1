@@ -37,6 +37,8 @@
 #   4. The ready-host rule: a `ready` record only has `last_attempt_at` written at the run's start, is
 #      never `creating`, keeps `ready`, and has a learned `instance_id` written; a deploy that reads
 #      neither the public key nor the stack parameters file for a stack that exists; no sign-in line.
+#   5. A full run of a linux/arm64 and of a windows/amd64 host leaves the boot disk as AWS made it
+#      (D230 X1): no AWS call about a volume, no `boot-disk` line in the log and no warning of one.
 #
 # SAFETY. The harness points USERPROFILE, HOME, LOCALAPPDATA and APPDATA into the throwaway home and
 # removes every AWS credential. Before any program that can reach AWS starts, the check confirms under
@@ -96,7 +98,7 @@ Invoke-HpInHome -Name "${sec}: a new host's first run" -NeedsLocalswim -Body {
   Write-HpProblems "${sec}: a listed project with no record is made: exit 0, and the steps' stdout passes through (provision, Stdout)" $p
 
   # The steps in order, as one list of calls.
-  $want = @('aws cloudformation describe-stacks', 'aws ssm get-parameter', 'aws cloudformation deploy', 'aws cloudformation describe-stacks', 'aws ec2 create-tags') + @('aws ec2 describe-instances', 'aws ec2 describe-instances', 'aws ec2 describe-volumes', 'aws ec2 describe-instances', 'aws ec2 describe-instances') +
+  $want = @('aws cloudformation describe-stacks', 'aws ssm get-parameter', 'aws cloudformation deploy', 'aws cloudformation describe-stacks', 'aws ec2 create-tags') + @(1..4 | ForEach-Object { 'aws ec2 describe-instances' }) +
   @('ssh:sync', 'scp', 'scp', 'ssh:sync') + $script:HpPatchWaitSequence + @('ssh:sync', 'go', 'scp', 'ssh:sync', 'ssh:push') + @(1..2 | ForEach-Object { 'aws ec2 describe-instances' }) + @('ssh:bootstrap') +
   @(1..2 | ForEach-Object { 'aws ec2 describe-instances' }) + @('ssh:sync', 'scp', 'scp', 'ssh:sync', 'scp') + $script:HpPatchWaitSequence + @('ssh:sync', 'go', 'scp', 'ssh:sync', 'ssh:push')
   $got = Get-HpSequence $calls
@@ -107,7 +109,7 @@ Invoke-HpInHome -Name "${sec}: a new host's first run" -NeedsLocalswim -Body {
     $p.Add("The calls differ at call $($i + 1) of $($want.Count) (expected $(if ($i -lt $want.Count) { ConvertTo-ConformanceMasked $want[$i] } else { 'no more calls' }), got $(if ($i -lt $got.Count) { ConvertTo-ConformanceMasked $got[$i] } else { 'none' }); $($got.Count) calls)")
   }
   foreach ($m in (Get-HpPatchWaitProblems $calls $script:HpHostId -Deploy Create -Waits 2)) { $p.Add($m) }
-  Write-HpProblems "${sec}: the steps run in order: the existence check, the read of the linux/arm64 image's public parameter (pin L2), the deploy, the instance ID read, the host's name set in the EC2 console, the start and wait, the read of the boot disk (D222 V3), sync (its copies, its install, its patch wait's three Session Manager calls, its build, its push), the start and wait again, then bootstrap, then the resync: the start and wait and sync again (steps 4 to 7; The patch wait; D132; plant nt3-deploy-unnamed)" $p
+  Write-HpProblems "${sec}: the steps run in order: the existence check, the read of the linux/arm64 image's public parameter (pin L2), the deploy, the instance ID read, the host's name set in the EC2 console, the start and wait, sync (its copies, its install, its patch wait's three Session Manager calls, its build, its push), the start and wait again, then bootstrap, then the resync: the start and wait and sync again (steps 4 to 7; The patch wait; D132; plant nt3-deploy-unnamed)" $p
 
   $p = New-HpProblems
   Add-AliasProblems $p $calls $alias
@@ -341,6 +343,43 @@ foreach ($case in @(
     if ((Get-HpLogShape $log) -cne $startSteps) { $p.Add("The log's lines are not: $startSteps") }
     if ($lines | Where-Object { $_ -like '*gh in on this host once*' }) { $p.Add('The sign-in line was printed for a host that was already ready') }
     Write-HpProblems "${sec}: a ready record only has last_attempt_at written at the start, is ready at every call, keeps ready and has the instance ID written ($($c.N)); the deploy of an existing stack takes no parameter and reads no key or file; no sign-in line (steps 3, 4, 8 and 10; P3, P13)" $p
+  }
+}
+
+# ---- 5. A full run asks nothing about a volume ------------------------------------------------------
+# The `aws` stand-in answers a call that the scenario does not name with nothing, and keeps the call, so a
+# read of a volume that comes back is seen among the calls, and its line and warning in the log and on stderr.
+foreach ($case in @(
+    @{ Platform = 'linux/arm64'; Extra = @(); HostName = 'agentspace'; Stack = $stack; Type = 'c9g.xlarge' },
+    @{ Platform = 'windows/amd64'; Extra = @('-Platform', 'windows/amd64'); HostName = 'agentspace.windows-amd64'; Stack = 'agentspace-windows-amd64-host-agentspace'; Type = 'm8a.4xlarge' })) {
+  $c = $case
+  $name = "${sec}: a full run of a $($c.Platform) host makes no AWS call about a volume, logs no boot-disk line and warns of no boot disk (D230 X1) (plant br1-boot-disk-read-back)"
+  Invoke-HpInHome -Name $name -Body {
+    param($h, $s)
+    # A ready record with no fingerprint, so that the run is a full one.
+    $member = if ($c.Platform -cne 'linux/arm64') { '"platform":"' + $c.Platform + '",' } else { '' }
+    $record = '{"project":"agentspace",' + $member + '"stack":"' + $c.Stack + '","state":"ready","instance_id":"' + $script:HpHostId + '","instance_type":"' + $c.Type + '","last_attempt_at":"2026-01-01T00:00:00Z"}'
+    Initialize-HpHome -H $h -HostsText (Get-HpHostsText -BoxId $script:HpBoxId -Records @($record))
+    New-HpClaudeMd $h
+    $describe = New-HpStep (ConvertTo-Json -Compress -Depth 8 -InputObject @{ Reservations = @(@{ Instances = @(@{ State = @{ Name = 'running' }; LaunchTime = '2020-01-01T00:00:00+00:00'; Placement = @{ AvailabilityZone = 'us-east-2a' } }) }) })
+    $aws = @{
+      'cloudformation describe-stacks' = @((New-HpStack $c.Stack 'UPDATE_COMPLETE' $script:HpHostId $c.Type))
+      'cloudformation deploy'          = @((New-HpStep "deploy-out`n"))
+      'ec2 describe-instances'         = @($describe)
+    }
+    Set-HpScenario -H $h -S $s -LockProject $c.HostName -Scenario @{ aws = $aws; rules = @((Get-HpBootstrapRule)) }
+    $r = Invoke-HpOperator -H $h -S $s -Arguments (@('provision', '-Host', 'agentspace') + $c.Extra) -Timeout 300
+    $log = Read-HpLog $h $c.HostName
+    $p = New-HpProblems
+    Add-HpRunProblems $p $r 0
+    $volume = @(Get-HpCalls $s | Where-Object { $_['kind'] -ceq 'aws' -and @($_['a'])[1] -cmatch 'volume' })
+    if ($volume.Count) { $p.Add("The run made $($volume.Count) AWS calls about a volume, the first ec2 $(@($volume[0]['a'])[1])") }
+    $lines = @($log.Lines | Where-Object { $_.Raw -cmatch ' boot-disk ' })
+    if ($lines.Count) { $p.Add("The log has $($lines.Count) boot-disk lines") }
+    if ($r.Stderr -cmatch 'boot disk') { $p.Add('Stderr speaks of the boot disk') }
+    # The shape also shows that the run was a full one, so that what is not there was not merely skipped.
+    if ((Get-HpLogShape $log) -cne $startSteps) { $p.Add("The log's lines are not: $startSteps") }
+    Write-HpProblems $name $p
   }
 }
 
