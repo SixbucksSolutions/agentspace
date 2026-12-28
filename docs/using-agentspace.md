@@ -12,6 +12,9 @@ yours](#changed-in-v116-a-linux-size-has-half-the-memory-it-had).** `--memory` a
 `agentspace lease create --help` does not list one, or says that the build does not serve it, leave it out.
 **From v1.17 a disk has a size alone: [what to leave out](#changed-in-v117-a-disk-has-a-size-alone).**
 
+**agentspace gives compute and storage. [Data protection is the project's](#data-protection-is-the-projects)**: what is
+deleted is gone, and agentspace MUST NOT bring it back.
+
 **Each line is whole: put the project's name in and run it.** `--wait` waits for the lease to be
 ready, for up to 30 minutes. The flags go together, except where the table says otherwise.
 
@@ -41,9 +44,6 @@ agentspace lease create --project <project> --platform windows/amd64 --size 2xl 
 - **A disk stays, and is paid for, until it is removed**, while the host is stopped too (D217 K4). No release removes
   one, and neither does a lease that leaves it out. Removing one takes Terry's word
   ([A Linux host's disks](#a-linux-hosts-disks), [A Windows host's disks](#a-windows-hosts-disks-and-what-a-stop-keeps)).
-- **A project's backups are its own** (D243). agentspace keeps the disk, and MUST NOT copy or recover what is on it: a file, a branch
-  or a disk that was deleted does not come back. A project MUST push, copy or otherwise save elsewhere what it cannot make
-  again.
 - **agentspace is a fully managed service.** A project writes what it likes on its disks, and MUST NOT change what
   agentspace manages, the disks' own places and mounts among it. Bad results of such a change are not agentspace's problem
   ([The list](#agentspace-is-a-fully-managed-service)).
@@ -121,6 +121,20 @@ the build does not serve it yet, it is not: each Linux size still has its old me
 agentspace manages, and any bad results are the project's own to bear, not agentspace's problem** (D226): a host that does
 not come up, lost data, or no more service. Agentspace does not look for such changes, owes no mending, and MAY retire
 such a host. **It never takes root away, and never fences it in.**
+
+### Data protection is the project's
+
+> "bros we give compute and storage, data protection is on you"
+
+**agentspace gives compute and storage, and keeps both working. Protecting the data on them is the project's job, whole**
+(D243). It is like EBS: what is deleted is gone, whoever deleted it and why.
+
+- **agentspace MUST NOT recover a project's data, and MUST NOT copy it by itself.** There is no undo, no backup and nobody to
+  ask for one: not for a file, a branch, a disk that was removed or a host that was retired.
+- **A project MUST keep a copy, outside its host, of everything it cannot make again.** Code is pushed, and data, results
+  and settings are copied off. A second folder or a second disk of the same host is no such copy.
+- **A project MUST do so while it works, and not at the end.** A host can stop, and a lease can end, with nobody there.
+- **A project SHOULD bring its copy back once, to see that it can.** A backup that nobody has read is not known to be one.
 
 **What agentspace manages:**
 
