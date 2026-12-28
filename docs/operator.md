@@ -3713,6 +3713,14 @@ these that holds:
   lost sign-in, and an AWS CLI that cannot be started, fail the `deploy` there as at any other call, since the next one
   would fail the same way.
 - **No line of the operator's holds the profile's name, the group's ID or the VPC's.**
+- **A host on the shared profile shows its machine's tags in its instance metadata**, since `agentspace-ask` can no longer read
+  its project from the profile's name ([Requests to the keeper](#requests-to-the-keeper)). The template sets
+  `InstanceMetadataTags` there, and on no other host.
+  - **AWS then refuses a tag key that holds anything but letters, digits and `+ - = . , _ : @`** on that machine. So a tag
+    agentspace sets on a machine MUST have such a key. They are `Name`, `project` and `agentspace` ([The host's name in the
+    EC2 console](#the-hosts-name-in-the-ec2-console)), and a test reads them from the template and the code.
+  - **Anybody on the host can read them all:** the host's name, its project, its system and the label a client gave its
+    lease. None is private to somebody on that host. A label MUST NOT hold a secret, as before.
 - **A stack that `deploy` updates keeps what it has.** `deploy` makes no such read for it and passes neither parameter, so a
   host with a role of its own keeps it, and a host on the shared ones keeps those. The template gives a stack with both
   parameters empty exactly what it gave before v1.19.
@@ -11983,16 +11991,21 @@ UTF-8 that are not all white space.
 
 - **It finds who it is from the instance metadata service** (IMDSv2, [The stack](#the-stack)): the
   account from the instance identity document, the role's credentials, and the project and the host's
-  name from the instance profile's name. CloudFormation makes that name from the stack's
-  ([A host's platform and its names](#a-hosts-platform-and-its-names)):
+  name from the name of the host's stack ([A host's platform and its names](#a-hosts-platform-and-its-names)):
 
-  | The instance profile's name | Project | `host` |
+  | The stack's name | Project | `host` |
   |---|---|---|
-  | `agentspace-host-<project>-InstanceProfile-<suffix>` | `<project>` | `<project>` |
-  | `agentspace-<os>-<arch>-host-<project>-InstanceProfile-<suffix>` | `<project>` | `<project>.<os>-<arch>` |
+  | `agentspace-host-<project>` | `<project>` | `<project>` |
+  | `agentspace-<os>-<arch>-host-<project>` | `<project>` | `<project>.<os>-<arch>` |
 
-  The first form is tried first, and a name of neither form is refused, never guessed. So the template's
-  `InstanceProfile` MUST keep that logical ID and MUST NOT be given a name.
+  The first form is tried first, and a name of neither form is refused, never guessed. **Where it reads that name goes by
+  the host's instance profile:**
+  - **A profile of the host's own is named `<stack>-InstanceProfile-<suffix>`** by CloudFormation. So the template's
+    `InstanceProfile` MUST keep that logical ID and MUST NOT be given a name.
+  - **From v1.19 a host can have the profile that its region's hosts share**, `agentspace-shared-LinuxInstanceProfile-<suffix>`,
+    which names no host ([What a new host shares](#what-a-new-host-shares)). It then reads the machine's tag `project`,
+    whose value is the stack's name, at `/latest/meta-data/tags/instance/project`. A host whose profile is its own is not
+    asked for the tag, since its metadata gives none. With no such tag nothing is sent.
 - **It signs the call itself** (AWS Signature Version 4), with TLS checked against the system's
   certificates. It uses no proxy, follows no redirect and starts no other process. It ignores
   `AWS_EC2_METADATA_DISABLED`, which is for AWS's own tools.

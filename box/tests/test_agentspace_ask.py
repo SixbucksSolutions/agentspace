@@ -71,6 +71,8 @@ ROLE = "agentspace-host-demo-Role-EXAMPLEROLE1"
 PROFILE = "agentspace-host-demo-InstanceProfile-AbC123xyz789"
 # A host whose name, demo.linux-amd64, is not its project's.
 OTHER_PROFILE = "agentspace-linux-amd64-host-demo-InstanceProfile-AbC123xyz789"
+# A host whose profile is the one its region's hosts share. Its own name is in its tag `project` alone.
+SHARED_PROFILE = "agentspace-shared-LinuxInstanceProfile-AbC123xyz789"
 SNS_MESSAGE_ID = "00000000-aaaa-bbbb-cccc-000000000001"
 SNS_REQUEST_ID = "00000000-aaaa-bbbb-cccc-000000000002"
 SNS_SEQUENCE = "10000000000000000001"
@@ -86,6 +88,7 @@ SENT_NONE = ("agentspace-ask: Sent to agentspace's keeper. This session has no C
 MAY = "it may have been sent"
 
 INFO = "/latest/meta-data/iam/info"
+PROJECT_TAG = "/latest/meta-data/tags/instance/project"
 DOCUMENT = "/latest/dynamic/instance-identity/document"
 ROLES = "/latest/meta-data/iam/security-credentials/"
 TOKEN_PATH = "/latest/api/token"
@@ -403,6 +406,8 @@ class Metadata(Server):
         self.account = account
         self.region = region
         self.role = ROLE
+        # The tag `project`, which metadata gives only when the machine's options say so. None: a 404.
+        self.project_tag = None
         self.replies = {}  # Path to (status, bytes), or to "hang", "drip" or "drip-body".
         self.credentials = {"Code": "Success", "LastUpdated": "2030-01-01T00:00:00Z", "Type": "AWS-HMAC",
                             "AccessKeyId": ACCESS_KEY, "SecretAccessKey": SECRET_KEY,
@@ -418,6 +423,8 @@ class Metadata(Server):
                     "availabilityZone": self.region + "a", "imageId": "ami-0123456789abcdef0",
                     "instanceId": INSTANCE_ID, "instanceType": "c9g.large", "region": self.region,
                     "version": "2017-09-30"}
+        if path == PROJECT_TAG:
+            return self.project_tag
         if path == ROLES:
             return self.role
         if path == ROLES + self.role:
@@ -1083,6 +1090,66 @@ class HostName(Base):
                 else:
                     self.assertRegex(r.err, r"name could not be read|could not read [^.;]*name")
                 self.assertEqual(self.sns.connections, 0, "Nothing is sent")
+
+
+    def shared(self, tag, replies=()):
+        self.fresh(profile=SHARED_PROFILE)
+        self.metadata.project_tag = tag
+        self.metadata.replies.update(replies)
+        return self.ask()
+
+    def test_a_shared_profile_takes_the_name_from_the_tag(self):
+        # Plants: the tag not asked for, the tag's value taken as the project, and the two forms swapped.
+        for tag, project, host in (("agentspace-host-demo", "demo", "demo"),
+                                   ("agentspace-host-a-host-b", "a-host-b", "a-host-b"),
+                                   ("agentspace-host-%s" % self.LONG, self.LONG, self.LONG),
+                                   ("agentspace-linux-amd64-host-demo", "demo", "demo.linux-amd64"),
+                                   ("agentspace-linux-amd64-host-a-host-b", "a-host-b", "a-host-b.linux-amd64")):
+            with self.subTest(tag=tag):
+                r = self.shared(tag)
+                self.assert_success(r)
+                m = self.sent(r)
+                self.assertEqual((m["project"], m["host"]), (project, host))
+                self.assert_group_and_deduplication(self.sns.requests[0], project)
+                asked = [q for q in self.metadata.requests if q.target == PROJECT_TAG]
+                self.assertEqual(len(asked), 1)
+                self.assertTrue(asked[0].one("x-aws-ec2-metadata-token") == METADATA_TOKEN, "A GET without the token")
+
+    def test_a_shared_profile_with_no_such_tag_is_refused_and_nothing_is_sent(self):
+        # Plants: a guess from the shared profile's own name, a match not anchored at either end, and a 404
+        # told as a host with no role.
+        for number, tag in enumerate((None, "", "demo", "agentspace-shared", "agentspace-host-", "agentspace-host-Demo",
+                                      "agentspace-host-demo\n", " agentspace-host-demo", "xagentspace-host-demo",
+                                      "agentspace-host-demo-", "agentspace-linux-host-demo",
+                                      "agentspace-host-%sd" % self.LONG)):
+            with self.subTest(number=number):
+                r = self.shared(tag)
+                self.assert_failure(r)
+                self.assertRegex(r.err, r"name could not be read from its project tag")
+                self.assertEqual(self.sns.connections, 0, "Nothing is sent")
+        for number, answer in enumerate(((500, b"agentspace-host-demo"), (200, b"\xff"))):
+            with self.subTest(answer=number):
+                r = self.shared("agentspace-host-demo", {PROJECT_TAG: answer})
+                self.assert_failure(r)
+                self.assertRegex(r.err, r"instance metadata service")
+                self.assertEqual(self.sns.connections, 0, "Nothing is sent")
+
+    def test_a_host_with_a_profile_of_its_own_is_not_asked_for_the_tag(self):
+        # Plants: the tag read on every host, whose metadata has no tags, or trusted over the profile.
+        for profile in (PROFILE, "agentspace-shared-WindowsInstanceProfile-A1", "agentspace-shared-LinuxInstanceProfile-A_1",
+                        "xagentspace-shared-LinuxInstanceProfile-A1", "agentspace-shared-LinuxInstanceProfile-"):
+            with self.subTest(profile=profile):
+                self.fresh(profile=profile)
+                self.metadata.project_tag = "agentspace-host-other"
+                r = self.ask()
+                self.assertNotIn(PROJECT_TAG, [q.target for q in self.metadata.requests])
+                if profile == PROFILE:
+                    self.assert_success(r)
+                    self.assertEqual(self.sent(r)["project"], "demo")
+                else:
+                    self.assert_failure(r)
+                    self.assertRegex(r.err, r"name could not be read from its instance profile")
+                    self.assertEqual(self.sns.connections, 0, "Nothing is sent")
 
 
 class Service(Base):
