@@ -3336,7 +3336,7 @@ v0.09's.
 | `conformance/lease-cli/test-unmet-sizes-pending.ps1` | Z5, Z8, Z9, Z10, Z12, Z14, Z15 and Z16: `pending` and a run of exactly `provision -Host <project>` for a host to be made larger or smaller; a record with no `instance_type`, or one the map does not hold, answering `pending` whatever holds the host; place's side of a run's deploy step under a held `provision.lock`; the 5-minute rule and `get`'s start; the box at `m` and at `l`; a `pending` lease holding every new lease of its project `pending`, and one outside `SIZES` or of another driver not; the box's type implied by a missing `hosts.json` and never written | [driver.md, Conformance cases for v0.09](driver.md#conformance-cases-for-v009), [On a `ready` host](driver.md#on-a-ready-host), [Starting a provisioning run](driver.md#starting-a-provisioning-run), [Where it places a lease](driver.md#where-it-places-a-lease); [state.md, The host registry](state.md#the-host-registry) | #0205 |
 | `conformance/lease-cli/provision-standin.ps1` | No case: v0.07's helper, which the two files above dot-source for their recording stand-in run (pin P12) | [driver.md, Conformance cases for v0.09](driver.md#conformance-cases-for-v009) | #0155, used by #0205 |
 | `conformance/operator/test-unmet-host-deploy-size.ps1` | Every `deploy` row of v0.09's part of operator.md's table: the command line, with `-InstanceType` for the box, `-Host swimcoach` and `-Host <project>`; the box's arguments, every member of `stack-parameters.json` but `InstanceType`; `deploy -Host` with and without `-InstanceType`, shown by v0.07's cases in `test-unmet-host-deploy.ps1`, kept passing, and not by this file; the record of the type read back; a failure after a successful `cloudformation deploy`; step 4's removal, and step 4 with no `hosts.json`; the deploy refused while `provision.lock` is held, and the lock held for its life; and a plain `deploy` of the box not changing its type | [operator.md, deploy](operator.md#deploy), [Command line](operator.md#command-line), [Which checks show it](operator.md#which-checks-show-it); [state.md, The instance type](state.md#the-instance-type) | #0206 (E0.09-T04-S02) |
-| `conformance/operator/test-unmet-host-provision-size.ps1` | Every `provision` row of v0.09's part of operator.md's table: the lease state lock held, and one that cannot be taken; the type against a seeded lease state file, with `leases.lock` and `hosts.lock` both free when the stand-in `aws` is first called; the lease state file not valid; the log lines, `deploy done type=<type>` among them, and a resize on a `ready` host running every step; and step 9's `place done`, `place failed`, `place refused` and `place left` lines | [operator.md, provision](operator.md#provision), [Which checks show it](operator.md#which-checks-show-it); [driver.md, A resizing run](driver.md#a-resizing-run), [place_pending](driver.md#place_pending); [state.md, The lease state lock](state.md#the-lease-state-lock), [The provisioning run's log](state.md#the-provisioning-runs-log) | #0206 |
+| `conformance/operator/test-unmet-host-provision-size.ps1` | Every `provision` row of v0.09's part of operator.md's table: the lease state lock held, and one that cannot be taken; the type against a seeded lease state file, with `leases.lock` and `hosts.lock` both free when the stand-in `aws` is first called; the lease state file not valid; the log lines, `deploy done type=<type>` among them, and a resize on a `ready` host with no fingerprint recorded running every step; from v1.19 [E1.19-T01-S03's cases and plants](#e119-t01-s03s-cases-and-plants); and step 9's `place done`, `place failed`, `place refused` and `place left` lines | [operator.md, provision](operator.md#provision), [Which checks show it](operator.md#which-checks-show-it); [driver.md, A resizing run](driver.md#a-resizing-run), [place_pending](driver.md#place_pending); [state.md, The lease state lock](state.md#the-lease-state-lock), [The provisioning run's log](state.md#the-provisioning-runs-log) | #0206 |
 | `conformance/operator/test-unmet-host-provision-failures.ps1`, changed | A case with a typed seed: a failed step 4.2 removing the `instance_type` the record held | [operator.md, provision](operator.md#provision), step 4 | #0206 (#0204's review's N1) |
 | `conformance/operator/host-commands-common.ps1` and `host-provision-common.ps1` | No case of their own: the helpers the two files above dot-source, each with E0.09-T03-S02's typed seeds and stand-in stacks ([The operator and the token push](#the-operator-and-the-token-push)) | [operator.md, The test seam](operator.md#the-test-seam) | #0156; #0204 |
 | `conformance/operator/host-proxy-common.ps1`, changed in T04 | No case of its own: `New-HpHostRecord` seeds a `ready` record with `instance_type` `m9g.xlarge`, or none with `-NoInstanceType`, for the seven files that dot-source it, among them `test-unmet-host-alias-file.ps1`, whose lease `create` on its seeded host answered `pending` before the change ([The operator and the token push](#the-operator-and-the-token-push)) | [driver.md, On a `ready` host](driver.md#on-a-ready-host), row 2 | #0207 (E0.09-T04-S03, pin P56) |
@@ -8382,6 +8382,35 @@ user's too, or on a machine with no such folder.**
 - **No plant shows the guard file's own question**, since a planted guard fails that script's static case first, and the
   script is then never run.
 
+### E1.19-T01-S03's cases and plants
+
+**RFC 2119 keywords again.** E1.19-T01-S03 (#0648; D244 B4, B10) makes a run that only changes a host's size deploy the
+new type and make a quick start ([operator.md, A changed size](operator.md#a-changed-size)), and ends each `done` line of
+`provision.log` with its step's seconds ([operator.md, provision](operator.md#provision), "Its log"). **A build with this story
+MUST pass every result line.** A build before it fails the results below that are of this story. No case reaches AWS or a host, and every ID
+is made up.
+
+| File | Cases it holds, or what changed | Spec section | Card |
+|---|---|---|---|
+| `conformance/operator/test-unmet-host-provision-size.ps1`, changed | 21 results more, each named `resize:`, the table below. The resize that runs every step says now that its host has no fingerprint recorded | [operator.md, A changed size](operator.md#a-changed-size) | #0648 |
+| `conformance/operator/test-unmet-host-provision.ps1`, changed | One result more: with `cloudformation deploy` held for over 3 seconds, `deploy done` has 3 seconds or more, and `run done` at least that. The log's result asks for the seconds of every `done` line, and of no other | [operator.md, provision](operator.md#provision) | #0648 |
+| `conformance/operator/host-provision-common.ps1`, changed | No results of its own. `Read-HpLog` gives a `done` line's seconds by themselves and leaves them out of the rest, so every other file's expected lines are as they were. A `seconds` that is malformed, or on another line, stays in the rest | [operator.md, provision](operator.md#provision) | #0648 |
+| `conformance/operator/test-unmet-sync-patch-wait.ps1` and `test-gpu-tailscale.ps1`, changed | The same results as before, which read the `sync done` and `run done` lines with their seconds | [operator.md, provision](operator.md#provision) | #0648 |
+
+| Results | What they show |
+|---|---|
+| Up, and down, on `linux/arm64`: 4 each | The lines, one deploy with the type, no ssh and no scp, and the lease `ready`; no type and neither member in the record at any call to AWS up to the read after the deploy; both members byte for byte after the run; and the next run a quick start |
+| A run cut off: 2 | At the existence check, and while `cloudformation deploy` runs: neither member is left, and the next run is a full one |
+| A deploy that fails; a `CLAUDE.md` changed since the full run; a deploy that leaves another instance: 1 each | A full run comes next, or the run goes on in full, with the reason |
+| A start AWS has no host free for: 2 | The run ends `no-capacity` with both members there, and the next run is a quick start |
+| On `windows/amd64`: 6 | A plain size for another, and a GPU size for another of the same GPU, are resizes, the second with one check of the driver; a GPU that comes and one that goes are full runs that say why |
+
+**The plants** are `rz1.patch` to `rz6.patch` in `conformance/operator/plants/patches`, and that folder's
+[README](../conformance/operator/plants/README.md#the-v119-resize-plants) says which results each fails and why.
+
+**What no case shows:** that a real host comes back at another size with its files as they were, and how many seconds it saves. Those
+are read on real hosts.
+
 ### E1.19-T01-S05's cases and plants
 
 **RFC 2119 keywords again.** E1.19-T01-S05 (#0650; D244 B5) has a GPU host fetch NVIDIA's driver, DCV and Tailscale
@@ -8391,7 +8420,7 @@ run, Tailscale's step before the restart when one is due, and 3 seconds between 
 with its result 0 alone, the driver is installed before the look while it has not, it is delivered within 30 seconds or
 never, the desktop's `-Check` fails while a restart is due, and a fetch never goes over the pinned driver. **A build of
 the story MUST pass every result line.** The
-cases were parsed only, on the Linux host where they were written.
+cases ran on Windows test hosts on 2026-12-28, 0 failed, and each planted fault failed its own case there.
 
 | File | Cases it holds, or what changed |
 |---|---|

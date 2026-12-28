@@ -1,0 +1,33 @@
+diff --git a/crates/agentspace-sync/src/deploy.rs b/crates/agentspace-sync/src/deploy.rs
+index eb03424..b5a8d67 100644
+--- a/crates/agentspace-sync/src/deploy.rs
++++ b/crates/agentspace-sync/src/deploy.rs
+@@ -184,9 +184,7 @@ fn remove_before_deploy(
+             *h != before
+         });
+     }
+-    if instance_type.is_some() || holds_full_run {
+-        registry::remove_full_run_keyed(home, key, instance_type.is_some())?;
+-    }
++    let _ = holds_full_run;
+     Ok(())
+ }
+ 
+diff --git a/crates/agentspace-sync/src/provision.rs b/crates/agentspace-sync/src/provision.rs
+index c140907..0bd062d 100644
+--- a/crates/agentspace-sync/src/provision.rs
++++ b/crates/agentspace-sync/src/provision.rs
+@@ -1608,6 +1608,13 @@ pub(crate) fn run_keyed(
+         // Its type found in steps 4.1 to 4.4, then deploy's existence check and steps 1 to 5 (never its
+         // `sync`) with `-InstanceType` when a type was found, and none otherwise (D68, D71; pin P26).
+         let found = find_type_for(ctx, env, &home, key).map_err(|f| fail(SetupCause::Deploy, f))?;
++        if let Some((at, print)) = resizing
++            .as_ref()
++            .and_then(|h| h.full_run_at.as_deref().zip(h.fingerprint.as_ref()))
++        {
++            crate::registry::set_full_run_alone_keyed(&home, key, at, print)
++                .map_err(|f| fail(SetupCause::Deploy, f))?;
++        }
+         let deployed =
+             deploy::host_stack_creating(ctx, ca_env, key, platform, found, say, aws, seams);
+         let again = |attempt: Attempt| deploy::make(ctx, key, attempt, say, aws, seams);

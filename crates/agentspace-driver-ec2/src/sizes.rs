@@ -469,8 +469,8 @@ pub fn gpu_of_type(platform: &str, instance_type: &str) -> Option<&'static str> 
 
 /// The model of the GPU that a host of `instance_type` on `platform` has by its type's family, the part
 /// before the dot compared exactly: `l4` for `g6` and `l40s` for `g6e`, of any size, one the map does
-/// not hold included, and `None` for every other type and platform. **It is for a host's GPU setup
-/// alone** (D206 G4b; #0573): what a host MAY meet is [`gpu_of_type`]'s and [`meets_lease_on`]'s, which
+/// not hold included, and `None` for every other type and platform. **It is for a host's GPU setup, and for
+/// whether a changed size keeps the host's GPU, alone** (D206 G4b; #0573; D244 B4): what a host MAY meet is [`gpu_of_type`]'s and [`meets_lease_on`]'s, which
 /// go by the map.
 pub fn gpu_of_family_on(platform: &str, instance_type: &str) -> Option<&'static str> {
     let (family, _) = instance_type.split_once('.')?;

@@ -1,0 +1,13 @@
+diff --git a/crates/agentspace-sync/src/quick.rs b/crates/agentspace-sync/src/quick.rs
+index e0bd9eb..6dfda8f 100644
+--- a/crates/agentspace-sync/src/quick.rs
++++ b/crates/agentspace-sync/src/quick.rs
+@@ -121,7 +121,7 @@ pub(crate) fn choose(inputs: &Inputs) -> Choice {
+         return full(NOT_AT_SIZE);
+     };
+     let other = inputs.decided.filter(|d| *d != have);
+-    if other.is_some_and(|d| !is_same_gpu(platform, have, d)) {
++    if other.is_some_and(|d| !is_same_gpu(platform, d, d)) {
+         return full(OTHER_GPU);
+     }
+     let Ok(now_print) = inputs.now_print else {

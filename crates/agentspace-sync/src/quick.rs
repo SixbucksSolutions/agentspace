@@ -1,5 +1,6 @@
 //! The quick start's choice (D162 Q4, Q5; docs/operator.md, provision): whether a provisioning run
-//! on a `ready` host only starts it and waits, or runs in full, and why not.
+//! on a `ready` host only starts it and waits, deploys another size first (D244 B4), or runs in full,
+//! and why not.
 //!
 //! RFC 2119 keywords, and the capitals are load-bearing.
 //!
@@ -9,6 +10,9 @@
 //!   recorded; all five of the fingerprint's parts equal the ones computed at the run's start; and
 //!   now minus `full_run_at` is at least 0 and under 604800 whole seconds. A `full_run_at` after
 //!   now reads as none recorded.
+//! - **A run MUST make a resize only when every one of those holds but that the type decided is
+//!   another one, and the GPU of the two types is the same**, none included (D244 B4). A size that
+//!   differs is by itself no reason for a full run. A GPU that comes, goes or changes its model is one.
 //! - **The choice is a pure function of what the run read** ([`choose`]), so each bound is checked
 //!   without a clock or a file.
 //! - **A record that was not `ready` gets no `quick` line.** One that was `ready` and holds no
@@ -27,8 +31,11 @@ use crate::fingerprint::NoFingerprint;
 pub(crate) const WEEK_SECONDS: i64 = 604_800;
 
 /// The reasons a ready host with a fingerprint gets a full run, in the order they are tried
-/// (D162 Q5), each the whole of its `reason`, but the second, which carries its failure.
+/// (D162 Q5), each the whole of its `reason`, but the one of a fingerprint that could not be made,
+/// which comes after the first two and carries its failure. The first is of a host whose recorded type
+/// is none, or one the map does not hold, and the second of a type decided with another GPU (D244 B4).
 pub(crate) const NOT_AT_SIZE: &str = "The host is not at the size asked for.";
+pub(crate) const OTHER_GPU: &str = "The host's GPU is not the one asked for.";
 pub(crate) const UNCOMMITTED: &str = "The localswim checkout has uncommitted changes.";
 pub(crate) const TOO_OLD: &str = "The last full run is 7 days old or more.";
 pub(crate) const SYSTEM_DIFFERS: &str = "The system files differ.";
@@ -37,7 +44,7 @@ pub(crate) const CLAUDE_MD_DIFFERS: &str = "CLAUDE.md differs.";
 pub(crate) const LOCALSWIM_DIFFERS: &str = "The localswim CLI differs.";
 pub(crate) const OPERATOR_DIFFERS: &str = "The operator differs.";
 
-/// The second reason: the fingerprint could not be made, with the failure's message without its
+/// The third reason: the fingerprint could not be made, with the failure's message without its
 /// `agentspace: ` prefix and its final period.
 pub(crate) fn cannot_be_made(message: &str) -> String {
     let message = message.strip_prefix("agentspace: ").unwrap_or(message);
@@ -61,6 +68,8 @@ pub(crate) fn unmade(now_print: &Result<Fingerprint, NoFingerprint>) -> Option<S
 pub(crate) enum Choice {
     /// Start it and wait, record it `ready` and place its leases: no deploy, no ssh.
     Quick,
+    /// Deploy the type decided, then do as [`Choice::Quick`] does (D244 B4).
+    Resize,
     /// The full run, with the reason a `quick skipped` line gives, or `None` for no `quick` line:
     /// a record not `ready`, or one with no fingerprint recorded whose fingerprint was made.
     Full(Option<String>),
@@ -86,7 +95,14 @@ fn is_mapped(platform: &str, instance_type: &str) -> bool {
     agentspace_driver_ec2::is_mapped_on(platform, instance_type)
 }
 
-/// The choice (D162 Q4, Q5).
+/// Whether a host of either type on `platform` has the same GPU, or none (D244 B4): the one rule for the
+/// choice and for what the resize's deploy left.
+pub(crate) fn is_same_gpu(platform: &str, one: &str, other: &str) -> bool {
+    let gpu = |t: &str| agentspace_driver_ec2::gpu_of_family_on(platform, t);
+    gpu(one) == gpu(other)
+}
+
+/// The choice (D162 Q4, Q5; D244 B4).
 pub(crate) fn choose(inputs: &Inputs) -> Choice {
     let Some(record) = inputs.record.filter(|_| inputs.was_ready) else {
         return Choice::Full(None);
@@ -96,12 +112,17 @@ pub(crate) fn choose(inputs: &Inputs) -> Choice {
         return Choice::Full(unmade(inputs.now_print));
     };
     let full = |reason: &str| Choice::Full(Some(reason.to_string()));
-    let at_size = record
+    let platform = record.platform();
+    let Some(have) = record
         .instance_type
         .as_deref()
-        .is_some_and(|t| is_mapped(record.platform(), t) && inputs.decided.is_none_or(|d| d == t));
-    if !at_size {
+        .filter(|t| is_mapped(platform, t))
+    else {
         return full(NOT_AT_SIZE);
+    };
+    let other = inputs.decided.filter(|d| *d != have);
+    if other.is_some_and(|d| !is_same_gpu(platform, have, d)) {
+        return full(OTHER_GPU);
     }
     let Ok(now_print) = inputs.now_print else {
         return Choice::Full(unmade(inputs.now_print));
@@ -123,6 +144,7 @@ pub(crate) fn choose(inputs: &Inputs) -> Choice {
     ];
     match differs.iter().find(|(differ, _)| *differ) {
         Some((_, reason)) => full(reason),
+        None if other.is_some() => Choice::Resize,
         None => Choice::Quick,
     }
 }
@@ -218,17 +240,38 @@ mod tests {
             };
             assert_eq!(on("linux/amd64", t, None), there, "{t}");
         }
-        // Another type decided, a plain one or the other model's, is a full run.
-        for decided in ["g6.8xlarge", "g6.16xlarge", "g6e.4xlarge", "m8a.4xlarge"] {
+        // Another size of the same GPU, larger or smaller, is a resize (D244 B4), and so is another size
+        // or class with none.
+        for (have, decided) in [
+            ("g6.4xlarge", "g6.8xlarge"),
+            ("g6.16xlarge", "g6.4xlarge"),
+            ("g6e.4xlarge", "g6e.16xlarge"),
+            ("m8a.4xlarge", "m8a.8xlarge"),
+            ("c8a.16xlarge", "m8a.4xlarge"),
+            ("m8a.4xlarge", "r8a.4xlarge"),
+        ] {
+            assert_eq!(on(win, have, Some(decided)), Choice::Resize, "{decided}");
+        }
+        // A GPU that changes its model, goes or comes is a full run.
+        for (have, decided) in [
+            ("g6.4xlarge", "g6e.4xlarge"),
+            ("g6e.8xlarge", "g6.4xlarge"),
+            ("g6.4xlarge", "m8a.4xlarge"),
+            ("m8a.4xlarge", "g6.4xlarge"),
+            ("c8a.8xlarge", "g6e.8xlarge"),
+        ] {
             assert_eq!(
-                on(win, "g6.4xlarge", Some(decided)),
-                skipped(NOT_AT_SIZE),
-                "{decided}"
+                on(win, have, Some(decided)),
+                skipped(OTHER_GPU),
+                "{have} {decided}"
             );
         }
-        // So is a type the map does not hold there, among them those with under 64 GiB (D206 G4b).
+        // So is a type the map does not hold there, among them those with under 64 GiB (D206 G4b),
+        // whatever type is decided, one with the same GPU or another included.
         for t in ["g6.12xlarge", "g6.xlarge", "g6e.2xlarge", "m8a.2xlarge"] {
-            assert_eq!(on(win, t, None), skipped(NOT_AT_SIZE), "{t}");
+            for decided in [None, Some("g6.4xlarge"), Some("m8a.4xlarge")] {
+                assert_eq!(on(win, t, decided), skipped(NOT_AT_SIZE), "{t} {decided:?}");
+            }
         }
     }
 
@@ -316,6 +359,146 @@ mod tests {
         assert_eq!(unmade(&Ok(print())), None);
     }
 
+    /// `record` with a type decided.
+    fn decided_for(
+        record: &Host,
+        decided: &str,
+        now_print: Result<Fingerprint, NoFingerprint>,
+        now: i64,
+    ) -> Choice {
+        choose(&Inputs {
+            was_ready: true,
+            record: Some(record),
+            decided: Some(decided),
+            now_print: &now_print,
+            now,
+        })
+    }
+
+    /// D244 B4: a size that differs is by itself no reason for a full run, larger, smaller or of another
+    /// class.
+    #[test]
+    fn another_size_alone_is_a_resize() {
+        for (have, decided) in [
+            ("m9g.xlarge", "m9g.2xlarge"),
+            ("m9g.xlarge", "m9g.large"),
+            ("c9g.xlarge", "m9g.xlarge"),
+            ("m9g.xlarge", "c9g.xlarge"),
+            ("c9g.large", "r9g.8xlarge"),
+        ] {
+            let mut h = record();
+            h.instance_type = Some(have.to_string());
+            let what = format!("{have} {decided}");
+            assert_eq!(
+                decided_for(&h, decided, Ok(print()), at() + WEEK_SECONDS - 1),
+                Choice::Resize,
+                "{what}"
+            );
+            // The same type decided is a quick start.
+            assert_eq!(
+                decided_for(&h, have, Ok(print()), at()),
+                Choice::Quick,
+                "{what}"
+            );
+        }
+    }
+
+    /// Every other reason is still a full run's with the size changed too, and names itself.
+    #[test]
+    fn another_size_hides_no_other_reason() {
+        let other = "m9g.2xlarge";
+        let parts: [(Change, &str); 5] = [
+            (|f| f.system = "3".repeat(64), SYSTEM_DIFFERS),
+            (|f| f.ca = format!("SHA256:{}", "C".repeat(43)), CA_DIFFERS),
+            (|f| f.claude_md = "4".repeat(64), CLAUDE_MD_DIFFERS),
+            (|f| f.localswim = ABSENT.to_string(), LOCALSWIM_DIFFERS),
+            (|f| f.operator = "5".repeat(64), OPERATOR_DIFFERS),
+        ];
+        for (change, reason) in parts {
+            let mut now = print();
+            change(&mut now);
+            assert_eq!(
+                decided_for(&record(), other, Ok(now), at()),
+                skipped(reason),
+                "{reason}"
+            );
+        }
+        for now in [at() + WEEK_SECONDS, at() - 1] {
+            assert_eq!(
+                decided_for(&record(), other, Ok(print()), now),
+                skipped(TOO_OLD)
+            );
+        }
+        let mut never = record();
+        never.full_run_at = None;
+        assert_eq!(
+            decided_for(&never, other, Ok(print()), at()),
+            skipped(TOO_OLD)
+        );
+        assert_eq!(
+            decided_for(&record(), other, Err(NoFingerprint::Uncommitted), at()),
+            skipped(UNCOMMITTED)
+        );
+        let failed = NoFingerprint::Failed("agentspace: No git.".to_string());
+        assert_eq!(
+            decided_for(&record(), other, Err(failed), at()),
+            skipped("The fingerprint could not be made: No git.")
+        );
+        for have in [None, Some("t4g.small"), Some("m8a.xlarge")] {
+            let mut h = record();
+            h.instance_type = have.map(str::to_string);
+            assert_eq!(
+                decided_for(&h, other, Ok(print()), at()),
+                skipped(NOT_AT_SIZE),
+                "{have:?}"
+            );
+        }
+        // Nor does a record that was not `ready`, or that holds no fingerprint, get a resize.
+        let mut bare = record();
+        bare.fingerprint = None;
+        assert_eq!(
+            decided_for(&bare, other, Ok(print()), at()),
+            Choice::Full(None)
+        );
+        let not_ready = choose(&Inputs {
+            was_ready: false,
+            record: Some(&record()),
+            decided: Some(other),
+            now_print: &Ok(print()),
+            now: at(),
+        });
+        assert_eq!(not_ready, Choice::Full(None));
+    }
+
+    /// The new reason's place: after a type that is not known, before a fingerprint that cannot be made,
+    /// an old full run and a part that differs.
+    #[test]
+    fn another_gpu_comes_right_after_the_size() {
+        let mut h = Host::new(&HostKey::new("example", "windows/amd64"), HostState::Ready);
+        h.instance_type = Some("m8a.4xlarge".to_string());
+        h.full_run_at = Some(AT.to_string());
+        h.fingerprint = Some(print());
+        let mut differs = print();
+        differs.system = "3".repeat(64);
+        let old = at() + WEEK_SECONDS;
+        for (now_print, now) in [
+            (Err(NoFingerprint::Uncommitted), at()),
+            (Err(NoFingerprint::Uncommitted), old),
+            (Ok(differs), old),
+            (Ok(print()), at()),
+        ] {
+            assert_eq!(
+                decided_for(&h, "g6.4xlarge", now_print, now),
+                skipped("The host's GPU is not the one asked for.")
+            );
+        }
+        h.instance_type = None;
+        assert_eq!(
+            decided_for(&h, "g6.4xlarge", Ok(print()), at()),
+            skipped(NOT_AT_SIZE)
+        );
+    }
+
     #[test]
     fn a_host_not_at_the_size_asked_for_is_run_in_full() {
         let mut no_type = record();
@@ -328,19 +511,6 @@ mod tests {
         let mut other = record();
         other.instance_type = Some("m8a.xlarge".to_string());
         assert_eq!(choice(&other, Ok(print()), at()), skipped(NOT_AT_SIZE));
-        let now_print = Ok(print());
-        let decide = |decided| {
-            choose(&Inputs {
-                was_ready: true,
-                record: Some(&record()),
-                decided,
-                now_print: &now_print,
-                now: at(),
-            })
-        };
-        assert_eq!(decide(Some("m9g.2xlarge")), skipped(NOT_AT_SIZE));
-        assert_eq!(decide(Some("m9g.xlarge")), Choice::Quick);
-        assert_eq!(decide(None), Choice::Quick);
     }
 
     /// A change to one part of a fingerprint.

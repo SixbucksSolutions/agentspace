@@ -276,8 +276,10 @@ before its first lease there.** Its sizes, its shells and its proof of life diff
   [driver.md, On a `ready` host](driver.md#on-a-ready-host), rows 1, 3a, 3b and 4).
 - **How long a lease is `pending` depends on its host.** A lease on a stopped host that agentspace
   has already provisioned, with nothing changed since its last full provisioning run, is meant to
-  be `ready` in under 2 minutes (D160 L2's done-when; D162). A lease that asks for a different size or memory
-  than the host has, a host agentspace has not provisioned yet, a host whose last full run was a
+  be `ready` in under 2 minutes (D160 L2's done-when; D162). **From v1.19 a lease that asks for a different size or
+  memory, on such a host, waits for AWS to change the machine and then for the same start** (#0648; D244 B4).
+  A lease that gives the host a GPU, takes it off or changes its model,
+  a host agentspace has not provisioned yet, a host whose last full run was a
   week ago or more, or a change to what agentspace sends a host since that run (its system files,
   its CA, its `CLAUDE.md`, the localswim CLI or agentspace's own programs), takes a full
   provisioning run, which is several minutes. **So does a host whose last full run was before

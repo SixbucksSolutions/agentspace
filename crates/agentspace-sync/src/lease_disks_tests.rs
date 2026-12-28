@@ -372,9 +372,7 @@ impl Case {
 
     fn lines(&self) -> Vec<String> {
         let text = std::fs::read_to_string(self.log()).unwrap_or_default();
-        text.lines()
-            .map(|l| l.split_once(' ').unwrap().1.to_string())
-            .collect()
+        text.lines().map(crate::tests::said).collect()
     }
 
     /// Whether step 9 made the lease `n` `ready`, or off Windows, as far as it goes there ([`NO_CA`]).
