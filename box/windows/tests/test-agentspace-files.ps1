@@ -815,7 +815,7 @@ function Get-WtCwSurvivors {
 # The program the [W-LIMIT-RUN...] cases have Invoke-AgentspaceProgramLimited run, made once, in the throwaway home, by
 # Windows PowerShell 5.1's Add-Type. A program it starts gets its own streams. Each that is to be looked for writes
 # <folder>\<name>.txt: its number, its start time as a file time, and how many characters its stdin held (-1, not read). One
-# that waits does so for at most 120 seconds, so nothing is left for long whatever a case does. Its first argument says what
+# that waits does so for at most 300 seconds, so nothing is left for long whatever a case does. Its first argument says what
 # it does:
 #   hold <folder> <name> [<name>...]   Writes its record, starts itself with the names left, and waits
 #   gone <folder> <a> <b> <c>          As hold, but <b> ends once <c>, which it started, has written its record
@@ -873,7 +873,7 @@ public static class WtLimitProgram {
             if (mode == "leave") { Console.Out.WriteLine("on stdout"); Console.Error.WriteLine("on stderr"); }
             if (mode == "start" || mode == "leave") { WaitFor(folder, args[3]); return mode == "leave" ? 5 : 0; }
         }
-        Thread.Sleep(120000);
+        Thread.Sleep(300000);
         return 0;
     }
 }
@@ -951,7 +951,7 @@ function Read-WtLimitRun {
 # A record the program wrote, waited for: its number, its start time and what its stdin held. The rename that puts it there
 # can still hold the file when it is first seen, so a read that fails is tried again.
 function Wait-WtLimitRecord {
-  param([Parameter(Mandatory)][string]$Folder, [Parameter(Mandatory)][string]$Name, [int]$TimeoutSeconds = 20)
+  param([Parameter(Mandatory)][string]$Folder, [Parameter(Mandatory)][string]$Name, [int]$TimeoutSeconds = 60)
   $p = Join-Path $Folder ($Name + '.txt')
   $clock = [Diagnostics.Stopwatch]::StartNew()
   $text = $null
@@ -991,7 +991,8 @@ function Stop-WtLimitCase {
 
 # The run of the [W-LIMIT-RUN-REUSE] case. WtNumbers makes short threads one after another, each of which takes the next
 # free number and gives it back to the end of the row, and learns the row's order from them; it stops when the next number is
-# one of those asked for. The function is called once before, so that the type is there and its compiler has ended.
+# one of those asked for. The function is called once before, so that the type is there and its compiler has ended. It is
+# called until the program has written its record: on a busy host one can pass its limit before it has read its number.
 $limitNumbersCall = @'
 Add-Type -TypeDefinition @"
 using System;
@@ -1031,7 +1032,7 @@ do {
     $tries++
     [void][WtNumbers]::StopBefore($wanted, 100000)
     $r = Invoke-AgentspaceProgramLimited $exe @('pick', __DIR__, __FILE__) 2
-} while ($null -ne $r -and [DateTime]::UtcNow -lt $end)
+} while (-not [IO.File]::Exists(__PICKED__) -and [DateTime]::UtcNow -lt $end)
 Say $r
 [Console]::Out.WriteLine('tries: ' + $tries)
 '@
@@ -2114,6 +2115,17 @@ function Start-ScheduledTask {
 
   # --- What Invoke-AgentspaceProgramLimited does, run alone (#0612, #0634): what the pin above cannot see. On a host it
   # runs under PowerShell 7, and install.ps1 is read by both, so each case is shown under both. Each run is a new process, so the type is made in it for the first time ---
+  Test-WtCase 'CloudWatch (limit run) [control]: What these cases end is a program with the number and the start time given: another start time finds none, and the program runs on' {
+    $dir = New-WtCase -TestHome $testHome
+    $run = $null; $held = @()
+    try {
+      $run = Start-WtLimitProcess -FilePath (Get-WtLimitProgram) -Arguments @('hold', $dir, 'first')
+      $first = Wait-WtLimitRecord -Folder $dir -Name 'first'
+      foreach ($off in -10, 10) { Assert-Wt ($null -eq (Get-WtHeldProgram -Number $first.Number -StartedUtc $first.StartedUtc.AddMilliseconds($off))) "A start time $off ms off MUST find no program" }
+      $held += Get-WtHeldRecord -Record $first
+      Assert-Wt (-not $run.Process.HasExited) 'The program MUST run on'
+    } finally { Stop-WtLimitCase -Folder $dir -Run $run -Held $held }
+  }
   foreach ($shellLabel in @('Windows PowerShell 5.1', 'PowerShell 7')) {
     $labelCopy = $shellLabel
     $shell = if ($labelCopy -eq 'PowerShell 7') { $script:WtPwsh } else { $winPowerShell }
@@ -2177,7 +2189,7 @@ function Start-ScheduledTask {
         }
         $numbers = Join-Path $dir 'numbers.list'
         Write-WtText -TestHome $testHome -Path $numbers -Text (($starters.Keys -join "`n") + "`n")
-        $call = $limitNumbersCall.Replace('__DIR__', (Format-WtCwLiteral $dir)).Replace('__FILE__', (Format-WtCwLiteral $numbers))
+        $call = $limitNumbersCall.Replace('__PICKED__', (Format-WtCwLiteral (Join-Path $dir 'picked.txt'))).Replace('__DIR__', (Format-WtCwLiteral $dir)).Replace('__FILE__', (Format-WtCwLiteral $numbers))
         $run = Start-WtLimitRun -Shell $shell -Call $call
         Assert-WtEqual (Complete-WtLimitRun -Run $run) 0 'Exit code of the run'
         $said = Read-WtLimitRun -Run $run
