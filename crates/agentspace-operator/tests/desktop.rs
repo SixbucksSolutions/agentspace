@@ -2009,7 +2009,9 @@ fn a_join_shows_the_link_waits_for_the_host_and_opens_over_tailscale() {
 #[test]
 fn the_wait_for_a_join_outlives_a_failed_question_and_keeps_the_host_up() {
     let mut case = Case::new("a question that fails");
-    case.change("AGENTSPACE_DESKTOP_TEST_SECONDS", Some("9".into()));
+    // The wait is two stamps long, 24 seconds here. The host has joined at its third question, which
+    // comes 15 seconds in and later on a slow machine.
+    case.change("AGENTSPACE_DESKTOP_TEST_SECONDS", Some("12".into()));
     case.joins_at(4);
     case.answer("address.2", 255, "");
     case.answer("address.3", 0, "not an address\n");
@@ -2018,7 +2020,7 @@ fn the_wait_for_a_join_outlives_a_failed_question_and_keeps_the_host_up() {
     assert!(done.has_line(OVER_TAILSCALE), "{}", done.err);
     let left = case.events("eof")[0].0;
     let stamps = case.events("line").iter().filter(|e| e.0 < left).count();
-    assert_eq!(stamps, 2, "one at once and one after 9 seconds");
+    assert_stamps(stamps, 2, 12, &done);
 }
 
 #[test]
@@ -2287,7 +2289,7 @@ fn a_join_that_is_cut_off_says_that_the_desktop_may_be_stopped() {
         if code == 12 {
             // The host is kept up for as long as the script works.
             assert!(done.took >= Duration::from_secs(12), "{:?}", done.took);
-            assert_eq!(case.events("line").len(), 2, "at once and after 6 seconds");
+            assert_stamps(case.events("line").len(), 2, 6, &done);
         }
     }
 }
@@ -2378,7 +2380,7 @@ fn an_install_that_does_not_end_well_asks_for_no_join() {
         assert_eq!(case.kinds(), ["aws", "address", "held", "install"], "{code}");
         if !hang.is_empty() {
             assert!(done.took >= Duration::from_secs(18), "{:?}", done.took);
-            assert_eq!(case.events("line").len(), 3, "stamped every 6 seconds");
+            assert_stamps(case.events("line").len(), 3, 6, &done);
         }
     }
 }
@@ -2829,6 +2831,17 @@ fn stamps_at_once_and_once_each_interval_while_the_desktop_is_open() {
         span >= (lines.len() as u128 - 1) * 700,
         "{} lines within {span} ms: not one an interval",
         lines.len()
+    );
+}
+
+/// The host was stamped `least` times or more, at one an `interval` of seconds. On a slow machine the
+/// command takes longer, and then rightly stamps more often.
+fn assert_stamps(stamps: usize, least: usize, interval: u64, done: &Done) {
+    let most = 1 + (done.took.as_secs() / interval) as usize;
+    assert!(
+        (least..=most).contains(&stamps),
+        "{stamps} stamps in {:?}, at one every {interval} seconds",
+        done.took
     );
 }
 
