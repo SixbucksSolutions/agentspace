@@ -76,7 +76,7 @@ The keeper runs it on the laptop: `py -3 scripts\live\aws-age-check.py`, about 1
 
 - **The hosts, at 5:33am:** the keeper has made 1 to 16 of the 24 Windows test hosts, `v0620-win-01` to `-24`, since 5:24am, none ready yet and none failed. 24 at once is untested. Its tools are in `C:\Projects\as-runs\v117-win`.
 - **This host** is a `2xl`, 32 cores and 123 GiB, its lease ending at 5:29pm. The build disk wrote 1,137 MiB/s with 8 writers. PowerShell 7, shellcheck, the Windows Rust target, gh and git's identity are here.
-- **The Backlog is seven releases,** each blocking the next (D231 to D233): v1.18 #0623, v1.19 #0614, v1.20 #0615, v1.21 #0337, v1.22 #0622 and v1.23 #0338 after this one. None MAY be laid out until Terry says so.
+- **The Backlog is seven releases after this one,** each blocking the next (D231 to D233, D236): v1.18 #0623, v1.19 #0614, v1.20 #0615, v1.21 #0626, v1.22 #0337, v1.23 #0622 and v1.24 #0338. None MAY be laid out until Terry says so.
 - **Between releases, on Terry's word:** this host's data disk `D` gets the name `agentspace-git-repo`, which ends the architect's session for good (D219 N7).
 - **The snapshots of the moves and of the old hosts stay** until Terry says that they MAY go: nine and ten of them.
 - **Ready For Review waits on Terry:** v1.16's eleven stories, the seven moves (#0577 to #0580, #0582 to #0584) and #0581.

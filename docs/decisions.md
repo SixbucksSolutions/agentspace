@@ -11811,3 +11811,14 @@ RFC 2119 keywords; the capitals are load-bearing. Terry, 2026-12-28, during v1.1
 - **Test hosts are terminated as soon as the code is in production, and their storage lives 3 to 4 hours at the most** (Terry, the same day: "**Terminte** (not stop!) test resources as soon as the code is deployed to prod"). The number of hosts is not the limit, "24 or 240", but how long their disks exist is. An install that waits for something else does not keep them (architect).
 - **For v1.17-T01 it means:** the 24 hosts were made from 5:24am, so every one of them, and the gate's two that are left, SHOULD be retired by 9:24am, whether v1.17 is installed by then or not. Terry allows this release exceptions, since work on it overlaps with v1.16's proof ("this overlapping version dev is highly unusual and I'm cool giving it exceptions"). One is used only for a check that is still running or due, and is named in the run record.
 - **What is still asked of Terry each time:** the number of hosts, Microsoft's license for the Windows ones (D211 R6), and the retires.
+
+## D236: v1.21 is a cheaper test fleet, and the releases after it move down one
+
+RFC 2119 keywords; the capitals are load-bearing. **Terry, 2026-12-28:** "please slot a release somewhere in backlog (I'm delegating triage on where it slots in) for experimenting with test fleet cost savings". EC2 Spot instances were his "hand wavy example, the problem is 'optimize for cost'".
+
+- **J1, the epic is #0626, v1.21, right after v1.20 (#0615),** at P3. It MUST NOT be broken into stories until Terry says so.
+- **J2, why there** (architect, on his delegation). A fleet of 24 is 24 made-up projects today, since a project has one host for each platform. v1.20 changes how a fleet is made, so before it the work would be done twice. v1.18 finds out which tests need Windows at all, which one experiment builds on. Every release after v1.21 then tests more cheaply, #0337 above all, which needs GPU hosts. The two savings that need no code are in force already: idle hosts sleep, and finished ones are terminated (D235).
+- **J3, speed stays first.** A saving that makes a turn's checks end later MUST NOT be adopted without Terry's word, given both numbers.
+- **J4, what it begins with is the bill,** read by card, since nothing can be ranked without it. Prices read that morning in us-east-2: the license is 43% of a Windows test host's hourly price, and the same host on Spot is 51% less in every zone, steady for 7 days.
+- **J5, the numbers:** #0337 is v1.22, #0622 v1.23 and #0338 v1.24. Every text of before this decision names them one lower.
+- **J6, the order:** #0615 `blocks` #0626, which `blocks` #0337.

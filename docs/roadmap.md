@@ -40,7 +40,7 @@ a lease. Where it stands is [handoff-mvp.md](handoff-mvp.md), and the contract i
 | Size limits | Size classes, v0.09, sized from a plan in v0.10 |
 | A second host and placement | A host per project, v0.07 |
 | A per-lease worktree | After 1.0 (#0005) |
-| Revocation | v1.23 (#0338), moved from v1.10 by D181 (#0010), renamed by D185, D186, D190, D201 and D205 |
+| Revocation | v1.24 (#0338), moved from v1.10 by D181 (#0010), renamed by D185, D186, D190, D201 and D205 |
 | A hosted API | After 1.0 (#0011) |
 
 ## The road to 1.0
@@ -135,7 +135,7 @@ v1.1"); its plan is #0329's plan block and [plans/v1.1.json](plans/v1.1.json).
 epic is in Ready For Review. All four are installed: #0283, #0324 and #0326 ([runs/v1.1-t01.md](runs/v1.1-t01.md), The install);
 #0341 was installed at 9:00am Eastern on 2026-12-03 ([runs/v1.1-t02.md](runs/v1.1-t02.md), The install).
 
-## After v1.1: v1.2 to v1.23
+## After v1.1: v1.2 to v1.24
 
 **Terry, 2026-12-02: the Backlog is release epics, not loose cards** (D136). The architect
 triaged every card into eight releases, most pressing first. Each folds its cards in whole, and
@@ -182,7 +182,7 @@ It was laid out the same day, in one turn (D191, D192), with Terry's #0509 and #
 **That evening a new release, v1.16 (#0543), actual long-lived AWS logins, went in after v1.15, and the releases after it moved down one** (D205; Terry: "Let's
 make _actual_ long lived logins be 1.16 and push 1.16+ down"): #0337 is v1.17 and #0338 is v1.18. It was laid out on 2026-12-27 (D215, D216), its plan in [plans/v1.16.json](plans/v1.16.json).
 **v1.17 is a new release, Rightsize storage on lease grab/release (#0614)** (Terry, 2026-12-27; D224). **v1.18 is More than one host a project (#0615)** (Terry, the same day; D225). Then #0337 is v1.19 and #0338 is v1.20.
-**From the same evening v1.17 is a small release, A boot disk is fast where it matters (#0620)** (D227), and each of those four moved down one: #0614 is v1.18, #0615 v1.19, #0337 v1.20 and #0338 v1.21. None of the five is laid out. **From 2026-12-28** v1.18 is Tests that tell the truth (#0623), and the table below has each release's number of today (D231 to D233).
+**From the same evening v1.17 is a small release, A boot disk is fast where it matters (#0620)** (D227), and each of those four moved down one: #0614 is v1.18, #0615 v1.19, #0337 v1.20 and #0338 v1.21. None of the five is laid out. **From 2026-12-28** v1.18 is Tests that tell the truth (#0623), and the table below has each release's number of today (D231 to D233, D236).
 **v1.15 was laid out the same evening** (D206, D207), in two turns, its plan in [plans/v1.15.json](plans/v1.15.json).
 
 | Release | Epic | What | Cards |
@@ -206,9 +206,10 @@ make _actual_ long lived logins be 1.16 and push 1.16+ down"): #0337 is v1.17 an
 | **v1.18** | #0623 | **Tests that tell the truth** (D233): a Windows check runs whole on an EC2 test host, a red test means that something is wrong and a green one that it is right, 13 cards folded in. It comes first since every release after it has large Windows checks | Terry, 2026-12-28: "yes recommendation approved" |
 | **v1.19** | #0614 | **Rightsize storage on lease grab/release** (D224, D228): storage costs as little as it can by default, above all while the host is stopped, and a project says what space it needs at every lease. EBS is always at its cheapest speed, and a lease that needs fast storage asks for a machine with local NVMe | From Terry's notes, attached to #0614 |
 | **v1.20** | #0615 | **More than one host a project** (D225): a lease names its project, its hostname and its OS/arch, and nothing else is in it | Terry, 2026-12-27 |
-| **v1.21** | #0337 | **Nobody gets in who shouldn't** (D202, D232): no connection from the internet reaches a host, checked at every start and by a firewall on the host (#0535), and a GPU host's desktop that answers its own viewer alone and is not shown what Terry copies (#0571, #0570) | Terry, 2026-12-25 and 2026-12-28 |
-| **v1.22** | #0622 | **Tech debt** (D231 to D233): the laptop's old message queue retired for AWS's own (#0537), scripts in Python, and the loose ends of v1.11 to v1.16, 10 cards folded in | Terry, 2026-12-28: "I'm also good wuth a "tech debt/misc" release to clean up backlog" |
-| **v1.23** | #0338 | **agentspace without the laptop** (D232): a control plane in AWS (#0011), and a released lease's certificate revoked (#0010). Direction only | D8, D10, D181 |
+| **v1.21** | #0626 | **A cheaper test fleet** (D236): what a release's checks cost is read and not guessed, then experiments bring it down, with no turn made slower: the whole of each machine used, a prebuilt image (#0014), Spot instances, work moved off Windows, less storage | Terry, 2026-12-28: "optimize for cost" |
+| **v1.22** | #0337 | **Nobody gets in who shouldn't** (D202, D232): no connection from the internet reaches a host, checked at every start and by a firewall on the host (#0535), and a GPU host's desktop that answers its own viewer alone and is not shown what Terry copies (#0571, #0570) | Terry, 2026-12-25 and 2026-12-28 |
+| **v1.23** | #0622 | **Tech debt** (D231 to D233): the laptop's old message queue retired for AWS's own (#0537), scripts in Python, and the loose ends of v1.11 to v1.16, 10 cards folded in | Terry, 2026-12-28: "I'm also good wuth a "tech debt/misc" release to clean up backlog" |
+| **v1.24** | #0338 | **agentspace without the laptop** (D232): a control plane in AWS (#0011), and a released lease's certificate revoked (#0010). Direction only | D8, D10, D181 |
 
 ## Someday, maybe
 
@@ -227,7 +228,7 @@ up.
 
 **Off the board since 2026-12-28 (D232),** each whole in the board's archive under its number:
 
-- **Prebuilt images** (#0014): a host made from an image that has everything, and replaced and not patched. The one to look at first, once hosts come and go (v1.20): a new one takes about 7 minutes today.
+- **Prebuilt images** (#0014): a host made from an image that has everything, and replaced and not patched. The one to look at first, once hosts come and go (v1.20): a new one takes about 7 minutes today. For test hosts alone it is an experiment of v1.21 (#0626).
 - **A container for each lease** (#0015), such as Fargate.
 - **More backends** (#0016): Azure, bare iron, a Mac mini at home for `darwin/arm64`.
 - **A placement policy** (#0017): a caller hints fast or cheap, and Terry's policy says which backend that means.
