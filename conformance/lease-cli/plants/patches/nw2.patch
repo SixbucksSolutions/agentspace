@@ -1,0 +1,10 @@
+diff --git a/conformance/name-common.ps1 b/conformance/name-common.ps1
+--- a/conformance/name-common.ps1
++++ b/conformance/name-common.ps1
+@@ -44,5 +44,5 @@ function Get-ConformanceNameMaskPattern {
+     }
+   }
+   $left = if ($inside.Count -gt 0) { '(?!' + ($inside -join '|') + ')' } else { '' }
+-  return $left + [regex]::Escape($Name)
++  return '(?<![\p{L}\p{Nd}])' + [regex]::Escape($Name) + '(?![\p{L}\p{Nd}])'
+ }

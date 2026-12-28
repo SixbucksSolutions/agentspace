@@ -1,0 +1,19 @@
+diff --git a/scripts/live/mask.ps1 b/scripts/live/mask.ps1
+--- a/scripts/live/mask.ps1
++++ b/scripts/live/mask.ps1
+@@ -32,14 +32,7 @@ if ($PSScriptRoot) {
+   $LiveMaskNameRules = @((Join-Path $PSScriptRoot '../../conformance/name-common.ps1'), (Join-Path $PSScriptRoot 'name-common.ps1')) |
+     Where-Object { Test-Path -LiteralPath $_ -PathType Leaf } | Select-Object -First 1
+ }
+-if (-not $LiveMaskNameRules) {
+-  # In a scope of its own with Stop, since a throw under a caller's SilentlyContinue would carry on.
+-  & {
+-    $ErrorActionPreference = 'Stop'
+-    throw 'The live mask cannot be used: name-common.ps1, which holds the rule that finds a name, is missing. Copy it wherever mask.ps1 is copied.'
+-  }
+-}
+-. $LiveMaskNameRules
++if ($LiveMaskNameRules) { . $LiveMaskNameRules }
+ 
+ # The 8.3 short form of a folder, or the folder itself when the volume keeps no short names.
+ function Get-LiveMaskShortPath([string]$LongPath) {

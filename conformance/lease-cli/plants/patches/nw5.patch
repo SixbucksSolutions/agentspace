@@ -1,0 +1,21 @@
+diff --git a/crates/agentspace-cli/tests/common/name_in.rs b/crates/agentspace-cli/tests/common/name_in.rs
+--- a/crates/agentspace-cli/tests/common/name_in.rs
++++ b/crates/agentspace-cli/tests/common/name_in.rs
+@@ -15,15 +15,10 @@ pub fn name_is_in(text: &str, name: &str) -> bool {
+     if name.is_empty() {
+         return false;
+     }
+-    let mut before = None;
+-    for (at, c) in text.char_indices() {
+-        if before.is_none_or(|b: char| !b.is_alphanumeric())
+-            && after_name(&text[at..], &name)
+-                .is_some_and(|after| !after.starts_with(char::is_alphanumeric))
+-        {
++    for (at, _) in text.char_indices() {
++        if after_name(&text[at..], &name).is_some() {
+             return true;
+         }
+-        before = Some(c);
+     }
+     false
+ }

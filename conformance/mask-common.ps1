@@ -14,7 +14,10 @@
 #   given short, so its long form is derived), longest first, in either slash direction, with doubled
 #   backslashes and in Git Bash's /c/... form, without regard to case. The profile becomes %USERPROFILE%, as
 #   in mask.ps1, and the temp folder %TEMP%.
-# - Rule 2: the computer name, the user name and the profile's last folder, long and short, as <literal>.
+# - Rule 2: the computer name, the user name and the profile's last folder, long and short, as <literal>: every
+#   occurrence, whatever is beside it, but for one inside the word agentspace (Get-ConformanceNameMaskPattern of
+#   name-common.ps1, #0630). That file is the conformance side's own, and mask.ps1 loads it too, never the other
+#   way round.
 # Every value is read from the environment of the case's own process when the harness loads this file (the
 # last line below builds the rules then), and none is written into a file. So the harness MUST be loaded
 # before a check moves its own process's USERPROFILE, HOME or TEMP, as keeper-common.ps1's New-CaseHome does
@@ -25,6 +28,9 @@
 # unmasked.
 
 $script:ConformanceMaskRules = $null
+
+# The two rules a name is looked for by, for this mask and for every check that loads the harness.
+. (Join-Path $PSScriptRoot 'name-common.ps1')
 
 # The 8.3 short form of a folder, or the folder itself when the volume keeps no short names.
 function Get-ConformanceShortPath([string]$LongPath) {
@@ -78,7 +84,7 @@ function Get-ConformanceMaskRules {
   foreach ($v in @($env:COMPUTERNAME, $env:USERNAME)) { if ($v) { $literals.Add($v) } }
   if ($env:USERPROFILE) { foreach ($p in @($env:USERPROFILE, (Get-ConformanceShortPath $env:USERPROFILE), (Get-ConformanceLongPath $env:USERPROFILE))) { if ($p) { $leaf = Split-Path -Leaf $p; if ($leaf) { $literals.Add($leaf) } } } }
   foreach ($l in @($literals | Select-Object -Unique | Sort-Object -Property Length -Descending)) {
-    $rules.Add([pscustomobject]@{ Regex = [regex]::new([regex]::Escape($l), 'IgnoreCase'); Token = '<literal>' })
+    $rules.Add([pscustomobject]@{ Regex = [regex]::new((Get-ConformanceNameMaskPattern -Name $l), 'IgnoreCase'); Token = '<literal>' })
   }
   $script:ConformanceMaskRules = $rules.ToArray()
   $script:ConformanceMaskRules

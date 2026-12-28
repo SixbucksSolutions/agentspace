@@ -351,7 +351,7 @@ own `helpers.ps1`, and are described under [The operator and the token push](#th
 folder. It needs PowerShell 7 on a Windows laptop, and MUST NOT run elevated, because the
 operator's `ca` refuses to create a CA then ([docs/operator.md](operator.md#ca)). On a host that
 is not Windows it prints one `SKIPPED` line and exits 2 (below), but for `test-exit-codes.ps1`,
-which is platform-neutral.
+`test-name-as-a-word.ps1` and the operator's `test-cannot-encrypt.ps1`, which are platform-neutral.
 
 | Check | What it enforces | Needs a CA |
 |---|---|---|
@@ -369,8 +369,8 @@ which is platform-neutral.
 | `test-ca-public-key-words.ps1` | The CA check's two words compared exactly: a first word in another case, a second word with its letters' case swapped and a key type that is not ed25519, a line break (LF, CR, VT, FF or CRLF) between the two words, and a no-break space (U+00A0) before the first word each fail `create` and `renew`, and the same words with another comment, surrounding whitespace, or a tab or two spaces between the two words (each also for `renew`; #0136) are accepted ([state.md, Its checks](state.md#its-checks), check 4, architect, 2026-11-19, as corrected). 37 results | Yes. SKIPPED when no CA could be made |
 | `test-relative-folders.ps1` | A relative `AGENTSPACE_STATE_DIR` and `AGENTSPACE_SSH_DIR` resolved against the working folder, and the alias file's full paths ([state.md, The home folder](state.md#the-home-folder)). A relative `USERPROFILE` is not given: the harness refuses it | Yes. SKIPPED when no CA could be made |
 | `test-home-userprofile.ps1` | The lease CLI's files under `USERPROFILE` when the state and ssh folder variables are unset or empty ([state.md, The home folder](state.md#the-home-folder), [lease-api.md, Environment](lease-api.md#environment)) | Yes. SKIPPED when no CA could be made |
-| `test-mask-throws.ps1` | The harness's four isolation refusals (a folder that is not a conformance home, a home that is a junction, a path not under the home, a path through a junction) and the keeper helper's passed-through `PASS`, `FAIL` and `SKIPPED` lines name no user name and no profile path, shown on a planted profile-shaped name run in a child with its own `USERNAME`, `USERPROFILE` and `TEMP`; the leak detector is proven on an unmasked planted line first (#0270, D138 C1; [The shared mask](#the-shared-mask)) | Yes. SKIPPED for the two junction refusals when no junction could be made |
-| `test-home-path-refusal.ps1` | The harness refuses a home path that holds a dollar sign or a percent sign, an unexpanded variable in either shell (E1.3-T01-S04, #0369; D141 A13): `Assert-ConformancePath` refuses a path, and a home root, that holds either; `Assert-ConformanceHomeRoot` refuses a root that holds either, and a `TEMP` that holds one; `New-ConformanceHome` refuses a `TEMP` that holds either by its own check, before it makes any folder or starts the operator, shown on planted paths with a marker stand-in; each of the five checks has a case that fails when that check alone is removed; a clean path and a clean root are still accepted; every refusal prints its path through the mask and names no user name, no profile path and no real temp folder (the leak detector is proven on an unmasked planted line first; [The shared mask](#the-shared-mask)) | Yes. No CA is made, so none is SKIPPED |
+| `test-mask-throws.ps1` | The harness's four isolation refusals (a folder that is not a conformance home, a home that is a junction, a path not under the home, a path through a junction) and the keeper helper's passed-through `PASS`, `FAIL` and `SKIPPED` lines name no user name and no profile path, shown on a planted profile-shaped name run in a child with its own `USERNAME`, `USERPROFILE` and `TEMP`; the leak detector is proven on an unmasked planted line first, and shown to find a planted user name as a word and not inside agentspace (#0270, D138 C1; #0630; [The shared mask](#the-shared-mask)) | Yes. SKIPPED for the two junction refusals when no junction could be made |
+| `test-home-path-refusal.ps1` | The harness refuses a home path that holds a dollar sign or a percent sign, an unexpanded variable in either shell (E1.3-T01-S04, #0369; D141 A13): `Assert-ConformancePath` refuses a path, and a home root, that holds either; `Assert-ConformanceHomeRoot` refuses a root that holds either, and a `TEMP` that holds one; `New-ConformanceHome` refuses a `TEMP` that holds either by its own check, before it makes any folder or starts the operator, shown on planted paths with a marker stand-in; each of the five checks has a case that fails when that check alone is removed; a clean path and a clean root are still accepted; every refusal prints its path through the mask and names no user name, no profile path and no real temp folder (the leak detector is proven on an unmasked planted line first, and shown to find a planted user name as a word and not inside agentspace, #0630; [The shared mask](#the-shared-mask)) | Yes. No CA is made, so none is SKIPPED |
 | `test-home-sweep.ps1` | The owner lock and the sweep (E1.4-T04-S03, #0411, carrying #0403; D147 E3; [The owner lock and the sweep](#the-owner-lock-and-the-sweep)), in a temp folder the check owns, never the process's own, with homes made by the real `New-ConformanceHome` and `Initialize-KeeperRun` in child processes: a home of each form whose owner was stopped from outside is removed by a later sweep; a live run's home is left beside it, counted held; a lock-less folder of the exact form made a second before is left and counted; two folders one character off the form, each with an openable lock, are left and not counted; a home with a junction inside and a name that is a junction are left, counted refused, with what they point at untouched; a removal held partway is counted, never thrown, and finished by a later sweep; and the count line's fixed format; and, in a second temp folder of its own, a home whose owner lock cannot be made, in each of `New-ConformanceHome`, `Initialize-KeeperRun` and `New-WtHome`, prints the fixed `FAIL` line, stops its run, and is removed by that run's own removal, with a sweep after counting nothing; and, in a third temp folder of its own, a home's root whose name already exists as another run's live home, held by its lock, in each of `New-ConformanceHome` and `New-WtHome`, in a child that sets no `$ErrorActionPreference`, leaves that home whole and its lock held, prints the root's own fixed `FAIL` line, throws, and records nothing of the root as made or locked. Its header names each case's one-edit plant, and each plant fails at least the results it names. 30 results | No. The junction cases are SKIPPED when no junction can be made |
 | `test-lease-ignores-instance-cache.ps1` | The lease CLI never reads or needs the instance-ID cache: `create`, `get`, `renew` and `release` succeed with a folder, a file that is not JSON and a valid cache at its place ([state.md, The alias file](state.md#the-alias-file)) | Yes. SKIPPED when no CA could be made, and one result is SKIPPED when `create` fails under the default transport with no cache at all with a valid `internal` error (see below); any other failure of that `create` is a FAIL |
 | `test-plan-sizes.ps1` | The size `create --plan` picks (E0.10-T04-S01, #0221; D73 to D76): each size's edges at D131's figures, made by E1.0-T03-S02 (#0301) (2 agents at once `s`, 3, 4, 9 and 12 `m`, 13 and 28 `l`, 29 and 32 `xl`, the floor of `m` for 3 or more among them), the same with a platform no backend has, a tie between two busiest turns (the first wins), turns never summed and stories' peaks summed with one dev lead for the turn, the peak counted as the width of the `after` graph and never as a stated number, and a subagent's model and effort changing nothing ([lease-api.md, Plan](lease-api.md#plan), [`create`](lease-api.md#agentspace-lease-create)). Each case that asserts the size a count of agents gets names the plants it fails on ([v1.0-T03-S02's cases and plants](#v10-t03-s02s-cases-and-plants)). From #0608 every plan lease's `memory_gib` too, `--memory` beside a plan, and plans judged by their memory against a held host. 50 results | Yes. SKIPPED when no CA could be made |
@@ -396,6 +396,7 @@ which is platform-neutral.
 | `test-host-name-tags.ps1` | The one call by which a `create` that is `ready` names its lease's host in the EC2 console (E1.15-T02-S14, #0585; D210 Y1, Y2, Y4): on each platform, with the numbers 001, 002 and 003, for two hosts of one project, for a host with no number and in the host's own region; a call that is refused, that finds an expired sign-in or that does not end, and a host whose record has no instance ID, each with exit 0, the same document and one warning; the lease state lock free while the call waits; and no such call from a `pending` or `unsatisfiable` `create`, `renew`, `touch`, `release` or `get`. 23 results, each naming its plants or why it has none ([v1.15-T02-S14's cases and plants](#v115-t02-s14s-cases-and-plants)) | Yes. SKIPPED when no CA could be made |
 | `test-lease-ready-means-running.ps1` | A lease is `ready` only when its host takes SSH, and `--wait` (E1.05-T01-S01, #0429; D153 F1 and F2, D156 T4 to T7): cases K1 to K8 of [driver.md, Conformance cases for v1.05](driver.md#conformance-cases-for-v105). A first lease at exactly a `ready` host's size with no other live `ready` lease of the project on the platform answered `pending`, its run started once and its record changed as a start changes it, on `linux/arm64` and `linux/amd64`; the same lease answered `ready` at once beside a live `ready` lease; an expired, `released` or `unsatisfiable` lease, one on another platform and one of another project not holding the host; D77's spacing kept on a later `get`; `get --wait` returning once the lease is `ready`, and `get --wait` and `create --wait` returning `pending` once an `AGENTSPACE_WAIT_SECONDS` bound of 6 has passed, never before it (D156 T12), and at once on a `ready` or `unsatisfiable` answer; `--wait` twice or with a value `usage` on `field` `wait`, validating against v3's error schema and not v2's, and an unknown option on `renew`, `release` and `list`; and a wait that never takes the lease state lock ([lease-api.md, `create`](lease-api.md#agentspace-lease-create), [`get`](lease-api.md#agentspace-lease-get), [Command lines](lease-api.md#command-lines), [Concurrency and atomicity](lease-api.md#concurrency-and-atomicity), [Environment](lease-api.md#environment)). Each case names its plant, `rr1` to `rr13`, made by `conformance/lease-cli/plants/make-ready-plants.ps1` ([the plants README](../conformance/lease-cli/plants/README.md), "The v1.05 ready plants") | Yes. Every case but K7's is SKIPPED when no CA could be made |
 | `test-exit-codes.ps1` | The harness's exit codes and its cannot-run check (E1.07-T01-S02, #0455; D165 R4 and R4a; the exit-code rule above): eleven committed fixtures in `conformance/lease-cli/exit-fixtures/`, each run in a child `pwsh -NoProfile -NonInteractive -File` of the same pwsh with stdin closed, and each child's own exit code, every stdout line and an empty stderr checked. All PASS exits 0; one FAIL among PASSes, a throw caught by a case's catch that writes a FAIL, no result counted (with the "No check ran" FAIL), and a FAIL beside a SKIPPED each exit 1; a SKIPPED alone exits 2; `Assert-ConformanceCanRun -IsWindowsHost $false` prints exactly one `SKIPPED` line then the summary and exits 2, with or without a `TEMP`; with `-IsWindowsHost $true` and an empty `-Temp` it prints exactly one `FAIL` line then the summary and exits 1, and so it does with no `-Temp`, in a child whose `TEMP` is removed, which checks the parameter's default; and with a `TEMP` it returns, and the run goes on. Platform-neutral: it makes no home and runs no program under test, so it runs, and passes, on `linux/arm64` too. Its last line exits 1 whenever a FAIL was counted, whatever `Exit-ConformanceRun` does. The six cases whose fixture counts a FAIL carry the plant `x1-fail-exits-0`, `conformance/lease-cli/plants/patches/x1.patch`, which makes a FAIL exit 0 ([the plants README](../conformance/lease-cli/plants/README.md), "The exit-code plant") | No |
+| `test-name-as-a-word.ps1` | How the suite looks for a user's or a computer's name (E1.18-T01-S02, #0630; [The shared mask](#the-shared-mask)): the check rule and the mask rule of `conformance/name-common.ps1`, each over a table of made-up names and texts; the suite's mask in a child whose user, profile and computer are made up; the live mask, `scripts/live/mask.ps1`, in a child, given the names by `-Literals`; loosened copies of each rule, each of which the same table fails; a comparison that shows that every occurrence the mask hid before #0630 is still hidden, unless it lies inside agentspace; and the live mask copied without `name-common.ps1`, which throws. Platform-neutral: it makes no home and runs no program under test | No |
 | `test-project-create.ps1` | `agentspace project create` (E1.13-T01-S06, #0510; D191 P1 to P7): a project added with its document, its entry, its one stderr line and nothing else written; the owner taken from the list; each platform and alias; every refusal of the command line and the values with its message; a repeat that agrees and one that differs; no one owner; a list that cannot be read; the host registry's lock; no console, with a made-up token waiting on a standard input held open; a token already stored or unusable; no AWS call and no provisioning run; `lease create` adding nothing to the list; the help of the three levels ([lease-api.md, `agentspace project create`](lease-api.md#agentspace-project-create)) | No |
 | `test-project-create-console.ps1` | `project create` at a real console, with a made-up token and no person (E1.13-T01-S06, #0510; D191 P6): a child pwsh with a console of its own and no window starts the program, waits for the screen to ask for the token and types it, or Enter alone ([lease-api.md, `agentspace project create`](lease-api.md#agentspace-project-create), [operator.md, `github-token`](operator.md#github-token)). SKIPPED when the operator is not beside the program | No |
 
@@ -710,7 +711,7 @@ a board, and only reads. **This section says what the suite needs for that, and 
   [What a conformance run needs](#what-a-conformance-run-needs)). The checks skip only for these
   reasons, and each reason says which:
   - **The host is not Windows** (every lease CLI and operator check but `test-exit-codes.ps1`,
-    from E1.07-T01-S02, #0455; D165 R4a). The harness, and the programs and stand-ins it runs, are
+    `test-name-as-a-word.ps1` and `test-cannot-encrypt.ps1`, from E1.07-T01-S02, #0455; D165 R4a). The harness, and the programs and stand-ins it runs, are
     Windows-only, so a run elsewhere is incomplete: the check prints one line,
     `SKIPPED conformance.md#the-harness: The harness can run on this host: The harness runs only on
     Windows, and this host is <system> on <architecture>, so this run is incomplete`, then the
@@ -718,6 +719,10 @@ a board, and only reads. **This section says what the suite needs for that, and 
     the same way, with its own one `SKIPPED` line and exit 2, so one platform answer holds across
     the lanes. The schemas lane is platform-neutral and runs anywhere.
   - **The harness could not make a throwaway CA** (any check that places a ready lease).
+  - **The Windows user cannot encrypt for itself** (every operator check that fakes a Bot credential;
+    #0600, #0630). `CryptProtectData` refuses such a user, one who has not signed in with a password.
+    The run writes one `SKIPPED` line that says so and what to do, and ends there with exit 2, or 1 when
+    an earlier result failed ([The fake Bot credential](#the-fake-bot-credential)).
   - **No `ssh-keygen` is on the `PATH`** (two checks of `test-create-get.ps1`).
   - **The local UTC offset is 0** (one check of `test-create-get.ps1` and one of
     `test-lease-certificate.ps1`).
@@ -1209,9 +1214,31 @@ using, and the sweep removes only the first.
 backslashes and in Git Bash's `/c/...` form, without regard to case and longest first, and then the computer
 name, the user name and the profile's last folder, long and short, replaced by `<literal>`. A null or empty
 text gives an empty one. It reads each value from the environment of the case's own process when the harness
-loads it, and writes none into a file (architect, 2026-11-26, for v0.11-T05, F1). It follows `scripts\live\mask.ps1`'s rules 1 and 2, reimplemented, since a
-conformance file MUST NOT depend on a process tool.
+loads it, and writes none into a file (architect, 2026-11-26, for v0.11-T05, F1). It follows `scripts\live\mask.ps1`'s rules 1 and 2. Its path rule is
+written again here, since a conformance file MUST NOT depend on a process tool.
 
+- **A name is looked for by one of two rules, and both are in `conformance/name-common.ps1`** (E1.18-T01-S02,
+  #0630). `mask-common.ps1` dot-sources that file, so every file that loads the harness has both.
+  - **A check that a text holds no name MUST use `Test-ConformanceNameIn -Text <text> -Name <name>`.** A name
+    is in a text when it occurs there, in any case, with no letter and no digit directly beside it. `_`, `-`,
+    `.`, `\` and `/` are neither, so a folder of a path is found. Every occurrence is looked at, and an empty
+    or missing name is in no text. So the user `agent` is found in "agentspace for agent" and not in
+    "agentspace". There is no minimum length.
+  - **A mask MUST use the regex that `Get-ConformanceNameMaskPattern -Name <name>` gives, without regard to
+    case.** It hides every occurrence of the name, whatever is beside it, with one exception: an occurrence
+    that lies wholly inside the word agentspace, in any case, is left. So for the user `agent`, `agents` and
+    `xagent` are hidden in part, and `agentspace-host-x` is left. A name that is itself agentspace is hidden
+    everywhere. **A word MUST NOT be added to that list to make an output easier to read**, since each word
+    added hides less of a real name.
+  - **The crates' tests have the first rule as `name_is_in`**, in
+    `crates/agentspace-cli/tests/common/name_in.rs`. The tests of agentspace-cli, agentspace-driver-ec2 and
+    agentspace-alias that check a message for the user's name use it, and a new one MUST.
+- **`scripts\live\mask.ps1` loads `conformance/name-common.ps1` too, and the two files MUST travel
+  together** (#0630). A process tool MAY use a conformance file; the other way round is not allowed. A live run that copies
+  `mask.ps1` to another machine MUST copy `name-common.ps1` with it, to the same place in the tree or into
+  `mask.ps1`'s own folder. When the file is in neither place, `mask.ps1` throws as it is loaded, whatever the
+  caller's `$ErrorActionPreference` is, and names the missing file: a mask without its name rule would print
+  names.
 - **It is dot-sourced once, by the harness, and every other folder reaches it through the harness**
   (architect, 2026-11-26, for v0.11-T05, N1): `conformance/lease-cli/harness.ps1` dot-sources it, and every
   lease CLI check dot-sources the harness; the operator's checks load `conformance/operator/helpers.ps1`,
@@ -1264,6 +1291,25 @@ conformance file MUST NOT depend on a process tool.
     `host-guard-common.ps1` and `host-proxy-common.ps1` hold what they held at v0.11): the planned
     `-Platform` parameter on their seeding functions was not built, and the `Pf` and `Wn` functions seed a
     platform instead (pin P11).
+
+### The fake Bot credential
+
+**`conformance/credential-common.ps1` makes the hex of a fake Bot credential's token** (E1.18-T01-S02, #0630,
+carrying #0600). It defines `Get-ConformanceProtectedHex -Plain <text>`, which gives the hex that PowerShell's
+`ConvertFrom-SecureString` makes, protected with DPAPI for the Windows user that runs the check.
+
+- **An operator check that fakes a credential MUST make its hex with it.** The four places that do are
+  `host-commands-common.ps1`, `host-proxy-common.ps1`, `host-provision-common.ps1` and `test-unmet-push.ps1`.
+  Each dot-sources the file, which needs the harness loaded before the function is called.
+- **When this Windows user cannot encrypt for itself, the run says so and ends.** The function catches a
+  `CryptographicException` alone, or an error that wraps one. It writes one `SKIPPED` line and ends the run
+  through `Exit-ConformanceRun`: exit 2, or 1 when an earlier result failed. The line says why, that the
+  checks from there on did not run, and what to do: run the file as a Windows user who has signed in with a
+  password, such as the test user of a Windows test host. It names no user, no path and no token.
+- **Any other error goes on as it was**, and is never made a SKIP.
+- **The callers' `finally` blocks still run**, so the throwaway home is removed.
+- **`test-board-plan.ps1` does not use it**: it has a preflight of its own ([The stand-in board and its
+  credential](#the-stand-in-board-and-its-credential)).
 
 ### The program under test is untrusted
 
@@ -8140,6 +8186,43 @@ no program.
   `test-keeper.ps1`'s rotation case, which says that one `rotated` line is logged and would have taken two for one. The
   other five gave the right answer, and stand in parentheses now all the same.
 
+### E1.18-T01-S02's cases and plants
+
+**RFC 2119 keywords again.** E1.18-T01-S02 (#0630, carrying #0598 and #0600) looks for a user's or a computer's name
+by the two rules of [The shared mask](#the-shared-mask), and has a check that cannot fake a credential say so
+([The fake Bot credential](#the-fake-bot-credential)). No program changes, so any build that passed these files before
+passes them now. Every planted name is made up.
+
+| File | Cases it holds, or what changed | Spec section | Card |
+|---|---|---|---|
+| `conformance/name-common.ps1`, new | No case: the check rule and the mask rule | [The shared mask](#the-shared-mask) | #0630 |
+| `conformance/credential-common.ps1`, new | No case: the hex of a fake credential, or one SKIPPED line and the end of the run | [The fake Bot credential](#the-fake-bot-credential) | #0600, #0630 |
+| `conformance/lease-cli/test-name-as-a-word.ps1`, new | 74 results, the same on every system: 33 rows of the check rule and 5 loosened checks that its table fails; 25 rows of the mask rule and 2 loosened masks that its table fails; 2 of the comparison with the mask before #0630; and 7 of the two masks in children | [The shared mask](#the-shared-mask) | #0630 |
+| `conformance/operator/test-cannot-encrypt.ps1`, new, with `cannot-encrypt-fixtures/place.ps1` | 21 results: the four places that fake a credential, read in their source (5); three of them run in a child whose `ConvertFrom-SecureString` throws, with 5 cases each; and the check of a child's output, on planted lines. For a user that cannot encrypt, the 3 results that need the real call are SKIPPED | [The fake Bot credential](#the-fake-bot-credential) | #0600, #0630 |
+| `conformance/lease-cli/test-create-get.ps1`, `test-home-path-refusal.ps1`, `test-mask-throws.ps1`, `test-stable-alias-lease-commands.ps1` and `test-unmet-internal-no-path.ps1`, changed | One result more each: its check of the user's name finds a planted one alone, in another case and as a folder of a path, and not inside agentspace | [The shared mask](#the-shared-mask) | #0630 |
+| `conformance/operator/host-commands-common.ps1`, `host-proxy-common.ps1`, `host-provision-common.ps1` and `test-unmet-push.ps1`, changed | No result more: each makes its fake with `Get-ConformanceProtectedHex` | [The fake Bot credential](#the-fake-bot-credential) | #0600, #0630 |
+| `scripts/live/mask-proof.ps1`, changed | 335 asserts (308 before): a user named `agent`, hidden inside every word but agentspace, and a name inside another word | [The shared mask](#the-shared-mask) | #0630 |
+| `name_as_a_word.rs` in the tests of `agentspace-cli`, new | 9 tests, on every system: the helper `name_is_in`, and the lease CLI's own check of a message | [lease-api.md, Exit codes and errors](lease-api.md#exit-codes-and-errors) | #0630 |
+| `name_as_a_word.rs` in the tests of `agentspace-driver-ec2` and of `agentspace-alias`, new | 2 tests each, on Windows alone: the crate's own check of a message | [lease-api.md, Exit codes and errors](lease-api.md#exit-codes-and-errors) | #0630 |
+
+**The plants** are `conformance/lease-cli/plants/patches/nw1.patch` to `nw6.patch`. A plant MUST NOT be applied to a build
+that ships.
+
+| Plant | The fault | What fails |
+|---|---|---|
+| `nw1-check-looks-anywhere` | `Test-ConformanceNameIn` finds a name inside another word | 10 results of `test-name-as-a-word.ps1`, and the new result of each of the five changed lease CLI files, which carries no tag |
+| `nw2-mask-whole-words-alone` | The mask pattern leaves a name that has a letter or a digit beside it | 20 results of `test-name-as-a-word.ps1`, the comparison with the mask before #0630 among them |
+| `nw3-mask-hides-agentspace` | The mask pattern hides the name inside agentspace too, as before #0630 | 15 results of `test-name-as-a-word.ps1` |
+| `nw4-live-mask-goes-on` | `mask.ps1` loads without `name-common.ps1` | 2 results of `test-name-as-a-word.ps1` |
+| `nw5-helper-looks-anywhere` | `name_is_in` finds a name inside another word | 3 tests of `agentspace-cli`'s `name_as_a_word.rs`, and on Windows `agent_is_refused_as_a_word_and_not_in_agentspace` of the other two |
+| `nw6-no-name-looked-for` | None of the three crates' checks looks for a name | The 2 tests of the lease CLI's check, and on Windows both tests of the other two |
+
+**What no case shows:**
+- **What Windows itself throws for a user that cannot encrypt.** `test-cannot-encrypt.ps1` puts an error of the documented
+  type in its place. A run of a file that fakes a credential, as such a user, shows it.
+- **The paths of a user named `agent`.** The path rule of both masks is unchanged. It matches the start of a path, so
+  `C:\Users\agentspace-x` is still hidden in part for the profile `C:\Users\agent`.
+
 ## The gaps
 
 **A gap is a spec section that no sorted check covers.** The sorted checks leave these.
@@ -8217,7 +8300,7 @@ a check for it can be added by a later story without changing a spec.
 | operator.md: Starting a host and waiting for it | The case of a box that is running and old (`up` does not wait), through the stand-ins in `test-unmet-push.ps1` and `test-unmet-proxy-steps.ps1`; and **the whole step** in `conformance/operator/test-unmet-start-paths.ps1` (E0.06-T04-S02, #0132, 31 results by default and 5 with `-Case deadline`, 34 distinct between the two runs, the deadline's three running only with it: [Cases that run only when asked for](#cases-that-run-only-when-asked-for)): the stopped, stopping, pending and running boxes, the 20-minute rule, any other state, a launch time not of its form, the wait's messages printed once while they do not change, the poll, the patch question's answers (`patched`, `unknown`, an empty and an unexpected answer, a failed or timed-out check), the invocation's own poll and its 20-poll limit, and the 15-minute deadline with its exact message. **From v0.08, `up` on a host launched less than 20 minutes ago ends its wait at a `failed` patch answer** (P24.2), shown by `test-unmet-sync-patch-wait.ps1` (E0.08-T04-S01, #0182) | **Later, not blocking:** the deadline with Session Manager's agent never Online (the file waits its 15 minutes once, with `-Case deadline`, on a box whose patch check never finishes, and a second wait for another phase costs another 15 minutes), the question's own text ([What up waits for](operator.md#what-up-waits-for): no comma, bracket or equals sign, or a form that is not split), which a stand-in cannot tell from another text, and the exact 5-second and 1-second pauses, which the file checks loosely |
 | operator.md: The ProxyCommand | The argument refusals, the steps (`test-unmet-proxy-steps.ps1`) and what a caller sees | **Later, not blocking:** the console-mode repair ([Q17](operator.md#open-questions)) needs a Windows console, and the harness gives a program pipes |
 | keeper.md: Streams and environment (the holder and its launcher run in the user's logon environment, D35) | `conformance/keeper/test-holder-environment.ps1` | The holder's environment names show neither a sentinel set only for the keeper, nor `AGENTSPACE_STATE_DIR`, nor any `AGENTSPACE_*` name, with `SystemRoot` present as a control, and the holder's `USERPROFILE` is not the keeper's changed one (a yes or no marker, never the value). **Not shown:** the launcher's own environment (only the holder's is seen) and that the keeper itself held the sentinel (set before the start, not observable from outside; the check makes it a precondition) |
-| operator.md: The Bot credential (the token push) | `test-unmet-push.ps1` writes its fake credential as `bot.json`, with the hex that PowerShell's `ConvertFrom-SecureString` makes of a dummy token as `token_dpapi_hex` | **Later, not blocking:** making the blob with `CryptProtectData` directly, as [operator.md, The Bot credential](operator.md#the-bot-credential) describes a test's credential, would make the check independent of PowerShell's own DPAPI call. It changes how a fixture is made and shows nothing new |
+| operator.md: The Bot credential (the token push) | `test-unmet-push.ps1` writes its fake credential as `bot.json`, with the hex that PowerShell's `ConvertFrom-SecureString` makes of a dummy token as `token_dpapi_hex`, through [`Get-ConformanceProtectedHex`](#the-fake-bot-credential) | **Later, not blocking:** making the blob with `CryptProtectData` directly, as [operator.md, The Bot credential](operator.md#the-bot-credential) describes a test's credential, would make the check independent of PowerShell's own DPAPI call. It changes how a fixture is made and shows nothing new |
 | keeper.md: The installed task, the launcher, stopping and starting | None. **From v0.08, the installed keeper restarted to load v0.08's build and logging `guard started pid=<pid>` is E0.08-T05-S01's (#0186) live check** ([v0.08's rows](#coverage-of-the-operator-and-the-keeper), below) | **Later, not blocking:** the task is the machine's Task Scheduler entry, which a throwaway home does not isolate, so a check would register a real task in the user's account. The installer's usage errors change nothing on the machine ([docs/keeper.md, The installer](keeper.md#the-installer); D37; B-51), so a check of them would register no task, but none is written yet: no conformance variable names the installer ([Naming the program under test](#naming-the-program-under-test)), and it runs only from the install folder (D37), so such a check needs a fifth variable and an install to point it at. The three installer cases were in `scripts/` as prototype code until E0.06-T06-S01 removed them |
 | operator.md: The stacks profile (D215 S1, S2; D216 P1 to P3) | `conformance/operator/test-stacks-role.ps1` (39 results, through the seam; [E1.16-T01-S01's cases and plants](#e116-t01-s01s-cases-and-plants)) | **Later, not blocking:** how the real AWS CLI reads a session from the environment, a real role and a sign-in that is hours old, which no stand-in has; the live proof of D216 shows them |
 

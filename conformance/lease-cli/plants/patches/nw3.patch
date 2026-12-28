@@ -1,0 +1,12 @@
+diff --git a/conformance/name-common.ps1 b/conformance/name-common.ps1
+--- a/conformance/name-common.ps1
++++ b/conformance/name-common.ps1
+@@ -34,7 +34,7 @@ function Get-ConformanceNameMaskPattern {
+   if ([string]::IsNullOrEmpty($Name)) { return '(?!)' }
+   # The words a name may lie in and be left. The list is short on purpose: each word added to it hides less of a
+   # real name, so a word MUST NOT be added to make an output easier to read.
+-  $words = @('agentspace')
++  $words = @()
+   $inside = [System.Collections.Generic.List[string]]::new()
+   foreach ($word in $words) {
+     if ($word -eq $Name) { continue }

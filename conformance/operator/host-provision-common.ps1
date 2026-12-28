@@ -55,6 +55,7 @@
 
 . (Join-Path $PSScriptRoot 'helpers.ps1')
 . (Join-Path $PSScriptRoot '..\console-name-common.ps1')
+. (Join-Path $PSScriptRoot '..\credential-common.ps1')
 
 $script:HpHelpers = Join-Path $PSScriptRoot 'helpers.ps1'
 $script:HpPwsh = [Diagnostics.Process]::GetCurrentProcess().MainModule.FileName
@@ -602,7 +603,7 @@ function New-HpFakeLocalswim {
   $credDir = Join-Path $lsDir 'cred'
   New-Item -ItemType Directory -Force -Path (Assert-ConformancePath -ConformanceHome $H -Path $credDir) | Out-Null
   Write-HpFile -H $H -Path (Join-Path $lsDir 'service.json') -Text (ConvertTo-Json -Compress -InputObject @{ base = $base; credential_directory = $credDir })
-  $hex = ConvertFrom-SecureString -SecureString (ConvertTo-SecureString -String $token -AsPlainText -Force)
+  $hex = Get-ConformanceProtectedHex -Plain $token
   Write-HpFile -H $H -Path (Join-Path $credDir 'bot.json') -Text (ConvertTo-Json -Compress -InputObject ([ordered]@{ format = 'localswim-credential'; format_version = 1; role = 'bot'; token_dpapi_hex = $hex }))
   $token
 }

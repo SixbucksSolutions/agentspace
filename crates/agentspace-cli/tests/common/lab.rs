@@ -17,6 +17,9 @@
 
 #![allow(dead_code)]
 
+#[path = "name_in.rs"]
+pub mod name_in;
+
 use crate::common::aws_stand_in::{AWS_VAR, AwsStandIn, AwsTripwire};
 use crate::common::ssh_stand_in::{SSH_VAR, SshStandIn, Tripwire};
 use crate::common::{NoTokenStep, Run, failure_problems, is_compact, repo_root};
@@ -647,6 +650,12 @@ pub fn schema_problems(schema_file: &str, doc: &Value) -> Vec<String> {
 /// True when the message has what an `internal` message MUST NOT have: an absolute path, the
 /// throwaway folder, or the user's name (lease-api.md, Exit codes and errors).
 pub fn leak_problems(message: &str, root: &Path) -> Vec<String> {
+    leak_problems_for(message, root, std::env::var("USERNAME").ok().as_deref())
+}
+
+/// [`leak_problems`] for a user named `user`, so that a test can plant one. The name is looked for as
+/// a word of its own ([`name_in::name_is_in`]).
+pub fn leak_problems_for(message: &str, root: &Path, user: Option<&str>) -> Vec<String> {
     let mut p = Vec::new();
     let root_text = root.to_string_lossy();
     if message.contains(root_text.as_ref()) {
@@ -668,10 +677,7 @@ pub fn leak_problems(message: &str, root: &Path) -> Vec<String> {
             p.push(format!("The message holds an absolute path: {t}"));
         }
     }
-    if let Ok(user) = std::env::var("USERNAME")
-        && user.chars().count() >= 4
-        && message.to_lowercase().contains(&user.to_lowercase())
-    {
+    if user.is_some_and(|user| name_in::name_is_in(message, user)) {
         p.push("The message holds the user's name".to_string());
     }
     p

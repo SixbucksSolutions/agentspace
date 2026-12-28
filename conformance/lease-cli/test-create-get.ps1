@@ -62,6 +62,13 @@ function Test-SameDocument {
   return ((ConvertTo-CanonicalJson $da) -ceq (ConvertTo-CanonicalJson $db))
 }
 
+# True when a text holds one of the paths as it is, or the user name as a word of its own (name-common.ps1).
+function Test-CgNamesCaller {
+  param([string]$Text, [string[]]$Paths, [string]$Name)
+  foreach ($path in $Paths) { if ($path -and $Text.Contains($path)) { return $true } }
+  return (Test-ConformanceNameIn -Text $Text -Name $Name)
+}
+
 # Runs a ready create and the checks every ready lease MUST meet; returns the run and the clock window.
 function Test-ReadyCreate {
   param($ConformanceHome, [string[]]$Arguments, [string]$Label, [int]$Ttl, [string]$ExpectProject)
@@ -118,6 +125,14 @@ try {
   Set-ConformanceListedElsewhere -ConformanceHome $h -Name 'test-create', 'x'
   $made = 0                       # Records that creates recorded, to compare with the state file's.
   $badSkip = 'No throwaway CA could be made: ' + $h.CaReason
+
+  # The check that an internal message names no caller, further down, on planted texts.
+  $p = [System.Collections.Generic.List[string]]::new()
+  foreach ($text in 'held by agent.', 'held by AGENT', '{"message":"~\\Users\\Agent\\x"}') {
+    if (-not (Test-CgNamesCaller -Text $text -Paths $h.Root, $h.UserProfile -Name 'agent')) { $p.Add('It missed the planted user name') }
+  }
+  if (Test-CgNamesCaller -Text 'agentspace could not record the lease' -Paths $h.Root, $h.UserProfile -Name 'agent') { $p.Add('It found the planted name inside agentspace') }
+  Complete-ConformanceCheck -Name 'lease-api.md#exit-codes-and-errors: The check of an internal message finds a planted user name alone, in another case and as a folder of a path, and not inside agentspace' -Problems $p
 
   # --- A ready lease -------------------------------------------------------------------------------
   $ready = $null
@@ -224,9 +239,7 @@ try {
     Complete-ConformanceCheck -Name 'lease-api.md#concurrency-and-atomicity: A failed create leaves no key, certificate, alias or record behind' -Problems $p
     $p = [System.Collections.Generic.List[string]]::new()
     if ($f.ExitCode -ne 1 -or -not $f.ErrorJson) { $p.Add('The create gave no error document to read') }
-    foreach ($secret in $h.Root, $h.UserProfile, $env:USERNAME) {
-      if ($secret -and $f.Stderr.Contains($secret)) { $p.Add('The error message holds an absolute path or the user name') ; break }
-    }
+    if (Test-CgNamesCaller -Text $f.Stderr -Paths $h.Root, $h.UserProfile -Name $env:USERNAME) { $p.Add('The error message holds an absolute path or the user name') }
     # No absolute path of any kind: a drive path or a UNC path (lease-api.md#exit-codes-and-errors).
     $said = if ($f.ErrorJson -and $f.ErrorJson.ContainsKey('message')) { [string]$f.ErrorJson['message'] } else { $f.Stderr }
     if ($said -match '[A-Za-z]:[\\/]' -or $said.Contains('\\')) { $p.Add('The error message holds an absolute path') }

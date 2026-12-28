@@ -8,7 +8,9 @@
 # nonzero. It asserts, for one made-up value of every shape the mask covers, three things: the masked
 # value equals its expected text, the planted value is gone, and the placeholder is present. It asserts
 # the near misses unchanged, among them v0.08-T05's three (a 10-digit Unix-seconds value, the `Host`
-# line and the `Guard` line) and v0.09's sizes, types and messages. It then proves scan.ps1 exits 1 on
+# line and the `Guard` line) and v0.09's sizes, types and messages. It asserts the same three things for
+# a user named `agent`, whose name MUST be hidden inside every word but agentspace, and near misses of
+# its own, the words of agentspace that MUST stay (#0630). It then proves scan.ps1 exits 1 on
 # a planted file and 0 on a clean one, in -ProofDir, which MUST be under the worktree's target\.
 #
 # For the real environment it prints only True or False, never a value:
@@ -37,8 +39,8 @@ $fakeShortLeaf = 'PLANTE' + '~1'
 $fakeShort = 'C:\Users\' + $fakeShortLeaf
 $fakeProfiles = @($fakeProfile, $fakeShort)
 $fakeLiterals = @($fakePc, $fakeUser, $fakeShortLeaf)
-function Get-ProofMasked([string]$Value) {
-  ConvertTo-LiveMasked -Text $Value -Profiles $fakeProfiles -Literals $fakeLiterals
+function Get-ProofMasked([string]$Value, [string[]]$Names = $fakeLiterals) {
+  ConvertTo-LiveMasked -Text $Value -Profiles $fakeProfiles -Literals $Names
 }
 
 $hex17 = '0a1b2c3d' + '4e5f60718'
@@ -124,11 +126,28 @@ $cases = @(
   @('a line of several', ('Instance  i-' + $hex17 + ' at ' + ('10.' + '1.2.3') + ' for ' + $fakeUser),
     'Instance  <instance-id> at <private-ip> for <literal>', $hex17, '<instance-id>')
 )
-foreach ($c in $cases) {
-  $masked = Get-ProofMasked $c[1]
-  Assert-ProofCase "$($c[0]): equals" ($masked -ceq $c[2])
-  Assert-ProofCase "$($c[0]): planted gone" (-not $masked.Contains($c[3]))
-  Assert-ProofCase "$($c[0]): placeholder present" ($masked.Contains($c[4]))
+function Assert-ProofShape($Case, [string[]]$Names) {
+  $masked = Get-ProofMasked $Case[1] $Names
+  Assert-ProofCase "$($Case[0]): equals" ($masked -ceq $Case[2])
+  Assert-ProofCase "$($Case[0]): planted gone" (-not $masked.Contains($Case[3]))
+  Assert-ProofCase "$($Case[0]): placeholder present" ($masked.Contains($Case[4]))
+}
+foreach ($c in $cases) { Assert-ProofShape $c $fakeLiterals }
+
+# Rule 2 for a user named agent (#0630): hidden alone and inside every word but agentspace. The planted
+# text of the fifth is the end of agentspace with the name, since agentspace itself stays.
+$agentCases = @(
+  @('user agent, alone', 'for agent here', 'for <literal> here', 'agent', '<literal>'),
+  @('user agent, a letter after', 'agentx', '<literal>x', 'agent', '<literal>'),
+  @('user agent, a letter before', 'xagent', 'x<literal>', 'agent', '<literal>'),
+  @('user agent, agents', 'two agents', 'two <literal>s', 'agent', '<literal>'),
+  @('user agent, right after agentspace', 'agentspaceagent', 'agentspace<literal>', 'spaceagent', '<literal>'),
+  @('user agent, a folder', 'C:\Users\agent\.agentspace', 'C:\Users\<literal>\.agentspace', '\agent\', '<literal>')
+)
+foreach ($c in $agentCases) { Assert-ProofShape $c @('agent') }
+Assert-ProofShape @('user name inside another word', ('x' + $fakeUser + 's-host'), 'x<literal>s-host', $fakeUser, '<literal>') $fakeLiterals
+foreach ($n in 'agentspace', 'AgentspaceError', 'AGENTSPACE_CMD', 'agentspace-host-swimcoach', 'my_agentspace', 'C:\x\.agentspace\bin') {
+  Assert-ProofCase "near miss unchanged (user agent): $n" ((Get-ProofMasked $n @('agent')) -ceq $n)
 }
 
 # Near misses: unchanged under the made-up names and under the real environment's.

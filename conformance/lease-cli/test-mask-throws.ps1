@@ -13,7 +13,9 @@
 #   5. Initialize-KeeperRegistryMode, a child run's PASS, FAIL and SKIPPED lines, each naming a path
 #      under that profile.
 # Each message MUST hold neither the planted name nor the real folder the plant sits in, and MUST hold a
-# mask token. The detector is proven first on an unmasked planted line, which it MUST flag.
+# mask token. The detector is proven first on an unmasked planted line, which it MUST flag. It also looks for
+# the real user's name, as a word of its own (name-common.ps1), and one result shows that it finds a planted
+# one and not the same letters inside agentspace.
 # It writes only under its own throwaway folder in the temp folder and removes it at the end.
 #
 # Run: pwsh -NoProfile -File conformance/lease-cli/test-mask-throws.ps1
@@ -30,9 +32,9 @@ $planted = 'PlantedUser99'
 $base = Join-Path $env:TEMP ('agentspace-conformance-mask-' + [guid]::NewGuid().ToString('N').Substring(0, 12))
 $realLeaf = Split-Path -Leaf $base
 
-# True when a text carries the planted name or the folder the plant sits in.
+# True when a text carries the planted name, the folder the plant sits in, or the user's name as a word of its own.
 function Test-Leaks([string]$Text, [string]$Base) {
-  $Text -imatch [regex]::Escape($planted) -or $Text -imatch [regex]::Escape($Base) -or $Text -imatch [regex]::Escape($env:USERNAME)
+  $Text -imatch [regex]::Escape($planted) -or $Text -imatch [regex]::Escape($Base) -or (Test-ConformanceNameIn -Text $Text -Name $env:USERNAME)
 }
 
 function Invoke-PlantedChild([string]$Script, [string[]]$ScriptArgs, [string]$Fake, [string]$FakeTemp) {
@@ -65,6 +67,16 @@ try {
   $rawLine = "Refusing a path that is not under the throwaway home: $fake\x"
   Write-ConformanceResult -Name "$sec`: The leak detector flags an unmasked planted line" -Status $(if (Test-Leaks $rawLine $base) { 'PASS' } else { 'FAIL' }) -Reason 'The detector missed a planted unmasked path.'
   Write-ConformanceResult -Name "$sec`: The leak detector passes a masked planted line" -Status $(if (Test-Leaks 'Refusing a path that is not under the throwaway home: %USERPROFILE%\x' $base) { 'FAIL' } else { 'PASS' }) -Reason 'The detector flagged a masked line.'
+  # A planted user name, set for these calls alone. PlantedUser99 is looked for anywhere, as before.
+  $savedName = $env:USERNAME
+  try {
+    $env:USERNAME = 'agent'
+    $found = (Test-Leaks 'Refusing a home of agent.' $base) -and (Test-Leaks 'Refusing AGENT' $base) -and (Test-Leaks 'Refusing a path: ~\Users\Agent\x' $base) -and (Test-Leaks "Refusing x$($planted)x" $base)
+    $passed = -not (Test-Leaks 'agentspace refused a path' $base)
+  } finally {
+    $env:USERNAME = $savedName
+  }
+  Write-ConformanceResult -Name "$sec`: The leak detector finds a planted user name alone, in another case and as a folder of a path, and not inside agentspace" -Status $(if ($found -and $passed) { 'PASS' } else { 'FAIL' }) -Reason 'A planted name was missed, or the user name was found inside agentspace.'
 
   # The child that makes the four refusals. Each result is one line, CASE|message.
   $child = @'

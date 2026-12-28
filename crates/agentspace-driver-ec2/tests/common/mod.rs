@@ -7,6 +7,9 @@
 #![cfg(windows)]
 #![allow(dead_code)]
 
+#[path = "../../../agentspace-cli/tests/common/name_in.rs"]
+mod name_in;
+
 use agentspace_driver_api::{Context, Driver, Failure, LeaseRef, PlaceRequest, Placed};
 use agentspace_driver_ec2::Ec2Driver;
 use std::collections::BTreeMap;
@@ -414,8 +417,17 @@ impl Fx {
         assert!(diffs.is_empty(), "{why}: {diffs:?}");
     }
 
-    /// Checks a message is agentspace's own words: no path, no folder name, no backend name.
+    /// Checks a message is agentspace's own words: no path, no folder name, no backend name, and not
+    /// the user's or the computer's name.
     pub fn assert_plain(&self, msg: &str) {
+        let user = std::env::var("USERNAME").ok();
+        let computer = std::env::var("COMPUTERNAME").ok();
+        self.assert_plain_for(msg, user.as_deref(), computer.as_deref());
+    }
+
+    /// [`Fx::assert_plain`] for a user and a computer of these names, so that a test can plant them.
+    /// Each is looked for as a word of its own.
+    pub fn assert_plain_for(&self, msg: &str, user: Option<&str>, computer: Option<&str>) {
         assert!(!msg.is_empty(), "The message is empty");
         assert!(!msg.starts_with(' '), "The message starts with a space");
         assert!(
@@ -458,15 +470,11 @@ impl Fx {
                 .any(|w| w == "aws"),
             "The message names the backend: {msg}"
         );
-        for var in ["USERNAME", "COMPUTERNAME"] {
-            if let Ok(v) = std::env::var(var)
-                && v.len() >= 4
-            {
-                assert!(
-                    !low.contains(&v.to_lowercase()),
-                    "The message holds the {var}: {msg}"
-                );
-            }
+        for (var, name) in [("USERNAME", user), ("COMPUTERNAME", computer)] {
+            assert!(
+                !name.is_some_and(|name| name_in::name_is_in(msg, name)),
+                "The message holds the {var}: {msg}"
+            );
         }
     }
 
