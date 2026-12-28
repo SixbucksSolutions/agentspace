@@ -205,17 +205,24 @@ fn a_missing_stack_is_found_in_any_case_and_created() {
         "",
         &format!("An error occurred (ValidationError): Stack with id {stack} DOES NOT EXIST\\n"),
     );
+    rig.nothing_shared();
     rig.stack_status("CREATE_COMPLETE");
     rig.run(|rig| {
         let say = rig.say();
         rig.succeeded(rig.do_deploy_target(&say, PROJECT), "deploy -Host");
         let log = rig.log();
         let aws = log.calls("aws");
-        // The existence check, then linux/arm64's image read (D111), then the deploy.
-        let template = template_arg(&aws[2].args);
+        // The existence check, then linux/arm64's image read (D111), then the read of what is shared
+        // (D244 B1), then the deploy.
+        rig.same_list(
+            "The read of what is shared",
+            &aws[2].args,
+            &shared_read_args(),
+        );
+        let template = template_arg(&aws[3].args);
         rig.same_list(
             "The cloudformation deploy call",
-            &aws[2].args,
+            &aws[3].args,
             &deploy_call_args(&stack, &template, &creation_overrides(rig, &stack)),
         );
     });
@@ -324,6 +331,12 @@ fn a_parameters_file_that_names_host_name_is_not_valid_for_a_new_host() {
 #[test]
 fn a_parameters_file_that_names_ca_public_key_is_not_valid_for_a_new_host() {
     names_member_case("CaPublicKey");
+}
+
+#[test]
+fn a_parameters_file_that_names_a_shared_parameter_is_not_valid_for_a_new_host() {
+    // D244 B1: deploy sets both itself, or neither.
+    names_member_case("SharedInstanceProfile");
 }
 
 #[test]

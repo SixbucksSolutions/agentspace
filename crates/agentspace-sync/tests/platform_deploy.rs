@@ -88,8 +88,8 @@ fn new_stack_rig(platform: &'static str, stack_type: &'static str) -> Rig {
 }
 
 /// Runs a new stack's deploy on `platform` and checks what `deploy` asked of AWS up to the stack's
-/// creation: the existence check, the image's one read, the `cloudformation deploy` and the
-/// read-back, in that order.
+/// creation: the existence check, the image's one read, the one read of what the region shares, the
+/// `cloudformation deploy` and the read-back, in that order.
 fn creates(platform: &'static str, instance_type: Option<&'static str>) {
     let rig = new_stack_rig(platform, instance_type.unwrap_or(new_type(platform)));
     rig.run(move |rig| {
@@ -103,7 +103,7 @@ fn creates(platform: &'static str, instance_type: Option<&'static str>) {
         let log = rig.log();
         let aws = log.calls("aws");
         rig.check(
-            aws.len() >= 4,
+            aws.len() >= 5,
             &format!("deploy MUST make its calls to AWS; it made {} and ended with {ended:?}", aws.len()),
         );
         rig.same_list(
@@ -116,7 +116,12 @@ fn creates(platform: &'static str, instance_type: Option<&'static str>) {
             &aws[1].args,
             &get_parameter_args(parameter(platform)),
         );
-        let at = 2;
+        rig.same_list(
+            "The read of what is shared, after the image's",
+            &aws[2].args,
+            &shared_read_args(),
+        );
+        let at = 3;
         rig.check(
             aws.iter()
                 .filter(|c| c.args.get(1).map(String::as_str) == Some("get-parameter"))
@@ -140,6 +145,11 @@ fn creates(platform: &'static str, instance_type: Option<&'static str>) {
         rig.same(
             "The first message",
             &lines[0],
+            NOTHING_SHARED,
+        );
+        rig.same(
+            "The second message",
+            &lines[1],
             &format!("Deploying stack '{stack}' in us-east-2..."),
         );
 
@@ -251,7 +261,7 @@ fn a_windows_deploy_goes_on_to_sync_over_the_hosts_alias() {
         );
         rig.same_list(
             "The first call of sync's start-and-wait, for the instance the stack made",
-            &log.calls("aws")[5].args,
+            &log.calls("aws")[6].args,
             &describe_instances_args(ID2),
         );
     });
@@ -736,9 +746,10 @@ fn new_swimcoach_rig() -> Rig {
 }
 
 #[test]
-fn swimcoachs_creating_deploy_checks_its_stack_then_reads_the_arm64_image() {
+fn swimcoachs_creating_deploy_checks_its_stack_then_reads_the_arm64_image_and_what_is_shared() {
     // D111 and D128: swimcoach's stack gets the existence check every host's does, and a stack it
-    // creates reads linux/arm64's image once, before the call that changes anything.
+    // creates reads linux/arm64's image once, and what its region shares (D244 B1), before the call that
+    // changes anything.
     let rig = new_swimcoach_rig();
     rig.run(|rig| {
         let say = rig.say();
@@ -752,15 +763,16 @@ fn swimcoachs_creating_deploy_checks_its_stack_then_reads_the_arm64_image() {
         );
         let log = rig.log();
         let aws = log.calls("aws");
-        let first: Vec<Vec<String>> = aws.iter().take(2).map(|c| c.args.clone()).collect();
+        let first: Vec<Vec<String>> = aws.iter().take(3).map(|c| c.args.clone()).collect();
         rig.same(
-            "swimcoach's first two AWS calls: the existence check, then the image read",
+            "swimcoach's first three AWS calls: the existence check, the image read, the shared stack's",
             &format!("{first:?}"),
             &format!(
                 "{:?}",
                 [
                     describe_stacks_args("agentspace-host-swimcoach"),
-                    get_parameter_args(ARM64_PARAMETER)
+                    get_parameter_args(ARM64_PARAMETER),
+                    shared_read_args()
                 ]
             ),
         );

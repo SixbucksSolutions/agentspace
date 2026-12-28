@@ -212,13 +212,22 @@ fn a_new_hosts_run_records_it_creating_then_ready_and_runs_every_step_in_order()
             );
         }
         let aws = log.calls("aws");
-        let template = template_arg(&aws[2].args);
+        rig.same_list(
+            "The read of what is shared",
+            &aws[2].args,
+            &shared_read_args(),
+        );
+        rig.check(
+            say.progress_lines().iter().filter(|l| *l == NOTHING_SHARED).count() == 1,
+            "The run MUST say once that its host makes its own role and group",
+        );
+        let template = template_arg(&aws[3].args);
         rig.same_list(
             "The cloudformation deploy call",
-            &aws[2].args,
+            &aws[3].args,
             &deploy_call_args(&stack, &template, &creation_overrides(rig, &stack)),
         );
-        let hex = check_template(rig, &log, 3, &template);
+        let hex = check_template(rig, &log, 4, &template);
         rig.same(
             "The folder of the template and of box/system: one for the whole run",
             &common::expect::command_folder_of(&log.calls("scp")[0].args[4]).unwrap_or_default(),
