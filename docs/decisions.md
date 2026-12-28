@@ -11800,3 +11800,11 @@ Each story has its own dev lead, Opus/high, and the turn one Windows runner on t
   | `linux/amd64`, `m` | 2 | 420.3 | 420.1 | 100.0% |
 
   Hosts of one kind differed by up to 3.9%, so no difference is seen. A host with a GPU was not timed.
+
+## D235: a big test fleet, made ahead, asleep until there is work, is how a release is tested
+
+RFC 2119 keywords; the capitals are load-bearing. Terry, 2026-12-28, during v1.17-T01: "write down what we have done for testing this release as a general guideline of 'high value-add application of AWS resources to reduce time to prod'", since "we have a big fleet, between windows, linux/arm64, and linux/amd64, and we turn them up and down as  needed to just _tear_ through testing as the architect's dev fleet has stuff ready." Of the way of working: "our enginerring process has taken a big +2 this release".
+
+- **The guideline is ten rules in [architect.md](architect.md#aws-resources-that-cut-the-time-to-production),** which every layout SHOULD follow. It makes one way of working of D211 (test hosts), D221 Z7 (resources go to what the work waits on) and D234's G1, G2 and U6 (measure early and all at once; idle hosts sleep).
+- **D234 U6 was for one turn, and holds for every release from here on:** a host with nothing to run is stopped.
+- **What is still asked of Terry each time:** the number of hosts, Microsoft's license for the Windows ones (D211 R6), and the retires.

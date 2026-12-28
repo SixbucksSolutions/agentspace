@@ -724,6 +724,33 @@ deliberately red tests green.** A dev lead's brief carries these.
 - **A story that rules a bound mid-turn SHOULD plan one fixer pass for it.** T00c ran five fixers
   in sequence on shared files and needed 3.5 hours against a cap of 3.
 
+## AWS resources that cut the time to production
+
+**Terry, 2026-12-28, during v1.17-T01, asked for this as a general guideline:** "high value-add application of AWS resources to reduce time to prod". What he described is a big fleet of `windows/amd64`, `linux/arm64` and `linux/amd64` hosts that is turned up and down as the dev leads have work ready for it. Every release SHOULD be planned this way (D235). The rules:
+
+1. **Find what the work waits on, and buy that alone** (D221 Z7). The layout MUST name it from measured times, not from a guess. Nothing is added to what stands idle.
+2. **Size the fleet by the longest single piece.** Add up the measured minutes of every file, and divide by the longest file's: past that many hosts, nothing ends sooner. The layout SHOULD ask for about that number, and SHOULD show the sum. A file that takes far longer than the rest is a reason to split the file, not to add hosts.
+3. **Make the fleet ahead, before the key is turned or while the code is written.** That is when making and installing it costs no waiting. Whatever a test needs on the host, build tools among it, MUST be put there then, and not at the first test.
+4. **Then let it sleep.** A host with nothing to run MUST be stopped. It is started when a list is ready, about 2 minutes before, as many as the list needs, and stopped when its last file has ended. A gap of about 5 minutes between two lists keeps it on, and an hour of coding does not.
+5. **Run it all at once.** Every pair of a comparison and every file of a list start together, one file to a host. A comparison's two arms run side by side at the same time, so that a slow quarter of an hour at AWS falls on both.
+6. **Ask the question that can change the design first.** A measurement that decides whether a piece of code is needed runs on the first commit that can answer it, as a draft, while the rest of the story goes on.
+7. **Use every system that the change reaches,** Linux as well as Windows. A system that was not run is named as not run.
+8. **The laptop runs only what nothing else can** (D211 R1, R2), and that starts first, since it is the part that no fleet makes shorter.
+9. **Every host is a throwaway:** it holds no credential (D211 R4), is named for its card, and is retired when its use ends.
+10. **Get the words ahead.** Terry's go-ahead for the number of hosts, their license, every retire and the disks goes in one paste, before the key.
+
+**What it was worth in v1.17-T01,** as far as it had run at 6:05am on 2026-12-28:
+
+| What | How | What came of it |
+|---|---|---|
+| Whether a slow boot disk makes a new host slower | 14 hosts at the same time, in 7 pairs, on three systems | An answer in 9 minutes, 24 minutes after the turn began. The 14 set-ups add up to 110 minutes one after another. No fallback had to be written |
+| The Windows test hosts | 24, made from 5:24am to 5:47am, then stopped | One was started again as a trial, and took 56 seconds from its lease to an answer over ssh |
+| How many Windows hosts | 110 minutes of files, the longest 5 | 22 would do by the sum, and 24 were made. 64 or 96 had been offered, and would have stood idle |
+
+**What went wrong:** the 24 hosts were made ahead and then left on, for a list that was more than an hour away, until Terry asked. Rule 4 is his. **What is not shown yet:** no Windows list had run on the 24 when this was written; the turn's run record says how that went.
+
+**What it is measured against:** v1.16 asked for its first Windows hosts at 12:36pm, when three pull requests already waited on one laptop and the Linux host was 97% idle (D211 R9).
+
 ## Live checks on Terry's laptop and the box
 
 **A live check runs on Terry's real setup, so it reads and writes only what its card names**
