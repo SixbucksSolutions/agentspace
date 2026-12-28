@@ -142,9 +142,10 @@ function Get-ConformanceChildEnvironment {
   # No instance-metadata credentials either, so no credential source is left.
   $env2['AWS_EC2_METADATA_DISABLED'] = 'true'
   # PowerShell's telemetry off, for every pwsh that a program under test, a stand-in or a case starts (#0635). In a
-  # profile that has never had a PowerShell, as each throwaway home is, a start with telemetry on takes the mutex
-  # CreateUniqueUserId, which all of the Windows session shares. It takes it twice and gives it back once, so while
-  # another start waits for it, it stays held until its owner ends. A start then waits for the end of a pwsh it knows
+  # profile with no telemetry.uuid, as a throwaway home's is at first, a start with telemetry on takes the mutex
+  # CreateUniqueUserId, which all of the Windows session shares. The start that makes the mutex takes it twice and gives
+  # it back once, so it keeps it until it ends. The start that waited for it then gets it by an error, keeps it in its
+  # turn and writes no telemetry.uuid. So a start can wait, with the processor idle, for the end of a pwsh it knows
   # nothing of, and one that waits for a child pwsh of its own can wait for ever.
   $env2['POWERSHELL_TELEMETRY_OPTOUT'] = '1'
   # A harmless way to reach the lease's host, so that a ready lease needs nothing outside the home.

@@ -1095,11 +1095,12 @@ reach no provisioning run**: the bullets below give the rules.
   - **Every other `AGENTSPACE_*` variable the caller holds is removed**, so that a shell's own
     settings never reach the program.
   - **`POWERSHELL_TELEMETRY_OPTOUT` is `1`, and a case MUST NOT take it away** (#0635). A `pwsh` whose
-    profile has never had a PowerShell, as each throwaway home's has not, takes a mutex that all of the
-    Windows session shares, `CreateUniqueUserId`, before it runs anything. PowerShell takes it twice and
-    gives it back once, so while another start waits for it, it stays held until its owner ends. A start
-    then waits, with the processor idle, for the end of a `pwsh` it knows nothing of, and one that waits
-    for a child `pwsh` of its own can wait for ever. With the variable set, no start takes the mutex.
+    profile has no `telemetry.uuid`, as a throwaway home's has not at first, takes a mutex that all of the
+    Windows session shares, `CreateUniqueUserId`, before it runs anything. The start that makes the mutex
+    takes it twice and gives it back once, so it keeps it until it ends. The start that waited for it then
+    gets it by an error, keeps it in its turn and writes no `telemetry.uuid`, so the wait goes on from one
+    start to the next. A start can so wait, with the processor idle, for the end of a `pwsh` it knows
+    nothing of, and one that waits for a child `pwsh` of its own can wait for ever. With the variable set, no start takes the mutex.
     **A check that starts a `pwsh` in a moved profile with an environment of its own MUST set it too.**
   - **`PSModulePath` is removed.** A PowerShell 7 session's value carries PowerShell 7's own module
     folders, and Windows PowerShell 5.1, which ran the prototype's operator, then could not load its
@@ -7270,9 +7271,10 @@ cases alone see among them. **The operator counts below include #0586's results*
 - **What no case shows:** that AWS sets the tags, what the console then shows, and how long the call takes. Every AWS
   CLI here is a stand-in, so they are a live check's. agentspace sets no limit on the operator's own call, and no
   case has one that hangs.
-- **`HN15` and `HN17` depend on time:** the stand-in's child MUST be up within the call's 10 seconds. A `FAIL` of either
-  on a loaded laptop, such as `HN15`'s "The stand-in never started its child process", is no verdict by itself, and MUST
-  be run again under a new name.
+- **`HN15` and `HN17` depend on time:** the stand-in's child MUST be up within the call's 10 seconds. Until #0635
+  a child `pwsh` could be held longer than that by PowerShell's telemetry ([Running the suite](#running-the-suite), the
+  environment), which gives `HN15`'s "The stand-in never started its child process". A `FAIL` of either MUST be looked
+  into, and MUST NOT be passed over because a second run passes.
 - **The lanes run only on Windows**, so the results that each plant fails were first traced by hand. **The operator's file
   was then run on the EC2 host** too, in a scratch copy of the suite that is not in the repository: its stand-ins were
   started by shell scripts, and the build had the Windows access rules and the decryption of the board's made-up token

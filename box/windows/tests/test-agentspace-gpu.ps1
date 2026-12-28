@@ -719,12 +719,12 @@ try {
   }
   Test-WtGpuCase 'Install [W-PACKAGE-HELD]: A package that something holds for a moment is still deleted, and the answer is the hash''s' {
     $pinned = '0' * 64
-    # As a scanner does: held from outside when the script wants it gone, and let go half a second later. No speed of
-    # the script or the laptop can miss the hold. The first nvidia-smi call, which comes before the download, waits
-    # while this case makes the package's file and holds it, so the script copies the package over a file already
-    # held. The hold is let go only after its oplock says that a delete asked for the file: that delete waits for the
-    # oplock's answer, and is then refused. The script goes on trying for 1.8 seconds or more after that, so the half
-    # second is well inside its tries.
+    # As a scanner does: held from outside when the script wants it gone, and let go while it still tries. The first
+    # nvidia-smi call, which comes before the download, waits while this case makes the package's file and holds it, so
+    # the script copies the package over a file already held. An oplock then stops the first delete until this case
+    # answers, which refuses that delete, and a second one stops the next delete until the hold is let go. So the
+    # script's tries do not run out while this case waits. A stall of a second or more in this case just before it asks
+    # for an oplock can still use them up: the case then fails, and never passes without the hold.
     $c = New-WtGpu -Smi 'Not ready' -Change @{ sha256 = $pinned }
     Write-WtText -TestHome $testHome -Path (Join-Path $c.Smi 'mode.ps1') -Text ("[IO.File]::WriteAllText((Join-Path `$env:WT_GPU_CASE 'smi-waits.txt'), 'x')`r`n" +
       "`$clock = [Diagnostics.Stopwatch]::StartNew()`r`n" +
@@ -734,9 +734,9 @@ try {
     $package = Assert-ConformancePath -ConformanceHome $testHome -Path (Join-Path $c.State ('gpu-work\' + $file))
     $whole = [IO.FileInfo]::new($script:WtPackage).Length
     $held = $null
-    $asked = $null
-    $answered = $null
+    $requests = [Collections.Generic.List[object]]::new()
     $access = 0
+    $refused = $false
     $kept = $false
     $run = Start-WtGpu -Case $c -Arguments @('-Install')
     try {
@@ -745,32 +745,36 @@ try {
       $held = Open-WtHold -Path $package
       Write-WtText -TestHome $testHome -Path (Join-Path $c.Dir 'package-held.txt') -Text 'x'
       $clock = [Diagnostics.Stopwatch]::StartNew()
-      # The oplock is asked once the copy is over, since the copy breaks one too: the file is then whole, and opens
-      # for a reader that shares reads alone.
-      while ($null -eq $asked -and -not $run.Process.HasExited -and $clock.Elapsed.TotalSeconds -lt 120) {
-        if ([IO.RandomAccess]::GetLength($held) -eq $whole) {
-          try {
+      while (-not $kept -and -not $run.Process.HasExited -and $clock.Elapsed.TotalSeconds -lt 120) {
+        $asked = $null
+        # The first oplock is asked once the copy is over, since the copy breaks one too: the file is then whole, and
+        # opens for a reader that shares reads alone.
+        try {
+          if (-not $refused) {
+            if ([IO.RandomAccess]::GetLength($held) -ne $whole) { throw [IO.IOException]::new('Not whole yet') }
             [IO.File]::Open($package, 'Open', 'Read', 'Read').Dispose()
-            $request = Request-WtOplock -Handle $held -Level 3 -Flags 1
-            if ($request.Taken) { $asked = $request }
-          } catch [IO.IOException] { }
-        }
-        if ($null -eq $asked) { Start-Sleep -Milliseconds 2 }
-      }
-      if ($null -ne $asked) {
+          }
+          $asked = Request-WtOplock -Handle $held -Level 3 -Flags 1
+        } catch [IO.IOException] { }
+        if ($null -eq $asked -or -not $asked.Taken) { Start-Sleep -Milliseconds 2; continue }
+        $requests.Add($asked)
         while (-not $asked.Done.WaitOne(20) -and -not $run.Process.HasExited -and $clock.Elapsed.TotalSeconds -lt 120) { }
-        if ($asked.Done.WaitOne(0)) {
-          # What the open that broke the hold asked for. The hold stays, so that open is refused.
-          $access = [Runtime.InteropServices.Marshal]::ReadInt32($asked.Output, 16)
-          $answered = Request-WtOplock -Handle $held -Level 0 -Flags 2
-          Start-Sleep -Milliseconds 500
+        if (-not $asked.Done.WaitOne(0)) { break }
+        if ($refused) {
+          # The next delete waits now, and goes through once the hold is let go.
           $kept = Test-Path -LiteralPath $package
+          break
         }
+        # What the open that met the hold asked for. DELETE is 0x10000 and FILE_WRITE_DATA is 2, so it was a delete's
+        # and not a write's. The answer keeps the hold, so that open is refused; one that was no delete's is passed over.
+        $access = [Runtime.InteropServices.Marshal]::ReadInt32($asked.Output, 16)
+        $refused = ($access -band 0x10000) -ne 0 -and ($access -band 2) -eq 0
+        $requests.Add((Request-WtOplock -Handle $held -Level 0 -Flags 2))
       }
     } finally {
       if ($null -ne $held) { $held.Dispose() }
-      foreach ($one in @($asked, $answered)) {
-        if ($null -ne $one -and $one.Done.WaitOne(5000)) {
+      foreach ($one in $requests) {
+        if ($one.Done.WaitOne(5000)) {
           [Runtime.InteropServices.Marshal]::FreeHGlobal($one.Output)
           [Runtime.InteropServices.Marshal]::FreeHGlobal($one.Overlapped)
           $one.Done.Dispose()
@@ -782,9 +786,8 @@ try {
     Assert-WtEqual (@(Get-WtLines -Text $run.Out.Result)[-1]) ("GPU install: failed; the driver's package has SHA-256 {0}, not the pinned {1}; it was removed and nothing was installed" -f $script:WtPackageHash, $pinned) 'The last line'
     Assert-WtEqual $run.Process.ExitCode 1 'The exit code'
     Assert-WtEqual $run.Err.Result.Trim() '' 'stderr'
-    # DELETE is 0x10000 and FILE_WRITE_DATA is 2: the open that met the hold was a delete's, not a write's.
-    Assert-Wt (($access -band 0x10000) -ne 0 -and ($access -band 2) -eq 0) ('A delete MUST have asked for the package while it was held. The access asked for: 0x{0:X8}' -f $access)
-    Assert-Wt $kept 'The package MUST still be there once the delete that met the hold has been answered'
+    Assert-Wt $refused ('A delete MUST have asked for the package while it was held. The access asked for: 0x{0:X8}' -f $access)
+    Assert-Wt $kept 'The package MUST still be there when the script tries again, after the delete that met the hold'
     Assert-WtNoSetup -Case $c
   }
   Test-WtGpuCase 'Install: A package with no setup program in it fails, naming the program' {
