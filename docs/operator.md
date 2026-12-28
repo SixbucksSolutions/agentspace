@@ -3725,7 +3725,9 @@ these that holds:
     agentspace sets on a machine MUST have such a key. They are `Name`, `project` and `agentspace` ([The host's name in the
     EC2 console](#the-hosts-name-in-the-ec2-console)), and a test reads them from the template and the code.
   - **Anybody on the host can read them all:** the host's name, its project, its system and the label a client gave its
-    lease. None is private to somebody on that host. A label MUST NOT hold a secret, as before.
+    lease. None is private to somebody on that host. A label MUST NOT hold a secret, as before. AWS's own three
+    `aws:cloudformation:` tags are there too, seen on 2026-12-28. One is the stack's ID, which holds the account's number,
+    as the identity document does that any host can read.
 - **A stack that `deploy` updates keeps what it has.** `deploy` makes no such read for it and passes neither parameter, so a
   host with a role of its own keeps it, and a host on the shared ones keeps those. The template gives a stack with both
   parameters empty exactly what it gave before v1.19.
@@ -3737,7 +3739,8 @@ these that holds:
 
 **What it saves was measured on 2026-12-28**, on three stacks made at the same moment, once: AWS took 25.0 seconds for a Linux
 host's stack on the shared ones and 25.5 for a Windows one, against 174.5 for one that makes its own, and `cloudformation
-deploy` took 40.0, 39.8 and 190.7. **The AWS CLI looks at a stack every 30 seconds**, so a machine that takes about 5 seconds more
+deploy` took 40.0, 39.8 and 190.7. In whole runs that day, one pair of hosts a system made at the same moment, the `deploy` step
+took 48 seconds against 198 on `linux/arm64`, and the same on `windows/amd64`. **The AWS CLI looks at a stack every 30 seconds**, so a machine that takes about 5 seconds more
 than those 13 costs one more look, 30 seconds. The alarm names the machine's ID, so it starts only once the machine is
 there, and takes about 3 of the 25.
 
