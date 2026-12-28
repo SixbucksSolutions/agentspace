@@ -8974,6 +8974,9 @@ approval putting #0453 In Progress.
   `walk.rs`) and `agentspace-connections` (`release_text.rs`). v1.4-T04's `t04s01-*-gate` run folders,
   #0423's evidence, are no longer on the laptop (the keeper's read, the same time); why is not known.
   Other `t04s01-*` folders are, and #0423's text holds the times the story needs.
+  - **Changed 2026-12-28 by S04 of v1.18 (#0632, D239 R17):** the clock is read right BEFORE the list of the last
+    walk is taken, and not right after it. Read after, a client made between the two was in no list and not later than
+    the look, so R15 blamed a right release, 1 in 208 tries. Read before, a client that is missed is always later.
   - **Added 2026-12-15, in T01 (S05, #286):** a SKIP alone would hide a release that never walked a
     second time, since its last look is then before the late client too. So R15 FAILs, and never
     SKIPs, when `last-look` is at or before the first client's exit. Plant `ll2`, which takes the
@@ -11953,3 +11956,4 @@ The times saved are the architect's estimates.
 - **R14, S04:** R15 of the release file tries again when a client came late, as K15 of D175 now says. The cause of #0599 is shown: the release ends the client while it is being made, so CreateProcessW fails with error 5.
 - **R15, S07** runs the box/windows/tests folder once, and its own GPU file three times in a row, in place of the folder three times: its pull request changes one of the 17 files, and S03 changes most of the others.
 - **R16, a tenth story, S10 (#0638),** by L4: the second whole run at `main` had one failure too, and another one, in agentspace-ssh-proxy's tests. So the architect looks for all of them now, with more than ten whole runs of the crates on three idle hosts while the stories go on, and not after the last merge. Dev lead 5 takes what no card has.
+- **R17, S04:** D172 K11's `last-look` is read before the list, as K11 now says, in place of an allowance of 1 ms that S04 proposed. A stand-in that is ended while Windows makes it gives error 5, 299 or 14001 and no other, in 1,172,000 tries, so R14's "error 5" was too narrow.
