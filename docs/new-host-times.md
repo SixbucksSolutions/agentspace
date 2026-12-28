@@ -1,0 +1,148 @@
+# New hosts: how to make them, time them and compare them
+
+RFC 2119 keywords; the capitals are load-bearing.
+
+## What it is for
+
+A change to how a host is set up MUST be shown on new hosts: how long each takes, and that a fast one is the same as one
+made the old way ([D244](decisions.md#d244-v119s-design-the-laptop-says-it-once-aws-makes-only-the-machine-and-there-is-no-image)
+B8 and B9, [D245](decisions.md#d245-v119s-layout-six-stories-at-once-then-two) P5). A host is made by the pushed commit's own
+programs, under a folder of its own on the laptop, never by the installed ones, and never for a project that somebody works in.
+
+| Program | Runs on | Who runs it | For what |
+|---|---|---|---|
+| `scripts\live\new-host-times.py relay`, `here` | The laptop, with `uv run` | Agentspace's keeper | Take jobs; look at or retire hosts |
+| `scripts/live/new-host-times.py`, the rest | Agentspace's EC2 host | A dev lead, or the architect | Make, time, change, script, retire |
+| `scripts/live/compare-hosts.py` | Agentspace's EC2 host | A dev lead, or the architect | Whether two hosts are the same |
+| `scripts/live/secret-places.py` | Agentspace's EC2 host | A dev lead, or the architect | Whether a secret is where none belongs |
+
+## The keeper's steps on the laptop
+
+Before the relay starts:
+- The checkout MUST hold the program. Its builds are of pushed commits, from GitHub's archive, with the laptop's Rust.
+- `%USERPROFILE%\.ssh\config` MUST have `Include agentspace.d/*` above its first `Host` or `Match` line, or the relay refuses.
+- The AWS sign-in MUST be fresh ([README, The Run Command role](../README.md#the-run-command-role)).
+- C: MUST have 200 GB free for a build ([AGENTS.md, The laptop's disk](../AGENTS.md#the-laptops-disk)), or none is made.
+
+```
+uv run scripts\live\new-host-times.py relay --from host-001.agentspace.project.agentspace
+```
+
+- It runs until Ctrl+C. It MUST stay running while any host is there, since only it retires an old one.
+- The program that it starts on the EC2 host is the one in `/data/d/agentspace`; `--ec2-script <path>` names another.
+- `--most <n>` (16) and `--most-gpu <n>` (2) limit the hosts that are there at one time.
+- A change of the ssh configuration while it runs stops all work but `status` and `retire`. Start the relay again.
+- A relay that starts after one that ended early names each host that was not made to its end. Retire those.
+
+With no relay, or beside one, `uv run scripts\live\new-host-times.py here status`, `here retire <host> ...` and
+`here retire --all` look at the hosts and retire them.
+
+## The lead's commands
+
+On agentspace's EC2 host. A new commit's first job waits for its build on the laptop, so run `make` in the background.
+
+```
+N="uv run scripts/live/new-host-times.py"
+$N make --card <card> --system arm --commit <new> --against <old>      # A pair, started at the same moment
+$N make --card <card> --system arm,amd,win --commit <new> --against <old> --times 3 --first-work
+$N make --card <card> --system win --bare --commit <new>                # The first boot alone, with nothing of agentspace on it
+$N size <host> ... --size l
+$N restart <host> ...
+$N update <host> ... --commit <sha>
+$N first-work <host> ...
+$N script <host> < x.sh                                                 # Or x.ps1 on Windows; --timeout <seconds>
+$N status
+$N times <host> ...
+$N retire <host> ...
+```
+
+- `size`, `restart` and `update` stop the host first and wait until AWS says `stopped`, so that each time begins at one place.
+- `script` runs bash on Linux, PowerShell 7 on Windows, 5.1 on a bare host. Its output is masked, and its exit is the script's.
+- Exit 0 is all done, 1 a host failed, 2 refused with nothing done, 3 no answer in time.
+
+## A host's life
+
+A host's name is `v<card>-<arm|amd|win|gpu>-<nn><letter>`. The letters of one `make` go `a` for `--commit`, `b` for
+`--against`, and on in turns with `--times`. `compare-hosts.py` and `secret-places.py` take these names.
+
+| System | Platform | Size when none is named |
+|---|---|---|
+| `arm` | `linux/arm64` | `m` |
+| `amd` | `linux/amd64` | `m` |
+| `win` | `windows/amd64` | `xl` |
+| `gpu` | `windows/amd64`, one `l4` | `xl` |
+
+- **Nobody else ends these hosts.** The installed keeper and guard do not know them. Retire each as soon as it has been read.
+- A host older than 4 hours takes no work but `retire`, and the relay retires it, once its work is done.
+- One work at a time on a host: a second one is refused.
+- A host's home on the laptop holds copies of the public key, `CLAUDE.md`, `regions.json` and `stack-parameters.json`, its
+  own CA, and links to the real `.aws` and `go`. It has no GitHub token and no Tailscale client.
+- `LOCALAPPDATA` is the laptop's own, so a new host is given the localswim credential as any new host is. It goes with the disk.
+- A host that failed stays, named `FAILED`, so that it can be looked at. It counts toward the limit until it is retired.
+
+**What is left on the laptop** is `%USERPROFILE%\as-new-hosts`: the hosts' file, each host's home under `h\` and each
+commit's programs under `b\`. The program deletes no home. A person MAY delete the folder only after `here status` says
+`No host is there`, and only after looking that no link is left in a home, since a delete that follows a link would empty the
+real folder. In `cmd`, `dir /AL /S %USERPROFILE%\as-new-hosts\h` MUST find nothing first.
+
+## How a table is read
+
+- One column is a host, with its commit and size; one row is a time in seconds, the laptop's for `create` to `ready` and
+  `ready` to the first ssh. The log's rows are each step's seconds since the line before it, but a `setup part` row has its
+  own, since the parts run side by side. An empty cell is a step that the host's log does not have.
+- `Slower:` names each row where one host took at least 10 seconds and a fifth more than the host made beside it.
+- Hosts made at the same moment slow each other down, so hosts SHOULD be compared only within one command.
+- `times` prints every kept timing of the named hosts side by side. They are kept in `~/.new-hosts/times` on the EC2 host,
+  with the log's steps and the stack's events.
+
+## The first work
+
+With `make --first-work`, or `first-work <host>`: what comes right after `ready`
+([D244](decisions.md#d244-v119s-design-the-laptop-says-it-once-aws-makes-only-the-machine-and-there-is-no-image) B9). The host
+clones agentspace's public repository, with no credential, at its own commit, into a new folder that is removed however it
+ends. Each part is timed on the host, and `create` to the end of it on the laptop.
+
+| System | What runs | Why |
+|---|---|---|
+| Linux | The clone, then `cargo build --workspace` | The bootstrap installs Rust. The first build fetches the toolchain the repository pins |
+| Windows | The clone, then `cargo fetch --locked` if the host has `cargo` | See below |
+
+- A Windows host has Git, and no Rust: [`bootstrap.ps1`](../box/windows/bootstrap.ps1) installs none. So a new one has the
+  clone alone, and the table says so. Rust is the project's to install, and this program installs nothing.
+- No build is tried on Windows: the C++ build tools need Microsoft's license, which nobody accepted for these hosts.
+- The script reads the machine's and the user's `PATH` again, since `sshd` MAY still hold the one from before the bootstrap.
+- A long command runs under `agentspace-touch --` when the host has it, so that the host does not stop itself.
+- A second `first-work` on a host is not a first build: the crates are there already.
+
+## Comparing two hosts
+
+```
+uv run scripts/live/compare-hosts.py pair <a> <b> --out <folder>
+uv run scripts/live/secret-places.py look <host> --out <file>
+uv run scripts/live/secret-places.py judge <file>
+```
+
+- `pair` takes two hosts of one system, collects both, compares them, and looks for secrets on each.
+- `look` writes what a host answered to a file that MUST NOT exist yet, and `judge` reads it. Neither holds a secret's value.
+- Exit 0 is nothing amiss, 1 names each fault, and 2 means that something could not be read or compared, which is no pass.
+
+A fault MUST be fixed, or listed with its reason:
+
+| List | Holds |
+|---|---|
+| `scripts/live/compare-hosts-differences.json` | What MAY differ between two hosts, by section and pattern |
+| `scripts/live/secret-places.json` | Where a secret belongs, and what the look passes over |
+
+An entry is added as the file's others are written: the narrowest pattern that takes it, the systems it holds for, and a
+`reason` that says why the difference or the secret is right. An entry MUST NOT be added only to make a run pass. The entry
+goes in the pull request, where its reason is read.
+
+## What nobody has tried
+
+The tests, `python3 -I scripts/test-new-host-times.py`, run on Linux with stand-ins for ssh, git, cargo, aws and the programs.
+
+- On 2026-12-28 the program's first form made and timed a `linux/arm64` host from the laptop. What came after that form, the
+  first work and the locks among it, has not run on Windows, on AWS or on a real host.
+- No junction has been seen to be taken away on Windows, and no file lock taken there.
+- A bare host's script has not run under Windows PowerShell 5.1, and the Windows first work has run only under `pwsh` on Linux.
+- A bare run of a commit whose Windows set-up connects again after a lost connection MAY take some 10 minutes to give up.

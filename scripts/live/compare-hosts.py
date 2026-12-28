@@ -1,0 +1,515 @@
+#!/usr/bin/env python3
+# /// script
+# requires-python = ">=3.11"
+# dependencies = []
+# ///
+r"""Compares two new hosts of one system, so that the fast set-up is shown to give the host the old one did (#0651, D244 B8).
+
+RFC 2119 keywords; the capitals are load-bearing. Process tool, not product. It runs on agentspace's EC2 host.
+
+    uv run scripts/live/compare-hosts.py collect <project> --system <system> --out <file> [--spool <dir>]
+    uv run scripts/live/compare-hosts.py compare <a.json> <b.json> [--differences <file>]
+    uv run scripts/live/compare-hosts.py pair <project-a> <project-b> --out <folder> [--spool <dir>]
+
+- It reaches a host only through new-host-times.py's `script`, and only a host whose project is named
+  v<4 digits>-<arm|amd|win|gpu>-<2 digits><letter>.
+- A difference that compare-hosts-differences.json does not list, with its reason, is a fault. A version that moved
+  between the two installs is told and counted, and is no fault.
+- A section that failed, is empty or is missing on a side MUST NOT count as the same.
+
+Exit 0: no difference that is not listed. 1: a fault, each named. 2: refused, or something could not be compared.
+"""
+
+import argparse
+import concurrent.futures
+import json
+import os
+import pathlib
+import re
+import subprocess
+import sys
+import tempfile
+
+HERE = pathlib.Path(__file__).resolve().parent
+LISTS = HERE / "compare-hosts-differences.json"
+LINUX, WINDOWS = ("linux/arm64", "linux/amd64"), ("windows/amd64",)
+SYSTEMS = LINUX + WINDOWS
+NAME = re.compile(r"v[0-9]{4}-(arm|amd|win|gpu)-[0-9]{2}[a-l]")
+OF_NAME = {"arm": "linux/arm64", "amd": "linux/amd64", "win": "windows/amd64", "gpu": "windows/amd64"}
+SECTIONS = {
+    "linux": ("packages", "marks", "apt-sources", "snaps", "tools", "files", "units", "running", "timers", "users", "groups",
+              "sshd", "sysctl", "swap", "fstab", "path", "locale", "updates", "kernel", "disk", "cron"),
+    "windows": ("programs", "appx", "tools", "files", "services", "tasks", "users", "groups", "sshd", "path", "environment",
+                "features", "firewall", "pagefile", "power", "time", "registry", "kernel", "disk"),
+}
+VERSIONED = ("packages", "snaps", "tools", "kernel", "programs", "appx")
+# The fields of a thing that a new version of its package changes. An owner or a mode is not one of them.
+FOLLOW = ("sha256", "size", "target", "presence")
+MEMBERS = {
+    "trees": ("path", "systems", "reason"),
+    "unhashed": ("pattern", "systems", "reason"),
+    "generated": ("pattern", "package", "systems", "reason"),
+    "renamed": ("section", "pattern", "systems", "reason"),
+    "differences": ("section", "pattern", "fields", "systems", "reason"),
+}
+# Keys that no host has. A pattern that takes one of them takes everything.
+NO_KEYS = ("zq never a key", "/zq/never/a/key", "C:/zq/never/a/key")
+CUT_AT = 3_000_000
+
+
+class Refused(Exception):
+    """Nothing was compared, and why."""
+
+
+def family(system):
+    return system.split("/")[0]
+
+
+# ---- The lists --------------------------------------------------------------------------------------------------------
+
+def check_entry(member, number, entry):
+    where = f"Entry {number} of {member}"
+    if not isinstance(entry, dict):
+        raise Refused(f"{where} is no object")
+    unknown = sorted(set(entry) - set(MEMBERS[member]))
+    if unknown:
+        raise Refused(f"{where} has an unknown member: {unknown[0]}")
+    missing = sorted(set(MEMBERS[member]) - set(entry))
+    if missing:
+        raise Refused(f"{where} has no {missing[0]}")
+    reason, systems = entry["reason"], entry["systems"]
+    if not isinstance(reason, str) or " " not in reason.strip():
+        raise Refused(f"{where} has no reason in a sentence")
+    if not isinstance(systems, list) or not systems or any(s not in SYSTEMS for s in systems):
+        raise Refused(f"{where} names no known system")
+    if "section" in entry and any(entry["section"] not in SECTIONS[family(s)] for s in systems):
+        raise Refused(f"{where} names no section of its system")
+    if "fields" in entry:
+        fields = entry["fields"]
+        if not isinstance(fields, list) or not fields or not all(isinstance(f, str) and f for f in fields):
+            raise Refused(f"{where} names no fields")
+    if member == "trees":
+        if not isinstance(entry["path"], str) or not re.fullmatch(r"(?:[A-Z]:)?(?:/[^/]+){2,}", entry["path"]):
+            raise Refused(f"{where} has no full path of two names or more")
+        return
+    pattern = entry["pattern"]
+    if not isinstance(pattern, str) or not pattern.startswith("^") or not pattern.endswith("$") or pattern.endswith("\\$"):
+        raise Refused(f"{where} has a pattern that is not anchored with ^ and $")
+    try:
+        compiled = re.compile(pattern)
+    except re.error:
+        raise Refused(f"{where} has a pattern that does not read") from None
+    if any(compiled.fullmatch(key) for key in NO_KEYS):
+        raise Refused(f"{where} has a pattern that matches everything")
+    if member == "renamed" and "v" not in compiled.groupindex:
+        raise Refused(f"{where} has no group v for the version")
+    if member == "generated" and not re.fullmatch(r"[a-z-]+:.+", str(entry["package"])):
+        raise Refused(f"{where} names no package as section:name")
+
+
+def read_lists(path):
+    try:
+        document = json.loads(pathlib.Path(path).read_text("utf-8"))
+    except OSError:
+        raise Refused("The list of differences could not be read") from None
+    except ValueError:
+        raise Refused("The list of differences is not JSON") from None
+    if not isinstance(document, dict):
+        raise Refused("The list of differences is no object")
+    unknown = sorted(set(document) - set(MEMBERS))
+    if unknown:
+        raise Refused(f"The list of differences has an unknown member: {unknown[0]}")
+    for member in MEMBERS:
+        entries = document.setdefault(member, [])
+        if not isinstance(entries, list):
+            raise Refused(f"{member} is no list")
+        for number, entry in enumerate(entries, 1):
+            check_entry(member, number, entry)
+    return document
+
+
+# ---- The documents ----------------------------------------------------------------------------------------------------
+
+def shown(text):
+    """A version or a path as it was before the collector kept it from the transport's mask."""
+    return re.sub(r"(?<=\d)`(?=\d)", "", re.sub(r"(?<=\d)\^(?=\d)", ".", text))
+
+
+def parse(text, which):
+    """A collected document: its system, and each section's rows and reason."""
+    broken = f"{which} is cut off or is not a collected document"
+    try:
+        document = json.loads(text)
+        if document["format"] != "1" or document["end"] != "end" or document["system"] not in SYSTEMS:
+            raise Refused(broken)
+        sections = {}
+        for rows, reason, name in document["sections"]:
+            read = []
+            for fields, key in rows:
+                if not isinstance(key, str) or not all(isinstance(v, str) for v in fields.values()):
+                    raise Refused(broken)
+                read.append((shown(key), {f: shown(v) for f, v in fields.items()}))
+            if name in sections or not isinstance(reason, str):
+                raise Refused(broken)
+            sections[name] = (read, reason)
+    except (ValueError, KeyError, TypeError, AttributeError):
+        raise Refused(broken) from None
+    return document["system"], sections
+
+
+def renamed(key, patterns):
+    """The key without its version and the version that was taken out, or None for a key that keeps its name."""
+    for pattern in patterns:
+        found = pattern.fullmatch(key)
+        if found:
+            return key[:found.start("v")] + "<v>" + key[found.end("v"):], found["v"]
+    return None
+
+
+def keyed(rows, patterns, packages):
+    """The rows by key. Names that carry their version become one row, and equal keys are numbered."""
+    plain, families = {}, {}
+    for key, fields in rows:
+        if "pkg" in fields:
+            section, _, name = fields["pkg"].partition(":")
+            new = renamed(name, packages) if section == "packages" else None
+            if new:
+                fields = {**fields, "pkg": f"{section}:{new[0]}"}
+        new = renamed(key, patterns)
+        if new:
+            families.setdefault(new[0], []).append((new[1], fields))
+        else:
+            plain.setdefault(key, []).append(fields)
+    for key, members in families.items():
+        joined = {"count": str(len(members))}
+        for field in sorted({f for _, fields in members for f in fields}):
+            if field == "version":
+                joined[field] = "; ".join(sorted(f"{v} {fields.get(field, 'none')}" for v, fields in members))
+            else:
+                joined[field] = ", ".join(sorted({fields.get(field, "none") for _, fields in members}))
+        plain[key] = [joined]
+    result = {}
+    for key, found in plain.items():
+        found.sort(key=lambda fields: json.dumps(fields, sort_keys=True))
+        for number, fields in enumerate(found, 1):
+            result[key if number == 1 else f"{key} #{number}"] = fields
+    return result
+
+
+def one_line(text):
+    return re.sub(r"[\x00-\x1f\x7f]", "?", text)
+
+
+def short(field, value):
+    if value is None:
+        return "none"
+    if field == "sha256":
+        return value[:12]
+    return value if len(value) <= 100 else value[:100] + "..."
+
+
+class Comparison:
+    def __init__(self, lists, system):
+        self.system = system
+        mine = {member: [e for e in entries if system in e["systems"]] for member, entries in lists.items()}
+        self.differences = [(e, re.compile(e["pattern"])) for e in mine["differences"]]
+        self.generated = [(re.compile(e["pattern"]), e["package"]) for e in mine["generated"]]
+        self.renamed = mine["renamed"]
+        self.used = set()
+        self.faults, self.moves, self.apart, self.refusals = [], {}, [], []
+        self.things = self.listed = 0
+
+    def is_listed(self, section, key, field):
+        found = False
+        for number, (entry, pattern) in enumerate(self.differences):
+            if entry["section"] == section and field in entry["fields"] and pattern.fullmatch(key):
+                self.used.add(number)
+                found = True
+        return found
+
+    def owner(self, section, key, one, two):
+        """The package or tool a thing came with."""
+        for fields in (one, two):
+            if fields and "pkg" in fields:
+                return fields["pkg"]
+        if section == "files":
+            for pattern, package in self.generated:
+                if pattern.fullmatch(key):
+                    return package
+        return None
+
+    def difference(self, section, key, field, one, two, owner):
+        if self.is_listed(section, key, field):
+            self.listed += 1
+        elif owner in self.moves and field in FOLLOW:
+            self.moves[owner]["with"].add((section, key))
+        elif field == "presence":
+            side = "first" if one is not None else "second"
+            self.faults.append(f"Fault: {section} {key}: only on the {side}")
+        else:
+            self.faults.append(f"Fault: {section} {key}: {field} differs, {short(field, one)} -> {short(field, two)}")
+
+    def moved(self, section, one, two):
+        """The versions that are on both sides and differ. They come first, since other things follow them."""
+        for key in sorted(one.keys() & two.keys()):
+            a, b = one[key].get("version"), two[key].get("version")
+            if a is not None and b is not None and a != b:
+                listed = self.is_listed(section, key, "version")
+                self.listed += listed
+                self.moves[f"{section}:{key}"] = {"from": a, "to": b, "listed": listed, "with": set()}
+
+    def section(self, section, one, two):
+        for key in sorted(one.keys() | two.keys()):
+            a, b = one.get(key), two.get(key)
+            owner = self.owner(section, key, a, b)
+            if a is None or b is None:
+                self.things += 1
+                self.difference(section, key, "presence", None if a is None else "", None if b is None else "", owner)
+                continue
+            if a.get("state") == "unreadable" and b.get("state") == "unreadable":
+                self.apart.append(f"Not compared, unreadable on both: {section} {key}")
+            else:
+                self.things += 1
+            for field in sorted((a.keys() | b.keys()) - {"pkg"}):
+                if a.get(field) == b.get(field):
+                    continue
+                if field == "version" and f"{section}:{key}" in self.moves and section in VERSIONED:
+                    continue
+                self.difference(section, key, field, a.get(field), b.get(field), owner)
+
+    def run(self, one, two):
+        expected = SECTIONS[family(self.system)]
+        ready = {}
+        for name in expected:
+            sides = []
+            for side, sections in (("first", one), ("second", two)):
+                rows, reason = sections.get(name, ([], "It is missing"))
+                if reason or not rows:
+                    self.refusals.append(f"Section {name} could not be compared, on the {side}: {reason or 'It is empty'}")
+                else:
+                    patterns = [re.compile(e["pattern"]) for e in self.renamed if e["section"] == name]
+                    packages = [re.compile(e["pattern"]) for e in self.renamed if e["section"] == "packages"]
+                    sides.append(keyed(rows, patterns, packages))
+            if len(sides) == 2:
+                ready[name] = sides
+        for name in expected:
+            if name in ready and name in VERSIONED:
+                self.moved(name, *ready[name])
+        for name in expected:
+            if name in ready:
+                self.section(name, *ready[name])
+
+    def report(self):
+        lines = list(self.refusals)
+        count = 0
+        for owner, move in sorted(self.moves.items()):
+            if move["listed"]:
+                continue
+            count += 1
+            section, _, key = owner.partition(":")
+            name = key if section in ("packages", "programs") else f"{key} ({section})"
+            follows = f" (with it, {len(move['with'])} things of its own differ)" if move["with"] else ""
+            lines.append(f"Moved between the two installs: {name} {move['from']} -> {move['to']}{follows}")
+        lines += self.apart + self.faults
+        for number, (entry, _) in enumerate(self.differences):
+            if number not in self.used:
+                lines.append(f"Unused entry on the list: {entry['section']} {entry['pattern']} {','.join(entry['fields'])}")
+        if self.refusals:
+            code = 2
+            lines.append(f"Verdict: NOT COMPARED: {len(self.refusals)} sections could not be compared.")
+        elif self.faults:
+            code = 1
+            lines.append(f"Verdict: NOT THE SAME: {len(self.faults)} faults.")
+        else:
+            code = 0
+            lines.append(f"Verdict: the same. {self.things} things compared, {self.listed} differences on the list, "
+                         f"{count} versions moved.")
+        return code, [one_line(line) for line in lines]
+
+
+def compare(first, second, lists):
+    """Prints what differs between two documents' files, and returns the exit code."""
+    documents = []
+    for path in (first, second):
+        try:
+            text = pathlib.Path(path).read_text("utf-8")
+        except (OSError, UnicodeError):
+            raise Refused(f"{path} could not be read") from None
+        documents.append(parse(text, str(path)))
+    (system, one), (other, two) = documents
+    if system != other:
+        raise Refused(f"The two documents are of two systems, {system} and {other}")
+    comparison = Comparison(lists, system)
+    comparison.run(one, two)
+    code, lines = comparison.report()
+    print(f"Comparing {system}: the first is {first}, the second is {second}", *lines, sep="\n", flush=True)
+    return code
+
+
+# ---- Collecting -------------------------------------------------------------------------------------------------------
+
+def check_name(project, system=None):
+    found = NAME.fullmatch(project)
+    if not found:
+        raise Refused("A project's name MUST be v<4 digits>-<arm|amd|win|gpu>-<2 digits><letter>")
+    if system and OF_NAME[found[1]] != system:
+        raise Refused(f"The name {project} says {OF_NAME[found[1]]}, not {system}")
+    return OF_NAME[found[1]]
+
+
+def collector(system, project, lists):
+    """The script a new host runs: its collector, with what of the lists it reads written into it."""
+    sent = {"project": project}
+    for member in ("trees", "unhashed"):
+        sent[member] = [e for e in lists[member] if system in e["systems"]]
+    data = json.dumps(sent, ensure_ascii=True)
+    windows = system in WINDOWS
+    path = HERE / ("compare-hosts-windows.ps1" if windows else "compare-hosts-linux.py")
+    place = "$ListsJson = ''  # @LISTS@" if windows else "LISTS = None  # @LISTS@"
+    try:
+        source = path.read_text("utf-8")
+    except OSError:
+        raise Refused(f"{path.name} could not be read") from None
+    if source.count("\n" + place + "\n") != 1:
+        raise Refused(f"{path.name} has no one place for the lists")
+    if windows:
+        return source.replace(place, "$ListsJson = @'\n" + data + "\n'@")
+    source = source.replace(place, f"LISTS = json.loads({data!r})")
+    return ('login=$(bash -l -c \'printf %s "$PATH"\' </dev/null 2>/dev/null) || login=\n'
+            'sudo -n python3 -I - "$PATH" "$login" <<\'COMPARE_HOSTS_END\'\n' + source + "COMPARE_HOSTS_END\n")
+
+
+def spooled(spool):
+    return ["--spool", spool] if spool else []
+
+
+def collect(project, system, out, timeout, spool=None):
+    """Runs the collector on the project's host and writes its document to `out`."""
+    check_name(project, system)
+    script = collector(system, project, read_lists(LISTS))
+    transport = os.environ.get("COMPARE_HOSTS_TRANSPORT") or str(HERE / "new-host-times.py")
+    if not os.path.isfile(transport):
+        raise Refused("The program that reaches a new host is not there")
+    try:
+        # On its limit, subprocess.run ends the transport that it started here.
+        argv = [sys.executable, transport, "script", project, "--timeout", str(timeout)] + spooled(spool)
+        done = subprocess.run(argv, input=script, capture_output=True, encoding="utf-8", errors="replace",
+                              timeout=timeout + 60)
+    except subprocess.TimeoutExpired:
+        raise Refused(f"The collection on {project} did not end in time") from None
+    if done.returncode != 0:
+        raise Refused(f"The collection on {project} failed with exit {done.returncode}")
+    lines = [line[len("COMPARE-HOSTS "):] for line in done.stdout.split("\n") if line.startswith("COMPARE-HOSTS ")]
+    if len(lines) != 1:
+        cut = " and the answer was cut" if len(done.stdout) >= CUT_AT else ""
+        raise Refused(f"The collection on {project} gave no document{cut}")
+    text = lines[0].rstrip("\r")
+    found, _ = parse(text, f"The document of {project}")
+    if found != system:
+        raise Refused(f"The host of {project} is {found}, not {system}")
+    try:
+        pathlib.Path(out).write_text(text + "\n", "utf-8")
+    except OSError:
+        raise Refused(f"{out} could not be written") from None
+
+
+def secrets_look(program, project, folder, spool):
+    """secret-places.py's look on one host, then its judgement. Returns the worst exit and what both said."""
+    out = str(folder / f"{project}-secrets.json")
+    said, codes = [f"The look for secrets on {project}:"], []
+    for argv in (["look", project, "--out", out] + spooled(spool), ["judge", out]):
+        try:
+            # On its limit, subprocess.run ends the program that it started here.
+            done = subprocess.run([sys.executable, program, *argv], capture_output=True, stdin=subprocess.DEVNULL,
+                                  encoding="utf-8", errors="replace", timeout=900)
+        except subprocess.TimeoutExpired:
+            said.append(f"Refused: the {argv[0]} for secrets on {project} did not end in time")
+            codes.append(2)
+            break
+        said += (done.stdout + done.stderr).splitlines()
+        codes.append(done.returncode if done.returncode in (0, 1, 2) else 2)
+        if codes[-1] != 0:
+            break
+    return max(codes), said
+
+
+def pair(first, second, folder, timeout, spool=None):
+    system = check_name(first)
+    if check_name(second) != system:
+        raise Refused("The two projects are of two systems")
+    if first == second:
+        raise Refused("The two projects are one and the same")
+    folder = pathlib.Path(folder)
+    try:
+        folder.mkdir(parents=True, exist_ok=True)
+    except OSError:
+        raise Refused(f"{folder} could not be made") from None
+    projects = (first, second)
+    files = [folder / f"{project}.json" for project in projects]
+    codes = [0]
+    with concurrent.futures.ThreadPoolExecutor(2) as both:
+        collections = [both.submit(collect, p, system, f, timeout, spool) for p, f in zip(projects, files)]
+        for collection in collections:
+            try:
+                collection.result()
+            except Refused as refused:
+                print(f"Refused: {refused}", flush=True)
+                codes.append(2)
+        if codes == [0]:
+            try:
+                codes.append(compare(*files, read_lists(LISTS)))
+            except Refused as refused:
+                print(f"Refused: {refused}", flush=True)
+                codes.append(2)
+        program = os.environ.get("COMPARE_HOSTS_SECRETS") or str(HERE / "secret-places.py")
+        if not os.path.isfile(program):
+            print("Refused: the program that looks for secrets is not there", flush=True)
+            codes.append(2)
+        else:
+            # The look writes only a file that is not there, so each run has a folder of its own.
+            looks = pathlib.Path(tempfile.mkdtemp(prefix="secrets-", dir=folder))
+            for code, said in both.map(lambda project: secrets_look(program, project, looks, spool), projects):
+                print(*said, sep="\n", flush=True)
+                codes.append(code)
+    return max(codes)
+
+
+class Parser(argparse.ArgumentParser):
+    def error(self, message):
+        raise Refused(f"The command does not read: {message}")
+
+
+def main(argv):
+    parser = Parser(prog="compare-hosts.py", description="Compares two new hosts of one system.")
+    commands = parser.add_subparsers(dest="command", required=True, parser_class=Parser)
+    one = commands.add_parser("collect")
+    one.add_argument("project")
+    one.add_argument("--system", required=True, choices=SYSTEMS)
+    one.add_argument("--out", required=True)
+    two = commands.add_parser("compare")
+    two.add_argument("first")
+    two.add_argument("second")
+    two.add_argument("--differences", default=str(LISTS))
+    both = commands.add_parser("pair")
+    both.add_argument("first")
+    both.add_argument("second")
+    both.add_argument("--out", required=True)
+    for command in (one, both):
+        command.add_argument("--timeout", type=int, default=180)
+        command.add_argument("--spool")
+    try:
+        args = parser.parse_args(argv)
+        if args.command == "compare":
+            return compare(args.first, args.second, read_lists(args.differences))
+        if args.command == "collect":
+            collect(args.project, args.system, args.out, args.timeout, args.spool)
+            print(f"Collected {args.project} into {args.out}", flush=True)
+            return 0
+        return pair(args.first, args.second, args.out, args.timeout, args.spool)
+    except Refused as refused:
+        print(f"Refused: {refused}", flush=True)
+        return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

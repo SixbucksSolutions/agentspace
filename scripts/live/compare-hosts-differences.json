@@ -1,0 +1,402 @@
+{
+  "trees": [
+    {
+      "systems": ["linux/arm64", "linux/amd64"],
+      "path": "/home/ubuntu/.rustup/toolchains",
+      "reason": "Rust's own files; each toolchain's version and components are compared under tools."},
+    {
+      "systems": ["linux/arm64", "linux/amd64"],
+      "path": "/home/ubuntu/.cargo/registry",
+      "reason": "Downloaded crates, which only a build fills."},
+    {
+      "systems": ["linux/arm64", "linux/amd64"],
+      "path": "/home/ubuntu/.cargo/git",
+      "reason": "Downloaded sources, which only a build fills."},
+    {
+      "systems": ["linux/arm64", "linux/amd64"],
+      "path": "/home/ubuntu/.local/share/fnm/node-versions",
+      "reason": "Node and its global packages; their versions are compared under tools."},
+    {
+      "systems": ["linux/arm64", "linux/amd64"],
+      "path": "/home/ubuntu/.local/share/claude/versions",
+      "reason": "Claude Code's program; its version is compared under tools."},
+    {
+      "systems": ["linux/arm64", "linux/amd64"],
+      "path": "/home/ubuntu/.local/share/uv",
+      "reason": "The Pythons and tools uv fetched; their names are compared under tools."},
+    {
+      "systems": ["linux/arm64", "linux/amd64"],
+      "path": "/home/ubuntu/.local/share/mise/installs",
+      "reason": "The tools mise fetched; their versions are compared under tools."},
+    {
+      "systems": ["linux/arm64", "linux/amd64"],
+      "path": "/home/ubuntu/.local/state/fnm_multishells",
+      "reason": "One link for each shell that was ever opened on the host."},
+    {"systems": ["linux/arm64", "linux/amd64"], "path": "/home/ubuntu/.npm", "reason": "npm's cache of what it downloaded."},
+    {"systems": ["linux/arm64", "linux/amd64"], "path": "/root/.npm", "reason": "npm's cache of what it downloaded."},
+    {
+      "systems": ["linux/arm64", "linux/amd64"],
+      "path": "/home/ubuntu/.cache",
+      "reason": "Caches, which a program makes again when they are gone."},
+    {
+      "systems": ["linux/arm64", "linux/amd64"],
+      "path": "/root/.cache",
+      "reason": "Caches, which a program makes again when they are gone."},
+    {
+      "systems": ["windows/amd64"],
+      "path": "C:/Users/agent/AppData/Local/Temp",
+      "reason": "Temporary files of whatever ran last."},
+    {
+      "systems": ["windows/amd64"],
+      "path": "C:/Users/agent/AppData/Local/Microsoft",
+      "reason": "Windows' own state for the user, which it writes at its own times."},
+    {
+      "systems": ["windows/amd64"],
+      "path": "C:/Users/agent/AppData/Local/Packages",
+      "reason": "State of the Store's packages, which Windows writes at its own times."},
+    {"systems": ["windows/amd64"], "path": "C:/Users/agent/AppData/LocalLow", "reason": "Windows' own low-rights caches."},
+    {
+      "systems": ["windows/amd64"],
+      "path": "C:/Users/agent/AppData/Roaming/Microsoft",
+      "reason": "Windows' own state for the user, which it writes at its own times."},
+    {
+      "systems": ["windows/amd64"],
+      "path": "C:/Users/agent/AppData/Local/npm-cache",
+      "reason": "npm's cache of what it downloaded."},
+    {
+      "systems": ["windows/amd64"],
+      "path": "C:/Users/agent/AppData/Roaming/npm/node_modules",
+      "reason": "npm's global packages; their versions are compared under tools."},
+    {"systems": ["windows/amd64"], "path": "C:/Users/agent/AppData/Local/uv", "reason": "uv's cache and what it fetched."},
+    {
+      "systems": ["windows/amd64"],
+      "path": "C:/Users/agent/.local/share/claude/versions",
+      "reason": "Claude Code's program; its version is compared under tools."},
+    {
+      "systems": ["windows/amd64"],
+      "path": "C:/Users/agent/.cache",
+      "reason": "Caches, which a program makes again when they are gone."}
+  ],
+  "unhashed": [
+    {"systems": ["linux/arm64", "linux/amd64"], "pattern": "^/etc/g?shadow-?$", "reason": "It holds the password fields."},
+    {
+      "systems": ["linux/arm64", "linux/amd64"],
+      "pattern": "^/etc/ssh/ssh_host_[a-z0-9]+_key$",
+      "reason": "A host's private key."},
+    {"systems": ["linux/arm64", "linux/amd64"], "pattern": "^/etc/ssl/private/.+$", "reason": "Private keys."},
+    {
+      "systems": ["linux/arm64", "linux/amd64"],
+      "pattern": "^/(?:home/ubuntu|root)/\\.ssh/id_[a-z0-9_]+$",
+      "reason": "A private key."},
+    {
+      "systems": ["linux/arm64", "linux/amd64"],
+      "pattern": "^/(?:home/ubuntu|root)/\\.config/(?:agentspace|localswim|gh)/.+$",
+      "reason": "Where the pushed tokens and gh's sign-in are."},
+    {
+      "systems": ["linux/arm64", "linux/amd64"],
+      "pattern": "^/(?:home/ubuntu|root)/\\.aws/.+$",
+      "reason": "AWS credentials may lie here."},
+    {
+      "systems": ["linux/arm64", "linux/amd64"],
+      "pattern": "^/(?:home/ubuntu|root)/\\.(?:netrc|git-credentials|npmrc|bash_history|claude\\.json[^/]*)$",
+      "reason": "A password or a token may lie in it."},
+    {
+      "systems": ["linux/arm64", "linux/amd64"],
+      "pattern": "^/(?:home/ubuntu|root|var/lib/agentspace)/.*(?:token|secret|passw|credential)[^/]*$",
+      "reason": "Its name says that a secret may lie in it."},
+    {
+      "systems": ["linux/arm64", "linux/amd64"],
+      "pattern": "^/(?:home/ubuntu|root|var/lib/agentspace)/.*(?:auth\\.json|\\.env|\\.key|\\.pem)[^/]*$",
+      "reason": "Its name says that a secret may lie in it."},
+    {"systems": ["windows/amd64"], "pattern": "^C:/ProgramData/ssh/ssh_host_[a-z0-9]+_key$", "reason": "A host's private key."},
+    {
+      "systems": ["windows/amd64"],
+      "pattern": "^C:/Users/agent/(?:\\.config/agentspace|\\.config/localswim|\\.ssh|\\.aws)/.+$",
+      "reason": "Where keys and tokens may lie."},
+    {
+      "systems": ["windows/amd64"],
+      "pattern": "^C:/Users/agent/\\.(?:netrc|git-credentials|npmrc|bash_history|claude\\.json[^/]*)$",
+      "reason": "A password or a token may lie in it."},
+    {
+      "systems": ["windows/amd64"],
+      "pattern": "^C:/(?:Users/agent|ProgramData/agentspace)/.*(?i:token|secret|passw|credential)[^/]*$",
+      "reason": "Its name says that a secret may lie in it."},
+    {
+      "systems": ["windows/amd64"],
+      "pattern": "^C:/(?:Users/agent|ProgramData/agentspace)/.*(?i:auth\\.json|\\.env|\\.key|\\.pem)[^/]*$",
+      "reason": "Its name says that a secret may lie in it."},
+    {
+      "systems": ["windows/amd64"],
+      "pattern": "^C:/Users/agent/(?i:ntuser)\\.[^/]*$",
+      "reason": "The user's registry hive and its logs, which Windows holds locked."}
+  ],
+  "generated": [
+    {
+      "systems": ["linux/arm64", "linux/amd64"],
+      "pattern": "^/etc/ssl/certs/.+$",
+      "package": "packages:ca-certificates",
+      "reason": "update-ca-certificates writes these from the package."},
+    {
+      "systems": ["linux/arm64", "linux/amd64"],
+      "pattern": "^/home/ubuntu/\\.local/bin/claude$",
+      "package": "tools:claude",
+      "reason": "The installer points it at the version it fetched."},
+    {
+      "systems": ["linux/arm64", "linux/amd64"],
+      "pattern": "^/home/ubuntu/\\.local/share/fnm/aliases/[^/]+$",
+      "package": "tools:node",
+      "reason": "fnm points it at the newest LTS."},
+    {
+      "systems": ["linux/arm64", "linux/amd64"],
+      "pattern": "^/home/ubuntu/\\.local/share/fnm/fnm$",
+      "package": "tools:fnm",
+      "reason": "It is fnm's own program."},
+    {
+      "systems": ["linux/arm64", "linux/amd64"],
+      "pattern": "^/home/ubuntu/\\.local/bin/uvx?$",
+      "package": "tools:uv",
+      "reason": "These are uv's own programs."},
+    {
+      "systems": ["linux/arm64", "linux/amd64"],
+      "pattern": "^/home/ubuntu/\\.config/uv/uv-receipt\\.json$",
+      "package": "tools:uv",
+      "reason": "uv's installer records the version in it."},
+    {
+      "systems": ["linux/arm64", "linux/amd64"],
+      "pattern": "^/home/ubuntu/\\.cargo/bin/[^/]+$",
+      "package": "tools:rustup",
+      "reason": "These are rustup's program under other names."},
+    {
+      "systems": ["linux/arm64", "linux/amd64"],
+      "pattern": "^/home/ubuntu/\\.rustup/update-hashes/stable-[^/]+$",
+      "package": "tools:rust stable",
+      "reason": "It names the release that was fetched."},
+    {
+      "systems": ["windows/amd64"],
+      "pattern": "^C:/Users/agent/\\.local/bin/claude\\.exe$",
+      "package": "tools:claude",
+      "reason": "It is Claude Code's own program."},
+    {
+      "systems": ["windows/amd64"],
+      "pattern": "^C:/Users/agent/\\.local/bin/uv[wx]?\\.exe$",
+      "package": "tools:uv",
+      "reason": "These are uv's own programs."}
+  ],
+  "renamed": [
+    {
+      "section": "packages",
+      "systems": ["linux/arm64", "linux/amd64"],
+      "pattern": "^linux-(?:[a-z0-9.-]*?-)?(?P<v>[0-9]+\\.[0-9]+\\.[0-9]+-[0-9]+)(?:-[a-z]+)?(?::[a-z0-9]+)?$",
+      "reason": "Ubuntu puts the kernel's version into the package's name."},
+    {
+      "section": "marks",
+      "systems": ["linux/arm64", "linux/amd64"],
+      "pattern": "^linux-(?:[a-z0-9.-]*?-)?(?P<v>[0-9]+\\.[0-9]+\\.[0-9]+-[0-9]+)(?:-[a-z]+)?(?::[a-z0-9]+)?$",
+      "reason": "Ubuntu puts the kernel's version into the package's name."},
+    {
+      "section": "programs",
+      "systems": ["windows/amd64"],
+      "pattern": "^.*?(?P<v>[0-9]+(?:\\.[0-9]+){1,3}).*$",
+      "reason": "Many Windows programs put their version into their own name."}
+  ],
+  "differences": [
+    {
+      "section": "files",
+      "systems": ["linux/arm64", "linux/amd64"],
+      "pattern": "^/etc/machine-id$",
+      "fields": ["sha256"],
+      "reason": "Each installation makes its own machine ID at its first boot."},
+    {
+      "section": "files",
+      "systems": ["linux/arm64", "linux/amd64"],
+      "pattern": "^/etc/ssh/ssh_host_[a-z0-9]+_key$",
+      "fields": ["size"],
+      "reason": "Each host makes its own SSH host keys, and a key's file may differ by a few bytes."},
+    {
+      "section": "files",
+      "systems": ["linux/arm64", "linux/amd64"],
+      "pattern": "^/etc/ssh/ssh_host_[a-z0-9]+_key\\.pub$",
+      "fields": ["sha256", "size"],
+      "reason": "Each host makes its own SSH host keys."},
+    {
+      "section": "files",
+      "systems": ["linux/arm64", "linux/amd64"],
+      "pattern": "^/etc/ssl/certs/ssl-cert-snakeoil\\.pem$",
+      "fields": ["sha256", "size"],
+      "reason": "ssl-cert makes a certificate of the machine's own."},
+    {
+      "section": "files",
+      "systems": ["linux/arm64", "linux/amd64"],
+      "pattern": "^/etc/ssl/certs/[0-9a-f]{8}\\.[0-9]$",
+      "fields": ["presence", "target"],
+      "reason": "OpenSSL names a certificate's link by its subject, which for the machine's own is its host name."},
+    {
+      "section": "files",
+      "systems": ["linux/arm64", "linux/amd64"],
+      "pattern": "^/etc/netplan/50-cloud-init\\.yaml$",
+      "fields": ["sha256"],
+      "reason": "cloud-init writes the interface's own MAC address in it."},
+    {
+      "section": "files",
+      "systems": ["linux/arm64", "linux/amd64"],
+      "pattern": "^/etc/iscsi/initiatorname\\.iscsi$",
+      "fields": ["sha256", "size"],
+      "reason": "open-iscsi gives each host its own name."},
+    {
+      "section": "files",
+      "systems": ["linux/arm64", "linux/amd64"],
+      "pattern": "^/etc/nvme/host(?:id|nqn)$",
+      "fields": ["sha256"],
+      "reason": "nvme-cli gives each host its own identifiers."},
+    {
+      "section": "files",
+      "systems": ["linux/arm64", "linux/amd64"],
+      "pattern": "^/var/lib/agentspace/last-patch-reboot$",
+      "fields": ["sha256"],
+      "reason": "It holds the time of the patch run's restart."},
+    {
+      "section": "files",
+      "systems": ["linux/arm64", "linux/amd64"],
+      "pattern": "^/opt/aws/amazon-cloudwatch-agent/logs/.+$",
+      "fields": ["presence", "sha256", "size"],
+      "reason": "A log holds the times and events of its own host."},
+    {
+      "section": "files",
+      "systems": ["linux/arm64", "linux/amd64"],
+      "pattern": "^/home/ubuntu/\\.claude\\.json[^/]*$",
+      "fields": ["size"],
+      "reason": "Claude Code writes an identifier and times of the installation's own in it."},
+    {
+      "section": "units",
+      "systems": ["linux/arm64", "linux/amd64"],
+      "pattern": "^(?:agentspace-idle|apt-daily|apt-daily-upgrade|apt-news|dpkg-db-backup|e2scrub_all)\\.service$",
+      "fields": ["active"],
+      "reason": "A timer starts it, so whether it runs at the moment of the look is chance."},
+    {
+      "section": "units",
+      "systems": ["linux/arm64", "linux/amd64"],
+      "pattern": "^(?:e2scrub_reap|esm-cache|fstrim|fwupd-refresh|logrotate|man-db|motd-news)\\.service$",
+      "fields": ["active"],
+      "reason": "A timer starts it, so whether it runs at the moment of the look is chance."},
+    {
+      "section": "units",
+      "systems": ["linux/arm64", "linux/amd64"],
+      "pattern": "^(?:systemd-tmpfiles-clean|ua-timer|update-notifier-download|update-notifier-motd)\\.service$",
+      "fields": ["active"],
+      "reason": "A timer starts it, so whether it runs at the moment of the look is chance."},
+    {
+      "section": "running",
+      "systems": ["linux/arm64", "linux/amd64"],
+      "pattern": "^(?:agentspace-idle|apt-daily|apt-daily-upgrade|apt-news|dpkg-db-backup|e2scrub_all)\\.service$",
+      "fields": ["presence"],
+      "reason": "A timer starts it, so whether it runs at the moment of the look is chance."},
+    {
+      "section": "running",
+      "systems": ["linux/arm64", "linux/amd64"],
+      "pattern": "^(?:e2scrub_reap|esm-cache|fstrim|fwupd-refresh|logrotate|man-db|motd-news)\\.service$",
+      "fields": ["presence"],
+      "reason": "A timer starts it, so whether it runs at the moment of the look is chance."},
+    {
+      "section": "running",
+      "systems": ["linux/arm64", "linux/amd64"],
+      "pattern": "^(?:systemd-tmpfiles-clean|ua-timer|update-notifier-download|update-notifier-motd)\\.service$",
+      "fields": ["presence"],
+      "reason": "A timer starts it, so whether it runs at the moment of the look is chance."},
+    {
+      "section": "units",
+      "systems": ["linux/arm64", "linux/amd64"],
+      "pattern": "^(?:fwupd|packagekit|polkit|snapd|systemd-hostnamed|systemd-localed|systemd-timedated|upower)\\.service$",
+      "fields": ["active"],
+      "reason": "It is started when asked and ends when idle."},
+    {
+      "section": "running",
+      "systems": ["linux/arm64", "linux/amd64"],
+      "pattern": "^(?:fwupd|packagekit|polkit|snapd|systemd-hostnamed|systemd-localed|systemd-timedated|upower)\\.service$",
+      "fields": ["presence"],
+      "reason": "It is started when asked and ends when idle."},
+    {
+      "section": "units",
+      "systems": ["linux/arm64", "linux/amd64"],
+      "pattern": "^run-[^/]*\\.(?:mount|service)$",
+      "fields": ["presence", "active", "enabled"],
+      "reason": "A unit under /run is made while a program runs and is gone after."},
+    {
+      "section": "running",
+      "systems": ["linux/arm64", "linux/amd64"],
+      "pattern": "^run-[^/]*\\.service$",
+      "fields": ["presence"],
+      "reason": "A unit under /run is made while a program runs and is gone after."},
+    {
+      "section": "files",
+      "systems": ["windows/amd64"],
+      "pattern": "^C:/ProgramData/ssh/ssh_host_[a-z0-9]+_key$",
+      "fields": ["size"],
+      "reason": "Each host makes its own SSH host keys, and a key's file may differ by a few bytes."},
+    {
+      "section": "files",
+      "systems": ["windows/amd64"],
+      "pattern": "^C:/ProgramData/ssh/ssh_host_[a-z0-9]+_key\\.pub$",
+      "fields": ["sha256", "size"],
+      "reason": "Each host makes its own SSH host keys."},
+    {
+      "section": "files",
+      "systems": ["windows/amd64"],
+      "pattern": "^C:/ProgramData/ssh/sshd\\.pid$",
+      "fields": ["sha256", "size"],
+      "reason": "sshd writes its own process number in it."},
+    {
+      "section": "files",
+      "systems": ["windows/amd64"],
+      "pattern": "^C:/ProgramData/ssh/logs/[^/]+$",
+      "fields": ["presence", "sha256", "size"],
+      "reason": "A log holds the times and events of its own host."},
+    {
+      "section": "files",
+      "systems": ["windows/amd64"],
+      "pattern": "^C:/ProgramData/agentspace/[^/]+\\.log(?:\\.1)?$",
+      "fields": ["sha256", "size"],
+      "reason": "A log holds its own host's times."},
+    {
+      "section": "files",
+      "systems": ["windows/amd64"],
+      "pattern": "^C:/ProgramData/agentspace/(?:busy|last-active|lease-horizon|patched)$",
+      "fields": ["sha256", "size"],
+      "reason": "It holds a time of its own host."},
+    {
+      "section": "files",
+      "systems": ["windows/amd64"],
+      "pattern": "^C:/Users/agent/(?i:ntuser)\\.[^/]*$",
+      "fields": ["presence", "size"],
+      "reason": "Windows names the registry hive's logs by identifiers of its own."},
+    {
+      "section": "services",
+      "systems": ["windows/amd64"],
+      "pattern": "^(?:AppReadiness|AppXSvc|BITS|DeviceSetupManager|DoSvc|InstallService|StorSvc)$",
+      "fields": ["state"],
+      "reason": "Windows starts it when asked and stops it when idle."},
+    {
+      "section": "services",
+      "systems": ["windows/amd64"],
+      "pattern": "^(?:TokenBroker|TrustedInstaller|UsoSvc|WaaSMedicSvc|camsvc|defragsvc|msiserver)$",
+      "fields": ["state"],
+      "reason": "Windows starts it when asked and stops it when idle."},
+    {
+      "section": "services",
+      "systems": ["windows/amd64"],
+      "pattern": "^(?:smphost|sppsvc|vds|vss|wisvc|wuauserv)$",
+      "fields": ["state"],
+      "reason": "Windows starts it when asked and stops it when idle."},
+    {
+      "section": "services",
+      "systems": ["windows/amd64"],
+      "pattern": "^(?:MDCoreSvc|WdNisSvc|WinDefend)$",
+      "fields": ["command"],
+      "reason": "Defender updates itself at its own time into a folder named for its version."},
+    {
+      "section": "tasks",
+      "systems": ["windows/amd64"],
+      "pattern": "^/Microsoft/Windows/.+$",
+      "fields": ["state"],
+      "reason": "Windows runs its own tasks on its own schedule."}
+  ]
+}
