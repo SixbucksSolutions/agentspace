@@ -308,7 +308,8 @@ Use-PvLab -Name "HN17 ($named Y4; state.md#the-lease-state-file): The lease stat
       if (-not $waiting) { $p.Add("The naming call had ended by the time the release was done, $([int]$release.Seconds) second(s) after it began: it waited for the lease state lock") }
     }
   } finally {
-    $made = @(Receive-Job -Job $job -Wait -AutoRemoveJob -ErrorAction SilentlyContinue) | Select-Object -Last 1
+    $made = @(Receive-Job -Job $job -Wait -ErrorAction SilentlyContinue) | Select-Object -Last 1
+    Remove-Job -Job $job -Force -ErrorAction SilentlyContinue
   }
   if ($null -eq $made) { $p.Add('The create gave no result'); return , $p }
   if ($made.TimedOut -or $made.ExitCode -ne 0) { $p.Add("The create's exit code is $($made.ExitCode), not 0") }

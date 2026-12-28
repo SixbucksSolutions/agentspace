@@ -229,7 +229,8 @@ function Start-RhCli {
 
 # The result of a job Start-RhCli started, or $null when it gave none.
 function Receive-RhCli($Job) {
-  try { $got = @(Receive-Job -Job $Job -Wait -AutoRemoveJob) } catch { return $null }
+  try { $got = @(Receive-Job -Job $Job -Wait) } catch { return $null }
+  Remove-Job -Job $Job -Force -ErrorAction SilentlyContinue
   if ($got.Count -eq 0) { return $null }
   $got[$got.Count - 1]
 }
