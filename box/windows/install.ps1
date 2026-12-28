@@ -250,7 +250,8 @@ public sealed class AgentspaceLimitedProgram {
         }
     }
 
-    // The exit code, or null when the limit passed and the job was ended.
+    // The exit code, or null when the limit passed and the job was ended. A job that cannot be ended is thrown, with the
+    // program itself ended by its handle.
     public object Wait(uint milliseconds) {
         try {
             if (WaitForSingleObject(process, milliseconds) == 0) {
@@ -261,7 +262,11 @@ public sealed class AgentspaceLimitedProgram {
             // Up to 10 seconds. The job is ended again each time, since a program can be on its way into it.
             for (int tries = 0; tries < 200; tries++) {
                 JobCounts counts;
-                if (!TerminateJobObject(job, 1)) throw new Win32Exception();
+                if (!TerminateJobObject(job, 1)) {
+                    Win32Exception failed = new Win32Exception();
+                    TerminateProcess(process, 1);
+                    throw failed;
+                }
                 if (!QueryInformationJobObject(job, 1, out counts, Marshal.SizeOf(typeof(JobCounts)), IntPtr.Zero)) throw new Win32Exception();
                 if (counts.Active == 0) break;
                 Thread.Sleep(50);

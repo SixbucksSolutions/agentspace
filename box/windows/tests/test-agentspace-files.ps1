@@ -329,7 +329,8 @@ $limitCalls = [ordered]@{
     'WaitForSingleObject(running.process, 10000)')
   Wait = @(
     'WaitForSingleObject(process, milliseconds)'
-    'TerminateJobObject(job, 1)')
+    'TerminateJobObject(job, 1)'
+    'TerminateProcess(process, 1)')
 }
 $limitFirstStart = 'if -not (''AgentspaceLimitedProgram'' -as [type]) { Add-Type }; $program = [AgentspaceLimitedProgram]::Start(''"'' + $FilePath + ''" '' + $arguments); catch Write-AgentspaceWarning; if ($null -ne $program) { return $program.Wait($LimitSeconds * 1000) }'
 function Get-WtLimitProblems {
@@ -887,9 +888,10 @@ function Get-WtLimitProgram {
   return $exe
 }
 
-# Starts a program in the home's environment with its streams held here, and a line on its stdin.
+# Starts a program in the home's environment with its streams held here, and a line on its stdin. -Unread leaves its streams
+# unread: a read holds a thread for as long as anything that inherited the stream runs.
 function Start-WtLimitProcess {
-  param([Parameter(Mandatory)][string]$FilePath, [Parameter(Mandatory)][string[]]$Arguments)
+  param([Parameter(Mandatory)][string]$FilePath, [Parameter(Mandatory)][string[]]$Arguments, [switch]$Unread)
   $childEnv = Get-ConformanceChildEnvironment -ConformanceHome $testHome -Override @{}
   $info = [Diagnostics.ProcessStartInfo]::new($FilePath)
   foreach ($a in $Arguments) { $info.ArgumentList.Add($a) }
@@ -900,7 +902,8 @@ function Start-WtLimitProcess {
   $info.WorkingDirectory = $testHome.UserProfile
   foreach ($name in $childEnv.Keys) { if ($null -eq $childEnv[$name]) { [void]$info.Environment.Remove($name) } else { $info.Environment[$name] = [string]$childEnv[$name] } }
   $p = [Diagnostics.Process]::Start($info)
-  $run = [pscustomobject]@{ Process = $p; Out = $p.StandardOutput.ReadToEndAsync(); Err = $p.StandardError.ReadToEndAsync(); Warnings = $null }
+  $run = [pscustomobject]@{ Process = $p; Out = $null; Err = $null; Warnings = $null }
+  if (-not $Unread) { $run.Out = $p.StandardOutput.ReadToEndAsync(); $run.Err = $p.StandardError.ReadToEndAsync() }
   $p.StandardInput.Write("a line of the caller's stdin`n")
   $p.StandardInput.Close()
   return $run
@@ -1782,7 +1785,7 @@ function Start-ScheduledTask {
     $flag = 'const uint CreateSuspended = 0x4;'
     $assign = '            if (!AssignProcessToJobObject(running.job, running.process)) throw new Win32Exception();' + "`n"
     $resume = '            if (ResumeThread(program.Thread) == uint.MaxValue) throw new Win32Exception();' + "`n"
-    $end = '                if (!TerminateJobObject(job, 1)) throw new Win32Exception();' + "`n"
+    $end = 'if (!TerminateJobObject(job, 1)) {'
     $import = '    [DllImport("kernel32.dll", SetLastError = true)] static extern uint ResumeThread(IntPtr thread);' + "`n"
     $start = '        $program = [AgentspaceLimitedProgram]::Start(''"'' + $FilePath + ''" '' + $arguments)' + "`n"
     $limited = 'if ($process.WaitForExit($LimitSeconds * 1000)) { return $process.ExitCode }'
@@ -1804,7 +1807,7 @@ function Start-ScheduledTask {
       'W-LIMIT-RESUME, resumed before it is in the job' = @($real.Replace($assign + $resume, $resume + $assign), 'MUST be put in the job before it is resumed')
       'W-LIMIT-SUSPEND, not started suspended' = @($real.Replace($suspended, 'true, 0, IntPtr.Zero'), 'started suspended, and its flags are 0')
       'W-LIMIT-FLAG, another value under the flag''s name' = @($real.Replace($flag, 'const uint CreateSuspended = 0x0;'), 'CreateSuspended MUST be CREATE_SUSPENDED')
-      'W-LIMIT-END, the job never ended' = @($real.Replace($end, ''), 'MUST be ended past the limit, and never is')
+      'W-LIMIT-END, the job never ended' = @($real.Replace($end, 'if (job == IntPtr.Zero) {'), 'MUST be ended past the limit, and never is')
       'W-LIMIT-CLOSE, kill-on-close' = @($real.Replace($import, $import + $import.Replace('uint ResumeThread(IntPtr thread)', 'bool SetInformationJobObject(IntPtr job, int kind, IntPtr limits, int size)')), 'kill-on-close is one')
       'W-LIMIT-TWICE, a failed wait leads to a second start' = @($real.Replace($start, $start + '        return $program.Wait($LimitSeconds * 1000)' + "`n"), 'MUST NOT be started again')
       'W-LIMIT-AFTER, a failure after the resume leads to a second start' = @($real.Replace($resume, $resume + '            if (!CloseHandle(program.Thread)) throw new Win32Exception();' + "`n"), 'nothing MAY follow the resume but the return')
@@ -2150,7 +2153,7 @@ function Start-ScheduledTask {
       try {
         $starters = [ordered]@{}
         foreach ($i in 1..30) {
-          $a = Start-WtLimitProcess -FilePath (Get-WtLimitProgram) -Arguments @('start', $dir, "starter$i", "stranger$i")
+          $a = Start-WtLimitProcess -FilePath (Get-WtLimitProgram) -Arguments @('start', $dir, "starter$i", "stranger$i") -Unread
           $held += Get-WtHeldRecord -Record (Wait-WtLimitRecord -Folder $dir -Name "stranger$i")
           Assert-Wt ($a.Process.WaitForExit(20000)) 'A stranger''s starter MUST end'
           $a.Process.Dispose()
@@ -2238,17 +2241,24 @@ function Start-ScheduledTask {
       }
     }
 
-    Test-WtCase "CloudWatch (limit run) [W-LIMIT-RUN-TWICE]: Under $labelCopy, a program that has run is not started again when the wait for it fails: that is thrown, with no warning" {
-      $dir = New-WtCase -TestHome $testHome
-      $fault = @('if (WaitForSingleObject(process, milliseconds) == 0) {', 'if (WaitForSingleObject(process, milliseconds) == 0) { throw new InvalidOperationException("a planted failure");')
-      $run = Start-WtLimitRun -Shell $shell -Fault $fault -Call ('try { Say (Invoke-AgentspaceProgramLimited $exe @(''once'', ' + (Format-WtCwLiteral $dir) + ') 60) } catch { [Console]::Out.WriteLine(''threw: '' + $_.Exception.GetBaseException().Message) }')
-      try {
-        Assert-WtEqual (Complete-WtLimitRun -Run $run) 0 'Exit code of the run'
-        Assert-WtEqual (Get-WtLimitStarts -Folder $dir).Ran 1 'How often the program ran'
-        $said = Read-WtLimitRun -Run $run
-        Assert-WtEqual $said.Out 'threw: a planted failure' 'What the function did'
-        Assert-WtEqual $said.Err '' 'stderr'
-      } finally { [void](Get-WtLimitStarts -Folder $dir); Stop-WtHeldPrograms -Held @($run.Process) }
+    # What fails once the program has run: its exit code cannot be read, or its job cannot be ended.
+    foreach ($after in @(
+        @('its exit code cannot be read', 'GetExitCodeProcess(process, out code)', 'GetExitCodeProcess(IntPtr.Zero, out code)', '''once'', __DIR__', '60'),
+        @('its job cannot be ended', 'TerminateJobObject(job, 1)', 'TerminateJobObject(IntPtr.Zero, 1)', '''stay'', __DIR__, ''first''', '3'))) {
+      $afterCopy = $after
+      Test-WtCase "CloudWatch (limit run) [W-LIMIT-RUN-TWICE]: Under $labelCopy, when $($after[0]), a program that has run is not started again: that is thrown, with no warning, and nothing is left running" {
+        $dir = New-WtCase -TestHome $testHome
+        $run = Start-WtLimitRun -Shell $shell -Fault $afterCopy[1, 2] -Call ('try { Say (Invoke-AgentspaceProgramLimited $exe @(' + $afterCopy[3].Replace('__DIR__', (Format-WtCwLiteral $dir)) + ') ' + $afterCopy[4] + ') } catch { [Console]::Out.WriteLine(''threw '' + $_.Exception.GetBaseException().GetType().Name) }')
+        try {
+          Assert-WtEqual (Complete-WtLimitRun -Run $run) 0 'Exit code of the run'
+          $starts = Get-WtLimitStarts -Folder $dir
+          Assert-WtEqual $starts.Ran 1 'How often the program ran'
+          Assert-WtEqual $starts.Left 0 'Starts still there'
+          $said = Read-WtLimitRun -Run $run
+          Assert-WtEqual $said.Out 'threw Win32Exception' 'What the function did'
+          Assert-WtEqual $said.Err '' 'stderr'
+        } finally { [void](Get-WtLimitStarts -Folder $dir); Stop-WtHeldPrograms -Held @($run.Process) }
+      }
     }
 
     Test-WtCase "CloudWatch (limit run) [W-LIMIT-RUN-HANDLES]: Under $labelCopy, the function leaves no handle open, whether the program ends in time, passes its limit or cannot be started, which it throws" {
