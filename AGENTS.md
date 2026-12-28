@@ -810,6 +810,7 @@ its subagents.
   It relays his answer back.
 - **A card waiting on Terry still goes to Needs Terry**, so it reaches his phone, moved there by the
   architect, and the request itself comes to him from the architect.
+- **Anything Terry is to paste MUST be in a code block of its own** (Terry, 2026-12-28: "so it gives me the nice single click copy button"), text for another session too.
 - **When Terry is walked through steps by hand, each message gives him one step and nothing else**
   (Terry, 2026-11-28: "One step per turn please no wall of text"). The next step goes out only when
   he says the last one is done, and background news waits until he is between steps.
