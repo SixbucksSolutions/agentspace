@@ -2613,7 +2613,7 @@ Windows spec's choice it rests on (N3 to N23; architect, 2026-11-26, for v0.12-T
 | **Its remote command form**: how every remote command of `sync`, `bootstrap`, `grow` and the push reaches the host's login shell (N4) | The operator's own POSIX shell text, run by `bash` ([What the laptop sends](#what-the-laptop-sends)) | The same | `powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand <b64>`, the one form, whatever shell `DefaultShell` names at that moment ([The remote command on Windows](#the-remote-command-on-windows)). A command that would pass 8,191 characters is never sent: its script goes by `scp` and runs with `-File` |
 | **Its patch check's question**, the command `up`'s wait and `sync`'s patch wait send (N6) | The question of [What up waits for](#what-up-waits-for), answered from `/run/agentspace/patched` and `agentspace-patch.service` | The same | A command that runs `C:\ProgramData\agentspace\agentspace-patch-check.ps1` under PowerShell 7, named by its full path, `C:\Program Files\PowerShell\7\pwsh.exe`, never `pwsh` by name (architect, 2026-11-26, for v0.12-T02, pin P18), and prints its one word, answered from the patch task and its markers ([The patch run and its restart rule](#the-patch-run-and-its-restart-rule)). It is sent to Run Command as a JSON value of `--parameters`, `{"commands":["<command>"]}`, as the horizon command is (pin P17), since the full path's quotes are read by the shorthand syntax. The answers and how they are read are unchanged |
 | **Its patch messages**: the phase message of a `pending` answer, and the command named in the deadline's and a failed run's messages (N19) | `Patching Ubuntu (dist-upgrade, reboot if the kernel changed)...`; `journalctl -u agentspace-patch` | The same | `Patching Windows (Windows Update, restart if an update needs one)...`; `cat C:/ProgramData/agentspace/patch.log`, which both Git Bash and Windows PowerShell read |
-| **Its GPU setup** (from v1.15; D206 N2, N3; [The GPU setup](#the-gpu-setup)): for each part, the command that checks it and the command that installs it, and the commands that make the restart's mark, ask for the restart and ask whether the mark is still there; from v1.19, the two ahead commands (D244 B5), one that fetches and one that installs too | None | None | Each part's script under PowerShell 7 by its full path, inside a command that exits 0 whatever the script's exit code and prints `agentspace-result <code> <line>`; the mark, the volatile registry key `HKLM\SOFTWARE\agentspace-restart`; and `shutdown.exe /r /t 5` by its full path. An ahead command holds the name, the length and the SHA-256 of each script it runs, of the bytes that `sync` sends, and exits 0 too. Each is sent to Run Command as a JSON value of `--parameters`, as the patch check is |
+| **Its GPU setup** (from v1.15; D206 N2, N3; [The GPU setup](#the-gpu-setup)): for each part, the command that checks it and the command that installs it, and the commands that make the restart's mark, ask for the restart and ask whether the mark is still there; from v1.19, the look, one command that checks all the parts at the same time (#0650), and the two ahead commands (D244 B5), one that fetches and one that installs too | None | None | Each part's script under PowerShell 7 by its full path, inside a command that exits 0 whatever the script's exit code and prints `agentspace-result <code> <line>`; the look, the three scripts' `-Check` in one such command, which starts all three before it waits for any and prints one such line for each, in the parts' order; the mark, the volatile registry key `HKLM\SOFTWARE\agentspace-restart`; and `shutdown.exe /r /t 5` by its full path. An ahead command holds the name, the length and the SHA-256 of each script it runs, of the bytes that `sync` sends, and exits 0 too. Each is sent to Run Command as a JSON value of `--parameters`, as the patch check is |
 | **Its Tailscale step** (from v1.15; D208 S9, S11; [Joining Tailscale by a key](#joining-tailscale-by-a-key)): the commands that ask for its address, install Tailscale and join it by a key | None: no Linux host has a GPU, so the step asks it nothing | None | `pwsh -NoProfile -File C:/ProgramData/agentspace/agentspace-tailscale.ps1` with `-Address`, `-Install` or `-Join -Name <name> -KeyStdin`, over ssh as the login user, whose shell is Git Bash by then |
 | **Its desktop's certificate script** (from v1.15, #0552), which prints the SHA-1 of the certificate DCV presents on the host at the address given, one of its own ([desktop](#desktop)) | None, as its proof script | The same | Windows PowerShell 5.1 lines that open TLS to port 8443 there. It MUST end with 3 only when the connection is refused, and with 4 only when it is not taken within 10 seconds, or an answer over it takes longer than 10. It ran on GPU hosts on 2026-12-26, for 127.0.0.1 and for the host's Tailscale address: its SHA-1 was the one DCV's viewer had shown, and it ended with 3 on a host with no DCV. Its exit 4 has not been seen on a host |
 | **Its horizon command**, the guard's send (N7) | Writes `/run/agentspace/lease-horizon` ([guard](#guard), step 7) | The same | Writes `C:\ProgramData\agentspace\lease-horizon` as the digits and an LF, or the digits alone, never with a CR, with `[IO.File]::WriteAllText` and the exact bytes (architect, 2026-11-26, for v0.12-T02, pin P12; [The horizon on a Windows host](#the-horizon-on-a-windows-host)). It is sent to Run Command as a JSON value of `--parameters`, `{"commands":["<command>"]}`, never the shorthand `commands=`, so its brackets, commas and quotes reach the host whole (architect, 2026-11-26, for v0.12-T02, pin P17). Its failure is the guard's failed send, as on Linux |
@@ -5650,8 +5650,8 @@ a GPU host](#the-nvidia-driver-on-a-gpu-host)), so no run restarts the host unde
 `sync` and its bootstrap still run, and the step has little left to do. [The ahead command](#the-ahead-command) is below.
 
 **What the step does, in order:**
-1. **Checks all three.** When all work it is done: nothing is installed and nothing restarts. From v1.19 it first asks
-   once whether the ahead command has ended.
+1. **Checks all three.** When all work it is done: nothing is installed and nothing restarts. From v1.19 it checks them by
+   [one look](#the-look), and first asks once whether the ahead command has ended.
 2. **Installs each part that does not work**, in the table's order. An install that fails ends the step. **While an ahead
    command that installs is not known to have ended, the driver is installed though its check passes**: that install
    waits on the host for the ahead command, so once it has answered no install of the ahead command runs any more. **One
@@ -5663,7 +5663,7 @@ a GPU host](#the-nvidia-driver-on-a-gpu-host)), so no run restarts the host unde
    can restart the host again. That second restart is the patch run's and not the setup's: it is waited out,
    and no part is checked before the boot after it is patched.
 4. **Checks all three again when it installed anything**, until all three pass in one pass, for 5
-   minutes, since a license, the sign-in and the viewer can each need a while after a boot: the desktop's
+   minutes and with 3 seconds between two passes (10 until v1.19), each pass being one look, since a license, the sign-in and the viewer can each need a while after a boot: the desktop's
    check says no until the sign-in's step has looked some times, which was 49 seconds after a restart on one host. **It never
    installs or restarts a second time**: a part that still does not work fails the step.
 
@@ -5680,6 +5680,19 @@ setup places none**: a plain lease waits there too, since placing it would hold 
 repairing it. When only the restart is stopped, the message says `so it is not restarted`, and the next run on a host that
 no lease holds installs again and restarts it. Nothing holds the lease state lock during an install, which is why
 the leases are read again before each act.
+
+<a id="the-look"></a>
+
+**The look** (from v1.19, #0650) is one Run Command that checks all three parts. Until then a pass was three commands, one
+after another, which took 14 to 16 seconds on a GPU host. It starts the three scripts' `-Check` at the same time, each under a
+PowerShell 7 of its own, waits for all three, and prints one line for each, `agentspace-result <code> <line>`, in the
+table's order:
+- **A check that fails, or whose script is not there, costs another check nothing.** Its own line says what it came to.
+- **An answer MUST be exactly one such line for each part.** Any other, or a look that did not end in its 2 minutes, is no
+  answer, of any part. The driver is then the part that a message names, as `agentspace: The GPU setup of <instance ID>
+  failed at its driver: its command got no answer (<why>).`, since such a look says nothing of any one part.
+- **It installs nothing, stamps no proof of life and takes no mutex.** A quick start's check of the driver and the check of the
+  viewer after Tailscale stay commands of their own, which check that part alone.
 
 <a id="the-ahead-command"></a>
 
@@ -5729,7 +5742,7 @@ the step, and no restart is asked for.
 
 **Every command goes through Run Command**, as SYSTEM, sent as [the patch wait](#the-patch-wait)'s
 question is, with the comment `agentspace provision: gpu`, a time limit on the host of 2
-minutes for a check, 30 for an install and 1 for the others, and 5 minutes for Session Manager to deliver
+minutes for a check or a look, 30 for an install and 1 for the others, and 5 minutes for Session Manager to deliver
 it, after which it MUST NOT run. No ssh is made. **A script MUST NOT be the command itself**: on Windows
 Session Manager's agent takes a command that exits 3010 as an order to restart the host and run the
 command again. So each runs inside a command of the operator's own, which always exits 0 and prints
@@ -5752,8 +5765,8 @@ alone is waited for, so a program it leaves running does not hold the command.
 - A part that still does not work 5 minutes after the setup.
 - A host that did not restart within 15 minutes, or that did not come back within them. The two have
   different messages.
-- A command with no answer, but for a check of step 4 or of a quick start, which is waited for 60 seconds and
-  then tried again. An install whose send may have reached the host is never sent again.
+- A command with no answer, a look of step 1 among them, but for a look of step 4 or a quick start's check, which is
+  waited for 60 seconds and then tried again. An install whose send may have reached the host is never sent again.
 - The new boot's patch run not ending in its time, or not being readable, as in [the patch wait](#the-patch-wait),
   with that wait's own message. A patch run that failed is a warning.
 
