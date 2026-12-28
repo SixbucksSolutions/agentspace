@@ -863,8 +863,8 @@ class Links(Lab):
         code, said = self.ec2("retire", ARM, ARM_B)
         if code != 0:
             wrong.append("Retire failed: " + said)
-        before = len(self.calls("retire", program="agentspace-operator"))
-        if self.ec2("retire", ARM)[0] != 0 or len(self.calls("retire", program="agentspace-operator")) != before:
+        ended = len(self.calls("retire", program="agentspace-operator"))
+        if self.ec2("retire", ARM)[0] != 0 or len(self.calls("retire", program="agentspace-operator")) != ended:
             wrong.append("A second retire did something")
         self.stop(relay)
         for name, was in before.items():
