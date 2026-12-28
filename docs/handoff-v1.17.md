@@ -35,7 +35,7 @@ The keeper runs it on the laptop: `py -3 scripts\live\aws-age-check.py`, from 8e
 
 Terry, 10:25pm the evening before: "finish the host rebuidls and then drop all leases we'll be done for the night". So every host is stopped, the architect's too, and its lease is taken again by the keeper: `--resident --size m --memory 16 --label architect --ttl 24h`. Then, in this order:
 1. **The proof at about 9:30am,** and the deciding one after 1:07pm (the table above). Nobody signs in to AWS before that. **Neither runs by itself:** Terry had the keeper stop all its background tasks at about 11:17pm on 2026-12-27, its 9:30am timer among them, so the keeper MUST start the 9:30am run when its session is next used, and MUST tell him that it is due.
-2. **Terry signs Codex in on every host** (D229 H9, H10), and Claude where it is signed out: `uv run scripts\sign-in-hosts.py` on the laptop, with the hosts up. It has only met stand-ins, so `--check` first.
+2. **Done, about 4:45am:** Terry signed Codex and Claude in on all eight hosts, with one run of `uv run scripts\sign-in-hosts.py` on the laptop.
 3. **Each project's new session** is started on his word, typed at the laptop, one project at a time. The old ones do not open.
 4. **A GitHub token for each of five projects** (D181): ItineraryWatch, swimcoach, mobileflow, personal-assistant and mileagedollartracker run on his own sign-in, copied from the old host. Not urgent.
 5. **He says whether the snapshots MAY go,** once each project has worked a day on its new host.
