@@ -315,7 +315,7 @@ fn a_failure_message_names_no_path_and_no_user_name() {
         e.message
     );
     assert!(
-        !m.contains(&username().to_lowercase()),
+        !names_the_user(&e.message),
         "The user name in: {}",
         e.message
     );

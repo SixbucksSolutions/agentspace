@@ -44,6 +44,7 @@
 #
 # Run as: pwsh -NoProfile -File conformance/operator/test-unmet-push.ps1
 . (Join-Path $PSScriptRoot 'helpers.ps1')
+. (Join-Path $PSScriptRoot '..\credential-common.ps1')
 
 $ErrorActionPreference = 'Stop'
 $sec = 'operator.md#the-token-push'
@@ -111,9 +112,8 @@ try {
     $receipt = Assert-ConformancePath -ConformanceHome $h -Path (Join-Path $lsDir 'service.json')
     $botJson = Assert-ConformancePath -ConformanceHome $h -Path (Join-Path $credDir 'bot.json')
     [IO.File]::WriteAllText((Assert-ConformancePath -ConformanceHome $h -Path $receipt), (ConvertTo-Json -Compress -InputObject @{ base = $baseUrl; credential_directory = $credDir }))
-    $secure = ConvertTo-SecureString -String $tokenValue -AsPlainText -Force
     # localswim's bot.json: four members, the token's user-scope DPAPI blob as hex (no BOM).
-    $tokenHex = ConvertFrom-SecureString -SecureString $secure
+    $tokenHex = Get-ConformanceProtectedHex -Plain $tokenValue
     $botJsonText = ConvertTo-Json -Compress -InputObject ([ordered]@{ format = 'localswim-credential'; format_version = 1; role = 'bot'; token_dpapi_hex = $tokenHex })
     [IO.File]::WriteAllText((Assert-ConformancePath -ConformanceHome $h -Path $botJson), $botJsonText)
 

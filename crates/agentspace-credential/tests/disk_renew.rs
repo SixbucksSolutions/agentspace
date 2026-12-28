@@ -235,6 +235,6 @@ fn a_renew_failure_message_names_no_path_and_no_user_name() {
     let e = err_renew(renew(&h.home, ID, USER, TTL2));
     let m = e.message.to_lowercase();
     assert!(!m.contains(&h.home.to_string_lossy().to_lowercase()));
-    assert!(!m.contains(&username().to_lowercase()));
+    assert!(!names_the_user(&e.message));
     assert!(!m.contains('\\'));
 }

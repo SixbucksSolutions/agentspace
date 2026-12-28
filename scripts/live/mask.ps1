@@ -15,11 +15,31 @@
 # A live run on Terry's real setup MUST pass every byte it prints or writes through it (AGENTS.md), and
 # MUST run scripts\live\mask-proof.ps1 first.
 #
+# It needs conformance\name-common.ps1, which holds the rule that finds a name (rule 2; #0630). **The two
+# files MUST travel together:** a live run that copies this one to another machine MUST copy that one too,
+# to the same place in the tree (scripts\live and conformance) or into this file's own folder. When it is
+# in neither, or is there without its rule (an empty or cut copy), this file throws as it is loaded,
+# whatever the caller's $ErrorActionPreference is, since a mask without its name rule would print names.
+#
 # Dot-sourcing defines functions and the variables named LiveMask*, and nothing else: it MUST NOT set
 # a common name such as $Path in the caller's scope (v0.08-T06: a scan's $Path was reset that way, and
 # the scan passed every file), nor the caller's strict mode, so each function sets its own. Every
 # regex that names an AWS identifier's prefix is assembled from pieces, so this file passes
 # scripts\scan-identifiers.ps1.
+
+$LiveMaskNameRules = $null
+if ($PSScriptRoot) {
+  $LiveMaskNameRules = @((Join-Path $PSScriptRoot '../../conformance/name-common.ps1'), (Join-Path $PSScriptRoot 'name-common.ps1')) |
+    Where-Object { Test-Path -LiteralPath $_ -PathType Leaf } | Select-Object -First 1
+}
+if ($LiveMaskNameRules) { . $LiveMaskNameRules }
+if (-not $LiveMaskNameRules -or -not (Get-Command Get-ConformanceNameMaskPattern -CommandType Function -ErrorAction Ignore)) {
+  # In a scope of its own with Stop, since a throw under a caller's SilentlyContinue would carry on.
+  & {
+    $ErrorActionPreference = 'Stop'
+    throw 'The live mask cannot be used: name-common.ps1, which holds the rule that finds a name, is missing or not whole. Copy it wherever mask.ps1 is copied.'
+  }
+}
 
 # The 8.3 short form of a folder, or the folder itself when the volume keeps no short names.
 function Get-LiveMaskShortPath([string]$LongPath) {
@@ -82,9 +102,10 @@ function ConvertTo-LiveMasked {
       $pat = Get-LiveMaskPathPattern $p
       if ($pat) { $t = [regex]::Replace($t, $pat, '%USERPROFILE%', 'IgnoreCase') }
     }
-    # 2. The computer name, the user name and the profile's last folder, long and short.
+    # 2. The computer name, the user name and the profile's last folder, long and short: every occurrence,
+    # whatever is beside it, but for one inside the word agentspace (#0630).
     foreach ($l in @($Literals | Where-Object { $_ } | Select-Object -Unique | Sort-Object -Property Length -Descending)) {
-      $t = [regex]::Replace($t, [regex]::Escape($l), '<literal>', 'IgnoreCase')
+      $t = [regex]::Replace($t, (Get-ConformanceNameMaskPattern -Name $l), '<literal>', 'IgnoreCase')
     }
     # 3. PEM private key blocks, whole, then any lone marker line.
     $pem = '-----BEGIN [A-Z ]*' + 'PRIVATE KEY-----'

@@ -12,6 +12,7 @@
 # stand-ins logged. A check never reports a program's output, which can hold an instance ID.
 
 . (Join-Path $PSScriptRoot 'helpers.ps1')
+. (Join-Path $PSScriptRoot '..\credential-common.ps1')
 
 $ErrorActionPreference = 'Stop'
 
@@ -202,7 +203,7 @@ function New-HpPushFixture($H) {
   $credDir = Join-Path $lsDir 'cred'
   New-Item -ItemType Directory -Force -Path (Assert-ConformancePath -ConformanceHome $H -Path $credDir) | Out-Null
   [IO.File]::WriteAllText((Assert-ConformancePath -ConformanceHome $H -Path (Join-Path $lsDir 'service.json')), (ConvertTo-Json -Compress -InputObject @{ base = $HpBaseUrl; credential_directory = $credDir }))
-  $hex = ConvertFrom-SecureString -SecureString (ConvertTo-SecureString -String $token -AsPlainText -Force)
+  $hex = Get-ConformanceProtectedHex -Plain $token
   [IO.File]::WriteAllText((Assert-ConformancePath -ConformanceHome $H -Path (Join-Path $credDir 'bot.json')), (ConvertTo-Json -Compress -InputObject ([ordered]@{ format = 'localswim-credential'; format_version = 1; role = 'bot'; token_dpapi_hex = $hex })))
   [pscustomobject]@{ Token = $token; Content = "LOCALSWIM_URL=$HpBaseUrl`nLOCALSWIM_TOKEN=$token`n" }
 }

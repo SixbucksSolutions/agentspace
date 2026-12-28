@@ -21,7 +21,9 @@
 #      refusal of everything.
 #   6. Each refusal's message names the fault, holds a mask token and holds neither the user name, the
 #      profile path nor the real temp folder's path, shown on planted paths under the real temp
-#      folder. The leak detector is proven first on an unmasked planted line, which it MUST flag.
+#      folder. The leak detector is proven first on an unmasked planted line, which it MUST flag. It looks
+#      for the user name as a word of its own (name-common.ps1), and one result shows that it finds a planted
+#      one and not the same letters inside agentspace.
 # No home is made by a refusal case. The only folder this check makes is one case folder under the temp
 # folder, for the operator's marker stand-in, which it removes at the end. A case that sets TEMP puts
 # it back in a finally block.
@@ -44,9 +46,9 @@ $percentPath = Join-Path $fakeRoot '%USERPROFILE%\home'
 $cleanPath = Join-Path $fakeRoot 'home\.agentspace'
 $messages = [System.Collections.Generic.List[string]]::new()
 
-# True when a text carries the user name, the profile path or the real temp folder's path.
+# True when a text carries the user name as a word of its own, the profile path or the real temp folder's path.
 function Test-Leaks([string]$Text) {
-  $Text -imatch [regex]::Escape([string]$env:USERNAME) -or $Text -imatch [regex]::Escape([string]$env:USERPROFILE) -or $Text -imatch [regex]::Escape($realTemp)
+  (Test-ConformanceNameIn -Text $Text -Name ([string]$env:USERNAME)) -or $Text -imatch [regex]::Escape([string]$env:USERPROFILE) -or $Text -imatch [regex]::Escape($realTemp)
 }
 
 # Runs a block and returns its exception's message, or $null when it did not throw. A message is kept for
@@ -72,6 +74,16 @@ try {
   $rawLine = "Refusing a path: $realTemp\x"
   Write-Case 'The leak detector flags an unmasked planted line' (Test-Leaks $rawLine) 'The detector missed a planted unmasked path.'
   Write-Case 'The leak detector passes a masked planted line' (-not (Test-Leaks 'Refusing a path: %TEMP%\x')) 'The detector flagged a masked line.'
+  # A planted user name, set for these calls alone.
+  $savedName = $env:USERNAME
+  try {
+    $env:USERNAME = 'agent'
+    $found = (Test-Leaks 'Refusing a home of agent.') -and (Test-Leaks 'Refusing AGENT') -and (Test-Leaks 'Refusing a path: ~\Users\Agent\x')
+    $passed = -not (Test-Leaks 'agentspace refused a path')
+  } finally {
+    $env:USERNAME = $savedName
+  }
+  Write-Case 'The leak detector finds a planted user name alone, in another case and as a folder of a path, and not inside agentspace' ($found -and $passed) 'The planted name was missed, or found inside agentspace.'
 
   # 1. Assert-ConformancePath, a path.
   $fakeHome = [pscustomobject]@{ Root = $fakeRoot }

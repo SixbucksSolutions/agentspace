@@ -17,6 +17,7 @@
 # this file makes calls Assert-ConformancePath as the path argument of that very call.
 . (Join-Path $PSScriptRoot 'helpers.ps1')
 . (Join-Path $PSScriptRoot '..\console-name-common.ps1')
+. (Join-Path $PSScriptRoot '..\credential-common.ps1')
 
 # Made-up identifiers. None matches i-0[0-9a-f]{8,16}, and none is a real one.
 $script:IdBox = 'i-1234567890abcdef0'
@@ -314,8 +315,7 @@ function Initialize-HostFixture {
     $credDir = Join-Path $lsDir 'cred'
     New-Item -ItemType Directory -Force -Path (Assert-ConformancePath -ConformanceHome $h -Path $credDir) | Out-Null
     [IO.File]::WriteAllText((Assert-ConformancePath -ConformanceHome $h -Path (Join-Path $lsDir 'service.json')), (ConvertTo-Json -Compress -InputObject @{ base = $fx.BaseUrl; credential_directory = $credDir }))
-    $secure = ConvertTo-SecureString -String $fx.Token -AsPlainText -Force
-    $botText = ConvertTo-Json -Compress -InputObject ([ordered]@{ format = 'localswim-credential'; format_version = 1; role = 'bot'; token_dpapi_hex = (ConvertFrom-SecureString -SecureString $secure) })
+    $botText = ConvertTo-Json -Compress -InputObject ([ordered]@{ format = 'localswim-credential'; format_version = 1; role = 'bot'; token_dpapi_hex = (Get-ConformanceProtectedHex -Plain $fx.Token) })
     [IO.File]::WriteAllText((Assert-ConformancePath -ConformanceHome $h -Path (Join-Path $credDir 'bot.json')), $botText)
   }
   return $fx

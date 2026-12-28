@@ -1,0 +1,12 @@
+diff --git a/crates/agentspace-cli/tests/common/name_in.rs b/crates/agentspace-cli/tests/common/name_in.rs
+--- a/crates/agentspace-cli/tests/common/name_in.rs
++++ b/crates/agentspace-cli/tests/common/name_in.rs
+@@ -28,7 +28,7 @@ pub fn name_is_in(text: &str, name: &str) -> bool {
+             }
+         }
+     }
+-    find(&text, &name).is_some()
++    !name.is_empty() && text.to_lowercase().contains(&name.iter().collect::<String>())
+ }
+ 
+ const PROFILES: [&str; 2] = ["agent-linux", "agent-windows"];

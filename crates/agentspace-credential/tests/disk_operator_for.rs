@@ -78,10 +78,7 @@ fn assert_plain(msg: &str, h: &Home) {
         !rest.contains(":\\") && !rest.contains(":/"),
         "A path outside the home in: {msg}"
     );
-    assert!(
-        !rest.contains(&username().to_lowercase()),
-        "The user name in: {msg}"
-    );
+    assert!(!names_the_user(&rest), "The user name in: {msg}");
     assert!(!msg.contains("PRIVATE KEY"), "Key material in: {msg}");
 }
 

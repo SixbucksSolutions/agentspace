@@ -111,6 +111,13 @@ function New-SaReady {
   [pscustomobject]@{ Run = $run; Doc = $(if ($ok) { $doc } else { $null }); Ok = $ok; Id = $(if ($ok) { [string]$doc['id'] } else { '' }); Alias = $(if ($ok) { [string]$doc['ssh']['host_alias'] } else { '' }) }
 }
 
+# True when a warning holds a drive-letter path, the home's root as it is, or the user name as a word of its own
+# (name-common.ps1).
+function Test-SaPathOrName {
+  param([string]$Text, [string]$Root)
+  return ($Text -match '[A-Za-z]:[\\/]' -or $Text.Contains($Root) -or (Test-ConformanceNameIn -Text $Text -Name $env:USERNAME))
+}
+
 # A run that need not be silent: the problems with its stdout alone (exit 0, one compact lease document that validates, in
 # the state asked for). A command whose stable alias failed still gives exactly this (D118).
 function Get-SaStdoutProblems {
@@ -352,6 +359,17 @@ foreach ($plant in @(
 Test-Cc "The checker: The two folder reasons differ from each other and from the three others a file system gives, so a case for one cannot pass on the other" {
   $all = @($script:SaWhySshFile, $script:SaWhyDirFile, $script:SaWhyCopy, $script:SaWhyForeign, $script:SaWhyNotFile)
   if (@($all | Select-Object -Unique).Count -ne $all.Count) { return 'Two reasons are the same words.' }
+  $true
+}
+Test-Cc "The checker: The warning's check of names finds a planted user name alone, in another case and as a folder of a path, and not inside agentspace" {
+  $savedName = $env:USERNAME
+  try {
+    $env:USERNAME = 'agent'  # For these calls alone.
+    foreach ($text in 'held by agent.', 'held by AGENT', 'held in ~\Users\Agent\x') {
+      if (-not (Test-SaPathOrName -Text $text -Root 'conformance-planted-root')) { return 'It missed the planted user name.' }
+    }
+    if (Test-SaPathOrName -Text 'agentspace could not write the stable alias' -Root 'conformance-planted-root') { return 'It found the planted name inside agentspace.' }
+  } finally { $env:USERNAME = $savedName }
   $true
 }
 
@@ -701,7 +719,7 @@ try {
     Test-Cc "$sec`: The warning names no path, no user name, no lease ID and no lease alias (plant pl12-no-warning)" {
       $got = $utf8.GetString($w1run.StderrBytes)
       if (-not $got) { return 'There was no warning.' }
-      if ($got -match '[A-Za-z]:[\\/]' -or $got.Contains($lab.Root) -or ($env:USERNAME -and $got.Contains($env:USERNAME))) { return 'The warning holds a path or the user name.' }
+      if (Test-SaPathOrName -Text $got -Root $lab.Root) { return 'The warning holds a path or the user name.' }
       if ($w1id -and ($got.Contains($w1id) -or $got.Contains([string]$w1doc['ssh']['host_alias']))) { return 'The warning names the lease.' }
       $true
     }

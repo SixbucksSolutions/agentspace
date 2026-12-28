@@ -102,10 +102,7 @@ fn assert_plain(msg: &str, h: &Home) {
         !rest.contains(":\\") && !rest.contains(":/"),
         "A path outside the home in: {msg}"
     );
-    assert!(
-        !rest.contains(&username().to_lowercase()),
-        "The user name in: {msg}"
-    );
+    assert!(!names_the_user(&rest), "The user name in: {msg}");
     assert!(!msg.contains("PRIVATE KEY"), "Key material in: {msg}");
 }
 
@@ -778,11 +775,7 @@ fn a_failure_message_names_no_path_outside_the_home_and_no_user_name() {
     fs::remove_file(h.ca_key()).unwrap();
     let e = sign_err(&h, PROJECT, NOW);
     assert_plain(&e.message, &h);
-    assert!(
-        !e.message
-            .to_lowercase()
-            .contains(&username().to_lowercase())
-    );
+    assert!(!names_the_user(&e.message));
 }
 
 #[test]

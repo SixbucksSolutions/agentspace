@@ -76,18 +76,34 @@ function New-UnmetReadyLease {
   return $r
 }
 
-# True when $Name occurs in $Text as a word of its own, without regard to case. A name shorter than
-# 3 characters is not looked for, since it would match inside other words.
-function Test-UnmetNameIn {
-  param([string]$Text, [string]$Name)
-  if ([string]::IsNullOrEmpty($Name) -or $Name.Length -lt 3) { return $false }
-  return [regex]::IsMatch($Text, '(?<![A-Za-z0-9])' + [regex]::Escape($Name) + '(?![A-Za-z0-9])', 'IgnoreCase')
+# The problems of a message that names the caller: the user name or the computer name, each as a word of its
+# own (name-common.ps1).
+function Get-UnmetNameProblems {
+  param([string]$Text)
+  $p = [System.Collections.Generic.List[string]]::new()
+  if (Test-ConformanceNameIn -Text $Text -Name $env:USERNAME) { $p.Add("The message holds the caller's user name") }
+  if (Test-ConformanceNameIn -Text $Text -Name $env:COMPUTERNAME) { $p.Add("The message holds the caller's computer name") }
+  return , $p
 }
 
 $renew = 'lease-api.md#exit-codes-and-errors'
 $lab = $null
 try {
   $lab = New-ConformanceHome
+  # The check of the caller's names below, on planted texts.
+  $p = [System.Collections.Generic.List[string]]::new()
+  $savedNames = $env:USERNAME, $env:COMPUTERNAME
+  try {
+    # For these calls alone.
+    foreach ($names in @(@('agent', 'PLANTED-PC7', 'user'), @('PlantedUser99', 'agent', 'computer'))) {
+      $env:USERNAME = $names[0]; $env:COMPUTERNAME = $names[1]
+      foreach ($text in 'held by agent.', 'held by AGENT', 'held in ~\Users\Agent\x') {
+        if (@(Get-UnmetNameProblems -Text $text | Where-Object { $_ -like "*caller's $($names[2]) name" }).Count -ne 1) { $p.Add("It missed the planted $($names[2]) name") }
+      }
+      if ((Get-UnmetNameProblems -Text 'agentspace could not renew the lease').Count -ne 0) { $p.Add('It found the planted name inside agentspace') }
+    }
+  } finally { $env:USERNAME, $env:COMPUTERNAME = $savedNames }
+  Add-UnmetResult -Name "$renew`: The check of the caller's names finds a planted one alone, in another case and as a folder of a path, and not inside agentspace" -Problems $p
   if (-not $lab.CaReady) {
     Write-ConformanceResult -Name "$renew`: An internal message from renew holds no absolute path" -Status SKIPPED -Reason "No throwaway CA could be made: $($lab.CaReason)"
   } else {
@@ -133,9 +149,7 @@ try {
           foreach ($t in $toolText) { if ($message.IndexOf($t, [StringComparison]::OrdinalIgnoreCase) -ge 0) { $p.Add('The message holds text that another program prints, such as ssh-keygen'); break } }
           Add-UnmetResult -Name "$renew`: An internal message holds no text of another program, such as ssh-keygen (#0041 point 1)" -Problems $p
 
-          $p = [System.Collections.Generic.List[string]]::new()
-          if (Test-UnmetNameIn -Text $message -Name $env:USERNAME) { $p.Add("The message holds the caller's user name") }
-          if (Test-UnmetNameIn -Text $message -Name $env:COMPUTERNAME) { $p.Add("The message holds the caller's computer name") }
+          $p = Get-UnmetNameProblems -Text $message
           Add-UnmetResult -Name "$renew`: An internal message holds no user name and no computer name (D1, #0041 point 1)" -Problems $p
         }
       }

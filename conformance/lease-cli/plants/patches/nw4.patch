@@ -1,0 +1,34 @@
+diff --git a/conformance/mask-common.ps1 b/conformance/mask-common.ps1
+--- a/conformance/mask-common.ps1
++++ b/conformance/mask-common.ps1
+@@ -31,13 +31,6 @@ $script:ConformanceMaskRules = $null
+ 
+ # The two rules a name is looked for by, for this mask and for every check that loads the harness.
+ . (Join-Path $PSScriptRoot 'name-common.ps1')
+-if (-not (Get-Command Get-ConformanceNameMaskPattern -CommandType Function -ErrorAction Ignore)) {
+-  # In a scope of its own with Stop, since a throw under a caller's SilentlyContinue would carry on.
+-  & {
+-    $ErrorActionPreference = 'Stop'
+-    throw 'The mask cannot be used: name-common.ps1, which holds the rule that finds a name, is missing or not whole.'
+-  }
+-}
+ 
+ # The 8.3 short form of a folder, or the folder itself when the volume keeps no short names.
+ function Get-ConformanceShortPath([string]$LongPath) {
+diff --git a/scripts/live/mask.ps1 b/scripts/live/mask.ps1
+--- a/scripts/live/mask.ps1
++++ b/scripts/live/mask.ps1
+@@ -33,13 +33,6 @@ if ($PSScriptRoot) {
+     Where-Object { Test-Path -LiteralPath $_ -PathType Leaf } | Select-Object -First 1
+ }
+ if ($LiveMaskNameRules) { . $LiveMaskNameRules }
+-if (-not $LiveMaskNameRules -or -not (Get-Command Get-ConformanceNameMaskPattern -CommandType Function -ErrorAction Ignore)) {
+-  # In a scope of its own with Stop, since a throw under a caller's SilentlyContinue would carry on.
+-  & {
+-    $ErrorActionPreference = 'Stop'
+-    throw 'The live mask cannot be used: name-common.ps1, which holds the rule that finds a name, is missing or not whole. Copy it wherever mask.ps1 is copied.'
+-  }
+-}
+ 
+ # The 8.3 short form of a folder, or the folder itself when the volume keeps no short names.
+ function Get-LiveMaskShortPath([string]$LongPath) {

@@ -3,6 +3,9 @@
 #![cfg(windows)]
 #![allow(dead_code)]
 
+#[path = "../../../agentspace-cli/tests/common/name_in.rs"]
+mod name_in;
+
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -129,6 +132,12 @@ pub fn sddl(p: &Path) -> String {
 
 /// A message is agentspace's own words: no absolute path, no user name.
 pub fn assert_plain_message(msg: &str, scratch: &Scratch) {
+    assert_plain_message_for(msg, scratch, std::env::var("USERNAME").ok().as_deref());
+}
+
+/// [`assert_plain_message`] for a user named `user`, so that a test can plant one. The name is looked
+/// for as a word of its own.
+pub fn assert_plain_message_for(msg: &str, scratch: &Scratch, user: Option<&str>) {
     assert!(!msg.is_empty(), "the message is empty");
     let root = scratch.0.display().to_string();
     assert!(!msg.contains(&root), "message holds a path: {msg}");
@@ -136,14 +145,10 @@ pub fn assert_plain_message(msg: &str, scratch: &Scratch) {
         !msg.contains(":\\") && !msg.contains(":/"),
         "message holds a path: {msg}"
     );
-    if let Ok(user) = std::env::var("USERNAME")
-        && user.len() >= 4
-    {
-        assert!(
-            !msg.to_lowercase().contains(&user.to_lowercase()),
-            "message holds the user name: {msg}"
-        );
-    }
+    assert!(
+        !user.is_some_and(|user| name_in::name_is_in(msg, user)),
+        "message holds the user name: {msg}"
+    );
 }
 
 /// Makes `dir` OpenSSH-safe for everything created under it afterwards: its own rules only (no
