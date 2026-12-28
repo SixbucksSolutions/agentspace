@@ -573,6 +573,11 @@ lease API: projects ask for compute and get a way to SSH in, without knowing wha
   and #0625 (1c087267): a boot disk is never raised, since 14 hosts set up at once showed that it saves no time, and a data disk is asked for by its size alone. Its rulings are D234's U1 to U7, and its run
   record is [docs/runs/v1.17-t01.md](docs/runs/v1.17-t01.md). **v1.17's epic, #0620, is in Ready For Review, and it is NOT installed:** that waits for v1.16 (#0543) to be in Completed, and for the live check on
   real disks (D234 L4, L5). **What is left, in order and mostly the keeper's, is in [docs/handoff-v1.17.md](docs/handoff-v1.17.md)**; it stands alone. The architect's lease was dropped after the merge, on Terry's word.
+  **The live check and the laptop's last run passed by 7:42am that day,** and every test host is gone.
+- **v1.17 is in Completed, and so are v1.16's eleven stories and the eight moves** (Terry, "Reviewed & approved" on the board, 8:00am Eastern, 2026-12-28): #0620, #0624 and #0625; #0540 to #0542 and #0604 to #0611;
+  #0577 to #0584. **v1.16's epic, #0543, is in Blocked,** where Terry put it that morning, until D216 L6's proof has passed, due at 1:20pm that day. v1.17 is still NOT installed: that waits for #0543.
+- **v1.18 (#0623), tests that tell the truth, is next.** Terry asked for its handoff that morning. **The architect who lays it out reads [docs/handoff-v1.18.md](docs/handoff-v1.18.md) first**; it stands alone. It MUST NOT be laid out before
+  he says so.
 - **agentspace's own old connection name, `agentspace-project.agentspace`, is switched off** on Terry's word (done by 12:07pm Eastern, 2026-12-25; D199), by ssh
   configuration on the laptop alone, with no code change. Sessions MUST be started on `host-001.agentspace.project.agentspace`. No
   other project's old name is touched. #0534, a code change for it, is dropped.
