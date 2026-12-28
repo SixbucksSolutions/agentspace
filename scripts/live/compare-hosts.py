@@ -70,6 +70,7 @@ MEMBERS = {
     "trees": ("path", "systems", "reason"),
     "unhashed": ("pattern", "systems", "reason"),
     "timed": ("pattern", "line", "systems", "reason"),
+    "unordered": ("pattern", "systems", "reason"),
     "generated": ("pattern", "package", "systems", "reason"),
     "renamed": ("section", "pattern", "systems", "reason"),
     "differences": ("section", "pattern", "fields", "systems", "reason"),
@@ -126,10 +127,10 @@ def check_entry(member, number, entry):
         raise Refused(f"{where} has a pattern that does not read") from None
     if any(compiled.fullmatch(key) for key in NO_KEYS):
         raise Refused(f"{where} has a pattern that matches everything")
+    if member in ("timed", "unordered") and any(s in WINDOWS for s in systems):
+        raise Refused(f"{where} is for Linux alone")
     if member == "timed":
         line = entry["line"]
-        if any(s in WINDOWS for s in systems):
-            raise Refused(f"{where} is for Linux alone")
         if not isinstance(line, str) or not line.startswith("^") or not line.endswith("$"):
             raise Refused(f"{where} has a line that is not anchored with ^ and $")
         try:
@@ -527,7 +528,7 @@ def check_name(project, system=None):
 def collector(system, project, lists):
     """The script a new host runs: its collector, with what of the lists it reads written into it."""
     sent = {"project": project}
-    for member in ("trees", "unhashed", "timed"):
+    for member in ("trees", "unhashed", "timed", "unordered"):
         sent[member] = [e for e in lists[member] if system in e["systems"]]
     data = json.dumps(sent, ensure_ascii=True)
     windows = system in WINDOWS

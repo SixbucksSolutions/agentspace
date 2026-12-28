@@ -476,6 +476,7 @@ class Lists(Case):
                  ({"timed": [{**good, "line": "^.*$"}]}, "takes every line"),
                  ({"timed": [{**good, "line": "# at .+$"}]}, "has a line that is not anchored"),
                  ({"timed": [{**good, "line": "^# at .+$", "systems": ["windows/amd64"]}]}, "is for Linux alone"),
+                 ({"unordered": [{**good, "systems": ["windows/amd64"]}]}, "is for Linux alone"),
                  ({"differences": [entry(pattern="/etc/zq")]}, "not anchored"),
                  ({"differences": [entry(pattern="^/etc/zq\\$")]}, "not anchored"),
                  ({"differences": [entry(pattern="^($")]}, "does not read"),
@@ -1080,6 +1081,19 @@ class Collector(Case):
             hashes[name] = dict(linux.files(made))["/etc/sudoers.d/90-cloud-init-users"]["sha256"]
         self.assertEqual(hashes["one"], hashes["later"])
         self.assertEqual(len({hashes[n] for n in ("one", "more", "hidden")}), 3)
+
+    def test_the_same_lines_in_another_order_are_the_same_in_a_listed_file_alone(self):
+        shipped = compare.read_lists(compare.LISTS)["unordered"]
+        name = "/opt/aws/amazon-cloudwatch-agent/etc/amazon-cloudwatch-agent.yaml"
+        texts = {"one": "a:\n - x\n - y\n", "two": "a:\n - y\n - x\n", "less": "a:\n - x\n", "twice": "a:\n - x\n - x\n - y\n"}
+        hashes, others = {}, {}
+        for side, text in texts.items():
+            self.put(side + name, text)
+            self.put(side + "/etc/other.yaml", text)
+            rows = dict(linux.files(linux.Host({"unordered": shipped}, top=self.path(side), name="x")))
+            hashes[side], others[side] = rows[name]["sha256"], rows["/etc/other.yaml"]["sha256"]
+        self.assertEqual(hashes["one"], hashes["two"])
+        self.assertEqual((len(set(hashes.values())), len(set(others.values()))), (3, 4))
 
     def test_a_tree_that_is_too_large_fails_the_section(self):
         top = self.tree("one")

@@ -82,6 +82,7 @@ class Host:
         self.unhashed = [re.compile(u["pattern"]) for u in lists.get("unhashed", [])]
         self.sized = [re.compile(u["pattern"]) for u in lists.get("unhashed", []) if u.get("size")]
         self.timed = [(re.compile(t["pattern"]), re.compile(t["line"].encode())) for t in lists.get("timed", [])]
+        self.unordered = [re.compile(u["pattern"]) for u in lists.get("unordered", [])]
         self.project = lists.get("project", "")
         self.deadline = time.monotonic() + SECONDS
         self.swaps = []
@@ -112,6 +113,8 @@ class Host:
         for pattern, line in self.timed:  # Its lines that hold a time alone go. Every other line counts.
             if pattern.fullmatch(path):
                 data = b"".join(x for x in data.splitlines(True) if not line.fullmatch(x.rstrip(b"\r\n")))
+        if any(p.fullmatch(path) for p in self.unordered):  # Its writer puts the same lines in another order each time.
+            data = b"".join(sorted(data.splitlines(True)))
         return data
 
     def left(self):

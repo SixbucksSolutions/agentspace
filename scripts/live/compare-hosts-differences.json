@@ -146,6 +146,12 @@
       "line": "^# Created by cloud-init v\\. [^ ]+ on [A-Za-z0-9,:+ ]+$",
       "reason": "cloud-init writes its own version and the time of the first boot above the rules, which count all the same."}
   ],
+  "unordered": [
+    {
+      "systems": ["linux/arm64", "linux/amd64"],
+      "pattern": "^/opt/aws/amazon-cloudwatch-agent/etc/amazon-cloudwatch-agent\\.yaml$",
+      "reason": "The agent translates its settings at each start, and names its receivers in an order of chance."}
+  ],
   "generated": [
     {
       "systems": ["linux/arm64", "linux/amd64"],
@@ -236,6 +242,12 @@
       "reason": "Many Windows programs put their version into their own name."}
   ],
   "differences": [
+    {
+      "section": "files",
+      "systems": ["linux/arm64", "linux/amd64"],
+      "pattern": "^/home/ubuntu/\\.cargo/\\.global-cache$",
+      "fields": ["sha256"],
+      "reason": "Cargo keeps in it when it last used each crate, which only a build on the host writes."},
     {
       "section": "files",
       "systems": ["linux/arm64", "linux/amd64"],
