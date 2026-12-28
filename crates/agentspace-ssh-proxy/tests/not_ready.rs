@@ -6,8 +6,9 @@
 //! stand-in `.cmd` files named through the test seam, and each logs every call it gets. Nothing
 //! reaches a real host or real AWS. Every run is bounded in time.
 //!
-//! The retry tests hold the lease state file open without sharing it and count the retry lines on
-//! stderr. No test races a timer, and none replaces a file on one.
+//! The retry tests hold the lease state file open without sharing it, count the retry lines on
+//! stderr, and judge the count by the time the run took, since a slow read makes fewer retries. No
+//! test releases or replaces a file on a timer.
 
 #![cfg(windows)]
 
@@ -37,6 +38,10 @@ const LIMIT: Duration = Duration::from_secs(30);
 const BOUND: Duration = Duration::from_secs(10);
 /// Two pauses of 400 milliseconds come before a read's third attempt (pin P27).
 const PAUSED: Duration = Duration::from_millis(700);
+/// No attempt starts more than WINDOW after the first began (pin P23). So no retry is made once more
+/// than LAST_RETRY has passed, WINDOW less the 400 millisecond pause that comes before it.
+const WINDOW: Duration = Duration::from_secs(1);
+const LAST_RETRY: Duration = Duration::from_millis(600);
 
 /// What a record adds in each state, as the state schema allows it (state.md).
 const RELEASED_AT: &str = r#","released_at":"2026-01-01T00:30:00Z""#;
@@ -411,9 +416,62 @@ fn assert_connected(w: &World, done: &Done, id: &str, strict: bool) {
     }
 }
 
-/// Three attempts with two 400 millisecond pauses took 700 milliseconds or more, and under BOUND.
+/// Whether the read's own rule (pins P23 and P27) allows a refusal after this many retry lines, for
+/// a file that was held. `released` is when the hold had ended, or `None` when it outlasted the
+/// run. Both times count from just before the program was started.
+///
+/// - Held throughout: two retries, whose two pauses take PAUSED or more; or none or one, and then
+///   only because more than LAST_RETRY had passed.
+/// - Released: more than WINDOW had passed after a pause, so no attempt followed it; or the last
+///   attempt still met the hold, which was then released only after every pause before that
+///   attempt, and the read ended as one held throughout does. Two retry lines also mean that the
+///   second attempt met the hold, so it was released after the first pause.
+///
+/// The bounds are sound because `elapsed` runs from before the program's start to after its end, so
+/// it is never shorter than the time the program measured from its first attempt: a read that kept
+/// the rule always passes. They err towards passing: the program's start and end count too, so on a
+/// slow host a read that wrongly gave up early can pass. One that makes a single retry fails when
+/// the program's start and end take less than 200 milliseconds together.
+fn refusal_is_due(retries: usize, released: Option<Duration>, elapsed: Duration) -> bool {
+    match (retries, released) {
+        (0 | 1, None) => elapsed > LAST_RETRY,
+        (2, None) => elapsed >= PAUSED,
+        (1, Some(at)) => elapsed > WINDOW || (elapsed > LAST_RETRY && at >= PAUSED / 2),
+        (2, Some(at)) => at >= PAUSED || (elapsed > WINDOW && at >= PAUSED / 2),
+        _ => false,
+    }
+}
+
+/// A refusal of a file that was held, with AGENTSPACE_DIAGNOSTIC set: exit 1, a line for each retry
+/// that was due, the line naming the file, and the refusal's, last, with no program started.
+fn assert_refused_after_retries(w: &World, done: &Done, released: Option<Duration>) {
+    assert_eq!(done.code, Some(1), "stderr:\n{}", done.stderr);
+    let lines = done.lines();
+    let n = retries(&done.stderr);
+    assert!(
+        refusal_is_due(n, released, done.elapsed),
+        "{n} retry lines in {:?}, hold released: {released:?}; stderr:\n{}",
+        done.elapsed,
+        done.stderr
+    );
+    assert_eq!(lines.len(), n + 2, "stderr:\n{}", done.stderr);
+    assert!(lines[..n].iter().all(|l| *l == RETRY), "{lines:?}");
+    assert!(lines[n].contains("leases.json"), "{lines:?}");
+    assert_eq!(lines[n + 1], unreadable(ALIAS));
+    assert!(done.elapsed < BOUND, "{:?}", done.elapsed);
+    assert!(done.stdout.is_empty(), "a refusal prints nothing on stdout");
+    assert!(w.calls().is_empty(), "a refusal starts no program");
+}
+
+/// A read held throughout, whose retries cannot be counted without AGENTSPACE_DIAGNOSTIC, took as
+/// long as one of the counts allows, and under BOUND. What every count shares is more than
+/// LAST_RETRY: two retries take two pauses, 800 milliseconds, and fewer mean LAST_RETRY had passed.
 fn assert_paused(done: &Done) {
-    assert!(done.elapsed >= PAUSED, "{:?}", done.elapsed);
+    assert!(
+        (0..=2).any(|n| refusal_is_due(n, None, done.elapsed)),
+        "{:?}",
+        done.elapsed
+    );
     assert!(done.elapsed < BOUND, "{:?}", done.elapsed);
 }
 
@@ -623,23 +681,59 @@ fn a_failure_that_is_not_a_sharing_violation_gets_no_retry() {
 }
 
 #[test]
-fn a_hold_that_outlasts_the_read_gets_two_retry_lines_and_the_refusal() {
+fn a_refusal_is_due_only_after_the_retries_its_time_allows() {
+    let ms = Duration::from_millis;
+    // The retries, when the hold was released if it was, the whole run, and whether it is right.
+    let cases = [
+        // Held throughout.
+        (2, None, 810, true),
+        (2, None, 650, false),
+        (1, None, 650, true),
+        (1, None, 601, true),
+        (1, None, 600, false),
+        (1, None, 450, false),
+        (0, None, 650, true),
+        (0, None, 600, false),
+        (0, None, 100, false),
+        (3, None, 1250, false),
+        (3, None, 5000, false),
+        // Released at once: refused only when a pause ended too late for another attempt.
+        (1, Some(20), 1001, true),
+        (2, Some(20), 1001, false),
+        (2, Some(420), 1001, true),
+        (2, Some(420), 1000, false),
+        (1, Some(20), 1000, false),
+        (2, Some(20), 1000, false),
+        // Released late: the last attempt still met the hold.
+        (1, Some(640), 650, true),
+        (1, Some(420), 450, false),
+        (1, Some(340), 650, false),
+        (2, Some(820), 830, true),
+        (2, Some(640), 830, false),
+        (0, Some(20), 5000, false),
+        (3, Some(20), 5000, false),
+    ];
+    for (n, released, elapsed, due) in cases {
+        assert_eq!(
+            refusal_is_due(n, released.map(ms), ms(elapsed)),
+            due,
+            "{n} retries in {elapsed} milliseconds, released at {released:?}"
+        );
+    }
+}
+
+#[test]
+fn a_hold_that_outlasts_the_read_gets_a_line_for_each_retry_and_the_refusal() {
     let w = World::new("held-through");
     let ready = lease(PREFIX, 1, "ready", Some(FUTURE));
     w.seed(&registry(true), Some(file(&[ready])));
     let held = hold(&w);
     let before = w.snapshot();
-    // With AGENTSPACE_DIAGNOSTIC: a line for each of the two retries, the line naming the file,
-    // and the refusal's, last. The read pauses 400 milliseconds before each retry.
+    // With AGENTSPACE_DIAGNOSTIC: a line for each of the two retries, or for fewer when the read was
+    // too slow to make both, the line naming the file, and the refusal's, last. The read pauses 400
+    // milliseconds before each retry.
     let done = start(&w, ALIAS, true).finish();
-    let lines = done.lines();
-    assert_eq!(done.code, Some(1), "stderr:\n{}", done.stderr);
-    assert_eq!(lines.len(), 4, "stderr:\n{}", done.stderr);
-    assert_eq!(lines[..2], [RETRY, RETRY]);
-    assert!(lines[2].contains("leases.json"), "{lines:?}");
-    assert_eq!(lines[3], unreadable(ALIAS));
-    assert_paused(&done);
-    assert!(w.calls().is_empty(), "a refusal starts no program");
+    assert_refused_after_retries(&w, &done, None);
     // Without it, the refusal alone, after the same pauses.
     let done = start(&w, ALIAS, false).finish();
     assert_refused(&w, &done, &before, &unreadable(ALIAS));
@@ -652,12 +746,21 @@ fn a_hold_released_on_the_first_retry_line_lets_the_connection_through() {
     let w = World::new("released-on-retry");
     let ready = lease(PREFIX, 1, "ready", Some(FUTURE));
     w.seed(&registry(true), Some(file(&[ready])));
-    let held = hold(&w);
+    let mut held = Some(hold(&w));
     let mut live = start(&w, ALIAS, true);
-    // The hold ends when the first retry line has reached stderr, never on a timer.
-    assert!(live.wait_for_retry_line(), "no retry line");
-    drop(held);
+    // The hold ends when the first retry line has reached stderr, never on a timer. With no such line
+    // it outlasts the run, which is judged as one held throughout: a first attempt that was too slow
+    // makes no retry.
+    let released = live.wait_for_retry_line().then(|| {
+        drop(held.take());
+        live.begun.elapsed()
+    });
     let done = live.finish();
+    if released.is_none() || done.code == Some(1) {
+        // The file was never free, or the read had no attempt left to make once it was.
+        assert_refused_after_retries(&w, &done, released);
+        return;
+    }
     let n = retries(&done.stderr);
     assert!((1..=2).contains(&n), "{n} retries");
     assert!(done.elapsed < BOUND, "{:?}", done.elapsed);
