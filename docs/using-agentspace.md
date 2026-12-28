@@ -5,15 +5,31 @@ RFC 2119 keywords; the capitals are load-bearing.
 **This is the guide for a project that uses agentspace's compute.** A project asks for compute with one
 command, `agentspace lease create`, run on Terry's laptop, and the table here is what that command can ask for.
 
+## The contract
+
+**This is what agentspace owes a project, and what it does not. It binds a project that uses agentspace, whether or not its
+agents have read it.** Not having read a warning in this guide is no defense, and what comes of it is the project's own
+problem. So a project's agent MUST read this part before its first lease.
+
+| | agentspace | The project |
+|---|---|---|
+| **Compute** | Gives a host of at least the size that was asked, and says so when it cannot | Asks for what its work needs, and releases what it does not |
+| **Storage** | Keeps each data disk, with what is on it, over a stop, a start and a change of size. No release and no lease's end deletes one today | Asks for enough, and says which disk may go. A removal is for good |
+| **Data** | **MUST NOT recover it, and MUST NOT copy it by itself.** What is deleted is gone, whoever deleted it | [Protects it, whole](#data-protection-is-the-projects). It MUST keep a copy, off the host, of what it cannot make again |
+| **The host** | Gives root, never takes it away, and keeps [what it manages](#agentspace-is-a-fully-managed-service) working and patched | Does what it likes with the rest. It MUST NOT change what agentspace manages. If it does, a host that does not come up, lost data and no more service are its own |
+| **The lease** | Stops the host when the last lease ends, or after an hour with no sign of life | MUST keep its lease alive while it works, by [working on the host or a touch](#proof-of-life). Programs that run when a host stops are ended |
+| **A change of this contract** | Says so in this guide and to each project's keeper, before it takes effect | Reads it |
+
+**It is strict, and it is the same for everybody.** agentspace owes no mending past it, and MAY retire a host whose project
+changed what agentspace manages. Where this part and the rest of the guide differ, that is a fault of the guide: tell
+agentspace's keeper.
+
 ## What a lease can ask for
 
 **From v1.16 a Linux size has half the memory it had: [what keeps
 yours](#changed-in-v116-a-linux-size-has-half-the-memory-it-had).** `--memory` and `--disk` work from v1.16 alone. When
 `agentspace lease create --help` does not list one, or says that the build does not serve it, leave it out.
 **From v1.17 a disk has a size alone: [what to leave out](#changed-in-v117-a-disk-has-a-size-alone).**
-
-**agentspace gives compute and storage. [Data protection is the project's](#data-protection-is-the-projects)**: what is
-deleted is gone, and agentspace MUST NOT bring it back.
 
 **Each line is whole: put the project's name in and run it.** `--wait` waits for the lease to be
 ready, for up to 30 minutes. The flags go together, except where the table says otherwise.
