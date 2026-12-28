@@ -13,6 +13,11 @@
 # `provision` against the stand-ins of host-provision-common.ps1. **No case reaches Tailscale, AWS or a host**: `curl` is a
 # stand-in in every run, which refuses any call it does not know, and answers from the scenario.
 #
+# From #0650 a full run on a host that no lease holds first sends the ahead command (D244 B5), which has the host fetch
+# Tailscale and, on one that was not ready, install it. So that one Run Command names Tailscale's script; it MUST hold no
+# key and no -Join, and the join stays over ssh alone. When a restart is due, the step runs before it, which the
+# `restart-first` results judge; gpu-setup-common.ps1 says how the stand-in answers the ahead command.
+#
 # Each run gives two results: what it did, and its secrecy. **The secrecy result searches every argument and the
 # environment of every program the run started, every standard input, stdout, stderr, the run's log and every file left in
 # the home**, plain, as UTF-16LE, as hex and as base64. The client's secret MAY be in the first request's standard input
@@ -101,12 +106,14 @@ $installed = "installed reason=$installedLine"
 # setup; the whole log's lines, the step's own word for word; the step's words on stderr, which are its progress line, a
 # skipped line's why or a warning; that nothing ssh, curl or Tailscale said is shown; and the record.
 # $Closes is the outcomes and reasons of the step's lines after `begun`. $Says is the stderr line after the progress line.
-function Add-TjProblems($P, $H, $S, $Run, [string]$Asks, [string]$Gpu, [string[]]$Closes, [string]$Says = '', [switch]$Quiet) {
+function Add-TjProblems($P, $H, $S, $Run, [string]$Asks, [string]$Gpu, [string[]]$Closes, [string]$Says = '', [switch]$Quiet, [switch]$Held) {
   Add-HpRunProblems $P $Run 0
   Add-TjAskedProblem $P $S $Asks
   Add-GsAskedProblem $P $S $Gpu
   $log = Get-GsLog $H
   $want = $fullShape.Replace('tailscale begun,tailscale installed,tailscale skipped', ((@('begun') + $Closes | ForEach-Object { "tailscale $(($_ -split ' ')[0])" }) -join ','))
+  # A host that a lease holds is sent no ahead command.
+  if ($Held) { $want = $want.Replace('gpu ahead,', ''); Add-GsAheadProblems $P @(Get-HpCalls $S) 'none' }
   Add-GsShapeProblem $P $log.Lines $want
   Add-TjLinesProblem $P $log.Lines $Closes
   $wantSaid = @(if (-not $Quiet) { $settingUp; if ($Says) { $Says } })
@@ -121,7 +128,12 @@ function Add-TjAskedProblem($P, $S, [string]$Want) {
   $got = @(Get-HpTailscaleAsked $S) -join ','
   if ($got -cne $Want) { $P.Add("The step asked not: $(if ($Want) { $Want } else { 'nothing' }). Found: $(Format-GsText $got)") }
   foreach ($c in @(Get-HpCalls $S)) {
-    if ($c['kind'] -ceq 'aws' -and (@($c['a']) -join "`n") -match 'tailscale') { $P.Add("Call $($c['n']) ($(Get-HpCallName $c)) names Tailscale to AWS") }
+    if ($c['kind'] -cne 'aws') { continue }
+    $text = @($c['a']) -join "`n"
+    # The ahead command names Tailscale's script, to fetch and install it, and nothing of a join.
+    if ((Get-GsArgument $c '--comment') -ceq $aheadComment) {
+      if ($text -match '-Join|-KeyStdin|tskey') { $P.Add("Call $($c['n']), the ahead command, holds something of a Tailscale join") }
+    } elseif ($text -match 'tailscale') { $P.Add("Call $($c['n']) ($(Get-HpCallName $c)) names Tailscale to AWS") }
   }
 }
 function Add-TjLinesProblem($P, $Lines, [string[]]$Closes) {
@@ -201,13 +213,13 @@ function Test-TjRun {
     New-Item -ItemType Directory -Force -Path (Assert-ConformancePath -ConformanceHome $h -Path (Split-Path -Parent (Get-HpLeasesFile $h))) | Out-Null
     $with = if ($Answers -is [scriptblock]) { & $Answers $h } else { $Answers }
     $env2 = if ($Extra -is [scriptblock]) { & $Extra $h } else { $Extra }
-    Set-GsScenario $h $s -Gpu $Gpu -More @{ tailscale = (Get-TjAnswers $with); secrets = $TsSecrets }
+    Set-GsScenario $h $s -Gpu $Gpu -More @{ tailscale = (Get-TjAnswers $with); secrets = $TsSecrets } -Ahead $(if ($Held) { 'none' } else { 'sent' })
     if ($Held) { Set-HpLeases $h @((New-GsLease $idHolds 'ready' '')) }
     $r = Invoke-GsProvision $h $s -Also @(if ($Quiet) { '-Quiet' }) -Extra $env2 -Timeout $Timeout
     # A closing line or a message MAY name a path of the home.
     $closes = @($Closes | ForEach-Object { $_.Replace('{HOME}', $h.Root) })
     $p = New-HpProblems
-    Add-TjProblems $p $h $s $r $Asks $Checks $closes ($Says.Replace('{HOME}', $h.Root)) -Quiet:$Quiet
+    Add-TjProblems $p $h $s $r $Asks $Checks $closes ($Says.Replace('{HOME}', $h.Root)) -Quiet:$Quiet -Held:$Held
     Write-HpProblems $name $p
     Write-TjSecrecy $What $SecrecyTag $h $s $r
   }
@@ -405,7 +417,7 @@ function Test-TjViewerFails {
     $p = New-HpProblems
     Add-HpRunProblems $p $r 1
     Add-TjAskedProblem $p $s 'address,install,token,key,join'
-    Add-GsShapeProblem $p $log.Lines 'run begun,deploy done,start done,sync done,bootstrap done,gpu begun,gpu done,tailscale begun,tailscale installed,tailscale done,gpu failed'
+    Add-GsShapeProblem $p $log.Lines 'run begun,deploy done,start done,gpu ahead,sync done,bootstrap done,gpu begun,gpu ahead,gpu done,tailscale begun,tailscale installed,tailscale done,gpu failed'
     Add-TjLinesProblem $p $log.Lines @($installed, "done reason=$joinedLine")
     Add-TjShownProblem $p $r $log
     $asked = @(Get-HpGpuAsked $s)
@@ -429,6 +441,67 @@ Test-TjViewerFails -Id 'viewer-broken' -What 'a viewer that still does not work 
   -Gpu @{ 'viewer check' = @($works, $broken) } -Message "agentspace: The GPU setup of $hostId failed at its viewer: it still does not work after Tailscale was set up: DCV does not answer." `
   -Sentence "This host's setup failed: gpu." -Checks 5 -Timeout 900
 
+# ---- A restart is due ------------------------------------------------------------------------------------------------------------
+# One part is missing, its install asks for a restart and the new boot answers at once. The step's work is then done
+# between the last install and the restart, once, and the viewer's check of its own is not made, since the checks after
+# the restart cover it (D244 B5).
+$restartGpu = @{
+  'desktop check'   = @("agentspace-result 10 No one is signed in.`r`n", "agentspace-result 0 The desktop works.`r`n")
+  'desktop install' = @("agentspace-result 3010 The desktop is set up.`r`n")
+}
+# A run of such a host. $Answers is a script block that gives what differs from a join that goes well; $Judge adds the
+# case's own problems.
+function Test-TjRestart {
+  param([string]$Id, [string]$What, [string]$Does, [string]$Tag, [scriptblock]$Answers, [scriptblock]$Judge)
+  if (-not (Get-Selected $Id)) { return }
+  $name = "${ts}: ${What}: $Does $Tag"
+  Invoke-HpInHome -Name $name -Body {
+    param($h, $s)
+    Initialize-GsHome $h $s
+    Set-TjClient $h $s
+    New-Item -ItemType Directory -Force -Path (Assert-ConformancePath -ConformanceHome $h -Path (Split-Path -Parent (Get-HpLeasesFile $h))) | Out-Null
+    Set-GsScenario $h $s -Gpu $restartGpu -More @{ tailscale = (Get-TjAnswers (& $Answers $h)); secrets = $TsSecrets }
+    $r = Invoke-GsProvision $h $s -Timeout 240
+    $p = New-HpProblems
+    Add-TjAskedProblem $p $s 'address,install,token,key,join'
+    & $Judge $p $h $s $r
+    Write-HpProblems $name $p
+    Write-TjSecrecy $What $all $h $s $r
+  }
+}
+# The problems of a run whose restart is made: the GPU sends, one restart, the step's work before the mark, the log's
+# lines in their order and the record.
+function Add-TjRestartedProblems($P, $H, $S, $Run, [string[]]$Closes) {
+  Add-HpRunProblems $P $Run 0
+  Add-GsAskedProblem $P $S "$once,desktop install,mark,restart,boot,$once"
+  $calls = @(Get-HpCalls $S)
+  $sends = @($calls | Where-Object { $_['kind'] -eq 'aws' -and (Get-GsArgument $_ '--comment') -ceq 'agentspace provision: gpu' })
+  $step = @($calls | Where-Object { $_['tailscale'] })
+  if ($sends.Count -ge 6 -and @($step | Where-Object { $_['n'] -lt $sends[3]['n'] -or $_['n'] -gt $sends[4]['n'] }).Count -ne 0) { $P.Add('The step''s work was not all between the install and the mark of the restart') }
+  $lines = (@('begun') + $Closes | ForEach-Object { "tailscale $(($_ -split ' ')[0])" }) -join ','
+  $log = Get-GsLog $H
+  Add-GsShapeProblem $P $log.Lines ($fullShape.Replace('gpu done,tailscale begun,tailscale installed,tailscale skipped', "gpu installing,gpu installed,$lines,gpu restarting,gpu restarted,gpu done"))
+  Add-TjLinesProblem $P $log.Lines $Closes
+  Add-TjShownProblem $P $Run $log
+  $rec = Get-GsRecord $H
+  if ($null -eq $rec -or $rec['state'] -cne 'ready') { $P.Add("The host is not recorded ready. Found: $(Format-GsRecord $rec)") }
+  Add-GsNoNoteProblem $P $H
+}
+Test-TjRestart -Id 'restart-first' -What 'a join by a key on a host whose setup needs a restart' -Does 'Tailscale is set up and joined once, before the restart, the viewer is not checked for the step, and the host restarts once and is ready' `
+  -Tag '(plants ts43-no-step-before-restart, ts44-step-twice, ts45-viewer-checked-before-restart)' -Answers { param($h) @{} } `
+  -Judge { param($p, $h, $s, $r) Add-TjRestartedProblems $p $h $s $r @($installed, "done reason=$joinedLine") }
+Test-TjRestart -Id 'restart-first-fails' -What 'a join that fails before a restart that is due' -Does 'it is one warning, the restart is made all the same, and the step is not made again after it' `
+  -Tag '(plants ts43-no-step-before-restart, ts44-step-twice)' -Answers { param($h) @{ join = (New-TjHost "Joining.`r`nTailscale did not take the key." 1) } } `
+  -Judge { param($p, $h, $s, $r) Add-TjRestartedProblems $p $h $s $r @($installed, "warning reason=${noJoin}Tailscale did not take the key.") }
+Test-TjRestart -Id 'restart-first-held' -What 'a lease that becomes ready while the host joins, before a restart that is due' -Does 'the leases are read after the step, so the host is neither marked nor restarted and the run says to release the other leases first' `
+  -Tag '(plants gs16-held-restart-not-asked, ts43-no-step-before-restart, ts46-leases-read-before-step)' -Answers { param($h) @{ join = (New-TjHost $joinedLine 0 (New-TjLeaseWrite $h)) } } `
+  -Judge {
+    param($p, $h, $s, $r)
+    Add-HpRunProblems $p $r 1
+    Add-GsAskedProblem $p $s "$once,desktop install"
+    Add-GsStderrProblem $p $r "agentspace: The GPU setup of $hostId failed at its restart: the host is serving other leases, so it is not restarted. Release them first. What was installed needs a restart."
+  }
+
 # ---- Runs with no such step ------------------------------------------------------------------------------------------------------------------
 # A run that MUST ask nothing: no call of curl, none of the three commands, no line in its log and no word on stderr.
 function Add-TjNothingProblems($P, $S, $Run, $Lines) {
@@ -449,7 +522,7 @@ if (Get-Selected 'quick') {
     if (Invoke-GsFullRun $p $h $s) {
       Set-TjClient $h $s
       $before = @((Get-GsLog $h).Lines).Count
-      Set-GsScenario $h $s -More @{ tailscale = (Get-TjAnswers); secrets = $TsSecrets }
+      Set-GsScenario $h $s -More @{ tailscale = (Get-TjAnswers); secrets = $TsSecrets } -Ahead 'none'
       $r = Invoke-GsProvision $h $s
       $new = @((Get-GsLog $h).Lines | Select-Object -Skip $before)
       if (@($new | Where-Object { $_.Step -ceq 'quick' -and $_.Outcome -ceq 'begun' }).Count -ne 1) { $p.Add("The second run was not a quick start. Found: $(Format-GsLog $new)") }
@@ -467,7 +540,7 @@ if (Get-Selected 'plain-windows') {
     $p = New-HpProblems
     Initialize-GsHome $h $s -Type 'm8a.4xlarge'
     Set-TjClient $h $s
-    Set-GsScenario $h $s -Type 'm8a.4xlarge' -More @{ tailscale = (Get-TjAnswers); secrets = $TsSecrets }
+    Set-GsScenario $h $s -Type 'm8a.4xlarge' -More @{ tailscale = (Get-TjAnswers); secrets = $TsSecrets } -Ahead 'none'
     $r = Invoke-GsProvision $h $s
     Add-TjNothingProblems $p $s $r (Get-GsLog $h).Lines
     Write-HpProblems $name $p

@@ -6,6 +6,12 @@
 # failure says it found, and the seeded leases. It dot-sources host-provision-common.ps1 (and so helpers.ps1 and the
 # harness), writes no result and runs nothing by itself. Moved out of test-gpu-setup.ps1 by E1.15-T02-S08; every write
 # goes through host-provision-common.ps1's Write-HpFile, and every ID is made up.
+#
+# From #0650 a full run of a host with a GPU that no lease holds sends one Run Command more, the ahead command (D244
+# B5; docs/operator.md, The GPU setup). The stand-in of host-provision-common.ps1 answers a send with another comment
+# as it answers the patch check's, so Set-GsScenario gives the run's sends as a list, the ahead's own at its place, and
+# writes the ahead command's end where the stand-in reads a made-up command's end from. **A run that sends no ahead
+# command MUST be given -Ahead none**, else its patch check gets the ahead's ID.
 . (Join-Path $PSScriptRoot 'host-provision-common.ps1')
 
 $hostId = $script:HpHostId
@@ -14,8 +20,79 @@ $oldTime = '2026-01-01T00:00:00Z'
 $zone = 'us-east-2a'
 # A full run of a host with a GPU that no lease holds, where all three parts work and no Tailscale client is stored: it
 # installs Tailscale, joins nothing, and so checks the viewer once more (docs/operator.md, "Joining Tailscale by a key").
-$fullShape = 'run begun,deploy done,start done,sync done,bootstrap done,gpu begun,gpu done,tailscale begun,tailscale installed,tailscale skipped,resync done,record done,place done placed=0,run done'
+# The first `gpu ahead` line says what the ahead command was sent to do, the second what it answered at the step's start.
+$fullShape = 'run begun,deploy done,start done,gpu ahead,sync done,bootstrap done,gpu begun,gpu ahead,gpu done,tailscale begun,tailscale installed,tailscale skipped,resync done,record done,place done placed=0,run done'
 $fullAsked = 'driver check,desktop check,viewer check,viewer check'
+
+# ---- The ahead command -------------------------------------------------------------------------------------------------
+$aheadComment = 'agentspace provision: gpu ahead'
+$aheadId = '99999999-aaaa-4000-8000-000000000001'
+# What the ahead command answers when it ended and its work went well, after `agentspace-result 0 `.
+$aheadWords = 'fetched: driver 0 in 55 s, viewer 0 in 4 s, route 0 in 3 s'
+$aheadSend = '{"Command":{"CommandId":"' + $aheadId + '"}}'
+$zeroSend = '{"Command":{"CommandId":"00000000-0000-0000-0000-000000000000"}}'
+function Get-GsArgument($Call, [string]$Flag) {
+  $a = @($Call['a'])
+  $i = [Array]::IndexOf($a, $Flag)
+  if ($i -lt 0 -or $i + 1 -ge $a.Count) { return $null }
+  $a[$i + 1]
+}
+function Get-GsAheadSends($Calls) { @($Calls | Where-Object { $_['kind'] -eq 'aws' -and $_['a'][0] -ceq 'ssm' -and $_['a'][1] -ceq 'send-command' -and (Get-GsArgument $_ '--comment') -ceq $aheadComment }) }
+function Get-GsAheadAsks($Calls) { @($Calls | Where-Object { $_['kind'] -eq 'aws' -and $_['a'][0] -ceq 'ssm' -and $_['a'][1] -ceq 'get-command-invocation' -and (Get-GsArgument $_ '--command-id') -ceq $aheadId }) }
+# The one command string of the ahead command's send, or an empty text.
+function Get-GsAheadCommand($Send) {
+  try { [string]@((ConvertFrom-Json -InputObject (Get-GsArgument $Send '--parameters')).commands)[0] } catch { '' }
+}
+# The ahead command's end, as the stand-in gives it to whoever asks.
+function New-GsAheadEnd([string]$Status = 'Success', [string]$Out = "agentspace-result 0 $aheadWords`r`n") {
+  [ordered]@{ Status = $Status; StatusDetails = $Status; ResponseCode = $(if ($Status -ceq 'Success') { 0 } else { -1 }); StandardOutputContent = $Out; StandardErrorContent = '' }
+}
+# Problems of the ahead command of one run. $Kind is `install` for one that fetches and installs, `fetch` for one that
+# fetches alone, and `none` for a run that MUST send none. A run that sends one sends it once, after the deploy and
+# before the first sync, and waits for it nowhere before the sync.
+function Add-GsAheadProblems($P, $Calls, [ValidateSet('install', 'fetch', 'none')][string]$Kind) {
+  $sends = @(Get-GsAheadSends $Calls)
+  if ($Kind -ceq 'none') {
+    if ($sends.Count -ne 0) { $P.Add("An ahead command was sent $($sends.Count) time(s), and none MUST be. Found: $(Format-GsText (Get-GsAheadCommand $sends[0]))") }
+    return
+  }
+  if ($sends.Count -ne 1) { $P.Add("The ahead command was sent $($sends.Count) times, not once"); return }
+  $c = $sends[0]
+  if ((Get-GsArgument $c '--instance-ids') -cne $hostId) { $P.Add('The ahead command is not sent to the host''s instance') }
+  if ((Get-GsArgument $c '--document-name') -cne 'AWS-RunPowerShellScript') { $P.Add("The ahead command does not name AWS-RunPowerShellScript. Found: $(Format-GsText (Get-GsArgument $c '--document-name'))") }
+  if ((Get-GsArgument $c '--timeout-seconds') -cne '300') { $P.Add("The ahead command has no --timeout-seconds 300. Found: $(Format-GsText (Get-GsArgument $c '--timeout-seconds'))") }
+  if ((Get-GsArgument $c '--region') -cne 'us-east-2') { $P.Add("The ahead command is not sent in the host's region. Found: $(Format-GsText (Get-GsArgument $c '--region'))") }
+  $json = $null
+  try { $json = ConvertFrom-Json -InputObject (Get-GsArgument $c '--parameters') -AsHashtable } catch { }
+  if ($null -eq $json) { $P.Add('The ahead command''s --parameters is not JSON') }
+  elseif ((@($json.Keys | Sort-Object) -join ',') -cne 'commands,executionTimeout' -or (@($json['executionTimeout']) -join ',') -cne '3600') { $P.Add("The ahead command's parameters are not commands and an executionTimeout of 3600. Found: $(Format-GsText (@($json.Keys | Sort-Object) -join ' ')) $(Format-GsText (@($json['executionTimeout']) -join ','))") }
+  $command = Get-GsAheadCommand $c
+  if (-not $command.Contains('agentspace-result')) { $P.Add('The ahead command does not print the agentspace-result line') }
+  if (-not $command.Contains('C:\Program Files\PowerShell\7\pwsh.exe')) { $P.Add('The ahead command does not name PowerShell 7 by its full path') }
+  if ($command -cnotmatch '\balive\b') { $P.Add('The ahead command does not name the proof of life') }
+  # It waits for each script at the bytes the operator holds, which are the repository's.
+  foreach ($script in 'agentspace-desktop-setup.ps1', 'agentspace-tailscale.ps1', 'agentspace-dcv.ps1', 'agentspace-gpu.ps1') {
+    $hash = (Get-FileHash -LiteralPath (Join-Path $script:HpRepo "box/windows/$script") -Algorithm SHA256).Hash
+    if (-not $command.Contains($script)) { $P.Add("The ahead command does not name $script") }
+    if ($command.IndexOf($hash, [StringComparison]::OrdinalIgnoreCase) -lt 0) { $P.Add("The ahead command does not hold the SHA-256 of box/windows/$script") }
+  }
+  if ($command -cnotmatch '-Fetch\b') { $P.Add('The ahead command fetches nothing') }
+  if ($Kind -ceq 'install') {
+    if ($command -cnotmatch '-Install\b') { $P.Add('The ahead command of a host that was not ready installs nothing') }
+    if (-not $command.Contains('Global\agentspace-gpu-install')) { $P.Add('The ahead command that installs does not take the installs'' mutex') }
+    if ($command -cnotmatch '-Gpu\b\W+l4\b') { $P.Add('The ahead command that installs does not give the driver -Gpu l4') }
+  } elseif ($command -cmatch '-Install\b') { $P.Add('The ahead command of a host that was ready installs, where it MUST only fetch') }
+  foreach ($not in @(@('3010', 'the digits 3010'), @('{{', 'two braces in a row'), @('}}', 'two braces in a row'), @('-Join', '-Join'), @('-KeyStdin', '-KeyStdin'), @('tskey', 'a Tailscale key''s prefix'), @($hostId, 'the instance''s ID'))) {
+    if ($command.Contains($not[0])) { $P.Add("The ahead command holds $($not[1])") }
+  }
+  # Sent after the deploy and before the first sync, and not waited for there.
+  $deploy = @($Calls | Where-Object { $_['kind'] -eq 'aws' -and (Get-HpCallName $_) -ceq 'aws cloudformation deploy' })
+  $sync = @($Calls | Where-Object { $_['kind'] -eq 'scp' -or ($_['kind'] -eq 'aws' -and (Get-GsArgument $_ '--comment') -ceq 'agentspace sync: patch check') })
+  if ($deploy.Count -gt 0 -and $c['n'] -lt $deploy[0]['n']) { $P.Add('The ahead command was sent before the deploy') }
+  if ($sync.Count -gt 0 -and $c['n'] -gt $sync[0]['n']) { $P.Add('The ahead command was sent after the first sync had begun') }
+  $asks = @(Get-GsAheadAsks $Calls)
+  if ($sync.Count -gt 0 -and @($asks | Where-Object { $_['n'] -lt $sync[0]['n'] }).Count -gt 0) { $P.Add('The ahead command was waited for before the first sync') }
+}
 
 # ---- The home and the runs ------------------------------------------------------------------------------------------
 # The Windows host's record, `ready` unless given, of the type given, with no fingerprint, so that its first run is a
@@ -31,14 +108,20 @@ function Initialize-GsHome {
 function New-GsDescribe {
   New-HpStep (ConvertTo-Json -Compress -Depth 8 -InputObject @{ Reservations = @(@{ Instances = @(@{ State = @{ Name = 'running' }; LaunchTime = '2020-01-01T00:00:00+00:00'; Placement = @{ AvailabilityZone = $zone } }) }) })
 }
-# $More adds keys of its own to the scenario, such as `tailscale` and `secrets`.
-function Set-GsScenario($H, $S, [string]$Type = 'g6.4xlarge', [hashtable]$Gpu = @{}, [hashtable]$More = @{}) {
+# $More adds keys of its own to the scenario, such as `tailscale` and `secrets`. The ahead command is the run's first
+# send-command, or the one after $AheadAt others; $Ahead `none` is a run that sends none. $AheadEnd is what its end
+# reads, and $Sends, when given, the whole list of the answers of send-command.
+function Set-GsScenario($H, $S, [string]$Type = 'g6.4xlarge', [hashtable]$Gpu = @{}, [hashtable]$More = @{}, [ValidateSet('sent', 'none')][string]$Ahead = 'sent', [int]$AheadAt = 0, $AheadEnd = $null, [string[]]$Sends = @()) {
   $aws = @{
     'cloudformation describe-stacks' = @((New-HpStack $stack 'UPDATE_COMPLETE' $hostId $Type))
     'cloudformation deploy'          = @((New-HpStep "deploy-out`n"))
     'ec2 describe-instances'         = @((New-GsDescribe))
     'ec2 describe-instance-type-offerings' = @((New-HpStep (ConvertTo-Json -Compress -Depth 8 -InputObject @{ InstanceTypeOfferings = @(@{ InstanceType = $Type; Location = $zone }) })))
   }
+  if ($Sends.Count -eq 0 -and $Ahead -ceq 'sent') { $Sends = @(@($zeroSend) * $AheadAt) + @($aheadSend, $zeroSend) }
+  if ($Sends.Count -gt 0) { $aws['ssm send-command'] = @(foreach ($answer in $Sends) { if ($answer -clike 'An error occurred*') { New-HpStep '' "$answer`n" 254 } else { New-HpStep $answer } }) }
+  if ($null -eq $AheadEnd) { $AheadEnd = New-GsAheadEnd }
+  Write-HpFile -H $H -Path (Join-Path $S.Dir "gpu-$aheadId.json") -Text (ConvertTo-Json -Compress -InputObject $AheadEnd)
   $scenario = @{ aws = $aws; gpu = $Gpu }
   foreach ($k in $More.Keys) { $scenario[$k] = $More[$k] }
   Set-HpScenario -H $H -S $S -LockProject 'agentspace' -Scenario $scenario
