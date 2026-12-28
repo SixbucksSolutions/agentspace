@@ -92,9 +92,11 @@ BASH = ("bash -c 'f=$(mktemp) || exit 97; cat > \"$f\"; if [ \"$(tail -c 10 \"$f
         "bash \"$f\" < /dev/null; c=$?; rm -f \"$f\"; exit $c'")
 # A bare host has Windows PowerShell 5.1 alone, which reads a file without a byte order mark in its own code page.
 BOOT51 = r"""$ErrorActionPreference='Stop'; $ProgressPreference='SilentlyContinue'
-$u=New-Object Text.UTF8Encoding($false); try { [Console]::OutputEncoding=$u } catch { }
-$t=(New-Object IO.StreamReader([Console]::OpenStandardInput(),$u)).ReadToEnd()
-if (-not $t.EndsWith('#fleet-end')) { 'The script came cut off, and nothing of it was run'; exit 98 }
+try { [Console]::OutputEncoding=New-Object Text.UTF8Encoding($false) } catch { }
+$b=New-Object Text.StringBuilder; $whole=$false
+foreach ($line in $input) { if ("$line".Trim() -eq '#fleet-end') { $whole=$true; break }; [void]$b.Append("$line".Trim()) }
+if (-not $whole) { 'The script came cut off, and nothing of it was run'; exit 98 }
+$t=[Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($b.ToString()))
 $f=[IO.Path]::GetTempPath() + [guid]::NewGuid().ToString('N') + '.ps1'
 [IO.File]::WriteAllText($f,$t,(New-Object Text.UTF8Encoding($true))); $c=99
 $ErrorActionPreference='Continue'
@@ -656,7 +658,11 @@ class Host:
                 raise
         else:
             raise Trouble("Its run did not end at its first copy, so it is not bare")
-        return {"ready_s": round(time.monotonic() - began, 1), "answer_s": None, "steps": steps}
+        ready = time.monotonic()
+        code, out, err = self.ssh_run("echo ok", seconds=300)
+        if code != 0:
+            raise Trouble(f"ssh to a bare host: {ended(code)}: {last_line(err, out)}")
+        return {"ready_s": round(ready - began, 1), "answer_s": round(time.monotonic() - ready, 1), "steps": steps}
 
     def events(self):
         """What AWS did for its stack: the seconds since the first, the resource and its state. A look, so it fails nothing."""
@@ -685,7 +691,11 @@ class Host:
 
     def script(self, text, seconds):
         way = BASH if self.platform.startswith("linux/") else POWERSHELL51 if self.host["bare"] else fleet.BOOTSTRAP
-        code, out, err = self.ssh_run(way, given=text.rstrip() + b"\n#fleet-end", seconds=seconds)
+        if self.host["bare"]:  # As lines of base64, so that no code page touches it and the last line ends the reading.
+            text = base64.encodebytes(text) + b"#fleet-end\n"
+        else:
+            text = text.rstrip() + b"\n#fleet-end"
+        code, out, err = self.ssh_run(way, given=text, seconds=seconds)
         return code, out + ("\n[stderr]\n" + err if err.strip() else "")
 
     # -- Its end
@@ -866,6 +876,9 @@ class Work:
             return 0, "\n".join(self.status()) + "\n"
         if act == "script":
             return self.script(job)
+        if act == "build":
+            self.builds.bin(job.get("commit"))
+            return 0, f"The programs of {job['commit'][:8]} are there\n"
         if act == "make":
             rows = self.make(job)
         elif act in ("size", "restart", "update"):
@@ -1083,6 +1096,8 @@ def ec2(a):
     elif a.command == "script":
         job |= {"name": a.host, "script": base64.b64encode(sys.stdin.buffer.read()).decode(), "timeout": a.timeout}
         timeout = a.timeout
+    elif a.command == "build":
+        job |= {"commit": spool_of.commit(a.repo, a.commit)}
     elif a.command != "status":
         job |= {"hosts": a.hosts}
         if a.command == "size":
@@ -1142,6 +1157,8 @@ def main():
     command("retire", "Destroys hosts with their disks", hosts=True)
     command("times", "Prints the kept timings of hosts, side by side", hosts=True)
     command("status", "One line a host")
+    c = command("build", "Has the laptop build a pushed commit's programs now, so that a later make need not wait for them")
+    c.add_argument("--commit", required=True)
     command("feed", "What the relay runs on the EC2 host")
     c = command("script", "Runs standard input on a host: bash on Linux, PowerShell on Windows, 5.1 on a bare one")
     c.add_argument("host", metavar="HOST")

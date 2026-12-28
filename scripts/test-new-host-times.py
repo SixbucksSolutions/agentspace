@@ -139,15 +139,15 @@ if alias == "ec2-stand-in":
 parts = alias.split(".")
 name = parts[1]
 conf = config()
-kind = "probe" if command == "exit 0" else command.split()[0]
+kind = "probe" if command in ("exit 0", "echo ok") else command.split()[0]
 note("calls.jsonl", args=[alias, kind], host=name, userprofile=os.environ.get("USERPROFILE"))
-if command == "exit 0":
-    sys.exit(0)
+if kind == "probe":
+    sys.exit(conf.get("probe_exit", 0))
 data = sys.stdin.buffer.read()
 count = len([x for x in os.listdir(p("scripts"))])
 with open(p("scripts", "%03d-%s.txt" % (count, name)), "wb") as handle:
     handle.write(data)
-note("calls.jsonl", args=["script-came", "whole" if data.endswith(b"\n#fleet-end") else "cut"], host=name)
+note("calls.jsonl", args=["script-came", "whole" if data.rstrip(b"\n").endswith(b"\n#fleet-end") else "cut"], host=name)
 if name in conf.get("hold_script", []):
     wait_file("go")
 home = p("host", name)
@@ -158,6 +158,11 @@ if command.startswith("bash -c "):
 shell, blob = command.split()[0], command.split()[-1]
 with open(p("boot-%s.ps1" % shell), "w", encoding="utf-8") as handle:
     handle.write(base64.b64decode(blob).decode("utf-16-le"))
+if shell == "powershell":  # The boot itself runs, with the PowerShell that is here in the place of 5.1.
+    boot = base64.b64decode(blob).decode("utf-16-le").replace('"$PSHOME\\powershell.exe"', "'" + config()["pwsh"] + "'")
+    argv = [config()["pwsh"], "-NoProfile", "-NonInteractive", "-EncodedCommand",
+            base64.b64encode(boot.encode("utf-16-le")).decode()]
+    sys.exit(follow(subprocess.Popen(argv, stdin=subprocess.PIPE, env=env, cwd=home), data))
 with open(os.path.join(home, "script.ps1"), "wb") as handle:
     handle.write(data)
 sys.exit(follow(subprocess.Popen([config()["pwsh"], "-NoProfile", "-NonInteractive", "-File",
@@ -1190,9 +1195,9 @@ class Bare(Lab):
         self.assertEqual(provision["names"], ["AGENTSPACE_SCP_CMD", "AGENTSPACE_SSH_CMD", "AGENTSPACE_SSH_DIR"])
         self.assertEqual(self.calls("lease", "create"), [])
         mark = len(self.lines())
-        code, said = self.ec2("script", self.NAME_, text="'it ran'\n")
-        self.assertEqual(code, 0, said)
-        self.assertIn("it ran", said)
+        code, said = self.ec2("script", self.NAME_, text="'it ran ' + [int][char]'\u00e9'\nexit 7\n")
+        self.assertEqual(code, 7, said)
+        self.assertIn("it ran 233", said)
         used = [(c["program"], c["args"][:2]) for c in self.lines()[mark:]]
         self.assertEqual(used[0], ("agentspace-operator", ["status", "-Host"]), used)
         self.assertEqual(used[1], ("ssh", ["agentspace-host.%s.windows-amd64" % self.NAME_, "powershell"]), used)
@@ -1201,6 +1206,19 @@ class Bare(Lab):
         self.assertEqual(self.ec2("restart", self.NAME_)[0], 1)
         self.assertEqual(self.ec2("first-work", self.NAME_)[0], 1)
         self.parse(self.path("stand/boot-powershell.ps1"))
+
+    def test_a_bare_host_that_ssh_does_not_reach_is_a_failure(self):
+        self.relay()
+        self.conf(probe_exit=255)
+        self.assertIn("FAILED. ssh to a bare host: exit 255", self.make("--bare", systems="win", code=1))
+
+    def test_a_build_can_be_asked_for_alone(self):
+        self.relay()
+        code, said = self.ec2("build", "--commit", NEW)
+        self.assertEqual(code, 0, said)
+        self.assertEqual((len(self.calls("xtask")), self.calls("lease", "create")), (1, []))
+        self.make()
+        self.assertEqual(len(self.calls("xtask")), 1)
 
     def parse(self, *paths):
         code = ("$bad = 0; foreach ($f in $args) { $errors = $null; "
