@@ -100,7 +100,7 @@ const NOT_STARTED: &str =
 const LINK_TITLE: &str = "To let this host join Tailscale, open this link and approve it:";
 const HOLDING: &str = "Opening the connection that keeps the host up.";
 /// Said in its place when the connection is opened again for the sake of its port.
-const TAKEN: &str = "Another program has taken the tunnel's port on this machine, so the connection is opened again on another port.";
+const ANOTHER_PORT: &str = "The tunnel's port on this machine could not be opened, so the connection is opened again on another port.";
 /// Said with the fingerprint, and in its place.
 const SHA1_TITLE: &str = "The SHA-1 fingerprint of the host's certificate, read on the host:";
 const COMPARE: &str = "If the viewer asks about the certificate, trust it only when all 20 pairs match. If any pair differs, go back and stop.";
@@ -505,13 +505,24 @@ fn fingerprint(stdout: &[u8]) -> Option<[String; 2]> {
 /// **It MUST NOT be a fixed one, DCV's own included**: two commands that start together would both
 /// find it free, and the second would then show the first one's desktop, with nothing said.
 fn free_port(tried: &[u16]) -> Option<u16> {
-    let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).ok()?;
-    let port = listener.local_addr().ok()?.port();
-    if tried.contains(&port) {
-        // This one is still held here, so the system gives another.
-        return free_port(tried);
+    untried(tried, || {
+        let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).ok()?;
+        let port = listener.local_addr().ok()?.port();
+        Some((port, listener))
+    })
+}
+
+/// The first port of `next`'s that is none of `tried`. What `next` gave with each is held until then,
+/// so that the system gives another.
+fn untried<L>(tried: &[u16], mut next: impl FnMut() -> Option<(u16, L)>) -> Option<u16> {
+    let mut held = Vec::new();
+    loop {
+        let (port, listener) = next()?;
+        held.push(listener);
+        if !tried.contains(&port) {
+            return Some(port);
+        }
     }
-    Some(port)
 }
 
 /// The answer to the question of the host's certificate.
@@ -951,7 +962,11 @@ impl Connection<'_> {
             // At `DEBUG1` ssh says when its own listener is given a connection, which is the proof
             // that the port is its own ([`forwarded`]), whatever the person's own configuration says.
             let args = ["-o", "LogLevel=DEBUG1", "-L", &forward];
-            let saying = if tried.is_empty() { HOLDING } else { TAKEN };
+            let saying = if tried.is_empty() {
+                HOLDING
+            } else {
+                ANOTHER_PORT
+            };
             let held = self.start_held(saying, &args, Some(forwarded(port)))?;
             tried.push(port);
             match self.port_said(&held, port) {

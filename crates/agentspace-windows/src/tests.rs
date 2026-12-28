@@ -815,7 +815,12 @@ mod run {
         let left = names(&dir.join(WORK));
         assert!(left.is_empty(), "left in the working folder: {left:?}");
         let crate_folder = Path::new(env!("CARGO_MANIFEST_DIR"));
-        assert_eq!(names(crate_folder), CRATE_FOLDER, "the crate's folder");
+        assert_eq!(
+            names(crate_folder),
+            CRATE_FOLDER,
+            "the crate's folder holds something else. A `Microsoft` folder there MAY be one that these \
+             tests left before #0592: delete it by hand"
+        );
     }
 
     /// The names in a folder, sorted.

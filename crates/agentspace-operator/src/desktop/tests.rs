@@ -170,12 +170,33 @@ fn the_fingerprint_is_shown_as_the_viewer_shows_it() {
 }
 
 /// The tunnel's port is never a fixed one: two that are found together differ, and neither is DCV's.
-/// One that was tried is not given again, though nothing has it.
+/// Each is let go. Another program MAY take one at once, and not five in a row.
 #[test]
 fn a_tunnels_port_is_the_systems_and_is_let_go() {
     let first = free_port(&[]).unwrap();
     let second = free_port(&[first]).unwrap();
     assert!(first != second && first != DCV_PORT && second != DCV_PORT);
+    let is_let_go = (0..5).any(|_| {
+        let port = free_port(&[]).unwrap();
+        TcpListener::bind((Ipv4Addr::LOCALHOST, port)).is_ok()
+    });
+    assert!(is_let_go);
+}
+
+/// A port that was tried is not given again, though the system gives it again, and what the system
+/// gave is held until another came.
+#[test]
+fn a_port_that_was_tried_is_passed_over() {
+    let held = std::rc::Rc::new(());
+    let mut systems = [5, 6, 5, 7].into_iter();
+    let port = untried(&[5, 6], || {
+        let given = 4 - systems.len();
+        assert_eq!(std::rc::Rc::strong_count(&held), 1 + given);
+        systems.next().map(|port| (port, held.clone()))
+    });
+    assert_eq!(port, Some(7));
+    assert_eq!(std::rc::Rc::strong_count(&held), 1, "all are let go");
+    assert_eq!(untried(&[5], || None::<(u16, ())>), None);
 }
 
 /// Over Tailscale the picture does not go through the connection that is lost, and only there is it

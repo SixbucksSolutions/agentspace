@@ -8380,11 +8380,11 @@ ssh -T -o BatchMode=yes -o LogLevel=DEBUG1 -L 127.0.0.1:<port>:127.0.0.1:8443 <a
   #0632). ssh cannot choose the port of a `-L` itself, so the command chooses it, and another program
   MAY take it in the seconds before ssh opens it. The failed ssh MUST be ended before the next one is
   started, and each try waits for the host's first answer anew. Each further try is said in place of
-  `Opening the connection that keeps the host up.`, as `Another program has taken the tunnel's port on
-  this machine, so the connection is opened again on another port.` Everything after it uses the port of
-  the try that worked. **Nothing but one of those two lines from ssh is a reason to try again.** The
-  command fails with `agentspace: The tunnel's port on this machine could not be opened.` after the
-  third try, and after the first when the 10 seconds pass with neither line or ssh closes its stderr. An
+  `Opening the connection that keeps the host up.`, as `The tunnel's port on this machine could not be
+  opened, so the connection is opened again on another port.` Everything after it uses the port of the
+  try that worked. **Nothing but one of those two lines from ssh is a reason to try again.** The command
+  fails with `agentspace: The tunnel's port on this machine could not be opened.` after the third try,
+  and at once after any try in which the 10 seconds pass with neither line, or ssh closes its stderr. An
   ssh that ended before the host's first answer, or a host that gave none, is not tried again either.
 - **Two weaker signs MUST NOT take its place.** `Local forwarding listening on 127.0.0.1 port <port>.`
   is said before ssh tries the port, so a taken one gets it too. And that no bad word was read proves
@@ -8529,6 +8529,8 @@ promptreconnect=false
 - **That last line stamps the host's proof of life once more**, as every line does. It is right there:
   the desktop was open until then. Its `failed` is an answer too, and is not warned about, since the
   command is over.
+- **One order was not tried** (2026-12-28): a host that is being stopped MAY end DCV's session, and so
+  the viewer, while its sshd still answers the last line. The command would then end with 0.
 - **DCV's viewer is one process from its start until its window closes** (seen on the laptop,
   2026-12-25, DCV Client 2026.0, with no other viewer open). **One that ends within 5 seconds of its
   start** may have handed the desktop to one that was already open, or have failed; which it does then

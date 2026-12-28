@@ -103,9 +103,9 @@ const JOINED: &str = "The host has joined Tailscale.";
 const CHECKING: &str = "Having the host check its Tailscale, and set it up again when it is not right. That can take a few minutes, and its desktop is then stopped meanwhile.";
 const LOOKING: &str = "Asking whether the host's desktop runs.";
 const WAITING_FOR_IT: &str = "Waiting for the host's desktop to start, for at most 60 seconds.";
-const TAKEN: &str = "Another program has taken the tunnel's port on this machine, so the connection is opened again on another port.";
+const ANOTHER_PORT: &str = "The tunnel's port on this machine could not be opened, so the connection is opened again on another port.";
 const UNDER_WAY: [&str; 12] = [
-    TAKEN,
+    ANOTHER_PORT,
     CHECKING,
     LOOKING,
     WAITING_FOR_IT,
@@ -2657,7 +2657,7 @@ fn a_port_that_another_program_took_opens_no_viewer() {
         let tries = if says == "nothing" { 1 } else { 3 };
         let ports = case.tunnels();
         assert_eq!(ports.len(), tries, "{says}: {}", done.err);
-        let again = done.lines().iter().filter(|l| **l == TAKEN).count();
+        let again = done.lines().iter().filter(|l| **l == ANOTHER_PORT).count();
         assert_eq!(again, tries - 1, "{says}: {}", done.err);
         for (n, port) in ports.iter().enumerate() {
             assert!(!ports[..n].contains(port), "{says}: tried twice: {ports:?}");
@@ -2692,12 +2692,25 @@ fn a_port_that_is_taken_once_is_tried_again_on_another() {
         // A chance collision MAY add one, never take one away.
         assert!(ports.len() > taken, "{says}: {ports:?}");
         assert!(!ports[..ports.len() - 1].contains(&port), "{ports:?}");
-        let again = done.lines().iter().filter(|l| **l == TAKEN).count();
+        let again = done.lines().iter().filter(|l| **l == ANOTHER_PORT).count();
         assert_eq!(again, ports.len() - 1, "{says}: {}", done.err);
         assert!(!done.has_line(PORT_SHUT), "{says}: {}", done.err);
         assert_eq!(case.calls_of("viewer").len(), 1);
         assert_eq!(case.calls_of("certificate").len(), 1);
     }
+}
+
+/// A port that the system gave is free when ssh wants it, so the first try opens. Another program MAY
+/// have taken it by chance, and not in three runs one after the other.
+#[test]
+fn a_tunnel_opens_at_the_first_try() {
+    let is_first = (0..3).any(|_| {
+        let case = Case::new("the first try");
+        case.answer("address", 11, "Tailscale is not installed.\n");
+        let (done, _) = case.tunnel_run(&DESKTOP);
+        case.tunnels().len() == 1 && !done.has_line(ANOTHER_PORT)
+    });
+    assert!(is_first, "each of three tunnels took more than one try");
 }
 
 /// The proof of life that cannot be stamped is said once, whatever the number of tries.
@@ -2725,7 +2738,7 @@ fn an_ssh_that_ends_before_its_port_opens_is_not_tried_again() {
     let last = done.lines().last().copied();
     assert_eq!(last, Some(PORT_SHUT), "{}", done.err);
     assert_eq!(case.tunnels().len(), 1, "{}", done.err);
-    assert!(!done.has_line(TAKEN), "{}", done.err);
+    assert!(!done.has_line(ANOTHER_PORT), "{}", done.err);
     case.ssh_is_gone();
     assert_eq!(case.calls_of("viewer").len(), 0, "no viewer");
     assert_eq!(case.host_files(), Vec::<String>::new());
@@ -3869,7 +3882,9 @@ fn an_answer_owed_from_before_the_viewer_closed_is_not_the_last_one() {
         let mut case = Case::new("an answer that is owed");
         // The second line is the one stamp of the viewer's time, and is answered after its end.
         case.change("AGENTSPACE_DESKTOP_TEST_SECONDS", Some("8".into()));
-        case.held(&format!("answers=ok,owed,{last}"));
+        // 20 seconds late, the owed one would leave a wait that begins anew with it 50 to end.
+        let owed_ms = if last == "silent" { 20_000 } else { 1000 };
+        case.held(&format!("answers=ok,owed,{last} owed_ms={owed_ms}"));
         case.viewer("");
         let running = case.desktop();
         case.wait_for("the second line", Duration::from_secs(60), || {
@@ -3881,6 +3896,11 @@ fn an_answer_owed_from_before_the_viewer_closed_is_not_the_last_one() {
             case.ended_by_the_viewer(&done);
         } else {
             lost_with_its_viewer(&case, &done);
+            let waited = done.ended_ms - case.events("viewer-end")[0].0;
+            assert!(
+                (29_000..45_000).contains(&waited),
+                "30 seconds are all there are, whatever is owed: {waited} ms"
+            );
         }
         assert_eq!(case.lines_beside_the_viewer(), (2, 1), "{last}");
         let owed = &case.events("answer")[1];
@@ -3899,9 +3919,9 @@ fn a_viewer_closed_on_a_sound_host_ends_the_command_at_once() {
     case.ended_by_the_viewer(&done);
     assert_eq!(case.lines_beside_the_viewer(), (1, 1));
     assert!(!done.has_line(UNSTAMPED), "{}", done.err);
-    // Less than either wait there is for a host or an ssh that does not answer.
+    // Less than either wait there is: 30 seconds for a host, and 10 for an ssh, that does not answer.
     let after = done.ended_ms - case.events("viewer-end")[0].0;
-    assert!(after < 8_000, "ended {after} ms after the viewer");
+    assert!(after < 9_500, "ended {after} ms after the viewer");
 }
 
 /// Starts the command and gives it back once its viewer has been open for longer than one that is
@@ -4329,12 +4349,13 @@ fn held(args: &[String], nth: usize) {
                         thread::sleep(Duration::from_millis(ms));
                     }
                 }
-                // Answered a second after the viewer has closed, as a host does that is slow.
+                // Answered some time after the viewer has closed, as a host does that is slow.
                 if what == "owed" {
                     while !has_event("viewer-end") {
                         thread::sleep(Duration::from_millis(10));
                     }
-                    thread::sleep(Duration::from_secs(1));
+                    let late = number("held.cfg", "owed_ms").expect("how late");
+                    thread::sleep(Duration::from_millis(late));
                 }
                 if what != "silent" {
                     event("answer", &what);
