@@ -11791,3 +11791,12 @@ Each story has its own dev lead, Opus/high, and the turn one Windows runner on t
 - **U4, P6's text says that both limits are agentspace's own:** 32 GiB at the least, and at the most 512 on Linux and 16,384 on Windows.
 - **U5, a disk that grows is asked for by its size alone,** and AWS says that it then keeps its speed. L4 shows it on a real disk that has 16,000 and 1,000.
 - **U6, the test hosts are on only while there are tests to run** (Terry: "I don't want to pay for compute minutes we don't use"). It replaces "from the first minute" in the table above: made ahead, they stood idle from 5:24am for a list due about 7:00am. Making and installing them ahead is right, and approved by him. They are stopped once set up, started when a list is ready, as many as it needs, and stopped when its last file has ended. Within reason, in his words: a gap of about 5 minutes between lists keeps them on, and an hour of coding does not.
+- **U7, the gate has passed, and the boot-disk step goes whole, on every system** (G1 to G5, 5:51am to 6:00am, 14 of 14 hosts counted). Mean seconds from `create` to `ready`:
+
+  | System | Pairs | With the raise | Without it | Without against with |
+  |---|---|---|---|---|
+  | `windows/amd64`, `xl` | 3 | 552.3 | 548.3 | 99.3% |
+  | `linux/arm64`, `m` | 2 | 409.0 | 411.4 | 100.6% |
+  | `linux/amd64`, `m` | 2 | 420.3 | 420.1 | 100.0% |
+
+  Hosts of one kind differed by up to 3.9%, so no difference is seen. A host with a GPU was not timed.
