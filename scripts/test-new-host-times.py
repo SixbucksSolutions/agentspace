@@ -1171,9 +1171,11 @@ class Timing(Lab):
             raise timer.Trouble("agentspace: A run is already running")
         host = timer.Host.__new__(timer.Host)
         host.operator = busy
+        began = time.monotonic()
         with self.assertRaises(timer.Trouble):
             host.patiently("retire")
         self.assertGreater(len(tries), 1)
+        self.assertLess(time.monotonic() - began, 10)
 
     def test_a_relay_that_is_ended_by_hand_names_the_hosts_that_are_left(self):
         relay = subprocess.Popen(self.relay_argv(), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
