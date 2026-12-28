@@ -150,12 +150,15 @@ An entry is added as the file's others are written: the narrowest pattern that t
 `reason` that says why the difference or the secret is right. An entry MUST NOT be added only to make a run pass. The entry
 goes in the pull request, where its reason is read.
 
-## What nobody has tried
+## What was tried, and what was not
 
-The tests, `python3 -I scripts/test-new-host-times.py`, run on Linux with stand-ins for ssh, git, cargo, aws and the programs.
+On 2026-12-28 six dev leads made hosts of every system with it. Pairs that main's programs made on both sides compared as the
+same, with no secret out of its place, on `linux/arm64`, `linux/amd64` and `windows/amd64`. Data disks, resizes, updates,
+scripts on bare hosts and the retires ran on real hosts.
 
-- On 2026-12-28 the program's first form made and timed a `linux/arm64` host from the laptop. What came after that form, the
-  first work and the locks among it, has not run on Windows, on AWS or on a real host.
-- No junction has been seen to be taken away on Windows, and no file lock taken there.
-- A bare host's script has not run under Windows PowerShell 5.1, and the Windows first work has run only under `pwsh` on Linux.
-- A bare run of a commit whose Windows set-up connects again after a lost connection MAY take some 10 minutes to give up.
+- The retire that the relay makes by itself after 4 hours, and its alarm, have run only against stand-ins. So has `restart`.
+- No fault was planted on a real host: that a difference, a secret or a slow step is found is shown by the tests.
+- No GPU pair has been compared.
+- On Windows a process's own environment, the event logs but PowerShell's, and files that Windows holds locked are not read.
+- Two programs with the same `--help` text and nearly one size, such as two builds of the board's program, MAY pass as one.
+- A tool fetched from the internet that moved between two hosts is told as `Moved`, and what changed inside it is not judged.

@@ -847,7 +847,9 @@ class Linux(Tree):
                 profile + "AppData\\Local\\Microsoft\\Windows\\UsrClass.dat",
                 "C:\\Windows\\ServiceProfiles\\NetworkService\\NTUSER.DAT", "C:\\Recovery\\WindowsRE\\Winre.wim",
                 "C:\\ProgramData\\Microsoft\\Crypto\\RSA\\MachineKeys\\f686aace6942fb7f7ceb231212eef4a4_<uuid>",
-                "C:\\ProgramData\\Microsoft\\Windows\\CapabilityAccessManager\\CapabilityAccessManager.db-wal"]
+                "C:\\ProgramData\\Microsoft\\Windows\\CapabilityAccessManager\\CapabilityAccessManager.db-wal",
+                "C:\\Windows\\System32\\LogFiles\\WMI\\RtBackup\\EtwRTWFP-IPsec Diagnostics.etl",
+                "C:\\Windows\\System32\\LogFiles\\Sum\\Current.mdb"]
         for place in held:
             with self.subTest(place):
                 doc = document([a_find("unread", place)], "windows")
@@ -855,6 +857,7 @@ class Linux(Tree):
                 doc = document([a_find("secret-file", place, "agent", "agent")], "windows")
                 self.assertEqual(self.judge(doc, project=WINDOWS_PROJECT)[0], 1, "Such an entry excuses no secret")
         for place in (profile + "notes.dat", "C:\\ProgramData\\pagefile.sys", profile + "NTUSER.DAT.bak",
+                      "C:\\Windows\\System32\\LogFiles\\setup.log",
                       "C:\\ProgramData\\Microsoft\\Crypto\\RSA\\MachineKeys\\0123456789abcdef0123456789abcdef_<uuid>",
                       "C:\\Users\\Administrator\\NTUSER.DAT", "C:\\Users\\someone\\ntuser.dat.LOG1"):
             with self.subTest(place):
