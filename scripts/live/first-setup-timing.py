@@ -190,6 +190,7 @@ class Host:
         self.name = f"{word}-{arm}"
         self.log = home() / ".agentspace" / "hosts" / host_name(self.project, self.platform) / "provision.log"
         self.lease_asked = False
+        self.ready = False
         self.released = False
         self.done = False
         self.counted = False
@@ -469,6 +470,7 @@ def measure(host, delay, write):
         begun = time.monotonic()
         identity = wait_ready(host, begun)
         row["ready_s"] = f"{time.monotonic() - begun:.1f}"
+        host.ready = True
         say(f"{clock()}  {host.name}  ready in {row['ready_s']} s")
         lines = ended_log(host)
         problems += log_problems(host, lines)
@@ -550,6 +552,8 @@ def judge(rows, platform):
         told.update(verdict="stays", text=f"Slower: the step stays for {platform}")
     else:
         told.update(verdict="goes", text="No more than 10% slower: the step goes")
+    if wide and told["verdict"] != "open":
+        told["text"] += f". Two hosts of the {' and '.join(wide)} arm differ by more than 10%"
     return told
 
 
@@ -709,7 +713,7 @@ def release_at_the_end(hosts):
 
 
 def heartbeat(hosts):
-    say(f"{clock()}  {sum(h.done for h in hosts)} of {len(hosts)} hosts done")
+    say(f"{clock()}  {sum(h.ready for h in hosts)} of {len(hosts)} hosts ready, {sum(h.done for h in hosts)} done")
 
 
 def timed_run(given, hosts):
@@ -753,7 +757,9 @@ def timed_run(given, hosts):
             broke = f"stopped on {type(why).__name__}"
         finally:
             # A second Ctrl+C does not stop the releases.
-            signal.signal(signal.SIGINT, signal.SIG_IGN)
+            for name in ("SIGTERM", "SIGBREAK", "SIGINT"):
+                if hasattr(signal, name):
+                    signal.signal(getattr(signal, name), signal.SIG_IGN)
             if interrupted or broke:
                 say(f"{clock()}  Stopping: {'Ctrl+C' if interrupted else broke}")
                 STOP.set()
@@ -768,10 +774,10 @@ def timed_run(given, hosts):
         say(f"NOT released: {host.name}, project {host.project}. Release it by hand")
     for host in hosts:
         if host.keep and host.lease_asked:
-            say(f"Kept: {host.name}, project {host.project}. Its lease is still held")
+            say(f"Kept: {host.name}, project {host.project}. Its lease was not released")
     if broke:
         say(f"Stopped: {broke}")
-    if unmeasured:
+    if any(h.lease_asked and not h.ready for h in hosts):
         say("A host that did not get ready MAY still be running: check it with agentspace-operator status")
     open_verdicts = print_verdict(read_rows(path))
     say(f"{clock()}  {len(hosts) - len(unmeasured)} of {len(hosts)} hosts of this run counted")

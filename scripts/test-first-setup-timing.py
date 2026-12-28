@@ -486,6 +486,7 @@ class RunTests(Case):
     def patched(self, patch, *words):
         """The script with one of its functions replaced, as a fault of its own would."""
         code = ("import importlib.util, sys\n"
+                "sys.dont_write_bytecode = True\n"
                 f"spec = importlib.util.spec_from_file_location('timing', {str(SCRIPT)!r})\n"
                 "timing = importlib.util.module_from_spec(spec)\n"
                 "spec.loader.exec_module(timing)\n"
