@@ -1,16 +1,18 @@
 //! The lease state file on the disk (docs/state.md, The lease state file, The lease state lock and
 //! Replacing a file): the lock, the read and the atomic replace.
 
-use crate::sys::{self, OpenFailure, ReplaceFailure};
+use crate::atomic::{self, WriteFailure};
+use crate::sys::{self, OpenFailure};
 use crate::{StateFile, parse, serialize};
 use std::fs::{self, File};
-use std::io::{Read, Write};
+use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 /// Why the lease state file could not be read, locked or written. Each string is the `<why>` of
 /// the matching message in lease-api.md (Messages): agentspace's own words, with no path, user name
-/// or other program's text.
+/// or other program's text, and at the end of an `Unwritable` the system's error number where the
+/// system gave one.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum StoreError {
     /// Another command held the lock until the wait ran out: "Records busy".
@@ -36,8 +38,11 @@ const WHY_OPEN: &str = "the state file could not be opened";
 const WHY_READ: &str = "the state file could not be read";
 const WHY_NOT_A_FILE: &str = "a folder is where the state file belongs";
 const WHY_WRITE_FOLDER: &str = "the state folder could not be made";
+const WHY_MAKE_TEMP: &str = "the new state file could not be made";
 const WHY_WRITE_TEMP: &str = "the new state file could not be written";
+const WHY_FLUSH_TEMP: &str = "the new state file could not be flushed to the disk";
 const WHY_REPLACE: &str = "the state file could not be replaced";
+const WHY_IN_USE: &str = "the state file stayed in use";
 
 /// How long a command waits for the lease state lock (state.md, The lease state lock).
 const LOCK_WAIT: Duration = Duration::from_secs(30);
@@ -180,43 +185,23 @@ pub fn read(state_dir: &Path) -> Result<StateFile, StoreError> {
     parse(&bytes).map_err(|e| StoreError::NotValid(e.0))
 }
 
-/// 128 random bits for a temporary file's name. Its job is to not repeat, not to be secret, and
-/// `create_new` catches a repeat anyway.
-fn random_bits() -> u128 {
-    use std::hash::{BuildHasher, Hasher};
-    use std::sync::atomic::{AtomicU64, Ordering};
-    use std::time::{SystemTime, UNIX_EPOCH};
-    static COUNT: AtomicU64 = AtomicU64::new(0);
-    let mut h = std::collections::hash_map::RandomState::new().build_hasher();
-    let nanos = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |d| d.as_nanos());
-    h.write_u128(nanos);
-    h.write_u32(std::process::id());
-    h.write_u64(COUNT.fetch_add(1, Ordering::Relaxed));
-    let high = h.finish();
-    h.write_u8(1);
-    let low = h.finish();
-    (u128::from(high) << 64) | u128::from(low)
-}
-
-/// Makes `leases.json.<32 hex digits>.tmp` in the folder, a name a reader never takes for the
-/// file, and returns it with the new file open.
-fn create_temp(state_dir: &Path) -> Option<(PathBuf, File)> {
-    for _ in 0..8 {
-        let path = state_dir.join(format!("leases.json.{:032x}.tmp", random_bits()));
-        match sys::create_temp_file(&path) {
-            Ok(f) => return Some((path, f)),
-            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
-            Err(_) => return None,
-        }
-    }
-    None
+/// The `<why>` of a replace that failed: the state file's own words, then the system's error number
+/// where the system gave one (state.md, Replacing a file; lease-api.md, Messages).
+fn why_not_replaced(failure: WriteFailure) -> String {
+    failure.with_code(match failure {
+        WriteFailure::NoFileName | WriteFailure::CannotReplace(_) => WHY_REPLACE,
+        WriteFailure::CannotMakeTemporary(_) => WHY_MAKE_TEMP,
+        WriteFailure::CannotWriteTemporary(_) => WHY_WRITE_TEMP,
+        WriteFailure::CannotFlushTemporary(_) => WHY_FLUSH_TEMP,
+        WriteFailure::FolderInItsPlace => WHY_NOT_A_FILE,
+        WriteFailure::StayedInUse(_) => WHY_IN_USE,
+    })
 }
 
 /// Writes the state file: the bytes of `file` go into a temporary file in the same folder, are
 /// flushed to the disk, and are moved over `leases.json` in one rename (on Windows a POSIX rename
-/// through the temporary file's handle; see `sys::replace`). A rename that fails because the file
+/// through the temporary file's handle; see `sys::replace`), by the one replace every writer of the
+/// crate goes through (`atomic::replace_file`). A rename that fails because the file
 /// is in use (another process holds it without sharing delete, or its deletion is pending) is
 /// tried again for up to 10 seconds, within the time the caller holds the lock. The temporary
 /// file is deleted if anything fails before the move, and a failed rename leaves none either. A
@@ -238,44 +223,13 @@ fn write_with(
     }
     fs::create_dir_all(state_dir)
         .map_err(|_| StoreError::Unwritable(WHY_WRITE_FOLDER.to_string()))?;
-    let unwritable = |why: &str| StoreError::Unwritable(why.to_string());
-    let Some((temp, mut handle)) = create_temp(state_dir) else {
-        return Err(unwritable(WHY_WRITE_TEMP));
-    };
-    let remove_temp = || {
-        let _ = fs::remove_file(&temp);
-    };
-    // Written and flushed to the disk (FlushFileBuffers). The handle stays open for the rename,
-    // which Windows does through it, and is closed before the temporary file is deleted.
-    if handle.write_all(&bytes).is_err() || handle.sync_all().is_err() {
-        drop(handle);
-        remove_temp();
-        return Err(unwritable(WHY_WRITE_TEMP));
-    }
-
-    let target = state_path(state_dir);
-    let start = Instant::now();
-    loop {
-        match sys::replace(&handle, &temp, &target) {
-            Ok(()) => return Ok(()),
-            Err(failure) => {
-                // A folder at the path is not a held file, and waiting does not change it.
-                if target.is_dir() {
-                    drop(handle);
-                    remove_temp();
-                    return Err(unwritable(WHY_NOT_A_FILE));
-                }
-                // The `<why>` stays agentspace's own words, with no code (lease-api.md, Messages).
-                if matches!(failure, ReplaceFailure::Other(_))
-                    || !pause(start, timing.replace_wait, timing.retry_every)
-                {
-                    drop(handle);
-                    remove_temp();
-                    return Err(unwritable(WHY_REPLACE));
-                }
-            }
-        }
-    }
+    atomic::replace_file(
+        &state_path(state_dir),
+        &bytes,
+        timing.replace_wait,
+        timing.retry_every,
+    )
+    .map_err(|failure| StoreError::Unwritable(why_not_replaced(failure)))
 }
 
 #[cfg(test)]
@@ -657,22 +611,42 @@ mod tests {
     }
 
     #[test]
-    fn the_temporary_name_is_32_hex_digits_between_the_file_name_and_tmp() {
-        let t = TempDir::new();
-        let (path, handle) = create_temp(t.path()).unwrap();
-        drop(handle);
-        let name = path.file_name().unwrap().to_string_lossy().into_owned();
-        let hex = name
-            .strip_prefix("leases.json.")
-            .and_then(|n| n.strip_suffix(".tmp"))
-            .unwrap();
-        assert_eq!(hex.len(), 32);
-        assert!(
-            hex.bytes()
-                .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+    fn a_replace_that_failed_gives_the_state_files_own_words_and_the_systems_number() {
+        for (failure, words) in [
+            (
+                WriteFailure::CannotMakeTemporary(Some(5)),
+                "the new state file could not be made",
+            ),
+            (
+                WriteFailure::CannotWriteTemporary(Some(112)),
+                "the new state file could not be written",
+            ),
+            (
+                WriteFailure::CannotFlushTemporary(Some(1)),
+                "the new state file could not be flushed to the disk",
+            ),
+            (
+                WriteFailure::CannotReplace(5),
+                "the state file could not be replaced",
+            ),
+            (
+                WriteFailure::StayedInUse(32),
+                "the state file stayed in use",
+            ),
+        ] {
+            assert_eq!(
+                why_not_replaced(failure),
+                format!("{words}: {}", sys::describe_code(failure.code().unwrap()))
+            );
+        }
+        assert_eq!(
+            why_not_replaced(WriteFailure::FolderInItsPlace),
+            "a folder is where the state file belongs"
         );
-        let (other, _) = create_temp(t.path()).unwrap();
-        assert_ne!(path, other);
+        assert_eq!(
+            why_not_replaced(WriteFailure::CannotWriteTemporary(None)),
+            "the new state file could not be written"
+        );
     }
 
     /// Opens `path` the way a process that shares only read would, which blocks a rename over it.
@@ -696,7 +670,10 @@ mod tests {
         let held = hold_sharing_read(&t.path().join("leases.json"));
         let began = Instant::now();
         let e = write_with(t.path(), &file_of(&[ID_B]), &guard, short()).unwrap_err();
-        assert_eq!(e, StoreError::Unwritable(WHY_REPLACE.to_string()));
+        assert_eq!(
+            e,
+            StoreError::Unwritable("the state file stayed in use: Windows error 32".to_string())
+        );
         assert!(
             began.elapsed() >= Duration::from_millis(250),
             "{:?}",

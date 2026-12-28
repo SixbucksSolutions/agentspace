@@ -276,12 +276,13 @@ fn add_with(
     parse(&bytes).map_err(|why| ProjectsError::Unwritable(Failure::ChangeNotValid(why)))?;
     folder::ensure(&agentspace_dir(home)).map_err(ProjectsError::Unwritable)?;
     writer(&projects_path(home), &bytes, REPLACE_WAIT)
-        .map_err(|_| ProjectsError::Unwritable(Failure::CannotReplace))
+        .map_err(|why| ProjectsError::Unwritable(Failure::from(why)))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use agentspace_state::WriteFailure;
     use std::fs;
 
     fn put(home: &Path, bytes: &[u8]) {
@@ -626,7 +627,7 @@ mod tests {
         let mut seen = Vec::new();
         let mut failing = |path: &Path, _: &[u8], wait: std::time::Duration| {
             seen.push((path.to_path_buf(), wait));
-            Err(std::io::Error::other("held"))
+            Err(WriteFailure::StayedInUse(32))
         };
         assert_eq!(
             add_with(
@@ -635,7 +636,9 @@ mod tests {
                 &held,
                 &mut failing
             ),
-            Err(ProjectsError::Unwritable(Failure::CannotReplace))
+            Err(ProjectsError::Unwritable(Failure::CannotWrite(
+                WriteFailure::StayedInUse(32)
+            )))
         );
         assert_eq!(seen, [(projects_path(t.path()), REPLACE_WAIT)]);
         assert_eq!(bytes(t.path()), before);
@@ -657,8 +660,12 @@ mod tests {
                 "The project is on the project list already.",
             ),
             (
-                ProjectsError::Unwritable(Failure::CannotReplace),
-                "The project list could not be written: the file could not be replaced.",
+                ProjectsError::Unwritable(Failure::CannotWrite(WriteFailure::CannotReplace(5))),
+                if cfg!(windows) {
+                    "The project list could not be written: the file could not be replaced: Windows error 5."
+                } else {
+                    "The project list could not be written: the file could not be replaced: error 5."
+                },
             ),
         ] {
             assert_eq!(error.to_string(), words);

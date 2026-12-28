@@ -4,6 +4,7 @@
 //! agentspace-state's `StoreError`: a variant for the lock, one for a file that cannot be read, one
 //! for a file that is not valid and one for a file that cannot be written, each saying why.
 
+use agentspace_state::WriteFailure;
 use std::fmt;
 
 /// Why a file is not valid (docs/state.md, "What makes a file not valid, beyond its schema", and
@@ -74,8 +75,9 @@ pub enum Failure {
     /// A lock file could not be opened, for a reason other than another process holding it, such as
     /// access denied or a folder at its path. It is never a free lock.
     CannotOpenLock,
-    /// The temporary file could not be moved over the file.
-    CannotReplace,
+    /// The file could not be replaced: which step failed, and the system's own error number where
+    /// it gave one (docs/state.md, Replacing a file).
+    CannotWrite(WriteFailure),
     /// A change that would not be valid. Nothing was written.
     ChangeNotValid(Invalid),
     /// A change to one host's record, for a project that has none. No operator command adds a
@@ -94,7 +96,7 @@ impl fmt::Display for Failure {
             Failure::CannotOpen => f.write_str("the file could not be opened"),
             Failure::CannotRead => f.write_str("the file could not be read"),
             Failure::CannotOpenLock => f.write_str("the lock file could not be opened"),
-            Failure::CannotReplace => f.write_str("the file could not be replaced"),
+            Failure::CannotWrite(why) => write!(f, "{why}"),
             Failure::ChangeNotValid(why) => write!(f, "the change is not valid: {why}"),
             Failure::NoSuchRecord => f.write_str("the registry has no record of that project"),
         }
@@ -153,6 +155,17 @@ impl fmt::Display for HostsError {
 }
 
 impl std::error::Error for HostsError {}
+
+/// What a replace that failed says of the file: a folder at its path is [`Failure::NotAFile`], as
+/// it is for a reader, and everything else is [`Failure::CannotWrite`].
+impl From<WriteFailure> for Failure {
+    fn from(why: WriteFailure) -> Failure {
+        match why {
+            WriteFailure::FolderInItsPlace => Failure::NotAFile,
+            why => Failure::CannotWrite(why),
+        }
+    }
+}
 
 /// Why a project could not be added to the project list, by [`crate::add_project`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

@@ -3,6 +3,7 @@
 
 use crate::sys::{self, ReplaceFailure};
 use std::ffi::OsString;
+use std::fmt;
 use std::fs::{self, File};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
@@ -13,6 +14,94 @@ use std::time::{Duration, Instant};
 const REPLACE_WAIT: Duration = Duration::from_secs(5);
 /// The gap between tries (state.md, The keeper's files: every 50 milliseconds).
 const RETRY_EVERY: Duration = Duration::from_millis(50);
+
+/// Why a file was not replaced: the step that failed, and the system's own error number where the
+/// system gave one (state.md, Replacing a file). Its text is agentspace's words and that number
+/// alone (`sys::describe_code`): never the system's words, a path or a name.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WriteFailure {
+    /// The path names no file.
+    NoFileName,
+    /// The temporary file could not be made.
+    CannotMakeTemporary(Option<u32>),
+    /// The new content could not be written to the temporary file.
+    CannotWriteTemporary(Option<u32>),
+    /// The temporary file could not be flushed to the disk.
+    CannotFlushTemporary(Option<u32>),
+    /// A folder is where the file belongs.
+    FolderInItsPlace,
+    /// The temporary file could not be moved over the file, for a reason that waiting does not
+    /// change. It is never tried again.
+    CannotReplace(u32),
+    /// The file was in use until the wait ran out. The number is the last try's.
+    StayedInUse(u32),
+}
+
+impl WriteFailure {
+    /// The system's error number, where the system gave one.
+    pub fn code(self) -> Option<u32> {
+        match self {
+            WriteFailure::NoFileName | WriteFailure::FolderInItsPlace => None,
+            WriteFailure::CannotMakeTemporary(code)
+            | WriteFailure::CannotWriteTemporary(code)
+            | WriteFailure::CannotFlushTemporary(code) => code,
+            WriteFailure::CannotReplace(code) | WriteFailure::StayedInUse(code) => Some(code),
+        }
+    }
+
+    /// `words`, and then the system's error number where there is one: `<words>: Windows error
+    /// <n>` on Windows and `<words>: error <n>` elsewhere. A writer with words of its own (the lease
+    /// state file's) names the number through this.
+    pub(crate) fn with_code(self, words: &str) -> String {
+        match self.code() {
+            Some(code) => format!("{words}: {}", sys::describe_code(code)),
+            None => words.to_string(),
+        }
+    }
+
+    /// The kind an `io::Error` of this failure has.
+    fn kind(self) -> io::ErrorKind {
+        match self {
+            WriteFailure::NoFileName => io::ErrorKind::InvalidInput,
+            WriteFailure::StayedInUse(_) => io::ErrorKind::TimedOut,
+            WriteFailure::FolderInItsPlace | WriteFailure::CannotReplace(_) => io::ErrorKind::Other,
+            WriteFailure::CannotMakeTemporary(code)
+            | WriteFailure::CannotWriteTemporary(code)
+            | WriteFailure::CannotFlushTemporary(code) => code.map_or(io::ErrorKind::Other, |c| {
+                io::Error::from_raw_os_error(c.cast_signed()).kind()
+            }),
+        }
+    }
+}
+
+impl fmt::Display for WriteFailure {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.with_code(match self {
+            WriteFailure::NoFileName => "the path names no file",
+            WriteFailure::CannotMakeTemporary(_) => "the temporary file could not be made",
+            WriteFailure::CannotWriteTemporary(_) => "the temporary file could not be written",
+            WriteFailure::CannotFlushTemporary(_) => {
+                "the temporary file could not be flushed to the disk"
+            }
+            WriteFailure::FolderInItsPlace => "a folder is where the file belongs",
+            WriteFailure::CannotReplace(_) => "the file could not be replaced",
+            WriteFailure::StayedInUse(_) => "the file stayed in use",
+        }))
+    }
+}
+
+impl std::error::Error for WriteFailure {}
+
+impl From<WriteFailure> for io::Error {
+    fn from(failure: WriteFailure) -> io::Error {
+        io::Error::new(failure.kind(), failure)
+    }
+}
+
+/// The system's error number of `e`, where it has one.
+fn code_of(e: &io::Error) -> Option<u32> {
+    e.raw_os_error().map(i32::cast_unsigned)
+}
 
 /// 128 random bits for a temporary file's name. Its job is to not repeat, not to be secret, and
 /// `create_new` catches a repeat anyway.
@@ -65,35 +154,47 @@ fn create_temp(
 /// it without sharing delete, or its deletion is pending) is tried again every 50 milliseconds, and
 /// stops within 5 seconds, then fails with `ErrorKind::TimedOut` and `the file stayed in use:
 /// <code>`. Any other failure of the rename fails at once with `the file could not be replaced:
-/// <code>`, where `<code>` is `Windows error <n>` on Windows and the system's own text elsewhere
-/// (`sys::describe_code`). A replace never creates a folder (state.md, Replacing a file): a missing
-/// folder is an error and leaves nothing behind, and the caller makes the folder first. The
-/// temporary file is deleted if anything fails before the move, and a failed rename leaves none
-/// either.
+/// <code>`, and a temporary file that could not be made, written or flushed fails at once in words
+/// that say which, with the same `<code>` ([`WriteFailure`]): `Windows error <n>` on Windows and
+/// `error <n>` elsewhere (`sys::describe_code`). A replace never creates a folder (state.md,
+/// Replacing a file): a missing folder is an error and leaves nothing behind, and the caller makes
+/// the folder first. The temporary file is deleted if anything fails before the move, and a failed
+/// rename leaves none either.
 pub fn write_atomically(path: &Path, bytes: &[u8]) -> io::Result<()> {
-    write_atomically_with(path, bytes, REPLACE_WAIT, RETRY_EVERY, &mut sys::replace)
+    write_atomically_within(path, bytes, REPLACE_WAIT).map_err(io::Error::from)
 }
 
 /// Replaces the file at `path` with `bytes`, atomically, as [`write_atomically`] does, with the
 /// wait the caller gives in place of its 5 seconds (state.md, Replacing a file: 10 seconds for the
-/// lease state file and the host registry, 5 for the keeper's JSON files). A rename that fails
+/// host registry and the project list), and the failure as a [`WriteFailure`]. A rename that fails
 /// because the file is in use is tried again every 50 milliseconds, and stops within `wait`, then
-/// fails with `ErrorKind::TimedOut` and `the file stayed in use: <code>`. Every other rule of
-/// [`write_atomically`] holds: any other failure fails at once, a replace never creates a folder,
-/// and the temporary file is deleted if anything fails before the move.
-pub fn write_atomically_within(path: &Path, bytes: &[u8], wait: Duration) -> io::Result<()> {
-    write_within_using(path, bytes, wait, &mut sys::replace)
-}
-
-/// [`write_atomically_within`] over `replace`, which a test of the wait passes in place of
-/// `sys::replace`.
-fn write_within_using(
+/// fails as [`WriteFailure::StayedInUse`]. Every other rule of [`write_atomically`] holds: any other
+/// failure fails at once, a replace never creates a folder, and the temporary file is deleted if
+/// anything fails before the move.
+pub fn write_atomically_within(
     path: &Path,
     bytes: &[u8],
     wait: Duration,
-    replace: &mut Replace,
-) -> io::Result<()> {
-    write_atomically_with(path, bytes, wait, RETRY_EVERY, replace)
+) -> Result<(), WriteFailure> {
+    replace_file(path, bytes, wait, RETRY_EVERY)
+}
+
+/// The one replace every writer of the crate goes through (state.md, Replacing a file), with the
+/// caller's wait and gap between tries: 10 seconds and 20 milliseconds for the lease state file.
+pub(crate) fn replace_file(
+    path: &Path,
+    bytes: &[u8],
+    wait: Duration,
+    every: Duration,
+) -> Result<(), WriteFailure> {
+    replace_file_with(
+        path,
+        bytes,
+        wait,
+        every,
+        &mut sys::replace,
+        &sys::create_temp_file,
+    )
 }
 
 /// The move over the file: `sys::replace`, or a stand-in in a test of the retry.
@@ -112,8 +213,8 @@ pub(crate) fn write_atomically_creating(
     path: &Path,
     bytes: &[u8],
     create: &CreateTemp,
-) -> io::Result<()> {
-    write_atomically_full(
+) -> Result<(), WriteFailure> {
+    replace_file_with(
         path,
         bytes,
         REPLACE_WAIT,
@@ -123,66 +224,49 @@ pub(crate) fn write_atomically_creating(
     )
 }
 
-fn write_atomically_with(
-    path: &Path,
-    bytes: &[u8],
-    wait: Duration,
-    every: Duration,
-    replace: &mut Replace,
-) -> io::Result<()> {
-    write_atomically_full(path, bytes, wait, every, replace, &sys::create_temp_file)
-}
-
-fn write_atomically_full(
+/// [`replace_file`] over `replace` and `create`, which a test passes in place of the system's.
+fn replace_file_with(
     path: &Path,
     bytes: &[u8],
     wait: Duration,
     every: Duration,
     replace: &mut Replace,
     create: &CreateTemp,
-) -> io::Result<()> {
-    let name = path
-        .file_name()
-        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "the path names no file"))?;
-    let (temp, mut handle) = create_temp(path, name, create)?;
-    let remove_temp = || {
-        let _ = fs::remove_file(&temp);
-    };
-    // Written and flushed to the disk first. The handle stays open for the rename, which Windows
-    // does through it, and is closed before the temporary file is deleted.
-    if let Err(e) = handle.write_all(bytes).and_then(|()| handle.sync_all()) {
+) -> Result<(), WriteFailure> {
+    let name = path.file_name().ok_or(WriteFailure::NoFileName)?;
+    let (temp, mut handle) = create_temp(path, name, create)
+        .map_err(|e| WriteFailure::CannotMakeTemporary(code_of(&e)))?;
+    // The handle is closed before the temporary file is deleted.
+    let give_up = |handle: File, failure: WriteFailure| {
         drop(handle);
-        remove_temp();
-        return Err(e);
+        let _ = fs::remove_file(&temp);
+        Err(failure)
+    };
+    // Written and flushed to the disk first (`FlushFileBuffers` on Windows). The handle stays open
+    // for the rename, which Windows does through it.
+    if let Err(e) = handle.write_all(bytes) {
+        return give_up(handle, WriteFailure::CannotWriteTemporary(code_of(&e)));
+    }
+    if let Err(e) = handle.sync_all() {
+        return give_up(handle, WriteFailure::CannotFlushTemporary(code_of(&e)));
     }
     let start = Instant::now();
     loop {
         let Err(failure) = replace(&handle, &temp, path) else {
             return Ok(());
         };
-        let error = if path.is_dir() {
+        if path.is_dir() {
             // A folder at the path is not a held file, and waiting does not change it.
-            Some(io::Error::other("a folder is where the file belongs"))
-        } else if let ReplaceFailure::Other(code) = failure {
-            Some(io::Error::other(format!(
-                "the file could not be replaced: {}",
-                sys::describe_code(code)
-            )))
-        } else if start.elapsed() >= wait {
-            Some(io::Error::new(
-                io::ErrorKind::TimedOut,
-                format!(
-                    "the file stayed in use: {}",
-                    sys::describe_code(failure.code())
-                ),
-            ))
-        } else {
-            None
-        };
-        if let Some(e) = error {
-            drop(handle);
-            remove_temp();
-            return Err(e);
+            return give_up(handle, WriteFailure::FolderInItsPlace);
+        }
+        match failure {
+            ReplaceFailure::Other(code) => {
+                return give_up(handle, WriteFailure::CannotReplace(code));
+            }
+            ReplaceFailure::Held(code) if start.elapsed() >= wait => {
+                return give_up(handle, WriteFailure::StayedInUse(code));
+            }
+            ReplaceFailure::Held(_) => {}
         }
         std::thread::sleep(every.min(wait.saturating_sub(start.elapsed())));
     }
@@ -196,6 +280,17 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("agentspace-atomic-{tag}-{:x}", random_bits()));
         fs::create_dir_all(&dir).unwrap();
         dir
+    }
+
+    /// [`replace_file_with`] over `replace`, with the system's own temporary file.
+    fn replacing(
+        path: &Path,
+        bytes: &[u8],
+        wait: Duration,
+        every: Duration,
+        replace: &mut Replace,
+    ) -> Result<(), WriteFailure> {
+        replace_file_with(path, bytes, wait, every, replace, &sys::create_temp_file)
     }
 
     fn leftovers(dir: &Path) -> Vec<String> {
@@ -297,7 +392,7 @@ mod tests {
             seen = Some((from.to_path_buf(), fs::read(from).unwrap_or_default()));
             sys::replace(h, from, to)
         };
-        write_atomically_with(
+        replacing(
             &file,
             b"{\"pid\":1}\n",
             REPLACE_WAIT,
@@ -335,9 +430,9 @@ mod tests {
         let wait = Duration::from_millis(300);
         let every = Duration::from_millis(50);
         let began = Instant::now();
-        let e = write_atomically_with(&file, b"new", wait, every, &mut held).unwrap_err();
+        let e = replacing(&file, b"new", wait, every, &mut held).unwrap_err();
         let took = began.elapsed();
-        assert_eq!(e.kind(), io::ErrorKind::TimedOut);
+        assert_eq!(e, WriteFailure::StayedInUse(32));
         assert!(took >= wait, "{took:?}");
         assert!(took < wait + Duration::from_millis(500), "{took:?}");
         // About one try every 50 milliseconds: never more often, and not far fewer.
@@ -355,9 +450,9 @@ mod tests {
         let mut held = |_: &File, _: &Path, _: &Path| Err(ReplaceFailure::Held(32));
         let wait = Duration::from_millis(300);
         let began = Instant::now();
-        let e = write_within_using(&file, b"new", wait, &mut held).unwrap_err();
+        let e = replacing(&file, b"new", wait, RETRY_EVERY, &mut held).unwrap_err();
         let took = began.elapsed();
-        assert_eq!(e.kind(), io::ErrorKind::TimedOut);
+        assert_eq!(e, WriteFailure::StayedInUse(32));
         // Not stopped early, and not the 5 seconds `write_atomically` waits, with seconds of slack
         // for a loaded host.
         assert!(took >= wait, "{took:?}");
@@ -379,7 +474,7 @@ mod tests {
         let e = write_atomically_within(&file, b"new", wait).unwrap_err();
         let took = began.elapsed();
         drop(held);
-        assert_eq!(e.kind(), io::ErrorKind::TimedOut, "{e:?}");
+        assert_eq!(e, WriteFailure::StayedInUse(32));
         assert!(took >= wait, "{took:?}");
         assert!(took < Duration::from_secs(4), "{took:?}");
         assert_eq!(fs::read(&file).unwrap(), b"old");
@@ -401,7 +496,7 @@ mod tests {
                 sys::replace(h, from, to)
             }
         };
-        write_atomically_with(
+        replacing(
             &file,
             b"new",
             Duration::from_secs(5),
@@ -426,9 +521,8 @@ mod tests {
             Err(ReplaceFailure::Other(2))
         };
         let began = Instant::now();
-        let e = write_atomically_with(&file, b"new", REPLACE_WAIT, RETRY_EVERY, &mut other)
-            .unwrap_err();
-        assert_ne!(e.kind(), io::ErrorKind::TimedOut);
+        let e = replacing(&file, b"new", REPLACE_WAIT, RETRY_EVERY, &mut other).unwrap_err();
+        assert_eq!(e, WriteFailure::CannotReplace(2));
         assert_eq!(tries, 1);
         assert!(began.elapsed() < Duration::from_secs(1));
         assert_eq!(fs::read(&file).unwrap(), b"old");
@@ -437,12 +531,11 @@ mod tests {
     }
 
     /// A stand-in replace that always fails with `failure`, so a test sees the text it gives.
-    fn failing_with(dir: &Path, failure: ReplaceFailure, wait: Duration) -> io::Error {
+    fn failing_with(dir: &Path, failure: ReplaceFailure, wait: Duration) -> WriteFailure {
         let file = dir.join("x.json");
         fs::write(&file, b"old").unwrap();
         let mut replace = |_: &File, _: &Path, _: &Path| Err(failure);
-        write_atomically_with(&file, b"new", wait, Duration::from_millis(10), &mut replace)
-            .unwrap_err()
+        replacing(&file, b"new", wait, Duration::from_millis(10), &mut replace).unwrap_err()
     }
 
     #[cfg(windows)]
@@ -487,19 +580,151 @@ mod tests {
         assert_eq!(e.to_string(), "the file stayed in use: Windows error 5");
     }
 
+    /// The number alone on every system, never the system's own words for it.
     #[cfg(not(windows))]
     #[test]
-    fn a_failure_names_the_systems_own_text_for_its_code() {
+    fn a_failure_names_the_systems_number_alone() {
         let dir = folder("othertext");
         let e = failing_with(&dir, ReplaceFailure::Other(2), REPLACE_WAIT);
         let _ = fs::remove_dir_all(&dir);
+        assert_eq!(e.to_string(), "the file could not be replaced: error 2");
+    }
+
+    #[test]
+    fn every_step_says_which_it_was_and_the_systems_number() {
+        let n = |code| sys::describe_code(code);
+        for (failure, words) in [
+            (
+                WriteFailure::CannotMakeTemporary(Some(5)),
+                format!("the temporary file could not be made: {}", n(5)),
+            ),
+            (
+                WriteFailure::CannotWriteTemporary(Some(112)),
+                format!("the temporary file could not be written: {}", n(112)),
+            ),
+            (
+                WriteFailure::CannotFlushTemporary(Some(1)),
+                format!(
+                    "the temporary file could not be flushed to the disk: {}",
+                    n(1)
+                ),
+            ),
+            (
+                WriteFailure::CannotReplace(5),
+                format!("the file could not be replaced: {}", n(5)),
+            ),
+            (
+                WriteFailure::StayedInUse(32),
+                format!("the file stayed in use: {}", n(32)),
+            ),
+            (
+                WriteFailure::CannotWriteTemporary(None),
+                "the temporary file could not be written".to_string(),
+            ),
+            (
+                WriteFailure::FolderInItsPlace,
+                "a folder is where the file belongs".to_string(),
+            ),
+            (
+                WriteFailure::NoFileName,
+                "the path names no file".to_string(),
+            ),
+        ] {
+            assert_eq!(failure.to_string(), words);
+            // The keeper's writer gives the same words, through an `io::Error`.
+            assert_eq!(io::Error::from(failure).to_string(), words);
+        }
+    }
+
+    #[test]
+    fn an_error_from_a_failure_keeps_its_kind() {
+        let kind = |f: WriteFailure| io::Error::from(f).kind();
+        assert_eq!(kind(WriteFailure::StayedInUse(32)), io::ErrorKind::TimedOut);
+        assert_eq!(kind(WriteFailure::CannotReplace(5)), io::ErrorKind::Other);
+        assert_eq!(kind(WriteFailure::NoFileName), io::ErrorKind::InvalidInput);
         assert_eq!(
-            e.to_string(),
-            format!(
-                "the file could not be replaced: {}",
-                io::Error::from_raw_os_error(2)
-            )
+            kind(WriteFailure::CannotMakeTemporary(Some(2))),
+            io::ErrorKind::NotFound
         );
+    }
+
+    /// A temporary file that cannot be made is a failure of its own, at once, with the system's
+    /// number, and the move is never tried.
+    #[test]
+    fn a_temporary_file_that_cannot_be_made_says_so_with_its_number() {
+        let dir = folder("nomake");
+        let file = dir.join("x.json");
+        fs::write(&file, b"old").unwrap();
+        let refused = |_: &Path| Err(io::Error::from_raw_os_error(5));
+        let mut moves = 0u32;
+        let mut replace = |h: &File, from: &Path, to: &Path| {
+            moves += 1;
+            sys::replace(h, from, to)
+        };
+        let e = replace_file_with(
+            &file,
+            b"new",
+            REPLACE_WAIT,
+            RETRY_EVERY,
+            &mut replace,
+            &refused,
+        )
+        .unwrap_err();
+        let kept = fs::read(&file).unwrap();
+        let left = leftovers(&dir);
+        let _ = fs::remove_dir_all(&dir);
+        assert_eq!(e, WriteFailure::CannotMakeTemporary(Some(5)));
+        assert_eq!((moves, kept), (0, b"old".to_vec()));
+        assert_eq!(left, ["x.json"]);
+    }
+
+    /// A handle that cannot be written to gives the write's own refusal: here one opened for
+    /// reading alone. The temporary file it stands for is removed.
+    #[test]
+    fn a_temporary_file_that_cannot_be_written_says_so_with_its_number() {
+        let dir = folder("nowrite");
+        let file = dir.join("x.json");
+        let read_only_handle = |temp: &Path| {
+            fs::write(temp, b"")?;
+            File::open(temp)
+        };
+        let e = replace_file_with(
+            &file,
+            b"new",
+            REPLACE_WAIT,
+            RETRY_EVERY,
+            &mut sys::replace,
+            &read_only_handle,
+        )
+        .unwrap_err();
+        let left = leftovers(&dir);
+        let _ = fs::remove_dir_all(&dir);
+        // Access denied on Windows, a bad file descriptor elsewhere.
+        let code = if cfg!(windows) { 5 } else { 9 };
+        assert_eq!(e, WriteFailure::CannotWriteTemporary(Some(code)));
+        assert!(left.is_empty(), "{left:?}");
+    }
+
+    #[test]
+    fn the_temporary_name_is_32_hex_digits_between_the_file_name_and_tmp() {
+        let dir = folder("tempname");
+        let file = dir.join("leases.json");
+        let name = file.file_name().unwrap();
+        let (one, _a) = create_temp(&file, name, &sys::create_temp_file).unwrap();
+        let (two, _b) = create_temp(&file, name, &sys::create_temp_file).unwrap();
+        let text = one.file_name().unwrap().to_string_lossy().into_owned();
+        drop((_a, _b));
+        let _ = fs::remove_dir_all(&dir);
+        let hex = text
+            .strip_prefix("leases.json.")
+            .and_then(|n| n.strip_suffix(".tmp"))
+            .unwrap();
+        assert_eq!(hex.len(), 32);
+        assert!(
+            hex.bytes()
+                .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+        );
+        assert_ne!(one, two);
     }
 
     #[test]
@@ -516,7 +741,7 @@ mod tests {
                 sys::replace(h, from, to)
             }
         };
-        let written = write_atomically_with(
+        let written = replacing(
             &file,
             b"new",
             Duration::from_secs(5),

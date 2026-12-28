@@ -32,12 +32,3 @@ pub enum ReplaceFailure {
     /// Anything else: fails at once.
     Other(u32),
 }
-
-impl ReplaceFailure {
-    /// The system's error code the rename failed with.
-    pub fn code(self) -> u32 {
-        match self {
-            ReplaceFailure::Held(code) | ReplaceFailure::Other(code) => code,
-        }
-    }
-}
