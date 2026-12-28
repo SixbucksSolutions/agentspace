@@ -26,10 +26,21 @@ The keeper runs it on the laptop: `py -3 scripts\live\aws-age-check.py`, from 8e
 ## The seven moves to named data disks (D223)
 
 - **All seven are done,** by 7:55pm Eastern, 2026-12-27, and their cards are in Ready For Review: #0577 ItineraryWatch, #0578 swimcoach, #0579 CitiesSpire, #0580 Xpired, #0582 mileagedollartracker, #0583 mobileflow, #0584 personal-assistant. Each has a new session in its new folder, `/data/<project>-git-repo/<checkout>`, that read its handoff, pushed, read the board and passed the project's tests, where it has any. What they showed is D223 B10 to B13.
-- **Five of the hosts are then replaced whole, for a 12 GiB boot disk (D229):** the steps are `/data/d/briefs/v1.16/replace-steps.md`, mileagedollartracker first, and each retire takes Terry's typed yes.
-- **What stays until Terry says otherwise:** each old folder, read-only, with `-old-2026-12-27` in its name (Xpired and CitiesSpire have none, since their disk was only renamed), and nine snapshots. No connection name changed. No build disk was made (B11).
+- **Five of the hosts were then replaced whole, for a 12 GiB boot disk (D229),** from 8:23pm to 10:20pm the same evening. mileagedollartracker, mobileflow, personal-assistant and swimcoach have passed every check on their new hosts; ItineraryWatch's was at its installs at 10:30pm, with every file back and proven. The steps, with what a fresh reader found, are `/data/d/briefs/v1.16/replace-steps.md`.
+- **What stays until Terry says otherwise:** the snapshots, nine of the moves and ten of the five old hosts. The old folders went with the old hosts and are in those snapshots. No connection name changed. No build disk was made (B11).
 - **Their lease lines give `iops=3000,mbps=125`, which v1.17 refuses** (D227 W6): every project's keeper MUST change its line to the size alone before that install.
 - A resize of CitiesSpire's host hung after the move, since AWS did not start it: #0621.
+
+## The morning of 2026-12-28
+
+Terry, 10:25pm the evening before: "finish the host rebuidls and then drop all leases we'll be done for the night". So every host is stopped, the architect's too, and its lease is taken again by the keeper: `--resident --size m --memory 16 --label architect --ttl 24h`. Then, in this order:
+1. **The proof at about 9:30am,** and the deciding one after 1:07pm (the table above). Nobody signs in to AWS before that.
+2. **Terry signs Codex in on every host** (D229 H9, H10), and Claude where it is signed out: `py -3 scripts\sign-in-hosts.py` on the laptop, with the hosts up. It has only met stand-ins, so `--check` first.
+3. **Each project's new session** is started on his word, typed at the laptop, one project at a time. The old ones do not open.
+4. **A GitHub token for each of five projects** (D181): ItineraryWatch, swimcoach, mobileflow, personal-assistant and mileagedollartracker run on his own sign-in, copied from the old host. Not urgent.
+5. **He says whether the snapshots MAY go,** once each project has worked a day on its new host.
+
+**He wants one step a message** ("One baby step per turn"), and every keeper has Remote Control on, so the architect reaches each directly.
 
 ## The scope ahead
 

@@ -957,6 +957,15 @@ reads before it prints it").
 - **"Looked at", "read" and "passed" MUST NOT be sent in the same batch of calls as the look.** The answer comes back first.
 - **A wish of Terry's for one host or one turn MUST NOT be made a standing rule without his word.** D222 did, and disks' speed is billed while their host is stopped.
 
+### What the moves of 2026-12-27 added
+
+- **Before Terry is told that he is free, every session that will work without him MUST be asked what it will still want his typed yes for,** and the answers MUST go to him as one paste. That evening he was told five times that nothing more was needed, and each time one more was: sudo, a copy of a sign-in, a session's start.
+- **A project's keeper takes no yes but one typed to it.** So a plan over several projects needs one paste for each keeper, written before the work begins.
+- **A plan that deletes MUST be read by a fresh reader against the code first.** The plan for the new hosts had nine faults, two of which could have left a project with no host.
+- **A script that no real system has met MUST be tried on one before anything waits for it.** The boot timing failed twice on what its stand-ins could not show: where the operator writes its table, and how long a connection takes.
+- **A move of a card, or any act, is called done only after its answer is read.** Twice that evening a status said that a card had moved when the board had refused it.
+- **What Terry asked for is said back to him in one line before it is built, when a smaller step would also fit his words.** "Move" meant new hosts to him, and a data disk was added.
+
 ## The formatting gate and the plant verdict
 
 **Learned in v1.0-T02, 2026-11-30 (E1.0-T02-S04, #0285 and #0288).** RFC 2119 keywords; the capitals
