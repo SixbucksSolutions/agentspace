@@ -569,6 +569,10 @@ lease API: projects ask for compute and get a way to SSH in, without knowing wha
   the rule that it waits for v1.16 to be in Completed"; its design D230, its layout D234): two stories, #0624 and #0625, in Ready For Work, as one turn, T01, cap 4 hours, on agentspace's EC2
   host with a dev lead each. Its plan is [docs/plans/v1.17.json](docs/plans/v1.17.json). The first asks, by a measurement inside the turn, whether a new Windows host is set up as fast with a slow boot
   disk. Terry approved the layout that morning. **Nothing starts until he turns the key, and it MUST NOT be installed until v1.16 is in Completed.** **The architect who runs it reads [docs/handoff-v1.17.md](docs/handoff-v1.17.md) first, then D234.** v1.18 (#0623) and the releases after it MUST NOT be laid out until he says so.
+- **v1.17-T01 ran 5:36am to 7:15am Eastern, 2026-12-28,** on Terry's one word, two dev leads on agentspace's EC2 host, one Windows runner and 24 Windows test hosts. It merged #0624 (db7d8f44)
+  and #0625 (1c087267): a boot disk is never raised, since 14 hosts set up at once showed that it saves no time, and a data disk is asked for by its size alone. Its rulings are D234's U1 to U7, and its run
+  record is [docs/runs/v1.17-t01.md](docs/runs/v1.17-t01.md). **v1.17's epic, #0620, is in Ready For Review, and it is NOT installed:** that waits for v1.16 (#0543) to be in Completed, and for the live check on
+  real disks (D234 L4, L5). **What is left, in order and mostly the keeper's, is in [docs/handoff-v1.17.md](docs/handoff-v1.17.md)**; it stands alone. The architect's lease was dropped after the merge, on Terry's word.
 - **agentspace's own old connection name, `agentspace-project.agentspace`, is switched off** on Terry's word (done by 12:07pm Eastern, 2026-12-25; D199), by ssh
   configuration on the laptop alone, with no code change. Sessions MUST be started on `host-001.agentspace.project.agentspace`. No
   other project's old name is touched. #0534, a code change for it, is dropped.

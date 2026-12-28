@@ -743,15 +743,17 @@ deliberately red tests green.** A dev lead's brief carries these.
    A host is retired, which deletes its disks (`agentspace-operator retire`), and AWS is then read to show that no disk of it is left. Each holds no credential (D211 R4) and is named for its card.
 10. **Get the words ahead.** Terry's go-ahead for the number of hosts, their license, every retire and the disks goes in one paste, before the key.
 
-**What it was worth in v1.17-T01,** as far as it had run at 6:05am on 2026-12-28:
+**What it was worth in v1.17-T01,** 2026-12-28:
 
 | What | How | What came of it |
 |---|---|---|
 | Whether a slow boot disk makes a new host slower | 14 hosts at the same time, in 7 pairs, on three systems | An answer in 9 minutes, 24 minutes after the turn began. The 14 set-ups add up to 110 minutes one after another. No fallback had to be written |
 | The Windows test hosts | 24, made from 5:24am to 5:47am, then stopped | One was started again as a trial, and took 56 seconds from its lease to an answer over ssh |
 | How many Windows hosts | 110 minutes of files, the longest 5 | 22 would do by the sum, and 24 were made. 64 or 96 had been offered, and would have stood idle |
+| The second story's whole Windows list | All 24 hosts, on the head before the last, beside the story's reviewer | 75 files and five crates' tests in 12 minutes. The hosts had answered within 3 minutes of being asked for. Only what the review changed was run again |
+| The whole turn | Two stories, a cap of 4 hours | 1 hour 39 minutes, from the key to the last merge |
 
-**What went wrong:** the 24 hosts were made ahead and then left on, for a list that was more than an hour away, until Terry asked. Rule 4 is his. **What is not shown yet:** no Windows list had run on the 24 when this was written; the turn's run record says how that went.
+**What went wrong:** the 24 hosts were made ahead and then left on, for a list that was more than an hour away, until Terry asked. Rule 4 is his. Six more were woken for a list that did not need them, since the architect asked before it had read the list. **What the fleet did not shorten:** about 206 unit tests fail on a test host for its own reasons, and had to be run on the laptop (#0623).
 
 **What it is measured against:** v1.16 asked for its first Windows hosts at 12:36pm, when three pull requests already waited on one laptop and the Linux host was 97% idle (D211 R9).
 
