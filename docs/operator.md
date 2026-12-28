@@ -5132,8 +5132,8 @@ never rotated. **A line is** (architect, 2026-11-20, for v0.07-T01):
   host whose type has a GPU alone, and any other host's log has none:
   - **`gpu ahead reason=Fetching`, or `gpu ahead reason=Fetching and installing`** (from v1.19; D244 B5) comes right
     after `start done`, once AWS has taken the ahead command. **`gpu warning reason=The ahead command was not sent, so
-    the GPU setup fetches and installs by itself: <cause>`** comes in its place when it was not sent, or is not known to
-    have been. A host that a live `ready` lease holds has neither.
+    the GPU setup fetches and installs by itself: <cause>`** comes in its place when it was not sent, and `gpu warning
+    reason=Whether AWS took the ahead command is not known: <cause>` when that is so. A host that a live `ready` lease holds has neither.
   - **`gpu begun gpu=<model>`** comes first, `<model>` being `l4` or `l40s`. No other line has the field.
   - **`gpu installing reason=<part>: <line>`** and then **`gpu installed reason=<part>: <line>`** for each
     part that did not work, `<part>` being `driver`, `desktop` or `viewer`, and `<line>` the last line its
@@ -5654,7 +5654,8 @@ a GPU host](#the-nvidia-driver-on-a-gpu-host)), so no run restarts the host unde
    once whether the ahead command has ended.
 2. **Installs each part that does not work**, in the table's order. An install that fails ends the step. **While an ahead
    command that installs is not known to have ended, the driver is installed though its check passes**: that install
-   waits on the host for the ahead command, so once it has answered no install of the ahead command runs any more.
+   waits on the host for the ahead command, so once it has answered no install of the ahead command runs any more. **One
+   that AWS may have taken without saying so counts as one that has not ended.**
 3. **Restarts the host once, after the last install, when any install asked for it**, and not when none
    did. From v1.19 [the host's Tailscale](#joining-tailscale-by-a-key) is set up right before that restart, and the leases
    are read after it. A restart ends every session on the host, so one MUST be asked for only then. It waits for the new boot for 15 minutes, and

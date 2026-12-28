@@ -16,8 +16,8 @@
 //!   (`provision.rs`, `record_ready_for`), and no code takes a `ready` record out of it. No patch run can restart
 //!   the host under them either: the start before has waited for this boot's, and one that `sync` starts comes
 //!   after its login, and so restarts nothing (operator.md, The patch run and its restart rule).
-//! - **While an ahead command that installs is not known to have ended, the driver is installed whatever its
-//!   check says.** That install's command waits on the host for the ahead command's end, so once it has answered
+//! - **While an ahead command that installs is not known to have ended, one that AWS may have taken without
+//!   saying so among them, the driver is installed whatever its check says.** That install's command waits on the host for the ahead command's end, so once it has answered
 //!   nothing of the ahead command runs any more, and the restart cannot fall into one of its installs.
 //! - **Every command goes by Session Manager's Run Command, never by ssh**, and is the platform
 //!   seam's (`HostPlatform::gpu_setup`). A part's own exit code comes back as text, in the one line
@@ -146,11 +146,11 @@ pub(crate) struct On<'a> {
     pub gpu: &'a str,
 }
 
-/// An ahead command that AWS took.
+/// An ahead command that AWS took, or may have taken.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Ahead {
-    /// Its Run Command's ID.
-    command_id: String,
+    /// Its Run Command's ID; `None` when AWS may have taken it and named none, so its end cannot be asked for.
+    command_id: Option<String>,
     /// Whether it installs too.
     installs: bool,
 }
@@ -158,6 +158,9 @@ pub(crate) struct Ahead {
 /// Sends the ahead command (D244 B5), the one that installs too when `installs`, and does not wait for it.
 /// `note` writes the run's one `gpu` line of it: `ahead`, with what it does, or `warning` for any failure, which
 /// is never the run's. It is sent again only when AWS surely did not take it, for [`AHEAD_SEND_LIMIT`].
+///
+/// **One that installs and that AWS may have taken is given as one that is never known to have ended**, since its
+/// installs may run. One that only fetches is then given as `None`, as one that was surely not taken is.
 ///
 /// **The caller MUST NOT ask for `installs` unless the host's record was not `ready` as the run began**, and MUST
 /// have read that no live `ready` lease holds the host.
@@ -178,7 +181,19 @@ pub(crate) fn start_ahead(
             Ok(Sent::Taken { command_id, .. }) => {
                 note("ahead", Some(does));
                 return Some(Ahead {
-                    command_id,
+                    command_id: Some(command_id),
+                    installs,
+                });
+            }
+            Ok(Sent::Unknown(why)) => {
+                note(
+                    "warning",
+                    Some(&format!(
+                        "Whether AWS took the ahead command is not known: {why}"
+                    )),
+                );
+                return installs.then_some(Ahead {
+                    command_id: None,
                     installs,
                 });
             }
@@ -190,7 +205,6 @@ pub(crate) fn start_ahead(
                 on.clock
                     .sleep(SEND_INTERVAL.min(AHEAD_SEND_LIMIT - elapsed));
             }
-            Ok(Sent::Unknown(why)) => break why,
             Err(f) => break crate::provision::log_reason(&f.message),
         }
     };
@@ -208,11 +222,14 @@ pub(crate) fn start_ahead(
 /// Run Command stopped can leave its install running. With `last` such an end is noted too, since nothing asks
 /// again. No answer is a failure, the lost sign-in's either, which the next call meets for itself.
 fn has_ended(on: &On<'_>, ahead: &Ahead, note: &dyn Fn(&str, Option<&str>), last: bool) -> bool {
+    let Some(command_id) = ahead.command_id.as_deref() else {
+        return false;
+    };
     let Ok(invocation) = on.aws.call(&Call {
         region: on.region,
         service: "ssm",
         operation: "get-command-invocation",
-        args: &["--command-id", &ahead.command_id, "--instance-id", on.id],
+        args: &["--command-id", command_id, "--instance-id", on.id],
         output: Output::Json,
     }) else {
         return false;

@@ -1595,15 +1595,36 @@ fn the_ahead_command_is_sent_again_only_when_aws_did_not_take_it() {
     assert_eq!(host.start_ahead(true), None);
     assert_eq!(host.count(Cmd::Ahead(true)), 7);
     assert_eq!(host.now.get(), secs(30));
+}
 
+/// One that AWS may have taken is not sent again. When it installs, its installs may run, so the driver's
+/// install, which waits for them on the host, is sent though every check passes; and its end, which it has no
+/// ID for, is never asked for.
+#[test]
+fn an_ahead_command_that_aws_may_have_taken_counts_as_one_that_has_not_ended() {
     for reply in [
         Reply::NoId,
         Reply::SendFails("Read timeout on endpoint URL"),
     ] {
-        let host = Host::ready();
-        host.next(Cmd::Ahead(true), &[reply]);
-        assert_eq!(host.start_ahead(true), None);
-        assert_eq!(host.count(Cmd::Ahead(true)), 1);
+        for installs in [true, false] {
+            let host = Host::ready();
+            host.next(Cmd::Ahead(installs), std::slice::from_ref(&reply));
+            let ahead = host.start_ahead(installs);
+            assert_eq!(ahead.is_some(), installs, "{reply:?}");
+            assert_eq!(host.count(Cmd::Ahead(installs)), 1, "{reply:?}");
+            let notes = host.with(|s| s.notes.clone());
+            assert_eq!(notes.len(), 1, "{notes:?}");
+            assert_eq!(notes[0].0, "warning");
+            let why = notes[0].1.as_deref().unwrap();
+            assert!(
+                why.starts_with("Whether AWS took the ahead command is not known: "),
+                "{why}"
+            );
+            assert_eq!(host.stopped_after("l4", ahead.as_ref()), Ok(()));
+            assert_eq!(host.count(Cmd::Install(0)), usize::from(installs));
+            assert_eq!(host.installs(), usize::from(installs), "{reply:?}");
+            assert_eq!(ahead_asks(&host), 0, "{reply:?}");
+        }
     }
 }
 
@@ -1635,8 +1656,6 @@ fn a_failed_ahead_command_is_one_warning() {
     }
     let why = failing(&|host| host.next(Cmd::Ahead(false), &[Reply::SendFails(DENIED)]));
     assert!(why.contains("could not be sent"), "{why}");
-    let why = failing(&|host| host.next(Cmd::Ahead(false), &[Reply::NoId]));
-    assert!(why.ends_with("AWS named no command"), "{why}");
     let why = failing(&|host| host.with(|s| s.offline_until = secs(1000)));
     assert!(
         why.ends_with("Session Manager does not reach the host"),
