@@ -694,7 +694,7 @@ function Get-WtRealMark {
     return 'absent'
   }
   $open = Get-WtOpenEntryCount -Path $folder
-  # Asked again once: the host itself can hold an entry, or have just made one, at the moment of the question.
+  # Asked again once: the host can have just made an entry, and not yet set its access rules.
   if ($open -gt 0) { Start-Sleep -Seconds 2; $open = Get-WtOpenEntryCount -Path $folder }
   if ($open -gt 0) {
     Write-ConformanceResult -Name 'Seam: This run may write nothing in the machine''s own agentspace folder' -Status FAIL -Reason ("This run may write to the machine's own agentspace folder ({0} of its entries), so nothing would refuse a script that ignores its seam, and no script was started. These tests MUST be run as a plain user with no administrator rights" -f $open)
@@ -724,8 +724,8 @@ function Get-WtWatchMisses {
 
 # At a file's end: no script under test wrote, or tried to write, in the machine's agentspace folder. It judges by
 # what the scripts did and never by that folder's times or names, since a live host writes there all the time. It
-# cannot see a program that is not PowerShell 7, a write of the proof file, a script that only reads there or that
-# deletes what is not there, or code that a test runs in its own process.
+# cannot see a program that is not PowerShell 7, a write of the proof file, a script that only reads what is there or
+# that deletes what is not, or code that a test runs in its own process.
 function Assert-WtRealMarkUnchanged {
   param([Parameter(Mandatory)][string]$Before)
   $misses = @(Get-WtWatchMisses)

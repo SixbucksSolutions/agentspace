@@ -235,13 +235,17 @@ function Stop-WtOwn([object[]]$Own) {
 
 # One run of this file at a time on a machine, since it looks at the machine's list of pipes. A run that was ended
 # while it held this leaves it to the next one.
-$turn = [Threading.Mutex]::new($false, 'Global\agentspace-test-desktop')
+$turn = $null
 $myTurn = $false
 try {
-  try { $myTurn = $turn.WaitOne([TimeSpan]::FromMinutes(60)) } catch [Threading.AbandonedMutexException] { $myTurn = $true }
-  if (-not $myTurn) { throw 'Another run of this file did not end in 60 minutes' }
   Assert-WtScriptExists -Path $scriptPath
   $realBefore = Get-WtRealMark
+  $turn = [Threading.Mutex]::new($false, 'Global\agentspace-test-desktop')
+  try {
+    $myTurn = $turn.WaitOne(0)
+    if (-not $myTurn) { Write-Host 'Another run of this file is on, so this one waits for its turn.'; $myTurn = $turn.WaitOne([TimeSpan]::FromMinutes(90)) }
+  } catch [Threading.AbandonedMutexException] { $myTurn = $true }
+  if (-not $myTurn) { throw 'This run did not get its turn in 90 minutes: other runs of this file were on' }
 
   # --- The exit code ----------------------------------------------------------------------------------------------
   Test-WtCase 'Exit [D-EXIT]: The command''s exit code is the program''s' {
@@ -757,6 +761,8 @@ try {
 
   Test-WtCase 'Seam: Nothing was written outside the throwaway home' { Assert-WtRealMarkUnchanged -Before $realBefore }
 } finally {
+  if ($myTurn) { $turn.ReleaseMutex() }
+  if ($null -ne $turn) { $turn.Dispose() }
   Remove-ConformanceHome -ConformanceHome $testHome
 }
 

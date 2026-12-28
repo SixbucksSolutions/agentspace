@@ -8265,10 +8265,10 @@ judge by a folder, a list or a time that something else writes to.**
   watch; and the watch noted nothing of a script's. Where the folder was not there, it still MUST NOT be.
 - **What the last look cannot see:** a program that is not PowerShell 7, Windows PowerShell 5.1 and `cmd.exe` among them
   (some cases of `test-agentspace-touch.ps1` and `test-agentspace-files.ps1` run a script under 5.1, and one of
-  `test-agentspace-desktop.ps1` runs it as the command); a write of `alive`; a script that only reads there, or that
-  deletes a file that is not there or makes a folder that is; a change of a file's times or attributes alone, where the
-  host's rules allow it; a move of a whole folder into it, whose refusal names the folder moved; and code that a test
-  runs in its own process.
+  `test-agentspace-desktop.ps1` runs it as the command); a write of `alive`; a script that only reads what is there, or
+  that deletes a file that is not there or makes a folder that is; a change of a file's times or attributes alone, where
+  the host's rules allow it; a move of a whole folder into it, whose refusal names the folder moved; and code that a
+  test runs in its own process.
 
 | File | What changed | Card |
 |---|---|---|
@@ -8289,7 +8289,7 @@ judge by a folder, a list or a time that something else writes to.**
 | `Remove-ConformanceHome` (`lease-cli/harness.ps1`), for the lease CLI and operator lanes: no provisioning run, no ssh and no unplanned AWS call | Files that the stand-ins write in the run's own throwaway home | Sound |
 | The same function: the home is gone | The run's own home, which holds an owner lock | Sound. A program that outlives its case can hold a file there, and that is a fault to report |
 | The sweep of leaked homes at a run's start | Other runs' homes under the temp folder | Prints counts and fails nothing |
-| The keeper lane's "The run leaves no process behind" (`keeper/keeper-common.ps1`) | The machine's process list, but only processes under the run's own, each by its ID and its start time | Sound. An orphan it cannot tie to the run is a warning and never a failure |
+| The keeper lane's "The run leaves no process behind" (`keeper/keeper-common.ps1`) | The machine's process list, but only processes under the run's own, each by its ID and its start time | Sound. An orphan tied to the run is a warning, one that cannot be tied is only counted, and neither is a failure |
 | The operator lane's end of a case (`operator/host-commands-common.ps1`) | The machine's process list, by descent, with the ID and the start time | Sound |
 | `lease-cli/test-lease-concurrency.ps1`, not a last look: its commands are all running before it lets the lock go | The command lines of every process, by words such as `gatea` | Two runs of this one file at the same time could each take the other's for its own, and let go early. That weakens the case and cannot fail it |
 

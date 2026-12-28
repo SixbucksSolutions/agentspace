@@ -1440,16 +1440,16 @@ Its plant is `patches/br1.patch`. A tagged result MUST fail under it. [conforman
 ## The v1.18 last look plants
 
 **RFC 2119 keywords again.** E1.18-T01-S03 (#0631) has the files of `box/windows/tests/` ask whether a script under test
-went to the machine's own agentspace folder. Its plants are `patches/lk1.patch` to `lk5.patch`, and `dt1.patch` for the race it mended in `agentspace-desktop.ps1`. A tagged result MUST
-fail under its plant. [conformance.md](../../../docs/conformance.md), "E1.18-T01-S03's cases and plants", says what each
-run shows.
+went to the machine's own agentspace folder. Its plants are `patches/lk1.patch` to `lk5.patch`, and `dt1.patch` for the
+race it mended in `agentspace-desktop.ps1`. A tagged result MUST fail under its plant.
+[conformance.md](../../../docs/conformance.md), "E1.18-T01-S03's cases and plants", says what each run shows.
 
 - **They need no build:** apply one to an extraction and give the script's test the extraction's `box/windows` as
   `-ScriptDir`.
-- **A run MUST start the script that the plant is in,** since the tags are on each file's last result alone. So it is the
-  whole file, or `-Only` with a case that starts the script beside the tag.
-- **Each `lk` one writes one small new file there, `leak-plant-lk<n>.txt`, wherever it is let.** So a run MUST be a plain user's,
-  or on a machine with no such folder; as an administrator on a host the test stops before it starts the script.
+- **For an `lk` plant a run MUST start the script that the plant is in,** since those tags are on each file's last result
+  alone. So it is the whole file, or `-Only` with a case that starts the script beside the tag.
+- **Each `lk` one writes one small new file there, `leak-plant-lk<n>.txt`, wherever it is let.** So a run MUST be a plain
+  user's, or on a machine with no such folder; as an administrator on a host the test stops before it starts the script.
 
 | Plant | Tag | File, under `box/windows/` | The fault | Tagged results |
 |---|---|---|---|---|
