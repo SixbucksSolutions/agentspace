@@ -4,6 +4,8 @@
 RFC 2119 keywords; the capitals are load-bearing. compare-hosts.py sends it; `sudo python3 -I - <PATH> <login PATH>`.
 
 - It MUST change nothing on the host, and MUST NOT print what a file holds.
+- A line that MAY hold a secret (of cron, fstab, apt's sources and sshd's commands) is told by one harmless word of it
+  and 16 hex digits of the SHA-256 of the whole line, so that a difference is still seen.
 - An item it cannot read is recorded as unreadable, and a section that fails says why. Neither MAY be left out.
 - The line begins `COMPARE-HOSTS ` and every value in it is a string. A row is [fields, key]: the transport's mask
   takes out whatever follows a key named token, secret or password, so no such name MAY come before a value here.
@@ -29,10 +31,36 @@ MOST_NORMALISED = 1024 * 1024
 MOST_ENTRIES = 30000
 ROOTS = ["/etc", "/usr/local", "/opt", "/var/lib/agentspace", "/root", "/home/ubuntu"]
 UNIT_TYPES = "service,timer,socket,path,target,mount,swap,automount"
+# Files that hold something of the host's own, which the list permits to differ. What is left without it is compared too,
+# as `rest`, so that another change in the file is still seen.
+OWN_PART = {"/etc/netplan/50-cloud-init.yaml":  # A MAC address.
+            re.compile(rb"(?<![0-9A-Fa-f:])(?:[0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}(?![0-9A-Fa-f:])")}
 
 
 class Failed(Exception):
     """A section could not be collected, in words that hold nothing of the host's."""
+
+
+def hidden(line, word):
+    """A line that MAY hold a secret, as a hash of all of it and one word. The hash is first: the transport's mask takes
+    out what follows a word such as `PASSWORD=`."""
+    return f"#{hashlib.sha256(line.encode('utf-8', 'surrogateescape')).hexdigest()[:16]} {word}"
+
+
+def assigned(text):
+    """The name that a line or a word gives a value to, with its `=`, or None."""
+    found = re.match(r"([A-Za-z_][A-Za-z0-9_]*)\s*=", text)
+    return found[1] + "=" if found else None
+
+
+def command_word(line, with_user):
+    """The command's own path or first word in a crontab's line, or the name it sets."""
+    if assigned(line):
+        return assigned(line)
+    parts = line.split()
+    at = (1 if parts[0].startswith("@") else 5) + with_user
+    word = parts[at] if len(parts) > at else ""
+    return word if re.fullmatch(r"[A-Za-z0-9_.+/-]+", word) else "(a line)"
 
 
 def plain(text):
@@ -181,6 +209,10 @@ def entry(host, path):
             try:
                 fields["sha256"], size = digest(host.at(path), host, info.st_size, path)
                 fields["size"] = str(size)
+                if path in OWN_PART:
+                    with open(host.at(path), "rb") as source:
+                        rest = OWN_PART[path].sub(b"<own>", host.normal_bytes(source.read(MOST_NORMALISED), path))
+                    fields["rest"] = hashlib.sha256(rest).hexdigest()
             except OSError:
                 fields["state"] = "unreadable"
     else:
@@ -267,8 +299,10 @@ def apt_sources(host):
     for path in paths:
         if path.endswith((".list", ".sources")):
             for line in host.lines(path):
-                line = re.sub(r"(://)[^/@\s]+@", r"\1<hidden>@", line)
-                rows.append((f"{path}: {line}", {"line": "there"}))
+                word = line.split()[0]
+                if word not in ("deb", "deb-src") and not re.fullmatch(r"[A-Za-z-]+:", word):
+                    word = "(a line)"
+                rows.append((f"{path}: {hidden(line, word)}", {"line": "there"}))
     return rows
 
 
@@ -373,7 +407,7 @@ def rustc_version(host, toolchain):
                 inside = line.strip() == "[pkg.rustc]"
             elif inside and line.startswith("version"):
                 return line.partition("=")[2].strip().strip('"')
-    return "unknown"
+    raise OSError("the manifest names no compiler")
 
 
 # ---- Services, users and settings -------------------------------------------------------------------------------------
@@ -425,11 +459,23 @@ def timers(host):
     return rows
 
 
+def logins(host):
+    """Whether each account's password is locked, empty or set. No part of the field itself is kept."""
+    found = {}
+    for line in host.read_all("/etc/shadow").splitlines():
+        parts = line.split(":")
+        if len(parts) > 1:
+            found[parts[0]] = "empty" if not parts[1] else "locked" if parts[1][0] in "!*" else "set"
+    return found
+
+
 def users(host):
     rows = []
+    passwords = logins(host)
     for line in host.lines("/etc/passwd"):
         name, _, uid, gid, about, home, shell = line.split(":")
-        rows.append((name, {"uid": uid, "gid": gid, "about": about, "home": home, "shell": shell}))
+        rows.append((name, {"uid": uid, "gid": gid, "about": about, "home": home, "shell": shell,
+                            "login": passwords.get(name, "no entry")}))
     return rows
 
 
@@ -445,7 +491,12 @@ def sshd(host):
     found = {}
     for line in host.run(["/usr/sbin/sshd", "-T"]).splitlines():
         key, _, value = line.partition(" ")
-        found.setdefault(key, []).append(host.normal(value))
+        value = host.normal(value)
+        if (key == "setenv" or key.endswith("command")) and value != "none":
+            word = (value.split() or [""])[0]
+            word = assigned(word) or (word if re.fullmatch(r"[A-Za-z0-9_.+/-]+", word) else "(a line)")
+            value = hidden(f"{key} {value}", word)
+        found.setdefault(key, []).append(value)
     return [(key, {"value": "; ".join(values)}) for key, values in sorted(found.items())]
 
 
@@ -486,8 +537,14 @@ def entry_without_hash(host, path):
 
 
 def fstab(host):
-    return [(line.split()[1] + " from " + line.split()[0], {"line": line})
-            for line in host.lines("/etc/fstab") if len(line.split()) > 1]
+    """By mount point. The source and the options MAY hold a password, so the line is hidden whole."""
+    rows = []
+    for line in host.lines("/etc/fstab"):
+        parts = line.split()
+        if len(parts) > 1:
+            kind = parts[2] if len(parts) > 2 and re.fullmatch(r"[a-z0-9_.]+", parts[2]) else "(a line)"
+            rows.append((parts[1], {"line": hidden(line, kind)}))
+    return rows
 
 
 def path_rows(host):
@@ -543,8 +600,9 @@ def disk(host):
 def cron(host):
     rows = []
     for path in ["/etc/crontab"] + host.names("/etc/cron.d/*") + host.names("/var/spool/cron/crontabs/*"):
+        with_user = not path.startswith("/var/spool/")
         for line in host.lines(path):
-            rows.append((f"{path}: {line}", {"there": "yes"}))
+            rows.append((f"{path}: {hidden(line, command_word(line, with_user))}", {"there": "yes"}))
     return rows or [("(none)", {"count": "0"})]
 
 

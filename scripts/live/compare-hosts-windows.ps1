@@ -2,6 +2,8 @@
 # there as one line of JSON (#0651, D244 B8). compare-hosts.py sends it. RFC 2119 keywords; the capitals are load-bearing.
 #
 # - It MUST change nothing on the host, and MUST NOT print what a file holds or what an environment variable says.
+# - A service's command and a task's action MAY hold a secret. Each is told by the program it starts and 16 hex digits
+#   of the SHA-256 of the whole line, so that a difference is still seen.
 # - An item it cannot read is recorded as unreadable, and a section that fails says why. Neither MAY be left out.
 # - The line begins `COMPARE-HOSTS ` and every value in it is a string. A row is [fields, key]: the transport's mask
 #   takes out whatever follows a key named token, secret or password, so no such name MAY come before a value here.
@@ -78,6 +80,27 @@ function Invoke-CompareProgram([string]$FilePath, [string[]]$ArgumentList, [int]
 
 function Get-CompareHash([byte[]]$Bytes) {
     return [Convert]::ToHexString([System.Security.Cryptography.SHA256]::HashData($Bytes)).ToLowerInvariant()
+}
+
+# The program a line starts: what is quoted, or a path to a program with no argument before its end, or else its first
+# word. A word that sets a value, or is none a program could have, is not shown.
+function Get-CompareCommandWord([string]$Line) {
+    if ($Line -match '^\s*"([^"]*)"') { return $Matches[1] }
+    if ($Line -match '^\s*((?:[A-Za-z]:|%\w+%|\\)[^"=&|<>]*?\.(?:exe|com|cmd|bat))(?=\s|$)' -and
+        $Matches[1] -notmatch '\s(?:[-/%]|[A-Za-z]:)') { return $Matches[1] }
+    $word = ($Line.Trim() -split '\s+')[0]
+    if ($word -match '^[A-Za-z0-9_.\\:%()+-]+$') { return $word }
+    return '(a command)'
+}
+
+# The hash is of the line with Defender's version folder taken out, so that its update shows in the path alone. It
+# comes first: the transport's mask takes out what follows a word such as `PASSWORD=`.
+function ConvertTo-CompareCommand([string]$Line, [string]$Program) {
+    if (-not $Line) { return '' }
+    $steady = (ConvertTo-CompareName $Line) -ireplace '(?<=Windows Defender\\Platform\\)[0-9.]+-[0-9]+(?=\\)', '<v>'
+    $hash = (Get-CompareHash ([System.Text.Encoding]::UTF8.GetBytes($steady))).Substring(0, 16)
+    $word = Get-CompareCommandWord $(if ($Program) { $Program } else { $Line })
+    return '#' + $hash + ' ' + (ConvertTo-ComparePlain (ConvertTo-CompareName $word))
 }
 
 # ---- Files ----------------------------------------------------------------------------------------------------------
@@ -203,6 +226,7 @@ function Get-CompareAppx($Rows) {
 function Get-CompareVersion([string]$Path) {
     $version = [string][System.Diagnostics.FileVersionInfo]::GetVersionInfo($Path).ProductVersion
     if (-not $version) { $version = [string]((Invoke-CompareProgram $Path @('--version')) -split "`n")[0] }
+    if (-not $version.Trim()) { throw [InvalidOperationException]::new('No version was told') }
     return ConvertTo-ComparePlain $version.Trim()
 }
 
@@ -263,7 +287,7 @@ function Get-CompareServices($Rows) {
             delayed = [string]$service.DelayedAutoStart
             state = [string]$service.State
             account = ConvertTo-CompareName ([string]$service.StartName)
-            command = ConvertTo-ComparePlain (ConvertTo-CompareName ([string]$service.PathName))
+            command = ConvertTo-CompareCommand ([string]$service.PathName) ''
         })
     }
 }
@@ -273,14 +297,15 @@ function Get-CompareTasks($Rows) {
         Test-CompareTime
         $actions = @($task.Actions | ForEach-Object {
             if (-not $_.PSObject.Properties['Execute']) { return 'a handler' }
-            ([string]$_.Execute + ' ' + [string]$_.Arguments).Trim()
+            $line = ([string]$_.Execute + ' ' + [string]$_.Arguments).Trim()
+            ConvertTo-CompareCommand $line ([string]$_.Execute)
         })
         $triggers = @($task.Triggers | ForEach-Object { if ($null -ne $_) { [string]$_.CimClass.CimClassName } } | Sort-Object)
         $user = [string]$task.Principal.UserId
         if (-not $user) { $user = [string]$task.Principal.GroupId }
         Add-CompareRow $Rows (($task.TaskPath + $task.TaskName).Replace('\', '/')) ([ordered]@{
             state = [string]$task.State
-            action = ConvertTo-ComparePlain (ConvertTo-CompareName ($actions -join ' ; '))
+            action = $actions -join ' ; '
             user = ConvertTo-CompareName $user
             level = [string]$task.Principal.RunLevel
             triggers = $triggers -join ' '
@@ -358,13 +383,45 @@ function Get-CompareFeatures($Rows) {
     }
 }
 
+# One query's filters, by the rule each belongs to. Asked for all rules at once, which is quick; rule by rule is not.
+function Get-CompareByRule($Filters) {
+    $found = @{}
+    foreach ($filter in @($Filters)) { $found[[string]$filter.InstanceID] = $filter }
+    return $found
+}
+
+function ConvertTo-CompareList($Values) {
+    $text = @(@($Values) | ForEach-Object { [string]$_ } | Sort-Object) -join ','
+    return ConvertTo-ComparePlain (ConvertTo-CompareName $text)
+}
+
 function Get-CompareFirewall($Rows) {
-    foreach ($rule in @(Get-NetFirewallRule)) {
-        Add-CompareRow $Rows ($rule.DisplayName + ' | ' + $rule.Direction) ([ordered]@{
+    $rules = @(Get-NetFirewallRule)
+    $ports = Get-CompareByRule (Get-NetFirewallPortFilter -All)
+    $addresses = Get-CompareByRule (Get-NetFirewallAddressFilter -All)
+    $programs = Get-CompareByRule (Get-NetFirewallApplicationFilter -All)
+    foreach ($rule in $rules) {
+        Test-CompareTime
+        $fields = [ordered]@{
             enabled = [string]$rule.Enabled
             action = [string]$rule.Action
             profile = [string]$rule.Profile
-        })
+        }
+        $id = [string]$rule.InstanceID
+        $port = $ports[$id]
+        $address = $addresses[$id]
+        $program = $programs[$id]
+        if ($null -eq $port -or $null -eq $address -or $null -eq $program) {
+            $fields.state = 'unreadable'
+        } else {
+            $fields.protocol = [string]$port.Protocol
+            $fields.localPort = ConvertTo-CompareList $port.LocalPort
+            $fields.remotePort = ConvertTo-CompareList $port.RemotePort
+            $fields.localAddress = ConvertTo-CompareList $address.LocalAddress
+            $fields.remoteAddress = ConvertTo-CompareList $address.RemoteAddress
+            $fields.program = ConvertTo-CompareList $program.Program
+        }
+        Add-CompareRow $Rows ($rule.DisplayName + ' | ' + $rule.Direction) $fields
     }
 }
 

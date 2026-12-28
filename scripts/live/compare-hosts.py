@@ -13,9 +13,15 @@ RFC 2119 keywords; the capitals are load-bearing. Process tool, not product. It 
 
 - It reaches a host only through new-host-times.py's `script`, and only a host whose project is named
   v<4 digits>-<arm|amd|win|gpu>-<2 digits><letter>.
-- A difference that compare-hosts-differences.json does not list, with its reason, is a fault. A version that moved
-  between the two installs is told and counted, and is no fault.
-- A section that failed, is empty or is missing on a side MUST NOT count as the same.
+- A difference that compare-hosts-differences.json does not list, with its reason, is a fault. So is another version of
+  a package, snap, kernel, program or appx package. A tool's version alone, which comes from the internet at its newest,
+  is told and counted, and is no fault.
+- A unit of one passing run that is still there is a fault, on one side or on both.
+- A section that failed, is empty or is missing on a side MUST NOT count as the same. Neither MAY a thing that was
+  unreadable on both sides, unless the list permits it.
+- An entry of the list MAY limit what it permits: `values` (all that MAY stand in a field, on each side), `equals`
+  (the field MUST be what another thing of the same host has), `within` (the sizes are that near) and `but` (the two are
+  equal once what the pattern takes is out).
 
 Exit 0: no difference that is not listed. 1: a fault, each named. 2: refused, or something could not be compared.
 """
@@ -43,6 +49,10 @@ SECTIONS = {
                 "features", "firewall", "pagefile", "power", "time", "registry", "kernel", "disk"),
 }
 VERSIONED = ("packages", "snaps", "tools", "kernel", "programs", "appx")
+# The one section whose versions come from the internet at their newest. Another version in any other is a fault.
+MOVES_FREELY = ("tools",)
+# The units a set-up makes for one run of its own, which are gone once it is done. Numbered keys count too.
+PASSING = re.compile(r"(?:agentspace-setup|run-[^/]*)\.service(?: #[0-9]+)?")
 # The fields of a thing that a new version of its package changes. An owner or a mode is not one of them.
 FOLLOW = ("sha256", "size", "target", "presence")
 MEMBERS = {
@@ -53,6 +63,8 @@ MEMBERS = {
     "renamed": ("section", "pattern", "systems", "reason"),
     "differences": ("section", "pattern", "fields", "systems", "reason"),
 }
+# What an entry MAY also have, to permit less than any difference in its fields.
+LIMITS = {"differences": ("values", "equals", "within", "but")}
 # Keys that no host has. A pattern that takes one of them takes everything.
 NO_KEYS = ("zq never a key", "/zq/never/a/key", "C:/zq/never/a/key")
 CUT_AT = 3_000_000
@@ -72,7 +84,7 @@ def check_entry(member, number, entry):
     where = f"Entry {number} of {member}"
     if not isinstance(entry, dict):
         raise Refused(f"{where} is no object")
-    unknown = sorted(set(entry) - set(MEMBERS[member]))
+    unknown = sorted(set(entry) - set(MEMBERS[member]) - set(LIMITS.get(member, ())))
     if unknown:
         raise Refused(f"{where} has an unknown member: {unknown[0]}")
     missing = sorted(set(MEMBERS[member]) - set(entry))
@@ -89,6 +101,7 @@ def check_entry(member, number, entry):
         fields = entry["fields"]
         if not isinstance(fields, list) or not fields or not all(isinstance(f, str) and f for f in fields):
             raise Refused(f"{where} names no fields")
+    check_limits(where, entry)
     if member == "trees":
         if not isinstance(entry["path"], str) or not re.fullmatch(r"(?:[A-Z]:)?(?:/[^/]+){2,}", entry["path"]):
             raise Refused(f"{where} has no full path of two names or more")
@@ -118,6 +131,26 @@ def check_entry(member, number, entry):
         raise Refused(f"{where} has no group v for the version")
     if member == "generated" and not re.fullmatch(r"[a-z-]+:.+", str(entry["package"])):
         raise Refused(f"{where} names no package as section:name")
+
+
+def check_limits(where, entry):
+    if "values" in entry:
+        values = entry["values"]
+        if not isinstance(values, dict) or not values or not all(
+                isinstance(allowed, list) and allowed and all(isinstance(v, str) and v for v in allowed)
+                for allowed in values.values()):
+            raise Refused(f"{where} has values that are no lists by field")
+    if "equals" in entry and not (isinstance(entry["equals"], str) and entry["equals"]):
+        raise Refused(f"{where} names no thing to be equal to")
+    if "within" in entry and not (type(entry["within"]) is int and entry["within"] > 0 and "size" in entry["fields"]):
+        raise Refused(f"{where} has a within that is no number of bytes for a size")
+    if "but" in entry:
+        try:
+            but = re.compile(entry["but"])
+        except (re.error, TypeError):
+            raise Refused(f"{where} has a but that does not read") from None
+        if any(but.sub("", text) != text for text in NO_KEYS):
+            raise Refused(f"{where} has a but that takes everything")
 
 
 def read_lists(path):
@@ -221,6 +254,26 @@ def short(field, value):
     return value if len(value) <= 100 else value[:100] + "..."
 
 
+def permits(entry, field, things, sides):
+    """Whether the entry's limits let this field differ. `things` are the two sides' fields, `sides` their sections."""
+    present = [(thing, side) for thing, side in zip(things, sides) if thing is not None]
+    for name, allowed in entry.get("values", {}).items():
+        if any(thing.get(name) not in allowed for thing, _ in present):
+            return False
+    if "equals" in entry:
+        for thing, side in present:
+            if thing.get(field) is None or thing.get(field) != side.get(entry["equals"], {}).get(field):
+                return False
+    both = [thing.get(field) for thing, _ in present]
+    if field == "size" and "within" in entry:
+        if len(both) != 2 or not all(v and v.isdigit() for v in both) or abs(int(both[0]) - int(both[1])) > entry["within"]:
+            return False
+    if "but" in entry:
+        if len(both) != 2 or None in both or len({re.sub(entry["but"], "", v) for v in both}) != 1:
+            return False
+    return True
+
+
 class Comparison:
     def __init__(self, lists, system):
         self.system = system
@@ -230,12 +283,26 @@ class Comparison:
         self.renamed = mine["renamed"]
         self.used = set()
         self.faults, self.moves, self.apart, self.refusals = [], {}, [], []
+        self.excused = []
         self.things = self.listed = 0
+        self.sides = ({}, {})
 
     def is_listed(self, section, key, field):
         found = False
+        things = (self.sides[0].get(key), self.sides[1].get(key))
         for number, (entry, pattern) in enumerate(self.differences):
-            if entry["section"] == section and field in entry["fields"] and pattern.fullmatch(key):
+            if entry["section"] == section and field in entry["fields"] and pattern.fullmatch(key) \
+                    and permits(entry, field, things, self.sides):
+                self.used.add(number)
+                found = True
+        return found
+
+    def may_be_unreadable(self, section, key):
+        """An entry permits a thing that neither side could read only when its values name `unreadable` for state."""
+        found = False
+        for number, (entry, pattern) in enumerate(self.differences):
+            if entry["section"] == section and "state" in entry["fields"] and pattern.fullmatch(key) \
+                    and "unreadable" in entry.get("values", {}).get("state", ()):
                 self.used.add(number)
                 found = True
         return found
@@ -264,6 +331,7 @@ class Comparison:
 
     def moved(self, section, one, two):
         """The versions that are on both sides and differ. They come first, since other things follow them."""
+        self.sides = (one, two)
         for key in sorted(one.keys() & two.keys()):
             a, b = one[key].get("version"), two[key].get("version")
             if a is not None and b is not None and a != b:
@@ -271,7 +339,15 @@ class Comparison:
                 self.listed += listed
                 self.moves[f"{section}:{key}"] = {"from": a, "to": b, "listed": listed, "with": set()}
 
+    def passing(self, section, one, two):
+        """A set-up's unit of one run that is still there, on either side or on both."""
+        for side, things in (("first", one), ("second", two)):
+            for key, fields in sorted(things.items()):
+                if PASSING.fullmatch(key) or fields.get("enabled") == "transient":
+                    self.faults.append(f"Fault: {section} {key}: a unit of one passing run is still there, on the {side}")
+
     def section(self, section, one, two):
+        self.sides = (one, two)
         for key in sorted(one.keys() | two.keys()):
             a, b = one.get(key), two.get(key)
             owner = self.owner(section, key, a, b)
@@ -279,10 +355,12 @@ class Comparison:
                 self.things += 1
                 self.difference(section, key, "presence", None if a is None else "", None if b is None else "", owner)
                 continue
-            if a.get("state") == "unreadable" and b.get("state") == "unreadable":
-                self.apart.append(f"Not compared, unreadable on both: {section} {key}")
-            else:
+            if a.get("state") != "unreadable" or b.get("state") != "unreadable":
                 self.things += 1
+            elif self.may_be_unreadable(section, key):
+                self.excused.append(f"Not compared, as the list permits, unreadable on both: {section} {key}")
+            else:
+                self.apart.append(f"Not compared, unreadable on both: {section} {key}")
             for field in sorted((a.keys() | b.keys()) - {"pkg"}):
                 if a.get(field) == b.get(field):
                     continue
@@ -311,32 +389,40 @@ class Comparison:
         for name in expected:
             if name in ready:
                 self.section(name, *ready[name])
+        for name in ("units", "running"):
+            if name in ready:
+                self.passing(name, *ready[name])
 
     def report(self):
-        lines = list(self.refusals)
-        count = 0
+        moved, versions = [], []
         for owner, move in sorted(self.moves.items()):
             if move["listed"]:
                 continue
-            count += 1
             section, _, key = owner.partition(":")
             name = key if section in ("packages", "programs") else f"{key} ({section})"
-            follows = f" (with it, {len(move['with'])} things of its own differ)" if move["with"] else ""
-            lines.append(f"Moved between the two installs: {name} {move['from']} -> {move['to']}{follows}")
-        lines += self.apart + self.faults
+            change = f"{move['from']} -> {move['to']}"
+            if move["with"]:
+                change += f" (with it, {len(move['with'])} things of its own differ)"
+            if section in MOVES_FREELY:
+                moved.append(f"Moved between the two installs: {name} {change}")
+            else:
+                versions.append(f"Fault: {name} has another version, {change}")
+        faults = versions + self.faults
+        lines = self.refusals + moved + self.excused + self.apart + faults
         for number, (entry, _) in enumerate(self.differences):
             if number not in self.used:
                 lines.append(f"Unused entry on the list: {entry['section']} {entry['pattern']} {','.join(entry['fields'])}")
-        if self.refusals:
+        if self.refusals or self.apart:
             code = 2
-            lines.append(f"Verdict: NOT COMPARED: {len(self.refusals)} sections could not be compared.")
-        elif self.faults:
+            lines.append(f"Verdict: NOT COMPARED: {len(self.refusals)} sections and {len(self.apart)} things could not be "
+                         "compared.")
+        elif faults:
             code = 1
-            lines.append(f"Verdict: NOT THE SAME: {len(self.faults)} faults.")
+            lines.append(f"Verdict: NOT THE SAME: {len(faults)} faults.")
         else:
             code = 0
             lines.append(f"Verdict: the same. {self.things} things compared, {self.listed} differences on the list, "
-                         f"{count} versions moved.")
+                         f"{len(moved)} versions moved.")
         return code, [one_line(line) for line in lines]
 
 

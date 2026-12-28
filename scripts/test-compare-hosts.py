@@ -19,6 +19,7 @@ import importlib.util
 import io
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -165,13 +166,35 @@ class Comparing(Case):
         self.assertEqual(code, 1)
         self.assertEqual(self.faults(lines), ["Fault: files thing one: state differs, none -> unreadable"])
 
-    def test_unreadable_on_both_is_told_and_not_counted(self):
+    def test_unreadable_on_both_is_not_the_same(self):
         one = made_up()
         fields_of(one, "files", "thing one")["state"] = "unreadable"
         code, lines = self.compare_two(one, copy.deepcopy(one))
-        self.assertEqual(code, 0)
+        self.assertEqual(code, 2, lines)
         self.assertIn("Not compared, unreadable on both: files thing one", lines)
-        self.assertIn(f" {2 * len(compare.SECTIONS['linux']) - 1} things compared", lines[-1])
+        self.assertEqual(lines[-1], "Verdict: NOT COMPARED: 0 sections and 1 things could not be compared.")
+
+    def test_unreadable_on_both_passes_only_where_the_list_names_it(self):
+        def documents(section, key):
+            one = made_up()
+            one["sections"][section][0].append([{"state": "unreadable"}, key])
+            return one, copy.deepcopy(one)
+
+        named = entry(fields=["state"], values={"state": ["unreadable"]})
+        code, lines = self.compare_two(*documents("files", "/etc/zq-a"), [named])
+        self.assertEqual(code, 0, lines)
+        self.assertIn("Not compared, as the list permits, unreadable on both: files /etc/zq-a", lines)
+        self.assertIn(f" {2 * len(compare.SECTIONS['linux'])} things compared", lines[-1])
+        for other in (entry(fields=["state"]), entry(fields=["sha256"], values={"state": ["unreadable"]}),
+                      entry(fields=["state"], values={"state": ["there"]})):
+            with self.subTest(other=other):
+                self.assertEqual(self.compare_two(*documents("files", "/etc/zq-a"), [other])[0], 2)
+        # The shipped entries for a service's and a task's state name no `unreadable`.
+        for system, section, key in (("windows/amd64", "services", "BITS"),
+                                     ("windows/amd64", "tasks", "/Microsoft/Windows/x")):
+            one = made_up(system)
+            one["sections"][section][0].append([{"state": "unreadable"}, key])
+            self.assertEqual(self.compare_two(one, copy.deepcopy(one))[0], 2, key)
 
     def test_a_listed_difference_passes_and_outside_its_permission_fails(self):
         def documents(**change):
@@ -249,29 +272,64 @@ class Versions(Case):
         two["sections"]["files"][0].append([{"sha256": "new", "pkg": "packages:openssl"}, "/etc/ssl/new.cnf"])
         return one, two
 
-    def test_a_moved_version_is_one_line_and_its_files_follow_it(self):
+    def test_another_version_of_a_package_is_one_fault_and_its_files_follow_it(self):
         code, lines = self.compare_two(*self.documents())
-        self.assertEqual(code, 0, lines)
-        moved = [line for line in lines if line.startswith("Moved between the two installs:")]
-        self.assertEqual(moved, [
-            "Moved between the two installs: ca-certificates 3.0.1 -> 3.0.2 (with it, 1 things of its own differ)",
-            "Moved between the two installs: openssl 3.0.1 -> 3.0.2 (with it, 2 things of its own differ)"])
+        self.assertEqual(code, 1, lines)
+        self.assertEqual(self.faults(lines), [
+            "Fault: ca-certificates has another version, 3.0.1 -> 3.0.2 (with it, 1 things of its own differ)",
+            "Fault: openssl has another version, 3.0.1 -> 3.0.2 (with it, 2 things of its own differ)"])
         self.assertFalse(any("openssl.cnf" in line or "new.cnf" in line for line in lines), lines)
-        self.assertTrue(lines[-1].endswith("2 versions moved."), lines[-1])
+        self.assertEqual(lines[-1], "Verdict: NOT THE SAME: 2 faults.")
+
+    def test_every_section_of_versions_but_the_tools_is_a_fault(self):
+        for system, section, name in (("linux/arm64", "packages", "libc6"), ("linux/arm64", "snaps", "core (snaps)"),
+                                      ("linux/arm64", "kernel", "release (kernel)"), ("windows/amd64", "programs", "Git"),
+                                      ("windows/amd64", "appx", "x.y neutral (appx)"),
+                                      ("windows/amd64", "kernel", "release (kernel)")):
+            with self.subTest(system=system, section=section):
+                one, two = made_up(system), made_up(system)
+                for document, version in ((one, "2^0"), (two, "1^0")):
+                    document["sections"][section][0].append([{"version": version}, name.split(" (")[0]])
+                code, lines = self.compare_two(one, two)
+                self.assertEqual(code, 1, lines)
+                self.assertEqual(self.faults(lines), [f"Fault: {name} has another version, 2.0 -> 1.0"])
+
+    def test_a_tool_that_moved_is_told_and_is_no_fault(self):
+        one, two = made_up(), made_up()
+        for document, version in ((one, "2^0"), (two, "2^1")):
+            document["sections"]["tools"][0].append([{"version": version}, "claude"])
+            document["sections"]["files"][0].append([{"sha256": version}, "/home/ubuntu/.local/bin/claude"])
+        code, lines = self.compare_two(one, two)
+        self.assertEqual(code, 0, lines)
+        self.assertIn("Moved between the two installs: claude (tools) 2.0 -> 2.1 (with it, 1 things of its own differ)",
+                      lines)
+        self.assertTrue(lines[-1].endswith("1 versions moved."), lines[-1])
+
+    def test_a_cargo_program_that_is_missing_does_not_follow_rustup(self):
+        def documents(name):
+            one, two = made_up(), made_up()
+            for document, version in ((one, "1"), (two, "2")):
+                document["sections"]["tools"][0].append([{"version": version}, "rustup"])
+            one["sections"]["files"][0].append([{"sha256": "a"}, f"/home/ubuntu/.cargo/bin/{name}"])
+            return one, two
+
+        self.assertEqual(self.compare_two(*documents("cargo-clippy"))[0], 0)
+        self.assertEqual(self.compare_two(*documents("cargo-nextest"))[0], 1)
 
     def test_an_owner_or_a_mode_does_not_follow_a_moved_version(self):
         one, two = self.documents()
         fields_of(two, "files", "/etc/ssl/openssl.cnf")["mode"] = "0666"
         code, lines = self.compare_two(one, two)
         self.assertEqual(code, 1)
-        self.assertEqual(self.faults(lines), ["Fault: files /etc/ssl/openssl.cnf: mode differs, 0644 -> 0666"])
+        self.assertEqual(self.faults(lines)[2:], ["Fault: files /etc/ssl/openssl.cnf: mode differs, 0644 -> 0666"])
 
     def test_the_files_of_a_package_that_did_not_move_are_faults(self):
         one, two = self.documents()
         fields_of(two, "packages", "openssl")["version"] = "3^0^1"
         code, lines = self.compare_two(one, two)
         self.assertEqual(code, 1)
-        self.assertEqual(len(self.faults(lines)), 2, lines)
+        self.assertEqual([line.split(":")[1] for line in self.faults(lines)[1:]],
+                         [" files /etc/ssl/new.cnf", " files /etc/ssl/openssl.cnf"], lines)
 
     def test_a_package_on_one_side_alone_is_a_fault(self):
         one, two = made_up(), made_up()
@@ -289,8 +347,9 @@ class Versions(Case):
             return document
 
         code, lines = self.compare_two(with_kernels("7.0.0-1021"), with_kernels("7.0.0-1022"))
-        self.assertEqual(code, 0, lines)
-        self.assertTrue(any(line.startswith("Moved between the two installs: linux-image-<v>-aws ") for line in lines))
+        self.assertEqual(code, 1, lines)
+        self.assertEqual(len(self.faults(lines)), 1, lines)
+        self.assertTrue(self.faults(lines)[0].startswith("Fault: linux-image-<v>-aws has another version, "), lines)
         code, lines = self.compare_two(with_kernels("7.0.0-1021", "7.0.0-1022"), with_kernels("7.0.0-1022"))
         self.assertEqual(code, 1, lines)
         self.assertIn("Fault: packages linux-image-<v>-aws: count differs, 2 -> 1", lines)
@@ -326,8 +385,8 @@ class Masked(Case):
         code, lines = self.run_it("compare", a, a)
         self.assertEqual(code, 0, lines)
         code, lines = self.run_it("compare", a, b)
-        self.assertEqual(code, 0, lines)
-        self.assertIn("Moved between the two installs: passwd 2.47.1.1 -> 2.47.1.2", lines)
+        self.assertEqual(code, 1, lines)
+        self.assertEqual(self.faults(lines), ["Fault: passwd has another version, 2.47.1.1 -> 2.47.1.2"])
 
     def test_a_version_with_a_long_number_is_kept_from_the_mask(self):
         kept = linux.plain("1.2.3.4-202312151200123456")
@@ -376,6 +435,17 @@ class Lists(Case):
                  ({"renamed": [{**good, "section": "packages"}]}, "has no group v"),
                  ({"generated": [{**good, "package": "openssl"}]}, "names no package"),
                  ({"trees": [{"path": "/etc", "systems": ["linux/arm64"], "reason": "It says why."}]}, "no full path"),
+                 ({"differences": [entry(values=[])]}, "has values that are no lists"),
+                 ({"differences": [entry(values={})]}, "has values that are no lists"),
+                 ({"differences": [entry(values={"active": []})]}, "has values that are no lists"),
+                 ({"differences": [entry(values={"active": "failed"})]}, "has values that are no lists"),
+                 ({"differences": [entry(equals="")]}, "names no thing to be equal to"),
+                 ({"differences": [entry(within=4)]}, "has a within that is no number"),
+                 ({"differences": [entry(fields=["size"], within=0)]}, "has a within that is no number"),
+                 ({"differences": [entry(fields=["size"], within=True)]}, "has a within that is no number"),
+                 ({"differences": [entry(but="(")]}, "has a but that does not read"),
+                 ({"differences": [entry(but=".*")]}, "has a but that takes everything"),
+                 ({"unhashed": [{**good, "within": 4}]}, "has an unknown member: within"),
                  ([], "is no object")]
         document = self.put("a.json", text_of(made_up()))
         for number, (lists, wanted) in enumerate(cases):
@@ -399,6 +469,135 @@ class Lists(Case):
         self.assertEqual(self.compare_two(*documents("/etc/machine-id", "mode"))[0], 1)
         self.assertEqual(self.compare_two(*documents("/etc/ssh/ssh_host_ed25519_key.pub", "sha256"))[0], 0)
         self.assertEqual(self.compare_two(*documents("/etc/ssh/sshd_config", "sha256"))[0], 1)
+
+
+class Limits(Case):
+    """What each entry of the shipped list permits, and what it does not."""
+
+    def pair_of(self, section, key, first, second, system="linux/arm64"):
+        """Two documents that hold one thing more each, with `first` and `second` as its fields. None leaves it out."""
+        documents = (made_up(system), made_up(system))
+        for document, fields in zip(documents, (first, second)):
+            if fields is not None:
+                document["sections"][section][0].append([fields, key])
+        return documents
+
+    def code(self, *args, **kwargs):
+        return self.compare_two(*self.pair_of(*args, **kwargs))[0]
+
+    def test_a_unit_that_failed_is_a_fault_whatever_starts_it(self):
+        for key in ("apt-daily.service", "logrotate.service", "ua-timer.service", "snapd.service"):
+            with self.subTest(key):
+                for first, second in (("active", "inactive"), ("activating", "deactivating")):
+                    self.assertEqual(self.code("units", key, {"active": first}, {"active": second}), 0)
+                for first, second in (("failed", "inactive"), ("active", "failed"), ("active", "reloading")):
+                    self.assertEqual(self.code("units", key, {"active": first}, {"active": second}), 1, (first, second))
+
+    def test_a_set_ups_unit_that_is_still_there_is_a_fault_on_one_side_or_both(self):
+        fields = {"enabled": "no file", "active": "inactive"}
+        for section, key in (("units", "agentspace-setup.service"), ("units", "run-u12.service"),
+                             ("units", "run-r0a1b.service"), ("running", "agentspace-setup.service"),
+                             ("running", "run-u12.service")):
+            for first, second in ((fields, fields), (fields, None), (None, fields)):
+                with self.subTest(section=section, key=key, first=first is not None, second=second is not None):
+                    code, lines = self.compare_two(*self.pair_of(section, key, first, second))
+                    self.assertEqual(code, 1, lines)
+                    self.assertTrue(any("a unit of one passing run is still there" in line for line in lines), lines)
+        transient = {"enabled": "transient", "active": "active"}
+        self.assertEqual(self.code("units", "zq.service", transient, transient), 1)
+        self.assertEqual(self.code("units", "run-user-1000.mount", fields, fields), 0)
+        self.assertEqual(self.code("units", "run-user-1000.mount", fields, None), 1)
+
+    def test_a_windows_task_and_service_may_differ_between_two_states_alone(self):
+        def code(section, key, first, second):
+            return self.code(section, key, {"state": first}, {"state": second}, system="windows/amd64")
+
+        task = "/Microsoft/Windows/Defrag/ScheduledDefrag"
+        self.assertEqual(code("tasks", task, "Ready", "Running"), 0)
+        for first, second in (("Disabled", "Ready"), ("Ready", "Disabled"), ("Queued", "Ready")):
+            self.assertEqual(code("tasks", task, first, second), 1, (first, second))
+        for key in ("BITS", "msiserver", "wuauserv"):
+            self.assertEqual(code("services", key, "Running", "Stopped"), 0, key)
+            for other in ("Paused", "Start Pending", "Stop Pending", "unreadable"):
+                self.assertEqual(code("services", key, "Running", other), 1, (key, other))
+
+    def test_the_link_of_the_machines_own_certificate_alone_may_differ(self):
+        def link(target):
+            return {"type": "link", "target": target, "mode": "0777"}
+
+        own = "ssl-cert-snakeoil.pem"
+        one, two = made_up(), made_up()
+        one["sections"]["files"][0].append([link(own), "/etc/ssl/certs/0a1b2c3d.0"])
+        two["sections"]["files"][0].append([link(own), "/etc/ssl/certs/9f8e7d6c.0"])
+        self.assertEqual(self.compare_two(one, two)[0], 0)
+        other = "/usr/share/ca-certificates/mozilla/x.crt"
+        for n in range(140):
+            one["sections"]["files"][0].append([link(other), f"/etc/ssl/certs/{n:08x}.0"])
+        code, lines = self.compare_two(one, two)
+        self.assertEqual((code, len(self.faults(lines))), (1, 140), lines[-1])
+        key = "/etc/ssl/certs/0a1b2c3d.0"
+        self.assertEqual(self.code("files", key, link(own), link(other)), 1)
+        self.assertEqual(self.code("files", key, link(other), None), 1)
+
+    def test_the_kept_ca_is_the_hosts_own_on_each_host(self):
+        def documents(kept_one, kept_two):
+            one, two = made_up(), made_up()
+            for document, ca, kept in ((one, "a", kept_one), (two, "b", kept_two)):
+                document["sections"]["files"][0] += [
+                    [{"sha256": ca * 64}, "/etc/ssh/agentspace_ca.pub"],
+                    [{"sha256": kept * 64}, "/var/lib/agentspace/sshd-previous/agentspace_ca.pub"]]
+            return one, two
+
+        self.assertEqual(self.compare_two(*documents("a", "b"))[0], 0)
+        for kept in (("a", "c"), ("c", "b"), ("b", "a")):
+            code, lines = self.compare_two(*documents(*kept))
+            self.assertEqual(code, 1, (kept, lines))
+        self.assertEqual(self.code("files", "/var/lib/agentspace/sshd-previous/agentspace_ca.pub",
+                                   {"sha256": "a"}, {"sha256": "b"}), 1, "No CA is beside it")
+
+    def test_defenders_version_folder_alone_may_differ(self):
+        def action(version, rest="Scan -ScheduleJob"):
+            return f"C:\\ProgramData\\Microsoft\\Windows Defender\\Platform\\{version}\\MpCmdRun.exe {rest}"
+
+        task = "/Microsoft/Windows/Windows Defender/Windows Defender Cleanup"
+        for section, key, field in (("tasks", task, "action"), ("services", "WinDefend", "command")):
+            with self.subTest(section):
+                first = {field: action("4^18^1^2-0")}
+                self.assertEqual(self.code(section, key, first, {field: action("4^18^3^4-0")}, system="windows/amd64"), 0)
+                for second in (action("4^18^3^4-0", "Scan -Other"), action("4^18^1^2-0", "Other"),
+                               "C:\\x\\MpCmdRun.exe Scan -ScheduleJob"):
+                    self.assertEqual(self.code(section, key, first, {field: second}, system="windows/amd64"), 1, second)
+
+    def test_sizes_that_may_differ_must_be_near(self):
+        cases = [("linux/arm64", "/etc/ssh/ssh_host_rsa_key", 16), ("linux/arm64", "/etc/ssh/ssh_host_rsa_key.pub", 16),
+                 ("linux/arm64", "/etc/ssl/certs/ssl-cert-snakeoil.pem", 200),
+                 ("linux/arm64", "/home/ubuntu/.claude.json", 256),
+                 ("linux/arm64", "/opt/aws/amazon-cloudwatch-agent/var/amazon-cloudwatch-agent.pid", 8),
+                 ("windows/amd64", "C:/ProgramData/ssh/ssh_host_rsa_key", 16),
+                 ("windows/amd64", "C:/ProgramData/ssh/ssh_host_rsa_key.pub", 16),
+                 ("windows/amd64", "C:/ProgramData/ssh/sshd.pid", 8),
+                 ("windows/amd64", "C:/ProgramData/agentspace/patched", 8)]
+        for system, key, within in cases:
+            with self.subTest(key=key, system=system):
+                size = lambda n: {"size": str(n)}
+                self.assertEqual(self.code("files", key, size(1000), size(1000 + within), system=system), 0)
+                self.assertEqual(self.code("files", key, size(1000), size(1001 + within), system=system), 1)
+                self.assertEqual(self.code("files", key, size(0), size(2000), system=system), 1)
+
+    def test_a_registry_hive_that_is_missing_is_a_fault(self):
+        for key, wanted in (("C:/Users/agent/NTUSER.DAT", 1), ("C:/Users/agent/ntuser.ini", 1),
+                            ("C:/Users/agent/ntuser.dat.LOG1", 1), ("C:/Users/agent/NTUSER.DAT{x}.TM.blf", 0)):
+            self.assertEqual(self.code("files", key, {"size": "5"}, None, system="windows/amd64"), wanted, key)
+            self.assertEqual(self.code("files", key, {"size": "5"}, {"size": "500000"}, system="windows/amd64"), 0, key)
+
+    def test_a_firewall_rule_that_allows_something_else_is_a_fault(self):
+        rule = {"enabled": "True", "action": "Allow", "profile": "Any", "protocol": "TCP", "localPort": "22",
+                "remotePort": "Any", "localAddress": "Any", "remoteAddress": "LocalSubnet", "program": "Any"}
+        for field, other in (("protocol", "UDP"), ("localPort", "3389"), ("remotePort", "80"), ("localAddress", "x"),
+                             ("remoteAddress", "Any"), ("program", "C:\\x.exe"), ("action", "Block")):
+            with self.subTest(field):
+                self.assertEqual(self.code("firewall", "ssh | Inbound", rule, {**rule, field: other},
+                                           system="windows/amd64"), 1)
 
 
 # ---- The transport and the look for secrets ---------------------------------------------------------------------------
@@ -591,6 +790,10 @@ class Canned(linux.Host):
         raise linux.Failed(f"There is no {os.path.basename(argv[0])}")
 
 
+def hidden(line, word):
+    return f"#{hashlib.sha256(line.encode()).hexdigest()[:16]} {word}"
+
+
 class Collector(Case):
     def tree(self, name, host="ip-10-0-1-2", project=ARM[0], instance="i-0123456789abcdef0"):
         top = name
@@ -713,16 +916,98 @@ class Collector(Case):
         self.assertEqual(linux.timers(made), [("b.timer", {"starts": "b.service"})])
         self.assertEqual(linux.sshd(made), [("hostkey", {"value": "/a; /b"}), ("port", {"value": "22"})])
         self.assertEqual(linux.users(made)[0][1]["shell"], "/bin/bash")
+        self.assertEqual(linux.users(made)[0][1]["login"], "no entry")
         self.assertEqual(linux.groups(made), [("sudo", {"gid": "27", "members": "agent,ubuntu"})])
         self.assertIn(("vm.swappiness", {"value": "10"}), linux.sysctl(made))
         self.assertEqual(linux.swap(made), [("on /swapfile", {"type": "file", "kib": "2097148", "priority": "-2"})])
-        self.assertEqual(linux.fstab(made)[0][0], "/ from LABEL=root")
-        self.assertEqual(linux.apt_sources(made),
-                         [("/etc/apt/sources.list.d/x.list: deb https://<hidden>@example.invalid/ stable main",
-                           {"line": "there"})])
+        self.assertEqual(linux.fstab(made), [("/", {"line": hidden("LABEL=root / ext4 defaults 0 1", "ext4")})])
+        self.assertEqual(linux.apt_sources(made), [(
+            "/etc/apt/sources.list.d/x.list: " + hidden("deb https://user:pw@example.invalid/ stable main", "deb"),
+            {"line": "there"})])
         self.assertEqual(linux.path_rows(made), [("non-login", {"value": "/a:<multishell>"}), ("login", {"value": "/b"})])
-        self.assertEqual(linux.cron(made), [("/etc/cron.d/x: 1 * * * * root true", {"there": "yes"})])
+        self.assertEqual(linux.cron(made),
+                         [("/etc/cron.d/x: " + hidden("1 * * * * root true", "true"), {"there": "yes"})])
         self.assertEqual(linux.snaps(made), [("(none)", {"count": "0"})])
+
+    SECRETS = ("Bearer-made-up-0001", "tskey-auth-made-up-0002", "made-up-pw-0003", "made-up-pw-0004",
+               "made-up-pw-0005", "made-up-pw-0006", "made-up-pw-0007", "made-up-pw-0008")
+
+    def secret_tree(self, name, secrets):
+        a, b, c, d, e, f, g, h = secrets
+        self.put(f"{name}/etc/crontab", f"SHELL=/bin/sh\n"
+                 f"1 * * * * root /usr/bin/curl -H 'Authorization: {a}' https://example.invalid/\n"
+                 f"@reboot root /usr/bin/tailscale up --auth-key {b}\n")
+        self.put(f"{name}/etc/cron.d/x", f"PASSWORD={c}\n3 * * * * root DB_PASS={d} /usr/bin/true\n")
+        self.put(f"{name}/var/spool/cron/crontabs/ubuntu", f"4 * * * * /usr/bin/mysql --password {e}\n")
+        self.put(f"{name}/etc/fstab", f"//srv/share /mnt/x cifs user=a,pass={f} 0 0\n"
+                                      f"curlftpfs#a:{g}@srv /mnt/y fuse rw 0 0\n")
+        self.put(f"{name}/etc/apt/sources.list", f"deb https://srv/{h}/ stable main\n")
+        return Canned({}, top=self.path(name), name="zzhost", answers={"sshd -T": f"setenv TOKEN={a}\nauthorizedkeyscommand "
+                                                                  f"/usr/bin/k --key {b}\nforcecommand none\n"})
+
+    def test_no_line_that_may_hold_a_secret_is_printed(self):
+        made = self.secret_tree("one", self.SECRETS)
+        sections = [("cron", linux.cron), ("fstab", linux.fstab), ("apt-sources", linux.apt_sources),
+                    ("sshd", linux.sshd)]
+        text = json.dumps(linux.document(made, "linux/arm64", sections))
+        for secret in self.SECRETS:
+            self.assertNotIn(secret, text)
+        for shown in ("/usr/bin/curl", "/usr/bin/tailscale", "/usr/bin/mysql", "SHELL=", "PASSWORD=", "/mnt/x", "cifs",
+                      "/usr/bin/k", "TOKEN="):
+            self.assertIn(shown, text)
+        masked = fleet.mask(text)
+        for _, key in [row for rows, _, _ in json.loads(text)["sections"] for row in rows]:
+            for found in re.findall(r"#[0-9a-f]{16}", key):
+                self.assertIn(found, masked, "The mask took a line's hash")
+        self.assertEqual(dict(linux.sshd(made))["forcecommand"], {"value": "none"})
+
+    def test_a_line_that_changes_is_still_seen(self):
+        other = tuple(secret + "x" for secret in self.SECRETS)
+        first, second = self.secret_tree("one", self.SECRETS), self.secret_tree("two", other)
+        for function, count in ((linux.cron, 5), (linux.apt_sources, 1)):
+            one, two = (set(key for key, _ in function(made)) for made in (first, second))
+            self.assertEqual(len(one - two), count, function.__name__)
+        for function in (linux.fstab, linux.sshd):
+            one, two = (dict(function(made)) for made in (first, second))
+            self.assertEqual(one.keys(), two.keys())
+            self.assertEqual(sorted(k for k in one if one[k] != two[k]),
+                             ["/mnt/x", "/mnt/y"] if function is linux.fstab else ["authorizedkeyscommand", "setenv"])
+
+    def test_the_word_of_a_crontabs_line(self):
+        cases = {("1 2 3 4 5 root /a/b -x", 1): "/a/b", ("1 2 3 4 5 /a/b -x", 0): "/a/b", ("@daily root run", 1): "run",
+                 ("@daily run", 0): "run", ("A_B = secret", 1): "A_B=", ("1 2 3 4 5 root", 1): "(a line)",
+                 ("1 2 3 4 5 root X=secret cmd", 1): "(a line)", ("1 2 3 4 5 root [ -x y ]", 1): "(a line)"}
+        for (line, with_user), wanted in cases.items():
+            self.assertEqual(linux.command_word(line, with_user), wanted, line)
+
+    def test_a_login_is_told_as_locked_empty_or_set_and_no_more(self):
+        self.put("made/etc/passwd", "".join(f"{n}:x:1:1::/:/bin/sh\n" for n in ("a", "b", "c", "d", "e")))
+        self.put("made/etc/shadow", "a:!:1::::::\nb:*:1::::::\nc::1::::::\nd:$y$made-up-hash:1::::::\n")
+        rows = linux.users(linux.Host({}, top=self.path("made"), name="x"))
+        self.assertEqual([fields["login"] for _, fields in rows], ["locked", "locked", "empty", "set", "no entry"])
+        self.assertNotIn("made-up-hash", json.dumps(rows))
+
+    def test_a_network_file_that_differs_by_more_than_the_mac_is_a_fault(self):
+        key = "/etc/netplan/50-cloud-init.yaml"
+
+        def document(name, mac, setting):
+            self.put(f"{name}{key}", f"ethernets:\n  ens5:\n    match: {{macaddress: '{mac}'}}\n    {setting}: true\n")
+            made = made_up()
+            rows = linux.files(linux.Host({}, top=self.path(name), name="zzhost"))
+            made["sections"]["files"][0].append([dict(rows)[key], key])
+            return made
+
+        one = document("one", "0a:00:00:00:00:01", "dhcp4")
+        self.assertEqual(self.compare_two(one, document("two", "0a:00:00:00:00:02", "dhcp4"))[0], 0)
+        code, lines = self.compare_two(one, document("three", "0a:00:00:00:00:02", "dhcp6"))
+        self.assertEqual(code, 1, lines)
+        self.assertTrue(self.faults(lines)[0].startswith(f"Fault: files {key}: rest differs"), lines)
+
+    def test_a_toolchain_whose_version_is_not_found_is_unreadable(self):
+        lib = "made/home/ubuntu/.rustup/toolchains/stable-x86_64-unknown-linux-gnu/lib/rustlib"
+        self.put(f"{lib}/multirust-channel-manifest.toml", "[pkg.cargo]\nversion = \"0\"\n")
+        rows = dict(linux.tools(linux.Host({}, top=self.path("made"), name="x")))
+        self.assertEqual(rows["rust stable"], {"state": "unreadable"})
 
     def test_a_failed_section_says_so_and_holds_nothing_of_the_host(self):
         def fails(host):
@@ -807,6 +1092,82 @@ ConvertTo-Json -InputObject $rows -Depth 5 -Compress""")
         self.assertEqual(rows["/one/.claude.json"]["size"], "7")
         self.assertEqual(rows["/cache"]["inside"], "not walked")
         self.assertNotIn("/cache/big", rows)
+
+    def test_the_program_a_command_starts(self):
+        cases = {'"C:\\Program Files\\x y\\a.exe" --password made-up': "C:\\Program Files\\x y\\a.exe",
+                 "C:\\Program Files (x86)\\x\\a.exe -k made-up": "C:\\Program Files (x86)\\x\\a.exe",
+                 "%windir%\\system32\\b.EXE made-up": "%windir%\\system32\\b.EXE",
+                 "C:\\x\\cmd /c made-up C:\\y\\a.exe": "C:\\x\\cmd",
+                 "C:\\x\\run -p made-up a.exe": "C:\\x\\run",
+                 "tool.exe made-up": "tool.exe",
+                 "KEY=made-up tool": "(a command)",
+                 "svchost -k netsvcs": "svchost"}
+        given = ",".join("'" + line.replace("'", "''") + "'" for line in cases)
+        out = self.pwsh(f"foreach ($line in @({given})) {{ Get-CompareCommandWord $line }}")
+        self.assertEqual(out, list(cases.values()))
+
+    def rows_of(self, text):
+        """The rows that a section's function gives, with the cmdlets that `text` stands in for."""
+        out = self.pwsh(text + "\nConvertTo-Json -InputObject $rows -Depth 5 -Compress")
+        return {key: fields for fields, key in json.loads(out[-1])}
+
+    SERVICES = r"""
+function Get-CimInstance { param($ClassName) foreach ($one in @(
+    @('a', '"C:\x\a.exe" --password SECRET'), @('b', 'C:\x\b.exe --auth-key SECRET'),
+    @('d', '"C:\ProgramData\Microsoft\Windows Defender\Platform\VERSION\MsMpEng.exe"'), @('e', ''))) {
+    [pscustomobject]@{ Name = $one[0]; PathName = $one[1]; StartMode = 'Auto'; DelayedAutoStart = $false
+        State = 'Running'; StartName = 'LocalSystem' } } }
+function Get-ScheduledTask {
+    [pscustomobject]@{ TaskPath = '\agentspace\'; TaskName = 't'; State = 'Ready'; Triggers = @()
+        Principal = [pscustomobject]@{ UserId = 'agent'; GroupId = ''; RunLevel = 'Limited' }
+        Actions = @([pscustomobject]@{ Execute = 'C:\x\pwsh.exe'; Arguments = '-Header "Authorization: SECRET"' },
+            [pscustomobject]@{ ClassId = 'x' }) } }
+$rows = [System.Collections.Generic.List[object]]::new()
+Get-CompareServices $rows
+Get-CompareTasks $rows"""
+
+    def test_no_command_or_argument_of_a_task_or_a_service_is_printed(self):
+        first = self.rows_of(self.SERVICES.replace("SECRET", "made-up-0001").replace("VERSION", "4.18.1.2-0"))
+        second = self.rows_of(self.SERVICES.replace("SECRET", "made-up-0002").replace("VERSION", "4.18.3.4-0"))
+        for rows in (first, second):
+            self.assertNotIn("made-up", json.dumps(rows))
+        self.assertRegex(first["a"]["command"], r"^#[0-9a-f]{16} C:\\x\\a\.exe$")
+        self.assertRegex(first["b"]["command"], r"^#[0-9a-f]{16} C:\\x\\b\.exe$")
+        self.assertRegex(first["/agentspace/t"]["action"], r"^#[0-9a-f]{16} C:\\x\\pwsh\.exe ; a handler$")
+        self.assertEqual(first["e"]["command"], "")
+        for key, field in (("a", "command"), ("b", "command"), ("/agentspace/t", "action")):
+            self.assertNotEqual(first[key][field], second[key][field], key)
+        a, b = first["d"]["command"], second["d"]["command"]
+        self.assertNotEqual(a, b)
+        self.assertEqual(a.split(" ")[0], b.split(" ")[0], "Defender's version folder changed the hash")
+        self.assertIn("4^18^1^2-0", a)
+
+    FIREWALL = r"""
+function Get-NetFirewallRule { foreach ($id in 'one', 'two') {
+    [pscustomobject]@{ InstanceID = $id; DisplayName = $id; Direction = 'Inbound'; Enabled = 'True'; Action = 'Allow'
+        Profile = 'Any' } } }
+function Get-NetFirewallPortFilter { param([switch]$All) if (-not $All) { throw 'one by one' }
+    [pscustomobject]@{ InstanceID = 'one'; Protocol = 'TCP'; LocalPort = @('3389', '22'); RemotePort = 'Any' } }
+function Get-NetFirewallAddressFilter { param([switch]$All) if (-not $All) { throw 'one by one' }
+    [pscustomobject]@{ InstanceID = 'one'; LocalAddress = 'Any'; RemoteAddress = @('10.0.1.2', 'LocalSubnet') } }
+function Get-NetFirewallApplicationFilter { param([switch]$All) if (-not $All) { throw 'one by one' }
+    [pscustomobject]@{ InstanceID = 'one'; Program = 'C:\x\a.exe' } }
+$rows = [System.Collections.Generic.List[object]]::new()
+Get-CompareFirewall $rows"""
+
+    def test_a_firewall_rule_says_what_it_allows(self):
+        rows = self.rows_of(self.FIREWALL)
+        self.assertEqual(rows["one | Inbound"], {
+            "enabled": "True", "action": "Allow", "profile": "Any", "protocol": "TCP", "localPort": "22,3389",
+            "remotePort": "Any", "localAddress": "Any", "remoteAddress": "10^0^1^2,LocalSubnet", "program": "C:\\x\\a.exe"})
+        self.assertEqual(rows["two | Inbound"]["state"], "unreadable", "A rule with no filters")
+
+    def test_a_program_that_tells_no_version_is_unreadable(self):
+        self.put("tool.exe", "made-up")
+        out = self.pwsh(f"""
+function Invoke-CompareProgram {{ '' }}
+try {{ Get-CompareVersion '{self.path("tool.exe")}'; 'told' }} catch {{ 'unreadable' }}""")
+        self.assertEqual(out, ["unreadable"])
 
     def test_a_failed_section_is_said_and_the_line_is_read_by_the_comparer(self):
         out = self.pwsh("""
