@@ -16,15 +16,16 @@
 
 mod common;
 mod hostcalls;
+mod waitcalls;
 
 use common::hosts::*;
-use common::provlog::LogLine;
+use common::provlog::{LogLine, run_names};
 use common::times::{now_secs, parse_utc};
 use common::*;
 use hostcalls::setup::*;
+use waitcalls::FakeClock;
 
-const COPYING: &str = "Copying box/system to the instance...";
-const RUNNING: &str = "Running the toolchain bootstrap on the instance...";
+const SETTING_UP: &str = "Setting the host up...";
 
 /// The messages of a run that matter here, in order, for a host that is `project`'s.
 fn expected_messages(project: &str, id: &str, sign_in: bool) -> Vec<String> {
@@ -32,9 +33,8 @@ fn expected_messages(project: &str, id: &str, sign_in: bool) -> Vec<String> {
         format!("Provisioning the host of '{project}'..."),
         format!("Deploying stack '{}' in us-east-2...", stack_of(project)),
         format!("Instance: {id}"),
-        COPYING.to_string(),
-        RUNNING.to_string(),
-        format!("Bootstrapped: {id}"),
+        SETTING_UP.to_string(),
+        format!("Set up: {id}"),
         format!("Recorded the host of '{project}' as ready."),
     ];
     if sign_in {
@@ -47,31 +47,19 @@ fn run_messages(say: &RecSay, project: &str) -> Vec<String> {
     let keep = expected_messages(project, ID2, true);
     say.progress_lines()
         .into_iter()
-        .filter(|l| {
-            keep.contains(l) || l.starts_with("Instance: ") || l.starts_with("Bootstrapped: ")
-        })
+        .filter(|l| keep.contains(l) || l.starts_with("Instance: ") || l.starts_with("Set up: "))
         .collect()
 }
 
-/// Checks the run's own lines: the seven steps in order, `resync` after `bootstrap` and before
-/// `record` (D132), `place` either way, then `run done`.
+/// Checks the run's own lines: each step in order, the set-up's parts among them, `place` either way, then
+/// `run done`.
 fn check_own_lines(rig: &Rig, project: &str) -> Vec<LogLine> {
     let lines = rig.own_log_lines(project);
     let names: Vec<String> = lines.iter().map(LogLine::name).collect();
     rig.check(
-        names.len() == 9
-            && names[..7]
-                == svec(&[
-                    "run begun",
-                    "deploy done",
-                    "start done",
-                    "sync done",
-                    "bootstrap done",
-                    "resync done",
-                    "record done",
-                ])[..]
-            && (names[7] == "place done" || names[7] == "place failed")
-            && names[8] == "run done",
+        [["place done", "run done"], ["place failed", "run done"]]
+            .iter()
+            .any(|end| names == run_names(&["record done", end[0], end[1]])),
         &format!(
             "A run's own lines MUST be run begun, then done for each step it reached in order, then run done; they were {names:?}"
         ),
@@ -98,7 +86,7 @@ fn check_log_holds_own_lines_alone(rig: &Rig, project: &str) {
                 .all(|l| common::provlog::parse_log_line(l).is_some()),
         &format!("Every line of the log MUST be one of the run's own lines:\n{text}"),
     );
-    for out in [DEPLOY_OUT, INSTALL_OUT, BOOTSTRAP_OUT] {
+    for out in [DEPLOY_OUT, SETUP_OUT, "agentspace-setup: "] {
         rig.check(
             !text.contains(out),
             &format!("The programs' output MUST NOT be copied into the log, and `{out}` is in it"),
@@ -130,14 +118,17 @@ fn the_log_holds_the_runs_own_lines_alone_and_the_programs_output_goes_to_its_st
     }) else {
         return;
     };
-    for line in [DEPLOY_OUT, INSTALL_OUT, BOOTSTRAP_OUT] {
-        assert!(
-            out.stdout.contains(line),
-            "Each program's output MUST pass through to the run's stdout: `{line}` is missing"
-        );
-    }
+    assert!(
+        out.stdout.contains(DEPLOY_OUT) && out.stderr.contains(SETUP_OUT),
+        "Each program's output MUST pass through to the run's own streams"
+    );
+    assert!(
+        !out.stdout.contains("agentspace-setup: "),
+        "The host's own lines are the run's to read, and MUST NOT be printed as they are"
+    );
 }
-/// Every step in order, `resync` among them (D132). (plant ds12-no-resync)
+
+/// Every step in order, over one connection when the laptop has no localswim CLI to send.
 #[test]
 fn a_new_hosts_run_records_it_creating_then_ready_and_runs_every_step_in_order() {
     let rig = prov_rig(Kind::NoRecord);
@@ -174,13 +165,11 @@ fn a_new_hosts_run_records_it_creating_then_ready_and_runs_every_step_in_order()
                 && start.contains(&format!("\"stack\":\"{stack}\"")),
             &format!("When step 4 begins, the new record MUST be `creating` with the stack's name, the run's start time and no instance ID: {start}"),
         );
-        for (prog, n) in [("ssh", 1), ("ssh", 4)] {
-            let record = record_in(log.watched(prog, n, "hosts.json").unwrap_or(""), PROJECT);
-            rig.check(
-                state_is(&record, "creating") && record.contains(&format!("\"instance_id\":\"{ID2}\"")),
-                &format!("While sync and bootstrap run, the record MUST be `creating` and hold the instance ID step 4 wrote: {record}"),
-            );
-        }
+        let record = record_in(log.watched("ssh", 1, "hosts.json").unwrap_or(""), PROJECT);
+        rig.check(
+            state_is(&record, "creating") && record.contains(&format!("\"instance_id\":\"{ID2}\"")),
+            &format!("While the host is set up, the record MUST be `creating` and hold the instance ID step 4 wrote: {record}"),
+        );
         let done = rig.record(PROJECT);
         rig.check(
             done.state.as_str() == "ready"
@@ -211,20 +200,20 @@ fn a_new_hosts_run_records_it_creating_then_ready_and_runs_every_step_in_order()
         );
 
         // Step 5 and the rest go over the host's alias, from one folder of the run's own.
-        for c in log.calls("ssh") {
-            rig.check(c.args.contains(&alias), "Every ssh of the run MUST name the host's alias");
-        }
-        // The resync's read-back of the install warnings copies from the host's alias (D138 S1);
-        // every other scp copies to it.
-        for c in log.calls("scp") {
-            let to_host = c.args.last().is_some_and(|a| a.starts_with(&format!("{alias}:")));
-            let from_host = c.args.len() >= 2
-                && c.args[c.args.len() - 2] == format!("{alias}:/var/lib/agentspace/install-warnings");
-            rig.check(
-                to_host || from_host,
-                "Every scp of the run MUST copy to the host's alias, but the read-back, which copies from it",
-            );
-        }
+        let ssh = log.calls("ssh");
+        rig.check(
+            ssh.len() == 1
+                && ssh[0].args.len() == 6
+                && ssh[0].args[..5]
+                    == svec(&["-o", "ClearAllForwardings=yes", "-o", "ConnectTimeout=120", &alias])
+                && ssh[0].args[5].contains(SETUP),
+            "The run's one ssh MUST be the set-up's, over the host's alias, with forwards cleared and 2 minutes for the first line",
+        );
+        rig.check(log.calls("scp").is_empty(), "The run MUST make no scp");
+        rig.check(
+            log.captured_archive(rig, 1).first().map(String::as_str) == Some("manifest.json"),
+            "The set-up's ssh MUST be given the archive, whose first file is the manifest",
+        );
         let aws = log.calls("aws");
         rig.same_list(
             "The read of what is shared",
@@ -241,12 +230,7 @@ fn a_new_hosts_run_records_it_creating_then_ready_and_runs_every_step_in_order()
             &aws[3].args,
             &deploy_call_args(&stack, &template, &creation_overrides(rig, &stack)),
         );
-        let hex = check_template(rig, &log, 4, &template);
-        rig.same(
-            "The folder of the template and of box/system: one for the whole run",
-            &common::expect::command_folder_of(&log.calls("scp")[0].args[4]).unwrap_or_default(),
-            &hex,
-        );
+        check_template(rig, &log, 4, &template);
         rig.check(
             rig.command_folders().is_empty(),
             "The run's folder MUST be removed as the run ends",
@@ -254,17 +238,18 @@ fn a_new_hosts_run_records_it_creating_then_ready_and_runs_every_step_in_order()
         rig.check(
             rig.cert_info(PROJECT).key_id == format!("operator-{PROJECT}")
                 && rig.alias_file(PROJECT).is_file(),
-            "The run's sync MUST leave the operator's certificate and alias for the host",
+            "The run MUST leave the operator's certificate and alias for the host",
         );
         common::expect::check_environment(rig, &log);
 
         // Step 9 either placed the leases or failed, with the warning and the leases pending.
         let place = rig.own_log_lines(PROJECT);
-        let failed = place.get(7).is_some_and(|l| l.outcome == "failed");
+        let place: Vec<&LogLine> = place.iter().filter(|l| l.step == "place").collect();
+        let failed = place.first().is_some_and(|l| l.outcome == "failed");
         let warnings = say.warnings();
         if failed {
             // The reason's own last period is the warning's `;` position, as the spec's text reads.
-            let reason = place[7].reason.clone().unwrap_or_default();
+            let reason = place[0].reason.clone().unwrap_or_default();
             let reason = reason.trim_end_matches('.').to_string();
             rig.check(
                 warnings.len() == 1
@@ -280,13 +265,12 @@ fn a_new_hosts_run_records_it_creating_then_ready_and_runs_every_step_in_order()
         return;
     };
     assert!(
-        out.stdout.contains(DEPLOY_OUT) && out.stdout.contains(INSTALL_OUT),
-        "The programs' output MUST also pass through to the run's stdout"
+        out.stdout.contains(DEPLOY_OUT) && out.stderr.contains(SETUP_OUT),
+        "The programs' output MUST also pass through to the run's streams"
     );
 }
 
-/// A resize or any run on a `ready` host runs every step, `resync` among them (D132).
-/// (plant ds12-no-resync)
+/// A full run on a `ready` host runs every step.
 #[test]
 fn a_ready_hosts_run_writes_only_the_attempt_at_its_start_and_keeps_ready_throughout() {
     let rig = prov_rig(Kind::Ready);
@@ -343,16 +327,16 @@ fn a_ready_hosts_run_writes_only_the_attempt_at_its_start_and_keeps_ready_throug
     });
 }
 
-/// What each ssh of a run is, in order: `install` for one that runs the staged install, `bootstrap`
-/// for the bootstrap's `bash -s`, and `other` for the rest, with its call number.
+/// Which connection each of a set-up's ssh is, in order: `setup` or `localswim`, with its call number.
 fn ssh_kinds(log: &Log) -> Vec<(u32, &'static str)> {
     log.calls("ssh")
         .iter()
         .map(|c| {
-            let kind = if c.args.iter().any(|a| a.contains("install.sh")) {
-                "install"
-            } else if c.args.last().is_some_and(|a| a.contains("bash -s")) {
-                "bootstrap"
+            let command = c.args.last().map(String::as_str).unwrap_or("");
+            let kind = if command.contains(SETUP) {
+                "setup"
+            } else if command.contains(SETUP_CLI) {
+                "localswim"
             } else {
                 "other"
             };
@@ -361,94 +345,123 @@ fn ssh_kinds(log: &Log) -> Vec<(u32, &'static str)> {
         .collect()
 }
 
-/// D132, Q1's ruling: after its bootstrap the run syncs again, so the swap step finds the
-/// bootstrap's marker and makes the swap file, and step 8 records the host `ready` only after that
-/// second install: a new host's record is still `creating` while it runs. The resync is quiet, so
-/// none of the first sync's lines is printed twice. (plant ds12-no-resync)
+/// D244 B3: a laptop that can build the localswim CLI sends it over a second connection, compressed, beside
+/// the first, and logs its part. The host is recorded `ready` only after both.
 #[test]
-fn a_run_resyncs_after_its_bootstrap_and_before_its_record() {
-    let rig = prov_rig(Kind::NoRecord);
+fn a_run_with_go_sends_the_localswim_cli_over_a_second_connection() {
+    let mut rig = prov_rig(Kind::NoRecord);
+    rig.go = true;
     rig.run(|rig| {
         let say = rig.say();
         rig.succeeded(rig.do_provision(&say, PROJECT), "provision");
         let log = rig.log();
-        let kinds = ssh_kinds(&log);
-        let order: Vec<String> = kinds
-            .iter()
-            .filter(|(_, k)| *k != "other")
-            .map(|(_, k)| k.to_string())
+        let mut kinds = ssh_kinds(&log);
+        kinds.sort_by_key(|(_, kind)| *kind);
+        rig.check(
+            kinds.iter().map(|(_, k)| *k).collect::<Vec<_>>() == ["localswim", "setup"]
+                && log.calls("scp").is_empty()
+                && log.calls("go").len() == 1,
+            &format!(
+                "The run MUST make one ssh for each connection, one build and no scp: {kinds:?}"
+            ),
+        );
+        let given = rig.captured_stdin("ssh", kinds[0].0).unwrap_or_default();
+        rig.check(
+            gunzip(&given) == b"FAKE-LOCALSWIM-BINARY\n",
+            "The second connection MUST be given the built CLI, compressed",
+        );
+        let parts: Vec<LogLine> = rig
+            .own_log_lines(PROJECT)
+            .into_iter()
+            .filter(|l| l.name() == "setup part")
             .collect();
-        let last_install = kinds.iter().rev().find(|(_, k)| *k == "install").map(|(n, _)| *n);
-        let record_then = last_install
-            .map(|n| record_in(log.watched("ssh", n, "hosts.json").unwrap_or(""), PROJECT))
-            .unwrap_or_default();
-        let copying = say
-            .progress_lines()
-            .iter()
-            .filter(|l| *l == COPYING)
-            .count();
-        rig.same_list(
-            "The run's installs and bootstrap in order, whether the record was still creating at the last install, and how often the sync's first line was printed",
-            &[
-                order.join(","),
-                state_is(&record_then, "creating").to_string(),
-                copying.to_string(),
-            ],
-            &svec(&["install,bootstrap,install", "true", "1"]),
+        let is_cli = |l: &&LogLine| {
+            l.field
+                .as_deref()
+                .is_some_and(|f| f.starts_with("name=localswim "))
+        };
+        rig.check(
+            parts.len() == SETUP_STEPS.len() + 1 && parts.iter().filter(is_cli).count() == 1,
+            &format!("The CLI MUST be one more part of the set-up: {parts:?}"),
+        );
+        for (n, _) in &kinds {
+            let record = record_in(log.watched("ssh", *n, "hosts.json").unwrap_or(""), PROJECT);
+            rig.check(
+                state_is(&record, "creating"),
+                &format!("The host MUST NOT be `ready` while it is set up: {record}"),
+            );
+        }
+        common::expect::check_environment(rig, &log);
+        // The rig has no `git`, so the run has no fingerprint to record; tests/two_connections.rs has one.
+        let record = rig.record(PROJECT);
+        rig.check(
+            record.state.as_str() == "ready",
+            "The run MUST record its host ready",
         );
     });
 }
 
-/// D132, Q1's ruling: a resync that fails is logged `resync failed` with its reason, and changes
-/// nothing else: no warning, step 8 still records the host `ready`, the run places its leases, and
-/// it exits 0. From v1.06 its success is recorded with no full run's members (D162 Q2). The resync's install is the run's sixth ssh: sync's three, the bootstrap's, then
-/// the resync's removal of the staging folder and its install. A failed install copies nothing back
-/// (D138 S1, ruled a third time for #0350): no scp names the install warnings file.
-/// (plants ds12-no-resync, rb-after-failed-install)
+/// The bytes that `bytes`, gzip'd, unpack to.
+fn gunzip(bytes: &[u8]) -> Vec<u8> {
+    let mut out = Vec::new();
+    let _ = std::io::Read::read_to_end(&mut flate2::read::GzDecoder::new(bytes), &mut out);
+    out
+}
+
+/// D244 B3: a connection that gave a line and is lost, as a restart in the patch run ends one, is made again at
+/// once with the whole archive, with no call of AWS's between the two, and the run ends well. The script's first
+/// run is not found again.
 #[test]
-fn a_failed_resync_is_logged_and_the_host_is_still_recorded_ready() {
+fn a_lost_connection_is_made_again_and_the_run_ends_well() {
     let rig = prov_rig_with(Kind::NoRecord, |rig| {
-        rig.rule("ssh", 6, "install.sh", 1, "", "resync-install-failed\\n");
+        rig.seq(
+            "ssh",
+            SETUP,
+            255,
+            &(setup_until(1, 1) + &setup_line("step patch")),
+            "",
+        );
+        rig.seq("ssh", SETUP, 0, &setup_good(2), "");
     });
     rig.run(|rig| {
         let say = rig.say();
-        rig.succeeded(rig.do_provision(&say, PROJECT), "provision");
-        let lines = rig.own_log_lines(PROJECT);
-        let resync = lines
+        let clock = FakeClock::new();
+        rig.succeeded(
+            rig.do_provision_clocked(&say, PROJECT, &clock),
+            "A lost connection MUST NOT fail a run",
+        );
+        let names = rig.own_log_names(PROJECT);
+        let mut want = run_names(&["record done", "place done", "run done"]);
+        // After `setup begun`: the first run's one part, and the loss.
+        want.splice(4..4, svec(&["setup part", "setup lost"]));
+        rig.same_list("The run's own lines", &names, &want);
+        let log = rig.log();
+        rig.check(
+            log.calls("ssh").len() == 2
+                && rig.captured_stdin("ssh", 1).is_some()
+                && rig.captured_stdin("ssh", 1) == rig.captured_stdin("ssh", 2),
+            "The second connection MUST be given the whole archive again",
+        );
+        let calls: Vec<String> = log
+            .all_calls()
             .iter()
-            .find(|l| l.step == "resync")
-            .and_then(|l| l.reason.clone())
-            .unwrap_or_default();
-        rig.same_list(
-            "The run's own lines, the resync's reason, the record's state and the warnings",
-            &[
-                lines.iter().map(LogLine::name).collect::<Vec<_>>().join(","),
-                resync,
-                rig.record(PROJECT).state.as_str().to_string(),
-                say.warnings().len().to_string(),
-            ],
-            &svec(&[
-                "run begun,deploy done,start done,sync done,bootstrap done,resync failed,record done,place done,run done",
-                "Install on the instance failed.",
-                "ready",
-                "0",
-            ]),
+            .map(|c| {
+                if c.name == "aws" {
+                    c.args[1].clone()
+                } else {
+                    c.name.clone()
+                }
+            })
+            .collect();
+        let first = calls.iter().position(|c| c == "ssh").unwrap_or(0);
+        let second = calls.iter().rposition(|c| c == "ssh").unwrap_or(0);
+        rig.check(
+            second == first + 1,
+            &format!("AWS MUST NOT be asked before the host is connected to again: {calls:?}"),
         );
         rig.check(
-            !rig.log()
-                .calls("scp")
-                .iter()
-                .any(|c| c.args.iter().any(|a| a.contains("install-warnings"))),
-            "A failed install MUST copy nothing back",
-        );
-        // The run succeeded, but its resync did not log `resync done`: its success is recorded
-        // alone, with no full run's time and no fingerprint (D162 Q2).
-        let record = rig.record(PROJECT);
-        rig.check(
-            record.last_success_at.is_some()
-                && record.full_run_at.is_none()
-                && record.fingerprint.is_none(),
-            "A run whose resync failed MUST record its success alone, with neither full_run_at nor the fingerprint",
+            rig.record(PROJECT).fingerprint.is_some(),
+            "A set-up that was finished in the end is a whole one",
         );
     });
 }
@@ -458,234 +471,45 @@ fn a_failed_resync_is_logged_and_the_host_is_still_recorded_ready() {
 const SWAP_REASON: &str = "the swap file is not as pinned: no room left; the host is usable, and the next sync tries again";
 /// The CloudWatch agent step's reason, likewise.
 const CW_REASON: &str = "the CloudWatch agent was not set up: the download failed; memory is not reported, the host is usable, and the next sync tries again";
-/// The host's install warnings file, which the resync copies back (pin P1 of E1.2-T03-S01).
-const WARNINGS_FILE: &str = "/var/lib/agentspace/install-warnings";
-/// The one line's reason when the read-back failed (pin P7 of E1.2-T03-S01).
-const UNREAD: &str = "The install's warnings could not be read back from the host.";
 
-/// The install warnings file the stand-in `scp` serves for these cases, in the stand-in's form
-/// (`\n` a line feed): the swap warning, a line that is not a warning, then the CloudWatch
-/// agent's warning.
-fn served_warnings() -> String {
-    format!(
-        "install.sh: warning: {SWAP_REASON}\\nReading package lists...\\ninstall.sh: warning: {CW_REASON}\\n"
-    )
-}
-
-/// Each ssh and scp of the run in order: an ssh as its kind ([`ssh_kinds`]'s), and an scp as
-/// `scp-down` when it copies from the host (its next-to-last argument names the host's alias) and
-/// `scp-up` otherwise.
-fn remote_kinds(log: &Log, alias: &str) -> Vec<String> {
-    let kinds = ssh_kinds(log);
-    log.remote_calls()
-        .iter()
-        .filter_map(|c| match c.name.as_str() {
-            "ssh" => kinds
-                .iter()
-                .find(|(n, _)| *n == c.n)
-                .map(|(_, k)| format!("ssh-{k}")),
-            "scp" => {
-                let from = c.args.len().checked_sub(2).and_then(|i| c.args.get(i));
-                Some(
-                    if from.is_some_and(|a| a.starts_with(&format!("{alias}:"))) {
-                        "scp-down".to_string()
-                    } else {
-                        "scp-up".to_string()
-                    },
-                )
-            }
-            _ => None,
-        })
-        .collect()
-}
-
-/// D138 S1, ruled a third time for #0350: the file the resync's install leaves on the host holds
-/// two warnings and a line that is not one. The resync copies it back and logs the two, in file
-/// order, as `resync warning` lines between `bootstrap done` and `resync done`; step 6's install
-/// copies nothing back, so no `warning` line comes before `sync done`. The lines of `place` are
-/// left out, since its outcome is not this case's. (plants rb-none, rb-all-lines, rb-in-step6,
-/// resync-swap-not-logged)
+/// D244 B3: the install's warnings come over the first connection, each one a `setup warning` line in the
+/// order the host gave them, before `setup done`. They are not printed again, and fail nothing: the full run
+/// is recorded.
 #[test]
-fn the_resyncs_install_warnings_are_read_back_and_logged_in_order_before_resync_done() {
+fn the_hosts_warnings_are_logged_in_order_and_change_nothing() {
     let rig = prov_rig_with(Kind::NoRecord, |rig| {
-        rig.serve_download(&served_warnings());
+        let warned = |reason: &str| setup_line(&format!("warning {reason}"));
+        let out = setup_until(1, 5)
+            + &warned(CW_REASON)
+            + &warned(SWAP_REASON)
+            + &setup_line("finished 15");
+        rig.rule("ssh", 0, SETUP, 0, &out, "");
     });
     rig.run(|rig| {
         let say = rig.say();
         rig.succeeded(rig.do_provision(&say, PROJECT), "provision");
         let lines = rig.own_log_lines(PROJECT);
-        let names: Vec<String> = lines
-            .iter()
-            .filter(|l| l.step != "place")
-            .map(LogLine::name)
-            .collect();
-        rig.same_list(
-            "The run's own lines but place's: the two warnings between bootstrap and resync done, and none before sync done",
-            &names,
-            &svec(&[
-                "run begun",
-                "deploy done",
-                "start done",
-                "sync done",
-                "bootstrap done",
-                "resync warning",
-                "resync warning",
-                "resync done",
-                "record done",
-                "run done",
-            ]),
-        );
+        let names: Vec<String> = lines.iter().map(LogLine::name).collect();
+        let mut want = run_names(&["record done", "place done", "run done"]);
+        want.splice(9..9, svec(&["setup warning", "setup warning"]));
+        rig.same_list("The run's own lines", &names, &want);
         let reasons: Vec<String> = lines
             .iter()
             .filter(|l| l.outcome == "warning")
             .map(|l| l.reason.clone().unwrap_or_default())
             .collect();
         rig.same_list(
-            "The warnings' reasons: each line after `install.sh: warning: `, in file order",
+            "The warnings' reasons",
             &reasons,
-            &svec(&[SWAP_REASON, CW_REASON]),
+            &svec(&[CW_REASON, SWAP_REASON]),
         );
-    });
-}
-
-/// D138 S1, ruled a third time for #0350 (pins P5 and P6): the resync's one `scp` comes right after
-/// its install's ssh, before anything else, and is exactly `-o ClearAllForwardings=yes -q
-/// <alias>:/var/lib/agentspace/install-warnings <the host's folder>\install-warnings`; step 6's
-/// install is followed by no such copy; the local copy is gone when the run ends; and the run
-/// prints nothing of the warnings, while both installs' stderr lines reach the run's stderr
-/// unchanged and in order, inherited. (plants rb-none, rb-in-step6, rb-copy-kept)
-#[test]
-fn only_the_resyncs_install_is_followed_by_one_scp_back_and_its_copy_is_removed() {
-    let step6 = ["step6-install-before", "step6-install-after"];
-    let resync = ["resync-install-before", "resync-install-after"];
-    let stderr_of = |lines: &[&str]| format!("{}\\n", lines.join("\\n"));
-    let rig = prov_rig_with(Kind::NoRecord, |rig| {
-        let out = format!("{INSTALL_OUT}\\n");
-        rig.seq("ssh", "install.sh", 0, &out, &stderr_of(&step6[..]));
-        rig.seq("ssh", "install.sh", 0, &out, &stderr_of(&resync[..]));
-        rig.serve_download(&served_warnings());
-    });
-    let Some(out) = rig.run(|rig| {
-        let alias = alias_of(PROJECT);
-        let say = rig.say();
-        rig.succeeded(rig.do_provision(&say, PROJECT), "provision");
-        let log = rig.log();
-        // Step 6's install and the resync's, each with the call right after it: nothing copied
-        // back after the first, whose next call is Codex's rules' ssh, the one copy back right after
-        // the second, and no other copy back.
-        let kinds = remote_kinds(&log, &alias);
-        let installs: Vec<usize> = kinds
-            .iter()
-            .enumerate()
-            .filter(|(_, k)| *k == "ssh-install")
-            .map(|(i, _)| i)
-            .collect();
-        let after = |i: usize| kinds.get(i + 1).cloned().unwrap_or_default();
-        rig.same_list(
-            "The installs, the call after each, and how many copies back the run made",
-            &[
-                installs.len().to_string(),
-                installs.first().map(|i| after(*i)).unwrap_or_default(),
-                installs.last().map(|i| after(*i)).unwrap_or_default(),
-                kinds.iter().filter(|k| *k == "scp-down").count().to_string(),
-            ],
-            &svec(&["2", "ssh-other", "scp-down", "1"]),
-        );
-        let copy = agentspace_hosts::host_log_path(&rig.home, PROJECT).with_file_name("install-warnings");
-        let down: Vec<Vec<String>> = log
-            .calls("scp")
-            .iter()
-            .filter(|c| c.args.iter().any(|a| a.contains(WARNINGS_FILE)))
-            .map(|c| c.args.clone())
-            .collect();
-        rig.check(
-            down == [svec(&[
-                "-o",
-                "ClearAllForwardings=yes",
-                "-q",
-                &format!("{alias}:{WARNINGS_FILE}"),
-                &copy.display().to_string(),
-            ])],
-            "The read-back MUST be one `scp -o ClearAllForwardings=yes -q <alias>:/var/lib/agentspace/install-warnings <host folder>\\install-warnings`",
-        );
-        rig.check(!copy.exists(), "The local copy MUST be removed after it is read");
         rig.check(
             say.warnings().is_empty(),
-            "The resync's warnings go to the log alone: none is printed",
+            "The host's own output has said them, so the run prints none",
         );
         rig.check(
-            !say.progress_lines()
-                .iter()
-                .any(|l| l.contains(SWAP_REASON) || l.contains(CW_REASON) || l.contains("install-warnings")),
-            "The operator MUST print no line of the read-back",
-        );
-    }) else {
-        return;
-    };
-    // The child's stderr holds the harness's lines too; only the installs' own lines are compared.
-    let planted: Vec<&str> = step6.iter().chain(resync.iter()).copied().collect();
-    let passed: Vec<String> = out
-        .stderr
-        .lines()
-        .filter(|l| planted.contains(l))
-        .map(str::to_string)
-        .collect();
-    assert_eq!(
-        passed,
-        svec(&planted),
-        "Both installs' stderr lines MUST reach the run's stderr, unchanged and in order"
-    );
-    assert!(
-        !out.stderr.contains(SWAP_REASON) && !out.stdout.contains(SWAP_REASON),
-        "The read-back's warnings MUST NOT be printed"
-    );
-}
-
-/// D138 S1, ruled a third time for #0350 (pin P7): a read-back whose scp exits 1 logs the one
-/// unread line between `bootstrap done` and `resync done`, prints nothing, and the run goes on and
-/// exits 0, the host recorded `ready`. (plants rb-none, rb-unread-silent)
-#[test]
-fn a_failed_read_back_logs_the_one_unread_line_and_the_run_goes_on() {
-    let rig = prov_rig_with(Kind::NoRecord, |rig| {
-        rig.rule("scp", 0, WARNINGS_FILE, 1, "", "");
-    });
-    rig.run(|rig| {
-        let say = rig.say();
-        rig.succeeded(
-            rig.do_provision(&say, PROJECT),
-            "A failed read-back MUST NOT fail a provisioning run",
-        );
-        let lines = rig.own_log_lines(PROJECT);
-        let names: Vec<String> = lines
-            .iter()
-            .filter(|l| l.step != "place")
-            .map(LogLine::name)
-            .collect();
-        let reasons: Vec<String> = lines
-            .iter()
-            .filter(|l| l.outcome == "warning")
-            .map(|l| l.reason.clone().unwrap_or_default())
-            .collect();
-        rig.same_list(
-            "The run's own lines but place's, the unread line's reason, the record's state and the warnings printed",
-            &[
-                names.join(","),
-                reasons.join("|"),
-                rig.record(PROJECT).state.as_str().to_string(),
-                say.warnings().len().to_string(),
-            ],
-            &svec(&[
-                "run begun,deploy done,start done,sync done,bootstrap done,resync warning,resync done,record done,run done",
-                UNREAD,
-                "ready",
-                "0",
-            ]),
-        );
-        rig.check(
-            !agentspace_hosts::host_log_path(&rig.home, PROJECT)
-                .with_file_name("install-warnings")
-                .exists(),
-            "No local copy MUST be left",
+            rig.record(PROJECT).fingerprint.is_some(),
+            "A warning MUST NOT keep the full run from being recorded",
         );
     });
 }
@@ -754,11 +578,13 @@ fn a_run_whose_leases_were_placed_logs_place_done_and_warns_of_nothing() {
         let lines = rig.own_log_lines(PROJECT);
         let names: Vec<String> = lines.iter().map(LogLine::name).collect();
         rig.check(
-            names.len() == 9 && names[7] == "place done" && names[8] == "run done",
+            names == run_names(&["record done", "place done", "run done"]),
             &format!("A run MUST log `place done` after `record done`, then `run done`: {names:?}"),
         );
         rig.check(
-            lines.get(7).and_then(|l| l.field.as_deref()) == Some("placed=0"),
+            lines
+                .iter()
+                .any(|l| l.step == "place" && l.field.as_deref() == Some("placed=0")),
             "With no pending lease, `place done` MUST log that it placed none",
         );
         rig.check(
@@ -777,6 +603,9 @@ fn pending_lease(id: &str, project: &str) -> String {
     )
 }
 
+/// Where `place done` is among a run's own lines.
+const PLACE: usize = 11;
+
 const LEASE_A: &str = "8d41b6a2-0c3e-4f57-a1d9-2e6b7c8f9a01";
 const LEASE_B: &str = "1f2e3d4c-5b6a-4978-8a1b-2c3d4e5f6a7b";
 const LEASE_OTHER: &str = "c0ffee00-1234-4abc-8def-0123456789ab";
@@ -786,11 +615,11 @@ fn a_failed_place_pending_is_logged_with_its_reason_warned_and_the_run_still_suc
     // A lease state file that is not valid fails the whole call (driver.md, place_pending, step
     // 2.2). From v0.09 the run's deploy step reads the file first, and a file that cannot be read
     // fails that step (operator.md, provision, step 4.3), so the file is valid until the run's
-    // last program, the bootstrap's ssh, changes it, and it is not valid when step 9 reads it.
+    // last program, the set-up's ssh, changes it, and it is not valid when step 9 reads it.
     let rig = prov_rig_with(Kind::NoRecord, |rig| {
         rig.overwrite_at(
             "ssh",
-            4,
+            1,
             "",
             &rig.home_path(".agentspace/leases.json"),
             "this is not a lease state file\\n",
@@ -808,19 +637,9 @@ fn a_failed_place_pending_is_logged_with_its_reason_warned_and_the_run_still_suc
         rig.same_list(
             "The run's own lines",
             &names,
-            &svec(&[
-                "run begun",
-                "deploy done",
-                "start done",
-                "sync done",
-                "bootstrap done",
-                "resync done",
-                "record done",
-                "place failed",
-                "run done",
-            ]),
+            &run_names(&["record done", "place failed", "run done"]),
         );
-        let Some(place) = lines.get(7) else {
+        let Some(place) = lines.iter().find(|l| l.step == "place") else {
             return;
         };
         let reason = place.reason.clone().unwrap_or_default();
@@ -876,22 +695,22 @@ fn place_pendings_result_is_logged_as_the_count_placed_then_one_line_per_lease_l
         let lines = rig.own_log_lines(PROJECT);
         let names: Vec<String> = lines.iter().map(LogLine::name).collect();
         rig.check(
-            names.len() >= 10
-                && names[6] == "record done"
-                && names[7] == "place done"
+            names.len() >= PLACE + 3
+                && names[PLACE - 1] == "record done"
+                && names[PLACE] == "place done"
                 && names.last().map(String::as_str) == Some("run done"),
             &format!("Step 9 MUST log `place done` after `record done`, its lease lines after it, then `run done`: {names:?}"),
         );
-        if lines.len() < 10 {
+        if lines.len() < PLACE + 3 {
             return;
         }
-        let placed: usize = lines[7]
+        let placed: usize = lines[PLACE]
             .field
             .as_deref()
             .and_then(|f| f.strip_prefix("placed="))
             .and_then(|n| n.parse().ok())
             .unwrap_or(usize::MAX);
-        let failed: Vec<&LogLine> = lines[8..lines.len() - 1].iter().collect();
+        let failed: Vec<&LogLine> = lines[PLACE + 1..lines.len() - 1].iter().collect();
         rig.check(
             failed.iter().all(|l| l.name() == "place failed" && l.reason.is_some()),
             "Each line between `place done` and `run done` MUST be a lease left pending, with why",

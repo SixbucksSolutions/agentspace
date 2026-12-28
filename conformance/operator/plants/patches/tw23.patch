@@ -1,0 +1,13 @@
+diff --git a/crates/agentspace-sync/src/setup.rs b/crates/agentspace-sync/src/setup.rs
+index 621f40f1..ab90276a 100644
+--- a/crates/agentspace-sync/src/setup.rs
++++ b/crates/agentspace-sync/src/setup.rs
+@@ -380,7 +380,7 @@
+         (on.note)("lost", None, Some(&reason));
+         on.say.progress(&reason, None);
+         clock.sleep(PAUSE);
+-        let reached = if heard {
++        let reached = if heard && lost == u32::MAX {
+             // The host was there a moment ago, so its instance stays noted and AWS is asked nothing.
+             Ok(())
+         } else {

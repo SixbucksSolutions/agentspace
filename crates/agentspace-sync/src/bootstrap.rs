@@ -218,7 +218,7 @@ fn run_ssh(
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     #[cfg(windows)]
     use crate::tests::raw_stand_in;
@@ -410,7 +410,7 @@ mod tests {
     /// The lines of `source`'s code, before its test module, that start a program other than
     /// through [`agentspace_run::start_guarded`]: a `Command`'s own `spawn`, `output` or `status`.
     /// Pure, so that planted sources can show that it finds one.
-    fn unguarded_starts(source: &str) -> Vec<&str> {
+    pub(crate) fn unguarded_starts(source: &str) -> Vec<&str> {
         let code = source.split("#[cfg(test)]").next().unwrap_or(source);
         let starts = [
             ".spawn()",

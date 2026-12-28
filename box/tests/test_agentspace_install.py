@@ -101,6 +101,7 @@ import subprocess
 import tempfile
 import time
 import unittest
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SCRIPT = os.environ.get(
@@ -3209,6 +3210,10 @@ def absolute_program_uses(code):
     return found
 
 
+# The swap step's call on the host's path, which --no-swap leaves out (#0647).
+SW_HOST_CALL = 'if [ "$run_mode" != no-swap ]; then swap_step; fi'
+
+
 class SwapScript(unittest.TestCase):
     """install.sh's swap text and the two files it ships, against operator.md and the pins."""
 
@@ -3301,7 +3306,7 @@ class SwapScript(unittest.TestCase):
         # Plant: S-PLACE.
         lines = script_text().split("\n")
         cloudwatch = [i for i, ln in enumerate(lines) if ln == "cloudwatch_step"]
-        swap = [i for i, ln in enumerate(lines) if ln == "swap_step"]
+        swap = [i for i, ln in enumerate(lines) if ln == SW_HOST_CALL]
         self.assertEqual((len(cloudwatch), len(swap)), (1, 1),
                          "One call of each step on the host's path, unindented")
         patch = lines.index("if [ -e /run/agentspace/patched ]; then")
@@ -3310,9 +3315,10 @@ class SwapScript(unittest.TestCase):
                         "patch run")
 
     def test_the_step_is_called_once_under_the_seam_too(self):
-        # Plant: S-SEAM-CALL (the seam running install_swap itself, so a warning exits 1).
+        # Plant: S-SEAM-CALL (the seam running install_swap itself, so a warning exits 1). The seam and
+        # --swap-only each have a line of their own; the host's path has SW_HOST_CALL.
         lines = [ln.strip() for ln in script_text().split("\n")]
-        self.assertEqual(lines.count("swap_step"), 2)
+        self.assertEqual((lines.count("swap_step"), lines.count(SW_HOST_CALL)), (2, 1))
 
     def test_the_header_names_the_swap_seam_as_box_tests_alone(self):
         # Plant: S-D63-HEADER.
@@ -3357,7 +3363,7 @@ class InstallWarnings(SwapBase):
         # (plant is-not-appended) warn() alone, from the script's own text, given two lines.
         first = "install.sh: warning: one  with  two spaces, a \\ and a %s"
         second = "install.sh: warning: two"
-        script = ("set -euo pipefail\n" + warnings_snippet()
+        script = ("set -euo pipefail\nrun_mode=with-swap\n" + warnings_snippet()
                   + "\nwarn %s\nwarn %s\n" % (shlex.quote(first), shlex.quote(second)))
         r = subprocess.run(["bash", "-c", script], env={
             "PATH": "/usr/local/bin:/usr/bin:/bin", "LC_ALL": "C",
@@ -3418,6 +3424,107 @@ class InstallWarnings(SwapBase):
         self.assertEqual(self.run_step(), (code, out, err))
         self.assertEqual((code, err), (0, sw_warning(SW_NOT_BOOTSTRAPPED) + "\n"))
         self.assertFalse(os.path.exists(self.warnings))
+
+
+class SwapArguments(SwapBase):
+    """--no-swap, --swap-only and --codex-only, with which box/setup.sh runs the script around the bootstrap
+    (E1.19-T01-S02, #0647; D244 B3), and any other argument."""
+
+    EARLIER = b"install.sh: warning: an earlier step's\n"
+    extra = {}
+
+    def run_with(self, *args, only=None):
+        env = {"PATH": self.stubs + ":/usr/local/bin:/usr/bin:/bin", "HOME": self.home,
+               "TMPDIR": self.tmp, "LC_ALL": "C", "AGENTSPACE_SWAP_ROOT": self.sroot,
+               "AGENTSPACE_INSTALL_WARNINGS": self.warnings, **self.extra}
+        if only is not None:
+            env["AGENTSPACE_INSTALL_ONLY"] = only
+        r = subprocess.run(["bash", self.script, *args], env=env, cwd=self.cwd,
+                           stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                           timeout=60)
+        return r.returncode, r.stdout.decode(), r.stderr.decode()
+
+    def warned(self):
+        with open(self.warnings, "rb") as fh:
+            return fh.read()
+
+    def test_swap_only_makes_the_file_and_leaves_the_warnings_there(self):
+        # (plant in01-swap-only-empties)
+        with open(self.warnings, "wb") as fh:
+            fh.write(self.EARLIER)
+        self.assertEqual(self.run_with("--swap-only"), (0, sw_installed("made") + "\n", ""))
+        self.assertEqual(self.warned(), self.EARLIER)
+
+    def test_swap_only_adds_its_warning_and_exits_0(self):
+        with open(self.warnings, "wb") as fh:
+            fh.write(self.EARLIER)
+        self.no_marker()
+        line = sw_warning(SW_NOT_BOOTSTRAPPED) + "\n"
+        self.assertEqual(self.run_with("--swap-only"), (0, "", line))
+        self.assertEqual(self.warned(), self.EARLIER + line.encode())
+
+    def test_codex_only_is_that_step_alone_and_adds_to_the_warnings(self):
+        # (plant in04-codex-only-empties) A stand-in for the step's program: what it says goes with its status.
+        beside = os.path.join(os.path.dirname(self.script), "agentspace-codex-settings")
+        root = os.path.join(self.tmp, "codex")
+        for code, said, out, err in (
+                (0, "already there", "Installed: Codex's settings in /etc/codex/config.toml (already there)\n", ""),
+                (1, "refused", "", "install.sh: warning: Codex's settings are not as pinned: refused; the host is "
+                                   "usable, and the next sync tries again\n")):
+            with self.subTest(code):
+                with open(beside, "w") as fh:
+                    fh.write("#!/bin/sh\n[ \"$1\" = install ] || exit 9\necho '%s'\nexit %d\n" % (said, code))
+                with open(self.warnings, "wb") as fh:
+                    fh.write(self.EARLIER)
+                before = self.snapshot()
+                with mock.patch.dict(self.extra, {"AGENTSPACE_CODEX_ROOT": root}):
+                    self.assertEqual(self.run_with("--codex-only"), (0, out, err))
+                self.assertEqual(self.warned(), self.EARLIER + err.encode())
+                self.assertEqual(self.snapshot(), before, "No swap file's step ran")
+
+    def test_any_other_argument_is_a_usage_error_before_anything_is_done(self):
+        # (plant in02-arguments-ignored) The seam is set too, so a script that went on would show it.
+        with open(self.warnings, "wb") as fh:
+            fh.write(self.EARLIER)
+        before = self.snapshot()
+        for args in (["x"], [""], ["--swap"], ["--no-swap=1"], ["--help"], ["--no-swap", "--swap-only"],
+                     ["--swap-only", "--swap-only"], ["--no-swap", ""], ["", "--no-swap"], ["--codex"],
+                     ["--codex-only", "--swap-only"]):
+            for only in (None, "swap"):
+                with self.subTest(args=args, only=only):
+                    self.assertEqual(self.run_with(*args, only=only), (
+                        2, "", "install.sh: Usage: install.sh, install.sh --no-swap, install.sh --swap-only "
+                               "or install.sh --codex-only\n"))
+        self.assertEqual(self.warned(), self.EARLIER)
+        self.assertEqual(self.snapshot(), before)
+
+    def test_no_swap_is_a_run_from_its_start(self):
+        # It empties the warnings file and then stops at the CA check, since the folder has no key.
+        with open(self.warnings, "wb") as fh:
+            fh.write(self.EARLIER)
+        self.assertFalse(os.path.exists(os.path.join(self.system, "agentspace_ca.pub")))
+        self.assertEqual(self.run_with("--no-swap"), (1, "", CA_MISSING + "\n"))
+        self.assertEqual(self.warned(), b"")
+
+    def test_the_hosts_path_differs_by_the_swap_step_alone(self):
+        # (plant in03-no-swap-ignored) The script's own text from the CA check to its end, run with each
+        # step, install and systemctl as a function that says its name.
+        path = script_text().split("\nca_check_step\n")
+        self.assertEqual(len(path), 2)
+        steps = ["alive_step", "gh_step", "forwards_step", "codex_step", "disk_step", "journal_step",
+                 "install_environment", "install_sshd", "cloudwatch_step", "swap_step"]
+        says = "".join("%s() { echo %s; }\n" % (name, name) for name in steps)
+        says += "install() { :; }\nsystemctl() { case $1 in is-*) echo a-state ;; esac; }\n"
+        said = {}
+        for mode in ("with-swap", "no-swap"):
+            r = subprocess.run(["bash", "-c", "set -euo pipefail\nrun_mode=%s\n%s%s" % (mode, says, path[1])],
+                               env={"PATH": self.stubs + ":/usr/bin:/bin", "LC_ALL": "C"}, cwd=self.cwd,
+                               stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                               timeout=60)
+            self.assertEqual((r.returncode, r.stderr), (0, b""), mode)
+            said[mode] = r.stdout.decode().splitlines()
+        self.assertEqual([ln for ln in said["with-swap"] if ln in steps], steps)
+        self.assertEqual(said["no-swap"], [ln for ln in said["with-swap"] if ln != "swap_step"])
 
 
 class InstallWarningsCloudWatch(CloudWatchBase):

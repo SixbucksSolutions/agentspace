@@ -42,6 +42,13 @@ fn a_log_line_is_read_only_with_its_seconds_where_they_belong() {
             "sync failed reason=It took seconds=9",
         ),
         ("run begun", None, "run begun"),
+        // A set-up's part holds the host's own seconds, which stay in its text (D244 B3).
+        (
+            "setup part name=patch seconds=3",
+            None,
+            "setup part name=patch seconds=3",
+        ),
+        ("setup done seconds=44", Some(44), "setup done"),
     ] {
         let line = read(rest).unwrap_or_else(|| panic!("{rest}"));
         assert_eq!((line.seconds, line.text.as_str()), (seconds, text));
@@ -60,6 +67,9 @@ fn a_log_line_is_read_only_with_its_seconds_where_they_belong() {
         "run begun seconds=0",
         "sync failed seconds=3 reason=Why.",
         "place left lease=x seconds=1",
+        "setup part name=patch",
+        "setup part seconds=3",
+        "setup lost seconds=3 reason=Why.",
     ] {
         assert_eq!(read(rest), None, "{rest}");
     }

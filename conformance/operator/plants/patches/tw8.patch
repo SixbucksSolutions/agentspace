@@ -1,0 +1,13 @@
+diff --git a/crates/agentspace-sync/src/setup.rs b/crates/agentspace-sync/src/setup.rs
+index 621f40f1..59874dbd 100644
+--- a/crates/agentspace-sync/src/setup.rs
++++ b/crates/agentspace-sync/src/setup.rs
+@@ -275,7 +275,7 @@
+     /// is not the script's or is not known is `None`, and so is one of a run this one has read as far as that.
+     /// **A last line is never passed over.**
+     fn take(&mut self, raw: &[u8]) -> Option<Line> {
+-        let line = parse(raw.strip_prefix(PREFIX)?);
++        let line = parse(raw.strip_prefix(PREFIX).unwrap_or(raw));
+         if let Some(Line::Begun(number)) = &line {
+             if self.number.as_ref() != Some(number) {
+                 self.number = Some(number.clone());

@@ -1,0 +1,13 @@
+diff --git a/crates/agentspace-sync/src/archive.rs b/crates/agentspace-sync/src/archive.rs
+index 049e11f..07bbdad 100644
+--- a/crates/agentspace-sync/src/archive.rs
++++ b/crates/agentspace-sync/src/archive.rs
+@@ -94,7 +94,7 @@ fn manifest(entries: &[Entry]) -> Result<String, Failure> {
+         text.push_str(&format!(
+             "{{\"path\":\"{}\",\"sha256\":\"{}\"}}{comma}\n",
+             e.path,
+-            sha256_hex(e.bytes)
++            sha256_hex(e.path.as_bytes())
+         ));
+     }
+     text.push_str("]}\n");

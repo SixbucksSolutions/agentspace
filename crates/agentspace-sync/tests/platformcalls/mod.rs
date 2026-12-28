@@ -314,6 +314,26 @@ impl Rig {
             agentspace_sync::provision_keyed_using(&ctx, &ca_env(), key, say, &run, &run, seams)
         })
     }
+
+    /// `provision_keyed_using` for `key`, with the fake clock its waits run on.
+    pub fn do_provision_keyed_clocked(
+        &self,
+        say: &RecSay,
+        key: &HostKey,
+        clock: &FakeClock,
+    ) -> Result<(), Failure> {
+        let ctx = self.ctx();
+        let run = agentspace_run::Runner::new(ctx.clone());
+        let find_go = || self.found_go();
+        agentspace_sync::Seams::real_except_go_and_clock(
+            &find_go,
+            self.localswim(),
+            clock,
+            |seams| {
+                agentspace_sync::provision_keyed_using(&ctx, &ca_env(), key, say, &run, &run, seams)
+            },
+        )
+    }
 }
 
 /// A throwaway home for a host on a platform: a CA, a public key, a parameters file that names

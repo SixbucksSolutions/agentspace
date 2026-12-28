@@ -1,0 +1,14 @@
+diff --git a/crates/agentspace-sync/src/setup.rs b/crates/agentspace-sync/src/setup.rs
+index 621f40f1..24c65013 100644
+--- a/crates/agentspace-sync/src/setup.rs
++++ b/crates/agentspace-sync/src/setup.rs
+@@ -511,6 +511,9 @@
+             if name == PATCH_STEP {
+                 push(on, run);
+             }
++            if name == "rules" {
++                return Some(Last::Finished);
++            }
+         }
+         // It is not printed: the host's own output, which goes to stderr, has said it.
+         Line::Warning(text) => (on.note)("warning", None, Some(&text)),

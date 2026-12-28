@@ -1,0 +1,130 @@
+// The stand-in `ssh` and `go` of two_connections.rs, built by the test with rustc from this text.
+//
+// It does what its plan says, one act a line, and leaves what it was given beside its plan. It never
+// reaches a host. A plan is `<kind>-<n>.plan` for the nth call of its kind, else `<kind>.plan`; the kind
+// is `go`, or by the ssh's last argument `setup` or `localswim`.
+use std::fs;
+use std::io::{Read, Write};
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio, exit};
+use std::time::{Duration, Instant};
+
+fn sleep(ms: &str) {
+    std::thread::sleep(Duration::from_millis(ms.parse().unwrap()));
+}
+
+/// `\xNN` in `text` as that byte.
+fn bytes_of(text: &str) -> Vec<u8> {
+    let mut out = Vec::new();
+    let mut rest = text;
+    while let Some(at) = rest.find("\\x") {
+        out.extend(rest[..at].bytes());
+        out.push(u8::from_str_radix(&rest[at + 2..at + 4], 16).unwrap());
+        rest = &rest[at + 4..];
+    }
+    out.extend(rest.bytes());
+    out
+}
+
+fn say(bytes: &[u8]) {
+    let mut out = std::io::stdout();
+    // Nobody may be reading any more, which is no concern of a stand-in's.
+    let _ = out.write_all(bytes).and_then(|()| out.flush());
+}
+
+fn await_file(path: &Path) {
+    let until = Instant::now() + Duration::from_secs(15);
+    while !path.exists() {
+        if Instant::now() > until {
+            exit(98);
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
+/// Closes this program's stdout, so that whoever reads it sees its end while the program goes on.
+#[cfg(unix)]
+fn close_stdout() {
+    use std::os::fd::{FromRawFd, OwnedFd};
+    // SAFETY: Nothing else here owns descriptor 1, and no later act of a plan that has this one writes to it.
+    drop(unsafe { OwnedFd::from_raw_fd(1) });
+}
+
+#[cfg(windows)]
+fn close_stdout() {
+    use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
+    // SAFETY: Nothing else here owns the handle, and no later act of a plan that has this one writes to it.
+    drop(unsafe { OwnedHandle::from_raw_handle(std::io::stdout().as_raw_handle()) });
+}
+
+fn main() {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    // The program that holds a pipe open after its starter has ended. It ends by itself.
+    if args.first().map(String::as_str) == Some("hold") {
+        sleep(&args[1]);
+        return;
+    }
+    let exe = std::env::current_exe().unwrap();
+    let dir: PathBuf = exe.parent().unwrap().to_path_buf();
+    let last = args.last().cloned().unwrap_or_default();
+    let kind = if exe.file_stem().unwrap() == "go" {
+        "go"
+    } else if last.contains("agentspace-setup") {
+        "setup"
+    } else if last.contains("agentspace-localswim") {
+        "localswim"
+    } else {
+        "other"
+    };
+    // The calls of one kind come one after another, so counting its records is enough.
+    let mut n = 1;
+    while dir.join(format!("{kind}-{n}.call")).exists() {
+        n += 1;
+    }
+    let is_set = |name: &str| if std::env::var_os(name).is_some() { "set" } else { "unset" };
+    let mut call = vec![is_set("AGENTSPACE_READY_INSTANCE"), is_set("AGENTSPACE_NESTED")];
+    call.extend(args.iter().map(String::as_str));
+    fs::write(dir.join(format!("{kind}-{n}.call")), call.join("\n")).unwrap();
+
+    let plan = fs::read_to_string(dir.join(format!("{kind}-{n}.plan")))
+        .or_else(|_| fs::read_to_string(dir.join(format!("{kind}.plan"))))
+        .unwrap_or_else(|_| exit(97));
+    // The files this program holds locked until it ends, however it ends.
+    let mut locked = Vec::new();
+    for act in plan.lines() {
+        let (word, rest) = act.split_once(' ').unwrap_or((act, ""));
+        match word {
+            "read" => {
+                let mut given = Vec::new();
+                std::io::stdin().read_to_end(&mut given).unwrap();
+                fs::write(dir.join(format!("{kind}-{n}.stdin")), given).unwrap();
+            }
+            "line" => say(format!("agentspace-setup: {rest}\n").as_bytes()),
+            "raw" => say(&bytes_of(rest)),
+            "big" => say(&vec![b'x'; rest.parse().unwrap()]),
+            "sleep" => sleep(rest),
+            "await" => await_file(&dir.join(rest)),
+            "touch" => fs::write(dir.join(rest), "").unwrap(),
+            "lock" => {
+                let file = fs::File::create(dir.join(rest)).unwrap();
+                file.lock().unwrap();
+                locked.push(file);
+            }
+            "close" => close_stdout(),
+            "build" => {
+                let at = args.iter().position(|a| a == "-o").unwrap();
+                fs::write(&args[at + 1], rest).unwrap();
+            }
+            "hold" => {
+                Command::new(dir.join(format!("holder{}", std::env::consts::EXE_SUFFIX)))
+                    .args(["hold", rest])
+                    .stdin(Stdio::null())
+                    .stderr(Stdio::null())
+                    .spawn()
+                    .unwrap();
+            }
+            "exit" => exit(rest.parse().unwrap()),
+            _ => exit(96),
+        }
+    }
+}

@@ -91,6 +91,14 @@ fn main() {
         }
     }
 
+    // A set-up has two ssh open at once, so one stand-in of a name at a time takes its number.
+    let turn = exe.with_extension("turn");
+    for _ in 0..1000 {
+        if fs::OpenOptions::new().write(true).create_new(true).open(&turn).is_ok() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
     let count_path = exe.with_extension("count");
     let n: u32 = fs::read_to_string(&count_path)
         .ok()
@@ -98,6 +106,7 @@ fn main() {
         .unwrap_or(0)
         + 1;
     let _ = fs::write(&count_path, n.to_string());
+    let _ = fs::remove_file(&turn);
 
     let var = |k: &str| std::env::var(k).unwrap_or_else(|_| "<unset>".to_string());
     let fd = std::env::vars_os()

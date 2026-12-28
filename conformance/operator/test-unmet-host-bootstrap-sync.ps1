@@ -219,7 +219,7 @@ function Test-SyncCalls([string]$Name, [string[]]$Arguments, [string]$Alias, [st
     $hexes = [System.Collections.Generic.List[string]]::new()
     if ($scp.Count -ge 4 -and $goCall) {
       $out = $goCall['a'][([Array]::IndexOf($goCall['a'], '-o') + 1)]
-      if (-not (Test-Same @($goCall['a']) @('build', '-trimpath', '-o', $out, './cmd/localswim'))) { $p.Add('The build is not exactly go build -trimpath -o <out> ./cmd/localswim') }
+      if (-not (Test-Same @($goCall['a']) @('build', '-trimpath', '-ldflags=-s -w', '-o', $out, './cmd/localswim'))) { $p.Add('The build is not exactly go build -trimpath -ldflags=-s -w -o <out> ./cmd/localswim') }
       if ($goCall['goenv']['GOOS'] -cne 'linux' -or $goCall['goenv']['GOARCH'] -cne 'arm64' -or $goCall['goenv']['CGO_ENABLED'] -cne '0') { $p.Add('The build is not run with GOOS=linux, GOARCH=arm64 and CGO_ENABLED=0') }
       $hexes.Add([string](Get-HpOperatorHex $h $scp[0]['a'][4]))
       $hexes.Add([string](Get-HpOperatorHex $h $out))
@@ -236,7 +236,7 @@ function Test-SyncCalls([string]$Name, [string[]]$Arguments, [string]$Alias, [st
       if ($null -eq $bin -or $bin['type'] -ne 'file') { $p.Add('The build''s output was not a file at the time of its copy') }
     } else { $p.Add('The system folder, the build and its copy were not all seen') }
     if (@(Get-HpOperatorFolders $h).Count -ne 0) { $p.Add('A folder under operator\ was left after the command ended') }
-    Write-HpProblems "${sy}: $($Arguments -join ' ') writes box/system whole and builds the localswim CLI into one operator\<hex>\ folder that its stand-ins see, as go build -trimpath -o <out> ./cmd/localswim with GOOS, GOARCH and CGO_ENABLED, and removes it as it ends (step 7; The operator's folder, one per command)" $p
+    Write-HpProblems "${sy}: $($Arguments -join ' ') writes box/system whole and builds the localswim CLI into one operator\<hex>\ folder that its stand-ins see, as go build -trimpath -ldflags=-s -w -o <out> ./cmd/localswim with GOOS, GOARCH and CGO_ENABLED, and removes it as it ends (step 7; The operator's folder, one per command)" $p
 
     $p = New-HpProblems
     $iCopy = [Array]::IndexOf($lines, 'Copying box/system to the instance...')

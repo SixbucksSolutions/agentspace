@@ -26,13 +26,15 @@
 
 mod common;
 mod hostcalls;
+mod waitcalls;
 
 use common::hosts::*;
 use common::leases::{self, FAR, IDS};
-use common::provlog::LogLine;
+use common::provlog::{LogLine, run_names};
 use common::times::{now_secs, parse_utc};
 use common::*;
 use hostcalls::setup::*;
+use waitcalls::FakeClock;
 
 /// A success older than any run of these tests, at or after [`OLD_ATTEMPT`]: a seeded record that
 /// says its last run succeeded, which step 3 of a new run MUST remove.
@@ -125,7 +127,7 @@ fn check_no_success_recorded(rig: &Rig, why: &str) {
 
 /// The final record holds the success of a run that ended now: in state.md's form, at or after the
 /// run's own `last_attempt_at`, not after now, and the rest of the record as step 8 left it. From
-/// v1.06 (D162 Q2) a full run that succeeded and resynced writes `full_run_at`, the same string,
+/// v1.06 (D162 Q2) a full run that succeeded and whose set-up was finished writes `full_run_at`, the same string,
 /// and the fingerprint its start computed in the same write, after `last_success_at`: here the
 /// rig's own CA's, no localswim CLI (the rig's `go` is not found), and the test seams' operator.
 #[track_caller]
@@ -214,17 +216,7 @@ fn success_case(kind: Kind) {
         rig.same_list(
             "The run's own lines",
             &names,
-            &svec(&[
-                "run begun",
-                "deploy done",
-                "start done",
-                "sync done",
-                "bootstrap done",
-                "resync done",
-                "record done",
-                "place done",
-                "run done",
-            ]),
+            &run_names(&["record done", "place done", "run done"]),
         );
         let text = rig.provision_log(PROJECT).unwrap_or_default();
         rig.check(
@@ -240,11 +232,14 @@ fn success_case(kind: Kind) {
         let success = check_success_recorded(rig);
         let lines = rig.own_log_lines(PROJECT);
         let placed = parse_utc(&success).unwrap_or(0);
+        let [.., place, end] = &lines[..] else {
+            return;
+        };
         rig.check(
-            placed >= lines[7].time && placed <= lines[8].time,
+            placed >= place.time && placed <= end.time,
             &format!(
                 "last_success_at MUST be written after `place done` and before `run done`: the success {success}, place done at {}, run done at {}",
-                lines[7].time, lines[8].time
+                place.time, end.time
             ),
         );
         rig.check(
@@ -413,11 +408,11 @@ fn a_lease_left_pending_for_the_next_run_is_not_a_success() {
 #[test]
 fn a_run_whose_placing_failed_as_a_whole_exits_ok_and_records_no_success() {
     // A lease state file that is not valid fails the whole call at step 9: the file is valid until
-    // the bootstrap's ssh, the run's last program, changes it, as `provision.rs` does it.
+    // the set-up's ssh, the run's last program, changes it, as `provision.rs` does it.
     let rig = prov_rig_with(Kind::Ready, |rig| {
         rig.overwrite_at(
             "ssh",
-            4,
+            1,
             "",
             &rig.home_path(".agentspace/leases.json"),
             "this is not a lease state file\\n",
@@ -488,8 +483,10 @@ fn a_run_with_one_lease_that_failed_to_place_exits_ok_and_records_no_success() {
 enum Step {
     Deploy,
     Start,
-    Sync,
+    Install,
     Bootstrap,
+    /// The connection to the host is lost, again and again.
+    Lost,
 }
 
 impl Step {
@@ -504,8 +501,10 @@ impl Step {
                 "",
                 "Unable to locate credentials\\n",
             ),
-            Step::Sync => rig.rule("ssh", 1, "", 1, "", ""),
-            Step::Bootstrap => rig.rule("ssh", 4, "", 1, "", ""),
+            Step::Install => rig.rule("ssh", 0, SETUP, 1, &setup_failed("install", "x"), ""),
+            Step::Bootstrap => rig.rule("ssh", 0, SETUP, 1, &setup_failed("bootstrap", "x"), ""),
+            // Every line but the last one, and the exit code of a good run.
+            Step::Lost => rig.rule("ssh", 0, SETUP, 0, &setup_until(1, 5), ""),
         }
     }
 }
@@ -517,12 +516,20 @@ fn failed_step_case(step: Step, kind: Kind) {
     seed_with_success(&rig, kind);
     rig.run(move |rig| {
         let say = rig.say();
-        let f = rig.failure(rig.do_provision(&say, PROJECT), "provision");
+        // The pauses between two connections take no time on this clock.
+        let clock = FakeClock::new();
+        let done = rig.do_provision_clocked(&say, PROJECT, &clock);
+        let f = rig.failure(done, "provision");
         rig.check(
             !f.message.is_empty(),
             "A failed step fails the run with its message",
         );
         check_no_success_recorded(rig, "A run that failed at a step");
+        let record = rig.record(PROJECT);
+        rig.check(
+            record.full_run_at.is_none() && record.fingerprint.is_none(),
+            "A run whose host was not said to be set up MUST record no full run",
+        );
         let names = rig.own_log_names(PROJECT);
         rig.check(
             names.last().is_some_and(|n| n.ends_with(" failed"))
@@ -567,13 +574,13 @@ failed_step_test!(
     Kind::Ready
 );
 failed_step_test!(
-    a_failed_sync_of_a_ready_host_records_no_success,
-    Step::Sync,
+    a_failed_set_up_of_a_ready_host_records_no_success,
+    Step::Install,
     Kind::Ready
 );
 failed_step_test!(
-    a_failed_sync_of_a_creating_host_records_no_success,
-    Step::Sync,
+    a_failed_set_up_of_a_creating_host_records_no_success,
+    Step::Install,
     Kind::Creating
 );
 failed_step_test!(
@@ -585,4 +592,9 @@ failed_step_test!(
     a_failed_bootstrap_of_a_new_host_records_no_success,
     Step::Bootstrap,
     Kind::NoRecord
+);
+failed_step_test!(
+    a_set_up_that_never_says_finished_records_no_success,
+    Step::Lost,
+    Kind::Ready
 );

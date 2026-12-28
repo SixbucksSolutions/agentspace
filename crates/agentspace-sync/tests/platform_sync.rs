@@ -392,14 +392,15 @@ fn builds_for(
         rig.same("CGO_ENABLED", &g.cgo, "0");
         rig.same_path("The build runs in the localswim checkout", &g.cwd, &rig.localswim());
         rig.check(
-            g.args.len() == 5
+            g.args.len() == 6
                 && g.args[0] == "build"
                 && g.args[1] == "-trimpath"
-                && g.args[2] == "-o"
-                && g.args[4] == "./cmd/localswim",
-            &format!("The build MUST be exactly `go build -trimpath -o <out> ./cmd/localswim`; it was {:?}", g.args),
+                && g.args[2] == "-ldflags=-s -w"
+                && g.args[3] == "-o"
+                && g.args[5] == "./cmd/localswim",
+            &format!("The build MUST be exactly `go build -trimpath \"-ldflags=-s -w\" -o <out> ./cmd/localswim`; it was {:?}", g.args),
         );
-        let out = g.args[3].clone();
+        let out = g.args[4].clone();
         let folder = command_folder_of(&out);
         rig.check(
             folder.is_some()

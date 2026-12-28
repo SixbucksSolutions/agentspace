@@ -181,6 +181,42 @@ fn the_sync_plans_steps_are_todays() {
     }
 }
 
+/// The set-up over two connections (D244 B3; #0647): `setup.sh` first, then `bootstrap.sh`, each the
+/// repository's own bytes, and the two commands `box/tests/test_agentspace_setup.py` runs.
+#[test]
+fn the_host_setup_is_the_repositorys_two_scripts_and_the_two_tested_commands() {
+    let on_disk: Vec<(&str, Vec<u8>)> = ["setup.sh", "bootstrap.sh"]
+        .into_iter()
+        .map(|name| (name, std::fs::read(repo().join("box").join(name)).unwrap()))
+        .collect();
+    for platform in BOTH {
+        let name = platform.platform();
+        let setup = platform.host_setup().unwrap().unwrap();
+        assert_eq!(setup.scripts.len(), 2, "{name}");
+        for ((got, bytes), (want, disk)) in setup.scripts.iter().zip(&on_disk) {
+            assert_eq!(got, want, "{name}");
+            assert!(*bytes == disk.as_slice(), "{name}: {want} differs");
+            assert!(bytes.starts_with(b"#!/bin/bash\n") && !bytes.contains(&b'\r'));
+        }
+        assert_eq!(
+            setup.run_command,
+            remote(platform, fixtures::SETUP_RUN),
+            "{name}"
+        );
+        assert_eq!(
+            setup.localswim_command,
+            remote(platform, fixtures::SETUP_LOCALSWIM),
+            "{name}"
+        );
+    }
+}
+
+#[test]
+fn windows_has_no_host_setup_yet() {
+    let windows = crate::for_platform("windows/amd64").unwrap();
+    assert_eq!(windows.host_setup().unwrap(), None);
+}
+
 #[test]
 fn the_localswim_target_follows_the_architecture() {
     let (goos, goarch, file_name) = fixtures::LOCALSWIM_ARM64;
@@ -292,6 +328,9 @@ fn every_linux_remote_command_keeps_fa15s_rule() {
             platform.push_script("Etc/GMT+5").unwrap(),
         ];
         commands.push(platform.patch_check_command().unwrap());
+        let setup = platform.host_setup().unwrap().unwrap();
+        commands.push(setup.run_command);
+        commands.push(setup.localswim_command);
         commands.push(platform.horizon_command(1764201600).unwrap());
         for command in commands {
             assert!(!command.contains('%'), "{command}");
@@ -332,6 +371,7 @@ fn the_two_linux_platforms_differ_only_in_image_type_and_localswim_target() {
     // With the localswim target set aside, the two plans are equal.
     arm_plan.localswim = amd_plan.localswim;
     assert_eq!(arm_plan, amd_plan);
+    assert_eq!(arm.host_setup().unwrap(), amd.host_setup().unwrap());
 
     assert_eq!(
         arm.patch_check_command().unwrap(),

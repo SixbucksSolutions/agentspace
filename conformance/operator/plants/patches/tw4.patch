@@ -1,0 +1,13 @@
+diff --git a/crates/agentspace-sync/src/setup.rs b/crates/agentspace-sync/src/setup.rs
+index 1dfe174..b924348 100644
+--- a/crates/agentspace-sync/src/setup.rs
++++ b/crates/agentspace-sync/src/setup.rs
+@@ -485,7 +485,7 @@ fn act(on: &On<'_>, run: &mut Run, line: Line) -> Option<Last> {
+         }
+         Line::Failed { name, why } => return Some(Last::Failed(name, why)),
+         Line::Finished => return Some(Last::Finished),
+-        Line::Lost => return Some(Last::Lost),
++        Line::Lost => return Some(Last::Finished),
+     }
+     None
+ }

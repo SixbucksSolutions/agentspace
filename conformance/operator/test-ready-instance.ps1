@@ -11,8 +11,10 @@
 # AGENTSPACE_READY_INSTANCE and read none. A build that holds the story MUST pass every result line.
 #
 # What it does: the stand-ins log, for each call, only whether AGENTSPACE_READY_INSTANCE was `match` (the made-up
-# instance of the case), `other` or `none`, and never its value. The first two cases run `provision -Host agentspace`
-# whole and read that log in order. The others run the ProxyCommand, and the operator's `up`, once each and compare
+# instance of the case), `other` or `none`, and never its value. The first two cases run `provision -Host agentspace
+# -Platform windows/amd64` whole, the run that still takes sync, bootstrap and the resync, and read that log in order.
+# Three more run a linux/arm64 host's set-up (#0647), whose connections are given the instance, and two of them again
+# after a lost connection. The others run the ProxyCommand, and the operator's `up`, once each and compare
 # the calls the stand-in `aws` logged with the wanted ones, name by name and in order.
 #
 # Every instance here was launched 5 minutes before its case. That is load-bearing: a running host launched 20 minutes
@@ -29,7 +31,13 @@
 #      c. The read-back of the install's warnings and the patch waits' calls are given none, since the install can have
 #         started a patch run, which may reboot the host (ri9).
 #      d. The ssh and scp after each patch wait, the token push's included, are given the instance again (ri1, ri12).
-#      e. `bootstrap`'s ssh is given the instance (ri1, ri15).
+#      e. `bootstrap`'s scp and ssh are given the instance (ri1, ri15).
+#   1f. A linux host's run: the set-up's connection and the push are given the instance, and no stack call and no call of
+#       step 5's start and wait (ri1, ri13).
+#   1g. A connection of a set-up that gave a line and was lost: the new one is made at once, with no call of AWS's
+#       between, and is given the instance (plant tw23-always-waits; ri1, ri13).
+#   1h. A connection that gave no line and was lost: the instance is forgotten for the start and wait again, and given
+#       to the new connection once it is noted (plants tw12-ready-kept, tw24-silent-at-once; ri1, ri13).
 #   2. The same run started with AGENTSPACE_READY_INSTANCE already set to another made-up instance: no program is given
 #      that one (ri2).
 #   3. The ProxyCommand with AGENTSPACE_NESTED set. Told the host's own instance, running: one `ec2 describe-instances`,
@@ -47,7 +55,7 @@
 # starts no program between each of those but the stop and its next start and wait (the CA check, the key and the
 # certificate are made in its own process), and a command that stops a host has noted none, so no stand-in can see what
 # one would be given. Nor is a failed install, after which the run starts no program on the host at all. The crates'
-# tests show them, with ri10, ri11, ri13, ri14 and ri18.
+# tests show them, with ri10, ri11, ri14 and ri18, and, on Windows, ri13.
 #
 # The plants are one edit under crates\ each, conformance\operator\plants\patches\ri1.patch to ri18.patch, made by
 # make-plants.ps1 there; their table is in docs/conformance.md, "v1.08-T02-S02's cases and plants". A result is tagged
@@ -66,6 +74,10 @@
 #   ri15-bootstrap-none   `bootstrap` does not note the instance after its own start and wait.
 #   ri16-up-none          `up` does not note the instance after its own start and wait.
 #   ri17-start-keeps      `sync` does not forget the earlier instance before its own start and wait.
+#   ri13-step5-no-note    A full run does not note the instance after its step 5: a linux host's set-up shows it.
+#   tw12-ready-kept       A set-up does not forget the instance when its connection is lost.
+#   tw23-always-waits     A set-up starts and waits for the host after every lost connection.
+#   tw24-silent-at-once   A set-up connects again at once after a connection that gave no line.
 #
 # SAFETY. The harness points USERPROFILE, HOME, LOCALAPPDATA and APPDATA into the throwaway home and removes every AWS
 # credential. Before any program that can reach AWS starts, the check confirms under the same environment that
@@ -109,16 +121,18 @@ function Get-RiyRunPlan {
   # Step 5's start and wait, then `sync`'s own wait.
   & $add 'wait' $script:RiyWaited
   & $add 'wait' $script:RiyWaited
+  # A Windows host's sync clears the staging folder before its two copies and runs no command for Codex's rules.
   & $add 'install' @('ssh:sync', 'scp', 'scp', 'ssh:sync')
   & $add 'unsure' $script:HpPatchWaitSequence
-  & $add 'after' @('ssh:sync', 'scp', 'ssh:sync', 'ssh:push')
+  & $add 'after' @('ssh:sync', 'scp', 'ssh:push')
   & $add 'wait' $script:RiyWaited
-  & $add 'bootstrap' @('ssh:bootstrap')
+  # Its bootstrap copies the script and then runs it, with an empty input.
+  & $add 'bootstrap' @('scp', 'ssh:sync')
   # The resync, whose install's warnings are read back.
   & $add 'wait' $script:RiyWaited
   & $add 'install' @('ssh:sync', 'scp', 'scp', 'ssh:sync')
   & $add 'unsure' (@('scp:download') + $script:HpPatchWaitSequence)
-  & $add 'after' @('ssh:sync', 'scp', 'ssh:sync', 'ssh:push')
+  & $add 'after' @('ssh:sync', 'scp', 'ssh:push')
   $plan.ToArray()
 }
 
@@ -174,17 +188,44 @@ function New-RiyYoung([string]$State = 'running') {
 # The registry with the host `ready` and its instance in it.
 function Get-RiyHostsText { Get-HpHostsText -BoxId $script:HpBoxId -Records @((New-HpRecord 'agentspace' 'ready' $script:RiyHost '2026-01-01T00:00:00Z')) }
 
-# Runs `provision -Host agentspace` whole on a ready host and returns the run and its calls.
+# Runs `provision -Host agentspace -Platform windows/amd64` whole on a ready host and returns the run and its calls.
 function Invoke-RiyProvision {
   param([Parameter(Mandatory)]$H, [Parameter(Mandatory)]$S, [hashtable]$Environment = @{})
-  Initialize-HpHome -H $H -HostsText (Get-RiyHostsText)
+  $stack = 'agentspace-windows-amd64-host-agentspace'
+  $record = '{"project":"agentspace","platform":"windows/amd64","stack":"' + $stack + '","state":"ready","instance_id":"' + $script:RiyHost + '","instance_type":"m8a.4xlarge","last_attempt_at":"2026-01-01T00:00:00Z"}'
+  Initialize-HpHome -H $H -HostsText (Get-HpHostsText -BoxId $script:HpBoxId -Records @($record))
   New-HpClaudeMd $H
+  New-HpFakeLocalswim -H $H | Out-Null
+  $describe = New-HpStep (ConvertTo-Json -Compress -Depth 8 -InputObject @{ Reservations = @(@{ Instances = @(@{ State = @{ Name = 'running' }; LaunchTime = [DateTime]::UtcNow.AddMinutes(-5).ToString("yyyy-MM-dd'T'HH:mm:ss'+00:00'", [Globalization.CultureInfo]::InvariantCulture); Placement = @{ AvailabilityZone = 'us-east-2a' } }) }) })
+  $aws = @{
+    'cloudformation describe-stacks' = @((New-HpStack $stack 'UPDATE_COMPLETE' $script:RiyHost 'm8a.4xlarge'))
+    'cloudformation deploy'          = @((New-HpStep "deploy-out`n"))
+    'ec2 describe-instances'         = @($describe)
+  }
+  Set-HpScenario -H $H -S $S -LockProject 'agentspace.windows-amd64' -Scenario @{ aws = $aws; readyInstance = $script:RiyHost }
+  $r = Invoke-HpOperator -H $H -S $S -Arguments @('provision', '-Host', 'agentspace', '-Platform', 'windows/amd64') -Extra $Environment
+  [pscustomobject]@{ Run = $r; Calls = @(Get-HpCalls $S) }
+}
+# Runs `provision -Host agentspace` on a ready linux host, its set-up answered by $Setup, one answer a connection.
+function Invoke-RiySetup {
+  param([Parameter(Mandatory)]$H, [Parameter(Mandatory)]$S, [object[]]$Setup)
+  Initialize-HpHome -H $H -HostsText (Get-RiyHostsText)
   New-HpFakeLocalswim -H $H | Out-Null
   $aws = Get-HpHostAws -Project 'agentspace' -Id $script:RiyHost -Exists
   $aws['ec2 describe-instances'] = @((New-RiyYoung))
-  Set-HpScenario -H $H -S $S -LockProject 'agentspace' -Scenario @{ aws = $aws; rules = @((Get-HpBootstrapRule)); readyInstance = $script:RiyHost }
-  $r = Invoke-HpOperator -H $H -S $S -Arguments @('provision', '-Host', 'agentspace') -Extra $Environment
+  Set-HpScenario -H $H -S $S -LockProject 'agentspace' -Scenario @{ aws = $aws; setup = @($Setup); readyInstance = $script:RiyHost }
+  $r = Invoke-HpOperator -H $H -S $S -Arguments @('provision', '-Host', 'agentspace') -Timeout 300
   [pscustomobject]@{ Run = $r; Calls = @(Get-HpCalls $S) }
+}
+# The problems of a linux run: its calls are the plan's, and each was given what the plan says.
+function Get-RiySetupProblems($Run, $Calls, [object[]]$Plan) {
+  $p = @(Get-RiyRunProblems $Run)
+  $order = Get-RiyOrderProblem @(Get-RiyNames $Calls) @($Plan | ForEach-Object { $_[0] })
+  if ($order) { return $p + @($order) }
+  for ($i = 0; $i -lt $Plan.Count; $i++) {
+    if ([string]$Calls[$i]['ready'] -cne $Plan[$i][1]) { $p += "Call $($i + 1), $($Plan[$i][0]), was given '$($Calls[$i]['ready'])', not '$($Plan[$i][1])'" }
+  }
+  $p
 }
 
 # Runs the ProxyCommand, or the operator's `up`, once on the host in $State and judges the calls by name and order. The
@@ -240,7 +281,29 @@ Invoke-HpInHome -Name "${sw}: what a full provisioning run gives its programs" -
   Write-RiyResult "${sw}: A full provisioning run gives the host's instance to every ssh and scp of sync and of the resync from their own wait to the install, the install included (plants ri1-never-set, ri8-sync-no-note)" ($ended + @(Get-RiyPartProblems $res.Calls $plan 'install' 'match'))
   Write-RiyResult "${sw}: A full provisioning run gives no instance to the read-back of the install's warnings nor to a patch wait's calls, since the install can have started a patch run (plant ri9-install-keeps)" ($ended + @(Get-RiyPartProblems $res.Calls $plan 'unsure' 'none'))
   Write-RiyResult "${sw}: A full provisioning run gives the host's instance again to every ssh and scp after each patch wait, the token push's included (plants ri1-never-set, ri12-no-note-again)" ($ended + @(Get-RiyPartProblems $res.Calls $plan 'after' 'match'))
-  Write-RiyResult "${sw}: A full provisioning run gives the host's instance to bootstrap's ssh (plants ri1-never-set, ri15-bootstrap-none)" ($ended + @(Get-RiyPartProblems $res.Calls $plan 'bootstrap' 'match'))
+  Write-RiyResult "${sw}: A full provisioning run gives the host's instance to bootstrap's scp and ssh (plants ri1-never-set, ri15-bootstrap-none)" ($ended + @(Get-RiyPartProblems $res.Calls $plan 'bootstrap' 'match'))
+}
+
+# ---- 1f and 1g. A linux host's set-up ----
+$stackCalls = @(@('aws cloudformation describe-stacks', 'none'), @('aws cloudformation deploy', 'none'), @('aws cloudformation describe-stacks', 'none'), @('aws ec2 create-tags', 'none'))
+$waitCalls = @($script:RiyWaited | ForEach-Object { , @($_, 'none') })
+Invoke-HpInHome -Name "${sw}: what a linux host's set-up gives its connections" -Body {
+  param($h, $s)
+  $res = Invoke-RiySetup -H $h -S $s -Setup @(@{})
+  $plan = @($stackCalls) + @($waitCalls) + @(, @('ssh:setup', 'match')) + @(, @('ssh:push', 'match'))
+  Write-RiyResult "${sw}: A linux host's run gives the host's instance to the set-up's connection and the token push, and to no stack call and no call of step 5's start and wait (plants ri1-never-set, ri13-step5-no-note)" (@(Get-RiySetupProblems $res.Run $res.Calls $plan))
+}
+Invoke-HpInHome -Name "${sw}: what a set-up gives after a lost connection that said something" -Body {
+  param($h, $s)
+  $res = Invoke-RiySetup -H $h -S $s -Setup @(@{ lines = @(Get-HpSetupLines -Upto 'patch'); code = 255 }, @{})
+  $plan = @($stackCalls) + @($waitCalls) + @(, @('ssh:setup', 'match')) + @(, @('ssh:setup', 'match')) + @(, @('ssh:push', 'match'))
+  Write-RiyResult "${sw}: A set-up whose connection gave a line and was lost makes the new one at once, with no call of AWS's between, and gives it the instance (plants tw23-always-waits, ri1-never-set, ri13-step5-no-note)" (@(Get-RiySetupProblems $res.Run $res.Calls $plan))
+}
+Invoke-HpInHome -Name "${sw}: what a set-up gives after a lost connection that said nothing" -Body {
+  param($h, $s)
+  $res = Invoke-RiySetup -H $h -S $s -Setup @(@{ lines = @(); code = 255 }, @{})
+  $plan = @($stackCalls) + @($waitCalls) + @(, @('ssh:setup', 'match')) + @($waitCalls) + @(, @('ssh:setup', 'match')) + @(, @('ssh:push', 'match'))
+  Write-RiyResult "${sw}: A set-up whose connection gave no line and was lost forgets the instance, starts and waits for the host again with none given, and gives it to the new connection (plants tw12-ready-kept, tw24-silent-at-once, ri1-never-set, ri13-step5-no-note)" (@(Get-RiySetupProblems $res.Run $res.Calls $plan))
 }
 
 # ---- 2. The same run, started with another instance in the variable ----

@@ -5,10 +5,15 @@
 //!
 //! - **The steps MUST run in operator.md's order**: the record found (and the project list read
 //!   only for a project with no record), the log opened, the run lock taken without waiting, the
-//!   start recorded, then deploy, start and wait, `sync`, `bootstrap`, the GPU's setup on a host that
-//!   has one ([`crate::gpu`]; D206 N3), `resync` (a second `sync`, quiet, D132), the record made
+//!   start recorded, then deploy, start and wait, the host's set-up, the GPU's setup on a host that
+//!   has one ([`crate::gpu`]; D206 N3), the record made
 //!   `ready`, `place_pending` with the disks its leases ask for, and the sign-in line. The first failure
-//!   among steps 4 to 7 ends the run; a failed `resync` is logged and ends nothing.
+//!   among steps 4 to 7 ends the run.
+//! - **The host's set-up is the platform's** (D244 B3, D245 P2). One whose seam has the set-up row
+//!   (`HostPlatform::host_setup`), both Linux ones, is set up over two connections at once
+//!   ([`crate::setup`]), logged as `setup`. One without it, `windows/amd64`, takes `sync`, then
+//!   `bootstrap`, and after its GPU's setup `resync` (a second `sync`, quiet, D132), whose failure is logged
+//!   and ends nothing.
 //! - **A lease that asks for a disk MUST be placed only once this run has seen each of its disks ready, and
 //!   MUST NOT keep any other lease waiting** ([`place_with_disks`]; [`crate::lease_disks`]; D217 K3): the
 //!   leases with no disk are placed first. A disk that fails leaves its lease `pending` and the host
@@ -47,7 +52,8 @@
 //! - **A run that fails leaves the host's `run-refused` note, with its cause** (D195 R4; from v1.14 for
 //!   every cause, D197 W1): `refused` for a step that ended on a command AWS refused, `no-capacity`
 //!   for a deploy or a start AWS has no host free for (D206 W7), `stack-refused` for a refused deploy
-//!   (D215 R1), and otherwise the step's own word. A
+//!   (D215 R1), and otherwise the step's own word. **A failed `setup` leaves `bootstrap` when its step
+//!   on the host was the bootstrap, and `sync` otherwise**, so that a reader meets no new word. A
 //!   run whose pending leases could not all be placed leaves `place` and still exits 0, or `disks`, with
 //!   each disk that failed, when nothing but those kept a lease waiting. **A run that
 //!   finds its lock held MUST leave none**, and a failed `resync`, `quick failed` and `success failed`,
@@ -73,7 +79,7 @@
 //! - **A run on a record that was `ready` whose fingerprint cannot be made MUST log `quick skipped` with
 //!   why**, whether or not one is recorded (D162 R3). **A full run
 //!   removes both in step 4.2's write, and writes both at its end only when it succeeded and its
-//!   resync logged `resync done`**, in the write of `last_success_at`; or, when all that is left of it is
+//!   set-up logged `setup done`, or its resync `resync done`**, in the write of `last_success_at`; or, when all that is left of it is
 //!   leases that wait for a disk, by themselves (D217 K6), so that the next try is a quick start.
 
 use std::collections::HashSet;
@@ -1341,8 +1347,8 @@ fn place_and_record(
 /// failure of the call as a whole
 /// leaves the host ready and the leases pending, warns, and the run still exits 0. Then, when the
 /// run succeeded, it records the success (D77; pins P22, P23 and P24), and otherwise writes
-/// nothing. `full` is the fingerprint of a full run whose resync logged `resync done`, which the
-/// success records with it (D162 Q2), and `None` for a quick start or any other run. **With `full`, a run
+/// nothing. `full` is the fingerprint of a full run whose set-up logged `setup done`, or whose resync
+/// `resync done`, which the success records with it (D162 Q2), and `None` for a quick start or any other run. **With `full`, a run
 /// that did everything but a lease's disk records it without a success** (D217 K6), so that the next try is
 /// a quick start. The cause of the run's note ([`Placement::cause`]).
 fn place_and_record_for(
@@ -1378,8 +1384,8 @@ fn place_and_record_for(
 
 /// Step 9 of a full run and its end (D162 Q2): [`place_and_record_for`], whose success records
 /// `full_run_at` and the fingerprint computed at the run's start, `now_print`, with
-/// `last_success_at` in one write, only when there is one and the run's resync logged `resync
-/// done` (`resynced`). Otherwise a success records `last_success_at` alone. The cause of the run's note,
+/// `last_success_at` in one write, only when there is one and the run's set-up logged `setup done`, or its
+/// resync `resync done` (`resynced`). Otherwise a success records `last_success_at` alone. The cause of the run's note,
 /// as [`place_and_record_for`] answers it.
 fn finish_full_run(
     ctx: &Context,
@@ -1573,16 +1579,8 @@ pub(crate) fn run_keyed(
         aws,
         say,
     };
-    // Each step's name in the log is its cause's word.
-    let fail = |step: SetupCause, f: Failure| -> Failure {
-        let full = (step == SetupCause::Start)
-            .then(|| full_start(&at, &f))
-            .flatten();
-        log.failed(step.word(), &f);
-        record_failure_for(&home, key, was_ready, &log);
-        leave_note(&home, key, full.unwrap_or_else(|| cause_of(step, &f)), &log);
-        f
-    };
+    // Each step's name in the log is its cause's word, but for the set-up's.
+    let fail = |step: SetupCause, f: Failure| fail_step(&at, step.word(), step, f);
 
     // The fingerprint, computed once, after step 2's lock and before step 4 (D162 Q3), and the
     // quick start's choice (D162 Q4, Q5). A quick start that succeeds ends the run here, and so does
@@ -1661,16 +1659,37 @@ pub(crate) fn run_keyed(
     agentspace_run::note_ready_instance(&instance_id);
     log.line("start", "done", None);
 
-    // Step 6: sync, its patch wait and its forced push included. A wait that ended on `failed` is
-    // recorded in the step's line, since a detached run's warning reaches no one (pin P27).
-    let outcome = crate::syncing::sync_key(ctx, ca_env, key, say, aws, remote, seams)
+    // Steps 6 and 7: the host's set-up, over two connections where the platform has that row (D244 B3).
+    let setup = platform
+        .host_setup()
         .map_err(|f| fail(SetupCause::Sync, f))?;
-    log_sync_done(&log, outcome);
+    match &setup {
+        Some(setup) => {
+            let sign = tools.sign;
+            set_host_up(
+                ctx,
+                &at,
+                seams,
+                platform,
+                setup,
+                &instance_id,
+                &region,
+                sign,
+            )?;
+        }
+        None => {
+            // Step 6: sync, its patch wait and its forced push included. A wait that ended on `failed`
+            // is recorded in the step's line, since a detached run's warning reaches no one (pin P27).
+            let outcome = crate::syncing::sync_key(ctx, ca_env, key, say, aws, remote, seams)
+                .map_err(|f| fail(SetupCause::Sync, f))?;
+            log_sync_done(&log, outcome);
 
-    // Step 7: bootstrap.
-    crate::bootstrap_keyed_using(ctx, ca_env, key, say, aws, remote, seams)
-        .map_err(|f| fail(SetupCause::Bootstrap, f))?;
-    log.line("bootstrap", "done", None);
+            // Step 7: bootstrap.
+            crate::bootstrap_keyed_using(ctx, ca_env, key, say, aws, remote, seams)
+                .map_err(|f| fail(SetupCause::Bootstrap, f))?;
+            log.line("bootstrap", "done", None);
+        }
+    }
 
     // Step 7's GPU setup (D206 N3), on a host whose type has a GPU: after the bootstrap and before the
     // resync, so that nothing is recorded and no lease placed unless every part of it works.
@@ -1690,49 +1709,21 @@ pub(crate) fn run_keyed(
     })
     .map_err(|f| fail(SetupCause::Gpu, f))?;
 
-    // Step 7's resync (D132; Q1's ruling): a second `sync`, after the bootstrap and before the
-    // record, run as `sync -Quiet` runs, so the swap step, which makes nothing until the bootstrap's
-    // marker is there, makes the swap file on a new host. Its failure is logged as `resync failed`
-    // and changes nothing else: the host is usable, step 8 still records it `ready`, the run's exit
-    // code is what it would have been, and the next `sync` makes the file. Its install's warnings
-    // are read back from the host and logged before its last line (D138 S1, "Ruled a third time
-    // for #0350").
-    let quieted = Quieted { say, log: &log };
-    let copy = install_warnings_copy(&home, key);
-    let line = |line: &[u8]| log_install_warning(&log, line);
-    let unread = || log_unread_warnings(&log);
-    let watch = crate::syncing::InstallWatch {
-        copy: &copy,
-        line: &line,
-        unread: &unread,
-    };
-    let resynced = log_resync_end(
-        &log,
-        crate::syncing::sync_key_watching(
-            ctx,
-            ca_env,
-            key,
-            &quieted,
-            aws,
-            remote,
-            seams,
-            Some(&watch),
-        ),
-    );
+    // Step 7's resync, on a platform with no set-up row. A set-up that is done needs none.
+    let resynced =
+        setup.is_some() || resync(ctx, ca_env, &home, key, say, aws, remote, seams, &log);
 
-    // Step 8.
-    record_the_end(&home, key, &instance_id, &log, say)?;
-
-    // Step 9, and the run's success when it succeeded, with its fingerprint (D162 Q2).
-    let on = lease_disks::On {
-        tools: &tools,
-        aws,
-        say,
-        key,
-        id: &instance_id,
-        region: &region,
-    };
-    let cause = finish_full_run(ctx, env, &home, &on, &log, &now_print, resynced);
+    // Steps 8 and 9.
+    let cause = record_and_finish(
+        ctx,
+        env,
+        &at,
+        &tools,
+        &instance_id,
+        &region,
+        &now_print,
+        resynced,
+    )?;
 
     // Step 10: the sign-in line, only for a host that was not ready. From v0.08 a host runs only
     // while its project holds a live lease (D56), so the sign-ins are made under one (pin P20). A
@@ -1743,6 +1734,160 @@ pub(crate) fn run_keyed(
     settle_note(&home, key, cause, &log);
     log.line("run", "done", None);
     Ok(())
+}
+
+/// Steps 8 and 9 of a full run on the host whose instance is `id`: its record made `ready`, then
+/// [`finish_full_run`], whose cause for the run's note is the answer.
+#[allow(clippy::too_many_arguments)]
+fn record_and_finish(
+    ctx: &Context,
+    env: Env<'_>,
+    at: &Failing<'_>,
+    tools: &lease_disks::Tools<'_>,
+    id: &str,
+    region: &str,
+    now_print: &Result<Fingerprint, NoFingerprint>,
+    resynced: bool,
+) -> Result<Option<SetupCause>, Failure> {
+    record_the_end(at.home, at.key, id, at.log, at.say)?;
+    let on = lease_disks::On {
+        tools,
+        aws: at.aws,
+        say: at.say,
+        key: at.key,
+        id,
+        region,
+    };
+    Ok(finish_full_run(
+        ctx, env, at.home, &on, at.log, now_print, resynced,
+    ))
+}
+
+/// The end of a run whose step `word` failed with `f`: the log's line, the record's failure, and the note of
+/// `step`'s cause.
+fn fail_step(at: &Failing<'_>, word: &str, step: SetupCause, f: Failure) -> Failure {
+    let full = (step == SetupCause::Start)
+        .then(|| full_start(at, &f))
+        .flatten();
+    at.log.failed(word, &f);
+    record_failure_for(at.home, at.key, at.was_ready, at.log);
+    let cause = full.unwrap_or_else(|| cause_of(step, &f));
+    leave_note(at.home, at.key, cause, at.log);
+    f
+}
+
+/// Steps 6 and 7 on a platform with the set-up row ([`crate::setup::set_up`]), each of its lines a `setup`
+/// line of the run's log, and its failure logged, recorded and noted. `sign` is what makes the host's access
+/// good, and `id` its instance, which is noted ready.
+#[allow(clippy::too_many_arguments)]
+fn set_host_up(
+    ctx: &Context,
+    at: &Failing<'_>,
+    seams: &Seams,
+    platform: &dyn agentspace_operator_api::HostPlatform,
+    setup: &agentspace_operator_api::HostSetup,
+    id: &str,
+    region: &str,
+    sign: &dyn Fn() -> Result<(), Failure>,
+) -> Result<(), Failure> {
+    let on = crate::setup::On {
+        ctx,
+        aws: at.aws,
+        say: at.say,
+        seams,
+        platform,
+        key: at.key,
+        id,
+        region,
+        sign,
+        note: &|outcome, field, reason| at.log.line_with("setup", outcome, field, reason),
+    };
+    crate::setup::set_up(&on, setup)
+        .map_err(|stopped| fail_step(at, "setup", stopped.cause, stopped.failure))
+}
+
+/// Steps 6 and 7 on a platform with the set-up row, then [`record_and_finish`] and the note, as [`run_keyed`] puts them
+/// together, on the host `key` whose instance `id` was found ready. **It is for tests/two_connections.rs alone**, which
+/// starts programs and so is a binary of its own (D162 R2), and which cannot run the whole of [`run_keyed`]
+/// off Windows, where no host's access can be made: `sign` stands in for that.
+#[doc(hidden)]
+#[allow(clippy::too_many_arguments)]
+pub fn set_up_and_finish(
+    ctx: &Context,
+    key: &HostKey,
+    platform: &dyn agentspace_operator_api::HostPlatform,
+    id: &str,
+    print: &Fingerprint,
+    say: &dyn Say,
+    aws: &dyn Aws,
+    remote: &dyn Remote,
+    seams: &Seams,
+    sign: &dyn Fn() -> Result<(), Failure>,
+) -> Result<(), Failure> {
+    let home = full_home(ctx);
+    let log = open_log(&agentspace_hosts::host_log_path_keyed(&home, key))?;
+    let region = host_region(&home, key)?;
+    let at = Failing {
+        key,
+        home: &home,
+        was_ready: false,
+        log: &log,
+        aws,
+        say,
+    };
+    agentspace_run::note_ready_instance(id);
+    let setup = platform.host_setup()?;
+    let setup = setup.ok_or_else(|| step_failed("agentspace: The platform has no set-up row."))?;
+    set_host_up(ctx, &at, seams, platform, &setup, id, &region, sign)?;
+    let tools = lease_disks::Tools {
+        remote,
+        clock: seams.clock,
+        seam: platform,
+        sign,
+    };
+    let print = Ok(print.clone());
+    let cause = record_and_finish(ctx, &|_| None, &at, &tools, id, &region, &print, true)?;
+    settle_note(&home, key, cause, &log);
+    Ok(())
+}
+
+/// Step 7's resync (D132; Q1's ruling): a second `sync`, after the bootstrap and before the record, run as
+/// `sync -Quiet` runs. Its failure is logged as `resync failed` and changes nothing else: the host is usable,
+/// step 8 still records it `ready`, and the run's exit code is what it would have been. Its install's
+/// warnings are read back from the host and logged before its last line (D138 S1, "Ruled a third time for
+/// #0350"). Whether it logged `resync done`.
+#[allow(clippy::too_many_arguments)]
+fn resync(
+    ctx: &Context,
+    ca_env: &CaEnv,
+    home: &Path,
+    key: &HostKey,
+    say: &dyn Say,
+    aws: &dyn Aws,
+    remote: &dyn Remote,
+    seams: &Seams,
+    log: &Log,
+) -> bool {
+    let quieted = Quieted { say, log };
+    let copy = install_warnings_copy(home, key);
+    let line = |line: &[u8]| log_install_warning(log, line);
+    let unread = || log_unread_warnings(log);
+    let watch = crate::syncing::InstallWatch {
+        copy: &copy,
+        line: &line,
+        unread: &unread,
+    };
+    let outcome = crate::syncing::sync_key_watching(
+        ctx,
+        ca_env,
+        key,
+        &quieted,
+        aws,
+        remote,
+        seams,
+        Some(&watch),
+    );
+    log_resync_end(log, outcome)
 }
 
 /// The host's region, its record's as it stands now (D183 R1, R2): read after the deploy, which

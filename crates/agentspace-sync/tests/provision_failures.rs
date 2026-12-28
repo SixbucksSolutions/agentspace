@@ -17,18 +17,23 @@ mod hostcalls;
 use agentspace_hosts::SetupCause;
 use agentspace_operator_api::SIGN_IN_MESSAGE;
 use common::hosts::*;
+use common::provlog::run_names;
 use common::times::{now_secs, parse_utc, utc_text};
 use common::*;
 use hostcalls::setup::*;
 
-/// The four steps that can fail the run (operator.md, provision, steps 4 to 7).
+/// The steps that can fail the run (operator.md, provision, steps 4 to 7): the deploy, the start, and the
+/// host's set-up, at a step of its own that is not the bootstrap and at the bootstrap.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Step {
     Deploy,
     Start,
-    Sync,
+    Install,
     Bootstrap,
 }
+
+/// Why a step of the host's failed, in these cases.
+const WHY: &str = "it ended with exit code 100";
 
 impl Step {
     /// Makes this step's one program call fail.
@@ -43,20 +48,19 @@ impl Step {
                 "",
                 "Unable to locate credentials\\n",
             ),
-            // The first ssh is sync's removal of the staging folder, and the fourth, with sync's
-            // install and Codex's rules between, is the bootstrap's: no CLAUDE.md, no go and no
-            // push here.
-            Step::Sync => rig.rule("ssh", 1, "", 1, "", ""),
-            Step::Bootstrap => rig.rule("ssh", 4, "", 1, "", ""),
+            Step::Install => rig.rule("ssh", 0, SETUP, 1, &setup_failed("install", WHY), ""),
+            Step::Bootstrap => rig.rule("ssh", 0, SETUP, 1, &setup_failed("bootstrap", WHY), ""),
         }
     }
 
-    fn message(self) -> &'static str {
+    fn message(self) -> String {
         match self {
-            Step::Deploy => "agentspace: Stack deploy failed; see the stack events in the console.",
-            Step::Start => SIGN_IN_MESSAGE,
-            Step::Sync => "agentspace: Removing the old staging folder on the instance failed.",
-            Step::Bootstrap => "agentspace: The toolchain bootstrap failed on the instance.",
+            Step::Deploy => {
+                "agentspace: Stack deploy failed; see the stack events in the console.".to_string()
+            }
+            Step::Start => SIGN_IN_MESSAGE.to_string(),
+            Step::Install => setup_message("install", WHY),
+            Step::Bootstrap => setup_message("bootstrap", WHY),
         }
     }
 
@@ -65,7 +69,7 @@ impl Step {
         match self {
             Step::Deploy => SetupCause::Deploy,
             Step::Start => SetupCause::Start,
-            Step::Sync => SetupCause::Sync,
+            Step::Install => SetupCause::Sync,
             Step::Bootstrap => SetupCause::Bootstrap,
         }
     }
@@ -74,17 +78,26 @@ impl Step {
         match self {
             Step::Deploy => "deploy",
             Step::Start => "start",
-            Step::Sync => "sync",
-            Step::Bootstrap => "bootstrap",
+            Step::Install | Step::Bootstrap => "setup",
         }
     }
 
     /// The run's own lines up to and including this step's failure.
     fn lines(self) -> Vec<String> {
-        let all = ["deploy", "start", "sync", "bootstrap"];
-        let at = all.iter().position(|n| *n == self.name()).unwrap_or(0);
-        let mut v = vec!["run begun".to_string()];
-        v.extend(all[..at].iter().map(|n| format!("{n} done")));
+        let before: &[&str] = match self {
+            Step::Deploy => &[],
+            Step::Start => &["deploy done"],
+            Step::Install => &["deploy done", "start done", "setup begun"],
+            Step::Bootstrap => &[
+                "deploy done",
+                "start done",
+                "setup begun",
+                "setup part",
+                "setup part",
+            ],
+        };
+        let mut v = svec(&["run begun"]);
+        v.extend(svec(before));
         v.push(format!("{} failed", self.name()));
         v
     }
@@ -150,38 +163,6 @@ fn events_call_args() -> Vec<String> {
     ])
 }
 
-/// D195 R4: a run whose `sync` meets a patch check AWS refused, at its send, fails at `sync` at once
-/// and leaves the host's `run-refused` note, as new as the attempt its record holds: `refused`, which
-/// wins over the step (D197 W1).
-#[test]
-fn a_refused_patch_check_fails_the_sync_and_leaves_the_hosts_note() {
-    let rig = prov_rig_with(Kind::NoRecord, |rig| {
-        old_note(rig);
-        rig.rule(
-            "aws",
-            0,
-            "send-command",
-            254,
-            "",
-            "An error occurred (AccessDeniedException) when calling the SendCommand operation\\n",
-        )
-    });
-    rig.run(|rig| {
-        let say = rig.say();
-        let f = rig.failure(rig.do_provision(&say, PROJECT), "provision");
-        rig.check(
-            agentspace_box::is_refused_check(&f.message),
-            "The failure MUST be the refused patch check",
-        );
-        let lines = rig.own_log_lines(PROJECT);
-        rig.check(
-            lines.last().is_some_and(|l| l.name() == "sync failed"),
-            "The run MUST end at its sync",
-        );
-        noted(rig, SetupCause::Refused);
-    });
-}
-
 /// Runs a provisioning run with `step` failing, for a host as `kind` says, and checks everything the
 /// failure leaves.
 fn failure_case(step: Step, kind: Kind) {
@@ -193,7 +174,7 @@ fn failure_case(step: Step, kind: Kind) {
         let box_before = rig.record("swimcoach");
         let say = rig.say();
         let f = rig.failure(rig.do_provision(&say, PROJECT), "provision");
-        rig.same("The failure's message", &f.message, step.message());
+        rig.same("The failure's message", &f.message, &step.message());
         let log = rig.log();
 
         // The log: begun, done for each step reached, then this step's failure, with its message as
@@ -256,8 +237,7 @@ fn failure_case(step: Step, kind: Kind) {
                 log.remote_calls().is_empty(),
                 "No ssh or scp MUST follow a failed deploy or start",
             ),
-            Step::Sync => rig.same_list("The ssh calls", &ssh, &svec(&["ssh#1"])),
-            Step::Bootstrap => rig.same_list("The ssh calls", &ssh, &svec(&["ssh#1", "ssh#2", "ssh#3", "ssh#4"])),
+            Step::Install | Step::Bootstrap => rig.same_list("The ssh calls", &ssh, &svec(&["ssh#1"])),
         }
         // A refused stack deploy, and no other failure, is followed by one read of its events
         // (D193 X6); with no reason in the answer, the log's lines are as above.
@@ -397,13 +377,13 @@ fn a_failed_start_leaves_a_ready_host_ready() {
 }
 
 #[test]
-fn a_failed_sync_records_a_new_host_failed_and_keeps_the_instance_id() {
-    failure_case(Step::Sync, Kind::NoRecord);
+fn a_failed_set_up_records_a_new_host_failed_and_keeps_the_instance_id() {
+    failure_case(Step::Install, Kind::NoRecord);
 }
 
 #[test]
-fn a_failed_sync_leaves_a_ready_host_ready() {
-    failure_case(Step::Sync, Kind::Ready);
+fn a_failed_set_up_leaves_a_ready_host_ready() {
+    failure_case(Step::Install, Kind::Ready);
 }
 
 #[test]
@@ -417,8 +397,8 @@ fn a_failed_bootstrap_leaves_a_ready_host_ready() {
 }
 
 #[test]
-fn a_failed_sync_of_a_creating_host_records_it_failed() {
-    failure_case(Step::Sync, Kind::Creating);
+fn a_failed_set_up_of_a_creating_host_records_it_failed() {
+    failure_case(Step::Install, Kind::Creating);
 }
 
 #[test]
@@ -641,11 +621,11 @@ impl Drop for Writable {
 
 #[test]
 fn a_registry_write_that_fails_at_step_8_logs_record_failed_and_leaves_the_record_creating() {
-    // The bootstrap's ssh, the run's last program, makes hosts.json read-only, so step 8's replace
+    // The set-up's ssh, the run's last program, makes hosts.json read-only, so step 8's replace
     // of it fails (operator.md, provision, "When step 3 or step 8 cannot change the registry").
     let rig = prov_rig_with(Kind::NoRecord, |rig| {
         old_note(rig);
-        rig.readonly_at("ssh", 4, "", &rig.hosts_json_path());
+        rig.readonly_at("ssh", 1, "", &rig.hosts_json_path());
     });
     rig.run(|rig| {
         let _writable = Writable(rig.hosts_json_path());
@@ -658,15 +638,7 @@ fn a_registry_write_that_fails_at_step_8_logs_record_failed_and_leaves_the_recor
         rig.same_list(
             "The run's own lines",
             &names,
-            &svec(&[
-                "run begun",
-                "deploy done",
-                "start done",
-                "sync done",
-                "bootstrap done",
-                "resync done",
-                "record failed",
-            ]),
+            &run_names(&["record failed"]),
         );
         rig.check(
             lines.last().and_then(|l| l.reason.as_deref())
@@ -702,15 +674,9 @@ fn a_registry_write_that_fails_at_step_8_logs_record_failed_and_leaves_the_recor
 // ---------------------------------------------------------------- The note at a full run's end
 
 /// A full run that ends well, its host as `kind` says: every program it starts, its last one
-/// included, still finds the older run's note, and the run's end removes it (D197 W2). With
-/// `resync` false the second `sync` fails, which ends nothing and leaves no note.
-fn removes_the_note(kind: Kind, resync: bool) {
-    let rig = prov_rig_with(kind, |rig| {
-        old_note(rig);
-        if !resync {
-            rig.rule("ssh", 6, "install.sh", 1, "", "resync-install-failed\\n");
-        }
-    });
+/// included, still finds the older run's note, and the run's end removes it (D197 W2).
+fn removes_the_note(kind: Kind) {
+    let rig = prov_rig_with(kind, old_note);
     let key = agentspace_hosts::HostKey::linux_arm64(PROJECT);
     rig.watch_file(agentspace_hosts::host_run_refused_path_keyed(
         &rig.home, &key,
@@ -720,8 +686,8 @@ fn removes_the_note(kind: Kind, resync: bool) {
         rig.succeeded(rig.do_provision(&say, PROJECT), "provision");
         let seen = rig.log().watched_calls("run-refused");
         rig.check(
-            seen.iter().any(|(prog, n, _)| prog == "ssh" && *n >= 6),
-            "The note MUST have been looked at up to the resync's calls",
+            seen.iter().any(|(prog, _, _)| prog == "ssh"),
+            "The note MUST have been looked at up to the set-up's call",
         );
         rig.check(
             seen.iter()
@@ -735,13 +701,7 @@ fn removes_the_note(kind: Kind, resync: bool) {
         let names = rig.own_log_names(PROJECT);
         rig.check(
             names.last().is_some_and(|n| n == "run done")
-                && names.iter().any(|n| {
-                    n == if resync {
-                        "resync done"
-                    } else {
-                        "resync failed"
-                    }
-                })
+                && names.iter().any(|n| n == "setup done")
                 && !names.iter().any(|n| n.starts_with("note ")),
             &format!("`run done` MUST stay the last line, with none of the note: {names:?}"),
         );
@@ -750,17 +710,17 @@ fn removes_the_note(kind: Kind, resync: bool) {
 
 #[test]
 fn a_new_hosts_run_that_ends_well_removes_the_note_as_its_last_act() {
-    removes_the_note(Kind::NoRecord, true);
+    removes_the_note(Kind::NoRecord);
 }
 
 #[test]
 fn a_ready_hosts_full_run_that_ends_well_removes_the_note() {
-    removes_the_note(Kind::Ready, true);
+    removes_the_note(Kind::Ready);
 }
 
 #[test]
-fn a_failed_resync_leaves_no_note_and_the_run_still_removes_the_one_before() {
-    removes_the_note(Kind::Failed, false);
+fn a_failed_hosts_run_that_ends_well_removes_the_note() {
+    removes_the_note(Kind::Failed);
 }
 
 /// A full run whose placing failed as a whole still succeeds, and leaves `place`.
@@ -768,10 +728,10 @@ fn a_failed_resync_leaves_no_note_and_the_run_still_removes_the_one_before() {
 fn a_full_run_whose_placing_failed_leaves_place() {
     let rig = prov_rig_with(Kind::Ready, |rig| {
         old_note(rig);
-        // The file is valid until the bootstrap's ssh, as `provision.rs` does it.
+        // The file is valid until the set-up's ssh, as `provision.rs` does it.
         rig.overwrite_at(
             "ssh",
-            4,
+            1,
             "",
             &rig.home_path(".agentspace/leases.json"),
             "this is not a lease state file\\n",

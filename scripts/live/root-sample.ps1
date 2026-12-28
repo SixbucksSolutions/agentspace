@@ -17,7 +17,7 @@
 #   bootstrap has finished, and a command that did not run as root. It says each new
 #   error's code once. A code that stays there needs a look: AccessDenied means that the sign-in or the
 #   profile's role refuses the command.
-# - `report` MUST be taken only after the lease is `ready` and the host's provision.log says `resync done` and
+# - `report` MUST be taken only after the lease is `ready` and the host's provision.log says `setup done` and
 #   `run done`, since the swap file and the last patch wait come before those. The last sample is what
 #   counts as the end, so nothing else is run on the host until then.
 # - The host MUST NOT be stopped or retired until `root-sample.sh size` has accepted its report, since the

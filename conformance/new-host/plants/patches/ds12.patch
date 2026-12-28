@@ -1,34 +1,14 @@
 diff --git a/crates/agentspace-sync/src/provision.rs b/crates/agentspace-sync/src/provision.rs
-index c9d4537..5ca605b 100644
+index 15f4c4f2..967fe3ef 100644
 --- a/crates/agentspace-sync/src/provision.rs
 +++ b/crates/agentspace-sync/src/provision.rs
-@@ -1053,28 +1053,7 @@ pub(crate) fn run_keyed(
-     // code is what it would have been, and the next `sync` makes the file. Its install's warnings
-     // are read back from the host and logged before its last line (D138 S1, "Ruled a third time
-     // for #0350").
--    let quieted = Quieted { say, log: &log };
--    let copy = install_warnings_copy(&home, key);
--    let line = |line: &[u8]| log_install_warning(&log, line);
--    let unread = || log_unread_warnings(&log);
--    let watch = crate::syncing::InstallWatch {
--        copy: &copy,
--        line: &line,
--        unread: &unread,
--    };
--    let resynced = log_resync_end(
--        &log,
--        crate::syncing::sync_key_watching(
--            ctx,
--            ca_env,
--            key,
--            &quieted,
--            aws,
--            remote,
--            seams,
--            Some(&watch),
--        ),
--    );
-+    let resynced = false;
+@@ -1610,8 +1610,7 @@
+     .map_err(|f| fail(SetupCause::Gpu, f))?;
  
-     // Step 8.
-     record_the_end(&home, key, &instance_id, &log, say)?;
+     // Step 7's resync, on a platform with no set-up row. A set-up that is done needs none.
+-    let resynced =
+-        setup.is_some() || resync(ctx, ca_env, &home, key, say, aws, remote, seams, &log);
++    let resynced = setup.is_some();
+ 
+     // Steps 8 and 9.
+     let cause = record_and_finish(

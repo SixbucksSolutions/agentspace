@@ -1,5 +1,5 @@
 //! What the Linux rows carry (docs/operator.md, The platform seam, the bootstrap and sync rows;
-//! D37's addendum, D46): `box\bootstrap.sh` and `box\system`, embedded at build time byte for byte
+//! D37's addendum, D46): `box\bootstrap.sh`, `box\setup.sh` and `box\system`, embedded at build time byte for byte
 //! as they are in the repository, as `agentspace-sync` embeds them today.
 //!
 //! RFC 2119 keywords, and the capitals are load-bearing.
@@ -13,3 +13,10 @@ include!(concat!(env!("OUT_DIR"), "/box_system.rs"));
 /// The repository's `box\bootstrap.sh`, the toolchain bootstrap (operator.md, bootstrap; D46),
 /// sent to the host on an ssh's stdin and never written to a file on the laptop.
 pub(crate) const BOOTSTRAP: &[u8] = include_bytes!("../../../box/bootstrap.sh");
+
+/// The set-up's scripts (D244 B3; #0647), each as its path in the archive and its bytes: the repository's
+/// `box\setup.sh` and `box\bootstrap.sh`.
+pub(crate) const SETUP_SCRIPTS: &[(&str, &[u8])] = &[
+    ("setup.sh", include_bytes!("../../../box/setup.sh")),
+    ("bootstrap.sh", BOOTSTRAP),
+];
