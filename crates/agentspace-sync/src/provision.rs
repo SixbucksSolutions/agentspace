@@ -177,8 +177,9 @@ pub(crate) type Env<'a> = &'a dyn Fn(&str) -> Option<OsString>;
 
 /// When the run began and when its last step was closed, on the monotonic clock (D244 B10).
 ///
-/// **A step is closed by every `begun`, `done`, `failed` and `skipped` line, and by `tailscale warning`**,
-/// the end of a Tailscale step that only warns. No other line closes one: `resync warning` and `quick
+/// **A step is closed by every `begun`, `done`, `failed` and `skipped` line, by `quick resize`**, the end of
+/// the choice, after which step 4 begins, **and by `tailscale warning`**, the end of a Tailscale step that only
+/// warns. No other line closes one: `resync warning` and `quick
 /// warning` come in the middle of their step, and `full`, `aws`, `installed` and `restarted` tell of what
 /// is still under way.
 struct Times {
@@ -213,7 +214,10 @@ impl Times {
             self.begun = now;
         }
         if matches!(outcome, "begun" | "done" | "failed" | "skipped")
-            || (step, outcome) == ("tailscale", "warning")
+            || matches!(
+                (step, outcome),
+                ("quick", "resize") | ("tailscale", "warning")
+            )
         {
             self.closed = now;
         }
@@ -2532,14 +2536,15 @@ mod tests {
         // Each line: when it is written, in milliseconds, and the seconds it gets.
         let lines = [
             (1_000, "run", "begun", None),
-            // `quick resize` and `quick warning` close nothing.
+            // `quick resize` ends the choice, so the deploy's time does not hold it. `quick warning` closes
+            // nothing.
             (2_000, "quick", "resize", None),
             (3_000, "quick", "warning", None),
             // Nor does what tells of a step under way.
             (4_000, "deploy", "aws", None),
             (5_000, "deploy", "full", None),
             (6_000, "deploy", "removed", None),
-            (40_499, "deploy", "done", Some(39)),
+            (40_499, "deploy", "done", Some(38)),
             (41_500, "quick", "begun", None),
             (42_999, "start", "done", Some(1)),
             (43_600, "quick", "failed", None),

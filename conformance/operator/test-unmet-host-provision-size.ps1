@@ -960,11 +960,11 @@ Invoke-HpInHome -Name 'resize: the resizes of a ready linux/arm64 host' -Body {
     }
   }
 
-  # A run cut off in step 4. The first is cut at the existence check, the step's first call, where only the run's own
-  # removal (step 4.2) has been made; the second while the stack is deployed.
+  # A run cut off in step 4: at the existence check, the step's first call, where only the run's own removal (step 4.2)
+  # has been made, and while the stack is deployed.
   foreach ($cut in @(
       @{ Say = 'at the existence check of its deploy step'; Key = 'cloudformation describe-stacks'; Tag = 'plant rz2-kept-over-deploy' },
-      @{ Say = 'while cloudformation deploy runs'; Key = 'cloudformation deploy'; Tag = 'no plant: deploy itself removes both members before it calls cloudformation deploy, so what step 4.2 leaves does not show there' })) {
+      @{ Say = 'while cloudformation deploy runs'; Key = 'cloudformation deploy'; Tag = 'plant rz2-kept-over-deploy' })) {
     Invoke-RzCase "a run cut off $($cut.Say)" {
       Reset-RzHome $h $registry @((New-SzLease 2 -Size 'l'))
       $aws = Get-SzAws 'exists' 'c9g.2xlarge'

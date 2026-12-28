@@ -1081,7 +1081,7 @@ faults are in one folder. Their tags are on the results of [`test-host-name-tags
 |---|---|---|---|---|
 | nt1 | `nt1-create-unnamed` | `agentspace-cli/src/commands/create.rs` | A `ready` `create` makes no call | `a_ready_create_names_its_host_by_one_call_and_says_nothing` and 4 more of the CLI's `console_name` |
 | nt2 | `nt2-run-unnamed` | `agentspace-sync/src/provision.rs` | A run whose placing step made a lease `ready` makes no call for it | `placing_names_the_host_only_when_a_lease_became_ready` |
-| nt3 | `nt3-deploy-unnamed` | `agentspace-sync/src/deploy.rs` and `provision.rs` | A deploy that succeeded, a person's or a run's, makes no call | `a_deploy_that_succeeded_names_its_host`, `a_runs_deploy_names_its_host_and_logs_nothing_of_it` and 11 more that count a deploy's calls |
+| nt3 | `nt3-deploy-unnamed` | `agentspace-sync/src/deploy.rs` and `provision.rs` | A deploy that succeeded, a person's or a run's, makes no call | `a_deploy_that_succeeded_names_its_host`, `a_runs_deploy_names_its_host_and_logs_nothing_of_it` and 17 more that count a deploy's calls |
 | nt4 | `nt4-always-first` | `agentspace-driver-ec2/src/console_name.rs` | The number is always 001 | `two_platforms_of_one_project_are_001_and_002_on_their_own_instances`, `a_third_platform_is_003_though_the_second_has_no_host` and 2 more |
 | nt5 | `nt5-arch-before-system` | The same | The architecture comes before the system | `the_name_has_the_project_first_then_the_system_and_the_architecture` and 8 more that compare a whole name |
 | nt6 | `nt6-unlisted-named` | The same | A host with no number is named `host-001` | `a_host_with_no_number_gets_the_other_tag_alone` and 8 more |
@@ -1170,7 +1170,7 @@ its plant.
 | rt5 | `a_gpu_lease_beside_one_with_none_sets_its_models_smallest_type_that_meets_both` |
 | rt6 | `a_held_host_takes_a_lease_with_no_gpu_by_its_vcpus_and_its_memory`, `a_gpu_lease_beside_one_with_none_sets_its_models_smallest_type_that_meets_both` and 4 more |
 | rt7 | `a_new_gpu_host_goes_where_the_plain_ladder_and_its_models_are_both_offered`, `a_new_plain_windows_host_asks_for_what_it_asked_before` and 7 more |
-| rt9 | 1: `a_run_on_an_unheld_host_changes_it_to_what_waits_larger_or_smaller` of `agentspace-sync` |
+| rt9 | 4: `a_run_on_an_unheld_host_changes_it_to_what_waits_larger_or_smaller` of `agentspace-sync`, and from v1.19 3 of its `resize` tests |
 
 - **There is no `rt8`.** It was to be a `deploy -InstanceType` that leaves out the `r8a` types, which `ct3` (the refusal names
   none) and `ct6` (none is taken) already are.
@@ -1465,14 +1465,14 @@ race it mended in `agentspace-desktop.ps1`. A tagged result MUST fail under its 
 
 **RFC 2119 keywords again.** E1.19-T01-S03 (#0648; D244 B4, B10) gives a `ready` host whose size alone differs the new
 type and a quick start, and gives every `done` line of `provision.log` its seconds. Its plants are
-`patches/rz1.patch` to `rz6.patch`, one edit to one file under `crates/` each. A tagged
+`patches/rz1.patch` to `rz6.patch`, one fault each, `rz2`'s in two files under `crates/`. A tagged
 result MUST fail under its plant. The `resize:` results are in [`test-unmet-host-provision-size.ps1`](../test-unmet-host-provision-size.ps1), and each
 one that starts from a full run shares that run's home with its neighbours.
 
 | Plant | Tag | File, under `crates/agentspace-sync/src/` | The fault | Tagged results, and why each fails |
 |---|---|---|---|---|
 | rz1 | `rz1-gpu-comes-quick` | `quick.rs` | `choose` takes a GPU that differs for a resize | A GPU that comes and a GPU that goes: the log has `quick resize` where it MUST have `quick skipped reason=The host's GPU is not the one asked for.` The check after the deploy still sends such a run in full, so the log's lines are what show it |
-| rz2 | `rz2-kept-over-deploy` | `provision.rs` | The resize's step 4.2 leaves both members in place | The record at each call to AWS, up and down, and the run cut off at the existence check: both members are there at that call. `deploy` removes them itself before `cloudformation deploy`, so a run cut off there does not show the fault |
+| rz2 | `rz2-kept-over-deploy` | `provision.rs` and `deploy.rs` | Both members stay in the record while a resize's deploy runs: step 4.2 leaves them, and `deploy`, which removes them itself before `cloudformation deploy`, does not | The record at each call to AWS, up and down, and both runs that are cut off, whose record still reads as set up |
 | rz3 | `rz3-stale-trusted` | `quick.rs` | A resize is chosen without comparing the five parts | The stale fingerprint: a `CLAUDE.md` changed since the full run gives a resize, not a full run |
 | rz4 | `rz4-other-instance` | `provision.rs` | The members are put back whatever instance the deploy left | The deploy that leaves another instance: a quick start on a host that was never set up |
 | rz5 | `rz5-no-seconds` | `provision.rs` | The writer adds no `seconds` | The two log results of [`test-unmet-host-provision.ps1`](../test-unmet-host-provision.ps1), the one with `cloudformation deploy` held and the one of a new host's first run, which needs the localswim checkout; and the patch wait's and both failed patch runs' results of [`test-unmet-sync-patch-wait.ps1`](../test-unmet-sync-patch-wait.ps1) |

@@ -3139,6 +3139,20 @@ reaches AWS or a real settings file.
 | IAM's own answers, and that AWS lets a session of either role do its work | Not shown by a check: the keeper's live check (D216 L5) |
 | A yes typed at a console of Windows | Not shown by a check: a person's own run |
 
+**What E1.19-T01-S03 adds, [a changed size](#a-changed-size) and the log's `seconds` (#0648), is shown by crate tests of
+`agentspace-sync` and by conformance cases against stand-ins** (D244 B4, B10), as [conformance.md, E1.19-T01-S03's cases and
+plants](conformance.md#e119-t01-s03s-cases-and-plants) lists them. No test makes an AWS call.
+
+| Behavior | Shown by |
+|---|---|
+| The choice as a pure function: a larger, a smaller and another class's type a resize, on Linux and Windows, and one size of a GPU for another; a GPU that comes, goes or changes its model a full run with its reason, which comes right after the size's; and no other reason hidden by a size that differs | `crates/agentspace-sync/src/quick.rs` (`another_size_alone_is_a_resize`, `another_size_hides_no_other_reason`, `another_gpu_comes_right_after_the_size`, `a_gpu_host_at_the_type_decided_is_a_quick_start_and_only_on_windows`) |
+| The run: its lines and its calls, one deploy with the type and no ssh or scp; neither member and no type in the record while AWS is called; both members as they were after it; a run that ends before they are back, and a deploy that fails, leaving neither | `crates/agentspace-sync/src/tests.rs`, in `host_deploy_and_provision::resize` (`a_size_that_differs_is_one_deploy_and_a_quick_start`, `neither_member_is_there_while_the_size_is_changed`, `a_run_killed_before_the_members_are_back_leaves_neither`, `a_deploy_that_fails_ends_the_run_with_neither_member`), and `conformance/operator/test-unmet-host-provision-size.ps1`, whose runs are really killed |
+| What the deploy left: another instance, another type, a record somebody else changed, and a write that fails | The same module (`what_the_deploy_left_is_trusted_only_as_the_same_instance_at_the_type`, `a_record_somebody_else_changed_is_left_as_it_is`, `members_that_cannot_be_written_make_the_rest_a_full_run`) |
+| A start that fails, one that AWS has no host free for, and a lease that comes between the choice and step 4.3 | The same module (`a_start_that_fails_goes_on_in_full_from_step_4`, `a_start_with_no_host_free_ends_the_run_and_keeps_both_members`, `a_lease_that_comes_after_the_choice_decides_the_type`, `a_gpu_that_comes_after_the_choice_makes_the_rest_a_full_run`) |
+| On a host with a GPU: the driver's check alone, and a full run when it does not pass | The same module (`another_size_of_the_same_gpu_checks_its_driver_alone`, `a_driver_that_does_not_work_after_the_resize_makes_a_full_run`, `another_gpu_or_a_stale_fingerprint_is_a_full_run`) |
+| The `seconds` of each kind of `done` line, on no other line and before a `reason`; which lines close a step; and lines from several threads, each whole | `crates/agentspace-sync/src/provision.rs`'s unit tests (`a_done_line_counts_from_the_line_that_closed_the_step_before`, `seconds_are_the_last_field_of_a_done_line_and_of_no_other`, `the_log_takes_lines_from_more_than_one_thread`), and `conformance/operator/test-unmet-host-provision.ps1` |
+| A real host at another size, its files as they were, and the seconds saved | Not shown by a check: the live check of D245 L4 |
+
 ## Commands
 
 ### The top level
@@ -5074,9 +5088,10 @@ never rotated. **A line is** (architect, 2026-11-20, for v0.07-T01):
   how long the step took, in whole seconds, `0` for one that took less than half of one. `deploy done
   type=m9g.2xlarge seconds=39` is such a line. **It is the last field of the line, but that a `reason`, which runs to the
   line's end, comes after it**: `tailscale done seconds=9 reason=<why>`.
-  - **It counts from the line that closed the step before**: any `begun`, `done`, `failed` or `skipped` line, or
-    `tailscale warning`, which closes that step. A step with a `begun` line of its own counts from that. So the seconds of
-    a run's steps add up to the run's, but for rounding, and `deploy done` holds the time of every zone that was tried.
+  - **It counts from the line that closed the step before**: any `begun`, `done`, `failed` or `skipped` line, `quick
+    resize`, or `tailscale warning`, which closes that step. A step with a `begun` line of its own counts from that. `deploy
+    done` holds the time of every zone that was tried. The time a run takes to choose, before its `quick` line, is in no
+    step's.
   - **`run done` has the whole run's, since `run begun`.**
   - They come from a clock that no change of the laptop's time moves, so they MAY differ by a second from what the two
     lines' `<time>`s give.
