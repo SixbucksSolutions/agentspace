@@ -1,8 +1,8 @@
-# The plants of E1.15-T01-S07, E1.0-T04-S01, E1.08-T01-S01, E1.08-T02-S01, E1.08-T02-S02, E1.08-T02-S04, E1.10-T01-S04, E1.11-T01-S03, E1.13-T01-S03, E1.13-T01-S05, E1.13-T01-S08, E1.14-T01-S08, E1.14-T02-S01, E1.15-T01-S02, E1.15-T01-S03, E1.15-T02-S04, E1.15-T02-S05, E1.15-T02-S06, E1.15-T02-S07, E1.15-T02-S08, E1.15-T02-S14, E1.15-T02-S15, E1.15-T02-S17, E1.15-T02-S18, E1.16-T01-S01, E1.16-T01-S04, E1.16-T01-S07, E1.16-T01-S02, E1.16-T02-S02, E1.17-T01-S01, E1.17-T01-S02 and E1.18-T01-S03
+# The plants of E1.15-T01-S07, E1.0-T04-S01, E1.08-T01-S01, E1.08-T02-S01, E1.08-T02-S02, E1.08-T02-S04, E1.10-T01-S04, E1.11-T01-S03, E1.13-T01-S03, E1.13-T01-S05, E1.13-T01-S08, E1.14-T01-S08, E1.14-T02-S01, E1.15-T01-S02, E1.15-T01-S03, E1.15-T02-S04, E1.15-T02-S05, E1.15-T02-S06, E1.15-T02-S07, E1.15-T02-S08, E1.15-T02-S14, E1.15-T02-S15, E1.15-T02-S17, E1.15-T02-S18, E1.16-T01-S01, E1.16-T01-S04, E1.16-T01-S07, E1.16-T01-S02, E1.16-T02-S02, E1.17-T01-S01, E1.17-T01-S02, E1.18-T01-S03 and E1.19-T01-S03
 
 RFC 2119 keywords; the capitals are load-bearing.
 
-**Twenty-nine stories' plants are here.** E1.15-T01-S07's, `gs1` to `gs20`, have their own section,
+**Thirty stories' plants are here.** E1.15-T01-S07's, `gs1` to `gs20`, have their own section,
 [The v1.15 GPU setup plants](#the-v115-gpu-setup-plants). E1.08-T01-S01's, `sl1` to `sl11`, have their own section,
 [The v1.08 start gate plants](#the-v108-start-gate-plants), and so have E1.08-T02-S01's, `st1` to
 `st16`, [The v1.08 start log plants](#the-v108-start-log-plants), E1.08-T02-S04's, `ul1` to
@@ -33,8 +33,9 @@ and E1.16-T01-S02's, `sr1` to `sr20`, [The v1.16 refused stack plants](#the-v116
 and E1.16-T02-S02's, `ld1`, `ld2` and `ld4`, [The v1.16 lease disk plants](#the-v116-lease-disk-plants),
 and E1.17-T01-S01's, `br1`, [The v1.17 boot disk plant](#the-v117-boot-disk-plant),
 and E1.17-T01-S02's, `dk17` to `dk19`, [The v1.17 disk plants](#the-v117-disk-plants),
-and E1.18-T01-S03's, `lk1` to `lk5` and `dt1`, [The v1.18 last look plants](#the-v118-last-look-plants).
-Everything else on this page is E1.0-T04-S01's, and its rules for a tag, a patch and a run bind all thirty.
+and E1.18-T01-S03's, `lk1` to `lk5` and `dt1`, [The v1.18 last look plants](#the-v118-last-look-plants),
+and E1.19-T01-S03's, `rz1` to `rz6`, [The v1.19 resize plants](#the-v119-resize-plants).
+Everything else on this page is E1.0-T04-S01's, and its rules for a tag, a patch and a run bind all thirty-one.
 
 These are the plants of #0306 (E1.0-T04-S01; D128, "the box ends") that #0308 (E1.0-T05-S01) kept: R1,
 R1b, R3, R6 and R7 for the rules that make swimcoach an ordinary project, and S1 to S9 for
@@ -1459,6 +1460,23 @@ race it mended in `agentspace-desktop.ps1`. A tagged result MUST fail under its 
 | lk4 | `lk4-leak-by-child` | `install.ps1` | A PowerShell that it starts writes there and catches the refusal | The last of `test-agentspace-install.ps1` |
 | lk5 | `lk5-leak-by-move` | `agentspace-patch-check.ps1` | It moves a file there and catches the refusal, whose message names no path | The last of `test-agentspace-patch-check.ps1` |
 | dt1 | `dt1-two-looks` | `agentspace-desktop.ps1` | It asks whether an output broke, and 40 ms later whether it ended | `Connection [D-CLOSED] ...` of `test-agentspace-desktop.ps1` |
+
+## The v1.19 resize plants
+
+**RFC 2119 keywords again.** E1.19-T01-S03 (#0648; D244 B4, B10) gives a `ready` host whose size alone differs the new
+type and a quick start, and gives every `done` line of `provision.log` its seconds. Its plants are
+`patches/rz1.patch` to `rz6.patch`, one edit to one file under `crates/` each. A tagged
+result MUST fail under its plant. The `resize:` results are in [`test-unmet-host-provision-size.ps1`](../test-unmet-host-provision-size.ps1), and each
+one that starts from a full run shares that run's home with its neighbours.
+
+| Plant | Tag | File, under `crates/agentspace-sync/src/` | The fault | Tagged results, and why each fails |
+|---|---|---|---|---|
+| rz1 | `rz1-gpu-comes-quick` | `quick.rs` | `choose` takes a GPU that differs for a resize | A GPU that comes and a GPU that goes: the log has `quick resize` where it MUST have `quick skipped reason=The host's GPU is not the one asked for.` The check after the deploy still sends such a run in full, so the log's lines are what show it |
+| rz2 | `rz2-kept-over-deploy` | `provision.rs` | The resize's step 4.2 leaves both members in place | The record at each call to AWS, up and down, and the run cut off at the existence check: both members are there at that call. `deploy` removes them itself before `cloudformation deploy`, so a run cut off there does not show the fault |
+| rz3 | `rz3-stale-trusted` | `quick.rs` | A resize is chosen without comparing the five parts | The stale fingerprint: a `CLAUDE.md` changed since the full run gives a resize, not a full run |
+| rz4 | `rz4-other-instance` | `provision.rs` | The members are put back whatever instance the deploy left | The deploy that leaves another instance: a quick start on a host that was never set up |
+| rz5 | `rz5-no-seconds` | `provision.rs` | The writer adds no `seconds` | The two log results of [`test-unmet-host-provision.ps1`](../test-unmet-host-provision.ps1), the one with `cloudformation deploy` held and the one of a new host's first run, which needs the localswim checkout; and the patch wait's and both failed patch runs' results of [`test-unmet-sync-patch-wait.ps1`](../test-unmet-sync-patch-wait.ps1) |
+| rz6 | `rz6-not-put-back` | `provision.rs` | The members are not put back after the deploy | What a resize keeps, up, down and on `windows/amd64`; the run after a resize, which is then a full one; and both results of the start that AWS has no host free for |
 
 ## Retired by #0308
 

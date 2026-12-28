@@ -26,7 +26,14 @@
 #     `type: locks ...`, and the `failed:` results, a failed `cloudformation deploy` with and without a type.
 #   - The lease state file not valid: the `leasefile:` results.
 #   - The log lines `deploy done type=<type>`, `deploy failed type=<type> reason=...`, `deploy done` with no type, a
-#     resize on a `ready` host running every step, and a failed deploy on it: the `log:` and `resize:` results.
+#     resize on a `ready` host with no fingerprint recorded running every step, and a failed deploy on it: the `log:`
+#     and `resize:` results.
+#   - A resize (D244 B4; E1.19-T01-S03, #0648): on a `ready` host whose fingerprint is the same and whose size alone
+#     differs, the new type is deployed and the quick start made, and nothing else. The `resize:` results after a true
+#     full run: up and down, and the run after; a run cut off in step 4; a failed deploy; a stale fingerprint; a deploy
+#     that leaves another instance; no host free at the start; and on `windows/amd64` a plain size for a plain size, a
+#     GPU that comes, one that goes, and a GPU size for another of the same GPU. Each names the plant it MUST fail
+#     under (conformance/operator/plants, "The v1.19 resize plants"), or `(no plant: <why>)`.
 #   - AWS's reason for a failed `cloudformation deploy`, read from the stack's events and logged as
 #     `deploy aws reason=<reason>`, or not (D193 X6): the `reason:` results, each naming the plant it MUST fail
 #     under, or `(no plant: <why>)`. `vl1-old-operation` reads the events of earlier operations too, and
@@ -43,10 +50,14 @@
 # SAFETY. See test-unmet-host-provision.ps1: the harness's isolation, the AWS gate, stand-ins for `aws`, `ssh`,
 # `scp` and `go`, made-up instance IDs. A result's reason never quotes a path or the program's output. A lock a case
 # holds is held by this process, in the throwaway home, and released in a finally. A stand-in `aws` set never reaches
-# a real one.
+# a real one. The cases of a run cut off start the operator themselves and hold its process handle; they end it, with
+# the stand-ins it started, by that handle alone.
 #
 # Run as: pwsh -NoProfile -File conformance/operator/test-unmet-host-provision-size.ps1
-. (Join-Path $PSScriptRoot 'host-provision-common.ps1')
+. (Join-Path $PSScriptRoot 'gpu-setup-common.ps1')
+# gpu-setup-common.ps1, which dot-sources host-provision-common.ps1, sets $stack to the windows/amd64 host's. This
+# file's own cases are linux/arm64's, and its windows/amd64 ones set it back in their own scope.
+$winStack = $stack
 
 $ErrorActionPreference = 'Stop'
 $stack = 'agentspace-host-agentspace'
@@ -683,7 +694,7 @@ function Test-SzPlace($C) {
       if ($dc) { $rd = Get-HpRecordFromText (Get-HpSnapshotText $s $dc['n']) 'agentspace'; if ($null -eq $rd -or $rd.ContainsKey('instance_type')) { $p.Add('The record held a type while the stack''s type was changing') } }
       $lastLine = if ($lines.Count -gt 0) { $lines[-1] } else { '' }
       if ($lastLine -like '*gh in on this host once*') { $p.Add('The sign-in line was printed for a host that was already ready') }
-      Write-HpProblems "resize: a resize on a ready host runs every step (deploy, start, sync, bootstrap, resync, record, place) and names the host after the deploy and after the placing, its record ready at every call, with no type while the stack's changes (plants nt2-run-unnamed, nt3-deploy-unnamed)" $p
+      Write-HpProblems "resize: a resize on a ready host with no fingerprint recorded runs every step (deploy, start, sync, bootstrap, resync, record, place) and names the host after the deploy and after the placing, its record ready at every call, with no type while the stack's changes (plants nt2-run-unnamed, nt3-deploy-unnamed)" $p
     }
   }
 }
@@ -707,7 +718,7 @@ Test-SzPlace @{
   Expect = @('done:0', 'failed:1', 'left:2'); Placed = @(); Refused = @(); Same = @(1, 2); Silent = @()
 }
 Test-SzPlace @{
-  N = 'a resize on a ready host places the lease the larger type meets'
+  N = 'a resize on a ready host with no fingerprint recorded places the lease the larger type meets'
   ReadBack = 'c9g.2xlarge'; Want = 'c9g.2xlarge'; Foreign = @(); Full = $true
   Leases = { @((New-SzLease 1 -Size 'l')) }
   Expect = @('done:1'); Placed = @(1); Refused = @(); Same = @(); Silent = @()
@@ -775,6 +786,393 @@ Invoke-HpInHome -Name 'place: a place_pending that fails as a whole' -Body {
   if ($null -eq $rec -or $rec['state'] -cne 'ready' -or $rec['instance_type'] -cne 'm9g.4xlarge') { $p.Add('The host is not left ready with the type the deploy recorded') }
   if (-not (Test-HpSameBytes (Get-HpFileBytes (Get-HpLeasesFile $h)) $leasesBefore)) { $p.Add('The lease state file changed: the leases were not left pending') }
   Write-HpProblems 'place: a call that fails as a whole gives its one place failed reason=<message>, with the warning, the host left ready, the leases pending and exit 0' $p
+}
+
+# ---- A resize (D244 B4; #0648) --------------------------------------------------------------------------------
+# A `ready` host whose fingerprint is the same and whose size alone differs is given the new type and then made a
+# quick start, and nothing else: no sync, bootstrap, GPU setup, Tailscale or resync. Each home makes one true full
+# run, which leaves a fingerprint, and each of its cases puts the registry back as that run left it.
+$rzFull = 'run begun,deploy done,start done,sync done,bootstrap done,resync done,record done,place done placed=1,run done'
+$rzQuick = 'run begun,quick begun,start done,record done,place done placed=1,run done'
+$rzResize = 'run begun,quick resize,deploy done,quick begun,start done,record done,place done placed=1,run done'
+$rzOtherGpu = "The host's GPU is not the one asked for."
+$rzCapacity = 'An error occurred (InsufficientInstanceCapacity) when calling the StartInstances operation (reached max retries: 2): Insufficient capacity'
+# The two members a quick start needs, as the registry's writer writes them, one after the other.
+$rzMembers = '"full_run_at":"[^"]*","fingerprint":\{[^{}]*\}'
+
+function Set-RzScenario($H, $S, [hashtable]$Aws) {
+  Set-HpScenario -H $H -S $S -LockProject 'agentspace' -Scenario @{ aws = $Aws; rules = @((Get-HpBootstrapRule)); locks = (Get-SzLocks $H $H.StateDir) }
+}
+function Invoke-RzRun($H, $S) { Invoke-HpOperator -H $H -S $S -Arguments @('provision', '-Host', 'agentspace') }
+function Get-RzLog($H) { Read-HpLog $H 'agentspace' }
+# The first run of a home, a full one, on a host with no fingerprint: it gives the host c9g.xlarge, a plain m lease's
+# type, and records what a quick start needs. Returns the registry it left.
+function Invoke-RzFirstRun($H, $S) {
+  Initialize-HpHome -H $H -HostsText (Get-HpHostsText -BoxId $script:HpBoxId -Records @(New-SzSeedRecord 'ready'))
+  New-HpClaudeMd $H
+  Set-SzLeasesAt $H $H.StateDir @((New-SzLease 1 -Size 'm'))
+  Set-RzScenario $H $S (Get-SzAws 'exists' 'c9g.xlarge')
+  $r = Invoke-RzRun $H $S
+  $text = [IO.File]::ReadAllText((Get-HpHostsFile $H))
+  if ($r.TimedOut -or $r.ExitCode -ne 0 -or [regex]::Matches($text, $rzMembers).Count -ne 1) { throw "the first run, a full one, exited $($r.ExitCode) and left no fingerprint; its log is $(Get-HpLogShape (Get-RzLog $H))" }
+  $text
+}
+# Puts the home back as its first run left it, with these leases, and no log or note.
+function Reset-RzHome($H, [string]$Registry, [object[]]$Leases) {
+  Set-HpHosts $H $Registry
+  Set-SzLeasesAt $H $H.StateDir $Leases
+  New-HpClaudeMd $H
+  Remove-HpPath -H $H -Path (Get-HpLogFile $H 'agentspace')
+  Remove-HpPath -H $H -Path (Join-Path (Get-HpHostFolder $H 'agentspace') 'run-refused')
+}
+# A case's body, whose error is a FAIL of its own.
+function Invoke-RzCase([string]$CaseName, [scriptblock]$Body) {
+  try { & $Body }
+  catch {
+    $why = ((ConvertTo-ConformanceMasked $_.Exception.Message) -replace '[A-Za-z]:\\[^\s''"]*', '<path>' -replace '\s+', ' ')
+    Write-ConformanceResult -Name "resize: $CaseName" -Status FAIL -Reason "The check hit an error: $why at line $($_.InvocationInfo.ScriptLineNumber)"
+  }
+}
+
+function Add-RzShapeProblem($P, $Log, [string]$Want) {
+  $got = Get-HpLogShape $Log
+  if ($got -cne $Want) { $P.Add("The log's lines are not: $Want. Found: $got") }
+}
+# The one quick line of an outcome ends as given.
+function Add-RzQuickProblem($P, $Log, [string]$Outcome, [string]$Rest) {
+  $got = @($Log.Lines | Where-Object { $_.Step -ceq 'quick' -and $_.Outcome -ceq $Outcome } | ForEach-Object { $_.Rest }) -join '|'
+  if ($got -cne $Rest) { $P.Add("There is not the one line quick $Outcome$Rest") }
+}
+function Get-RzDeploys($Calls) { @($Calls | Where-Object { (Get-HpCallName $_) -ceq 'aws cloudformation deploy' }) }
+# One deploy of the stack that exists, with the type as its one override.
+function Add-RzDeployProblem($P, $Calls, [string]$Type) {
+  $d = @(Get-RzDeploys $Calls)
+  if ($d.Count -ne 1) { $P.Add("There were $($d.Count) cloudformation deploy calls, not one"); return }
+  $a = @($d[0]['a'])
+  $i = [Array]::IndexOf($a, '--parameter-overrides')
+  if ($i -lt 0 -or (@($a | Select-Object -Skip ($i + 1)) -join ' ') -cne "InstanceType=$Type") { $P.Add("The deploy does not pass InstanceType=$Type alone") }
+}
+function Add-RzNoSshProblem($P, $Calls) {
+  $n = @($Calls | Where-Object { $_['kind'] -cin 'ssh', 'scp' }).Count
+  if ($n -gt 0) { $P.Add("$n ssh or scp calls were made") }
+}
+function Add-RzLeaseProblem($P, $H, [int]$N, [string]$State = 'ready') {
+  $l = Get-SzLeaseRecord $H $H.StateDir (Get-SzId $N)
+  if ($null -eq $l -or $l['state'] -cne $State) { $P.Add("Lease $N is not $State") }
+}
+# Neither full_run_at nor fingerprint in the record given.
+function Add-RzNoMembersProblem($P, $Record, [string]$When) {
+  if ($null -eq $Record) { $P.Add("There is no record $When"); return }
+  $held = @('full_run_at', 'fingerprint' | Where-Object { $Record.ContainsKey($_) })
+  if ($held.Count -gt 0) { $P.Add("The record holds $($held -join ' and ') $When") }
+}
+# Both members as they were in $Before, byte for byte, the host ready with its instance, and the new type.
+function Add-RzKeptProblem($P, $H, [string]$Before, [string]$Type) {
+  $after = [regex]::Match([IO.File]::ReadAllText((Get-HpHostsFile $H)), $rzMembers).Value
+  if (-not $after) { $P.Add('The record does not hold full_run_at and fingerprint after the run') }
+  elseif ($after -cne [regex]::Match($Before, $rzMembers).Value) { $P.Add('full_run_at and fingerprint are not the bytes they were') }
+  $rec = Get-HpRecord $H 'agentspace'
+  if ($null -eq $rec -or $rec['state'] -cne 'ready' -or $rec['instance_id'] -cne $script:HpHostId) { $P.Add('The host is not left ready with its instance ID') }
+  elseif ($rec['instance_type'] -cne $Type) { $P.Add("The record's instance_type is not $Type") }
+}
+# Starts the operator under the harness's environment and holds its handle, waits until the stand-in aws is at the hook
+# $Hook, then ends that program and the stand-ins it started, by that handle alone. Returns whether the hook was reached.
+function Stop-RzAtHook($H, $S, [string]$Hook) {
+  $environment = Get-ConformanceChildEnvironment -ConformanceHome $H -Override (Get-HpEnvironment -S $S)
+  $psi = [Diagnostics.ProcessStartInfo]::new()
+  $psi.FileName = Get-ConformanceProgram -Variable 'AGENTSPACE_OPERATOR_CMD'
+  foreach ($a in 'provision', '-Host', 'agentspace') { $psi.ArgumentList.Add($a) }
+  $psi.UseShellExecute = $false
+  $psi.RedirectStandardInput = $true
+  $psi.RedirectStandardOutput = $true
+  $psi.RedirectStandardError = $true
+  foreach ($k in $environment.Keys) { if ($null -eq $environment[$k]) { [void]$psi.Environment.Remove($k) } else { $psi.Environment[$k] = [string]$environment[$k] } }
+  $process = [Diagnostics.Process]::Start($psi)
+  try {
+    $process.StandardInput.Close()
+    $out = [IO.MemoryStream]::new(); $err = [IO.MemoryStream]::new()
+    $t1 = $process.StandardOutput.BaseStream.CopyToAsync($out)
+    $t2 = $process.StandardError.BaseStream.CopyToAsync($err)
+    $flag = Join-Path $S.Dir "hook-$Hook.reached"
+    $until = [DateTime]::UtcNow.AddSeconds(150)
+    while (-not (Test-Path -LiteralPath $flag) -and -not $process.HasExited -and [DateTime]::UtcNow -lt $until) { Start-Sleep -Milliseconds 100 }
+    $reached = (Test-Path -LiteralPath $flag) -and -not $process.HasExited
+  } finally {
+    # By the handle this function holds: the run it started, and that run's own stand-ins.
+    if (-not $process.HasExited) { $process.Kill($true) }
+    [void]$process.WaitForExit(10000)
+    $process.Dispose()
+  }
+  $reached
+}
+
+Invoke-HpInHome -Name 'resize: the resizes of a ready linux/arm64 host' -Body {
+  param($h, $s)
+  $registry = Invoke-RzFirstRun $h $s
+
+  foreach ($rz in @(@{ Say = 'a resize up'; Size = 'l'; Type = 'c9g.2xlarge' }, @{ Say = 'a resize down'; Size = 's'; Type = 'c9g.large' })) {
+    Invoke-RzCase $rz.Say {
+      Reset-RzHome $h $registry @((New-SzLease 2 -Size $rz.Size))
+      Set-RzScenario $h $s (Get-SzAws 'exists' $rz.Type)
+      $r = Invoke-RzRun $h $s
+      $calls = @(Get-HpCalls $s)
+      $log = Get-RzLog $h
+
+      $p = New-HpProblems
+      Add-HpRunProblems $p $r 0
+      Add-RzShapeProblem $p $log $rzResize
+      Add-RzQuickProblem $p $log 'resize' " type=$($rz.Type)"
+      Add-RzDeployProblem $p $calls $rz.Type
+      Add-RzNoSshProblem $p $calls
+      Add-RzLeaseProblem $p $h 2
+      Write-HpProblems "resize: $($rz.Say) of a ready linux/arm64 host to $($rz.Type) after a full run logs quick resize, deploy done and the quick start's lines, makes one cloudformation deploy with that type, no ssh and no scp, and leaves the lease ready (no plant: a plant of a resize changes when one is chosen or what one keeps, not these steps)" $p
+
+      $p = New-HpProblems
+      $seen = 0; $read = -1
+      for ($i = 0; $i -lt $calls.Count; $i++) { if ((Get-HpCallName $calls[$i]) -ceq 'aws cloudformation describe-stacks') { $seen++; if ($seen -eq 2) { $read = $i; break } } }
+      if ($read -lt 0 -or @(Get-RzDeploys $calls).Count -ne 1) { $p.Add('The run made no one deploy with a read of the stack before and after it') }
+      else {
+        foreach ($call in @($calls[0..$read] | Where-Object { $_['kind'] -ceq 'aws' })) {
+          $rec = Get-HpRecordFromText (Get-HpSnapshotText $s $call['n']) 'agentspace'
+          if ($null -eq $rec) { $p.Add("There is no record at the call $(Get-HpCallName $call)"); break }
+          $held = @('instance_type', 'full_run_at', 'fingerprint' | Where-Object { $rec.ContainsKey($_) })
+          if ($held.Count -gt 0) { $p.Add("The record holds $($held -join ' and ') at the call $(Get-HpCallName $call)"); break }
+        }
+      }
+      Write-HpProblems "resize: $($rz.Say): the record holds no instance_type, full_run_at or fingerprint at any call to AWS up to the read of the stack after its deploy, the deploy's call among them (plant rz2-kept-over-deploy)" $p
+
+      $p = New-HpProblems
+      Add-RzKeptProblem $p $h $registry $rz.Type
+      Write-HpProblems "resize: $($rz.Say): after the run full_run_at and fingerprint are the bytes they were, and instance_type is $($rz.Type) (plant rz6-not-put-back)" $p
+
+      Set-SzLeasesAt $h $h.StateDir @((New-SzLease 3 -Size $rz.Size))
+      Remove-HpPath -H $h -Path (Get-HpLogFile $h 'agentspace')
+      Set-RzScenario $h $s (Get-SzAws 'exists' $rz.Type)
+      $r = Invoke-RzRun $h $s
+      $calls = @(Get-HpCalls $s)
+      $p = New-HpProblems
+      Add-HpRunProblems $p $r 0
+      Add-RzShapeProblem $p (Get-RzLog $h) $rzQuick
+      if (@(Get-RzDeploys $calls).Count -gt 0) { $p.Add('A cloudformation deploy was made') }
+      Add-RzNoSshProblem $p $calls
+      Add-RzLeaseProblem $p $h 3
+      Write-HpProblems "resize: the run after $($rz.Say), for another lease of the same size, is a quick start with no deploy (plant rz6-not-put-back)" $p
+    }
+  }
+
+  # A run cut off in step 4. The first is cut at the existence check, the step's first call, where only the run's own
+  # removal (step 4.2) has been made; the second while the stack is deployed.
+  foreach ($cut in @(
+      @{ Say = 'at the existence check of its deploy step'; Key = 'cloudformation describe-stacks'; Tag = 'plant rz2-kept-over-deploy' },
+      @{ Say = 'while cloudformation deploy runs'; Key = 'cloudformation deploy'; Tag = 'no plant: deploy itself removes both members before it calls cloudformation deploy, so what step 4.2 leaves does not show there' })) {
+    Invoke-RzCase "a run cut off $($cut.Say)" {
+      Reset-RzHome $h $registry @((New-SzLease 2 -Size 'l'))
+      $aws = Get-SzAws 'exists' 'c9g.2xlarge'
+      # Get-SzAws gives a single answer by itself and not in an array.
+      @($aws[$cut.Key])[0]['hook'] = 'cut'
+      Set-RzScenario $h $s $aws
+      $p = New-HpProblems
+      if (-not (Stop-RzAtHook $h $s 'cut')) { $p.Add("The run did not get to the call where it was to be cut off; its log is $(Get-HpLogShape (Get-RzLog $h))") }
+      else {
+        Add-RzNoMembersProblem $p (Get-HpRecord $h 'agentspace') 'after the run was cut off'
+        Remove-HpPath -H $h -Path (Get-HpLogFile $h 'agentspace')
+        Set-RzScenario $h $s (Get-SzAws 'exists' 'c9g.2xlarge')
+        $r = Invoke-RzRun $h $s
+        Add-HpRunProblems $p $r 0
+        Add-RzShapeProblem $p (Get-RzLog $h) $rzFull
+        Add-RzLeaseProblem $p $h 2
+      }
+      Write-HpProblems "resize: a run cut off $($cut.Say) leaves the record with neither full_run_at nor fingerprint, and the next run is a full one, with sync, bootstrap and resync ($($cut.Tag))" $p
+    }
+  }
+
+  Invoke-RzCase 'a resize whose deploy fails' {
+    Reset-RzHome $h $registry @((New-SzLease 2 -Size 'l'))
+    $aws = Get-SzAws 'exists' 'c9g.2xlarge' @{ 'cloudformation deploy' = @((New-HpStep '' '' 255)) }
+    Set-RzScenario $h $s $aws
+    $r = Invoke-RzRun $h $s
+    $lines = Get-HpLines $r.Stderr
+    $p = New-HpProblems
+    Add-HpRunProblems $p $r 1
+    if ($lines.Count -eq 0 -or $lines[-1] -cne "agentspace: $deployFailed") { $p.Add('The last line of stderr is not the deploy''s failure message') }
+    Add-RzShapeProblem $p (Get-RzLog $h) 'run begun,quick resize,deploy failed'
+    $rec = Get-HpRecord $h 'agentspace'
+    Add-RzNoMembersProblem $p $rec 'after the failed deploy'
+    if ($null -eq $rec -or $rec['state'] -cne 'ready') { $p.Add('The host is not left ready') }
+    Add-RzLeaseProblem $p $h 2 'pending'
+    Remove-HpPath -H $h -Path (Get-HpLogFile $h 'agentspace')
+    Set-RzScenario $h $s (Get-SzAws 'exists' 'c9g.2xlarge')
+    $r = Invoke-RzRun $h $s
+    Add-HpRunProblems $p $r 0
+    Add-RzShapeProblem $p (Get-RzLog $h) $rzFull
+    Add-RzLeaseProblem $p $h 2
+    Write-HpProblems "resize: a resize whose deploy fails ends as a failed deploy, with neither full_run_at nor fingerprint, and the next run is a full one (no plant: a failed deploy ends the run before anything is put back, and deploy removes both members itself)" $p
+  }
+
+  Invoke-RzCase 'a resize with a stale fingerprint' {
+    Reset-RzHome $h $registry @((New-SzLease 2 -Size 'l'))
+    Write-HpFile -H $h -Path (Join-Path $h.UserProfile '.claude\CLAUDE.md') -Text "Another made-up instruction file.`n"
+    Set-RzScenario $h $s (Get-SzAws 'exists' 'c9g.2xlarge')
+    $r = Invoke-RzRun $h $s
+    $log = Get-RzLog $h
+    $p = New-HpProblems
+    Add-HpRunProblems $p $r 0
+    Add-RzShapeProblem $p $log 'run begun,quick skipped,deploy done,start done,sync done,bootstrap done,resync done,record done,place done placed=1,run done'
+    Add-RzQuickProblem $p $log 'skipped' ' reason=CLAUDE.md differs.'
+    Add-RzLeaseProblem $p $h 2
+    Write-HpProblems "resize: a size that differs on a host whose CLAUDE.md changed since its full run is no resize: quick skipped reason=CLAUDE.md differs. and a full run (plant rz3-stale-trusted)" $p
+  }
+
+  Invoke-RzCase 'a resize whose deploy leaves another instance' {
+    Reset-RzHome $h $registry @((New-SzLease 2 -Size 'l'))
+    # The existence check reads the stack, and the read after the deploy names another instance.
+    $aws = Get-SzAws 'exists' 'c9g.2xlarge' @{ 'cloudformation describe-stacks' = @((New-HpStack $stack 'UPDATE_COMPLETE' $script:HpHostId 'c9g.xlarge'), (New-HpStack $stack 'UPDATE_COMPLETE' $script:HpIdA 'c9g.2xlarge')) }
+    Set-RzScenario $h $s $aws
+    $r = Invoke-RzRun $h $s
+    $calls = @(Get-HpCalls $s)
+    $log = Get-RzLog $h
+    $p = New-HpProblems
+    Add-HpRunProblems $p $r 0
+    Add-RzShapeProblem $p $log 'run begun,quick resize,deploy done,quick failed,start done,sync done,bootstrap done,resync done,record done,place done placed=1,run done'
+    Add-RzQuickProblem $p $log 'failed' ' reason=The deploy left another instance or another type.'
+    Add-RzDeployProblem $p $calls 'c9g.2xlarge'
+    $first = @($calls | Where-Object { $_['kind'] -ceq 'ssh' })[0]
+    if ($null -eq $first) { $p.Add('No ssh call was made') }
+    else { Add-RzNoMembersProblem $p (Get-HpRecordFromText (Get-HpSnapshotText $s $first['n']) 'agentspace') 'at the full run''s first ssh call' }
+    $rec = Get-HpRecord $h 'agentspace'
+    if ($null -eq $rec -or $rec['state'] -cne 'ready' -or $rec['instance_id'] -cne $script:HpIdA) { $p.Add('The host is not left ready with the instance the deploy left') }
+    Add-RzLeaseProblem $p $h 2
+    Write-HpProblems "resize: a deploy that leaves another instance is logged quick failed reason=The deploy left another instance or another type. after deploy done, and the run goes on in full on that instance, with one deploy and neither full_run_at nor fingerprint until it has set the host up (plant rz4-other-instance)" $p
+  }
+
+  Invoke-RzCase 'a resize whose start AWS has no host free for' {
+    Reset-RzHome $h $registry @((New-SzLease 2 -Size 'l'))
+    $stopped = New-HpStep (ConvertTo-Json -Compress -Depth 8 -InputObject @{ Reservations = @(@{ Instances = @(@{ State = @{ Name = 'stopped' }; LaunchTime = '2020-01-01T00:00:00+00:00'; InstanceType = 'c9g.2xlarge'; Placement = @{ AvailabilityZone = 'us-east-2a' } }) }) })
+    $aws = Get-SzAws 'exists' 'c9g.2xlarge' @{ 'ec2 describe-instances' = @($stopped); 'ec2 start-instances' = @((New-HpStep '' $rzCapacity 254)) }
+    Set-RzScenario $h $s $aws
+    $r = Invoke-RzRun $h $s
+    $lines = Get-HpLines $r.Stderr
+    $p = New-HpProblems
+    Add-HpRunProblems $p $r 1
+    if ($lines.Count -eq 0 -or $lines[-1] -cne "agentspace: $rzCapacity") { $p.Add('The last line of stderr is not AWS''s own text') }
+    Add-RzShapeProblem $p (Get-RzLog $h) 'run begun,quick resize,deploy done,quick begun,start full,quick failed'
+    $note = Join-Path (Get-HpHostFolder $h 'agentspace') 'run-refused'
+    $said = if (Test-Path -LiteralPath $note -PathType Leaf) { [IO.File]::ReadAllText($note) } else { '' }
+    if ($said -cnotmatch ('\A\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ ' + [regex]::Escape("This host's setup failed: no-capacity c9g.2xlarge us-east-2a.") + "`n\z")) { $p.Add('The run''s note does not say no-capacity, the type and the zone') }
+    Add-RzKeptProblem $p $h $registry 'c9g.2xlarge'
+    Add-RzLeaseProblem $p $h 2 'pending'
+    Write-HpProblems "resize: a start that AWS has no host free for after the resize ends the run no-capacity, with full_run_at and fingerprint there as they were and the new instance_type (plant rz6-not-put-back)" $p
+
+    Remove-HpPath -H $h -Path (Get-HpLogFile $h 'agentspace')
+    Set-RzScenario $h $s (Get-SzAws 'exists' 'c9g.2xlarge')
+    $r = Invoke-RzRun $h $s
+    $calls = @(Get-HpCalls $s)
+    $p = New-HpProblems
+    Add-HpRunProblems $p $r 0
+    Add-RzShapeProblem $p (Get-RzLog $h) $rzQuick
+    if (@(Get-RzDeploys $calls).Count -gt 0) { $p.Add('A cloudformation deploy was made') }
+    Add-RzLeaseProblem $p $h 2
+    Write-HpProblems "resize: the run after a resize that found no host free is a quick start (plant rz6-not-put-back)" $p
+  }
+}
+
+# ---- A resize on windows/amd64 ---------------------------------------------------------------------------------
+# A plain size for another plain size is a resize, and so is a GPU size for another of the same GPU, whose driver is
+# asked after once. A GPU that comes or goes makes a full run. The GPU setup's scenario, home and log are
+# gpu-setup-common.ps1's, whose functions read $stack: each body sets it to the Windows host's.
+function New-RzWinLease([int]$N, [string]$Size, [string]$Gpu = '') {
+  $r = [ordered]@{ id = (Get-SzId $N); project = 'agentspace'; state = 'pending'; platform = 'windows/amd64'; profile = 'agent-windows'; size = $Size }
+  if ($Gpu) { $r['gpu'] = $Gpu }
+  $r['ttl_seconds'] = 3600
+  $r['created_at'] = '2026-11-21T00:00:00Z'
+  $r['driver'] = 'ec2'
+  $r
+}
+# The first run of a Windows home, a full one, on a host of $Type with no fingerprint and no lease. Returns the
+# registry it left.
+function Invoke-RzWinFirstRun($H, $S, [string]$Type) {
+  Initialize-GsHome $H $S -Type $Type
+  Set-GsScenario $H $S -Type $Type
+  $r = Invoke-GsProvision $H $S
+  $text = [IO.File]::ReadAllText((Get-HpHostsFile $H))
+  if ($r.TimedOut -or $r.ExitCode -ne 0 -or [regex]::Matches($text, $rzMembers).Count -ne 1) { throw "the first run, a full one, exited $($r.ExitCode) and left no fingerprint; its log is $(Get-HpLogShape (Get-GsLog $H))" }
+  $text
+}
+function Reset-RzWinHome($H, [string]$Registry, [object[]]$Leases) {
+  Set-HpHosts $H $Registry
+  Set-HpLeases $H $Leases
+  New-HpClaudeMd $H
+  Remove-HpPath -H $H -Path (Get-HpLogFile $H 'agentspace.windows-amd64')
+  Remove-HpPath -H $H -Path (Get-GsNotePath $H)
+}
+# A resize on a Windows host: the steps, the one deploy, no ssh or scp, the GPU sends given and no Tailscale step, and
+# then what the record keeps. $C: Say, Size, Gpu (of the lease), Type (decided), Asked (the GPU sends).
+function Test-RzWinResize($H, $S, [string]$Registry, $C) {
+  Reset-RzWinHome $H $Registry @((New-RzWinLease 2 $C.Size $C.Gpu))
+  Set-GsScenario $H $S -Type $C.Type
+  $r = Invoke-GsProvision $H $S
+  $calls = @(Get-HpCalls $S)
+  $log = Get-GsLog $H
+
+  $p = New-HpProblems
+  Add-HpRunProblems $p $r 0
+  Add-RzShapeProblem $p $log $rzResize
+  Add-RzQuickProblem $p $log 'resize' " type=$($C.Type)"
+  Add-RzDeployProblem $p $calls $C.Type
+  Add-RzNoSshProblem $p $calls
+  Add-GsAskedProblem $p $S $C.Asked
+  if (@(Get-HpTailscaleAsked $S).Count -gt 0) { $p.Add('A call of the Tailscale step was made') }
+  Add-RzLeaseProblem $p $H 2
+  Write-HpProblems "resize: windows/amd64: $($C.Say) is a resize to $($C.Type): one deploy and the quick start, no ssh, scp or Tailscale step, $(if ($C.Asked) { 'the driver''s check asked once and no setup' } else { 'no command of the GPU setup' }) (no plant: a plant of a resize changes when one is chosen or what one keeps, not these steps)" $p
+
+  $p = New-HpProblems
+  $after = [regex]::Match([IO.File]::ReadAllText((Get-HpHostsFile $H)), $rzMembers).Value
+  if (-not $after -or $after -cne [regex]::Match($Registry, $rzMembers).Value) { $p.Add('full_run_at and fingerprint are not there as they were') }
+  $rec = Get-GsRecord $H
+  if ($null -eq $rec -or $rec['state'] -cne 'ready' -or $rec['instance_type'] -cne $C.Type) { $p.Add("The host is not left ready at $($C.Type)") }
+  Write-HpProblems "resize: windows/amd64: $($C.Say): after the run full_run_at and fingerprint are the bytes they were, and instance_type is $($C.Type) (plant rz6-not-put-back)" $p
+}
+# A GPU that comes or goes: a full run, said by its quick skipped line. $C: Say, Size, Gpu, Type, Shape, Asked.
+function Test-RzWinFull($H, $S, [string]$Registry, $C) {
+  Reset-RzWinHome $H $Registry @((New-RzWinLease 2 $C.Size $C.Gpu))
+  Set-GsScenario $H $S -Type $C.Type
+  $r = Invoke-GsProvision $H $S
+  $calls = @(Get-HpCalls $S)
+  $log = Get-GsLog $H
+  $p = New-HpProblems
+  Add-HpRunProblems $p $r 0
+  Add-RzShapeProblem $p $log $C.Shape
+  Add-RzQuickProblem $p $log 'skipped' " reason=$rzOtherGpu"
+  Add-RzDeployProblem $p $calls $C.Type
+  Add-GsAskedProblem $p $S $C.Asked
+  Add-RzLeaseProblem $p $H 2
+  Write-HpProblems "resize: windows/amd64: $($C.Say) is no resize: quick skipped reason=$rzOtherGpu and a full run, $(if ($C.Asked) { 'with the GPU''s setup' } else { 'with no command of the GPU setup' }) (plant rz1-gpu-comes-quick)" $p
+}
+
+Invoke-HpInHome -Name 'resize: windows/amd64: a host with no GPU that changes its size' -Body {
+  param($h, $s)
+  $stack = $winStack
+  $registry = Invoke-RzWinFirstRun $h $s 'm8a.4xlarge'
+  Invoke-RzCase 'windows/amd64: a plain size for another plain size' {
+    Test-RzWinResize $h $s $registry @{ Say = 'a plain size for another plain size'; Size = '2xl'; Gpu = ''; Type = 'c8a.8xlarge'; Asked = '' }
+  }
+  Invoke-RzCase 'windows/amd64: a GPU that comes' {
+    Test-RzWinFull $h $s $registry @{ Say = 'a GPU that comes'; Size = 'xl'; Gpu = 'l4'; Type = 'g6.4xlarge'; Asked = $fullAsked
+      Shape = 'run begun,quick skipped,deploy done,start done,sync done,bootstrap done,gpu begun,gpu done,tailscale begun,tailscale installed,tailscale skipped,resync done,record done,place done placed=1,run done' }
+  }
+}
+
+Invoke-HpInHome -Name 'resize: windows/amd64: a host with a GPU that changes its size' -Body {
+  param($h, $s)
+  $stack = $winStack
+  $registry = Invoke-RzWinFirstRun $h $s 'g6.4xlarge'
+  Invoke-RzCase 'windows/amd64: a GPU that goes' {
+    Test-RzWinFull $h $s $registry @{ Say = 'a GPU that goes'; Size = 'xl'; Gpu = ''; Type = 'm8a.4xlarge'; Asked = ''
+      Shape = 'run begun,quick skipped,deploy done,start done,sync done,bootstrap done,resync done,record done,place done placed=1,run done' }
+  }
+  Invoke-RzCase 'windows/amd64: a GPU size for another of the same GPU' {
+    Test-RzWinResize $h $s $registry @{ Say = 'a GPU size for another of the same GPU'; Size = '2xl'; Gpu = 'l4'; Type = 'g6.8xlarge'; Asked = 'driver check' }
+  }
 }
 
 Exit-ConformanceRun
