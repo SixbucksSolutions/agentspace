@@ -158,7 +158,8 @@ pub(crate) fn change_record(
 /// removed, whatever it held (D67's change note; pin P11), and its `full_run_at` and `fingerprint`
 /// with it, in the same write (D162 Q2); with no type, the two members alone are removed, and only
 /// when `holds_full_run`, the record the existence check read holding either of them. That read
-/// holds, since only a run adds them, and a run holds the same `provision.lock` as a deploy does. **Without a type and with neither member, no lock is taken and nothing is written**,
+/// holds, since only a run adds them, and a run holds the same `provision.lock` as a deploy does.
+/// **Without a type and with neither member, no lock is taken and nothing is written**,
 /// as before v1.06, so a person's `deploy` that asks for no change waits on no `hosts.lock` before
 /// `cloudformation deploy`, and keeps the type until its own read-back (pin P30). A record that
 /// holds none of them is left as it is, and a host with no record fails (D128). A lock not taken,

@@ -3522,7 +3522,7 @@ names no way to remove it at all.
    neither takes no `hosts.lock` before `cloudformation deploy` and writes nothing there**, as
    before v1.06, so it waits on no `hosts.lock` there. **That read holds**: the record `deploy`
    read cannot gain a member before its write, since `deploy` and a provisioning run both hold
-   `provision.lock`, and only a run's end adds the members ([The quick
+   `provision.lock`, and only a run adds the members ([The quick
    start](#the-quick-start); [state.md, The order of the locks](state.md#the-order-of-the-locks)).
 
    **From v1.11, for a stack it creates, the same first write also sets the record's `region` to
