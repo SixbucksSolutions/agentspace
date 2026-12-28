@@ -18,13 +18,16 @@ use agentspace_operator_api::{
 };
 use serde_json::{Value, json};
 
-use crate::gpu::{On, Stop, check_driver, check_viewer, set_up};
+use crate::gpu::{Ahead, On, Stop, check_driver, check_viewer, set_up, start_ahead};
 
 const ID: &str = "i-0123456789abcdef0";
 const REGION: &str = "eu-west-3";
 const ALIAS: &str = "agentspace-host.made-up.windows-amd64";
 const DOCUMENT: &str = "Made-Up-Document";
 const COMMENT: &str = "agentspace provision: gpu";
+const AHEAD_COMMENT: &str = "agentspace provision: gpu ahead";
+/// What the ahead command says when it has done its work.
+const AHEAD_SAYS: &str = "fetched: driver 0 in 55 s, viewer 0 in 4 s, route 0 in 3 s";
 const PATCH_QUESTION: &str = "ask the patch run";
 const MARK: &str = "make the boot mark";
 const RESTART: &str = "ask for a restart";
@@ -131,6 +134,8 @@ impl HostPlatform for Made {
             mark_command: MARK.to_string(),
             restart_command: RESTART.to_string(),
             boot_command: BOOT.to_string(),
+            ahead_fetch_command: format!("fetch ahead {gpu}"),
+            ahead_install_command: format!("install ahead {gpu}"),
         })
     }
 }
@@ -146,10 +151,17 @@ enum Cmd {
     Restart,
     Boot,
     Patch,
+    /// The ahead command, and whether it installs too.
+    Ahead(bool),
 }
 
 impl Cmd {
     fn of(command: &str) -> Cmd {
+        for (start, installs) in [("fetch ahead ", false), ("install ahead ", true)] {
+            if command.starts_with(start) {
+                return Cmd::Ahead(installs);
+            }
+        }
         for (i, name) in PARTS.iter().enumerate() {
             if command.starts_with(&format!("check {name} ")) {
                 return Cmd::Check(i);
@@ -175,6 +187,7 @@ impl Cmd {
             Cmd::Restart => "restart".to_string(),
             Cmd::Boot => "boot".to_string(),
             Cmd::Patch => "patch".to_string(),
+            Cmd::Ahead(_) => "ahead".to_string(),
         }
     }
 }
@@ -255,6 +268,8 @@ struct State {
     /// The question of the leases, counted from 1, from which another lease holds the host.
     held_from: Option<usize>,
     held_asked: usize,
+    /// The work before the restart fails.
+    before_restart_fails: bool,
 }
 
 struct Host {
@@ -293,6 +308,7 @@ impl Host {
                 noted_at_restart: Vec::new(),
                 held_from: None,
                 held_asked: 0,
+                before_restart_fails: false,
             }),
         }
     }
@@ -392,6 +408,7 @@ impl Host {
                 "pending\n".to_string()
             }
             Cmd::Patch => format!("{}\n", s.patch),
+            Cmd::Ahead(_) => format!("agentspace-result 0 {AHEAD_SAYS}\r\n"),
         })
     }
 
@@ -402,15 +419,35 @@ impl Host {
 
     /// The set-up's result as the run reads it.
     fn stopped(&self, gpu: &str) -> Result<(), Stop> {
-        let note = |outcome: &str, reason: Option<&str>| {
-            self.with(|s| {
-                s.notes
-                    .push((outcome.to_string(), reason.map(str::to_string)));
-                s.trace.push(match reason {
-                    Some(reason) => format!("note {outcome}: {reason}"),
-                    None => format!("note {outcome}"),
-                });
+        self.stopped_after(gpu, None)
+    }
+
+    fn note(&self, outcome: &str, reason: Option<&str>) {
+        self.with(|s| {
+            s.notes
+                .push((outcome.to_string(), reason.map(str::to_string)));
+            s.trace.push(match reason {
+                Some(reason) => format!("note {outcome}: {reason}"),
+                None => format!("note {outcome}"),
             });
+        });
+    }
+
+    fn start_ahead(&self, installs: bool) -> Option<Ahead> {
+        start_ahead(&self.on("l4"), &|o, r| self.note(o, r), installs)
+    }
+
+    /// The set-up's result after the ahead command `ahead`.
+    fn stopped_after(&self, gpu: &str, ahead: Option<&Ahead>) -> Result<(), Stop> {
+        let note = |outcome: &str, reason: Option<&str>| self.note(outcome, reason);
+        let before_restart = || {
+            self.with(|s| {
+                s.trace.push(BEFORE_RESTART.to_string());
+                if s.before_restart_fails {
+                    return Err(unused());
+                }
+                Ok(())
+            })
         };
         let held = || {
             Ok(self.with(|s| {
@@ -418,7 +455,7 @@ impl Host {
                 s.held_from.is_some_and(|from| s.held_asked >= from)
             }))
         };
-        set_up(&self.on(gpu), &note, &held)
+        set_up(&self.on(gpu), &note, &held, ahead, &before_restart)
     }
 
     fn check_driver(&self) -> Result<(), Failure> {
@@ -636,6 +673,8 @@ impl Say for Host {
 // ---- What is expected -----------------------------------------------------------------------
 
 const CHECKS: [&str; 3] = ["check driver", "check desktop", "check viewer"];
+/// The work the run gives the set-up to do before a restart.
+const BEFORE_RESTART: &str = "before the restart";
 
 fn installing(part: usize) -> String {
     format!("note installing: {}: {}", PARTS[part], MISSING[part])
@@ -663,6 +702,7 @@ fn install_trace(parts: &[usize], restart: bool) -> Vec<String> {
         want.push(installed(i));
     }
     if restart {
+        want.push(BEFORE_RESTART.to_string());
         want.extend(lines(&["mark", "note restarting", "restart", "patch"]));
         want.push("note restarted".to_string());
     }
@@ -1112,8 +1152,8 @@ fn each_send_has_its_arguments_its_time_limits_and_the_hosts_region() {
             Cmd::Check(_) => "120",
             Cmd::Install(_) => "1800",
             Cmd::Mark | Cmd::Restart | Cmd::Boot => "60",
-            // The patch wait's own command, with its own comment and arguments.
-            Cmd::Patch => continue,
+            // The patch wait's own command, with its own comment and arguments. No ahead command is sent here.
+            Cmd::Patch | Cmd::Ahead(_) => continue,
         };
         let shown = sent.cmd.shown();
         assert_eq!(sent.args.len(), 10, "{shown}: {:?}", sent.args);
@@ -1465,7 +1505,8 @@ fn a_platform_with_no_gpu_setup_fails_both_with_no_call() {
         ..host.on("l4")
     };
     let note = |_: &str, _: Option<&str>| {};
-    assert!(set_up(&on, &note, &|| Ok(false)).is_err());
+    assert!(set_up(&on, &note, &|| Ok(false), None, &|| Ok(())).is_err());
+    assert_eq!(start_ahead(&on, &note, true), None);
     assert!(check_driver(&on).is_err());
     assert!(check_viewer(&on).is_err());
     assert_eq!(host.with(|s| s.calls.len()), 0);
@@ -1500,4 +1541,269 @@ fn a_viewer_that_stays_broken_fails_at_five_minutes_and_says_after_what() {
     assert_eq!(host.sends().len(), host.count(Cmd::Check(2)));
     let elapsed = host.since(Cmd::Check(2));
     assert!(elapsed >= secs(300) && elapsed <= secs(320), "{elapsed:?}");
+}
+
+// ---- The ahead command (D244 B5; #0650) ---------------------------------------------------------
+
+/// One send, of the text for what is asked, with its own comment and times, and no question of its end.
+#[test]
+fn the_ahead_command_is_sent_once_and_not_waited_for() {
+    for (installs, does) in [(false, "Fetching"), (true, "Fetching and installing")] {
+        let host = Host::new([false; 3], ["0"; 3]);
+        assert!(host.start_ahead(installs).is_some());
+        assert_eq!(
+            host.trace(),
+            ["ahead".to_string(), format!("note ahead: {does}")]
+        );
+        let sent = &host.sends()[0];
+        assert_eq!(sent.cmd, Cmd::Ahead(installs));
+        let after = |flag: &str| {
+            let at = sent.args.iter().position(|a| a == flag).unwrap();
+            sent.args[at + 1].clone()
+        };
+        assert_eq!(after("--comment"), AHEAD_COMMENT);
+        assert_eq!(after("--timeout-seconds"), "300");
+        let parameters: Value = serde_json::from_str(&after("--parameters")).unwrap();
+        assert_eq!(parameters["executionTimeout"], json!(["3600"]));
+        assert_eq!(host.now.get(), Duration::ZERO);
+        let calls = host.with(|s| s.calls.clone());
+        let asked: Vec<&str> = calls
+            .iter()
+            .map(|(operation, _)| operation.as_str())
+            .collect();
+        assert_eq!(asked, ["describe-instance-information", "send-command"]);
+    }
+}
+
+/// It is tried again only while AWS surely did not take it, and for 30 seconds.
+#[test]
+fn the_ahead_command_is_sent_again_only_when_aws_did_not_take_it() {
+    const THROTTLED: &str = "An error occurred (ThrottlingException) when calling SendCommand";
+    let host = Host::ready();
+    host.next(Cmd::Ahead(true), &[Reply::SendFails(THROTTLED)]);
+    assert!(host.start_ahead(true).is_some());
+    assert_eq!(host.count(Cmd::Ahead(true)), 2);
+    assert_eq!(host.now.get(), secs(5));
+
+    let host = Host::ready();
+    host.with(|s| s.offline_until = secs(12));
+    assert!(host.start_ahead(true).is_some());
+    assert_eq!(host.now.get(), secs(15));
+
+    let host = Host::ready();
+    host.always(Cmd::Ahead(true), Reply::SendFails(THROTTLED));
+    assert_eq!(host.start_ahead(true), None);
+    assert_eq!(host.count(Cmd::Ahead(true)), 7);
+    assert_eq!(host.now.get(), secs(30));
+
+    for reply in [
+        Reply::NoId,
+        Reply::SendFails("Read timeout on endpoint URL"),
+    ] {
+        let host = Host::ready();
+        host.next(Cmd::Ahead(true), &[reply]);
+        assert_eq!(host.start_ahead(true), None);
+        assert_eq!(host.count(Cmd::Ahead(true)), 1);
+    }
+}
+
+/// Every failure is one warning and nothing else, the lost sign-in and a refusal among them.
+#[test]
+fn a_failed_ahead_command_is_one_warning() {
+    let failing = |change: &dyn Fn(&Host)| {
+        let host = Host::ready();
+        change(&host);
+        assert_eq!(host.start_ahead(false), None);
+        let notes = host.with(|s| s.notes.clone());
+        assert_eq!(notes.len(), 1, "{notes:?}");
+        assert_eq!(notes[0].0, "warning");
+        let why = notes[0].1.clone().unwrap();
+        assert!(
+            why.starts_with(
+                "The ahead command was not sent, so the GPU setup fetches and installs by itself: "
+            ),
+            "{why}"
+        );
+        assert!(
+            !why.contains('\n') && !why.contains("agentspace: "),
+            "{why}"
+        );
+        why
+    };
+    for n in 0..2 {
+        failing(&|host| host.with(|s| s.sign_in_at = Some(n)));
+    }
+    let why = failing(&|host| host.next(Cmd::Ahead(false), &[Reply::SendFails(DENIED)]));
+    assert!(why.contains("could not be sent"), "{why}");
+    let why = failing(&|host| host.next(Cmd::Ahead(false), &[Reply::NoId]));
+    assert!(why.ends_with("AWS named no command"), "{why}");
+    let why = failing(&|host| host.with(|s| s.offline_until = secs(1000)));
+    assert!(
+        why.ends_with("Session Manager does not reach the host"),
+        "{why}"
+    );
+}
+
+/// `host` after an ahead command that has been polled as often as makes it ended, when it ends.
+fn after_ahead(host: &Host, installs: bool) -> Result<(), Stop> {
+    let ahead = host.start_ahead(installs).unwrap();
+    // The model's first poll finds every command running.
+    host.with(|s| s.invocations[0].polls.push(Duration::ZERO));
+    host.with(|s| s.trace.clear());
+    host.stopped_after("l4", Some(&ahead))
+}
+
+/// How often the ahead command's end was asked for.
+fn ahead_asks(host: &Host) -> usize {
+    host.with(|s| {
+        s.calls
+            .iter()
+            .filter(|(operation, cmd)| {
+                operation == "get-command-invocation" && matches!(cmd, Some(Cmd::Ahead(_)))
+            })
+            .count()
+    })
+}
+
+#[test]
+fn an_ahead_command_that_ended_is_noted_and_changes_nothing_else() {
+    for installs in [false, true] {
+        for (there, due) in [([true; 3], vec![]), ([true, false, true], vec![1])] {
+            let host = Host::new(there, ["0"; 3]);
+            assert_eq!(after_ahead(&host, installs), Ok(()));
+            let mut want = vec![format!("note ahead: {AHEAD_SAYS}")];
+            if due.is_empty() {
+                want.extend(lines(&CHECKS));
+            } else {
+                want.extend(install_trace(&due, false));
+            }
+            assert_eq!(host.trace(), want);
+            assert_eq!(ahead_asks(&host), 1);
+        }
+    }
+    // One that did not get to its work has ended too.
+    let host = Host::ready();
+    host.next(
+        Cmd::Ahead(true),
+        &[Reply::Result("1", "Another install is running.")],
+    );
+    assert_eq!(after_ahead(&host, true), Ok(()));
+    assert_eq!(host.trace()[0], "note ahead: Another install is running.");
+    assert_eq!(host.installs(), 0);
+}
+
+/// While one that installs may still run, the driver's install, which waits for it on the host, is sent
+/// though its check passes, and that is the one install more.
+#[test]
+fn an_ahead_command_that_may_still_install_has_the_driver_installed() {
+    let unended = [
+        Reply::Hang,
+        Reply::Out("something else\r\n"),
+        Reply::Ended("TimedOut", "ExecutionTimedOut", ""),
+        Reply::Ended("Failed", "Failed", "agentspace-result 0 fetched\r\n"),
+        Reply::Ended("Failed", "AccessDenied", ""),
+        Reply::Ended("Cancelling", "Cancelling", ""),
+    ];
+    for reply in unended {
+        let host = Host::ready();
+        host.next(Cmd::Ahead(true), std::slice::from_ref(&reply));
+        assert_eq!(after_ahead(&host, true), Ok(()), "{reply:?}");
+        assert_eq!(host.count(Cmd::Install(0)), 1, "{reply:?}");
+        assert_eq!(host.installs(), 1, "{reply:?}");
+        assert_eq!(ahead_asks(&host), 2, "{reply:?}");
+        no_restart(&host);
+        let notes = host.with(|s| s.notes.clone());
+        assert!(
+            notes.contains(&(
+                "installing".to_string(),
+                Some(format!(
+                    "driver: The ahead command is not known to have ended, so its end is waited for. {}",
+                    WORKS[0]
+                ))
+            )),
+            "{notes:?}"
+        );
+
+        // One that only fetches changes nothing on the host that the restart could cut off.
+        let host = Host::ready();
+        host.next(Cmd::Ahead(false), std::slice::from_ref(&reply));
+        assert_eq!(after_ahead(&host, false), Ok(()), "{reply:?}");
+        assert_eq!(host.installs(), 0, "{reply:?}");
+    }
+}
+
+/// The question of its end that AWS does not answer is no failure, the lost sign-in's either; the next call
+/// meets that by itself.
+#[test]
+fn a_question_of_the_ahead_commands_end_is_never_a_failure() {
+    let host = Host::ready();
+    let ahead = host.start_ahead(true).unwrap();
+    let next = host.with(|s| s.calls.len());
+    host.with(|s| s.sign_in_at = Some(next));
+    assert_eq!(host.stopped_after("l4", Some(&ahead)), Ok(()));
+    assert_eq!(host.count(Cmd::Install(0)), 1);
+}
+
+/// It is asked once more after the installs, before the restart, and its end is noted then, in words of the
+/// run's own when it gave none.
+#[test]
+fn an_ahead_command_that_ends_during_the_installs_is_noted_after_them() {
+    let host = Host::new([true, false, true], ["0", "3010", "0"]);
+    let ahead = host.start_ahead(true).unwrap();
+    host.with(|s| s.trace.clear());
+    assert_eq!(host.stopped_after("l4", Some(&ahead)), Ok(()));
+    let trace = without_boot(host.trace());
+    let at = |line: &str| {
+        trace
+            .iter()
+            .position(|l| l == line)
+            .unwrap_or_else(|| panic!("{line}: {trace:?}"))
+    };
+    let noted = at(&format!("note ahead: {AHEAD_SAYS}"));
+    assert!(at("install driver") < at("install desktop") && at("install desktop") < noted);
+    assert!(noted < at(BEFORE_RESTART) && at(BEFORE_RESTART) < at("mark"));
+    assert_eq!(host.count(Cmd::Restart), 1);
+
+    let host = Host::ready();
+    host.next(
+        Cmd::Ahead(true),
+        &[Reply::Ended("TimedOut", "ExecutionTimedOut", "")],
+    );
+    assert_eq!(after_ahead(&host, true), Ok(()));
+    let aheads: Vec<String> = host
+        .trace()
+        .into_iter()
+        .filter(|line| line.starts_with("note ahead"))
+        .collect();
+    assert_eq!(aheads, ["note ahead: It gave no result (TimedOut)."]);
+}
+
+// ---- The work before the restart ----------------------------------------------------------------
+
+/// It is done once and only when a restart is due, and the leases are read after it.
+#[test]
+fn the_work_before_the_restart_is_done_once_and_the_leases_are_read_after_it() {
+    let host = Host::missing(1, "0");
+    assert_eq!(host.set_up("l4"), Ok(()));
+    assert!(!host.trace().contains(&BEFORE_RESTART.to_string()));
+
+    let host = Host::new([false; 3], ["3010"; 3]);
+    assert_eq!(host.set_up("l4"), Ok(()));
+    let done = host.trace().iter().filter(|l| *l == BEFORE_RESTART).count();
+    assert_eq!(done, 1);
+
+    // The question of the leases right before the install is the first, and the restart's the second.
+    let host = Host::missing(1, "3010");
+    host.with(|s| s.held_from = Some(2));
+    assert!(matches!(host.stopped("l4"), Err(Stop::Held(_))));
+    assert_eq!(host.trace().last().unwrap(), BEFORE_RESTART);
+    no_restart(&host);
+}
+
+#[test]
+fn a_failure_before_the_restart_ends_the_step_with_no_restart() {
+    let host = Host::missing(1, "3010");
+    host.with(|s| s.before_restart_fails = true);
+    assert_eq!(host.stopped("l4"), Err(Stop::Failed(unused())));
+    no_restart(&host);
 }

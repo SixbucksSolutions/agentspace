@@ -6,6 +6,19 @@
 //! - **It checks the platform's three parts, installs what is missing, restarts the host once when an
 //!   install asked for it, and checks all three again** ([`set_up`]). A quick start only checks the
 //!   driver ([`check_driver`]).
+//! - **A full run sends one command ahead** ([`start_ahead`]; D244 B5), as soon as the host has started: it
+//!   fetches what the setup needs while the first sync and the bootstrap still run, and on a host whose record
+//!   was not `ready` as the run began it installs it too. It is not waited for, and none of its ends is a
+//!   failure: the step checks and installs as it does without it.
+//! - **The ahead command's installs go without the lease reads below, since no lease can hold that host.** Only a
+//!   host whose record is `ready` can get a `ready` lease (agentspace-driver-ec2, `place` and
+//!   `place_pending`), a record becomes `ready` only at a full run's step 8, under the run's lock
+//!   (`provision.rs`, `record_ready_for`), and no code takes a `ready` record out of it. No patch run can restart
+//!   the host under them either: the start before has waited for this boot's, and one that `sync` starts comes
+//!   after its login, and so restarts nothing (operator.md, The patch run and its restart rule).
+//! - **While an ahead command that installs is not known to have ended, the driver is installed whatever its
+//!   check says.** That install's command waits on the host for the ahead command's end, so once it has answered
+//!   nothing of the ahead command runs any more, and the restart cannot fall into one of its installs.
 //! - **Every command goes by Session Manager's Run Command, never by ssh**, and is the platform
 //!   seam's (`HostPlatform::gpu_setup`). A part's own exit code comes back as text, in the one line
 //!   `agentspace-result <code> <line>`, since the agent on Windows takes a command that exits 3010 as
@@ -34,8 +47,10 @@ use serde_json::Value;
 use crate::patch_wait::{self, PatchOutcome};
 use crate::step_failed;
 
-/// The comment every command of the GPU setup is sent with.
+/// The comment every command of the GPU setup is sent with, but for the ahead command.
 pub(crate) const GPU_COMMENT: &str = "agentspace provision: gpu";
+/// The comment the ahead command is sent with.
+pub(crate) const AHEAD_COMMENT: &str = "agentspace provision: gpu ahead";
 /// How long Run Command may wait to deliver a command, in seconds, so that one the host never took
 /// cannot run later.
 pub(crate) const DELIVERY_SECONDS: u64 = 300;
@@ -43,6 +58,10 @@ pub(crate) const DELIVERY_SECONDS: u64 = 300;
 pub(crate) const CHECK_SECONDS: u64 = 120;
 /// The execution time of a part's install, in seconds.
 pub(crate) const INSTALL_SECONDS: u64 = 1800;
+/// The execution time of the ahead command, in seconds: its own wait of 20 minutes and its work.
+pub(crate) const AHEAD_SECONDS: u64 = 3600;
+/// How long the ahead command is tried to be sent, since the run waits meanwhile.
+pub(crate) const AHEAD_SEND_LIMIT: Duration = Duration::from_secs(30);
 /// The execution time of the mark, the restart and the boot question, in seconds.
 pub(crate) const RESTART_SECONDS: u64 = 60;
 /// How long past its execution time a command's end is waited for.
@@ -127,9 +146,112 @@ pub(crate) struct On<'a> {
     pub gpu: &'a str,
 }
 
+/// An ahead command that AWS took.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Ahead {
+    /// Its Run Command's ID.
+    command_id: String,
+    /// Whether it installs too.
+    installs: bool,
+}
+
+/// Sends the ahead command (D244 B5), the one that installs too when `installs`, and does not wait for it.
+/// `note` writes the run's one `gpu` line of it: `ahead`, with what it does, or `warning` for any failure, which
+/// is never the run's. It is sent again only when AWS surely did not take it, for [`AHEAD_SEND_LIMIT`].
+///
+/// **The caller MUST NOT ask for `installs` unless the host's record was not `ready` as the run began**, and MUST
+/// have read that no live `ready` lease holds the host.
+pub(crate) fn start_ahead(
+    on: &On<'_>,
+    note: &dyn Fn(&str, Option<&str>),
+    installs: bool,
+) -> Option<Ahead> {
+    let setup = on.platform.gpu_setup(on.gpu)?;
+    let (command, does) = if installs {
+        (&setup.ahead_install_command, "Fetching and installing")
+    } else {
+        (&setup.ahead_fetch_command, "Fetching")
+    };
+    let started = on.clock.now();
+    let why = loop {
+        match send(on, command, AHEAD_SECONDS, AHEAD_COMMENT) {
+            Ok(Sent::Taken { command_id, .. }) => {
+                note("ahead", Some(does));
+                return Some(Ahead {
+                    command_id,
+                    installs,
+                });
+            }
+            Ok(Sent::NotTaken(why)) => {
+                let elapsed = on.clock.now().saturating_sub(started);
+                if elapsed >= AHEAD_SEND_LIMIT {
+                    break why;
+                }
+                on.clock
+                    .sleep(SEND_INTERVAL.min(AHEAD_SEND_LIMIT - elapsed));
+            }
+            Ok(Sent::Unknown(why)) => break why,
+            Err(f) => break crate::provision::log_reason(&f.message),
+        }
+    };
+    note(
+        "warning",
+        Some(&format!(
+            "The ahead command was not sent, so the GPU setup fetches and installs by itself: {why}"
+        )),
+    );
+    None
+}
+
+/// Asks once whether `ahead` has ended, and notes its words, `ahead`, when it has. `false` is not known to have
+/// ended, whatever the reason: only the command's own answer says that nothing of it runs any more, and one that
+/// Run Command stopped can leave its install running. With `last` such an end is noted too, since nothing asks
+/// again. No answer is a failure, the lost sign-in's either, which the next call meets for itself.
+fn has_ended(on: &On<'_>, ahead: &Ahead, note: &dyn Fn(&str, Option<&str>), last: bool) -> bool {
+    let Ok(invocation) = on.aws.call(&Call {
+        region: on.region,
+        service: "ssm",
+        operation: "get-command-invocation",
+        args: &["--command-id", &ahead.command_id, "--instance-id", on.id],
+        output: Output::Json,
+    }) else {
+        return false;
+    };
+    let member = |name: &str| invocation.get(name).and_then(Value::as_str);
+    let status = member("Status").unwrap_or_default();
+    if status == "Success"
+        && let Some(said) = Said::read(member("StandardOutputContent").unwrap_or_default())
+    {
+        note("ahead", Some(&said.line));
+        return true;
+    }
+    if last
+        && !matches!(
+            status,
+            "" | "Pending" | "InProgress" | "Delayed" | "Cancelling"
+        )
+    {
+        note(
+            "ahead",
+            Some(&format!(
+                "It gave no result ({}).",
+                crate::provision::error_text(&status)
+            )),
+        );
+    }
+    false
+}
+
 /// A full run's step (D206 N3): every part checked once, each one that does not work installed in
 /// order, one restart when any install asked for it, and then every part checked again until all work
 /// in one pass. With all three working at the first check it installs nothing and restarts nothing.
+///
+/// `ahead` is what [`start_ahead`] gave. It is asked for its end once before the checks, and once more after
+/// the installs when it had not ended. While one that installs is not known to have ended, the driver is
+/// installed even when its check passes.
+///
+/// `before_restart` is called once when a restart is due, after the last install and before the leases are read
+/// for the restart, for work that MUST NOT come after it. Its failure ends the step, with no restart.
 ///
 /// `note(outcome, reason)` writes one `gpu <outcome>` line of the run's log: `installing` and
 /// `installed`, each `<part>: <its line>`, then `restarting`, `warning` and `restarted`. The step's
@@ -145,14 +267,22 @@ pub(crate) fn set_up(
     on: &On<'_>,
     note: &dyn Fn(&str, Option<&str>),
     held: &dyn Fn() -> Result<bool, Failure>,
+    ahead: Option<&Ahead>,
+    before_restart: &dyn Fn() -> Result<(), Failure>,
 ) -> Result<(), Stop> {
     let setup = setup_of(on)?;
     on.say
         .progress(&format!("Checking the GPU setup of {}...", on.id), None);
+    let unended = ahead.filter(|ahead| !has_ended(on, ahead, note, false));
+    let may_install = unended.is_some_and(|ahead| ahead.installs);
     let mut due: Vec<(&GpuPart, String)> = Vec::new();
-    for part in &setup.parts {
+    for (n, part) in setup.parts.iter().enumerate() {
         let said = result_of(on, part, &part.check_command, CHECK_SECONDS, Resend::Always)?;
         match said.code.as_str() {
+            // The driver is the first part.
+            WORKS if n == 0 && may_install => {
+                due.push((part, format!("{AHEAD_UNENDED} {}", said.line)))
+            }
             WORKS => {}
             DOES_NOT_WORK => due.push((part, said.line)),
             _ if held()? => return Err(held_at(on, part.name, NOT_INSTALLED, &said.line)),
@@ -190,7 +320,11 @@ pub(crate) fn set_up(
         }
         note("installed", Some(&format!("{}: {}", part.name, said.line)));
     }
+    if let Some(ahead) = unended {
+        has_ended(on, ahead, note, true);
+    }
     if restart {
+        before_restart()?;
         if held()? {
             return Err(held_at(
                 on,
@@ -249,6 +383,10 @@ const WORKS: &str = "0";
 const DOES_NOT_WORK: &str = "10";
 const DONE: &str = "0";
 const NEEDS_RESTART: &str = "3010";
+
+/// Why a driver whose check passes is installed all the same.
+const AHEAD_UNENDED: &str =
+    "The ahead command is not known to have ended, so its end is waited for.";
 
 /// The platform's GPU setup for the host's GPU. A platform with none fails: a GPU is due, and nothing
 /// can set it up.
@@ -536,8 +674,34 @@ fn try_once(
     seconds: u64,
     until: Option<Duration>,
 ) -> Result<Tried, Failure> {
+    match send(on, command, seconds, GPU_COMMENT)? {
+        Sent::Taken {
+            command_id,
+            through_profile,
+        } => wait_for_end(on, &command_id, seconds, until, through_profile),
+        Sent::NotTaken(why) => Ok(Tried::NotTaken(why)),
+        Sent::Unknown(why) => Ok(Tried::Unknown(why)),
+    }
+}
+
+/// What one send came to, when it did not end the step.
+enum Sent {
+    /// AWS took it, as this command.
+    Taken {
+        command_id: String,
+        /// Whether it went through the Run Command role's profile.
+        through_profile: bool,
+    },
+    /// AWS surely did not take it, for this cause.
+    NotTaken(String),
+    /// It failed in a way that does not say whether AWS took it.
+    Unknown(String),
+}
+
+/// One send of `command`, with `comment`, once Session Manager's agent is `Online`.
+fn send(on: &On<'_>, command: &str, seconds: u64, comment: &str) -> Result<Sent, Failure> {
     if let Some(why) = not_online(on)? {
-        return Ok(Tried::NotTaken(why));
+        return Ok(Sent::NotTaken(why));
     }
     let parameters = agentspace_box::run_command_parameters_within(command, seconds);
     let (sent, through_profile) = on.aws.call_routed(&Call {
@@ -550,7 +714,7 @@ fn try_once(
             "--document-name",
             on.platform.ssm_document(),
             "--comment",
-            GPU_COMMENT,
+            comment,
             "--timeout-seconds",
             &DELIVERY_SECONDS.to_string(),
             "--parameters",
@@ -568,13 +732,16 @@ fn try_once(
                 &error,
             )));
         }
-        Err(error) if surely_not_taken(&error) => return Ok(Tried::NotTaken(cause(&error))),
-        Err(error) => return Ok(Tried::Unknown(cause(&error))),
+        Err(error) if surely_not_taken(&error) => return Ok(Sent::NotTaken(cause(&error))),
+        Err(error) => return Ok(Sent::Unknown(cause(&error))),
     };
     let Some(command_id) = sent.pointer("/Command/CommandId").and_then(Value::as_str) else {
-        return Ok(Tried::Unknown("AWS named no command".to_string()));
+        return Ok(Sent::Unknown("AWS named no command".to_string()));
     };
-    wait_for_end(on, command_id, seconds, until, through_profile)
+    Ok(Sent::Taken {
+        command_id: command_id.to_string(),
+        through_profile,
+    })
 }
 
 /// Polls the command `command_id` until it ends: at once, each second for its first [`POLL_QUICK`]
