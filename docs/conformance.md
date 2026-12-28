@@ -155,6 +155,11 @@ arguments.
 
 **RFC 2119 keywords again: these bind every conformance check.**
 
+- **A Windows run is made on a Windows test host, as the test user,** a plain local user with a
+  password ([D211](decisions.md#d211-windows-checks-run-on-ec2-test-hosts-and-the-laptop-keeps-what-they-cannot-show)
+  as changed by [D238](decisions.md#d238-v118s-design-and-what-its-trial-showed)).
+  [windows-tests.md](windows-tests.md) says how, and
+  [lists what still needs the laptop](windows-tests.md#what-still-needs-the-laptop).
 - **Stubs MUST stand only for programs outside agentspace** (`ssh`, `aws`), as D34 says. A stub
   of one of agentspace's own programs is prototype code in disguise. The keeper suite's `ssh`
   stub, `conformance/keeper/ssh-stub.cmd`, is the model: it prints one line, runs for about 20
@@ -347,11 +352,17 @@ for every check in `conformance/lease-cli/`. **It holds as well for the checks i
 `conformance/operator/`** (E0.04-T03-S02, #0085), which dot-source the same harness through their
 own `helpers.ps1`, and are described under [The operator and the token push](#the-operator-and-the-token-push).
 
-**To run one check:** `pwsh -NoProfile -File conformance/lease-cli/test-<name>.ps1`, from any
-folder. It needs PowerShell 7 on a Windows laptop, and MUST NOT run elevated, because the
-operator's `ca` refuses to create a CA then ([docs/operator.md](operator.md#ca)). On a host that
-is not Windows it prints one `SKIPPED` line and exits 2 (below), but for `test-exit-codes.ps1`,
-`test-name-as-a-word.ps1` and the operator's `test-cannot-encrypt.ps1`, which are platform-neutral.
+**To run one check by hand:** `pwsh -NoProfile -File conformance/lease-cli/test-<name>.ps1`, from
+any folder. It needs PowerShell 7 on Windows, on a test host as the test user or on the laptop, and
+MUST NOT run elevated, because the operator's `ca` refuses to create a CA then
+([docs/operator.md](operator.md#ca)). On a host that is not Windows it prints one `SKIPPED` line and
+exits 2 (below), but for `test-exit-codes.ps1`, `test-name-as-a-word.ps1` and the operator's
+`test-cannot-encrypt.ps1`, which are platform-neutral. With no variable set it tests the installed
+programs ([Naming the program under test](#naming-the-program-under-test)).
+
+**To run many, or one on the test fleet:** `scripts/live/windows-fleet-run.py check` builds a pushed
+commit on each test host and runs a list of files against that build, several at a time
+([windows-tests.md, A Windows check of a pull request](windows-tests.md#a-windows-check-of-a-pull-request)).
 
 | Check | What it enforces | Needs a CA |
 |---|---|---|
