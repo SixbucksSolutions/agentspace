@@ -48,6 +48,9 @@ function Invoke-PlantedChild([string]$Script, [string[]]$ScriptArgs, [string]$Fa
   $psi.Environment['USERNAME'] = $planted
   $psi.Environment['TEMP'] = $FakeTemp
   $psi.Environment['TMP'] = $FakeTemp
+  # Telemetry off: a pwsh's first start in a new profile takes a mutex that the whole
+  # Windows session shares, and two such starts at one moment can wait for each other (#0635).
+  $psi.Environment['POWERSHELL_TELEMETRY_OPTOUT'] = '1'
   $p = [Diagnostics.Process]::Start($psi)
   $out = $p.StandardOutput.ReadToEndAsync()
   $err = $p.StandardError.ReadToEndAsync()

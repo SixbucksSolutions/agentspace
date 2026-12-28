@@ -187,7 +187,9 @@ function Invoke-NameChild([string]$ScriptFile, [string[]]$ScriptArgs, [string]$U
   $fake = Join-Path $base $folderName
   $fakeTemp = Join-Path $fake 'Temp'
   New-Item -ItemType Directory -Force -Path $fakeTemp | Out-Null
-  $childEnv = [ordered]@{ USERNAME = $User; COMPUTERNAME = $Computer; USERPROFILE = $fake; HOME = $fake; TEMP = $fakeTemp; TMP = $fakeTemp }
+  # Telemetry off: a pwsh's first start in a new profile takes a mutex that the whole
+  # Windows session shares, and two such starts at one moment can wait for each other (#0635).
+  $childEnv = [ordered]@{ USERNAME = $User; COMPUTERNAME = $Computer; USERPROFILE = $fake; HOME = $fake; TEMP = $fakeTemp; TMP = $fakeTemp; POWERSHELL_TELEMETRY_OPTOUT = '1' }
   Start-ConformanceProcess -FilePath $pwsh -Arguments (@('-NoProfile', '-NonInteractive', '-File', $ScriptFile) + $ScriptArgs) -ChildEnvironment $childEnv -TimeoutSeconds 120
 }
 

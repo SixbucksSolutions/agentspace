@@ -109,7 +109,9 @@ try {
   $canEncrypt = Test-CanEncrypt
   $fake = Join-Path $base $planted
   New-Item -ItemType Directory -Path (Join-Path $base $planted) | Out-Null
-  $childEnv = @{ USERNAME = $planted; USERPROFILE = $fake; HOME = $fake; TEMP = $base; TMP = $base }
+  # Telemetry off: a pwsh's first start in a new profile takes a mutex that the whole
+  # Windows session shares, and two such starts at one moment can wait for each other (#0635).
+  $childEnv = @{ USERNAME = $planted; USERPROFILE = $fake; HOME = $fake; TEMP = $base; TMP = $base; POWERSHELL_TELEMETRY_OPTOUT = '1' }
 
   $places = [ordered]@{ 'host-fixture' = 'Initialize-HostFixture -Push'; 'push-fixture' = 'New-HpPushFixture'; 'fake-localswim' = 'New-HpFakeLocalswim' }
   $failed = 'FAIL fixture: An earlier check: A planted failure'
