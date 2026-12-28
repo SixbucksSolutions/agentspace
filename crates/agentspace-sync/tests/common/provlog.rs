@@ -1,9 +1,10 @@
 //! A provisioning run's log, read by a test (E0.07-T03-S03; operator.md, provision, Its log).
 //!
 //! RFC 2119 keywords, and the capitals are load-bearing. A line is
-//! `<time> <step> <outcome>[ type=<type>][ placed=<n>][ lease=<id>][ reason=<reason>]`, `type` on
-//! step 4's `deploy` line alone, from v0.09 (pin P24), and `refused` and `left` outcomes on `place`
-//! lines alone (pin P37). The log holds the run's own lines alone: the programs' output goes to
+//! `<time> <step> <outcome>[ type=<type>][ placed=<n>][ lease=<id>][ seconds=<n>][ reason=<reason>]`,
+//! `type` on step 4's `deploy` line alone, from v0.09 (pin P24), `refused` and `left` outcomes on `place`
+//! lines alone (pin P37), and `seconds`, a whole number, on every `done` line and on no other, from v1.19
+//! (D244 B10). The log holds the run's own lines alone: the programs' output goes to
 //! the run's streams, not the log (architect, 2026-11-21, for v0.07-T03).
 #![allow(dead_code)]
 
@@ -23,7 +24,11 @@ pub struct LogLine {
     pub outcome: String,
     /// The field between the outcome and the reason: `placed=<n>` or `lease=<id>`, for step 9.
     pub field: Option<String>,
+    /// How long the step took, which a `done` line MUST have and no other line MAY.
+    pub seconds: Option<u64>,
     pub reason: Option<String>,
+    /// The line without its time and its `seconds`, which no test can know ahead.
+    pub text: String,
     /// Whether the line is step 6's `sync done; the patch run failed, see the host's journal`
     /// (operator.md, provision, Its log; pin P27).
     pub patch_failed: bool,
@@ -45,14 +50,29 @@ impl LogLine {
 pub fn parse_log_line(line: &str) -> Option<LogLine> {
     let time = parse_utc(line.get(..20)?)?;
     let rest = line.get(20..)?.strip_prefix(' ')?;
+    let (head, reason) = match rest.split_once(" reason=") {
+        Some((h, r)) => (h, Some(r.to_string())),
+        None => (rest, None),
+    };
+    let (rest, seconds) = match head.rsplit_once(" seconds=") {
+        Some((h, n)) if n.bytes().all(|b| b.is_ascii_digit()) => (h, Some(n.parse().ok()?)),
+        Some(_) => return None,
+        None => (head, None),
+    };
+    let text = match &reason {
+        Some(reason) => format!("{rest} reason={reason}"),
+        None => rest.to_string(),
+    };
     // The one line with more after `done` (operator.md, provision, Its log; pin P27).
-    if rest == PATCH_FAILED_LINE {
+    if rest == PATCH_FAILED_LINE && seconds.is_some() && reason.is_none() {
         return Some(LogLine {
             time,
             step: "sync".to_string(),
             outcome: "done".to_string(),
             field: None,
+            seconds,
             reason: None,
+            text,
             patch_failed: true,
         });
     }
@@ -72,16 +92,15 @@ pub fn parse_log_line(line: &str) -> Option<LogLine> {
     {
         return None;
     }
-    let (outcome, reason) = match rest.split_once(" reason=") {
-        Some((o, r)) => (o, Some(r.to_string())),
-        None => (rest, None),
-    };
     // Step 9's result: `place done placed=<n>`, and `place failed lease=<id>` for each lease it
     // left pending (the dev lead's interim reading of the T03 ruling, pending its wording).
-    let (outcome, field) = match outcome.split_once(' ') {
+    let (outcome, field) = match rest.split_once(' ') {
         Some((o, f)) => (o, Some(f.to_string())),
-        None => (outcome, None),
+        None => (rest, None),
     };
+    if seconds.is_some() != (outcome == "done") {
+        return None;
+    }
     if ![
         "begun", "done", "failed", "refused", "left", "warning", "aws",
     ]
@@ -129,7 +148,9 @@ pub fn parse_log_line(line: &str) -> Option<LogLine> {
         step: step.to_string(),
         outcome: outcome.to_string(),
         field,
+        seconds,
         reason,
+        text,
         patch_failed: false,
     })
 }

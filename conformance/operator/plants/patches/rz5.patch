@@ -1,0 +1,13 @@
+diff --git a/crates/agentspace-sync/src/provision.rs b/crates/agentspace-sync/src/provision.rs
+index 67945a3..1e0295a 100644
+--- a/crates/agentspace-sync/src/provision.rs
++++ b/crates/agentspace-sync/src/provision.rs
+@@ -254,7 +254,7 @@ impl Log {
+             text.push(' ');
+             text.push_str(field);
+         }
+-        if let Some(took) = took {
++        if let Some(took) = took.filter(|_| false) {
+             text.push_str(&format!(" seconds={took}"));
+         }
+         if let Some(reason) = reason {

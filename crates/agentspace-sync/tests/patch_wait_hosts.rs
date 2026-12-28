@@ -276,14 +276,10 @@ fn calls_through_fourth_ssh(log: &Log) -> Vec<String> {
     out
 }
 
-/// The text of the run's own lines in the log, with each line's time cut off.
+/// The text of the run's own lines in the log, without each line's time and its seconds.
 fn log_texts(rig: &Rig) -> Vec<String> {
-    rig.provision_log(PROJECT)
-        .unwrap_or_default()
-        .lines()
-        .filter(|l| common::provlog::parse_log_line(l).is_some())
-        .map(|l| l[21..].to_string())
-        .collect()
+    let lines = rig.own_log_lines(PROJECT);
+    lines.into_iter().map(|l| l.text).collect()
 }
 
 #[test]

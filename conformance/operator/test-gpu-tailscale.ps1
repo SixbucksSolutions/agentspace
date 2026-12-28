@@ -437,7 +437,7 @@ function Add-TjNothingProblems($P, $S, $Run, $Lines) {
   $n = @(Get-HpCalls $S | Where-Object { $_['kind'] -ceq 'curl' }).Count
   if ($n -ne 0) { $P.Add("curl was started $n times") }
   if (@($Lines | Where-Object { $_.Step -ceq 'tailscale' }).Count -ne 0) { $P.Add("The log has lines of the step. Found: $(Format-GsLog $Lines)") }
-  if (@($Lines | Where-Object { $_.Raw -clike '* run done' }).Count -ne 1) { $P.Add("The log does not end a run that is done. Found: $(Format-GsLog $Lines)") }
+  if (@($Lines | Where-Object { $_.Step -ceq 'run' -and $_.Outcome -ceq 'done' -and $_.Rest -ceq '' }).Count -ne 1) { $P.Add("The log does not end a run that is done. Found: $(Format-GsLog $Lines)") }
   Add-TjSaidProblem $P $Run @()
 }
 if (Get-Selected 'quick') {

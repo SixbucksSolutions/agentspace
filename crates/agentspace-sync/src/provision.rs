@@ -36,6 +36,8 @@
 //! - **The log's lines are the run's own**, one per step, each landing whole at the end of the
 //!   file; a line that cannot be written after 5 tries 50 ms apart is dropped and changes nothing.
 //!   A reason MUST NOT hold a secret, which no failure message holds.
+//! - **Every `done` line says how long its step took**, ` seconds=<n>`, and no other line does (D244 B10;
+//!   [`Times`]). The log's writer adds it, and no caller passes it.
 //! - **A creation AWS has no host free for goes on in the next zone** ([`end_deploy`]; D206 W7), once
 //!   the run has removed the empty stack its own try left, and never before. A stack that is not
 //!   certainly that one is left, and ends the run.
@@ -61,8 +63,14 @@
 //!   record that was `ready` and holds one MAY make a quick start** (D162; `quick.rs`): start and
 //!   wait, record `ready`, place, with no deploy, and no ssh but what a lease's disks need, keeping
 //!   `full_run_at` and the fingerprint as read. A quick start that fails is logged `quick failed` and
-//!   the same run goes on in full from step 4, but for one AWS has no host free for, which ends the run (D206 W7). **A run
-//!   on a record that was `ready` whose fingerprint cannot be made MUST log `quick skipped` with
+//!   the same run goes on in full from step 4, but for one AWS has no host free for, which ends the run
+//!   (D206 W7).
+//! - **When the size alone differs, a resize comes first** (D244 B4): step 4 as in every run, then both
+//!   members put back as they were read ([`resized`]), and then the quick start. **The members MUST NOT be
+//!   in the record while AWS is called**, so a run killed before they are back leaves neither, and the next
+//!   one is a full run. A deploy that left another instance or another type is logged `quick failed`, and
+//!   the run goes on in full from step 5. **A run MUST NOT make a second resize.**
+//! - **A run on a record that was `ready` whose fingerprint cannot be made MUST log `quick skipped` with
 //!   why**, whether or not one is recorded (D162 R3). **A full run
 //!   removes both in step 4.2's write, and writes both at its end only when it succeeded and its
 //!   resync logged `resync done`**, in the write of `last_success_at`; or, when all that is left of it is
@@ -73,7 +81,8 @@ use std::ffi::OsString;
 use std::fs::{File, OpenOptions};
 use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::time::Duration;
+use std::sync::{Mutex, PoisonError};
+use std::time::{Duration, Instant};
 
 use agentspace_ca::CaEnv;
 use agentspace_driver_ec2::{PendingPlaced, Unplaced};
@@ -166,24 +175,91 @@ const LOG_PAUSE: Duration = Duration::from_millis(50);
 /// `AGENTSPACE_SSH_DIR` and `AGENTSPACE_PROXY_COMMAND`, which step 9's driver context is built from.
 pub(crate) type Env<'a> = &'a dyn Fn(&str) -> Option<OsString>;
 
+/// When the run began and when its last step was closed, on the monotonic clock (D244 B10).
+///
+/// **A step is closed by every `begun`, `done`, `failed` and `skipped` line, by `quick resize`**, the end of
+/// the choice, after which step 4 begins, **and by `tailscale warning`**, the end of a Tailscale step that only
+/// warns. No other line closes one: `resync warning` and `quick
+/// warning` come in the middle of their step, and `full`, `aws`, `installed` and `restarted` tell of what
+/// is still under way.
+struct Times {
+    begun: Instant,
+    closed: Instant,
+}
+
+impl Times {
+    fn at(now: Instant) -> Times {
+        Times {
+            begun: now,
+            closed: now,
+        }
+    }
+
+    /// Notes a line of `step` and `outcome` written at `now`. For a `done` line, how long it took, to the
+    /// nearest whole second: `run done` since `run begun`, and any other since the line that closed the step
+    /// before.
+    fn note(&mut self, step: &str, outcome: &str, now: Instant) -> Option<u64> {
+        // `sync done; the patch run failed, see the host's journal` is a `done` line too.
+        let outcome = outcome.split(';').next().unwrap_or_default();
+        let since = if step == "run" {
+            self.begun
+        } else {
+            self.closed
+        };
+        let took = (outcome == "done").then(|| {
+            let half = Duration::from_millis(500);
+            (now.saturating_duration_since(since) + half).as_secs()
+        });
+        if (step, outcome) == ("run", "begun") {
+            self.begun = now;
+        }
+        if matches!(outcome, "begun" | "done" | "failed" | "skipped")
+            || matches!(
+                (step, outcome),
+                ("quick", "resize") | ("tailscale", "warning")
+            )
+        {
+            self.closed = now;
+        }
+        took
+    }
+}
+
 /// The run's log, `hosts\<project>\provision.log`, open for append, sharing read, write and delete.
 struct Log {
     file: File,
+    times: Mutex<Times>,
 }
 
 impl Log {
-    /// Writes `<time> <step> <outcome>[ reason=<reason>]` and one LF, in one write, retried.
+    fn new(file: File) -> Log {
+        Log {
+            file,
+            times: Mutex::new(Times::at(Instant::now())),
+        }
+    }
+
+    /// Writes `<time> <step> <outcome>[ seconds=<n>][ reason=<reason>]` and one LF, in one write, retried.
     fn line(&self, step: &str, outcome: &str, reason: Option<&str>) {
         self.line_with(step, outcome, None, reason);
     }
 
-    /// [`Log::line`], with `field` (one `name=value` with no space) after the outcome.
+    /// [`Log::line`], with `field` (one `name=value` with no space) after the outcome. ` seconds=<n>` is on
+    /// a `done` line alone ([`Times::note`]), its last field, before a `reason`, which runs to the line's end.
     fn line_with(&self, step: &str, outcome: &str, field: Option<&str>, reason: Option<&str>) {
+        let took = self
+            .times
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .note(step, outcome, Instant::now());
         let time = agentspace_state::format_time(agentspace_state::now());
         let mut text = format!("{time} {step} {outcome}");
         if let Some(field) = field {
             text.push(' ');
             text.push_str(field);
+        }
+        if let Some(took) = took {
+            text.push_str(&format!(" seconds={took}"));
         }
         if let Some(reason) = reason {
             text.push_str(" reason=");
@@ -241,7 +317,7 @@ fn open_log(path: &Path) -> Result<Log, Failure> {
         // ask; append mode lands each write whole at the end of the file.
         OpenOptions::new().append(true).create(true).open(path)
     };
-    open().map(|file| Log { file }).map_err(|e| {
+    open().map(Log::new).map_err(|e| {
         step_failed(&format!(
             "agentspace: Cannot open the provisioning log {}: {}.",
             path.display(),
@@ -1374,7 +1450,7 @@ fn record_full_run_alone(home: &Path, key: &HostKey, log: &Log, print: &Fingerpr
 
 /// Step 6's line for a `sync` that succeeded: `sync done`, or, when its patch wait ended on
 /// `failed`, `sync done; the patch run failed, see the host's journal`, exactly, with no other
-/// field (operator.md, provision, Its log; pin P27).
+/// field but every `done` line's `seconds` (operator.md, provision, Its log; pin P27).
 fn log_sync_done(log: &Log, outcome: PatchOutcome) {
     match outcome {
         PatchOutcome::Patched => log.line("sync", "done", None),
@@ -1511,7 +1587,8 @@ pub(crate) fn run_keyed(
     // The fingerprint, computed once, after step 2's lock and before step 4 (D162 Q3), and the
     // quick start's choice (D162 Q4, Q5). A quick start that succeeds ends the run here, and so does
     // one AWS has no host free for (D206 W7); any other that fails is logged and the run goes on in
-    // full from step 4, under the same lock (D162 Q6).
+    // full from step 4, under the same lock (D162 Q6). A resize goes on to step 4 too, with the record
+    // its choice was made from.
     let now_print = crate::fingerprint::compute(ctx, ca_env, platform, seams);
     // What a lease's disks are reached with, in a quick start and in a full run.
     let tools = lease_disks::Tools {
@@ -1520,24 +1597,45 @@ pub(crate) fn run_keyed(
         seam: platform,
         sign: &|| lease_disks::prepare(ctx, ca_env, key, platform, seams),
     };
-    if quick_start(
+    let mut resizing = match quick_start(
         ctx, env, &home, key, was_ready, &now_print, say, aws, seams, &tools, &log,
     )? {
-        return Ok(());
-    }
+        Quick::Ended => return Ok(()),
+        Quick::InFull => None,
+        Quick::Resize(chosen) => Some(chosen),
+    };
 
-    // Step 4: its type found in steps 4.1 to 4.4, then deploy's existence check and steps 1 to 5
-    // (never its `sync`) with `-InstanceType` when a type was found, and none otherwise (D68, D71;
-    // pin P26).
-    let found = find_type_for(ctx, env, &home, key).map_err(|f| fail(SetupCause::Deploy, f))?;
-    let deployed = deploy::host_stack_creating(ctx, ca_env, key, platform, found, say, aws, seams);
-    let again = |attempt: Attempt| deploy::make(ctx, key, attempt, say, aws, seams);
-    let instance_id =
-        end_deploy(ctx, env, &at, found, deployed, &again).map_err(|(f, cause)| {
-            leave_note(&home, key, cause, &log);
-            f
-        })?;
-    name_logged(ctx, env, key, say, aws, &log);
+    // Step 4, twice only when a resize's quick start failed: that run goes on in full from here (D162
+    // Q6), with no resize left to try (D244 B4).
+    let instance_id = loop {
+        // Its type found in steps 4.1 to 4.4, then deploy's existence check and steps 1 to 5 (never its
+        // `sync`) with `-InstanceType` when a type was found, and none otherwise (D68, D71; pin P26).
+        let found = find_type_for(ctx, env, &home, key).map_err(|f| fail(SetupCause::Deploy, f))?;
+        let deployed =
+            deploy::host_stack_creating(ctx, ca_env, key, platform, found, say, aws, seams);
+        let again = |attempt: Attempt| deploy::make(ctx, key, attempt, say, aws, seams);
+        let instance_id =
+            end_deploy(ctx, env, &at, found, deployed, &again).map_err(|(f, cause)| {
+                leave_note(&home, key, cause, &log);
+                f
+            })?;
+        name_logged(ctx, env, key, say, aws, &log);
+
+        let Some(chosen) = resizing.take() else {
+            break instance_id;
+        };
+        // A resize that did not leave the host as it was but for its size goes on in full from step 5.
+        let record = match resized(&home, key, &chosen, found) {
+            Ok(record) => record,
+            Err(f) => {
+                log.failed("quick", &f);
+                break instance_id;
+            }
+        };
+        if start_quickly(ctx, env, &home, key, &record, say, aws, seams, &tools, &log)? {
+            return Ok(());
+        }
+    };
 
     // Step 5: start and wait, with no push, on the host's platform. A host's deadline hint names
     // its own operator alias, which the step is given (operator.md, From the command line, "What a
@@ -1804,12 +1902,64 @@ fn check_gpu_driver(
     }
 }
 
+/// What [`quick_start`] leaves the run to do.
+enum Quick {
+    /// Nothing: the quick start ended it.
+    Ended,
+    /// Every step from step 4 on.
+    InFull,
+    /// Step 4 at another size, then the quick start ([`resized`]), with the record as the choice read it.
+    Resize(Box<Host>),
+}
+
+/// The record of the host `key` once a resize's deploy is done, with `full_run_at` and `fingerprint` put
+/// back exactly as `chosen`, the record its choice was made from, held them (D244 B4). `found` is the type
+/// step 4.3 passed.
+///
+/// **The record MUST be judged and written under one hold of `hosts.lock`, and written only when** it is
+/// `ready`; holds the instance `chosen` did, since a new one was never set up; is at the type `found`, or
+/// at the one `chosen` had when none was passed, with the GPU `chosen` had, since step 4.3 reads the leases
+/// again and can decide another type than the choice did, or none; and holds neither member, since one
+/// that is there was written by somebody else after step 4.2. **Any other record MUST be left as it is**,
+/// and is a failure, as one that cannot be read or written is.
+fn resized(
+    home: &Path,
+    key: &HostKey,
+    chosen: &Host,
+    found: Option<&str>,
+) -> Result<Host, Failure> {
+    let had = chosen.instance_type.as_deref();
+    let expected = found.or(had);
+    let keeps_its_gpu = expected
+        .zip(had)
+        .is_some_and(|(now, then)| crate::quick::is_same_gpu(&key.platform, now, then));
+    let mut put_back = None;
+    deploy::change_record(home, key, |record| {
+        let is_as_expected = keeps_its_gpu
+            && record.state == HostState::Ready
+            && chosen.instance_id.is_some()
+            && record.instance_id == chosen.instance_id
+            && record.instance_type.as_deref() == expected
+            && record.full_run_at.is_none()
+            && record.fingerprint.is_none();
+        if is_as_expected {
+            record.full_run_at = chosen.full_run_at.clone();
+            record.fingerprint = chosen.fingerprint.clone();
+            put_back = Some(record.clone());
+        }
+        is_as_expected
+    })?;
+    put_back
+        .ok_or_else(|| step_failed("agentspace: The deploy left another instance or another type."))
+}
+
 /// The quick start (D162 Q4 to Q6), between step 3 and step 4 of the run on the host `key`: the
-/// choice, read under the lease state lock, and its `quick` line. **`Ok(true)` when the quick start
+/// choice, read under the lease state lock, and its `quick` line. **[`Quick::Ended`] when the quick start
 /// ended the run**, its steps logged `quick begun`, `start done`, `record done`, step 9's lines and
 /// `run done`, with no deploy, no ssh but what a lease's disks need, no sign-in line, and the fingerprint
-/// and its time kept as read. `Ok(false)` when the run goes on in full: no choice to make, `quick skipped` with its
-/// reason, or `quick failed` with the start-and-wait's message, or, from v1.15 and after `start done`,
+/// and its time kept as read. **[`Quick::Resize`] when the size alone differs** (D244 B4), logged `quick
+/// resize type=<the type decided>`, with nothing done yet. [`Quick::InFull`] when the run goes on in full:
+/// no choice to make, `quick skipped` with its reason, or `quick failed` with the start-and-wait's message, or, from v1.15 and after `start done`,
 /// with the GPU driver's check's ([`check_gpu_driver`]). **A start AWS has no host free for is `Err`, and
 /// ends the run** `no-capacity`, since a full run would only ask AWS for the same start again (D206 W7).
 /// A patch check AWS refused fails
@@ -1835,11 +1985,11 @@ fn quick_start(
     seams: &Seams,
     tools: &lease_disks::Tools<'_>,
     log: &Log,
-) -> Result<bool, Failure> {
+) -> Result<Quick, Failure> {
     // No choice to make, and no lock taken for one, on a record that was not `ready`: such a run
     // is logged as every run before v1.06 was.
     if !was_ready {
-        return Ok(false);
+        return Ok(Quick::InFull);
     }
     // Nor on a `ready` record that holds no fingerprint, which is logged `quick skipped` only when
     // the fingerprint could not be made, so a run kept full by it always says why (D162 R3).
@@ -1850,10 +2000,10 @@ fn quick_start(
         if let Some(reason) = crate::quick::unmade(now_print) {
             log.line("quick", "skipped", Some(&reason));
         }
-        return Ok(false);
+        return Ok(Quick::InFull);
     }
     let Ok((record, decided)) = read_choice_for(ctx, env, home, key) else {
-        return Ok(false);
+        return Ok(Quick::InFull);
     };
     let choice = crate::quick::choose(&Inputs {
         was_ready,
@@ -1864,18 +2014,25 @@ fn quick_start(
     });
     let record = match (choice, record) {
         (Choice::Quick, Some(record)) => record,
+        (Choice::Resize, Some(record)) => {
+            let field = decided.map(|t| format!("type={}", log_field(t)));
+            log.line_with("quick", "resize", field.as_deref(), None);
+            return Ok(Quick::Resize(Box::new(record)));
+        }
         (Choice::Full(Some(reason)), _) => {
             log.line("quick", "skipped", Some(&reason));
-            return Ok(false);
+            return Ok(Quick::InFull);
         }
-        _ => return Ok(false),
+        _ => return Ok(Quick::InFull),
     };
-    start_quickly(ctx, env, home, key, &record, say, aws, seams, tools, log)
+    let ended = start_quickly(ctx, env, home, key, &record, say, aws, seams, tools, log)?;
+    Ok(if ended { Quick::Ended } else { Quick::InFull })
 }
 
 /// The quick start once its choice is made, from its `quick begun` line, on the host `key` whose
-/// `record` the choice was made from; it answers as [`quick_start`] does. `tools` is what a lease's disks
-/// are reached with, and holds the host's platform.
+/// `record` the choice was made from, or, after a resize, as [`resized`] left it. **`Ok(true)` when it ended
+/// the run, and `Ok(false)` when the run goes on in full**; it fails as [`quick_start`] does. `tools` is what
+/// a lease's disks are reached with, and holds the host's platform.
 #[allow(clippy::too_many_arguments)]
 fn start_quickly(
     ctx: &Context,
@@ -2177,7 +2334,7 @@ fn shown(path: &Path) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::tests::Scratch;
+    use crate::tests::{Scratch, said};
 
     /// swimcoach's project, whose ready record [`legacy`] writes.
     const BOX_PROJECT: &str = "swimcoach";
@@ -2370,6 +2527,170 @@ mod tests {
         assert_eq!(std::fs::read_to_string(&path).unwrap().lines().count(), 3);
     }
 
+    /// The log's seconds, on a clock of the test's own (D244 B10): what a `done` line counts from, and
+    /// what closes a step.
+    #[test]
+    fn a_done_line_counts_from_the_line_that_closed_the_step_before() {
+        let start = Instant::now();
+        let mut times = Times::at(start);
+        // Each line: when it is written, in milliseconds, and the seconds it gets.
+        let lines = [
+            (1_000, "run", "begun", None),
+            // `quick resize` ends the choice, so the deploy's time does not hold it. `quick warning` closes
+            // nothing.
+            (2_000, "quick", "resize", None),
+            (3_000, "quick", "warning", None),
+            // Nor does what tells of a step under way.
+            (4_000, "deploy", "aws", None),
+            (5_000, "deploy", "full", None),
+            (6_000, "deploy", "removed", None),
+            (40_499, "deploy", "done", Some(38)),
+            (41_500, "quick", "begun", None),
+            (42_999, "start", "done", Some(1)),
+            (43_600, "quick", "failed", None),
+            (45_700, "start", "done", Some(2)),
+            (
+                50_700,
+                "sync",
+                "done; the patch run failed, see the host's journal",
+                Some(5),
+            ),
+            (60_000, "gpu", "begun", None),
+            (61_000, "gpu", "installing", None),
+            (62_000, "gpu", "installed", None),
+            (63_000, "gpu", "restarting", None),
+            (64_000, "gpu", "restarted", None),
+            (70_000, "gpu", "done", Some(10)),
+            (71_000, "tailscale", "begun", None),
+            (80_000, "tailscale", "skipped", None),
+            (81_000, "tailscale", "done", Some(1)),
+            // The one warning that ends its step.
+            (90_000, "tailscale", "warning", None),
+            (91_000, "resync", "warning", None),
+            (95_000, "resync", "done", Some(5)),
+            (95_100, "record", "done", Some(0)),
+            (95_200, "place", "done", Some(0)),
+            (97_200, "disk", "begun", None),
+            (99_300, "disk", "done", Some(2)),
+            (99_400, "place", "refused", None),
+            (99_500, "place", "left", None),
+            (101_300, "place", "done", Some(2)),
+            // The whole run, from its own `begun`.
+            (101_600, "run", "done", Some(101)),
+        ];
+        for (at, step, outcome, seconds) in lines {
+            assert_eq!(
+                times.note(step, outcome, start + Duration::from_millis(at)),
+                seconds,
+                "{step} {outcome} at {at}"
+            );
+        }
+    }
+
+    /// The log's own instants, set back by so much, as if that long had passed.
+    fn set_back(log: &Log, run: u64, step: u64) {
+        let mut times = log.times.lock().unwrap();
+        let back = |at: Instant, by| at.checked_sub(Duration::from_secs(by)).unwrap();
+        times.begun = back(times.begun, run);
+        times.closed = back(times.closed, step);
+    }
+
+    /// Where the seconds go in a line, and that no line but a `done` one has them. A slow machine can add
+    /// some, so a line's own is read as at least what was set back.
+    #[test]
+    fn seconds_are_the_last_field_of_a_done_line_and_of_no_other() {
+        let dir = Scratch::new("provision-seconds");
+        let path = dir.path().join("provision.log");
+        let log = open_log(&path).unwrap();
+        log.line("run", "begun", None);
+        set_back(&log, 50, 7);
+        log.line("tailscale", "done", Some("It joined, seconds=1 of it."));
+        set_back(&log, 50, 7);
+        log.line_with("deploy", "done", Some("type=m9g.2xlarge"), None);
+        set_back(&log, 50, 7);
+        log_sync_done(&log, PatchOutcome::Failed);
+        set_back(&log, 50, 7);
+        log.line_with("disk", "done", Some("disk=git-repo"), None);
+        set_back(&log, 50, 7);
+        log_placed(&log, &PendingPlaced::default());
+        for (step, outcome) in [
+            ("quick", "begun"),
+            ("quick", "resize"),
+            ("quick", "skipped"),
+            ("quick", "failed"),
+            ("quick", "warning"),
+            ("tailscale", "warning"),
+            ("resync", "warning"),
+            ("deploy", "aws"),
+            ("deploy", "full"),
+            ("place", "left"),
+        ] {
+            log.line_with(step, outcome, Some("type=t"), Some("Why."));
+        }
+        set_back(&log, 50, 7);
+        log.line("run", "done", None);
+        drop(log);
+        let text = std::fs::read_to_string(&path).unwrap();
+        let rests: Vec<&str> = text.lines().map(|l| l.split_once(' ').unwrap().1).collect();
+        let took = |line: &str, head: &str, tail: &str| -> u64 {
+            line.strip_prefix(head)
+                .and_then(|l| l.strip_prefix(" seconds="))
+                .and_then(|l| l.strip_suffix(tail))
+                .unwrap_or_else(|| panic!("{line}"))
+                .parse()
+                .unwrap()
+        };
+        assert_eq!(rests[0], "run begun");
+        for (line, head, tail) in [
+            (
+                rests[1],
+                "tailscale done",
+                " reason=It joined, seconds=1 of it.",
+            ),
+            (rests[2], "deploy done type=m9g.2xlarge", ""),
+            (
+                rests[3],
+                "sync done; the patch run failed, see the host's journal",
+                "",
+            ),
+            (rests[4], "disk done disk=git-repo", ""),
+            (rests[5], "place done placed=0", ""),
+        ] {
+            let took = took(line, head, tail);
+            assert!((7..50).contains(&took), "{line}");
+        }
+        let others = &rests[6..rests.len() - 1];
+        assert_eq!(others.len(), 10);
+        for line in others {
+            assert!(line.ends_with(" type=t reason=Why."), "{line}");
+            assert!(!line.contains("seconds="), "{line}");
+        }
+        // The whole run: each of the six times its start was set back.
+        assert!(took(rests[rests.len() - 1], "run done", "") >= 300);
+    }
+
+    /// Lines from several threads each land whole, and each `done` one has its seconds.
+    #[test]
+    fn the_log_takes_lines_from_more_than_one_thread() {
+        let dir = Scratch::new("provision-threads");
+        let path = dir.path().join("provision.log");
+        let log = open_log(&path).unwrap();
+        std::thread::scope(|scope| {
+            for _ in 0..4 {
+                scope.spawn(|| {
+                    for _ in 0..25 {
+                        log.line("disk", "done", None);
+                    }
+                });
+            }
+        });
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert_eq!(
+            text.lines().map(said).collect::<Vec<_>>(),
+            ["disk done"; 100]
+        );
+    }
+
     #[test]
     fn step_6s_line_records_a_patch_run_that_failed() {
         let dir = Scratch::new("provision-sync-line");
@@ -2381,14 +2702,7 @@ mod tests {
         let text = std::fs::read_to_string(&path).unwrap();
         let lines: Vec<&str> = text.split_terminator('\n').collect();
         assert_eq!(lines.len(), 2);
-        let rests: Vec<&str> = lines
-            .iter()
-            .map(|l| {
-                let (time, rest) = l.split_once(' ').unwrap();
-                assert!(agentspace_state::parse_time(time).is_some());
-                rest
-            })
-            .collect();
+        let rests: Vec<String> = lines.iter().map(|l| said(l)).collect();
         assert_eq!(
             rests,
             [
@@ -2519,7 +2833,7 @@ mod tests {
         log_placed(&log, &PendingPlaced::default());
         drop(log);
         let text = std::fs::read_to_string(&path).unwrap();
-        let rests: Vec<&str> = text.lines().map(|l| l.split_once(' ').unwrap().1).collect();
+        let rests: Vec<String> = text.lines().map(said).collect();
         assert_eq!(
             rests,
             [
@@ -2557,7 +2871,7 @@ mod tests {
         );
         drop(log);
         let text = std::fs::read_to_string(&path).unwrap();
-        let rests: Vec<&str> = text.lines().map(|l| l.split_once(' ').unwrap().1).collect();
+        let rests: Vec<String> = text.lines().map(said).collect();
         assert_eq!(
             rests,
             [
@@ -2986,11 +3300,7 @@ mod tests {
         let lines = std::fs::read_to_string(&path)
             .unwrap()
             .lines()
-            .map(|l| {
-                let (time, rest) = l.split_once(' ').unwrap();
-                assert!(agentspace_state::parse_time(time).is_some(), "{l}");
-                rest.to_string()
-            })
+            .map(said)
             .collect();
         (lines, run_say.0.into_inner())
     }
@@ -3177,7 +3487,7 @@ mod tests {
         let lines = std::fs::read_to_string(&path)
             .unwrap()
             .lines()
-            .map(|l| l.split_once(' ').unwrap().1.to_string())
+            .map(said)
             .collect();
         ReadBack {
             lines,
@@ -3502,7 +3812,7 @@ mod tests {
         let lines = std::fs::read_to_string(&path)
             .unwrap()
             .lines()
-            .map(|l| l.split_once(' ').unwrap().1.to_string())
+            .map(said)
             .collect();
         (record.last_success_at, lines, say.0.into_inner())
     }
@@ -3581,7 +3891,7 @@ mod tests {
         let lines: Vec<String> = std::fs::read_to_string(&path)
             .unwrap()
             .lines()
-            .map(|l| l.split_once(' ').unwrap().1.to_string())
+            .map(said)
             .collect();
         assert_eq!(
             lines,
@@ -3687,7 +3997,7 @@ mod tests {
                 let lines: Vec<String> = std::fs::read_to_string(&path)
                     .unwrap()
                     .lines()
-                    .map(|l| l.split_once(' ').unwrap().1.to_string())
+                    .map(said)
                     .collect();
                 let warnings = say.0.into_inner();
                 if named && fails {
@@ -3872,7 +4182,7 @@ mod tests {
             let lines = std::fs::read_to_string(&path)
                 .unwrap()
                 .lines()
-                .map(|l| l.split_once(' ').unwrap().1.to_string())
+                .map(said)
                 .collect();
             (f, lines)
         };
@@ -3941,7 +4251,7 @@ mod tests {
         let lines: Vec<String> = std::fs::read_to_string(&path)
             .unwrap()
             .lines()
-            .map(|l| l.split_once(' ').unwrap().1.to_string())
+            .map(said)
             .collect();
         assert_eq!(lines.len(), 3, "{lines:?}");
         assert_eq!(
@@ -4052,7 +4362,7 @@ mod tests {
         let lines = std::fs::read_to_string(&path)
             .unwrap()
             .lines()
-            .map(|l| l.split_once(' ').unwrap().1.to_string())
+            .map(said)
             .collect();
         (record, lines)
     }
@@ -4114,7 +4424,7 @@ mod tests {
         let lines: Vec<String> = std::fs::read_to_string(&path)
             .unwrap()
             .lines()
-            .map(|l| l.split_once(' ').unwrap().1.to_string())
+            .map(said)
             .collect();
         assert_eq!(
             lines,

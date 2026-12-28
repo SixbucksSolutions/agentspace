@@ -1,0 +1,13 @@
+diff --git a/crates/agentspace-sync/src/provision.rs b/crates/agentspace-sync/src/provision.rs
+index 67945a3..8d0206f 100644
+--- a/crates/agentspace-sync/src/provision.rs
++++ b/crates/agentspace-sync/src/provision.rs
+@@ -1939,8 +1939,6 @@ fn resized(
+             && record.full_run_at.is_none()
+             && record.fingerprint.is_none();
+         if is_as_expected {
+-            record.full_run_at = chosen.full_run_at.clone();
+-            record.fingerprint = chosen.fingerprint.clone();
+             put_back = Some(record.clone());
+         }
+         is_as_expected
