@@ -3148,7 +3148,7 @@ plants](conformance.md#e119-t01-s03s-cases-and-plants) lists them. No test makes
 | The choice as a pure function: a larger, a smaller and another class's type a resize, on Linux and Windows, and one size of a GPU for another; a GPU that comes, goes or changes its model a full run with its reason, which comes right after the size's; and no other reason hidden by a size that differs | `crates/agentspace-sync/src/quick.rs` (`another_size_alone_is_a_resize`, `another_size_hides_no_other_reason`, `another_gpu_comes_right_after_the_size`, `a_gpu_host_at_the_type_decided_is_a_quick_start_and_only_on_windows`) |
 | The run: its lines and its calls, one deploy with the type and no ssh or scp; neither member and no type in the record while AWS is called; both members as they were after it; a run that ends before they are back, and a deploy that fails, leaving neither | `crates/agentspace-sync/src/tests.rs`, in `host_deploy_and_provision::resize` (`a_size_that_differs_is_one_deploy_and_a_quick_start`, `neither_member_is_there_while_the_size_is_changed`, `a_run_killed_before_the_members_are_back_leaves_neither`, `a_deploy_that_fails_ends_the_run_with_neither_member`), and `conformance/operator/test-unmet-host-provision-size.ps1`, whose runs are really killed |
 | What the deploy left: another instance, another type, a record somebody else changed, and a write that fails | The same module (`what_the_deploy_left_is_trusted_only_as_the_same_instance_at_the_type`, `a_record_somebody_else_changed_is_left_as_it_is`, `members_that_cannot_be_written_make_the_rest_a_full_run`) |
-| A start that fails, one that AWS has no host free for, and a lease that comes between the choice and step 4.3 | The same module (`a_start_that_fails_goes_on_in_full_from_step_4`, `a_start_with_no_host_free_ends_the_run_and_keeps_both_members`, `a_lease_that_comes_after_the_choice_decides_the_type`, `a_gpu_that_comes_after_the_choice_makes_the_rest_a_full_run`) |
+| A start that fails, one that AWS has no host free for, and a lease that comes between the choice and step 4.3, with the stack at the type recorded and at another | The same module (`a_lease_that_comes_after_the_choice_trusts_only_the_type_recorded`, `a_start_that_fails_goes_on_in_full_from_step_4`, `a_start_with_no_host_free_ends_the_run_and_keeps_both_members`, `a_lease_that_comes_after_the_choice_decides_the_type`, `a_gpu_that_comes_after_the_choice_makes_the_rest_a_full_run`) |
 | On a host with a GPU: the driver's check alone, and a full run when it does not pass | The same module (`another_size_of_the_same_gpu_checks_its_driver_alone`, `a_driver_that_does_not_work_after_the_resize_makes_a_full_run`, `another_gpu_or_a_stale_fingerprint_is_a_full_run`) |
 | The `seconds` of each kind of `done` line, on no other line and before a `reason`; which lines close a step; and lines from several threads, each whole | `crates/agentspace-sync/src/provision.rs`'s unit tests (`a_done_line_counts_from_the_line_that_closed_the_step_before`, `seconds_are_the_last_field_of_a_done_line_and_of_no_other`, `the_log_takes_lines_from_more_than_one_thread`), and `conformance/operator/test-unmet-host-provision.ps1` |
 | A real host at another size, its files as they were, and the seconds saved | Not shown by a check: the live check of D245 L4 |
@@ -4693,7 +4693,8 @@ failure logged in `provision.log` and the leases `pending` for the next run. The
         whose size is in `SIZES`, the leases a run would place, or none (pins P18 and P20), and from
         v1.15 on `windows/amd64`, and from v1.16 on every platform, the smallest type that meets every one of them, of a GPU's
         when one of them asks for a GPU (D206 G5, G4c, G4f; D217 M2). **So a host that no lease holds changes to the type the waiting leases need, larger or
-        smaller, and the run that changes it is a full run**: an unheld `m8a.8xlarge` host with a plain `2xl` waiting becomes
+        smaller, and the run that changes it is a full run, or from v1.19, when nothing else has changed and its GPU stays, the
+        shorter one of [A changed size](#a-changed-size)**: an unheld `m8a.8xlarge` host with a plain `2xl` waiting becomes
         `c8a.8xlarge`. **The
         run never maps a size to a type itself** (D67: the map is the driver's alone). A `pending`
         lease the host the run leaves does not meet is the driver's to answer, in step 9 (pin P1;
@@ -5184,7 +5185,8 @@ never rotated. **A line is** (architect, 2026-11-20, for v0.07-T01):
   quick start](#the-quick-start)), its lines coming after `run begun` and before the run's first
   `deploy` line, but for those that follow a `quick resize`:
   - **`quick resize type=<type>`, from v1.19**, when the run only changes the host's size ([A changed
-    size](#a-changed-size)), `<type>` being the one it is about to deploy. Step 4's line comes next, and after a `deploy
+    size](#a-changed-size)), `<type>` being the one the choice decided. Step 4.3 decides again, and `deploy done` says what it
+    passed, which differs only when a lease came or went meanwhile. Step 4's line comes next, and after a `deploy
     done` the lines of a quick start, so such a run's lines are `run begun`, `quick resize`, `deploy done`, `quick begun`,
     `start done`, `record done`, step 9's lines and `run done`.
   - **`quick begun`**, when the run makes a quick start. Its lines then are `quick begun`, `start
@@ -5609,8 +5611,9 @@ it](#which-checks-show-it), "What v1.06-T02-S01 adds".
 
 **From v1.19 a run on a `ready` host whose size alone differs from what its leases ask for deploys the new type,
 makes a quick start, and does nothing else** (#0648; D244 B4). RFC 2119 keywords; the capitals are load-bearing.
-Nothing that `sync` and `bootstrap` put on a host depends on its size: the swap file has a fixed size, and no installed
-file reads the machine's cores, memory or type. So until then a full run on such a host sent it what it had already.
+Nothing that `sync` and `bootstrap` install or set on a host is chosen by its size: the swap file has a fixed size, and what reads
+the machine's cores or memory, such as `agentspace-sample`, reads them as it runs. What a full run's `bootstrap` would bring newer, such as Node or
+Codex, comes with the next full run, as it does for a host that only makes quick starts.
 
 **It is made only when every condition of [the quick start](#the-quick-start) holds but the second, and of that one only the
 type decided differs**: the recorded type is in the EC2 driver's map for the platform, and the type step 4.3 would decide is
@@ -5641,7 +5644,10 @@ A deploy goes on at AWS when the run that asked for it is gone, so a host in tha
 - **A start that AWS has no host free for ends the run** ([No capacity](#no-capacity)). Both members are there then, so the next
   run is a quick start.
 
-**The checks that show it** are the rows of [Which checks show it](#which-checks-show-it), "What v1.19-T01-S03 adds".
+**On a host with a GPU the driver is all that is asked after.** Another size of the same GPU is another machine to Windows. Whether the desktop
+and the viewer come back on it by themselves, as they do after a stop and a start, no check shows.
+
+**The checks that show it** are the rows of [Which checks show it](#which-checks-show-it), "What E1.19-T01-S03 adds".
 
 #### A lease's disks
 

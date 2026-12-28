@@ -7382,6 +7382,29 @@ mod host_deploy_and_provision {
             }
         }
 
+        /// A lease that holds the host by step 4.3 makes the run pass no type. The type its stack then has
+        /// MUST be the one recorded at the choice, or nothing says what the last full run set up.
+        #[test]
+        fn a_lease_that_comes_after_the_choice_trusts_only_the_type_recorded() {
+            let w = host("resize-late-drift", "c9g.xlarge", "l");
+            let aws = Cloud::new("c9g.4xlarge", no_instance());
+            run_with_late_leases(&w, &arm(), &aws, vec![holding()]).unwrap_err();
+            assert_eq!(
+                log_lines(&w),
+                [
+                    "run begun",
+                    "quick resize type=c9g.2xlarge",
+                    "deploy done",
+                    NOT_AS_EXPECTED,
+                    "start failed reason=no such instance",
+                ]
+            );
+            assert_eq!(*aws.deploys.borrow(), ["none"]);
+            let after = host_of(&w, &arm());
+            assert_eq!(members(&after), (None, None));
+            assert_eq!(after.instance_type.as_deref(), Some("c9g.4xlarge"));
+        }
+
         /// A lease for a GPU that comes after the choice of a size with none: the type is the one asked for,
         /// and still nothing has set its GPU up.
         #[test]

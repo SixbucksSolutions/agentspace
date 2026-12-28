@@ -78,8 +78,8 @@ pub struct Host {
     /// recorded its fingerprint, UTC, the same string that run gave `last_success_at`. Kept as the
     /// string it is stored as, written after `last_success_at`, and present exactly when
     /// `fingerprint` is in every record a writer makes. Every writer keeps it exactly as it read
-    /// it, but for the run's end, step 4.2 of a run and a person's `deploy` (docs/state.md, "Who
-    /// writes it").
+    /// it, but for the run's end, step 4.2 of a run, a run that only changes the host's size, which puts
+    /// it back (D244 B4), and a person's `deploy` (docs/state.md, "Who writes it").
     pub full_run_at: Option<String>,
     /// From v1.06 (D162 Q2, Q3): what that full run sent the host, its five parts, written after
     /// `full_run_at`. Every writer keeps it exactly as it read it, as `full_run_at`.

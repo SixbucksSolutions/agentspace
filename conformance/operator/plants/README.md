@@ -2,7 +2,7 @@
 
 RFC 2119 keywords; the capitals are load-bearing.
 
-**Thirty stories' plants are here.** E1.15-T01-S07's, `gs1` to `gs20`, have their own section,
+**The plants of every story named above are here.** E1.15-T01-S07's, `gs1` to `gs20`, have their own section,
 [The v1.15 GPU setup plants](#the-v115-gpu-setup-plants). E1.08-T01-S01's, `sl1` to `sl11`, have their own section,
 [The v1.08 start gate plants](#the-v108-start-gate-plants), and so have E1.08-T02-S01's, `st1` to
 `st16`, [The v1.08 start log plants](#the-v108-start-log-plants), E1.08-T02-S04's, `ul1` to
@@ -35,7 +35,7 @@ and E1.17-T01-S01's, `br1`, [The v1.17 boot disk plant](#the-v117-boot-disk-plan
 and E1.17-T01-S02's, `dk17` to `dk19`, [The v1.17 disk plants](#the-v117-disk-plants),
 and E1.18-T01-S03's, `lk1` to `lk5` and `dt1`, [The v1.18 last look plants](#the-v118-last-look-plants),
 and E1.19-T01-S03's, `rz1` to `rz6`, [The v1.19 resize plants](#the-v119-resize-plants).
-Everything else on this page is E1.0-T04-S01's, and its rules for a tag, a patch and a run bind all thirty-one.
+Everything else on this page is E1.0-T04-S01's, and its rules for a tag, a patch and a run bind them all.
 
 These are the plants of #0306 (E1.0-T04-S01; D128, "the box ends") that #0308 (E1.0-T05-S01) kept: R1,
 R1b, R3, R6 and R7 for the rules that make swimcoach an ordinary project, and S1 to S9 for

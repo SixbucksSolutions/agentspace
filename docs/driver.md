@@ -2276,7 +2276,8 @@ A person MAY run `provision -Host <project>`, with `-Platform <platform>` for a 
 D162 Q1). A run on a `ready` record MAY make a quick start in place of the full run: it starts the
 host, waits for it, records it `ready` and places the project's pending leases, with no deploy,
 `sync`, `bootstrap` or `resync`, when what a full run would send the host has not changed since
-the last full run, the host is at the size asked for, and its last full run is under 7 days old. **The driver MUST NOT decide it, and MUST NOT write the record's
+the last full run, the host is at the size asked for, and its last full run is under 7 days old. From v1.19, when all of that holds but the size,
+and the host's GPU stays, it makes the deploy at the new size first, and then the quick start (D244 B4). **The driver MUST NOT decide it, and MUST NOT write the record's
 `full_run_at` or `fingerprint`** (D162 Q2): the command line, the run's lock, the 5-minute rule and what the
 run records are as above, and no CLI or contract change goes with it. When it is chosen is
 [operator.md, The quick start](operator.md#the-quick-start)'s.

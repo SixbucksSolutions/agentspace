@@ -291,8 +291,12 @@ log](operator.md#provision)):
   says that AWS refused its patch check** (D195 R5): the host was still recorded `ready`, without knowing that
   its boot patch run had finished. A lease on a host it serves is meant to be `ready` in under
   2 minutes (D160 L2's done-when), and a full run takes several.
+- **`quick resize type=<type>`, then `deploy done` and a quick start's lines, from v1.19,** is a run that only changed the
+  host's size (#0648, D244 B4; [operator.md, A changed size](operator.md#a-changed-size)). **`quick failed` right after its
+  `deploy done`**, with `The deploy left another instance or another type.` or the registry's message, is one that went on in full.
 - **`quick skipped reason=<reason>`, then the full run's lines,** is a full run and says why. The
-  nine reasons are [operator.md's](operator.md#provision): a size, a last full run 7 days old or
+  ten reasons are [operator.md's](operator.md#provision): a type that is not recorded or not in the map, from v1.19 a GPU that is not the one
+  asked for, a last full run 7 days old or
   more, one of the five parts that differs, or a fingerprint that could not be made. **A part that
   differs is expected after a change to what agentspace sends a host**, such as a new operator, and
   the first full run after it records the new fingerprint.
