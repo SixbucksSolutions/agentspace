@@ -29,7 +29,8 @@
 #   - the sharing-violation retry (P23, P27): a lease state file the case holds open without sharing, past the
 #     read's bound, refusing every argument with two retry lines, the line naming the file and the refusal; one
 #     the case releases on the first retry line to reach the ProxyCommand's stderr, never on a timer,
-#     connecting after one or two;
+#     connecting after one or two. A slow read makes fewer retries, by its own rule, so each count is judged by the
+#     time the run took (#0638);
 #   - two records that are one alias's (P22): the first `ready` one is the alias's lease, a stored `ready`
 #     record past its expires_at is skipped and is named `expired` when it is the last, and two that are not
 #     `ready` are refused with the later one's state;
@@ -120,6 +121,26 @@ function Get-NrSnapshotProblems($Before, $H) {
   , $p
 }
 function Get-NrRetryCount($Run) { @($Run.Stderr -split "`r?`n" | Where-Object { $_.Trim() -ceq $RetryLine }).Count }
+# Whether the read's own rule (P23, P27) allows a refusal after $Count retry lines (#0638), as `refusal_is_due` of
+# crates/agentspace-ssh-proxy/tests/not_ready.rs does. $Took is the whole run in milliseconds, and $ReleasedAt when the
+# hold had ended, or $null when it outlasted the run, both from just before the program was started.
+#   - Held throughout: two retries, or fewer once 600 have passed, since the read pauses 400 before each and MUST NOT
+#     start an attempt more than 1000 after its first.
+#   - Released: more than 1000 had passed after a pause, so no attempt followed it; or the last attempt still met the
+#     hold, which was then released only after the pauses before that attempt.
+# $Took is never shorter than the read's own time, so a read that kept the rule always passes; on a slow host one that
+# gave up early can pass too.
+function Test-NrRefusalDue([int]$Count, $ReleasedAt, [double]$Took) {
+  if ($Count -gt 2) { return $false }
+  if ($null -eq $ReleasedAt) { return $(if ($Count -eq 2) { $Took -ge 700 } else { $Took -gt 600 }) }
+  if ($Count -eq 0) { return $false }
+  $Took -gt 1000 -or ($Count -eq 1 -and $Took -gt 600 -and $ReleasedAt -ge 350) -or ($Count -eq 2 -and $ReleasedAt -ge 700)
+}
+# The problem of a refused run whose retry lines do not fit its time, if there is one.
+function Get-NrRetryProblems($Run, $ReleasedAt, [double]$Took) {
+  $n = Get-NrRetryCount $Run
+  if (-not (Test-NrRefusalDue $n $ReleasedAt $Took)) { "There are $n retry lines in a run of $([int]$Took) milliseconds$(if ($null -ne $ReleasedAt) { ", its hold released at $([int]$ReleasedAt)" }), which the read's rule does not allow" }
+}
 # The refusal's line (operator.md, "The refusal's line"). $State is the lease's state, or '' for the line that says
 # the lease records could not be read.
 function Get-NrLineProblems([string]$Line, [string]$State, [string]$Alias, $H) {
@@ -202,7 +223,9 @@ function Invoke-NrHeld($H, $S, [string]$Alias, $Hold, [int]$TimeoutSeconds = 10)
   $psi.RedirectStandardError = $true
   foreach ($k in $childEnv.Keys) { if ($null -eq $childEnv[$k]) { [void]$psi.Environment.Remove($k) } else { $psi.Environment[$k] = [string]$childEnv[$k] } }
   $deadline = [DateTime]::UtcNow.AddSeconds($TimeoutSeconds)
+  $clock = [Diagnostics.Stopwatch]::StartNew()
   $released = $false
+  $releasedAt = $null
   $timedOut = $false
   $lines = [System.Collections.Generic.List[string]]::new()
   $out = [IO.MemoryStream]::new()
@@ -216,16 +239,17 @@ function Invoke-NrHeld($H, $S, [string]$Alias, $Hold, [int]$TimeoutSeconds = 10)
         $line = $task.Result
         if ($null -eq $line) { break }
         $lines.Add($line)
-        if (-not $released -and $line.Trim() -ceq $RetryLine) { $Hold.Dispose(); $released = $true }
+        if (-not $released -and $line.Trim() -ceq $RetryLine) { $Hold.Dispose(); $released = $true; $releasedAt = $clock.Elapsed.TotalMilliseconds }
         $task = $proc.StandardError.ReadLineAsync()
       } elseif ([DateTime]::UtcNow -gt $deadline) { $timedOut = $true; break }
     }
     $left = [Math]::Max(1000, [int]($deadline - [DateTime]::UtcNow).TotalMilliseconds)
     if (-not $timedOut -and -not $proc.WaitForExit($left)) { $timedOut = $true }
     if ($timedOut) { try { $proc.Kill($true) } catch { }; [void]$proc.WaitForExit(10000) }
+    $took = $clock.Elapsed.TotalMilliseconds
     [void]$outTask.Wait(10000)
   } finally { $Hold.Dispose() }
-  [pscustomobject]@{ ExitCode = $(if ($timedOut) { -1 } else { $proc.ExitCode }); Stdout = [Text.UTF8Encoding]::new($false).GetString($out.ToArray()); Stderr = ($lines -join "`n"); TimedOut = $timedOut; Released = $released }
+  [pscustomobject]@{ ExitCode = $(if ($timedOut) { -1 } else { $proc.ExitCode }); Stdout = [Text.UTF8Encoding]::new($false).GetString($out.ToArray()); Stderr = ($lines -join "`n"); TimedOut = $timedOut; Released = $released; ReleasedAt = $releasedAt; Took = $took }
 }
 
 $h = New-ConformanceHome
@@ -363,12 +387,14 @@ try {
     try {
       $r = Invoke-NrRefused $h $S $alias10 @{} 10
       $p1 = Get-NrRefusalProblems $r $S $h $null '' $alias10
+      $clock = [Diagnostics.Stopwatch]::StartNew()
       $r = Invoke-NrRefused $h $S $alias10 @{ AGENTSPACE_DIAGNOSTIC = '1' } 10
+      $took = $clock.Elapsed.TotalMilliseconds
       $p2 = Get-NrRefusalProblems $r $S $h $null '' $alias10 -FileLine
-      if ((Get-NrRetryCount $r) -ne 2) { $p2.Add("There are $(Get-NrRetryCount $r) retry lines, not 2") }
+      foreach ($x in (Get-NrRetryProblems $r $null $took)) { $p2.Add($x) }
     } finally { $fs.Dispose() }
     Write-HpProblems "${sec}: A lease state file the case holds open without sharing past the read's bound refuses a lease alias: exit 1, one line, no tunnel, within 10 seconds (P23)" $p1
-    Write-HpProblems "${sec}: The same hold, with AGENTSPACE_DIAGNOSTIC set: two retry lines, the line naming the file, then the refusal as the last line (P23, P27)" $p2
+    Write-HpProblems "${sec}: The same hold, with AGENTSPACE_DIAGNOSTIC set: two retry lines, or fewer when a retry would have begun too late, the line naming the file, then the refusal as the last line (P23, P27)" $p2
     Write-HpProblems "${sec}: The hold changed nothing in the home" (Get-NrSnapshotProblems $snap $h)
 
     # The same hold past the read's bound refuses an argument that is not of lease alias form too, with
@@ -376,20 +402,28 @@ try {
     # "Which checks show it"; P21, P23, P27; D128).
     foreach ($a in $formless[0..2]) {
       $fs = [IO.File]::Open($leasesPath, 'Open', 'Read', 'None')
+      $clock = [Diagnostics.Stopwatch]::StartNew()
       try { $r = Invoke-NrRefused $h $S $a @{ AGENTSPACE_DIAGNOSTIC = '1' } 10 } finally { $fs.Dispose() }
+      $took = $clock.Elapsed.TotalMilliseconds
       $p = Get-NrRefusalProblems $r $S $h $null '' $a -FileLine
-      if ((Get-NrRetryCount $r) -ne 2) { $p.Add("There are $(Get-NrRetryCount $r) retry lines, not 2") }
-      Write-HpProblems "${fromSec}: The same hold refuses the argument $a, which is not of lease alias form, with AGENTSPACE_DIAGNOSTIC set: two retry lines, then the line naming the file, then the refusal (P21, P23, P27; D128)" $p
+      foreach ($x in (Get-NrRetryProblems $r $null $took)) { $p.Add($x) }
+      Write-HpProblems "${fromSec}: The same hold refuses the argument $a, which is not of lease alias form, with AGENTSPACE_DIAGNOSTIC set: two retry lines, or fewer when a retry would have begun too late, then the line naming the file, then the refusal (P21, P23, P27; D128)" $p
     }
 
     Clear-HpLogs $h $S
     $fs = [IO.File]::Open($leasesPath, 'Open', 'Read', 'None')
     $r = Invoke-NrHeld $h $S $alias10 $fs
-    $p = Get-HpReachedProblems $r $S $HpIdOther
     $n = Get-NrRetryCount $r
-    if ($n -lt 1 -or $n -gt 2) { $p.Add("There are $n retry lines, not 1 or 2") }
-    if (-not $r.Released) { $p.Add('The hold was never released on a retry line') }
-    Write-HpProblems "${sec}: A hold the case releases on the first retry line to reach the ProxyCommand's stderr lets the read through: the ready lease's alias connects, after one or two retry lines, within 10 seconds (P23, P27)" $p
+    # A read that has no attempt left once the file is free is rightly refused (#0638), and so is one whose first attempt
+    # was too slow for any retry, so that the hold was never released on a line.
+    if ($r.ExitCode -eq 1 -or -not $r.Released) {
+      $p = Get-NrRefusalProblems $r $S $h $null '' $alias10 -FileLine
+      foreach ($x in (Get-NrRetryProblems $r $r.ReleasedAt $r.Took)) { $p.Add($x) }
+    } else {
+      $p = Get-HpReachedProblems $r $S $HpIdOther
+      if ($n -lt 1 -or $n -gt 2) { $p.Add("There are $n retry lines, not 1 or 2") }
+    }
+    Write-HpProblems "${sec}: A hold the case releases on the first retry line to reach the ProxyCommand's stderr lets the read through: the ready lease's alias connects, after one or two retry lines, within 10 seconds, or is refused when the read had no attempt left by then (P23, P27)" $p
     $p = New-HpProblems
     if ((Get-HpBytesHash $leasesPath) -cne $leasesHash) { $p.Add('The lease state file changed') }
     if (Test-Path -LiteralPath $leasesLock) { $p.Add('The lease state lock file was made, so the lock was taken') }
