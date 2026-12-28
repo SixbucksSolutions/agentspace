@@ -4,6 +4,7 @@
 RFC 2119 keywords; the capitals are load-bearing. compare-hosts.py sends it; `sudo python3 -I - <PATH> <login PATH>`.
 
 - It MUST change nothing on the host, and MUST NOT print what a file holds.
+- A file that the list leaves unhashed has no size either, unless its entry says so.
 - A line that MAY hold a secret (of cron, fstab, apt's sources and sshd's commands) is told by one harmless word of it
   and 16 hex digits of the SHA-256 of the whole line, so that a difference is still seen.
 - An item it cannot read is recorded as unreadable, and a section that fails says why. Neither MAY be left out.
@@ -26,10 +27,12 @@ import time
 
 LISTS = None  # @LISTS@
 SECONDS = 100
-MOST_HASHED = 256 * 1024 * 1024
+MOST_HASHED = 1024 * 1024 * 1024  # Claude Code's program is over 300 MiB.
 MOST_NORMALISED = 1024 * 1024
 MOST_ENTRIES = 30000
 ROOTS = ["/etc", "/usr/local", "/opt", "/var/lib/agentspace", "/root", "/home/ubuntu"]
+# The board's program. What its help says is compared, since its bytes MAY differ by the way it was built.
+LOCALSWIM = "/usr/local/lib/localswim/localswim"
 UNIT_TYPES = "service,timer,socket,path,target,mount,swap,automount"
 # Files that hold something of the host's own, which the list permits to differ. What is left without it is compared too,
 # as `rest`, so that another change in the file is still seen.
@@ -77,6 +80,7 @@ class Host:
         self.home = "/home/ubuntu"
         self.trees = {t["path"] for t in lists.get("trees", [])}
         self.unhashed = [re.compile(u["pattern"]) for u in lists.get("unhashed", [])]
+        self.sized = [re.compile(u["pattern"]) for u in lists.get("unhashed", []) if u.get("size")]
         self.timed = [(re.compile(t["pattern"]), re.compile(t["line"].encode())) for t in lists.get("timed", [])]
         self.project = lists.get("project", "")
         self.deadline = time.monotonic() + SECONDS
@@ -116,11 +120,11 @@ class Host:
             raise Failed("The collection ran out of time")
         return left
 
-    def run(self, argv, ok=(0,)):
+    def run(self, argv, ok=(0,), cwd=None):
         """The program's output. It is ended when it outlasts its limit, by subprocess.run, which started it."""
         name = os.path.basename(argv[0])
         try:
-            done = subprocess.run(argv, capture_output=True, stdin=subprocess.DEVNULL, timeout=min(30, self.left()),
+            done = subprocess.run(argv, capture_output=True, stdin=subprocess.DEVNULL, timeout=min(30, self.left()), cwd=cwd,
                                   env={**os.environ, "LC_ALL": "C", "SYSTEMD_COLORS": "0", "RUSTUP_AUTO_INSTALL": "0"})
         except FileNotFoundError:
             raise Failed(f"There is no {name}") from None
@@ -201,10 +205,12 @@ def entry(host, path):
         fields["type"] = "dir"
     elif stat.S_ISREG(info.st_mode):
         fields["type"], fields["size"] = "file", str(info.st_size)
-        if any(p.fullmatch(host.normal(path)) for p in host.unhashed):
-            pass
+        named = host.normal(path)
+        if any(p.fullmatch(named) for p in host.unhashed):
+            if not any(p.fullmatch(named) for p in host.sized):
+                del fields["size"]  # The length of a secret is not told either.
         elif info.st_size > MOST_HASHED:
-            fields["sha256"] = "too large to take"
+            fields["sha256"], fields["state"] = "too large to take", "unreadable"
         else:
             try:
                 fields["sha256"], size = digest(host.at(path), host, info.st_size, path)
@@ -330,6 +336,20 @@ def asked(host, program):
     return {"version": plain(out[0])} if out else {"state": "unreadable"}
 
 
+def help_of(host, program):
+    """A hash of what the program's help says, asked with no environment but a home that is not there."""
+    argv = ["/usr/bin/env", "-i", "HOME=/nonexistent", host.at(program), "--help"]
+    if os.geteuid() == 0:
+        argv = ["/usr/sbin/runuser", "-u", "ubuntu", "--"] + argv
+    try:
+        said = host.run(argv, cwd="/")
+    except (Failed, OSError):
+        said = ""
+    if not said.strip():
+        return {"state": "unreadable"}
+    return {"sha256": hashlib.sha256(host.normal(said).encode("utf-8", "surrogateescape")).hexdigest()}
+
+
 def folders(host, pattern):
     return [p for p in host.names(pattern) if os.path.isdir(host.at(p))]
 
@@ -337,6 +357,8 @@ def folders(host, pattern):
 def tools(host):
     rows = []
     home = host.home
+    if os.path.lexists(host.at(LOCALSWIM)):
+        rows.append(("localswim help", help_of(host, LOCALSWIM)))
     fnm = home + "/.local/share/fnm"
     if os.path.lexists(host.at(fnm + "/fnm")):
         rows.append(("fnm", version_or_unreadable(host, fnm + "/fnm")))

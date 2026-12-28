@@ -15,13 +15,17 @@ RFC 2119 keywords; the capitals are load-bearing. Process tool, not product. It 
   v<4 digits>-<arm|amd|win|gpu>-<2 digits><letter>.
 - A difference that compare-hosts-differences.json does not list, with its reason, is a fault. So is another version of
   a package, snap, kernel, program or appx package. A tool's version alone, which comes from the internet at its newest,
-  is told and counted, and is no fault.
-- A unit of one passing run that is still there is a fault, on one side or on both.
+  is told and counted, and is no fault. A tool that moved excuses the content and size of its own files. It MUST NOT
+  excuse one that is missing, empty, or a link that points outside the tool's own folder for that version.
+- A unit of one passing run that is still there is a fault, on one side or on both. So is a unit that failed on both.
 - A section that failed, is empty or is missing on a side MUST NOT count as the same. Neither MAY a thing that was
-  unreadable on both sides, unless the list permits it.
+  unreadable on both sides, unless the list permits it. A file too large to take is unreadable.
+- A file that the list leaves unhashed is counted and said: it was not compared by its content.
 - An entry of the list MAY limit what it permits: `values` (all that MAY stand in a field, on each side), `equals`
-  (the field MUST be what another thing of the same host has), `within` (the sizes are that near) and `but` (the two are
-  equal once what the pattern takes is out).
+  (the field MUST be what another thing of the same host has), `within` (the sizes are that near), `least` (each size is
+  that large at least), `shown` (each side has this row under tools, which tells what the thing itself cannot) and `but`
+  (the two are equal once what the pattern takes is out).
+- An unhashed file has no size in a document, unless its entry says `size`: true, which no file with a token may.
 
 Exit 0: no difference that is not listed. 1: a fault, each named. 2: refused, or something could not be compared.
 """
@@ -53,8 +57,15 @@ VERSIONED = ("packages", "snaps", "tools", "kernel", "programs", "appx")
 MOVES_FREELY = ("tools",)
 # The units a set-up makes for one run of its own, which are gone once it is done. Numbered keys count too.
 PASSING = re.compile(r"(?:agentspace-setup|run-[^/]*)\.service(?: #[0-9]+)?")
-# The fields of a thing that a new version of its package changes. An owner or a mode is not one of them.
+# The fields of a thing that a new version of its package changes. An owner or a mode is not one of them. Presence and a
+# link's target follow a version that is a fault by itself. Else presence never follows, and a target only as below.
 FOLLOW = ("sha256", "size", "target", "presence")
+# Where a tool's own links point, with <v> for its version.
+TOOL_TARGETS = {
+    "tools:claude": "/home/ubuntu/.local/share/claude/versions/<v>",
+    "tools:node": "/home/ubuntu/.local/share/fnm/node-versions/v<v>/installation",
+}
+TOO_LARGE = "too large to take"
 MEMBERS = {
     "trees": ("path", "systems", "reason"),
     "unhashed": ("pattern", "systems", "reason"),
@@ -64,7 +75,7 @@ MEMBERS = {
     "differences": ("section", "pattern", "fields", "systems", "reason"),
 }
 # What an entry MAY also have, to permit less than any difference in its fields.
-LIMITS = {"differences": ("values", "equals", "within", "but")}
+LIMITS = {"differences": ("values", "equals", "within", "least", "shown", "but"), "unhashed": ("size",)}
 # Keys that no host has. A pattern that takes one of them takes everything.
 NO_KEYS = ("zq never a key", "/zq/never/a/key", "C:/zq/never/a/key")
 CUT_AT = 3_000_000
@@ -144,6 +155,12 @@ def check_limits(where, entry):
         raise Refused(f"{where} names no thing to be equal to")
     if "within" in entry and not (type(entry["within"]) is int and entry["within"] > 0 and "size" in entry["fields"]):
         raise Refused(f"{where} has a within that is no number of bytes for a size")
+    if "least" in entry and not (type(entry["least"]) is int and entry["least"] > 0 and "size" in entry["fields"]):
+        raise Refused(f"{where} has a least that is no number of bytes for a size")
+    if "shown" in entry and not (isinstance(entry["shown"], str) and entry["shown"]):
+        raise Refused(f"{where} names no row of the tools to be shown")
+    if "size" in entry and entry["size"] is not True:
+        raise Refused(f"{where} has a size that is not true")
     if "but" in entry:
         try:
             but = re.compile(entry["but"])
@@ -194,6 +211,8 @@ def parse(text, which):
             for fields, key in rows:
                 if not isinstance(key, str) or not all(isinstance(v, str) for v in fields.values()):
                     raise Refused(broken)
+                if fields.get("sha256") == TOO_LARGE:  # A size alone MUST NOT make two files the same.
+                    fields = {**fields, "state": "unreadable"}
                 read.append((shown(key), {f: shown(v) for f, v in fields.items()}))
             if name in sections or not isinstance(reason, str):
                 raise Refused(broken)
@@ -254,6 +273,11 @@ def short(field, value):
     return value if len(value) <= 100 else value[:100] + "..."
 
 
+def unreadable(fields):
+    """Whether a thing, or one of a family that became one row, could not be read."""
+    return "unreadable" in fields.get("state", "").split(", ")
+
+
 def permits(entry, field, things, sides):
     """Whether the entry's limits let this field differ. `things` are the two sides' fields, `sides` their sections."""
     present = [(thing, side) for thing, side in zip(things, sides) if thing is not None]
@@ -263,6 +287,11 @@ def permits(entry, field, things, sides):
     if "equals" in entry:
         for thing, side in present:
             if thing.get(field) is None or thing.get(field) != side.get(entry["equals"], {}).get(field):
+                return False
+    if "least" in entry:  # It binds every field of the entry: a thing that is too small is not what the reason says.
+        for thing, _ in present:
+            size = thing.get("size", "")
+            if not size.isdigit() or int(size) < entry["least"]:
                 return False
     both = [thing.get(field) for thing, _ in present]
     if field == "size" and "within" in entry:
@@ -281,17 +310,22 @@ class Comparison:
         self.differences = [(e, re.compile(e["pattern"])) for e in mine["differences"]]
         self.generated = [(re.compile(e["pattern"]), e["package"]) for e in mine["generated"]]
         self.renamed = mine["renamed"]
+        case = re.IGNORECASE if system in WINDOWS else 0  # As the collector of each system matches them.
+        self.unhashed = [re.compile(e["pattern"], case) for e in mine["unhashed"]]
+        self.by_content = 0
         self.used = set()
         self.faults, self.moves, self.apart, self.refusals = [], {}, [], []
         self.excused = []
         self.things = self.listed = 0
         self.sides = ({}, {})
+        self.tools = ({}, {})
 
     def is_listed(self, section, key, field):
         found = False
         things = (self.sides[0].get(key), self.sides[1].get(key))
         for number, (entry, pattern) in enumerate(self.differences):
             if entry["section"] == section and field in entry["fields"] and pattern.fullmatch(key) \
+                    and ("shown" not in entry or all(entry["shown"] in tools for tools in self.tools)) \
                     and permits(entry, field, things, self.sides):
                 self.used.add(number)
                 found = True
@@ -318,10 +352,25 @@ class Comparison:
                     return package
         return None
 
+    def follows(self, owner, field, one, two):
+        """Whether a difference goes with its owner's new version, and so is no fault of its own."""
+        move = self.moves.get(owner)
+        if move is None or field not in FOLLOW:
+            return False
+        if field == "size":
+            return "0" not in (one, two)  # An emptied program is as good as a missing one.
+        section = owner.partition(":")[0]
+        if field == "sha256" or (section in VERSIONED and section not in MOVES_FREELY and not move["listed"]):
+            return True
+        template = TOOL_TARGETS.get(owner)
+        if field != "target" or template is None:
+            return False
+        return one == template.replace("<v>", move["from"]) and two == template.replace("<v>", move["to"])
+
     def difference(self, section, key, field, one, two, owner):
         if self.is_listed(section, key, field):
             self.listed += 1
-        elif owner in self.moves and field in FOLLOW:
+        elif self.follows(owner, field, one, two):
             self.moves[owner]["with"].add((section, key))
         elif field == "presence":
             side = "first" if one is not None else "second"
@@ -346,6 +395,17 @@ class Comparison:
                 if PASSING.fullmatch(key) or fields.get("enabled") == "transient":
                     self.faults.append(f"Fault: {section} {key}: a unit of one passing run is still there, on the {side}")
 
+    def failed(self, section, one, two):
+        """A unit that failed on one side alone is a difference already. One that failed on both is a fault too."""
+        for key in sorted(one.keys() & two.keys()):
+            if one[key].get("active") == "failed" and two[key].get("active") == "failed":
+                self.faults.append(f"Fault: {section} {key}: the unit failed, on both sides")
+
+    def not_by_content(self, key, one, two):
+        """Whether the list left this file unhashed, so that its content was not compared."""
+        return any(p.fullmatch(key) for p in self.unhashed) and all(
+            "sha256" not in f and f.get("type") not in ("dir", "link") and not unreadable(f) for f in (one, two))
+
     def section(self, section, one, two):
         self.sides = (one, two)
         for key in sorted(one.keys() | two.keys()):
@@ -355,7 +415,8 @@ class Comparison:
                 self.things += 1
                 self.difference(section, key, "presence", None if a is None else "", None if b is None else "", owner)
                 continue
-            if a.get("state") != "unreadable" or b.get("state") != "unreadable":
+            found = len(self.faults)
+            if not (unreadable(a) and unreadable(b)):
                 self.things += 1
             elif self.may_be_unreadable(section, key):
                 self.excused.append(f"Not compared, as the list permits, unreadable on both: {section} {key}")
@@ -367,6 +428,8 @@ class Comparison:
                 if field == "version" and f"{section}:{key}" in self.moves and section in VERSIONED:
                     continue
                 self.difference(section, key, field, a.get(field), b.get(field), owner)
+            if section == "files" and len(self.faults) == found and self.not_by_content(key, a, b):
+                self.by_content += 1
 
     def run(self, one, two):
         expected = SECTIONS[family(self.system)]
@@ -383,6 +446,7 @@ class Comparison:
                     sides.append(keyed(rows, patterns, packages))
             if len(sides) == 2:
                 ready[name] = sides
+        self.tools = ready.get("tools", self.tools)
         for name in expected:
             if name in ready and name in VERSIONED:
                 self.moved(name, *ready[name])
@@ -392,6 +456,7 @@ class Comparison:
         for name in ("units", "running"):
             if name in ready:
                 self.passing(name, *ready[name])
+                self.failed(name, *ready[name])
 
     def report(self):
         moved, versions = [], []
@@ -408,7 +473,10 @@ class Comparison:
             else:
                 versions.append(f"Fault: {name} has another version, {change}")
         faults = versions + self.faults
-        lines = self.refusals + moved + self.excused + self.apart + faults
+        lines = self.refusals + moved + self.excused + self.apart
+        if self.by_content:
+            lines.append(f"Not compared by content, by the list: {self.by_content} files")
+        lines += faults
         for number, (entry, _) in enumerate(self.differences):
             if number not in self.used:
                 lines.append(f"Unused entry on the list: {entry['section']} {entry['pattern']} {','.join(entry['fields'])}")

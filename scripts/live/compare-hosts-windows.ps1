@@ -2,8 +2,10 @@
 # there as one line of JSON (#0651, D244 B8). compare-hosts.py sends it. RFC 2119 keywords; the capitals are load-bearing.
 #
 # - It MUST change nothing on the host, and MUST NOT print what a file holds or what an environment variable says.
-# - A service's command and a task's action MAY hold a secret. Each is told by the program it starts and 16 hex digits
-#   of the SHA-256 of the whole line, so that a difference is still seen.
+# - A file that the list leaves unhashed has no size either, unless its entry says so. A variable or a registry value
+#   whose name tells of a secret is told as set or empty.
+# - A service's command, a task's action and sshd's commands MAY hold a secret. Each is told by 16 hex digits of the
+#   SHA-256 of the whole line and one harmless word of it, so that a difference is still seen.
 # - An item it cannot read is recorded as unreadable, and a section that fails says why. Neither MAY be left out.
 # - The line begins `COMPARE-HOSTS ` and every value in it is a string. A row is [fields, key]: the transport's mask
 #   takes out whatever follows a key named token, secret or password, so no such name MAY come before a value here.
@@ -17,8 +19,14 @@ $script:clock = [System.Diagnostics.Stopwatch]::StartNew()
 $script:swaps = @()
 $script:trees = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
 $script:unhashed = @()
+$script:sized = @()
+# The board's program. What its help says is compared, since its bytes MAY differ by the way it was built.
+$script:localswim = 'C:\ProgramData\agentspace\localswim\localswim.exe'
+# Names that tell of a secret: secret-places-windows.ps1's $spEnvironmentName, and two wider words.
+$script:secretName = 'TOKEN|SECRET|PASSWORD|PASSWD|API_?KEY|ACCESS_KEY|PRIVATE_KEY|CREDENTIAL|' +
+    'CONN(?:ECTION)?_?STR|AUTH(?!ORIT|OR)|(?<![A-Za-z])PAT(?![A-Za-z])|passw|key'
 $mostNormalised = 1MB
-$mostHashed = 256MB
+$mostHashed = 1GB  # Claude Code's program is over 300 MB.
 $mostEntries = 30000
 $agentProfile = 'C:\Users\agent'
 
@@ -59,8 +67,15 @@ function Test-CompareTime {
 }
 
 # A program's output. It is ended past its limit through the object that started it, never by its number.
-function Invoke-CompareProgram([string]$FilePath, [string[]]$ArgumentList, [int]$LimitSeconds = 20) {
+# With -Only, the program gets those variables and no other, and starts at the root of its drive.
+function Invoke-CompareProgram([string]$FilePath, [string[]]$ArgumentList, [int]$LimitSeconds = 20,
+    [System.Collections.IDictionary]$Only) {
     $start = [System.Diagnostics.ProcessStartInfo]::new($FilePath)
+    if ($Only) {
+        $start.Environment.Clear()
+        foreach ($name in $Only.Keys) { $start.Environment[$name] = [string]$Only[$name] }
+        $start.WorkingDirectory = [System.IO.Path]::GetPathRoot($FilePath)
+    }
     foreach ($one in $ArgumentList) { [void]$start.ArgumentList.Add($one) }
     $start.UseShellExecute = $false
     $start.RedirectStandardOutput = $true
@@ -130,9 +145,15 @@ function Get-CompareEntry([System.IO.FileSystemInfo]$Item) {
         $hidden = $false
         $named = ConvertTo-CompareName $path
         foreach ($pattern in $script:unhashed) { if ($named -imatch ('\A(?:' + $pattern + ')\z')) { $hidden = $true } }
-        if ($hidden) { return $fields }
+        if ($hidden) {
+            $sized = $false
+            foreach ($pattern in $script:sized) { if ($named -imatch ('\A(?:' + $pattern + ')\z')) { $sized = $true } }
+            if (-not $sized) { $fields.Remove('size') }
+            return $fields
+        }
         if ($Item.Length -gt $mostHashed) {
             $fields.sha256 = 'too large to take'
+            $fields.state = 'unreadable'
             return $fields
         }
         try {
@@ -230,7 +251,23 @@ function Get-CompareVersion([string]$Path) {
     return ConvertTo-ComparePlain $version.Trim()
 }
 
+# A hash of what the program's help says, asked with no variable but Windows' folder and a home that is not there.
+function Add-CompareHelp($Rows, [string]$Name, [string]$Path) {
+    $only = @{}
+    foreach ($one in 'USERPROFILE', 'HOME', 'APPDATA', 'LOCALAPPDATA') { $only[$one] = 'C:\nonexistent' }
+    if ($env:SystemRoot) { $only.SystemRoot = $env:SystemRoot }
+    try {
+        $said = [string](Invoke-CompareProgram $Path @('--help') -Only $only)
+        if (-not $said.Trim()) { throw [InvalidOperationException]::new('No help was told') }
+        $bytes = [System.Text.Encoding]::UTF8.GetBytes((ConvertTo-CompareName $said))
+        Add-CompareRow $Rows $Name ([ordered]@{ sha256 = Get-CompareHash $bytes })
+    } catch {
+        Add-CompareRow $Rows $Name ([ordered]@{ state = 'unreadable' })
+    }
+}
+
 function Get-CompareTools($Rows) {
+    if (Test-Path -LiteralPath $script:localswim -PathType Leaf) { Add-CompareHelp $Rows 'localswim help' $script:localswim }
     $known = [ordered]@{
         pwsh = 'C:\Program Files\PowerShell\7\pwsh.exe'
         git = 'C:\Program Files\Git\cmd\git.exe'
@@ -337,13 +374,26 @@ function Get-CompareGroups($Rows) {
     }
 }
 
+# A value of sshd's that MAY hold a secret, as compare-hosts-linux.py hides it: a hash of the line, and one harmless word.
+function ConvertTo-CompareHidden([string]$Key, [string]$Value) {
+    $word = ($Value.Trim() -split '\s+')[0]
+    if ($word -match '^([A-Za-z_][A-Za-z0-9_]*)\s*=') { $word = $Matches[1] + '=' }
+    elseif ($word -notmatch '^[A-Za-z0-9_.+/-]+$') { $word = '(a line)' }
+    $hash = (Get-CompareHash ([System.Text.Encoding]::UTF8.GetBytes($Key + ' ' + $Value))).Substring(0, 16)
+    return '#' + $hash + ' ' + $word
+}
+
 function Get-CompareSshd($Rows) {
     $found = [ordered]@{}
     foreach ($line in ((Invoke-CompareProgram 'C:\Windows\System32\OpenSSH\sshd.exe' @('-T')) -split "`n")) {
         $key, $value = $line.Trim() -split ' ', 2
         if (-not $key) { continue }
         if (-not $found.Contains($key)) { $found[$key] = @() }
-        $found[$key] += ConvertTo-CompareName ([string]$value)
+        $value = ConvertTo-CompareName ([string]$value)
+        if (($key -eq 'setenv' -or $key -like '*command') -and $value -ne 'none') {
+            $value = ConvertTo-CompareHidden ([string]$key) $value
+        }
+        $found[$key] += $value
     }
     foreach ($key in $found.Keys) { Add-CompareRow $Rows $key ([ordered]@{ value = $found[$key] -join '; ' }) }
 }
@@ -355,14 +405,20 @@ function Get-ComparePath($Rows) {
     }
 }
 
-# The variables' names, with a hash of what each says, and no hash where the name tells of a secret.
+# What a variable or a registry value says: a hash, or set or empty where its name tells of a secret.
+function Add-CompareSaid([System.Collections.IDictionary]$Fields, [string]$Name, [string]$Said) {
+    if ($Name -match $script:secretName) {
+        $Fields.value = $(if ($Said) { 'set' } else { 'empty' })
+    } else {
+        $Fields.hash = Get-CompareHash ([System.Text.Encoding]::UTF8.GetBytes((ConvertTo-CompareName $Said)))
+    }
+}
+
+# The variables' names, with what each says.
 function Get-CompareVariables($Rows, [string]$Scope, [System.Collections.IDictionary]$Variables) {
     foreach ($name in @($Variables.Keys | Sort-Object)) {
         $fields = [ordered]@{ there = 'yes' }
-        if ($name -notmatch 'token|secret|passw|credential|key') {
-            $said = ConvertTo-CompareName ([string]$Variables[$name])
-            $fields.hash = Get-CompareHash ([System.Text.Encoding]::UTF8.GetBytes($said))
-        }
+        Add-CompareSaid $fields $name ([string]$Variables[$name])
         Add-CompareRow $Rows ($Scope + ' ' + $name) $fields
     }
 }
@@ -450,16 +506,14 @@ function Get-CompareTime($Rows) {
     Add-CompareRow $Rows 'system locale' ([ordered]@{ value = (Get-WinSystemLocale).Name })
 }
 
-# Every value under a key, for keys whose value names are not known here: hashed, never shown.
+# Every value under a key, for keys whose value names are not known here: hashed or told as set, never shown.
 function Get-CompareKeyTree($Rows, [string]$Path) {
     if (-not (Test-Path -LiteralPath $Path)) { return }
     foreach ($key in @((Get-Item -LiteralPath $Path)) + @(Get-ChildItem -LiteralPath $Path -Recurse)) {
         foreach ($name in $key.GetValueNames()) {
             $fields = [ordered]@{ there = 'yes' }
-            if ($name -notmatch 'token|secret|passw|credential|key') {
-                $said = (@($key.GetValue($name)) | ForEach-Object { [string]$_ }) -join ' '
-                $fields.hash = Get-CompareHash ([System.Text.Encoding]::UTF8.GetBytes((ConvertTo-CompareName $said)))
-            }
+            $said = (@($key.GetValue($name)) | ForEach-Object { [string]$_ }) -join ' '
+            Add-CompareSaid $fields $name $said
             Add-CompareRow $Rows ($key.Name.Replace('\', '/') + ' : ' + $name) $fields
         }
     }
@@ -579,6 +633,8 @@ function Invoke-CompareHosts {
         $project = [string]$lists.project
         foreach ($tree in @($lists.trees)) { [void]$script:trees.Add([string]$tree.path) }
         $script:unhashed = @($lists.unhashed | ForEach-Object { [string]$_.pattern })
+        $sized = @($lists.unhashed | Where-Object { $_.PSObject.Properties['size'] -and $_.size })
+        $script:sized = @($sized | ForEach-Object { [string]$_.pattern })
     }
     $machine = ''
     $addresses = @()

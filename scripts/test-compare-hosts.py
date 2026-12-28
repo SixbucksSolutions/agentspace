@@ -313,8 +313,62 @@ class Versions(Case):
             one["sections"]["files"][0].append([{"sha256": "a"}, f"/home/ubuntu/.cargo/bin/{name}"])
             return one, two
 
-        self.assertEqual(self.compare_two(*documents("cargo-clippy"))[0], 0)
-        self.assertEqual(self.compare_two(*documents("cargo-nextest"))[0], 1)
+        for name in ("cargo", "rustc", "cargo-clippy", "cargo-nextest"):
+            with self.subTest(name):
+                code, lines = self.compare_two(*documents(name))
+                self.assertEqual((code, self.faults(lines)),
+                                 (1, [f"Fault: files /home/ubuntu/.cargo/bin/{name}: only on the first"]))
+
+    def moved_tool(self, tool, old, new, key, first, second):
+        """Two documents in which `tool` moved, each with `key` as given. None leaves it out."""
+        documents = (made_up(), made_up())
+        for document, version, fields in zip(documents, (old, new), (first, second)):
+            document["sections"]["tools"][0].append([{"version": version}, tool])
+            if fields is not None:
+                document["sections"]["files"][0].append([fields, key])
+        return self.compare_two(*documents)
+
+    def test_a_moved_tool_hides_no_missing_or_emptied_program(self):
+        key, there = "/home/ubuntu/.local/bin/uvx", {"sha256": "a" * 64, "size": "9000"}
+        for first, second in ((there, None), (None, there)):
+            code, lines = self.moved_tool("uv", "0^9", "0^10", key, first, second)
+            self.assertEqual(code, 1, lines)
+            self.assertIn(f"Fault: files {key}: only on the", self.faults(lines)[0])
+        code, lines = self.moved_tool("uv", "0^9", "0^10", key, there, {"sha256": "b" * 64, "size": "0"})
+        self.assertEqual((code, self.faults(lines)), (1, [f"Fault: files {key}: size differs, 9000 -> 0"]))
+        self.assertEqual(self.moved_tool("uv", "0^9", "0^10", key, there, {"sha256": "b" * 64, "size": "9100"})[0], 0)
+
+    def test_a_tools_link_follows_only_inside_its_own_folder(self):
+        claude = "/home/ubuntu/.local/share/claude/versions/"
+        node = "/home/ubuntu/.local/share/fnm/node-versions/"
+        cases = [("claude", "/home/ubuntu/.local/bin/claude", "2^1", "2^2", claude + "2^1",
+                  claude + "2^2", ["/tmp/evil", claude + "2^2^evil", claude + "2^2/../x", "/tmp/2^2"]),
+                 ("node", "/home/ubuntu/.local/share/fnm/aliases/default", "24^1^0", "24^2^0",
+                  node + "v24^1^0/installation", node + "v24^2^0/installation",
+                  ["/tmp/v24^2^0/installation", node + "v24^2^0/other"])]
+        for tool, key, old, new, before, after, wrong in cases:
+            link = lambda target: {"type": "link", "target": target}
+            with self.subTest(tool):
+                code, lines = self.moved_tool(tool, old, new, key, link(before), link(after))
+                self.assertEqual(code, 0, lines)
+                for target in wrong:
+                    code, lines = self.moved_tool(tool, old, new, key, link(before), link(target))
+                    self.assertEqual(code, 1, (target, lines))
+                    self.assertIn(f"files {key}: target differs", self.faults(lines)[0])
+                code, lines = self.moved_tool(tool, old, new, key, link("/tmp/evil"), link(after))
+                self.assertEqual(code, 1, lines)
+        # A tool with no folder of its own for links excuses none.
+        link = lambda target: {"type": "link", "target": target}
+        self.assertEqual(self.moved_tool("uv", "1", "2", "/home/ubuntu/.local/bin/uv", link("1"), link("2"))[0], 1)
+
+    def test_a_listed_version_of_a_package_still_hides_no_missing_file(self):
+        one, two = self.documents()
+        listed = entry(section="packages", pattern="^(?:openssl|ca-certificates)$", fields=["version"])
+        code, lines = self.compare_two(one, two, [listed])
+        # A list of its own says nothing of what generated a file, so the bundle's difference is a fault here too.
+        self.assertEqual((code, self.faults(lines)), (1, [
+            "Fault: files /etc/ssl/certs/ca-certificates.crt: sha256 differs, 3.0.1 -> 3.0.2",
+            "Fault: files /etc/ssl/new.cnf: only on the second"]))
 
     def test_an_owner_or_a_mode_does_not_follow_a_moved_version(self):
         one, two = self.documents()
@@ -446,6 +500,12 @@ class Lists(Case):
                  ({"differences": [entry(but="(")]}, "has a but that does not read"),
                  ({"differences": [entry(but=".*")]}, "has a but that takes everything"),
                  ({"unhashed": [{**good, "within": 4}]}, "has an unknown member: within"),
+                 ({"unhashed": [{**good, "size": False}]}, "has a size that is not true"),
+                 ({"differences": [entry(size=True)]}, "has an unknown member: size"),
+                 ({"differences": [entry(shown="")]}, "names no row of the tools"),
+                 ({"differences": [entry(least=4)]}, "has a least that is no number"),
+                 ({"differences": [entry(fields=["size"], least=0)]}, "has a least that is no number"),
+                 ({"differences": [entry(fields=["size"], least="4")]}, "has a least that is no number"),
                  ([], "is no object")]
         document = self.put("a.json", text_of(made_up()))
         for number, (lists, wanted) in enumerate(cases):
@@ -471,6 +531,38 @@ class Lists(Case):
         self.assertEqual(self.compare_two(*documents("/etc/ssh/sshd_config", "sha256"))[0], 1)
 
 
+class Secrets(Case):
+    """No length and no hash of a secret in a document."""
+
+    def test_no_file_that_holds_a_token_is_sized_or_hashed(self):
+        names = [".config/agentspace/bot.env", ".config/agentspace/github.env", ".config/agentspace/gh/hosts.yml",
+                 ".config/gh/hosts.yml", ".netrc", "_netrc", ".git-credentials", ".npmrc", "work/x/.npmrc", ".pypirc",
+                 ".claude.json", ".claude/.credentials.json", ".codex/auth.json", ".cargo/credentials.toml",
+                 ".aws/credentials", "x/hosts.yml", "leases.json", "x/server-state.conf", "x/tailscaled.state",
+                 "tailscale-join-key", ".bash_history"]
+        lists = compare.read_lists(compare.LISTS)
+        keys = {"/etc/ssh/ssh_host_ed25519_key": True, "/etc/shadow": False, "/etc/openssl.cnf": None}
+        keys.update({f"/home/ubuntu/{n}": False for n in names})
+        keys["/var/lib/agentspace/tailscale-join-key"] = False
+        for key in keys:
+            self.put(f"made{key}", "made-up")
+        rows = dict(linux.files(linux.Host(lists, top=self.path("made"), name="zzhost")))
+        for key, sized in keys.items():
+            with self.subTest(key):
+                self.assertEqual("sha256" in rows[key], sized is None)
+                self.assertEqual("size" in rows[key], sized is not False)
+        unhashed = [(re.compile(e["pattern"]), e.get("size")) for e in lists["unhashed"] if "windows/amd64" in e["systems"]]
+        windows = [n for n in names if not n.startswith(".config/gh/")]
+        paths = [f"C:/Users/agent/{n}" for n in windows] + ["C:/Users/agent/AppData/Roaming/GitHub CLI/hosts.yml",
+                                                            "C:/ProgramData/agentspace/tailscale-join-key",
+                                                            "C:/ProgramData/agentspace/github.env"]
+        for path in paths:
+            with self.subTest(path):
+                found = [size for pattern, size in unhashed if pattern.fullmatch(path)]
+                self.assertTrue(found, "It would be hashed")
+                self.assertFalse(any(found), "Its size would be told")
+
+
 class Limits(Case):
     """What each entry of the shipped list permits, and what it does not."""
 
@@ -486,7 +578,7 @@ class Limits(Case):
         return self.compare_two(*self.pair_of(*args, **kwargs))[0]
 
     def test_a_unit_that_failed_is_a_fault_whatever_starts_it(self):
-        for key in ("apt-daily.service", "logrotate.service", "ua-timer.service", "snapd.service"):
+        for key in ("apt-daily.service", "logrotate.service", "ua-timer.service", "polkit.service"):
             with self.subTest(key):
                 for first, second in (("active", "inactive"), ("activating", "deactivating")):
                     self.assertEqual(self.code("units", key, {"active": first}, {"active": second}), 0)
@@ -571,7 +663,6 @@ class Limits(Case):
     def test_sizes_that_may_differ_must_be_near(self):
         cases = [("linux/arm64", "/etc/ssh/ssh_host_rsa_key", 16), ("linux/arm64", "/etc/ssh/ssh_host_rsa_key.pub", 16),
                  ("linux/arm64", "/etc/ssl/certs/ssl-cert-snakeoil.pem", 200),
-                 ("linux/arm64", "/home/ubuntu/.claude.json", 256),
                  ("linux/arm64", "/opt/aws/amazon-cloudwatch-agent/var/amazon-cloudwatch-agent.pid", 8),
                  ("windows/amd64", "C:/ProgramData/ssh/ssh_host_rsa_key", 16),
                  ("windows/amd64", "C:/ProgramData/ssh/ssh_host_rsa_key.pub", 16),
@@ -584,11 +675,119 @@ class Limits(Case):
                 self.assertEqual(self.code("files", key, size(1000), size(1001 + within), system=system), 1)
                 self.assertEqual(self.code("files", key, size(0), size(2000), system=system), 1)
 
-    def test_a_registry_hive_that_is_missing_is_a_fault(self):
-        for key, wanted in (("C:/Users/agent/NTUSER.DAT", 1), ("C:/Users/agent/ntuser.ini", 1),
-                            ("C:/Users/agent/ntuser.dat.LOG1", 1), ("C:/Users/agent/NTUSER.DAT{x}.TM.blf", 0)):
-            self.assertEqual(self.code("files", key, {"size": "5"}, None, system="windows/amd64"), wanted, key)
-            self.assertEqual(self.code("files", key, {"size": "5"}, {"size": "500000"}, system="windows/amd64"), 0, key)
+    def test_a_registry_hive_that_is_missing_or_of_another_size_is_a_fault(self):
+        def code(key, first, second):
+            sizes = [None if n is None else {"size": str(n)} for n in (first, second)]
+            return self.code("files", key, *sizes, system="windows/amd64")
+
+        for key in ("C:/Users/agent/NTUSER.DAT", "C:/Users/agent/ntuser.ini", "C:/Users/agent/ntuser.dat.LOG1",
+                    "C:/Users/agent/NTUSER.DAT{x}.TM.blf"):
+            self.assertEqual(code(key, 786432, None), 1, key)
+        for key in ("C:/Users/agent/NTUSER.DAT", "C:/Users/agent/ntuser.dat.LOG2", "C:/Users/agent/NTUSER.DAT{x}.TM.blf"):
+            self.assertEqual(code(key, 786432, 786432 + 262144), 0, key)
+            self.assertEqual(code(key, 786432, 786433 + 262144), 1, key)
+            self.assertEqual(code(key, 786432, 0), 1, key)
+        self.assertEqual(code("C:/Users/agent/ntuser.ini", 20, 21), 1)
+
+    def test_the_hives_transaction_files_are_counted_whatever_their_identifiers(self):
+        def document(*identifiers):
+            made = made_up("windows/amd64")
+            for one in identifiers:
+                made["sections"]["files"][0] += [
+                    [{"type": "file", "size": "65536"}, f"C:/Users/agent/NTUSER.DAT{{{one}}}.TM.blf"],
+                    [{"type": "file", "size": "524288"}, f"C:/Users/agent/NTUSER.DAT{{{one}}}.TMContainer01.regtrans-ms"]]
+            return made
+
+        code, lines = self.compare_two(document("aa"), document("bb"))
+        self.assertEqual(code, 0, lines)
+        for first, second in ((("aa",), ()), (("aa", "bb"), ("cc",))):
+            code, lines = self.compare_two(document(*first), document(*second))
+            self.assertEqual(code, 1, lines)
+
+    def test_a_network_name_file_may_differ_by_a_few_bytes(self):
+        fields = lambda n: {"sha256": str(n), "size": str(n)}
+        key = "/etc/iscsi/initiatorname.iscsi"
+        self.assertEqual(self.code("files", key, fields(360), fields(376)), 0)
+        self.assertEqual(self.code("files", key, fields(360), fields(377)), 1)
+        self.assertEqual(self.code("files", key, fields(360), fields(0)), 1)
+
+    def test_a_log_that_is_missing_is_a_fault(self):
+        for system, key in (("linux/arm64", "/opt/aws/amazon-cloudwatch-agent/logs/amazon-cloudwatch-agent.log"),
+                            ("windows/amd64", "C:/ProgramData/ssh/logs/sshd.log")):
+            fields = {"sha256": "a", "size": "9"}
+            self.assertEqual(self.code("files", key, fields, None, system=system), 1, key)
+            self.assertEqual(self.code("files", key, fields, {"sha256": "b", "size": "90"}, system=system), 0, key)
+
+    # ---- The board's program, what is too large, what is not compared by content and what failed.
+
+    def test_the_boards_program_may_be_smaller_and_no_other_program(self):
+        for system, key in (("linux/arm64", "/usr/local/lib/localswim/localswim"),
+                            ("windows/amd64", "C:/ProgramData/agentspace/localswim/localswim.exe")):
+            def documents(first, second, helps=("h", "h")):
+                pair = self.pair_of("files", key, {"sha256": "a", "size": str(first)}, {"sha256": "b", "size": str(second)},
+                                    system=system)
+                for document, said in zip(pair, helps or ()):
+                    document["sections"]["tools"][0].append([{"sha256": said}, "localswim help"])
+                return pair
+
+            with self.subTest(system):
+                self.assertEqual(self.compare_two(*documents(14300000, 10000000))[0], 0)
+                self.assertEqual(self.compare_two(*documents(8000000, 8000000))[0], 0)
+                for first, second in ((4900000, 0), (9000000, 7999999), (7999999, 9000000), (5000000, 5000000)):
+                    self.assertEqual(self.compare_two(*documents(first, second))[0], 1, (first, second))
+                self.assertEqual(self.compare_two(*documents(14300000, 10000000, None))[0], 1, "No help was collected")
+                code, lines = self.compare_two(*documents(10000000, 10000000, ("h", "another program's")))
+                self.assertEqual(code, 1, lines)
+                self.assertTrue(self.faults(lines)[0].startswith("Fault: tools localswim help: sha256 differs"), lines)
+
+    def test_a_file_too_large_to_take_is_not_the_same_by_its_size(self):
+        fields = {"type": "file", "size": "300000000", "sha256": "too large to take"}
+        for given in (fields, {**fields, "state": "unreadable"}):
+            code, lines = self.compare_two(*self.pair_of("files", "/opt/x", given, dict(given)))
+            self.assertEqual(code, 2, lines)
+            self.assertIn("Not compared, unreadable on both: files /opt/x", lines)
+        named = entry(pattern="^/opt/x$", fields=["state"], values={"state": ["unreadable"]})
+        self.assertEqual(self.compare_two(*self.pair_of("files", "/opt/x", fields, fields), [named])[0], 0)
+        self.assertEqual(self.code("files", "/opt/x", fields, {**fields, "sha256": "a"}), 1)
+
+    def test_a_family_with_one_unreadable_member_on_both_is_not_compared(self):
+        def document():
+            made = made_up()
+            for time, fields in (("1700000000000", {"state": "unreadable"}), ("1700000000001", {})):
+                made["sections"]["files"][0].append([fields, f"/home/ubuntu/.claude/backups/.claude.json.backup.{time}"])
+            return made
+
+        self.assertEqual(self.compare_two(document(), document())[0], 2)
+
+    def test_what_is_not_compared_by_content_is_counted_in_one_line(self):
+        one, two = made_up(), made_up()
+        for document in (one, two):
+            document["sections"]["files"][0] += [
+                [{"type": "file", "mode": "0600"}, "/home/ubuntu/.netrc"],
+                [{"type": "file", "size": "411"}, "/etc/ssh/ssh_host_ed25519_key"],
+                [{"type": "file", "mode": "0640"}, "/etc/shadow"],
+                [{"type": "dir"}, "/home/ubuntu/.config/localswim/dir"],
+                [{"type": "file", "sha256": "a"}, "/home/ubuntu/.npmrc"]]
+        code, lines = self.compare_two(one, two)
+        self.assertEqual(code, 0, lines)
+        self.assertIn("Not compared by content, by the list: 3 files", lines)
+        fields_of(two, "files", "/etc/shadow")["mode"] = "0644"
+        code, lines = self.compare_two(one, two)
+        self.assertEqual(code, 1, lines)
+        self.assertIn("Not compared by content, by the list: 2 files", lines)
+        self.assertFalse(any(line.startswith("Not compared by content") for line in
+                             self.compare_two(made_up(), made_up())[1]))
+
+    def test_a_unit_that_failed_on_both_sides_is_a_fault(self):
+        for section in ("units", "running"):
+            for key in ("zq.service", "apt-daily.service", "snapd.socket"):
+                failed = {"active": "failed", "enabled": "enabled"}
+                code, lines = self.compare_two(*self.pair_of(section, key, failed, dict(failed)))
+                self.assertEqual((code, self.faults(lines)), (1, [f"Fault: {section} {key}: the unit failed, on both sides"]))
+
+    def test_snapd_starts_at_boot_and_so_may_not_be_stopped(self):
+        self.assertEqual(self.code("units", "snapd.service", {"active": "active"}, {"active": "inactive"}), 1)
+        self.assertEqual(self.code("running", "snapd.service", {"running": "yes"}, None), 1)
 
     def test_a_firewall_rule_that_allows_something_else_is_a_fault(self):
         rule = {"enabled": "True", "action": "Allow", "profile": "Any", "protocol": "TCP", "localPort": "22",
@@ -782,7 +981,7 @@ class Canned(linux.Host):
         super().__init__(*args, **kwargs)
         self.answers = answers
 
-    def run(self, argv, ok=(0,)):
+    def run(self, argv, ok=(0,), cwd=None):
         line = " ".join([os.path.basename(argv[0]), *argv[1:]])
         for start, text in self.answers.items():
             if line.startswith(start):
@@ -811,6 +1010,35 @@ class Collector(Case):
 
     LISTED = {"unhashed": [{"pattern": "^/etc/shadow$"}], "trees": [{"path": "/home/ubuntu/.cache"}]}
 
+    def test_a_file_too_large_to_take_is_unreadable(self):
+        self.put("made/etc/big", "made-up")
+        self.assertGreater(linux.MOST_HASHED, 512 * 1024 * 1024, "Claude Code's program would not be compared")
+        before, linux.MOST_HASHED = linux.MOST_HASHED, 3
+        try:
+            fields = dict(linux.files(linux.Host({}, top=self.path("made"), name="x")))["/etc/big"]
+        finally:
+            linux.MOST_HASHED = before
+        self.assertEqual((fields["sha256"], fields["state"], fields["size"]), ("too large to take", "unreadable", "7"))
+
+    STAND_IN = "#!/usr/bin/python3 -I\nimport os, sys\nprint('Usage of x on zzhost:', sys.argv[1:], os.environ.get('HOME'))\n" \
+        "print(sorted(k for k in os.environ if k != 'LC_CTYPE'), os.getcwd())\n"
+
+    def test_the_boards_program_is_asked_its_help_with_no_environment(self):
+        program = "made" + linux.LOCALSWIM
+        self.put(program, self.STAND_IN, 0o700)
+        made = linux.Host({}, top=self.path("made"), name="zzhost")
+        os.environ["ZQ_MADE_UP_TOKEN"] = "made-up"
+        try:
+            rows = dict(linux.tools(made))
+        finally:
+            del os.environ["ZQ_MADE_UP_TOKEN"]
+        said = "Usage of x on <host>: ['--help'] /nonexistent\n['HOME'] /\n"
+        self.assertEqual(rows["localswim help"], {"sha256": hashlib.sha256(said.encode()).hexdigest()})
+        for name, text in (("fails", "#!/bin/sh\necho usage\nexit 3\n"), ("says nothing", "#!/bin/sh\n"), ("empty", "")):
+            with self.subTest(name):
+                self.put(program, text, 0o700)
+                self.assertEqual(dict(linux.tools(made))["localswim help"], {"state": "unreadable"})
+
     def walk(self, top, host, project):
         made = linux.Host({**self.LISTED, "project": project}, top=top, name=host)
         return dict(linux.files(made))
@@ -820,8 +1048,11 @@ class Collector(Case):
         self.assertEqual(rows["/etc/hostname"]["sha256"], hashlib.sha256(b"<host>\n").hexdigest())
         self.assertEqual(rows["/etc/agentspace/who"]["sha256"],
                          hashlib.sha256(b"<project> <host> <host> <instance>\n").hexdigest())
-        self.assertEqual((rows["/etc/shadow"]["type"], rows["/etc/shadow"]["size"]), ("file", "7"))
+        self.assertEqual(rows["/etc/shadow"]["type"], "file")
         self.assertNotIn("sha256", rows["/etc/shadow"])
+        self.assertNotIn("size", rows["/etc/shadow"], "The length of a secret was told")
+        sized = {"unhashed": [{"pattern": "^/etc/shadow$", "size": True}]}
+        self.assertEqual(dict(linux.files(linux.Host(sized, top=self.path("one"), name="x")))["/etc/shadow"]["size"], "7")
         self.assertEqual(rows["/etc/closed"]["state"], "unreadable")
         self.assertEqual(rows["/etc/openssl.cnf"]["pkg"], "packages:openssl")
         self.assertEqual(rows["/etc/localtime"]["type"], "link")
@@ -1077,11 +1308,13 @@ ConvertTo-ComparePlain '10.0.26100.1 202312151200'""")
         self.put("tree/one/EC2AMAZ-ABC123.txt", "made-up of EC2AMAZ-ABC123\n")
         self.put("tree/one/.claude.json", "made-up")
         self.put("tree/cache/big", "made-up")
+        self.put("tree/one/ssh_host_x_key", "made-up")
         out = self.pwsh(f"""
 Set-CompareNames 'EC2AMAZ-ABC123' @() '' ''
 $root = '{self.path("tree")}'
 [void]$script:trees.Add($root + '/cache')
-$script:unhashed = @('^.*/\\.claude\\.json$')
+$script:unhashed = @('^.*/\\.claude\\.json$', '^.*/ssh_host_x_key$')
+$script:sized = @('^.*/ssh_host_x_key$')
 $rows = [System.Collections.Generic.List[object]]::new()
 Get-CompareFiles $rows @($root, ($root + '/not-there'))
 ConvertTo-Json -InputObject $rows -Depth 5 -Compress""")
@@ -1089,9 +1322,108 @@ ConvertTo-Json -InputObject $rows -Depth 5 -Compress""")
         rows = {key[len(self.path("tree")):]: fields for key, fields in rows.items()}
         self.assertEqual(rows["/one/<host>.txt"]["sha256"], hashlib.sha256(b"made-up of <host>\n").hexdigest())
         self.assertNotIn("sha256", rows["/one/.claude.json"])
-        self.assertEqual(rows["/one/.claude.json"]["size"], "7")
+        self.assertNotIn("size", rows["/one/.claude.json"], "The length of a secret was told")
+        self.assertEqual(rows["/one/ssh_host_x_key"]["size"], "7")
+        self.assertNotIn("sha256", rows["/one/ssh_host_x_key"])
         self.assertEqual(rows["/cache"]["inside"], "not walked")
         self.assertNotIn("/cache/big", rows)
+
+    def test_a_file_too_large_or_with_an_unreadable_acl_is_unreadable(self):
+        self.put("big", "made-up")
+        out = self.pwsh(f"""
+function Get-Acl {{ param($LiteralPath) throw 'no right to it' }}
+$item = Get-Item -LiteralPath '{self.path("big")}'
+ConvertTo-Json -Compress (Get-CompareEntry $item)
+function Get-Acl {{ param($LiteralPath)
+    $acl = [pscustomobject]@{{}}
+    $acl | Add-Member ScriptMethod GetOwner {{ param($t) [pscustomobject]@{{ Value = 'S-1-5-32-544' }} }}
+    $acl | Add-Member ScriptMethod GetSecurityDescriptorSddlForm {{ param($s) 'D:' }}
+    $acl }}
+ConvertTo-Json -Compress (Get-CompareEntry $item)
+$mostHashed -ge 512MB
+$mostHashed = 3
+ConvertTo-Json -Compress (Get-CompareEntry $item)""")
+        closed, whole, large = (json.loads(out[n]) for n in (0, 1, 3))
+        self.assertEqual((closed["owner"], closed["acl"], closed["state"]), ("unreadable",) * 3)
+        self.assertNotIn("state", whole)
+        self.assertEqual(out[2], "True", "Claude Code's program would not be compared")
+        self.assertEqual((large["sha256"], large["state"]), ("too large to take", "unreadable"))
+
+    def test_a_variable_or_a_value_that_names_a_secret_is_told_as_set_or_empty(self):
+        secret = ("GH_TOKEN", "x_secret", "DB_PASSWD", "Passwords", "OPENAI_API_KEY", "AWS_ACCESS_KEY_ID", "GITHUB_PAT",
+                  "PAT", "npm_auth", "GIT_CREDENTIAL_X", "DB_CONNECTION_STRING", "X_CONNSTR", "X_CONN_STR", "AuthKey")
+        plain = ("Path", "PSModulePath", "PATHEXT", "XAUTHORITY", "AUTHOR", "OS")
+        given = "".join(f"'{n}' = 'made-up-value'; " for n in secret + plain) + "'EMPTY_TOKEN' = ''"
+        rows = self.rows_of(f"""
+$rows = [System.Collections.Generic.List[object]]::new()
+Get-CompareVariables $rows 'Machine' @{{ {given} }}
+function Test-Path {{ param($LiteralPath) $true }}
+function Get-Item {{ param($LiteralPath)
+    $key = [pscustomobject]@{{ Name = 'HKLM\\K' }}
+    $key | Add-Member ScriptMethod GetValueNames {{ 'AuthKey', 'ClientSecret', 'Unset_PAT', 'Other' }}
+    $key | Add-Member ScriptMethod GetValue {{ param($n) if ($n -eq 'Unset_PAT') {{ '' }} else {{ 'made-up-value' }} }}
+    $key }}
+function Get-ChildItem {{ param($LiteralPath, [switch]$Recurse) }}
+Get-CompareKeyTree $rows 'HKLM:\\K'""")
+        hashed = hashlib.sha256(b"made-up-value").hexdigest()
+        for name in secret:
+            self.assertEqual(rows["Machine " + name], {"there": "yes", "value": "set"}, name)
+        for name in plain:
+            self.assertEqual(rows["Machine " + name], {"there": "yes", "hash": hashed}, name)
+        self.assertEqual(rows["Machine EMPTY_TOKEN"], {"there": "yes", "value": "empty"})
+        self.assertEqual(rows["HKLM/K : AuthKey"], {"there": "yes", "value": "set"})
+        self.assertEqual(rows["HKLM/K : ClientSecret"], {"there": "yes", "value": "set"})
+        self.assertEqual(rows["HKLM/K : Unset_PAT"], {"there": "yes", "value": "empty"})
+        self.assertEqual(rows["HKLM/K : Other"], {"there": "yes", "hash": hashed})
+        look = re.search(r"(?s)\$spEnvironmentName = (.*?)\n\n", self.look_for_secrets()).group(1)
+        with open(WINDOWS_SCRIPT, encoding="utf-8") as handle:
+            collector = handle.read()
+        for word in "".join(re.findall(r"'([^']*)'", look)).split("|"):
+            self.assertIn(word, "".join(re.findall(r"'([^']*)'", collector.split("$script:secretName = ")[1][:300])),
+                          "A word of the look for secrets is not in the collector's pattern")
+
+    def look_for_secrets(self):
+        with open(os.path.join(HERE, "live", "secret-places-windows.ps1"), encoding="utf-8") as handle:
+            return handle.read().split("$before = ")[0]
+
+    def test_sshds_commands_are_hidden_as_on_linux(self):
+        lines = ["setenv TOKEN=made-up-0001", "forcecommand /usr/bin/k --key made-up-0002", "authorizedkeyscommand none",
+                 'authorizedprincipalscommand "C:/x y/a.exe" made-up-0003', "port 22"]
+        given = ",".join("'" + line + "'" for line in lines)
+        rows = self.rows_of(f"""
+function Invoke-CompareProgram {{ @({given}) -join "`n" }}
+$rows = [System.Collections.Generic.List[object]]::new()
+Get-CompareSshd $rows""")
+        self.assertNotIn("made-up", json.dumps(rows))
+        self.assertEqual(rows["setenv"]["value"], hidden(lines[0], "TOKEN="))
+        self.assertEqual(rows["forcecommand"]["value"], hidden(lines[1], "/usr/bin/k"))
+        self.assertEqual(rows["authorizedkeyscommand"]["value"], "none")
+        self.assertEqual(rows["authorizedprincipalscommand"]["value"], hidden(lines[3], "(a line)"))
+        self.assertEqual(rows["port"]["value"], "22")
+
+    def test_the_boards_program_is_asked_its_help_with_no_environment(self):
+        seen = self.path("env.txt")
+        program = self.put("localswim", f"#!/bin/sh\n/usr/bin/env > '{seen}'\necho \"Usage $1 on zzhost\"\n", 0o700)
+        self.env["ZQ_MADE_UP_TOKEN"] = "made-up"
+        rows = self.rows_of(f"""
+Set-CompareNames 'zzhost' @() '' ''
+$script:localswim = '{program}'
+$rows = [System.Collections.Generic.List[object]]::new()
+Get-CompareTools $rows""")
+        said = hashlib.sha256(b"Usage --help on <host>\n").hexdigest()
+        self.assertEqual(rows["localswim help"], {"sha256": said})
+        with open(seen, encoding="utf-8") as handle:
+            given = dict(line.split("=", 1) for line in handle.read().splitlines())
+        self.assertNotIn("ZQ_MADE_UP_TOKEN", given)
+        self.assertEqual(set(given) - {"PWD", "SHLVL", "_", "OLDPWD"}, {"USERPROFILE", "HOME", "APPDATA", "LOCALAPPDATA"})
+        self.assertEqual(given["USERPROFILE"], "C:\\nonexistent")
+        for name, text in (("fails", "#!/bin/sh\necho usage\nexit 3\n"), ("says nothing", "#!/bin/sh\n")):
+            with self.subTest(name):
+                self.put("localswim", text, 0o700)
+                rows = self.rows_of(f"""
+$rows = [System.Collections.Generic.List[object]]::new()
+Add-CompareHelp $rows 'localswim help' '{program}'""")
+                self.assertEqual(rows["localswim help"], {"state": "unreadable"})
 
     def test_the_program_a_command_starts(self):
         cases = {'"C:\\Program Files\\x y\\a.exe" --password made-up': "C:\\Program Files\\x y\\a.exe",

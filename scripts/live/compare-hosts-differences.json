@@ -82,7 +82,7 @@
     {
       "systems": ["linux/arm64", "linux/amd64"],
       "pattern": "^/etc/ssh/ssh_host_[a-z0-9]+_key$",
-      "reason": "A host's private key."},
+      "size": true, "reason": "A host's private key."},
     {"systems": ["linux/arm64", "linux/amd64"], "pattern": "^/etc/ssl/private/.+$", "reason": "Private keys."},
     {
       "systems": ["linux/arm64", "linux/amd64"],
@@ -108,7 +108,11 @@
       "systems": ["linux/arm64", "linux/amd64"],
       "pattern": "^/(?:home/ubuntu|root|var/lib/agentspace)/.*(?:auth\\.json|\\.env|\\.key|\\.pem)[^/]*$",
       "reason": "Its name says that a secret may lie in it."},
-    {"systems": ["windows/amd64"], "pattern": "^C:/ProgramData/ssh/ssh_host_[a-z0-9]+_key$", "reason": "A host's private key."},
+    {
+      "systems": ["linux/arm64", "linux/amd64"],
+      "pattern": "^/(?:home/ubuntu|root|var/lib/agentspace)/(?:.*/)?(?:_netrc|\\.npmrc|\\.pypirc|hosts\\.yml|leases\\.json|server-state\\.conf|tailscaled\\.state|tailscale-join-key)$",
+      "reason": "A token or a key may lie in a file of this name."},
+    {"systems": ["windows/amd64"], "pattern": "^C:/ProgramData/ssh/ssh_host_[a-z0-9]+_key$", "size": true, "reason": "A host's private key."},
     {
       "systems": ["windows/amd64"],
       "pattern": "^C:/Users/agent/(?:\\.config/agentspace|\\.config/localswim|\\.ssh|\\.aws)/.+$",
@@ -128,7 +132,12 @@
     {
       "systems": ["windows/amd64"],
       "pattern": "^C:/Users/agent/(?i:ntuser)\\.[^/]*$",
-      "reason": "The user's registry hive and its logs, which Windows holds locked."}
+      "size": true,
+      "reason": "The user's registry hive and its logs, which Windows holds locked."},
+    {
+      "systems": ["windows/amd64"],
+      "pattern": "^C:/(?:Users/agent|ProgramData/agentspace)/(?:.*/)?(?i:_netrc|\\.npmrc|\\.pypirc|hosts\\.yml|leases\\.json|server-state\\.conf|tailscaled\\.state|tailscale-join-key)$",
+      "reason": "A token or a key may lie in a file of this name."}
   ],
   "timed": [
     {
@@ -216,6 +225,11 @@
       "pattern": "^C:/Users/agent/\\.claude/backups/\\.claude\\.json\\.backup\\.(?P<v>[0-9]{13})$",
       "reason": "Claude Code names a backup by its time, and keeps no other difference in the name."},
     {
+      "section": "files",
+      "systems": ["windows/amd64"],
+      "pattern": "^C:/Users/agent/(?i:ntuser\\.dat)\\{(?P<v>[^}/]*)\\}[^/]*$",
+      "reason": "Windows names the registry hive's transaction files by identifiers of its own."},
+    {
       "section": "programs",
       "systems": ["windows/amd64"],
       "pattern": "^.*?(?P<v>[0-9]+(?:\\.[0-9]+){1,3}).*$",
@@ -228,6 +242,8 @@
       "pattern": "^/usr/local/lib/localswim/localswim$",
       "fields": ["sha256", "size"],
       "within": 5000000,
+      "least": 8000000,
+      "shown": "localswim help",
       "reason": "From #0647 on the board's program is built without its symbols, so it is about 4 MB smaller than an older host's."},
     {
       "section": "files",
@@ -235,6 +251,8 @@
       "pattern": "^C:/ProgramData/agentspace/localswim/localswim\\.exe$",
       "fields": ["sha256", "size"],
       "within": 5000000,
+      "least": 8000000,
+      "shown": "localswim help",
       "reason": "From #0647 on the board's program is built without its symbols, so it is about 4 MB smaller than an older host's."},
     {
       "section": "files",
@@ -320,6 +338,7 @@
       "systems": ["linux/arm64", "linux/amd64"],
       "pattern": "^/etc/iscsi/initiatorname\\.iscsi$",
       "fields": ["sha256", "size"],
+      "within": 16,
       "reason": "open-iscsi gives each host its own name."},
     {
       "section": "files",
@@ -337,16 +356,9 @@
       "section": "files",
       "systems": ["linux/arm64", "linux/amd64"],
       "pattern": "^/opt/aws/amazon-cloudwatch-agent/logs/.+$",
-      "fields": ["presence", "sha256", "size"],
+      "fields": ["sha256", "size"],
       "reason": "A log holds the times and events of its own host."},
     {
-      "section": "files",
-      "systems": ["linux/arm64", "linux/amd64"],
-      "pattern": "^/home/ubuntu/\\.claude\\.json[^/]*$",
-      "fields": ["size"],
-      "within": 256,
-      "reason": "Claude Code writes an identifier and times of the installation's own in it."},
-    {
       "section": "units",
       "systems": ["linux/arm64", "linux/amd64"],
       "pattern": "^(?:agentspace-idle|apt-daily|apt-daily-upgrade|apt-news|dpkg-db-backup|e2scrub_all)\\.service$",
@@ -388,14 +400,14 @@
     {
       "section": "units",
       "systems": ["linux/arm64", "linux/amd64"],
-      "pattern": "^(?:fwupd|packagekit|polkit|snapd|systemd-hostnamed|systemd-localed|systemd-timedated|upower)\\.service$",
+      "pattern": "^(?:fwupd|packagekit|polkit|systemd-hostnamed|systemd-localed|systemd-timedated|upower)\\.service$",
       "fields": ["active"],
       "values": {"active": ["active", "activating", "inactive", "deactivating"]},
       "reason": "It is started when asked and ends when idle."},
     {
       "section": "running",
       "systems": ["linux/arm64", "linux/amd64"],
-      "pattern": "^(?:fwupd|packagekit|polkit|snapd|systemd-hostnamed|systemd-localed|systemd-timedated|upower)\\.service$",
+      "pattern": "^(?:fwupd|packagekit|polkit|systemd-hostnamed|systemd-localed|systemd-timedated|upower)\\.service$",
       "fields": ["presence"],
       "reason": "It is started when asked and ends when idle."},
     {
@@ -429,7 +441,7 @@
       "section": "files",
       "systems": ["windows/amd64"],
       "pattern": "^C:/ProgramData/ssh/logs/[^/]+$",
-      "fields": ["presence", "sha256", "size"],
+      "fields": ["sha256", "size"],
       "reason": "A log holds the times and events of its own host."},
     {
       "section": "files",
@@ -447,15 +459,10 @@
     {
       "section": "files",
       "systems": ["windows/amd64"],
-      "pattern": "^C:/Users/agent/(?i:ntuser)\\.[^/]*$",
+      "pattern": "^C:/Users/agent/(?i:ntuser\\.dat)(?:(?i:\\.log[12])|\\{[^/]*)?$",
       "fields": ["size"],
+      "within": 262144,
       "reason": "The registry hive and its logs grow with what Windows writes in them."},
-    {
-      "section": "files",
-      "systems": ["windows/amd64"],
-      "pattern": "^C:/Users/agent/(?i:ntuser\\.dat)\\{[^/]*\\.(?i:blf|regtrans-ms)$",
-      "fields": ["presence"],
-      "reason": "Windows names the registry hive's transaction files by identifiers of its own."},
     {
       "section": "services",
       "systems": ["windows/amd64"],
