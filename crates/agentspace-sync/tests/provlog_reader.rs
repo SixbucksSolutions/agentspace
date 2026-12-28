@@ -1,0 +1,66 @@
+//! The tests' own reader of a provisioning run's log, `common/provlog.rs`, which the tests of whole runs
+//! read it with (docs/operator.md, provision, Its log; D244 B10). Those runs are Windows's alone, and this
+//! test is every system's, so it takes the reader without the rest of `common`.
+
+#[path = "common/provlog.rs"]
+mod provlog;
+#[path = "common/times.rs"]
+mod times;
+
+use provlog::{PATCH_FAILED_LINE, parse_log_line};
+
+/// What the reader needs of `common`'s own.
+pub struct Rig {
+    home: std::path::PathBuf,
+}
+
+/// The log's reader itself (D244 B10): a `done` line has its whole seconds last, before a reason, and no
+/// other line has any, so a line that breaks either is none of the run's own.
+#[test]
+fn a_log_line_is_read_only_with_its_seconds_where_they_belong() {
+    let read = |rest: &str| parse_log_line(&format!("2026-12-28T10:00:00Z {rest}"));
+    for (rest, seconds, text) in [
+        ("run done seconds=203", Some(203), "run done"),
+        (
+            "deploy done type=m9g.2xlarge seconds=39",
+            Some(39),
+            "deploy done type=m9g.2xlarge",
+        ),
+        (
+            "place done placed=1 seconds=0",
+            Some(0),
+            "place done placed=1",
+        ),
+        (
+            "sync done; the patch run failed, see the host's journal seconds=5",
+            Some(5),
+            PATCH_FAILED_LINE,
+        ),
+        (
+            "sync failed reason=It took seconds=9",
+            None,
+            "sync failed reason=It took seconds=9",
+        ),
+        ("run begun", None, "run begun"),
+    ] {
+        let line = read(rest).unwrap_or_else(|| panic!("{rest}"));
+        assert_eq!((line.seconds, line.text.as_str()), (seconds, text));
+    }
+    for rest in [
+        "run done",
+        "deploy done type=m9g.2xlarge",
+        "sync done; the patch run failed, see the host's journal",
+        "run done seconds=",
+        "run done seconds=-1",
+        "run done seconds=+1",
+        "run done seconds=1.5",
+        "run done seconds=9s",
+        "run done seconds=9 ",
+        "deploy done seconds=39 type=m9g.2xlarge",
+        "run begun seconds=0",
+        "sync failed seconds=3 reason=Why.",
+        "place left lease=x seconds=1",
+    ] {
+        assert_eq!(read(rest), None, "{rest}");
+    }
+}

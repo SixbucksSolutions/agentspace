@@ -121,6 +121,27 @@ fn make_ca(ctx: &Context) {
     }
 }
 
+/// A line of a run's log as a test compares it: without its time, and without the ` seconds=<n>` that every
+/// `done` line MUST have and no other line MAY (D244 B10), both checked here. How long a step took is not
+/// the same twice.
+pub(crate) fn said(line: &str) -> String {
+    let (time, rest) = line.split_once(' ').unwrap();
+    assert!(agentspace_state::parse_time(time).is_some(), "{line}");
+    // A reason runs to the end of the line, whatever it holds.
+    let (head, reason) = rest.split_at(rest.find(" reason=").unwrap_or(rest.len()));
+    let is_done = head
+        .split(' ')
+        .any(|word| ["done", "done;"].contains(&word));
+    let Some((head, seconds)) = head.rsplit_once(" seconds=") else {
+        assert!(!is_done, "A done line has no seconds: {line}");
+        return rest.to_string();
+    };
+    assert!(is_done, "Only a done line has seconds: {line}");
+    let is_whole = !seconds.is_empty() && seconds.bytes().all(|b| b.is_ascii_digit());
+    assert!(is_whole, "The seconds are a whole number: {line}");
+    format!("{head}{reason}")
+}
+
 /// A context whose home and every other folder are inside `dir`.
 pub(crate) fn ctx_in(dir: &Path) -> Context {
     Context {
@@ -5616,7 +5637,7 @@ mod host_deploy_and_provision {
         std::fs::read_to_string(path)
             .unwrap()
             .lines()
-            .map(|l| l.split_once(' ').unwrap().1.to_string())
+            .map(said)
             .collect()
     }
 
@@ -5646,7 +5667,7 @@ mod host_deploy_and_provision {
             print
         }
 
-        fn time(offset: i64) -> String {
+        pub(super) fn time(offset: i64) -> String {
             agentspace_state::format_time(agentspace_state::now() + offset)
         }
 
@@ -6673,6 +6694,833 @@ mod host_deploy_and_provision {
         }
     }
 
+    /// A changed size (D244 B4; E1.19-T01-S03, #0648): a run on a `ready` host whose size alone differs
+    /// deploys the new type and makes the quick start, and the record holds a full run's members only
+    /// outside its deploy.
+    mod resize {
+        use super::quick_start::{seed, time};
+        use super::*;
+        use agentspace_hosts::{Fingerprint, Host, HostKey, SetupCause};
+        use std::panic::{AssertUnwindSafe, catch_unwind};
+
+        const WINDOWS: &str = "windows/amd64";
+        const OTHER_ID: &str = "i-0fedcba0987654321";
+        const FAILED_START: &str = "no such instance";
+        const NOT_AS_EXPECTED: &str =
+            "quick failed reason=The deploy left another instance or another type.";
+        const START_FULL: &str = "An error occurred (InsufficientInstanceCapacity) when calling the StartInstances operation (reached max retries: 2): Insufficient capacity.";
+
+        type Hook<'a> = Box<dyn Fn(&Call) -> Option<Result<Value, AwsError>> + 'a>;
+
+        /// AWS with one stopped host in us-east-2b, whose stack is `UPDATE_COMPLETE` and takes the type a
+        /// deploy passes. It records each call as [`FakeAws`] does.
+        struct Cloud<'a> {
+            inner: FakeAws,
+            /// The instance and the type the stack reports.
+            stack: RefCell<(String, String)>,
+            /// What a deploy leaves instead of the same instance at the type it is passed.
+            leaves: Option<(&'static str, &'static str)>,
+            /// The parameters each deploy passed, or `none`.
+            deploys: RefCell<Vec<String>>,
+            started: Cell<bool>,
+            /// What the check of a GPU's driver answers, how many commands of the GPU's were sent, and
+            /// whether the last command was one.
+            gpu: &'static str,
+            gpu_sent: Cell<usize>,
+            last_is_gpu: Cell<bool>,
+            /// Called with each call before it is answered; `Some` is the call's answer.
+            on: Hook<'a>,
+        }
+
+        impl<'a> Cloud<'a> {
+            fn new(instance_type: &str, on: Hook<'a>) -> Cloud<'a> {
+                Cloud {
+                    inner: FakeAws::default(),
+                    stack: RefCell::new((ID.to_string(), instance_type.to_string())),
+                    leaves: None,
+                    deploys: RefCell::default(),
+                    started: Cell::new(false),
+                    gpu: "agentspace-result 0 It works.",
+                    gpu_sent: Cell::new(0),
+                    last_is_gpu: Cell::new(false),
+                    on,
+                }
+            }
+
+            /// Each call's `<service> <operation>`, in order.
+            fn names(&self) -> Vec<String> {
+                let calls = self.inner.calls.borrow();
+                let name = |c: &String| c.split(' ').take(2).collect::<Vec<_>>().join(" ");
+                calls.iter().map(name).collect()
+            }
+
+            fn deployed(&self, args: &[&str]) {
+                let at = args.iter().position(|a| *a == "--parameter-overrides");
+                let passed = at.map(|at| args[at + 1..].join(" "));
+                let mut stack = self.stack.borrow_mut();
+                if let Some((id, instance_type)) = self.leaves {
+                    *stack = (id.to_string(), instance_type.to_string());
+                } else if let Some(t) = passed.as_deref() {
+                    stack.1 = t.strip_prefix("InstanceType=").unwrap().to_string();
+                }
+                let passed = passed.unwrap_or_else(|| "none".to_string());
+                self.deploys.borrow_mut().push(passed);
+            }
+        }
+
+        impl Aws for Cloud<'_> {
+            fn call(&self, call: &Call) -> Result<Value, AwsError> {
+                let own = (self.on)(call);
+                let answer = self.inner.call(call);
+                if let Some(own) = own {
+                    return own;
+                }
+                match (call.service, call.operation) {
+                    ("cloudformation", "deploy") => {
+                        self.deployed(call.args);
+                        Ok(Value::Null)
+                    }
+                    ("cloudformation", "describe-stacks") => {
+                        let (id, instance_type) = self.stack.borrow().clone();
+                        Ok(json!({"Stacks": [{
+                            "StackStatus": "UPDATE_COMPLETE",
+                            "Outputs": [{"OutputKey": "InstanceId", "OutputValue": id}],
+                            "Parameters": [
+                                {"ParameterKey": "InstanceType", "ParameterValue": instance_type}
+                            ]
+                        }]}))
+                    }
+                    ("ec2", "start-instances") => {
+                        self.started.set(true);
+                        Ok(Value::Null)
+                    }
+                    ("ec2", "wait") => Ok(Value::Null),
+                    ("ec2", "describe-instances") => Ok(json!({"Reservations": [{"Instances": [{
+                        "State": {"Name": if self.started.get() { "running" } else { "stopped" }},
+                        "LaunchTime": time(0),
+                        "Placement": {"AvailabilityZone": "us-east-2b"}
+                    }]}]})),
+                    ("ec2", "describe-instance-type-offerings") => {
+                        let offers: Vec<Value> = ["g6.4xlarge", "g6.8xlarge", "g6e.4xlarge"]
+                            .iter()
+                            .map(|t| json!({"InstanceType": t, "Location": "us-east-2b"}))
+                            .collect();
+                        Ok(json!({ "InstanceTypeOfferings": offers }))
+                    }
+                    ("ssm", "send-command") => {
+                        let is_gpu = call.args.contains(&crate::gpu::GPU_COMMENT);
+                        self.last_is_gpu.set(is_gpu);
+                        self.gpu_sent.set(self.gpu_sent.get() + usize::from(is_gpu));
+                        answer
+                    }
+                    ("ssm", "get-command-invocation") if self.last_is_gpu.get() => Ok(json!({
+                        "Status": "Success",
+                        "StandardOutputContent": format!("{}\r\n", self.gpu)
+                    })),
+                    _ => answer,
+                }
+            }
+        }
+
+        fn arm() -> HostKey {
+            HostKey::linux_arm64(PROJECT)
+        }
+
+        /// The world of a `ready` `linux/arm64` host at `instance_type`, whose full run an hour ago sent it
+        /// what one would send now, with one pending lease of `size`.
+        fn host(name: &str, instance_type: &str, size: &str) -> World {
+            let w = World::new(name).printable();
+            seed(&w, HostState::Ready, |r| {
+                r.instance_type = Some(instance_type.to_string())
+            });
+            write_leases(&w, vec![pending(&arm(), size, None)]);
+            w
+        }
+
+        /// [`host`] for a `windows/amd64` host, its lease asking for the GPU `gpu`.
+        fn windows_host(name: &str, instance_type: &str, size: &str, gpu: Option<&str>) -> World {
+            let w = World::new(name).printable();
+            let key = seed_on(&w, WINDOWS);
+            let platform = agentspace_platforms::for_platform(WINDOWS).unwrap();
+            let print = w
+                .run(|seams| {
+                    crate::fingerprint::compute(&w.ctx, &CaEnv::default(), platform, seams)
+                })
+                .unwrap();
+            crate::deploy::change_record(&home(&w), &key, |r| {
+                r.state = HostState::Ready;
+                r.instance_id = Some(ID.to_string());
+                r.instance_type = Some(instance_type.to_string());
+                r.full_run_at = Some(time(-3600));
+                r.fingerprint = Some(print);
+                true
+            })
+            .unwrap();
+            write_leases(&w, vec![pending(&key, size, gpu)]);
+            w
+        }
+
+        fn pending(key: &HostKey, size: &str, gpu: Option<&str>) -> agentspace_state::Record {
+            let mut lease = super::setup_note::pending(size);
+            lease.platform = key.platform.clone();
+            lease.gpu = gpu.map(str::to_string);
+            lease
+        }
+
+        /// A `ready` lease that holds the host.
+        fn holding() -> agentspace_state::Record {
+            let mut lease = pending(&arm(), "m", None);
+            lease.id = "8d41b6a2-0c3e-4f57-a1d9-2e6b7c8f9002".to_string();
+            lease.state = "ready".to_string();
+            lease.expires_at = Some("2099-01-01T00:00:00Z".to_string());
+            lease.ssh = Some(agentspace_state::Ssh {
+                host_alias: "agentspace-example-8d41b6a2".to_string(),
+                user: "ubuntu".to_string(),
+            });
+            lease
+        }
+
+        fn write_leases(w: &World, leases: Vec<agentspace_state::Record>) {
+            let file = agentspace_state::StateFile { leases };
+            let bytes = agentspace_state::serialize(&file).unwrap();
+            std::fs::write(home(w).join(".agentspace").join("leases.json"), bytes).unwrap();
+        }
+
+        fn host_of(w: &World, key: &HostKey) -> Host {
+            let hosts = agentspace_hosts::read(&home(w)).unwrap();
+            agentspace_hosts::host_for_keyed(&hosts, key)
+                .unwrap()
+                .clone()
+        }
+
+        fn members(host: &Host) -> (Option<String>, Option<Fingerprint>) {
+            (host.full_run_at.clone(), host.fingerprint.clone())
+        }
+
+        fn run_with(
+            w: &World,
+            key: &HostKey,
+            aws: &dyn Aws,
+            env: crate::provision::Env<'_>,
+        ) -> Result<(), Failure> {
+            let remote = FakeRemote::default();
+            let ended = w.run(|seams| {
+                crate::provision::run_keyed(
+                    &w.ctx,
+                    &CaEnv::default(),
+                    key,
+                    &FakeSay::default(),
+                    aws,
+                    &remote,
+                    seams,
+                    env,
+                )
+            });
+            // No run here gets as far as a `sync`.
+            assert!(remote.lines().is_empty(), "{:?}", remote.lines());
+            assert!(w.pushed.borrow().is_empty());
+            ended
+        }
+
+        fn run(w: &World, key: &HostKey, aws: &dyn Aws) -> Result<(), Failure> {
+            run_with(w, key, aws, &|_| None)
+        }
+
+        /// A hook that takes the leases away as the host is looked at, which is after step 4.3, so that
+        /// what placing them would say, which the system decides, is not in the log.
+        fn no_lease_at_the_end(w: &World) -> Hook<'_> {
+            Box::new(move |call| {
+                if call.operation == "describe-instances" {
+                    write_leases(w, Vec::new());
+                }
+                None
+            })
+        }
+
+        fn fail(text: &str) -> Option<Result<Value, AwsError>> {
+            Some(Err(AwsError::Failed(text.to_string())))
+        }
+
+        /// A hook whose every look at the host fails.
+        fn no_instance<'a>() -> Hook<'a> {
+            Box::new(|call| match call.operation {
+                "describe-instances" => fail(FAILED_START),
+                _ => None,
+            })
+        }
+
+        fn quick_lines() -> [&'static str; 5] {
+            [
+                "quick begun",
+                "start done",
+                "record done",
+                "place done placed=0",
+                "run done",
+            ]
+        }
+
+        /// Larger, smaller and of another class: the new type's one deploy, then the quick start's own calls
+        /// and lines, and no ssh. The full run's time and fingerprint are the very strings from before, and
+        /// the next run at that size is a plain quick start.
+        #[test]
+        fn a_size_that_differs_is_one_deploy_and_a_quick_start() {
+            for (have, size, want) in [
+                ("c9g.xlarge", "l", "c9g.2xlarge"),
+                ("c9g.xlarge", "s", "c9g.large"),
+                ("m9g.xlarge", "m", "c9g.xlarge"),
+            ] {
+                let w = host("resize", have, size);
+                let before = host_of(&w, &arm());
+                let aws = Cloud::new(have, no_lease_at_the_end(&w));
+                run(&w, &arm(), &aws).unwrap();
+                let mut want_lines = vec![
+                    "run begun".to_string(),
+                    format!("quick resize type={want}"),
+                    format!("deploy done type={want}"),
+                ];
+                want_lines.extend(quick_lines().map(str::to_string));
+                assert_eq!(log_lines(&w), want_lines);
+                assert_eq!(*aws.deploys.borrow(), [format!("InstanceType={want}")]);
+                let after = host_of(&w, &arm());
+                assert_eq!(members(&after), members(&before), "{want}");
+                assert!(before.full_run_at.is_some() && before.fingerprint.is_some());
+                assert_eq!(after.instance_type.as_deref(), Some(want));
+                assert_eq!(after.instance_id.as_deref(), Some(ID));
+                assert_eq!(after.state, HostState::Ready);
+                assert!(after.last_success_at.is_some());
+
+                // The next run, which the same lease still asks for, only starts the host.
+                write_leases(&w, vec![pending(&arm(), size, None)]);
+                std::fs::remove_file(agentspace_hosts::host_log_path(&home(&w), PROJECT)).unwrap();
+                let next = Cloud::new(want, no_lease_at_the_end(&w));
+                run(&w, &arm(), &next).unwrap();
+                let mut want_lines = vec!["run begun"];
+                want_lines.extend(quick_lines());
+                assert_eq!(log_lines(&w), want_lines, "{want}");
+                assert_eq!(members(&host_of(&w, &arm())), members(&before));
+
+                // The resize's calls are step 4's and then that quick start's own.
+                let calls = aws.names();
+                assert_eq!(
+                    calls[..4],
+                    [
+                        "cloudformation describe-stacks",
+                        "cloudformation deploy",
+                        "cloudformation describe-stacks",
+                        "ec2 create-tags",
+                    ]
+                );
+                assert_eq!(calls[4..], next.names());
+                assert!(calls.contains(&"ec2 start-instances".to_string()));
+            }
+        }
+
+        /// What the record holds at each call to AWS: neither member until the deploy is read back and the
+        /// host named, no type while it is deployed, and both members from the quick start on.
+        #[test]
+        fn neither_member_is_there_while_the_size_is_changed() {
+            let w = host("resize-members", "c9g.xlarge", "l");
+            let before = members(&host_of(&w, &arm()));
+            let seen = RefCell::new(Vec::new());
+            let aws = Cloud::new(
+                "c9g.xlarge",
+                Box::new(|call| {
+                    let host = host_of(&w, &arm());
+                    let both = members(&host);
+                    assert!(both == before || both == (None, None));
+                    seen.borrow_mut().push((
+                        call.operation.to_string(),
+                        both == before,
+                        host.instance_type,
+                    ));
+                    None
+                }),
+            );
+            run(&w, &arm(), &aws).unwrap();
+            let seen = seen.borrow();
+            let large = Some("c9g.2xlarge".to_string());
+            assert_eq!(
+                seen[..4],
+                [
+                    ("describe-stacks".to_string(), false, None),
+                    ("deploy".to_string(), false, None),
+                    ("describe-stacks".to_string(), false, None),
+                    ("create-tags".to_string(), false, large.clone()),
+                ]
+            );
+            assert!(seen.len() > 4);
+            for (operation, both, instance_type) in &seen[4..] {
+                assert!(both, "{operation}");
+                assert_eq!(*instance_type, large, "{operation}");
+            }
+        }
+
+        /// A run killed at any call before the members are back leaves neither, so the next run is a full
+        /// one. The kill is a panic in the AWS stand-in, which drops the run's locks as its end would.
+        #[test]
+        fn a_run_killed_before_the_members_are_back_leaves_neither() {
+            for killed_at in ["deploy", "create-tags"] {
+                let w = host("resize-killed", "c9g.xlarge", "l");
+                let aws = Cloud::new(
+                    "c9g.xlarge",
+                    Box::new(|call| {
+                        assert_ne!(call.operation, killed_at, "The run is killed here");
+                        None
+                    }),
+                );
+                assert!(catch_unwind(AssertUnwindSafe(|| run(&w, &arm(), &aws))).is_err());
+                assert_eq!(members(&host_of(&w, &arm())), (None, None), "{killed_at}");
+                std::fs::remove_file(agentspace_hosts::host_log_path(&home(&w), PROJECT)).unwrap();
+                let next = Cloud::new("c9g.2xlarge", no_instance());
+                run(&w, &arm(), &next).unwrap_err();
+                assert_eq!(
+                    log_lines(&w),
+                    [
+                        "run begun",
+                        "deploy done type=c9g.2xlarge",
+                        "start failed reason=no such instance",
+                    ],
+                    "{killed_at}"
+                );
+            }
+        }
+
+        #[test]
+        fn a_deploy_that_fails_ends_the_run_with_neither_member() {
+            let w = host("resize-deploy-failed", "c9g.xlarge", "l");
+            let aws = Cloud::new(
+                "c9g.xlarge",
+                Box::new(|call| match call.operation {
+                    "deploy" => fail("failed"),
+                    _ => None,
+                }),
+            );
+            let f = run(&w, &arm(), &aws).unwrap_err();
+            assert_eq!(f.message, DEPLOY_FAILED);
+            assert_eq!(
+                log_lines(&w),
+                [
+                    "run begun",
+                    "quick resize type=c9g.2xlarge",
+                    "deploy failed type=c9g.2xlarge reason=Stack deploy failed; see the stack events in the console.",
+                ]
+            );
+            let host = host_of(&w, &arm());
+            assert_eq!(members(&host), (None, None));
+            assert_eq!((host.instance_type, host.state), (None, HostState::Ready));
+        }
+
+        /// A deploy that left another instance, or another type, and a host whose instance was not known at
+        /// the choice: the run goes on in full from step 5, with neither member.
+        #[test]
+        fn what_the_deploy_left_is_trusted_only_as_the_same_instance_at_the_type() {
+            for (leaves, recorded) in [
+                (Some((OTHER_ID, "c9g.2xlarge")), Some(ID)),
+                (Some((ID, "c9g.xlarge")), Some(ID)),
+                (Some((ID, "c9g.4xlarge")), Some(ID)),
+                (None, None),
+            ] {
+                let w = host("resize-other", "c9g.xlarge", "l");
+                crate::deploy::change_record(&home(&w), &arm(), |r| {
+                    r.instance_id = recorded.map(str::to_string);
+                    true
+                })
+                .unwrap();
+                let mut aws = Cloud::new("c9g.xlarge", no_instance());
+                aws.leaves = leaves;
+                run(&w, &arm(), &aws).unwrap_err();
+                assert_eq!(
+                    log_lines(&w),
+                    [
+                        "run begun",
+                        "quick resize type=c9g.2xlarge",
+                        "deploy done type=c9g.2xlarge",
+                        NOT_AS_EXPECTED,
+                        "start failed reason=no such instance",
+                    ],
+                    "{leaves:?}"
+                );
+                assert_eq!(aws.deploys.borrow().len(), 1);
+                assert_eq!(members(&host_of(&w, &arm())), (None, None), "{leaves:?}");
+            }
+        }
+
+        /// A record that somebody else changed after the deploy is left as it is: one that holds a member
+        /// again, and one that is not `ready` any more.
+        #[test]
+        fn a_record_somebody_else_changed_is_left_as_it_is() {
+            let changes: [fn(&mut Host); 3] = [
+                |r| r.full_run_at = Some("2026-12-01T00:00:00Z".to_string()),
+                |r| {
+                    r.full_run_at = Some("2026-12-01T00:00:00Z".to_string());
+                    r.fingerprint = Some(Fingerprint {
+                        system: "a".repeat(64),
+                        ca: GOOD_CA.to_string(),
+                        claude_md: "absent".to_string(),
+                        localswim: "absent".to_string(),
+                        operator: "b".repeat(64),
+                    });
+                },
+                |r| r.state = HostState::Failed,
+            ];
+            for change in changes {
+                let w = host("resize-changed", "c9g.xlarge", "l");
+                let left = RefCell::new(None);
+                let aws = Cloud::new(
+                    "c9g.xlarge",
+                    Box::new(|call| match call.operation {
+                        "create-tags" => {
+                            crate::deploy::change_record(&home(&w), &arm(), |r| {
+                                change(r);
+                                true
+                            })
+                            .unwrap();
+                            *left.borrow_mut() = Some(host_of(&w, &arm()));
+                            None
+                        }
+                        "describe-instances" => fail(FAILED_START),
+                        _ => None,
+                    }),
+                );
+                run(&w, &arm(), &aws).unwrap_err();
+                assert_eq!(log_lines(&w)[3], NOT_AS_EXPECTED);
+                assert_eq!(Some(host_of(&w, &arm())), left.take());
+            }
+        }
+
+        /// Members that cannot be written: the write's own failure, and the run goes on from step 5.
+        #[test]
+        fn members_that_cannot_be_written_make_the_rest_a_full_run() {
+            let w = host("resize-unwritten", "c9g.xlarge", "l");
+            let lock = agentspace_hosts::hosts_lock_path(&home(&w));
+            let aws = Cloud::new(
+                "c9g.xlarge",
+                Box::new(|call| match call.operation {
+                    "create-tags" => {
+                        // A folder in the lock's place cannot be opened as one.
+                        let _ = std::fs::remove_file(&lock);
+                        std::fs::create_dir_all(&lock).unwrap();
+                        None
+                    }
+                    "describe-instances" => fail(FAILED_START),
+                    _ => None,
+                }),
+            );
+            run(&w, &arm(), &aws).unwrap_err();
+            assert_eq!(
+                log_lines(&w)[3..],
+                [
+                    format!("quick failed reason=Cannot write {}.", lock.display()),
+                    "start failed reason=no such instance".to_string(),
+                ]
+            );
+            assert_eq!(aws.deploys.borrow().len(), 1);
+            assert_eq!(members(&host_of(&w, &arm())), (None, None));
+        }
+
+        /// A start that fails after the resize: a full run from step 4, which reads the leases again,
+        /// removes both members before its deploy, and tries no second resize.
+        #[test]
+        fn a_start_that_fails_goes_on_in_full_from_step_4() {
+            let w = host("resize-start-failed", "c9g.xlarge", "l");
+            let before = members(&host_of(&w, &arm()));
+            let at_deploy = RefCell::new(Vec::new());
+            let aws = Cloud::new(
+                "c9g.xlarge",
+                Box::new(|call| match call.operation {
+                    "deploy" => {
+                        at_deploy.borrow_mut().push(host_of(&w, &arm()));
+                        None
+                    }
+                    "describe-instances" => {
+                        if at_deploy.borrow().len() == 1 {
+                            // The quick start's: both are back. The next deploy is of another size.
+                            assert_eq!(members(&host_of(&w, &arm())), before);
+                            write_leases(&w, vec![pending(&arm(), "xl", None)]);
+                        }
+                        fail(FAILED_START)
+                    }
+                    _ => None,
+                }),
+            );
+            let f = run(&w, &arm(), &aws).unwrap_err();
+            assert_eq!(f.message, format!("agentspace: {FAILED_START}"));
+            assert_eq!(
+                log_lines(&w),
+                [
+                    "run begun",
+                    "quick resize type=c9g.2xlarge",
+                    "deploy done type=c9g.2xlarge",
+                    "quick begun",
+                    "quick failed reason=no such instance",
+                    "deploy done type=c9g.4xlarge",
+                    "start failed reason=no such instance",
+                ]
+            );
+            let at_deploy = at_deploy.borrow();
+            assert_eq!(at_deploy.len(), 2);
+            for host in at_deploy.iter() {
+                assert_eq!(members(host), (None, None));
+                assert_eq!(host.instance_type, None);
+            }
+            assert_eq!(members(&host_of(&w, &arm())), (None, None));
+        }
+
+        /// A start AWS has no host free for ends the run with both members kept, so the next run is a quick
+        /// start at the new size.
+        #[test]
+        fn a_start_with_no_host_free_ends_the_run_and_keeps_both_members() {
+            let w = host("resize-full", "c9g.xlarge", "l");
+            let before = members(&host_of(&w, &arm()));
+            let aws = Cloud::new(
+                "c9g.xlarge",
+                Box::new(|call| match call.operation {
+                    "start-instances" => fail(START_FULL),
+                    _ => None,
+                }),
+            );
+            let f = run(&w, &arm(), &aws).unwrap_err();
+            assert_eq!(f.message, format!("agentspace: {START_FULL}"));
+            assert_eq!(
+                log_lines(&w)[3..],
+                [
+                    "quick begun".to_string(),
+                    "start full type=c9g.2xlarge zone=us-east-2b".to_string(),
+                    format!("quick failed reason={START_FULL}"),
+                ]
+            );
+            assert_eq!(aws.deploys.borrow().len(), 1);
+            assert_eq!(members(&host_of(&w, &arm())), before);
+            let note = agentspace_hosts::read_run_note(&home(&w), &arm()).unwrap();
+            assert_eq!(
+                note.cause,
+                SetupCause::NoCapacity {
+                    instance_type: "c9g.2xlarge".to_string(),
+                    zones: vec!["us-east-2b".to_string()],
+                }
+            );
+
+            std::fs::remove_file(agentspace_hosts::host_log_path(&home(&w), PROJECT)).unwrap();
+            let next = Cloud::new("c9g.2xlarge", no_lease_at_the_end(&w));
+            run(&w, &arm(), &next).unwrap();
+            assert_eq!(log_lines(&w)[1..], quick_lines());
+            assert!(next.deploys.borrow().is_empty());
+        }
+
+        /// Runs a resize of `key`'s host at `have` whose leases become `late` after the choice and before step
+        /// 4.3 reads them: that step's look for the state folder is the first after the choice's log line.
+        fn run_with_late_leases(
+            w: &World,
+            key: &HostKey,
+            aws: &dyn Aws,
+            late: Vec<agentspace_state::Record>,
+        ) -> Result<(), Failure> {
+            let late = RefCell::new(Some(late));
+            let log = agentspace_hosts::host_log_path_keyed(&home(w), key);
+            let ended = run_with(w, key, aws, &|name| {
+                let is_chosen = || {
+                    std::fs::read_to_string(&log).is_ok_and(|text| text.contains(" quick resize "))
+                };
+                if name == "AGENTSPACE_STATE_DIR"
+                    && is_chosen()
+                    && let Some(late) = late.borrow_mut().take()
+                {
+                    write_leases(w, late);
+                }
+                None
+            });
+            assert!(late.borrow().is_none(), "The leases never came");
+            ended
+        }
+
+        /// The leases are read again at step 4.3, and what it decides counts: none, for a lease that holds
+        /// the host by then, whose type is then the one it had, and another size than the choice's.
+        #[test]
+        fn a_lease_that_comes_after_the_choice_decides_the_type() {
+            let larger = pending(&arm(), "xl", None);
+            for (late, passed, field, left) in [
+                (holding(), "none", "", "c9g.xlarge"),
+                (
+                    larger,
+                    "InstanceType=c9g.4xlarge",
+                    " type=c9g.4xlarge",
+                    "c9g.4xlarge",
+                ),
+            ] {
+                let w = host("resize-late", "c9g.xlarge", "l");
+                let before = members(&host_of(&w, &arm()));
+                let aws = Cloud::new("c9g.xlarge", no_lease_at_the_end(&w));
+                run_with_late_leases(&w, &arm(), &aws, vec![late]).unwrap();
+                let mut want = vec![
+                    "run begun".to_string(),
+                    "quick resize type=c9g.2xlarge".to_string(),
+                    format!("deploy done{field}"),
+                ];
+                want.extend(quick_lines().map(str::to_string));
+                assert_eq!(log_lines(&w), want);
+                assert_eq!(*aws.deploys.borrow(), [passed]);
+                let after = host_of(&w, &arm());
+                assert_eq!(members(&after), before);
+                assert_eq!(after.instance_type.as_deref(), Some(left));
+            }
+        }
+
+        /// A lease for a GPU that comes after the choice of a size with none: the type is the one asked for,
+        /// and still nothing has set its GPU up.
+        #[test]
+        fn a_gpu_that_comes_after_the_choice_makes_the_rest_a_full_run() {
+            let w = windows_host("resize-late-gpu", "m8a.4xlarge", "2xl", None);
+            let key = HostKey::new(PROJECT, WINDOWS);
+            let aws = Cloud::new(
+                "m8a.4xlarge",
+                Box::new(|call| match call.operation {
+                    // Not the zone's read, which a deploy at a GPU type makes first.
+                    "describe-instances" if call.args.first() != Some(&"--filters") => {
+                        fail(FAILED_START)
+                    }
+                    _ => None,
+                }),
+            );
+            let late = vec![pending(&key, "xl", Some("l4"))];
+            run_with_late_leases(&w, &key, &aws, late).unwrap_err();
+            assert_eq!(
+                log_lines_of(&w, &key),
+                [
+                    "run begun",
+                    "quick resize type=c8a.8xlarge",
+                    "deploy done type=g6.4xlarge",
+                    NOT_AS_EXPECTED,
+                    "start failed reason=no such instance",
+                ]
+            );
+            assert_eq!(members(&host_of(&w, &key)), (None, None));
+        }
+
+        /// Another size of the same GPU is a resize whose quick start asks the driver once and sets nothing
+        /// up.
+        #[test]
+        fn another_size_of_the_same_gpu_checks_its_driver_alone() {
+            let w = windows_host("resize-gpu", "g6.4xlarge", "2xl", Some("l4"));
+            let key = HostKey::new(PROJECT, WINDOWS);
+            let before = members(&host_of(&w, &key));
+            let aws = Cloud::new("g6.4xlarge", no_lease_after_the_wait(&w));
+            run(&w, &key, &aws).unwrap();
+            let mut want = vec![
+                "run begun",
+                "quick resize type=g6.8xlarge",
+                "deploy done type=g6.8xlarge",
+            ];
+            want.extend(quick_lines());
+            assert_eq!(log_lines_of(&w, &key), want);
+            assert_eq!(aws.gpu_sent.get(), 1);
+            assert_eq!(members(&host_of(&w, &key)), before);
+        }
+
+        /// [`no_lease_at_the_end`] for a host with a GPU, which a deploy looks at before step 4.3's leases are
+        /// done with.
+        fn no_lease_after_the_wait(w: &World) -> Hook<'_> {
+            Box::new(move |call| {
+                if call.operation == "send-command" {
+                    write_leases(w, Vec::new());
+                }
+                None
+            })
+        }
+
+        /// A driver that does not work after the resize: a full run from step 4, whose own deploy comes with
+        /// neither member there. That deploy is made to fail, since a full run past it ends on Windows alone.
+        #[test]
+        fn a_driver_that_does_not_work_after_the_resize_makes_a_full_run() {
+            let w = windows_host("resize-gpu-bad", "g6.4xlarge", "2xl", Some("l4"));
+            let key = HostKey::new(PROJECT, WINDOWS);
+            let deploys = Cell::new(0);
+            let mut aws = Cloud::new(
+                "g6.4xlarge",
+                Box::new(|call| {
+                    if call.operation != "deploy" {
+                        return None;
+                    }
+                    assert_eq!(members(&host_of(&w, &key)), (None, None));
+                    deploys.set(deploys.get() + 1);
+                    (deploys.get() == 2).then(|| Err(AwsError::Failed("failed".to_string())))
+                }),
+            );
+            aws.gpu = "agentspace-result 10 It does not work.";
+            run(&w, &key, &aws).unwrap_err();
+            assert_eq!(
+                log_lines_of(&w, &key),
+                [
+                    "run begun".to_string(),
+                    "quick resize type=g6.8xlarge".to_string(),
+                    "deploy done type=g6.8xlarge".to_string(),
+                    "quick begun".to_string(),
+                    "start done".to_string(),
+                    format!(
+                        "quick failed reason=The GPU setup of {ID} failed at its driver: its check ended with 10: It does not work."
+                    ),
+                    "deploy failed type=g6.8xlarge reason=Stack deploy failed; see the stack events in the console.".to_string(),
+                ]
+            );
+            assert_eq!(members(&host_of(&w, &key)), (None, None));
+        }
+
+        /// A GPU that comes, goes or changes its model, and a part that differs beside a size that does, are
+        /// full runs that say why, with no resize.
+        #[test]
+        fn another_gpu_or_a_stale_fingerprint_is_a_full_run() {
+            let gpu = "The host's GPU is not the one asked for.";
+            for (have, size, asked, want, stale, reason) in [
+                ("m8a.4xlarge", "xl", Some("l4"), "g6.4xlarge", false, gpu),
+                ("g6.4xlarge", "2xl", None, "c8a.8xlarge", false, gpu),
+                ("g6.4xlarge", "xl", Some("l40s"), "g6e.4xlarge", false, gpu),
+                (
+                    "g6.4xlarge",
+                    "2xl",
+                    Some("l4"),
+                    "g6.8xlarge",
+                    true,
+                    "The system files differ.",
+                ),
+                (
+                    "m8a.4xlarge",
+                    "2xl",
+                    None,
+                    "c8a.8xlarge",
+                    true,
+                    "The system files differ.",
+                ),
+            ] {
+                let w = windows_host("resize-not", have, size, asked);
+                let key = HostKey::new(PROJECT, WINDOWS);
+                if stale {
+                    crate::deploy::change_record(&home(&w), &key, |r| {
+                        r.fingerprint.as_mut().unwrap().system = "f".repeat(64);
+                        true
+                    })
+                    .unwrap();
+                }
+                let aws = Cloud::new(
+                    have,
+                    Box::new(|call| match call.operation {
+                        "deploy" => fail("failed"),
+                        _ => None,
+                    }),
+                );
+                run(&w, &key, &aws).unwrap_err();
+                assert_eq!(
+                    log_lines_of(&w, &key),
+                    [
+                        "run begun".to_string(),
+                        format!("quick skipped reason={reason}"),
+                        format!(
+                            "deploy failed type={want} reason=Stack deploy failed; see the stack events in the console."
+                        ),
+                    ]
+                );
+            }
+        }
+    }
+
     #[test]
     fn an_unlisted_project_with_no_record_writes_nothing() {
         let w = World::new("prov-unlisted");
@@ -6863,7 +7711,7 @@ mod host_deploy_and_provision {
         let lines: Vec<String> = std::fs::read_to_string(path)
             .unwrap()
             .lines()
-            .map(|l| l.split_once(' ').unwrap().1.to_string())
+            .map(said)
             .collect();
         // swimcoach's record is `ready`, and the world's CA fingerprint is not of its form, so the
         // run says its fingerprint could not be made (D162 R3).
@@ -9073,9 +9921,11 @@ mod host_deploy_and_provision {
                 "{call}"
             );
             assert!(!call.contains("m9g.4xlarge"));
-            let path = agentspace_hosts::host_log_path(&home(&w), "swimcoach");
-            let text = std::fs::read_to_string(path).unwrap();
-            assert!(text.contains(" deploy done type=c9g.2xlarge\n"), "{text}");
+            let lines = log_lines_of(&w, &agentspace_hosts::HostKey::linux_arm64("swimcoach"));
+            assert!(
+                lines.contains(&"deploy done type=c9g.2xlarge".to_string()),
+                "{lines:?}"
+            );
         }
 
         #[test]
