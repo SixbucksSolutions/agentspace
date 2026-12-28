@@ -1958,10 +1958,15 @@ mod host_deploy_and_provision {
     use super::*;
     use agentspace_hosts::HostState;
 
-    /// Answers `describe-stacks` from a queue, first to last, and every other call as [`FakeAws`]
-    /// does; records each call as one line.
+    /// Answers `describe-stacks` of a host's stack from a queue, first to last, and every other call as
+    /// [`FakeAws`] does; records each call as one line.
+    ///
+    /// **What the region's hosts share is answered once a creation**, by `shared`, no such stack unless a
+    /// test says so: a second read of it with no image read before it fails the test.
     struct ScriptedAws {
         stacks: RefCell<Vec<Result<Value, AwsError>>>,
+        shared: RefCell<Result<Value, AwsError>>,
+        may_read_shared: Cell<bool>,
         deploy: Result<Value, AwsError>,
         inner: FakeAws,
     }
@@ -1970,6 +1975,8 @@ mod host_deploy_and_provision {
         fn new(stacks: Vec<Result<Value, AwsError>>) -> ScriptedAws {
             ScriptedAws {
                 stacks: RefCell::new(stacks),
+                shared: RefCell::new(missing()),
+                may_read_shared: Cell::new(false),
                 deploy: Ok(Value::Null),
                 inner: FakeAws::default(),
             }
@@ -1984,6 +1991,13 @@ mod host_deploy_and_provision {
         fn call(&self, call: &Call) -> Result<Value, AwsError> {
             let answer = self.inner.call(call);
             match (call.service, call.operation) {
+                ("cloudformation", "describe-stacks") if call.args[1] == "agentspace-shared" => {
+                    assert!(
+                        self.may_read_shared.replace(false),
+                        "What is shared is read once, right after the image"
+                    );
+                    self.shared.borrow().clone()
+                }
                 ("cloudformation", "describe-stacks") => {
                     let mut stacks = self.stacks.borrow_mut();
                     if stacks.is_empty() {
@@ -1993,10 +2007,18 @@ mod host_deploy_and_provision {
                     }
                 }
                 ("cloudformation", "deploy") => self.deploy.clone(),
+                ("ssm", "get-parameter") => {
+                    self.may_read_shared.set(true);
+                    answer
+                }
                 _ => answer,
             }
         }
     }
+
+    /// The read of what the region's hosts share, as [`FakeAws`] records it.
+    const SHARED_READ: &str =
+        "cloudformation describe-stacks [json] --stack-name | agentspace-shared";
 
     const PROJECT: &str = "example";
     const STACK: &str = "agentspace-host-example";
@@ -2082,17 +2104,18 @@ mod host_deploy_and_provision {
             calls[1],
             format!("ssm get-parameter [json] --name | {ARM64_PARAMETER}")
         );
-        assert!(calls[2].starts_with(&format!(
+        assert_eq!(calls[2], SHARED_READ);
+        assert!(calls[3].starts_with(&format!(
             "cloudformation deploy [pass] --stack-name | {STACK} | --template-file | "
         )));
-        assert!(calls[2].ends_with(&format!(
+        assert!(calls[3].ends_with(&format!(
             "--capabilities | CAPABILITY_IAM | --no-fail-on-empty-changeset | --tags | \
              project={STACK} | --parameter-overrides | SshPublicKey=ssh-ed25519 AAAAkey me@laptop | \
              SubnetId=SUBNET_Y | VpcId=VPC_X | HostName={STACK} | CaPublicKey=ssh-ed25519 AAAAcakey | \
              ImageId=ami-0a0a0a0a"
         )));
-        assert!(!calls[2].contains("InstanceType") && !calls[2].contains("NAME"));
-        assert_eq!(calls[4..], [TAGGED]);
+        assert!(!calls[3].contains("InstanceType") && !calls[3].contains("NAME"));
+        assert_eq!(calls[5..], [TAGGED]);
         assert!(w.ca_checked.get());
         let r = record(&w, PROJECT);
         assert_eq!(r.instance_id.as_deref(), Some(ID));
@@ -2107,7 +2130,7 @@ mod host_deploy_and_provision {
         w.seed_registry(None, &[(PROJECT, HostState::Ready)]);
         let aws = ScriptedAws::new(vec![status("REVIEW_IN_PROGRESS"), outputs()]);
         host_stack(&w, &aws, Some("m9g.2xlarge")).unwrap();
-        assert!(aws.calls()[2].ends_with(
+        assert!(aws.calls()[3].ends_with(
             "CaPublicKey=ssh-ed25519 AAAAcakey | ImageId=ami-0a0a0a0a | InstanceType=m9g.2xlarge"
         ));
         let aws = ScriptedAws::new(vec![status("UPDATE_ROLLBACK_COMPLETE"), outputs()]);
@@ -2194,12 +2217,13 @@ mod host_deploy_and_provision {
                 calls[1],
                 format!("ssm get-parameter [json] --name | {parameter}")
             );
-            assert!(calls[2].ends_with(&format!(
+            assert_eq!(calls[2], SHARED_READ);
+            assert!(calls[3].ends_with(&format!(
                 "--tags | project={stack} | --parameter-overrides | SshPublicKey=ssh-ed25519 AAAAkey me@laptop | \
                  SubnetId=SUBNET_Y | VpcId=VPC_X | HostName={stack} | CaPublicKey=ssh-ed25519 AAAAcakey | \
                  ImageId=ami-0a0a0a0a{extras} | InstanceType={new}"
-            )), "{}", calls[2]);
-            assert_eq!(calls[4..], [TAGGED]);
+            )), "{}", calls[3]);
+            assert_eq!(calls[5..], [TAGGED]);
             assert!(
                 say.lines().iter().all(|l| !l.contains("ami-")),
                 "{:?}",
@@ -2211,7 +2235,7 @@ mod host_deploy_and_provision {
             let key = seed_on(&w, platform);
             let aws = ScriptedAws::new(vec![missing(), outputs()]);
             keyed_stack(&w, &aws, &key, Some(sized), &FakeSay::default()).unwrap();
-            assert!(aws.calls()[2].ends_with(&format!(
+            assert!(aws.calls()[3].ends_with(&format!(
                 "ImageId=ami-0a0a0a0a{extras} | InstanceType={sized}"
             )));
 
@@ -2376,10 +2400,10 @@ mod host_deploy_and_provision {
             let calls = aws.calls();
             assert!(!calls.iter().any(|c| is_zone_read(c)), "{calls:?}");
             assert!(
-                calls[2].contains(" | SubnetId=SUBNET_Y | VpcId=VPC_X | "),
+                calls[3].contains(" | SubnetId=SUBNET_Y | VpcId=VPC_X | "),
                 "{instance_type:?}"
             );
-            assert_eq!(calls[4..], [TAGGED], "{instance_type:?}");
+            assert_eq!(calls[5..], [TAGGED], "{instance_type:?}");
         }
     }
 
@@ -2584,6 +2608,7 @@ mod host_deploy_and_provision {
                     "ec2 describe-instance-type-offerings us-east-1",
                     "ec2 describe-instances us-east-1",
                     "ssm get-parameter us-east-1",
+                    "cloudformation describe-stacks us-east-1",
                     "cloudformation deploy us-east-1",
                     "cloudformation describe-stacks us-east-1",
                     "ec2 create-tags us-east-1",
@@ -2591,8 +2616,9 @@ mod host_deploy_and_provision {
             );
             // us-east-1a holds the one instance counted: us-east-1b's subnet, the network's VPC.
             let calls = aws.inner.calls();
+            assert_eq!(calls[4], SHARED_READ);
             assert!(
-                calls[4].contains(&format!(" | SubnetId={SUBNET_1B} | VpcId={VPC_1} | ")),
+                calls[5].contains(&format!(" | SubnetId={SUBNET_1B} | VpcId={VPC_1} | ")),
                 "The deploy is given the chosen zone's subnet"
             );
             assert_eq!(*aws.at_deploy.borrow(), [Some("us-east-1".to_string())]);
@@ -2652,10 +2678,11 @@ mod host_deploy_and_provision {
             aws.counted = counted(&["us-east-2a"; 6]);
             deploy_of(&w, &aws, &FakeSay::default()).unwrap();
             assert!(aws.regions().iter().all(|c| c.ends_with(" us-east-2")));
-            assert_eq!(aws.regions().len(), 7);
-            assert_eq!(aws.inner.calls()[6], TAGGED);
+            assert_eq!(aws.regions().len(), 8);
+            assert_eq!(aws.inner.calls()[4], SHARED_READ);
+            assert_eq!(aws.inner.calls()[7], TAGGED);
             assert!(
-                aws.inner.calls()[4]
+                aws.inner.calls()[5]
                     .contains(&format!(" | SubnetId={SUBNET_2B} | VpcId={VPC_2} | "))
             );
             assert_eq!(*aws.at_deploy.borrow(), [None]);
@@ -3011,6 +3038,7 @@ mod host_deploy_and_provision {
         /// removed and tried next, over a stand-in that keeps the stack as CloudFormation would.
         mod capacity {
             use super::*;
+
             use agentspace_hosts::{HostKey, SetupCause, read_run_note};
             use std::collections::VecDeque;
 
@@ -3248,6 +3276,7 @@ mod host_deploy_and_provision {
                     aws.stack_calls(),
                     [
                         "describe-stacks [json] <name>",
+                        "describe-stacks [json] agentspace-shared",
                         &format!("deploy SubnetId={SUBNET_2A}"),
                         "describe-stack-events [json] <name> | --max-items | 100 | --cli-connect-timeout | 5 | --cli-read-timeout | 10",
                         "describe-stacks [json] <1>",
@@ -3701,6 +3730,7 @@ mod host_deploy_and_provision {
                     aws.stack_calls(),
                     [
                         "describe-stacks [json] <name>".to_string(),
+                        "describe-stacks [json] agentspace-shared".to_string(),
                         format!("deploy SubnetId={SUBNET_2A}"),
                     ]
                 );
@@ -3946,6 +3976,397 @@ mod host_deploy_and_provision {
                 assert!(!aws.lines.borrow().iter().any(|l| l == PLACE_CALL));
             }
 
+            /// What a new host's stack is given of the stack `agentspace-shared` (operator.md, What a new host
+            /// shares; D244 B1; #0646), through a creating deploy, a provisioning run and an update. Every ID and
+            /// name here is made up, in AWS's shapes.
+            mod shared {
+                use super::*;
+
+                const LINUX: &str = "agentspace-shared-LinuxInstanceProfile-0Aa1Bb2Cc3Dd";
+                const WINDOWS: &str = "agentspace-shared-WindowsInstanceProfile-0Ee1Ff2Gg3Hh";
+                const GROUP: &str = "sg-0123456789abcdef0";
+                const SHORT_GROUP: &str = "sg-01234567";
+                const OWN: &str = "progress: This host's stack makes its own role and security group, about 2 minutes longer: ";
+
+                /// The shared stack in `status` with `outputs`, each a key and its value.
+                fn stack_of(status: &str, outputs: &[(&str, Value)]) -> Value {
+                    let outputs: Vec<Value> = outputs
+                        .iter()
+                        .map(|(key, value)| json!({"OutputKey": key, "OutputValue": value}))
+                        .collect();
+                    json!({"Stacks": [{"StackName": "agentspace-shared", "StackStatus": status, "Outputs": outputs}]})
+                }
+
+                fn four(vpc: &str) -> Vec<(&'static str, Value)> {
+                    vec![
+                        ("SecurityGroup", json!(GROUP)),
+                        ("WindowsInstanceProfile", json!(WINDOWS)),
+                        ("VpcId", json!(vpc)),
+                        ("LinuxInstanceProfile", json!(LINUX)),
+                    ]
+                }
+
+                fn usable(vpc: &str) -> Result<Value, AwsError> {
+                    Ok(stack_of("CREATE_COMPLETE", &four(vpc)))
+                }
+
+                /// A creation of `PROJECT`'s host on `platform`, whose VPC, `VPC_2`, is the parameters file's: its
+                /// answer, its calls and the lines it printed.
+                fn creates(
+                    platform: &str,
+                    instance_type: Option<&str>,
+                    shared: Result<Value, AwsError>,
+                ) -> (Result<String, Failure>, Vec<String>, Vec<String>, World) {
+                    let w = with_ca(World::new("shared-create").with_deploy_files());
+                    std::fs::write(
+        w.home().join(".agentspace").join("stack-parameters.json"),
+        format!(r#"{{"version":0,"parameters":{{"VpcId":"{VPC_2}","SubnetId":"{SUBNET_2A}"}}}}"#),
+    )
+    .unwrap();
+                    let key = seed_on(&w, platform);
+                    let aws = ScriptedAws::new(vec![missing(), outputs()]);
+                    *aws.shared.borrow_mut() = shared;
+                    let say = FakeSay::default();
+                    let made = keyed_stack(&w, &aws, &key, instance_type, &say);
+                    (made, aws.calls(), say.lines(), w)
+                }
+
+                /// The one `cloudformation deploy` among `calls`.
+                fn the_deploy(calls: &[String]) -> &String {
+                    let deploys: Vec<&String> = calls
+                        .iter()
+                        .filter(|c| c.starts_with("cloudformation deploy "))
+                        .collect();
+                    assert_eq!(deploys.len(), 1, "One deploy");
+                    deploys[0]
+                }
+
+                fn holds_what_is_shared(line: &str) -> bool {
+                    [LINUX, WINDOWS, GROUP, VPC_1, VPC_2, "arn:", "Shared"]
+                        .iter()
+                        .any(|id| line.contains(id))
+                }
+
+                /// A usable stack gives a host its own system's profile and the group, in that order, after the
+                /// image and the platform's other parameters and before the type, and no line says a word of it.
+                #[test]
+                fn a_new_host_on_each_platform_is_given_its_systems_profile_and_the_group() {
+                    for (platform, instance_type, profile, before, last) in [
+                        ("linux/arm64", None, LINUX, "ImageId=ami-0a0a0a0a", ""),
+                        (
+                            "linux/arm64",
+                            Some("c9g.xlarge"),
+                            LINUX,
+                            "ImageId=ami-0a0a0a0a",
+                            " | InstanceType=c9g.xlarge",
+                        ),
+                        (
+                            "linux/amd64",
+                            None,
+                            LINUX,
+                            "ImageId=ami-0a0a0a0a",
+                            " | InstanceType=m8a.xlarge",
+                        ),
+                        (
+                            "windows/amd64",
+                            None,
+                            WINDOWS,
+                            "HostOs=windows",
+                            " | InstanceType=m8a.4xlarge",
+                        ),
+                    ] {
+                        let (made, calls, said, _w) =
+                            creates(platform, instance_type, usable(VPC_2));
+                        assert_eq!(made.unwrap(), ID);
+                        assert!(
+            the_deploy(&calls).ends_with(&format!(
+                " | {before} | SharedInstanceProfile={profile} | SharedSecurityGroup={GROUP}{last}"
+            )),
+            "{platform}"
+        );
+                        assert_eq!(calls.iter().filter(|c| *c == SHARED_READ).count(), 1);
+                        assert!(!said.iter().any(|l| l.starts_with(OWN)), "{said:?}");
+                        assert!(!said.iter().any(|l| holds_what_is_shared(l)));
+                    }
+                }
+
+                /// Each status a stack can be used in, and each form its values can have.
+                #[test]
+                fn every_sound_stack_is_used() {
+                    let with = |key: &str, value: String| {
+                        let mut outputs = four(VPC_2);
+                        outputs.iter_mut().find(|(k, _)| *k == key).unwrap().1 = json!(value);
+                        // Another output is nobody's matter.
+                        outputs.push(("Another", json!(7)));
+                        stack_of("CREATE_COMPLETE", &outputs)
+                    };
+                    for (answer, group) in [
+                        (stack_of("UPDATE_COMPLETE", &four(VPC_2)), GROUP),
+                        (stack_of("UPDATE_ROLLBACK_COMPLETE", &four(VPC_2)), GROUP),
+                        (with("SecurityGroup", SHORT_GROUP.to_string()), SHORT_GROUP),
+                        (
+                            with(
+                                "WindowsInstanceProfile",
+                                format!("agentspace-shared-{}", "x".repeat(110)),
+                            ),
+                            GROUP,
+                        ),
+                    ] {
+                        let (made, calls, said, _w) = creates("linux/arm64", None, Ok(answer));
+                        assert_eq!(made.unwrap(), ID);
+                        assert!(the_deploy(&calls).ends_with(&format!(
+                            " | SharedInstanceProfile={LINUX} | SharedSecurityGroup={group}"
+                        )));
+                        assert!(!said.iter().any(|l| l.starts_with(OWN)), "{said:?}");
+                    }
+                }
+
+                /// Every stack that cannot be used costs one line, with its own reason and nothing of the answer, and
+                /// neither parameter. The deploy goes on as before v1.19.
+                #[test]
+                fn a_stack_that_cannot_be_used_is_one_line_and_neither_parameter() {
+                    let but = |key: &str, value: Option<Value>| {
+                        let mut outputs = four(VPC_2);
+                        outputs.retain(|(k, _)| *k != key);
+                        if let Some(value) = value {
+                            let known = [
+                                "LinuxInstanceProfile",
+                                "WindowsInstanceProfile",
+                                "SecurityGroup",
+                                "VpcId",
+                            ];
+                            let key = known.into_iter().find(|k| *k == key).unwrap();
+                            outputs.push((key, value));
+                        }
+                        Ok(stack_of("CREATE_COMPLETE", &outputs))
+                    };
+                    let missing_or_not = |k: usize| {
+                        format!(
+                            "{k} of the 4 outputs of agentspace-shared in us-east-2 are missing or not of their form"
+                        )
+                    };
+                    let twice = {
+                        let mut outputs = four(VPC_2);
+                        outputs.push(("SecurityGroup", json!(GROUP)));
+                        Ok(stack_of("CREATE_COMPLETE", &outputs))
+                    };
+                    let none = "us-east-2 has no stack agentspace-shared; 'agentspace-operator shared -Region us-east-2' makes one".to_string();
+                    let unread = "agentspace-shared in us-east-2 could not be read".to_string();
+                    let is = |status: &str| format!("agentspace-shared in us-east-2 is {status}");
+                    let cases: Vec<(Result<Value, AwsError>, String)> = vec![
+                        (missing(), none.clone()),
+                        (Err(AwsError::Failed("Stack DOES NOT EXIST".into())), none),
+                        (
+                            Err(AwsError::Failed(format!("AccessDenied on {GROUP}"))),
+                            unread.clone(),
+                        ),
+                        (Ok(json!({"Stacks": []})), unread.clone()),
+                        (Ok(json!({"Stacks": [{"StackStatus": 7}]})), unread),
+                        (
+                            Ok(stack_of("ROLLBACK_COMPLETE", &four(VPC_2))),
+                            is("ROLLBACK_COMPLETE"),
+                        ),
+                        (
+                            Ok(stack_of("UPDATE_IN_PROGRESS", &four(VPC_2))),
+                            is("UPDATE_IN_PROGRESS"),
+                        ),
+                        (
+                            Ok(stack_of("IMPORT_COMPLETE", &four(VPC_2))),
+                            is("IMPORT_COMPLETE"),
+                        ),
+                        // The status comes before the outputs, and a control character never reaches a line.
+                        (Ok(stack_of("ODD\n\u{7}", &[])), is("ODD??")),
+                        (
+                            Ok(json!({"Stacks": [{"StackStatus": "CREATE_COMPLETE"}]})),
+                            missing_or_not(4),
+                        ),
+                        (but("LinuxInstanceProfile", None), missing_or_not(1)),
+                        // A host is not given what is right for it alone: the Windows one's name is a Linux host's
+                        // matter too.
+                        (
+                            but("WindowsInstanceProfile", Some(json!("agentspace-shared-"))),
+                            missing_or_not(1),
+                        ),
+                        (
+                            but(
+                                "LinuxInstanceProfile",
+                                Some(json!(format!("agentspace-shared-{}", "x".repeat(111)))),
+                            ),
+                            missing_or_not(1),
+                        ),
+                        (
+                            but("LinuxInstanceProfile", Some(json!(format!("{LINUX}\n")))),
+                            missing_or_not(1),
+                        ),
+                        (
+                            but("LinuxInstanceProfile", Some(json!("agentspace-host-x"))),
+                            missing_or_not(1),
+                        ),
+                        (
+                            but("LinuxInstanceProfile", Some(json!("agentspace-shared-a b"))),
+                            missing_or_not(1),
+                        ),
+                        (
+                            but("SecurityGroup", Some(json!("sg-0123456"))),
+                            missing_or_not(1),
+                        ),
+                        (
+                            but("SecurityGroup", Some(json!("sg-0123456789abcdef01"))),
+                            missing_or_not(1),
+                        ),
+                        (
+                            but("SecurityGroup", Some(json!("sg-0123456789ABCDEF0"))),
+                            missing_or_not(1),
+                        ),
+                        (
+                            but("SecurityGroup", Some(json!(format!("{GROUP}\n")))),
+                            missing_or_not(1),
+                        ),
+                        (
+                            but("SecurityGroup", Some(json!([GROUP]))),
+                            missing_or_not(1),
+                        ),
+                        (but("VpcId", Some(json!("VPC_X"))), missing_or_not(1)),
+                        (twice, missing_or_not(1)),
+                        // The outputs come before the VPC.
+                        (
+                            Ok(stack_of("CREATE_COMPLETE", &four(VPC_1)[..3])),
+                            missing_or_not(1),
+                        ),
+                        (
+                            usable(VPC_1),
+                            "agentspace-shared in us-east-2 is for another VPC".to_string(),
+                        ),
+                    ];
+                    for (shared, reason) in cases {
+                        let (made, calls, said, _w) = creates("windows/amd64", None, shared);
+                        assert_eq!(made.unwrap(), ID, "{reason}");
+                        assert!(
+            the_deploy(&calls).ends_with(
+                " | ImageId=ami-0a0a0a0a | RootVolumeGiB=100 | HostOs=windows | InstanceType=m8a.4xlarge"
+            ),
+            "{reason}"
+        );
+                        assert!(!the_deploy(&calls).contains("Shared"), "{reason}");
+                        let told: Vec<&String> =
+                            said.iter().filter(|l| l.starts_with(OWN)).collect();
+                        // A progress line, which `-Quiet` leaves out.
+                        assert_eq!(told, [&format!("{OWN}{reason}.")]);
+                        assert!(!said.iter().any(|l| holds_what_is_shared(l)), "{reason}");
+                    }
+                }
+
+                /// A lost sign-in and an AWS CLI that cannot be started fail the deploy at the read, before the
+                /// record is written and before anything is deployed.
+                #[test]
+                fn a_lost_sign_in_ends_the_deploy_at_the_read() {
+                    let not_run = "agentspace: The AWS CLI cannot be run.";
+                    for (error, message) in [
+                        (AwsError::SignIn, SIGN_IN_MESSAGE),
+                        (AwsError::CannotRun(not_run.into()), not_run),
+                    ] {
+                        let (made, calls, said, w) =
+                            creates("linux/arm64", Some("c9g.xlarge"), Err(error));
+                        assert_eq!(made.unwrap_err().message, message);
+                        assert_eq!(calls.last().unwrap(), SHARED_READ);
+                        assert_eq!(calls.len(), 3, "{calls:?}");
+                        assert!(said.is_empty(), "{said:?}");
+                        assert_eq!(record(&w, PROJECT).instance_id, None);
+                    }
+                }
+
+                /// The read is made in the region the host is made in, and compares the VPC of that region's network.
+                #[test]
+                fn a_host_in_another_region_reads_that_regions_stack() {
+                    for (vpc, shares) in [(VPC_1, true), (VPC_2, false)] {
+                        let w = with_ca(World::new("shared-region").with_deploy_files());
+                        w.seed_registry(None, &[(PROJECT, HostState::Creating)]);
+                        set_regions(&w, "us-east-1", vec![east_1(), east_2()]);
+                        let aws = Zoned::new(
+                            &w,
+                            vec![missing(), outputs()],
+                            offerings(&LADDER, &["us-east-1a", "us-east-1b"]),
+                        );
+                        *aws.inner.shared.borrow_mut() = usable(vpc);
+                        let say = FakeSay::default();
+                        deploy_of(&w, &aws, &say).unwrap();
+                        let calls = aws.inner.calls();
+                        let at = calls.iter().position(|c| c == SHARED_READ).unwrap();
+                        assert_eq!(
+                            aws.regions()[at],
+                            "cloudformation describe-stacks us-east-1"
+                        );
+                        assert_eq!(
+                            the_deploy(&calls).ends_with(&format!(
+                                " | SharedInstanceProfile={LINUX} | SharedSecurityGroup={GROUP}"
+                            )),
+                            shares
+                        );
+                        assert_eq!(
+                            say.lines().contains(&format!(
+                                "{OWN}agentspace-shared in us-east-1 is for another VPC."
+                            )),
+                            !shares
+                        );
+                    }
+                }
+
+                /// An update reads no shared stack and passes neither parameter, with a type or without one, though
+                /// there is a usable one.
+                #[test]
+                fn an_update_reads_nothing_shared_and_passes_neither() {
+                    for instance_type in [None, Some("m9g.2xlarge")] {
+                        let w = World::new("shared-update");
+                        w.seed_registry(None, &[(PROJECT, HostState::Ready)]);
+                        let aws = ScriptedAws::new(vec![status("UPDATE_COMPLETE"), outputs()]);
+                        *aws.shared.borrow_mut() = usable(VPC_2);
+                        host_stack(&w, &aws, instance_type).unwrap();
+                        let calls = aws.calls();
+                        assert!(
+                            calls
+                                .iter()
+                                .all(|c| !c.contains("agentspace-shared") && !c.contains("Shared")),
+                            "{calls:?}"
+                        );
+                        let overrides = instance_type.map_or(String::new(), |t| {
+                            format!(" | --parameter-overrides | InstanceType={t}")
+                        });
+                        assert!(
+                            calls[1].ends_with(&format!("--tags | project={STACK}{overrides}"))
+                        );
+                        assert_eq!(calls.len(), 4, "{calls:?}");
+                    }
+                }
+
+                /// A full zone's next try keeps both, and nothing is read again. The stand-in fails the test on a
+                /// second read, and the calls hold one.
+                #[test]
+                fn the_next_zone_keeps_both_and_reads_nothing_more() {
+                    let w = new_host("shared-full");
+                    let aws = Cloud::new(&w, offerings(&LADDER, &ZONES), &[Some(FULL), None]);
+                    // The run's stand-in for stacks knows the host's alone, so the shared one is answered before it.
+                    let aws = Cloud {
+                        instead: Box::new(|line| (line == SHARED_READ).then(|| usable(VPC_2))),
+                        ..aws
+                    };
+                    let say = FakeSay::default();
+                    let _ = run(&w, &aws, &say);
+                    assert_eq!(aws.left(), Some(2));
+                    let lines = aws.lines.borrow();
+                    let deploys: Vec<&String> =
+                        lines.iter().filter(|l| l.contains(" deploy ")).collect();
+                    assert_eq!(deploys.len(), 2);
+                    for (deploy, subnet) in deploys.iter().zip([SUBNET_2A, SUBNET_2B]) {
+                        assert!(deploy.contains(&format!(" | SubnetId={subnet} | ")));
+                        assert!(deploy.contains(&format!(
+            " | SharedInstanceProfile={LINUX} | SharedSecurityGroup={GROUP} | InstanceType="
+        )));
+                    }
+                    assert_eq!(lines.iter().filter(|l| *l == SHARED_READ).count(), 1);
+                    assert!(!say.lines().iter().any(|l| l.starts_with(OWN)));
+                }
+            }
+
             /// A deploy AWS refused, or whose role could not be taken (D215 R1 to R3; #0542).
             mod refused {
                 use super::*;
@@ -4073,7 +4494,7 @@ mod host_deploy_and_provision {
                             ]
                         );
                         assert_eq!(
-                            aws.stack_calls()[3..],
+                            aws.stack_calls()[4..],
                             [
                                 "describe-stacks [json] <1>",
                                 "delete-stack [checked] <1>",
@@ -4115,7 +4536,7 @@ mod host_deploy_and_provision {
                             ]
                         );
                         let calls = aws.stack_calls();
-                        let read = calls[2..]
+                        let read = calls[3..]
                             .iter()
                             .map(|c| c.starts_with("describe-stack-events "));
                         // The role's call was never made, so its events are not asked for.
@@ -4145,7 +4566,7 @@ mod host_deploy_and_provision {
                         ]
                     );
                     let calls = aws.stack_calls();
-                    assert_eq!(calls.len(), 2, "{calls:?}");
+                    assert_eq!(calls.len(), 3, "{calls:?}");
                 }
 
                 /// A refusal in the call's own text is enough, and wins over no capacity in the events: it is
@@ -4402,7 +4823,7 @@ mod host_deploy_and_provision {
                             )
                         });
                         assert_eq!(f.unwrap_err(), crate::step_failed(DEPLOY_FAILED), "{text}");
-                        assert_eq!(aws.stack_calls().len(), 2, "{text}");
+                        assert_eq!(aws.stack_calls().len(), 3, "{text}");
                         assert_eq!(cause(&w), None, "{text}");
                     }
                 }

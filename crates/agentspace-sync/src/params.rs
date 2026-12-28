@@ -42,8 +42,14 @@ const DEPLOYS_OWN_PARAMETER: &str = "SshPublicKey";
 /// stack, since the template gives it no default (D128);
 /// `CaPublicKey`; and from v0.12 `HostOs`, which `deploy` passes when it creates a
 /// `windows/amd64` stack (operator.md, The template's Windows first boot; N2; pin P15 of
-/// v0.12-T02).
-const DEPLOYS_OWN_FOR_A_HOST: [&str; 3] = ["HostName", "CaPublicKey", "HostOs"];
+/// v0.12-T02); and from v1.19 the two that give a new host what its region shares (D244 B1).
+const DEPLOYS_OWN_FOR_A_HOST: [&str; 5] = [
+    "HostName",
+    "CaPublicKey",
+    "HostOs",
+    crate::shared::PARAMETERS[0],
+    crate::shared::PARAMETERS[1],
+];
 /// The stack parameter `deploy` sets itself when it creates a stack, from its
 /// platform's public image parameter (D111), which the file MUST NOT name: an image ID exists in
 /// one region only, and a stack's image MUST NOT change on a live stack.
@@ -466,11 +472,17 @@ mod tests {
         );
     }
 
-    /// `deploy` sets `HostName`, `CaPublicKey` and, for a `windows/amd64` stack it creates,
-    /// `HostOs` itself for a host, so a file that names any of them is refused.
+    /// `deploy` sets `HostName`, `CaPublicKey`, for a `windows/amd64` stack it creates `HostOs`, and
+    /// the two shared parameters itself for a host, so a file that names any of them is refused.
     #[test]
-    fn a_file_that_names_host_name_ca_public_key_or_host_os_is_refused() {
-        for name in ["HostName", "CaPublicKey", "HostOs"] {
+    fn a_file_that_names_a_parameter_deploy_sets_for_a_host_is_refused() {
+        for name in [
+            "HostName",
+            "CaPublicKey",
+            "HostOs",
+            "SharedInstanceProfile",
+            "SharedSecurityGroup",
+        ] {
             let text = format!(r#"{{"version":0,"parameters":{{"VpcId":"v","{name}":"x"}}}}"#);
             assert_eq!(
                 reason(&text),
@@ -479,7 +491,7 @@ mod tests {
         }
         assert!(
             parse(
-                br#"{"version":0,"parameters":{"Hostname":"x","CaPublicKeys":"y","HostOS":"z"}}"#
+                br#"{"version":0,"parameters":{"Hostname":"x","CaPublicKeys":"y","HostOS":"z","SharedSecurityGroups":"s"}}"#
             )
             .is_ok()
         );

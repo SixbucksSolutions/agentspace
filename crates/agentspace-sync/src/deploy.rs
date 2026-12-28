@@ -22,6 +22,11 @@
 //!   (step 5; P11, P23, P30), each under `hosts.lock`. A read-back that fails or is malformed
 //!   leaves no type; a stack with no usable `InstanceType` parameter fails the deploy (P22).
 //!   `deploy` never sets a `state`.
+//! - **A stack this deploy creates is given what its region shares, when there is a usable
+//!   `agentspace-shared`** (D244 B1; [`mod@crate::shared`]): one read of it in the region the stack is
+//!   made in, after the image's and before the first record write, then both its parameters or
+//!   neither. **A stack it updates MUST NOT be given either, and no read is made for it**, so a host
+//!   keeps the role and the group it has.
 //! - **An update given a GPU type is refused before anything is changed when the host's zone does not
 //!   offer it** (D206 G6; [`zone::host_zone_offers`]).
 //! - **Every call about a host names its region** (D183 R1, R2, R7): the existence check the
@@ -43,7 +48,7 @@ use serde_json::Value;
 
 use crate::files::{self, Places};
 use crate::zone::{self, Creation, Place};
-use crate::{Seams, read_public_key, registry, step_failed, text};
+use crate::{Seams, read_public_key, registry, shared, step_failed, text};
 
 /// What the existence check found (operator.md, deploy).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -359,6 +364,11 @@ pub(crate) fn host_stack_creating(
                     .iter()
                     .map(|p| p.to_string()),
             );
+            // What the region's new hosts share, or the one line that says why this one does not.
+            match shared::for_a_new_host(aws, region, &vpc)? {
+                Ok(shared) => overrides.extend(shared.overrides(platform.platform())),
+                Err(reason) => say.progress(&reason.line(region), None),
+            }
             // `InstanceType` last: `-InstanceType`'s, or the platform's type for a new stack.
             if let Some(t) = instance_type.or(platform.new_stack_instance_type()) {
                 overrides.push(format!("InstanceType={t}"));
@@ -542,7 +552,7 @@ pub(crate) fn decide(
 
 /// A status as it is shown in a message: each control character written `?`, so the message
 /// stays one line.
-fn printable(s: &str) -> String {
+pub(crate) fn printable(s: &str) -> String {
     s.chars()
         .map(|c| if c.is_control() { '?' } else { c })
         .collect()
