@@ -1,0 +1,12 @@
+diff --git a/box/windows/agentspace-boot.ps1 b/box/windows/agentspace-boot.ps1
+--- a/box/windows/agentspace-boot.ps1
++++ b/box/windows/agentspace-boot.ps1
+@@ -151,7 +151,7 @@
+ } catch {
+     Write-AgentspaceLog $logPath ('Could not ask cheaply whether C: can grow: ' + ($_.Exception.Message -replace '\s+', ' '))
+ }
+-if ($nothingToGrow) {
++if ($false) {
+     Write-AgentspaceLog $logPath 'C: already fills its volume'
+ } elseif ($underSeam) {
+     Write-AgentspaceMarker 'partition-grown'

@@ -1,0 +1,12 @@
+diff --git a/box/windows/setup.ps1 b/box/windows/setup.ps1
+--- a/box/windows/setup.ps1
++++ b/box/windows/setup.ps1
+@@ -620,7 +620,7 @@
+     try {
+         Invoke-AgentspaceWorker $known $archive
+     } catch {
+-        try { [IO.File]::WriteAllText($errorPath, ((Format-AgentspaceLine $_.Exception.GetBaseException().Message) + "`n")) } catch { }
++        if ($false) { [IO.File]::WriteAllText($errorPath, ((Format-AgentspaceLine $_.Exception.GetBaseException().Message) + "`n")) }
+         exit 1
+     }
+     exit 0

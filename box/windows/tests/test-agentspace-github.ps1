@@ -33,6 +33,7 @@ $testHome = New-WtHome
 # The two functions under test.
 $ghFolderFunction = 'Install-AgentspaceGhFolder'
 $gitHelperFunction = 'Set-AgentspaceGitHubHelper'
+$gitHelperStep = 'Invoke-AgentspaceGitHelperStep'
 # Git's and gh's places on a host (I2), and the helper's two values on a host, in order. The second names
 # gh by the path the step is given, with forward slashes; the (call) case holds that install.ps1 gives it
 # the host's.
@@ -273,10 +274,12 @@ function Invoke-WtHelperStep {
   $ast = Get-WtGhAst
   Assert-WtGhIsolated -Ast $ast -Function $gitHelperFunction
   Assert-WtGitRedirected -Case $Case
+  # The step's own function, which holds the call and its catch, and then the call that the install makes of it (#0649).
   $statement = Get-WtGhStatement -Ast $ast -Function $gitHelperFunction
+  Assert-WtEqual $statement.Name $gitHelperStep 'The function that holds the one call of the helper''s step'
   $names = @(Get-WtGhArgumentNames -Call (Get-WtGhCall -Ast $ast -Function $gitHelperFunction) -Count 2)
   $setup = '${' + $names[0] + '} = ' + (ConvertTo-WtLiteral $Git) + "`n" + '${' + $names[1] + '} = ' + (ConvertTo-WtLiteral $Gh)
-  $text = Get-WtGhDriver -Ast $ast -Names @($gitHelperFunction, 'Write-AgentspaceOut', 'Write-AgentspaceWarning') -Setup $setup -Statement $statement.Extent.Text
+  $text = Get-WtGhDriver -Ast $ast -Names @($gitHelperFunction, 'Write-AgentspaceOut', 'Write-AgentspaceWarning') -Setup $setup -Statement ($statement.Extent.Text + "`n" + $gitHelperStep)
   return Invoke-WtGhDriver -Folder $Case.Dir -Text $text -Seam (Get-WtGitSeam -Case $Case)
 }
 
@@ -360,7 +363,10 @@ try {
   Test-WtCase 'Call [W-ORDER]: install.ps1 calls each step once, the folder first, both before the sshd step (I1, I2)' {
     $ast = Get-WtGhAst
     $folderAt = (Get-WtGhCall -Ast $ast -Function $ghFolderFunction).Extent.StartOffset
-    $helperAt = (Get-WtGhCall -Ast $ast -Function $gitHelperFunction).Extent.StartOffset
+    # Two calls of the helper's step: -Only tools', which ends before the others begin, and the whole install's (#0649).
+    $helperCalls = @($ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.CommandAst] -and $n.GetCommandName() -ieq $gitHelperStep }, $true) | Sort-Object { $_.Extent.StartOffset })
+    Assert-WtEqual $helperCalls.Count 2 'Calls of the helper''s step in install.ps1'
+    $helperAt = $helperCalls[1].Extent.StartOffset
     $sshd = @($ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.CommandAst] -and $n.GetCommandName() -ieq 'Install-AgentspaceSshdConfig' }, $true) | Where-Object { $_.Extent.Text.Contains('$hostSshdConfig') })
     Assert-Wt ($sshd.Count -eq 1) 'install.ps1 MUST call the sshd step on the host''s file exactly once'
     Assert-Wt ($folderAt -lt $helperAt) 'The folder''s step MUST come before the helper''s'

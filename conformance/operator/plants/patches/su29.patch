@@ -1,0 +1,13 @@
+diff --git a/box/windows/install.ps1 b/box/windows/install.ps1
+index b98130f..d41c6fa 100644
+--- a/box/windows/install.ps1
++++ b/box/windows/install.ps1
+@@ -559,7 +559,7 @@ function Get-AgentspaceToolFolders([string]$ProfilePath) {
+ # The folder of each installed tool that is there, as its installer puts it on the machine PATH. Installers that run at
+ # the same time each read, change and write that PATH, so any entry can have been lost with no error.
+ function Get-AgentspaceInstalledFolders {
+-    return @(@($pwsh7Path, $gitExe, $nodeExe, $ghExe) | Where-Object { Test-Path -LiteralPath $_ -PathType Leaf } | ForEach-Object { Split-Path -Parent $_ })
++    return @(@($pwsh7Path, $gitExe, $nodeExe) | Where-Object { Test-Path -LiteralPath $_ -PathType Leaf } | ForEach-Object { Split-Path -Parent $_ })
+ }
+ 
+ # A PATH with each folder appended that is not already an entry of it, by its text or once its variables are

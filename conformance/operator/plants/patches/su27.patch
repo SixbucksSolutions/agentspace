@@ -1,0 +1,13 @@
+diff --git a/box/windows/install.ps1 b/box/windows/install.ps1
+index b98130f..48965d6 100644
+--- a/box/windows/install.ps1
++++ b/box/windows/install.ps1
+@@ -1199,7 +1199,7 @@ if (Test-Path -LiteralPath $patchedPath -PathType Leaf) {
+     $patchedWrite = [DateTimeOffset]::new((Get-Item -LiteralPath $patchedPath -Force).LastWriteTimeUtc).ToUnixTimeSeconds()
+     $patchedThisBoot = ($patchedWrite -ge (Get-AgentspaceBootSeconds))
+ }
+-if ($patchedThisBoot) {
++if ($patchedThisBoot -or $only -eq 'host') {
+     Write-AgentspaceOut 'Patch run: finished this boot; not started again'
+ } else {
+     $patchBefore = [string](Get-ScheduledTask -TaskPath $taskPath -TaskName 'agentspace-patch').State

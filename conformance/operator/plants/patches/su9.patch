@@ -1,0 +1,12 @@
+diff --git a/box/windows/setup.ps1 b/box/windows/setup.ps1
+index 2cb4fda..805f293 100644
+--- a/box/windows/setup.ps1
++++ b/box/windows/setup.ps1
+@@ -455,7 +455,6 @@ function Update-AgentspaceStep([hashtable]$Step) {
+             $Step.Looks++
+             if ($code -eq 0 -and @('patched', 'failed') -ccontains $text.Trim()) {
+                 Write-AgentspaceStepOutput $Step ('looks at the patch run: ' + $Step.Looks) $text
+-                if ($text.Trim() -ceq 'failed') { Write-AgentspaceEvent 'patch-failed' }
+                 Complete-AgentspaceStep $Step
+                 return
+             }

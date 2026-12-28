@@ -4,8 +4,11 @@
 #   1. Removes this boot's state files left by the last boot: lease-horizon, last-active, busy,
 #      patched and patch-failed, each one missing being no error, and logs the removal.
 #      last-patch-reboot is kept across boots.
-#   2. Grows the C: partition, and its filesystem with it, to the largest size it supports. A
-#      partition with nothing to grow is no error, and a failure is logged and does not stop step 3.
+#   2. Asks whether C: can grow, of Windows' old disk classes, which answer in 0.2 seconds where the
+#      storage module takes 15 to 54 at a boot (#0649). When it cannot, the module is not loaded. When it can,
+#      or the answer cannot be read, it grows the C: partition, and its filesystem with it, to the largest
+#      size it supports, before step 3, so that an update has that room. A partition with nothing to grow is no
+#      error, and a failure is logged and does not stop step 3.
 #   3. Starts the patch task.
 #   4. Stamps the proof of life (D153 F11, F12; D156 T9): makes C:\ProgramData\agentspace\alive when it
 #      is missing and sets its last write time to now, so a host just started is never stopped for want
@@ -15,6 +18,7 @@
 # The test seam (docs/operator.md, Windows hosts, The tests' seams; pin P17): AGENTSPACE_IDLE_STATE
 # and AGENTSPACE_PATCH_STATE, set together or not at all. Set, lease-horizon, last-active and busy
 # are removed from the first, patched and patch-failed from the second, where boot.log is written;
+# step 2 asks the file disk-facts.json there, one that is missing being an answer that cannot be read;
 # in place of growing C: and starting the patch task, it writes partition-grown and patch-started
 # in the second, and it touches nothing outside the two folders. In place of the proof file it stamps
 # alive in the second folder too. No task, script or file the install puts on a host sets either.
@@ -104,9 +108,54 @@ if ($removed.Count -gt 0) {
     Write-AgentspaceLog $logPath 'No state files from the last boot to remove'
 }
 
-# 2. Grow C: to the largest size its disk supports for it.
-if ($underSeam) {
+# 2. Grow C: to the largest size its disk supports for it, when there is something to grow.
+
+# What the machine says of C: and its disks, in bytes: the filesystem's size, the partitions that Windows says hold C:
+# (its disk's number and its own), every partition and every disk.
+function Read-AgentspaceDiskFacts {
+    $holds = @(Get-CimInstance -Query "ASSOCIATORS OF {Win32_LogicalDisk.DeviceID='C:'} WHERE AssocClass=Win32_LogicalDiskToPartition" -ErrorAction Stop)
+    return @{
+        volume = [IO.DriveInfo]::new('C').TotalSize
+        holds = @($holds | ForEach-Object { @{ disk = $_.DiskIndex; partition = $_.Index } })
+        partitions = @(Get-CimInstance -ClassName Win32_DiskPartition -ErrorAction Stop | ForEach-Object { @{ disk = $_.DiskIndex; partition = $_.Index; start = $_.StartingOffset; size = $_.Size } })
+        disks = @(Get-CimInstance -ClassName Win32_DiskDrive -ErrorAction Stop | ForEach-Object { @{ disk = $_.Index; size = $_.Size } })
+    }
+}
+
+# Whether the facts show that C: has nothing to grow. Anything that is not plain is $false, and the storage module
+# decides, as it did at every boot before: C: on no partition or on several, a partition or a disk that is not listed
+# once, and a partition whose size is not the filesystem's, which is another one or one not filled yet. A gap under
+# 64 MiB is no room to grow: a volume is grown by whole GiB, and a disk's size here is rounded down by a few MiB.
+function Test-AgentspaceNothingToGrow($Facts) {
+    $slack = [decimal]67108864
+    if (@($Facts.holds).Count -ne 1) { return $false }
+    $hold = @($Facts.holds)[0]
+    $own = @($Facts.partitions | Where-Object { $_.disk -eq $hold.disk -and $_.partition -eq $hold.partition })
+    $disk = @($Facts.disks | Where-Object { $_.disk -eq $hold.disk })
+    if ($own.Count -ne 1 -or $disk.Count -ne 1) { return $false }
+    if (-not ($own[0].size -gt 0 -and $disk[0].size -gt 0 -and $Facts.volume -gt 0)) { return $false }
+    $unfilled = [decimal]$own[0].size - [decimal]$Facts.volume
+    if ($unfilled -lt 0 -or $unfilled -ge $slack) { return $false }
+    $end = [decimal]$own[0].start + [decimal]$own[0].size
+    $next = [decimal]$disk[0].size
+    foreach ($other in @($Facts.partitions | Where-Object { $_.disk -eq $hold.disk -and [decimal]$_.start -gt [decimal]$own[0].start })) {
+        if ([decimal]$other.start -lt $next) { $next = [decimal]$other.start }
+    }
+    return (($next - $end) -lt $slack)
+}
+
+$nothingToGrow = $false
+try {
+    if ($underSeam) { $diskFacts = [IO.File]::ReadAllText((Join-Path $patchDir 'disk-facts.json')) | ConvertFrom-Json -ErrorAction Stop } else { $diskFacts = Read-AgentspaceDiskFacts }
+    $nothingToGrow = [bool](Test-AgentspaceNothingToGrow $diskFacts)
+} catch {
+    Write-AgentspaceLog $logPath ('Could not ask cheaply whether C: can grow: ' + ($_.Exception.Message -replace '\s+', ' '))
+}
+if ($nothingToGrow) {
+    Write-AgentspaceLog $logPath 'C: already fills its volume'
+} elseif ($underSeam) {
     Write-AgentspaceMarker 'partition-grown'
+    Write-AgentspaceLog $logPath 'Grew C:, as the seam has it'
 } else {
     try {
         try { Update-HostStorageCache -ErrorAction Stop } catch { }
@@ -126,6 +175,7 @@ if ($underSeam) {
 # 3. Start the patch task.
 if ($underSeam) {
     Write-AgentspaceMarker 'patch-started'
+    Write-AgentspaceLog $logPath 'Started the patch task, as the seam has it'
 } else {
     try {
         Start-ScheduledTask -TaskPath '\agentspace\' -TaskName 'agentspace-patch' -ErrorAction Stop

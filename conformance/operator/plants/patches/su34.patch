@@ -1,0 +1,12 @@
+diff --git a/box/windows/agentspace-tools.ps1 b/box/windows/agentspace-tools.ps1
+--- a/box/windows/agentspace-tools.ps1
++++ b/box/windows/agentspace-tools.ps1
+@@ -265,7 +265,7 @@
+ 
+ # gh: the newest x64 MSI from the GitHub CLI's releases.
+ try {
+-    $mark = Read-AgentspaceMark 'gh' 'gh'
++    $mark = 'none'
+     if ($mark -eq 'held') {
+         # Said there.
+     } elseif (Test-Path -LiteralPath $ghExe -PathType Leaf) {

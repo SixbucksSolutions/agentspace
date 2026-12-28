@@ -1,0 +1,13 @@
+diff --git a/box/windows/setup.ps1 b/box/windows/setup.ps1
+index 2cb4fda..9209575 100644
+--- a/box/windows/setup.ps1
++++ b/box/windows/setup.ps1
+@@ -570,7 +570,7 @@ function Invoke-AgentspaceWorker([string]$LastRun, [string]$Files) {
+         foreach ($path in @($eventsPath, $outputPath)) {
+             Invoke-AgentspaceTries { if ([IO.File]::Exists($path)) { [IO.File]::Move($path, ($path + '-' + $script:run)) } }
+         }
+-        foreach ($pattern in @('events-*', 'output-*', 'print-*')) {
++        foreach ($pattern in @('events-*', 'output-*', 'print-*', 'installing-*')) {
+             foreach ($path in [IO.Directory]::GetFiles($stateFolder, $pattern)) { try { [IO.File]::Delete($path) } catch { } }
+         }
+         Invoke-AgentspaceTries { [IO.File]::WriteAllText($archivePath, ($Files + "`n")) }

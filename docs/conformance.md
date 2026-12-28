@@ -3608,7 +3608,7 @@ host, after the spike ([docs/runs/e0.12-t01-s05.md](runs/e0.12-t01-s05.md); D100
 own tests under `box/windows/` (D96), and the operator's cases on `-Platform windows/amd64` against
 the stand-ins (D91, D94 to D97). **They are written**: E0.12-T03-S07 (#0260) wrote the host
 agent's tests, **eight files** under `box/windows/tests/` ([below](#boxwindowss-tests)), which eight later
-stories made seventeen, and E0.12-T04-S02
+stories made seventeen and E1.19-T01-S04 (#0649) eighteen, and E0.12-T04-S02
 (#0262) the operator's four, from this page and from [operator.md's Windows
 hosts](operator.md#windows-hosts), and a clean-room builder MUST be able to. **A choice this page's
 writer made where D91 to D101 and the spike left one open is numbered N1 to N11**, and the
@@ -3642,9 +3642,9 @@ planned, three more that E0.12-T03-S07 (#0260) wrote for rules no seam reaches, 
 `test-agentspace-github.ps1` (E1.15-T01-S08), the signed-in desktop's two
 (#0548), `test-agentspace-dcv.ps1` (E1.15-T01-S06),
 `test-agentspace-tailscale.ps1` (E1.15-T01-S10), `test-agentspace-disk.ps1` (E1.15-T01-S03) and
-`test-agentspace-forwards.ps1` (E1.15-T02-S05), so seventeen files**
+`test-agentspace-forwards.ps1` (E1.15-T02-S05), and `test-agentspace-setup.ps1` (E1.19-T01-S04), so eighteen files**
 ([the table of the files, as written](#the-files-of-the-windows-cases-as-written)). **They are counted apart
-from the 109 conformance files**, and a whole-suite run runs all seventeen.
+from the 109 conformance files**, and a whole-suite run runs all eighteen.
 - **Where they live and how each is run.** The five files are named below. **The file list is
   operator.md's Windows hosts', "The host agent's files"** (architect, 2026-11-26, for v0.12-T02,
   pin P9 as pin P15 changes it): `box/windows/` holds `bootstrap.ps1`, `install.ps1`,
@@ -3657,7 +3657,8 @@ from the 109 conformance files**, and a whole-suite run runs all seventeen.
   `tests\test-agentspace-patch-check.ps1`, the last two built by E0.12-T03-S07 (#0260) as the
   others are (architect, 2026-11-26, for v0.12-T02, pin P17); from E1.15-T01-S04 (#0547),
   `agentspace-gpu.ps1` and `tests\test-agentspace-gpu.ps1`; and, from E1.15-T01-S08 (#0551),
-  `tests\test-agentspace-github.ps1`. **It holds no first-boot file**: the first boot is the
+  `tests\test-agentspace-github.ps1`; and, from E1.19-T01-S04 (#0649), `setup.ps1` and
+  `tests\test-agentspace-setup.ps1`. **It holds no first-boot file**: the first boot is the
   template's Windows branch, which `HostOs=windows` picks (pin P15). Each runs alone,
   from the repository's root, with `pwsh -NoProfile -File box\windows\tests\<file>`, prints one line
   per case and a summary, and exits as [Running the suite](#running-the-suite) says (`PASS`, `FAIL`
@@ -3690,6 +3691,9 @@ from the 109 conformance files**, and a whole-suite run runs all seventeen.
     installs software, and a host-script variable that overrides a hash check is a worse risk
     than a test that runs the function alone. **It covers only that function and its helpers,
     and MUST NOT be read as allowing a whole script to be dot-sourced.**
+  - **The set-up's parts of `install.ps1` and `bootstrap.ps1`** (E1.19-T01-S04, #0649), which no seam reaches:
+    `test-agentspace-setup.ps1` runs their functions and top-level statements, taken from the parse trees, over
+    stand-ins ([its section](#e119-t01-s04s-cases-and-plants)).
   - **The idle task's triggers** (E1.15-T02-S01, #0553): `New-AgentspaceIdleTriggers`, taken from
     `install.ps1`'s parse tree and run in a fresh `pwsh`. It makes the two triggers in memory and registers
     nothing. No seam reaches the step that registers the task, and only a host shows that Task Scheduler
@@ -3799,7 +3803,8 @@ from the 109 conformance files**, and a whole-suite run runs all seventeen.
   pin P18); `agentspace-boot.ps1`'s `AGENTSPACE_IDLE_STATE` and `AGENTSPACE_PATCH_STATE`; and
   `agentspace-patch-check.ps1`'s `AGENTSPACE_PATCH_STATE` and `AGENTSPACE_PATCH_FACTS` (pin P17); and
   `agentspace-gpu.ps1`'s `AGENTSPACE_GPU_STATE` and `AGENTSPACE_GPU_FACTS` (E1.15-T01-S04); and
-  `agentspace-forwards.ps1`'s `AGENTSPACE_FORWARDS_STANDIN` (E1.15-T02-S05).
+  `agentspace-forwards.ps1`'s `AGENTSPACE_FORWARDS_STANDIN` (E1.15-T02-S05); and `setup.ps1`'s
+  `AGENTSPACE_SETUP_STATE` (E1.19-T01-S04).
   **No `box/windows` seam is named `*_CMD`** (pin P18): the keeper's test of the names the specs
   give reads every `docs/*.md` ([The operator's Windows cases](#the-operators-windows-cases), its
   note on a change that turns a test red). **A facts file**, JSON, holds every probe
@@ -3923,7 +3928,7 @@ touching nothing outside the two folders.
 
 | ID | What it shows | Spec section |
 |---|---|---|
-| WB28 | **The boot task removes this boot's state files and keeps the rest.** With `lease-horizon`, `last-active` and `busy` seeded in the idle state folder, and `patched`, `patch-failed` and `last-patch-reboot` in the patch state folder, the run removes the first five, keeps `last-patch-reboot` byte for byte, writes `partition-grown` then `patch-started`, each one line, the time as Unix seconds, and LF, and exits 0. **With none of the five present**, the run is the same and no error: it exits 0 and writes both markers. Each folder's listing after the run holds nothing the case did not seed but those markers and `boot.log`. **A file the case plants beside the two state folders, in their parent, is left byte for byte and nothing else appears there**, which shows the script touches nothing outside its two state folders under the seam (architect, 2026-11-26, for v0.12-T02, pin P18) | [operator.md, Windows hosts](operator.md#windows-hosts); D57, D96 |
+| WB28 | **The boot task removes this boot's state files and keeps the rest.** With `lease-horizon`, `last-active` and `busy` seeded in the idle state folder, and `patched`, `patch-failed` and `last-patch-reboot` in the patch state folder, the run removes the first five, keeps `last-patch-reboot` byte for byte, writes `partition-grown`, since no `disk-facts.json` says that there is nothing to grow, then `patch-started`, each one line, the time as Unix seconds, and LF, and exits 0. **With none of the five present**, the run is the same and no error: it exits 0 and writes both markers. Each folder's listing after the run holds nothing the case did not seed but those markers and `boot.log`. **A file the case plants beside the two state folders, in their parent, is left byte for byte and nothing else appears there**, which shows the script touches nothing outside its two state folders under the seam (architect, 2026-11-26, for v0.12-T02, pin P18) | [operator.md, Windows hosts](operator.md#windows-hosts); D57, D96 |
 | WB29 | **The boot task's seam is set whole or not at all, and it starts no program.** Each of its two variables left out in turn makes it write `agentspace-boot: <variables> are set together or not at all; nothing was done` on stderr, with the row's names, and exit 1, every seeded file left as it was and no marker written. The tripwires first on `PATH`, `schtasks` among them, see no start in WB28 or here | [operator.md, Windows hosts](operator.md#windows-hosts); D96 |
 
 **`test-agentspace-patch-check.ps1` runs `agentspace-patch-check.ps1`**, the check `up`'s patch check
@@ -4026,7 +4031,8 @@ W19's counts, taken from `main`'s files, stay what each file had.
 | `box/windows/tests/test-agentspace-forwards.ps1` | **`agentspace-forwards.ps1` over a stand-in for every function that touches the machine, with a made-up clock** (E1.15-T02-S05), its cases in [that story's section](#e115-t02-s05s-cases-and-plants) | [operator.md, The board's ports on a Windows host](operator.md#the-boards-ports-on-a-windows-host) | #0557 |
 | `box/windows/tests/test-agentspace-files.ps1` and `test-agentspace-guard.ps1` | **Not planned here: no WB ID.** The first holds the rules no seam reaches, read from operator.md's "The host agent's files", "The host agent's tasks" and "What a Windows host is": the file set and no first-boot file, `bootstrap.ps1`, `localswim.ps1` and `install.ps1` parsed under Windows PowerShell 5.1 and never run, `idle.conf`'s three settings, `localswim`'s line endings and its launch of PowerShell 7 by full path, text checks of what only a host shows, and PowerShell 7's pinned install (E0.12-T05-S03, #0273): the two scripts' same pin and same function, read from their parse trees, and that function, taken from each parse tree alone, run under Windows PowerShell 5.1 against a stand-in release ([operator.md, Which PowerShell 7 a host gets](operator.md#which-powershell-7-a-host-gets)), and the idle task's two triggers, its registration at every install and the stamp of the proof file before it (E1.15-T02-S01, #0553). The second holds pin P13 of v0.12-T03: each script that runs as SYSTEM or as `agent` refusing to run as another account without its seam, and naming `shutdown` and `sshd` by full path | [operator.md, Windows hosts](operator.md#windows-hosts), [The host agent's files](operator.md#the-host-agents-files) | #0260 |
 | `box/windows/tests/test-agentspace-github.ps1` (E1.15-T01-S08) | **Not planned here: no WB ID.** `install.ps1`'s GitHub steps, by functions taken from its parse tree and run in a throwaway profile, with a file in place of the machine variable and another in place of Git's system configuration: gh's folder and its three access rules, written only when they differ, `config.yml` made once, `hosts.yml` never read or made, `GH_CONFIG_DIR` set only when it differs, the credential helper's two values in every earlier state, a helper named for every host not asked for github.com, a second value that cannot be added leaving no empty one, a git that writes nothing, Git or gh missing, and each step's failure as one warning line. Then the install's warnings file: emptied, its warning lines alone, in order, one that cannot be written changing nothing, and every warning line of the script, and no other, written by the function that adds to it | [operator.md, Windows hosts](operator.md#windows-hosts) | #0551 |
-| `box/windows/tests/windows-test-common.ps1` | **No case: the seventeen files' helper** (the throwaway home, the script's folder, the plant proofs' `-ScriptDir`, and the last look with its refusal watch, in [E1.18-T01-S03's section](#e118-t01-s03s-cases-and-plants)) | [`box/windows/`'s tests](#boxwindowss-tests) | #0260, #0631 |
+| `box/windows/tests/test-agentspace-setup.ps1` (E1.19-T01-S04) | **Not planned here: no WB ID.** `setup.ps1` over stand-ins for the three scripts it runs, and what that story changed in `install.ps1` and `bootstrap.ps1`, its cases in [that story's section](#e119-t01-s04s-cases-and-plants) | [operator.md, Windows hosts](operator.md#windows-hosts) | #0649 |
+| `box/windows/tests/windows-test-common.ps1` | **No case: the eighteen files' helper** (the throwaway home, the script's folder, the plant proofs' `-ScriptDir`, and the last look with its refusal watch, in [E1.18-T01-S03's section](#e118-t01-s03s-cases-and-plants)) | [`box/windows/`'s tests](#boxwindowss-tests) | #0260, #0631 |
 
 - **The red list.** Against the installed v0.11 programs, which have no `-Platform` and refuse a
   registry record holding `platform`, **every case of W20 to W32 MUST fail as a whole**, each by its
@@ -8603,6 +8609,54 @@ is made up.
 **What no case shows:** that a real host comes back at another size with its files as they were, and how many seconds it saves. Those
 are read on real hosts.
 
+### E1.19-T01-S04's cases and plants
+
+**RFC 2119 keywords again.** E1.19-T01-S04 (#0649; D244 B5, D245 P2 and P3) adds `box/windows/setup.ps1`, which sets a
+Windows host up with its steps side by side, gives `install.ps1` the form `-Only` and `bootstrap.ps1` the form `-Tool`,
+marks a tool while it is being installed, and runs msiexec again after 1618. Its new file is
+[`test-agentspace-setup.ps1`](../box/windows/tests/test-agentspace-setup.ps1).
+
+**`setup.ps1`, run whole.** Each case stages a copy of it with stand-ins for `install.ps1`, `bootstrap.ps1` and
+`agentspace-patch-check.ps1`, sets `AGENTSPACE_SETUP_STATE`, and runs the follower under Windows PowerShell 5.1. Its
+worker is a real one, started by WMI.
+
+| Cases | What each shows |
+|---|---|
+| Run, Forms, State | A whole run's lines, its order, the arguments of each step, what goes to stdout and what to stderr, `events`, `output` and `archive`; the steps that MUST run together do |
+| Order | `install`, `node`, `gh` and `cloudwatch` wait for `powershell-7`; `tools` waits for `git`, `gh`, `node` and `install`; the wait for the patch run for `install` |
+| Patch, Warnings | Nothing says `finished` while the patch run is pending; a failed one gives `patch-failed`; every `install.ps1` warning comes through, without its prefix |
+| Failed | One failed step, two, `powershell-7`, `cloudwatch` and `install` |
+| Killed | A worker ended in each of the ten steps: the follower says `lost`, and the next start waits until that step has ended, then ends right, a tool's mark kept. One that ends before it begins leaves its reason |
+| Number, Limits | An `events` that another program holds is waited for and never read as none; the worker's limits, and a limit on each web call of the bootstrap |
+| Worker, Lock, Follow, Two at once, Other files, Again | The worker is no child of the follower; `run.lock`; a second follower of the same files and one of other files; a second run |
+| Guard | Without the seam it refuses, under both PowerShells, by a copy cut after the guard |
+
+**What no seam reaches**, from the parse trees of `install.ps1` and `bootstrap.ps1`, and never by running either:
+
+| Cases | What runs |
+|---|---|
+| Msiexec | `Invoke-AgentspaceMsiexec` over a stand-in that exits with the codes given |
+| Mark, Tool | `Install-AgentspaceTool` with the functions that it calls, against programs of the test's own; the argument's statement |
+| Only, Patch start | `install.ps1`'s top-level statements but the guard and the start under PowerShell 7, with every function and cmdlet that touches the machine replaced. A statement that calls a command with no stand-in is not run, and the case fails |
+| Tools | What the patch run's `agentspace-tools.ps1` makes of a mark: its functions alone, under PowerShell 7 |
+| Shell, PATH | The login shell's rule with Git's mark, in both scripts, and `Join-AgentspacePath` and `Set-AgentspacePathOrder` |
+
+**The other files that the story changed:** `test-agentspace-files.ps1` has `setup.ps1` in its file set and parse lists,
+the msiexec function among the helpers that both scripts hold, the patch run's task registered first, the CloudWatch
+step after the start of the patch run, the PowerShell 7 step run again when its mark is there, and five cases of the wait
+for `agentspace-forwards`. `test-agentspace-guard.ps1` has `setup.ps1` among its guarded scripts.
+`test-agentspace-boot.ps1` has the look at `C:` before a grow, over the facts of `disk-facts.json`: nothing to grow, a
+larger disk, a partition after `C:`, two disks, and ten answers that cannot be read. `test-agentspace-github.ps1` calls
+the helper's step by its own function.
+
+**The plants** are `su1.patch` to `su45.patch` and `bg1.patch` to `bg9.patch` in `conformance/operator/plants/patches`
+([their README section](../conformance/operator/plants/README.md#the-v119-windows-set-up-plants)).
+
+**What no case shows:** an ssh session that ends while the worker runs; a real installer, a real msiexec that gives
+1618, and the real patch run; the limit of 30 minutes of the wait for the patch run; the registry, the machine PATH and
+Task Scheduler, which only a host shows; what a machine says of its disks; the limit of an hour of a run; and a restart or a
+power cut in a step.
+
 ## The gaps
 
 **A gap is a spec section that no sorted check covers.** The sorted checks leave these.
@@ -8655,7 +8709,7 @@ are read on real hosts.
 | lease-api.md: TTL, the factor of half again (D85) | **Covered at today's figure only**: `test-plan-turn-ttl.ps1` takes the budget and half again from lease-api.md's TTL section, and the factor is not part of the contract, so a new factor changes that file and no contract version |
 | lease-api.md: The board read, the rows that no stand-in answer reaches (the architect, 2026-11-26, for v0.11-T04, pins P10 and P11) | **No lease CLI case shows them, and a crate test owns each**: `LOCALAPPDATA` unset, empty or only whitespace (`agentspace-cli`'s `tests/lease_board.rs`, `localappdata_unset_empty_or_only_whitespace_is_an_internal_error_and_reads_no_board`), a 200 that is not the shape (`agentspace-board`'s `tests/read_epic.rs`, `a_200_that_is_not_the_shape_could_not_be_read`), a connection closed with no answer or an answer that stops short (`a_connection_closed_with_no_answer_does_not_answer` and `an_answer_that_stops_short_does_not_answer`, in the same file) and the 30 seconds after which a board that never answers is given up on (`slow_a_board_that_never_answers_is_given_up_on_after_30_seconds`, in the same file) |
 | Every file of `conformance/` that quotes captured program output in a failure's reason (#0230, #0243) | **Met by #0243** (E0.11-T05-S02): every reason that quotes captured output passes through [the shared mask](#the-shared-mask). **The helper `Get-HpLogShape` and one provision reason were masked first** (#0240), and the places #0243 fixed are listed whole, file and line, in [the v0.11 run record](runs/e0.11-t04-s03.md#captured-output-quoted-unmasked-0243). The harness's own `Could not start the program: <message>` is a run's stderr, not a reason, and is masked wherever a reason quotes that stderr |
-| `box/windows`: the host agent on a real Windows host (D96) | **Covered in part by the seventeen files of `box/windows/tests/`, written** ([v0.12's planned cases for the Windows host](#v012s-planned-cases-for-the-windows-host), WB1 to WB36 and the eleven files that hold no `WB` case), which run under PowerShell 7 on the laptop through seams and stand-ins. **What no stand-in shows is E0.12-T05-S02's live check**: the real scheduled tasks, `shutdown /s`, the Windows Update Agent's real API, the real `sshd -t`, the switch-off of Windows Update's own installs and restarts by the first boot, the bootstrap and the install, and the patch run's time on an older image ([What no Windows case shows](#what-no-windows-case-shows)). The bootstrap, `agentspace-tools.ps1`, `localswim.ps1` and the `localswim` shim have no seam, so no case runs them: `test-agentspace-files.ps1` parses `bootstrap.ps1` and `localswim.ps1` under Windows PowerShell 5.1, checks the shim's line endings and `localswim.ps1`'s first refusal, and `test-agentspace-guard.ps1` checks `agentspace-tools.ps1`'s account guard, and the rest is E0.12-T05-S02's live check |
+| `box/windows`: the host agent on a real Windows host (D96) | **Covered in part by the eighteen files of `box/windows/tests/`, written** ([v0.12's planned cases for the Windows host](#v012s-planned-cases-for-the-windows-host), WB1 to WB36 and the eleven files that hold no `WB` case), which run under PowerShell 7 on the laptop through seams and stand-ins. **What no stand-in shows is E0.12-T05-S02's live check**: the real scheduled tasks, `shutdown /s`, the Windows Update Agent's real API, the real `sshd -t`, the switch-off of Windows Update's own installs and restarts by the first boot, the bootstrap and the install, and the patch run's time on an older image ([What no Windows case shows](#what-no-windows-case-shows)). The bootstrap, `agentspace-tools.ps1`, `localswim.ps1` and the `localswim` shim have no seam, so no case runs them: `test-agentspace-files.ps1` parses `bootstrap.ps1` and `localswim.ps1` under Windows PowerShell 5.1, checks the shim's line endings and `localswim.ps1`'s first refusal, and `test-agentspace-guard.ps1` checks `agentspace-tools.ps1`'s account guard, and the rest is E0.12-T05-S02's live check |
 | operator.md: `retire` (D104) | **Covered in part by X1 to X8** (`test-unmet-host-retire.ps1`, [v0.12-T06's cases for `retire`](#v012-t06s-cases-for-retire)), through the stand-in `aws` and the real `ssh-keygen` in a throwaway home. **No stand-in can delete a stack**: the instance and its volume gone, and a real `DELETE_FAILED`, are E0.12-T07-S01's live run; the wait's deadline is the operator crate's test |
 | operator.md: a `windows/amd64` host through the operator (D91, D94 to D97) | **Covered in part by W20 to W32, written** (the four `test-unmet-windows-*.ps1` files, [v0.12's planned cases for the Windows host](#v012s-planned-cases-for-the-windows-host)): the arguments, names, files and documents the operator passes, through the stand-in `aws`, `ssh`, `scp` and `go`, **but for W26's two deadline messages, W27's grow step, W28's written bytes and W32's "no `127.0.0.1`"**, which a crate test or the live check shows ([Not shown here](#the-files-of-the-windows-cases-as-written)). **No stand-in can make a Windows host** (D53's reason, for this platform): the image, the first boot, the OpenSSH Server, `agent`'s certificate login, the login shell and the desktop app's session, the token's permissions on the host, and the guard's stop are E0.12-T05-S02's live check |
 

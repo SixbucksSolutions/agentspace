@@ -1,0 +1,9 @@
+diff --git a/box/windows/setup.ps1 b/box/windows/setup.ps1
+--- a/box/windows/setup.ps1
++++ b/box/windows/setup.ps1
+@@ -634,5 +634,4 @@
+     Write-AgentspaceError ('setup.ps1: The set-up could not be followed: ' + ($_.Exception.GetBaseException().Message -replace '\s+', ' '))
+     $exitCode = 4
+ }
+-if ($exitCode -eq 4) { Write-AgentspaceLine 'lost' }
+ exit $exitCode

@@ -1,0 +1,43 @@
+diff --git a/box/windows/agentspace-boot.ps1 b/box/windows/agentspace-boot.ps1
+--- a/box/windows/agentspace-boot.ps1
++++ b/box/windows/agentspace-boot.ps1
+@@ -144,6 +144,19 @@
+     return (($next - $end) -lt $slack)
+ }
+ 
++# 3. Start the patch task.
++if ($underSeam) {
++    Write-AgentspaceMarker 'patch-started'
++    Write-AgentspaceLog $logPath 'Started the patch task, as the seam has it'
++} else {
++    try {
++        Start-ScheduledTask -TaskPath '\agentspace\' -TaskName 'agentspace-patch' -ErrorAction Stop
++        Write-AgentspaceLog $logPath 'Started the patch task'
++    } catch {
++        Write-AgentspaceLog $logPath ('Could not start the patch task: ' + $_.Exception.Message)
++    }
++}
++
+ $nothingToGrow = $false
+ try {
+     if ($underSeam) { $diskFacts = [IO.File]::ReadAllText((Join-Path $patchDir 'disk-facts.json')) | ConvertFrom-Json -ErrorAction Stop } else { $diskFacts = Read-AgentspaceDiskFacts }
+@@ -172,19 +185,6 @@
+     }
+ }
+ 
+-# 3. Start the patch task.
+-if ($underSeam) {
+-    Write-AgentspaceMarker 'patch-started'
+-    Write-AgentspaceLog $logPath 'Started the patch task, as the seam has it'
+-} else {
+-    try {
+-        Start-ScheduledTask -TaskPath '\agentspace\' -TaskName 'agentspace-patch' -ErrorAction Stop
+-        Write-AgentspaceLog $logPath 'Started the patch task'
+-    } catch {
+-        Write-AgentspaceLog $logPath ('Could not start the patch task: ' + $_.Exception.Message)
+-    }
+-}
+-
+ # 4. Stamp the proof of life: the file made when it is missing, then its last write time set to now.
+ # Under the seam the file is alive in the second folder.
+ try {

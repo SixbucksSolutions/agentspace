@@ -1,4 +1,4 @@
-# The plants of E1.15-T01-S07, E1.0-T04-S01, E1.08-T01-S01, E1.08-T02-S01, E1.08-T02-S02, E1.08-T02-S04, E1.10-T01-S04, E1.11-T01-S03, E1.13-T01-S03, E1.13-T01-S05, E1.13-T01-S08, E1.14-T01-S08, E1.14-T02-S01, E1.15-T01-S02, E1.15-T01-S03, E1.15-T02-S04, E1.15-T02-S05, E1.15-T02-S06, E1.15-T02-S07, E1.15-T02-S08, E1.15-T02-S14, E1.15-T02-S15, E1.15-T02-S17, E1.15-T02-S18, E1.16-T01-S01, E1.16-T01-S04, E1.16-T01-S07, E1.16-T01-S02, E1.16-T02-S02, E1.17-T01-S01, E1.17-T01-S02, E1.18-T01-S03, E1.19-T01-S01, E1.19-T01-S02 and E1.19-T01-S03
+# The plants of E1.15-T01-S07, E1.0-T04-S01, E1.08-T01-S01, E1.08-T02-S01, E1.08-T02-S02, E1.08-T02-S04, E1.10-T01-S04, E1.11-T01-S03, E1.13-T01-S03, E1.13-T01-S05, E1.13-T01-S08, E1.14-T01-S08, E1.14-T02-S01, E1.15-T01-S02, E1.15-T01-S03, E1.15-T02-S04, E1.15-T02-S05, E1.15-T02-S06, E1.15-T02-S07, E1.15-T02-S08, E1.15-T02-S14, E1.15-T02-S15, E1.15-T02-S17, E1.15-T02-S18, E1.16-T01-S01, E1.16-T01-S04, E1.16-T01-S07, E1.16-T01-S02, E1.16-T02-S02, E1.17-T01-S01, E1.17-T01-S02, E1.18-T01-S03, E1.19-T01-S01, E1.19-T01-S02, E1.19-T01-S03 and E1.19-T01-S04
 
 RFC 2119 keywords; the capitals are load-bearing.
 
@@ -36,7 +36,8 @@ and E1.17-T01-S02's, `dk17` to `dk19`, [The v1.17 disk plants](#the-v117-disk-pl
 and E1.18-T01-S03's, `lk1` to `lk5` and `dt1`, [The v1.18 last look plants](#the-v118-last-look-plants),
 and E1.19-T01-S01's, `sh1` to `sh4`, [The v1.19 shared stack plants](#the-v119-shared-stack-plants),
 and E1.19-T01-S02's, `tw1` to `tw26`, [The v1.19 set-up plants](#the-v119-set-up-plants),
-and E1.19-T01-S03's, `rz1` to `rz6`, [The v1.19 resize plants](#the-v119-resize-plants).
+and E1.19-T01-S03's, `rz1` to `rz6`, [The v1.19 resize plants](#the-v119-resize-plants),
+and E1.19-T01-S04's, `su1` to `su45` and `bg1` to `bg9`, [The v1.19 Windows set-up plants](#the-v119-windows-set-up-plants).
 Everything else on this page is E1.0-T04-S01's, and its rules for a tag, a patch and a run bind them all.
 
 These are the plants of #0306 (E1.0-T04-S01; D128, "the box ends") that #0308 (E1.0-T05-S01) kept: R1,
@@ -1542,6 +1543,82 @@ one that starts from a full run shares that run's home with its neighbours.
 | rz4 | `rz4-other-instance` | `provision.rs` | The members are put back whatever instance the deploy left | The deploy that leaves another instance: a quick start on a host that was never set up |
 | rz5 | `rz5-no-seconds` | `provision.rs` | The writer adds no `seconds` | The two log results of [`test-unmet-host-provision.ps1`](../test-unmet-host-provision.ps1), the one with `cloudformation deploy` held and the one of a new host's first run, which needs the localswim checkout; and the patch wait's and both failed patch runs' results of [`test-unmet-sync-patch-wait.ps1`](../test-unmet-sync-patch-wait.ps1) |
 | rz6 | `rz6-not-put-back` | `provision.rs` | The members are not put back after the deploy | What a resize keeps, up, down and on `windows/amd64`; the run after a resize, which is then a full one; and both results of the start that AWS has no host free for |
+
+## The v1.19 Windows set-up plants
+
+**RFC 2119 keywords again.** E1.19-T01-S04 (#0649; D244 B5) adds `box/windows/setup.ps1` and changes `install.ps1` and
+`bootstrap.ps1`, `agentspace-boot.ps1` and `agentspace-tools.ps1`. Its plants are `patches/su1.patch` to `su45.patch` and
+`bg1.patch` to `bg9.patch`, each one edit to one file under `box/windows/`. Their tags are on the results of [`test-agentspace-setup.ps1`](../../../box/windows/tests/test-agentspace-setup.ps1), and
+`su19`'s and `su20`'s on results of [`test-agentspace-files.ps1`](../../../box/windows/tests/test-agentspace-files.ps1), and
+`bg1`'s to `bg9`'s on results of [`test-agentspace-boot.ps1`](../../../box/windows/tests/test-agentspace-boot.ps1).
+A tagged result MUST fail under its plant. [conformance.md](../../../docs/conformance.md#e119-t01-s04s-cases-and-plants)
+says what the cases show.
+
+- **None needs a build:** apply one to an extraction and give the test the extraction's `box/windows` as `-ScriptDir`.
+  `-Only '\(plants? [^)]*su<n>-'` runs the cases tagged with plant `su<n>` and no other.
+- **The scripts under a plant MUST be run through the tests alone**, whose stand-ins keep them from the machine.
+
+| Plant | Tag | File | The fault | Tagged results |
+|---|---|---|---|---|
+| su1 | `su1-shared-lock` | `setup.ps1` | The worker shares `run.lock` with others | Lock and Two at once |
+| su2 | `su2-child-worker` | `setup.ps1` | The follower starts the worker as its own child | Worker |
+| su3 | `su3-follows-any` | `setup.ps1` | A follower follows a run of any files | Other files, changed bytes |
+| su4 | `su4-one-at-a-time` | `setup.ps1` | One step runs at a time | Run, the steps that run together |
+| su5 | `su5-msi-early` | `setup.ps1` | `node` does not wait for `powershell-7` | Order, `powershell-7` |
+| su6 | `su6-tools-not-gh` | `setup.ps1` | `tools` does not wait for `gh` | Order, `gh` |
+| su7 | `su7-patch-early` | `setup.ps1` | The wait for the patch run does not wait for `install` | Order, `install` |
+| su8 | `su8-pending-is-done` | `setup.ps1` | A pending patch run is taken for done | Patch, pending |
+| su9 | `su9-no-patch-failed` | `setup.ps1` | A failed patch run is not said | Patch, failed |
+| su10 | `su10-keeps-prefix` | `setup.ps1` | A warning keeps `install.ps1: warning: ` | Warnings |
+| su11 | `su11-fail-stops` | `setup.ps1` | A failed step stops every step that waits | Failed, one tool |
+| su12 | `su12-two-failed` | `setup.ps1` | A second failed step is a second `failed` line | Failed, two tools |
+| su13 | `su13-runs-without-ps7` | `setup.ps1` | What needs a failed step runs all the same | Failed, `powershell-7` |
+| su14 | `su14-cloudwatch-fails` | `setup.ps1` | A failed `cloudwatch` fails the run | Failed, `cloudwatch` |
+| su15 | `su15-no-lost` | `setup.ps1` | The follower does not say `lost` | The ten Killed cases |
+| su16 | `su16-marks-cleared` | `setup.ps1` | A new worker removes the marks | Killed, `git` |
+| su17 | `su17-names-unhashed` | `setup.ps1` | The files' names are not in the hash | Other files, another name |
+| su18 | `su18-same-number` | `setup.ps1` | A run takes the number of the run before it | Again |
+| su19 | `su19-reads-old-lines` | `install.ps1` | The wait for `agentspace-forwards` reads its log from the start | Forwards (wait), older lines, in `test-agentspace-files.ps1` |
+| su20 | `su20-no-early-end` | `install.ps1` | The wait does not end at the new line | Forwards (wait), the new line, in the same file |
+| su21 | `su21-mark-ignored` | `bootstrap.ps1` | A tool whose files are there is left, mark or no mark | Mark, files and a mark |
+| su22 | `su22-any-start-time` | `bootstrap.ps1` | The marked ID alone names the installer | Mark, another start time |
+| su23 | `su23-no-wait` | `bootstrap.ps1` | An installer that still runs is not waited for | Mark, one that still runs |
+| su24 | `su24-no-1618` | `install.ps1` | 1618 is not tried again | Msiexec, both 1618 cases |
+| su25 | `su25-retries-any-code` | `install.ps1` | Every code but 0 is tried again | Msiexec, any other code |
+| su26 | `su26-host-cloudwatch` | `install.ps1` | `-Only host` runs step 10 | Only, `host` |
+| su27 | `su27-host-no-patch` | `install.ps1` | `-Only host` starts no patch run | Patch start |
+| su28 | `su28-bash-with-mark` | `install.ps1` | Git Bash is the login shell though Git's mark is there | Shell, `install.ps1` |
+| su29 | `su29-path-no-gh` | `install.ps1` | The last look at the PATH leaves gh's folder out | Only, `tools` |
+| su30 | `su30-mark-no-process` | `bootstrap.ps1` | The mark never holds the installer's process | Mark, the mark while it runs |
+| su31 | `su31-msi-direct` | `bootstrap.ps1` | An MSI is installed past the function that tries again | Msiexec, only that function |
+| su32 | `su32-beside-old` | `setup.ps1` | A new worker begins while a killed one's step still runs | The nine Killed cases but `patch` |
+| su33 | `su33-tools-any-mark` | `agentspace-tools.ps1` | Any mark holds the patch run off a tool, for ever | Tools, one tool's mark |
+| su34 | `su34-tools-one-mark` | `agentspace-tools.ps1` | The patch run does not look at gh's mark | Tools, the four marks |
+| su35 | `su35-tools-no-boot` | `agentspace-tools.ps1` | A mark of the last boot, of a fetch, is held | Tools, one tool's mark |
+| su36 | `su36-tools-id-alone` | `agentspace-tools.ps1` | The marked ID alone names the installer | Tools, one tool's mark |
+| su37 | `su37-held-is-none` | `setup.ps1` | An `events` that another program holds reads as none | Number |
+| su38 | `su38-no-reason` | `setup.ps1` | A worker that ends before it begins leaves no reason | Killed, before it begins |
+| su39 | `su39-clears-any-mark` | `agentspace-tools.ps1` | The patch run takes away a mark that is not its own | Tools, a mark taken over |
+| su40 | `su40-again-after` | `bootstrap.ps1` | A tool that the waited-for installer finished is installed again | Mark, one that takes it away itself |
+| su41 | `su41-winget-over-mark` | `bootstrap.ps1` | winget is asked for a tool that was cut off | Mark, winget |
+| su42 | `su42-path-any-order` | `install.ps1` | The last look at the PATH leaves the order that the installers made | Only, `tools` |
+| su43 | `su43-order-moves-others` | `install.ps1` | The ordered folders go to the end of the PATH | PATH, the order |
+| su44 | `su44-waits-for-process` | `bootstrap.ps1` | The installer's process is waited for though its mark is gone | Mark, one that takes it away itself |
+| su45 | `su45-takes-any-mark` | `agentspace-tools.ps1` | The patch run takes over a mark that the bootstrap has begun on | Tools, a mark taken over |
+| bg1 | `bg1-always` | `agentspace-boot.ps1` | It grows `C:` at every boot | Grow, nothing to grow |
+| bg2 | `bg2-never` | `agentspace-boot.ps1` | A larger disk is nothing to grow | Grow, a larger disk |
+| bg3 | `bg3-next` | `agentspace-boot.ps1` | The partition after `C:` is passed over | Grow, another partition |
+| bg4 | `bg4-filesystem` | `agentspace-boot.ps1` | A filesystem smaller than its partition is nothing to grow | Grow, the filesystem |
+| bg5 | `bg5-wrong-disk` | `agentspace-boot.ps1` | The partition's size is not held against the filesystem's | Grow, the other disk's partition |
+| bg6 | `bg6-doubt` | `agentspace-boot.ps1` | An answer that cannot be read is nothing to grow | Grow, `no file`, `a text that is no JSON` |
+| bg7 | `bg7-first-disk` | `agentspace-boot.ps1` | The first disk listed is taken for `C:`'s | Grow, the second of two disks |
+| bg8 | `bg8-patch-first` | `agentspace-boot.ps1` | The patch task starts before the grow | Grow, a larger disk |
+| bg9 | `bg9-not-plain` | `agentspace-boot.ps1` | An answer that can be read and is not plain is nothing to grow | Grow, the eight other doubts |
+
+- **Every one was run on a Windows test host, as the test user, and failed its tagged results, all of them** (2026-12-28).
+- **`su1` to `su31`, as first written, were run on `linux/arm64` under PowerShell 7 too**, with stand-ins kept outside the
+  repository for what Windows alone has: the start by WMI, `cmd.exe`, Windows PowerShell 5.1, its share modes and its
+  exit codes over 255. None of these runs is a Windows run.
 
 ## Retired by #0308
 
