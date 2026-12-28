@@ -126,7 +126,8 @@ if ($mode -match 'hang') {
   exit 0
 }
 if ($mode -eq 'lingering') {
-  Start-Sleeper 8
+  # It outlives any run, whose limits come to 30 seconds at most, and the test ends it.
+  Start-Sleeper 120
   Write-HashLine
   exit 0
 }
@@ -291,6 +292,26 @@ impl Sandbox {
         Some(Proc { pid, created })
     }
 
+    /// The processes the `hangtree` stand-in recorded in its first run: its own, the one it started,
+    /// and the ssh, which is its parent.
+    ///
+    /// When one is missing, it looks again a second later. A stand-in that went on after the limit
+    /// records more, and what it records then is judged with the rest.
+    pub fn hung_tree(&self) -> Vec<(&'static str, Proc)> {
+        let recorded = || -> Vec<(&'static str, Proc)> {
+            HUNG_TREE
+                .into_iter()
+                .filter_map(|kind| Some((kind, self.pid(kind, 1)?)))
+                .collect()
+        };
+        let tree = recorded();
+        if tree.len() == HUNG_TREE.len() {
+            return tree;
+        }
+        std::thread::sleep(Duration::from_secs(1));
+        recorded()
+    }
+
     // ---- the receipt and the credential ----
 
     pub fn credential_dir(&self) -> PathBuf {
@@ -333,6 +354,47 @@ impl Sandbox {
             .join(PUSH_HOST)
             .join("localswim-pushed.json")
     }
+}
+
+/// The processes the `hangtree` stand-in records, by their names in its records.
+pub const HUNG_TREE: [&str; 3] = ["ps", "grand", "parent"];
+
+/// Those of the recorded processes that are still running 3 seconds on, by name. None of them is left
+/// running.
+pub fn left_running(tree: &[(&'static str, Proc)]) -> Vec<&'static str> {
+    let left = tree
+        .iter()
+        .filter(|(_, p)| !ended_within(*p, Duration::from_secs(3)))
+        .map(|(kind, _)| *kind)
+        .collect();
+    for (_, p) in tree {
+        end_own_process(*p);
+    }
+    left
+}
+
+/// Runs `attempt` with `first` as the ssh's limit, and again with twice the limit each time it gives
+/// `false`, at most `most` times. It fails when none gave `true`.
+///
+/// The limit runs from the ssh's start, inside the push, and nothing says how soon a stand-in gets
+/// anywhere on a busy host. So a run whose limit came before the stand-in's own records were there has
+/// not shown what the test is about, and it is made again.
+///
+/// **An attempt MUST have a fresh sandbox, and MUST assert all that the push promises before it gives
+/// `false`**, whatever the stand-in had recorded. It gives `false` for a missing record alone, so a
+/// fault that a run shows fails that run and is never tried again.
+pub fn until_recorded(first: Duration, most: u32, attempt: impl Fn(Duration) -> bool) {
+    let mut limit = first;
+    for _ in 1..most {
+        if attempt(limit) {
+            return;
+        }
+        limit *= 2;
+    }
+    assert!(
+        attempt(limit),
+        "The stand-in had not recorded what the test needs within the limit in any of {most} runs, the last of {limit:?}"
+    );
 }
 
 pub fn utf16le(text: &str) -> Vec<u8> {

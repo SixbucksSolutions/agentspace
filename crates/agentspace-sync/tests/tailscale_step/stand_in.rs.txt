@@ -6,24 +6,43 @@
 // before them. It records its arguments in `<its path>.<n>.args`, one a line, and its stdin in
 // `<its path>.<n>.stdin`, and writes `<its path>.<n>.leak` when a name or a value of its environment
 // holds the tests' marker. On stderr it says the marker, which nobody MAY show.
+//
+// A test ends it at any moment, so each record is whole or not there (`record`). A run that was ended
+// before its arguments were recorded is no run to the tests, and the next would take its number.
 use std::io::{Read, Write};
 
 const MARKER: &str = "T02S08";
+
+/// Writes the record under another name in the same folder, and then gives it its own. The other name
+/// ends as its own does, so what a test looks for in a record it looks for in one left behind too.
+fn record(run: &str, what: &str, bytes: &[u8]) {
+    let (new, own) = (format!("{run}.new.{what}"), format!("{run}.{what}"));
+    std::fs::write(&new, bytes).unwrap();
+    // On Windows another program, such as a virus scanner, can hold a new file for a moment.
+    for _ in 0..100 {
+        if std::fs::rename(&new, &own).is_ok() {
+            return;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    panic!("The record was not given its name");
+}
 
 fn main() {
     let path = std::env::current_exe().unwrap().to_str().unwrap().to_string();
     let n = (1..).find(|n| !std::path::Path::new(&format!("{path}.{n}.args")).exists()).unwrap();
     let args: Vec<String> = std::env::args().skip(1).collect();
-    std::fs::write(format!("{path}.{n}.args"), args.join("\n")).unwrap();
+    let run = format!("{path}.{n}");
+    record(&run, "args", args.join("\n").as_bytes());
     if std::env::vars_os().any(|(name, value)| {
         name.to_string_lossy().contains(MARKER) || value.to_string_lossy().contains(MARKER)
     }) {
-        std::fs::write(format!("{path}.{n}.leak"), "environment").unwrap();
+        record(&run, "leak", b"environment");
     }
     let mut stdin = Vec::new();
     std::io::stdin().read_to_end(&mut stdin).unwrap();
-    std::fs::write(format!("{path}.{n}.stdin"), &stdin).unwrap();
-    let Ok(plan) = std::fs::read(format!("{path}.{n}.plan")) else {
+    record(&run, "stdin", &stdin);
+    let Ok(plan) = std::fs::read(format!("{run}.plan")) else {
         std::process::exit(99);
     };
     let end = plan.iter().position(|b| *b == b'\n').unwrap();

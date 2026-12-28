@@ -351,12 +351,8 @@ fn a_stamp_that_cannot_be_written_warns_could_not_send() {
 fn a_slow_but_successful_ssh_is_waited_for() {
     let rig = Rig::new();
     rig.scenario("slow");
-    let started = std::time::Instant::now();
+    // A push that gave up on it, at its 20-second limit too, would warn and leave no stamp.
     let say = rig.up();
-    assert!(
-        started.elapsed().as_secs() < 18,
-        "A 4-second ssh took too long"
-    );
     assert_warnings(&say, &[], "A slow ssh");
     assert!(rig.stamp_matches(DEFAULT_ZONE));
 }

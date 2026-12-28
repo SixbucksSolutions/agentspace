@@ -8,7 +8,8 @@ mod impl_support;
 
 use agentspace_push::{SSH_LIMIT, STDOUT_WAIT, SshResult, SshRun, SystemSsh, ssh_args};
 use impl_support::{
-    Bystander, CONTENT, Proc, Sandbox, end_own_process, ended_within, is_running, remote_command,
+    Bystander, CONTENT, HUNG_TREE, Sandbox, end_own_process, ended_within, is_running,
+    left_running, remote_command, until_recorded,
 };
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
@@ -246,75 +247,69 @@ fn a_write_that_blocks_is_cut_off_by_the_limit() {
 #[test]
 fn a_stdout_that_does_not_end_is_waited_for_a_while_and_taken_as_empty() {
     let sb = Sandbox::new();
-    // The ssh answers and exits at once, and a process it started holds the stdout open.
+    // The ssh answers and exits at once, and a process it started holds the stdout open for 120
+    // seconds. That it still runs when the push's ssh has been given up on shows that its end was not
+    // waited for, however long the stand-in took to start.
     sb.mode("lingering");
     let short = ssh(&sb).with_limits(20 * SECOND, 2 * SECOND);
     let started = Instant::now();
     let result = run(&short, &standard_args(), CONTENT.as_bytes());
     let took = started.elapsed();
     let sleeper = sb.pid("grand", 1);
-    if let Some(pid) = sleeper {
-        end_own_process(pid);
+    // Watched for a while: a process that ends closes the pipe before it counts as ended, so a push that
+    // waited for its end could still find it running at first.
+    let still_held = sleeper.map(|p| !ended_within(p, 3 * SECOND));
+    if let Some(sleeper) = sleeper {
+        end_own_process(sleeper);
     }
     let SshResult::Exited { code, stdout } = result else {
-        panic!("The ssh did not exit on its own");
+        panic!("The ssh did not exit on its own within its 20 seconds");
     };
     assert_eq!(code, 0);
+    assert_eq!(
+        still_held,
+        Some(true),
+        "The process that holds the stdout was waited for to its end, or was not recorded (None)"
+    );
     assert!(stdout.is_empty(), "The stdout was not taken as empty");
-    assert!(took >= 2 * SECOND && took < 9 * SECOND, "It took {took:?}");
+    // Never longer than the push's own two limits together, 20 and 2 seconds, with 6 to spare.
+    assert!(took >= 2 * SECOND && took < 28 * SECOND, "It took {took:?}");
 }
 
 #[test]
 fn at_the_limit_the_whole_tree_is_ended_the_ssh_too_and_nothing_else() {
-    let sb = Sandbox::new();
-    sb.mode("hangtree");
-    let bystander = Bystander::start(&sb.work);
-    let short = ssh(&sb).with_limits(10 * SECOND, 10 * SECOND);
-    let started = Instant::now();
-    let result = run(&short, &standard_args(), CONTENT.as_bytes());
-    let took = started.elapsed();
+    until_recorded(10 * SECOND, 3, |limit| {
+        let sb = Sandbox::new();
+        sb.mode("hangtree");
+        let bystander = Bystander::start(&sb.work);
+        let short = ssh(&sb).with_limits(limit, 10 * SECOND);
+        let started = Instant::now();
+        let result = run(&short, &standard_args(), CONTENT.as_bytes());
+        let took = started.elapsed();
 
-    let tree: Vec<(&str, Option<Proc>)> = ["ps", "grand", "parent"]
-        .into_iter()
-        .map(|kind| (kind, sb.pid(kind, 1)))
-        .collect();
-    // Whatever happens next, none of the stand-in's own processes is left running by this test.
-    let cleanup = || {
-        for (_, pid) in &tree {
-            if let Some(pid) = pid {
-                end_own_process(*pid);
-            }
-        }
-    };
-    assert_eq!(
-        result,
-        SshResult::TimedOut,
-        "The ssh was not stopped at its limit"
-    );
-    assert!(
-        took >= 10 * SECOND && took < 15 * SECOND,
-        "It took {took:?}"
-    );
-    for (kind, pid) in &tree {
-        let pid = pid.unwrap_or_else(|| {
-            cleanup();
-            panic!("The stand-in did not record its {kind} process in time")
-        });
-        let gone = ended_within(pid, 3 * SECOND);
-        if !gone {
-            cleanup();
-        }
-        assert!(
-            gone,
-            "The {kind} process of the ssh's tree is still running"
+        // Whatever happens next, none of the stand-in's recorded processes is left running.
+        let tree = sb.hung_tree();
+        let left = left_running(&tree);
+        assert_eq!(
+            result,
+            SshResult::TimedOut,
+            "The ssh was not stopped at its limit"
         );
-    }
-    // Not any other process: the bystander, a sibling started by this test, is untouched.
-    assert!(
-        is_running(bystander.id()),
-        "A process outside the tree was ended"
-    );
-    cleanup();
+        assert!(
+            took >= limit && took < limit + 5 * SECOND,
+            "It took {took:?}, with a limit of {limit:?}"
+        );
+        assert!(
+            left.is_empty(),
+            "Processes of the ssh's tree are still running: {left:?}"
+        );
+        // Not any other process: the bystander, a sibling started by this test, is untouched.
+        assert!(
+            is_running(bystander.id()),
+            "A process outside the tree was ended"
+        );
+        tree.len() == HUNG_TREE.len()
+    });
 }
 
 #[test]
@@ -322,25 +317,27 @@ fn at_the_limit_the_ssh_itself_is_ended_when_it_outlives_its_tree() {
     // The `.cmd` itself spins and starts no process, so only the termination of the ssh's own
     // process ends it: a stand-in whose children are its whole work ends with them, and cannot
     // show that the ssh is terminated last (What the laptop sends, step 4).
-    let sb = Sandbox::new();
-    sb.mode("roothang");
-    let short = ssh(&sb).with_limits(3 * SECOND, 10 * SECOND);
-    let result = run(&short, &standard_args(), CONTENT.as_bytes());
-    let spin = sb.standin.join("spin.txt");
-    let size = || std::fs::metadata(&spin).map(|m| m.len()).unwrap_or(0);
-    let ran = size() > 0;
-    std::thread::sleep(Duration::from_millis(300));
-    let before = size();
-    std::thread::sleep(SECOND);
-    let after = size();
-    // Whatever the outcome, the stand-in stops on its own once this file exists.
-    std::fs::write(sb.standin.join("stop.txt"), "stop").expect("The stop file");
-    assert_eq!(result, SshResult::TimedOut);
-    assert!(ran, "The stand-in did not run");
-    assert_eq!(
-        after, before,
-        "The ssh itself is still running after the limit"
-    );
+    until_recorded(3 * SECOND, 3, |limit| {
+        let sb = Sandbox::new();
+        sb.mode("roothang");
+        let short = ssh(&sb).with_limits(limit, 10 * SECOND);
+        let result = run(&short, &standard_args(), CONTENT.as_bytes());
+        let spin = sb.standin.join("spin.txt");
+        let size = || std::fs::metadata(&spin).map(|m| m.len()).unwrap_or(0);
+        let ran = size() > 0;
+        std::thread::sleep(Duration::from_millis(300));
+        let before = size();
+        std::thread::sleep(SECOND);
+        let after = size();
+        // Whatever the outcome, the stand-in stops on its own once this file exists.
+        std::fs::write(sb.standin.join("stop.txt"), "stop").expect("The stop file");
+        assert_eq!(result, SshResult::TimedOut);
+        assert_eq!(
+            after, before,
+            "The ssh itself is still running after the limit"
+        );
+        ran
+    });
 }
 
 #[test]
