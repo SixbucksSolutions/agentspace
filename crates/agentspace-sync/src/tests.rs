@@ -7160,7 +7160,8 @@ mod host_deploy_and_provision {
                     operator: "b".repeat(64),
                 }
             }
-            let changes: [(fn(&mut Host), Option<&str>); 5] = [
+            type Change = fn(&mut Host);
+            let changes: [(Change, Option<&str>); 5] = [
                 (|r| r.full_run_at = Some(AT.to_string()), Some(ID)),
                 (|r| r.fingerprint = Some(print()), Some(ID)),
                 (
