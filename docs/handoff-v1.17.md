@@ -25,6 +25,7 @@ The keeper runs it on the laptop: `py -3 scripts\live\aws-age-check.py`, from 8e
 ## The seven moves to named data disks (D223)
 
 - **All seven are done,** by 7:55pm Eastern, 2026-12-27, and their cards are in Ready For Review: #0577 ItineraryWatch, #0578 swimcoach, #0579 CitiesSpire, #0580 Xpired, #0582 mileagedollartracker, #0583 mobileflow, #0584 personal-assistant. Each has a new session in its new folder, `/data/<project>-git-repo/<checkout>`, that read its handoff, pushed, read the board and passed the project's tests, where it has any. What they showed is D223 B10 to B13.
+- **Five of the hosts are then replaced whole, for a 12 GiB boot disk (D229):** the steps are `/data/d/briefs/v1.16/replace-steps.md`, mileagedollartracker first, and each retire takes Terry's typed yes.
 - **What stays until Terry says otherwise:** each old folder, read-only, with `-old-2026-12-27` in its name (Xpired and CitiesSpire have none, since their disk was only renamed), and nine snapshots. No connection name changed. No build disk was made (B11).
 - **Their lease lines give `iops=3000,mbps=125`, which v1.17 refuses** (D227 W6): every project's keeper MUST change its line to the size alone before that install.
 - A resize of CitiesSpire's host hung after the move, since AWS did not start it: #0621.

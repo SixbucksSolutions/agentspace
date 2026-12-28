@@ -11648,3 +11648,16 @@ RFC 2119 keywords; the capitals are load-bearing. **Terry, 2026-12-27:** "rather
 - **N7, not measured:** no build of ours has run on such a disk. A real build on NVMe, and on EBS at both speeds, is timed before v1.18's design is settled. **All seven families, `c8gd` among them, are in all three zones of us-east-2** at `xlarge`, `4xlarge` and `8xlarge` (read by the keeper the same evening).
 - **N8, the whole of v1.18 in Terry's words,** the same evening: "let's rightsize EBS on shutdown, let customers grow it when requesting or already holding a lease, and add NVMe instances". So a volume MUST be able to grow under a lease that is already held, by a lease command, on the running host, and not only at a lease request.
 - **N9, a project asks for a machine with NVMe without asking Terry,** when it says that its work gets done faster by it: every price above is within the 30% an hour that he has approved for that (AGENTS.md, "Sizing a host before it runs agents"). `create` MUST NOT ask why.
+
+## D229: five projects' Linux hosts are replaced by new ones, for the small boot disk
+
+RFC 2119 keywords; the capitals are load-bearing. **Terry, 2026-12-27:** "ah yes replace all hosts please that was what I envisioned. I want to put boot disks on a diet and then we can force each project to lower its data disk usage".
+
+- **H1, which:** ItineraryWatch (50 GiB of boot disk), swimcoach (40), mileagedollartracker, mobileflow and personal-assistant (20 each). A new host has 12. Xpired, CitiesSpire and agentspace have it already. D223 gave these five a data disk and left the host as it was, though their cards said "a small boot disk": the architect took the smaller step without telling Terry, who had meant the larger one. Their cards go back from Ready For Review.
+- **H2, a host is replaced under its own project and name, one after the other and never side by side,** since a project has one host on a platform. So the old one goes before the new one is there, and what stands between is two complete snapshots, of its boot disk and its data disk, made after its last session ended.
+- **H3, what the new host needs of the old one is read from volumes made of those snapshots,** attached to it for that hour and mounted read only, copied, and proven by content. No data goes over the laptop. **The new host MUST NOT stop while the old boot disk is attached,** since both carry the label that a start looks for.
+- **H4, every path stays,** `/data/<project>-git-repo/<checkout>` above all, so git's worktrees, the Claude records and the connection go on as they are.
+- **H5, builds go to the data disk,** since 12 GiB hold the system, the toolchains and the sign-ins and no more. It replaces D223 B11's folder on the boot disk. A data disk that gets too small is grown on Terry's word.
+- **H6, a retire takes Terry's typed yes, for each host by its card, once its snapshots read `completed`.** mileagedollartracker is the trial, and the other four follow once it has passed.
+- **H7, a data disk never shrinks in place either.** Cutting its empty space is v1.18 (#0614).
+
