@@ -1,7 +1,7 @@
 diff --git a/crates/agentspace-sync/src/gpu.rs b/crates/agentspace-sync/src/gpu.rs
 --- a/crates/agentspace-sync/src/gpu.rs
 +++ b/crates/agentspace-sync/src/gpu.rs
-@@ -194,6 +194,7 @@
+@@ -208,6 +208,7 @@
              Err(f) => break crate::provision::log_reason(&f.message),
          }
      };

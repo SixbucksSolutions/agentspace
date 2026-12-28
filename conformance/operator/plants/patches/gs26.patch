@@ -1,7 +1,7 @@
 diff --git a/crates/agentspace-sync/src/gpu.rs b/crates/agentspace-sync/src/gpu.rs
 --- a/crates/agentspace-sync/src/gpu.rs
 +++ b/crates/agentspace-sync/src/gpu.rs
-@@ -274,7 +274,7 @@
+@@ -291,7 +291,7 @@
      on.say
          .progress(&format!("Checking the GPU setup of {}...", on.id), None);
      let unended = ahead.filter(|ahead| !has_ended(on, ahead, note, false));

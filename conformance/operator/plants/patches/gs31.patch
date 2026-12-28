@@ -1,0 +1,15 @@
+diff --git a/crates/agentspace-sync/src/gpu.rs b/crates/agentspace-sync/src/gpu.rs
+--- a/crates/agentspace-sync/src/gpu.rs
++++ b/crates/agentspace-sync/src/gpu.rs
+@@ -192,10 +192,7 @@
+                         "Whether AWS took the ahead command is not known: {why}"
+                     )),
+                 );
+-                return installs.then_some(Ahead {
+-                    command_id: None,
+-                    installs,
+-                });
++                return None;
+             }
+             Ok(Sent::NotTaken(why)) => {
+                 let elapsed = on.clock.now().saturating_sub(started);

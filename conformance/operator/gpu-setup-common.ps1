@@ -43,6 +43,13 @@ function Get-GsAheadAsks($Calls) { @($Calls | Where-Object { $_['kind'] -eq 'aws
 function Get-GsAheadCommand($Send) {
   try { [string]@((ConvertFrom-Json -InputObject (Get-GsArgument $Send '--parameters')).commands)[0] } catch { '' }
 }
+# A send that asks all three checks at once (D244 B5) counts as the three asks it holds, in their order, so that a
+# result reads the same whether the checks are sent one by one or in one command.
+function Test-GsLook($Send) {
+  $command = Get-GsAheadCommand $Send
+  $command -match '-Check\b' -and $command -notmatch '-Install\b' -and $command.Contains('agentspace-gpu.ps1') -and $command.Contains('agentspace-desktop-setup.ps1') -and $command.Contains('agentspace-dcv.ps1')
+}
+function Expand-GsLooks($Sends) { foreach ($c in @($Sends)) { if (Test-GsLook $c) { $c; $c; $c } else { $c } } }
 # The ahead command's end, as the stand-in gives it to whoever asks.
 function New-GsAheadEnd([string]$Status = 'Success', [string]$Out = "agentspace-result 0 $aheadWords`r`n") {
   [ordered]@{ Status = $Status; StatusDetails = $Status; ResponseCode = $(if ($Status -ceq 'Success') { 0 } else { -1 }); StandardOutputContent = $Out; StandardErrorContent = '' }

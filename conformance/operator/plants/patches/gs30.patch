@@ -1,7 +1,7 @@
 diff --git a/crates/agentspace-sync/src/gpu.rs b/crates/agentspace-sync/src/gpu.rs
 --- a/crates/agentspace-sync/src/gpu.rs
 +++ b/crates/agentspace-sync/src/gpu.rs
-@@ -184,7 +184,7 @@
+@@ -199,7 +199,7 @@
              }
              Ok(Sent::NotTaken(why)) => {
                  let elapsed = on.clock.now().saturating_sub(started);

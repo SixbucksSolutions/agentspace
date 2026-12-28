@@ -52,7 +52,7 @@ function Get-GsCommand($Send) {
 # Problems of what each GPU send carries: the host, the PowerShell document, the delivery limit, the JSON parameters
 # with the execution limit of what it asks, and, for a check or an install, a command that wraps the script.
 function Add-GsSendProblems($P, $Calls, $Asked) {
-  $sends = @(Get-GsSends $Calls)
+  $sends = @(Expand-GsLooks (Get-GsSends $Calls))
   if ($sends.Count -ne @($Asked).Count) { $P.Add("There were $($sends.Count) GPU send-command calls and $(@($Asked).Count) noted: $(Format-GsText (@($Asked) -join ','))"); return }
   for ($i = 0; $i -lt $sends.Count; $i++) {
     $c = $sends[$i]; $what = @($Asked)[$i]
@@ -139,7 +139,7 @@ if (Get-Selected 'one-restart') {
     Add-GsAskedProblem $p $s $want
     Add-GsSendProblems $p $calls $asked
     Add-GsAheadProblems $p $calls 'fetch'
-    $sends = @(Get-GsSends $calls)
+    $sends = @(Expand-GsLooks (Get-GsSends $calls))
     $step = @(Get-HpTailscaleAsked $s) -join ','
     if ($step -cne 'address,install') { $p.Add("The Tailscale step did not ask address and install once each. Found: $(Format-GsText $step)") }
     $hostAsks = @($calls | Where-Object { $_['tailscale'] })

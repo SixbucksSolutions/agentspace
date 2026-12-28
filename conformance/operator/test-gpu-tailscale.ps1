@@ -262,7 +262,7 @@ if (Get-Selected 'by-key') {
     $step = @($calls | Where-Object { $_['tailscale'] })
     $p = New-HpProblems
     Add-TjProblems $p $h $s $r 'address,install,token,key,join' $again @($installed, "done reason=$joinedLine")
-    $sends = @($calls | Where-Object { $_['kind'] -eq 'aws' -and @($_['a']) -ccontains 'agentspace provision: gpu' })
+    $sends = @(Expand-GsLooks @($calls | Where-Object { $_['kind'] -eq 'aws' -and @($_['a']) -ccontains 'agentspace provision: gpu' }))
     if ($step.Count -eq 5 -and $sends.Count -eq 4 -and ($sends[2]['n'] -gt $step[0]['n'] -or $sends[3]['n'] -lt $step[4]['n'])) { $p.Add('The viewer was not checked once before the step and once after the join') }
     Write-HpProblems $name $p
 
@@ -475,7 +475,7 @@ function Add-TjRestartedProblems($P, $H, $S, $Run, [string[]]$Closes) {
   Add-HpRunProblems $P $Run 0
   Add-GsAskedProblem $P $S "$once,desktop install,mark,restart,boot,$once"
   $calls = @(Get-HpCalls $S)
-  $sends = @($calls | Where-Object { $_['kind'] -eq 'aws' -and (Get-GsArgument $_ '--comment') -ceq 'agentspace provision: gpu' })
+  $sends = @(Expand-GsLooks @($calls | Where-Object { $_['kind'] -eq 'aws' -and (Get-GsArgument $_ '--comment') -ceq 'agentspace provision: gpu' }))
   $step = @($calls | Where-Object { $_['tailscale'] })
   if ($sends.Count -ge 6 -and @($step | Where-Object { $_['n'] -lt $sends[3]['n'] -or $_['n'] -gt $sends[4]['n'] }).Count -ne 0) { $P.Add('The step''s work was not all between the install and the mark of the restart') }
   $lines = (@('begun') + $Closes | ForEach-Object { "tailscale $(($_ -split ' ')[0])" }) -join ','

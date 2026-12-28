@@ -1,12 +1,11 @@
 diff --git a/crates/agentspace-sync/src/gpu.rs b/crates/agentspace-sync/src/gpu.rs
 --- a/crates/agentspace-sync/src/gpu.rs
 +++ b/crates/agentspace-sync/src/gpu.rs
-@@ -182,7 +182,7 @@
-                     installs,
+@@ -186,6 +186,7 @@
                  });
              }
--            Ok(Sent::NotTaken(why)) => {
-+            Ok(Sent::NotTaken(why) | Sent::Unknown(why)) => {
-                 let elapsed = on.clock.now().saturating_sub(started);
-                 if elapsed >= AHEAD_SEND_LIMIT {
-                     break why;
+             Ok(Sent::Unknown(why)) => {
++                let _ = send(on, command, AHEAD_SECONDS, AHEAD_COMMENT);
+                 note(
+                     "warning",
+                     Some(&format!(

@@ -1,7 +1,7 @@
 diff --git a/crates/agentspace-sync/src/gpu.rs b/crates/agentspace-sync/src/gpu.rs
 --- a/crates/agentspace-sync/src/gpu.rs
 +++ b/crates/agentspace-sync/src/gpu.rs
-@@ -324,8 +324,9 @@
+@@ -341,8 +341,9 @@
          has_ended(on, ahead, note, true);
      }
      if restart {
