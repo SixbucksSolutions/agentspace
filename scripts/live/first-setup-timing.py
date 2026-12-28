@@ -311,6 +311,8 @@ def log_problems(host, lines):
         problems.append(f"the log does not hold exactly one run that ended well (runs begun: {count('run', 'begun')})")
     if any(line[1] == "quick" for line in lines):
         problems.append("the log shows a quick start, so this was not a first set-up")
+    if any(line[2] == "full" for line in lines):
+        problems.append("AWS had no host free at first, so its time holds a second try")
     boot = [line for line in lines if line[1] == "boot-disk"]
     if host.arm == "plain" and boot:
         problems.append("the log has a boot-disk line, so an operator that raises the disk ran")
@@ -489,9 +491,8 @@ def measure(host, delay, write):
         step = failed_step(lines)
         if step:
             problems.append(step)
-        for _, name, outcome, _ in lines:
-            if outcome == "full" or (name, outcome) == ("resync", "failed"):
-                notes.append("AWS had no host free at first" if outcome == "full" else "the resync failed")
+        if any(line[1:3] == ("resync", "failed") for line in lines):
+            notes.append("the resync failed")
     except Exception as why:
         problems.append(f"its log could not be used: {type(why).__name__}")
     if not host.keep and host.lease_asked and not STOP.is_set():

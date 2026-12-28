@@ -130,6 +130,8 @@ def log_lines(arm, todo):
             return out
         if kind == "quick":
             line("quick begun")
+        if kind == "full_at_first":
+            line("deploy full type=m8a.4xlarge zone=us-east-2a", 40)
         line("deploy done type=m8a.4xlarge", 60)
         line("start done", 30)
         if boot:
@@ -407,12 +409,13 @@ class RunTests(Case):
             "a1-plain": ({"log": "no_done"}, "exactly one run that ended well"),
             "a2-raise": ({"log": "low_asked"}, "does not ask for more than 3000 IOPS and 125 MiB/s"),
             "a2-plain": ({"log": "quick"}, "a quick start"),
+            "a3-raise": ({"log": "full_at_first"}, "AWS had no host free at first"),
             "x1-raise": ({"volume": [3000, 125], "change": [16000, 1000]}, ""),
             "x1-plain": ({"log": "resync_failed"}, ""),
             "x2-raise": ({"volume": [3000, 125], "change": [6000, 1000]}, "less than the raise asks"),
         }
         self.scenario({name: todo for name, (todo, _) in faults.items()})
-        done = self.run_script("w1", "w2", "w3", "a1", "a2", "x1", "x2")
+        done = self.run_script("w1", "w2", "w3", "a1", "a2", "a3", "x1", "x2")
         self.assertEqual(done.returncode, 1, done.stdout + done.stderr)
         rows = self.rows()
         for name, (_, why) in faults.items():
