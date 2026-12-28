@@ -46,7 +46,8 @@ function Resolve-WtScriptDir {
 # nothing else: <UTC ticks>|<word>|<script>|<message>, the word being
 #   loaded    The process has the watch.
 #   named     A refusal, or a path that is not there, whose message names the machine's agentspace folder.
-#   denied    An access refusal that names no path, as Windows gives for a move or a replace of a file.
+#   denied    An access refusal that names no path, as Windows gives for a move or a replace of a file, or a change
+#             of its access rules.
 #   nowhere   The same for a move to a folder that is not there.
 # The last two are noted only under a script's own line or cmdlet: PowerShell moves files of its own cache from a
 # background thread. With WT_LEAK_WATCH_CONTROL set, for the control alone, each word starts with `control-`.
@@ -89,7 +90,7 @@ internal class StartupHook {
       if (!(x is IOException || x is UnauthorizedAccessException || x is SecurityException)) return;
       last = x;
       if (NamesFolder(x.Message)) Note("named", x.Message);
-      else if (x.Message == "Access to the path is denied." && UnderScript()) Note("denied", x.Message);
+      else if ((x.Message == "Access to the path is denied." || x.Message == "Attempted to perform an unauthorized operation.") && UnderScript()) Note("denied", x.Message);
       else if (x.Message == "Could not find a part of the path." && UnderScript()) Note("nowhere", x.Message);
     } catch { } finally { busy = false; }
   }
@@ -167,7 +168,7 @@ function Get-WtLeaks {
   $words = @('named', 'nowhere')
   if ($Before -cne 'absent') { $words += 'denied' }
   foreach ($note in @(Get-WtWatchNotes | Where-Object { $words -ccontains $_.Word })) {
-    '{0}: {1}{2}' -f $note.Script, $note.Message, $(if ($note.Word -cne 'named') { ' (A move or a replace of a file, which names no path, so it could be of another folder)' })
+    '{0}: {1}{2}' -f $note.Script, $note.Message, $(if ($note.Word -cne 'named') { ' (A move, a replace or a change of access rules, which names no path, so it could be of another folder)' })
   }
   if ($Before -ceq 'absent' -and (Test-Path -LiteralPath (Get-WtMachineFolder))) { 'The folder was not there when this file began, and is now' }
 }

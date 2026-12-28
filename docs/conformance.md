@@ -8254,7 +8254,7 @@ judge by a folder, a list or a time that something else writes to.**
   each one that those start. It is told of every exception as it is thrown, one that is caught or dropped by
   `-ErrorAction Ignore` too, and notes in the home each refusal, and each path that is not there, whose message names
   the folder.
-  - **Windows names no path when it refuses to move or to replace a file.** Such a refusal is noted as well, when a
+  - **Windows names no path when it refuses to move or to replace a file, or to change its access rules.** Such a refusal is noted as well, when a
     script's own line or cmdlet made it, and it fails the last look though it could be of another folder. A sound script
     MUST NOT meet one.
   - A test MUST NOT load the watch into its own process, which could then not remove its home.
