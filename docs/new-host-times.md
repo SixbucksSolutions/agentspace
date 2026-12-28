@@ -46,6 +46,7 @@ N="uv run scripts/live/new-host-times.py"
 $N make --card <card> --system arm --commit <new> --against <old>      # A pair, started at the same moment
 $N make --card <card> --system arm,amd,win --commit <new> --against <old> --times 3 --first-work
 $N make --card <card> --system win --bare --commit <new>                # The first boot alone, with nothing of agentspace on it
+$N build --commit <sha>                                                 # The laptop's build alone, ahead of a make
 $N size <host> ... --size l
 $N restart <host> ...
 $N update <host> ... --commit <sha>
@@ -73,17 +74,21 @@ A host's name is `v<card>-<arm|amd|win|gpu>-<nn><letter>`. The letters of one `m
 | `gpu` | `windows/amd64`, one `l4` | `xl` |
 
 - **Nobody else ends these hosts.** The installed keeper and guard do not know them. Retire each as soon as it has been read.
-- A host older than 4 hours takes no work but `retire`, and the relay retires it, once its work is done.
+- A host older than 4 hours takes no work but `retire`, and the relay retires it, once its work is done. When that fails, the
+  relay tries again every 10 minutes, and each command on the EC2 host says `ALARM:` with the reason for an hour.
+- A retire waits for a run that is still under way, since such a run goes on when its relay has ended.
 - One work at a time on a host: a second one is refused.
 - A host's home on the laptop holds copies of the public key, `CLAUDE.md`, `regions.json` and `stack-parameters.json`, its
-  own CA, and links to the real `.aws` and `go`. It has no GitHub token and no Tailscale client.
+  own CA, and links to the real `.aws` and `go`. It has no GitHub token.
+- The home of a host with a GPU also has a second name (a hard link) of the laptop's `tailscale-client.json`, so that the host
+  joins Tailscale. The retire takes that name away. The device stays listed in Tailscale until a person removes it there.
 - `LOCALAPPDATA` is the laptop's own, so a new host is given the localswim credential as any new host is. It goes with the disk.
 - A host that failed stays, named `FAILED`, so that it can be looked at. It counts toward the limit until it is retired.
 
 **What is left on the laptop** is `%USERPROFILE%\as-new-hosts`: the hosts' file, each host's home under `h\` and each
-commit's programs under `b\`. The program deletes no home. A person MAY delete the folder only after `here status` says
-`No host is there`, and only after looking that no link is left in a home, since a delete that follows a link would empty the
-real folder. In `cmd`, `dir /AL /S %USERPROFILE%\as-new-hosts\h` MUST find nothing first.
+commit's programs under `b\`. The program deletes no home. **The folder MUST NOT be deleted while a link is in it,** since a
+delete that follows a link would empty the real `.aws` or `go`. A person MAY delete it once `here status` says
+`No host is there` and no link is left. In `cmd`, `dir /AL /S %USERPROFILE%\as-new-hosts\h` MUST find nothing first.
 
 ## How a table is read
 
@@ -91,6 +96,8 @@ real folder. In `cmd`, `dir /AL /S %USERPROFILE%\as-new-hosts\h` MUST find nothi
   `ready` to the first ssh. The log's rows are each step's seconds since the line before it, but a `setup part` row has its
   own, since the parts run side by side. An empty cell is a step that the host's log does not have.
 - `Slower:` names each row where one host took at least 10 seconds and a fifth more than the host made beside it.
+- A build on the laptop slows the hosts that are made beside it. It runs at low priority, and the table names each host that
+  had one beside it. Such a time SHOULD NOT be used.
 - Hosts made at the same moment slow each other down, so hosts SHOULD be compared only within one command.
 - `times` prints every kept timing of the named hosts side by side. They are kept in `~/.new-hosts/times` on the EC2 host,
   with the log's steps and the stack's events.
