@@ -29,8 +29,11 @@ It reads text and proves nothing. It does not see:
 - A process object got in an enclosing scope, or a handle or start time that is read but whose answer is not used.
 - `Stop-Process -InputObject` with an object that was got by number.
 - A name built from pieces, or kept in a variable (`& $tool`, `Command::new(tool)`).
-- PowerShell inside a Python, Rust or shell string, C# inside `Add-Type` (its P/Invoke of TerminateProcess), and any
-  other language inside a string, but for shell's kill, pkill and killall in Python and Rust strings.
+- PowerShell inside a Python, Rust or shell string but for Stop-Process, C# inside `Add-Type` (its P/Invoke of
+  TerminateProcess), and any other language inside a string, but for shell's kill, pkill and killall in Python and Rust
+  strings.
+- TerminateProcess that Python calls through ctypes, and a `kill` that is another program's argument (sudo with an option,
+  setsid, ssh, wsl).
 - A Python `.pid` of an object that is no process, or of a Popen that has been waited for.
 - A shell variable that is set from `$!` in one place and from something else in another.
 - A Rust file that reads a start time somewhere and ends a handle without it.
@@ -178,7 +181,9 @@ def line_of(text, pos):
 
 
 def words(view, hits):
-    for rule, what in WORD_RULES:
+    """The rules of a word, over a file that is no PowerShell: there it stands in a string that PowerShell is given."""
+    stop = re.compile(r"\b%s\b(?!.*-In)" % SP, re.I), "`%s` without -InputObject" % SP
+    for rule, what in WORD_RULES + (stop,):
         for n, line in enumerate(view.split("\n"), 1):
             if rule.search(line):
                 hits.append(Hit(n, what))
@@ -189,7 +194,7 @@ def words(view, hits):
 # ---------------------------------------------------------------------------------------------------------------------
 
 SH_COMMAND = re.compile(
-    r"""(?:^|[;&|({!`'"]|\$\(|(?<![\w-])(?:then|do|else|elif|if|while|until|sudo|exec|command|builtin|env|nohup|-exec|"""
+    r"""(?:^|[;&|(){!`'"]|\$\(|(?<![\w-])(?:then|do|else|elif|if|while|until|sudo|exec|command|builtin|env|nohup|-exec|"""
     r"""xargs(?:[ \t]+-\S+)*|timeout(?:[ \t]+-\S+)*[ \t]+[\d.]+[smhd]?)(?![\w-]))[ \t]*(?:/(?:usr/)?bin/)?"""
     r"""(?P<name>kill|%s|%s)(?![\w.=/(-])""" % (PK, KA), re.M)
 BANG = re.compile(r"""(?<![\w$])([A-Za-z_]\w*)=["']?\$\{?!""")
@@ -270,6 +275,8 @@ def shell_rules(view, hits, string=False, line=0):
             i += 1
         if signal in ("0", "l", "L"):
             continue
+        if not targets and "xargs" in before:
+            hits.append(Hit(line + line_of(view, start), "`kill` of numbers from a pipe"))
         for target in targets:
             var = re.fullmatch(r"\$\{?([A-Za-z_]\w*)\}?", target)
             if target in ("$!", "${!}", "$$") or re.match(r"%([\d%+?-]|[A-Za-z]{2})", target):
@@ -407,7 +414,8 @@ def ps_scan(text):
     return "".join(plain), "".join(code), quoted
 
 
-BY_NUMBER = re.compile(r"(?:\bGetProcessById\b|(?<![\w-])(?:Get-Process|gps)\b[^|;\n{}]*?[ \t]-(?:Id|PID)\b)", re.I)
+BY_NUMBER = re.compile(r"(?:\bGetProcessById\b|(?<![\w-])(?:Get-Process|gps)\b(?:[^|;\n{}]*?[ \t]-(?:Id|PID)\b"
+                       r"|[^;\n]*\|[^;\n]*?\bId[ \t]+-(?:eq|in)\b))", re.I)
 
 
 def ps_functions(code):
@@ -424,6 +432,8 @@ def ps_functions(code):
 
 def ps_rules(text, hits):
     plain, code, quoted = ps_scan(text)
+    # A statement that goes on in the next line is read as one line.
+    plain, code = (re.sub(r"`\n|(?<=\|)[ \t]*\n", lambda m: " " * len(m.group()), view) for view in (plain, code))
 
     for rule, what in WORD_RULES:
         for m in rule.finditer(plain):
@@ -432,7 +442,7 @@ def ps_rules(text, hits):
             hits.append(Hit(line_of(text, m.start()), what, bool(quoted[m.start()]) and not run))
 
     for m in re.finditer(r"(?<![\w$-])%s(?![\w-])" % SP, plain, re.I):
-        rest = re.split(r"[;|}\n]", re.sub(r"`\r?\n", "  ", plain[m.end():m.end() + 400]))[0]
+        rest = re.split(r"[;|}\n]", plain[m.end():m.end() + 400])[0]
         if not re.search(r"-In(?:putObject)?(?![\w-])", rest, re.I):
             hits.append(Hit(line_of(text, m.start()), "`%s` without -InputObject" % SP, bool(quoted[m.start()])))
     for m in re.finditer(r"(?:^|[;|{(&=])[ \t]*(kill|spps)(?=[ \t]+[-$@(\d]|[ \t]*(?:$|[;|}]))", code, re.I | re.M):
@@ -461,6 +471,10 @@ def ps_rules(text, hits):
         first = re.split(r"[;\n]", value)[0]
         by_number = BY_NUMBER.search(first) or any(
             re.search(r"(?<![\w$-])%s(?![\w-])" % re.escape(f), first, re.I) for f in sources)
+        # What another variable holds, one by one or whole.
+        other = re.match(r"[ \t]*(?:@\()?(\$[\w:]+)[ \t]*[)|;\n]", value)
+        if not by_number and other and re.escape(other.group(1)).lower() != name.lower():
+            by_number = bare(re.escape(other.group(1)), start, start + given.start())
         held = re.search(r"%s\.(?:Handle|SafeHandle|StartTime)\b" % name, value, re.I)
         return bool(by_number) and not held
 
@@ -482,7 +496,9 @@ def ps_rules(text, hits):
         if receiver:
             name = re.escape(receiver.group(0))
             if receiver.group(0) in ("$_", "$PSItem"):
-                found = BY_NUMBER.search(before)
+                piped = re.search(r"(?:^|[;{(=])[ \t]*(\$[\w:]+)[ \t]*\|[^;]*$", before)
+                found = BY_NUMBER.search(before) or (
+                    piped and bare(re.escape(piped.group(1)), scope(m.start())[0], m.start()))
             else:
                 found = bare(name, scope(m.start())[0], m.start())
         else:
@@ -627,7 +643,8 @@ def rust_rules(text, hits):
     for m in re.finditer(r'\bCommand::new\(\s*"(?:[^"\n]*[/\\])?(kill|%s|%s|%s)(?:\.exe)?"' % (TK, PK, KA), plain):
         if m.group(1) != TK:  # The word rule has that one.
             hits.append(Hit(line_of(text, m.start()), "`%s` run as a program" % m.group(1)))
-    external = re.search(r"\bfn\s+killp?g?\s*\(\s*\w+\s*:\s*i32", code)
+    external = re.search(r"\bfn\s+killp?g?\s*\(\s*\w+\s*:\s*(?:i32|[\w:]*c_int|[\w:]*pid_t)\b"
+                         r"|\buse\s+libc::[^;]*\bkill", code)
     pattern = r"\blibc::killp?g?\s*\(" + (r"|(?<![\w.:])(?<!fn )killp?g?\s*\(" if external else "")
     for m in re.finditer(pattern, code):
         if not re.match(r"[^,()]*(?:\([^()]*\))?[^,()]*,\s*0\s*\)", code[m.end():m.end() + 200]):
