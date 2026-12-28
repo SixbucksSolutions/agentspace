@@ -41,7 +41,7 @@ agentspace lease create --project <project> --platform windows/amd64 --size 2xl 
 - **A disk stays, and is paid for, until it is removed**, while the host is stopped too (D217 K4). No release removes
   one, and neither does a lease that leaves it out. Removing one takes Terry's word
   ([A Linux host's disks](#a-linux-hosts-disks), [A Windows host's disks](#a-windows-hosts-disks-and-what-a-stop-keeps)).
-- **A project's backups are its own** (D243). agentspace keeps the disk, and makes no copy of what is on it: a file, a branch
+- **A project's backups are its own** (D243). agentspace keeps the disk, and MUST NOT copy or recover what is on it: a file, a branch
   or a disk that was deleted does not come back. A project MUST push, copy or otherwise save elsewhere what it cannot make
   again.
 - **agentspace is a fully managed service.** A project writes what it likes on its disks, and MUST NOT change what
