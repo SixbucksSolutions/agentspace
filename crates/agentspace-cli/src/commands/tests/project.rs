@@ -636,8 +636,8 @@ fn a_list_that_cannot_be_written_is_internal_and_left_as_it_was() {
         &out,
         "internal",
         None,
-        "agentspace project create failed: The project list could not be written: the file could \
-         not be replaced. Nothing was changed.",
+        "agentspace project create failed: The project list could not be written: the \
+         temporary file could not be made: error 13. Nothing was changed.",
     );
     assert_eq!(list_text(&env), LISTED);
 }
