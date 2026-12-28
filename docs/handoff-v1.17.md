@@ -5,13 +5,13 @@ RFC 2119 keywords; the capitals are load-bearing. Written 2026-12-28, a little a
 ## Start here
 
 1. **You are agentspace's architect,** on agentspace's own `linux/arm64` host, in `/data/d/agentspace`. AGENTS.md has your role and Terry's rules, and is loaded already. [architect.md](architect.md) is how a release is laid out and run: read "Breaking an epic into stories" and "Running a turn" before the layout, and "Reviewing a pull request" before the first review.
-2. **Your work is v1.17, card #0620.** Its design is finished: **D230** in [decisions.md](decisions.md), under D227 W5 and W6. Read both first. What is next is the layout, then Terry's review, then his key.
+2. **Your work is v1.17, card #0620.** Its design is finished: **D230** in [decisions.md](decisions.md), under D227 W5 and W6. Read both first. Its layout is **D234**. What is next is Terry's review, then his key.
 3. **v1.16 (#0543) is built, merged and installed, and is not done.** It waits for a proof that takes hours, not work ("v1.16's proof", below). You owe it one thing at 9:30am and another after 1:07pm.
 4. **NOBODY SIGNS IN TO AWS** until you say, in words, to Terry and to the keeper, that the lock is released (D216 L7). You release it when v1.16's proof has passed, and not before.
 
 ## Whether v1.17 MAY be laid out now
 
-**The rule says no:** an epic waits until the one that blocks it is in Completed, and #0543 `blocks` #0620. On 2026-12-28 the architect recommended one exception to Terry, since what v1.16 still waits for is a proof of the AWS sign-in, and v1.17 changes only disks. He asked for this handoff first. **If the message that started you has his word to lay it out, that is the exception:** record it as a decision, and go. If it has not, ask him that one question.
+**It is laid out,** on Terry's word of 2026-12-28, the one exception to the rule that an epic waits until the one that blocks it is in Completed: **D234**, with the stories #0624 and #0625. What is next is his review, and then his key. Nothing starts before it.
 - **Building MAY run beside the proof. The install MUST NOT:** it waits until v1.16 is in Completed.
 
 ## v1.17 in short
@@ -26,14 +26,14 @@ Terry: "all disks stay at slowest", "only lever we expose to customers is EBS vo
 - **What they do share:** the help texts, [using-agentspace.md](using-agentspace.md), [operator.md](operator.md), [lease-api.md](lease-api.md) and [state.md](state.md). The layout MUST say who writes which, or make the docs one story's.
 - **The gate (X5) is a measurement inside the turn.** The boot disk's own pull request is the build with no raise. The keeper makes two Windows hosts with its programs and two with the installed ones, at the same time, and one Linux host of each. **No more than 10% slower to `ready`, and it is merged whole; slower, and the step stays for `windows/amd64` alone.** On 2026-12-27, with the raise, the first set-up took 514 to 544 seconds on Windows and 406 on Linux.
 - **Measured already, and settled:** a restart does not care about the disk's speed, on either system, over 115 restarts (#0620's comments).
-- **Around the install (X7):** no lease is pending; after it the keeper reads every volume once and lowers what is above the lowest. Before it every project's keeper changes its lease line, since each gives `iops=3000,mbps=125` today and v1.17 refuses that. Eight projects: agentspace, ItineraryWatch, swimcoach, CitiesSpire, Xpired, mileagedollartracker, mobileflow and personal-assistant.
+- **Around the install (X7):** no lease is pending; after it the keeper reads every volume once and lowers what is above the lowest. Right after it every project's keeper changes its lease line (D234 L7), since each gives `iops=3000,mbps=125` today and v1.17 refuses that. **Not before:** the installed programs raise a disk that is named without them. Eight projects: agentspace, ItineraryWatch, swimcoach, CitiesSpire, Xpired, mileagedollartracker, mobileflow and personal-assistant.
 
 ## What the layout MUST have
 
 "Lay it out" has one meaning (AGENTS.md, The board; D214): stories by turn, a work graph by turn, and a staffing plan with each agent's model and effort. The rest is D220 and D221: one launch key, nothing inside a turn that needs Terry, and the host sized at the high water mark and one size up. The shape to copy is D216 and [plans/v1.16.json](plans/v1.16.json). The architect who wrote this sees two stories in one turn, and that is a view and not a ruling.
 
 **Ask Terry all of it in one list before he turns the key, each with your recommendation:**
-- **The host's size and its disk for builds.** Your own lease is an `xs` now, 2 vCPUs and 4 GiB, which is right for the layout and for nothing more. A larger lease restarts the host, and ends your session's program; when it is opened again it has its history, as on 2026-12-27 and 2026-12-28. The disk at `/data/d` has 32 GiB, and one build of the workspace is about 9. For scale: v1.13-T01, with six dev leads, peaked at 15.9 of 16 cores. The memory is estimated and then doubled (D221 Z6), and asked with `--memory`.
+- **The host's size and its disk for builds.** Your own lease is an `s` now, 2 vCPUs and 4 GiB, which is right for the layout and for nothing more. A larger lease restarts the host, and ends your session's program; when it is opened again it has its history, as on 2026-12-27 and 2026-12-28. The disk at `/data/d` has 32 GiB, and one build of the workspace is about 9. For scale: v1.13-T01, with six dev leads, peaked at 15.9 of 16 cores. The memory is estimated and then doubled (D221 Z6), and asked with `--memory`.
 - **Windows test hosts from the first minute** (D211 R9). v1.16 lost an hour and a half for want of them. No `g6` or `g6e` (Terry). Each has at least 16 vCPUs and 64 GiB. The architect who wrote this would ask for four beside the gate's.
 - **The six throwaway hosts of the gate,** and their retire.
 - **What he types to the keeper,** in one paste: the hosts, the retires, and the install with its conditions. Each paste is in a code block of its own.

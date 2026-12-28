@@ -565,6 +565,10 @@ lease API: projects ask for compute and get a way to SSH in, without knowing wha
   with D215 S3's rights. D216 L5 then passed through it: a throwaway `linux/arm64` host was `ready` in 6 minutes 50 seconds, deployed again, released and retired, and a network was made and deleted in us-west-2. agentspace's own host is not synced until T02's sessions end.
   **The architect holds the AWS sign-in as a lock, on Terry's word, until it says that the lock is released** (D216 L7).
   **Nobody signs in to AWS again until the proof has passed** (D216 L6, L7): calls at more than 12 hours and more than 28 after the sign-in of 9:07am Eastern, 2026-12-27.
+- **v1.17 (#0620), every EBS disk at AWS's cheapest speed, is laid out on Terry's word** (2026-12-28: "This is my word to lay out v1.17 (#0620) now, as a one-time exception to
+  the rule that it waits for v1.16 to be in Completed"; its design D230, its layout D234): two stories, #0624 and #0625, in Ready For Work, as one turn, T01, cap 4 hours, on agentspace's EC2
+  host with a dev lead each. Its plan is [docs/plans/v1.17.json](docs/plans/v1.17.json). The first asks, by a measurement inside the turn, whether a new Windows host is set up as fast with a slow boot
+  disk. **Nothing starts until he turns the key, and it MUST NOT be installed until v1.16 is in Completed.** v1.18 (#0623) and the releases after it MUST NOT be laid out until he says so.
 - **agentspace's own old connection name, `agentspace-project.agentspace`, is switched off** on Terry's word (done by 12:07pm Eastern, 2026-12-25; D199), by ssh
   configuration on the laptop alone, with no code change. Sessions MUST be started on `host-001.agentspace.project.agentspace`. No
   other project's old name is touched. #0534, a code change for it, is dropped.

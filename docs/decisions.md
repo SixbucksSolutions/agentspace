@@ -11714,3 +11714,72 @@ RFC 2119 keywords; the capitals are load-bearing. **Terry, 2026-12-28:** "What's
 - **H3, the numbers:** #0614 is v1.19, #0615 v1.20, #0337 v1.21, #0622 (Tech debt, 10 cards left) v1.22 and #0338 v1.23. **D224 to D232 and every text of before this decision name them as they were numbered then:** the card's number says which release is meant, so local NVMe, "v1.18" in D228 to D230, comes with v1.19.
 - **H4, the order:** #0620 `blocks` #0623, which `blocks` #0614. The rest is D232 G6's.
 
+
+## D234: v1.17's layout: two stories at once, in one turn
+
+RFC 2119 keywords; the capitals are load-bearing. Laid out by D214 on Terry's word, 2026-12-28: "This is my word to lay out v1.17 (#0620) now, as a one-time exception to the rule that it waits for v1.16 to be in Completed. Lay it out for my review", and "Start nothing until I turn the key, and don't install v1.17 until v1.16 is in Completed." **The exception is for this release alone.** D230 is the design; where the two differ, this one is right.
+
+| Story | Card | Rulings | Estimate | Dev lead | Waits on |
+|---|---|---|---|---|---|
+| E1.17-T01-S01, a boot disk stays at the cheapest speed | #0624 | X1, X5; G1 to G6 | 2.25 h, the measurement in it | 1 | Nothing |
+| E1.17-T01-S02, a data disk is asked for by its size alone | #0625 | X2 to X4; P3 to P8 | 3 h | 2 | Nothing |
+
+**The work graph: T01 holds both,** and nothing comes after it. Neither needs the other's code, and what they share is pinned here. The merge order is the order they are ready in, each on the one before.
+
+**The pins:**
+- **P1, who owns what:**
+
+  | Story | Owns |
+  |---|---|
+  | S01 | `boot_disk.rs`, `boot_disk_tests.rs`, their line in agentspace-sync's `lib.rs` and the call in `provision.rs`; what the boot disk has in agentspace-sync's `src/tests.rs`, `tests/common/mod.rs` and `conformance/operator/host-provision-common.ps1`; `grow`'s message in agentspace-operator's `commands.rs` and its test; `test-boot-disk.ps1`, the plant `ld3` and the operator files that ran the step; `scripts/live/first-setup-timing.py` and its test; in operator.md "The boot disk's speed", the `boot-disk` step, the log line's `iops=` and `mbps=`, and `grow` |
+  | S02 | `disks.rs` and `lease_disks.rs` in agentspace-sync, agentspace-values, the lease CLI, `disk` in the operator, agentspace-driver-ec2, agentspace-driver-api and agentspace-state; every schema and sample; the lease CLI's lane and its plants, the operator's `test-disk.ps1` and `test-lease-disks.ps1`, and the four files with a copy of the operator's help; using-agentspace.md whole, lease-api.md, state.md, driver.md, and the rest of operator.md |
+  | The architect | AGENTS.md, README, roadmap.md and this file |
+
+- **P2, what S01 uses of S02's `disks.rs`,** `last_change_of`, `LastChange` with its `iops` and `mbps`, `is_volume_id` and `unexpected`, stays as it is in S02's pull request, and S01 changes nothing there. Whichever merges second takes out what nothing reads any more, or clippy fails on `main`. docs/conformance.md's counts are counted again by the second.
+- **P3, `create --disk` with a speed is `invalid_value`,** with `disk` as its field, as every other fault of a `--disk` is, where D230 X3 said `usage`. Any part after the GiB whose key is `iops` or `mbps`, in any case and with any value, is `Disk '<value>' asks for a speed, and a disk has a size alone. Leave out what comes after the GiB, as in 'agentspace-git-repo:128'.`, or `'D:128'` on Windows. Any other text that is no disk is `Disk '<value>' is not a disk. Give <name>:<GiB>, as in 'agentspace-git-repo:128'.`, with `<letter>` and `'D:128'` there.
+- **P4, `-Iops` and `-Mbps` are still known to the operator, so that they can be refused:** a usage error with exit 1, before anything is read or written, `agentspace: A disk has a size alone, so leave -Iops out.`, or `-Mbps`. They are in no help.
+- **P5, `grow`'s message** ends `which can take hours, so nothing was grown; run the same command again once it is done.`
+- **P6, the smallest disk stays 32 GiB.** Its old reason, 500 IOPS a GiB, is gone, and the text says that it is agentspace's own limit. A smaller one is #0614's to decide.
+- **P7, what a disk is told by:** `disk`'s list still shows IOPS and MiB/s, since the keeper reads them after the install. The lines of a disk left as it is, or raised, name GiB alone. A volume whose answer lacks a speed fails nothing any more.
+- **P8, the proof's script stays as it is.** `scripts/live/aws-age-check.py` and its lists MUST NOT change on `main` until v1.16's deciding proof has been read (D216 L6). A pull request that needs a change there merges after it.
+
+**The gate** (D227 W5, D230 X5), changed from X10's four hosts:
+- **G1, it runs early.** S01 pushes the step's removal first, as a draft. As soon as the architect has read that change, the keeper builds it and times it, while the rest of the story goes on. A later change of what a full run does makes the gate run again.
+- **G2, fourteen hosts at the same time:** three pairs of `windows/amd64` at `xl`, two of `linux/arm64` and two of `linux/amd64` at `m`, no GPU. In each pair one host is set up by the installed programs and one by the draft's, from a folder of its own. `linux/amd64` is there since its boot disk has never been timed at all, a restart's included.
+- **G3, the measure** is from `create` to `ready`, by one program for both. **The mean without the raise MUST be no more than 10% over the mean with it, for each system by itself.** With the raise, on 2026-12-27, 13 Windows hosts took 525 to 551 seconds, and 9 `linux/arm64` ones 392 to 425. Hosts of one kind differ by a few percent, so three pairs show a tenth.
+- **G4, it can go either way on Windows.** The one Windows host timed without the raise, on 2026-12-26 with older programs, took 575 seconds, 8% over that median.
+- **G5, each arm is shown to be what it claims:** the installed one's log has `boot-disk raised`, the draft's has no `boot-disk` line, and AWS gives its volume 3,000 and 125 at `ready`. A host for which that is not so does not count.
+- **G6, it is safe beside the installed programs.** The draft's programs are the installed ones less one step: nothing under `crates/` or `box/` has changed on `main` since the installed build, f1279a0b. They read and write the same records, whose form does not change, and are run for throwaway projects named for #0624 alone. A stack that AWS refuses is a finding about v1.16, brought to Terry, and the gate waits.
+
+**The staffing:**
+
+| Story | Agents, each with its model and effort | Why it is split so |
+|---|---|---|
+| S01 | Implementer, Opus/high; case-writer, Sonnet/high, and timing-writer, Sonnet/high, beside it; reviewer, Opus/high, after all three. Only if the gate says slower: fallback-writer, Opus/high | The lane's files and the timing program are files of their own: about 35 minutes of 2.75 hours |
+| S02 | Implementer, Opus/high; schema-writer, case-writer and docs-writer, each Sonnet/high, beside it; reviewer, Opus/high, after all four | 26 samples and the schemas, the cases with eight plants, and five documents share no file with the code: about 1.25 hours of 4.25 |
+
+Each story has its own dev lead, Opus/high, and the turn one Windows runner on the laptop, at the keeper's model. The times saved are the architect's estimates.
+
+**The resources,** by what the turn waits on (D221 Z7; Terry, 2026-12-28: "all AWS assets are at your disposal. More hosts, more storage, whatever you can advocate for to get 1.17 to prod faster", and "we have spun up 16 windows hosts to reduce testing pipeline time. Stuff like that is on the table"; of 16, "If the work would benefit from 64 or 96, advocate for it"; "and don't neglect Linux"; and "we also can make exceptions to get you 9gd isntances with on-hypervisor NVMe if IO is a bottleneck"):
+
+| What | How much | What it buys |
+|---|---|---|
+| Windows test hosts | 24, `xl`, no GPU, from the first minute | v1.16 waited longest for Windows. Both stories' checks are about 110 minutes of runs on one host, by the logs of 2026-12-27, one file at a time: 53 of them the lease CLI's lane. The longest single file takes 5 minutes, so 24 hosts end it all in 6 or 7 minutes, 16 in about 9 and 8 in about 16. **Past 24 nothing gets faster,** since one file is never split: 64 or 96 would stand idle |
+| The gate's hosts | 14, for about half an hour | All pairs in one round, so no second round is waited for |
+| agentspace's own host | `2xl` with `--memory 128`: 32 vCPUs | High water mark: 9 agents, two of them dev leads, with six heavy runs. v1.13-T01's six leads peaked at 15.9 of `xl`'s 16 cores, so `xl` fits and one up is `2xl` (Z1). The memory is about 43 GiB by Z6's figures, so 64, and doubled |
+| Its disk for builds | `0620-build-output`, 256 GiB, at 16,000 IOPS and 1,000 MiB/s, deleted at the turn's end | Builds have waited on a slow disk before: on 2026-12-26 six dev leads' wrote about 130 MB/s and were held at 125. **It is one disk for some hours, and an exception to "all disks stay at slowest" that is Terry's to give**; without his word it is made at the lowest speed |
+
+- **What was looked at and not asked:** a `4xl` (v1.16-T02's four dev leads left one 95% idle at the one time it was measured), more Linux hosts beside it, and a third story, since no more hands make S02's one change of the code shorter.
+- **Local NVMe is not asked.** What builds need, about 130 MB/s from six dev leads, is an eighth of what the build disk gives. The installed programs know no type that has it, so its setup would be by hand and new, right before the turn. It is v1.19's (D228).
+- **The laptop's own share is the floor,** since some files and about 148 tests need its sign-in to Windows (#0623), and how long they take is not known. S01's go first, an hour before S02's are due.
+- **24 test hosts begun together is untested:** 8 at a time is what has been done. They are made 16 and then 8, 5 seconds apart, before the gate's. The tools that drive them know 16 names of v1.16's, and are changed before the key.
+- **What none of it can shorten:** v1.17 is installed only after v1.16 is in Completed, and v1.16's deciding proof is due after 1:07pm on 2026-12-28. **So the turn has to end by then, and not sooner, for v1.17 to be in production as early as it can be.**
+
+**The rest:**
+- **L1, the turn:** cap 4 hours, `Agentspace Inception v1.17 T01 dev lead <n> (EC2)`. The plan is [plans/v1.17.json](plans/v1.17.json). The milestones `v1.17` and `v1.17-T01`, 4 hours each, are added when the dev leads run and #0620 enters In Progress.
+- **L2, the order at the start.** Terry's paste to the keeper comes first: the architect's lease is replaced, which ends its session's program, and the hosts are made. Once the host is back and the session is open again, his word to the architect is the key, and both dev leads start on it. The keeper starts the Windows runner on the turn of the paste.
+- **L3, the Windows checks** are each card's list, on the test hosts, with the names that only the laptop can run there (D211). Every host is retired as its use ends.
+- **L4, the live check comes before the install,** on two of the gate's hosts, one of each system, kept for it: once both stories are merged the keeper builds `main` and runs it from its own folder. A data disk named without a speed MUST be made at 3,000 and 125; one that the installed programs made at 16,000 and 1,000 MUST keep them, and still be grown; each refusal MUST read as pinned; and a lease made by the installed build with figures MUST still be read. Then both are retired. So the install waits for nothing but v1.16.
+- **L5, the install,** on Terry's word given ahead: v1.16 is in Completed, both stories are merged, the Windows checks and L4 have passed, and no lease is `pending`. Then the programs, the keeper program's restart, and agentspace's host's sync.
+- **L6, after it,** the keeper reads every volume once and lowers what is above 3,000 and 125 (Terry, 2026-12-27), and D222 and AGENTS.md's words on it end (D230 X8).
+- **L7, D230 X7's order is changed: a project's lease line loses its figures right AFTER the install, not before it.** The installed programs raise a disk that is named without them, so a line changed early would bring back the speed it is there to avoid. After the install a line that still has them is refused with words that say what to leave out, and nothing is made. The architect tells each project's keeper when, and each checks `create --help` for itself first. Xpired's, mileagedollartracker's and CitiesSpire's want Terry's own word for it; swimcoach's, mobileflow's and personal-assistant's do not, and in ItineraryWatch its architect makes the change.
