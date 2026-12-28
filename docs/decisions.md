@@ -9112,6 +9112,7 @@ are load-bearing. T02 still starts only when he says so.
     change, a first client left running already FAILed R15, however late the second client was. A
     supervisor that had died did not. On Windows, with the second client forced late on a build that
     ends the supervisor too (sc3), 51e9ec0's R15 ran with no FAIL and the new one FAILs.
+  **Changed 2026-12-28 by S04 of v1.18 (#0632, D239 R14):** a client that came late is no SKIP any more. The case tries again on a new lease, three times at the most, and prints how late each late one was; one that was in time and wrong fails at once, and three late ones fail.
 - **Until S04 is installed, after a project's last release the keeper MUST read the host's status**, and
   bring an expired sign-in to Terry, since `release.log` does not say how the stop ended.
 
@@ -11947,3 +11948,7 @@ The times saved are the architect's estimates.
 - **R9, a ninth story, S09 (#0637),** by L4: the first whole run at `main` through S01's program had one failure of 9,354, `an_unanswered_request_is_withdrawn_with_abandoned_at_35_seconds_and_a_late_launcher_starts_nothing` (agentspace-launch, tests/spec_launch_withdraw.rs), which D238 T9 does not list. By reading, the test's watcher takes a claim that is made and not written yet for a whole one. Dev lead 2 takes it after S02.
 - **R10, S06's check found a sixth line** that ends a process by a number that may be a stranger's: box/windows/tests/test-agentspace-tailscale.ps1, which S03 mends. P3's list has it too.
 - **R11, S07:** the harness and the GPU file set PowerShell's telemetry opt-out for what they start (T8). Five test files of scripts/ get the same line from S07, and test-mask-throws.ps1 from S02.
+- **R12, S03 mends a race in the product,** box/windows/agentspace-desktop.ps1: a copy of a command's output that broke between two looks was closed to the command, though a lost connection must leave the command running to its own end. A chance failure of its test had shown it. It is found on a loaded host with the window widened, 4 of 4, and not seen on a real one.
+- **R13, S06:** `taskkill /T` was measured on Windows Server 2025, and it left a stranger alone whose starter once had the number, 5 of 5. So one reason of #0612 and of [the run record of v1.16-T01](runs/v1.16-t01.md) does not hold there; Windows 11 was not tried. install.ps1 changes all the same, for two that were shown: `taskkill /T` misses a grandchild whose own parent has ended, and it goes by a number that may have been given again before it runs.
+- **R14, S04:** R15 of the release file tries again when a client came late, as K15 of D175 now says. The cause of #0599 is shown: the release ends the client while it is being made, so CreateProcessW fails with error 5.
+- **R15, S07** runs the box/windows/tests folder once, and its own GPU file three times in a row, in place of the folder three times: its pull request changes one of the 17 files, and S03 changes most of the others.
