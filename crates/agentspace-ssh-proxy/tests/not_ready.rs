@@ -424,18 +424,20 @@ fn assert_connected(w: &World, done: &Done, id: &str, strict: bool) {
 ///   only because more than LAST_RETRY had passed.
 /// - Released: more than WINDOW had passed after a pause, so no attempt followed it; or the last
 ///   attempt still met the hold, which was then released only after every pause before that
-///   attempt, and the read ended as one held throughout does.
+///   attempt, and the read ended as one held throughout does. Two retry lines also mean that the
+///   second attempt met the hold, so it was released after the first pause.
 ///
 /// The bounds are sound because `elapsed` runs from before the program's start to after its end, so
 /// it is never shorter than the time the program measured from its first attempt: a read that kept
 /// the rule always passes. They err towards passing: the program's start and end count too, so on a
-/// slow host a read that wrongly gave up early can pass. On a host with nothing else to do it fails.
+/// slow host a read that wrongly gave up early can pass. One that makes a single retry fails when
+/// the program's start and end take less than 200 milliseconds together.
 fn refusal_is_due(retries: usize, released: Option<Duration>, elapsed: Duration) -> bool {
     match (retries, released) {
         (0 | 1, None) => elapsed > LAST_RETRY,
         (2, None) => elapsed >= PAUSED,
         (1, Some(at)) => elapsed > WINDOW || (elapsed > LAST_RETRY && at >= PAUSED / 2),
-        (2, Some(at)) => elapsed > WINDOW || at >= PAUSED,
+        (2, Some(at)) => at >= PAUSED || (elapsed > WINDOW && at >= PAUSED / 2),
         _ => false,
     }
 }
@@ -457,6 +459,7 @@ fn assert_refused_after_retries(w: &World, done: &Done, released: Option<Duratio
     assert!(lines[n].contains("leases.json"), "{lines:?}");
     assert_eq!(lines[n + 1], unreadable(ALIAS));
     assert!(done.elapsed < BOUND, "{:?}", done.elapsed);
+    assert!(done.stdout.is_empty(), "a refusal prints nothing on stdout");
     assert!(w.calls().is_empty(), "a refusal starts no program");
 }
 
@@ -696,7 +699,9 @@ fn a_refusal_is_due_only_after_the_retries_its_time_allows() {
         (3, None, 5000, false),
         // Released at once: refused only when a pause ended too late for another attempt.
         (1, Some(20), 1001, true),
-        (2, Some(20), 1001, true),
+        (2, Some(20), 1001, false),
+        (2, Some(420), 1001, true),
+        (2, Some(420), 1000, false),
         (1, Some(20), 1000, false),
         (2, Some(20), 1000, false),
         // Released late: the last attempt still met the hold.

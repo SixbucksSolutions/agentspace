@@ -654,13 +654,14 @@ a board, and only reads. **This section says what the suite needs for that, and 
     folder at the path, and a file that is not valid, are refused with no retry. **The cases run
     with `AGENTSPACE_DIAGNOSTIC` set and count the retry lines** that operator.md gives, `agentspace:
     The lease records were held by another program; trying again.` (architect, 2026-11-25, for
-    v0.11-T01, pin P27): zero with a refusal for the folder, two with a refusal for a hold past
-    the bound, and one or two with a connection to the `ready` lease's host for a hold released
-    inside it. **A count is judged by the time its run took** (#0638), since a slow read makes fewer
+    v0.11-T01, pin P27): zero with a refusal for the folder, two with a refusal for a hold past the
+    bound, and one or two with a connection to the `ready` lease's host for a hold released inside
+    it. **A count is judged by the time its run took** (#0638), since a slow read makes fewer
     retries by the same rule: fewer than two are right only once 600 milliseconds have passed, and a
-    refusal after the release only when the read had no attempt left. **No case swaps, replaces or releases a file on a timer**; the hold is released by
-    the case on the first retry line reaching the ProxyCommand's stderr. Every such run is
-    bounded in time, by operator.md's [Which checks show it](operator.md#which-checks-show-it)
+    refusal after the release only when the read had no attempt left. **No case swaps, replaces or
+    releases a file on a timer**; the hold is released by the case on the first retry line reaching
+    the ProxyCommand's stderr. Every such run is bounded in time, by operator.md's [Which checks
+    show it](operator.md#which-checks-show-it)
     rows.
   - **The alias of a `ready` lease whose host is `ready` still connecting**, as the control that
     shows the refusal is the lease's state and not a broken stand-in.

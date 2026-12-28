@@ -127,14 +127,16 @@ function Get-NrRetryCount($Run) { @($Run.Stderr -split "`r?`n" | Where-Object { 
 #   - Held throughout: two retries, or fewer once 600 have passed, since the read pauses 400 before each and MUST NOT
 #     start an attempt more than 1000 after its first.
 #   - Released: more than 1000 had passed after a pause, so no attempt followed it; or the last attempt still met the
-#     hold, which was then released only after the pauses before that attempt.
+#     hold, which was then released only after the pauses before that attempt. Two lines also mean that the second attempt
+#     met the hold, so it was released after the first pause.
 # $Took is never shorter than the read's own time, so a read that kept the rule always passes; on a slow host one that
 # gave up early can pass too.
 function Test-NrRefusalDue([int]$Count, $ReleasedAt, [double]$Took) {
   if ($Count -gt 2) { return $false }
   if ($null -eq $ReleasedAt) { return $(if ($Count -eq 2) { $Took -ge 700 } else { $Took -gt 600 }) }
   if ($Count -eq 0) { return $false }
-  $Took -gt 1000 -or ($Count -eq 1 -and $Took -gt 600 -and $ReleasedAt -ge 350) -or ($Count -eq 2 -and $ReleasedAt -ge 700)
+  if ($Count -eq 1) { return $Took -gt 1000 -or ($Took -gt 600 -and $ReleasedAt -ge 350) }
+  $ReleasedAt -ge 700 -or ($Took -gt 1000 -and $ReleasedAt -ge 350)
 }
 # The problem of a refused run whose retry lines do not fit its time, if there is one.
 function Get-NrRetryProblems($Run, $ReleasedAt, [double]$Took) {
@@ -398,7 +400,7 @@ try {
     Write-HpProblems "${sec}: The hold changed nothing in the home" (Get-NrSnapshotProblems $snap $h)
 
     # The same hold past the read's bound refuses an argument that is not of lease alias form too, with
-    # AGENTSPACE_DIAGNOSTIC set: the two retry lines, then the line naming the file, then the refusal (operator.md,
+    # AGENTSPACE_DIAGNOSTIC set: the retry lines its time allows, then the line naming the file, then the refusal (operator.md,
     # "Which checks show it"; P21, P23, P27; D128).
     foreach ($a in $formless[0..2]) {
       $fs = [IO.File]::Open($leasesPath, 'Open', 'Read', 'None')
