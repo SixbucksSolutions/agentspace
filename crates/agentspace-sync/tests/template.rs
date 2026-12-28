@@ -21,7 +21,8 @@
 //!     `ec2messages:` calls, with no wildcard `Action` and no `ssm:Get*`. D120's policy stays byte
 //!     for byte. `role_holds_the_four_inline_policies_and_no_managed_policy` holds it so.
 //!   - **The instance requires IMDSv2.** Its `MetadataOptions` hold `HttpEndpoint: enabled`,
-//!     `HttpTokens: required` and `HttpPutResponseHopLimit: 1`, and no other member, which
+//!     `HttpTokens: required` and `HttpPutResponseHopLimit: 1`, and from v1.19 no other member but
+//!     `InstanceMetadataTags`, which a host given the shared profile alone has, which
 //!     `instance_metadata_options_require_imdsv2_with_a_hop_limit_of_1` holds so.
 //! - **One more change, D197's K3** (E1.14-T01-S05, #0526), in place with no replacement: a third
 //!   inline policy, `agentspace-requests`, one statement that allows `sns:Publish` on the one topic
@@ -771,12 +772,15 @@ fn unconditional(policy: &str) -> String {
         .collect()
 }
 
-/// The instance's check (D134, P2): its `MetadataOptions` hold exactly the three members, once, in
+/// The instance's check (D134, P2): its `MetadataOptions` hold exactly the three members, and the one
+/// for a host given the shared profile ([`FOR_THE_SHARED_PROFILE`]; #0646), once, in
 /// its `Properties`, after `InstanceInitiatedShutdownBehavior` and before `BlockDeviceMappings`.
 /// A failure names what is wrong and never prints the block, since the live
 /// masks turn a `HttpTokens` line into a secret.
 fn check_instance(t: &str) -> Result<(), String> {
-    let instance = resource(t, "Instance");
+    let mut instance = resource(t, "Instance");
+    // A comment changes nothing.
+    instance.retain(|l| !l.trim_start().starts_with('#'));
     let at = instance
         .iter()
         .filter(|l| l.trim() == "MetadataOptions:")
@@ -793,6 +797,7 @@ fn check_instance(t: &str) -> Result<(), String> {
         "        HttpEndpoint: enabled",
         "        HttpTokens: required",
         "        HttpPutResponseHopLimit: 1",
+        FOR_THE_SHARED_PROFILE,
     ];
     if options.len() != want.len() {
         return Err(format!(
@@ -852,7 +857,11 @@ fn the_instance_check_finds_the_baselines_instance_without_the_options() {
 
 #[test]
 fn the_instance_check_refuses_each_planted_fault_of_the_options() {
+    const STOPS: &str = "      InstanceInitiatedShutdownBehavior: stop\n";
     let t = template();
+    let block = format!(
+        "{ITS_COMMENT}\n      MetadataOptions:\n        HttpEndpoint: enabled\n        HttpTokens: required\n        HttpPutResponseHopLimit: 1\n{FOR_THE_SHARED_PROFILE}\n"
+    );
     let plants = [
         (
             "HttpTokens optional",
@@ -866,15 +875,9 @@ fn the_instance_check_refuses_each_planted_fault_of_the_options() {
             "HttpEndpoint disabled",
             t.replace("HttpEndpoint: enabled", "HttpEndpoint: disabled"),
         ),
+        ("the block removed", t.replace(&block, "")),
         (
-            "the block removed",
-            t.replace(
-                "      MetadataOptions:\n        HttpEndpoint: enabled\n        HttpTokens: required\n        HttpPutResponseHopLimit: 1\n",
-                "",
-            ),
-        ),
-        (
-            "a fourth member",
+            "another member",
             t.replace(
                 "        HttpPutResponseHopLimit: 1\n",
                 "        HttpPutResponseHopLimit: 1\n        HttpProtocolIpv6: enabled\n",
@@ -882,9 +885,13 @@ fn the_instance_check_refuses_each_planted_fault_of_the_options() {
         ),
         (
             "the block moved",
+            t.replace(&format!("{STOPS}{block}"), &format!("{block}{STOPS}")),
+        ),
+        (
+            "tags shown on every host",
             t.replace(
-                "      InstanceInitiatedShutdownBehavior: stop\n      MetadataOptions:\n        HttpEndpoint: enabled\n        HttpTokens: required\n        HttpPutResponseHopLimit: 1\n",
-                "      MetadataOptions:\n        HttpEndpoint: enabled\n        HttpTokens: required\n        HttpPutResponseHopLimit: 1\n      InstanceInitiatedShutdownBehavior: stop\n",
+                FOR_THE_SHARED_PROFILE,
+                "        InstanceMetadataTags: enabled",
             ),
         ),
     ];
@@ -907,11 +914,17 @@ fn before_requests() -> String {
     normalized(&fs::read_to_string(path).expect("The fixture of e1ea4190 is there"))
 }
 
+/// The member of `MetadataOptions` that lets a host on the shared profile read its tag `project`, since
+/// that profile's name names no host (#0646). A host with a profile of its own has none.
+const FOR_THE_SHARED_PROFILE: &str =
+    "        InstanceMetadataTags: !If [HasOwnProfile, !Ref AWS::NoValue, enabled]";
+const ITS_COMMENT: &str = "      # A shared profile's name names no host, so agentspace-ask reads the tag `project` there instead.";
 const OWN_GROUP: &str = "[!Ref SecurityGroup]";
 const OWN_PROFILE: &str = "!Ref InstanceProfile";
 
 /// The template's text as it is for a host that is given nothing shared: each choice between a host's own
-/// and the shared one as the own one was written before v1.19, and no condition of theirs.
+/// and the shared one as the own one was written before v1.19, no condition of theirs, and no line that
+/// shows a machine's tags in its metadata.
 fn with_neither_shared(t: &str) -> String {
     t.replace(
         "\n        - !If [HasOwnSecurityGroup, !Ref SecurityGroup, !Ref SharedSecurityGroup]\n",
@@ -921,6 +934,8 @@ fn with_neither_shared(t: &str) -> String {
         "!If [HasOwnProfile, !Ref InstanceProfile, !Ref SharedInstanceProfile]",
         OWN_PROFILE,
     )
+    .replace(&format!("{ITS_COMMENT}\n"), "")
+    .replace(&format!("{FOR_THE_SHARED_PROFILE}\n"), "")
     .replace("    Condition: HasOwnProfile\n", "")
     .replace("    Condition: HasOwnSecurityGroup\n", "")
 }

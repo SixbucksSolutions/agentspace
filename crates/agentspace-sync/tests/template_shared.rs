@@ -10,7 +10,10 @@
 //! - **With both parameters empty the template MUST give what it gave before**, at `a9905ce3`, whose
 //!   template is `fixtures/template-a9905ce3.yaml`: an update replaces and restarts nothing.
 //! - **With both given it MUST make the machine and its alarm alone**, and nothing else of the machine
-//!   MAY depend on either.
+//!   MAY depend on either, but that its metadata then shows its tags, which `agentspace-ask` reads its
+//!   project from.
+//! - **AWS refuses a tag key with other characters on such a machine**, so every key that agentspace sets
+//!   on one MUST be of the narrower form.
 
 mod template_support;
 #[path = "template_support/yaml.rs"]
@@ -143,6 +146,12 @@ fn each_change_of_a_resource_is_found() {
             &["Instance: IamInstanceProfile"],
         ),
         (
+            "Tags in the metadata of a host with its own profile",
+            "!If [HasOwnProfile, !Ref AWS::NoValue, enabled]",
+            "enabled",
+            &["Instance: MetadataOptions"],
+        ),
+        (
             "A dependency",
             "  IdleAlarm:\n    Type:",
             "  IdleAlarm:\n    DependsOn: Role\n    Type:",
@@ -174,6 +183,7 @@ fn beside_what_is_shared(text: &str) -> Vec<String> {
         let machine = &mut wanted.get_mut("Instance").expect("The machine")["Properties"];
         machine["IamInstanceProfile"] = json!({"!Ref": "SharedInstanceProfile"});
         machine["SecurityGroupIds"] = json!([{"!Ref": "SharedSecurityGroup"}]);
+        machine["MetadataOptions"]["InstanceMetadataTags"] = json!("enabled");
         for (name, resource) in &wanted {
             let now = with.get(name).unwrap_or(&Value::Null);
             if now["Properties"].is_object() {
@@ -205,6 +215,12 @@ fn with_both_given_the_stack_makes_the_machine_and_its_alarm_alone() {
             &["Instance: InstanceInitiatedShutdownBehavior"],
         ),
         (
+            "No tags in the metadata of a host with the shared profile",
+            "!If [HasOwnProfile, !Ref AWS::NoValue, enabled]",
+            "!Ref AWS::NoValue",
+            &["Instance: MetadataOptions"],
+        ),
+        (
             "A group of its own beside the shared one",
             "        - !If [HasOwnSecurityGroup, !Ref SecurityGroup, !Ref SharedSecurityGroup]\n",
             "        - !Ref SharedSecurityGroup\n        - !If [HasOwnSecurityGroup, !Ref SecurityGroup, !Ref SharedSecurityGroup]\n",
@@ -214,6 +230,46 @@ fn with_both_given_the_stack_makes_the_machine_and_its_alarm_alone() {
         let planted = now.replace(from, to);
         assert!(planted != now, "{what}: the plant changes nothing");
         assert_eq!(beside_what_is_shared(&planted), wanted, "{what}");
+    }
+}
+
+/// Whether a tag of this key MAY be on a machine whose metadata shows its tags (AWS's EC2 user guide, "View
+/// tags for your EC2 instances using instance metadata").
+fn is_shown_in_metadata(key: &str) -> bool {
+    !key.is_empty()
+        && ![".", "..", "_index"].contains(&key)
+        && key
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"+-=.,_:@".contains(&b))
+}
+
+/// The keys agentspace sets on a machine: the template's as it is made, and the operator's and the lease
+/// CLI's later, which both take from [`tag_args`](agentspace_driver_ec2::console_name::tag_args).
+#[test]
+fn every_tag_key_of_a_machine_can_be_shown_in_its_metadata() {
+    let made = resources(&template(), &hosts()[0]);
+    let mut keys: Vec<String> = made["Instance"]["Properties"]["Tags"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|tag| tag["Key"].as_str().unwrap().to_string())
+        .collect();
+    let later = agentspace_driver_ec2::console_name::tag_args(
+        "i-0123456789abcdef0",
+        Some("agentspace - project: demo - Linux/arm64 - #0646"),
+    );
+    keys.extend(
+        later
+            .iter()
+            .filter_map(|arg| arg.strip_prefix("Key="))
+            .map(|tag| tag.split_once(",Value=").unwrap().0.to_string()),
+    );
+    assert_eq!(keys, ["Name", "project", "Name", "agentspace"]);
+    for key in keys {
+        assert!(is_shown_in_metadata(&key), "{key}");
+    }
+    for key in ["", ".", "..", "_index", "a b", "a/b", "é"] {
+        assert!(!is_shown_in_metadata(key), "{key:?}");
     }
 }
 

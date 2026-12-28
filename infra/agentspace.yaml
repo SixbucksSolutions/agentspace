@@ -177,10 +177,12 @@ Resources:
         - !If [HasOwnSecurityGroup, !Ref SecurityGroup, !Ref SharedSecurityGroup]
       IamInstanceProfile: !If [HasOwnProfile, !Ref InstanceProfile, !Ref SharedInstanceProfile]
       InstanceInitiatedShutdownBehavior: stop
+      # A shared profile's name names no host, so agentspace-ask reads the tag `project` there instead.
       MetadataOptions:
         HttpEndpoint: enabled
         HttpTokens: required
         HttpPutResponseHopLimit: 1
+        InstanceMetadataTags: !If [HasOwnProfile, !Ref AWS::NoValue, enabled]
       BlockDeviceMappings:
         - DeviceName: /dev/sda1
           Ebs:
