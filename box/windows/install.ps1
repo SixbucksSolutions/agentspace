@@ -218,22 +218,28 @@ public sealed class AgentspaceLimitedProgram {
     public static AgentspaceLimitedProgram Start(string commandLine) {
         AgentspaceLimitedProgram running = new AgentspaceLimitedProgram();
         StartedProgram program = new StartedProgram();
-        IntPtr nul = NoFile;
+        IntPtr[] nul = new IntPtr[] { NoFile, NoFile, NoFile };
         bool resumed = false;
         try {
             SecurityAttributes inherited = new SecurityAttributes();
             inherited.Size = Marshal.SizeOf(typeof(SecurityAttributes));
             inherited.Inherit = 1;
-            // Read and write, shared, and a file that is there.
-            nul = CreateFileW("NUL", 0xC0000000, 3, ref inherited, 3, 0, IntPtr.Zero);
-            if (nul == NoFile) throw new Win32Exception();
+            // Read and write, shared, and a file that is there. Each stream MUST have a handle of its own: cmd.exe closes
+            // its stdin for a redirection, and with one handle for all three its next writes failed, so that a .cmd that
+            // ended with 7 gave 1.
+            for (int i = 0; i < nul.Length; i++) {
+                nul[i] = CreateFileW("NUL", 0xC0000000, 3, ref inherited, 3, 0, IntPtr.Zero);
+                if (nul[i] == NoFile) throw new Win32Exception();
+            }
             running.job = CreateJobObjectW(IntPtr.Zero, null);
             if (running.job == IntPtr.Zero) throw new Win32Exception();
 
             StartupInfo startup = new StartupInfo();
             startup.Size = Marshal.SizeOf(typeof(StartupInfo));
             startup.Flags = 0x100; // STARTF_USESTDHANDLES
-            startup.Input = startup.Output = startup.Error = nul;
+            startup.Input = nul[0];
+            startup.Output = nul[1];
+            startup.Error = nul[2];
             if (!CreateProcessW(null, new StringBuilder(commandLine), IntPtr.Zero, IntPtr.Zero, true, CreateSuspended, IntPtr.Zero, null, ref startup, out program)) throw new Win32Exception();
             running.process = program.Process;
             if (!AssignProcessToJobObject(running.job, running.process)) throw new Win32Exception();
@@ -242,7 +248,7 @@ public sealed class AgentspaceLimitedProgram {
             return running;
         } finally {
             if (program.Thread != IntPtr.Zero) CloseHandle(program.Thread);
-            if (nul != NoFile) CloseHandle(nul);
+            foreach (IntPtr stream in nul) { if (stream != NoFile) CloseHandle(stream); }
             if (!resumed) {
                 if (running.process != IntPtr.Zero) { TerminateProcess(running.process, 1); WaitForSingleObject(running.process, 10000); }
                 running.Close();

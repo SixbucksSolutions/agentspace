@@ -12626,8 +12626,9 @@ still installs it on a host that lacks it. The install, in this order:
       - **It MUST be ended by a job object, and `install.ps1` MUST NOT end any program by its
         number** (#0612, #0634). Windows gives a number again soon after its program's end, and
         `taskkill /T`, used until then, goes from parent to child, so it missed a program whose own
-        parent had ended. (It did leave alone a program whose starter had had the number before, 5
-        of 5 times on Windows Server 2025, 2026-12-28.) The function makes a job
+        parent had ended, and it goes by numbers, which can be given again before it uses them.
+        (Measured on Windows Server 2025, 2026-12-28: it left alone a program whose starter had had
+        the ended one's number, 5 of 5 times. Windows 11 was not tried.) The function makes a job
         with `CreateJobObjectW`, starts the ctl with `CreateProcessW` and `CREATE_SUSPENDED`, puts
         it in the job with `AssignProcessToJobObject`, and only then lets it run with
         `ResumeThread`, so all it starts is in the job too. **The job MUST NOT have a kill-on-close
@@ -12643,11 +12644,13 @@ still installs it on a host that lacks it. The install, in this order:
         so the resume is the last step that can lead there: what fails after it fails the step.
       - **The ctl's stdout and stderr MUST be drained to nothing** (D121, as amended at the
         review), as Linux sends them to `/dev/null`: the ctl gets `NUL` for its stdin, stdout and
-        stderr, so its output reaches neither of `install.ps1`'s streams, there is no pipe that
-        could fill and stop it, and it reads nothing of `sync`'s. The plain start sets
-        `RedirectStandardOutput` and `RedirectStandardError` and calls `BeginOutputReadLine()` and
-        `BeginErrorReadLine()` with no handler instead. Its success puts nothing on `sync`'s stdout,
-        and its failure puts the step's one warning line alone on stderr.
+        stderr, **by a handle for each**, since a `.cmd` that redirected its stdin lost its own exit
+        code with one handle for all three. So its output reaches neither of `install.ps1`'s
+        streams, there is no pipe that could fill and stop it, and it reads nothing of `sync`'s. The
+        plain start sets `RedirectStandardOutput` and `RedirectStandardError` and calls
+        `BeginOutputReadLine()` and `BeginErrorReadLine()` with no handler instead. The ctl's success
+        puts nothing on `sync`'s stdout, and its failure puts the step's one warning line alone on
+        stderr.
     - **Then, when the service's start type is not `Automatic`, runs `Set-Service -Name <service>
       -StartupType Automatic`**, since the MSI's start type is the only one Amazon's package sets
       and the agent MUST survive a stop and start of the host.

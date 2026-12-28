@@ -823,6 +823,7 @@ function Get-WtCwSurvivors {
 #   leave <folder> <name> <child>      As start, but reads its stdin, writes a line on both streams, and exits 5
 #   once <folder>                      Adds a line to <folder>\starts.log and exits 6
 #   stay <folder> <name>               As once, then writes its record and waits
+#   code <number>                      Exits with that number
 #   flood <bytes>                      Writes that many bytes on each of its streams, and exits 7
 #   pick <folder> <file>               Exits 9, or, when the file holds its own number, writes the record "picked" and waits
 $limitProgramSource = @'
@@ -856,6 +857,7 @@ public static class WtLimitProgram {
             for (int i = 0; i < int.Parse(args[1]) / 1024; i++) { Console.Out.Write(line); Console.Error.Write(line); }
             return 7;
         }
+        if (mode == "code") return int.Parse(args[1]);
         string folder = args[1];
         if (mode == "pick") {
             if (Array.IndexOf(File.ReadAllLines(args[2]), Process.GetCurrentProcess().Id.ToString()) < 0) return 9;
@@ -2145,9 +2147,9 @@ function Start-ScheduledTask {
     # Windows gives a number again once every number freed before it has been given (measured on Windows Server 2025, #0634:
     # about 4,300 of them, a fraction of a second of short threads, which take their numbers from the same row). So a program
     # that has nothing to do with the limited one can have a starter that had the limited one's number, and a search for
-    # children by their parent's number alone takes it for one. (taskkill /T of Windows Server 2025 does not: it left 5 of 5
-    # such programs alone, on 2026-12-28. What it misses is the grandchild of the case above.) Strangers whose starters have
-    # ended are made first. Then the run makes threads until the next number is one of those starters', and calls the function
+    # children by their parent's number alone takes it for one. (taskkill /T did not, 5 of 5 times on Windows Server 2025, on
+    # 2026-12-28; Windows 11 was not tried. It misses the grandchild of the case above, and it goes by numbers, which can be
+    # given again before it uses them.) Strangers whose starters have ended are made first. Then the run makes threads until the next number is one of those starters', and calls the function
     # with a program that ends at once when it got another one after all.
     Test-WtCase "CloudWatch (limit run) [W-LIMIT-RUN-REUSE]: Under $labelCopy, a program is left alone when the one that started it had the number that the ended one has now" {
       $dir = New-WtCase -TestHome $testHome
@@ -2202,6 +2204,24 @@ function Start-ScheduledTask {
         Assert-WtEqual $said.Out 'there before: False | 7 Int32 | 7 Int32 | there after: True' 'stdout: the type, and what the function returned'
         Assert-WtEqual $said.Err '' 'stderr, a warning of the plain start among it'
       } finally { Stop-WtHeldPrograms -Held @($run.Process) }
+    }
+
+    # A .cmd reads its code from a file by a redirection and writes on both streams, as the ctl stand-in does: with one NUL
+    # handle for all three streams it gave 1 each time (#0634).
+    foreach ($way in @(@('in its job', @(), 0), @('by the plain start', @('public sealed class AgentspaceLimitedProgram {', 'public sealed class AgentspaceLimitedProgram { broken'), 8))) {
+      $wayCopy = $way
+      Test-WtCase "CloudWatch (limit run) [W-LIMIT-RUN-CODE]: Under $labelCopy, a program's own exit code comes back unchanged $($way[0]): 0, 7, 255 and 70000, from an .exe and from a .cmd that redirects its stdin and writes on both streams" {
+        $dir = New-WtCase -TestHome $testHome
+        foreach ($code in 0, 7, 255, 70000) { Write-WtText -TestHome $testHome -Path (Join-Path $dir "$code.txt") -Text "$code`r`n" }
+        Write-WtText -TestHome $testHome -Path (Join-Path $dir 'code.cmd') -Text ("@echo off`r`nsetlocal`r`nset /p CODE=<`"%~dp0%1.txt`"`r`necho on stdout`r`n1>&2 echo on stderr`r`nexit /b %CODE%`r`n")
+        $run = Start-WtLimitRun -Shell $shell -Fault $wayCopy[1] -Call ('foreach ($program in @(@($exe, ''code''), @(' + (Format-WtCwLiteral (Join-Path $dir 'code.cmd')) + '))) { foreach ($code in ''0'', ''7'', ''255'', ''70000'') { Say (Invoke-AgentspaceProgramLimited $program[0] @(@($program | Select-Object -Skip 1) + $code) 60) } }')
+        try {
+          Assert-WtEqual (Complete-WtLimitRun -Run $run) 0 'Exit code of the run'
+          $said = Read-WtLimitRun -Run $run
+          Assert-WtEqual $said.Out '0 Int32 | 7 Int32 | 255 Int32 | 70000 Int32 | 0 Int32 | 7 Int32 | 255 Int32 | 70000 Int32' 'The codes, the .exe''s and then the .cmd''s'
+          Assert-WtEqual (@(Get-WtLines -Text $run.Err.Result | Where-Object { $_.StartsWith('install.ps1: warning: ', [StringComparison]::Ordinal) }).Count) $wayCopy[2] 'The warnings, one for each plain start'
+        } finally { Stop-WtHeldPrograms -Held @($run.Process) }
+      }
     }
 
     # The plain start, for a program that could not be put in a job, and only for one that has not run (the ruling of

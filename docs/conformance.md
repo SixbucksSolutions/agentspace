@@ -3672,7 +3672,9 @@ from the 109 conformance files**, and a whole-suite run runs all seventeen.
     are used, so the case makes short threads, which use the same numbers, until it is next;
     a program that ends in time giving its exit code, with a child it left running still there, an
     empty stdin and nothing of its output with the caller (`W-LIMIT-RUN-LEAVES`), and one that writes
-    1 MiB on each stream ending (`W-LIMIT-RUN-FLOOD`); no handle left open (`W-LIMIT-RUN-HANDLES`);
+    1 MiB on each stream ending (`W-LIMIT-RUN-FLOOD`); the exit codes 0, 7, 255 and 70000 of an
+    `.exe` and of a `.cmd` coming back unchanged (`W-LIMIT-RUN-CODE`); no handle left open
+    (`W-LIMIT-RUN-HANDLES`);
     with the type, the assignment or the resume made to fail in the copy of the function that the
     case runs, one start, one warning and the limit kept (`W-LIMIT-RUN-PLAIN`); and with the wait
     after the resume made to fail, no second start (`W-LIMIT-RUN-TWICE`). **A test ends a program
