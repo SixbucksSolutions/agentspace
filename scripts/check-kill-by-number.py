@@ -8,9 +8,10 @@ RFC 2119 keywords; the capitals are load-bearing.
 
     uv run scripts/check-kill-by-number.py [<folder>]        (or python3 -I; the default folder is this checkout)
 
-A system gives a process's number again once its program has ended, Windows within seconds, and `taskkill /T` finds
-children by their parent's number. So a program MUST be ended only through a process object or handle that the same
-program started, by its number and its start time together, or by a job object.
+A system gives a process's number again once its program has ended, Windows within seconds, so a kill by a number kept
+from before can end a stranger. `taskkill /T` goes by a number too, and misses a program whose own parent has ended. So a
+program MUST be ended only through a process object or handle that the same program started, by its number and its start
+time together, or by a job object.
 
 It reads the PowerShell, Rust, Python, shell and cmd files that git tracks in the folder, and the files with no suffix
 whose first line names python, bash or sh. In a folder with no .git it walks it, and leaves out .git and target.
