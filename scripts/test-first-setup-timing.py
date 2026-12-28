@@ -122,6 +122,8 @@ def log_lines(arm, todo):
         boot = "boot-disk raised iops=16000 mbps=1000"
     if kind == "low_asked":
         boot = "boot-disk raised iops=3000 mbps=125"
+    if kind == "killed_run":
+        line("run begun")
     for _ in range(2 if kind == "two_runs" else 1):
         line("run begun")
         if kind == "refused":
@@ -384,6 +386,9 @@ class RunTests(Case):
         aws = [c["args"][:2] for c in self.calls("ec2")]
         self.assertEqual({tuple(a) for a in aws},
                          {("ec2", "describe-volumes"), ("ec2", "describe-volumes-modifications")})
+        for call in self.calls("ec2", "describe-volumes"):
+            self.assertIn("Name=attachment.device,Values=/dev/sda1", call["args"])
+            self.assertEqual(call["args"][call["args"].index("--region") + 1], "us-east-2")
         self.assertEqual(set(self.verdicts(done)), {"windows/amd64", "linux/arm64"})
 
     def test_the_arms_of_a_pair_start_one_after_the_other_and_apart(self):
@@ -410,6 +415,7 @@ class RunTests(Case):
             "a2-raise": ({"log": "low_asked"}, "does not ask for more than 3000 IOPS and 125 MiB/s"),
             "a2-plain": ({"log": "quick"}, "a quick start"),
             "a3-raise": ({"log": "full_at_first"}, "AWS had no host free at first"),
+            "a3-plain": ({"log": "killed_run"}, "runs begun: 2"),
             "x1-raise": ({"volume": [3000, 125], "change": [16000, 1000]}, ""),
             "x1-plain": ({"log": "resync_failed"}, ""),
             "x2-raise": ({"volume": [3000, 125], "change": [6000, 1000]}, "less than the raise asks"),
@@ -451,6 +457,13 @@ class RunTests(Case):
         gets = self.calls("lease", "get")
         self.assertEqual(sorted(c["folder"] for c in gets), ["draft", "installed"])
         self.assertTrue(all(c["args"][-1] == "--wait" for c in gets))
+
+    def test_the_time_ends_at_ready_and_not_at_the_logs_end(self):
+        self.env["FIRST_SETUP_PAUSE"] = "0.1"  # The log's end, which never comes here, is waited for 12 seconds.
+        self.scenario({f"w1-{arm}": {"log": "no_done"} for arm in ("raise", "plain")})
+        self.run_script("w1")
+        for name, row in self.rows().items():
+            self.assertLess(float(row["ready_s"]), 9, name)
 
     def test_a_kept_lease_is_left(self):
         done = self.run_script("--keep", "w1-plain", "--keep", "a1-raise", "w1", "a1")
@@ -642,6 +655,23 @@ class VerdictTests(Case):
     def test_three_pairs_give_a_verdict_and_the_spread(self):
         done, told = self.judge([500.0, 600.0, 500.0], [500.0, 500.0, 500.0])
         self.assertEqual((done.returncode, told["verdict"], told["raise_spread_percent"]), (0, "goes", 20.0))
+        self.assertIn("the step goes. Two hosts of the raise arm differ by more than 10%", done.stdout)
+
+    def test_a_wide_spread_of_the_plain_arm_asks_for_another_pair_too(self):
+        done, told = self.judge([500.0, 500.0], [450.0, 500.0])
+        self.assertEqual((told["verdict"], told["next_pair"]), ("open", "w3"), done.stdout)
+        self.assertIn("two hosts of the plain arm differ by more than 10%", done.stdout)
+
+    def test_the_means_are_compared_when_one_arm_has_more_hosts(self):
+        for raised, plain, verdict in (([500.0] * 2, [500.0] * 3, "goes"), ([500.0] * 3, [560.0] * 2, "stays")):
+            done, told = self.judge(raised, plain)
+            self.assertEqual(told["verdict"], verdict, done.stdout)
+
+    def test_each_system_is_judged_by_its_own_hosts(self):
+        others = [{"pair": f"a{n}", "system": "linux/arm64", "arm": arm, "ready_s": seconds, "counted": "yes"}
+                  for n in (1, 2) for arm, seconds in (("raise", 400.0), ("plain", 500.0))]
+        done, told = self.judge([500.0, 500.0], [500.0, 500.0], others)
+        self.assertEqual((told["verdict"], self.verdicts(done)["linux/arm64"]["verdict"]), ("goes", "stays"))
 
     def test_an_arm_of_one_counted_host_gives_no_verdict(self):
         uncounted = {"pair": "w5", "system": "windows/amd64", "arm": "plain", "ready_s": 900.0, "counted": "no"}

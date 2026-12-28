@@ -21,9 +21,11 @@ The keeper runs it on the laptop, once the draft's programs are built:
 - --check does every refusal and makes nothing.
 - A host is timed from just before `lease create --wait` to the answer `ready`. It counts only when its provisioning
   log holds one run that ended well, with `boot-disk raised` for raise and no boot-disk line for plain, and AWS gives
-  its boot volume the speed that goes with that (G5). The only AWS calls made here are two that read a volume.
-- Each lease is released when its host has been measured, but for a --keep one. At its end, however it ends, it
-  releases every lease of its own that is still held, but the kept ones. It retires and deletes nothing.
+  its boot volume the speed that goes with that (G5). One that AWS had no host free for at first does not count, since
+  its time holds a second try. The only AWS calls made here are two that read a volume.
+- Each lease is released when its host has been measured, but for a --keep one. At its end, a Ctrl+C or a fault of its
+  own included, it releases every lease of its own that is still held, but the kept ones. When it is killed outright
+  or its window is closed, leases MAY stay held: release those by hand. It retires and deletes nothing.
 - It writes one row a host to <out>/first-setups.csv, adding to what is there, and nothing else. The verdict is over
   every counted row of that file. It prints and writes no ID, address, profile path or program's error text.
 

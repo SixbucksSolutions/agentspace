@@ -6417,7 +6417,8 @@ seam](#the-platform-seam)). A new host's root volume starts at the template's 12
 host's boot disk](#a-new-linux-hosts-boot-disk)), or at 100 on `windows/amd64`, and grows
 under AGENTS.md's rule, each host on its own (D46, D132; AGENTS.md, "Growing the box's disk").
 **It is made at AWS's own lowest speed for `gp3`, 3,000 IOPS and 125 MiB/s, on every platform, and no
-program changes that** (from v1.17; #0624, D230 X1).
+program changes that** (from v1.17; #0624, D230 X1). One that a v1.16 build raised keeps that speed until it is
+lowered by hand.
 Step 3's ssh goes through the host's alias, after the operator
 makes its key, certificate and alias for it ([How the operator reaches a
 host](#how-the-operator-reaches-a-host)); a failure there fails `grow` with its own message, and the
