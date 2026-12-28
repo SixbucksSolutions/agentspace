@@ -28,6 +28,7 @@ import concurrent.futures
 import datetime
 import fcntl
 import hashlib
+import importlib.util
 import json
 import os
 import re
@@ -338,7 +339,8 @@ if NAME == "agentspace-operator":
         platform = option("-Platform")
         if option("-Confirm") != stack_of(platform) + ":" + name or ("-DiscardWork" in ARGS) != platform.startswith("linux/"):
             sys.exit(1)
-        if any(x["state"] == "ready" for x in held()):
+        if any(x["state"] == "ready" for x in held()) or conf.get("holds_disk") and not os.path.exists(p("let-go")):
+            open(p("let-go"), "w").close()
             print("agentspace: The host did not let go of disk " + name + ", so it was not removed.", file=sys.stderr)
             sys.exit(1)
         write("disks.json", [d for d in disks if d != name])
@@ -493,6 +495,13 @@ class Lab(unittest.TestCase):
             shutil.copy(os.path.join(LIVE, name), self.path("named", name))
         shutil.copy(program, self.path("named", "new-host-times.py"))
         return self.path("named", "new-host-times.py")
+
+    def imported(self):
+        """The program in this process, for what no job can bring about."""
+        spec = importlib.util.spec_from_file_location("timer", self.program)
+        timer = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(timer)
+        return timer
 
     def make_real_home(self):
         self.write("real/.aws/config", "[default]\nregion = us-east-2\n")
@@ -667,7 +676,10 @@ class Refusals(Lab):
         for name in ("agentspace", "xpired", "v%s-arm-07a" % CARD, ARM, "v0651-arm-02a/../../x", "../x", "", None, 7, ["a"]):
             self.refused(mark, self.job("script", name=name, script=""))
             for act in ("size", "restart", "update", "first-work", "retire"):
-                self.refused(mark, self.job(act, hosts=[name], size="l", commit=NEW))
+                if (act, name) != ("retire", ARM):
+                    self.refused(mark, self.job(act, hosts=[name], size="l", commit=NEW))
+        self.assertEqual(self.job("retire", hosts=[ARM])[0], 0, "It is retired already")
+        self.assertEqual(self.started_since(mark), [])
         for hosts in (None, [], "v%s-arm-02a" % CARD, ["v%s-arm-02a" % CARD] * 2, [None]):
             self.refused(mark, self.job("retire", hosts=hosts))
         self.refused(mark, self.job("run-a-shell"), "No such work")
@@ -766,10 +778,7 @@ class Refusals(Lab):
 
     def test_a_host_retired_while_a_work_waited_for_it_is_not_worked_on(self):
         """In this process, since no job can be made to come at that very moment."""
-        import importlib.util
-        spec = importlib.util.spec_from_file_location("timer", self.program)
-        timer = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(timer)
+        timer = self.imported()
         hosts = timer.Hosts(self.path("own"))
         name = hosts.reserve([(CARD, "arm", "a", NEW, "m", False, [])])[0]
         seen = hosts.one(name)
@@ -822,6 +831,7 @@ class Refusals(Lab):
                        dict(size="huge"), dict(made="today"), dict(system="amd"), dict(bare="no")):
             bad.append(json.dumps({"hosts": {ARM: dict(entry, **change)}}))
         bad.append(json.dumps({"hosts": {"agentspace": dict(entry, project="agentspace")}}))
+        bad += [json.dumps({"hosts": {ARM: dict(entry, disks=d)}}) for d in (["D:32"], ["made-up:32 --x"], ["made-up"], [7])]
         os.makedirs(self.work)
         for text in bad:
             self.write("work/hosts.json", text)
@@ -853,8 +863,9 @@ class Links(Lab):
         code, said = self.ec2("retire", ARM, ARM_B)
         if code != 0:
             wrong.append("Retire failed: " + said)
-        if self.ec2("retire", ARM)[0] != 2:
-            wrong.append("A second retire was not refused")
+        before = len(self.calls("retire", program="agentspace-operator"))
+        if self.ec2("retire", ARM)[0] != 0 or len(self.calls("retire", program="agentspace-operator")) != before:
+            wrong.append("A second retire did something")
         self.stop(relay)
         for name, was in before.items():
             now = snapshot(self.path("real", name)) if os.path.isdir(self.path("real", name)) else {}
@@ -1118,6 +1129,47 @@ class Timing(Lab):
         self.assertEqual(len(self.calls("disk")), 2)
         for host in (ARM, win):
             self.assertEqual(self.read(os.path.join(self.home(host), ".agentspace/disks.json")), "[]")
+
+    def test_a_disk_goes_when_its_host_has_stopped_and_a_host_that_holds_it_is_asked_again(self):
+        self.PAUSE = "0.02"
+        self.relay()
+        self.make("--disk", "made-up-name:32")
+        self.conf(stop_polls=3, holds_disk=True)
+        self.assertEqual(self.ec2("retire", ARM)[0], 0)
+        order = [c["args"][0] for c in self.calls(host=ARM, program="agentspace-operator")]
+        self.assertEqual(order[order.index("status"):], ["status"] * 4 + ["disk", "disk", "retire"])
+
+    def test_a_retire_goes_on_past_one_that_is_retired_already(self):
+        self.relay()
+        self.make("--against", OLD)
+        self.assertEqual(self.ec2("retire", ARM)[0], 0)
+        self.assertEqual(self.ec2("retire", ARM, ARM_B)[0], 0)
+        self.assertTrue(self.retired(ARM, ARM_B))
+        self.assertEqual(len(self.calls("retire", program="agentspace-operator")), 2)
+
+    def test_a_wait_for_a_run_under_way_has_an_end(self):
+        timer = self.imported()
+        timer.READY_SECONDS, timer.PAUSE, tries = 0.5, 0.01, []
+
+        def busy(*args, **more):
+            tries.append(args)
+            raise timer.Trouble("agentspace: A run is already running")
+        host = timer.Host.__new__(timer.Host)
+        host.operator = busy
+        with self.assertRaises(timer.Trouble):
+            host.patiently("retire")
+        self.assertGreater(len(tries), 1)
+
+    def test_a_relay_that_is_ended_by_hand_names_the_hosts_that_are_left(self):
+        relay = subprocess.Popen(self.relay_argv(), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                 env=self.env(), cwd=self.lab, text=True,
+                                 preexec_fn=lambda: signal.signal(signal.SIGINT, signal.SIG_DFL))
+        self.started.append(relay)
+        self.make()
+        relay.send_signal(signal.SIGINT)
+        said = relay.communicate(timeout=30)[0]
+        self.assertEqual(relay.returncode, 0, said)
+        self.assertIn("Hosts that are there, and cost until they are retired:\n%s  aaaaaaaa" % ARM, said)
 
     def test_a_step_that_says_its_own_seconds_is_told_by_them(self):
         self.relay()

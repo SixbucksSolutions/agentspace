@@ -804,10 +804,13 @@ class Work:
         return [rows[n] for n in names]
 
     def named(self, names, old=False):
+        """Every name is a host that this program made. For a retire, one that is retired already is no reason to stop."""
         if not isinstance(names, list) or not names or len(set(map(str, names))) != len(names):
             raise Refused("The job names no hosts")
+        hosts = self.all.hosts()
         for name in names:
-            self.all.one(name, old)
+            if not (old and isinstance(name, str) and hosts.get(name, {}).get("state") == "retired"):
+                self.all.one(name, old)
 
     def on(self, names, what, work):
         self.named(names)
@@ -891,8 +894,12 @@ class Work:
         self.named(names, old=True)
 
         def work(name, together):
-            with self.all.taken(name, "it is being retired", old=True):
-                Host(self.all, self.builds, name).retire()
+            try:
+                with self.all.taken(name, "it is being retired", old=True):
+                    Host(self.all, self.builds, name).retire()
+            except Refused:  # The relay itself retires an old one, maybe since the job was asked for.
+                if self.all.hosts()[name]["state"] != "retired":
+                    raise
             return {}
         return self.each(names, work)
 
@@ -1163,7 +1170,7 @@ def ec2(a):
     code, text = ask(spool, job, timeout)
     if a.command == "script":
         sys.stdout.write(text)
-        return 3 if code is None else code if code >= 0 else 3 if code == -1 else 1
+        return 3 if code in (None, -1) else 2 if code == -2 else code if code >= 0 else 1
     told(spool, text)
     return 3 if code is None else 2 if code in (2, -2) else min(abs(code), 1)
 
