@@ -11704,3 +11704,13 @@ RFC 2119 keywords; the capitals are load-bearing. **Terry, 2026-12-28:** "also c
 - **G4, two are OBE.** #0005, a worktree for each lease: Claude Code makes its own, and every project's checkout has held them since v1.0. #0008, board access that survives many leases: the keeper program holds that connection by itself, bound to no session, and v1.19 (#0615) has to bring it to each of a project's hosts anyway.
 - **G5, four are in docs/roadmap.md's someday-maybe list and off the board:** #0014, #0015, #0016 and #0017. A release that holds an idea nobody needs yet is never done.
 - **G6, the order:** #0337 `blocks` #0622, which `blocks` #0338. Text of before this decision that names v1.21 means #0338.
+
+## D233: v1.18 is Tests that tell the truth, and the releases after it move down one
+
+RFC 2119 keywords; the capitals are load-bearing. **Terry, 2026-12-28:** "What's the EARLIEST point in that chain you would advocate for 1.21? Would it benefit OTHER things before it?", then "yes recommendation approved".
+
+- **H1, the epic is #0623, v1.18, right after v1.17,** with the 13 cards on tests and tools that were in Tech debt: #0539, #0564, #0566, #0591, #0592, #0596 to #0600, #0612, #0613 and #0617. It MUST NOT be broken into stories until Terry says so.
+- **H2, why there.** About 148 tests cannot pass on a Windows test host and wait for his laptop, and the wait for Windows was v1.16's longest. Every release after it has large Windows checks, and the next one deletes projects' disks, so its tests MUST be believed. It does not go before v1.17, which is two stories and would wait longer than it gained.
+- **H3, the numbers:** #0614 is v1.19, #0615 v1.20, #0337 v1.21, #0622 (Tech debt, 10 cards left) v1.22 and #0338 v1.23. **D224 to D232 and every text of before this decision name them as they were numbered then:** the card's number says which release is meant, so local NVMe, "v1.18" in D228 to D230, comes with v1.19.
+- **H4, the order:** #0620 `blocks` #0623, which `blocks` #0614. The rest is D232 G6's.
+

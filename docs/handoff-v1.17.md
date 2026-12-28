@@ -65,7 +65,7 @@ The keeper runs it on the laptop: `py -3 scripts\live\aws-age-check.py`, about 1
 
 ## Where things stand
 
-- **The Backlog is six releases and nothing else,** all at P3, each blocking the next (D231, D232): v1.17 #0620, v1.18 #0614, v1.19 #0615, v1.20 #0337, v1.21 #0622, v1.22 #0338. v1.18's card begins with a question to settle: what a silent hour, a release and an expired lease each do to a project's disks.
+- **The Backlog is seven releases and nothing else,** all at P3, each blocking the next (D231 to D233): v1.17 #0620, v1.18 #0623 (tests that tell the truth), v1.19 #0614 (storage and NVMe), v1.20 #0615, v1.21 #0337, v1.22 #0622, v1.23 #0338. **Texts of before 5:15am on 2026-12-28 number #0614 and those after it one lower:** the card's number says which is meant.
 - **All eight Linux hosts are stopped but yours.** Each has a 12 GiB boot disk and a named data disk (D223, D229), and Codex and Claude signed in. Yours still calls its data disk `D`. It gets the name `agentspace-git-repo` on Terry's word, and that ends the architect's session for good, so it comes between releases and never inside one (D219 N7, D223 B10).
 - **The snapshots of the moves and of the old hosts stay** until Terry says that they MAY go: nine and ten of them.
 - **Ready For Review waits on Terry:** v1.16's eleven stories, the seven moves (#0577 to #0580, #0582 to #0584) and #0581.

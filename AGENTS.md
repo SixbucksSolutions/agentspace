@@ -545,7 +545,7 @@ lease API: projects ask for compute and get a way to SSH in, without knowing wha
   **agentspace's own Linux host is replaced after it**, on Terry's word, by one with a 12 GiB boot disk and a data disk (#0581, D212). v1.16 (#0543) is next in order; it MUST NOT be laid
   out until Terry says so. **The architect who lays it out reads [docs/handoff-v1.16.md](docs/handoff-v1.16.md) first**; it stands alone.
 - **v1.16 is now Actual long-lived AWS logins (#0543), and the releases after it moved down one** (Terry, 2026-12-25: "Let's make _actual_ long lived logins be 1.16 and
-  push 1.16+ down"; D205): the parent of #0540, #0541 and #0542, all P0. #0337 is v1.17 and #0338 is v1.18; the bullets above name them as they were numbered then. **From 2026-12-27 v1.17 is Every disk at AWS's cheapest speed (#0620; D227 W5, W6), v1.18 is Rightsize storage on lease grab/release (#0614), v1.19 is More than one host a project (#0615), #0337 is v1.20, v1.21 is Tech debt (#0622) and #0338 is v1.22 (D231, D232)** (Terry; D224, D225, D227).
+  push 1.16+ down"; D205): the parent of #0540, #0541 and #0542, all P0. #0337 is v1.17 and #0338 is v1.18; the bullets above name them as they were numbered then. **From 2026-12-27 v1.17 is Every disk at AWS's cheapest speed (#0620; D227 W5, W6), v1.18 is Tests that tell the truth (#0623), v1.19 is Rightsize storage on lease grab/release (#0614), v1.20 is More than one host a project (#0615), #0337 is v1.21, v1.22 is Tech debt (#0622) and #0338 is v1.23 (D231 to D233)** (Terry; D224, D225, D227).
   **v1.15 (#0536) stays next**, since another project waits on it. Neither MAY be laid out until Terry says so.
 - **v1.16 (#0543) is laid out on Terry's word** ("Yes. Lay it out.", 2026-12-27; its design D215, its layout D216): five stories, #0540, #0542, #0541, #0604 and #0605, in Ready For Work,
   as one turn, T01, cap 4 hours, on agentspace's EC2 host with a dev lead each. Its plan is [docs/plans/v1.16.json](docs/plans/v1.16.json). agentspace makes its stacks in sessions of a role of its own,
@@ -936,7 +936,7 @@ as needed, up to 64 GiB, "so it stays a minimum of 60% used".**
 - **It holds however the volume is made:** by a lease, by `agentspace-operator disk`, by hand, in a script, and in an example in a doc.
 - **Windows keeps its drive letters**, D: to G:, since a volume there is known by its letter.
 - **Every EBS volume runs at AWS's lowest speed,** 3,000 IOPS and 125 MiB/s, and a project asks for its size alone (Terry, 2026-12-27: "all disks stay at slowest", "only lever we expose to customers is EBS volume size, full stop the end"; D227 W6). It replaces D222, that none MAY run so. Until v1.17's install the
-  programs still raise one at a full set-up, or when a lease names it with no figures, so the keeper lowers it by hand, and a lease line gives `iops=3000,mbps=125`. Fast storage is local NVMe, from v1.18 (D228).
+  programs still raise one at a full set-up, or when a lease names it with no figures, so the keeper lowers it by hand, and a lease line gives `iops=3000,mbps=125`. Fast storage is local NVMe, from v1.19 (D228).
 - **Until v1.16's T02 is installed, the programs know letters alone**, so agentspace's own disk is `/data/d` and T01's build disk is `/data/e`. Each Linux disk there is MUST be given its name after that install, by `disk -Rename`, at a quiet time and on Terry's word (D219 N5, N7).
 
 ## Sizing a host before it runs agents
