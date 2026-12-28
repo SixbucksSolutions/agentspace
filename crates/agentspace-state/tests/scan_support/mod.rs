@@ -6,6 +6,10 @@
 //! - **It ends when the file is opened for reading, and a refused rename does not end it:** a level 1
 //!   oplock on the file tells the holder of the open, which waits until the holder has let go.
 //!
+//! **It is a model of what was measured, not Defender's own hold,** which no handle of a test makes. The
+//! two differ: an open made while Defender's hold stood did not end it, and here it does. What the two
+//! share is that a write which opens the file first goes through, and one that does not is refused.
+//!
 //! Windows only. Nothing here ends a process or deletes a file; only the throwaway file is held.
 #![allow(unsafe_code)]
 
@@ -166,12 +170,12 @@ fn try_hold(path: &Path) -> Option<Held> {
     }
 }
 
-/// Puts a program at `path` and holds it. The hold ends 100 milliseconds after the file is first
-/// opened, or after 60 seconds. Before it returns, a plain rename over the file is shown to be
+/// Puts a program at `path` and holds it. The hold ends `stays` after the file is first opened, and
+/// that open waits as long; or it ends after 60 seconds. Before it returns, a plain rename over the file is shown to be
 /// refused with Windows error 5, and the hold to be still there.
 ///
 /// The thread's answer is whether it was an open that ended the hold.
-pub fn hold_until_opened(path: &Path) -> JoinHandle<bool> {
+pub fn hold_until_opened(path: &Path, stays: Duration) -> JoinHandle<bool> {
     let spare = path.with_file_name("spare.txt");
     let end = Instant::now() + Duration::from_secs(60);
     loop {
@@ -185,7 +189,7 @@ pub fn hold_until_opened(path: &Path) -> JoinHandle<bool> {
                 fs::remove_file(&spare).unwrap();
                 return std::thread::spawn(move || {
                     let asked = held.is_asked_for(Duration::from_secs(60));
-                    std::thread::sleep(Duration::from_millis(100));
+                    std::thread::sleep(stays);
                     held.let_go();
                     asked
                 });

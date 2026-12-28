@@ -478,6 +478,11 @@ the host registry's gave no number), so that a failure seen in a log or a messag
   system's language, nor a meaning in English, a path, which would carry the user's profile, or a
   name.
 - **A failure to which the system gave no number ends at the words.**
+- **Not every message shows it yet.** As built, these callers print words of their own in its place, with
+  no step and no number: every command that writes the host registry (`agentspace: Cannot write <path>.`,
+  and `agentspace's host records could not be written` in a lease command), and the writers of the
+  regions file, a project's GitHub token and the Tailscale client. The push stamp's writer and the
+  launcher's result give no reason at all.
 
 These texts are lowercase because each follows its caller's own words, as in
 `The launch request could not be written: the file could not be replaced: Windows error 5`. The lease
@@ -497,7 +502,9 @@ and to no write that is one attempt (below).
   file open.
 - **The open MUST share read, write and delete, MUST NOT follow a link, and reads nothing.** What it
   finds is passed over without a word: a file that is missing, held, a folder or not readable is the
-  rename's to report.
+  rename's to report. A link at the path is itself what the rename replaces, and what it leads to is
+  not touched, as it was before the open (shown with a junction to a folder, on the same Windows; a
+  link to a file was not tried).
 - **Its time is part of the writer's bound**, 10 or 5 seconds. An open cannot be cut short, so it
   MUST be made on a thread of its own, and the writer MUST NOT wait for it past the bound. If it has
   not come back by then, the rename is tried once, and a refusal that means the file is in use fails

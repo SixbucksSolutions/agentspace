@@ -347,12 +347,16 @@ pub fn replace(temp: &File, from: &Path, to: &Path) -> Result<(), ReplaceFailure
 /// without it. Windows Defender is what holds the file: in a folder it was told to leave alone, none
 /// of 18,405 was refused. Why the open keeps the refusal away is not known.
 fn open_target(to: &Path) {
-    let opened = OpenOptions::new()
+    drop(opened_target(to));
+}
+
+/// The open [`open_target`] makes, with its answer, which only a test looks at.
+fn opened_target(to: &Path) -> io::Result<File> {
+    OpenOptions::new()
         .read(true)
         .share_mode(FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE)
         .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT)
-        .open(to);
-    drop(opened);
+        .open(to)
 }
 
 /// What a replace does before its first rename here: [`open_target`].
@@ -409,6 +413,78 @@ mod tests {
 
     fn attributes(value: u32) -> impl FnOnce() -> Option<u32> {
         move || Some(value)
+    }
+
+    /// The open before the rename shares everything: a program that writes the file, or may delete it,
+    /// does not keep it from opening, and it keeps no such program out.
+    #[test]
+    fn the_target_opens_beside_a_program_that_writes_it() {
+        let t = tempfile::tempdir().unwrap();
+        let p = t.path().join("hosts.json");
+        fs::write(&p, b"old").unwrap();
+        let writer = OpenOptions::new()
+            .access_mode(GENERIC_WRITE | DELETE)
+            .share_mode(FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE)
+            .open(&p)
+            .unwrap();
+        let opened = opened_target(&p).map_err(|e| e.raw_os_error());
+        assert!(opened.is_ok(), "{opened:?}");
+        drop(writer);
+    }
+
+    /// Makes the file at `path` a reparse point, as a link is one, with a tag no program of Windows
+    /// knows. That needs no right a test's user lacks, as a link to a file does.
+    fn make_reparse_point(path: &Path) {
+        const FSCTL_SET_REPARSE_POINT: u32 = 0x0009_00A4;
+        #[link(name = "kernel32")]
+        unsafe extern "system" {
+            fn DeviceIoControl(
+                handle: *mut c_void,
+                code: u32,
+                input: *const c_void,
+                input_size: u32,
+                output: *mut c_void,
+                output_size: u32,
+                returned: *mut u32,
+                overlapped: *mut c_void,
+            ) -> i32;
+        }
+        // REPARSE_GUID_DATA_BUFFER: the tag, the data's length (4), 0, a GUID and the data.
+        let mut buffer = [0u32; 7];
+        buffer[0] = 0x0000_1636;
+        buffer[1] = 4;
+        buffer[2] = 0x0636_0636;
+        let file = OpenOptions::new().write(true).open(path).unwrap();
+        let mut returned = 0u32;
+        // SAFETY: the handle is open for the call, `buffer` is the 28 bytes the call is told of, and
+        // `returned` outlives it.
+        let done = unsafe {
+            DeviceIoControl(
+                file.as_raw_handle(),
+                FSCTL_SET_REPARSE_POINT,
+                buffer.as_ptr().cast(),
+                28,
+                std::ptr::null_mut(),
+                0,
+                &raw mut returned,
+                std::ptr::null_mut(),
+            )
+        };
+        assert_ne!(done, 0, "{:?}", io::Error::last_os_error());
+    }
+
+    /// The open looks at a link itself and never at what it leads to: a reparse point that leads
+    /// nowhere opens, and an open that would follow it is refused.
+    #[test]
+    fn the_open_before_the_rename_follows_no_link() {
+        let t = tempfile::tempdir().unwrap();
+        let p = t.path().join("hosts.json");
+        fs::write(&p, b"").unwrap();
+        make_reparse_point(&p);
+        let followed = File::open(&p).map(drop).map_err(|e| e.raw_os_error());
+        let opened = opened_target(&p).map(drop).map_err(|e| e.raw_os_error());
+        // ERROR_CANT_ACCESS_FILE.
+        assert_eq!((followed, opened), (Err(Some(1920)), Ok(())));
     }
 
     #[test]
