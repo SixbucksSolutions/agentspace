@@ -581,6 +581,11 @@ lease API: projects ask for compute and get a way to SSH in, without knowing wha
   its layout D239): eight stories, #0629 to #0636, in Ready For Work, as one turn, T01, cap 4 hours, seven on agentspace's EC2 host and one on the laptop, a dev lead each. Its plan is [docs/plans/v1.18.json](docs/plans/v1.18.json).
   A trial on two Windows hosts showed that nearly every test that needed the laptop passes on a test host when it runs as a plain local user with a password. #0623 is in In Progress on his word ("now that we are actively working it by decomposing it to stories"). **The architect who runs it reads [docs/handoff-v1.18.md](docs/handoff-v1.18.md) first**, written anew that morning; it stands alone. **Nothing is built until he turns the key.** The releases after it
   are ordered by D242 and D243, and the architect lays out each once the one before is in Completed.
+- **v1.18-T01 ran 10:28am to 2:13pm Eastern, 2026-12-28,** on Terry's one word, seven dev leads on agentspace's EC2 host and one on the laptop, 28 Windows test hosts and then 16 more. It merged ten stories, #0629 to #0638, the
+  last as 4884167d. Its rulings are D239's R1 to R17, and its run record is [docs/runs/v1.18-t01.md](docs/runs/v1.18-t01.md). **The whole Windows check ran ten times at `main` on test hosts:** 224,300 passed, 0 failed.
+  **v1.18 is in Completed** (Terry, 3:14pm that day), and so `milestones.json` holds none.
+- **What is in a release, and the order of the releases, is the architect's since 2026-12-28** (D241 to D243): v1.19 (#0639), from a new host to work running on it, much faster, is next. The user guide begins with
+  [the contract](docs/using-agentspace.md#the-contract) since that day, and a change of what agentspace owes MUST go in there first.
 - **agentspace's own old connection name, `agentspace-project.agentspace`, is switched off** on Terry's word (done by 12:07pm Eastern, 2026-12-25; D199), by ssh
   configuration on the laptop alone, with no code change. Sessions MUST be started on `host-001.agentspace.project.agentspace`. No
   other project's old name is touched. #0534, a code change for it, is dropped.
