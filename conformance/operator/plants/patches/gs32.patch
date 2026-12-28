@@ -1,0 +1,13 @@
+diff --git a/crates/agentspace-sync/src/gpu.rs b/crates/agentspace-sync/src/gpu.rs
+--- a/crates/agentspace-sync/src/gpu.rs
++++ b/crates/agentspace-sync/src/gpu.rs
+@@ -219,6 +219,9 @@
+     };
+     let member = |name: &str| invocation.get(name).and_then(Value::as_str);
+     let status = member("Status").unwrap_or_default();
++    if status == "Failed" {
++        std::process::exit(1);
++    }
+     if status == "Success"
+         && let Some(said) = Said::read(member("StandardOutputContent").unwrap_or_default())
+     {

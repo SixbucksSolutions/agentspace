@@ -1,7 +1,7 @@
 diff --git a/crates/agentspace-sync/src/provision.rs b/crates/agentspace-sync/src/provision.rs
 --- a/crates/agentspace-sync/src/provision.rs
 +++ b/crates/agentspace-sync/src/provision.rs
-@@ -1513,6 +1513,25 @@ fn set_tailscale_up(
+@@ -1834,6 +1834,25 @@
          note: &|outcome, reason| log.line("tailscale", outcome, reason),
          held: &|| is_held_now(ctx, env, key),
      };
@@ -25,5 +25,5 @@ diff --git a/crates/agentspace-sync/src/provision.rs b/crates/agentspace-sync/sr
 +        sent.map(|_| ())
 +    });
      crate::tailscale::set_up(tools, &told, key, &|| {
-         reach.on(key, id, &region, gpu, gpu::check_viewer)
-     })
+         if restart_comes {
+             return Ok(());

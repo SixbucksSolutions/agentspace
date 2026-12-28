@@ -1,0 +1,12 @@
+diff --git a/crates/agentspace-sync/src/provision.rs b/crates/agentspace-sync/src/provision.rs
+--- a/crates/agentspace-sync/src/provision.rs
++++ b/crates/agentspace-sync/src/provision.rs
+@@ -1835,7 +1835,7 @@
+         held: &|| is_held_now(ctx, env, key),
+     };
+     crate::tailscale::set_up(tools, &told, key, &|| {
+-        if restart_comes {
++        if false && restart_comes {
+             return Ok(());
+         }
+         reach.on(key, id, &region, gpu, gpu::check_viewer)

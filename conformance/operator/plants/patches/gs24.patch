@@ -1,0 +1,12 @@
+diff --git a/crates/agentspace-sync/src/provision.rs b/crates/agentspace-sync/src/provision.rs
+--- a/crates/agentspace-sync/src/provision.rs
++++ b/crates/agentspace-sync/src/provision.rs
+@@ -1731,7 +1731,7 @@
+         gpu,
+     };
+     let note = |outcome: &str, reason: Option<&str>| at.log.line("gpu", outcome, reason);
+-    gpu::start_ahead(&on, &note, !at.was_ready)
++    gpu::start_ahead(&on, &note, false)
+ }
+ 
+ /// A full run's `gpu` and `tailscale` steps, each once: Tailscale's before the restart when the GPU setup makes

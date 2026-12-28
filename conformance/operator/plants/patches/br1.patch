@@ -1,8 +1,7 @@
 diff --git a/crates/agentspace-sync/src/provision.rs b/crates/agentspace-sync/src/provision.rs
-index 20b96e2..dc88d0e 100644
 --- a/crates/agentspace-sync/src/provision.rs
 +++ b/crates/agentspace-sync/src/provision.rs
-@@ -1539,6 +1539,17 @@ pub(crate) fn run_keyed(
+@@ -1560,6 +1560,17 @@
      // The programs from here on do not wait for the instance again (D172 K13).
      agentspace_run::note_ready_instance(&instance_id);
      log.line("start", "done", None);
@@ -17,6 +16,6 @@ index 20b96e2..dc88d0e 100644
 +        ],
 +        output: agentspace_operator_api::Output::Json,
 +    });
+     let gpu_ahead = start_gpu_ahead(ctx, env, &at, &tools, &instance_id);
  
      // Step 6: sync, its patch wait and its forced push included. A wait that ended on `failed` is
-     // recorded in the step's line, since a detached run's warning reaches no one (pin P27).

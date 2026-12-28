@@ -1,0 +1,13 @@
+diff --git a/crates/agentspace-sync/src/provision.rs b/crates/agentspace-sync/src/provision.rs
+--- a/crates/agentspace-sync/src/provision.rs
++++ b/crates/agentspace-sync/src/provision.rs
+@@ -1749,9 +1749,6 @@
+         was_set_up.set(true);
+         set_tailscale_up(ctx, env, host, tailscale, true)
+     })?;
+-    if was_set_up.get() {
+-        return Ok(());
+-    }
+     set_tailscale_up(ctx, env, host, tailscale, false)
+ }
+ 

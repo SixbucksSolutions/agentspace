@@ -737,8 +737,12 @@ These are the plants of the GPU setup of a provisioning run (E1.15-T01-S07, #055
 | gs20 | `gs20-no-patch-wait` | `agentspace-sync/src/gpu.rs` | The new boot's patch run is not waited for | `a_second_restart_by_the_new_boots_patch_run_is_waited_out` |
 
 **E1.19-T01-S05's** (#0650; D244 B5), of the ahead command of a full run. Their tags are on results of
-`test-gpu-setup.ps1`; `gs4` is also on its `ahead-unended-restart`. Their patches are to be made once the operator's
-side is committed.
+`test-gpu-setup.ps1`; `gs4` is also on its `ahead-unended-restart`. **`gs31` has no patch yet**: it is the operator
+without pins P7, to be made once a send of unknown outcome is kept. Every other one of these was checked with
+`cargo check -p agentspace-sync --tests` on `linux/arm64`, and none was run. The story also made `gs6`, `gs10`,
+`gs11`, `gs14` to `gs16`, `gs18`, `br1`, `ri13`, `ts16`, `ts41` and `ts42` again, the same faults on the code as it
+leaves it. `gs10` now notes a viewer that fails after Tailscale as `bootstrap` too, which fails `viewer-broken` of
+`test-gpu-tailscale.ps1` with no tag.
 
 | Plant | Tag | File | The fault |
 |---|---|---|---|
@@ -1077,13 +1081,13 @@ plants for that alone.**
 
 **E1.19-T01-S05's** (#0650; D244 B5), of the Tailscale step's place when a restart is due. Their tags are on the
 `restart-first` results of `test-gpu-tailscale.ps1`, and `ts43` also on `one-restart` and `ahead-unended-restart` of
-`test-gpu-setup.ps1`. Their patches are to be made once the operator's side is committed.
+`test-gpu-setup.ps1`. Each was checked with `cargo check` as `gs21` was.
 
 | Plant | Tag | File | The fault |
 |---|---|---|---|
 | ts43 | `ts43-no-step-before-restart` | `agentspace-sync/src/provision.rs` | The step runs after the setup though a restart is due |
 | ts44 | `ts44-step-twice` | `agentspace-sync/src/provision.rs` | The step runs before the restart and again after the setup |
-| ts45 | `ts45-viewer-checked-before-restart` | `agentspace-sync/src/tailscale.rs` | The step checks the viewer before the restart too |
+| ts45 | `ts45-viewer-checked-before-restart` | `agentspace-sync/src/provision.rs` | The step checks the viewer before the restart too |
 | ts46 | `ts46-leases-read-before-step` | `agentspace-sync/src/gpu.rs` | The leases are read before the step, not after it, so a lease that came meanwhile is restarted under |
 
 ## The v1.15 host name plants

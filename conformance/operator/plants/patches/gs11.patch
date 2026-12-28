@@ -1,14 +1,14 @@
 diff --git a/crates/agentspace-sync/src/provision.rs b/crates/agentspace-sync/src/provision.rs
-index f332b85..c1222cc 100644
 --- a/crates/agentspace-sync/src/provision.rs
 +++ b/crates/agentspace-sync/src/provision.rs
-@@ -1560,8 +1560,7 @@ pub(crate) fn run_keyed(
-         platform,
-         disks: &tools,
-     };
--    set_gpu_up(ctx, env, &home, key, &instance_id, &reach, &log)
--        .map_err(|f| fail(SetupCause::Gpu, f))?;
-+    Ok::<(), Failure>(()).map_err(|f| fail(SetupCause::Gpu, f))?;
-     // Then its Tailscale (D208 S11), whose own failure is a warning; what fails the run is a desktop
-     // that no longer works after it.
-     crate::tailscale::with_real_tools(ctx, env, &home, |tools| {
+@@ -1745,10 +1745,6 @@
+     tailscale: &crate::tailscale::Tools<'_>,
+ ) -> Result<(), Failure> {
+     let was_set_up = std::cell::Cell::new(false);
+-    set_gpu_up(ctx, env, host, ahead, &|| {
+-        was_set_up.set(true);
+-        set_tailscale_up(ctx, env, host, tailscale, true)
+-    })?;
+     if was_set_up.get() {
+         return Ok(());
+     }
