@@ -509,7 +509,7 @@ $desktopMissing = @{ 'desktop check' = @($noSignIn, "agentspace-result 0 The des
 # For one that only fetches it changes nothing of the step.
 function Test-GsUnknownSend([string]$Id, [string]$What, [string]$State, [string]$Kind, [string]$Asked) {
   if (-not (Get-Selected $Id)) { return }
-  $name = "${gs}: $What (plants gs27-ahead-failure-fails-run, gs29-ahead-sent-twice, $Kind)"
+  $name = "${gs}: $What (plants gs27-ahead-failure-fails-run, gs29-ahead-sent-twice$(if ($Kind) { ", $Kind" }))"
   Invoke-HpInHome -Name $name -Body {
     param($h, $s)
     Initialize-GsHome $h $s -State $State
@@ -533,7 +533,7 @@ function Test-GsUnknownSend([string]$Id, [string]$What, [string]$State, [string]
 Test-GsUnknownSend -Id 'ahead-unknown' -What 'An ahead command that installs, whose send is not known to have been taken, is not sent again, is one gpu warning and never the run''s failure, and the step installs the driver, before it looks, though every check passes' `
   -State 'failed' -Kind 'gs31-unknown-send-forgotten' -Asked $installFirst
 Test-GsUnknownSend -Id 'ahead-unknown-ready' -What 'An ahead command that only fetches, whose send is not known to have been taken, is one gpu warning and the step installs nothing that works' `
-  -State 'ready' -Kind 'gs28-unended-fetch-installs-driver' -Asked $fullAsked
+  -State 'ready' -Kind '' -Asked $fullAsked
 if (Get-Selected 'ahead-held-not-ready') {
   $name = "${gs}: A host that was not ready as the run began and that a live ready lease holds all the same is sent no ahead command, and is checked with nothing installed (plants gs23-ahead-on-held-host, gs33-ahead-lease-read-only-when-ready)"
   Invoke-HpInHome -Name $name -Body {

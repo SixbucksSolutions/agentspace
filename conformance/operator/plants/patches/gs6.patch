@@ -1,13 +1,20 @@
 diff --git a/crates/agentspace-sync/src/gpu.rs b/crates/agentspace-sync/src/gpu.rs
 --- a/crates/agentspace-sync/src/gpu.rs
 +++ b/crates/agentspace-sync/src/gpu.rs
-@@ -302,8 +302,7 @@
-             }
+@@ -341,14 +341,13 @@ pub(crate) fn set_up(
+     let mut due: Vec<(&GpuPart, String)> = Vec::new();
+     let mut all_work = true;
+     for (n, (part, said)) in setup.parts.iter().zip(looked).enumerate() {
+-        all_work &= said.code == WORKS;
++        all_work &= said.code != DOES_NOT_WORK;
+         match said.code.as_str() {
              WORKS => {}
+             // There is no second install of it.
+             DOES_NOT_WORK if n == 0 && driver.is_some() => {}
              DOES_NOT_WORK => due.push((part, said.line)),
 -            _ if held()? => return Err(held_at(on, part.name, NOT_INSTALLED, &said.line)),
 -            _ => return Err(ended(on, part.name, "check", &said).into()),
 +            _ => {}
          }
      }
-     if due.is_empty() {
+     if all_work && !restart {

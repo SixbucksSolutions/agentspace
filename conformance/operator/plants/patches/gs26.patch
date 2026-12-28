@@ -1,12 +1,12 @@
 diff --git a/crates/agentspace-sync/src/gpu.rs b/crates/agentspace-sync/src/gpu.rs
 --- a/crates/agentspace-sync/src/gpu.rs
 +++ b/crates/agentspace-sync/src/gpu.rs
-@@ -293,7 +293,7 @@ pub(crate) fn set_up(
-     on.say
-         .progress(&format!("Checking the GPU setup of {}...", on.id), None);
-     let unended = ahead.filter(|ahead| !has_ended(on, ahead, note, false));
--    let may_install = unended.is_some_and(|ahead| ahead.installs);
-+    let may_install = ahead.is_some_and(|ahead| ahead.installs);
-     let looked = send_until_taken(on, &setup.look_command, CHECK_SECONDS, None, Resend::Always)?
-         .results(setup.parts.len())
-         .map_err(|why| no_answer(on, unanswered(&setup.parts), &why))?;
+@@ -328,7 +328,7 @@ pub(crate) fn set_up(
+     let driver = setup
+         .parts
+         .first()
+-        .filter(|_| end.is_some_and(|(ahead, end)| ahead.installs && end != AheadEnd::Ended));
++        .filter(|_| end.is_some_and(|(ahead, _)| ahead.installs));
+     if let Some(driver) = driver {
+         restart |= install(on, driver, AHEAD_UNENDED, note, held)?;
+         if let Some(ahead) = unasked.take() {

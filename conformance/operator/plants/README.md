@@ -737,8 +737,12 @@ These are the plants of the GPU setup of a provisioning run (E1.15-T01-S07, #055
 | gs20 | `gs20-no-patch-wait` | `agentspace-sync/src/gpu.rs` | The new boot's patch run is not waited for | `a_second_restart_by_the_new_boots_patch_run_is_waited_out` |
 
 **E1.19-T01-S05's** (#0650; D244 B5), of the ahead command of a full run. Their tags are on results of
-`test-gpu-setup.ps1`; `gs4` is also on its `ahead-unended-restart`. Each was checked with
-`cargo check -p agentspace-sync --tests` on `linux/arm64`, and none was run. The story also made `gs6`, `gs10`,
+`test-gpu-setup.ps1`; `gs4` is also on its `ahead-unended-restart`. `gs21` to `gs32` were checked with
+`cargo check -p agentspace-sync --tests` on `linux/arm64`. The review's fixes added `gs33` to `gs37` and made
+`gs3`, `gs6`, `gs7`, `gs25`, `gs26`, `gs28`, `gs29` and `ts46` again, the same faults on the code as the fixes leave
+it. All of those but `ts46`, which no Rust test catches, fail a test of `agentspace-sync` on `linux/arm64`. No result
+of the conformance file was run.
+The story also made `gs6`, `gs10`,
 `gs11`, `gs14` to `gs16`, `gs18`, `br1`, `ri13`, `ts16`, `ts41` and `ts42` again, the same faults on the code as it
 leaves it. `gs10` now notes a viewer that fails after Tailscale as `bootstrap` too, which fails `viewer-broken` of
 `test-gpu-tailscale.ps1` with no tag.
@@ -757,6 +761,11 @@ leaves it. `gs10` now notes a viewer that fails after Tailscale as `bootstrap` t
 | gs30 | `gs30-ahead-not-tried-again` | `agentspace-sync/src/gpu.rs` | A send that AWS surely did not take is not sent again |
 | gs31 | `gs31-unknown-send-forgotten` | `agentspace-sync/src/gpu.rs` | A send not known to have been taken is taken as no ahead command |
 | gs32 | `gs32-failed-ahead-fails-run` | `agentspace-sync/src/gpu.rs` | An ahead command that ended in `Failed` fails the run |
+| gs33 | `gs33-ahead-lease-read-only-when-ready` | `agentspace-sync/src/provision.rs` | The leases are asked before the ahead command only on a host that was `ready`, so one that a lease holds though it was not is sent one |
+| gs34 | `gs34-any-result-ends` | `agentspace-sync/src/gpu.rs` | Any result line of the ahead command says that it has ended, not the result 0 alone |
+| gs35 | `gs35-look-before-install` | `agentspace-sync/src/gpu.rs` | The parts are looked at before the driver's install while the ahead command is not known to have ended |
+| gs36 | `gs36-driver-installed-twice` | `agentspace-sync/src/gpu.rs` | The driver is installed again when the look after its first install finds it missing |
+| gs37 | `gs37-ahead-delivery-300` | `agentspace-sync/src/gpu.rs` | The ahead command may take 300 seconds to be delivered, as every other command may |
 
 ## The v1.15 disk plants
 

@@ -1,0 +1,16 @@
+diff --git a/crates/agentspace-sync/src/gpu.rs b/crates/agentspace-sync/src/gpu.rs
+--- a/crates/agentspace-sync/src/gpu.rs
++++ b/crates/agentspace-sync/src/gpu.rs
+@@ -265,11 +265,7 @@ fn end_of(on: &On<'_>, ahead: &Ahead, note: &dyn Fn(&str, Option<&str>), last: b
+         && let Some(said) = Said::read(member("StandardOutputContent").unwrap_or_default())
+     {
+         note("ahead", Some(&said.line));
+-        return if said.code == DONE {
+-            AheadEnd::Ended
+-        } else {
+-            AheadEnd::Told
+-        };
++        return AheadEnd::Ended;
+     }
+     if last
+         && !matches!(

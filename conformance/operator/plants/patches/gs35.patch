@@ -1,0 +1,22 @@
+diff --git a/crates/agentspace-sync/src/gpu.rs b/crates/agentspace-sync/src/gpu.rs
+--- a/crates/agentspace-sync/src/gpu.rs
++++ b/crates/agentspace-sync/src/gpu.rs
+@@ -329,15 +329,15 @@ pub(crate) fn set_up(
+         .parts
+         .first()
+         .filter(|_| end.is_some_and(|(ahead, end)| ahead.installs && end != AheadEnd::Ended));
++    let looked = send_until_taken(on, &setup.look_command, CHECK_SECONDS, None, Resend::Always)?
++        .results(setup.parts.len())
++        .map_err(|why| no_answer(on, unanswered(&setup.parts), &why))?;
+     if let Some(driver) = driver {
+         restart |= install(on, driver, AHEAD_UNENDED, note, held)?;
+         if let Some(ahead) = unasked.take() {
+             end_of(on, ahead, note, true);
+         }
+     }
+-    let looked = send_until_taken(on, &setup.look_command, CHECK_SECONDS, None, Resend::Always)?
+-        .results(setup.parts.len())
+-        .map_err(|why| no_answer(on, unanswered(&setup.parts), &why))?;
+     let mut due: Vec<(&GpuPart, String)> = Vec::new();
+     let mut all_work = true;
+     for (n, (part, said)) in setup.parts.iter().zip(looked).enumerate() {
