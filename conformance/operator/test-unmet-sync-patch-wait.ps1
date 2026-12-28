@@ -960,7 +960,7 @@ $line = ConvertTo-Json -Compress -InputObject @{ t = [string][DateTime]::UtcNow.
 switch ($key) {
   'cloudformation describe-stacks' {
     if ($prior -eq 0) { [Console]::Error.Write('An error occurred (ValidationError) when calling the DescribeStacks operation: Stack with id agentspace-host-agentspace does not exist'); exit 254 }
-    [Console]::Out.Write('{"Stacks":[{"StackName":"agentspace-host-agentspace","StackStatus":"CREATE_COMPLETE","Outputs":[{"OutputKey":"InstanceId","OutputValue":"__HOSTID__"}]}]}')
+    [Console]::Out.Write('{"Stacks":[{"StackName":"agentspace-host-agentspace","StackStatus":"CREATE_COMPLETE","Parameters":[{"ParameterKey":"InstanceType","ParameterValue":"m9g.xlarge"}],"Outputs":[{"OutputKey":"InstanceId","OutputValue":"__HOSTID__"}]}]}')
   }
   'ssm get-parameter' { [Console]::Out.Write('{"Parameter":{"Value":"ami' + '-' + ('0' * 17) + '"}}') }
   'cloudformation deploy' { [Console]::Out.Write("deploy-out`n") }
