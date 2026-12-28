@@ -11586,6 +11586,7 @@ RFC 2119 keywords; the capitals are load-bearing. **Terry, 2026-12-27:** he aske
 - **B11, no build disk is made in the moves, and a repository's disk is asked at AWS's lowest speed** (architect, 2026-12-27, after D228). It replaces B6's second column and, for these disks, D222. From v1.18 build output goes on local NVMe, so a build disk made now would be deleted within weeks.
   - **A build folder that can be made again stays out of the copy:** the project deletes it before the copy, and until v1.18 builds into a folder on the boot disk, where it builds today, by `CARGO_TARGET_DIR` or its tool's own setting.
   - **Every lease line of a moved project gives the lowest figures itself,** 3,000 IOPS and 125 MiB/s, since v1.16 raises a disk that is named without figures. That is the speed its repository had on the boot disk before. mileagedollartracker's line is changed the same way.
+- **B12, Computer Use cannot do the app's part of a move** (tried 2026-12-27, on Terry's word): the Claude app is never granted to Claude, by the app's own rule, and nobody MAY look for a way round it. Clicks in the app are Terry's. What a session on the laptop has tools for, such as archiving, is a keeper's, on his word to it.
 
 ## D224: v1.17 is Rightsize storage on lease grab/release, and #0337 becomes v1.19
 
