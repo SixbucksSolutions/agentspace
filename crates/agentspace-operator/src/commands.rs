@@ -1,6 +1,6 @@
 //! The commands: `up`, `down`, `status`, `grow`, and the dispatch of `ca`, `deploy`, `sync`,
 //! `bootstrap` and `provision`, for one host and for every host, and from v1.11 of `region` and
-//! `network`, which name no host (regions.rs), and from v1.15 of `disk` (disk.rs) (docs/operator.md, Commands; Which host a command
+//! `network`, which name no host (regions.rs), from v1.19 of `shared` (shared.rs), and from v1.15 of `disk` (disk.rs) (docs/operator.md, Commands; Which host a command
 //! acts on; Starting a host and waiting for it; Calls by command).
 //!
 //! RFC 2119 keywords, and the capitals are load-bearing.
@@ -440,6 +440,8 @@ fn dispatch_command(request: &Request, parts: &Parts) -> Result<(), Failure> {
         // From v1.11 (D183 R4, R5): neither takes a host, and neither reads the host registry.
         Command::Region => return crate::regions::region(request, parts),
         Command::Network => return crate::regions::network(request, parts),
+        // From v1.19 (D244 B1): it takes no host either, and reads no host registry.
+        Command::Shared => return crate::shared::shared(request, parts),
         Command::Provision => {
             // The command line gives `provision` a `-Host` always, and `-Platform` or none.
             return parts.reach.provision_keyed(
@@ -518,6 +520,7 @@ fn dispatch_command(request: &Request, parts: &Parts) -> Result<(), Failure> {
         | Command::GithubToken
         | Command::Region
         | Command::Network
+        | Command::Shared
         | Command::Desktop
         | Command::TailscaleClient
         | Command::AwsRoles => Ok(()),

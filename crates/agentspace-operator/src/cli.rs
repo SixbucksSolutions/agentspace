@@ -15,7 +15,8 @@
 //! `-Project` and `-Remove` are its alone, and it takes no other parameter but `-Quiet`, which
 //! every command takes (D181 G4). From v1.11 the checks of `region` and `network` follow them
 //! (D183 R4): `-Set` is `region`'s alone and `-Region` `network`'s alone, each a region's name, and
-//! neither command takes any other parameter but `-Quiet`; `network` needs `-Region`. From v1.15 the
+//! neither command takes any other parameter but `-Quiet`; `network` needs `-Region`. From v1.19
+//! `shared` takes and needs `-Region` as `network` does (D244 B1). From v1.15 the
 //! checks of `disk` follow those (D206 E2): `-Add`, `-Grow` and `-DiscardWork` are its alone, and from
 //! v1.16 `-Rename` and `-Name` (D219 N5); `-Remove` takes a value on its line, and it takes no `-All`,
 //! `-Alias`, `-InstanceType` or `-Unleased`. A disk's name or letter is checked there and not as it is
@@ -57,6 +58,8 @@ pub enum Command {
     Region,
     /// From v1.11 (D183 R4, R5): makes agentspace's network in a region that has none.
     Network,
+    /// From v1.19 (D244 B1): makes what the new hosts of a region share, or brings it up to date.
+    Shared,
     /// From v1.15 (D206 E2, D209 X7): lists, adds, grows or removes the disks a project adds.
     Disk,
     /// From v1.15 (D206 V4, D208 S5): opens the desktop of a project's Windows GPU host in Amazon
@@ -70,7 +73,7 @@ pub enum Command {
 
 impl Command {
     /// Every command, in operator.md's order.
-    pub const ALL: [Command; 18] = [
+    pub const ALL: [Command; 19] = [
         Command::Deploy,
         Command::Up,
         Command::Sync,
@@ -85,6 +88,7 @@ impl Command {
         Command::GithubToken,
         Command::Region,
         Command::Network,
+        Command::Shared,
         Command::Disk,
         Command::Desktop,
         Command::TailscaleClient,
@@ -108,6 +112,7 @@ impl Command {
             Command::GithubToken => "github-token",
             Command::Region => "region",
             Command::Network => "network",
+            Command::Shared => "shared",
             Command::Disk => "disk",
             Command::Desktop => "desktop",
             Command::TailscaleClient => "tailscale-client",
@@ -151,6 +156,7 @@ pub fn help(level: HelpLevel) -> &'static str {
         HelpLevel::Command(Command::GithubToken) => help_text::GITHUB_TOKEN,
         HelpLevel::Command(Command::Region) => help_text::REGION,
         HelpLevel::Command(Command::Network) => help_text::NETWORK,
+        HelpLevel::Command(Command::Shared) => help_text::SHARED,
         HelpLevel::Command(Command::Disk) => help_text::DISK,
         HelpLevel::Command(Command::Desktop) => help_text::DESKTOP,
         HelpLevel::Command(Command::TailscaleClient) => help_text::TAILSCALE_CLIENT,
@@ -216,8 +222,8 @@ pub struct Request {
     /// `-Set`, from v1.11 (D183 R4): `region`'s alone, a region's name as given, which becomes the
     /// current region. `None` for every other command, and for `region` without it.
     pub set: Option<String>,
-    /// `-Region`, from v1.11 (D183 R4, R5): `network`'s alone, which needs it, a region's name as
-    /// given. `None` for every other command.
+    /// `-Region`, from v1.11 (D183 R4, R5): `network`'s, and from v1.19 `shared`'s (D244 B1), which
+    /// both need it, a region's name as given. `None` for every other command.
     pub network_region: Option<String>,
     /// From v1.15 (D206 E2): what `disk` is to do. `None` for every other command.
     pub disk: Option<DiskAction>,
@@ -260,7 +266,7 @@ pub enum Parsed {
 /// The default `-GiB`.
 pub const DEFAULT_GIB: i32 = 2;
 
-const COMMANDS_TEXT: &str = "The commands are deploy, up, sync, bootstrap, provision, ca, down, status, grow, guard, retire, github-token, region, network, disk, desktop, tailscale-client and aws-roles.";
+const COMMANDS_TEXT: &str = "The commands are deploy, up, sync, bootstrap, provision, ca, down, status, grow, guard, retire, github-token, region, network, shared, disk, desktop, tailscale-client and aws-roles.";
 const ALIAS_APPLIES: &str = "agentspace: -Alias applies to up alone.";
 const ALL_APPLIES: &str = "agentspace: -All applies to status, down and sync alone.";
 const HOST_AND_ALL: &str = "agentspace: -Host and -All cannot be given together.";
@@ -287,6 +293,8 @@ const TAILSCALE_MARK: &str = "tskey-";
 const GITHUB_TOKEN_NEEDS_PROJECT: &str = "agentspace: github-token needs -Project <project>.";
 /// From v1.11 (D183 R4): `network` without `-Region`.
 const NETWORK_NEEDS_REGION: &str = "agentspace: network needs -Region <region>.";
+/// From v1.19 (D244 B1): `shared` without `-Region`.
+const SHARED_NEEDS_REGION: &str = "agentspace: shared needs -Region <region>.";
 /// `aws-roles`' own refusal, from v1.16 (D215 U1).
 const CHECK_AND_REMOVE: &str = "agentspace: -Check and -Remove cannot be given together.";
 const CHECK_AND_CONFIRM: &str = "agentspace: -Check and -Confirm cannot be given together.";
@@ -333,7 +341,7 @@ enum Param {
     Remove,
     /// From v1.11: `region`'s new current region (D183 R4).
     Set,
-    /// From v1.11: `network`'s region (D183 R4, R5).
+    /// From v1.11: `network`'s region (D183 R4, R5), and from v1.19 `shared`'s (D244 B1).
     Region,
     /// From v1.15: the name or letter of the disk `disk` makes or raises (D206 E2).
     Add,
@@ -850,7 +858,7 @@ pub fn parse(args: &[String]) -> Parsed {
             command.name()
         ));
     }
-    if seen_region && command != Command::Network {
+    if seen_region && !matches!(command, Command::Network | Command::Shared) {
         return Parsed::Failure(format!(
             "agentspace: -Region does not apply to {}.",
             command.name()
@@ -889,7 +897,11 @@ pub fn parse(args: &[String]) -> Parsed {
     }
     if matches!(
         command,
-        Command::Region | Command::Network | Command::TailscaleClient | Command::AwsRoles
+        Command::Region
+            | Command::Network
+            | Command::Shared
+            | Command::TailscaleClient
+            | Command::AwsRoles
     ) {
         // `-Project` was refused just above, and `-Remove` for all but `tailscale-client` and
         // `aws-roles`, with the same words.
@@ -915,6 +927,9 @@ pub fn parse(args: &[String]) -> Parsed {
         }
         if command == Command::Network && network_region.is_none() {
             return Parsed::Failure(NETWORK_NEEDS_REGION.to_string());
+        }
+        if command == Command::Shared && network_region.is_none() {
+            return Parsed::Failure(SHARED_NEEDS_REGION.to_string());
         }
         if check && remove {
             return Parsed::Failure(CHECK_AND_REMOVE.to_string());
@@ -1343,12 +1358,13 @@ pub fn needs_host(command: Command) -> Option<String> {
     match command {
         // `github-token` takes no host; its `-Project` is checked by `parse` (D181 G4). From v1.11
         // `region` and `network` take none either; `network`'s `-Region` is checked by `parse`.
-        // Nor does `tailscale-client` (D208 S11).
+        // Nor does `tailscale-client` (D208 S11), nor `shared`, from v1.19 (D244 B1).
         Command::Ca
         | Command::Guard
         | Command::GithubToken
         | Command::Region
         | Command::Network
+        | Command::Shared
         | Command::TailscaleClient
         | Command::AwsRoles => None,
         _ if all_too => Some(format!(
@@ -1457,7 +1473,7 @@ mod tests {
         assert!(matches!(p(&["STATUS", "-All"]), Parsed::Run(r) if r.command == Command::Status));
         assert_eq!(
             fails(&["st"]),
-            "agentspace: Unknown command 'st'. The commands are deploy, up, sync, bootstrap, provision, ca, down, status, grow, guard, retire, github-token, region, network, disk, desktop, tailscale-client and aws-roles."
+            "agentspace: Unknown command 'st'. The commands are deploy, up, sync, bootstrap, provision, ca, down, status, grow, guard, retire, github-token, region, network, shared, disk, desktop, tailscale-client and aws-roles."
         );
     }
 
@@ -1465,7 +1481,7 @@ mod tests {
     fn usage_errors_have_their_texts() {
         assert_eq!(
             fails(&[]),
-            "agentspace: No command given. The commands are deploy, up, sync, bootstrap, provision, ca, down, status, grow, guard, retire, github-token, region, network, disk, desktop, tailscale-client and aws-roles."
+            "agentspace: No command given. The commands are deploy, up, sync, bootstrap, provision, ca, down, status, grow, guard, retire, github-token, region, network, shared, disk, desktop, tailscale-client and aws-roles."
         );
         assert_eq!(
             fails(&["up", "down"]),
@@ -1556,7 +1572,7 @@ mod tests {
         );
         assert_eq!(
             fails(&["foo", "-GiB", "abc"]),
-            "agentspace: Unknown command 'foo'. The commands are deploy, up, sync, bootstrap, provision, ca, down, status, grow, guard, retire, github-token, region, network, disk, desktop, tailscale-client and aws-roles."
+            "agentspace: Unknown command 'foo'. The commands are deploy, up, sync, bootstrap, provision, ca, down, status, grow, guard, retire, github-token, region, network, shared, disk, desktop, tailscale-client and aws-roles."
         );
         assert_eq!(
             fails(&["-GiB", "abc"]),
@@ -2212,7 +2228,7 @@ mod tests {
         levels.extend(Command::ALL.map(HelpLevel::Command));
         assert_eq!(blocks.len(), levels.len(), "One block per level");
         // Doc order: the top level, then deploy, up, sync, bootstrap, provision, ca, down, status,
-        // grow, guard, retire, github-token, region, network, disk, desktop, tailscale-client and aws-roles,
+        // grow, guard, retire, github-token, region, network, shared, disk, desktop, tailscale-client and aws-roles,
         // which is `Command::ALL`'s order.
         for (block, level) in blocks.iter().zip(levels) {
             assert_eq!(help(level), block, "{level:?}");
@@ -2697,6 +2713,57 @@ mod tests {
         }
     }
 
+    /// From v1.19 (D244 B1): `shared` needs `-Region`, as `network` does, and takes nothing else but
+    /// `-Quiet`, each refused in `network`'s words.
+    #[test]
+    fn shared_takes_region_and_quiet_alone() {
+        let r = run(&["Shared", "-region", "us-east-1", "-Quiet"]);
+        assert_eq!(r.command, Command::Shared);
+        assert_eq!(r.network_region.as_deref(), Some("us-east-1"));
+        assert!(r.quiet);
+        assert_eq!((r.host, r.set), (None, None));
+        assert_eq!(needs_host(Command::Shared), None);
+        assert_eq!(
+            p(&["shared", "-h"]),
+            Parsed::Help(HelpLevel::Command(Command::Shared))
+        );
+        for line in [&["shared"][..], &["shared", "-Quiet"]] {
+            assert_eq!(
+                fails(line),
+                "agentspace: shared needs -Region <region>.",
+                "{line:?}"
+            );
+        }
+        for (name, value) in [
+            ("-Host", Some("x")),
+            ("-Platform", Some("linux/amd64")),
+            ("-All", None),
+            ("-GiB", Some("3")),
+            ("-Alias", Some("a")),
+            ("-InstanceType", Some("m9g.large")),
+            ("-Confirm", Some("x")),
+            ("-Unleased", None),
+            ("-Project", Some("x")),
+            ("-Remove", None),
+            ("-Set", Some("us-east-1")),
+            ("-Add", Some("d")),
+            ("-Grow", Some("d")),
+            ("-Rename", Some("d")),
+            ("-Name", Some("d")),
+            ("-DiscardWork", None),
+            ("-Join", None),
+            ("-Check", None),
+        ] {
+            let mut line = vec!["shared", "-Region", "us-east-1", name];
+            line.extend(value);
+            assert_eq!(
+                fails(&line),
+                format!("agentspace: {name} does not apply to shared."),
+                "{line:?}"
+            );
+        }
+    }
+
     #[test]
     fn a_set_or_region_value_that_is_not_a_regions_name_is_a_usage_error() {
         for bad in [
@@ -2708,14 +2775,17 @@ mod tests {
             "us_east_2",
             "us-east-200",
         ] {
-            for name in ["-Set", "-Region"] {
-                let command = if name == "-Set" { "region" } else { "network" };
+            for (command, name) in [
+                ("region", "-Set"),
+                ("network", "-Region"),
+                ("shared", "-Region"),
+            ] {
                 assert_eq!(
                     fails(&[command, name, bad]),
                     format!(
                         "agentspace: {name} MUST be an AWS region's name such as us-east-1: two lowercase letters, one or more lowercase words and one or two digits, joined by hyphens, not '{bad}'."
                     ),
-                    "{name} {bad:?}"
+                    "{command} {name} {bad:?}"
                 );
             }
         }

@@ -7,8 +7,8 @@
 //! - [`parse`] reads a command line into [`Parsed`]: help ([`HelpLevel`]), a [`Request`] to run,
 //!   or the whole `agentspace: ` line of a usage error or an `-Alias` refusal.
 //! - [`help`] gives the help text of a [`HelpLevel`], byte for byte as operator.md gives it.
-//! - [`Command`] names the eighteen commands, `retire` from v0.12-T06 (D104), `github-token` from
-//!   v1.10 (D181 G4), `region` and `network` from v1.11 (D183 R4), and `disk` (D206 E2),
+//! - [`Command`] names the nineteen commands, `retire` from v0.12-T06 (D104), `github-token` from
+//!   v1.10 (D181 G4), `region` and `network` from v1.11 (D183 R4), `shared` from v1.19 (D244 B1), and `disk` (D206 E2),
 //!   `desktop` (D206 V4) and `tailscale-client` (D208 S11), from v1.15, a line of `disk`'s having a [`DiskAction`],
 //!   and `aws-roles` (D215 U1) last, from v1.16; [`Command::name`] is operator.md's spelling.
 //! - [`Printer`] implements the pinned [`Say`] for a person's command and for caller mode, to any
@@ -60,6 +60,7 @@ mod reach;
 mod regions;
 mod retire;
 mod say;
+mod shared;
 mod status;
 mod tailscale_client;
 #[cfg(test)]
@@ -516,6 +517,9 @@ mod tests {
                 vec![c.name()]
             } else if c == Command::Network {
                 // It takes no host, and needs `-Region` (D183 R4).
+                vec![c.name(), "-Region", "us-east-1"]
+            } else if c == Command::Shared {
+                // It takes no host, and needs `-Region` (D244 B1).
                 vec![c.name(), "-Region", "us-east-1"]
             } else if c == Command::Disk {
                 // It needs `-Host` and `-Platform windows/amd64` (D206 E2).

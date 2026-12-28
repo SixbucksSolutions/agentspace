@@ -1,5 +1,5 @@
 //! The rights of the role that agentspace makes its stacks in, `infra/stacks-role-policy.json`, against
-//! the three templates and against D215 S3, the table of rights Terry approved.
+//! the four templates and against D215 S3, the table of rights Terry approved.
 //!
 //! RFC 2119 keywords, and the capitals are load-bearing.
 //!
@@ -16,10 +16,11 @@ use serde_json::{Value, json};
 const ACCOUNT: &str = "000000000000";
 const POLICY: &str = "stacks-role-policy.json";
 const TRUST: &str = "stacks-role-trust.json";
-const TEMPLATES: [&str; 3] = [
+const TEMPLATES: [&str; 4] = [
     "agentspace.yaml",
     "agentspace-network.yaml",
     "agentspace-requests.yaml",
+    "agentspace-shared.yaml",
 ];
 
 /// An inline role policy's most characters, white space not counted.
@@ -809,6 +810,8 @@ fn ec2_thing(kind: &str) -> String {
 fn asks(action: &str) -> Vec<Ask> {
     const HOST: &str = "agentspace-host-demo";
     const NETWORK: &str = "agentspace-network";
+    // From v1.19 its roles, profiles and group are made too, and passed to a host (D244 B1).
+    const SHARED: &str = "agentspace-shared";
     let on = |resource: &str| Ask::new(action, resource);
     let named = |table: &[(&str, &[&'static str])]| {
         table
@@ -829,7 +832,7 @@ fn asks(action: &str) -> Vec<Ask> {
             .map(|(kind, create)| on(&ec2_thing(kind)).with("ec2:CreateAction", create));
         let own = OWN_THINGS
             .iter()
-            .map(|kind| on(&ec2_thing(kind)).tagged(HOST));
+            .flat_map(|kind| [HOST, SHARED].map(|name| on(&ec2_thing(kind)).tagged(name)));
         return made.chain(own).collect();
     }
     if let Some(kinds) = named(CREATES) {
@@ -846,26 +849,40 @@ fn asks(action: &str) -> Vec<Ask> {
     if let Some(kinds) = named(HELD) {
         return kinds
             .iter()
-            .flat_map(|kind| [HOST, NETWORK].map(|name| on(&ec2_thing(kind)).tagged(name)))
+            .flat_map(|kind| [HOST, NETWORK, SHARED].map(|name| on(&ec2_thing(kind)).tagged(name)))
             .collect();
     }
-    let role = "arn:aws:iam::<account-id>:role/agentspace-host-demo-Role-X";
+    let roles = [
+        "agentspace-host-demo-Role-X",
+        "agentspace-shared-LinuxRole-X",
+        "agentspace-shared-WindowsRole-X",
+    ]
+    .map(|name| format!("arn:aws:iam::<account-id>:role/{name}"));
     match action.split_once(':') {
         Some(("ec2", name)) if name.starts_with("Describe") => vec![on("*")],
-        Some(("cloudformation", _)) => [HOST, NETWORK, "agentspace-requests"]
+        Some(("cloudformation", _)) => [HOST, NETWORK, SHARED, "agentspace-requests"]
             .map(|s| {
                 on(&format!(
                     "arn:aws:cloudformation:us-east-2:<account-id>:stack/{s}/0"
                 ))
             })
             .into(),
-        Some(("iam", "PassRole")) => {
-            vec![on(role).with("iam:PassedToService", "ec2.amazonaws.com")]
-        }
-        Some(("iam", name)) if name.contains("InstanceProfile") => vec![on(
-            "arn:aws:iam::<account-id>:instance-profile/agentspace-host-demo-InstanceProfile-X",
-        )],
-        Some(("iam", _)) => vec![on(role)],
+        Some(("iam", "PassRole")) => roles
+            .iter()
+            .map(|role| on(role).with("iam:PassedToService", "ec2.amazonaws.com"))
+            .collect(),
+        Some(("iam", name)) if name.contains("InstanceProfile") => [
+            "agentspace-host-demo-InstanceProfile-X",
+            "agentspace-shared-LinuxInstanceProfile-X",
+            "agentspace-shared-WindowsInstanceProfile-X",
+        ]
+        .map(|name| {
+            on(&format!(
+                "arn:aws:iam::<account-id>:instance-profile/{name}"
+            ))
+        })
+        .into(),
+        Some(("iam", _)) => roles.iter().map(|role| on(role)).collect(),
         Some(("cloudwatch", _)) => vec![on(
             "arn:aws:cloudwatch:us-east-2:<account-id>:alarm:agentspace-host-demo-idle-backstop",
         )],
