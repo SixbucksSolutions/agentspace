@@ -103,7 +103,8 @@ function Invoke-CcRound {
   param([Parameter(Mandatory)]$Lab, [Parameter(Mandatory)][object[]]$Jobs)
   $started = [System.Collections.Concurrent.ConcurrentDictionary[string, datetime]]::new()
   $job = Start-CcJobs -Lab $Lab -Jobs $Jobs -Started $started -UseBarrier
-  Receive-Job -Job $job -Wait -AutoRemoveJob
+  Receive-Job -Job $job -Wait
+  Remove-Job -Job $job -Force -ErrorAction SilentlyContinue
 }
 
 # The tokens (each a text that one job's command line holds) that some process on this machine's
@@ -149,7 +150,8 @@ function Invoke-CcGatedRound {
     $releasedAt = [DateTime]::UtcNow
     $held.Dispose()
   }
-  $results = @(Receive-Job -Job $job -Wait -AutoRemoveJob)
+  $results = @(Receive-Job -Job $job -Wait)
+  Remove-Job -Job $job -Force -ErrorAction SilentlyContinue
   [pscustomobject]@{ Results = $results; ReleasedAt = $releasedAt; AllSeen = $allSeen; Seen = @($seen) }
 }
 
@@ -581,7 +583,8 @@ try {
         @{ Tag = 'ready create'; Args = @('create', '--project', 'lockedready') },
         @{ Tag = 'renew'; Args = @('renew', $fRenewId) },
         @{ Tag = 'release'; Args = @('release', $fReleaseId) })
-      $fRes = @(Receive-Job -Job $fJob -Wait -AutoRemoveJob)
+      $fRes = @(Receive-Job -Job $fJob -Wait)
+      Remove-Job -Job $fJob -Force -ErrorAction SilentlyContinue
       $stateAfterBusy = Get-CcStateCanonical $lab
       $issuedAfterBusy = (Get-CcFileNames (Join-Path $lab.UserProfile '.agentspace\leases')) -join '|'
     }

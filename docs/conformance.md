@@ -8279,6 +8279,16 @@ that ships.
 - **The paths of a user named `agent`.** The path rule of both masks is unchanged. It matches the start of a path, so
   `C:\Users\agentspace-x` is still hidden in part for the profile `C:\Users\agent`.
 
+### A background job's results
+
+**RFC 2119 keywords.** A case MUST NOT take a background job's results with `Receive-Job -Wait -AutoRemoveJob`. It MUST
+receive them with `Receive-Job -Wait` and then remove the job with `Remove-Job -Force`, as two commands. The first
+form now and then tries to remove the job when it cannot, throws `The command cannot remove the job because it does
+not exist or because it is a child job`, and the results are lost with it. Measured on 2026-12-28 (v1.18-T01, found by
+the rehearsal of its final check), on 12 Windows Server 2025 hosts under load, PowerShell 7.6.10, with jobs of four
+`ForEach-Object -AsJob -Parallel` branches: 2,493 of 136,050 tries lost their results, and with the two commands 0 of
+136,498.
+
 ### E1.18-T01-S03's cases and plants
 
 **RFC 2119 keywords again.** E1.18-T01-S03 (#0631; D239) changes what the files of `box/windows/tests/` ask of the

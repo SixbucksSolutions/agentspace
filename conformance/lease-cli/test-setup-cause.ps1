@@ -172,7 +172,8 @@ function Start-ScGet {
 }
 function Receive-ScGet($Job) {
   $r = $null
-  try { $r = @(Receive-Job -Job $Job -Wait -AutoRemoveJob) | Select-Object -Last 1 } catch { }
+  try { $r = @(Receive-Job -Job $Job -Wait) | Select-Object -Last 1 } catch { }
+  Remove-Job -Job $Job -Force -ErrorAction SilentlyContinue
   if ($null -eq $r) { return [pscustomobject]@{ ExitCode = -1; Stdout = ''; Stderr = ''; Seconds = 0; Json = $null } }
   $r | Add-Member -NotePropertyName Json -NotePropertyValue (ConvertFrom-CcJson $r.Stdout)
   $r
