@@ -8,14 +8,16 @@ RFC 2119 keywords; the capitals are load-bearing.
 
 Terry runs it, on the laptop, in a terminal of his own:
 
-    uv run scripts\sign-in-hosts.py [--only codex|claude] [--check] [<project> ...]
+    uv run scripts\sign-in-hosts.py [--only codex|claude] [--check] [--code] [<project> ...]
 
 - An agent MUST NOT run it without --check: a sign-in is a person's. With --check it only says who is signed in.
 - It takes each Linux host with a ready lease, or those of the projects named, and asks it whether each program is
   signed in. One that is, is left alone.
 - For one that is not, it starts the program's own sign-in on the host over ssh, shows what that prints, and opens the
-  link it gives in this computer's browser. Codex shows a code to type into the page. Claude's page shows a code to
-  paste back here, into the host's own question.
+  link it gives in this computer's browser. For Codex the browser's answer goes back to the host through that same ssh
+  connection, on port 1455 of this computer, as Codex's own sign-in has it, so there is no code. With that port in use,
+  or with --code, it shows a code to type into the page. Claude's page shows a code to paste back here, into the host's
+  own question.
 - It opens only an https link of the program's own sign-in site, and names any other without opening it.
 - It keeps, writes and logs nothing: no link, code or sign-in. What the host asks is answered to the host.
 - It makes no lease and starts no host. Ctrl+C ends the one under way, and the next run goes on from there.
@@ -28,6 +30,7 @@ import json
 import os
 import pathlib
 import re
+import socket
 import subprocess
 import sys
 import urllib.parse
@@ -37,7 +40,9 @@ WINDOWS = os.name == "nt"
 AGENTSPACE = os.environ.get("SIGN_IN_AGENTSPACE") or str(
     pathlib.Path.home() / ".agentspace" / "bin" / ("agentspace.exe" if WINDOWS else "agentspace"))
 SSH = os.environ.get("SIGN_IN_SSH") or (r"C:\Windows\System32\OpenSSH\ssh.exe" if WINDOWS else "ssh")
-OPTIONS = ["-o", "ConnectTimeout=60", "-o", "ClearAllForwardings=yes"]
+OPTIONS = ["-o", "ConnectTimeout=60"]
+NO_FORWARDS = ["-o", "ClearAllForwardings=yes"]
+CODEX_PORT = 1455
 # Each program: the question whether it is signed in, its sign-in, and the sites whose links are opened.
 PROGRAMS = {
     "codex": ("codex login status", "codex login --device-auth", ("auth.openai.com", "chatgpt.com")),
@@ -64,19 +69,34 @@ def ready_hosts(projects):
 def signed_in(alias, program):
     """True, False, or None when the host could not be asked. Nothing that it answers is shown."""
     try:
-        answer = subprocess.run([SSH, *OPTIONS, "-o", "BatchMode=yes", alias, f"bash -lc '{PROGRAMS[program][0]}'"],
+        answer = subprocess.run([SSH, *OPTIONS, *NO_FORWARDS, "-o", "BatchMode=yes", alias, f"bash -lc '{PROGRAMS[program][0]}'"],
                                 stdin=subprocess.DEVNULL, capture_output=True, text=True, errors="replace", timeout=120)
     except subprocess.TimeoutExpired:
         return None
     return {0: True, 1: False}.get(answer.returncode)
 
 
-def sign_in(alias, program):
+def port_is_free(port):
+    try:
+        with socket.create_connection(("127.0.0.1", port), timeout=0.5):
+            return False
+    except OSError:
+        return True
+
+
+def sign_in(alias, program, code):
     _, command, sites = PROGRAMS[program]
+    forwards = NO_FORWARDS
+    if program == "codex" and not code:
+        if port_is_free(CODEX_PORT):
+            command = "codex login"
+            forwards = ["-L", f"localhost:{CODEX_PORT}:127.0.0.1:{CODEX_PORT}"]
+        else:
+            print(f"Port {CODEX_PORT} of this computer is in use, so Codex asks for a code", flush=True)
     # A wide terminal, so that a long link comes on one line.
     remote = f"bash -lc 'stty cols 4000 2>/dev/null; {command}'"
     seen, tail = set(), ""
-    host = subprocess.Popen([SSH, "-tt", *OPTIONS, alias, remote], stdout=subprocess.PIPE)
+    host = subprocess.Popen([SSH, "-tt", *OPTIONS, *forwards, alias, remote], stdout=subprocess.PIPE)
     try:
         while True:
             piece = os.read(host.stdout.fileno(), 65536)
@@ -109,6 +129,7 @@ def main():
     given.add_argument("projects", nargs="*")
     given.add_argument("--only", choices=sorted(PROGRAMS))
     given.add_argument("--check", action="store_true", help="only say who is signed in")
+    given.add_argument("--code", action="store_true", help="sign Codex in by a code typed into its page")
     given = given.parse_args()
     hosts = ready_hosts(given.projects)
     if hosts is None:
@@ -127,7 +148,7 @@ def main():
             state = signed_in(alias, program)
             if state is False and not given.check:
                 print(f"\n=== {name}: signing in ===", flush=True)
-                sign_in(alias, program)
+                sign_in(alias, program, given.code)
                 state = signed_in(alias, program)
             print(f"{name}: {({True: 'signed in', False: 'NOT signed in', None: 'could not be asked'})[state]}", flush=True)
             if state is not True:
