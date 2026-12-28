@@ -27,6 +27,7 @@ fn the_products_waits_are_operator_mds_and_the_tests_variable_changes_one() {
             answer: seconds(60),
             stamp: seconds(300),
             port: seconds(10),
+            last_answer: seconds(30),
             close: seconds(10),
             short_viewer: seconds(5),
             install: seconds(900),
@@ -169,11 +170,11 @@ fn the_fingerprint_is_shown_as_the_viewer_shows_it() {
 }
 
 /// The tunnel's port is never a fixed one: two that are found together differ, and neither is DCV's.
+/// One that was tried is not given again, though nothing has it.
 #[test]
 fn a_tunnels_port_is_the_systems_and_is_let_go() {
-    let first = free_port().unwrap();
-    let _held = TcpListener::bind((Ipv4Addr::LOCALHOST, first)).unwrap();
-    let second = free_port().unwrap();
+    let first = free_port(&[]).unwrap();
+    let second = free_port(&[first]).unwrap();
     assert!(first != second && first != DCV_PORT && second != DCV_PORT);
 }
 

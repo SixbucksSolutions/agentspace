@@ -42,7 +42,7 @@ use crate::commands::{DESCRIBE_INSTANCES, HostRef, Parts, STATE_NAME, instance_i
 use crate::retire::fail;
 use crate::status::{read_leases, unix_seconds, unreadable_message};
 use route::Route;
-use ssh::{Asked, Forwarded, Held, Next, Said};
+use ssh::{Asked, Forwarded, Held, Next, Port, Said};
 use viewer::ConnectionFile;
 
 /// The variable that names DCV's viewer in place of the installed one: the test seam, in the form of
@@ -81,6 +81,8 @@ const LINK_START: &str = "https://login.tailscale.com/";
 
 const ANSWER_UNREADABLE: &str = "agentspace: The host's answer about Tailscale could not be read.";
 const PORT_CLOSED: &str = "agentspace: The tunnel's port on this machine could not be opened.";
+/// How many ports are tried for one tunnel, each with an ssh of its own.
+const PORT_TRIES: usize = 3;
 const NOT_STAMPED: &str =
     "agentspace: The host's proof of life could not be stamped; the host may stop within the hour.";
 const INSTALLING: &str = "Installing Tailscale on the host. This takes a few minutes, and its desktop is stopped meanwhile.";
@@ -97,6 +99,8 @@ const NOT_STARTED: &str =
     "agentspace: The host has joined Tailscale, and starting its desktop there failed:";
 const LINK_TITLE: &str = "To let this host join Tailscale, open this link and approve it:";
 const HOLDING: &str = "Opening the connection that keeps the host up.";
+/// Said in its place when the connection is opened again for the sake of its port.
+const TAKEN: &str = "Another program has taken the tunnel's port on this machine, so the connection is opened again on another port.";
 /// Said with the fingerprint, and in its place.
 const SHA1_TITLE: &str = "The SHA-1 fingerprint of the host's certificate, read on the host:";
 const COMPARE: &str = "If the viewer asks about the certificate, trust it only when all 20 pairs match. If any pair differs, go back and stop.";
@@ -139,6 +143,8 @@ struct Timing {
     stamp: Duration,
     /// For the tunnel's port to take a connection.
     port: Duration,
+    /// For the host's answer once the viewer has ended.
+    last_answer: Duration,
     /// For ssh to end by itself once its stdin is closed.
     close: Duration,
     /// A viewer that ends sooner than this may have handed over to one already open, or failed.
@@ -175,6 +181,7 @@ impl Timing {
             answer: Duration::from_secs(60),
             stamp,
             port: Duration::from_secs(10),
+            last_answer: Duration::from_secs(30),
             close: Duration::from_secs(10),
             short_viewer: Duration::from_secs(5),
             install: 3 * stamp,
@@ -491,14 +498,20 @@ fn fingerprint(stdout: &[u8]) -> Option<[String; 2]> {
     Some([format!("{}-", row(&sha1[..20])), row(&sha1[20..])])
 }
 
-/// A port of this laptop's for the tunnel, one the system gives that nothing has. The listener that
-/// finds it is closed before this returns.
+/// A port of this laptop's for the tunnel, one the system gives that nothing has, and none of `tried`.
+/// The listener that finds it is closed before this returns, since ssh cannot be asked to choose the
+/// port of a `-L` itself. **So another program MAY take it before ssh does**, which ssh then says.
 ///
 /// **It MUST NOT be a fixed one, DCV's own included**: two commands that start together would both
 /// find it free, and the second would then show the first one's desktop, with nothing said.
-fn free_port() -> Option<u16> {
+fn free_port(tried: &[u16]) -> Option<u16> {
     let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).ok()?;
-    listener.local_addr().ok().map(|address| address.port())
+    let port = listener.local_addr().ok()?.port();
+    if tried.contains(&port) {
+        // This one is still held here, so the system gives another.
+        return free_port(tried);
+    }
+    Some(port)
 }
 
 /// The answer to the question of the host's certificate.
@@ -662,7 +675,7 @@ impl Connection<'_> {
             }
         };
         let mut up = KeptUp {
-            held: self.start_held(&["-o", "ClearAllForwardings=yes"], None)?,
+            held: self.start_held(HOLDING, &["-o", "ClearAllForwardings=yes"], None)?,
             stamps: Stamps::after(self.timing.stamp),
         };
         if way.address().is_none() {
@@ -915,35 +928,49 @@ impl Connection<'_> {
     /// Opens the one connection that is held, and waits for the host's first answer over it. Gives
     /// it with the address and port DCV answers on.
     fn open(&self, way: Way) -> Result<(Held, Ipv4Addr, u16), Failure> {
-        let (address, port) = match way.address() {
-            Some(address) => (address, DCV_PORT),
-            None => {
-                let port = free_port().ok_or_else(|| fail(PORT_CLOSED.to_string()))?;
-                (Ipv4Addr::LOCALHOST, port)
-            }
-        };
-        let forward = format!("127.0.0.1:{port}:127.0.0.1:{DCV_PORT}");
-        let is_tunnel = way.address().is_none();
-        // The tunnel's MUST NOT have `ClearAllForwardings`, which clears its own `-L` too, nor
-        // `ExitOnForwardFailure`: the lease's name asks for two forwards that the keeper's
-        // connection usually holds already.
-        // At `DEBUG1` ssh says when its own listener is given a connection, which is the proof that
-        // the port is its own ([`forwarded`]), whatever the person's own configuration says.
-        let way_args: &[&str] = if is_tunnel {
-            &["-o", "LogLevel=DEBUG1", "-L", &forward]
-        } else {
-            &["-o", "ClearAllForwardings=yes"]
-        };
-        let held = self.start_held(way_args, is_tunnel.then(|| forwarded(port)))?;
-        if is_tunnel && !self.port_is_sshs(&held, port) {
-            return Err(fail(PORT_CLOSED.to_string()));
+        if let Some(address) = way.address() {
+            let held = self.start_held(HOLDING, &["-o", "ClearAllForwardings=yes"], None)?;
+            return Ok((held, address, DCV_PORT));
         }
-        Ok((held, address, port))
+        let (held, port) = self.open_tunnel()?;
+        Ok((held, Ipv4Addr::LOCALHOST, port))
+    }
+
+    /// The same through a tunnel, with its port. **Only a port that ssh said it could not open is
+    /// tried again**, on another, for [`PORT_TRIES`] in all: another program MAY have taken it since
+    /// it was chosen. Every other failure is one at once.
+    fn open_tunnel(&self) -> Result<(Held, u16), Failure> {
+        let closed = || fail(PORT_CLOSED.to_string());
+        let mut tried = Vec::new();
+        loop {
+            let port = free_port(&tried).ok_or_else(closed)?;
+            let forward = format!("127.0.0.1:{port}:127.0.0.1:{DCV_PORT}");
+            // It MUST NOT have `ClearAllForwardings`, which clears its own `-L` too, nor
+            // `ExitOnForwardFailure`: the lease's name asks for two forwards that the keeper's
+            // connection usually holds already.
+            // At `DEBUG1` ssh says when its own listener is given a connection, which is the proof
+            // that the port is its own ([`forwarded`]), whatever the person's own configuration says.
+            let args = ["-o", "LogLevel=DEBUG1", "-L", &forward];
+            let saying = if tried.is_empty() { HOLDING } else { TAKEN };
+            let held = self.start_held(saying, &args, Some(forwarded(port)))?;
+            tried.push(port);
+            match self.port_said(&held, port) {
+                Some(Port::Opened) => return Ok((held, port)),
+                // This ssh is ended here, before the next one is started.
+                Some(Port::NotOpened) if tried.len() < PORT_TRIES => drop(held),
+                _ => return Err(closed()),
+            }
+        }
     }
 
     /// Starts the ssh that is held, with `way_args` among its arguments, and waits for the host's
-    /// first answer over it.
-    fn start_held(&self, way_args: &[&str], forwarded: Option<Forwarded>) -> Result<Held, Failure> {
+    /// first answer over it. `saying` is said before it.
+    fn start_held(
+        &self,
+        saying: &str,
+        way_args: &[&str],
+        forwarded: Option<Forwarded>,
+    ) -> Result<Held, Failure> {
         let seam = self.parts.reach.seam(&self.key.platform).ok_or_else(|| {
             fail("agentspace: desktop is for a windows/amd64 host alone.".to_string())
         })?;
@@ -951,7 +978,7 @@ impl Connection<'_> {
         let mut args = vec!["-T", "-o", "BatchMode=yes"];
         args.extend(way_args);
         args.extend([self.alias, &remote]);
-        self.parts.say.progress(HOLDING, None);
+        self.parts.say.progress(saying, None);
         let mut held = Held::start(self.ssh, &args, forwarded)?;
 
         let deadline = Instant::now() + self.timing.first_answer;
@@ -1031,9 +1058,10 @@ impl Connection<'_> {
         }
     }
 
-    /// Whether the tunnel's port takes a connection in time, and it is this ssh that took it
-    /// ([`Forwarded`]). Another program that has the port would take one as well.
-    fn port_is_sshs(&self, held: &Held, port: u16) -> bool {
+    /// What ssh says of the tunnel's port once that takes a connection, in time, or `None`. It is this
+    /// ssh's only when it says so ([`Forwarded`]): another program that has the port would take a
+    /// connection as well.
+    fn port_said(&self, held: &Held, port: u16) -> Option<Port> {
         let address = SocketAddr::from((Ipv4Addr::LOCALHOST, port));
         let deadline = Instant::now() + self.timing.port;
         // Kept open until ssh has said that it has it.
@@ -1048,10 +1076,9 @@ impl Connection<'_> {
             } else {
                 Duration::from_millis(100).min(left)
             };
-            match held.has_port(wait) {
-                Some(has_port) => return has_port,
-                None if Instant::now() >= deadline => return false,
-                None => {}
+            let said = held.port(wait);
+            if said.is_some() || Instant::now() >= deadline {
+                return said;
             }
         }
     }
@@ -1096,11 +1123,19 @@ impl Connection<'_> {
     /// Holds the connection, stamping the host's proof of life through it, until the viewer that
     /// started at `viewer` ends. With one that ended at once, until this command is ended.
     /// A connection that is lost fails with `lost`.
+    ///
+    /// **The viewer's end is a good one only when the host answers once more after it**: the viewer
+    /// closes itself when it loses the host, and MAY notice that well before ssh does. The question
+    /// goes over the connection that is held, since a new one could answer while this one is dead. It
+    /// stamps the proof of life once more; one that could not be is no matter now, and is not said.
     fn hold(&self, held: Held, viewer: Instant, lost: &str) -> Result<(), Failure> {
         let stamps = Stamps::after(self.timing.stamp);
         let mut up = KeptUp { held, stamps };
         while self.keep(&mut up, None) == Kept::ViewerEnded {
             if viewer.elapsed() >= self.timing.short_viewer {
+                if !up.held.answers_once_more(self.timing.last_answer) {
+                    break;
+                }
                 up.held.close(self.timing.close);
                 return Ok(());
             }

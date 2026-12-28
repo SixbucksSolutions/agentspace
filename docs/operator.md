@@ -8375,15 +8375,24 @@ ssh -T -o BatchMode=yes -o LogLevel=DEBUG1 -L 127.0.0.1:<port>:127.0.0.1:8443 <a
   up to 10 seconds in all, for ssh to say `Connection to port <port> forwarding to 127.0.0.1 port 8443
   requested.` on its stderr. OpenSSH says that at `LogLevel=DEBUG1`, and only when its own listener is
   given a connection. A line that ends with `cannot listen to port: <port>` or `Could not request local
-  forwarding.` ends the wait at once. Those, or nothing in time, fail with `agentspace: The tunnel's
-  port on this machine could not be opened.`
+  forwarding.` ends the wait at once.
+- **A port that ssh said it could not open is tried again on another one, 3 tries in all** (from v1.18,
+  #0632). ssh cannot choose the port of a `-L` itself, so the command chooses it, and another program
+  MAY take it in the seconds before ssh opens it. The failed ssh MUST be ended before the next one is
+  started, and each try waits for the host's first answer anew. Each further try is said in place of
+  `Opening the connection that keeps the host up.`, as `Another program has taken the tunnel's port on
+  this machine, so the connection is opened again on another port.` Everything after it uses the port of
+  the try that worked. **Nothing but one of those two lines from ssh is a reason to try again.** The
+  command fails with `agentspace: The tunnel's port on this machine could not be opened.` after the
+  third try, and after the first when the 10 seconds pass with neither line or ssh closes its stderr. An
+  ssh that ended before the host's first answer, or a host that gave none, is not tried again either.
 - **Two weaker signs MUST NOT take its place.** `Local forwarding listening on 127.0.0.1 port <port>.`
   is said before ssh tries the port, so a taken one gets it too. And that no bad word was read proves
   nothing, since ssh's words and the host's answer come on two streams: the command did it that way
   first, and on a loaded machine it opened the viewer toward another program in 10 runs of 240. The
-  three lines are as OpenSSH 10.2 on Linux gave them that day, and Windows' own ssh gave the same on the
-  laptop, against a real host (2026-12-26). There an ssh whose port was taken still ended with 0, so its
-  exit code says nothing of the port.
+  three lines are as OpenSSH 10.2 on Linux gave them that day, and again on 2026-12-28 against an sshd
+  of its own, and Windows' own ssh gave the same on the laptop, against a real host (2026-12-26). There
+  an ssh whose port was taken still ended with 0, so its exit code says nothing of the port.
 - **What ssh says at that level of how it works is never shown as the reason of a failure**: a line that
   starts with `debug1: `, `debug2: `, `debug3: `, `Transferred: sent `, `Bytes per second: sent `,
   `Authenticated to ` or `Authenticated using ` is passed over when its last line is looked for.
@@ -8398,11 +8407,12 @@ ssh -T -o BatchMode=yes -o LogLevel=DEBUG1 -L 127.0.0.1:<port>:127.0.0.1:8443 <a
   `C:\ProgramData\agentspace\bin\agentspace-touch.ps1` once and answers one line, `ok` or `failed`,
   and it ends when its stdin does.** It MUST NOT stamp the proof of life by itself or on a timer, so
   nothing left on the host can keep it up once the laptop's command has ended. The laptop sends one
-  line at once and one every 5 minutes.
+  line at once, one every 5 minutes, and one when the viewer has closed ([how it
+  ends](#how-the-desktop-ends)).
 - **The first answer says that the connection is up**, and is waited for up to 120 seconds, with the
   message above when none comes. An ssh that ends before it is a connection that failed, as above.
   Through the tunnel, `<port>` MUST then take a TCP connection within 10 seconds; else the command
-  fails with the same line as for a port that ssh could not listen on.
+  fails with the line of a tunnel's port that could not be opened, and tries no other.
 - **`failed` is warned about once and ends nothing**:
   `agentspace: The host's proof of life could not be stamped; the host may stop within the hour.`
 
@@ -8504,22 +8514,35 @@ promptreconnect=false
 
 **No line of its own holds the host's Tailscale address.**
 
-**How it ends:**
-- **The viewer closes:** ssh's stdin is closed, which ends the host's proof script; ssh has 10 seconds
-  to end and is then ended; exit 0.
+#### How the desktop ends
+
+- **The viewer closes, and the host answers once more:** ssh's stdin is closed, which ends the host's
+  proof script; ssh has 10 seconds to end and is then ended; exit 0.
+- **The viewer's end alone MUST NOT be taken for a good one** (from v1.18, #0632). DCV's viewer closes
+  itself when it loses the host, and MAY do so well before ssh notices. So the command sends one more
+  line over the connection that it holds, and waits for its answer for at most 30 seconds. **It MUST NOT
+  open a new connection for that**, which could answer while the held one is dead. The host answers its
+  lines in order, so when the answer to an earlier line is still owed, that one MUST NOT be taken for
+  the last. An ssh that has ended, a closed stream, a line that cannot be sent, or no answer in time is
+  a lost connection, as below. A host that is well answers at once, so a person who closes the viewer
+  waits for nothing.
+- **That last line stamps the host's proof of life once more**, as every line does. It is right there:
+  the desktop was open until then. Its `failed` is an answer too, and is not warned about, since the
+  command is over.
 - **DCV's viewer is one process from its start until its window closes** (seen on the laptop,
   2026-12-25, DCV Client 2026.0, with no other viewer open). **One that ends within 5 seconds of its
   start** may have handed the desktop to one that was already open, or have failed; which it does then
   is to be confirmed live. The command prints,
   whatever `-Quiet` says, `The viewer ended right after it started: it may have handed the desktop to
   a viewer that was already open, or it may have failed. This command keeps the connection open until
-  you end it with Ctrl+C.` (one line), and holds the connection.
-- **The connection is lost**, because ssh ended or an answer did not come within 60 seconds of its
-  line: `agentspace: The connection to the host has ended, so nothing keeps the host up; it may stop
-  within the hour. Run agentspace-operator desktop -Host <project> again.` (one line), exit 1. **Over
-  Tailscale the picture does not go through that connection, so it may stay while the host is no
-  longer kept up**, and the line says so, with `The picture may stay until then.` before `Run`. **The
-  command never reconnects**, and it leaves the viewer as it is.
+  you end it with Ctrl+C.` (one line), and holds the connection. That end has no last question.
+- **The connection is lost**, because ssh ended, an answer did not come within 60 seconds of its line,
+  or the last one did not come within 30 seconds of the viewer's end: `agentspace: The connection to the
+  host has ended, so nothing keeps the host up; it may stop within the hour. Run agentspace-operator
+  desktop -Host <project> again.` (one line), exit 1. **Over Tailscale the picture does not go through
+  that connection, so it may stay while the host is no longer kept up**, and the line says so, with `The
+  picture may stay until then.` before `Run`. **The command never reconnects**, and it
+  leaves the viewer as it is.
 - **Ctrl+C or a closed console window** ends the command and its ssh by Windows' own rules for a
   console's programs; no handler is installed. This too is to be confirmed live. The connection file
   such an end leaves is harmless, and a later run for the same host removes it once it is older than a
