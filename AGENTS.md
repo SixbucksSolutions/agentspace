@@ -1011,6 +1011,7 @@ D127's per-agent figure; Terry left the choice of option (a) to the architect.
     `l` from the average alone.
   - **A big fleet of test hosts, on every system, is made ahead, sleeps, and is woken when work is ready for it** (Terry, 2026-12-28, D235: "we turn them up and down as  needed to just _tear_ through testing
     as the architect's dev fleet has stuff ready"). A layout SHOULD plan for it by [docs/architect.md, "AWS resources that cut the time to production"](docs/architect.md#aws-resources-that-cut-the-time-to-production).
+    **It MAY go into the hundreds of hosts** (Terry, 2026-12-28, D237): tests go wide and short, on a fleet made ahead and stopped until there is code to run.
   - **A release's host is sized at the high water mark of its staffing plan, and one size up** (Terry, 2026-12-27, D221: "Speed is >> money
     to me", a "_full order of magnitude greater_"). The layout MUST find the turn with the most agents at once, name the size that fits it, and
     ask for the next size above. One host of that size runs every turn of the release back to back, with no resize between them.

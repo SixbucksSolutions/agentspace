@@ -11822,3 +11822,12 @@ RFC 2119 keywords; the capitals are load-bearing. **Terry, 2026-12-28:** "please
 - **J4, what it begins with is the bill,** read by card, since nothing can be ranked without it. Prices read that morning in us-east-2: the license is 43% of a Windows test host's hourly price, and the same host on Spot is 51% less in every zone, steady for 7 days.
 - **J5, the numbers:** #0337 is v1.22, #0622 v1.23 and #0338 v1.24. Every text of before this decision names them one lower.
 - **J6, the order:** #0615 `blocks` #0626, which `blocks` #0337.
+
+## D237: a test fleet may go into the hundreds, so tests go wide and short
+
+RFC 2119 keywords; the capitals are load-bearing. **Terry, 2026-12-28, during v1.18's layout:** "as long as we create the test fleet up front then keerp it stopped until there is code to run, I'm good with test fleet sizes into the hundreds of hosts. Rather go wide and short time duration on testing any day of the week".
+
+- **K1, the number of hosts is no reason to run a check slower.** A layout MUST size the fleet by how soon a whole run can end, up to what AWS's quotas and the time to make the hosts allow, and MUST say which of those was the limit.
+- **K2, his two conditions stay:** the fleet is made ahead, and is stopped while there is nothing to run (D234 U6, D235). Its disks still live 3 to 4 hours at the most.
+- **K3, a file that takes far longer than the others is cut by case,** so that a host takes a part of it, since past that file no host makes a run shorter (architect).
+- **K4, still asked of him each time:** the number, and Microsoft's license for Windows hosts (D235).
