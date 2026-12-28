@@ -406,6 +406,29 @@ Use-PvLab -Name "OF8 ($other; the 20-second bound): A create whose check does no
   return , $p
 }
 
+# What OF8 and W4 to W6 stand on: a pwsh that a stand-in starts in a home of its own runs at once, whatever another
+# PowerShell of this Windows session does. PowerShell's telemetry would hold it at the mutex below until the mutex's
+# owner ends, with the processor idle, which was these cases' time-out (#0635; conformance.md, The harness).
+Use-PvLab -Name "OF9 (conformance.md, The harness; #0635): A pwsh started in a throwaway home runs at once while another process holds the mutex of PowerShell's telemetry (no plant: a check of the harness)" -Body {
+  param($lab)
+  $p = New-SiProblems
+  $mutex = [Threading.Mutex]::new($false, 'CreateUniqueUserId')
+  $own = $false
+  try {
+    # One that cannot be had is held by another process, which is the same thing to the start below.
+    try { $own = $mutex.WaitOne(0) } catch [Threading.AbandonedMutexException] { $own = $true }
+    $pwshExe = [Diagnostics.Process]::GetCurrentProcess().MainModule.FileName
+    $limit = 30
+    $r = Start-ConformanceProcess -FilePath $pwshExe -Arguments @('-NoProfile', '-NonInteractive', '-Command', 'exit 7') -ChildEnvironment (Get-ConformanceChildEnvironment -ConformanceHome $lab) -TimeoutSeconds $limit
+    if ($r.TimedOut) { $p.Add("The pwsh had not ended after $limit seconds: it waited for the mutex") }
+    elseif ($r.ExitCode -ne 7) { $p.Add("The pwsh ended with exit $($r.ExitCode), not 7") }
+  } finally {
+    if ($own) { $mutex.ReleaseMutex() }
+    $mutex.Dispose()
+  }
+  return , $p
+}
+
 # --- The commands that make no check -----------------------------------------------------------------------------
 
 $never = 'lease-api.md#the-sign-in-check, which commands'

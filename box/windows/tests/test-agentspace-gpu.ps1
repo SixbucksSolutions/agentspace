@@ -215,12 +215,66 @@ function Get-WtProcesses {
   return @(Get-CimInstance -ClassName Win32_Process -Filter "Name = '$Name'" | Where-Object { $null -ne $_.CommandLine -and $_.CommandLine.Contains($Holding) })
 }
 
+# Ends the one process that a record of Get-WtProcesses names, and no child of it. Windows gives a number again soon
+# after its process has ended, so a number alone MUST NOT end one. The process is opened and its handle held first,
+# which keeps the number from being given again, and it is ended through that handle only when its start is the
+# record's. A process that has gone, one that is another and one that cannot be opened are left alone.
+function Stop-WtProcess {
+  param([Parameter(Mandatory)]$Record)
+  try { $process = [Diagnostics.Process]::GetProcessById([int]$Record.ProcessId) } catch { return }
+  try {
+    [void]$process.SafeHandle
+    # The record gives the start to the microsecond and Process to 100 nanoseconds, so the two differ by under one
+    # microsecond for one process. 1 millisecond leaves room for that, and no number is given twice within it.
+    $apart = $process.StartTime.ToUniversalTime() - $Record.CreationDate.ToUniversalTime()
+    if ([Math]::Abs($apart.Ticks) -lt [TimeSpan]::TicksPerMillisecond) { $process.Kill() }
+  } catch {
+  } finally {
+    $process.Dispose()
+  }
+}
+
 # This process's error mode, read and set.
 function Get-WtErrorModeType {
   if (-not ('WtGpu.ErrorMode' -as [type])) {
     Add-Type -Namespace WtGpu -Name ErrorMode -MemberDefinition '[System.Runtime.InteropServices.DllImport("kernel32.dll")] public static extern uint SetErrorMode(uint uMode); [System.Runtime.InteropServices.DllImport("kernel32.dll")] public static extern uint GetErrorMode();'
   }
   return ('WtGpu.ErrorMode' -as [type])
+}
+
+# Makes a file and holds it open to read, sharing reads and writes and not delete: a copy over it and a read of it go
+# through, and no delete of it can. The handle is one that an oplock can be asked on.
+function Open-WtHold {
+  param([Parameter(Mandatory)][string]$Path)
+  if (-not ('WtGpu.Hold' -as [type])) {
+    Add-Type -Namespace WtGpu -Name Hold -MemberDefinition ('[System.Runtime.InteropServices.DllImport("kernel32.dll", SetLastError = true, CharSet = System.Runtime.InteropServices.CharSet.Unicode)] public static extern Microsoft.Win32.SafeHandles.SafeFileHandle CreateFileW(string name, uint access, uint share, System.IntPtr security, uint disposition, uint flags, System.IntPtr template);' +
+      '[System.Runtime.InteropServices.DllImport("kernel32.dll", SetLastError = true)] public static extern bool DeviceIoControl(Microsoft.Win32.SafeHandles.SafeFileHandle device, uint code, byte[] input, int inputSize, System.IntPtr output, int outputSize, System.IntPtr returned, System.IntPtr overlapped);')
+  }
+  # GENERIC_READ; FILE_SHARE_READ and FILE_SHARE_WRITE; CREATE_NEW; FILE_FLAG_OVERLAPPED.
+  $handle = ('WtGpu.Hold' -as [type])::CreateFileW($Path, [uint32]'0x80000000', 3, [IntPtr]::Zero, 1, [uint32]'0x40000000', [IntPtr]::Zero)
+  Assert-Wt (-not $handle.IsInvalid) 'The file to hold could not be made'
+  return $handle
+}
+
+# FSCTL_REQUEST_OPLOCK on a held file. With -Flags 1 and -Level 3 it asks for a read and handle oplock: an open that
+# the hold would refuse, a delete's among them, then waits, Done is set, and Output tells what that open asked for.
+# With -Flags 2 and -Level 0 it answers such a break, and the open goes on. Taken is false when Windows gave no
+# oplock. Output and Overlapped are Windows' until Done is set or the handle is closed.
+function Request-WtOplock {
+  param([Parameter(Mandatory)]$Handle, [Parameter(Mandatory)][uint32]$Level, [Parameter(Mandatory)][uint32]$Flags)
+  $marshal = [Runtime.InteropServices.Marshal]
+  $done = [Threading.ManualResetEvent]::new($false)
+  $output = $marshal::AllocHGlobal(64)
+  $overlapped = $marshal::AllocHGlobal(64)
+  foreach ($i in 0..63) { $marshal::WriteByte($output, $i, 0); $marshal::WriteByte($overlapped, $i, 0) }
+  # OVERLAPPED's hEvent, after two pointers and two 32-bit offsets.
+  $marshal::WriteIntPtr($overlapped, 2 * [IntPtr]::Size + 8, $done.SafeWaitHandle.DangerousGetHandle())
+  # REQUEST_OPLOCK_INPUT_BUFFER: its version and length, the level and the flags.
+  $asks = [byte[]]@([BitConverter]::GetBytes([uint16]1) + [BitConverter]::GetBytes([uint16]12) + [BitConverter]::GetBytes($Level) + [BitConverter]::GetBytes($Flags))
+  $now = ('WtGpu.Hold' -as [type])::DeviceIoControl($Handle, [uint32]0x00090240, $asks, $asks.Length, $output, 24, [IntPtr]::Zero, $overlapped)
+  # 997 is ERROR_IO_PENDING: the oplock is held, and Done is set at its break.
+  $taken = $now -or $marshal::GetLastPInvokeError() -eq 997
+  return [pscustomobject]@{ Taken = $taken; Done = $done; Output = $output; Overlapped = $overlapped }
 }
 
 # Runs the script and asserts its exit code, its last line whole and its stderr, empty unless given. Returns the run.
@@ -402,7 +456,7 @@ try {
     [void](Assert-WtGpuRun -Case $c -Arguments @('-Check') -Exit 10 -Last 'GPU check: failed; nvidia-smi gave no answer in 20 seconds')
     Assert-Wt ($clock.Elapsed.TotalSeconds -lt 80) 'The run MUST end soon after its limit, not when nvidia-smi does'
     $left = @(Get-WtProcesses -Name 'cmd.exe' -Holding $c.Smi) + @(Get-WtProcesses -Name 'PING.EXE' -Holding $token)
-    foreach ($process in $left) { Stop-Process -Id $process.ProcessId -Force -ErrorAction SilentlyContinue }
+    foreach ($process in $left) { Stop-WtProcess -Record $process }
     Assert-WtEqual $left.Count 0 'The stand-in''s processes still running'
   }
   Test-WtGpuCase 'Check [W-CHECK-MARKER]: While a restart that an install asked for in this boot is still to come it fails, whatever nvidia-smi says, and asks it nothing' {
@@ -434,9 +488,8 @@ try {
     $mode = $kernel::GetErrorMode()
     try {
       [void]$kernel::SetErrorMode(0)
-      # Reading the mode takes the stand-in a PowerShell of its own, which a loaded laptop can hold past
-      # nvidia-smi's limit, so a run that ended so is made again.
-      for ($try = 1; $try -lt 4 -and (Invoke-WtGpu -Case $c -Arguments @('-Check')).Stdout -match 'gave no answer'; $try++) { }
+      # Reading the mode takes the stand-in a PowerShell of its own. The harness's environment keeps it from
+      # waiting for this run's (#0635), so one that gives no answer in time is a failure, and is not made again.
       [void](Assert-WtGpuRun -Case $c -Arguments @('-Check') -Exit 0 -Last ('GPU check: passed; ' + $worksText))
     } finally {
       [void]$kernel::SetErrorMode($mode)
@@ -666,32 +719,73 @@ try {
   }
   Test-WtGpuCase 'Install [W-PACKAGE-HELD]: A package that something holds for a moment is still deleted, and the answer is the hash''s' {
     $pinned = '0' * 64
-    # As a scanner does: opened as soon as it is there, read alone, and let go half a second later. On a loaded laptop
-    # the package can be gone before it is opened, so the case is made again until one was held.
-    $shown = $false
-    for ($try = 1; $try -le 5 -and -not $shown; $try++) {
-      $c = New-WtGpu -Change @{ sha256 = $pinned }
-      $holder = [PowerShell]::Create()
-      [void]$holder.AddScript({
-        param($Folder)
-        while ($true) {
-          try { $held = [IO.File]::Open(@([IO.Directory]::GetFiles($Folder, '*.exe'))[0], 'Open', 'Read', 'Read') } catch { [Threading.Thread]::Sleep(1); continue }
-          [Threading.Thread]::Sleep(500)
-          $held.Dispose()
-          return
+    # As a scanner does: held from outside when the script wants it gone, and let go half a second later. No speed of
+    # the script or the laptop can miss the hold. The first nvidia-smi call, which comes before the download, waits
+    # while this case makes the package's file and holds it, so the script copies the package over a file already
+    # held. The hold is let go only after its oplock says that a delete asked for the file: that delete waits for the
+    # oplock's answer, and is then refused. The script goes on trying for 1.8 seconds or more after that, so the half
+    # second is well inside its tries.
+    $c = New-WtGpu -Smi 'Not ready' -Change @{ sha256 = $pinned }
+    Write-WtText -TestHome $testHome -Path (Join-Path $c.Smi 'mode.ps1') -Text ("[IO.File]::WriteAllText((Join-Path `$env:WT_GPU_CASE 'smi-waits.txt'), 'x')`r`n" +
+      "`$clock = [Diagnostics.Stopwatch]::StartNew()`r`n" +
+      "while (-not (Test-Path -LiteralPath (Join-Path `$env:WT_GPU_CASE 'package-held.txt')) -and `$clock.Elapsed.TotalSeconds -lt 15) { Start-Sleep -Milliseconds 20 }`r`n")
+    $file = [regex]::Match((Read-WtText -Path $scriptPath), '(?m)^\$GpuDriverFile = ''([^'']+)''').Groups[1].Value
+    Assert-Wt ($file -ne '') 'The script MUST set $GpuDriverFile'
+    $package = Assert-ConformancePath -ConformanceHome $testHome -Path (Join-Path $c.State ('gpu-work\' + $file))
+    $whole = [IO.FileInfo]::new($script:WtPackage).Length
+    $held = $null
+    $asked = $null
+    $answered = $null
+    $access = 0
+    $kept = $false
+    $run = Start-WtGpu -Case $c -Arguments @('-Install')
+    try {
+      Wait-WtFile -Path (Join-Path $c.Dir 'smi-waits.txt')
+      [void](New-WtFolder -TestHome $testHome -Path (Split-Path -Parent $package))
+      $held = Open-WtHold -Path $package
+      Write-WtText -TestHome $testHome -Path (Join-Path $c.Dir 'package-held.txt') -Text 'x'
+      $clock = [Diagnostics.Stopwatch]::StartNew()
+      # The oplock is asked once the copy is over, since the copy breaks one too: the file is then whole, and opens
+      # for a reader that shares reads alone.
+      while ($null -eq $asked -and -not $run.Process.HasExited -and $clock.Elapsed.TotalSeconds -lt 120) {
+        if ([IO.RandomAccess]::GetLength($held) -eq $whole) {
+          try {
+            [IO.File]::Open($package, 'Open', 'Read', 'Read').Dispose()
+            $request = Request-WtOplock -Handle $held -Level 3 -Flags 1
+            if ($request.Taken) { $asked = $request }
+          } catch [IO.IOException] { }
         }
-      }).AddArgument((Join-Path $c.State 'gpu-work'))
-      $going = $holder.BeginInvoke()
-      try {
-        [void](Assert-WtGpuRun -Case $c -Arguments @('-Install') -Exit 1 -Last ("GPU install: failed; the driver's package has SHA-256 {0}, not the pinned {1}; it was removed and nothing was installed" -f $script:WtPackageHash, $pinned))
-        $shown = $going.AsyncWaitHandle.WaitOne(2000)
-      } finally {
-        if (-not $going.IsCompleted) { $holder.Stop() }
-        $holder.Dispose()
+        if ($null -eq $asked) { Start-Sleep -Milliseconds 2 }
       }
-      Assert-WtNoSetup -Case $c
+      if ($null -ne $asked) {
+        while (-not $asked.Done.WaitOne(20) -and -not $run.Process.HasExited -and $clock.Elapsed.TotalSeconds -lt 120) { }
+        if ($asked.Done.WaitOne(0)) {
+          # What the open that broke the hold asked for. The hold stays, so that open is refused.
+          $access = [Runtime.InteropServices.Marshal]::ReadInt32($asked.Output, 16)
+          $answered = Request-WtOplock -Handle $held -Level 0 -Flags 2
+          Start-Sleep -Milliseconds 500
+          $kept = Test-Path -LiteralPath $package
+        }
+      }
+    } finally {
+      if ($null -ne $held) { $held.Dispose() }
+      foreach ($one in @($asked, $answered)) {
+        if ($null -ne $one -and $one.Done.WaitOne(5000)) {
+          [Runtime.InteropServices.Marshal]::FreeHGlobal($one.Output)
+          [Runtime.InteropServices.Marshal]::FreeHGlobal($one.Overlapped)
+          $one.Done.Dispose()
+        }
+      }
+      # The process this case started, alone: what it starts here ends by itself.
+      if (-not $run.Process.WaitForExit(120000)) { $run.Process.Kill() }
     }
-    Assert-Wt $shown 'The package was never held in 5 runs, so this case showed nothing'
+    Assert-WtEqual (@(Get-WtLines -Text $run.Out.Result)[-1]) ("GPU install: failed; the driver's package has SHA-256 {0}, not the pinned {1}; it was removed and nothing was installed" -f $script:WtPackageHash, $pinned) 'The last line'
+    Assert-WtEqual $run.Process.ExitCode 1 'The exit code'
+    Assert-WtEqual $run.Err.Result.Trim() '' 'stderr'
+    # DELETE is 0x10000 and FILE_WRITE_DATA is 2: the open that met the hold was a delete's, not a write's.
+    Assert-Wt (($access -band 0x10000) -ne 0 -and ($access -band 2) -eq 0) ('A delete MUST have asked for the package while it was held. The access asked for: 0x{0:X8}' -f $access)
+    Assert-Wt $kept 'The package MUST still be there once the delete that met the hold has been answered'
+    Assert-WtNoSetup -Case $c
   }
   Test-WtGpuCase 'Install: A package with no setup program in it fails, naming the program' {
     $c = New-WtGpu -Change @{ setup = 'other.cmd' }
@@ -782,11 +876,12 @@ try {
       Assert-Wt (-not $r.Stdout.Contains('A line written late')) 'What the setup left running MUST NOT write to the script''s stdout'
       Assert-WtNoWork -Case $c
     } finally {
-      # Its own processes alone, by the case's folder on their command lines: none is left.
+      # Its own processes alone, by the case's folder on their command lines: none is left. Their children, a ping
+      # and a findstr, are not ended here: each ends by itself within seconds.
       $clock = [Diagnostics.Stopwatch]::StartNew()
       while (@(Get-WtProcesses -Name 'cmd.exe' -Holding $c.Dir).Count -gt 0 -and $clock.Elapsed.TotalSeconds -lt 10) { Start-Sleep -Milliseconds 200 }
       $left = @(Get-WtProcesses -Name 'cmd.exe' -Holding $c.Dir)
-      foreach ($process in $left) { try { [Diagnostics.Process]::GetProcessById([int]$process.ProcessId).Kill($true) } catch { } }
+      foreach ($process in $left) { Stop-WtProcess -Record $process }
     }
     Assert-WtEqual $left.Count 0 'The case''s processes still running at its end'
   }
