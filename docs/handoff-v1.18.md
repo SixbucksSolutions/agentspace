@@ -1,5 +1,7 @@
 # The architect's handoff for v1.18: lay it out
 
+**Used: v1.18 was laid out from this on 2026-12-28 (D238, D239 in [decisions.md](decisions.md)). Where they differ from what follows, they are right.** An architect who has to go on with the release reads those two, then `/data/d/briefs/v1.18/notes.md` on agentspace's host.
+
 RFC 2119 keywords; the capitals are load-bearing. Written 2026-12-28 at 8:03am, for an architect who remembers nothing of the days before. It stands alone. Times are Eastern. What is left of v1.16 and v1.17 is in "In flight", below.
 
 ## Start here
