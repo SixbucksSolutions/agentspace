@@ -74,10 +74,12 @@ A host's name is `v<card>-<arm|amd|win|gpu>-<nn><letter>`. The letters of one `m
 | `gpu` | `windows/amd64`, one `l4` | `xl` |
 
 - **Nobody else ends these hosts.** The installed keeper and guard do not know them. Retire each as soon as it has been read.
+- A host stops itself after an hour without proof of life, as any does, and its disk is still paid for. **A bare host does not
+  stop itself for a day,** so with no relay running each MUST be retired by hand: `here retire --all`.
 - A host older than 4 hours takes no work but `retire`, and the relay retires it, once its work is done. When that fails, the
   relay tries again every 10 minutes, and each command on the EC2 host says `ALARM:` with the reason for an hour.
 - A retire waits for a run that is still under way, since such a run goes on when its relay has ended.
-- One work at a time on a host: a second one is refused.
+- One work at a time on a host: a second one is refused. A retire of several leaves out the one at work, and names it.
 - A host's home on the laptop holds copies of the public key, `CLAUDE.md`, `regions.json` and `stack-parameters.json`, its
   own CA, and links to the real `.aws` and `go`. It has no GitHub token.
 - The home of a host with a GPU also has a second name (a hard link) of the laptop's `tailscale-client.json`, so that the host
@@ -94,7 +96,7 @@ delete that follows a link would empty the real `.aws` or `go`. A person MAY del
 
 - One column is a host, with its commit and size; one row is a time in seconds, the laptop's for `create` to `ready` and
   `ready` to the first ssh. The log's rows are each step's seconds since the line before it, but a `setup part` row has its
-  own, since the parts run side by side. An empty cell is a step that the host's log does not have.
+  own, since the parts run side by side. The log's times are whole seconds, so each row is right to about one. An empty cell is a step that the host's log does not have.
 - `Slower:` names each row where one host took at least 10 seconds and a fifth more than the host made beside it.
 - A build on the laptop slows the hosts that are made beside it. It runs at low priority, and the table names each host that
   had one beside it. Such a time SHOULD NOT be used.

@@ -142,6 +142,7 @@ conf = config()
 kind = "probe" if command in ("exit 0", "echo ok") else command.split()[0]
 note("calls.jsonl", args=[alias, kind], host=name, userprofile=os.environ.get("USERPROFILE"))
 if kind == "probe":
+    pause(conf.get("probe_seconds", 0))
     sys.exit(conf.get("probe_exit", 0))
 data = sys.stdin.buffer.read()
 count = len([x for x in os.listdir(p("scripts"))])
@@ -376,7 +377,7 @@ elif ARGS[:2] == ["lease", "release"]:
     print("{}")
 elif ARGS[:2] == ["lease", "get"]:
     leases = held()
-    leases[-1]["state"] = "ready"
+    leases[-1]["state"] = "pending" if conf.get("stay_pending") else "ready"
     write("leases.json", {"version": 0, "leases": leases})
     print(json.dumps(leases[-1]))
 elif ARGS[:2] == ["lease", "create"]:
@@ -672,6 +673,7 @@ class Refusals(Lab):
             answers = list(pool.map(lambda _: self.job("make", **two), range(2)))
         self.assertEqual(sorted(code for code, _ in answers), [0, 2], answers)
         self.assertEqual(len(self.hosts()), 3)
+        self.assertEqual(self.job("make", card=CARD, systems=["arm"], commits=[NEW])[0], 2, "A fourth host was made")
 
     def test_a_host_past_4_hours_can_only_be_retired(self):
         self.relay()
@@ -720,15 +722,45 @@ class Refusals(Lab):
         self.until("the script runs", lambda: self.calls("script-came"))
         mark = len(self.lines())
         self.refused(mark, self.job("restart", hosts=[ARM]), "at work already")
-        self.refused(mark, self.job("retire", hosts=[ARM]), "at work already")
+        code, said = self.job("retire", hosts=[ARM])
+        self.assertEqual((code, "at work already" in said), (1, True), said)
         self.refused(mark, self.job("script", name=ARM, script=""), "at work already")
         code, said = self.run_program([PYTHON, "-I", self.program, "here", "retire", ARM, "--work", self.work], self.env())
-        self.assertEqual(code, 2, said)
+        self.assertEqual(code, 1, said)
         self.assertIn("in another run of this program", said)
         self.assertEqual(self.started_since(mark), [])
         self.write("stand/go", "")
         script.wait(30)
         self.assertEqual(self.ec2("retire", ARM)[0], 0)
+
+    def test_a_retire_of_all_ends_every_host_but_the_one_at_work(self):
+        self.relay()
+        self.make("--against", OLD)
+        self.conf(hold_script=[ARM])
+        script = self.start([PYTHON, "-I", self.program, "--spool", self.path("spool"), "script", ARM],
+                            self.env(HOME=self.path("ec2")), "script")
+        self.until("the script runs", lambda: self.calls("script-came"))
+        code, said = self.run_program([PYTHON, "-I", self.program, "here", "retire", "--all", "--work", self.work], self.env())
+        self.assertEqual(code, 1, said)
+        self.assertEqual((self.retired(ARM), self.retired(ARM_B)), (False, True))
+        self.write("stand/go", "")
+        script.wait(30)
+
+    def test_a_host_retired_while_a_work_waited_for_it_is_not_worked_on(self):
+        """In this process, since no job can be made to come at that very moment."""
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("timer", self.program)
+        timer = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(timer)
+        hosts = timer.Hosts(self.path("own"))
+        name = hosts.reserve([(CARD, "arm", "a", NEW, "m", False)])[0]
+        seen = hosts.one(name)
+        self.assertEqual(seen["state"], "making")
+        hosts.change(name, state="retired")
+        with self.assertRaises(timer.Refused):
+            with hosts.taken(name, "a test"):
+                self.fail("A retired host was taken")
+        self.assertEqual(hosts.busy, {})
 
     def test_less_free_space_than_the_laptop_must_keep_builds_nothing(self):
         self.relay(NEW_HOSTS_FREE=str(10 ** 18))
@@ -1046,6 +1078,15 @@ class Timing(Lab):
         self.assertNotIn("Slower:", said, "A host was set beside itself")
         self.assertEqual(self.ec2("times", "v%s-arm-09a" % CARD)[0], 2)
 
+    def test_the_time_to_ready_ends_before_the_first_ssh(self):
+        self.relay()
+        self.conf(probe_seconds=3)
+        self.make()
+        name = [n for n in os.listdir(self.path("spool/times")) if n.startswith(ARM)][0]
+        row = json.loads(self.read(self.path("spool/times", name)))
+        self.assertLess(row["ready_s"], 3)
+        self.assertGreaterEqual(row["answer_s"], 3)
+
     def test_a_gpu_host_asks_for_a_gpu_and_a_windows_host_is_xl(self):
         self.relay()
         self.make(systems="gpu,win")
@@ -1066,15 +1107,25 @@ class Timing(Lab):
         other = self.start([PYTHON, "-I", self.program, "--spool", self.path("spool"), "make", "--card", CARD, "--system",
                             "amd", "--commit", OLD], self.env(HOME=self.path("ec2")), "make")
         self.until("the other build runs", lambda: len(self.calls("xtask")) == 2)
+        self.write("stand/go-build", "")  # It ends before the restart does, and was beside it all the same.
+        self.assertEqual(other.wait(30), 0, self.read(other.log))
         self.write("stand/go-lease", "")
         self.assertEqual(first.wait(30), 0)
         self.assertIn("%s: The laptop built a commit's programs meanwhile" % ARM, self.read(first.log))
-        self.write("stand/go-build", "")
-        self.assertEqual(other.wait(30), 0, self.read(other.log))
         self.assertEqual([c["nice"] for c in self.calls("xtask")], [os.nice(0) + 10] * 2)
 
 
 class Failures(Lab):
+    def test_a_set_up_that_failed_ends_at_once_with_its_reason(self):
+        self.relay()
+        self.conf(pending_first=True, stay_pending=True,
+                  log={"a": [[0, "run begun"], [9, "deploy done"], [9, "sync failed reason=The made-up copy failed."],
+                             [0, "run failed"]]})
+        began = time.monotonic()
+        said = self.make(code=1)
+        self.assertLess(time.monotonic() - began, 20)
+        self.assertIn("%s: FAILED. Its set-up failed. sync: reason=The made-up copy failed." % ARM, said)
+
     def test_a_host_that_fails_is_named_the_others_go_on_and_it_can_be_retired(self):
         self.relay()
         self.conf(fail_lease=["b"])

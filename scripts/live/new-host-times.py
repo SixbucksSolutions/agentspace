@@ -92,11 +92,9 @@ BASH = ("bash -c 'f=$(mktemp) || exit 97; cat > \"$f\"; if [ \"$(tail -c 10 \"$f
         "bash \"$f\" < /dev/null; c=$?; rm -f \"$f\"; exit $c'")
 # A bare host has Windows PowerShell 5.1 alone, which reads a file without a byte order mark in its own code page.
 BOOT51 = r"""$ErrorActionPreference='Stop'; $ProgressPreference='SilentlyContinue'
-try { [Console]::OutputEncoding=New-Object Text.UTF8Encoding($false) } catch { }
-$b=New-Object Text.StringBuilder; $whole=$false
-foreach ($line in $input) { if ("$line".Trim() -eq '#fleet-end') { $whole=$true; break }; [void]$b.Append("$line".Trim()) }
-if (-not $whole) { 'The script came cut off, and nothing of it was run'; exit 98 }
-$t=[Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($b.ToString()))
+[Console]::InputEncoding=New-Object Text.UTF8Encoding($false); [Console]::OutputEncoding=New-Object Text.UTF8Encoding($false)
+$t=[Console]::In.ReadToEnd()
+if (-not $t.EndsWith('#fleet-end')) { 'The script came cut off, and nothing of it was run'; exit 98 }
 $f=[IO.Path]::GetTempPath() + [guid]::NewGuid().ToString('N') + '.ps1'
 [IO.File]::WriteAllText($f,$t,(New-Object Text.UTF8Encoding($true))); $c=99
 $ErrorActionPreference='Continue'
@@ -605,9 +603,14 @@ class Host:
         while lease.get("state") == "pending":
             if time.monotonic() - began > READY_SECONDS:
                 raise Trouble("Its lease was not ready within 45 minutes")
+            steps = self.steps(skip)
+            if any(s["step"] == "run" and s["outcome"] == "failed" for s in steps):  # The next try would spoil the time.
+                why = next((f"{s['step']}: {s['more']}" for s in steps if s["outcome"] in ("failed", "refused")), "")
+                raise Trouble(f"Its set-up failed. {why}".strip())
             asked = time.monotonic()
             lease = self.lease_cli("lease", "get", lease["id"], "--wait", seconds=READY_SECONDS)
-            time.sleep(max(0.0, 2 * PAUSE - (time.monotonic() - asked)))
+            if lease.get("state") == "pending":
+                time.sleep(max(0.0, 2 * PAUSE - (time.monotonic() - asked)))
         if lease.get("state") != "ready":
             why = "; ".join(str(r.get("message")) for r in lease.get("reasons") or [] if isinstance(r, dict))
             raise Trouble(f"Its lease is {lease.get('state')}. {mask(why)}".strip())
@@ -693,11 +696,7 @@ class Host:
 
     def script(self, text, seconds):
         way = BASH if self.platform.startswith("linux/") else POWERSHELL51 if self.host["bare"] else fleet.BOOTSTRAP
-        if self.host["bare"]:  # As lines of base64, so that no code page touches it and the last line ends the reading.
-            text = base64.encodebytes(text) + b"#fleet-end\n"
-        else:
-            text = text.rstrip() + b"\n#fleet-end"
-        code, out, err = self.ssh_run(way, given=text, seconds=seconds)
+        code, out, err = self.ssh_run(way, given=text.rstrip() + b"\n#fleet-end", seconds=seconds)
         if self.host["bare"]:  # Its sshd's own shell makes a 1 of every exit but 0, so the boot says the script's.
             told = re.search(r"^NEW-HOSTS-EXIT (-?\d+)\r?\n?\Z", out, re.M)
             if told:
@@ -779,14 +778,17 @@ class Work:
             t.join()
         return [rows[n] for n in names]
 
-    def on(self, names, what, work, old=False):
+    def named(self, names, old=False):
         if not isinstance(names, list) or not names or len(set(map(str, names))) != len(names):
             raise Refused("The job names no hosts")
         for name in names:
             self.all.one(name, old)
+
+    def on(self, names, what, work):
+        self.named(names)
         with contextlib.ExitStack() as taken:
             for name in names:
-                taken.enter_context(self.all.taken(name, what, old))
+                taken.enter_context(self.all.taken(name, what))
             return self.each(names, work)
 
     def make(self, job):
@@ -816,7 +818,10 @@ class Work:
             say(f"{clock()} {name}: " + ("Its bare run starts" if bare else "Its lease is asked for"))
             gpu = "l4" if host.host["system"] == "gpu" else ""
             row = host.bare() if bare else host.lease(host.host["size"], gpu, host.first_work if first else None)
-            self.all.change(name, state="made")
+            try:
+                self.all.change(name, state="made")
+            except (OSError, Trouble) as e:  # The host and its times stand all the same.
+                say(f"{clock()} {name}: The hosts' file does not say that it was made: {type(e).__name__}")
             return row | {"events": host.events()}
         return self.on(names, "it is being made", work)
 
@@ -851,7 +856,14 @@ class Work:
         return self.on(names, "its first work", work)
 
     def retire(self, names):
-        return self.on(names, "it is being retired", lambda name, _: Host(self.all, self.builds, name).retire() or {}, old=True)
+        """Each host by itself, so that one at work, or one that fails, keeps no other alive."""
+        self.named(names, old=True)
+
+        def work(name, together):
+            with self.all.taken(name, "it is being retired", old=True):
+                Host(self.all, self.builds, name).retire()
+            return {}
+        return self.each(names, work)
 
     def status(self):
         lines = []
@@ -948,9 +960,12 @@ def relay(a):
     if a.source.startswith("-"):
         raise Refused("--from is an ssh name")
     work = Work(a.work, a.most, a.most_gpu)
-    for name, host in work.all.hosts().items():
+    hosts = work.all.hosts()
+    for name, host in hosts.items():
         if host["state"] == "making":
             say(f"{clock()} {name}: It was not made to its end, or an earlier relay ended while it was made. Retire it")
+    if any(h["state"] != "retired" for h in hosts.values()):
+        say("Hosts that are there already:\n" + "\n".join(work.status()))
 
     def watch():
         while True:
@@ -960,7 +975,11 @@ def relay(a):
                 say(f"{clock()} The look for old hosts failed: {type(e).__name__}")
             time.sleep(60 * PAUSE)
     threading.Thread(target=watch, daemon=True).start()
-    return Relay(work, a.source, a.feed_command or f"python3 -I {a.ec2_script} feed", config).serve()
+    try:
+        return Relay(work, a.source, a.feed_command or f"python3 -I {a.ec2_script} feed", config).serve()
+    except KeyboardInterrupt:
+        say("Hosts that are there, and cost until they are retired:\n" + "\n".join(work.status()))
+        raise
 
 
 def here(a):
