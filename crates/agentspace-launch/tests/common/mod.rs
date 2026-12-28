@@ -495,12 +495,32 @@ pub struct Change {
 }
 
 /// What a launch's three files held, read when they appeared.
+///
+/// **Only a whole read is a file's capture.** A file can be read once it is made and before it is
+/// written, and be gone before it is read again. What such a read gave is not what the file said, so
+/// it is kept apart, in the file's `_unfinished` field: the last read of a file that has not been
+/// read whole. At most one of a file's two fields is set, and a file that nobody could read has
+/// neither. The watcher sets `_unfinished` as it reads, so a test can wait until it has read.
 #[derive(Debug, Clone, Default)]
 pub struct Captured {
     pub hex: String,
     pub request: Option<Vec<u8>>,
     pub claim: Option<Vec<u8>>,
     pub result: Option<Vec<u8>>,
+    pub request_unfinished: Option<Vec<u8>>,
+    pub claim_unfinished: Option<Vec<u8>>,
+    pub result_unfinished: Option<Vec<u8>>,
+}
+
+impl Captured {
+    /// The whole read of this kind's file, and the unfinished one.
+    fn slots(&mut self, kind: Kind) -> (&mut Option<Vec<u8>>, &mut Option<Vec<u8>>) {
+        match kind {
+            Kind::Request => (&mut self.request, &mut self.request_unfinished),
+            Kind::Claim => (&mut self.claim, &mut self.claim_unfinished),
+            Kind::Result => (&mut self.result, &mut self.result_unfinished),
+        }
+    }
 }
 
 #[derive(Default)]
@@ -548,23 +568,28 @@ fn entry_of<'a>(seen: &'a mut Seen, hex: &str) -> &'a mut Captured {
     seen.captured.last_mut().expect("Just pushed.")
 }
 
-fn read_retry(path: &Path, whole: impl Fn(&[u8]) -> bool) -> Option<Vec<u8>> {
-    let mut last = None;
+/// Reads a file until a read is whole, and gives that read alone. Each read that is not whole goes to
+/// `unfinished`, and never comes back as the file's: a file that is gone, or that stays unfinished,
+/// before it was read whole gives `None`.
+fn read_retry(
+    path: &Path,
+    whole: impl Fn(&[u8]) -> bool,
+    mut unfinished: impl FnMut(Vec<u8>),
+) -> Option<Vec<u8>> {
     for _ in 0..300 {
-        if let Ok(b) = fs::read(path)
-            && whole(&b)
-        {
-            return Some(b);
-        } else if let Ok(b) = fs::read(path) {
-            last = Some(b);
-        } else if !path.exists() {
+        // One read a look, judged by its own bytes: a second one could find the file whole, and be
+        // taken for unfinished.
+        match fs::read(path) {
+            Ok(b) if whole(&b) => return Some(b),
+            Ok(b) => unfinished(b),
             // A file that is gone is given up at once: waiting on it would only hold the watcher
             // back from the changes after it, whose times it takes as it reads them.
-            break;
+            Err(_) if !path.exists() => break,
+            Err(_) => {}
         }
         std::thread::sleep(Duration::from_millis(10));
     }
-    last
+    None
 }
 
 fn capture(dir: &Path, name: &str, seen: &Mutex<Seen>, reaper: &Reaper) {
@@ -572,10 +597,23 @@ fn capture(dir: &Path, name: &str, seen: &Mutex<Seen>, reaper: &Reaper) {
         return;
     };
     let path = dir.join(name);
+    let lock = || seen.lock().unwrap_or_else(|e| e.into_inner());
+    // The first capture of each file is kept, an unfinished one too: a late launcher may make a
+    // claim of the same name.
+    let first = {
+        let mut s = lock();
+        let (read, unfinished) = entry_of(&mut s, &hex).slots(kind);
+        read.is_none() && unfinished.is_none()
+    };
+    let keep_unfinished = |b: Vec<u8>| {
+        if first {
+            *entry_of(&mut lock(), &hex).slots(kind).1 = Some(b);
+        }
+    };
     let bytes = match kind {
         // A claim is created, then written: wait for its line.
-        Kind::Claim => read_retry(&path, |b| b.ends_with(b"\n")),
-        _ => read_retry(&path, |b| !b.is_empty()),
+        Kind::Claim => read_retry(&path, |b| b.ends_with(b"\n"), keep_unfinished),
+        _ => read_retry(&path, |b| !b.is_empty(), keep_unfinished),
     };
     if kind == Kind::Result
         && let Some(b) = &bytes
@@ -587,16 +625,11 @@ fn capture(dir: &Path, name: &str, seen: &Mutex<Seen>, reaper: &Reaper) {
     {
         reaper.track(pid, &process_started_at);
     }
-    let mut s = seen.lock().unwrap_or_else(|e| e.into_inner());
-    let c = entry_of(&mut s, &hex);
-    // The first capture of each file is kept: a late launcher may make a claim of the same name.
-    let slot = match kind {
-        Kind::Request => &mut c.request,
-        Kind::Claim => &mut c.claim,
-        Kind::Result => &mut c.result,
-    };
-    if slot.is_none() {
-        *slot = bytes;
+    if first && bytes.is_some() {
+        let mut s = lock();
+        let (read, unfinished) = entry_of(&mut s, &hex).slots(kind);
+        *read = bytes;
+        *unfinished = None;
     }
 }
 
