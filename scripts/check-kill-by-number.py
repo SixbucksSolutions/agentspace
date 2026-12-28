@@ -66,15 +66,17 @@ WORD_RULES = (
 # The lists
 # ---------------------------------------------------------------------------------------------------------------------
 
-LINUX_NUMBER = ("Linux hands process numbers out in order and comes back to one only after its whole range "
-                "(pid_max, 4,194,304 on agentspace's host), so it is not given again in a test's few seconds. ")
+LINUX_NUMBER = ("Linux hands process numbers out in order and comes back to one only after the range up to the host's own "
+                "pid_max (4,194,304 on agentspace's host), so there it is not given again in a test's few seconds; a "
+                "host with a small pid_max comes back sooner. ")
 
 # (file, the line's text trimmed, how many times, why). A text of None covers every hit of that file that lies inside an
 # ordinary quoted string, and none that is code, a here-string, or a name run by `&`, `.` or Start-Process.
 SOUND = (
     ("box/windows/agentspace-dcv.ps1", "try { $process.Kill() } finally { $process.Dispose() }", 1,
      "The number is the one `sc queryex` gave a moment before, and neither a handle nor a start time is taken: a "
-     "window of milliseconds, and nothing else is known to be wrong."),
+     "window of milliseconds, and nothing else is known to be wrong. A card is to mend it; no test host has a DCV "
+     "server to show a change on."),
     ("conformance/lease-cli/provision-standin.ps1",
      "try { (Get-Process -Id ([int]$c['parent_pid'])).Kill($true) } catch { }", 1,
      "Test-PvRecordedAlive read the name and start time of this number on the line above."),
@@ -136,7 +138,7 @@ SOUND = (
      "Planted texts, test names and patterns in quoted strings, which the test reads and never runs."),
 )
 
-# The lines that two other stories of v1.18-T01 mend (D239 P3).
+# The lines that other stories of v1.18-T01 mend (D239 P3).
 _MEND = "Another story of v1.18-T01 mends it (D239 P3)."
 MENDED = (
     ("box/windows/tests/test-agentspace-dcv.ps1",
@@ -149,6 +151,9 @@ MENDED = (
     ("box/windows/tests/test-agentspace-gpu.ps1",
      "foreach ($process in $left) { try { [Diagnostics.Process]::GetProcessById([int]$process.ProcessId).Kill($true) } "
      "catch { } }", 1, _MEND),
+    ("box/windows/tests/test-agentspace-tailscale.ps1",
+     "if ($null -ne $child) { [void]$child.WaitForExit(5000); $left = -not $child.HasExited; if ($left) { $child.Kill() "
+     "}; Assert-Wt (-not $left) 'Its child MUST be stopped with it' }", 1, _MEND),
 )
 
 
