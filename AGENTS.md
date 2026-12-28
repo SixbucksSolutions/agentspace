@@ -576,11 +576,10 @@ lease API: projects ask for compute and get a way to SSH in, without knowing wha
   **The live check and the laptop's last run passed by 7:42am that day,** and every test host is gone.
 - **v1.17 is in Completed, and so are v1.16's eleven stories and the eight moves** (Terry, "Reviewed & approved" on the board, 8:00am Eastern, 2026-12-28): #0620, #0624 and #0625; #0540 to #0542 and #0604 to #0611;
   #0577 to #0584. **v1.16's epic, #0543, is in Blocked,** where Terry put it that morning, until D216 L6's proof has passed, due at 1:20pm that day. v1.17 is still NOT installed: that waits for #0543.
-- **v1.18 (#0623), tests that tell the truth, is next.** Terry asked for its handoff that morning. **The architect who lays it out reads [docs/handoff-v1.18.md](docs/handoff-v1.18.md) first**; it stands alone. It MUST NOT be laid out before
-  he says so.
+- **v1.18 (#0623), tests that tell the truth, is next.** Terry asked for its handoff that morning. It was laid out the same morning (below).
 - **v1.18 (#0623) is laid out on Terry's word** (2026-12-28: "This is my word to lay out v1.18 (#0623) now, as a one-time exception to the rule that it waits for v1.16 to be in Completed"; its design D238,
   its layout D239): eight stories, #0629 to #0636, in Ready For Work, as one turn, T01, cap 4 hours, seven on agentspace's EC2 host and one on the laptop, a dev lead each. Its plan is [docs/plans/v1.18.json](docs/plans/v1.18.json).
-  A trial on two Windows hosts showed that nearly every test that needed the laptop passes on a test host when it runs as a plain local user with a password. #0623 is in In Progress on his word ("now that we are actively working it by decomposing it to stories"). **Nothing is built until he turns the key.** v1.19 (#0614) and the releases after it
+  A trial on two Windows hosts showed that nearly every test that needed the laptop passes on a test host when it runs as a plain local user with a password. #0623 is in In Progress on his word ("now that we are actively working it by decomposing it to stories"). **The architect who runs it reads [docs/handoff-v1.18.md](docs/handoff-v1.18.md) first**, written anew that morning; it stands alone. **Nothing is built until he turns the key.** v1.19 (#0614) and the releases after it
   MUST NOT be laid out until he says so.
 - **agentspace's own old connection name, `agentspace-project.agentspace`, is switched off** on Terry's word (done by 12:07pm Eastern, 2026-12-25; D199), by ssh
   configuration on the laptop alone, with no code change. Sessions MUST be started on `host-001.agentspace.project.agentspace`. No
