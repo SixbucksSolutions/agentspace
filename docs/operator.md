@@ -3737,12 +3737,13 @@ these that holds:
   `SecurityGroupIds` is "Some interruptions", so the host may restart, with whatever runs on it. By reading, the role
   `agentspace-stacks` may not swap a machine's profile, so AWS would refuse that update and put the stack back. None of this was tried.
 
-**What it saves was measured on 2026-12-28**, on three stacks made at the same moment, once: AWS took 25.0 seconds for a Linux
-host's stack on the shared ones and 25.5 for a Windows one, against 174.5 for one that makes its own, and `cloudformation
-deploy` took 40.0, 39.8 and 190.7. In whole runs that day, one pair of hosts a system made at the same moment, the `deploy` step
-took 48 seconds against 198 on `linux/arm64`, and the same on `windows/amd64`. **The AWS CLI looks at a stack every 30 seconds**, so a machine that takes about 5 seconds more
-than those 13 costs one more look, 30 seconds. The alarm names the machine's ID, so it starts only once the machine is
-there, and takes about 3 of the 25.
+**What it saves was measured on 2026-12-28**, on three stacks made at the same moment, once: AWS took 25.0 seconds for a
+Linux host's stack on the shared ones and 25.5 for a Windows one, against 174.5 for one that makes its own, and
+`cloudformation deploy` took 40.0, 39.8 and 190.7. In whole runs that day, one pair of hosts a system made at the same moment,
+the `deploy` step took 48 seconds against 198, on `linux/arm64` and on `windows/amd64` alike.
+
+**The AWS CLI looks at a stack every 30 seconds.** The machine took 13 of the 25, so one that takes about 5 more costs one more
+look, 30 seconds. The alarm names the machine's ID, so it starts only once the machine is there, and takes about 3.
 
 #### Where a new host goes
 
