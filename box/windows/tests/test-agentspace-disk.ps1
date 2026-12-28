@@ -19,16 +19,68 @@
 #
 # The cases whose disk is never there wait for the script's own 60 seconds.
 #
+# The cases run side by side: with neither -Only nor -Shard, this file starts itself once for each part, each
+# in a throwaway home of its own, prints their lines and counts them together. A case therefore MUST NOT need
+# another. With -Only, all is one process. A case goes to a part by its number, so a new case can move others:
+# with 6 parts, the three that wait 60 seconds are each in another part.
+#
 # -ScriptDir (default: box/windows beside this folder) lets a plant proof point at a copy. -Only takes a
 # regular expression on the cases' names.
 #
 # This file dot-sources windows-test-common.ps1, which runs on Windows alone. Its cases were also run on
 # linux/arm64 through a scratch driver that stands in for that file's functions; that run is not a lane of
 # this repository, and the Windows run is the one that counts.
-param([string]$ScriptDir = '', [string]$Only = '')
+param([string]$ScriptDir = '', [string]$Only = '', [ValidateRange(0, 6)][int]$Shard = 0)
 
 . (Join-Path $PSScriptRoot 'windows-test-common.ps1')
 $global:WtOnly = $Only
+$shardCount = 6
+
+if ($Only -eq '' -and $Shard -eq 0) {
+  $parts = @(foreach ($n in 1..$shardCount) {
+    $psi = [Diagnostics.ProcessStartInfo]::new($script:WtPwsh)
+    foreach ($a in @('-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', $PSCommandPath, '-Shard', [string]$n)) { $psi.ArgumentList.Add($a) }
+    if ($ScriptDir -ne '') { $psi.ArgumentList.Add('-ScriptDir'); $psi.ArgumentList.Add((Resolve-WtScriptDir $ScriptDir)) }
+    $psi.UseShellExecute = $false
+    $psi.CreateNoWindow = $true
+    # A stdin of its own, at its end: one shared with this process can hold every program the part starts.
+    $psi.RedirectStandardInput = $true
+    $psi.RedirectStandardOutput = $true
+    $psi.RedirectStandardError = $true
+    $p = [Diagnostics.Process]::Start($psi)
+    $p.StandardInput.Close()
+    [pscustomobject]@{ Number = $n; Process = $p; Out = $p.StandardOutput.ReadToEndAsync(); Err = $p.StandardError.ReadToEndAsync() }
+  })
+  foreach ($part in $parts) {
+    $why = ''
+    # Longer than any part takes on a loaded laptop. Only a process started above, and its children, is stopped.
+    if (-not $part.Process.WaitForExit(1200000)) { $why = 'It did not end in 20 minutes'; $part.Process.Kill($true) }
+    [void]$part.Out.Wait(10000)
+    $counted = 0
+    $summary = ''
+    foreach ($line in @(Get-WtLines -Text $(if ($part.Out.IsCompleted) { $part.Out.Result } else { '' }))) {
+      if ($line -cmatch '^(PASS|FAIL|SKIPPED) ') { $global:ConformanceCounts[$Matches[1]]++; $counted++; Write-Host $line }
+      elseif ($line -cmatch '^(\d+) passed, (\d+) failed, (\d+) skipped$') { $summary = $line; if ([int]$Matches[1] + [int]$Matches[2] + [int]$Matches[3] -ne $counted) { $why = 'Its summary is not its lines: ' + $line } }
+      else { Write-Host (ConvertTo-ConformanceMasked $line) }
+    }
+    if ($why -eq '' -and $summary -eq '') { $why = 'It ended with no summary, exit ' + $part.Process.ExitCode }
+    if ($why -ne '') {
+      if ($part.Err.IsCompleted) { $why += '. stderr: ' + (ConvertTo-ConformanceMasked ([string]$part.Err.Result)) }
+      Write-ConformanceResult -Name ('Part {0} of this file ran to its end' -f $part.Number) -Status FAIL -Reason $why
+    }
+  }
+  Exit-ConformanceRun
+}
+
+# A case of this file: Test-WtCase's, run when it is this part's. Every part counts the same cases in the same
+# order, so each case is one part's alone.
+$script:WtCaseNumber = 0
+function Test-WtDiskCase {
+  param([Parameter(Mandatory)][string]$Name, [Parameter(Mandatory)][scriptblock]$Body)
+  $script:WtCaseNumber++
+  if ($Shard -gt 0 -and ($script:WtCaseNumber % $shardCount) -ne ($Shard - 1)) { return }
+  Test-WtCase -Name $Name -Body $Body
+}
 
 $scriptName = 'agentspace-disk'
 $scriptPath = Join-Path (Resolve-WtScriptDir $ScriptDir) ($scriptName + '.ps1')
@@ -497,7 +549,7 @@ try {
   $wholeLine = '^D: 32\.0 GiB, \d+\.\d GiB free$'
 
   # --- A new disk -------------------------------------------------------------------------------------------------
-  Test-WtCase 'New: A RAW disk that reads as an encrypted volume never written is brought online, initialized GPT, partitioned with no letter, formatted NTFS and then given the letter' {
+  Test-WtDiskCase 'New: A RAW disk that reads as an encrypted volume never written is brought online, initialized GPT, partitioned with no letter, formatted NTFS and then given the letter' {
     $c = New-WtHost
     $r = Invoke-WtSetUp -Case $c
     Assert-WtDone -Case $c -Result $r -Line $wholeLine
@@ -510,13 +562,13 @@ try {
     Assert-Wt (@($changes | Where-Object { $_ -cmatch '^Format-Volume 1 2 NTFS ' }).Count -eq 1) 'The new partition MUST be formatted NTFS'
     Assert-WtOnLetter -Case $c
   }
-  Test-WtCase 'New: Each letter is the one asked for, and the line names it' {
+  Test-WtDiskCase 'New: Each letter is the one asked for, and the line names it' {
     $c = New-WtHost
     $r = Invoke-WtSetUp -Case $c -Letter 'G'
     Assert-WtDone -Case $c -Result $r -Line '^G: 32\.0 GiB, \d+\.\d GiB free$'
     Assert-WtOnLetter -Case $c -Letter 'G'
   }
-  Test-WtCase 'New: A finished disk run again is left as it is' {
+  Test-WtDiskCase 'New: A finished disk run again is left as it is' {
     $c = New-WtHost
     Assert-WtDone -Case $c -Result (Invoke-WtSetUp -Case $c)
     $r = Invoke-WtSetUp -Case $c
@@ -526,7 +578,7 @@ try {
   }
 
   # --- Finding the disk -------------------------------------------------------------------------------------------
-  Test-WtCase 'Find: The serial without its suffix, in capitals, is the disk' {
+  Test-WtDiskCase 'Find: The serial without its suffix, in capitals, is the disk' {
     foreach ($serial in @('vol0d00000000000000d', 'VOL0D00000000000000D_00000001.', 'vol0d00000000000000d_00000001. ')) {
       $c = New-WtHost -Disks @((New-WtDisk -Serial $serial))
       $r = Invoke-WtSetUp -Case $c
@@ -534,7 +586,7 @@ try {
       Assert-WtOnLetter -Case $c
     }
   }
-  Test-WtCase 'Find: Another volume''s disk is never touched' {
+  Test-WtDiskCase 'Find: Another volume''s disk is never touched' {
     $other = New-WtDisk -Number 2 -Serial 'vol0e00000000000000e_00000001.'
     $c = New-WtHost -Disks @($other, (New-WtDisk))
     $r = Invoke-WtSetUp -Case $c
@@ -542,13 +594,13 @@ try {
     $onTwo = @(Get-WtChanges -Case $c | Where-Object { $_ -cmatch '^\S+ 2\b' })
     Assert-Wt ($onTwo.Count -eq 0) ("Disk 2 MUST NOT be changed: {0}" -f ($onTwo -join '; '))
   }
-  Test-WtCase 'Find: Two disks of one serial are refused with nothing changed' {
+  Test-WtDiskCase 'Find: Two disks of one serial are refused with nothing changed' {
     $c = New-WtHost -Disks @((New-WtDisk), (New-WtDisk -Number 2 -Serial 'vol0d00000000000000d'))
     $r = Invoke-WtSetUp -Case $c
     Assert-WtRefused -Case $c -Result $r
     Assert-WtEqual (@(Get-WtChanges -Case $c).Count) 0 'Changes'
   }
-  Test-WtCase 'Find: A disk that appears after two refreshes of the storage cache is found' {
+  Test-WtDiskCase 'Find: A disk that appears after two refreshes of the storage cache is found' {
     $d = New-WtDisk
     $d['AppearsAfter'] = 2
     $c = New-WtHost -Disks @($d)
@@ -556,7 +608,7 @@ try {
     Assert-WtDone -Case $c -Result $r -Line $wholeLine
     Assert-Wt (@(Get-WtDiskCalls -Case $c | Where-Object { $_ -ceq 'Update-HostStorageCache' }).Count -ge 2) 'The storage cache MUST be refreshed'
   }
-  Test-WtCase 'Find: A disk that is never there is a failure after 60 seconds, with nothing changed' {
+  Test-WtDiskCase 'Find: A disk that is never there is a failure after 60 seconds, with nothing changed' {
     $c = New-WtHost -Disks @((New-WtDisk -Serial 'vol0e00000000000000e_00000001.'))
     $clock = [Diagnostics.Stopwatch]::StartNew()
     $r = Invoke-WtSetUp -Case $c
@@ -564,7 +616,7 @@ try {
     Assert-WtEqual (@(Get-WtChanges -Case $c).Count) 0 'Changes'
     Assert-Wt ($clock.Elapsed.TotalSeconds -ge 50) ("The script MUST wait up to 60 seconds, waited {0:0} s" -f $clock.Elapsed.TotalSeconds)
   }
-  Test-WtCase 'Find: The boot disk and the system disk are refused, for SetUp and for Release' {
+  Test-WtDiskCase 'Find: The boot disk and the system disk are refused, for SetUp and for Release' {
     foreach ($flag in @('IsBoot', 'IsSystem')) {
       $d = New-WtDisk
       $d[$flag] = $true
@@ -579,7 +631,7 @@ try {
   }
 
   # --- The letter -------------------------------------------------------------------------------------------------
-  Test-WtCase 'Letter [refused]: A letter held by a partition of another disk is refused before any change, naming that disk' {
+  Test-WtDiskCase 'Letter [refused]: A letter held by a partition of another disk is refused before any change, naming that disk' {
     $other = New-WtDisk -Number 2 -Serial 'vol0e00000000000000e_00000001.' -Style 'GPT'
     $c = New-WtHost -Disks @((New-WtDisk), $other) -Partitions @((New-WtPart -Disk 2 -Letter 'D' -FileSystem 'NTFS'))
     $r = Invoke-WtSetUp -Case $c
@@ -588,7 +640,7 @@ try {
     Assert-Wt ($r.Stderr -match '\b2\b') ("The line MUST name disk 2: {0}" -f $r.Stderr.Trim())
     Assert-Wt (-not (Test-Path -LiteralPath $c.Marker)) 'No marker'
   }
-  Test-WtCase 'Letter: A letter held by a volume that is on no disk, a CD drive''s, is refused before any change' {
+  Test-WtDiskCase 'Letter: A letter held by a volume that is on no disk, a CD drive''s, is refused before any change' {
     $c = New-WtHost -OtherVolumes @(@{ DriveLetter = 'D' })
     $r = Invoke-WtSetUp -Case $c
     Assert-WtRefused -Case $c -Result $r
@@ -596,7 +648,7 @@ try {
   }
 
   # --- What the disk holds ----------------------------------------------------------------------------------------
-  Test-WtCase 'Content [first-last]: A RAW disk whose first or last 4 KiB is not all zero is refused with no write, marker or not' {
+  Test-WtDiskCase 'Content [first-last]: A RAW disk whose first or last 4 KiB is not all zero is refused with no write, marker or not' {
     $size = 32GB
     foreach ($marked in @($false, $true)) {
       foreach ($at in @(0, 4095, ($size - 4096), ($size - 1))) {
@@ -609,7 +661,7 @@ try {
       }
     }
   }
-  Test-WtCase 'Content [noise]: A small write anywhere in the first 32 MiB or the last 2 MiB of a RAW disk is refused with no write, naming its place (plant dk6-noise-unchecked)' {
+  Test-WtDiskCase 'Content [noise]: A small write anywhere in the first 32 MiB or the last 2 MiB of a RAW disk is refused with no write, naming its place (plant dk6-noise-unchecked)' {
     $size = 32GB
     $shapes = @(
       # 64 bytes of text or of zeros, one lying over two blocks, the partition's coming ends among the places.
@@ -634,7 +686,7 @@ try {
       Assert-Wt (-not (Test-Path -LiteralPath $c.Marker)) 'No marker on a disk that holds something'
     }
   }
-  Test-WtCase 'Content [wiped]: A RAW disk of zeros, and one whose two ends were wiped, are refused with no write, saying what was seen and what -Remove deletes (plant dk6-noise-unchecked)' {
+  Test-WtDiskCase 'Content [wiped]: A RAW disk of zeros, and one whose two ends were wiped, are refused with no write, saying what was seen and what -Remove deletes (plant dk6-noise-unchecked)' {
     foreach ($wiped in @('all', 'ends')) {
       $c = New-WtHost
       Set-WtRawSpan -Case $c -At 0 -Length $(if ($wiped -eq 'all') { 32MB } else { 1MB }) -Value 0
@@ -646,7 +698,7 @@ try {
       Assert-Wt (-not (Test-Path -LiteralPath $c.Marker)) 'No marker'
     }
   }
-  Test-WtCase 'Content [online]: A disk whose partition table shows only once it is online is taken for what it is then' {
+  Test-WtDiskCase 'Content [online]: A disk whose partition table shows only once it is online is taken for what it is then' {
     $d = New-WtDisk
     $d['OnlineStyle'] = 'GPT'
     $c = New-WtHost -Disks @($d) -Partitions @((New-WtPart -Reserved), (New-WtPart -FileSystem 'NTFS'))
@@ -654,7 +706,7 @@ try {
     Assert-WtDone -Case $c -Result $r -Line $wholeLine
     Assert-WtEqual ((Get-WtWrites -Case $c) -join ',') 'Set-Partition' 'The writes'
   }
-  Test-WtCase 'Content: A failed read of a RAW disk is refused with no write' {
+  Test-WtDiskCase 'Content: A failed read of a RAW disk is refused with no write' {
     foreach ($how in @('gone', 'short')) {
       $c = New-WtHost
       $raw = Join-Path $c.Dir 'raw' '1'
@@ -666,7 +718,7 @@ try {
       Assert-Wt (-not (Test-Path -LiteralPath $c.Marker)) "No marker ($how)"
     }
   }
-  Test-WtCase 'Content [no-marker]: A disk with a partition table and no marker is never partitioned or formatted, though it reads as unwritten (plant dk2-marker-ignored)' {
+  Test-WtDiskCase 'Content [no-marker]: A disk with a partition table and no marker is never partitioned or formatted, though it reads as unwritten (plant dk2-marker-ignored)' {
     $shapes = @(
       , @((New-WtPart -Reserved))
       , @((New-WtPart -Reserved), (New-WtPart))
@@ -680,7 +732,7 @@ try {
       Assert-Wt (-not (Test-Path -LiteralPath $c.Marker)) 'No marker'
     }
   }
-  Test-WtCase 'Content [marker-data]: A marker on a disk whose partition holds anything formats nothing (plant dk1-format-unchecked)' {
+  Test-WtDiskCase 'Content [marker-data]: A marker on a disk whose partition holds anything formats nothing (plant dk1-format-unchecked)' {
     $offset = 17MB
     $length = 32GB - 18MB
     foreach ($fs in @('', 'RAW')) {
@@ -692,19 +744,19 @@ try {
       }
     }
   }
-  Test-WtCase 'Content [same-hash]: A partition that still reads as it did when it was made is formatted' {
+  Test-WtDiskCase 'Content [same-hash]: A partition that still reads as it did when it was made is formatted' {
     $c = New-WtHost -Marker -Hashed -Disks @((New-WtDisk -Style 'GPT')) -Partitions @((New-WtPart -Reserved), (New-WtPart))
     $r = Invoke-WtSetUp -Case $c
     Assert-WtDone -Case $c -Result $r -Line $wholeLine
     Assert-WtEqual ((Get-WtWrites -Case $c) -join ',') 'Format-Volume,Set-Partition' 'The writes'
   }
-  Test-WtCase 'Content [no-hash]: A marker with no hash and a partition already there formats nothing, saying what -Remove deletes (plant dk7-hash-late)' {
+  Test-WtDiskCase 'Content [no-hash]: A marker with no hash and a partition already there formats nothing, saying what -Remove deletes (plant dk7-hash-late)' {
     $c = New-WtHost -Marker -Disks @((New-WtDisk -Style 'GPT')) -Partitions @((New-WtPart -Reserved), (New-WtPart))
     $r = Invoke-WtSetUp -Case $c
     Assert-WtRefused -Case $c -Result $r
     Assert-Wt ($r.Stderr -match '-Remove deletes it and all it holds, and disk -Add') ("The line MUST say what -Remove deletes: {0}" -f $r.Stderr.Trim())
   }
-  Test-WtCase 'Content [written-since]: A disk written to after a run that was stopped before its partition is never formatted, and stays refused (plants dk6-noise-unchecked, dk7-hash-late)' {
+  Test-WtDiskCase 'Content [written-since]: A disk written to after a run that was stopped before its partition is never formatted, and stays refused (plants dk6-noise-unchecked, dk7-hash-late)' {
     foreach ($at in @((17MB + 5000), (32GB - 1MB - 64))) {
       $c = New-WtHost -Marker -Disks @((New-WtDisk -Style 'GPT')) -Partitions @((New-WtPart -Reserved))
       Set-WtRawSpan -Case $c -At $at -Length 64 -Text $ownText
@@ -717,7 +769,7 @@ try {
       }
     }
   }
-  Test-WtCase 'Content [outside]: A new partition that Windows puts outside what was read, at either end, is never formatted, and stays refused (plant dk7-hash-late)' {
+  Test-WtDiskCase 'Content [outside]: A new partition that Windows puts outside what was read, at either end, is never formatted, and stays refused (plant dk7-hash-late)' {
     foreach ($where in @('start', 'end', 'past')) {
       if ($where -eq 'start') { $c = New-WtHost -NewOffset 32MB }
       if ($where -eq 'end') { $c = New-WtHost -NewTail 2MB }
@@ -739,7 +791,7 @@ try {
       }
     }
   }
-  Test-WtCase 'Content: A failed read of the partition formats nothing' {
+  Test-WtDiskCase 'Content: A failed read of the partition formats nothing' {
     $c = New-WtHost -Marker -Hashed -Disks @((New-WtDisk -Style 'GPT')) -Partitions @((New-WtPart -Reserved), (New-WtPart))
     $raw = Join-Path $c.Dir 'raw' '1'
     Remove-WtFile -TestHome $testHome -Path $raw
@@ -747,14 +799,14 @@ try {
     $r = Invoke-WtSetUp -Case $c
     Assert-WtRefused -Case $c -Result $r -ReadFailed
   }
-  Test-WtCase 'Content [two-parts]: A disk with more than one partition is refused, marker or not' {
+  Test-WtDiskCase 'Content [two-parts]: A disk with more than one partition is refused, marker or not' {
     foreach ($marked in @($false, $true)) {
       $c = New-WtHost -Marker:$marked -Disks @((New-WtDisk -Style 'GPT')) -Partitions @((New-WtPart -Reserved), (New-WtPart), (New-WtPart -Number 3))
       $r = Invoke-WtSetUp -Case $c
       Assert-WtRefused -Case $c -Result $r
     }
   }
-  Test-WtCase 'Content [file-system]: A partition with a file system is never formatted, marker or not, and gets its letter' {
+  Test-WtDiskCase 'Content [file-system]: A partition with a file system is never formatted, marker or not, and gets its letter' {
     foreach ($marked in @($false, $true)) {
       $c = New-WtHost -Marker:$marked -Disks @((New-WtDisk -Style 'GPT')) -Partitions @((New-WtPart -Reserved), (New-WtPart -FileSystem 'NTFS'))
       # A file system's own bytes at the partition's start.
@@ -765,14 +817,14 @@ try {
       Assert-WtOnLetter -Case $c
     }
   }
-  Test-WtCase 'Content: A disk that has its letter already is left with it' {
+  Test-WtDiskCase 'Content: A disk that has its letter already is left with it' {
     $c = New-WtHost -Disks @((New-WtDisk -Style 'GPT')) -Partitions @((New-WtPart -Reserved), (New-WtPart -Letter 'D' -FileSystem 'NTFS'))
     $r = Invoke-WtSetUp -Case $c
     Assert-WtDone -Case $c -Result $r -Line $wholeLine
     Assert-WtEqual ((Get-WtWrites -Case $c) -join ',') '' 'The writes'
   }
 
-  Test-WtCase 'Letter [read back]: A disk whose letter Windows takes and does not show fails, with nothing on it changed again, and the next run gives it' {
+  Test-WtDiskCase 'Letter [read back]: A disk whose letter Windows takes and does not show fails, with nothing on it changed again, and the next run gives it' {
     foreach ($new in @($true, $false)) {
       if ($new) { $c = New-WtHost -FailOnce @('Set-Partition-letter-lost') } else {
         $c = New-WtHost -FailOnce @('Set-Partition-letter-lost') -Disks @((New-WtDisk -Style 'GPT')) -Partitions @((New-WtPart -Reserved), (New-WtPart -FileSystem 'NTFS'))
@@ -798,7 +850,7 @@ try {
       @{ At = 'Format-Volume'; Then = 'Format-Volume,Set-Partition' }
       @{ At = 'Set-Partition'; Then = 'Set-Partition' }
     )) {
-    Test-WtCase "Stopped: A run stopped at $($stopped.At) is finished by the same command" {
+    Test-WtDiskCase "Stopped: A run stopped at $($stopped.At) is finished by the same command" {
       $c = New-WtHost -FailOnce @($stopped.At)
       $r = Invoke-WtSetUp -Case $c
       Assert-WtFailed -Case $c -Result $r
@@ -809,7 +861,7 @@ try {
       Assert-WtOnLetter -Case $c
     }
   }
-  Test-WtCase 'Stopped [unread]: A run stopped between the partition and its hash is refused the second time, whatever hash an earlier partition left (plant dk7-hash-late)' {
+  Test-WtDiskCase 'Stopped [unread]: A run stopped between the partition and its hash is refused the second time, whatever hash an earlier partition left (plant dk7-hash-late)' {
     foreach ($old in @($false, $true)) {
       $c = if ($old) { New-WtHost -FailOnce @('New-Partition-after') -Marker -Hashed -Disks @((New-WtDisk -Style 'GPT')) -Partitions @((New-WtPart -Reserved)) } else { New-WtHost -FailOnce @('New-Partition-after') }
       Assert-WtFailed -Case $c -Result (Invoke-WtSetUp -Case $c)
@@ -818,7 +870,7 @@ try {
       Assert-Wt ($r.Stderr -match 'the marker has no hash for it, since an earlier run was stopped there or refused') ("The line: {0}" -f $r.Stderr.Trim())
     }
   }
-  Test-WtCase 'Stopped [later-write]: What a first run refuses is refused too after a run was stopped before the partition or at the format (plant dk6-noise-unchecked)' {
+  Test-WtDiskCase 'Stopped [later-write]: What a first run refuses is refused too after a run was stopped before the partition or at the format (plant dk6-noise-unchecked)' {
     foreach ($stop in @('New-Partition', 'Format-Volume')) {
       foreach ($at in @((18MB + 100), (20MB), (32MB - 64), (32GB - 2MB + 100))) {
         # The partition ends 64 KiB before the disk does, so that a part of the last 2 MiB is not in its hash.
@@ -832,7 +884,7 @@ try {
       }
     }
   }
-  Test-WtCase 'Stopped [windows-wrote]: A partition whose first MiB Windows itself wrote to when it made it is finished after a stop at the format' {
+  Test-WtDiskCase 'Stopped [windows-wrote]: A partition whose first MiB Windows itself wrote to when it made it is finished after a stop at the format' {
     $c = New-WtHost -FailOnce @('Format-Volume')
     $state = Get-WtState -Case $c
     $state['partitionWrites'] = $true
@@ -842,7 +894,7 @@ try {
     Assert-WtDone -Case $c -Result $r -Line $wholeLine
     Assert-WtOnLetter -Case $c
   }
-  Test-WtCase 'Stopped [changed-hash]: One byte changed after a run stopped at the format, at either end of the partition, is refused (plant dk1-format-unchecked)' {
+  Test-WtDiskCase 'Stopped [changed-hash]: One byte changed after a run stopped at the format, at either end of the partition, is refused (plant dk1-format-unchecked)' {
     foreach ($at in @((17MB + 5000), (32GB - 1MB - 1))) {
       $c = New-WtHost -FailOnce @('Format-Volume')
       Assert-WtFailed -Case $c -Result (Invoke-WtSetUp -Case $c)
@@ -852,7 +904,7 @@ try {
       Assert-Wt ($r.Stderr -match 'no longer reads as it did when it was made') ("The line: {0}" -f $r.Stderr.Trim())
     }
   }
-  Test-WtCase 'Stopped [midway]: A run stopped in the middle of the format is refused the second time, naming -Remove and -Add (plant dk1-format-unchecked)' {
+  Test-WtDiskCase 'Stopped [midway]: A run stopped in the middle of the format is refused the second time, naming -Remove and -Add (plant dk1-format-unchecked)' {
     $c = New-WtHost -FailOnce @('Format-Volume-midway')
     Assert-WtFailed -Case $c -Result (Invoke-WtSetUp -Case $c)
     $r = Invoke-WtSetUp -Case $c
@@ -862,14 +914,14 @@ try {
   }
 
   # --- The grow ---------------------------------------------------------------------------------------------------
-  Test-WtCase 'Grow: A larger disk''s partition is grown to its largest size, and nothing is formatted' {
+  Test-WtDiskCase 'Grow: A larger disk''s partition is grown to its largest size, and nothing is formatted' {
     $c = New-WtHost -Disks @((New-WtDisk -Style 'GPT' -SizeGiB 64)) -Partitions @((New-WtPart -Reserved), (New-WtPart -Letter 'D' -FileSystem 'NTFS' -SizeGiB 32))
     $r = Invoke-WtSetUp -Case $c -GiB 64
     Assert-WtDone -Case $c -Result $r -Line '^D: 64\.0 GiB, \d+\.\d GiB free$'
     Assert-WtEqual ((Get-WtWrites -Case $c) -join ',') 'Resize-Partition' 'The writes'
     Assert-Wt (@(Get-WtChanges -Case $c) -ccontains ('Resize-Partition 1 2 size={0}' -f (64GB - 18MB))) 'The partition MUST take its largest size'
   }
-  Test-WtCase 'Grow: A disk that shows its new size only after a refresh is waited for' {
+  Test-WtDiskCase 'Grow: A disk that shows its new size only after a refresh is waited for' {
     $d = New-WtDisk -Style 'GPT' -SizeGiB 32
     $d['SizeAfter'] = @{ refreshes = 3; size = 64GB }
     $c = New-WtHost -Disks @($d) -Partitions @((New-WtPart -Reserved), (New-WtPart -Letter 'D' -FileSystem 'NTFS' -SizeGiB 32))
@@ -877,7 +929,7 @@ try {
     Assert-WtDone -Case $c -Result $r -Line '^D: 64\.0 GiB, \d+\.\d GiB free$'
     Assert-WtEqual ((Get-WtWrites -Case $c) -join ',') 'Resize-Partition' 'The writes'
   }
-  Test-WtCase 'Grow [renumbered]: A disk that comes back under another number while its size is waited for is refused, and the disk that took its number is not touched' {
+  Test-WtDiskCase 'Grow [renumbered]: A disk that comes back under another number while its size is waited for is refused, and the disk that took its number is not touched' {
     foreach ($style in @('RAW', 'GPT')) {
       # Disk 1 shows 32 GiB, then comes back as disk 3 of 64 GiB, while another volume, never written, is disk 1.
       $d = New-WtDisk -Style $style
@@ -894,7 +946,7 @@ try {
       Assert-Wt (-not (Test-Path -LiteralPath $c.Marker)) 'No marker'
     }
   }
-  Test-WtCase 'Grow [late]: A disk that never shows its new size is a failure after 60 seconds with nothing changed, set up or RAW' {
+  Test-WtDiskCase 'Grow [late]: A disk that never shows its new size is a failure after 60 seconds with nothing changed, set up or RAW' {
     foreach ($style in @('GPT', 'RAW')) {
       $parts = if ($style -eq 'GPT') { @((New-WtPart -Reserved), (New-WtPart -Letter 'D' -FileSystem 'NTFS' -SizeGiB 32)) } else { @() }
       $d = New-WtDisk -Style $style
@@ -909,7 +961,7 @@ try {
       Assert-Wt (-not (Test-Path -LiteralPath $c.Marker)) 'No marker'
     }
   }
-  Test-WtCase 'Grow: A partition within 1 MiB of its largest size is not resized' {
+  Test-WtDiskCase 'Grow: A partition within 1 MiB of its largest size is not resized' {
     $part = New-WtPart -Letter 'D' -FileSystem 'NTFS' -SizeGiB 32
     $part.Size = 32GB - 18MB - 1MB
     $c = New-WtHost -Disks @((New-WtDisk -Style 'GPT')) -Partitions @((New-WtPart -Reserved), $part)
@@ -919,7 +971,7 @@ try {
   }
 
   # --- Release ----------------------------------------------------------------------------------------------------
-  Test-WtCase 'Release: The disk is taken offline and the marker removed, and nothing is written to it' {
+  Test-WtDiskCase 'Release: The disk is taken offline and the marker removed, and nothing is written to it' {
     $d = New-WtDisk -Style 'GPT'
     $d.IsOffline = $false
     $c = New-WtHost -Marker -Disks @($d) -Partitions @((New-WtPart -Reserved), (New-WtPart -Letter 'D' -FileSystem 'NTFS'))
@@ -928,7 +980,7 @@ try {
     Assert-WtEqual ((Get-WtChanges -Case $c) -join '; ') 'Set-Disk 1 IsOffline=True' 'The changes'
     Assert-Wt (-not (Test-Path -LiteralPath $c.Marker)) 'The marker MUST be gone'
   }
-  Test-WtCase 'Release: A disk that is not there is exit 0, saying so, with nothing changed' {
+  Test-WtDiskCase 'Release: A disk that is not there is exit 0, saying so, with nothing changed' {
     $c = New-WtHost -Disks @((New-WtDisk -Serial 'vol0e00000000000000e_00000001.'))
     $r = Invoke-WtRelease -Case $c
     Assert-WtDone -Case $c -Result $r -Line '^[A-Z]'
@@ -936,7 +988,7 @@ try {
   }
 
   # --- Usage ------------------------------------------------------------------------------------------------------
-  Test-WtCase 'Usage: A command line that is neither form is exit 2 with nothing changed' {
+  Test-WtDiskCase 'Usage: A command line that is neither form is exit 2 with nothing changed' {
     foreach ($arguments in @('', "-Volume $volD", "-SetUp -Volume $volD")) {
       $c = New-WtHost
       $r = Invoke-WtDisk -Case $c -Arguments $arguments
@@ -946,7 +998,7 @@ try {
     }
   }
 
-  Test-WtCase 'Seam: Nothing was written outside the throwaway home' { Assert-WtRealMarkUnchanged -Before $realBefore }
+  Test-WtCase ('Seam: Nothing was written outside the throwaway home' + $(if ($Shard -gt 0) { ', by part ' + $Shard })) { Assert-WtRealMarkUnchanged -Before $realBefore }
 } finally {
   Remove-ConformanceHome -ConformanceHome $testHome
 }

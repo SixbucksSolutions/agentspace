@@ -12,8 +12,9 @@
 # no window appears: a live check on a GPU host does.
 #
 # The commands run under it are pwsh (this test's own) with a probe script this file writes, and cmd.exe, both by
-# full path. No process is ended but by the exact ID of one that a case started. A label in brackets names the plant
-# that fails the case.
+# full path. No process is ended but one that a case started: through the Process the case holds, or, for one that
+# was noted or listed, by its number and its start time together, never by its number alone, which Windows gives
+# again. A label in brackets names the plant that fails the case.
 #
 # No case MAY raise a Windows message box, whatever the program under test does: this process turns them off for
 # itself before the first case (SetErrorMode), and every process it starts inherits that. The one case that starts a
@@ -58,7 +59,7 @@ function New-Child([int]$Seconds, [string]$Note) {
   $i = [Diagnostics.ProcessStartInfo]::new($pw); $i.UseShellExecute = $false
   foreach ($a in @('-NoProfile', '-NonInteractive', '-Command', "Start-Sleep -Seconds $Seconds")) { $i.ArgumentList.Add($a) }
   $c = [Diagnostics.Process]::Start($i)
-  [IO.File]::WriteAllText($Note, "$PID $($c.Id)")
+  [IO.File]::WriteAllText($Note, "$PID $([Diagnostics.Process]::GetCurrentProcess().StartTime.ToFileTimeUtc()) $($c.Id) $($c.StartTime.ToFileTimeUtc())")
   return $c
 }
 switch ($mode) {
@@ -88,7 +89,7 @@ switch ($mode) {
     $to = @($more[1].Split('/') | ForEach-Object { [IO.Pipes.AnonymousPipeClientStream]::new('Out', [Microsoft.Win32.SafeHandles.SafePipeHandle]::new([P.H]::GetStdHandle([int]$_), $false)) })
     $clock = [Diagnostics.Stopwatch]::StartNew()
     $end = 'nobody left'
-    try { while ($clock.Elapsed.TotalSeconds -lt [int]$more[2]) { foreach ($one in $to) { Send-Text $one 'line' }; Start-Sleep -Milliseconds 20 }; $end = 'still written' } catch { }
+    try { while ($clock.Elapsed.TotalSeconds -lt [int]$more[2]) { foreach ($one in $to) { Send-Text $one 'line'; Start-Sleep -Milliseconds 5 }; Start-Sleep -Milliseconds 20 }; $end = 'still written' } catch { }
     [IO.File]::WriteAllText($more[0], $end)
     exit 6
   }
@@ -111,7 +112,7 @@ exit 0
 '@
 Write-WtText -TestHome $testHome -Path $probe -Text $probeText
 
-# A case's folder, its proof file an hour old, and a note a command writes its process IDs in.
+# A case's folder, its proof file an hour old, and a note a command writes its processes in.
 function New-WtDesk {
   $dir = New-WtCase -TestHome $testHome
   $c = [pscustomobject]@{ Dir = $dir; Alive = (Join-Path $dir 'alive'); Note = (Join-Path $dir 'note.txt'); Old = (Get-WtUnixNow) - 3600 }
@@ -182,11 +183,12 @@ function Get-WtCommandMode([string]$Place) {
       Start-Sleep -Milliseconds 200
     }
     throw 'The command never started'
-  } finally { $p.StandardInput.Close(); if (-not $p.WaitForExit(20000)) { Stop-WtOwn @($p.Id) } }
+  } finally { $p.StandardInput.Close(); if (-not $p.WaitForExit(20000)) { Stop-WtOwn @($p) } }
 }
 function Get-WtProbe([string[]]$Rest) { return @('--', $script:WtPwsh, '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', $probe) + $Rest }
 
-# The program's pipes on this machine, and those that came since a look, which two runs of this file at once would mix.
+# The program's pipes on this machine, and those that came since a look. Nothing tells one run's from another's, so a
+# run of this file waits until no other one is on (below).
 function Get-WtDeskPipes { return @([IO.Directory]::GetFiles('\\.\pipe\') | Where-Object { $_ -like '*agentspace-desktop-*' }) }
 function Wait-WtDeskPipes([string[]]$Before) {
   $made = @()
@@ -194,27 +196,56 @@ function Wait-WtDeskPipes([string[]]$Before) {
   return $made
 }
 
-# The process IDs a command noted, its own first and its child's second.
+# The numbers a command noted: for one with a child, its own number and start time (UTC file time) and then the
+# child's; for 'fill', its number and a count of bytes.
 function Read-WtDeskNote($Case) {
   # Longer than the 30 seconds the program itself waits for its worker.
   for ($i = 0; $i -lt 450; $i++) {
-    if (Test-Path -LiteralPath $Case.Note) { $t = Read-WtText -Path $Case.Note; if ($t -match '^(\d+) (\d+)$') { return @([int]$Matches[1], [int]$Matches[2]) } }
+    # The command MAY be writing it, which refuses the read.
+    if (Test-Path -LiteralPath $Case.Note) { $t = try { Read-WtText -Path $Case.Note } catch { '' }; if ($t -match '^\d+ \d+( \d+ \d+)?$') { return [long[]]($t -split ' ') } }
     Start-Sleep -Milliseconds 100
   }
   throw 'The command never started'
 }
-function Test-WtRuns([int]$ProcessId) { return $null -ne (Get-Process -Id $ProcessId -ErrorAction SilentlyContinue) }
-function Wait-WtGone([int[]]$ProcessIds, [int]$Seconds) {
+# The two processes a command with a child noted, its own first and the child second.
+function Read-WtDeskProcesses($Case) {
+  $n = @(Read-WtDeskNote $Case)
+  if ($n.Count -ne 4) { throw 'The note does not hold two processes' }
+  return @([pscustomobject]@{ Id = [int]$n[0]; Started = $n[1] }, [pscustomobject]@{ Id = [int]$n[2]; Started = $n[3] })
+}
+# Whether a noted process still runs: a process with its number that started at another time is not it. One whose
+# start cannot be read is not the test's user's, so it is not it either.
+function Test-WtRuns($Noted) {
+  $p = Get-Process -Id $Noted.Id -ErrorAction SilentlyContinue
+  if ($null -eq $p) { return $false }
+  try { return [math]::Abs($p.StartTime.ToFileTimeUtc() - $Noted.Started) -le [TimeSpan]::TicksPerMillisecond } catch { return $false }
+}
+function Wait-WtGone([object[]]$Noted, [int]$Seconds) {
   $clock = [Diagnostics.Stopwatch]::StartNew()
-  while ($clock.Elapsed.TotalSeconds -lt $Seconds) { if (@($ProcessIds | Where-Object { Test-WtRuns $_ }).Count -eq 0) { return $true }; Start-Sleep -Milliseconds 200 }
+  while ($clock.Elapsed.TotalSeconds -lt $Seconds) { if (@($Noted | Where-Object { Test-WtRuns $_ }).Count -eq 0) { return $true }; Start-Sleep -Milliseconds 200 }
   return $false
 }
-# Ends what a case started and left, by its exact ID.
-function Stop-WtOwn([int[]]$ProcessIds) { foreach ($id in $ProcessIds) { Stop-Process -Id $id -Force -ErrorAction SilentlyContinue } }
+# Ends what a case started and left: a Process the case holds through that object, and any other, with an Id and a
+# Started, only while the number is still that process's (Stop-WtProcess). It MUST NOT end one by its number alone.
+function Stop-WtOwn([object[]]$Own) {
+  foreach ($one in $Own) {
+    if ($one -is [Diagnostics.Process]) { try { $one.Kill() } catch { } } else { [void](Stop-WtProcess -Id $one.Id -Started $one.Started) }
+  }
+}
 
+# One run of this file at a time on a machine, since it looks at the machine's list of pipes. A run that was ended
+# while it held this leaves it to the next one.
+$turn = $null
+$myTurn = $false
 try {
   Assert-WtScriptExists -Path $scriptPath
   $realBefore = Get-WtRealMark
+  $turn = [Threading.Mutex]::new($false, 'Global\agentspace-test-desktop')
+  try {
+    $myTurn = $turn.WaitOne(0)
+    if (-not $myTurn) { Write-Host 'Another run of this file is on, so this one waits for its turn.'; $myTurn = $turn.WaitOne([TimeSpan]::FromMinutes(90)) }
+  } catch [Threading.AbandonedMutexException] { $myTurn = $true }
+  if (-not $myTurn) { throw 'This run did not get its turn in 90 minutes: other runs of this file were on' }
 
   # --- The exit code ----------------------------------------------------------------------------------------------
   Test-WtCase 'Exit [D-EXIT]: The command''s exit code is the program''s' {
@@ -348,17 +379,17 @@ try {
         Assert-WtEqual (Read-WtText -Path $c.Note) 'nobody left' ("How the writes to {0} ended" -f $which)
         Assert-Wt ($clock.Elapsed.TotalSeconds -lt 15) ("It took {0:N0} seconds" -f $clock.Elapsed.TotalSeconds)
         Assert-WtEqual $p.ExitCode 6 'Exit code'
-      } finally { Stop-WtOwn @($p.Id) }
+      } finally { Stop-WtOwn @($p) }
     }
   }
-  # The process that stands for sshd's is one this case starts, and it is ended by its exact ID or left running.
-  Test-WtCase 'Connection [D-CLOSED] [D-DROPPED] [D-DROPPED-LATE] [D-CONN-STAMP] [D-CONN-GONE]: A closed pipe is told to the command, a lost connection leaves it running to its own end, and neither is stamped after that' {
+  # The process that stands for sshd's is one this case starts, and it is ended through its own Process or left running.
+  Test-WtCase 'Connection [D-CLOSED] [D-DROPPED] [D-DROPPED-LATE] [D-CONN-STAMP] [D-CONN-GONE]: A closed pipe is told to the command, a lost connection leaves it running to its own end, and neither is stamped after that (plant dt1-two-looks)' {
     foreach ($way in 'closed', 'lost', 'lost late', 'lost before the client looked') {
       $c = New-WtDesk
-      $sshd = Start-WtDeskProcess $c @('-Command', 'Start-Sleep -Seconds 120') @{ POWERSHELL_TELEMETRY_OPTOUT = '1' }
-      $sshdId = $sshd.Id
-      # Windows lets an ended process be opened for as long as anybody holds it, so it is let go here.
-      if ($way -clike '*looked') { $sshd.Kill(); [void]$sshd.WaitForExit(5000); $sshd.Dispose() }
+      # One that is gone is a number no process has, which Windows refuses as it does an ended one's. An ended one's own
+      # number can be another process's before the client looks, and the connection is then there.
+      $sshdId = 2147483644
+      if ($way -cnotlike '*looked') { $sshd = Start-WtDeskProcess $c @('-Command', 'Start-Sleep -Seconds 120') @{ POWERSHELL_TELEMETRY_OPTOUT = '1' }; $sshdId = $sshd.Id }
       $p = Start-WtDesk -Case $c -Arguments (Get-WtProbe @('until', $c.Note, '-11/-12', '9')) -Extra @{ AGENTSPACE_DESKTOP_CONNECTION = [string]$sshdId; AGENTSPACE_TOUCH_SECONDS = '1' }
       try {
         foreach ($stream in $p.StandardOutput.BaseStream, $p.StandardError.BaseStream) { Assert-Wt ($stream.Read([byte[]]::new(4), 0, 4) -gt 0) 'The command MUST have written' }
@@ -373,7 +404,7 @@ try {
         Assert-Wt ([math]::Abs($at - $end) -lt 3500) ("It MUST have been stamped until its end when it was {0}: the last stamp is {1} ms after it" -f $way, ($at - $end))
         Start-Sleep -Seconds 3
         Assert-WtEqual (Get-WtDeskAlive $c) $at ("The proof file's time after the end when it was {0}" -f $way)
-      } finally { Stop-WtOwn @($p.Id); if ($way -cnotlike '*looked') { Stop-WtOwn @($sshdId) } }
+      } finally { Stop-WtOwn @($p); if ($way -cnotlike '*looked') { Stop-WtOwn @($sshd) } }
     }
   }
   # The desktop answers only after the connection has gone: its worker is started here, by hand, once sshd's stand-in, the
@@ -398,10 +429,10 @@ try {
       for ($i = 0; $i -lt 300 -and -not (Test-Path -LiteralPath $c.Note); $i++) { Start-Sleep -Milliseconds 100 }
       Start-Sleep -Milliseconds 300
       Assert-WtEqual (Read-WtText -Path $c.Note) 'still written' 'How the writes ended'
-    } finally { Stop-WtOwn @($sshd.Id); if ($null -ne $worker) { [void]$worker.WaitForExit(10000); Stop-WtOwn @($worker.Id) } }
+    } finally { Stop-WtOwn @($sshd); if ($null -ne $worker) { [void]$worker.WaitForExit(10000); Stop-WtOwn @($worker) } }
   }
-  # A copy of cmd.exe under a name that begins with sshd starts the caller, and is ended by its exact ID. Git Bash runs
-  # a command that is not its last one in a process whose parent has gone, so there the shim's part shows.
+  # A copy of cmd.exe under a name that begins with sshd starts the caller, and is ended through its own Process. Git
+  # Bash runs a command that is not its last one in a process whose parent has gone, so there the shim's part shows.
   Test-WtCase 'Connection [D-WALK] [D-WALK-BASH]: The connection is the nearest ancestor whose name begins with sshd, from PowerShell and from Git Bash' {
     $sshdExe = Join-Path $testHome.Root 'sshd-wt.exe'
     Copy-Item -LiteralPath $cmdExe -Destination (Assert-ConformancePath -ConformanceHome $testHome -Path $sshdExe)
@@ -427,7 +458,7 @@ try {
         for ($i = 0; $i -lt 300 -and -not (Test-Path -LiteralPath $c.Note); $i++) { Start-Sleep -Milliseconds 100 }
         Start-Sleep -Milliseconds 300
         Assert-WtEqual (Read-WtText -Path $c.Note) 'still written' ("How the writes ended from {0}" -f $way)
-      } finally { Stop-WtOwn @($sshd.Id) }
+      } finally { Stop-WtOwn @($sshd) }
     }
   }
   Test-WtCase 'Output [D-ONEFILE]: Output and errors sent to one file are both there whole' {
@@ -488,13 +519,13 @@ try {
     $c = New-WtDesk
     $before = Get-WtDeskPipes
     $p = Start-WtDesk -Case $c -Arguments (Get-WtProbe @('show')) -Extra @{ AGENTSPACE_DESKTOP_WORKER = 'none'; WT_PLAIN = 'From the caller' }
-    $own = @($p.Id)
+    $own = @($p)
     try {
       $made = Wait-WtDeskPipes $before
       Assert-WtEqual $made.Count 4 'Pipes, of this case''s client alone'
       $name = ($made | Where-Object { $_ -like '*-control' }) -replace '^.*pipe\\', '' -replace '-control$', ''
       $worker = Start-WtDeskProcess $c @('-File', $scriptPath, '--worker', $name) @{ POWERSHELL_TELEMETRY_OPTOUT = '1'; WT_PLAIN = $null; WT_WORKER = 'From the worker' }
-      $own += $worker.Id
+      $own += $worker
       $out = $p.StandardOutput.ReadToEndAsync()
       $p.StandardInput.Close()
       Assert-Wt ($p.WaitForExit(60000)) 'The client MUST end'
@@ -509,13 +540,13 @@ try {
     $before = Get-WtDeskPipes
     $line = 'echo %WT_PLAIN%/%WT_WORKER%/%PSModulePath%'
     $p = Start-WtDesk -Case $c -Arguments @('--', $cmdExe, '/c', $line) -Extra @{ AGENTSPACE_DESKTOP_SIGNED_IN = 'other'; AGENTSPACE_DESKTOP_WORKER = 'none'; WT_PLAIN = 'From the caller'; PSModulePath = 'C:\wt caller' }
-    $own = @($p.Id)
+    $own = @($p)
     try {
       $made = Wait-WtDeskPipes $before
       Assert-WtEqual $made.Count 4 'Pipes, of this case''s client alone'
       $name = ($made | Where-Object { $_ -like '*-control' }) -replace '^.*pipe\\', '' -replace '-control$', ''
       $worker = Start-WtDeskProcess $c @('-File', $scriptPath, '--worker', $name) @{ POWERSHELL_TELEMETRY_OPTOUT = '1'; WT_PLAIN = $null; WT_WORKER = 'From the worker'; PSModulePath = 'C:\wt worker' }
-      $own += $worker.Id
+      $own += $worker
       $out = $p.StandardOutput.ReadToEndAsync()
       $p.StandardInput.Close()
       Assert-Wt ($p.WaitForExit(60000)) 'The client MUST end'
@@ -579,8 +610,8 @@ try {
       $run = Join-Path $c.Dir 'run.sh'
       Write-WtText -TestHome $testHome -Path $run -Text ($words + " &`nfor i in {1..400}; do [ -e note.txt ] && break; sleep 0.1; done`nsleep 1`nkill `$!`nwait`n")
       $r = Invoke-WtDesk -Case $c -InPowerShell "& '$gitBash' '$run'"
-      $ids = @(Read-WtDeskNote $c)
-      try { Assert-Wt (Wait-WtGone $ids 10) 'The command and its child MUST end when the shim is killed' } finally { Stop-WtOwn $ids }
+      $noted = @(Read-WtDeskProcesses $c)
+      try { Assert-Wt (Wait-WtGone $noted 10) 'The command and its child MUST end when the shim is killed' } finally { Stop-WtOwn $noted }
     }
   } else {
     foreach ($name in $bashNames) { Write-ConformanceResult -Name $name -Status SKIPPED -Reason 'Git Bash is not in its usual folder here' }
@@ -638,37 +669,37 @@ try {
       try { $allowed += [Security.Principal.NTAccount]::new([Environment]::MachineName, 'agent').Translate([Security.Principal.SecurityIdentifier]).Value } catch { }
       Assert-Wt (@($rules).Count -ge 2) 'The pipe MUST have its own rules'
       Assert-WtEqual @($rules | Where-Object { $allowed -notcontains $_.IdentityReference.Value }).Count 0 'Rules for anyone else'
-    } finally { Stop-WtOwn @($p.Id) }
+    } finally { Stop-WtOwn @($p) }
   }
 
   # --- When the command ends -----------------------------------------------------------------------------------------------------
   Test-WtCase 'End [D-DRAIN] [D-CHILDREN]: A child that holds the output delays the end by 2 seconds at most, loses no output, and is left alone' {
     $c = New-WtDesk
     $r = Invoke-WtDesk -Case $c -Arguments (Get-WtProbe @('hold', $c.Note, '25'))
-    $ids = Read-WtDeskNote $c
+    $noted = @(Read-WtDeskProcesses $c)
     try {
       Assert-WtEqual $r.ExitCode 3 'Exit code'
       Assert-WtEqual $r.Stdout 'Whole' 'stdout'
       Assert-Wt ($r.Seconds -lt 15) ("It took {0:N0} seconds, and the child holds the output for 25" -f $r.Seconds)
-      Assert-Wt (Test-WtRuns $ids[1]) 'The child of a command that ended by itself MUST be left alone'
-    } finally { Stop-WtOwn @($ids[1]) }
+      Assert-Wt (Test-WtRuns $noted[1]) 'The child of a command that ended by itself MUST be left alone'
+    } finally { Stop-WtOwn @($noted[1]) }
   }
   Test-WtCase 'Lost [D-LOST] [D-TREE] [D-AFTER]: When the client is killed, the command and its child end, and nothing stamps any more' {
     $c = New-WtDesk
     $p = Start-WtDesk -Case $c -Arguments (Get-WtProbe @('wait', $c.Note)) -Extra @{ AGENTSPACE_TOUCH_SECONDS = '1' }
-    $ids = @()
+    $noted = @()
     try {
-      $ids = Read-WtDeskNote $c
-      Assert-Wt ((Test-WtRuns $ids[0]) -and (Test-WtRuns $ids[1])) 'The command and its child MUST run before the client is lost'
+      $noted = @(Read-WtDeskProcesses $c)
+      Assert-Wt ((Test-WtRuns $noted[0]) -and (Test-WtRuns $noted[1])) 'The command and its child MUST run before the client is lost'
       $p.Kill()
       [void]$p.WaitForExit(5000)
-      Assert-Wt (Wait-WtGone @($ids[0]) 10) 'The command MUST end when the client is lost'
-      Assert-Wt (Wait-WtGone @($ids[1]) 10) 'The command''s child MUST end too'
+      Assert-Wt (Wait-WtGone @($noted[0]) 10) 'The command MUST end when the client is lost'
+      Assert-Wt (Wait-WtGone @($noted[1]) 10) 'The command''s child MUST end too'
       $at = Get-WtDeskAlive $c
       Assert-Wt ($at -gt $c.Old * 1000) 'The proof file MUST have been stamped while the command ran'
       Start-Sleep -Seconds 3
       Assert-WtEqual (Get-WtDeskAlive $c) $at 'The proof file''s time after the client was lost'
-    } finally { Stop-WtOwn (@($p.Id) + $ids) }
+    } finally { Stop-WtOwn (@($p) + $noted) }
   }
 
   # The pipes are this case's own, and so is the worker. The command may be ended before it says a word, so it is looked
@@ -689,10 +720,10 @@ try {
       foreach ($pipe in $pipes) { $pipe.Dispose() }
       Assert-Wt ($worker.WaitForExit(20000)) 'The worker MUST end'
       Start-Sleep -Seconds 1
-      $left = @(Get-CimInstance Win32_Process | Where-Object { $_.ProcessId -ne $PID -and $_.CommandLine -and $_.CommandLine.Contains($mark) } | ForEach-Object { [int]$_.ProcessId })
+      $left = @(Get-CimInstance Win32_Process | Where-Object { $_.ProcessId -ne $PID -and $_.CommandLine -and $_.CommandLine.Contains($mark) } | ForEach-Object { [pscustomobject]@{ Id = [int]$_.ProcessId; Started = $_.CreationDate } })
       Stop-WtOwn $left
       Assert-WtEqual $left.Count 0 'Commands left running'
-    } finally { foreach ($pipe in $pipes) { $pipe.Dispose() }; Stop-WtOwn @($worker.Id) }
+    } finally { foreach ($pipe in $pipes) { $pipe.Dispose() }; Stop-WtOwn @($worker) }
   }
 
   # --- The proof of life --------------------------------------------------------------------------------------------------------------
@@ -730,6 +761,8 @@ try {
 
   Test-WtCase 'Seam: Nothing was written outside the throwaway home' { Assert-WtRealMarkUnchanged -Before $realBefore }
 } finally {
+  if ($myTurn) { $turn.ReleaseMutex() }
+  if ($null -ne $turn) { $turn.Dispose() }
   Remove-ConformanceHome -ConformanceHome $testHome
 }
 

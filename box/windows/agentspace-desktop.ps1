@@ -527,11 +527,14 @@ try {
         [void][Threading.Tasks.Task]::WaitAny($tasks.ToArray(), $wait)
         # The end of the caller's input reaches the command; an output the caller no longer reads is closed to it.
         if ($null -ne $inCopy -and $inCopy.IsCompleted) { $inPipe.Dispose(); $inCopy = $null }
-        # When it was the connection that broke, what the command writes is read on and thrown away.
-        if ($null -ne $outCopy -and $outCopy.IsFaulted -and (Test-DesktopConnectionLost)) { $outCopy = $outPipe.CopyToAsync([IO.Stream]::Null) }
-        if ($null -ne $errCopy -and $errCopy.IsFaulted -and (Test-DesktopConnectionLost)) { $errCopy = $errPipe.CopyToAsync([IO.Stream]::Null) }
-        if ($null -ne $outCopy -and $outCopy.IsCompleted) { $outPipe.Dispose(); $outCopy = $null }
-        if ($null -ne $errCopy -and $errCopy.IsCompleted) { $errPipe.Dispose(); $errCopy = $null }
+        # When it was the connection that broke, what the command writes is read on and thrown away. Whether a copy has
+        # ended MUST be looked at once: one that broke between two looks would be closed to a command that has to run on.
+        if ($null -ne $outCopy -and $outCopy.IsCompleted) {
+            if ($outCopy.IsFaulted -and (Test-DesktopConnectionLost)) { $outCopy = $outPipe.CopyToAsync([IO.Stream]::Null) } else { $outPipe.Dispose(); $outCopy = $null }
+        }
+        if ($null -ne $errCopy -and $errCopy.IsCompleted) {
+            if ($errCopy.IsFaulted -and (Test-DesktopConnectionLost)) { $errCopy = $errPipe.CopyToAsync([IO.Stream]::Null) } else { $errPipe.Dispose(); $errCopy = $null }
+        }
         if ($read.IsCompleted) {
             $count = $read.GetAwaiter().GetResult()
             if ($count -eq 0) { break }

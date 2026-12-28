@@ -51,9 +51,9 @@
 #    run; otherwise it reports FAIL and runs nothing. It asserts exit 1, the page's exact message as
 #    the whole of stderr, nothing on stdout, no tripwire started, the throwaway home unchanged byte
 #    for byte (but for PowerShell 7's own startup cache, whose name is kept and whose bytes PowerShell
-#    rewrites at each start), and C:\ProgramData\agentspace unchanged by its names and their count,
-#    never its contents. The full paths are the main defence and the tripwires belt and braces: a
-#    guard broken on a bare call is caught too. agentspace-dcv.ps1 MUST NOT be started on the laptop
+#    rewrites at each start), and that the script loaded the refusal watch and went nowhere near the
+#    machine's own agentspace folder (windows-test-common.ps1). The full paths are the main defence and the
+#    tripwires belt and braces: a guard broken on a bare call is caught too. agentspace-dcv.ps1 MUST NOT be started on the laptop
 #    without its seam, since DCV and Tailscale may really be there, so its case runs a copy cut right
 #    after the guard (New-WtGuardOnlyCopy): a guard that let the run through ends it with exit 99. It is
 #    given -Start, a form that agent may run and the laptop's user may not. agentspace-forwards.ps1 is run
@@ -460,14 +460,6 @@ function Get-WtHomeMark {
   return ($rows -join "`n")
 }
 
-# The names in the machine's agentspace folder and their count, never its contents.
-function Get-WtMachineNames {
-  $p = Join-Path ([Environment]::GetFolderPath('CommonApplicationData')) 'agentspace'
-  if (-not (Test-Path -LiteralPath $p)) { return 'absent' }
-  $names = @(Get-ChildItem -LiteralPath $p -Force -Name | Sort-Object)
-  return ('{0}|{1}' -f $names.Count, ($names -join '/'))
-}
-
 # Pin P15's tripwires: every program the four guarded scripts could start by bare name, by their own
 # lines or through a script they start (the patch run starts agentspace-tools.ps1, which starts
 # winget), the PowerShells and the system programs that change a machine among them. Each is a .cmd in
@@ -614,17 +606,19 @@ try {
       foreach ($row in $guarded.Values) { foreach ($v in $row.Seam) { $seam[$v] = $null } }
       $want = '{0}: without its test seam it runs only as {1}; nothing was done' -f $baseCopy, $guarded[$baseCopy].Account
       $homeBefore = Get-WtHomeMark
-      $machineBefore = Get-WtMachineNames
+      $leaksBefore = @(Get-WtLeaks -Before $realBefore)
+      $watchedBefore = Get-WtWatchedCount
       $r = Invoke-WtTripwired -Arguments (@('-File', $p) + @($guarded[$baseCopy].Arguments | Where-Object { $null -ne $_ })) -Seam $seam -TimeoutSeconds 60
       $homeAfter = Get-WtHomeMark
-      $machineAfter = Get-WtMachineNames
+      $leaks = @(Get-WtLeaks -Before $realBefore | Select-Object -Skip $leaksBefore.Count)
       Assert-Wt (-not $r.TimedOut) 'The run MUST end at once, and it timed out'
       Assert-WtNoTripwire -Result $r
       Assert-WtEqual $r.ExitCode 1 'Exit code'
       Assert-Wt ($r.StdoutBytes.Length -eq 0) ('stdout MUST be empty: {0}' -f (Format-WtBytes $r.StdoutBytes))
       Assert-WtEqual ($r.Stderr.TrimEnd("`r", "`n")) $want 'stderr, the whole of it'
       Assert-Wt ($homeAfter -ceq $homeBefore) 'The throwaway home MUST be unchanged'
-      Assert-Wt ($machineAfter -ceq $machineBefore) ("The machine's agentspace folder MUST be unchanged: {0} before, {1} after" -f ($machineBefore -split '\|')[0], ($machineAfter -split '\|')[0])
+      Assert-Wt ((Get-WtWatchedCount) -gt $watchedBefore) 'Not shown: the run did not load the refusal watch'
+      Assert-Wt ($leaks.Count -eq 0) ("It MUST NOT go to the machine's agentspace folder: {0}" -f ($leaks -join ' / '))
     }
   }
 

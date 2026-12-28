@@ -554,7 +554,7 @@ try {
     [void](Invoke-WtInstall -Case $c)
     Assert-WtEqual ((Get-WtSnapshot -Path (Split-Path -Parent $testHome.StateDir)) + (Get-WtSnapshot -Path $testHome.SshDir)) $before 'The home''s .agentspace and .ssh'
   }
-  Test-WtCase 'Seam: Nothing was written outside the throwaway home' { Assert-WtRealMarkUnchanged -Before $realBefore }
+  Test-WtCase 'Seam: Nothing was written outside the throwaway home (plant lk4-leak-by-child)' { Assert-WtRealMarkUnchanged -Before $realBefore }
 } finally {
   Remove-ConformanceHome -ConformanceHome $testHome
 }

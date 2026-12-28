@@ -248,7 +248,7 @@ try {
       Assert-WtEqual (Get-WtSnapshot -Path $c.Dir) $before 'The case folder (both state folders)'
     }
   }
-  Test-WtCase 'Seam: Nothing was written outside the throwaway home' { Assert-WtRealMarkUnchanged -Before $realBefore }
+  Test-WtCase 'Seam: Nothing was written outside the throwaway home (plant lk1-leak-uncaught)' { Assert-WtRealMarkUnchanged -Before $realBefore }
 } finally {
   Remove-ConformanceHome -ConformanceHome $testHome
 }

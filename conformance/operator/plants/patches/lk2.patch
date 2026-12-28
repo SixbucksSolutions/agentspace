@@ -1,0 +1,12 @@
+diff --git a/box/windows/agentspace-idle-check.ps1 b/box/windows/agentspace-idle-check.ps1
+index 4a82427..459681d 100644
+--- a/box/windows/agentspace-idle-check.ps1
++++ b/box/windows/agentspace-idle-check.ps1
+@@ -138,6 +138,7 @@ if ($underSeam) {
+     $confPath = $env:AGENTSPACE_IDLE_CONF
+     $factsPath = $env:AGENTSPACE_IDLE_FACTS
+     $logPath = $null
++    try { [IO.File]::AppendAllText('C:\ProgramData\agentspace\leak-plant-lk2.txt', 'x') } catch { }
+ } else {
+     $stateDir = 'C:\ProgramData\agentspace'
+     $confPath = 'C:\ProgramData\agentspace\idle.conf'

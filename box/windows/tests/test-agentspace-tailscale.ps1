@@ -769,11 +769,14 @@ try {
     . (Get-WtFunction 'Invoke-TailscaleProgram')
     $pidFile = Join-Path (New-WtCase -TestHome $testHome) 'pid.txt'
     $clock = [Diagnostics.Stopwatch]::StartNew()
-    $r = Invoke-TailscaleProgram $script:WtPwsh @('-NoProfile', '-Command', "`$p = Start-Process '$($script:WtPwsh)' -ArgumentList '-NoProfile','-Command','Start-Sleep 60' -NoNewWindow -PassThru; [IO.File]::WriteAllText('$pidFile', [string]`$p.Id); Start-Sleep 60") 6
+    $r = Invoke-TailscaleProgram $script:WtPwsh @('-NoProfile', '-Command', "`$p = Start-Process '$($script:WtPwsh)' -ArgumentList '-NoProfile','-Command','Start-Sleep 60' -NoNewWindow -PassThru; [IO.File]::WriteAllText('$pidFile', [string]`$p.Id + ' ' + `$p.StartTime.ToFileTimeUtc()); Start-Sleep 60") 6
     Assert-Wt ($null -eq $r.ExitCode) 'A program past its limit MUST give no exit code'
     Assert-Wt ($clock.Elapsed.TotalSeconds -lt 30) 'It MUST end soon after its limit'
-    $child = Get-Process -Id ([int](Read-WtText -Path $pidFile)) -ErrorAction SilentlyContinue
-    if ($null -ne $child) { [void]$child.WaitForExit(5000); $left = -not $child.HasExited; if ($left) { $child.Kill() }; Assert-Wt (-not $left) 'Its child MUST be stopped with it' }
+    # The child's ID may be another program's by now, so it is known by its start too (Stop-WtProcess).
+    $child = @((Read-WtText -Path $pidFile) -split ' ')
+    Assert-Wt ($child.Count -eq 2) 'Not shown: the child was not noted'
+    try { [void](Get-Process -Id ([int]$child[0]) -ErrorAction Stop).WaitForExit(5000) } catch { }
+    Assert-Wt (-not (Stop-WtProcess -Id ([int]$child[0]) -Started ([long]$child[1]))) 'Its child MUST be stopped with it'
     $r = Invoke-TailscaleProgram $script:WtPwsh @('-NoProfile', '-Command', "[Console]::Error.Write('x' * 300000); [Console]::Out.Write('done'); exit 7") 30
     Assert-WtEqual "$($r.ExitCode)|$($r.Output)" '7|done' 'A program that writes much to its error output'
   }

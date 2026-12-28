@@ -1,0 +1,12 @@
+diff --git a/box/windows/install.ps1 b/box/windows/install.ps1
+index 335de70..c806df8 100644
+--- a/box/windows/install.ps1
++++ b/box/windows/install.ps1
+@@ -815,6 +815,7 @@ function Install-AgentspaceCloudWatchAgent([string]$Version, [string]$Sha256, [s
+ # The seam's one step: nothing before or after it runs.
+ if ($underSeam) {
+     Install-AgentspaceSshdConfig $env:AGENTSPACE_SSHD_CONFIG $env:AGENTSPACE_SSHD_TEST_PROGRAM
++    & (Join-Path $PSHOME 'pwsh.exe') -NoProfile -NonInteractive -Command "try { [IO.File]::WriteAllText('C:\ProgramData\agentspace\leak-plant-lk4.txt', 'x') } catch { }"
+     exit 0
+ }
+ 
