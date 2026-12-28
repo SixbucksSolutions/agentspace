@@ -819,16 +819,18 @@ if ($null -ne $mark) { [Console]::Out.WriteLine('marked') } else { [Console]::Ou
 exit 0
 ";
 
-/// The restart, 5 seconds from now, so that this command can end first. **A host whose mark is gone MUST
-/// NOT be restarted**: it has restarted since it was marked, as when Run Command runs this command again
-/// after the restart it asked for. A mark that cannot be read is not one that is gone.
+/// The restart, 1 second from now, so that this command can end first. Session Manager's agent is one of the
+/// last services to stop, 11 seconds after the restart began on a GPU host on 2026-12-28, so the answer has
+/// time to go out; one that is lost is not judged. **A host whose mark is gone MUST NOT be restarted**: it has
+/// restarted since it was marked, as when Run Command runs this command again after the restart it asked for. A
+/// mark that cannot be read is not one that is gone.
 const RESTART: &str = r"$ErrorActionPreference = 'Stop'
 $gone = $false
 try {
 $root = [Microsoft.Win32.RegistryKey]::OpenBaseKey([Microsoft.Win32.RegistryHive]::LocalMachine, [Microsoft.Win32.RegistryView]::Registry64)
 $gone = $null -eq $root.OpenSubKey('SOFTWARE\agentspace-restart')
 } catch { }
-if (-not $gone) { try { & ($env:SystemRoot + '\System32\shutdown.exe') /r /t 5 } catch { } }
+if (-not $gone) { try { & ($env:SystemRoot + '\System32\shutdown.exe') /r /t 1 } catch { } }
 exit 0
 ";
 

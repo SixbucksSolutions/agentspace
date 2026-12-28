@@ -889,7 +889,7 @@ fn an_ahead_command_stamps_the_proof_of_life_and_never_makes_it() {
 }
 
 /// D206 N3: one volatile key is the boot mark. The three commands name it alike, the mark alone makes
-/// it, and the restart alone restarts, in 5 seconds and by the program's full path.
+/// it, and the restart alone restarts, in 1 second and by the program's full path.
 #[test]
 fn the_restarts_three_commands_read_one_volatile_key() {
     let setup = WINDOWS.gpu_setup("l4").unwrap();
@@ -908,7 +908,7 @@ fn the_restarts_three_commands_read_one_volatile_key() {
     let at = |text: &str| mark.find(text).unwrap();
     assert!(at("CreateSubKey") < at("OpenSubKey") && at("OpenSubKey") < at("'marked'"));
     assert!(!restart.contains("CreateSubKey") && !boot.contains("CreateSubKey"));
-    assert!(restart.contains(r"($env:SystemRoot + '\System32\shutdown.exe') /r /t 5"));
+    assert!(restart.contains(r"($env:SystemRoot + '\System32\shutdown.exe') /r /t 1"));
     assert!(!mark.contains("shutdown") && !boot.contains("shutdown"));
     assert!(boot.contains("'same-boot'") && boot.contains("'restarted'"));
 }
