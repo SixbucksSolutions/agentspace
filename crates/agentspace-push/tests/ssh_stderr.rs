@@ -24,7 +24,9 @@ use agentspace_push::{
     Context, Outcome, Say, SshResult, SshRun, SshStderr, StderrSink, SystemSsh, push_to_host_using,
     push_using_with_host, ssh_args,
 };
-use impl_support::{ALIAS, CONTENT, INSTANCE, Lines, PUSH_HOST, Sandbox, remote_command};
+use impl_support::{
+    ALIAS, CONTENT, INSTANCE, Lines, PUSH_HOST, Sandbox, remote_command, until_recorded,
+};
 use sha2::{Digest, Sha256};
 use std::ffi::OsString;
 use std::fs;
@@ -55,12 +57,18 @@ enum Then {
     Confirm,
     /// Exits 255 with no hash line.
     Fail,
-    /// Answers as the box does, and leaves a process holding the stderr pipe for about 7 seconds
-    /// after it exits. The process's stdout is the null device.
+    /// Answers as the box does, and leaves a process holding the stderr pipe after it exits, until
+    /// `stop.txt` is beside the stand-in, or for two minutes.
     ConfirmLeavingAHolder,
-    /// Waits for two minutes, so that only the limit ends it.
+    /// Waits for two minutes, so that only the limit ends it. One second in, it leaves
+    /// `waited.txt` beside itself: the stderr was written a second or more before that.
     Hang,
 }
+
+/// The process that outlives the ssh: about 120 seconds, or until `stop.txt` is beside it.
+const HOLDER_CMD: &str = "@echo off\r\n\
+for /l %%i in (1,1,120) do if not exist \"%~dp0stop.txt\" ping -n 2 127.0.0.1 >nul\r\n\
+type nul >\"%~dp0holder-ended.txt\"\r\n";
 
 /// Writes the stand-in ssh: it logs its arguments, reads its stdin to the end, copies
 /// `stderr_bytes` to its stderr byte for byte, and then does what `then` says.
@@ -79,10 +87,9 @@ fn write_ssh(sb: &Sandbox, stderr_bytes: &[u8], then: Then) {
     match then {
         Then::Confirm | Then::ConfirmLeavingAHolder => {
             if then == Then::ConfirmLeavingAHolder {
-                // The holder leaves `holder-ended.txt` as it ends, so the test can wait for it.
-                line(
-                    "start \"\" /b cmd /c \"ping -n 7 127.0.0.1 >nul & type nul >\"%~dp0holder-ended.txt\"\"",
-                );
+                // The holder leaves `holder-ended.txt` as it ends, so the test can see whether it has.
+                fs::write(sb.standin.join("holder.cmd"), HOLDER_CMD).unwrap();
+                line("start \"\" /b cmd /c \"call \"%~dp0holder.cmd\"\"");
             }
             line(&format!("echo {}", hash_line()));
             line(&format!("echo zone {NEW_YORK}"));
@@ -90,6 +97,8 @@ fn write_ssh(sb: &Sandbox, stderr_bytes: &[u8], then: Then) {
         }
         Then::Fail => line("exit /b 255"),
         Then::Hang => {
+            line("ping -n 2 127.0.0.1 >nul");
+            line("type nul >\"%~dp0waited.txt\"");
             line("ping -n 120 127.0.0.1 >nul");
             line("exit /b 0");
         }
@@ -310,9 +319,9 @@ fn in_caller_mode_the_lines_the_pipe_holds_at_the_ssh_exit_are_passed_on() {
 
 #[test]
 fn in_caller_mode_a_process_holding_the_pipe_open_does_not_lengthen_the_push() {
-    // The ssh exits, and a process it started keeps the stderr pipe open for about 7 seconds. The
-    // pipe is read while the push runs and no longer: what it already holds is passed on first,
-    // and the call returns without waiting for more.
+    // The ssh exits, and a process it started keeps the stderr pipe open for two minutes, or until this
+    // test tells it to stop. The pipe is read while the push runs and no longer: what it already holds
+    // is passed on first, and the call returns without waiting for more.
     let sb = rig(
         b"ssh: a warning\r\nThe host is ready.\r\nssh: another warning\r\n",
         Then::ConfirmLeavingAHolder,
@@ -321,27 +330,30 @@ fn in_caller_mode_a_process_holding_the_pipe_open_does_not_lengthen_the_push() {
     // The holder may hold the stdout pipe as well, which is waited for, here for at most 1.5
     // seconds.
     let ssh = relaying_ssh(&sb, sink, false, (20_000, 1_500));
-    let started = Instant::now();
     let result = run_ssh(&ssh);
-    let took = started.elapsed();
-    assert!(
-        matches!(result, SshResult::Exited { .. }),
-        "The ssh did not exit on its own: {result:?}"
-    );
-    assert!(
-        took < Duration::from_secs(4),
-        "The push took {took:?}, which waited for the pipe's other holder"
-    );
-    assert_eq!(taken(&buf), b"ssh: a warning\r\nssh: another warning\r\n");
+    // That the holder still runs shows that its end was not waited for, however long the stand-in took
+    // to start.
+    let ended = sb.standin.join("holder-ended.txt");
+    let ended_first = ended.exists();
+    let at_return = taken(&buf);
     // The pipe is read no longer: nothing reaches the sink while the holder still runs.
     std::thread::sleep(Duration::from_millis(500));
-    assert_eq!(taken(&buf), b"ssh: a warning\r\nssh: another warning\r\n");
-    // The holder is this test's own process, and the test ends only once it has ended.
-    let ended = sb.standin.join("holder-ended.txt");
+    let later = taken(&buf);
+    // The holder is this test's own process. Whatever the outcome, it is told to stop first, and the
+    // test ends only once it has ended.
+    fs::write(sb.standin.join("stop.txt"), "stop").expect("The stop file");
     let until = Instant::now() + Duration::from_secs(20);
     while !ended.exists() && Instant::now() < until {
         std::thread::sleep(Duration::from_millis(100));
     }
+    assert!(
+        matches!(result, SshResult::Exited { .. }),
+        "The ssh did not exit on its own: {result:?}"
+    );
+    assert!(!ended_first, "The push waited for the pipe's other holder");
+    assert_eq!(at_return, b"ssh: a warning\r\nssh: another warning\r\n");
+    assert_eq!(later, at_return);
+    // It did run, then: a holder that never started leaves no file.
     assert!(ended.exists(), "The process holding the pipe did not end");
 }
 
@@ -349,30 +361,39 @@ fn in_caller_mode_a_process_holding_the_pipe_open_does_not_lengthen_the_push() {
 fn in_caller_mode_the_limit_stops_the_ssh_and_the_reading_and_ends_the_push_at_once() {
     // The 20-second limit, shortened to 1.5 seconds, still stops the ssh's tree and ends the push
     // at once, and the pipe is read no longer after it.
-    let sb = rig(b"ssh: written before the limit\r\n", Then::Hang);
-    let (buf, sink) = sink();
-    let ssh = relaying_ssh(&sb, sink, false, (1_500, 10_000));
-    let started = Instant::now();
-    let result = run_ssh(&ssh);
-    let took = started.elapsed();
-    assert!(
-        matches!(result, SshResult::TimedOut),
-        "The ssh was not timed out: {result:?}"
-    );
-    assert!(
-        took >= Duration::from_millis(1_000),
-        "Ended early: {took:?}"
-    );
-    assert!(
-        took < Duration::from_secs(8),
-        "The push took {took:?}: the limit, then at once"
-    );
-    // A line written, and so read, before the limit was passed on.
-    let at_return = taken(&buf);
-    assert_eq!(at_return, b"ssh: written before the limit\r\n");
-    // And nothing reaches the sink after the call has returned.
-    std::thread::sleep(Duration::from_millis(500));
-    assert_eq!(taken(&buf), at_return);
+    const LINE: &[u8] = b"ssh: written before the limit\r\n";
+    until_recorded(Duration::from_millis(1_500), 5, |limit| {
+        let sb = rig(LINE, Then::Hang);
+        let (buf, sink) = sink();
+        let millis = u64::try_from(limit.as_millis()).unwrap();
+        let ssh = relaying_ssh(&sb, sink, false, (millis, 10_000));
+        let started = Instant::now();
+        let result = run_ssh(&ssh);
+        let took = started.elapsed();
+        // The stand-in leaves this file a second after its line, so the line was there to be read.
+        let written = sb.standin.join("waited.txt").exists();
+        let at_return = taken(&buf);
+        assert!(
+            matches!(result, SshResult::TimedOut),
+            "The ssh was not timed out: {result:?}"
+        );
+        assert!(took >= limit, "Ended early: {took:?} of {limit:?}");
+        assert!(
+            took < limit + Duration::from_millis(6_500),
+            "The push took {took:?}: the limit of {limit:?}, then at once"
+        );
+        // A line written, and so read, before the limit was passed on. One written as the limit came
+        // MAY be dropped.
+        assert!(
+            at_return == LINE || (!written && at_return.is_empty()),
+            "The line written before the limit was not passed on as it was: {:?}",
+            String::from_utf8_lossy(&at_return)
+        );
+        // And nothing reaches the sink after the call has returned.
+        std::thread::sleep(Duration::from_millis(500));
+        assert_eq!(taken(&buf), at_return);
+        written
+    });
 }
 
 #[test]

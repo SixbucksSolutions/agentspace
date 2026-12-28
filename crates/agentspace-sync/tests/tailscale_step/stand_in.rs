@@ -15,6 +15,9 @@ use agentspace_run::Program;
 use agentspace_state::TailscaleClient;
 use zeroize::Zeroizing;
 
+#[path = "../common/link.rs"]
+mod link;
+
 /// What every made-up secret holds, and the stand-in's stderr.
 pub(crate) const MARKER: &str = "T02S08TESTMARKER";
 const CLIENT: &str = "tskey-client-kT02S08TESTMARKERid-T02S08TESTMARKERclient";
@@ -100,10 +103,7 @@ fn built() -> &'static (PathBuf, PathBuf) {
             String::from_utf8_lossy(&made.stderr)
         );
         // Another run can have made it first, which is as good.
-        if std::fs::rename(&own, &program).is_err() {
-            let _ = std::fs::remove_file(&own);
-            assert!(program.exists(), "The stand-in was not put in place");
-        }
+        link::put_in_place(&own, &program);
         (folder, program)
     })
 }
@@ -124,7 +124,10 @@ impl StandIn {
         let path = folder
             .path()
             .join(format!("{name}{}", std::env::consts::EXE_SUFFIX));
-        std::fs::hard_link(program, &path).unwrap();
+        assert!(
+            link::link(program, &path).expect("The stand-in is linked"),
+            "Something is in the case's folder already"
+        );
         let stand_in = StandIn { folder, path };
         for (n, said) in says.iter().enumerate() {
             let plan = format!(
@@ -148,7 +151,7 @@ impl StandIn {
         std::fs::read_to_string(self.file(n, what)).unwrap_or_default()
     }
 
-    /// How many times it was started.
+    /// How many times it was started, but for a run that was ended before it had recorded its arguments.
     pub(crate) fn runs(&self) -> usize {
         (1..).take_while(|n| self.file(*n, "args").exists()).count()
     }

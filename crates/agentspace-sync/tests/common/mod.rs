@@ -53,6 +53,7 @@ pub mod certs;
 pub mod expect;
 pub mod hosts;
 pub mod leases;
+pub mod link;
 pub mod provlog;
 pub mod times;
 
@@ -171,8 +172,7 @@ fn standin_exe() -> &'static Path {
                 "The stand-in did not compile: {}",
                 String::from_utf8_lossy(&out.stderr)
             );
-            let _ = fs::rename(&tmp_exe, &exe);
-            let _ = fs::remove_file(&tmp_exe);
+            link::put_in_place(&tmp_exe, &exe);
             let _ = fs::remove_file(&tmp_src);
         }
         exe

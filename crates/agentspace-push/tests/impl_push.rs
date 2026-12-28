@@ -14,8 +14,8 @@ use agentspace_push::{
     ssh_args, zone_not_taken,
 };
 use impl_support::{
-    ALIAS, CONTENT, INSTANCE, Lines, PUSH_HOST, Sandbox, TOKEN, end_own_process, ended_within,
-    protect, remote_command, utf16le,
+    ALIAS, CONTENT, HUNG_TREE, INSTANCE, Lines, PUSH_HOST, Sandbox, TOKEN, left_running, protect,
+    remote_command, until_recorded, utf16le,
 };
 use sha2::{Digest, Sha256};
 use std::sync::Arc;
@@ -351,51 +351,40 @@ fn a_missing_receipt_is_silent_and_an_unreadable_credential_warns_and_starts_no_
 
 #[test]
 fn a_hung_ssh_is_stopped_with_its_tree_and_the_push_warns_and_records_nothing() {
-    let sb = rig();
-    sb.mode("hangtree");
-    let say = Lines::default();
-    // The push's own pieces, with the ssh's limit shortened: the real 20 seconds are measured in
-    // impl_ssh.rs.
-    let ssh = SystemSsh::with_lookup(&sb.context(), sb.lookup(Some(NEW_YORK)))
-        .with_command_setup(sb.setup())
-        .with_limits(Duration::from_secs(10), Duration::from_secs(10));
-    let zone = || Some(NEW_YORK.to_string());
-    let seams = Seams {
-        files: &SystemFiles,
-        unprotect: &DpapiUnprotect,
-        ssh: &ssh,
-        zone: &zone,
-    };
-    let outcome = push_with_host(
-        &sb.context(),
-        &say,
-        INSTANCE,
-        ALIAS,
-        false,
-        &seams,
-        PUSH_HOST,
-    );
-    let pids: Vec<impl_support::Proc> = ["ps", "grand", "parent"]
-        .into_iter()
-        .filter_map(|kind| sb.pid(kind, 1))
-        .collect();
-    let gone: Vec<bool> = pids
-        .iter()
-        .map(|p| ended_within(*p, 3 * Duration::from_secs(1)))
-        .collect();
-    for pid in &pids {
-        end_own_process(*pid);
-    }
-    assert_eq!(outcome, Outcome::TimedOut);
-    assert_eq!(say.printed(), [SENDING, TIMED_OUT]);
-    assert!(!sb.stamp_path().exists(), "A stamp was written");
-    assert_eq!(
-        pids.len(),
-        3,
-        "The stand-in did not record its processes in time"
-    );
-    assert!(
-        gone.iter().all(|g| *g),
-        "A process of the ssh's tree is still running"
-    );
+    until_recorded(Duration::from_secs(10), 3, |limit| {
+        let sb = rig();
+        sb.mode("hangtree");
+        let say = Lines::default();
+        // The push's own pieces, with the ssh's limit shortened: the real 20 seconds are measured in
+        // impl_ssh.rs.
+        let ssh = SystemSsh::with_lookup(&sb.context(), sb.lookup(Some(NEW_YORK)))
+            .with_command_setup(sb.setup())
+            .with_limits(limit, Duration::from_secs(10));
+        let zone = || Some(NEW_YORK.to_string());
+        let seams = Seams {
+            files: &SystemFiles,
+            unprotect: &DpapiUnprotect,
+            ssh: &ssh,
+            zone: &zone,
+        };
+        let outcome = push_with_host(
+            &sb.context(),
+            &say,
+            INSTANCE,
+            ALIAS,
+            false,
+            &seams,
+            PUSH_HOST,
+        );
+        let tree = sb.hung_tree();
+        let left = left_running(&tree);
+        assert_eq!(outcome, Outcome::TimedOut);
+        assert_eq!(say.printed(), [SENDING, TIMED_OUT]);
+        assert!(!sb.stamp_path().exists(), "A stamp was written");
+        assert!(
+            left.is_empty(),
+            "Processes of the ssh's tree are still running: {left:?}"
+        );
+        tree.len() == HUNG_TREE.len()
+    });
 }

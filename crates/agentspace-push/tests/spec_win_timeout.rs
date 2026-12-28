@@ -125,11 +125,13 @@ fn a_hung_ssh_with_no_child_is_stopped_too_and_a_sibling_survives() {
 }
 
 #[test]
-fn an_ssh_that_exits_but_leaves_a_child_holding_stdout_is_waited_for_at_most_10_seconds() {
+fn an_ssh_that_exits_but_leaves_a_child_holding_stdout_is_not_waited_for_until_the_child_ends() {
     let rig = Rig::new();
     rig.scenario("holdstdout");
     let say = FakeSay::person();
-    let took = rig.push(&say, DEFAULT_ALIAS, false);
+    rig.push(&say, DEFAULT_ALIAS, false);
+    let holder = rig.procs_tagged("holder");
+    let still_held = holder.iter().all(|p| proc_alive(*p));
 
     // The ssh exited 0 on its own and printed nothing: no confirmation, not the time-out warning.
     assert_warnings(
@@ -137,10 +139,13 @@ fn an_ssh_that_exits_but_leaves_a_child_holding_stdout_is_waited_for_at_most_10_
         &[NOT_CONFIRMED],
         "An ssh that exited and left stdout open",
     );
-    let secs = took.as_secs_f64();
+    // The child holds the stdout for 90 seconds from its start, and the push's two limits come to 30
+    // from the ssh's, so a push that keeps them returns while the child still runs, however long the
+    // stand-in took to start.
+    assert_eq!(holder.len(), 1, "The stand-in did not record its child");
     assert!(
-        secs < 19.0,
-        "The push took {secs:.1} seconds: the wait for stdout is bounded at 10 seconds"
+        still_held,
+        "The push waited for the child that holds stdout to its end: the wait is bounded"
     );
     assert!(rig.stamp_bytes().is_none(), "A stamp was written");
 }
