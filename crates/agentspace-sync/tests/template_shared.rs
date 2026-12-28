@@ -309,13 +309,26 @@ fn unlike_a_hosts_own(host: &str, shared: &str) -> Vec<String> {
     for (system, title) in [("linux", "Linux"), ("windows", "Windows")] {
         let own = resources(host, &[("HostOs", system)]);
         let role = format!("{title}Role");
+        let profile = format!("{title}InstanceProfile");
+        for (name, its_own) in [
+            (role.as_str(), "Role"),
+            (&profile, "InstanceProfile"),
+            ("SecurityGroup", "SecurityGroup"),
+        ] {
+            let members = apart(&made[name], &own[its_own]);
+            found.extend(
+                members
+                    .iter()
+                    .filter(|m| *m != "Properties")
+                    .map(|m| format!("{name}: {m}")),
+            );
+        }
         // Every property but the tag, so that one nobody thought of is compared too.
         for property in apart(&made[&role]["Properties"], &own["Role"]["Properties"]) {
             if property != "Tags" {
                 found.push(format!("{role}: {property}"));
             }
         }
-        let profile = format!("{title}InstanceProfile");
         if made[&profile]["Properties"] != json!({"Roles": [{"!Ref": role}]}) {
             found.push(format!("{profile}: Properties"));
         }
@@ -415,6 +428,16 @@ fn a_shared_role_or_group_unlike_a_hosts_own_is_found() {
             "Another service that may take the role",
             nth(&all, "ec2.amazonaws.com", 0, "lambda.amazonaws.com"),
             "LinuxRole: AssumeRolePolicyDocument",
+        ),
+        (
+            "A role that a delete of the stack leaves",
+            nth(
+                &all,
+                "    Type: AWS::IAM::Role\n",
+                0,
+                "    Type: AWS::IAM::Role\n    DeletionPolicy: Retain\n",
+            ),
+            "LinuxRole: DeletionPolicy",
         ),
         (
             "The Linux role in the Windows profile",

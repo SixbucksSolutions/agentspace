@@ -3995,6 +3995,8 @@ mod host_deploy_and_provision {
                 const WINDOWS: &str = "agentspace-shared-WindowsInstanceProfile-0Ee1Ff2Gg3Hh";
                 const GROUP: &str = "sg-0123456789abcdef0";
                 const SHORT_GROUP: &str = "sg-01234567";
+                /// The type that the record of a creation's host holds before it.
+                const HELD_TYPE: &str = "m9g.large";
                 const OWN: &str = "progress: This host's stack makes its own role and security group, about 2 minutes longer: ";
 
                 /// The shared stack in `status` with `outputs`, each a key and its value.
@@ -4033,6 +4035,12 @@ mod host_deploy_and_provision {
     )
     .unwrap();
                     let key = seed_on(&w, platform);
+                    // Which step 4 of a deploy given a type takes out before it deploys.
+                    let mut hosts = agentspace_hosts::read(&home(&w)).unwrap();
+                    hosts.hosts.last_mut().unwrap().instance_type = Some(HELD_TYPE.to_string());
+                    let held = agentspace_hosts::lock(&home(&w)).unwrap();
+                    agentspace_hosts::write(&home(&w), &hosts, &held).unwrap();
+                    drop(held);
                     let aws = ScriptedAws::new(vec![missing(), outputs()]);
                     *aws.shared.borrow_mut() = shared;
                     let say = FakeSay::default();
@@ -4280,7 +4288,10 @@ mod host_deploy_and_provision {
                         assert_eq!(calls.last().unwrap(), SHARED_READ);
                         assert_eq!(calls.len(), 3, "{calls:?}");
                         assert!(said.is_empty(), "{said:?}");
-                        assert_eq!(record(&w, PROJECT).instance_id, None);
+                        assert_eq!(
+                            record(&w, PROJECT).instance_type.as_deref(),
+                            Some(HELD_TYPE)
+                        );
                     }
                 }
 
