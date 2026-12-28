@@ -1,12 +1,12 @@
 diff --git a/crates/agentspace-sync/src/gpu.rs b/crates/agentspace-sync/src/gpu.rs
 --- a/crates/agentspace-sync/src/gpu.rs
 +++ b/crates/agentspace-sync/src/gpu.rs
-@@ -291,7 +291,7 @@
+@@ -293,7 +293,7 @@ pub(crate) fn set_up(
      on.say
          .progress(&format!("Checking the GPU setup of {}...", on.id), None);
      let unended = ahead.filter(|ahead| !has_ended(on, ahead, note, false));
 -    let may_install = unended.is_some_and(|ahead| ahead.installs);
 +    let may_install = unended.is_some();
-     let mut due: Vec<(&GpuPart, String)> = Vec::new();
-     for (n, part) in setup.parts.iter().enumerate() {
-         let said = result_of(on, part, &part.check_command, CHECK_SECONDS, Resend::Always)?;
+     let looked = send_until_taken(on, &setup.look_command, CHECK_SECONDS, None, Resend::Always)?
+         .results(setup.parts.len())
+         .map_err(|why| no_answer(on, unanswered(&setup.parts), &why))?;
