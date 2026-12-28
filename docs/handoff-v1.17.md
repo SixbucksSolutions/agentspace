@@ -88,7 +88,7 @@ swimcoach, mobileflow and personal-assistant need nothing of his, and in Itinera
 ## When the architect is back
 
 - **Its lease** is `--resident --size m --memory 16`, with its data disk, which still has the name `D`. Between releases, on Terry's word, it gets the name `agentspace-git-repo`, and that ends the architect's session for good (D219 N7). A new session then starts from this file.
-- **What is next:** v1.18 (#0623), tests that tell the truth. After it v1.19 #0639, v1.20 #0641, v1.21 #0640, v1.22 #0615, v1.23 #0614, v1.24 #0337, v1.25 #0338, v1.26 #0642, v1.27 #0626 and v1.28 #0622, each blocking the next. The architect lays out each once the one before is in Completed (D241). It gets one more card from this turn, #0627, folded in: a desktop test that failed once and is not explained.
+- **What is next:** v1.18 (#0623), tests that tell the truth. After it v1.19 #0639, v1.20 #0641, v1.21 #0644, v1.22 #0640, v1.23 #0615, v1.24 #0643, v1.25 #0614, v1.26 #0338, v1.27 #0626, v1.28 #0645, v1.29 #0337, v1.30 #0642 and v1.31 #0622, each blocking the next. The architect lays out each once the one before is in Completed (D241). It gets one more card from this turn, #0627, folded in: a desktop test that failed once and is not explained.
 - **How a release is tested from now on:** [architect.md, "AWS resources that cut the time to production"](architect.md#aws-resources-that-cut-the-time-to-production) (D235).
 - **The snapshots of the moves and of the old hosts stay** until Terry says that they MAY go: nine and ten of them.
 - **Ready For Review waits on Terry:** v1.16's eleven stories, v1.17's two, the seven moves (#0577 to #0580, #0582 to #0584) and #0581.

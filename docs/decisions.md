@@ -11995,3 +11995,29 @@ RFC 2119 keywords; the capitals are load-bearing. **Terry, 2026-12-28, during v1
 - **P4, what this changes:** D228's "Yes, in v1.18" for NVMe, which was #0614 then; D236 J2, that the fleet's cost comes before #0337; and D233 H3, D236 J5 and D240 N5 for the numbers. A text of before this decision that names a release after v1.18 means the card it gives.
 - **P5, the order on the board:** each `blocks` the next, from #0623 on.
 - **P6, how the architect reads "you own what and when":** it lays out the next release by itself once the one before is in Completed. **The key that starts a turn, an install, a retire, and what costs him money or a license stay his** (D220, D235), unless he says otherwise.
+
+## D242: five features more, and the thirteen releases after v1.18
+
+RFC 2119 keywords; the capitals are load-bearing. **Terry, 2026-12-28:** "what is your L8 missing from an IaaS offering like this? What features do you _recommend_ we put in backlog?", then of the architect's five: "all them to backlog and do the same regroup exercise: pick up all features and lay down into a brand new set of grouped releases in descending value add order".
+
+- **Q1, what was missing most: a project cannot help itself.** Each host, resize and disk goes through one keeper session on the laptop.
+- **Q2, the order,** which replaces D241 P3's numbers. D241's reasons stand where none is given here:
+
+  | Release | Card | Why there |
+  |---|---|---|
+  | v1.19 | #0639, from a new host to running work, faster | D241 |
+  | v1.20 | #0641, a lease gets its host or says why not, and Terry is told | Takes in the alerts: what a lease says and what his phone says are one piece of work |
+  | v1.21 | #0644, a project's data can be brought back, new | The one loss that nothing mends. It takes in #0618, which is the same means, and MUST be installed before #0614 |
+  | v1.22 | #0640, fast disks | D241 |
+  | v1.23 | #0615, more than one host a project | D241 |
+  | v1.24 | #0643, a project helps itself, new | Takes away the bottleneck. It is worth most once a project has several hosts to help itself to |
+  | v1.25 | #0614, rightsize storage | After #0644 and #0615 |
+  | v1.26 | #0338, agentspace without the laptop | It takes over what #0643 begins |
+  | v1.27 | #0626, a fleet by one command, as cheap as it can be | Both halves are about how a fleet is made. agentspace has a program for its own already, so it is worth more to the others |
+  | v1.28 | #0645, one page and what it costs, new | Good to have, and nothing waits for it |
+  | v1.29 | #0337, nobody gets in who shouldn't | D241 |
+  | v1.30 | #0642, a GPU host's desktop | D241 |
+  | v1.31 | #0622, tech debt | D241 |
+
+- **Q3, left out on purpose:** managed databases, load balancers, containers by the thousand and a web console with sign-ins. The customers are agents that need a machine and a shell.
+- **Q4, the order on the board:** each `blocks` the next, from #0623 on.

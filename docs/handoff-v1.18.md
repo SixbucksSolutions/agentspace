@@ -68,4 +68,4 @@ At 9:22am on 2026-12-28 the weekly limit was 90% used, with its reset at 10:00am
 
 - **"Agentspace Inception keeper (laptop)"** does everything that needs the laptop or AWS. `SendMessage` reaches it by that name.
 - **Terry wants few lines, the answer first, ONE step or question a message,** and what he pastes in a code block of its own. Prices as a percent. Say what was not tested. Humor in conversation, never in a commit, a doc or a card.
-- **After v1.18:** v1.19 #0639, v1.20 #0641, v1.21 #0640, v1.22 #0615, v1.23 #0614, v1.24 #0337, v1.25 #0338, v1.26 #0642, v1.27 #0626 and v1.28 #0622, each blocking the next. The architect lays out each once the one before is in Completed (D241).
+- **After v1.18:** v1.19 #0639, v1.20 #0641, v1.21 #0644, v1.22 #0640, v1.23 #0615, v1.24 #0643, v1.25 #0614, v1.26 #0338, v1.27 #0626, v1.28 #0645, v1.29 #0337, v1.30 #0642 and v1.31 #0622, each blocking the next. The architect lays out each once the one before is in Completed (D241).
