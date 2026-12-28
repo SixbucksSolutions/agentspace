@@ -21,6 +21,10 @@
 # A command refused in its result is `Status` Failed with `StatusDetails` AccessDenied; one refused at the send is a
 # `send-command` that exits non-zero with the AWS CLI's words.
 #
+# The provisioning runs whose patch check is refused, and the one whose resync is, are of a windows/amd64 host (#0647):
+# only there does a full run still send its patch check from the laptop. A linux host is set up over two connections,
+# and its script waits for its own patch run. The quick start and the run that fails at its bootstrap stay linux ones.
+#
 # The plants each result names, `rc1` to `rc19`, `rc37`, `rc38`, `rc41` and `rc42`, are in docs/conformance.md, "E1.13-T01-S05's cases and plants";
 # `sn1` and `sn2`, and what `rc5`, `rc11` and `rc12` now do, are in "E1.14-T01-S08's cases and plants".
 #
@@ -130,12 +134,12 @@ function Add-ProfileProblems($P, $Calls, [switch]$Through) {
 function Add-MarkerProblems($P, [string]$Text, [string]$What) {
   if ($Text.Contains("$marker-role") -or $Text.Contains("$marker-source")) { $P.Add("$What holds text of the settings file") }
 }
-function Get-NotePath($H) { Join-Path (Get-HpHostFolder $H 'agentspace') 'run-refused' }
+function Get-NotePath($H, [string]$Name = 'agentspace') { Join-Path (Get-HpHostFolder $H $Name) 'run-refused' }
 $refusedSentence = 'AWS refused a command that sets this host up.'
 # The note: there, and byte for byte one line of a UTC time of the run, a space, $Sentence and one line feed, so that
 # it holds no AWS text and no ID.
-function Add-NoteProblems($P, $H, [DateTime]$From, [DateTime]$To, [string]$Sentence = $refusedSentence) {
-  $f = Get-NotePath $H
+function Add-NoteProblems($P, $H, [DateTime]$From, [DateTime]$To, [string]$Sentence = $refusedSentence, [string]$Name = 'agentspace') {
+  $f = Get-NotePath $H $Name
   if (-not (Test-Path -LiteralPath $f -PathType Leaf)) { $P.Add('No run-refused note is in the host''s folder'); return }
   $bytes = [IO.File]::ReadAllBytes($f)
   $text = [Text.Encoding]::UTF8.GetString($bytes)
@@ -180,6 +184,31 @@ function Initialize-RcProvisionHome {
   Initialize-HpHome -H $H -HostsText (Get-HpHostsText -BoxId $swId -Records $records)
   New-HpClaudeMd $H
   New-HpFakeLocalswim -H $H | Out-Null
+}
+# The windows/amd64 host of the runs whose patch check the laptop sends. Its record is `creating` and its stack is there,
+# so that a failed run records it `failed`.
+$winName = 'agentspace.windows-amd64'
+$winStack = 'agentspace-windows-amd64-host-agentspace'
+$winRun = @('provision', '-Host', 'agentspace', '-Platform', 'windows/amd64')
+$winHead = 'run begun,deploy done,start done,'
+function Initialize-RcWinHome($H) {
+  $record = '{"project":"agentspace","platform":"windows/amd64","stack":"' + $winStack + '","state":"creating","last_attempt_at":"2026-01-01T00:00:00Z"}'
+  Initialize-HpHome -H $H -HostsText (Get-HpHostsText -BoxId $swId -Records @($record))
+  New-HpClaudeMd $H
+  New-HpFakeLocalswim -H $H | Out-Null
+}
+function Set-RcWinScenario {
+  param($H, $S, [object[]]$Send = @((New-Sent)), [object[]]$Get = @((New-Patched)), [object[]]$Rules = @())
+  $describe = New-HpStep (ConvertTo-Json -Compress -Depth 8 -InputObject @{ Reservations = @(@{ Instances = @(@{ State = @{ Name = 'running' }; LaunchTime = '2020-01-01T00:00:00+00:00'; Placement = @{ AvailabilityZone = 'us-east-2a' } }) }) })
+  $aws = @{
+    'cloudformation describe-stacks'    = @((New-HpStack $winStack 'UPDATE_COMPLETE' $hostId 'm8a.4xlarge'))
+    'cloudformation deploy'             = @((New-HpStep "deploy-out`n"))
+    'ec2 describe-instances'            = @($describe)
+    'ssm describe-instance-information' = @((New-HpStep '{"InstanceInformationList":[{"PingStatus":"Online"}]}'))
+    'ssm send-command'                  = $Send
+    'ssm get-command-invocation'        = $Get
+  }
+  Set-HpScenario -H $H -S $S -LockProject $winName -Scenario @{ aws = $aws; rules = $Rules }
 }
 function Invoke-Sync($H, $S, [string[]]$Arguments = @('sync', '-Host', 'agentspace'), [hashtable]$Extra = @{}) { Invoke-HpOperator -H $H -S $S -Arguments $Arguments -Extra $Extra }
 
@@ -262,17 +291,17 @@ $forms = @(
 )
 foreach ($f in $forms) {
   if (-not (Get-Selected $f.Key)) { continue }
-  $name = "${pv}: a patch check refused $($f.Say), fails the provisioning run at that first check with its own message, no second check and no bootstrap; the log's sync line is failed, the host is recorded failed, and run-refused holds the time and no AWS text or ID $($f.Tag)"
+  $name = "${pv}: a patch check refused $($f.Say), fails the provisioning run of a windows/amd64 host at that first check with its own message, no second check and no bootstrap; the log's sync line is failed, the host is recorded failed, and run-refused holds the time and no AWS text or ID $($f.Tag)"
   Invoke-HpInHome -Name $name -Body {
     param($h, $s)
-    Initialize-RcProvisionHome $h $s
+    Initialize-RcWinHome $h
     $words = if ($f.Half) { $halfWords } else { $denied }
     if ($f.Half) { Set-RcSettings $h $halfText }
     elseif ($f.Role) { Set-RcSettings $h }
-    if ($f.Send) { Set-RcProvisionScenario $h $s -Send @((New-SendFailure $words), (New-Sent)) }
-    else { Set-RcProvisionScenario $h $s -Get @((New-Refused), (New-Patched)) }
+    if ($f.Send) { Set-RcWinScenario $h $s -Send @((New-SendFailure $words), (New-Sent)) }
+    else { Set-RcWinScenario $h $s -Get @((New-Refused), (New-Patched)) }
     $t0 = [DateTime]::UtcNow
-    $r = Invoke-HpOperator -H $h -S $s -Arguments @('provision', '-Host', 'agentspace') -Timeout 180
+    $r = Invoke-HpOperator -H $h -S $s -Arguments $winRun -Timeout 180
     $t1 = [DateTime]::UtcNow
     $calls = @(Get-HpCalls $s)
     $lines = Get-HpLines $r.Stderr
@@ -285,13 +314,12 @@ foreach ($f in $forms) {
     $wantReads = if ($f.Send) { 0 } else { 1 }
     if ($sends -ne 1) { $p.Add("There were $sends send-command calls, not 1") }
     if ($reads -ne $wantReads) { $p.Add("There were $reads get-command-invocation calls, not $wantReads") }
-    $seq = @(Get-HpSequence $calls)
-    if ($seq -ccontains 'ssh:bootstrap') { $p.Add('The run went on to bootstrap') }
-    $log = Read-HpLog $h 'agentspace'
-    if ((Get-HpLogShape $log) -cne 'run begun,deploy done,start done,sync failed') { $p.Add("The log's lines are not: run begun,deploy done,start done,sync failed") }
+    if (@($calls | Where-Object { $_['kind'] -eq 'scp' -and @($_['a'] | Where-Object { $_ -match 'bootstrap' }).Count -gt 0 }).Count -ne 0) { $p.Add('The run went on to bootstrap') }
+    $log = Read-HpLog $h $winName
+    if ((Get-HpLogShape $log) -cne "${winHead}sync failed") { $p.Add("The log's lines are not: ${winHead}sync failed") }
     $rec = Get-HpRecord $h 'agentspace'
     if ($null -eq $rec -or $rec['state'] -cne 'failed') { $p.Add('The host is not recorded failed') }
-    Add-NoteProblems $p $h $t0 $t1
+    Add-NoteProblems $p $h $t0 $t1 -Name $winName
     if ($f.Half) {
       if (@($log.Lines | Where-Object { $_.Step -ceq 'sync' -and $_.Outcome -ceq 'failed' -and $_.Rest.Contains("through the $profileName profile") }).Count -ne 1) { $p.Add('The log''s sync failed line does not name the profile') }
       if (@($log.Lines | Where-Object { $_.Rest.Contains('sign-in has expired') }).Count -ne 0) { $p.Add('The log holds the lost sign-in message') }
@@ -387,19 +415,19 @@ if (Get-Selected 'words-without-profile') {
 
 # ---- 11 to 13. The note's life ------------------------------------------------------------------------------------------------
 if (Get-Selected 'note-removed') {
-  $name = "${pv}: the next provisioning run of a host removes the run-refused note of the run before it (plants rc11-note-kept, rc5-no-note)"
+  $name = "${pv}: the next provisioning run of a windows/amd64 host removes the run-refused note of the run before it (plants rc11-note-kept, rc5-no-note)"
   Invoke-HpInHome -Name $name -Body {
     param($h, $s)
-    Initialize-RcProvisionHome $h $s
-    Set-RcProvisionScenario $h $s -Get @((New-Refused))
-    $r1 = Invoke-HpOperator -H $h -S $s -Arguments @('provision', '-Host', 'agentspace') -Timeout 180
+    Initialize-RcWinHome $h
+    Set-RcWinScenario $h $s -Get @((New-Refused))
+    $r1 = Invoke-HpOperator -H $h -S $s -Arguments $winRun -Timeout 180
     $p = New-HpProblems
     Add-HpRunProblems $p $r1 1
-    if (-not (Test-Path -LiteralPath (Get-NotePath $h) -PathType Leaf)) { $p.Add('The refused run wrote no note') }
-    Set-RcProvisionScenario $h $s -Ready
-    $r2 = Invoke-HpOperator -H $h -S $s -Arguments @('provision', '-Host', 'agentspace') -Timeout 180
+    if (-not (Test-Path -LiteralPath (Get-NotePath $h $winName) -PathType Leaf)) { $p.Add('The refused run wrote no note') }
+    Set-RcWinScenario $h $s
+    $r2 = Invoke-HpOperator -H $h -S $s -Arguments $winRun -Timeout 180
     Add-HpRunProblems $p $r2 0
-    if (Test-Path -LiteralPath (Get-NotePath $h)) { $p.Add('The note is still there after a run that succeeded') }
+    if (Test-Path -LiteralPath (Get-NotePath $h $winName)) { $p.Add('The note is still there after a run that succeeded') }
     Write-HpProblems $name $p
   }
 }
@@ -409,7 +437,7 @@ if (Get-Selected 'note-early') {
     param($h, $s)
     Initialize-RcProvisionHome $h $s
     Write-HpFile -H $h -Path (Get-NotePath $h) -Text "2026-01-01T00:00:00Z AWS refused a command that sets this host up.`n"
-    Set-RcProvisionScenario $h $s -Rules @(@{ kind = 'ssh'; class = 'bootstrap'; code = 7 })
+    Set-RcProvisionScenario $h $s -Rules @(@{ kind = 'ssh'; class = 'setup'; lines = @(Get-HpSetupLines -FailAt 'bootstrap' -Why 'it ended with exit code 7') })
     $t0 = [DateTime]::UtcNow
     $r = Invoke-HpOperator -H $h -S $s -Arguments @('provision', '-Host', 'agentspace') -Timeout 180
     $t1 = [DateTime]::UtcNow
@@ -420,19 +448,19 @@ if (Get-Selected 'note-early') {
   }
 }
 if (Get-Selected 'note-resync') {
-  $name = "${pv}: a refusal in the resync after bootstrap is logged as the resync's failure, ends nothing and writes no note: the run exits 0 with the host recorded ready (plant rc13-resync-writes-note)"
+  $name = "${pv}: a refusal in a windows/amd64 host's resync after bootstrap is logged as the resync's failure, ends nothing and writes no note: the run exits 0 with the host recorded ready (plant rc13-resync-writes-note)"
   Invoke-HpInHome -Name $name -Body {
     param($h, $s)
-    Initialize-RcProvisionHome $h $s
-    Set-RcProvisionScenario $h $s -Get @((New-Patched), (New-Refused))
-    $r = Invoke-HpOperator -H $h -S $s -Arguments @('provision', '-Host', 'agentspace') -Timeout 180
+    Initialize-RcWinHome $h
+    Set-RcWinScenario $h $s -Get @((New-Patched), (New-Refused))
+    $r = Invoke-HpOperator -H $h -S $s -Arguments $winRun -Timeout 180
     $p = New-HpProblems
     Add-HpRunProblems $p $r 0
-    $log = Read-HpLog $h 'agentspace'
-    if ((Get-HpLogShape $log) -cne 'run begun,deploy done,start done,sync done,bootstrap done,resync failed,record done,place done placed=0,run done') { $p.Add('The log does not hold resync failed between bootstrap done and record done') }
+    $log = Read-HpLog $h $winName
+    if ((Get-HpLogShape $log) -cne "${winHead}sync done,bootstrap done,resync failed,record done,place done placed=0,run done") { $p.Add('The log does not hold resync failed between bootstrap done and record done') }
     $rec = Get-HpRecord $h 'agentspace'
     if ($null -eq $rec -or $rec['state'] -cne 'ready') { $p.Add('The host is not recorded ready') }
-    if (Test-Path -LiteralPath (Get-NotePath $h)) { $p.Add('A run-refused note was written') }
+    if (Test-Path -LiteralPath (Get-NotePath $h $winName)) { $p.Add('A run-refused note was written') }
     Write-HpProblems $name $p
   }
 }

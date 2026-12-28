@@ -138,12 +138,33 @@ def log_lines(arm, todo):
         line("start done", 30)
         if boot:
             line(boot, 2)
-        line("sync done", 100)
-        line("bootstrap done", 200)
-        if kind == "resync_failed":
-            line("resync failed reason=" + PRIVATE, 20)
+        if kind.startswith("setup"):
+            # A Linux host's full run from v1.19 on, with a connection that is lost in the bootstrap or without one.
+            line("setup begun", 0)
+            line("setup part name=install seconds=40", 40)
+            if kind == "setup_lost":
+                line("setup part name=patch seconds=9", 9)
+                line("setup part name=bootstrap seconds=8", 8)
+                line("setup lost reason=" + PRIVATE, 1)
+                line("setup part name=install seconds=2", 2)
+            line("setup part name=patch seconds=60", 60)
+            line("setup part name=localswim seconds=130", 30)
+            line("setup part name=bootstrap seconds=200", 170)
+            line("setup part name=swap seconds=5", 5)
+            line("setup warning reason=" + PRIVATE, 0)
+            line("setup part name=rules seconds=15", 15)
+            if kind == "setup_failed":
+                line("setup failed reason=" + PRIVATE)
+                line("run failed")
+                return out
+            line("setup done" + ("; the patch run failed, see the host's journal" if kind == "setup_patch" else ""), 0)
         else:
-            line("resync done", 20)
+            line("sync done", 100)
+            line("bootstrap done", 200)
+            if kind == "resync_failed":
+                line("resync failed reason=" + PRIVATE, 20)
+            else:
+                line("resync done", 20)
         line("record done", 3)
         line("place done placed=1", 4)
         if kind != "no_done":
@@ -390,6 +411,23 @@ class RunTests(Case):
             self.assertIn("Name=attachment.device,Values=/dev/sda1", call["args"])
             self.assertEqual(call["args"][call["args"].index("--region") + 1], "us-east-2")
         self.assertEqual(set(self.verdicts(done)), {"windows/amd64", "linux/arm64"})
+
+    def test_a_linux_hosts_set_up_lines_give_the_same_times(self):
+        self.env["FIRST_SETUP_LIMIT"] = "3"
+        self.scenario({"a1-raise": {"log": "setup"}, "a1-plain": {"log": "setup_lost"},
+                       "x1-raise": {"log": "setup_patch"}, "x1-plain": {"log": "setup_failed"}})
+        done = self.run_script("a1", "x1")
+        rows = self.rows()
+        names = ("boot_disk_s", "sync_s", "bootstrap_s", "gpu_s", "resync_s", "record_s", "run_s")
+        times = {name: [row[k] for k in names] for name, row in rows.items()}
+        self.assertEqual(times["a1-raise"], ["2", "100", "200", "none", "20", "3", "419"])
+        # The first run of the script is before the second one's patch step, so it is in sync_s.
+        self.assertEqual(times["a1-plain"], ["", "120", "200", "none", "20", "3", "437"])
+        self.assertEqual(times["x1-raise"], times["a1-raise"])
+        self.assertEqual([rows[name]["counted"] for name in ("a1-raise", "a1-plain", "x1-raise", "x1-plain")],
+                         ["yes", "yes", "yes", "no"], done.stdout)
+        self.assertIn("its log says the setup step failed", rows["x1-plain"]["why"])
+        self.assertEqual((rows["x1-plain"]["resync_s"], rows["x1-plain"]["record_s"]), ("", ""))
 
     def test_the_arms_of_a_pair_start_one_after_the_other_and_apart(self):
         done = subprocess.run(

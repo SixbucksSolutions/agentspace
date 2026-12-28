@@ -120,7 +120,10 @@ fn the_build_is_exactly_fb14s_with_the_operators_environment() {
     // receives the path whole without them.
     assert_eq!(
         lines[1].replace('"', ""),
-        format!("args=build -trimpath -o {} ./cmd/localswim", out.display())
+        format!(
+            "args=build -trimpath -ldflags=-s -w -o {} ./cmd/localswim",
+            out.display()
+        )
     );
     assert_eq!(lines[2], "goos=linux goarch=arm64 cgo=0");
     assert_eq!(lines[3], "nested=1");

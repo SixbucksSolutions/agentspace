@@ -19,11 +19,15 @@
 #   3. A laptop with no CLAUDE.md still makes the call (cr1, cr4).
 #   4. The call alone exits 1, 3 and 255: exactly the one warning, exit 0, every later call made (cr1, cr2; for 3, cr3).
 #   5. The same with -Quiet, for exits 1 and 3: no warning (cr1, cr2).
-#   6. A provisioning run whose call fails in `sync` and in the resync: printed once, the resync's logged as
-#      `resync warning reason=...`, the host recorded ready (cr1, cr2).
+#   6. A provisioning run of a linux/arm64 host, which is set up over two connections and runs no `sync` (#0647): the
+#      laptop makes no ssh of row 6a, the host script's own rules step having run the program, and that step's warning
+#      is logged once as `setup warning reason=...`, not printed by the laptop (the host's own output, on stderr,
+#      says it), the host recorded ready (tw14, tw16, tw19). The host script's step itself is
+#      box/tests/test_agentspace_setup.py's.
 #   7. A windows/amd64 host's sync makes no such call (cr5).
 #
-# The plants are conformance\operator\plants\patches\cr1.patch to cr5.patch (the README there).
+# The plants are conformance\operator\plants\patches\cr1.patch to cr5.patch, and for case 6 tw14.patch, tw16.patch and
+# tw19.patch (the README there).
 #
 # NOT COVERED, with its reason: an ssh that cannot be started on this call alone. AGENTSPACE_SSH_CMD names one program
 # for the whole run, so a stand-in cannot make one call of it fail to start; the crate's tests show it. What the program
@@ -163,29 +167,30 @@ Test-RulesExit 1 $failedWarning '(plants cr1-no-rules-step, cr2-rules-fail-sync)
 Test-RulesExit 3 $foreignWarning '(plants cr1-no-rules-step, cr2-rules-fail-sync)' -Quiet
 
 # ---- 6. A provisioning run ----
-# Its row 6a is the fourth such ssh in step 6's sync, and the eighth in the resync's.
-Invoke-HpInHome -Name "${pv}: a resync whose row 6a fails" -Body {
+# A linux host's set-up runs the program in its own rules step, and gives what came of it as a warning line.
+$setupRulesWarning = 'Codex''s rules on the instance could not be brought up to date; the set-up goes on without them.'
+Invoke-HpInHome -Name "${pv}: a set-up whose rules step warns" -Body {
   param($h, $s)
   Initialize-HpHome -H $h
   New-HpClaudeMd $h
   New-HpFakeLocalswim -H $h | Out-Null
   $aws = Get-HpHostAws -Project 'agentspace' -Id $hostId
-  Set-HpScenario -H $h -S $s -LockProject 'agentspace' -Scenario @{ aws = $aws; rules = @((Get-HpBootstrapRule), @{ kind = 'ssh'; class = 'sync'; nth = 4; code = 1 }, @{ kind = 'ssh'; class = 'sync'; nth = 8; code = 1 }) }
+  Set-HpScenario -H $h -S $s -LockProject 'agentspace' -Scenario @{ aws = $aws; setup = @(@{ lines = @(Get-HpSetupLines -Warn @{ rules = @($setupRulesWarning) }) }) }
   $r = Invoke-HpOperator -H $h -S $s -Arguments @('provision', '-Host', 'agentspace')
   $calls = @(Get-HpCalls $s)
   $lines = Get-HpLines $r.Stderr
   $log = Read-HpLog $h 'agentspace'
   $p = New-HpProblems
   Add-HpRunProblems $p $r 0
-  Add-RulesCallProblems $p $s $calls -Want 2
-  $shape = 'run begun,deploy done,start done,sync done,bootstrap done,resync warning,resync done,record done,place done placed=0,run done'
+  Add-RulesCallProblems $p $s $calls -Want 0
+  $shape = $script:HpRunHead.Replace('setup part name=rules', 'setup warning,setup part name=rules') + ',place done placed=0,run done'
   if ((Get-HpLogShape $log) -cne $shape) { $p.Add("The log's lines are not: $shape") }
-  $rw = @($log.Lines | Where-Object { $_.Step -eq 'resync' -and $_.Outcome -eq 'warning' })
-  if ($rw.Count -ne 1 -or $rw[0].Rest -cne (' reason=' + $failedWarning.Substring('agentspace: '.Length))) { $p.Add('The resync warning line''s reason is not row 6a''s warning without its agentspace: prefix') }
-  if (@($lines | Where-Object { $_ -ceq $failedWarning }).Count -ne 1) { $p.Add('Stderr does not hold the warning exactly once: sync prints it and the resync only logs it') }
+  $sw = @($log.Lines | Where-Object { $_.Step -ceq 'setup' -and $_.Outcome -ceq 'warning' })
+  if ($sw.Count -ne 1 -or $sw[0].Rest -cne " reason=$setupRulesWarning") { $p.Add('There is not one setup warning line whose reason is the host''s warning') }
+  if (@($lines | Where-Object { $_.Contains($setupRulesWarning) }).Count -ne 0) { $p.Add('The laptop printed the warning of the host''s line, which the run only logs') }
   $rec = Get-HpRecord $h 'agentspace'
   if ($null -eq $rec -or $rec['state'] -cne 'ready' -or $rec['instance_id'] -cne $hostId) { $p.Add('The host is not recorded ready with its instance ID') }
-  Write-HpProblems "${pv}: a provisioning run whose row 6a fails each time prints the warning once, logs the resync's as resync warning reason=<it> before resync done, and records the host ready, exit 0 (plants cr1-no-rules-step, cr2-rules-fail-sync)" $p
+  Write-HpProblems "${pv}: a linux host's provisioning run makes no ssh of row 6a, logs the warning of the set-up's rules step once as setup warning reason=<it> and does not print that line itself, and records the host ready, exit 0 (plants tw14-resync-kept, tw16-lines-printed, tw19-warning-dropped)" $p
 }
 
 # ---- 7. A Windows host ----

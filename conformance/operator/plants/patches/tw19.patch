@@ -1,0 +1,13 @@
+diff --git a/crates/agentspace-sync/src/setup.rs b/crates/agentspace-sync/src/setup.rs
+index 621f40f1..563b0ec5 100644
+--- a/crates/agentspace-sync/src/setup.rs
++++ b/crates/agentspace-sync/src/setup.rs
+@@ -513,7 +513,7 @@
+             }
+         }
+         // It is not printed: the host's own output, which goes to stderr, has said it.
+-        Line::Warning(text) => (on.note)("warning", None, Some(&text)),
++        Line::Warning(_) => {}
+         Line::PatchFailed => {
+             run.patch_failed = true;
+             on.say.warning(&format!(

@@ -22,7 +22,7 @@
 #        a stack, with linux/arm64's parameter, and makes no such call and passes no `ImageId` when it
 #        updates one. The box's own cases ended with D128 (E1.0-T05-S01).
 #   W10  `sync -Host <project> -Platform linux/amd64` builds the localswim CLI for linux/amd64:
-#        `Building the localswim CLI for linux/amd64...`, `go build -trimpath -o <out>
+#        `Building the localswim CLI for linux/amd64...`, `go build -trimpath -ldflags=-s -w -o <out>
 #        ./cmd/localswim` with GOOS=linux, GOARCH=amd64 and CGO_ENABLED=0, `<out>` named
 #        localswim-linux-amd64, copied by row 7's scp; a linux/arm64 host's build, swimcoach's
 #        included, is unchanged. A W10 case reports SKIPPED, naming C:\Projects\localswim, when it is absent.
@@ -243,7 +243,7 @@ function Test-SyncBuild {
       $a = @($go[0]['a'])
       $i = [Array]::IndexOf($a, '-o')
       $out = if ($i -ge 0 -and $i + 1 -lt $a.Count) { [string]$a[$i + 1] } else { '' }
-      if (-not ($a.Count -eq 5 -and $a[0] -ceq 'build' -and $a[1] -ceq '-trimpath' -and $a[2] -ceq '-o' -and $a[4] -ceq './cmd/localswim')) { $p.Add('The build is not exactly go build -trimpath -o <out> ./cmd/localswim') }
+      if (-not ($a.Count -eq 6 -and $a[0] -ceq 'build' -and $a[1] -ceq '-trimpath' -and $a[2] -ceq '-ldflags=-s -w' -and $a[3] -ceq '-o' -and $a[5] -ceq './cmd/localswim')) { $p.Add('The build is not exactly go build -trimpath -ldflags=-s -w -o <out> ./cmd/localswim') }
       $e = $go[0]['goenv']
       if ($e['GOOS'] -cne $Platform.Split('/')[0] -or $e['GOARCH'] -cne $Platform.Split('/')[1] -or $e['CGO_ENABLED'] -cne '0') { $p.Add("The build is not run with GOOS=$($Platform.Split('/')[0]), GOARCH=$($Platform.Split('/')[1]) and CGO_ENABLED=0") }
       if ((Split-Path -Leaf $out) -cne "localswim-$part") { $p.Add("The output file is not named localswim-$part") }
@@ -261,7 +261,7 @@ function Test-SyncBuild {
 }
 $ampReady = New-PfRecord -Project 'agentspace' -Platform 'linux/amd64' -State 'ready' -InstanceId $script:HpHostId
 $armReady = New-PfRecord -Project 'agentspace' -State 'ready' -InstanceId $script:HpHostId
-Test-SyncBuild -Name "${sy}: W10: sync -Host <project> -Platform linux/amd64 prints Building the localswim CLI for linux/amd64..., runs go build -trimpath -o <out> ./cmd/localswim with GOOS=linux, GOARCH=amd64 and CGO_ENABLED=0, <out> named localswim-linux-amd64 in the command's folder, and row 7's scp copies that file" `
+Test-SyncBuild -Name "${sy}: W10: sync -Host <project> -Platform linux/amd64 prints Building the localswim CLI for linux/amd64..., runs go build -trimpath -ldflags=-s -w -o <out> ./cmd/localswim with GOOS=linux, GOARCH=amd64 and CGO_ENABLED=0, <out> named localswim-linux-amd64 in the command's folder, and row 7's scp copies that file" `
   -Platform 'linux/amd64' -HostArguments @('-Host', 'agentspace', '-Platform', 'linux/amd64') -Alias 'agentspace-host.agentspace.linux-amd64' -Record $ampReady
 Test-SyncBuild -Name "${sy}: W10: sync -Host <project> for a linux/arm64 host builds exactly as before v0.12: the linux/arm64 line, GOARCH=arm64 and localswim-linux-arm64" `
   -Platform 'linux/arm64' -HostArguments @('-Host', 'agentspace') -Alias 'agentspace-host.agentspace' -Record $armReady

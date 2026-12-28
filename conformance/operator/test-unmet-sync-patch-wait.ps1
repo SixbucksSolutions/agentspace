@@ -77,7 +77,7 @@
 #      (its second result).
 #    - `sync -All` not counting the host as failed: failed-all.
 #    - `provision`'s step 6 logging `sync done; the patch run failed, see the host's journal` exactly, the host
-#      recorded `ready`, exit 0: failed-provision (for a new host, and for a host that was ready).
+#      recorded `ready`, exit 0: failed-provision (for a host that was never ready, and for one that was).
 #    - `up` on a host launched less than 20 minutes ago ending its wait at `failed` with `Ready: <id>` and no other
 #      message: same-question (its second result).
 #  Row 4, a run that never finishes:
@@ -98,6 +98,11 @@
 #    - The rows this story shows by another route (the patch check's command text, #0163, #0166, the idle check, the
 #      alarm, the guard and its live checks): E0.08-T03-S05's test, the live checks of E0.08-T05-S01 and E0.08-T06, and
 #      this story's other files.
+#
+# THE PROVISIONING CASES (provision-wait, failed-provision, deadline-provision) ARE OF A windows/amd64 HOST (#0647):
+# a linux host's run takes no `sync` and makes none of the wait's calls from the laptop. It is set up over two
+# connections, and its script waits for the patch run on the host: box/tests/test_agentspace_setup.py shows that wait,
+# and test-unmet-host-provision.ps1 what the run makes of a patch run that failed. A Windows host's run is as it was.
 #
 # What no stand-in shows (the card's live checks, E0.08-T05-S01): that a real host's patch check answers
 # `pending` for a failed unit with a start job queued, that the install's `systemctl start --no-block`
@@ -139,8 +144,9 @@ $syncComment = 'agentspace sync: patch check'
 $upComment = 'agentspace up: patch check'
 function Get-CheckLine([string]$Id) { "Checking that $Id has finished this boot's patch run..." }
 function Get-PatchedLine([string]$Id) { "Patched: $Id" }
-function Get-FailedWarning([string]$Id, [string]$Alias) { "agentspace: The patch run on $Id failed; sync goes on without it. Check: ssh $Alias journalctl -u agentspace-patch" }
-function Get-DeadlineMessage([string]$Id, [string]$Alias) { "agentspace: $Id did not finish its patch run within 30 minutes; check: ssh $Alias journalctl -u agentspace-patch" }
+$linuxLog = 'journalctl -u agentspace-patch'
+function Get-FailedWarning([string]$Id, [string]$Alias, [string]$Log = $linuxLog) { "agentspace: The patch run on $Id failed; sync goes on without it. Check: ssh $Alias $Log" }
+function Get-DeadlineMessage([string]$Id, [string]$Alias, [string]$Log = $linuxLog) { "agentspace: $Id did not finish its patch run within 30 minutes; check: ssh $Alias $Log" }
 function Get-Selected([string]$Name) { $Name -like $Case }
 
 # ---- The patch wait's answers ---------------------------------------------------------------------------------
@@ -196,7 +202,7 @@ function Add-SequenceProblems($P, $Calls, [string[]]$Want, [string]$What) {
 # $Deploy says what the run's deploy did ('Create', 'Update' or 'None'), and the run's image reads, its ssm get-parameter
 # calls, are checked for it by Get-HpImageReadProblems (the architect's P13 of v1.0-T00); the wait's calls are the other
 # ssm calls.
-function Add-SsmArgumentProblems($P, $Calls, [string]$Id, [string[]]$Comments = @($syncComment), [Parameter(Mandatory)][ValidateSet('Create', 'Update', 'None')][string]$Deploy) {
+function Add-SsmArgumentProblems($P, $Calls, [string]$Id, [string[]]$Comments = @($syncComment), [Parameter(Mandatory)][ValidateSet('Create', 'Update', 'None')][string]$Deploy, [switch]$Windows) {
   foreach ($m in (Get-HpImageReadProblems $Calls $Deploy)) { $P.Add($m) }
   $want = @{}
   foreach ($w in @(Get-HpPatchWaitCalls $Id)) { $want[[string]$w[1]] = @($w) }
@@ -214,6 +220,11 @@ function Add-SsmArgumentProblems($P, $Calls, [string]$Id, [string[]]$Comments = 
       $ci = [Array]::IndexOf($w, '--comment')
       if ($ci -ge 0) { $w[$ci + 1] = $Comments[[Math]::Min($sends, $Comments.Count - 1)] }
       $sends++
+      # A windows/amd64 host's send names its PowerShell document, and gives its question as one JSON argument.
+      if ($Windows) {
+        $w[[Array]::IndexOf($w, '--document-name') + 1] = 'AWS-RunPowerShellScript'
+        $w[$w.Count - 1] = 're:^\{'
+      }
     }
     $ok = $got.Count -eq $w.Count
     for ($j = 0; $ok -and $j -lt $w.Count; $j++) {
@@ -223,8 +234,8 @@ function Add-SsmArgumentProblems($P, $Calls, [string]$Id, [string[]]$Comments = 
   }
 }
 # The lines of stderr that are the wait's: its four messages and a warning for a failed run.
-function Get-WaitLines($Lines, [string]$Id) {
-  $set = @((Get-CheckLine $Id), $msgSsm, $msgPatching, (Get-PatchedLine $Id))
+function Get-WaitLines($Lines, [string]$Id, [string]$Patching = $msgPatching) {
+  $set = @((Get-CheckLine $Id), $msgSsm, $Patching, (Get-PatchedLine $Id))
   @($Lines | Where-Object { ($set -ccontains $_) -or $_.StartsWith("agentspace: The patch run on $Id failed;", [StringComparison]::Ordinal) })
 }
 # The seconds between consecutive calls of one name, from the stand-in's ticks.
@@ -686,16 +697,16 @@ if (Get-Selected 'failed-later-row') {
 
 # ---- 13d. provision's step 6 ------------------------------------------------------------------------------------------------
 # A provisioning run's calls for a host with a CLAUDE.md and a fake receipt, so that rows 5, 6 and 9 run, and no go on PATH:
-# the existence check, the read of the linux/arm64 image's public parameter when the stack is created (dev lead, 2026-11-28,
-# for v1.0-T00, pin L2), the deploy, the instance ID read, the call that names the host in the EC2 console, the two start and waits' describe-instances,
-# the sync, and bootstrap.
-function Get-ProvisionWant([string[]]$Wait, [switch]$Create) {
-  @('aws cloudformation describe-stacks') + $(if ($Create) { @('aws ssm get-parameter', 'aws cloudformation describe-stacks') } else { @() }) + @('aws cloudformation deploy', 'aws cloudformation describe-stacks', 'aws ec2 create-tags') + @(1..4 | ForEach-Object { 'aws ec2 describe-instances' }) +
-  @('ssh:sync', 'scp', 'scp', 'ssh:sync') + $Wait + @('ssh:sync', 'scp', 'ssh:sync', 'ssh:push') + @(1..2 | ForEach-Object { 'aws ec2 describe-instances' }) + @('ssh:bootstrap') +
+# the existence check, the deploy, the instance ID read, the call that names the host in the EC2 console, the two start
+# and waits' describe-instances, the sync, and bootstrap. The host is a windows/amd64 one: its sync clears the staging folder before its two copies
+# and runs no command for Codex's rules, and its bootstrap copies the script and then runs it.
+function Get-ProvisionWant([string[]]$Wait) {
+  @('aws cloudformation describe-stacks', 'aws cloudformation deploy', 'aws cloudformation describe-stacks', 'aws ec2 create-tags') + @(1..4 | ForEach-Object { 'aws ec2 describe-instances' }) +
+  @('ssh:sync', 'scp', 'scp', 'ssh:sync') + $Wait + @('ssh:sync', 'scp', 'ssh:push') + @(1..2 | ForEach-Object { 'aws ec2 describe-instances' }) + @('scp', 'ssh:sync') +
   # The resync after the bootstrap (D132): the start and wait, then sync again, whose wait finds the stand-in's last
   # answer at once, one round. Its install is followed by the one scp that reads back the install's warnings
   # (D138 S1, ruled a third time for #0350), before the wait's calls.
-  @(1..2 | ForEach-Object { 'aws ec2 describe-instances' }) + @('ssh:sync', 'scp', 'scp', 'ssh:sync', 'scp') + $round + @('ssh:sync', 'scp', 'ssh:sync', 'ssh:push')
+  @(1..2 | ForEach-Object { 'aws ec2 describe-instances' }) + @('ssh:sync', 'scp', 'scp', 'ssh:sync', 'scp') + $round + @('ssh:sync', 'scp', 'ssh:push')
 }
 $pv = 'operator.md#provision'
 $provisionSteps = 'run begun,deploy done,start done,sync done,bootstrap done,resync done,record done,place done placed=0,run done'
@@ -703,7 +714,15 @@ $provisionSteps = 'run begun,deploy done,start done,sync done,bootstrap done,res
 # logged as resync warning between bootstrap done and resync done (D138 S1), and is not printed a second time.
 $failedProvisionSteps = 'run begun,deploy done,start done,sync done,bootstrap done,resync warning,resync done,record done,place done placed=0,run done'
 $signInLine = 'If the project has no GitHub token stored (agentspace-operator github-token), sign gh in on this host once, by hand, under a lease: see "Signing in on a new host" in the agentspace README.'
-function Initialize-ProvisionHome {
+$signInLineWindows = $signInLine.Replace('"Signing in on a new host"', '"Signing in on a new Windows host"')
+$winName = 'agentspace.windows-amd64'
+$winStack = 'agentspace-windows-amd64-host-agentspace'
+$winAlias = 'agentspace-host.agentspace.windows-amd64'
+$winLog = 'cat C:/ProgramData/agentspace/patch.log'
+$winPatching = 'Patching Windows (Windows Update, restart if an update needs one)...'
+$winRun = @('provision', '-Host', 'agentspace', '-Platform', 'windows/amd64')
+# The linux/arm64 host of `deploy`'s step 6, whose stack is there.
+function Initialize-DeployHome {
   param($H, $S, [object[]]$Get, [switch]$Ready, [string]$Launch = '2020-01-01T00:00:00+00:00')
   $records = @()
   if ($Ready) { $records = @((New-HpRecord 'agentspace' 'ready' $hostId '2026-01-01T00:00:00Z')) }
@@ -717,49 +736,74 @@ function Initialize-ProvisionHome {
   $aws['ssm get-command-invocation'] = $Get
   Set-HpScenario -H $H -S $S -LockProject 'agentspace' -Scenario @{ aws = $aws; rules = @((Get-HpBootstrapRule)) }
 }
+# The project's windows/amd64 host, whose stack is there: -Ready for a host that was ready, and `creating` for one that
+# never was.
+function Initialize-ProvisionHome {
+  param($H, $S, [object[]]$Get, [switch]$Ready)
+  $rest = if ($Ready) { '"state":"ready","instance_id":"' + $hostId + '","instance_type":"m8a.4xlarge"' } else { '"state":"creating"' }
+  $record = '{"project":"agentspace","platform":"windows/amd64","stack":"' + $winStack + '",' + $rest + ',"last_attempt_at":"2026-01-01T00:00:00Z"}'
+  Initialize-HpHome -H $H -HostsText (Get-HpHostsText -BoxId $swId -Records @($record))
+  New-HpClaudeMd $H
+  New-HpFakeLocalswim -H $H | Out-Null
+  $describe = New-HpStep (ConvertTo-Json -Compress -Depth 8 -InputObject @{ Reservations = @(@{ Instances = @(@{ State = @{ Name = 'running' }; LaunchTime = '2020-01-01T00:00:00+00:00'; Placement = @{ AvailabilityZone = 'us-east-2a' } }) }) })
+  $aws = @{
+    'cloudformation describe-stacks'    = @((New-HpStack $winStack 'UPDATE_COMPLETE' $hostId 'm8a.4xlarge'))
+    'cloudformation deploy'             = @((New-HpStep "deploy-out`n"))
+    'ec2 describe-instances'            = @($describe)
+    'ssm describe-instance-information' = @((New-Dii))
+    'ssm send-command'                  = @((New-Sent))
+    'ssm get-command-invocation'        = $Get
+  }
+  # The push sends a Windows host a Windows zone ID: with an IANA name the resync would log one warning more. The run
+  # is given the same zone in $winZoneEnv.
+  Set-HpScenario -H $H -S $S -LockProject $winName -Scenario @{ aws = $aws; zone = $script:HpWindowsZone }
+}
+$winZoneEnv = @{ AGENTSPACE_TIMEZONE = $script:HpWindowsZone }
+# The resync's warnings' reasons, for a failure's text, which is masked as every one is.
+function Get-ResyncReasons($Log) { @($Log.Lines | Where-Object { $_.Step -eq 'resync' -and $_.Outcome -eq 'warning' } | ForEach-Object { $_.Rest }) -join ' |' }
 if (Get-Selected 'provision-wait') {
   Invoke-HpInHome -Name "${pw}: provision's step 6" -Body {
     param($h, $s)
     Initialize-ProvisionHome $h $s -Get @((New-Answer 'pending'), (New-Answer 'patched'))
-    $r = Invoke-HpOperator -H $h -S $s -Arguments @('provision', '-Host', 'agentspace')
+    $r = Invoke-HpOperator -H $h -S $s -Arguments $winRun -Extra $winZoneEnv
     $calls = @(Get-HpCalls $s)
     $lines = Get-HpLines $r.Stderr
-    $log = Read-HpLog $h 'agentspace'
+    $log = Read-HpLog $h $winName
     $p = New-HpProblems
     Add-HpRunProblems $p $r 0
-    Add-SequenceProblems $p $calls (Get-ProvisionWant ($round + $round) -Create) 'a provisioning run whose host answers pending and then patched'
-    Add-SsmArgumentProblems $p $calls $hostId -Deploy Create
-    $wl = @(Get-WaitLines $lines $hostId)
-    if (-not (Test-SameSeq $wl @((Get-CheckLine $hostId), $msgPatching, (Get-PatchedLine $hostId)))) { $p.Add("The wait's lines are not exactly Checking..., the Patching message once and Patched: <id> ($($wl.Count) lines)") }
+    Add-SequenceProblems $p $calls (Get-ProvisionWant ($round + $round)) 'a provisioning run whose host answers pending and then patched'
+    Add-SsmArgumentProblems $p $calls $hostId -Deploy Update -Windows
+    $wl = @(Get-WaitLines $lines $hostId $winPatching)
+    if (-not (Test-SameSeq $wl @((Get-CheckLine $hostId), $winPatching, (Get-PatchedLine $hostId)))) { $p.Add("The wait's lines are not exactly Checking..., the Patching message once and Patched: <id> ($($wl.Count) lines)") }
     $iInst = [Array]::IndexOf($lines, "Instance: $hostId")
     $iCheck = [Array]::IndexOf($lines, (Get-CheckLine $hostId))
     $iBoot = [Array]::IndexOf($lines, "Bootstrapped: $hostId")
     if (-not ($iInst -ge 0 -and $iInst -lt $iCheck -and $iCheck -lt $iBoot)) { $p.Add('The wait''s lines are not between the deploy step''s Instance: <id> and bootstrap''s Bootstrapped: <id>') }
-    if ((Get-HpLogShape $log) -cne $provisionSteps) { $p.Add("The log's lines are not: $provisionSteps") }
+    if ((Get-HpLogShape $log) -cne $provisionSteps) { $p.Add("The log's lines are not: $provisionSteps (they are: $(Get-HpLogShape $log); resync warnings:$(Get-ResyncReasons $log))") }
     $syncLines = @($log.Lines | Where-Object { $_.Step -eq 'sync' })
     if ($syncLines.Count -ne 1 -or $syncLines[0].Rest -cne '' -or $null -eq $syncLines[0].Seconds) { $p.Add('The sync line is not <time> sync done seconds=<n> alone') }
-    Write-HpProblems "${pw}: provision's step 6 is sync, its patch wait included: the wait's three Session Manager calls come after the install's row and before row 5, the host asked again after a pending answer, the messages between Instance: <id> and Bootstrapped: <id>, and a patched host logs sync done with no other field but its seconds (provision, step 6; The patch wait; plant rz5-no-seconds)" $p
+    Write-HpProblems "${pw}: a windows/amd64 host's provision step 6 is sync, its patch wait included: the wait's three Session Manager calls come after the install's row and before row 5, the host asked again after a pending answer, the messages between Instance: <id> and Bootstrapped: <id>, and a patched host logs sync done with no other field but its seconds (provision, step 6; The patch wait; plant rz5-no-seconds)" $p
   }
 }
 if (Get-Selected 'failed-provision') {
   foreach ($ready in $false, $true) {
-    $label = if ($ready) { 'a host that was ready' } else { 'a new host' }
+    $label = if ($ready) { 'a host that was ready' } else { 'a host that was never ready' }
     Invoke-HpInHome -Name "${pv}: a failed patch run, $label" -Body {
       param($h, $s)
       Initialize-ProvisionHome $h $s -Get @((New-Answer 'pending'), (New-Answer 'failed')) -Ready:$ready
       $t0 = [DateTime]::UtcNow
-      $r = Invoke-HpOperator -H $h -S $s -Arguments @('provision', '-Host', 'agentspace')
+      $r = Invoke-HpOperator -H $h -S $s -Arguments $winRun -Extra $winZoneEnv
       $t1 = [DateTime]::UtcNow
       $calls = @(Get-HpCalls $s)
       $lines = Get-HpLines $r.Stderr
-      $log = Read-HpLog $h 'agentspace'
+      $log = Read-HpLog $h $winName
       $p = New-HpProblems
       Add-HpRunProblems $p $r 0
-      Add-SequenceProblems $p $calls (Get-ProvisionWant ($round + $round) -Create:(-not $ready)) 'a provisioning run whose host answers pending and then failed'
-      if ((Get-HpLogShape $log) -cne $failedProvisionSteps) { $p.Add("The log's lines are not: $failedProvisionSteps") }
+      Add-SequenceProblems $p $calls (Get-ProvisionWant ($round + $round)) 'a provisioning run whose host answers pending and then failed'
+      if ((Get-HpLogShape $log) -cne $failedProvisionSteps) { $p.Add("The log's lines are not: $failedProvisionSteps (they are: $(Get-HpLogShape $log))") }
       $rw = @($log.Lines | Where-Object { $_.Step -eq 'resync' -and $_.Outcome -eq 'warning' })
-      $rwWant = ' reason=' + (Get-FailedWarning $hostId $alias).Substring('agentspace: '.Length)
-      if ($rw.Count -ne 1 -or $rw[0].Rest -cne $rwWant) { $p.Add('The resync warning line''s reason is not the patch run''s failure without its agentspace: prefix') }
+      $rwWant = ' reason=' + (Get-FailedWarning $hostId $winAlias $winLog).Substring('agentspace: '.Length)
+      if ($rw.Count -ne 1 -or $rw[0].Rest -cne $rwWant) { $p.Add("The resync warning line's reason is not the patch run's failure without its agentspace: prefix ($($rw.Count) lines:$(Get-ResyncReasons $log))") }
       $syncLines = @($log.Lines | Where-Object { $_.Step -eq 'sync' })
       if ($syncLines.Count -ne 1) { $p.Add("The log holds $($syncLines.Count) sync lines, not one") }
       elseif ($syncLines[0].Raw -cnotmatch '^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ sync done; the patch run failed, see the host''s journal seconds=(0|[1-9][0-9]*)$') { $p.Add('The sync line is not exactly <time> sync done; the patch run failed, see the host''s journal seconds=<n>') }
@@ -767,12 +811,12 @@ if (Get-Selected 'failed-provision') {
       foreach ($l in @($log.Lines | Where-Object { $_.Step -ne 'sync' -and $_.Outcome -eq 'done' -and $_.Step -ne 'place' -and $_.Rest -ne '' })) { $p.Add("The $($l.Step) line holds text after its outcome: only the sync line of a failed patch run does"); break }
       $fin = Get-HpRecord $h 'agentspace'
       if ($null -eq $fin -or $fin['state'] -cne 'ready' -or $fin['instance_id'] -cne $hostId) { $p.Add('The host is not recorded ready with its instance ID') }
-      if (@($lines | Where-Object { $_ -ceq (Get-FailedWarning $hostId $alias) }).Count -ne 1) { $p.Add('The warning for the failed patch run was not printed exactly once, naming the host''s alias') }
+      if (@($lines | Where-Object { $_ -ceq (Get-FailedWarning $hostId $winAlias $winLog) }).Count -ne 1) { $p.Add('The warning for the failed patch run was not printed exactly once, naming the host''s alias') }
       if ($lines -ccontains (Get-PatchedLine $hostId)) { $p.Add('Patched was printed') }
       if (-not ($lines -ccontains "Bootstrapped: $hostId")) { $p.Add('The run did not go on to bootstrap') }
       if ($ready) { if ($lines | Where-Object { $_ -like '*gh in on this host once*' }) { $p.Add('The sign-in line was printed for a host that was ready') } }
-      elseif ($lines.Count -eq 0 -or $lines[-1] -cne $signInLine) { $p.Add('The last line of stderr is not the sign-in line') }
-      Write-HpProblems "${pv}: a failed patch run does not fail provision: step 6 logs sync done; the patch run failed, see the host's journal exactly, with no other field but its seconds, the run goes on to bootstrap, logs the rest of its steps with the resync's own warning between bootstrap done and resync done, records the host ready and exits 0, for $label (step 6; its log; P21, P27; D138 S1; plant rz5-no-seconds)" $p
+      elseif ($lines.Count -eq 0 -or $lines[-1] -cne $signInLineWindows) { $p.Add('The last line of stderr is not the sign-in line') }
+      Write-HpProblems "${pv}: a failed patch run does not fail the provision of a windows/amd64 host: step 6 logs sync done; the patch run failed, see the host's journal exactly, with no other field but its seconds, the run goes on to bootstrap, logs the rest of its steps with the resync's own warning between bootstrap done and resync done, records the host ready and exits 0, for $label (step 6; its log; P21, P27; D138 S1; plant rz5-no-seconds)" $p
     }
   }
 }
@@ -786,7 +830,7 @@ if (Get-Selected 'deploy-wait') {
     $post = @('ssh:sync', 'scp', 'ssh:sync', 'ssh:push')
     $want = @('aws cloudformation describe-stacks', 'aws cloudformation deploy', 'aws cloudformation describe-stacks', 'aws ec2 create-tags', 'aws ec2 describe-instances', 'aws ec2 describe-instances', 'ssh:sync', 'scp', 'scp', 'ssh:sync')
     foreach ($form in @(@{ Answers = @((New-Answer 'pending'), (New-Answer 'patched')); Wait = ($round + $round); Failed = $false }, @{ Answers = @((New-Answer 'failed')); Wait = $round; Failed = $true })) {
-      Initialize-ProvisionHome $h $s -Get $form.Answers -Ready
+      Initialize-DeployHome $h $s -Get $form.Answers -Ready
       $r = Invoke-HpOperator -H $h -S $s -Arguments @('deploy', '-Host', 'agentspace')
       $calls = @(Get-HpCalls $s)
       $lines = Get-HpLines $r.Stderr
@@ -947,24 +991,18 @@ if ((Get-Selected 'deadline') -and $Case -ine 'deadline') {
 
 # ---- 15. A provisioning run whose wait runs out, waited in full ----------------------------------------------------------------
 # A second on-request case, run only with -Case deadline-provision, exactly, under the same rules as `deadline`: a new host
-# whose provisioning run reaches step 6, whose host answers pending to every question for the 30 minutes, and whose run then
+# (of windows/amd64, never ready) whose provisioning run reaches step 6, whose host answers pending to every question for the 30 minutes, and whose run then
 # logs `sync failed reason=<message>`. Its stand-in `aws` is lean, as the deadline case's, and also answers the deploy step.
 $script:LeanProvisionAwsScript = @'
 $dir = $PSScriptRoot
 $key = [string]$args[0] + ' ' + [string]$args[1]
 $logFile = Join-Path $dir 'lean-aws.log'
-$prior = 0
-if ($key -eq 'cloudformation describe-stacks' -and (Test-Path -LiteralPath $logFile)) { $prior = @(Get-Content -LiteralPath $logFile | Where-Object { $_ -like '*"cloudformation","describe-stacks"*' }).Count }
 $line = ConvertTo-Json -Compress -InputObject @{ t = [string][DateTime]::UtcNow.Ticks; a = @($args | ForEach-Object { [string]$_ }) }
 [IO.File]::AppendAllText($logFile, ($line + "`n"))
 switch ($key) {
-  'cloudformation describe-stacks' {
-    if ($prior -eq 0) { [Console]::Error.Write('An error occurred (ValidationError) when calling the DescribeStacks operation: Stack with id agentspace-host-agentspace does not exist'); exit 254 }
-    [Console]::Out.Write('{"Stacks":[{"StackName":"agentspace-host-agentspace","StackStatus":"CREATE_COMPLETE","Parameters":[{"ParameterKey":"InstanceType","ParameterValue":"m9g.xlarge"}],"Outputs":[{"OutputKey":"InstanceId","OutputValue":"__HOSTID__"}]}]}')
-  }
-  'ssm get-parameter' { [Console]::Out.Write('{"Parameter":{"Value":"ami' + '-' + ('0' * 17) + '"}}') }
+  'cloudformation describe-stacks' { [Console]::Out.Write('{"Stacks":[{"StackName":"agentspace-windows-amd64-host-agentspace","StackStatus":"UPDATE_COMPLETE","Parameters":[{"ParameterKey":"InstanceType","ParameterValue":"m8a.4xlarge"}],"Outputs":[{"OutputKey":"InstanceId","OutputValue":"__HOSTID__"}]}]}') }
   'cloudformation deploy' { [Console]::Out.Write("deploy-out`n") }
-  'ec2 describe-instances' { [Console]::Out.Write('{"Reservations":[{"Instances":[{"State":{"Name":"running"},"LaunchTime":"2020-01-01T00:00:00+00:00"}]}]}') }
+  'ec2 describe-instances' { [Console]::Out.Write('{"Reservations":[{"Instances":[{"State":{"Name":"running"},"LaunchTime":"2020-01-01T00:00:00+00:00","Placement":{"AvailabilityZone":"us-east-2a"}}]}]}') }
   'ssm describe-instance-information' { [Console]::Out.Write('{"InstanceInformationList":[{"PingStatus":"Online"}]}') }
   'ssm send-command' { [Console]::Out.Write('{"Command":{"CommandId":"00000000-0000-0000-0000-000000000000"}}') }
   'ssm get-command-invocation' { [Console]::Out.Write('{"Status":"Success","StandardOutputContent":"pending\n"}') }
@@ -979,21 +1017,23 @@ if ((Get-Selected 'deadline-provision') -and $Case -ine 'deadline-provision') {
     param($h, $s)
     $leaseId = '11111111-1111-4111-8111-111111111111'
     Initialize-ProvisionHome $h $s -Get @((New-Answer 'patched'))
-    Set-HpLeases $h @((New-HpLeaseRecord -Id $leaseId))
+    $lease = New-HpLeaseRecord -Id $leaseId
+    $lease['platform'] = 'windows/amd64'; $lease['profile'] = 'agent-windows'; $lease['size'] = 'xl'
+    Set-HpLeases $h @($lease)
     $leasesBefore = Get-HpFileBytes (Get-HpLeasesFile $h)
     Write-HpFile -H $h -Path (Join-Path $s.Dir 'lean-aws.ps1') -Text $script:LeanProvisionAwsScript.Replace('__HOSTID__', $hostId)
     $lean = New-OperatorStandIn -ConformanceHome $h -Name 'aws-lean' -Body @(('"' + $script:HpPwsh + '" -NoProfile -File "%~dp0lean-aws.ps1" %*'), 'exit /b %ERRORLEVEL%')
     $clock = [Diagnostics.Stopwatch]::StartNew()
-    $r = Invoke-HpOperator -H $h -S $s -Arguments @('provision', '-Host', 'agentspace') -Extra @{ AGENTSPACE_AWS_CMD = $lean } -Timeout (35 * 60)
+    $r = Invoke-HpOperator -H $h -S $s -Arguments $winRun -Extra @{ AGENTSPACE_AWS_CMD = $lean } -Timeout (35 * 60)
     $clock.Stop()
     $calls = @(Get-HpCalls $s)
     $lines = Get-HpLines $r.Stderr
-    $log = Read-HpLog $h 'agentspace'
-    $msg = Get-DeadlineMessage $hostId $alias
+    $log = Read-HpLog $h $winName
+    $msg = Get-DeadlineMessage $hostId $winAlias $winLog
 
     $p = New-HpProblems
     Add-HpRunProblems $p $r 1
-    if ($lines.Count -eq 0 -or $lines[-1] -cne $msg) { $p.Add('The last line of stderr is not agentspace: <id> did not finish its patch run within 30 minutes; check: ssh agentspace-host.<project> journalctl -u agentspace-patch') }
+    if ($lines.Count -eq 0 -or $lines[-1] -cne $msg) { $p.Add('The last line of stderr is not agentspace: <id> did not finish its patch run within 30 minutes; check: ssh agentspace-host.<project>.windows-amd64 cat C:/ProgramData/agentspace/patch.log') }
     if (-not (Test-SameSeq @(Get-HpSequence $calls) @('ssh:sync', 'scp', 'scp', 'ssh:sync'))) { $p.Add('An ssh or scp ran after the install: rows 5 to 9 and bootstrap are not run when the wait runs out') }
     if ($lines -ccontains (Get-PatchedLine $hostId)) { $p.Add('Patched was printed') }
     Write-HpProblems "${pv}: a provisioning run whose host never finishes its patch run fails at step 6 with the wait's own message, exit 1, and runs nothing after the install (step 6; The patch wait, the deadline)" $p
@@ -1003,12 +1043,12 @@ if ((Get-Selected 'deadline-provision') -and $Case -ine 'deadline-provision') {
     if ($shape -cne 'run begun,deploy done,start done,sync failed') { $p.Add('The log''s lines are not: run begun,deploy done,start done,sync failed') }
     else {
       $last = $log.Lines[$log.Lines.Count - 1]
-      if ($last.Rest -cne (' reason=' + $msg.Substring('agentspace: '.Length))) { $p.Add('The failed line''s reason is not <id> did not finish its patch run within 30 minutes; check: ssh agentspace-host.<project> journalctl -u agentspace-patch, in full') }
+      if ($last.Rest -cne (' reason=' + $msg.Substring('agentspace: '.Length))) { $p.Add('The failed line''s reason is not <id> did not finish its patch run within 30 minutes; check: ssh agentspace-host.<project>.windows-amd64 cat C:/ProgramData/agentspace/patch.log, in full') }
     }
     $fin = Get-HpRecord $h 'agentspace'
     if ($null -eq $fin -or $fin['state'] -cne 'failed' -or $fin['instance_id'] -cne $hostId) { $p.Add('The host is not recorded failed with its instance ID') }
     if (-not (Test-HpSameBytes (Get-HpFileBytes (Get-HpLeasesFile $h)) $leasesBefore)) { $p.Add('The lease state file changed: the project''s lease was not left pending') }
-    if (-not (Test-HpFreeLock (Get-HpLockFile $h 'agentspace'))) { $p.Add('provision.lock is still held after the run ended') }
+    if (-not (Test-HpFreeLock (Get-HpLockFile $h $winName))) { $p.Add('provision.lock is still held after the run ended') }
     Write-HpProblems "${pv}: the log gets sync failed with the wait's whole message as its reason and no later line, a host that was never ready is recorded failed with its instance ID, the project's lease is left pending and provision.lock is released (step 6; When step 4, 5, 6 or 7 fails)" $p
 
     $p = New-HpProblems

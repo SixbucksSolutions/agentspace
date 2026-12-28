@@ -57,7 +57,7 @@ function Add-NothingWrittenProblems($Problems, $H, $S, $HostsBefore, $LeasesBefo
 function New-StartHome($H, $S, [string]$HostsText = (Get-HpHostsText -BoxId $script:HpBoxId)) {
   Initialize-HpHome -H $H -HostsText $HostsText
   Set-HpLeases $H @((New-HpLeaseRecord -Id $leaseId))
-  Set-HpScenario -H $H -S $S -LockProject 'agentspace' -Scenario @{ aws = (Get-HpHostAws -Project 'agentspace'); rules = @((Get-HpBootstrapRule)) }
+  Set-HpScenario -H $H -S $S -LockProject 'agentspace' -Scenario @{ aws = (Get-HpHostAws -Project 'agentspace') }
 }
 
 # ---- 1. The -Host checks that apply to provision -----------------------------------------------------------
@@ -251,7 +251,7 @@ Invoke-HpInHome -Name "${sec}: a registry write that fails at step 3" -Body {
   Write-HpProblems "${sec}: a registry write that fails at step 3 (hosts.json read-only) logs run failed with the message, prints it, exits 1, and leaves the record as it was (step 3)" $p
 }
 
-# Step 8: the run reaches bootstrap's ssh, which stops at a hook; the check then breaks the registry and
+# Step 8: the run reaches the set-up's ssh, which stops at a hook; the check then breaks the registry and
 # lets the run go on to record its outcome.
 foreach ($c in @(
     @{ N = 'hosts.lock held past its 30 seconds'; Seed = 'creating'; How = 'lock' },
@@ -266,7 +266,7 @@ foreach ($c in @(
     Set-HpLeases $h @((New-HpLeaseRecord -Id $leaseId))
     $leasesBefore = Get-HpFileBytes (Get-HpLeasesFile $h)
     $aws = if ($ready) { Get-HpHostAws -Project 'agentspace' -Id $script:HpHostId -Exists } else { Get-HpHostAws -Project 'agentspace' -Id $script:HpHostId }
-    Set-HpScenario -H $h -S $s -LockProject 'agentspace' -Scenario @{ aws = $aws; rules = @(@{ kind = 'ssh'; class = 'bootstrap'; hook = 'boot' }) }
+    Set-HpScenario -H $h -S $s -LockProject 'agentspace' -Scenario @{ aws = $aws; rules = @(@{ kind = 'ssh'; class = 'setup'; hook = 'boot' }) }
     $file = Get-HpHostsFile $h
     $lockPath = Join-Path $h.UserProfile '.agentspace\hosts.lock'
     $job = Start-HpOperatorJob -H $h -S $s -Arguments @('provision', '-Host', 'agentspace')
@@ -288,7 +288,7 @@ foreach ($c in @(
     $log = Read-HpLog $h 'agentspace'
     $lines = Get-HpLines $r.Stderr
     $p = New-HpProblems
-    if (-not $reached) { $p.Add('The run never reached bootstrap, so step 8 was not reached') }
+    if (-not $reached) { $p.Add('The run never reached the set-up, so step 8 was not reached') }
     Add-HpRunProblems $p $r 1
     if ($c2.How -eq 'lock') {
       if ($lines.Count -eq 0 -or $lines[-1] -notmatch '^agentspace: The host registry''s lock .+ is held by another program; try again\.$') { $p.Add('The last line of stderr is not the registry''s lock message') }
@@ -297,7 +297,7 @@ foreach ($c in @(
       if ($lines.Count -eq 0 -or $lines[-1] -notmatch '^agentspace: Cannot write .+\.$') { $p.Add('The last line of stderr is not agentspace: Cannot write <path>.') }
     }
     $shape = Get-HpLogShape $log
-    if ($shape -cne 'run begun,deploy done,start done,sync done,bootstrap done,resync done,record failed') { $p.Add('The log is not run begun, deploy, start, sync, bootstrap and resync done, then record failed, with no place line and no run done') }
+    if ($shape -cne ('run begun,deploy done,start done,' + $script:HpSetupShape + ',record failed')) { $p.Add('The log is not run begun, deploy, start and the set-up done, then record failed, with no place line and no run done') }
     elseif ($log.Lines[-1].Rest -notmatch '^ reason=(The host registry''s lock .+ is held by another program; try again\.|Cannot write .+\.)$') { $p.Add('The record failed line''s reason is not the registry''s message') }
     $fin = Get-HpRecord $h 'agentspace'
     $wantState = if ($ready) { 'ready' } else { 'creating' }

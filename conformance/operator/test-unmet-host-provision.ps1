@@ -42,6 +42,11 @@
 #   6. The log's seconds (D244 B10; E1.19-T01-S03, #0648): every `done` line says how long its step took, ` seconds=<n>`,
 #      and no other line does; a case that holds `cloudformation deploy` for over 3 seconds reads them. Its plant is
 #      rz5-no-seconds (conformance/operator/plants, "The v1.19 resize plants").
+#   7. A linux host's set-up over two connections (#0647; D244 B3, D245 P3), on linux/arm64 and linux/amd64: the
+#      whole log of a good run, the calls, the connection's command, the archive on its input (its form, order and
+#      hashes, and no private key or token in it), the host's lines printed nowhere, and a patch run that failed.
+#      With `go` and C:\Projects\localswim: that the two connections are open at once, and the CLI that the second
+#      one is given. A windows/amd64 host is set up as before (section 5 and test-unmet-resync-warnings.ps1).
 #
 # SAFETY. The harness points USERPROFILE, HOME, LOCALAPPDATA and APPDATA into the throwaway home and
 # removes every AWS credential. Before any program that can reach AWS starts, the check confirms under
@@ -61,7 +66,9 @@ $hr = 'operator.md#the-host-registry-as-the-operator-uses-it'
 $stack = 'agentspace-host-agentspace'
 $alias = 'agentspace-host.agentspace'
 $signInLine = 'If the project has no GitHub token stored (agentspace-operator github-token), sign gh in on this host once, by hand, under a lease: see "Signing in on a new host" in the agentspace README.'
-$startSteps = 'run begun,deploy done,start done,sync done,bootstrap done,resync done,record done,place done placed=0,run done'
+# A linux host is set up over two connections; a windows host keeps sync, bootstrap and the resync.
+$startSteps = $script:HpRunHead + ',place done placed=0,run done'
+$windowsSteps = 'run begun,deploy done,start done,sync done,bootstrap done,resync done,record done,place done placed=0,run done'
 
 # The record of the project at the registry snapshot of call $N.
 function Get-Rec($S, [int]$N) { Get-HpRecordFromText (Get-HpSnapshotText $S $N) 'agentspace' }
@@ -113,9 +120,9 @@ Invoke-HpInHome -Name "${sec}: the log's seconds" -Body {
 Invoke-HpInHome -Name "${sec}: a new host's first run" -NeedsLocalswim -Body {
   param($h, $s)
   Initialize-HpHome -H $h
-  New-HpFakeLocalswim -H $h | Out-Null
+  $token = New-HpFakeLocalswim -H $h
   $aws = Get-HpHostAws -Project 'agentspace' -Id $script:HpHostId
-  Set-HpScenario -H $h -S $s -LockProject 'agentspace' -Scenario @{ aws = $aws; rules = @((Get-HpBootstrapRule)) }
+  Set-HpScenario -H $h -S $s -LockProject 'agentspace' -Scenario @{ aws = $aws }
   $t0 = [DateTime]::UtcNow
   $r = Invoke-HpOperator -H $h -S $s -Arguments @('provision', '-Host', 'agentspace') -WithGo
   $t1 = [DateTime]::UtcNow
@@ -125,26 +132,29 @@ Invoke-HpInHome -Name "${sec}: a new host's first run" -NeedsLocalswim -Body {
 
   $p = New-HpProblems
   Add-HpRunProblems $p $r 0
-  if ($r.Stdout -cne "deploy-out`nbootstrap-out`n") { $p.Add('Stdout is not the deploy''s and the bootstrap''s own stdout, passed through, in that order') }
+  if ($r.Stdout -cne "deploy-out`n") { $p.Add('Stdout is not the deploy''s own stdout alone') }
   Write-HpProblems "${sec}: a listed project with no record is made: exit 0, and the steps' stdout passes through (provision, Stdout)" $p
 
-  # The steps in order, as one list of calls.
-  $want = @('aws cloudformation describe-stacks', 'aws ssm get-parameter', 'aws cloudformation describe-stacks', 'aws cloudformation deploy', 'aws cloudformation describe-stacks', 'aws ec2 create-tags') + @(1..4 | ForEach-Object { 'aws ec2 describe-instances' }) +
-  @('ssh:sync', 'scp', 'scp', 'ssh:sync') + $script:HpPatchWaitSequence + @('ssh:sync', 'go', 'scp', 'ssh:sync', 'ssh:push') + @(1..2 | ForEach-Object { 'aws ec2 describe-instances' }) + @('ssh:bootstrap') +
-  @(1..2 | ForEach-Object { 'aws ec2 describe-instances' }) + @('ssh:sync', 'scp', 'scp', 'ssh:sync', 'scp') + $script:HpPatchWaitSequence + @('ssh:sync', 'go', 'scp', 'ssh:sync', 'ssh:push')
-  $got = Get-HpSequence $calls
+  # The steps in order, as one list of calls. The set-up's connection and the CLI's build and connection run beside
+  # each other, and the token push beside the host's bootstrap, so those four come in no fixed order, but for the build
+  # before the connection that sends it and the push after the set-up's connection.
+  $want = @('aws cloudformation describe-stacks', 'aws ssm get-parameter', 'aws cloudformation describe-stacks', 'aws cloudformation deploy', 'aws cloudformation describe-stacks', 'aws ec2 create-tags') + @(1..2 | ForEach-Object { 'aws ec2 describe-instances' })
+  $got = @(Get-HpSequence $calls)
   $p = New-HpProblems
-  if (($got -join ',') -cne ($want -join ',')) {
-    $i = 0
-    while ($i -lt $got.Count -and $i -lt $want.Count -and $got[$i] -ceq $want[$i]) { $i++ }
-    $p.Add("The calls differ at call $($i + 1) of $($want.Count) (expected $(if ($i -lt $want.Count) { ConvertTo-ConformanceMasked $want[$i] } else { 'no more calls' }), got $(if ($i -lt $got.Count) { ConvertTo-ConformanceMasked $got[$i] } else { 'none' }); $($got.Count) calls)")
+  if ($got.Count -ne $want.Count + 4) { $p.Add("There were $($got.Count) calls, not $($want.Count + 4)") }
+  else {
+    if (($got[0..($want.Count - 1)] -join ',') -cne ($want -join ',')) { $p.Add('The stack''s calls and the start and wait are not the calls before the set-up, in order') }
+    $middle = @($got[$want.Count..($want.Count + 3)])
+    if ((@($middle | Sort-Object) -join ',') -cne 'go,ssh:localswim,ssh:push,ssh:setup') { $p.Add("The four calls after the start and wait are not the set-up's connection, the build, the CLI's connection and the token push (they are: $($middle -join ','))") }
+    elseif ([Array]::IndexOf($middle, 'go') -gt [Array]::IndexOf($middle, 'ssh:localswim')) { $p.Add('The CLI''s connection came before the build') }
+    elseif ([Array]::IndexOf($middle, 'ssh:push') -lt [Array]::IndexOf($middle, 'ssh:setup')) { $p.Add('The token push came before the set-up''s connection') }
   }
-  foreach ($m in (Get-HpPatchWaitProblems $calls $script:HpHostId -Deploy Create -Waits 2)) { $p.Add($m) }
-  Write-HpProblems "${sec}: the steps run in order: the existence check, the read of the linux/arm64 image's public parameter (pin L2), the deploy, the instance ID read, the host's name set in the EC2 console, the start and wait, sync (its copies, its install, its patch wait's three Session Manager calls, its build, its push), the start and wait again, then bootstrap, then the resync: the start and wait and sync again (steps 4 to 7; The patch wait; D132; plant nt3-deploy-unnamed)" $p
+  foreach ($m in (Get-HpPatchWaitProblems $calls $script:HpHostId -Deploy Create -Waits 0)) { $p.Add($m) }
+  Write-HpProblems "${sec}: the steps run in order: the existence check, the read of the linux/arm64 image's public parameter (pin L2), the deploy, the instance ID read, the host's name set in the EC2 console, the start and wait, then the set-up's connection beside the CLI's build and connection, and the token push after it, with no patch wait of the laptop's own (steps 4 to 7; #0647; plant nt3-deploy-unnamed)" $p
 
   $p = New-HpProblems
   Add-AliasProblems $p $calls $alias
-  Write-HpProblems "${sec}: every ssh and scp of the run, sync's and bootstrap's, names the host's own alias agentspace-host.<project> (steps 6 and 7)" $p
+  Write-HpProblems "${sec}: every ssh of the run, the set-up's, the CLI's and the push, names the host's own alias agentspace-host.<project> (steps 6 and 7)" $p
 
   if ($calls.Count -eq 0) { Write-ConformanceResult -Name "${sec}: the registry's records and the log of a first run" -Status FAIL -Reason 'No stand-in was started, so the run never reached a step'; return }
   $first = @($calls)[0]
@@ -174,11 +184,11 @@ Invoke-HpInHome -Name "${sec}: a new host's first run" -NeedsLocalswim -Body {
     if ($null -eq $r4 -or $r4['state'] -cne 'creating') { $p.Add('The state is not creating while the run works') }
     if ($null -ne $r4 -and $r4['last_attempt_at'] -cne $la) { $p.Add('last_attempt_at changed during the run') }
   }
-  $bootCall = @($calls | Where-Object { $_['kind'] -eq 'ssh' -and $_['class'] -eq 'bootstrap' }) | Select-Object -First 1
-  if ($bootCall) {
-    $rb = Get-Rec $s $bootCall['n']
-    if ($null -eq $rb -or $rb['state'] -cne 'creating' -or $rb['instance_id'] -cne $script:HpHostId) { $p.Add('The record is not creating with its instance ID when bootstrap runs') }
-  } else { $p.Add('No bootstrap ssh was made') }
+  $setupCall = @(Get-HpSetupCalls $calls) | Select-Object -First 1
+  if ($setupCall) {
+    $rb = Get-Rec $s $setupCall['n']
+    if ($null -eq $rb -or $rb['state'] -cne 'creating' -or $rb['instance_id'] -cne $script:HpHostId) { $p.Add('The record is not creating with its instance ID while the host is set up') }
+  } else { $p.Add('No connection of the set-up was made') }
   Write-HpProblems "${sec}: the deploy step removes the instance ID and writes the stack's again (so it is missing at the read and present after), and the state stays creating until step 8, with last_attempt_at left as step 3 wrote it (steps 4 and 8; deploy, step 5)" $p
 
   # From v0.10 the run, having placed every pending lease (here none), ends by writing the record's
@@ -218,18 +228,24 @@ Invoke-HpInHome -Name "${sec}: a new host's first run" -NeedsLocalswim -Body {
     if ($begun.Count -eq 1 -and $begun[0].Rest -ne '') { $p.Add('The run begun line holds more than <time> run begun') }
     if (@($log.Lines | Where-Object { $_.Outcome -eq 'done' -and $_.Step -ne 'place' -and $_.Rest -ne '' }).Count -gt 0) { $p.Add('A done line holds text after its outcome, which only place done placed=<n> and the seconds do') }
     Add-HpSecondsProblems $p $log.Lines
+    $cli = @($log.Lines | Where-Object { $_.Step -ceq 'setup' -and $_.Outcome -ceq 'part' -and $_.Rest -cmatch '^ name=localswim seconds=\d+$' })
+    if ($cli.Count -ne 1) { $p.Add("There are $($cli.Count) setup part name=localswim lines, not 1") }
+    else {
+      $names = @($log.Lines | ForEach-Object { "$($_.Step) $($_.Outcome)" + $(if ($_.Rest -cmatch '^ name=([a-z]+) ') { " $($Matches[1])" } else { '' }) })
+      $at = [Array]::IndexOf($names, 'setup part localswim')
+      if ($at -le [Array]::IndexOf($names, 'setup begun') -or $at -ge [Array]::IndexOf($names, 'setup done')) { $p.Add('The CLI''s part is not between setup begun and setup done') }
+    }
   }
-  Write-HpProblems "${sec}: the log holds one line per step in order, run begun, deploy, start, sync, bootstrap, resync, record, place done placed=0, run done, each <time> <step> <outcome> in UTC, every done line with its seconds=<n> and no other line, run done's no smaller than any step's, UTF-8 with no byte order mark and one LF each (its log; D244 B10; plant rz5-no-seconds)" $p
+  Write-HpProblems "${sec}: the log holds one line per step in order, run begun, deploy, start, the set-up's lines, record, place done placed=0, run done, each <time> <step> <outcome> in UTC, every done line with its seconds=<n>, a setup part line with the host's own and no other line, run done's no smaller than any step's, UTF-8 with no byte order mark and one LF each (its log; D244 B10; plant rz5-no-seconds)" $p
 
   $p = New-HpProblems
   if ($lines.Count -eq 0 -or $lines[0] -cne 'Provisioning the host of ''agentspace''...') { $p.Add('The first line of stderr is not Provisioning the host of ''agentspace''...') }
   $iDeploy = [Array]::IndexOf($lines, "Deploying stack '$stack' in us-east-2...")
   $iInst = [Array]::IndexOf($lines, "Instance: $($script:HpHostId)")
-  $iWait = [Array]::IndexOf($lines, "Checking that $($script:HpHostId) has finished this boot's patch run...")
-  $iPatched = [Array]::IndexOf($lines, "Patched: $($script:HpHostId)")
-  $iBoot = [Array]::IndexOf($lines, "Bootstrapped: $($script:HpHostId)")
+  $iBegin = [Array]::IndexOf($lines, 'Setting the host up...')
+  $iSetUp = [Array]::IndexOf($lines, "Set up: $($script:HpHostId)")
   $iRec = [Array]::IndexOf($lines, 'Recorded the host of ''agentspace'' as ready.')
-  if (-not (0 -lt $iDeploy -and $iDeploy -lt $iInst -and $iInst -lt $iWait -and $iWait -lt $iPatched -and $iPatched -lt $iBoot -and $iBoot -lt $iRec)) { $p.Add('stderr does not hold Provisioning, Deploying stack, Instance: <id>, Checking that <id> has finished this boot''s patch run..., Patched: <id>, Bootstrapped: <id> and Recorded the host ... as ready., in that order') }
+  if (-not (0 -lt $iDeploy -and $iDeploy -lt $iInst -and $iInst -lt $iBegin -and $iBegin -lt $iSetUp -and $iSetUp -lt $iRec)) { $p.Add('stderr does not hold Provisioning, Deploying stack, Instance: <id>, Setting the host up..., Set up: <id> and Recorded the host ... as ready., in that order') }
   Write-HpProblems "${sec}: stderr carries the run's own messages in order, ending with Recorded the host of '<project>' as ready. (steps 3, 4, 7 and 8)" $p
 
   $p = New-HpProblems
@@ -249,29 +265,20 @@ Invoke-HpInHome -Name "${sec}: a new host's first run" -NeedsLocalswim -Body {
   $deploy = Find-Call $calls 'aws cloudformation deploy'
   $tpl = if ($deploy) { $deploy['a'][([Array]::IndexOf($deploy['a'], '--template-file') + 1)] } else { '' }
   $hexes = [System.Collections.Generic.List[string]]::new()
-  $scps = @($calls | Where-Object { $_['kind'] -eq 'scp' })
   $goCall = Find-Call $calls 'go'
   if ($tpl) { $hexes.Add([string](Get-HpOperatorHex $h $tpl)) }
-  if ($scps.Count -ge 1) { $hexes.Add([string](Get-HpOperatorHex $h $scps[0]['a'][4])) }
   if ($goCall) { $hexes.Add([string](Get-HpOperatorHex $h $goCall['a'][([Array]::IndexOf($goCall['a'], '-o') + 1)])) }
-  if ($scps.Count -ge 3) { $hexes.Add([string](Get-HpOperatorHex $h $scps[2]['a'][3])) }
-  if ($hexes.Count -ne 4 -or ($hexes | Where-Object { -not $_ }).Count -gt 0) { $p.Add('The template, the system folder, the build and its copy are not each under %USERPROFILE%\.agentspace\operator\<32 lowercase hex>\') }
-  elseif (@($hexes | Select-Object -Unique).Count -ne 1) { $p.Add('The deploy and the sync write into different folders: a run has one') }
+  if ($hexes.Count -ne 2 -or ($hexes | Where-Object { -not $_ }).Count -gt 0) { $p.Add('The template and the build are not each under %USERPROFILE%\.agentspace\operator\<32 lowercase hex>\') }
+  elseif (@($hexes | Select-Object -Unique).Count -ne 1) { $p.Add('The deploy and the set-up write into different folders: a run has one') }
+  if ($goCall -and ((@($goCall['a'])[0..2] -join ' ') -cne 'build -trimpath -ldflags=-s -w')) { $p.Add('The build is not go build -trimpath -ldflags=-s -w') }
+  if (@($calls | Where-Object { $_['kind'] -eq 'scp' }).Count -gt 0) { $p.Add('An scp was made: a linux host is sent its files in the set-up''s archive') }
   if ($deploy -and $deploy['paths'].Count -gt 0 -and ($deploy['paths'] | Where-Object { $_['arg'] -ceq $tpl -and $_['type'] -eq 'file' }).Count -eq 0) { $p.Add('The template was not a file at the time of the deploy call') }
   if ($tpl -and -not ($tpl -cmatch '\\agentspace\.yaml$')) { $p.Add('The template is not named agentspace.yaml') }
-  if ($scps.Count -ge 1) {
-    $sys = @($scps[0]['paths'])[0]
-    $map = Get-HpRepoSystemMap
-    if ($null -eq $sys -or $sys['type'] -ne 'dir') { $p.Add('The system folder was not a folder at the time of the copy') }
-    else {
-      $wantNames = ($map.Keys | Sort-Object) -join ','
-      $gotNames = ($sys['files'].Keys | Sort-Object) -join ','
-      if ($gotNames -cne $wantNames) { $p.Add('The system folder does not hold exactly the repository''s box\system files') }
-      else { foreach ($k in $map.Keys) { if ($sys['files'][$k] -cne $map[$k]) { $p.Add("system/$k is not the repository's file"); break } } }
-    }
+  if ($setupCall) {
+    foreach ($m in (Get-HpArchiveProblems -H $h -Bytes (Get-HpStdin $s $setupCall['n']) -ClaudeMd $null -Secrets @($token))) { $p.Add($m) }
   }
   if (@(Get-HpOperatorFolders $h).Count -ne 0) { $p.Add('A folder under operator\ was left after the run ended') }
-  Write-HpProblems "${sec}: the deploy and the sync write into one operator\<hex>\ folder named to the stand-ins (the template, box\system whole, the build), and it is removed as the run ends (The operator's folder, one per command)" $p
+  Write-HpProblems "${sec}: the deploy and the set-up write into one operator\<hex>\ folder named to the stand-ins (the template, the build), box\system whole travels in the archive, and the folder is removed as the run ends (The operator's folder, one per command)" $p
 
   $p = New-HpProblems
   if ($deploy) {
@@ -295,20 +302,21 @@ Invoke-HpInHome -Name "${sec}: a new host's first run" -NeedsLocalswim -Body {
   $p = New-HpProblems
   foreach ($f in 'id_ed25519', 'id_ed25519-cert.pub') { if (-not (Test-Path -LiteralPath (Join-Path (Get-HpHostFolder $h 'agentspace') $f) -PathType Leaf)) { $p.Add("hosts\agentspace\$f was not made") } }
   if (-not (Test-Path -LiteralPath (Get-HpAliasFile $h $alias) -PathType Leaf)) { $p.Add("The host's operator alias was not written") }
-  Write-HpProblems "${sec}: the sync step makes the host's operator key, certificate and alias before its first ssh (How the operator reaches a host)" $p
+  Write-HpProblems "${sec}: the set-up makes the host's operator key, certificate and alias before its first ssh (How the operator reaches a host)" $p
 }
 
 # ---- 1b. -Quiet --------------------------------------------------------------------------------------
 Invoke-HpInHome -Name "${sec}: -Quiet" -Body {
   param($h, $s)
   Initialize-HpHome -H $h
-  Set-HpScenario -H $h -S $s -LockProject 'agentspace' -Scenario @{ aws = (Get-HpHostAws -Project 'agentspace' -Id $script:HpHostId); rules = @((Get-HpBootstrapRule)) }
+  Set-HpScenario -H $h -S $s -LockProject 'agentspace' -Scenario @{ aws = (Get-HpHostAws -Project 'agentspace' -Id $script:HpHostId) }
   $r = Invoke-HpOperator -H $h -S $s -Arguments @('provision', '-Host', 'agentspace', '-Quiet')
   $log = Read-HpLog $h 'agentspace'
   $p = New-HpProblems
   Add-HpRunProblems $p $r 0
-  if ($r.Stderr -match 'Provisioning the host|Recorded the host|gh in on this host once|Deploying stack|Bootstrapped:|Ready:') { $p.Add('-Quiet left a progress message on stderr') }
-  if ($r.Stdout -cne "deploy-out`nbootstrap-out`n") { $p.Add('-Quiet changed what the steps pass through to stdout') }
+  if ($r.Stderr -match 'Provisioning the host|Recorded the host|gh in on this host once|Deploying stack|Setting the host up|Set up:|Skipping the localswim|Ready:') { $p.Add('-Quiet left a progress message on stderr') }
+  if ($r.Stdout -cne "deploy-out`n") { $p.Add('-Quiet changed what the steps pass through to stdout') }
+  if ($r.Stderr -cnotmatch '(?m)^setup-err$') { $p.Add('-Quiet withheld what the set-up''s connection says on stderr') }
   if ((Get-HpLogShape $log) -cne $startSteps) { $p.Add('-Quiet changed the log''s lines') }
   Write-HpProblems "${sec}: -Quiet quiets every step, the sign-in line included, and changes neither the log nor what the programs pass through (Stdout, Stderr, Its log)" $p
 }
@@ -318,7 +326,7 @@ Invoke-HpInHome -Name "${sec}: a failed record" -Body {
   param($h, $s)
   $old = 'i-abcdef1234567890a'
   Initialize-HpHome -H $h -HostsText (Get-HpHostsText -BoxId $script:HpBoxId -Records @((New-HpRecord 'agentspace' 'failed' $old '2026-01-01T00:00:00Z'))) -ProjectsText "{`"version`":0}`n"
-  Set-HpScenario -H $h -S $s -LockProject 'agentspace' -Scenario @{ aws = (Get-HpHostAws -Project 'agentspace' -Id $script:HpHostId); rules = @((Get-HpBootstrapRule)) }
+  Set-HpScenario -H $h -S $s -LockProject 'agentspace' -Scenario @{ aws = (Get-HpHostAws -Project 'agentspace' -Id $script:HpHostId) }
   $t0 = [DateTime]::UtcNow
   $r = Invoke-HpOperator -H $h -S $s -Arguments @('provision', '-Host', 'agentspace')
   $t1 = [DateTime]::UtcNow
@@ -347,7 +355,7 @@ foreach ($case in @(
     # The stack exists, so its deploy takes no parameter and reads neither the public key nor the parameters file.
     Remove-HpPath -H $h -Path (Join-Path $h.UserProfile '.ssh\id_ed25519.pub')
     Remove-HpPath -H $h -Path (Join-Path $h.UserProfile '.agentspace\stack-parameters.json')
-    Set-HpScenario -H $h -S $s -LockProject 'agentspace' -Scenario @{ aws = (Get-HpHostAws -Project 'agentspace' -Id $c.Stack -Exists); rules = @((Get-HpBootstrapRule)) }
+    Set-HpScenario -H $h -S $s -LockProject 'agentspace' -Scenario @{ aws = (Get-HpHostAws -Project 'agentspace' -Id $c.Stack -Exists) }
     $t0 = [DateTime]::UtcNow
     $r = Invoke-HpOperator -H $h -S $s -Arguments @('provision', '-Host', 'agentspace')
     $t1 = [DateTime]::UtcNow
@@ -399,7 +407,7 @@ foreach ($case in @(
       'cloudformation deploy'          = @((New-HpStep "deploy-out`n"))
       'ec2 describe-instances'         = @($describe)
     }
-    Set-HpScenario -H $h -S $s -LockProject $c.HostName -Scenario @{ aws = $aws; rules = @((Get-HpBootstrapRule)) }
+    Set-HpScenario -H $h -S $s -LockProject $c.HostName -Scenario @{ aws = $aws }
     $r = Invoke-HpOperator -H $h -S $s -Arguments (@('provision', '-Host', 'agentspace') + $c.Extra) -Timeout 300
     $log = Read-HpLog $h $c.HostName
     $p = New-HpProblems
@@ -410,9 +418,121 @@ foreach ($case in @(
     if ($lines.Count) { $p.Add("The log has $($lines.Count) boot-disk lines") }
     if ($r.Stderr -cmatch 'boot disk') { $p.Add('Stderr speaks of the boot disk') }
     # The shape also shows that the run was a full one, so that what is not there was not merely skipped.
-    if ((Get-HpLogShape $log) -cne $startSteps) { $p.Add("The log's lines are not: $startSteps") }
+    $wantShape = if ($c.Platform -ceq 'windows/amd64') { $windowsSteps } else { $startSteps }
+    if ((Get-HpLogShape $log) -cne $wantShape) { $p.Add("The log's lines are not: $wantShape") }
     Write-HpProblems $name $p
   }
+}
+
+# ---- 6. A linux host's set-up over two connections ------------------------------------------------------------
+# The whole of a good run's log, a line by line without its time, with the seconds the stand-in's host gives.
+$wholeLog = @('run begun', 'deploy done', 'start done', 'setup begun', 'setup part name=install seconds=4', 'setup part name=patch seconds=1', 'setup part name=bootstrap seconds=22', 'setup part name=swap seconds=1', 'setup part name=rules seconds=0', 'setup done', 'record done', 'place done placed=0', 'run done')
+function Get-LogWords($Log) { @($Log.Lines | ForEach-Object { if ($_.Ok) { "$($_.Step) $($_.Outcome)$($_.Rest)" } else { '?' } }) }
+# A ready linux host of $Platform with no fingerprint, so that the run is a full one.
+function Initialize-SetupHost($H, [string]$Platform, [string]$Stack, [string]$Type) {
+  $member = if ($Platform -cne 'linux/arm64') { '"platform":"' + $Platform + '",' } else { '' }
+  $record = '{"project":"agentspace",' + $member + '"stack":"' + $Stack + '","state":"ready","instance_id":"' + $script:HpHostId + '","instance_type":"' + $Type + '","last_attempt_at":"2026-01-01T00:00:00Z"}'
+  Initialize-HpHome -H $H -HostsText (Get-HpHostsText -BoxId $script:HpBoxId -Records @($record))
+}
+function Get-SetupAws([string]$Stack, [string]$Type) {
+  @{
+    'cloudformation describe-stacks' = @((New-HpStack $Stack 'UPDATE_COMPLETE' $script:HpHostId $Type))
+    'cloudformation deploy'          = @((New-HpStep "deploy-out`n"))
+    'ec2 describe-instances'         = @((New-HpDescribe))
+  }
+}
+foreach ($case in @(
+    @{ Platform = 'linux/arm64'; Extra = @(); HostName = 'agentspace'; Stack = $stack; Type = 'c9g.xlarge'; ClaudeMd = "A made-up instruction file.`n" },
+    @{ Platform = 'linux/amd64'; Extra = @('-Platform', 'linux/amd64'); HostName = 'agentspace.linux-amd64'; Stack = 'agentspace-linux-amd64-host-agentspace'; Type = 'c8a.xlarge'; ClaudeMd = $null })) {
+  $c = $case
+  Invoke-HpInHome -Name "${sec}: a $($c.Platform) host's set-up" -Body {
+    param($h, $s)
+    Initialize-SetupHost $h $c.Platform $c.Stack $c.Type
+    if ($null -ne $c.ClaudeMd) { New-HpClaudeMd $h }
+    $token = New-HpFakeLocalswim -H $h
+    Set-HpScenario -H $h -S $s -LockProject $c.HostName -Scenario @{ aws = (Get-SetupAws $c.Stack $c.Type) }
+    $r = Invoke-HpOperator -H $h -S $s -Arguments (@('provision', '-Host', 'agentspace') + $c.Extra) -Timeout 300
+    $calls = @(Get-HpCalls $s)
+    $log = Read-HpLog $h $c.HostName
+    $lines = Get-HpLines $r.Stderr
+    $setups = @(Get-HpSetupCalls $calls)
+
+    $p = New-HpProblems
+    Add-HpRunProblems $p $r 0
+    $got = @(Get-LogWords $log)
+    if (($got -join '|') -cne ($wholeLog -join '|')) { $p.Add("The log's lines are not the good run's: $($got -join ' | ')") }
+    $rec = @(Read-HpHosts $h | Where-Object { $_['stack'] -ceq $c.Stack })
+    if ($rec.Count -ne 1 -or $rec[0]['state'] -cne 'ready' -or -not ($rec[0].ContainsKey('full_run_at') -and $rec[0].ContainsKey('fingerprint'))) { $p.Add('The record is not ready with full_run_at and a fingerprint') }
+    Write-HpProblems "${sec}: a good run of a $($c.Platform) host: the whole log, each part with the host's own seconds, and the record ready with full_run_at and a fingerprint (step 7; #0647; plant tw13-seconds-zero)" $p
+
+    $p = New-HpProblems
+    $seq = @(Get-HpSequence $calls) -join ','
+    $want = @('aws cloudformation describe-stacks', 'aws cloudformation deploy', 'aws cloudformation describe-stacks', 'aws ec2 create-tags', 'aws ec2 describe-instances', 'aws ec2 describe-instances', 'ssh:setup', 'ssh:push') -join ','
+    if ($seq -cne $want) { $p.Add("The calls are not the stack's, the start and wait's two, the set-up's one connection and the push (they are: $seq)") }
+    if ($setups.Count -ne 1) { $p.Add("There were $($setups.Count) set-up connections, not 1") }
+    else {
+      $a = @($setups[0]['a'])
+      if ($a.Count -ne 6 -or ($a[0..3] -join ' ') -cne '-o ClearAllForwardings=yes -o ConnectTimeout=120' -or $a[4] -cne @($calls | Where-Object { $_['class'] -ceq 'push' })[0]['alias']) { $p.Add('The connection is not ssh -o ClearAllForwardings=yes -o ConnectTimeout=120 <the host''s alias> <command>') }
+      $cmd = [string]$a[$a.Count - 1]
+      if ($cmd -cnotmatch 'mktemp -d \.agentspace-setup\.X{10}' -or $cmd -cnotmatch 'setup\.sh start') { $p.Add('The command does not make a new folder of the login user''s and run setup.sh start from it') }
+      if ($cmd -match '[%"\x00-\x1f]' -or $cmd.EndsWith('\')) { $p.Add('The command holds a %, a double quote or a control character, or ends in a backslash (FA-15)') }
+    }
+    Write-HpProblems "${sec}: a linux host's set-up is one ssh with forwards cleared, its command the pinned form, after step 5's start and wait, then the token push, with no scp and no patch wait from the laptop ($($c.Platform); step 7; #0647; plant tw14-resync-kept)" $p
+
+    $p = New-HpProblems
+    if ($setups.Count -eq 1) {
+      foreach ($m in (Get-HpArchiveProblems -H $h -Bytes (Get-HpStdin $s $setups[0]['n']) -ClaudeMd $c.ClaudeMd -Secrets @($token))) { $p.Add($m) }
+    } else { $p.Add('No single connection whose input to read') }
+    Write-HpProblems "${sec}: the connection's input is the archive: ustar, mode 0600, the manifest first with each file's SHA-256, setup.sh, bootstrap.sh, box\system, the CA's line$(if ($null -ne $c.ClaudeMd) { ' and CLAUDE.md' } else { ', and no CLAUDE.md when the laptop has none' }), and no private key or token ($($c.Platform); $(if ($null -ne $c.ClaudeMd) { 'plants tw15-manifest-hash, tw21-no-claude-md' } else { 'plant tw15-manifest-hash' }))" $p
+
+    $p = New-HpProblems
+    if ($r.Stdout -cne "deploy-out`n") { $p.Add('Stdout is not the deploy''s own stdout alone') }
+    if ($r.Stderr -cmatch 'agentspace-setup: |(?m)^(begun|done|finished) ') { $p.Add('A line of the host''s was printed') }
+    if (-not ($lines -ccontains 'setup-err')) { $p.Add('The connection''s own stderr did not pass through') }
+    Write-HpProblems "${sec}: the host's lines are read and not printed, and the connection's stderr passes through ($($c.Platform); plant tw16-lines-printed)" $p
+  }
+}
+
+Invoke-HpInHome -Name "${sec}: a patch run that failed in the set-up" -Body {
+  param($h, $s)
+  Initialize-SetupHost $h 'linux/arm64' $stack 'c9g.xlarge'
+  Set-HpScenario -H $h -S $s -LockProject 'agentspace' -Scenario @{ aws = (Get-SetupAws $stack 'c9g.xlarge'); setup = @(@{ lines = @(Get-HpSetupLines -PatchFailed) }) }
+  $r = Invoke-HpOperator -H $h -S $s -Arguments @('provision', '-Host', 'agentspace') -Timeout 300
+  $log = Read-HpLog $h 'agentspace'
+  $lines = Get-HpLines $r.Stderr
+  $p = New-HpProblems
+  Add-HpRunProblems $p $r 0
+  $want = @($wholeLog | ForEach-Object { if ($_ -ceq 'setup done') { 'setup done; the patch run failed, see the host''s journal' } else { $_ } })
+  $got = @(Get-LogWords $log)
+  if (($got -join '|') -cne ($want -join '|')) { $p.Add("The log's lines are not the good run's with setup done; the patch run failed, see the host's journal (they are: $($got -join ' | '))") }
+  $warning = "agentspace: The patch run on $($script:HpHostId) failed; the set-up goes on without it. Check: ssh $alias journalctl -u agentspace-patch"
+  if (@($lines | Where-Object { $_ -ceq $warning }).Count -ne 1) { $p.Add('Stderr does not hold the warning of the failed patch run once') }
+  $fin = Get-HpRecord $h 'agentspace'
+  if ($null -eq $fin -or $fin['state'] -cne 'ready' -or -not $fin.ContainsKey('full_run_at')) { $p.Add('The record is not ready with full_run_at') }
+  Write-HpProblems "${sec}: a failed patch run fails nothing: setup done; the patch run failed, see the host's journal, one warning, and the host ready with full_run_at (step 7; #0647; plant tw17-patch-failed-silent)" $p
+}
+
+# The two connections, with the CLI. SKIPPED on a machine without C:\Projects\localswim.
+Invoke-HpInHome -Name "${sec}: the two connections" -NeedsLocalswim -Body {
+  param($h, $s)
+  Initialize-SetupHost $h 'linux/arm64' $stack 'c9g.xlarge'
+  Set-HpScenario -H $h -S $s -LockProject 'agentspace' -Scenario @{ aws = (Get-SetupAws $stack 'c9g.xlarge'); setup = @(@{ await = 'localswim' }) }
+  $r = Invoke-HpOperator -H $h -S $s -Arguments @('provision', '-Host', 'agentspace') -WithGo -Timeout 300
+  $calls = @(Get-HpCalls $s)
+  $p = New-HpProblems
+  Add-HpRunProblems $p $r 0
+  if (-not (Test-Path -LiteralPath (Join-Path $s.Dir 'await.seen'))) { $p.Add('The CLI''s connection was not made while the set-up''s was still open') }
+  $cli = @(Get-HpSetupCalls $calls 'localswim')
+  if ($cli.Count -ne 1) { $p.Add("There were $($cli.Count) connections for the CLI, not 1") }
+  else {
+    $a = @($cli[0]['a'])
+    if ($a.Count -ne 6 -or ($a[0..3] -join ' ') -cne '-o ClearAllForwardings=yes -o ConnectTimeout=120' -or $a[4] -cne $alias) { $p.Add('The CLI''s connection is not ssh -o ClearAllForwardings=yes -o ConnectTimeout=120 <alias> <command>') }
+    $plain = [IO.MemoryStream]::new()
+    $gz = [IO.Compression.GZipStream]::new([IO.MemoryStream]::new((Get-HpStdin $s $cli[0]['n'])), [IO.Compression.CompressionMode]::Decompress)
+    try { $gz.CopyTo($plain) } finally { $gz.Dispose() }
+    if ([Text.Encoding]::UTF8.GetString($plain.ToArray()) -cne 'fake localswim build') { $p.Add('The connection was not given the built CLI, gzip''d') }
+  }
+  Write-HpProblems "${sec}: the set-up's connection and the CLI's are open at the same time, and the second is given the built CLI gzip'd (step 7; #0647; plant tw18-cli-late)" $p
 }
 
 Exit-ConformanceRun

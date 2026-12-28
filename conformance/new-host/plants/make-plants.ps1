@@ -99,11 +99,10 @@ $defs = [ordered]@{
   ds10 = @{ File = $boot; Old = $marker; New = "sudo install -D -m 0644 /dev/null /var/lib/agentspace/bootstrap-done`n" }
   # ds11: the bootstrap writes the marker without sudo, which the login user cannot.
   ds11 = @{ File = $boot; Old = $marker; New = "install -D -m 0644 /dev/null /var/lib/agentspace/bootstrapped`n" }
-  # ds12: provision runs no resync. From E1.2-T03-S01 (#0350; D138 S1, ruled a third time) the resync
-  # is its Quieted, its install warnings' hook (the copy's path, the line and unread callbacks and the
-  # InstallWatch over them) and log_resync_end's call of sync_key_watching, and all are removed.
-  # ds12 keeps `resynced` defined (false) since v1.06's fingerprint reads it (D162 Q2).
-  ds12 = @{ File = 'crates/agentspace-sync/src/provision.rs'; Old = "    let quieted = Quieted { say, log: &log };`n    let copy = install_warnings_copy(&home, key);`n    let line = |line: &[u8]| log_install_warning(&log, line);`n    let unread = || log_unread_warnings(&log);`n    let watch = crate::syncing::InstallWatch {`n        copy: &copy,`n        line: &line,`n        unread: &unread,`n    };`n    let resynced = log_resync_end(`n        &log,`n        crate::syncing::sync_key_watching(`n            ctx,`n            ca_env,`n            key,`n            &quieted,`n            aws,`n            remote,`n            seams,`n            Some(&watch),`n        ),`n    );`n"; New = "    let resynced = false;`n" }
+  # ds12: provision runs no resync. From #0647 (D244 B3) a linux host is set up over two connections and needs no
+  # resync, so the plant is of a windows host's run alone: the `resync` call is gone, and `resynced` stays defined,
+  # since v1.06's fingerprint reads it (D162 Q2).
+  ds12 = @{ File = 'crates/agentspace-sync/src/provision.rs'; Old = "    let resynced =`n        setup.is_some() || resync(ctx, ca_env, &home, key, say, aws, remote, seams, &log);`n"; New = "    let resynced = setup.is_some();`n" }
   # js01: the drop-in lets the journal take 2 GiB.
   js01 = @{ File = $journalConf; Old = "SystemMaxUse=200M`n"; New = "SystemMaxUse=2G`n" }
   # js02: journald is not restarted, so the running one never takes the limit.

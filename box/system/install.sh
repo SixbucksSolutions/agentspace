@@ -3,6 +3,15 @@
 # Run as root; agentspace-operator sync copies the files up and runs it. Safe to run again: every
 # sync runs it, on every host.
 #
+# With no argument, as sync runs it, every step runs. box/setup.sh runs it with one of three arguments,
+# since a new host's swap file and the check of Codex's settings wait for its bootstrap (D244 B3; #0647):
+#   --no-swap     Every step but the swap file's, and no line about it.
+#   --swap-only   The swap file's step alone. It adds to the warnings file and does not empty it, and
+#                 exits 0 whatever the step did.
+#   --codex-only  The step for Codex's settings alone, in the same way: with Codex there, it judges them.
+# Any other argument, or a second one, is a usage error: one line on stderr and exit 2, before anything
+# is done.
+#
 # AGENTSPACE_ENVIRONMENT_FILE, AGENTSPACE_CLOUDWATCH_RECORD, AGENTSPACE_SWAP_ROOT and
 # AGENTSPACE_INSTALL_ONLY are for box/tests alone (D63): a unit, script or file that sync installs
 # or runs MUST NOT set any of them. AGENTSPACE_ENVIRONMENT_FILE names the file the PATH step edits
@@ -48,7 +57,22 @@
 # AGENTSPACE_INSTALL_ONLY=journal runs that step alone in the same way as swap, finding timeout,
 # systemctl and journalctl on PATH.
 # Unset or empty, the files are the host's own and every step runs, as on a host.
+#
+# A program that reads no stdin is given an empty one all the same, as every other is.
+# shellcheck disable=SC2217
 set -euo pipefail
+run_mode=with-swap
+if [ $# -gt 0 ]; then
+  case "$#$1" in
+    1--no-swap) run_mode=no-swap ;;
+    1--swap-only) run_mode=swap-only ;;
+    1--codex-only) run_mode=codex-only ;;
+    *)
+      echo "install.sh: Usage: install.sh, install.sh --no-swap, install.sh --swap-only or install.sh --codex-only" >&2
+      exit 2
+      ;;
+  esac
+fi
 install_only=${AGENTSPACE_INSTALL_ONLY:-}
 case $install_only in
   "" | environment | cloudwatch | swap | alive | ca | sshd | gh | forwards | codex | disk | journal) ;;
@@ -63,11 +87,14 @@ esac
 # line, since it reads no child's stderr through a pipe.
 # - It MUST be emptied as this run's first action, before any step and whatever
 #   AGENTSPACE_INSTALL_ONLY says, so it holds this run's warnings alone: made empty, mode 0644 and
-#   owned by the user this runs as (root on a host), its folder made when missing.
+#   owned by the user this runs as (root on a host), its folder made when missing. The two exceptions
+#   are --swap-only and --codex-only, which are the rest of a run and MUST leave what is in it.
 # - A failure to empty it or to append to it MUST NOT print anything or change this script's exit
 #   status: the warning itself still reaches stderr either way.
 install_warnings=${AGENTSPACE_INSTALL_WARNINGS:-/var/lib/agentspace/install-warnings}
-install -D -m 0644 /dev/null "$install_warnings" 2>/dev/null || true
+if [ "$run_mode" = with-swap ] || [ "$run_mode" = no-swap ]; then
+  install -D -m 0644 /dev/null "$install_warnings" 2>/dev/null || true
+fi
 
 # Prints one warning line on stderr, byte for byte as given and with one line feed, then appends
 # the same line and a line feed to the warnings file, that append's failure silenced.
@@ -1389,6 +1416,15 @@ if [ "$install_only" = journal ]; then
   exit 0
 fi
 
+if [ "$run_mode" = swap-only ]; then
+  swap_step
+  exit 0
+fi
+if [ "$run_mode" = codex-only ]; then
+  codex_step
+  exit 0
+fi
+
 cd "$(dirname "$0")"
 
 ca_check_step
@@ -1448,8 +1484,8 @@ cloudwatch_step
 
 # The swap file (D127): after the CloudWatch agent's step and before this sync starts this boot's
 # patch run, so the patch run's upgrades and any reboot never overlap its making. Its failure is a
-# warning, never this script's exit status (P4).
-swap_step
+# warning, never this script's exit status (P4). With --no-swap it is left to a later --swap-only.
+if [ "$run_mode" != no-swap ]; then swap_step; fi
 
 # Start this boot's patch run if it has not finished (D61's change, #0163): a host whose first
 # boot came before sync installed the patch service has had no patch run, and sync waits for the

@@ -45,6 +45,9 @@ jsonschema = { version = "=0.60.2", default-features = false }
 # The host's fingerprint (D162 Q3): its system files', CLAUDE.md's and the operator's own SHA-256.
 # The version already in Cargo.lock, which the tests used before.
 sha2 = { version = "=0.10.9", default-features = false }
+# gzip for what a new host is set up with: the archive and the localswim CLI (archive.rs; D244 B3). Its
+# backend is the one in Rust, so no C is built.
+flate2 = { version = "=1.1.9", default-features = false, features = ["rust_backend"] }
 # The secrets of the `tailscale` step, held in memory that zeroes itself when dropped (tailscale_key.rs;
 # D208 S11). The version agentspace-state already uses.
 zeroize = { version = "=1.8.2", default-features = false, features = ["alloc"] }

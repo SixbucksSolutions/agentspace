@@ -183,17 +183,18 @@ fn sync_builds_the_localswim_cli_exactly_as_fb14_gives_it() {
             .join("localswim-linux-arm64");
         let built_in = resolve(
             rig,
-            &go[0].args[3],
+            &go[0].args[4],
             Folder::PerCommand,
             "The build's output file",
         );
         rig.check(
-            go[0].args.len() == 5
+            go[0].args.len() == 6
                 && go[0].args[0] == "build"
                 && go[0].args[1] == "-trimpath"
-                && go[0].args[2] == "-o"
-                && go[0].args[4] == "./cmd/localswim",
-            "The build MUST be exactly `go build -trimpath -o <out> ./cmd/localswim`, with no other flag",
+                && go[0].args[2] == "-ldflags=-s -w"
+                && go[0].args[3] == "-o"
+                && go[0].args[5] == "./cmd/localswim",
+            "The build MUST be exactly `go build -trimpath \"-ldflags=-s -w\" -o <out> ./cmd/localswim`, with no other flag",
         );
         rig.same_path("The build's output file", &built_in, &out);
         rig.same_folder(

@@ -1,4 +1,4 @@
-# The plants of E1.15-T01-S07, E1.0-T04-S01, E1.08-T01-S01, E1.08-T02-S01, E1.08-T02-S02, E1.08-T02-S04, E1.10-T01-S04, E1.11-T01-S03, E1.13-T01-S03, E1.13-T01-S05, E1.13-T01-S08, E1.14-T01-S08, E1.14-T02-S01, E1.15-T01-S02, E1.15-T01-S03, E1.15-T02-S04, E1.15-T02-S05, E1.15-T02-S06, E1.15-T02-S07, E1.15-T02-S08, E1.15-T02-S14, E1.15-T02-S15, E1.15-T02-S17, E1.15-T02-S18, E1.16-T01-S01, E1.16-T01-S04, E1.16-T01-S07, E1.16-T01-S02, E1.16-T02-S02, E1.17-T01-S01, E1.17-T01-S02, E1.18-T01-S03, E1.19-T01-S01 and E1.19-T01-S03
+# The plants of E1.15-T01-S07, E1.0-T04-S01, E1.08-T01-S01, E1.08-T02-S01, E1.08-T02-S02, E1.08-T02-S04, E1.10-T01-S04, E1.11-T01-S03, E1.13-T01-S03, E1.13-T01-S05, E1.13-T01-S08, E1.14-T01-S08, E1.14-T02-S01, E1.15-T01-S02, E1.15-T01-S03, E1.15-T02-S04, E1.15-T02-S05, E1.15-T02-S06, E1.15-T02-S07, E1.15-T02-S08, E1.15-T02-S14, E1.15-T02-S15, E1.15-T02-S17, E1.15-T02-S18, E1.16-T01-S01, E1.16-T01-S04, E1.16-T01-S07, E1.16-T01-S02, E1.16-T02-S02, E1.17-T01-S01, E1.17-T01-S02, E1.18-T01-S03, E1.19-T01-S01, E1.19-T01-S02 and E1.19-T01-S03
 
 RFC 2119 keywords; the capitals are load-bearing.
 
@@ -35,6 +35,7 @@ and E1.17-T01-S01's, `br1`, [The v1.17 boot disk plant](#the-v117-boot-disk-plan
 and E1.17-T01-S02's, `dk17` to `dk19`, [The v1.17 disk plants](#the-v117-disk-plants),
 and E1.18-T01-S03's, `lk1` to `lk5` and `dt1`, [The v1.18 last look plants](#the-v118-last-look-plants),
 and E1.19-T01-S01's, `sh1` to `sh4`, [The v1.19 shared stack plants](#the-v119-shared-stack-plants),
+and E1.19-T01-S02's, `tw1` to `tw26`, [The v1.19 set-up plants](#the-v119-set-up-plants),
 and E1.19-T01-S03's, `rz1` to `rz6`, [The v1.19 resize plants](#the-v119-resize-plants).
 Everything else on this page is E1.0-T04-S01's, and its rules for a tag, a patch and a run bind them all.
 
@@ -292,7 +293,7 @@ MUST fail and the Rust tests that catch it are in [conformance.md](../../../docs
 - **Each is one fault in one file under `crates/`**, so its patch is applied with a plain `git apply`. The
   programs under test are `agentspace-operator` and `agentspace-ssh-proxy`, both built from the planted
   tree.
-- **`ri10`, `ri11`, `ri13`, `ri14` and `ri18` are caught by the crates' Rust tests alone**, and no
+- **`ri10`, `ri11`, `ri14` and `ri18` are caught by the crates' Rust tests alone**, and no
   result of the file carries their tags, since no stand-in is started where it could see them:
   conformance.md says why for each. A planted run of the file MUST show 0 failures under each.
 - **Every result is tagged with every plant it fails under**, so a planted run of that file MUST show no
@@ -622,8 +623,10 @@ tags, and [conformance.md](../../../docs/conformance.md) has its row.
 - **Each is one fault in one file under `crates/`**, so its patch is applied with a plain `git apply`.
 - **Each patch is named for its number alone**, and a tag adds the name below, as `(plant cr1-no-rules-step)`.
 - **`cr1` also fails the results that list a Linux `sync`'s calls in order**, and `cr4` those of a laptop with no
-  `CLAUDE.md` (`test-unmet-host-provision.ps1`, `-failures.ps1` and `-size.ps1`). They carry no tag, so they are
-  collateral.
+  `CLAUDE.md`. They carry no tag, so they are collateral. From #0647 a linux host's provisioning run makes no `sync`,
+  so such results are those of a `sync` by hand.
+- **The provisioning run's result of `test-codex-rules.ps1` is tagged with `tw14`, `tw16` and `tw19`**, of
+  [the v1.19 set-up plants](#the-v119-set-up-plants), since a linux host's run no longer starts row 6a.
 - **`cr5` also fails W25 of `test-unmet-windows-deploy-sync.ps1`**, which lists a `windows/amd64` `sync`'s calls
   and runs only with a localswim checkout. It carries no tag.
 - **`cr2` MUST make every non-zero exit of the step fail `sync`, exit 3 included**, since the result of exit 3 is
@@ -1479,6 +1482,49 @@ A tagged result of `conformance/operator/test-shared-stack.ps1` MUST fail under 
 | sh2 | `agentspace-sync/src/deploy.rs` | A new host reads us-east-2's `agentspace-shared`, whatever region its stack is made in | The case tagged `sh2-other-regions-stack` |
 | sh3 | `agentspace-sync/src/shared.rs` | A region with no `agentspace-shared` fails the deploy | The cases tagged `sh3-missing-fails-the-run`; every other file's case that creates a stack fails with them |
 | sh4 | `agentspace-sync/src/deploy.rs` | A deploy that updates a stack reads `agentspace-shared` and passes what it holds | The cases tagged `sh4-update-reads-shared` |
+
+## The v1.19 set-up plants
+
+These are the plants of #0647 (E1.19-T01-S02; D244 B3, D245 P2, P3): a linux host's set-up over two
+connections. Each is one edit to one file of `crates/agentspace-sync/src/`, in `patches/`, and builds
+with `cargo check -p agentspace-sync --lib`. A tagged result MUST fail under its plant. The files are
+`test-unmet-host-provision.ps1` (B), `test-unmet-host-provision-success.ps1` (S),
+`test-unmet-host-provision-failures.ps1` (F), `test-ready-instance.ps1` (R) and
+`test-unmet-resync-warnings.ps1` (W), and `test-codex-rules.ps1` (C). **The localswim plants, `tw9` to `tw11` and `tw18`, are caught only
+where `C:\Projects\localswim` exists**, since their cases report SKIPPED without it.
+
+| Plant | File | The fault | Tagged results |
+|---|---|---|---|
+| tw1-finish-not-awaited | `setup.rs` | The last step's `done` is taken for the end | S, set-up under way |
+| tw2-rejoin-logs-again | `setup.rs` | A rejoined run's lines are not passed over | F, lost once with a warning |
+| tw3-exit-zero-is-done | `setup.rs` | An exit of 0 with no last line is taken for done | F, ends with 0 |
+| tw4-lost-line-is-done | `setup.rs` | `lost` is taken for done | F, the host says lost |
+| tw5-new-run-passed-over | `setup.rs` | Every run's lines are counted as one run's | F, a new run number |
+| tw6-counts-unbegun | `setup.rs` | Connections that said nothing count against the limit | F, said nothing |
+| tw7-gives-up-late | `setup.rs` | The limit is 8 lost connections | F, gives up |
+| tw8-unprefixed-counts | `setup.rs` | A line with no prefix is read as the script's | F, lines passed over |
+| tw9-localswim-ignored | `setup.rs` | A failed localswim connection counts as in place | F, localswim fails |
+| tw10-localswim-no-retry | `setup.rs` | A lost localswim connection is not made again | F, lost once and lost each time |
+| tw11-localswim-too-often | `setup.rs` | It is made again 5 times | F, lost each time |
+| tw12-ready-kept | `setup.rs` | The ready instance is not forgotten before the start and wait again | R, 1h |
+| tw13-seconds-zero | `setup.rs` | A part's seconds are logged as 0 | B, the good run's log |
+| tw14-resync-kept | `provision.rs` | A linux host still takes the resync | B, the set-up is one ssh; C, the provisioning run |
+| tw15-manifest-hash | `archive.rs` | The manifest holds another hash | B, the archive |
+| tw16-lines-printed | `setup.rs` | The host's lines are printed | B, lines not printed; C, the provisioning run |
+| tw17-patch-failed-silent | `setup.rs` | A failed patch run is not recorded | B, a failed patch run |
+| tw18-cli-late | `setup.rs` | The CLI's work starts 60 seconds late | B, the two connections |
+| tw19-warning-dropped | `setup.rs` | The host's warnings are dropped | W, the set-up's warnings; C, the provisioning run |
+| tw20-bootstrap-cause | `setup.rs` | A failed bootstrap leaves the cause `sync` | F, the bootstrap failures and the run that gives up |
+| tw21-no-claude-md | `archive.rs` | The archive leaves `CLAUDE.md` out | B, the archive of the host whose laptop has one |
+| tw22-push-at-the-end | `setup.rs` | The token push waits until the host is set up | The case that gives up after 4 lost connections |
+| tw23-always-waits | `setup.rs` | Every lost connection is followed by a start and wait | F, the lost connections that said something; R, 1g |
+| tw24-silent-at-once | `setup.rs` | A connection that said nothing is followed by the next at once | F, said nothing; R, 1h |
+| tw25-unbegun-lost-passed | `setup.rs` | A loss with no `begun` before it is not counted | F, `lost` with no `begun` |
+| tw26-unpack-names-output | `setup.rs` | The message of `connect` and `unpack` names an output file | F, the unpack refusal and `lost` with no `begun` |
+
+**Warnings' control characters have no plant:** the log's line is masked a second time as every reason is.
+**`ri13` is caught by a conformance case since #0647** (R, 1f, 1g and 1h), and so is no longer a Rust test's alone.
+**`br1`, `rc13` and `ri13` were made again for #0647's `provision.rs`,** with the same faults.
 
 ## The v1.19 resize plants
 

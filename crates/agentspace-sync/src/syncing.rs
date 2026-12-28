@@ -49,7 +49,7 @@ use crate::registry::{self, RegistryCache};
 use crate::{Seams, check, go, host, scp, ssh_to, step_failed, steps, text};
 
 /// The message of a localswim build that failed.
-const BUILD_FAILED: &str = "agentspace: Building the localswim CLI failed.";
+pub(crate) const BUILD_FAILED: &str = "agentspace: Building the localswim CLI failed.";
 
 /// What `sync` and `bootstrap` take from the host they act on.
 pub(crate) struct Plan {

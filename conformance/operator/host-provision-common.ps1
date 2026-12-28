@@ -41,6 +41,16 @@
 #     three. The scenario's `tailscale` key answers `address`, `install`, `join`, `token` and `key`, one answer per ask
 #     with the last one repeating; each ask is noted in tailscale-calls.log, one line an ask, `unknown` for a refused
 #     one. An ssh of it has the class `tailscale`. A curl's standard input is recorded as an ssh's is.
+#     From E1.19-T01-S02 (#0647; docs/operator.md, provision, step 7) it is also the Linux host of a set-up. An ssh whose
+#     command names `agentspace-setup` has the class `setup`, and one whose command names `agentspace-localswim` and
+#     whose standard input is gzip'd has the class `localswim`; `sync`'s own install of the CLI, whose input is not,
+#     keeps the class `sync`. Each answers by the scenario's `setup` or `localswim`, one answer per connection with the
+#     last one repeating, or by the first rule of that class. A `setup` answer writes `lines` to stdout, each with the
+#     prefix `agentspace-setup: ` (a line that starts `raw:` is written as it is, without it), `err` to stderr
+#     (`setup-err` by default), and exits with `code`, or by its last line: `finished` 0, `failed` 1, `lost` 4, any
+#     other 255. With no `lines` it writes a healthy run's. `hook` waits before the first line, `hookAfter` after that
+#     many lines at the hook `after`, and `await` waits after the first line until a connection of that class was made.
+#     Two of these connections are open at once, so one stand-in at a time numbers and logs its call (`standin.lock`).
 #   - A host that answers the token push as docs/operator.md, "What the host does", says.
 #   - Seeding of the throwaway home (the host registry, the project list, the stack parameters, the
 #     public key, a fake localswim receipt and credential), reading of the registry and the log, and
@@ -75,6 +85,10 @@ $script:HpSignIn = "agentspace: AWS sign-in has expired. Run 'aws login --remote
 # rewrites an argument that starts with /aws/ into a Windows path.
 $script:HpArmImageParameter = '/aws/service/canonical/ubuntu/server-minimal/26.04/stable/current/arm64/hvm/ebs-gp3/ami-id'
 $script:HpImage = 'ami' + '-' + ('0' * 17)
+# A Windows host's push sends the laptop's Windows zone ID, and refuses the IANA name that Get-HpEnvironment gives: it
+# warns, and a provisioning run's resync logs that warning. So a Windows case that reads the log MUST give its run this
+# zone, in AGENTSPACE_TIMEZONE and as the scenario's `zone`, which the stand-in host answers the push with.
+$script:HpWindowsZone = 'Mountain Standard Time'
 
 # ---- The stand-in program -------------------------------------------------------------------------
 $script:HpStandInScript = @'
@@ -82,10 +96,6 @@ $dir = $PSScriptRoot
 $kind = [string]$args[0]
 $a = @($args | Select-Object -Skip 1 | ForEach-Object { [string]$_ })
 $cfg = Get-Content -LiteralPath (Join-Path $dir 'scenario.json') -Raw | ConvertFrom-Json -AsHashtable
-$seqFile = Join-Path $dir 'seq.txt'
-$n = 1
-if (Test-Path -LiteralPath $seqFile) { $n = [int](Get-Content -LiteralPath $seqFile -Raw).Trim() + 1 }
-[IO.File]::WriteAllText($seqFile, [string]$n)
 $userHome = [string]$cfg['home']
 
 # The alias an ssh or scp names, and the class of an ssh.
@@ -99,10 +109,36 @@ if ($kind -eq 'ssh' -or $kind -eq 'curl') {
   $m = New-Object IO.MemoryStream
   [Console]::OpenStandardInput().CopyTo($m)
   $stdin = $m.ToArray()
+}
+# A set-up's two connections run at the same time, so one stand-in at a time takes the next number, reads the calls
+# before it and appends its own: an open with no sharing is the turn. The input was read first, so no caller waits on
+# this to have its input read.
+$turn = $null
+$until = [DateTime]::UtcNow.AddSeconds(60)
+while ($null -eq $turn) {
+  try { $turn = [IO.File]::Open((Join-Path $dir 'standin.lock'), 'OpenOrCreate', 'ReadWrite', 'None') }
+  catch {
+    if ([DateTime]::UtcNow -ge $until) { [Console]::Error.WriteLine('The stand-in did not get its turn.'); exit 97 }
+    Start-Sleep -Milliseconds 20
+  }
+}
+$seqFile = Join-Path $dir 'seq.txt'
+$n = 1
+if (Test-Path -LiteralPath $seqFile) { $n = [int](Get-Content -LiteralPath $seqFile -Raw).Trim() + 1 }
+[IO.File]::WriteAllText($seqFile, [string]$n)
+if ($kind -eq 'ssh' -or $kind -eq 'curl') {
   New-Item -ItemType Directory -Force -Path (Join-Path $dir 'stdin') | Out-Null
   [IO.File]::WriteAllBytes((Join-Path $dir "stdin\$n.bin"), $stdin)
 }
 $class = ''
+# A set-up's two connections: the archive's, by its command, and the localswim CLI's, by its command and its gzip'd
+# input, which `sync`'s own install of the CLI does not have (#0647).
+$setup = ''
+if ($kind -eq 'ssh' -and $a.Count -ge 1) {
+  $last = [string]$a[$a.Count - 1]
+  if ($last -cmatch 'agentspace-setup') { $setup = 'setup' }
+  elseif ($last -cmatch 'agentspace-localswim' -and $stdin.Length -ge 2 -and $stdin[0] -eq 0x1f -and $stdin[1] -eq 0x8b) { $setup = 'localswim' }
+}
 # What a call of the Tailscale step asks (docs/operator.md, "Joining Tailscale by a key"; #0562): `address`, `install`,
 # `join`, `token`, `key`, or `unknown` for anything this stand-in does not know, which it refuses below. The forms are
 # whole and case-exact, so a build that sends another command or another argument is refused, never answered.
@@ -145,6 +181,7 @@ if ($kind -eq 'ssh' -and $a.Count -ge 1) {
 if ($kind -eq 'ssh') {
   if ($tailscale) { $class = 'tailscale' }
   elseif ($disk) { $class = 'disk' }
+  elseif ($setup) { $class = $setup }
   elseif ($a -contains 'BatchMode=yes') { $class = 'push' }
   elseif ($stdin.Length -gt 0) { $class = 'bootstrap' }
   else { $class = 'sync' }
@@ -230,6 +267,7 @@ if ($cfg.ContainsKey('leasesSnap') -and $cfg['leasesSnap'] -and (Test-Path -Lite
   try { [IO.File]::WriteAllBytes((Join-Path $dir "snap\$n.leases.json"), [IO.File]::ReadAllBytes($cfg['leasesSnap'])) } catch { }
 }
 [IO.File]::AppendAllText($callsFile, ((ConvertTo-Json -InputObject $entry -Compress -Depth 8) + "`n"))
+$turn.Dispose()
 
 # Which answer: aws by <service> <operation>; the others by rules.
 $step = $null
@@ -379,6 +417,11 @@ if ($kind -eq 'aws' -and $cfg.ContainsKey('disks') -and $a[0] -ceq 'ec2' -and ($
       }
     }
   }
+} elseif ($setup) {
+  $answers = @(); if ($cfg.ContainsKey($setup)) { $answers = @($cfg[$setup]) }
+  if ($answers.Count -eq 0 -and $cfg.ContainsKey('rules')) { $answers = @(@($cfg['rules']) | Where-Object { $_['kind'] -eq 'ssh' -and $_['class'] -eq $setup } | Select-Object -First 1) }
+  $same = @($prev | Where-Object { $_['class'] -ceq $setup }).Count
+  $step = if ($answers.Count -gt 0) { $answers[[Math]::Min($same, $answers.Count - 1)] } else { @{} }
 } elseif ($kind -eq 'go') {
   $step = if ($cfg.ContainsKey('go')) { $cfg['go'] } else { @{} }
 } elseif ($tailscale) {
@@ -428,6 +471,40 @@ if ($null -ne $step) {
   if ($step.ContainsKey('out') -and $step['out']) { [Console]::Out.Write([string]$step['out']); [Console]::Out.Flush() }
   if ($step.ContainsKey('err') -and $step['err']) { [Console]::Error.Write([string]$step['err']); [Console]::Error.Flush() }
   if ($step.ContainsKey('code')) { $code = [int]$step['code'] }
+}
+if ($setup -ceq 'setup') {
+  # The host's side of the first connection: its lines, one write each, so that the program reads them as they come.
+  if (-not $step.ContainsKey('err')) { [Console]::Error.Write("setup-err`n"); [Console]::Error.Flush() }
+  # Kept an array whatever its length: an `if` gives a list of one line back as the line itself.
+  $hostLines = @(if ($step.ContainsKey('lines') -and $null -ne $step['lines']) { $step['lines'] } else { $cfg['setupDefault'] })
+  $stdout = [Console]::OpenStandardOutput()
+  $written = 0
+  foreach ($line in $hostLines) {
+    $line = [string]$line
+    $text = if ($line.StartsWith('raw:', [StringComparison]::Ordinal)) { $line.Substring(4) } else { "agentspace-setup: $line" }
+    $bytes = [Text.Encoding]::UTF8.GetBytes($text + "`n")
+    $stdout.Write($bytes, 0, $bytes.Length); $stdout.Flush()
+    $written++
+    if ($written -eq 1 -and $step.ContainsKey('await') -and $step['await']) {
+      # Whether a connection of that class is made while this one is still open.
+      $seen = $false
+      $until = [DateTime]::UtcNow.AddSeconds(40)
+      while (-not $seen -and [DateTime]::UtcNow -lt $until) {
+        $seen = @(Get-Content -LiteralPath $callsFile | Where-Object { $_ -clike ('*"class":"' + [string]$step['await'] + '"*') }).Count -gt 0
+        if (-not $seen) { Start-Sleep -Milliseconds 100 }
+      }
+      [IO.File]::WriteAllText((Join-Path $dir $(if ($seen) { 'await.seen' } else { 'await.missed' })), 'x')
+    }
+    if ($step.ContainsKey('hookAfter') -and $step['hookAfter'] -eq $written) {
+      [IO.File]::WriteAllText((Join-Path $dir 'hook-after.reached'), 'x')
+      $until = [DateTime]::UtcNow.AddSeconds(120)
+      while (-not (Test-Path -LiteralPath (Join-Path $dir 'hook-after.go')) -and [DateTime]::UtcNow -lt $until) { Start-Sleep -Milliseconds 100 }
+    }
+  }
+  if (-not $step.ContainsKey('code')) {
+    $end = if ($hostLines.Count -gt 0) { ([string]$hostLines[-1] -split ' ')[0] } else { '' }
+    $code = switch -CaseSensitive ($end) { 'finished' { 0 } 'failed' { 1 } 'lost' { 4 } default { 255 } }
+  }
 }
 if ($kind -eq 'go' -and $code -eq 0) {
   $i = [Array]::IndexOf($a, '-o')
@@ -508,7 +585,7 @@ function New-HpStandIns {
 
 # Writes the scenario and forgets the calls, the snapshots, the hook flags and the counters of the last
 # run. $Scenario holds aws (a hashtable of '<service> <operation>' to a list of steps), rules (ssh and
-# scp), go (one step), gpu (a hashtable of what a GPU setup command asks to a list of answers, each the
+# scp), setup and localswim (a set-up's connections, a list of answers each; see the header), go (one step), gpu (a hashtable of what a GPU setup command asks to a list of answers, each the
 # command's output, @{ status; details; out } or @{ noid } for a send that names no command), disks (@{ fail = @{ create;
 # attach; modify = @{ <name> = <code> } }; hook = <operation> }, the volumes themselves being ec2-disks.json's),
 # diskSteps (`<step> <name or letter>` to a list of answers), leasesSnap (the lease state file's path), tailscale (a hashtable of
@@ -517,10 +594,10 @@ function New-HpStandIns {
 # local copy holds when the scp exits 0.
 function Set-HpScenario {
   param([Parameter(Mandatory)]$H, [Parameter(Mandatory)]$S, [hashtable]$Scenario = @{}, [string]$LockProject = '')
-  foreach ($f in @(Get-ChildItem -LiteralPath $S.Dir -Force -ErrorAction SilentlyContinue | Where-Object { $_.Name -in 'calls.jsonl', 'seq.txt' -or $_.Name -like '*-calls.log' -or $_.Name -like 'hook-*' -or $_.Name -in 'snap', 'stdin' })) {
+  foreach ($f in @(Get-ChildItem -LiteralPath $S.Dir -Force -ErrorAction SilentlyContinue | Where-Object { $_.Name -in 'calls.jsonl', 'seq.txt' -or $_.Name -like '*-calls.log' -or $_.Name -like 'hook-*' -or $_.Name -like 'await.*' -or $_.Name -in 'snap', 'stdin' })) {
     Remove-Item -LiteralPath (Assert-ConformancePath -ConformanceHome $H -Path $f.FullName) -Recurse -Force -ErrorAction SilentlyContinue
   }
-  $doc = @{ home = $H.UserProfile; root = $H.Root; zone = 'America/New_York' }
+  $doc = @{ home = $H.UserProfile; root = $H.Root; zone = 'America/New_York'; setupDefault = @(Get-HpSetupLines) }
   if ($LockProject) { $doc['provisionLock'] = Get-HpLockFile $H $LockProject }
   foreach ($k in $Scenario.Keys) { $doc[$k] = $Scenario[$k] }
   Write-HpFile -H $H -Path (Join-Path $S.Dir 'scenario.json') -Text (ConvertTo-Json -InputObject $doc -Depth 12 -Compress)
@@ -545,6 +622,123 @@ function New-HpStack([string]$Stack, [string]$Status = 'CREATE_COMPLETE', [strin
 }
 function New-HpNoStack([string]$Stack) {
   New-HpStep '' "An error occurred (ValidationError) when calling the DescribeStacks operation: Stack with id $Stack does not exist" 254
+}
+
+# ---- A set-up over two connections (#0647; docs/operator.md, provision, step 7) ------------------------
+# The host's steps in their order, each with the whole seconds the healthy run gives it, and `finished`'s own.
+$script:HpSetupSteps = @('install', 'patch', 'bootstrap', 'swap', 'rules')
+$script:HpSetupSeconds = @{ install = 4; patch = 1; bootstrap = 22; swap = 1; rules = 0 }
+$script:HpSetupTotal = 40
+# The lines of one run of the host's script, without their prefix. With -Upto the run stops after that step started,
+# with no end, as one whose connection was lost. -FailAt ends it at that step with `failed` and -Why. -Warn puts
+# warnings before the named step's `done`, where the host's script sends them (a hashtable of step name to texts).
+# -PatchFailed puts `patch-failed` in the
+# patch step. -End replaces the last line, `''` for none. It has no type, since [string] would make $null into ''.
+function Get-HpSetupLines {
+  param([int]$Run = 1, [string]$Upto = '', [string]$FailAt = '', [string]$Why = 'it ended with exit code 100', [hashtable]$Warn = @{}, [switch]$PatchFailed, [AllowNull()]$End = $null)
+  $lines = [System.Collections.Generic.List[string]]::new()
+  $lines.Add("begun $Run")
+  foreach ($step in $script:HpSetupSteps) {
+    $lines.Add("step $step")
+    if ($Upto -ceq $step) { return $lines.ToArray() }
+    if ($PatchFailed -and $step -ceq 'patch') { $lines.Add('patch-failed') }
+    if ($FailAt -ceq $step) { $lines.Add("failed $step 3 $Why"); return $lines.ToArray() }
+    foreach ($w in @($Warn[$step])) { if ($null -ne $w) { $lines.Add("warning $w") } }
+    $lines.Add("done $step $($script:HpSetupSeconds[$step])")
+  }
+  if ($null -eq $End) { $lines.Add("finished $($script:HpSetupTotal)") } elseif ($End -ne '') { $lines.Add($End) }
+  $lines.ToArray()
+}
+# The log's words of a run's set-up that went well, as Get-HpLogShape gives them. The localswim part is not in it: its
+# line lands wherever the build and the copy end, and a case that builds it checks it by itself.
+$script:HpSetupShape = 'setup begun,setup part name=install,setup part name=patch,setup part name=bootstrap,setup part name=swap,setup part name=rules,setup done'
+# A full run's lines up to the record, for a host that is set up over two connections.
+$script:HpRunHead = 'run begun,deploy done,start done,' + $script:HpSetupShape + ',record done'
+# The message of a set-up that failed at its step $Step, after `agentspace: `. The steps `connect` and `unpack` leave no
+# output file on the host, so their message names none.
+function Get-HpSetupFailedReason([string]$Step, [string]$Why) {
+  $file = if ($Step -cin 'connect', 'unpack') { '' } else { ' Its output is in /run/agentspace-setup/output on the host.' }
+  "The set-up of the host failed at its step '$Step': $Why.$file"
+}
+# Every connection of a set-up of a run, in order.
+function Get-HpSetupCalls($Calls, [string]$Class = 'setup') { @($Calls | Where-Object { $_['kind'] -eq 'ssh' -and $_['class'] -ceq $Class }) }
+
+# The archive a set-up's first connection was given, read through .NET alone: gzip, then tar. Each entry is its name,
+# its bytes, its tar format, its type and its mode, in the order of the file. $null when the bytes are no gzip'd tar.
+function Read-HpArchive([byte[]]$Bytes) {
+  if ($null -eq $Bytes -or $Bytes.Length -lt 2) { return $null }
+  try {
+    $plain = [IO.MemoryStream]::new()
+    $gz = [IO.Compression.GZipStream]::new([IO.MemoryStream]::new($Bytes), [IO.Compression.CompressionMode]::Decompress)
+    try { $gz.CopyTo($plain) } finally { $gz.Dispose() }
+    $plain.Position = 0
+    $tar = [System.Formats.Tar.TarReader]::new($plain)
+    $entries = [System.Collections.Generic.List[object]]::new()
+    try {
+      while ($null -ne ($e = $tar.GetNextEntry($true))) {
+        $data = [byte[]]@()
+        if ($null -ne $e.DataStream) { $m = [IO.MemoryStream]::new(); $e.DataStream.CopyTo($m); $data = $m.ToArray() }
+        $entries.Add([pscustomobject]@{ Name = $e.Name; Bytes = $data; Format = [string]$e.Format; Type = [string]$e.EntryType; Mode = [int]$e.Mode })
+      }
+    } finally { $tar.Dispose() }
+    , $entries.ToArray()
+  } catch { return $null }
+}
+function Get-HpSha256([byte[]]$Bytes) { [BitConverter]::ToString([Security.Cryptography.SHA256]::HashData($Bytes)).Replace('-', '').ToLowerInvariant() }
+# What is wrong with an archive for a host that is set up from it: its form (ustar, regular files alone, mode 0600, the
+# manifest first, then setup.sh, bootstrap.sh, the files of box\system, the CA's line and CLAUDE.md), the manifest's
+# own form and hashes, each file's bytes against the repository's, and that nothing in it is a private key or any
+# text of $Secrets. -ClaudeMd is the laptop's file's text, or $null when it has none.
+function Get-HpArchiveProblems {
+  param([Parameter(Mandatory)]$H, [AllowNull()][byte[]]$Bytes, [AllowNull()]$ClaudeMd, [string[]]$Secrets = @())
+  $p = [System.Collections.Generic.List[string]]::new()
+  $entries = Read-HpArchive $Bytes
+  if ($null -eq $entries) { $p.Add('The first connection''s input is not a gzip''d tar'); return $p.ToArray() }
+  $names = @($entries | ForEach-Object { $_.Name })
+  if (@($entries | Where-Object { $_.Format -cne 'Ustar' }).Count -gt 0) { $p.Add('An entry is not of the ustar format') }
+  if (@($entries | Where-Object { $_.Type -cne 'RegularFile' }).Count -gt 0) { $p.Add('An entry is not a regular file') }
+  if (@($entries | Where-Object { $_.Mode -ne 384 }).Count -gt 0) { $p.Add('An entry''s mode is not 0600') }
+  if (@($names | Select-Object -Unique).Count -ne $names.Count) { $p.Add('A name is in the archive twice') }
+  $system = Get-HpRepoSystemMap
+  $systemNames = @($system.Keys | ForEach-Object { "system/$_" })
+  $claude = if ($null -ne $ClaudeMd) { @('CLAUDE.md') } else { @() }
+  if ($names.Count -lt 3 -or $names[0] -cne 'manifest.json' -or $names[1] -cne 'setup.sh' -or $names[2] -cne 'bootstrap.sh') { $p.Add('The archive does not start with manifest.json, setup.sh and bootstrap.sh'); return $p.ToArray() }
+  $last = @('system/agentspace_ca.pub') + $claude
+  $tail = @($names | Select-Object -Last $last.Count)
+  if (($tail -join "`n") -cne ($last -join "`n")) { $p.Add('The archive does not end with system/agentspace_ca.pub' + $(if ($claude.Count) { ' and CLAUDE.md' } else { '' })) }
+  $middle = @($names | Select-Object -Skip 3 | Select-Object -SkipLast $last.Count)
+  if ((@($middle | Sort-Object) -join "`n") -cne (@($systemNames | Sort-Object) -join "`n")) { $p.Add('The system\ entries are not exactly the files of the repository''s box\system') }
+  # The manifest: its lines, no others, each ending in one line feed, one for each other entry in its order.
+  $want = '{"format":1,"entries":[' + "`n"
+  $rest = @($entries | Select-Object -Skip 1)
+  for ($i = 0; $i -lt $rest.Count; $i++) {
+    $want += '{"path":"' + $rest[$i].Name + '","sha256":"' + (Get-HpSha256 $rest[$i].Bytes) + '"}' + $(if ($i -lt $rest.Count - 1) { ',' } else { '' }) + "`n"
+  }
+  $want += "]}`n"
+  if (-not (Test-HpSameBytes $entries[0].Bytes ([Text.UTF8Encoding]::new($false).GetBytes($want)))) { $p.Add('manifest.json is not its pinned lines, naming every other entry with its SHA-256 in the archive''s order') }
+  if (-not (Test-HpSameBytes $entries[2].Bytes (Get-HpBootstrapBytes))) { $p.Add('bootstrap.sh is not the repository''s box\bootstrap.sh') }
+  $setupScript = Join-Path $script:HpRepo 'box\setup.sh'
+  if (-not (Test-Path -LiteralPath $setupScript -PathType Leaf) -or -not (Test-HpSameBytes $entries[1].Bytes ([IO.File]::ReadAllBytes($setupScript)))) { $p.Add('setup.sh is not the repository''s box\setup.sh') }
+  foreach ($e in @($rest | Where-Object { $_.Name -clike 'system/*' -and $_.Name -cne 'system/agentspace_ca.pub' })) {
+    $key = $e.Name.Substring(7)
+    if ($system.ContainsKey($key) -and (Get-HpSha256 $e.Bytes) -cne $system[$key]) { $p.Add("system/$key is not the repository's file"); break }
+  }
+  $ca = @($entries | Where-Object { $_.Name -ceq 'system/agentspace_ca.pub' })
+  if ($ca.Count -eq 1) {
+    $pub = ([IO.File]::ReadAllText((Join-Path $H.UserProfile '.agentspace\ca\agentspace_ca.pub')).Trim() -split '\s+')[0..1] -join ' '
+    if (-not (Test-HpSameBytes $ca[0].Bytes ([Text.UTF8Encoding]::new($false).GetBytes("$pub`n")))) { $p.Add('system/agentspace_ca.pub is not the CA''s key and one line feed') }
+  }
+  if ($claude.Count) {
+    $md = @($entries | Where-Object { $_.Name -ceq 'CLAUDE.md' })
+    if ($md.Count -eq 1 -and -not (Test-HpSameBytes $md[0].Bytes ([Text.UTF8Encoding]::new($false).GetBytes($ClaudeMd)))) { $p.Add('CLAUDE.md is not the laptop''s file, byte for byte') }
+  }
+  # Nothing secret travels: no private key and no token, in any entry (the archive is not where the tokens go).
+  foreach ($e in $entries) {
+    $text = [Text.Encoding]::UTF8.GetString($e.Bytes)
+    if ($text -cmatch 'PRIVATE KEY') { $p.Add("The entry $($e.Name) holds a private key"); break }
+    foreach ($s in $Secrets) { if ($s -and $text.Contains($s)) { $p.Add("The entry $($e.Name) holds a token"); break } }
+  }
+  $p.ToArray()
 }
 
 # ---- Seeding the home ------------------------------------------------------------------------------
@@ -773,7 +967,8 @@ function Add-HpSecondsProblems($Problems, $Lines) {
   if ($done.Count -eq 0) { $Problems.Add('The log holds no done line'); return }
   $without = @($done | Where-Object { $null -eq $_.Seconds })
   if ($without.Count -gt 0) { $Problems.Add("$($without.Count) done line(s) have no seconds=<n> as the last field before any reason, the first the $($without[0].Step) line") }
-  $stray = @($all | Where-Object { @($_.Rest -csplit ' reason=', 2)[0] -cmatch ' seconds=' })
+  # A set-up's `part` line holds the host's own seconds (#0647).
+  $stray = @($all | Where-Object { -not ($_.Step -ceq 'setup' -and $_.Outcome -ceq 'part') -and @($_.Rest -csplit ' reason=', 2)[0] -cmatch ' seconds=' })
   if ($stray.Count -gt 0) { $Problems.Add("The $($stray[0].Step) $($stray[0].Outcome) line holds seconds= where none MUST be") }
   $run = @($done | Where-Object { $_.Step -ceq 'run' })
   if ($run.Count -ne 1) { $Problems.Add("There are $($run.Count) run done lines, not one") }
@@ -791,11 +986,13 @@ function Add-HpSecondsProblems($Problems, $Lines) {
 # harness dot-sources; #0243), kept under this name for the files that call it.
 function ConvertTo-HpMasked([AllowNull()][AllowEmptyString()][string]$Text) { ConvertTo-ConformanceMasked $Text }
 
-# `<step> <outcome>` of each line, joined by commas, with a `place done placed=<n>` kept whole. A line that does
+# `<step> <outcome>` of each line, joined by commas, with a `place done placed=<n>` kept whole, and a `setup part`
+# with its name and without its seconds. A line that does
 # not parse is quoted after a `?`, masked: a parsed line holds a step and an outcome of [a-z]+ and a place line's
 # ` placed=<n>`, none of which can name a path, so a case that compares the shape sees the same value as before.
 function Get-HpLogShape($Log) {
-  (@($Log.Lines | ForEach-Object { if ($_.Ok) { "$($_.Step) $($_.Outcome)" + $(if ($_.Step -eq 'place' -and $_.Rest -match '^ placed=\d+$') { $_.Rest } else { '' }) } else { '?' + (ConvertTo-HpMasked $_.Raw) } })) -join ','
+  # A set-up's part keeps its name and not its seconds, and the localswim part is left out (Get-HpLocalswimPartProblems).
+  (@($Log.Lines | Where-Object { -not ($_.Ok -and $_.Step -ceq 'setup' -and $_.Outcome -ceq 'part' -and $_.Rest -cmatch '^ name=localswim(\s|$)') } | ForEach-Object { if ($_.Ok) { "$($_.Step) $($_.Outcome)" + $(if ($_.Step -eq 'place' -and $_.Rest -match '^ placed=\d+$') { $_.Rest } elseif ($_.Step -ceq 'setup' -and $_.Outcome -ceq 'part' -and $_.Rest -cmatch '^ (name=[a-z]+) ') { " $($Matches[1])" } else { '' }) } else { '?' + (ConvertTo-HpMasked $_.Raw) } })) -join ','
 }
 
 # The stderr of a run split at line feeds, the last line feed ending no further line.
@@ -1011,7 +1208,7 @@ function Get-HpImageReadProblems($Calls, [ValidateSet('Create', 'Update', 'None'
 # Get-HpPatchWaitCalls, in that order, once for each wait, among the ssm calls other than `ssm get-parameter`, the
 # deploy's image read, which Get-HpImageReadProblems checks for the $Deploy the run made (the architect's P13 of
 # v1.0-T00).
-function Get-HpPatchWaitProblems($Calls, [string]$Id, [Parameter(Mandatory)][ValidateSet('Create', 'Update', 'None')][string]$Deploy, [ValidateRange(1, 2)][int]$Waits = 1) {
+function Get-HpPatchWaitProblems($Calls, [string]$Id, [Parameter(Mandatory)][ValidateSet('Create', 'Update', 'None')][string]$Deploy, [ValidateRange(0, 2)][int]$Waits = 1) {
   $problems = [System.Collections.Generic.List[string]]::new()
   foreach ($m in (Get-HpImageReadProblems $Calls $Deploy)) { $problems.Add($m) }
   $ssm = @($Calls | Where-Object { $_['kind'] -eq 'aws' -and $_['a'][0] -ceq 'ssm' -and $_['a'][1] -cne 'get-parameter' })

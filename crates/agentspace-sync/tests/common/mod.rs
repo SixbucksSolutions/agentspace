@@ -68,6 +68,50 @@ pub const STAGING: &str = ".agentspace-system";
 pub const CLAUDE_MD: &str = "# Test instructions\nSecond line.\n";
 pub const KEY_LINE: &str =
     "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIEXAMPLEEXAMPLEEXAMPLEEXAMPLEEXAMPLEEXAMP user@example";
+/// What the remote command of a set-up's first connection holds, and that of its second (D244 B3), by which a
+/// rule for the stand-in ssh names either.
+pub const SETUP: &str = "agentspace-setup";
+pub const SETUP_CLI: &str = "agentspace-localswim";
+pub use provlog::SETUP_STEPS;
+
+/// The host's lines of a set-up, as a rule's `out` writes them: a good run of the script, number `run`.
+pub fn setup_good(run: u32) -> String {
+    let whole = setup_until(run, SETUP_STEPS.len());
+    whole + &setup_line("finished 15")
+}
+
+/// [`setup_good`] up to the end of the nth step, and no last line.
+pub fn setup_until(run: u32, n: usize) -> String {
+    let mut out = setup_line(&format!("begun {run}"));
+    for (at, step) in SETUP_STEPS.iter().enumerate().take(n) {
+        out.push_str(&setup_line(&format!("step {step}")));
+        out.push_str(&setup_line(&format!("done {step} {}", at + 1)));
+    }
+    out
+}
+
+/// [`setup_good`] whose step `step` fails, `why` being its reason.
+pub fn setup_failed(step: &str, why: &str) -> String {
+    let at = SETUP_STEPS
+        .iter()
+        .position(|s| *s == step)
+        .expect("A step of the host's");
+    let start = setup_until(1, at) + &setup_line(&format!("step {step}"));
+    start + &setup_line(&format!("failed {step} 3 {why}"))
+}
+
+/// One line of the host's, as a rule's `out` writes it.
+pub fn setup_line(line: &str) -> String {
+    format!("agentspace-setup: {line}\\n")
+}
+
+/// The message of a set-up that failed as [`setup_failed`] fails it.
+pub fn setup_message(step: &str, why: &str) -> String {
+    format!(
+        "agentspace: The set-up of the host failed at its step '{step}': {why}. Its output is in /run/agentspace-setup/output on the host."
+    )
+}
+
 /// A made-up token in the form the push accepts: 43 base64url characters.
 pub const TOKEN: &str = "dummy-token-0123456789-0123456789-012345678";
 pub const BASE: &str = "http://127.0.0.1:18811";
@@ -774,6 +818,12 @@ impl Rig {
                     text.push_str(r);
                     text.push('\n');
                 }
+            }
+            if prog == "ssh" {
+                text.push_str(&format!(
+                    "rule=0{US}{SETUP}{US}0{US}{}{US}\n",
+                    setup_good(1)
+                ));
             }
             if prog == "aws" {
                 for r in &defaults_aws {

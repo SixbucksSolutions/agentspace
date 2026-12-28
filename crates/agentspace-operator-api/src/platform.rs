@@ -102,6 +102,46 @@ pub struct SyncPlan {
     pub install_warnings_path: Option<String>,
 }
 
+/// What a provisioning run sets a host up with over two connections (D244 B3, D245 P3): the scripts
+/// that travel beside the sync row's files, and the two remote commands.
+///
+/// **The first connection's stdin is one gzip'd tar.** Its first entry is `manifest.json`, then come
+/// [`HostSetup::scripts`], each file of [`SyncPlan::files`] as `system/<name>`, the CA's line as
+/// `system/agentspace_ca.pub`, and the laptop's `CLAUDE.md` under that name when there is one. The
+/// manifest is these lines and no other, each ending in one line feed:
+/// `{"format":1,"entries":[`, then `{"path":"<path>","sha256":"<64 lowercase hex digits>"}` for each
+/// other entry in its order, a comma after every one but the last, then `]}`. A path holds letters,
+/// digits, `.`, `_`, `-` and `/` alone, starts with none of `.`, `-` and `/`, and has no `..`.
+///
+/// **Its stdout holds lines that start `agentspace-setup: ` and no other**, and everything else the
+/// host says goes to stderr. After that prefix a line is one of:
+/// - `begun <run>`: a run of the script on the host, `<run>` its own number, 1 to 20 digits. The lines
+///   of that run follow **from its first**, also on a connection that found it under way.
+/// - `step <name>`: a step starts. `done <name> <seconds>`: it is done, in whole seconds.
+/// - `warning <text>`: a warning of the host's, without the `install.sh: warning: ` it is printed with.
+/// - `patch-failed`: this boot's patch run ended as failed. It fails nothing.
+/// - `failed <name> <seconds> <why>`: a step failed, and the run with it. Nothing follows it.
+/// - `finished <seconds>`: every step is done. Nothing follows it.
+/// - `lost`: the run ended with neither, as one that a restart or a kill ends does. Nothing follows it.
+///
+/// **A reader MUST pass over a line it does not know, and MUST take only `finished` for a host that is
+/// set up**, whatever the exit code is. The exit code is 0 after `finished`, 1 after `failed`, 4 after
+/// `lost`, and anything else is a connection that ended early.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HostSetup {
+    /// The scripts of the archive that are not the sync row's, each as its path there and its bytes,
+    /// carried in the program: `setup.sh` and `bootstrap.sh` on Linux.
+    pub scripts: &'static [(&'static str, &'static [u8])],
+    /// The first connection's remote command, in the platform's remote form: it unpacks the archive on
+    /// its stdin into a new folder of the login user's that no one else can read, checks it, and runs
+    /// the set-up's script from it.
+    pub run_command: String,
+    /// The second connection's remote command, in the same form: it takes the gzip'd localswim CLI on
+    /// its stdin and puts it in place, whole or not at all. It MUST exit 0 only when it is there, and 255
+    /// when the stream was cut or the host told it to stop, which the run tries again as a lost connection.
+    pub localswim_command: String,
+}
+
 /// A platform's patch messages (operator.md, The platform seam, the patch messages row).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PatchMessages {
@@ -233,6 +273,12 @@ pub trait HostPlatform: Sync {
 
     /// Its sync: the files, the staging folder and the remote steps around the copies.
     fn sync_plan(&self) -> Result<SyncPlan, Failure>;
+
+    /// Its set-up over two connections, which a provisioning run makes in place of `sync`, `bootstrap`
+    /// and the second `sync` (D244 B3). `None`, the default, for a platform that still takes those.
+    fn host_setup(&self) -> Result<Option<HostSetup>, Failure> {
+        Ok(None)
+    }
 
     /// Its patch check's question: the `commands` value that `up`'s wait and `sync`'s patch wait
     /// send through [`HostPlatform::ssm_document`].

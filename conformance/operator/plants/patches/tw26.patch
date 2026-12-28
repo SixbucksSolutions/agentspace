@@ -1,0 +1,13 @@
+diff --git a/crates/agentspace-sync/src/setup.rs b/crates/agentspace-sync/src/setup.rs
+index 621f40f1..3aee4dad 100644
+--- a/crates/agentspace-sync/src/setup.rs
++++ b/crates/agentspace-sync/src/setup.rs
+@@ -300,7 +300,7 @@
+ /// output only for a step of the script's own.
+ fn stopped(step: &str, why: &str) -> Stopped {
+     let output = match step {
+-        FIRST_STEP | UNPACK_STEP => "",
++        "" => "",
+         _ => " Its output is in /run/agentspace-setup/output on the host.",
+     };
+     Stopped {
