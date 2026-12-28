@@ -589,8 +589,8 @@ lease API: projects ask for compute and get a way to SSH in, without knowing wha
 - **v1.19 (#0639), from a new host to work running on it, much faster, is laid out on Terry's word** (2026-12-28: "Lay it out without asking me, stories, turns, staffing and hosts, and push it. Start nothing
   that builds"; its design D244, its layout D245): eight stories, #0646 to #0653, in Ready For Work: T01's six at once, #0646 to #0651, 4 hours, then T02's two, #0652 and #0653, 3.5 hours, on
   agentspace's EC2 host. Its plan is [docs/plans/v1.19.json](docs/plans/v1.19.json). **There is no image in it:** a new Linux host itself works for about 50 of its 385 to 420 seconds, and the rest is one AWS object that every host
-  makes anew and the laptop's own connections. **Nothing starts until he turns the key.** **The architect who runs it reads [docs/handoff-v1.19.md](docs/handoff-v1.19.md) first**; it stands alone.
-- **agentspace's own lease is an `m` with 16 GiB since 3:49pm Eastern, 2026-12-28,** on Terry's word ("let's drop you to a small or medium planning instance"), and a release's own size comes with its key.
+  makes anew and the laptop's own connections. **The architect who runs it reads [docs/handoff-v1.19.md](docs/handoff-v1.19.md) first**; it stands alone.
+- **Terry approved v1.19's whole plan in the keeper's session** by 4:39pm Eastern, 2026-12-28 ("architect executiom plan for 1.19 is approved"), its lease, hosts, retires and install among it. agentspace's host is a `2xl` with 128 GiB for the run, and goes back to an `m` with 16 GiB at its end.
 - **v1.17's and v1.18's programs were installed on the laptop at 3:17pm Eastern, 2026-12-28,** one release build of c07f49e9, whose program sources are `main`'s (8 files, all hashes equal), on Terry's word
   for v1.18, the keeper program restarted on it with its four holders kept, and agentspace's own host synced at 3:18pm. **A disk line has its size alone now:** `iops=` and `mbps=` MUST be left out, and no project's programs raise a disk.
 - **agentspace's own old connection name, `agentspace-project.agentspace`, is switched off** on Terry's word (done by 12:07pm Eastern, 2026-12-25; D199), by ssh
