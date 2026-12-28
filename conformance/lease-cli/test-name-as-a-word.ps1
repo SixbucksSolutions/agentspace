@@ -68,11 +68,17 @@ $checkRows = @(
   , @('a name that holds a full stop', 'It belongs to planted.user, it says', 'planted.user', $true)
   , @('a computer name with a hyphen', 'agent@PLANTED-PC7', 'planted-pc7', $true)
   , @('a name of two letters', 'The user al has it', 'al', $true)
+  , @('a name beside a profile of agentspace', 'agent-linux for agent', 'agent', $true)
+  , @('a name with a profile of agentspace joined to it', 'agent-linux-agent', 'agent', $true)
+  , @('a name that is a profile of agentspace', 'It belongs to Agent-Linux', 'agent-linux', $true)
+  , @('a name that holds a profile of agentspace', 'It belongs to agent-linux-7', 'agent-linux-7', $true)
+  , @('a name with a hyphen that is no profile', 'It is agent-laptop', 'agent', $true)
   , @('a name after letters outside ASCII', "$([char]0x130)$([char]0x130) agent", 'agent', $true)
   , @('agent in agentspace', 'agentspace', 'agent', $false)
   , @('agent in Agentspace', 'Agentspace cannot do that', 'agent', $false)
   , @('agent in a variable of agentspace', 'AGENTSPACE_STATE_DIR', 'agent', $false)
   , @('agent in the folder .agentspace', 'C:\Users\someone\.agentspace\leases', 'agent', $false)
+  , @('agent in the profiles of agentspace', "Profile 'agent-windows' is not supported; agentspace supports Agent-Linux", 'agent', $false)
   , @('agent in agents', 'two agents', 'agent', $false)
   , @('agent before a digit', 'agent7', 'agent', $false)
   , @('agent after a digit', '7agent', 'agent', $false)
@@ -87,7 +93,7 @@ $checkRows = @(
   , @('a missing text', $null, 'agent', $false)
 )
 # A row's plants: a name inside another word is what a check that looks anywhere finds.
-$checkInside = 'agent in agentspace', 'agent in Agentspace', 'agent in a variable of agentspace', 'agent in the folder .agentspace', 'agent in agents',
+$checkInside = 'agent in agentspace', 'agent in Agentspace', 'agent in a variable of agentspace', 'agent in the folder .agentspace', 'agent in the profiles of agentspace', 'agent in agents',
   'agent before a digit', 'agent after a digit', 'agent after a letter', 'agent after a letter outside ASCII', 'agent before a letter outside ASCII'
 
 # The mask rule's table: what the row shows, the name, the text, the text masked, and the plants it fails on.
@@ -265,6 +271,8 @@ try {
     'allows a letter or a digit before'   = { param($Text, $Name) $Text -and $Name -and [regex]::IsMatch($Text, [regex]::Escape($Name) + '(?![\p{L}\p{Nd}])', 'IgnoreCase') }
     'allows a letter or a digit after'    = { param($Text, $Name) $Text -and $Name -and [regex]::IsMatch($Text, '(?<![\p{L}\p{Nd}])' + [regex]::Escape($Name), 'IgnoreCase') }
     'knows the letters of ASCII alone'    = { param($Text, $Name) $Text -and $Name -and [regex]::IsMatch($Text, '(?<![A-Za-z0-9])' + [regex]::Escape($Name) + '(?![A-Za-z0-9])', 'IgnoreCase') }
+    'finds a name in a profile of agentspace' = { param($Text, $Name) $Text -and $Name -and [regex]::IsMatch($Text, '(?<![\p{L}\p{Nd}])' + [regex]::Escape($Name) + '(?![\p{L}\p{Nd}])', 'IgnoreCase') }
+    'takes a hyphen for a letter'         = { param($Text, $Name) $Text -and $Name -and [regex]::IsMatch($Text, '(?<![\p{L}\p{Nd}-])' + [regex]::Escape($Name) + '(?![\p{L}\p{Nd}-])', 'IgnoreCase') }
     'looks at the first occurrence alone' = { param($Text, $Name) $m = [regex]::Match([string]$Text, [regex]::Escape([string]$Name), 'IgnoreCase'); $Name -and $m.Success -and [regex]::new('\G(?<![\p{L}\p{Nd}])' + [regex]::Escape($Name) + '(?![\p{L}\p{Nd}])', 'IgnoreCase').IsMatch($Text, $m.Index) }
   }
   foreach ($copy in $loose.Keys) {

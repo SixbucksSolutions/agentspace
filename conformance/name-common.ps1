@@ -15,12 +15,20 @@
 
 # True when $Name occurs in $Text, in any case, with no letter and no digit directly beside it. `_`, `-`, `.`,
 # `\` and `/` are neither, so a folder of a path is found. Every occurrence is looked at: "agentspace for agent"
-# holds `agent`. An empty or missing name is never in a text, and there is no minimum length. The Rust tests'
-# name_is_in (crates/agentspace-cli/tests/common/name_in.rs) is the same rule.
+# holds `agent`. An empty or missing name is never in a text, and there is no minimum length.
+# agentspace's two profiles, agent-linux and agent-windows, are words of its own that its messages name, so a name
+# that stands only inside one of them is not found: it says nothing of the user `agent`. A name that is itself a
+# profile's is found as any other. The Rust tests' name_is_in (crates/agentspace-cli/tests/common/name_in.rs) is the
+# same rule.
 function Test-ConformanceNameIn {
   param([string]$Text, [string]$Name)
   if ([string]::IsNullOrEmpty($Text) -or [string]::IsNullOrEmpty($Name)) { return $false }
-  return [regex]::IsMatch($Text, '(?<![\p{L}\p{Nd}])' + [regex]::Escape($Name) + '(?![\p{L}\p{Nd}])', 'IgnoreCase')
+  $alone = { param($Word) '(?<![\p{L}\p{Nd}])' + [regex]::Escape($Word) + '(?![\p{L}\p{Nd}])' }
+  # A profile's name that holds the name is taken out, as a whole word, before the name is looked for.
+  foreach ($profileName in 'agent-linux', 'agent-windows') {
+    if ($profileName -ne $Name -and [regex]::IsMatch($profileName, (& $alone $Name), 'IgnoreCase')) { $Text = [regex]::Replace($Text, (& $alone $profileName), ' ', 'IgnoreCase') }
+  }
+  return [regex]::IsMatch($Text, (& $alone $Name), 'IgnoreCase')
 }
 
 # The regex text, to be used with IgnoreCase, of what a mask hides for $Name: every occurrence, in any case,

@@ -1223,7 +1223,9 @@ written again here, since a conformance file MUST NOT depend on a process tool.
     is in a text when it occurs there, in any case, with no letter and no digit directly beside it. `_`, `-`,
     `.`, `\` and `/` are neither, so a folder of a path is found. Every occurrence is looked at, and an empty
     or missing name is in no text. So the user `agent` is found in "agentspace for agent" and not in
-    "agentspace". There is no minimum length.
+    "agentspace". There is no minimum length. **agentspace's two profiles, `agent-linux` and `agent-windows`, are
+    words of its own that its messages name:** a name that stands only inside one of them is not found. A mask
+    still hides it there.
   - **A mask MUST use the regex that `Get-ConformanceNameMaskPattern -Name <name>` gives, without regard to
     case.** It hides every occurrence of the name, whatever is beside it, with one exception: an occurrence
     that lies wholly inside the word agentspace, in any case, is left. So for the user `agent`, `agents` and
@@ -8202,12 +8204,12 @@ passes them now. Every planted name is made up.
 |---|---|---|---|
 | `conformance/name-common.ps1`, new | No case: the check rule and the mask rule | [The shared mask](#the-shared-mask) | #0630 |
 | `conformance/credential-common.ps1`, new | No case: the hex of a fake credential, or one SKIPPED line and the end of the run | [The fake Bot credential](#the-fake-bot-credential) | #0600, #0630 |
-| `conformance/lease-cli/test-name-as-a-word.ps1`, new | 79 results, the same on every system: 33 rows of the check rule and 5 loosened checks that its table fails; 25 rows of the mask rule and 2 loosened masks that its table fails; 2 of the comparison with the mask before #0630; and 12 of the two masks in children | [The shared mask](#the-shared-mask) | #0630 |
+| `conformance/lease-cli/test-name-as-a-word.ps1`, new | 87 results, the same on every system: 39 rows of the check rule and 7 loosened checks that its table fails; 25 rows of the mask rule and 2 loosened masks that its table fails; 2 of the comparison with the mask before #0630; and 12 of the two masks in children | [The shared mask](#the-shared-mask) | #0630 |
 | `conformance/operator/test-cannot-encrypt.ps1`, new, with `cannot-encrypt-fixtures/place.ps1` | 21 results: the four places that fake a credential, read in their source (5); three of them run in a child whose `ConvertFrom-SecureString` throws, with 5 cases each; and the check of a child's output, on planted lines. For a user that cannot encrypt, the 3 results that need the real call are SKIPPED | [The fake Bot credential](#the-fake-bot-credential) | #0600, #0630 |
 | `conformance/lease-cli/test-create-get.ps1`, `test-home-path-refusal.ps1`, `test-mask-throws.ps1`, `test-stable-alias-lease-commands.ps1` and `test-unmet-internal-no-path.ps1`, changed | One result more each: its check of the user's name finds a planted one alone, in another case and as a folder of a path, and not inside agentspace | [The shared mask](#the-shared-mask) | #0630 |
 | `conformance/operator/host-commands-common.ps1`, `host-proxy-common.ps1`, `host-provision-common.ps1` and `test-unmet-push.ps1`, changed | No result more: each makes its fake with `Get-ConformanceProtectedHex` | [The fake Bot credential](#the-fake-bot-credential) | #0600, #0630 |
 | `scripts/live/mask-proof.ps1`, changed | 335 asserts (308 before): a user named `agent`, hidden inside every word but agentspace, and a name inside another word | [The shared mask](#the-shared-mask) | #0630 |
-| `name_as_a_word.rs` in the tests of `agentspace-cli`, new | 10 tests, on every system: the helper `name_is_in`, and the lease CLI's own check of a message, which takes the name from the environment | [lease-api.md, Exit codes and errors](lease-api.md#exit-codes-and-errors) | #0630 |
+| `name_as_a_word.rs` in the tests of `agentspace-cli`, new | 11 tests, on every system: the helper `name_is_in`, and the lease CLI's own check of a message, which takes the name from the environment | [lease-api.md, Exit codes and errors](lease-api.md#exit-codes-and-errors) | #0630 |
 | `name_as_a_word.rs` in the tests of `agentspace-driver-ec2`, `agentspace-alias` and `agentspace-credential`, new | 3, 3 and 2 tests, on Windows alone: the crate's own check of a message, which takes the name from the environment | [lease-api.md, Exit codes and errors](lease-api.md#exit-codes-and-errors) | #0630 |
 
 **The plants** are `conformance/lease-cli/plants/patches/nw1.patch` to `nw7.patch`. A plant MUST NOT be applied to a build
@@ -8215,11 +8217,11 @@ that ships.
 
 | Plant | The fault | What fails |
 |---|---|---|
-| `nw1-check-looks-anywhere` | `Test-ConformanceNameIn` finds a name inside another word | 10 results of `test-name-as-a-word.ps1`, and the new result of each of the five changed lease CLI files, which carries no tag |
+| `nw1-check-looks-anywhere` | `Test-ConformanceNameIn` finds a name inside another word | 11 results of `test-name-as-a-word.ps1`, and the new result of each of the five changed lease CLI files, which carries no tag |
 | `nw2-mask-whole-words-alone` | The mask pattern leaves a name that has a letter or a digit beside it | 22 results of `test-name-as-a-word.ps1`, the comparison with the mask before #0630 among them |
 | `nw3-mask-hides-agentspace` | The mask pattern hides the name inside agentspace too, as before #0630 | 15 results of `test-name-as-a-word.ps1` |
 | `nw4-mask-goes-on` | `mask.ps1` and `mask-common.ps1` load without `name-common.ps1`, or with one that lacks the rule | 5 results of `test-name-as-a-word.ps1` |
-| `nw5-helper-looks-anywhere` | `name_is_in` finds a name inside another word | 3 tests of `agentspace-cli`'s `name_as_a_word.rs`, and on Windows the test of `agent` and agentspace of the other three |
+| `nw5-helper-looks-anywhere` | `name_is_in` finds a name inside another word | 4 tests of `agentspace-cli`'s `name_as_a_word.rs`, and on Windows the test of `agent` and agentspace of the other three |
 | `nw6-no-name-looked-for` | None of the four crates' checks looks for a name | The 3 tests of the lease CLI's check, and on Windows every test of the other three |
 | `nw7-names-not-read` | None of the four crates' checks takes the name from the environment | 1 test of the lease CLI's check, and on Windows the 1 of agentspace-driver-ec2 and of agentspace-alias that plants it there, and both of agentspace-credential |
 

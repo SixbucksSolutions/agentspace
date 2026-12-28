@@ -112,6 +112,27 @@ fn a_name_inside_another_word_is_not_found() {
 }
 
 #[test]
+fn a_name_inside_a_profile_of_agentspace_is_not_found() {
+    assert_not_found(&[
+        (
+            "Profile 'agent-windows' is not supported; agentspace supports Agent-Linux",
+            "agent",
+        ),
+        ("agent-linux", "linux"),
+        ("agent-linux", "AGENT"),
+    ]);
+    assert_found(&[
+        ("agent-linux for agent", "agent"),
+        ("agent for agent-linux", "agent"),
+        ("agent-linux-agent", "agent"),
+        ("It belongs to Agent-Linux.", "agent-linux"),
+        ("It belongs to agent-linux-7", "agent-linux-7"),
+        ("It is agent-laptop", "agent"),
+        ("It is agent-linuxbox", "agent"),
+    ]);
+}
+
+#[test]
 fn an_empty_name_is_never_found() {
     assert_not_found(&[("", ""), ("agentspace", ""), ("a b", "")]);
 }

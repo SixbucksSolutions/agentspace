@@ -1,11 +1,11 @@
 diff --git a/conformance/name-common.ps1 b/conformance/name-common.ps1
 --- a/conformance/name-common.ps1
 +++ b/conformance/name-common.ps1
-@@ -20,7 +20,7 @@
- function Test-ConformanceNameIn {
-   param([string]$Text, [string]$Name)
-   if ([string]::IsNullOrEmpty($Text) -or [string]::IsNullOrEmpty($Name)) { return $false }
--  return [regex]::IsMatch($Text, '(?<![\p{L}\p{Nd}])' + [regex]::Escape($Name) + '(?![\p{L}\p{Nd}])', 'IgnoreCase')
+@@ -28,7 +28,7 @@ function Test-ConformanceNameIn {
+   foreach ($profileName in 'agent-linux', 'agent-windows') {
+     if ($profileName -ne $Name -and [regex]::IsMatch($profileName, (& $alone $Name), 'IgnoreCase')) { $Text = [regex]::Replace($Text, (& $alone $profileName), ' ', 'IgnoreCase') }
+   }
+-  return [regex]::IsMatch($Text, (& $alone $Name), 'IgnoreCase')
 +  return $Text.IndexOf($Name, [StringComparison]::OrdinalIgnoreCase) -ge 0
  }
  
