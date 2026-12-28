@@ -3735,7 +3735,9 @@ these that holds:
   so its deploy would make the host a role and a group of its own and try to put them on the machine. **That loses no disk:**
   by AWS's documentation neither change replaces the instance. A change of `IamInstanceProfile` is "No interruption" and one of
   `SecurityGroupIds` is "Some interruptions", so the host may restart, with whatever runs on it. By reading, the role
-  `agentspace-stacks` may not swap a machine's profile, so AWS would refuse that update and put the stack back. None of this was tried.
+  `agentspace-stacks` may not swap a machine's profile, so AWS would refuse that update and put the stack back. **So once a host is on the shared ones, no build before v1.19 SHOULD be
+  installed:** the next lease there would make a full run, whose deploy is that update, and stay `pending`. Its `sync` would also
+  bring back an `agentspace-ask` that cannot read the project on such a host. None of this was tried.
 
 **What it saves was measured on 2026-12-28**, on three stacks made at the same moment, once: AWS took 25.0 seconds for a
 Linux host's stack on the shared ones and 25.5 for a Windows one, against 174.5 for one that makes its own, and
@@ -7796,7 +7798,8 @@ names that region**, never the default region nor the current one (D183 R2).
 **No line it prints MUST hold a VPC or subnet ID** (D183 R3): its lines name the region and its
 zones alone, and its failures count what is wrong. The deploy's passed-through output is the AWS
 CLI's own, and names the stack alone. **A person runs it once per region**, before the first host is
-made there; `us-east-2`'s network, made by hand before v1.11, is recorded by
+made there, and from v1.19 SHOULD run [`shared`](#shared) for the region right after it, or each new host there takes about 2 minutes
+longer; `us-east-2`'s network, made by hand before v1.11, is recorded by
 `scripts/set-v111-us-east-2-zones.ps1` instead (D184 L4; [state.md, The regions file](state.md#the-regions-file)).
 
 ### shared
