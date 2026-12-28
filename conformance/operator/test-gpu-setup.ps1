@@ -509,7 +509,7 @@ $desktopMissing = @{ 'desktop check' = @($noSignIn, "agentspace-result 0 The des
 # For one that only fetches it changes nothing of the step.
 function Test-GsUnknownSend([string]$Id, [string]$What, [string]$State, [string]$Kind, [string]$Asked) {
   if (-not (Get-Selected $Id)) { return }
-  $name = "${gs}: $What (plants gs27-ahead-failure-fails-run, gs29-ahead-sent-twice$(if ($Kind) { ", $Kind" }))"
+  $name = "${gs}: $What (plant$(if ($Kind) { "s" }) gs29-ahead-sent-twice$(if ($Kind) { ", $Kind" }))"
   Invoke-HpInHome -Name $name -Body {
     param($h, $s)
     Initialize-GsHome $h $s -State $State
