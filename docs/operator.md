@@ -4799,8 +4799,6 @@ failure logged in `provision.log` and the leases `pending` for the next run. The
    the call**, as a quick start's does; a start that CloudFormation makes, with a new stack or a
    resize, is no `ec2 start-instances` and gets none ([state.md, The start
    log](state.md#the-start-log)).
-   **Then, from v1.16, it raises the host's boot disk from AWS's default speed** ([The boot disk's
-   speed](#the-boot-disks-speed); #0609, D222 V3), which fails nothing.
 6. **Runs `sync`**: every step of [sync](#sync), with `-Host <project>`, its patch wait and its
    forced push included. So a new host's first run has its patch run before its first lease is
    placed, with no 15-minute wait of `up`'s (D61's change, #0163); a wait that runs out fails the
@@ -5038,7 +5036,7 @@ file's bytes and access rules are [state.md, A host's folder](state.md#a-hosts-f
 never rotated. **A line is** (architect, 2026-11-20, for v0.07-T01):
 
 ```
-<time> <step> <outcome>[ type=<type>][ zone=<zone>][ stack=<stack>][ gpu=<model>][ iops=<n> mbps=<n>][ disk=<disk>][ placed=<n>][ lease=<id>][ reason=<reason>]
+<time> <step> <outcome>[ type=<type>][ zone=<zone>][ stack=<stack>][ gpu=<model>][ disk=<disk>][ placed=<n>][ lease=<id>][ reason=<reason>]
 ```
 
 - **`<time>`** is the time the line is written, in UTC, as `YYYY-MM-DDTHH:MM:SSZ`, the form of the
@@ -5047,7 +5045,7 @@ never rotated. **A line is** (architect, 2026-11-20, for v0.07-T01):
   v1.13 `note` (D195 R4; below), and,
   from v0.10, `success` (architect, 2026-11-24, for v0.10-T01, pin P23), and, from v1.06, `quick`
   (D162 Q5; below), and, from v1.15, `gpu` (D206 N3; below), `tailscale` (D208 S11; below) and
-  `name` (#0585; below), and, from v1.16, `boot-disk` and `disk` (#0609; below), and, from v1.0-T05,
+  `name` (#0585; below), and, from v1.16, `disk` (#0609; below), and, from v1.0-T05,
   `resync`, whose line comes after `bootstrap done` and before step 8's: `resync done`, or
   `resync failed reason=<message>`, after which the run goes on (D132; step 7), either of them
   preceded by one `resync warning reason=<message>` line for each `install.sh: warning: ` line, on a
@@ -5129,10 +5127,8 @@ never rotated. **A line is** (architect, 2026-11-20, for v0.07-T01):
   console](#the-hosts-name-in-the-ec2-console)). It comes right after `deploy done`, and right after step 9's lines when
   that step placed a lease, so a run MAY have it twice. It is no step's closing line and changes nothing of the
   run. A host that was named has no line.
-- **The `boot-disk` step, from v1.16, has one line at most** (#0609, D222 V3; [The boot disk's
-  speed](#the-boot-disks-speed)), right after a full run's `start done`: `boot-disk raised iops=<n> mbps=<n>` when AWS
-  took the change, or `boot-disk failed reason=<why>`. A disk that has its speed already, or a change to it under way,
-  has no line. Neither changes anything of the run.
+- **A `boot-disk` line in an older log was written by a v1.16 build**, which raised the boot disk's speed. No later
+  build writes one (#0624; D230 X1).
 - **The `disk` step, from v1.16, logs each disk that a lease asked for** (#0609; [A lease's
   disks](#a-leases-disks)), after step 9's first `place done`: `disk begun disk=<disk>`, then `disk done disk=<disk>` or
   `disk failed disk=<disk> reason=<message>`, `<disk>` being its name or its letter. After each disk come the lines of step 9's next
@@ -5550,7 +5546,7 @@ made as follows, and a run MUST NOT build the localswim CLI to make one:
 
 **It skips** step 4's deploy (its stack and its type are untouched), `sync`, `bootstrap` and
 `resync`, and on a host with a GPU every part of its setup but the driver's check, so it sends the
-host nothing, but for the step of a disk that a lease asked for. It does not look at the boot disk. **It keeps both members exactly as it read them**: its
+host nothing, but for the step of a disk that a lease asked for. **It keeps both members exactly as it read them**: its
 success sets `last_success_at` alone, and `full_run_at` stays the time of the last full run, so the
 7 days count from that run and never from a quick start (D162 Q4).
 
@@ -5577,39 +5573,6 @@ differs from what the run computes.
 
 **The checks that show the quick start** are the rows of [Which checks show
 it](#which-checks-show-it), "What v1.06-T02-S01 adds".
-
-#### The boot disk's speed
-
-**From v1.16 a full run gives the host's boot disk 1,000 MiB/s and 16,000 IOPS, or 500 IOPS for each GiB when that is
-fewer** (#0609; D222 V1 to V3), so a 12 GiB one gets 6,000. AWS's own default for a `gp3` volume is 125 and 3,000. RFC
-2119 keywords; the capitals are load-bearing. It comes right after step 5, on every platform, so that `sync`,
-`bootstrap` and a GPU's installs have the speed, and never in a quick start.
-
-1. **Reads the boot disk**, by one `ec2 describe-volumes` in the host's region, filtered on `attachment.instance-id`, the
-   host's instance, and `attachment.device`, `/dev/sda1`, the name the stack's template gives it on both systems. The
-   answer MUST be one volume, of type `gp3`. It has no agentspace tag, so it is never taken for [a disk a project
-   adds](#disk).
-2. **Leaves one that has at least both figures**, with no other call and no line.
-3. **Reads its last change**, with `ec2 describe-volumes-modifications`. A change that has not failed and whose targets
-   hold both figures is done or under way, and AWS can still show the old ones: nothing more is asked.
-4. **Asks for the speed, by one `ec2 modify-volume`**, each figure the larger of what the disk has and what it is to
-   have, with no size. The host keeps running and the disk is in use throughout. It logs `boot-disk raised`.
-
-**The stack's template MUST NOT carry it**: a change of an instance's disks there can replace the instance of a host that
-exists. So a host that exists is raised at its next full run.
-
-**Anything that goes wrong is one warning, and the run goes on**: AWS's refusal, a read that fails, an answer with no
-such volume or another type. It logs `boot-disk failed` and prints
-`agentspace: The boot disk of '<host>' was not given its speed: <why>; the next full run tries again.` No lease, note or
-exit code changes by it.
-
-**It is one of the four changes AWS allows a volume in 24 hours**, each once the one before is completed (D217 K6), so
-**a [grow](#grow) soon after a host is made can be refused** until that change is done: about 35 minutes on the two
-volumes changed by hand on 2026-12-27, and AWS says that it can take hours.
-
-**It has not run on a real host** (2026-12-27): the step was tried against stand-ins alone. Its first read was made by
-hand that day, in us-east-2: the two filters gave exactly the boot disk, at `/dev/sda1`, on a `linux/arm64` host with
-two more disks attached and on a `windows/amd64` one, its figures as numbers.
 
 #### A lease's disks
 
@@ -6453,6 +6416,9 @@ operator grow -Host <project> [-Platform <os/arch>] [-GiB <n>] [-Quiet]
 seam](#the-platform-seam)). A new host's root volume starts at the template's 12 GiB ([A new Linux
 host's boot disk](#a-new-linux-hosts-boot-disk)), or at 100 on `windows/amd64`, and grows
 under AGENTS.md's rule, each host on its own (D46, D132; AGENTS.md, "Growing the box's disk").
+**It is made at AWS's own lowest speed for `gp3`, 3,000 IOPS and 125 MiB/s, on every platform, and no
+program changes that** (from v1.17; #0624, D230 X1). One that a v1.16 build raised keeps that speed until it is
+lowered by hand.
 Step 3's ssh goes through the host's alias, after the operator
 makes its key, certificate and alias for it ([How the operator reaches a
 host](#how-the-operator-reaches-a-host)); a failure there fails `grow` with its own message, and the
@@ -6472,9 +6438,8 @@ every command ([Command line](#command-line)).
    of a volume in 24 hours, each once the one before has completed)...`, where `<new>` is `<size>` plus `<n>`.
    Until v1.16 it named AWS's old rule, one change every 6 hours (#0609).
 2. **Asks EC2 to change the volume to `<new>` GiB.** From v1.16 AWS's `IncorrectModificationState` fails with
-   `agentspace: AWS is still making its last change of <vol>, which can take hours, so nothing was grown; a new host's boot disk is given its speed by such a change, so run the same command again once it is done.`
-   ([The boot disk's speed](#the-boot-disks-speed)). Any other refusal fails with the AWS CLI's error
-   ([AWS failures](#aws-failures)).
+   `agentspace: AWS is still making its last change of <vol>, which can take hours, so nothing was grown; run the same command again once it is done.`
+   Any other refusal fails with the AWS CLI's error ([AWS failures](#aws-failures)).
 3. **When the instance is running**, as step 1 read it, prints `Growing the filesystem online...`,
    waits 10 seconds, and starts one ssh (B-23, A-30):
 

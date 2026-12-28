@@ -672,8 +672,8 @@ function Test-SzPlace($C) {
 
     if ($C.Full) {
       $p = New-HpProblems
-      $wantSeq = @('aws cloudformation describe-stacks', 'aws cloudformation deploy', 'aws cloudformation describe-stacks', $tag) + @($dsc, $dsc, 'aws ec2 describe-volumes', $dsc, $dsc) + $syncCalls + @($dsc, $dsc, 'ssh:bootstrap') + @($dsc, $dsc) + $resyncCalls + @($tag)
-      if (((Get-HpSequence $calls) -join ',') -cne ($wantSeq -join ',')) { $p.Add("The calls are not every step of the run: the deploy, the start, the read of the boot disk, sync, the start again, bootstrap, then the start again and sync again, the resync, with the call that names the host after the deploy and again after the lease was placed ($($calls.Count) calls)") }
+      $wantSeq = @('aws cloudformation describe-stacks', 'aws cloudformation deploy', 'aws cloudformation describe-stacks', $tag) + @($dsc, $dsc, $dsc, $dsc) + $syncCalls + @($dsc, $dsc, 'ssh:bootstrap') + @($dsc, $dsc) + $resyncCalls + @($tag)
+      if (((Get-HpSequence $calls) -join ',') -cne ($wantSeq -join ',')) { $p.Add("The calls are not every step of the run: the deploy, the start, sync, the start again, bootstrap, then the start again and sync again, the resync, with the call that names the host after the deploy and again after the lease was placed ($($calls.Count) calls)") }
       foreach ($call in $calls) {
         $sn = Get-HpSnapshotText $s $call['n']
         $rc = if ($sn) { Get-HpRecordFromText $sn 'agentspace' } else { $null }

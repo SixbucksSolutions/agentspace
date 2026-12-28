@@ -5,11 +5,10 @@
 //!
 //! - **The steps MUST run in operator.md's order**: the record found (and the project list read
 //!   only for a project with no record), the log opened, the run lock taken without waiting, the
-//!   start recorded, then deploy, start and wait, the boot disk's speed ([`crate::boot_disk`]; D222 V3),
-//!   `sync`, `bootstrap`, the GPU's setup on a host that
+//!   start recorded, then deploy, start and wait, `sync`, `bootstrap`, the GPU's setup on a host that
 //!   has one ([`crate::gpu`]; D206 N3), `resync` (a second `sync`, quiet, D132), the record made
 //!   `ready`, `place_pending` with the disks its leases ask for, and the sign-in line. The first failure
-//!   among steps 4 to 7 ends the run; a failed `resync` or boot disk is logged and ends nothing.
+//!   among steps 4 to 7 ends the run; a failed `resync` is logged and ends nothing.
 //! - **A lease that asks for a disk MUST be placed only once this run has seen each of its disks ready, and
 //!   MUST NOT keep any other lease waiting** ([`place_with_disks`]; [`crate::lease_disks`]; D217 K3): the
 //!   leases with no disk are placed first. A disk that fails leaves its lease `pending` and the host
@@ -1540,12 +1539,6 @@ pub(crate) fn run_keyed(
     // The programs from here on do not wait for the instance again (D172 K13).
     agentspace_run::note_ready_instance(&instance_id);
     log.line("start", "done", None);
-
-    // The boot disk's speed (D222 V3), before the steps that write to it. It fails nothing.
-    let note = |outcome: &str, field: Option<&str>, reason: Option<&str>| {
-        log.line_with("boot-disk", outcome, field, reason);
-    };
-    crate::boot_disk::give_speed(aws, &region, key, &instance_id, say, &note);
 
     // Step 6: sync, its patch wait and its forced push included. A wait that ended on `failed` is
     // recorded in the step's line, since a detached run's warning reaches no one (pin P27).

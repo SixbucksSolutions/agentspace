@@ -1,8 +1,8 @@
-# The plants of E1.15-T01-S07, E1.0-T04-S01, E1.08-T01-S01, E1.08-T02-S01, E1.08-T02-S02, E1.08-T02-S04, E1.10-T01-S04, E1.11-T01-S03, E1.13-T01-S03, E1.13-T01-S05, E1.13-T01-S08, E1.14-T01-S08, E1.14-T02-S01, E1.15-T01-S02, E1.15-T01-S03, E1.15-T02-S04, E1.15-T02-S05, E1.15-T02-S06, E1.15-T02-S07, E1.15-T02-S08, E1.15-T02-S14, E1.15-T02-S15, E1.15-T02-S17, E1.15-T02-S18, E1.16-T01-S01, E1.16-T01-S04, E1.16-T01-S07, E1.16-T01-S02 and E1.16-T02-S02
+# The plants of E1.15-T01-S07, E1.0-T04-S01, E1.08-T01-S01, E1.08-T02-S01, E1.08-T02-S02, E1.08-T02-S04, E1.10-T01-S04, E1.11-T01-S03, E1.13-T01-S03, E1.13-T01-S05, E1.13-T01-S08, E1.14-T01-S08, E1.14-T02-S01, E1.15-T01-S02, E1.15-T01-S03, E1.15-T02-S04, E1.15-T02-S05, E1.15-T02-S06, E1.15-T02-S07, E1.15-T02-S08, E1.15-T02-S14, E1.15-T02-S15, E1.15-T02-S17, E1.15-T02-S18, E1.16-T01-S01, E1.16-T01-S04, E1.16-T01-S07, E1.16-T01-S02, E1.16-T02-S02 and E1.17-T01-S01
 
 RFC 2119 keywords; the capitals are load-bearing.
 
-**Twenty-eight stories' plants are here.** E1.15-T01-S07's, `gs1` to `gs20`, have their own section,
+**Twenty-nine stories' plants are here.** E1.15-T01-S07's, `gs1` to `gs20`, have their own section,
 [The v1.15 GPU setup plants](#the-v115-gpu-setup-plants). E1.08-T01-S01's, `sl1` to `sl11`, have their own section,
 [The v1.08 start gate plants](#the-v108-start-gate-plants), and so have E1.08-T02-S01's, `st1` to
 `st16`, [The v1.08 start log plants](#the-v108-start-log-plants), E1.08-T02-S04's, `ul1` to
@@ -30,8 +30,9 @@ and E1.16-T01-S01's, `rs1` to `rs14`, [The v1.16 stacks role plants](#the-v116-s
 and E1.16-T01-S04's, `ar1` to `ar45`, [The v1.16 aws-roles plants](#the-v116-aws-roles-plants),
 and E1.16-T01-S07's and E1.16-T02-S04's, `dk11` to `dk16`, [The v1.16 disk plants](#the-v116-disk-plants),
 and E1.16-T01-S02's, `sr1` to `sr20`, [The v1.16 refused stack plants](#the-v116-refused-stack-plants),
-and E1.16-T02-S02's, `ld1` to `ld4`, [The v1.16 lease disk plants](#the-v116-lease-disk-plants).
-Everything else on this page is E1.0-T04-S01's, and its rules for a tag, a patch and a run bind all twenty-nine.
+and E1.16-T02-S02's, `ld1`, `ld2` and `ld4`, [The v1.16 lease disk plants](#the-v116-lease-disk-plants),
+and E1.17-T01-S01's, `br1`, [The v1.17 boot disk plant](#the-v117-boot-disk-plant).
+Everything else on this page is E1.0-T04-S01's, and its rules for a tag, a patch and a run bind all thirty.
 
 These are the plants of #0306 (E1.0-T04-S01; D128, "the box ends") that #0308 (E1.0-T05-S01) kept: R1,
 R1b, R3, R6 and R7 for the rules that make swimcoach an ordinary project, and S1 to S9 for
@@ -1330,16 +1331,19 @@ In `test-disk.ps1`, `dk14` fails DK18, DK20, DK22 and DK23 too, and `dk15` fails
 ## The v1.16 lease disk plants
 
 **RFC 2119 keywords again.** E1.16-T02-S02 (#0609; D217 K3 to K6, D222) has a lease placed only with its disks and a
-boot disk raised. Its plants of the operator are `patches/ld1.patch` to `ld4.patch`, one edit to one file under
-`crates/` each; `ld5` and `ld6` are [the lease CLI folder's](../../lease-cli/plants/README.md). A tagged result MUST
+boot disk raised. Its plants of the operator are `patches/ld1.patch`, `ld2.patch` and `ld4.patch`, one edit to one
+file under `crates/` each; `ld5` and `ld6` are [the lease CLI folder's](../../lease-cli/plants/README.md). A tagged result MUST
 fail under its plant. [conformance.md](../../../docs/conformance.md), "E1.16-T02-S02's cases and plants", lists the
 cases.
+
+**`ld3-boot-refusal-fails-run` is retired by E1.17-T01-S01** (#0624; D230 X1): it made a boot disk that was not given
+its speed end the run, and that step is gone, with `agentspace-sync/src/boot_disk.rs`, so its patch was deleted. The
+results tagged with it were `BD6` to `BD9` of `test-boot-disk.ps1`, which was deleted with the step.
 
 | Plant | Tag | File, under `crates/` | The fault | Tagged results |
 |---|---|---|---|---|
 | ld1 | `ld1-placed-on-failed-step` | `agentspace-sync/src/disks.rs` | A host step that exits 1 counts as done | `PL`, `AW5`, `REC1`, `REC2` and `NP` of [`test-lease-disks.ps1`](../test-lease-disks.ps1) |
 | ld2 | `ld2-disk-holds-back-plain` | `agentspace-driver-ec2/src/pending.rs` | No lease is placed while any lease waits for a disk | `PL`, `AW3` and `NP` of the same |
-| ld3 | `ld3-boot-refusal-fails-run` | `agentspace-sync/src/boot_disk.rs` | A boot disk not given its speed ends the run | `BD6` to `BD9` of [`test-boot-disk.ps1`](../test-boot-disk.ps1) |
 | ld4 | `ld4-one-change-each-lease` | `agentspace-sync/src/lease_disks.rs` | Each lease of a disk asks AWS for its own figures | `SH1` and `SH2` of `test-lease-disks.ps1` |
 
 The story's code also made `gp31`, `gs9`, `gs10`, `gs11`, `gs15`, `gs18`, `gs19`, `nc20`, `nc26`, `rc11`, `rc13`,
@@ -1395,6 +1399,16 @@ plant here is `mm5`, in `patches`, beside [the lease CLI's `mm1` to
 | Plant | Tag | File, under `crates/` | The fault |
 |---|---|---|---|
 | mm5 | `mm5-ladder-column-only` | `agentspace-sync/src/zone.rs` | A Linux platform's ladder is its column alone, with no M or R type |
+
+## The v1.17 boot disk plant
+
+**RFC 2119 keywords again.** E1.17-T01-S01 (#0624; D230 X1) takes a full run's read and raise of the boot disk out.
+Its plant is `patches/br1.patch`. A tagged result MUST fail under it. [conformance.md](../../../docs/conformance.md),
+"E1.17-T01-S01's cases and plants", lists the cases.
+
+| Plant | Tag | File, under `crates/` | The fault | Tagged results |
+|---|---|---|---|---|
+| br1 | `br1-boot-disk-read-back` | `agentspace-sync/src/provision.rs` | A full run reads the host's boot disk again, right after its start, and does nothing with the answer | The two of section 5 of [`test-unmet-host-provision.ps1`](../test-unmet-host-provision.ps1) |
 
 ## Retired by #0308
 

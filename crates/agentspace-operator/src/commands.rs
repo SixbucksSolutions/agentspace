@@ -1081,8 +1081,8 @@ fn grow_remote_command(parts: &Parts, host: &HostRef) -> Result<String, Failure>
 /// not the host is running, and before step 3's ssh, which goes through the host's alias. A failure
 /// there fails `grow`, and the volume's change stands.
 ///
-/// **A change that AWS refuses because it is still making its last one has a line of its own**: a full run
-/// changes a new host's boot disk to give it its speed (D222 V3), and that can take hours.
+/// **A change that AWS refuses because it is still making its last one has a line of its own**, since that one
+/// can take hours (D234 P5).
 pub fn grow(parts: &Parts, host: &HostRef, gib: i32) -> Result<(), Failure> {
     let id = instance_id(parts, host)?;
     let instance = describe_instance(parts.aws, &host.region, &id, false)?;
@@ -1110,7 +1110,7 @@ pub fn grow(parts: &Parts, host: &HostRef, gib: i32) -> Result<(), Failure> {
     grown.map_err(|e| match e {
         AwsError::Failed(text) if text.contains("(IncorrectModificationState)") => Failure {
             message: format!(
-                "agentspace: AWS is still making its last change of {volume}, which can take hours, so nothing was grown; a new host's boot disk is given its speed by such a change, so run the same command again once it is done."
+                "agentspace: AWS is still making its last change of {volume}, which can take hours, so nothing was grown; run the same command again once it is done."
             ),
             caller: CallerFailure::Same,
         },

@@ -3203,7 +3203,6 @@ page gives no count of v0.08's.
 | `conformance/operator/test-stacks-role.ps1` | The stacks role: `cloudformation deploy` and `cloudformation delete-stack` in a session of `agentspace-stacks` when the AWS CLI's settings hold that profile: [E1.16-T01-S01's cases and plants](#e116-t01-s01s-cases-and-plants) | [operator.md, The stacks profile](operator.md#the-stacks-profile); D215 S1, S2; D216 P1 to P3 | #0540 (E1.16-T01-S01) |
 | `conformance/operator/test-aws-roles.ps1` | `agentspace-operator aws-roles`: its help, its command line, making and `-Remove` with no console, and `-Check` against a stand-in `aws` and a made-up settings file: [E1.16-T01-S04's cases and plants](#e116-t01-s04s-cases-and-plants) | [operator.md, aws-roles](operator.md#aws-roles); D215 S1, S3, U1 to U4 | #0604 (E1.16-T01-S04) |
 | `conformance/operator/test-lease-disks.ps1` | A provisioning run for a lease that asks for disks, on a Linux and a Windows host: the lease `ready` only with them, each failure's note, the four a host can have and a run cut off: [E1.16-T02-S02's cases and plants](#e116-t02-s02s-cases-and-plants) | [operator.md, A lease's disks](operator.md#a-leases-disks); D217 K3 to K6, D219 N3 | #0609 (E1.16-T02-S02) |
-| `conformance/operator/test-boot-disk.ps1` | The speed a full run gives the host's boot disk, and what it does when AWS does not take the change: [E1.16-T02-S02's cases and plants](#e116-t02-s02s-cases-and-plants) | [operator.md, The boot disk's speed](operator.md#the-boot-disks-speed); D222 V2, V3 | #0609 (E1.16-T02-S02) |
 | `box/tests/test_agentspace_codex_rules.py` | Not a `test-unmet-*` file and not run by the harness: `agentspace-codex-rules`'s own test, what it writes to `~/.codex/AGENTS.md` from the preface and `~/.claude/CLAUDE.md`, the file it leaves alone, its whole-or-nothing write, its lines and exit codes ([The idle check's test](#the-idle-checks-test)) | [operator.md, What sync installs](operator.md#what-sync-installs); D197 R1 to R3 | #0530 (E1.14-T02-S01) |
 | `scripts/test-watch-requests.ps1` | Not a `test-unmet-*` file and not run by the harness: the test of the keeper's request watch, `scripts/watch-requests.ps1`, on throwaway homes under `target/test-watch-requests/` with a stand-in `aws` whose queue is FIFO. It holds each line the watch prints, the record and the mark before each delete, a repeat printed once, the order of a project's requests when one cannot be finished, the failed reads and the window. Run it on Windows or on Linux with `pwsh -NoProfile -File scripts/test-watch-requests.ps1`, PowerShell 7.5 or later, which takes about two and a half minutes; `-Script <path>` tries a planted copy | [operator.md, Requests to the keeper](operator.md#requests-to-the-keeper), [handoff-v1.0-keeper.md, When a host sends a request](handoff-v1.0-keeper.md#when-a-host-sends-a-request) | #0527 (E1.14-T01-S06), changed by #0538 (E1.14-T02-S05) |
 | `test-unmet-usage-help.ps1`, `test-unmet-host-commands-line.ps1` and `host-commands-common.ps1`, changed | No case of their own to list here: the first gained `guard`'s help block and `guard` in its command lists; the second `guard`'s refusals of `-Host`, `-All`, `-Alias` and `-InstanceType`, and `-GiB` checked for form and ignored; the third `Compare-Text` masking the spec line it quotes (architect, 2026-11-22) | [operator.md, Command line](operator.md#command-line), [guard](operator.md#guard) | #0182 |
@@ -7943,15 +7942,14 @@ off.
 
 **RFC 2119 keywords again.** E1.16-T02-S02 (#0609; D217 K3 to K6, D219 N3, D222 V2 and V3) makes a lease `ready` only
 once each disk it asks for is on its host, raises a new host's boot disk from AWS's default speed, and has `grow` say
-AWS's rule of today. **A build before this story fails the new operator files' disk and boot disk results, and a build
-with it MUST pass every result line.** No case reaches AWS or a host, and every ID is made up.
+AWS's rule of today. **A build before this story fails the new operator files' disk results, and a build
+with it MUST pass every result line.** No case reaches AWS or a host, and every ID is made up. **The raise of a boot
+disk was taken out again, with its cases and its plant `ld3`, by [E1.17-T01-S01](#e117-t01-s01s-cases-and-plants).**
 
 | File | Cases it holds, or what changed | Spec section | Card |
 |---|---|---|---|
 | `conformance/operator/test-lease-disks.ps1`, new | 33 results, on `linux/arm64` and `windows/amd64`: the table below | [operator.md, A lease's disks](operator.md#a-leases-disks) | #0609 |
-| `conformance/operator/test-boot-disk.ps1`, new | 19 results, `BD1` to `BD10`: the table below | [operator.md, The boot disk's speed](operator.md#the-boot-disks-speed) | #0609 |
-| `conformance/operator/host-provision-common.ps1`, changed | No results of its own. The stand-in `aws` answers a full run's read of the boot disk with a disk at its speed already, so that a run asks nothing more of it; a scenario's `disks` key answers the EC2 calls of a host's disks from a file of volumes that each call changes; an ssh of a disk's step has the class `disk` and answers by `diskSteps`; `leasesSnap` keeps the lease state file at each call | [operator.md, provision](operator.md#provision) | #0609 |
-| `test-ready-instance.ps1`, `test-unmet-host-provision.ps1`, `test-unmet-host-provision-failures.ps1`, `test-unmet-host-provision-size.ps1`, `test-unmet-resync-warnings.ps1` and `test-unmet-sync-patch-wait.ps1`, changed | The exact lists of a full run's calls hold the one `ec2 describe-volumes` of the boot disk, between the start's wait and the sync's | The same | #0609 |
+| `conformance/operator/host-provision-common.ps1`, changed | No results of its own. A scenario's `disks` key answers the EC2 calls of a host's disks from a file of volumes that each call changes; an ssh of a disk's step has the class `disk` and answers by `diskSteps`; `leasesSnap` keeps the lease state file at each call | [operator.md, provision](operator.md#provision) | #0609 |
 | `test-unmet-commands.ps1`, `test-unmet-grow-zero.ps1`, `test-unmet-host-commands.ps1`, `test-unmet-platform-flag.ps1`, `test-unmet-usage-help.ps1` and `test-unmet-windows-deploy-sync.ps1`, changed | `grow`'s line and help say that AWS allows four changes of a volume in 24 hours, and `test-unmet-commands.ps1` has one result more: a change AWS has not finished | [operator.md, grow](operator.md#grow) | #0609 |
 | `conformance/lease-cli/test-setup-cause-disks.ps1`, new | 47 results: each of the three words of the note `disks`, of the last try and of an earlier one, for `get` and `get --wait`; a lease that `create --wait` made after the note, which hears nothing of it; a lease told of its own disks alone; which of two faults is told; a `windows/amd64` lease's letters; and six notes that are none | [lease-api.md, Why a lease stays pending](lease-api.md#why-a-lease-stays-pending) | #0609 |
 | `conformance/lease-cli/test-disk.ps1` and `memory-disk-common.ps1`, changed | 215 results (208 before #0608 and #0609). A lease that asks for a disk is `pending`, never `unsatisfiable` with `unsupported_disk`. New: a lease with memory and a disk, `pending` on a held host with the memory, `no_capacity` on one with less and `unsupported_memory` past the size's most; `no_capacity` for a size a held host lacks, the run such a lease starts on a held host and on one that none holds, and what it keeps from other leases | [lease-api.md, Disk](lease-api.md#disk) and [driver.md, On a `ready` host](driver.md#on-a-ready-host) | #0609 |
@@ -7978,25 +7976,14 @@ with it MUST pass every result line.** No case reaches AWS or a host, and every 
 Every case also fails on a volume detached or deleted, on an AWS call made while the lease state lock or `hosts.lock`
 is held, and on a call made without the run's `provision.lock`.
 
-`test-boot-disk.ps1`'s cases:
-
-| Case | What it shows |
-|---|---|
-| BD1 (both) | A 12 GiB disk is raised to 6,000 IOPS and 1,000 MiB/s, after the start and before the sync's first ssh or scp |
-| BD2 to BD4 | A 100 GiB disk is raised to 16,000; one that has its speed is left, with no other call and no line; the larger figure is kept |
-| BD5a to BD5c | A change under way, or completed with the old figures shown, is not asked again; a failed one is |
-| BD6 (both), BD7 to BD9 | A refusal, a read that fails, another type and an odd answer are each one line and one warning, and the run succeeds |
-| BD10 (both) | A quick start makes no call for the boot disk |
-
-**The plants**, one fault in one file under `crates/` each, are `ld1.patch` to `ld4.patch` in
-`conformance/operator/plants/patches` and `ld5.patch` and `ld6.patch` in `conformance/lease-cli/plants/patches`. Each
+**The plants**, one fault in one file under `crates/` each, are `ld1.patch`, `ld2.patch` and
+`ld4.patch` in `conformance/operator/plants/patches` and `ld5.patch` and `ld6.patch` in `conformance/lease-cli/plants/patches`. Each
 result's name carries the tag of every plant it MUST fail under, or says why it has none.
 
 | Plant | The one fault | The results it MUST fail |
 |---|---|---|
 | `ld1-placed-on-failed-step` | A host step that exits 1 counts as done | 6 of `test-lease-disks.ps1`: `PL` on both, `AW5`, `REC1`, `REC2` and `NP` |
 | `ld2-disk-holds-back-plain` | No lease is placed while any lease waits for a disk | 4 of `test-lease-disks.ps1`: `PL` on both, `AW3` and `NP` |
-| `ld3-boot-refusal-fails-run` | A boot disk that was not given its speed ends the run | 8 of `test-boot-disk.ps1`: `BD6` on both and `BD7` to `BD9` |
 | `ld4-one-change-each-lease` | Each lease of a disk asks AWS for its own figures | 3 of `test-lease-disks.ps1`: `SH1` on both and `SH2` |
 | `ld5-limit-wait-goes-on` | A wait does not end on `disk-limit` | 3 of `test-setup-cause-disks.ps1`: each `get --wait` that the limit ends |
 | `ld6-told-of-others-disk` | A lease is told of any disk's fault | 12 of `test-setup-cause-disks.ps1`: the leases that ask for no disk or another one, the one disk of two, and the letter that is not the lease's |
@@ -8012,6 +7999,27 @@ result's name carries the tag of every plant it MUST fail under, or says why it 
 - **No case shows a real volume**, AWS's real answers about a change, the host's program, a fifth disk of letters on
   Windows (a host has four letters, so there is none), a disk made on an instance that is not running, or a lease
   released while its disk is made.
+
+### E1.17-T01-S01's cases and plants
+
+**RFC 2119 keywords again.** E1.17-T01-S01 (#0624; D230 X1, D234 P5) takes a full run's read and raise of the boot
+disk out, so a boot disk keeps the speed AWS made it with, and takes the boot disk out of `grow`'s line for a change
+AWS has not finished. **A build before this story fails the two new results, the exact lists of a full run's calls and
+`grow`'s result, and a build with it MUST pass them.** No case reaches AWS or a host, and every ID is made up.
+
+| File | Cases it holds, or what changed | Spec section | Card |
+|---|---|---|---|
+| `conformance/operator/test-boot-disk.ps1`, deleted | Its 19 results, `BD1` to `BD10`, were all of the step that is gone | [operator.md, provision](operator.md#provision) | #0624 |
+| `conformance/operator/test-unmet-host-provision.ps1`, changed | Two results more: a full run of a `linux/arm64` and of a `windows/amd64` host makes no AWS call about a volume, logs no `boot-disk` line and warns of no boot disk | [operator.md, provision](operator.md#provision) | #0624 |
+| `conformance/operator/host-provision-common.ps1`, changed | No results of its own. The stand-in `aws` has no default answer for a read of the boot disk any more. A call that a scenario does not name gets exit 0 and no output, and is kept among the calls | [operator.md, provision](operator.md#provision) | #0624 |
+| `test-ready-instance.ps1`, `test-unmet-host-provision.ps1`, `test-unmet-host-provision-failures.ps1`, `test-unmet-host-provision-size.ps1`, `test-unmet-resync-warnings.ps1` and `test-unmet-sync-patch-wait.ps1`, changed | The exact lists of a full run's calls no longer hold `ec2 describe-volumes` | [operator.md, provision](operator.md#provision) | #0624 |
+| `conformance/operator/test-unmet-commands.ps1`, changed | `grow`'s line for a change that AWS has not finished no longer names a new host's boot disk | [operator.md, grow](operator.md#grow) | #0624 |
+
+**The plant** is `br1.patch` in `conformance/operator/plants/patches`.
+
+| Plant | The one fault | The results it MUST fail |
+|---|---|---|
+| `br1-boot-disk-read-back` | A full run reads the host's boot disk again, right after its start | 2 of `test-unmet-host-provision.ps1`: the full run of each platform. Results that hold an exact list of a full run's calls fail under it too, and carry no tag of it |
 
 ## The gaps
 
@@ -8217,7 +8225,7 @@ agentspace's host unless it says one):
 | operator.md, lease-api.md: a host's two tags in the EC2 console, after a `deploy`, in a run and at a `ready` `create`, and a call that fails (D210 Y1, Y2, Y4) | `conformance/operator/test-host-name-tags.ps1` and `conformance/lease-cli/test-host-name-tags.ps1`; the form, the number and each failure are also tests of `agentspace-driver-ec2`, `agentspace-sync` and `agentspace-cli` | That AWS sets the tags, and how long the call takes: the keeper's live check |
 | lease-api.md, state.md, operator.md: `create --label`, the lease's member `label`, and the host's name that takes it (D210 Y9) | `conformance/lease-cli/test-label.ps1`, `conformance/operator/test-host-name-tags.ps1` (`label-<case>`), `test-help.ps1` and `test-v3-compatible.ps1` | What the EC2 console shows, and `--label` beside `--board` with `--epic`: [v1.15-T02-S15's cases and plants](#v115-t02-s15s-cases-and-plants) |
 | lease-api.md, state.md: `create --memory` and `create --disk`, the members `memory_gib` and `disks`, and the reason `unsupported_memory` (D217, D219) | `conformance/lease-cli/test-memory.ps1`, `test-disk.ps1`, `test-help.ps1` and `test-v3-compatible.ps1` | An older build's refusal of a record that holds either, and that a host ever has the memory: [v1.16-T01-S06's cases and plants](#v116-t01-s06s-cases-and-plants) |
-| operator.md, lease-api.md: a lease `ready` only with its disks, the note `disks` and its lines, `unsupported_disk` for a fifth disk, and the boot disk's speed (D217 K3 to K6, D219 N3, D222) | `conformance/operator/test-lease-disks.ps1` and `test-boot-disk.ps1`, `conformance/lease-cli/test-setup-cause-disks.ps1` and `test-disk.ps1`; the engine and the step are also crate tests | A real volume, a real host's step and AWS's real answers: the keeper's live check |
+| operator.md, lease-api.md: a lease `ready` only with its disks, the note `disks` and its lines, `unsupported_disk` for a fifth disk (D217 K3 to K6, D219 N3) | `conformance/operator/test-lease-disks.ps1`, `conformance/lease-cli/test-setup-cause-disks.ps1` and `test-disk.ps1`; the engine and the step are also crate tests | A real volume, a real host's step and AWS's real answers: the keeper's live check |
 | operator.md: `grow`'s refusal of `-GiB 0` and a negative `<n>` (D61, #0164) | `conformance/operator/test-unmet-grow-zero.ps1`, beside `test-unmet-commands.ps1`'s two cases; the refusal with `USERPROFILE` unset is the operator crate's test, `grows_gib_refusal_is_a_usage_error_that_needs_neither` | Nothing: the refusal reaches no host |
 | operator.md: `sync`'s patch wait, and `up` not waiting on a failed patch run (D61: #0163; P13, P21, P24) | `conformance/operator/test-unmet-sync-patch-wait.ps1`; the patch check's command text by its builder's own test under bash with a stand-in `systemctl` first on `PATH` (E0.08-T03-S05, #0181) | The install starting the run, #0163 with no 15-minute wait, a `failed` unit with a start queued, the install starting nothing when the marker exists, and a patch reboot if the run asks for one: E0.08-T05-S01 |
 | operator.md: #0166, the tool folders on every session's `PATH` | **`box/tests/test_agentspace_install.py`** (E0.12-T02-S03, #0252), through `install.sh`'s two seam variables ([The idle check's test](#the-idle-checks-test)): the edit's edges, which operator.md leaves to such a test where there is one. It is `box/system`'s install, so no conformance case. **Until then the edges were a gap**, since E0.08-T01-S05's test covered the idle check alone, **carded as #0193** (Backlog; the architect, 2026-11-22, for v0.08-T04) | The `/etc/environment` `PATH` lines as operator.md gives them with its other lines kept, the `Installed:` line's `(added)` at the first `sync` and `(already there)` at the second, and `command -v` finding every tool on both hosts: E0.08-T05-S01 |

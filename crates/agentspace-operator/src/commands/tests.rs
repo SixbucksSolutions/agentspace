@@ -1345,7 +1345,7 @@ fn grow_reads_the_modify_answer_no_further_than_its_exit_code() {
     );
 }
 
-/// D222 V3: AWS's refusal of a change while it is still making the last one says so, in words of its own,
+/// D234 P5: AWS's refusal of a change while it is still making the last one says so, in words of its own,
 /// and nothing after it is done; every other refusal is AWS's own text.
 #[test]
 fn grow_says_when_aws_is_still_making_the_volumes_last_change() {
@@ -1355,7 +1355,7 @@ fn grow_says_when_aws_is_still_making_the_volumes_last_change() {
         (
             changing,
             format!(
-                "agentspace: AWS is still making its last change of {VOLUME}, which can take hours, so nothing was grown; a new host's boot disk is given its speed by such a change, so run the same command again once it is done."
+                "agentspace: AWS is still making its last change of {VOLUME}, which can take hours, so nothing was grown; run the same command again once it is done."
             ),
         ),
         (used_up, format!("agentspace: {used_up}")),

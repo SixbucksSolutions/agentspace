@@ -20,9 +20,6 @@
 #     check can change the throwaway home at a given point of a run.
 #     The three `ssm` calls of a finished patch check have default answers, `Online`, a command ID of
 #     zeros and `patched` (docs/operator.md, The patch wait), which a scenario's own key replaces.
-#     From v1.16 (#0609) the read of the boot disk that every full run makes, `ec2 describe-volumes` filtered on
-#     `/dev/sda1`, has a default too: one gp3 disk at 16,000 IOPS and 1,000 MiB/s, so a run asks nothing more of it
-#     (docs/operator.md, "The boot disk's speed"). A scenario's own `ec2 describe-volumes` replaces it.
 #     With a scenario's `disks` key the EC2 calls of a host's disks are answered from a file of volumes that the calls
 #     change (Get-DiskAnswer), and a disk's step on the host, of class `disk`, answers by the scenario's `diskSteps`.
 #     With its `leasesSnap` key the lease state file named there is kept at each call, beside hosts.json.
@@ -235,14 +232,6 @@ if ($cfg.ContainsKey('leasesSnap') -and $cfg['leasesSnap'] -and (Test-Path -Lite
 
 # Which answer: aws by <service> <operation>; the others by rules.
 $step = $null
-# A boot disk that is at its speed already, which every full run reads once after its start and leaves alone
-# (docs/operator.md, "The boot disk's speed"; #0609). The read is filtered on the instance and `/dev/sda1`.
-function Get-BootAnswer {
-  $id = ''
-  foreach ($x in $a) { if ($x -cmatch '^Name=attachment\.instance-id,Values=(.+)$') { $id = $Matches[1] } }
-  $v = [ordered]@{ VolumeId = 'vol' + '-' + '0b0b0b0b0b0b0b0b0'; VolumeType = 'gp3'; Size = 100; Iops = 16000; Throughput = 1000; State = 'in-use'; Attachments = @([ordered]@{ InstanceId = $id; State = 'attached'; Device = '/dev/sda1' }) }
-  ConvertTo-Json -Compress -Depth 8 -InputObject ([ordered]@{ Volumes = @($v) })
-}
 # With a scenario's `disks` key the EC2 calls of a host's disks are answered from ec2-disks.json beside this script,
 # which holds the instance, its zone, its device names and its volumes, and which each call changes as AWS would, at
 # once. Set-HpScenario keeps that file, so that a run can go on from where another was cut off. `fail` of the key
@@ -272,7 +261,6 @@ function Get-DiskAnswer {
       $out = [ordered]@{ Reservations = @([ordered]@{ Instances = @([ordered]@{ InstanceId = (& $opt '--instance-ids'); State = [ordered]@{ Name = 'running' }; LaunchTime = '2020-01-01T00:00:00+00:00'; Placement = [ordered]@{ AvailabilityZone = $st['zone'] }; InstanceType = 'm9g.xlarge'; BlockDeviceMappings = $mappings }) }) }
     }
     'describe-volumes' {
-      if (@($a | Where-Object { $_ -ceq 'Name=attachment.device,Values=/dev/sda1' }).Count -gt 0) { return @{ out = (Get-BootAnswer); code = 0 } }
       $want = @{}
       foreach ($x in $a) { if ($x -cmatch '^Name=tag:(agentspace-project|agentspace-platform),Values=(.+)$') { $want[$Matches[1]] = $Matches[2] } }
       $out = [ordered]@{ Volumes = @($st['volumes'] | Where-Object { $_['project'] -ceq $want['agentspace-project'] -and $_['platform'] -ceq $want['agentspace-platform'] } | ForEach-Object { & $doc $_ }) }
@@ -341,7 +329,6 @@ if ($kind -eq 'aws' -and $cfg.ContainsKey('disks') -and $a[0] -ceq 'ec2' -and ($
       'ssm send-command' { '{"Command":{"CommandId":"00000000-0000-0000-0000-000000000000"}}' }
       'ssm get-command-invocation' { '{"Status":"Success","StandardOutputContent":"patched\n"}' }
       'ssm get-parameter' { '{"Parameter":{"Value":"ami' + '-' + ('0' * 17) + '"}}' }
-      'ec2 describe-volumes' { if ($a -ccontains 'Name=attachment.device,Values=/dev/sda1') { Get-BootAnswer } }
       default { $null }
     }
     if ($null -ne $default) { $step = @{ out = $default; code = 0 } }
