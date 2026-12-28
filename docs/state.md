@@ -530,6 +530,12 @@ and to no write that is one attempt (below).
   `MoveFileEx`. `ReplaceFile` goes through, and MUST NOT be used for these files: a program that
   looked all the while found no file in 11,522 of 41,307 looks, and a missing file is read as no
   records.
+- **The thread alone does not do it, and it is not shown that this file alone does.** Two more rounds of 4 minutes on the
+  same four hosts, each way side by side: with no open, 36 of 167,665 refused, against 0 of 145,180 with
+  the file opened, 0 of 120,060 with the temporary file opened in its place, and 1 of 145,495 with the
+  file opened for its attributes alone; then, in a round with far fewer refusals, 5 of 127,110 with no
+  open, 4 of 127,245 with the thread and no open, 2 of 115,530 with a sleep of 1 millisecond in its
+  place, 0 of 89,965 with one of 20, and 0 of 114,765 with the file opened.
 - **Not known:** why the open keeps the refusal away, and how often Windows 11 refuses, which was
   not measured.
 
