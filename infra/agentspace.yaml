@@ -62,14 +62,33 @@ Parameters:
       The host's operating system, which picks its first-boot user data: linux keeps the two Linux
       branches, and windows the Windows one. The default, linux, is the first host's, so an update
       of that stack changes nothing. Set only when a windows/amd64 stack is created.
+  SharedInstanceProfile:
+    Type: String
+    Default: ""
+    AllowedPattern: '^$|^agentspace-shared-[A-Za-z0-9-]{1,110}$'
+    Description: >-
+      The name of the region's shared instance profile for the host's system, made by the stack
+      agentspace-shared. Passed only when the stack is created, and an update keeps the value the
+      stack has. Empty gives the host a role and a profile of its own.
+  SharedSecurityGroup:
+    Type: String
+    Default: ""
+    AllowedPattern: '^$|^sg-[0-9a-f]{8,17}$'
+    Description: >-
+      The ID of the region's shared security group, made by the stack agentspace-shared in the VPC
+      that VpcId names. Passed only when the stack is created, and an update keeps the value the
+      stack has. Empty gives the host a security group of its own.
 
 Conditions:
   HasCaPublicKey: !Not [!Equals [!Ref CaPublicKey, ""]]
   IsWindows: !Equals [!Ref HostOs, windows]
+  HasOwnProfile: !Equals [!Ref SharedInstanceProfile, ""]
+  HasOwnSecurityGroup: !Equals [!Ref SharedSecurityGroup, ""]
 
 Resources:
   Role:
     Type: AWS::IAM::Role
+    Condition: HasOwnProfile
     Properties:
       AssumeRolePolicyDocument:
         Version: "2012-10-17"
@@ -133,11 +152,13 @@ Resources:
 
   InstanceProfile:
     Type: AWS::IAM::InstanceProfile
+    Condition: HasOwnProfile
     Properties:
       Roles: [!Ref Role]
 
   SecurityGroup:
     Type: AWS::EC2::SecurityGroup
+    Condition: HasOwnSecurityGroup
     Properties:
       GroupDescription: !Sub "${HostName} - no inbound; all outbound"
       VpcId: !Ref VpcId
@@ -152,8 +173,9 @@ Resources:
       ImageId: !Ref ImageId
       InstanceType: !Ref InstanceType
       SubnetId: !Ref SubnetId
-      SecurityGroupIds: [!Ref SecurityGroup]
-      IamInstanceProfile: !Ref InstanceProfile
+      SecurityGroupIds:
+        - !If [HasOwnSecurityGroup, !Ref SecurityGroup, !Ref SharedSecurityGroup]
+      IamInstanceProfile: !If [HasOwnProfile, !Ref InstanceProfile, !Ref SharedInstanceProfile]
       InstanceInitiatedShutdownBehavior: stop
       MetadataOptions:
         HttpEndpoint: enabled
