@@ -9,9 +9,11 @@
 //! person. The keeper MUST instead make its one attempt at the guard at once, fail it with its own
 //! line, and go on (keeper.md, What a failed start changes).
 //!
-//! The test ends the process it started by its own PID, under a timeout, and works only in a
-//! throwaway home. A guard that did start, which the file is meant to make impossible, is ended by
-//! the PID the keeper's line gives, and fails the test.
+//! The test ends the process it started by its own handle, under a timeout, and works only in a
+//! throwaway home. A guard that did start, which the file is meant to make impossible, fails the
+//! test. It is ended only when the process of the ID in the keeper's line is shown to be the test's
+//! own: it runs the guard's file and was created since the test started its keeper (#0634). Any
+//! other process of that ID is left running, since Windows gives an ID again within seconds.
 #![cfg(windows)]
 
 use std::fs;
@@ -21,7 +23,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::mpsc;
 use std::thread;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 /// The process creation flag that gives the child error mode 0, whatever the parent's is.
 const CREATE_DEFAULT_ERROR_MODE: u32 = 0x0400_0000;
@@ -193,18 +195,11 @@ fn judge(outcome: &Outcome) -> Result<(), String> {
     Ok(())
 }
 
-/// Ends a guard the keeper started by its PID, which the keeper's own line gave. It is the only
-/// process this test touches that it did not start itself, and only if a guard was started, which
-/// the test then reports as a failure.
-fn end_started_guard(stdout: &str) {
+/// Ends a guard that the keeper says it started, when it is the test's own (`win::end_own`). The
+/// keeper has ended by now, so the ID in its line MAY be another program's.
+fn end_started_guard(stdout: &str, guard: &Path, since: SystemTime) {
     if let Some(pid) = started_guard_pid(stdout) {
-        let root = std::env::var_os("SystemRoot").unwrap_or_default();
-        let _ = Command::new(Path::new(&root).join("System32").join("taskkill.exe"))
-            .args(["/PID", &pid.to_string(), "/F"])
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .status();
+        win::end_own(pid, guard, since);
     }
 }
 
@@ -246,8 +241,9 @@ fn a_guard_that_is_not_a_program_fails_its_attempt_at_once() {
     ] {
         cmd.env_remove(name);
     }
+    let since = SystemTime::now();
     let outcome = run_at_error_mode_0(cmd);
-    end_started_guard(&outcome.stdout);
+    end_started_guard(&outcome.stdout, &guard, since);
     if let Err(reason) = judge(&outcome) {
         panic!(
             "{reason}\nexit: {:?}\nstdout: {}\nstderr: {}",
@@ -311,6 +307,46 @@ fn the_judge_rejects_planted_outcomes() {
 }
 
 #[test]
+fn a_guard_is_ended_only_when_it_is_the_tests_own() {
+    let home = Home::new("own-guard");
+    // A guard's image here is a copy of `cmd.exe`, which waits at its piped input until it is ended.
+    let system = std::env::var_os("SystemRoot").expect("SystemRoot is set");
+    let cmd_exe = Path::new(&system).join("System32").join("cmd.exe");
+    let guard = home.folder("bin").join("guard.exe");
+    let other = home.folder("bin").join("other.exe");
+    fs::copy(&cmd_exe, &guard).expect("The guard's copy is made");
+    fs::copy(&cmd_exe, &other).expect("The other copy is made");
+    let since = SystemTime::now();
+    let mut child = EndOnDrop(
+        Command::new(&guard)
+            .args(["/d", "/q", "/k"])
+            .current_dir(home.folder("work"))
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .expect("The stand-in guard starts"),
+    );
+    let pid = child.0.id();
+
+    // Older than the moment given, and another image: each is left running.
+    assert!(!win::end_own(pid, &guard, since + Duration::from_secs(60)));
+    assert!(!win::end_own(pid, &other, since));
+    assert!(matches!(child.0.try_wait(), Ok(None)));
+
+    assert!(win::end_own(pid, &guard, since));
+    let deadline = Instant::now() + LIMIT;
+    let code = loop {
+        match child.0.try_wait().expect("The child can be waited for") {
+            Some(status) => break status.code(),
+            None => assert!(Instant::now() < deadline, "The stand-in guard did not end"),
+        }
+        thread::sleep(Duration::from_millis(20));
+    };
+    assert_eq!(code, Some(1));
+}
+
+#[test]
 fn the_planted_file_is_not_a_program() {
     let home = Home::new("planted-file");
     let file = not_a_program(&home, "bin/guard.exe");
@@ -339,8 +375,20 @@ const PROCESS_DEFAULT_HARD_ERROR_MODE: u32 = 12;
 
 // This module is the only code of the file that calls Windows beside the credential's, if any.
 mod win {
-    use super::PROCESS_DEFAULT_HARD_ERROR_MODE;
+    use super::{Duration, PROCESS_DEFAULT_HARD_ERROR_MODE, Path, SystemTime, UNIX_EPOCH};
     use std::ffi::c_void;
+    use std::os::windows::ffi::OsStringExt;
+
+    const PROCESS_TERMINATE: u32 = 0x0001;
+    const PROCESS_QUERY_LIMITED_INFORMATION: u32 = 0x1000;
+
+    /// A FILETIME: 100 ns ticks in UTC since 1601, low half first.
+    #[repr(C)]
+    #[derive(Clone, Copy, Default)]
+    struct FileTime {
+        low: u32,
+        high: u32,
+    }
 
     #[link(name = "ntdll")]
     unsafe extern "system" {
@@ -357,6 +405,75 @@ mod win {
     unsafe extern "system" {
         fn SetErrorMode(mode: u32) -> u32;
         fn GetCurrentProcess() -> *mut c_void;
+        fn OpenProcess(access: u32, inherit: i32, pid: u32) -> *mut c_void;
+        fn CloseHandle(handle: *mut c_void) -> i32;
+        fn TerminateProcess(handle: *mut c_void, code: u32) -> i32;
+        fn QueryFullProcessImageNameW(
+            handle: *mut c_void,
+            flags: u32,
+            name: *mut u16,
+            size: *mut u32,
+        ) -> i32;
+        fn GetProcessTimes(
+            handle: *mut c_void,
+            created: *mut FileTime,
+            exited: *mut FileTime,
+            kernel: *mut FileTime,
+            user: *mut FileTime,
+        ) -> i32;
+    }
+
+    /// Whether the process of the open `handle` runs the program file `image`.
+    fn runs_image(handle: *mut c_void, image: &Path) -> bool {
+        let mut name = vec![0u16; 32_768];
+        let mut size = 32_768u32;
+        // SAFETY: `handle` is open, and `name` has room for `size` units.
+        let ok = unsafe { QueryFullProcessImageNameW(handle, 0, name.as_mut_ptr(), &mut size) };
+        let Some(name) = name.get(..size as usize).filter(|_| ok != 0) else {
+            return false;
+        };
+        let running = std::fs::canonicalize(std::ffi::OsString::from_wide(name));
+        matches!((running, std::fs::canonicalize(image)), (Ok(a), Ok(b)) if a == b)
+    }
+
+    /// Whether the process of the open `handle` was created at `since` or later.
+    fn created_since(handle: *mut c_void, since: SystemTime) -> bool {
+        let zero = FileTime::default();
+        let (mut created, mut exited, mut kernel, mut user) = (zero, zero, zero, zero);
+        // SAFETY: `handle` is open, and the four are valid places for the results.
+        let ok =
+            unsafe { GetProcessTimes(handle, &mut created, &mut exited, &mut kernel, &mut user) };
+        let ticks = (u64::from(created.high) << 32) | u64::from(created.low);
+        let Some(since_unix) = ticks.checked_sub(116_444_736_000_000_000) else {
+            return false;
+        };
+        // The kernel's stamp MAY be one clock tick behind the precise clock `since` is read from.
+        ok != 0
+            && UNIX_EPOCH + Duration::from_nanos(since_unix * 100) >= since - Duration::from_secs(1)
+    }
+
+    /// Ends the process of the ID `pid` when it runs `image` and was created since `since`, and
+    /// says whether it did. Both are read through the one handle that then ends it, and an open
+    /// handle keeps the ID from being given to another process.
+    pub fn end_own(pid: u32, image: &Path, since: SystemTime) -> bool {
+        // SAFETY: `OpenProcess` takes plain values and returns a handle or null.
+        let handle = unsafe {
+            OpenProcess(
+                PROCESS_TERMINATE | PROCESS_QUERY_LIMITED_INFORMATION,
+                0,
+                pid,
+            )
+        };
+        if handle.is_null() {
+            return false;
+        }
+        let own = runs_image(handle, image) && created_since(handle, since);
+        // SAFETY: `handle` is open, and is closed once, after its last use.
+        unsafe {
+            let ended = own && TerminateProcess(handle, 1) != 0;
+            CloseHandle(handle);
+            ended
+        }
     }
 
     /// The error mode of the process `handle` names, in `SetErrorMode`'s form, or the failing

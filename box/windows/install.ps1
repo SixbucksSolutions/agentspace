@@ -38,8 +38,8 @@
 #      automatic. A failure of this step prints one install.ps1: warning: line and changes nothing
 #      else: the exit status is the other steps' (D120, D121). The download's connect waits at most
 #      600 seconds and, under PowerShell 7, any stall at most 60 (a slow but steady download
-#      finishes), and the control tool at most 120 (then it and its children are stopped), its
-#      output drained to nothing; then the service is waited for at most 30 seconds to read
+#      finishes), and the control tool at most 120 (then it and all it started are ended, by a job
+#      object), its output sent to NUL; then the service is waited for at most 30 seconds to read
 #      Running. The MSI's install is never stopped, so msiexec's wait has no limit (D121, as
 #      amended).
 #  11. Starts this boot's patch run when it has not finished.
@@ -96,8 +96,8 @@ $cloudWatchCtl = 'C:\Program Files\Amazon\AmazonCloudWatchAgent\amazon-cloudwatc
 $cloudWatchVersionFile = 'C:\Program Files\Amazon\AmazonCloudWatchAgent\CWAGENT_VERSION'
 $cloudWatchService = 'AmazonCloudWatchAgent'
 $cloudWatchRecord = 'C:\ProgramData\agentspace\cloudwatch-agent.json'
-# How long step 10 waits for the agent's control tool, in seconds, before it stops the tool and its
-# children (D121). The package install has no such limit and MUST NOT get one.
+# How long step 10 waits for the agent's control tool, in seconds, before it ends the tool and all it
+# started (D121). The package install has no such limit and MUST NOT get one.
 $cloudWatchCtlLimitSeconds = 120
 # How long step 10 waits, after the control tool, for the service to read Running, in seconds; past
 # it the step's check gives its "after the install" reason (D121, as amended at the review).
@@ -158,15 +158,149 @@ function Invoke-AgentspaceProgram([string]$FilePath, [string[]]$ArgumentList) {
     return $process.ExitCode
 }
 
-# Runs a program with its stdout and stderr drained to nothing, waits at most LimitSeconds for it, and
-# returns its exit code, or $null when it was still running then: it and its children are stopped by
-# taskkill, found by its full path. Both streams are redirected and read as the program writes them, with
-# no handler, so its output reaches neither of install.ps1's streams and a full pipe never stops it, as
-# Linux sends the ctl's to /dev/null. A program whose stopping is not safe MUST NOT be run with it (D121).
+# Runs a program with NUL for its stdin, stdout and stderr, waits at most LimitSeconds for it, and returns its
+# exit code, or $null when it was still running then: it and all it started are ended. With no pipe, its output
+# reaches neither of install.ps1's streams and nothing it writes can stop it, as Linux sends the ctl's to
+# /dev/null, and it reads nothing of sync's. A program whose stopping is not safe MUST NOT be run with it (D121).
+# - It is ended by a job object and never by its number, which Windows gives to another program soon after its
+#   end (#0612). It is started suspended and put in the job before it runs, so all it starts is in the job too,
+#   also what a child that has ended since left behind. The job has no limit of its own: a program that ends in
+#   time leaves running what it started. It inherits every inheritable handle, as .NET's Process.Start has it.
+# - When the type or the job cannot be made, or the program cannot be put in it or let run, the program, which
+#   has not run, is ended by its handle, one warning says so, and it is started the plain way, its output drained
+#   by .NET: past the limit it alone is ended, by its handle. A program that has run MUST NOT be started again,
+#   so letting it run MUST stay the last thing in Start, and what fails after that is thrown.
+# The C# is C# 5's, all that Windows PowerShell 5.1 compiles.
 function Invoke-AgentspaceProgramLimited([string]$FilePath, [string[]]$ArgumentList, [int]$LimitSeconds) {
+    $arguments = (@($ArgumentList | ForEach-Object { ConvertTo-AgentspaceArgument $_ }) -join ' ')
+    $program = $null
+    try {
+        if (-not ('AgentspaceLimitedProgram' -as [type])) {
+            Add-Type -TypeDefinition @'
+using System;
+using System.ComponentModel;
+using System.Runtime.InteropServices;
+using System.Text;
+using System.Threading;
+
+public sealed class AgentspaceLimitedProgram {
+    [StructLayout(LayoutKind.Sequential)]
+    public struct SecurityAttributes { public int Size; public IntPtr Descriptor; public int Inherit; }
+    [StructLayout(LayoutKind.Sequential)]
+    public struct StartupInfo {
+        public int Size; public IntPtr Reserved, Desktop, Title;
+        public int X, Y, Width, Height, Columns, Rows, Fill, Flags;
+        public short Show, ReservedSize; public IntPtr ReservedBytes, Input, Output, Error;
+    }
+    [StructLayout(LayoutKind.Sequential)]
+    public struct StartedProgram { public IntPtr Process, Thread; public int ProcessId, ThreadId; }
+    // JOBOBJECT_BASIC_ACCOUNTING_INFORMATION.
+    [StructLayout(LayoutKind.Sequential)]
+    public struct JobCounts { public long User, Kernel, PeriodUser, PeriodKernel; public int PageFaults, Total, Active, Terminated; }
+
+    [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)] static extern IntPtr CreateFileW(string name, uint access, uint share, ref SecurityAttributes security, uint creation, uint flags, IntPtr template);
+    [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)] static extern IntPtr CreateJobObjectW(IntPtr security, string name);
+    [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)] static extern bool CreateProcessW(string program, StringBuilder commandLine, IntPtr processSecurity, IntPtr threadSecurity, bool inherit, uint flags, IntPtr environment, string folder, ref StartupInfo startup, out StartedProgram started);
+    [DllImport("kernel32.dll", SetLastError = true)] static extern bool AssignProcessToJobObject(IntPtr job, IntPtr process);
+    [DllImport("kernel32.dll", SetLastError = true)] static extern uint ResumeThread(IntPtr thread);
+    [DllImport("kernel32.dll", SetLastError = true)] static extern uint WaitForSingleObject(IntPtr handle, uint milliseconds);
+    [DllImport("kernel32.dll", SetLastError = true)] static extern bool GetExitCodeProcess(IntPtr process, out int code);
+    [DllImport("kernel32.dll", SetLastError = true)] static extern bool TerminateProcess(IntPtr process, uint code);
+    [DllImport("kernel32.dll", SetLastError = true)] static extern bool TerminateJobObject(IntPtr job, uint code);
+    [DllImport("kernel32.dll", SetLastError = true)] static extern bool QueryInformationJobObject(IntPtr job, int kind, out JobCounts counts, int size, IntPtr returned);
+    [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr handle);
+
+    const uint CreateSuspended = 0x4;
+    static readonly IntPtr NoFile = new IntPtr(-1);
+    IntPtr job, process;
+
+    // Starts the program in a job of its own. What it throws, it throws before the program has run, and with it ended.
+    public static AgentspaceLimitedProgram Start(string commandLine) {
+        AgentspaceLimitedProgram running = new AgentspaceLimitedProgram();
+        StartedProgram program = new StartedProgram();
+        IntPtr[] nul = new IntPtr[] { NoFile, NoFile, NoFile };
+        bool resumed = false;
+        try {
+            SecurityAttributes inherited = new SecurityAttributes();
+            inherited.Size = Marshal.SizeOf(typeof(SecurityAttributes));
+            inherited.Inherit = 1;
+            // Read and write, shared, and a file that is there. Each stream MUST have a handle of its own: cmd.exe closes
+            // its stdin for a redirection, and with one handle for all three its next writes failed, so that a .cmd that
+            // ended with 7 gave 1.
+            for (int i = 0; i < nul.Length; i++) {
+                nul[i] = CreateFileW("NUL", 0xC0000000, 3, ref inherited, 3, 0, IntPtr.Zero);
+                if (nul[i] == NoFile) throw new Win32Exception();
+            }
+            running.job = CreateJobObjectW(IntPtr.Zero, null);
+            if (running.job == IntPtr.Zero) throw new Win32Exception();
+
+            StartupInfo startup = new StartupInfo();
+            startup.Size = Marshal.SizeOf(typeof(StartupInfo));
+            startup.Flags = 0x100; // STARTF_USESTDHANDLES
+            startup.Input = nul[0];
+            startup.Output = nul[1];
+            startup.Error = nul[2];
+            if (!CreateProcessW(null, new StringBuilder(commandLine), IntPtr.Zero, IntPtr.Zero, true, CreateSuspended, IntPtr.Zero, null, ref startup, out program)) throw new Win32Exception();
+            running.process = program.Process;
+            if (!AssignProcessToJobObject(running.job, running.process)) throw new Win32Exception();
+            if (ResumeThread(program.Thread) == uint.MaxValue) throw new Win32Exception();
+            resumed = true;
+            return running;
+        } finally {
+            if (program.Thread != IntPtr.Zero) CloseHandle(program.Thread);
+            foreach (IntPtr stream in nul) { if (stream != NoFile) CloseHandle(stream); }
+            if (!resumed) {
+                if (running.process != IntPtr.Zero) { TerminateProcess(running.process, 1); WaitForSingleObject(running.process, 10000); }
+                running.Close();
+            }
+        }
+    }
+
+    // The exit code, or null when the limit passed and the job was ended. A job that cannot be ended is thrown, with the
+    // program itself ended by its handle.
+    public object Wait(uint milliseconds) {
+        try {
+            if (WaitForSingleObject(process, milliseconds) == 0) {
+                int code;
+                if (!GetExitCodeProcess(process, out code)) throw new Win32Exception();
+                return code;
+            }
+            // Up to 10 seconds. The job is ended again each time, since a program can be on its way into it.
+            for (int tries = 0; tries < 200; tries++) {
+                JobCounts counts;
+                if (!TerminateJobObject(job, 1)) {
+                    Win32Exception failed = new Win32Exception();
+                    TerminateProcess(process, 1);
+                    throw failed;
+                }
+                if (!QueryInformationJobObject(job, 1, out counts, Marshal.SizeOf(typeof(JobCounts)), IntPtr.Zero)) throw new Win32Exception();
+                if (counts.Active == 0) break;
+                Thread.Sleep(50);
+            }
+            return null;
+        } finally {
+            Close();
+        }
+    }
+
+    void Close() {
+        if (process != IntPtr.Zero) CloseHandle(process);
+        if (job != IntPtr.Zero) CloseHandle(job);
+        process = job = IntPtr.Zero;
+    }
+}
+'@
+        }
+        # The command line as .NET's Process.Start makes it, the program quoted, so that a .cmd file runs too.
+        $program = [AgentspaceLimitedProgram]::Start('"' + $FilePath + '" ' + $arguments)
+    } catch {
+        Write-AgentspaceWarning ('install.ps1: warning: what ' + $FilePath + ' starts cannot be ended with it: ' + ($_.Exception.GetBaseException().Message -replace '\s+', ' ') + '; it is started without a job object, and past its limit it alone is ended')
+    }
+    if ($null -ne $program) { return $program.Wait($LimitSeconds * 1000) }
+
     $startInfo = New-Object System.Diagnostics.ProcessStartInfo
     $startInfo.FileName = $FilePath
-    $startInfo.Arguments = (@($ArgumentList | ForEach-Object { ConvertTo-AgentspaceArgument $_ }) -join ' ')
+    $startInfo.Arguments = $arguments
     $startInfo.UseShellExecute = $false
     $startInfo.RedirectStandardOutput = $true
     $startInfo.RedirectStandardError = $true
@@ -174,8 +308,6 @@ function Invoke-AgentspaceProgramLimited([string]$FilePath, [string[]]$ArgumentL
     $process.BeginOutputReadLine()
     $process.BeginErrorReadLine()
     if ($process.WaitForExit($LimitSeconds * 1000)) { return $process.ExitCode }
-    $taskkill = Join-Path ([Environment]::GetFolderPath('System')) 'taskkill.exe'
-    try { & $taskkill /T /F /PID $process.Id 2>$null | Out-Null } catch { }
     try { $process.Kill() } catch { }
     [void]$process.WaitForExit(10000)
     return $null
@@ -736,8 +868,8 @@ function Get-AgentspaceCloudWatchState([string]$VersionFile, [string]$ServiceNam
 #   -ConnectionTimeoutSeconds, which bounds the connect, and -OperationTimeoutSeconds bounds any stall of 60 seconds,
 #   not the whole body, so a slow but steady download finishes. A timeout is a failed download.
 # - The config is applied with the agent's own control tool, run by PowerShellPath, whose -s starts
-#   the service, its stdout and stderr drained to nothing, and waited for at most CtlLimitSeconds:
-#   past that the tool and its children are stopped and the step fails, with no record, so the next
+#   the service, its stdout and stderr sent to NUL, and waited for at most CtlLimitSeconds: past
+#   that the tool and all it started are ended and the step fails, with no record, so the next
 #   sync applies again. msiexec is waited for without a limit, and MUST NOT be stopped: a killed
 #   client does not stop the Installer service's install (D121). Then the service is set to start
 #   automatically when it does not, and waited for at most ServiceWaitSeconds to read Running; past

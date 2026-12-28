@@ -96,7 +96,25 @@ $p = [Diagnostics.Process]::Start($psi)
 $p.StandardInput.Close()
 $outTask = $p.StandardOutput.ReadToEndAsync()
 $errTask = $p.StandardError.ReadToEndAsync()
-if (-not $p.WaitForExit(90000)) { try { & (Join-Path $env:SystemRoot 'System32\taskkill.exe') /T /F /PID $p.Id *> $null } catch { }; try { $p.Kill() } catch { } }
+if (-not $p.WaitForExit(90000)) {
+  # The program and what runs below it are ended, each through an object whose handle is taken and whose start time is the
+  # one listed, so a number that Windows has given again is never ended (#0634, D239 P3). A child is never older than its
+  # parent. Windows PowerShell 5.1 has no Kill($true).
+  $all = @(Get-CimInstance Win32_Process -Property ProcessId, ParentProcessId, CreationDate)
+  $own = @([pscustomobject]@{ ProcessId = $p.Id; CreationDate = $p.StartTime })
+  for ($i = 0; $i -lt $own.Count; $i++) {
+    $up = $own[$i]
+    $own += @($all | Where-Object { $_.ParentProcessId -eq $up.ProcessId -and $_.CreationDate -ge $up.CreationDate })
+  }
+  try { $p.Kill() } catch { }
+  foreach ($below in @($own | Select-Object -Skip 1)) {
+    try {
+      $held = [Diagnostics.Process]::GetProcessById([int]$below.ProcessId)
+      $null = $held.Handle
+      if ([Math]::Abs(($held.StartTime - $below.CreationDate).TotalMilliseconds) -lt 1) { $held.Kill() }
+    } catch { }
+  }
+}
 [void]$outTask.Wait(10000)
 [void]$errTask.Wait(10000)
 [IO.File]::AppendAllText((Join-Path $dir 'nested-runs.log'), ('alias=' + $alias + ' nested-env=' + $state + "`n"))
