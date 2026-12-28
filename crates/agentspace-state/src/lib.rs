@@ -32,7 +32,7 @@ use serde_json::{Map, Value};
 use std::collections::HashSet;
 use std::fmt;
 
-pub use atomic::{write_atomically, write_atomically_within};
+pub use atomic::{WriteFailure, write_atomically, write_atomically_within};
 pub use github::{
     GithubToken, StateFailure, github_token, github_token_path, is_github_token,
     remove_github_token, store_github_token, with_stdin_echo_off,

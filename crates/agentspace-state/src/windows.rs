@@ -18,9 +18,9 @@ use windows_sys::Win32::Foundation::{
 };
 use windows_sys::Win32::Storage::FileSystem::{
     DELETE, FILE_ATTRIBUTE_DIRECTORY, FILE_ATTRIBUTE_READONLY, FILE_ATTRIBUTE_REPARSE_POINT,
-    FILE_RENAME_INFO, FILE_SHARE_DELETE, FILE_SHARE_READ, FILE_SHARE_WRITE, FileRenameInfoEx,
-    FindClose, FindFirstFileW, MOVEFILE_REPLACE_EXISTING, MOVEFILE_WRITE_THROUGH, MoveFileExW,
-    SetFileInformationByHandle, WIN32_FIND_DATAW,
+    FILE_FLAG_OPEN_REPARSE_POINT, FILE_RENAME_INFO, FILE_SHARE_DELETE, FILE_SHARE_READ,
+    FILE_SHARE_WRITE, FileRenameInfoEx, FindClose, FindFirstFileW, MOVEFILE_REPLACE_EXISTING,
+    MOVEFILE_WRITE_THROUGH, MoveFileExW, SetFileInformationByHandle, WIN32_FIND_DATAW,
 };
 use windows_sys::Win32::System::WindowsProgramming::{
     FILE_RENAME_FLAG_POSIX_SEMANTICS, FILE_RENAME_FLAG_REPLACE_IF_EXISTS,
@@ -75,9 +75,10 @@ pub fn create_temp_file(path: &Path) -> io::Result<File> {
 /// What a Windows error code from the POSIX rename says (state.md, Replacing a file).
 /// - **A sharing or lock violation** is another process holding the target, or its folder, without
 ///   sharing delete: `Held`, and the caller tries again.
-/// - **Access denied** comes from two causes. A target whose deletion is pending (deleted while
-///   another process still has it open) refuses the rename until that process lets go, which is
-///   `Held`. A read-only target refuses it for good, which is `Other`. `target_attributes` tells
+/// - **Access denied** comes from three causes. A target whose deletion is pending (deleted while
+///   another process still has it open) refuses the rename until that process lets go, and one that
+///   Windows Defender holds until Defender does (`open_target`): both are `Held`. A read-only target
+///   refuses it for good, which is `Other`. `target_attributes` tells
 ///   them apart: access denied is `Held` only when the target exists, is a regular file (not a
 ///   folder or a link) and is not read-only. It is called for access denied alone. A target whose
 ///   entry is not found is `Other` here; `rename_and_classify` tries the rename once more before it
@@ -329,6 +330,38 @@ pub fn replace(temp: &File, from: &Path, to: &Path) -> Result<(), ReplaceFailure
     )
 }
 
+/// Opens the target of a replace for reading, sharing read, write and delete, and closes it, reading
+/// nothing. `atomic::replace_file` calls it once before its first rename (state.md, Replacing a
+/// file; #0636).
+///
+/// - **It opens the target, not the temporary file:** in every refusal measured the target was open
+///   by `System`, and the temporary file by no program but the writer.
+/// - **It follows no link** (`FILE_FLAG_OPEN_REPARSE_POINT`): a link at the path is itself what the
+///   rename would replace.
+/// - **What it finds is passed over.** A target that is not there, is held or cannot be read is the
+///   rename's to say.
+///
+/// Measured on Windows Server 2025 build 26100, 2026-12-28, side by side under one load: 38 of 84,350
+/// replaces were refused with Windows error 5, two of them for 21 and 23 seconds, and none of 165,450
+/// whose target was opened first; with this open as it stands, none of 272,210, and 25 of 310,090
+/// without it. Windows Defender is what holds the file: in a folder it was told to leave alone, none
+/// of 18,405 was refused. Why the open keeps the refusal away is not known.
+fn open_target(to: &Path) {
+    drop(opened_target(to));
+}
+
+/// The open [`open_target`] makes, with its answer, which only a test looks at.
+fn opened_target(to: &Path) -> io::Result<File> {
+    OpenOptions::new()
+        .read(true)
+        .share_mode(FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE)
+        .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT)
+        .open(to)
+}
+
+/// What a replace does before its first rename here: [`open_target`].
+pub const OPEN_FIRST: Option<fn(&Path)> = Some(open_target);
+
 /// The decision `replace` makes, given the POSIX rename (`rename`), the read of the target's entry
 /// (`target_attributes`) and the fallback (`fallback`), so that it can be tested with stand-ins
 /// for each (D144 C8, #0382; state.md, Replacing a file).
@@ -380,6 +413,78 @@ mod tests {
 
     fn attributes(value: u32) -> impl FnOnce() -> Option<u32> {
         move || Some(value)
+    }
+
+    /// The open before the rename shares everything: a program that writes the file, or may delete it,
+    /// does not keep it from opening, and it keeps no such program out.
+    #[test]
+    fn the_target_opens_beside_a_program_that_writes_it() {
+        let t = tempfile::tempdir().unwrap();
+        let p = t.path().join("hosts.json");
+        fs::write(&p, b"old").unwrap();
+        let writer = OpenOptions::new()
+            .access_mode(GENERIC_WRITE | DELETE)
+            .share_mode(FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE)
+            .open(&p)
+            .unwrap();
+        let opened = opened_target(&p).map_err(|e| e.raw_os_error());
+        assert!(opened.is_ok(), "{opened:?}");
+        drop(writer);
+    }
+
+    /// Makes the file at `path` a reparse point, as a link is one, with a tag no program of Windows
+    /// knows. That needs no right a test's user lacks, as a link to a file does.
+    fn make_reparse_point(path: &Path) {
+        const FSCTL_SET_REPARSE_POINT: u32 = 0x0009_00A4;
+        #[link(name = "kernel32")]
+        unsafe extern "system" {
+            fn DeviceIoControl(
+                handle: *mut c_void,
+                code: u32,
+                input: *const c_void,
+                input_size: u32,
+                output: *mut c_void,
+                output_size: u32,
+                returned: *mut u32,
+                overlapped: *mut c_void,
+            ) -> i32;
+        }
+        // REPARSE_GUID_DATA_BUFFER: the tag, the data's length (4), 0, a GUID and the data.
+        let mut buffer = [0u32; 7];
+        buffer[0] = 0x0000_1636;
+        buffer[1] = 4;
+        buffer[2] = 0x0636_0636;
+        let file = OpenOptions::new().write(true).open(path).unwrap();
+        let mut returned = 0u32;
+        // SAFETY: the handle is open for the call, `buffer` is the 28 bytes the call is told of, and
+        // `returned` outlives it.
+        let done = unsafe {
+            DeviceIoControl(
+                file.as_raw_handle(),
+                FSCTL_SET_REPARSE_POINT,
+                buffer.as_ptr().cast(),
+                28,
+                std::ptr::null_mut(),
+                0,
+                &raw mut returned,
+                std::ptr::null_mut(),
+            )
+        };
+        assert_ne!(done, 0, "{:?}", io::Error::last_os_error());
+    }
+
+    /// The open looks at a link itself and never at what it leads to: a reparse point that leads
+    /// nowhere opens, and an open that would follow it is refused.
+    #[test]
+    fn the_open_before_the_rename_follows_no_link() {
+        let t = tempfile::tempdir().unwrap();
+        let p = t.path().join("hosts.json");
+        fs::write(&p, b"").unwrap();
+        make_reparse_point(&p);
+        let followed = File::open(&p).map(drop).map_err(|e| e.raw_os_error());
+        let opened = opened_target(&p).map(drop).map_err(|e| e.raw_os_error());
+        // ERROR_CANT_ACCESS_FILE.
+        assert_eq!((followed, opened), (Err(Some(1920)), Ok(())));
     }
 
     #[test]

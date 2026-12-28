@@ -7,6 +7,7 @@ use crate::key::HostKey;
 use crate::model::{Fingerprint, Host, Hosts, is_normalized_project, parse, serialize};
 use crate::paths::{agentspace_dir, hosts_lock_path, hosts_path};
 use crate::sys::{self, OpenFailure};
+use agentspace_state::WriteFailure;
 use std::fs::File;
 use std::io::{ErrorKind, Read};
 use std::time::{Duration, Instant};
@@ -127,7 +128,8 @@ fn load(home: &Path) -> Result<Option<Hosts>, HostsError> {
 
 /// Writes `<home>\.agentspace\hosts.json` atomically, through `hosts.json.<hex>.tmp` in the same
 /// folder, flushed before the rename, by agentspace-state's `write_atomically_within`, which tries
-/// a rename that finds the file held again for 10 seconds (`REPLACE_WAIT`). A change that
+/// a rename that finds the file held again for 10 seconds (`REPLACE_WAIT`). A replace that fails
+/// says which step it was and the system's error number (`Failure::CannotWrite`). A change that
 /// would not be valid is refused before anything is written. `.agentspace` is made first when
 /// missing. `_held` is the proof that the caller holds the lock; it is not checked against `home`.
 ///
@@ -144,7 +146,7 @@ pub fn write(home: &Path, hosts: &Hosts, held: &HostsLock) -> Result<(), HostsEr
 }
 
 /// The replace `write` makes: agentspace-state's `write_atomically_within`, or a stand-in in a test.
-pub(crate) type Writer<'a> = dyn FnMut(&Path, &[u8], Duration) -> std::io::Result<()> + 'a;
+pub(crate) type Writer<'a> = dyn FnMut(&Path, &[u8], Duration) -> Result<(), WriteFailure> + 'a;
 
 /// `write` over `writer`, which a test passes in place of agentspace-state's, so that the wait
 /// `write` gives it can be seen. `writer` is called with the path, the bytes and the wait.
@@ -157,14 +159,8 @@ fn write_with(
     let bytes =
         serialize(hosts).map_err(|why| HostsError::Unwritable(Failure::ChangeNotValid(why)))?;
     folder::ensure(&agentspace_dir(home)).map_err(HostsError::Unwritable)?;
-    let path = hosts_path(home);
-    writer(&path, &bytes, REPLACE_WAIT).map_err(|_| {
-        HostsError::Unwritable(if path.is_dir() {
-            Failure::NotAFile
-        } else {
-            Failure::CannotReplace
-        })
-    })
+    writer(&hosts_path(home), &bytes, REPLACE_WAIT)
+        .map_err(|why| HostsError::Unwritable(Failure::from(why)))
 }
 
 /// Sets or removes a host's `instance_type`, and nothing else of any record (docs/state.md, "The

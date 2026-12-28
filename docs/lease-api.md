@@ -4581,7 +4581,9 @@ them differently where this page does not say MUST.
   normalized lease ID.**
 - **`<why>` is a short reason in agentspace's own words.** It MUST NOT carry a path, a user name or
   another program's output, and names a file by what it is, such as "the OpenSSH client
-  configuration".
+  configuration". It MAY end with the system's own error number, as in `the state file stayed in
+  use: Windows error 32`, and MUST NOT carry the system's words for it
+  ([state.md, Replacing a file](state.md#replacing-a-file)).
 
 | Code | When | Message |
 |---|---|---|
@@ -4667,7 +4669,7 @@ them differently where this page does not say MUST.
 | `internal` | Records unreadable | `The lease records could not be read: <why>. Nothing was changed.`, where `<why>` is `the state file is not valid` for a file that does not validate, and otherwise says what kept it from being read, as in `the state file could not be opened` (gap FA-08) |
 | `internal` | Key missing (`renew`) | `agentspace lease renew failed: The lease's key could not be found, so no certificate can be issued. Nothing was changed.` (gap FA-08) |
 | `internal` | Records busy | `The lease records are busy: another agentspace lease command held them for 30 seconds. Try again.` |
-| `internal` | Records unwritable | `The lease records could not be written: <why>. Nothing was changed.`, where `<why>` is, for example, `two records share an ID` or `the change is not valid` |
+| `internal` | Records unwritable | `The lease records could not be written: <why>. Nothing was changed.`, where `<why>` is, for example, `two records share an ID`, `the change is not valid` or `the state file could not be replaced: Windows error 5` ([docs/state.md](state.md#replacing-a-file)) |
 | `internal` | No CA (`create`, `renew`) | `agentspace lease <sub> failed: agentspace's certificate authority has not been set up, so no certificate can be issued. Nothing was changed; the operator sets it up.` |
 | `internal` | Alias cannot be set up (`create`) | `agentspace lease create failed: The host alias could not be added to the OpenSSH client configuration: <why>. No lease was recorded.`, where `<why>` says what a person has to fix, as in `its Include line for agentspace is inside a Host block, and has to move to the top of the file`. It does not say that nothing was changed, since the line that pulls aliases in MAY have been added ([Concurrency and atomicity](#concurrency-and-atomicity)) |
 | `internal` | CA not usable (`create`, `renew`) | `agentspace lease <sub> failed: agentspace's certificate authority is not usable. Nothing was changed; the operator's ca command says why.` It never carries the check's own output ([docs/state.md](state.md#creation-in-order)) |

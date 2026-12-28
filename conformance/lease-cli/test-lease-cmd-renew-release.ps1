@@ -326,9 +326,11 @@ try {
       try { $run6 = Invoke-CcLease $lab @('renew', $f6.Id) } finally { $held6.Dispose() }
     }
     $f6c = Get-CcLeaseFacts $lab $r6.Doc
-    Test-Cc "$renew`: A renew whose record cannot be written is internal (exit 1), leaves the record as it was and no temporary file in the lease folder or the state folder, and keeps the key, the alias and the config (state.md#replacing-a-file)" {
+    Test-Cc "$renew`: A renew whose record cannot be written is internal (exit 1), leaves the record as it was and no temporary file in the lease folder or the state folder, and keeps the key, the alias and the config, with Windows' error number in the message (state.md#replacing-a-file)" {
       if (-not $r6.Ok) { return "Setup: create gave $(Format-CcRun $r6.Run)" }
-      if (-not (Test-CcFailure $run6 1 'internal')) { return "Not the expected failure: $(Format-CcRun $run6)" }
+      # The number is Windows' own, a sharing violation, and nothing of its words is there (#0636).
+      $message6 = 'The lease records could not be written: the state file stayed in use: Windows error 32. Nothing was changed.'
+      if (-not (Test-CcFailure $run6 1 'internal' @{ message = $message6 })) { return "Not the expected failure: $(Format-CcRun $run6)" }
       if ($f6c.State -cne $f6.State) { return 'The state file changed.' }
       if ($f6c.Names -cne $threeNames) { return "The lease folder holds '$($f6c.Names)'." }
       if ($f6c.StateNames -cne $f6.StateNames) { return "The state folder changed from '$($f6.StateNames)' to '$($f6c.StateNames)'." }

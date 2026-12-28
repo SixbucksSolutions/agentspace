@@ -374,7 +374,9 @@ has been observed there.
    `MoveFileEx` with `MOVEFILE_REPLACE_EXISTING`. (Corrected by the architect, 2026-11-19, from
    E0.05-T02-S01: classic `MoveFileEx` cannot replace a file that any process holds open, even one
    that shares delete, so the rule below that such a reader "never blocks the rename" held only
-   for a POSIX rename. Checked on Windows 11 build 26300.)
+   for a POSIX rename. Checked on Windows 11 build 26300.) **On Windows the writer MUST open the
+   file for reading and close it, once, before the first try of the rename**
+   ([Opening the file first](#opening-the-file-first)).
 3. Delete the temporary file if anything failed before the move.
 
 **Two files are replaced differently, each for its own reason:**
@@ -412,11 +414,13 @@ for E1.0-T02-S02, #0289). A writer that retries MUST treat these as the file in 
 these, and retries them within the bounds above:
 - **From the POSIX rename:** a sharing violation (Windows error 32) or a lock violation (33), which
   is another process holding the file, or its folder, without sharing delete; and **access denied
-  (5) when the file exists, is a regular file (not a folder or a link) and is not read-only.** The
-  last is taken to be a file whose deletion is pending: it was deleted while another process still
-  had it open, it stays in its folder until that process lets go, and the rename is refused until
-  then. An access-control refusal reads the same, so it is taken for one too: it is waited on for
-  the writer's bounds, and then fails with `the file stayed in use: Windows error 5`.
+  (5) when the file exists, is a regular file (not a folder or a link) and is not read-only.** Two
+  things that end by themselves give the last. One is a file whose deletion is pending: it was
+  deleted while another process still had it open, it stays in its folder until that process lets
+  go, and the rename is refused until then. The other is a file that Windows Defender holds
+  ([Opening the file first](#opening-the-file-first)). An access-control refusal reads the same, so
+  it is taken for one of them too: it is waited on for the writer's bounds, and then fails with `the
+  file stayed in use: Windows error 5`.
   The writer MUST tell it from a read-only file by the file's attributes, read without opening the
   file (from its folder's entry, `FindFirstFileW`), since a file whose deletion is pending cannot
   be opened. **`FindFirstFileW`'s name and the POSIX rename's own name MUST each be made absolute
@@ -454,25 +458,100 @@ these, and retries them within the bounds above:
   Windows error 3 on Windows 11 build 26300. A name that cannot be made absolute, or that holds a
   NUL, MUST be refused as a real fault (Windows error 161).
 
-**Every other failure of the rename MUST fail at once, and carries its code in the error of every
-writer that has no text of its own; the lease state file's writer and the host registry's keep their
-own text, with no code (below).** `write_atomically` names the code in its error, so that a failure
-seen in a log says which it was:
-- **Retried until the wait ran out:** `the file stayed in use: Windows error <n>`, `<n>` being the
-  last try's code.
-- **Failed at once:** `the file could not be replaced: Windows error <n>`.
-- **On a system other than Windows**, the rename is one attempt, and the system's own text for the
-  code stands in place of `Windows error <n>`, such as `Permission denied (os error 13)`.
+**Every other failure of the rename MUST fail at once. Every writer's error MUST say which step
+failed, and MUST end with the system's own error number where the system gave one** (architect,
+2026-12-28, for E1.18-T01-S08, #0636, which replaces the rule that the lease state file's writer and
+the host registry's gave no number), so that a failure seen in a log or a message says which it was:
+
+| What failed | The host registry, the project list, the keeper's files and every other caller of `write_atomically` | The lease state file |
+|---|---|---|
+| The temporary file could not be made | `the temporary file could not be made: Windows error <n>` | `the new state file could not be made: Windows error <n>` |
+| The new content could not be written to it | `the temporary file could not be written: Windows error <n>` | `the new state file could not be written: Windows error <n>` |
+| It could not be flushed to the disk | `the temporary file could not be flushed to the disk: Windows error <n>` | `the new state file could not be flushed to the disk: Windows error <n>` |
+| The rename, retried until the wait ran out, `<n>` being the last try's number | `the file stayed in use: Windows error <n>` | `the state file stayed in use: Windows error <n>` |
+| The rename, failed at once | `the file could not be replaced: Windows error <n>` | `the state file could not be replaced: Windows error <n>` |
+| A folder is at the file's path | `a folder is where the file belongs`, and the host registry and the project list `something that is not a file is where the file belongs` | `a folder is where the state file belongs` |
+
+- **On a system other than Windows**, `error <n>` stands in place of `Windows error <n>`, such as
+  `the file could not be replaced: error 13`, and the rename is one attempt.
+- **The number stands alone.** The text MUST NOT carry the system's own words, which follow the
+  system's language, nor a meaning in English, a path, which would carry the user's profile, or a
+  name.
+- **A failure to which the system gave no number ends at the words.**
+- **Not every message shows it yet.** As built, these callers print words of their own in its place, with
+  no step and no number: every command that writes the host registry (`agentspace: Cannot write <path>.`,
+  and `agentspace's host records could not be written` in a lease command), and the writers of the
+  regions file, a project's GitHub token and the Tailscale client. The push stamp's writer and the
+  launcher's result give no reason at all.
 
 These texts are lowercase because each follows its caller's own words, as in
-`The launch request could not be written: the file could not be replaced: Windows error 5`. They
-MUST NOT carry a path, which would carry the user's profile. The lease state file's writer keeps
-its `<why>` ([lease-api.md, Messages](lease-api.md#messages)), and the host registry's writer its
-own text, each with no code; both retry the same failures as above. **This list, the access-denied
-rule included, applies to every writer that replaces a file through `agentspace-state`'s
-`sys::replace`**, the lease store's writer of the lease state file among them, which keeps its own
-bounds, every 20 milliseconds for up to 10 seconds (the architect, 2026-11-30, ruling R9 of
-v1.0-T02).
+`The launch request could not be written: the file could not be replaced: Windows error 5`. The lease
+state file's are its `<why>` ([lease-api.md, Messages](lease-api.md#messages)). **One replace,
+`agentspace-state`'s, serves every writer, so this list, the access-denied rule included, applies to
+each**, the lease store's writer of the lease state file among them, which keeps its own bounds,
+every 20 milliseconds for up to 10 seconds (the architect, 2026-11-30, ruling R9 of v1.0-T02).
+
+#### Opening the file first
+
+**On Windows, once the temporary file is flushed and before the first try of the rename, the writer
+MUST open the file it is about to replace for reading, and close it** (architect, 2026-12-28, for
+E1.18-T01-S08, #0636). It applies to every writer that replaces a file through `agentspace-state`,
+and to no write that is one attempt (below).
+- **It is the file to be replaced that is opened, not the temporary file.** In every refusal
+  measured, `System` had the file to be replaced open, and nobody but the writer had the temporary
+  file open.
+- **The open MUST share read, write and delete, MUST NOT follow a link, and reads nothing.** What it
+  finds is passed over without a word: a file that is missing, held, a folder or not readable is the
+  rename's to report. A link at the path is itself what the rename replaces, and what it leads to is
+  not touched, as it was before the open (shown with a junction to a folder, on the same Windows; a
+  link to a file was not tried).
+- **Its time is part of the writer's bound**, 10 or 5 seconds. An open cannot be cut short, so it
+  MUST be made on a thread of its own, and the writer MUST NOT wait for it past the bound. If it has
+  not come back by then, the rename is tried once, and a refusal that means the file is in use fails
+  at once with `the file stayed in use`. The late thread closes its handle when its open returns and
+  touches nothing else. A thread that cannot be started is passed over.
+- **It is made once, not before each retry.** An open made while a hold stood did not end the hold.
+
+**What was measured**, on Windows Server 2025 build 26100 with Windows Defender's real-time scan on,
+2026-12-28. A file written a moment ago is now and then refused to the rename with Windows error 5
+(NT status `0xC0000022`), though it is a regular file that opens for reading:
+
+| Way, side by side under one load | Replaces | Refused at least once | Longest |
+|---|---|---|---|
+| With no open first, two hosts | 84,350 | 38 | 23.0 s, and one of 21.4 s |
+| The file opened first, on the writer's own thread, the same two hosts | 165,450 | 0 | None |
+| With no open first, four hosts | 310,090 | 25 | 1.6 s |
+| As it is built, the same four hosts | 272,210 | 0 | None |
+
+- **Defender is what holds it:** at the same time, in a folder that it was told to leave alone, 0 of
+  18,405 replaces were refused, and in one that it scans, 70 of 21,855.
+- **The open took the time in its place,** 1.6 seconds at the longest.
+- **A rename by a new handle over the held file is refused too**, and so are the classic rename and
+  `MoveFileEx`. `ReplaceFile` goes through, and MUST NOT be used for these files: a program that
+  looked all the while found no file in 11,522 of 41,307 looks, and a missing file is read as no
+  records.
+- **The thread alone does not do it, and it is not shown that opening this file is the only cure.** Two
+  more rounds of 4 minutes were run on the same four hosts, every way of a round side by side. The
+  second had far fewer refusals, so its numbers are thin:
+
+  | Way | Round | Replaces | Refused at least once |
+  |---|---|---|---|
+  | No open | 1 | 167,665 | 36 |
+  | The file opened | 1 | 145,180 | 0 |
+  | The temporary file opened in its place | 1 | 120,060 | 0 |
+  | The file opened for its attributes alone | 1 | 145,495 | 1 |
+  | No open | 2 | 127,110 | 5 |
+  | The thread, and no open | 2 | 127,245 | 4 |
+  | A sleep of 1 millisecond in its place | 2 | 115,530 | 2 |
+  | A sleep of 20 milliseconds in its place | 2 | 89,965 | 0 |
+  | The file opened | 2 | 114,765 | 0 |
+
+  So opening the temporary file did as well, and a sleep of 20 milliseconds may. The writer opens the
+  file to be replaced, since that is the one seen held, and MUST NOT rest on a sleep, which a slower
+  machine can outlast (architect, 2026-12-28). **Over all four rounds, 104 of 689,215 replaces were
+  refused with no open first, and 0 of 697,605 with this file opened first.**
+- **Not known:** why the open keeps the refusal away, and how often Windows 11 refuses, which was
+  not measured.
 
 **Every other write on this page is one attempt, with no retry:** `config`'s replace, its backup
 and a new `config`, the alias file's move, a host's operator alias's move, a project's stable
@@ -491,7 +570,7 @@ for the push stamp and the host registry, a host's folder for that host's push s
 into a folder that is missing fails, and leaves nothing behind.
 `agentspace-state`'s `write_atomically` is that replace, for every file the rewrite writes this way,
 and `write_atomically_within` is the same replace with the caller's wait, which the host registry
-uses with its 10 seconds.
+and the project list use with their 10 seconds.
 
 ## Every file at a glance
 

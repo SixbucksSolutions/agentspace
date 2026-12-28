@@ -8,5 +8,5 @@ diff --git a/crates/agentspace-hosts/src/projects.rs b/crates/agentspace-hosts/s
 +    // PLANT pc11-writes-in-place: the old list is lost before the replace that can fail.
 +    let _ = std::fs::write(projects_path(home), b"");
      writer(&projects_path(home), &bytes, REPLACE_WAIT)
-         .map_err(|_| ProjectsError::Unwritable(Failure::CannotReplace))
+         .map_err(|why| ProjectsError::Unwritable(Failure::from(why)))
  }

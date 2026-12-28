@@ -43,6 +43,10 @@ pub fn create_temp_file(path: &Path) -> io::Result<File> {
     OpenOptions::new().write(true).create_new(true).open(path)
 }
 
+/// What a replace does before its first rename: nothing here, since nothing holds a file against a
+/// rename.
+pub const OPEN_FIRST: Option<fn(&Path)> = None;
+
 /// Renames `from` over `to`, which is atomic on these systems; `temp` is not needed. It is one
 /// attempt, since nothing here holds a file against a rename, so every failure is `Other` with
 /// the system's code.
@@ -51,8 +55,9 @@ pub fn replace(_temp: &File, from: &Path, to: &Path) -> Result<(), ReplaceFailur
         .map_err(|e| ReplaceFailure::Other(e.raw_os_error().map_or(EINVAL, |c| c.cast_unsigned())))
 }
 
-/// A replace's error code as the text that names it: the system's own text for the code, as
-/// `io::Error` gives it, such as `Permission denied (os error 13)`.
+/// A replace's error code as the text that names it: `error <n>`, the number alone, as the Windows
+/// half gives `Windows error <n>`, so the text never carries a path or the system's own words
+/// (state.md, Replacing a file).
 pub fn describe_code(code: u32) -> String {
-    io::Error::from_raw_os_error(code.cast_signed()).to_string()
+    format!("error {code}")
 }
