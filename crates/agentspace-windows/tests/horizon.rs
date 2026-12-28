@@ -257,7 +257,10 @@ impl Run {
         let base = Path::new(env!("CARGO_TARGET_TMPDIR"))
             .join(format!("s06test-horizon-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&base);
-        std::fs::create_dir_all(base.join("home")).unwrap();
+        // With no such folder, a Windows PowerShell 5.1 that runs for more than about 10 seconds writes
+        // its module cache in its working folder (#0592).
+        std::fs::create_dir_all(base.join(r"home\AppData\Local")).unwrap();
+        std::fs::create_dir_all(base.join("work")).unwrap();
         std::fs::create_dir_all(base.join("tmp")).unwrap();
         std::fs::create_dir_all(base.join("pd")).unwrap();
         Run { base }
@@ -283,6 +286,7 @@ impl Run {
                 "Bypass",
             ])
             .args(["-EncodedCommand", &line])
+            .current_dir(self.base.join("work"))
             .env("USERPROFILE", self.base.join("home"))
             .env("HOME", self.base.join("home"))
             .env("LOCALAPPDATA", self.base.join("home"))
@@ -294,6 +298,8 @@ impl Run {
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .output();
+        let left = std::fs::read_dir(self.base.join("work")).unwrap().count();
+        assert_eq!(left, 0, "left in the working folder");
         match result {
             Ok(output) => Outcome {
                 code: output.status.code(),

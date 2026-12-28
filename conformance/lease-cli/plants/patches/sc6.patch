@@ -1,0 +1,12 @@
+diff --git a/crates/agentspace-connections/src/walk.rs b/crates/agentspace-connections/src/walk.rs
+--- a/crates/agentspace-connections/src/walk.rs
++++ b/crates/agentspace-connections/src/walk.rs
+@@ -651,7 +651,7 @@
+     for (id, tree) in &trees {
+         let client = &tree[0];
+         if has_exited(t, &client.handle) {
+-            if client.terminated {
++            if client.terminated && at.saturating_sub(id.created) > 1_000_000 {
+                 ended += 1;
+             }
+         } else {

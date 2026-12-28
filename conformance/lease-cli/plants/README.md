@@ -46,7 +46,7 @@ fails on, or says `(no plant: <why>)` (E1.0-T02-S04, #0285; [conformance.md](../
   and exits 0, 1 when one is stale, or 2 when it could not check. A plant is stale when an edit's text
   is found no times or more than once, an edit changes nothing, its file is missing, or the maker's
   default list and its definitions do not name the same plants.
-- **In an extraction, a patch on a `.ps1` file (x1, sc1 and sc2) MUST be applied with
+- **In an extraction, a patch on a `.ps1` file (x1, sc1, sc2, sc7 and sc8) MUST be applied with
   `git apply --ignore-whitespace`**: the extraction holds the file with CRLF line endings, and the
   patch, like the repository, LF ones, so a plain `git apply` refuses it at its first context line
   though the plant is not stale (#0449). `--ignore-whitespace` is looser than the check, which discounts
@@ -229,36 +229,43 @@ verdict is read with `scripts\plant-verdict.ps1`.
 
 These are the plants of E1.08-T02-S03 (#0477; D175 K15), what R15 of
 `conformance/lease-cli/test-unmet-release-ends-connections.ps1` judges when its second client is late
-or was never started. `sc2` to `sc5` are named in that file's header comment. The rules above apply to
-them as written: a plant is a test asset, applied only to a `git archive` extraction outside every
-worktree, with a `CARGO_TARGET_DIR` of its own, and a verdict is read with `scripts\plant-verdict.ps1`.
+or was never started, and, from `sc6` on, of E1.18-T01-S04 (#0632, carrying #0599), when it was ended
+while Windows made it. They are named in that file's header comment or in its results' names. The
+rules above apply to them as written: a plant is a test asset, applied only to a `git archive`
+extraction outside every worktree, with a `CARGO_TARGET_DIR` of its own, and a verdict is read with
+`scripts\plant-verdict.ps1`.
 
-- **`patches\sc1.patch` to `patches\sc5.patch` are the five**, each one edit to one file, as a diff
+- **`patches\sc1.patch` to `patches\sc8.patch` are the eight**, each one edit to one file, as a diff
   relative to the tree's root. No script makes them: the patch is each one's only definition.
-- **`sc1` and `sc2` change the test's own stand-in, not a program.** `sc1` is no fault and has no
-  verdict: it is the setup the others run beside. It makes the stand-in start the second client only
-  once `release.log` has grown, which is after the release's last walk, so the second client is late in
-  every run with no fixed sleep. `sc2` is tagged, since a run with no second client MUST `FAIL`.
+- **`sc1`, `sc2`, `sc7` and `sc8` change the test's own stand-in, not a program.** `sc1` is no fault of a
+  release: it makes the stand-in start the second client only once `release.log` has grown, which is
+  after the release's last walk, so the second client is late in every try with no fixed sleep, and
+  R15 MUST `FAIL` after 3 tries. It is also the setup the others run beside. `sc6` is tagged on the count
+  alone, since a second client that ran before it was ended passes its own result under it.
 - **A Rust plant is combined with `sc1` by building the program from the planted crate and running it
-  under the test file patched with `sc1`**: the two touch different files. `sc1` and `sc2` MUST NOT be
-  combined.
-- **`sc1` and `sc2` MUST be applied in an extraction with `git apply --ignore-whitespace`**, as `x1` is.
+  under the test file patched with `sc1`**: the two touch different files. Two of `sc1`, `sc2`, `sc7` and
+  `sc8` MUST NOT be combined.
+- **`sc1`, `sc2`, `sc7` and `sc8` MUST be applied in an extraction with
+  `git apply --ignore-whitespace`**, as `x1` is.
 - **`sc3` ends every process on the machine named `desktop-standin.exe`**, the image name only this
   test's supervisor has, so a run with it MUST NOT overlap another run of the file.
 - **On `linux/arm64` no Rust test fails on `sc3`**, so there R15 is its only check. `sc4` fails 31
-  tests of `agentspace-connections`' `walk::tests`, and `sc5` 22 of that crate's and 6 of
-  `agentspace-driver-ec2`'s `walk::tests`, all counted there.
+  tests of `agentspace-connections`' `walk::tests`, `sc6` 25 of them, and `sc5` 22 of that crate's
+  and 6 of `agentspace-driver-ec2`'s `walk::tests`, all counted there.
 
 In the table, R15's results are 1, the first client's end and the supervisor's life; 2, the second
 client's end; and 4, the count. Result 3, the document, passes on each of them.
 
 | Plant | File | The fault | Expected of R15 |
 |---|---|---|---|
-| sc1 | The test file, its stand-in | None: the second client is forced late (`sc1-forced-late`) | On a right build 1 PASS, 2 and 4 SKIPPED |
+| sc1 | The test file, its stand-in | None: the second client is forced late (`sc1-forced-late`) | On a right build 1 PASS, and 2 and 4 FAIL after 3 tries, each giving how late the three were |
 | sc2 | The test file, its stand-in | The second client is never started or recorded (`sc2-no-second-client`) | On a right build 1 PASS, and 2 and 4 FAIL, each saying that no second client was recorded |
-| sc3 | `agentspace-driver-ec2/src/ops.rs` | The release ends the supervisor, 2 seconds after it writes its line (`sc3-ends-supervisor`) | 1 FAILs for the supervisor alone, with `sc1` or without it. With `sc1` 2 and 4 are SKIPPED, and without it they PASS |
+| sc3 | `agentspace-driver-ec2/src/ops.rs` | The release ends the supervisor, 2 seconds after it writes its line (`sc3-ends-supervisor`) | 1 FAILs for the supervisor alone, with `sc1` or without it. With `sc1` 2 and 4 FAIL as late, after one try, and without it they PASS |
 | sc4 | `agentspace-connections/src/walk.rs` | No `ssh.exe` is ever found to be a client (`sc4-spares-ssh`) | 1 FAILs for the first client still running, and 2 and 4 FAIL, since no second client is started. Every other case with an `ssh.exe` client MAY fail too |
-| sc5 | `agentspace-connections/src/line.rs` | The line's count is 1 lower than it was, 0 staying 0 (`sc5-count-short`) | 4 FAILs, at 0 with `sc1` and at 1 without it. 1 PASSes, and 2 is SKIPPED with `sc1` and PASSes without it. Every other case that reads a count MAY fail too |
+| sc5 | `agentspace-connections/src/line.rs` | The line's count is 1 lower than it was, 0 staying 0 (`sc5-count-short`) | 4 FAILs, at 0 with `sc1` and at 1 without it. 1 PASSes, and 2 FAILs as late with `sc1`, after one try; without it, it PASSes, or FAILs when the second client was ended while it was made. Every other case that reads a count MAY fail too |
+| sc6 | `agentspace-connections/src/walk.rs` | A client created less than 100 milliseconds before the walk's look is ended and not counted (`sc6-new-client-not-counted`) | 1 PASSes, and 4 FAILs at a count of 1. 2 FAILs when the second client was ended while it was made, and PASSes when it ran first |
+| sc7 | The test file, its stand-in | No second client is started, and its start is recorded as one that failed with Windows error 5 (`sc7-start-never-made`) | On a right build 1 PASS, and 2 and 4 FAIL at a count of 1 |
+| sc8 | The test file, its stand-in | The second client's program is not there, so its start fails with Windows error 2 (`sc8-no-program`) | On a right build 1 PASS, and 2 and 4 FAIL, each saying that it could not be started |
 
 ## The v1.08 reach plants
 
