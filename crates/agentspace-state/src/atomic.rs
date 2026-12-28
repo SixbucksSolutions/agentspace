@@ -468,16 +468,19 @@ mod tests {
         };
         let wait = Duration::from_secs(1);
         let every = Duration::from_millis(50);
+        let began = Instant::now();
         let e = replacing(&file, b"new", wait, every, &mut held).unwrap_err();
+        let whole = began.elapsed();
         assert_eq!(e, WriteFailure::StayedInUse(32));
-        // From the first try, which the wait starts just before, so that a slow disk under the
-        // temporary file is no part of it. A busy machine makes the gaps longer and never shorter.
+        // Never before the wait has passed. A busy machine can stop the writer between any two steps, the
+        // wait's start and the first try among them, so no other lower limit holds.
+        assert!(whole >= wait, "{whole:?}");
+        // From the first try, so that a slow disk under the temporary file is no part of it.
         let took = *tried.last().unwrap() - tried[0];
-        assert!(took >= wait - every, "{took:?}");
         assert!(took < Duration::from_secs(10), "{took:?}");
-        // One try every 50 milliseconds: never more often, and more than a few.
+        // One try every 50 milliseconds: never more often, and more than one or two.
         let tries = tried.len();
-        assert!((5..=22).contains(&tries), "{tries} tries");
+        assert!((3..=22).contains(&tries), "{tries} tries");
         assert_eq!(fs::read(&file).unwrap(), b"old");
         assert_eq!(leftovers(&dir), ["x.json"]);
         let _ = fs::remove_dir_all(&dir);
