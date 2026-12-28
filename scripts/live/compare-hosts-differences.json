@@ -423,7 +423,7 @@
     {
       "section": "services",
       "systems": ["windows/amd64"],
-      "pattern": "^(?:AppReadiness|AppXSvc|BITS|DeviceSetupManager|DoSvc|InstallService|StorSvc)$",
+      "pattern": "^(?:AppReadiness|AppXSvc|BITS|DeviceSetupManager|DoSvc|InstallService|NetSetupSvc|StorSvc)$",
       "fields": ["state"],
       "reason": "Windows starts it when asked and stops it when idle."},
     {
@@ -444,6 +444,12 @@
       "pattern": "^(?:MDCoreSvc|WdNisSvc|WinDefend)$",
       "fields": ["command"],
       "reason": "Defender updates itself at its own time into a folder named for its version."},
+    {
+      "section": "tasks",
+      "systems": ["windows/amd64"],
+      "pattern": "^/Microsoft/Windows/Windows Defender/Windows Defender (?:Cache Maintenance|Cleanup|Scheduled Scan|Verification)$",
+      "fields": ["action"],
+      "reason": "Defender updates itself at its own time into a folder named for its version, which its tasks name."},
     {
       "section": "tasks",
       "systems": ["windows/amd64"],
