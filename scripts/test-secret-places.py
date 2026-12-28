@@ -17,11 +17,14 @@ tells a name or a count.
 SECRET_PLACES_PROGRAMS names another folder of the programs, to show that a test fails on a loosened copy.
 """
 
+import argparse
+import bz2
 import getpass
 import gzip
 import importlib.util
 import io
 import json
+import lzma
 import os
 import random
 import shlex
@@ -31,7 +34,9 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+import time
 import unittest
+import zipfile
 
 sys.dont_write_bytecode = True
 
@@ -244,9 +249,10 @@ def listed(*entries, skip=()):
 
 
 def document(finds, system="linux", **more):
-    sections = {"linux": ("packages", "walk", "git", "units", "processes", "journal"),
-                "windows": ("walk", "git", "environment", "processes", "services", "tasks", "registry", "cmdkey")}
-    doc = {"v": "1", "system": system, "files_read": "9", "count": str(len(finds)), "finds": finds, "unreadable": [],
+    sections = {"linux": ("packages", "copies", "walk", "git", "units", "processes", "journal"),
+                "windows": ("copies", "walk", "git", "environment", "processes", "services", "tasks", "registry", "cmdkey",
+                            "powershell-log")}
+    doc = {"v": "1", "system": system, "files_read": "9", "count": str(len(finds)), "finds": finds, "unread_more": "0",
            "notes": [], "sections": {name: "ok" for name in sections[system]}, "end": "end"}
     doc.update(more)
     return doc
@@ -254,6 +260,53 @@ def document(finds, system="linux", **more):
 
 def a_find(kind, place, owner="", mode="", group="", size="1"):
     return {"kind": kind, "place": place, "owner": owner, "group": group, "mode": mode, "size": size}
+
+
+def tar_of(files, mode="w"):
+    """A tar of the named contents."""
+    made_tar = io.BytesIO()
+    with tarfile.open(fileobj=made_tar, mode=mode) as tar:
+        for name, body in files.items():
+            body = body.encode() if isinstance(body, str) else body
+            info = tarfile.TarInfo(name)
+            info.size = len(body)
+            tar.addfile(info, io.BytesIO(body))
+    return made_tar.getvalue()
+
+
+def zip_of(files):
+    made_zip = io.BytesIO()
+    with zipfile.ZipFile(made_zip, "w", zipfile.ZIP_DEFLATED) as z:
+        for name, body in files.items():
+            z.writestr(name, body)
+    return made_zip.getvalue()
+
+
+def packed_formats():
+    """A file of each packed format, by a name that says nothing."""
+    made_formats = {"gzip": gzip.compress(b"x\n"), "xz": lzma.compress(b"x\n"), "bzip2": bz2.compress(b"x\n"),
+                    "zip": zip_of({"a": "x\n"}), "tar": tar_of({"a": "x\n"}),
+                    "zstd": bytes.fromhex("28b52ffd2002110000780a"),
+                    "7z": b"7z\xbc\xaf\x27\x1c" + b"\0" * 40, "cab": b"MSCF\0\0\0\0" + b"\0" * 40}
+    return made_formats
+
+
+def history_lines(value):
+    """Commands that give a secret as it is written. None of the values has a shape of its own."""
+    return {"echo": "echo " + value + " | sometool login", "echo quoted": "echo '" + value + "' | docker load",
+            "echo to stdin": "echo hunter" + "2x | docker login --password-stdin",
+            "password": "mysql --pass" + "word " + value, "token": "glab auth login --tok" + "en=" + value,
+            "auth key": "sudo tailscale up --auth" + "-key " + value, "user": "curl -u admin:" + value + " http://h.test/",
+            "long user": "curl --user=admin:" + value + " http://h.test/"}
+
+
+HARMLESS_HISTORY = "\n".join((
+    'x --token "$TOKEN"', "x --token $TOKEN", "x --password-file /etc/x/pass", "x --token-file=/run/x/y",
+    'echo "$GH_TOKEN" | gh auth login --with-token', "gh auth login --with-token < /home/ubuntu/t", "sudo -u ubuntu ls",
+    "docker run -u 1000:1000 alpine", "echo performance | sudo tee /sys/x/y", "date -u +%H:%M", "x --token-ttl 21600",
+    "x --password <password>", "mysql --password", "echo /home/ubuntu/some/long/path/v2 | xargs ls", "id -u root",
+    "aws secretsmanager get-secret-value --secret-id agentspace-bot-1", "x --max-tokens 4096", "chown -R u:users x",
+    "echo deb http://example.test/apt stable main | sudo tee /etc/apt/x.list", "git log --oneline | head")) + "\n"
 
 
 class Linux(Tree):
@@ -372,16 +425,280 @@ class Linux(Tree):
                          ["/usr/share/p/changed", "/usr/share/p/unowned"], "The files that are read")
         self.assertTrue(any(n.startswith("Skipped by rule: ") for n in doc["notes"]), "A skipped tree is told")
 
-    def test_a_large_file_and_one_that_cannot_be_read_are_told(self):
-        self.put("/srv/large.pem", b"\0" * ((32 << 20) + 1))
+    def test_what_was_not_read_is_not_judged(self):
+        self.put("/srv/large.bin", b"\0" * ((32 << 20) + 1))
         self.put("/etc/locked", "x\n", 0)
+        os.makedirs(self.path("root/etc/shut"))
+        os.chmod(self.path("root/etc/shut"), 0)
+        self.addCleanup(os.chmod, self.path("root/etc/shut"), 0o700)
         self.put("/etc/read", "x\n")
+        code, out = self.judge(self.collect(), listed())
+        self.assertEqual(code, 2, "Not judged")
+        self.has(out, "Not judged: /srv/large.bin was not read: past the size limit of 32 MiB (owner ")
+        self.has(out, "Not judged: /etc/locked was not read: it could not be read")
+        self.has(out, "Not judged: /etc/shut/ was not read: the folder could not be listed")
+        self.has(out, "Not judged: 3 places were not read, so this is no verdict on the whole host.")
+        self.lacks(out, "Verdict")
+
+    def test_a_large_file_is_still_told_by_its_name(self):
+        self.put("/etc/read", "x\n")
+        self.put("/srv/large.pem", b"\0" * ((32 << 20) + 1))
+        code, out = self.judge(self.collect(), listed())
+        self.has(out, "/srv/large.pem: secret-file, it is not on the list")
+        self.has(out, "Verdict: 1 SECRETS OUT OF PLACE. 1 places were not read.")
+        self.assertEqual(code, 1, "A fault is told as a fault")
+
+    def test_a_listed_unread_place_is_clean_and_excuses_nothing_else(self):
+        self.put("/etc/read", "x\n")
+        self.put("/swapfile", b"\0" * ((32 << 20) + 1), 0o600)
+        places = listed(entry("^/swapfile$", "unread", owner=ME, mode="0600"))
+        code, out = self.judge(self.collect(), places)
+        self.assertEqual(code, 0, "A listed place that is not read")
+        self.has(out, "Verdict: no secret out of its place. 1 files read, 1 places on the list.")
+        os.chmod(self.path("root/swapfile"), 0o644)
+        code, out = self.judge(self.collect(), places)
+        self.assertEqual(code, 2, "Listed, but not as it is")
+        self.has(out, "its mode is 0644, wider than 0600")
+        self.put("/srv/x", shapes()["npm"][1])
+        code, out = self.judge(self.collect(), listed(entry("^/srv/x$", "unread")))
+        self.assertEqual(code, 1, "An unread entry excuses no secret")
+
+    def test_a_cut_list_of_unread_places_says_how_many_more(self):
+        self.put("/etc/read", "x\n")
+        for n in range(130):
+            self.put(f"/srv/locked/{n:03}", "x\n", 0)
+        code, out = self.judge(self.collect(), listed())
+        self.assertEqual(code, 2, "Not judged")
+        self.has(out, "Not judged: 30 more places were not read")
+        self.has(out, "Not judged: 130 places were not read")
+
+    def test_a_cut_journal_is_not_judged(self):
+        self.put("/etc/read", "x\n")
+        journal = self.path("journal.txt")
+        with open(journal, "wb") as f:
+            f.truncate((100 << 20) + 5)
+        code, out = self.judge(self.collect(extra=("--journal", journal)), listed())
+        self.assertEqual(code, 2, "Not judged")
+        self.has(out, "Not judged: Journal was not read: read in part, its first 100 MiB")
+
+    def look_in_process(self):
+        """The collector's Look itself, over a made-up tree, for what a program's run cannot make happen."""
+        spec = importlib.util.spec_from_file_location("collector", os.path.join(LIVE, "secret-places-linux.py"))
+        collector = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(collector)
+        root = self.path("root")
+        self.assertTrue(root.startswith(self.folder + os.sep), "A collector runs over a made-up tree alone")
+        os.makedirs(os.path.join(root, "proc"), exist_ok=True)
+        args = argparse.Namespace(root=root, rules=self.rules(), deadline=60.0, journal=None)
+        return collector.Look(args)
+
+    def test_a_file_that_is_gone_before_it_is_read_is_a_note(self):
+        self.put("/etc/x", "x\n")
+        self.put("/etc/gone", "x\n")
+        look = self.look_in_process()
+        real_open = look.open
+
+        def opening(path):
+            if path == "/etc/gone":
+                raise FileNotFoundError
+            return real_open(path)
+
+        look.open = opening
+        code, out = self.judge(look.document(), listed())
+        self.assertEqual(code, 0, "No fault, and judged")
+        self.has(out, "Note: Gone before it was read: /etc/gone")
+
+    def test_an_archive_that_is_cut_damaged_too_deep_or_too_big_is_not_judged(self):
+        whole = gzip.compress(bytes(random.Random(1).randbytes(200000)))
+        self.put("/srv/cut", whole[:-200])
+        self.put("/srv/deep", gzip.compress(tar_of({"a.gz": gzip.compress(gzip.compress(b"x\n"))})))
+        self.put("/srv/big", gzip.compress(bytes((128 << 20) + 5), 1))
+        two = bytearray(tar_of({"a": "x\n", "b": "y\n"}))
+        two[1024:1030] = b"broken"
+        self.put("/srv/broken", gzip.compress(bytes(two)))
+        self.put("/srv/shut", b"7z\xbc\xaf\x27\x1c" + b"\0" * 40)
+        code, out = self.judge(self.collect(), listed(entry("^/srv/(cut|deep|big|broken|shut)$", "leftover", owner=ME,
+                                                            mode="0644")))
+        self.assertEqual(code, 2, "Not judged")
+        self.has(out, "/srv/cut was not read: it is damaged or cut")
+        self.has(out, "/srv/deep was not read: an archive inside an archive inside it is not opened")
+        self.has(out, "/srv/big was not read: it unpacks past the bound of 128 MiB")
+        self.has(out, "/srv/broken was not read: it is damaged")
+        self.has(out, "/srv/shut was not read: its format is not opened")
+
+    def test_an_archive_is_told_by_its_first_bytes(self):
+        for name, body in packed_formats().items():
+            self.put(f"/srv/plain-{name}", body)
+        found = self.found(self.collect())
+        for name in packed_formats():
+            with self.subTest(name):
+                self.assertTrue(("leftover", f"/srv/plain-{name}") in found, "Not told by its first bytes: " + name)
+
+    def test_what_a_packed_file_holds_is_read(self):
+        planted = shapes()
+        self.put("/srv/one", zip_of({"a": planted["github classic"][1]}))
+        self.put("/srv/two", gzip.compress(tar_of({"in.gz": gzip.compress(planted["npm"][1].encode())})))
+        self.put("/srv/three", lzma.compress(planted["slack"][1].encode()))
+        self.put("/srv/four", bz2.compress(planted["pypi"][1].encode()))
+        self.put("/srv/five", tar_of({"in.zip": zip_of({"a": planted["anthropic"][1]})}))
+        self.put("/srv/six", gzip.compress(tar_of({"hosts.yml": "oauth_" + "token: " + made(32) + "\n"})))
+        self.put("/srv/seven", gzip.compress(gzip.compress(planted["jwt"][1].encode())))
+        found = self.found(self.collect())
+        for one in (("github-token", "/srv/one"), ("npm-token", "/srv/two"), ("slack-token", "/srv/three"),
+                    ("pypi-token", "/srv/four"), ("anthropic-key", "/srv/five"), ("secret-assignment", "/srv/six"),
+                    ("jwt", "/srv/seven")):
+            self.assertTrue(one in found, "Not found: " + " ".join(one))
+        self.assertFalse(any(kind == "unread" for kind, _ in found), "All of them are read whole")
+
+    def test_a_packages_own_archive_is_no_leftover(self):
+        self.put("/var/lib/dpkg/info/p.list", "/var/lib/p/data.gz\n")
+        self.put("/var/lib/p/data.gz", gzip.compress(b"x\n"))
+        self.put("/var/lib/p/other", gzip.compress(b"x\n"))
+        leftovers = sorted(place for kind, place in self.found(self.collect()) if kind == "leftover")
+        self.assertEqual(leftovers, ["/var/lib/p/other"], "The package's own file is the package's")
+
+    def test_the_set_ups_folders(self):
+        self.put("/srv/.agentspace-setup.AbCdEf1234/setup.sh", "x\n")
+        for name in ("archive", "events", "output", "lock", "other"):
+            self.put("/run/agentspace-setup/" + name, "x\n", 0o600)
+        os.makedirs(self.path("root/run/agentspace-setup/kept"))
         doc = self.collect()
+        found = self.found(doc)
+        for name in ("/srv/.agentspace-setup.AbCdEf1234", "/run/agentspace-setup/other", "/run/agentspace-setup/kept"):
+            self.assertTrue(("leftover", name) in found, "Not told: " + name)
+        for one in doc["finds"]:
+            one.update(owner="root", group="root")
+        code, out = self.judge(doc)
+        self.assertEqual(code, 1, "Three leftovers")
+        self.has(out, "Verdict: 3 SECRETS OUT OF PLACE.")
+
+    def test_the_shipped_list_and_what_a_normal_host_keeps_packed(self):
+        host = [a_find("leftover", place, "root", "0644", "root") for place in (
+            "/var/log/syslog.2.gz", "/var/log/apt/history.log.1.gz", "/var/log/apt/eipp.log.xz", "/var/log/auth.log.1.gz",
+            "/var/log/amazon/ssm/x.log-20261228.gz", "/var/backups/alternatives.tar.0", "/var/backups/alternatives.tar.1.gz",
+            "/var/backups/dpkg.status.1.gz", "/etc/console-setup/cached_UTF-8_del.kmap.gz",
+            "/etc/console-setup/Uni2-Fixed16.psf.gz", "/var/lib/fwupd/metadata/lvfs/firmware.xml.zst",
+            "/boot/initrd.img-7.0.0-1021-aws")]
+        host += [a_find("unread", "/boot/initrd.img-7.0.0-1021-aws", "root", "0644", "root"),
+                 a_find("unread", "/swapfile", "root", "0600", "root")]
+        code, out = self.judge(document(host))
+        self.assertEqual(code, 0, "A new Linux host's own packed files:\n" + out)
+        for place in ("/var/log/setup.tar.gz", "/var/backups/home.tar.gz", "/home/ubuntu/syslog.1.gz", "/boot/x.gz",
+                      "/etc/console-setup/x.tar.gz", "/var/lib/cloud/x.1.gz"):
+            with self.subTest(place):
+                self.assertEqual(self.judge(document([a_find("leftover", place, "root", "0644", "root")]))[0], 1, "A fault")
+
+    def test_the_shipped_list_and_what_windows_holds_locked(self):
+        profile = "C:\\Users\\agent\\"
+        held = ["C:\\pagefile.sys", "C:\\swapfile.sys", "C:\\hiberfil.sys", "C:\\DumpStack.log.tmp", profile + "NTUSER.DAT",
+                profile + "ntuser.dat.LOG1", profile + "NTUSER.DAT{0a1b2c3d-1111-2222-3333-444455556666}.TM.blf",
+                profile + "AppData\\Local\\Microsoft\\Windows\\UsrClass.dat",
+                "C:\\Windows\\ServiceProfiles\\NetworkService\\NTUSER.DAT", "C:\\Recovery\\WindowsRE\\Winre.wim",
+                "C:\\ProgramData\\Microsoft\\Crypto\\RSA\\MachineKeys\\f686aace6942fb7f7ceb231212eef4a4_<uuid>",
+                "C:\\ProgramData\\Microsoft\\Windows\\CapabilityAccessManager\\CapabilityAccessManager.db-wal"]
+        for place in held:
+            with self.subTest(place):
+                doc = document([a_find("unread", place)], "windows")
+                self.assertEqual(self.judge(doc, project=WINDOWS_PROJECT)[0], 0, "A place that Windows holds locked")
+                doc = document([a_find("secret-file", place, "agent", "agent")], "windows")
+                self.assertEqual(self.judge(doc, project=WINDOWS_PROJECT)[0], 1, "Such an entry excuses no secret")
+        for place in (profile + "notes.dat", "C:\\ProgramData\\pagefile.sys", profile + "NTUSER.DAT.bak",
+                      "C:\\ProgramData\\Microsoft\\Crypto\\RSA\\MachineKeys\\0123456789abcdef0123456789abcdef_<uuid>"):
+            with self.subTest(place):
+                self.assertEqual(self.judge(document([a_find("unread", place)], "windows"), project=WINDOWS_PROJECT)[0], 2,
+                                 "Not judged")
+
+    def environ(self, pid, program, variables, *words):
+        self.put(f"/proc/{pid}/cmdline", b"\0".join([program.encode(), *[w.encode() for w in words]]) + b"\0")
+        self.put(f"/proc/{pid}/environ", "".join(f"{k}={v}\0" for k, v in variables.items()))
+
+    def test_variables_values_and_names(self):
+        planted = shapes()["github classic"][1].strip().split()[1]
+        secret = {name: made(20) for name in ("MY_PAT", "DB_CONNECTION_STRING", "BASIC_AUTH", "AWS_CREDENTIALS",
+                                              "SQL_CONN_STR", "GH_TOKEN")}
+        harmless = {"SSH_AUTH_SOCK": "/tmp/ssh-AbC123/agent.42", "XAUTHORITY": "/home/ubuntu/.Xauthority",
+                    "PATH": "/usr/local/bin:/usr/bin", "TOKEN_FILE": "/run/x/token", "AUTH_MODE": "oauth-device",
+                    "CREDENTIALS_DIRECTORY": "/run/credentials/x.service", "SECRET_NAME": "agentspace-bot",
+                    "PATIENCE": "a-long-wait-9", "AUTHOR_NAME": "someone", "NEEDS_PASSWORD": "false",
+                    "API_TOKEN": "$OTHER"}
+        self.environ(5, "tool", dict(secret, DATA=planted, **harmless))
+        look = {"SESSION_TOKEN": made(20), "SHAPED": planted}
+        self.environ(6, "sudo", look, "python3", "-I", "-", "--rules", "{}")
+        found = self.found(self.collect())
+        for name in secret:
+            with self.subTest(name):
+                self.assertTrue(("environment-name", f"Environment of tool, variable {name}") in found, "Missed: " + name)
+        for name in harmless:
+            with self.subTest(name):
+                self.assertFalse(("environment-name", f"Environment of tool, variable {name}") in found, "Told: " + name)
+        self.assertTrue(("github-token", "Environment of tool, variable DATA") in found, "A value's shape")
+        self.assertFalse(("environment-name", "Environment of sudo, variable SESSION_TOKEN") in found, "The look's own")
+        self.assertTrue(("github-token", "Environment of sudo, variable SHAPED") in found, "A shape is told even so")
+
+    def test_units_variables_and_environment_files(self):
+        planted = shapes()["npm"][1].strip()
+        self.put("/var/lib/dpkg/info/p.list", "/usr/share/p/env\n")
+        self.put("/usr/share/p/env", f"# x\nDATA={planted}\nexport MY_PAT='{made(20)}'\nPLAIN=1\n")
+        self.put("/etc/systemd/system/y.service", f"[Service]\nEnvironment=DATA={planted}\n"
+                 "EnvironmentFile=-/usr/share/p/env\nEnvironmentFile=-/usr/share/p/none\n")
+        found = self.found(self.collect())
+        unit = "Unit /etc/systemd/system/y.service"
+        for one in (("npm-token", unit + ", variable DATA"),
+                    ("npm-token", unit + ", file /usr/share/p/env, variable DATA"),
+                    ("environment-name", unit + ", file /usr/share/p/env, variable MY_PAT")):
+            self.assertTrue(one in found, "Not found: " + " ".join(one))
+
+    def test_a_copy_of_a_token_files_value_is_found_anywhere_else(self):
+        bot, hub, short = made(30), made(30), made(9)
+        source = "/home/ubuntu/.config/localswim/bot.env"
+        github = "/home/ubuntu/.config/agentspace/github.env"
+        self.put(source, "LOCALSWIM_URL=http://127.0.0.1:8811\nLOCALSWIM_" + "TOKEN=" + bot + "\n", 0o600)
+        self.put(github, "GITHUB_" + "TOKEN='" + hub + "'\nOTHER_" + "TOKEN=" + short + "\n", 0o600)
+        self.put("/tmp/note", f"see {bot} here\n")
+        self.put("/var/log/x.log", f"http://127.0.0.1:8811 {hub}\n")
+        self.put("/var/log/short.log", short + "\n")
+        self.put("/srv/packed", gzip.compress(tar_of({"a": hub})))
+        self.put("/srv/wide", bot.encode("utf-16"))
+        self.put("/tmp/name-" + bot, "x\n")
+        self.put("/tmp/name-" + bot + ".tar", "x\n")
+        self.environ(5, "tool", {"DATA": bot}, hub)
+        self.put("/etc/systemd/system/z.service", f"[Service]\nEnvironment=DATA={hub}\n")
+        journal = self.path("journal.txt")
+        with open(journal, "w") as f:
+            f.write("said " + bot + "\n")
+        doc = self.collect(extra=("--journal", journal))
+        found = self.found(doc)
+        of_bot, of_hub = f"a copy of {source}'s value", f"a copy of {github}'s value"
+        for one in ((of_bot, "/tmp/note"), (of_hub, "/var/log/x.log"), (of_hub, "/srv/packed"), (of_bot, "/srv/wide"),
+                    (of_bot, "Environment of tool, variable DATA"), (of_hub, "Command line of tool"),
+                    (of_hub, "Unit /etc/systemd/system/z.service, variable DATA"), (of_bot, "Journal"),
+                    ("leftover", "/tmp/name-<value>.tar")):
+            self.assertTrue(one in found, "Not found: " + " ".join(one))
+        self.assertEqual(sorted(p for k, p in found if k.startswith("a copy of ") and p in (source, github)), [],
+                         "A token file is no copy of itself")
+        self.assertEqual([f["size"] for f in doc["finds"] if f["place"] in (source, github)],
+                         [""] * len([f for f in doc["finds"] if f["place"] in (source, github)]),
+                         "A token file's size is not told")
+        self.assertEqual([k for k, p in found if p == "/var/log/short.log"], [], "A value under 12 characters")
         code, out = self.judge(doc, listed())
-        self.has(out, "Note: Skipped for its size, past 32 MiB: /srv/large.pem")
-        self.has(out, "Unreadable: /etc/locked")
-        self.assertTrue(("secret-file", "/srv/large.pem") in self.found(doc), "A large file is still told by its name")
-        self.assertEqual(code, 1, "The large file's name is a fault")
+        self.assertEqual(code, 1, "Copies are faults")
+        self.has(out, "/tmp/note: " + of_bot + ", it is not on the list")
+
+    def test_a_secret_that_a_command_is_given(self):
+        value = made(12) + "x" + made(12)
+        lines = history_lines(value)
+        for n, (name, line) in enumerate(lines.items()):
+            self.put(f"/home/u{n}/.bash_history", "ls -l\n" + line + "\n")
+        self.put("/home/ubuntu/.bash_history", HARMLESS_HISTORY)
+        self.environ(5, "tool", {}, "--pass" + "word", value)
+        self.environ(6, "other", {}, "--token-file", "/etc/x/token", "--secret-name", "agentspace")
+        found = self.found(self.collect())
+        for n, name in enumerate(lines):
+            with self.subTest(name):
+                self.assertTrue(("secret-assignment", f"/home/u{n}/.bash_history") in found, "Missed: " + name)
+        self.assertEqual(sorted(k for k, p in found if p == "/home/ubuntu/.bash_history"), [], "Harmless commands")
+        self.assertTrue(("secret-assignment", "Command line of tool") in found, "A process's own command line")
+        self.assertFalse(("secret-assignment", "Command line of other") in found, "A path and a name are no secrets")
 
     def test_a_name_that_holds_a_secret_is_told_without_it(self):
         self.put("/tmp/agentspace-" + "gh" + "p_" + made(70) + ".tar", "x\n")
@@ -494,6 +811,9 @@ class Judge(Tree):
             "a skip of everything": listed(skip=[{"systems": ["arm"], "place": "^/", "reason": "x"}]),
             "a skip with no reason": listed(skip=[{"systems": ["arm"], "place": "^/snap/"}]),
             "cut": '{"skip": [], "places": [',
+            "an unread entry with a mode and no owner": listed(dict(without("owner"), kind="unread")),
+            "an entry that is unread and more, with no owner": listed(dict(without("owner"), kind=["unread", "leftover"])),
+            "a copy of a value": listed(dict(good, kind="a copy of /x's value")),
         }
         for name, places in bad.items():
             with self.subTest(name):
@@ -651,8 +971,8 @@ class Windows(Tree):
         system = ("processes = @(@{ name = 'tool.exe'; command = 'tool.exe --password " + made(20) + "' }); "
                   "services = @(@{ name = 'svc'; command = 'svc.exe " + planted["slack"][1].strip() + "' }); "
                   "tasks = @(@{ name = 'job'; command = 'x.exe " + planted["github fine"][1].strip() + "' }); "
-                  "environment = @(@{ scope = 'Machine'; name = 'API_TOKEN'; set = $true }, "
-                  "@{ scope = 'User'; name = 'EMPTY_SECRET'; set = $false }); "
+                  "environment = @(@{ scope = 'Machine'; name = 'API_TOKEN'; value = '" + made(20) + "' }, "
+                  "@{ scope = 'User'; name = 'EMPTY_SECRET'; value = '' }); "
                   "winlogon = @{ auto = '1'; password = $true }; cmdkey = 2")
         doc = self.look_win(system=system)
         found = self.found(doc)
@@ -685,6 +1005,141 @@ class Windows(Tree):
         code, out, _ = self.run_program(judge)
         self.assertEqual(code, 1, "Others may read it")
         self.has(out, "bot.env: secret-assignment, Users may read it, past agent, Administrators")
+
+    def judged(self):
+        return self.run_program([PYTHON, "-I", os.path.join(LIVE, "secret-places.py"), "judge", self.path("win.json")])
+
+    def test_what_was_not_read_is_not_judged(self):
+        self.put_win("ProgramData/large.bin", b"\0" * ((32 << 20) + 1))
+        self.put("ProgramData/locked", "x\n", 0, "win")
+        self.put_win("pagefile.sys", b"\0" * ((32 << 20) + 1))
+        self.put_win("ProgramData/cut", gzip.compress(random.Random(1).randbytes(200000))[:-200])
+        self.put_win("ProgramData/shut", b"7z\xbc\xaf\x27\x1c" + b"\0" * 40)
+        self.put_win("ProgramData/deep", gzip.compress(tar_of({"a.gz": gzip.compress(gzip.compress(b"x\n"))})))
+        for n in range(105):
+            self.put("ProgramData/many/" + f"{n:03}", "x\n", 0, "win")
+        self.look_win(system="cmdkey = 0")
+        code, out, _ = self.judged()
+        self.assertEqual(code, 1, "The packed files are leftovers")
+        self.has(out, "C:\\ProgramData\\cut was not read: it is damaged or cut")
+        self.has(out, "C:\\ProgramData\\shut was not read: its format is not opened")
+        self.has(out, "C:\\ProgramData\\deep was not read: an archive inside an archive inside it is not opened")
+        self.has(out, "more places were not read")
+        self.lacks(out, "Not judged: C:\\pagefile.sys")
+
+    def test_a_large_and_a_locked_file_alone_are_not_judged(self):
+        self.put_win("ProgramData/read", "x\n")
+        self.put_win("ProgramData/large.bin", b"\0" * ((32 << 20) + 1))
+        self.put("ProgramData/locked", "x\n", 0, "win")
+        self.look_win(system="cmdkey = 0")
+        code, out, _ = self.judged()
+        self.assertEqual(code, 2, "Not judged")
+        self.has(out, "C:\\ProgramData\\large.bin was not read: past the size limit of 32 MiB")
+        self.has(out, "C:\\ProgramData\\locked was not read: it could not be read")
+
+    def test_packed_files_and_the_set_ups_folder(self):
+        planted = shapes()
+        for name, body in packed_formats().items():
+            self.put_win("ProgramData/plain-" + name, body)
+        self.put_win("ProgramData/one", zip_of({"a": planted["github classic"][1]}))
+        self.put_win("ProgramData/two", gzip.compress(tar_of({"in.gz": gzip.compress(planted["npm"][1].encode())})))
+        self.put_win("ProgramData/five", tar_of({"in.zip": zip_of({"a": planted["anthropic"][1]})}))
+        self.put_win("ProgramData/.agentspace-setup.AbCdEf1234/setup.ps1", "x\n")
+        found = self.found(self.look_win(system="cmdkey = 0"))
+        for name in packed_formats():
+            with self.subTest(name):
+                self.assertTrue(("leftover", "C:\\ProgramData\\plain-" + name) in found, "First bytes: " + name)
+        for kind, name in (("github-token", "one"), ("npm-token", "two"), ("anthropic-key", "five"),
+                           ("leftover", ".agentspace-setup.AbCdEf1234")):
+            self.assertTrue((kind, "C:\\ProgramData\\" + name) in found, "Not found: " + name)
+
+    def test_variables_copies_and_commands(self):
+        planted = shapes()["github classic"][1].strip().split()[1]
+        bot, hub, short = made(30), made(30), made(9)
+        source = "C:\\Users\\agent\\.config\\localswim\\bot.env"
+        yml = "C:\\Users\\agent\\.config\\agentspace\\gh\\hosts.yml"
+        self.put_win("Users/agent/.config/localswim/bot.env", "LOCALSWIM_" + "TOKEN=" + bot + "\n")
+        self.put_win("Users/agent/.config/agentspace/gh/hosts.yml", "github.com:\n    oauth_" + "token: " + hub + "\n")
+        self.put_win("ProgramData/note", f"see {bot} and {hub}\n")
+        self.put_win("Users/u0/.config/localswim/bot.env", "LOCALSWIM_" + "TOKEN=" + short + "\n")
+        self.put_win("ProgramData/short", short + "\n")
+        lines = history_lines(made(12) + "x" + made(12))
+        history = "AppData/Roaming/Microsoft/Windows/PowerShell/PSReadLine/ConsoleHost_history.txt"
+        for n, line in enumerate(lines.values()):
+            self.put_win(f"Users/u{n}/{history}", line + "\n")
+        self.put_win("Users/agent/.bash_history", HARMLESS_HISTORY)
+        secret = {name: made(20) for name in ("MY_PAT", "DB_CONNECTION_STRING", "BASIC_AUTH", "AWS_CREDENTIALS")}
+        harmless = {"PATH": "C:\\Windows;C:\\x", "TOKEN_FILE": "C:\\x\\y", "AUTH_MODE": "oauth-device"}
+        variables = dict(secret, DATA=planted, COPIED=bot, **harmless)
+        environment = ", ".join("@{ scope = 'User'; name = " + quoted(k) + "; value = " + quoted(v) + " }"
+                                for k, v in variables.items())
+        system = (f"cmdkey = 0; environment = @({environment}); "
+                  "processes = @(@{ name = 'tool.exe'; command = 'tool.exe --token " + made(20) + "' })")
+        found = self.found(self.look_win(system=system))
+        for name in secret:
+            with self.subTest(name):
+                self.assertTrue(("environment-name", "User environment, variable " + name) in found, "Missed: " + name)
+        for name in harmless:
+            with self.subTest(name):
+                self.assertFalse(("environment-name", "User environment, variable " + name) in found, "Told: " + name)
+        for one in (("github-token", "User environment, variable DATA"),
+                    (f"a copy of {source}'s value", "User environment, variable COPIED"),
+                    (f"a copy of {source}'s value", "C:\\ProgramData\\note"),
+                    (f"a copy of {yml}'s value", "C:\\ProgramData\\note"),
+                    ("secret-assignment", "Command line of tool.exe")):
+            self.assertTrue(one in found, "Not found: " + " ".join(one))
+        for n, name in enumerate(lines):
+            with self.subTest(name):
+                self.assertTrue(("secret-assignment", f"C:\\Users\\u{n}\\" + history.replace("/", "\\")) in found,
+                                "Missed: " + name)
+        self.assertEqual(sorted(k for k, p in found if p == "C:\\Users\\agent\\.bash_history"), [], "Harmless commands")
+        self.assertEqual([k for k, p in found if p == "C:\\ProgramData\\short"], [], "A value under 12 characters")
+
+    def test_agentspaces_own_folder_and_the_script_block_log(self):
+        planted = shapes()
+        for name in ("Program Files/agentspace", "Program Files (x86)/agentspace"):
+            self.put_win(name + "/kept.txt", planted["github classic"][1])
+        self.put_win("Program Files/Other/example", planted["npm"][1])
+        log = quoted(planted["slack"][1].strip())
+        system = "cmdkey = 0; 'powershell-log' = @{ texts = @('Get-Date', " + log + "); cut = $false }"
+        found = self.found(self.look_win(system=system))
+        for one in (("github-token", "C:\\Program Files\\agentspace\\kept.txt"),
+                    ("github-token", "C:\\Program Files (x86)\\agentspace\\kept.txt"),
+                    ("slack-token", "PowerShell's script block log")):
+            self.assertTrue(one in found, "Not found: " + " ".join(one))
+        self.assertFalse(("npm-token", "C:\\Program Files\\Other\\example") in found, "Another program's folder")
+        code, out, _ = self.judged()
+        self.has(out, "Note: The other event logs, in C:\\Windows\\System32\\winevt\\Logs, were not read")
+
+    def test_the_script_block_log_tells_whose_script_it_is_and_takes_no_code_for_a_secret(self):
+        self.put_win("ProgramData/x", "x\n")
+        code = quoted("$x.PublicKeyToken = '31bf3856" + "ad364e35'; $plainPassword = 'Zq" + made(18) + "'")
+        option = quoted("tool --password " + made(20))
+        texts = (f"@{{ text = {code}; from = 'RunShellScript' }}", f"@{{ text = {option}; from = 'RunSysprep' }}")
+        system = "cmdkey = 0; 'powershell-log' = @{ texts = @(%s); cut = $false }"
+        found = self.found(self.look_win(system=system % ", ".join(texts)))
+        self.assertEqual(sorted(p for k, p in found if "script block log" in p), ["PowerShell's script block log of RunSysprep"])
+        self.assertEqual(self.judged()[0], 0, "Amazon's own step")
+        texts = f"@{{ text = {option}; from = 'RunShellScript' }}"
+        os.remove(self.path("win.json"))
+        self.look_win(system=system % texts)
+        self.assertEqual(self.judged()[0], 1, "Another step's command")
+
+    def test_a_programs_words_cost_no_time_and_hide_no_assignment(self):
+        self.put_win("ProgramData/words.exe", "\0token secret password api_key " * 100000 + "db_password = '" + made(20) + "'\n")
+        self.put_win("ProgramData/assembly.txt", "Version=10.0, Culture=neutral, PublicKeyToken=31bf3856" + "ad364e35\n")
+        began = time.monotonic()
+        found = self.found(self.look_win())
+        self.assertLess(time.monotonic() - began, 30)
+        self.assertTrue(("secret-assignment", "C:\\ProgramData\\words.exe") in found)
+        self.assertEqual([k for k, p in found if p == "C:\\ProgramData\\assembly.txt"], [])
+
+    def test_a_cut_script_block_log_is_not_judged(self):
+        self.put_win("ProgramData/x", "x\n")
+        self.look_win(system="cmdkey = 0; 'powershell-log' = @{ texts = @('Get-Date'); cut = $true }")
+        code, out, _ = self.judged()
+        self.assertEqual(code, 2, "Not judged")
+        self.has(out, "Not judged: PowerShell's script block log was not read: read in part")
 
     def test_a_failed_part_is_not_judged(self):
         self.put_win("ProgramData/x", "x\n")

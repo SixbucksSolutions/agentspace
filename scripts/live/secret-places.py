@@ -12,10 +12,13 @@ RFC 2119 keywords; the capitals are load-bearing. Process tool, not product.
 - look sends the collector of the project's system to the host and keeps what it answers. judge reads that file.
 - <project> is a throwaway host's, v<card>-<arm|amd|win|gpu>-<nn><letter>, and its third part names the system.
 - No value of any secret is in the collector's answer, in the file or in what is printed.
+- What the collector did not read is no clean answer: unless the list names the place with the kind `unread`, the
+  verdict is `Not judged`.
 - SECRET_PLACES_TRANSPORT names a Python program that stands in for new-host-times.py. The tests set it.
 - --out MUST NOT exist, so that a look that failed never leaves an older answer to be judged.
 
-Exit 0: nothing amiss. 1: a secret out of its place, one line each. 2: refused, or not judged.
+Exit 0: nothing amiss. 1: a secret out of its place, one line each. 2: refused, or not judged, a place that was not
+read among them.
 """
 
 import argparse
@@ -35,9 +38,12 @@ KINDS = frozenset(("private-key", "ssh-certificate", "github-token", "anthropic-
                    "tailscale-key", "tailscale-node-key", "jwt", "slack-token", "pypi-token", "npm-token",
                    "authorization-header", "url-password", "secret-assignment", "secret-file", "environment-name",
                    "git-credential-helper", "git-extraheader", "auto-sign-in", "stored-credential", "dpapi-file",
-                   "leftover"))
-SECTIONS = {"linux": {"packages", "walk", "git", "units", "processes", "journal"},
-            "windows": {"walk", "git", "environment", "processes", "services", "tasks", "registry", "cmdkey"}}
+                   "leftover", "unread"))
+# The kind of a find that holds a token file's value. No list entry can name it.
+COPY = re.compile(r"a copy of [^\n]+'s value")
+SECTIONS = {"linux": {"packages", "copies", "walk", "git", "units", "processes", "journal"},
+            "windows": {"copies", "walk", "git", "environment", "processes", "services", "tasks", "registry", "cmdkey",
+                        "powershell-log"}}
 FIND = ("kind", "place", "owner", "group", "mode", "size")
 # A pattern that matches one of these matches far more than one place.
 PROBES = ("zz-probe-7q", "/zz-probe-7q", "/etc/zz-probe-7q", "/home/ubuntu/zz-probe-7q", "/var/lib/zz-probe-7q",
@@ -104,13 +110,18 @@ def read_places(path):
         need(all(k in KINDS for k in kinds), f"{at}: it names a kind that there is not")
         is_file = str(entry.get("place")).startswith(("^/", "^C:"))
         required = {"systems", "kind", "place", "needed", "reason"}
-        if is_file:
-            required |= {"owner", "readers" if windows else "mode"}
+        access = {"owner", "readers" if windows else "mode"}
+        # An entry that only says that a place is not read MAY leave out who holds it: Windows cannot always say.
+        if is_file and kinds != ["unread"]:
+            required |= access
         optional = {"group"} if is_file and not windows else set()
+        if is_file and kinds == ["unread"]:
+            optional |= access
+            need(access <= set(entry) or not access & set(entry), f"{at}: it has its owner and who may use it, or neither")
         need(required <= set(entry) <= required | optional, f"{at}: it MUST have {', '.join(sorted(required))}")
         need(isinstance(entry["needed"], bool), f"{at}: needed is true or false")
         entry["pattern"], entry["kinds"] = check_pattern(entry, at, anchored_end=True), kinds
-        if is_file:
+        if "owner" in entry:
             entry["owners"] = words(entry["owner"])
             if windows:
                 entry["readers"] = words(entry["readers"])
@@ -127,10 +138,11 @@ def check_document(doc):
     need(isinstance(doc, dict) and doc.get("v") == "1" and doc.get("end") == "end", "The document is cut off or no document")
     system, finds, sections = doc.get("system"), doc.get("finds"), doc.get("sections")
     need(system in SECTIONS and isinstance(finds, list) and isinstance(sections, dict), "The document lacks a part")
-    for key in ("unreadable", "notes"):
-        need(isinstance(doc.get(key), list) and all(isinstance(v, str) for v in doc[key]), "The document lacks a part")
+    need(isinstance(doc.get("notes"), list) and all(isinstance(v, str) for v in doc["notes"]), "The document lacks a part")
+    need(str(doc.get("unread_more")).isdigit(), "The document lacks a part")
     for find in finds:
-        need(isinstance(find, dict) and all(isinstance(find.get(k), str) for k in FIND) and find["kind"] in KINDS,
+        need(isinstance(find, dict) and all(isinstance(find.get(k), str) for k in FIND)
+             and (find["kind"] in KINDS or COPY.fullmatch(find["kind"])) and isinstance(find.get("why", ""), str),
              "A find in the document is damaged")
     need(doc.get("count") == str(len(finds)), "The document's count of finds is not its finds")
     failed = [f"{name} ({state.removeprefix('failed ')})" for name, state in sections.items() if state != "ok"]
@@ -165,12 +177,12 @@ def what_is_wrong(find, entry, windows):
 
 
 def judge(doc, places, system):
-    """The lines to print and the count of faults."""
+    """The lines to print, and the exit code: 0 clean, 1 a secret out of its place, 2 a place that was not read."""
     check_document(doc)
     windows = system in WINDOWS
     need(doc["system"] == ("windows" if windows else "linux"), "The document's system is not the project's")
     entries = [e for e in places["places"] if system in e["systems"]]
-    lines, faults, listed, met = [], 0, set(), set()
+    lines, not_read, faults, listed, met = [], [], 0, set(), set()
     for find in doc["finds"]:
         matched = [e for e in entries if find["kind"] in e["kinds"] and e["pattern"].fullmatch(find["place"])]
         met.update(id(e) for e in matched)
@@ -178,23 +190,34 @@ def judge(doc, places, system):
         if matched and not all(wrongs):
             listed.add(find["place"])
             continue
-        faults += 1
         why = "; ".join(wrongs[0]) if wrongs else "it is not on the list"
         facts = ""
         if find["mode"] or find["owner"]:
             access = f"readers {find['mode']}" if windows else f"group {find['group']}, mode {find['mode']}"
-            facts = f" (owner {find['owner']}, {access}, {find['size']} bytes)"
+            size = f", {find['size']} bytes" if find["size"] else ""
+            facts = f" (owner {find['owner']}, {access}{size})"
+        if find["kind"] == "unread":
+            more = f", and {why}" if wrongs else ""
+            not_read.append(f"Not judged: {find['place']} was not read: {find.get('why') or 'no reason given'}{more}{facts}")
+            continue
+        faults += 1
         lines.append(f"{find['place']}: {find['kind']}, {why}{facts}")
+    lines += not_read
+    unread = len(not_read) + int(doc["unread_more"])
+    if int(doc["unread_more"]):
+        lines.append(f"Not judged: {doc['unread_more']} more places were not read")
     for e in entries:
         if e["needed"] and id(e) not in met:
             lines.append(f"Note: a place that SHOULD be there was not found: {e['place']}")
-    lines += [f"Unreadable: {v}" for v in doc["unreadable"]]
     lines += [f"Note: {v}" for v in doc["notes"]]
     if faults:
-        lines.append(f"Verdict: {faults} SECRETS OUT OF PLACE.")
+        also = f" {unread} places were not read." if unread else ""
+        lines.append(f"Verdict: {faults} SECRETS OUT OF PLACE.{also}")
+    elif unread:
+        lines.append(f"Not judged: {unread} places were not read, so this is no verdict on the whole host.")
     else:
         lines.append(f"Verdict: no secret out of its place. {doc['files_read']} files read, {len(listed)} places on the list.")
-    return lines, faults
+    return lines, 1 if faults else 2 if unread else 0
 
 
 # ---- The look ---------------------------------------------------------------------------------------------------------
@@ -267,9 +290,9 @@ def main(argv=None):
             raise Refused("The document is missing or cut off")
         m = PROJECT.fullmatch(str(doc.get("project")) if isinstance(doc, dict) else "")
         need(m, "The document names no project of a throwaway host")
-        lines, faults = judge(doc, places, m[1])
+        lines, code = judge(doc, places, m[1])
         print("\n".join(lines))
-        return 1 if faults else 0
+        return code
     except Refused as e:
         print(f"Not judged: {e}")
         return 2

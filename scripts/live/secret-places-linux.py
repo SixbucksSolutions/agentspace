@@ -5,16 +5,21 @@ runs it there as root; secret-places.json judges what it finds.
 
 - It MUST change nothing and write no file.
 - It MUST NOT print a value, a part of one, its length or its hash, in an error either: an exception is told by its
-  type's name alone.
+  type's name alone. The values of the host's own token files are held in memory alone, to find their copies.
+- What it did not read is a find of the kind `unread`, so that it never counts as clean.
 - --root names a made-up tree for the tests. With it, nothing outside that tree is read: processes come from
   <root>/proc, the journal from --journal alone.
 - It starts journalctl alone, and ends only that one.
 """
 
 import argparse
+import bz2
+import glob
 import grp
 import gzip
+import io
 import json
+import lzma
 import os
 import pwd
 import re
@@ -22,21 +27,32 @@ import shlex
 import stat
 import subprocess
 import sys
+import tarfile
 import threading
 import time
-import zlib
+import zipfile
+
+try:
+    from compression import zstd
+except ImportError:
+    zstd = None
 
 CHUNK, OVERLAP = 1 << 20, 16384
-MOST_FILE, MOST_JOURNAL = 32 << 20, 100 << 20
-MOST_FINDS, MOST_TOLD, MOST_SECONDS = 3000, 100, 170
+MOST_FILE, MOST_JOURNAL, MOST_UNPACKED = 32 << 20, 100 << 20, 128 << 20
+MOST_FINDS, MOST_TOLD, MOST_SECONDS, MOST_DEPTH, MOST_MEMBERS = 3000, 100, 170, 2, 5000
+LEAST_VALUE = 12
 
 ALWAYS = ("/home/", "/root/", "/etc/", "/var/", "/tmp/", "/run/", "/opt/", "/usr/local/", "/dev/shm/")
 PSEUDO = ("/proc/", "/sys/", "/dev/")
 LEFTOVER_ROOTS = ("/tmp/", "/var/tmp/", "/home/ubuntu/")
 ARCHIVES = (".tar", ".tgz", ".tar.gz", ".tar.xz", ".tar.zst", ".tar.bz2", ".zip", ".7z", ".gz", ".xz", ".zst")
+SETUP_STATE = "/run/agentspace-setup/"
+TOKEN_FILES = (".config/localswim/bot.env", ".config/agentspace/github.env")
 NAMES = frozenset((".credentials.json", "auth.json", "bot.env", "github.env", "hosts.yml", ".git-credentials", ".netrc",
                    ".npmrc", ".pypirc", "credentials", "credentials.json", "credentials.toml", "leases.json",
                    "server-state.conf", "tailscaled.state", "tailscale-join-key"))
+HISTORIES = frozenset((".bash_history", ".zsh_history", ".sh_history", ".ash_history", "fish_history", ".mysql_history",
+                       ".psql_history", ".python_history", ".node_repl_history", "ConsoleHost_history.txt"))
 
 B = rb"(?<![A-Za-z0-9])"
 SHAPES = tuple((kind, literals, re.compile(pattern)) for kind, literals, pattern in (
@@ -74,10 +90,34 @@ NAMED_IN_NAMES = re.compile(rb"(?i)((?:token|secret|passw(?:or)?d|api[_-]?key)[a
 NOT_SECRETS = frozenset((b"true", b"false", b"yes", b"no", b"none", b"null", b"unset", b"disabled", b"enabled",
                          b"required", b"optional"))
 NOT_SECRET_NAMES = (b"file", b"path", b"dir", b"directory", b"url", b"uri", b"name", b"type", b"prompt", b"field",
-                    b"ttl", b"seconds", b"regex", b"pattern", b"env", b"var")
+                    b"ttl", b"seconds", b"regex", b"pattern", b"env", b"var", b"publickeytoken")
 PATH_VALUE = re.compile(rb"(?:~|[A-Za-z]:)?[/\\](?:[\w.-]+[/\\])+[\w.-]*")
-ENVIRONMENT_NAME = re.compile(r"TOKEN|SECRET|PASSWORD|PASSWD|API_?KEY|ACCESS_KEY|PRIVATE_KEY", re.I)
-FLAG = re.compile(rb"(?i)(?:^| )--?[a-z-]{0,40}(?:token|secret|password|api-?key)[a-z-]{0,20} +(?!-)[^ ]{6}")
+# A variable's name that says that it holds a secret. PAT and AUTH are words of their own, so that PATH and
+# XAUTHORITY are not.
+ENVIRONMENT_NAME = re.compile(r"TOKEN|SECRET|PASSWORD|PASSWD|API_?KEY|ACCESS_KEY|PRIVATE_KEY|CREDENTIAL|"
+                              r"CONN(?:ECTION)?_?STR|AUTH(?!ORIT|OR)|(?<![A-Za-z])PAT(?![A-Za-z])", re.I)
+# Endings of a name that says what its value is about, and so is no secret.
+NOT_SECRET_SETTINGS = NOT_SECRET_NAMES + (b"sock", b"socket", b"mode", b"method", b"provider", b"stdin", b"id")
+OPTION = re.compile(rb"(?i)(?:^|[ \t\"'])--?((?:[a-z0-9]+-)*(?:password|passwd|token|secret|auth-?key|api-?key)"
+                    rb"(?:-[a-z0-9]+)*)(?:=|[ \t]+)(?:\"([^\"\r\n]{1,512})\"|'([^'\r\n]{1,512})'|([^\s\"'|;&<>`]{1,512}))")
+USER_PASSWORD = re.compile(rb"(?:^|[ \t])(?:-u|--user)(?:[ \t]+|=)[\"']?([A-Za-z][A-Za-z0-9._@\\+-]{0,128}):"
+                           rb"([^\s\"'|;&<>`]{4,512})")
+ECHOED = re.compile(rb"\b(?:echo|printf(?:[ \t]+[\"']?%s(?:\\n)?[\"']?)?)(?:[ \t]+-[neE]+)*[ \t]+"
+                    rb"(?:\"([^\"\s]{4,512})\"|'([^'\s]{4,512})'|([^\s\"'|;&<>`]{4,512}))[ \t]*\|([^\r\n]{0,200})")
+STDIN_READERS = re.compile(rb"--password-stdin|--with-token|--token-stdin|\bchpasswd\b|\bsudo[ \t]+-S\b|passwd[ \t]+--stdin")
+
+FORMATS = (("gzip", 0, b"\x1f\x8b\x08"), ("xz", 0, b"\xfd7zXZ\0"), ("zstd", 0, b"\x28\xb5\x2f\xfd"),
+           ("zip", 0, b"PK\x03\x04"), ("zip", 0, b"PK\x05\x06"), ("7z", 0, b"7z\xbc\xaf\x27\x1c"),
+           ("cab", 0, b"MSCF\0\0\0\0"), ("tar", 257, b"ustar"))
+BZIP2 = re.compile(rb"BZh[1-9](?:1AY&SY|\x17rE8P\x90)")
+
+
+def packed(head):
+    """The format that a file's first bytes say it is packed in, or nothing."""
+    for form, at, mark in FORMATS:
+        if head[at:at + len(mark)] == mark:
+            return form
+    return "bzip2" if BZIP2.match(head) else ""
 
 
 def literal(name, value, quoted, spaced):
@@ -95,6 +135,35 @@ def literal(name, value, quoted, spaced):
     if b"(" in v or re.fullmatch(rb"[A-Za-z_]+(?:\.[A-Za-z_]+)+", v) or (spaced and re.match(rb"[A-Za-z_][\w.]*\[", v)):
         return False
     return not (spaced and re.fullmatch(rb"[A-Za-z_][A-Za-z_.-]*", v))
+
+
+def held_literally(name, value):
+    """Whether what a variable or an option holds is itself the secret, and not where it is or how it is used."""
+    v = value.strip().strip(b"\"'")
+    low = v.lower()
+    if len(v) < 4 or low in NOT_SECRETS or (v.isdigit() and len(v) < 10) or name.lower().endswith(NOT_SECRET_SETTINGS):
+        return False
+    if re.fullmatch(rb"\$\{?[A-Za-z_]\w*\}?|\$\(.*|%[A-Za-z_]\w*%|<.*>|[xX*.]+|[A-Z_]+|-.*", v):
+        return False
+    if PATH_VALUE.fullmatch(v) or re.fullmatch(rb"(?:/[\w.@-]+)+/?|(?:unix|tcp):.*|/[^:]*:/.*", v):
+        return False
+    return not re.fullmatch(rb"[A-Za-z][A-Za-z0-9+.-]*://[^@]*", v)  # A URL's password is a shape of its own.
+
+
+def command_secret(line):
+    """Whether a command line gives a secret as it is written."""
+    for hit in OPTION.finditer(line):
+        if held_literally(hit[1], hit[2] or hit[3] or hit[4]):
+            return True
+    for hit in USER_PASSWORD.finditer(line):
+        if hit[1] != hit[2] and not hit[2].isdigit() and held_literally(b"password", hit[2]):
+            return True
+    for hit in ECHOED.finditer(line):
+        value = hit[1] or hit[2] or hit[3]
+        token = len(value) >= 16 and re.search(rb"[0-9]", value) and re.search(rb"[A-Za-z]", value) and b"://" not in value
+        if (token or STDIN_READERS.search(hit[4])) and held_literally(b"echo", value):
+            return True
+    return False
 
 
 def line_start(buf, at, at_start):
@@ -130,8 +199,8 @@ def assigned(buf, low, at_start, final):
     return False
 
 
-def scan(buf, at_start, final, have):
-    """Adds to `have` the kind of every shape that buf holds."""
+def scan(buf, at_start, final, have, values=()):
+    """Adds to `have` the kind of every shape that buf holds, and of every token file's value."""
     for kind, literals, pattern in SHAPES:
         if kind not in have and any(x in buf for x in literals) and pattern.search(buf):
             have.add(kind)
@@ -142,6 +211,40 @@ def scan(buf, at_start, final, have):
         have.add("url-password")
     if "secret-assignment" not in have and assigned(buf, low, at_start, final):
         have.add("secret-assignment")
+    for source, value in values:
+        if value in buf:
+            have.add(f"a copy of {source}'s value")
+
+
+class Missed(Exception):
+    """Something was not read, and why. The words are this program's own."""
+
+
+class Bounded:
+    """A stream that gives no more than what is left of the bound on unpacked size."""
+
+    def __init__(self, stream, left):
+        self.stream, self.left = stream, left
+
+    def read(self, most=CHUNK):
+        block = self.stream.read(most)
+        self.left[0] -= len(block)
+        if self.left[0] < 0:
+            raise Missed(f"it unpacks past the bound of {MOST_UNPACKED >> 20} MiB")
+        return block
+
+
+class Behind:
+    """A stream behind the first bytes already taken from it."""
+
+    def __init__(self, head, stream):
+        self.head, self.stream = head, stream
+
+    def read(self, most=CHUNK):
+        if self.head:
+            block, self.head = self.head[:most], self.head[most:]
+            return block
+        return self.stream.read(most)
 
 
 class Look:
@@ -150,10 +253,11 @@ class Look:
         self.args = args
         self.skip = [(re.compile(r["place"]), r["reason"]) for r in json.loads(args.rules)["skip"]]
         self.until = time.monotonic() + args.deadline
-        self.finds, self.seen, self.unreadable, self.notes = [], set(), [], []
-        self.files_read = 0
+        self.finds, self.seen, self.notes = [], set(), []
+        self.files_read, self.unread_told, self.unread_more, self.notes_more = 0, 0, 0, 0
         self.owned, self.conf = set(), set()
         self.gitconfigs, self.units = [], []
+        self.values, self.sources = [], set()
 
     def real(self, path):
         return path if self.root == "/" else self.root + path
@@ -162,20 +266,27 @@ class Look:
         if time.monotonic() > self.until:
             raise TimeoutError
 
-    @staticmethod
-    def clean(text):
-        """A name is told as one line of text, and one that holds a secret's shape is told without it."""
-        text = text.encode("utf-8", "backslashreplace").decode("utf-8")
-        data = NAMED_IN_NAMES.sub(rb"\1<value>", text.encode())
+    def clean(self, text):
+        """A name is told as one line of text, and one that holds a secret's shape or value is told without it."""
+        data = text.encode("utf-8", "backslashreplace")
+        for _, value in self.values:
+            data = data.replace(value, b"<value>")
+        data = NAMED_IN_NAMES.sub(rb"\1<value>", data)
         for pattern in IN_NAMES:
             data = pattern.sub(b"<value>", data)
         return "".join(c if c.isprintable() else "?" for c in data.decode("utf-8", "replace"))[:400]
 
-    def told(self, what, text):
-        if len(what) < MOST_TOLD and text not in what:
-            what.append(text)
+    def note(self, text):
+        if text not in self.notes:
+            if len(self.notes) < MOST_TOLD:
+                self.notes.append(text)
+            else:
+                self.notes_more += 1
 
-    def find(self, kind, place, info=None):
+    def gone(self, path):
+        self.note("Gone before it was read: " + self.clean(path))
+
+    def find(self, kind, place, info=None, why=None):
         place = self.clean(place)
         if (kind, place) in self.seen:
             return
@@ -183,6 +294,8 @@ class Look:
             raise OverflowError
         self.seen.add((kind, place))
         entry = {"kind": kind, "place": place, "owner": "", "group": "", "mode": "", "size": ""}
+        if why:
+            entry["why"] = why
         if info is not None:
             for key, lookup, number in (("owner", pwd.getpwuid, info.st_uid), ("group", grp.getgrgid, info.st_gid)):
                 try:
@@ -190,8 +303,18 @@ class Look:
                 except KeyError:
                     entry[key] = str(number)
             entry["mode"] = f"{stat.S_IMODE(info.st_mode):04o}"
-            entry["size"] = str(info.st_size)
+            # A token file's size would tell its value's length.
+            entry["size"] = "" if place in self.sources else str(info.st_size)
         self.finds.append(entry)
+
+    def unread(self, place, why, info=None):
+        if ("unread", self.clean(place)) in self.seen:
+            return
+        if self.unread_told >= MOST_TOLD:
+            self.unread_more += 1
+            return
+        self.unread_told += 1
+        self.find("unread", place, info, why)
 
     # ---- Files ------------------------------------------------------------------------------------------------------
 
@@ -203,11 +326,26 @@ class Look:
             raise OSError
         return os.fdopen(fd, "rb")
 
-    def stream(self, read, most):
-        have, tail, total, wide, public, private = set(), b"", 0, None, False, False
+    def text(self, path, most=1 << 20):
+        """A small file's lines. One past the bound is told as read in part."""
+        with self.open(path) as f:
+            data = f.read(most + 1)
+        if len(data) > most:
+            self.unread(path, "its settings were read in part")
+        return data[:most].decode("utf-8", "replace").splitlines()
+
+    def stream(self, read, most, have):
+        """Reads at most `most` bytes for the shapes. Gives (public alone, bytes, whether more was left, where the
+        last byte that is not zero ends)."""
+        tail, total, wide, public, private, last, cut = b"", 0, None, False, False, 0, False
         while True:
             self.clock()
-            block = read(CHUNK) if total < most else b""
+            if total < most:
+                block = read(CHUNK)
+            else:
+                block, cut = b"", bool(read(1))
+            if block.rstrip(b"\0"):
+                last = total + len(block.rstrip(b"\0"))
             total += len(block)
             if wide is None:
                 odd, even = block[1:4096:2], block[0:4096:2]
@@ -215,19 +353,121 @@ class Look:
                     len(half) > 8 and half.count(0) > len(half) * 0.7 for half in (odd, even))
             buf = tail + block
             at_start = total == len(buf)
-            scan(buf, at_start, not block, have)
+            scan(buf, at_start, not block, have, self.values)
             if wide:
-                scan(buf.replace(b"\0", b""), at_start, not block, have)
+                scan(buf.replace(b"\0", b""), at_start, not block, have, self.values)
             private = private or b"PRIVATE" in buf
             public = public or b"-----BEGIN CERTIFICATE-----" in buf or b"PUBLIC KEY-----" in buf
             if not block:
-                return have, public and not private, total
+                return public and not private, total, cut, last
             tail = buf[-OVERLAP:]
+
+    # ---- What is packed ---------------------------------------------------------------------------------------------
+
+    @staticmethod
+    def unpacked(f, form):
+        f.seek(0)
+        if form == "gzip":
+            return gzip.GzipFile(fileobj=f, mode="rb")
+        if form == "xz":
+            return lzma.LZMAFile(f)
+        if form == "bzip2":
+            return bz2.BZ2File(f)
+        if form == "zstd" and zstd is not None:
+            return zstd.ZstdFile(f)
+        raise Missed("its format is not opened")
+
+    def look_into(self, f, form, have, missed, left, depth):
+        """Reads what is packed in f, a file that can be sought: every byte, then each file of an archive. What was not
+        read is added to `missed`."""
+        try:
+            if form == "zip":
+                f.seek(0)
+                with zipfile.ZipFile(f) as z:
+                    members = z.infolist()
+                    if len(members) > MOST_MEMBERS:
+                        raise Missed("it holds more files than are opened")
+                    for one in members:
+                        if one.flag_bits & 1:
+                            missed.add("it holds an encrypted file")
+                        elif not one.is_dir():
+                            with z.open(one) as m:
+                                self.member(Bounded(m, left), have, missed, left, depth)
+            elif form == "tar":
+                f.seek(0)
+                _, _, cut, last = self.stream(f.read, MOST_UNPACKED, have)
+                if cut:
+                    raise Missed(f"it is past the bound of {MOST_UNPACKED >> 20} MiB")
+                f.seek(0)
+                self.tar(f, last, have, missed, left, depth)
+            else:
+                head = Bounded(self.unpacked(f, form), list(left)).read(512)
+                inner = packed(head)
+                if inner and inner != "tar":
+                    self.nested(Bounded(self.unpacked(f, form), left), inner, have, missed, left, depth)
+                    return
+                _, total, _, last = self.stream(Bounded(self.unpacked(f, form), list(left)).read, MOST_UNPACKED, have)
+                if inner == "tar":
+                    self.tar(self.unpacked(f, form), last, have, missed, left, depth)
+                left[0] -= total
+        except Missed as e:
+            missed.add(str(e))
+        except (TimeoutError, OverflowError, MemoryError):
+            raise
+        except Exception:  # A damaged or cut archive raises many types, and their texts can hold a value.
+            missed.add("it is damaged or cut")
+
+    def tar(self, stream, last, have, missed, left, depth):
+        count = 0
+        with tarfile.open(fileobj=stream, mode="r|") as tar:
+            for one in tar:
+                self.clock()
+                tar.members = []
+                count += 1
+                if count > MOST_MEMBERS:
+                    raise Missed("it holds more files than are opened")
+                if one.isfile():
+                    with tar.extractfile(one) as m:
+                        self.member(m, have, missed, left, depth)
+            end = tar.offset
+        if last >= end + 512:
+            raise Missed("it is damaged, or holds more than its own end says")
+
+    def nested(self, stream, form, have, missed, left, depth):
+        """A packed file inside a packed file."""
+        if depth >= MOST_DEPTH:
+            missed.add("an archive inside an archive inside it is not opened")
+            return
+        data = io.BytesIO()
+        while True:
+            self.clock()
+            block = stream.read(CHUNK)
+            if not block:
+                break
+            data.write(block)
+        data.seek(0)
+        self.stream(data.read, MOST_UNPACKED, have)
+        self.look_into(data, form, have, missed, left, depth + 1)
+
+    def member(self, m, have, missed, left, depth):
+        head = b""
+        while len(head) < 512:
+            block = m.read(512 - len(head))
+            if not block:
+                break
+            head += block
+        form = packed(head)
+        if form:
+            self.nested(Behind(head, m), form, have, missed, left, depth)
+        else:
+            self.stream(Behind(head, m).read, MOST_UNPACKED, have)
+
+    # ---- The walk ---------------------------------------------------------------------------------------------------
 
     def package_lists(self):
         folder = self.real("/var/lib/dpkg/info")
         if not os.path.isdir(folder):
-            self.told(self.notes, "No package database was found, so every file was read")
+            self.note("No package database was found, so every file was read")
             return
         for entry in os.scandir(folder):
             into = self.owned if entry.name.endswith(".list") else self.conf if entry.name.endswith(".conffiles") else None
@@ -240,15 +480,40 @@ class Look:
                     if path.startswith(("/bin/", "/sbin/", "/lib/", "/lib64/", "/lib32/", "/libx32/")):
                         into.add("/usr" + path)
 
+    def token_values(self):
+        """The values that this host's own token files hold, so that a copy of one is found anywhere else."""
+        homes = ["/root/"]
+        if os.path.isdir(self.real("/home")):
+            homes += [f"/home/{name}/" for name in sorted(os.listdir(self.real("/home")))]
+        for path in (home + name for home in homes for name in TOKEN_FILES):
+            try:
+                lines = self.text(path)
+            except (FileNotFoundError, NotADirectoryError):
+                continue
+            except OSError:
+                self.unread(path, "its value could not be read, so no copy of it was searched for")
+                continue
+            self.sources.add(path)
+            found = 0
+            for line in lines:
+                m = re.match(r"\s*(?:export\s+)?([A-Za-z_]\w*)=(.*)", line)
+                value = m[2].strip().strip("\"'") if m else ""
+                if m and ENVIRONMENT_NAME.search(m[1]) and len(value) >= LEAST_VALUE:
+                    self.values.append((path, value.encode("utf-8", "replace")))
+                    found += 1
+            if not found:
+                self.note("No copy was searched for, since no value to search for is in " + path)
+
     def skipped(self, path):
         for pattern, reason in self.skip:
             if pattern.search(path):
-                self.told(self.notes, "Skipped by rule: " + reason)
+                self.note("Skipped by rule: " + reason)
                 return True
         return False
 
     def walk(self):
-        stack = ["/", "/dev/shm/"]
+        roots = ["/", "/dev/shm/"]
+        stack = list(roots)
         while stack:
             self.clock()
             folder = stack.pop()
@@ -256,32 +521,35 @@ class Look:
                 with os.scandir(self.real(folder)) as entries:
                     entries = sorted(entries, key=lambda e: e.name)
             except FileNotFoundError:
+                if folder not in roots:
+                    self.gone(folder)
                 continue
             except OSError:
-                self.told(self.unreadable, self.clean(folder))
+                self.unread(folder, "the folder could not be listed")
                 continue
             for entry in entries:
                 path = folder + entry.name
                 try:
+                    if folder == SETUP_STATE:  # The list names what the set-up keeps here.
+                        self.find("leftover", path, entry.stat(follow_symlinks=False))
                     if entry.is_symlink():
                         continue
                     if entry.is_dir(follow_symlinks=False):
                         inside = path + "/"
                         if inside in PSEUDO or self.skipped(inside):
                             continue
-                        if path.startswith(LEFTOVER_ROOTS) and entry.name.startswith(("agentspace-", ".agentspace-")):
+                        if entry.name.startswith(".agentspace-setup.") or (
+                                path.startswith(LEFTOVER_ROOTS) and entry.name.startswith(("agentspace-", ".agentspace-"))):
                             self.find("leftover", path, entry.stat(follow_symlinks=False))
                         stack.append(inside)
                     elif entry.is_file(follow_symlinks=False) and not self.skipped(path):
                         self.file(path, entry.name, entry.stat(follow_symlinks=False))
                 except FileNotFoundError:
-                    continue
-                except (PermissionError, IsADirectoryError):
-                    self.told(self.unreadable, self.clean(path))
+                    self.gone(path)
                 except (TimeoutError, OverflowError, MemoryError):
                     raise
                 except OSError:
-                    self.told(self.unreadable, self.clean(path))
+                    self.unread(path, "it could not be read")
 
     def file(self, path, name, info):
         if name in (".gitconfig", "gitconfig") or path.endswith(("/.git/config", "/.config/git/config")):
@@ -290,30 +558,41 @@ class Look:
             self.units.append(path)
         if path in self.owned and path not in self.conf and not path.startswith(ALWAYS):
             return
-        if path.startswith(LEFTOVER_ROOTS):
-            if name.lower().endswith(ARCHIVES) or name.startswith(("agentspace-", ".agentspace-")):
-                self.find("leftover", path, info)
         named = (name in NAMES or name.endswith((".pem", ".key", "-cert.pub")) or "/.aws/" in path
                  or (name.startswith("id_") and not name.endswith(".pub")) or path.endswith("/.docker/config.json"))
+        with self.open(path) as f:
+            form = packed(f.read(512))
+        # An archive is told by its first bytes, whatever its name. A package's own file is the package's.
+        leftover = path.startswith(LEFTOVER_ROOTS) and (name.lower().endswith(ARCHIVES)
+                                                        or name.startswith(("agentspace-", ".agentspace-")))
+        if (form or leftover) and path not in self.owned:
+            self.find("leftover", path, info)
         if info.st_size > MOST_FILE:
-            self.told(self.notes, f"Skipped for its size, past {MOST_FILE >> 20} MiB: {self.clean(path)}")
+            self.unread(path, f"past the size limit of {MOST_FILE >> 20} MiB", info)
             if named:
                 self.find("secret-file", path, info)
             return
+        have, missed = set(), set()
         with self.open(path) as f:
-            have, public, _ = self.stream(f.read, MOST_FILE)
-        if name.endswith((".gz", ".tgz")):
-            try:
-                with self.open(path) as raw, gzip.GzipFile(fileobj=raw) as f:
-                    inside, _, total = self.stream(f.read, MOST_FILE)
-                have |= inside
-                if total >= MOST_FILE:
-                    self.told(self.notes, f"Read in part, since it unpacks past the limit: {self.clean(path)}")
-            except (gzip.BadGzipFile, zlib.error, EOFError, ValueError):
-                self.told(self.unreadable, self.clean(path))
+            public, _, cut, _ = self.stream(f.read, MOST_FILE, have)
+        if cut:
+            missed.add("it grew past the size limit while it was read")
+        if form:
+            with self.open(path) as f:
+                self.look_into(f, form, have, missed, [MOST_UNPACKED], 1)
+        if name in HISTORIES:
+            with self.open(path) as f:
+                for line in iter(lambda: f.readline(1 << 16), b""):
+                    self.clock()
+                    if command_secret(line):
+                        have.add("secret-assignment")
+                        break
         self.files_read += 1
         for kind in sorted(have):
-            self.find(kind, path, info)
+            if kind != f"a copy of {path}'s value":
+                self.find(kind, path, info)
+        if missed:
+            self.unread(path, "; ".join(sorted(missed)), info)
         if named and not (public and name.endswith((".pem", ".key"))):
             self.find("secret-file", path, info)
 
@@ -322,10 +601,12 @@ class Look:
     def git(self):
         for path, info in self.gitconfigs:
             try:
-                with self.open(path) as f:
-                    lines = f.read(1 << 20).decode("utf-8", "replace").splitlines()
+                lines = self.text(path)
+            except FileNotFoundError:
+                self.gone(path)
+                continue
             except OSError:
-                self.told(self.unreadable, self.clean(path))
+                self.unread(path, "its git settings could not be read")
                 continue
             section = ""
             for line in lines:
@@ -341,18 +622,56 @@ class Look:
                 if key == "extraheader" and value:
                     self.find("git-extraheader", path, info)
 
+    def variable(self, where, name, value, by_name=True):
+        """A variable's value for the shapes, and its name for whether what it holds is a secret."""
+        have = set()
+        scan(value, True, True, have, self.values)
+        for kind in sorted(have):
+            self.find(kind, f"{where}, variable {name}")
+        if by_name and ENVIRONMENT_NAME.search(name) and held_literally(name.encode("utf-8", "replace"), value):
+            self.find("environment-name", f"{where}, variable {name}")
+
+    def environment_file(self, unit, value):
+        optional = value.startswith("-")
+        path = value.lstrip("-")
+        if "%" in path or not path.startswith("/"):
+            self.note("An EnvironmentFile= was not resolved, in unit " + self.clean(unit))
+            return
+        found = sorted(glob.glob(self.real(path)))
+        if not found and not optional:
+            self.note("An EnvironmentFile= names no file, in unit " + self.clean(unit))
+        for one in found:
+            shown = one if self.root == "/" else one[len(self.root):]
+            if shown in self.sources:
+                continue
+            try:
+                lines = self.text(shown)
+            except OSError:
+                self.unread(shown, "a unit's EnvironmentFile could not be read")
+                continue
+            for line in lines:
+                name, sep, held = line.strip().partition("=")
+                if sep and not name.startswith(("#", ";")):
+                    name = name.removeprefix("export ").strip()
+                    self.variable(f"Unit {unit}, file {shown}", name, held.strip().strip("\"'").encode("utf-8", "replace"))
+
     def unit_names(self):
         for path in self.units:
             self.clock()
             try:
-                with self.open(path) as f:
-                    lines = f.read(1 << 20).decode("utf-8", "replace").splitlines()
+                lines = self.text(path)
+            except FileNotFoundError:
+                self.gone(path)
+                continue
             except OSError:
-                self.told(self.unreadable, self.clean(path))
+                self.unread(path, "the unit could not be read")
                 continue
             for line in lines:
                 key, sep, value = line.strip().partition("=")
-                if key.strip() != "Environment" or not sep:
+                key, value = key.strip(), value.strip()
+                if key == "EnvironmentFile" and sep and value:
+                    self.environment_file(path, value)
+                if key != "Environment" or not sep:
                     continue
                 try:
                     items = shlex.split(value)
@@ -360,8 +679,7 @@ class Look:
                     items = value.split()
                 for item in items:
                     name, _, held = item.partition("=")
-                    if held and ENVIRONMENT_NAME.search(name):
-                        self.find("environment-name", f"Unit {path}, variable {name}")
+                    self.variable(f"Unit {path}", name, held.encode("utf-8", "replace"))
 
     def processes(self):
         proc = self.real("/proc")
@@ -373,46 +691,52 @@ class Look:
                 continue
             try:
                 with open(f"{proc}/{pid}/cmdline", "rb") as f:
-                    words = f.read(1 << 17).split(b"\0")
+                    line = f.read((1 << 17) + 1)
                 with open(f"{proc}/{pid}/environ", "rb") as f:
-                    environment = f.read(1 << 20).split(b"\0")
+                    environment = f.read((1 << 20) + 1)
             except (FileNotFoundError, ProcessLookupError):
                 continue
             except OSError:
-                self.told(self.unreadable, f"Process {pid}")
+                self.unread(f"Process {pid}", "its command line or environment could not be read")
                 continue
+            words = line[:1 << 17].split(b"\0")
             first = (words[0].split(b" ")[0] if words else b"").rstrip(b":").rsplit(b"/", 1)[-1]
             program = re.sub(r"[^A-Za-z0-9._+-]", "", self.clean(first.decode("utf-8", "replace")))[:40] or "unnamed"
-            for item in environment:
+            if len(line) > 1 << 17:
+                self.unread(f"Command line of {program}", "read in part")
+            if len(environment) > 1 << 20:
+                self.unread(f"Environment of {program}", "read in part")
+            # The look's own processes, sudo and python, have the session's variables, which are no finds by name.
+            own = b"--rules" in words and any(w.rsplit(b"/", 1)[-1].startswith(b"python3") for w in words)
+            for item in environment[:1 << 20].split(b"\0"):
                 name, _, held = item.partition(b"=")
-                name = name.decode("utf-8", "replace")
-                if held and ENVIRONMENT_NAME.search(name):
-                    self.find("environment-name", f"Environment of {program}, variable {name}")
+                if held:
+                    self.variable(f"Environment of {program}", name.decode("utf-8", "replace"), held, by_name=not own)
             line = b" ".join(words).strip()
             have = set()
-            scan(line, True, True, have)
-            if FLAG.search(line):
+            scan(line, True, True, have, self.values)
+            if command_secret(line):
                 have.add("secret-assignment")
             for kind in sorted(have):
                 self.find(kind, f"Command line of {program}")
 
     def journal(self):
+        have = set()
         if self.root != "/":
             if not self.args.journal:
                 return
             with open(self.args.journal, "rb") as f:
-                have, _, _ = self.stream(f.read, MOST_JOURNAL)
+                _, _, cut, _ = self.stream(f.read, MOST_JOURNAL, have)
         else:
             child = subprocess.Popen(["journalctl", "--no-pager", "--quiet", "--output=cat"], stdin=subprocess.DEVNULL,
                                      stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
             timer = threading.Timer(max(1.0, self.until - time.monotonic()), child.kill)
             timer.start()
             try:
-                have, _, total = self.stream(child.stdout.read, MOST_JOURNAL)
-                if total >= MOST_JOURNAL:
+                _, _, cut, _ = self.stream(child.stdout.read, MOST_JOURNAL, have)
+                if cut:
                     child.kill()
-                    self.told(self.notes, f"The journal was read in part, its first {MOST_JOURNAL >> 20} MiB")
-                if child.wait(30) != 0 and total < MOST_JOURNAL:
+                if child.wait(30) != 0 and not cut:
                     raise ChildProcessError
             finally:
                 timer.cancel()
@@ -421,18 +745,22 @@ class Look:
                     child.wait()
         for kind in sorted(have):
             self.find(kind, "Journal")
+        if cut:
+            self.unread("Journal", f"read in part, its first {MOST_JOURNAL >> 20} MiB")
 
     def document(self):
         sections = {}
-        for name, step in (("packages", self.package_lists), ("walk", self.walk), ("git", self.git),
-                           ("units", self.unit_names), ("processes", self.processes), ("journal", self.journal)):
+        for name, step in (("packages", self.package_lists), ("copies", self.token_values), ("walk", self.walk),
+                           ("git", self.git), ("units", self.unit_names), ("processes", self.processes),
+                           ("journal", self.journal)):
             try:
                 step()
                 sections[name] = "ok"
             except BaseException as e:  # An exception's text can hold a value, so its type's name alone is told.
                 sections[name] = "failed " + type(e).__name__
+        notes = self.notes + ([f"{self.notes_more} more notes were not kept"] if self.notes_more else [])
         return {"v": "1", "system": "linux", "files_read": str(self.files_read), "count": str(len(self.finds)),
-                "finds": self.finds, "unreadable": self.unreadable, "notes": self.notes, "sections": sections,
+                "finds": self.finds, "unread_more": str(self.unread_more), "notes": notes, "sections": sections,
                 "end": "end"}
 
 
