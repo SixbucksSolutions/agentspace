@@ -1,0 +1,136 @@
+r"""Signs Codex and Claude in on every host that is up, one after the other (D229 H9, H10). Process tool, not product.
+
+RFC 2119 keywords; the capitals are load-bearing.
+
+Terry runs it, on the laptop, in a terminal of his own:
+
+    py -3 scripts\sign-in-hosts.py [--only codex|claude] [--check] [<project> ...]
+
+- An agent MUST NOT run it without --check: a sign-in is a person's. With --check it only says who is signed in.
+- It takes each Linux host with a ready lease, or those of the projects named, and asks it whether each program is
+  signed in. One that is, is left alone.
+- For one that is not, it starts the program's own sign-in on the host over ssh, shows what that prints, and opens the
+  link it gives in this computer's browser. Codex shows a code to type into the page. Claude's page shows a code to
+  paste back here, into the host's own question.
+- It opens only an https link of the program's own sign-in site, and names any other without opening it.
+- It keeps, writes and logs nothing: no link, code or sign-in. What the host asks is answered to the host.
+- It makes no lease and starts no host. Ctrl+C ends the one under way, and the next run goes on from there.
+
+Exit 0: every one asked about is signed in. 1: one is not, each named. 2: nothing could be asked.
+"""
+
+import argparse
+import json
+import os
+import pathlib
+import re
+import subprocess
+import sys
+import urllib.parse
+import webbrowser
+
+WINDOWS = os.name == "nt"
+AGENTSPACE = os.environ.get("SIGN_IN_AGENTSPACE") or str(
+    pathlib.Path.home() / ".agentspace" / "bin" / ("agentspace.exe" if WINDOWS else "agentspace"))
+SSH = os.environ.get("SIGN_IN_SSH") or (r"C:\Windows\System32\OpenSSH\ssh.exe" if WINDOWS else "ssh")
+OPTIONS = ["-o", "ConnectTimeout=60", "-o", "ClearAllForwardings=yes"]
+# Each program: the question whether it is signed in, its sign-in, and the sites whose links are opened.
+PROGRAMS = {
+    "codex": ("codex login status", "codex login --device-auth", ("auth.openai.com", "chatgpt.com")),
+    "claude": ("claude auth status", "claude auth login",
+               ("claude.ai", "claude.com", "platform.claude.com", "console.anthropic.com")),
+}
+ESCAPES = re.compile(r"\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b\[[0-9;?]*[ -/]*[@-~]")
+LINK = re.compile(r"https://[^\s\"'<>\x00-\x1f]+")
+
+
+def ready_hosts(projects):
+    answer = subprocess.run([AGENTSPACE, "lease", "list"], stdin=subprocess.DEVNULL, capture_output=True, text=True,
+                            encoding="utf-8", timeout=120)
+    if answer.returncode != 0:
+        return None
+    hosts = {}
+    for one in json.loads(answer.stdout)["leases"]:
+        if one["state"] == "ready" and one["platform"].startswith("linux/"):
+            if not projects or one["project"] in projects:
+                hosts.setdefault((one["project"], one["platform"]), one["ssh"]["host_alias"])
+    return sorted(hosts.items())
+
+
+def signed_in(alias, program):
+    """True, False, or None when the host could not be asked. Nothing that it answers is shown."""
+    try:
+        answer = subprocess.run([SSH, *OPTIONS, "-o", "BatchMode=yes", alias, f"bash -lc '{PROGRAMS[program][0]}'"],
+                                stdin=subprocess.DEVNULL, capture_output=True, text=True, errors="replace", timeout=120)
+    except subprocess.TimeoutExpired:
+        return None
+    return {0: True, 1: False}.get(answer.returncode)
+
+
+def sign_in(alias, program):
+    _, command, sites = PROGRAMS[program]
+    # A wide terminal, so that a long link comes on one line.
+    remote = f"bash -lc 'stty cols 4000 2>/dev/null; {command}'"
+    seen, tail = set(), ""
+    host = subprocess.Popen([SSH, "-tt", *OPTIONS, alias, remote], stdout=subprocess.PIPE)
+    try:
+        while True:
+            piece = os.read(host.stdout.fileno(), 65536)
+            if not piece:
+                break
+            sys.stdout.buffer.write(piece)
+            sys.stdout.buffer.flush()
+            tail = (tail + piece.decode("utf-8", "replace"))[-20000:]
+            text = ESCAPES.sub("", tail)
+            for found in LINK.finditer(text):
+                # One that ends where the text ends may still be coming.
+                link = found[0].rstrip(".,)")
+                if found.end() == len(text) or link in seen:
+                    continue
+                seen.add(link)
+                site = urllib.parse.urlsplit(link).hostname
+                if site in sites:
+                    webbrowser.open(link)
+                else:
+                    print(f"\r\n(Not opened: a link to {site}, which is not {program}'s sign-in site)\r\n", flush=True)
+    except KeyboardInterrupt:
+        print("\nStopped this one")
+    finally:
+        host.terminate()
+        host.wait()
+
+
+def main():
+    given = argparse.ArgumentParser(description="Signs Codex and Claude in on every Linux host that is up.")
+    given.add_argument("projects", nargs="*")
+    given.add_argument("--only", choices=sorted(PROGRAMS))
+    given.add_argument("--check", action="store_true", help="only say who is signed in")
+    given = given.parse_args()
+    hosts = ready_hosts(given.projects)
+    if hosts is None:
+        print("The leases could not be read")
+        return 2
+    missing = set(given.projects) - {project for (project, _), _ in hosts}
+    for project in sorted(missing):
+        print(f"{project}: no Linux host with a ready lease")
+    if not hosts:
+        print("No host is up to sign in on")
+        return 2
+    left = [f"{project}: its host is not up" for project in sorted(missing)]
+    for (project, platform), alias in hosts:
+        for program in [given.only] if given.only else sorted(PROGRAMS, reverse=True):
+            name = f"{project} ({platform}), {program}"
+            state = signed_in(alias, program)
+            if state is False and not given.check:
+                print(f"\n=== {name}: signing in ===", flush=True)
+                sign_in(alias, program)
+                state = signed_in(alias, program)
+            print(f"{name}: {({True: 'signed in', False: 'NOT signed in', None: 'could not be asked'})[state]}", flush=True)
+            if state is not True:
+                left.append(name)
+    print("\nAll signed in" if not left else "\nLeft: " + "; ".join(left))
+    return 1 if left else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
