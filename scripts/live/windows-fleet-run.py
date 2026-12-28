@@ -236,9 +236,9 @@ $python=if (Test-Path "$t\python.txt") { [IO.File]::ReadAllText("$t\python.txt")
 $same=(Test-Path $f) -and (Get-FileHash $f).Hash -eq $want -and $python -and (Test-Path $python) -and
   (Test-Path "$t\runner.ps1") -and [IO.File]::ReadAllText("$t\runner.ps1") -ceq $runner
 if (-not $same) {
-  # A piece of the trial's runner stays in run\ when it has ended, with its .exit beside its .start.
+  # A piece of v1.18's trial stays in run\ as a .ps1 for ever, so it is at work only while a program runs that file.
   $busy=@(Get-ChildItem "$t\q\*.json","$t\q\*.ps1") + @(if ($running) { Get-ChildItem "$t\run\*.json"
-    Get-ChildItem "$t\run\*.ps1" | Where-Object { (Test-Path "$t\out\$($_.BaseName).start") -and -not (Test-Path "$t\out\$($_.BaseName).exit") } })
+    Get-CimInstance Win32_Process | Where-Object { "$($_.CommandLine)".Contains("$t\run\") } })
   if ($busy.Count) { Out-Say "Its program is another one, and $($busy.Count) pieces of another run wait or run there" }
   if (-not $python -or -not (Test-Path $python)) {
     $uv="$t\bin\uv.exe"; [void][IO.Directory]::CreateDirectory("$t\bin")

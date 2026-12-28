@@ -93,7 +93,7 @@ All on the laptop, each as `uv run scripts\live\windows-fleet.py <command> --fle
 
 | Step | Command and options | Rule |
 |---|---|---|
-| Make | `make --card <card> --hosts 11-38 --license-accepted` | MUST NOT be run with `--license-accepted` without Terry's word. SHOULD be done ahead, before the launch key. Waves of 16 (`--wave`). Each is set up and put to sleep (`--awake` keeps it on) |
+| Make | `make --card <card> --hosts 11-38 --license-accepted` | MUST NOT be run with `--license-accepted` without Terry's word. SHOULD be done within 30 minutes of when the hosts are needed ([D239](decisions.md#d239-v118s-layout-eight-stories-at-once-in-one-turn) R2). Waves of 16 (`--wave`). Each is set up and put to sleep (`--awake` keeps it on) |
 | Name hosts made by hand | `adopt --card <card> --hosts 11-14` | They count as set up |
 | Set up again | `setup --hosts 11-14` | On awake hosts |
 | Sleep | `sleep --hosts 11-38` | A host with nothing to run MUST be stopped |
@@ -130,6 +130,11 @@ Tests run as `quokka`, a local user in the group `Users` alone, through a schedu
   deleted it, and does not call a host ready when it could not. A later sync, such as a lease's full
   set-up, brings the file back, and the next `ready` deletes it again. The test user cannot read it
   meanwhile: `agent`'s profile gives it no right.
+
+- **`ready`, `script` and the looks at a run work as `agent`,** an administrator, and `ready` and the
+  looks start the Python in `C:\t`, which the test user can change. So the code under test is trusted
+  as far as the whole host. That is one more reason why no credential MAY be there, and why a test
+  host is used for nothing else.
 
 ## How to read a result
 
@@ -194,7 +199,6 @@ The evidence is [D238](decisions.md#d238-v118s-design-and-what-its-trial-showed)
 | The install and its live steps | AWS, the operator, the lease CLI, the installed programs and the keeper program are on the laptop alone | AGENTS.md, "Roles and pull requests"; D239 L6 |
 | Making, waking, sleeping and retiring test hosts | The same | D238 T5 |
 | Live checks with a real AWS sign-in, or an ssh to a real host with Terry's own agent or keys | No credential goes on a test host, and the tests use stand-ins | D211 R4; D238 T5 |
-| The search for the causes of the time-outs of #0564, #0566 and #0591, in `conformance/lease-cli/test-sign-in-expired.ps1` and `box/windows/tests/test-agentspace-gpu.ps1` | Seen on the laptop alone: ten runs of each on a host, partly at full processor, had none. A check of either file runs on a host | D238 T8; #0635 |
 
 **What no test host of this fleet can show is not a laptop job either.** A host with a GPU was not
 shown: DCV, the NVIDIA driver and the desktop on a real GPU need a GPU host
@@ -217,8 +221,8 @@ skips some cases when Git Bash is not in its usual folder; in the trial it skipp
 
 - **Six files of `box/windows/tests` failed on a host in the trial,** for three causes: the machine's
   own agentspace folder changed (5 files), the localswim CLI is installed there (1), and a case that
-  showed nothing (1). They are not laptop files: #0631 and other stories of this release are to mend
-  them. Until a whole run at `main` is clean, this is not shown.
+  showed nothing (1). They are not laptop files: #0631 and
+  #0634 mend them. Until a whole run at `main` is clean, this is not shown.
 - Of the 191 files, 162 gave exactly the laptop's last count and 20 more; 3 had no laptop run to
   compare, and 6 are the ones above. None gave fewer.
 - A file added or changed since counts for a merge only as
