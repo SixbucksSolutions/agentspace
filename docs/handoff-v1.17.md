@@ -24,10 +24,10 @@ The keeper runs it on the laptop: `py -3 scripts\live\aws-age-check.py`, from 8e
 
 ## The seven moves to named data disks (D223)
 
-- **The trial is mileagedollartracker (#0582),** begun this evening on Terry's word. Its own keeper is the manager, by `/data/d/briefs/v1.16/move-mdt.md`; the general steps are `move-steps.md` beside it. Its boot disk's snapshot comes first.
-- **The six others start only when it is clean:** ItineraryWatch, swimcoach, mobileflow and personal-assistant whole; **Xpired and CitiesSpire already have a 64 GiB disk `D`,** which is renamed (`disk -Rename`), and a build disk. Each has a keeper session on the laptop, and CitiesSpire's is titled "Agentspace keeper setup".
-- Terry approved all seven moves, their snapshots, and Computer Use for the clicks in the desktop app, **asked for each time.** No connection name changes (D223 B4, step 7). Nothing is deleted without his word: no snapshot, no old folder.
-- The four data disks of Xpired and CitiesSpire were lowered to 3,000 IOPS and 125 MiB/s this evening, one of the four changes that AWS allows a disk in 24 hours.
+- **All seven are done,** by 7:55pm Eastern, 2026-12-27, and their cards are in Ready For Review: #0577 ItineraryWatch, #0578 swimcoach, #0579 CitiesSpire, #0580 Xpired, #0582 mileagedollartracker, #0583 mobileflow, #0584 personal-assistant. Each has a new session in its new folder, `/data/<project>-git-repo/<checkout>`, that read its handoff, pushed, read the board and passed the project's tests, where it has any. What they showed is D223 B10 to B13.
+- **What stays until Terry says otherwise:** each old folder, read-only, with `-old-2026-12-27` in its name (Xpired and CitiesSpire have none, since their disk was only renamed), and nine snapshots. No connection name changed. No build disk was made (B11).
+- **Their lease lines give `iops=3000,mbps=125`, which v1.17 refuses** (D227 W6): every project's keeper MUST change its line to the size alone before that install.
+- A resize of CitiesSpire's host hung after the move, since AWS did not start it: #0621.
 
 ## The scope ahead
 
