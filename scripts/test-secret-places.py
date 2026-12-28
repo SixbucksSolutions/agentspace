@@ -21,6 +21,7 @@ import argparse
 import bz2
 import getpass
 import gzip
+import hashlib
 import importlib.util
 import io
 import json
@@ -30,6 +31,7 @@ import random
 import shlex
 import shutil
 import string
+import struct
 import subprocess
 import sys
 import tarfile
@@ -37,6 +39,7 @@ import tempfile
 import time
 import unittest
 import zipfile
+import zlib
 
 sys.dont_write_bytecode = True
 
@@ -282,12 +285,85 @@ def zip_of(files):
     return made_zip.getvalue()
 
 
+def ar_of(files):
+    """An ar archive of the named contents, a .deb's form."""
+    out = b"!<arch>\n"
+    for name, body in files.items():
+        out += f"{name:<16}{0:<12}{0:<6}{0:<6}{100644:<8}{len(body):<10}`\n".encode() + body + b"\n" * (len(body) % 2)
+    return out
+
+
+def pack_of(objects):
+    """A git pack. An object is (type, contents), type 6 a change against the first one and 7 against a named one."""
+    out = b"PACK" + struct.pack(">II", 2, len(objects))
+    first = len(out)
+    for kind, body in objects:
+        at, size = len(out), len(body)
+        head, size = [kind << 4 | size & 15], size >> 4
+        while size:
+            head[-1] |= 0x80
+            head.append(size & 0x7f)
+            size >>= 7
+        out += bytes(head)
+        if kind == 6:
+            back = at - first
+            number = [back & 0x7f]
+            while back := back >> 7:
+                back -= 1
+                number.insert(0, 0x80 | back & 0x7f)
+            out += bytes(number)
+        elif kind == 7:
+            out += b"b" * 20
+        out += zlib.compress(body)
+    return out + hashlib.sha1(out).digest()
+
+
+def loose(body, kind=b"blob"):
+    return zlib.compress(kind + b" %d\0" % len(body) + body, 1)
+
+
+def encrypted_zip(body):
+    """A zip whose one file says that it is encrypted."""
+    data = bytearray(zip_of({"a": body}))
+    data[6] |= 1
+    data[data.index(b"PK\x01\x02") + 8] |= 1
+    return bytes(data)
+
+
+# Formats that no collector opens. Each is its mark and nothing that could be read.
+SHUT = {"cpio": b"070701" + b"0" * 104, "cpio-crc": b"070702" + b"0" * 104, "cpio-old": b"070707" + b"0" * 70,
+        "squashfs": b"hsqs" + b"\1" * 90, "lz4": b"\x04\x22\x4d\x18" + b"\1" * 40, "lz4-old": b"\x02\x21\x4c\x18" + b"\1" * 40,
+        "rpm": b"\xed\xab\xee\xdb" + b"\1" * 40, "rar": b"Rar!\x1a\x07\x01\0" + b"\1" * 40,
+        "lzop": b"\x89LZO\0\r\n" + b"\1" * 40, "compress": b"\x1f\x9d\x90" + b"\1" * 40,
+        "7z": b"7z\xbc\xaf\x27\x1c" + b"\0" * 40, "cab": b"MSCF\0\0\0\0" + b"\0" * 40}
+
+
+def carriers(planted):
+    """Scripts and programs that carry a packed file behind their own text, by a name."""
+    script, elf = b"#!/bin/sh\ntail -c +40 \"$0\" | tar xz\nexit 0\n", b"\x7fELF\2\1\1\0" + b"\0" * 200
+    return {"script-tar-gz": script + gzip.compress(tar_of({"x": planted["github classic"][1]})),
+            "script-gzip-and-more": script + gzip.compress(planted["npm"][1].encode()) + b"\ntrailing text\n" * 3,
+            "script-zip": script + zip_of({"a": planted["anthropic"][1]}),
+            "script-xz": script + lzma.compress(planted["slack"][1].encode()),
+            "program-zip": elf + zip_of({"a": planted["pypi"][1]}),
+            "windows-program-gzip": b"MZ" + b"\0" * 100 + gzip.compress(planted["jwt"][1].encode())}
+
+
+CARRIED = {"script-tar-gz": "github-token", "script-gzip-and-more": "npm-token", "script-zip": "anthropic-key",
+           "script-xz": "slack-token", "program-zip": "pypi-token", "windows-program-gzip": "jwt"}
+# A program's own code holds these marks, with nothing behind them that opens.
+CHANCE = (b"\x7fELF\2\1\1\0" + b"\0" * 64 + b"PK\x03\x04\0\0 PK\x05\x06 \x1f\x8b\x08\0\0\0\0\0\x02\x03" + b"\xff" * 64
+          + b"\xfd7zXZ\0 and more")
+# The same, with a zip's end that points to nothing that is there.
+CHANCE_END = CHANCE + b"PK\x05\x06" + b"\0" * 4 + b"\x01\0\x01\0" + struct.pack("<II", 46, 0) + b"\0\0"
+
+
 def packed_formats():
     """A file of each packed format, by a name that says nothing."""
     made_formats = {"gzip": gzip.compress(b"x\n"), "xz": lzma.compress(b"x\n"), "bzip2": bz2.compress(b"x\n"),
                     "zip": zip_of({"a": "x\n"}), "tar": tar_of({"a": "x\n"}),
-                    "zstd": bytes.fromhex("28b52ffd2002110000780a"),
-                    "7z": b"7z\xbc\xaf\x27\x1c" + b"\0" * 40, "cab": b"MSCF\0\0\0\0" + b"\0" * 40}
+                    "zstd": bytes.fromhex("28b52ffd2002110000780a"), "deb": ar_of({"debian-binary": b"2.0\n"}),
+                    "lzma": lzma.compress(b"x\n", format=lzma.FORMAT_ALONE), **SHUT}
     return made_formats
 
 
@@ -297,6 +373,8 @@ def history_lines(value):
             "echo to stdin": "echo hunter" + "2x | docker login --password-stdin",
             "password": "mysql --pass" + "word " + value, "token": "glab auth login --tok" + "en=" + value,
             "auth key": "sudo tailscale up --auth" + "-key " + value, "user": "curl -u admin:" + value + " http://h.test/",
+            "sshpass": "sshpass -p " + value + " ssh u@h.test", "sshpass attached": "sshpass -v -p'" + value + "' scp a h:",
+            "mysql": "mysql -u root -p" + value + " shop", "mysqldump": "mysqldump -h db.test -p'" + value + "' shop",
             "long user": "curl --user=admin:" + value + " http://h.test/"}
 
 
@@ -305,7 +383,10 @@ HARMLESS_HISTORY = "\n".join((
     'echo "$GH_TOKEN" | gh auth login --with-token', "gh auth login --with-token < /home/ubuntu/t", "sudo -u ubuntu ls",
     "docker run -u 1000:1000 alpine", "echo performance | sudo tee /sys/x/y", "date -u +%H:%M", "x --token-ttl 21600",
     "x --password <password>", "mysql --password", "echo /home/ubuntu/some/long/path/v2 | xargs ls", "id -u root",
-    "aws secretsmanager get-secret-value --secret-id agentspace-bot-1", "x --max-tokens 4096", "chown -R u:users x",
+    "aws secretsmanager get-secret-value --secret-id agentspace-bot-1", 'sshpass -p "$PW" ssh h',
+    "sshpass -e ssh -p 2222 h", "sshpass -f /etc/x/pass ssh -p 2222 h", "mysql -u root -p shopdatabase",
+    "mysql -P 3306 -h db.test", 'mysql -p"$PW" shop', "mkdir -p mysqlbackup", "sudo tailscale up --auth-key=file:/x",
+    "x --max-tokens 4096", "chown -R u:users x",
     "echo deb http://example.test/apt stable main | sudo tee /etc/apt/x.list", "git log --oneline | head")) + "\n"
 
 
@@ -410,9 +491,24 @@ class Linux(Tree):
             self.assertTrue(one in found, "Not found: " + " ".join(one))
         self.lacks(json.dumps(doc), "EMPTY_SECRET")
 
+    def shipped(self, package, files, listed=None, before=""):
+        """A package's lists: its files, and each one's sum as it was shipped."""
+        self.put(f"/var/lib/dpkg/info/{package}.list", "".join(f + "\n" for f in (listed or files)))
+        self.put(f"/var/lib/dpkg/info/{package}.md5sums", "".join(
+            f"{hashlib.md5(body.encode() if isinstance(body, str) else body).hexdigest()}  {before}{name.lstrip('/')}\n"
+            for name, body in files.items()))
+
+    def test_a_packages_sums_that_begin_with_a_dot_are_read_too(self):
+        planted = shapes()["github classic"][1]
+        self.shipped("gh", {"/usr/bin/gh": planted}, before="./")
+        self.put("/usr/bin/gh", planted)
+        self.put("/usr/bin/other", planted)
+        self.assertEqual([p for k, p in self.found(self.collect())], ["/usr/bin/other"])
+
     def test_packages_and_tool_trees_are_passed_over(self):
         planted = shapes()["github classic"][1]
-        self.put("/var/lib/dpkg/info/p.list", "/usr/share/doc/p/example\n/usr/share/p/changed\n/bin/p\n")
+        self.shipped("p", {"/usr/share/doc/p/example": planted, "/bin/p": planted},
+                     listed=("/usr/share/doc/p/example", "/usr/share/p/changed", "/bin/p"))
         self.put("/var/lib/dpkg/info/p.conffiles", "/usr/share/p/changed\n")
         for name in ("/usr/share/doc/p/example", "/usr/share/p/changed", "/usr/share/p/unowned", "/usr/bin/p",
                      "/home/ubuntu/.rustup/toolchains/t/x", "/usr/lib/node_modules/m/test.pem"):
@@ -424,6 +520,160 @@ class Linux(Tree):
         self.assertEqual(sorted(p for k, p in self.found(doc) if k == "github-token"),
                          ["/usr/share/p/changed", "/usr/share/p/unowned"], "The files that are read")
         self.assertTrue(any(n.startswith("Skipped by rule: ") for n in doc["notes"]), "A skipped tree is told")
+
+    def test_a_packages_file_that_is_not_as_shipped_is_read(self):
+        planted = shapes()["github classic"][1]
+        shipped = {name: "as shipped\n" for name in ("/usr/bin/changed", "/usr/share/p/changed.gz", "/bin/merged")}
+        shipped["/usr/share/p/same"] = planted
+        self.shipped("p", shipped, listed=(*shipped, "/usr/share/p/nosum"))
+        for name in ("/usr/bin/changed", "/usr/share/p/nosum", "/usr/share/p/same", "/usr/bin/merged"):
+            self.put(name, planted)
+        self.put("/usr/share/p/changed.gz", gzip.compress(planted.encode()))
+        found = self.found(self.collect())
+        self.assertEqual(sorted(p for k, p in found if k == "github-token"),
+                         ["/usr/bin/changed", "/usr/bin/merged", "/usr/share/p/changed.gz", "/usr/share/p/nosum"],
+                         "What differs, or has no sum, is read")
+        self.assertTrue(("leftover", "/usr/share/p/changed.gz") in found, "A changed packed file is no longer the package's")
+
+    def test_two_packages_that_shipped_one_path(self):
+        self.shipped("a", {"/usr/bin/p": "the first's\n"})
+        self.shipped("b", {"/usr/bin/p": shapes()["npm"][1]})
+        self.put("/usr/bin/p", shapes()["github classic"][1])
+        self.put("/usr/bin/q", "x\n")
+        self.assertTrue(("github-token", "/usr/bin/p") in self.found(self.collect()), "Neither's, so it is read")
+
+    def test_package_files_that_were_not_compared_in_time_are_not_judged(self):
+        self.shipped("p", {"/usr/bin/p": "x\n"})
+        self.put("/usr/bin/p", shapes()["npm"][1])
+        self.put("/etc/x", "x\n")
+        look = self.look_in_process()
+        look.module.MOST_COMPARE = -1
+        code, out = self.judge(look.document(), listed())
+        self.assertEqual(code, 2, "Not judged")
+        self.has(out, "Not judged: Files of installed packages was not read: they were not all compared")
+
+    def test_a_format_that_is_not_opened_is_not_judged(self):
+        for name, body in SHUT.items():
+            self.put("/srv/" + name, body)
+        code, out = self.judge(self.collect(), listed(entry("^/srv/[a-z0-9-]+$", "leftover", owner=ME, mode="0644")))
+        self.assertEqual(code, 2, "Not judged")
+        for name in SHUT:
+            with self.subTest(name):
+                self.has(out, f"/srv/{name} was not read: its format is not opened")
+
+    def test_what_ar_lzma_and_git_keep_is_read(self):
+        planted = shapes()
+        token = lambda name: planted[name][1].encode()
+        self.put("/srv/a.deb", ar_of({"debian-binary": b"2.0\n",
+                                      "data.tar.gz": gzip.compress(tar_of({"etc/x": token("github classic")}))}))
+        self.put("/srv/b.lzma", lzma.compress(token("npm") * 3, format=lzma.FORMAT_ALONE))
+        git = "/home/ubuntu/r/.git/objects/"
+        self.put(git + "ab/" + "1" * 38, loose(token("slack")))
+        self.put(git + "cd/" + "2" * 38, loose(gzip.compress(token("pypi"))))
+        self.put(git + "pack/p1.pack", pack_of([(3, b"a first file\n" * 40), (6, token("anthropic")), (7, token("jwt"))]))
+        self.put(git + "pack/p2.pack", pack_of([(3, gzip.compress(token("tailscale")))]))
+        self.put("/srv/c.tar.gz", gzip.compress(tar_of({"o": loose(token("openai"))})))
+        self.put("/usr/lib/x/lib.a", ar_of({"one.o": b"\x7fELF" + b"\0" * 9, "two.o": b"text\n"}))
+        self.put("/srv/d.a", ar_of({"one.o": gzip.compress(token("aws key id"))}))
+        found = self.found(self.collect())
+        for one in (("github-token", "/srv/a.deb"), ("npm-token", "/srv/b.lzma"), ("slack-token", git + "ab/" + "1" * 38),
+                    ("pypi-token", git + "cd/" + "2" * 38), ("anthropic-key", git + "pack/p1.pack"),
+                    ("jwt", git + "pack/p1.pack"), ("tailscale-key", git + "pack/p2.pack"), ("openai-key", "/srv/c.tar.gz"),
+                    ("aws-key-id", "/srv/d.a"), ("leftover", "/srv/a.deb"), ("leftover", "/srv/b.lzma")):
+            self.assertTrue(one in found, "Not found: " + " ".join(one))
+        self.assertEqual([p for k, p in found if k == "unread"], [], "All of them are read whole")
+        self.assertEqual([p for k, p in found if k == "leftover" and (p.startswith(git) or p.endswith(".a"))], [],
+                         "A git object and a static library are no leftovers")
+
+    def test_a_cut_git_object_pack_or_ar_is_not_judged(self):
+        body = bytes(random.Random(2).randbytes(30000))
+        self.put("/srv/object", loose(body)[:-9000])
+        self.put("/srv/pack", pack_of([(3, body)])[:-9000])
+        self.put("/srv/pack-short", pack_of([(3, b"x\n")])[:12] + b"\x32")
+        self.put("/srv/ar", ar_of({"a": body})[:-9000])
+        code, out = self.judge(self.collect(), listed())
+        self.assertEqual(code, 2, "Not judged")
+        for name in ("object", "pack", "pack-short", "ar"):
+            with self.subTest(name):
+                self.has(out, f"/srv/{name} was not read: it is damaged or cut")
+
+    def test_what_a_script_or_a_program_carries_is_read(self):
+        files = carriers(shapes())
+        for name, body in files.items():
+            self.put("/home/ubuntu/bin/" + name, body)
+        self.put("/usr/local/bin/chance", CHANCE, 0o755)
+        self.put("/usr/local/bin/chance-end", CHANCE_END, 0o755)
+        self.put("/srv/no-mark", b"#!/bin/sh\necho done\n")
+        found = self.found(self.collect())
+        for name, kind in CARRIED.items():
+            with self.subTest(name):
+                self.assertTrue((kind, "/home/ubuntu/bin/" + name) in found, "Not found: " + name)
+        self.assertEqual([p for k, p in found if k in ("unread", "leftover")], [], "Chance marks are no packed files")
+
+    def test_a_script_that_carries_a_cut_file_is_not_judged(self):
+        body = bytes(random.Random(3).randbytes(30000))
+        self.put("/srv/cut", b"#!/bin/sh\nexit\n" + gzip.compress(body)[:-9000])
+        self.put("/srv/cut-zip", b"#!/bin/sh\nexit\n" + zip_of({"a": "x\n" * 99})[:-30])
+        self.put("/srv/shut", b"#!/bin/sh\nexit\n" + encrypted_zip("x\n"))
+        code, out = self.judge(self.collect(), listed())
+        self.assertEqual(code, 2, "Not judged")
+        self.has(out, "/srv/cut was not read: it carries a packed file that is damaged or cut")
+        self.has(out, "/srv/cut-zip was not read: it carries a zip that is damaged or cut")
+        self.has(out, "/srv/shut was not read: it holds an encrypted file")
+
+    def test_an_encrypted_zip_is_not_judged(self):
+        self.put("/srv/z", encrypted_zip("x\n"))
+        code, out = self.judge(self.collect(), listed(entry("^/srv/z$", "leftover", owner=ME, mode="0644")))
+        self.assertEqual(code, 2, "Not judged")
+        self.has(out, "/srv/z was not read: it holds an encrypted file")
+
+    def test_a_file_that_grew_while_it_was_read_is_not_judged(self):
+        self.put("/etc/growing", "x\n")
+        look = self.look_in_process()
+        look.module.MOST_FILE, look.module.CHUNK = 100, 50
+        real_open = look.open
+        look.open = lambda path: io.BytesIO(b"y" * 500) if path == "/etc/growing" else real_open(path)
+        code, out = self.judge(look.document(), listed())
+        self.assertEqual(code, 2, "Not judged")
+        self.has(out, "/etc/growing was not read: it grew past the size limit while it was read")
+
+    def test_an_environment_that_is_unreadable_or_cut_is_not_judged(self):
+        self.put("/etc/x", "x\n")
+        self.environ(7, "shut", {"A": "b"})
+        os.chmod(self.path("root/proc/7/environ"), 0)
+        self.environ(8, "huge", {"A": "b" * (1 << 20)})
+        self.put("/proc/9/cmdline", b"long\0" + b"a" * (1 << 17))
+        self.put("/proc/9/environ", b"")
+        code, out = self.judge(self.collect(), listed())
+        self.assertEqual(code, 2, "Not judged")
+        self.has(out, "Not judged: Process 7 was not read: its command line or environment could not be read")
+        self.has(out, "Not judged: Environment of huge was not read: read in part")
+        self.has(out, "Not judged: Command line of long was not read: read in part")
+
+    def test_settings_that_were_read_in_part_are_not_judged(self):
+        self.put("/home/ubuntu/.gitconfig", "# x\n" * ((1 << 18) + 5))
+        code, out = self.judge(self.collect(), listed())
+        self.assertEqual(code, 2, "Not judged")
+        self.has(out, "/home/ubuntu/.gitconfig was not read: its settings were read in part")
+
+    def test_a_size_is_told_only_for_what_is_left_over_or_was_not_read(self):
+        planted = shapes()["github classic"][1]
+        self.put("/srv/a.pem", planted)
+        self.put("/srv/b.gz", gzip.compress(b"x\n"))
+        self.put("/srv/c", b"\0" * ((32 << 20) + 1))
+        self.put("/home/ubuntu/.config/localswim/bot.env", gzip.compress(b"x\n"), 0o600)
+        doc = self.collect()
+        sizes = {(f["kind"], f["place"]): f["size"] for f in doc["finds"]}
+        self.assertEqual([sizes["github-token", "/srv/a.pem"], sizes["secret-file", "/srv/a.pem"]], ["", ""], "No size")
+        self.assertTrue(sizes["leftover", "/srv/b.gz"] and sizes["unread", "/srv/c"], "Sizes of these two kinds")
+        self.assertEqual(sizes["leftover", "/home/ubuntu/.config/localswim/bot.env"], "", "A token file's size")
+        for find in doc["finds"]:
+            find["size"] = "12345"
+        out = self.judge(doc, listed())[1]
+        for line in out.splitlines():
+            if "12345 bytes" in line:
+                self.assertTrue(": leftover," in line or " was not read: " in line, "A size in another kind's line")
+        self.has(out, "12345 bytes")
 
     def test_what_was_not_read_is_not_judged(self):
         self.put("/srv/large.bin", b"\0" * ((32 << 20) + 1))
@@ -490,7 +740,9 @@ class Linux(Tree):
         self.assertTrue(root.startswith(self.folder + os.sep), "A collector runs over a made-up tree alone")
         os.makedirs(os.path.join(root, "proc"), exist_ok=True)
         args = argparse.Namespace(root=root, rules=self.rules(), deadline=60.0, journal=None)
-        return collector.Look(args)
+        look = collector.Look(args)
+        look.module = collector
+        return look
 
     def test_a_file_that_is_gone_before_it_is_read_is_a_note(self):
         self.put("/etc/x", "x\n")
@@ -603,7 +855,8 @@ class Linux(Tree):
                 doc = document([a_find("secret-file", place, "agent", "agent")], "windows")
                 self.assertEqual(self.judge(doc, project=WINDOWS_PROJECT)[0], 1, "Such an entry excuses no secret")
         for place in (profile + "notes.dat", "C:\\ProgramData\\pagefile.sys", profile + "NTUSER.DAT.bak",
-                      "C:\\ProgramData\\Microsoft\\Crypto\\RSA\\MachineKeys\\0123456789abcdef0123456789abcdef_<uuid>"):
+                      "C:\\ProgramData\\Microsoft\\Crypto\\RSA\\MachineKeys\\0123456789abcdef0123456789abcdef_<uuid>",
+                      "C:\\Users\\Administrator\\NTUSER.DAT", "C:\\Users\\someone\\ntuser.dat.LOG1"):
             with self.subTest(place):
                 self.assertEqual(self.judge(document([a_find("unread", place)], "windows"), project=WINDOWS_PROJECT)[0], 2,
                                  "Not judged")
@@ -796,6 +1049,29 @@ class Judge(Tree):
                     a_find("secret-file", "C:\\Users\\agent\\.config\\localswim\\bot.env", "other", "agent")):
             self.assertEqual(self.judge(document([bad], "windows"), project="v0651-gpu-01a")[0], 1,
                              "A fault: " + bad["place"] + " " + bad["mode"] + " " + bad["owner"])
+
+    def test_the_shipped_list_and_who_may_read_the_profiles_stores(self):
+        local = "\\AppData\\Local\\Microsoft\\"
+        stores = {"wpndatabase": local + "Windows\\Notifications\\wpndatabase.db-wal",
+                  "edge": local + "Edge\\User Data\\Default\\Secure Preferences", "hive": "\\NTUSER.DAT"}
+        base = ["SYSTEM", "Administrators"]
+
+        def code(place, readers, owner="SYSTEM"):
+            doc = document([a_find("secret-assignment", place, owner, ";".join(readers))], "windows")
+            return self.judge(doc, project=WINDOWS_PROJECT)[0]
+
+        for store, tail in stores.items():
+            with self.subTest(store):
+                default = "C:\\Users\\Default" + tail
+                self.assertEqual(code(default, base + ["Users", "Everyone"]), 0, "The profile that Windows ships")
+                for user, place in (("Administrator", "C:\\Users\\Administrator" + tail), ("agent", "C:\\Users\\agent" + tail)):
+                    self.assertEqual(code(place, base + [user]), 0 if (store, user) != ("hive", "agent") else 1, user)
+                    for wide in ("Users", "Everyone"):
+                        self.assertEqual(code(place, base + [wide]), 1, f"{wide} may read {user}'s")
+                self.assertEqual(code("C:\\Users\\someone" + tail, base), 1, "Another profile's")
+        system = "C:\\Windows\\System32\\config\\systemprofile" + stores["wpndatabase"]
+        self.assertEqual(code(system, base), 0, "The system's own")
+        self.assertEqual(code(system, base + ["Users"]), 1, "Users may read the system's")
 
     def test_the_lists_refusals(self):
         good = entry("^/etc/x$", "secret-file", owner="root", mode="0600")
@@ -1006,6 +1282,242 @@ class Windows(Tree):
         self.assertEqual(code, 1, "Others may read it")
         self.has(out, "bot.env: secret-assignment, Users may read it, past agent, Administrators")
 
+    def ps(self, code):
+        """The collector's own functions, for what a whole run cannot make happen. Gives what was printed."""
+        script = self.path("part.ps1")
+        with open(script, "w") as f:
+            f.write("$ErrorActionPreference = 'Stop'; $SecretPlacesNoMain = $true\n"
+                    f". {quoted(os.path.join(LIVE, 'secret-places-windows.ps1'))}\n"
+                    "$state = @{ Clock = [Diagnostics.Stopwatch]::StartNew() }\n"
+                    "$have = [Collections.Generic.HashSet[string]]::new()\n"
+                    "$missed = [Collections.Generic.HashSet[string]]::new()\n" + code)
+        status, out, err = self.run_program([PWSH, "-NoProfile", "-NonInteractive", "-File", script])
+        self.assertEqual((status, err), (0, ""), "The part's run: " + err[:600])
+        return out
+
+    def packed(self, data, form, setting=""):
+        """What a packed stream's reading could not read, under a bound that the test sets."""
+        with open(self.path("part.bin"), "wb") as f:
+            f.write(data)
+        return self.ps(f"{setting}\n$data = [IO.MemoryStream]::new([IO.File]::ReadAllBytes({quoted(self.path('part.bin'))}))\n"
+                       f"Search-SecretPlacesPacked $state $data '{form}' $have $missed ([long[]]@($spMostUnpacked)) 1\n"
+                       "$missed -join '; '")
+
+    def test_an_archive_with_too_many_files_or_past_the_bound(self):
+        few, three = "$spMostMembers = 3", {f"f{n}": "x\n" for n in range(9)}
+        self.has(self.packed(zip_of(three), "zip", few), "it holds more files than are opened")
+        self.has(self.packed(tar_of(three), "tar", few), "it holds more files than are opened")
+        self.has(self.packed(ar_of({k: b"x\n" for k in three}), "ar", few), "it holds more files than are opened")
+        small = "$spMostUnpacked = 1000; $spPastBound = 'past the bound'"
+        big = bytes(random.Random(4).randbytes(3 << 20))  # More than one of the reading's chunks.
+        self.has(self.packed(zip_of({"a": big}), "zip", small), "past the bound")
+        self.has(self.packed(gzip.compress(big), "gzip", small), "past the bound")
+        self.has(self.packed(loose(big), "zlib", small), "past the bound")
+        self.assertEqual(self.packed(zip_of(three), "zip").strip(), "", "All of it is read")
+
+    def test_a_format_that_is_not_opened_or_is_cut_is_not_judged(self):
+        body = bytes(random.Random(2).randbytes(30000))
+        shut = dict(SHUT, lzma=lzma.compress(b"x\n", format=lzma.FORMAT_ALONE), pack=pack_of([(3, b"x\n")]),
+                    flat=zlib.compress(b"no git object\n"))
+        for name, data in shut.items():
+            self.put_win("ProgramData/shut-" + name, data)
+        cut = {"object": loose(body)[:-9000], "ar": ar_of({"a": body})[:-9000],
+               "carried": b"#!/bin/sh\nexit\n" + gzip.compress(body)[:12] + b"\xde\xad" * 9,
+               "carried-zip": b"#!/bin/sh\nexit\n" + zip_of({"a": "x\n" * 99})[:-30],
+               "carried-xz.sh": b"#!/bin/sh\nexit\n" + lzma.compress(b"x\n"),
+               # .NET opens this as a zip with no file in it, and says nothing.
+               "prefixed-zip": b"PK\x03\x04" + b"\0" * 40 + zip_of({"a": "x\n" * 99})}
+        for name, data in cut.items():
+            self.put_win("ProgramData/cut-" + name, data)
+        self.look_win(system="cmdkey = 0")
+        out = self.judged()[1]
+        for name in shut:
+            with self.subTest(name):
+                expected = "it is no git object" if name == "flat" else "its format is not opened"
+                self.has(out, f"C:\\ProgramData\\shut-{name} was not read: {expected}")
+        for name, why in (("object", "it is damaged or cut"), ("ar", "it is damaged or cut"),
+                          ("carried", "it carries a packed file that is damaged or cut"),
+                          ("carried-zip", "it carries a zip that is damaged or cut"),
+                          ("carried-xz.sh", "it carries a packed file that is not opened"),
+                          ("prefixed-zip", "it is damaged or cut")):
+            with self.subTest(name):
+                self.has(out, f"C:\\ProgramData\\cut-{name} was not read: {why}")
+
+    def test_what_ar_git_and_a_script_or_a_program_keep_is_read(self):
+        planted = shapes()
+        token = lambda name: planted[name][1].encode()
+        for name, body in carriers(planted).items():
+            self.put_win("ProgramData/carried/" + name, body)
+        self.put_win("ProgramData/chance.exe", b"MZ" + CHANCE)
+        self.put_win("ProgramData/chance-end.exe", b"MZ" + CHANCE_END)
+        self.put_win("ProgramData/a.deb", ar_of({"data.tar.gz": gzip.compress(tar_of({"x": token("github classic")}))}))
+        self.put_win("ProgramData/object", loose(token("slack")))
+        self.put_win("ProgramData/packed-object", loose(gzip.compress(token("npm"))))
+        self.put_win("ProgramData/objects.tar.gz", gzip.compress(tar_of({"o": loose(token("openai"))})))
+        self.put_win("Users/agent/lib.a", ar_of({"one.o": b"MZ" + b"\0" * 9}))
+        found = self.found(self.look_win(system="cmdkey = 0"))
+        for name, kind in CARRIED.items():
+            with self.subTest(name):
+                if name != "script-xz":  # .NET opens no xz, so it is told as not read.
+                    self.assertTrue((kind, "C:\\ProgramData\\carried\\" + name) in found, "Not found: " + name)
+        for kind, name in (("github-token", "a.deb"), ("slack-token", "object"), ("npm-token", "packed-object"),
+                           ("openai-key", "objects.tar.gz")):
+            self.assertTrue((kind, "C:\\ProgramData\\" + name) in found, "Not found: " + name)
+        self.assertEqual([p for k, p in found if k == "unread"], ["C:\\ProgramData\\carried\\script-xz"],
+                         "All the others are read whole")
+        self.assertEqual(sorted(p for k, p in found if k == "leftover"),
+                         ["C:\\ProgramData\\objects.tar.gz"], "No git object or static library is a leftover")
+
+    def test_git_settings_cmdkey_and_a_token_files_size(self):
+        self.put_win("ProgramData/x", "x\n")
+        self.put("Program Files/Git/etc/gitconfig", "x\n", 0, "win")
+        self.put_win("Users/agent/.config/localswim/bot.env", gzip.compress(b"x\n"))
+        doc = self.look_win(system="cmdkey = -1")
+        out = self.judged()[1]
+        self.has(out, "Program Files\\Git\\etc\\gitconfig was not read: its git settings could not be read")
+        self.has(out, "Not judged: Cmdkey's entries was not read: cmdkey did not list them")
+        sizes = [f["size"] for f in doc["finds"] if f["place"].endswith("\\bot.env")]
+        self.assertEqual(sizes, [""] * len(sizes), "A token file's size")
+        self.assertTrue(sizes, "The token file is a find")
+
+    def test_a_size_is_told_only_for_what_is_left_over_or_was_not_read(self):
+        self.put_win("ProgramData/a.pem", shapes()["github classic"][1])
+        self.put_win("ProgramData/b", gzip.compress(b"x\n"))
+        self.put_win("ProgramData/large.bin", b"\0" * ((32 << 20) + 1))
+        doc = self.look_win(system="cmdkey = 0")
+        sizes = {(f["kind"], f["place"].rsplit("\\", 1)[-1]): f["size"] for f in doc["finds"]}
+        self.assertEqual([sizes["github-token", "a.pem"], sizes["secret-file", "a.pem"]], ["", ""], "No size")
+        self.assertTrue(sizes["leftover", "b"] and sizes["unread", "large.bin"], "Sizes of these two kinds")
+
+    def test_the_folders_of_set_up_logs_and_agents_are_read(self):
+        planted = shapes()["github classic"][1]
+        read = ["Windows/System32/Sysprep/unattend.xml", "Windows/Setup/Scripts/SetupComplete.cmd",
+                "Windows/System32/LogFiles/a/b.log", "Windows/debug/NetSetup.LOG",
+                "ProgramData/Microsoft/DiagnosticLogCSP/Collectors/trace.etl", "Program Files/Amazon/SSM/a.log",
+                "Program Files/Amazon/x/config.json", "Program Files/Amazon/x/y.ps1", "Program Files/Amazon/x/a.log.1",
+                "Program Files (x86)/Amazon/b.XML", "Program Files/Amazon/n.txt"]
+        passed = ["Windows/System32/drivers/x.log", "Windows/Setup/State/x.ini", "Windows/System32/config/x",
+                  "ProgramData/Microsoft/DiagnosticLogCSP/Collectors/DeviceProvisioning-OOBE-Diagnostics-GetLogs.cab",
+                  "Program Files/Amazon/SSM/agent.exe", "Program Files/Amazon/x/noextension", "Program Files/Other/a.log"]
+        for name in read + passed:
+            self.put_win(name, planted)
+        found = self.found(self.look_win(system="cmdkey = 0"))
+        seen = {p for k, p in found if k == "github-token"}
+        for name in read:
+            with self.subTest(name):
+                self.assertTrue("C:\\" + name.replace("/", "\\") in seen, "Not read: " + name)
+        self.assertEqual(len(seen), len(read), "Only these are read")
+
+    def literals(self):
+        """PowerShell that gives a secret as it is written, by a name."""
+        word = "Zq!" + made(14)
+        return {"assignment": "$password = '" + word + "'", "double quoted": '$apiKey = "' + word + '"',
+                "a property": "$x.ClientSecret = '" + word + "'", "a variable of the host": "$env:GH_TOKEN='" + word + "'",
+                "a table": "@{ Passwd = '" + word + "' }", "a key": "$h['api_key'] = '" + word + "'",
+                "single quoted dollar": "$plainPassword = 'pa$" + word + "'",
+                "a doubled quote": "$token = 'Ab''" + word + "'", "net user": "net user agent " + word,
+                "net user add": 'net.exe user /add "a b" "' + word + '" /y',
+                "net by its path": '& "C:\\Windows\\System32\\net1.exe" user agent ' + word,
+                "secure string": "ConvertTo-SecureString '" + word + "' -AsPlainText -Force",
+                "secure string named": 'ConvertTo-SecureString -AsPlainText -Force -String "' + word + '"',
+                "secure string piped": "$s = '" + word + "' | ConvertTo-SecureString -AsPlainText -Force"}
+
+    HARMLESS_CODE = (
+        "$password = $securePassword", "$password = New-Password 20", '$password = "$env:COMPUTERNAME-$id"',
+        "$password = [System.Web.Security.Membership]::GeneratePassword(20, 4)", "$passwordPtr = [IntPtr]::Zero",
+        "$tokenType = 'System.Security.SecureString'", "$token = '{0}-{1}-{2}'", "$secret = '<the secret>'",
+        "$passwordPrompt = 'Type it here'", "$password = 'Enter the password for agent:'", "$tokenName = 'agentspace-bot'",
+        "$SecretId = 'agentspace-bot-1'", "$tokenPath = 'C:\\ProgramData\\x\\token'", "$token = 'LOCALSWIM_TOKEN'",
+        "$x.PublicKeyToken = '31bf3856ad364e35'", "if ($l.StartsWith('LOCALSWIM_TOKEN=', $o)) { $t = $l.IndexOf('=') }",
+        "$token = 'https://h.test/token'", "$secret = 'short'", "net user agent $password", "net user agent *",
+        "net user agent /delete", "# net user accounts are made by the set-up", "net user agent (New-Password)",
+        "ConvertTo-SecureString $plain -AsPlainText -Force", "ConvertTo-SecureString 'Zq0123456789abcdef'",
+        'ConvertTo-SecureString "$plain" -AsPlainText -Force', "tailscale up --auth-key=file:$keyPath")
+
+    def logged(self, texts):
+        given = ", ".join(f"@{{ text = {quoted(text)}; from = 's{n}' }}" for n, text in enumerate(texts))
+        found = self.found(self.look_win(system=f"cmdkey = 0; 'powershell-log' = @{{ texts = @({given}); cut = $false }}"))
+        return {int(p.rsplit(" of s", 1)[1]) for k, p in found if k == "secret-assignment" and "script block log" in p}
+
+    def test_a_literal_in_the_script_block_log_is_told(self):
+        self.put_win("ProgramData/x", "x\n")
+        planted = self.literals()
+        told = self.logged(planted.values())
+        for n, name in enumerate(planted):
+            with self.subTest(name):
+                self.assertTrue(n in told, "Missed: " + name)
+
+    def test_code_in_the_script_block_log_is_no_secret(self):
+        self.put_win("ProgramData/x", "x\n")
+        self.assertEqual([self.HARMLESS_CODE[n] for n in sorted(self.logged(self.HARMLESS_CODE))], [], "Told as secrets")
+
+    def test_agentspaces_own_powershell_in_the_log_is_no_secret(self):
+        self.put_win("ProgramData/x", "x\n")
+        sources = []
+        for folder, _, names in os.walk(os.path.join(REPO, "box")):
+            sources += [os.path.join(folder, n) for n in sorted(names) if n.endswith(".ps1")]
+        sources.append(os.path.join(REPO, "infra", "agentspace.yaml"))
+        texts = []
+        for source in sources:
+            with open(source, encoding="utf-8-sig") as f:
+                texts.append(f.read())
+        self.assertGreater(len(texts), 25, "The sources are there")
+        self.assertEqual([os.path.basename(sources[n]) for n in sorted(self.logged(texts))], [], "Told as secrets")
+
+    def test_the_commands_that_give_a_password_in_histories_and_command_lines(self):
+        planted = {name: text for name, text in self.literals().items() if name.startswith(("net ", "secure"))}
+        history = "Users/u{}/AppData/Roaming/Microsoft/Windows/PowerShell/PSReadLine/ConsoleHost_history.txt"
+        for n, line in enumerate(planted.values()):
+            self.put_win(history.format(n), line + "\n")
+        self.put_win(history.format(99), "\n".join(x for x in self.HARMLESS_CODE if x.startswith(("net ", "Convert"))))
+        processes = ", ".join(f"@{{ name = 'p{n}'; command = {quoted(c)} }}" for n, c in enumerate(planted.values()))
+        found = self.found(self.look_win(system=f"cmdkey = 0; processes = @({processes})"))
+        for n, name in enumerate(planted):
+            with self.subTest(name):
+                self.assertTrue(("secret-assignment", "C:\\" + history.format(n).replace("/", "\\")) in found, "History")
+                self.assertTrue(("secret-assignment", f"Command line of p{n}") in found, "Command line")
+        self.assertFalse(any("\\u99\\" in p for _, p in found), "Harmless commands")
+
+    def test_the_classic_log_and_the_services_variables(self):
+        step = "C:\\x\\orchestration\\ab-1\\RunShellScript\\_script.ps1"
+        word = "Zq!" + made(14)
+        stubs = f"""
+function Get-WinEvent {{ param([hashtable]$FilterHashtable, [int]$MaxEvents)
+  if ($FilterHashtable.LogName -ceq 'Windows PowerShell') {{
+    if (($FilterHashtable.Id -join ',') -cne '400,800') {{ throw 'ids' }}
+    @{{ Properties = @(@{{ Value = 'Available' }}, @{{ Value = {quoted("HostApplication=powershell -File " + step)} }},
+        @{{ Value = {quoted("x.exe --password " + word)} }}) }}
+  }} elseif ($FilterHashtable.LogName -like 'Microsoft*') {{
+    1..$MaxEvents | ForEach-Object {{ @{{ Properties = @(0, 0, @{{ Value = 'Get-Date' }}, 0, @{{ Value = '' }}) }} }}
+  }}
+}}
+function Get-ChildItem {{
+  $key = [pscustomobject]@{{ PSChildName = 'svc' }}
+  $key | Add-Member -MemberType ScriptMethod -Name GetValue -Value {{ 'PLAIN=1'; 'API_TOKEN={word}' }} -PassThru
+}}
+"""
+        out = self.ps(stubs + "$spMostEvents = 3\n$log = Get-SecretPlacesLogTexts\n"
+                      "$classic = @($log.texts | Where-Object classic)\n"
+                      "\"cut $($log.cut) texts $($log.texts.Count) classic $($classic.Count) from $($classic[0].from)\"\n"
+                      "\"command $(Test-SecretPlacesCommandSecret ($classic[0].text -split \"`n\")[2])\"\n"
+                      "Get-SecretPlacesServiceVariables | ForEach-Object { \"$($_.scope)|$($_.name)|$($_.value.Length)\" }\n")
+        self.assertEqual(out.split("\n")[:4], ["cut True texts 4 classic 1 from RunShellScript", "command True",
+                                              "Service svc|PLAIN|1", f"Service svc|API_TOKEN|{len(word)}"])
+        self.put_win("ProgramData/x", "x\n")
+        texts = f"@(@{{ text = {quoted('x --password ' + word)}; from = 'S'; classic = $true }})"
+        system = (f"cmdkey = 0; 'powershell-log' = @{{ texts = {texts}; cut = $false }}; environment = @("
+                  f"@{{ scope = 'Service svc'; name = 'API_TOKEN'; value = '{word}' }}, @{{ unread = 2 }})")
+        found = self.found(self.look_win(system=system))
+        for one in (("secret-assignment", "PowerShell's classic log of S"),
+                    ("environment-name", "Service svc environment, variable API_TOKEN"),
+                    ("unread", "Services' registry keys")):
+            self.assertTrue(one in found, "Not found: " + " ".join(one))
+
+    def test_every_document_says_that_no_process_environment_was_read(self):
+        self.put_win("ProgramData/x", "x\n")
+        self.assertTrue("A process's own environment cannot be read on Windows, so none was"
+                        in self.look_win(system="cmdkey = 0")["notes"], "The note")
+
     def judged(self):
         return self.run_program([PYTHON, "-I", os.path.join(LIVE, "secret-places.py"), "judge", self.path("win.json")])
 
@@ -1113,7 +1625,8 @@ class Windows(Tree):
 
     def test_the_script_block_log_tells_whose_script_it_is_and_takes_no_code_for_a_secret(self):
         self.put_win("ProgramData/x", "x\n")
-        code = quoted("$x.PublicKeyToken = '31bf3856" + "ad364e35'; $plainPassword = 'Zq" + made(18) + "'")
+        code = quoted("$x.PublicKeyToken = '31bf3856" + "ad364e35'; $plainPassword = $securePassword")
+        literal = quoted("$plainPassword = 'Zq" + made(18) + "'")
         option = quoted("tool --password " + made(20))
         texts = (f"@{{ text = {code}; from = 'RunShellScript' }}", f"@{{ text = {option}; from = 'RunSysprep' }}")
         system = "cmdkey = 0; 'powershell-log' = @{ texts = @(%s); cut = $false }"
@@ -1124,6 +1637,9 @@ class Windows(Tree):
         os.remove(self.path("win.json"))
         self.look_win(system=system % texts)
         self.assertEqual(self.judged()[0], 1, "Another step's command")
+        os.remove(self.path("win.json"))
+        self.look_win(system=system % f"@{{ text = {literal}; from = 'RunShellScript' }}")
+        self.assertEqual(self.judged()[0], 1, "Another step's literal")
 
     def test_a_programs_words_cost_no_time_and_hide_no_assignment(self):
         self.put_win("ProgramData/words.exe", "\0token secret password api_key " * 100000 + "db_password = '" + made(20) + "'\n")

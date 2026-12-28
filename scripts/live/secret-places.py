@@ -194,7 +194,8 @@ def judge(doc, places, system):
         facts = ""
         if find["mode"] or find["owner"]:
             access = f"readers {find['mode']}" if windows else f"group {find['group']}, mode {find['mode']}"
-            size = f", {find['size']} bytes" if find["size"] else ""
+            # Elsewhere a size would tell a value's length.
+            size = f", {find['size']} bytes" if find["size"] and find["kind"] in ("leftover", "unread") else ""
             facts = f" (owner {find['owner']}, {access}{size})"
         if find["kind"] == "unread":
             more = f", and {why}" if wrongs else ""
