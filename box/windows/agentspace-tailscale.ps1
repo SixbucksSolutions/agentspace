@@ -26,8 +26,8 @@
 # - The key of -KeyStdin is one line of stdin. It is read only once a join is due, before DCV is stopped, and for a bounded
 #   time, and its form is checked. It MUST NOT be printed, logged, put in an error or given as an argument: Tailscale gets it
 #   as a file, made with its access rules in its create call, for SYSTEM, Administrators and agent alone, and deleted whatever
-#   came of the join. Every -Install and every -Join first deletes one that a power cut or a cut-off join left. What is said
-#   of the key is fixed words alone.
+#   came of the join. Every -Join first deletes one that a power cut or a cut-off join left, and so does every -Install once
+#   it holds its lock. What is said of the key is fixed words alone.
 # - With -KeyStdin a Tailscale that is still starting is waited for first, so that a host that joined long since is not
 #   joined again. A key that is not taken is 1, and no link is printed.
 # - A host joins as tag:agentspace-gpu and as nothing else, since the tailnet's policy gives that tag no way to another
@@ -50,7 +50,7 @@
 #   exit 0, on a host with no NVIDIA device; while an install runs; while a restart that an install asked for is still to
 #   come; when the pinned version is installed; and when the installer is there. Else it downloads the installer under
 #   another name, checks its SHA-256, and only then gives it its own name. When it fails it removes tailscale-fetch again.
-# - Where -Install has to install, it first waits for a -Fetch that still runs, for at most 900 seconds, and then moves the
+# - Where -Install has to install, it first waits for a -Fetch that still runs, for at most 300 seconds, and then moves the
 #   installer that -Fetch left to where it downloads to, before DCV is stopped. Its SHA-256 is checked there as a
 #   downloaded one's is. One that is not whole, or cannot be moved, is thrown away, and -Install downloads for itself: a
 #   fetch that failed MUST NOT fail an install. At its end, whatever its answer, -Install removes tailscale-fetch, unless
@@ -140,7 +140,7 @@ $keyLimitSeconds = 30
 # for a fetch that still runs; and how long a lock is tried for, since a scanner can hold it for a moment. In seconds.
 $busyWaitSeconds = 300
 $busyPauseSeconds = 3
-$fetchWaitSeconds = 900
+$fetchWaitSeconds = 300
 $lockSeconds = 3
 # How often a file that is still held is tried, busyPauseSeconds apart.
 $removeTries = 10
@@ -590,11 +590,11 @@ function Install-TailscaleVersion {
 
 # -Install, one at a time.
 function Invoke-TailscaleInstallAlone {
-    # What a cut-off join left. Its key is worth nothing after 10 minutes, so one that stays is no failure of an install.
-    [void](Remove-TailscaleKeyFile)
     $installLock = Open-TailscaleLock $installLockPath $lockSeconds
     if ($null -eq $installLock) { return @{ Code = 1; Text = 'Tailscale was not set up: another install of it is running on this host, so this one did nothing.' } }
     try {
+        # What a cut-off join left. Its key is worth nothing after 10 minutes, so one that stays is no failure of an install.
+        [void](Remove-TailscaleKeyFile)
         return Invoke-TailscaleInstall
     } finally {
         Clear-TailscaleFetch

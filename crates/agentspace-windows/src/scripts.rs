@@ -596,26 +596,32 @@ const GPU_PARTS: [(&str, &str, bool); 3] = [
 
 /// The GPU setup's ahead command (D244 B5, #0650): on a host whose first sync still runs, it waits for
 /// PowerShell 7 and for this build's own scripts, then runs the three `-Fetch` at the same time; with
-/// `installs` it fetches the viewer and Tailscale, and installs all four parts meanwhile. Run by Run Command under Windows PowerShell 5.1 as SYSTEM, sent
-/// as [`gpu_part`]'s is, and under the same three rules: it exits 0, its exit codes are only printed, and
-/// it holds no two braces in a row.
+/// `installs` it runs those of the viewer and Tailscale alone, and beside them the four `-Install`, the
+/// driver's among them, which fetches for itself. Run by Run Command under Windows PowerShell 5.1 as SYSTEM,
+/// and under [`gpu_part`]'s three rules: it exits 0, its exit codes are only printed, and it holds no two
+/// braces in a row.
 ///
 /// - **It prints one line**, `agentspace-result 0 <words>`, the words giving each piece, its exit code,
-///   `restart` for the one that asks for a restart and `none` for one that did not start, and its whole
-///   seconds; or `agentspace-result 1 <words>` when it did not get to its work.
-/// - **It waits for at most 20 minutes until PowerShell 7 is there and each of the four scripts has the
+///   `restart` for the one that asks for a restart, `none` for one that did not start and `late` for an install
+///   that was not begun in time, and its whole seconds; or `agentspace-result 1 <words>` when it did not get to
+///   its work. **Only a 0 says that nothing of it runs any more.**
+/// - **It has one clock from its start, of 7 minutes.** It begins no install after them. One that hangs is
+///   never stopped.
+/// - **It waits until those 7 minutes are over, and no longer, until PowerShell 7 is there and each of the four scripts has the
 ///   length and the SHA-256 of the one that this build holds**, and looks each second. So it runs no script of
 ///   an older version, and none that is half copied. It opens a script for a moment only, and only when its
 ///   length is right, and shares it with whoever replaces it.
 /// - **With `installs` it MUST NOT run beside another install.** It takes the mutex that an install's own
 ///   command takes ([`GPU_INSTALL_FIRST`]), at its very start and with no wait: when it cannot have it at
-///   once, it does nothing. It holds it to its end, so an install that is sent meanwhile waits for all of
-///   this. An install whose own command is gone is waited for too, in the 20 minutes above.
+///   once, it does nothing. It holds it until its last install has ended, and does not hold it while it waits
+///   for the fetches, so an install that is sent meanwhile waits for its installs alone. An install whose own
+///   command is gone is waited for too, in the 7 minutes above.
 /// - **It MUST NOT make the file `alive`**, whose rules `install.ps1` sets as it makes it: the proof of life is
 ///   stamped before each piece, and only where the file is there.
 /// - One piece that fails does not stop the next. The driver is installed beside the three others, which are
 ///   installed in a row, since Windows Installer takes one package at a time. Both at once was run three times on a
-///   GPU host, 2026-12-28.
+///   GPU host, 2026-12-28. The desktop is the last of the row: on a host that was set up before and whose driver is
+///   missing, its install waits for up to 5 minutes.
 fn gpu_ahead(gpu: &str, installs: bool) -> String {
     let scripts: Vec<String> = GPU_AHEAD_SCRIPTS
         .iter()
@@ -664,10 +670,12 @@ pub(crate) const GPU_AHEAD_SCRIPTS: [(&str, &[u8]); 4] = [
     ),
 ];
 
-/// [`gpu_ahead`]'s text. The wait goes by a stopwatch, since a new host's clock can be set while this runs. `3000 + 10` is the code of a restart, whose
-/// digits no command of the setup holds.
+/// [`gpu_ahead`]'s text. Its clock is a stopwatch, since a new host's clock can be set while this runs. `3000 + 10`
+/// is the code of a restart, whose digits no command of the setup holds.
 const GPU_AHEAD: &str = r#"$ErrorActionPreference = 'Continue'
 $ProgressPreference = 'SilentlyContinue'
+$clock = [Diagnostics.Stopwatch]::StartNew()
+$lateSeconds = 420
 $resultCode = '1'
 $line = ''
 $held = $true
@@ -711,6 +719,7 @@ $null = $piece.Child.Handle
 return $piece
 }
 function Wait-AheadPiece($Piece) {
+if ($Piece.Late) { return $Piece.Name + ' late' }
 try {
 $Piece.Child.WaitForExit()
 $code = [string]$Piece.Child.ExitCode
@@ -723,13 +732,12 @@ return $Piece.Name + ' ' + $code + $took
 <GATE>try {
 if (-not $held) { $line = 'Another install of the GPU setup is running, so nothing was done.' }
 else {
-$clock = [Diagnostics.Stopwatch]::StartNew()
 $come = $true
 while (-not (Test-AheadScripts) -or -not (Test-AheadClear)) {
-if ($clock.Elapsed.TotalMinutes -ge 20) { $come = $false; break }
+if ($clock.Elapsed.TotalSeconds -ge $lateSeconds) { $come = $false; break }
 Start-Sleep -Seconds 1
 }
-if (-not $come) { $line = 'PowerShell 7 and the scripts of this version were not there within 20 minutes, or another install still ran, so nothing was done.' }
+if (-not $come) { $line = 'PowerShell 7 and the scripts of this version were not there within 7 minutes, or another install still ran, so nothing was done.' }
 else {
 $fetches = @(
 <DRIVER>(Start-AheadPiece 'viewer' 'agentspace-dcv.ps1' '-Fetch'),
@@ -768,16 +776,23 @@ if ($others.Count -ne 0) { return $false }
 const GPU_AHEAD_DRIVER: &str = r#"(Start-AheadPiece 'driver' 'agentspace-gpu.ps1' '-Fetch -Gpu <GPU>'),
 "#;
 
-/// The installs. The driver's is started first and waited for last: its setup is not Windows Installer's, so it
-/// goes on beside the three others, which wait for each other. It fetches for itself, since a fetch of the driver
-/// beside its install would find that install running.
-const GPU_AHEAD_INSTALLS: &str = r#"$driver = Start-AheadPiece 'driver' 'agentspace-gpu.ps1' '-Install -Gpu <GPU>'
+/// The installs, each begun only while the command's clock allows it. The driver's is started first and waited for
+/// last: its setup is not Windows Installer's, so it goes on beside the three others, which wait for each other. It
+/// fetches for itself, since a fetch of the driver beside its install would find that install running. The mutex
+/// is then released, before the fetches are waited for.
+const GPU_AHEAD_INSTALLS: &str = r#"function Start-AheadInstall([string]$Name, [string]$File, [string]$Arguments) {
+if ($clock.Elapsed.TotalSeconds -ge $lateSeconds) { return New-Object PSObject -Property @{ Name = $Name; Child = $null; Late = $true } }
+return Start-AheadPiece $Name $File $Arguments
+}
+$driver = Start-AheadInstall 'driver' 'agentspace-gpu.ps1' '-Install -Gpu <GPU>'
 $done = @(
-(Wait-AheadPiece (Start-AheadPiece 'desktop' 'agentspace-desktop-setup.ps1' '-Install')),
-(Wait-AheadPiece (Start-AheadPiece 'route' 'agentspace-tailscale.ps1' '-Install')),
-(Wait-AheadPiece (Start-AheadPiece 'viewer' 'agentspace-dcv.ps1' '-Install')),
+(Wait-AheadPiece (Start-AheadInstall 'route' 'agentspace-tailscale.ps1' '-Install')),
+(Wait-AheadPiece (Start-AheadInstall 'viewer' 'agentspace-dcv.ps1' '-Install')),
+(Wait-AheadPiece (Start-AheadInstall 'desktop' 'agentspace-desktop-setup.ps1' '-Install')),
 (Wait-AheadPiece $driver)
 )
+try { $gate.ReleaseMutex() } catch { }
+$gate = $null
 $installed = '; installed: ' + ($done -join ', ')
 "#;
 

@@ -15,12 +15,15 @@
 //! - **The ahead command's installs go without the lease reads below, since no lease can hold that host.** Only a
 //!   host whose record is `ready` can get a `ready` lease (agentspace-driver-ec2, `place` and
 //!   `place_pending`), a record becomes `ready` only at a full run's step 8, under the run's lock
-//!   (`provision.rs`, `record_ready_for`), and no code takes a `ready` record out of it. No patch run can restart
-//!   the host under them either: the start before has waited for this boot's, and one that `sync` starts comes
-//!   after its login, and so restarts nothing (operator.md, The patch run and its restart rule).
-//! - **While an ahead command that installs is not known to have ended, one that AWS may have taken without
-//!   saying so among them, the driver is installed whatever its check says.** That install's command waits on the host for the ahead command's end, so once it has answered
-//!   nothing of the ahead command runs any more, and the restart cannot fall into one of its installs.
+//!   (`provision.rs`, `record_ready_for`), and no code takes a `ready` record out of it. No patch run restarts
+//!   the host under them either: the run's first `sync` logs in right after the ahead command is sent, and a patch
+//!   run restarts nothing once somebody has logged in since the boot (operator.md, The patch run and its restart
+//!   rule). The start before has waited for this boot's own patch run, but not on a host that has been up for 20
+//!   minutes or more.
+//! - **While an ahead command that installs is not known to have ended, the driver is installed first, before any
+//!   check.** That install's command waits on the host until no install of the ahead command runs any more, so no
+//!   check runs beside one, and the restart cannot fall into one. Known to have ended is its own result 0 alone:
+//!   any other result, and a send that AWS may have taken without saying so, count as not known.
 //! - **Every command goes by Session Manager's Run Command, never by ssh**, and is the platform
 //!   seam's (`HostPlatform::gpu_setup`). A part's own exit code comes back as text, in the one line
 //!   `agentspace-result <code> <line>`, since the agent on Windows takes a command that exits 3010 as
@@ -56,11 +59,14 @@ pub(crate) const AHEAD_COMMENT: &str = "agentspace provision: gpu ahead";
 /// How long Run Command may wait to deliver a command, in seconds, so that one the host never took
 /// cannot run later.
 pub(crate) const DELIVERY_SECONDS: u64 = 300;
+/// The same for the ahead command, the least that AWS takes: one that came later would only be in the way of the
+/// step's own installs.
+pub(crate) const AHEAD_DELIVERY_SECONDS: u64 = 30;
 /// The execution time of a part's check, and of a look at all of them, in seconds.
 pub(crate) const CHECK_SECONDS: u64 = 120;
 /// The execution time of a part's install, in seconds.
 pub(crate) const INSTALL_SECONDS: u64 = 1800;
-/// The execution time of the ahead command, in seconds: its own wait of 20 minutes and its work.
+/// The execution time of the ahead command, in seconds: the 7 minutes in which it begins its work, and that work.
 pub(crate) const AHEAD_SECONDS: u64 = 3600;
 /// How long the ahead command is tried to be sent, since the run waits meanwhile.
 pub(crate) const AHEAD_SEND_LIMIT: Duration = Duration::from_secs(30);
@@ -179,7 +185,13 @@ pub(crate) fn start_ahead(
     };
     let started = on.clock.now();
     let why = loop {
-        match send(on, command, AHEAD_SECONDS, AHEAD_COMMENT) {
+        match send(
+            on,
+            command,
+            AHEAD_SECONDS,
+            AHEAD_COMMENT,
+            AHEAD_DELIVERY_SECONDS,
+        ) {
             Ok(Sent::Taken { command_id, .. }) => {
                 note("ahead", Some(does));
                 return Some(Ahead {
@@ -219,13 +231,24 @@ pub(crate) fn start_ahead(
     None
 }
 
-/// Asks once whether `ahead` has ended, and notes its words, `ahead`, when it has. `false` is not known to have
-/// ended, whatever the reason: only the command's own answer says that nothing of it runs any more, and one that
-/// Run Command stopped can leave its install running. With `last` such an end is noted too, since nothing asks
-/// again. No answer is a failure, the lost sign-in's either, which the next call meets for itself.
-fn has_ended(on: &On<'_>, ahead: &Ahead, note: &dyn Fn(&str, Option<&str>), last: bool) -> bool {
+/// What is known of an ahead command's end.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum AheadEnd {
+    /// It gave the result 0: nothing of it runs any more.
+    Ended,
+    /// It gave another result, which says nothing of what still runs on the host, such as another install.
+    Told,
+    /// It has given none.
+    Unknown,
+}
+
+/// Asks once for the end of `ahead`, and notes its words, `ahead`, when it has given a result. **Only its own
+/// result 0 says that nothing of it runs any more**: one that Run Command stopped can leave its install running.
+/// With `last` such an end is noted too, since nothing asks again. No answer is a failure, the lost sign-in's
+/// either, which the next call meets for itself.
+fn end_of(on: &On<'_>, ahead: &Ahead, note: &dyn Fn(&str, Option<&str>), last: bool) -> AheadEnd {
     let Some(command_id) = ahead.command_id.as_deref() else {
-        return false;
+        return AheadEnd::Unknown;
     };
     let Ok(invocation) = on.aws.call(&Call {
         region: on.region,
@@ -234,7 +257,7 @@ fn has_ended(on: &On<'_>, ahead: &Ahead, note: &dyn Fn(&str, Option<&str>), last
         args: &["--command-id", command_id, "--instance-id", on.id],
         output: Output::Json,
     }) else {
-        return false;
+        return AheadEnd::Unknown;
     };
     let member = |name: &str| invocation.get(name).and_then(Value::as_str);
     let status = member("Status").unwrap_or_default();
@@ -242,7 +265,11 @@ fn has_ended(on: &On<'_>, ahead: &Ahead, note: &dyn Fn(&str, Option<&str>), last
         && let Some(said) = Said::read(member("StandardOutputContent").unwrap_or_default())
     {
         note("ahead", Some(&said.line));
-        return true;
+        return if said.code == DONE {
+            AheadEnd::Ended
+        } else {
+            AheadEnd::Told
+        };
     }
     if last
         && !matches!(
@@ -258,16 +285,17 @@ fn has_ended(on: &On<'_>, ahead: &Ahead, note: &dyn Fn(&str, Option<&str>), last
             )),
         );
     }
-    false
+    AheadEnd::Unknown
 }
 
 /// A full run's step (D206 N3): every part checked once, each one that does not work installed in
 /// order, one restart when any install asked for it, and then every part checked again until all work
 /// in one pass. With all three working at the first check it installs nothing and restarts nothing.
 ///
-/// `ahead` is what [`start_ahead`] gave. It is asked for its end once before the checks, and once more after
-/// the installs when it had not ended. While one that installs is not known to have ended, the driver is
-/// installed even when its check passes.
+/// `ahead` is what [`start_ahead`] gave. It is asked for its end once before the checks. **While one that
+/// installs is not known to have ended, the driver is installed before the parts are checked**, since that waits
+/// for its installs, and not again after, whatever the check says of it. One that has given no result is asked
+/// once more, after that install, or after the last one when it only fetches.
 ///
 /// `before_restart` is called once when a restart is due, after the last install and before the leases are read
 /// for the restart, for work that MUST NOT come after it. Its failure ends the step, with no restart.
@@ -292,57 +320,46 @@ pub(crate) fn set_up(
     let setup = setup_of(on)?;
     on.say
         .progress(&format!("Checking the GPU setup of {}...", on.id), None);
-    let unended = ahead.filter(|ahead| !has_ended(on, ahead, note, false));
-    let may_install = unended.is_some_and(|ahead| ahead.installs);
+    let end = ahead.map(|ahead| (ahead, end_of(on, ahead, note, false)));
+    // One that has given a result has no other to give.
+    let mut unasked = end.and_then(|(ahead, end)| (end == AheadEnd::Unknown).then_some(ahead));
+    let mut restart = false;
+    // The driver is the first part.
+    let driver = setup
+        .parts
+        .first()
+        .filter(|_| end.is_some_and(|(ahead, end)| ahead.installs && end != AheadEnd::Ended));
+    if let Some(driver) = driver {
+        restart |= install(on, driver, AHEAD_UNENDED, note, held)?;
+        if let Some(ahead) = unasked.take() {
+            end_of(on, ahead, note, true);
+        }
+    }
     let looked = send_until_taken(on, &setup.look_command, CHECK_SECONDS, None, Resend::Always)?
         .results(setup.parts.len())
         .map_err(|why| no_answer(on, unanswered(&setup.parts), &why))?;
     let mut due: Vec<(&GpuPart, String)> = Vec::new();
+    let mut all_work = true;
     for (n, (part, said)) in setup.parts.iter().zip(looked).enumerate() {
+        all_work &= said.code == WORKS;
         match said.code.as_str() {
-            // The driver is the first part.
-            WORKS if n == 0 && may_install => {
-                due.push((part, format!("{AHEAD_UNENDED} {}", said.line)))
-            }
             WORKS => {}
+            // There is no second install of it.
+            DOES_NOT_WORK if n == 0 && driver.is_some() => {}
             DOES_NOT_WORK => due.push((part, said.line)),
             _ if held()? => return Err(held_at(on, part.name, NOT_INSTALLED, &said.line)),
             _ => return Err(ended(on, part.name, "check", &said).into()),
         }
     }
-    if due.is_empty() {
+    if all_work && !restart {
         return Ok(());
     }
 
-    let mut restart = false;
     for (part, line) in due {
-        if held()? {
-            return Err(held_at(on, part.name, NOT_INSTALLED, &line));
-        }
-        note("installing", Some(&format!("{}: {line}", part.name)));
-        on.say.progress(
-            &format!(
-                "Installing the {} of the GPU setup of {}...",
-                part.name, on.id
-            ),
-            None,
-        );
-        let said = result_of(
-            on,
-            part,
-            &part.install_command,
-            INSTALL_SECONDS,
-            Resend::OnlyWhenNotTaken,
-        )?;
-        match said.code.as_str() {
-            DONE => {}
-            NEEDS_RESTART => restart = true,
-            _ => return Err(ended(on, part.name, "install", &said).into()),
-        }
-        note("installed", Some(&format!("{}: {}", part.name, said.line)));
+        restart |= install(on, part, &line, note, held)?;
     }
-    if let Some(ahead) = unended {
-        has_ended(on, ahead, note, true);
+    if let Some(ahead) = unasked {
+        end_of(on, ahead, note, true);
     }
     if restart {
         before_restart()?;
@@ -364,6 +381,42 @@ pub(crate) fn set_up(
             &format!("it still does not work after its setup: {}", bad.line()),
         ))
     })
+}
+
+/// One install of `part`, which `line` says why it is due, with its two lines of the log, and whether it asked for
+/// a restart. The leases are read right before it, and while one holds the host nothing is installed.
+fn install(
+    on: &On<'_>,
+    part: &GpuPart,
+    line: &str,
+    note: &dyn Fn(&str, Option<&str>),
+    held: &dyn Fn() -> Result<bool, Failure>,
+) -> Result<bool, Stop> {
+    if held()? {
+        return Err(held_at(on, part.name, NOT_INSTALLED, line));
+    }
+    note("installing", Some(&format!("{}: {line}", part.name)));
+    on.say.progress(
+        &format!(
+            "Installing the {} of the GPU setup of {}...",
+            part.name, on.id
+        ),
+        None,
+    );
+    let said = result_of(
+        on,
+        part,
+        &part.install_command,
+        INSTALL_SECONDS,
+        Resend::OnlyWhenNotTaken,
+    )?;
+    let restart = match said.code.as_str() {
+        DONE => false,
+        NEEDS_RESTART => true,
+        _ => return Err(ended(on, part.name, "install", &said).into()),
+    };
+    note("installed", Some(&format!("{}: {}", part.name, said.line)));
+    Ok(restart)
 }
 
 /// The quick start's check: the driver's alone, retried for [`DRIVER_LIMIT`], since its license can
@@ -416,7 +469,7 @@ const DOES_NOT_WORK: &str = "10";
 const DONE: &str = "0";
 const NEEDS_RESTART: &str = "3010";
 
-/// Why a driver whose check passes is installed all the same.
+/// Why the driver is installed before any check.
 const AHEAD_UNENDED: &str =
     "The ahead command is not known to have ended, so its end is waited for.";
 
@@ -736,7 +789,7 @@ fn try_once(
     seconds: u64,
     until: Option<Duration>,
 ) -> Result<Tried, Failure> {
-    match send(on, command, seconds, GPU_COMMENT)? {
+    match send(on, command, seconds, GPU_COMMENT, DELIVERY_SECONDS)? {
         Sent::Taken {
             command_id,
             through_profile,
@@ -760,8 +813,15 @@ enum Sent {
     Unknown(String),
 }
 
-/// One send of `command`, with `comment`, once Session Manager's agent is `Online`.
-fn send(on: &On<'_>, command: &str, seconds: u64, comment: &str) -> Result<Sent, Failure> {
+/// One send of `command`, with `comment`, once Session Manager's agent is `Online`. A command that the host has not
+/// taken within `delivery` seconds never runs.
+fn send(
+    on: &On<'_>,
+    command: &str,
+    seconds: u64,
+    comment: &str,
+    delivery: u64,
+) -> Result<Sent, Failure> {
     if let Some(why) = not_online(on)? {
         return Ok(Sent::NotTaken(why));
     }
@@ -778,7 +838,7 @@ fn send(on: &On<'_>, command: &str, seconds: u64, comment: &str) -> Result<Sent,
             "--comment",
             comment,
             "--timeout-seconds",
-            &DELIVERY_SECONDS.to_string(),
+            &delivery.to_string(),
             "--parameters",
             &parameters,
         ],

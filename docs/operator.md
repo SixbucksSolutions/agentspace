@@ -2613,7 +2613,7 @@ Windows spec's choice it rests on (N3 to N23; architect, 2026-11-26, for v0.12-T
 | **Its remote command form**: how every remote command of `sync`, `bootstrap`, `grow` and the push reaches the host's login shell (N4) | The operator's own POSIX shell text, run by `bash` ([What the laptop sends](#what-the-laptop-sends)) | The same | `powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand <b64>`, the one form, whatever shell `DefaultShell` names at that moment ([The remote command on Windows](#the-remote-command-on-windows)). A command that would pass 8,191 characters is never sent: its script goes by `scp` and runs with `-File` |
 | **Its patch check's question**, the command `up`'s wait and `sync`'s patch wait send (N6) | The question of [What up waits for](#what-up-waits-for), answered from `/run/agentspace/patched` and `agentspace-patch.service` | The same | A command that runs `C:\ProgramData\agentspace\agentspace-patch-check.ps1` under PowerShell 7, named by its full path, `C:\Program Files\PowerShell\7\pwsh.exe`, never `pwsh` by name (architect, 2026-11-26, for v0.12-T02, pin P18), and prints its one word, answered from the patch task and its markers ([The patch run and its restart rule](#the-patch-run-and-its-restart-rule)). It is sent to Run Command as a JSON value of `--parameters`, `{"commands":["<command>"]}`, as the horizon command is (pin P17), since the full path's quotes are read by the shorthand syntax. The answers and how they are read are unchanged |
 | **Its patch messages**: the phase message of a `pending` answer, and the command named in the deadline's and a failed run's messages (N19) | `Patching Ubuntu (dist-upgrade, reboot if the kernel changed)...`; `journalctl -u agentspace-patch` | The same | `Patching Windows (Windows Update, restart if an update needs one)...`; `cat C:/ProgramData/agentspace/patch.log`, which both Git Bash and Windows PowerShell read |
-| **Its GPU setup** (from v1.15; D206 N2, N3; [The GPU setup](#the-gpu-setup)): for each part, the command that checks it and the command that installs it, and the commands that make the restart's mark, ask for the restart and ask whether the mark is still there; from v1.19, the look, one command that checks all the parts at the same time (#0650), and the two ahead commands (D244 B5), one that fetches and one that installs too | None | None | Each part's script under PowerShell 7 by its full path, inside a command that exits 0 whatever the script's exit code and prints `agentspace-result <code> <line>`; the look, the three scripts' `-Check` in one such command, which starts all three before it waits for any and prints one such line for each, in the parts' order; the mark, the volatile registry key `HKLM\SOFTWARE\agentspace-restart`; and `shutdown.exe /r /t 5` by its full path. An ahead command holds the name, the length and the SHA-256 of each script it runs, of the bytes that `sync` sends, and exits 0 too. Each is sent to Run Command as a JSON value of `--parameters`, as the patch check is |
+| **Its GPU setup** (from v1.15; D206 N2, N3; [The GPU setup](#the-gpu-setup)): for each part, the command that checks it and the command that installs it, and the commands that make the restart's mark, ask for the restart and ask whether the mark is still there; from v1.19, the look, one command that checks all the parts at the same time (#0650), and the two ahead commands (D244 B5), one that fetches and one that installs too | None | None | Each part's script under PowerShell 7 by its full path, inside a command that exits 0 whatever the script's exit code and prints `agentspace-result <code> <line>`; the look, the three scripts' `-Check` in one such command, which starts all three before it waits for any and prints one such line for each, in the parts' order; the mark, the volatile registry key `HKLM\SOFTWARE\agentspace-restart`; and `shutdown.exe /r /t 1` by its full path. An ahead command holds the name, the length and the SHA-256 of each script it runs, of the bytes that `sync` sends, and exits 0 too. Each is sent to Run Command as a JSON value of `--parameters`, as the patch check is |
 | **Its Tailscale step** (from v1.15; D208 S9, S11; [Joining Tailscale by a key](#joining-tailscale-by-a-key)): the commands that ask for its address, install Tailscale and join it by a key | None: no Linux host has a GPU, so the step asks it nothing | None | `pwsh -NoProfile -File C:/ProgramData/agentspace/agentspace-tailscale.ps1` with `-Address`, `-Install` or `-Join -Name <name> -KeyStdin`, over ssh as the login user, whose shell is Git Bash by then |
 | **Its desktop's certificate script** (from v1.15, #0552), which prints the SHA-1 of the certificate DCV presents on the host at the address given, one of its own ([desktop](#desktop)) | None, as its proof script | The same | Windows PowerShell 5.1 lines that open TLS to port 8443 there. It MUST end with 3 only when the connection is refused, and with 4 only when it is not taken within 10 seconds, or an answer over it takes longer than 10. It ran on GPU hosts on 2026-12-26, for 127.0.0.1 and for the host's Tailscale address: its SHA-1 was the one DCV's viewer had shown, and it ended with 3 on a host with no DCV. Its exit 4 has not been seen on a host |
 | **Its horizon command**, the guard's send (N7) | Writes `/run/agentspace/lease-horizon` ([guard](#guard), step 7) | The same | Writes `C:\ProgramData\agentspace\lease-horizon` as the digits and an LF, or the digits alone, never with a CR, with `[IO.File]::WriteAllText` and the exact bytes (architect, 2026-11-26, for v0.12-T02, pin P12; [The horizon on a Windows host](#the-horizon-on-a-windows-host)). It is sent to Run Command as a JSON value of `--parameters`, `{"commands":["<command>"]}`, never the shorthand `commands=`, so its brackets, commas and quotes reach the host whole (architect, 2026-11-26, for v0.12-T02, pin P17). Its failure is the guard's failed send, as on Linux |
@@ -3110,7 +3110,7 @@ plants](conformance.md#e115-t01-s07s-cases-and-plants) lists them. No test makes
 | The checks, the installs in order, one restart after the last, the wait for the new boot and its patch run, and the checks again; an install never sent twice; a host with no GPU asked nothing; a host another lease holds only checked, and the lease that waits for its GPU refused; the log's `gpu` lines; and the note's cause `gpu` or `refused` | `conformance/operator/test-gpu-setup.ps1` |
 | Every bound; the old boot never taken for the new one; a host that did not restart told from one that did not come back; a command the restart ends early costing seconds; a part that never works; a lost sign-in from each call; and each send's exact arguments | Crate tests of `agentspace-sync`, `gpu_tests.rs` |
 | A quick start whose driver does not work going on as a full run | `conformance/operator/test-gpu-setup.ps1`, and `agentspace-sync`'s tests |
-| The ahead command (from v1.19): which hosts get which one, its place in a run, its failures, and the driver installed while it may still install; and Tailscale's step before a restart | `conformance/operator/test-gpu-setup.ps1` and `test-gpu-tailscale.ps1`, and `agentspace-sync`'s tests |
+| The ahead command (from v1.19): which hosts get which one, its place in a run, its failures, and the driver installed before any check while it may still install; and Tailscale's step before a restart | `conformance/operator/test-gpu-setup.ps1` and `test-gpu-tailscale.ps1`, and `agentspace-sync`'s tests |
 | Each command's text, and that its exit code is 0 whatever the script's | Crate tests of `agentspace-windows`, those that run it on Windows alone |
 | The three scripts, the restart and the new boot on a real host | Not shown by a check: the live check of D207 L5 |
 | A real account's vCPU limit, and the events a real CloudFormation writes for it | Not shown by a check: no stand-in is AWS |
@@ -5137,11 +5137,12 @@ never rotated. **A line is** (architect, 2026-11-20, for v0.07-T01):
   - **`gpu begun gpu=<model>`** comes first, `<model>` being `l4` or `l40s`. No other line has the field.
   - **`gpu installing reason=<part>: <line>`** and then **`gpu installed reason=<part>: <line>`** for each
     part that did not work, `<part>` being `driver`, `desktop` or `viewer`, and `<line>` the last line its
-    script printed. From v1.19 a driver that works is installed too while the ahead command may still install, and
-    its `<line>` then starts with `The ahead command is not known to have ended, so its end is waited for.`
-  - **`gpu ahead reason=<words>`** (from v1.19) comes once more when the ahead command is known to have ended, `<words>`
-    being what it printed: right after `gpu begun`, or after the last `gpu installed` when it had not ended before the
-    checks. When Run Command ended it with no result, the words there are `It gave no result (<status>).`
+    script printed. From v1.19 the driver is installed before any check while the ahead command may still install, and
+    the `<line>` of its `gpu installing` is then `The ahead command is not known to have ended, so its end is waited for.`
+  - **`gpu ahead reason=<words>`** (from v1.19) comes once more when the ahead command has given a result, `<words>`
+    being what it printed: right after `gpu begun`, or, when it had given none by then, after the `gpu installed` of the
+    driver that was installed before the checks, or after the last `gpu installed` when it only fetches. When Run Command
+    ended it with no result, the words there are `It gave no result (<status>).`
   - **`gpu restarting`**, then **`gpu restarted`** once the new boot has finished its patch run, when an
     install asked for a restart. **`gpu warning reason=<message>`** comes between the two when that patch
     run failed, which fails nothing.
@@ -5651,11 +5652,13 @@ a GPU host](#the-nvidia-driver-on-a-gpu-host)), so no run restarts the host unde
 
 **What the step does, in order:**
 1. **Checks all three.** When all work it is done: nothing is installed and nothing restarts. From v1.19 it checks them by
-   [one look](#the-look), and first asks once whether the ahead command has ended.
-2. **Installs each part that does not work**, in the table's order. An install that fails ends the step. **While an ahead
-   command that installs is not known to have ended, the driver is installed though its check passes**: that install
-   waits on the host for the ahead command, so once it has answered no install of the ahead command runs any more. **One
-   that AWS may have taken without saying so counts as one that has not ended.**
+   [one look](#the-look), and first asks once whether the ahead command has ended. **While an ahead command that installs
+   is not known to have ended, the step installs the driver first, before any check**: that install waits on the host for
+   the ahead command's installs, so once it has answered none of them runs any more, and no check runs beside one. **Only
+   the ahead command's own result 0 says that it has ended.** Any other result of it, and a send that AWS may have taken
+   without saying so, count as not known. One that has given no result is asked once more after that install.
+2. **Installs each part that does not work**, in the table's order. An install that fails ends the step. A driver that
+   was installed before the checks is not installed again, whatever they say of it.
 3. **Restarts the host once, after the last install, when any install asked for it**, and not when none
    did. From v1.19 [the host's Tailscale](#joining-tailscale-by-a-key) is set up right before that restart, and the leases
    are read after it. A restart ends every session on the host, so one MUST be asked for only then. It waits for the new boot for 15 minutes, and
@@ -5705,32 +5708,39 @@ it:
   - **Its installs need none of the lease reads that the step makes.** Only a host whose record is `ready` can get a
     `ready` lease, a record becomes `ready` only at the run's step 8, under the run's lock, and no code takes a `ready`
     record out of it.
-  - **No patch run can restart the host under them.** Step 5 waited for this boot's own, and one that `sync` starts comes
-    after its login, and so restarts nothing ([The patch run and its restart
-    rule](#the-patch-run-and-its-restart-rule)).
-- **It is sent once**, with the comment `agentspace provision: gpu ahead`, 5 minutes for its delivery and a time limit on
-  the host of 1 hour. It is tried again only when AWS surely did not take it, every 5 seconds for 30 seconds.
+  - **No patch run restarts the host under them.** The run's first `sync` logs in right after the ahead command is sent,
+    and a patch run restarts nothing once somebody has logged in since the boot ([The patch run and its restart
+    rule](#the-patch-run-and-its-restart-rule)). Step 5 has waited for this boot's own patch run, but not on a host that
+    has been up for 20 minutes or more ([Starting a host](#starting-a-host-and-waiting-for-it)).
+- **It is sent once**, with the comment `agentspace provision: gpu ahead` and a time limit on the host of 1 hour. **The
+  host takes it within 30 seconds or never**, the least that AWS allows, since one that came later would only be in the
+  way of the step's own installs. It is tried again only when AWS surely did not take it, every 5 seconds for 30 seconds.
 - **None of its failures is the run's.** One that is not sent is one `gpu warning` line, and whatever it ends in, the step
-  checks every part and installs what does not work. The step asks for its end at most twice, for the log and for rule 2
-  above, and never waits for it.
+  checks every part and installs what does not work. The step asks for its end at most twice, for the log and for rule 1
+  above, and never again once it has given a result. The driver's install of that rule is what waits for its installs.
 
 **On the host the ahead command does this**, as SYSTEM under Windows PowerShell 5.1:
 1. **It takes the mutex of the installs**, below, when it installs. When it cannot have it at once, it does nothing. It
-   holds it to its end, so an install that the step sends meanwhile waits for all of it.
+   holds it until the last of its installs has ended, and not while it waits for the fetches after that. An install that the
+   step sends meanwhile waits for it. **It has one clock from its start, of 7 minutes, and begins no install after them.** So
+   it holds the mutex for those 7 minutes and the length of the installs that had begun, which is meant to stay inside the
+   15 minutes that the step's install waits for it. One that hangs is never stopped, and then fails the run, as below.
 2. **It waits until PowerShell 7 is there and until each of the four scripts it runs has the SHA-256 of the one that the
-   operator holds**, for at most 20 minutes. So it MUST NOT run a script of another version, or one that is half copied.
+   operator holds**, until those 7 minutes are over and no longer. So it MUST NOT run a script of another version, or one that is half copied.
    When it installs it also waits for an install whose own command is gone. When any of these does not come, it does nothing.
 3. **It starts the fetches at the same time**: `agentspace-gpu.ps1 -Fetch`, `agentspace-dcv.ps1 -Fetch` and
    `agentspace-tailscale.ps1 -Fetch`. Each downloads and checks its pinned package and installs nothing. When it installs
    it leaves the driver's out, since the driver's install fetches for itself.
 4. **When it installs, it starts the installs at once, in two rows beside each other.** One is the driver's alone, whose
-   setup is not Windows Installer's. The other is the desktop, Tailscale and the viewer, each after the one before, since
-   Windows Installer installs one package at a time. The viewer's and Tailscale's take what was fetched, and wait for a
+   setup is not Windows Installer's. The other is Tailscale, the viewer and the desktop, each after the one before, since
+   Windows Installer installs one package at a time. The desktop is the last, since its install waits for up to 5 minutes on
+   a host that was set up before and whose driver is missing. The viewer's and Tailscale's take what was fetched, and wait for a
    fetch of their own that still runs. One that fails does not stop the others, and the step then does it again.
 5. **It ends when all of them have**, and prints one line, such as `agentspace-result 0 fetched: viewer 0 in 4 s, route 0
-   in 3 s; installed: desktop restart in 9 s, route 0 in 14 s, viewer 0 in 40 s, driver 0 in 117 s`. `route` is
-   Tailscale, a number is an exit code, `restart` is 3010, and `none` is a piece that did not start.
-   `agentspace-result 1 <why>` says that it did none of its work.
+   in 3 s; installed: route 0 in 14 s, viewer 0 in 40 s, desktop restart in 9 s, driver 0 in 117 s`. `route` is
+   Tailscale, a number is an exit code, `restart` is 3010, `none` is a piece that did not start, and `late` is an install
+   that was not begun in the 7 minutes. `agentspace-result 1 <why>` says that it did none of its work, or that it broke off.
+   **Only a 0 says that nothing of it runs any more.**
 
 It stamps the host's proof of life before each piece, and **MUST NOT make the file `alive`**, which `sync`'s install makes
 with its rules. It holds no key, and **the join of Tailscale stays over ssh alone**. It restarts nothing.
@@ -5754,7 +5764,8 @@ first stamps the host's proof of life, so that the host does not stop itself dur
 install running, and the AWS CLI can send one command twice by its own retries. So an install's command takes a
 mutex of the whole machine, `Global\agentspace-gpu-install`, then waits for any install still running whose own command is gone, 15 minutes in all.
 When one is still there, or the host's processes cannot be listed, it answers `none` and runs nothing. **An install
-that never ends stops every later one so, until the host is restarted.** This wait does not see an
+that never ends stops every later one so, until the host is restarted**, one of the ahead command's among them, and each
+such run fails. This wait does not see an
 installer that goes on after its script has died. The driver's own script does, and then changes nothing and answers 1.
 The script's output goes to files and its own process
 alone is waited for, so a program it leaves running does not hold the command.
@@ -12977,7 +12988,7 @@ twice and leaves no program running, and its last line says the result in words:
 | Form | Exit | Means |
 |---|---|---|
 | `-Check` | 0 | The desktop works, or the host has no NVIDIA device and needs none |
-| `-Check` | 10 | It does not work; the line names every fault |
+| `-Check` | 10 | It does not work, and the line names every fault; or a restart is still needed, and the line says that alone |
 | `-Install` | 0 | Done, or the host has no NVIDIA device and nothing was changed |
 | `-Install` | 3010 | A restart is needed; answered at each run until the restart has happened |
 | `-Install` | 1 | It failed; the line names the step |
@@ -12986,6 +12997,9 @@ twice and leaves no program running, and its last line says the result in words:
 - **Git Bash shows 3010 as 194**, since it keeps an exit code's low byte alone. A caller that tells them apart MUST read
   `$LASTEXITCODE` in PowerShell.
 - **`-Check` changes nothing and waits for nothing.**
+- **`-Check` is 10 while a restart that an `-Install` asked for in this boot is still to come** (from v1.19), whatever else
+  holds: `The desktop does not work: a restart is still needed, which an install in this boot asked for.` Only the lack of an
+  NVIDIA device is answered before it.
 - **A device list that cannot be read is not a host without an NVIDIA device:** `-Check` is then 10, `-Install` is 1 and
   changes nothing, and the sign-in's step notes it and looks again.
 - **The password** is random and set once, held in Windows' protected store (the LSA secret `DefaultPassword`) and
@@ -13109,8 +13123,8 @@ way but these:
 - **Tailscale is given it by a file**, as `--auth-key=file:C:\ProgramData\agentspace\tailscale-join-key`, and never as an argument.
   The file is made with its access rules in its one create call, never replacing one that is there: SYSTEM, Administrators and
   `agent`, each with full control, nobody else, and nothing inherited. **It is deleted whatever came of the join**, a throw included.
-- **Every `-Install`, and every `-Join`, with `-KeyStdin` or without, first deletes a key file that is there**, which a power cut
-  can leave, and a join that was cut off with its ssh connection. One that cannot be deleted ends a `-Join` with 1, before
+- **Every `-Join`, with `-KeyStdin` or without, first deletes a key file that is there, and so does every `-Install` once it
+  holds its lock.** A power cut can leave one, and a join that was cut off with its ssh connection. One that cannot be deleted ends a `-Join` with 1, before
   anything else is done, and does not stop an `-Install`: its key is worth nothing after 10 minutes.
 - **A key that Tailscale does not take is 1**, with DCV started again.
 - **Every word it says of the key is this script's own and fixed.** The key, any part of it, and the text of an error MUST NOT be
@@ -13787,7 +13801,7 @@ a warning on stderr and in `gpu.log`, and what follows depends on why:
    exit 1 here with no download**, since the same driver again changes nothing. With another version of the
    driver, or another license, it goes on.
 4. **What a `-Fetch` left is taken** (from v1.19), by moving the unpacked driver into `gpu-work`, and step 7 comes next.
-   A `-Fetch` that still runs is waited for first, for at most 900 seconds. **What is not whole, or cannot be moved, is
+   A `-Fetch` that still runs is waited for first, for at most 300 seconds. **What is not whole, or cannot be moved, is
    thrown away, and the install downloads for itself: a fetch that failed MUST NOT fail an install.** `gpu.log` says
    which it was: `Took what -Fetch left: the driver 621.40, unpacked`, or `What -Fetch left is thrown away: <why>`.
    **Then the room is checked: 8 GiB free on `C:`**, or 4 when it took what was fetched, or exit 1 with the GiB it has and
@@ -13823,8 +13837,9 @@ install and beside a check, and MUST NOT change what either answers.
   one meanwhile is exit 1, `another fetch is running on this host, so this one did nothing`.
 - **It first removes what an earlier fetch left that is not whole.**
 - **It has nothing to fetch, and exits 0 with the reason**: on a host with no NVIDIA device; while an install runs; while a
-  restart that an install asked for is still to come; when what is fetched already is whole; and where step 3 above would
-  download nothing, which it finds out in the same way.
+  restart that an install asked for is still to come; when what is fetched already is whole; when the driver works, which
+  it finds out as step 3 above does; and when `nvidia-smi` names the pinned version already, whatever its license reads or
+  the GPU is. An `-Install` that has to install that version all the same downloads for itself.
 - **Else it needs 8 GiB free, and does steps 5 and 6 above in `gpu-fetch`**, with the same pin, tries, limits and words. It
   sees that the setup program is there, and only then writes `gpu-fetch\ready`, the package's SHA-256 and LF. When it
   fails it removes the folder again.
@@ -14041,7 +14056,7 @@ tries for about 3 seconds, and is then exit 1 with nothing done.
    over. **With no service `dcvserver`, DCV is not there**, whatever the two say.
    - **2 GiB MUST be free on `C:`**, checked before any download.
    - **The package that a `-Fetch` left is taken** (from v1.19), by moving it into `dcv-work`, where its SHA-256 is checked
-     again. A `-Fetch` that still runs is waited for first, for at most 900 seconds. **One that is not whole, or cannot be
+     again. A `-Fetch` that still runs is waited for first, for at most 300 seconds. **One that is not whole, or cannot be
      moved, is thrown away, and the install downloads for itself: a fetch that failed MUST NOT fail an install.** The log
      says which it was, `Took what -Fetch left: <file>; its SHA-256 is the pinned one` or `What -Fetch left is thrown away:
      <why>`.

@@ -757,6 +757,7 @@ fn every_gpu_command_ends_by_exiting_zero_and_holds_no_double_brace() {
                 "<SAY>",
                 "<GATE>",
                 "<CLEAR>",
+                "<DRIVER>",
                 "<INSTALLS>",
                 "<SCRIPTS>",
                 "<GPU>",
@@ -831,7 +832,8 @@ fn the_ahead_commands_wait_for_the_scripts_that_sync_sends() {
 }
 
 /// The one that fetches holds nothing of an install. The other starts the driver's install first, which fetches for
-/// itself, and the three others in a row beside it, under the mutex of the installs, which it does not wait for.
+/// itself, and the three others in a row beside it, the desktop last, under the mutex of the installs, which it does
+/// not wait for and releases before it waits for the fetches.
 #[test]
 fn an_ahead_command_installs_only_under_the_installs_mutex_and_in_order() {
     for gpu in GPUS {
@@ -855,11 +857,12 @@ fn an_ahead_command_installs_only_under_the_installs_mutex_and_in_order() {
             "'agentspace-dcv.ps1' '-Fetch'",
             "'agentspace-tailscale.ps1' '-Fetch'",
             driver_install.as_str(),
-            "'agentspace-desktop-setup.ps1' '-Install'",
             "'agentspace-tailscale.ps1' '-Install'",
             "'agentspace-dcv.ps1' '-Install'",
+            "'agentspace-desktop-setup.ps1' '-Install'",
             "(Wait-AheadPiece $driver)",
             "ReleaseMutex()",
+            "$fetches | ForEach-Object { Wait-AheadPiece $_ }",
         ];
         for pair in order.windows(2) {
             assert!(at(pair[0]) < at(pair[1]), "{pair:?}");
@@ -867,6 +870,28 @@ fn an_ahead_command_installs_only_under_the_installs_mutex_and_in_order() {
         assert!(installs.contains("AbandonedMutexException"));
         // A list that fails leaves `$others` as it was, which is not empty.
         assert!(installs.contains("$others = @('not known')\ntry { $others = "));
+    }
+}
+
+/// The ahead command's one clock begins before all else that it does, and it is 7 minutes: the wait for the scripts
+/// ends at it, and every install, and nothing else, is begun by the function that asks it.
+#[test]
+fn an_ahead_command_begins_no_install_after_seven_minutes() {
+    for gpu in GPUS {
+        for (command, installs) in ahead_commands(gpu) {
+            let clock = command.find("[Diagnostics.Stopwatch]::StartNew()").unwrap();
+            assert_eq!(command.matches("StartNew()").count(), 1);
+            for later in ["Threading.Mutex", "Start-Process", "Get-CimInstance"] {
+                assert!(command.find(later).is_none_or(|at| clock < at), "{later}");
+            }
+            assert_eq!(command.matches("$lateSeconds = 420\n").count(), 1);
+            let asks = command.matches("TotalSeconds -ge $lateSeconds").count();
+            assert_eq!(asks, 1 + usize::from(installs));
+            assert!(command.contains("not there within 7 minutes"));
+            let begun = command.matches("'-Install").count();
+            assert_eq!(begun, if installs { 4 } else { 0 });
+            assert_eq!(command.matches("Start-AheadInstall '").count(), begun);
+        }
     }
 }
 
@@ -1512,10 +1537,10 @@ mod run {
         format!("s05-{}", dir.file_name().unwrap().to_str().unwrap())
     }
 
-    /// An ahead command's text for the throwaway folder: it waits for `scripts`' own bytes, and for at most 4
-    /// seconds; its mutex and what it takes for an install left behind are this test's own; and its PowerShell 7
+    /// An ahead command's text for the throwaway folder: it waits for `scripts`' own bytes; its clock is of
+    /// `seconds`; its mutex and what it takes for an install left behind are this test's own; and its PowerShell 7
     /// is Windows PowerShell's program.
-    fn ahead_text(dir: &Path, installs: bool, scripts: &[(&str, Vec<u8>)]) -> String {
+    fn ahead_text(dir: &Path, installs: bool, scripts: &[(&str, Vec<u8>)], seconds: u32) -> String {
         let [(fetch, _), (install, _)] = super::ahead_commands("l4");
         let mut text = if installs { install } else { fetch };
         for ((name, real), (_, stand_in)) in scripts::GPU_AHEAD_SCRIPTS.iter().zip(scripts) {
@@ -1530,7 +1555,7 @@ mod run {
                 r"C:\Program Files\PowerShell\7\pwsh.exe",
                 plain(&powershell()),
             ),
-            ("TotalMinutes -ge 20", "TotalSeconds -ge 4".to_string()),
+            ("$lateSeconds = 420", format!("$lateSeconds = {seconds}")),
         ] {
             assert!(text.contains(real), "{real}");
             text = text.replace(real, &own);
@@ -1570,8 +1595,8 @@ mod run {
     }
 
     /// Each fetch waits for the other, so two in a row would never end. The viewer's waits for the desktop's install,
-    /// so the installs do not wait for the fetches. The driver's install waits for the viewer's to end, and the
-    /// desktop's for the driver's to begin, so the driver's goes on beside the three others.
+    /// so the installs do not wait for the fetches. The driver's install waits for the desktop's to end, and
+    /// Tailscale's for the driver's to begin, so the driver's goes on beside the three others.
     #[test]
     fn an_ahead_command_fetches_at_the_same_time_and_installs_the_driver_beside_the_others() {
         let dir = scratch("ahead");
@@ -1582,9 +1607,9 @@ mod run {
             };
             let first = match name {
                 "gpu" => {
-                    "[IO.File]::WriteAllText($dir + '\\gpu-installing', ''); Wait-File 'dcv-installed'"
+                    "[IO.File]::WriteAllText($dir + '\\gpu-installing', ''); Wait-File 'desktop-setup-installed'"
                 }
-                "desktop-setup" => "Wait-File 'gpu-installing'",
+                "tailscale" => "Wait-File 'gpu-installing'",
                 _ => "",
             };
             format!(
@@ -1601,10 +1626,10 @@ mod run {
             .unwrap()
             .set_modified(old)
             .unwrap();
-        let said = run_ahead(&dir, &ahead_text(&dir, true, &scripts));
+        let said = run_ahead(&dir, &ahead_text(&dir, true, &scripts, 420));
         assert_eq!(
             without_seconds(&said),
-            "agentspace-result 0 fetched: viewer 0 in N s, route 0 in N s; installed: desktop 0 in N s, route 0 in N s, viewer 0 in N s, driver 0 in N s"
+            "agentspace-result 0 fetched: viewer 0 in N s, route 0 in N s; installed: route 0 in N s, viewer 0 in N s, desktop 0 in N s, driver 0 in N s"
         );
         let installs: Vec<String> = ahead_log(&dir)
             .into_iter()
@@ -1613,12 +1638,12 @@ mod run {
         assert_eq!(
             installs,
             [
-                "desktop-setup install begins",
-                "desktop-setup install ends",
                 "tailscale install begins",
                 "tailscale install ends",
                 "dcv install begins",
                 "dcv install ends",
+                "desktop-setup install begins",
+                "desktop-setup install ends",
             ]
         );
         let log = ahead_log(&dir);
@@ -1643,12 +1668,86 @@ mod run {
             .to_string()
         });
         put(&dir, &scripts);
-        let said = run_ahead(&dir, &ahead_text(&dir, true, &scripts));
+        let said = run_ahead(&dir, &ahead_text(&dir, true, &scripts, 420));
         assert_eq!(
             without_seconds(&said),
-            "agentspace-result 0 fetched: viewer 0 in N s, route 1 in N s; installed: desktop restart in N s, route 1 in N s, viewer 0 in N s, driver 0 in N s"
+            "agentspace-result 0 fetched: viewer 0 in N s, route 1 in N s; installed: route 1 in N s, viewer 0 in N s, desktop restart in N s, driver 0 in N s"
         );
         assert!(!dir.join("agentspace").join("alive").exists());
+    }
+
+    /// Tailscale's install ends only once the clock is over, so the two after it are not begun, and the driver's,
+    /// which had begun, is waited for to its end.
+    #[test]
+    fn an_ahead_command_begins_no_install_once_its_clock_is_over() {
+        let dir = scratch("ahead-late");
+        let scripts = ahead_stand_ins(&dir, |name| {
+            match name {
+                "tailscale" => "if ($Install) { Start-Sleep -Seconds 32 }",
+                "gpu" => "Start-Sleep -Seconds 36",
+                _ => "",
+            }
+            .to_string()
+        });
+        put(&dir, &scripts);
+        let said = run_ahead(&dir, &ahead_text(&dir, true, &scripts, 30));
+        assert_eq!(
+            without_seconds(&said),
+            "agentspace-result 0 fetched: viewer 0 in N s, route 0 in N s; installed: route 0 in N s, viewer late, desktop late, driver 0 in N s"
+        );
+        let log = ahead_log(&dir);
+        assert!(log.contains(&"gpu installl4 ends".to_string()), "{log:?}");
+        for never in ["dcv install", "desktop-setup"] {
+            assert!(!log.iter().any(|line| line.starts_with(never)), "{log:?}");
+        }
+    }
+
+    /// The viewer's fetch ends only once this test has had the mutex, which the command so releases before it waits
+    /// for the fetches, and after its last install.
+    #[test]
+    fn an_ahead_command_releases_the_mutex_before_it_waits_for_the_fetches() {
+        let dir = scratch("ahead-release");
+        let scripts = ahead_stand_ins(&dir, |name| {
+            match name {
+                "dcv" => "if ($Fetch) { Wait-File 'had' }",
+                "gpu" => "[IO.File]::WriteAllText($dir + '\\gpu-installing', '')",
+                _ => "",
+            }
+            .to_string()
+        });
+        put(&dir, &scripts);
+        let text = ahead_text(&dir, true, &scripts, 420);
+        let taker = format!(
+            r"$gate = New-Object System.Threading.Mutex($false, '{}'); if ($gate.WaitOne(45000)) {{ [IO.File]::AppendAllText('{1}\log.txt', 'had' + [char]10); [IO.File]::WriteAllText('{1}\had', ''); $gate.ReleaseMutex() }}",
+            ahead_mutex(&dir),
+            plain(&dir)
+        );
+        let said = std::thread::scope(|scope| {
+            let run = scope.spawn(|| run_ahead(&dir, &text));
+            // The mutex is the command's by the time that its first install runs.
+            for _ in 0..600 {
+                if dir.join("gpu-installing").exists() {
+                    break;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(100));
+            }
+            let taken = command(&dir)
+                .args(["-NoProfile", "-NonInteractive", "-Command", &taker])
+                .status()
+                .unwrap();
+            assert!(taken.success());
+            run.join().unwrap()
+        });
+        assert!(
+            said.starts_with("agentspace-result 0 fetched: viewer 0 in "),
+            "{said}"
+        );
+        let log = ahead_log(&dir);
+        let at = |line: &str| log.iter().position(|l| l == line).unwrap();
+        for before in ["desktop-setup install ends", "gpu installl4 ends"] {
+            assert!(at(before) < at("had"), "{log:?}");
+        }
+        assert!(at("had") < at("dcv fetch ends"), "{log:?}");
     }
 
     #[test]
@@ -1656,7 +1755,7 @@ mod run {
         let dir = scratch("ahead-fetch");
         let scripts = ahead_stand_ins(&dir, |_| String::new());
         put(&dir, &scripts);
-        let text = ahead_text(&dir, false, &scripts);
+        let text = ahead_text(&dir, false, &scripts, 420);
         assert!(!text.contains(&ahead_mutex(&dir)));
         assert_eq!(
             without_seconds(&run_ahead(&dir, &text)),
@@ -1670,7 +1769,7 @@ mod run {
     fn an_ahead_command_runs_nothing_until_every_script_is_this_versions() {
         let dir = scratch("ahead-wait");
         let scripts = ahead_stand_ins(&dir, |_| String::new());
-        let late = "agentspace-result 1 PowerShell 7 and the scripts of this version were not there within 20 minutes, or another install still ran, so nothing was done.\r\n";
+        let late = "agentspace-result 1 PowerShell 7 and the scripts of this version were not there within 7 minutes, or another install still ran, so nothing was done.\r\n";
         for (n, installs) in [(0, false), (3, true)] {
             for wrong in [
                 None,
@@ -1687,13 +1786,13 @@ mod run {
                     None => std::fs::remove_file(&path).unwrap(),
                     Some(bytes) => std::fs::write(&path, bytes).unwrap(),
                 }
-                assert_eq!(run_ahead(&dir, &ahead_text(&dir, installs, &scripts)), late);
+                let text = ahead_text(&dir, installs, &scripts, 4);
+                assert_eq!(run_ahead(&dir, &text), late);
                 assert!(ahead_log(&dir).is_empty());
             }
         }
         // The last one comes while the command waits.
-        let text =
-            ahead_text(&dir, false, &scripts).replace("TotalSeconds -ge 4", "TotalSeconds -ge 120");
+        let text = ahead_text(&dir, false, &scripts, 120);
         put(&dir, &scripts[1..]);
         let _ = std::fs::remove_file(dir.join("agentspace").join(scripts[0].0));
         let said = std::thread::scope(|scope| {
@@ -1712,7 +1811,7 @@ mod run {
         let dir = scratch("ahead-mutex");
         let scripts = ahead_stand_ins(&dir, |_| String::new());
         put(&dir, &scripts);
-        let text = ahead_text(&dir, true, &scripts);
+        let text = ahead_text(&dir, true, &scripts, 4);
 
         // Holds the mutex until its stdin ends.
         let holder = format!(
@@ -1757,8 +1856,8 @@ mod run {
         assert!(ahead_log(&dir).is_empty());
 
         // Free again, it installs.
-        let said = run_ahead(&dir, &text);
-        assert!(said.contains("; installed: desktop 0 in "), "{said}");
+        let said = run_ahead(&dir, &ahead_text(&dir, true, &scripts, 420));
+        assert!(said.contains("; installed: route 0 in "), "{said}");
     }
 
     #[test]

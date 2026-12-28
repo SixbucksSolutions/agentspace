@@ -41,7 +41,7 @@
 #      fails here, with nothing downloaded, when the pinned driver is there already and lists a GPU of
 #      another model than the asked one, licensed as the workstation, since the same driver again would
 #      change nothing.
-#   4. Needs gpu-work gone. It waits for a -Fetch that still runs, for at most 900 seconds, and then takes
+#   4. Needs gpu-work gone. It waits for a -Fetch that still runs, for at most 300 seconds, and then takes
 #      the unpacked driver that -Fetch left, when it is whole, by moving it into gpu-work, and goes on at 7.
 #      What is not whole, or cannot be moved, is thrown away, and -Install downloads for itself: a fetch that
 #      failed MUST NOT fail an install. C: needs 8 GiB free, or 4 when it took what was fetched.
@@ -66,7 +66,9 @@
 #      and the setup program is there.
 #   2. Has nothing to fetch, exit 0, on a host with no NVIDIA device, whatever was asked; while an install
 #      runs; while a restart that an install asked for is still to come; when an earlier fetch of this boot is
-#      whole; and when -Install would download nothing, which it finds out as step 3 above does.
+#      whole; when the driver works, which it finds out as step 3 above does; and when nvidia-smi names the
+#      pinned version, whatever the license reads or the GPU is, since the pin is there. An -Install that has
+#      to install it all the same downloads for itself.
 #   3. Needs 8 GiB free on C:, and does steps 5 and 6 above in gpu-fetch. It sees that the setup program is
 #      there, and only then writes gpu-fetch\ready.
 # When it fails it removes gpu-fetch again.
@@ -111,7 +113,7 @@ $checkWaitSeconds = 60
 $unpackLimitSeconds = 900
 $askAgainMilliseconds = 3000
 # How long an install waits for a fetch that still runs.
-$fetchWaitSeconds = 900
+$fetchWaitSeconds = 300
 # How often a file or a folder that is still held is tried, askAgainMilliseconds apart.
 $removeTries = 10
 $downloadTries = 3
@@ -375,7 +377,8 @@ function Invoke-AgentspaceBounded([string]$FilePath, [string[]]$ArgumentList, [i
 }
 
 # The check, made once. Kind says what was found, and Text says it in words: the driver when it works,
-# and the reason when it does not. It writes nothing.
+# and the reason when it does not. Driver is the version that nvidia-smi names, where it named one of a driver
+# that does not work. It writes nothing.
 function Get-AgentspaceGpuCheck {
     if ([string]::IsNullOrEmpty($smiPath) -or -not (Test-Path -LiteralPath $smiPath -PathType Leaf)) {
         return @{ Kind = 'not-installed'; Text = 'the NVIDIA driver is not installed' }
@@ -416,8 +419,8 @@ function Get-AgentspaceGpuCheck {
     }
 
     if ($gpus.Count -eq 0) {
-        if ($asked -ne '') { return @{ Kind = 'no-gpu'; Text = ('nvidia-smi lists no GPU, and an ' + $asked + ' was asked') } }
-        return @{ Kind = 'no-gpu'; Text = 'nvidia-smi lists no GPU' }
+        if ($asked -ne '') { return @{ Kind = 'no-gpu'; Text = ('nvidia-smi lists no GPU, and an ' + $asked + ' was asked'); Driver = $driver } }
+        return @{ Kind = 'no-gpu'; Text = 'nvidia-smi lists no GPU'; Driver = $driver }
     }
     $found = $gpus
     if ($asked -ne '') {
@@ -432,6 +435,7 @@ function Get-AgentspaceGpuCheck {
         return @{
             Kind = 'model'
             Text = ('nvidia-smi lists ' + (@($gpus | ForEach-Object { $_.Name }) -join ', ') + ' and not the asked ' + $asked)
+            Driver = $driver
             Settled = ($driver -ceq $GpuDriverVersion -and $licensed.Count -gt 0)
         }
     }
@@ -441,9 +445,9 @@ function Get-AgentspaceGpuCheck {
         if ($reads.StartsWith('Licensed', [StringComparison]::Ordinal)) {
             $product = $found[0].Product
             if ($product -eq '') { $product = 'nothing' }
-            return @{ Kind = 'license'; Text = ('the ' + $found[0].Name + ' is licensed as ' + $product + ', not ' + $GpuLicenseProduct) }
+            return @{ Kind = 'license'; Text = ('the ' + $found[0].Name + ' is licensed as ' + $product + ', not ' + $GpuLicenseProduct); Driver = $driver }
         }
-        return @{ Kind = 'license'; Text = ('the license of the ' + $found[0].Name + ' reads ' + $reads) }
+        return @{ Kind = 'license'; Text = ('the license of the ' + $found[0].Name + ' reads ' + $reads); Driver = $driver }
     }
     if ($driver -eq '') { $driver = 'of no version given' }
     $text = $licensed[0].Name + ', driver ' + $driver
@@ -806,7 +810,7 @@ function Get-AgentspaceNoFetchReason {
     # As an install does, so that one bad answer never fetches over a working driver.
     $check = Wait-AgentspaceGpuCheck $askAgainKinds
     if ($check.Kind -ceq 'works') { return ($check.Text + ', so nothing was fetched') }
-    if ($check.Settled) { return ($check.Text + ', and the driver is already the pinned ' + $GpuDriverVersion + ', so nothing was fetched') }
+    if ($check.Driver -ceq $GpuDriverVersion) { return ($check.Text + ', and the driver is already the pinned ' + $GpuDriverVersion + ', so nothing was fetched') }
     return ''
 }
 

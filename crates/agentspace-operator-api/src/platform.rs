@@ -147,8 +147,9 @@ pub struct GpuSetup {
     /// runs, and never waited for. It waits for the scripts by itself, fetches what the parts' installs need
     /// and prints one `agentspace-result <code> <words>` line. It installs nothing.
     pub ahead_fetch_command: String,
-    /// The ahead command that fetches, and installs meanwhile what it can, for a host that no lease can
-    /// hold. No install command of [`GpuSetup::parts`] runs beside it: each waits for its end.
+    /// The ahead command that fetches, and installs meanwhile the parts and the host's Tailscale, for a host
+    /// that no lease can hold. No install command of [`GpuSetup::parts`] runs beside its installs: each waits
+    /// until the last of them has ended. Its code is `0` only when nothing of it runs any more.
     pub ahead_install_command: String,
 }
 

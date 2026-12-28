@@ -47,7 +47,7 @@
 #   2. Answers 3010 again, with nothing started, while dcv-restart was written this boot (N2). It is written
 #      as soon as msiexec asks for a restart, so that whatever fails after that does not lose it.
 #   3. Passes over the install when the pinned version is there, its service too. Else it needs 2 GiB free on
-#      C:. It waits for a -Fetch that still runs, for at most 900 seconds, and then takes the package that
+#      C:. It waits for a -Fetch that still runs, for at most 300 seconds, and then takes the package that
 #      -Fetch left, by moving it into dcv-work, when its SHA-256 is the pinned one there. One that is not, or
 #      that cannot be moved, is thrown away, and the package is downloaded into dcv-work in at most 3 tries: a
 #      fetch that failed MUST NOT fail an install. The SHA-256 is checked before anything opens the package.
@@ -175,7 +175,7 @@ $downloadPauseSeconds = 5
 $busyWaitSeconds = 300
 $busyPauseSeconds = 3
 # How long an install waits for a fetch that still runs.
-$fetchWaitSeconds = 900
+$fetchWaitSeconds = 300
 
 function Write-AgentspaceError([string]$Text) {
     [Console]::Error.WriteLine($Text)

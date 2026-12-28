@@ -33,6 +33,9 @@ const MARK: &str = "make the boot mark";
 const RESTART: &str = "ask for a restart";
 const BOOT: &str = "ask which boot";
 const PARTS: [&str; 3] = ["driver", "desktop", "viewer"];
+/// Why the driver is installed before any check.
+const AHEAD_UNENDED: &str =
+    "The ahead command is not known to have ended, so its end is waited for.";
 /// What each part's check says while the part does not work.
 const MISSING: [&str; 3] = [
     "No driver: nvidia-smi was not found.",
@@ -1659,7 +1662,8 @@ fn the_ahead_command_is_sent_once_and_not_waited_for() {
             sent.args[at + 1].clone()
         };
         assert_eq!(after("--comment"), AHEAD_COMMENT);
-        assert_eq!(after("--timeout-seconds"), "300");
+        // Delivered within 30 seconds or never.
+        assert_eq!(after("--timeout-seconds"), "30");
         let parameters: Value = serde_json::from_str(&after("--parameters")).unwrap();
         assert_eq!(parameters["executionTimeout"], json!(["3600"]));
         assert_eq!(host.now.get(), Duration::ZERO);
@@ -1721,6 +1725,9 @@ fn an_ahead_command_that_aws_may_have_taken_counts_as_one_that_has_not_ended() {
             assert_eq!(host.count(Cmd::Install(0)), usize::from(installs));
             assert_eq!(host.installs(), usize::from(installs), "{reply:?}");
             assert_eq!(ahead_asks(&host), 0, "{reply:?}");
+            let sent: Vec<Cmd> = host.sends()[1..].iter().map(|sent| sent.cmd).collect();
+            let want = [Cmd::Install(0), Cmd::Look];
+            assert_eq!(sent, want[usize::from(!installs)..], "{reply:?}");
         }
     }
 }
@@ -1797,19 +1804,49 @@ fn an_ahead_command_that_ended_is_noted_and_changes_nothing_else() {
             assert_eq!(ahead_asks(&host), 1);
         }
     }
-    // One that did not get to its work has ended too.
-    let host = Host::ready();
-    host.next(
-        Cmd::Ahead(true),
-        &[Reply::Result("1", "Another install is running.")],
-    );
-    assert_eq!(after_ahead(&host, true), Ok(()));
-    assert_eq!(host.trace()[0], "note ahead: Another install is running.");
-    assert_eq!(host.installs(), 0);
+}
+
+/// Only the result 0 says that nothing of the ahead command runs any more. Any other is noted, and not asked for
+/// again, and the driver's install, which waits on the host for what may still run there, is sent before any check
+/// and though every part works. One that only fetches has nothing to wait for.
+#[test]
+fn an_ahead_command_that_gave_another_result_than_0_has_the_driver_installed_first() {
+    for code in ["1", "none", "3010"] {
+        let refused = || {
+            let host = Host::ready();
+            let reply = Reply::Result(code, "Another install is running.");
+            host.next(Cmd::Ahead(true), std::slice::from_ref(&reply));
+            host.next(Cmd::Ahead(false), std::slice::from_ref(&reply));
+            host
+        };
+        let host = refused();
+        assert_eq!(after_ahead(&host, true), Ok(()));
+        assert_eq!(
+            host.trace(),
+            [
+                "note ahead: Another install is running.",
+                &format!("note installing: driver: {AHEAD_UNENDED}"),
+                "install driver",
+                &installed(0),
+                "look"
+            ],
+            "{code}"
+        );
+        assert_eq!(ahead_asks(&host), 1, "{code}");
+
+        let host = refused();
+        assert_eq!(after_ahead(&host, false), Ok(()));
+        assert_eq!(
+            host.trace(),
+            ["note ahead: Another install is running.", "look"],
+            "{code}"
+        );
+    }
 }
 
 /// While one that installs may still run, the driver's install, which waits for it on the host, is sent
-/// though its check passes, and that is the one install more.
+/// before the parts are checked and though every one works, and that is the one install more. Nothing is checked
+/// again after it when the look finds all three working.
 #[test]
 fn an_ahead_command_that_may_still_install_has_the_driver_installed() {
     let unended = [
@@ -1828,16 +1865,20 @@ fn an_ahead_command_that_may_still_install_has_the_driver_installed() {
         assert_eq!(host.installs(), 1, "{reply:?}");
         assert_eq!(ahead_asks(&host), 2, "{reply:?}");
         no_restart(&host);
-        let notes = host.with(|s| s.notes.clone());
-        assert!(
-            notes.contains(&(
-                "installing".to_string(),
-                Some(format!(
-                    "driver: The ahead command is not known to have ended, so its end is waited for. {}",
-                    WORKS[0]
-                ))
-            )),
-            "{notes:?}"
+        let trace: Vec<String> = host
+            .trace()
+            .into_iter()
+            .filter(|line| !line.starts_with("note ahead"))
+            .collect();
+        assert_eq!(
+            trace,
+            [
+                &format!("note installing: driver: {AHEAD_UNENDED}"),
+                "install driver",
+                &installed(0),
+                "look"
+            ],
+            "{reply:?}"
         );
 
         // One that only fetches changes nothing on the host that the restart could cut off.
@@ -1860,8 +1901,83 @@ fn a_question_of_the_ahead_commands_end_is_never_a_failure() {
     assert_eq!(host.count(Cmd::Install(0)), 1);
 }
 
-/// It is asked once more after the installs, before the restart, and its end is noted then, in words of the
-/// run's own when it gave none.
+/// No check is sent before the driver's first install has answered. A look that still says that the driver does not
+/// work, as while a restart is due, has it installed no second time; the restart that it asked for is made, once,
+/// and whatever the others ask.
+#[test]
+fn a_driver_installed_before_the_look_is_not_installed_again() {
+    for (there, exits, others) in [
+        ([false, true, true], ["3010", "0", "0"], vec![]),
+        ([true; 3], ["3010", "0", "0"], vec![]),
+        ([false; 3], ["3010", "3010", "0"], vec![1, 2]),
+        ([false; 3], ["0", "3010", "0"], vec![1, 2]),
+    ] {
+        let host = Host::new(there, exits);
+        host.next(Cmd::Ahead(true), &[Reply::Hang]);
+        let set = after_ahead(&host, true);
+        agentspace_run::forget_ready_instance();
+        assert_eq!(set, Ok(()), "{exits:?}");
+        let mut want = vec![
+            format!("note installing: driver: {AHEAD_UNENDED}"),
+            "install driver".to_string(),
+            installed(0),
+        ];
+        want.extend(install_trace(&others, true));
+        assert_eq!(without_boot(host.trace()), want, "{exits:?}");
+        // The first poll of the install came before the look was sent, and so did its last.
+        let install_ended = host.with(|s| {
+            let of_driver = |i: &&Invocation| i.cmd == Cmd::Install(0);
+            let polls = &s.invocations.iter().find(of_driver).unwrap().polls;
+            *polls.last().unwrap()
+        });
+        assert!(host.sends_of(Cmd::Look)[0].at >= install_ended);
+        assert_eq!(host.count(Cmd::Install(0)), 1, "{exits:?}");
+        assert_eq!(host.count(Cmd::Restart), 1, "{exits:?}");
+    }
+
+    // With no restart asked for, a driver that still does not work is looked at again to the bound, and named.
+    let host = Host::missing(0, "0");
+    host.with(|s| s.stuck[0] = true);
+    host.next(Cmd::Ahead(true), &[Reply::Hang]);
+    assert_eq!(
+        after_ahead(&host, true).unwrap_err().failure().message,
+        part_failed(
+            "driver",
+            &format!("it still does not work after its setup: {}", MISSING[0])
+        )
+    );
+    assert_eq!(host.installs(), 1);
+    assert!(host.count(Cmd::Look) > 2);
+    no_restart(&host);
+}
+
+/// The leases are read right before the driver's first install too, and one that fails ends the step there.
+#[test]
+fn a_driver_is_installed_before_the_look_only_on_a_host_that_no_lease_holds() {
+    let host = Host::ready();
+    host.with(|s| s.held_from = Some(1));
+    host.next(Cmd::Ahead(true), &[Reply::Hang]);
+    let Err(Stop::Held(failure)) = after_ahead(&host, true) else {
+        panic!("The host is held");
+    };
+    assert_eq!(failure.message, held_message("driver", AHEAD_UNENDED));
+    assert!(host.trace().is_empty(), "{:?}", host.trace());
+    assert_eq!(host.with(|s| s.held_asked), 1);
+
+    let host = Host::new([true; 3], ["1", "0", "0"]);
+    host.next(Cmd::Ahead(true), &[Reply::Hang]);
+    assert_eq!(
+        after_ahead(&host, true).unwrap_err().failure().message,
+        part_failed(
+            "driver",
+            &format!("its install ended with 1: {}", INSTALLED[0])
+        )
+    );
+    assert_eq!(host.count(Cmd::Look), 0);
+}
+
+/// It is asked once more after the driver's install, before the parts are checked, and its end is noted then, in
+/// words of the run's own when it gave none. One that only fetches is asked once more after the installs.
 #[test]
 fn an_ahead_command_that_ends_during_the_installs_is_noted_after_them() {
     let host = Host::new([true, false, true], ["0", "3010", "0"]);
@@ -1876,9 +1992,19 @@ fn an_ahead_command_that_ends_during_the_installs_is_noted_after_them() {
             .unwrap_or_else(|| panic!("{line}: {trace:?}"))
     };
     let noted = at(&format!("note ahead: {AHEAD_SAYS}"));
-    assert!(at("install driver") < at("install desktop") && at("install desktop") < noted);
-    assert!(noted < at(BEFORE_RESTART) && at(BEFORE_RESTART) < at("mark"));
+    assert!(at("install driver") < noted && noted < at("look"));
+    assert!(at("look") < at("install desktop") && at("install desktop") < at(BEFORE_RESTART));
+    assert!(at(BEFORE_RESTART) < at("mark"));
     assert_eq!(host.count(Cmd::Restart), 1);
+    assert_eq!(ahead_asks(&host), 2);
+
+    let host = Host::missing(1, "0");
+    let ahead = host.start_ahead(false).unwrap();
+    host.with(|s| s.trace.clear());
+    assert_eq!(host.stopped_after("l4", Some(&ahead)), Ok(()));
+    let mut want = install_trace(&[1], false);
+    want.insert(want.len() - 1, format!("note ahead: {AHEAD_SAYS}"));
+    assert_eq!(host.trace(), want);
 
     let host = Host::ready();
     host.next(
