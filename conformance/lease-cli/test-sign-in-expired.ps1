@@ -27,6 +27,7 @@
 #   SI1 to SI11   An expired or missing sign-in: `sign_in_expired`, the pinned message, and nothing written.
 #   SG1 to SG5    A sign-in that works: the command as without the check, and exactly one check, for the current region.
 #   OF1 to OF8    A check that fails for any other reason, or does not end: the command goes on, and says nothing.
+#   OF9           The harness, not the check: a pwsh that a stand-in starts waits for no other PowerShell (#0635).
 #   NC1 to NC6    The commands that make no check.
 #   W1 to W7      A `--wait`: when it checks again, and what it does when the sign-in has expired by then.
 #   AI1           The account ID the check's call answers is in no output and no file.
@@ -403,6 +404,33 @@ Use-PvLab -Name "OF8 ($other; the 20-second bound): A create whose check does no
   if ($r.Seconds -lt 18 -or $r.Seconds -gt 60) { $p.Add("The command took $([int]$r.Seconds) seconds, not about 20") }
   $child = Get-SiChildProblem -Lab $lab -Name 'si'
   if ($child) { $p.Add($child) }
+  return , $p
+}
+
+# What OF8 and W4 to W6 stand on: a pwsh that a stand-in starts in a home of its own runs at once, whatever another
+# PowerShell of this Windows session does. PowerShell's telemetry would hold it at the mutex below until the mutex's
+# owner ends, with the processor idle, which gives these cases' time-outs (#0635; conformance.md, The harness).
+Use-PvLab -Name "OF9 (conformance.md, The harness; #0635): A pwsh started in a throwaway home runs at once while another process holds the mutex of PowerShell's telemetry (no plant: a check of the harness)" -Body {
+  param($lab)
+  $p = New-SiProblems
+  $childEnv = Get-ConformanceChildEnvironment -ConformanceHome $lab
+  # Asked by itself, since the start below would also pass by a value of the caller's own.
+  if ($childEnv['POWERSHELL_TELEMETRY_OPTOUT'] -cne '1') { $p.Add('The harness does not turn PowerShell''s telemetry off') }
+  $mutex = $null
+  $own = $false
+  try {
+    $mutex = [Threading.Mutex]::new($false, 'CreateUniqueUserId')
+    # One that cannot be had is held by another process, which is the same thing to the start below.
+    try { $own = $mutex.WaitOne(0) } catch [Threading.AbandonedMutexException] { $own = $true }
+    $pwshExe = [Diagnostics.Process]::GetCurrentProcess().MainModule.FileName
+    $limit = 30
+    $r = Start-ConformanceProcess -FilePath $pwshExe -Arguments @('-NoProfile', '-NonInteractive', '-Command', 'exit 7') -ChildEnvironment $childEnv -TimeoutSeconds $limit
+    if ($r.TimedOut) { $p.Add("The pwsh had not ended after $limit seconds, while the mutex was held") }
+    elseif ($r.ExitCode -ne 7) { $p.Add("The pwsh ended with exit $($r.ExitCode), not 7") }
+  } finally {
+    if ($own) { $mutex.ReleaseMutex() }
+    if ($null -ne $mutex) { $mutex.Dispose() }
+  }
   return , $p
 }
 
