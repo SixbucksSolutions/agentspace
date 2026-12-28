@@ -12033,3 +12033,106 @@ RFC 2119 keywords; the capitals are load-bearing. **Terry, 2026-12-28,** of D242
 - **S6, there is one contract to point at,** the first part of the user guide (Terry, the same day: "I want to be able to point to the strict but fair contract in the docs and say, "much like crimes, ignorance is not a defense. If you did not read the warnings and what we provide, that is a whole lot of YOUR PROBLEM""). It has both sides, and binds a project that has not read it. A change of what agentspace owes MUST go in there first, and to each project's keeper before it takes effect (architect).
 - **S7, agentspace's own side has its MUSTs** (Terry, the same day: "We MUST ensure all data marked to persist between leases survives bit identical, to the extend possible by the EBS SLA noting loss of a zone will cause loss of data"). The guide has them under "What agentspace promises of a disk". **What it is said of is the set of files** (Terry, right after: "I meant the SET of files is retained 100% (meaning every file that was there still is _and no extra_) and contents of all files are bit idential within EBS data durability contract"), and not of the disk's blocks, since a smaller disk cannot be the same block for block (#0614), and so a disk that takes another's place MUST be compared with it before the old one goes. **The limit is AWS's durability figure and not its service level agreement,** which is about uptime alone and has no word on lost data: 99.8% to 99.9% a year for gp3, in one zone. AWS has gp3 disks kept in two zones as well, at 99.9999% by the same page. Nothing uses them, and their price was not read.
 - **S4, the numbers:** #0639 stays v1.19 and #0641 v1.20. Then #0640 is v1.21, #0615 v1.22, #0643 v1.23, #0614 v1.24, #0338 v1.25, #0626 v1.26, #0645 v1.27, #0337 v1.28, #0642 v1.29 and #0622 v1.30. D242's reasons for the order stand.
+
+## D244: v1.19's design: the laptop says it once, AWS makes only the machine, and there is no image
+
+RFC 2119 keywords; the capitals are load-bearing. The architect's, 2026-12-28, for #0639, under Terry's goal "Faster from EC2 create to running workloads" (D240 N3) and his leave to choose the way. **What is measured below was read that day** from CloudFormation's events, every `provision.log` on the laptop, and the first-boot logs of agentspace's own host. **None of the new ways has been tried, and every aim is an estimate.**
+
+**Where the time goes, for one host made alone:**
+
+| Part | New Linux host | New Windows host, no GPU | A changed size, Linux |
+|---|---|---|---|
+| AWS makes the stack | 175 s, **131 of them the instance profile alone**, 17 the role, 9 the security group, 14 the machine, 3 the alarm | The same 175 s | 23 s |
+| The rest of the deploy step | About 16 s | About 20 s | About 16 s |
+| It starts and answers | 6 s | 63 s | 5 s |
+| First sync | 82 to 88 s | 143 s | 73 s |
+| Bootstrap | 29 to 45 s | 55 s | 11 s |
+| Second sync | 75 to 78 s | 95 s | 77 s |
+| `create` to `ready` | About 7 minutes | About 9 minutes | About 3.5 minutes |
+
+- **The Linux host itself works for about 50 seconds:** 18 at its first boot, 4 for the install, 22 for the bootstrap and a few for the patch run. The rest is AWS's profile, which every host makes anew, and the laptop, which opens about 20 connections one after another.
+- **A connection costs 3.1 to 3.3 seconds to a host that is up,** and more in a host's first 20 minutes. The laptop sends about 0.65 MB a second, so the localswim program, 14.3 MB, takes about 25 seconds, and each of the two syncs sends it.
+- **A GPU adds 6 minutes 8 seconds:** the driver 2:07, the desktop 0:10, DCV 0:45, the restart 2:33, the check after it 0:14, and the looks between; then Tailscale 0:58. They run one after another, and after the bootstrap.
+
+**The aims:** a new Linux host in 2 minutes, a Windows one in 4, one with a GPU in 8, and a changed size in under 1. #0639 guessed 2, 4 and 6. Six is given up, since the restart alone takes 2:33.
+
+- **B1, one role, one instance profile and one security group for each system and region,** in a stack of their own, `agentspace-shared`, made once by a command. A new host's stack is given them and makes its machine and its alarm alone. They have the rights each host's own have today, no more. The role `agentspace-stacks` may make them already, so **no new AWS right is asked for**.
+  - **A host's stack that has its own role keeps it.** An update MUST NOT replace or restart anything for this, and the user data MUST stay as it is, byte for byte, since a change of it restarts a Windows host.
+  - **A region with no `agentspace-shared` gives a host its own role, as today.** A run never waits for it and never makes it.
+- **B2, `aws cloudformation deploy` stays.** It looks at the stack each 30 seconds, so a new host's stack MUST end inside the first 30. A program of our own that looks more often would change about 40 conformance files for a few seconds.
+- **B3, a new host is set up over two connections that are open at the same time.** The first carries one compressed archive of all that is small: the system files, the CA's line, `CLAUDE.md` and the bootstrap. A script on the host then does the install, the patch run, the bootstrap, the swap file and Codex's rules, in one go. The second carries the localswim program meanwhile, compressed. The push of the tokens stays as it is.
+  - **The second sync goes away.** It was there for the swap file (D132) and to read the install's warnings back (D138 S1). The host's script makes the swap file after the bootstrap, and its warnings come back on the same connection. **The full run's fingerprint is recorded when that script says it is done**, in place of `resync done`.
+  - **A host whose patch run restarts it** is connected to again, and the script goes on from what is done, since each of its steps can be run again.
+- **B4, a changed size is a deploy and a quick start** when the host's fingerprint is the same and the size alone differs. A GPU that comes or goes is still a full run.
+- **B5, on Windows what can be fetched is fetched at the same time,** the driver, DCV and Tailscale among them, from the moment PowerShell 7 is there. Windows Installer installs one package at a time, so installs that use it stay in a row. One restart, as today.
+- **B6, no image in this release.** On Linux it could save about 30 seconds of the 50. On a GPU host it could save perhaps 2.5 minutes, and costs a copy to rebuild at each release, for each region. **#0626's experiment 2 decides it, with this release's numbers.**
+- **B7, hosts made ahead are not in it either.** A stopped host is not sure to start (D239), and its disk is paid for.
+- **B8, a fast host MUST be the same as one made the old way.** A program compares two hosts: packages, agentspace's files with their owner, mode and hash, services, tasks and settings. Every difference is on a list with its reason, or is a fault. It looks for a secret where none was before (#0639, 3 and 4).
+- **B9, what comes after `ready` is measured, and not changed:** a clone of agentspace's repository and its first build, on each system. What a project needs on its host is the project's.
+- **B10, a run's log says how long each step took,** so the next one who asks need not work it out.
+
+## D245: v1.19's layout: six stories at once, then two
+
+RFC 2119 keywords; the capitals are load-bearing. Laid out by D214 on Terry's words of 2026-12-28: "Lay it out without asking me, stories, turns, staffing and hosts, and push it. Start nothing that builds." D244 is the design. **Nothing starts until he turns the key.**
+
+| Story | Card | Carries | Estimate | Dev lead | Where |
+|---|---|---|---|---|---|
+| E1.19-T01-S01, AWS makes only the machine | #0646 | B1, B2 | 3 h | 1 | EC2 |
+| E1.19-T01-S02, a new Linux host is set up over two connections | #0647 | B3 | 4 h | 2 | EC2 |
+| E1.19-T01-S03, a changed size needs no new set-up | #0648 | B4, B10 | 2.5 h | 3 | EC2 |
+| E1.19-T01-S04, a Windows host installs its tools side by side | #0649 | B5 | 3 h | 4 | EC2 |
+| E1.19-T01-S05, a GPU host fetches while it installs | #0650 | B5 | 3 h | 5 | EC2 |
+| E1.19-T01-S06, new hosts are timed and compared by one program | #0651 | B8, B9 | 3 h | 6 | EC2 |
+| E1.19-T02-S01, Windows and every `sync` take the same way | #0652 | B3 | 3.5 h | 2 | EC2 |
+| E1.19-T02-S02, a project chooses its GPU desktop's size | #0653 | #0587 | 2.5 h | 5 | EC2 |
+
+**The work graph.** T01's six wait on nothing. **T02-S01 needs T01-S02's code,** the way over two connections, and T01-S04's script. **T02-S02 needs T01-S05 merged,** since both change the files of DCV and the desktop. T02 starts by itself once every pull request of T01 is merged.
+
+**#0587 comes forward from v1.29** (#0642): Xpired's daily work needs it, it is small, and it is shown on the GPU host this release needs anyway. A project sets the size on its host by a command there. No lease, state file or contract changes for it.
+
+**The pins:**
+- **P1, one owner a file,** by each card's "Owns". `provision.rs` is wanted by three: S02 has the steps from the first sync to the record, S03 the quick start and its choice, and the log's line, S05 the one call of the GPU's set-up. Each changes its own functions alone.
+- **P2, S02 leaves `sync` by hand as it is,** and Windows on the old way, so T01 has both ways side by side. **T02-S01 MUST delete the old one.** A release with both is not done.
+- **P3, the seam:** S02 gives the platform seam one new row, the set-up's archive, its script and its command. A platform without it takes the old way. S04 writes the Windows script so that one command does the install and the bootstrap, and gives it no row.
+- **P4, the order of the merges is the order they are ready in.**
+- **P5, a new host for a try is made by the pushed commit's own programs,** under a state folder of its own on the laptop, never the installed ones, and never on a project's host.
+- **P6, the first answer decides:** S01 makes one real stack with a shared role in the turn's first half hour. If AWS still takes its two minutes, the architect stops S01 and says so.
+
+**The staffing,** 20 agents at once in T01, six of them dev leads. Each dev lead is Opus/high:
+
+| Story | Agents, each with its model and effort | Why it is split so |
+|---|---|---|
+| T01-S01 | Implementer, Opus/high; case-writer, Sonnet/high, beside it; reviewer, Opus/high, after both | Rust and template against conformance cases: about 40 minutes of 3.5 hours |
+| T01-S02 | Implementer-laptop and implementer-host, Opus/high; case-writer, Sonnet/high, beside them; reviewer, Opus/high, after all three | The archive's form is pinned on the card, so its two ends are apart: about 2 hours of 6 |
+| T01-S03 | Implementer, Opus/high; case-writer, Sonnet/high, beside it; reviewer, Opus/high, after both | About 30 minutes of 3 hours |
+| T01-S04 | Implementer, Opus/high; test-writer, Sonnet/high, beside it; reviewer, Opus/high, after both | About 40 minutes of 3.5 hours |
+| T01-S05 | Implementer, Opus/high; test-writer, Sonnet/high, beside it; reviewer, Opus/high, after both | About 40 minutes of 3.5 hours |
+| T01-S06 | Timer-writer, Sonnet/high; comparer-writer, Sonnet/high, and secrets-writer, Sonnet/high, beside it; reviewer, Opus/high, after all three | Three programs in files of their own: about 1.5 hours of 4.5 |
+| T02-S01 | Implementer-windows and implementer-sync, Opus/high; case-writer, Sonnet/high, beside them; reviewer, Opus/high, after all three | The Windows row and `sync`'s call are apart: about 1.5 hours of 5 |
+| T02-S02 | Implementer, Opus/high; test-writer, Sonnet/high, beside it; reviewer, Opus/high, after both | About 30 minutes of 3 hours |
+
+The times saved are the architect's estimates.
+
+**The resources,** by what the turn waits on:
+
+| What | How much | What it buys |
+|---|---|---|
+| Windows test hosts | **24,** `xl`, no GPU: four for each of dev leads 1 to 5, four for the architect | A whole Windows run on 4 hosts is about 9 minutes (D239), so each lead has its own with nobody before it. With fewer, five leads' runs would queue |
+| New hosts to try and to time | **Up to 16 at one time,** Linux and Windows, each retired as soon as its answer is read | They are the thing under test. The final check makes an old and a new one of each system side by side, three times |
+| GPU hosts | **2** of the 16, `g6.4xlarge` | One made the old way beside one made the new way, and T02-S02's look |
+| agentspace's own host | `2xl` with `--memory 128`, 32 vCPUs | High water mark: 20 agents. v1.18 was planned at 22 there on this size, one step above the fit (D239) |
+| Its disk for builds | `0639-build-output`, 128 GiB | v1.18 used 22 GiB at its end, v1.17 38 |
+
+**The rest:**
+- **L1, the turns' estimates are 4 hours and 3.5,** 7.5 in all, above D220 E6's six, since Windows takes the way that Linux builds first. They are no cap. Sessions are `Agentspace Inception v1.19 T01 dev lead <n> (EC2)`; dev leads 2 and 5 go on with T02's stories in the same sessions, so nothing has to be started then. The plan is [plans/v1.19.json](plans/v1.19.json).
+- **L2, the key has two parts, some 5 minutes apart.** Terry's paste to the keeper comes first: agentspace's lease grows, which ends the architect's program. Then he opens the architect's session again, and his word there starts the dev leads, since the app starts a session only on a turn of his. It starts five by itself, so the sixth is one click of his at that moment. **Nothing waits on him after that.** The Windows test hosts are made when the first of them is needed (D239 R2).
+- **L3, the hosts' life:** made within 30 minutes of their need, stopped while idle, retired when their last use is over and by 4 hours after they were made. What is still due then gets new ones.
+- **L4, the live check is the epic's done-when,** after the last merge, with `main`'s programs beside v1.18's:
+  - **Three rounds** of an old and a new host at the same moment, on `linux/arm64`, `linux/amd64` and `windows/amd64`; one pair with a GPU; one new host of each system made alone; and a changed size, up and down, on Linux and Windows.
+  - **S06's comparison of each new host with its old twin** shows no difference that is not on the list, and no secret.
+  - **A lease placed, a data disk made, a stop and a start, a `sync` by hand,** on one new host of each system.
+  - **A host made by v1.18 takes the new programs** at its next full run, its files on its data disk the same by hash.
+  - **The clone and the first build are timed** on each system.
+  - The whole Windows check at `main` twice, and the workspace on Linux.
+- **L5, the aims are aims.** A release that comes out slower than D244 says is told as it is, with the reason. It is done when each system is faster than its old twin in every round and L4 has passed.
+- **L6, the install,** on Terry's word given ahead: L4 has passed and no lease is `pending`. The keeper makes `agentspace-shared` in us-east-2 first, then installs, restarts the keeper program and syncs agentspace's host. Each project's host takes the new files at its next full run.

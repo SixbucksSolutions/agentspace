@@ -584,8 +584,13 @@ lease API: projects ask for compute and get a way to SSH in, without knowing wha
 - **v1.18-T01 ran 10:28am to 2:13pm Eastern, 2026-12-28,** on Terry's one word, seven dev leads on agentspace's EC2 host and one on the laptop, 28 Windows test hosts and then 16 more. It merged ten stories, #0629 to #0638, the
   last as 4884167d. Its rulings are D239's R1 to R17, and its run record is [docs/runs/v1.18-t01.md](docs/runs/v1.18-t01.md). **The whole Windows check ran ten times at `main` on test hosts:** 224,300 passed, 0 failed.
   **v1.18 is in Completed** (Terry, 3:14pm that day), and so `milestones.json` holds none.
-- **What is in a release, and the order of the releases, is the architect's since 2026-12-28** (D241 to D243): v1.19 (#0639), from a new host to work running on it, much faster, is next. **The architect who plans it reads [docs/handoff-v1.19.md](docs/handoff-v1.19.md) first**; it stands alone. The user guide begins with
+- **What is in a release, and the order of the releases, is the architect's since 2026-12-28** (D241 to D243). The user guide begins with
   [the contract](docs/using-agentspace.md#the-contract) since that day, and a change of what agentspace owes MUST go in there first.
+- **v1.19 (#0639), from a new host to work running on it, much faster, is laid out on Terry's word** (2026-12-28: "Lay it out without asking me, stories, turns, staffing and hosts, and push it. Start nothing
+  that builds"; its design D244, its layout D245): eight stories, #0646 to #0653, in Ready For Work: T01's six at once, #0646 to #0651, 4 hours, then T02's two, #0652 and #0653, 3.5 hours, on
+  agentspace's EC2 host. Its plan is [docs/plans/v1.19.json](docs/plans/v1.19.json). **There is no image in it:** a new Linux host itself works for about 50 of its 385 to 420 seconds, and the rest is one AWS object that every host
+  makes anew and the laptop's own connections. **Nothing starts until he turns the key.** **The architect who runs it reads [docs/handoff-v1.19.md](docs/handoff-v1.19.md) first**; it stands alone.
+- **agentspace's own lease is an `m` with 16 GiB since 3:49pm Eastern, 2026-12-28,** on Terry's word ("let's drop you to a small or medium planning instance"), and a release's own size comes with its key.
 - **v1.17's and v1.18's programs were installed on the laptop at 3:17pm Eastern, 2026-12-28,** one release build of c07f49e9, whose program sources are `main`'s (8 files, all hashes equal), on Terry's word
   for v1.18, the keeper program restarted on it with its four holders kept, and agentspace's own host synced at 3:18pm. **A disk line has its size alone now:** `iops=` and `mbps=` MUST be left out, and no project's programs raise a disk.
 - **agentspace's own old connection name, `agentspace-project.agentspace`, is switched off** on Terry's word (done by 12:07pm Eastern, 2026-12-25; D199), by ssh
