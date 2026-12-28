@@ -15,6 +15,10 @@ use super::times::parse_utc;
 /// What step 6's line says after `<time> ` when its patch wait ended on `failed`, exactly.
 pub const PATCH_FAILED_LINE: &str = "sync done; the patch run failed, see the host's journal";
 
+/// What the log says of a new host in us-east-2 when the region has no `agentspace-shared`, which is how
+/// the stand-ins answer (#0646).
+pub const UNSHARED: &str = "This host's stack makes its own role and security group, about 2 minutes longer: us-east-2 has no stack agentspace-shared; 'agentspace-operator shared -Region us-east-2' makes one.";
+
 /// One of a run's own lines.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LogLine {
@@ -83,7 +87,7 @@ pub fn parse_log_line(line: &str) -> Option<LogLine> {
         None => (outcome, None),
     };
     if ![
-        "begun", "done", "failed", "refused", "left", "warning", "aws",
+        "begun", "done", "failed", "refused", "left", "warning", "aws", "unshared",
     ]
     .contains(&outcome)
     {
@@ -97,6 +101,10 @@ pub fn parse_log_line(line: &str) -> Option<LogLine> {
     // `aws` is `deploy`'s alone, from v1.13: AWS's reason for a failed stack deploy, just before the
     // step's `failed` line (D193 X6).
     if outcome == "aws" && (step != "deploy" || reason.is_none()) {
+        return None;
+    }
+    // `unshared` is `deploy`'s alone, from v1.19 (#0646).
+    if outcome == "unshared" && (step != "deploy" || reason.as_deref() != Some(UNSHARED)) {
         return None;
     }
     // `refused` and `left` are `place`'s alone, from v0.09 (operator.md, provision, Its log; pin
@@ -143,13 +151,22 @@ impl Rig {
             .map(|b| String::from_utf8_lossy(&b).into_owned())
     }
 
-    /// The run's own lines in the host's log, in order.
+    /// The run's own lines in the host's log, in order, less each `deploy unshared` in its place, right
+    /// before the `deploy` step's next line. provision.rs's test of the whole log holds that line.
     pub fn own_log_lines(&self, project: &str) -> Vec<LogLine> {
-        self.provision_log(project)
+        let mut lines: Vec<LogLine> = self
+            .provision_log(project)
             .unwrap_or_default()
             .lines()
             .filter_map(parse_log_line)
-            .collect()
+            .collect();
+        let steps: Vec<String> = lines.iter().map(|l| l.step.clone()).collect();
+        let mut n = 0;
+        lines.retain(|l| {
+            n += 1;
+            l.outcome != "unshared" || steps.get(n).map(String::as_str) != Some("deploy")
+        });
+        lines
     }
 
     /// The names of the run's own lines, such as `run begun`, in order.

@@ -113,6 +113,20 @@ fn the_log_holds_the_runs_own_lines_alone_and_the_programs_output_goes_to_its_st
         let say = rig.say();
         rig.succeeded(rig.do_provision(&say, PROJECT), "provision");
         check_log_holds_own_lines_alone(rig, PROJECT);
+        let log = rig.provision_log(PROJECT).unwrap_or_default();
+        let deploy: Vec<&str> = log
+            .lines()
+            .filter_map(|l| l.split_once(' '))
+            .map(|(_, line)| line)
+            .take(3)
+            .collect();
+        rig.check(
+            deploy.len() == 3
+                && deploy[0] == "run begun"
+                && deploy[1] == format!("deploy unshared reason={}", common::provlog::UNSHARED)
+                && deploy[2].starts_with("deploy done"),
+            &format!("The log MUST say why the new host shares nothing, right after `run begun`: {deploy:?}"),
+        );
     }) else {
         return;
     };
