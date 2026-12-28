@@ -7146,25 +7146,40 @@ mod host_deploy_and_provision {
         }
 
         /// A record that somebody else changed after the deploy is left as it is: one that holds a member
-        /// again, and one that is not `ready` any more.
+        /// again, either one alone or both, one that is not `ready` any more, and one with no instance, as
+        /// the choice's record has none either.
         #[test]
         fn a_record_somebody_else_changed_is_left_as_it_is() {
-            let changes: [fn(&mut Host); 3] = [
-                |r| r.full_run_at = Some("2026-12-01T00:00:00Z".to_string()),
-                |r| {
-                    r.full_run_at = Some("2026-12-01T00:00:00Z".to_string());
-                    r.fingerprint = Some(Fingerprint {
-                        system: "a".repeat(64),
-                        ca: GOOD_CA.to_string(),
-                        claude_md: "absent".to_string(),
-                        localswim: "absent".to_string(),
-                        operator: "b".repeat(64),
-                    });
-                },
-                |r| r.state = HostState::Failed,
+            const AT: &str = "2026-12-01T00:00:00Z";
+            fn print() -> Fingerprint {
+                Fingerprint {
+                    system: "a".repeat(64),
+                    ca: GOOD_CA.to_string(),
+                    claude_md: "absent".to_string(),
+                    localswim: "absent".to_string(),
+                    operator: "b".repeat(64),
+                }
+            }
+            let changes: [(fn(&mut Host), Option<&str>); 5] = [
+                (|r| r.full_run_at = Some(AT.to_string()), Some(ID)),
+                (|r| r.fingerprint = Some(print()), Some(ID)),
+                (
+                    |r| {
+                        r.full_run_at = Some(AT.to_string());
+                        r.fingerprint = Some(print());
+                    },
+                    Some(ID),
+                ),
+                (|r| r.state = HostState::Failed, Some(ID)),
+                (|r| r.instance_id = None, None),
             ];
-            for change in changes {
+            for (change, recorded) in changes {
                 let w = host("resize-changed", "c9g.xlarge", "l");
+                crate::deploy::change_record(&home(&w), &arm(), |r| {
+                    r.instance_id = recorded.map(str::to_string);
+                    true
+                })
+                .unwrap();
                 let left = RefCell::new(None);
                 let aws = Cloud::new(
                     "c9g.xlarge",
@@ -7229,6 +7244,7 @@ mod host_deploy_and_provision {
                 "c9g.xlarge",
                 Box::new(|call| match call.operation {
                     "deploy" => {
+                        assert!(at_deploy.borrow().len() < 2, "A second resize was made");
                         at_deploy.borrow_mut().push(host_of(&w, &arm()));
                         None
                     }
