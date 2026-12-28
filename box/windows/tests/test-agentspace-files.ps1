@@ -972,6 +972,53 @@ function Get-WtLimitStarts {
   return [pscustomobject]@{ Ran = $(if (Test-Path -LiteralPath $log) { @(Get-WtLines -Text (Read-WtText -Path $log)).Count } else { 0 }); Left = $there.Count }
 }
 
+# The run of the [W-LIMIT-RUN-REUSE] case. WtNumbers makes short threads one after another, each of which takes the next
+# free number and gives it back to the end of the row, and learns the row's order from them; it stops when the next number is
+# one of those asked for. The function is called once before, so that the type is there and its compiler has ended.
+$limitNumbersCall = @'
+Add-Type -TypeDefinition @"
+using System;
+using System.Collections.Generic;
+using System.Runtime.InteropServices;
+public static class WtNumbers {
+    [DllImport("kernel32.dll", CharSet = CharSet.Ansi)] static extern IntPtr GetProcAddress(IntPtr module, string name);
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern IntPtr GetModuleHandleW(string name);
+    [DllImport("kernel32.dll")] static extern IntPtr CreateThread(IntPtr security, IntPtr stack, IntPtr start, IntPtr argument, uint flags, out uint number);
+    [DllImport("kernel32.dll")] static extern uint WaitForSingleObject(IntPtr handle, uint milliseconds);
+    [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr handle);
+    static readonly Dictionary<uint, uint> next = new Dictionary<uint, uint>();
+    public static bool StopBefore(string[] wanted, int most) {
+        HashSet<uint> asked = new HashSet<uint>();
+        foreach (string w in wanted) asked.Add(uint.Parse(w));
+        IntPtr sleep = GetProcAddress(GetModuleHandleW("kernel32.dll"), "Sleep");
+        uint last = 0;
+        for (int i = 0; i < most; i++) {
+            uint number;
+            IntPtr thread = CreateThread(IntPtr.Zero, IntPtr.Zero, sleep, IntPtr.Zero, 0, out number);
+            WaitForSingleObject(thread, 0xFFFFFFFF);
+            CloseHandle(thread);
+            if (last != 0) next[last] = number;
+            last = number;
+            uint after;
+            if (next.TryGetValue(number, out after) && asked.Contains(after)) return true;
+        }
+        return false;
+    }
+}
+"@
+$wanted = [IO.File]::ReadAllLines(__FILE__)
+[void](Invoke-AgentspaceProgramLimited $exe @('flood', '0') 60)
+$end = [DateTime]::UtcNow.AddSeconds(60)
+$tries = 0
+do {
+    $tries++
+    [void][WtNumbers]::StopBefore($wanted, 100000)
+    $r = Invoke-AgentspaceProgramLimited $exe @('pick', __DIR__, __FILE__) 2
+} while ($null -ne $r -and [DateTime]::UtcNow -lt $end)
+Say $r
+[Console]::Out.WriteLine('tries: ' + $tries)
+'@
+
 # The ctl's call as the step makes it: the PowerShell that runs it, by the arguments Amazon's form gives, the
 # config applied from the staging folder.
 function Get-WtCwCtlCall {
@@ -2056,17 +2103,16 @@ function Start-ScheduledTask {
 
     Test-WtCase "CloudWatch (limit run) [W-LIMIT-RUN-TREE]: Under $labelCopy, a program past its limit is ended with its child and its grandchild, and `$null comes back" {
       $dir = New-WtCase -TestHome $testHome
-      $held = @(); $run = $null
+      $held = [ordered]@{}; $run = $null
       try {
         $run = Start-WtLimitRun -Shell $shell -Call ('Say (Invoke-AgentspaceProgramLimited $exe @(''hold'', ' + (Format-WtCwLiteral $dir) + ', ''first'', ''child'', ''grandchild'') 8)')
-        foreach ($name in @('first', 'child', 'grandchild')) { $held += Get-WtHeldRecord -Record (Wait-WtLimitRecord -Folder $dir -Name $name) }
+        foreach ($name in @('first', 'child', 'grandchild')) { $held[$name] = Get-WtHeldRecord -Record (Wait-WtLimitRecord -Folder $dir -Name $name) }
         Assert-WtEqual (Complete-WtLimitRun -Run $run) 0 'Exit code of the run'
-        $left = @(@('first', 'child', 'grandchild') | Where-Object { -not $held[@('first', 'child', 'grandchild').IndexOf($_)].WaitForExit(2000) })
-        Assert-WtEqual ($left -join ', ') '' 'What still runs after the limit'
+        Assert-WtEqual (@($held.Keys | Where-Object { -not $held[$_].WaitForExit(2000) }) -join ', ') '' 'What still runs after the limit'
         $said = Read-WtLimitRun -Run $run
         Assert-WtEqual $said.Out 'null' 'What the function returned'
         Assert-WtEqual $said.Err '' 'stderr'
-      } finally { Stop-WtHeldPrograms -Held $held; if ($null -ne $run) { Stop-WtHeldPrograms -Held @($run.Process) } }
+      } finally { Stop-WtHeldPrograms -Held @($held.Values); if ($null -ne $run) { Stop-WtHeldPrograms -Held @($run.Process) } }
     }
 
     Test-WtCase "CloudWatch (limit run) [W-LIMIT-RUN-GONE]: Under $labelCopy, a grandchild is ended at the limit though the child that started it has ended before" {
@@ -2093,34 +2139,34 @@ function Start-ScheduledTask {
       } finally { Stop-WtHeldPrograms -Held $held; if ($null -ne $run) { Stop-WtHeldPrograms -Held @($run.Process) } }
     }
 
-    # Windows gives a number again, so a program that has nothing to do with the limited one can have a starter that had the
-    # limited one's number. taskkill /T takes it for a child. Strangers whose starters have ended are made first; then the
-    # function runs a program again and again that ends at once, unless its number is one of those starters'.
+    # Windows gives a number again once every number freed before it has been given (measured on Windows Server 2025, #0634:
+    # about 4,300 of them, a fraction of a second of short threads, which take their numbers from the same row). So a program
+    # that has nothing to do with the limited one can have a starter that had the limited one's number, and taskkill /T takes
+    # it for a child. Strangers whose starters have ended are made first. Then the run makes threads until the next number is
+    # one of those starters', and calls the function with a program that ends at once when it got another one after all.
     Test-WtCase "CloudWatch (limit run) [W-LIMIT-RUN-REUSE]: Under $labelCopy, a program is left alone when the one that started it had the number that the ended one has now" {
       $dir = New-WtCase -TestHome $testHome
       $held = @(); $run = $null
       try {
-        $starters = @{}
-        foreach ($i in 1..60) {
+        $starters = [ordered]@{}
+        foreach ($i in 1..30) {
           $a = Start-WtLimitProcess -FilePath (Get-WtLimitProgram) -Arguments @('start', $dir, "starter$i", "stranger$i")
+          $held += Get-WtHeldRecord -Record (Wait-WtLimitRecord -Folder $dir -Name "stranger$i")
           Assert-Wt ($a.Process.WaitForExit(20000)) 'A stranger''s starter MUST end'
           $a.Process.Dispose()
-          $starters[(Wait-WtLimitRecord -Folder $dir -Name "starter$i").Number] = $i
-          $held += Get-WtHeldRecord -Record (Wait-WtLimitRecord -Folder $dir -Name "stranger$i")
+          $starters[[string](Wait-WtLimitRecord -Folder $dir -Name "starter$i").Number] = $held[-1]
         }
         $numbers = Join-Path $dir 'numbers.list'
         Write-WtText -TestHome $testHome -Path $numbers -Text (($starters.Keys -join "`n") + "`n")
-        $call = '$end = [DateTime]::UtcNow.AddSeconds(60); $tries = 0' + "`n" +
-          'do { $tries++; $r = Invoke-AgentspaceProgramLimited $exe @(''pick'', ' + (Format-WtCwLiteral $dir) + ', ' + (Format-WtCwLiteral $numbers) + ') 2 } while ($null -ne $r -and [DateTime]::UtcNow -lt $end)' + "`n" +
-          'Say $r; [Console]::Out.WriteLine($tries)'
+        $call = $limitNumbersCall.Replace('__DIR__', (Format-WtCwLiteral $dir)).Replace('__FILE__', (Format-WtCwLiteral $numbers))
         $run = Start-WtLimitRun -Shell $shell -Call $call
         Assert-WtEqual (Complete-WtLimitRun -Run $run) 0 'Exit code of the run'
         $said = Read-WtLimitRun -Run $run
-        Assert-Wt ($said.Out.StartsWith('null | ')) ('No program got the number of a stranger''s starter, so nothing was shown: {0}' -f $said.Out)
+        Assert-Wt ($said.Out.StartsWith('null | ')) ('No program got the number of a stranger''s starter, so nothing was shown: {0} {1}' -f $said.Out, $said.Err)
         $picked = Wait-WtLimitRecord -Folder $dir -Name 'picked' -TimeoutSeconds 1
-        Assert-Wt ($starters.ContainsKey($picked.Number)) 'The number of the ended program MUST be a starter''s, so nothing was shown'
+        Assert-Wt ($starters.Contains([string]$picked.Number)) 'The number of the ended program MUST have been a starter''s, so nothing was shown'
         Assert-Wt ($null -eq (Get-WtHeldProgram -Number $picked.Number -StartedUtc $picked.StartedUtc)) 'The program past its limit MUST have ended'
-        Assert-Wt (-not $held[$starters[$picked.Number] - 1].WaitForExit(1000)) 'The stranger whose starter had the ended program''s number MUST run on, and was ended with it'
+        Assert-Wt (-not $starters[[string]$picked.Number].WaitForExit(1000)) 'The stranger whose starter had the ended program''s number MUST run on, and was ended with it'
         Assert-WtEqual (@($held | Where-Object { $_.HasExited }).Count) 0 'The strangers that were ended'
       } finally { Stop-WtHeldPrograms -Held $held; if ($null -ne $run) { Stop-WtHeldPrograms -Held @($run.Process) } }
     }
