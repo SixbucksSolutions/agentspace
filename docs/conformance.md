@@ -8387,24 +8387,28 @@ user's too, or on a machine with no such folder.**
 **RFC 2119 keywords again.** E1.19-T01-S05 (#0650; D244 B5) has a GPU host fetch NVIDIA's driver, DCV and Tailscale
 while it installs: each script's `-Fetch` and an `-Install` that takes what was fetched, the ahead command of a full
 run, Tailscale's step before the restart when one is due, and 3 seconds between tries of a busy Windows Installer
-([operator.md, The GPU setup](operator.md#the-gpu-setup)). **A build of the story MUST pass every result line.** The
+([operator.md, The GPU setup](operator.md#the-gpu-setup)). Its review's fixes are among them: the ahead command ends
+with its result 0 alone, the driver is installed before the look while it has not, it is delivered within 30 seconds or
+never, the desktop's `-Check` fails while a restart is due, and a fetch never goes over the pinned driver. **A build of
+the story MUST pass every result line.** The
 cases were parsed only, on the Linux host where they were written.
 
 | File | Cases it holds, or what changed |
 |---|---|
-| `box/windows/tests/test-agentspace-gpu.ps1`, changed | 22 results more, 102 in all: what a fetch leaves, each reason it has nothing to fetch, a wrong hash, a failed download, a second fetch beside a running one; an install that takes what was fetched, the 4 GiB it then needs, each fetch that is not whole, a wait for a running fetch and its end; a check beside a fetch. The usage line names the three forms, and the pin of the asks holds the fetch's |
+| `box/windows/tests/test-agentspace-gpu.ps1`, changed | 23 results more, 103 in all: what a fetch leaves, each reason it has nothing to fetch, the pinned version with another license among them, a wrong hash, a failed download, a second fetch beside a running one; an install that takes what was fetched, the 4 GiB it then needs, each fetch that is not whole, a wait for a running fetch and its end; a check beside a fetch. The usage line names the three forms, and the pin of the asks holds the fetch's |
 | `box/windows/tests/test-agentspace-dcv.ps1`, changed | 18 results more, 120 in all: the same for DCV, with `-Fetch` refused to `agent`; Windows Installer's 3 seconds, and its wait counted from the first 1618. The usage line names the five forms |
-| `box/windows/tests/test-agentspace-tailscale.ps1`, changed | 16 results more, 84 in all: the same for Tailscale, a second install beside a running one, and 1618 tried again until it succeeds and until the wait ends. The usage line names `-Fetch`, and the busy words of `T-BUSY` are the new ones |
-| `conformance/operator/test-gpu-setup.ps1`, changed | 10 results more, the `ahead-` ones, 22 in all: the ahead command that installs, one that ended without work, one that failed, one not known to have ended, on a host that was ready and one that was not, one with a restart, a send of unknown outcome, one tried again and one never taken. Existing results have the ahead command in their log's lines, and a restart's run has the Tailscale step before it |
+| `box/windows/tests/test-agentspace-tailscale.ps1`, changed | 17 results more, 85 in all: the same for Tailscale, a second install beside a running one, which leaves a join's key file, and 1618 tried again until it succeeds and until the wait ends. The usage line names `-Fetch`, and the busy words of `T-BUSY` are the new ones |
+| `box/windows/tests/test-agentspace-desktop-setup.ps1`, changed | 1 result more, 64 in all: `-Check` is 10 while a restart that an install in this boot asked for is still to come |
+| `conformance/operator/test-gpu-setup.ps1`, changed | 12 results more, the `ahead-` ones, 24 in all: the ahead command that installs, one that ended without work, one that found another install, one that failed, one not known to have ended, on a host that was ready and one that was not, one with a restart, a send of unknown outcome, one tried again, one never taken and a host that a lease holds though it was not ready. Where an ahead command that installs has not ended with 0, the driver's install comes before the look and is not made again. Existing results have the ahead command in their log's lines, and a restart's run has the Tailscale step before it |
 | `box/windows/tests/test-agentspace-guard.ps1`, changed | 2 results more, 63 in all: `agentspace-dcv.ps1`'s account test refuses `agent` `-Fetch` and lets SYSTEM run it, and the statement that reads its form holds `-Fetch` |
 | `conformance/operator/test-gpu-tailscale.ps1`, changed | 6 results more over 3 runs, `restart-first`, `restart-first-fails` and `restart-first-held`, 98 in all. The ahead command is the one Run Command that may name Tailscale's script |
-| `conformance/operator/gpu-setup-common.ps1`, changed | The stand-in's answers to the ahead command, and the check of what it carries |
+| `conformance/operator/gpu-setup-common.ps1`, changed | The stand-in's answers to the ahead command, and the check of what it carries and of its 30 seconds to be delivered |
 
 - **The stand-in of `host-provision-common.ps1`** answers a send with another comment by the scenario's list of
   `ssm send-command` answers, by its place in the run, and a command ID that starts `99999999-` from the file of that
   name beside it. A command that asks all three parts' checks at once counts as the three asks, and it answers one
   line for each.
-- **Plants of the programs** are `gs21` to `gs32` and `ts43` to `ts46`
+- **Plants of the programs** are `gs21` to `gs37` and `ts43` to `ts46`
   ([plants/README.md](../conformance/operator/plants/README.md)).
 - **A plant of a script** is a planted copy, given as `-ScriptDir` with `-Only` for the case, as each file's header says:
 
@@ -8431,6 +8435,9 @@ cases were parsed only, on the Linux host where they were written.
 | `W-WAIT-END`, `T-WAIT-END` | A fetch that does not end holds the install or fails it |
 | `W-CLEAN`, `T-CLEAN` | The fetch folder stays after an install, or is removed under a running fetch |
 | `W-CHECK-FETCH`, `T-CHECK-FETCH` | `-Check` answers by a fetch |
+| `W-FETCH-PINNED` | A fetch downloads the pinned version again, for a license that reads otherwise |
+| `S-CHECK-RESTART` | The desktop's `-Check` passes while a restart is due |
+| `T-ONE-INSTALL-KEY` | A second install of Tailscale deletes a join's key file before it sees the first |
 | `W-BUSY` | The pause stays 15 seconds |
 | `W-BUSY-FROM` | The wait counts from the first msiexec, not from the first 1618 |
 | `T-ONE-INSTALL` | Two installs of Tailscale run at once |
