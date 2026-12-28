@@ -135,7 +135,7 @@ v1.1"); its plan is #0329's plan block and [plans/v1.1.json](plans/v1.1.json).
 epic is in Ready For Review. All four are installed: #0283, #0324 and #0326 ([runs/v1.1-t01.md](runs/v1.1-t01.md), The install);
 #0341 was installed at 9:00am Eastern on 2026-12-03 ([runs/v1.1-t02.md](runs/v1.1-t02.md), The install).
 
-## After v1.1: v1.2 to v1.25
+## After v1.1: v1.2 to v1.28
 
 **Terry, 2026-12-02: the Backlog is release epics, not loose cards** (D136). The architect
 triaged every card into eight releases, most pressing first. Each folds its cards in whole, and
@@ -182,7 +182,7 @@ It was laid out the same day, in one turn (D191, D192), with Terry's #0509 and #
 **That evening a new release, v1.16 (#0543), actual long-lived AWS logins, went in after v1.15, and the releases after it moved down one** (D205; Terry: "Let's
 make _actual_ long lived logins be 1.16 and push 1.16+ down"): #0337 is v1.17 and #0338 is v1.18. It was laid out on 2026-12-27 (D215, D216), its plan in [plans/v1.16.json](plans/v1.16.json).
 **v1.17 is a new release, Rightsize storage on lease grab/release (#0614)** (Terry, 2026-12-27; D224). **v1.18 is More than one host a project (#0615)** (Terry, the same day; D225). Then #0337 is v1.19 and #0338 is v1.20.
-**From the same evening v1.17 is a small release, A boot disk is fast where it matters (#0620)** (D227), and each of those four moved down one: #0614 is v1.18, #0615 v1.19, #0337 v1.20 and #0338 v1.21. None of the five is laid out. **From 2026-12-28** v1.18 is Tests that tell the truth (#0623), and the table below has each release's number of today (D231 to D233, D236, D240).
+**From the same evening v1.17 is a small release, A boot disk is fast where it matters (#0620)** (D227), and each of those four moved down one: #0614 is v1.18, #0615 v1.19, #0337 v1.20 and #0338 v1.21. None of the five is laid out. **From 2026-12-28** v1.18 is Tests that tell the truth (#0623), and the table below has each release's number of today (D231 to D233, D236, D240, D241).
 **v1.15 was laid out the same evening** (D206, D207), in two turns, its plan in [plans/v1.15.json](plans/v1.15.json).
 
 | Release | Epic | What | Cards |
@@ -205,12 +205,15 @@ make _actual_ long lived logins be 1.16 and push 1.16+ down"): #0337 is v1.17 an
 | **v1.17** | #0620 | **Every disk at AWS's cheapest speed** (D227 W5, W6), boot and data; a Windows boot disk's too if a first set-up there is no slower: a restart is not, on either system. Laid out by D234 as one turn of two stories, #0624 and #0625 | Terry, 2026-12-27; found in #0609 |
 | **v1.18** | #0623 | **Tests that tell the truth** (D233): a Windows check runs whole on an EC2 test host, a red test means that something is wrong and a green one that it is right, 13 cards folded in. It comes first since every release after it has large Windows checks. Laid out by D239 as one turn of eight stories, #0629 to #0636 | Terry, 2026-12-28: "yes recommendation approved" |
 | **v1.19** | #0639 | **From a new host to work running on it, much faster** (D240): where every second goes is measured first, 7 minutes on Linux, 9 on Windows and 16.5 with a GPU today; then it is cut by whatever pays most, an image that holds the set-up being one candidate | Terry, 2026-12-28: "Faster from EC2 create to running workloads" |
-| **v1.20** | #0614 | **Rightsize storage on lease grab/release** (D224, D228): storage costs as little as it can by default, above all while the host is stopped, and a project says what space it needs at every lease. EBS is always at its cheapest speed, and a lease that needs fast storage asks for a machine with local NVMe | From Terry's notes, attached to #0614 |
-| **v1.21** | #0615 | **More than one host a project** (D225): a lease names its project, its hostname and its OS/arch, and nothing else is in it | Terry, 2026-12-27 |
-| **v1.22** | #0626 | **A cheaper test fleet** (D236): what a release's checks cost is read and not guessed, then experiments bring it down, with no turn made slower: the whole of each machine used, a prebuilt image (decided in v1.19), Spot instances, work moved off Windows, less storage | Terry, 2026-12-28: "optimize for cost" |
-| **v1.23** | #0337 | **Nobody gets in who shouldn't** (D202, D232): no connection from the internet reaches a host, checked at every start and by a firewall on the host (#0535), and a GPU host's desktop that answers its own viewer alone and is not shown what Terry copies (#0571, #0570) | Terry, 2026-12-25 and 2026-12-28 |
-| **v1.24** | #0622 | **Tech debt** (D231 to D233): the laptop's old message queue retired for AWS's own (#0537), scripts in Python, and the loose ends of v1.11 to v1.16, 10 cards folded in | Terry, 2026-12-28: "I'm also good wuth a "tech debt/misc" release to clean up backlog" |
-| **v1.25** | #0338 | **agentspace without the laptop** (D232): a control plane in AWS (#0011), and a released lease's certificate revoked (#0010). Direction only | D8, D10, D181 |
+| **v1.20** | #0641 | **A lease gets its host, or says at once why not** (D241): AWS having no room is said and tried again, nothing is left running, no lease waits for what cannot come, two commands at once do not fail each other, and an error keeps its number | #0565, #0621, #0569, #0603, #0563, #0498, #0589, #0590 and #0628; on 2026-12-28 AWS had no room for three hosts |
+| **v1.21** | #0640 | **Fast disks for a project that asks** (D228, D241): a lease gets a machine with its own NVMe disks by one word, if a real build of ours is shown to be faster on one | Terry, 2026-12-27; from v1.17 on no lease can ask for a fast disk |
+| **v1.22** | #0615 | **More than one host a project** (D225): a lease names its project, its hostname and its OS/arch, and nothing else is in it | Terry, 2026-12-27 |
+| **v1.23** | #0614 | **Rightsize storage on lease grab/release** (D224, D241): storage costs as little as it can by default, above all while the host is stopped, and a project says what space it needs at every lease. An expired lease's disks go, with a cheap snapshot kept first (#0618) | From Terry's notes, attached to #0614 |
+| **v1.24** | #0337 | **Nobody gets in who shouldn't** (D202, D232, D241): no connection from the internet reaches a host, checked at every start and by a firewall on the host (#0535), and a host that needs no token gets none | Terry, 2026-12-25 |
+| **v1.25** | #0338 | **agentspace without the laptop** (D232, D241): the laptop's message queue retired for AWS's own (#0537), a control plane in AWS (#0011), and a released lease's certificate revoked (#0010). Direction only, and it MAY be split | D8, D10, D181 |
+| **v1.26** | #0642 | **A GPU host's desktop that is private, and says what it does** (D241): one release for all that is shown on a real GPU host with a viewer | #0571, #0570, #0572, #0587, #0601, #0602, and two finds of v1.18 |
+| **v1.27** | #0626 | **A cheaper test fleet** (D236): what a release's checks cost is read and not guessed, then experiments bring it down, with no turn made slower: the whole of each machine used, a prebuilt image (decided in v1.19), Spot instances, work moved off Windows, less storage | Terry, 2026-12-28: "optimize for cost" |
+| **v1.28** | #0622 | **Tech debt** (D231 to D233, D241): scripts in Python (#0616), and loose ends | Terry, 2026-12-28: "Tech debt is usually last of my priorities" |
 
 ## Someday, maybe
 

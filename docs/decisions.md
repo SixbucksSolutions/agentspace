@@ -11970,3 +11970,28 @@ RFC 2119 keywords; the capitals are load-bearing. **Terry, 2026-12-28, during v1
 - **N4, whatever is kept between hosts MUST NOT hold a secret** or anything of one host or one project, and a check MUST show it.
 - **N5, the numbers:** #0614 is v1.20, #0615 v1.21, #0626 v1.22, #0337 v1.23, #0622 v1.24 and #0338 v1.25. Every text of before this decision names them one lower.
 - **N6, the order:** #0623 `blocks` #0639, which `blocks` #0614. The rest is D236 J6's.
+
+## D241: the releases after v1.18 are grouped and ordered anew, by what they are worth
+
+RFC 2119 keywords; the capitals are load-bearing. **Terry, 2026-12-28, during v1.18's final checks:** "confirm planned releases in Backlog are all in proper triage order. I dunno if we have groomed in awhile. Let's make sure we go most value add to least value add", then "order is delegated to you, whatever you recommend is approved", "feel free to pick up the full list of features and lay down in completely new release order/groupings", and "I want it all done, you own what and when".
+
+- **P1, what is in a release and in which order they come is the architect's,** from now on, and MUST be told to Terry when it changes. Every feature gets done, so none is a maybe: #0618, which was one, is in #0614.
+- **P2, what goes together** is what does one thing for the one who uses it, and what is shown on the same hosts.
+- **P3, the order and why:**
+
+  | Release | Card | Why there |
+  |---|---|---|
+  | v1.19, from a new host to work running on it, faster | #0639 | Every project and every release's own checks gain (D240) |
+  | v1.20, a lease gets its host or says why not | #0641, new | It happens now, a pending lease costs a project hours, and the next three ask AWS for more |
+  | v1.21, fast disks for a project that asks | #0640, new | From v1.17's install nothing replaces a fast disk. Small, and it needs nothing of #0614's deletions |
+  | v1.22, more than one host a project | #0615 | Each role gets its own host. Before #0614, since a deletion is keyed to a host, and that code MUST NOT be written twice |
+  | v1.23, rightsize storage | #0614 | v1.17 takes the disks' speed off the bill already, so what is left to save is space. The riskiest |
+  | v1.24, nobody gets in who shouldn't | #0337 | AWS lets nothing in today, so this is a second lock. Small |
+  | v1.25, agentspace without the laptop | #0338 | Worth much and a lot of work. It is easier once a host is a thing of its own (#0615) |
+  | v1.26, a GPU host's desktop | #0642, new | One project uses it. All is shown on one GPU host in one sitting |
+  | v1.27, a cheaper test fleet | #0626 | It saves money, which Terry ranks below speed |
+  | v1.28, tech debt | #0622 | Last, on his word |
+
+- **P4, what this changes:** D228's "Yes, in v1.18" for NVMe, which was #0614 then; D236 J2, that the fleet's cost comes before #0337; and D233 H3, D236 J5 and D240 N5 for the numbers. A text of before this decision that names a release after v1.18 means the card it gives.
+- **P5, the order on the board:** each `blocks` the next, from #0623 on.
+- **P6, how the architect reads "you own what and when":** it lays out the next release by itself once the one before is in Completed. **The key that starts a turn, an install, a retire, and what costs him money or a license stay his** (D220, D235), unless he says otherwise.
