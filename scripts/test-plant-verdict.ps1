@@ -136,6 +136,7 @@ try {
   # ---- What is no tag ----
   Test-NotTagged 'note (no plant: no <id> plant changes ...)' 'x (no plant: no nt3 plant changes this)' 'nt3'
   Test-NotTagged 'note (no plant: ... plants ...)' "x (no plant: none of nt3-a's plants nt3-a edits it)" 'nt3-a'
+  Test-NotTagged 'note (Plant <tag>), in a capital' 'x (Plant nt3-a), no plant of the table' 'nt3-a'
   Test-NotTagged 'note (the plant <tag> ...)' 'x (the plant nt3-a leaves it)' 'nt3-a'
   Test-NotTagged 'note (a plant that ...)' 'x (a plant that is nt3-a leaves it)' 'nt3-a'
   Test-NotTagged 'note (each plant <tag>)' 'x (each plant nt3-a)' 'nt3-a'
@@ -149,6 +150,8 @@ try {
   Test-PassSeen 'hidden by a colon after the tag' 'x (plant nt3-a: on Linux alone)' 'nt3-a'
   Test-PassSeen 'hidden by quotes' "x (plant 'nt3-a')" 'nt3-a'
   Test-PassSeen 'hidden by a semicolon between tags' 'x (plants pl02-place; nt3-a)' 'nt3-a'
+  Test-PassSeen 'hidden by a semicolon, a tag whose ID has no number' 'x (plants pl02-place; is-not-emptied)' 'is-not-emptied'
+  Test-PassSeen 'hidden by a semicolon, a bare ID' 'x (plants pl02-place; nt3)' 'nt3-a'
   Test-PassSeen 'hidden by the word and' 'x (plants pl02-place and nt3-a)' 'nt3-a'
   Test-PassSeen 'hidden by a bracket inside the list' 'x (plants pl02-place (the first), nt3-a)' 'nt3-a'
   Test-PassSeen 'hidden by a bracket that never closes' 'x (plant nt3-a' 'nt3-a'

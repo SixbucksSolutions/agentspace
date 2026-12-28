@@ -38,7 +38,7 @@
 # Run as: pwsh -NoProfile -File conformance/operator/test-unmet-host-deploy-size.ps1 [-Case <wildcard>]
 #
 # -Case runs a part of the file, so that several hosts can run its parts at once (#0633). The wildcard is matched
-# against a case's key, `<row>.<part>`, or `<row>-held-<what>.<part>` for the cases that wait out hosts.lock's 30
+# against a case's key, `<row>.<part>`, or `<row>-held[-<what>].<part>` for the cases that wait out hosts.lock's 30
 # seconds, so that `*.A` runs part A, `deploy-lock*` one row, and `*-held*` the ten held cases. Every case has
 # exactly one key. **A run that gives -Case is not a complete run.** A -Case that selects no case fails: its run
 # counts no result. The six parts, their cases and the seconds each is estimated to take (not measured: estimates

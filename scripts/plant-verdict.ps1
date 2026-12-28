@@ -3,7 +3,7 @@
 #
 # RFC 2119 keywords; the capitals are load-bearing.
 #
-# Usage: pwsh -NoProfile -File scripts\plant-verdict.ps1 -Output <masked file or folder> -Plant <plNN>
+# Usage: pwsh -NoProfile -File scripts\plant-verdict.ps1 -Output <masked file or folder> -Plant <whole tag or ID>
 #   -Output  The plant run's masked output: a file, or a folder, of which only the files named
 #            `*.masked.txt` (scripts\live\wrap.ps1's one file a reader prints) are read. A run's raw
 #            `.out`, `.err` and per-file `.log` files MUST NOT be passed or read.
@@ -26,7 +26,8 @@
 #     around it. Every bracket of a line is read.
 #   - A list's items are split on `,` and on the word `and`, and the first word of each is its tag. The list ends
 #     at `;`, so a note after it, as in `(plant pl02-place; P11 b)`, is no tag. A part after the `;` that is a
-#     whole tag and nothing else is still one, as in `(plants su1-a; ul4-b)`.
+#     whole tag and nothing else is still one, as in `(plants su1-a; ul4-b)`, when its ID ends in a number, or in a
+#     number and a letter, or when it is the tag or the ID that -Plant asks for.
 #   - A bracket that only mentions the word is no tag: `(no plant: no mm plant changes it)`, `(the plant ...)`,
 #     `(a plant that ...)`.
 #   - A tag that is a bare ID, `(plant dk13)`, names the plant of that ID: it counts for the ID and for its whole
@@ -118,7 +119,7 @@ function Get-BracketTags([string]$Text) {
       if ($inList) {
         if ($item -cmatch "^[``'""]*($tagShape)") { $Matches[1] }
       }
-      elseif ($listSeen -and $item -cmatch '^[A-Za-z]+[0-9]+[a-z]?(?:-[A-Za-z0-9]+)+$') { $item }
+      elseif ($listSeen -and ($item -cmatch '^[A-Za-z]+[0-9]+[a-z]?(?:-[A-Za-z0-9]+)+$' -or $item -cin $Plant, ($Plant -split '-')[0])) { $item }
     }
   }
 }

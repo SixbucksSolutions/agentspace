@@ -9,9 +9,9 @@ above a Rust case's `fn`, and in a comment of a Python case's body. A case with 
 The plant table, rule by rule, with the cases that hold each plant, is in
 [conformance.md](../../../docs/conformance.md), "E1.0-T05-S02's plants".
 
-- **A tag MUST be shorter than 32 characters**, and MUST open its own parentheses, as
-  [the operator's plants](../../operator/plants/README.md) say: `scripts\plant-verdict.ps1` reads masked
-  output only, and only that form.
+- **A tag MUST be shorter than 32 characters**, as [the operator's
+  plants](../../operator/plants/README.md) say, since `scripts\plant-verdict.ps1` reads masked output only.
+  **It MUST open its own parentheses here**: `tag-results.ps1` takes only that form out of the sources.
 - **A plant is a test asset. It MUST NOT be applied to a build that ships**, nor to a worktree: it is
   applied to a `git archive` of the head extracted outside every worktree, and built with a
   `CARGO_TARGET_DIR` of its own.

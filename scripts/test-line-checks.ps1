@@ -304,6 +304,8 @@ $forms = [ordered]@{
   'switch (f)'                           = @{ Wrong = 1; Sees = 1; Text = '$n = 0; switch (Get-Rows) { default { $n++ } }' }
   '$(f; f)'                              = @{ Wrong = 2; Sees = 2; Text = '$n = $(Get-Rows; Get-Rows).Count' }
   '$x = foreach (...) { f }'             = @{ Wrong = 1; Sees = 2; Text = '$x = foreach ($i in 1, 2) { Get-Rows }; $n = $x.Count' }
+  '$x = while (...) { f }'               = @{ Wrong = 1; Sees = 2; Text = '$i = 0; $x = while ($i -lt 2) { $i++; Get-Rows }; $n = $x.Count' }
+  'a function that passes on one that passes f on' = @{ Wrong = 1; Sees = 1; Text = 'function Get-Last { Get-More }; function Get-More { Get-Rows }; $n = @(Get-Last).Count' }
   'a function that passes f on, piped'   = @{ Wrong = 1; Sees = 1; Text = 'function Get-More { Get-Rows }; $n = @(Get-More | Where-Object { $true }).Count' }
   'a function that returns f, in @( )'   = @{ Wrong = 1; Sees = 1; Text = 'function Get-More { return Get-Rows }; $n = @(Get-More).Count' }
   'return , x'                           = @{ Wrong = 1; Sees = 1; Text = 'function Get-Two { return , @(1, 2) }; $n = @(Get-Two).Count' }
@@ -329,6 +331,7 @@ $forms = [ordered]@{
   'f | Out-Null'                         = @{ Wrong = 0; Sees = 3; Text = 'Get-Rows | Out-Null; $n = 3' }
   'a function that gives (f), piped'     = @{ Wrong = 0; Sees = 3; Text = 'function Get-More { (Get-Rows) }; $n = @(Get-More | Where-Object { $true }).Count' }
   'a function that gives its lines'      = @{ Wrong = 0; Sees = 3; Text = 'function Get-Plain { @(1, 2, 3) }; $n = @(Get-Plain | Where-Object { $true }).Count' }
+  'a function that gives , x in a loop'  = @{ Wrong = 0; Sees = 2; Text = 'function Get-Each { foreach ($i in 1, 2) { , @($i, 0, 0) } }; $n = @(Get-Each).Count' }
   ', x that is no output of a function'  = @{ Wrong = 0; Sees = 3; Text = 'function Get-Plain { $x = , @(1, 2); $x + 3, 4 }; $n = @(Get-Plain).Count' }
   'the call in a comment and a string'   = @{ Wrong = 0; Sees = 3; Text = '$n = 3 # @(Get-Rows).Count' + "`n" + '$x = ''Get-Rows | Where-Object'''  }
 }

@@ -4540,7 +4540,8 @@ says, and it takes the last of a member named twice.
 - **It is written at the end of every read, a failed one included**, replaced atomically as every
   JSON file of the keeper is. A read that the keeper's end cuts short writes none.
 - **A file that is missing, cannot be read, is not an object of those two members alone, or holds a
-  `read_at` that is not of that form, is no known read**, and so is one whose time lies after now.
+  `version` that is not 0 or a `read_at` that is not of that form, is no known read**, and so is one
+  whose time lies after now.
   The keeper then reads again. A file that cannot be written changes nothing else.
 
 ### The keeper's logs

@@ -2089,7 +2089,7 @@ each is run as `pwsh -NoProfile -File conformance/operator/<file>.ps1`.
   review's N1).
   - **`test-unmet-host-deploy-size.ps1` takes `-Case <wildcard>`** (#0633), so that several test
     hosts can run its parts at once. The wildcard is matched against a case's key, `<row>.<part>`, or
-    `<row>-held-<what>.<part>` for the ten cases that wait out `hosts.lock`'s 30 seconds. **The six
+    `<row>-held[-<what>].<part>` for the ten cases that wait out `hosts.lock`'s 30 seconds. **The six
     parts, `*.A` to `*.F`, hold 19, 54, 30, 14, 21 and 20 of its 158 results**, each estimated at 80
     to 95 seconds from the whole file's 544, not measured. Without `-Case` the file's results are as
     they were. A run that gives `-Case` is not a complete run, and one that selects no case fails.
