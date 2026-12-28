@@ -46,6 +46,7 @@ import tokenize
 from pathlib import Path
 
 # The words are built from pieces, so that this file passes its own check.
+K = "ki" + "ll"
 TK = "task" + "kill"
 TS = "ts" + "kill"
 PK = "p" + "kill"
@@ -88,7 +89,7 @@ SOUND = (
      "The number is the stand-in's parent, whose command line was just read to be the script under test: it runs and "
      "waits for the stand-in."),
     ("box/tests/test_agentspace_disk.py",
-     """'  if [ "$(cat /proc/$p/comm)" = git ]; then kill -9 "$p"; exit 0; fi\\n'""", 1,
+     """'  if [ "$(cat /proc/$p/comm)" = git ]; then %s -9 "$p"; exit 0; fi\\n'""" % K, 1,
      "The number is an ancestor of the stand-in that runs this line, just read from /proc: it is running and waits."),
     ("box/tests/test_agentspace_disk.py", "os.kill(int(pid), signal.SIGKILL)", 1,
      LINUX_NUMBER + "The number is of a `sleep` that the case's filter started and recorded."),
@@ -99,21 +100,21 @@ SOUND = (
     ("box/tests/test_agentspace_touch.py",
      'subprocess.run(["%s", "-KILL", "-s", str(sid)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)' % PK, 1,
      LINUX_NUMBER + "It ends the session that this test made for its own child."),
-    ("scripts/test-heavy-gate.sh", 'for p in $live; do kill -STOP "$p" 2>/dev/null; done', 1,
+    ("scripts/test-heavy-gate.sh", 'for p in $live; do %s -STOP "$p" 2>/dev/null; done' % K, 1,
      LINUX_NUMBER + "The numbers are of jobs this test started."),
-    ("scripts/test-heavy-gate.sh", 'for p in $live; do kill -KILL "$p" 2>/dev/null; done', 1,
+    ("scripts/test-heavy-gate.sh", 'for p in $live; do %s -KILL "$p" 2>/dev/null; done' % K, 1,
      LINUX_NUMBER + "The numbers are of jobs this test started."),
-    ("scripts/test-heavy-gate.sh", '[ -e "$p" ] && kill -KILL "$(cat -- "$p")" 2>/dev/null', 1,
+    ("scripts/test-heavy-gate.sh", '[ -e "$p" ] && %s -KILL "$(cat -- "$p")" 2>/dev/null' % K, 1,
      LINUX_NUMBER + "The number is one a command of this test wrote."),
-    ("scripts/test-heavy-gate.sh", 'for p in $(live_jobs); do kill -CONT "$p" 2>/dev/null; done', 1,
+    ("scripts/test-heavy-gate.sh", 'for p in $(live_jobs); do %s -CONT "$p" 2>/dev/null; done' % K, 1,
      LINUX_NUMBER + "The numbers are of this shell's own jobs."),
-    ("scripts/test-heavy-gate.sh", 'kill -KILL "$victim"', 1,
+    ("scripts/test-heavy-gate.sh", '%s -KILL "$victim"' % K, 1,
      LINUX_NUMBER + "The number is of a gate this test started."),
-    ("scripts/test-heavy-gate.sh", 'kill -KILL "$(cat -- "$m/left.cmdpid")" 2>/dev/null', 1,
+    ("scripts/test-heavy-gate.sh", '%s -KILL "$(cat -- "$m/left.cmdpid")" 2>/dev/null' % K, 1,
      LINUX_NUMBER + "The number is of a process that a command of this test left and wrote, seen to run just before."),
-    ("scripts/test-heavy-gate.sh", 'kill -STOP "$alone"', 1,
+    ("scripts/test-heavy-gate.sh", '%s -STOP "$alone"' % K, 1,
      LINUX_NUMBER + "The number is of a gate this test started."),
-    ("scripts/test-heavy-gate.sh", 'kill -CONT "$alone"', 1,
+    ("scripts/test-heavy-gate.sh", '%s -CONT "$alone"' % K, 1,
      LINUX_NUMBER + "The number is of a gate this test started."),
     ("crates/agentspace-keeper-files/tests/real_ssh.rs", "kill(pid, SIGKILL);", 1,
      "The command line of this number has just been read with the test's random token on it, on Linux."),
@@ -225,24 +226,25 @@ def sh_words(text, pos, outer):
         out.append(text[start:pos])
 
 
-def shell_rules(view, hits):
-    """`view` is the text with its comments blanked."""
+def shell_rules(view, hits, string=False, line=0):
+    """`view` is a shell text with its comments blanked, or, with `string`, what a Python or Rust string holds. `line`
+    is the number of lines before it."""
     own = set(BANG.findall(view))
     for m in SH_COMMAND.finditer(view):
         name, start = m.group("name"), m.start("name")
         before = view[m.start():start].strip()
         outer = before[:1] if before[:1] in "\"'" else ""
-        if outer and view[m.end():m.end() + 1] == outer:
+        if before[:1] in ("\"", "'", "`") and view[m.end():m.end() + 1] == before[:1]:
             continue  # A word alone in quotes is no command.
         args = sh_words(view, m.end(), outer)
         if name != "kill":
             # A bare word is a command only where it has arguments or stands in a shell's own line.
-            if args or not outer:
-                hits.append(Hit(line_of(view, start), "`%s` finds by name" % name))
+            if args or not (outer or string):
+                hits.append(Hit(line + line_of(view, start), "`%s` finds by name" % name))
             continue
         if not args:
             if "xargs" in before:
-                hits.append(Hit(line_of(view, start), "`kill` of numbers from a pipe"))
+                hits.append(Hit(line + line_of(view, start), "`kill` of numbers from a pipe"))
             continue
         # A word after `kill` that is no option, number or variable is prose.
         if not re.match(r"""["'\\]*[-$%{`\d]""", args[0]):
@@ -268,8 +270,14 @@ def shell_rules(view, hits):
                 continue
             if var and var.group(1) in own:
                 continue
-            hits.append(Hit(line_of(view, start), "`kill` of a number that is not this shell's own child"))
+            hits.append(Hit(line + line_of(view, start), "`kill` of a number that is not this shell's own child"))
             break
+
+
+def shell_in_string(text, start, end, hits):
+    """Shell's rules over what the string literal text[start:end] holds."""
+    body = re.sub(r"""\A[A-Za-z]*\#*(\"\"\"|'''|"|')|(\"\"\"|'''|"|')\#*\Z""", "", text[start:end])
+    shell_rules(body.replace('\\"', '"'), hits, True, line_of(text, start) - 1)
 
 
 def shell_view(text):
@@ -504,14 +512,24 @@ def python_rules(text, hits):
             blank(chars, a, b)
     view = "".join(chars)
     words(view, hits)
-    shell_rules(view.replace('\\"', ' "'), hits)
 
-    # A stand-in is often Python in a string, which the tree below does not read.
-    string_types = (tokenize.STRING, getattr(tokenize, "FSTRING_MIDDLE", tokenize.STRING))
+    spans, depth, begun = [], 0, 0
     for token in tokens:
-        if token.type not in string_types:
-            continue
         a, b = (starts[row - 1] + col for row, col in (token.start, token.end))
+        kind = tokenize.tok_name[token.type]
+        if kind == "FSTRING_START":
+            begun, depth = (a if not depth else begun), depth + 1
+        elif kind == "FSTRING_END":
+            depth -= 1
+            if not depth:
+                spans.append((begun, b))
+        elif kind == "STRING" and not depth:
+            spans.append((a, b))
+    for a, b in spans:
+        if not view[a:b].strip():
+            continue  # Documentation.
+        shell_in_string(text, a, b, hits)
+        # A stand-in is often Python in a string, which the tree below does not read.
         for m in re.finditer(r"(?<![\w.\"'])os\.killp?g?\s*\(", view[a:b]):
             args = view[a + m.end():a + m.end() + 200]
             if not re.match(r"\s*(?:os\.getpid\(\)|[\w.]+\.pid)\s*[,)]|[^,\n]*,\s*0\s*\)", args):
@@ -597,7 +615,9 @@ def rust_views(text):
 def rust_rules(text, hits):
     plain, code = rust_views(text)
     words(plain, hits)
-    shell_rules(plain.replace('\\"', ' "'), hits)
+    for m in RUST_TOKEN.finditer(plain):
+        if m.group("str") or m.group("raw"):
+            shell_in_string(plain, m.start(), m.end(), hits)
     for m in re.finditer(r'\bCommand::new\(\s*"(?:[^"\n]*[/\\])?(kill|%s|%s|%s)(?:\.exe)?"' % (TK, PK, KA), plain):
         if m.group(1) != TK:  # The word rule has that one.
             hits.append(Hit(line_of(text, m.start()), "`%s` run as a program" % m.group(1)))
