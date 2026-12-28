@@ -12625,8 +12625,9 @@ still installs it on a host that lacks it. The install, in this order:
       Stopping it is safe: the record is not written, so the next `sync` applies again.
       - **It MUST be ended by a job object, and `install.ps1` MUST NOT end any program by its
         number** (#0612, #0634). Windows gives a number again soon after its program's end, and
-        `taskkill /T`, used until then, finds children by their parent's number alone, so it could
-        end another program, and it missed one whose own parent had ended. The function makes a job
+        `taskkill /T`, used until then, goes from parent to child, so it missed a program whose own
+        parent had ended. (It did leave alone a program whose starter had had the number before, 5
+        of 5 times on Windows Server 2025, 2026-12-28.) The function makes a job
         with `CreateJobObjectW`, starts the ctl with `CreateProcessW` and `CREATE_SUSPENDED`, puts
         it in the job with `AssignProcessToJobObject`, and only then lets it run with
         `ResumeThread`, so all it starts is in the job too. **The job MUST NOT have a kill-on-close

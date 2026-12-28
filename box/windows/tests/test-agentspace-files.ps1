@@ -2144,9 +2144,11 @@ function Start-ScheduledTask {
 
     # Windows gives a number again once every number freed before it has been given (measured on Windows Server 2025, #0634:
     # about 4,300 of them, a fraction of a second of short threads, which take their numbers from the same row). So a program
-    # that has nothing to do with the limited one can have a starter that had the limited one's number, and taskkill /T takes
-    # it for a child. Strangers whose starters have ended are made first. Then the run makes threads until the next number is
-    # one of those starters', and calls the function with a program that ends at once when it got another one after all.
+    # that has nothing to do with the limited one can have a starter that had the limited one's number, and a search for
+    # children by their parent's number alone takes it for one. (taskkill /T of Windows Server 2025 does not: it left 5 of 5
+    # such programs alone, on 2026-12-28. What it misses is the grandchild of the case above.) Strangers whose starters have
+    # ended are made first. Then the run makes threads until the next number is one of those starters', and calls the function
+    # with a program that ends at once when it got another one after all.
     Test-WtCase "CloudWatch (limit run) [W-LIMIT-RUN-REUSE]: Under $labelCopy, a program is left alone when the one that started it had the number that the ended one has now" {
       $dir = New-WtCase -TestHome $testHome
       $held = @(); $run = $null
@@ -2216,13 +2218,13 @@ function Start-ScheduledTask {
         $run = Start-WtLimitRun -Shell $shell -Fault $faults[$faultCopy] -Call ('Say (Invoke-AgentspaceProgramLimited $exe @(''once'', ' + (Format-WtCwLiteral $dir) + ') 60)')
         try {
           Assert-WtEqual (Complete-WtLimitRun -Run $run) 0 'Exit code of the run'
+          $starts = Get-WtLimitStarts -Folder $dir
+          Assert-WtEqual $starts.Ran 1 'How often the program ran'
+          Assert-WtEqual $starts.Left 0 'Starts still there, one never resumed among them'
           $said = Read-WtLimitRun -Run $run
           Assert-WtEqual $said.Out '6 Int32' 'What the function returned'
           Assert-Wt ($said.Err -cmatch '^install\.ps1: warning: what [^|]+ starts cannot be ended with it: [^|]+; it is started without a job object, and past its limit it alone is ended$') ('stderr MUST be the one warning: {0}' -f $said.Err)
           Assert-WtEqual ((Get-WtLines -Text (Read-WtText -Path $run.Warnings)) -join ' | ') $said.Err 'The warnings'' file'
-          $starts = Get-WtLimitStarts -Folder $dir
-          Assert-WtEqual $starts.Ran 1 'How often the program ran'
-          Assert-WtEqual $starts.Left 0 'Starts still there, one never resumed among them'
         } finally { [void](Get-WtLimitStarts -Folder $dir); Stop-WtHeldPrograms -Held @($run.Process) }
       }
       Test-WtCase "CloudWatch (limit run) [W-LIMIT-RUN-PLAIN]: Under $labelCopy, when $faultCopy, it runs once and is ended past its limit all the same, and `$null comes back" {
@@ -2233,10 +2235,10 @@ function Start-ScheduledTask {
           $held += Get-WtHeldRecord -Record (Wait-WtLimitRecord -Folder $dir -Name 'first')
           Assert-WtEqual (Complete-WtLimitRun -Run $run) 0 'Exit code of the run'
           Assert-Wt ($held[0].WaitForExit(2000)) 'The program still runs after its limit'
-          Assert-WtEqual (Read-WtLimitRun -Run $run).Out 'null' 'What the function returned'
           $starts = Get-WtLimitStarts -Folder $dir
           Assert-WtEqual $starts.Ran 1 'How often the program ran'
           Assert-WtEqual $starts.Left 0 'Starts still there, one never resumed among them'
+          Assert-WtEqual (Read-WtLimitRun -Run $run).Out 'null' 'What the function returned'
         } finally { [void](Get-WtLimitStarts -Folder $dir); Stop-WtHeldPrograms -Held $held; if ($null -ne $run) { Stop-WtHeldPrograms -Held @($run.Process) } }
       }
     }
