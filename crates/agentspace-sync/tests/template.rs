@@ -21,7 +21,8 @@
 //!     `ec2messages:` calls, with no wildcard `Action` and no `ssm:Get*`. D120's policy stays byte
 //!     for byte. `role_holds_the_four_inline_policies_and_no_managed_policy` holds it so.
 //!   - **The instance requires IMDSv2.** Its `MetadataOptions` hold `HttpEndpoint: enabled`,
-//!     `HttpTokens: required` and `HttpPutResponseHopLimit: 1`, and no other member, which
+//!     `HttpTokens: required` and `HttpPutResponseHopLimit: 1`, and from v1.19 no other member but
+//!     `InstanceMetadataTags`, which a host given the shared profile alone has, which
 //!     `instance_metadata_options_require_imdsv2_with_a_hop_limit_of_1` holds so.
 //! - **One more change, D197's K3** (E1.14-T01-S05, #0526), in place with no replacement: a third
 //!   inline policy, `agentspace-requests`, one statement that allows `sns:Publish` on the one topic
@@ -38,6 +39,11 @@
 //!   the objects of AWS's bucket of Amazon DCV's licenses in the host's own region. The condition
 //!   `IsWindows` chooses it, and `AWS::NoValue` stands in its place on a Linux host, so a Linux
 //!   stack's change set stays empty.
+//! - **One more change, for a new host alone** (D244 B1; E1.19-T01-S01, #0646): `SharedInstanceProfile`
+//!   and `SharedSecurityGroup`, each empty by default. The conditions `HasOwnProfile` and
+//!   `HasOwnSecurityGroup` then make the role, the profile and the group as before, and the machine's
+//!   `IamInstanceProfile` and `SecurityGroupIds` are chosen by them. `template_shared.rs` holds what each
+//!   stack gets, so the checks here read the machine [`with_neither_shared`].
 //! - **The Windows `UserData` branch is chosen by `HostOs`.**
 //! - **The two Linux branches are byte for byte what they were** at `5d88698`, the commit that
 //!   started v0.12-T03, whose template is `fixtures/template-5d88698.yaml`.
@@ -269,6 +275,10 @@ fn nothing_of_the_template_but_user_data_was_taken_away_or_changed() {
         "    Default: 8".to_string(),
         "      ManagedPolicyArns:".to_string(),
         "        - arn:aws:iam::aws:policy/AmazonSSMManagedInstanceCore".to_string(),
+        // And for the machine's group and profile, which v1.19 chooses by a condition
+        // (`template_shared.rs`).
+        format!("      SecurityGroupIds: {OWN_GROUP}"),
+        format!("      IamInstanceProfile: {OWN_PROFILE}"),
     ];
     let kept = kept_baseline_lines(&baseline());
     for line in &removed {
@@ -762,12 +772,15 @@ fn unconditional(policy: &str) -> String {
         .collect()
 }
 
-/// The instance's check (D134, P2): its `MetadataOptions` hold exactly the three members, once, in
+/// The instance's check (D134, P2): its `MetadataOptions` hold exactly the three members, and the one
+/// for a host given the shared profile ([`FOR_THE_SHARED_PROFILE`]; #0646), once, in
 /// its `Properties`, after `InstanceInitiatedShutdownBehavior` and before `BlockDeviceMappings`.
 /// A failure names what is wrong and never prints the block, since the live
 /// masks turn a `HttpTokens` line into a secret.
 fn check_instance(t: &str) -> Result<(), String> {
-    let instance = resource(t, "Instance");
+    let mut instance = resource(t, "Instance");
+    // A comment changes nothing.
+    instance.retain(|l| !l.trim_start().starts_with('#'));
     let at = instance
         .iter()
         .filter(|l| l.trim() == "MetadataOptions:")
@@ -784,6 +797,7 @@ fn check_instance(t: &str) -> Result<(), String> {
         "        HttpEndpoint: enabled",
         "        HttpTokens: required",
         "        HttpPutResponseHopLimit: 1",
+        FOR_THE_SHARED_PROFILE,
     ];
     if options.len() != want.len() {
         return Err(format!(
@@ -843,7 +857,11 @@ fn the_instance_check_finds_the_baselines_instance_without_the_options() {
 
 #[test]
 fn the_instance_check_refuses_each_planted_fault_of_the_options() {
+    const STOPS: &str = "      InstanceInitiatedShutdownBehavior: stop\n";
     let t = template();
+    let block = format!(
+        "{ITS_COMMENT}\n      MetadataOptions:\n        HttpEndpoint: enabled\n        HttpTokens: required\n        HttpPutResponseHopLimit: 1\n{FOR_THE_SHARED_PROFILE}\n"
+    );
     let plants = [
         (
             "HttpTokens optional",
@@ -857,15 +875,9 @@ fn the_instance_check_refuses_each_planted_fault_of_the_options() {
             "HttpEndpoint disabled",
             t.replace("HttpEndpoint: enabled", "HttpEndpoint: disabled"),
         ),
+        ("the block removed", t.replace(&block, "")),
         (
-            "the block removed",
-            t.replace(
-                "      MetadataOptions:\n        HttpEndpoint: enabled\n        HttpTokens: required\n        HttpPutResponseHopLimit: 1\n",
-                "",
-            ),
-        ),
-        (
-            "a fourth member",
+            "another member",
             t.replace(
                 "        HttpPutResponseHopLimit: 1\n",
                 "        HttpPutResponseHopLimit: 1\n        HttpProtocolIpv6: enabled\n",
@@ -873,9 +885,13 @@ fn the_instance_check_refuses_each_planted_fault_of_the_options() {
         ),
         (
             "the block moved",
+            t.replace(&format!("{STOPS}{block}"), &format!("{block}{STOPS}")),
+        ),
+        (
+            "tags shown on every host",
             t.replace(
-                "      InstanceInitiatedShutdownBehavior: stop\n      MetadataOptions:\n        HttpEndpoint: enabled\n        HttpTokens: required\n        HttpPutResponseHopLimit: 1\n",
-                "      MetadataOptions:\n        HttpEndpoint: enabled\n        HttpTokens: required\n        HttpPutResponseHopLimit: 1\n      InstanceInitiatedShutdownBehavior: stop\n",
+                FOR_THE_SHARED_PROFILE,
+                "        InstanceMetadataTags: enabled",
             ),
         ),
     ];
@@ -898,6 +914,32 @@ fn before_requests() -> String {
     normalized(&fs::read_to_string(path).expect("The fixture of e1ea4190 is there"))
 }
 
+/// The member of `MetadataOptions` that lets a host on the shared profile read its tag `project`, since
+/// that profile's name names no host (#0646). A host with a profile of its own has none.
+const FOR_THE_SHARED_PROFILE: &str =
+    "        InstanceMetadataTags: !If [HasOwnProfile, !Ref AWS::NoValue, enabled]";
+const ITS_COMMENT: &str = "      # A shared profile's name names no host, so agentspace-ask reads the tag `project` there instead.";
+const OWN_GROUP: &str = "[!Ref SecurityGroup]";
+const OWN_PROFILE: &str = "!Ref InstanceProfile";
+
+/// The template's text as it is for a host that is given nothing shared: each choice between a host's own
+/// and the shared one as the own one was written before v1.19, no condition of theirs, and no line that
+/// shows a machine's tags in its metadata.
+fn with_neither_shared(t: &str) -> String {
+    t.replace(
+        "\n        - !If [HasOwnSecurityGroup, !Ref SecurityGroup, !Ref SharedSecurityGroup]\n",
+        &format!(" {OWN_GROUP}\n"),
+    )
+    .replace(
+        "!If [HasOwnProfile, !Ref InstanceProfile, !Ref SharedInstanceProfile]",
+        OWN_PROFILE,
+    )
+    .replace(&format!("{ITS_COMMENT}\n"), "")
+    .replace(&format!("{FOR_THE_SHARED_PROFILE}\n"), "")
+    .replace("    Condition: HasOwnProfile\n", "")
+    .replace("    Condition: HasOwnSecurityGroup\n", "")
+}
+
 /// The names' check (#0526): `InstanceProfile` keeps its logical ID, its type and its one property,
 /// so CloudFormation generates its name as `<stack>-InstanceProfile-<suffix>`, which
 /// `agentspace-ask` reads; and `Role` has no `RoleName`, so its name is generated too.
@@ -908,6 +950,7 @@ fn check_generated_names(t: &str) -> Result<(), String> {
     let profile = resource(t, "InstanceProfile");
     let want = [
         "    Type: AWS::IAM::InstanceProfile",
+        "    Condition: HasOwnProfile",
         "    Properties:",
         "      Roles: [!Ref Role]",
     ];
@@ -930,6 +973,9 @@ fn the_instance_profile_and_the_role_have_generated_names() {
     assert_eq!(check_generated_names(&template()), Ok(()));
 }
 
+const ROLE_STARTS: &str =
+    "    Type: AWS::IAM::Role\n    Condition: HasOwnProfile\n    Properties:\n";
+
 #[test]
 fn the_names_check_refuses_each_planted_name() {
     let t = template();
@@ -951,8 +997,8 @@ fn the_names_check_refuses_each_planted_name() {
             "a RoleName",
             "Role MUST NOT have a RoleName",
             t.replace(
-                "    Type: AWS::IAM::Role\n    Properties:\n",
-                "    Type: AWS::IAM::Role\n    Properties:\n      RoleName: !Ref HostName\n",
+                ROLE_STARTS,
+                &format!("{ROLE_STARTS}      RoleName: !Ref HostName\n"),
             ),
         ),
     ];
@@ -966,10 +1012,12 @@ fn the_names_check_refuses_each_planted_name() {
 }
 
 /// The check that an update replaces no instance (D197, K3): the `Instance` resource, every line of
-/// it, and every property of `Role` but `Policies` are what they were at `e1ea4190`. A failure names
+/// it, and every property of `Role` but `Policies` are what they were at `e1ea4190`, for a host given
+/// nothing shared, as every host of before v1.19 is. A failure names
 /// the first line's number and never prints it, since a live mask turns a `HttpTokens` line into a
 /// secret.
 fn check_replaces_nothing(t: &str) -> Result<(), String> {
+    let t = &with_neither_shared(t);
     let before = before_requests();
     let same = |what: &str, now: Vec<String>, was: Vec<String>| {
         if now == was {
@@ -1038,8 +1086,8 @@ fn the_replacement_check_refuses_each_planted_change() {
             "a second security group",
             "Instance is not what it was",
             t.replace(
-                "SecurityGroupIds: [!Ref SecurityGroup]",
-                "SecurityGroupIds: [!Ref SecurityGroup, !Ref Other]",
+                "        - !If [HasOwnSecurityGroup, ",
+                "        - !Ref Other\n        - !If [HasOwnSecurityGroup, ",
             ),
         ),
         (
@@ -1054,8 +1102,8 @@ fn the_replacement_check_refuses_each_planted_change() {
             "a RoleName",
             "Role but its Policies is not what it was",
             t.replace(
-                "    Type: AWS::IAM::Role\n    Properties:\n",
-                "    Type: AWS::IAM::Role\n    Properties:\n      RoleName: !Ref HostName\n",
+                ROLE_STARTS,
+                &format!("{ROLE_STARTS}      RoleName: !Ref HostName\n"),
             ),
         ),
     ];

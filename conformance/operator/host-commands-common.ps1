@@ -108,6 +108,17 @@ for ($j = 2; $j -lt $a.Count; $j++) {
   if ($a[$j] -match '^Key=InstanceIds,Values=(.+)$') { $cands.Add($k + ' ' + $Matches[1]) } else { $cands.Add($k + ' ' + $a[$j]) }
 }
 $cands.Add($k)
+# The read of what a region's new hosts share (docs/operator.md, What a new host shares; #0646) is answered by keys of
+# its own alone, "cloudformation describe-stacks agentspace-shared <region>" and then the same with no region: a key for
+# every stack never answers it. With neither, it is answered as AWS answers for a stack that is not there, so that a
+# host's stack makes its own role and group.
+$shared = ($k -ceq 'cloudformation describe-stacks' -and $a -ccontains 'agentspace-shared')
+if ($shared) {
+  $cands.Clear()
+  $ri = [array]::IndexOf($a, '--region')
+  if ($ri -ge 0 -and $ri + 1 -lt $a.Count) { $cands.Add("$k agentspace-shared $($a[$ri + 1])") }
+  $cands.Add("$k agentspace-shared")
+}
 $match = $null
 if ($null -ne $scn) { foreach ($c in $cands) { if ($null -ne $scn.PSObject.Properties[$c]) { $match = $c; break } } }
 # Takes the next step of a key, the last one repeating. A step MAY replace a file before it answers
@@ -144,6 +155,10 @@ if ($null -eq $match -and $null -ne $scn -and $named.Count -gt 0) {
     [Console]::Out.Write('{"' + $member + '":[' + ($elements -join ',') + ']}'); [Console]::Out.Flush()
     exit 0
   }
+}
+if ($null -eq $match -and $shared) {
+  [Console]::Error.Write('An error occurred (ValidationError) when calling the DescribeStacks operation: Stack with id agentspace-shared does not exist'); [Console]::Error.Flush()
+  exit 254
 }
 if ($null -eq $match) {
   # The defaults of the three Session Manager calls of a patch check that has finished (docs/operator.md,
@@ -794,6 +809,11 @@ function Stop-CaseProcesses {
 
 # The AWS calls of Calls by command, as one string each (their arguments separated by one space).
 function Get-CallStack([string]$Stack, [string]$Region = 'us-east-2') { "cloudformation describe-stacks --region $Region --output json --stack-name $Stack" }
+# The one read of what a region's new hosts share that a deploy makes for a stack it creates (docs/operator.md,
+# deploy, step 3, and What a new host shares; #0646), and the line it prints, without -Quiet, when there is no such
+# stack, as the stand-in answers by default.
+function Get-CallShared([string]$Region = 'us-east-2') { Get-CallStack 'agentspace-shared' $Region }
+function Get-NoSharedLine([string]$Region = 'us-east-2') { "This host's stack makes its own role and security group, about 2 minutes longer: $Region has no stack agentspace-shared; 'agentspace-operator shared -Region $Region' makes one." }
 # The public parameter of the linux/arm64 image, which every stack deploy creates on that platform reads once
 # (docs/operator.md, deploy, step 3; dev lead, 2026-11-28, for v1.0-T00, pin L2), and the made-up image the
 # stand-in aws answers it with. The parameter's name is passed from PowerShell, never from Git Bash, which

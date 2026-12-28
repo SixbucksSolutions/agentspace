@@ -1,4 +1,4 @@
-# The plants of E1.15-T01-S07, E1.0-T04-S01, E1.08-T01-S01, E1.08-T02-S01, E1.08-T02-S02, E1.08-T02-S04, E1.10-T01-S04, E1.11-T01-S03, E1.13-T01-S03, E1.13-T01-S05, E1.13-T01-S08, E1.14-T01-S08, E1.14-T02-S01, E1.15-T01-S02, E1.15-T01-S03, E1.15-T02-S04, E1.15-T02-S05, E1.15-T02-S06, E1.15-T02-S07, E1.15-T02-S08, E1.15-T02-S14, E1.15-T02-S15, E1.15-T02-S17, E1.15-T02-S18, E1.16-T01-S01, E1.16-T01-S04, E1.16-T01-S07, E1.16-T01-S02, E1.16-T02-S02, E1.17-T01-S01, E1.17-T01-S02, E1.18-T01-S03 and E1.19-T01-S03
+# The plants of E1.15-T01-S07, E1.0-T04-S01, E1.08-T01-S01, E1.08-T02-S01, E1.08-T02-S02, E1.08-T02-S04, E1.10-T01-S04, E1.11-T01-S03, E1.13-T01-S03, E1.13-T01-S05, E1.13-T01-S08, E1.14-T01-S08, E1.14-T02-S01, E1.15-T01-S02, E1.15-T01-S03, E1.15-T02-S04, E1.15-T02-S05, E1.15-T02-S06, E1.15-T02-S07, E1.15-T02-S08, E1.15-T02-S14, E1.15-T02-S15, E1.15-T02-S17, E1.15-T02-S18, E1.16-T01-S01, E1.16-T01-S04, E1.16-T01-S07, E1.16-T01-S02, E1.16-T02-S02, E1.17-T01-S01, E1.17-T01-S02, E1.18-T01-S03, E1.19-T01-S01 and E1.19-T01-S03
 
 RFC 2119 keywords; the capitals are load-bearing.
 
@@ -34,6 +34,7 @@ and E1.16-T02-S02's, `ld1`, `ld2` and `ld4`, [The v1.16 lease disk plants](#the-
 and E1.17-T01-S01's, `br1`, [The v1.17 boot disk plant](#the-v117-boot-disk-plant),
 and E1.17-T01-S02's, `dk17` to `dk19`, [The v1.17 disk plants](#the-v117-disk-plants),
 and E1.18-T01-S03's, `lk1` to `lk5` and `dt1`, [The v1.18 last look plants](#the-v118-last-look-plants),
+and E1.19-T01-S01's, `sh1` to `sh4`, [The v1.19 shared stack plants](#the-v119-shared-stack-plants),
 and E1.19-T01-S03's, `rz1` to `rz6`, [The v1.19 resize plants](#the-v119-resize-plants).
 Everything else on this page is E1.0-T04-S01's, and its rules for a tag, a patch and a run bind them all.
 
@@ -1502,6 +1503,24 @@ race it mended in `agentspace-desktop.ps1`. A tagged result MUST fail under its 
 | lk4 | `lk4-leak-by-child` | `install.ps1` | A PowerShell that it starts writes there and catches the refusal | The last of `test-agentspace-install.ps1` |
 | lk5 | `lk5-leak-by-move` | `agentspace-patch-check.ps1` | It moves a file there and catches the refusal, whose message names no path | The last of `test-agentspace-patch-check.ps1` |
 | dt1 | `dt1-two-looks` | `agentspace-desktop.ps1` | It asks whether an output broke, and 40 ms later whether it ended | `Connection [D-CLOSED] ...` of `test-agentspace-desktop.ps1` |
+
+## The v1.19 shared stack plants
+
+**RFC 2119 keywords again.** E1.19-T01-S01 (#0646; D244 B1) gives a new host's stack the role, instance profile and
+security group that `agentspace-shared` made before it. Its plants are `patches/sh1.patch` to `sh4.patch`, one fault each.
+A tagged result of `conformance/operator/test-shared-stack.ps1` MUST fail under its plant.
+
+- **`sh1` is a crate test's, not a conformance case's.** A role's rights are in the template alone, which no case reads.
+  `the_shared_roles_and_group_are_a_hosts_own` of `crates/agentspace-sync/tests/template_shared.rs` MUST fail under it, and so
+  does `a_shared_role_or_group_unlike_a_hosts_own_is_found` beside it.
+- **`sh2` to `sh4` need the operator built** from the planted extraction.
+
+| Plant | File | The fault | Fails |
+|---|---|---|---|
+| sh1 | `infra/agentspace-shared.yaml` | The shared Linux role's `cloudwatch:PutMetricData` has no namespace condition, a right wider than a host's own | The crate test above |
+| sh2 | `agentspace-sync/src/deploy.rs` | A new host reads us-east-2's `agentspace-shared`, whatever region its stack is made in | The case tagged `sh2-other-regions-stack` |
+| sh3 | `agentspace-sync/src/shared.rs` | A region with no `agentspace-shared` fails the deploy | The cases tagged `sh3-missing-fails-the-run`; every other file's case that creates a stack fails with them |
+| sh4 | `agentspace-sync/src/deploy.rs` | A deploy that updates a stack reads `agentspace-shared` and passes what it holds | The cases tagged `sh4-update-reads-shared` |
 
 ## The v1.19 resize plants
 

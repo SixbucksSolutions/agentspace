@@ -52,7 +52,7 @@ $signInReason = $script:HpSignIn.Substring('agentspace: '.Length)
 # (dev lead, 2026-11-28, for v1.0-T00, pin L2), the deploy and the read of the stack. One that exists is updated, with
 # no read of the image. Either deploy, once it has succeeded, is followed by the call that names the host in the EC2 console
 # (E1.15-T02-S14, #0585).
-$stackNew = @('aws cloudformation describe-stacks', 'aws ssm get-parameter', 'aws cloudformation deploy', 'aws cloudformation describe-stacks', 'aws ec2 create-tags')
+$stackNew = @('aws cloudformation describe-stacks', 'aws ssm get-parameter', 'aws cloudformation describe-stacks', 'aws cloudformation deploy', 'aws cloudformation describe-stacks', 'aws ec2 create-tags')
 $stackOld = @('aws cloudformation describe-stacks', 'aws cloudformation deploy', 'aws cloudformation describe-stacks', 'aws ec2 create-tags')
 $dsc = 'aws ec2 describe-instances'
 # The one read a provisioning run makes after its cloudformation deploy failed with AWS's refusal (D193 X6). The
@@ -105,6 +105,8 @@ function Test-FailedStep($C) {
     $got = Get-HpSequence $calls
     $p = New-HpProblems
     if (($got -join ',') -cne ($C.Seq -join ',')) { $p.Add("The calls are not the steps up to the failure and nothing after it ($($got.Count) calls, not $($C.Seq.Count))") }
+    # A creation's read of agentspace-shared, exactly; a run that creates no stack makes none (#0646).
+    foreach ($m in (Get-HpSharedReadProblems $calls $(if ($C.Seq -ccontains 'aws ssm get-parameter') { 'Create' } else { 'None' }))) { $p.Add($m) }
     if ($C.Extra) { & $C.Extra $calls $h $p }
     Write-HpProblems "${sec}: $($C.N): the calls stop at the failed step, nothing after it runs" $p
 
@@ -162,7 +164,7 @@ function Test-FailedStep($C) {
 Test-FailedStep @{
   N = 'a failed deploy, for a host that was never ready'; Seed = 'none'
   Aws = @{ 'cloudformation deploy' = @((New-HpStep '' "A line the AWS CLI wrote to stderr`n" 255)) }
-  Rules = @(); Seq = @('aws cloudformation describe-stacks', 'aws ssm get-parameter', 'aws cloudformation deploy', $dse); Shape = 'run begun,deploy failed'
+  Rules = @(); Seq = @('aws cloudformation describe-stacks', 'aws ssm get-parameter', 'aws cloudformation describe-stacks', 'aws cloudformation deploy', $dse); Shape = 'run begun,deploy failed'
   Msg = $deployFailed; Id = ''; Has = 'A line the AWS CLI wrote to stderr'
 }
 Test-FailedStep @{
@@ -271,7 +273,7 @@ Test-FailedStep @{
 Test-FailedStep @{
   N = 'a stack in REVIEW_IN_PROGRESS takes the create path: the existence check, then cloudformation deploy with the creation parameters'; Seed = 'none'
   Aws = @{ 'cloudformation describe-stacks' = @((New-HpStack $stack 'REVIEW_IN_PROGRESS')); 'cloudformation deploy' = @((New-HpStep '' '' 255)) }
-  Rules = @(); Seq = @('aws cloudformation describe-stacks', 'aws ssm get-parameter', 'aws cloudformation deploy', $dse); Shape = 'run begun,deploy failed'; Msg = $deployFailed; Id = ''
+  Rules = @(); Seq = @('aws cloudformation describe-stacks', 'aws ssm get-parameter', 'aws cloudformation describe-stacks', 'aws cloudformation deploy', $dse); Shape = 'run begun,deploy failed'; Msg = $deployFailed; Id = ''
   Extra = {
     param($calls, $h, $p)
     $d = @($calls | Where-Object { (Get-HpCallName $_) -eq 'aws cloudformation deploy' }) | Select-Object -First 1

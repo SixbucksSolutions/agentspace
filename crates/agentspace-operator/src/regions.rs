@@ -49,7 +49,23 @@ pub(crate) type Slots = [String; MAX_ZONES];
 /// one per command).
 const SWEEP_AGE: Duration = Duration::from_secs(24 * 60 * 60);
 
-fn failure(message: String) -> Failure {
+/// A stack of agentspace's own that is one a region, and what its command's messages call it: the
+/// network's here, and `shared`'s (shared.rs).
+pub(crate) struct RegionStack {
+    pub(crate) name: &'static str,
+    /// The command that makes it, which takes `-Region`.
+    pub(crate) command: &'static str,
+    /// How the last message of [`RegionStack::decide`] names it.
+    pub(crate) called: &'static str,
+}
+
+const NETWORK: RegionStack = RegionStack {
+    name: STACK,
+    command: "network",
+    called: "The network stack",
+};
+
+pub(crate) fn failure(message: String) -> Failure {
     Failure {
         message,
         caller: CallerFailure::Same,
@@ -57,7 +73,7 @@ fn failure(message: String) -> Failure {
 }
 
 /// The home as a full path, so the template's path that the AWS CLI is given is full.
-fn full_home(parts: &Parts) -> PathBuf {
+pub(crate) fn full_home(parts: &Parts) -> PathBuf {
     std::path::absolute(&parts.ctx.home).unwrap_or_else(|_| parts.ctx.home.clone())
 }
 
@@ -70,7 +86,7 @@ fn zone_names(network: &Network) -> String {
 
 /// The refusal of a region given on a line that the command line's check let through, which
 /// only a request built some other way can hold.
-fn not_a_region(name: &str, region: &str) -> Failure {
+pub(crate) fn not_a_region(name: &str, region: &str) -> Failure {
     failure(format!(
         "agentspace: {name} MUST be an AWS region's name, not '{}'.",
         region.escape_default()
@@ -265,37 +281,64 @@ fn available_zones(parts: &Parts, region: &str) -> Result<Vec<String>, Failure> 
     Ok(zones)
 }
 
-/// Step 3's call, the existence check (operator.md, network, as deploy's): `cloudformation
-/// describe-stacks` of the network stack, read for `Stacks[0].StackStatus`, and on an update for
-/// `Stacks[0].Parameters` ([`held_slots`]). A failure whose error text holds `does not exist`,
-/// without regard to case, is no stack, which the deploy creates; [`decide`] gives every status's
-/// path. `None` is a create; `Some` an update, with the slots the stack holds now.
+/// Step 3's call, the existence check, read on an update for `Stacks[0].Parameters` too
+/// ([`held_slots`]). `None` is a create; `Some` an update, with the slots the stack holds now.
 fn existence(parts: &Parts, region: &str) -> Result<Option<Slots>, Failure> {
-    let answer = match parts.aws.call(&Call {
-        region,
-        service: "cloudformation",
-        operation: "describe-stacks",
-        args: &["--stack-name", STACK],
-        output: Output::Json,
-    }) {
-        Ok(answer) => answer,
-        Err(AwsError::Failed(text)) if text.to_lowercase().contains("does not exist") => {
-            return Ok(None);
+    NETWORK
+        .existing(parts, region)?
+        .map(|answer| held_slots(&answer, region))
+        .transpose()
+}
+
+impl RegionStack {
+    /// `cloudformation describe-stacks` of the stack in `region`.
+    pub(crate) fn describe(&self, parts: &Parts, region: &str) -> Result<Value, AwsError> {
+        parts.aws.call(&Call {
+            region,
+            service: "cloudformation",
+            operation: "describe-stacks",
+            args: &["--stack-name", self.name],
+            output: Output::Json,
+        })
+    }
+
+    /// The existence check (operator.md, network, as deploy's), read for `Stacks[0].StackStatus`. A
+    /// failure whose error text holds `does not exist`, without regard to case, is no stack, which the
+    /// deploy creates; [`RegionStack::decide`] gives every status's path. `None` is a create; `Some` an
+    /// update, with the answer.
+    pub(crate) fn existing(&self, parts: &Parts, region: &str) -> Result<Option<Value>, Failure> {
+        let answer = match self.describe(parts, region) {
+            Ok(answer) => answer,
+            Err(AwsError::Failed(text)) if text.to_lowercase().contains("does not exist") => {
+                return Ok(None);
+            }
+            Err(e) => return Err(Failure::from(e)),
+        };
+        let Some(status) = answer
+            .pointer("/Stacks/0/StackStatus")
+            .and_then(Value::as_str)
+        else {
+            return Err(failure(
+                "agentspace: Unexpected answer from cloudformation describe-stacks: no Stacks[0].StackStatus."
+                    .to_string(),
+            ));
+        };
+        match self.decide(status, region)? {
+            Existence::Create => Ok(None),
+            Existence::Update => Ok(Some(answer)),
         }
-        Err(e) => return Err(Failure::from(e)),
-    };
-    let Some(status) = answer
-        .pointer("/Stacks/0/StackStatus")
-        .and_then(Value::as_str)
-    else {
-        return Err(failure(
-            "agentspace: Unexpected answer from cloudformation describe-stacks: no Stacks[0].StackStatus."
-                .to_string(),
-        ));
-    };
-    match decide(status, region)? {
-        Existence::Create => Ok(None),
-        Existence::Update => held_slots(&answer, region).map(Some),
+    }
+
+    /// The failure of the stack's `cloudformation deploy` in `region`.
+    pub(crate) fn deploy_failure(&self, region: &str, e: AwsError) -> Failure {
+        match e {
+            AwsError::Failed(_) => failure(format!(
+                "agentspace: The {} stack's deploy in {region} failed; see the stack events in the console.",
+                self.name
+            )),
+            // #0034's message, or the whole message for a program that cannot be run.
+            other => Failure::from(other),
+        }
     }
 }
 
@@ -396,30 +439,37 @@ enum Existence {
     Update,
 }
 
-/// What a `StackStatus` makes `network` do (the architect's ruling, 2026-12-18), deploy's paths
-/// but for the last: `REVIEW_IN_PROGRESS` creates; the five complete statuses an update starts
-/// from update; any other `_IN_PROGRESS` status, and `ROLLBACK_COMPLETE`, fail with deploy's
-/// messages; **every other status fails naming the status and MUST NOT name `delete-stack`**,
-/// since by then hosts in the region can use the network's subnets.
-fn decide(status: &str, region: &str) -> Result<Existence, Failure> {
-    match status {
-        "REVIEW_IN_PROGRESS" => Ok(Existence::Create),
-        "CREATE_COMPLETE"
-        | "UPDATE_COMPLETE"
-        | "UPDATE_ROLLBACK_COMPLETE"
-        | "IMPORT_COMPLETE"
-        | "IMPORT_ROLLBACK_COMPLETE" => Ok(Existence::Update),
-        s if s.ends_with("_IN_PROGRESS") => Err(failure(format!(
-            "agentspace: Stack '{STACK}' is {}; try again once that operation has finished.",
-            printable(s)
-        ))),
-        "ROLLBACK_COMPLETE" => Err(failure(format!(
-            "agentspace: Stack '{STACK}' is ROLLBACK_COMPLETE, which no update can start from. Look at its events, delete it with 'aws cloudformation delete-stack --region {region} --stack-name {STACK}', then run 'agentspace-operator network -Region {region}' again."
-        ))),
-        s => Err(failure(format!(
-            "agentspace: The network stack in {region} is {}; network changes nothing. Bring it to Terry.",
-            printable(s)
-        ))),
+impl RegionStack {
+    /// What a `StackStatus` makes the command do (the architect's ruling, 2026-12-18), deploy's paths
+    /// but for the last: `REVIEW_IN_PROGRESS` creates; the five complete statuses an update starts
+    /// from update; any other `_IN_PROGRESS` status, and `ROLLBACK_COMPLETE`, fail with deploy's
+    /// messages; **every other status fails naming the status and MUST NOT name `delete-stack`**,
+    /// since by then hosts in the region can use what the stack holds.
+    fn decide(&self, status: &str, region: &str) -> Result<Existence, Failure> {
+        let RegionStack {
+            name,
+            command,
+            called,
+        } = self;
+        match status {
+            "REVIEW_IN_PROGRESS" => Ok(Existence::Create),
+            "CREATE_COMPLETE"
+            | "UPDATE_COMPLETE"
+            | "UPDATE_ROLLBACK_COMPLETE"
+            | "IMPORT_COMPLETE"
+            | "IMPORT_ROLLBACK_COMPLETE" => Ok(Existence::Update),
+            s if s.ends_with("_IN_PROGRESS") => Err(failure(format!(
+                "agentspace: Stack '{name}' is {}; try again once that operation has finished.",
+                printable(s)
+            ))),
+            "ROLLBACK_COMPLETE" => Err(failure(format!(
+                "agentspace: Stack '{name}' is ROLLBACK_COMPLETE, which no update can start from. Look at its events, delete it with 'aws cloudformation delete-stack --region {region} --stack-name {name}', then run 'agentspace-operator {command} -Region {region}' again."
+            ))),
+            s => Err(failure(format!(
+                "agentspace: {called} in {region} is {}; {command} changes nothing. Bring it to Terry.",
+                printable(s)
+            ))),
+        }
     }
 }
 
@@ -472,29 +522,14 @@ fn deploy(
             output: Output::PassThrough,
         })
         .map(|_| ())
-        .map_err(|e| match e {
-            AwsError::Failed(_) => failure(format!(
-                "agentspace: The {STACK} stack's deploy in {region} failed; see the stack events in the console."
-            )),
-            // #0034's message, or the whole message for a program that cannot be run.
-            other => Failure::from(other),
-        })
+        .map_err(|e| NETWORK.deploy_failure(region, e))
 }
 
 /// Step 5's call: `cloudformation describe-stacks` of the network stack, read for `VpcId` and, for
 /// each slot `N` that holds a zone, the outputs `ZoneN` (that zone) and `SubnetN`. Any of them
 /// missing or not of its form fails, counting them, and quoting none.
 fn read_outputs(parts: &Parts, region: &str, slots: &Slots) -> Result<Network, Failure> {
-    let answer = parts
-        .aws
-        .call(&Call {
-            region,
-            service: "cloudformation",
-            operation: "describe-stacks",
-            args: &["--stack-name", STACK],
-            output: Output::Json,
-        })
-        .map_err(Failure::from)?;
+    let answer = NETWORK.describe(parts, region).map_err(Failure::from)?;
     let outputs: Vec<(&str, &str)> = answer
         .get("Stacks")
         .and_then(|s| s.get(0))
@@ -678,4 +713,4 @@ fn sweep(operator: &Path, now: SystemTime) {
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

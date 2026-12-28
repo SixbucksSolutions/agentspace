@@ -253,6 +253,15 @@ pub fn describe_stacks_args(stack: &str) -> Vec<String> {
     ])
 }
 
+/// The one read of what the region's hosts share, which a `deploy` that creates a stack makes after its
+/// image's (operator.md, What a new host shares; D244 B1).
+pub fn shared_read_args() -> Vec<String> {
+    describe_stacks_args("agentspace-shared")
+}
+
+/// The line of a creation whose region has no `agentspace-shared`.
+pub const NOTHING_SHARED: &str = "This host's stack makes its own role and security group, about 2 minutes longer: us-east-2 has no stack agentspace-shared; 'agentspace-operator shared -Region us-east-2' makes one.";
+
 /// The argument after `--template-file` in a `cloudformation deploy` call.
 pub fn template_arg(args: &[String]) -> String {
     match args.iter().position(|a| a == "--template-file") {

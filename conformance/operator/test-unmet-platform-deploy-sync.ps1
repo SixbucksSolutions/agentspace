@@ -116,7 +116,7 @@ foreach ($c in @(
   Test-DeployCase -Name "${dp}: W9: deploy -Host <project> -Platform linux/amd64 for a stack that does not exist reads the platform's public parameter first, then passes the creation parameters, ImageId=<image> after CaPublicKey, and $($c1.N); every call is agentspace-linux-amd64-host-<project>'s and no printed line holds the image ID" `
     -Records @($ampRecord) -Aws $ampCreate -Arguments (@('deploy', '-Host', 'agentspace', '-Platform', 'linux/amd64') + $c1.Args) -Want {
     param($h)
-    @((Get-StackCall $ampStack), (Get-ParameterCall $amdParameter),
+    @((Get-StackCall $ampStack), (Get-ParameterCall $amdParameter), (Get-StackCall 'agentspace-shared'),
       (Get-DeployLine $ampStack (Get-CreateOverrides $h $ampStack @("ImageId=$script:PfImage", "InstanceType=$($c1.Type)"))), (Get-StackCall $ampStack))
   } -LastLine "agentspace: Stack '$ampStack' has no InstanceId output."
 }
@@ -166,13 +166,13 @@ foreach ($flags in @(@(), @('-Platform', 'linux/arm64'))) {
   Test-DeployCase -Name "${dp}: W9: deploy -Host <project>$given for a linux/arm64 host that has no stack reads linux/arm64's public parameter once, then passes the creation parameters with ImageId=<image> right after CaPublicKey, and no InstanceType" `
     -Records @($armRecord) -Aws $armCreate -Arguments (@('deploy', '-Host', 'agentspace') + $f1) -Want {
     param($h)
-    @((Get-StackCall $armStack), (Get-ParameterCall $armParameter), (Get-DeployLine $armStack (Get-CreateOverrides $h $armStack @("ImageId=$script:PfImage"))), (Get-StackCall $armStack))
+    @((Get-StackCall $armStack), (Get-ParameterCall $armParameter), (Get-StackCall 'agentspace-shared'), (Get-DeployLine $armStack (Get-CreateOverrides $h $armStack @("ImageId=$script:PfImage"))), (Get-StackCall $armStack))
   } -LastLine "agentspace: Stack '$armStack' has no InstanceId output."
 }
 Test-DeployCase -Name "${dp}: W9: deploy -Host <project> -InstanceType <type> for a linux/arm64 host that has no stack passes InstanceType=<type> last, after HostName=<stack> and ImageId=<image> (no plant: no plant edits a host's create)" `
   -Records @($armRecord) -Aws $armCreate -Arguments @('deploy', '-Host', 'agentspace', '-InstanceType', 'm9g.2xlarge') -Want {
   param($h)
-  @((Get-StackCall $armStack), (Get-ParameterCall $armParameter), (Get-DeployLine $armStack (Get-CreateOverrides $h $armStack @("ImageId=$script:PfImage", 'InstanceType=m9g.2xlarge'))), (Get-StackCall $armStack))
+  @((Get-StackCall $armStack), (Get-ParameterCall $armParameter), (Get-StackCall 'agentspace-shared'), (Get-DeployLine $armStack (Get-CreateOverrides $h $armStack @("ImageId=$script:PfImage", 'InstanceType=m9g.2xlarge'))), (Get-StackCall $armStack))
 } -LastLine "agentspace: Stack '$armStack' has no InstanceId output."
 foreach ($c in $failedRead) {
   $c1 = $c

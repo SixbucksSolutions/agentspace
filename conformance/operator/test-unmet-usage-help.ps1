@@ -63,8 +63,8 @@ system files and toolchain, the SSH CA they trust, the localswim Bot token
 and each project's GitHub token they use, the region and network new hosts are
 made in, and the disks a project adds to its host. A project has a host on
 each platform it uses. Every command but ca, guard, github-token, region,
-network, tailscale-client and aws-roles names its host with -Host, or every
-host with -All.
+network, shared, tailscale-client and aws-roles names its host with -Host, or
+every host with -All.
 
 Commands:
   deploy     Create or update a host's stack, then run sync
@@ -88,6 +88,8 @@ Commands:
   region     Show the current region and the regions with a network, or
              set the current region
   network    Make agentspace's network in a region that has none
+  shared     Make what the new hosts of a region share: roles, instance
+             profiles and a security group; or bring it up to date
   disk       List, add, grow, rename or remove the disks a project adds to
              its host
   desktop    Open the desktop of a project's Windows GPU host in Amazon
@@ -128,7 +130,7 @@ Parameters:
                    remove the profiles, then the roles
   -Remove <disk>   For disk: the disk to remove, with everything on it
   -Set <region>    For region: the region new hosts are made in
-  -Region <region> For network: the region to make the network in
+  -Region <region> For network and shared: the region to make them in
   -Add <disk>      For disk: the disk to make or raise, by its name on Linux
                    and its letter, D, E, F or G, on Windows
   -Grow <disk>     For disk: the disk to grow
@@ -142,8 +144,8 @@ Parameters:
   -h, --help       Print this help, or a command's, and exit
 
 The operator's own messages go to stderr; deploy, sync, bootstrap, provision,
-grow, network and disk pass other programs' output through. up writes nothing to
-stdout, so it is safe in an SSH ProxyCommand. github-token and
+grow, network, shared and disk pass other programs' output through. up writes
+nothing to stdout, so it is safe in an SSH ProxyCommand. github-token and
 tailscale-client print their link and their result to stdout. A GitHub token
 or a Tailscale secret on the command line is refused, by every command.
 
@@ -323,7 +325,7 @@ Exit codes: 0 success, or another guard is running; 1 failure.
 # The ten commands whose help and system-folder refusal this file shows. Retire's help, and its refusals, which come before
 # the system folder, are test-unmet-host-retire.ps1's (docs/conformance.md, v0.12-T06's case X1).
 $commands = 'deploy', 'up', 'sync', 'bootstrap', 'provision', 'ca', 'down', 'status', 'grow', 'guard'
-$noCommand = 'agentspace: No command given. The commands are deploy, up, sync, bootstrap, provision, ca, down, status, grow, guard, retire, github-token, region, network, disk, desktop, tailscale-client and aws-roles.'
+$noCommand = 'agentspace: No command given. The commands are deploy, up, sync, bootstrap, provision, ca, down, status, grow, guard, retire, github-token, region, network, shared, disk, desktop, tailscale-client and aws-roles.'
 $tab = [string][char]9
 $lf = [string][char]10
 $soh = [string][char]1
@@ -453,7 +455,7 @@ try {
 
     # =============== Usage errors, one each (Command line, the table) ===============
     $c = 'operator.md#command-line'
-    $unknown = { param([string]$A) "agentspace: Unknown command '$A'. The commands are deploy, up, sync, bootstrap, provision, ca, down, status, grow, guard, retire, github-token, region, network, disk, desktop, tailscale-client and aws-roles." }
+    $unknown = { param([string]$A) "agentspace: Unknown command '$A'. The commands are deploy, up, sync, bootstrap, provision, ca, down, status, grow, guard, retire, github-token, region, network, shared, disk, desktop, tailscale-client and aws-roles." }
     $cases = @(
       @{ N = 'no arguments is No command given'; A = @(); M = $noCommand }
       @{ N = '-Quiet alone is No command given (the command is found missing once the whole line is read)'; A = @('-Quiet'); M = $noCommand }

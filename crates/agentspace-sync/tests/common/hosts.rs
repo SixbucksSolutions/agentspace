@@ -335,7 +335,22 @@ impl Rig {
                 "An error occurred (ValidationError) when calling the DescribeStacks operation: Stack with id {stack} does not exist\\n"
             ),
         );
+        self.nothing_shared();
         self.stack_status("CREATE_COMPLETE");
+    }
+
+    /// The region has no stack `agentspace-shared`, which a `deploy` that creates a stack asks for once
+    /// (operator.md, What a new host shares; D244 B1), so the host's stack makes its own role. **A test
+    /// that holds the calls of a creation MUST hold this one among them** (`shared_read_args`).
+    pub fn nothing_shared(&self) {
+        self.rule(
+            "aws",
+            0,
+            "agentspace-shared",
+            255,
+            "",
+            "An error occurred (ValidationError) when calling the DescribeStacks operation: Stack with id agentspace-shared does not exist\\n",
+        );
     }
 
     /// Every `describe-stacks` answers with `status`, an `InstanceId` output, `ID2`, and an
@@ -364,7 +379,7 @@ impl Rig {
     }
 
     /// The existence check, the first `describe-stacks`, fails as for a stack that does not exist.
-    /// No rule answers the later calls: a test adds them.
+    /// No rule answers the host's stack's later calls: a test adds them.
     pub fn stack_missing_with(&self, stack: &str) {
         self.rule(
             "aws",
@@ -376,6 +391,7 @@ impl Rig {
                 "An error occurred (ValidationError) when calling the DescribeStacks operation: Stack with id {stack} does not exist\\n"
             ),
         );
+        self.nothing_shared();
     }
 
     /// The first `describe-stacks`, the existence check, answers `CREATE_COMPLETE`, and every later
@@ -417,6 +433,7 @@ impl Rig {
             &json_stack_status(status, None),
             "",
         );
+        self.nothing_shared();
         self.stack_status("CREATE_COMPLETE");
     }
 }

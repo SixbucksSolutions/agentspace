@@ -1,6 +1,6 @@
 //! What the operator carries (docs/operator.md, What the prototype took from its checkout; D37 and
-//! its addendum): the stack's template, embedded at build time byte for byte as it is in the
-//! repository, and the stack parameters file's schema.
+//! its addendum): a host's stack's template and the shared stack's, embedded at build time byte
+//! for byte as they are in the repository, and the stack parameters file's schema.
 //!
 //! RFC 2119 keywords, and the capitals are load-bearing.
 //!
@@ -12,6 +12,10 @@
 
 /// The repository's `infra\agentspace.yaml`, the stack's template.
 pub(crate) const TEMPLATE: &[u8] = include_bytes!("../../../infra/agentspace.yaml");
+
+/// The repository's `infra\agentspace-shared.yaml`, the template of what a region's new hosts share
+/// (D244 B1).
+pub(crate) const SHARED_TEMPLATE: &[u8] = include_bytes!("../../../infra/agentspace-shared.yaml");
 
 /// `schemas/state/stack-parameters.state.schema.json`, carried inside the operator (state.md,
 /// Files in the checkout).
@@ -63,6 +67,15 @@ mod tests {
         let on_disk = std::fs::read(repo().join("infra/agentspace.yaml")).unwrap();
         assert!(
             TEMPLATE == on_disk.as_slice(),
+            "The embedded template differs"
+        );
+    }
+
+    #[test]
+    fn the_shared_template_is_the_repository_file_byte_for_byte() {
+        let on_disk = std::fs::read(repo().join("infra/agentspace-shared.yaml")).unwrap();
+        assert!(
+            SHARED_TEMPLATE == on_disk.as_slice(),
             "The embedded template differs"
         );
     }

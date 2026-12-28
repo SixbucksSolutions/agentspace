@@ -108,8 +108,9 @@ fn overrides(call: &Call) -> Vec<String> {
 }
 
 /// A rig that creates the stack of `agentspace`'s `creating` host `example` on `platform`: its
-/// stack does not exist, the image read answers [`IMAGE`], and `cloudformation deploy` fails, so
-/// the run ends right after it.
+/// stack does not exist, nor does its region's `agentspace-shared`, which the second `describe-stacks`
+/// asks for (D244 B1), the image read answers [`IMAGE`], and `cloudformation deploy` fails, so the run
+/// ends right after it.
 fn creating(platform: &str) -> Option<Signing> {
     let s = Signing::with(&[
         box_rec(Some(ID)),
@@ -120,6 +121,12 @@ fn creating(platform: &str) -> Option<Signing> {
         "cloudformation-describe-stacks",
         1,
         "An error occurred (ValidationError) when calling the DescribeStacks operation: Stack with id x does not exist",
+        255,
+    );
+    s.rig.fail_nth(
+        "cloudformation-describe-stacks",
+        2,
+        "An error occurred (ValidationError) when calling the DescribeStacks operation: Stack with id agentspace-shared does not exist",
         255,
     );
     s.rig.ok(
@@ -147,9 +154,10 @@ fn deploy_creating_a_linux_amd64_stack_reads_the_image_once_and_passes_it_with_t
         [
             "cloudformation-describe-stacks",
             "ssm-get-parameter",
+            "cloudformation-describe-stacks",
             "cloudformation-deploy"
         ],
-        "the existence check, then the image read, before the call that changes anything"
+        "the existence check, the image read and the shared stack's, before the call that changes anything"
     );
     let calls = s.rig.calls();
     assert!(
@@ -162,12 +170,18 @@ fn deploy_creating_a_linux_amd64_stack_reads_the_image_once_and_passes_it_with_t
         aws_args("ssm", "get-parameter", &["--name", CANONICAL]),
         "Canonical's public parameter for the Ubuntu 26.04 amd64 image"
     );
+    assert_eq!(calls[2].args, shared_read());
     assert!(
-        names(&calls[2], "agentspace-linux-amd64-host-example"),
+        names(&calls[3], "agentspace-linux-amd64-host-example"),
         "{:?}",
-        calls[2].args
+        calls[3].args
     );
-    let given = overrides(&calls[2]);
+    assert!(
+        out.err_lines().contains(&OWN.to_string()),
+        "{:?}",
+        out.err()
+    );
+    let given = overrides(&calls[3]);
     assert!(given[0].starts_with("SshPublicKey="), "{given:?}");
     assert_eq!(
         given[1..],
@@ -200,6 +214,63 @@ fn deploy_creating_a_linux_amd64_stack_reads_the_image_once_and_passes_it_with_t
         s.rig.tree(&s.rig.state_dir().join("hosts"))
     );
     assert!(!s.dir("example").exists());
+}
+
+/// What a creation says when its region has no `agentspace-shared` (operator.md, What a new host
+/// shares).
+const OWN: &str = "This host's stack makes its own role and security group, about 2 minutes longer: us-east-2 has no stack agentspace-shared; 'agentspace-operator shared -Region us-east-2' makes one.";
+
+fn shared_read() -> Vec<String> {
+    aws_args(
+        "cloudformation",
+        "describe-stacks",
+        &["--stack-name", "agentspace-shared"],
+    )
+}
+
+/// With a usable `agentspace-shared` the stack is given its Linux profile and its group right before the
+/// type, and no line names either. `-Quiet` changes no call, and without the stack it prints no line of
+/// it.
+#[test]
+fn deploy_creating_a_stack_passes_what_its_region_shares() {
+    const PROFILE: &str = "agentspace-shared-LinuxInstanceProfile-0Aa1Bb2Cc3Dd";
+    const GROUP: &str = "sg-0123456789abcdef0";
+    const VPC: &str = "vpc-0a0a0a0a0a0a0a0a0";
+    let Some(s) = creating(AMD64) else { return };
+    fs::write(
+        s.rig.state_dir().join("stack-parameters.json"),
+        format!(r#"{{"version":0,"parameters":{{"SubnetId":"SUBNET_VALUE","VpcId":"{VPC}"}}}}"#),
+    )
+    .expect("the stack parameters");
+    s.rig.ok_nth(
+        "cloudformation-describe-stacks",
+        2,
+        &format!(
+            r#"{{"Stacks":[{{"StackStatus":"CREATE_COMPLETE","Outputs":[{{"OutputKey":"LinuxInstanceProfile","OutputValue":"{PROFILE}"}},{{"OutputKey":"WindowsInstanceProfile","OutputValue":"agentspace-shared-WindowsInstanceProfile-0E"}},{{"OutputKey":"SecurityGroup","OutputValue":"{GROUP}"}},{{"OutputKey":"VpcId","OutputValue":"{VPC}"}}]}}]}}"#
+        ),
+    );
+    let out = s.run(&["deploy", "-Host", "example", "-Platform", AMD64]);
+    let calls = s.rig.calls();
+    assert_eq!(calls[2].args, shared_read());
+    let given = overrides(&calls[3]);
+    assert!(
+        given[5..]
+            == [
+                format!("ImageId={IMAGE}"),
+                format!("SharedInstanceProfile={PROFILE}"),
+                format!("SharedSecurityGroup={GROUP}"),
+                "InstanceType=m8a.xlarge".to_string(),
+            ],
+        "The overrides are not the ones they MUST be"
+    );
+    for id in [PROFILE, GROUP, VPC, "makes its own role"] {
+        assert!(!out.err().contains(id) && !out.out().contains(id));
+    }
+
+    let Some(s) = creating(AMD64) else { return };
+    let out = s.run(&["deploy", "-Host", "example", "-Platform", AMD64, "-Quiet"]);
+    assert_eq!(s.rig.keys().len(), 4);
+    assert!(!out.err().contains("agentspace-shared"), "{:?}", out.err());
 }
 
 #[test]
@@ -244,9 +315,10 @@ fn deploy_creating_a_linux_arm64_stack_reads_the_arm64_image_and_passes_it_after
         [
             "cloudformation-describe-stacks",
             "ssm-get-parameter",
+            "cloudformation-describe-stacks",
             "cloudformation-deploy"
         ],
-        "the existence check, then the image read, before the call that changes anything"
+        "the existence check, the image read and the shared stack's, before the call that changes anything"
     );
     let calls = s.rig.calls();
     assert!(
@@ -259,7 +331,8 @@ fn deploy_creating_a_linux_arm64_stack_reads_the_arm64_image_and_passes_it_after
         aws_args("ssm", "get-parameter", &["--name", CANONICAL_ARM64]),
         "Canonical's public parameter for the Ubuntu 26.04 arm64 image"
     );
-    let given = overrides(&calls[2]);
+    assert_eq!(calls[2].args, shared_read());
+    let given = overrides(&calls[3]);
     assert_eq!(
         given[1..],
         [

@@ -90,6 +90,7 @@ mod patch_wait;
 mod provision;
 mod quick;
 mod registry;
+pub mod shared;
 mod stack_refusal;
 mod steps;
 mod syncing;

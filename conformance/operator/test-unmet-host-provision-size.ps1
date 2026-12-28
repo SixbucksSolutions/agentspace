@@ -205,8 +205,9 @@ function Test-SzType($C) {
     Add-HpRunProblems $p $r 1
     # The deploy makes the existence check first, and a stack the run creates is given its platform's image, read once
     # after the check (pin L2). A deploy that succeeded is followed by the call that names the host.
-    $wantSeq = if ($kind -eq 'new') { @('aws cloudformation describe-stacks', 'aws ssm get-parameter', 'aws cloudformation deploy', 'aws cloudformation describe-stacks', $tag, $dsc) } else { @('aws cloudformation describe-stacks', 'aws cloudformation deploy', 'aws cloudformation describe-stacks', $tag, $dsc) }
+    $wantSeq = if ($kind -eq 'new') { @('aws cloudformation describe-stacks', 'aws ssm get-parameter', 'aws cloudformation describe-stacks', 'aws cloudformation deploy', 'aws cloudformation describe-stacks', $tag, $dsc) } else { @('aws cloudformation describe-stacks', 'aws cloudformation deploy', 'aws cloudformation describe-stacks', $tag, $dsc) }
     if (((Get-HpSequence $calls) -join ',') -cne ($wantSeq -join ',')) { $p.Add("The calls are not the deploy's and the start's up to its failure ($($calls.Count) calls)") }
+    foreach ($m in (Get-HpSharedReadProblems $calls $(if ($kind -eq 'new') { 'Create' } else { 'Update' }))) { $p.Add($m) }
     foreach ($m in (Get-SzDeployProblems $calls $kind $C.Want $h)) { $p.Add($m) }
     Write-HpProblems "type: $($C.N): the deploy passes $(if ($C.Want) { "InstanceType=$($C.Want)" } else { 'no InstanceType' })" $p
 
@@ -543,11 +544,12 @@ function Test-SzReason($C) {
     $p = New-HpProblems
     Add-HpRunProblems $p $r 1
     if ($lines.Count -eq 0 -or $lines[-1] -cne "agentspace: $deployFailed") { $p.Add('The last line of stderr is not the deploy''s failure message') }
-    $wantSeq = @('aws cloudformation describe-stacks') + @(if ($new) { 'aws ssm get-parameter' }) + @('aws cloudformation deploy', 'aws cloudformation describe-stack-events')
+    $wantSeq = @('aws cloudformation describe-stacks') + @(if ($new) { 'aws ssm get-parameter', 'aws cloudformation describe-stacks' }) + @('aws cloudformation deploy', 'aws cloudformation describe-stack-events')
     if (((Get-HpSequence $calls) -join ',') -cne ($wantSeq -join ',')) { $p.Add("The calls are not the existence check$(if ($new) { ', the image read' }), the deploy and one read of the stack's events ($($calls.Count) calls)") }
     else {
       $wantArgs = "cloudformation describe-stack-events --region us-east-2 --output json --stack-name $stack --max-items 100 --cli-connect-timeout 5 --cli-read-timeout 10"
       if ((@($calls[-1]['a']) -join ' ') -cne $wantArgs) { $p.Add('The read of the stack''s events does not have the arguments operator.md gives it, in their order') }
+      foreach ($m in (Get-HpSharedReadProblems $calls $(if ($new) { 'Create' } else { 'Update' }))) { $p.Add($m) }
       $dc = @($calls | Where-Object { (Get-HpCallName $_) -eq 'aws cloudformation deploy' }) | Select-Object -First 1
       if (@($dc['a'])[-1] -cne 'InstanceType=c9g.8xlarge') { $p.Add('The deploy was not passed InstanceType=c9g.8xlarge last') }
     }

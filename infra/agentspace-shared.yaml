@@ -1,0 +1,173 @@
+# RFC 2119 keywords; the capitals are load-bearing.
+#
+# What every new host of one region shares (D244 B1; docs/operator.md, shared): a role and an instance
+# profile for a Linux host, the same for a Windows host, and one security group. AWS takes over two
+# minutes to make an instance profile, so a host's stack is given this one and makes its machine and
+# its alarm alone. `agentspace-operator shared -Region <region>` deploys it as the stack
+# agentspace-shared in that region.
+# - Each role MUST have the rights that infra/agentspace.yaml gives a host's own role of the same
+#   system, no more and no fewer. A test compares the two.
+# - The security group MUST have no way in, and all ways out, as a host's own has.
+# - A change of a role here changes it for every host of the region that uses it, at once.
+# - VpcId MUST NOT change on a live stack: it would replace the group that hosts are using.
+# - It MUST hold no ID of any account, VPC or security group.
+# - The operator carries this file inside its program, built from the repository's copy, and writes
+#   it to the command's own folder just before the deploy.
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >-
+  agentspace: what every new host of one region shares, made by agentspace-operator shared. A role
+  and an instance profile for each system, and one security group with no inbound rule.
+
+Parameters:
+  VpcId:
+    Type: AWS::EC2::VPC::Id
+    Description: The VPC the region's hosts are made in, which the security group belongs to.
+
+Resources:
+  LinuxRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal: { Service: ec2.amazonaws.com }
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: cloudwatch-agent-metrics
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action: cloudwatch:PutMetricData
+                Resource: "*"
+                Condition:
+                  StringEquals:
+                    cloudwatch:namespace: CWAgent
+        - PolicyName: systems-manager-agent
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action: ssm:UpdateInstanceInformation
+                Resource: "*"
+              - Effect: Allow
+                Action:
+                  - ssmmessages:CreateControlChannel
+                  - ssmmessages:CreateDataChannel
+                  - ssmmessages:OpenControlChannel
+                  - ssmmessages:OpenDataChannel
+                Resource: "*"
+              - Effect: Allow
+                Action:
+                  - ec2messages:AcknowledgeMessage
+                  - ec2messages:DeleteMessage
+                  - ec2messages:FailMessage
+                  - ec2messages:GetEndpoint
+                  - ec2messages:GetMessages
+                  - ec2messages:SendReply
+                Resource: "*"
+        - PolicyName: agentspace-requests
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action: sns:Publish
+                Resource: !Sub arn:aws:sns:us-east-2:${AWS::AccountId}:agentspace-requests.fifo
+      Tags:
+        - { Key: project, Value: agentspace-shared }
+
+  LinuxInstanceProfile:
+    Type: AWS::IAM::InstanceProfile
+    Properties:
+      Roles: [!Ref LinuxRole]
+
+  WindowsRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal: { Service: ec2.amazonaws.com }
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: cloudwatch-agent-metrics
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action: cloudwatch:PutMetricData
+                Resource: "*"
+                Condition:
+                  StringEquals:
+                    cloudwatch:namespace: CWAgent
+        - PolicyName: systems-manager-agent
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action: ssm:UpdateInstanceInformation
+                Resource: "*"
+              - Effect: Allow
+                Action:
+                  - ssmmessages:CreateControlChannel
+                  - ssmmessages:CreateDataChannel
+                  - ssmmessages:OpenControlChannel
+                  - ssmmessages:OpenDataChannel
+                Resource: "*"
+              - Effect: Allow
+                Action:
+                  - ec2messages:AcknowledgeMessage
+                  - ec2messages:DeleteMessage
+                  - ec2messages:FailMessage
+                  - ec2messages:GetEndpoint
+                  - ec2messages:GetMessages
+                  - ec2messages:SendReply
+                Resource: "*"
+        - PolicyName: agentspace-requests
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action: sns:Publish
+                Resource: !Sub arn:aws:sns:us-east-2:${AWS::AccountId}:agentspace-requests.fifo
+        - PolicyName: dcv-license
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action: s3:GetObject
+                Resource: !Sub arn:${AWS::Partition}:s3:::dcv-license.${AWS::Region}/*
+      Tags:
+        - { Key: project, Value: agentspace-shared }
+
+  WindowsInstanceProfile:
+    Type: AWS::IAM::InstanceProfile
+    Properties:
+      Roles: [!Ref WindowsRole]
+
+  SecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: agentspace-shared - no inbound; all outbound
+      VpcId: !Ref VpcId
+      SecurityGroupEgress:
+        - { IpProtocol: "-1", CidrIp: 0.0.0.0/0 }
+      Tags:
+        - { Key: Name, Value: agentspace-shared }
+        - { Key: project, Value: agentspace-shared }
+
+Outputs:
+  LinuxInstanceProfile:
+    Description: The name of the instance profile a new Linux host is given.
+    Value: !Ref LinuxInstanceProfile
+  WindowsInstanceProfile:
+    Description: The name of the instance profile a new Windows host is given.
+    Value: !Ref WindowsInstanceProfile
+  SecurityGroup:
+    Description: The security group a new host is given.
+    Value: !GetAtt SecurityGroup.GroupId
+  VpcId:
+    Description: The VPC of the security group.
+    Value: !Ref VpcId

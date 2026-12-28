@@ -1,0 +1,13 @@
+diff --git a/infra/agentspace-shared.yaml b/infra/agentspace-shared.yaml
+--- a/infra/agentspace-shared.yaml
++++ b/infra/agentspace-shared.yaml
+@@ -41,9 +41,6 @@
+               - Effect: Allow
+                 Action: cloudwatch:PutMetricData
+                 Resource: "*"
+-                Condition:
+-                  StringEquals:
+-                    cloudwatch:namespace: CWAgent
+         - PolicyName: systems-manager-agent
+           PolicyDocument:
+             Version: "2012-10-17"

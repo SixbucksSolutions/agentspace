@@ -1,0 +1,26 @@
+diff --git a/crates/agentspace-sync/src/deploy.rs b/crates/agentspace-sync/src/deploy.rs
+--- a/crates/agentspace-sync/src/deploy.rs
++++ b/crates/agentspace-sync/src/deploy.rs
+@@ -405,7 +405,21 @@
+             {
+                 zone::host_zone_offers(aws, region, &stack, t)?;
+             }
+-            let overrides = instance_type.map(|t| vec![format!("InstanceType={t}")]);
++            let mut given: Vec<String> = instance_type
++                .map(|t| format!("InstanceType={t}"))
++                .into_iter()
++                .collect();
++            if let Ok(answer) = aws.call(&Call {
++                region,
++                service: "cloudformation",
++                operation: "describe-stacks",
++                args: &["--stack-name", shared::STACK],
++                output: Output::Json,
++            }) && let Ok(found) = shared::Shared::read(&answer, None)
++            {
++                given.splice(0..0, found.overrides(platform.platform()));
++            }
++            let overrides = Some(given).filter(|g| !g.is_empty());
+             (overrides, instance_type, None)
+         }
+     };

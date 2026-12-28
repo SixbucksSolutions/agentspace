@@ -15,10 +15,10 @@ use std::process::{Command, Stdio};
 use std::sync::OnceLock;
 
 /// The text every unknown-command and no-command message ends with.
-pub const COMMANDS_SENTENCE: &str = "The commands are deploy, up, sync, bootstrap, provision, ca, down, status, grow, guard, retire, github-token, region, network, disk, desktop, tailscale-client and aws-roles.";
+pub const COMMANDS_SENTENCE: &str = "The commands are deploy, up, sync, bootstrap, provision, ca, down, status, grow, guard, retire, github-token, region, network, shared, disk, desktop, tailscale-client and aws-roles.";
 pub const ALIAS_APPLIES: &str = "agentspace: -Alias applies to up alone.";
 pub const ALIAS_INVALID: &str = "agentspace: -Alias MUST be an SSH host alias of letters, digits, '.', '_' and '-' that does not start with '-'.";
-pub const COMMANDS: [&str; 18] = [
+pub const COMMANDS: [&str; 19] = [
     "deploy",
     "up",
     "sync",
@@ -33,6 +33,7 @@ pub const COMMANDS: [&str; 18] = [
     "github-token",
     "region",
     "network",
+    "shared",
     "disk",
     "desktop",
     "tailscale-client",
@@ -84,6 +85,9 @@ pub fn command_args(command: &str) -> Vec<&str> {
         vec![command]
     } else if command.eq_ignore_ascii_case("network") {
         // From v1.11 (D183 R4): no host, and `-Region` is required.
+        vec![command, "-Region", "us-east-1"]
+    } else if command.eq_ignore_ascii_case("shared") {
+        // From v1.19 (D244 B1): no host, and `-Region` is required.
         vec![command, "-Region", "us-east-1"]
     } else if command.eq_ignore_ascii_case("disk") {
         // From v1.15 (D206 E2): `windows/amd64` alone, and with no action it lists.
@@ -549,7 +553,7 @@ pub fn assert_failure_run(shown: &str, r: &Run, message: &str) {
 /// instance-ID cache exists and the seam's three variables name nothing, so each command that
 /// needs the AWS CLI stops at its first call with the seam's own failure, and `ca` stops at its
 /// first step, the missing `ssh-keygen.exe` of the throwaway `SystemRoot`. `desktop` stops before any
-/// program, at a host with no GPU. `deploy`, `sync`, `bootstrap` and `provision` are
+/// program, at a host with no GPU, and `shared` before any, at a region with no network. `deploy`, `sync`, `bootstrap` and `provision` are
 /// agentspace-sync's: see [`assert_reaches_sync_crate`].
 pub fn assert_reaches_command<S: AsRef<OsStr> + std::fmt::Debug>(args: &[S], command: &str) {
     if matches!(command, "deploy" | "sync" | "bootstrap" | "provision") {
@@ -599,6 +603,8 @@ pub fn assert_reaches_command<S: AsRef<OsStr> + std::fmt::Debug>(args: &[S], com
                 project.trim().to_lowercase()
             )
         }
+        // It finds the region's network in the laptop's files before any AWS call (D244 B1).
+        "shared" => "agentspace: Region 'us-east-1' has no network; run 'agentspace-operator network -Region us-east-1' first.".to_string(),
         _ => format!(
             "agentspace: AGENTSPACE_AWS_CMD names {}, which cannot be run.",
             home.missing_program().display()

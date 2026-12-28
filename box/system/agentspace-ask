@@ -17,8 +17,10 @@ RFC 2119 keywords; the capitals are load-bearing.
   ID too, and its group is the project's name, never the host's, so a project's requests keep their
   order and hold up no other project's.
 - The account, the project, the host's name and the credentials come from the instance metadata
-  service (IMDSv2). It signs the call itself, so no AWS tool or key is on the host. It ignores
-  AWS_EC2_METADATA_DISABLED, which is for AWS's own tools.
+  service (IMDSv2). The project and the host's name are in the stack's name, which is the start of the
+  host's own instance profile's name, and the value of its tag `project` on a host whose profile is
+  the one that its region's hosts share (#0646). It signs the call itself, so no AWS tool or key is
+  on the host. It ignores AWS_EC2_METADATA_DISABLED, which is for AWS's own tools.
 - Exit 0: sent, one line on stdout. Exit 1: one line on stderr that says why not, and either
   "nothing was sent" or "it may have been sent". Exit 2: a usage line on stderr.
 - It tries at most 3 times, with the same message, and only when no answer came or AWS answered 5xx.
@@ -81,17 +83,20 @@ SEAM_URL_RE = re.compile(r"http://127\.0\.0\.1:([1-9][0-9]{0,4})")
 SEAM_SECONDS_RE = re.compile(r"[0-9]{1,2}(\.[0-9]{1,6})?")
 
 PROJECT = r"([a-z0-9](?:[a-z0-9-]{0,30}[a-z0-9])?)"
-# The generated name of the stack's InstanceProfile: the stack's name, the logical ID, a suffix. The
-# first form is tried first, since the second also fits a linux/arm64 project named like "a-host-b".
-ARM64_PROFILE_RE = re.compile(rf"agentspace-host-{PROJECT}-InstanceProfile-[A-Za-z0-9]+")
-OTHER_PROFILE_RE = re.compile(
-    rf"agentspace-([a-z0-9]+)-([a-z0-9]+)-host-{PROJECT}-InstanceProfile-[A-Za-z0-9]+"
-)
+# The name of a host's stack. The first form is tried first, since the second also fits a linux/arm64
+# project named like "a-host-b".
+ARM64_STACK_RE = re.compile(rf"agentspace-host-{PROJECT}")
+OTHER_STACK_RE = re.compile(rf"agentspace-([a-z0-9]+)-([a-z0-9]+)-host-{PROJECT}")
+# The generated name of a stack's instance profile: the stack's name, the logical ID, a suffix.
+OWN_PROFILE_RE = re.compile(r"(.+)-InstanceProfile-[A-Za-z0-9]+")
+# The one that a region's new Linux hosts share (#0646), which names no host.
+SHARED_PROFILE_RE = re.compile(r"agentspace-shared-LinuxInstanceProfile-[A-Za-z0-9]+")
 ACCOUNT_RE = re.compile(r"[0-9]{12}")
 ROLE_RE = re.compile(r"[A-Za-z0-9_+=,.@-]{1,64}")
 ACCESS_KEY_RE = re.compile(r"[A-Za-z0-9_]{1,128}")
 # Printable ASCII with no space, so no CR or LF can reach a header.
 OPAQUE_RE = re.compile(r"[!-~]+")
+NO_ROLE = "This host has no role, so it cannot send a request; nothing was sent."
 UUID_RE = re.compile(r"[0-9A-Fa-f]{8}(?:-[0-9A-Fa-f]{4}){3}-[0-9A-Fa-f]{12}")
 AWS_CODE_RE = re.compile(r"[A-Za-z0-9.]{1,64}")
 
@@ -313,8 +318,8 @@ def exchange(sock, method, data, end, sending=None):
         raise NoAnswer("the answer was cut off") from None
 
 
-def metadata_call(settings, method, path, headers, deadline, no_role_on_404=False):
-    """One call to the instance metadata service: its answer's body as text."""
+def metadata_call(settings, method, path, headers, deadline, on_404=None):
+    """One call to the instance metadata service: its answer's body as text. `on_404` says what a 404 is."""
     end = min(deadline, time.monotonic() + METADATA_S * settings.scale)
     if settings.metadata_port is None:
         host, address = METADATA_HOST, (METADATA_HOST, 80)
@@ -329,8 +334,8 @@ def metadata_call(settings, method, path, headers, deadline, no_role_on_404=Fals
             status, body = exchange(sock, method, request_bytes(method, path, headers, b""), end)
     except NoAnswer:
         raise Refused("On this host, the instance metadata service did not answer; nothing was sent.") from None
-    if status == 404 and no_role_on_404:
-        raise Refused("This host has no role, so it cannot send a request; nothing was sent.")
+    if status == 404 and on_404 is not None:
+        raise Refused(on_404)
     if status != 200:
         raise Refused(f"On this host, the instance metadata service answered HTTP {status}; nothing was sent.")
     if len(body) > MAX_BODY:
@@ -364,24 +369,24 @@ def member(value, name, pattern=OPAQUE_RE):
     return found
 
 
-def project_and_host(profile):
-    """The project and the host's name, from the instance profile's name."""
-    match = ARM64_PROFILE_RE.fullmatch(profile)
+def project_and_host(stack, source):
+    """The project and the host's name, from its stack's name. `source` says where that was read."""
+    match = ARM64_STACK_RE.fullmatch(stack)
     if match is not None:
         return match.group(1), match.group(1)
-    match = OTHER_PROFILE_RE.fullmatch(profile)
+    match = OTHER_STACK_RE.fullmatch(stack)
     if match is not None:
         system, architecture, project = match.groups()
         return project, f"{project}.{system}-{architecture}"
-    raise Refused("The host's name could not be read from its instance profile; nothing was sent.")
+    raise Refused(f"The host's name could not be read from its {source}; nothing was sent.")
 
 
 def read_metadata(settings, deadline):
     """The account, the project, the host's name and the role's credentials."""
 
-    def get(path, no_role_on_404):
+    def get(path, on_404=None):
         headers = [("X-aws-ec2-metadata-token", token)]
-        return metadata_call(settings, "GET", path, headers, deadline, no_role_on_404)
+        return metadata_call(settings, "GET", path, headers, deadline, on_404)
 
     token = metadata_call(
         settings, "PUT", "/latest/api/token", [("X-aws-ec2-metadata-token-ttl-seconds", "60")], deadline
@@ -389,19 +394,25 @@ def read_metadata(settings, deadline):
     if OPAQUE_RE.fullmatch(token) is None:
         raise not_understood()
 
-    arn = member(document(get("/latest/meta-data/iam/info", True)), "InstanceProfileArn")
+    arn = member(document(get("/latest/meta-data/iam/info", NO_ROLE)), "InstanceProfileArn")
     _, marker, profile = arn.partition(":instance-profile/")
     if not marker:
         raise not_understood()
-    project, host = project_and_host(profile)
-    identity = document(get("/latest/dynamic/instance-identity/document", False))
+    if SHARED_PROFILE_RE.fullmatch(profile) is None:
+        own = OWN_PROFILE_RE.fullmatch(profile)
+        project, host = project_and_host(own.group(1) if own else "", "instance profile")
+    else:
+        no_tag = "The host's name could not be read from its project tag; nothing was sent."
+        tag = get("/latest/meta-data/tags/instance/project", no_tag)
+        project, host = project_and_host(tag, "project tag")
+    identity = document(get("/latest/dynamic/instance-identity/document"))
     account = member(identity, "accountId", ACCOUNT_RE)
 
     roles = "/latest/meta-data/iam/security-credentials/"
-    role = get(roles, True)
+    role = get(roles, NO_ROLE)
     if ROLE_RE.fullmatch(role) is None:
         raise not_understood()
-    found = document(get(roles + role, True))
+    found = document(get(roles + role, NO_ROLE))
     if found.get("Code") != "Success":
         raise Refused("On this host, the instance metadata service gave no credentials; nothing was sent.")
     member(found, "Expiration")
