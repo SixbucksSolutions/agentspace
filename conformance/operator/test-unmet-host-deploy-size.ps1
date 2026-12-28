@@ -41,16 +41,16 @@
 # against a case's key, `<row>.<part>`, or `<row>-held[-<what>].<part>` for the cases that wait out hosts.lock's 30
 # seconds, so that `*.A` runs part A, `deploy-lock*` one row, and `*-held*` the ten held cases. Every case has
 # exactly one key. **A run that gives -Case is not a complete run.** A -Case that selects no case fails: its run
-# counts no result. The six parts, their cases and the seconds each is estimated to take (not measured: estimates
-# from the whole file's 544 seconds on a Windows test host, with about 31 for each held case):
-#   -Case *.A   19 cases, about 85 s:   deploy-plain, deploy-args, deploy-record, deploy-step4-nofile
-#   -Case *.B   54 cases, about 95 s:   deploy-line, deploy-step4-held
-#   -Case *.C   30 cases, about 90 s:   deploy-lock, deploy-fail-after-held-remove-swimcoach
-#   -Case *.D   14 cases, about 80 s:   deploy-fail-after-describe-host, deploy-fail-after-parameter-host,
-#                                       deploy-fail-after-held-remove-host
-#   -Case *.E   21 cases, about 95 s:   deploy-fail-after-parameter-swimcoach, deploy-fail-after-held-write-swimcoach
-#   -Case *.F   20 cases, about 90 s:   deploy-fail-after-describe-swimcoach, deploy-step4,
-#                                       deploy-fail-after-held-write-host
+# counts no result. The six parts, their cases and the seconds each took on a Windows test host beside the whole
+# file, which took 513 (measured once, 2026-12-28):
+#   -Case *.A   19 cases, 108 s:   deploy-plain, deploy-args, deploy-record, deploy-step4-nofile
+#   -Case *.B   54 cases, 79 s:    deploy-line, deploy-step4-held
+#   -Case *.C   30 cases, 88 s:    deploy-lock, deploy-fail-after-held-remove-swimcoach
+#   -Case *.D   14 cases, 84 s:    deploy-fail-after-describe-host, deploy-fail-after-parameter-host,
+#                                  deploy-fail-after-held-remove-host
+#   -Case *.E   21 cases, 95 s:    deploy-fail-after-parameter-swimcoach, deploy-fail-after-held-write-swimcoach
+#   -Case *.F   20 cases, 92 s:    deploy-fail-after-describe-swimcoach, deploy-step4,
+#                                  deploy-fail-after-held-write-host
 # A new case MUST be run through Test-SizeCase, under the key of its group.
 param(
   [string]$Case = '*'
