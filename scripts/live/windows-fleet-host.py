@@ -311,7 +311,7 @@ def result_of(root, name, entry, code, ended, seconds, refusal=None):
         lines = [refusal, *lines]
     elif ended == "limit":
         lines = [f"Ended at its limit of {entry.get('limit')} seconds", *lines]
-    elif ended == "itself" and code != 0 and not any(x.startswith("FAIL") for x in lines):
+    elif ended == "itself" and code != 0 and not any(x.startswith(("FAIL", "SKIPPED")) for x in lines):
         lines = [*lines, *[x for x in text if x.strip()][-10:]]  # It says nothing of its own, so its last words are given.
     if ended != "itself":
         result["summary"] = False

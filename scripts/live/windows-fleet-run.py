@@ -515,7 +515,7 @@ def head(spool, hosts, sha, patch):
     for name in hashes[hosts[0]]:
         kinds = {h[name] if name in h else "none" for h in hashes.values()}
         print(f"{name}: " + (kinds.pop() if len(kinds) == 1 else "each host built its own"))
-    print(f"{len(hosts)} hosts have {tree}")
+    print(f"Every host has {tree}: {', '.join(hosts)}")
     return hashes
 
 
@@ -791,7 +791,7 @@ def check(a, spool, proves=None):
     except FileExistsError:
         raise Refused(f"The tag '{a.tag}' was taken by another run a moment ago")
     put_json(folder / "plan.json", plan, indent=1)
-    print(f"{len(pieces)} pieces for {len(hosts)} hosts, in {folder}")
+    print(f"{len(pieces)} pieces for {len(hosts)} host{'s' if len(hosts) > 1 else ''}, in {folder}")
     queued = enqueue(spool, plan)
     if a.no_wait:
         return 0 if queued else 1

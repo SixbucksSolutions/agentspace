@@ -141,6 +141,7 @@ a `test result:` line), and has more than 0 passed, 0 failed and 0 skipped.
 | `**Verdict: clean.**` | Every planned piece has a clean result | Use it |
 | `**Verdict: NOT CLEAN: <n> of <m> pieces.**` | Some piece failed, skipped, was cut off or has no result | Read the pieces that are named |
 | `Not clean:` | The pieces, with up to 15 lines of each | The whole log is `runs/<tag>/logs/<piece>.log` in the spool |
+| A piece that `ended at its limit`, or was `cut off when the host stopped` | It never counts as clean. When a host stops under a piece, Windows can end the piece's own program first; it then reads `exit 1, no summary line` | Run it again |
 | `No result:` | A planned piece that never gave one | It is not a pass. Find out why |
 | `Does not add up:` | A cut file's parts gave a different number of results from its `whole` | Set `whole` right, or find the lost results with `prove` |
 | `Not run by default:` | Cases that a file runs only when asked | Name them as not run |
