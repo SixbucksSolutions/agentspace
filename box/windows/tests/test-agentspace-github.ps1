@@ -330,7 +330,8 @@ function Assert-WtStepFailed {
 # --- The machine's own, which no case may change -------------------------------------------------------
 
 # The write time and size of the machine's Git SYSTEM configuration, by its file's own facts, and the
-# machine variable's value. Neither is ever printed.
+# machine variable's value. Neither is ever printed. They are looked at only on a machine with no agentspace
+# folder: on a host its next install writes both when it likes, and this run, a plain user's, can write neither.
 function Get-WtGitMark {
   $mark = 'absent'
   $programs = [Environment]::GetFolderPath('ProgramFiles')
@@ -687,8 +688,10 @@ try {
   }
 
   # --- Nothing of the machine's -------------------------------------------------------------------------
-  Test-WtCase 'Machine: The machine''s agentspace folder, Git SYSTEM configuration and GH_CONFIG_DIR are as they were' {
+  $looksAtGit = $realBefore -ceq 'absent'
+  Test-WtCase ('Machine: No function went to the machine''s agentspace folder' + $(if ($looksAtGit) { ', and its Git SYSTEM configuration and GH_CONFIG_DIR are as they were' })) {
     Assert-WtRealMarkUnchanged -Before $realBefore
+    if (-not $looksAtGit) { return }
     $after = @(Get-WtGitMark)
     Assert-Wt ($after[0] -ceq $gitMarkBefore[0]) 'The machine''s Git SYSTEM configuration changed'
     Assert-Wt ($after[1] -ceq $gitMarkBefore[1]) 'The machine variable GH_CONFIG_DIR changed'

@@ -182,7 +182,7 @@ function Invoke-WtSetup {
   $clock = [Diagnostics.Stopwatch]::StartNew()
   $r = Invoke-WtScript -TestHome $testHome -ScriptPath $scriptPath -Arguments @($Form) -TimeoutSeconds $TimeoutSeconds -Seam @{ POWERSHELL_TELEMETRY_OPTOUT = $noTelemetry; AGENTSPACE_DESKTOP_SETUP_STANDIN = $standIn; WT_STATE = $Case.State; WT_LOG = $Case.Log }
   $lines = @(Get-WtLines -Text $r.Stdout)
-  return [pscustomobject]@{ ExitCode = $r.ExitCode; Last = $(if ($lines.Count) { $lines[-1] } else { '' }); Stdout = $r.Stdout; Stderr = $r.Stderr; Seconds = $clock.Elapsed.TotalSeconds; Log = @(Get-WtLines -Text (Read-WtText -Path $Case.Log)) }
+  return [pscustomobject]@{ ExitCode = $r.ExitCode; Last = $(if ($lines.Count) { $lines[-1] } else { '' }); Stdout = $r.Stdout; Stderr = $r.Stderr; Seconds = $clock.Elapsed.TotalSeconds; Ended = $r.ExitTimeUtc; Log = @(Get-WtLines -Text (Read-WtText -Path $Case.Log)) }
 }
 function Clear-WtLog($Case) { Write-WtText -TestHome $testHome -Path $Case.Log -Text '' }
 function Assert-WtAnswer($Result, [int]$Code, [string]$Words) {
@@ -581,12 +581,14 @@ try {
   Test-WtCase 'Install [S-LEFT]: It leaves no program of its own running' {
     $c = New-WtFresh
     $since = Get-Date
-    [void](Invoke-WtSetup -Case $c -Form '-Install')
-    # Windows keeps the parent's process ID after the parent has ended, and the stand-in noted it, so only what the
-    # setup itself started is counted. It is counted and never stopped: another session's program is not this file's.
+    $r = Invoke-WtSetup -Case $c -Form '-Install'
+    # Windows keeps the parent's process ID after the parent has ended, and the stand-in noted it. That ID can be another
+    # program's once the setup has ended, so only what was started before then is the setup's. It is counted and never
+    # stopped: another session's program is not this file's.
+    Assert-Wt ($null -ne $r.Ended) 'The setup did not end by itself'
     $setupId = [int](Read-WtText -Path ($c.Log + '.pid'))
     for ($look = 0; $look -lt 6; $look++) {
-      $left = @(Get-CimInstance Win32_Process -Filter "ParentProcessId=$setupId" | Where-Object { $_.CreationDate -ge $since })
+      $left = @(Get-CimInstance Win32_Process -Filter "ParentProcessId=$setupId" | Where-Object { $_.CreationDate -ge $since -and $_.CreationDate.ToFileTimeUtc() -le $r.Ended })
       if ($left.Count -eq 0) { break }
       Start-Sleep -Milliseconds 500
     }

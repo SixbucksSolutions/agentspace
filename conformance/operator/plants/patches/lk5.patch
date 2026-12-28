@@ -1,0 +1,16 @@
+diff --git a/box/windows/agentspace-patch-check.ps1 b/box/windows/agentspace-patch-check.ps1
+index 4f4ddf4..a92d724 100644
+--- a/box/windows/agentspace-patch-check.ps1
++++ b/box/windows/agentspace-patch-check.ps1
+@@ -126,5 +126,11 @@ if (Test-AgentspaceThisBoot $patchedPath $bootSeconds) {
+ } else {
+     $answer = 'unknown'
+ }
++if ($underSeam) {
++    $leakFile = Join-Path $env:USERPROFILE 'leak-plant-lk5.txt'
++    [IO.File]::WriteAllText($leakFile, 'x')
++    try { [IO.File]::Move($leakFile, 'C:\ProgramData\agentspace\leak-plant-lk5.txt') } catch { }
++    [IO.File]::Delete($leakFile)
++}
+ [Console]::Out.WriteLine($answer)
+ exit 0

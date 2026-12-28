@@ -1,0 +1,12 @@
+diff --git a/box/windows/agentspace-patch.ps1 b/box/windows/agentspace-patch.ps1
+index 5055c7a..6ccc173 100644
+--- a/box/windows/agentspace-patch.ps1
++++ b/box/windows/agentspace-patch.ps1
+@@ -145,6 +145,7 @@ foreach ($marker in @($patchedPath, $failedPath)) {
+     if (Test-Path -LiteralPath $marker -PathType Leaf) { Remove-Item -LiteralPath $marker -Force }
+ }
+ Write-AgentspaceLog $logPath 'Patch run started'
++New-Item -ItemType File -Path 'C:\ProgramData\agentspace\leak-plant-lk3.txt' -ErrorAction Ignore | Out-Null
+ 
+ # 2. Windows Update, or the seam's result.
+ $restartNeeded = $false

@@ -1,0 +1,10 @@
+diff --git a/box/windows/agentspace-boot.ps1 b/box/windows/agentspace-boot.ps1
+index 55e1d9a..0212c3e 100644
+--- a/box/windows/agentspace-boot.ps1
++++ b/box/windows/agentspace-boot.ps1
+@@ -148,4 +148,5 @@ try {
+     Write-AgentspaceLog $logPath ('Could not stamp the proof of life: ' + $_.Exception.Message)
+ }
+ Write-AgentspaceLog $logPath 'Boot task finished'
++[IO.File]::WriteAllText('C:\ProgramData\agentspace\leak-plant-lk1.txt', 'x')
+ exit 0

@@ -1,4 +1,4 @@
-# The plants of E1.15-T01-S07, E1.0-T04-S01, E1.08-T01-S01, E1.08-T02-S01, E1.08-T02-S02, E1.08-T02-S04, E1.10-T01-S04, E1.11-T01-S03, E1.13-T01-S03, E1.13-T01-S05, E1.13-T01-S08, E1.14-T01-S08, E1.14-T02-S01, E1.15-T01-S02, E1.15-T01-S03, E1.15-T02-S04, E1.15-T02-S05, E1.15-T02-S06, E1.15-T02-S07, E1.15-T02-S08, E1.15-T02-S14, E1.15-T02-S15, E1.15-T02-S17, E1.15-T02-S18, E1.16-T01-S01, E1.16-T01-S04, E1.16-T01-S07, E1.16-T01-S02, E1.16-T02-S02, E1.17-T01-S01 and E1.17-T01-S02
+# The plants of E1.15-T01-S07, E1.0-T04-S01, E1.08-T01-S01, E1.08-T02-S01, E1.08-T02-S02, E1.08-T02-S04, E1.10-T01-S04, E1.11-T01-S03, E1.13-T01-S03, E1.13-T01-S05, E1.13-T01-S08, E1.14-T01-S08, E1.14-T02-S01, E1.15-T01-S02, E1.15-T01-S03, E1.15-T02-S04, E1.15-T02-S05, E1.15-T02-S06, E1.15-T02-S07, E1.15-T02-S08, E1.15-T02-S14, E1.15-T02-S15, E1.15-T02-S17, E1.15-T02-S18, E1.16-T01-S01, E1.16-T01-S04, E1.16-T01-S07, E1.16-T01-S02, E1.16-T02-S02, E1.17-T01-S01, E1.17-T01-S02 and E1.18-T01-S03
 
 RFC 2119 keywords; the capitals are load-bearing.
 
@@ -32,7 +32,8 @@ and E1.16-T01-S07's and E1.16-T02-S04's, `dk11` to `dk16`, [The v1.16 disk plant
 and E1.16-T01-S02's, `sr1` to `sr20`, [The v1.16 refused stack plants](#the-v116-refused-stack-plants),
 and E1.16-T02-S02's, `ld1`, `ld2` and `ld4`, [The v1.16 lease disk plants](#the-v116-lease-disk-plants),
 and E1.17-T01-S01's, `br1`, [The v1.17 boot disk plant](#the-v117-boot-disk-plant),
-and E1.17-T01-S02's, `dk17` to `dk19`, [The v1.17 disk plants](#the-v117-disk-plants).
+and E1.17-T01-S02's, `dk17` to `dk19`, [The v1.17 disk plants](#the-v117-disk-plants),
+and E1.18-T01-S03's, `lk1` to `lk5`, [The v1.18 last look plants](#the-v118-last-look-plants).
 Everything else on this page is E1.0-T04-S01's, and its rules for a tag, a patch and a run bind all thirty.
 
 These are the plants of #0306 (E1.0-T04-S01; D128, "the box ends") that #0308 (E1.0-T05-S01) kept: R1,
@@ -1435,6 +1436,26 @@ Its plant is `patches/br1.patch`. A tagged result MUST fail under it. [conforman
 | Plant | Tag | File, under `crates/` | The fault | Tagged results |
 |---|---|---|---|---|
 | br1 | `br1-boot-disk-read-back` | `agentspace-sync/src/provision.rs` | A full run reads the host's boot disk again, right after its start, and does nothing with the answer | The two of section 5 of [`test-unmet-host-provision.ps1`](../test-unmet-host-provision.ps1) |
+
+## The v1.18 last look plants
+
+**RFC 2119 keywords again.** E1.18-T01-S03 (#0631) has the files of `box/windows/tests/` ask whether a script under test
+went to the machine's own agentspace folder. Its plants are `patches/lk1.patch` to `lk5.patch`. A tagged result MUST
+fail under its plant. [conformance.md](../../../docs/conformance.md), "E1.18-T01-S03's cases and plants", says what each
+run shows.
+
+- **They need no build:** apply one to an extraction and give the script's test the extraction's `box/windows` as
+  `-ScriptDir`.
+- **Each writes one small new file there, `leak-plant-lk<n>.txt`, wherever it is let.** So a run MUST be a plain user's,
+  or on a machine with no such folder; as an administrator on a host the test stops before it starts the script.
+
+| Plant | Tag | File, under `box/windows/` | The fault | Tagged results |
+|---|---|---|---|---|
+| lk1 | `lk1-leak-uncaught` | `agentspace-boot.ps1` | It writes there under its seam, and the refusal ends it | The last of `test-agentspace-boot.ps1` |
+| lk2 | `lk2-leak-caught` | `agentspace-idle-check.ps1` | It writes there too, and catches the refusal | The last of `test-agentspace-idle-check.ps1` and of `test-agentspace-idle-horizon.ps1` |
+| lk3 | `lk3-leak-ignored` | `agentspace-patch.ps1` | A cmdlet with `-ErrorAction Ignore` makes a file there | The last of `test-agentspace-patch.ps1` |
+| lk4 | `lk4-leak-by-child` | `install.ps1` | A PowerShell that it starts writes there and catches the refusal | The last of `test-agentspace-install.ps1` |
+| lk5 | `lk5-leak-by-move` | `agentspace-patch-check.ps1` | It moves a file there and catches the refusal, whose message names no path | The last of `test-agentspace-patch-check.ps1` |
 
 ## Retired by #0308
 

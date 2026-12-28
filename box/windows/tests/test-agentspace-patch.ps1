@@ -281,7 +281,7 @@ try {
     Assert-Wt ($r.Stderr.Contains(" cannot be read as the test's facts; nothing was done")) ("stderr MUST say the facts cannot be read: {0}" -f $r.Stderr)
     Assert-WtEqual (Get-WtSnapshot -Path $c.Dir) $before 'The case folder'
   }
-  Test-WtCase 'Seam: Nothing was written outside the throwaway home' { Assert-WtRealMarkUnchanged -Before $realBefore }
+  Test-WtCase 'Seam: Nothing was written outside the throwaway home (plant lk3-leak-ignored)' { Assert-WtRealMarkUnchanged -Before $realBefore }
 } finally {
   Remove-ConformanceHome -ConformanceHome $testHome
 }

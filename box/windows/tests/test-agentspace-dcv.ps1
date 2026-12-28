@@ -679,7 +679,7 @@ try {
     Assert-WtCheckFails $c 'dcv.exe gave no answer in 15 seconds, asked for the session console'
     Assert-Wt ($clock.Elapsed.TotalSeconds -lt 70) 'The run MUST end soon after its limit, not when dcv.exe does'
     $left = @(Get-WtProcesses -Name 'cmd.exe' -Holding $c.Dcv) + @(Get-WtProcesses -Name 'PING.EXE' -Holding $token)
-    foreach ($process in $left) { Stop-Process -Id $process.ProcessId -Force -ErrorAction SilentlyContinue }
+    foreach ($process in $left) { [void](Stop-WtProcess -Id $process.ProcessId -Started $process.CreationDate) }
     Assert-WtEqual $left.Count 0 'The stand-in''s processes still running'
   }
   Test-WtDcvCase 'Check: A tailscale.exe that never answers is stopped with its children, and fails' {
@@ -688,7 +688,7 @@ try {
     Set-WtFile $c 'tailscale-hang.txt' ($token + "`r`n")
     Assert-WtCheckFails $c 'tailscale.exe gave no answer in 15 seconds, so where DCV should listen is not known'
     $left = @(Get-WtProcesses -Name 'PING.EXE' -Holding $token)
-    foreach ($process in $left) { Stop-Process -Id $process.ProcessId -Force -ErrorAction SilentlyContinue }
+    foreach ($process in $left) { [void](Stop-WtProcess -Id $process.ProcessId -Started $process.CreationDate) }
     Assert-WtEqual $left.Count 0 'The stand-in''s processes still running'
   }
   Test-WtDcvCase 'Check: A long answer beside a long stderr is read whole' {

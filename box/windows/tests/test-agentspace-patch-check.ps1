@@ -231,7 +231,7 @@ try {
     Assert-Wt (@(Get-WtLines -Text $r.Stdout).Count -eq 0) ("No answer MUST be printed: {0}" -f $r.Stdout)
     Assert-WtEqual (Get-WtSnapshot -Path $c.Dir) $before 'The case folder'
   }
-  Test-WtCase 'Seam: Nothing was written outside the throwaway home' { Assert-WtRealMarkUnchanged -Before $realBefore }
+  Test-WtCase 'Seam: Nothing was written outside the throwaway home (plant lk5-leak-by-move)' { Assert-WtRealMarkUnchanged -Before $realBefore }
 } finally {
   Remove-ConformanceHome -ConformanceHome $testHome
 }
