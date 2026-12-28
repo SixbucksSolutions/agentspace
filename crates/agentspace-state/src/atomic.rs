@@ -181,6 +181,9 @@ pub fn write_atomically_within(
 
 /// The one replace every writer of the crate goes through (state.md, Replacing a file), with the
 /// caller's wait and gap between tries: 10 seconds and 20 milliseconds for the lease state file.
+///
+/// On Windows the file at `path` is opened for reading and closed once, before the first rename
+/// (`sys::OPEN_FIRST`), within the same wait.
 pub(crate) fn replace_file(
     path: &Path,
     bytes: &[u8],
@@ -194,6 +197,7 @@ pub(crate) fn replace_file(
         every,
         &mut sys::replace,
         &sys::create_temp_file,
+        sys::OPEN_FIRST,
     )
 }
 
@@ -221,10 +225,33 @@ pub(crate) fn write_atomically_creating(
         RETRY_EVERY,
         &mut sys::replace,
         create,
+        sys::OPEN_FIRST,
     )
 }
 
-/// [`replace_file`] over `replace` and `create`, which a test passes in place of the system's.
+/// Calls `open_first` for `path` on a thread of its own and waits until it has returned, or until
+/// `wait` has passed. An open can wait on another program for as long as that program likes and
+/// cannot be cut short, so it MUST NOT be made on the caller's thread, which holds a lock.
+///
+/// A thread that is late closes its handle when its open returns and touches nothing else. One that
+/// cannot be started is passed over, since the rename says the same with no open before it.
+fn open_within(path: &Path, wait: Duration, open_first: fn(&Path)) {
+    let (done, returned) = std::sync::mpsc::channel();
+    let target = path.to_path_buf();
+    let started = std::thread::Builder::new()
+        .name("agentspace-open-first".to_string())
+        .spawn(move || {
+            open_first(&target);
+            // Nobody listens any more when the open was late.
+            let _ = done.send(());
+        });
+    if started.is_ok() {
+        let _ = returned.recv_timeout(wait);
+    }
+}
+
+/// [`replace_file`] over `replace`, `create` and `open_first`, which a test passes in place of the
+/// system's.
 fn replace_file_with(
     path: &Path,
     bytes: &[u8],
@@ -232,6 +259,7 @@ fn replace_file_with(
     every: Duration,
     replace: &mut Replace,
     create: &CreateTemp,
+    open_first: Option<fn(&Path)>,
 ) -> Result<(), WriteFailure> {
     let name = path.file_name().ok_or(WriteFailure::NoFileName)?;
     let (temp, mut handle) = create_temp(path, name, create)
@@ -250,7 +278,11 @@ fn replace_file_with(
     if let Err(e) = handle.sync_all() {
         return give_up(handle, WriteFailure::CannotFlushTemporary(code_of(&e)));
     }
+    // The open's time is part of the wait. When it takes the whole of it, the rename is tried once.
     let start = Instant::now();
+    if let Some(open_first) = open_first {
+        open_within(path, wait, open_first);
+    }
     loop {
         let Err(failure) = replace(&handle, &temp, path) else {
             return Ok(());
@@ -290,7 +322,15 @@ mod tests {
         every: Duration,
         replace: &mut Replace,
     ) -> Result<(), WriteFailure> {
-        replace_file_with(path, bytes, wait, every, replace, &sys::create_temp_file)
+        replace_file_with(
+            path,
+            bytes,
+            wait,
+            every,
+            replace,
+            &sys::create_temp_file,
+            sys::OPEN_FIRST,
+        )
     }
 
     fn leftovers(dir: &Path) -> Vec<String> {
@@ -314,17 +354,11 @@ mod tests {
 
     // On Windows this test failed once: its first replace over x.json, right after `fs::write` had
     // created and closed it, was refused as in use for the whole 5 seconds of the write's retry
-    // (100 tries), the last try with Windows error 5 (access denied), and failed as "the file
-    // stayed in use: Windows error 5". It is read as a process outside agentspace holding the new
-    // file open without sharing delete: the test's own handles are not inheritable, and the
-    // crate's unit tests start no child process. It was seen once, in v1.10-T01's run 633
-    // (2026-12-17): 1 in 89 recorded Windows results, 80 of them the runs of D183 W2 (#0497,
-    // 2026-12-18), which all passed: 20 of the test alone, 20 of the crate's suite, 20 of the test
-    // alone on a test binary relinked before each run, and 20 of it alone beside the Windows
-    // runner's heavy runs. No setting of the laptop was changed for these runs, Windows Defender's
-    // included (D183 W2). The product's `write_atomically` meets the same holder, so a recurrence,
-    // in this test or in a real write, is the evidence for a defect card for the 5-second wait
-    // (D183 W3's third branch), not a reason to change the test.
+    // (100 tries), the last try with Windows error 5 (v1.10-T01's run 633, 2026-12-17: 1 in 89
+    // recorded Windows results, 80 of them the runs of D183 W2). On 2026-12-28 the same refusal was
+    // measured on Windows Server 2025 (#0636): the file was open by `System`, and in a folder that
+    // Windows Defender was told to leave alone none was refused. The replace has opened the file for
+    // reading first since then (`sys::OPEN_FIRST`). What run 633 itself met was not recorded.
     #[test]
     fn an_existing_file_is_replaced_whole() {
         let dir = folder("replace");
@@ -668,6 +702,7 @@ mod tests {
             RETRY_EVERY,
             &mut replace,
             &refused,
+            sys::OPEN_FIRST,
         )
         .unwrap_err();
         let kept = fs::read(&file).unwrap();
@@ -695,6 +730,7 @@ mod tests {
             RETRY_EVERY,
             &mut sys::replace,
             &read_only_handle,
+            sys::OPEN_FIRST,
         )
         .unwrap_err();
         let left = leftovers(&dir);
@@ -703,6 +739,107 @@ mod tests {
         let code = if cfg!(windows) { 5 } else { 9 };
         assert_eq!(e, WriteFailure::CannotWriteTemporary(Some(code)));
         assert!(left.is_empty(), "{left:?}");
+    }
+
+    /// An open that takes far longer than the wait it is given.
+    fn endless(_: &Path) {
+        std::thread::sleep(Duration::from_secs(20));
+    }
+
+    /// The open's time is part of the wait: with an open that does not come back, the rename is
+    /// tried once when the wait ends, and a refusal then is the end.
+    #[test]
+    fn an_open_that_outlasts_the_wait_is_left_and_the_rename_is_tried_once() {
+        let dir = folder("openlate");
+        let file = dir.join("x.json");
+        fs::write(&file, b"old").unwrap();
+        let mut tries = 0u32;
+        let mut held = |_: &File, _: &Path, _: &Path| {
+            tries += 1;
+            Err(ReplaceFailure::Held(5))
+        };
+        let wait = Duration::from_millis(300);
+        let began = Instant::now();
+        let e = replace_file_with(
+            &file,
+            b"new",
+            wait,
+            RETRY_EVERY,
+            &mut held,
+            &sys::create_temp_file,
+            Some(endless),
+        )
+        .unwrap_err();
+        let took = began.elapsed();
+        let (kept, left) = (fs::read(&file).unwrap(), leftovers(&dir));
+        let _ = fs::remove_dir_all(&dir);
+        assert_eq!(e, WriteFailure::StayedInUse(5));
+        assert_eq!(tries, 1);
+        assert!(took >= wait, "{took:?}");
+        assert!(took < Duration::from_secs(15), "{took:?}");
+        assert_eq!(kept, b"old");
+        assert_eq!(left, ["x.json"]);
+    }
+
+    #[test]
+    fn a_rename_that_goes_through_after_a_late_open_is_a_write() {
+        let dir = folder("openlateok");
+        let file = dir.join("x.json");
+        fs::write(&file, b"old").unwrap();
+        let written = replace_file_with(
+            &file,
+            b"new",
+            Duration::from_millis(100),
+            RETRY_EVERY,
+            &mut sys::replace,
+            &sys::create_temp_file,
+            Some(endless),
+        );
+        let now = fs::read(&file).unwrap();
+        let _ = fs::remove_dir_all(&dir);
+        assert_eq!((written, now), (Ok(()), b"new".to_vec()));
+    }
+
+    /// The target is what is opened, once, and the open has returned before the first rename.
+    #[test]
+    fn the_target_is_opened_once_before_the_first_rename_and_not_again() {
+        use std::sync::atomic::{AtomicU32, Ordering::SeqCst};
+        static OPENED: AtomicU32 = AtomicU32::new(0);
+        fn open(path: &Path) {
+            std::thread::sleep(Duration::from_millis(50));
+            assert_eq!(path.file_name(), Some(std::ffi::OsStr::new("x.json")));
+            OPENED.fetch_add(1, SeqCst);
+        }
+        let dir = folder("openonce");
+        let file = dir.join("x.json");
+        fs::write(&file, b"old").unwrap();
+        let mut seen: Vec<u32> = Vec::new();
+        let mut replace = |h: &File, from: &Path, to: &Path| {
+            seen.push(OPENED.load(SeqCst));
+            if seen.len() < 3 {
+                Err(ReplaceFailure::Held(5))
+            } else {
+                sys::replace(h, from, to)
+            }
+        };
+        let written = replace_file_with(
+            &file,
+            b"new",
+            Duration::from_secs(60),
+            Duration::from_millis(10),
+            &mut replace,
+            &sys::create_temp_file,
+            Some(open),
+        );
+        let _ = fs::remove_dir_all(&dir);
+        assert_eq!(written, Ok(()));
+        assert_eq!(seen, [1, 1, 1]);
+        assert_eq!(OPENED.load(SeqCst), 1);
+    }
+
+    #[test]
+    fn the_file_is_opened_first_on_windows_alone() {
+        assert_eq!(sys::OPEN_FIRST.is_some(), cfg!(windows));
     }
 
     #[test]

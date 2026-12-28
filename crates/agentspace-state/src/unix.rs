@@ -43,6 +43,10 @@ pub fn create_temp_file(path: &Path) -> io::Result<File> {
     OpenOptions::new().write(true).create_new(true).open(path)
 }
 
+/// What a replace does before its first rename: nothing here, since nothing holds a file against a
+/// rename.
+pub const OPEN_FIRST: Option<fn(&Path)> = None;
+
 /// Renames `from` over `to`, which is atomic on these systems; `temp` is not needed. It is one
 /// attempt, since nothing here holds a file against a rename, so every failure is `Other` with
 /// the system's code.

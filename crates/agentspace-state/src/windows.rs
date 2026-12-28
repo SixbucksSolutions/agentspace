@@ -18,9 +18,9 @@ use windows_sys::Win32::Foundation::{
 };
 use windows_sys::Win32::Storage::FileSystem::{
     DELETE, FILE_ATTRIBUTE_DIRECTORY, FILE_ATTRIBUTE_READONLY, FILE_ATTRIBUTE_REPARSE_POINT,
-    FILE_RENAME_INFO, FILE_SHARE_DELETE, FILE_SHARE_READ, FILE_SHARE_WRITE, FileRenameInfoEx,
-    FindClose, FindFirstFileW, MOVEFILE_REPLACE_EXISTING, MOVEFILE_WRITE_THROUGH, MoveFileExW,
-    SetFileInformationByHandle, WIN32_FIND_DATAW,
+    FILE_FLAG_OPEN_REPARSE_POINT, FILE_RENAME_INFO, FILE_SHARE_DELETE, FILE_SHARE_READ,
+    FILE_SHARE_WRITE, FileRenameInfoEx, FindClose, FindFirstFileW, MOVEFILE_REPLACE_EXISTING,
+    MOVEFILE_WRITE_THROUGH, MoveFileExW, SetFileInformationByHandle, WIN32_FIND_DATAW,
 };
 use windows_sys::Win32::System::WindowsProgramming::{
     FILE_RENAME_FLAG_POSIX_SEMANTICS, FILE_RENAME_FLAG_REPLACE_IF_EXISTS,
@@ -328,6 +328,33 @@ pub fn replace(temp: &File, from: &Path, to: &Path) -> Result<(), ReplaceFailure
         || move_file_ex(from, to),
     )
 }
+
+/// Opens the target of a replace for reading, sharing read, write and delete, and closes it, reading
+/// nothing. `atomic::replace_file` calls it once before its first rename (state.md, Replacing a
+/// file; #0636).
+///
+/// - **It opens the target, not the temporary file:** in every refusal measured the target was open
+///   by `System`, and the temporary file by no program but the writer.
+/// - **It follows no link** (`FILE_FLAG_OPEN_REPARSE_POINT`): a link at the path is itself what the
+///   rename would replace.
+/// - **What it finds is passed over.** A target that is not there, is held or cannot be read is the
+///   rename's to say.
+///
+/// Measured on Windows Server 2025 build 26100, 2026-12-28, side by side under one load: 38 of 84,350
+/// replaces were refused with Windows error 5, two of them for 21 and 23 seconds, and none of 165,450
+/// whose target was opened first. Windows Defender is what holds the file: in a folder it was told to
+/// leave alone, none of 18,405 was refused. Why the open keeps the refusal away is not known.
+fn open_target(to: &Path) {
+    let opened = OpenOptions::new()
+        .read(true)
+        .share_mode(FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE)
+        .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT)
+        .open(to);
+    drop(opened);
+}
+
+/// What a replace does before its first rename here: [`open_target`].
+pub const OPEN_FIRST: Option<fn(&Path)> = Some(open_target);
 
 /// The decision `replace` makes, given the POSIX rename (`rename`), the read of the target's entry
 /// (`target_attributes`) and the fallback (`fallback`), so that it can be tested with stand-ins
