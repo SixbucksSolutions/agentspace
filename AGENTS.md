@@ -1352,6 +1352,7 @@ Docs cite its cards as `#0001`.
   card carried into a story is linked with `references`, and a looser tie with `relates_to`
   (`localswim relationship create <board> <source> <kind> <target>`). Until then the board held
   none, and every dependency lived only in card text; 44 were added that day.
+  **A card that blocks another takes its priority when that is the higher one** (Terry, 2026-12-28; seen when #0614 went to P2 and #0619, which blocks it, followed). So a chain MUST have its priority set on the card that matters, and a blocker's is not set by hand to match.
 - **A session SHOULD arm Terry's board watcher at its start**, as his global instructions
   describe: `C:\Projects\claude-localswim-watcher\watch.ps1 -Board agentspace -Reader agentspace`
   under the Monitor tool. The board is already in the watcher's `config.json`.
