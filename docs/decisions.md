@@ -12021,3 +12021,12 @@ RFC 2119 keywords; the capitals are load-bearing. **Terry, 2026-12-28:** "what i
 
 - **Q3, left out on purpose:** managed databases, load balancers, containers by the thousand and a web console with sign-ins. The customers are agents that need a machine and a shell.
 - **Q4, the order on the board:** each `blocks` the next, from #0623 on.
+
+## D243: a project's backups are its own, and agentspace makes none
+
+RFC 2119 keywords; the capitals are load-bearing. **Terry, 2026-12-28,** of D242's release for bringing a project's data back: "I'm gonna punt 1.21 out of the list. That is a customer problem not an agentspace problem. EBS doesn't let you recover if you fuck up and either should we. We assure your volumes. On them to snapshot or otherwise backup critical data".
+
+- **S1, the line:** agentspace keeps a project's volumes, and what is on them is the project's. agentspace MUST NOT make copies of a project's data by itself, and owes nobody a way back from a file or a disk that was deleted. The user guide MUST say so.
+- **S2, #0644 is dropped, and #0618 with it,** the snapshot before an expired lease's disks are deleted, which had been folded into it. D224 T6 stands as it was: such a lease loses its data volumes.
+- **S3, a project needs a means to do its part.** It cannot make a snapshot by itself today, so #0643, a project helps itself, lets it make one of its own disk when it asks (architect).
+- **S4, the numbers:** #0639 stays v1.19 and #0641 v1.20. Then #0640 is v1.21, #0615 v1.22, #0643 v1.23, #0614 v1.24, #0338 v1.25, #0626 v1.26, #0645 v1.27, #0337 v1.28, #0642 v1.29 and #0622 v1.30. D242's reasons for the order stand.
