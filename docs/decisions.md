@@ -11678,3 +11678,12 @@ RFC 2119 keywords; the capitals are load-bearing. The design of #0620, under D22
 - **X8, D222 ends at that install,** and with it AGENTS.md's bullet on speed under "Naming a data volume". Until then the installed programs go on raising, and the keeper lowers by hand, on Terry's word of 2026-12-27.
 - **X9, how much work it is:** two pieces that share no file but the help texts and the guide, the boot disk (`agentspace-sync`) and the data disk (`agentspace-values`, the lease CLI, the operator, the EC2 driver, three schemas and their samples). The second breaks more lines of tests than of product: 58 invalid samples and four conformance files name the figures.
 
+## D231: the Backlog holds releases alone again, with v1.22 for tech debt
+
+RFC 2119 keywords; the capitals are load-bearing. **Terry, 2026-12-28:** asked which loose cards "we can (and should, Mr. Malcom!) fold into any numbered release", then "all of the above. I'm also good wuth a "tech debt/misc" release to clean up backlog", and "grab bag releases aren't a bad idea".
+
+- **B1, into v1.18 (#0614):** #0603, #0563, #0621, #0569 and #0565, since a release that deletes disks at a lease's end MUST be able to trust that the host stopped and stays stopped, and local NVMe brings more changes of a host's type. #0619 went there the same morning.
+- **B2, into v1.20 (#0337):** #0571 and #0570, both about who reaches a GPU host's desktop.
+- **B3, v1.22 (#0622) is new, last in order, and holds the other 21.** A card folded into a release holds it open until it is done, so what has no reason to be in v1.17 to v1.21 is not put there. A turn of another release MAY take one of them along.
+- **B4,** #0338 `blocks` #0622. #0581 is done and in Ready For Review. All numbered releases in Backlog are at P3 (Terry, the same morning).
+

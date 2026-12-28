@@ -207,6 +207,7 @@ make _actual_ long lived logins be 1.16 and push 1.16+ down"): #0337 is v1.17 an
 | **v1.19** | #0615 | **More than one host a project** (D225): a lease names its project, its hostname and its OS/arch, and nothing else is in it | Terry, 2026-12-27 |
 | **v1.20** | #0337 | **Hosts nobody can reach, a region with no network that says so, and messages on AWS's own queues** (D202, D203): no connection from the internet reaches a host, checked at every start (D200); pending leases answered where a region has no network; and the laptop's message queue retired for Amazon SNS and SQS | #0535 and #0537, asked for by Terry, 2026-12-25; found in v1.11-T01: #0498; its Windows cards moved to v1.15 by D202 |
 | **v1.21** | #0338 | **Beyond one host a project** (D1, D25): a worktree per lease, board access for many leases, a hosted control plane, revoking a released lease's certificate, a container driver, more backends and a placement policy; MAY be split when pulled in | #0005, #0008, #0011, #0015, #0016, #0017, #0010 (D181), #0014 (D183); renamed from v1.13 by D185 |
+| **v1.22** | #0622 | **Tech debt**: tests that tell the truth, scripts in Python, and the loose ends of v1.14 to v1.16, 21 cards folded in | Terry, 2026-12-28: "I'm also good wuth a "tech debt/misc" release to clean up backlog" |
 
 ## Someday, maybe
 
