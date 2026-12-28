@@ -11677,6 +11677,13 @@ RFC 2119 keywords; the capitals are load-bearing. The design of #0620, under D22
 - **X7, before the install, in this order:** every project's keeper is told that `iops=3000,mbps=125` leaves its lease line (D223 B11), and says that its AGENTS.md has the new one; no lease is pending; then the install; then the keeper reads every volume once and lowers what is above the lowest.
 - **X8, D222 ends at that install,** and with it AGENTS.md's bullet on speed under "Naming a data volume". Until then the installed programs go on raising, and the keeper lowers by hand, on Terry's word of 2026-12-27.
 - **X9, how much work it is:** two pieces that share no file but the help texts and the guide, the boot disk (`agentspace-sync`) and the data disk (`agentspace-values`, the lease CLI, the operator, the EC2 driver, three schemas and their samples). The second breaks more lines of tests than of product: 58 invalid samples and four conformance files name the figures.
+- **X10, what a fresh reader of the handoff asked, answered** (architect, 2026-12-28):
+  - **The lease API stays v3.** Taking `iops` and `mbps` from the input breaks a caller that gives them, and its change table says so. Every caller is a project of Terry's, told before the install (X7). Both go from the input whole, `null` too.
+  - **The 10%** is the mean of the two hosts without the raise against the mean of the two with it, from `create` to `ready`, all four begun together. When two equal hosts differ by more than that, a third pair is made before anything is concluded. It is judged for each system by itself, and the step stays for one that is slower.
+  - **The gate MAY run before v1.16's proof has passed.** Its hosts' stacks go through the role that the proof is about. One that AWS refuses is a finding about v1.16, brought to Terry, and the gate waits; nothing else of the turn does.
+  - **The unmerged build runs from a folder of its own,** by full path, and shares the real `hosts.json` with the installed one, whose format X1 does not change. What shows that its own run was used, and not the installed operator's, is that the run's log has no `boot-disk` line. A run that has one does not count.
+  - **Shared test files:** X1's story owns what the boot disk has in `crates/agentspace-sync/src/tests.rs` and `conformance/operator/host-provision-common.ps1`, X2's what the data disks have there, and the one that merges second rebases. X1's also takes `grow`'s message on a new host's boot disk (`commands.rs`) and the plant `ld3`.
+  - **The output samples stay:** of the 58 invalid samples that name the figures 32 are of the output, whose fields stay (X3); the 26 of `lease-create.input` go or change.
 
 ## D231: the Backlog holds releases alone again, with v1.22 for tech debt
 
@@ -11697,4 +11704,3 @@ RFC 2119 keywords; the capitals are load-bearing. **Terry, 2026-12-28:** "also c
 - **G4, two are OBE.** #0005, a worktree for each lease: Claude Code makes its own, and every project's checkout has held them since v1.0. #0008, board access that survives many leases: the keeper program holds that connection by itself, bound to no session, and v1.19 (#0615) has to bring it to each of a project's hosts anyway.
 - **G5, four are in docs/roadmap.md's someday-maybe list and off the board:** #0014, #0015, #0016 and #0017. A release that holds an idea nobody needs yet is never done.
 - **G6, the order:** #0337 `blocks` #0622, which `blocks` #0338. Text of before this decision that names v1.21 means #0338.
-

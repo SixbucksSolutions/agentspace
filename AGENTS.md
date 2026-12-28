@@ -1040,8 +1040,8 @@ D127's per-agent figure; Terry left the choice of option (a) to the architect.
   MUST ask `--memory 16` too** (`--resident --size m --memory 16`; D217 M4, M6), so
   a turn's plan of `m` or smaller is placed on the same host with no resize. Held at 8 GiB, a plan of 3 agents or more is
   refused with `no_capacity`. A plan sized `l` or
-  `xl` resizes the host, which restarts it and ends the architect's session, so such a turn MUST be
-  brought to Terry before its lease is asked.
+  `xl` resizes the host, which restarts it and ends the architect's session's program, so such a turn MUST be
+  brought to Terry before its lease is asked. Opened again, the session has its history (seen 2026-12-27 and 2026-12-28).
 - **Each use is sized for its own peak**: the next lease at a smaller size brings the host back down
   once the larger lease is released. A lease whose sessions run no agents on the host, such as a
   live check from the laptop, asks `--size m`, the default, with no plan.
