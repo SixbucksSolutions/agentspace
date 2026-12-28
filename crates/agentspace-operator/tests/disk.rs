@@ -244,9 +244,9 @@ fn create_call(letter: &str, size: u32) -> Vec<String> {
             "--size",
             &size.to_string(),
             "--iops",
-            "16000",
+            "3000",
             "--throughput",
-            "1000",
+            "125",
             "--encrypted",
             "--tag-specifications",
             &tags,
@@ -649,7 +649,7 @@ fn gib_out_of_its_range_is_refused() {
         cli::assert_failure(
             &line(&["-Add", "D", "-GiB", n]),
             &format!(
-                "agentspace: -GiB MUST be from 32 to 16384 for disk -Add, not '{n}'; the disk's speed needs 32 GiB or more."
+                "agentspace: -GiB MUST be from 32 to 16384 for disk -Add, not '{n}'; both limits are agentspace's own."
             ),
         );
     }
@@ -672,6 +672,46 @@ fn gib_out_of_its_range_is_refused() {
     ] {
         cli::assert_failure(&args, NO_HOST);
     }
+}
+
+/// Every file under `folder`, by its path, and what it holds.
+fn files(folder: &Path) -> Vec<(PathBuf, Vec<u8>)> {
+    let mut all = Vec::new();
+    for entry in std::fs::read_dir(folder).expect("the folder lists") {
+        let path = entry.expect("an entry").path();
+        if path.is_dir() {
+            all.extend(files(&path));
+        } else {
+            let bytes = std::fs::read(&path).expect("a file");
+            all.push((path, bytes));
+        }
+    }
+    all.sort();
+    all
+}
+
+/// D230 X3, D234 P4. The registry is no document, so a program that read it would fail in other words.
+#[test]
+fn a_speed_is_refused_before_anything_is_read_or_written() {
+    let laptop = Laptop::with_hosts(&["not a record".to_string()]);
+    let before = files(laptop.home.path());
+    for (rest, param) in [
+        (&["-Add", "D", "-GiB", "64", "-Iops", "3000"][..], "-Iops"),
+        (&["-Add", "D", "-GiB", "64", "-mbps", "125"], "-Mbps"),
+        (&["-Add", "D", "-GiB", "64", "-IOPS"], "-Iops"),
+        (&["-Mbps", "x"], "-Mbps"),
+    ] {
+        let run = laptop.disk(rest);
+        assert_eq!(run.code, Some(1), "{rest:?}");
+        assert_eq!(run.out(), "", "{rest:?}");
+        let message = format!("agentspace: A disk has a size alone, so leave {param} out.");
+        assert_eq!(lines(&run), [message], "{rest:?}");
+        assert!(laptop.calls().is_empty(), "{rest:?}");
+        assert!(files(laptop.home.path()) == before, "{rest:?}");
+    }
+    let run = laptop.disk(&["-Add", "D", "-GiB", "64"]);
+    assert_eq!(run.code, Some(1));
+    assert!(!run.err().contains("size alone"), "{}", run.err());
 }
 
 #[test]
@@ -1088,56 +1128,32 @@ fn an_add_waits_for_a_disk_that_is_detaching() {
 }
 
 #[test]
-fn an_add_raises_a_disk_that_is_there_by_one_change_and_lowers_nothing() {
+fn an_add_raises_a_disk_that_is_there_by_one_change_of_its_size_alone() {
     let modifications = aws(
         "ec2",
         "describe-volumes-modifications",
         &["--filters", &format!("Name=volume-id,Values={VOL_D}")],
     );
-    let raised = |iops: &str| {
-        aws(
-            "ec2",
-            "modify-volume",
-            &[
-                "--volume-id",
-                VOL_D,
-                "--size",
-                "200",
-                "--iops",
-                iops,
-                "--throughput",
-                "1000",
-            ],
-        )
-    };
-    for (speed, iops) in [
-        (&["-Iops", "20000"][..], "20000"),
-        (&["-Iops", "3000", "-Mbps", "125"], "16000"),
-        (&[], "16000"),
-    ] {
-        let laptop = Laptop::new();
-        laptop.instance("running");
-        laptop.changes_succeed();
-        laptop.ok(
-            "ec2-describe-volumes-modifications",
-            "{\"VolumesModifications\":[]}\n",
-        );
-        laptop.reads(&[&[Volume::attached(VOL_D, "D", 100)]]);
-        let run = laptop.disk(&[&["-Add", "D", "-GiB", "200"], speed].concat());
-        assert_eq!(
-            laptop.calls(),
-            [
-                instance_call(INSTANCE),
-                read_call(),
-                modifications.clone(),
-                raised(iops),
-            ]
-        );
-        let line = format!(
-            "Raising disk D: of 'xpired.windows-amd64' from 100 GiB, 16000 IOPS and 1000 MiB/s to 200 GiB, {iops} IOPS and 1000 MiB/s..."
-        );
-        assert!(lines(&run).contains(&line), "{}", run.err());
-    }
+    let laptop = Laptop::new();
+    laptop.instance("running");
+    laptop.changes_succeed();
+    laptop.ok(
+        "ec2-describe-volumes-modifications",
+        "{\"VolumesModifications\":[]}\n",
+    );
+    laptop.reads(&[&[Volume::attached(VOL_D, "D", 100)]]);
+    let run = laptop.disk(&["-Add", "D", "-GiB", "200"]);
+    assert_eq!(
+        laptop.calls(),
+        [
+            instance_call(INSTANCE),
+            read_call(),
+            modifications,
+            modify_call(VOL_D, 200),
+        ]
+    );
+    let line = "Raising disk D: of 'xpired.windows-amd64' from 100 to 200 GiB...".to_string();
+    assert!(lines(&run).contains(&line), "{}", run.err());
     // One that is larger is left, and its host's step is asked for.
     let laptop = Laptop::new();
     laptop.instance("running");
@@ -1146,7 +1162,7 @@ fn an_add_raises_a_disk_that_is_there_by_one_change_and_lowers_nothing() {
     assert_eq!(laptop.calls(), [instance_call(INSTANCE), read_call()]);
     assert_eq!(
         lines(&run)[0],
-        "Disk D: of 'xpired.windows-amd64' already has 300 GiB, 16000 IOPS and 1000 MiB/s, at least what was asked, so it was left as it is."
+        "Disk D: of 'xpired.windows-amd64' already has 300 GiB, at least what was asked, so it was left as it is."
     );
 }
 
@@ -1771,7 +1787,7 @@ fn a_linux_disk_is_32_to_512_gib_and_grows_by_1_to_512() {
                     n,
                 ],
                 &format!(
-                    "agentspace: -GiB MUST be from 32 to 512 for disk -Add, not '{n}'; the disk's speed needs 32 GiB or more."
+                    "agentspace: -GiB MUST be from 32 to 512 for disk -Add, not '{n}'; both limits are agentspace's own."
                 ),
             );
         }

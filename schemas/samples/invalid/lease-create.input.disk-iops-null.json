@@ -4,8 +4,7 @@
     {
       "name": "agentspace-git-repo",
       "gib": 128,
-      "iops": null,
-      "mbps": null
+      "iops": null
     }
   ]
 }

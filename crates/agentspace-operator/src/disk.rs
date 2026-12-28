@@ -1,4 +1,4 @@
-//! `disk` (docs/operator.md, disk; D206 E2 to E6, D209 X7 to X14, D217 K2, D219): the disks a project
+//! `disk` (docs/operator.md, disk; D206 E2 to E6, D209 X7 to X14, D219, D230 X2): the disks a project
 //! adds to its host, and `retire`'s refusal of a host that still has one (D206 E5, D209 X14).
 //!
 //! RFC 2119 keywords, and the capitals are load-bearing.
@@ -27,7 +27,7 @@ use agentspace_operator_api::{CallerFailure, DiskStep, Failure};
 use agentspace_sync::disks::{
     AGAIN, Asked, Disk, HostDisks, Instance, Place, command_line, label, read, remove_line,
 };
-use agentspace_values::{disk_letter, disk_max_gib, disk_speed};
+use agentspace_values::{disk_letter, disk_max_gib};
 
 use crate::cli::{DiskAction, WINDOWS_AMD64};
 use crate::commands::{HostRef, Parts, instance_id, not_built, sign};
@@ -46,22 +46,9 @@ fn running(parts: &Parts, host: &HostRef, disks: &HostDisks) -> Result<Instance,
     Ok(instance)
 }
 
-/// The whole command that adds the disk at `gib` GiB, the size it has or was just grown to, and
-/// changes no speed: it says what the disk has where `-Add` would ask for more without it.
+/// The whole command that adds the disk at `gib` GiB, the size it has or was just grown to.
 fn add_line(key: &HostKey, disk: &Disk, gib: i64) -> String {
-    let line = format!("{} -Add {} -GiB {gib}", command_line(key), disk.name);
-    let asks = |iops| {
-        let gib = i32::try_from(gib).ok()?;
-        disk_speed(&key.platform, gib, iops, None).ok()
-    };
-    let lower = |has: Option<i64>, asked: i32| {
-        has.and_then(|n| i32::try_from(n).ok())
-            .filter(|n| *n < asked)
-    };
-    let iops = asks(None).and_then(|speed| lower(disk.iops, speed.iops));
-    let mbps = asks(iops).and_then(|speed| lower(disk.mbps, speed.mbps));
-    let given = |name, value: Option<i32>| value.map_or(String::new(), |n| format!(" {name} {n}"));
-    format!("{line}{}{}", given("-Iops", iops), given("-Mbps", mbps))
+    format!("{} -Add {} -GiB {gib}", command_line(key), disk.name)
 }
 
 /// `disk`, for the host whose record was found.
@@ -83,22 +70,12 @@ pub(crate) fn disk(parts: &Parts, host: &HostRef, action: DiskAction) -> Result<
     let _lock = take_run_lock(&parts.ctx.home, &host.key, "no disk was changed")?;
     match &action {
         DiskAction::List => Ok(()),
-        DiskAction::Add {
-            name,
-            gib,
-            iops,
-            mbps,
-        } => {
-            let asked = Asked {
-                name,
-                gib: *gib,
-                iops: *iops,
-                mbps: *mbps,
-            };
-            disks
-                .make_or_raise(&mut running(parts, host, &disks)?, &asked)
-                .map_err(|e| e.failure)
-        }
+        DiskAction::Add { name, gib } => disks
+            .make_or_raise(
+                &mut running(parts, host, &disks)?,
+                &Asked { name, gib: *gib },
+            )
+            .map_err(|e| e.failure),
         DiskAction::Grow { name, gib } => grow(parts, host, &disks, name, i64::from(*gib)),
         DiskAction::Rename { name, to } => rename(parts, host, &disks, name, to),
         DiskAction::Remove { name, discard_work } => {

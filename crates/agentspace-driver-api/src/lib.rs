@@ -84,16 +84,13 @@ pub struct PlaceRequest<'a> {
     pub disks: &'a [DiskAsked<'a>],
 }
 
-/// One disk a lease asks for (lease-api.md, Disk; D217 K1 and K2, D219 N1). Its figures are within the
-/// contract's limits, and one that was not given is `None`: the CLI fills in no default.
+/// One disk a lease asks for (lease-api.md, Disk; D219 N1, D230 X2). It has a size alone, within the
+/// contract's limits: no lease asks for a speed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct DiskAsked<'a> {
     /// The disk's name, in lower case, or on a Windows platform its letter, `D` to `G`.
     pub name: &'a str,
     pub gib: i32,
-    pub iops: Option<i32>,
-    /// MiB/s.
-    pub mbps: Option<i32>,
 }
 
 /// Why a request cannot be met (lease-api.md, Fields: the reason codes and messages).

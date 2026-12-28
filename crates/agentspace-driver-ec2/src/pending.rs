@@ -136,8 +136,6 @@ fn place_one(
         .map(|d| DiskAsked {
             name: &d.name,
             gib: d.gib,
-            iops: d.iops,
-            mbps: d.mbps,
         })
         .collect();
     let req = PlaceRequest {

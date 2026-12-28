@@ -57,7 +57,7 @@
           "maximum": 65536
         },
         "disks": {
-          "description": "On a lease created with create --disk, in every state, and on no other: the disks asked for, 1 to 4, in the order they were given, and left out on every other lease, never null or empty (D217 K1, D219). Each name is a letter, at 32 to 16384 GiB, where the platform is a windows one, and a name, at 32 to 512 GiB, on every other. It says what was asked, not that it could be met. A name given twice on a platform that is not a windows one, and a disk's two ratios (at most 500 IOPS for each GiB, IOPS not given counting as 16000, and at most 0.25 MiB/s for each IOPS), are checked after parsing, not here. It stands right before label, but readers MUST NOT depend on where it stands among the members.",
+          "description": "On a lease created with create --disk, in every state, and on no other: the disks asked for, 1 to 4, in the order they were given, and left out on every other lease, never null or empty (D217 K1, D219). Each name is a letter, at 32 to 16384 GiB, where the platform is a windows one, and a name, at 32 to 512 GiB, on every other. It says what was asked, not that it could be met. A name given twice on a platform that is not a windows one is checked after parsing, not here. It stands right before label, but readers MUST NOT depend on where it stands among the members.",
           "type": "array",
           "minItems": 1,
           "maxItems": 4,
@@ -122,7 +122,7 @@
       ]
     },
     "disk": {
-      "description": "A disk a lease asked for. Its name is a disk_letter where the lease's platform is a windows one, and a disk_name on every other. iops and mbps are left out when not given, never null.",
+      "description": "A disk a lease asked for. Its name is a disk_letter where the lease's platform is a windows one, and a disk_name on every other. A disk has a size alone: only a lease made before v1.17 holds iops or mbps, and no program acts on them (D230 X3, X4). Each is left out where it was not given, never null.",
       "type": "object",
       "additionalProperties": false,
       "required": ["name", "gib"],

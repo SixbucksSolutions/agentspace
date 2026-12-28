@@ -1,0 +1,17 @@
+diff --git a/crates/agentspace-operator/src/cli.rs b/crates/agentspace-operator/src/cli.rs
+index 3c4938b..eb232b6 100644
+--- a/crates/agentspace-operator/src/cli.rs
++++ b/crates/agentspace-operator/src/cli.rs
+@@ -704,10 +704,8 @@ pub fn parse(args: &[String]) -> Parsed {
+                 Param::Name => &mut seen_name,
+                 Param::DiscardWork => &mut discard_work,
+                 Param::Iops | Param::Mbps => {
+-                    return Parsed::Failure(format!(
+-                        "agentspace: A disk has a size alone, so leave {} out.",
+-                        p.name()
+-                    ));
++                    i += 1;
++                    continue;
+                 }
+                 Param::Join => &mut join,
+                 Param::Check => &mut check,

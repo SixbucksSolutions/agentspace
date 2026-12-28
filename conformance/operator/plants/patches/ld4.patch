@@ -1,22 +1,22 @@
 diff --git a/crates/agentspace-sync/src/lease_disks.rs b/crates/agentspace-sync/src/lease_disks.rs
-index 7de3af5f..4ab4e45a 100644
+index 466a7fed..00fc8224 100644
 --- a/crates/agentspace-sync/src/lease_disks.rs
 +++ b/crates/agentspace-sync/src/lease_disks.rs
-@@ -267,7 +267,7 @@ impl Progress {
-                 }
-             }
-         }
--        let Some(most) = asks.iter().map(|(_, f)| *f).reduce(Figures::most) else {
-+        let Some(most) = asks.iter().map(|(_, f)| *f).reduce(|first, _| first) else {
+@@ -238,7 +238,7 @@ impl Progress {
+             .filter_map(|(at, l)| Some((at, l.disks.iter().find(|d| d.name == name)?.gib)))
+             .collect();
+         let mut ended = Vec::new();
+-        let Some(most) = asks.iter().map(|(_, gib)| *gib).max() else {
++        let Some(most) = asks.iter().map(|(_, gib)| *gib).next() else {
              return ended;
          };
          let mut tries = vec![(most, self.try_one(disks, instance, told, name, most))];
-@@ -277,7 +277,7 @@ impl Progress {
-             let tried = tries.iter().find(|(of, _)| *of == figures);
+@@ -248,7 +248,7 @@ impl Progress {
+             let tried = tries.iter().find(|(of, _)| *of == gib);
              let end = match tried {
                  Some((_, end)) => *end,
 -                None if refused => {
 +                None if refused || shared.is_ok() => {
-                     let end = self.try_one(disks, instance, told, name, figures);
-                     tries.push((figures, end));
+                     let end = self.try_one(disks, instance, told, name, gib);
+                     tries.push((gib, end));
                      end

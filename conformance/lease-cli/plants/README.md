@@ -618,61 +618,74 @@ of `C:`, are [the operator's](../../operator/plants/README.md#the-v115-windows-c
 ## The v1.16 memory and disk plants
 
 **RFC 2119 keywords again.** E1.16-T01-S06 (#0606; D217, D219) gives `agentspace lease create` the flags `--memory` and
-`--disk`, which the driver answers `unsatisfiable` until T02. Its plants are `md1` to `md24`, each one edit to one file, in
-`patches`. A tagged result MUST fail under its plant. The results are in [`test-memory.ps1`](../test-memory.ps1),
-[`test-disk.ps1`](../test-disk.ps1) and [`test-v3-compatible.ps1`](../test-v3-compatible.ps1), and in one result of
-[`test-board-plan.ps1`](../test-board-plan.ps1), tagged `md10` to `md13`.
+`--disk`. From E1.17-T01-S02 (#0625; D230 X2 to X4, D234 P3) a disk is asked for by its size alone. The plants are
+`md1` to `md28`, each one edit to one file, in `patches`, with `md5`, `md6`, `md11`, `md14`, `md18` and `md19` retired.
+A tagged result MUST fail under its plant. The results are in [`test-memory.ps1`](../test-memory.ps1),
+[`test-disk.ps1`](../test-disk.ps1), [`test-v3-compatible.ps1`](../test-v3-compatible.ps1) and
+[`test-help.ps1`](../test-help.ps1), and in one result of [`test-board-plan.ps1`](../test-board-plan.ps1), tagged `md10`
+to `md13`.
 
-- **The numbers in the table are E1.16-T01-S06's.** E1.16-T02-S01 (#0608) serves memory and rewrote `test-memory.ps1` from `MM59`
-  on, and added a result to `test-disk.ps1`, so from there a result's tag, and not its number here, says which plants fail it.
-- **`md2` to `md6` and `md18` to `md20` edit `agentspace-values/src/disks.rs`**, which is #0607's file. A plant is applied to
-  an extraction alone, never to the files of a branch.
+- **The numbers in the table are of #0625's files.** A later story that adds a result moves them, so a result's tag, and
+  not its number here, says which plants fail it.
+- **A plant is applied to an extraction alone,** never to the files of a branch.
+- **#0625 retired five and made three again.** The speed's range and ratio checks (`md5`, `md6`, `md18`, `md19`) and the
+  record that dropped a new lease's figures (`md14`) patch code that is gone or that does nothing now. `md17`, `md20`
+  and `md23` were made again for the source that moved, `md17` with what now follows a disk's GiB. `md25` to `md28` are
+  new.
 
 | Plant | Tag | File, under `crates/` | The fault | Results that fail under it |
 |---|---|---|---|---|
-| md1 | `md1-letter-as-name` | `agentspace-values/src/lib.rs` | A letter is taken as a disk's name on Linux | 9 of `test-disk.ps1`: `DK42` to `DK48`, `DK127`, `DK147` |
-| md2 | `md2-empty-words-taken` | `agentspace-values/src/disks.rs` | The words that say nothing are not looked at | 19 of `test-disk.ps1`: `DK49` to `DK64`, `DK128`, `DK148`, `DK152`. 1 of `test-v3-compatible.ps1` |
-| md3 | `md3-windows-letter-h` | The same | Windows takes the letter `H` | 2 of `test-disk.ps1`: `DK79`, `DK80` |
-| md4 | `md4-linux-disk-16384` | The same | A Linux disk may be 16384 GiB, so every Linux size refusal names it | 15 of `test-disk.ps1`: `DK39`, `DK88` to `DK98`, `DK129`, `DK130`, `DK149` |
-| md5 | `md5-no-iops-per-gib` | The same | 500 IOPS a GiB is not checked | 7 of `test-disk.ps1`: `DK115` to `DK119`, `DK132`, `DK152` |
-| md6 | `md6-no-mbps-per-iops` | The same | A quarter of the IOPS is not checked for MiB/s | 7 of `test-disk.ps1`: `DK120` to `DK125`, `DK152` |
-| md7 | `md7-twice-taken` | `agentspace-cli/src/commands/create.rs` | One name twice is taken. The state crate then refuses the record, so `create` fails with `internal` | 8 of `test-disk.ps1`: `DK134` to `DK139`, `DK150`, `DK151` |
+| md1 | `md1-letter-as-name` | `agentspace-values/src/lib.rs` | A letter is taken as a disk's name on Linux | 8 of `test-disk.ps1`: `DK87` to `DK92`, `DK148` and `DK164` |
+| md2 | `md2-empty-words-taken` | `agentspace-values/src/disks.rs` | The words that say nothing are not looked at | 20 of `test-disk.ps1`: `DK93` to `DK108`, `DK149`, `DK165`, `DK167` and `DK174`. 1 of `test-v3-compatible.ps1` |
+| md3 | `md3-windows-letter-h` | The same | Windows takes the letter `H` | 2 of `test-disk.ps1`: `DK123` and `DK124` |
+| md4 | `md4-linux-disk-16384` | The same | A Linux disk may be 16384 GiB, so every Linux size refusal names it | 14 of `test-disk.ps1`: `DK62`, `DK85`, `DK132` to `DK142` and `DK171` |
+| md5 | `md5-no-iops-per-gib` | The same | Retired by #0625: no disk has an IOPS asked, and its patch was deleted | None |
+| md6 | `md6-no-mbps-per-iops` | The same | Retired by #0625: no disk has a MiB/s asked, and its patch was deleted | None |
+| md7 | `md7-twice-taken` | `agentspace-cli/src/commands/create.rs` | One name twice is taken. The state crate then refuses the record, so `create` fails with `internal` | 8 of `test-disk.ps1`: `DK151` to `DK156`, `DK172` and `DK173` |
 | md8 | `md8-fifth-disk-taken` | `agentspace-cli/src/parse.rs` | A fifth `--disk` is taken, and the state crate refuses the record | 6 of `test-disk.ps1`: `DK6` to `DK11`. 1 of `test-v3-compatible.ps1` |
 | md9 | `md9-class-with-memory` | The same | `--class` with `--memory` is taken | 8 of `test-memory.ps1`: `MM16` to `MM23` |
-| md10 | `md10-no-unsupported-memory` | `agentspace-driver-ec2/src/reasons.rs` | `unsupported_memory` is left out | 30 of `test-memory.ps1`: `MM59` to `MM73`, `MM75` to `MM87`, `MM91`, `MM102`. 4 of `test-disk.ps1`: `DK192`, `DK194`, `DK198`, `DK202` |
+| md10 | `md10-no-unsupported-memory` | `agentspace-driver-ec2/src/reasons.rs` | `unsupported_memory` is left out | 42 of `test-memory.ps1`: `MM67` to `MM70`, `MM99`, `MM129` to `MM158`, `MM160`, `MM162`, `MM164`, `MM165`, `MM167`, `MM169` and `MM170`. 2 of `test-disk.ps1`: `DK203` and `DK213` |
 | md11 | `md11-no-unsupported-disk` | The same | Retired by #0609: place answers no `unsupported_disk`, so there is nothing to leave out, and its patch was deleted | None |
-| md12 | `md12-doc-no-memory` | `agentspace-state/src/lib.rs` | The lease document leaves `memory_gib` out | 39 of `test-memory.ps1`: `MM59` to `MM73`, `MM75` to `MM91`, `MM95` to `MM100`, `MM102`. 4 of `test-disk.ps1`: `DK192`, `DK194`, `DK198`, `DK202`. 1 of `test-v3-compatible.ps1` |
-| md13 | `md13-doc-no-disks` | The same | The lease document leaves `disks` out | 6 of `test-memory.ps1`: `MM95` to `MM100`. 56 of `test-disk.ps1`: `DK153` to `DK208`. 1 of `test-v3-compatible.ps1` |
-| md14 | `md14-record-no-figures` | `agentspace-cli/src/commands/create.rs` | The record drops each disk's `iops` and `mbps` | 23 of `test-disk.ps1`: `DK154` to `DK159`, `DK172` to `DK181`, `DK186`, `DK188`, `DK190`, `DK205` to `DK208` |
-| md15 | `md15-memory-zero` | `agentspace-values/src/lib.rs` | Memory takes 0 | 5 of `test-memory.ps1`: `MM28`, `MM29`, `MM53` to `MM55`. 1 of `test-disk.ps1`: `DK144`. 1 of `test-v3-compatible.ps1` |
-| md16 | `md16-resident-memory-dropped` | `agentspace-cli/src/commands/create.rs` | A resident lease's `memory_gib` is dropped | 3 of `test-memory.ps1`: `MM78` to `MM80` |
-| md17 | `md17-form-unknown-key` | `agentspace-values/src/lib.rs` | A part of a disk with an unknown key, or none, is skipped | 4 of `test-disk.ps1`: `DK30`, `DK34`, `DK38`, `DK152` |
-| md18 | `md18-iops-range` | `agentspace-values/src/disks.rs` | IOPS are not held to 3000 to 80000. IOPS that are no whole number count as 0, and are then refused for the MiB/s | 9 of `test-disk.ps1`: `DK40`, `DK103` to `DK109`, `DK131` |
-| md19 | `md19-mbps-range` | The same | MiB/s are not held to 125 to 2000 | 7 of `test-disk.ps1`: `DK41`, `DK110` to `DK114`, `DK133` |
-| md20 | `md20-disk-under-32` | The same | A disk may be under 32 GiB when its IOPS fit it, and is else refused for its IOPS | 14 of `test-disk.ps1`: `DK39`, `DK88`, `DK89`, `DK93` to `DK97`, `DK99`, `DK101`, `DK102`, `DK129`, `DK130`, `DK149` |
-| md21 | `md21-memory-no-most` | `agentspace-values/src/lib.rs` | Memory has no largest figure | 2 of `test-memory.ps1`: `MM30`, `MM31` |
-| md22 | `md22-label-before-memory` | `agentspace-cli/src/commands/create.rs` | The label is checked before the memory and the disks | 1 of `test-memory.ps1`: `MM54`. 2 of `test-disk.ps1`: `DK145`, `DK150` |
-| md23 | `md23-windows-arm64-name` | `agentspace-values/src/lib.rs` | Only `windows/amd64` takes a letter, not every platform whose OS is `windows` | 1 of `test-disk.ps1`: `DK203` |
-| md24 | `md24-file-disk-twice` | `agentspace-state/src/lib.rs` | A state file whose record names one disk twice is taken | 1 of `test-disk.ps1`: `DK209` |
+| md12 | `md12-doc-no-memory` | `agentspace-state/src/lib.rs` | The lease document leaves `memory_gib` out | 113 of `test-memory.ps1`: `MM59` to `MM72`, `MM74` to `MM82`, `MM84`, `MM85`, `MM87`, `MM88`, `MM90` to `MM100`, `MM106` to `MM173`, `MM177` to `MM182` and `MM184`. 7 of `test-disk.ps1`: `DK201` to `DK203`, `DK205`, `DK207`, `DK209` and `DK213`. 5 of `test-v3-compatible.ps1` |
+| md13 | `md13-doc-no-disks` | The same | The lease document leaves `disks` out | 6 of `test-memory.ps1`: `MM177` to `MM182`. 49 of `test-disk.ps1`: `DK175` to `DK223`. 1 of `test-v3-compatible.ps1` |
+| md14 | `md14-record-no-figures` | `agentspace-cli/src/commands/create.rs` | Retired by #0625: a new lease's record has no figure to drop, and its patch was deleted | None |
+| md15 | `md15-memory-zero` | `agentspace-values/src/lib.rs` | Memory takes 0 | 5 of `test-memory.ps1`: `MM28`, `MM29` and `MM53` to `MM55`. 2 of `test-disk.ps1`: `DK161` and `DK169`. 1 of `test-v3-compatible.ps1` |
+| md16 | `md16-resident-memory-dropped` | `agentspace-cli/src/commands/create.rs` | A resident lease's `memory_gib` is dropped | 4 of `test-memory.ps1`: `MM92` to `MM95` |
+| md17 | `md17-comma-part-skipped` | `agentspace-values/src/lib.rs` | What follows a disk's GiB after a comma is skipped, and not refused | 14 of `test-disk.ps1`: `DK59` to `DK61`, `DK72` to `DK78`, `DK83`, `DK84`, `DK147` and `DK174` |
+| md18 | `md18-iops-range` | `agentspace-values/src/disks.rs` | Retired by #0625: no disk has an IOPS asked, and its patch was deleted | None |
+| md19 | `md19-mbps-range` | The same | Retired by #0625: no disk has a MiB/s asked, and its patch was deleted | None |
+| md20 | `md20-disk-under-32` | The same | A disk may be under 32 GiB | 14 of `test-disk.ps1`: `DK62`, `DK85`, `DK86`, `DK132`, `DK133`, `DK137` to `DK141`, `DK143`, `DK145`, `DK146` and `DK171` |
+| md21 | `md21-memory-no-most` | `agentspace-values/src/lib.rs` | Memory has no largest figure | 2 of `test-memory.ps1`: `MM30` and `MM31` |
+| md22 | `md22-label-before-memory` | `agentspace-cli/src/commands/create.rs` | The label is checked before the memory and the disks | 1 of `test-memory.ps1`: `MM54`. 3 of `test-disk.ps1`: `DK162`, `DK170` and `DK172` |
+| md23 | `md23-windows-arm64-name` | `agentspace-values/src/lib.rs` | Only `windows/amd64` takes a letter, not every platform whose OS is `windows` | 2 of `test-disk.ps1`: `DK55` and `DK214` |
+| md24 | `md24-file-disk-twice` | `agentspace-state/src/lib.rs` | A state file whose record names one disk twice is taken | 1 of `test-disk.ps1`: `DK224` |
+| md25 | `md25-speed-ignored` | `agentspace-values/src/lib.rs` | A disk's speed is dropped, and the text is judged without it | 44 of `test-disk.ps1`: `DK19` to `DK57`, `DK150`, `DK166`, `DK168`, `DK170` and `DK174` |
+| md26 | `md26-speed-after-name` | The same | A speed is refused only after a good name, so beside any other fault of the name or of the form the form is named | 9 of `test-disk.ps1`: `DK37` to `DK41`, `DK53`, `DK54`, `DK150` and `DK166` |
+| md27 | `md27-old-record-loses-figures` | `agentspace-state/src/lib.rs` | A stored disk's `iops` and `mbps` are read as absent | 4 of `test-disk.ps1`: `DK220` to `DK223`. 6 of `test-memory.ps1`: `MM177` to `MM182` |
+| md28 | `md28-help-offers-speed` | `agentspace-cli/src/help.rs` | `create`'s help still offers `iops` and `mbps`, as v1.16's does | 11 of `test-help.ps1`: `create`'s help blocks and parts |
 
-**The crate tests that fail under `md17` to `md24`**, run on `linux/arm64` with each plant's own crate alone:
+**The crate tests that fail under `md17` and `md20` to `md28`**, run on `linux/arm64` with each plant's own crate alone:
 
 | Plant | Crate | Tests |
 |---|---|---|
 | md17 | `agentspace-values` | `a_text_that_has_not_the_form_is_refused_with_each_systems_own_example` |
-| md18 | The same | `a_size_an_iops_or_an_mbps_that_is_no_whole_number_in_range_is_refused_as_that`, `a_disk_with_several_faults_is_refused_for_the_first_of_them` and `each_limit_holds_at_its_edge_and_is_named_one_past_it` |
-| md19 | The same | The three of `md18` |
-| md20 | The same | The three of `md18`, and `a_disk_under_32_gib_is_refused_for_its_size_though_its_iops_would_fit_it`, where the disk is taken |
+| md20 | The same | `a_size_holds_at_each_edge_and_is_refused_one_past_it`, `a_disk_with_several_faults_is_refused_for_the_first_of_them` and `a_size_that_is_no_whole_number_in_range_is_refused_as_that` |
 | md21 | The same | `memory_is_a_whole_number_of_gib_from_1_to_65536` |
 | md22 | `agentspace-cli` | `a_refused_memory_or_disk_is_invalid_value_with_nothing_asked_or_recorded`, `create_reports_the_first_bad_value_in_the_tables_order` and `the_whole_suite_creates_nothing_in_a_home_that_does_not_exist` |
-| md23 | `agentspace-values` | `a_disk_on_any_windows_platform_has_a_letter_kept_in_upper_case_and_up_to_16384_gib`, `a_disk_on_windows_that_is_not_d_to_g_is_refused` and `a_size_an_iops_or_an_mbps_that_is_no_whole_number_in_range_is_refused_as_that` |
+| md23 | `agentspace-values` | `a_disk_on_any_windows_platform_has_a_letter_kept_in_upper_case_and_up_to_16384_gib`, `a_disk_on_windows_that_is_not_d_to_g_is_refused`, `a_speed_is_refused_as_that_whatever_else_is_wrong` and `a_size_that_is_no_whole_number_in_range_is_refused_as_that` |
 | md24 | `agentspace-state` | `a_memory_or_a_disk_out_of_its_rules_is_refused` |
+| md25 | `agentspace-values` | `a_speed_is_refused_as_that_whatever_else_is_wrong` and `a_disk_with_several_faults_is_refused_for_the_first_of_them` |
+| md26 | The same | The two of `md25` |
+| md27 | `agentspace-state` | 7, `memory_and_disks_are_written_before_the_label_on_a_lease_of_any_kind_and_read_back` and `every_lease_state_sample_reads_and_writes_back_to_what_it_read` among them |
+| md28 | `agentspace-cli` | 8, `create_help_holds_the_v0_12_v1_0_v1_13_v1_15_and_v1_16_parts_byte_for_byte` and `every_level_prints_its_block_for_dash_h_and_dash_dash_help` among them |
 
-**What was run, on `linux/arm64`:** each plant's results in `test-memory.ps1`, `test-disk.ps1` and `test-v3-compatible.ps1`,
-in a throwaway copy of the suite that is not in the repository, its stand-ins started by shell scripts and its build with
-the Windows access rules stubbed. Each tagged result failed, and no other result of those three files did. The one result of
-`test-board-plan.ps1` needs a Windows credential and has not been run under a plant. Which crate tests fail under
-`md1` to `md16` is not recorded here. No plant has run on Windows.
+**What was run, on `linux/arm64`,** by #0625: each plant that has a patch over `test-memory.ps1`, `test-disk.ps1` and
+`test-v3-compatible.ps1`, and each but `md9`, `md16` and `md21` over `test-help.ps1` too, in a throwaway copy of the lane
+that is not in the repository: its stand-ins run by a small stand-in for `cmd.exe`, its path separators changed, and its
+build with the Windows access rules stubbed. Each tagged result
+that passes there without a plant failed under its own. The results that watch a provisioning run start fail there with
+and without a plant, `MM102` to `MM105` of `md12`'s among them, so only Windows can show those. The one result of
+`test-board-plan.ps1` needs a Windows credential and has not been run under a plant. No plant has run on Windows.
 
 ## The v1.16 memory and plan plants
 

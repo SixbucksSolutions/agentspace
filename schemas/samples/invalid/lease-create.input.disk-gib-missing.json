@@ -2,9 +2,7 @@
   "project": "xpired",
   "disks": [
     {
-      "name": "agentspace-git-repo",
-      "iops": 16000,
-      "mbps": 1000
+      "name": "agentspace-git-repo"
     }
   ]
 }

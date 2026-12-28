@@ -22,7 +22,7 @@ use serde_json::{Value, json};
 
 use super::*;
 use crate::disks::ec2_stand_in::{
-    Ec2, Figures as Given, INSTANCE, PROJECT, REGION, SECOND, VOLUME, Vol, is_change, vol,
+    Ec2, INSTANCE, PROJECT, REGION, SECOND, VOLUME, Vol, is_change, vol,
 };
 use crate::tests::{FakeAws, FakeSay, World};
 
@@ -193,7 +193,7 @@ fn id(n: u32) -> String {
     format!("8d41b6{n:02x}-0c3e-4f57-a1d9-2e6b7c8f9000")
 }
 
-/// A disk of the host's, attached and at the speed a disk is made with.
+/// A disk of the host's, attached and faster than a disk is made.
 fn there(volume: &str, name: &str, gib: i64) -> Vol {
     let device = if name.len() == 1 { "xvdf" } else { "/dev/sdf" };
     vol(volume, name, gib).on(INSTANCE, "attached").at(device)
@@ -536,9 +536,9 @@ fn a_lease_with_no_disk_is_placed_before_any_disk_is_made() {
                 let plain = first(&format!("place failed lease={}", id(2)));
                 assert!(plain < first("disk begun"), "{lines:?}");
             }
-            // The disk is there, attached, and at what was asked with its defaults.
+            // The disk is there, attached, of the size asked and at the lowest speed.
             let made = &case.volumes()[0];
-            assert_eq!(made.figures, (100, 16_000, 1_000));
+            assert_eq!(made.figures, (100, 3_000, 125));
             assert_eq!(
                 *case.ssh.borrow().last().unwrap(),
                 case.set_up(VOLUME, name, 100)
@@ -923,34 +923,84 @@ fn a_lease_that_failed_for_another_reason_wins_the_note() {
 
 // ---- One disk, several leases ----------------------------------------------------------------------
 
-/// B3: the largest of each figure is asked for once, for a new disk and for a raise.
+/// Gives the disk `at` of a lease the speed that a record made before v1.17 can hold.
+fn of_before(mut lease: Record, at: usize, iops: Option<i32>, mbps: Option<i32>) -> Record {
+    (lease.disks[at].iops, lease.disks[at].mbps) = (iops, mbps);
+    lease
+}
+
+/// B3: the largest GiB is asked for once, for a new disk and for a raise, whichever lease is first.
 #[test]
-fn leases_that_ask_for_one_name_share_it_at_the_largest_of_each_figure() {
+fn leases_that_ask_for_one_name_share_it_at_the_largest_gib() {
     for on in EACH {
         let name = on.2[0];
-        let mut large = lease(1, on, "pending", &[(name, 200)]);
-        (large.disks[0].iops, large.disks[0].mbps) = (Some(3_000), Some(200));
-        // 16,000 IOPS and 1,000 MiB/s, by default.
-        let fast = lease(2, on, "pending", &[(name, 100)]);
-        let first = [large.clone(), fast.clone()];
-        let last = [fast, large];
-        for (volumes, change, leases) in [
-            (vec![], "create-volume", first),
+        let [large, small] =
+            [(1, 200), (2, 100)].map(|(n, gib)| lease(n, on, "pending", &[(name, gib)]));
+        for (volumes, change, speed) in [
+            (vec![], "create-volume", (3_000, 125)),
             (
-                vec![there(VOLUME, name, 50).speed(3_000, 125)],
+                vec![there(VOLUME, name, 50)],
                 "modify-volume",
-                last,
+                (16_000, 1_000),
             ),
         ] {
-            let case = Case::new(on, volumes, leases.to_vec());
-            let lines = case.run(Run::Quick);
-            assert_eq!(case.volumes()[0].figures, (200, 16_000, 1_000));
-            let changes = case.changes();
-            let asked = changes.iter().filter(|c| c.contains(change)).count();
-            assert_eq!(asked, 1, "{changes:?}");
-            assert_eq!(changes.len(), if change == "create-volume" { 2 } else { 1 });
-            assert_eq!(lines.iter().filter(|l| l.starts_with("disk ")).count(), 2);
-            assert!(case.is_placed(1) && case.is_placed(2));
+            for leases in [[&large, &small], [&small, &large]] {
+                let leases = leases.into_iter().cloned().collect();
+                let case = Case::new(on, volumes.clone(), leases);
+                let lines = case.run(Run::Quick);
+                assert_eq!(case.volumes()[0].figures, (200, speed.0, speed.1));
+                let changes = case.changes();
+                let asked = changes.iter().filter(|c| c.contains(change)).count();
+                assert_eq!(asked, 1, "{changes:?}");
+                assert_eq!(changes.len(), if change == "create-volume" { 2 } else { 1 });
+                assert_eq!(lines.iter().filter(|l| l.starts_with("disk ")).count(), 2);
+                assert!(case.is_placed(1) && case.is_placed(2));
+            }
+        }
+    }
+}
+
+/// D230 X4: a record that holds a speed is asked for by its GiB alone, for a new disk, one that is there
+/// and is slower, and one that has fewer GiB. The record itself keeps what it holds.
+#[test]
+fn a_lease_of_before_v1_17_is_asked_for_by_its_gib_alone() {
+    for on in EACH {
+        let name = on.2[0];
+        for (iops, mbps) in [
+            (Some(16_000), Some(1_000)),
+            (Some(80_000), None),
+            (None, Some(2_000)),
+        ] {
+            let old = of_before(lease(1, on, "pending", &[(name, 200)]), 0, iops, mbps);
+            let slow = |gib| there(VOLUME, name, gib).speed(3_000, 125);
+            for (volumes, change) in [
+                (
+                    vec![],
+                    Some("--size 200 --iops 3000 --throughput 125 --encrypted"),
+                ),
+                (vec![slow(200)], None),
+                (vec![slow(100)], Some("--size 200")),
+            ] {
+                let case = Case::new(on, volumes, vec![old.clone()]);
+                case.run(Run::Quick);
+                assert!(case.is_placed(1));
+                assert_eq!(case.volumes()[0].figures, (200, 3_000, 125));
+                let changes = case.changes();
+                let of_figures: Vec<&String> = changes
+                    .iter()
+                    .filter(|c| !c.contains("attach-volume"))
+                    .collect();
+                match change {
+                    None => assert!(of_figures.is_empty(), "{changes:?}"),
+                    Some(change) => {
+                        assert_eq!(of_figures.len(), 1, "{changes:?}");
+                        assert!(of_figures[0].contains(change), "{changes:?}");
+                        let speeds = of_figures[0].matches("--iops").count();
+                        assert_eq!(speeds, usize::from(change.contains("--iops")));
+                    }
+                }
+                assert_eq!(case.lease(1).disks, old.disks);
+            }
         }
     }
 }
@@ -1027,7 +1077,7 @@ fn a_change_aws_will_not_make_yet_keeps_only_the_leases_that_need_it() {
             assert!(progress.ready().contains(&id(2)) && progress.ready().contains(&id(3)));
             let of = |n: u32| (id(n), vec![name.to_string()]);
             assert_eq!(progress.unready(), [of(1), of(4), of(5)]);
-            // The shared figures, then 100 GiB and 150 GiB once each.
+            // The shared size, then 100 GiB and 150 GiB once each.
             let (begun, failed) = (format!("begun {name}"), format!("failed {name}"));
             let done = format!("done {name}");
             let want = [&begun, &failed, &begun, &done, &begun, &failed];
@@ -1338,36 +1388,24 @@ fn a_run_that_was_cut_off_is_finished_by_the_next_one() {
 
 // ---- What never happens to a disk --------------------------------------------------------------------
 
-/// K3 and K4: whatever is asked, no call but these three is made for a data disk, a raise never lowers a
-/// figure, and nothing is detached or deleted.
+/// K3 and K4: whatever is asked, a change never lowers a disk's size and names nothing else of it, and
+/// nothing is detached or deleted.
 #[test]
 fn no_run_lowers_detaches_or_deletes_a_disk() {
     for on in EACH {
         let name = on.2[0];
-        let has: Given = (300, 20_000, 500);
-        for (gib, iops, mbps) in [
-            (100, None, None),
-            (400, Some(3_000), Some(125)),
-            (300, Some(30_000), Some(125)),
-            (32, Some(3_000), Some(125)),
-        ] {
-            let mut asks = lease(1, on, "pending", &[(name, gib)]);
-            (asks.disks[0].iops, asks.disks[0].mbps) = (iops, mbps);
-            let volume = there(VOLUME, name, has.0).speed(has.1, has.2);
-            let case = Case::new(on, vec![volume], vec![asks]);
-            case.run(Run::Quick);
-            assert!(case.is_placed(1));
-            let now = case.volumes()[0].figures;
-            assert!(
-                now.0 >= has.0 && now.1 >= has.1 && now.2 >= has.2,
-                "{now:?}"
-            );
-            assert!(now.0 >= i64::from(gib));
-            let changes = case.changes();
-            assert!(
-                changes.iter().all(|c| c.starts_with("ec2 modify-volume")),
-                "{changes:?}"
-            );
+        for (iops, mbps) in [(20_000, 500), (3_000, 125)] {
+            for (gib, now) in [(32, 300), (300, 300), (400, 400)] {
+                let volume = there(VOLUME, name, 300).speed(iops, mbps);
+                let asks = lease(1, on, "pending", &[(name, gib)]);
+                let case = Case::new(on, vec![volume], vec![asks]);
+                case.run(Run::Quick);
+                assert!(case.is_placed(1));
+                assert_eq!(case.volumes()[0].figures, (now, iops, mbps));
+                let raise = format!("ec2 modify-volume --volume-id {VOLUME} --size {now}");
+                let changes = if now == 300 { vec![] } else { vec![raise] };
+                assert_eq!(case.changes(), changes);
+            }
         }
     }
 }

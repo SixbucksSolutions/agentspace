@@ -1222,8 +1222,10 @@ wrote, byte for byte.
 **`disks`** is the lease document's member of that name:
 - **It is a list of 1 to 4 disks, in the order they were given.** `null` and an empty list make the file not valid.
   **A reader MUST read a missing member as no disk asked.**
-- **A disk is `name`, `gib`, `iops` and `mbps`, in that order, and no other member.** `iops` (3000 to 80000) and `mbps`
-  (125 to 2000) are left out when they were not given, never `null`, and no default is written in their place.
+- **A disk is `name` and `gib`, in that order, and no other member**, save that a record of a lease made before v1.17
+  that was given a speed also holds `iops` (3000 to 80000), `mbps` (125 to 2000) or both, after `gib`, in that order
+  (D230 X3, X4). Neither is ever `null`. A reader MUST take such a record as valid and MUST keep both as read.
+  **No program writes either into a new record, and no program acts on them.**
 - **The record's platform says what a name is** (D219 N1). Where its OS part is `windows`, a name is a letter, `D` to
   `G`, and `gib` is 32 to 16384. On every other platform a name is a slug and `gib` is 32 to 512.
 - **The schema holds a slug's form alone:** 3 to 40 lowercase letters, digits and single hyphens, no hyphen first or
@@ -1233,8 +1235,6 @@ wrote, byte for byte.
 - **One record MUST NOT name one disk twice.** A file in which one does is not valid, though the schema can refuse it
   only for a Windows letter: every lease command then fails with `internal`, "could not be read", and changes nothing.
   A change that would write such a record MUST be refused.
-- **A disk's two ratios** (at most 500 IOPS for each GiB, and at most 0.25 MiB/s for each IOPS) are checked when the
-  lease is created, not by the schema and not when the file is read.
 
 **Both members:**
 - **They stand after `size`** and after `sized_for`, `resident`, `gpu` or `class` when the record has one,
@@ -1242,8 +1242,8 @@ wrote, byte for byte.
   depend on member order.
 - **A record of any kind and in any state MAY hold them**, a plan lease's and a resident lease's among them, save
   `memory_gib` beside `class`. A `plan_too_large` record keeps what was asked.
-- **They say what was asked, not that it could be met.** Until the EC2 driver serves disks, every lease that asks for one is
-  `unsatisfiable` ([driver.md, Unsatisfiable requests](driver.md#unsatisfiable-requests)).
+- **They say what was asked, not that it could be met.** An `unsatisfiable` lease keeps them too, and one that asks for more disks than its
+  host can have is `pending` first ([driver.md, Unsatisfiable requests](driver.md#unsatisfiable-requests)).
 - **Only `create` writes them, once, in the record it appends.** Every other command and a provisioning run MUST keep
   them exactly as read, and MUST NOT add either to a record that lacks it.
 

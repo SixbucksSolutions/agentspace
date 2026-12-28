@@ -132,15 +132,18 @@ pub struct Record {
     pub touched_at: Option<String>,
 }
 
-/// One disk a lease was asked with, as asked: a figure that was not given is `None`, and is stored and
-/// printed as no member at all (docs/state.md, What a lease's memory and disks add; D217 K1, D219 N1).
+/// One disk a lease was asked with (docs/state.md, What a lease's memory and disks add; D219 N1). A record
+/// made before v1.17 can hold the speed that was asked for then: it is kept, stored and printed as it is,
+/// and **no program acts on it** (D230 X4). Every other record holds none, and a speed that is `None` is
+/// stored and printed as no member at all.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Disk {
     /// The disk's name, in lower case, or on a Windows platform its letter, in upper case.
     pub name: String,
     pub gib: i32,
+    /// Of a record made before v1.17 alone.
     pub iops: Option<i32>,
-    /// MiB/s.
+    /// MiB/s, of a record made before v1.17 alone.
     pub mbps: Option<i32>,
 }
 
@@ -263,7 +266,7 @@ fn disk_from(v: &Value) -> Option<Disk> {
 }
 
 /// The disks as the record stores them and the lease document prints them: `name`, `gib`, `iops` and
-/// `mbps`, in lease-api.md's order (Fields), the last two left out when they were not given.
+/// `mbps`, in lease-api.md's order (Fields), the last two of a record made before v1.17 alone (D230 X4).
 fn disks_value(disks: &[Disk]) -> Value {
     let one = |d: &Disk| {
         let mut m = Map::new();

@@ -4,13 +4,11 @@
   "disks": [
     {
       "name": "  AgentSpace-Git-Repo ",
-      "gib": 32,
-      "iops": 3000
+      "gib": 32
     },
     {
       "name": "9876-SCRATCH",
-      "gib": 512,
-      "mbps": 125
+      "gib": 512
     }
   ]
 }

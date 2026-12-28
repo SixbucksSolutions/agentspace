@@ -390,7 +390,7 @@ which is platform-neutral.
 | `test-class.ps1` | A lease that asks for a class (E1.15-T02-S12, #0574; D206 G4c; class `r` from #0594, D206 G4f): `--class c`, `m` and `r` in any case, trimmed and lowercased; its usage errors and `invalid_value`, on field `class`, and `--resident` with `--class` on field `resident`; the pairs with `--gpu`, `--plan`, `--board` and `--epic` in either order, each message byte for byte; the platform and size reasons; `class` right after `size` in the document and the record of a lease in each state, only when asked; and a `create` on a held `windows/amd64` host, judged by its own vCPUs and memory, and on one that no lease holds. 204 results ([v1.15-T02-S12's](#v115-t02-s12s-cases-and-plants), [v1.15-T02-S13's](#v115-t02-s13s-cases-and-plants), [v1.15-T02-S18's](#v115-t02-s18s-cases-and-plants)) | For the ready, `pending` and held-host cases |
 | `test-label.ps1` | A lease that says what its host is for (E1.15-T02-S15, #0586; D210 Y9): `--label` with a ticket of 1 to 6 digits, with or without `#`, kept as `#` and at least four digits, and with a keyword, kept as typed; 30 refused values, each `invalid_value` on field `label` with its message byte for byte; its usage errors, and its place after `--gpu` and `--class` and before `--ttl` among the values checked; `--label` beside `--resident`, `--plan`, `--gpu`, `--class`, `--size`, `--profile` and `--ttl`; `label` right before `ttl_seconds` in the document, the record and the list, only when asked; `get`, `list`, `renew`, `touch` and `release` keeping it; older records with none; the help's rows; and which lease's label a `ready` `create` names its host by. 112 results, `LB1` to `LB112` ([v1.15-T02-S15's cases and plants](#v115-t02-s15s-cases-and-plants)) | For the `pending` and `ready` cases. SKIPPED for them when no CA could be made |
 | `test-memory.ps1` | A lease that asks for its memory (E1.16-T01-S06, #0606, and E1.16-T02-S01, #0608; D217): `--memory` with each accepted form; its usage errors and its pair with `--class`; every refused value with its message byte for byte and its place among the values checked; a `ready` answer on a held host that has the memory, `no_capacity` on one that lacks it and `pending` with a run where no lease holds it, on each platform; `unsupported_memory` in each of its three forms, at the most of every size and GPU and one GiB past it; a plan's memory and `--memory` beside it; `memory_gib` in the document, the record and the list; a ready lease's `memory_gib` and `disks` through `get`, `list`, `renew`, `touch` and `release`; and a lease with neither flag, unchanged. 184 results ([v1.16-T02-S01's cases and plants](#v116-t02-s01s-cases-and-plants)) | For the ready, pending and hand-edited cases. SKIPPED for them when no CA could be made |
-| `test-disk.ps1` | A lease that asks for its disks (#0606; D217, D219): `--disk` with each accepted form and edge, on each platform, up to four; its usage errors, a fifth one among them; every refusal of a disk with its message byte for byte, the order of its checks and a name given twice; `disks` in the document, the record and the list; from #0609 the lease `pending`, with no reason of the disk's, the run it starts and what it keeps from other leases; and a state file that names one disk twice. 215 results ([v1.16-T01-S06's](#v116-t01-s06s-cases-and-plants) and [E1.16-T02-S02's cases and plants](#e116-t02-s02s-cases-and-plants)) | For the run's, the ready and the holder cases |
+| `test-disk.ps1` | A lease that asks for its disks (#0606; D217, D219): `--disk` with each accepted form and edge, on each platform, up to four; its usage errors, a fifth one among them; every refusal of a disk with its message byte for byte, the order of its checks and a name given twice; `disks` in the document, the record and the list; from #0609 the lease `pending`, with no reason of the disk's, the run it starts and what it keeps from other leases; and a state file that names one disk twice; from #0625 a speed refused, and a record of before v1.17 that holds one. 228 results ([v1.16-T01-S06's](#v116-t01-s06s-cases-and-plants), [E1.16-T02-S02's](#e116-t02-s02s-cases-and-plants) and [E1.17-T01-S02's cases and plants](#e117-t01-s02s-cases-and-plants)) | For the run's, the ready and the holder cases |
 | `test-setup-cause-disks.ps1` | What the lease CLI says of a pending lease whose host's disks failed (#0609; D217 K6): each word's line, of the last try and an earlier one, which ends a wait, the lease's own disks alone, a lease made after the note, and notes that are none. 47 results ([E1.16-T02-S02's cases and plants](#e116-t02-s02s-cases-and-plants)) | Yes. SKIPPED when no CA could be made |
 | `test-v3-compatible.ps1` | Contract v3's promise (E1.2-T03-S03, #0352; D138 R2 and R3, as the architect ruled R3 for #0352): every document a command line without `--resident`, `--gpu`, `--class` or `--label` prints, a lease that is not resident in each of 5 states (a plan lease and `plan_too_large` among them), lists and an error of each of 5 codes, validates against v2's schemas in `schemas/v2/` as well as against v3's at the top of `schemas/`, and so does what `get`, `renew`, `release` and a filtered `list` print of a plain lease while the state file holds resident leases; every document of a resident lease (in each of 5 states, from `create --resident`, `get`, `renew`, `release` and `list`) validates against v3's schemas and fails v2's; controls, each error that names the field `resident` (a value given, given twice, with `--plan`, `--board` or `--epic`, in either order, and with a size other than `xs` or `m`), passing v3's error schema and failing v2's, v1's and v0's; **from v1.15 (#0544) three controls more**: a usage error and an `invalid_value` that name the field `gpu`, and a lease document that holds `gpu`, each passing v3's schema and failing v2's, v1's and v0's (`c1`, and `c2` too for the document); the same three for `class` (#0574), with class `r`'s document from #0594, and for `label` (#0586); and a result that every state, a resident lease in every state and every code was seen, in at least 40 documents ([lease-api.md, Versioning](lease-api.md#versioning), [Changes from v2](lease-api.md#changes-from-v2), [Schemas](lease-api.md#schemas)). It starts no board. Every case names its plant, `c1-v2-schemas-are-v3s` or `c2-plain-doc-has-resident`, or says why it has none; the plant table is the file's header comment, and the lease CLI crate's tests in `commands/tests/resident.rs` carry the same two | For the `ready` cases. SKIPPED for them when no CA could be made |
 | `test-host-name-tags.ps1` | The one call by which a `create` that is `ready` names its lease's host in the EC2 console (E1.15-T02-S14, #0585; D210 Y1, Y2, Y4): on each platform, with the numbers 001, 002 and 003, for two hosts of one project, for a host with no number and in the host's own region; a call that is refused, that finds an expired sign-in or that does not end, and a host whose record has no instance ID, each with exit 0, the same document and one warning; the lease state lock free while the call waits; and no such call from a `pending` or `unsatisfiable` `create`, `renew`, `touch`, `release` or `get`. 23 results, each naming its plants or why it has none ([v1.15-T02-S14's cases and plants](#v115-t02-s14s-cases-and-plants)) | Yes. SKIPPED when no CA could be made |
@@ -3202,7 +3202,7 @@ page gives no count of v0.08's.
 | `conformance/operator/test-codex-rules.ps1` | `sync`'s row 6a, which brings Codex's rules up to date on a Linux host: its one ssh's exact arguments, its place after the `CLAUDE.md` copy and before the localswim build, and no line about it; the call still made with no `CLAUDE.md`; the call alone exiting 1, 255 or 3, each giving exactly its one warning, exit 0 and every later call, and with `-Quiet` no warning; a provisioning run printing the warning once and logging the resync's as `resync warning reason=<message>`, the host recorded `ready`; and a `windows/amd64` host's `sync` making no such call. Each result names its plant, `cr1` to `cr5`. An ssh that cannot be started on that call alone has no stand-in and is the crate's test | [operator.md, sync](operator.md#sync); D197 R1 to R3 | #0530 (E1.14-T02-S01) |
 | `conformance/operator/test-stacks-role.ps1` | The stacks role: `cloudformation deploy` and `cloudformation delete-stack` in a session of `agentspace-stacks` when the AWS CLI's settings hold that profile: [E1.16-T01-S01's cases and plants](#e116-t01-s01s-cases-and-plants) | [operator.md, The stacks profile](operator.md#the-stacks-profile); D215 S1, S2; D216 P1 to P3 | #0540 (E1.16-T01-S01) |
 | `conformance/operator/test-aws-roles.ps1` | `agentspace-operator aws-roles`: its help, its command line, making and `-Remove` with no console, and `-Check` against a stand-in `aws` and a made-up settings file: [E1.16-T01-S04's cases and plants](#e116-t01-s04s-cases-and-plants) | [operator.md, aws-roles](operator.md#aws-roles); D215 S1, S3, U1 to U4 | #0604 (E1.16-T01-S04) |
-| `conformance/operator/test-lease-disks.ps1` | A provisioning run for a lease that asks for disks, on a Linux and a Windows host: the lease `ready` only with them, each failure's note, the four a host can have and a run cut off: [E1.16-T02-S02's cases and plants](#e116-t02-s02s-cases-and-plants) | [operator.md, A lease's disks](operator.md#a-leases-disks); D217 K3 to K6, D219 N3 | #0609 (E1.16-T02-S02) |
+| `conformance/operator/test-lease-disks.ps1` | A provisioning run for a lease that asks for disks, on a Linux and a Windows host: the lease `ready` only with them, each failure's note, the four a host can have and a run cut off; from #0625 a disk made at 3,000 IOPS and 125 MiB/s and raised by its size alone: [E1.16-T02-S02's](#e116-t02-s02s-cases-and-plants) and [E1.17-T01-S02's cases and plants](#e117-t01-s02s-cases-and-plants) | [operator.md, A lease's disks](operator.md#a-leases-disks); D217 K3 to K6, D219 N3, D230 X2 | #0609 (E1.16-T02-S02) |
 | `box/tests/test_agentspace_codex_rules.py` | Not a `test-unmet-*` file and not run by the harness: `agentspace-codex-rules`'s own test, what it writes to `~/.codex/AGENTS.md` from the preface and `~/.claude/CLAUDE.md`, the file it leaves alone, its whole-or-nothing write, its lines and exit codes ([The idle check's test](#the-idle-checks-test)) | [operator.md, What sync installs](operator.md#what-sync-installs); D197 R1 to R3 | #0530 (E1.14-T02-S01) |
 | `scripts/test-watch-requests.ps1` | Not a `test-unmet-*` file and not run by the harness: the test of the keeper's request watch, `scripts/watch-requests.ps1`, on throwaway homes under `target/test-watch-requests/` with a stand-in `aws` whose queue is FIFO. It holds each line the watch prints, the record and the mark before each delete, a repeat printed once, the order of a project's requests when one cannot be finished, the failed reads and the window. Run it on Windows or on Linux with `pwsh -NoProfile -File scripts/test-watch-requests.ps1`, PowerShell 7.5 or later, which takes about two and a half minutes; `-Script <path>` tries a planted copy | [operator.md, Requests to the keeper](operator.md#requests-to-the-keeper), [handoff-v1.0-keeper.md, When a host sends a request](handoff-v1.0-keeper.md#when-a-host-sends-a-request) | #0527 (E1.14-T01-S06), changed by #0538 (E1.14-T02-S05) |
 | `test-unmet-usage-help.ps1`, `test-unmet-host-commands-line.ps1` and `host-commands-common.ps1`, changed | No case of their own to list here: the first gained `guard`'s help block and `guard` in its command lists; the second `guard`'s refusals of `-Host`, `-All`, `-Alias` and `-InstanceType`, and `-GiB` checked for form and ignored; the third `Compare-Text` masking the spec line it quotes (architect, 2026-11-22) | [operator.md, Command line](operator.md#command-line), [guard](operator.md#guard) | #0182 |
@@ -7628,6 +7628,9 @@ file, or any run on Windows.
 
 ### E1.16-T01-S07's cases and plants
 
+**From #0625 a disk is asked for by its size alone:** where the cases below give `-Iops` or `-Mbps`, or raise a speed,
+[E1.17-T01-S02's section](#e117-t01-s02s-cases-and-plants) says what they are now.
+
 **RFC 2119 keywords again.** E1.16-T01-S07 (#0607; D217 to D219) has `disk -Add` make a host's disk, or raise the one
 that is there, to the size and speed asked, and gives a Linux host's disk a name in place of a letter. **A build before
 this story fails DK1, DK6, DK14, DK15a, DK15b and DK16** (those six were shown to fail against the operator built
@@ -7863,7 +7866,8 @@ refused update's events, which were never met.
 with `--memory` and `--disk`. A lease holds them as `memory_gib` and `disks`, and until T02 the driver answers it
 `unsatisfiable`, with `unsupported_memory` or `unsupported_disk`. **A v1.16 build of this story MUST pass every result line.**
 From #0609 a disk has no such reason, and the results below that give `--disk` are as [E1.16-T02-S02's
-section](#e116-t02-s02s-cases-and-plants) says.
+section](#e116-t02-s02s-cases-and-plants) says. From #0625 a lease asks for no speed of a disk ([E1.17-T01-S02's
+section](#e117-t01-s02s-cases-and-plants)).
 A build older than it fails the results that give either flag, since it knows neither.
 
 | File | Cases it holds, or what changed | Spec section | Card |
@@ -7942,7 +7946,8 @@ off.
 
 **RFC 2119 keywords again.** E1.16-T02-S02 (#0609; D217 K3 to K6, D219 N3, D222 V2 and V3) makes a lease `ready` only
 once each disk it asks for is on its host, raises a new host's boot disk from AWS's default speed, and has `grow` say
-AWS's rule of today. **A build before this story fails the new operator files' disk results, and a build
+AWS's rule of today. What the cases below say of a data disk's speed is as [E1.17-T01-S02's
+section](#e117-t01-s02s-cases-and-plants) says from #0625. **A build before this story fails the new operator files' disk results, and a build
 with it MUST pass every result line.** No case reaches AWS or a host, and every ID is made up. **The raise of a boot
 disk was taken out again, with its cases and its plant `ld3`, by [E1.17-T01-S01](#e117-t01-s01s-cases-and-plants).**
 
@@ -8020,6 +8025,83 @@ AWS has not finished. **A build before this story fails the two new results, the
 | Plant | The one fault | The results it MUST fail |
 |---|---|---|
 | `br1-boot-disk-read-back` | A full run reads the host's boot disk again, right after its start | 2 of `test-unmet-host-provision.ps1`: the full run of each platform. Results that hold an exact list of a full run's calls fail under it too, and carry no tag of it |
+
+### E1.17-T01-S02's cases and plants
+
+**RFC 2119 keywords again.** E1.17-T01-S02 (#0625; D230 X2 to X4, D234 P3 to P7) asks for a data disk by its size
+alone. One is made at 3,000 IOPS and 125 MiB/s, one that is there keeps its speed, and a change asks AWS for its GiB
+alone; `--disk` and `disk` refuse a speed. **A build with this story MUST pass every result line.** A build before it
+fails the results that expect a speed refused, the made speed, the new lines and the new help. No case reaches AWS or a
+host, and every ID is made up.
+
+| File | Cases it holds, or what changed | Spec section | Card |
+|---|---|---|---|
+| `conformance/lease-cli/test-disk.ps1`, changed | 228 results (215 before): the table below | [lease-api.md, Disk](lease-api.md#disk) and [state.md, The lease state file](state.md#the-lease-state-file) | #0625 |
+| `conformance/lease-cli/test-help.ps1`, changed | 44 results, as before: the last usage line's `--disk` and the `--disk` rows have no speed, and no line of v1.16's is left | [lease-api.md, `create`](lease-api.md#agentspace-lease-create) | #0625 |
+| `conformance/lease-cli/test-memory.ps1` and `memory-disk-common.ps1`, changed | 184 results, as before: the record that is given both members by hand holds a disk's speeds, as one of before v1.17 may, and says so | [state.md, The lease state file](state.md#the-lease-state-file) | #0625 |
+| `conformance/operator/test-disk.ps1`, changed | 30 results, as before: DK1 to DK25 below | [operator.md, disk](operator.md#disk) | #0625 |
+| `conformance/operator/test-lease-disks.ps1`, changed | 33 results, as before: the cases below | [operator.md, A lease's disks](operator.md#a-leases-disks) | #0625 |
+| `conformance/operator/test-unmet-usage-help.ps1`, `test-unmet-platform-flag.ps1`, `test-unmet-host-retire.ps1` and `test-unmet-host-commands-line.ps1`, changed | The top-level help loses `-Iops` and `-Mbps`: its usage line, which is all that the last holds, and its list of parameters | [operator.md, The top level](operator.md#the-top-level) | #0625 |
+
+`conformance/lease-cli/test-disk.ps1`'s cases of this story:
+
+| Results | What they show |
+|---|---|
+| `DK19` to `DK57` | A speed is `invalid_value` on field `disk`, with its own message and the platform's example: `iops`, `mbps` and both, in either case, with no value or no `=`, with spaces round the key, after an unknown or an empty part; beside a bad name, a letter on Linux, an empty name, a second colon and a bad GiB, since the speed comes first; on Linux, Windows (`windows/arm64` too) and a platform that is not supported |
+| `DK58` to `DK62` | What holds no speed: no colon, a key that only starts as `iops` does, `iops` as another key's value and `iops:3000` are refused for the form, and `name:iops=3000` for its GiB |
+| `DK63` to `DK86` | The form on both systems, with its new text: an unknown key, a trailing comma, a second colon, a space, two disks in one value |
+| `DK147` to `DK150`, `DK157` to `DK174` | The order: the speed before the name and the size, the memory before a speed, the disk before the label, the first bad disk in line order, a speed before a name given twice; and no refused line makes a record |
+| `DK175` to `DK219` | Every accepted form, and `get`, `list` and `release`, hold `name` and `gib` alone; a name that holds the words `iops` and `mbps` is taken |
+| `DK220` to `DK223` | A record of before v1.17, whose disks hold `iops` and `mbps`, is read, listed, released and printed with them, and a `create` beside it leaves them as they were and gives its own disk neither. `test-memory.ps1`'s records of that kind show `renew`, `touch` and an expired one |
+
+`conformance/operator/test-disk.ps1`'s cases that changed:
+
+| Case | What it shows |
+|---|---|
+| DK2, DK8 | `-Add` makes a disk with `--iops 3000 --throughput 125` |
+| DK3 | The add that finishes one says the disk has the GiB asked, with no speed |
+| DK6 | `-Iops` and `-Mbps` are refused wherever the line has them, with a value or none, in the line's order, on `disk` and on other commands; a help argument still wins, and a GitHub token's refusal comes first. `-GiB` under 32 or past the platform's largest has its new text on each |
+| DK12 | A faster disk, a slower one and one AWS gives no speed for are each raised by `modify-volume --size` alone |
+| DK13 | A larger disk, a slower one of the size asked and one with no speed are left, with no read of their last change; a change under way that gives the size is enough, whatever speed it gives |
+| DK14, DK22 | The raise names GiB alone |
+| DK21, DK25 | A rename's `-Iops` and `-Mbps` have the one line of each; the unfinished rename's line says that the size was not changed |
+
+`test-lease-disks.ps1`'s cases that changed:
+
+| Case | What it shows |
+|---|---|
+| FR, MD, QS, HH, PL, FD2 | A new disk is made at 3,000 IOPS and 125 MiB/s |
+| RD | A slower disk that is large enough, asked for by a lease recorded with speeds, keeps its speed, with no change asked of AWS |
+| SH1, SH2 | Leases recorded with speeds share a disk at the largest GiB, made or raised by one change that names the size alone |
+| AW1 to AW3 | A raise names the size alone, and a change under way is judged by its size |
+
+**The plants** are `md17`, `md20`, `md23` (made again) and `md25` to `md28` of the lease CLI ([their README
+section](../conformance/lease-cli/plants/README.md#the-v116-memory-and-disk-plants)), and `dk17` to `dk19` of the
+operator ([theirs](../conformance/operator/plants/README.md#the-v117-disk-plants)). `md5`, `md6`, `md14`, `md18` and
+`md19` are retired. `dk11`, `dk16` and `ld4` were made again with the same faults.
+
+| Plant | The one fault | The results it MUST fail |
+|---|---|---|
+| `md25-speed-ignored` | A speed is dropped, not refused | 44 of `test-disk.ps1`, the refused speeds among them |
+| `md26-speed-after-name` | A speed is refused only after a good name | 9 of `test-disk.ps1` |
+| `md27-old-record-loses-figures` | A stored disk's speeds are read as absent | `DK220` to `DK223`, and 6 of `test-memory.ps1` |
+| `md28-help-offers-speed` | The help still offers `iops` and `mbps` | 11 of `test-help.ps1` |
+| `dk17-create-old-speed` | A disk is made at 16,000 and 1,000 | DK2 and DK8, and `test-lease-disks.ps1`'s new disks |
+| `dk18-modify-sends-speed` | A raise names a speed | DK12, DK14, DK22, AW1, AW2 and SH2 |
+| `dk19-speed-ignored` | `-Iops` and `-Mbps` are skipped | DK6 and DK21 |
+
+**What was run, and what no case shows:**
+- **On the EC2 host, over `linux/arm64`,** in a throwaway copy of the suite that is not in the repository: stand-ins run by
+  a small stand-in for `cmd.exe`, path separators changed, the Windows access rules stubbed in the build. **None of these
+  files has been run on Windows**; that run is the turn's Windows runner's.
+- **The new files were run against the programs of the story's base too.** Beside what fails there anyway, they failed 71
+  results of the lease CLI's `test-disk.ps1`, 11 of `test-help.ps1`, 10 of the operator's `test-disk.ps1` and 15 of
+  `test-lease-disks.ps1`.
+- **Results that fail there with and without a plant,** as they do at the story's base: those that watch a provisioning run
+  start (`DK225` and `DK227` of the lease CLI's `test-disk.ps1`, `MM102` to `MM105` of `test-memory.ps1`), and FR and MD of
+  `test-lease-disks.ps1`, whose full run has a resync warning there.
+- **No case shows a real volume** or what AWS gives one made with these figures: the live check before the install does
+  (D234 L4).
 
 ## The gaps
 

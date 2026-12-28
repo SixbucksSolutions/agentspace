@@ -1,13 +1,14 @@
 diff --git a/crates/agentspace-values/src/lib.rs b/crates/agentspace-values/src/lib.rs
-index 96f7622..0bb0a6e 100644
+index 67d085a..7f30ea0 100644
 --- a/crates/agentspace-values/src/lib.rs
 +++ b/crates/agentspace-values/src/lib.rs
-@@ -412,7 +412,7 @@ fn disk_parts(t: &str) -> Option<(&str, i32, Option<i32>, Option<i32>)> {
-         let asked = match key.to_ascii_lowercase().as_str() {
-             "iops" => &mut iops,
-             "mbps" => &mut mbps,
--            _ => return None,
-+            _ => continue,
-         };
-         if asked.replace(figure(value)).is_some() {
-             return None;
+@@ -389,7 +389,8 @@ fn disk_parts(t: &str) -> Option<(&str, i32)> {
+         return None;
+     }
+     let (name, gib) = t.split_once(':')?;
+-    if name.is_empty() || gib.contains([':', ',']) {
++    let gib = gib.split(',').next().unwrap_or_default();
++    if name.is_empty() || gib.contains(':') {
+         return None;
+     }
+     let gib = whole(gib).map_or(0, |n| i32::try_from(n).unwrap_or(i32::MAX));

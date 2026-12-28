@@ -327,14 +327,14 @@ fn help_prints_lf_line_endings_only() {
 
 /// The parts of `create`'s help that changed in v0.12 (D93; pin P24), in v1.0 (D131: `xs`) and in
 /// v1.15 (D206 G1, G4c and G4f: `--gpu` and `--class`; D210 Y9: `--label`) and in v1.16 (D217, D218 G9:
-/// `--memory` and `--disk`), written out from the text pins, not read from the doc, so that a doc and a program that drifted together would still be caught. Each
+/// `--memory` and `--disk`) and in v1.17 (D230 X3: a disk has a size alone), written out from the text pins, not read from the doc, so that a doc and a program that drifted together would still be caught. Each
 /// is its lines, joined with a line feed.
 const CREATE_HELP_PARTS: [&[&str]; 7] = [
     &[
         "Usage: agentspace lease create --project <name> [--platform <os/arch>] [--profile <name>]",
         "                               [--size <size> | --plan <file> | --board <id> --epic <ticket>]",
         "                               [--gpu <model> | --class <class>] [--turn <name>]",
-        "                               [--memory <GiB>] [--disk <name>:<GiB>[,iops=<n>][,mbps=<n>]]...",
+        "                               [--memory <GiB>] [--disk <name>:<GiB>]...",
         "                               [--label <text>] [--ttl <duration>] [--resident] [--wait]",
         "",
         "Requests a lease for one agent of a project, and prints it as JSON.",
@@ -372,16 +372,14 @@ const CREATE_HELP_PARTS: [&[&str]; 7] = [
         "                        it with an l4. A plan asks for its own, and the larger counts.",
         "                        Not with --class.",
         // When the lease is ready, and that a disk outlives it (D217 K3, K4).
-        "  --disk <name>:<GiB>[,iops=<n>][,mbps=<n>]",
-        "                        A disk for the lease, as in agentspace-git-repo:128,iops=16000.",
-        "                        Repeat it for up to 4 disks. The name is two words or more, with",
+        "  --disk <name>:<GiB>   A disk for the lease, as in agentspace-git-repo:128. Repeat it",
+        "                        for up to 4 disks. The name is two words or more, with",
         "                        hyphens, that say what is on it or which ticket it is for. On",
         "                        Windows it is a letter, D to G, as in D:128. From 32 to 512 GiB,",
-        "                        or to 16384 on Windows. iops is 3000 to 80000, 16000 by default,",
-        "                        and at most 500 for each GiB. mbps is 125 to 2000, 1000 by",
-        "                        default, and at most a quarter of iops. The lease is ready only",
-        "                        once each disk is on its host, at /data/<name> on Linux. A disk",
-        "                        stays when the lease ends, for the next one that names it.",
+        "                        or to 16384 on Windows. A disk has a size alone. The lease is",
+        "                        ready only once each disk is on its host, at /data/<name> on",
+        "                        Linux. A disk stays when the lease ends, for the next one that",
+        "                        names it.",
         // The `--plan` row of the architect's ruling R7 (D131's floor of `m` for 3 or more agents).
         "  --plan <file>         Size the lease for a plan: a JSON file of turns, stories and",
         "                        subagents. Picks the smallest size that holds its busiest turn,",

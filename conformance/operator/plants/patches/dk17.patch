@@ -1,0 +1,15 @@
+diff --git a/crates/agentspace-sync/src/disks.rs b/crates/agentspace-sync/src/disks.rs
+index eda0568..d422880 100644
+--- a/crates/agentspace-sync/src/disks.rs
++++ b/crates/agentspace-sync/src/disks.rs
+@@ -44,8 +44,8 @@ const WINDOWS_AMD64: &str = "windows/amd64";
+ const MOST_DISKS: usize = 4;
+ /// The IOPS and the MiB/s a disk is made with, AWS's lowest for gp3 (D230 X2). Both are in the call that
+ /// makes it, so that a change of AWS's own defaults changes nothing here.
+-const NEW_IOPS: &str = "3000";
+-const NEW_MBPS: &str = "125";
++const NEW_IOPS: &str = "16000";
++const NEW_MBPS: &str = "1000";
+ 
+ /// The tags that are a disk's record (D206 E3, D219 N1): a letter's tag, or a name's.
+ const PROJECT_TAG: &str = "agentspace-project";

@@ -179,7 +179,7 @@ operator <command> [-Host <project> | -All] [-Platform <os/arch>] [-GiB <n>] [-A
 operator github-token -Project <project> [-Remove] [-Quiet]
 operator region [-Set <region>] [-Quiet]
 operator network -Region <region> [-Quiet]
-operator disk -Host <project> -Platform <os/arch> [-Add <disk> -GiB <n> [-Iops <n>] [-Mbps <n>] | -Grow <disk> -GiB <n> | -Rename <disk> -Name <new name> | -Remove <disk> -Confirm <host name>:<disk> [-DiscardWork]] [-Quiet]
+operator disk -Host <project> -Platform <os/arch> [-Add <disk> -GiB <n> | -Grow <disk> -GiB <n> | -Rename <disk> -Name <new name> | -Remove <disk> -Confirm <host name>:<disk> [-DiscardWork]] [-Quiet]
 operator desktop -Host <project> [-Platform windows/amd64] [-Join] [-Quiet]
 operator tailscale-client [-Remove] [-Quiet]
 operator aws-roles [-Check | [-Remove] [-Confirm agentspace-stacks]] [-Quiet]
@@ -202,7 +202,7 @@ which its ProxyCommand adds `-ExecutionPolicy Bypass`.
 - **Parameter names are matched without regard to case**, and a value follows its name as the next
   argument (`-GiB 4`). **The argument after `-GiB`, `-Alias`, `-Host`, `-InstanceType`,
   `-Platform`, `-Confirm`, from v1.10 `-Project`, from v1.11 `-Set` or `-Region`, from v1.15
-  `-Add` or `-Grow` or, from v1.16, `-Rename`, `-Name`, `-Iops` or `-Mbps` is its value, whatever it looks like**, so
+  `-Add` or `-Grow` or, from v1.16, `-Rename` or `-Name` is its value, whatever it looks like**, so
   `-Alias -Fx` gives `-Alias` the value `-Fx`, and `-GiB -1` gives `-GiB` the value -1.
   `-All`, `-Quiet`, `-Unleased`, `-Remove`, from v1.15 `-Join` and, from v1.16, `-Check` are switches, and take no value, **but for `-Remove` on
   a line whose command is `disk`, from v1.15, where it takes a value as `-Add` does** (D206 E2). The
@@ -226,12 +226,14 @@ which its ProxyCommand adds `-ExecutionPolicy Bypass`.
   (D61, #0164): `grow` given a `-GiB` of 0 or less, `-1` and every other negative included, is a
   usage error, found by [`grow`'s check](#command-line) below, after the host checks, and no AWS
   call is made (D61 as corrected; P7, architect, 2026-11-21, for v0.08-T01). **`disk` checks its range
-  too**, from v1.15, by its own checks 10, 12 and 13 below. **Every other command
+  too**, from v1.15, by its own checks 10 and 12 below. **Every other command
   checks the form alone** and ignores the value, so `status -GiB 0` is not an error
   (architect, 2026-11-21, for v0.08-T01, S01 batch) ([grow](#grow); [Q22](#open-questions), closed).
-- **`-Iops`'s and `-Mbps`'s values, from v1.16, MUST each be of `-GiB`'s form** (D217 K2), and are read
-  as it is, with its message under their own names. Both are `disk -Add`'s alone, whose check 13 below
-  holds them to AWS's limits.
+- **`-Iops` and `-Mbps` are refused, from v1.17** (D230 X3; D234 P4), since a disk has a size alone. In any case, on any
+  command, with any value or none, either is refused where the line's reader meets it, in the line's order, with exit 1,
+  before anything is read or written: `agentspace: A disk has a size alone, so leave -Iops out.`, or the same with
+  `-Mbps`. A help argument anywhere on the line still wins, as for every other fault, and for help the argument after
+  either still counts as its value. The GitHub-token refusal still comes first. Neither is in any help text.
 - **`-Host`'s value MUST be a project name in the form the lease CLI accepts**
   ([lease-api.md, Project](lease-api.md#project)): 1 to 32 letters, digits and `-`, starting and
   ending with a letter or digit, in any case, with surrounding whitespace. It is normalized as the
@@ -384,8 +386,9 @@ which its ProxyCommand adds `-ExecutionPolicy Bypass`.
   | A second positional argument `<arg>` | `agentspace: Unexpected argument '<arg>'.` |
   | An unknown parameter `<arg>` (an argument that starts with `-` and is not a parameter's value) | `agentspace: Unknown parameter '<arg>'.` |
   | A parameter given twice, `-Quiet` and `-All` included | `agentspace: <name> is given more than once.` |
-  | `-GiB`, `-Alias`, `-Host`, `-InstanceType`, `-Platform`, `-Confirm`, `-Project`, `-Set`, `-Region`, `-Add`, `-Grow`, `-Rename`, `-Name`, `-Iops` or `-Mbps`, or `-Remove` on a `disk` line, as the last argument, with no value | `agentspace: <name> needs a value.` |
-  | A `-GiB` value, or from v1.16 an `-Iops` or `-Mbps` value, that is not a decimal integer in range | `agentspace: <name> MUST be a whole number, not '<arg>'.` |
+  | `-GiB`, `-Alias`, `-Host`, `-InstanceType`, `-Platform`, `-Confirm`, `-Project`, `-Set`, `-Region`, `-Add`, `-Grow`, `-Rename` or `-Name`, or `-Remove` on a `disk` line, as the last argument, with no value | `agentspace: <name> needs a value.` |
+  | `-Iops` or `-Mbps`, on any command, with any value or none, from v1.17, where the line's reader meets it | `agentspace: A disk has a size alone, so leave -Iops out.` or `agentspace: A disk has a size alone, so leave -Mbps out.` |
+  | A `-GiB` value that is not a decimal integer in range | `agentspace: <name> MUST be a whole number, not '<arg>'.` |
   | `grow` given a `-GiB` value of 0 or less, by `grow`'s check below | `agentspace: -GiB MUST be 1 or more for grow, not '<arg>'.` |
   | A `-Host` value that is not a project name in the form above | `agentspace: -Host MUST be a project name of 1 to 32 letters, digits and '-' that starts and ends with a letter or digit, not '<arg>'.` |
   | A `-Project` value that is not a project name in `-Host`'s form, from v1.10 | `agentspace: -Project MUST be a project name of 1 to 32 letters, digits and '-' that starts and ends with a letter or digit, not '<arg>'.` |
@@ -397,7 +400,7 @@ which its ProxyCommand adds `-ExecutionPolicy Bypass`.
 
   `<name>` is the parameter as this page spells it (`-GiB`, `-Alias`, `-Host`, `-InstanceType`,
   `-Platform`, `-Confirm`, `-All`, `-Quiet`, `-Unleased`, `-Project`, `-Remove`, `-Set`, `-Region`,
-  `-Add`, `-Grow`, `-DiscardWork`, `-Rename`, `-Name`, `-Iops`, `-Mbps`, `-Join`, `-Check`),
+  `-Add`, `-Grow`, `-DiscardWork`, `-Rename`, `-Name`, `-Join`, `-Check`),
   whatever case was given. `<platform>` is the value as the lease
   CLI's parser normalizes it, for a value that parser accepts; such a value holds only ASCII
   letters, digits and `/`. A value it refuses is reported as `<arg>`, the argument as given, as in
@@ -470,8 +473,6 @@ which its ProxyCommand adds `-ExecutionPolicy Bypass`.
 | `-Rename <disk>` (from v1.16) | Disk's name, or its letter, `D` to `G` | None | `disk`, on a Linux platform | The disk to give the name that `-Name` says ([disk](#disk); D219 N5). Any other command given `-Rename` fails, and so does `disk` on `windows/amd64` or without `-Name`. |
 | `-Name <new name>` (from v1.16) | A new disk's name | None | `disk -Rename`, which requires it | The disk's name from then on ([disk](#disk); D219 N2, N5). Any other command given `-Name` fails, and so does `disk` without `-Rename`. |
 | `-DiscardWork` (from v1.15) | Switch | Off | `disk -Remove`, on a Linux platform | The host looks for no work before the disk is deleted (D209 X13; [disk](#disk)). Any other command given `-DiscardWork` fails, and so does `disk` without `-Remove` or on `windows/amd64`. |
-| `-Iops <n>` (from v1.16) | Integer | `16000` | `disk -Add` | The disk's IOPS (D217 K2; [disk](#disk)). Any other command given `-Iops` fails, and so does `disk` without `-Add`. |
-| `-Mbps <n>` (from v1.16) | Integer | `1000`, or a quarter of the IOPS when that is fewer | `disk -Add` | The disk's MiB/s (D217 K2; [disk](#disk)). Any other command given `-Mbps` fails, and so does `disk` without `-Add`. |
 | `-Set <region>` (from v1.11) | AWS region's name | None: `region` then only lists | `region` | The region to make current, the one a new host's stack is made in (D183 R1, R4; [region](#region)). Any other command given `-Set` fails. |
 | `-Region <region>` (from v1.11) | AWS region's name | None | `network`, which requires it (D183 R4) | The region to make agentspace's network in ([network](#network)). Any other command given `-Region` fails. |
 | `-Join` (from v1.15) | Switch | Off | `desktop` | Lets the host join Tailscale, which a person approves, before the desktop is opened (D208 S4; [desktop](#desktop)). Any other command given `-Join` fails. |
@@ -504,9 +505,7 @@ before the `-Alias` checks, so a line refused before v1.11 keeps its message: a 
    `-Region`** with `agentspace: -Region does not apply to <command>.`, checked in that order. **From
    v1.15, any command but `disk` given `-Add`, then `-Grow`, then `-DiscardWork`, then, from v1.16, `-Rename`,
    then `-Name`,** fails right after
-   them with `agentspace: <name> does not apply to <command>.` (D206 E2, D209 X13, D219 N5). **From v1.16, any
-   command but `disk` given `-Iops`, then `-Mbps`,** fails right after those with
-   `agentspace: <name> applies to disk alone.` (D217 K2).
+   them with `agentspace: <name> does not apply to <command>.` (D206 E2, D209 X13, D219 N5).
 2. **`region`, `network`, from v1.15 `tailscale-client` or, from v1.16, `aws-roles` given any other parameter** fails with
    `agentspace: <name> does not apply to <command>.`, the first given of `-Host`, `-Platform`,
    `-All`, `-GiB`, `-Alias`, `-InstanceType`, `-Confirm` and `-Unleased`, in that order, whatever
@@ -567,31 +566,24 @@ passes them runs `disk`, after the home and the system folder; no other check be
 9. **`-Rename` and `-Name` with the same name** fails with
    `agentspace: Disk <name> already has that name, so nothing was changed.`, `<name>` being that name.
 10. **`-GiB` with neither `-Add` nor `-Grow`** fails with
-    `agentspace: -GiB applies to disk's -Add and -Grow alone.` Then **`-Iops`, and then `-Mbps`, without
-    `-Add`** fails with `agentspace: <name> applies to disk's -Add alone.` (from v1.16; D217 K2).
+    `agentspace: -GiB applies to disk's -Add and -Grow alone.`
 11. **`-Add` or `-Grow` without `-GiB`** fails with `agentspace: disk -Add needs -GiB <n>.` or
     `agentspace: disk -Grow needs -GiB <n>.`, with `<n>` written as those three characters.
 12. **`-GiB` outside its range** fails. `<max>` is 512 on a Linux platform (D209 X3) and 16384 on
     `windows/amd64`. For `-Add` the range is 32 to `<max>`, with
-    `agentspace: -GiB MUST be from 32 to <max> for disk -Add, not '<arg>'; the disk's speed needs 32 GiB or more.`,
-    since AWS allows 500 IOPS a GiB and a disk has 16,000 when it is asked for with no speed; and for
+    `agentspace: -GiB MUST be from 32 to <max> for disk -Add, not '<arg>'; both limits are agentspace's own.`,
+    the 32 GiB among them (D234 P6); and for
     `-Grow`, 1 to `<max>`, with `agentspace: -GiB MUST be from 1 to <max> for disk -Grow, not '<arg>'.`
-13. **`-Iops` or `-Mbps` outside [AWS's limits](#a-disks-size-and-speed)** fails, from v1.16, with the first
-    of these that holds:
-    - `agentspace: A disk's IOPS MUST be from 3000 to 80000, not <n>.`
-    - `agentspace: A disk of <g> GiB can have at most <max> IOPS, 500 for each GiB, not <n>.`
-    - `agentspace: A disk's MiB/s MUST be from 125 to 2000, not <n>.`
-    - `agentspace: A disk of <i> IOPS can have at most <max> MiB/s, 1 for each 4 IOPS, not <n>.`
-14. **`-Confirm` without `-Remove`** fails with
+13. **`-Confirm` without `-Remove`** fails with
     `agentspace: -Confirm applies to disk's -Remove alone.`
-15. **`-DiscardWork` without `-Remove`** fails with
+14. **`-DiscardWork` without `-Remove`** fails with
     `agentspace: -DiscardWork applies to disk's -Remove alone.`
-16. **`-DiscardWork` on `windows/amd64`** fails with
+15. **`-DiscardWork` on `windows/amd64`** fails with
     `agentspace: -DiscardWork is not for a windows/amd64 host, whose disks are removed with no look for work.`
-17. **`-Remove` without `-Confirm`** fails with
+16. **`-Remove` without `-Confirm`** fails with
     `agentspace: disk -Remove needs -Confirm <host name>:<disk>.`, with the last part written as
     given here, whatever the platform.
-18. **A `-Confirm` value that is not the disk's**, compared byte for byte with `<host name>:<disk>`, a
+17. **A `-Confirm` value that is not the disk's**, compared byte for byte with `<host name>:<disk>`, a
     letter in upper case, such as `xpired:agentspace-git-repo` or `xpired.windows-amd64:D`, fails with
     `agentspace: -Confirm '<arg>' is not the disk's name, '<host name>:<disk>'; nothing was removed.`
 
@@ -3156,17 +3148,17 @@ operator <command> [-Host <project> | -All] [-Platform <os/arch>] [-GiB <n>] [-A
 operator github-token -Project <project> [-Remove] [-Quiet]
 operator region [-Set <region>] [-Quiet]
 operator network -Region <region> [-Quiet]
-operator disk -Host <project> -Platform <os/arch> [-Add <disk> -GiB <n> [-Iops <n>] [-Mbps <n>] | -Grow <disk> -GiB <n> | -Rename <disk> -Name <new name> | -Remove <disk> -Confirm <host name>:<disk> [-DiscardWork]] [-Quiet]
+operator disk -Host <project> -Platform <os/arch> [-Add <disk> -GiB <n> | -Grow <disk> -GiB <n> | -Rename <disk> -Name <new name> | -Remove <disk> -Confirm <host name>:<disk> [-DiscardWork]] [-Quiet]
 operator desktop -Host <project> [-Platform windows/amd64] [-Join] [-Quiet]
 operator tailscale-client [-Remove] [-Quiet]
 operator aws-roles [-Check | [-Remove] [-Confirm agentspace-stacks]] [-Quiet]
 operator -h | --help
 ```
 
-**Help** (v1.16's change to it, `-Rename` and `-Name`, E1.16-T02-S04's text under D219 N5; v1.16's change to it, `aws-roles` and `-Check`, E1.16-T01-S04's text under D215 U1; v1.16's change to it, `<disk>` for `disk`'s `<letter>`, `-Iops` and `-Mbps`, E1.16-T01-S07's text under D217 K2 and D219 N1; v1.15's last change to it, `tailscale-client`, E1.15-T02-S08's text under D208 S11; v1.15's change to it, `disk`, `-Add`, `-Grow` and `-Remove <letter>`, E1.15-T01-S03's text under D206 E2; v1.15's change to it, `desktop` and `-Platform`'s text, E1.15-T01-S09's under D206 V4; v1.11's change to it, `region`, `network`, `-Set` and `-Region`, E1.11-T01-S02's text under D183 R4; v1.10's change to it, `github-token`, `-Project` and `-Remove`, E1.10-T01-S04's text under D181 G4; v0.12-T06's change to it, `retire` and `-Confirm`, E0.12-T06-S01's text, under the architect's rulings, 2026-11-28, for v0.12-T06, pins P1 and P11; architect, 2026-11-21, for v0.08-T01, as every help text v0.08 changes or adds is; v0.07's were for v0.07-T01; v0.09's change to it, and to `deploy`'s and `provision`'s, are architect, 2026-11-23, for v0.09-T01, pin P25; v0.12's change to it, and to the help of `deploy`, `up`, `sync`, `bootstrap`, `provision`, `down`, `status` and `grow`, written in E0.12-T01-S04 for the behaviour the architect ruled, 2026-11-26, for v0.12-T01, pins P9, P39 and P41 (the help's wording settled by the dev lead's review under a delegation, architect, 2026-11-26, for v0.12-T01, pin P53)):
+**Help** (v1.17's change to it, `-Iops` and `-Mbps` out, E1.17-T01-S02's text under D230 X3 and D234 P4; v1.16's change to it, `-Rename` and `-Name`, E1.16-T02-S04's text under D219 N5; v1.16's change to it, `aws-roles` and `-Check`, E1.16-T01-S04's text under D215 U1; v1.16's change to it, `<disk>` for `disk`'s `<letter>`, `-Iops` and `-Mbps`, E1.16-T01-S07's text under D217 K2 and D219 N1; v1.15's last change to it, `tailscale-client`, E1.15-T02-S08's text under D208 S11; v1.15's change to it, `disk`, `-Add`, `-Grow` and `-Remove <letter>`, E1.15-T01-S03's text under D206 E2; v1.15's change to it, `desktop` and `-Platform`'s text, E1.15-T01-S09's under D206 V4; v1.11's change to it, `region`, `network`, `-Set` and `-Region`, E1.11-T01-S02's text under D183 R4; v1.10's change to it, `github-token`, `-Project` and `-Remove`, E1.10-T01-S04's text under D181 G4; v0.12-T06's change to it, `retire` and `-Confirm`, E0.12-T06-S01's text, under the architect's rulings, 2026-11-28, for v0.12-T06, pins P1 and P11; architect, 2026-11-21, for v0.08-T01, as every help text v0.08 changes or adds is; v0.07's were for v0.07-T01; v0.09's change to it, and to `deploy`'s and `provision`'s, are architect, 2026-11-23, for v0.09-T01, pin P25; v0.12's change to it, and to the help of `deploy`, `up`, `sync`, `bootstrap`, `provision`, `down`, `status` and `grow`, written in E0.12-T01-S04 for the behaviour the architect ruled, 2026-11-26, for v0.12-T01, pins P9, P39 and P41 (the help's wording settled by the dev lead's review under a delegation, architect, 2026-11-26, for v0.12-T01, pin P53)):
 
 ```
-Usage: agentspace-operator <command> [-Host <project> | -All] [-Platform <os/arch>] [-GiB <n>] [-Alias <alias>] [-InstanceType <type>] [-Confirm <host name>] [-Unleased] [-Project <project>] [-Remove] [-Set <region>] [-Region <region>] [-Add <disk>] [-Grow <disk>] [-Rename <disk>] [-Name <new name>] [-Iops <n>] [-Mbps <n>] [-DiscardWork] [-Join] [-Check] [-Quiet] [--help]
+Usage: agentspace-operator <command> [-Host <project> | -All] [-Platform <os/arch>] [-GiB <n>] [-Alias <alias>] [-InstanceType <type>] [-Confirm <host name>] [-Unleased] [-Project <project>] [-Remove] [-Set <region>] [-Region <region>] [-Add <disk>] [-Grow <disk>] [-Rename <disk>] [-Name <new name>] [-DiscardWork] [-Join] [-Check] [-Quiet] [--help]
 
 Manages agentspace's hosts from the laptop: each host's stack, its power, its
 system files and toolchain, the SSH CA they trust, the localswim Bot token
@@ -3244,8 +3236,6 @@ Parameters:
   -Grow <disk>     For disk: the disk to grow
   -Rename <disk>   For disk on a Linux host: the disk to give another name
   -Name <new name> For disk -Rename: the disk's new name
-  -Iops <n>        For disk -Add: the disk's IOPS
-  -Mbps <n>        For disk -Add: the disk's MiB/s
   -DiscardWork     For disk -Remove on a Linux host: look for no unsaved work
   -Join            For desktop: let the host join Tailscale first
   -Check           For aws-roles: change nothing, and say what differs
@@ -5580,8 +5570,7 @@ it](#which-checks-show-it), "What v1.06-T02-S01 adds".
 (#0609; D217 K3 to K6, D219; [lease-api.md, Disk](lease-api.md#disk)): mounted at `/data/<name>` on Linux or there as
 `<letter>:` on Windows, with at least the size it asked. **That is the host's word, never AWS's**: the disk's own step on
 the host, which finds the volume by its serial number, MUST have ended with exit 0 in this run. The speed is
-AWS's to keep: a raise it has taken can take hours, and the lease does not wait for it. RFC 2119 keywords; the capitals
-are load-bearing.
+whatever the disk has, and no lease changes it (D230 X2). RFC 2119 keywords; the capitals are load-bearing.
 
 **It is part of step 9**, in a full run, in [a quick start](#the-quick-start), and where a run places the plain
 leases of a host whose GPU cannot be set up, on a host that other leases hold as on any other. The run holds
@@ -5593,9 +5582,9 @@ leases of a host whose GPU cannot be set up, on a host that other leases hold as
    is made for it, and its message names the disks the host has.
 3. **Makes each disk, or raises it, by [disk](#disk)'s `-Add`**, the same function by the same steps. It reads the
    instance once for all of them.
-   - **Leases that ask for one name share the disk**, and the largest size, IOPS and MiB/s that any of them asks for is
-     asked of AWS in one change, since AWS allows four in 24 hours. When AWS refuses that change, a lease that asks for
-     less is tried by itself, once, so that a lease the disk already serves is not kept waiting.
+   - **Leases that ask for one name share the disk**, and the largest GiB that any of them asks for is
+     asked of AWS in one change, since AWS allows four in 24 hours. When AWS will not make that change now, a lease that
+     asks for fewer GiB is tried once with its own, so that a lease the disk already serves is not kept waiting.
    - **A disk that is there and has enough costs no change**: its volume is read, attached when it is not, and its step on
      the host runs again, which finds it mounted or mounts it with all that it held.
 4. **After each disk, places the leases whose disks are all there, and any that came meanwhile and asks for none**, by
@@ -7725,13 +7714,13 @@ made there; `us-east-2`'s network, made by hand before v1.11, is recorded by
 ### disk
 
 ```
-operator disk -Host <project> -Platform <os/arch> [-Add <disk> -GiB <n> [-Iops <n>] [-Mbps <n>] | -Grow <disk> -GiB <n> | -Rename <disk> -Name <new name> | -Remove <disk> -Confirm <host name>:<disk> [-DiscardWork]] [-Quiet]
+operator disk -Host <project> -Platform <os/arch> [-Add <disk> -GiB <n> | -Grow <disk> -GiB <n> | -Rename <disk> -Name <new name> | -Remove <disk> -Confirm <host name>:<disk> [-DiscardWork]] [-Quiet]
 ```
 
 **Lists, adds, grows, renames or removes the disks a project adds to its host** (D206 E2 to E6, from
 E1.15-T01-S03, #0546, for a Windows host; D209 X7 to X14, from E1.15-T02-S09, #0567, for a Linux one;
 names, the speed and the raise, D217 K1 to K3 and D219, from E1.16-T01-S07, #0607; the rename, D219 N5, from
-E1.16-T02-S04, #0611).
+E1.16-T02-S04, #0611; a size alone, D230 X2 to X4, from E1.17-T01-S02, #0625).
 The host's root volume is for the system and its tools; a project's own data and tools go on disks of
 its own, up to four. **On Windows each has a letter**, `D`, `E`, `F` or `G`, and is a drive, `D:` to `G:`,
 beside `C:`. **On Linux each MUST have a useful name**, and is mounted at `/data/<name>`, such as
@@ -7750,15 +7739,15 @@ boot disk, D and E; a volume that was changed has one entry with its three targe
 never was has none, with no error. **Not measured:** an entry while AWS is still at a change, how long a volume shows
 its old figures, and what AWS answers to a change that it refuses.
 
-**Help** (E1.15-T01-S03's text, under D206 E2, as E1.15-T02-S09 changed it, under D209 X7 and X13, E1.16-T01-S07, under D217 K2 and D219 N1, and E1.16-T02-S04, under D219 N5):
+**Help** (E1.15-T01-S03's text, under D206 E2, as E1.15-T02-S09 changed it, under D209 X7 and X13, E1.16-T01-S07, under D217 K2 and D219 N1, E1.16-T02-S04, under D219 N5, and E1.17-T01-S02, under D230 X3 and D234 P4):
 
 ```
-Usage: agentspace-operator disk -Host <project> -Platform <os/arch> [-Add <disk> -GiB <n> [-Iops <n>] [-Mbps <n>] | -Grow <disk> -GiB <n> | -Rename <disk> -Name <new name> | -Remove <disk> -Confirm <host name>:<disk> [-DiscardWork]] [-Quiet]
+Usage: agentspace-operator disk -Host <project> -Platform <os/arch> [-Add <disk> -GiB <n> | -Grow <disk> -GiB <n> | -Rename <disk> -Name <new name> | -Remove <disk> -Confirm <host name>:<disk> [-DiscardWork]] [-Quiet]
 
 Lists, adds, grows, renames or removes the disks a project adds to its host,
 up to four. Each is an EBS volume of its own, encrypted, gp3, and stays when
-the host stops. With none of -Add, -Grow, -Rename and -Remove it lists the
-host's disks.
+the host stops. A disk has a size alone, with no speed to ask for. With none
+of -Add, -Grow, -Rename and -Remove it lists the host's disks.
 
 <disk> is a disk's name on Linux, where the disk is at /data/<name>, and its
 letter on Windows, D, E, F or G, which is the drive's. A name is 3 to 40
@@ -7774,9 +7763,8 @@ new one gets a letter.
                     windows/amd64; required.
   -Add <disk>       Make a disk of -GiB GiB and give it its place on the
                     host. One that is there already is raised to the size
-                    and speed asked, and is never shrunk, slowed or
-                    formatted anew. Run it again to finish an add that
-                    stopped part way.
+                    asked, and is never shrunk, slowed or formatted anew.
+                    Run it again to finish an add that stopped part way.
   -Grow <disk>      Add -GiB GiB to the disk, and to its file system.
   -Rename <disk>    Give a Linux host's disk the name -Name says, and move it
                     to /data/<new name>, with everything on it. Refused while
@@ -7790,11 +7778,6 @@ new one gets a letter.
   -DiscardWork      With -Remove on Linux: look for no work.
   -GiB <n>          For -Add, the disk's size, 32 to 512 on Linux and 32 to
                     16384 on Windows; for -Grow, the GiB to add.
-  -Iops <n>         For -Add: the disk's IOPS, 3000 to 80000 and at most 500
-                    for each GiB; 16000 without it.
-  -Mbps <n>         For -Add: the disk's MiB/s, 125 to 2000 and at most 1 for
-                    each 4 IOPS; without it 1000, or as many as the IOPS
-                    allow when that is fewer.
   -Confirm <host name>:<disk>
                     For -Remove: the host's name and the disk, typed out,
                     such as <project>:agentspace-git-repo for a linux/arm64
@@ -7806,38 +7789,33 @@ new one gets a letter.
 -Remove on Linux without -DiscardWork. The list and every other -Remove do
 not. All but the list refuse a host that a provisioning run, a deploy or
 another disk command is working on. AWS allows four changes of a disk in 24
-hours, each only once the one before is completed, and can take hours to
-bring a disk to a new speed. A disk that holds anything is never formatted.
-retire refuses a host that still has a disk.
+hours, each only once the one before is completed, which can take hours. A
+disk that holds anything is never formatted. retire refuses a host that still
+has a disk.
 
 Exit codes: 0 success, or no disk to remove; 1 failure.
 ```
 
 **Its command line** ([Command line](#command-line)): `disk` needs `-Host` and `-Platform`, and takes
-one of `-Add`, `-Grow`, `-Rename` and `-Remove`, or none for the list. Its eighteen checks and their messages are
+one of `-Add`, `-Grow`, `-Rename` and `-Remove`, or none for the list. Its seventeen checks and their messages are
 the Command line's. `<host>` below is the host's name, such as `<project>` or
 `<project>.windows-amd64`, `<platform>` its platform, `<disk>` the disk's name, or its letter in upper
 case, and `<max>` the most GiB a disk can be, 512 on a Linux platform and 16384 on `windows/amd64`.
 **`<label>` is the disk as a message shows it**: a letter with a colon, `D:`, and a name as it is.
 
-#### A disk's size and speed
+#### A disk's size
 
-**`-Add` asks for a size with `-GiB`, and MAY ask for a speed with `-Iops` and `-Mbps`** (D217 K1, K2).
-Without `-Iops` it asks for 16,000 IOPS, and without `-Mbps` for 1,000 MiB/s, or for as many as the IOPS
-allow when that is fewer. **AWS's limits for `gp3`** are these
-([its page](https://docs.aws.amazon.com/ebs/latest/userguide/general-purpose.html), read 2026-12-27):
-
-| Figure | From | To | At most |
-|---|---|---|---|
-| Size | 1 GiB | 64 TiB | Agentspace's own limits are narrower: 32 to `<max>` GiB |
-| IOPS | 3,000 | 80,000 | 500 for each GiB |
-| MiB/s | 125 | 2,000 | 0.25 for each IOPS |
+**`-Add` asks for a size with `-GiB`, and a disk has a size alone** (from v1.17; D230 X2, X3). **A disk that is made has
+3,000 IOPS and 125 MiB/s**, AWS's lowest for `gp3`, both written into the call that makes it, so that what AWS takes as
+its own default can change without a change here. **One that is there keeps the speed it has**, and a change of it asks
+AWS for its GiB alone. **Agentspace's own limits are 32 to `<max>` GiB**, the 32 GiB among them (D234 P6), narrower than
+AWS's for a `gp3` volume ([its page](https://docs.aws.amazon.com/ebs/latest/userguide/general-purpose.html), read
+2026-12-27).
 
 **AWS takes up to four changes of a volume in a rolling 24 hours, each only once the one before is
 completed** ([ModifyVolume](https://docs.aws.amazon.com/AWSEC2/latest/APIReference/API_ModifyVolume.html),
-read 2026-12-27). A larger size takes effect in seconds. A new speed can take hours, and until then the
-speed is between the old and the new. So a change here MUST give AWS every figure in one call, and a
-repeat of the command MUST NOT make a second one.
+read 2026-12-27). A larger size takes effect in seconds. So a change here MUST be one call, and a repeat of the command
+MUST NOT make a second one.
 
 **A volume's tags are the one record of it** (D206 E3, D219 N1): `Name=<host>-<disk>`,
 `agentspace-project=<project>`, `agentspace-platform=<platform>`, and `agentspace-letter=<letter>` for a
@@ -7884,8 +7862,9 @@ line after it says how to finish ([`-Remove` on a Linux host](#-remove-on-a-linu
 
 **With none of `-Add`, `-Grow`, `-Rename` and `-Remove`**, it reads the disks once and prints, on stderr and
 whatever `-Quiet` says, one line for each, the letters first and then the names, each in order:
-`D:        200 GiB gp3, 16000 IOPS, 1000 MiB/s (<vol>), attached`. The label is padded to 10 characters,
-or to the longest label of the list and one space when that is more. A figure of the speed that AWS did
+`D:        200 GiB gp3, 3000 IOPS, 125 MiB/s (<vol>), attached`. The label is padded to 10 characters,
+or to the longest label of the list and one space when that is more. **The speed is what the volume has**, which for a
+disk made before v1.17 MAY be above the lowest (D234 P7). A figure of the speed that AWS did
 not give is left out, with its comma. A `State` of `in-use` reads
 `attached`, `available` reads `not attached`, and any other is printed as it is. With no disk it
 prints `Disks     none`. It takes no lock, signs nothing and does not reach the host, which need not
@@ -7893,9 +7872,9 @@ be running.
 
 #### `-Add`: a disk made, or raised
 
-**It leaves the host with the disk, set up, and with at least the size and the speed asked** (D217 K3). One
-that is not there is made. One that is there is raised where it has less, and **MUST NOT be shrunk, slowed
-or formatted anew**. It is `agentspace_sync::disks`' one function, which a lease's setup calls too ([A lease's
+**It leaves the host with the disk, set up, and with at least the size asked** (D217 K3). One
+that is not there is made. One that is there is raised where it has fewer GiB, keeping the speed it has (D230 X2), and
+**MUST NOT be shrunk, slowed or formatted anew**. It is `agentspace_sync::disks`' one function, which a lease's setup calls too ([A lease's
 disks](#a-leases-disks)).
 
 1. **Reads the instance** with `ec2 describe-instances`: its `State.Name`,
@@ -7918,7 +7897,7 @@ disks](#a-leases-disks)).
    it up as step 7 does, by the name that was asked for and with the size the disk has. **The host decides**: one that
    has renamed the disk sets it up, and `-Rename`'s steps 6 and 7 finish the tags. One that has not refuses, since the
    disk is recorded and mounted at its old place, and that fails with
-   `agentspace: The host did not take disk <its label> of '<host>' as <name>, so its rename is not finished and its size and speed were not changed. The line above says why. Run '<rename line>' first.`,
+   `agentspace: The host did not take disk <its label> of '<host>' as <name>, so its rename is not finished and its size was not changed. The line above says why. Run '<rename line>' first.`,
    with no tag changed. A failure of step 6 or 7 of `-Rename` is one line here: its own sentence that says how to
    finish, then ` The cause: <the call's error>`. From here on the disk is one of the name that was asked for, like any other.
 4. **With no such disk, makes it.**
@@ -7928,7 +7907,8 @@ disks](#a-leases-disks)).
      `agentspace: Host '<host>' already has four disks, the most a host can have, so no disk was made.`
      A name that says nothing is refused between the two; the command line has refused it before.
    - It prints `Making disk <label> of <n> GiB for '<host>'...`, makes the volume in
-     the instance's zone with the size and speed asked, tagged in the same call, and waits until it is `available`.
+     the instance's zone with the size asked, at 3,000 IOPS and 125 MiB/s, tagged in the same call, and waits until it is
+     `available`.
 5. **With one there, brings it to what is asked.** Before any change it refuses:
    - **One in another zone**, with
      `agentspace: Disk <label> of '<host>' is in <zone> and the host is in <zone>, so it cannot be attached to this host; nothing was changed.`
@@ -7939,19 +7919,16 @@ disks](#a-leases-disks)).
      `agentspace: Disk <label> of '<host>' is attached to another instance, so it was not attached to this one.`
 
    **One that is `creating`, `attaching` or `detaching`** is waited for. Then:
-   - **One with at least all that is asked is left**, with
-     `Disk <label> of '<host>' already has <g> GiB, <i> IOPS and <m> MiB/s, at least what was asked, so it was left as it is.`
-   - **One with less in anything is raised, by one `ec2 modify-volume`** that gives all three figures, each
-     the larger of what is there and what is asked. It prints
-     `Raising disk <label> of '<host>' from <g> GiB, <i> IOPS and <m> MiB/s to <g> GiB, <i> IOPS and <m> MiB/s...`,
-     and after a change that raised the IOPS or the MiB/s
-     `AWS can take hours to bring disk <label> to its new speed; it works meanwhile.`
+   - **One with at least the GiB asked is left**, whatever its speed, with no change and no read of its last change, with
+     `Disk <label> of '<host>' already has <g> GiB, at least what was asked, so it was left as it is.`
+   - **One with fewer is raised, by one `ec2 modify-volume`** that gives `--size <asked>` and nothing else. It prints
+     `Raising disk <label> of '<host>' from <g> to <n> GiB...`
    - **Right before a raise it reads the volume's last change**, with `ec2 describe-volumes-modifications`,
-     since AWS can still show the old figures for a while after it took one. When that change is
-     `modifying`, `optimizing` or `completed` and its targets hold all that is asked, it was made already:
-     no other is made, and step 7 goes on with its size. When it is `completed` and they do not, its targets count as
-     what the disk has, so that the change lowers none of them. When it is `modifying` or `optimizing` and they do not, the
-     command fails with the first of the two lines below. Otherwise the change is made.
+     since AWS can still show the old size for a while after it took one, and judges it by its `TargetSize` alone. A
+     change that `failed` counts as nothing. Otherwise, when the target is at least the GiB asked, it was made already:
+     no other is made, and step 7 goes on with that size. When the change is `completed` and the target is fewer, the
+     raise is made. When it is in any other state and the target is fewer, the command fails with the first of the two
+     lines below.
    - **Two of AWS's refusals have words of their own**, `-Grow`'s too, and nothing follows either.
      `IncorrectModificationState` fails with
      `agentspace: AWS is still making its last change of disk <label> of '<host>', which can take hours, so nothing was changed; run the same command again once it has finished.`
@@ -7981,11 +7958,9 @@ it makes no volume, makes no change in AWS, attaches nothing and changes nothing
 AWS shows the new volume, makes a second one. Every form but the list then refuses the disk and names
 both, and the one that is not wanted is deleted by hand.
 
-**A line of `disk`'s that tells a person to run `-Add` again gives the disk and its size, and `-Iops` and
-`-Mbps` too where the disk has less than `-Add` asks for without them**, so that the line raises nothing by
-itself. It is written `<add line>` below:
-`agentspace-operator disk -Host <project> -Platform <platform> -Add <disk> -GiB <n>`, then ` -Iops <i>`, then
-` -Mbps <m>`.
+**A line of `disk`'s that tells a person to run `-Add` again gives the disk and its size, and nothing after them.** It
+is written `<add line>` below:
+`agentspace-operator disk -Host <project> -Platform <platform> -Add <disk> -GiB <n>`.
 
 #### `-Grow`: more room on a disk
 
@@ -14366,7 +14341,7 @@ command:
 5. Removes the record and the place.
 
 A failure at steps 2 to 4 puts the disk back to writable. A run that was killed there leaves it mounted
-read-only, and `disk -Add` with the size and speed it has makes it writable again, or another `disk -Remove` goes on. A
+read-only, and `disk -Add` with the size it has makes it writable again, or another `disk -Remove` goes on. A
 disk that is not mounted is judged first: a new one holds nothing, `ext4` is checked, mounted read-only
 and looked at, and anything else is refused. When that look finds work or fails, the disk is unmounted
 again, or the refusal says that it is left mounted read-only. A volume that is no disk of the host is
@@ -15127,7 +15102,7 @@ name in the EC2 console](#the-hosts-name-in-the-ec2-console); #0585).
 | `ca` | None |
 | `retire` (from v0.12-T06) | `cloudformation describe-stacks --stack-name <stack>` (JSON), read for `Stacks[0].StackStatus`, and nothing more when the stack does not exist, is `DELETE_COMPLETE`, or is in another operation; then, unless it is `DELETE_IN_PROGRESS`, the role's two calls when the settings hold the stacks profile (from v1.16) and `cloudformation delete-stack --stack-name <stack>` (JSON); then `cloudformation describe-stacks --stack-name <stack>` (JSON), read the same way, after each 10-second pause, until the stack is gone, is `DELETE_FAILED` or any status but `DELETE_IN_PROGRESS`, or 30 minutes have passed ([retire](#retire), steps 6 to 8; architect, 2026-11-28, for v0.12-T06, pins P4 and P15). No `ssm` call, no read of the instance ID, and, but for step 4a's, no `ec2` call. **From v1.15, first the read of the host's disks**, `ec2 describe-volumes --filters Name=tag:agentspace-project,Values=<project> Name=tag:agentspace-platform,Values=<platform>` (JSON), and nothing more when it fails or finds one (step 4a; D206 E5, D209 X14). **None at all** when the command line refuses it, the host has no record, its `provision.lock` is held or cannot be taken, the lease state lock is not taken, the lease state file cannot be read, a live lease of the project on the platform exists, or step 5's write fails |
 | `region` (from v1.11) | None |
-| `disk -Host <project> -Platform <platform>` (from v1.15) | The list: the read alone, `ec2 describe-volumes --filters Name=tag:agentspace-project,Values=<project> Name=tag:agentspace-platform,Values=<platform>` (JSON), each filter one argument. **`-Add`**: `ec2 describe-instances --instance-ids <id>` (JSON), and nothing more for a host that is not running; the read; with no such disk, `ec2 create-volume --availability-zone <zone> --volume-type gp3 --size <n> --iops <i> --throughput <m> --encrypted --tag-specifications ResourceType=volume,Tags=[{Key=Name,Value=<host name>-<disk>},{Key=agentspace-project,Value=<project>},{Key=agentspace-platform,Value=<platform>},{Key=agentspace-letter,Value=<letter>}]`, the last tag `{Key=agentspace-name,Value=<name>}` for a disk with a name, the specification one argument, then the read until it is `available`; from v1.16, for one that has less than is asked, `ec2 describe-volumes-modifications --filters Name=volume-id,Values=<vol>` (JSON), then, unless that shows the change made already or one still under way, `ec2 modify-volume --volume-id <vol> --size <n> --iops <i> --throughput <m>`; for one not attached yet, `ec2 attach-volume --volume-id <vol> --instance-id <id> --device <device>`, then the read until it is `attached`. **`-Grow`**: `ec2 describe-instances`, the read, then `ec2 modify-volume --volume-id <vol> --size <total>`. **`-Rename`** (from v1.16): `ec2 describe-instances`, the read, then `ec2 create-tags --resources <vol> --tags Key=agentspace-new-name,Value=<new>`, unless the volume has that tag; after the host's step `ec2 create-tags --resources <vol> --tags Key=Name,Value=<host name>-<new> Key=agentspace-name,Value=<new>`, then `ec2 delete-tags --resources <vol> --tags Key=agentspace-letter Key=agentspace-new-name`, without `Key=agentspace-letter` for a volume that has no such tag; each tag one argument. `-Add` of a disk that is marked for the name asked makes the last two once its host has set the disk up by that name, before any `ec2 modify-volume`. **`-Remove`**: the read; for an attached volume, `ec2 describe-instances --instance-ids <the attachment's instance>` (JSON), then `ec2 detach-volume --volume-id <vol>`; the read until it is detached; then `ec2 delete-volume --volume-id <vol>`. On a Linux platform the instances read are, for a disk attached to an instance that is not the host's own, that one, and then the host's own, and nothing more when the removal is refused; an unattached one without `-DiscardWork` is refused after the read, and with it the host's own instance is read before the delete: when that read answers `InvalidInstanceID.NotFound` or the state `terminated`, `cloudformation describe-stacks --stack-name <stack>` (JSON) follows, and `ec2 describe-instances` of the instance it names when that is another one. The one ssh of `-Add`, `-Grow`, `-Rename` and a running host's `-Remove`, and from v1.16 the second of `-Add` for a disk with a name and the third for a marked one, makes its own nested `up`'s calls and a tunnel. **None at all** when the command line refuses it, the host has no record, or the host's `provision.lock` is held or cannot be taken ([disk](#disk)) |
+| `disk -Host <project> -Platform <platform>` (from v1.15) | The list: the read alone, `ec2 describe-volumes --filters Name=tag:agentspace-project,Values=<project> Name=tag:agentspace-platform,Values=<platform>` (JSON), each filter one argument. **`-Add`**: `ec2 describe-instances --instance-ids <id>` (JSON), and nothing more for a host that is not running; the read; with no such disk, `ec2 create-volume --availability-zone <zone> --volume-type gp3 --size <n> --iops 3000 --throughput 125 --encrypted --tag-specifications ResourceType=volume,Tags=[{Key=Name,Value=<host name>-<disk>},{Key=agentspace-project,Value=<project>},{Key=agentspace-platform,Value=<platform>},{Key=agentspace-letter,Value=<letter>}]`, the last tag `{Key=agentspace-name,Value=<name>}` for a disk with a name, the specification one argument, then the read until it is `available`; from v1.16, for one that has fewer GiB than are asked, `ec2 describe-volumes-modifications --filters Name=volume-id,Values=<vol>` (JSON), then, unless that shows the change made already or one still under way, `ec2 modify-volume --volume-id <vol> --size <n>`; for one not attached yet, `ec2 attach-volume --volume-id <vol> --instance-id <id> --device <device>`, then the read until it is `attached`. **`-Grow`**: `ec2 describe-instances`, the read, then `ec2 modify-volume --volume-id <vol> --size <total>`. **`-Rename`** (from v1.16): `ec2 describe-instances`, the read, then `ec2 create-tags --resources <vol> --tags Key=agentspace-new-name,Value=<new>`, unless the volume has that tag; after the host's step `ec2 create-tags --resources <vol> --tags Key=Name,Value=<host name>-<new> Key=agentspace-name,Value=<new>`, then `ec2 delete-tags --resources <vol> --tags Key=agentspace-letter Key=agentspace-new-name`, without `Key=agentspace-letter` for a volume that has no such tag; each tag one argument. `-Add` of a disk that is marked for the name asked makes the last two once its host has set the disk up by that name, before any `ec2 modify-volume`. **`-Remove`**: the read; for an attached volume, `ec2 describe-instances --instance-ids <the attachment's instance>` (JSON), then `ec2 detach-volume --volume-id <vol>`; the read until it is detached; then `ec2 delete-volume --volume-id <vol>`. On a Linux platform the instances read are, for a disk attached to an instance that is not the host's own, that one, and then the host's own, and nothing more when the removal is refused; an unattached one without `-DiscardWork` is refused after the read, and with it the host's own instance is read before the delete: when that read answers `InvalidInstanceID.NotFound` or the state `terminated`, `cloudformation describe-stacks --stack-name <stack>` (JSON) follows, and `ec2 describe-instances` of the instance it names when that is another one. The one ssh of `-Add`, `-Grow`, `-Rename` and a running host's `-Remove`, and from v1.16 the second of `-Add` for a disk with a name and the third for a marked one, makes its own nested `up`'s calls and a tunnel. **None at all** when the command line refuses it, the host has no record, or the host's `provision.lock` is held or cannot be taken ([disk](#disk)) |
 | `desktop` (from v1.15) | `ec2 describe-instances --instance-ids <id>` (JSON), read for `State.Name`, once, before any ssh, and nothing after it ([desktop](#desktop)) |
 | `network -Region <region>` (from v1.11) | `ec2 describe-availability-zones --filters Name=state,Values=available Name=zone-type,Values=availability-zone` (JSON), each filter one argument; then `cloudformation describe-stacks --stack-name agentspace-network` (JSON), the existence check ([network](#network), step 3), and nothing more when its `StackStatus` fails it, when a create finds more than six zones, when an update's `Parameters` are not of their form, or when an update finds a new zone with no empty slot; then the role's two calls when the settings hold the stacks profile (from v1.16); then `cloudformation deploy --stack-name agentspace-network --template-file %USERPROFILE%\.agentspace\operator\<hex>\agentspace-network.yaml --no-fail-on-empty-changeset --tags project=agentspace-network --parameter-overrides Zone1=<zone or empty> ... Zone6=<zone or empty>` (output passed through), all six slots in slot order, one argument each, `ZoneK=<zone>` for a slot that holds a zone and `ZoneK=` for an empty one; the slots are stable for the stack's life: a create fills them in the order of the zones' names, and an update keeps each zone the stack's `Parameters` hold in its slot, a zone no longer offered included, and puts each new zone in the lowest empty slot; then `cloudformation describe-stacks --stack-name agentspace-network` (JSON). Each passes `--region <region>`. **None at all** when the regions file cannot be read, is not valid or already lists a network for `<region>`; nothing after the first when the region has no available zone; nothing after the existence check when it fails; and nothing after the deploy when it fails ([network](#network)) |
 | `aws-roles` (from v1.16) | **To read**, `<role>` being `agentspace-run-command` and then `agentspace-stacks`: `sts get-caller-identity` (JSON); then for each role `iam get-role --role-name <role>` (JSON), and when it is there `iam list-role-policies --role-name <role>` (JSON), `iam get-role-policy --role-name <role> --policy-name <role>` (JSON) when that name is in the list and this is not `-Remove`, and `iam list-attached-role-policies --role-name <role>` (JSON). `-Check` makes no other call. **To make**, after the yes, only what a role needs: `iam create-role --role-name <role> --max-session-duration 3600 --assume-role-policy-document <document>`, or for a role that is there `iam update-assume-role-policy --role-name <role> --policy-document <document>` and `iam update-role --role-name <role> --max-session-duration 3600`; `iam put-role-policy --role-name <role> --policy-name <role> --policy-document <document>`; `iam delete-role-policy --role-name <role> --policy-name <name>` for each other inline policy; `iam detach-role-policy --role-name <role> --policy-arn <arn>` for each attached one. **To remove**, after the yes, for each role that is there: `iam delete-role-policy` for each inline policy, `iam detach-role-policy` for each attached one, then `iam delete-role --role-name <role>`. Each changing call is JSON, and a `<document>` is one argument of compact JSON ([aws-roles](#aws-roles)) |
@@ -15185,8 +15160,8 @@ prints; `[0]` is the first element of an array. Every other member is ignored, a
 | `ssm get-command-invocation`, as `guard`'s (from v1.13) | `Status` and `StatusDetails` | Whether AWS refused the horizon ([guard](#guard), step 7) |
 | `ec2 describe-volumes` | `Volumes[0].Size` (GiB) | `status`'s size, and `grow`'s `<size>` |
 | `ec2 describe-volumes`, as `status -All`'s (from v1.13) | Every element of `Volumes[]`: `VolumeId`; and of the element whose `VolumeId` is a host's root volume, `Size`. A volume in no element fails its host as a missing `Volumes[0].Size` does | Each host's size |
-| `ec2 describe-volumes`, as `disk`'s and `retire`'s read of a host's disks (from v1.15) | Every element of `Volumes[]`: `State`, and of each that is not `deleting` or `deleted`, `VolumeId`, a string of the form `vol-<hex>`, `Size`, the `agentspace-letter` element of `Tags`, one of `D` to `G`, or from v1.16 on a Linux platform the `agentspace-name` element, in a disk's name's form, which wins, `VolumeType`, `gp3` when it is missing, and of `Attachments[0]`, when there is one, `InstanceId` and `State`; for `-Add` alone, `AvailabilityZone`, and from v1.16 `Iops` and `Throughput`, which the list and `-Add`'s line in a message give where they are there | The host's disks ([disk](#disk)). A missing one fails with `agentspace: Unexpected answer from ec2 describe-volumes: no Volumes[<n>].<member>.`, `<n>` the element's place, and `Volumes` itself with `no Volumes.` |
-| `ec2 describe-volumes-modifications`, by `disk -Add` (from v1.16) | `VolumesModifications`, and of its first element, when there is one, `ModificationState`, and `TargetSize`, `TargetIops` and `TargetThroughput`, one that is missing counting as less than anything asked | Whether a raise was made already ([disk](#disk)). A missing one of the first two fails with `agentspace: Unexpected answer from ec2 describe-volumes-modifications: no <member>.` |
+| `ec2 describe-volumes`, as `disk`'s and `retire`'s read of a host's disks (from v1.15) | Every element of `Volumes[]`: `State`, and of each that is not `deleting` or `deleted`, `VolumeId`, a string of the form `vol-<hex>`, `Size`, the `agentspace-letter` element of `Tags`, one of `D` to `G`, or from v1.16 on a Linux platform the `agentspace-name` element, in a disk's name's form, which wins, `VolumeType`, `gp3` when it is missing, and of `Attachments[0]`, when there is one, `InstanceId` and `State`; for `-Add` alone, `AvailabilityZone`; and, from v1.16, `Iops` and `Throughput`, for the list alone, which gives each where it is there, and a missing one fails nothing (D234 P7) | The host's disks ([disk](#disk)). A missing one fails with `agentspace: Unexpected answer from ec2 describe-volumes: no Volumes[<n>].<member>.`, `<n>` the element's place, and `Volumes` itself with `no Volumes.` |
+| `ec2 describe-volumes-modifications`, by `disk -Add` (from v1.16) | `VolumesModifications`, and of its first element, when there is one, `ModificationState`, and `TargetSize`, one that is missing counting as less than anything asked | Whether a raise was made already, or is still under way ([disk](#disk)). A missing one of the first two fails with `agentspace: Unexpected answer from ec2 describe-volumes-modifications: no <member>.` |
 | `ssm describe-instance-information` | `InstanceInformationList[0].PingStatus`; online only when it is `Online`, and an empty list is not online | The wait, and `status`'s `<ssm>` |
 | `ssm describe-instance-information`, as `status -All`'s (from v1.13) | Every element of `InstanceInformationList[]`: `InstanceId`; and of the element whose `InstanceId` is a running host's ID, `PingStatus`. An instance in no element is not online, and a missing `InstanceInformationList` fails each running host as a missing `InstanceInformationList[0].PingStatus` | Each running host's `<ssm>` |
 | `ssm send-command` | `Command.CommandId` | The poll |

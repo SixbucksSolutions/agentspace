@@ -1,5 +1,5 @@
-//! A host's extra disk, as a person or a lease asks for it: its name or letter, and gp3's limits
-//! (docs/decisions.md, D217 K1 and K2, D219 N1, N2 and N4; docs/operator.md, disk).
+//! A host's extra disk, as a person or a lease asks for it: its name or letter, and its size
+//! (docs/decisions.md, D219 N1, N2 and N4, D230 X2 and X3; docs/operator.md, disk).
 //!
 //! A Linux disk has a name and a Windows disk a letter. The caller, which knows the platform, says
 //! which of the two it takes. Neither check trims.
@@ -9,19 +9,8 @@ use std::fmt;
 /// The platform whose disks have letters.
 const WINDOWS_AMD64: &str = "windows/amd64";
 
-/// The smallest disk. AWS allows 500 IOPS a GiB, and a disk asked for with no figures has 16,000.
+/// The smallest disk, which is agentspace's own limit (D234 P6).
 pub const DISK_MIN_GIB: i32 = 32;
-/// The speed of a disk asked for with no figures (D217 K1, D222 V2).
-pub const DISK_IOPS: i32 = 16_000;
-pub const DISK_MBPS: i32 = 1_000;
-
-/// AWS's limits for a gp3 volume, from
-/// <https://docs.aws.amazon.com/ebs/latest/userguide/general-purpose.html>, read 2026-12-27: 3,000 to
-/// 80,000 IOPS, at most 500 for each GiB; 125 to 2,000 MiB/s, at most 0.25 for each IOPS.
-const IOPS_RANGE: (i32, i32) = (3_000, 80_000);
-const IOPS_PER_GIB: i32 = 500;
-const MBPS_RANGE: (i32, i32) = (125, 2_000);
-const IOPS_PER_MBPS: i32 = 4;
 
 /// The most GiB a disk of `platform` can have: 512 on Linux (D209 X3), and 16,384 on Windows. AWS's
 /// own limit, 65,536, is past both.
@@ -102,95 +91,30 @@ pub fn disk_name(v: &str) -> Result<String, DiskNameError> {
     Ok(v.to_owned())
 }
 
-/// A disk's speed.
+/// Why a disk cannot be of a size: the GiB given, and the most its platform allows. Its `Display` is a whole
+/// sentence with no period.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct DiskSpeed {
-    pub iops: i32,
-    /// MiB/s.
-    pub mbps: i32,
+pub struct DiskSizeError {
+    pub given: i32,
+    pub max: i32,
 }
 
-/// Why a disk of a size and a speed cannot be made. Its `Display` is a whole sentence with no period.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum DiskLimit {
-    /// The size, in GiB, and the most this platform allows.
-    Gib { given: i32, max: i32 },
-    /// The IOPS are outside gp3's range.
-    Iops { given: i32 },
-    /// The IOPS are more than this size allows.
-    IopsForGib { given: i32, gib: i32, max: i32 },
-    /// The MiB/s are outside gp3's range.
-    Mbps { given: i32 },
-    /// The MiB/s are more than these IOPS allow.
-    MbpsForIops { given: i32, iops: i32, max: i32 },
-}
-
-impl fmt::Display for DiskLimit {
+impl fmt::Display for DiskSizeError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            DiskLimit::Gib { given, max } => {
-                write!(
-                    f,
-                    "A disk's size MUST be from {DISK_MIN_GIB} to {max} GiB, not {given}"
-                )
-            }
-            DiskLimit::Iops { given } => write!(
-                f,
-                "A disk's IOPS MUST be from {} to {}, not {given}",
-                IOPS_RANGE.0, IOPS_RANGE.1
-            ),
-            DiskLimit::IopsForGib { given, gib, max } => write!(
-                f,
-                "A disk of {gib} GiB can have at most {max} IOPS, {IOPS_PER_GIB} for each GiB, not {given}"
-            ),
-            DiskLimit::Mbps { given } => write!(
-                f,
-                "A disk's MiB/s MUST be from {} to {}, not {given}",
-                MBPS_RANGE.0, MBPS_RANGE.1
-            ),
-            DiskLimit::MbpsForIops { given, iops, max } => write!(
-                f,
-                "A disk of {iops} IOPS can have at most {max} MiB/s, 1 for each {IOPS_PER_MBPS} IOPS, not {given}"
-            ),
-        }
+        let DiskSizeError { given, max } = self;
+        write!(
+            f,
+            "A disk's size MUST be from {DISK_MIN_GIB} to {max} GiB, not {given}"
+        )
     }
 }
 
-/// The speed a disk of `gib` GiB is asked for, or the first limit it passes. IOPS not given are 16,000.
-/// MiB/s not given are 1,000, or as many as the IOPS allow when that is fewer.
-pub fn disk_speed(
-    platform: &str,
-    gib: i32,
-    iops: Option<i32>,
-    mbps: Option<i32>,
-) -> Result<DiskSpeed, DiskLimit> {
+/// Whether a disk of `platform` can have `gib` GiB, which is all a disk is asked for with (D230 X2).
+pub fn check_disk_gib(platform: &str, gib: i32) -> Result<(), DiskSizeError> {
     let max = disk_max_gib(platform);
-    if !(DISK_MIN_GIB..=max).contains(&gib) {
-        return Err(DiskLimit::Gib { given: gib, max });
+    if (DISK_MIN_GIB..=max).contains(&gib) {
+        Ok(())
+    } else {
+        Err(DiskSizeError { given: gib, max })
     }
-    let iops = iops.unwrap_or(DISK_IOPS);
-    if !(IOPS_RANGE.0..=IOPS_RANGE.1).contains(&iops) {
-        return Err(DiskLimit::Iops { given: iops });
-    }
-    let max = gib * IOPS_PER_GIB;
-    if iops > max {
-        return Err(DiskLimit::IopsForGib {
-            given: iops,
-            gib,
-            max,
-        });
-    }
-    let max = iops / IOPS_PER_MBPS;
-    let mbps = mbps.unwrap_or(DISK_MBPS.min(max));
-    if !(MBPS_RANGE.0..=MBPS_RANGE.1).contains(&mbps) {
-        return Err(DiskLimit::Mbps { given: mbps });
-    }
-    if mbps > max {
-        return Err(DiskLimit::MbpsForIops {
-            given: mbps,
-            iops,
-            max,
-        });
-    }
-    Ok(DiskSpeed { iops, mbps })
 }

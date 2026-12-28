@@ -3,15 +3,11 @@
   "disks": [
     {
       "name": "agentspace-xxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
-      "gib": 32,
-      "iops": 3000,
-      "mbps": 750
+      "gib": 32
     },
     {
       "name": "agentspace-data",
-      "gib": 512,
-      "iops": 80000,
-      "mbps": 2000
+      "gib": 512
     },
     {
       "name": "disk-images",
@@ -19,8 +15,7 @@
     },
     {
       "name": "9876-scratch",
-      "gib": 32,
-      "mbps": 125
+      "gib": 32
     }
   ]
 }
