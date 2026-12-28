@@ -718,8 +718,22 @@ function Get-HpSnapshotText($S, [int]$N) {
   if (Test-Path -LiteralPath $f -PathType Leaf) { [IO.File]::ReadAllText($f) } else { $null }
 }
 
-# The lines of the provisioning log: each parsed into Time, Step, Outcome and the rest. $Raw holds the
-# lines as written, and $Bytes the file's bytes (or $null when there is no file).
+# The seconds field of a `done` line's rest (D244 B10): ` seconds=<n>`, a whole number, the line's last field but
+# for a ` reason=`, which runs to the line's end. `Rest` is the rest without it, and `Seconds` the number, or
+# $null. A field that is malformed, or stands anywhere else, is left in `Rest`, so that a case sees it.
+function Split-HpSeconds([AllowEmptyString()][string]$Rest) {
+  $at = $Rest.IndexOf(' reason=', [StringComparison]::Ordinal)
+  $head = if ($at -ge 0) { $Rest.Substring(0, $at) } else { $Rest }
+  $tail = if ($at -ge 0) { $Rest.Substring($at) } else { '' }
+  $m = [regex]::Match($head, '\A(?<before>.*) seconds=(?<n>0|[1-9][0-9]*)\z')
+  $n = [long]0
+  if ($m.Success -and [long]::TryParse($m.Groups['n'].Value, [ref]$n)) { return [pscustomobject]@{ Rest = $m.Groups['before'].Value + $tail; Seconds = $n } }
+  [pscustomobject]@{ Rest = $Rest; Seconds = $null }
+}
+
+# The lines of the provisioning log: each parsed into Time, Step, Outcome, the rest and, for a `done` line, its
+# Seconds, which `Rest` then does not hold (Split-HpSeconds). $Raw holds the lines as written, and $Bytes the
+# file's bytes (or $null when there is no file).
 #
 # **A new host's `deploy unshared` line is in Unshared and not in Lines** (operator.md, provision; #0646), so a case's
 # lines are its steps' alone. It is taken out only in its place, right before the deploy step's next line, and only with
@@ -735,7 +749,14 @@ function Read-HpLog($H, [string]$Project) {
   }
   $parsed = @(foreach ($l in $lines) {
       $m = [regex]::Match($l, '^(?<t>\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ) (?<step>[a-z]+) (?<out>[a-z]+)(?<rest>.*)$')
-      [pscustomobject]@{ Raw = $l; Ok = $m.Success; Time = $m.Groups['t'].Value; Step = $m.Groups['step'].Value; Outcome = $m.Groups['out'].Value; Rest = $m.Groups['rest'].Value }
+      $rest = $m.Groups['rest'].Value
+      $seconds = $null
+      if ($m.Success -and $m.Groups['out'].Value -ceq 'done') {
+        $split = Split-HpSeconds $rest
+        $rest = $split.Rest
+        $seconds = $split.Seconds
+      }
+      [pscustomobject]@{ Raw = $l; Ok = $m.Success; Time = $m.Groups['t'].Value; Step = $m.Groups['step'].Value; Outcome = $m.Groups['out'].Value; Rest = $rest; Seconds = $seconds }
     })
   $own = @(for ($i = 0; $i -lt $parsed.Count - 1; $i++) {
       $l = $parsed[$i]
@@ -743,6 +764,23 @@ function Read-HpLog($H, [string]$Project) {
         $l.Rest -cmatch '^ reason=.* longer: (?<region>[a-z0-9-]+) has no stack ' -and $l.Rest -ceq " reason=$(Get-HpNoSharedLine $Matches['region'])") { $l }
     })
   [pscustomobject]@{ Bytes = $bytes; Lines = @($parsed | Where-Object { $own -notcontains $_ }); Unshared = $own }
+}
+# What D244 B10 says of a run's seconds, over the lines of one run that ended well: every `done` line has them,
+# no other line holds the field, and `run done`'s, the time of the whole run, are not under any step's.
+function Add-HpSecondsProblems($Problems, $Lines) {
+  $all = @($Lines | Where-Object { $_.Ok })
+  $done = @($all | Where-Object { $_.Outcome -ceq 'done' })
+  if ($done.Count -eq 0) { $Problems.Add('The log holds no done line'); return }
+  $without = @($done | Where-Object { $null -eq $_.Seconds })
+  if ($without.Count -gt 0) { $Problems.Add("$($without.Count) done line(s) have no seconds=<n> as the last field before any reason, the first the $($without[0].Step) line") }
+  $stray = @($all | Where-Object { @($_.Rest -csplit ' reason=', 2)[0] -cmatch ' seconds=' })
+  if ($stray.Count -gt 0) { $Problems.Add("The $($stray[0].Step) $($stray[0].Outcome) line holds seconds= where none MUST be") }
+  $run = @($done | Where-Object { $_.Step -ceq 'run' })
+  if ($run.Count -ne 1) { $Problems.Add("There are $($run.Count) run done lines, not one") }
+  elseif ($null -ne $run[0].Seconds) {
+    $longer = @($done | Where-Object { $_.Step -cne 'run' -and $null -ne $_.Seconds -and $_.Seconds -gt $run[0].Seconds })
+    if ($longer.Count -gt 0) { $Problems.Add("The $($longer[0].Step) done line's seconds are more than run done's") }
+  }
 }
 # ---- Masking what a failure reason quotes -----------------------------------------------------------
 # A line the log's parser cannot parse is quoted raw in a failure's reason (Get-HpLogShape), and a case's log

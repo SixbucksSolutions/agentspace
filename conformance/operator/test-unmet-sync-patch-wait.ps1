@@ -737,8 +737,8 @@ if (Get-Selected 'provision-wait') {
     if (-not ($iInst -ge 0 -and $iInst -lt $iCheck -and $iCheck -lt $iBoot)) { $p.Add('The wait''s lines are not between the deploy step''s Instance: <id> and bootstrap''s Bootstrapped: <id>') }
     if ((Get-HpLogShape $log) -cne $provisionSteps) { $p.Add("The log's lines are not: $provisionSteps") }
     $syncLines = @($log.Lines | Where-Object { $_.Step -eq 'sync' })
-    if ($syncLines.Count -ne 1 -or $syncLines[0].Rest -cne '') { $p.Add('The sync line is not <time> sync done alone') }
-    Write-HpProblems "${pw}: provision's step 6 is sync, its patch wait included: the wait's three Session Manager calls come after the install's row and before row 5, the host asked again after a pending answer, the messages between Instance: <id> and Bootstrapped: <id>, and a patched host logs sync done with no other field (provision, step 6; The patch wait)" $p
+    if ($syncLines.Count -ne 1 -or $syncLines[0].Rest -cne '' -or $null -eq $syncLines[0].Seconds) { $p.Add('The sync line is not <time> sync done seconds=<n> alone') }
+    Write-HpProblems "${pw}: provision's step 6 is sync, its patch wait included: the wait's three Session Manager calls come after the install's row and before row 5, the host asked again after a pending answer, the messages between Instance: <id> and Bootstrapped: <id>, and a patched host logs sync done with no other field but its seconds (provision, step 6; The patch wait; plant rz5-no-seconds)" $p
   }
 }
 if (Get-Selected 'failed-provision') {
@@ -762,7 +762,7 @@ if (Get-Selected 'failed-provision') {
       if ($rw.Count -ne 1 -or $rw[0].Rest -cne $rwWant) { $p.Add('The resync warning line''s reason is not the patch run''s failure without its agentspace: prefix') }
       $syncLines = @($log.Lines | Where-Object { $_.Step -eq 'sync' })
       if ($syncLines.Count -ne 1) { $p.Add("The log holds $($syncLines.Count) sync lines, not one") }
-      elseif ($syncLines[0].Raw -cnotmatch '^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ sync done; the patch run failed, see the host''s journal$') { $p.Add('The sync line is not exactly <time> sync done; the patch run failed, see the host''s journal') }
+      elseif ($syncLines[0].Raw -cnotmatch '^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ sync done; the patch run failed, see the host''s journal seconds=(0|[1-9][0-9]*)$') { $p.Add('The sync line is not exactly <time> sync done; the patch run failed, see the host''s journal seconds=<n>') }
       elseif (-not (Test-HpTimeBetween $syncLines[0].Time $t0 $t1)) { $p.Add('The sync line''s time is not the time it was written') }
       foreach ($l in @($log.Lines | Where-Object { $_.Step -ne 'sync' -and $_.Outcome -eq 'done' -and $_.Step -ne 'place' -and $_.Rest -ne '' })) { $p.Add("The $($l.Step) line holds text after its outcome: only the sync line of a failed patch run does"); break }
       $fin = Get-HpRecord $h 'agentspace'
@@ -772,7 +772,7 @@ if (Get-Selected 'failed-provision') {
       if (-not ($lines -ccontains "Bootstrapped: $hostId")) { $p.Add('The run did not go on to bootstrap') }
       if ($ready) { if ($lines | Where-Object { $_ -like '*gh in on this host once*' }) { $p.Add('The sign-in line was printed for a host that was ready') } }
       elseif ($lines.Count -eq 0 -or $lines[-1] -cne $signInLine) { $p.Add('The last line of stderr is not the sign-in line') }
-      Write-HpProblems "${pv}: a failed patch run does not fail provision: step 6 logs sync done; the patch run failed, see the host's journal exactly, with no other field, the run goes on to bootstrap, logs the rest of its steps with the resync's own warning between bootstrap done and resync done, records the host ready and exits 0, for $label (step 6; its log; P21, P27; D138 S1)" $p
+      Write-HpProblems "${pv}: a failed patch run does not fail provision: step 6 logs sync done; the patch run failed, see the host's journal exactly, with no other field but its seconds, the run goes on to bootstrap, logs the rest of its steps with the resync's own warning between bootstrap done and resync done, records the host ready and exits 0, for $label (step 6; its log; P21, P27; D138 S1; plant rz5-no-seconds)" $p
     }
   }
 }

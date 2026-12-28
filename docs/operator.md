@@ -2824,7 +2824,7 @@ seed's record of the original host. E1.0-T04-S01's cases show each.
 | `provision`'s lease state lock that cannot be taken for another reason (pin P35): a folder at `leases.lock`'s path giving `<time> deploy failed reason=Cannot take <path>: <error>.` in the log, `agentspace: Cannot take <path>: <error>.` as the run's last stderr line, `<path>` the lock's full path, exit 1, no call the stand-in `aws` records, the record's `instance_type` kept, and the leases `pending` | Conformance case, E0.09-T04-S02 |
 | `provision`'s type, against a seeded lease state file: `pending` leases of sizes `s` and `l` giving `InstanceType=c9g.2xlarge`; one of `m` alone `c9g.xlarge`; from v1.13 one of `2xl` alone `c9g.8xlarge` (D193), and from v1.15 one of `4xl` alone `c9g.16xlarge` (D206 G4d), each the `m9g` type of its size until v1.16 (D217 M1); one of `xxl` alone no type; a `pending` `l` whose `driver` is not the EC2 driver's name, or that has none, ignored; another project's `pending` `l` ignored; a live `ready` lease of the project beside a `pending` `l` giving no type, the deploy still recording the type it reads back; an expired `ready` record beside it not counting, so the type is given; `released` and `unsatisfiable` records ignored; no lease state file giving no type and a run that goes on; `AGENTSPACE_STATE_DIR` moving the file read, and the lock taken; `-Host swimcoach` finding swimcoach's leases. The locks (pin P26): the record's `instance_type` removed before the stand-in `aws` is first called, whether or not a type is then passed, and `leases.lock` and `hosts.lock` both free when it is called (the stand-in trying each); the lease state lock's failures in their own rows, beside the `deploy` refusal's; a `cloudformation deploy` that fails, with a type and without one, leaving the record without `instance_type` | Conformance case, E0.09-T04-S02; `resize_target` itself by `agentspace-driver-ec2`'s tests (driver.md's rows); the run's use of it by `agentspace-sync`'s tests, E0.09-T03-S02 |
 | `provision`'s lease state file not valid (bad JSON, two records with one `id`, a folder at its path): `deploy failed reason=The lease state file <path> cannot be read: <reason>.` in the log, no AWS call the stand-in records, a `ready` host left `ready`, a `creating` host recorded `failed`, the record left without `instance_type` (pin P26), the leases `pending`, exit 1 | Conformance case, E0.09-T04-S02 |
-| `provision`'s log lines: `deploy done type=<type>` and `deploy failed type=<type> reason=<message>` when a type was found, with the field in its place; `deploy done` with no `type` when none was; a resize on a `ready` host running every step (`deploy`, `start`, `sync`, `bootstrap`, `record`, `place`), its record `ready` throughout, and on a failed `cloudformation deploy` the record still `ready`, without `instance_type`, the leases `pending` and exit 1 | Conformance case, E0.09-T04-S02 |
+| `provision`'s log lines: `deploy done type=<type>` and `deploy failed type=<type> reason=<message>` when a type was found, with the field in its place; `deploy done` with no `type` when none was; a resize on a `ready` host that holds no fingerprint running every step (`deploy`, `start`, `sync`, `bootstrap`, `record`, `place`), its record `ready` throughout, and on a failed `cloudformation deploy` the record still `ready`, without `instance_type`, the leases `pending` and exit 1 | Conformance case, E0.09-T04-S02 |
 | `place_pending` placing only the leases the host meets, and its answer for the rest | driver.md's rows for v0.09 (E0.09-T04-S01 and the driver crate's tests); this page's run only logs what the call returns |
 | Step 9's lines (architect, 2026-11-23, for v0.09-T01, pin P37), against a seeded lease state file, with the stand-in `aws`'s `describe-stacks` answering a type smaller than some `pending` lease's size: `place done placed=<n>` first, then, in the order the call tried the leases, `place failed lease=<id> reason=<message>` for a lease whose placement failed (byte for byte as v0.07's), `place refused lease=<id>` for a `pending` lease the host does not meet beside a live `ready` lease of the project, now `unsatisfiable` with `no_capacity`, and `place left lease=<id>` for one the host does not meet with no live `ready` lease, still `pending`; neither of the last two with a `reason` field; a `pending` lease whose `size` is not in `SIZES` named by no line; a call that fails as a whole giving its one `place failed reason=<message>` as before | Conformance case, E0.09-T04-S02, by the log, with `place_pending`'s answers themselves by driver.md's rows |
 | A plain `deploy` of the original host not changing its type when `stack-parameters.json` names another | Conformance case alone, E0.09-T04-S02, by the arguments: the original host is not resized live, and no plain `deploy` of it is run for v0.09 (D70) |
@@ -3009,7 +3009,7 @@ the story's pull request (D139 E1 and E4).
 
 | Behavior | Shown by |
 |---|---|
-| The choice as a pure function, in the order its conditions are tried: every condition held is a quick start, a last full run 604799 seconds old allowing it and one 604800 or 604801 seconds old not, a `full_run_at` after now or none reads as none recorded, a host not at the size asked for (no type, a type the platform's map does not hold, another platform's type, and a decided type that differs), each of the five parts that differs named and the first in order when two do, the reasons in their order, the failure's message given without its `agentspace: ` prefix and its final period, and no `quick` line for a record that was not `ready`, one with no record, or one with no fingerprint whose fingerprint was made | `crates/agentspace-sync/src/quick.rs`'s unit tests (`every_condition_held_is_a_quick_start`, `the_bound_is_strict_at_604800_seconds`, `a_full_run_after_now_reads_as_none`, `a_host_not_at_the_size_asked_for_is_run_in_full`, `each_part_that_differs_is_named_in_order`, `the_reasons_come_in_their_order`, `the_failure_is_given_without_its_prefix_and_final_period`, `no_quick_line_for_a_record_not_ready_or_with_no_fingerprint`) |
+| The choice as a pure function, in the order its conditions are tried: every condition held is a quick start, a last full run 604799 seconds old allowing it and one 604800 or 604801 seconds old not, a `full_run_at` after now or none reads as none recorded, a host not at the size asked for (no type, a type the platform's map does not hold, another platform's type, and, until v1.19, a decided type that differs), each of the five parts that differs named and the first in order when two do, the reasons in their order, the failure's message given without its `agentspace: ` prefix and its final period, and no `quick` line for a record that was not `ready`, one with no record, or one with no fingerprint whose fingerprint was made | `crates/agentspace-sync/src/quick.rs`'s unit tests (`every_condition_held_is_a_quick_start`, `the_bound_is_strict_at_604800_seconds`, `a_full_run_after_now_reads_as_none`, `a_host_not_at_the_size_asked_for_is_run_in_full`, `each_part_that_differs_is_named_in_order`, `the_reasons_come_in_their_order`, `the_failure_is_given_without_its_prefix_and_final_period`, `no_quick_line_for_a_record_not_ready_or_with_no_fingerprint`) |
 | A fingerprint that cannot be made, on a `ready` record with none recorded, named with the uncommitted change's reason or the could-not-be-made one, whatever its size and its full run's time (D162 R3) | `crates/agentspace-sync/src/quick.rs`'s `a_fingerprint_that_cannot_be_made_is_named_with_none_recorded`; `crates/agentspace-sync/src/tests.rs`'s `a_ready_record_with_none_recorded_says_why_its_fingerprint_cannot_be_made` and `a_ready_record_with_none_recorded_whose_fingerprint_is_made_gets_no_line` |
 | A quick start through the run: the host started and waited for, with no ssh and no push, `quick begun`, `start done`, `record done`, step 9's lines and `run done` and no `deploy`, `sync`, `bootstrap` or `resync` line, and `full_run_at` and the fingerprint kept as read | `crates/agentspace-sync/src/tests.rs`, in `host_deploy_and_provision::quick_start` (`a_ready_host_whose_fingerprint_matches_is_started_and_nothing_more`) |
 | A full run, with its `quick skipped` line and the reason exactly, for each part that differs, a last full run 7 days old or more or after now, a host not at the size asked for, a record not `ready` or with no fingerprint (no `quick` line), and a fingerprint that cannot be made | `crates/agentspace-sync/src/tests.rs`, in `host_deploy_and_provision::quick_start` (`each_part_that_differs_makes_a_full_run_that_says_which`, `a_full_run_7_days_old_or_after_now_makes_a_full_run`, `a_host_not_at_the_size_asked_for_makes_a_full_run`, `a_record_not_ready_or_with_no_fingerprint_gets_no_quick_line`, `a_fingerprint_that_cannot_be_made_makes_a_full_run_that_says_why`) |
@@ -3143,6 +3143,20 @@ reaches AWS or a real settings file.
 | The stacks' role's rights, against the templates | The same crate's `tests/stacks_role_policy.rs` |
 | IAM's own answers, and that AWS lets a session of either role do its work | Not shown by a check: the keeper's live check (D216 L5) |
 | A yes typed at a console of Windows | Not shown by a check: a person's own run |
+
+**What E1.19-T01-S03 adds, [a changed size](#a-changed-size) and the log's `seconds` (#0648), is shown by crate tests of
+`agentspace-sync` and by conformance cases against stand-ins** (D244 B4, B10), as [conformance.md, E1.19-T01-S03's cases and
+plants](conformance.md#e119-t01-s03s-cases-and-plants) lists them. No test makes an AWS call.
+
+| Behavior | Shown by |
+|---|---|
+| The choice as a pure function: a larger, a smaller and another class's type a resize, on Linux and Windows, and one size of a GPU for another; a GPU that comes, goes or changes its model a full run with its reason, which comes right after the size's; and no other reason hidden by a size that differs | `crates/agentspace-sync/src/quick.rs` (`another_size_alone_is_a_resize`, `another_size_hides_no_other_reason`, `another_gpu_comes_right_after_the_size`, `a_gpu_host_at_the_type_decided_is_a_quick_start_and_only_on_windows`) |
+| The run: its lines and its calls, one deploy with the type and no ssh or scp; neither member and no type in the record while AWS is called; both members as they were after it; a run that ends before they are back, and a deploy that fails, leaving neither | `crates/agentspace-sync/src/tests.rs`, in `host_deploy_and_provision::resize` (`a_size_that_differs_is_one_deploy_and_a_quick_start`, `neither_member_is_there_while_the_size_is_changed`, `a_run_killed_before_the_members_are_back_leaves_neither`, `a_deploy_that_fails_ends_the_run_with_neither_member`), and `conformance/operator/test-unmet-host-provision-size.ps1`, whose runs are really killed |
+| What the deploy left: another instance, another type, a record somebody else changed, and a write that fails | The same module (`what_the_deploy_left_is_trusted_only_as_the_same_instance_at_the_type`, `a_record_somebody_else_changed_is_left_as_it_is`, `members_that_cannot_be_written_make_the_rest_a_full_run`) |
+| A start that fails, one that AWS has no host free for, and a lease that comes between the choice and step 4.3, with the stack at the type recorded and at another | The same module (`a_lease_that_comes_after_the_choice_trusts_only_the_type_recorded`, `a_start_that_fails_goes_on_in_full_from_step_4`, `a_start_with_no_host_free_ends_the_run_and_keeps_both_members`, `a_lease_that_comes_after_the_choice_decides_the_type`, `a_gpu_that_comes_after_the_choice_makes_the_rest_a_full_run`) |
+| On a host with a GPU: the driver's check alone, and a full run when it does not pass | The same module (`another_size_of_the_same_gpu_checks_its_driver_alone`, `a_driver_that_does_not_work_after_the_resize_makes_a_full_run`, `another_gpu_or_a_stale_fingerprint_is_a_full_run`) |
+| The `seconds` of each kind of `done` line, on no other line and before a `reason`; which lines close a step; and lines from several threads, each whole | `crates/agentspace-sync/src/provision.rs`'s unit tests (`a_done_line_counts_from_the_line_that_closed_the_step_before`, `seconds_are_the_last_field_of_a_done_line_and_of_no_other`, `the_log_takes_lines_from_more_than_one_thread`), and `conformance/operator/test-unmet-host-provision.ps1` |
+| A real host at another size, its files as they were, and the seconds saved | Not shown by a check: the live check of D245 L4 |
 
 ## Commands
 
@@ -4593,7 +4607,9 @@ host's lock, and MAY run at once.
 **From v1.06 a run on a host whose record was `ready` MAY make a quick start in place of the steps
 below from step 4 on** (D160 L2, D162; [The quick start](#the-quick-start)): it starts the host,
 waits for it, records it `ready` and places the project's pending leases, and skips the deploy,
-`sync`, `bootstrap` and `resync`, and on a host with a GPU it asks whether the driver works. **Every
+`sync`, `bootstrap` and `resync`, and on a host with a GPU it asks whether the driver works. **From v1.19
+a run whose host needs another size and nothing else makes step 4's deploy first, and then the quick start**
+([A changed size](#a-changed-size)). **Every
 other run is the full run these steps describe**, and
 the run alone chooses; `provision`'s command line, and what starts it, are unchanged (D162 Q1).
 
@@ -4602,10 +4618,12 @@ the run alone chooses; `provision`'s command line, and what starts it, are uncha
 before, and a person runs it the same way. The run finds its instance type itself, at its deploy
 step, from the project's leases in the lease state file (step 4), and passes it to that step as
 `-InstanceType` only when no live `ready` lease holds the host (D68's change note; architect,
-2026-11-23, for v0.09-T01, pin P2(a)). **A resize runs every step below, entire**, as a full run on a
+2026-11-23, for v0.09-T01, pin P2(a)). **From v1.19 a resize of a host whose size alone has changed is the
+deploy and then a quick start** (#0648; D244 B4; [A changed size](#a-changed-size)). Every other resize
+runs every step below, entire, as a full run on a
 `ready` host does (D48, D71): deploy, start, `sync`, `bootstrap`, the GPU's setup on a host that has
-one (D206 N3), `resync` (D132), record and place, each safe to repeat. **A resize is never a quick start**, since a decided type that
-differs gives the size reason ([The quick start](#the-quick-start)). **A run never takes a `ready` host out of `ready`, a resize included** (D48, D68):
+one (D206 N3), `resync` (D132), record and place, each safe to repeat. Until v1.19 every resize did.
+**A run never takes a `ready` host out of `ready`, a resize included** (D48, D68):
 a host is resized with its record `ready`, its project's `pending` leases waiting on the run, and
 a failed deploy leaves the host the type it had, its record with no type, whether the run was to
 pass a type or none (step 4.2; architect, 2026-11-23, for v0.09-T01, pins P26 and P30), the
@@ -4730,7 +4748,8 @@ failure logged in `provision.log` and the leases `pending` for the next run. The
       changes nothing else in it, **but from v1.06 the same write removes the record's
       `full_run_at` and `fingerprint` with the type** (D162 Q2), so a full run that fails or is
       killed after this step leaves neither, and the next run is a full run too ([The quick
-      start](#the-quick-start)). A record that holds none is left as it is. A registry that cannot
+      start](#the-quick-start)). From v1.19 a run that only changes the size puts them back once its deploy
+      has succeeded ([A changed size](#a-changed-size)). A record that holds none is left as it is. A registry that cannot
       be read or written fails the step with the host registry's messages, before any call to AWS;
       a write that fails leaves the file as it was, and the stack, which nothing has changed, still
       has that type. **From here until step 4.5 writes the type, the EC2 driver's place finds the
@@ -4758,7 +4777,8 @@ failure logged in `provision.log` and the leases `pending` for the next run. The
         whose size is in `SIZES`, the leases a run would place, or none (pins P18 and P20), and from
         v1.15 on `windows/amd64`, and from v1.16 on every platform, the smallest type that meets every one of them, of a GPU's
         when one of them asks for a GPU (D206 G5, G4c, G4f; D217 M2). **So a host that no lease holds changes to the type the waiting leases need, larger or
-        smaller, and the run that changes it is a full run**: an unheld `m8a.8xlarge` host with a plain `2xl` waiting becomes
+        smaller, and the run that changes it is a full run, or from v1.19, when nothing else has changed and its GPU stays, the
+        shorter one of [A changed size](#a-changed-size)**: an unheld `m8a.8xlarge` host with a plain `2xl` waiting becomes
         `c8a.8xlarge`. **The
         run never maps a size to a type itself** (D67: the map is the driver's alone). A `pending`
         lease the host the run leaves does not meet is the driver's to answer, in step 9 (pin P1;
@@ -4927,7 +4947,7 @@ failure logged in `provision.log` and the leases `pending` for the next run. The
    `resync failed` with the failure's message as its reason. **A failed `resync` ends nothing**: the
    host is usable, the run goes on to step 8 and records it `ready`, it prints no warning of its
    own, and the run's exit code is what it would have been without it; the next `sync` makes the
-   swap file. A full run on a `ready` host, a resize included, runs it too, as it runs every step; a quick start skips it ([The quick start](#the-quick-start)).
+   swap file. A full run on a `ready` host runs it too, as it runs every step; a quick start skips it, and so does [a changed size](#a-changed-size) ([The quick start](#the-quick-start)).
 8. **Records the host `ready`, under `hosts.lock` alone**: `instance_id` the ID step 4 read,
    `last_attempt_at` left as step 3 wrote it, and `state` `ready` for a host that was not `ready`;
    a record that was `ready` keeps `ready`, and only its `instance_id` is updated, when the run
@@ -5110,7 +5130,7 @@ file's bytes and access rules are [state.md, A host's folder](state.md#a-hosts-f
 never rotated. **A line is** (architect, 2026-11-20, for v0.07-T01):
 
 ```
-<time> <step> <outcome>[ type=<type>][ zone=<zone>][ stack=<stack>][ gpu=<model>][ disk=<disk>][ placed=<n>][ lease=<id>][ reason=<reason>]
+<time> <step> <outcome>[ type=<type>][ zone=<zone>][ stack=<stack>][ gpu=<model>][ disk=<disk>][ placed=<n>][ lease=<id>][ seconds=<n>][ reason=<reason>]
 ```
 
 - **`<time>`** is the time the line is written, in UTC, as `YYYY-MM-DDTHH:MM:SSZ`, the form of the
@@ -5132,8 +5152,9 @@ never rotated. **A line is** (architect, 2026-11-20, for v0.07-T01):
   write that succeeds has no line, so no log line says that a run recorded its success.
 - **`<outcome>`** is `begun` (for `run` and, from v1.06, `quick`), `done`, `failed`, or, from v0.09,
   `refused` or `left` (for `place` alone; architect, 2026-11-23, for v0.09-T01, pin P37), or, from
-  v1.06, `skipped` (for `quick`, D162 Q5, and, from v1.15, for `tailscale`, D208 S11), or, from v1.13, `aws` (for `deploy` alone; D193
-  X6; below), or, from v1.19, `unshared` (for `deploy` alone; below), or, from v1.15, `full` (for `deploy` and `start`), `removed`, `kept` or `unremoved` (for `deploy` alone;
+  v1.06, `skipped` (for `quick`, D162 Q5, and, from v1.15, for `tailscale`, D208 S11), or, from v1.19, `resize` (for `quick` alone; D244
+  B4; below) and `unshared` (for `deploy` alone; below), or, from v1.13, `aws` (for `deploy` alone; D193
+  X6; below), or, from v1.15, `full` (for `deploy` and `start`), `removed`, `kept` or `unremoved` (for `deploy` alone;
   D206 W7; below), none of which is a step's closing line, or, from v1.2,
   `warning` (for `resync`, D138 S1, and, from v1.13, for `quick`, D195 R5, below), which is no step's
   closing line and takes the same `reason=` as `failed` does, with no other field. For `resync` its reason is the rest of an `install.sh:
@@ -5148,7 +5169,19 @@ never rotated. **A line is** (architect, 2026-11-20, for v0.07-T01):
   A run whose step 2 found the lock held, or could not take it, writes one line, `run failed`,
   with no `run begun` before it. **The one line with more after `done`** is step 6's when its
   patch wait ended on `failed`: `<time> sync done; the patch run failed, see the host's journal`,
-  exactly, with no other field (architect, 2026-11-21, for v0.08-T01, pin P27).
+  exactly, with no other field (architect, 2026-11-21, for v0.08-T01, pin P27) but, from v1.19, its `seconds`.
+- **`seconds`, from v1.19, ends every line whose outcome is `done`, and the run adds it to no other line by itself** (#0648; D244 B10):
+  how long the step took, in whole seconds, `0` for one that took less than half of one. `deploy done
+  type=m9g.2xlarge seconds=39` is such a line. **It is the last field of the line, but that a `reason`, which runs to the
+  line's end, comes after it**: `tailscale done seconds=9 reason=<why>`.
+  - **It counts from the line that closed the step before**: any `begun`, `done`, `failed` or `skipped` line, `quick
+    resize`, or `tailscale warning`, which closes that step. A step with a `begun` line of its own counts from that. `deploy
+    done` holds the time of every zone that was tried. The time a run takes to choose, before its `quick` line, is in no
+    step's.
+  - **`run done` has the whole run's, since `run begun`.**
+  - They come from a clock that no change of the laptop's time moves, so they MAY differ by a second from what the two
+    lines' `<time>`s give.
+  - A log from before v1.19 has none. A program that reads the log MUST take a `done` line with it and without it.
 - **`reason`** is written for `failed`, from v1.06 for the `quick` step's `skipped` as well
   (D162 Q5), from v1.13 for its `warning` (D195 R5), as for `resync`'s, from v1.13 for `deploy aws`, whose reason is AWS's (below), and from v1.15 for `deploy kept` and `deploy unremoved`, and from v1.19 for `deploy unshared`. It is the last field
   and runs to the end of the line: the
@@ -5235,16 +5268,21 @@ never rotated. **A line is** (architect, 2026-11-20, for v0.07-T01):
     the run.
 - **The `quick` step, from v1.06, logs the quick start's choice and its end** (D162 Q5, R3; [The
   quick start](#the-quick-start)), its lines coming after `run begun` and before the run's first
-  `deploy` line:
+  `deploy` line, but for those that follow a `quick resize`:
+  - **`quick resize type=<type>`, from v1.19**, when the run only changes the host's size ([A changed
+    size](#a-changed-size)), `<type>` being the one the choice decided. Step 4.3 decides again, and `deploy done` says what it
+    passed, which differs only when a lease came or went meanwhile. Step 4's line comes next, and after a `deploy
+    done` the lines of a quick start, so such a run's lines are `run begun`, `quick resize`, `deploy done`, `quick begun`,
+    `start done`, `record done`, step 9's lines and `run done`.
   - **`quick begun`**, when the run makes a quick start. Its lines then are `quick begun`, `start
-    done`, `record done`, step 9's lines and `run done`, with no `deploy`, `sync`, `bootstrap`
-    or `resync` line. **From v1.13 `quick warning reason=<message>` comes between `quick begun` and `start
+    done`, `record done`, step 9's lines and `run done`, with no `sync`, `bootstrap`
+    or `resync` line, and no `deploy` line after it. **From v1.13 `quick warning reason=<message>` comes between `quick begun` and `start
     done` when AWS refused the wait's patch check** (#0509, D195 R5), `<message>` being the warning `up`
     prints for it, without its `agentspace: ` prefix ([What up waits for](#what-up-waits-for)). **A `success failed` line comes after step 9's lines**, as in a full
     run.
   - **`quick skipped reason=<reason>`**, when the run makes a full run and the choice has a
     reason to give. It comes after `run begun` and before the full run's first line, `deploy done`,
-    `deploy failed` or, from v1.13, the `deploy aws` before it. `<reason>` is one of the nine below,
+    `deploy failed` or, from v1.13, the `deploy aws` before it. `<reason>` is one of the ten below,
     each written exactly.
   - **`quick failed reason=<message>`**, when a quick start's start and wait failed, or, from v1.15, a
     GPU's driver did not pass its check, which then comes after `start done`, the message
@@ -5252,13 +5290,16 @@ never rotated. **A line is** (architect, 2026-11-20, for v0.07-T01):
     before the full run's first line, which follows from step 4: `deploy done`, `deploy failed`
     or, from v1.13, the `deploy aws` before it. **From v1.15, when AWS has no host free, a `start full` line comes
     before it and it is the run's last line** ([No capacity](#no-capacity)). The start's own `start done` is not written for a
-    quick start that failed.
-  - **The nine `skipped` reasons**, in the order the choice tries them, the first that holds being
+    quick start whose start failed. **From v1.19 it also comes right after a resize's `deploy done`, with no `quick begun`
+    before it**, with the reason `The deploy left another instance or another type.` or the registry's message, and the full run's
+    `start done` follows ([A changed size](#a-changed-size)).
+  - **The ten `skipped` reasons**, in the order the choice tries them, the first that holds being
     the one logged:
 
     | Reason, exactly | When |
     |---|---|
-    | `The host is not at the size asked for.` | The record holds a fingerprint, and its `instance_type` is absent, is not a type the EC2 driver's map holds for the host's platform, or is not the type step 4.3 would decide, when it decides one |
+    | `The host is not at the size asked for.` | The record holds a fingerprint, and its `instance_type` is absent or is not a type the EC2 driver's map holds for the host's platform. Until v1.19 also when it is not the type step 4.3 would decide, which is [a changed size](#a-changed-size) now |
+    | `The host's GPU is not the one asked for.` | From v1.19: the type step 4.3 would decide is another one, and the host gets a GPU, loses the one it has, or changes its model by it |
     | `The localswim checkout has uncommitted changes.` | The run's fingerprint could not be made because `git status --porcelain -z` of the localswim checkout listed an entry that counts ([The quick start](#the-quick-start)) |
     | `The fingerprint could not be made: <message>.` | The run's fingerprint could not be made for another reason. `<message>` is the failure's message without its `agentspace: ` prefix and its final period, one of those [The quick start](#the-quick-start) lists |
     | `The last full run is 7 days old or more.` | The record's `full_run_at` is 604800 whole seconds old or more, is after now, is absent, or cannot be read as a time |
@@ -5281,13 +5322,13 @@ never rotated. **A line is** (architect, 2026-11-20, for v0.07-T01):
     holds a fingerprint, whose choice could not take the lease state lock, read the lease state file
     or read the registry again under that lock**: it goes on in full, and its step 4 reads the same
     files and fails as it does when they cannot be read.
-- **`type`** is written on step 4's line, `deploy done` or `deploy failed`, and from v1.15 on each `full` line
-  (below), and on no other. On step 4's it is there when step 4.3
+- **`type`** is written on step 4's line, `deploy done` or `deploy failed`, from v1.15 on each `full` line
+  (below), and from v1.19 on `quick resize`, and on no other. On step 4's it is there when step 4.3
   found a type, and is that type, the value the run passed as `-InstanceType` (D68: a failed
   deploy is logged with what it was asked for, and leaves the host the type it had). A run that
   found none writes no `type`, so a run with no `pending` lease of a supported size logs
   `deploy done` as before v0.09. A step 4 that failed taking its locks, or reading the lease
-  state file, found no type, and writes none. So `<time> deploy done type=m9g.2xlarge` is a
+  state file, found no type, and writes none. So `<time> deploy done type=m9g.2xlarge seconds=39` is a
   resize's line, and
   `<time> deploy failed type=m9g.2xlarge reason=Stack deploy failed; see the stack events in the console.`
   a failed one's. The field is architect, 2026-11-23, for v0.09-T01, pin P24; state.md's [The
@@ -5591,7 +5632,8 @@ made as follows, and a run MUST NOT build the localswim CLI to make one:
 2. **The host is at the size asked for**, read under the lease state lock, taken as step 4.1 takes
    it ([state.md, The order of the locks](state.md#the-order-of-the-locks)): the record's
    `instance_type` is a type the EC2 driver's map holds for the host's platform, and the type step
-   4.3 would decide is none or that type. The read writes nothing, takes no other lock, and is
+   4.3 would decide is none or that type. **From v1.19 a run for which another type with the same GPU, or with none on both sides, is
+   decided, and every other condition holds, only changes the size** ([A changed size](#a-changed-size)). The read writes nothing, takes no other lock, and is
    released before any call to AWS.
 3. **Both members are recorded, and the fingerprint could be made.**
 4. **The last full run is under 7 days old**: now minus `full_run_at` is at least 0 and under 604800
@@ -5622,7 +5664,7 @@ made as follows, and a run MUST NOT build the localswim CLI to make one:
    failed, as step 10 does (from v1.14; #0529, D197 W2). It prints no sign-in line, which step 10 prints for a
    host that was not `ready` alone.
 
-**It skips** step 4's deploy (its stack and its type are untouched), `sync`, `bootstrap` and
+**It skips** step 4's deploy (its stack and its type are untouched, but for a changed size's deploy before it), `sync`, `bootstrap` and
 `resync`, and on a host with a GPU every part of its setup but the driver's check, so it sends the
 host nothing, but for the step of a disk that a lease asked for. **It keeps both members exactly as it read them**: its
 success sets `last_success_at` alone, and `full_run_at` stays the time of the last full run, so the
@@ -5633,7 +5675,8 @@ below): any condition that does not hold makes it. **A full run writes `full_run
 `fingerprint` only when it succeeded by D77, or from v1.16 failed by a lease's disk alone, and its resync logged
 `resync done`** (step 9's success, above), so a run whose resync failed is followed by another full run. **Step 4.2 removes
 both members with the type**, so a full run that fails or is killed anywhere after it leaves
-neither. **Nothing writes either but a full run's step 4.2 and its success, a person's `deploy`
+neither. **Nothing writes either but a full run's step 4.2 and its success, from v1.19 a run that only changes
+the size, which removes both and puts them back, a person's `deploy`
 under the rule of [deploy](#deploy), and `retire`, which removes the record**: not the driver, a
 quick start, `sync` or the ProxyCommand ([state.md, The host registry](state.md#the-host-registry)).
 
@@ -5651,6 +5694,48 @@ differs from what the run computes.
 
 **The checks that show the quick start** are the rows of [Which checks show
 it](#which-checks-show-it), "What v1.06-T02-S01 adds".
+
+#### A changed size
+
+**From v1.19 a run on a `ready` host whose size alone differs from what its leases ask for deploys the new type,
+makes a quick start, and does nothing else** (#0648; D244 B4). RFC 2119 keywords; the capitals are load-bearing.
+Nothing that `sync` and `bootstrap` install or set on a host is chosen by its size: the swap file has a fixed size, and what reads
+the machine's cores or memory, such as `agentspace-sample`, reads them as it runs. What a full run's `bootstrap` would bring newer, such as Node or
+Codex, comes with the next full run, as it does for a host that only makes quick starts.
+
+**It is made only when every condition of [the quick start](#the-quick-start) holds but the second, and of that one only the
+type decided differs**: the recorded type is in the EC2 driver's map for the platform, and the type step 4.3 would decide is
+another one whose GPU is the same, or which has none as the recorded one has none. **A GPU that comes, goes or changes its model
+MUST be a full run**, since only a full run sets a GPU up.
+
+**What the run does, in order, holding `provision.lock` as a run does:**
+1. **Logs `quick resize type=<type>`.**
+2. **Runs step 4 as every run does**: it takes the two locks, removes the record's `instance_type`, `full_run_at` and
+   `fingerprint` in one write, reads the leases, decides the type and deploys it, with step 4's own log lines, and names
+   the host in the EC2 console.
+3. **Puts both members back exactly as it had read them**, in one write under `hosts.lock`, and only when the record,
+   as it is under that lock, is still `ready`, holds the instance ID it had at the choice and the type that step 4 passed,
+   and holds neither member. When step 4.3 decided none this time, the type MUST be the one the host had.
+4. **Makes the quick start**, from its `quick begun` line on. On a host with a GPU it asks whether the driver works.
+
+**A run that is killed between the removal and the write of point 3 leaves neither member, so the next run is a full run.**
+A deploy goes on at AWS when the run that asked for it is gone, so a host in that state MUST NOT read as set up.
+`full_run_at` stays the time of the last full run, so a resize never makes the 7 days start again.
+
+**When it does not go well:**
+- **A deploy that fails, or that AWS has no host free for, ends the run as it ends every run**, with neither member and
+  no type, so the next run is a full run.
+- **A record that is not as point 3 wants it, or a write that fails,** logs `quick failed` with `The deploy left another instance or
+  another type.` or the registry's message, writes neither member, and the run goes on in full from step 5.
+- **A quick start that fails goes on as a full run from step 4** (D162 Q6), whose first write removes both members again, and which
+  deploys once more. It MUST NOT try a second resize.
+- **A start that AWS has no host free for ends the run** ([No capacity](#no-capacity)). Both members are there then, so the next
+  run is a quick start.
+
+**On a host with a GPU the driver is all that is asked after.** Another size of the same GPU is another machine to Windows. Whether the desktop
+and the viewer come back on it by themselves, as they do after a stop and a start, no check shows.
+
+**The checks that show it** are the rows of [Which checks show it](#which-checks-show-it), "What E1.19-T01-S03 adds".
 
 #### A lease's disks
 

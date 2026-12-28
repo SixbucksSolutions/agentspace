@@ -39,6 +39,9 @@
 #      neither the public key nor the stack parameters file for a stack that exists; no sign-in line.
 #   5. A full run of a linux/arm64 and of a windows/amd64 host leaves the boot disk as AWS made it
 #      (D230 X1): no AWS call about a volume, no `boot-disk` line in the log and no warning of one.
+#   6. The log's seconds (D244 B10; E1.19-T01-S03, #0648): every `done` line says how long its step took, ` seconds=<n>`,
+#      and no other line does; a case that holds `cloudformation deploy` for over 3 seconds reads them. Its plant is
+#      rz5-no-seconds (conformance/operator/plants, "The v1.19 resize plants").
 #
 # SAFETY. The harness points USERPROFILE, HOME, LOCALAPPDATA and APPDATA into the throwaway home and
 # removes every AWS credential. Before any program that can reach AWS starts, the check confirms under
@@ -76,6 +79,34 @@ function Add-AliasProblems($Problems, $Calls, [string]$Want) {
   foreach ($c in @($Calls | Where-Object { $_['kind'] -in 'ssh', 'scp' })) {
     if ($c['alias'] -cne $Want) { $Problems.Add("Call $($c['n']) ($($c['kind'])) names '$($c['alias'])', not '$Want'"); break }
   }
+}
+
+# ---- The log's seconds (D244 B10; #0648) ----------------------------------------------------------
+# The stand-in aws holds `cloudformation deploy` at a hook for over 3 seconds, so that `deploy done`, which is
+# measured from `run begun`, has at least 3. No localswim checkout is needed, so this case runs everywhere.
+Invoke-HpInHome -Name "${sec}: the log's seconds" -Body {
+  param($h, $s)
+  Initialize-HpHome -H $h
+  $aws = Get-HpHostAws -Project 'agentspace' -Id $script:HpHostId
+  $aws['cloudformation deploy'] = @((New-HpStep "deploy-out`n" -Hook 'deploy'))
+  Set-HpScenario -H $h -S $s -LockProject 'agentspace' -Scenario @{ aws = $aws; rules = @((Get-HpBootstrapRule)) }
+  $job = Start-HpOperatorJob -H $h -S $s -Arguments @('provision', '-Host', 'agentspace')
+  $reached = Wait-HpHook -S $s -Name 'deploy' -Job $job
+  if ($reached) {
+    Start-Sleep -Milliseconds 3500
+    Release-HpHook -H $h -S $s -Name 'deploy'
+  }
+  $r = Wait-HpOperatorJob $job
+  $log = Read-HpLog $h 'agentspace'
+  $p = New-HpProblems
+  if (-not $reached) { $p.Add('The run never called cloudformation deploy') }
+  Add-HpRunProblems $p $r 0
+  Add-HpSecondsProblems $p $log.Lines
+  $deployed = @($log.Lines | Where-Object { $_.Step -ceq 'deploy' -and $_.Outcome -ceq 'done' })
+  $ran = @($log.Lines | Where-Object { $_.Step -ceq 'run' -and $_.Outcome -ceq 'done' })
+  if ($deployed.Count -ne 1 -or $null -eq $deployed[0].Seconds -or $deployed[0].Seconds -lt 3) { $p.Add('deploy done does not have seconds=<n> of 3 or more, though its cloudformation deploy took over 3 seconds') }
+  elseif ($ran.Count -ne 1 -or $null -eq $ran[0].Seconds -or $ran[0].Seconds -lt $deployed[0].Seconds) { $p.Add('run done''s seconds are not at least deploy done''s') }
+  Write-HpProblems "${sec}: a done line says how long its step took in whole seconds: with cloudformation deploy held for over 3 seconds, deploy done has seconds=3 or more and run done at least that (D244 B10; plant rz5-no-seconds)" $p
 }
 
 # ---- 1. A new host's first run --------------------------------------------------------------------
@@ -185,9 +216,10 @@ Invoke-HpInHome -Name "${sec}: a new host's first run" -NeedsLocalswim -Body {
     }
     $begun = @($log.Lines | Where-Object { $_.Step -eq 'run' -and $_.Outcome -eq 'begun' })
     if ($begun.Count -eq 1 -and $begun[0].Rest -ne '') { $p.Add('The run begun line holds more than <time> run begun') }
-    if (@($log.Lines | Where-Object { $_.Outcome -eq 'done' -and $_.Step -ne 'place' -and $_.Rest -ne '' }).Count -gt 0) { $p.Add('A done line holds text after its outcome, which only place done placed=<n> does') }
+    if (@($log.Lines | Where-Object { $_.Outcome -eq 'done' -and $_.Step -ne 'place' -and $_.Rest -ne '' }).Count -gt 0) { $p.Add('A done line holds text after its outcome, which only place done placed=<n> and the seconds do') }
+    Add-HpSecondsProblems $p $log.Lines
   }
-  Write-HpProblems "${sec}: the log holds one line per step in order, run begun, deploy, start, sync, bootstrap, resync, record, place done placed=0, run done, each <time> <step> <outcome> in UTC, UTF-8 with no byte order mark and one LF each (its log)" $p
+  Write-HpProblems "${sec}: the log holds one line per step in order, run begun, deploy, start, sync, bootstrap, resync, record, place done placed=0, run done, each <time> <step> <outcome> in UTC, every done line with its seconds=<n> and no other line, run done's no smaller than any step's, UTF-8 with no byte order mark and one LF each (its log; D244 B10; plant rz5-no-seconds)" $p
 
   $p = New-HpProblems
   if ($lines.Count -eq 0 -or $lines[0] -cne 'Provisioning the host of ''agentspace''...') { $p.Add('The first line of stderr is not Provisioning the host of ''agentspace''...') }

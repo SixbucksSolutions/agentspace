@@ -2088,8 +2088,9 @@ asks for no disk is placed as it was.
   a run the same way.
 - **Row 7, from v1.15: a lease that asks for a GPU MUST NOT be placed at once on a host whose record
   holds no `full_run_at`** (D206 N3), though the host is held and meets it. Only a full run that
-  succeeded writes that member, and every full run, and every person's `deploy`, removes it before it
-  changes the host's stack ([state.md, The host registry](state.md#the-host-registry)). So with
+  succeeded makes that member, and every full run, and every person's `deploy`, removes it before it
+  changes the host's stack. From v1.19 a run that changes the size of a host and not its GPU removes it too, and puts it back once its deploy has
+  succeeded (D244 B4) ([state.md, The host registry](state.md#the-host-registry)). So with
   none, nothing shows that the host's GPU setup worked as the host now is. Place answers `pending`,
   and starts a run when one is due, which is a full one, since a quick start needs that member.
   - **A lease the held host does not meet is refused by row 5 all the same**, and **a lease that asks
@@ -2275,7 +2276,8 @@ A person MAY run `provision -Host <project>`, with `-Platform <platform>` for a 
 D162 Q1). A run on a `ready` record MAY make a quick start in place of the full run: it starts the
 host, waits for it, records it `ready` and places the project's pending leases, with no deploy,
 `sync`, `bootstrap` or `resync`, when what a full run would send the host has not changed since
-the last full run, the host is at the size asked for, and its last full run is under 7 days old. **The driver MUST NOT decide it, and MUST NOT write the record's
+the last full run, the host is at the size asked for, and its last full run is under 7 days old. From v1.19, when all of that holds but the size,
+and the host's GPU stays, it makes the deploy at the new size first, and then the quick start (D244 B4). **The driver MUST NOT decide it, and MUST NOT write the record's
 `full_run_at` or `fingerprint`** (D162 Q2): the command line, the run's lock, the 5-minute rule and what the
 run records are as above, and no CLI or contract change goes with it. When it is chosen is
 [operator.md, The quick start](operator.md#the-quick-start)'s.
@@ -2630,12 +2632,13 @@ host then has. A read of the file without the lock, before the type's removal, w
 between them: a `pending` lease released and a new lease placed `ready` at the record's old type
 inside it would be cut by the resize (D68's change notes).
 
-- **A resize runs provision's steps entire** (D71, changing D68's probe): deploy, start and wait,
+- **From v1.19 a resize of a host whose size alone has changed is the deploy, start and wait, record and `place_pending`,
+  and nothing else** (#0648, D244 B4; [operator.md, A changed size](operator.md#a-changed-size)). **A host that gets a GPU, loses it or changes its
+  model gets provision's steps entire**, and so does every other host that a quick start would not do for (D160 L2, D162): deploy, start and wait,
   `sync`, `bootstrap`, the GPU's setup on a host that has one (from v1.15, D206 N3), `resync` (a second `sync`, from D132), record, and `place_pending`, as a full
   run on a `ready` host does,
-  each step safe to repeat. **A resize is always a full run**, and a run at size MAY take the
-  faster path, [operator.md, The quick start](operator.md#the-quick-start) (D160 L2, D162); D70's
-  checks record the time a resize takes.
+  each step safe to repeat. Until v1.19 every resize was a full run (D71, changing D68's probe); D70's
+  checks record the time that took.
 - **A run never takes a `ready` host out of `ready`** (D48): a resize keeps the record `ready`
   throughout. **A run's deploy step that fails or is killed after step 2 leaves the record with no
   type, by design** (architect, 2026-11-23, for v0.09-T01, pin P30), whether it passed a type or

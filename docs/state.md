@@ -1509,8 +1509,8 @@ schema disagree, both are wrong and MUST be fixed together.
 | `instance_type` | No | The instance type of the host's stack, its `InstanceType` parameter as `cloudformation describe-stacks` read it back after the last `deploy` that recorded it (D67, D71): `^[a-z0-9][a-z0-9-]*\.[a-z0-9][a-z0-9-]*$(?!\n)`, at most 64 characters, the form operator.md gives `-InstanceType`'s value ([operator.md, Command line](operator.md#command-line); architect, 2026-11-23, for v0.09-T01, pin P14). Absent until a `deploy` of v0.09 or later has recorded it, and while a provisioning run's deploy step, or a `deploy` that changes it, is under way ([The instance type](#the-instance-type)) |
 | `last_attempt_at` | No | The start time of the host's last provisioning run, UTC, in the contract's form `YYYY-MM-DDTHH:MM:SSZ` ([lease-api.md](lease-api.md#times)). Absent while no run has been started |
 | `last_success_at` | No | From v0.10: the time the host's last provisioning run that succeeded ended, UTC, in the same form as `last_attempt_at` (D77). Written only by that run, at its end, and removed by every write that sets `last_attempt_at` (architect, 2026-11-24, for v0.10-T01, pins P22 to P24). Absent while no run has succeeded since the last start ([The last success](#the-last-success)) |
-| `full_run_at` | No | From v1.06: the end of the host's last full provisioning run that succeeded by D77 and whose resync logged `resync done`, UTC, in `last_attempt_at`'s form, the same string that run wrote as `last_success_at` (D162 Q2). From v1.16 also the end of one that failed by a lease's disk alone, which writes no `last_success_at` (#0609). Every writer writes and removes it with `fingerprint`, in one write; a reader that finds one without the other makes no quick start from it. A quick start keeps it, so a later `last_success_at` may follow it. From v1.15 the EC2 driver's place reads whether it is there, for a lease that asks for a GPU alone (D206 N3; [driver.md, On a `ready` host](driver.md#on-a-ready-host), row 7) |
-| `fingerprint` | No | From v1.06: what that full run sent the host, an object of exactly these five strings, in this order (D162 Q2, Q3): `system`, the SHA-256 of the platform's host files sorted by name, `^[0-9a-f]{64}$(?!\n)`; `ca`, the CA's fingerprint as `sync`'s CA check gives it, `^SHA256:[A-Za-z0-9+/]{43}$(?!\n)`; `claude_md`, the SHA-256 of the laptop's `CLAUDE.md`, or `absent` when it has none, `^([0-9a-f]{64}\|absent)$(?!\n)`; `localswim`, the localswim checkout's commit, one space and `go version`'s output, or `absent` when `sync` skips the localswim CLI, `^(absent\|[0-9a-f]{40} go[^\r\n]+)$(?!\n)`; `operator`, the SHA-256 of the running operator's own executable, `^[0-9a-f]{64}$(?!\n)`. A run on a host whose record was `ready` makes a quick start only while all five equal what a full run would send now ([operator.md, provision](operator.md#provision)) |
+| `full_run_at` | No | From v1.06: the end of the host's last full provisioning run that succeeded by D77 and whose resync logged `resync done`, UTC, in `last_attempt_at`'s form, the same string that run wrote as `last_success_at` (D162 Q2). From v1.16 also the end of one that failed by a lease's disk alone, which writes no `last_success_at` (#0609). Every writer writes and removes it with `fingerprint`, in one write; a reader that finds one without the other makes no quick start from it. A quick start keeps it, so a later `last_success_at` may follow it, and from v1.19 a run that only changes the host's size puts back the same string (D244 B4). From v1.15 the EC2 driver's place reads whether it is there, for a lease that asks for a GPU alone (D206 N3; [driver.md, On a `ready` host](driver.md#on-a-ready-host), row 7) |
+| `fingerprint` | No | From v1.06: what that full run sent the host, an object of exactly these five strings, in this order (D162 Q2, Q3): `system`, the SHA-256 of the platform's host files sorted by name, `^[0-9a-f]{64}$(?!\n)`; `ca`, the CA's fingerprint as `sync`'s CA check gives it, `^SHA256:[A-Za-z0-9+/]{43}$(?!\n)`; `claude_md`, the SHA-256 of the laptop's `CLAUDE.md`, or `absent` when it has none, `^([0-9a-f]{64}\|absent)$(?!\n)`; `localswim`, the localswim checkout's commit, one space and `go version`'s output, or `absent` when `sync` skips the localswim CLI, `^(absent\|[0-9a-f]{40} go[^\r\n]+)$(?!\n)`; `operator`, the SHA-256 of the running operator's own executable, `^[0-9a-f]{64}$(?!\n)`. A run on a host whose record was `ready` makes a quick start, or from v1.19 changes the host's size and nothing else, only while all five equal what a full run would send now ([operator.md, provision](operator.md#provision)) |
 
 `(?!\n)` after `$` means the value MUST NOT end in a line feed, which a bare `$` would allow; each
 pattern in the schema ends that way, as the contract's output schemas' do. The `\|` in the table
@@ -1633,7 +1633,11 @@ about, leaving every other record's members and values as it read them. The writ
   provision](operator.md#provision), step 9). A `deploy` a person runs
   removes both in its first record write when it passes a type, or when the record it has already
   read holds either of them (D162 R1); with no type and neither member, it takes no lock and writes
-  nothing before `cloudformation deploy` (pin P30). `retire` removes the record. **A quick start, `sync`, the driver and the ProxyCommand MUST NOT add, change or remove
+  nothing before `cloudformation deploy` (pin P30). `retire` removes the record. **From v1.19 a run that only changes the
+  host's size removes both in its step 4.2's write, as every run does, and puts them back exactly as it had read them once its
+  deploy has succeeded** (#0648, D244 B4), in one write under the host registry lock, and only into a record that is then
+  `ready`, holds neither member, and holds the instance ID and the type expected ([operator.md, A changed
+  size](operator.md#a-changed-size)). A run killed between the two leaves neither. **A quick start, `sync`, the driver and the ProxyCommand MUST NOT add, change or remove
   either.**
 - **The ProxyCommand**: a missing `instance_id` alone, into its host's existing record, as
   [The instance ID](#the-instance-id) says. It never writes another member and never adds a
@@ -1670,8 +1674,8 @@ and so never drops it, and a program built against this page MUST read it and wr
 unchanged.
 
 **Every writer keeps `full_run_at` and `fingerprint` exactly as it read them, but for these**: a
-full run's step 4.2, its write at its end, and a person's `deploy`, each as the item above says
-(D162 Q2). A run's record of its own start, the driver's, a quick start's records of `ready` and of
+full run's step 4.2, its write at its end, a person's `deploy`, and from v1.19 a run that only changes the
+host's size, each as the item above says (D162 Q2, D244 B4). A run's record of its own start, the driver's, a quick start's records of `ready` and of
 its success, an operator command that caches an instance ID, and the ProxyCommand keep both. **A
 program that cannot keep them, because it does not know them, MUST NOT write the file**: a program
 built before v1.06 refuses a file that holds either as not valid, by its schema, and so never drops
@@ -3840,7 +3844,7 @@ D48's `<state folder>\hosts\<project>.log` is not used.
 - **Written by `provision` alone**, whether the driver started it or a person ran it; **never by
   the driver**, which neither creates nor opens it
   (architect, 2026-11-20, for v0.07-T01). **Read by people.**
-  No program of agentspace reads it. **Never rotated or removed** by agentspace, **but removed by
+  No program of agentspace reads it, and a person's process tool under `scripts/` MAY. **Never rotated or removed** by agentspace, **but removed by
   `agentspace-operator retire`** with the host's folder, while it holds the host's lock (D104).
 - **It MUST NOT hold a secret**, nor the CA's comment, nor a whole `aws` or `ssh` command line
   ([The CA](#its-files); operator.md, Secrecy).
@@ -5286,6 +5290,9 @@ MUST NOT wait for an earlier one, so no two programs wait for each other.
   registry lock while it holds it. A quick start then takes the host registry lock alone to record
   `ready`, then `place_pending`'s locks, then the host registry lock alone to record its success,
   as a run ends; a run that goes on in full takes its step 4's locks after that release, as above.
+  **From v1.19 a run that only changes the host's size** (D244 B4) takes its step 4's locks as above, then, after its
+  deploy's record of the type, the host registry lock alone once more, to put the full run's two members back, and then a
+  quick start's.
   A record that was not `ready`, or holds no fingerprint, is read for no choice, and no lock is
   taken for one.
 - **From v0.12-T06 `retire` takes all three, in the order** (D104; [operator.md,
