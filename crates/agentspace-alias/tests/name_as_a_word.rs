@@ -2,22 +2,27 @@
 //! docs/conformance.md, "The shared mask").
 //!
 //! RFC 2119 keywords in these comments; the capitals are load-bearing. The names are planted as
-//! arguments: no test here reads or changes this process's environment for one. The helper's own tests
+//! arguments, or in the environment of a process of the test's own. The helper's own tests
 //! are agentspace-cli's `name_as_a_word.rs`, which run on every system.
 #![cfg(windows)]
 
 mod common;
+#[path = "../../agentspace-cli/tests/common/planted_names.rs"]
+mod planted_names;
 
-use common::{Scratch, assert_plain_message_for, scratch};
+use common::{Scratch, assert_plain_message, assert_plain_message_for, scratch};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
 /// What the check says of `msg` for a user named `user`, or `None` when it is plain.
 fn refusal(scratch: &Scratch, msg: &str, user: Option<&str>) -> Option<String> {
-    catch_unwind(AssertUnwindSafe(|| {
-        assert_plain_message_for(msg, scratch, user)
-    }))
-    .err()
-    .map(|e| e.downcast_ref::<String>().cloned().unwrap_or_default())
+    said(|| assert_plain_message_for(msg, scratch, user))
+}
+
+/// What a check that fails says, or `None` when it passes.
+fn said(check: impl FnOnce()) -> Option<String> {
+    catch_unwind(AssertUnwindSafe(check))
+        .err()
+        .map(|e| e.downcast_ref::<String>().cloned().unwrap_or_default())
 }
 
 #[track_caller]
@@ -53,4 +58,16 @@ fn agent_is_refused_as_a_word_and_not_in_agentspace() {
     }
     let plain = "agentspace could not write its alias file. Agentspace changed nothing.";
     assert_eq!(refusal(&s, plain, Some("agent")), None);
+}
+
+#[test]
+fn the_check_takes_the_name_from_the_environment() {
+    let test = "the_check_takes_the_name_from_the_environment";
+    if !planted_names::planted(test, "PlantedUser99", "PLANTED-PC7") {
+        return;
+    }
+    let s = scratch("environment");
+    let msg = "The file could not be written for PlantedUser99.";
+    assert_refused(said(|| assert_plain_message(msg, &s)));
+    assert_plain_message("The file could not be written.", &s);
 }

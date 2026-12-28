@@ -17,8 +17,8 @@
 #   - Loosened copies of the rule, which this file holds. Each MUST fail the table, or the table shows nothing.
 # "Hides less than before" is computed, over many made-up names and texts: every occurrence that the rule before
 # #0630 hid (the escaped name, IgnoreCase) MUST be hidden by the new one, unless it lies inside agentspace.
-# The live mask copied to another folder without name-common.ps1 MUST NOT load, whatever the caller's
-# $ErrorActionPreference is, and MUST name the missing file and no path.
+# Each mask copied to another folder without name-common.ps1, or with one that lacks the rule, MUST NOT load,
+# whatever the caller's $ErrorActionPreference is, and the live one MUST name the missing file and no path.
 #
 # Every name and text here is made up. A name is planted in a child's environment alone, never in this process's,
 # and this file ends no process but a child of its own that outlives its time limit, through the object it holds
@@ -26,7 +26,7 @@
 # runs no program under test and makes no home, so it is platform-neutral and runs on linux/arm64 as on Windows.
 #
 # The plants (conformance/lease-cli/plants/patches/nw1.patch to nw4.patch; plants/README.md): nw1, the check looks
-# anywhere; nw2, the mask hides whole words alone; nw3, the mask hides agentspace too; nw4, the live mask goes on
+# anywhere; nw2, the mask hides whole words alone; nw3, the mask hides agentspace too; nw4, each mask goes on
 # without name-common.ps1. Each result names the plants it fails on.
 #
 # Run: pwsh -NoProfile -File conformance/lease-cli/test-name-as-a-word.ps1
@@ -41,7 +41,7 @@ $sec = 'conformance.md#the-shared-mask'
 $nw1 = 'nw1-check-looks-anywhere'
 $nw2 = 'nw2-mask-whole-words-alone'
 $nw3 = 'nw3-mask-hides-agentspace'
-$nw4 = 'nw4-live-mask-goes-on'
+$nw4 = 'nw4-mask-goes-on'
 
 # One result, with its plants' tag, or why it has none.
 function Write-NameResult([string]$What, [string[]]$Plants, [string]$NoPlant, [string]$Problem) {
@@ -180,9 +180,11 @@ function Get-NameBase {
 }
 
 # Runs a script of this file's in a child, with a made-up user, profile and computer. The child's profile is a
-# folder of this file's own, so nothing the child writes there reaches a real one.
+# folder of this file's own, so nothing the child writes there reaches a real one. The folder's name is not the
+# user's, so that a mask that forgets one of the two still shows it.
+$folderName = 'PlantedFolder42'
 function Invoke-NameChild([string]$ScriptFile, [string[]]$ScriptArgs, [string]$User, [string]$Computer) {
-  $fake = Join-Path $base $User
+  $fake = Join-Path $base $folderName
   $fakeTemp = Join-Path $fake 'Temp'
   New-Item -ItemType Directory -Force -Path $fakeTemp | Out-Null
   $childEnv = [ordered]@{ USERNAME = $User; COMPUTERNAME = $Computer; USERPROFILE = $fake; HOME = $fake; TEMP = $fakeTemp; TMP = $fakeTemp }
@@ -219,6 +221,13 @@ param([string]$MaskFile, [string]$RowsFile)
 $ErrorActionPreference = 'Stop'
 . $MaskFile
 foreach ($row in @(Get-Content -Raw -LiteralPath $RowsFile | ConvertFrom-Json)) { Write-Output ('MASKED|' + (ConvertTo-LiveMasked -Text $row.text -Profiles @() -Literals @($row.name))) }
+'@
+# Each mask with the names its own process has, and none given to it.
+$ownChild = @'
+param([string]$MaskFile, [string]$Function)
+$ErrorActionPreference = 'Stop'
+. $MaskFile
+Write-Output ('MASKED|' + (& $Function -Text 'for xplanteduser99x on PLANTED-PC7, in xPlantedFolder42x of agentspace'))
 '@
 $scopeChild = @'
 param([string]$MaskFile, [string]$RowsFile)
@@ -284,7 +293,7 @@ try {
   $repo = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
   $live = Join-Path $repo 'scripts/live/mask.ps1'
   $files = @{}
-  foreach ($s in @(@('suite', $suiteChild), @('live', $liveChild), @('scope', $scopeChild), @('caught', $caughtChild), @('silent', $silentChild))) {
+  foreach ($s in @(@('suite', $suiteChild), @('live', $liveChild), @('scope', $scopeChild), @('own', $ownChild), @('caught', $caughtChild), @('silent', $silentChild))) {
     $files[$s[0]] = Join-Path $base "child-$($s[0]).ps1"
     [IO.File]::WriteAllText($files[$s[0]], $s[1])
   }
@@ -294,6 +303,12 @@ try {
   Write-NameResult 'The suite''s mask gives every row''s answer for a computer named agent and a real-looking user' @($nw2, $nw3) '' (Get-ChildProblem $maskRows (Get-ChildMasked $files['suite'] $harness $maskRows 'PlantedUser99' 'agent'))
   Write-NameResult 'The live mask gives every row''s answer for names given by -Literals' @($nw2, $nw3) '' (Get-ChildProblem $maskRows (Get-ChildMasked $files['live'] $live $maskRows 'PlantedUser99' 'PLANTED-PC7'))
 
+  foreach ($m in @(@('suite''s', $harness, 'ConvertTo-ConformanceMasked'), @('live', $live, 'ConvertTo-LiveMasked'))) {
+    $r = Invoke-NameChild $files['own'] @($m[1], $m[2]) 'PlantedUser99' 'PLANTED-PC7'
+    $said = @(($r.Stdout -replace "`r", '') -split "`n" | Where-Object { $_ -like 'MASKED|*' }) -join ' '
+    Write-NameResult "The $($m[0]) mask hides the user, the computer and the profile's folder that its own process has" @($nw2) '' $(if ($said -cne "MASKED|for x${hidden}x on $hidden, in x${hidden}x of agentspace") { 'It left one of the three, or hid more' })
+  }
+
   $r = Invoke-NameChild $files['scope'] @($live) 'PlantedUser99' 'PLANTED-PC7'
   $lines = @(($r.Stdout -replace "`r", '') -split "`n" | Where-Object { $_ })
   $other = @($lines | Where-Object { $_ -like 'SET|*' -and $_ -notlike 'SET|LiveMask*' } | ForEach-Object { $_.Substring(4) })
@@ -302,7 +317,12 @@ try {
   # The live mask copied without its other file, and with it.
   $alone = Join-Path $base 'alone'
   $flat = Join-Path $base 'flat'
-  New-Item -ItemType Directory -Path $alone, $flat | Out-Null
+  $cut = Join-Path $base 'cut'
+  New-Item -ItemType Directory -Path $alone, $flat, $cut | Out-Null
+  $suite = Join-Path $repo 'conformance/mask-common.ps1'
+  foreach ($to in $alone, $cut) { Copy-Item -LiteralPath $suite -Destination (Join-Path $to 'mask-common.ps1') }
+  Copy-Item -LiteralPath $live -Destination (Join-Path $cut 'mask.ps1')
+  [IO.File]::WriteAllText((Join-Path $cut 'name-common.ps1'), "# A copy that was cut short.`n")
   Copy-Item -LiteralPath $live -Destination (Join-Path $alone 'mask.ps1')
   Copy-Item -LiteralPath $live -Destination (Join-Path $flat 'mask.ps1')
   Copy-Item -LiteralPath (Join-Path $repo 'conformance/name-common.ps1') -Destination (Join-Path $flat 'name-common.ps1')
@@ -310,8 +330,12 @@ try {
   $said = @(($r.Stdout -replace "`r", '') -split "`n" | Where-Object { $_ }) -join ' '
   $problem = if ($said -notlike 'THROWN|*') { 'It loaded, or the child said nothing' } elseif (-not $said.Contains('name-common.ps1')) { 'What it threw does not name the missing file' } elseif ($said -match '[\\/]') { 'What it threw holds a path' }
   Write-NameResult 'The live mask copied alone throws, naming the missing file and no path' @($nw4) '' $problem
-  $r = Invoke-NameChild $files['silent'] @((Join-Path $alone 'mask.ps1')) 'PlantedUser99' 'PLANTED-PC7'
-  Write-NameResult 'The live mask copied alone ends a caller that carries on after errors' @($nw4) '' $(if ($r.TimedOut -or $r.ExitCode -ne 1 -or $r.Stdout.Contains('LOADED')) { "The caller went on, or did not end with 1: exit $($r.ExitCode)" })
+  foreach ($m in @(@('live', 'mask.ps1'), @('suite''s', 'mask-common.ps1'))) {
+    foreach ($place in @(@('alone', $alone), @('with a name-common.ps1 that lacks the rule', $cut))) {
+      $r = Invoke-NameChild $files['silent'] @((Join-Path $place[1] $m[1])) 'PlantedUser99' 'PLANTED-PC7'
+      Write-NameResult "The $($m[0]) mask copied $($place[0]) ends a caller that carries on after errors" @($nw4) '' $(if ($r.TimedOut -or $r.ExitCode -ne 1 -or $r.Stdout.Contains('LOADED')) { "The caller went on, or did not end with 1: exit $($r.ExitCode)" })
+    }
+  }
   Write-NameResult 'The live mask copied with name-common.ps1 beside it gives every row''s answer' @($nw2, $nw3) '' (Get-ChildProblem $maskRows (Get-ChildMasked $files['live'] (Join-Path $flat 'mask.ps1') $maskRows 'PlantedUser99' 'PLANTED-PC7'))
 } catch {
   $why = ((ConvertTo-ConformanceMasked $_.Exception.Message) -replace '[A-Za-z]:\\[^\s''"]*', '<path>' -replace '\s+', ' ')

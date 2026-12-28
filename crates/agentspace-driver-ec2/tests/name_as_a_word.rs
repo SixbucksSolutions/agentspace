@@ -2,22 +2,27 @@
 //! (E1.18-T01-S02, #0630; docs/conformance.md, "The shared mask").
 //!
 //! RFC 2119 keywords in these comments; the capitals are load-bearing. The names are planted as
-//! arguments: no test here reads or changes this process's environment for one. The helper's own tests
+//! arguments, or in the environment of a process of the test's own. The helper's own tests
 //! are agentspace-cli's `name_as_a_word.rs`, which run on every system.
 #![cfg(windows)]
 
 mod common;
+#[path = "../../agentspace-cli/tests/common/planted_names.rs"]
+mod planted_names;
 
 use common::Fx;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
 /// What the check says of `msg` for a user and a computer of these names, or `None` when it is plain.
 fn refusal(fx: &Fx, msg: &str, user: Option<&str>, computer: Option<&str>) -> Option<String> {
-    catch_unwind(AssertUnwindSafe(|| {
-        fx.assert_plain_for(msg, user, computer)
-    }))
-    .err()
-    .map(|e| e.downcast_ref::<String>().cloned().unwrap_or_default())
+    said(|| fx.assert_plain_for(msg, user, computer))
+}
+
+/// What a check that fails says, or `None` when it passes.
+fn said(check: impl FnOnce()) -> Option<String> {
+    catch_unwind(AssertUnwindSafe(check))
+        .err()
+        .map(|e| e.downcast_ref::<String>().cloned().unwrap_or_default())
 }
 
 #[track_caller]
@@ -62,4 +67,18 @@ fn agent_is_refused_as_a_word_and_not_in_agentspace() {
     }
     let plain = "agentspace's certificate authority is not usable. Agentspace changed nothing.";
     assert_eq!(refusal(&fx, plain, agent, agent), None);
+}
+
+#[test]
+fn the_check_takes_the_names_from_the_environment() {
+    let test = "the_check_takes_the_names_from_the_environment";
+    if !planted_names::planted(test, "PlantedUser99", "PLANTED-PC7") {
+        return;
+    }
+    let fx = Fx::without_ca();
+    let user = said(|| fx.assert_plain("The file could not be written for PlantedUser99."));
+    assert_refused(user, "USERNAME");
+    let computer = said(|| fx.assert_plain("The file could not be written on PLANTED-PC7."));
+    assert_refused(computer, "COMPUTERNAME");
+    fx.assert_plain("The file could not be written.");
 }

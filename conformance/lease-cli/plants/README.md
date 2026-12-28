@@ -720,8 +720,8 @@ same fault.
 ## The v1.18 name plants
 
 **RFC 2119 keywords again.** E1.18-T01-S02 (#0630) looks for a user's name as a word of its own in a check, and hides it
-everywhere but inside agentspace in a mask. Its plants are `patches/nw1.patch` to `nw6.patch`. A result of
-[`test-name-as-a-word.ps1`](../test-name-as-a-word.ps1) tagged with `nw1` to `nw4` MUST fail under it. `nw5` and `nw6` are
+everywhere but inside agentspace in a mask. Its plants are `patches/nw1.patch` to `nw7.patch`. A result of
+[`test-name-as-a-word.ps1`](../test-name-as-a-word.ps1) tagged with `nw1` to `nw4` MUST fail under it. `nw5` to `nw7` are
 of the crates' tests, which carry no tag: [conformance.md](../../../docs/conformance.md), "E1.18-T01-S02's cases and
 plants", names what fails.
 
@@ -730,9 +730,10 @@ plants", names what fails.
 | nw1 | `nw1-check-looks-anywhere` | `conformance/name-common.ps1` | The check finds a name inside another word |
 | nw2 | `nw2-mask-whole-words-alone` | `conformance/name-common.ps1` | The mask leaves a name with a letter or a digit beside it |
 | nw3 | `nw3-mask-hides-agentspace` | `conformance/name-common.ps1` | The mask hides the name inside agentspace too |
-| nw4 | `nw4-live-mask-goes-on` | `scripts/live/mask.ps1` | The live mask loads without `name-common.ps1` |
+| nw4 | `nw4-mask-goes-on` | `scripts/live/mask.ps1` and `conformance/mask-common.ps1` | Each mask loads without `name-common.ps1`, or with one that lacks the rule |
 | nw5 | None | `crates/agentspace-cli/tests/common/name_in.rs` | The Rust helper finds a name inside another word |
-| nw6 | None | The three crates' `tests/common` files | None of the three checks looks for a name |
+| nw6 | None | The four crates' `tests/common` files | None of the four checks looks for a name |
+| nw7 | None | The four crates' `tests/common` files | None of the four checks takes the name from the environment |
 
 `nw1` to `nw4` change `.ps1` files, so in an extraction each MUST be applied with `git apply --ignore-whitespace`, as
 `x1` above.

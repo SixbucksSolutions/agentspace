@@ -31,6 +31,13 @@ $script:ConformanceMaskRules = $null
 
 # The two rules a name is looked for by, for this mask and for every check that loads the harness.
 . (Join-Path $PSScriptRoot 'name-common.ps1')
+if (-not (Get-Command Get-ConformanceNameMaskPattern -CommandType Function -ErrorAction Ignore)) {
+  # In a scope of its own with Stop, since a throw under a caller's SilentlyContinue would carry on.
+  & {
+    $ErrorActionPreference = 'Stop'
+    throw 'The mask cannot be used: name-common.ps1, which holds the rule that finds a name, is missing or not whole.'
+  }
+}
 
 # The 8.3 short form of a folder, or the folder itself when the volume keeps no short names.
 function Get-ConformanceShortPath([string]$LongPath) {

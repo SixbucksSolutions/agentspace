@@ -18,8 +18,8 @@
 # It needs conformance\name-common.ps1, which holds the rule that finds a name (rule 2; #0630). **The two
 # files MUST travel together:** a live run that copies this one to another machine MUST copy that one too,
 # to the same place in the tree (scripts\live and conformance) or into this file's own folder. When it is
-# in neither, this file throws as it is loaded, whatever the caller's $ErrorActionPreference is, since a
-# mask without its name rule would print names.
+# in neither, or is there without its rule (an empty or cut copy), this file throws as it is loaded,
+# whatever the caller's $ErrorActionPreference is, since a mask without its name rule would print names.
 #
 # Dot-sourcing defines functions and the variables named LiveMask*, and nothing else: it MUST NOT set
 # a common name such as $Path in the caller's scope (v0.08-T06: a scan's $Path was reset that way, and
@@ -32,14 +32,14 @@ if ($PSScriptRoot) {
   $LiveMaskNameRules = @((Join-Path $PSScriptRoot '../../conformance/name-common.ps1'), (Join-Path $PSScriptRoot 'name-common.ps1')) |
     Where-Object { Test-Path -LiteralPath $_ -PathType Leaf } | Select-Object -First 1
 }
-if (-not $LiveMaskNameRules) {
+if ($LiveMaskNameRules) { . $LiveMaskNameRules }
+if (-not $LiveMaskNameRules -or -not (Get-Command Get-ConformanceNameMaskPattern -CommandType Function -ErrorAction Ignore)) {
   # In a scope of its own with Stop, since a throw under a caller's SilentlyContinue would carry on.
   & {
     $ErrorActionPreference = 'Stop'
-    throw 'The live mask cannot be used: name-common.ps1, which holds the rule that finds a name, is missing. Copy it wherever mask.ps1 is copied.'
+    throw 'The live mask cannot be used: name-common.ps1, which holds the rule that finds a name, is missing or not whole. Copy it wherever mask.ps1 is copied.'
   }
 }
-. $LiveMaskNameRules
 
 # The 8.3 short form of a folder, or the folder itself when the volume keeps no short names.
 function Get-LiveMaskShortPath([string]$LongPath) {

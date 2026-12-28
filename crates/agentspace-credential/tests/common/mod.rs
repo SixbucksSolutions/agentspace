@@ -11,6 +11,9 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 
+#[path = "../../../agentspace-cli/tests/common/name_in.rs"]
+mod name_in;
+
 pub const ID: &str = "0f9c2a1e-1234-4abc-8def-0123456789ab";
 pub const FULL: u32 = 0x1F01FF;
 pub const MODIFY: u32 = 0x1301BF;
@@ -182,8 +185,13 @@ pub fn user_sid() -> String {
     sid
 }
 
-pub fn username() -> String {
+fn username() -> String {
     std::env::var("USERNAME").expect("USERNAME MUST be set")
+}
+
+/// True when `text` holds the user's name as a word of its own.
+pub fn names_the_user(text: &str) -> bool {
+    name_in::name_is_in(text, &username())
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

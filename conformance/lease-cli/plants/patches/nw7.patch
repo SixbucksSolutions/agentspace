@@ -1,0 +1,48 @@
+diff --git a/crates/agentspace-alias/tests/common/mod.rs b/crates/agentspace-alias/tests/common/mod.rs
+--- a/crates/agentspace-alias/tests/common/mod.rs
++++ b/crates/agentspace-alias/tests/common/mod.rs
+@@ -132,7 +132,7 @@ pub fn sddl(p: &Path) -> String {
+ 
+ /// A message is agentspace's own words: no absolute path, no user name.
+ pub fn assert_plain_message(msg: &str, scratch: &Scratch) {
+-    assert_plain_message_for(msg, scratch, std::env::var("USERNAME").ok().as_deref());
++    assert_plain_message_for(msg, scratch, None);
+ }
+ 
+ /// [`assert_plain_message`] for a user named `user`, so that a test can plant one. The name is looked
+diff --git a/crates/agentspace-cli/tests/common/lab.rs b/crates/agentspace-cli/tests/common/lab.rs
+--- a/crates/agentspace-cli/tests/common/lab.rs
++++ b/crates/agentspace-cli/tests/common/lab.rs
+@@ -650,7 +650,7 @@ pub fn schema_problems(schema_file: &str, doc: &Value) -> Vec<String> {
+ /// True when the message has what an `internal` message MUST NOT have: an absolute path, the
+ /// throwaway folder, or the user's name (lease-api.md, Exit codes and errors).
+ pub fn leak_problems(message: &str, root: &Path) -> Vec<String> {
+-    leak_problems_for(message, root, std::env::var("USERNAME").ok().as_deref())
++    leak_problems_for(message, root, None)
+ }
+ 
+ /// [`leak_problems`] for a user named `user`, so that a test can plant one. The name is looked for as
+diff --git a/crates/agentspace-credential/tests/common/mod.rs b/crates/agentspace-credential/tests/common/mod.rs
+--- a/crates/agentspace-credential/tests/common/mod.rs
++++ b/crates/agentspace-credential/tests/common/mod.rs
+@@ -186,7 +186,7 @@ pub fn user_sid() -> String {
+ }
+ 
+ fn username() -> String {
+-    std::env::var("USERNAME").expect("USERNAME MUST be set")
++    String::from("someone")
+ }
+ 
+ /// True when `text` holds the user's name as a word of its own.
+diff --git a/crates/agentspace-driver-ec2/tests/common/mod.rs b/crates/agentspace-driver-ec2/tests/common/mod.rs
+--- a/crates/agentspace-driver-ec2/tests/common/mod.rs
++++ b/crates/agentspace-driver-ec2/tests/common/mod.rs
+@@ -422,7 +422,7 @@ impl Fx {
+     pub fn assert_plain(&self, msg: &str) {
+         let user = std::env::var("USERNAME").ok();
+         let computer = std::env::var("COMPUTERNAME").ok();
+-        self.assert_plain_for(msg, user.as_deref(), computer.as_deref());
++        self.assert_plain_for(msg, user.and(None), computer.and(None));
+     }
+ 
+     /// [`Fx::assert_plain`] for a user and a computer of these names, so that a test can plant them.

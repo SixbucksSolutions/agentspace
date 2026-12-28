@@ -79,10 +79,10 @@ function New-UnmetReadyLease {
 # The problems of a message that names the caller: the user name or the computer name, each as a word of its
 # own (name-common.ps1).
 function Get-UnmetNameProblems {
-  param([string]$Text, [string]$User, [string]$Computer)
+  param([string]$Text)
   $p = [System.Collections.Generic.List[string]]::new()
-  if (Test-ConformanceNameIn -Text $Text -Name $User) { $p.Add("The message holds the caller's user name") }
-  if (Test-ConformanceNameIn -Text $Text -Name $Computer) { $p.Add("The message holds the caller's computer name") }
+  if (Test-ConformanceNameIn -Text $Text -Name $env:USERNAME) { $p.Add("The message holds the caller's user name") }
+  if (Test-ConformanceNameIn -Text $Text -Name $env:COMPUTERNAME) { $p.Add("The message holds the caller's computer name") }
   return , $p
 }
 
@@ -92,11 +92,17 @@ try {
   $lab = New-ConformanceHome
   # The check of the caller's names below, on planted texts.
   $p = [System.Collections.Generic.List[string]]::new()
-  foreach ($text in 'held by agent.', 'held by AGENT', 'held in ~\Users\Agent\x') {
-    if ((Get-UnmetNameProblems -Text $text -User 'agent' -Computer '').Count -ne 1) { $p.Add('It missed the planted user name') }
-    if ((Get-UnmetNameProblems -Text $text -User '' -Computer 'agent').Count -ne 1) { $p.Add('It missed the planted computer name') }
-  }
-  if ((Get-UnmetNameProblems -Text 'agentspace could not renew the lease' -User 'agent' -Computer 'agent').Count -ne 0) { $p.Add('It found the planted name inside agentspace') }
+  $savedNames = $env:USERNAME, $env:COMPUTERNAME
+  try {
+    # For these calls alone.
+    foreach ($names in @(@('agent', 'PLANTED-PC7', 'user'), @('PlantedUser99', 'agent', 'computer'))) {
+      $env:USERNAME = $names[0]; $env:COMPUTERNAME = $names[1]
+      foreach ($text in 'held by agent.', 'held by AGENT', 'held in ~\Users\Agent\x') {
+        if (@(Get-UnmetNameProblems -Text $text | Where-Object { $_ -like "*caller's $($names[2]) name" }).Count -ne 1) { $p.Add("It missed the planted $($names[2]) name") }
+      }
+      if ((Get-UnmetNameProblems -Text 'agentspace could not renew the lease').Count -ne 0) { $p.Add('It found the planted name inside agentspace') }
+    }
+  } finally { $env:USERNAME, $env:COMPUTERNAME = $savedNames }
   Add-UnmetResult -Name "$renew`: The check of the caller's names finds a planted one alone, in another case and as a folder of a path, and not inside agentspace" -Problems $p
   if (-not $lab.CaReady) {
     Write-ConformanceResult -Name "$renew`: An internal message from renew holds no absolute path" -Status SKIPPED -Reason "No throwaway CA could be made: $($lab.CaReason)"
@@ -143,7 +149,7 @@ try {
           foreach ($t in $toolText) { if ($message.IndexOf($t, [StringComparison]::OrdinalIgnoreCase) -ge 0) { $p.Add('The message holds text that another program prints, such as ssh-keygen'); break } }
           Add-UnmetResult -Name "$renew`: An internal message holds no text of another program, such as ssh-keygen (#0041 point 1)" -Problems $p
 
-          $p = Get-UnmetNameProblems -Text $message -User $env:USERNAME -Computer $env:COMPUTERNAME
+          $p = Get-UnmetNameProblems -Text $message
           Add-UnmetResult -Name "$renew`: An internal message holds no user name and no computer name (D1, #0041 point 1)" -Problems $p
         }
       }

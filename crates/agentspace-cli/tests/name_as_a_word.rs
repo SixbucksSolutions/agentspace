@@ -2,17 +2,19 @@
 //! "The shared mask").
 //!
 //! RFC 2119 keywords in these comments; the capitals are load-bearing. The first tests are of the
-//! helper, `name_is_in`, and the last of the lease CLI's own check, `leak_problems`. A name is always
-//! planted as an argument: no test here reads or changes this process's environment.
+//! helper, `name_is_in`, and the last of the lease CLI's own check, `leak_problems`. A name is planted as an
+//! argument, or in the environment of a process of the test's own: no test here changes this process's.
 
 mod common;
 #[path = "common/fake_driver.rs"]
 mod fake_driver;
 #[path = "common/lab.rs"]
 mod lab;
+#[path = "common/planted_names.rs"]
+mod planted_names;
 
-use lab::leak_problems_for;
 use lab::name_in::name_is_in;
+use lab::{leak_problems, leak_problems_for};
 use std::path::{Path, PathBuf};
 
 /// The text and name pairs of `cases` for which `name_is_in` does not answer `want`.
@@ -179,4 +181,14 @@ fn the_lease_cli_check_reports_agent_as_a_word_and_not_in_agentspace() {
     let plain = "agentspace's certificate authority is not usable. Agentspace changed nothing.";
     let problems = leak_problems_for(plain, &root(), Some("agent"));
     assert!(problems.is_empty(), "{problems:?}");
+}
+
+#[test]
+fn the_lease_cli_check_takes_the_name_from_the_environment() {
+    let test = "the_lease_cli_check_takes_the_name_from_the_environment";
+    if !planted_names::planted(test, "PlantedUser99", "PLANTED-PC7") {
+        return;
+    }
+    let problems = leak_problems("It could not be written for PlantedUser99.", &root());
+    assert_eq!(problems, [HOLDS_THE_NAME]);
 }
