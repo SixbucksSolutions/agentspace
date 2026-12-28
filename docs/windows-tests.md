@@ -40,7 +40,8 @@ count for it. A head pushed after the comment needs a new run
    uv run scripts/live/windows-fleet-run.py wake 32-34
    ```
 4. **Run the check.** `whole` is every `test-*.ps1` of `conformance/operator`, `lease-cli`, `keeper`
-   and `schemas` and of `box/windows/tests`, and every crate's tests. A tag is used once.
+   and `schemas` and of `box/windows/tests`, and every crate's tests. A tag is used once. It is 1 to 40
+   of `a-z`, `0-9` and `-`, with no 12 digits in a row, since the relay masks those as an account.
    ```
    uv run scripts/live/windows-fleet-run.py check 32-34 --at <sha> --tag <tag> --list whole
    ```
@@ -52,6 +53,8 @@ count for it. A head pushed after the comment needs a new run
    uv run scripts/live/windows-fleet-run.py report <tag> --out <report.md>
    gh pr comment <n> --body-file <report.md>
    ```
+   GitHub takes at most 65,536 characters in a comment. A run with many bad pieces gives more, so name
+   those pieces and their causes by hand then.
 7. **Put the hosts to sleep** when you have no list ready: `windows-fleet-run.py sleep 32-34`.
 
 A list has one piece a line, and `#` starts a comment. Send one on standard input with `--list -`:
@@ -154,6 +157,8 @@ in time. The default spool is `~/.windows-fleet`; `$WINDOWS_FLEET_SPOOL` or `--s
 
 - **A chance failure is a finding, not noise.** A second run MAY help to find the cause, and it MUST
   be named beside the first. It MUST NOT replace the first.
+- **`wait <tag>` again keeps every result that an earlier wait saved,** also when its host is asleep or
+  retired by now, and looks only for the rest.
 - **A host's time zone MUST NOT be UTC,** or `test-create-get.ps1` reports a SKIPPED
   ([conformance.md, What the specs require of the suite](conformance.md#what-the-specs-require-of-the-suite)).
 

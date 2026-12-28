@@ -88,7 +88,9 @@ def clock():
 
 BEFORE, AFTER = r"(?<![0-9A-Za-z])", r"(?![0-9A-Za-z])"
 UUID = r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
-# In this order. No value's pattern takes a quote or a backslash, so a JSON line that is masked is still JSON.
+# In this order. No value's pattern takes a quote or a backslash, so a JSON line that is masked is still JSON. A quote after
+# `token:` that ends a JSON text, with `, "` or a bracket after it, opens no value. A key that holds one of the five words
+# MUST NOT have a value without quotes, since that value is taken out.
 MASKS = [(re.compile(p, f), to) for p, f, to in (
     (r"-----BEGIN [A-Z ]*PRIVATE KEY-----[^\"]*?-----END [A-Z ]*PRIVATE KEY-----", 0, "<private key>"),
     (r"-----BEGIN [A-Z ]*PRIVATE KEY-----(?:[A-Za-z0-9+/=\s]|\\[rn])*", 0, "<private key>"),
@@ -99,13 +101,13 @@ MASKS = [(re.compile(p, f), to) for p, f, to in (
     (BEFORE + r"host-\d+(?:\.[a-z0-9-]+)+\.agentspace" + AFTER, re.I, "<alias>"),
     (r"\barn:aws[a-z-]*:[^\s\"'\\<>]+", re.I, "<arn>"),
     (BEFORE + r"(?:AKIA|ASIA|AROA|AIDA|AGPA|ANPA|AIPA|ABIA|ACCA)[A-Z0-9]{12,}" + AFTER, 0, "<access key>"),
-    (r"((?:token|secret|password|passwd|api_?key)[\w-]*\\?[\"']?\s*[=:]\s*\\?[\"'])[^\"'\\]+", re.I, r"\1<secret>"),
+    (r"((?:token|secret|password|passwd|api_?key)[\w-]*\\?[\"']?\s*[=:]\s*\\?[\"'])(?!, ?\"|[\]}])[^\"'\\]+", re.I, r"\1<secret>"),
     (r"((?:token|secret|password|passwd|api_?key)[\w-]*\\?[\"']?\s*[=:]\s*\\?[\"']?)[^\s\"'\\,;}\]]+", re.I, r"\1<secret>"),
     (BEFORE + UUID + AFTER, re.I, "<uuid>"),
     (r"S-1-5-21-[\d-]+", re.I, "<sid>"),
     (BEFORE + r"(i|vpc|subnet|sg|ami|vol|eni|snap|igw|rtb)-[0-9a-f]{8,17}" + AFTER, re.I, r"<\1>"),
     (BEFORE + r"EC2AMAZ-[A-Z0-9]+", re.I, "<computer>"), (BEFORE + r"WIN-[A-Z0-9]{8,12}" + AFTER, 0, "<computer>"),
-    (BEFORE + r"ip-\d+-\d+-\d+-\d+(?:\.[a-z0-9.-]*internal)?", re.I, "<computer>"),
+    (BEFORE + r"(?:ip|ec2)-\d+-\d+-\d+-\d+(?:\.[a-z0-9.-]*internal)?", re.I, "<computer>"),
     (r"(?<!\d)(?<!\d\.)(?!127\.)\d{1,3}(?:\.\d{1,3}){3}(?!\d)", 0, "<address>"),
     (BEFORE + r"\d{12}" + AFTER, 0, "<account>"))]
 
@@ -126,9 +128,20 @@ def mask(text, names=()):
 
 # ---- The fleet file ---------------------------------------------------------------------------------------------------
 
+def text_of(path):
+    """On Windows a file cannot be opened at the moment that another program puts a new one in its place."""
+    for left in range(20, -1, -1):
+        try:
+            return path.read_text("utf-8")
+        except PermissionError:
+            if not left:
+                raise
+            time.sleep(0.1)
+
+
 def read_fleet(path):
     try:
-        fleet = json.loads(path.read_text("utf-8"))
+        fleet = json.loads(text_of(path))
         card, hosts = fleet["card"], fleet["hosts"]
         if not (isinstance(card, str) and re.fullmatch(r"[0-9]{4}", card)) or not isinstance(hosts, dict):
             raise ValueError
@@ -334,8 +347,11 @@ def make(fleet, number, ttl, awake):
     leased(project, ttl)
     fleet.change(number, state="made")
     say(f"{clock()} {number}: Made")
-    answers(fleet.alias(number))
-    set_up(fleet, number)
+    try:
+        answers(fleet.alias(number))
+        set_up(fleet, number)
+    except Trouble as e:
+        raise Trouble(f"{e}. It is still awake: run make again, or put it to sleep")
     if awake:
         return "Set up, and awake"
     release(fleet, number)
@@ -394,9 +410,9 @@ def status(fleet):
             try:
                 states = {x["state"] for x in leases(host["project"])}
                 lease = "ready" if "ready" in states else "pending" if "pending" in states else "asleep"
-            except Trouble as e:
+            except (Trouble, OSError) as e:
                 bad.append(number)
-                lease = f"not known ({e})"
+                lease = f"not known ({mask(str(e))})"
         old = "  PAST 4 HOURS" if age is not None and age > TOO_OLD and host["state"] != "retired" else ""
         how_old = f"{age // 3600}h {age % 3600 // 60:02}m" if age is not None else "age not known"
         lines[number] = f"{number}  {host['state']:<8} {lease:<8} {how_old}{old}"

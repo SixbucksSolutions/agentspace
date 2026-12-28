@@ -58,6 +58,7 @@ PROGRAMS = {"AGENTSPACE_CMD": "agentspace", "AGENTSPACE_OPERATOR_CMD": "agentspa
 STAMP_SECONDS = 300
 PROGRAM_LIMIT = 1800  # One test program that has not ended by then is ended and named, so the others still count.
 MOST_LINES = 200
+MOST_SAID = 2_000_000  # The relay cuts a longer text in the middle, and a cut line is no JSON.
 
 
 class Refused(Exception):
@@ -407,10 +408,10 @@ def take(root, live):
         most = 8
     used = sum(piece["slots"] for piece in live.values())
     for path in sorted((root / "q").glob("*.json"), key=lambda p: p.stem):
-        if (root / "out" / path.name).exists():
-            path.unlink()  # Its result is there. Evidence is never overwritten.
-            continue
         try:
+            if (root / "out" / path.name).exists():
+                path.unlink()  # Its result is there. Evidence is never overwritten.
+                continue
             entry = read_entry(path)
             slots = min(whole_number(entry.get("slots"), 1), most)
             if live and used + slots > most:
@@ -655,9 +656,16 @@ def say(root, tag):
     for path in named("out"):
         try:
             results.append(json.loads(path.read_text("utf-8")))
-        except (OSError, ValueError):
+        except OSError:
+            running += 1  # Windows holds it at this moment. The next look reads it.
+        except ValueError:
             results.append({"name": path.stem, "ended": "host stopped", "exit": None, "summary": False,
                             "lines": ["Its result on the host cannot be read"]})
+    if len(json.dumps(results)) > MOST_SAID:
+        for r in results:
+            lines = r.get("lines") or []
+            if len(lines) > 5:
+                r["lines"] = lines[:5] + [f"And {len(lines) - 5} more lines, in the log"]
     print("FLEET-JSON " + json.dumps({"tag": tag, "results": results, "queued": waiting, "running": running}))
     return 0
 

@@ -88,29 +88,30 @@ def open_spool(folder):
 def feed(spool):
     """Gives new jobs on stdout and takes results on stdin, a JSON line each. The newest feed serves the spool: an older one,
     whose connection MAY be dead without its knowing, sees another name in feed.id and ends before it takes a job."""
-    me, say, hello = uuid.uuid4().hex, threading.Lock(), threading.Event()
+    me, hello = uuid.uuid4().hex, threading.Event()
     relay = {"id": None}
-    put(spool / "feed.id", me)
+    later = collections.deque()  # What the reading thread wants said. It MUST NOT write itself: the relay reads nothing
+    put(spool / "feed.id", me)   # while it sends its answers, so each side would wait for the other for ever.
 
     def tell(document):
-        with say:
-            sys.stdout.write(json.dumps(document) + "\n")
-            sys.stdout.flush()
+        sys.stdout.write(json.dumps(document) + "\n")
+        sys.stdout.flush()
 
     def greet(document):
         relay["id"] = document.get("relay")
         put_json(spool / "status.json", document)
-        if relay["id"]:  # The trial's relay gives none, and what it took is left as it is.
-            for path in sorted((spool / "taken").glob("*.json")):
+        for path in sorted((spool / "taken").glob("*.json")) if relay["id"] else []:  # The trial's relay gives no id.
+            try:
                 if (spool / "out" / path.name).exists():
                     continue
-                by = path.with_suffix(".by")
+                job, by = json.loads(path.read_text()), path.with_suffix(".by")
                 if by.exists() and by.read_text() == relay["id"]:
-                    tell(json.loads(path.read_text()))  # It MAY have been lost on the way. The relay runs no id twice.
+                    later.append(job)  # It MAY have been lost on the way. The relay runs no id twice.
                 else:
-                    job = json.loads(path.read_text())
                     keep({"id": job["id"], "host": job.get("host"), "exit": -4, "seconds": 0},
                          b"The relay was started again; it is not known whether this ran\n")
+            except (OSError, ValueError, KeyError):
+                continue  # Its asker has the answer and took it away, or it is no job. The others are settled all the same.
         hello.set()
 
     def keep(result, text):
@@ -129,14 +130,16 @@ def feed(spool):
                 elif "status" in document:
                     greet(document)
             except Exception as e:
-                tell({"note": f"A line could not be read: {type(e).__name__}"})
+                later.append({"note": f"A line could not be read: {type(e).__name__}"})
         os._exit(0)
 
     threading.Thread(target=results, daemon=True).start()
-    hello.wait(5)  # What was under way is settled before anything new goes out.
     beat = 0.0
     while True:
-        for path in sorted((spool / "jobs").glob("*.json")):
+        while later:
+            tell(later.popleft())
+        # What was under way is settled before anything new goes out, so nothing is given before the relay's hello.
+        for path in sorted((spool / "jobs").glob("*.json")) if hello.is_set() else []:
             if (spool / "feed.id").read_text() != me:
                 break
             try:
@@ -178,7 +181,12 @@ def ask(spool, host, script=None, act=None, lane="", timeout=600):
             return {"exit": None, "seconds": 0, "text": "No answer came. It is not known whether this ran\n"}
         time.sleep(0.1)
     answer = json.loads((spool / "out" / f"{name}.json").read_text())
-    return {"exit": answer["exit"], "seconds": answer["seconds"], "text": (spool / "out" / f"{name}.txt").read_text("utf-8", "replace")}
+    text = (spool / "out" / f"{name}.txt").read_text("utf-8", "replace")
+    # Nobody else reads it, and the looks of one big run are hundreds of megabytes. The job goes first: one with no answer
+    # beside it is given again.
+    for left in ("taken/{}.json", "taken/{}.by", "out/{}.json", "out/{}.txt"):
+        (spool / left.format(name)).unlink(missing_ok=True)
+    return {"exit": answer["exit"], "seconds": answer["seconds"], "text": text}
 
 
 def each(hosts, work):
@@ -211,7 +219,7 @@ def show(answers):
 # ---- What runs on a host, as agent ------------------------------------------------------------------------------------
 
 READY = HEAD + r"""
-$say=[ordered]@{ ok=$false; why=''; user=''; admin=''; encrypts=''; room=[math]::Round((Get-PSDrive C).Free/1GB); changed=$false; token=$false }
+$say=[ordered]@{ ok=$false; why=''; user=''; admin=''; encrypts=''; room=[math]::Round((Get-PSDrive C).Free/1GB); changed=$false; board=$false }
 function Out-Say([string]$Why) { $say.why=$Why; 'FLEET-READY ' + ($say | ConvertTo-Json -Compress); exit [int](-not $say.ok) }
 $t='C:\t'; $f="$t\windows-fleet-host.py"; $want='@@HASH'; $runner=[Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('@@RUNNER'))
 $task=Get-ScheduledTask -TaskName t-runner -ErrorAction SilentlyContinue
@@ -221,7 +229,7 @@ $token='C:\Users\agent\.config\localswim\bot.env'
 if ((Test-Path $t) -and (Test-Path -LiteralPath $token)) {
   Remove-Item -LiteralPath $token -Force -ErrorAction SilentlyContinue
   if (Test-Path -LiteralPath $token) { Out-Say "The board's token is there, and could not be deleted" }
-  $say.token=$true
+  $say.board=$true
 }
 $running=$task.State -eq 'Running'
 $python=if (Test-Path "$t\python.txt") { [IO.File]::ReadAllText("$t\python.txt").Trim() } else { '' }
@@ -260,6 +268,7 @@ foreach ($k in 'user','admin','encrypts') { if ($is -match "(?m)\b$k=(\S+)") { $
 if (-not $is.Contains($mine)) { Out-Say 'The test user''s program did not start; C:\t\out\runner.log says why' }
 if ((Get-ScheduledTask -TaskName t-runner).State -ne 'Running') { Out-Say 'The test user''s task does not go on running' }
 if ($say.admin -ne 'False') { Out-Say 'The test user is an administrator, and the tests MUST NOT run as one' }
+if ($say.room -lt 8) { Out-Say "C: has only $($say.room) GB free. Old trees are in C:\t\src, with their builds in C:\t\target-*" }
 if ($say.encrypts -ne 'True') { Out-Say 'Windows does not encrypt for the test user' }
 $say.ok=$true; Out-Say ''
 """
@@ -296,8 +305,12 @@ def marked(answer, mark):
 
 
 def last_words(answer):
-    lines = [x for x in answer["text"].splitlines() if x.strip() and x.strip() != "[stderr]"]
-    return lines[-1][:300] if lines else "It said nothing"
+    """What it said last. Its errors only when it said nothing else, since ssh's greeting of each host comes with them."""
+    for part in answer["text"].split("\n[stderr]\n"):
+        lines = [x for x in part.splitlines() if x.strip()]
+        if lines:
+            return lines[-1][:300]
+    return "It said nothing"
 
 
 def ready(spool, hosts):
@@ -309,7 +322,7 @@ def ready(spool, hosts):
         if said and said.get("ok"):
             print(f"{host}: Ready. It runs as a plain user ({said['user']}), encrypts, and has {said['room']} GB free on C:"
                   + (". Its program was put there now" if said.get("changed") else "")
-                  + (". The board's token was there, and was deleted" if said.get("token") else ""))
+                  + (". The board's token was there, and was deleted" if said.get("board") else ""))
         else:
             good = False
             print(f"{host}: NOT READY. {said['why'] if said else last_words(answer)}")
@@ -378,6 +391,8 @@ def check_parts(file, row, text):
                 wrong.append(f"{file}: The case '{name}' runs on request alone, and is picked by {', '.join(by)}")
         elif len(by) != 1:
             wrong.append(f"{file}: The case '{name}' is picked by " + (f"{len(by)} parts: {', '.join(by)}" if by else "no part"))
+    if len(row.get("seconds", row["parts"])) != len(row["parts"]):
+        wrong.append(f"{file}: Its `seconds` are not one for each part")
     wrong += [f"{file}: The part '{p}' picks no case" for p in row["parts"] if not any(like(p, n) for n in names if n not in asked)]
     wrong += [f"{file}: The case '{n}' is on request in the table and is not in the file" for n in asked if n not in names]
     return wrong
@@ -517,13 +532,14 @@ def enqueue(spool, plan):
     return good
 
 
-def wait_for(spool, plan, minutes, quiet=False):
+def wait_for(spool, plan, minutes, quiet=False, known=None):
     """Looks at the hosts until each planned piece has its result, or is known to have none, or the minutes are over.
     Gives the results by host and name, and the hosts that did not end in time."""
-    left = collections.defaultdict(set)
+    left, results = collections.defaultdict(set), dict(known or {})
     for piece in plan["pieces"]:
-        left[piece["host"]].add(piece["name"])
-    results, empty, until, said, silent = {}, collections.Counter(), time.monotonic() + minutes * 60, "", {}
+        if (piece["host"], piece["name"]) not in results:
+            left[piece["host"]].add(piece["name"])
+    empty, until, said, silent = collections.Counter(), time.monotonic() + minutes * 60, "", {}
     while left:
         def look(host):
             return ask(spool, host, SAY.replace("@@TAG", plan["tag"]), lane="say", timeout=120)
@@ -683,31 +699,46 @@ def proof(plan, saved, logs):
 
 
 def finish(spool, folder, minutes):
-    """Waits for a run's pieces, then writes its results, the logs of what is not clean, and its report."""
-    plan = json.loads((folder / "plan.json").read_text("utf-8"))
-    found, late = wait_for(spool, plan, minutes)
+    """Waits for a run's pieces, then writes its results, its report and the logs of what is not clean. A result that an
+    earlier wait saved stays: its host MAY be asleep or gone by now."""
+    plan, known = json.loads((folder / "plan.json").read_text("utf-8")), {}
+    if (folder / "results.json").is_file():
+        known = {(r["host"], name): r for name, r in json.loads((folder / "results.json").read_text("utf-8"))["results"].items()}
+    found, late = wait_for(spool, plan, minutes, known=known)
     saved = {"tag": plan["tag"], "sha": plan["sha"], "ended": f"{clock()}{', not ended' if late else ''}",
              "results": {name: result | {"host": host} for (host, name), result in found.items()}}
     put_json(folder / "results.json", saved, indent=1)
+    if not plan.get("proves"):  # Before the logs, which take minutes when much is not clean.
+        text, good = report(plan, saved)
+        put(folder / "report.md", text)
+        print("\n" + text, flush=True)
     (folder / "logs").mkdir(exist_ok=True)
-    wanted = [p for p in plan["pieces"] if p["name"] in saved["results"] and (plan.get("proves") or not is_clean(p, saved["results"][p["name"]]))]
-    logs = {}
+    wanted = [p for p in plan["pieces"] if p["name"] in saved["results"] and not (folder / "logs" / f"{p['name']}.log").exists()
+              and (plan.get("proves") or not is_clean(p, saved["results"][p["name"]]))]
     with concurrent.futures.ThreadPoolExecutor(8) as pool:
         fetch = lambda p: ask(spool, p["host"], LOG.replace("@@NAME", p["name"]), lane=f"log-{p['name'][-20:]}", timeout=180)
         for piece, answer in zip(wanted, pool.map(fetch, wanted)):
-            logs[piece["name"]] = answer["text"]
-            put(folder / "logs" / f"{piece['name']}.log", answer["text"])
-    text, good = proof(plan, saved, logs) if plan.get("proves") else report(plan, saved)
-    put(folder / "report.md", text)
-    print("\n" + text)
+            if answer["exit"] == 0:
+                put(folder / "logs" / f"{piece['name']}.log", answer["text"])
+            else:
+                print(f"{piece['name']}: Its log did not come. {last_words(answer)}")
+    if plan.get("proves"):
+        text, good = proof(plan, saved, logs_of(folder))
+        put(folder / "report.md", text)
+        print("\n" + text)
     if late:
         print(f"Not ended in time on {', '.join(late)}. Go on with: wait {plan['tag']}")
     return 3 if late else 0 if good else 1
 
 
+def logs_of(folder):
+    return {p.stem: p.read_text("utf-8", "replace") for p in (folder / "logs").glob("*.log")}
+
+
 def run_folder(a, spool, new=False):
-    if not re.fullmatch(r"[a-z0-9-]{1,40}", a.tag):
-        raise Refused("A tag is 1 to 40 of a-z, 0-9 and -")
+    # The relay's mask takes 12 digits for an account, also in a piece's name, and its result would be nobody's.
+    if not re.fullmatch(r"[a-z0-9-]{1,40}", a.tag) or re.search(r"\d{12}", a.tag):
+        raise Refused("A tag is 1 to 40 of a-z, 0-9 and -, with no 12 digits in a row")
     folder = (pathlib.Path(a.runs).expanduser() if a.runs else spool / "runs") / a.tag
     if new and folder.exists():
         raise Refused(f"The tag '{a.tag}' was used already, and no run writes over another's results")
@@ -731,9 +762,12 @@ def check(a, spool, proves=None):
     elif a.list == "whole":
         text = "\n".join([*[f"{folder_}/test-*.ps1" for folder_ in WHOLE], "crates"])
     else:
-        text = sys.stdin.read() if a.list == "-" else pathlib.Path(a.list).read_text("utf-8")
+        try:
+            text = sys.stdin.read() if a.list == "-" else pathlib.Path(a.list).read_text("utf-8")
+        except OSError:
+            raise Refused(f"The list {a.list} cannot be read")
     items = read_list(text, files)
-    if proves and [i["file"] for i in items if i["kind"] == "file" and i["file"] not in table["cut"]]:
+    if proves and any(i.get("file") not in table["cut"] for i in items):
         raise Refused("A file that is to be proved is not cut in the table")
     cut = [i["file"] for i in items if i["kind"] == "file" and not i["args"] and i["file"] in table["cut"]]
     wrong = [w for f in cut for w in check_parts(f, table["cut"][f], git(a.repo, "show", f"{sha}:{f}"))]
@@ -750,7 +784,7 @@ def check(a, spool, proves=None):
     pieces = named(a.tag, spread(pieces_of(items, table, a.times), hosts, a.most), tree, run)
     plan = {"tag": a.tag, "run": run, "sha": sha, "tree": tree, "patch": pathlib.Path(a.patch).name if a.patch else None,
             "hosts": hosts, "most": a.most,
-            "began": f"{clock()} on {time.strftime('%Y-%m-%d')}", "hashes": hashes, "whole": {f: table["cut"][f]["whole"] for f in cut},
+            "began": f"{clock()} on {time.strftime('%Y-%m-%d')}", "hashes": hashes, "whole": {f: table["cut"][f].get("whole") for f in cut},
             "proves": [i["file"] for i in items if i.get("uncut")] if proves else None, "pieces": pieces}
     try:
         folder.mkdir(parents=True)
@@ -835,8 +869,9 @@ def main():
         c.add_argument("--no-wait", action="store_true", help="queue it and leave; go on with wait")
         c.add_argument("--wake", action="store_true", help="wake the hosts first")
         c.add_argument("--patch", metavar="FILE")
-        c.add_argument("--times", type=int, default=1, help="each piece this many times")
+        c.set_defaults(times=1)
         if name == "check":
+            c.add_argument("--times", type=int, default=1, help="each piece this many times")
             c.add_argument("--list", default="whole", metavar="whole|FILE|-", help="what to run (default whole)")
         else:
             c.add_argument("files", nargs="+")
@@ -881,8 +916,7 @@ def main():
         if not (folder / "results.json").is_file():
             raise Refused(f"The run '{a.tag}' has no results yet: wait {a.tag}")
         plan, saved = (json.loads((folder / f"{n}.json").read_text("utf-8")) for n in ("plan", "results"))
-        logs = {p.stem: p.read_text("utf-8", "replace") for p in (folder / "logs").glob("*.log")}
-        text, good = proof(plan, saved, logs) if plan.get("proves") else report(plan, saved)
+        text, good = proof(plan, saved, logs_of(folder)) if plan.get("proves") else report(plan, saved)
         put(pathlib.Path(a.out).resolve() if a.out else folder / "report.md", text)
         print(text)
         return 0 if good else 1

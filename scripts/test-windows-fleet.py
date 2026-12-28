@@ -40,6 +40,7 @@ import tempfile
 import threading
 import time
 import unittest
+import zipfile
 
 sys.dont_write_bytecode = True
 
@@ -216,8 +217,10 @@ def fake_host(project, seen):
 
     text = "\n".join(seen)
     if "FLEET-READY" in text:
-        print("FLEET-READY " + json.dumps({"ok": True, "why": "", "user": "quokka", "admin": "False",
-                                           "encrypts": "True", "room": 40, "changed": False}))
+        # With each key that the script itself gives, since the relay's mask reads the line on its way back.
+        keys = re.findall(r"(\w+)=", re.search(r"\$say=\[ordered\]@\{([^}]*)\}", text).group(1))
+        print("FLEET-READY " + json.dumps(dict(dict.fromkeys(keys, False), ok=True, why="", user="quokka", admin="False",
+                                               encrypts="True", room=40), separators=(",", ":")))
         return 0
     if "FLEET-QUEUED" in text:
         rows = None
@@ -307,6 +310,9 @@ def host(project):
     plan.update(marker or {})
     note("calls.jsonl", args=ARGS)
     note("host.jsonl", project=project, event="start", id=plan.get("id"), marked=marker is not None)
+    if project in config().get("fail_set_up", []) and len(data) > 1000:
+        print("STOP: planted")
+        sys.exit(5)
     if config().get("fakehost") and marker is None:
         sys.exit(fake_host(project, seen))
     if plan.get("until"):
@@ -917,6 +923,16 @@ class Laptop(Lab):
         self.assertLess(first["windows-fleet-tools.ps1"], first["windows-fleet-user.ps1"])
         self.assertIn((name, "released"), self.lease_states(), "The host was left awake without --awake")
 
+    def test_make_says_that_a_host_whose_set_up_failed_is_still_awake(self):
+        fleet = self.path("fleet.json")
+        self.configure(fail_set_up=[project(12)])
+        code, said = self.laptop("make", "--fleet", fleet, "--card", CARD, "--hosts", "11-12", "--license-accepted")
+        self.assertEqual(code, 1, said)
+        self.assertRegex(said, r"12: FAILED\. .*STOP: planted.* It is still awake")
+        self.assertNotRegex(said, r"11: .*still awake")
+        self.assertIn((project(12), "ready"), self.lease_states())
+        self.assertIn((project(11), "released"), self.lease_states())
+
     def test_make_with_awake_leaves_the_lease_and_passes_the_ttl(self):
         fleet = self.path("fleet.json")
         code, said = self.laptop("make", "--fleet", fleet, "--card", CARD, "--hosts", "11", "--ttl", "2h", "--awake",
@@ -1050,6 +1066,7 @@ def made_up_values(lab):
         ("computer", "EC2AMAZ-A1B2C3D", "A1B2C3D"),
         ("other computer", "WIN-4K5L6M7N8P9", "4K5L6M7N8P9"),
         ("inner name", "ip-172-31-5-9", "172-31-5-9"),
+        ("public name", "ec2-203-0-113-7.us-east-2.compute.amazonaws.com", "203-0-113-7"),
         ("private key", head + "\n" + body + "\n" + foot, body),
         ("public key", "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIMadeUpKeyBodyOne", "MadeUpKeyBodyOne"),
         ("rsa key", "ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABAQMadeUpKeyBodyTwo", "MadeUpKeyBodyTwo"),
@@ -1143,6 +1160,16 @@ class Relay(Lab):
         out = self.result("j1")["text"]
         self.assertEqual([line for line in kept if line not in out], [], "Changed by the mask")
 
+    def test_relay_masks_a_json_line_and_it_is_still_json(self):
+        lines = ["Paste the token:", "password =", "the words after", 'token="MadeUpTokenValue6"', "secret: MadeUpSecretValue7,", "api_key:"]
+        self.write("stand/line.json", "FLEET-JSON " + json.dumps({"results": [{"name": "t-1", "lines": lines}], "queued": 0}) + "\n")
+        self.relay(self.fleet({11: "set up"}))
+        self.job("j1", 11, say_file="line.json")
+        out = self.result("j1")["text"]
+        document = json.loads(out.split("FLEET-JSON ")[1])
+        self.assertEqual(document["results"][0]["lines"], ["Paste the token:", "password =", "the words after",
+                         'token="<secret>"', "secret: <secret>,", "api_key:"])
+
     def test_relay_cuts_a_very_long_text_in_the_middle(self):
         line = "x" * 99 + "\n"
         self.write("stand/long.txt", "the first line\n" + line * 33000 + "the last line\n")
@@ -1181,6 +1208,18 @@ class Relay(Lab):
         self.job("j4", 12, say="now known\n")
         one = self.result("j4")
         self.assertEqual(one["exit"], 0, one["text"])
+
+    def test_relay_waits_for_a_fleet_file_that_is_locked_for_a_moment(self):
+        # On Windows a file cannot be opened at the moment that `make` puts a new one in its place.
+        fleet = self.fleet({11: "set up"})
+        self.relay(fleet)
+        self.until(lambda: self.said(), "the relay's first line")
+        os.chmod(fleet, 0)
+        self.job("j1", 11, say="it ran\n")
+        time.sleep(0.8)
+        self.assertEqual(self.results("j1"), [], "A job was refused for a file that is locked for a moment")
+        os.chmod(fleet, 0o600)
+        self.assertEqual(self.result("j1")["exit"], 0)
 
     def test_relay_answers_minus_1_for_a_script_that_does_not_end_in_time(self):
         self.relay(self.fleet({11: "set up"}))
@@ -1416,6 +1455,45 @@ class Feed(Lab):
         self.assertIn("The relay was started again", said)
 
 
+    def test_feed_reads_answers_while_the_jobs_it_gives_again_wait_to_be_read(self):
+        # The relay sends its unsent answers before it reads a job. A feed that wrote from its reading thread would then
+        # wait for the relay, and the relay for it, with the connection alive.
+        for folder in ("jobs", "taken", "out"):
+            os.makedirs(os.path.join(self.spool, folder))
+        for n in range(40):
+            self.write("spool/taken/j%02d.json" % n, json.dumps({"id": "j%02d" % n, "host": "11", "script": "x" * 60000}))
+            self.write("spool/taken/j%02d.by" % n, "relay-one")
+        process = subprocess.Popen(self.run_argv("feed"), env=self.ec2_env(), cwd=self.lab, stdin=subprocess.PIPE,
+                                   stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+        process.tag = "no-output-file"
+        self.processes.append(process)
+        self.tell(process, {"id": "status", "status": [11], "relay": "relay-one"})
+
+        def send():
+            for n in range(40):
+                self.answer(process, {"id": "late%02d" % n, "host": "11"}, "y" * 60000)
+        sender = threading.Thread(target=send, daemon=True)
+        sender.start()
+        sender.join(15)
+        self.assertFalse(sender.is_alive(), "The feed does not read answers while its own lines wait")
+        given = {json.loads(process.stdout.readline()).get("id") for _ in range(41)}
+        self.assertEqual(len(given - {None}), 40, "A taken job was not given again")
+
+    def test_feed_settles_every_taken_job_though_one_cannot_be_read(self):
+        os.makedirs(os.path.join(self.spool, "taken"))
+        self.write("spool/taken/a.json", "cut off")
+        self.write("spool/taken/b.json", json.dumps({"id": "b", "host": "11"}))
+        self.write("spool/taken/b.by", "relay-one")
+        self.assertEqual(self.next_job(self.direct("relay-one"))["id"], "b")
+
+    def test_feed_an_answer_that_was_read_leaves_nothing_in_the_spool(self):
+        self.through_relay()
+        code, said = self.ended(self.script("11-12", marker(say="done\n")))
+        self.assertEqual(code, 0, said)
+        for folder in ("jobs", "taken", "out"):
+            self.assertEqual(os.listdir(os.path.join(self.spool, folder)), [], "Left in " + folder)
+
+
 PWSH_PATH = "/snap/bin:/usr/bin:/bin"
 HOST_PROGRAMS = ("agentspace", "agentspace-operator", "agentspace-ssh-proxy", "agentspace-keeper")
 VARIABLES = ("AGENTSPACE_CMD", "AGENTSPACE_OPERATOR_CMD", "AGENTSPACE_SSH_PROXY_CMD", "AGENTSPACE_KEEPER_CMD")
@@ -1599,6 +1677,63 @@ class Host(Lab):
         document = json.loads(lines[0][len("FLEET-JSON "):])
         self.assertEqual([one["name"] for one in document["results"]], ["t-one"])
         self.assertEqual((document["queued"], document["running"]), (1, 1))
+
+    def test_say_stays_short_enough_for_the_relay_and_says_what_it_left_out(self):
+        lines = ["FAIL %03d %s" % (n, "x" * 500) for n in range(200)]
+        for n in range(60):
+            self.write("root/out/t-%02d.json" % n, json.dumps({"name": "t-%02d" % n, "ended": "itself", "lines": lines}))
+        code, said = self.run_program(self.host_argv("say", "t"))
+        self.assertEqual(code, 0, said[-300:])
+        self.assertLess(len(said), 3000000, "The relay cuts such a line, and every result in it is lost")
+        results = json.loads(said.split("FLEET-JSON ")[1])["results"]
+        self.assertEqual(len(results), 60)
+        self.assertEqual(results[0]["lines"][0], lines[0])
+        self.assertRegex(results[0]["lines"][-1], r"And \d+ more lines, in the log")
+
+    def test_say_waits_for_a_result_that_is_locked_and_names_one_that_is_broken(self):
+        self.write("root/out/t-broken.json", "cut off")
+        self.write("root/out/t-locked.json", "{}")
+        os.chmod(self.path("root/out/t-locked.json"), 0)
+        code, said = self.run_program(self.host_argv("say", "t"))
+        document = json.loads(said.split("FLEET-JSON ")[1])
+        self.assertEqual([one["name"] for one in document["results"]], ["t-broken"])
+        self.assertEqual(document["running"], 1, "A result that is there and is locked was given up")
+
+    def test_tree_builds_one_commit_whole_and_never_takes_another_for_it(self):
+        sha = "a1b2c3d4" + "0" * 32
+        made_up = self.path("made-up.zip")
+        self.program("fake/pwsh", "#!/usr/bin/python3 -I\nimport re, shutil, sys\nassert %r in sys.argv[-1]\n"
+                     "shutil.copy(%r, re.search(\"-OutFile '([^']+)'\", sys.argv[-1])[1])\n" % ("/archive/" + sha + ".zip", made_up))
+        self.program("fake/cargo", "#!/usr/bin/python3 -I\nimport os, sys\nassert sys.argv[1:] == ['xtask', 'dist']\n"
+                     "os.makedirs('target/dist')\nfor n in %r:\n    open('target/dist/' + n, 'w').write(n + open('x.txt').read())\n"
+                     "open(%r, 'a').write('built\\n')\n" % (HOST_PROGRAMS, self.events))
+
+        def tree(name, *more, sha=sha):
+            return self.run_program(self.host_argv("tree", "--name", name, "--sha", sha, *more),
+                                    env=self.env(PATH=self.path("fake") + ":/usr/bin:/bin"))
+
+        def archive(**files):
+            with zipfile.ZipFile(made_up, "w") as z:
+                for name, text in files.items():
+                    z.writestr(name.replace("__", "/").replace("SHA", sha), text)
+        archive(**{"agentspace-SHA__x.txt": "one\n"})
+        code, said = tree("a1b2c3d4")
+        self.assertEqual(code, 0, said)
+        self.assertEqual(said.count(hashlib.sha256(b"agentspaceone\n").hexdigest().upper() + " agentspace\n"), 1, said)
+        code, said = tree("a1b2c3d4")
+        self.assertEqual((code, len(self.noted())), (0, 1), "A tree that is whole was built again")
+        self.write("root/src/a1b2c3d4/target/dist/agentspace", "another program")
+        code, said = tree("a1b2c3d4")
+        self.assertEqual((code, len(self.noted())), (0, 2), "A program that is not the build's was kept")
+        patch = self.write("p.patch", "--- a/x.txt\n+++ b/x.txt\n@@ -1 +1 @@\n-one\n+two\n")
+        self.assertEqual(tree("a1b2c3d4", "--patch", patch)[0], 2, "A patched tree took the name of one that is not")
+        code, said = tree("a1b2c3d4-p", "--patch", patch)
+        self.assertEqual(code, 0, said)
+        self.assertIn(hashlib.sha256(b"agentspacetwo\n").hexdigest().upper(), said)
+        self.assertEqual(tree("b1b2c3d4")[0], 2, "A tree took a name that is not its commit's")
+        for bad in ("agentspace-SHA__..__up.txt", "agentspace-other__x.txt"):
+            archive(**{bad: "x"})
+            self.assertEqual(tree("a1b2c3d4-bad")[0], 2, bad)
 
 
 ENVS_TEST = r"""
@@ -1916,6 +2051,24 @@ class Check(Repo):
         self.assertRegex(report, r"(?i)`agentspace-keeper\.exe`.*each host built its own")
         self.assertRegex(report, "`agentspace.exe`: `%s`" % hashlib.sha256(b"agentspace").hexdigest().upper())
 
+    def test_wait_again_keeps_what_it_has_and_adds_what_came(self):
+        self.up()
+        self.configure(results=[["test-bad-", {"queued_for_ever": True}]])
+        code, said = self.check([PLAIN_FILES[0], BAD_FILES[0]], hosts="11", more=("--minutes", "0.02"))
+        self.assertEqual(code, 3, said)
+        out = os.path.join(self.path("stand/hosts"), project(11), "out")
+        done, late = [one["name"] for one in sorted(self.plan_of("t1")["pieces"], key=lambda one: "bad" in one["file"])]
+        os.remove(os.path.join(out, done + ".json"))  # As when the host is another one by now, or asleep.
+        code, said = self.ec2("wait", "t1", "--minutes", "0.02")
+        self.assertEqual(code, 3, said)
+        self.assertIn("**Verdict: NOT CLEAN: 1 of 2 pieces.**", self.report_of("t1"), "A second look lost a result")
+        plan = self.plan_of("t1")
+        os.remove(os.path.join(self.path("stand/hosts"), project(11), "q", late + ".json"))
+        self.write(os.path.join(out, late + ".json"), json.dumps({"name": late, "run": plan["run"], "exit": 0, "ended": "itself",
+                                                                  "summary": True, "passed": 1, "failed": 0, "skipped": 0}))
+        code, said = self.ec2("wait", "t1")
+        self.assertEqual(code, 0, said)
+
     def test_check_a_tag_used_on_a_host_is_not_queued_over(self):
         self.up()
         code, said = self.check(PLAIN_FILES[:2])
@@ -2007,7 +2160,7 @@ class CheckRefusals(Repo):
         self.refused(*self.checks(PLAIN_FILES[:1]))
         self.assertEqual(os.listdir(os.path.dirname(kept)), ["report.md"])
         self.assertEqual(self.read(kept), "the evidence\n")
-        for tag in ("Bad", "a_b", "x" * 41, "../up"):
+        for tag in ("Bad", "a_b", "x" * 41, "../up", "main-202612281530"):  # The mask takes 12 digits for an account.
             self.refused(*self.checks(PLAIN_FILES[:1], tag=tag))
         self.up()
         code, said = self.ec2(*self.checks(PLAIN_FILES[:1], tag="x" * 40))
@@ -2019,6 +2172,8 @@ class CheckRefusals(Repo):
                      "conformance/operator/test-clean.ps1x"):
             self.refused(*self.checks([PLAIN_FILES[0], line]), tag="t1")
         self.refused(*self.checks(["# Nothing but a comment"]), tag="t1")
+        self.refused("check", "11", "--at", self.sha, "--tag", "t1", "--list", self.path("no-such-list"), tag="t1")
+        self.refused("prove", "11", "--at", self.sha, "--tag", "t1", "crates", tag="t1")
         self.up()
         # A path, a pattern, a path with arguments and a comment are each sound.
         code, said = self.ec2(*self.checks(["# one", PLAIN_FILES[1], "conformance/keeper/*  # two",
@@ -2031,9 +2186,11 @@ class CheckRefusals(Repo):
     def test_refusal_a_parts_table_that_misses_a_case_or_picks_one_twice(self):
         wrong = {"Misses a case": (["a*", "b*", "g*"], "delta-four"),
                  "Picks one twice": (["a*", "b*", "g*", "d*", "*-two"], "Beta-two"),
-                 "Has a part that picks nothing": (["a*", "b*", "g*", "d*", "z*"], "z*")}
+                 "Has a part that picks nothing": (["a*", "b*", "g*", "d*", "z*"], "z*"),
+                 "Has other seconds than parts": (["a*", "b*", "g*", "[d]*"], "seconds")}
         for why, (parts, named) in wrong.items():
-            sha = self.commit_files({"scripts/live/windows-fleet-parts.json": self.table(parts=parts)}, message=why)
+            more = {"seconds": [1, 2]} if named == "seconds" else {}
+            sha = self.commit_files({"scripts/live/windows-fleet-parts.json": self.table(parts=parts, **more)}, message=why)
             code, said = self.ec2("parts", "--at", sha, seconds=30)
             self.assertEqual(code, 2, why + ": " + said)
             self.assertIn(named, said, why)
