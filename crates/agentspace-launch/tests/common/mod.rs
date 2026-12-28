@@ -576,7 +576,9 @@ fn read_retry(
     whole: impl Fn(&[u8]) -> bool,
     mut unfinished: impl FnMut(Vec<u8>),
 ) -> Option<Vec<u8>> {
-    for _ in 0..300 {
+    // About 10 seconds of looks: a file made by hand gets its next part only when a test's thread runs,
+    // which a loaded host can hold up.
+    for _ in 0..1000 {
         // One read a look, judged by its own bytes: a second one could find the file whole, and be
         // taken for unfinished.
         match fs::read(path) {

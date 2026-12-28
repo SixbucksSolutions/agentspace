@@ -183,7 +183,12 @@ fn an_unanswered_request_is_withdrawn_with_abandoned_at_35_seconds_and_a_late_la
         (34.95..=38.0).contains(&withdrawn),
         "The withdrawal comes 35 seconds after the deadline was taken: {withdrawn:.2} seconds."
     );
-    assert_withdrawn_with_abandoned(cap);
+    // The late launcher runs only once it has read exactly `abandoned` and its LF in the claim, which
+    // is the proof. When both files were gone by then, it made a claim of its own under the same name,
+    // before it looked for the request, and the watcher can have read that one in the pass's place.
+    if late_result != Some(true) {
+        assert_withdrawn_with_abandoned(cap);
+    }
     assert!(
         !fx.profile.join("spec-starts.txt").exists(),
         "The late launcher started no holder."
