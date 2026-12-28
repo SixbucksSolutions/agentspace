@@ -928,6 +928,9 @@ reads before it prints it").
        same with `--target x86_64-pc-windows-msvc` exit 0. The Windows-target run is needed: 23
        crates hold `#[cfg(windows)]` items whose links the native run never reads (#0454's runs
        808 and 809).
+   - **From #0633's merge (bbc16f04, 2026-12-28), a pull request that changes a `.ps1` file under `conformance`,
+     `box/windows` or `scripts` MUST pass `pwsh -NoProfile -File scripts/test-line-checks.ps1`** (#0597), about 15
+     seconds, in an extraction of the head.
    - **From #0459's merge (76a7841, 2026-12-14; D165 R10, R10a), every pull request's head MUST
      also pass `pwsh -NoProfile -File scripts/check-plants-apply.ps1`**, in an extraction of the
      head: exit 0 with
@@ -1020,15 +1023,20 @@ through `scripts\heavy-gate.ps1` like any other.
   - **A plant for the gate is an unformatted file in a copy of the tree** (`git archive` of the base,
     under `target\<role>\planted-*`), never in a worktree's own crates.
 - **A plant's verdict is counted with `scripts\plant-verdict.ps1`**: `pwsh -NoProfile -File
-  scripts\plant-verdict.ps1 -Output <masked file or folder> -Plant <plNN>`. It reads a case's tag
-  `(plant plNN-name)` from the masked output (a folder's `*.masked.txt` files only), and prints the
-  tagged FAIL and tagged PASS counts, each passing case's name, and the untagged FAIL count.
+  scripts\plant-verdict.ps1 -Output <masked file or folder> -Plant <whole tag or ID>`. It reads a case's
+  tags, `(plant <id>-<name>)` or `(plants <id>-<name>, <id>-<name>)`, in brackets of their own or after
+  other words, as in `(D210 Y1; plants nt3-a, nt4-b)`, from the masked output (a folder's `*.masked.txt`
+  files only), and prints the tagged FAIL and tagged PASS counts, each passing case's name, and the
+  untagged FAIL count.
   - **It exits 0 only when at least one tagged case failed and no tagged case passed.** It exits 1 on
     a tagged pass, naming the case, or on no tagged failure, and 2 when the output holds no PASS or
-    FAIL line, so an empty or wrong file never reads as a verdict.
+    FAIL line, or when an ID or a bare tag could mean two plants, so an empty or wrong file never reads
+    as a verdict.
   - **A runner MUST NOT call a plant caught from a count of failures.** Each tagged pass MUST be
     explained, or its tag corrected, before the plant counts.
-  - **The plant's id is matched whole**, so `pl1` never counts a case tagged `pl10-expired`.
+  - **`-Plant` SHOULD be the whole tag**, which matches that tag alone. An ID is matched whole, so `pl1`
+    never counts a case tagged `pl10-expired`, and one that names two plants in the output is refused
+    (#0596).
 
 ## Closing a turn
 

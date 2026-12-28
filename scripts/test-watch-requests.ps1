@@ -363,6 +363,8 @@ function Start-Watch {
   $psi.StandardErrorEncoding = $utf8
   $tmp = Join-Path $Case.Home 'tmp'
   foreach ($k in @('USERPROFILE', 'HOME')) { $psi.Environment[$k] = $Case.Home }
+  # PowerShell's telemetry off: its first start in a new profile takes a mutex that all of the Windows session shares (#0635).
+  $psi.Environment['POWERSHELL_TELEMETRY_OPTOUT'] = '1'
   foreach ($k in @('LOCALAPPDATA', 'APPDATA', 'TMP', 'TEMP', 'TMPDIR')) { $psi.Environment[$k] = $tmp }
   foreach ($k in @($psi.Environment.Keys | Where-Object { $_ -like 'AWS_*' -or $_ -like 'AGENTSPACE_*' })) { [void]$psi.Environment.Remove($k) }
   # Were a real aws run, it would have no credentials and no endpoint to reach.

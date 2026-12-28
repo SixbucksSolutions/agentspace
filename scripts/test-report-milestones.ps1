@@ -191,6 +191,8 @@ function Invoke-Reporter([string]$HomeDir, [bool]$DryRun, [bool]$Reports = $true
   $psi.RedirectStandardError = $true
   $script:stateSeen[$HomeDir] = if ($envs['AGENTSPACE_STATE_DIR'] -ceq '') { 'empty' } else { 'yes' }
   foreach ($k in $envs.Keys) { $psi.Environment[$k] = $envs[$k] }
+  # PowerShell's telemetry off: its first start in a new profile takes a mutex that all of the Windows session shares (#0635).
+  $psi.Environment['POWERSHELL_TELEMETRY_OPTOUT'] = '1'
   foreach ($k in @('LOCALSWIM_TOKEN', 'LOCALSWIM_URL')) { [void]$psi.Environment.Remove($k) }
   $proc = [Diagnostics.Process]::Start($psi)
   $errTask = $proc.StandardError.ReadToEndAsync()

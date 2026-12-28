@@ -194,6 +194,8 @@ function Invoke-Child([string]$HomeDir, [string]$Aws) {
   $psi.RedirectStandardError = $true
   $psi.Environment['USERPROFILE'] = $HomeDir
   $psi.Environment['HOME'] = $HomeDir
+  # PowerShell's telemetry off: its first start in a new profile takes a mutex that all of the Windows session shares (#0635).
+  $psi.Environment['POWERSHELL_TELEMETRY_OPTOUT'] = '1'
   $psi.Environment['LOCALAPPDATA'] = Join-Path $HomeDir 'tmp'
   $psi.Environment['APPDATA'] = Join-Path $HomeDir 'tmp'
   $psi.Environment['TMP'] = Join-Path $HomeDir 'tmp'
