@@ -73,6 +73,7 @@ SYSTEMS = {"arm": ("linux/arm64", "m"), "amd": ("linux/amd64", "m"),
            "win": ("windows/amd64", "xl"), "gpu": ("windows/amd64", "xl")}
 NAME = re.compile(r"v[0-9]{4}-(arm|amd|win|gpu)-[0-9]{2}[a-z]")
 SHA = re.compile(r"[0-9a-f]{40}")
+DISKS = {"linux": re.compile(r"(?=[^:]{3,40}:)[a-z0-9]+(?:-[a-z0-9]+)+:[0-9]{2,3}"), "windows": re.compile(r"[D-G]:[0-9]{2,3}")}
 SIZES = ("xs", "s", "m", "l", "xl", "2xl", "4xl")
 REPOSITORY = "SixbucksSolutions/agentspace"
 CLONE = f"https://github.com/{REPOSITORY}.git"
@@ -258,6 +259,11 @@ def host_name(host):
     return host["project"] if host["platform"] == "linux/arm64" else f"{host['project']}.{host['platform'].replace('/', '-')}"
 
 
+def fits(platform, disk):
+    """Whether a disk is told as a host of the platform names it: <two words>:<GiB> on Linux, a letter's on Windows."""
+    return isinstance(disk, str) and DISKS[platform.split("/")[0]].fullmatch(disk) and 32 <= int(disk.split(":")[1]) <= 512
+
+
 def hold(path, wait=False):
     """A lock on a file, over every program on this machine, until the file is closed. None when another has it."""
     path.parent.mkdir(exist_ok=True)
@@ -292,7 +298,8 @@ class Hosts:
                     if not NAME.fullmatch(name) or host["project"] != name or host["platform"] != SYSTEMS[host["system"]][0] \
                             or name.split("-")[1] != host["system"] or host["state"] not in ("making", "made", "retired") \
                             or not SHA.fullmatch(host["commit"]) or host["size"] not in SIZES \
-                            or not isinstance(host["bare"], bool):
+                            or not isinstance(host["bare"], bool) \
+                            or any(not fits(host["platform"], d) for d in host.get("disks", [])):
                         raise ValueError
                     datetime.datetime.fromisoformat(host["made"]).timestamp()
                 return found
@@ -335,7 +342,7 @@ class Hosts:
             return hosts[name]
 
     def reserve(self, wanted):
-        """Names for new hosts, `wanted` being (card, system, letter, commit, size, bare), all of them or none."""
+        """Names for new hosts, `wanted` being (card, system, letter, commit, size, bare, disks), all or none."""
         with self.alone():
             hosts = self.hosts()
             there = [h for h in hosts.values() if h["state"] != "retired"]
@@ -344,7 +351,7 @@ class Hosts:
                 raise Refused(f"{len(there)} hosts are there, and at most {self.most} MAY be at a time, "
                               f"{self.most_gpu} of them with a GPU")
             numbers, names = {}, []
-            for card, system, letter, commit, size, bare in wanted:
+            for card, system, letter, commit, size, bare, disks in wanted:
                 if (card, system) not in numbers:
                     used = [int(n[-3:-1]) for n in hosts if n.startswith(f"v{card}-{system}-")]
                     numbers[card, system] = max(used, default=0) + 1
@@ -353,7 +360,7 @@ class Hosts:
                 name = f"v{card}-{system}-{numbers[card, system]:02d}{letter}"
                 now = datetime.datetime.now().astimezone().isoformat(timespec="seconds")
                 hosts[name] = {"project": name, "system": system, "platform": SYSTEMS[system][0], "commit": commit,
-                               "size": size, "bare": bare, "state": "making", "made": now}
+                               "size": size, "bare": bare, "disks": disks, "state": "making", "made": now}
                 names.append(name)
             self.write(hosts)
             return names
@@ -578,6 +585,9 @@ class Host:
             row = {"at": m[1], "step": m[2], "outcome": m[3], "more": mask(m[4] or "")[:300],
                    "s": round((at - before).total_seconds()) if before else 0}
             part = re.match(r"name=(\S+) seconds=(\d+)", m[4] or "") if m[3] == "part" else None
+            own = re.search(r"(?:^| )seconds=(\d+)(?= reason=|$)", m[4] or "")
+            if own and m[3] == "done":
+                row["s"] = int(own[1])
             if part:  # Parts run beside each other, so each says its own seconds, and the step's own line the whole.
                 row |= {"outcome": f"part {part[1]}", "s": int(part[2])}
             else:
@@ -598,6 +608,8 @@ class Host:
         follows at once, and `work_s` is the seconds from `lease create` to its end."""
         skip = self.log_length()
         args = ["--project", self.name, "--platform", self.platform, "--size", size, "--ttl", "5h", "--wait"]
+        for disk in self.host.get("disks", []):
+            args += ["--disk", disk]
         began = time.monotonic()
         lease = self.lease_cli("lease", "create", *args, *(["--gpu", gpu] if gpu else []), seconds=READY_SECONDS)
         while lease.get("state") == "pending":
@@ -711,22 +723,35 @@ class Host:
         except FileNotFoundError:
             return []
 
+    def patiently(self, *args):
+        """An operator command that waits for a run under way: one that a lease started goes on when its relay has ended. A host
+        that stops lets go of its disk only when it has stopped."""
+        began = time.monotonic()
+        while True:
+            try:
+                return self.operator(*args, seconds=3600)
+            except Trouble as e:
+                wait = re.search(r"already running|try again once that operation has finished|did not let go of disk", str(e))
+                if not wait or time.monotonic() - began > READY_SECONDS:
+                    raise
+                time.sleep(15 * PAUSE)
+
     def retire(self):
-        """Its leases, its stack with its disk, by its own operator, then the links of its home. A host that never got a record
-        has no stack."""
+        """Its leases, its data disks, its stack with its boot disk, by its own operator, then the links of its home. A host that
+        never got a record has no stack."""
         if (self.home / ".agentspace" / "leases.json").exists():
             self.release()
         if any(r.get("project") == self.name for r in self.records()):
-            began = time.monotonic()
-            while True:
+            here = ("-Host", self.name, "-Platform", self.platform)
+            if self.host.get("disks"):
                 try:
-                    self.operator("retire", "-Host", self.name, "-Platform", self.platform, "-Confirm", self.stack, seconds=3600)
-                    break
-                except Trouble as e:  # A run that a lease started goes on when the relay that asked for it has ended.
-                    under_way = re.search(r"is already running|try again once that operation has finished", str(e))
-                    if not under_way or time.monotonic() - began > READY_SECONDS:
-                        raise
-                    time.sleep(15 * PAUSE)
+                    self.stopped()  # A host that runs or stops may not let go of a disk.
+                except Trouble:
+                    pass  # It MAY have no instance. The remove says what is wrong.
+            for disk in (d.split(":")[0] for d in self.host.get("disks", [])):  # The operator retires no host that has one.
+                look = ("-DiscardWork",) if self.platform.startswith("linux/") else ()
+                self.patiently("disk", *here, "-Remove", disk, "-Confirm", f"{self.stack}:{disk}", *look)
+            self.patiently("retire", *here, "-Confirm", self.stack)
         for link in self.LINKS:
             drop_link(self.home / link)
         (self.home / self.CLIENT).unlink(missing_ok=True)  # This name alone. The laptop's own stays.
@@ -806,9 +831,15 @@ class Work:
             raise Refused(f"A size is one of {', '.join(SIZES)}")
         if bare and (any(s != "win" for s in systems) or size or first):
             raise Refused("A bare host is a Windows host with no GPU, and takes no size and no first work")
+        disks = job.get("disks") or []
+        if not isinstance(disks, list) or len(disks) > 4 or bare and disks \
+                or any(not any(fits(SYSTEMS[s][0], d) for s in systems) for d in disks):
+            raise Refused("A disk is <two words or more>:<GiB> on Linux and D:<GiB> to G:<GiB> on Windows, 32 to 512 GiB, "
+                          "4 at most")
         for commit in dict.fromkeys(commits):
             self.builds.bin(commit)  # Before any name is taken, so that a build that fails makes no host.
-        wanted = [(card, s, "abcdefghijkl"[n], c, size or SYSTEMS[s][1], bare) for s in systems for n, c in enumerate(commits)]
+        wanted = [(card, s, "abcdefghijkl"[n], c, size or SYSTEMS[s][1], bare, [d for d in disks if fits(SYSTEMS[s][0], d)])
+                  for s in systems for n, c in enumerate(commits)]
         names = self.all.reserve(wanted)
 
         def work(name, together):
@@ -1117,7 +1148,7 @@ def ec2(a):
     if a.command == "make":
         commits = [spool_of.commit(a.repo, a.commit)] + ([spool_of.commit(a.repo, a.against)] if a.against else [])
         job |= {"card": a.card, "systems": a.system.split(","), "commits": commits * a.times, "size": a.size,
-                "bare": a.bare, "first_work": a.first_work}
+                "bare": a.bare, "first_work": a.first_work, "disks": a.disk}
     elif a.command == "script":
         job |= {"name": a.host, "script": base64.b64encode(sys.stdin.buffer.read()).decode(), "timeout": a.timeout}
         timeout = a.timeout
@@ -1171,6 +1202,9 @@ def main():
     c.add_argument("--against", help="another, or the same, whose programs make host b")
     c.add_argument("--times", type=int, choices=range(1, 7), default=1, help="so many of each at once")
     c.add_argument("--size", choices=SIZES)
+    c.add_argument("--disk", action="append", default=[], metavar="NAME:GIB",
+                   help="a data disk, such as size-change-proof:32 on Linux and D:32 on Windows. Each start asks for it again, "
+                        "and the retire deletes it")
     c.add_argument("--bare", action="store_true", help="Windows: the first boot alone, with nothing of agentspace on it")
     c.add_argument("--first-work", action="store_true", help="after ready: a clone of agentspace and its first build")
     command("size", "Stops hosts, changes their size and times the start", hosts=True).add_argument(

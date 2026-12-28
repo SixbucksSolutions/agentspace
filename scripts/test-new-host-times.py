@@ -332,7 +332,20 @@ if NAME == "agentspace-operator":
             state = "stopping"
             write("polls.json", polls + 1)
         print("Instance  i\nState     " + state, file=sys.stderr)
+    elif ARGS[0] == "disk":
+        disks = read("disks.json", [])
+        name = ARGS[ARGS.index("-Remove") + 1]
+        platform = option("-Platform")
+        if option("-Confirm") != stack_of(platform) + ":" + name or ("-DiscardWork" in ARGS) != platform.startswith("linux/"):
+            sys.exit(1)
+        if any(x["state"] == "ready" for x in held()):
+            print("agentspace: The host did not let go of disk " + name + ", so it was not removed.", file=sys.stderr)
+            sys.exit(1)
+        write("disks.json", [d for d in disks if d != name])
     elif ARGS[0] == "retire":
+        if read("disks.json", []):
+            print("agentspace: Host still has disks, so it is not retired.", file=sys.stderr)
+            sys.exit(1)
         if not (H / ".aws" / "config").is_file():
             print("agentspace: No sign-in.", file=sys.stderr)
             sys.exit(1)
@@ -389,6 +402,7 @@ elif ARGS[:2] == ["lease", "create"]:
                           "reasons": [{"message": "No capacity. " + conf.get("said", "")}]}))
         sys.exit(0)
     record(platform)
+    write("disks.json", [ARGS[n + 1].split(":")[0] for n, x in enumerate(ARGS) if x == "--disk"])
     log(platform, steps())
     leases = held()
     leases.append({"id": str(len(leases)), "state": "pending" if conf.get("pending_first") else "ready"})
@@ -709,6 +723,10 @@ class Refusals(Lab):
                               (dict(card="06511"), "A card"), (dict(bare=True), "A bare host"),
                               (dict(systems=["gpu"], bare=True), "A bare host"),
                               (dict(systems=["win"], bare=True, size="xl"), "A bare host"),
+                              (dict(disks=["D:32"]), "A disk is"), (dict(disks=["proof:32"]), "A disk is"),
+                              (dict(disks=["made-up:31"]), "A disk is"), (dict(disks=["made-up:513"]), "A disk is"),
+                              (dict(disks="made-up:32"), "A disk is"), (dict(disks=["a-b:32 --x"]), "A disk is"),
+                              (dict(disks=["made-up:32"] * 5), "A disk is"), (dict(disks=[7]), "A disk is"),
                               (dict(systems=["win"], bare=True, first_work=True), "A bare host")):
             self.refused(mark, self.job("make", **dict(good, **change)), words)
         self.refused(mark, self.job("size", hosts=[ARM], size=None), "A size is one of")
@@ -753,7 +771,7 @@ class Refusals(Lab):
         timer = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(timer)
         hosts = timer.Hosts(self.path("own"))
-        name = hosts.reserve([(CARD, "arm", "a", NEW, "m", False)])[0]
+        name = hosts.reserve([(CARD, "arm", "a", NEW, "m", False, [])])[0]
         seen = hosts.one(name)
         self.assertEqual(seen["state"], "making")
         hosts.change(name, state="retired")
@@ -1086,6 +1104,29 @@ class Timing(Lab):
         row = json.loads(self.read(self.path("spool/times", name)))
         self.assertLess(row["ready_s"], 3)
         self.assertGreaterEqual(row["answer_s"], 3)
+
+    def test_a_data_disk_is_asked_for_at_each_start_and_goes_with_the_host(self):
+        self.relay()
+        self.make("--disk", "size-change-proof:32", "--disk", "D:64", systems="arm,win")
+        win = "v%s-win-01a" % CARD
+        self.assertEqual(self.ec2("size", ARM, win, "--size", "2xl")[0], 0)
+        for host, disk in ((ARM, "size-change-proof:32"), (win, "D:64")):
+            asked = [c["args"] for c in self.calls("lease", "create", host=host)]
+            self.assertEqual([[a[n + 1] for n, x in enumerate(a) if x == "--disk"] for a in asked], [[disk]] * 2)
+        code, said = self.ec2("retire", ARM, win)
+        self.assertEqual(code, 0, said)
+        self.assertEqual(len(self.calls("disk")), 2)
+        for host in (ARM, win):
+            self.assertEqual(self.read(os.path.join(self.home(host), ".agentspace/disks.json")), "[]")
+
+    def test_a_step_that_says_its_own_seconds_is_told_by_them(self):
+        self.relay()
+        self.conf(log={"a": [[0, "run begun"], [9, "deploy done type=m9g.xlarge seconds=8"], [5, "sync done seconds=77 reason=x"],
+                             [1, "run done"]]})
+        said = self.make()
+        self.assertIn("| `deploy done` | 8 |", said)
+        self.assertIn("| `sync done` | 77 |", said)
+        self.assertIn("| `run done` | 1 |", said)
 
     def test_a_gpu_host_asks_for_a_gpu_and_a_windows_host_is_xl(self):
         self.relay()

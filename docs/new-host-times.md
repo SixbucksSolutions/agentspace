@@ -47,6 +47,7 @@ $N make --card <card> --system arm --commit <new> --against <old>      # A pair,
 $N make --card <card> --system arm,amd,win --commit <new> --against <old> --times 3 --first-work
 $N make --card <card> --system win --bare --commit <new>                # The first boot alone, with nothing of agentspace on it
 $N build --commit <sha>                                                 # The laptop's build alone, ahead of a make
+$N make --card <card> --system arm --commit <sha> --disk size-change-proof:32   # D:32 on Windows; 32 to 512 GiB, 4 at most
 $N size <host> ... --size l
 $N restart <host> ...
 $N update <host> ... --commit <sha>
@@ -78,6 +79,7 @@ A host's name is `v<card>-<arm|amd|win|gpu>-<nn><letter>`. The letters of one `m
   stop itself for a day,** so with no relay running each MUST be retired by hand: `here retire --all`.
 - A host older than 4 hours takes no work but `retire`, and the relay retires it, once its work is done. When that fails, the
   relay tries again every 10 minutes, and each command on the EC2 host says `ALARM:` with the reason for an hour.
+- A data disk is asked for again at each `size`, `restart` and `update`. The retire deletes it with everything on it.
 - A retire waits for a run that is still under way, since such a run goes on when its relay has ended.
 - One work at a time on a host: a second one is refused. A retire of several leaves out the one at work, and names it.
 - A host's home on the laptop holds copies of the public key, `CLAUDE.md`, `regions.json` and `stack-parameters.json`, its
