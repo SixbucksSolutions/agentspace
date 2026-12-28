@@ -374,10 +374,10 @@ try {
   Test-WtCase 'Connection [D-CLOSED] [D-DROPPED] [D-DROPPED-LATE] [D-CONN-STAMP] [D-CONN-GONE]: A closed pipe is told to the command, a lost connection leaves it running to its own end, and neither is stamped after that' {
     foreach ($way in 'closed', 'lost', 'lost late', 'lost before the client looked') {
       $c = New-WtDesk
-      $sshd = Start-WtDeskProcess $c @('-Command', 'Start-Sleep -Seconds 120') @{ POWERSHELL_TELEMETRY_OPTOUT = '1' }
-      $sshdId = $sshd.Id
-      # Windows lets an ended process be opened for as long as anybody holds it, so it is let go here.
-      if ($way -clike '*looked') { $sshd.Kill(); [void]$sshd.WaitForExit(5000); $sshd.Dispose() }
+      # One that is gone is a number no process has, which Windows refuses as it does an ended one's. An ended one's own
+      # number can be another process's before the client looks, and the connection is then there.
+      $sshdId = 2147483644
+      if ($way -cnotlike '*looked') { $sshd = Start-WtDeskProcess $c @('-Command', 'Start-Sleep -Seconds 120') @{ POWERSHELL_TELEMETRY_OPTOUT = '1' }; $sshdId = $sshd.Id }
       $p = Start-WtDesk -Case $c -Arguments (Get-WtProbe @('until', $c.Note, '-11/-12', '9')) -Extra @{ AGENTSPACE_DESKTOP_CONNECTION = [string]$sshdId; AGENTSPACE_TOUCH_SECONDS = '1' }
       try {
         foreach ($stream in $p.StandardOutput.BaseStream, $p.StandardError.BaseStream) { Assert-Wt ($stream.Read([byte[]]::new(4), 0, 4) -gt 0) 'The command MUST have written' }
