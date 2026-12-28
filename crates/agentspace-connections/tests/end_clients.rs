@@ -1241,8 +1241,7 @@ fn waiting_child(lab: &Lab) -> Waiter {
 fn a_creation_stamp_is_never_later_than_a_precise_read_made_right_after_the_start() {
     // This is what makes it sound to compare a process's creation time, stamped by the kernel, with
     // a walk's look, read from the precise clock: a process whose stamp is later than the look was
-    // created after it, so it is not in the list the walk read. Conformance case R15 rests on it
-    // (test-unmet-release-ends-connections.ps1).
+    // created after it, so it is not in the list the walk read.
     let lab = Lab::new();
     let begun = win::precise_now();
     for n in 0..STAMPS {
@@ -1265,7 +1264,7 @@ fn a_creation_stamp_is_never_later_than_a_precise_read_made_right_after_the_star
 
 #[test]
 fn an_exit_stamp_lies_between_precise_reads_made_right_before_the_end_and_right_after_it() {
-    // The same for the kernel's exit stamp, which R15 compares with a walk's look too: a look later
+    // The same for the kernel's exit stamp, which can be compared with a walk's look too: a look later
     // than the stamp was made after the process had exited, and one made before it was ended is
     // earlier than the stamp.
     let lab = Lab::new();

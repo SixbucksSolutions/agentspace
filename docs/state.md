@@ -3226,8 +3226,8 @@ owns the file as a file.
 - **From v1.08 the text ends with ` last-look=<n>`** when a walk of the release read the process list
   (D172 K11, #0472): after driver.md's final period, the Windows file time, in decimal, at which the
   last such walk looked for the lease's clients. What it means and when it is absent are driver.md's.
-  **No program of agentspace reads it**: conformance case R15 does, which tells a client started
-  after that look from one the release missed.
+  **No program of agentspace reads it.** The conformance cases check its form, and it says to a person
+  which clients a release cannot have seen.
 - **Its bytes:** UTF-8 without a byte order mark, each line ending in one LF. **Opened for append,
   sharing read, write and delete**, as the guard's log is, and each line written whole, in one
   write at the end of the file. **A reader SHOULD share the same.**

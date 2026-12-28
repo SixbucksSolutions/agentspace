@@ -4141,9 +4141,10 @@ or read any other client on the machine it runs on. The cases are
 - **A repeated release of a `released` lease ends a client of its alias that remains** (R8).
 - **A client that comes back through the alias while the release ends the first is gone after the
   release** (R15; architect, 2026-11-21, for v0.08-T01, pins P23 and P26). The case assumes no
-  timing: its stand-in starts exactly one new matching client once its first is ended, and the case
-  asserts that no matching client is left and that the logged count is at least 2, never which
-  walk ended the second client. The second walk itself is proved by E0.08-T03-S04 (#0180)'s crate
+  timing: its stand-in starts exactly one new matching client once its first is ended, and lets the
+  release go on only when that client is there. The case asserts that no matching client is left and
+  that the logged count is 3, one of them a client that the stand-in holds meanwhile, never which walk
+  ended the one that came back. The second walk itself is proved by E0.08-T03-S04 (#0180)'s crate
   test ([docs/driver.md, How it is checked](driver.md#how-it-is-checked)).
 - **A connection that cannot be ended does not fail the release** (R7): the document and exit
   code are those of a release that ended nothing, and the credential is deleted. A connection that
