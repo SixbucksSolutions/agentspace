@@ -4120,9 +4120,9 @@ seconds, never while a slow step runs. **So the step's own bounds are the only b
     `timeout -k 10 120 amazon-cloudwatch-agent-ctl ...`, which sends TERM at 120 seconds and kills a
     ctl that ignores it 10 seconds later (D121, as amended); `timeout` then exits 124 or 137.
     Windows: the ctl is waited for 120 seconds (`$cloudWatchCtlLimitSeconds`, passed to
-    `Invoke-AgentspaceProgramLimited`), and past that its process tree is stopped with
-    `taskkill /T /F`, `taskkill.exe` named by its full path in the System32 folder; the step then
-    waits up to 10 seconds more for the ctl to end. A ctl stopped at its limit is the warning's
+    `Invoke-AgentspaceProgramLimited`), and past that it and all it started are ended by the job
+    object it was put in before it ran, never by a process number (#0612, #0634); the step then
+    waits up to 10 seconds more for them to end. A ctl stopped at its limit is the warning's
     `amazon-cloudwatch-agent-ctl did not finish applying cloudwatch-agent.json within 120 seconds and was stopped`.
     **Stopping it is safe because the record is not written**, so the next `sync` applies the config
     again. **The ctl's stdout and stderr are drained to nothing on both OSes** (D121, as amended at
@@ -4154,7 +4154,7 @@ seconds, never while a slow step runs. **So the step's own bounds are the only b
 | The download | 600 seconds, the whole download: `curl --max-time 600` | The connect, 600 seconds (`-TimeoutSec 600`), and any stall, 60 seconds under PowerShell 7 (`-OperationTimeoutSeconds 60`); not the whole body, so a slow but steady download runs until it ends |
 | The wait for dpkg's lock | 300 seconds: `apt-get -o DPkg::Lock::Timeout=300` | No such wait of agentspace's |
 | The package's install | Not bounded, never stopped: `apt-get`'s unpacking and the package's scripts | Not bounded, never stopped: `msiexec /i` |
-| The ctl's `fetch-config` | 130 seconds: `timeout -k 10 120` | 120 seconds, then the ctl's process tree stopped by `taskkill /T /F` (and up to 10 seconds for it to end) |
+| The ctl's `fetch-config` | 130 seconds: `timeout -k 10 120` | 120 seconds, then the ctl and all it started ended by their job object (and up to 10 seconds for them to end) |
 | The wait for the service to read `Running` | No such wait: the unit is read once, after the ctl | 30 seconds: `WaitForStatus('Running', ...)` |
 | In all | **1,030 seconds bounded (600 + 300 + 130), plus the package's install**, as the live check measures it | **About 760 seconds bounded (the connect's 600, the ctl's 120, about 10 for its stop, and the service's 30), plus a download's steady transfer and the package's install**, neither of the last two bounded; no Windows host has run it (D120, D121) |
 
@@ -12620,17 +12620,33 @@ still installs it on a host that lacks it. The install, in this order:
       `C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "C:\Program Files\Amazon\AmazonCloudWatchAgent\amazon-cloudwatch-agent-ctl.ps1" -a fetch-config -m ec2 -s -c file:<staging>\cloudwatch-agent.json`,
       `<staging>` the folder `install.ps1` runs from (Amazon's form; D121, Q3). **The ctl MUST be
       limited to `$cloudWatchCtlLimitSeconds`, 120 seconds** (D121, as amended): it is run by
-      `Invoke-AgentspaceProgramLimited`, which waits that long for it and, past that, stops its
-      process tree with `& $taskkill /T /F /PID $process.Id`, `$taskkill` exactly
-      `Join-Path ([Environment]::GetFolderPath('System')) 'taskkill.exe'`, never `taskkill` by
-      name, then waits up to 10 seconds more for it to end. Stopping it is safe: the record is not
-      written, so the next `sync` applies again. **The ctl's stdout and stderr MUST be drained to
-      nothing** (D121, as amended at the review), as Linux sends them to `/dev/null`:
-      `Invoke-AgentspaceProgramLimited` sets `RedirectStandardOutput` and `RedirectStandardError`
-      and calls `BeginOutputReadLine()` and `BeginErrorReadLine()` with no handler, in Windows
-      PowerShell 5.1's syntax, so the ctl's output reaches neither of `install.ps1`'s streams and a
-      full pipe never stops it. Its success puts nothing on `sync`'s stdout, and its failure puts the
-      step's one warning line alone on stderr.
+      `Invoke-AgentspaceProgramLimited`, which waits that long for it and, past that, ends it and
+      all it started with `TerminateJobObject`, then waits up to 10 seconds more for them to end.
+      Stopping it is safe: the record is not written, so the next `sync` applies again.
+      - **It MUST be ended by a job object, and `install.ps1` MUST NOT end any program by its
+        number** (#0612, #0634). Windows gives a number again soon after its program's end, and
+        `taskkill /T`, used until then, finds children by their parent's number alone, so it could
+        end another program, and it missed one whose own parent had ended. The function makes a job
+        with `CreateJobObjectW`, starts the ctl with `CreateProcessW` and `CREATE_SUSPENDED`, puts
+        it in the job with `AssignProcessToJobObject`, and only then lets it run with
+        `ResumeThread`, so all it starts is in the job too. **The job MUST NOT have a kill-on-close
+        limit**, so a ctl that ends in time leaves running what it started. The Win32 calls are C#
+        given to `Add-Type`, in C# 5, which Windows PowerShell 5.1 compiles too.
+      - **When any of that fails before the ctl has run** (`Add-Type`, the job, the start, the
+        assignment or the resume), the ctl, still suspended, is ended by the handle held since its
+        start, and its end is waited for. Then one warning line says so, `install.ps1: warning:
+        what <program> starts cannot be ended with it: <reason>; it is started without a job
+        object, and past its limit it alone is ended`, and the ctl is started the plain way, by
+        .NET's `Process.Start`, with the same limit, past which it alone is ended, by the handle
+        .NET holds. It never runs without a limit. **A ctl that has run MUST NOT be started again**,
+        so the resume is the last step that can lead there: what fails after it fails the step.
+      - **The ctl's stdout and stderr MUST be drained to nothing** (D121, as amended at the
+        review), as Linux sends them to `/dev/null`: the ctl gets `NUL` for its stdin, stdout and
+        stderr, so its output reaches neither of `install.ps1`'s streams, there is no pipe that
+        could fill and stop it, and it reads nothing of `sync`'s. The plain start sets
+        `RedirectStandardOutput` and `RedirectStandardError` and calls `BeginOutputReadLine()` and
+        `BeginErrorReadLine()` with no handler instead. Its success puts nothing on `sync`'s stdout,
+        and its failure puts the step's one warning line alone on stderr.
     - **Then, when the service's start type is not `Automatic`, runs `Set-Service -Name <service>
       -StartupType Automatic`**, since the MSI's start type is the only one Amazon's package sets
       and the agent MUST survive a stop and start of the host.
@@ -14672,11 +14688,18 @@ keeper's test
     `W-STALLALWAYS`, the key written with no condition); the ctl's
     one call through `Invoke-AgentspaceProgramLimited`, with `$CtlLimitSeconds` last; `msiexec`'s
     one call through `Invoke-AgentspaceProgram`, whose one wait is `$process.WaitForExit()` with
-    no limit and no stop; and `Invoke-AgentspaceProgramLimited`'s two lines
-    `$taskkill = Join-Path ([Environment]::GetFolderPath('System')) 'taskkill.exe'` and
-    `& $taskkill /T /F /PID $process.Id`, each exactly once (architect, 2026-11-30; plants
-    `W-TASKKILL-BARE`, a bare `taskkill`, and `W-TASKKILL-PID`, the PID from anything but
-    `$process`).
+    no limit and no stop; and how `Invoke-AgentspaceProgramLimited` ends its program (#0634), from
+    PowerShell's parse tree and from the C# compiler's of the C# it gives `Add-Type`: its calls that
+    make the job, start the program suspended, put it in the job, resume it, wait for it and end the
+    job, each exactly and in that order (plants `W-LIMIT-SUSPEND`, `W-LIMIT-RESUME` and
+    `W-LIMIT-END`), no limit set on the job (`W-LIMIT-CLOSE`), no way to the plain start once the
+    program has run (`W-LIMIT-TWICE`), and nothing in `install.ps1` that ends a program by its
+    number (`W-LIMIT-TASKKILL`, `W-LIMIT-STOPPROC` and `W-LIMIT-NUMBER` among them).
+  - **`Invoke-AgentspaceProgramLimited` is also run alone** (#0634), taken from the same parse tree
+    with the three helpers it calls, in a driver under Windows PowerShell 5.1 and again under
+    PowerShell 7, against a small program the test makes
+    ([conformance.md, `box/windows/`'s tests](conformance.md#boxwindowss-tests)). What the real ctl
+    does in a job, and with an empty stdin, only a real host shows.
   - **The hash cases pass the stand-in's own hash to install, and the script's pinned hash to
     refuse.**
   - **Step 10 runs under PowerShell 7 on a host, and the run cases under Windows PowerShell 5.1**,
@@ -14728,7 +14751,7 @@ operator sends and how it reads the answers; only the live check shows a Windows
 | The ctl's output drained (D121, as amended at the review): with a ctl stand-in that writes on both streams, a success putting the `Installed:` line alone on stdout, and a failure the step's warning alone on stderr and none of the ctl's lines on stdout | `box/windows` test, E1.0-T00-S03; plant `W-PASSTHROUGH` |
 | The wait for `Running` (D121, as amended at the review): `$cloudWatchServiceWaitSeconds` `30` (`W-WAITSECS`); its one call exactly (`W-NOWAIT`, `W-WAITFOREVER`); a service the ctl leaves starting, reading `Running` once waited for, reported installed (`W-NOWAIT`); a service that never reads it waited for once, with the case's limit, and the run ending within it (`W-WAITFOREVER`), then the "after the install" reason (`W-WAITCATCH`) and no record (`W-RECORD-EARLY`) | `box/windows` test, E1.0-T00-S03 |
 | The run cases kept off the laptop's services: every generated driver defining the `Get-Service` and `Set-Service` stand-ins ahead of its `try`, shown failing on a planted driver without them; every run passing the service name `AgentspaceTestCloudWatch` | `box/windows` test, E1.0-T00-S03 (architect, 2026-11-30) |
-| The bounds (D121, as amended): the download's exact call, `Invoke-WebRequest @download`, its hashtable exactly `-UseBasicParsing`, `-Uri`, `-OutFile` and `-TimeoutSec 600`, and `OperationTimeoutSeconds = 60` added to it once, only under exactly `$PSVersionTable.PSVersion.Major -ge 7`; `$cloudWatchCtlLimitSeconds` `120`, and the ctl's one call through `Invoke-AgentspaceProgramLimited` with it; a ctl that outlasts its limit stopped at it, reported with its reason and leaving the record as it was; `taskkill` by its full path and the PID from `$process`, each line exactly; `msiexec` waited for with no limit and never stopped | `box/windows` test, E1.0-T00-S03; plants `W-NOTIMEOUT`, `W-NOSTALL`, `W-STALLALWAYS`, `W-CTLSECS`, `W-CTLWAIT`, `W-MSILIMIT`, `W-TASKKILL-BARE` and `W-TASKKILL-PID` |
+| The bounds (D121, as amended): the download's exact call, `Invoke-WebRequest @download`, its hashtable exactly `-UseBasicParsing`, `-Uri`, `-OutFile` and `-TimeoutSec 600`, and `OperationTimeoutSeconds = 60` added to it once, only under exactly `$PSVersionTable.PSVersion.Major -ge 7`; `$cloudWatchCtlLimitSeconds` `120`, and the ctl's one call through `Invoke-AgentspaceProgramLimited` with it; a ctl that outlasts its limit stopped at it, reported with its reason and leaving the record as it was; the ctl started suspended, put in its job before it runs and ended with all it started by that job, which has no kill-on-close; the plain start, with its one warning, only for a ctl that has not run; nothing in `install.ps1` that ends a program by its number; `msiexec` waited for with no limit and never stopped | `box/windows` test, E1.0-T00-S03; plants `W-NOTIMEOUT`, `W-NOSTALL`, `W-STALLALWAYS`, `W-CTLSECS`, `W-CTLWAIT`, `W-MSILIMIT`, `W-LIMIT-TASKKILL`, `W-LIMIT-SUSPEND`, `W-LIMIT-RESUME`, `W-LIMIT-END`, `W-LIMIT-CLOSE` and `W-LIMIT-TWICE`, and, under both PowerShells, the `W-LIMIT-RUN` cases (E1.18-T01-S06) |
 | A host running only the agent, 3 CPU-seconds a check, read idle against the shipped `box/windows/idle.conf`: retired, the CPU is no longer read (D156 T8) and the proof stop's cases of `test-agentspace-idle-check.ps1` replace it | `box/windows/tests/test-agentspace-idle-check.ps1`, E1.0-T00-S03 (D121); E1.05-T01-S02 |
 | `delivery.rs`'s spec list naming `cloudwatch-agent.json`, so the operator carries it to a Windows host | Crate test of `agentspace-windows`, E1.0-T00-S03 |
 | The agent on a real Windows host: the ctl's `fetch-config -s` starting the service, the metrics in the console | Not shown in E1.0-T00-S03: no Windows host is made for it (D120). The first Windows host made after the install is its first run |
