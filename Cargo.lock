@@ -157,6 +157,7 @@ dependencies = [
  "agentspace-state",
  "agentspace-windows",
  "agentspace-zone",
+ "jsonschema",
  "serde_json",
  "tempfile",
 ]

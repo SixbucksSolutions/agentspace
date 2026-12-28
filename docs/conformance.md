@@ -2087,6 +2087,13 @@ each is run as `pwsh -NoProfile -File conformance/operator/<file>.ps1`.
   `test-unmet-host-provision-failures.ps1` a case with a typed seed**, a `ready` record holding an
   `instance_type`, which shows a failed step 4.2 removing the type the record held (#0204's
   review's N1).
+  - **`test-unmet-host-deploy-size.ps1` takes `-Case <wildcard>`** (#0633), so that several test
+    hosts can run its parts at once. The wildcard is matched against a case's key, `<row>.<part>`, or
+    `<row>-held[-<what>].<part>` for the ten cases that wait out `hosts.lock`'s 30 seconds. **The six
+    parts, `*.A` to `*.F`, hold 19, 54, 30, 14, 21 and 20 of its 158 results**, and took 79 to
+    108 seconds each on a Windows test host beside the whole file's 513 (measured once, 2026-12-28). Without `-Case` the file's results are as
+    they were. A run that gives `-Case` is not a complete run, and one that selects no case fails.
+    The keys and each part's rows are in the file's header.
   - **A stand-in `aws` shows the arguments the operator passes and the answers it reads, and no
     more**: no stand-in can show a host's type change (D70; [operator.md, Which checks show
     it](operator.md#which-checks-show-it)). CloudFormation changing the instance's type, the host
@@ -2575,7 +2582,8 @@ them. E0.06-T06-S01 removed the file, so each case now has one home.
   (`https://github.com/SixbucksSolutions/agentspace/schemas/state/v0/<file name>`) and has a title
   and a description. Every sample names a state schema, and a schema with a valid sample has at
   least one invalid one.
-  - **Today four state schemas have samples**: the host registry, the project list, from v0.10 the
+  - **Today eight state schemas have samples** (counted 2026-12-28, for #0633). Four of them are the
+    host registry, the project list, from v0.10 the
     lease state file, and from v0.12 the keeper's holder record, whose samples
     (`board-holder.state.linux-arm64.json`, `board-holder.state.platform.json` and two invalid)
     E0.12-T01-S02 added ([state.md, The host registry](state.md#the-host-registry),
@@ -2587,6 +2595,13 @@ them. E0.06-T06-S01 removed the file, so each case now has one home.
     lease state file's samples hold a board lease's `plan_source`** (D86; `leases.state.plan-source.json`, with
     its invalid ones), and the file's count is 139 at v0.10 and 163 at v0.11
     ([docs/runs/e0.11-t04-s03.md](runs/e0.11-t04-s03.md#the-schemas)).
+    The other four are [the regions file](state.md#the-regions-file)'s,
+    [a project's GitHub token](state.md#a-projects-github-token)'s,
+    [the Tailscale client](state.md#the-tailscale-client)'s and, from #0633 (#0613),
+    [the record of the sign-in's read](state.md#the-record-of-the-sign-ins-read)'s
+    (`sign-in-read.state`, 2 valid samples and 11 invalid ones), whose samples the keeper's tests read
+    too (`crates/agentspace-keeper/src/sign_in_tests.rs`). With them the file's count is 544 (514
+    without them).
   - **A state schema with no sample fails**, from #0213 (E0.10-T01-S03, 2026-11-24), **unless it is on the
     file's list of schemas known to have none**, so that a new schema, or one whose samples were removed,
     is never skipped silently. The list, `$knownWithoutSamples` in the file, holds five, each with where
@@ -3158,7 +3173,7 @@ or the row of [operator.md, Which checks show it](operator.md#which-checks-show-
 | `conformance/keeper/keeper-hosts-common.ps1` | No case: the helper the two files above dot-source after `keeper-common.ps1`, with the registry's writes and the stand-in `ssh-hosts-stub.cmd` | [keeper.md, Conformance cases for a host per project](keeper.md#conformance-cases-for-a-host-per-project) | #0157 |
 | `test-keeper.ps1`, `test-holder-environment.ps1`, `test-unmet-holder-dies-mid-pass.ps1` and `test-unmet-launch-request-full-paths.ps1`, in their registry mode (`-Registry None\|Box\|Both`, `Both` by default), with `keeper-common.ps1`'s four new helpers | H1, as each file's closing `keeper.md#log-lines` result in both modes ([A host per project: the keeper's v0.07 cases](#a-host-per-project-the-keepers-v007-cases)) | [keeper.md, Conformance cases for a host per project](keeper.md#conformance-cases-for-a-host-per-project), [Log lines](keeper.md#log-lines) | #0157 |
 | `conformance/keeper/test-unmet-holder-dies-mid-pass.ps1`, changed | No case of its own: its removal of `board-holder.json` between two passes tolerates the file's absence, so every removal in `conformance/keeper/` of a file that may be absent does | As before ([The keeper suite](#the-keeper-suite)) | #0138, carried by #0157 |
-| `conformance/schemas/test-state-schemas.ps1` | Every `schemas/state/*.schema.json` with samples: valid accepted, `invalid/` rejected for a schema reason, draft 2020-12, the state form of `$id`, a title and a description. **From v0.10 (E0.10-T01-S03, #0213) a state schema with no sample fails unless it is on the file's list of the five known to have none (six until E0.12-T01-S02 removed the holder record's, which has samples from v0.12), and the lease state schema's copy of the plan schema's `$defs` is checked word for word** ([The schemas check](#the-schemas-check)) | [state.md, The host registry](state.md#the-host-registry), [The project list](state.md#the-project-list), [The lease state file](state.md#the-lease-state-file), [The holder record](state.md#the-holder-record) | #0157; #0213 |
+| `conformance/schemas/test-state-schemas.ps1` | Every `schemas/state/*.schema.json` with samples: valid accepted, `invalid/` rejected for a schema reason, draft 2020-12, the state form of `$id`, a title and a description. **From v0.10 (E0.10-T01-S03, #0213) a state schema with no sample fails unless it is on the file's list of the five known to have none (six until E0.12-T01-S02 removed the holder record's, which has samples from v0.12), and the lease state schema's copy of the plan schema's `$defs` is checked word for word** ([The schemas check](#the-schemas-check)) | [state.md, The host registry](state.md#the-host-registry), [The project list](state.md#the-project-list), [The lease state file](state.md#the-lease-state-file), [The holder record](state.md#the-holder-record), [The record of the sign-in's read](state.md#the-record-of-the-sign-ins-read) | #0157; #0213; #0613 |
 
 - **`test-state-schemas.ps1` is not a `test-unmet-*` file**: it checks the package, so no build can
   fail it ([The schemas check](#the-schemas-check)).
@@ -4125,7 +4140,7 @@ and adds two process scripts (D28: process tools, not product).
 | File | What changed | Card |
 |---|---|---|
 | `conformance/lease-cli/test-stable-alias-lease-commands.ps1` | **A case's plant tag MUST name only a plant the case fails on**, and `(no plant: <why>)` names the rule a case guards that no plant breaks. The 11 cases that passed on their tagged plant (pl03 one, pl06 five, pl07 one, pl10 one, pl14 two, and pl08 one, which #0285 did not list) were each given a stronger assertion, the tag of a plant they fail on, or `(no plant: ...)`. Against the plants rebuilt from the file's own plant table, every tagged case fails on its plant and none passes; against the base, 118 passed | #0296 |
-| `scripts\plant-verdict.ps1` | No case: it reads a plant run's masked output and refuses a verdict with any tagged PASS, or with no tagged FAIL, or with no PASS or FAIL line at all | #0296 |
+| `scripts\plant-verdict.ps1` | No case: it reads a plant run's masked output and refuses a verdict with any tagged PASS, or with no tagged FAIL, or with no PASS or FAIL line at all. From #0633 it takes a whole tag as well as an ID, and refuses an ID that names two plants in the output ([v1.18-T01-S05's](#v118-t01-s05s-checks-that-can-fail)) | #0296; #0596 |
 | `scripts\fmt-check.ps1` | No case: `cargo fmt -p <member> --check` for every workspace member read from `cargo metadata`, failing on a formatting difference and on os error 206 alike | #0296 |
 
 - **A plant's verdict MUST be read with `scripts\plant-verdict.ps1`**, never from a count of
@@ -4450,8 +4465,9 @@ request's body).
   that holds a digit and both letter cases into `<token>` (`scripts\live\mask.ps1`, rule 17), and
   `plant-verdict.ps1` reads masked output only, so a longer tag is never seen: `R1b`'s first tag was 33.
   **A case that no plant of the table can reach says `(no plant: <why>)`**, never a tag it cannot fail on.
-  **A tag MUST open its own parentheses**, `(plant <id>-<name>)`: `plant-verdict.ps1` reads only that form,
-  so a tag inside other words, such as `(step 1; plant ...)`, is never counted. Two were found that way.
+  **A tag MUST be written `(plant <id>-<name>)` or `(plants <id>-<name>, <id>-<name>)`**, in parentheses of its own
+  or after other words and a `;`, such as `(step 1; plant <id>-<name>)`. `plant-verdict.ps1` reads both from #0633
+  (#0596); until then a tag after other words was never counted, so a tagged PASS could hide there.
 - **`[control]` proves nothing.** The table below was checked rule by rule against the code: for each
   rule, the line its plant breaks is named, and a case is listed against it only when its run passes
   through that line.
@@ -4946,7 +4962,7 @@ block for `lease create`, and driver.md's [What it supports](driver.md#what-it-s
   on linux/arm64 and linux/amd64.` (from #0575; `s, m, l, xl and 2xl` from v1.13, D193; `s, m, l and xl` until then), and the help's `--size` row and closing paragraph say the same of `xs`. **From #0573
   `windows/amd64` has its own message**, and no size under `xl` ([v1.15-T02-S11's](#v115-t02-s11s-cases-and-plants)).
 - **A case that a plant is meant to fail on names it, in the form `scripts\plant-verdict.ps1` reads**:
-  `(plant <id>-<name>)` or `(plants <id>-<name>, <id>-<name>)`, opening its own parentheses, each tag shorter than
+  `(plant <id>-<name>)` or `(plants <id>-<name>, <id>-<name>)`, each tag shorter than
   32 characters (the live mask hides a longer one). **A plant's verdict MUST be read with that script**: every case
   tagged with it fails, and none passes. **A tag MUST name only a plant its case fails on**, and a case that
   asserts a size by a count of agents takes its tag from `conformance/lease-cli/plan-size-plants.ps1`, a table
@@ -8102,6 +8118,27 @@ operator ([theirs](../conformance/operator/plants/README.md#the-v117-disk-plants
   `test-lease-disks.ps1`, whose full run has a resync warning there.
 - **No case shows a real volume** or what AWS gives one made with these figures: the live check before the install does
   (D234 L4).
+
+### v1.18-T01-S05's: checks that can fail
+
+RFC 2119 keywords; the capitals are load-bearing. #0633 mends checks that passed whatever they were given. It changes
+no program.
+
+- **A plant's verdict** (#0596). `scripts/plant-verdict.ps1` reads a tag wherever its list stands in the brackets, and
+  its header gives the whole rule. **`-Plant` takes an ID or a whole tag, and the whole tag SHOULD be given**, since two
+  plants can share an ID: `gp1` is `gp1-driver-no-gpu` in the lease CLI's lane and `gp1-2xl-gets-xl-type` in the
+  operator's. An ID that names two in one output is no verdict, exit 2. Its test is `scripts/test-plant-verdict.ps1`.
+- **A function that gives its lines as one object** (#0597). `Get-HpLines`, `Read-LogLines` and others end in `, $lines`,
+  so that `$x = f` keeps a list of one line a list. **Where the lines are piped, walked or counted, the call MUST stand in
+  parentheses**, `(f) | Where-Object ...`, or be assigned first. Bare, the next command gets every line at once, and what
+  it lets through counts as 0 or 1 whatever the lines hold.
+- **`scripts/test-line-checks.ps1` searches `conformance`, `box/windows` and `scripts` for such calls with PowerShell's
+  parser, and MUST exit 0 on a head that changes a `.ps1` file there.** It also runs the three checks that #0597 mended
+  on a stderr without their line, with it twice and with it once.
+- **What it found**, at 9c600ec8: the three of the operator's lane, `test-gpu-setup.ps1`, `gpu-setup-common.ps1` and
+  `test-unmet-host-provision-refused.ps1`, and six of the keeper's. One of those six could not fail as it says:
+  `test-keeper.ps1`'s rotation case, which says that one `rotated` line is logged and would have taken two for one. The
+  other five gave the right answer, and stand in parentheses now all the same.
 
 ## The gaps
 

@@ -170,8 +170,7 @@ if (Get-Selected 'install-once') {
     $r = Invoke-GsProvision $h $s
     $p = New-HpProblems
     Add-HpRunProblems $p $r 1
-    $start = "agentspace: The GPU setup of $hostId failed at its desktop: its command got no answer ("
-    if (@(Get-HpLines $r.Stderr | Where-Object { $_.StartsWith($start, [StringComparison]::Ordinal) }).Count -ne 1) { $p.Add("Stderr does not say once that the desktop's command got no answer. Found: $(Format-GsText $r.Stderr)") }
+    Add-GsStderrStartProblem $p $r "agentspace: The GPU setup of $hostId failed at its desktop: its command got no answer (" "the desktop's command got no answer"
     Add-GsAskedProblem $p $s 'driver check,desktop check,viewer check,desktop install'
     Write-HpProblems $name $p
   }

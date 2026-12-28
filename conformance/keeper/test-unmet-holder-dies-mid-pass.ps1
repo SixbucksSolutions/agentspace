@@ -193,7 +193,7 @@ function Write-Missed([int]$Attempt, [string]$What) {
       $held = $null
       try {
         $started = Wait-Until { @(Get-ActionTimes (Read-LogLines) 'started').Count -ge 1 } 60 $p
-        if (-not $started) { Add-Check $false 'The keeper starts a holder for the ready lease' "No started line appeared, because the keeper ended or 60 seconds passed. The log ends: $((Read-LogLines | Select-Object -Last 3) -join ' | ')"; $concluded = $true; continue }
+        if (-not $started) { Add-Check $false 'The keeper starts a holder for the ready lease' "No started line appeared, because the keeper ended or 60 seconds passed. The log ends: $(((Read-LogLines) | Select-Object -Last 3) -join ' | ')"; $concluded = $true; continue }
         # The record is read only once the check holds the lock, which is after the pass has let it go.
         $held = Lock-PassLock $p
         if (-not $held) { $missed = 'The check could not take board-holder.lock.'; continue }
@@ -202,7 +202,7 @@ function Write-Missed([int]$Attempt, [string]$What) {
         # event: the look before it found the holder alive, and the keeper is now in its 1-second
         # interval. The next look comes about a second after it, and the pass after that look waits
         # for the lock for 10 seconds again.
-        $skipped = Wait-Until { @(Read-LogLines | Where-Object { $_ -cmatch ' skipped lease=- alias=- pid=- reason=locked\z' }).Count -ge 1 } 60 $p
+        $skipped = Wait-Until { @((Read-LogLines) | Where-Object { $_ -cmatch ' skipped lease=- alias=- pid=- reason=locked\z' }).Count -ge 1 } 60 $p
         if (-not $skipped) { $missed = 'The keeper logged no skipped line while the check held the lock.'; continue }
         $index = Get-FirstIndex (Read-LogLines) ' skipped lease=- alias=- pid=- reason=locked\z'
         $watch = [Diagnostics.Stopwatch]::StartNew()
@@ -237,7 +237,7 @@ function Write-Missed([int]$Attempt, [string]$What) {
       $held = $null
       try {
         $started = Wait-Until { @(Get-ActionTimes (Read-LogLines) 'started').Count -ge 1 } 60 $p
-        if (-not $started) { Add-Check $false 'The keeper starts a holder for the ready lease' "No started line appeared, because the keeper ended or 60 seconds passed. The log ends: $((Read-LogLines | Select-Object -Last 3) -join ' | ')"; $concluded = $true; continue }
+        if (-not $started) { Add-Check $false 'The keeper starts a holder for the ready lease' "No started line appeared, because the keeper ended or 60 seconds passed. The log ends: $(((Read-LogLines) | Select-Object -Last 3) -join ' | ')"; $concluded = $true; continue }
         $index = Get-FirstIndex (Read-LogLines) ' started '
         # The keeper's next look is 5 seconds after its pass, and reads the process only. The record
         # goes while the lock is held, so that no pass is running, and the holder keeps running. It is

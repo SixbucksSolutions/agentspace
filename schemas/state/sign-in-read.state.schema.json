@@ -1,0 +1,23 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/SixbucksSolutions/agentspace/schemas/state/v0/sign-in-read.state.schema.json",
+  "title": "The record of the sign-in's read (laptop, internal)",
+  "description": "<state folder>\\sign-in-read.json (D215 E1): the time of the keeper's last read of when the AWS sign-in ends, so that a keeper started again within the day does not read again. Internal: written by agentspace-keeper at the end of every read, a failed one included, replaced atomically, and read by the keeper alone. One object, then LF. It holds the version and that time, and nothing else: no end of a sign-in, account, region, profile or ID. The reader is stricter than this schema: it also refuses a version written in any way but 0, such as 0.0, 0e0 or -0, a day the month lacks, and a byte order mark, and a time that lies after now is no known read to it. It does not refuse a member named twice, which a schema cannot state: it takes the last. No program carries this schema. Anchored patterns end with $(?!\\n). See docs/state.md, \"The record of the sign-in's read\".",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "version",
+    "read_at"
+  ],
+  "properties": {
+    "version": {
+      "description": "The format's version. 0 until a change that an older reader would misread.",
+      "const": 0
+    },
+    "read_at": {
+      "description": "The UTC second at the end of the last read, in the contract's time form, YYYY-MM-DDTHH:MM:SSZ.",
+      "type": "string",
+      "pattern": "^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])T([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]Z$(?!\\n)"
+    }
+  }
+}

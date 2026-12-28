@@ -294,8 +294,9 @@ function Add-RsLastLineProblem($P, $Run, [string]$Message) {
   if ($lines.Count -eq 0 -or $lines[-1] -cne "agentspace: $Message") { $P.Add("The last line of stderr is not: agentspace: $Message") }
 }
 # The text is on stderr in one line: the failed call's own, which nothing prints again.
+# Get-HpLines gives its lines as one object, so it MUST stand in parentheses where it is piped (#0597).
 function Add-RsPrintedOnceProblem($P, $Run, [string]$Text) {
-  $n = @(Get-HpLines $Run.Stderr | Where-Object { $_.Contains($Text) }).Count
+  $n = @((Get-HpLines $Run.Stderr) | Where-Object { $_.Contains($Text) }).Count
   if ($n -ne 1) { $P.Add("The failed call's text is in $n lines of stderr, not one") }
 }
 function Add-RsNoIdProblem($P, $Run, $Log) {

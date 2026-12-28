@@ -71,7 +71,11 @@ function Format-GsLease($Lease) { if ($null -eq $Lease) { 'no lease' } else { Fo
 function Add-GsShapeProblem($P, $Lines, [string]$Want) { if ((Get-GsShape $Lines) -cne $Want) { $P.Add("The log's lines are not: $Want. Found: $(Format-GsLog $Lines)") } }
 function Add-GsAskedProblem($P, $S, [string]$Want) { $got = @(Get-HpGpuAsked $S) -join ','; if ($got -cne $Want) { $P.Add("The GPU sends are not: $Want. Found: $(Format-GsText $got)") } }
 function Add-GsRestProblem($P, $Lines, [string]$Step, [string]$Outcome, [string]$Want) { $got = @(Get-GsRest $Lines $Step $Outcome) -join '|'; if ($got -cne $Want) { $P.Add("The $Step $Outcome line does not end:$Want. Found: $(Format-GsText $got)") } }
-function Add-GsStderrProblem($P, $Run, [string]$Message) { $n = @(Get-HpLines $Run.Stderr | Where-Object { $_ -ceq $Message }).Count; if ($n -ne 1) { $P.Add("Stderr holds this line $n times and not once: $Message Found: $(Format-GsText $Run.Stderr)") } }
+# Get-HpLines gives its lines as one object, so it MUST stand in parentheses where it is piped: bare, the next command is
+# handed every line at once and counts them as one (#0597).
+function Add-GsStderrProblem($P, $Run, [string]$Message) { $n = @((Get-HpLines $Run.Stderr) | Where-Object { $_ -ceq $Message }).Count; if ($n -ne 1) { $P.Add("Stderr holds this line $n times and not once: $Message Found: $(Format-GsText $Run.Stderr)") } }
+# A problem when stderr does not hold one line, and one only, that starts with $Start. $What says what that line tells.
+function Add-GsStderrStartProblem($P, $Run, [string]$Start, [string]$What) { $n = @((Get-HpLines $Run.Stderr) | Where-Object { $_.StartsWith($Start, [StringComparison]::Ordinal) }).Count; if ($n -ne 1) { $P.Add("Stderr does not say once that $What, but in $n lines. Found: $(Format-GsText $Run.Stderr)") } }
 function Add-GsLeaseProblem($P, $H, [string]$Id, [string]$What, [string]$State, [string]$Code = '') {
   $l = Get-GsLease $H $Id
   if ($null -eq $l -or $l['state'] -cne $State -or ($Code -and @($l['reasons'])[0]['code'] -cne $Code)) { $P.Add("$What is not $State$(if ($Code) { " with $Code" }). Found: $(Format-GsLease $l)") }

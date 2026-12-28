@@ -556,7 +556,7 @@ $farFuture = '2099-01-01T00:00:00Z'
     Write-Result ($old.Exists -and $old.Length -eq $size) 'Rotation: The old log is now board-holder-ssh.swimcoach.log.1, whole'
     $small = Wait-Until { $f = [IO.FileInfo]::new($sshLog); $f.Exists -and $f.Length -lt 4096 -and ((Get-Content -LiteralPath $sshLog -Raw) -match 'stub-started') } 30
     Write-Result $small 'Rotation: The new holder writes a new board-holder-ssh.swimcoach.log, under 4 KB'
-    $rotated = @(Read-LogLines | Where-Object { $_ -cmatch '\A\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ rotated lease=- alias=- pid=- host=swimcoach\z' })
+    $rotated = @((Read-LogLines) | Where-Object { $_ -cmatch '\A\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ rotated lease=- alias=- pid=- host=swimcoach\z' })
     Write-Result ($rotated.Count -eq 1) "Rotation: One line ""rotated lease=- alias=- pid=- host=swimcoach"" is logged (got $($rotated.Count))"
   }
 
@@ -873,7 +873,7 @@ $farFuture = '2099-01-01T00:00:00Z'
       # (keeper.md, "Locks"), so a release a few seconds late still falls inside the second pass's wait.
       # The deadline is 5 minutes, for a laptop running three copies of the suite; the wait ends early if
       # the keeper has exited.
-      if (-not $script:mut) { $sawSkip = Wait-Until { @(Read-LogLines | Where-Object { $_ -cmatch ' skipped .*reason=locked' }).Count -ge 1 } 300 $p }
+      if (-not $script:mut) { $sawSkip = Wait-Until { @((Read-LogLines) | Where-Object { $_ -cmatch ' skipped .*reason=locked' }).Count -ge 1 } 300 $p }
     } finally { if ($held) { $held.Dispose() } }
     # The keeper ends by itself after its -MaxPasses passes: wait for that exit, never for a time.
     $code = Wait-Watch $p 600

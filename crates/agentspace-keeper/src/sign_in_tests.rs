@@ -1058,6 +1058,122 @@ fn a_record_that_is_no_known_read_is_read_past() {
     assert!(w.calls().is_empty());
 }
 
+// ---------------------------------------------------------------------------------------------
+// The record and its schema (schemas/state/sign-in-read.state.schema.json). The schema and its
+// samples are read from the repository at test time; no program carries them.
+
+fn state_schemas() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../schemas/state")
+}
+
+fn record_schema() -> jsonschema::Validator {
+    let text = std::fs::read_to_string(state_schemas().join("sign-in-read.state.schema.json"))
+        .expect("The schema is readable");
+    let schema: serde_json::Value = serde_json::from_str(&text).expect("The schema is JSON");
+    jsonschema::draft202012::new(&schema).expect("The schema compiles")
+}
+
+/// The schema's samples in `schemas/state/samples` (`sub` is `""` or `"invalid"`): each name and
+/// its bytes. It MUST find one, so an empty or renamed folder is no pass.
+fn record_samples(sub: &str) -> Vec<(String, Vec<u8>)> {
+    let mut samples: Vec<(String, Vec<u8>)> =
+        std::fs::read_dir(state_schemas().join("samples").join(sub))
+            .expect("The samples folder is readable")
+            .map(|e| e.unwrap())
+            .map(|e| (e.file_name().to_string_lossy().into_owned(), e.path()))
+            .filter(|(name, _)| name.starts_with("sign-in-read.state.") && name.ends_with(".json"))
+            .map(|(name, path)| (name, std::fs::read(path).expect("The sample is readable")))
+            .collect();
+    samples.sort();
+    assert!(!samples.is_empty(), "No sample in samples/{sub}");
+    samples
+}
+
+/// What a keeper reads from a record of these bytes.
+fn read_of(bytes: &[u8]) -> Option<i64> {
+    let p = Place::bare();
+    std::fs::write(p.state.join(READ_FILE), bytes).unwrap();
+    read_record(&p.state)
+}
+
+/// What the keeper writes at the end of a read meets the schema, and is its sample byte for byte
+/// when the clock says the sample's time.
+#[test]
+fn the_record_the_keeper_writes_meets_its_schema() {
+    let (p, w) = (Place::new(), world());
+    w.once(&p);
+    let written = std::fs::read(p.state.join(READ_FILE)).unwrap();
+    let value: serde_json::Value = serde_json::from_slice(&written).unwrap();
+    let errors: Vec<String> = record_schema()
+        .iter_errors(&value)
+        .map(|e| e.to_string())
+        .collect();
+    assert!(errors.is_empty(), "Schema errors: {errors:?} in {value}");
+    let sample = record_samples("")
+        .into_iter()
+        .find(|(name, _)| name == "sign-in-read.state.keeper-written.json")
+        .expect("The sample of the keeper's bytes");
+    assert_eq!(
+        String::from_utf8(written).unwrap(),
+        String::from_utf8(sample.1).unwrap()
+    );
+}
+
+/// Every valid sample meets the schema and is read as its time. Every invalid one is refused by the
+/// schema and is no known read to the keeper.
+#[test]
+fn the_keeper_reads_the_schemas_samples_as_the_schema_says() {
+    let schema = record_schema();
+    for (name, bytes) in record_samples("") {
+        let value: serde_json::Value = serde_json::from_slice(&bytes).expect(&name);
+        assert!(schema.is_valid(&value), "{name} does not meet the schema");
+        let time = value["read_at"].as_str().expect(&name);
+        let time = agentspace_state::parse_time(time).expect(&name);
+        assert_eq!(read_of(&bytes), Some(time), "{name}");
+    }
+    for (name, bytes) in record_samples("invalid") {
+        let value: serde_json::Value = serde_json::from_slice(&bytes).expect(&name);
+        assert!(!schema.is_valid(&value), "invalid/{name} meets the schema");
+        assert_eq!(read_of(&bytes), None, "invalid/{name}");
+    }
+}
+
+/// Where the reader and the schema differ, as the schema's description says: what a schema cannot
+/// refuse and the reader does, and a member named twice, which the reader takes.
+#[test]
+fn the_reader_is_stricter_than_the_schema_where_said() {
+    let schema = record_schema();
+    for text in [
+        r#"{"version":0.0,"read_at":"2026-12-27T15:00:00Z"}"#,
+        r#"{"version":0e0,"read_at":"2026-12-27T15:00:00Z"}"#,
+        r#"{"version":-0,"read_at":"2026-12-27T15:00:00Z"}"#,
+        r#"{"version":0,"read_at":"2026-02-30T15:00:00Z"}"#,
+        r#"{"version":0,"read_at":"2026-02-29T15:00:00Z"}"#,
+    ] {
+        let value: serde_json::Value = serde_json::from_str(text).unwrap();
+        assert!(schema.is_valid(&value), "{text}");
+        assert_eq!(read_of(text.as_bytes()), None, "{text}");
+    }
+    // Both refuse these.
+    for text in [
+        r#"{"version":0,"read_at":"2026-12-31T23:59:60Z"}"#,
+        r#"{"version":0,"read_at":"2026-12-27T24:00:00Z"}"#,
+        r#"{"version":0,"read_at":"2026-12-27T15:00:00z"}"#,
+        r#"{"version":0,"read_at":"2026-12-27t15:00:00Z"}"#,
+    ] {
+        let value: serde_json::Value = serde_json::from_str(text).unwrap();
+        assert!(!schema.is_valid(&value), "{text}");
+        assert_eq!(read_of(text.as_bytes()), None, "{text}");
+    }
+    // A byte order mark is no matter of the document's, so no schema's; the reader refuses it.
+    assert_eq!(read_of(format!("\u{feff}{RECORD}").as_bytes()), None);
+    // A member named twice: the reader takes the last.
+    let twice = r#"{"version":1,"version":0,"read_at":"2026-12-27T15:00:00Z"}"#;
+    assert_eq!(read_of(twice.as_bytes()), Some(now_s()));
+    let twice = r#"{"version":0,"version":1,"read_at":"2026-12-27T15:00:00Z"}"#;
+    assert_eq!(read_of(twice.as_bytes()), None);
+}
+
 /// A clock set back after a read makes it due.
 #[test]
 fn a_clock_set_back_reads_again() {
