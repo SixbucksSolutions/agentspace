@@ -317,7 +317,9 @@ mod tests {
         dir
     }
 
-    /// [`replace_file_with`] over `replace`, with the system's own temporary file.
+    /// [`replace_file_with`] over `replace`, with the system's own temporary file and no open first: a
+    /// test of the retry counts tries within a short wait, and a scan of the file that the open
+    /// waits for would take a part of it.
     fn replacing(
         path: &Path,
         bytes: &[u8],
@@ -332,7 +334,7 @@ mod tests {
             every,
             replace,
             &sys::create_temp_file,
-            sys::OPEN_FIRST,
+            None,
         )
     }
 
@@ -392,7 +394,7 @@ mod tests {
         fs::create_dir(&file).unwrap();
         let start = Instant::now();
         assert!(write_atomically(&file, b"1\n").is_err());
-        assert!(start.elapsed() < Duration::from_secs(2));
+        assert!(start.elapsed() < REPLACE_WAIT, "It waited");
         assert_eq!(leftovers(&dir), ["x.json"]);
         assert!(file.is_dir());
         let _ = fs::remove_dir_all(&dir);
@@ -459,21 +461,23 @@ mod tests {
         let dir = folder("held");
         let file = dir.join("x.json");
         fs::write(&file, b"old").unwrap();
-        let mut tries = 0u32;
+        let mut tried: Vec<Instant> = Vec::new();
         let mut held = |_: &File, _: &Path, _: &Path| {
-            tries += 1;
+            tried.push(Instant::now());
             Err(ReplaceFailure::Held(32))
         };
-        let wait = Duration::from_millis(300);
+        let wait = Duration::from_secs(1);
         let every = Duration::from_millis(50);
-        let began = Instant::now();
         let e = replacing(&file, b"new", wait, every, &mut held).unwrap_err();
-        let took = began.elapsed();
         assert_eq!(e, WriteFailure::StayedInUse(32));
-        assert!(took >= wait, "{took:?}");
-        assert!(took < wait + Duration::from_millis(500), "{took:?}");
-        // About one try every 50 milliseconds: never more often, and not far fewer.
-        assert!((4..=8).contains(&tries), "{tries} tries");
+        // From the first try, which the wait starts just before, so that a slow disk under the
+        // temporary file is no part of it. A busy machine makes the gaps longer and never shorter.
+        let took = *tried.last().unwrap() - tried[0];
+        assert!(took >= wait - every, "{took:?}");
+        assert!(took < Duration::from_secs(10), "{took:?}");
+        // One try every 50 milliseconds: never more often, and more than a few.
+        let tries = tried.len();
+        assert!((5..=22).contains(&tries), "{tries} tries");
         assert_eq!(fs::read(&file).unwrap(), b"old");
         assert_eq!(leftovers(&dir), ["x.json"]);
         let _ = fs::remove_dir_all(&dir);
@@ -561,7 +565,7 @@ mod tests {
         let e = replacing(&file, b"new", REPLACE_WAIT, RETRY_EVERY, &mut other).unwrap_err();
         assert_eq!(e, WriteFailure::CannotReplace(2));
         assert_eq!(tries, 1);
-        assert!(began.elapsed() < Duration::from_secs(1));
+        assert!(began.elapsed() < REPLACE_WAIT, "It waited");
         assert_eq!(fs::read(&file).unwrap(), b"old");
         assert_eq!(leftovers(&dir), ["x.json"]);
         let _ = fs::remove_dir_all(&dir);

@@ -138,8 +138,10 @@ fn a_write_onto_a_read_only_target_fails_at_once() {
 
     let outcome = match &result {
         Ok(()) => "the write succeeded".to_string(),
-        Err(e) if took >= Duration::from_secs(1) => {
-            format!("the write failed only after 1 s: {e}")
+        // Less than the 5 seconds a write waits for a file in use. Opening the file first can take a
+        // second or more of them while a virus scanner reads it (#0636).
+        Err(e) if took >= Duration::from_secs(4) => {
+            format!("the write failed only after 4 s: {e}")
         }
         Err(e) if !e.to_string().starts_with("the file could not be replaced") => {
             format!("the write failed with another text: {e}")

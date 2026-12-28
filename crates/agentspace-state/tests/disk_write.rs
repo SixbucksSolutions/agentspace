@@ -305,8 +305,8 @@ impl Drop for ReadOnly {
 
 #[test]
 fn a_read_only_file_fails_write_at_once_as_unwritable_with_no_temporary_file() {
-    // The POSIX rename reports a held target as a sharing violation, never as access denied, so
-    // access denied is a real refusal that waiting does not change: it is not tried again.
+    // Access denied on a read-only file is a real refusal that waiting does not change: it is not
+    // tried again. Opening the file first can take a second or more while a virus scanner reads it.
     let t = sandbox();
     let path = t.path().join("leases.json");
     let original = bytes_of(vec![ready(ID_A, "demo")]);
@@ -322,8 +322,8 @@ fn a_read_only_file_fails_write_at_once_as_unwritable_with_no_temporary_file() {
         describe(&r)
     );
     assert!(
-        waited < Duration::from_secs(2),
-        "Failed only after {waited:?}, expected at once"
+        waited < Duration::from_secs(8),
+        "Failed only after {waited:?}, expected well within the 10 s a file in use is waited for"
     );
     assert!(
         temp_files_in(t.path()).is_empty(),
