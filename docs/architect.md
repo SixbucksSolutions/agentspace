@@ -736,7 +736,11 @@ deliberately red tests green.** A dev lead's brief carries these.
 6. **Ask the question that can change the design first.** A measurement that decides whether a piece of code is needed runs on the first commit that can answer it, as a draft, while the rest of the story goes on.
 7. **Use every system that the change reaches,** Linux as well as Windows. A system that was not run is named as not run.
 8. **The laptop runs only what nothing else can** (D211 R1, R2), and that starts first, since it is the part that no fleet makes shorter.
-9. **Every host is a throwaway:** it holds no credential (D211 R4), is named for its card, and is retired when its use ends.
+9. **Test hosts MUST be terminated, not only stopped, as soon as the code they test is in production, and their storage MUST NOT exist for more than 3 to 4 hours, the shorter the better** (Terry, 2026-12-28: "I have no issies with a 24 or 240 fleet host -- _as long as_ its storage exists for 3-4 hours max, shorter the better"). A stopped host's disks are still paid for. **Whichever comes first ends them:**
+   - Their last check has passed, and nothing left to do needs them. When the install has to wait for something else, they do not wait with it.
+   - The code is installed.
+   - 4 hours have gone by since they were made. What is still untested then gets a new fleet when it is ready, since 24 took 23 minutes to make.
+   A host is retired, which deletes its disks (`agentspace-operator retire`), and AWS is then read to show that no disk of it is left. Each holds no credential (D211 R4) and is named for its card.
 10. **Get the words ahead.** Terry's go-ahead for the number of hosts, their license, every retire and the disks goes in one paste, before the key.
 
 **What it was worth in v1.17-T01,** as far as it had run at 6:05am on 2026-12-28:

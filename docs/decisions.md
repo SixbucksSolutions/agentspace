@@ -11808,4 +11808,6 @@ RFC 2119 keywords; the capitals are load-bearing. Terry, 2026-12-28, during v1.1
 
 - **The guideline is ten rules in [architect.md](architect.md#aws-resources-that-cut-the-time-to-production),** which every layout SHOULD follow. It makes one way of working of D211 (test hosts), D221 Z7 (resources go to what the work waits on) and D234's G1, G2 and U6 (measure early and all at once; idle hosts sleep).
 - **D234 U6 was for one turn, and holds for every release from here on:** a host with nothing to run is stopped.
+- **Test hosts are terminated as soon as the code is in production, and their storage lives 3 to 4 hours at the most** (Terry, the same day: "**Terminte** (not stop!) test resources as soon as the code is deployed to prod"). The number of hosts is not the limit, "24 or 240", but how long their disks exist is. An install that waits for something else does not keep them (architect).
+- **For v1.17-T01 it means:** the 24 hosts were made from 5:24am, so every one of them, and the gate's two that are left, MUST be retired by 9:24am, whether v1.17 is installed by then or not.
 - **What is still asked of Terry each time:** the number of hosts, Microsoft's license for the Windows ones (D211 R6), and the retires.
