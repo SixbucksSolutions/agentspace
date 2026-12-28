@@ -54,7 +54,7 @@ It waits until **#0543 is in Completed,** and 1 and 2 have passed, and no lease 
 1. Install `main`'s programs, compare the 8 hashes, restart the keeper program, and see it keep its holders. agentspace's own host is synced at its next start.
 2. Read every volume once and lower each that is above 3,000 IOPS and 125 MiB/s, boot disks too. One that AWS refuses for its four changes in 24 hours is lowered the next day.
 3. Tell each project's keeper that it is installed, and that `,iops=3000,mbps=125` leaves its lease line now. Xpired's, MDT's and CitiesSpire's want Terry's own word: ask him for one a message, with the paste from "The pastes", below.
-4. In AGENTS.md, "Naming a data volume", take out the sentence that begins "Until v1.17's install", keep "Fast storage is local NVMe, from v1.19 (D228)", and add v1.17's install to its bullets at the top.
+4. In AGENTS.md, "Naming a data volume", take out the sentence that begins "Until v1.17's install", keep "Fast storage is local NVMe, from #0614 (D228)", and add v1.17's install to its bullets at the top.
 5. Tell Terry that #0620 is installed, with what was not tested (below).
 
 ## The pastes, one a message
@@ -88,7 +88,7 @@ swimcoach, mobileflow and personal-assistant need nothing of his, and in Itinera
 ## When the architect is back
 
 - **Its lease** is `--resident --size m --memory 16`, with its data disk, which still has the name `D`. Between releases, on Terry's word, it gets the name `agentspace-git-repo`, and that ends the architect's session for good (D219 N7). A new session then starts from this file.
-- **What is next:** v1.18 (#0623), tests that tell the truth. After it v1.19 #0614, v1.20 #0615, v1.21 #0626, v1.22 #0337, v1.23 #0622 and v1.24 #0338, each blocking the next. **None MAY be laid out until Terry says so.** It gets one more card from this turn, #0627, folded in: a desktop test that failed once and is not explained.
+- **What is next:** v1.18 (#0623), tests that tell the truth. After it v1.19 #0639, v1.20 #0614, v1.21 #0615, v1.22 #0626, v1.23 #0337, v1.24 #0622 and v1.25 #0338, each blocking the next. **None MAY be laid out until Terry says so.** It gets one more card from this turn, #0627, folded in: a desktop test that failed once and is not explained.
 - **How a release is tested from now on:** [architect.md, "AWS resources that cut the time to production"](architect.md#aws-resources-that-cut-the-time-to-production) (D235).
 - **The snapshots of the moves and of the old hosts stay** until Terry says that they MAY go: nine and ten of them.
 - **Ready For Review waits on Terry:** v1.16's eleven stories, v1.17's two, the seven moves (#0577 to #0580, #0582 to #0584) and #0581.
