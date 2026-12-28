@@ -244,6 +244,18 @@
   "differences": [
     {
       "section": "files",
+      "systems": ["windows/amd64"],
+      "pattern": "^C:/ProgramData/agentspace/setup(?:/(?:run\\.lock|archive|events|output|error))?$",
+      "fields": ["presence", "sha256", "size"],
+      "reason": "From #0649 on setup.ps1 keeps the last set-up's lock, hash, lines and output here, each of its own run. An older way has none."},
+    {
+      "section": "files",
+      "systems": ["windows/amd64"],
+      "pattern": "^C:/Users/agent/AppData/Local/npm-cache$",
+      "fields": ["presence"],
+      "reason": "Claude Code's installer runs npm uninstall when npm is there before it. npm makes the folder again at its first use."},
+    {
+      "section": "files",
       "systems": ["linux/arm64", "linux/amd64"],
       "pattern": "^/home/ubuntu/\\.cargo/\\.global-cache$",
       "fields": ["sha256"],
@@ -485,7 +497,7 @@
     {
       "section": "services",
       "systems": ["windows/amd64"],
-      "pattern": "^(?:TokenBroker|TrustedInstaller|UsoSvc|WaaSMedicSvc|camsvc|defragsvc|msiserver)$",
+      "pattern": "^(?:TokenBroker|TrustedInstaller|UsoSvc|VaultSvc|WaaSMedicSvc|camsvc|defragsvc|msiserver|wlidsvc)$",
       "fields": ["state"],
       "values": {"state": ["Running", "Stopped"]},
       "reason": "Windows starts it when asked and stops it when idle."},
