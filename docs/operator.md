@@ -13573,6 +13573,9 @@ twice and leaves no program running, and its last line says the result in words:
 - **`-Install` waits, on a host set up before this boot, until 5 minutes after the boot** for the sign-in and the
   screen, and exits 1 when nobody was signed in by then. When the driver came after the sign-in it answers 3010. It does
   so too when `agent` was signed in in this boot and is signed out, since Windows signs it in again only at a boot.
+  **A screen that was noted as wrong has the sign-in's step run once more, with the script that is there now** (from
+  v1.19), and its answer within 90 seconds counts. An older script may not have been able to set the screen, as v1.18's
+  could not set DCV's, and its note would else fail every run until somebody restarts the host.
 
 #### The desktop's size
 

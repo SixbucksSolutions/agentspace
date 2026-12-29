@@ -82,6 +82,8 @@ $keptSizePath = 'C:\ProgramData\agentspace\desktop-size'
 $signInSeconds = 300
 # How much longer the sign-in's step may take to see that what it put right last stays so.
 $settleSeconds = 60
+# How long -Install waits for the sign-in's step once it has started that again: PowerShell's start, then three good looks.
+$againSeconds = 90
 # How long a size that was set, or put back, is looked at for three good looks in a row.
 $sizeSeconds = 30
 $winlogon = 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon'
@@ -509,6 +511,12 @@ public static class AgentspaceDisplays
             'firewall-question' { Set-NetFirewallProfile -All -NotifyOnListen False }
             default { Register-DesktopTask $desktopTasks[$Part] }
         }
+    }
+
+    # The sign-in's step, ended when it runs and started anew, with the script that is there now.
+    function Restart-DesktopScreenStep {
+        Stop-ScheduledTask -TaskPath $taskPath -TaskName $desktopTasks['screen-task'].Name
+        Start-ScheduledTask -TaskPath $taskPath -TaskName $desktopTasks['screen-task'].Name
     }
 
     # EC2Launch's configuration, each byte as one character, so that what is not changed goes back as it was. Empty when
@@ -1120,6 +1128,18 @@ try {
     while ($faults.Count -gt 0 -and (Get-DesktopUptime) -lt $signInSeconds) {
         Start-DesktopWait 10
         $faults = Get-DesktopFaults
+    }
+    # A wrong screen may be one that an older script could not set, which the step that is there now can. So it runs
+    # once more, with no restart, and its note is the one that counts.
+    if ($faults.Count -gt 0 -and (Test-DesktopSignedIn) -and (Get-DesktopScreenNote).State -ceq 'wrong') {
+        $step = 'the sign-in''s step, run again'
+        Write-DesktopScreenNote 'waiting' 'the sign-in''s step was started again and has not said how the screen is'
+        Restart-DesktopScreenStep
+        $ends = (Get-DesktopUptime) + $againSeconds
+        while ($faults.Count -gt 0 -and (Get-DesktopUptime) -lt $ends) {
+            Start-DesktopWait 5
+            $faults = Get-DesktopFaults
+        }
     }
     if ($faults.Count -eq 0) { Write-DesktopLine ('The desktop is set up and works.' + $also); exit 0 }
     # The sign-in's step ran in this boot, so agent was signed in and is no longer. Windows does it again only at a boot.

@@ -66,6 +66,7 @@ function Start-DesktopWait([int]$Seconds) {
   $s = Read-WtState
   $now = $s.uptime + $Seconds
   Edit-WtState 'uptime' $now
+  if ($s.stepFrom -gt 0 -and $now -ge $s.stepFrom) { Edit-WtState 'stepFrom' 0; $n = $s.notes; $n['Screen'] = ('{0} {1}' -f [DateTimeOffset]::UtcNow.ToUnixTimeSeconds(), $s.stepSays); Edit-WtState 'notes' $n }
   # A size asked for by another call from a time on.
   foreach ($a in $s.keptArrivals) { if ($a.At -gt $s.uptime -and $a.At -le $now) { Edit-WtState 'keptSize' $a.Text } }
   # A size and a screen that Windows puts back, and the screens as they are from a time on.
@@ -116,6 +117,8 @@ function Write-DesktopKeptSize([string]$Text) {
 }
 function Read-DesktopDcvLayout { return (Read-WtState).dcvLayout }
 function Write-DesktopDcvLayout([string]$Text) { if ((Read-WtState).layoutFailsOn -ceq $Text) { throw 'The setting was refused' }; Add-WtLog "set layout $Text"; Edit-WtState 'dcvLayout' $Text }
+# The step that runs again says what stepSays holds, 40 seconds after it was started; empty, it finds what it found.
+function Restart-DesktopScreenStep { $s = Read-WtState; Add-WtLog 'step again'; Edit-WtState 'stepFrom' ($s.uptime + 40) }
 function Enter-DesktopSizeTurn { if ((Read-WtState).turnBusy) { Add-WtLog 'turn refused'; return $false }; Add-WtLog 'turn taken'; return $true }
 function Exit-DesktopSizeTurn { Add-WtLog 'turn back' }
 function Disable-DesktopScreen([string]$Name, [string]$Keep) {
@@ -187,7 +190,7 @@ function New-WtSetup {
     registry = $registry; notes = @{ Screen = ('{0} right 1920 by 1080' -f ((Get-WtUnixNow) - 500)) }; uptime = 600; signedIn = $true; signedInFrom = 0; wrong = @(); stuck = ''
     screens = @(New-WtScreen 'L4'); offers = $true; offersFrom = 0; offCode = 0; comesBack = $false; gone = @(); arrivals = @(); adapterStays = $false
     listFrom = 0; sizeSlips = $false; sizeBack = @(); saverFails = 0
-    keptSize = $null; keptArrivals = @(); dcvLayout = $null; screenSizes = @{}; notSet = @(); setsAs = @{}; breaksAt = ''; broken = $false; turnBusy = $false; keptFailsOn = 'none'; layoutFailsOn = 'none'
+    keptSize = $null; keptArrivals = @(); dcvLayout = $null; screenSizes = @{}; notSet = @(); setsAs = @{}; breaksAt = ''; broken = $false; turnBusy = $false; stepFrom = 0; stepSays = 'wrong the screen is 1280 by 800 and not 1920 by 1080 (ChangeDisplaySettingsExW gave -2)'; keptFailsOn = 'none'; layoutFailsOn = 'none'
     wallpaper = 'C:\Users\Public\own.jpg'; wallpaperStays = $false; config = ($configHead + $configFirst + $configLast + $configEnd); shortcut = $false
   }
   foreach ($k in $Change.Keys) { $s[$k] = $Change[$k] }
@@ -566,6 +569,24 @@ try {
     $now = Get-WtUnixNow
     foreach ($notes in @(@{}, @{ Screen = "$now waiting the NVIDIA device did not work at the sign-in" })) { Assert-WtAnswer (Invoke-WtSetup -Case (New-WtSetup @{ notes = $notes }) -Form '-Install') 3010 'a restart is needed' }
     Assert-WtAnswer (Invoke-WtSetup -Case (New-WtSetup @{ notes = @{ Screen = "$now wrong the screen is 1280 by 800 and not 1920 by 1080" } }) -Form '-Install') 1 'the screen is 1280 by 800'
+  }
+
+  Test-WtCase 'Restart [S-AGAIN] [S-AGAIN-WAIT] [S-AGAIN-ONLY]: A screen noted as wrong, as by an older script that could not set it, has the sign-in''s step run once more, and what that says counts, with no restart' {
+    $now = Get-WtUnixNow
+    $old = "$now wrong the screen is 3840 by 2160 and not 1920 by 1080 (ChangeDisplaySettingsExW gave -2)"
+    $c = New-WtSetup @{ screens = @(New-WtScreen 'DCV'); notes = @{ Screen = $old }; stepSays = 'right 1920 by 1080' }
+    $r = Invoke-WtSetup -Case $c -Form '-Install'
+    Assert-WtAnswer $r 0 'is set up and works'
+    Assert-WtEqual @($r.Log | Where-Object { $_ -ceq 'step again' }).Count 1 'Starts of the step'
+    Assert-WtEqual (Get-WtSets $r).Count 0 'What the install set itself'
+    Assert-WtAnswer (Invoke-WtSetup -Case $c -Form '-Check') 0 'its screen was set to 1920 by 1080'
+    $r = Invoke-WtSetup -Case (New-WtSetup @{ notes = @{ Screen = $old } }) -Form '-Install'
+    Assert-WtAnswer $r 1 'the screen is 1280 by 800'
+    Assert-WtEqual @($r.Log | Where-Object { $_ -ceq 'step again' }).Count 1 'Starts of the step that finds the same'
+    foreach ($notes in @(@{}, @{ Screen = "$now waiting the NVIDIA device did not work at the sign-in" }, @{ Screen = "$now right 1920 by 1080" })) {
+      $r = Invoke-WtSetup -Case (New-WtSetup @{ notes = $notes }) -Form '-Install'
+      Assert-WtEqual @($r.Log | Where-Object { $_ -ceq 'step again' }).Count 0 'Starts of the step with another note'
+    }
   }
 
   # --- The password, once ----------------------------------------------------------------------------------------------------
@@ -951,9 +972,9 @@ try {
   Test-WtCase 'Install [S-DCV-LATE] [S-BAD-FILE] [S-BAD-DRIVER] [S-PLAIN-WRONG]: A chosen size that the NVIDIA screen refuses while DCV does not run asks for a restart, so that the run goes on to DCV; a bad file alone does not' {
     $now = Get-WtUnixNow
     $refused = "$now wrong the screen is 1920 by 1080 and not 1720 by 1440 (ChangeDisplaySettingsExW gave -2)"
-    Assert-WtAnswer (Invoke-WtSetup -Case (New-WtSetup @{ keptSize = "1720x1440`n"; notes = @{ Screen = $refused } }) -Form '-Install') 3010 'a restart is needed'
+    Assert-WtAnswer (Invoke-WtSetup -Case (New-WtSetup @{ keptSize = "1720x1440`n"; notes = @{ Screen = $refused }; stepSays = $refused.Substring($refused.IndexOf(' ') + 1) }) -Form '-Install') 3010 'a restart is needed'
     $other = "$now wrong the screen is 1920 by 1080 and not 1720 by 1440 (ChangeDisplaySettingsExW gave -2); Windows' basic display adapter stays on"
-    Assert-WtAnswer (Invoke-WtSetup -Case (New-WtSetup @{ keptSize = "1720x1440`n"; notes = @{ Screen = $other } }) -Form '-Install') 1 'does not work'
+    Assert-WtAnswer (Invoke-WtSetup -Case (New-WtSetup @{ keptSize = "1720x1440`n"; notes = @{ Screen = $other }; stepSays = $other.Substring($other.IndexOf(' ') + 1) }) -Form '-Install') 1 'does not work'
     # As before this size could be chosen.
     $plain = "$now wrong the screen is 1280 by 800 and not 1920 by 1080 (ChangeDisplaySettingsExW gave -2)"
     Assert-WtAnswer (Invoke-WtSetup -Case (New-WtSetup @{ notes = @{ Screen = $plain } }) -Form '-Install') 1 'does not work'
