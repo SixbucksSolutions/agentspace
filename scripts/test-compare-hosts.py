@@ -811,7 +811,7 @@ class Limits(Case):
         self.assertEqual(code("tasks", task, "Ready", "Running"), 0)
         for first, second in (("Disabled", "Ready"), ("Ready", "Disabled"), ("Queued", "Ready")):
             self.assertEqual(code("tasks", task, first, second), 1, (first, second))
-        for key in ("BITS", "msiserver", "wuauserv"):
+        for key in ("BITS", "ClipSVC", "WerSvc", "msiserver", "wuauserv"):
             self.assertEqual(code("services", key, "Running", "Stopped"), 0, key)
             for other in ("Paused", "Start Pending", "Stop Pending", "unreadable"):
                 self.assertEqual(code("services", key, "Running", other), 1, (key, other))
