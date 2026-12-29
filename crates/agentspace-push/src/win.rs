@@ -7,7 +7,8 @@
 //! - [`wait_for_exit`] waits on the ssh's process handle until a deadline.
 //! - [`terminate_tree`] stops the ssh and every process descended from it through the Windows
 //!   API, the ssh last, and no other process: it starts neither `taskkill` nor anything else
-//!   (operator.md, Programs it starts, the `icacls.exe`, `taskkill.exe` row).
+//!   (operator.md, Programs it starts, the `icacls.exe`, `taskkill.exe` row). It says whether all
+//!   of them ended (#0672).
 //! - [`StderrPipe`] is the ssh's stderr pipe as the caller-mode relay reads it: `PeekNamedPipe`
 //!   says how much it holds, so the relay never blocks on it (operator.md, What the laptop sends,
 //!   step 2).
@@ -21,7 +22,8 @@ use std::process::{Child, ChildStderr};
 use std::ptr::{null, null_mut};
 use std::time::{Duration, Instant};
 use windows_sys::Win32::Foundation::{
-    CloseHandle, FILETIME, HANDLE, INVALID_HANDLE_VALUE, LocalFree, WAIT_OBJECT_0, WAIT_TIMEOUT,
+    CloseHandle, ERROR_INVALID_PARAMETER, FILETIME, GetLastError, HANDLE, INVALID_HANDLE_VALUE,
+    LocalFree, WAIT_OBJECT_0, WAIT_TIMEOUT,
 };
 use windows_sys::Win32::Security::Cryptography::{
     CRYPT_INTEGER_BLOB, CRYPTPROTECT_UI_FORBIDDEN, CryptUnprotectData,
@@ -31,8 +33,8 @@ use windows_sys::Win32::System::Diagnostics::ToolHelp::{
 };
 use windows_sys::Win32::System::Pipes::PeekNamedPipe;
 use windows_sys::Win32::System::Threading::{
-    GetProcessTimes, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_TERMINATE,
-    TerminateProcess, WaitForSingleObject,
+    GetProcessTimes, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE,
+    PROCESS_TERMINATE, TerminateProcess, WaitForSingleObject,
 };
 use zeroize::{Zeroize, Zeroizing};
 
@@ -215,6 +217,10 @@ struct Tree {
     /// The processes below the ssh, opened for termination, in the order they were found: a
     /// parent always comes before its children.
     held: Vec<Held>,
+    /// Those that Windows refused to end, by their handles, which `held` and the ssh keep open.
+    refused: Vec<HANDLE>,
+    /// Whether the last sweep could not see every process, or could not open one of the tree.
+    unseen: bool,
 }
 
 impl Tree {
@@ -227,7 +233,9 @@ impl Tree {
     /// long-gone process would, from being taken for a descendant: no process is stopped but the
     /// ssh's own.
     fn sweep(&mut self) -> Vec<usize> {
+        self.unseen = false;
         let Some(processes) = snapshot() else {
+            self.unseen = true;
             return Vec::new();
         };
         let mut found = Vec::new();
@@ -243,12 +251,15 @@ impl Tree {
                 // SAFETY: a plain call that returns a handle, or NULL.
                 let handle = unsafe {
                     OpenProcess(
-                        PROCESS_TERMINATE | PROCESS_QUERY_LIMITED_INFORMATION,
+                        PROCESS_TERMINATE | PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_SYNCHRONIZE,
                         0,
                         pid,
                     )
                 };
                 if handle.is_null() {
+                    // A process that has ended since the snapshot is an ID that names none.
+                    // SAFETY: reads this thread's last error.
+                    self.unseen |= unsafe { GetLastError() } != ERROR_INVALID_PARAMETER;
                     continue;
                 }
                 let held = Held {
@@ -272,38 +283,64 @@ impl Tree {
 
     /// Terminates the processes at `positions`, the last found first, so a child goes before its
     /// parent and a parent cannot start another.
-    fn terminate(&self, positions: &[usize]) {
+    fn terminate(&mut self, positions: &[usize]) {
         for &i in positions.iter().rev() {
-            terminate(self.held[i].handle);
+            self.terminate_one(self.held[i].handle);
         }
+    }
+
+    fn terminate_one(&mut self, handle: HANDLE) {
+        // SAFETY: `handle` is an open process handle with the right to terminate it.
+        if unsafe { TerminateProcess(handle, 1) } == 0 {
+            self.refused.push(handle);
+        }
+    }
+
+    /// Whether everything that was found has ended or is ending. Windows refuses to end a process
+    /// that has ended or is ending already too, so each that it refused is waited for, all of them
+    /// together for no longer than [`ENDING`].
+    fn ended(&self) -> bool {
+        let deadline = Instant::now() + ENDING;
+        !self.unseen
+            && self.refused.iter().all(|&handle| {
+                let left = deadline.saturating_duration_since(Instant::now());
+                let millis = u32::try_from(left.as_millis()).unwrap_or(0);
+                // SAFETY: the handle is open, and has the right to be waited for.
+                unsafe { WaitForSingleObject(handle, millis) == WAIT_OBJECT_0 }
+            })
     }
 }
 
-fn terminate(handle: HANDLE) {
-    // SAFETY: `handle` is an open process handle with the right to terminate it. A process that
-    // has already ended makes the call fail, which does not matter.
-    let _ = unsafe { TerminateProcess(handle, 1) };
-}
+/// How long the processes that Windows refused to end are waited for.
+const ENDING: Duration = Duration::from_secs(1);
 
 /// Stops the ssh and every process whose chain of parent processes leads to it, forcibly and
 /// without asking any of them to exit, through the Windows API, and no other process. Each is
 /// terminated at once, a child before its parent, and the ssh itself last. It reads nothing and
 /// records nothing.
 ///
+/// `false` when one of them may still run: Windows refused to end it, or would not say which
+/// processes there are.
+///
 /// The tree is found from the ssh's process ID, afresh, each time round: a process the ssh's tree
 /// starts while it is being stopped is found by the next sweep, and the last sweeps run after the
 /// ssh has been terminated, with its handle still open so that its ID is still its own.
-pub fn terminate_tree(child: &mut Child) {
+#[must_use]
+pub fn terminate_tree(child: &mut Child) -> bool {
     let root = child.as_raw_handle() as HANDLE;
+    let mut tree = Tree {
+        known: HashMap::new(),
+        held: Vec::new(),
+        refused: Vec::new(),
+        unseen: false,
+    };
     let Some(root_created) = created_at(root) else {
         // Not even its times can be read: stop the ssh alone.
-        terminate(root);
-        return;
+        tree.terminate_one(root);
+        return false;
     };
-    let mut tree = Tree {
-        known: HashMap::from([(child.id(), root_created)]),
-        held: Vec::new(),
-    };
+    // It is the first, so none was there.
+    let _ = tree.known.insert(child.id(), root_created);
     for _ in 0..16 {
         let found = tree.sweep();
         if found.is_empty() {
@@ -311,12 +348,125 @@ pub fn terminate_tree(child: &mut Child) {
         }
         tree.terminate(&found);
     }
-    terminate(root);
+    tree.terminate_one(root);
     for _ in 0..4 {
         let found = tree.sweep();
         if found.is_empty() {
             break;
         }
         tree.terminate(&found);
+    }
+    tree.ended()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::os::windows::process::CommandExt;
+    use std::process::{Command, Stdio};
+    use windows_sys::Win32::Security::{
+        ACL, ACL_REVISION, DACL_SECURITY_INFORMATION, InitializeAcl, InitializeSecurityDescriptor,
+        PSECURITY_DESCRIPTOR, SECURITY_DESCRIPTOR, SetKernelObjectSecurity,
+        SetSecurityDescriptorDacl,
+    };
+    use windows_sys::Win32::System::Threading::CREATE_NO_WINDOW;
+
+    /// `WRITE_DAC`.
+    const WRITE_DAC: u32 = 0x0004_0000;
+
+    /// A `cmd.exe` that waits on a `ping.exe` of its own.
+    fn family() -> Child {
+        Command::new(system32("cmd.exe"))
+            .args(["/d", "/c"])
+            .arg(system32("ping.exe"))
+            .args(["-n", "60", "127.0.0.1"])
+            .creation_flags(CREATE_NO_WINDOW)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap()
+    }
+
+    /// The process ID of the ping that `parent` starts.
+    fn ping_of(parent: &Child) -> u32 {
+        let until = Instant::now() + Duration::from_secs(20);
+        loop {
+            let found = snapshot().unwrap_or_default();
+            if let Some(&(pid, _)) = found.iter().find(|(_, up)| *up == parent.id()) {
+                return pid;
+            }
+            assert!(Instant::now() < until, "The ping did not start");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+
+    fn system32(program: &str) -> std::path::PathBuf {
+        let root = std::env::var_os("SystemRoot").expect("SystemRoot");
+        std::path::Path::new(&root).join("System32").join(program)
+    }
+
+    fn open(pid: u32, access: u32) -> Held {
+        // SAFETY: a plain call that returns a handle, or NULL.
+        let handle = unsafe { OpenProcess(access, 0, pid) };
+        assert!(!handle.is_null(), "The ping can be opened");
+        Held { created: 0, handle }
+    }
+
+    /// Leaves nobody a right on the process: an access list with no entry.
+    fn shut(process: &Held) {
+        let mut list = [0u32; 16];
+        let mut descriptor = SECURITY_DESCRIPTOR::default();
+        let descriptor: PSECURITY_DESCRIPTOR = (&raw mut descriptor).cast();
+        let acl = list.as_mut_ptr().cast::<ACL>();
+        // SAFETY: the list and the descriptor are ours, large enough, and outlive the calls.
+        let done = unsafe {
+            InitializeAcl(acl, 64, ACL_REVISION) != 0
+                && InitializeSecurityDescriptor(descriptor, 1) != 0
+                && SetSecurityDescriptorDacl(descriptor, 1, acl, 0) != 0
+                && SetKernelObjectSecurity(process.handle, DACL_SECURITY_INFORMATION, descriptor)
+                    != 0
+        };
+        assert!(done, "{}", std::io::Error::last_os_error());
+    }
+
+    fn has_ended(process: &Held, within_ms: u32) -> bool {
+        // SAFETY: the handle is ours and open.
+        unsafe { WaitForSingleObject(process.handle, within_ms) == WAIT_OBJECT_0 }
+    }
+
+    #[test]
+    fn a_tree_that_ends_whole_is_said_to_have_ended() {
+        let mut parent = family();
+        let pid = ping_of(&parent);
+        let ping = open(pid, PROCESS_SYNCHRONIZE);
+        assert!(terminate_tree(&mut parent));
+        assert!(has_ended(&ping, 5000));
+    }
+
+    #[test]
+    fn a_process_that_windows_refuses_to_end_is_not_said_to_have_ended() {
+        let mut parent = family();
+        let pid = ping_of(&parent);
+        // Opened before nobody may, so that the test can end it.
+        let ping = open(pid, PROCESS_SYNCHRONIZE | PROCESS_TERMINATE | WRITE_DAC);
+        shut(&ping);
+        let all = terminate_tree(&mut parent);
+        let runs = !has_ended(&ping, 0);
+        // SAFETY: the handle is ours, with the right to end it.
+        let _ = unsafe { TerminateProcess(ping.handle, 1) };
+        assert!(runs, "The ping was ended, so nothing was shown");
+        assert!(!all);
+    }
+
+    #[test]
+    fn a_process_refused_because_it_has_ended_is_no_problem() {
+        let mut child = Command::new(system32("cmd.exe"))
+            .args(["/d", "/c", "exit"])
+            .creation_flags(CREATE_NO_WINDOW)
+            .spawn()
+            .unwrap();
+        let _ = child.wait().unwrap();
+        assert!(terminate_tree(&mut child));
     }
 }

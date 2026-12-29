@@ -6,16 +6,18 @@
 //!   them, so no other inheritable handle of the launcher reaches it.
 //! - **No window** (`CREATE_NO_WINDOW`, and `SW_HIDE` for a program that makes one), **a new
 //!   process group** (`CREATE_NEW_PROCESS_GROUP`), and **the request's working folder**.
-//! - **It leaves the launcher's job where Windows allows**: when the launcher is in a job, the
-//!   create asks for `CREATE_BREAKAWAY_FROM_JOB`, and only where Windows refuses that with access
-//!   denied is the create made again without it, in the launcher's job (item 5). A refused create
-//!   makes no process, so at most one holder is made (item 6).
+//! - **It leaves the launcher's job where Windows allows**: the create always asks for
+//!   `CREATE_BREAKAWAY_FROM_JOB`, which does nothing for a launcher in no job, so nothing asks
+//!   whether it is in one. Only where Windows refuses with access denied is the create made again
+//!   without it, in the launcher's job (item 5). A refused create makes no process, so at most one
+//!   holder is made (item 6).
 //! - **Its environment is the launcher's**, which WMI gave the user's logon environment.
 //!
 //! The holder is created suspended, so its creation time and command line are read back before it
 //! runs. One whose creation time cannot be read is ended before it ever ran, and the start fails
 //! with `The holder's start time could not be read.`, so no holder runs that its pass is not told
-//! of.
+//! of. One that Windows refuses to end stays suspended, and the start's error then says so with
+//! its PID (#0672).
 //!
 //! **The holder runs unthrottled (D161 P1, D171 G6).** The launcher is made by WMI, so no foreground
 //! app owns its tree, and Windows runs a program in it throttled, about four times slower (D172 K9's
@@ -26,7 +28,8 @@
 //! **A holder is never left suspended.** It is let run before `spawn` returns, so before the
 //! launcher writes its result: a launcher that ends between the two leaves a holder that runs
 //! (keeper.md, The handshake, step 4: "the holder runs on"), never one that a pass would find
-//! running and trust while it holds no forward. Every other way out of `spawn` ends it.
+//! running and trust while it holds no forward. Every other way out of `spawn` ends it, or says that
+//! it could not.
 //!
 //! **The create never waits on a person (#0191).** For a program file Windows takes for a 16-bit
 //! one (a `.exe` that is not a Windows program), `CreateProcessW` raises a modal "Unsupported
@@ -47,7 +50,7 @@ use crate::launcher::Made;
 use agentspace_keeper_files::LaunchRequest;
 use std::os::windows::io::BorrowedHandle;
 use windows_sys::Win32::Foundation::{
-    ERROR_ACCESS_DENIED, GENERIC_READ, GetLastError, HANDLE, INVALID_HANDLE_VALUE,
+    ERROR_ACCESS_DENIED, GENERIC_READ, GetLastError, HANDLE, INVALID_HANDLE_VALUE, WAIT_OBJECT_0,
 };
 use windows_sys::Win32::Security::SECURITY_ATTRIBUTES;
 use windows_sys::Win32::Storage::FileSystem::{
@@ -57,13 +60,13 @@ use windows_sys::Win32::Storage::FileSystem::{
 use windows_sys::Win32::System::Diagnostics::Debug::{
     GetThreadErrorMode, SEM_FAILCRITICALERRORS, SEM_NOOPENFILEERRORBOX, SetThreadErrorMode,
 };
-use windows_sys::Win32::System::JobObjects::IsProcessInJob;
 use windows_sys::Win32::System::Threading::{
     CREATE_BREAKAWAY_FROM_JOB, CREATE_NEW_PROCESS_GROUP, CREATE_NO_WINDOW, CREATE_SUSPENDED,
-    CreateProcessW, DeleteProcThreadAttributeList, EXTENDED_STARTUPINFO_PRESENT, GetCurrentProcess,
+    CreateProcessW, DeleteProcThreadAttributeList, EXTENDED_STARTUPINFO_PRESENT,
     InitializeProcThreadAttributeList, LPPROC_THREAD_ATTRIBUTE_LIST,
     PROC_THREAD_ATTRIBUTE_HANDLE_LIST, PROCESS_INFORMATION, ResumeThread, STARTF_USESHOWWINDOW,
     STARTF_USESTDHANDLES, STARTUPINFOEXW, TerminateProcess, UpdateProcThreadAttribute,
+    WaitForSingleObject,
 };
 
 pub(crate) const NUL_ERROR: &str = "NUL could not be opened.";
@@ -197,14 +200,6 @@ thread_local! {
     static MODE_AT_CREATE: std::cell::Cell<Option<u32>> = const { std::cell::Cell::new(None) };
 }
 
-/// Whether this process is in a job.
-fn in_a_job() -> bool {
-    let mut answer = 0;
-    // SAFETY: a pseudo handle to this process, no job handle, and an out-parameter of ours.
-    let ok = unsafe { IsProcessInJob(GetCurrentProcess(), std::ptr::null_mut(), &mut answer) };
-    ok != 0 && answer != 0
-}
-
 /// Creates the holder the request names, suspended; reads back its creation time and command
 /// line; then lets it run.
 pub(crate) fn spawn(request: &LaunchRequest) -> Result<Made, String> {
@@ -277,20 +272,17 @@ pub(crate) fn spawn(request: &LaunchRequest) -> Result<Made, String> {
         }
     };
     let no_boxes = NoErrorBoxes::new();
-    let made = if in_a_job() {
-        match create(flags | CREATE_BREAKAWAY_FROM_JOB) {
-            Err(ERROR_ACCESS_DENIED) => create(flags),
-            other => other,
-        }
-    } else {
-        create(flags)
+    let made = match create(flags | CREATE_BREAKAWAY_FROM_JOB) {
+        Err(ERROR_ACCESS_DENIED) => create(flags),
+        other => other,
     };
     drop(no_boxes);
     let info = made.map_err(error_text)?;
     let holder = Suspended {
         process: Owned(info.hProcess),
         thread: Owned(info.hThread),
-        runs: false,
+        pid: info.dwProcessId,
+        done: false,
     };
     // SAFETY: the handle is the holder's own from the create above, and `holder` keeps it open past
     // this call.
@@ -301,7 +293,7 @@ pub(crate) fn spawn(request: &LaunchRequest) -> Result<Made, String> {
     // and the launcher answers `The holder's start time could not be read.` (keeper.md, The
     // handshake, step 7, the rest of the rulings; architect, 2026-11-19, for E0.06-T02-S04).
     let Some(process_started_at) = creation_time(holder.process.0) else {
-        return Err(TIME_ERROR.to_string());
+        return Err(holder.end(TIME_ERROR.to_string()));
     };
     let command_line = command_line(holder.process.0);
     holder.resume()?;
@@ -313,13 +305,20 @@ pub(crate) fn spawn(request: &LaunchRequest) -> Result<Made, String> {
 }
 
 /// A holder created suspended. It is let run by `resume`, and on every other way out of `spawn`
-/// (an error, or a panic that unwinds) it is ended before it ever ran: a holder is never left
+/// (an error, or a panic that unwinds) it is ended before it ever ran: a holder is not left
 /// suspended, where a pass would find it running, trust it, and wait on forwards it never opens.
+/// One that Windows refuses to end is in no record, since its start fails, and the error names it.
 struct Suspended {
     process: Owned,
     thread: Owned,
-    runs: bool,
+    pid: u32,
+    /// It runs, or has been ended.
+    done: bool,
 }
+
+/// How long a holder that Windows refused to end is waited for, since one that is ending already is
+/// refused too.
+const ENDING_MS: u32 = 1000;
 
 impl Suspended {
     /// Lets the holder run, or ends it and gives Windows' text for why it could not be let run.
@@ -327,18 +326,40 @@ impl Suspended {
         // SAFETY: the thread handle is the new process's first thread, created suspended.
         if unsafe { ResumeThread(self.thread.0) } == u32::MAX {
             // SAFETY: reads this thread's last error.
-            return Err(error_text(unsafe { GetLastError() }));
+            let why = error_text(unsafe { GetLastError() });
+            return Err(self.end(why));
         }
-        self.runs = true;
+        self.done = true;
         Ok(())
+    }
+
+    /// Ends the holder, and gives `why` it was not let run: with what is left, when Windows refuses
+    /// to end it too.
+    fn end(mut self, why: String) -> String {
+        self.done = true;
+        // SAFETY: the process is ours and has never run.
+        if unsafe { TerminateProcess(self.process.0, 1) } != 0 {
+            return why;
+        }
+        // SAFETY: reads this thread's last error.
+        let refused = error_text(unsafe { GetLastError() });
+        // SAFETY: the handle is ours and open.
+        if unsafe { WaitForSingleObject(self.process.0, ENDING_MS) } == WAIT_OBJECT_0 {
+            return why;
+        }
+        format!(
+            "{why} It could not be ended either, so the process {} is left suspended and holds \
+             nothing: {refused}",
+            self.pid
+        )
     }
 }
 
 impl Drop for Suspended {
     fn drop(&mut self) {
-        if !self.runs {
+        if !self.done {
             // SAFETY: the process is ours and has never run.
-            // Not looked at: the start has failed already, and its own error is the one that is told.
+            // Not looked at: only a panic comes here, and it is what is told.
             let _ = unsafe { TerminateProcess(self.process.0, 1) };
         }
     }
@@ -348,6 +369,10 @@ impl Drop for Suspended {
 mod tests {
     use super::*;
     use crate::testing::Scratch;
+    use windows_sys::Win32::Foundation::{DuplicateHandle, ERROR_INVALID_HANDLE};
+    use windows_sys::Win32::System::Threading::{
+        GetCurrentProcess, PROCESS_SYNCHRONIZE, PROCESS_TERMINATE,
+    };
 
     /// A request whose program is not there. Its create fails at once with `ERROR_FILE_NOT_FOUND`
     /// whatever the error mode, so this module's tests never raise a message box, with the guard
@@ -406,6 +431,76 @@ mod tests {
             let error = out.expect_err("A program that is not there is not started.");
             assert!(!error.is_empty(), "Windows' own text says why.");
         }
+    }
+
+    /// This test program, created suspended, as `Suspended` has it. `rights` are those of the
+    /// process handle it is given; the child is returned too, whose own handle can always end it.
+    fn a_suspended_one(rights: u32) -> (std::process::Child, Suspended) {
+        use std::os::windows::{io::AsRawHandle, process::CommandExt};
+        let child = std::process::Command::new(std::env::current_exe().unwrap())
+            .arg("--list")
+            .creation_flags(CREATE_SUSPENDED | CREATE_NO_WINDOW)
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .spawn()
+            .unwrap();
+        let mut process = std::ptr::null_mut();
+        // SAFETY: the child's handle is open, this process is both sides, and the out-parameter is ours.
+        let ok = unsafe {
+            let this = GetCurrentProcess();
+            DuplicateHandle(
+                this,
+                child.as_raw_handle(),
+                this,
+                &mut process,
+                rights,
+                0,
+                0,
+            )
+        };
+        assert_ne!(ok, 0);
+        let holder = Suspended {
+            process: Owned(process),
+            // No thread at all, so that it cannot be let run.
+            thread: Owned(std::ptr::null_mut()),
+            pid: child.id(),
+            done: false,
+        };
+        (child, holder)
+    }
+
+    #[test]
+    fn a_holder_that_cannot_run_is_ended_and_only_why_is_told() {
+        let (mut child, holder) = a_suspended_one(PROCESS_TERMINATE | PROCESS_SYNCHRONIZE);
+        let why = holder.resume().expect_err("It has no thread to let run.");
+        assert_eq!(why, error_text(ERROR_INVALID_HANDLE));
+        assert_eq!(child.wait().unwrap().code(), Some(1), "It was ended.");
+    }
+
+    #[test]
+    fn a_holder_that_windows_refuses_to_end_is_named_as_left() {
+        let (mut child, holder) = a_suspended_one(PROCESS_SYNCHRONIZE);
+        let why = holder.end(TIME_ERROR.to_string());
+        let runs = child.try_wait().unwrap().is_none();
+        child.kill().unwrap();
+        assert!(runs, "It was ended, so nothing was shown.");
+        assert_eq!(
+            why,
+            format!(
+                "The holder's start time could not be read. It could not be ended either, so the \
+                 process {} is left suspended and holds nothing: {}",
+                child.id(),
+                error_text(ERROR_ACCESS_DENIED)
+            )
+        );
+    }
+
+    #[test]
+    fn a_holder_that_has_ended_by_itself_is_not_named_as_left() {
+        let (mut child, holder) = a_suspended_one(PROCESS_SYNCHRONIZE);
+        child.kill().unwrap();
+        assert_eq!(holder.end(TIME_ERROR.to_string()), TIME_ERROR);
     }
 
     #[test]

@@ -102,7 +102,8 @@ type Setup = dyn Fn(&mut Command) + Send + Sync;
 ///   the caller-mode relay (operator.md, What the laptop sends, step 2; #0167).
 /// - **The clock** starts before the ssh does, and covers the write, the close and the wait. At
 ///   the limit the relay, if any, stops reading at once, and the ssh and every process descended
-///   from it are terminated through the system's API, the ssh last ([`SshResult::TimedOut`]).
+///   from it are terminated through the system's API, the ssh last ([`SshResult::TimedOut`], or
+///   [`SshResult::LeftRunning`] when one of them may still run).
 ///   Otherwise the exit code and the stdout, which is waited for at most [`STDOUT_WAIT`] more and
 ///   taken as empty if it does not end; then the relay passes on what its pipe already holds and
 ///   stops, without waiting for more.
@@ -230,19 +231,22 @@ fn survives_the_command_line(arg: &str) -> bool {
 /// Stops a child that was started and cannot be used, or that reached the limit: its whole tree,
 /// the ssh last. The push then ends at once (operator.md, What the laptop sends, step 4): nothing
 /// waits for the terminated processes to finish ending, and the 10 seconds of step 5 never apply
-/// after a kill.
-fn abandon(child: &mut Child) {
-    platform::terminate_tree(child);
+/// after a kill. `false` when one of them may still run.
+#[must_use]
+fn abandon(child: &mut Child) -> bool {
+    platform::terminate_tree(child)
 }
 
 /// Stops `child` as the push stops its own ssh: on Windows its whole tree, `child` last, and no
 /// other process, through the Windows API; on any other system `child` alone, waited for a moment.
-/// On Windows the caller MUST still wait for `child` to finish ending, for a bounded time.
+/// On Windows the caller MUST still wait for `child` to finish ending, for a bounded time. `false`
+/// when one of them may still run.
 ///
 /// For a caller that starts an ssh of its own under a bound: the lease CLI's `touch` and `renew`
 /// (docs/lease-api.md; E1.08-T01-S02, #0469).
-pub fn end_process_tree(child: &mut Child) {
-    platform::terminate_tree(child);
+#[must_use]
+pub fn end_process_tree(child: &mut Child) -> bool {
+    platform::terminate_tree(child)
 }
 
 impl SshRun for SystemSsh {
@@ -263,13 +267,15 @@ impl SshRun for SystemSsh {
         agentspace_run::unthrottle_child(&child);
         let (Some(mut to_ssh), Some(mut from_ssh)) = (child.stdin.take(), child.stdout.take())
         else {
-            abandon(&mut child);
+            // Nothing was written to it yet, and what is told is that the push did not start.
+            let _ = abandon(&mut child);
             return SshResult::CouldNotStart;
         };
         // In caller mode the stderr is a pipe, read by a thread of its own from now on, so a full
         // pipe never stops the ssh. Dropped on any early return below, it stops reading at once.
         let Ok(relay) = self.relay(&mut child) else {
-            abandon(&mut child);
+            // Nothing was written to it yet, and what is told is that the push did not start.
+            let _ = abandon(&mut child);
             return SshResult::CouldNotStart;
         };
 
@@ -291,7 +297,8 @@ impl SshRun for SystemSsh {
             drop(to_ssh);
         });
         if reader.is_err() || writer.is_err() {
-            abandon(&mut child);
+            // Nothing was written to it yet, and what is told is that the push did not start.
+            let _ = abandon(&mut child);
             return SshResult::CouldNotStart;
         }
 
@@ -301,8 +308,10 @@ impl SshRun for SystemSsh {
             if let Some(relay) = relay {
                 relay.stop();
             }
-            abandon(&mut child);
-            return SshResult::TimedOut;
+            if abandon(&mut child) {
+                return SshResult::TimedOut;
+            }
+            return SshResult::LeftRunning;
         }
         let Ok(status) = child.wait() else {
             return SshResult::CouldNotStart;

@@ -43,10 +43,21 @@ pub trait TaskStore {
     fn register_and_start(&self, def: &TaskDefinition) -> Result<(), String>;
     /// The registered task's triggers, read back.
     fn read_back(&self) -> Result<Vec<TriggerInfo>, String>;
-    /// Ends the task if it is registered (a failure to end it is ignored) and unregisters it.
-    /// `Ok(false)` when no task was registered.
-    fn unregister(&self) -> Result<bool, String>;
+    /// Ends the task if it is registered and unregisters it, whether or not it could be ended.
+    /// `None` when no task was registered.
+    fn unregister(&self) -> Result<Option<Unregistered>, String>;
 }
+
+/// A task that was registered and is no more.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Unregistered {
+    /// Why its program may still run, when Task Scheduler refused to end it.
+    pub not_ended: Option<String>,
+}
+
+/// How a person sees whether the task's program still runs.
+const STILL_RUNS: &str =
+    "Get-Process agentspace-keeper, agentspace-keeper-task shows whether it does.";
 
 /// Where the installer runs and who runs it.
 #[derive(Debug, Clone)]
@@ -224,8 +235,13 @@ pub fn uninstall(
     err: &mut dyn Write,
 ) -> i32 {
     match store.unregister() {
-        Ok(true) => say(out, &format!("Unregistered '{TASK_NAME}'.")),
-        Ok(false) => say(out, &format!("No task '{TASK_NAME}' to remove.")),
+        Ok(Some(done)) => {
+            say(out, &format!("Unregistered '{TASK_NAME}'."));
+            if let Some(why) = done.not_ended {
+                say(err, &format!("Warning: {why}\n{STILL_RUNS}"));
+            }
+        }
+        Ok(None) => say(out, &format!("No task '{TASK_NAME}' to remove.")),
         // A failed unregistration stops here, exit 1, and leaves the prototype's launcher, which
         // a task still registered may yet run (architect, 2026-11-19, for E0.06-T02-S06).
         Err(error) => return fail(err, &error),
@@ -257,7 +273,7 @@ mod tests {
         state: Result<Option<TaskState>, String>,
         register: Result<(), String>,
         calls: RefCell<Vec<String>>,
-        unregister: Result<bool, String>,
+        unregister: Result<Option<Unregistered>, String>,
         registered: RefCell<Option<TaskDefinition>>,
     }
 
@@ -267,7 +283,7 @@ mod tests {
                 state: Ok(None),
                 register: Ok(()),
                 calls: RefCell::new(Vec::new()),
-                unregister: Ok(true),
+                unregister: Ok(Some(Unregistered { not_ended: None })),
                 registered: RefCell::new(None),
             }
         }
@@ -300,7 +316,7 @@ mod tests {
                 stop_at_duration_end: None,
             }])
         }
-        fn unregister(&self) -> Result<bool, String> {
+        fn unregister(&self) -> Result<Option<Unregistered>, String> {
             self.calls.borrow_mut().push("unregister".to_string());
             self.unregister.clone()
         }
@@ -632,10 +648,27 @@ mod tests {
     }
 
     #[test]
+    fn uninstall_says_that_the_program_may_still_run_when_the_task_could_not_be_ended() {
+        let home = Home::new("uninstall-runs");
+        let mut store = Fake::new();
+        store.unregister = Ok(Some(Unregistered {
+            not_ended: Some("The task could not be ended: no.".to_string()),
+        }));
+        let (mut out, mut err) = (Vec::new(), Vec::new());
+        assert_eq!(uninstall(&home.profile, &store, &mut out, &mut err), 0);
+        assert_eq!(text(out), "Unregistered 'agentspace board holder'.\n");
+        assert_eq!(
+            text(err),
+            "Warning: The task could not be ended: no.\nGet-Process agentspace-keeper, \
+             agentspace-keeper-task shows whether it does.\n"
+        );
+    }
+
+    #[test]
     fn uninstall_with_no_task_says_so() {
         let home = Home::new("uninstall-none");
         let mut store = Fake::new();
-        store.unregister = Ok(false);
+        store.unregister = Ok(None);
         let (mut out, mut err) = (Vec::new(), Vec::new());
         assert_eq!(uninstall(&home.profile, &store, &mut out, &mut err), 0);
         assert_eq!(text(out), "No task 'agentspace board holder' to remove.\n");

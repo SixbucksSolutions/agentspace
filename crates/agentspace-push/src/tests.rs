@@ -145,6 +145,7 @@ enum Reply {
     Exit(i32),
     WrongHash,
     TimedOut,
+    LeftRunning,
     CouldNotStart,
 }
 
@@ -177,6 +178,7 @@ impl SshRun for FakeSsh {
         match self.answer {
             Reply::CouldNotStart => return SshResult::CouldNotStart,
             Reply::TimedOut => return SshResult::TimedOut,
+            Reply::LeftRunning => return SshResult::LeftRunning,
             Reply::Exit(code) => {
                 return SshResult::Exited {
                     code,
@@ -594,6 +596,7 @@ fn debug_of_a_read_and_of_an_ssh_result_gives_counts_not_bytes() {
         )
     );
     assert_eq!(format!("{:?}", SshResult::TimedOut), "TimedOut");
+    assert_eq!(format!("{:?}", SshResult::LeftRunning), "LeftRunning");
     assert_eq!(format!("{:?}", SshResult::CouldNotStart), "CouldNotStart");
 }
 
@@ -725,6 +728,11 @@ fn each_answer_and_outcome() {
             zone_not_taken(ZONE),
         ),
         (Reply::TimedOut, Outcome::TimedOut, TIMED_OUT.to_owned()),
+        (
+            Reply::LeftRunning,
+            Outcome::TimedOut,
+            LEFT_RUNNING.to_owned(),
+        ),
         (
             Reply::CouldNotStart,
             Outcome::CouldNotSend,

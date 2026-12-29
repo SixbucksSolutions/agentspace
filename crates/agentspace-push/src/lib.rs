@@ -56,7 +56,7 @@
 //!   on every platform, both Linux ones included (D101's change at T03's start): this crate keeps
 //!   no copy of its text.
 //! - The warnings' texts, as a person's command prints them: [`COULD_NOT_READ`], [`NO_ZONE`],
-//!   [`TIMED_OUT`], [`NOT_CONFIRMED`], [`zone_not_taken`], [`COULD_NOT_SEND`], [`BAD_ALIAS`] and [`BAD_HOST`];
+//!   [`TIMED_OUT`], [`LEFT_RUNNING`], [`NOT_CONFIRMED`], [`zone_not_taken`], [`COULD_NOT_SEND`], [`BAD_ALIAS`] and [`BAD_HOST`];
 //!   the GitHub token's [`github_not_read`] (with [`GITHUB_TOKEN_NOT_SENDABLE`]),
 //!   [`github_token_ages`], [`github_token_ran_out`] and [`github_not_installed`]; and the
 //!   progress line [`SENDING`]. In
@@ -136,6 +136,8 @@ pub const NO_ZONE: &str =
     "agentspace: Could not work out the laptop's time zone; times on the box stay in its own zone.";
 /// The ssh ran past the 20 seconds and its tree was stopped.
 pub const TIMED_OUT: &str = "agentspace: Sending the localswim token took over 20 seconds and was stopped; the board will not work on the box this session.";
+/// The ssh ran past the 20 seconds and could not be stopped whole (#0672).
+pub const LEFT_RUNNING: &str = "agentspace: Sending the localswim token took over 20 seconds, and its ssh could not be stopped, so it may still run; the board will not work on the box this session.";
 /// A non-zero exit, or no first hash line carrying the expected hash.
 pub const NOT_CONFIRMED: &str = "agentspace: The instance did not confirm the localswim token; the board will not work on the box this session.";
 /// Any other failure: an ssh that cannot be started, or a stamp that cannot be written.
@@ -172,7 +174,7 @@ pub fn github_not_read(project: &str, sentence: &str) -> String {
 pub const GITHUB_TOKEN_NOT_SENDABLE: &str = "it is empty or holds a CR, an LF or a NUL";
 
 /// The line that follows a failed push's warning when the content held the project's GitHub token
-/// (architect, 2026-12-17, for #0491, fix pass 4): after [`NOT_CONFIRMED`], [`TIMED_OUT`], or
+/// (architect, 2026-12-17, for #0491, fix pass 4): after [`NOT_CONFIRMED`], [`TIMED_OUT`], [`LEFT_RUNNING`], or
 /// [`COULD_NOT_SEND`] for a remote half that cannot be built or an ssh that cannot be started. It
 /// is a warning like the one it follows, through the same [`Say::warning`], in the same modes.
 /// It is not printed where no content was built ([`BAD_HOST`], [`BAD_ALIAS`],
@@ -462,6 +464,9 @@ pub enum SshResult {
     CouldNotStart,
     /// It ran past the 20 seconds, and it and every process descended from it were stopped.
     TimedOut,
+    /// It ran past the 20 seconds, and it or a process descended from it may still run: the system
+    /// refused to end one, or did not say which there are.
+    LeftRunning,
     /// It exited on its own: its exit code, and its stdout (empty when the stdout did not end
     /// within 10 more seconds).
     Exited { code: i32, stdout: Vec<u8> },
@@ -472,6 +477,7 @@ impl fmt::Debug for SshResult {
         match self {
             SshResult::CouldNotStart => f.write_str("CouldNotStart"),
             SshResult::TimedOut => f.write_str("TimedOut"),
+            SshResult::LeftRunning => f.write_str("LeftRunning"),
             SshResult::Exited { code, stdout } => write!(
                 f,
                 "Exited {{ code: {code}, stdout: <{} bytes> }}",
@@ -527,7 +533,7 @@ pub enum Outcome {
     /// [`COULD_NOT_SEND`]: an ssh that could not be started, a stamp that could not be written, or
     /// a platform's remote half that could not be made.
     CouldNotSend,
-    /// [`TIMED_OUT`].
+    /// [`TIMED_OUT`], or [`LEFT_RUNNING`].
     TimedOut,
     /// [`NOT_CONFIRMED`].
     NotConfirmed,
@@ -866,7 +872,7 @@ pub fn push_on(
 ///   so before the `Sending` line of a push that is due, and alone in one that is not.
 /// - **A push whose content held the token and that then fails before the host confirmed its
 ///   hash** prints [`github_not_installed`] right after its warning: after [`NOT_CONFIRMED`],
-///   [`TIMED_OUT`], and [`COULD_NOT_SEND`] for a remote half that cannot be built or an ssh that
+///   [`TIMED_OUT`], [`LEFT_RUNNING`], and [`COULD_NOT_SEND`] for a remote half that cannot be built or an ssh that
 ///   cannot be started. A confirmed hash covers the token, so [`zone_not_taken`] and a stamp that
 ///   cannot be written are not followed by it.
 #[expect(
@@ -971,6 +977,7 @@ pub fn push_on_with_github(
     let (code, stdout) = match seams.ssh.run(&args, content.as_bytes()) {
         SshResult::CouldNotStart => return failed(COULD_NOT_SEND, Outcome::CouldNotSend),
         SshResult::TimedOut => return failed(TIMED_OUT, Outcome::TimedOut),
+        SshResult::LeftRunning => return failed(LEFT_RUNNING, Outcome::TimedOut),
         SshResult::Exited { code, stdout } => (code, stdout),
     };
 

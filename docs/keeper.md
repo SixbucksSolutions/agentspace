@@ -1260,8 +1260,9 @@ and logs no line (D128), where v0.06's logged the box's `idle lease=- alias=- pi
    Its environment is the user's logon environment, never the keeper's, so when the two
    `USERPROFILE` values differ the holder starts in the keeper's folder and sees the logon
    environment's variable ([Streams and environment](#streams-and-environment)).
-5. **Beyond item 1, it SHOULD be outside any job.** The process that creates it asks to leave
-   that process's own job, if it is in one. Where Windows refuses, the holder MAY be started in
+5. **Beyond item 1, it SHOULD be outside any job.** The process that creates it always asks to
+   leave that process's own job, which does nothing when it is in none, so it does not ask Windows
+   whether it is in one and cannot take a failed answer for "no" (#0672). Where Windows refuses, the holder MAY be started in
    that job, but only when item 1 still holds: the job MUST NOT be one that the asking pass, the
    keeper, the task or an agent's tool call is in. Today the creating process is the launcher,
    which WMI created outside all of those, so a refusal leaves the holder in a job item 1 allows.
@@ -1363,6 +1364,9 @@ order; the first that fails is reported.
    - **A launcher that fails to start the holder answers with the error**: `NUL could not be
      opened.`, `The holder's log could not be opened.`, `The holder's start time could not be
      read.`, or Windows' own text for the failure.
+     **When Windows also refuses to end a holder that was created and never ran**, the error goes on
+     with `It could not be ended either, so the process <pid> is left suspended and holds nothing:
+     <Windows' text>` (#0672). No record names it, and it keeps no later start from working.
    - **A start MUST NOT wait on a Windows dialog** (architect, 2026-11-24, for v0.10-T02, on
      #0217's finding; #0225; D81's change during T02). A program Windows refuses to start, such as
      a file named `.exe` that is not a program, answers with Windows' error at once, never after
@@ -3676,8 +3680,11 @@ and prints `Removed <path>.` It exits 0, or 1 when the unregistration or that re
 **It never removes a program from the install folder**, which the lease CLI and the operator share,
 and it leaves `%USERPROFILE%\.agentspace` and every other file in it. It is not refused outside the
 install folder, and it does not stop the keeper: ending the task may stop only the task's launcher, so the
-keeper's process MUST still be stopped by its PID, checked as step 3 of a real install says (D30). A failure to end the task is
-ignored.
+keeper's process MUST still be stopped by its PID, checked as step 3 of a real install says (D30).
+**A task that Task Scheduler refuses to end is unregistered all the same**, and the installer says
+so on stderr, with exit 0: `Warning: The task could not be ended, so its program may still run:
+<error>`, then `Get-Process agentspace-keeper, agentspace-keeper-task shows whether it does.`
+(#0672). A task that was not running is no such failure.
 
 **A removal of the prototype's launcher can fail on a launcher still exiting (unobserved).** The
 installer removes it right after it ends the task, without waiting for the launcher's process to

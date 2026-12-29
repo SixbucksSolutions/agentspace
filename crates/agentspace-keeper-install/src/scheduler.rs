@@ -17,7 +17,7 @@
 #![warn(unused_results)]
 
 use crate::definition::{TASK_NAME, TaskDefinition, TriggerInfo, TriggerKind};
-use crate::flow::{TaskState, TaskStore};
+use crate::flow::{TaskState, TaskStore, Unregistered};
 use windows::Win32::Foundation::{VARIANT_BOOL, VARIANT_FALSE, VARIANT_TRUE};
 use windows::Win32::System::Com::{
     CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx, CoUninitialize,
@@ -38,6 +38,9 @@ pub struct Scheduler;
 /// `HRESULT_FROM_WIN32(ERROR_FILE_NOT_FOUND)` and `HRESULT_FROM_WIN32(ERROR_PATH_NOT_FOUND)`: what
 /// Task Scheduler answers for a task that is not registered.
 const NOT_FOUND: [u32; 2] = [0x8007_0002, 0x8007_0003];
+
+/// `SCHED_E_TASK_NOT_RUNNING`: there was nothing to end.
+const NOT_RUNNING: u32 = 0x8004_130B;
 
 /// `RPC_E_CHANGED_MODE`: the thread already has COM, in another mode.
 const RPC_E_CHANGED_MODE: u32 = 0x8001_0106;
@@ -83,6 +86,17 @@ fn describe(what: &str, error: &windows::core::Error) -> String {
         error.message().trim(),
         error.code().0 as u32
     )
+}
+
+/// Why the task's program may still run after the task was asked to end, or `None`.
+fn not_ended(answer: Result<(), windows::core::Error>) -> Option<String> {
+    let error = answer.err()?;
+    (error.code().0 as u32 != NOT_RUNNING).then(|| {
+        describe(
+            "The task could not be ended, so its program may still run",
+            &error,
+        )
+    })
 }
 
 fn is_not_found(error: &windows::core::Error) -> bool {
@@ -364,19 +378,19 @@ impl TaskStore for Scheduler {
         read_triggers(&task).map_err(|e| describe("The task's triggers could not be read", &e))
     }
 
-    fn unregister(&self) -> Result<bool, String> {
+    fn unregister(&self) -> Result<Option<Unregistered>, String> {
         let _com = Com::new()?;
         let (_service, root) = connect()?;
         let Some(task) = find_task(&root)? else {
-            return Ok(false);
+            return Ok(None);
         };
-        // A failure to end the task is ignored: it may not be running.
+        // A task that cannot be ended is unregistered all the same, and the installer says so.
         // SAFETY: A COM call on a live task object.
-        let _ = unsafe { task.Stop(0) };
+        let not_ended = not_ended(unsafe { task.Stop(0) });
         // SAFETY: A COM call on a live folder object, with a BSTR that outlives the call.
         unsafe { root.DeleteTask(&bstr(TASK_NAME), 0) }
             .map_err(|e| describe("The task could not be unregistered", &e))?;
-        Ok(true)
+        Ok(Some(Unregistered { not_ended }))
     }
 }
 
@@ -403,6 +417,20 @@ mod tests {
         assert_eq!(kinds.logon_type, TASK_LOGON_INTERACTIVE_TOKEN);
         assert_eq!(kinds.run_level, TASK_RUNLEVEL_LUA);
         assert_eq!(kinds.multiple_instances, TASK_INSTANCES_IGNORE_NEW);
+    }
+
+    #[test]
+    fn a_task_that_windows_refuses_to_end_is_told_and_one_that_does_not_run_is_not() {
+        let answer = |code: u32| Err(windows::core::HRESULT(code as i32).into());
+        assert_eq!(not_ended(Ok(())), None);
+        assert_eq!(not_ended(answer(NOT_RUNNING)), None);
+        // E_ACCESSDENIED.
+        let said = not_ended(answer(0x8007_0005)).expect("It is told");
+        assert!(
+            said.starts_with("The task could not be ended, so its program may still run: ")
+                && said.ends_with("(0x80070005)"),
+            "{said}"
+        );
     }
 
     #[test]

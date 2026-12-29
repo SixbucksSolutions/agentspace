@@ -9426,6 +9426,10 @@ CLI writes holds none ([state.md, The alias file](state.md#the-alias-file)).
    instance ID](state.md#the-instance-id): a failed write never fails the connection; architect,
    2026-11-21, for v0.07-T03, on #0153's review). A registry that cannot be read here, or a host
    with no ID from either, fails with the caller's failure message, exit 1, and starts no tunnel.
+   **When its own standard output cannot be put back** after step 3's redirect, it fails with
+   `agentspace: The connection was not started: the program's own standard output could not be put
+   back: <Windows' text>`, exit 1, and starts no tunnel (#0672): the tunnel's bytes would go to
+   stderr, and ssh would wait for them without a word.
 6. **Runs the tunnel**, with the ProxyCommand's own stdin and stdout, `<region>` being the host's
    region, its record's (D183 R2):
 
@@ -10308,7 +10312,12 @@ When the push is due, the laptop:
    where this came from: the prototype uses Windows' `taskkill` with its tree and force options on
    the ssh's process ID, then kills the ssh. It then prints the warning `agentspace: Sending the localswim
    token took over 20 seconds and was stopped; the board will not work on the box this session.`,
-   and ends the push at once, reading nothing more and recording nothing. A push takes 5 to 8
+   and ends the push at once, reading nothing more and recording nothing. **When one of them may still
+   run**, since Windows refused to end it or did not say which there are, the warning is `agentspace:
+   Sending the localswim token took over 20 seconds, and its ssh could not be stopped, so it may
+   still run; the board will not work on the box this session.` in its place (#0672). A process that
+   Windows refused to end is waited for first, for up to 1 second, since one that is ending already is
+   refused too. A push takes 5 to 8
    seconds, and a client such as the desktop app gives up on a slow banner, so the limit stays
    short.
 5. **Once the ssh has exited on its own, reads its exit code and its stdout**, waiting at most 10

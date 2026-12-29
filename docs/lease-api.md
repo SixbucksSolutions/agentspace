@@ -623,7 +623,8 @@ record, and v2's changes to the same places are in [Changes from v1](#changes-fr
     `agentspace lease <touch or renew>: warning: The lease's host could not be reached: <why>. Its
     proof of life is recorded on this machine only.`, where `<why>` is `ssh could not be started`,
     `ssh exited <n>` (`-1` for an ssh that a signal ended) or `ssh did not end within 90 seconds`,
-    and it ends in one line feed. It holds no path, alias or ID, and nothing the ssh wrote. The
+    with `, and could not be stopped, so it may still run` after it when Windows refused to end it or
+    one of its own programs (#0672), and it ends in one line feed. It holds no path, alias or ID, and nothing the ssh wrote. The
     stdout document and the exit code are those the command gives without it, and a caller MUST NOT
     parse it or read it as a failure. **A `renew` that also could not update its project's stable
     alias writes two lines, the stable alias's first.** An ssh that ends with 0 gives no line.
@@ -3991,7 +3992,8 @@ of one lease is proof for every lease of its host
     those of one that reached the host, and one warning line is written to stderr
     ([Output](#output)): `agentspace lease touch: warning: The lease's host could not be reached:
     <why>. Its proof of life is recorded on this machine only.`, `<why>` being `ssh could not be
-    started`, `ssh exited <n>` or `ssh did not end within 90 seconds`. A stamp that failed on a
+    started`, `ssh exited <n>` or `ssh did not end within 90 seconds`, with what [Output](#output) adds when it
+    could not be stopped. A stamp that failed on a
     Windows host is `ssh exited 1`.
   - **A stopped Windows host may take longer than 90 seconds to answer, in which case the touch
     warns** (D206 W4a). On 2026-12-26 a stopped one with no GPU answered an ssh that started it in 92.6
