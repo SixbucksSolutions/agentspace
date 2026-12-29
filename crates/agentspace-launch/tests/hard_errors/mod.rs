@@ -3,10 +3,6 @@
 //!
 //! RFC 2119 keywords in this file's comments, and the capitals are load-bearing.
 
-#![allow(
-    dead_code,
-    reason = "The two specs share this, and only one of them changes the process's own mode"
-)]
 #![expect(
     unsafe_code,
     reason = "Error modes and the desktop's windows are read by Windows' own calls"
