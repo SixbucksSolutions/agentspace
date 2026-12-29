@@ -30,10 +30,6 @@
 //! by the isolation guard with the process's own home moved away, and a test here MUST NOT read the
 //! process's environment for a home.
 #![cfg(windows)]
-#![expect(
-    unsafe_code,
-    reason = "Windows alone says what error mode a process has, and only its own calls read it"
-)]
 
 mod common;
 

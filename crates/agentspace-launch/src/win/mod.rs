@@ -23,6 +23,9 @@ use windows_sys::Win32::System::SystemInformation::GetSystemDirectoryW;
 /// FILETIME ticks (100 ns since 1601-01-01) at the Unix epoch.
 const EPOCH_AS_FILETIME: i64 = 116_444_736_000_000_000;
 
+/// How many units a buffer for a text of Windows holds: an error's text, or the longest path of a system folder.
+const ROOM: u32 = 1024;
+
 /// A string as Windows takes it: UTF-16, ending in a NUL.
 pub(crate) fn wide(s: impl AsRef<OsStr>) -> Vec<u16> {
     s.as_ref().encode_wide().chain(std::iter::once(0)).collect()
@@ -37,11 +40,7 @@ pub(crate) fn filetime_ms(ft: FILETIME) -> i64 {
 /// Windows' own text for an error number, without its line ending, or `Windows error <n>.` when
 /// Windows has none.
 pub(crate) fn error_text(code: u32) -> String {
-    let mut buffer = [0u16; 1024];
-    #[expect(
-        clippy::cast_possible_truncation,
-        reason = "The buffer is 1,024 long, as declared above"
-    )]
+    let mut buffer = [0u16; ROOM as usize];
     // SAFETY: the buffer is ours and its length is given; no inserts are read.
     let n = unsafe {
         FormatMessageW(
@@ -50,7 +49,7 @@ pub(crate) fn error_text(code: u32) -> String {
             code,
             0,
             buffer.as_mut_ptr(),
-            buffer.len() as u32,
+            ROOM,
             std::ptr::null(),
         )
     } as usize;
@@ -65,13 +64,9 @@ pub(crate) fn error_text(code: u32) -> String {
 
 /// `<System32>`, the Windows system folder as Windows reports it.
 pub(crate) fn system32() -> Option<PathBuf> {
-    let mut buffer = [0u16; 1024];
-    #[expect(
-        clippy::cast_possible_truncation,
-        reason = "The buffer is 1,024 long, room for the longest path of a system folder"
-    )]
+    let mut buffer = [0u16; ROOM as usize];
     // SAFETY: the buffer is ours and its length is given.
-    let n = unsafe { GetSystemDirectoryW(buffer.as_mut_ptr(), buffer.len() as u32) } as usize;
+    let n = unsafe { GetSystemDirectoryW(buffer.as_mut_ptr(), ROOM) } as usize;
     if n == 0 || n >= buffer.len() {
         return None;
     }

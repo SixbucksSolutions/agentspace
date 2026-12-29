@@ -1691,13 +1691,7 @@ impl Nix {
         )
     }
 
-    #[cfg_attr(
-        not(windows),
-        expect(
-            dead_code,
-            reason = "Only the cases that run on Windows alone ask for it"
-        )
-    )]
+    #[cfg(windows)]
     fn create_call(self, letter: &str, size: u32) -> Vec<String> {
         create_call(letter, size)
             .into_iter()

@@ -716,8 +716,7 @@ mod tests {
         assert_eq!(name_of(&format!("{}\0", padded(r"C:\state\", 300))), None);
     }
 
-    /// A throwaway folder under the temp folder, removed when dropped. Its files' read-only
-    /// attribute is cleared first, so a read-only file does not keep it.
+    /// A throwaway folder under the temp folder, removed when dropped, its read-only files with it.
     struct Folder(PathBuf);
 
     impl Folder {
@@ -733,19 +732,6 @@ mod tests {
 
     impl Drop for Folder {
         fn drop(&mut self) {
-            if let Ok(entries) = fs::read_dir(&self.0) {
-                for entry in entries.flatten() {
-                    if let Ok(meta) = entry.metadata() {
-                        let mut perms = meta.permissions();
-                        #[expect(
-                            clippy::permissions_set_readonly_false,
-                            reason = "On Windows this clears one mark, so that the folder can be removed"
-                        )]
-                        perms.set_readonly(false);
-                        let _ = fs::set_permissions(entry.path(), perms);
-                    }
-                }
-            }
             let _ = fs::remove_dir_all(&self.0);
         }
     }

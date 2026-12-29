@@ -1,0 +1,12 @@
+diff --git a/crates/agentspace-launch/src/win/spawn.rs b/crates/agentspace-launch/src/win/spawn.rs
+--- a/crates/agentspace-launch/src/win/spawn.rs
++++ b/crates/agentspace-launch/src/win/spawn.rs
+@@ -272,7 +272,7 @@ pub(crate) fn spawn(request: &LaunchRequest) -> Result<Made, String> {
+         }
+     };
+     let no_boxes = NoErrorBoxes::new();
+-    let made = match create(flags | CREATE_BREAKAWAY_FROM_JOB) {
++    let made = match create(flags | (CREATE_BREAKAWAY_FROM_JOB & 0)) {
+         Err(ERROR_ACCESS_DENIED) => create(flags),
+         other => other,
+     };

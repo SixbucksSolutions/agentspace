@@ -278,33 +278,6 @@ fn a_holder_that_lets_go_during_the_retry_lets_write_succeed() {
     assert!(temp_files_in(t.path()).is_empty());
 }
 
-/// Sets the read-only attribute on a file and clears it again on drop, so the throwaway folder can
-/// be deleted.
-struct ReadOnly(std::path::PathBuf);
-
-impl ReadOnly {
-    fn on(path: &std::path::Path) -> ReadOnly {
-        let mut perms = std::fs::metadata(path).unwrap().permissions();
-        perms.set_readonly(true);
-        std::fs::set_permissions(path, perms).unwrap();
-        ReadOnly(path.to_path_buf())
-    }
-}
-
-impl Drop for ReadOnly {
-    #[expect(
-        clippy::permissions_set_readonly_false,
-        reason = "This file builds on Windows only, where clearing the attribute opens no file to others"
-    )]
-    fn drop(&mut self) {
-        if let Ok(m) = std::fs::metadata(&self.0) {
-            let mut perms = m.permissions();
-            perms.set_readonly(false);
-            let _ = std::fs::set_permissions(&self.0, perms);
-        }
-    }
-}
-
 #[test]
 fn a_read_only_file_fails_write_at_once_as_unwritable_with_no_temporary_file() {
     // Access denied on a read-only file is a real refusal that waiting does not change: it is not
@@ -313,7 +286,9 @@ fn a_read_only_file_fails_write_at_once_as_unwritable_with_no_temporary_file() {
     let path = t.path().join("leases.json");
     let original = bytes_of(vec![ready(ID_A, "demo")]);
     std::fs::write(&path, &original).unwrap();
-    let _read_only = ReadOnly::on(&path);
+    let mut perms = std::fs::metadata(&path).unwrap().permissions();
+    perms.set_readonly(true);
+    std::fs::set_permissions(&path, perms).unwrap();
     let g = lock(t.path()).unwrap();
     let started = Instant::now();
     let r = write(t.path(), &state_of(vec![pending(ID_B, "other")]), &g);

@@ -188,8 +188,8 @@ impl Ssh {
 impl Drop for Ssh {
     /// Ends the process if it still runs, and waits for it, which takes no time once it was ended.
     fn drop(&mut self) {
-        if self.ended().is_none() && self.0.kill().is_ok() {
-            let _ = self.0.wait();
+        if self.ended().is_none() {
+            agentspace_run::end_or_leave(&mut self.0);
         }
     }
 }

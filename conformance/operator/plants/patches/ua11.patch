@@ -1,0 +1,12 @@
+diff --git a/crates/agentspace-run/src/lib.rs b/crates/agentspace-run/src/lib.rs
+--- a/crates/agentspace-run/src/lib.rs
++++ b/crates/agentspace-run/src/lib.rs
+@@ -651,7 +651,7 @@ pub fn end_or_leave(child: &mut Child) {
+     )]
+     let _ = child.kill();
+     let until = Instant::now() + Duration::from_secs(5);
+-    while matches!(child.try_wait(), Ok(None)) && Instant::now() < until {
++    while child.id() == 0 && Instant::now() < until {
+         std::thread::sleep(Duration::from_millis(5));
+     }
+ }

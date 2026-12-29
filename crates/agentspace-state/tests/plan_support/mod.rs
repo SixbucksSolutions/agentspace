@@ -3,7 +3,7 @@
 //! the order docs/state.md writes them: `sized_for` right after `size`, `plan` last.
 #![allow(
     dead_code,
-    reason = "The tests of a plan's record and of `sized_for` share these, and each uses its own half"
+    reason = "The tests of `sized_for` use only a part of these"
 )]
 
 use crate::common::{pending, ready, released_from_ready, unsatisfiable, with};

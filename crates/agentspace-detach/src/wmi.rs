@@ -213,6 +213,7 @@ impl Variant {
 impl Drop for Variant {
     fn drop(&mut self) {
         // SAFETY: the VARIANT is ours and was made valid; clearing frees what it owns.
+        // What Windows does not free goes with this process.
         let _ = unsafe { VariantClear(&mut self.0) };
     }
 }

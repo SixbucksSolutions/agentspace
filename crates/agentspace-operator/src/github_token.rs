@@ -24,7 +24,7 @@ use crate::Request;
 
 /// The most bytes read from stdin for the one line: a token is 255 characters at most, so a longer
 /// line is no token, and nothing past this is read.
-const LINE_LIMIT: u64 = 4096;
+const LINE_LIMIT: usize = 4096;
 
 /// A refusal's whole `agentspace: ` line.
 type Refusal = String;
@@ -233,13 +233,9 @@ fn store(
 fn read_line(stdin: &mut dyn BufRead) -> Result<Zeroizing<Vec<u8>>, ()> {
     // Room for the whole limit at once, so the vector never grows: a growth would move the bytes
     // read so far and free the old block unzeroed, leaving a copy of part of the token behind.
-    #[expect(
-        clippy::cast_possible_truncation,
-        reason = "The limit is 4,096, a constant of this file"
-    )]
-    let mut line = Zeroizing::new(Vec::with_capacity(LINE_LIMIT as usize));
+    let mut line = Zeroizing::new(Vec::with_capacity(LINE_LIMIT));
     stdin
-        .take(LINE_LIMIT)
+        .take(LINE_LIMIT as u64)
         .read_until(b'\n', &mut line)
         .map_err(|_| ())?;
     if line.last() == Some(&b'\n') {
@@ -407,7 +403,7 @@ mod tests {
     #[test]
     fn a_line_past_the_limit_is_cut_and_so_is_no_token() {
         let long = vec![b'a'; 10_000];
-        assert_eq!(line_of(&long).len(), LINE_LIMIT as usize);
+        assert_eq!(line_of(&long).len(), LINE_LIMIT);
     }
 
     #[test]
@@ -415,12 +411,7 @@ mod tests {
         // A growth would free a block that held part of the line without zeroing it.
         for input in [&[b'a'; 10_000][..], &[b'a'; 4096][..], b"github_pat_x\n"] {
             let line = read_line(&mut &input[..]).unwrap();
-            assert_eq!(
-                line.capacity(),
-                LINE_LIMIT as usize,
-                "{} bytes",
-                input.len()
-            );
+            assert_eq!(line.capacity(), LINE_LIMIT, "{} bytes", input.len());
         }
     }
 

@@ -45,7 +45,7 @@ const SE_DACL_PROTECTED: u16 = 0x1000;
 /// `OBJECT_INHERIT_ACE | CONTAINER_INHERIT_ACE`: `(OI)(CI)` in `icacls` terms.
 const OBJECT_AND_CONTAINER_INHERIT: u32 = 0x1 | 0x2;
 /// The largest SID, in bytes (`SECURITY_MAX_SID_SIZE`).
-const MAX_SID_SIZE: usize = 68;
+const MAX_SID_SIZE: u32 = 68;
 
 /// `ACCESS_ALLOWED_ACE_TYPE`, the plain allow entry.
 const ACCESS_ALLOWED: u8 = 0;
@@ -184,18 +184,10 @@ fn lookup(sid: PSID) -> Option<(String, String)> {
     if name_len == 0 {
         return None;
     }
-    let mut name = vec![0u16; name_len as usize + 1];
-    let mut domain = vec![0u16; domain_len as usize + 1];
-    #[expect(
-        clippy::cast_possible_truncation,
-        reason = "One more than the length that Windows gave as a u32, for a name of some letters"
-    )]
-    let mut name_len = name.len() as u32;
-    #[expect(
-        clippy::cast_possible_truncation,
-        reason = "One more than the length that Windows gave as a u32, for a domain of some letters"
-    )]
-    let mut domain_len = domain.len() as u32;
+    name_len += 1;
+    domain_len += 1;
+    let mut name = vec![0u16; name_len as usize];
+    let mut domain = vec![0u16; domain_len as usize];
     // SAFETY: each buffer holds the number of units its length says.
     let ok = unsafe {
         LookupAccountSidW(
@@ -390,9 +382,8 @@ impl Host for Windows {
         if elevation.TokenIsElevated == 0 {
             return Ok(false);
         }
-        let mut sid = [0u64; MAX_SID_SIZE.div_ceil(8)];
-        #[expect(clippy::cast_possible_truncation, reason = "The constant is 68")]
-        let mut size = MAX_SID_SIZE as u32;
+        let mut sid = [0u64; MAX_SID_SIZE.div_ceil(8) as usize];
+        let mut size = MAX_SID_SIZE;
         // SAFETY: the buffer holds `size` bytes, enough for any SID.
         let ok = unsafe {
             CreateWellKnownSid(
@@ -526,17 +517,12 @@ impl Host for Windows {
 fn lock_alone(path: &Path, user_sid: &str, flags: u32) -> Result<(), String> {
     let user = string_to_sid(user_sid)?;
     // SAFETY: `user` holds a valid SID from ConvertStringSidToSidW.
-    let sid_len = unsafe { GetLengthSid(user.0) } as usize;
+    let sid_len = unsafe { GetLengthSid(user.0) };
     // The list's header is 8 bytes; an allow entry is a 4-byte header, a 4-byte mask and the SID.
-    let bytes = 8 + 8 + sid_len;
+    let size = (8 + 8 + sid_len).next_multiple_of(4);
     // A u32 buffer keeps the list 4-byte aligned, as InitializeAcl needs.
-    let mut words = vec![0u32; bytes.div_ceil(4)];
+    let mut words = vec![0u32; size as usize / 4];
     let acl: *mut ACL = words.as_mut_ptr().cast();
-    #[expect(
-        clippy::cast_possible_truncation,
-        reason = "A list of one entry with one SID is at most 84 bytes"
-    )]
-    let size = (words.len() * 4) as u32;
     // SAFETY: the buffer is `size` bytes long and aligned.
     if unsafe { InitializeAcl(acl, size, ACL_REVISION) } == 0 {
         return Err(last_error_text());

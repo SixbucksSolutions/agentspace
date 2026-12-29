@@ -103,7 +103,8 @@ pub(crate) fn call(
             _ => Answer::Failed,
         },
         None => {
-            agentspace_push::end_process_tree(&mut child);
+            // One that is left holds nothing of ours, and ends with its own call to AWS.
+            let _ = agentspace_push::end_process_tree(&mut child);
             // Ending a process does not wait for it, so it is waited for here, for a moment.
             let _ = ended_by(&mut child, Instant::now() + REAP);
             Answer::Silent

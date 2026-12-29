@@ -6135,6 +6135,40 @@ mod host_deploy_and_provision {
             );
         }
 
+        /// #0672: a host whose patch check gives no answer of its own lacks what runs it, such as a Windows
+        /// host's PowerShell 7, so the quick start fails and the full run follows, which puts it back. A
+        /// check that ran, whatever it found, keeps the quick start.
+        #[test]
+        fn a_quick_start_whose_patch_check_gives_no_answer_goes_on_in_full() {
+            let started = || {
+                let aws = FakeAws::default();
+                *aws.describe.borrow_mut() = Ok(json!({"Reservations": [{"Instances": [{
+                    "State": {"Name": "running"}, "LaunchTime": time(0)
+                }]}]}));
+                aws
+            };
+            for (answer, is_quick) in [("", false), ("unknown", true), ("failed", true)] {
+                let w = World::new("quick-unanswered").printable();
+                seed(&w, HostState::Ready, |_| {});
+                let aws = started();
+                *aws.answer.borrow_mut() = answer;
+                // How the full run ends after its deploy is not this test's.
+                let ended = run(&w, &aws, &FakeSay::default(), &FakeRemote::default());
+                assert!(ended.is_ok() || !is_quick, "{answer:?}");
+                let lines = log_lines(&w);
+                let next = if is_quick {
+                    ["start done", "record done"]
+                } else {
+                    [
+                        "quick failed reason=The host's patch check gave no answer, so a program that the host runs may be missing.",
+                        "deploy done",
+                    ]
+                };
+                assert_eq!(lines[1], "quick begun", "{answer:?}: {lines:?}");
+                assert_eq!(lines[2..4], next, "{answer:?}: {lines:?}");
+            }
+        }
+
         /// Step 4.2 removes both before the lease state file is read, so a run that fails at 4.3,
         /// before any `deploy` of its own, leaves neither (pin P30's rule, D162 Q2).
         #[test]

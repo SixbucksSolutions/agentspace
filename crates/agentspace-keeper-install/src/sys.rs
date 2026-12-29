@@ -21,13 +21,10 @@ const ERROR_MORE_DATA: u32 = 234;
 /// The current user's account as Windows names it, `DOMAIN\user` (for a local account, the
 /// computer's name, a backslash and the user name): `GetUserNameExW` with `NameSamCompatible`.
 pub fn current_user() -> Result<String, String> {
-    let mut buffer: Vec<u16> = vec![0; 256];
+    let mut room: u32 = 256;
     for _ in 0..2 {
-        #[expect(
-            clippy::cast_possible_truncation,
-            reason = "The buffer starts at 256 and grows once, to the length of an account's name"
-        )]
-        let mut size = buffer.len() as u32;
+        let mut buffer: Vec<u16> = vec![0; room as usize];
+        let mut size = room;
         // SAFETY: `buffer` is valid for `size` u16 values, and `size` is a valid pointer; the
         // call writes at most `size` values and sets `size` to the count written (without the
         // terminator), or to the count needed when it fails with ERROR_MORE_DATA.
@@ -44,7 +41,7 @@ pub fn current_user() -> Result<String, String> {
                 "The current user's name could not be read (Windows error {code})."
             ));
         }
-        buffer = vec![0; (size as usize).max(buffer.len() * 2)];
+        room = size.max(room * 2);
     }
     Err("The current user's name could not be read.".to_string())
 }

@@ -1,0 +1,12 @@
+diff --git a/crates/agentspace-keeper-install/src/scheduler.rs b/crates/agentspace-keeper-install/src/scheduler.rs
+--- a/crates/agentspace-keeper-install/src/scheduler.rs
++++ b/crates/agentspace-keeper-install/src/scheduler.rs
+@@ -108,7 +108,7 @@ fn not_ended(
+         }
+         if Instant::now() >= until {
+             return Some(match asked {
+-                Ok(()) => format!("{what}: Task Scheduler does not say that it has ended"),
++                Ok(()) => return None,
+                 Err(error) => describe(what, &error),
+             });
+         }

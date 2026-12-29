@@ -91,8 +91,13 @@ pub fn wait_for_exit(child: &mut Child, deadline: Instant) -> bool {
 }
 
 /// Stops the ssh alone. The Windows half stops its whole tree; this does not. It waits a moment for
-/// the killed process, so that it does not linger as a zombie.
-pub fn terminate_tree(child: &mut Child) {
+/// the killed process, so that it does not linger as a zombie. `false` when it did not end.
+#[must_use]
+pub fn terminate_tree(child: &mut Child) -> bool {
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "One that is not killed is seen by the wait, which has an end"
+    )]
     let _ = child.kill();
-    let _ = wait_for_exit(child, Instant::now() + Duration::from_secs(1));
+    wait_for_exit(child, Instant::now() + Duration::from_secs(1))
 }

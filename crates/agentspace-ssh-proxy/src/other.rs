@@ -33,7 +33,9 @@ impl StdoutGuard {
         StdoutGuard
     }
 
-    pub fn restore(&mut self) {}
+    pub fn restore(&mut self) -> io::Result<()> {
+        Ok(())
+    }
 }
 
 /// Does nothing: only a Windows console has the output mode ssh needs repaired.

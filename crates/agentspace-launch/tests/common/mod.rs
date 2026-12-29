@@ -18,10 +18,6 @@
     dead_code,
     reason = "Each spec starts and watches the holder in its own way, with some of these pieces"
 )]
-#![expect(
-    unsafe_code,
-    reason = "The specs look at the process that was made by Windows' own calls, not by the code under test"
-)]
 
 use std::collections::HashMap;
 use std::ffi::c_void;

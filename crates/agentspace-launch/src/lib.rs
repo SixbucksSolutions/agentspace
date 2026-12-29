@@ -59,7 +59,7 @@ mod time;
 #[cfg(windows)]
 #[expect(
     unsafe_code,
-    reason = "The holder is created suspended and with two handles alone, which only Windows' own call can do"
+    reason = "It makes the holder, looks at processes and reads an error's text by Windows' own calls"
 )]
 mod win;
 

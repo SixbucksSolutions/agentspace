@@ -26,7 +26,7 @@ use std::path::Path;
 use windows_sys::Win32::Foundation::{ERROR_SHARING_VIOLATION, HANDLE, INVALID_HANDLE_VALUE};
 use windows_sys::Win32::System::Console::{
     CONSOLE_MODE, DISABLE_NEWLINE_AUTO_RETURN, ENABLE_PROCESSED_OUTPUT, ENABLE_WRAP_AT_EOL_OUTPUT,
-    GetConsoleMode, GetStdHandle, STD_ERROR_HANDLE, STD_OUTPUT_HANDLE, SetConsoleMode,
+    GetConsoleMode, GetStdHandle, STD_ERROR_HANDLE, STD_HANDLE, STD_OUTPUT_HANDLE, SetConsoleMode,
     SetStdHandle,
 };
 use windows_sys::Win32::System::Environment::SetEnvironmentVariableW;
@@ -67,6 +67,15 @@ pub fn is_sharing_violation(error: &io::Error) -> bool {
     error.raw_os_error().and_then(|c| u32::try_from(c).ok()) == Some(ERROR_SHARING_VIOLATION)
 }
 
+/// Makes `handle` the process's standard handle `which`.
+fn set_std(which: STD_HANDLE, handle: HANDLE) -> io::Result<()> {
+    // SAFETY: SetStdHandle takes no pointers and only records the handle.
+    if unsafe { SetStdHandle(which, handle) } == 0 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(())
+}
+
 /// While it lives, standard output is standard error. Dropping it, or [`StdoutGuard::restore`],
 /// gives the process its own standard output back.
 pub struct StdoutGuard {
@@ -88,22 +97,23 @@ impl StdoutGuard {
         }
     }
 
-    /// Puts the process's own standard output back. It MUST be called before the tunnel starts.
-    pub fn restore(&mut self) {
+    /// Puts the process's own standard output back. It MUST be called before the tunnel starts, and
+    /// the tunnel MUST NOT start after an error: it would write to standard error, and ssh would wait
+    /// in vain.
+    pub fn restore(&mut self) -> io::Result<()> {
         if self.active {
-            // SAFETY: `saved` is the handle GetStdHandle gave for standard output. The answer is
-            // not looked at: after a failure the tunnel writes to standard error, and ssh waits in vain.
-            unsafe {
-                let _ = SetStdHandle(STD_OUTPUT_HANDLE, self.saved);
-            }
+            set_std(STD_OUTPUT_HANDLE, self.saved)?;
             self.active = false;
         }
+        Ok(())
     }
 }
 
 impl Drop for StdoutGuard {
     fn drop(&mut self) {
-        self.restore();
+        // Only a way out with no tunnel comes here with it still redirected, and nothing is then
+        // written to standard output.
+        let _ = self.restore();
     }
 }
 
@@ -150,6 +160,12 @@ mod tests {
         assert_eq!(repaired_mode(3), 3);
     }
 
+    #[test]
+    fn a_standard_handle_that_windows_does_not_set_is_an_error() {
+        // 7 is no standard handle, so nothing of this process changes.
+        assert!(set_std(7, std::ptr::null_mut()).is_err());
+    }
+
     const MARK_GUARDED: &str = "GUARDED-WRITE";
     const MARK_CHILD: &str = "GUARDED-CHILD";
     const MARK_AFTER: &str = "AFTER-RESTORE";
@@ -172,7 +188,7 @@ mod tests {
             .args(["/d", "/c", "echo", MARK_CHILD])
             .stdin(Stdio::null())
             .status();
-        guard.restore();
+        guard.restore().unwrap();
         let _ = writeln!(out, "{MARK_AFTER}");
         let _ = out.flush();
     }

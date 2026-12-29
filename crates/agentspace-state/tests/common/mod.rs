@@ -1,7 +1,7 @@
 //! Shared fixtures. Fixtures only ever name made-up values.
 #![allow(
     dead_code,
-    reason = "The state crate's test programs each have these records in them, and take a few"
+    reason = "Some of the state crate's test programs use only a few of these records"
 )]
 
 use serde_json::{Value, json};

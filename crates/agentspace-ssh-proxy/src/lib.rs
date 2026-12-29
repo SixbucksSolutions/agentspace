@@ -473,7 +473,9 @@ fn proxy(
         .and_then(|now| host_for_keyed(&now, &found.key()).and_then(|h| h.instance_id.clone()))
         .unwrap_or(read_id);
     // The tunnel's standard output is the ProxyCommand's own.
-    stdout_guard.restore();
+    stdout_guard
+        .restore()
+        .map_err(|error| stdout_not_back(&error))?;
 
     // Step 6.
     let program = tunnel::resolve(env.get(tunnel::AWS_VAR).as_deref())?;
@@ -489,6 +491,18 @@ fn proxy(
         });
     }
     Ok(code)
+}
+
+/// Step 5's failure when the ProxyCommand's own standard output cannot be put back. The tunnel's
+/// bytes would then go to standard error, and ssh would wait for them without a word.
+fn stdout_not_back(error: &std::io::Error) -> Failure {
+    Failure {
+        message: format!(
+            "agentspace: The connection was not started: the program's own standard output could not \
+             be put back: {error}"
+        ),
+        caller: CallerFailure::Same,
+    }
 }
 
 /// The whole program: `args` are its arguments without its own name, `env` the environment read
@@ -567,6 +581,17 @@ mod tests {
     }
 
     const ALIAS_TEXT: &str = "agentspace: -Alias MUST be an SSH host alias of letters, digits, '.', '_' and '-' that does not start with '-'.\n";
+
+    #[test]
+    fn a_standard_output_that_is_not_put_back_says_so_and_why() {
+        let failure = stdout_not_back(&std::io::Error::other("no"));
+        assert_eq!(
+            failure.message,
+            "agentspace: The connection was not started: the program's own standard output could \
+             not be put back: no"
+        );
+        assert!(matches!(failure.caller, CallerFailure::Same));
+    }
 
     #[test]
     fn a_second_argument_is_refused_before_anything_else() {

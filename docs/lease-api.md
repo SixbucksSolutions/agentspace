@@ -623,7 +623,8 @@ record, and v2's changes to the same places are in [Changes from v1](#changes-fr
     `agentspace lease <touch or renew>: warning: The lease's host could not be reached: <why>. Its
     proof of life is recorded on this machine only.`, where `<why>` is `ssh could not be started`,
     `ssh exited <n>` (`-1` for an ssh that a signal ended) or `ssh did not end within 90 seconds`,
-    and it ends in one line feed. It holds no path, alias or ID, and nothing the ssh wrote. The
+    with `, and could not be stopped, so it may still run` after it when Windows refused to end it or
+    one of its own programs (#0672), and it ends in one line feed. It holds no path, alias or ID, and nothing the ssh wrote. The
     stdout document and the exit code are those the command gives without it, and a caller MUST NOT
     parse it or read it as a failure. **A `renew` that also could not update its project's stable
     alias writes two lines, the stable alias's first.** An ssh that ends with 0 gives no line.
@@ -3986,12 +3987,15 @@ of one lease is proof for every lease of its host
     removed from its environment**, though the caller had them, since a connection that carried
     `AGENTSPACE_NO_PROOF` would be no proof, as the host's `sshrc` says. An `AGENTSPACE_NO_START` the
     caller had is left, as it is the caller's own choice.
-  - **It ends at 90 seconds at the latest, and its whole process tree with it.**
+  - **It is ended at 90 seconds at the latest, and its whole process tree with it.** Where Windows
+    refuses that, the command takes up to 4 seconds more, and the warning says that the ssh may still
+    run (#0672).
   - **A host that cannot be reached fails nothing.** The touch's record, document and exit code are
     those of one that reached the host, and one warning line is written to stderr
     ([Output](#output)): `agentspace lease touch: warning: The lease's host could not be reached:
     <why>. Its proof of life is recorded on this machine only.`, `<why>` being `ssh could not be
-    started`, `ssh exited <n>` or `ssh did not end within 90 seconds`. A stamp that failed on a
+    started`, `ssh exited <n>` or `ssh did not end within 90 seconds`, with what [Output](#output) adds when it
+    could not be stopped. A stamp that failed on a
     Windows host is `ssh exited 1`.
   - **A stopped Windows host may take longer than 90 seconds to answer, in which case the touch
     warns** (D206 W4a). On 2026-12-26 a stopped one with no GPU answered an ssh that started it in 92.6

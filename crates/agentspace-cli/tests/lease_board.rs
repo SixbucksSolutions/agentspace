@@ -209,10 +209,6 @@ fn hex(bytes: &[u8]) -> String {
 
 /// Windows' data protection, as localswim protects a token: `CryptProtectData`, user scope (no
 /// machine flag), with the entropy given or none. The only module of this file that calls Windows.
-#[expect(
-    unsafe_code,
-    reason = "A token as localswim keeps it is made by Windows' own data protection alone"
-)]
 mod dpapi {
     use std::ptr::{null, null_mut};
     use windows_sys::Win32::Foundation::LocalFree;

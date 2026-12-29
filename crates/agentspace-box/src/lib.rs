@@ -24,7 +24,8 @@
 //!   names: `check: ssh <alias> <log command>` (operator.md, Starting a host and waiting for it,
 //!   "At the deadline"; D144 C1).
 //! - [`start_and_wait_on`]: [`start_and_wait`] on a host's platform, whose patch check and its
-//!   messages are the platform's (operator.md, The platform seam). [`start_and_wait`] is it on
+//!   messages are the platform's (operator.md, The platform seam). [`start_and_wait_answered_on`] is it
+//!   for the quick start, which takes no answer but the check's own. [`start_and_wait`] is it on
 //!   `linux/arm64`.
 //! - [`start_and_wait_for`]: the shared start-and-wait step alone, for an ID already read;
 //!   [`start_and_wait_for_on`], the same on a host's platform.
@@ -201,6 +202,34 @@ pub fn start_and_wait_on(
     start_and_wait_known_ready_on(
         aws, region, say, clock, cache, stack, alias, platform, gate, None,
     )
+}
+
+/// [`start_and_wait_on`] for a caller that sends the host nothing after it, so that nothing of the
+/// host's own would be missed: a provisioning run's quick start (operator.md, The quick start; #0672).
+/// **Three answers in a row of the patch check that are none of its own fail the step**, where
+/// [`start_and_wait_on`] takes the first for ready. One alone can be a sound host's that restarts. On Windows that check runs under PowerShell 7, as the idle check, the patch run
+/// and the board's ports do, so a host whose PowerShell 7 is gone gives none. A check that AWS refused
+/// counts as ready here too. A host that has been running for 20 minutes is not asked.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "What `start_and_wait_on` takes, in its order"
+)]
+pub fn start_and_wait_answered_on(
+    aws: &dyn Aws,
+    region: &str,
+    say: &dyn Say,
+    clock: &dyn Clock,
+    cache: &dyn InstanceIdCache,
+    stack: &str,
+    alias: &str,
+    platform: &dyn HostPlatform,
+    gate: &dyn StartGate,
+) -> Result<String, Failure> {
+    let mut check = wait::PatchCheck::of(platform)?;
+    check.own_answers_alone = true;
+    let id = instance_id(aws, region, cache, stack)?;
+    wait::start_and_wait_with(aws, region, say, clock, &id, alias, &check, gate, None)?;
+    Ok(id)
 }
 
 /// [`start_and_wait_on`] with the instance a nested `up` was told is ready (operator.md, Starting a

@@ -8,7 +8,7 @@
 //! the run's streams, not the log (architect, 2026-11-21, for v0.07-T03).
 #![allow(
     dead_code,
-    reason = "Each test program that has it reads only some fields of a line, or no log at all"
+    reason = "Most test programs that have it read only some fields of a line, or no log at all"
 )]
 
 use std::fs;

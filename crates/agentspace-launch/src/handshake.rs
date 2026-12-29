@@ -56,16 +56,15 @@ const UNOPENED: &str =
 
 /// What one create call of the launcher gave.
 #[derive(Debug, Clone, PartialEq, Eq)]
-// Off Windows the create always throws, so `Returned` is made only on Windows and in tests.
-#[cfg_attr(
-    not(windows),
-    expect(
-        dead_code,
-        reason = "Only Windows makes a launcher and says with what code"
-    )
-)]
 pub(crate) enum Create {
-    /// The call returned this code; 0 is a launcher created.
+    /// The call returned this code; 0 is a launcher created. Off Windows the create always throws.
+    #[cfg_attr(
+        not(windows),
+        expect(
+            dead_code,
+            reason = "Only Windows makes a launcher and says with what code"
+        )
+    )]
     Returned(u32),
     /// The call threw, or reached its bound: the error.
     Threw(String),

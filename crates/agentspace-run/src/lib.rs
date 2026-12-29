@@ -118,6 +118,7 @@ use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitStatus, Stdio};
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use agentspace_operator_api::{
     Aws, AwsError, Call, CallerFailure, Context, Failure, Output, RUN_COMMAND_PROFILE, Remote,
@@ -637,6 +638,22 @@ fn state_of(masks: Option<(u32, u32)>) -> Option<Throttling> {
         control_mask,
         state_mask,
     })
+}
+
+/// Ends `child` and waits for its end, for at most 5 seconds. One that the system refuses to end is
+/// left. **A plain wait after [`Child::kill`] MUST NOT stand in for this:** on Windows that call gives
+/// `Ok` for a process that Windows refused to end and that still runs, and the wait then has no end
+/// (#0672).
+pub fn end_or_leave(child: &mut Child) {
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "Its answer is not relied on, and the wait has an end"
+    )]
+    let _ = child.kill();
+    let until = Instant::now() + Duration::from_secs(5);
+    while matches!(child.try_wait(), Ok(None)) && Instant::now() < until {
+        std::thread::sleep(Duration::from_millis(5));
+    }
 }
 
 /// Starts `cmd`, a command its caller has prepared (its arguments, its streams, and the

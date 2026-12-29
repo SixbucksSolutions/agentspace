@@ -3,11 +3,6 @@
 //!
 //! RFC 2119 keywords in this file's comments, and the capitals are load-bearing.
 
-#![expect(
-    unsafe_code,
-    reason = "Error modes and the desktop's windows are read by Windows' own calls"
-)]
-
 use std::path::{Path, PathBuf};
 use std::sync::mpsc;
 use std::time::{Duration, Instant};

@@ -1,2 +1,7 @@
 # Our crates are used by us alone, so a rule may ask for a change of what one gives the others (docs/decisions.md, D250).
 avoid-breaking-exported-api = false
+
+# For the programs alone (scripts/lint-rust.py).
+[[disallowed-methods]]
+path = "std::process::Child::kill"
+reason = "On Windows it gives Ok for a process that Windows refused to end, and a wait then has no end (#0672). Use agentspace_run::end_or_leave"

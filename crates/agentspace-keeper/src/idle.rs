@@ -252,10 +252,9 @@ impl ProcessIdleRunner {
     }
 }
 
-/// How long the kill waits for the job's processes to have ended, then for the child to be reaped:
-/// up to 15 seconds in all (keeper.md, When it runs).
+/// How long the kill waits for the job's processes to have ended. The child is then waited for, by
+/// [`agentspace_run::end_or_leave`]: up to 15 seconds in all (keeper.md, When it runs).
 const JOB_END_WAIT: Duration = Duration::from_secs(10);
-const REAP_WAIT: Duration = Duration::from_secs(5);
 
 /// The child's job, on Windows; nothing elsewhere.
 #[cfg(windows)]
@@ -277,13 +276,13 @@ fn new_job() -> Result<Job, IdleRunError> {
 }
 
 /// Puts the child, created suspended, in its job and lets it run. On an error the child, which never
-/// ran, is killed and reaped, and the run cannot start.
+/// ran, is killed and reaped, and the run cannot start. The kill's waits are bounded: a child that
+/// Windows refuses to end stays suspended, and a wait for its end would hold the check for good.
 fn join_job(job: &Job, child: &mut Child) -> Result<(), IdleRunError> {
     #[cfg(windows)]
     {
         if let Err(e) = job.adopt_suspended(child) {
-            let _ = child.kill();
-            let _ = child.wait();
+            kill_tree(job, child);
             return Err(IdleRunError::CannotStart(windows_error(&e)));
         }
         Ok(())
@@ -301,20 +300,14 @@ fn join_job(job: &Job, child: &mut Child) -> Result<(), IdleRunError> {
 fn kill_tree(job: &Job, child: &mut Child) {
     #[cfg(windows)]
     {
+        // A process that is left is left, as keeper.md says, and the job's own end tries again.
         let _ = job.terminate(JOB_END_WAIT);
     }
     #[cfg(not(windows))]
     {
         let _ = (job, JOB_END_WAIT);
     }
-    let _ = child.kill();
-    let until = Instant::now() + REAP_WAIT;
-    while Instant::now() < until {
-        if !matches!(child.try_wait(), Ok(None)) {
-            break;
-        }
-        std::thread::sleep(Duration::from_millis(20));
-    }
+    agentspace_run::end_or_leave(child);
 }
 
 /// How often the runner looks whether its child has ended.
@@ -338,12 +331,15 @@ fn read_whole(stream: Option<impl Read + Send + 'static>) -> mpsc::Receiver<Vec<
                 .name("agentspace-keeper-idle-read".to_string())
                 .spawn(move || {
                     let mut buf = Vec::new();
+                    // What was read before a failed read is the answer, and each reader of one checks
+                    // that it is whole.
                     let _ = s.read_to_end(&mut buf);
                     let _ = tx.send(buf);
                 });
             if spawned.is_err() {
                 // No thread, no reader: the stream reads as empty. Its sender went with the
-                // closure, so a new one answers.
+                // closure, so a new one answers. Each reader of an answer takes an empty one for a
+                // failure.
                 let (tx, rx) = mpsc::channel();
                 let _ = tx.send(Vec::new());
                 return rx;
@@ -1181,6 +1177,7 @@ struct Check<'a> {
 
 impl Check<'_> {
     fn failed(&self, step: Step, host: Option<&str>, reason: &str) {
+        // A line that cannot be written is dropped (keeper.md, The idle backstop).
         let _ = write_line(
             &self.setup.state_dir,
             self.clock,
@@ -1352,6 +1349,7 @@ impl Check<'_> {
             }
             released += 1;
         }
+        // A line that cannot be written is dropped (keeper.md, The idle backstop).
         let _ = write_line(
             &self.setup.state_dir,
             self.clock,

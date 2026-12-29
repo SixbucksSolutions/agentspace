@@ -3,10 +3,6 @@
 //! What it does not show is what a real volume does: it repeats what its writer read in AWS's pages.
 //!
 //! Every ID here is made up in AWS's shapes.
-#![expect(
-    dead_code,
-    reason = "Two crates' tests take this file, and each asks the stand-in for things that the other does not"
-)]
 
 use std::cell::{Cell, RefCell};
 

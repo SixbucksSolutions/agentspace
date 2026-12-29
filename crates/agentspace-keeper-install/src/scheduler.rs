@@ -17,7 +17,8 @@
 #![warn(unused_results)]
 
 use crate::definition::{TASK_NAME, TaskDefinition, TriggerInfo, TriggerKind};
-use crate::flow::{TaskState, TaskStore};
+use crate::flow::{TaskState, TaskStore, Unregistered};
+use std::time::{Duration, Instant};
 use windows::Win32::Foundation::{VARIANT_BOOL, VARIANT_FALSE, VARIANT_TRUE};
 use windows::Win32::System::Com::{
     CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx, CoUninitialize,
@@ -83,6 +84,36 @@ fn describe(what: &str, error: &windows::core::Error) -> String {
         error.message().trim(),
         error.code().0 as u32
     )
+}
+
+/// How long a task that was asked to end is given.
+const ENDING: Duration = Duration::from_secs(5);
+
+/// Why the task's program may still run after the task was asked to end, or `None`. It is the task's
+/// state that says so, read until it no longer runs or `limit` has passed: Task Scheduler can refuse
+/// with an answer that counts as a success (`S_FALSE`), and answers an error for a task that does not
+/// run.
+fn not_ended(
+    asked: Result<(), windows::core::Error>,
+    mut state: impl FnMut() -> Result<TaskState, String>,
+    limit: Duration,
+) -> Option<String> {
+    let what = "The task could not be ended, so its program may still run";
+    let until = Instant::now() + limit;
+    loop {
+        match state() {
+            Ok(TaskState::Running | TaskState::Unknown) => {}
+            Ok(TaskState::Disabled | TaskState::Queued | TaskState::Ready) => return None,
+            Err(why) => return Some(format!("{what}: {why}")),
+        }
+        if Instant::now() >= until {
+            return Some(match asked {
+                Ok(()) => format!("{what}: Task Scheduler does not say that it has ended"),
+                Err(error) => describe(what, &error),
+            });
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
 }
 
 fn is_not_found(error: &windows::core::Error) -> bool {
@@ -364,19 +395,19 @@ impl TaskStore for Scheduler {
         read_triggers(&task).map_err(|e| describe("The task's triggers could not be read", &e))
     }
 
-    fn unregister(&self) -> Result<bool, String> {
+    fn unregister(&self) -> Result<Option<Unregistered>, String> {
         let _com = Com::new()?;
         let (_service, root) = connect()?;
         let Some(task) = find_task(&root)? else {
-            return Ok(false);
+            return Ok(None);
         };
-        // A failure to end the task is ignored: it may not be running.
+        // A task that cannot be ended is unregistered all the same, and the installer says so.
         // SAFETY: A COM call on a live task object.
-        let _ = unsafe { task.Stop(0) };
+        let not_ended = not_ended(unsafe { task.Stop(0) }, || state_of(&task), ENDING);
         // SAFETY: A COM call on a live folder object, with a BSTR that outlives the call.
         unsafe { root.DeleteTask(&bstr(TASK_NAME), 0) }
             .map_err(|e| describe("The task could not be unregistered", &e))?;
-        Ok(true)
+        Ok(Some(Unregistered { not_ended }))
     }
 }
 
@@ -403,6 +434,46 @@ mod tests {
         assert_eq!(kinds.logon_type, TASK_LOGON_INTERACTIVE_TOKEN);
         assert_eq!(kinds.run_level, TASK_RUNLEVEL_LUA);
         assert_eq!(kinds.multiple_instances, TASK_INSTANCES_IGNORE_NEW);
+    }
+
+    #[test]
+    fn a_task_that_still_runs_is_told_whatever_task_scheduler_answered() {
+        let limit = Duration::from_millis(250);
+        let denied = || Err(windows::core::HRESULT(0x8007_0005_u32 as i32).into());
+        // A refusal can count as a success.
+        assert_eq!(
+            not_ended(Ok(()), || Ok(TaskState::Running), limit).as_deref(),
+            Some(
+                "The task could not be ended, so its program may still run: Task Scheduler does \
+                 not say that it has ended"
+            )
+        );
+        let said = not_ended(denied(), || Ok(TaskState::Running), limit).expect("It is told");
+        assert!(
+            said.starts_with("The task could not be ended, so its program may still run: ")
+                && said.ends_with("(0x80070005)"),
+            "{said}"
+        );
+        let unread = not_ended(Ok(()), || Err("No state".to_string()), limit);
+        assert!(unread.is_some_and(|said| said.ends_with(": No state")));
+    }
+
+    #[test]
+    fn a_task_that_does_not_run_any_more_is_not_told() {
+        // SCHED_E_TASK_NOT_RUNNING.
+        let error = Err(windows::core::HRESULT(0x8004_130B_u32 as i32).into());
+        assert_eq!(not_ended(error, || Ok(TaskState::Ready), ENDING), None);
+        // It takes a moment to end.
+        let mut reads = 0;
+        let ends = || {
+            reads += 1;
+            Ok(if reads < 3 {
+                TaskState::Running
+            } else {
+                TaskState::Ready
+            })
+        };
+        assert_eq!(not_ended(Ok(()), ends, ENDING), None);
     }
 
     #[test]

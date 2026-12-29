@@ -2163,11 +2163,12 @@ fn start_quickly(
     let platform = tools.seam;
     log.line("quick", "begun", None);
     // Start and wait with no push, as `sync`'s start step does, through the record's instance ID
-    // cache (D153 F1's ready: running, with its boot patch run finished).
+    // cache (D153 F1's ready: running, with its boot patch run finished). A host whose patch check
+    // keeps giving no answer of its own may lack what runs it, which only a full run puts back (#0672).
     let cache = crate::registry::RegistryCache::new(home, record);
     let alias = key.operator_alias();
     agentspace_run::forget_ready_instance();
-    let started = agentspace_box::start_and_wait_on(
+    let started = agentspace_box::start_and_wait_answered_on(
         aws,
         record.region(),
         &QuickLogged { say, log },

@@ -339,6 +339,7 @@ impl KillJob {
     pub fn terminate(&self, wait: Duration) -> bool {
         use windows_sys::Win32::System::JobObjects::TerminateJobObject;
         // SAFETY: `self.0` is an open job handle with every right, as its creator holds it.
+        // A refusal is seen below, where the processes left in the job are counted.
         let _ = unsafe { TerminateJobObject(raw(&self.0), TERMINATED_EXIT_CODE) };
         let until = std::time::Instant::now() + wait;
         loop {

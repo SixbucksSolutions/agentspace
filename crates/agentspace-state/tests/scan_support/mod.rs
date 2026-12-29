@@ -12,10 +12,6 @@
 //!
 //! Windows only. Nothing here ends a process. Only the throwaway file is held, and only `spare.txt`, which
 //! is made here beside it, is deleted.
-#![expect(
-    unsafe_code,
-    reason = "The hold on the file is an oplock and a view of it, which only Windows' own calls make"
-)]
 
 use std::ffi::c_void;
 use std::fs::{self, File, OpenOptions};

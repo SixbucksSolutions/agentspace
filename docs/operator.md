@@ -5596,7 +5596,13 @@ made as follows, and a run MUST NOT build the localswim CLI to make one:
 **What a quick start does, in order, holding `provision.lock` as a run does:**
 1. **Logs `quick begun`.**
 2. **Starts the host and waits for it**, as `sync`'s start step does, with no push ([Starting a
-   host](#starting-a-host-and-waiting-for-it)), and logs `start done`. **From v1.15, on a host whose
+   host](#starting-a-host-and-waiting-for-it)), and logs `start done`. **Three answers in a row of the
+   patch check that are none of its own (`patched`, `failed`, `unknown` or `pending`) fail the quick start**, where
+   the first counts as ready for `up` (#0672): `quick failed reason=The host's patch check gave no answer, so a program that
+   the host runs may be missing.` On Windows PowerShell 7 runs that check, as it runs the idle check, the patch run and
+   the board's ports, so a host whose `C:\Program Files\PowerShell\7\pwsh.exe` is gone gives none, and the full run
+   puts it back. One or two can come from a sound host whose patch run restarts it, and are asked again. No call is added
+   for a host that answers, and a host that has been running for 20 minutes is not asked. **From v1.15, on a host whose
    recorded type has a GPU, it then asks whether the driver works** ([The GPU setup](#the-gpu-setup)),
    and an answer that is not yes within 2 minutes fails the quick start. **From v1.13 a patch check that AWS
    refused does not fail it** (#0509, D195 R5), though on a host with a GPU the driver's check is then most
@@ -9231,7 +9237,7 @@ fully patched at every start before it is used ([What up waits for](#what-up-wai
 six exceptions: a host running for 20 minutes is not asked, a nested `up` does not ask the instance
 that the command it belongs to has already waited for (step 2), an answer of `unknown` counts as
 finished, so does an empty or unexpected answer from a failed check
-([What up waits for](#what-up-waits-for); [Q6](#open-questions)), so does `failed`, a patch
+([What up waits for](#what-up-waits-for); [Q6](#open-questions)), except in a [quick start](#the-quick-start) (#0672), so does `failed`, a patch
 run that ended this boot without the marker (P21; architect, 2026-11-21, for v0.08-T01, pin
 P24), and so, from v1.13, does a check that AWS refused, which is said in one warning (D195 R5). This is the one
 statement of them. **The set-up's wait for the patch run has none of them** ([The patch wait](#the-patch-wait)), so a host that
@@ -9426,6 +9432,10 @@ CLI writes holds none ([state.md, The alias file](state.md#the-alias-file)).
    instance ID](state.md#the-instance-id): a failed write never fails the connection; architect,
    2026-11-21, for v0.07-T03, on #0153's review). A registry that cannot be read here, or a host
    with no ID from either, fails with the caller's failure message, exit 1, and starts no tunnel.
+   **When its own standard output cannot be put back** after step 3's redirect, it fails with
+   `agentspace: The connection was not started: the program's own standard output could not be put
+   back: <Windows' text>`, exit 1, and starts no tunnel (#0672): the tunnel's bytes would go to
+   stderr, and ssh would wait for them without a word.
 6. **Runs the tunnel**, with the ProxyCommand's own stdin and stdout, `<region>` being the host's
    region, its record's (D183 R2):
 
@@ -10308,7 +10318,12 @@ When the push is due, the laptop:
    where this came from: the prototype uses Windows' `taskkill` with its tree and force options on
    the ssh's process ID, then kills the ssh. It then prints the warning `agentspace: Sending the localswim
    token took over 20 seconds and was stopped; the board will not work on the box this session.`,
-   and ends the push at once, reading nothing more and recording nothing. A push takes 5 to 8
+   and ends the push at once, reading nothing more and recording nothing. **When one of them may still
+   run**, since Windows refused to end it or did not say which there are, the warning is `agentspace:
+   Sending the localswim token took over 20 seconds, and its ssh could not be stopped, so it may
+   still run; the board will not work on the box this session.` in its place (#0672). A process that
+   Windows refused to end is waited for first, for up to 3 seconds, since one that is ending already is
+   refused too. A push takes 5 to 8
    seconds, and a client such as the desktop app gives up on a slow banner, so the limit stays
    short.
 5. **Once the ssh has exited on its own, reads its exit code and its stdout**, waiting at most 10

@@ -1,4 +1,4 @@
-# The plants of E1.15-T01-S07, E1.0-T04-S01, E1.08-T01-S01, E1.08-T02-S01, E1.08-T02-S02, E1.08-T02-S04, E1.10-T01-S04, E1.11-T01-S03, E1.13-T01-S03, E1.13-T01-S05, E1.13-T01-S08, E1.14-T01-S08, E1.14-T02-S01, E1.15-T01-S02, E1.15-T01-S03, E1.15-T02-S04, E1.15-T02-S05, E1.15-T02-S06, E1.15-T02-S07, E1.15-T02-S08, E1.15-T02-S14, E1.15-T02-S15, E1.15-T02-S17, E1.15-T02-S18, E1.16-T01-S01, E1.16-T01-S04, E1.16-T01-S07, E1.16-T01-S02, E1.16-T02-S02, E1.17-T01-S01, E1.17-T01-S02, E1.18-T01-S03, E1.19-T01-S01, E1.19-T01-S02, E1.19-T01-S03, E1.19-T01-S04, E1.19-T02-S01 and E1.20-T00a-S03
+# The plants of E1.15-T01-S07, E1.0-T04-S01, E1.08-T01-S01, E1.08-T02-S01, E1.08-T02-S02, E1.08-T02-S04, E1.10-T01-S04, E1.11-T01-S03, E1.13-T01-S03, E1.13-T01-S05, E1.13-T01-S08, E1.14-T01-S08, E1.14-T02-S01, E1.15-T01-S02, E1.15-T01-S03, E1.15-T02-S04, E1.15-T02-S05, E1.15-T02-S06, E1.15-T02-S07, E1.15-T02-S08, E1.15-T02-S14, E1.15-T02-S15, E1.15-T02-S17, E1.15-T02-S18, E1.16-T01-S01, E1.16-T01-S04, E1.16-T01-S07, E1.16-T01-S02, E1.16-T02-S02, E1.17-T01-S01, E1.17-T01-S02, E1.18-T01-S03, E1.19-T01-S01, E1.19-T01-S02, E1.19-T01-S03, E1.19-T01-S04, E1.19-T02-S01, E1.20-T00a-S03 and E1.20-T00c-S01
 
 RFC 2119 keywords; the capitals are load-bearing.
 
@@ -38,7 +38,8 @@ and E1.19-T01-S02's, `tw1` to `tw26`, [The v1.19 set-up plants](#the-v119-set-up
 and E1.19-T01-S03's, `rz1` to `rz6`, [The v1.19 resize plants](#the-v119-resize-plants),
 and E1.19-T01-S04's, `su1` to `su59` and `bg1` to `bg9`, [The v1.19 Windows set-up plants](#the-v119-windows-set-up-plants),
 and E1.20-T00a-S03's, `fr4` to `fr9`, `fr13` and `fr14`, [The v1.20 for plants](#the-v120-for-plants),
-and E1.20-T00b-S02's, `il1` to `il13`, [The v1.20 failed look plants](#the-v120-failed-look-plants).
+and E1.20-T00b-S02's, `il1` to `il13`, [The v1.20 failed look plants](#the-v120-failed-look-plants),
+and E1.20-T00c-S01's, `ua1` to `ua12`, [The v1.20 unheard answer plants](#the-v120-unheard-answer-plants).
 Everything else on this page is E1.0-T04-S01's, and its rules for a tag, a patch and a run bind them all.
 
 These are the plants of #0306 (E1.0-T04-S01; D128, "the box ends") that #0308 (E1.0-T05-S01) kept: R1,
@@ -1703,6 +1704,27 @@ and `lb24.patch` are that rule's, and are about `for` and the label alike.
 |---|---|---|---|
 | lb23 | `lb23-no-pending-name` | `agentspace-driver-ec2/src/console_name.rs` | A `pending` lease names no host |
 | lb24 | `lb24-pending-per-member` | The same | A `pending` lease's member is used when no `ready` lease has that member, though `ready` leases hold the host |
+
+## The v1.20 unheard answer plants
+
+**RFC 2119 keywords again.** E1.20-T00c-S01 (#0672) tells what Windows refused in five places where nobody looked. And a wait that
+could have no end has one, and a quick start believes the patch check's own answers alone. Each plant fails a crate's own test, and
+no conformance case: nothing outside a process can make Windows refuse these. All but ua5 and ua9 to ua12 MUST be tested on Windows.
+
+| Plant | File, under `crates/` | The fault | The test it fails |
+|---|---|---|---|
+| ua1 | `agentspace-launch/src/win/spawn.rs` | A suspended holder that Windows refused to end is not named | `a_holder_that_windows_refuses_to_end_is_named_as_left` |
+| ua2 | The same | The create never asks to leave the launcher's job | `the_holder_leaves_the_launchers_job_where_windows_allows` |
+| ua3 | The same | A create refused the leave is not made again without it | The same |
+| ua4 | `agentspace-keeper-install/src/scheduler.rs` | A task that still runs after an answer that counts as a success is not told | `a_task_that_still_runs_is_told_whatever_task_scheduler_answered` |
+| ua5 | `agentspace-keeper-install/src/flow.rs` | `-Uninstall` prints no warning for it | `uninstall_says_that_the_program_may_still_run_when_the_task_could_not_be_ended` |
+| ua6 | `agentspace-ssh-proxy/src/win.rs` | A standard handle that Windows did not set is no error | `a_standard_handle_that_windows_does_not_set_is_an_error` |
+| ua7 | `agentspace-push/src/win.rs` | A process of the ssh's that cannot be opened is passed over | `a_process_that_windows_refuses_to_end_is_not_said_to_have_ended` |
+| ua8 | The same | A process that has ended already is said to be left | `a_process_refused_because_it_has_ended_is_no_problem` |
+| ua9 | `agentspace-push/src/lib.rs` | An ssh that is left is said to have been stopped | `each_answer_and_outcome` |
+| ua10 | `agentspace-cli/src/commands/reach.rs` | A `touch` or `renew` whose ssh is left does not say so | `an_ssh_that_could_not_be_stopped_is_said_to_be_left` |
+| ua11 | `agentspace-run/src/lib.rs` | A child that was ended is not waited for | `a_child_that_runs_is_ended_and_has_ended_when_it_returns` |
+| ua12 | `agentspace-sync/src/provision.rs` | A quick start takes an empty answer of the patch check for ready | `a_quick_start_whose_patch_check_gives_no_answer_goes_on_in_full` |
 
 ## The v1.20 PowerShell 7 plants
 

@@ -583,9 +583,7 @@ fn all(parts: &Parts, command: Command, hosts: &[HostRef]) -> Result<(), Failure
                     Ok(())
                 }
             }
-            // The command line gives `-All` to `status`, `down` and `sync` alone, and `sync -All`
-            // is dispatched to agentspace-sync, so this is `down`.
-            _ => {
+            Command::Down => {
                 if needs_aws(host) {
                     stop(parts, host)
                 } else {
@@ -595,6 +593,9 @@ fn all(parts: &Parts, command: Command, hosts: &[HostRef]) -> Result<(), Failure
                     Ok(())
                 }
             }
+            // The command line gives `-All` to `status`, `down` and `sync` alone, and `sync -All`
+            // is dispatched to agentspace-sync, so no other comes here, and one that did does nothing.
+            _ => Ok(()),
         };
         if let Err(failure) = part {
             if failure.message == SIGN_IN_MESSAGE {

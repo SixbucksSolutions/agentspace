@@ -104,15 +104,23 @@ fn connect(alias: &str, remote: &str, world: &World<'_>) -> Result<(), String> {
         // A process that a signal ended has no code.
         Some(status) => Err(format!("ssh exited {}", status.code().unwrap_or(-1))),
         None => {
-            agentspace_push::end_process_tree(&mut child);
+            let all = agentspace_push::end_process_tree(&mut child);
             // Ending a process does not wait for it, so it is waited for here, for a moment.
-            let _ = ended_by(&mut child, Instant::now() + REAP);
-            Err(format!(
-                "ssh did not end within {} seconds",
-                world.reach_bound.as_secs()
-            ))
+            let gone = ended_by(&mut child, Instant::now() + REAP).is_some();
+            Err(over_the_bound(world.reach_bound, all && gone))
         }
     }
+}
+
+/// The warning's reason for an ssh that did not end within `bound`, and whether it and its own
+/// programs were then ended.
+fn over_the_bound(bound: Duration, ended: bool) -> String {
+    let left = if ended {
+        ""
+    } else {
+        ", and could not be stopped, so it may still run"
+    };
+    format!("ssh did not end within {} seconds{left}", bound.as_secs())
 }
 
 /// The ssh that `AGENTSPACE_SSH_CMD` names, or Windows OpenSSH's, both read through the world. With
@@ -140,5 +148,23 @@ fn ended_by(child: &mut Child, deadline: Instant) -> Option<ExitStatus> {
             return None;
         }
         std::thread::sleep(POLL);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_ssh_that_could_not_be_stopped_is_said_to_be_left() {
+        let bound = Duration::from_secs(90);
+        assert_eq!(
+            over_the_bound(bound, true),
+            "ssh did not end within 90 seconds"
+        );
+        assert_eq!(
+            over_the_bound(bound, false),
+            "ssh did not end within 90 seconds, and could not be stopped, so it may still run"
+        );
     }
 }
