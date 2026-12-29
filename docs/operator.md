@@ -13781,9 +13781,9 @@ UTC and to its stdout, and either does nothing more or powers the host off with 
 setting and the order of its rules are [The idle check and the lease
 horizon](#the-idle-check-and-the-lease-horizon)'s, byte for byte**, `Active: Patching`, `No proof
 of life`, `Proof of life`, `Past lease horizon` and `Invalid HORIZON_GRACE_MINUTES` lines included,
-and only what it measures differs. **The lines for a look that failed are the exception**: `Proof unreadable: <what>`,
-and the `Sessions unreadable`, `Patch run unreadable` and `Boot time unreadable` lines below (#0667). `Proof unreadable: ` is
-Linux's, and its `<what>` names no path on Windows (`the Claude projects
+and only what it measures differs. **The lines for a look that failed are the exception** (#0667), since Windows has other things to look at: `Proof
+unreadable: <what>`, and the `Sessions unreadable`, `Patch run unreadable` and `Boot time unreadable` lines below. The first
+three begin as Linux's do, and the `<what>` of the first names no path on Windows (`the Claude projects
 folder cannot be read as a folder`, `the transcripts under the Claude projects folder could not be
 listed`, `a transcript under the Claude projects folder could not be read`, `the login user's profile folder could not be
 read` or `the proof file's time could not be read`). Each run, in this
