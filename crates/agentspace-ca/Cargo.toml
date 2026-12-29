@@ -16,7 +16,7 @@ path = "src/lib.rs"
 agentspace-operator-api = { path = "../agentspace-operator-api" }
 agentspace-credential = { path = "../agentspace-credential" }
 # The version already in Cargo.lock, which agentspace-credential uses.
-ssh-key = { version = "=0.6.7", default-features = false, features = ["alloc", "ed25519", "rand_core", "getrandom"] }
+ssh-key = { version = "=0.7.1", default-features = false, features = ["alloc", "ed25519", "rand_core", "getrandom"] }
 
 # The Windows access rules, the elevated check and the local date. The one module that calls them
 # is src/win.rs.

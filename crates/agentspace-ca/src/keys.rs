@@ -9,7 +9,8 @@
 //! - **Nothing here MUST put key material or a library's error text in a message.**
 
 use agentspace_credential::{CaProblem, check_ca_keys, check_unencrypted};
-use ssh_key::rand_core::OsRng;
+use ssh_key::getrandom::SysRng;
+use ssh_key::rand_core::UnwrapErr;
 use ssh_key::{Algorithm, HashAlg, LineEnding, PrivateKey, PublicKey};
 
 /// A new CA key pair, in OpenSSH's formats.
@@ -23,7 +24,7 @@ pub(crate) struct NewCa {
 /// Makes a new ed25519 key pair with no passphrase and the comment `comment`. The error is in
 /// agentspace's own words.
 pub(crate) fn new_ca(comment: &str) -> Result<NewCa, String> {
-    let mut key = PrivateKey::random(&mut OsRng, Algorithm::Ed25519)
+    let mut key = PrivateKey::random(&mut UnwrapErr(SysRng), Algorithm::Ed25519)
         .map_err(|_| "A key pair could not be made.".to_string())?;
     key.set_comment(comment);
     let private = key

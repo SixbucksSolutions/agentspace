@@ -70,4 +70,4 @@ windows-sys = { version = "=0.61.2", default-features = false, features = ["Win3
 agentspace-launch = { path = "../agentspace-launch" }
 # Reads back a host's operator certificate in host.rs's unit tests: its key ID and principal. The
 # version agentspace-credential already uses.
-ssh-key = { version = "=0.6.7", default-features = false, features = ["alloc", "ed25519"] }
+ssh-key = { version = "=0.7.1", default-features = false, features = ["alloc", "ed25519"] }

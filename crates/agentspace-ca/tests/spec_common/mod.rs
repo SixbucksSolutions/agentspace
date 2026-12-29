@@ -773,9 +773,11 @@ pub fn fingerprint_of(pubfile: &Path) -> String {
 
 /// A new ed25519 public key line, which is nobody's CA.
 pub fn other_public_key_line() -> String {
-    let key =
-        ssh_key::PrivateKey::random(&mut ssh_key::rand_core::OsRng, ssh_key::Algorithm::Ed25519)
-            .expect("A key could not be made");
+    let key = ssh_key::PrivateKey::random(
+        &mut ssh_key::rand_core::UnwrapErr(ssh_key::getrandom::SysRng),
+        ssh_key::Algorithm::Ed25519,
+    )
+    .expect("A key could not be made");
     key.public_key()
         .to_openssh()
         .expect("A key could not be written")

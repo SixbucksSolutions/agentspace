@@ -21,7 +21,7 @@ use std::io::{ErrorKind, Write};
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use ssh_key::rand_core::{OsRng, RngCore};
+use ssh_key::rand_core::Rng;
 
 use crate::platform;
 use crate::{check_ca_keys, check_unencrypted, new_lease_key, sign_certificate};
@@ -512,7 +512,7 @@ impl std::fmt::Debug for RenewGuard {
 /// Thirty-two lowercase hex digits, new for each renewal.
 pub(crate) fn new_hex() -> String {
     let mut bytes = [0u8; 16];
-    OsRng.fill_bytes(&mut bytes);
+    crate::random().fill_bytes(&mut bytes);
     bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 
