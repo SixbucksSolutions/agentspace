@@ -657,6 +657,7 @@ lease API: projects ask for compute and get a way to SSH in, without knowing wha
   PowerShell that remains is the conformance suite, the architect's process tools in `scripts\`
   and a crate's test stand-in, none of them product (D28, D42). The programs are the installed Rust ones, in
   `%USERPROFILE%\.agentspace\bin` ([README, Build and Install it](README.md#build)).
+- **Every push MUST pass `uv run check.py`, and so MUST the merged tree before a merge** (D250 K5): exit 0, in under a minute on agentspace's host. It runs every linter and formatter of ours, and our own checks of the whole tree. `uv run check.py --changed` is for the time between two edits, and MUST NOT stand for the whole run. Exit 2 is a check that could not run, and never a pass.
 - **Language servers:** an agent here, a subagent included, MUST use the language server of the language that it works in whenever that adds value (Terry, 2026-12-29: "not only that we have an LSP but in AGENTS note RFC-MUST use it whenever it adds value"). It adds value for finding a definition, every use of a name before it is changed or removed, a type, and the mistakes that it reports after an edit, which MUST be read and not passed over.
   A text search stays right for plain text, comments and docs, and for what a server does not see, such as a name put together in a string. It holds from #0666's merge, which gives this repository's sessions the servers (D250 K7).
 - **The reasoning:** [docs/decisions.md](docs/decisions.md). A design choice MUST be recorded
