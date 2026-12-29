@@ -1,7 +1,7 @@
 diff --git a/crates/agentspace-sync/src/gpu.rs b/crates/agentspace-sync/src/gpu.rs
 --- a/crates/agentspace-sync/src/gpu.rs
 +++ b/crates/agentspace-sync/src/gpu.rs
-@@ -329,15 +329,15 @@ pub(crate) fn set_up(
+@@ -329,6 +329,9 @@ pub(crate) fn set_up(
          .parts
          .first()
          .filter(|_| end.is_some_and(|(ahead, end)| ahead.installs && end != AheadEnd::Ended));
@@ -9,10 +9,11 @@ diff --git a/crates/agentspace-sync/src/gpu.rs b/crates/agentspace-sync/src/gpu.
 +        .results(setup.parts.len())
 +        .map_err(|why| no_answer(on, unanswered(&setup.parts), &why))?;
      if let Some(driver) = driver {
-         restart |= install(on, driver, AHEAD_UNENDED, note, held)?;
-         if let Some(ahead) = unasked.take() {
-             end_of(on, ahead, note, true);
+         let installed = install(on, driver, AHEAD_UNENDED, note, held);
+         // Asked before a failure of that install ends the step, since the ahead command's words may say why.
+@@ -337,9 +340,6 @@ pub(crate) fn set_up(
          }
+         restart |= installed?;
      }
 -    let looked = send_until_taken(on, &setup.look_command, CHECK_SECONDS, None, Resend::Always)?
 -        .results(setup.parts.len())
