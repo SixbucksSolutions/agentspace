@@ -29,4 +29,4 @@ agentspace-hosts = { path = "../agentspace-hosts" }
 serde_json = { version = "=1.0.157", features = ["preserve_order"] }
 # Only the Visitor and DeserializeSeed traits, for the duplicate-member check.
 serde = { version = "=1.0.230", default-features = false }
-jsonschema = { version = "=0.60.2", default-features = false }
+jsonschema = { version = "=0.67.0", default-features = false }
