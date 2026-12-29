@@ -190,22 +190,27 @@ try {
   # Windows brings a folder's listing up to date when a file's writer closes it, so while an agent holds its
   # transcript open the listing's time may be old, and the file's own is not (#0553). Plant: W-LISTTIME.
   Test-WtCase 'F11 [W-LISTTIME]: A transcript 3 hours old in the listing, held open by a writer that has just added a line, holds the host' {
-    $c = New-WtIdle -TestHome $testHome
-    Set-WtBootedAgo -TestHome $testHome -Case $c -Seconds (3 * 3600)
-    Add-WtTranscript -TestHome $testHome -Case $c -LineUnix @(($c.Now - 3 * 3600)) -FileAgoSeconds (3 * 3600)
-    $path = Join-Path $c.Projects 'proj\s1.jsonl'
-    $writer = [IO.FileStream]::new($path, [IO.FileMode]::Append, [IO.FileAccess]::Write, ([IO.FileShare]::ReadWrite -bor [IO.FileShare]::Delete))
-    try {
-      $bytes = [Text.Encoding]::ASCII.GetBytes(('{{"type":"assistant","timestamp":"{0}","message":"x"}}' -f (Format-WtIso -Unix $c.Now)) + "`n")
-      $writer.Write($bytes, 0, $bytes.Length)
-      # Handed to Windows and not forced to the disk, as a program writes: Flush($true) would bring the listing up to date.
-      $writer.Flush()
-      $listed = @(Get-ChildItem -LiteralPath $c.Projects -Recurse -File -Filter '*.jsonl')[0].LastWriteTimeUtc
-      Assert-Wt (([DateTime]::UtcNow - $listed).TotalMinutes -gt 65) 'This case shows nothing here: the listing already gives the new time'
-      $r = Invoke-WtIdle -TestHome $testHome -Case $c -ScriptPath $scriptPath
-    } finally {
-      $writer.Dispose()
+    # Now and then the listing gives the new time at once: 2 of 21 runs on test hosts. A program that opened and closed the
+    # new file at that moment is the likely cause, not a proven one. Then there is nothing to show, and it is made anew.
+    $r = $null
+    for ($try = 0; $null -eq $r -and $try -lt 10; $try++) {
+      $c = New-WtIdle -TestHome $testHome
+      Set-WtBootedAgo -TestHome $testHome -Case $c -Seconds (3 * 3600)
+      Add-WtTranscript -TestHome $testHome -Case $c -LineUnix @(($c.Now - 3 * 3600)) -FileAgoSeconds (3 * 3600)
+      $path = Join-Path $c.Projects 'proj\s1.jsonl'
+      $writer = [IO.FileStream]::new($path, [IO.FileMode]::Append, [IO.FileAccess]::Write, ([IO.FileShare]::ReadWrite -bor [IO.FileShare]::Delete))
+      try {
+        $bytes = [Text.Encoding]::ASCII.GetBytes(('{{"type":"assistant","timestamp":"{0}","message":"x"}}' -f (Format-WtIso -Unix $c.Now)) + "`n")
+        $writer.Write($bytes, 0, $bytes.Length)
+        # Handed to Windows and not forced to the disk, as a program writes: Flush($true) would bring the listing up to date.
+        $writer.Flush()
+        $listed = @(Get-ChildItem -LiteralPath $c.Projects -Recurse -File -Filter '*.jsonl')[0].LastWriteTimeUtc
+        if (([DateTime]::UtcNow - $listed).TotalMinutes -gt 65) { $r = Invoke-WtIdle -TestHome $testHome -Case $c -ScriptPath $scriptPath }
+      } finally {
+        $writer.Dispose()
+      }
     }
+    Assert-Wt ($null -ne $r) 'This case shows nothing here: the listing gave the new time in 10 tries'
     Assert-WtNotPoweredOff -Case $c -Result $r
     Assert-WtStdoutLine -Result $r -Pattern '^Proof of life [01] min ago \(limit 60\)$'
   }
