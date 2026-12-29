@@ -58,7 +58,7 @@
 # systemctl and journalctl on PATH.
 # Unset or empty, the files are the host's own and every step runs, as on a host.
 #
-# A program that reads no stdin is given an empty one all the same, as every other is.
+# A step that gives its programs an empty stdin gives it to chmod, mv and rm too, which read none.
 # shellcheck disable=SC2217
 set -euo pipefail
 run_mode=with-swap
@@ -922,7 +922,7 @@ sshd_check_failed() {
   exit 1
 }
 
-# shellcheck disable=SC2312  # Its one such line only puts the CA's fingerprint into a message, and a comment there makes a plant stale.
+# shellcheck disable=SC2312  # Its two such lines only fill messages, and a comment there makes a plant stale.
 install_sshd() {
   local kept_state settings effective rc=0 eic eic_warned=no
   local exec_start argv entries main_pid listener parsed eic_form=no

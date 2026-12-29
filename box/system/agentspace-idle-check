@@ -90,7 +90,7 @@ state=${AGENTSPACE_IDLE_STATE:-/run/agentspace}
 alive_file=${AGENTSPACE_ALIVE_FILE:-/var/lib/agentspace/alive}
 projects=${AGENTSPACE_IDLE_PROJECTS:-/home/ubuntu/.claude/projects}
 codex=${AGENTSPACE_IDLE_CODEX:-/home/ubuntu/.codex}
-# shellcheck source=/dev/null
+# shellcheck source=/dev/null  # The settings are the host's, or a test's own.
 [ -r "$conf" ] && . "$conf"
 mkdir -p "$state"
 now=$(date +%s)

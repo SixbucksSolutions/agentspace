@@ -376,7 +376,7 @@ class Hosts:
             except OSError, ValueError, KeyError, TypeError, AttributeError:
                 raise Refused("The hosts' file is cut off, or names something that this program did not make") from None
 
-    def write(self, hosts: dict[str, Record]) -> None:  # noqa: RET503  # The last turn returns or raises
+    def write(self, hosts: dict[str, Record]) -> None:
         part = self.path.with_name(f"hosts.json.{uuid.uuid4().hex[:8]}.part")
         with open(part, "w", encoding="utf-8") as f:
             json.dump({"hosts": hosts}, f, indent=1)
@@ -384,7 +384,8 @@ class Hosts:
             os.fsync(f.fileno())
         for left in range(50, -1, -1):
             try:
-                return os.replace(part, self.path)
+                os.replace(part, self.path)
+                return
             except PermissionError:
                 if not left:
                     raise
@@ -931,7 +932,7 @@ class Work:
     def __init__(self, work: str | pathlib.Path, most: int = 16, most_gpu: int = 2) -> None:
         self.all, self.builds = Hosts(work, most, most_gpu), Builds(work)
         self.told: dict[str, float] = {}
-        self.alarm: Callable[[str, str], None] = lambda name, text: None  # The relay gives the way to the EC2 host.
+        self.alarm: Callable[[str, str], None] = lambda _name, _text: None  # The relay gives the way to the EC2 host.
 
     def each(self, names: list[str], work: Callable[[str, Together], Row]) -> list[Row]:
         """The work for each host at the same moment, and one document a host. A host's failure is in its own. `work` gets the

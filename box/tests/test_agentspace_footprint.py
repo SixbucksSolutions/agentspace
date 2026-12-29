@@ -691,8 +691,6 @@ class Errors(Base):
         self.assertUsageError(run(fx("nostart")), "record with no start line")
 
     def test_empty_record(self):
-        import tempfile
-
         with tempfile.TemporaryDirectory() as d:
             path = os.path.join(d, "empty.jsonl")
             open(path, "w").close()

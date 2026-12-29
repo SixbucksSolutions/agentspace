@@ -1,5 +1,5 @@
 #!/bin/bash
-# shellcheck disable=SC2312  # `size` refuses a report with a value missing or 0; the other substitutions fill messages or lines to read.
+# shellcheck disable=SC2312  # `size` refuses a report with a value missing or 0, `id` and `lines` always print, and the others fill messages or lines to read.
 # Samples the used space of a new Linux host's root file system through its first provisioning run,
 # and works out the boot disk's size from the readings (D209 X16, #0568).
 #
@@ -83,8 +83,7 @@ start() {
     } >"$dir/start"
   fi
   # Each start writes beside the file under a name of its own, since two can run at once.
-  # shellcheck disable=SC2015  # It MUST end when either of the two fails.
-  install -m 0755 "$0" "$program.$$" && mv -f "$program.$$" "$program" || die "cannot write $program"
+  { install -m 0755 "$0" "$program.$$" && mv -f "$program.$$" "$program"; } || die "cannot write $program"
   # Started before the rest of a boot, so the restart that the patch run asks for hides as little as it can:
   # the shutdown from its start, and the boot until the root file system can be written.
   cat >"$unit.$$" <<UNIT || die "cannot write the unit"
@@ -125,23 +124,21 @@ lines() { if [ -f "$samples" ]; then wc -l <"$samples"; else echo 0; fi; }
 # share of the running kernel's packages, its version's own folders with them, and those packages' .deb
 # files, which apt keeps until the patch run cleans up. /boot is a partition of its own.
 kernel_share() {
-  local version abi packages
+  local version abi
+  local -a packages
   version=$(uname -r)
   abi=${version%-*}
-  packages=$(dpkg-query -W -f '${db:Status-Abbrev}|${Package}\n' | awk -F'|' -v a="$abi" '$1 ~ /^ii/ && index($2, a) {print $2}')
+  mapfile -t packages < <(dpkg-query -W -f '${db:Status-Abbrev}|${Package}\n' | awk -F'|' -v a="$abi" '$1 ~ /^ii/ && index($2, a) {print $2}')
   echo "kernels=$(dpkg-query -W -f '${db:Status-Abbrev}\n' 'linux-image-[0-9]*' 2>/dev/null | grep -c '^ii')"
-  # The names have no blanks, so the list is split into words.
-  # shellcheck disable=SC2086
   echo "kernel_root_bytes=$({
-    dpkg -L $packages
+    dpkg -L "${packages[@]}"
     find "/usr/lib/modules/$version"
   } 2>/dev/null |
     sed 's#^/lib/#/usr/lib/#' | grep -v '^/boot/' | sort -u | tr '\n' '\0' | xargs -0 stat -c '%F|%b|%B|%n' 2>/dev/null |
     awk -F'|' -v a="$abi" '$1 ~ /regular/ || ($1 == "directory" && index($4, a)) {s += $2 * $3} END {printf "%.0f\n", s}')"
-  # shellcheck disable=SC2086  # The names have no blanks here either.
-  echo "kernel_deb_bytes=$(apt-cache show --no-all-versions $packages 2>/dev/null | awk '/^Size:/ {s += $2} END {printf "%.0f\n", s}')"
+  echo "kernel_deb_bytes=$(apt-cache show --no-all-versions "${packages[@]}" 2>/dev/null | awk '/^Size:/ {s += $2} END {printf "%.0f\n", s}')"
   echo "kernel_boot_bytes=$(du -cB1 /boot/*"$version" 2>/dev/null | tail -1 | cut -f1)"
-  echo "kernel_packages=$(wc -w <<<"$packages")"
+  echo "kernel_packages=${#packages[@]}"
 }
 
 # The report has no address, name or ID in it: it MAY go into the record as it is.

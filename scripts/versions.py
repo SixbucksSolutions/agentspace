@@ -137,7 +137,7 @@ def github(name: str) -> Released:
 def gallery(name: str) -> Released:
     """PowerShell's gallery."""
     query = urllib.parse.urlencode({"id": f"'{name}'", "$filter": "IsLatestVersion"})
-    tree = ET.fromstring(fetch(f"https://www.powershellgallery.com/api/v2/FindPackagesById()?{query}")[0])  # noqa: S314  # Its own answer
+    tree = ET.fromstring(fetch(f"https://www.powershellgallery.com/api/v2/FindPackagesById()?{query}")[0])  # noqa: S314  # The gallery's own answer
     data = "{http://schemas.microsoft.com/ado/2007/08/dataservices}"
     return {
         one.findtext(f"{data}Version", ""): when(one.findtext(f"{data}Published", ""))

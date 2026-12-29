@@ -412,7 +412,7 @@ class Case(unittest.TestCase):
         """The lines of a good run of those steps."""
         return ["begun N"] + [line for step in steps for line in ("step " + step, "done %s S" % step)] + ["finished S"]
 
-    WHOLE = whole.__func__(STEPS)  # pyright: ignore[reportFunctionMemberAccess]  # A staticmethod has it in the class's body
+    WHOLE = whole(STEPS)
 
     def upto(self, step):
         """The lines of a run up to the one that says a step starts."""

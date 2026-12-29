@@ -8,10 +8,10 @@ echo started >>"$d/starts.txt"
 : >"$d/args.txt"
 for a in "$@"; do printf '%s\n' "$a" >>"$d/args.txt"; done
 : >"$d/defined.txt"
-[ "${AGENTSPACE_NESTED+x}" ] && echo AGENTSPACE_NESTED >>"$d/defined.txt"
-[ "${AGENTSPACE_NO_PROOF+x}" ] && echo AGENTSPACE_NO_PROOF >>"$d/defined.txt"
-[ "${AGENTSPACE_NO_START+x}" ] && echo AGENTSPACE_NO_START >>"$d/defined.txt"
-[ "${STAND_IN_POSIX_FD_STATE+x}" ] && echo STAND_IN_POSIX_FD_STATE >>"$d/defined.txt"
+[ -n "${AGENTSPACE_NESTED+x}" ] && echo AGENTSPACE_NESTED >>"$d/defined.txt"
+[ -n "${AGENTSPACE_NO_PROOF+x}" ] && echo AGENTSPACE_NO_PROOF >>"$d/defined.txt"
+[ -n "${AGENTSPACE_NO_START+x}" ] && echo AGENTSPACE_NO_START >>"$d/defined.txt"
+[ -n "${STAND_IN_POSIX_FD_STATE+x}" ] && echo STAND_IN_POSIX_FD_STATE >>"$d/defined.txt"
 echo STAND-IN-STDOUT
 echo STAND-IN-STDERR >&2
 verb='exit'

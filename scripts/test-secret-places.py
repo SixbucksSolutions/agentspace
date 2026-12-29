@@ -373,7 +373,7 @@ def pack_of(objects):
         elif kind == 7:
             out += b"b" * 20
         out += zlib.compress(body)
-    return out + hashlib.sha1(out).digest()
+    return out + hashlib.sha1(out, usedforsecurity=False).digest()
 
 
 def loose(body, kind=b"blob"):
@@ -644,7 +644,8 @@ class Linux(Tree):
         self.put(
             f"/var/lib/dpkg/info/{package}.md5sums",
             "".join(
-                f"{hashlib.md5(body.encode() if isinstance(body, str) else body).hexdigest()}  {before}{name.lstrip('/')}\n"
+                f"{hashlib.md5(body.encode() if isinstance(body, str) else body, usedforsecurity=False).hexdigest()}"
+                f"  {before}{name.lstrip('/')}\n"
                 for name, body in files.items()
             ),
         )

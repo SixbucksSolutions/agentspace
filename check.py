@@ -269,8 +269,7 @@ def python_types(root: pathlib.Path, files: list[str]) -> list[str]:
         said.append(f"pyright read {seen} of the {len(files)} files: pyrightconfig.json's `include` leaves some out")
     if both := [name for name in files if name in ON_WINDOWS]:
         _, found = pyright(root, "--pythonplatform", "Windows", *both)
-        # An exemption for Linux is needed there alone.
-        finds += [find for find in found if find.get("rule") != "reportUnnecessaryTypeIgnoreComment"]
+        finds += found
     for find in finds:
         name = pathlib.Path(find["file"]).relative_to(root.resolve()).as_posix()
         line = find.get("range", {"start": {"line": 0}})["start"]["line"] + 1
@@ -380,9 +379,6 @@ FETCHED: Mapping[str, Fetched] = {
     ),
 }
 
-OLD_TEMPLATES = {
-    "crates/agentspace-sync/tests/fixtures/*": "Templates as they were at a commit, which a test compares with"
-}
 # The files under box/ that shfmt would lay out anew. The other nine are read.
 AS_THEY_ARE: Mapping[str, str] = dict.fromkeys(
     (
@@ -395,7 +391,7 @@ AS_THEY_ARE: Mapping[str, str] = dict.fromkeys(
         "box/system/install.sh",
         "box/windows/agentspace-desktop",
     ),
-    "It goes to hosts and changes for a mistake alone, and 16 plants are cut from bootstrap.sh and install.sh (D250 K6)",
+    "It goes to hosts and changes for a mistake alone, and most of them have plants cut from them (D250 K6)",
 )
 # Offline and without its cache, Tombi has the schemas that are built into it, on every machine the same.
 TOMBI = "{tombi}/tombi %s --offline --no-cache --error-on-warnings {files}"
@@ -434,9 +430,6 @@ PYTHON_TEST = re.compile(r"(^|/)(test[-_][^/]*|stand_in)\.py$")
 EXEMPTION = re.compile(r"(?i)#\s*(noqa\b|ruff\s*:|pyright\s*:|type\s*:\s*ignore)")
 FOR_A_FILE = re.compile(r"(?i)#\s*(ruff\s*:|pyright\s*:(?!\s*ignore\s*\[)|type\s*:\s*ignore|noqa\b(?!\s*:))")
 EXEMPTION_WITH_REASON = re.compile(r"#\s*(noqa: [A-Z0-9, ]+[0-9]|pyright: ignore\[[^\]]+\])\s+# \S")
-RUFF_SETTINGS = {
-    "ruff.toml": "Tombi has no schema of it built in, and Ruff itself refuses a setting that it does not know"
-}
 
 CHECKS: tuple[Check, ...] = (
     Check("python format", "python", "ruff format --no-cache --check --diff --config {home}/ruff.toml {files}"),
@@ -447,12 +440,12 @@ CHECKS: tuple[Check, ...] = (
         "shfmt --indent 2 --case-indent --diff {files}",
         AS_THEY_ARE,
     ),
-    Check("yaml lint", "yaml", "yamllint --strict --config-file {home}/.yamllint.yaml {files}", OLD_TEMPLATES),
+    Check("yaml lint", "yaml", "yamllint --strict --config-file {home}/.yamllint.yaml {files}"),
     Check(
         "cloudformation lint",
         "yaml",
         "cfn-lint --config-file {home}/.cfnlintrc --non-zero-exit-code informational -- {files}",
-        {**OLD_TEMPLATES, ".yamllint.yaml": "Settings, and no template"},
+        {".yamllint.yaml": "Settings, and no template"},
     ),
     Check(
         "python lint",
@@ -462,8 +455,8 @@ CHECKS: tuple[Check, ...] = (
     Check("python types", "python", python_types, whole=True),
     Check("python reads", "python", python_reads),
     Check("python versions", "every", python_versions, whole=True),
-    Check("toml lint", "toml", TOMBI % "lint", RUFF_SETTINGS),
-    Check("toml format", "toml", TOMBI % "format --check --diff", RUFF_SETTINGS),
+    Check("toml lint", "toml", TOMBI % "lint"),
+    Check("toml format", "toml", TOMBI % "format --check --diff"),
     Check("json lint", "json", json_lint, whole=True),
     Check(
         "markdown lint",

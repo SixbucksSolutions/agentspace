@@ -196,11 +196,11 @@ class Pool:
                     try:
                         answer = process.ask(job)
                         why = answer["crash"]
+                        if not why:
+                            answers.append(answer)
+                            break
                     except (TimeoutError, EOFError) as error:
                         why = str(error)
-                    if not why:
-                        answers.append(answer)  # pyright: ignore[reportPossiblyUnboundVariable]  # `why` is set when it is
-                        break
                     process.end()
                     process = None
                 else:
@@ -324,7 +324,7 @@ def run(
         "-Settings", str(HOME / "PSScriptAnalyzerSettings.psd1"),
         "-OldSettings", str(LINT / "windows-powershell.psd1"),
         "-Rules", str(LINT / "rules.psm1"),
-    ]  # fmt: skip
+    ]  # fmt: skip  # Each option stands beside its value
     pool = Pool(command, patience, collections.deque(jobs))
     count = min(processes or MOST_PROCESSES, os.cpu_count() or 1, len(jobs))
     with concurrent.futures.ThreadPoolExecutor(count) as threads:

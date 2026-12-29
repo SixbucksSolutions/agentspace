@@ -463,7 +463,7 @@ def transcript_id_of(pid: int, start_ticks: int) -> str | None:
         if type(found) is not str or UUID_RE.fullmatch(found) is None:
             return None
         return found
-    except BaseException:  # noqa: BLE001  # As in environ_value
+    except BaseException:  # noqa: BLE001  # No exception may carry the file out
         return None
 
 
