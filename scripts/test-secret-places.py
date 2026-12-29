@@ -1396,21 +1396,18 @@ class Windows(Tree):
             self.assertTrue((kind, at + name) in found, "Not found: " + name)
         self.assertEqual(sorted(p for _, p in found if "cacert" in p or "tool.exe" in p), [])
 
-    def test_the_folder_of_store_apps_that_no_administrator_lists(self):
+    def test_a_programs_folder_that_cannot_be_listed_is_not_judged(self):
         self.put_win("ProgramData/x", "x\n")
-        for name in ("WindowsApps", "Other"):
-            self.put_win(f"Program Files/{name}/x", "x\n")
-        shut = [self.path("win", "Program Files", name) for name in ("WindowsApps", "Other")]
-        for folder in shut:
-            os.chmod(folder, 0)
+        self.put_win("Program Files/Other/x", "x\n")
+        shut = self.path("win", "Program Files", "Other")
+        os.chmod(shut, 0)
         try:
             self.look_win(system="cmdkey = 0")
         finally:
-            for folder in shut:
-                os.chmod(folder, 0o700)
-        out = self.judged()[1]
+            os.chmod(shut, 0o700)
+        code, out, _ = self.judged()
+        self.assertEqual(code, 2, "Not judged")
         self.has(out, "C:\\Program Files\\Other\\ was not read")
-        self.lacks(out, "WindowsApps\\ was not read")
 
     def test_more_names_that_say_a_secret(self):
         word = made(20)

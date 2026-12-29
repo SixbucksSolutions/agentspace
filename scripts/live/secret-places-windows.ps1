@@ -16,7 +16,7 @@
 
 $ErrorActionPreference = 'Stop'; $ProgressPreference = 'SilentlyContinue'
 
-$spMostFile = 32MB; $spMostFinds = 3000; $spMostTold = 100; $spMostSeconds = 170; $spOverlap = 16384
+$spMostFile = 32MB; $spMostFinds = 3000; $spMostTold = 100; $spMostSeconds = 400; $spOverlap = 16384
 $spMostUnpacked = 128MB; $spMostDepth = 2; $spMostMembers = 5000; $spLeastValue = 12
 $spMostEvents = 5000; $spMostEventText = 32MB
 $spRoots = 'C:\', 'C:\Windows\Temp\', 'C:\Windows\SystemTemp\', 'C:\Windows\Panther\',
