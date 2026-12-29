@@ -21,9 +21,12 @@ use std::os::windows::io::AsRawHandle;
 use std::process::{Child, ChildStderr};
 use std::ptr::{null, null_mut};
 use std::time::{Duration, Instant};
+use windows_sys::Wdk::System::SystemInformation::{
+    NtQuerySystemInformation, SystemProcessInformation,
+};
 use windows_sys::Win32::Foundation::{
     CloseHandle, ERROR_INVALID_PARAMETER, FILETIME, GetLastError, HANDLE, INVALID_HANDLE_VALUE,
-    LocalFree, WAIT_OBJECT_0, WAIT_TIMEOUT,
+    LocalFree, STATUS_INFO_LENGTH_MISMATCH, STATUS_SUCCESS, WAIT_OBJECT_0, WAIT_TIMEOUT,
 };
 use windows_sys::Win32::Security::Cryptography::{
     CRYPT_INTEGER_BLOB, CRYPTPROTECT_UI_FORBIDDEN, CryptUnprotectData,
@@ -33,9 +36,10 @@ use windows_sys::Win32::System::Diagnostics::ToolHelp::{
 };
 use windows_sys::Win32::System::Pipes::PeekNamedPipe;
 use windows_sys::Win32::System::Threading::{
-    GetProcessTimes, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE,
-    PROCESS_TERMINATE, TerminateProcess, WaitForSingleObject,
+    GetCurrentProcess, GetProcessTimes, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION,
+    PROCESS_SYNCHRONIZE, PROCESS_TERMINATE, TerminateProcess, WaitForSingleObject,
 };
+use windows_sys::Win32::System::WindowsProgramming::SYSTEM_PROCESS_INFORMATION;
 use zeroize::{Zeroize, Zeroizing};
 
 /// Decrypts a DPAPI blob for the Windows user the program runs as: `CryptUnprotectData` on `blob`
@@ -182,16 +186,79 @@ fn created_at(handle: HANDLE) -> Option<u64> {
     (ok != 0).then(|| ticks(created))
 }
 
-/// Whether the process, which may not be ended, is known to be older than `created`, and so no child of
-/// the process that has its parent's ID now.
-fn is_older(pid: u32, created: u64) -> bool {
+/// Whether the process, which may not be ended, may be a child of the one that has its parent's ID now
+/// and was created at `created`. It is none when it is older, or has ended meanwhile.
+///
+/// Windows gives an ID again once its process has gone, and leaves it in the children of the old one. A
+/// child of that kind can be a system process that this user may not even ask for its start (#0672).
+fn may_be_child(pid: u32, created: u64) -> bool {
     // SAFETY: a plain call that returns a handle, or NULL.
     let handle = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid) };
-    if handle.is_null() {
-        return false;
+    if !handle.is_null() {
+        let held = Held { created: 0, handle };
+        if let Some(at) = created_at(held.handle) {
+            return at >= created;
+        }
     }
-    let held = Held { created: 0, handle };
-    created_at(held.handle).is_some_and(|at| at < created)
+    match listed_starts() {
+        Some(starts) => starts.get(&pid).is_some_and(|&at| at >= created),
+        None => true,
+    }
+}
+
+/// When each process was created, by its ID, as Windows' own list says it, which needs no right to the
+/// processes. A process with no thread has ended, and is left out.
+///
+/// The start stands where Windows' header says no more than `Reserved1`. So the list counts only when
+/// it gives this process the start that `GetProcessTimes` gives. `None` otherwise, or with no list.
+fn listed_starts() -> Option<HashMap<u32, u64>> {
+    // Of 8 bytes each, since the entries hold pointers.
+    let mut list = vec![0u64; 1 << 16];
+    loop {
+        let size = u32::try_from(size_of_val(list.as_slice())).ok()?;
+        let mut needed = 0;
+        // SAFETY: the buffer is ours, and its size is given.
+        let status = unsafe {
+            NtQuerySystemInformation(
+                SystemProcessInformation,
+                list.as_mut_ptr().cast(),
+                size,
+                &mut needed,
+            )
+        };
+        if status == STATUS_SUCCESS {
+            break;
+        }
+        if status != STATUS_INFO_LENGTH_MISMATCH || list.len() >= 1 << 23 {
+            return None;
+        }
+        list.resize(list.len() * 2, 0);
+    }
+    let room = size_of_val(list.as_slice()).checked_sub(size_of::<SYSTEM_PROCESS_INFORMATION>())?;
+    let mut starts = HashMap::new();
+    let mut at = 0;
+    while at <= room {
+        // SAFETY: an entry begins at `at`, and there is room for a whole one.
+        let entry = unsafe {
+            list.as_ptr()
+                .byte_add(at)
+                .cast::<SYSTEM_PROCESS_INFORMATION>()
+                .read_unaligned()
+        };
+        if entry.NumberOfThreads > 0 {
+            let pid = u32::try_from(entry.UniqueProcessId.addr()).ok()?;
+            let start = entry.Reserved1.get(24..32)?.try_into().ok()?;
+            // No ID is there twice.
+            let _ = starts.insert(pid, u64::from_ne_bytes(start));
+        }
+        if entry.NextEntryOffset == 0 {
+            break;
+        }
+        at += usize::try_from(entry.NextEntryOffset).ok()?;
+    }
+    // SAFETY: a plain call. The handle that it gives needs no closing.
+    let own = created_at(unsafe { GetCurrentProcess() })?;
+    (starts.get(&std::process::id()) == Some(&own)).then_some(starts)
 }
 
 /// Every process's ID and its parent's ID, as one snapshot of the system gives them.
@@ -272,7 +339,7 @@ impl Tree {
                     // A process that has ended since the snapshot is an ID that names none.
                     // SAFETY: reads this thread's last error.
                     let there = unsafe { GetLastError() } != ERROR_INVALID_PARAMETER;
-                    self.unseen |= there && !is_older(pid, parent_created);
+                    self.unseen |= there && may_be_child(pid, parent_created);
                     continue;
                 }
                 let held = Held {
@@ -519,6 +586,59 @@ mod tests {
         let _ = unsafe { TerminateProcess(ping.handle, 1) };
         assert!(runs, "The ping had ended, so nothing was shown");
         assert!(!all);
+    }
+
+    /// A process that nobody may open, under a parent's ID: a child when it began after that parent, and
+    /// none when Windows has given the ID to a younger process since, as it does on a busy machine.
+    #[test]
+    fn a_shut_process_that_is_older_than_the_one_with_its_parents_id_is_no_child() {
+        let mut parent = family();
+        let access = PROCESS_SYNCHRONIZE | PROCESS_TERMINATE | WRITE_DAC;
+        let ping = ping_of(&mut parent, access);
+        shut(&ping);
+        let seen = |born: u64| {
+            let mut tree = Tree {
+                known: HashMap::from([(parent.id(), born)]),
+                held: Vec::new(),
+                refused: Vec::new(),
+                unseen: false,
+            };
+            (tree.sweep().len(), tree.unseen)
+        };
+        let as_it_is = seen(ping.created);
+        let given_again = seen(ping.created + 1);
+        // SAFETY: the handle is ours, with the right to end it.
+        let _ = unsafe { TerminateProcess(ping.handle, 1) };
+        let _ = parent.kill();
+        let _ = parent.wait();
+        assert_eq!(as_it_is, (0, true), "A child that may still run");
+        assert_eq!(given_again, (0, false), "Another's child");
+    }
+
+    #[test]
+    fn windows_list_gives_every_process_its_start() {
+        let mut child = family();
+        let ping = ping_of(&mut child, PROCESS_SYNCHRONIZE | PROCESS_TERMINATE);
+        let born = created_at(child.as_raw_handle() as HANDLE).expect("Its start");
+        let starts = listed_starts().expect("Windows' list");
+        // SAFETY: the handle is ours, with the right to end it.
+        let _ = unsafe { TerminateProcess(ping.handle, 1) };
+        let _ = child.kill();
+        let _ = child.wait();
+        assert_eq!(starts.get(&child.id()), Some(&born));
+        assert!(starts.values().any(|&at| at == ping.created));
+        // Each that this user may ask says the same itself, or has its ID since.
+        for (pid, _) in snapshot().expect("A snapshot").iter().filter(|p| p.0 != 0) {
+            // SAFETY: a plain call that returns a handle, or NULL.
+            let handle = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, *pid) };
+            if handle.is_null() {
+                continue;
+            }
+            let held = Held { created: 0, handle };
+            if let (Some(real), Some(&listed)) = (created_at(held.handle), starts.get(pid)) {
+                assert!(real == listed || real > born, "Process {pid}");
+            }
+        }
     }
 
     #[test]

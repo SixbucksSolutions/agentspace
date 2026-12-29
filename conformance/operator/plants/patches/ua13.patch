@@ -1,0 +1,13 @@
+diff --git a/crates/agentspace-push/src/win.rs b/crates/agentspace-push/src/win.rs
+--- a/crates/agentspace-push/src/win.rs
++++ b/crates/agentspace-push/src/win.rs
+@@ -201,8 +201,7 @@ fn may_be_child(pid: u32, created: u64) -> bool {
+         }
+     }
+     match listed_starts() {
+-        Some(starts) => starts.get(&pid).is_some_and(|&at| at >= created),
+-        None => true,
++        Some(_) | None => true,
+     }
+ }
+ 
