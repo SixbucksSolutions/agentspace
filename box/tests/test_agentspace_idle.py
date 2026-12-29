@@ -52,7 +52,9 @@ The stubs:
   line: the lines of the `workers` file when the match is the Session Manager worker and there is
   one, else 4242. `pgrep -P <PID>` prints the second field of each line of the `children` file
   whose first field is that PID, and fails when there is none.
-- systemctl records its arguments to `calls`, answers `is-active` from `procs` and does nothing else.
+- systemctl records its arguments to `calls`, answers `show --property=ActiveState --value` and `is-active` as systemd does
+  for a oneshot unit, and does nothing else: a unit that `procs` holds is `activating`, which is-active ends with 3 for.
+  A `unit-state` file holds another state; an empty one makes `show` fail.
 - date (only in the cases that need it) fails for `date -d @<secs>`, or answers `date +%s` with the
   number in the stub folder's `now` file, and passes everything else to the real date.
 """
@@ -142,12 +144,20 @@ case "$1" in
     for a in "$@"; do
       case "$a" in -*) continue ;; esac
       if [ -s "$d/procs" ] && grep -Eq -- "${a%.service}" "$d/procs"; then
-        [ "$quiet" = 1 ] || echo active
-        exit 0
+        [ "$quiet" = 1 ] || echo activating
+        exit 3
       fi
     done
     [ "$quiet" = 1 ] || echo inactive
     exit 3 ;;
+  show)
+    if [ "$*" != "show --property=ActiveState --value agentspace-patch.service" ]; then
+      echo "systemctl: the stand-in does not know this show" >&2
+      exit 2
+    fi
+    if [ -e "$d/unit-state" ]; then cat "$d/unit-state"; [ -s "$d/unit-state" ]; exit; fi
+    if [ -s "$d/procs" ] && grep -Eq -- agentspace-patch "$d/procs"; then echo activating; else echo inactive; fi
+    exit 0 ;;
 esac
 exit 0
 """
@@ -2368,6 +2378,90 @@ def memory_words_in(text):
             if re.search(word, line):
                 found.append((word, number))
     return found
+
+
+class AReadThatFailsIsNoGuess(IdleCheckBase):
+    """A list of the SSH sessions or a sort of the transcript times that fails MUST NOT read as none (D122; #0670)."""
+
+    def break_program(self, name):
+        p = os.path.join(self.stubs, name)
+        with open(p, "w") as fh:
+            fh.write("#!/bin/bash\nexit 2\n")
+        os.chmod(p, 0o755)
+
+    def assertHeld(self, what):
+        """Past the horizon, the host stays up, says why, and goes on to the proof of life."""
+        self.baseline()
+        self.set_horizon(-25)
+        code, out = self.run_check()
+        self.assertEqual((code, self.poweroffs()), (0, []), out)
+        self.assertLine(out, "Sessions unreadable: " + what)
+        self.assertLine(out, "Proof of life")
+
+    def fail_when(self, name, word):
+        """The stand-in as it is, but one that fails when an argument holds the word."""
+        p = os.path.join(self.stubs, name)
+        os.rename(p, p + "-sound")
+        with open(p, "w") as fh:
+            fh.write('#!/bin/bash\ncase " $* " in *"%s"*) exit 2 ;; esac\nexec "$0-sound" "$@"\n' % word)
+        os.chmod(p, 0o755)
+
+    def test_an_ss_that_fails_holds_the_horizon_stop_off(self):
+        self.break_program("ss")
+        self.assertHeld("the SSH sessions could not be listed")
+
+    def test_a_pgrep_that_fails_holds_the_horizon_stop_off(self):
+        self.break_program("pgrep")
+        self.assertHeld("the Session Manager workers could not be listed")
+
+    def test_an_ss_that_fails_for_a_worker_holds_the_horizon_stop_off(self):
+        self.set_procs(SSM_PROC)
+        self.fail_when("ss", "dport")
+        self.assertHeld("the Session Manager sessions could not be listed")
+
+    def test_a_pgrep_that_fails_for_a_workers_programs_holds_the_horizon_stop_off(self):
+        self.set_procs(SSM_PROC)
+        self.fail_when("pgrep", " -P ")
+        self.assertHeld("a Session Manager worker's programs could not be listed")
+
+    def set_unit_state(self, state):
+        with open(os.path.join(self.stubs, "unit-state"), "w") as fh:
+            fh.write(state)
+
+    def test_a_patch_unit_that_cannot_be_read_holds_both_stops_off(self):
+        self.stale()
+        self.set_horizon(-25)
+        for state in ("", "\n", "a new word\n"):
+            with self.subTest(state):
+                self.set_unit_state(state)
+                code, out = self.run_check()
+                self.assertEqual((code, self.poweroffs()), (0, []), out)
+                self.assertEqual(out.splitlines(), ["Patch run unreadable: the patch unit could not be read"])
+
+    def test_each_state_of_the_patch_unit(self):
+        self.stale()
+        for state, holds in (("activating", True), ("active", True), ("reloading", True), ("deactivating", True),
+                             ("inactive", False), ("failed", False)):
+            with self.subTest(state):
+                before = len(self.poweroffs())
+                self.set_unit_state(state + "\n")
+                code, out = self.run_check()
+                self.assertEqual(len(self.poweroffs()) - before, 0 if holds else 1, out)
+
+    def test_a_look_that_fails_does_not_hold_the_proof_stop_off(self):
+        self.stale()
+        self.break_program("ss")
+        code, out = self.run_check()
+        self.assertEqual(len(self.poweroffs()), 1, out)
+
+    def test_a_sort_that_fails_counts_as_proof_now(self):
+        self.stale()
+        self.add_transcript("made-up/session.jsonl", line_seconds_ago=MINUTE)
+        self.break_program("sort")
+        code, out = self.run_check()
+        self.assertEqual(self.poweroffs(), [], out)
+        self.assertLine(out, "Proof unreadable: the times of the transcripts under %s could not be sorted" % self.projects)
+        self.assertLine(out, "Proof of life 0 min ago")
 
 
 class NoMemoryOrSwap(unittest.TestCase):

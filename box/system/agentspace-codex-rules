@@ -33,6 +33,7 @@ override_name=\~/.codex/AGENTS.override.md
 mark=agentspace-codex-rules-marker
 new=""
 
+# shellcheck disable=SC2329  # Invoked by the trap.
 cleanup() { if [ -n "$new" ]; then rm -f -- "$new"; fi; }
 trap cleanup EXIT
 
@@ -41,6 +42,7 @@ not_ours() {
   printf "agentspace-codex-rules: %s is not agentspace's, so it was left as it is\n" "$rules_name" >&3
   exit 3
 }
+# shellcheck disable=SC2329  # Invoked by the trap.
 stopped() { reason "a signal ended the run, so $rules_name was not written"; }
 trap stopped HUP INT TERM
 
@@ -96,6 +98,7 @@ if [ ! -d "$codex_dir" ]; then
   mkdir -- "$codex_dir"
   rc=$?
   # Codex, or a second run of this, may have made it since the look above.
+  # shellcheck disable=SC2088  # The ~ is in a message for a person.
   [ -d "$codex_dir" ] || reason "~/.codex could not be made (mkdir exited $rc)"
 fi
 # No signal is taken between mktemp's making the file and its name being known here.
@@ -109,6 +112,7 @@ if [ "$rc" -ne 0 ] || [ -z "$new" ]; then
 fi
 cat -- "${parts[@]}" >"$new" || reason "$rules_name could not be written (cat exited $?)"
 # The mode Codex's own files get, since mktemp makes its file 0600 whatever the umask is.
+# shellcheck disable=SC2312  # umask is the shell's own and does not fail.
 chmod -- "$(printf '%04o' $((0666 & ~$(umask))))" "$new" ||
   reason "$rules_name could not be written (chmod exited $?)"
 # -d MUST stay: without it uutils' sync, which Ubuntu 26.04 has, waits for every write of the whole machine.

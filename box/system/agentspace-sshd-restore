@@ -18,6 +18,9 @@
 #   sshd -t. When the test fails, every file is put back as it was before this run, and it exits 1
 #   without reloading. When it passes, `systemctl reload-or-restart ssh.service` applies the files
 #   (a start, for an sshd that a failed restart left stopped), and it prints its `Restored:` line.
+# - A file of the three that is neither kept nor named in `absent`, as in a kept set that was cut
+#   off, stays as it is. Each is named on stderr, the others are put back, tested and applied as
+#   above, and it exits 1 without the `Restored:` line, since the set is not whole.
 # - The kept set is left as it is, so a second run does the same again. Nothing else is read or
 #   written, and no file's content is printed.
 # - Its messages: `Restored: ...` on stdout, exit 0; every other line on stderr, starting
@@ -75,6 +78,16 @@ restore() {
   done
 }
 
+# A file that the kept set says nothing about cannot be put back, and MUST be named.
+lost=0
+for f in "${files[@]}"; do
+  name=$(basename "$f")
+  if [ ! -e "$kept/$name" ] && ! grep -qxF -- "$name" "$kept/absent"; then
+    echo "agentspace-sshd-restore: $name is neither kept nor named in absent, so it stays as it is" >&2
+    lost=1
+  fi
+done
+
 if ! restore; then
   put_back
   echo "agentspace-sshd-restore: the kept sshd files could not be put in place; put back the files that were there and did not reload ssh.service" >&2
@@ -89,6 +102,10 @@ rc=0
 systemctl reload-or-restart ssh.service || rc=$?
 if [ "$rc" -ne 0 ]; then
   echo "agentspace-sshd-restore: systemctl exited $rc reloading ssh.service; the kept files are in place" >&2
+  exit 1
+fi
+if [ "$lost" -ne 0 ]; then
+  echo "agentspace-sshd-restore: the kept set is not whole; what it holds is in place and ssh.service reloaded" >&2
   exit 1
 fi
 echo "Restored: the sshd files from before the last install that changed them; ssh.service reloaded"

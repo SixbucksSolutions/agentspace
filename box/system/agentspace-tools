@@ -12,10 +12,12 @@ if ! command -v fnm >/dev/null; then
   echo "Tools: fnm is not installed yet; run box/bootstrap.sh"
   exit 0
 fi
+# shellcheck disable=SC2312  # fnm says why it failed on stderr, and the commands below then fail in their own words.
 eval "$(fnm env --shell bash)"
 
 lts=$(fnm ls-remote --lts | awk '{print $1}' | tail -1)
 if [ -z "$lts" ]; then
+  # shellcheck disable=SC2312  # It only fills a message that already says something failed.
   echo "Tools: could not read the Node LTS list; keeping $(fnm current)"
 else
   fnm install "$lts" >/dev/null
@@ -40,4 +42,5 @@ else
   echo "Tools: warning: Codex's settings are not as pinned: ${codex_said:-agentspace-codex-settings exited $codex_rc}"
 fi
 
+# shellcheck disable=SC2312  # A tool that fails says so on stderr and leaves its place in this line empty.
 echo "Tools: Node $(node --version), npm $(npm --version), $(codex --version), $(uv --version)"

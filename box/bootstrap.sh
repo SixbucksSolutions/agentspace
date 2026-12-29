@@ -76,6 +76,7 @@ row_apt() {
     sudo install -d -m 0755 /etc/apt/keyrings
     curl -fsSL https://cli.github.com/packages/githubcli-archive-keyring.gpg \
       | sudo tee /etc/apt/keyrings/githubcli-archive-keyring.gpg >/dev/null
+    # shellcheck disable=SC2312  # dpkg names its own architecture, and apt-get below fails on a list it cannot use.
     echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/githubcli-archive-keyring.gpg] https://cli.github.com/packages stable main" \
       | sudo tee "$gh_source" >/dev/null
     sudo apt-get -o DPkg::Lock::Timeout=300 update -qq

@@ -57,6 +57,14 @@ RESTORED = ("Restored: the sshd files from before the last install that changed 
             "reloaded")
 
 
+NOT_WHOLE = ("agentspace-sshd-restore: the kept set is not whole; what it holds is in place and "
+             "ssh.service reloaded")
+
+
+def says_nothing_of(name):
+    return "agentspace-sshd-restore: %s is neither kept nor named in absent, so it stays as it is" % name
+
+
 def systemctl_failed(rc):
     return "agentspace-sshd-restore: systemctl exited %d reloading ssh.service; the kept files are in place" % rc
 
@@ -246,6 +254,31 @@ class RestoreKept(RestoreBase):
         code, out, err = self.run_program()
         self.assertEqual((code, err), (0, ""))
         self.assertEqual(self.files()[PUB], (self.older[PUB], 0o600))
+
+    def test_a_file_neither_kept_nor_absent_is_named_and_the_rest_is_put_back(self):
+        # A kept set that was cut off (#0670): it MUST NOT say that it restored.
+        self.put_kept({}, absent=[])
+        code, out, err = self.run_program()
+        self.assertEqual((code, out, err.splitlines()), (1, "", [says_nothing_of(LOGINS), NOT_WHOLE]))
+        self.assertEqual(self.files()[PUB], (self.older[PUB], 0o600))
+        self.assertEqual(self.files()[CA], (self.older[CA], 0o640))
+        self.assertEqual(self.files()[LOGINS], (self.current[LOGINS], 0o644))
+        self.assertEqual(self.calls(), [CALL_T, CALL_RESTART])
+
+    def test_every_file_that_the_kept_set_says_nothing_of_is_named(self):
+        shutil.rmtree(self.kept)
+        self.put_kept({}, absent=[CA])
+        code, out, err = self.run_program()
+        self.assertEqual((code, out, err.splitlines()),
+                         (1, "", [says_nothing_of(PUB), says_nothing_of(LOGINS), NOT_WHOLE]))
+        self.assertIsNone(self.files()[CA])
+
+    def test_a_set_that_is_not_whole_and_fails_the_test_puts_everything_back(self):
+        self.put_kept({}, absent=[])
+        self.stub_file("sshd-t-exit", "1\n")
+        code, out, err = self.run_program()
+        self.assertEqual((code, out, err.splitlines()), (1, "", [says_nothing_of(LOGINS), T_REJECTED]))
+        self.assertEqual({n: d for n, (d, _) in self.files().items()}, self.current)
 
     def test_nothing_is_written_outside_the_root(self):
         # The working directory, the home and the temp folder stay empty.
