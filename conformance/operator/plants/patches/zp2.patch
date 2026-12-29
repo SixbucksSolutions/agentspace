@@ -1,21 +1,12 @@
 diff --git a/box/windows/install.ps1 b/box/windows/install.ps1
 --- a/box/windows/install.ps1
 +++ b/box/windows/install.ps1
-@@ -459,7 +459,7 @@
+@@ -464,7 +464,7 @@
      $zipName = 'PowerShell-' + $Version + '-win-x64.zip'
      $zipUrl = $ReleaseBase + '/' + $release + '/' + $zipName
      $zipPath = Join-Path ([IO.Path]::GetTempPath()) $zipName
 -    $unpacking = Join-Path $parent 'agentspace-unpacking'
 +    $unpacking = $ready
      # Only PowerShell 7 has a limit for a download that stalls.
-     $download = @{ UseBasicParsing = $true; Uri = $zipUrl; OutFile = $zipPath; TimeoutSec = 600 }
-     if ($PSVersionTable.PSVersion.Major -ge 7) { $download['OperationTimeoutSeconds'] = 60 }
-@@ -511,7 +511,7 @@
-                     $code = Invoke-AgentspaceProgram 'C:\Windows\System32\icacls.exe' $words
-                     if ($code -ne 0) { throw ('icacls ' + $words[1] + ' exited ' + $code + ' on ' + $words[0]) }
-                 }
--                Move-AgentspaceFolder $unpacking $ready
-+                if ($unpacking -ne $ready) { Move-AgentspaceFolder $unpacking $ready }
-             }
-         } catch {
-             throw ($zipName + ' from release ' + $release + ' could not be unpacked: ' + $_.Exception.GetBaseException().Message)
+     $stalled = @{}
+     if ($PSVersionTable.PSVersion.Major -ge 7) { $stalled['OperationTimeoutSeconds'] = 60 }

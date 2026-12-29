@@ -104,8 +104,8 @@ function Invoke-WtScriptBlock {
 # --- PowerShell 7's pinned release: the zip's parts (D247; operator.md, "Which PowerShell 7 a host gets") --------
 $pinNames = @('PowerShell7Version', 'PowerShell7ZipSha256', 'PowerShell7ReleaseBase')
 $pinFunction = 'Install-AgentspacePowerShell7'
-# The five that install.ps1 and bootstrap.ps1 hold text for text, and what else both held so before.
-$ps7Shared = @('Get-AgentspacePowerShell7Version', 'Remove-AgentspaceTree', 'Move-AgentspaceFolder', 'Save-AgentspacePowerShell7', 'Install-AgentspacePowerShell7')
+# The six that install.ps1 and bootstrap.ps1 hold text for text, and what else both held so before.
+$ps7Shared = @('Get-AgentspacePowerShell7Version', 'Remove-AgentspaceTree', 'Move-AgentspaceFolder', 'Remove-AgentspaceReadyFolder', 'Save-AgentspacePowerShell7', 'Install-AgentspacePowerShell7')
 $ps7AlsoShared = @('Write-AgentspaceMark', 'Remove-AgentspaceMark', 'Invoke-AgentspaceMsiexec', 'Invoke-AgentspaceProgram', 'ConvertTo-AgentspaceArgument')
 $pinPresent = 'Test-Path -LiteralPath $pwsh7Path -PathType Leaf'
 $ps7Shells = @(@('Windows PowerShell 5.1', $winPowerShell), @('PowerShell 7', $script:WtPwsh))
@@ -519,8 +519,8 @@ function Stop-WtPs7Holder {
 
 # --- What Windows does at its next start: the value of Session Manager ----------------------------------------------
 # A key of the test's own under HKCU, never HKLM. What it holds before is what other programs put there: files to
-# delete (a pair with an empty second string, the last among them) and one rename.
-$ps7Foreign = @('\??\C:\agentspace-test-none\old.tmp', '', '\??\C:\agentspace-test-none\a.dll', '\??\C:\agentspace-test-none\b.dll', '\??\C:\agentspace-test-none\two.tmp', '')
+# delete (a pair with an empty second string, the last among them), one in the newer form with a *1, and one rename.
+$ps7Foreign = @('*1\??\C:\agentspace-test-none\old.tmp', '', '\??\C:\agentspace-test-none\a.dll', '\??\C:\agentspace-test-none\b.dll', '\??\C:\agentspace-test-none\two.tmp', '')
 
 function New-WtPs7Key {
   param([AllowNull()][string[]]$Value)
@@ -1721,7 +1721,8 @@ try {
     Test-WtCase "Windows PowerShell 5.1: $nameCopy uses no PowerShell 7 operator or parameter" {
       $t = Read-WtScriptText $nameCopy
       $code = (($t -split "`n") | Where-Object { -not $_.TrimStart().StartsWith('#') }) -join "`n"
-      Assert-Wt ($code -notmatch '\?\?') 'The null-coalescing operator is PowerShell 7'
+      # \??\ is how Windows writes a path in its own lists, and no operator.
+      Assert-Wt ($code.Replace('\??\', '') -notmatch '\?\?') 'The null-coalescing operator is PowerShell 7'
       Assert-Wt ($code -notmatch '-Parallel\b') 'ForEach-Object -Parallel is PowerShell 7'
       Assert-Wt ($code -notmatch '-AsArray\b|-SchemaFile\b|-ErrorAction\s+Break') 'A PowerShell 7 parameter'
     }
@@ -2111,7 +2112,7 @@ function Start-ScheduledTask {
       Assert-WtEqual $got['bootstrap.ps1'][$i] $v[$i] ('bootstrap.ps1''s ${0}, against install.ps1''s' -f $pinNames[$i])
     }
   }
-  Test-WtCase 'PowerShell 7 (pin): install.ps1 and bootstrap.ps1 hold the five shared functions, and every function that they name, text for text the same' {
+  Test-WtCase 'PowerShell 7 (pin): install.ps1 and bootstrap.ps1 hold the six shared functions, and every function that they name, text for text the same' {
     $ia = Get-WtScriptAst -Name 'install.ps1'
     $ba = Get-WtScriptAst -Name 'bootstrap.ps1'
     $names = @(Get-WtPs7Closure -Ast $ia -Name 'install.ps1') + @(Get-WtPs7Closure -Ast $ba -Name 'bootstrap.ps1') + $ps7AlsoShared | Select-Object -Unique
@@ -2466,11 +2467,14 @@ function Start-ScheduledTask {
     $c = New-WtPs7Case
     $entries = Get-WtPs7Entries -Version $c.Version
     New-WtPs7Tree -Folder $c.Ready -Entries $entries
+    New-WtPs7Installed -Folder $c.Folder -Version $ps7Old
     $run = $null; $held = $null
     try {
       $held = [IO.File]::Open((Join-Path $c.Ready 'empty.txt'), [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::Read)
       $run = Start-WtPs7 -Case $c -Shell $winPowerShell -Mode 'install'
-      Start-Sleep -Seconds 4
+      # From here on the held folder is the next that it moves.
+      Wait-WtPs7 -Run $run -What '7 moved away' -Until { (Test-Path -LiteralPath $c.Old) -and -not (Test-Path -LiteralPath $c.Folder) }
+      Start-Sleep -Seconds 1
       Assert-Wt (-not $run.Process.HasExited) 'The run MUST wait for the folder it cannot move'
       $held.Dispose(); $held = $null
       $r = Complete-WtPs7 -Run $run
@@ -2576,6 +2580,34 @@ function Start-ScheduledTask {
       Assert-WtEqual (Get-WtSnapshot -Path $c.Folder) $before '7'
       Assert-Wt (-not $holder.HasExited) 'The program in that folder MUST NOT be ended'
     } finally { Stop-WtPs7Holder $holder; Remove-WtPs7Key $c.Key }
+  }
+
+  Test-WtCase 'PowerShell 7 (update) (plant zp7-ready-removed-in-place): When the pin moves while an earlier version is queued and a file of that one is held, the folder stays whole, and what Windows does at its start leaves a whole 7' {
+    $c = New-WtPs7Update -Value $null
+    $held = $null
+    try {
+      $earlier = Join-Path $c.Parent 'agentspace-7.6.99'
+      $entries = Get-WtPs7Entries -Version '7.6.99'
+      New-WtPs7Tree -Folder $earlier -Entries $entries
+      $queued = @(Get-WtPs7Pairs -Case ([pscustomobject]@{ Folder = $c.Folder; Old = $c.Old; Ready = $earlier })) -join '|'
+      $open = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey($c.Key.Sub, $true)
+      try { $open.SetValue('PendingFileRenameOperations', [string[]]($queued -split '\|'), [Microsoft.Win32.RegistryValueKind]::MultiString) } finally { $open.Dispose() }
+      $held = [IO.File]::Open((Join-Path $earlier 'empty.txt'), [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::Read)
+      $r = Invoke-WtPs7Update -Case $c
+      Assert-WtPs7NotBrought -Case $c -Said $r.Said
+      Assert-WtEqual (Get-WtPs7Pending -Key $c.Key) $queued 'The value'
+      $held.Dispose(); $held = $null
+      Invoke-WtPs7Renames -Case $c -Value $queued
+      Assert-WtPs7Whole -Folder $c.Folder -Entries $entries -What '7 after the start'
+    } finally { if ($null -ne $held) { $held.Dispose() }; Remove-WtPs7Key $c.Key }
+  }
+  Test-WtCase 'PowerShell 7 (update): Where the last file to delete has lost its empty second string, it gets it back, so that the three pairs are read as pairs' {
+    $c = New-WtPs7Update -Value $ps7Foreign[0..($ps7Foreign.Count - 2)]
+    try {
+      $r = Invoke-WtPs7Update -Case $c
+      Assert-WtEqual $r.Said ('1 ' + $c.Notice) 'What it returned'
+      Assert-Wt ((Get-WtPs7Pending -Key $c.Key) -ieq (($ps7Foreign + @(Get-WtPs7Pairs -Case $c)) -join '|')) ('The value: {0}' -f (Get-WtPs7Pending -Key $c.Key).Replace($c.Dir, '<case>'))
+    } finally { Remove-WtPs7Key $c.Key }
   }
 
   # --- What the next start's agentspace-tools.ps1 takes away: the folder of before and the MSI's record. --------------

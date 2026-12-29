@@ -14004,7 +14004,8 @@ and the bootstrap's PowerShell 7 row ([The tools](#the-tools)) install it this w
   hex; and `$PowerShell7ReleaseBase`, `https://github.com/PowerShell/PowerShell/releases/download`.
   **The two files MUST hold the same three values**, and both MUST install with the same functions, the same text in
   both, since each script is started by itself: `Install-AgentspacePowerShell7`, and the ones it calls,
-  `Save-AgentspacePowerShell7`, `Get-AgentspacePowerShell7Version`, `Remove-AgentspaceTree` and `Move-AgentspaceFolder`.
+  `Save-AgentspacePowerShell7`, `Get-AgentspacePowerShell7Version`, `Remove-AgentspaceReadyFolder`,
+  `Remove-AgentspaceTree` and `Move-AgentspaceFolder`.
 - **The zip's URL is built from the version, with no API call**:
   `<base>/v<version>/PowerShell-<version>-win-x64.zip`, for `7.7.1`
   `https://github.com/PowerShell/PowerShell/releases/download/v7.7.1/PowerShell-7.7.1-win-x64.zip`.
@@ -14033,8 +14034,8 @@ download:
   the owner and the rights that the MSI's files had, SYSTEM and what `C:\Program Files` hands down, by
   `C:\Windows\System32\icacls.exe`, since what `agent` makes is `agent`'s own. Then it gets its name. A failure of any of
   these is `PowerShell-<version>-win-x64.zip from release v<version> could not be unpacked: <error>`.
-- **The zip stays open until the folder has its name**, so a second run at the same time fails at its download and touches
-  nothing.
+- **The zip stays open until the folder has its name**, so a second run with the same temporary folder fails at its download
+  and touches nothing. Two set-ups never run at the same time ([What setup.ps1 does](#what-setupps1-does)).
 
 **A host with no PowerShell 7, or whose last install was cut off**, which its mark says ([The tools](#the-tools)), gets it
 at once: what `7` holds goes to `agentspace-old`, and the ready folder becomes `7`. A `pwsh.exe` still missing after it is
@@ -14046,7 +14047,8 @@ the bootstrap, as for any tool.
 
 **A host that has another version gets the pinned one at its next start** (D247 Y4), by the last thing that `install.ps1
 -Only tools` does, so a `sync` is enough:
-- **Neither script MAY move, change or end anything of a `7` that works.** `agentspace-forwards` runs from it at all times,
+- **Neither script MAY move, change or end anything of a `7` whose mark does not say that its install was cut off.**
+  `agentspace-forwards` runs from it at all times,
   and Windows renames no folder that a program runs from.
 - **The new version is made ready beside it, and Windows changes the two at the start**, before any program runs. Windows
   reads the renames, in pairs, from `PendingFileRenameOperations` in
@@ -14055,7 +14057,8 @@ the bootstrap, as for any tool.
   new one could not take its place, and does nothing otherwise. The three MUST be written in one write, after
   every entry that other programs have there, and are not written again while the value names the ready folder.
 - **`agentspace-old` MUST NOT be there at the start**, so it is removed first. So are the ready folders of
-  earlier pins.
+  earlier pins, each of which MUST first lose its name in one step: a queue may still hold that name, and a half removed
+  folder would become `7`.
 - **Until that start the run says so, in one warning:**
   `This host has PowerShell <old> until its next start, which puts <version> in its place`.
 - **A failure is one warning too, and never a failed install:** `PowerShell <old> could not be brought to <version>:
@@ -14066,7 +14069,7 @@ the bootstrap, as for any tool.
   file of the MSI's first gets one more than its count in
   `HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\SharedDLLs`, 2 at the least, and the MSI's `PATH` entry loses the `\` at its
   end. Then `msiexec /x <product> /quiet /norestart MSIRESTARTMANAGERCONTROL=Disable` runs, which removes no file, and
-  each count is put back. When no file of the MSI's is found or a count cannot be written,
+  each count is put back. A run that was cut leaves counts behind, which only keep files. When no file of the MSI's is found or a count cannot be written,
   `msiexec` MUST NOT run.
 
 **What the MSI did beside its files, and what does it now:**

@@ -1,10 +1,10 @@
 diff --git a/box/windows/install.ps1 b/box/windows/install.ps1
 --- a/box/windows/install.ps1
 +++ b/box/windows/install.ps1
-@@ -454,6 +454,8 @@
+@@ -459,6 +459,8 @@
      $ready = Join-Path $parent ('agentspace-' + $Version)
      if ([IO.File]::Exists((Join-Path $ready 'pwsh.exe'))) { return $ready }
-     Remove-AgentspaceTree $ready
+     Remove-AgentspaceReadyFolder $ready
 +    $cut = Join-Path $parent 'agentspace-unpacking'
 +    if ([IO.File]::Exists((Join-Path $cut 'pwsh.exe'))) { Move-AgentspaceFolder $cut $ready; return $ready }
      [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12

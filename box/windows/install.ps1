@@ -409,17 +409,11 @@ function Get-AgentspacePowerShell7Version([string]$Folder) {
 }
 
 # Removes a folder when it is there, tried for two seconds, since a scanner can hold a file for a moment.
-# Its pwsh.exe goes first, so that a PowerShell 7 half removed is never taken for a whole one.
 # install.ps1 and bootstrap.ps1 hold the same function, text for text.
 function Remove-AgentspaceTree([string]$Path) {
     for ($i = 0; [IO.Directory]::Exists($Path); $i++) {
         $why = 'it is still there'
-        try {
-            [IO.File]::Delete((Join-Path $Path 'pwsh.exe'))
-            [IO.Directory]::Delete($Path, $true)
-        } catch {
-            $why = $_.Exception.GetBaseException().Message
-        }
+        try { [IO.Directory]::Delete($Path, $true) } catch { $why = $_.Exception.GetBaseException().Message }
         if (-not [IO.Directory]::Exists($Path)) { return }
         if ($i -ge 20) { throw ($Path + ' could not be removed: ' + $why) }
         Start-Sleep -Milliseconds 100
@@ -441,6 +435,17 @@ function Move-AgentspaceFolder([string]$From, [string]$To) {
     }
 }
 
+# Removes a ready folder. Windows may have it queued to become `7` at the next start, so it MUST lose its name in one
+# step, before anything of it is removed: a cut leaves it whole, or gone from the name that is queued.
+# install.ps1 and bootstrap.ps1 hold the same function, text for text.
+function Remove-AgentspaceReadyFolder([string]$Path) {
+    if (-not [IO.Directory]::Exists($Path)) { return }
+    $unpacking = Join-Path (Split-Path -Parent $Path) 'agentspace-unpacking'
+    Remove-AgentspaceTree $unpacking
+    Move-AgentspaceFolder $Path $unpacking
+    Remove-AgentspaceTree $unpacking
+}
+
 # Makes one release of PowerShell 7 ready beside Folder, in agentspace-<Version>, and returns that folder. It MUST get
 # its name only once it is whole: every file written through to the disk, and the owner and the rights as the MSI's
 # files had them. Until then it is agentspace-unpacking, which nothing uses.
@@ -453,7 +458,7 @@ function Save-AgentspacePowerShell7([string]$Version, [string]$Sha256, [string]$
     $parent = Split-Path -Parent $Folder
     $ready = Join-Path $parent ('agentspace-' + $Version)
     if ([IO.File]::Exists((Join-Path $ready 'pwsh.exe'))) { return $ready }
-    Remove-AgentspaceTree $ready
+    Remove-AgentspaceReadyFolder $ready
     [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
     $release = 'v' + $Version
     $zipName = 'PowerShell-' + $Version + '-win-x64.zip'
@@ -461,13 +466,13 @@ function Save-AgentspacePowerShell7([string]$Version, [string]$Sha256, [string]$
     $zipPath = Join-Path ([IO.Path]::GetTempPath()) $zipName
     $unpacking = Join-Path $parent 'agentspace-unpacking'
     # Only PowerShell 7 has a limit for a download that stalls.
-    $download = @{ UseBasicParsing = $true; Uri = $zipUrl; OutFile = $zipPath; TimeoutSec = 600 }
-    if ($PSVersionTable.PSVersion.Major -ge 7) { $download['OperationTimeoutSeconds'] = 60 }
+    $stalled = @{}
+    if ($PSVersionTable.PSVersion.Major -ge 7) { $stalled['OperationTimeoutSeconds'] = 60 }
     $stream = $null
     $refused = ''
     try {
         try {
-            Invoke-WebRequest @download
+            Invoke-WebRequest -UseBasicParsing -Uri $zipUrl -OutFile $zipPath -TimeoutSec 600 @stalled
         } catch {
             throw ($zipName + ' could not be downloaded from release ' + $release + ', ' + $zipUrl + ': ' + $_.Exception.Message)
         }
@@ -1274,10 +1279,10 @@ function Update-AgentspacePowerShell7([string]$Version, [string]$Sha256, [string
         $readyName = 'agentspace-' + $Version
         foreach ($path in [IO.Directory]::GetDirectories($parent, 'agentspace-*')) {
             $name = [IO.Path]::GetFileName($path)
-            if ($name -match '^agentspace-[0-9]' -and $name -ne $readyName) { Remove-AgentspaceTree $path }
+            if ($name -match '^agentspace-[0-9]' -and $name -ne $readyName) { Remove-AgentspaceReadyFolder $path }
         }
         if ($now -ceq $Version) {
-            Remove-AgentspaceTree (Join-Path $parent $readyName)
+            Remove-AgentspaceReadyFolder (Join-Path $parent $readyName)
             Remove-AgentspaceTree (Join-Path $parent 'agentspace-unpacking')
             return ''
         }
@@ -1286,13 +1291,14 @@ function Update-AgentspacePowerShell7([string]$Version, [string]$Sha256, [string
         $old = Join-Path $parent 'agentspace-old'
         # The first pair cannot be done while it is there.
         Remove-AgentspaceTree $old
-        $key = Get-Item -LiteralPath $SessionKey
+        # Opened to write, since only the object that wrote can flush the key to the disk.
+        $key = (Get-Item -LiteralPath $SessionKey).OpenSubKey('', $true)
         $pairs = @([string[]]$key.GetValue('PendingFileRenameOperations', [string[]]@()))
         if ($pairs -notcontains ('\??\' + $ready)) {
             # A path that lost its second half is one to delete. Without this, every pair of ours would be read one off.
             if ($pairs.Count % 2 -eq 1) { $pairs += '' }
             foreach ($path in @($Folder, $old, $ready, $Folder, $old, $Folder)) { $pairs += ('\??\' + $path) }
-            [Microsoft.Win32.Registry]::SetValue($key.Name, 'PendingFileRenameOperations', [string[]]$pairs, [Microsoft.Win32.RegistryValueKind]::MultiString)
+            $key.SetValue('PendingFileRenameOperations', [string[]]$pairs, [Microsoft.Win32.RegistryValueKind]::MultiString)
             $key.Flush()
         }
         return ('This host has PowerShell ' + $now + ' until its next start, which puts ' + $Version + ' in its place')
