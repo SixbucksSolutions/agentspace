@@ -10872,9 +10872,10 @@ and runs its `install.sh` as root from that folder. The install:
 - **Takes the lock `/run/agentspace-sshd.lock`** by an open descriptor, waiting at most 60 seconds, and holds it until its
   checks of the settings have passed and the change has ended. When the lock is not to be had, the install exits 1 with no
   sshd file changed, and its line names the process that has it. `sshd`, `systemctl` and the look at the settings each have
-  a time limit under it, 41 seconds in all at the worst, so an install that hangs never holds the restore off for good. A
-  run that died holds nothing. While a change is under way `HUP`, `INT` and `TERM` are not heard, by none of the programs that
-  it runs either, so they end no change half way. The small steps on files (`cp`, `sync`, `mv`) have no limit, since a program that hangs on the
+  a time limit under it, 53 seconds in all at the worst, so an install that hangs never holds the restore off for good. A
+  run that died holds nothing. While a change is under way no signal but `KILL` ends the run or a program of its group (`HUP`, `INT`,
+  `QUIT`, `TERM` and `TSTP` are ignored), so none ends a change half way. One that comes to `timeout` itself, as at a
+  shutdown, ends that call: `sshd -t` is asked once more, and a reload that ended so counts as failed. The small steps on files (`cp`, `sync`, `mv`) have no limit, since a program that hangs on the
   disk itself cannot be ended by one.
 - **Changes the three files as one change** (#0672), with `agentspace-sshd-restore --change <set>`: the files that are there
   are saved, the new ones are put in place, mode 0644, `sshd -t` MUST take them, and `ssh.service` is reloaded, which
@@ -10889,7 +10890,7 @@ and runs its `install.sh` as root from that folder. The install:
   | Name | What it is |
   |---|---|
   | `sshd-previous` | The kept set: the last good files from before the ones that are live |
-  | `sshd-open` | The open change: the three files as they were before it, and an empty file `refused` when `sshd -t` did not take those files or one of them is empty, or `restore` when a restore made the change |
+  | `sshd-open` | The open change: the three files as they were before it, and an empty file `refused` when they are no good ones, or `restore` when a restore made the change |
   | `sshd-open.new`, `sshd-previous.old` | A folder on its way in or out. The first means nothing. The second counts only when there is no `sshd-previous` |
 
   **THE ONE RULE: while `sshd-open` is there, it is right and the live files are not settled. While it is not there, the
@@ -10903,13 +10904,14 @@ and runs its `install.sh` as root from that folder. The install:
   | As the change ends, after `sshd-previous` went to `.old` | New, checked | `sshd-open`, `sshd-previous.old` | Renames that back, then puts the old ones back; an install then makes its change again |
   | As the change ends, after `sshd-open` became `sshd-previous` | New, checked | The new kept set, `sshd-previous.old` | Deletes that |
   | In a put back | Any mix | `sshd-open`, still whole | Puts them back again |
-  | In a restore, before its end | Any mix | `sshd-open` with the word `restore` | Puts them back, and a restore then goes on to the kept set |
+  | In a restore, before its end | Any mix | `sshd-open` with the word `restore` | Puts them back, and a restore then goes on to the kept set, and an install never keeps them |
 
 - **Ends the change once every check below has passed**, with `agentspace-sshd-restore --keep`: the files that were
   replaced become the kept set, by a rename. **A run that changed none of the three (byte for byte) leaves the kept set as it
   is**, so a second `sync` of a bad set never overwrites the good set that the first one kept; it still puts them in place,
-  for their mode and owner. **Files that `sshd -t` refused, or of which one is empty, never become the
-  kept set**: a line on stderr says so.
+  for their mode and owner. **Files that are no good ones never become the kept set**, and a line on stderr
+  says so: `sshd -t` refused them, one is empty, or a restore that was cut off was replacing them, since those are the ones
+  that somebody wanted to leave. A new file that is empty is refused, and nothing is changed.
 - **Checks that sshd's effective settings are the drop-ins' values**, every check through
   `sshd -T -C user=ubuntu,host=localhost,addr=127.0.0.1`, the settings for a login as `ubuntu`
   from `127.0.0.1`, so that a `Match` block is seen too, never a plain `sshd -T` (D181 H5). It exits
@@ -11664,7 +11666,8 @@ failed login, and MUST NOT run it for any other host.
 - **`Success`, its output
   `Restored: the sshd files from right before the last change, which was cut off or failed; ssh.service reloaded`**: a
   `sync` was cut off half way, and the files from right before it are back. When no login works with those either, a
-  second run goes on to the kept set.
+  second run goes on to the kept set. When those are no good ones (`sshd -t` refuses them, one is empty, or a restore was
+  replacing them), the first run goes on to it by itself.
 - **`Success` with a line for a file on its error output,
   `agentspace-sshd-restore: the disk has no room, so <name> and its kept copy are one file, and an edit in place changes both; run this again once there is room`**:
   the file was put in place by a hard link, which needs no room. The live file and the kept one MUST NOT be edited in
@@ -11674,11 +11677,19 @@ failed login, and MUST NOT run it for any other host.
     no install has changed the sshd files since the restore program was installed, so there is
     nothing to put back. It goes to Terry. In this line and the next ones `the files from right before the last change are back, and
     ssh.service is reloaded`, or `could not be reloaded`, stands at the end when a change that was cut off was put back first.
-  - `agentspace-sshd-restore: process <n> has had the lock /run/agentspace-sshd.lock for 60 seconds; nothing was changed; look at it with: ps -fp <n>, end it if it hangs, and run this again`:
+  - `agentspace-sshd-restore: process <n> has had the lock /run/agentspace-sshd.lock for 60 seconds; nothing was changed; look at it with: ps -fp <n>, end it with kill -KILL if it hangs, and run this again`:
     an install or another restore still runs. Each of their programs has a time limit, so the restore is sent once more
-    first. After a second such line the process is looked at, by Run Command too, and ended on Terry's word.
+    first. After a second such line the process is looked at, by Run Command too, and ended on Terry's word, with
+    `kill -KILL`, since it hears no other signal. A program that it started can hold the lock for some seconds more.
+  - `agentspace-sshd-restore: the lock /run/agentspace-sshd.lock could not be made; nothing was changed`: `/run` has no room
+    or takes no write. It goes to Terry.
+  - `agentspace-sshd-restore: no sshd files are kept, and the ones from before the last change were not good; what that change put in place stays, and the next sync ends it`:
+    there is nothing good to go back to, and `sshd -t` takes what is live. It goes to Terry; a `sync` with files that let
+    people in mends it.
+  - `agentspace-sshd-restore: ssh.service could not be reloaded; the files from right before the last change are back`: the
+    restore MAY be sent once more; a second failure goes to Terry.
   - `agentspace-sshd-restore: the sshd files that are there could not be saved first; nothing was changed`: the disk has no
-    room for even a folder. It goes to Terry; something on that disk is deleted first.
+    room for even a folder, or takes no write. It goes to Terry; on a full disk something is deleted first.
   - A line that ends in `not every file that was there is back: they are in /var/lib/agentspace/sshd-open, and the next run puts them back`:
     a put back failed half way, as on a disk that takes no write. The restore is sent once more, and a second such line
     goes to Terry.
@@ -11696,6 +11707,8 @@ failed login, and MUST NOT run it for any other host.
     line for each file that it says nothing of, `agentspace-sshd-restore: <name> is neither kept nor named in absent, so
     it stays as it is`: the kept set was cut off, as by a power cut that left a copy empty, or changed by hand. The files that it holds are applied, so one ssh MAY
     be tried as in step 4. It goes to Terry with the names.
+  - A line of `sshd -t did not end within 3 seconds, which counts as a refusal` before one of these says why sshd refused.
+    The restore MAY be sent once more, as for a host under a heavy load.
   - `agentspace-sshd-restore: run it as root, through Run Command or sudo`: it was not run as
     root, which Run Command always is, so it was not run through Run Command.
 - **`Failed` with none of these lines**, such as a missing program on a host last synced before

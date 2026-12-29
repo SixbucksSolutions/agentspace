@@ -13,6 +13,7 @@ import collections
 import concurrent.futures
 import os
 import shutil
+import signal
 import subprocess
 import tempfile
 import unittest
@@ -31,7 +32,8 @@ acceptenv AGENTSPACE_NO_PROOF
 allowusers ubuntu
 """
 # Counts the call, and ends the run at the asked one: b before it and a after it, by KILL to all of the run; p by TERM to the
-# run's first process alone, and g by TERM to its group, both as the call begins. The run is a session of its own, whose
+# run's first process alone, g by TERM to its group, and t by TERM to the call's own parent, which is `timeout` for sshd and
+# systemctl, all as the call begins. The run is a session of its own, whose
 # number is its first process's, and `timeout` puts what it runs in a group of its own.
 WRAP = """#!/bin/bash
 d={d} name=${{0##*/}}
@@ -41,6 +43,7 @@ read -r at <$d/at; read -r run <$d/run
 if [ "$at" = "b$n" ]; then kill -KILL -- -$run; kill -KILL 0; fi
 if [ "$at" = "p$n" ]; then kill -TERM $run; fi
 if [ "$at" = "g$n" ]; then kill -TERM -- -$run; fi
+if [ "$at" = "t$n" ]; then kill -TERM $PPID; fi
 if [ -x "$d/stub/$name" ]; then "$d/stub/$name" "$@"; rc=$?; else "/usr/bin/$name" "$@"; rc=$?; fi
 if [ "$at" = "a$n" ]; then kill -KILL -- -$run; kill -KILL 0; fi
 exit $rc
@@ -65,7 +68,8 @@ exit 0""",
 : >"${@: -1}"; echo "cp: No space left on device" >&2; exit 1""",
     "ln": """if [ -e $d/full ] && [[ "${@: -2:1}" == */tmp/tmp.* ]]; then echo "ln: Invalid cross-device link" >&2; exit 1; fi
 exec /usr/bin/ln "$@" """,
-    "dpkg-query": "exit 1",
+    # The first program after the step: it notes the signals that it was started without.
+    "dpkg-query": "/usr/bin/grep SigIgn /proc/self/status >$d/unheard; exit 1",
     "apt-get": "exit 97",
 }
 WRAPPED = ("mv", "rm", "install", "sync", "mkdir", "mktemp", "cmp", "flock", *STUBS)
@@ -236,13 +240,23 @@ class CutBase(unittest.TestCase):
         with open(key + ".pub") as fh:
             Host.key = fh.read().strip()
 
-    def every(self, first, then, allowed, kinds="ba", full=(False, False), **host):
+    def every(
+        self, first, then, allowed, kinds="ba", full=(False, False), if_open=None, left=("nothing",), cut=None, **host
+    ):
         """Ends `first` at every point and runs each of `then`, `newer` and `old` being an install of files that say so. The
         live files, the kept set and the last exit status MUST be one of `allowed`, and nothing is left beside them. ssh.service runs with the files that are live, or was
-        never reloaded. NO RUN CHANGES A BYTE OF A SET THAT IS THERE. `full` says whether the disk is full for the first run and
+        never reloaded. `if_open` is what is allowed when the first run left its change open, and `left` what may be left. `cut`
+        ends an install before the first run, right after its call that holds that word. NO RUN CHANGES A BYTE OF A SET THAT IS THERE. `full` says whether the disk is full for the first run and
         for the next ones. `refused` in `then` is an install of files that sshd does not take."""
         whole = Host(self.folder, **host)
         self.addCleanup(whole.done)
+        before = ""
+        if cut:
+            whole.run("install")
+            before = "a%d" % next(i for i, step in enumerate(whole.steps(), 1) if cut in step)
+            whole = Host(self.folder, **host)
+            self.addCleanup(whole.done)
+            whole.run("install", before)
         whole.disk(full[0])
         whole.run(first)
         points = [k + str(i + 1) for i in range(len(whole.steps())) for k in kinds]
@@ -251,9 +265,12 @@ class CutBase(unittest.TestCase):
         def one(at):
             h = Host(self.folder, **host)
             try:
+                if cut:
+                    h.run("install", before)
                 h.hold()
                 h.disk(full[0])
                 h.run(first, at)
+                here = if_open if if_open and os.path.exists(h.open) else allowed
                 changed = h.changed()
                 h.hold()
                 h.disk(full[1])
@@ -267,7 +284,7 @@ class CutBase(unittest.TestCase):
                     rc = h.run("restore" if what == "restore" else "install")
                     changed += h.changed()
                     h.hold()
-                right = (h.files(), h.kept_files(), rc) in allowed and h.left() == "nothing" and not changed
+                right = (h.files(), h.kept_files(), rc) in here and h.left() in left and not changed
                 right = right and h.running() in ("none", h.files().split("/")[0])
                 return right, (h.files(), h.kept_files(), rc, h.running(), h.left()), at + " " + step, h.err[-300:]
             finally:
@@ -321,7 +338,9 @@ class RestoreCut(CutBase):
     """A restore is killed."""
 
     def test_then_an_install(self):
-        self.every("restore", ["install"], {(NEW, OLD, 0), (NEW, KEPT, 0)}, kept=NAMES)
+        # The files that a restore was replacing are the ones that somebody wanted to leave, so they are never kept.
+        allowed = {(NEW, OLD, 0), (NEW, KEPT, 0)}
+        self.every("restore", ["install"], allowed, if_open={(NEW, KEPT, 0)}, kept=NAMES)
 
     def test_then_a_restore(self):
         self.every("restore", ["restore"], {(KEPT, KEPT, 0)}, kept=NAMES)
@@ -330,7 +349,8 @@ class RestoreCut(CutBase):
         self.every("restore", ["restore"], {(KEPT_NO_LOGINS, KEPT_NO_LOGINS, 0)}, kept=(PUB, CA))
 
     def test_with_a_file_that_the_kept_set_names_absent_then_an_install(self):
-        self.every("restore", ["install"], {(NEW, OLD, 0), (NEW, KEPT_NO_LOGINS, 0)}, kept=(PUB, CA))
+        allowed = {(NEW, OLD, 0), (NEW, KEPT_NO_LOGINS, 0)}
+        self.every("restore", ["install"], allowed, if_open={(NEW, KEPT_NO_LOGINS, 0)}, kept=(PUB, CA))
 
 
 class FailedChecksCut(CutBase):
@@ -361,7 +381,7 @@ class FullDisk(CutBase):
 
     def test_a_restore_then_an_install_with_room(self):
         allowed = {(NEW, OLD, 0), (NEW, KEPT, 0)}
-        self.every("restore", ["install"], allowed, full=(True, False), kept=NAMES)
+        self.every("restore", ["install"], allowed, if_open={(NEW, KEPT, 0)}, full=(True, False), kept=NAMES)
 
     def test_a_restore_then_a_restore_on_a_full_disk(self):
         self.every("restore", ["restore"], {(KEPT, KEPT, 0)}, full=(False, True), kept=NAMES)
@@ -382,6 +402,87 @@ class FullDisk(CutBase):
         self.every("install", ["install"], allowed, full=(False, True), kept=NAMES)
 
 
+class NoGoodFilesFromBefore(CutBase):
+    """The files from before an install are ones that sshd refuses, and none are kept: new ones that it takes stay."""
+
+    def test_then_a_restore(self):
+        allowed = {(OLD, "none", 1), (NEW, "none", 1)}
+        self.every("install", ["restore"], allowed, left=("nothing", "sshd-open"), old_mark="REFUSED")
+
+    def test_whole_new_files_stay_until_the_next_install(self):
+        whole = Host(self.folder, old_mark="REFUSED")
+        self.addCleanup(whole.done)
+        whole.run("install")
+        reloaded = next(i for i, step in enumerate(whole.steps(), 1) if "reload-or-restart" in step)
+        h = Host(self.folder, old_mark="REFUSED")
+        self.addCleanup(h.done)
+        h.run("install", "a%d" % reloaded)
+        self.assertEqual((h.run("restore"), h.files(), h.running(), h.left()), (1, NEW, "new", "sshd-open"))
+        self.assertIn("what that change put in place stays, and the next sync ends it", h.err)
+        self.assertEqual((h.run("install"), h.files(), h.kept_files(), h.left()), (0, NEW, "none", "nothing"))
+
+    def test_then_a_restore_and_an_install(self):
+        self.every("install", ["restore", "install"], {(NEW, "none", 0)}, old_mark="REFUSED")
+
+
+class CutTwice(CutBase):
+    """An install is killed after its reload, and the next run too."""
+
+    def test_two_installs_then_a_restore(self):
+        # The files from right before are never passed over for the older kept set.
+        allowed = {(OLD, KEPT, 0), (OLD, OLD, 0)}
+        self.every("install", ["restore"], allowed, cut="reload-or-restart", kept=NAMES)
+
+    def test_an_install_and_a_restore_then_a_restore(self):
+        allowed = {(OLD, KEPT, 0), (KEPT, KEPT, 0)}
+        self.every("restore", ["restore"], allowed, if_open={(OLD, KEPT, 0)}, cut="reload-or-restart", kept=NAMES)
+
+    def test_an_install_and_a_restore_then_an_install(self):
+        allowed = {(NEW, OLD, 0)}
+        self.every("restore", ["install"], allowed, cut="reload-or-restart", kept=NAMES)
+
+
+class Order(CutBase):
+    """What a power cut needs, and no kill can show: a file is on the disk before a rename makes it count."""
+
+    def steps_of(self, what):
+        h = Host(self.folder, kept=NAMES)
+        self.addCleanup(h.done)
+        self.assertEqual(h.run(what), 0)
+        return h, [s.replace(h.root, "") for s in h.steps()]
+
+    def test_each_file_is_on_the_disk_before_it_counts(self):
+        for what in ("install", "restore"):
+            with self.subTest(what):
+                _, steps = self.steps_of(what)
+                copies = [i for i, s in enumerate(steps) if s.startswith("cp -pT ")]
+                self.assertEqual(len(copies), 6, "three are saved, and three put in place")
+                for i in copies:
+                    self.assertEqual(steps[i + 1], "sync -d " + steps[i].split(" ")[3])
+                state = "/var/lib/agentspace"
+                opened = steps.index("mv -T %s/sshd-open.new %s/sshd-open" % (state, state))
+                self.assertRegex(
+                    steps[opened - 1],
+                    r"^sync -d \S*/50-\S* \S*/51-\S* \S*/absent \S*/agentspace_ca\.pub .*/sshd-open\.new$",
+                )
+                self.assertEqual(steps[opened + 1], "sync -d " + state)
+                live = steps.index("sync -d /etc/ssh /etc/ssh/sshd_config.d")
+                self.assertGreater(live, max(i for i, s in enumerate(steps) if s.startswith("mv -fT /etc/ssh")))
+                ends = [i for i, s in enumerate(steps) if s.startswith("mv -T %s/sshd-open %s" % (state, state))]
+                self.assertEqual(len(ends), 1)
+                self.assertGreater(ends[0], live)
+                self.assertEqual(steps[ends[0] + 1], "sync -d " + state)
+
+    def test_the_lock_names_the_run_and_the_signals_are_heard_again_after_the_step(self):
+        h, _ = self.steps_of("install")
+        with open(h.root + "/run/agentspace-sshd.lock") as lock, open(h.d + "/run") as run:
+            self.assertEqual(lock.read(), run.read())
+        with open(h.d + "/unheard") as fh:
+            unheard = int(fh.read().split()[1], 16)
+        for number in (signal.SIGHUP, signal.SIGINT, signal.SIGQUIT, signal.SIGTERM, signal.SIGTSTP):
+            self.assertFalse(unheard >> (number - 1) & 1, number)
+
+
 class Signalled(CutBase):
     """TERM comes to the first process of a run alone, or to its whole group. It ends the run before it changes anything, or
     the run goes on to its end: none is left half way."""
@@ -391,6 +492,18 @@ class Signalled(CutBase):
 
     def test_a_restore_leaves_no_open_change(self):
         self.every("restore", [], {(OLD, KEPT, 0), (KEPT, KEPT, 0)}, kinds="pg", kept=NAMES)
+
+    def test_the_timeout_of_a_call_alone(self):
+        # As at a shutdown. sshd is asked again, and a reload that ended so is a failed one.
+        self.every("install", [], {(OLD, KEPT, 0), (NEW, OLD, 0)}, kinds="t", kept=NAMES)
+        self.every("restore", [], {(OLD, KEPT, 0), (KEPT, KEPT, 0)}, kinds="t", kept=NAMES)
+        whole = Host(self.folder, kept=NAMES)
+        self.addCleanup(whole.done)
+        whole.run("restore")
+        h = Host(self.folder, kept=NAMES)
+        self.addCleanup(h.done)
+        self.assertEqual(h.run("restore", "t%d" % (whole.steps().index("sshd -t") + 1)), 0)
+        self.assertEqual((h.files(), h.steps().count("sshd -t")), (KEPT, 2))
 
     def test_an_install_then_an_install(self):
         self.every("install", ["install"], {(NEW, OLD, 0)}, kinds="pg", kept=NAMES)

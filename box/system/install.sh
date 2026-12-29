@@ -930,13 +930,18 @@ install_sshd() {
   cd "$script_dir"
   mkdir -p "${sshd_open%/*}"
   put_file 0755 agentspace-sshd-restore "$sshd_restore"
-  if ! (umask 077 && : >>"$sshd_lock") || ! exec 9>>"$sshd_lock" || ! flock -w 60 9; then
-    echo "install.sh: the lock /run/agentspace-sshd.lock could not be had within 60 seconds, so no sshd file was changed; the process that has it: $(cat "$sshd_lock"); look at it with ps -fp, end it if it hangs, and sync again" >&2
+  if ! (umask 077 && : >>"$sshd_lock"); then
+    echo "install.sh: the lock /run/agentspace-sshd.lock could not be made, so no sshd file was changed" >&2
+    exit 1
+  fi
+  exec 9>>"$sshd_lock"
+  if ! flock -w 60 9; then
+    echo "install.sh: process $(cat "$sshd_lock") has had the lock /run/agentspace-sshd.lock for 60 seconds, so no sshd file was changed; look at it with: ps -fp $(cat "$sshd_lock"), end it with kill -KILL if it hangs, and sync again" >&2
     exit 1
   fi
   echo "$$" >"$sshd_lock"
-  # A signal is not heard until the change has ended, by none of the programs of the step either.
-  trap '' HUP INT TERM
+  # No signal but KILL ends this run, or a program of its group, until the change has ended.
+  trap '' HUP INT QUIT TERM TSTP
   sshd_new=$(mktemp -d)
   : >"$sshd_new/absent"
   install -m 0644 agentspace_ca.pub 50-agentspace-ca.conf 51-agentspace-logins.conf "$sshd_new/"
@@ -963,7 +968,7 @@ install_sshd() {
     sshd_check_failed "install.sh: sshd reports '$effective'; another setting overrides 51-agentspace-logins.conf"
   fi
   kept_state=$("$sshd_restore" --keep)
-  trap - HUP INT TERM
+  trap - HUP INT QUIT TERM TSTP
   exec 9>&-
   echo "Installed: SSH trusts the agentspace CA ($(ssh-keygen -l -f "$ca_pub" | cut -d' ' -f2)), root login closed"
   echo "Installed: 127.0.0.1 exempt from sshd penalties, login grace time 30 seconds"

@@ -130,6 +130,7 @@ SOUND: tuple[Entry, ...] = (
             ("a", f"-KILL -- -$run; {END} -KILL 0"),
             ("p", "-TERM $run"),
             ("g", "-TERM -- -$run"),
+            ("t", "-TERM $PPID"),
         )
     ),
     (

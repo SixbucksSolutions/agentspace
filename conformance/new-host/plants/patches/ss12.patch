@@ -1,12 +1,12 @@
 diff --git a/box/system/agentspace-sshd-restore b/box/system/agentspace-sshd-restore
 --- a/box/system/agentspace-sshd-restore
 +++ b/box/system/agentspace-sshd-restore
-@@ -114,7 +114,7 @@
+@@ -131,7 +131,7 @@
  
  # Puts the files from before the change back, says $1 and what it did, or $2 in its place, and ends the run.
  undo() {
 -  if [ -e "$open" ] && ! put_set "$open"; then stop "$1; not every file that was there is back: $unsettled"; fi
 +  if false; then stop "$1; not every file that was there is back: $unsettled"; fi
-   close_change || true
-   if [ "$stale" = no ]; then stop "$1; ${2:-put back the files that were there and did not reload ssh.service}"; fi
-   if ! reload; then stop "$1; the files from right before the last change are back, and ssh.service could not be reloaded"; fi
+   local did="${2:-put back the files that were there and did not reload ssh.service}"
+   if [ "$stale" = yes ]; then
+     did="the files from right before the last change are back, and ssh.service is reloaded"

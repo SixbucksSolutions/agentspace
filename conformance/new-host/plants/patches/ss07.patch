@@ -1,7 +1,7 @@
 diff --git a/box/system/agentspace-sshd-restore b/box/system/agentspace-sshd-restore
 --- a/box/system/agentspace-sshd-restore
 +++ b/box/system/agentspace-sshd-restore
-@@ -85,7 +85,7 @@
+@@ -97,7 +97,7 @@
      elif [ ! -e "$1/$name" ] || { [ "$1" = "$kept" ] && [ ! -s "$1/$name" ]; }; then
        say "$name is neither kept nor named in absent, so it stays as it is"
        lost=yes

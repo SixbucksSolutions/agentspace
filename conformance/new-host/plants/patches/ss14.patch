@@ -1,7 +1,7 @@
 diff --git a/box/system/install.sh b/box/system/install.sh
 --- a/box/system/install.sh
 +++ b/box/system/install.sh
-@@ -1003,6 +1003,7 @@
+@@ -1008,6 +1008,7 @@
    fi
    if [ "$entries" -ne 1 ] || { [ "$argv" != "$sshd_argv" ] \
      && { [ "$eic_warned" = no ] || [ "$argv" != "/usr/sbin/sshd -D $eic_opts \$SSHD_OPTS" ]; }; }; then

@@ -1,7 +1,7 @@
 diff --git a/box/system/agentspace-sshd-restore b/box/system/agentspace-sshd-restore
 --- a/box/system/agentspace-sshd-restore
 +++ b/box/system/agentspace-sshd-restore
-@@ -57,7 +57,7 @@
+@@ -69,7 +69,7 @@
  reload() {
    stale=no
    timeout -s KILL 3 systemctl reset-failed ssh.service || true

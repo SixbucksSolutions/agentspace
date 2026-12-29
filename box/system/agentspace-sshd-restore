@@ -18,15 +18,16 @@
 #
 # - It MUST run as root. A person runs it, or the keeper on the laptop on Terry's word, through Run Command
 #   (AWS-RunShellScript), which needs no sshd (operator.md, "When sshd refuses every login").
-# - With no argument: when a change is open, the files from right before it are put back, and that is all, unless sshd refuses
-#   them or the change was itself a run of this kind. Then, and when none is open, the kept set is put in place, after the
-#   files that are there have been saved as an open change. `sshd -t` MUST take what is in place, or they are put back.
+# - With no argument: when a change is open, the files from right before it are put back, and that is all, unless they are no
+#   good ones: sshd refuses them, one is empty, or the change was itself a run of this kind. Then, and when none is open, the
+#   kept set is put in place, after the files that are there have been saved as an open change. `sshd -t` MUST take what is
+#   in place, or they are put back. With no good files at all, new ones that sshd takes stay.
 # - `sshd -t` refuses every file when /run/sshd is not there, and systemd takes that folder away with ssh.service. So a missing
 #   one is made first. systemd refuses a start after 5 failed ones within 10 seconds, so that count is cleared.
 # - On a disk with no room a file is put in place by a hard link. The live file and the set's are then ONE FILE, and an edit
 #   in place changes both. It says so, and the next run that has room makes each a copy again.
 # - One run at a time: this program and install.sh's step hold the lock /run/agentspace-sshd.lock by an open descriptor, so a
-#   run that died holds nothing. sshd, systemctl and install.sh's look at the settings each have a time limit, 41 seconds in
+#   run that died holds nothing. sshd, systemctl and install.sh's look at the settings each have a time limit, 53 seconds in
 #   all at the worst, and the other one waits for 60.
 # - Exit 0: done, with one line on stdout. 1: not, with a line on stderr that says what is in place. 2: a wrong argument.
 #
@@ -51,7 +52,18 @@ stop() {
   exit 1
 }
 is_set() { [ -f "$1/absent" ]; }
-sshd_takes() { timeout -s KILL 3 sshd -t; }
+# Whether sshd takes the live files. Ubuntu 26.04's timeout ends of a signal that comes to itself, as at a shutdown, though
+# this program ignores it. That is no answer, so sshd is asked once more.
+sshd_takes() {
+  local rc
+  for _ in 1 2; do
+    rc=0
+    timeout -s KILL 3 sshd -t || rc=$?
+    case $rc in 129 | 130 | 131 | 143) ;; *) break ;; esac
+  done
+  if [ "$rc" -eq 124 ] || [ "$rc" -eq 137 ]; then say "sshd -t did not end within 3 seconds, which counts as a refusal"; fi
+  return "$rc"
+}
 # Whether ssh.service may run with other files than the ones that are live.
 stale=no
 reload() {
@@ -109,16 +121,24 @@ open_change() {
 
 # Ends a change, when one is open, with the live files as they are.
 close_change() {
-  if [ -e "$open" ]; then rm -rf "$open.new" && mv -T "$open" "$open.new" && sync -d "$state" && rm -rf "$open.new"; fi
+  if [ ! -e "$open" ] || { rm -rf "$open.new" && mv -T "$open" "$open.new"; }; then
+    sync -d "$state" && rm -rf "$open.new" || true
+    return 0
+  fi
+  say "sshd-open could not be taken away, so the next run puts its files back first"
+  return 1
 }
 
 # Puts the files from before the change back, says $1 and what it did, or $2 in its place, and ends the run.
 undo() {
   if [ -e "$open" ] && ! put_set "$open"; then stop "$1; not every file that was there is back: $unsettled"; fi
+  local did="${2:-put back the files that were there and did not reload ssh.service}"
+  if [ "$stale" = yes ]; then
+    did="the files from right before the last change are back, and ssh.service is reloaded"
+    reload || did="the files from right before the last change are back, and ssh.service could not be reloaded"
+  fi
   close_change || true
-  if [ "$stale" = no ]; then stop "$1; ${2:-put back the files that were there and did not reload ssh.service}"; fi
-  if ! reload; then stop "$1; the files from right before the last change are back, and ssh.service could not be reloaded"; fi
-  stop "$1; the files from right before the last change are back, and ssh.service is reloaded"
+  stop "$1; $did"
 }
 
 what=${1:-restore} set=${2:-}
@@ -137,26 +157,25 @@ if [ ! "/proc/$$/fd/9" -ef "$lock" ]; then
   exec 9>>"$lock"
   if ! flock -w 60 9; then
     holder=$(cat "$lock")
-    stop "process $holder has had the lock /run/agentspace-sshd.lock for 60 seconds; nothing was changed; look at it with: ps -fp $holder, end it if it hangs, and run this again"
+    stop "process $holder has had the lock /run/agentspace-sshd.lock for 60 seconds; nothing was changed; look at it with: ps -fp $holder, end it with kill -KILL if it hangs, and run this again"
   fi
   echo "$$" >"$lock" || true
 fi
 
-# From here on a signal is not heard, by none of the programs that this one runs either, so it ends no change half way. The
-# time limits end the run.
-trap '' HUP INT TERM
+# From here on no signal but KILL ends this run, or a program of its group, half way through a change. The time limits do.
+trap '' HUP INT QUIT TERM TSTP
 
 if [ "$what" = --keep ]; then
   if [ -e "$open/refused" ]; then
-    say "sshd -t refused the files that this change replaced, or one of them is empty, so they are not kept"
-    close_change
+    say "the files that this change replaced are not kept: sshd -t refused them, one is empty, or a restore had replaced them"
+    close_change || exit 1
   elif [ -e "$open" ]; then
     # Between these two renames there is no kept set, and the next run knows both names.
-    rm -rf "$kept.old"
-    if [ -e "$kept" ]; then mv -T "$kept" "$kept.old"; fi
-    mv -T "$open" "$kept"
-    sync -d "$state"
-    rm -rf "$kept.old"
+    if ! rm -rf "$kept.old" || { [ -e "$kept" ] && ! mv -T "$kept" "$kept.old"; } || ! mv -T "$open" "$kept"; then
+      stop "the change could not be ended; the new files are in place, and the next run puts the ones from before it back"
+    fi
+    sync -d "$state" || true
+    rm -rf "$kept.old" || true
     echo "kept now"
     exit 0
   fi
@@ -169,18 +188,25 @@ if [ ! -d "$root/run/sshd" ] && ! install -d -m 0755 "$root/run/sshd"; then
 fi
 
 # What an earlier run left: a kept set on its way out when the new one did not come in, folders that mean nothing, and an
-# open change.
+# open change. That one stays open until this run ends: its files are the ones from before this run's own change too.
 if [ ! -e "$kept" ] && [ -e "$kept.old" ]; then mv -T "$kept.old" "$kept"; fi
 rm -rf "$open.new" "$kept.old" "$kept.new"
+if [ -e "$open" ] && ! is_set "$open"; then
+  say "sshd-open is not whole, so it is not used"
+  close_change || exit 1
+fi
 if [ -e "$open" ]; then
-  if ! put_set "$open"; then stop "a change was cut off or failed, and not every file from before it is back: $unsettled"; fi
-  if [ "$what" = restore ] && [ ! -e "$open/restore" ] && [ ! -e "$open/refused" ] && sshd_takes; then
+  if [ "$what" = restore ] && [ -e "$open/refused" ] && ! is_set "$kept" && sshd_takes; then
+    reload || true
+    stop "no sshd files are kept, and the ones from before the last change were not good; what that change put in place stays, and the next sync ends it"
+  fi
+  if ! put_set "$open"; then stop "a change was cut off or failed; not every file that was there is back: $unsettled"; fi
+  if [ "$what$lost" = restoreno ] && [ ! -e "$open/restore" ] && [ ! -e "$open/refused" ] && sshd_takes; then
     if ! reload; then stop "ssh.service could not be reloaded; the files from right before the last change are back"; fi
     close_change || true
     echo "Restored: the sshd files from right before the last change, which was cut off or failed; ssh.service reloaded" || true
     exit 0
   fi
-  close_change
   stale=yes
 fi
 
@@ -191,9 +217,11 @@ if [ "$what" = restore ]; then
 else
   mark="" which="the new sshd files" same=yes
   if ! is_set "$set"; then undo "$set is not a set of sshd files" "nothing was changed"; fi
-  # Files that sshd refuses, or an empty one, are put back when this change fails, and MUST NOT become the kept set when it
-  # does not.
+  if [ -e "$open/restore" ]; then mark=refused; fi
+  # Files that sshd refuses, an empty one, or the ones that a restore was replacing are put back when this change fails, and
+  # MUST NOT become the kept set when it does not.
   for file in "${files[@]}"; do
+    if [ -e "$set/${file##*/}" ] && [ ! -s "$set/${file##*/}" ]; then undo "the new ${file##*/} is empty" "nothing was changed"; fi
     cmp -s "$set/${file##*/}" "$file" || same=no
     if [ -e "$file" ] && [ ! -s "$file" ]; then mark=refused; fi
   done
@@ -201,12 +229,17 @@ else
 fi
 
 # The same files are put in place too, for their mode and owner, and need no way back.
-if [ "$same" = no ] && ! open_change "$mark"; then undo "the sshd files that are there could not be saved first" "nothing was changed"; fi
+if [ -e "$open" ]; then
+  if [ -n "$mark" ] && ! { : >"$open/$mark" && sync -d "$open"; }; then undo "sshd-open could not be written"; fi
+elif [ "$same" = no ] && ! open_change "$mark"; then
+  undo "the sshd files that are there could not be saved first" "nothing was changed"
+fi
 if ! put_set "$set"; then undo "$which could not be put in place"; fi
 if ! sshd_takes; then undo "sshd -t rejected $which"; fi
 rc=0
 reload || rc=$?
 if [ "$what" = --change ]; then
+  if [ "$rc" -eq 0 ] && [ "$same" = yes ]; then close_change || exit 1; fi
   if [ "$rc" -eq 0 ]; then exit 0; fi
   stale=yes
   undo "systemctl exited $rc reloading ssh.service with the new sshd files"

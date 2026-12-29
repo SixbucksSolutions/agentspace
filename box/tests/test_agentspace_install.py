@@ -4840,8 +4840,8 @@ def sshd_kept_line(state):
 
 def sshd_locked_by(pid):
     return (
-        "install.sh: the lock /run/agentspace-sshd.lock could not be had within 60 seconds, so no sshd file was changed; "
-        "the process that has it: %d; look at it with ps -fp, end it if it hangs, and sync again" % pid
+        "install.sh: process %d has had the lock /run/agentspace-sshd.lock for 60 seconds, so no sshd file was changed; "
+        "look at it with: ps -fp %d, end it with kill -KILL if it hangs, and sync again" % (pid, pid)
     )
 
 
@@ -6348,7 +6348,7 @@ class SshdOpenChange(SshdBase):
         self.assertEqual((code, out.splitlines()), (0, self.lines(kept="kept earlier")))
         self.assertEqual(
             err,
-            "agentspace-sshd-restore: sshd -t refused the files that this change replaced, or one of them is empty, so they are not kept\n",
+            "agentspace-sshd-restore: the files that this change replaced are not kept: sshd -t refused them, one is empty, or a restore had replaced them\n",
         )
         self.assertEqual((self.live(), self.kept_snapshot()), ({n: self.staged(n) for n in SSHD_NAMES}, kept))
 

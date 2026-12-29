@@ -74,7 +74,7 @@ NEW_REJECTED = (
     "ssh.service"
 )
 NOT_SAVED = "agentspace-sshd-restore: the sshd files that are there could not be saved first; nothing was changed"
-OLD_REFUSED = "agentspace-sshd-restore: sshd -t refused the files that this change replaced, or one of them is empty, so they are not kept"
+OLD_REFUSED = "agentspace-sshd-restore: the files that this change replaced are not kept: sshd -t refused them, one is empty, or a restore had replaced them"
 LOCK = os.path.join("run", "agentspace-sshd.lock")
 
 
@@ -95,7 +95,7 @@ def one_file(name):
 def locked_by(pid):
     return (
         "agentspace-sshd-restore: process %d has had the lock /run/agentspace-sshd.lock for 60 seconds; nothing was "
-        "changed; look at it with: ps -fp %d, end it if it hangs, and run this again" % (pid, pid)
+        "changed; look at it with: ps -fp %d, end it with kill -KILL if it hangs, and run this again" % (pid, pid)
     )
 
 
@@ -680,6 +680,32 @@ class RestoreChange(OpenBase):
         self.assertNotIn("are back", err)
         self.assertEqual(self.left(), ["sshd-open", "sshd-previous"])
 
+    def test_a_new_file_that_is_empty_is_refused(self):
+        # sshd -t reads no key file, and an empty one refuses every certificate.
+        before = self.files()
+        for name in NAMES:
+            with self.subTest(name):
+                self.put_set(self.staged, {**self.new, name: b""})
+                said = "agentspace-sshd-restore: the new %s is empty; nothing was changed\n" % name
+                self.assertEqual(self.run_program("--change", self.staged), (1, "", said))
+                self.assertEqual((self.files(), self.left()), (before, ["sshd-previous"]))
+
+    def test_an_open_change_that_is_not_whole_is_not_used(self):
+        # Only a hand or a damaged disk can make one: it names no file as absent.
+        self.put_set(self.open, {PUB: b"half"})
+        os.remove(os.path.join(self.open, "absent"))
+        said = "agentspace-sshd-restore: sshd-open is not whole, so it is not used\n"
+        self.assertEqual(self.run_program(), (0, RESTORED + "\n", said))
+        self.assertEqual((self.files()[PUB][0], self.left()), (self.older[PUB], ["sshd-previous"]))
+
+    def test_a_change_that_cannot_be_ended_says_what_is_in_place(self):
+        self.assertEqual(self.run_program("--change", self.staged), (0, "", ""))
+        self.put_program("mv", 'echo "mv: refused" >&2\nexit 1\n')
+        code, out, err = self.run_program("--keep")
+        said = "the change could not be ended; the new files are in place, and the next run puts the ones from before it back"
+        self.assertEqual((code, out, err.splitlines()[-1]), (1, "", "agentspace-sshd-restore: " + said))
+        self.assertEqual(self.left(), ["sshd-open", "sshd-previous"])
+
 
 class RestoreKeepCut(OpenBase):
     """--keep was cut off: before the new set came in, the old one is sshd-previous.old alone; after it, both are there."""
@@ -757,7 +783,8 @@ class RestoreTimeLimits(RestoreBase):
         self.put_program("sshd", 'record sshd "$@"\nexec sleep 40\n')
         before = self.files()
         started = time.monotonic()
-        self.assertEqual(self.run_program(), (1, "", T_REJECTED + "\n"))
+        limit = "agentspace-sshd-restore: sshd -t did not end within 3 seconds, which counts as a refusal\n"
+        self.assertEqual(self.run_program(), (1, "", limit + T_REJECTED + "\n"))
         self.assertLess(time.monotonic() - started, 9)
         self.assertEqual((self.files(), self.calls()), (before, [CALL_T]))
 

@@ -1,12 +1,12 @@
 diff --git a/box/system/agentspace-sshd-restore b/box/system/agentspace-sshd-restore
 --- a/box/system/agentspace-sshd-restore
 +++ b/box/system/agentspace-sshd-restore
-@@ -201,7 +201,7 @@
- fi
- 
+@@ -231,7 +231,7 @@
  # The same files are put in place too, for their mode and owner, and need no way back.
--if [ "$same" = no ] && ! open_change "$mark"; then undo "the sshd files that are there could not be saved first" "nothing was changed"; fi
-+if ! open_change "$mark" || ! rm -rf "$kept" || ! cp -rpT "$open" "$kept"; then undo "the sshd files that are there could not be saved first" "nothing was changed"; fi
+ if [ -e "$open" ]; then
+   if [ -n "$mark" ] && ! { : >"$open/$mark" && sync -d "$open"; }; then undo "sshd-open could not be written"; fi
+-elif [ "$same" = no ] && ! open_change "$mark"; then
++elif ! open_change "$mark" || ! rm -rf "$kept" || ! cp -rpT "$open" "$kept"; then
+   undo "the sshd files that are there could not be saved first" "nothing was changed"
+ fi
  if ! put_set "$set"; then undo "$which could not be put in place"; fi
- if ! sshd_takes; then undo "sshd -t rejected $which"; fi
- rc=0

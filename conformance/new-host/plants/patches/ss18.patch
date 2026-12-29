@@ -1,7 +1,7 @@
 diff --git a/box/system/install.sh b/box/system/install.sh
 --- a/box/system/install.sh
 +++ b/box/system/install.sh
-@@ -943,7 +943,7 @@
+@@ -948,7 +948,7 @@
    "$sshd_restore" --change "$sshd_new" || exit 1
    # A failing sshd -T -C goes through the same failure path, which set -e alone would skip; $? is
    # the substitution's exit status, read before sshd_check_failed runs.

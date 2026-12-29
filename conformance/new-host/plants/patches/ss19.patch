@@ -1,11 +1,11 @@
 diff --git a/box/system/agentspace-sshd-restore b/box/system/agentspace-sshd-restore
 --- a/box/system/agentspace-sshd-restore
 +++ b/box/system/agentspace-sshd-restore
-@@ -156,7 +156,6 @@
-     if [ -e "$kept" ]; then mv -T "$kept" "$kept.old"; fi
-     mv -T "$open" "$kept"
-     sync -d "$state"
--    rm -rf "$kept.old"
+@@ -175,7 +175,6 @@
+       stop "the change could not be ended; the new files are in place, and the next run puts the ones from before it back"
+     fi
+     sync -d "$state" || true
+-    rm -rf "$kept.old" || true
      echo "kept now"
      exit 0
    fi

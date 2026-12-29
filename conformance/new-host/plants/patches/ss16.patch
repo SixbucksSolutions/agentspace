@@ -1,7 +1,7 @@
 diff --git a/box/system/install.sh b/box/system/install.sh
 --- a/box/system/install.sh
 +++ b/box/system/install.sh
-@@ -959,7 +959,7 @@
+@@ -964,7 +964,7 @@
    fi
    # sshd -T lists one allowusers line for each user, so exactly one, ubuntu, MUST be listed (H3).
    effective=$(grep -Ei '^allowusers ' <<<"$settings" | sort | tr '\n' ' ') || true
