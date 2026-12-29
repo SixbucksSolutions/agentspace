@@ -10,7 +10,7 @@ workspace = true
 [dependencies]
 # Both versions are the ones Cargo.lock already holds, published well over two weeks before
 # 2026-11-19. sha2 hashes a config's backup (state.md, The `Include` line).
-sha2 = { version = "=0.10.9", default-features = false }
+sha2 = { version = "=0.11.3", default-features = false }
 
 # The two Windows calls the alias file's disk half needs: ReplaceFileW, which keeps a config's own
 # access rules, and BCryptGenRandom, for the temporary files' names.

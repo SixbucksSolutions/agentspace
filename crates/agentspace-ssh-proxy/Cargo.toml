@@ -51,4 +51,4 @@ windows-sys = { version = "=0.61.2", default-features = false, features = ["Win3
 [target.'cfg(windows)'.dev-dependencies]
 windows-sys = { version = "=0.61.2", default-features = false, features = ["Win32_Foundation", "Win32_Security_Cryptography"] }
 # The tests' stamp and confirmation hash (operator.md, The stamp): the version the other crates use.
-sha2 = { version = "=0.10.9", default-features = false }
+sha2 = { version = "=0.11.3", default-features = false }
