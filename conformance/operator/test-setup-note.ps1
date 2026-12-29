@@ -542,4 +542,27 @@ if (Get-Selected 'unwritable') {
   }
 }
 
+# ---- A Windows host's causes (#0652's W8) ---------------------------------------------------------------------------
+if (Get-Selected 'windows-cause') {
+  $name = "${pv}: a windows/amd64 set-up that fails at a step of the bootstrap's leaves the note of bootstrap, and at a step of the sync's alone the note of sync (plant tw20-bootstrap-cause)"
+  Invoke-HpInHome -Name $name -Body {
+    param($h, $s)
+    $p = New-HpProblems
+    $stack = 'agentspace-windows-amd64-host-agentspace'
+    foreach ($pair in @(@('git', 'bootstrap'), @('tools', 'bootstrap'), @('cloudwatch', 'sync'), @('install', 'sync'), @('patch', 'sync'))) {
+      $record = '{"project":"agentspace","platform":"windows/amd64","stack":"' + $stack + '","state":"ready","instance_id":"' + $hostId + '","instance_type":"m8a.4xlarge","last_attempt_at":"2026-01-01T00:00:00Z"}'
+      Initialize-HpHome -H $h -HostsText (Get-HpHostsText -BoxId $script:HpBoxId -Records @($record))
+      $aws = Get-HpHostAws -Project 'agentspace' -Id $hostId -Exists
+      $aws['cloudformation describe-stacks'] = @((New-HpStack $stack 'UPDATE_COMPLETE' $hostId 'm8a.4xlarge'))
+      Set-HpScenario -H $h -S $s -LockProject 'agentspace.windows-amd64' -Scenario @{ aws = $aws; zone = $script:HpWindowsZone; setup = @(@{ lines = @(Get-HpSetupLines -Platform 'windows/amd64' -FailAt $pair[0]) }) }
+      $r = Invoke-HpOperator -H $h -S $s -Arguments @('provision', '-Host', 'agentspace', '-Platform', 'windows/amd64') -Extra @{ AGENTSPACE_TIMEZONE = $script:HpWindowsZone } -Timeout 180
+      Add-HpRunProblems $p $r 1
+      $note = Join-Path (Get-HpHostFolder $h 'agentspace.windows-amd64') 'run-refused'
+      $text = if (Test-Path -LiteralPath $note -PathType Leaf) { [IO.File]::ReadAllText($note) } else { '' }
+      if ($text -cnotmatch ("\A\S+ This host's setup failed: " + $pair[1] + "\.\n\z")) { $p.Add("A failure at the step $($pair[0]) did not leave the note of $($pair[1])") }
+    }
+    Write-HpProblems $name $p
+  }
+}
+
 Exit-ConformanceRun

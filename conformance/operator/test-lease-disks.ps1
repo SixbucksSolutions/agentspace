@@ -34,8 +34,7 @@
 #       the host refuses the check (AW4); two faults in one note (AW5) (lin).
 #   FD  A fifth disk, by name (FD1), by file order (FD2) and beside a lettered disk (FD3) (lin).
 #   CUT Cut off after create (CUT1), after attach (CUT2) and during the host's step (CUT3) (lin, win).
-#   REC The record of a full run whose disk failed (REC1, lin), and one whose resync failed too (REC2, win: a
-#       linux/arm64 host is set up over two connections and has no resync, #0647).
+#   REC The record of a full run whose disk failed (REC1, lin).
 #   NP  A lease that cannot be placed beside a disk that fails: the note says `place` (lin).
 #   LO  A lease that leaves the host's disk out, and a `down` after it (lin).
 #
@@ -63,7 +62,7 @@ $lin = @{ Tag = 'lin'; Platform = 'linux/arm64'; Extra = @(); HostName = 'agents
   FullHead = $script:HpRunHead }
 $win = @{ Tag = 'win'; Platform = 'windows/amd64'; Extra = @('-Platform', 'windows/amd64'); HostName = 'agentspace.windows-amd64'; Stack = 'agentspace-windows-amd64-host-agentspace'; Type = 'm8a.4xlarge'
   Disk = 'D'; NameFlag = '-Letter'; User = 'agent'; Profile = 'agent-windows'; Size = 'xl'; Check = $false; Memory = 128; Larger = 'r8a.4xlarge'
-  FullHead = 'run begun,deploy done,start done,sync done,bootstrap done,resync done,record done' }
+  FullHead = $script:HpWindowsRunHead }
 
 $id1 = '11111111-aaaa-4111-8111-111111111111'
 $id2 = '22222222-bbbb-4222-8222-222222222222'
@@ -125,7 +124,7 @@ function Set-LdScenario($H, $S, $Pf, [hashtable]$Disks = @{}, [hashtable]$Steps 
     'ec2 describe-instances'         = @($describe)
   }
   Set-HpScenario -H $H -S $S -LockProject $Pf.HostName -Scenario @{
-    aws = $aws; rules = @($Rules) + @((Get-HpBootstrapRule)); disks = $Disks; diskSteps = $Steps
+    aws = $aws; rules = @($Rules); disks = $Disks; diskSteps = $Steps
     leasesSnap = (Get-HpLeasesFile $H)
     locks = @{ leases = (Join-Path $H.StateDir 'leases.lock'); hosts = (Join-Path $H.UserProfile '.agentspace\hosts.lock') }
   }
@@ -147,7 +146,7 @@ function Get-LdNotePath($H, $Pf) { Join-Path (Get-HpHostFolder $H $Pf.HostName) 
 function Get-LdShape($H, $Pf) {
   (@((Get-LdLog $H $Pf).Lines | ForEach-Object {
         if (-not $_.Ok) { '?' + (ConvertTo-HpMasked $_.Raw) }
-        else { "$($_.Step) $($_.Outcome)" + $(if ($_.Step -ceq 'disk' -and $_.Rest -cmatch '^ disk=([A-Za-z0-9-]+)') { " $($Matches[1])" } elseif ($_.Step -ceq 'place' -and $_.Rest -cmatch '^ placed=\d+$') { $_.Rest } elseif ($_.Step -ceq 'setup' -and $_.Outcome -ceq 'part' -and $_.Rest -cmatch '^ (name=[a-z]+) ') { " $($Matches[1])" } else { '' }) }
+        else { "$($_.Step) $($_.Outcome)" + $(if ($_.Step -ceq 'disk' -and $_.Rest -cmatch '^ disk=([A-Za-z0-9-]+)') { " $($Matches[1])" } elseif ($_.Step -ceq 'place' -and $_.Rest -cmatch '^ placed=\d+$') { $_.Rest } elseif ($_.Step -ceq 'setup' -and $_.Outcome -ceq 'part' -and $_.Rest -cmatch '^ (name=[a-z0-9-]+) ') { " $($Matches[1])" } else { '' }) }
       })) -join ','
 }
 
@@ -689,23 +688,6 @@ Invoke-HpInHome -Name "${sec}: REC1" -Body {
     $record = Get-LdRecord $h $lin
     if (-not $record.ContainsKey('last_success_at') -or [string]$record['full_run_at'] -cne $fullRunAt) { $p.Add('The quick start did not record its success and keep full_run_at') }
     if (@(Get-LdVolumes $s).Count -ne 1) { $p.Add('There is not one volume') }
-  }
-}
-
-Invoke-HpInHome -Name "${sec}: REC2" -Body {
-  param($h, $s)
-  Invoke-LdCase 'REC2 win a full run whose resync failed, with a disk that failed, records neither full_run_at nor the fingerprint (plant ld1-placed-on-failed-step)' {
-    param($p)
-    Initialize-LdHome $h $win
-    Set-HpLeases $h @((New-LdLease $win $id1 @((New-LdDisk $win.Disk 64))))
-    Set-LdVolumes $h $s
-    # The resync's install is the sixth ssh of the sync's class (test-unmet-resync-warnings.ps1's).
-    Set-LdScenario $h $s $win -Steps @{ "set-up $($win.Disk)" = @(@{ code = 1 }) } -Rules @(@{ kind = 'ssh'; class = 'sync'; nth = 6; code = 1; err = "planted`n" })
-    $r = Invoke-LdRun $h $s $win
-    Add-HpRunProblems $p $r 0
-    if ((Get-LdShape $h $win) -cnotlike '*,resync failed,*') { $p.Add("The resync did not fail, so nothing is shown: $(Get-LdShape $h $win)") }
-    $record = Get-LdRecord $h $win
-    foreach ($m in 'full_run_at', 'fingerprint', 'last_success_at') { if ($record.ContainsKey($m)) { $p.Add("The record holds $m") } }
   }
 }
 

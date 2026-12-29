@@ -1,0 +1,11 @@
+diff --git a/box/windows/setup.ps1 b/box/windows/setup.ps1
+--- a/box/windows/setup.ps1
++++ b/box/windows/setup.ps1
+@@ -346,7 +346,6 @@
+                 }
+             } elseif ($theirs -ne '' -and (Get-AgentspaceRunNumber $eventsPath) -ceq $number) {
+                 if (Test-AgentspaceUnderWay $number) {
+-                    if (-not $told) { Write-AgentspaceLine 'waiting' }
+                     $told = $true
+                     Write-AgentspaceError 'setup.ps1: Waiting for another set-up of this host to end'
+                 }

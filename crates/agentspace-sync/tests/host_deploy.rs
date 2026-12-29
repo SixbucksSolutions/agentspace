@@ -36,7 +36,6 @@ fn a_new_hosts_stack_is_created_with_only_the_creation_parameters() {
     );
     watch_registry(&rig);
     let Some(out) = rig.run(|rig| {
-        let fp = fingerprint(rig);
         let say = rig.say();
         rig.succeeded(rig.do_deploy_target(&say, PROJECT), "deploy -Host");
         let log = rig.log();
@@ -62,7 +61,7 @@ fn a_new_hosts_stack_is_created_with_only_the_creation_parameters() {
             &aws[3].args,
             &deploy_call_args(&stack, &template, &creation_overrides(rig, &stack)),
         );
-        let hex = check_template(rig, &log, 4, &template);
+        check_template(rig, &log, 4, &template);
         rig.same_list(
             "The call that reads the instance ID",
             &aws[4].args,
@@ -123,19 +122,13 @@ fn a_new_hosts_stack_is_created_with_only_the_creation_parameters() {
             "swimcoach's record MUST be left as it was",
         );
 
-        // Its sync, over the host's alias, writing into the same folder the template is in.
+        // Its sync, over the host's alias.
         rig.same_list(
-            "sync's messages and calls",
-            &timeline_of(&log, |_| true),
-            &expected_timeline(&fp, false, false),
+            "sync's messages",
+            &sync_lines(&say),
+            &expected_sync_lines("linux/arm64", false),
         );
-        check_calls_with(rig, &log, false, false, &alias, Folder::PerCommand);
-        let scp = log.calls("scp");
-        rig.same(
-            "The folder of the template and of box/system",
-            &command_folder_of(&scp[0].args[4]).unwrap_or_default(),
-            &hex,
-        );
+        check_sync(rig, &log, &alias, false);
         rig.check(
             rig.command_folders().is_empty(),
             "The command's folder MUST be removed as the command ends",
@@ -184,7 +177,6 @@ fn update_case(status: &'static str, state: &'static str) {
     rig.seed_hosts(&[Seed::new(PROJECT, state).id(ID)]);
     rig.stack_status(status);
     rig.run(move |rig| {
-        let fp = fingerprint(rig);
         let say = rig.say();
         rig.succeeded(rig.do_deploy_target(&say, PROJECT), "deploy -Host");
         let log = rig.log();
@@ -214,11 +206,11 @@ fn update_case(status: &'static str, state: &'static str) {
             "The record MUST hold the stack's instance ID and keep its state",
         );
         rig.same_list(
-            "sync's messages and calls",
-            &timeline_of(&log, |_| true),
-            &expected_timeline(&fp, false, false),
+            "sync's messages",
+            &sync_lines(&say),
+            &expected_sync_lines("linux/arm64", false),
         );
-        check_calls_with(rig, &log, false, false, &alias, Folder::PerCommand);
+        check_sync(rig, &log, &alias, false);
     });
 }
 

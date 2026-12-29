@@ -57,8 +57,8 @@ Invoke-HostFile -FileName 'test-unmet-host-deploy-registry.ps1' -Body {
   # The calls a `deploy -Host` of a new stack that succeeds makes: the existence check, the read of the linux/arm64
   # image's public parameter (pin L2), the deploy, the read of the stack's output, the call that names the host in the EC2
   # console (here with no number, as there is no project list), then sync's start-and-wait of a running host launched long ago.
-  # Then the patch wait's three Session Manager calls, which sync makes after its install (operator.md, The patch wait).
-  $fullCalls = @((Get-CallStack $stack), (Get-CallGetParameter $armParameter), (Get-CallShared), (Get-DeployCall $stack $createOverrides), (Get-CallStack $stack), (Get-CallTags $idNew), (Get-CallDescribe $idNew), (Get-CallDescribe $idNew)) + @(Get-PatchWaitCalls $idNew)
+  # `sync` makes no Session Manager call after it: its connection waits for the patch run on the host (#0652).
+  $fullCalls = @((Get-CallStack $stack), (Get-CallGetParameter $armParameter), (Get-CallShared), (Get-DeployCall $stack $createOverrides), (Get-CallStack $stack), (Get-CallTags $idNew), (Get-CallDescribe $idNew), (Get-CallDescribe $idNew))
   function Set-FullFlow([string[]]$Records, $StackSteps) {
     Set-HostsRecords $Records
     Set-AwsScenario (Merge-Scenario (Get-HealthyAnswers -Id $script:IdNew) @{ "cloudformation describe-stacks $stack" = @($StackSteps) })
@@ -67,13 +67,13 @@ Invoke-HostFile -FileName 'test-unmet-host-deploy-registry.ps1' -Body {
   # ============ Step 5: the instance ID removed from the record, read from the stack, written again ============
   $d = 'operator.md#deploy'
   Test-HostCase "${d}: deploy -Host <project> of a new stack that succeeds prints Instance: <id>, writes the ID into the host's record, leaves its state alone, and runs sync, exit 0" @('deploy', '-Host', 'agentspace') @{
-    Exit = 0; StderrLines = @((Get-NoSharedLine), $deploying, "Instance: $idNew", 'Copying box/system to the instance...'); Calls = $fullCalls; SshCalls = 'any'; ScpCalls = 'any'
+    Exit = 0; StderrLines = @((Get-NoSharedLine), $deploying, "Instance: $idNew", 'Syncing the host...'); Calls = $fullCalls; SshCalls = 'any'; ScpCalls = 'any'
     Check = { param($run, $started) & $registryIs $recNew 'the two records, the host''s holding the stack''s InstanceId output with its state and last attempt as they were' } } -Setup {
     Set-FullFlow $recNone @($doesNotExist, $stackDone)
   }
   Test-HostCase "${d}: step 5 removes the old instance ID from the record before it reads the stack, so the ID comes from the stack as the deploy left it, never from the record" @('deploy', '-Host', 'agentspace') @{
     Exit = 0
-    Calls = @((Get-CallStack $stack), (Get-DeployCall $stack), (Get-CallStack $stack), (Get-CallTags $idNew), (Get-CallDescribe $idNew), (Get-CallDescribe $idNew)) + @(Get-PatchWaitCalls $idNew); SshCalls = 'any'; ScpCalls = 'any'
+    Calls = @((Get-CallStack $stack), (Get-DeployCall $stack), (Get-CallStack $stack), (Get-CallTags $idNew), (Get-CallDescribe $idNew), (Get-CallDescribe $idNew)); SshCalls = 'any'; ScpCalls = 'any'
     Check = { param($run, $started)
       $c = @(Get-AwsCalls)
       if ($c.Count -ge 3) {
@@ -94,7 +94,7 @@ Invoke-HostFile -FileName 'test-unmet-host-deploy-registry.ps1' -Body {
   $swStack = 'agentspace-host-swimcoach'
   Test-HostCase "${d}: deploy -Host swimcoach writes the new instance ID into swimcoach's record and prints Instance: <id>; the existence check finds the stack, so no image is read" @('deploy', '-Host', 'swimcoach') @{
     Exit = 0; StderrLines = @("Deploying stack '$swStack' in us-east-2...", "Instance: $idNew"); SshCalls = 'any'; ScpCalls = 'any'
-    Calls = @((Get-CallStack $swStack), (Get-DeployCall $swStack), (Get-CallStack $swStack), (Get-CallTags $idNew -Project 'swimcoach'), (Get-CallDescribe $idNew), (Get-CallDescribe $idNew)) + @(Get-PatchWaitCalls $idNew)
+    Calls = @((Get-CallStack $swStack), (Get-DeployCall $swStack), (Get-CallStack $swStack), (Get-CallTags $idNew -Project 'swimcoach'), (Get-CallDescribe $idNew), (Get-CallDescribe $idNew))
     Check = { param($run, $started)
       $c = @(Get-AwsCalls)
       if ($c.Count -ge 3) {
@@ -157,24 +157,26 @@ Invoke-HostFile -FileName 'test-unmet-host-deploy-registry.ps1' -Body {
 
   # ============ Step 6: sync, as if run with deploy's own -Host and -Quiet ============
   $s6 = 'operator.md#deploy'
-  Test-HostCase "${s6}: deploy -Host <project> runs sync for that host: its ssh and scp calls go through the host's own alias, agentspace-host.<project>" @('deploy', '-Host', 'agentspace') @{
+  Test-HostCase "${s6}: deploy -Host <project> runs sync for that host: its ssh calls go through the host's own alias, agentspace-host.<project>, one of them is the set-up's, and no scp is started for a Linux host" @('deploy', '-Host', 'agentspace') @{
     Exit = 0; Calls = $fullCalls; SshCalls = 'any'; ScpCalls = 'any'
     Check = { param($run, $started)
-      $ssh = @(Get-SshCalls); $scp = @(Get-ScpCalls)
-      if ($ssh.Count -lt 2 -or $scp.Count -lt 2) { return 'sync started too few ssh and scp calls' }
+      $ssh = @(Get-SshCalls)
+      if (@($ssh | Where-Object { [string]@($_.a)[-1] -cmatch 'agentspace-setup' }).Count -ne 1) { return 'sync did not make exactly one set-up connection' }
       foreach ($c in $ssh) { if (@($c.a) -cnotcontains 'agentspace-host.agentspace') { 'An ssh call does not name the host''s alias' } }
-      foreach ($c in $scp) { if (@($c.a | Where-Object { $_ -cmatch '^agentspace-host\.agentspace:' }).Count -ne 1) { 'An scp call does not name the host''s alias' } }
+      if (@(Get-ScpCalls).Count -ne 0) { 'A Linux host was sent a file by scp' }
       Get-SignProblems 'agentspace' } } -Setup { Set-FullFlow $recNone @($doesNotExist, $stackDone) }
   Test-HostCase "${s6}: deploy -Quiet quiets its sync step too: nothing is printed on stderr, and the host is deployed and synced" @('deploy', '-Host', 'agentspace', '-Quiet') @{
     Exit = 0; Stderr = ''; Calls = $fullCalls; SshCalls = 'any'; ScpCalls = 'any' } -Setup { Set-FullFlow $recNone @($doesNotExist, $stackDone) }
-  Test-HostCase "${s6}: deploy exits 1 when sync fails (the copy of box/system fails), and the last message is sync's" @('deploy', '-Host', 'agentspace') @{
+  $failedLines = @('begun 1', 'step install', 'failed install 3 it ended with exit code 1') | ForEach-Object { "agentspace-setup: $_`n" }
+  $syncFailed = "agentspace: The sync of the host failed at its step 'install': it ended with exit code 1. Its output is in /run/agentspace-setup/output on the host."
+  Test-HostCase "${s6}: deploy exits 1 when sync fails (the host's script says that its install failed), and the last message is sync's" @('deploy', '-Host', 'agentspace') @{
     Exit = 1; Calls = 'any'; SshCalls = 'any'; ScpCalls = 'any'
     Check = { param($run, $started)
       $lines = @($run.Stderr -split "`n" | Where-Object { $_ -ne '' })
-      if ($lines[-1] -cne 'agentspace: Copy to the instance failed.') { 'The last line is not agentspace: Copy to the instance failed.' }
+      if ($lines[-1] -cne $syncFailed) { 'The last line is not the failure of sync at its install step' }
       & $registryIs $recNew 'the two records, the host''s holding the new instance ID' } } -Setup {
     Set-FullFlow $recNone @($doesNotExist, $stackDone)
-    Set-ProgramAnswer scp -Code 1
+    Set-ProgramAnswer ssh -Out ($failedLines -join '') -Code 1 -SetupOnly
   }
 }
 Exit-ConformanceRun

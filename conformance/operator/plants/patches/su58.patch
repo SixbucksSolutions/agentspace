@@ -1,0 +1,11 @@
+diff --git a/box/windows/setup.ps1 b/box/windows/setup.ps1
+--- a/box/windows/setup.ps1
++++ b/box/windows/setup.ps1
+@@ -435,7 +435,6 @@
+ # Says a warning of this script's own: in `output`, for a person who watches, and then as a line of the run. One of
+ # install.ps1's is in `output` already, with what its step printed.
+ function Write-AgentspaceWarning([string]$Text) {
+-    Add-AgentspaceText $script:output ('setup.ps1: warning: ' + (Format-AgentspaceLine $Text) + "`n")
+     Write-AgentspaceEvent ('warning ' + $Text)
+ }
+ 

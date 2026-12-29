@@ -12,7 +12,6 @@
 //!   named itself, never a file or folder below it (operator.md, What the prototype took from
 //!   its checkout).
 
-use std::io;
 use std::path::{Path, PathBuf};
 
 use agentspace_operator_api::{CallerFailure, Context, Failure, LocalswimTarget};
@@ -86,113 +85,10 @@ pub(crate) fn write_template(_places: &Places, folder: &Path) -> Result<PathBuf,
     Ok(path)
 }
 
-/// Writes the CA's public key line, `<type> <base64>` and one line feed, to
-/// `<folder>\agentspace_ca.pub`, the command's own folder, and returns its path. It is the file
-/// `sync`'s step 4 copies, never the laptop's own (operator.md, sync, step 4).
-pub(crate) fn write_ca_line(folder: &Path, line: &str) -> Result<PathBuf, Failure> {
-    let path = folder.join("agentspace_ca.pub");
-    std::fs::write(&path, format!("{line}\n")).map_err(|_| cannot_write(&path))?;
-    Ok(path)
-}
-
-/// Writes a platform's carried host files, the seam's sync row's `files` (`box\system` on Linux,
-/// `box\windows` on Windows), to `<folder>\<name>\`, in the command's own folder, after removing
-/// whatever that held, so it holds exactly the carried files. Returns that folder's path.
-pub(crate) fn write_system(
-    folder: &Path,
-    name: &str,
-    files: &[(&str, &[u8])],
-) -> Result<PathBuf, Failure> {
-    let folder = folder.join(name);
-    remove_any(&folder).map_err(|_| cannot_write(&folder))?;
-    std::fs::create_dir(&folder).map_err(|_| cannot_write(&folder))?;
-    for (relative, bytes) in files {
-        let mut path = folder.clone();
-        path.extend(relative.split('/'));
-        if let Some(parent) = path.parent() {
-            std::fs::create_dir_all(parent).map_err(|_| cannot_write(parent))?;
-        }
-        std::fs::write(&path, bytes).map_err(|_| cannot_write(&path))?;
-    }
-    Ok(folder)
-}
-
-/// Removes whatever is at `path`, a folder with all in it or a file; nothing there is not an
-/// error. A link is removed, never followed.
-fn remove_any(path: &Path) -> io::Result<()> {
-    match std::fs::symlink_metadata(path) {
-        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
-        Err(e) => Err(e),
-        Ok(meta) if meta.is_dir() => std::fs::remove_dir_all(path),
-        Ok(_) => std::fs::remove_file(path).or_else(|_| std::fs::remove_dir(path)),
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::tests::{Scratch, ctx_in};
-    use agentspace_operator_api::HostPlatform;
-
-    /// `box\system`'s files, as the seam's `linux/arm64` sync row carries them (E0.12-T03-S03
-    /// part 2 deleted this crate's own copy; pin P1).
-    fn box_system() -> &'static [(&'static str, &'static [u8])] {
-        agentspace_platforms::LINUX_ARM64.sync_plan().unwrap().files
-    }
-
-    #[test]
-    fn the_system_folder_holds_exactly_the_carried_files() {
-        let dir = Scratch::new("files-system");
-        let ctx = ctx_in(dir.path());
-        let _places = Places::new(&ctx);
-        let command = dir.path().join("command");
-        let stale = command.join("system").join("stale.txt");
-        std::fs::create_dir_all(stale.parent().unwrap()).unwrap();
-        std::fs::write(&stale, "old").unwrap();
-        let folder = write_system(&command, "system", box_system()).unwrap();
-        assert!(!stale.exists());
-        let mut names: Vec<String> = std::fs::read_dir(&folder)
-            .unwrap()
-            .map(|e| e.unwrap().file_name().into_string().unwrap())
-            .collect();
-        names.sort();
-        let want: Vec<&str> = box_system().iter().map(|(n, _)| *n).collect();
-        assert_eq!(names, want);
-        for (name, bytes) in box_system() {
-            assert!(std::fs::read(folder.join(name)).unwrap() == *bytes);
-        }
-    }
-
-    #[test]
-    fn a_system_folder_that_is_a_file_is_replaced() {
-        let dir = Scratch::new("files-system-file");
-        let command = dir.path().join("command");
-        std::fs::create_dir_all(&command).unwrap();
-        std::fs::write(command.join("system"), "x").unwrap();
-        assert!(
-            write_system(&command, "system", box_system())
-                .unwrap()
-                .is_dir()
-        );
-    }
-
-    #[test]
-    fn a_system_folder_that_cannot_be_made_fails_with_fa16() {
-        let dir = Scratch::new("files-fa16");
-        // A file where the command's folder belongs.
-        let command = dir.path().join("command");
-        std::fs::write(&command, "x").unwrap();
-        let want = format!(
-            "agentspace: Cannot write {}.",
-            command.join("system").display()
-        );
-        assert_eq!(
-            write_system(&command, "system", box_system())
-                .unwrap_err()
-                .message,
-            want
-        );
-    }
 
     #[test]
     fn a_template_path_that_is_a_folder_fails_with_fa16() {

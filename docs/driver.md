@@ -2099,8 +2099,8 @@ asks for no disk is placed as it was.
     each new lease of the project `pending` until that run ends.
   - **[`place_pending`](#place_pending) MUST NOT take this rule**: a run calls it before its own end
     writes `full_run_at`, so there the rule would leave every host's first such lease unplaced.
-  - **The accepted cost** (architect, 2026-12-25, for #0545): a full run whose `resync` failed, or
-    whose fingerprint could not be made at its start, such as with uncommitted changes in the
+  - **The accepted cost** (architect, 2026-12-25, for #0545): a full run whose
+    fingerprint could not be made at its start, such as with uncommitted changes in the
     localswim checkout ([operator.md, The quick start](operator.md#the-quick-start)), succeeds
     without writing `full_run_at`, so on such a host each new lease that asks for a GPU gets one more
     full run.
@@ -2274,8 +2274,8 @@ A person MAY run `provision -Host <project>`, with `-Platform <platform>` for a 
 
 **From v1.06 the driver starts a run the same way, and the run alone chooses its work** (D160 L2,
 D162 Q1). A run on a `ready` record MAY make a quick start in place of the full run: it starts the
-host, waits for it, records it `ready` and places the project's pending leases, with no deploy,
-`sync`, `bootstrap` or `resync`, when what a full run would send the host has not changed since
+host, waits for it, records it `ready` and places the project's pending leases, with no deploy and
+no set-up, when what a full run would send the host has not changed since
 the last full run, the host is at the size asked for, and its last full run is under 7 days old. From v1.19, when all of that holds but the size,
 and the host's GPU stays, it makes the deploy at the new size first, and then the quick start (D244 B4). **The driver MUST NOT decide it, and MUST NOT write the record's
 `full_run_at` or `fingerprint`** (D162 Q2): the command line, the run's lock, the 5-minute rule and what the
@@ -2635,7 +2635,7 @@ inside it would be cut by the resize (D68's change notes).
 - **From v1.19 a resize of a host whose size alone has changed is the deploy, start and wait, record and `place_pending`,
   and nothing else** (#0648, D244 B4; [operator.md, A changed size](operator.md#a-changed-size)). **A host that gets a GPU, loses it or changes its
   model gets provision's steps entire**, and so does every other host that a quick start would not do for (D160 L2, D162): deploy, start and wait,
-  `sync`, `bootstrap`, the GPU's setup on a host that has one (from v1.15, D206 N3), `resync` (a second `sync`, from D132), record, and `place_pending`, as a full
+  the set-up, the GPU's setup on a host that has one (from v1.15, D206 N3), record, and `place_pending`, as a full
   run on a `ready` host does,
   each step safe to repeat. Until v1.19 every resize was a full run (D71, changing D68's probe); D70's
   checks record the time that took.

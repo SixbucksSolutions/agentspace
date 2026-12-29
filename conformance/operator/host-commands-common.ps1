@@ -184,15 +184,18 @@ Write-Step (Get-NextStep $match)
 # it arrived (the alias files, the hosts that hold a certificate), and answers from ans-ssh.json beside
 # it ({out, err, code}, default exit 0). A push (BatchMode=yes among its arguments) is answered as the
 # host answers it (docs/operator.md, "What the host does"): the SHA-256 of the normalized content, then
-# `zone <zone>` when AGENTSPACE_TIMEZONE names one, and exit 0. With no ans-ssh.json, the connection of a linux
-# host's set-up, whose command names `agentspace-setup`, is answered with the lines of a healthy run (#0647; docs/
-# operator.md, provision, step 7): a provisioning run would otherwise take it for lost and connect again.
+# `zone <zone>` when AGENTSPACE_TIMEZONE names one, and exit 0. With no ans-ssh.json, the first connection of a
+# set-up, a `sync` or a `bootstrap`, is answered with the lines of a healthy run (#0647, #0652; docs/operator.md,
+# provision, step 7): the program would otherwise take it for lost and connect again.
 $script:SshStandInScript = @'
 $dir = $PSScriptRoot
 $a = @($args | ForEach-Object { [string]$_ })
 $m = [IO.MemoryStream]::new()
 [Console]::OpenStandardInput().CopyTo($m)
 $bytes = $m.ToArray()
+# Two connections run at the same time, so one stand-in at a time takes a number and writes the logs.
+$one = $null
+while ($null -eq $one) { try { $one = [IO.FileStream]::new((Join-Path $dir 'one-at-a-time'), [IO.FileMode]::OpenOrCreate, [IO.FileAccess]::ReadWrite, [IO.FileShare]::None) } catch [IO.IOException] { [Threading.Thread]::Sleep(20) } }
 $n = @(Get-ChildItem -LiteralPath $dir -Filter 'ssh-stdin-*.bin').Count + 1
 [IO.File]::WriteAllBytes((Join-Path $dir "ssh-stdin-$n.bin"), $bytes)
 $up = $env:USERPROFILE
@@ -209,6 +212,7 @@ $entry.nested = [string]$env:AGENTSPACE_NESTED
 # Whether AGENTSPACE_NO_START is `1` when the ssh starts, and no other value of it (E1.08-T01-S01; never a value is logged).
 $entry.noStart = ([string]$env:AGENTSPACE_NO_START -ceq '1')
 [IO.File]::AppendAllText((Join-Path $dir 'ssh-args.log'), ((ConvertTo-Json -Compress -Depth 6 -InputObject $entry) + "`n"))
+$one.Dispose()
 if ($a -contains 'BatchMode=yes') {
   $text = [Text.Encoding]::UTF8.GetString($bytes).Replace("`r", '')
   if ($text.Length -gt 0 -and $text[0] -eq [char]0xFEFF) { $text = $text.Substring(1) }
@@ -223,11 +227,26 @@ $f = Join-Path $dir 'ans-ssh.json'
 if (Test-Path -LiteralPath $f) {
   $s = ConvertFrom-Json -InputObject ([IO.File]::ReadAllText($f))
   if ($null -ne $s.on -and @($s.on) -notcontains $n) { exit 0 }
+  if ($s.setupOnly) {
+    # A set-up's connection, of a Linux host by its command and of a Windows host by the copy's name in its script.
+    $last = if ($a.Count -ge 1) { [string]$a[$a.Count - 1] } else { '' }
+    $enc = [regex]::Match($last, '-EncodedCommand ([A-Za-z0-9+/]+)')
+    $text = if ($enc.Success) { [Text.Encoding]::Unicode.GetString([Convert]::FromBase64String($enc.Groups[1].Value)) } else { $last }
+    if ($text -cnotmatch $(if ($enc.Success) { '\.agentspace-setup-[a-z0-9]{10}' } else { 'agentspace-setup' })) { exit 0 }
+  }
   if ($s.err) { [Console]::Error.Write([string]$s.err); [Console]::Error.Flush() }
   if ($s.out) { [Console]::Out.Write([string]$s.out); [Console]::Out.Flush() }
   exit ([int]$s.code)
 }
-if ($a.Count -ge 1 -and ([string]$a[$a.Count - 1]) -cmatch 'agentspace-setup') {
+# A set-up's connection, of a Linux host by its command and of a Windows host by the copy's name in its encoded script.
+$setup = $false
+if ($a.Count -ge 1) {
+  $last = [string]$a[$a.Count - 1]
+  $enc = [regex]::Match($last, '-EncodedCommand ([A-Za-z0-9+/]+)')
+  if ($enc.Success) { $setup = [Text.Encoding]::Unicode.GetString([Convert]::FromBase64String($enc.Groups[1].Value)) -cmatch '\.agentspace-setup-[a-z0-9]{10}' }
+  else { $setup = $last -cmatch 'agentspace-setup' }
+}
+if ($setup) {
   $lines = @('begun 1') + @(foreach ($step in 'install', 'patch', 'bootstrap', 'swap', 'rules') { "step $step"; "done $step 1" }) + @('finished 5')
   foreach ($line in $lines) { [Console]::Out.Write("agentspace-setup: $line`n") }
 }
@@ -269,7 +288,11 @@ foreach ($x in $a) {
   }
 }
 $entry.locals = @($locals)
+# Two connections run at the same time, so one stand-in at a time takes a number and writes the logs.
+$one = $null
+while ($null -eq $one) { try { $one = [IO.FileStream]::new((Join-Path $dir 'one-at-a-time'), [IO.FileMode]::OpenOrCreate, [IO.FileAccess]::ReadWrite, [IO.FileShare]::None) } catch [IO.IOException] { [Threading.Thread]::Sleep(20) } }
 [IO.File]::AppendAllText((Join-Path $dir 'scp-args.log'), ((ConvertTo-Json -Compress -Depth 6 -InputObject $entry) + "`n"))
+$one.Dispose()
 $f = Join-Path $dir 'ans-scp.json'
 if (Test-Path -LiteralPath $f) {
   $s = ConvertFrom-Json -InputObject ([IO.File]::ReadAllText($f))
@@ -441,8 +464,10 @@ function Set-AwsScenario([hashtable]$Scenario) {
   }
   [IO.File]::WriteAllText((Assert-ConformancePath -ConformanceHome $fx.H -Path (Join-Path $fx.Standins 'aws-scenario.json')), (ConvertTo-Json -Depth 10 -Compress -InputObject $Scenario))
 }
-function Set-ProgramAnswer([ValidateSet('ssh', 'scp')][string]$Program, [string]$Out = '', [string]$Err = '', [int]$Code = 0, [int[]]$On = @()) {
+function Set-ProgramAnswer([ValidateSet('ssh', 'scp')][string]$Program, [string]$Out = '', [string]$Err = '', [int]$Code = 0, [int[]]$On = @(), [switch]$SetupOnly) {
   $doc = @{ out = $Out; err = $Err; code = $Code }
+  # With -SetupOnly every ssh call that is no set-up's connection exits 0 and writes nothing.
+  if ($SetupOnly) { $doc.setupOnly = $true }
   if ($PSBoundParameters.ContainsKey("On")) { $doc.on = @($On) }
   [IO.File]::WriteAllText((Assert-ConformancePath -ConformanceHome $script:Fx.H -Path (Join-Path $script:Fx.Standins "ans-$Program.json")), (ConvertTo-Json -Compress -InputObject $doc))
 }
@@ -835,15 +860,10 @@ function Get-CallSsm([string]$Id) { "ssm describe-instance-information --region 
 function Get-CallDescribeAll([string[]]$Id, [string]$Region = 'us-east-2') { "ec2 describe-instances --region $Region --output json --filters Name=instance-id,Values=$($Id -join ',')" }
 function Get-CallVolumesAll([string[]]$Id, [string]$Region = 'us-east-2') { "ec2 describe-volumes --region $Region --output json --filters Name=volume-id,Values=$(@($Id | ForEach-Object { Get-VolumeOf $_ }) -join ',')" }
 function Get-CallSsmAll([string[]]$Id, [string]$Region = 'us-east-2') { "ssm describe-instance-information --region $Region --output json --filters Key=InstanceIds,Values=$($Id -join ',')" }
-# The three calls of `sync`'s patch wait (docs/operator.md, Calls by command and The patch wait), in order, for the
-# host whose instance is $Id: the Session Manager read, the send with the comment `agentspace sync: patch check`
-# (its question is the box's own wording, so its value is `commands=` and then anything), and the poll of the
-# command the send answered, which with the stand-in's default answer is the command ID of zeros. A wait that
-# follows a sync's install is these three and no `ec2 describe-instances` of its own.
+# The poll of a patch check's command (docs/operator.md, Calls by command): with the stand-in's default answer to the
+# send, the command it names is the command ID of zeros.
 $script:PatchWaitCommandId = '00000000-0000-0000-0000-000000000000'
-function Get-CallPatchSend([string]$Id) { @('ssm', 'send-command', '--region', 'us-east-2', '--output', 'json', '--instance-ids', $Id, '--document-name', 'AWS-RunShellScript', '--comment', 'agentspace sync: patch check', '--parameters', 're:^commands=') }
 function Get-CallPatchPoll([string]$Id, [string]$CommandId = $script:PatchWaitCommandId) { "ssm get-command-invocation --region us-east-2 --output json --command-id $CommandId --instance-id $Id" }
-function Get-PatchWaitCalls([string]$Id, [string]$CommandId = $script:PatchWaitCommandId) { @((Get-CallSsm $Id), (Get-CallPatchSend $Id), (Get-CallPatchPoll $Id $CommandId)) }
 function Get-CallStop([string]$Id) { "ec2 stop-instances --region us-east-2 --output json --instance-ids $Id" }
 function Get-CallStart([string]$Id) { "ec2 start-instances --region us-east-2 --output json --instance-ids $Id" }
 # The one call that names a host in the EC2 console, which a deploy that succeeded makes right after its step 5 (docs/operator.md,

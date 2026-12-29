@@ -475,15 +475,15 @@ function Test-Localswim($C) {
     elseif ((Get-HpLogShape $log) -cne "run begun,quick skipped,deploy done,start done,$whole") { $p.Add("The log's lines are not: run begun,quick skipped,deploy done,start done,$whole (they are: $(Get-HpLogShape $log))") }
     if ($C.AfterSetup) {
       # Made again once the set-up is finished, so its part comes after the last step of the host's.
-      $names = @($log.Lines | Where-Object { $_.Step -ceq 'setup' -and $_.Outcome -ceq 'part' } | ForEach-Object { if ($_.Rest -cmatch '^ name=([a-z]+) ') { $Matches[1] } })
+      $names = @($log.Lines | Where-Object { $_.Step -ceq 'setup' -and $_.Outcome -ceq 'part' } | ForEach-Object { if ($_.Rest -cmatch '^ name=([a-z0-9-]+) ') { $Matches[1] } })
       if ([Array]::IndexOf($names, 'localswim') -lt [Array]::IndexOf($names, 'rules')) { $p.Add('The connection made again did not wait for the set-up to be finished') }
     }
     Write-HpProblems "${sec}: $($C.N) (step 7; #0647; $(if ($C.Plant.Contains(',')) { 'plants' } else { 'plant' }) $($C.Plant))" $p
   }
 }
 $installFailedLs = 'Installing the localswim CLI failed.'
-Test-Localswim @{ N = 'a localswim connection that fails fails the run, and the note says sync'; Plant = 'tw9-localswim-ignored'; Answers = @(@{ code = 1 }); Connections = 1; Parts = 0; Exit = 1; Failed = $installFailedLs; AfterSetup = $false }
-Test-Localswim @{ N = 'a localswim connection that is lost once is made again once the set-up is finished'; Plant = 'tw10-localswim-no-retry'; Answers = @(@{ code = 255 }, @{ code = 0 }); Connections = 2; Parts = 1; Exit = 0; Failed = ''; AfterSetup = $true }
+Test-Localswim @{ N = 'a localswim connection that fails fails the run, and the note says sync'; Plant = 'tw9-localswim-ignored'; Answers = @(@{ code = 3 }); Connections = 1; Parts = 0; Exit = 1; Failed = $installFailedLs; AfterSetup = $false }
+Test-Localswim @{ N = 'a localswim connection that is lost once is made again once the set-up is finished'; Plant = 'tw10-localswim-no-retry'; Answers = @(@{ code = 1 }, @{ code = 0 }); Connections = 2; Parts = 1; Exit = 0; Failed = ''; AfterSetup = $true }
 Test-Localswim @{ N = 'a localswim connection that is lost each time is made 3 times again and then fails the run'; Plant = 'tw11-localswim-too-often'; Answers = @(@{ code = 255 }); Connections = 4; Parts = 0; Exit = 1; Failed = $installFailedLs; AfterSetup = $false }
 
 # ---- The 24-hour sweep, by provision ------------------------------------------------------------------------

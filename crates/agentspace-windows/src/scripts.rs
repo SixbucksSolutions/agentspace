@@ -27,7 +27,7 @@ use std::net::Ipv4Addr;
 pub const PROGRAM_DATA: &str = r"C:\ProgramData\agentspace";
 
 /// Windows PowerShell 5.1, by its full path from the system folder, so no `PATH` decides which
-/// PowerShell runs a staged script.
+/// PowerShell runs the archive's script.
 const WINDOWS_POWERSHELL: &str = r#"& "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File"#;
 
 /// The header of a script for Windows PowerShell 5.1: its first three lines, each ending in LF
@@ -52,127 +52,122 @@ pub fn plain_errors(what: &str) -> String {
     )
 }
 
-/// Bootstrap on a Windows host, step 3: run `<home>\.agentspace-bootstrap.ps1` under Windows
-/// PowerShell 5.1 with `-File`, never prompting, to its end, remove the copy whatever its
-/// status, and exit with the script's status. A run that could not start at all says why on one
-/// line of stderr, removes the copy all the same, and exits 1. A removal that fails changes nothing,
-/// so it is in a `try` of its own, out of the header's trap.
-pub fn bootstrap_run() -> String {
-    let header = plain_errors("Starting the bootstrap");
-    format!(
-        "{header}\
-         $f = Join-Path $HOME '.agentspace-bootstrap.ps1'\n\
-         try {{\n\
-         {WINDOWS_POWERSHELL} $f\n\
-         }} catch {{\n\
-         [Console]::Error.WriteLine('Starting the bootstrap failed: ' + ($_.Exception.Message -replace '\\s+', ' '))\n\
-         }}\n\
-         $c = $LASTEXITCODE\n\
-         try {{ Remove-Item -LiteralPath $f -Force -ErrorAction SilentlyContinue }} catch {{}}\n\
-         if ($null -eq $c) {{ $c = 1 }}\n\
-         exit $c\n"
-    )
-}
-
-/// Sync on a Windows host, row 1: remove `<home>\.agentspace-system` and everything in it. A
-/// folder that is not there is not an error; exit 0 only when it is gone, and otherwise say on
-/// stderr the first error of the removal.
-pub fn clear_staging() -> String {
-    plain_errors("Removing the old staging folder") + CLEAR_STAGING
-}
-
-/// [`clear_staging`]'s lines after its header. A `Test-Path` that cannot look answers no, as it did
-/// before the header made a cmdlet's error end the script.
-const CLEAR_STAGING: &str = "$d = Join-Path $HOME '.agentspace-system'\n\
-if (Test-Path -LiteralPath $d -ErrorAction SilentlyContinue) { Remove-Item -LiteralPath $d -Recurse -Force -ErrorAction SilentlyContinue -ErrorVariable e }\n\
-if (Test-Path -LiteralPath $d -ErrorAction SilentlyContinue) {\n\
-$why = if ($e) { $e[0].Exception.Message } else { 'it is still there' }\n\
-[Console]::Error.WriteLine('Removing the old staging folder failed: ' + ($why -replace '\\s+', ' '))\n\
-exit 1\n\
-}\n\
-exit 0\n";
-
-/// Sync on a Windows host, row 4: run `<home>\.agentspace-system\install.ps1` under Windows
-/// PowerShell 5.1 with `-File`, never prompting; then, only if it exited 0, remove the staging
-/// folder. Exit with the install's status, or the removal's. A failed install says its own words,
-/// and the step adds none; an install that could not start, and a removal that fails after it,
-/// each say so on one line of stderr.
+/// What the first connection of a set-up, a `sync` or a `bootstrap` runs (D244 B3; #0652): it unpacks the copy
+/// `<home>\.agentspace-setup-<stamp>.tgz` with Windows' own `tar.exe` into the new folder of that name without its
+/// ending, removes the copy, checks the archive against its manifest, and runs its `setup.ps1` under Windows
+/// PowerShell 5.1, whose exit code it gives.
 ///
-/// The removal is in a `try` of its own, so that an error that ends it is not told by the header's
-/// trap as a start of the install.
-pub fn install() -> String {
-    let header = plain_errors("Starting the install");
-    format!(
-        "{header}\
-         $d = Join-Path $HOME '.agentspace-system'\n\
-         {WINDOWS_POWERSHELL} (Join-Path $d 'install.ps1')\n\
-         $c = $LASTEXITCODE\n\
-         if ($null -eq $c) {{ exit 1 }}\n\
-         if ($c -ne 0) {{ exit $c }}\n\
-         try {{ Remove-Item -LiteralPath $d -Recurse -Force -ErrorAction SilentlyContinue -ErrorVariable e }} catch {{ $e = @($_) }}\n\
-         if (Test-Path -LiteralPath $d -ErrorAction SilentlyContinue) {{\n\
-         $why = if ($e) {{ $e[0].Exception.Message }} else {{ 'it is still there' }}\n\
-         [Console]::Error.WriteLine('The install succeeded, but its staging folder could not be removed: ' + ($why -replace '\\s+', ' '))\n\
-         exit 1\n\
-         }}\n\
-         exit 0\n"
-    )
+/// - **It refuses** an archive that does not unpack to its end, a first line that is not the known format's, a
+///   manifest not in its form, a file that is missing, one whose SHA-256 differs and one the manifest does not name:
+///   one line on stdout, `agentspace-setup: failed unpack 0 <why>`, and exit 1, as for anything else that fails
+///   before `setup.ps1` has started. **The hashes MUST be checked here, before anything of the archive runs.**
+/// - **It removes the folder and the copy on every refusal, and MUST NOT remove the folder once `setup.ps1` has it**:
+///   its worker may outlive this connection, and takes the folder away itself.
+/// - `tar.exe` stands as a statement of its own, so its stderr is the connection's and is never a record.
+pub fn setup_run(stamp: &str) -> String {
+    plain_errors("Starting the set-up")
+        + &SETUP_RUN
+            .replace("<STAMP>", stamp)
+            .replace("<POWERSHELL>", WINDOWS_POWERSHELL)
 }
 
-/// Sync on a Windows host, row 5: make sure `<home>\.claude` exists. A folder already there is
-/// not an error, and its access rules are left as they are; a new one takes its parent's. A
-/// failure says why on stderr, though `sync` does not check this step's status.
-pub fn make_claude_folder() -> String {
-    plain_errors("Making the .claude folder") + MAKE_CLAUDE_FOLDER
+/// [`setup_run`]'s lines after its header.
+const SETUP_RUN: &str = r#"$d = Join-Path $HOME '.agentspace-setup-<STAMP>'
+$a = $d + '.tgz'
+try {
+[void](New-Item -ItemType Directory -Path $d)
+& 'C:\Windows\System32\tar.exe' -xzf $a -C $d
+if ($LASTEXITCODE -ne 0) { throw 'the archive could not be unpacked' }
+[IO.File]::Delete($a)
+$m = Join-Path $d 'manifest.json'
+if (-not [IO.File]::Exists($m)) { throw 'the archive has no manifest' }
+$m = [IO.File]::ReadAllText($m)
+$h = '{"format":1,"entries":[' + "`n"
+if (-not $m.StartsWith($h, 'Ordinal')) { throw 'the format of the archive is not one this host knows' }
+$e = '\{"path":"((?![./-])(?![^"]*\.\.)[A-Za-z0-9._/-]+)","sha256":"([0-9a-f]{64})"\}'
+if ($m.Substring($h.Length) -cnotmatch ('\A(?:' + $e + ',\n)*' + $e + '\n\]\}\n\z')) { throw 'a line of the manifest is not in its form' }
+$w = @{}
+foreach ($l in [regex]::Matches($m, $e)) { $w.Add($l.Groups[1].Value, $l.Groups[2].Value) }
+$s = [Security.Cryptography.SHA256]::Create()
+foreach ($f in [IO.Directory]::GetFiles($d, '*', 'AllDirectories')) {
+$n = $f.Substring($d.Length + 1).Replace('\', '/')
+if ($n -ceq 'manifest.json') { continue }
+if (-not $w.ContainsKey($n)) { throw 'the archive holds a file that the manifest does not name' }
+if ([BitConverter]::ToString($s.ComputeHash([IO.File]::ReadAllBytes($f))).Replace('-', '') -ne $w[$n]) { throw "the SHA-256 of $n is not the one in the manifest" }
+$w.Remove($n)
 }
+foreach ($n in $w.Keys) { throw "the file $n of the manifest is missing" }
+$f = Join-Path $d 'setup.ps1'
+if (-not [IO.File]::Exists($f)) { throw 'the archive has no setup.ps1' }
+<POWERSHELL> $f
+exit $LASTEXITCODE
+} catch {
+$n = $_.Exception.Message -replace '\s+', ' '
+try { Remove-Item -LiteralPath $a, $d -Recurse -Force -ErrorAction SilentlyContinue } catch {}
+[Console]::Out.Write("agentspace-setup: failed unpack 0 $n`n")
+exit 1
+}
+"#;
 
-/// [`make_claude_folder`]'s lines after its header.
-const MAKE_CLAUDE_FOLDER: &str = "try { [void][IO.Directory]::CreateDirectory((Join-Path $HOME '.claude')) } catch {\n\
-[Console]::Error.WriteLine('Making the .claude folder failed: ' + ($_.Exception.Message -replace '\\s+', ' '))\n\
-exit 1\n\
-}\n\
-exit 0\n";
-
-/// Sync on a Windows host, row 8: install `<home>\.agentspace-localswim.exe` as
-/// `C:\ProgramData\agentspace\localswim\localswim.exe`, creating the folder. A copy that is there,
-/// which may be running, is moved aside first to `localswim.exe.old`, since Windows refuses to
-/// replace a running program but lets it be renamed; `localswim.exe.old` is removed when it can
-/// be, its failure ignored. Then, only if the install succeeded, the staged copy is removed. Exits
-/// non-zero if either failed.
+/// What the second connection runs (D244 B3; #0652): it unzips the copy `<home>\.agentspace-localswim-<stamp>.gz` and
+/// puts it at `C:\ProgramData\agentspace\localswim\localswim.exe`, whole or not at all.
 ///
-/// An old copy that cannot be removed, because it is still running from an earlier move, leaves
-/// no name to move the current copy to; the current copy is then replaced in place, which works
-/// when it is not running and fails the step when it is. A copy that fails after the move puts
-/// the moved copy back.
-///
-/// Each failure says why on stderr. The copy's reason is kept before the moved copy is put back,
-/// since that `try` has a `$_` of its own.
-pub fn install_localswim() -> String {
-    plain_errors("Installing the localswim CLI") + INSTALL_LOCALSWIM
+/// - **It is unzipped beside its place under a name of its own, and only a whole one is renamed to it**: one that
+///   unzips to its end and to the length that the gzip's last 4 bytes give. .NET Framework ends a cut one with no
+///   error, so the length MUST be compared.
+/// - The copy that is there, which may be running, is renamed aside first, since Windows refuses to replace a running
+///   program but lets it be renamed. Its new name is this connection's own, so an older one that still runs is in
+///   nobody's way. It is put back when the new one could not take its place.
+/// - **It exits 255, as a lost connection does, for a copy that is cut**, so that the run sends it again, and 3 for one
+///   that is whole and cannot be put in place, which it says on one line of stderr. Any other exit, such as the 1 that
+///   an ssh gave when its host restarted, is a lost connection too.
+/// - A rename is tried for 5 seconds, since a program that looks at every new file can still have it open.
+/// - It removes the copy, its own two files and those that an earlier connection left more than 2 hours ago, each when
+///   it can.
+pub fn setup_localswim(stamp: &str) -> String {
+    plain_errors("Installing the localswim CLI") + &SETUP_LOCALSWIM.replace("<STAMP>", stamp)
 }
 
-/// [`install_localswim`]'s lines after its header.
-const INSTALL_LOCALSWIM: &str = "$s = Join-Path $HOME '.agentspace-localswim.exe'\n\
-$t = 'C:\\ProgramData\\agentspace\\localswim\\localswim.exe'\n\
-$o = 'C:\\ProgramData\\agentspace\\localswim\\localswim.exe.old'\n\
-try {\n\
-[void][IO.Directory]::CreateDirectory('C:\\ProgramData\\agentspace\\localswim')\n\
-if ([IO.File]::Exists($t)) {\n\
-Remove-Item -LiteralPath $o -Force -ErrorAction SilentlyContinue\n\
-if ([IO.File]::Exists($o)) { [IO.File]::Copy($s, $t, $true) } else { [IO.File]::Move($t, $o); [IO.File]::Copy($s, $t) }\n\
-} else { [IO.File]::Copy($s, $t) }\n\
-} catch {\n\
-$why = $_.Exception.Message\n\
-if (-not [IO.File]::Exists($t) -and [IO.File]::Exists($o)) { try { [IO.File]::Move($o, $t) } catch {} }\n\
-[Console]::Error.WriteLine('Installing the localswim CLI failed: ' + ($why -replace '\\s+', ' '))\n\
-exit 1\n\
-}\n\
-Remove-Item -LiteralPath $o -Force -ErrorAction SilentlyContinue\n\
-try { Remove-Item -LiteralPath $s -Force } catch {\n\
-[Console]::Error.WriteLine('The localswim CLI was installed, but its staged copy could not be removed: ' + ($_.Exception.Message -replace '\\s+', ' '))\n\
-exit 1\n\
-}\n\
-exit 0\n";
+/// [`setup_localswim`]'s lines after its header.
+const SETUP_LOCALSWIM: &str = r#"$z = Join-Path $HOME '.agentspace-localswim-<STAMP>.gz'
+$w = 'C:\ProgramData\agentspace\localswim'
+$t = Join-Path $w 'localswim.exe'
+$n = $t + '.new-<STAMP>'
+$o = $t + '.old-<STAMP>'
+function Move-File($from, $to) {
+for ($i = 1; $true; $i++) { try { [IO.File]::Move($from, $to); return } catch { if ($i -ge 20) { throw }; Start-Sleep -Milliseconds 250 } }
+}
+$c = 3
+try {
+[void][IO.Directory]::CreateDirectory($w)
+$b = [IO.File]::ReadAllBytes($z)
+$size = -1
+$f = [IO.File]::Create($n)
+try {
+$g = New-Object IO.Compression.GZipStream((New-Object IO.MemoryStream(, $b)), [IO.Compression.CompressionMode]::Decompress)
+$g.CopyTo($f)
+$size = $f.Length
+} catch [IO.InvalidDataException] { } finally { $f.Dispose() }
+if ($size -lt 1 -or $size -ne [BitConverter]::ToUInt32($b, $b.Length - 4)) {
+$c = 255
+throw 'its copy was cut'
+}
+if ([IO.File]::Exists($t)) { Move-File $t $o }
+Move-File $n $t
+$c = 0
+} catch {
+$why = $_.Exception.Message -replace '\s+', ' '
+if (-not [IO.File]::Exists($t) -and [IO.File]::Exists($o)) { try { Move-File $o $t } catch {} }
+[Console]::Error.WriteLine('Installing the localswim CLI failed: ' + $why)
+}
+foreach ($f in $z, $n, $o) { try { [IO.File]::Delete($f) } catch {} }
+try {
+foreach ($f in [IO.Directory]::GetFiles($w)) {
+if ($f -match '\.exe\.(old|new-)' -and [IO.File]::GetLastWriteTimeUtc($f) -lt [DateTime]::UtcNow.AddHours(-2)) { try { [IO.File]::Delete($f) } catch {} }
+}
+} catch {}
+exit $c
+"#;
 
 /// The patch check's command, as operator.md gives it (The patch run and its restart rule; pin
 /// P18): the check under PowerShell 7 by its full path, run by Run Command's Windows PowerShell

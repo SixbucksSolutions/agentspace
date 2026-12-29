@@ -4,10 +4,10 @@
 //! RFC 2119 keywords, and the capitals are load-bearing. A row that builds a script is the unit
 //! tests' (Linux) and `agentspace-windows`' (Windows); this file holds each platform to the
 //! table's values for its image parameter, its new stack's type and creation parameters, its login
-//! user, its Session Manager document, its patch messages, its localswim target and its bootstrap's
+//! user, its Session Manager document, its patch messages, its localswim target and its set-up's
 //! delivery, and shows the two Linux columns equal where the table says they share a row.
 
-use agentspace_operator_api::{DiskStep, ScriptDelivery};
+use agentspace_operator_api::{Delivery, DiskStep};
 use agentspace_platforms::for_platform;
 
 /// Each Linux platform's image: Canonical's `server-minimal` parameter (D183 M1, M2).
@@ -114,41 +114,38 @@ fn the_linux_sync_plans_agree_but_for_the_localswim_target() {
     let b = seam("linux/amd64").sync_plan().unwrap();
     assert_ne!(a.localswim, b.localswim);
     assert_eq!(a.files, b.files);
-    assert_eq!(a.staging, b.staging);
-    assert_eq!(a.install_command, b.install_command);
-    assert_eq!(a.clear_command, b.clear_command);
-    assert_eq!(a.claude_folder_command, b.claude_folder_command);
-    assert_eq!(a.claude_md_path, b.claude_md_path);
-    assert_eq!(a.codex_rules_command, b.codex_rules_command);
-    assert_eq!(a.localswim_staging, b.localswim_staging);
-    assert_eq!(a.localswim_install_command, b.localswim_install_command);
-    assert_eq!(a.install_warnings_path, b.install_warnings_path);
 }
 
+/// Every platform has the set-up row (#0652): Linux takes each connection's bytes on stdin, and Windows as a
+/// copy, whose two names are of the login user's home and hold the connection's stamp.
 #[test]
-fn both_linux_platforms_send_the_bootstrap_on_one_ssh_stdin_run_by_bash() {
-    let repo_bootstrap = std::fs::read(
-        std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("..")
-            .join("..")
-            .join("box")
-            .join("bootstrap.sh"),
-    )
-    .unwrap();
+fn every_platform_has_a_set_up_and_its_own_delivery() {
     for platform in ["linux/arm64", "linux/amd64"] {
-        let b = seam(platform).bootstrap().expect("A Linux bootstrap");
-        assert_eq!(
-            b.script,
-            repo_bootstrap.as_slice(),
-            "{platform}: box/bootstrap.sh as carried"
-        );
-        assert_eq!(
-            b.delivery,
-            ScriptDelivery::Stdin {
-                remote_command: "bash -s".to_string()
-            },
-            "{platform}"
-        );
+        let setup = seam(platform).host_setup("abcdefghij").unwrap();
+        assert_eq!(setup.delivery, Delivery::Stdin, "{platform}");
+    }
+    let setup = seam("windows/amd64").host_setup("abcdefghij").unwrap();
+    assert_eq!(
+        setup.delivery,
+        Delivery::File {
+            archive: ".agentspace-setup-abcdefghij.tgz".to_string(),
+            localswim: ".agentspace-localswim-abcdefghij.gz".to_string(),
+        }
+    );
+}
+
+/// Each kind of run has steps, each named once, and `sync`'s and `bootstrap`'s are among the set-up's.
+#[test]
+fn every_platforms_sync_and_bootstrap_do_steps_of_its_set_up() {
+    for platform in ["linux/arm64", "linux/amd64", "windows/amd64"] {
+        let setup = seam(platform).host_setup("abcdefghij").unwrap();
+        for steps in [setup.steps, setup.sync_steps, setup.bootstrap_steps] {
+            assert!(!steps.is_empty(), "{platform}");
+            for (n, step) in steps.iter().enumerate() {
+                assert!(!steps[..n].contains(step), "{platform}: {step} twice");
+                assert!(setup.steps.contains(step), "{platform}: {step}");
+            }
+        }
     }
 }
 

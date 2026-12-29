@@ -14,36 +14,6 @@ use std::net::Ipv4Addr;
 
 use crate::{CallerFailure, Failure};
 
-/// How one script reaches a host and runs there (operator.md, The platform seam, the bootstrap
-/// row).
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum ScriptDelivery {
-    /// Sent on one ssh's stdin, with `remote_command` as that ssh's remote command (both Linux
-    /// platforms: `box/bootstrap.sh`, run by `bash` as the login user).
-    Stdin {
-        /// The remote command, the last argument of the ssh.
-        remote_command: String,
-    },
-    /// Copied with one `scp` into the login user's home as `remote_name`, then run by one ssh
-    /// whose remote command is `remote_command`, which also removes the copy (`windows/amd64`:
-    /// `box/windows/bootstrap.ps1`, run under Windows PowerShell 5.1 with `-File`).
-    CopyThenRun {
-        /// The copy's name in the login user's home.
-        remote_name: String,
-        /// The remote command that runs the copy and removes it.
-        remote_command: String,
-    },
-}
-
-/// A platform's bootstrap (operator.md, The platform seam, the bootstrap row).
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Bootstrap {
-    /// The script's bytes, carried in the program.
-    pub script: &'static [u8],
-    /// How it reaches the host.
-    pub delivery: ScriptDelivery,
-}
-
 /// Where a platform's localswim CLI is built for and installed (operator.md, The platform seam,
 /// the sync row).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -57,68 +27,59 @@ pub struct LocalswimTarget {
     pub file_name: &'static str,
 }
 
-/// A platform's sync (operator.md, The platform seam, the sync row; sync on a Windows host).
+/// What a platform's host is given (operator.md, The platform seam, the sync row).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SyncPlan {
-    /// The host agent's files, each as its name under the staging folder and its bytes: the files
-    /// of `box/system` on Linux, of `box/windows/` on Windows, carried in the program.
+    /// The host agent's files, each as its name and its bytes: the files of `box/system` on Linux, of
+    /// `box/windows/` on Windows, carried in the program.
     pub files: &'static [(&'static str, &'static [u8])],
-    /// The staging folder, as `scp` names it after `<alias>:`: `.agentspace-system`, relative to
-    /// the login user's home, on both Linux and Windows (D181 H8). The Linux remote commands name
-    /// it `~/.agentspace-system`.
-    pub staging: String,
-    /// The remote command that installs from the staging folder, in the platform's remote form
-    /// ([`HostPlatform::remote_command`]).
-    pub install_command: String,
-    /// The remote command that clears the staging folder before the copy, in the same form, or
-    /// `None` where the platform's install needs none.
-    pub clear_command: Option<String>,
-    /// The remote command, in the platform's remote form, that makes the folder `CLAUDE.md` is
-    /// copied into (`mkdir -p ~/.claude` on Linux; `<home>\.claude` made on Windows) (pin P9 of
-    /// v0.12-T03).
-    pub claude_folder_command: String,
-    /// Where `CLAUDE.md` is copied to, as `scp` names it.
-    pub claude_md_path: String,
-    /// The remote command, in the platform's remote form, that joins agentspace's preface and the
-    /// copied `CLAUDE.md` into the file Codex reads, `~/.codex/AGENTS.md` (D197 R3). `sync` runs it
-    /// at every run, after the copy or in its absence. Exit 3 MUST mean that the file there is not
-    /// agentspace's and was left alone. `None` on `windows/amd64`, where nothing runs (D97).
-    pub codex_rules_command: Option<String>,
-    /// The localswim CLI's build and install.
+    /// The localswim CLI's build.
     pub localswim: LocalswimTarget,
-    /// Where `scp` puts the built CLI before `localswim_install_command` runs, relative to the
-    /// login user's home: `.agentspace-localswim` on Linux (D181 H8; the remote commands name it
-    /// `~/.agentspace-localswim`), `.agentspace-localswim.exe` on Windows (pin P9 of v0.12-T03).
-    pub localswim_staging: String,
-    /// The remote command that installs the copied localswim CLI, in the platform's remote form.
-    pub localswim_install_command: String,
-    /// The file on the host that the install appends each of its warnings to, a line that starts
-    /// `install.sh: warning: ` or, on Windows, `install.ps1: warning: `, emptied as the install
-    /// begins, as `scp` names it, which a provisioning run's resync copies back after an install
-    /// that exited 0 (D138 S1, "Ruled a third time for #0350"):
-    /// `/var/lib/agentspace/install-warnings` on both Linux platforms, and from v1.15
-    /// `C:/ProgramData/agentspace/install-warnings` on `windows/amd64` (#0551). With `None` the
-    /// resync copies nothing back.
-    pub install_warnings_path: Option<String>,
 }
 
-/// What a provisioning run sets a host up with over two connections (D244 B3, D245 P3): the scripts
-/// that travel beside the sync row's files, and the two remote commands.
+/// How the bytes of one connection reach a host (D244 B3; #0652).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Delivery {
+    /// On the stdin of the one ssh that runs the command (both Linux platforms).
+    Stdin,
+    /// Copied by one `scp` first, then one ssh with an empty stdin runs the command, which removes the copy
+    /// (`windows/amd64`, whose ssh did not come to the end of a binary stdin on a real host). Each name is new
+    /// for every connection and relative to the login user's home.
+    File {
+        /// The copy of the first connection's archive.
+        archive: String,
+        /// The copy of the second connection's localswim CLI.
+        localswim: String,
+    },
+}
+
+/// What a host is set up with, brought up to date with and given its tools with, over two connections (D244 B3,
+/// D245 P3; #0647, #0652): the scripts that travel beside the sync row's files, the two remote commands, and the
+/// steps of each kind of run.
 ///
-/// **The first connection's stdin is one gzip'd tar.** Its first entry is `manifest.json`, then come
-/// [`HostSetup::scripts`], each file of [`SyncPlan::files`] as `system/<name>`, the CA's line as
-/// `system/agentspace_ca.pub`, and the laptop's `CLAUDE.md` under that name when there is one. The
-/// manifest is these lines and no other, each ending in one line feed:
+/// **What the first connection brings is one gzip'd tar.** Its first entry is `manifest.json`, then come
+/// `steps`, [`HostSetup::scripts`], each file of [`SyncPlan::files`] as [`HostSetup::files_folder`] and its name,
+/// the CA's line as `agentspace_ca.pub` in the same folder, and the laptop's `CLAUDE.md` under that name when
+/// there is one. The manifest is these lines and no other, each ending in one line feed:
 /// `{"format":1,"entries":[`, then `{"path":"<path>","sha256":"<64 lowercase hex digits>"}` for each
 /// other entry in its order, a comma after every one but the last, then `]}`. A path holds letters,
 /// digits, `.`, `_`, `-` and `/` alone, starts with none of `.`, `-` and `/`, and has no `..`.
 ///
-/// **Its stdout holds lines that start `agentspace-setup: ` and no other**, and everything else the
-/// host says goes to stderr. After that prefix a line is one of:
+/// **`steps` is one line**, the names of the steps to run with one space between, ending in one line feed. The
+/// host's script runs those alone, in its own order, and refuses an empty line, a name twice and a name that it
+/// does not know before it starts a step. Runs of other steps have other archives, so none joins the other.
+///
+/// **The first connection's stdout holds lines that start `agentspace-setup: ` and no other**, and everything
+/// else the host says goes to stderr. After that prefix a line is one of:
+/// - `waiting`: a run of another archive is under way, and this connection waits for its end before it has a run
+///   of its own. It is said once, as the wait begins, and is no line of a run: it comes before `begun`. It asks a
+///   reader for nothing, and says that the host was heard.
 /// - `begun <run>`: a run of the script on the host, `<run>` its own number, 1 to 20 digits. The lines
 ///   of that run follow **from its first**, also on a connection that found it under way.
-/// - `step <name>`: a step starts. `done <name> <seconds>`: it is done, in whole seconds.
-/// - `warning <text>`: a warning of the host's, without the `install.sh: warning: ` it is printed with.
+/// - `step <name>`: a step starts. `done <name> <seconds>`: it is done, in whole seconds. **Steps MAY overlap**, as
+///   they do on Windows.
+/// - `warning <text>`: a warning of the host's, without the name of the script it is printed with. **The host MUST
+///   have printed it on stderr too**, since a reader prints none of these lines.
 /// - `patch-failed`: this boot's patch run ended as failed. It fails nothing.
 /// - `failed <name> <seconds> <why>`: a step failed, and the run with it. Nothing follows it.
 /// - `finished <seconds>`: every step is done. Nothing follows it.
@@ -130,16 +91,28 @@ pub struct SyncPlan {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct HostSetup {
     /// The scripts of the archive that are not the sync row's, each as its path there and its bytes,
-    /// carried in the program: `setup.sh` and `bootstrap.sh` on Linux.
+    /// carried in the program: `setup.sh` and `bootstrap.sh` on Linux, none on Windows, whose scripts are
+    /// among the sync row's files.
     pub scripts: &'static [(&'static str, &'static [u8])],
-    /// The first connection's remote command, in the platform's remote form: it unpacks the archive on
-    /// its stdin into a new folder of the login user's that no one else can read, checks it, and runs
-    /// the set-up's script from it.
+    /// Where the sync row's files are in the archive: `system/` on Linux, and empty on Windows, whose
+    /// `setup.ps1` takes every file from beside itself.
+    pub files_folder: &'static str,
+    /// How each connection's bytes get there.
+    pub delivery: Delivery,
+    /// The first connection's remote command, in the platform's remote form: it unpacks the archive into a
+    /// new folder of the login user's, checks it, and runs the set-up's script from it.
     pub run_command: String,
-    /// The second connection's remote command, in the same form: it takes the gzip'd localswim CLI on
-    /// its stdin and puts it in place, whole or not at all. It MUST exit 0 only when it is there, and 255
-    /// when the stream was cut or the host told it to stop, which the run tries again as a lost connection.
+    /// The second connection's remote command, in the same form: it takes the gzip'd localswim CLI and puts
+    /// it in place, whole or not at all. It MUST exit 0 only when it is there, 3 when it came whole and could not be
+    /// put there, and 255 when what came was cut or the host told it to stop. Any exit but 0 and 3 is a lost
+    /// connection, which the run makes again.
     pub localswim_command: String,
+    /// The steps of a provisioning run, of `sync`, and of `bootstrap` by hand.
+    pub steps: &'static [&'static str],
+    pub sync_steps: &'static [&'static str],
+    pub bootstrap_steps: &'static [&'static str],
+    /// The file on the host that holds what the steps print, which a failure's message names.
+    pub output: &'static str,
 }
 
 /// A platform's patch messages (operator.md, The platform seam, the patch messages row).
@@ -267,8 +240,8 @@ pub trait HostPlatform: Sync {
     /// (`ubuntu`, `ubuntu`, `agent`; D95). Never stored in the registry or the alias.
     fn login_user(&self) -> &'static str;
 
-    /// Its Session Manager document, for `up`'s patch check, `sync`'s patch wait and the guard's
-    /// horizon (`AWS-RunShellScript` or `AWS-RunPowerShellScript`). On `windows/amd64` every Run
+    /// Its Session Manager document, for `up`'s patch check, the GPU setup's patch wait and the
+    /// guard's horizon (`AWS-RunShellScript` or `AWS-RunPowerShellScript`). On `windows/amd64` every Run
     /// Command is sent as a JSON value of `--parameters`, never the shorthand (pin P17 and P18 of
     /// v0.12-T02), which the caller does for every platform whose document this names.
     fn ssm_document(&self) -> &'static str;
@@ -280,20 +253,16 @@ pub trait HostPlatform: Sync {
     /// form fails with the row's message.
     fn remote_command(&self, script: &str) -> Result<String, Failure>;
 
-    /// Its bootstrap: the script and how it reaches the host.
-    fn bootstrap(&self) -> Result<Bootstrap, Failure>;
-
-    /// Its sync: the files, the staging folder and the remote steps around the copies.
+    /// Its host's files, and the localswim CLI's build.
     fn sync_plan(&self) -> Result<SyncPlan, Failure>;
 
-    /// Its set-up over two connections, which a provisioning run makes in place of `sync`, `bootstrap`
-    /// and the second `sync` (D244 B3). `None`, the default, for a platform that still takes those.
-    fn host_setup(&self) -> Result<Option<HostSetup>, Failure> {
-        Ok(None)
-    }
+    /// What a provisioning run, `sync` and `bootstrap` each send its host over two connections (D244 B3).
+    /// `stamp` is 10 lowercase letters and digits, and MUST be new for every connection: it names what is
+    /// copied. Nothing inside the archive MAY hold it, since a run is joined by the archive's own bytes.
+    fn host_setup(&self, stamp: &str) -> Result<HostSetup, Failure>;
 
-    /// Its patch check's question: the `commands` value that `up`'s wait and `sync`'s patch wait
-    /// send through [`HostPlatform::ssm_document`].
+    /// Its patch check's question: the `commands` value that `up`'s wait and the GPU setup's
+    /// wait after its restart send through [`HostPlatform::ssm_document`].
     fn patch_check_command(&self) -> Result<String, Failure>;
 
     /// Its patch messages.

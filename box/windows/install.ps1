@@ -1,29 +1,27 @@
-# install.ps1: sync's installer for a Windows host, the counterpart of install.sh (D96; N1, pin
-# P15), run by sync's row 4 as agent, elevated, from the staging folder <home>\.agentspace-system
-# (docs/operator.md, Windows hosts, What the install does). Safe to run again: every sync runs it.
+# install.ps1: the installer for a Windows host, the counterpart of install.sh (D96; N1, pin P15), run
+# by setup.ps1 as agent, elevated, from the unpacked archive (docs/operator.md, Windows hosts, What the
+# install does). Safe to run again: every sync runs it.
 #
 # It starts under Windows PowerShell 5.1, puts PowerShell 7 in place when it is missing, and runs
 # the rest of itself under PowerShell 7, so this whole file is written in Windows PowerShell 5.1's
 # syntax. RFC 2119 keywords; the capitals are load-bearing.
 #
-#   install.ps1                   Every step below, as every sync runs it.
-#   install.ps1 -Only host        Steps 1 to 9 and 11, but not what `tools` does. It leaves install-warnings as it
-#                                 is, but for the lines it adds, as the two forms below do.
-#   install.ps1 -Only cloudwatch  Step 10 alone. It MUST NOT need anything that `host` does.
-#   install.ps1 -Only tools       What waits for the tools: step 7, step 8's git half, and step 6 once more, for the
-#                                 folders of the tools that are there as well.
+#   install.ps1 -Only host        Steps 1 to 9 and 11, but not what `tools` does.
+#   install.ps1 -Only cloudwatch  Steps 1 and 10. It MUST NOT need anything that `host` does.
+#   install.ps1 -Only tools       What waits for the tools: step 1, step 7, step 8's git half, and step 6 once more, for
+#                                 the folders of the tools that are there as well.
 #
-# The three forms are setup.ps1's, which runs them beside the bootstrap's. Any other argument is one line on
-# stderr and exit 1, before anything is done. In order:
+# It installs one part at a time, and setup.ps1 runs the three beside the bootstrap's tools. No argument, or any
+# other, is one line on stderr and exit 1, before anything is done. The steps:
 #   1. Under Windows PowerShell 5.1: installs PowerShell 7 when C:\Program Files\PowerShell\7\pwsh.exe
 #      is missing or its last install was cut off, from the release $PowerShell7Version names, its x64 MSI checked against
 #      $PowerShell7MsiSha256 before it runs, then runs itself again under PowerShell 7, by that full
 #      path, with the same arguments, and exits with that run's status.
 #   2. Fails at once if agentspace_ca.pub is missing or empty beside itself, or is not one
 #      ssh-ed25519 key on one line (D181 H2).
-#   3. Makes C:\ProgramData\agentspace with its own access rules, and empties install-warnings there,
-#      the file each `install.ps1: warning: ` line is also added to: a provisioning run's resync copies
-#      it back to the laptop and logs its lines (D138 S1, as on Linux; #0551).
+#   3. Makes C:\ProgramData\agentspace with its own access rules. Each `install.ps1: warning: ` line is also
+#      added to install-warnings there, which setup.ps1 empties before its first step, and whose lines it gives
+#      as the set-up's `warning` lines. No part MAY empty it, since the parts beside it write there too.
 #   4. Installs the host agent's files from beside itself into that folder, and makes the proof of life's
 #      file, C:\ProgramData\agentspace\alive, when it is missing, with an access rule that lets
 #      BUILTIN\Users write it (D153 F12; D156 T9).
@@ -60,7 +58,7 @@
 #
 # The test seam (docs/operator.md, Windows hosts, The tests' seams; pins P17 and P18):
 # AGENTSPACE_INSTALL_ONLY set to sshd-config, AGENTSPACE_SSHD_CONFIG and
-# AGENTSPACE_SSHD_TEST_PROGRAM, set together or not at all. Set, steps 1 to 8, 10 and 11 are skipped
+# AGENTSPACE_SSHD_TEST_PROGRAM, set together or not at all. Set, no -Only is needed, steps 1 to 8, 10 and 11 are skipped
 # and step 9's edit runs alone, on the file AGENTSPACE_SSHD_CONFIG names, beside which the CA file
 # is agentspace_ca.pub. sshd.exe -t -f <file> is the named program given the temporary file's full
 # path as its one argument, and sshd -T for the PerSourcePenalties probe is the same program given
@@ -371,21 +369,21 @@ if (-not $underSeam -and -not (Test-AgentspaceHostAgent ([System.Security.Princi
     exit 1
 }
 
-# The arguments: none, or -Only and one part's name. $only is empty for the whole install.
+# The arguments: -Only and one part's name. Only the seam, which names its own step, goes without them.
 $only = ''
-if ($args.Count -gt 0) {
+if (-not $underSeam -or $args.Count -gt 0) {
     if ($args.Count -ne 2 -or [string]$args[0] -ne '-Only' -or @('host', 'cloudwatch', 'tools') -notcontains [string]$args[1]) {
-        Write-AgentspaceError 'install.ps1: It takes no argument, or -Only and one of host, cloudwatch and tools; nothing was done'
+        Write-AgentspaceError 'install.ps1: It takes -Only and one of host, cloudwatch and tools; nothing was done'
         exit 1
     }
     $only = [string]$args[1]
 }
 
-# Every form adds its warnings to this file. Step 3 empties it, but only for the whole install.
+# Every part adds its warnings to this file, and setup.ps1 empties it.
 $installWarnings = Join-Path $agentspaceDir 'install-warnings'
 
 # Writes a warning, a line that starts `install.ps1: warning: `, to stderr and adds it to
-# $installWarnings. Another form that runs beside this one may have the file open, so it is tried for
+# $installWarnings. Another part that runs beside this one may have the file open, so it is tried for
 # half a second. A line that cannot be added is on stderr alone, and changes neither the install nor its
 # exit status. It writes a file, so it MUST stay after the account guard, and nothing before the guard
 # MAY call it.
@@ -1126,7 +1124,7 @@ function Install-AgentspaceCloudWatchAgent([string]$Version, [string]$Sha256, [s
     return ($doneLine + $how + ')')
 }
 
-# Step 10 as the whole install and -Only cloudwatch run it (D120, D121). A failure is one warning line on
+# Step 10 as -Only cloudwatch runs it (D120, D121). A failure is one warning line on
 # stderr and changes nothing else, so the exit status stays the other steps' and the host stays usable without
 # memory in the console; the next sync tries again.
 function Invoke-AgentspaceCloudWatchStep {
@@ -1138,7 +1136,7 @@ function Invoke-AgentspaceCloudWatchStep {
     }
 }
 
-# Step 8's git half as the whole install and -Only tools run it. A failure is one warning line, as step 10's is.
+# Step 8's git half as -Only tools runs it. A failure is one warning line, as step 10's is.
 function Invoke-AgentspaceGitHelperStep {
     try {
         Write-AgentspaceOut (Set-AgentspaceGitHubHelper $gitExe $ghExe)
@@ -1176,6 +1174,8 @@ if ($only -eq 'tools') {
     exit 0
 }
 
+# -Only host: every step from here on.
+
 # 2. sync sends the CA's public key beside these files; it is never in the repository (D17).
 $caSource = Join-Path $PSScriptRoot 'agentspace_ca.pub'
 Test-AgentspaceCaFile $caSource
@@ -1185,9 +1185,6 @@ foreach ($folder in @($agentspaceDir, (Join-Path $agentspaceDir 'bin'), (Join-Pa
     if (-not (Test-Path -LiteralPath $folder -PathType Container)) { New-Item -ItemType Directory -Path $folder -Force | Out-Null }
 }
 Set-AgentspaceFolderRules $agentspaceDir
-# The whole install's warnings are this run's alone: a file that cannot be emptied changes nothing else. A part
-# leaves the lines of the parts beside it.
-if (-not $only) { try { [IO.File]::WriteAllText($installWarnings, '') } catch { } }
 
 # 4. The host agent's files, each replaced; idle.conf only when it differs.
 $installs = @(
@@ -1238,15 +1235,10 @@ Write-AgentspaceOut 'Installed: proof of life, agentspace-touch and the proof fi
 # 5. Windows Update's own installs and restarts off again, for a policy changed by hand.
 Set-AgentspaceUpdatePolicy
 
-# 6. The machine PATH: agentspace's bin, then agent's .local\bin and AppData\Roaming\npm. The whole install looks for
-# the installed tools' folders too; -Only host runs beside their installers and leaves them to -Only tools.
+# 6. The machine PATH: agentspace's bin, then agent's .local\bin and AppData\Roaming\npm. The installed tools' folders
+# are -Only tools', since this runs beside their installers, and so is step 7.
 $agentProfile = Get-AgentspaceAgentProfile
-$pathFolders = @(Get-AgentspaceToolFolders $agentProfile)
-if ($only -eq '') { $pathFolders += @(Get-AgentspaceInstalledFolders) }
-Update-AgentspaceMachinePath $pathFolders 'agentspace''s and agent''s tool folders'
-
-# 7. DefaultShell's rule, which -Only host leaves to -Only tools.
-if ($only -ne 'host') { Write-AgentspaceOut ('Installed: the login shell is ' + (Set-AgentspaceDefaultShell)) }
+Update-AgentspaceMachinePath @(Get-AgentspaceToolFolders $agentProfile) 'agentspace''s and agent''s tool folders'
 
 # 8. The scheduled tasks, each in \agentspace\, as SYSTEM with the highest privileges, starting
 # PowerShell 7 by its full path, and never a second instance while one runs (N21).
@@ -1356,23 +1348,19 @@ $idleState = [string](Get-ScheduledTask -TaskPath $taskPath -TaskName 'agentspac
 $patchState = [string](Get-ScheduledTask -TaskPath $taskPath -TaskName 'agentspace-patch').State
 Write-AgentspaceOut ('Installed: idle check (task ' + $idleState + '), patch at boot (task ' + $patchState + ')')
 
-# Then gh and git use the project's GitHub token (D206 K; #0551). sshd is not restarted for GH_CONFIG_DIR:
-# on Windows Server 2025 the next new ssh session saw a machine variable set while sshd was running
-# (host B, 2026-12-25). A failure of either is one warning line on stderr and does not stop the steps after it,
-# as step 10's does not, and the next sync tries again.
+# Then gh's folder, for the project's GitHub token (D206 K; #0551); git's half is -Only tools'. sshd is not
+# restarted for GH_CONFIG_DIR: on Windows Server 2025 the next new ssh session saw a machine variable set while sshd was running
+# (host B, 2026-12-25). A failure is one warning line on stderr and does not stop the steps after it, and the next
+# sync tries again.
 try {
     $ghFolderLine = Install-AgentspaceGhFolder $agentProfile { [Environment]::GetEnvironmentVariable('GH_CONFIG_DIR', 'Machine') } { param($value) [Environment]::SetEnvironmentVariable('GH_CONFIG_DIR', $value, 'Machine') }
     Write-AgentspaceOut $ghFolderLine
 } catch {
     Write-AgentspaceWarning ('install.ps1: warning: gh''s folder was not set up: ' + ($_.Exception.Message -replace '\s+', ' ') + '; gh may not use the project''s GitHub token, the host is usable, and the next sync tries again')
 }
-if ($only -ne 'host') { Invoke-AgentspaceGitHelperStep }
 
 # 9. The CA's public key and sshd_config's agentspace lines.
 Install-AgentspaceSshdConfig $hostSshdConfig ''
-
-# 10. The CloudWatch agent, which -Only host leaves to -Only cloudwatch.
-if ($only -ne 'host') { Invoke-AgentspaceCloudWatchStep }
 
 # Last, the status of step 11's start.
 if ($patchRefused) { exit 1 }

@@ -13,9 +13,6 @@ use std::fs;
 use super::Rig;
 use super::times::parse_utc;
 
-/// What step 6's line says after `<time> ` when its patch wait ended on `failed`, exactly.
-pub const PATCH_FAILED_LINE: &str = "sync done; the patch run failed, see the host's journal";
-
 /// What the log says of a new host in us-east-2 when the region has no `agentspace-shared`, which is how
 /// the stand-ins answer (#0646).
 pub const UNSHARED: &str = "This host's stack makes its own role and security group, about 2 minutes longer: us-east-2 has no stack agentspace-shared; 'agentspace-operator shared -Region us-east-2' makes one.";
@@ -23,7 +20,7 @@ pub const UNSHARED: &str = "This host's stack makes its own role and security gr
 /// The steps of a set-up on the host, in their order. The nth takes n seconds in a scripted run.
 pub const SETUP_STEPS: [&str; 5] = ["install", "patch", "bootstrap", "swap", "rules"];
 
-/// The last line of a Linux host's set-up whose patch run failed, after `<time> `, exactly.
+/// The last line of a set-up whose patch run failed, after `<time> `, exactly.
 pub const SETUP_PATCH_FAILED_LINE: &str =
     "setup done; the patch run failed, see the host's journal";
 
@@ -35,7 +32,7 @@ pub fn setup_names() -> Vec<String> {
     names
 }
 
-/// The names of a full run's own lines on a Linux host whose set-up was good, `after` being those after it.
+/// The names of a full run's own lines on a host whose set-up was good, `after` being those after it.
 pub fn run_names(after: &[&str]) -> Vec<String> {
     let mut names: Vec<String> = ["run begun", "deploy done", "start done"]
         .map(String::from)
@@ -58,8 +55,8 @@ pub struct LogLine {
     pub reason: Option<String>,
     /// The line without its time and its `seconds`, which no test can know ahead.
     pub text: String,
-    /// Whether the line is step 6's `sync done; the patch run failed, see the host's journal`
-    /// (operator.md, provision, Its log; pin P27), or a set-up's `setup done` with the same words.
+    /// Whether the line is a set-up's `setup done; the patch run failed, see the host's journal`
+    /// (operator.md, provision, Its log; pin P27).
     pub patch_failed: bool,
 }
 
@@ -95,10 +92,7 @@ pub fn parse_log_line(line: &str) -> Option<LogLine> {
         None => rest.to_string(),
     };
     // The one line of a step with more after `done` (operator.md, provision, Its log; pin P27).
-    if [PATCH_FAILED_LINE, SETUP_PATCH_FAILED_LINE].contains(&rest)
-        && seconds.is_some()
-        && reason.is_none()
-    {
+    if rest == SETUP_PATCH_FAILED_LINE && seconds.is_some() && reason.is_none() {
         return Some(LogLine {
             time,
             step: rest.split_once(' ')?.0.to_string(),
@@ -112,17 +106,8 @@ pub fn parse_log_line(line: &str) -> Option<LogLine> {
     }
     let (step, rest) = rest.split_once(' ')?;
     if ![
-        "run",
-        "deploy",
-        "start",
-        // From v1.19 (D244 B3): a Linux host's set-up, in place of `sync`, `bootstrap` and `resync`.
-        "setup",
-        "sync",
-        "bootstrap",
-        // From v1.0-T05 (D132): the second sync after the bootstrap.
-        "resync",
-        "record",
-        "place",
+        "run", "deploy", "start", // The host's set-up (D244 B3).
+        "setup", "record", "place",
     ]
     .contains(&step)
     {
@@ -150,9 +135,9 @@ pub fn parse_log_line(line: &str) -> Option<LogLine> {
     {
         return None;
     }
-    // `warning` is `resync`'s, from v1.2 (D138 S1), and `setup`'s: one line for each warning of the
+    // `warning` is `setup`'s: one line for each warning of the
     // install's, before the step's `done` or `failed`.
-    if outcome == "warning" && !["resync", "setup"].contains(&step) {
+    if outcome == "warning" && step != "setup" {
         return None;
     }
     // `aws` is `deploy`'s alone, from v1.13: AWS's reason for a failed stack deploy, just before the

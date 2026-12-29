@@ -1,0 +1,12 @@
+diff --git a/crates/agentspace-sync/src/setup.rs b/crates/agentspace-sync/src/setup.rs
+--- a/crates/agentspace-sync/src/setup.rs
++++ b/crates/agentspace-sync/src/setup.rs
+@@ -765,7 +765,7 @@
+                 on.id,
+                 on.what.goes_on(),
+                 on.key.operator_alias(),
+-                on.platform.patch_messages().log_command
++                "journalctl -u agentspace-patch"
+             ));
+         }
+         Line::Failed { name, why } => return Some(Last::Failed(name, why)),

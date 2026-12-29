@@ -64,7 +64,7 @@
           "$ref": "#/$defs/time"
         },
         "full_run_at": {
-          "description": "From v1.06 (D162 Q2): the end of the host's last full provisioning run that succeeded by D77 and whose resync logged resync done, UTC, the same string that run wrote as last_success_at. Written with fingerprint, in one write, by that run alone; removed with fingerprint by a run's step 4.2 and by every person's deploy. From v1.19 a run that only changes the host's size puts both back as it read them, once its deploy has succeeded (D244 B4). A quick start, sync, the driver and the ProxyCommand keep it as read. Written after last_success_at. See docs/state.md, \"The host registry\".",
+          "description": "From v1.06 (D162 Q2): the end of the host's last full provisioning run that succeeded by D77 and whose set-up logged setup done, UTC, the same string that run wrote as last_success_at. Written with fingerprint, in one write, by that run alone; removed with fingerprint by a run's step 4.2 and by every person's deploy. From v1.19 a run that only changes the host's size puts both back as it read them, once its deploy has succeeded (D244 B4). A quick start, sync, the driver and the ProxyCommand keep it as read. Written after last_success_at. See docs/state.md, \"The host registry\".",
           "$ref": "#/$defs/time"
         },
         "fingerprint": {

@@ -1,0 +1,12 @@
+diff --git a/box/windows/setup.ps1 b/box/windows/setup.ps1
+--- a/box/windows/setup.ps1
++++ b/box/windows/setup.ps1
+@@ -508,7 +508,7 @@
+ function Invoke-AgentspaceRules([hashtable]$Step) {
+     $from = Join-Path $PSScriptRoot 'CLAUDE.md'
+     try {
+-        if ([IO.File]::Exists($from)) {
++        if ($false) {
+             $claudeFolder = Join-Path $homeFolder '.claude'
+             [void][IO.Directory]::CreateDirectory($claudeFolder)
+             Invoke-AgentspaceTries { [IO.File]::Copy($from, (Join-Path $claudeFolder 'CLAUDE.md'), $true) }

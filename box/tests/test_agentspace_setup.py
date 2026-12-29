@@ -1,4 +1,4 @@
-"""Tests for a new Linux host's set-up over two connections (E1.19-T01-S02, #0647; D244 B3, D245 P2, P3):
+"""Tests for a Linux host's set-up, sync and bootstrap over two connections (#0647, #0652; D244 B3, D245 P2, P3):
 box/setup.sh, and the two remote commands that crates/agentspace-platforms gives.
 
 RFC 2119 keywords; the capitals are load-bearing.
@@ -39,6 +39,8 @@ import unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.normpath(os.path.join(HERE, os.pardir, os.pardir))
+# How often the test of commands at the same moment is done over. A loaded run asks for more.
+ROUNDS = int(os.environ.get("AGENTSPACE_SETUP_ROUNDS", "4"))
 SETUP = os.path.abspath(os.environ.get("AGENTSPACE_SETUP_SH", os.path.join(REPO, "box", "setup.sh")))
 FIXTURES = os.path.abspath(os.environ.get(
     "AGENTSPACE_SETUP_FIXTURES", os.path.join(REPO, "crates", "agentspace-platforms", "src", "fixtures.rs")))
@@ -46,8 +48,10 @@ AS_ROOT = os.geteuid() == 0
 PREFIX = "agentspace-setup: "
 SECONDS = 40
 STEPS = ["install", "patch", "bootstrap", "swap", "rules"]
+SYNC_STEPS = ["install", "patch", "swap", "rules"]
 FIRST_PATH = "/usr/bin:/bin:/first"
 UNREAD = "warning The install's warnings could not be read back from the host."
+SAID_UNREAD = "setup.sh: warning: " + UNREAD[len("warning "):] + "\n"
 NOT_OURS = ("warning ~/.codex/AGENTS.md on the instance is not agentspace's, so it was left alone and Codex "
             "does not get the global rules there.")
 NO_RULES = ("warning Codex's rules on the instance could not be brought up to date; the set-up goes on without "
@@ -322,16 +326,18 @@ class Case(unittest.TestCase):
                 self.fail("Not seen in time: " + why)
             time.sleep(0.01)
 
-    def files(self, claude=b"# Made-up rules\n"):
+    def files(self, claude=b"# Made-up rules\n", steps=" ".join(STEPS) + "\n"):
         files = [("setup.sh", read(SETUP).encode()), ("bootstrap.sh", self.script(BOOTSTRAP).encode()),
                  ("system/install.sh", self.script(INSTALL).encode())]
+        if steps is not None:
+            files.append(("steps", steps.encode()))
         return files + ([("CLAUDE.md", claude)] if claude is not None else [])
 
-    def folder(self, claude=b"# Made-up rules\n", setup=None):
+    def folder(self, setup=None, **options):
         """An unpacked archive, as the remote command leaves it."""
         self.made += 1
         folder = os.path.join(self.home, ".agentspace-setup.%010d" % self.made)
-        files = self.files(claude)
+        files = self.files(**options)
         if setup is not None:
             files[0] = ("setup.sh", self.script(setup).encode())
         os.mkdir(folder, 0o700)
@@ -378,8 +384,12 @@ class Case(unittest.TestCase):
         lines = [re.sub(r"^(done [a-z]+|finished) [0-9]+$", r"\1 S", line) for line in lines]
         return [re.sub(r"^(failed [a-z]+) [0-9]+ ", r"\1 S ", line) for line in lines]
 
-    WHOLE = (["begun N"] + [line for step in STEPS for line in ("step " + step, "done %s S" % step)]
-             + ["finished S"])
+    @staticmethod
+    def whole(steps):
+        """The lines of a good run of those steps."""
+        return ["begun N"] + [line for step in steps for line in ("step " + step, "done %s S" % step)] + ["finished S"]
+
+    WHOLE = whole.__func__(STEPS)
 
     def upto(self, step):
         """The lines of a run up to the one that says a step starts."""
@@ -440,6 +450,70 @@ class WholeRun(Case):
     def uptime(self):
         text = read(os.path.join(self.root, "proc/uptime"))
         return int(text.split(".")[0]) if text else 0
+
+
+class Steps(Case):
+    """The archive's file `steps`, which names what a run does."""
+
+    def test_only_the_named_steps_are_run_in_the_scripts_own_order(self):
+        # (plants su35-every-step, su36-order-as-asked)
+        kinds = [
+            (SYNC_STEPS, ["install.sh --no-swap", "install.sh --swap-only", "agentspace-codex-rules"]),
+            (["bootstrap"], ["bootstrap.sh"]),
+            (["patch"], []),
+        ]
+        for steps, calls in kinds:
+            for asked in (steps, steps[::-1]):
+                with self.subTest(asked):
+                    self.set("calls")
+                    code, lines, err = self.start(steps=" ".join(asked) + "\n")
+                    self.assertEqual((code, self.plain(lines)), (0, self.whole(steps)), err)
+                    self.assertEqual(self.calls(), ["systemd-run"] + calls)
+                    self.assertEqual(self.folders(), [])
+
+    def test_a_bootstrap_alone_needs_no_warnings_file_and_writes_no_rules(self):
+        write(os.path.join(self.root, "etc/environment"), "PATH=%s\n" % FIRST_PATH)
+        code, lines, _ = self.start(steps="bootstrap\n")
+        self.assertEqual((code, self.plain(lines)), (0, self.whole(["bootstrap"])))
+        self.assertFalse(os.path.exists(os.path.join(self.home, ".claude")))
+
+    def test_steps_that_are_not_in_their_form_are_refused_before_any_step(self):
+        # (plants su37-no-steps-is-all, su38-unknown-is-dropped, su39-twice-is-once)
+        form = "the archive's steps are not one line of names"
+        for steps, why in (
+                (None, "the archive has no steps"),
+                ("", form), ("\n", form), ("install", form), ("install\npatch\n", form), ("install\n\n", form),
+                ("install  patch\n", form), (" install\n", form), ("install \n", form), ("install\r\n", form),
+                ("install\tpatch\n", form), ("*\n", form),
+                ("install node\n", "the step 'node' is not one this host knows"),
+                ("install install patch\n", "the step 'install' is named twice"),
+                ("patch install patch\n", "the step 'patch' is named twice")):
+            with self.subTest(steps):
+                code, lines, err = self.start(steps=steps)
+                self.assertEqual((code, lines), (1, ["failed unpack 0 " + why]), err)
+                self.assertEqual((self.folders(), self.calls()), ([], []))
+
+    def test_other_steps_are_another_run_which_waits(self):
+        # (plant su18-joins-any-archive)
+        self.set("hold-bootstrap")
+        first = self.connect(self.folder())
+        self.until(lambda: self.events() and self.events()[-1] == "step bootstrap", "the first run")
+        second = self.connect(self.folder(steps=" ".join(SYNC_STEPS) + "\n"))
+        time.sleep(0.5)
+        self.assertEqual(self.calls().count("systemd-run"), 1, "It waits")
+        self.unset("hold-bootstrap")
+        self.assertEqual(self.plain(self.finish(first)[1]), self.WHOLE)
+        self.assertEqual(self.plain(self.finish(second)[1]), ["waiting"] + self.whole(SYNC_STEPS))
+
+    def test_a_syncs_warnings_are_sent_and_its_install_is_run_once(self):
+        # (plant su43-sync-installs-twice)
+        self.set("warnings-install", "install.sh: warning: a download failed\n")
+        self.set("warnings-swap", "install.sh: warning: the swap\n")
+        lines = self.start(steps=" ".join(SYNC_STEPS) + "\n")[1]
+        self.assertEqual([line for line in lines if line.startswith("warning ")],
+                         ["warning a download failed", "warning the swap"])
+        self.assertEqual(self.calls()[1:], ["install.sh --no-swap", "install.sh --swap-only",
+                                            "agentspace-codex-rules"])
 
 
 class FailedStep(Case):
@@ -603,6 +677,22 @@ class Warnings(Case):
         self.set("no-warnings-file")
         self.assertEqual(self.warned(), [UNREAD, "done install 0", "done swap 0"])
 
+    def test_each_warning_of_the_run_is_in_what_a_person_sees(self):
+        # (plant su44-warning-unseen) The laptop prints the output, and no `warning` line.
+        self.set("warnings-install", "install.sh: warning: a download failed\n")
+        self.set("warnings-once")
+        self.set("exit-again", "7")
+        self.set("exit-rules", "1")
+        self.set("exit-codex", "1")
+        _, lines, err = self.start()
+        own = [line[len("warning "):] for line in lines if line.startswith("warning ")]
+        self.assertEqual(own.pop(0), "a download failed", "The install prints this one itself")
+        self.assertEqual(len(own), 3)
+        for text in own:
+            self.assertEqual(err.count("setup.sh: warning: %s\n" % text), 1, text)
+        self.set("no-warnings-file")
+        self.assertEqual(self.start()[2].count(SAID_UNREAD), 1)
+
     def test_a_file_that_cannot_be_read_is_one_warning(self):
         path = os.path.join(self.root, "var/lib/agentspace/install-warnings")
         write(path, "", 0o200)
@@ -736,15 +826,31 @@ class LostAndAgain(Case):
 
     def test_the_next_start_is_a_run_of_its_own_and_removes_what_the_killed_one_left(self):
         # (plant su14-old-lines-kept, su15-folders-left)
-        child, _ = self.hold_in("install")
+        child, folder = self.hold_in("install")
         self.units[0].kill()
         _, first, _ = self.finish(child)
         self.assertEqual(len(self.folders()), 1, "A kill leaves the folder")
         self.unset("hold-install")
+        self.age(folder, 125)
         code, second, _ = self.start()
         self.assertEqual((code, self.plain(second)), (0, self.WHOLE))
         self.assertNotEqual(first[0], second[0], "Each run has a number of its own")
         self.assertEqual(self.folders(), [])
+
+    def age(self, folder, minutes):
+        then = time.time() - 60 * minutes
+        os.utime(folder, (then, then))
+
+    def test_a_start_leaves_every_folder_of_the_last_2_hours(self):
+        # (plant su42-sweeps-young) Another connection may still unpack there, or wait with its own archive.
+        young, old, unpacking = self.folder(), self.folder(), self.folder()
+        self.age(young, 115)
+        self.age(old, 125)
+        code, lines, _ = self.start()
+        self.assertEqual((code, self.plain(lines)), (0, self.WHOLE))
+        self.assertEqual(self.folders(), sorted(map(os.path.basename, (young, unpacking))))
+        for folder in (young, unpacking):
+            self.assertTrue(os.path.exists(os.path.join(folder, "setup.sh")))
 
     def test_after_a_restart_of_the_host_everything_is_done_again(self):
         child, _ = self.hold_in("install")
@@ -780,7 +886,7 @@ class Connections(Case):
         self.assertEqual(self.calls().count("systemd-run"), 1)
 
     def test_one_with_another_archive_waits_and_then_makes_its_own_run(self):
-        # (plant su18-joins-any-archive)
+        # (plants su18-joins-any-archive, su45-waits-unsaid)
         first, folder = self.hold_in("bootstrap")
         other = self.folder(claude=b"Other rules\n")
         second = self.connect(other)
@@ -790,10 +896,33 @@ class Connections(Case):
         self.unset("hold-bootstrap")
         one, two = self.finish(first), self.finish(second)
         self.assertEqual((one[0], self.plain(one[1])), (0, self.WHOLE))
-        self.assertEqual((two[0], self.plain(two[1])), (0, self.WHOLE))
-        self.assertNotEqual(one[1][0], two[1][0])
+        self.assertEqual((two[0], self.plain(two[1])), (0, ["waiting"] + self.WHOLE), "It is said once")
+        self.assertNotEqual(one[1][0], two[1][1])
         self.assertIn("Waiting for another set-up", two[2])
         self.assertEqual(read(os.path.join(self.home, ".claude/CLAUDE.md")), "Other rules\n")
+
+    def test_the_wait_is_said_as_it_begins(self):
+        # The laptop gives up on a host that says nothing for 10 minutes, and a run may take longer than that.
+        first, _ = self.hold_in("bootstrap")
+        second = self.connect(self.folder(claude=b"Other rules\n"))
+        self.assertEqual(second.stdout.readline(), (PREFIX + "waiting\n").encode())
+        self.assertIsNone(first.poll())
+        self.unset("hold-bootstrap")
+        self.finish(first)
+        self.assertEqual(self.plain(self.finish(second)[1]), self.WHOLE)
+
+    def test_three_connections_with_archives_of_their_own_each_get_their_run(self):
+        # (plant su42-sweeps-young) The run that ends the wait of one MUST NOT take the folder of the other.
+        first, _ = self.hold_in("bootstrap")
+        others = [self.connect(self.folder(claude=text)) for text in (b"Second\n", b"Third\n")]
+        for other in others:
+            self.assertEqual(other.stdout.readline(), (PREFIX + "waiting\n").encode())
+        self.unset("hold-bootstrap")
+        self.finish(first)
+        for other in others:
+            code, lines, err = self.finish(other)
+            self.assertEqual((code, self.plain(lines)), (0, self.WHOLE), err)
+        self.assertEqual(self.folders(), [])
 
     def test_a_connection_that_ends_leaves_the_run_and_its_folder(self):
         # (plant su19-folder-goes-with-the-connection)
@@ -826,8 +955,8 @@ class Connections(Case):
         time.sleep(0.3)
         self.set("unit-state", "inactive\n")
         code, lines, _ = self.finish(child)
-        self.assertEqual((code, self.plain(lines)), (0, self.WHOLE))
-        self.assertNotEqual(lines[0], "begun 1")
+        self.assertEqual((code, self.plain(lines)), (0, ["waiting"] + self.WHOLE))
+        self.assertNotEqual(lines[1], "begun 1")
 
     def test_a_slow_follower_reads_its_own_runs_end_and_nothing_of_the_next(self):
         # (plant su21-follows-the-name)
@@ -1029,6 +1158,28 @@ class RemoteCommand(Case):
                 self.assertEqual((code, self.plain(lines)), (0, self.WHOLE), err)
                 self.assertEqual(self.folders(), [])
 
+    def test_commands_at_the_same_moment_each_get_their_run(self):
+        # (plant su42-sweeps-young) A run that begins MUST NOT take the folder that another command still unpacks,
+        # checks or waits with. A run of its own is asked for by each, since each has other files.
+        for turn in range(ROUNDS):
+            with self.subTest(turn=turn):
+                ended = {}
+
+                def one(number):
+                    rules = os.urandom(200000 * number)
+                    time.sleep(0.02 * number * (turn % 4))
+                    ended[number] = self.send(archive(self.files(claude=rules)))
+
+                threads = [threading.Thread(target=one, args=(number,)) for number in (1, 2, 3)]
+                for thread in threads:
+                    thread.start()
+                for thread in threads:
+                    thread.join()
+                for number, (code, lines, err) in sorted(ended.items()):
+                    self.assertEqual((code, lines[-1:] and lines[-1].split()[0]), (0, "finished"),
+                                     "%d: %s %s" % (number, lines, err))
+                self.assertEqual((len(ended), self.folders()), (3, []))
+
     def test_the_folder_is_the_users_alone_and_new(self):
         self.send(archive(self.files()))
         asked = self.got("calls-sudo").splitlines()
@@ -1040,7 +1191,7 @@ class RemoteCommand(Case):
                  if re.match(r"^[-dl][rwx-]{9}", line)}
         self.assertEqual(modes, {"CLAUDE.md": "-rw-------", "bootstrap.sh": "-rw-------",
                                  "manifest.json": "-rw-------", "setup.sh": "-rw-------",
-                                 "system": "drwx------", "install.sh": "-rw-------"})
+                                 "steps": "-rw-------", "system": "drwx------", "install.sh": "-rw-------"})
 
     def test_a_file_whose_hash_is_another(self):
         # (plant rc01-no-hash-check)
@@ -1245,7 +1396,7 @@ class LocalswimCommand(Case):
         for program in ("install", "sync", "mv"):
             with self.subTest(program):
                 self.set("refuse", program)
-                self.assertEqual(self.send(gzip.compress(b"new")), 1)
+                self.assertEqual(self.send(gzip.compress(b"new")), 3)
                 self.assertEqual(read(self.program), "The old one\n")
                 self.nothing_left()
 

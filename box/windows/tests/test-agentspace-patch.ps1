@@ -132,6 +132,90 @@ try {
     Assert-Wt (-not (Test-WtMarker $c 'patched')) 'The old patched MUST be removed at the start of the run'
   }
 
+  # --- Windows' own installer at work (#0652) ------------------------------------------------------------------------
+  # The function that asks Windows Update, taken from the script's text and run over made-up COM objects, since no seam reaches it.
+  # Each round is what one search finds and how its install ends: $null for nothing found, else the HRESULT.
+  function Invoke-WtUpdates {
+    param([object[]]$Rounds, [int]$Limit = 600, [int]$BusyLooks = 0, [int]$Ended = 4)
+    $tree = [Management.Automation.Language.Parser]::ParseFile($scriptPath, [ref]$null, [ref]$null)
+    $body = $tree.Find({ param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -ceq 'Invoke-AgentspaceUpdates' }, $true).Extent.Text
+    $codes = $tree.Find({ param($n) $n -is [Management.Automation.Language.AssignmentStatementAst] -and $n.Left.Extent.Text -ceq '$busyCodes' }, $true).Extent.Text
+    & {
+      $seen = @{ Round = 0; Log = [Collections.Generic.List[string]]::new(); Looks = $BusyLooks; Failed = $null }
+      function New-Object {
+        param([string]$ComObject)
+        if ($ComObject -eq 'Microsoft.Update.UpdateColl') {
+          $all = [pscustomobject]@{ List = [Collections.Generic.List[object]]::new() }
+          $all | Add-Member ScriptProperty Count { $this.List.Count }
+          $all | Add-Member ScriptMethod Add { param($u) $this.List.Add($u); 0 }
+          $all | Add-Member ScriptMethod Item { param($i) $this.List[$i] }
+          return $all
+        }
+        $session = [pscustomobject]@{ ClientApplicationID = '' }
+        $session | Add-Member ScriptMethod CreateUpdateSearcher {
+          $searcher = [pscustomobject]@{}
+          $searcher | Add-Member ScriptMethod Search {
+            $code = $Rounds[$seen.Round]; $seen.Round++; $seen.Code = $code
+            [pscustomobject]@{ ResultCode = 2; Updates = @(if ($null -ne $code) { [pscustomobject]@{ Title = 'one'; EulaAccepted = $true } }) }
+          }
+          $searcher
+        }
+        $session | Add-Member ScriptMethod CreateUpdateDownloader {
+          $downloader = [pscustomobject]@{ Updates = $null }
+          $downloader | Add-Member ScriptMethod Download { $d = [pscustomobject]@{ ResultCode = 2 }; $d | Add-Member ScriptMethod GetUpdateResult { [pscustomobject]@{ HResult = 0 } }; $d }
+          $downloader
+        }
+        $session | Add-Member ScriptMethod CreateUpdateInstaller {
+          $installer = [pscustomobject]@{ Updates = $null }
+          $installer | Add-Member ScriptProperty IsBusy { $seen.Looks--; $seen.Looks -ge 0 }
+          $installer | Add-Member ScriptMethod Install {
+            $ended = [pscustomobject]@{ ResultCode = $(if ($seen.Code -eq 0) { 2 } else { $Ended }); RebootRequired = $false }
+            $ended | Add-Member ScriptMethod GetUpdateResult { [pscustomobject]@{ ResultCode = $(if ($seen.Code -eq 0) { 2 } else { 4 }); HResult = $seen.Code } }
+            $ended
+          }
+          $installer
+        }
+        $session
+      }
+      function Write-AgentspaceLog([string]$Path, [string]$Text) { $seen.Log.Add($Text) }
+      function Exit-AgentspaceFailed([string]$Text) { $seen.Failed = $Text; throw 'ended' }
+      $logPath = 'none'
+      . ([scriptblock]::Create($codes))
+      $busyLimitSeconds = $Limit
+      $busyPauseSeconds = 0
+      . ([scriptblock]::Create($body))
+      try { $seen.Said = Invoke-AgentspaceUpdates | Select-Object -Last 1 } catch { if ([string]$_ -ne 'ended') { throw } }
+      $seen
+    }
+  }
+  foreach ($code in -2145124330, -2145124343) {
+    Test-WtCase ('Busy (plant wu1-busy-is-failed): An install that Windows refuses with 0x{0:X8}, since its own is under way, is waited for and searched again' -f $code) {
+      $s = Invoke-WtUpdates -Rounds @($code, $code, $null) -BusyLooks 3
+      Assert-WtEqual $s.Failed $null 'The run MUST NOT fail'
+      Assert-WtEqual $s.Round 3 'Searches'
+      Assert-Wt ($s.Looks -lt 0) 'It MUST wait until Windows'' installer is not busy'
+      Assert-Wt (@($s.Log | Where-Object { $_ -match ('error 0x{0:X8}' -f $code) }).Count -eq 2) ('The log MUST name the error: {0}' -f ($s.Log -join ' | '))
+    }
+  }
+  Test-WtCase 'Busy (plant wu2-any-error-again): An install that fails for another reason fails the run at once' {
+    $s = Invoke-WtUpdates -Rounds @(-2145124318, $null)
+    Assert-WtEqual $s.Failed 'the install ended with result code 4' 'The failure'
+    Assert-WtEqual $s.Round 1 'Searches'
+  }
+  Test-WtCase 'Busy (plant wu3-no-end): Past the limit the run fails, and does not go on trying' {
+    $s = Invoke-WtUpdates -Rounds @(-2145124330, -2145124330, 0) -Limit 0
+    Assert-WtEqual $s.Failed 'Windows'' own install did not make room within 0 seconds' 'The failure'
+    Assert-WtEqual $s.Round 1 'Searches'
+  }
+  Test-WtCase 'Busy (plant wu4-half-is-done): An install that did a part and was refused another by Windows'' own is no success at the limit, and is searched again before it' {
+    $s = Invoke-WtUpdates -Rounds @(-2145124330, $null) -Limit 0 -Ended 3
+    Assert-WtEqual $s.Failed 'Windows'' own install did not make room within 0 seconds' 'The failure'
+    $s = Invoke-WtUpdates -Rounds @(-2145124330, $null) -Ended 3
+    Assert-WtEqual $s.Failed $null 'The failure'
+    Assert-WtEqual $s.Round 2 'Searches'
+    Assert-Wt (@($s.Log | Where-Object { $_ -match '^Waited \d+ seconds for Windows'' own install$' }).Count -eq 1) 'The log MUST name the wait and its seconds'
+  }
+
   # --- The restart rule ----------------------------------------------------------------------------------------------
   Test-WtCase 'Restart: Needed, no login since boot, no worker, no earlier restart: the host restarts, with no marker' {
     $c = New-WtPatch -Change @{ restart_needed = $true }

@@ -13,8 +13,8 @@ use std::time::{Duration, SystemTime};
 
 use agentspace_box::Clock;
 use agentspace_operator_api::{
-    Aws, AwsError, Bootstrap, Call, CallerFailure, CallerLine, Failure, GpuPart, GpuSetup,
-    HostPlatform, Mode, Output, PatchMessages, SIGN_IN_MESSAGE, Say, SyncPlan,
+    Aws, AwsError, Call, CallerFailure, CallerLine, Failure, GpuPart, GpuSetup, HostPlatform, Mode,
+    Output, PatchMessages, SIGN_IN_MESSAGE, Say, SyncPlan,
 };
 use serde_json::{Value, json};
 
@@ -94,7 +94,7 @@ impl HostPlatform for Made {
     fn remote_command(&self, script: &str) -> Result<String, Failure> {
         Ok(script.to_string())
     }
-    fn bootstrap(&self) -> Result<Bootstrap, Failure> {
+    fn host_setup(&self, _: &str) -> Result<agentspace_operator_api::HostSetup, Failure> {
         Err(unused())
     }
     fn sync_plan(&self) -> Result<SyncPlan, Failure> {
@@ -275,6 +275,8 @@ struct State {
     /// The sends and the noted lines, in order.
     trace: Vec<String>,
     notes: Vec<(String, Option<String>)>,
+    /// The warnings a person is given.
+    warnings: Vec<String>,
     /// The instance `agentspace-run` held noted as each restart was asked.
     noted_at_restart: Vec<Option<String>>,
     /// The question of the leases, counted from 1, from which another lease holds the host.
@@ -317,6 +319,7 @@ impl Host {
                 invocations: Vec::new(),
                 trace: Vec::new(),
                 notes: Vec::new(),
+                warnings: Vec::new(),
                 noted_at_restart: Vec::new(),
                 held_from: None,
                 held_asked: 0,
@@ -690,7 +693,9 @@ impl Say for Host {
         Mode::Person
     }
     fn progress(&self, _: &str, _: Option<CallerLine>) {}
-    fn warning(&self, _: &str) {}
+    fn warning(&self, person: &str) {
+        self.with(|s| s.warnings.push(person.to_string()));
+    }
     fn detail(&self, _: &str) {}
 }
 
@@ -1211,7 +1216,11 @@ fn a_patch_run_of_the_new_boot_that_failed_is_a_warning_and_no_failure() {
         ])
     );
     let reason = host.with(|s| s.notes[3].1.clone());
-    assert!(reason.is_some_and(|r| !r.is_empty()));
+    // A person is told the same, in the step's own words. (plant gw01)
+    let told = "The patch run after the GPU setup's restart failed; the setup goes on. See the host's patch log.";
+    assert_eq!(reason.as_deref(), Some(told));
+    let warnings = host.with(|s| s.warnings.clone());
+    assert_eq!(warnings, [format!("agentspace: {told}")]);
     assert_eq!(host.count(Cmd::Look), 2);
 }
 

@@ -1,8 +1,6 @@
-//! `sync`'s failures: each step's message, the CA check before the box is touched, the start-and-
-//! wait step's failures, and the operator folder's (docs/operator.md, sync steps 1 to 7; AWS
-//! failures; Starting a host and waiting for it; What the prototype took from its checkout, FA-16;
-//! The test seam: "a stand-in that exits non-zero for one of them reaches that step's failure
-//! message").
+//! `sync`'s failures: a step of the host's, the localswim CLI's, the CA check before the host is touched, the
+//! start-and-wait step's, and the operator folder's (docs/operator.md, sync; AWS failures; Starting a host and
+//! waiting for it; What the prototype took from its checkout, FA-16).
 //!
 //! RFC 2119 keywords, and the capitals are load-bearing. Each case runs `sync` in a child of the
 //! test binary, with one stand-in call made to fail, and checks the message, and that nothing
@@ -14,181 +12,60 @@ mod common;
 use agentspace_operator_api::{CallerFailure, SIGN_IN_MESSAGE};
 use common::*;
 
-/// Runs `sync` with the `n`th call of `prog` exiting `code`, and checks the failure's message and
-/// the calls of ssh, scp and go that were started up to and including the failing one.
-fn case(go: bool, claude: bool, prog: &str, n: u32, code: i32, message: &str, calls: &[&str]) {
-    let rig = Rig::new(go);
+/// A step of the host's that failed ends `sync` with the step's name, the host's reason and where the output is,
+/// and nothing is started after it.
+#[test]
+fn a_failed_step_of_the_hosts_fails_sync_with_its_name() {
+    let rig = Rig::new(false);
     rig.make_ca();
-    if claude {
-        rig.with_claude_md();
-    }
-    rig.rule(prog, n, "", code, "", "");
-    let (message, calls) = (message.to_string(), svec(calls));
+    rig.enable_push();
+    let why = "it ended with exit code 1";
+    rig.rule("ssh", 0, SETUP, 1, &setup_failed("install", why), "");
     rig.run(move |rig| {
         let say = rig.say();
         let f = rig.failure(rig.do_sync(&say), "sync");
-        rig.same("The failure message", &f.message, &message);
-        let log = rig.log();
-        let names: Vec<String> = log
-            .remote_calls()
-            .iter()
-            .map(|r| format!("{}#{}", r.name, r.n))
-            .collect();
-        rig.same_list(
-            "The calls started up to the failure, and none after it",
-            &names,
-            &calls,
+        rig.same(
+            "The failure message",
+            &f.message,
+            &sync_message("install", why),
+        );
+        rig.check(
+            rig.log().remote_calls().len() == 1,
+            "Nothing MUST be started after the connection whose step failed, the push least of all",
         );
     });
 }
 
+/// The localswim CLI's own failures come once the host's steps are done.
 #[test]
-fn step_3_a_failed_removal_of_the_staging_folder_fails_before_the_copy() {
-    case(
-        false,
-        false,
+fn a_cli_that_is_not_built_fails_sync() {
+    for_the_cli("go", "", "agentspace: Building the localswim CLI failed.");
+}
+
+#[test]
+fn a_cli_the_host_does_not_take_fails_sync() {
+    for_the_cli(
         "ssh",
-        1,
-        1,
-        "agentspace: Removing the old staging folder on the instance failed.",
-        &["ssh#1"],
-    );
-}
-
-#[test]
-fn step_3_an_ssh_that_cannot_connect_fails_its_step_the_same_way() {
-    case(
-        false,
-        false,
-        "ssh",
-        1,
-        255,
-        "agentspace: Removing the old staging folder on the instance failed.",
-        &["ssh#1"],
-    );
-}
-
-#[test]
-fn step_3_a_failed_copy_of_box_system() {
-    case(
-        false,
-        false,
-        "scp",
-        1,
-        1,
-        "agentspace: Copy to the instance failed.",
-        &["ssh#1", "scp#1"],
-    );
-}
-
-#[test]
-fn step_4_a_failed_copy_of_the_cas_public_key() {
-    case(
-        false,
-        false,
-        "scp",
-        2,
-        1,
-        "agentspace: Copying the CA's public key to the instance failed.",
-        &["ssh#1", "scp#1", "scp#2"],
-    );
-}
-
-#[test]
-fn step_5_a_failed_install_ends_sync_and_leaves_the_staging_folder() {
-    // No call follows the install's, so nothing removes the staging folder: the next sync's
-    // step 3 does.
-    case(
-        false,
-        true,
-        "ssh",
-        2,
-        1,
-        "agentspace: Install on the instance failed.",
-        &["ssh#1", "scp#1", "scp#2", "ssh#2"],
-    );
-}
-
-#[test]
-fn step_6_a_failed_copy_of_claude_md() {
-    case(
-        false,
-        true,
-        "scp",
-        3,
-        1,
-        "agentspace: Copying CLAUDE.md to the instance failed.",
-        &["ssh#1", "scp#1", "scp#2", "ssh#2", "ssh#3", "scp#3"],
-    );
-}
-
-#[test]
-fn step_6_the_folder_steps_exit_code_is_not_checked() {
-    // B-34: the copy that follows is the check, so a failing folder step does not fail sync, and
-    // what the step writes to stderr passes through.
-    let rig = Rig::new(false);
-    rig.make_ca();
-    rig.with_claude_md();
-    rig.rule("ssh", 3, "", 1, "", "folder step stand-in line\\n");
-    let Some(out) = rig.run(|rig| {
-        let say = rig.say();
-        rig.succeeded(
-            rig.do_sync(&say),
-            "A failing folder step MUST NOT fail sync",
-        );
-        let log = rig.log();
-        rig.check(
-            log.calls("scp").len() == 3,
-            "The copy of CLAUDE.md MUST still be made after a failing folder step",
-        );
-    }) else {
-        return;
-    };
-    assert!(
-        out.stderr.contains("folder step stand-in line"),
-        "What the folder step writes to stderr MUST pass through"
-    );
-}
-
-#[test]
-fn step_7_a_failed_build_of_the_localswim_cli() {
-    case(
-        true,
-        false,
-        "go",
-        1,
-        1,
-        "agentspace: Building the localswim CLI failed.",
-        &["ssh#1", "scp#1", "scp#2", "ssh#2", "ssh#3", "go#1"],
-    );
-}
-
-#[test]
-fn step_7_a_failed_copy_of_the_localswim_cli() {
-    case(
-        true,
-        false,
-        "scp",
-        3,
-        1,
-        "agentspace: Copying the localswim CLI failed.",
-        &["ssh#1", "scp#1", "scp#2", "ssh#2", "ssh#3", "go#1", "scp#3"],
-    );
-}
-
-#[test]
-fn step_7_a_failed_install_of_the_localswim_cli() {
-    case(
-        true,
-        false,
-        "ssh",
-        4,
-        1,
+        SETUP_CLI,
         "agentspace: Installing the localswim CLI failed.",
-        &[
-            "ssh#1", "scp#1", "scp#2", "ssh#2", "ssh#3", "go#1", "scp#3", "ssh#4",
-        ],
     );
+}
+
+fn for_the_cli(program: &'static str, call: &'static str, message: &'static str) {
+    let rig = Rig::new(true);
+    rig.make_ca();
+    rig.rule(program, 0, call, 1, "", "");
+    rig.run(move |rig| {
+        let say = rig.say();
+        let f = rig.failure(rig.do_sync(&say), "sync");
+        rig.same("The failure message", &f.message, message);
+        rig.check(
+            say.progress_lines()
+                .iter()
+                .any(|l| l == "Syncing the host: rules..."),
+            "The host's own steps MUST all be done",
+        );
+    });
 }
 
 // ---------------------------------------------------------------- Step 1: the CA, first
@@ -382,7 +259,8 @@ fn step_2_an_instance_in_another_state_fails_without_touching_the_host() {
 
 #[test]
 fn an_operator_folder_that_cannot_be_written_fails_before_anything_is_copied() {
-    let rig = Rig::new(false);
+    // The one file a sync of a Linux host writes there is the CLI's build.
+    let rig = Rig::new(true);
     rig.make_ca();
     // A file where the operator's folder has to be.
     rig.write_home(".agentspace/operator", b"not a folder");
@@ -400,43 +278,8 @@ fn an_operator_folder_that_cannot_be_written_fails_before_anything_is_copied() {
         );
         let log = rig.log();
         rig.check(
-            log.calls("scp").is_empty() && log.calls("go").is_empty(),
-            "Nothing may be copied when the files it copies cannot be written",
-        );
-    });
-}
-
-#[test]
-fn a_v0_06_system_folder_that_is_held_open_does_not_stop_a_sync_that_writes_its_own_folder() {
-    // Until v0.07 sync removed whatever the operator's `system` folder held before it wrote the
-    // files, and a file held open there failed it. From v0.07 each command writes into a folder of
-    // its own, and what a v0.06 operator left is left alone (operator.md, The operator's folder,
-    // one per command), so the same held file changes nothing.
-    let rig = Rig::new(false);
-    rig.make_ca();
-    rig.write_home(".agentspace/operator/system/held.txt", b"held");
-    rig.run(|rig| {
-        use std::os::windows::fs::OpenOptionsExt;
-        let held = std::fs::OpenOptions::new()
-            .read(true)
-            .share_mode(0)
-            .open(
-                rig.home
-                    .join(".agentspace")
-                    .join("operator")
-                    .join("system")
-                    .join("held.txt"),
-            )
-            .unwrap();
-        let say = rig.say();
-        let result = rig.do_sync(&say);
-        drop(held);
-        rig.succeeded(result, "sync");
-        let log = rig.log();
-        rig.check(
-            log.calls("scp").len() == 2
-                && common::expect::command_folder_of(&log.calls("scp")[0].args[4]).is_some(),
-            "sync MUST copy box/system from the command's own folder",
+            log.remote_calls().is_empty(),
+            "Nothing may be built or sent when the build cannot be written",
         );
     });
 }

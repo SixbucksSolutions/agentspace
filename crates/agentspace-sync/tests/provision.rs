@@ -14,16 +14,16 @@
 //! step 2.2).
 #![cfg(windows)]
 
+mod clocked;
 mod common;
 mod hostcalls;
-mod waitcalls;
 
+use clocked::FakeClock;
 use common::hosts::*;
 use common::provlog::{LogLine, run_names};
 use common::times::{now_secs, parse_utc};
 use common::*;
 use hostcalls::setup::*;
-use waitcalls::FakeClock;
 
 const SETTING_UP: &str = "Setting the host up...";
 

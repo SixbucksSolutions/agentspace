@@ -1,0 +1,12 @@
+diff --git a/crates/agentspace-sync/src/setup.rs b/crates/agentspace-sync/src/setup.rs
+--- a/crates/agentspace-sync/src/setup.rs
++++ b/crates/agentspace-sync/src/setup.rs
+@@ -464,7 +464,7 @@
+ impl Run {
+     /// The steps a failure names: every open one, or else the last that was started.
+     fn steps(&self) -> Vec<&str> {
+-        if self.open.is_empty() {
++        if true || self.open.is_empty() {
+             vec![self.last.as_deref().unwrap_or(FIRST_STEP)]
+         } else {
+             self.open.iter().map(String::as_str).collect()

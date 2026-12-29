@@ -22,7 +22,7 @@ use crate::run_command;
 pub const PATCH_COMMENT: &str = "agentspace up: patch check";
 
 // The patch question, run as root by `AWS-RunShellScript` on a Linux host and asked by `up` and by
-// `sync`'s patch wait alike (operator.md, What up waits for; P21, P24), is the platform seam's
+// the patch wait after a GPU setup's restart alike (operator.md, What up waits for; P21, P24), is the platform seam's
 // patch check row (`HostPlatform::patch_check_command`, `agentspace-platforms` for both Linux
 // platforms; E0.12-T03-S03): this crate keeps no copy of its text. It MUST hold no `,`, `[`, `]`
 // or `=`, on which the AWS CLI's shorthand syntax for `--parameters` splits, and none of what

@@ -1,4 +1,4 @@
-# The plants of E1.15-T01-S07, E1.0-T04-S01, E1.08-T01-S01, E1.08-T02-S01, E1.08-T02-S02, E1.08-T02-S04, E1.10-T01-S04, E1.11-T01-S03, E1.13-T01-S03, E1.13-T01-S05, E1.13-T01-S08, E1.14-T01-S08, E1.14-T02-S01, E1.15-T01-S02, E1.15-T01-S03, E1.15-T02-S04, E1.15-T02-S05, E1.15-T02-S06, E1.15-T02-S07, E1.15-T02-S08, E1.15-T02-S14, E1.15-T02-S15, E1.15-T02-S17, E1.15-T02-S18, E1.16-T01-S01, E1.16-T01-S04, E1.16-T01-S07, E1.16-T01-S02, E1.16-T02-S02, E1.17-T01-S01, E1.17-T01-S02, E1.18-T01-S03, E1.19-T01-S01, E1.19-T01-S02, E1.19-T01-S03 and E1.19-T01-S04
+# The plants of E1.15-T01-S07, E1.0-T04-S01, E1.08-T01-S01, E1.08-T02-S01, E1.08-T02-S02, E1.08-T02-S04, E1.10-T01-S04, E1.11-T01-S03, E1.13-T01-S03, E1.13-T01-S05, E1.13-T01-S08, E1.14-T01-S08, E1.14-T02-S01, E1.15-T01-S02, E1.15-T01-S03, E1.15-T02-S04, E1.15-T02-S05, E1.15-T02-S06, E1.15-T02-S07, E1.15-T02-S08, E1.15-T02-S14, E1.15-T02-S15, E1.15-T02-S17, E1.15-T02-S18, E1.16-T01-S01, E1.16-T01-S04, E1.16-T01-S07, E1.16-T01-S02, E1.16-T02-S02, E1.17-T01-S01, E1.17-T01-S02, E1.18-T01-S03, E1.19-T01-S01, E1.19-T01-S02, E1.19-T01-S03, E1.19-T01-S04 and E1.19-T02-S01
 
 RFC 2119 keywords; the capitals are load-bearing.
 
@@ -7,14 +7,13 @@ RFC 2119 keywords; the capitals are load-bearing.
 [The v1.08 start gate plants](#the-v108-start-gate-plants), and so have E1.08-T02-S01's, `st1` to
 `st16`, [The v1.08 start log plants](#the-v108-start-log-plants), E1.08-T02-S04's, `ul1` to
 `ul13`, [The v1.08 stop line plants](#the-v108-stop-line-plants), E1.08-T02-S02's, `ri1` to
-`ri18`, [The v1.08 ready instance plants](#the-v108-ready-instance-plants), and E1.10-T01-S04's,
+`ri17`, [The v1.08 ready instance plants](#the-v108-ready-instance-plants), and E1.10-T01-S04's,
 `gt1` to `gt12`, [The v1.10 GitHub token plants](#the-v110-github-token-plants), and E1.11-T01-S03's,
 `zn1` to `zn12`, [The v1.11 zone plants](#the-v111-zone-plants), E1.13-T01-S03's, `rg1` to `rg16`,
 [The v1.13 region read plants](#the-v113-region-read-plants), and E1.13-T01-S08's, `vl1` to `vl3`,
 [The v1.13 failed deploy reason plants](#the-v113-failed-deploy-reason-plants), and E1.13-T01-S05's,
 `rc1` to `rc26`, `rc36` to `rc39`, `rc41` and `rc42`, [The v1.13 Run Command plants](#the-v113-run-command-plants),
 and E1.14-T01-S08's, `sn1` to `sn13`, [The v1.14 failed setup note plants](#the-v114-failed-setup-note-plants),
-and E1.14-T02-S01's, `cr1` to `cr5`, [The v1.14 Codex rules plants](#the-v114-codex-rules-plants),
 and E1.15-T01-S02's, `gp1` to `gp31`, [The v1.15 GPU host plants](#the-v115-gpu-host-plants),
 and E1.15-T01-S03's and E1.15-T02-S09's, `dk1` to `dk10`, [The v1.15 disk plants](#the-v115-disk-plants),
 and E1.15-T02-S04's, `ws1` to `ws8`, [The v1.15 Windows step message plants](#the-v115-windows-step-message-plants),
@@ -37,7 +36,7 @@ and E1.18-T01-S03's, `lk1` to `lk5` and `dt1`, [The v1.18 last look plants](#the
 and E1.19-T01-S01's, `sh1` to `sh4`, [The v1.19 shared stack plants](#the-v119-shared-stack-plants),
 and E1.19-T01-S02's, `tw1` to `tw26`, [The v1.19 set-up plants](#the-v119-set-up-plants),
 and E1.19-T01-S03's, `rz1` to `rz6`, [The v1.19 resize plants](#the-v119-resize-plants),
-and E1.19-T01-S04's, `su1` to `su45` and `bg1` to `bg9`, [The v1.19 Windows set-up plants](#the-v119-windows-set-up-plants).
+and E1.19-T01-S04's, `su1` to `su59` and `bg1` to `bg9`, [The v1.19 Windows set-up plants](#the-v119-windows-set-up-plants).
 Everything else on this page is E1.0-T04-S01's, and its rules for a tag, a patch and a run bind them all.
 
 These are the plants of #0306 (E1.0-T04-S01; D128, "the box ends") that #0308 (E1.0-T05-S01) kept: R1,
@@ -287,14 +286,14 @@ A test named with no file is one of `agentspace-operator/src/commands/tests/unle
 
 These are the plants of `conformance/operator/test-ready-instance.ps1` and of the crates' tests
 (E1.08-T02-S02, #0474; D171 G7, D172 K13): the connections of a command that has itself waited for its
-host do not wait for it again. Their tags, `ri1-never-set` to `ri18-failed-keeps`, the results each one
+host do not wait for it again. Their tags, `ri1-never-set` to `ri17-start-keeps`, the results each one
 MUST fail and the Rust tests that catch it are in [conformance.md](../../../docs/conformance.md),
 "v1.08-T02-S02's cases and plants".
 
 - **Each is one fault in one file under `crates/`**, so its patch is applied with a plain `git apply`. The
   programs under test are `agentspace-operator` and `agentspace-ssh-proxy`, both built from the planted
   tree.
-- **`ri10`, `ri11`, `ri14` and `ri18` are caught by the crates' Rust tests alone**, and no
+- **`ri10`, `ri11` and `ri14` are caught by the crates' Rust tests alone**, and no
   result of the file carries their tags, since no stand-in is started where it could see them:
   conformance.md says why for each. A planted run of the file MUST show 0 failures under each.
 - **Every result is tagged with every plant it fails under**, so a planted run of that file MUST show no
@@ -311,17 +310,13 @@ MUST fail and the Rust tests that catch it are in [conformance.md](../../../docs
 | ri5 | `agentspace-box/src/wait.rs` | The step does not look at the state of that instance |
 | ri6 | `agentspace-ssh-proxy/src/lib.rs` | The ProxyCommand reads the variable when it is not nested |
 | ri7 | `agentspace-operator/src/commands.rs` | The operator's `up` reads the variable when it is not nested |
-| ri8 | `agentspace-sync/src/syncing.rs` | `sync` does not note the instance after its own start and wait |
-| ri9 | `agentspace-sync/src/syncing.rs` | The instance is not forgotten after the install |
+| ri8 | `agentspace-sync/src/syncing.rs` | `sync` and `bootstrap` do not note the instance after their own start and wait |
 | ri10 | `agentspace-sync/src/syncing.rs` | It is not forgotten as the next host's part of `sync -All` begins |
 | ri11 | `agentspace-operator/src/commands.rs` | It is not forgotten by a stop |
-| ri12 | `agentspace-sync/src/syncing.rs` | It is not noted again after the patch wait |
 | ri13 | `agentspace-sync/src/provision.rs` | A full run does not note it after its step 5 |
 | ri14 | `agentspace-sync/src/provision.rs` | A quick start does not note it |
-| ri15 | `agentspace-sync/src/bootstrap.rs` | `bootstrap` does not note it after its own start and wait |
 | ri16 | `agentspace-operator/src/commands.rs` | `up` does not note it after its own start and wait |
 | ri17 | `agentspace-sync/src/syncing.rs` | `sync` does not forget the earlier instance before its own start and wait |
-| ri18 | `agentspace-sync/src/syncing.rs` | The instance is forgotten only after an install that exited 0, so a failed one keeps it |
 
 ## The v1.08 start log plants
 
@@ -332,7 +327,7 @@ K12): every `ec2 start-instances` a program asks for is logged to `start.log` fi
 are written against the story's own commit.
 
 - **Each is one fault in one place under `crates/`**, so its patch is applied with a plain `git apply`.
-  `st1`, `st9` and `st11` change `agentspace-ssh-proxy` alone and `st2` to `st6` `agentspace-operator`
+  `st1`, `st9` and `st11` change `agentspace-ssh-proxy` alone and `st2` to `st5` `agentspace-operator`
   alone; the rest change both programs.
 - **Every result is tagged with every plant it fails under**, so a planted run of that file MUST show no
   untagged `FAIL`, and these plants have no collateral list. `st12` and `st14` fail every result that
@@ -348,8 +343,7 @@ are written against the story's own commit.
 | st2-up | `agentspace-operator/src/commands.rs` | The operator's `up` start is not logged |
 | st3-provision | `agentspace-sync/src/provision.rs` | A provisioning run's step 5 start is not logged |
 | st4-quick | `agentspace-sync/src/provision.rs` | A quick start's start is not logged |
-| st5-sync | `agentspace-sync/src/syncing.rs` | `sync`'s start is not logged |
-| st6-bootstrap | `agentspace-sync/src/bootstrap.rs` | `bootstrap`'s start is not logged |
+| st5-sync | `agentspace-sync/src/syncing.rs` | The start of `sync` and `bootstrap` is not logged |
 | st7-before-gate | `agentspace-sync/src/logged_start.rs` | The line is written before the start gate is asked, so a refusal writes one |
 | st8-fails-start | `agentspace-hosts/src/startlog.rs` | A line that cannot be written fails the start |
 | st9-alias | `agentspace-ssh-proxy/src/host.rs` | A lease's alias is logged as `host` |
@@ -525,7 +519,7 @@ A test named with no module is one of `agentspace-sync/src/tests.rs`.
 
 **RFC 2119 keywords again.** E1.13-T01-S05 (#0509; D195) sends `ssm send-command` through the
 `agentspace-run-command` profile and names a command AWS refused. Its plants in this lane are `patches/rc1.patch`
-to `rc26.patch`, `rc36.patch` to `rc39.patch`, `rc41.patch` and `rc42.patch`; `rc27` to `rc35` and `rc40` are the lease-cli lane's
+to `rc26.patch` but `rc13`, which went with the second `sync` (#0652), `rc36.patch` to `rc39.patch`, `rc41.patch` and `rc42.patch`; `rc27` to `rc35` and `rc40` are the lease-cli lane's
 ([its README](../../lease-cli/plants/README.md#the-v113-run-refused-note-plants)). Their tags and the results each
 one MUST fail are in [conformance.md](../../../docs/conformance.md), "E1.13-T01-S05's cases and plants".
 
@@ -533,10 +527,9 @@ one MUST fail are in [conformance.md](../../../docs/conformance.md), "E1.13-T01-
   one move of the guard's stops, in three hunks.
 - **The Rust tests named below were run on `linux/arm64`** over a `git archive` extraction, one plant at a time,
   with the tests of the crates that hold it and of those that call it.
-- **`rc13` and `rc36` fail no Rust test on `linux/arm64`.** The sync crate's test of a failed resync's note,
-  `a_failed_resync_leaves_no_note_and_the_run_still_removes_the_one_before` (from #0529), is Windows only; the retire crate's test of the note, `a_run_refused_note_is_removed_and_its_folder_with_it`,
+- **`rc36` fails no Rust test on `linux/arm64`.** The retire crate's test of the note, `a_run_refused_note_is_removed_and_its_folder_with_it`,
   is Windows only.
-- **`rc5`, `rc11`, `rc12` and `rc13` were re-made by #0529**, from which every failed run leaves a note and a run
+- **`rc5`, `rc11` and `rc12` were re-made by #0529**, from which every failed run leaves a note and a run
   that ends with no failure removes it. `rc13` is two hunks: the run's end would remove the note its resync
   wrote, so that end leaves it.
 - **Under `rc26` the guard's test of the whole pass never ends**, and its list of calls grows until memory runs
@@ -558,7 +551,6 @@ one MUST fail are in [conformance.md](../../../docs/conformance.md), "E1.13-T01-
 | rc10 | `agentspace-box/src/refused.rs` | The profile's words are a refusal with no profile too | `every_wording_of_a_role_that_cannot_be_taken_is_a_refusal` |
 | rc11 | `agentspace-sync/src/provision.rs` | A run that ends well does not remove the note | `the_note_stays_while_a_run_works_and_a_run_that_ends_well_removes_it` and 5 more |
 | rc12 | `agentspace-sync/src/provision.rs` | Every failed run writes `refused` | `a_run_that_fails_at_a_step_leaves_that_steps_cause` and 10 more |
-| rc13 | `agentspace-sync/src/provision.rs` | A refused resync writes the note | None |
 | rc14 | `agentspace-box/src/wait.rs` | A person's `up` fails on a refused check | `a_refused_check_goes_on_and_says_so_once_in_each_mode` and 1 more |
 | rc15 | `agentspace-box/src/wait.rs` | A person's `up` goes on past any failed send | `a_question_that_fails_to_send_fails_the_step_at_once` |
 | rc16 | `agentspace-box/src/wait.rs` | The ProxyCommand fails on a refused check | `a_refused_patch_check_goes_on_and_is_told_in_one_line` and 1 more |
@@ -613,39 +605,6 @@ plants".
 | sn11 | `agentspace-hosts/src/runrefused.rs` | A note of an unknown word is read as `refused` | `anything_but_a_whole_note_of_a_known_word_is_none` and 1 more |
 | sn12 | `agentspace-hosts/src/runrefused.rs` | A note without its line feed is read | `a_half_written_note_is_none` and 1 more |
 | sn13 | `agentspace-sync/src/provision.rs` | An early failure writes its note though another run holds the lock | `a_step_1_failure_notes_only_in_a_folder_that_is_there_and_not_held` and 1 more |
-
-## The v1.14 Codex rules plants
-
-**RFC 2119 keywords again.** E1.14-T02-S01 (#0530; D197 R1 to R3) has `sync` of a Linux host run
-`agentspace-codex-rules` there, row 6a of [operator.md, sync](../../../docs/operator.md#sync). Its plants are
-`patches/cr1.patch` to `cr5.patch`. The results of [`test-codex-rules.ps1`](../test-codex-rules.ps1) carry their
-tags, and [conformance.md](../../../docs/conformance.md) has its row.
-
-- **Each is one fault in one file under `crates/`**, so its patch is applied with a plain `git apply`.
-- **Each patch is named for its number alone**, and a tag adds the name below, as `(plant cr1-no-rules-step)`.
-- **`cr1` also fails the results that list a Linux `sync`'s calls in order**, and `cr4` those of a laptop with no
-  `CLAUDE.md`. They carry no tag, so they are collateral. From #0647 a linux host's provisioning run makes no `sync`,
-  so such results are those of a `sync` by hand.
-- **The provisioning run's result of `test-codex-rules.ps1` is tagged with `tw14`, `tw16` and `tw19`**, of
-  [the v1.19 set-up plants](#the-v119-set-up-plants), since a linux host's run no longer starts row 6a.
-- **`cr5` also fails W25 of `test-unmet-windows-deploy-sync.ps1`**, which lists a `windows/amd64` `sync`'s calls
-  and runs only with a localswim checkout. It carries no tag.
-- **`cr2` MUST make every non-zero exit of the step fail `sync`, exit 3 included**, since the result of exit 3 is
-  tagged with it.
-- **Each also fails a Rust test**, so it can be tried on Linux with no operator built: in `agentspace-sync`'s
-  `tests::ready_instance`, `codexs_rules_are_joined_right_after_claude_md_is_copied` (`cr1`),
-  `a_failure_with_codexs_rules_is_one_warning_and_sync_goes_on` (`cr2`),
-  `a_codex_rules_file_that_is_not_agentspaces_has_its_own_warning` (`cr2`, `cr3`),
-  `codexs_rules_are_joined_with_no_claude_md_on_the_laptop` (`cr4`) and
-  `a_windows_host_has_no_step_for_codexs_rules` (`cr5`).
-
-| Plant | Tag | File | The fault |
-|---|---|---|---|
-| cr1 | `cr1-no-rules-step` | `agentspace-sync/src/syncing.rs` | `sync` never runs the step |
-| cr2 | `cr2-rules-fail-sync` | `agentspace-sync/src/syncing.rs` | A non-zero exit of the step fails `sync` |
-| cr3 | `cr3-foreign-as-failed` | `agentspace-sync/src/syncing.rs` | Exit 3 is given the general warning |
-| cr4 | `cr4-only-with-claude-md` | `agentspace-sync/src/syncing.rs` | The step runs only when the laptop has a `CLAUDE.md` |
-| cr5 | `cr5-rules-on-windows` | `agentspace-windows/src/lib.rs` | The plan of `windows/amd64` holds the command |
 
 ## The v1.15 GPU host plants
 
@@ -810,7 +769,8 @@ source it moved; E1.16-T02-S04 (#0611) made `dk5` and `dk12` again for its own. 
 ## The v1.15 Windows step message plants
 
 **RFC 2119 keywords again.** E1.15-T02-S04 (#0556; D206 W5) has a failed step on a Windows host say why in plain text,
-and has `sync` name the folder it copies. Its plants are `patches/ws1.patch` to `ws8.patch`. Their tags are on W25's
+and has `sync` name the folder it copies. Its plants are `patches/ws1.patch`, `ws2.patch`, `ws6.patch` and `ws8.patch`; `sync` names no folder and
+clears none since #0652, so the story's other four went with that. Their tags are on W25's
 results of [`test-unmet-windows-deploy-sync.ps1`](../test-unmet-windows-deploy-sync.ps1),
 and [conformance.md](../../../docs/conformance.md#e115-t02-s04s-cases-and-plants) lists those results.
 
@@ -824,8 +784,7 @@ and [conformance.md](../../../docs/conformance.md#e115-t02-s04s-cases-and-plants
   one of these plants for that alone.**
 - **Each tag was shown by a harness kept outside the repository, never against a built operator**, which these cases
   need Windows for: the cases' own code, the real `Test-HostCase`, helpers and `ssh` stand-in, and a fake operator that
-  sent the commands dumped from each planted build. The faults of `ws3` and `ws4` are in what the operator does, and
-  that fake imitated them.
+  sent the commands dumped from each planted build.
 - **The crate tests named below were run with `cargo test -p agentspace-windows -p agentspace-sync` on
   `linux/arm64`**: 576 passed and none failed with no plant. Each of those crates also holds tests that run on Windows
   alone, which were not run for this table.
@@ -836,11 +795,7 @@ and [conformance.md](../../../docs/conformance.md#e115-t02-s04s-cases-and-plants
 |---|---|---|---|---|
 | ws1 | `ws1-no-trap` | `agentspace-windows/src/scripts.rs` | The header has no trap | `every_encoded_command_of_the_row_starts_with_its_header`, `the_header_is_three_lines_with_the_steps_name_in_single_quotes` and `the_disk_steps_run_the_hosts_script_under_powershell_7_and_exit_with_its_code` |
 | ws2 | `ws2-progress-left-on` | `agentspace-windows/src/scripts.rs` | The header leaves progress on | The three of `ws1` |
-| ws3 | `ws3-folder-named-system` | `agentspace-sync/src/syncing.rs` | `sync` says `box/system` for every platform | `step_3_names_the_folder_of_the_hosts_platform` |
-| ws4 | `ws4-clear-unchecked` | `agentspace-sync/src/syncing.rs` | The exit code of row 1, the staging folder's removal, is not checked | None |
-| ws5 | `ws5-clear-says-nothing` | `agentspace-windows/src/scripts.rs` | Row 1's script writes no line when it fails | None |
 | ws6 | `ws6-reason-over-lines` | `agentspace-windows/src/scripts.rs` | The header's trap leaves the reason over its lines | The three of `ws1` |
-| ws7 | `ws7-clear-reason-lines` | `agentspace-windows/src/scripts.rs` | Row 1's own line leaves the reason over its lines | None |
 | ws8 | `ws8-pwsh-no-format` | `agentspace-windows/src/encoded.rs` | The PowerShell 7 line has no `-OutputFormat Text` | `the_pwsh_form_alone_asks_for_text_output` |
 
 ## The v1.15 no capacity plants
@@ -1551,7 +1506,6 @@ where `C:\Projects\localswim` exists**, since their cases report SKIPPED without
 | tw11-localswim-too-often | `setup.rs` | It is made again 5 times | F, lost each time |
 | tw12-ready-kept | `setup.rs` | The ready instance is not forgotten before the start and wait again | R, 1h |
 | tw13-seconds-zero | `setup.rs` | A part's seconds are logged as 0 | B, the good run's log |
-| tw14-resync-kept | `provision.rs` | A linux host still takes the resync | B, the set-up is one ssh; C, the provisioning run |
 | tw15-manifest-hash | `archive.rs` | The manifest holds another hash | B, the archive |
 | tw16-lines-printed | `setup.rs` | The host's lines are printed | B, lines not printed; C, the provisioning run |
 | tw17-patch-failed-silent | `setup.rs` | A failed patch run is not recorded | B, a failed patch run |
@@ -1589,7 +1543,7 @@ one that starts from a full run shares that run's home with its neighbours.
 ## The v1.19 Windows set-up plants
 
 **RFC 2119 keywords again.** E1.19-T01-S04 (#0649; D244 B5) adds `box/windows/setup.ps1` and changes `install.ps1` and
-`bootstrap.ps1`, `agentspace-boot.ps1` and `agentspace-tools.ps1`. Its plants are `patches/su1.patch` to `su45.patch` and
+`bootstrap.ps1`, `agentspace-boot.ps1` and `agentspace-tools.ps1`. Its plants are `patches/su1.patch` to `su59.patch` and
 `bg1.patch` to `bg9.patch`, each one edit to one file under `box/windows/`. Their tags are on the results of [`test-agentspace-setup.ps1`](../../../box/windows/tests/test-agentspace-setup.ps1), and
 `su19`'s and `su20`'s on results of [`test-agentspace-files.ps1`](../../../box/windows/tests/test-agentspace-files.ps1), and
 `bg1`'s to `bg9`'s on results of [`test-agentspace-boot.ps1`](../../../box/windows/tests/test-agentspace-boot.ps1).
@@ -1647,6 +1601,20 @@ says what the cases show.
 | su43 | `su43-order-moves-others` | `install.ps1` | The ordered folders go to the end of the PATH | PATH, the order |
 | su44 | `su44-waits-for-process` | `bootstrap.ps1` | The installer's process is waited for though its mark is gone | Mark, one that takes it away itself |
 | su45 | `su45-takes-any-mark` | `agentspace-tools.ps1` | The patch run takes over a mark that the bootstrap has begun on | Tools, a mark taken over |
+| su46 | `su46-steps-unchecked` | `setup.ps1` | A line of `steps` that is out of its form is taken | Steps, each archive that is refused |
+| su47 | `su47-every-step` | `setup.ps1` | Every step runs, whatever `steps` names | Steps, each kind of run |
+| su48 | `su48-steps-joined` | `setup.ps1` | A run of other steps with the same files is followed | Steps, a start with other steps |
+| su49 | `su49-no-rules` | `setup.ps1` | The archive's `CLAUDE.md` is not copied | Rules |
+| su50 | `su50-folder-stays` | `setup.ps1` | The worker leaves its folder | Folder, its own |
+| su51 | `su51-joined-stays` | `setup.ps1` | A follower that joined another folder's run leaves its own | Folder, a joined run |
+| su52 | `su52-sweeps-young` | `setup.ps1` | What earlier connections left is removed whatever its age | Folder, what was left |
+| su53 | `su53-limit-is-lost` | `setup.ps1` | A run at its limit ends with no last line | Limit, at the limit |
+| su54 | `su54-limit-unmarked` | `setup.ps1` | A run at its limit does not tell the next one what is left at work | Limit, at the limit |
+| su55 | `su55-waits-after-any` | `setup.ps1` | A worker waits for print files after every run | Limit, any other failed run |
+| su56 | `su56-install-no-part` | `install.ps1` | With no argument it runs as `-Only host` does | Only, with no argument |
+| su57 | `su57-bootstrap-no-tool` | `bootstrap.ps1` | With no argument it goes on, installs nothing and exits 0 | Tool, with no argument |
+| su58 | `su58-warning-unseen` | `setup.ps1` | A warning of its own is a line of the run and not in `output` | Failed, two tools, `powershell-7` and `cloudwatch`; Limit, at the limit |
+| su59 | `su59-waits-unsaid` | `setup.ps1` | A follower that waits for a run of other files does not say `waiting` | Other files, both |
 | bg1 | `bg1-always` | `agentspace-boot.ps1` | It grows `C:` at every boot | Grow, nothing to grow |
 | bg2 | `bg2-never` | `agentspace-boot.ps1` | A larger disk is nothing to grow | Grow, a larger disk |
 | bg3 | `bg3-next` | `agentspace-boot.ps1` | The partition after `C:` is passed over | Grow, another partition |
@@ -1657,10 +1625,50 @@ says what the cases show.
 | bg8 | `bg8-patch-first` | `agentspace-boot.ps1` | The patch task starts before the grow | Grow, a larger disk |
 | bg9 | `bg9-not-plain` | `agentspace-boot.ps1` | An answer that can be read and is not plain is nothing to grow | Grow, the eight other doubts |
 
-- **Every one was run on a Windows test host, as the test user, and failed its tagged results, all of them** (2026-12-28).
+- **`su1` to `su45` and the `bg` ones were each run on a Windows test host, as the test user, and failed their tagged results, all of
+  them** (2026-12-28). `su46` to `su59` are #0652's.
 - **`su1` to `su31`, as first written, were run on `linux/arm64` under PowerShell 7 too**, with stand-ins kept outside the
   repository for what Windows alone has: the start by WMI, `cmd.exe`, Windows PowerShell 5.1, its share modes and its
   exit codes over 255. None of these runs is a Windows run.
+
+## The v1.19 two connections plants
+
+**RFC 2119 keywords again.** E1.19-T02-S01 (#0652) sends `sync`, `bootstrap` and a Windows host's set-up the way a
+Linux host's set-up goes. Its plants are `patches/ya*.patch` (the cases of `conformance/operator`) and, for the
+docs and the Windows deploy and sync cases, `patches/yb*.patch`. Each is one fault in one file under `crates/`,
+applied with a plain `git apply`. The programs under test are built from the planted tree. **No result was run
+against a planted build**, since the cases need Windows.
+
+| Plant | File | The fault |
+|---|---|---|
+| ya1-bootstrap-no-line | `bootstrap.rs` | No `Bootstrapped:` line |
+| ya2-bootstrap-builds | `setup.rs` | `bootstrap` builds and sends the localswim CLI |
+| ya3-bootstrap-pushes | `setup.rs` | `bootstrap` pushes the token |
+| ya4-bootstrap-all-steps | `setup.rs` | `bootstrap` asks for a set-up's steps |
+| ya5-bootstrap-exit-0 | `bootstrap.rs` | A failed step leaves `bootstrap` at exit 0 |
+| ya6-bootstrap-one-try | `setup.rs` | A lost connection is not made again |
+| ya7-windows-on-stdin | `agentspace-windows/src/lib.rs` | A Windows host's bytes go on stdin |
+| ya8-windows-bootstrap-rules | `agentspace-windows/src/lib.rs` | A Windows `bootstrap` also runs `rules` |
+| ya10-sync-no-localswim | `setup.rs` | `sync` sends no localswim CLI |
+| ya11-sync-all-steps | `setup.rs` | `sync` asks for a set-up's steps |
+| ya12-sync-no-rules | `agentspace-platforms/src/lib.rs` | A Linux `sync` asks for no `rules` step |
+| ya13-localswim-not-gzipped | `setup.rs` | The localswim CLI is sent as built |
+| ya14-sync-said-setup | `setup.rs` | A failed `sync` says `set-up` |
+| ya16-sync-prints-warning | `setup.rs` | A host's warning is printed by the laptop |
+| ya17-patch-failed-silent | `setup.rs` | A failed patch run prints no warning |
+| ya20-sync-all-builds-each | `setup.rs` | `sync -All` builds the CLI for every host |
+| ya21-sync-all-stops-at-failure | `syncing.rs` | `sync -All` stops at the first host that fails |
+| ya24-last-step-alone | `setup.rs` | A lost run names the last step alone |
+| ya25-unheard-ten-minutes | `setup.rs` | A `sync` goes on for 10 minutes with a host that no connection reaches |
+
+The Windows patch run's four are in `box/windows/agentspace-patch.ps1`, for `box/windows/tests/test-agentspace-patch.ps1`:
+
+| Plant | The fault | The case it fails |
+|---|---|---|
+| wu1-busy-is-failed | An install refused since Windows' own is under way is a failed run | Busy, both codes, and the two at the limit |
+| wu2-any-error-again | An install that failed for another reason is tried again | Busy, another reason |
+| wu3-no-end | The wait has no limit | Busy, past the limit |
+| wu4-half-is-done | A run that gives up on a refused install has succeeded when it installed another | Busy, a part |
 
 ## Retired by #0308
 

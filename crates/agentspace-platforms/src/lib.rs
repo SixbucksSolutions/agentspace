@@ -19,15 +19,15 @@
 //! - **The remote command form on Linux is the operator's own POSIX shell text** (operator.md,
 //!   What the laptop sends), so [`HostPlatform::remote_command`] gives the script back unchanged,
 //!   and the remote command of every row is the row's text itself.
-//! - **The bootstrap and `box\system` are the repository's own, embedded at build time byte for
-//!   byte**, as `agentspace-sync` embeds them today (D37's addendum, D46).
+//! - **`setup.sh`, `bootstrap.sh` and `box\system` are the repository's own, embedded at build time byte for
+//!   byte** (D37's addendum, D46).
 //! - **A row never prints, starts a program, touches a file or panics**: it returns data or text.
 
 #![forbid(unsafe_code)]
 
 use agentspace_operator_api::{
-    Bootstrap, CallerFailure, DiskStep, Failure, HostPlatform, HostSetup, LocalswimTarget,
-    PatchMessages, ScriptDelivery, SyncPlan,
+    CallerFailure, Delivery, DiskStep, Failure, HostPlatform, HostSetup, LocalswimTarget,
+    PatchMessages, SyncPlan,
 };
 
 mod embedded;
@@ -122,58 +122,18 @@ pub fn for_platform(platform: &str) -> Option<&'static dyn HostPlatform> {
     }
 }
 
-/// The bootstrap's remote command: bash reads the script from stdin, to its end, and exits with
-/// its status. Today's `agentspace-sync` `bootstrap.rs`, `REMOTE_COMMAND`.
-const BOOTSTRAP_REMOTE_COMMAND: &str = "bash -s";
+/// The steps of a provisioning run, of `sync` and of `bootstrap` by hand, by the names `setup.sh` has for them.
+const SETUP_STEPS: &[&str] = &["install", "patch", "bootstrap", "swap", "rules"];
+const SYNC_STEPS: &[&str] = &["install", "patch", "swap", "rules"];
+const BOOTSTRAP_STEPS: &[&str] = &["bootstrap"];
 
-/// The staging folder, in the login user's home (D181 H8; #0489), as `scp` names it after
-/// `<alias>:`: relative to the home, with no tilde. The remote commands name the same folder as
-/// `~/.agentspace-system`, which the login user's shell expands before `sudo` runs. It MUST NOT be
-/// under `/tmp`, where any other login user of the host could put files first.
-const STAGING: &str = ".agentspace-system";
+/// Where the sync row's files are in the archive, which is where `setup.sh` looks for them.
+const FILES_FOLDER: &str = "system/";
 
-/// Sync's row 1: remove the staging folder and everything in it, as root; exit 0 only when it is
-/// gone. The folder is named `~/.agentspace-system` (D181 H8; #0489).
-const REMOVE_STAGING: &str =
-    "sudo -n rm -rf -- ~/.agentspace-system && test ! -e ~/.agentspace-system";
+/// The file of `setup.sh` that holds what its steps print.
+const SETUP_OUTPUT: &str = "/run/agentspace-setup/output";
 
-/// Sync's row 4: as root, the staged install with bash, then, only if it exited 0, the staging
-/// folder's removal. The folder is named `~/.agentspace-system` (D181 H8; #0489).
-const INSTALL: &str = "sudo -n bash ~/.agentspace-system/install.sh \
-&& sudo -n rm -rf -- ~/.agentspace-system";
-
-/// Sync's row 5: as the login user, make sure `~/.claude` exists, with its parents. Today's
-/// `agentspace-sync` `steps.rs`, `MAKE_CLAUDE_FOLDER` (pin P9 of v0.12-T03).
-const MAKE_CLAUDE_FOLDER: &str = "mkdir -p -- ~/.claude";
-
-/// Where `CLAUDE.md` is copied to, as scp names it after `<alias>:`, relative to the login user's
-/// home. Today's `agentspace-sync` `syncing.rs`, step 6's target, `{alias}:.claude/CLAUDE.md`.
-const CLAUDE_MD_PATH: &str = ".claude/CLAUDE.md";
-
-/// Sync's row 6a: as the login user, the program that joins the preface and `CLAUDE.md` into
-/// `~/.codex/AGENTS.md` (D197 R3; #0530). Its own line on stderr is dropped, since `sync` gives one
-/// warning in its place, by the exit code.
-const CODEX_RULES: &str = "/usr/local/bin/agentspace-codex-rules 2>/dev/null";
-
-/// Where scp puts the built localswim CLI, after `<alias>:`, before row 8 installs it: a file in
-/// the login user's home, relative to it with no tilde (D181 H8; #0489). Row 8 names it
-/// `~/.agentspace-localswim`. It MUST NOT be under `/tmp`.
-const LOCALSWIM_STAGING: &str = ".agentspace-localswim";
-
-/// The file `install.sh` appends each of its `install.sh: warning: ` lines to, emptied as it
-/// begins, which a provisioning run's resync copies back after an install that exited 0 (D138 S1,
-/// "Ruled a third time for #0350"; operator.md, provision, step 7).
-const INSTALL_WARNINGS: &str = "/var/lib/agentspace/install-warnings";
-
-/// Sync's row 8: as root, the staged localswim CLI installed at
-/// `/usr/local/lib/localswim/localswim`, then its staged copy removed. The staged copy is named
-/// `~/.agentspace-localswim` (D181 H8; #0489).
-const INSTALL_LOCALSWIM: &str = "sudo -n install -d -o root -g root -m 0755 \
-/usr/local/lib/localswim \
-&& sudo -n install -o root -g root -m 0755 ~/.agentspace-localswim /usr/local/lib/localswim/localswim \
-&& sudo -n rm -f -- ~/.agentspace-localswim";
-
-/// The set-up's first remote command (D244 B3, D245 P3; [`HostSetup`]): the archive on its stdin,
+/// The first connection's remote command (D244 B3, D245 P3; [`HostSetup`]): the archive on its stdin,
 /// unpacked, checked and handed to its own `setup.sh`.
 ///
 /// - The folder is `~/.agentspace-setup.<10 characters>`, 0700, made new, as the login user.
@@ -207,7 +167,7 @@ test -f setup.sh || no the archive has no setup.sh; \
 sudo -n true </dev/null || no sudo could not run a program as root; \
 trap - EXIT; exec sudo -n bash ~/$f/setup.sh start ~/$f </dev/null";
 
-/// The set-up's second remote command: the localswim CLI, gzip'd, on its stdin, put at
+/// The second connection's remote command: the localswim CLI, gzip'd, on its stdin, put at
 /// `/usr/local/lib/localswim/localswim`, whole or not at all.
 ///
 /// **Nothing is put in its place unless gzip read the stream to its end and exited 0.** The CLI is then
@@ -216,18 +176,19 @@ trap - EXIT; exec sudo -n bash ~/$f/setup.sh start ~/$f </dev/null";
 ///
 /// **It exits 255, as a lost connection does, when its stream was cut or it was told to stop**, which is what
 /// a restart of the host in the middle of the copy looks like from here, so that the run sends the CLI again.
-/// A copy that is there whole and cannot be put in place exits 1, which fails the run.
+/// A copy that is there whole and cannot be put in place exits 3, which fails the run. It is not 1, which a shell that a
+/// restart of the host ends can give too.
 const SETUP_LOCALSWIM: &str = "\
 umask 077; t=; n=; d=/usr/local/lib/localswim; \
 trap 'rm -f -- $t; case $n in ?*) sudo -n rm -f -- $n;; esac' EXIT; \
 trap 'exit 255' HUP INT TERM PIPE; \
-cd ~ && rm -f -- .agentspace-localswim.* && t=$(mktemp .agentspace-localswim.XXXXXXXXXX) || exit 1; \
+cd ~ && rm -f -- .agentspace-localswim.* && t=$(mktemp .agentspace-localswim.XXXXXXXXXX) || exit 3; \
 gzip -dc >$t && test -s $t || exit 255; \
-sudo -n install -d -o root -g root -m 0755 $d || exit 1; \
+sudo -n install -d -o root -g root -m 0755 $d || exit 3; \
 sudo -n find $d -maxdepth 1 -name .agentspace-localswim.\\* -delete; \
 n=$d/$t; \
 sudo -n install -o root -g root -m 0755 $t $n && sudo -n sync -d $n \
-&& sudo -n mv -fT -- $n $d/localswim || exit 1; n=";
+&& sudo -n mv -fT -- $n $d/localswim || exit 3; n=";
 
 /// The patch question, run as root by `AWS-RunShellScript`. Today's `agentspace-box` `wait.rs`,
 /// `PATCH_QUESTION`, which `up`'s wait and `sync`'s patch wait both send (operator.md, What up
@@ -426,37 +387,26 @@ impl HostPlatform for Linux {
         Ok(script.to_string())
     }
 
-    fn bootstrap(&self) -> Result<Bootstrap, Failure> {
-        Ok(Bootstrap {
-            script: embedded::BOOTSTRAP,
-            delivery: ScriptDelivery::Stdin {
-                remote_command: self.remote_command(BOOTSTRAP_REMOTE_COMMAND)?,
-            },
-        })
-    }
-
     fn sync_plan(&self) -> Result<SyncPlan, Failure> {
         Ok(SyncPlan {
             files: embedded::BOX_SYSTEM,
-            staging: STAGING.to_string(),
-            install_command: self.remote_command(INSTALL)?,
-            clear_command: Some(self.remote_command(REMOVE_STAGING)?),
-            claude_folder_command: self.remote_command(MAKE_CLAUDE_FOLDER)?,
-            claude_md_path: CLAUDE_MD_PATH.to_string(),
-            codex_rules_command: Some(self.remote_command(CODEX_RULES)?),
             localswim: self.localswim,
-            localswim_staging: LOCALSWIM_STAGING.to_string(),
-            localswim_install_command: self.remote_command(INSTALL_LOCALSWIM)?,
-            install_warnings_path: Some(INSTALL_WARNINGS.to_string()),
         })
     }
 
-    fn host_setup(&self) -> Result<Option<HostSetup>, Failure> {
-        Ok(Some(HostSetup {
+    /// Both connections take their bytes on stdin and name their own temporary files, so the stamp is not used.
+    fn host_setup(&self, _stamp: &str) -> Result<HostSetup, Failure> {
+        Ok(HostSetup {
             scripts: embedded::SETUP_SCRIPTS,
+            files_folder: FILES_FOLDER,
+            delivery: Delivery::Stdin,
             run_command: self.remote_command(SETUP_RUN)?,
             localswim_command: self.remote_command(SETUP_LOCALSWIM)?,
-        }))
+            steps: SETUP_STEPS,
+            sync_steps: SYNC_STEPS,
+            bootstrap_steps: BOOTSTRAP_STEPS,
+            output: SETUP_OUTPUT,
+        })
     }
 
     fn patch_check_command(&self) -> Result<String, Failure> {

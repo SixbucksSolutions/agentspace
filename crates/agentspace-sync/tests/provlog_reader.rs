@@ -7,7 +7,7 @@ mod provlog;
 #[path = "common/times.rs"]
 mod times;
 
-use provlog::{PATCH_FAILED_LINE, parse_log_line};
+use provlog::{SETUP_PATCH_FAILED_LINE, parse_log_line};
 
 /// What the reader needs of `common`'s own.
 pub struct Rig {
@@ -32,14 +32,14 @@ fn a_log_line_is_read_only_with_its_seconds_where_they_belong() {
             "place done placed=1",
         ),
         (
-            "sync done; the patch run failed, see the host's journal seconds=5",
+            "setup done; the patch run failed, see the host's journal seconds=5",
             Some(5),
-            PATCH_FAILED_LINE,
+            SETUP_PATCH_FAILED_LINE,
         ),
         (
-            "sync failed reason=It took seconds=9",
+            "setup failed reason=It took seconds=9",
             None,
-            "sync failed reason=It took seconds=9",
+            "setup failed reason=It took seconds=9",
         ),
         ("run begun", None, "run begun"),
         // A set-up's part holds the host's own seconds, which stay in its text (D244 B3).
@@ -56,7 +56,10 @@ fn a_log_line_is_read_only_with_its_seconds_where_they_belong() {
     for rest in [
         "run done",
         "deploy done type=m9g.2xlarge",
-        "sync done; the patch run failed, see the host's journal",
+        "setup done; the patch run failed, see the host's journal",
+        // Lines of the way hosts were set up before.
+        "sync done seconds=1",
+        "resync done seconds=1",
         "run done seconds=",
         "run done seconds=-1",
         "run done seconds=+1",
@@ -65,7 +68,7 @@ fn a_log_line_is_read_only_with_its_seconds_where_they_belong() {
         "run done seconds=9 ",
         "deploy done seconds=39 type=m9g.2xlarge",
         "run begun seconds=0",
-        "sync failed seconds=3 reason=Why.",
+        "setup failed seconds=3 reason=Why.",
         "place left lease=x seconds=1",
         "setup part name=patch",
         "setup part seconds=3",

@@ -45,7 +45,7 @@ use std::time::Duration;
 
 use agentspace_box::Clock;
 use agentspace_operator_api::{
-    Aws, AwsError, Call, CallerLine, Failure, GpuPart, GpuSetup, HostPlatform, Mode, Output, Say,
+    Aws, AwsError, Call, Failure, GpuPart, GpuSetup, HostPlatform, Output, Say,
 };
 use serde_json::Value;
 
@@ -529,37 +529,19 @@ fn restart_once(
     let patched = patch_wait::wait_on(
         on.aws,
         on.region,
-        &AfterRestart(on.say),
+        on.say,
         on.clock,
         on.id,
         on.alias,
         on.platform,
     )?;
     if patched == PatchOutcome::Failed {
+        on.say.warning(&format!("agentspace: {PATCH_FAILED}"));
         note("warning", Some(PATCH_FAILED));
     }
     agentspace_run::note_ready_instance(on.id);
     note("restarted", None);
     Ok(())
-}
-
-/// The new boot's patch wait's sayings, whose one warning speaks of `sync` and so is told in this step's
-/// own words.
-struct AfterRestart<'a>(&'a dyn Say);
-
-impl Say for AfterRestart<'_> {
-    fn mode(&self) -> Mode {
-        self.0.mode()
-    }
-    fn progress(&self, person: &str, caller: Option<CallerLine>) {
-        self.0.progress(person, caller);
-    }
-    fn warning(&self, _: &str) {
-        self.0.warning(&format!("agentspace: {PATCH_FAILED}"));
-    }
-    fn detail(&self, text: &str) {
-        self.0.detail(text);
-    }
 }
 
 /// Asks the boot question until it answers `restarted`, for [`RESTART_LIMIT`]. A host that still

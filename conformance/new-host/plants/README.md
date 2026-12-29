@@ -3,7 +3,7 @@
 RFC 2119 keywords; the capitals are load-bearing.
 
 These are the plants of #0303 (E1.0-T05-S02; D132, "a new host provisions at the default: a 20 GiB
-root, and swap only after the bootstrap"): `ds01` to `ds12`. Each case of the story that a plant MUST
+root, and swap only after the bootstrap"): `ds01` to `ds11`. Each case of the story that a plant MUST
 fail names it, as `(plant <id>-<name>)` or `(plants <id>-<name>, <id>-<name>)`: in the `///` doc comment
 above a Rust case's `fn`, and in a comment of a Python case's body. A case with no tag proves no plant.
 The plant table, rule by rule, with the cases that hold each plant, is in
@@ -44,8 +44,8 @@ The plant table, rule by rule, with the cases that hold each plant, is in
   is found no times or more than once, an edit changes nothing, its file is missing, or the maker's
   default list and its definitions do not name the same plants.
 - **How a plant is run:** extract the head with `git archive`, apply the patch with `git apply`, and run
-  the cases its row names: the sync crate's tests (`cargo test -p agentspace-sync`) for `ds01` to `ds03`
-  and `ds12`, and `python3 -I -m unittest discover -v -s box/tests -p test_agentspace_install.py`, in a
+  the cases its row names: the sync crate's tests (`cargo test -p agentspace-sync`) for `ds01` to `ds03`, and
+  `python3 -I -m unittest discover -v -s box/tests -p test_agentspace_install.py`, in a
   Linux environment, for `ds04` to `ds11`. **The cases' result lines carry no tag**, so
   `tag-results.ps1` puts each case's tag, read from the planted tree's own sources, on its result line:
   `pwsh -NoProfile -File conformance\new-host\plants\tag-results.ps1 -Output <masked file> -Source <planted tree> -Out <file>`,
@@ -65,7 +65,6 @@ The plant table, rule by rule, with the cases that hold each plant, is in
 | ds09-marker-early | `box/bootstrap.sh` | The marker is written before Rust's install |
 | ds10-marker-path | `box/bootstrap.sh` | The marker is written at another path |
 | ds11-marker-nosudo | `box/bootstrap.sh` | The marker is written without `sudo` |
-| ds12-no-resync | `crates/agentspace-sync/src/provision.rs` | `provision` runs no `resync` |
 
 ## The plants of E1.10-T01-S02 (#0488)
 

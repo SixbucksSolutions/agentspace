@@ -19,9 +19,6 @@ use agentspace_operator_api::Failure;
 
 use crate::common::hosts::PROJECT;
 use crate::common::{ID, ID2, RecSay, Rig, ca_env, svec};
-use crate::waitcalls::FakeClock;
-
-pub mod encoded;
 
 pub const ARM64: &str = "linux/arm64";
 pub const AMD64: &str = "linux/amd64";
@@ -253,24 +250,6 @@ impl Rig {
         })
     }
 
-    /// `sync_keyed_using` for `key`, with the fake clock the patch wait runs on.
-    pub fn do_sync_keyed_clocked(
-        &self,
-        say: &RecSay,
-        key: &HostKey,
-        clock: &FakeClock,
-    ) -> Result<(), Failure> {
-        let ctx = self.ctx();
-        let run = agentspace_run::Runner::new(ctx.clone());
-        let find_go = || self.found_go();
-        agentspace_sync::Seams::real_except_go_and_clock(
-            &find_go,
-            self.localswim(),
-            clock,
-            |seams| agentspace_sync::sync_keyed_using(&ctx, &ca_env(), key, say, &run, &run, seams),
-        )
-    }
-
     /// `deploy_keyed_using` for `key`, with `-InstanceType`'s value.
     pub fn do_deploy_keyed(
         &self,
@@ -313,26 +292,6 @@ impl Rig {
         agentspace_sync::Seams::real_except_go(&find_go, self.localswim(), |seams| {
             agentspace_sync::provision_keyed_using(&ctx, &ca_env(), key, say, &run, &run, seams)
         })
-    }
-
-    /// `provision_keyed_using` for `key`, with the fake clock its waits run on.
-    pub fn do_provision_keyed_clocked(
-        &self,
-        say: &RecSay,
-        key: &HostKey,
-        clock: &FakeClock,
-    ) -> Result<(), Failure> {
-        let ctx = self.ctx();
-        let run = agentspace_run::Runner::new(ctx.clone());
-        let find_go = || self.found_go();
-        agentspace_sync::Seams::real_except_go_and_clock(
-            &find_go,
-            self.localswim(),
-            clock,
-            |seams| {
-                agentspace_sync::provision_keyed_using(&ctx, &ca_env(), key, say, &run, &run, seams)
-            },
-        )
     }
 }
 

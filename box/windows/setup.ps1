@@ -1,6 +1,7 @@
-# setup.ps1: sets a Windows host up in one go, its steps side by side (D244 B5, D245 P2 and P3; #0649), the
-# counterpart of box/setup.sh. Run as agent, elevated, from the folder that holds install.ps1, bootstrap.ps1 and
-# every other file they take (docs/operator.md, Windows hosts, What setup.ps1 does):
+# setup.ps1: sets a Windows host up in one go, brings it up to date or gives it its tools, its steps side by side
+# (D244 B5, D245 P2 and P3; #0649, #0652), the counterpart of box/setup.sh. Run as agent, elevated, from the unpacked
+# archive, which holds install.ps1, bootstrap.ps1, every other file they take, and `steps`, the names of the steps to
+# run (docs/operator.md, Windows hosts, What setup.ps1 does):
 #   powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File <folder>\setup.ps1
 # It is written in Windows PowerShell 5.1's syntax and runs under 5.1 to its end, since it starts before
 # PowerShell 7 is there. RFC 2119 keywords; the capitals are load-bearing.
@@ -14,19 +15,31 @@
 #   ends takes the follower alone with it.
 # - The worker holds run.lock, shared with nobody, from its start to its end, and Windows gives it back however the
 #   worker ends. So two never work at the same time, and a file left by an earlier boot is not read as a run.
-# - A follower that finds a worker with the same files follows it from its first line. With other files it waits until
-#   that one has ended, then starts its own.
+# - A follower that finds a worker with the same files follows it from its first line. With other files it says
+#   `waiting` once, waits until that one has ended, then starts its own. `steps` is one of the files, so a run of other
+#   steps is never joined.
+# - `steps` is one line, with one space between two names. The steps it names run, in the order of the table below,
+#   and a need or an order on one that it does not name counts for nothing.
+# - The folder of an archive is `<home>\.agentspace-setup-<10 characters>`. The worker removes its own before its last
+#   line, and a follower that followed another folder's run removes its own at the end. A worker also removes what
+#   earlier connections left in the home, once it is more than 2 hours old: a younger folder may be a waiting
+#   follower's. A removal that fails is no failure. A folder of any other name is left.
+# - A worker works for 90 minutes at most. Then the first step still at work is said to have failed, and `limit` tells
+#   the next worker which steps it has to wait for, and whose folder it removes after that.
 # - The state is in C:\ProgramData\agentspace\setup: `run.lock`; `archive`, the SHA-256 over every file's name and
-#   bytes; `events`, the lines without their prefix; `output`, what the steps print, each step's in one piece once it
-#   has ended. Each worker sets the last two aside and makes new ones, so a follower that has them open reads its own
+#   bytes; `folder`, the folder of the last run; `events`, the lines without their prefix; `output`, what the steps
+#   print, each step's in one piece once it has ended; `limit`, which only a run that ended at its limit leaves. Each
+#   worker sets `events` and `output` aside and makes new ones, so a follower that has them open reads its own
 #   run's to the end. `events` is open for writing for as long as its worker runs, which tells it from one that an
 #   earlier run left.
+# - A warning of this script's own is in `output` as well, since the laptop prints that and no `warning` line.
 # - Seconds are whole ones of a stopwatch, never of the clock. The clock's times are in `output` alone.
 # - Nothing here MAY end a process. Every step can be run again.
 #
 # The test seam (docs/operator.md, Windows hosts, The tests' seams): AGENTSPACE_SETUP_STATE, a folder that takes the
-# place of C:\ProgramData\agentspace\setup. Set, the account guard is passed over, and nothing else is: the scripts
-# that run are those beside this one. No task, script or file the install puts on a host sets it.
+# place of C:\ProgramData\agentspace\setup. Set, the account guard is passed over and the home is USERPROFILE's, and
+# nothing else changes: the scripts that run are those beside this one. No task, script or file the install puts on a
+# host sets it.
 
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
@@ -39,10 +52,10 @@ $linePrefix = 'agentspace-setup: '
 # How long the patch step waits, and how long a follower waits for the worker it started to begin, in seconds.
 $patchLimitSeconds = 1800
 $workerStartSeconds = 60
-# How long a worker works, and how long it waits for the lock, in seconds. Past the first it ends with no last line, so
-# the next start finds a free lock and goes on: a step that hangs MUST NOT hold a host until somebody restarts it. The
-# second is longer than a worker waits for the steps that a killed one left.
-$workLimitSeconds = 3600
+# How long a worker works, and how long it waits for the lock, in seconds. Past the first the run has failed and the
+# worker ends, so the next start finds a free lock and goes on: a step that hangs MUST NOT hold a host until somebody
+# restarts it. The second is longer than a worker waits for the steps that an earlier one left.
+$workLimitSeconds = 5400
 $lockLimitSeconds = 600
 
 function Write-AgentspaceError([string]$Text) {
@@ -87,12 +100,18 @@ $stateFolder = 'C:\ProgramData\agentspace\setup'
 if ($underSeam) { $stateFolder = [IO.Path]::GetFullPath($env:AGENTSPACE_SETUP_STATE) }
 $lockPath = Join-Path $stateFolder 'run.lock'
 $archivePath = Join-Path $stateFolder 'archive'
+$folderPath = Join-Path $stateFolder 'folder'
 $eventsPath = Join-Path $stateFolder 'events'
 $outputPath = Join-Path $stateFolder 'output'
 # Why a worker ended before it said `begun`: it has no stderr that anyone reads.
 $errorPath = Join-Path $stateFolder 'error'
+# What a run that ended at its limit left at work: its folder, then the print file of each step.
+$limitPath = Join-Path $stateFolder 'limit'
 # install.ps1's warnings file, in the folder that holds this one.
 $installWarnings = Join-Path (Split-Path -Parent $stateFolder) 'install-warnings'
+# The home of the user this runs as. Under the test seam it is the variable's, so no test reaches a real home.
+$homeFolder = [Environment]::GetFolderPath('UserProfile')
+if ($underSeam) { $homeFolder = [string]$env:USERPROFILE }
 
 # --- What the follower and the worker both read ------------------------------------------------------------------------
 
@@ -163,6 +182,39 @@ function Get-AgentspaceArchive([string]$Folder) {
         [void]$lines.Append($sum + ' ' + $name + "`n")
     }
     return (ConvertTo-AgentspaceHex ($sha.ComputeHash([Text.Encoding]::UTF8.GetBytes($lines.ToString()))))
+}
+
+# The names in the archive's `steps`. A file that is not in its form ends on an error that says why, in the words of
+# box/setup.sh.
+function Get-AgentspaceNamedSteps {
+    $path = Join-Path $PSScriptRoot 'steps'
+    if (-not [IO.File]::Exists($path)) { throw 'the archive has no steps' }
+    $line = [IO.File]::ReadAllText($path)
+    if ($line -cnotmatch '\A[a-z0-9-]+( [a-z0-9-]+)*\n\z') { throw 'the archive''s steps are not one line of names' }
+    $seen = @()
+    foreach ($name in $line.TrimEnd([char]10).Split([char]32)) {
+        if (@($steps | ForEach-Object { $_.Name }) -cnotcontains $name) { throw ('the step ''' + $name + ''' is not one this host knows') }
+        if ($seen -ccontains $name) { throw ('the step ''' + $name + ''' is named twice') }
+        $seen += $name
+    }
+    return $seen
+}
+
+# One text as one line: no control character, and no longer than 2,000 characters.
+function Format-AgentspaceLine([string]$Text) {
+    $line = ($Text -replace '[\x00-\x1f\x7f]+', ' ').Trim()
+    if ($line.Length -gt 2000) { $line = $line.Substring(0, 2000) }
+    return $line
+}
+
+# Removes the folder of an unpacked archive, told by its name and its place, and no other. What cannot be removed
+# within 2 seconds, as a file that some program still has open, is left for a later worker.
+function Remove-AgentspaceFolder([string]$Folder) {
+    if ([IO.Path]::GetFileName($Folder) -cnotmatch '\A\.agentspace-setup-[a-z0-9]{10}\z' -or [IO.Path]::GetDirectoryName($Folder) -ne $homeFolder.TrimEnd('\')) { return }
+    for ($i = 0; $i -lt 20 -and [IO.Directory]::Exists($Folder); $i++) {
+        if ($i -gt 0) { Start-Sleep -Milliseconds 100 }
+        try { [IO.Directory]::Delete($Folder, $true) } catch { }
+    }
 }
 
 # --- The follower ------------------------------------------------------------------------------------------------------
@@ -253,11 +305,19 @@ function Copy-AgentspaceRun([string]$Number) {
 
 # Finds the run to follow, or starts it, and follows it. Returns the exit code, 4 with its reason on stderr.
 function Invoke-AgentspaceFollower {
+    try {
+        [void](Get-AgentspaceNamedSteps)
+    } catch {
+        Write-AgentspaceLine ('failed unpack 0 ' + (Format-AgentspaceLine $_.Exception.GetBaseException().Message))
+        Remove-AgentspaceFolder $PSScriptRoot
+        return 1
+    }
     $files = Get-AgentspaceArchive $PSScriptRoot
     # The last run that is not to be followed: what `events` holds now, unless its worker is at work.
     $last = Get-AgentspaceRunNumber $eventsPath
     $worker = $null
     $since = $null
+    $told = $false
     while ($true) {
         # In this order, each before the next: when the worker had ended, and then nothing holds the lock, a run that is
         # not in `events` after that never began.
@@ -265,6 +325,9 @@ function Invoke-AgentspaceFollower {
         $locked = Test-AgentspaceLocked
         $open = Test-AgentspaceHeld $eventsPath ([IO.FileShare]'Read, Delete')
         $number = Get-AgentspaceRunNumber $eventsPath
+        # It is that run's when Copy-AgentspaceRun, which looks after this, finds the number still there.
+        $folder = ''
+        try { $folder = [IO.File]::ReadAllText($folderPath).Trim() } catch { }
         if ($number -ne '' -and ($open -or $number -cne $last)) {
             $theirs = ''
             try { $theirs = [IO.File]::ReadAllText($archivePath).Trim() } catch { }
@@ -277,10 +340,16 @@ function Invoke-AgentspaceFollower {
                         if ($why -eq '') { $why = 'as one that a restart or a kill ends does, or for the reason above' }
                         Write-AgentspaceError ('setup.ps1: The set-up ended before it was done: ' + $why)
                     }
+                    # The folder of the run's own worker is the worker's: a step may still run from it.
+                    if ($folder -ne '' -and $folder -ne $PSScriptRoot) { Remove-AgentspaceFolder $PSScriptRoot }
                     return $code
                 }
             } elseif ($theirs -ne '' -and (Get-AgentspaceRunNumber $eventsPath) -ceq $number) {
-                if (Test-AgentspaceUnderWay $number) { Write-AgentspaceError 'setup.ps1: Waiting for another set-up of this host to end' }
+                if (Test-AgentspaceUnderWay $number) {
+                    if (-not $told) { Write-AgentspaceLine 'waiting' }
+                    $told = $true
+                    Write-AgentspaceError 'setup.ps1: Waiting for another set-up of this host to end'
+                }
                 while (Test-AgentspaceUnderWay $number) { Start-Sleep -Milliseconds 500 }
                 $last = $number
                 $worker = $null
@@ -295,6 +364,7 @@ function Invoke-AgentspaceFollower {
                 $worker = Start-AgentspaceWorker $last $files
             } catch {
                 Write-AgentspaceError ('setup.ps1: The set-up could not be started: ' + ($_.Exception.GetBaseException().Message -replace '\s+', ' '))
+                Remove-AgentspaceFolder $PSScriptRoot
                 return 4
             }
             continue
@@ -303,6 +373,7 @@ function Invoke-AgentspaceFollower {
             try { $why = [IO.File]::ReadAllText($errorPath).Trim() } catch { }
             if ($why -eq '') { $why = 'it left no reason' }
             Write-AgentspaceError ('setup.ps1: The set-up ended before it began its first step: ' + $why)
+            Remove-AgentspaceFolder $PSScriptRoot
             return 4
         } elseif ($since.Elapsed.TotalSeconds -ge $workerStartSeconds) {
             Write-AgentspaceError ('setup.ps1: The set-up was started and did not begin within ' + $workerStartSeconds + ' seconds')
@@ -317,8 +388,10 @@ function Invoke-AgentspaceFollower {
 # The steps, in the order they are started when several can be. `Needs`: each MUST be done, and when one failed, or
 # could not start, this one cannot start. `After`: each MUST have ended, done or not. Windows Installer takes one
 # package at a time, so node and gh leave it to powershell-7, which the most waits for. patch has no arguments: it asks
-# its script again and again.
+# its script again and again. rules has no script: the worker does it by itself. The worker keeps those that the
+# archive's `steps` names.
 $steps = @(
+    @{ Name = 'rules'; Script = ''; Arguments = ''; Needs = @(); After = @() },
     @{ Name = 'powershell-7'; Script = 'bootstrap.ps1'; Arguments = '-Tool powershell-7'; Needs = @(); After = @() },
     @{ Name = 'git'; Script = 'bootstrap.ps1'; Arguments = '-Tool git'; Needs = @(); After = @() },
     @{ Name = 'uv'; Script = 'bootstrap.ps1'; Arguments = '-Tool uv'; Needs = @(); After = @() },
@@ -357,14 +430,14 @@ function Add-AgentspaceText([System.IO.FileStream]$Stream, [string]$Text) {
     $Stream.Flush()
 }
 
-# One text as one line: no control character, and no longer than 2,000 characters.
-function Format-AgentspaceLine([string]$Text) {
-    $line = ($Text -replace '[\x00-\x1f\x7f]+', ' ').Trim()
-    if ($line.Length -gt 2000) { $line = $line.Substring(0, 2000) }
-    return $line
-}
-
 function Write-AgentspaceEvent([string]$Text) { Add-AgentspaceText $script:events ((Format-AgentspaceLine $Text) + "`n") }
+
+# Says a warning of this script's own: in `output`, for a person who watches, and then as a line of the run. One of
+# install.ps1's is in `output` already, with what its step printed.
+function Write-AgentspaceWarning([string]$Text) {
+    Add-AgentspaceText $script:output ('setup.ps1: warning: ' + (Format-AgentspaceLine $Text) + "`n")
+    Write-AgentspaceEvent ('warning ' + $Text)
+}
 
 function Get-AgentspaceUtc { return [DateTime]::UtcNow.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", [Globalization.CultureInfo]::InvariantCulture) }
 
@@ -383,20 +456,20 @@ function Start-AgentspaceScript([string]$Shell, [string]$Script, [string]$Argume
     return [System.Diagnostics.Process]::Start($startInfo)
 }
 
-# What a script printed, whole, and then its file is taken away. A file that a program left behind still has open is
-# read all the same, and stays until a later worker removes it.
-function Read-AgentspacePrint([string]$PrintPath) {
+# What a script printed, whole, and then its file is taken away, but for one that still runs. A file that a program left
+# behind still has open is read all the same, and stays until a later worker removes it.
+function Read-AgentspacePrint([string]$PrintPath, [switch]$Keep) {
     $text = ''
     $stream = $null
     try {
         for ($i = 0; $null -eq $stream; $i++) { try { $stream = Open-AgentspaceShared $PrintPath } catch { if ($i -ge 50) { throw } else { Start-Sleep -Milliseconds 100 } } }
         $text = [Text.Encoding]::UTF8.GetString((Read-AgentspaceRest $stream))
     } catch {
-        Write-AgentspaceEvent ('warning what a step printed could not be read: ' + $_.Exception.GetBaseException().Message)
+        Write-AgentspaceWarning ('what a step printed could not be read: ' + $_.Exception.GetBaseException().Message)
     } finally {
         if ($null -ne $stream) { $stream.Dispose() }
     }
-    try { [IO.File]::Delete($PrintPath) } catch { }
+    if (-not $Keep) { try { [IO.File]::Delete($PrintPath) } catch { } }
     return $text
 }
 
@@ -432,7 +505,7 @@ function Complete-AgentspaceStep([hashtable]$Step) {
 function Stop-AgentspaceStep([hashtable]$Step, [string]$Why) {
     $Step.State = 'failed'
     $seconds = Get-AgentspaceSeconds $Step.Watch
-    if ($null -eq $script:failure) { $script:failure = 'failed ' + $Step.Name + ' ' + $seconds + ' ' + $Why } else { Write-AgentspaceEvent ('warning ' + $Step.Name + ' failed after ' + $seconds + ' seconds: ' + $Why) }
+    if ($null -eq $script:failure) { $script:failure = 'failed ' + $Step.Name + ' ' + $seconds + ' ' + $Why } else { Write-AgentspaceWarning ($Step.Name + ' failed after ' + $seconds + ' seconds: ' + $Why) }
     $without = @($Step.Name)
     $left = @()
     # A step comes after each that it needs, so one pass finds them all.
@@ -442,12 +515,32 @@ function Stop-AgentspaceStep([hashtable]$Step, [string]$Why) {
         $without += $other.Name
         $left += $other.Name
     }
-    if ($left.Count -eq 1) { Write-AgentspaceEvent ('warning ' + $left[0] + ' was not started, since ' + $Step.Name + ' failed') }
-    if ($left.Count -gt 1) { Write-AgentspaceEvent ('warning ' + (Join-AgentspaceNames $left) + ' were not started, since ' + $Step.Name + ' failed') }
+    if ($left.Count -eq 1) { Write-AgentspaceWarning ($left[0] + ' was not started, since ' + $Step.Name + ' failed') }
+    if ($left.Count -gt 1) { Write-AgentspaceWarning ((Join-AgentspaceNames $left) + ' were not started, since ' + $Step.Name + ' failed') }
+}
+
+# The step rules, from its start to its end: the archive's CLAUDE.md, when it has one, goes to where Claude Code reads it.
+function Invoke-AgentspaceRules([hashtable]$Step) {
+    $from = Join-Path $PSScriptRoot 'CLAUDE.md'
+    try {
+        if ([IO.File]::Exists($from)) {
+            $claudeFolder = Join-Path $homeFolder '.claude'
+            [void][IO.Directory]::CreateDirectory($claudeFolder)
+            Invoke-AgentspaceTries { [IO.File]::Copy($from, (Join-Path $claudeFolder 'CLAUDE.md'), $true) }
+        }
+    } catch {
+        Stop-AgentspaceStep $Step ('CLAUDE.md could not be copied: ' + ($_.Exception.GetBaseException().Message -replace '\s+', ' '))
+        return
+    }
+    Complete-AgentspaceStep $Step
 }
 
 # Starts a step's script. For patch it is one look, and the next one is a second after it.
 function Start-AgentspaceStep([hashtable]$Step) {
+    if ($Step.Name -eq 'rules') {
+        Invoke-AgentspaceRules $Step
+        return
+    }
     $script:prints++
     $Step.Print = Join-Path $stateFolder ('print-' + $script:run + '-' + $script:prints)
     $shell = $powershell51Path
@@ -499,14 +592,33 @@ function Update-AgentspaceStep([hashtable]$Step) {
         Complete-AgentspaceStep $Step
     } elseif ($Step.Name -eq 'cloudwatch') {
         # A host with no memory in the console is a set-up host, so this step never fails the run (D120, D121).
-        Write-AgentspaceEvent ('warning the CloudWatch agent was not set up: ' + (Get-AgentspaceWhy $text $code) + '; memory is not reported, the host is usable, and the next sync tries again')
+        Write-AgentspaceWarning ('the CloudWatch agent was not set up: ' + (Get-AgentspaceWhy $text $code) + '; memory is not reported, the host is usable, and the next sync tries again')
         Complete-AgentspaceStep $Step
     } else {
         Stop-AgentspaceStep $Step (Get-AgentspaceWhy $text $code)
     }
 }
 
-# Runs every step to its end, each as soon as it can start, and says the run's last line.
+# Ends a run at its limit, with the first step still at work as the one that failed: a run with no last line would be
+# taken for a lost one and started again. The steps go on, from this folder, which stays. `limit` is written first, so
+# that whoever has read the last line finds it.
+function Stop-AgentspaceAtLimit {
+    $limit = 'the set-up''s limit of ' + ($workLimitSeconds / 60) + ' minutes'
+    $running = @($steps | Where-Object { $_.State -eq 'running' })
+    [string[]]$left = @($PSScriptRoot) + @($running | Where-Object { $null -ne $_.Process -and -not $_.Process.HasExited } | ForEach-Object { $_.Print })
+    try { [IO.File]::WriteAllLines($limitPath, $left) } catch { Write-AgentspaceWarning ('the next set-up cannot know which steps are still at work: ' + $_.Exception.GetBaseException().Message) }
+    if ($script:failure -cmatch '\Afailed (\S+) (\d+) (.*)\z') { Write-AgentspaceWarning ($Matches[1] + ' failed after ' + $Matches[2] + ' seconds: ' + $Matches[3]) }
+    foreach ($step in $running) {
+        $text = $step.Said
+        if ($null -ne $step.Process) { $text = Read-AgentspacePrint $step.Print -Keep }
+        Write-AgentspaceStepOutput $step 'still at work' $text
+        if ($step.Name -ne $running[0].Name) { Write-AgentspaceWarning ($step.Name + ' did not end before ' + $limit + ' either, after ' + (Get-AgentspaceSeconds $step.Watch) + ' seconds') }
+    }
+    foreach ($step in $steps) { if ($step.State -eq 'waiting') { Write-AgentspaceWarning ($step.Name + ' was not started before ' + $limit) } }
+    Write-AgentspaceEvent ('failed ' + $running[0].Name + ' ' + (Get-AgentspaceSeconds $running[0].Watch) + ' it did not end before ' + $limit)
+}
+
+# Runs every step to its end, each as soon as it can start, removes this folder, and says the run's last line.
 function Invoke-AgentspaceSteps([System.Diagnostics.Stopwatch]$Watch) {
     foreach ($step in $steps) { $step.State = 'waiting' }
     while ($true) {
@@ -527,11 +639,12 @@ function Invoke-AgentspaceSteps([System.Diagnostics.Stopwatch]$Watch) {
         }
         if (@($steps | Where-Object { @('waiting', 'running') -contains $_.State }).Count -eq 0) { break }
         if ($Watch.Elapsed.TotalSeconds -ge $workLimitSeconds) {
-            # It MUST NOT say `failed`: the next worker looks for steps left at work only after a run with no last line.
-            throw ('the set-up did not end within ' + ($workLimitSeconds / 60) + ' minutes; still at work: ' + (@($steps | Where-Object { $_.State -eq 'running' } | ForEach-Object { $_.Name }) -join ', '))
+            Stop-AgentspaceAtLimit
+            return
         }
         Start-Sleep -Milliseconds 100
     }
+    Remove-AgentspaceFolder $PSScriptRoot
     if ($null -ne $script:failure) { Write-AgentspaceEvent $script:failure } else { Write-AgentspaceEvent ('finished ' + (Get-AgentspaceSeconds $Watch)) }
 }
 
@@ -542,24 +655,47 @@ function Test-AgentspaceOvertaken([string]$LastRun) {
     return ($number -ne '' -and $number -cne $LastRun)
 }
 
-# Waits, 5 minutes at most, for the steps that a killed worker left at work: a step's script goes on without it, and
+# Waits, 5 minutes at most, for the steps that an earlier worker left at work: a step's script goes on without it, and
 # beside this run's own it could take a mark away or replace a file under it. A step that still runs has its print
-# file open. Only a run with no last line left any, so a program that a step left in the background, which has such a
-# file open too, holds up no later run.
+# file open. Only a run with no last line left any, or one that ended at its limit, which names them in `limit`. So a
+# program that a step left in the background, which has such a file open too, holds up no later run.
 function Wait-AgentspaceOldSteps {
-    $said = ''
-    try { $said = [Text.Encoding]::UTF8.GetString([IO.File]::ReadAllBytes($eventsPath)) } catch { return }
-    if ($said -cmatch '(?m)^(finished|failed) [^\n]*\n\z') { return }
+    $left = @()
+    try { $left = @([IO.File]::ReadAllLines($limitPath)) } catch { }
+    $prints = @($left | Select-Object -Skip 1)
+    $whole = $true
+    try { $whole = [Text.Encoding]::UTF8.GetString([IO.File]::ReadAllBytes($eventsPath)) -cmatch '(?m)^(finished|failed) [^\n]*\n\z' } catch { }
+    if (-not $whole) { $prints += [IO.Directory]::GetFiles($stateFolder, 'print-*') }
     $waited = [System.Diagnostics.Stopwatch]::StartNew()
-    foreach ($path in [IO.Directory]::GetFiles($stateFolder, 'print-*')) {
+    foreach ($path in $prints) {
         while ($waited.Elapsed.TotalSeconds -lt 300 -and (Test-AgentspaceHeld $path ([IO.FileShare]::None))) { Start-Sleep -Milliseconds 200 }
     }
+    if ($left.Count -eq 0 -or @($prints | Where-Object { Test-AgentspaceHeld $_ ([IO.FileShare]::None) }).Count -gt 0) { return }
+    Remove-AgentspaceFolder $left[0]
+    try { [IO.File]::Delete($limitPath) } catch { }
+}
+
+# Removes the copies and the folders that earlier connections left in the home, each more than 2 hours old. This run's
+# own is kept, and so is the one that steps left at work at a limit still run from.
+function Remove-AgentspaceLeftovers {
+    $kept = @($PSScriptRoot)
+    try { $kept += [IO.File]::ReadAllLines($limitPath)[0] } catch { }
+    try {
+        foreach ($pattern in @('.agentspace-setup-*', '.agentspace-localswim-*')) {
+            foreach ($item in (New-Object System.IO.DirectoryInfo($homeFolder)).GetFileSystemInfos($pattern)) {
+                if ($kept -contains $item.FullName -or $item.CreationTimeUtc -gt [DateTime]::UtcNow.AddHours(-2)) { continue }
+                try { if ($item -is [System.IO.DirectoryInfo]) { $item.Delete($true) } else { $item.Delete() } } catch { }
+            }
+        }
+    } catch { }
 }
 
 # The whole of a worker: the lock, new state files, the steps.
 function Invoke-AgentspaceWorker([string]$LastRun, [string]$Files) {
     $watch = [System.Diagnostics.Stopwatch]::StartNew()
     [void][IO.Directory]::CreateDirectory($stateFolder)
+    $named = @(Get-AgentspaceNamedSteps)
+    $script:steps = @($steps | Where-Object { $named -ccontains $_.Name })
     if ($Files -eq '') {
         $Files = Get-AgentspaceArchive $PSScriptRoot
         $LastRun = Get-AgentspaceRunNumber $eventsPath
@@ -595,6 +731,8 @@ function Invoke-AgentspaceWorker([string]$LastRun, [string]$Files) {
             foreach ($path in [IO.Directory]::GetFiles($stateFolder, $pattern)) { try { [IO.File]::Delete($path) } catch { } }
         }
         Invoke-AgentspaceTries { [IO.File]::WriteAllText($archivePath, ($Files + "`n")) }
+        Invoke-AgentspaceTries { [IO.File]::WriteAllText($folderPath, ($PSScriptRoot + "`n")) }
+        Remove-AgentspaceLeftovers
         try { [IO.File]::WriteAllText($installWarnings, '') } catch { }
         Invoke-AgentspaceTries { $script:output = New-AgentspaceStateFile $outputPath }
         Invoke-AgentspaceTries { $script:events = New-AgentspaceStateFile $eventsPath }

@@ -272,7 +272,7 @@ pub fn set_last_success_at_keyed(home: &Path, key: &HostKey, at: &str) -> Result
 
 /// Sets a host's `last_success_at`, `full_run_at` and `fingerprint` together, in one write, and
 /// nothing else of any record (docs/state.md, The host registry, "Who writes it"; D162 Q2): the end
-/// of a full provisioning run that succeeded by D77 and whose resync logged `resync done`. `at` is
+/// of a full provisioning run that succeeded by D77 and whose set-up logged `setup done`. `at` is
 /// both times, the same string, and `fingerprint` the one the run computed at its start. It takes
 /// the host registry lock as [`set_last_success_at_keyed`] does, and its rules for a missing file,
 /// a key with no record and an invalid value are that function's: a fingerprint whose part is not

@@ -1,0 +1,14 @@
+diff --git a/box/windows/setup.ps1 b/box/windows/setup.ps1
+--- a/box/windows/setup.ps1
++++ b/box/windows/setup.ps1
+@@ -187,9 +187,9 @@
+     $path = Join-Path $PSScriptRoot 'steps'
+     if (-not [IO.File]::Exists($path)) { throw 'the archive has no steps' }
+     $line = [IO.File]::ReadAllText($path)
+-    if ($line -cnotmatch '\A[a-z0-9-]+( [a-z0-9-]+)*\n\z') { throw 'the archive''s steps are not one line of names' }
+     $seen = @()
+     foreach ($name in $line.TrimEnd([char]10).Split([char]32)) {
++        if ($name -ceq '') { continue }
+         if (@($steps | ForEach-Object { $_.Name }) -cnotcontains $name) { throw ('the step ''' + $name + ''' is not one this host knows') }
+         if ($seen -ccontains $name) { throw ('the step ''' + $name + ''' is named twice') }
+         $seen += $name

@@ -95,9 +95,9 @@ const NO_CA: &str = "agentspace's certificate authority has not been set up";
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Run {
     Quick,
-    Full { resynced: bool },
+    Full,
 }
-const FULL: Run = Run::Full { resynced: true };
+const FULL: Run = Run::Full;
 
 /// The clock, where a sleep takes no time.
 #[derive(Default)]
@@ -339,7 +339,7 @@ impl Case {
                 });
                 assert_eq!(ended, Ok(true));
             }
-            Run::Full { resynced } => {
+            Run::Full => {
                 let on = On {
                     tools: &tools,
                     aws: self,
@@ -348,7 +348,7 @@ impl Case {
                     id: INSTANCE,
                     region: REGION,
                 };
-                crate::provision::finish_full_run_of(ctx, &on, &print(), resynced, &env).unwrap();
+                crate::provision::finish_full_run_of(ctx, &on, &print(), &env).unwrap();
             }
         }
     }
@@ -814,7 +814,7 @@ fn two_disks_that_failed_are_named_together() {
 }
 
 /// B9: a full run that did everything but a disk records its fingerprint without a success, so that the next
-/// try is a quick start; one whose resync failed, or that left another lease, records nothing.
+/// try is a quick start; one that left another lease records nothing.
 #[test]
 fn a_full_run_that_only_a_disk_kept_from_success_records_its_fingerprint_alone() {
     for on in EACH {
@@ -825,7 +825,6 @@ fn a_full_run_that_only_a_disk_kept_from_success_records_its_fingerprint_alone()
         larger.size = "4xl".to_string();
         for (run, leases, records) in [
             (FULL, vec![waits.clone()], true),
-            (Run::Full { resynced: false }, vec![waits.clone()], false),
             (FULL, vec![waits.clone(), larger], false),
         ] {
             let case = Case::new(on, vec![], leases);

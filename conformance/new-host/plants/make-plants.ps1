@@ -1,7 +1,7 @@
 #Requires -Version 7
-# Rebuilds the plants of E1.0-T05-S02 (#0303; D132), ds01 to ds12: a new host's root, the update
-# that passes no RootVolumeGiB, the swap step's wait for the bootstrap's marker, the marker itself, and
-# provision's resync (conformance/new-host/plants/README.md). And those of E1.15-T02-S10 (#0568; D209
+# Rebuilds the plants of E1.0-T05-S02 (#0303; D132), ds01 to ds11: a new host's root, the update
+# that passes no RootVolumeGiB, the swap step's wait for the bootstrap's marker and the marker itself
+# (conformance/new-host/plants/README.md). And those of E1.15-T02-S10 (#0568; D209
 # X16), js01 to js06: the step that keeps the systemd journal to 200 MiB. Process tool, not product
 # (D28). A plant is a test asset and MUST NOT be applied to a build that ships, nor to a worktree.
 #
@@ -29,7 +29,7 @@ param(
   [Parameter(Mandatory, ParameterSetName = 'Make')][string]$Out,
   [Parameter(ParameterSetName = 'Make')][string]$Ref = 'HEAD',
   [Parameter(ParameterSetName = 'Make')][switch]$FromWorktree,
-  [Parameter(ParameterSetName = 'Make')][string[]]$Plants = @('ds01', 'ds02', 'ds03', 'ds04', 'ds05', 'ds06', 'ds07', 'ds08', 'ds09', 'ds10', 'ds11', 'ds12', 'js01', 'js02', 'js03', 'js04', 'js05', 'js06'),
+  [Parameter(ParameterSetName = 'Make')][string[]]$Plants = @('ds01', 'ds02', 'ds03', 'ds04', 'ds05', 'ds06', 'ds07', 'ds08', 'ds09', 'ds10', 'ds11', 'js01', 'js02', 'js03', 'js04', 'js05', 'js06'),
   [Parameter(Mandatory, ParameterSetName = 'Check')][switch]$Check
 )
 $ErrorActionPreference = 'Stop'
@@ -99,10 +99,6 @@ $defs = [ordered]@{
   ds10 = @{ File = $boot; Old = $marker; New = "sudo install -D -m 0644 /dev/null /var/lib/agentspace/bootstrap-done`n" }
   # ds11: the bootstrap writes the marker without sudo, which the login user cannot.
   ds11 = @{ File = $boot; Old = $marker; New = "install -D -m 0644 /dev/null /var/lib/agentspace/bootstrapped`n" }
-  # ds12: provision runs no resync. From #0647 (D244 B3) a linux host is set up over two connections and needs no
-  # resync, so the plant is of a windows host's run alone: the `resync` call is gone, and `resynced` stays defined,
-  # since v1.06's fingerprint reads it (D162 Q2).
-  ds12 = @{ File = 'crates/agentspace-sync/src/provision.rs'; Old = "    let resynced =`n        setup.is_some() || resync(ctx, ca_env, &home, key, say, aws, remote, seams, &log);`n"; New = "    let resynced = setup.is_some();`n" }
   # js01: the drop-in lets the journal take 2 GiB.
   js01 = @{ File = $journalConf; Old = "SystemMaxUse=200M`n"; New = "SystemMaxUse=2G`n" }
   # js02: journald is not restarted, so the running one never takes the limit.

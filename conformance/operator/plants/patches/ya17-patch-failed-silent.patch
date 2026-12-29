@@ -1,0 +1,12 @@
+diff --git a/crates/agentspace-sync/src/setup.rs b/crates/agentspace-sync/src/setup.rs
+--- a/crates/agentspace-sync/src/setup.rs
++++ b/crates/agentspace-sync/src/setup.rs
+@@ -760,7 +760,7 @@
+         Line::Warning(text) => (on.note)("warning", None, Some(&text)),
+         Line::PatchFailed => {
+             run.patch_failed = true;
+-            on.say.warning(&format!(
++            let _ = (&format!(
+                 "agentspace: The patch run on {} failed; {} goes on without it. Check: ssh {} {}",
+                 on.id,
+                 on.what.goes_on(),

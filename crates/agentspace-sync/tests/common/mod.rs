@@ -62,9 +62,6 @@ pub const US: char = '\u{1f}';
 pub const ID: &str = "i-1234567890abcdef0";
 /// Another, for a deploy that finds a new instance.
 pub const ID2: &str = "i-fedcba9876543210f";
-/// The staging folder as `scp` names it after `<alias>:` (D181 H8); the remote commands name it
-/// `~/` and this.
-pub const STAGING: &str = ".agentspace-system";
 pub const CLAUDE_MD: &str = "# Test instructions\nSecond line.\n";
 pub const KEY_LINE: &str =
     "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIEXAMPLEEXAMPLEEXAMPLEEXAMPLEEXAMPLEEXAMP user@example";
@@ -110,6 +107,11 @@ pub fn setup_message(step: &str, why: &str) -> String {
     format!(
         "agentspace: The set-up of the host failed at its step '{step}': {why}. Its output is in /run/agentspace-setup/output on the host."
     )
+}
+
+/// [`setup_message`] of a `sync` on a Linux host.
+pub fn sync_message(step: &str, why: &str) -> String {
+    setup_message(step, why).replace("The set-up of", "The sync of")
 }
 
 /// A made-up token in the form the push accepts: 43 base64url characters.
@@ -158,32 +160,6 @@ pub fn listing(dir: &Path) -> Vec<(String, u64, u64)> {
     walk(dir, dir, &mut v);
     v.sort();
     v
-}
-
-/// The files under `dir` that the embedding crate's list file (`list`, relative to the repository)
-/// names to embed, as `listing` gives them (D138, B1). A file under `dir` the list does not name,
-/// a cache above all, is not carried by sync, so it is not in the expected set; a name the list
-/// excludes with `!` is not either. A listed file that is not under `dir` is a failure.
-pub fn embedded_listing(dir: &Path, list: &str) -> Vec<(String, u64, u64)> {
-    let text = fs::read_to_string(repo_root().join(list)).unwrap();
-    let names: Vec<&str> = text
-        .lines()
-        .map(|line| line.trim_end_matches('\r'))
-        .filter(|line| !line.is_empty() && !line.starts_with('#') && !line.starts_with('!'))
-        .collect();
-    assert!(!names.is_empty(), "The list names no file");
-    let all = listing(dir);
-    let mut want: Vec<(String, u64, u64)> = all
-        .into_iter()
-        .filter(|(rel, _, _)| names.contains(&rel.as_str()))
-        .collect();
-    assert_eq!(
-        want.len(),
-        names.len(),
-        "A listed file is not in the folder"
-    );
-    want.sort();
-    want
 }
 
 // ------------------------------------------------------------------ The stand-in program
@@ -618,17 +594,6 @@ impl Rig {
             ));
     }
 
-    /// Makes every download of the stand-in `scp` that exits 0 (`<host>:<path>` then a local path,
-    /// as a resync's read-back of the host's install warnings makes; D138 S1) write `text` to its
-    /// local path (`\n` is a line feed). Without it, such a download writes an empty file.
-    pub fn serve_download(&self, text: &str) {
-        self.rules
-            .borrow_mut()
-            .entry("scp".to_string())
-            .or_default()
-            .push(format!("download={text}"));
-    }
-
     /// A scripted answer for a stand-in: the first call whose arguments contain `contains` (not
     /// empty) takes the first `seq` of that `contains`, the second call the second, and so on; a
     /// call past the last takes the last again. It is tried in the order the rules were added,
@@ -672,25 +637,6 @@ impl Rig {
         if let Err(f) = agentspace_ca::ca(&ctx, &ca_env(), &NullSay) {
             panic!("The CA could not be made: {}", self.mask(&f.message));
         }
-    }
-
-    /// Rewrites the CA's public key file as another tool might leave it, with a comment and CR LF
-    /// line endings. Its first two words stay the CA's own, so the CA's checks still pass, and
-    /// `sync` MUST send the host neither the comment nor the carriage return.
-    pub fn dress_ca_public_key(&self) {
-        if self.child {
-            return;
-        }
-        let path = self
-            .home
-            .join(".agentspace")
-            .join("ca")
-            .join("agentspace_ca.pub");
-        let text = fs::read_to_string(&path).expect("The CA's public key is there");
-        let mut words = text.split_whitespace();
-        let kind = words.next().expect("A public key has a type");
-        let key = words.next().expect("A public key has a key");
-        fs::write(&path, format!("{kind} {key} a comment of its own\r\n")).unwrap();
     }
 
     /// The localswim receipt and a dummy credential under the rig's `LOCALAPPDATA`, and an ssh
@@ -764,8 +710,8 @@ impl Rig {
             format!(
                 "rule=0{US}get-parameter{US}0{US}{{\"Parameter\":{{\"Value\":\"{DEFAULT_IMAGE}\"}}}}{US}"
             ),
-            // The patch wait's questions (operator.md, The patch wait), answered as a host that has
-            // finished this boot's patch run answers them: Session Manager online, a command sent,
+            // The patch check of a start and wait, answered as a host that has
+            // finished this boot's patch run answers it: Session Manager online, a command sent,
             // and `patched` at once. The answer's line feed is a JSON escape, which the stand-in's
             // own handling of `\n` leaves alone.
             format!(

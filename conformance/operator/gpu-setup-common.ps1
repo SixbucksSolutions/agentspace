@@ -22,7 +22,7 @@ $zone = 'us-east-2a'
 # A full run of a host with a GPU that no lease holds, where all three parts work and no Tailscale client is stored: it
 # installs Tailscale, joins nothing, and so checks the viewer once more (docs/operator.md, "Joining Tailscale by a key").
 # The first `gpu ahead` line says what the ahead command was sent to do, the second what it answered at the step's start.
-$fullShape = 'run begun,deploy done,start done,gpu ahead,sync done,bootstrap done,gpu begun,gpu ahead,gpu done,tailscale begun,tailscale installed,tailscale skipped,resync done,record done,place done placed=0,run done'
+$fullShape = 'run begun,deploy done,start done,gpu ahead,setup begun,setup done,gpu begun,gpu ahead,gpu done,tailscale begun,tailscale installed,tailscale skipped,record done,place done placed=0,run done'
 $fullAsked = 'driver check,desktop check,viewer check,viewer check'
 
 # ---- The ahead command -------------------------------------------------------------------------------------------------
@@ -57,7 +57,7 @@ function New-GsAheadEnd([string]$Status = 'Success', [string]$Out = "agentspace-
 }
 # Problems of the ahead command of one run. $Kind is `install` for one that fetches and installs, `fetch` for one that
 # fetches alone, and `none` for a run that MUST send none. A run that sends one sends it once, after the deploy and
-# before the first sync, and waits for it nowhere before the sync.
+# before the set-up, and waits for it nowhere before the set-up.
 function Add-GsAheadProblems($P, $Calls, [ValidateSet('install', 'fetch', 'none')][string]$Kind) {
   $sends = @(Get-GsAheadSends $Calls)
   if ($Kind -ceq 'none') {
@@ -94,13 +94,14 @@ function Add-GsAheadProblems($P, $Calls, [ValidateSet('install', 'fetch', 'none'
   foreach ($not in @(@('3010', 'the digits 3010'), @('{{', 'two braces in a row'), @('}}', 'two braces in a row'), @('-Join', '-Join'), @('-KeyStdin', '-KeyStdin'), @('tskey', 'a Tailscale key''s prefix'), @($hostId, 'the instance''s ID'))) {
     if ($command.Contains($not[0])) { $P.Add("The ahead command holds $($not[1])") }
   }
-  # Sent after the deploy and before the first sync, and not waited for there.
+  # Sent after the deploy and before the set-up, and not waited for there.
   $deploy = @($Calls | Where-Object { $_['kind'] -eq 'aws' -and (Get-HpCallName $_) -ceq 'aws cloudformation deploy' })
-  $sync = @($Calls | Where-Object { $_['kind'] -eq 'scp' -or ($_['kind'] -eq 'aws' -and (Get-GsArgument $_ '--comment') -ceq 'agentspace sync: patch check') })
+  # The set-up's first call, the copy of its archive (docs/operator.md, The set-up over two connections).
+  $sync = @($Calls | Where-Object { $_['kind'] -eq 'scp' -and $_['class'] -ceq 'setup' })
   if ($deploy.Count -gt 0 -and $c['n'] -lt $deploy[0]['n']) { $P.Add('The ahead command was sent before the deploy') }
-  if ($sync.Count -gt 0 -and $c['n'] -gt $sync[0]['n']) { $P.Add('The ahead command was sent after the first sync had begun') }
+  if ($sync.Count -gt 0 -and $c['n'] -gt $sync[0]['n']) { $P.Add('The ahead command was sent after the set-up had begun') }
   $asks = @(Get-GsAheadAsks $Calls)
-  if ($sync.Count -gt 0 -and @($asks | Where-Object { $_['n'] -lt $sync[0]['n'] }).Count -gt 0) { $P.Add('The ahead command was waited for before the first sync') }
+  if ($sync.Count -gt 0 -and @($asks | Where-Object { $_['n'] -lt $sync[0]['n'] }).Count -gt 0) { $P.Add('The ahead command was waited for before the set-up') }
 }
 
 # ---- The home and the runs ------------------------------------------------------------------------------------------
@@ -142,7 +143,8 @@ function Get-GsRecord($H) {
   foreach ($r in @(Read-HpHosts $H)) { if ($r['project'] -ceq 'agentspace' -and $r['platform'] -ceq 'windows/amd64') { return $r } }
   $null
 }
-function Get-GsShape($Lines) { (@($Lines | ForEach-Object { "$($_.Step) $($_.Outcome)" + $(if ($_.Step -ceq 'place' -and $_.Rest -cmatch '^ placed=\d+$') { $_.Rest }) })) -join ',' }
+# A `setup part` line is left out: the parts are the set-up's own, which other cases show.
+function Get-GsShape($Lines) { (@($Lines | Where-Object { -not ($_.Step -ceq 'setup' -and $_.Outcome -ceq 'part') } | ForEach-Object { "$($_.Step) $($_.Outcome)" + $(if ($_.Step -ceq 'place' -and $_.Rest -cmatch '^ placed=\d+$') { $_.Rest }) })) -join ',' }
 # The rest of every line of one step and outcome.
 function Get-GsRest($Lines, [string]$Step, [string]$Outcome) { @($Lines | Where-Object { $_.Step -ceq $Step -and $_.Outcome -ceq $Outcome } | ForEach-Object { $_.Rest }) }
 

@@ -64,7 +64,8 @@ try {
       'echo %* >>"%D%ssh-full.log"',
       ('if exist "%AGENTSPACE_SSH_DIR%\agentspace.d\' + $aliasName + '" (echo alias-present >>"%D%ssh-state.log") else (echo alias-absent >>"%D%ssh-state.log")'),
       ('if exist "%USERPROFILE%\.agentspace\hosts\' + $project + '\id_ed25519-cert.pub" (echo cert-present >>"%D%ssh-state.log") else (echo cert-absent >>"%D%ssh-state.log")'),
-      'findstr "^" >nul',
+      'echo agentspace-setup: begun 1',
+      'echo agentspace-setup: finished 1',
       'exit /b 0')
     Set-HpRegistry $h @((New-HpHostRecord 'swimcoach' 'ready' $HpIdBox), (New-HpHostRecord $project 'ready' $HpIdOther))
     $agentspaceDir = Join-Path $h.UserProfile '.agentspace'

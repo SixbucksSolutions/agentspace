@@ -24,7 +24,6 @@
 mod common;
 mod hostcalls;
 mod platformcalls;
-mod waitcalls;
 
 use common::hosts::*;
 use common::provlog::{LogLine, run_names};
@@ -449,54 +448,7 @@ fn a_linux_amd64_run_ends_with_todays_sign_in_line_byte_for_byte() {
 
 #[test]
 fn a_windows_run_ends_with_the_line_naming_the_windows_sign_in_procedure() {
-    // Depends on E0.12-T03-S06's rows: the run must get through sync and bootstrap.
     closing_line(WINDOWS, SIGN_IN_WINDOWS, &[WINDOWS]);
-}
-
-/// The scp calls of a run that copy from `platform`'s host (their next-to-last argument names its
-/// alias), and the run's own `warning` lines, for a whole provisioning run on `platform`.
-fn read_back_case(platform: &'static str, want_copies: usize) {
-    let rig = prov_rig(platform, Start::NoRecord, Some(&[platform]));
-    rig.run(move |rig| {
-        let say = rig.say();
-        rig.succeeded(rig.do_provision_keyed(&say, &key(platform)), "provision");
-        let from = format!("{}:", alias(platform));
-        let copies = rig
-            .log()
-            .calls("scp")
-            .iter()
-            .filter(|c| {
-                c.args
-                    .len()
-                    .checked_sub(2)
-                    .and_then(|i| c.args.get(i))
-                    .is_some_and(|a| a.starts_with(&from))
-            })
-            .count();
-        let warnings = rig
-            .own_log_names(&host_name(platform))
-            .iter()
-            .filter(|n| n.ends_with(" warning"))
-            .count();
-        rig.same_list(
-            "The run's copies back from its host, and its own warning lines",
-            &[copies.to_string(), warnings.to_string()],
-            &[want_copies.to_string(), "0".to_string()],
-        );
-    });
-}
-
-/// D138 S1, ruled a third time for #0350, from v1.15 on `windows/amd64` too (#0551): its resync
-/// copies the host's install warnings file back once; an empty file logs no warning.
-#[test]
-fn a_windows_runs_resync_copies_its_warnings_back_once() {
-    read_back_case(WINDOWS, 1);
-}
-
-/// D244 B3: a Linux host's warnings come over its set-up's own connection, so its run copies nothing back.
-#[test]
-fn a_linux_amd64_run_copies_nothing_back() {
-    read_back_case(AMD64, 0);
 }
 
 /// The start the check below looks for is the start of both of today's lines, so a change to either

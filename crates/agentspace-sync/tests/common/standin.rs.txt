@@ -27,6 +27,26 @@ fn append(path: &str, text: &str) {
     }
 }
 
+/// What a PowerShell command in its encoded form says: base64 of UTF-16, whose every other byte is 0 here. A rule
+/// finds it as it finds a Linux host's command.
+fn decoded(command: &str) -> Option<String> {
+    const OF: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let (_, text) = command.split_once("-EncodedCommand ")?;
+    let (mut out, mut held, mut bits) = (String::new(), 0u32, 0);
+    for b in text.trim().bytes().filter(|b| *b != b'=') {
+        held = held << 6 | OF.iter().position(|o| *o == b)? as u32;
+        bits += 6;
+        if bits >= 8 {
+            bits -= 8;
+            let byte = (held >> bits) as u8;
+            if byte != 0 {
+                out.push(char::from(byte));
+            }
+        }
+    }
+    Some(out)
+}
+
 fn walk(base: &Path, dir: &Path, out: &mut Vec<(String, u64, u64)>) {
     let Ok(rd) = fs::read_dir(dir) else { return };
     for e in rd.flatten() {
@@ -59,11 +79,8 @@ fn main() {
     let mut probes: Vec<String> = Vec::new();
     let mut readonly: Vec<Vec<String>> = Vec::new();
     let mut overwrites: Vec<Vec<String>> = Vec::new();
-    let mut download = String::new();
     for line in cfg.lines() {
-        if let Some(v) = line.strip_prefix("download=") {
-            download = v.to_string();
-        } else if let Some(v) = line.strip_prefix("overwrite=") {
+        if let Some(v) = line.strip_prefix("overwrite=") {
             overwrites.push(v.split(US).map(|s| s.to_string()).collect());
         } else if let Some(v) = line.strip_prefix("readonly=") {
             readonly.push(v.split(US).map(|s| s.to_string()).collect());
@@ -188,7 +205,11 @@ fn main() {
         }
     }
 
-    let joined = args.join(" ");
+    let mut joined = args.join(" ");
+    if let Some(text) = args.last().and_then(|a| decoded(a)) {
+        joined.push(' ');
+        joined.push_str(&text);
+    }
     let batch = joined.contains("BatchMode=yes");
 
     // `readonly=<n>US<contains>US<path>`: the `n`th call (0 for any) whose arguments contain
@@ -288,16 +309,6 @@ fn main() {
                 }
                 let _ = fs::write(o, b"FAKE-LOCALSWIM-BINARY\n");
             }
-        }
-    }
-    // A download that exits 0, `<host>:<path>` then a local path (a resync's read-back of the host's
-    // install warnings, D138 S1), writes the local file as a real scp would: the `download=` text
-    // (`\n` is a line feed), empty when there is none.
-    if stem == "scp" && code == 0 && args.len() >= 2 {
-        let from = &args[args.len() - 2];
-        let to = &args[args.len() - 1];
-        if from.contains(':') && !Path::new(from).is_absolute() && Path::new(to).is_absolute() {
-            let _ = fs::write(to, download.replace("\\n", "\n"));
         }
     }
     print!("{out}");

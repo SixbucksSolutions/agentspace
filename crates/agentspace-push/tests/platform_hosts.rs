@@ -23,7 +23,7 @@
 mod win_support;
 
 use agentspace_operator_api::{
-    Bootstrap, CallerFailure, Failure, HostPlatform, PatchMessages, SyncPlan,
+    CallerFailure, Failure, HostPlatform, HostSetup, PatchMessages, SyncPlan,
 };
 use agentspace_push::{BAD_HOST, Outcome, host_name_is_valid, stamp_path_for};
 use std::path::PathBuf;
@@ -104,7 +104,7 @@ impl HostPlatform for StandInWindows {
         self.remote_asked.lock().unwrap().push(script.to_string());
         Ok(Self::remote_for(script))
     }
-    fn bootstrap(&self) -> Result<Bootstrap, Failure> {
+    fn host_setup(&self, _: &str) -> Result<HostSetup, Failure> {
         Err(unbuilt())
     }
     fn sync_plan(&self) -> Result<SyncPlan, Failure> {
@@ -578,7 +578,7 @@ fn a_remote_half_that_cannot_be_built_is_a_push_not_sent_and_no_stamp() {
         fn remote_command(&self, script: &str) -> Result<String, Failure> {
             self.0.remote_command(script)
         }
-        fn bootstrap(&self) -> Result<Bootstrap, Failure> {
+        fn host_setup(&self, _: &str) -> Result<HostSetup, Failure> {
             Err(unbuilt())
         }
         fn sync_plan(&self) -> Result<SyncPlan, Failure> {

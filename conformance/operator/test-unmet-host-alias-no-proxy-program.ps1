@@ -55,7 +55,7 @@ try {
     Write-ConformanceResult -Name $name0 -Status SKIPPED -Reason $h.CaReason
   } else {
     $S = New-HpStandIns $h
-    $sshOk = New-OperatorStandIn -ConformanceHome $h -Name 'ssh-ok' -Body @('findstr "^" >nul', 'exit /b 0')
+    $sshOk = New-OperatorStandIn -ConformanceHome $h -Name 'ssh-ok' -Body @('echo agentspace-setup: begun 1', 'echo agentspace-setup: finished 1', 'exit /b 0')
     Set-HpRegistry $h @((New-HpHostRecord 'swimcoach' 'ready' $HpIdBox), (New-HpHostRecord $project 'ready' $HpIdOther))
     $copyDir = Join-Path $h.Root 'operator-alone'
     $copy = Join-Path $copyDir 'agentspace-operator.exe'

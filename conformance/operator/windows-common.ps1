@@ -170,6 +170,9 @@ $a = @($args | ForEach-Object { [string]$_ })
 $m = [IO.MemoryStream]::new()
 [Console]::OpenStandardInput().CopyTo($m)
 $bytes = $m.ToArray()
+# Two connections run at the same time, so one stand-in at a time takes a number and writes the logs.
+$one = $null
+while ($null -eq $one) { try { $one = [IO.FileStream]::new((Join-Path $dir 'one-at-a-time'), [IO.FileMode]::OpenOrCreate, [IO.FileAccess]::ReadWrite, [IO.FileShare]::None) } catch [IO.IOException] { [Threading.Thread]::Sleep(20) } }
 $n = @(Get-ChildItem -LiteralPath $dir -Filter 'ssh-stdin-*.bin').Count + 1
 [IO.File]::WriteAllBytes((Join-Path $dir "ssh-stdin-$n.bin"), $bytes)
 $up = $env:USERPROFILE
@@ -242,6 +245,7 @@ if ((Test-Path -LiteralPath $psFile) -and $a.Count -gt 0) {
   }
 }
 [IO.File]::AppendAllText((Join-Path $dir 'ssh-args.log'), ((ConvertTo-Json -Compress -Depth 6 -InputObject $entry) + "`n"))
+$one.Dispose()
 if ($a -contains 'BatchMode=yes') {
   $text = [Text.Encoding]::UTF8.GetString($bytes).Replace("`r", '')
   if ($text.Length -gt 0 -and $text[0] -eq [char]0xFEFF) { $text = $text.Substring(1) }
@@ -257,9 +261,29 @@ $f = Join-Path $dir 'ans-ssh.json'
 if (Test-Path -LiteralPath $f) {
   $s = ConvertFrom-Json -InputObject ([IO.File]::ReadAllText($f))
   if ($null -ne $s.on -and @($s.on) -notcontains $n) { exit 0 }
+  if ($s.setupOnly) {
+    # A set-up's connection, of a Linux host by its command and of a Windows host by the copy's name in its script.
+    $last = if ($a.Count -ge 1) { [string]$a[$a.Count - 1] } else { '' }
+    $enc = [regex]::Match($last, '-EncodedCommand ([A-Za-z0-9+/]+)')
+    $text = if ($enc.Success) { [Text.Encoding]::Unicode.GetString([Convert]::FromBase64String($enc.Groups[1].Value)) } else { $last }
+    if ($text -cnotmatch $(if ($enc.Success) { '\.agentspace-setup-[a-z0-9]{10}' } else { 'agentspace-setup' })) { exit 0 }
+  }
   if ($s.err) { [Console]::Error.Write([string]$s.err); [Console]::Error.Flush() }
   if ($s.out) { [Console]::Out.Write([string]$s.out); [Console]::Out.Flush() }
   exit ([int]$s.code)
+}
+# The first connection of a set-up, a `sync` or a `bootstrap` (#0647, #0652), of a Windows host by the copy's name in
+# its encoded script and of a Linux host by its command: the lines of a healthy run.
+$setup = $false
+if ($a.Count -ge 1) {
+  $last = [string]$a[$a.Count - 1]
+  $enc = [regex]::Match($last, '-EncodedCommand ([A-Za-z0-9+/]+)')
+  if ($enc.Success) { $setup = [Text.Encoding]::Unicode.GetString([Convert]::FromBase64String($enc.Groups[1].Value)) -cmatch '\.agentspace-setup-[a-z0-9]{10}' }
+  else { $setup = $last -cmatch 'agentspace-setup' }
+}
+if ($setup) {
+  $lines = @('begun 1') + @(foreach ($step in 'install', 'patch') { "step $step"; "done $step 1" }) + @('finished 2')
+  foreach ($line in $lines) { [Console]::Out.Write("agentspace-setup: $line`n") }
 }
 exit 0
 '@
@@ -304,7 +328,11 @@ foreach ($x in $a) {
   }
 }
 $entry.locals = @($locals)
+# Two connections run at the same time, so one stand-in at a time takes a number and writes the logs.
+$one = $null
+while ($null -eq $one) { try { $one = [IO.FileStream]::new((Join-Path $dir 'one-at-a-time'), [IO.FileMode]::OpenOrCreate, [IO.FileAccess]::ReadWrite, [IO.FileShare]::None) } catch [IO.IOException] { [Threading.Thread]::Sleep(20) } }
 [IO.File]::AppendAllText((Join-Path $dir 'scp-args.log'), ((ConvertTo-Json -Compress -Depth 8 -InputObject $entry) + "`n"))
+$one.Dispose()
 $f = Join-Path $dir 'ans-scp.json'
 if (Test-Path -LiteralPath $f) {
   $s = ConvertFrom-Json -InputObject ([IO.File]::ReadAllText($f))

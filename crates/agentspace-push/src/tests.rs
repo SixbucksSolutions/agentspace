@@ -1295,7 +1295,7 @@ fn a_whole_push_on_disk_with_std_files() {
 // half from the host's rows of the platform seam (operator.md, The platform seam, the push's zone
 // and remote half row; The token push to a Windows host).
 
-use agentspace_operator_api::{Bootstrap, CallerFailure, Failure, PatchMessages, SyncPlan};
+use agentspace_operator_api::{CallerFailure, Failure, HostSetup, PatchMessages, SyncPlan};
 use std::sync::Mutex;
 
 /// The laptop's Windows zone ID in these tests, as `GetDynamicTimeZoneInformation` gives one.
@@ -1343,7 +1343,7 @@ impl HostPlatform for StandInWindows {
     fn remote_command(&self, script: &str) -> Result<String, Failure> {
         Ok(format!("stand-in-powershell [{script}]"))
     }
-    fn bootstrap(&self) -> Result<Bootstrap, Failure> {
+    fn host_setup(&self, _: &str) -> Result<HostSetup, Failure> {
         Err(stand_in_failure())
     }
     fn sync_plan(&self) -> Result<SyncPlan, Failure> {

@@ -1,0 +1,12 @@
+diff --git a/box/windows/setup.ps1 b/box/windows/setup.ps1
+--- a/box/windows/setup.ps1
++++ b/box/windows/setup.ps1
+@@ -668,7 +668,7 @@
+     try {
+         foreach ($pattern in @('.agentspace-setup-*', '.agentspace-localswim-*')) {
+             foreach ($item in (New-Object System.IO.DirectoryInfo($homeFolder)).GetFileSystemInfos($pattern)) {
+-                if ($kept -contains $item.FullName -or $item.CreationTimeUtc -gt [DateTime]::UtcNow.AddHours(-2)) { continue }
++                if ($kept -contains $item.FullName) { continue }
+                 try { if ($item -is [System.IO.DirectoryInfo]) { $item.Delete($true) } else { $item.Delete() } } catch { }
+             }
+         }

@@ -67,7 +67,7 @@ $deployFailed = 'Stack deploy failed; see the stack events in the console.'
 $dsc = 'aws ec2 describe-instances'
 # The call that names the host in the EC2 console, after a deploy that succeeded and after a placing step that made a lease ready.
 $tag = 'aws ec2 create-tags'
-# A linux host's full run up to its record: the set-up is one ssh in place of sync, bootstrap and the resync (#0647).
+# A linux host's full run up to its record: a host of either system is set up over two connections (#0647, #0652).
 $startSteps = $script:HpRunHead
 
 # ---- Seeds -----------------------------------------------------------------------------------------------------
@@ -624,7 +624,7 @@ function Test-SzPlace($C) {
     Set-SzLeasesAt $h $stateDir $seeds
     $byId = @{}; foreach ($x in $seeds) { $byId[$x['id']] = $x }
     foreach ($n in @($C.Foreign)) { Write-HpFile -H $h -Path (Get-HpAliasFile $h (Get-SzAlias $n)) -Text "# a person's own file`nHost mine`n" }
-    Set-HpScenario -H $h -S $s -LockProject 'agentspace' -Scenario @{ aws = (Get-SzAws 'exists' $C.ReadBack); rules = @((Get-HpBootstrapRule)); locks = (Get-SzLocks $h $stateDir) }
+    Set-HpScenario -H $h -S $s -LockProject 'agentspace' -Scenario @{ aws = (Get-SzAws 'exists' $C.ReadBack); rules = @(); locks = (Get-SzLocks $h $stateDir) }
     $t0 = [DateTime]::UtcNow
     $r = Invoke-HpOperator -H $h -S $s -Arguments @('provision', '-Host', 'agentspace')
     $t1 = [DateTime]::UtcNow
@@ -799,7 +799,7 @@ $rzCapacity = 'An error occurred (InsufficientInstanceCapacity) when calling the
 $rzMembers = '"full_run_at":"[^"]*","fingerprint":\{[^{}]*\}'
 
 function Set-RzScenario($H, $S, [hashtable]$Aws) {
-  Set-HpScenario -H $H -S $S -LockProject 'agentspace' -Scenario @{ aws = $Aws; rules = @((Get-HpBootstrapRule)); locks = (Get-SzLocks $H $H.StateDir) }
+  Set-HpScenario -H $H -S $S -LockProject 'agentspace' -Scenario @{ aws = $Aws; rules = @(); locks = (Get-SzLocks $H $H.StateDir) }
 }
 function Invoke-RzRun($H, $S) { Invoke-HpOperator -H $H -S $S -Arguments @('provision', '-Host', 'agentspace') }
 function Get-RzLog($H) { Read-HpLog $H 'agentspace' }
@@ -1161,7 +1161,7 @@ Invoke-HpInHome -Name 'resize: windows/amd64: a host with no GPU that changes it
   }
   Invoke-RzCase 'windows/amd64: a GPU that comes' {
     Test-RzWinFull $h $s $registry @{ Say = 'a GPU that comes'; Size = 'xl'; Gpu = 'l4'; Type = 'g6.4xlarge'; Asked = $fullAsked
-      Shape = 'run begun,quick skipped,deploy done,start done,gpu ahead,sync done,bootstrap done,gpu begun,gpu ahead,gpu done,tailscale begun,tailscale installed,tailscale skipped,resync done,record done,place done placed=1,run done' }
+      Shape = "run begun,quick skipped,deploy done,start done,gpu ahead,$script:HpWindowsSetupShape,gpu begun,gpu ahead,gpu done,tailscale begun,tailscale installed,tailscale skipped,record done,place done placed=1,run done" }
   }
 }
 
@@ -1171,7 +1171,7 @@ Invoke-HpInHome -Name 'resize: windows/amd64: a host with a GPU that changes its
   $registry = Invoke-RzWinFirstRun $h $s 'g6.4xlarge'
   Invoke-RzCase 'windows/amd64: a GPU that goes' {
     Test-RzWinFull $h $s $registry @{ Say = 'a GPU that goes'; Size = 'xl'; Gpu = ''; Type = 'm8a.4xlarge'; Asked = ''
-      Shape = 'run begun,quick skipped,deploy done,start done,sync done,bootstrap done,resync done,record done,place done placed=1,run done' }
+      Shape = "run begun,quick skipped,deploy done,start done,$script:HpWindowsSetupShape,record done,place done placed=1,run done" }
   }
   Invoke-RzCase 'windows/amd64: a GPU size for another of the same GPU' {
     Test-RzWinResize $h $s $registry @{ Say = 'a GPU size for another of the same GPU'; Size = '2xl'; Gpu = 'l4'; Type = 'g6.8xlarge'; Asked = 'driver check' }

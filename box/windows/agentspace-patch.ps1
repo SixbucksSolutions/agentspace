@@ -6,6 +6,7 @@
 #   2. Searches Windows Update through the Windows Update Agent's own API, the
 #      Microsoft.Update.Session COM object, with no module fetched; accepts each update's licence,
 #      downloads the updates and installs them, logging the count and each result code.
+#      While Windows itself installs updates, it waits and searches again, for 10 minutes at most.
 #   3. Decides on a restart, when an installed update asks for one or the system already has one
 #      pending. The restart rule (D96): a patch run never restarts the host while a login session
 #      is open, and one that needs a restart restarts it only before the host's first session after
@@ -128,6 +129,11 @@ $logPath = Join-Path $stateDir 'patch.log'
 $patchedPath = Join-Path $stateDir 'patched'
 $failedPath = Join-Path $stateDir 'patch-failed'
 $lastRebootPath = Join-Path $stateDir 'last-patch-reboot'
+# What Windows Update answers while another install is under way: WU_E_INSTALL_NOT_ALLOWED (0x80240016) and
+# WU_E_OPERATIONINPROGRESS (0x80240009). Then how long a run goes on trying, and how long it waits between two looks.
+$busyCodes = @(-2145124330, -2145124343)
+$busyLimitSeconds = 600
+$busyPauseSeconds = 5
 
 function Write-AgentspaceStamp([string]$FilePath) {
     [IO.File]::WriteAllText($FilePath, ([string](Get-AgentspaceUnixNow) + "`n"))
@@ -138,6 +144,65 @@ function Exit-AgentspaceFailed([string]$Text) {
     Write-AgentspaceLog $logPath ('Patch run failed: ' + $Text)
     Write-AgentspaceError ($scriptName + ': ' + $Text)
     exit 1
+}
+
+# Step 2 without the seam: searches, downloads and installs, and returns whether an installed update asks for a restart.
+#
+# Windows installs updates by itself too, above all on a new host's first boot, and lets one installer work at a time:
+# another one's install then fails with one of $busyCodes. That is no failed run. This one waits until Windows is done,
+# then searches again, since what was missing may be there now, for $busyLimitSeconds in all.
+function Invoke-AgentspaceUpdates {
+    $watch = [System.Diagnostics.Stopwatch]::StartNew()
+    $needsRestart = $false
+    $updateSession = New-Object -ComObject 'Microsoft.Update.Session'
+    $updateSession.ClientApplicationID = 'agentspace-patch'
+    $searcher = $updateSession.CreateUpdateSearcher()
+    $installer = $updateSession.CreateUpdateInstaller()
+    while ($true) {
+        $search = $searcher.Search("IsInstalled=0 and IsHidden=0 and Type='Software'")
+        Write-AgentspaceLog $logPath ('Search result code ' + [int]$search.ResultCode + ', ' + $search.Updates.Count + ' updates')
+        if ([int]$search.ResultCode -ne 2 -and [int]$search.ResultCode -ne 3) {
+            Exit-AgentspaceFailed ('the search ended with result code ' + [int]$search.ResultCode)
+        }
+        if ($search.Updates.Count -eq 0) { return $needsRestart }
+        $toInstall = New-Object -ComObject 'Microsoft.Update.UpdateColl'
+        foreach ($update in $search.Updates) {
+            if (-not $update.EulaAccepted) { $update.AcceptEula() }
+            [void]$toInstall.Add($update)
+        }
+        $downloader = $updateSession.CreateUpdateDownloader()
+        $downloader.Updates = $toInstall
+        $download = $downloader.Download()
+        Write-AgentspaceLog $logPath ('Download result code ' + [int]$download.ResultCode)
+        $codes = @(for ($i = 0; $i -lt $toInstall.Count; $i++) { [int]$download.GetUpdateResult($i).HResult })
+        $failed = $null
+        if ([int]$download.ResultCode -ge 4) {
+            $failed = 'the download ended with result code ' + [int]$download.ResultCode
+        } else {
+            $installer.Updates = $toInstall
+            $install = $installer.Install()
+            for ($i = 0; $i -lt $toInstall.Count; $i++) {
+                $one = $install.GetUpdateResult($i)
+                $codes += [int]$one.HResult
+                Write-AgentspaceLog $logPath ('Update ' + $toInstall.Item($i).Title + ': result code ' + [int]$one.ResultCode + $(if ([int]$one.HResult -ne 0) { ', error 0x{0:X8}' -f [int]$one.HResult }))
+            }
+            Write-AgentspaceLog $logPath ('Install result code ' + [int]$install.ResultCode + ', restart required ' + [bool]$install.RebootRequired)
+            if ($install.RebootRequired) { $needsRestart = $true }
+            if ([int]$install.ResultCode -ge 4) { $failed = 'the install ended with result code ' + [int]$install.ResultCode }
+        }
+        $isBusy = @($codes | Where-Object { $busyCodes -contains $_ }).Count -gt 0
+        if ($isBusy -and $watch.Elapsed.TotalSeconds -lt $busyLimitSeconds) {
+            Write-AgentspaceLog $logPath 'Windows is installing updates by itself; this run waits for that and searches again'
+            $since = $watch.Elapsed.TotalSeconds
+            do { Start-Sleep -Seconds $busyPauseSeconds } while ($installer.IsBusy -and $watch.Elapsed.TotalSeconds -lt $busyLimitSeconds)
+            Write-AgentspaceLog $logPath ('Waited ' + [int]($watch.Elapsed.TotalSeconds - $since) + ' seconds for Windows'' own install')
+            continue
+        }
+        # What Windows refused is not installed, so a run that gives up on it has failed, whatever else it installed.
+        if ($isBusy) { Exit-AgentspaceFailed ('Windows'' own install did not make room within ' + $busyLimitSeconds + ' seconds') }
+        if ($null -ne $failed) { Exit-AgentspaceFailed $failed }
+        return $needsRestart
+    }
 }
 
 # 1. A run starts with neither marker.
@@ -156,40 +221,7 @@ if ($underSeam) {
     $restartNeeded = [bool]$facts.restart_needed
 } else {
     try {
-        $updateSession = New-Object -ComObject 'Microsoft.Update.Session'
-        $updateSession.ClientApplicationID = 'agentspace-patch'
-        $searcher = $updateSession.CreateUpdateSearcher()
-        $search = $searcher.Search("IsInstalled=0 and IsHidden=0 and Type='Software'")
-        Write-AgentspaceLog $logPath ('Search result code ' + [int]$search.ResultCode + ', ' + $search.Updates.Count + ' updates')
-        if ([int]$search.ResultCode -ne 2 -and [int]$search.ResultCode -ne 3) {
-            Exit-AgentspaceFailed ('the search ended with result code ' + [int]$search.ResultCode)
-        }
-        if ($search.Updates.Count -gt 0) {
-            $toInstall = New-Object -ComObject 'Microsoft.Update.UpdateColl'
-            foreach ($update in $search.Updates) {
-                if (-not $update.EulaAccepted) { $update.AcceptEula() }
-                [void]$toInstall.Add($update)
-            }
-            $downloader = $updateSession.CreateUpdateDownloader()
-            $downloader.Updates = $toInstall
-            $download = $downloader.Download()
-            Write-AgentspaceLog $logPath ('Download result code ' + [int]$download.ResultCode)
-            if ([int]$download.ResultCode -ge 4) {
-                Exit-AgentspaceFailed ('the download ended with result code ' + [int]$download.ResultCode)
-            }
-            $installer = $updateSession.CreateUpdateInstaller()
-            $installer.Updates = $toInstall
-            $install = $installer.Install()
-            for ($i = 0; $i -lt $toInstall.Count; $i++) {
-                $one = $install.GetUpdateResult($i)
-                Write-AgentspaceLog $logPath ('Update ' + $toInstall.Item($i).Title + ': result code ' + [int]$one.ResultCode)
-            }
-            Write-AgentspaceLog $logPath ('Install result code ' + [int]$install.ResultCode + ', restart required ' + [bool]$install.RebootRequired)
-            if ([int]$install.ResultCode -ge 4) {
-                Exit-AgentspaceFailed ('the install ended with result code ' + [int]$install.ResultCode)
-            }
-            if ($install.RebootRequired) { $restartNeeded = $true }
-        }
+        $restartNeeded = [bool](Invoke-AgentspaceUpdates | Select-Object -Last 1)
         $systemInfo = New-Object -ComObject 'Microsoft.Update.SystemInfo'
         if ($systemInfo.RebootRequired) { $restartNeeded = $true }
     } catch {

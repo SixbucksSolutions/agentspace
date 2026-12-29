@@ -958,7 +958,7 @@ mod tests {
         fn remote_command(&self, _script: &str) -> Result<String, Failure> {
             Err(stand_in_failure("not used"))
         }
-        fn bootstrap(&self) -> Result<agentspace_operator_api::Bootstrap, Failure> {
+        fn host_setup(&self, _: &str) -> Result<agentspace_operator_api::HostSetup, Failure> {
             Err(stand_in_failure("not used"))
         }
         fn sync_plan(&self) -> Result<agentspace_operator_api::SyncPlan, Failure> {

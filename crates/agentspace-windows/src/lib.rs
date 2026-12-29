@@ -6,8 +6,8 @@
 //! Each method is one row of operator.md's seam table, `windows/amd64`'s column, and returns data
 //! or text only: the operator and `agentspace-sync` run every program and every AWS call, and
 //! nothing here starts a program, reads a file at run time, writes anything or panics. The host
-//! agent's files, the ones `box_windows.files` names in `box/windows/`, are carried in the crate by
-//! `build.rs`, and the bootstrap by `include_bytes!`. A file under `box/windows/` that the list
+//! agent's files, the ones `box_windows.files` names in `box/windows/`, `setup.ps1` and
+//! `bootstrap.ps1` among them, are carried in the crate by `build.rs`. A file under `box/windows/` that the list
 //! does not name, a cache planted in its `tests` folder included, is not carried and gives a build
 //! warning (D138, B1); a file added there MUST be added to the list, to embed it or, with a leading
 //! `!`, to leave it out.
@@ -17,8 +17,8 @@
 use std::net::Ipv4Addr;
 
 use agentspace_operator_api::{
-    Bootstrap, CallerFailure, DiskStep, Failure, GpuSetup, HostPlatform, LocalswimTarget,
-    PatchMessages, ScriptDelivery, SyncPlan,
+    CallerFailure, Delivery, DiskStep, Failure, GpuSetup, HostPlatform, HostSetup, LocalswimTarget,
+    PatchMessages, SyncPlan,
 };
 
 // The build script's own rule (D138, B1), compiled here so its unit tests run.
@@ -34,17 +34,53 @@ pub use zone::{NO_ZONE, is_windows_zone_id};
 
 include!(concat!(env!("OUT_DIR"), "/box_windows.rs"));
 
-/// `box/windows/bootstrap.ps1`, as it is in the checkout.
-const BOOTSTRAP: &[u8] = include_bytes!("../../../box/windows/bootstrap.ps1");
+/// What the copy of the first connection's archive, and the folder it is unpacked into, are named in the login
+/// user's home, before the connection's stamp. `setup.ps1` knows both by this name.
+const SETUP_COPY: &str = ".agentspace-setup-";
 
-/// The bootstrap's copy in the login user's home, as `scp` names it.
-pub const BOOTSTRAP_COPY: &str = ".agentspace-bootstrap.ps1";
+/// The same for the copy of the second connection's localswim CLI.
+const LOCALSWIM_COPY: &str = ".agentspace-localswim-";
 
-/// The staging folder in the login user's home, as `scp` and the remote commands name it.
-pub const STAGING: &str = ".agentspace-system";
+/// Every step that `setup.ps1` knows, in its own table's order.
+const STEPS: &[&str] = &[
+    "rules",
+    "powershell-7",
+    "git",
+    "uv",
+    "claude-code",
+    "install",
+    "node",
+    "gh",
+    "cloudwatch",
+    "tools",
+    "patch",
+];
 
-/// Where `CLAUDE.md` is copied to, in the login user's home, as `scp` names it.
-pub const CLAUDE_MD: &str = ".claude/CLAUDE.md";
+/// `sync`'s. PowerShell 7 is among them since `install` and `patch` run under it; on a host that has it, its step
+/// changes nothing.
+const SYNC_STEPS: &[&str] = &[
+    "rules",
+    "powershell-7",
+    "install",
+    "cloudwatch",
+    "tools",
+    "patch",
+];
+
+/// `bootstrap`'s, by hand.
+const BOOTSTRAP_STEPS: &[&str] = &[
+    "powershell-7",
+    "git",
+    "uv",
+    "claude-code",
+    "node",
+    "gh",
+    "tools",
+];
+
+/// The failure of a set-up whose stamp is not in its form, which is never sent.
+pub const BAD_STAMP: &str = "agentspace: A set-up's stamp is not in its form, so nothing was sent to this \
+Windows host.";
 
 /// The failure of a disk step whose volume or letter is not in its form, which is never sent.
 pub const BAD_DISK: &str = "agentspace: A disk's volume ID or letter is not in its form, so nothing \
@@ -86,39 +122,40 @@ impl HostPlatform for Windows {
         encoded::remote_command(script)
     }
 
-    fn bootstrap(&self) -> Result<Bootstrap, Failure> {
-        Ok(Bootstrap {
-            script: BOOTSTRAP,
-            delivery: ScriptDelivery::CopyThenRun {
-                remote_name: BOOTSTRAP_COPY.to_string(),
-                remote_command: encoded::remote_command(&scripts::bootstrap_run())?,
-            },
-        })
-    }
-
     fn sync_plan(&self) -> Result<SyncPlan, Failure> {
         Ok(SyncPlan {
             files: BOX_WINDOWS,
-            staging: STAGING.to_string(),
-            install_command: encoded::remote_command(&scripts::install())?,
-            clear_command: Some(encoded::remote_command(&scripts::clear_staging())?),
-            // Row 5: make sure `<home>\.claude` exists (pin P9 of v0.12-T03).
-            claude_folder_command: encoded::remote_command(&scripts::make_claude_folder())?,
-            claude_md_path: CLAUDE_MD.to_string(),
-            // No Codex rules on Windows, so `sync` runs nothing for them there (D97; D197 R3).
-            codex_rules_command: None,
             localswim: LocalswimTarget {
                 goos: "windows",
                 goarch: "amd64",
                 file_name: "localswim-windows-amd64.exe",
             },
-            // Row 7's target in the login user's home, which row 8 installs from (pin P9 of
-            // v0.12-T03).
-            localswim_staging: ".agentspace-localswim.exe".to_string(),
-            localswim_install_command: encoded::remote_command(&scripts::install_localswim())?,
-            // The file install.ps1 adds each of its warnings to, which a resync copies back (D138
-            // S1, "Ruled a third time for #0350"; from v1.15, #0551).
-            install_warnings_path: Some("C:/ProgramData/agentspace/install-warnings".to_string()),
+        })
+    }
+
+    fn host_setup(&self, stamp: &str) -> Result<HostSetup, Failure> {
+        // It goes inside both scripts and is a part of a file's name, so it is refused rather than quoted.
+        let plain = |b: u8| b.is_ascii_lowercase() || b.is_ascii_digit();
+        if stamp.len() != 10 || !stamp.bytes().all(plain) {
+            return Err(Failure {
+                message: BAD_STAMP.to_string(),
+                caller: CallerFailure::NotAvailable,
+            });
+        }
+        Ok(HostSetup {
+            // setup.ps1 is one of the sync row's files.
+            scripts: &[],
+            files_folder: "",
+            delivery: Delivery::File {
+                archive: format!("{SETUP_COPY}{stamp}.tgz"),
+                localswim: format!("{LOCALSWIM_COPY}{stamp}.gz"),
+            },
+            run_command: encoded::remote_command(&scripts::setup_run(stamp))?,
+            localswim_command: encoded::remote_command(&scripts::setup_localswim(stamp))?,
+            steps: STEPS,
+            sync_steps: SYNC_STEPS,
+            bootstrap_steps: BOOTSTRAP_STEPS,
+            output: r"C:\ProgramData\agentspace\setup\output",
         })
     }
 

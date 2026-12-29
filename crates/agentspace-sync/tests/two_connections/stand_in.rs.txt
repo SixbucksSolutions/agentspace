@@ -1,8 +1,9 @@
-// The stand-in `ssh` and `go` of two_connections.rs, built by the test with rustc from this text.
+// The stand-in `ssh`, `scp` and `go` of two_connections.rs and sync_and_bootstrap.rs, built by the test with
+// rustc from this text.
 //
 // It does what its plan says, one act a line, and leaves what it was given beside its plan. It never
 // reaches a host. A plan is `<kind>-<n>.plan` for the nth call of its kind, else `<kind>.plan`; the kind
-// is `go`, or by the ssh's last argument `setup` or `localswim`.
+// is `go`, or by the last argument of the ssh or scp `setup` or `localswim`, with `scp-` before it for an scp.
 use std::fs;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
@@ -24,6 +25,25 @@ fn bytes_of(text: &str) -> Vec<u8> {
     }
     out.extend(rest.bytes());
     out
+}
+
+/// What a PowerShell command in its encoded form says: base64 of UTF-16, whose every other byte is 0 here.
+fn decoded(command: &str) -> Option<String> {
+    const OF: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let (_, text) = command.split_once("-EncodedCommand ")?;
+    let (mut out, mut held, mut bits) = (String::new(), 0u32, 0);
+    for b in text.trim().bytes().filter(|b| *b != b'=') {
+        held = held << 6 | OF.iter().position(|o| *o == b)? as u32;
+        bits += 6;
+        if bits >= 8 {
+            bits -= 8;
+            let byte = (held >> bits) as u8;
+            if byte != 0 {
+                out.push(char::from(byte));
+            }
+        }
+    }
+    Some(out)
 }
 
 fn say(bytes: &[u8]) {
@@ -67,7 +87,9 @@ fn main() {
     let exe = std::env::current_exe().unwrap();
     let dir: PathBuf = exe.parent().unwrap().to_path_buf();
     let last = args.last().cloned().unwrap_or_default();
-    let kind = if exe.file_stem().unwrap() == "go" {
+    let last = decoded(&last).unwrap_or(last);
+    let program = exe.file_stem().unwrap().to_string_lossy().into_owned();
+    let kind = if program == "go" {
         "go"
     } else if last.contains("agentspace-setup") {
         "setup"
@@ -76,6 +98,7 @@ fn main() {
     } else {
         "other"
     };
+    let kind = if program == "scp" { format!("scp-{kind}") } else { kind.to_string() };
     // The calls of one kind come one after another, so counting its records is enough.
     let mut n = 1;
     while dir.join(format!("{kind}-{n}.call")).exists() {
@@ -84,6 +107,9 @@ fn main() {
     let is_set = |name: &str| if std::env::var_os(name).is_some() { "set" } else { "unset" };
     let mut call = vec![is_set("AGENTSPACE_READY_INSTANCE"), is_set("AGENTSPACE_NESTED")];
     call.extend(args.iter().map(String::as_str));
+    // Every instance ID of a test is made up.
+    let instance = std::env::var("AGENTSPACE_READY_INSTANCE").unwrap_or_default();
+    fs::write(dir.join(format!("{kind}-{n}.instance")), instance).unwrap();
     fs::write(dir.join(format!("{kind}-{n}.call")), call.join("\n")).unwrap();
 
     let plan = fs::read_to_string(dir.join(format!("{kind}-{n}.plan")))
@@ -95,8 +121,13 @@ fn main() {
         let (word, rest) = act.split_once(' ').unwrap_or((act, ""));
         match word {
             "read" => {
+                // An scp is given a file of the laptop's, the argument before its last.
                 let mut given = Vec::new();
-                std::io::stdin().read_to_end(&mut given).unwrap();
+                if program == "scp" {
+                    given = fs::read(&args[args.len() - 2]).unwrap();
+                } else {
+                    std::io::stdin().read_to_end(&mut given).unwrap();
+                }
                 fs::write(dir.join(format!("{kind}-{n}.stdin")), given).unwrap();
             }
             "line" => say(format!("agentspace-setup: {rest}\n").as_bytes()),

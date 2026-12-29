@@ -1,0 +1,12 @@
+diff --git a/box/windows/install.ps1 b/box/windows/install.ps1
+--- a/box/windows/install.ps1
++++ b/box/windows/install.ps1
+@@ -371,7 +371,7 @@
+ 
+ # The arguments: -Only and one part's name. Only the seam, which names its own step, goes without them.
+ $only = ''
+-if (-not $underSeam -or $args.Count -gt 0) {
++if ($args.Count -gt 0) {
+     if ($args.Count -ne 2 -or [string]$args[0] -ne '-Only' -or @('host', 'cloudwatch', 'tools') -notcontains [string]$args[1]) {
+         Write-AgentspaceError 'install.ps1: It takes -Only and one of host, cloudwatch and tools; nothing was done'
+         exit 1

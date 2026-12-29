@@ -24,17 +24,17 @@
 //! seeds are years old.
 #![cfg(windows)]
 
+mod clocked;
 mod common;
 mod hostcalls;
-mod waitcalls;
 
+use clocked::FakeClock;
 use common::hosts::*;
 use common::leases::{self, FAR, IDS};
 use common::provlog::{LogLine, run_names};
 use common::times::{now_secs, parse_utc};
 use common::*;
 use hostcalls::setup::*;
-use waitcalls::FakeClock;
 
 /// A success older than any run of these tests, at or after [`OLD_ATTEMPT`]: a seeded record that
 /// says its last run succeeded, which step 3 of a new run MUST remove.

@@ -65,6 +65,15 @@ fn names(call: &Call, text: &str) -> bool {
 
 // ---- bootstrap ----
 
+/// The stand-in ssh says what the host's script says at the end of a good run. Without that line the operator
+/// takes the connection for a lost one, whatever its exit code is.
+fn a_good_run(rig: &Rig) {
+    rig.ok(
+        "ssh",
+        "agentspace-setup: begun 1\nagentspace-setup: finished 1\n",
+    );
+}
+
 #[test]
 fn bootstrap_of_swimcoach_in_any_case_starts_it_signs_and_runs_one_ssh_over_its_own_alias() {
     // D128: swimcoach's host is a host like any other; a line with no -Host is host_required.rs's.
@@ -76,6 +85,7 @@ fn bootstrap_of_swimcoach_in_any_case_starts_it_signs_and_runs_one_ssh_over_its_
         if !rig.signing() {
             return;
         }
+        a_good_run(&rig);
         let out = rig.run(&line);
         assert_eq!(out.code, Some(0), "{line:?}: {:?}", out.err());
         assert_eq!(
@@ -116,6 +126,7 @@ fn bootstrap_with_quiet_prints_none_of_its_progress() {
     if !rig.signing() {
         return;
     }
+    a_good_run(&rig);
     let out = rig.run(&["bootstrap", "-Host", "swimcoach", "-Quiet"]);
     assert_eq!(out.code, Some(0), "{:?}", out.err());
     assert_eq!(out.err(), "");

@@ -24,8 +24,9 @@
 #   W10  `sync -Host <project> -Platform linux/amd64` builds the localswim CLI for linux/amd64:
 #        `Building the localswim CLI for linux/amd64...`, `go build -trimpath -ldflags=-s -w -o <out>
 #        ./cmd/localswim` with GOOS=linux, GOARCH=amd64 and CGO_ENABLED=0, `<out>` named
-#        localswim-linux-amd64, copied by row 7's scp; a linux/arm64 host's build, swimcoach's
-#        included, is unchanged. A W10 case reports SKIPPED, naming C:\Projects\localswim, when it is absent.
+#        localswim-linux-amd64, sent gzip'd on the second connection's stdin, with no scp (#0652); a
+#        linux/arm64 host's build, swimcoach's included, is unchanged. A W10 case reports SKIPPED, naming
+#        C:\Projects\localswim, when it is absent.
 #
 # SAFETY. The harness points USERPROFILE, HOME, LOCALAPPDATA and APPDATA into the throwaway home and
 # removes every AWS credential. Before any program that can reach AWS starts, the check confirms under
@@ -248,10 +249,17 @@ function Test-SyncBuild {
       if ($e['GOOS'] -cne $Platform.Split('/')[0] -or $e['GOARCH'] -cne $Platform.Split('/')[1] -or $e['CGO_ENABLED'] -cne '0') { $p.Add("The build is not run with GOOS=$($Platform.Split('/')[0]), GOARCH=$($Platform.Split('/')[1]) and CGO_ENABLED=0") }
       if ((Split-Path -Leaf $out) -cne "localswim-$part") { $p.Add("The output file is not named localswim-$part") }
       if ($null -eq (Get-HpOperatorHex $h $out)) { $p.Add('The output file is not in the command''s own folder under %USERPROFILE%\.agentspace\operator\<32 hex>\') }
-      $scp = @($calls | Where-Object { $_['kind'] -eq 'scp' })
-      $cli = @($scp | Where-Object { @($_['a']) -ccontains "${Alias}:.agentspace-localswim" })
-      if ($cli.Count -ne 1) { $p.Add('There is no one scp of the localswim CLI to <alias>:.agentspace-localswim (row 7)') }
-      elseif (-not (Test-HpSamePath ([string]@($cli[0]['a'])[3]) $out)) { $p.Add('Row 7''s scp does not copy the file the build wrote') }
+      foreach ($m in (Get-HpConnectionProblems -S $s -Calls $calls -Alias $Alias -Platform $Platform -Class localswim)) { $p.Add($m) }
+      $sent = @(Get-HpSentBytes $s $calls -Class localswim -Platform $Platform)
+      if ($sent.Count -ne 1 -or $null -eq $sent[0]) { $p.Add('The second connection brought no bytes') }
+      else {
+        $text = ''
+        try {
+          $gz = [IO.Compression.GZipStream]::new([IO.MemoryStream]::new([byte[]]$sent[0]), [IO.Compression.CompressionMode]::Decompress)
+          try { $plain = [IO.MemoryStream]::new(); $gz.CopyTo($plain); $text = [Text.Encoding]::UTF8.GetString($plain.ToArray()) } finally { $gz.Dispose() }
+        } catch { }
+        if ($text -cne 'fake localswim build') { $p.Add('The second connection''s input is not the built file, gzip''d') }
+      }
       foreach ($other in @('linux-arm64', 'linux-amd64') | Where-Object { $_ -cne $part }) {
         if (@($calls | Where-Object { @($_['a']) | Where-Object { [string]$_ -like "*localswim-$other*" } }).Count -gt 0) { $p.Add("A call names localswim-$other, another platform's build") }
       }
@@ -261,7 +269,7 @@ function Test-SyncBuild {
 }
 $ampReady = New-PfRecord -Project 'agentspace' -Platform 'linux/amd64' -State 'ready' -InstanceId $script:HpHostId
 $armReady = New-PfRecord -Project 'agentspace' -State 'ready' -InstanceId $script:HpHostId
-Test-SyncBuild -Name "${sy}: W10: sync -Host <project> -Platform linux/amd64 prints Building the localswim CLI for linux/amd64..., runs go build -trimpath -ldflags=-s -w -o <out> ./cmd/localswim with GOOS=linux, GOARCH=amd64 and CGO_ENABLED=0, <out> named localswim-linux-amd64 in the command's folder, and row 7's scp copies that file" `
+Test-SyncBuild -Name "${sy}: W10: sync -Host <project> -Platform linux/amd64 prints Building the localswim CLI for linux/amd64..., runs go build -trimpath -ldflags=-s -w -o <out> ./cmd/localswim with GOOS=linux, GOARCH=amd64 and CGO_ENABLED=0, <out> named localswim-linux-amd64 in the command's folder, and the second connection sends that file gzip'd on its stdin" `
   -Platform 'linux/amd64' -HostArguments @('-Host', 'agentspace', '-Platform', 'linux/amd64') -Alias 'agentspace-host.agentspace.linux-amd64' -Record $ampReady
 Test-SyncBuild -Name "${sy}: W10: sync -Host <project> for a linux/arm64 host builds exactly as before v0.12: the linux/arm64 line, GOARCH=arm64 and localswim-linux-arm64" `
   -Platform 'linux/arm64' -HostArguments @('-Host', 'agentspace') -Alias 'agentspace-host.agentspace' -Record $armReady

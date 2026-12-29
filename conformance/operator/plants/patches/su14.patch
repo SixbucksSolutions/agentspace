@@ -1,13 +1,12 @@
 diff --git a/box/windows/setup.ps1 b/box/windows/setup.ps1
-index 2cb4fda..4ba371c 100644
 --- a/box/windows/setup.ps1
 +++ b/box/windows/setup.ps1
-@@ -481,7 +481,7 @@ function Update-AgentspaceStep([hashtable]$Step) {
+@@ -590,7 +590,7 @@
      }
      if ($code -eq 0) {
          Complete-AgentspaceStep $Step
 -    } elseif ($Step.Name -eq 'cloudwatch') {
 +    } elseif ($Step.Name -eq 'cloudwatch-agent') {
          # A host with no memory in the console is a set-up host, so this step never fails the run (D120, D121).
-         Write-AgentspaceEvent ('warning the CloudWatch agent was not set up: ' + (Get-AgentspaceWhy $text $code) + '; memory is not reported, the host is usable, and the next sync tries again')
+         Write-AgentspaceWarning ('the CloudWatch agent was not set up: ' + (Get-AgentspaceWhy $text $code) + '; memory is not reported, the host is usable, and the next sync tries again')
          Complete-AgentspaceStep $Step

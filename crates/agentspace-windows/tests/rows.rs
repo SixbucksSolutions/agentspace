@@ -114,8 +114,8 @@ fn the_patch_check_is_not_the_encoded_form_and_not_the_calls_json() {
 fn no_row_answers_that_the_platform_is_not_built() {
     let platform = platform();
     assert!(platform.remote_command("Write-Output 1").is_ok());
-    assert!(platform.bootstrap().is_ok());
     assert!(platform.sync_plan().is_ok());
+    assert!(platform.host_setup("k7m2p9x4q1").is_ok());
     assert!(platform.patch_check_command().is_ok());
     assert!(platform.horizon_command(1_795_000_000).is_ok());
     assert!(platform.grow_script().is_ok());

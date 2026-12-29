@@ -3,16 +3,20 @@
 #
 # Conformance check of the operator's folder, one per command (docs/operator.md, "The operator's folder,
 # one per command", "What the prototype took from its checkout", "Laptop files"; docs/state.md, "Files in
-# the checkout"; D55; Q32). Card #0156 (E0.07-T04-S02): `deploy` and `sync` each write what they send
-# into a new `%USERPROFILE%\.agentspace\operator\<hex>\` that their stand-in `aws` and `scp` see named,
-# never one another's, and remove it as they end, after a failure too; a folder that cannot be written
-# fails the command with its name; and the next command that makes its own folder removes a `<hex>`
-# folder created more than 24 hours ago. `provision`'s part of these rows is another file's.
+# the checkout"; D55; Q32). Card #0156 (E0.07-T04-S02): a command writes what it sends into a new
+# `%USERPROFILE%\.agentspace\operator\<hex>\` that its stand-in `aws` and `scp` see named, never one
+# another's, and removes it as it ends, after a failure too; a folder that cannot be written fails the
+# command with its name; and the next command that makes its own folder removes a `<hex>` folder
+# created more than 24 hours ago. From #0652 a command makes that folder only when something is written
+# there: `deploy`'s template, the localswim CLI that is built, and a Windows host's copies. A Linux
+# host's `sync` sends its bytes on an ssh's stdin, so with no `go` it makes no folder and starts no scp.
+# `provision`'s part of these rows is another file's.
 #
 # What it does: it runs the operator in a throwaway home with stand-ins for `aws`, `ssh` and `scp`
 # (conformance/operator/host-commands-common.ps1). At each call the stand-in `aws` records the template's
 # path, whether it exists, its folder's name and the folders beside it, and the stand-in `scp` records
-# the same for each local path it is given. The check writes a marker file in the operator's folder, so
+# the same for each local path it is given. A
+# Windows host's `sync` is the one that writes a copy there. The check writes a marker file in the operator's folder, so
 # that a path the stand-ins see is shown to be under this home's operator folder. The folders' creation
 # times are set by the check. PATH holds no go.
 #
@@ -27,6 +31,7 @@
 #
 # Run as: pwsh -NoProfile -File conformance/operator/test-unmet-host-deploy-folders.ps1
 . (Join-Path $PSScriptRoot 'host-commands-common.ps1')
+. (Join-Path $PSScriptRoot 'windows-common.ps1')
 
 $ErrorActionPreference = 'Stop'
 
@@ -65,16 +70,30 @@ Invoke-HostFile -FileName 'test-unmet-host-deploy-folders.ps1' -Body {
     if (-not (Test-Path -LiteralPath $fx.OperatorDir -PathType Container)) { return @() }
     @(Get-ChildItem -LiteralPath $fx.OperatorDir -Directory -Force | Where-Object { $_.Name -cmatch '^[0-9a-f]{32}$' } | ForEach-Object { $_.Name })
   }
-  # What the deploy call saw, and what the scp of box/system saw.
-  function Get-DeploySnapshot { $c = @(Get-AwsCalls | Where-Object { $_.Text -like 'cloudformation deploy*' }); if ($c.Count -gt 0) { $c[0].tpl } }
-  function Get-SystemSnapshot {
-    foreach ($c in @(Get-ScpCalls)) { foreach ($l in @($c.locals)) { if ((Split-Path -Leaf ([string]$l.path)) -ceq 'system') { return $l } } }
+  # A project's Windows host, ready, running and launched long ago, and swimcoach's host.
+  $wn = 'windows/amd64'
+  $idW = $script:WnIdWin
+  $stackW = Get-WnStack 'agentspace' $wn
+  $recWin = @((New-BoxRecord), (New-WnRecord -Project 'agentspace' -Platform $wn -State 'ready' -InstanceId $idW))
+  $winAnswers = { Merge-Scenario (Get-HealthyAnswers -Id $script:WnIdWin -Type (Get-WnType 'windows/amd64') -Size 100) (Get-HealthyAnswers -Id $script:IdBox) }
+  function Set-WinSyncFlow {
+    Set-HostsRecords $recWin
+    Set-AwsScenario (& $winAnswers)
+    Set-Marker
   }
+  $syncWin = @('sync', '-Host', 'agentspace', '-Platform', $wn)
+  $failedLines = @('begun 1', 'step install', 'failed install 3 it ended with exit code 1') | ForEach-Object { "agentspace-setup: $_`n" }
+  # What the deploy call saw, and what the scp of a Windows host's copy saw.
+  function Get-DeploySnapshot { $c = @(Get-AwsCalls | Where-Object { $_.Text -like 'cloudformation deploy*' }); if ($c.Count -gt 0) { $c[0].tpl } }
+  function Get-CopySnapshot {
+    foreach ($c in @(Get-ScpCalls)) { foreach ($l in @($c.locals)) { if ((Split-Path -Leaf ([string]$l.path)) -cmatch '^\.agentspace-setup-[a-z0-9]{10}\.tgz$') { return $l } } }
+  }
+  # $WithCopy is for a Windows host, whose sync writes a copy there; without it no scp MUST have been started.
   $folderProblems = {
-    param([bool]$WithDeploy, [bool]$WithSync)
+    param([bool]$WithDeploy, [bool]$WithCopy)
     $p = [System.Collections.Generic.List[string]]::new()
     $t = if ($WithDeploy) { Get-DeploySnapshot } else { $null }
-    $sy = if ($WithSync) { Get-SystemSnapshot } else { $null }
+    $cp = if ($WithCopy) { Get-CopySnapshot } else { $null }
     if ($WithDeploy) {
       if ($null -eq $t) { $p.Add('cloudformation deploy was not called with a --template-file') }
       else {
@@ -86,15 +105,15 @@ Invoke-HostFile -FileName 'test-unmet-host-deploy-folders.ps1' -Body {
         if (@($t.siblings | Where-Object { $_ -cmatch '^[0-9a-f]{32}$' }).Count -ne 1) { $p.Add('More than one command folder existed when cloudformation deploy was called') }
       }
     }
-    if ($WithSync) {
-      if ($null -eq $sy) { $p.Add('No scp was given a local path named system') }
+    if ($WithCopy) {
+      if ($null -eq $cp) { $p.Add('No scp was given a set-up''s copy') }
       else {
-        if (-not $sy.exists -or -not $sy.isDir -or $sy.files -lt 1) { $p.Add('box\system was not a folder with files in it when it was copied') }
-        if ($sy.parentLeaf -cnotmatch '^[0-9a-f]{32}$') { $p.Add('The copied system folder is not in a folder named by 32 lowercase hex digits') }
-        if ($sy.opLeaf -cne 'operator' -or -not $sy.marker) { $p.Add('The copied system folder is not in a folder directly in this home''s operator folder') }
+        if (-not $cp.exists -or $cp.isDir) { $p.Add('The set-up''s copy was not a file when it was sent') }
+        if ($cp.parentLeaf -cnotmatch '^[0-9a-f]{32}$') { $p.Add('The copy is not in a folder named by 32 lowercase hex digits') }
+        if ($cp.opLeaf -cne 'operator' -or -not $cp.marker) { $p.Add('The copy is not in a folder directly in this home''s operator folder') }
       }
-    }
-    if ($WithDeploy -and $WithSync -and $t -and $sy -and $t.parentLeaf -cne $sy.parentLeaf) { $p.Add('deploy''s sync step wrote into another folder than deploy''s: a command''s steps share one folder') }
+    } elseif (@(Get-ScpCalls).Count -ne 0) { $p.Add('A Linux host was sent a file by scp') }
+    if ($WithDeploy -and $WithCopy -and $t -and $cp -and $t.parentLeaf -cne $cp.parentLeaf) { $p.Add('deploy''s sync step wrote into another folder than deploy''s: a command''s steps share one folder') }
     if (@(Get-HexFolders).Count -gt 0) { $p.Add('A command folder was left in the operator''s folder') }
     if (-not (Test-Path -LiteralPath $marker -PathType Leaf)) { $p.Add('Something removed what was not the command''s own: the marker file is gone') }
     $p.ToArray()
@@ -102,10 +121,10 @@ Invoke-HostFile -FileName 'test-unmet-host-deploy-folders.ps1' -Body {
 
   # ============ deploy ============
   $d = 'operator.md#the-operators-folder-one-per-command'
-  Test-HostCase "${d}: deploy -Host <project> writes agentspace.yaml into a new 32-hex folder of the operator's folder before cloudformation deploy reads it, its sync step copies system from the same folder, and the folder is removed as the command ends" @('deploy', '-Host', 'agentspace') @{
-    Exit = 0; Calls = 'any'; SshCalls = 'any'; ScpCalls = 'any'; Check = { param($run, $started) & $folderProblems $true $true } } -Setup { Set-FullFlow }
+  Test-HostCase "${d}: deploy -Host <project> writes agentspace.yaml into a new 32-hex folder of the operator's folder before cloudformation deploy reads it, a Linux hosts sync step writes nothing more and starts no scp, and the folder is removed as the command ends" @('deploy', '-Host', 'agentspace') @{
+    Exit = 0; Calls = 'any'; SshCalls = 'any'; ScpCalls = 'any'; Check = { param($run, $started) & $folderProblems $true $false } } -Setup { Set-FullFlow }
   Test-HostCase "${d}: deploy -Host swimcoach writes its template into such a folder too, and removes it" @('deploy', '-Host', 'swimcoach') @{
-    Exit = 0; Calls = 'any'; SshCalls = 'any'; ScpCalls = 'any'; Check = { param($run, $started) & $folderProblems $true $true } } -Setup { Set-SwFullFlow }
+    Exit = 0; Calls = 'any'; SshCalls = 'any'; ScpCalls = 'any'; Check = { param($run, $started) & $folderProblems $true $false } } -Setup { Set-SwFullFlow }
   Test-HostCase "${d}: a failed cloudformation deploy leaves no folder: it is removed as the command ends, whether it succeeded or failed" @('deploy', '-Host', 'agentspace') @{
     Exit = 1; Calls = 'any'
     Check = { param($run, $started) & $folderProblems $true $false } } -Setup {
@@ -118,9 +137,16 @@ Invoke-HostFile -FileName 'test-unmet-host-deploy-folders.ps1' -Body {
   }
   Test-HostCase "${d}: a deploy whose sync step fails leaves no folder either" @('deploy', '-Host', 'agentspace') @{
     Exit = 1; Calls = 'any'; SshCalls = 'any'; ScpCalls = 'any'
-    Check = { param($run, $started) & $folderProblems $true $true } } -Setup {
+    Check = { param($run, $started) & $folderProblems $true $false } } -Setup {
     Set-FullFlow
-    Set-ProgramAnswer scp -Code 1
+    Set-ProgramAnswer ssh -Out ($failedLines -join '') -Code 1 -SetupOnly
+  }
+  Test-HostCase "${d}: deploy -Host <project> -Platform windows/amd64 of a stack that exists writes its template and its sync step's copy into one folder, and removes it" @('deploy', '-Host', 'agentspace', '-Platform', $wn) @{
+    Exit = 0; Calls = 'any'; SshCalls = 'any'; ScpCalls = 'any'
+    Check = { param($run, $started) & $folderProblems $true $true } } -Setup {
+    Set-HostsRecords $recWin
+    Set-AwsScenario (Merge-Scenario (& $winAnswers) @{ "cloudformation describe-stacks $stackW" = @((New-Step (New-StackDoc -StackName $stackW -Id $script:WnIdWin -InstanceType (Get-WnType 'windows/amd64') -Status 'UPDATE_COMPLETE'))) })
+    Set-Marker
   }
   Test-HostCase "${d}: two commands never share a folder: the folder of one deploy is not the folder of the next, and neither is left" @('deploy', '-Host', 'agentspace') @{
     Exit = 0; Calls = 'any'; SshCalls = 'any'; ScpCalls = 'any'
@@ -133,36 +159,36 @@ Invoke-HostFile -FileName 'test-unmet-host-deploy-folders.ps1' -Body {
       if ($r2.ExitCode -ne 0) { 'The second deploy did not succeed' }
       if (-not $first -or -not $second) { 'A deploy call did not see a template folder' }
       elseif ($first -ceq $second) { 'Two commands wrote into the same folder name' }
-      & $folderProblems $true $true } } -Setup { Set-FullFlow }
+      & $folderProblems $true $false } } -Setup { Set-FullFlow }
 
   # ============ sync ============
   $s = 'operator.md#the-operators-folder-one-per-command'
-  Test-HostCase "${s}: sync -Host <project> writes box/system into a new 32-hex folder of the operator's folder before it copies it, and removes the folder as the command ends" @('sync', '-Host', 'agentspace') @{
-    Exit = 0; Calls = 'any'; SshCalls = 'any'; ScpCalls = 'any'; Check = { param($run, $started) & $folderProblems $false $true } } -Setup { Set-SyncFlow }
-  Test-HostCase "${s}: sync -Host swimcoach does the same" @('sync', '-Host', 'swimcoach') @{
-    Exit = 0; Calls = 'any'; SshCalls = 'any'; ScpCalls = 'any'; Check = { param($run, $started) & $folderProblems $false $true } } -Setup { Set-SyncFlow }
-  Test-HostCase "${s}: a sync that fails (the copy of box/system fails) removes its folder too" @('sync', '-Host', 'agentspace') @{
-    Exit = 1; Calls = 'any'; SshCalls = 'any'; ScpCalls = 'any'; Check = { param($run, $started) & $folderProblems $false $true } } -Setup {
-    Set-SyncFlow
-    Set-ProgramAnswer scp -Code 1
+  Test-HostCase "${s}: sync -Host <project> -Platform windows/amd64 writes its copy into a new 32-hex folder of the operator's folder before scp reads it, and removes the folder as the command ends" $syncWin @{
+    Exit = 0; Calls = 'any'; SshCalls = 'any'; ScpCalls = 'any'; Check = { param($run, $started) & $folderProblems $false $true } } -Setup { Set-WinSyncFlow }
+  foreach ($linux in 'agentspace', 'swimcoach') {
+    Test-HostCase "${s}: sync -Host $linux, a Linux host with no localswim CLI to build, writes nothing there: it makes no folder, starts no scp, and leaves the operator's folder as it was" @('sync', '-Host', $linux) @{
+      Exit = 0; Calls = 'any'; SshCalls = 'any'; ScpCalls = 'any'
+      Check = { param($run, $started)
+        & $folderProblems $false $false
+        if (@(Get-ChildItem -LiteralPath $fx.OperatorDir -Force).Count -ne 1) { 'Something was written into the operator''s folder' } } } -Setup { Set-SyncFlow }
   }
-  Test-HostCase "${s}: a sync that fails at its install step removes its folder too" @('sync', '-Host', 'agentspace') @{
+  Test-HostCase "${s}: a sync that fails at its install step, after its copy was sent, removes its folder too" $syncWin @{
     Exit = 1; Calls = 'any'; SshCalls = 'any'; ScpCalls = 'any'; Check = { param($run, $started) & $folderProblems $false $true } } -Setup {
-    Set-SyncFlow
-    Set-ProgramAnswer ssh -Code 255 -On @(2)
+    Set-WinSyncFlow
+    Set-ProgramAnswer ssh -Out ($failedLines -join '') -Code 1 -SetupOnly
   }
-  Test-HostCase "${s}: two syncs never share a folder: the folder of one is not the folder of the next" @('sync', '-Host', 'agentspace') @{
+  Test-HostCase "${s}: two syncs never share a folder: the folder of one is not the folder of the next" $syncWin @{
     Exit = 0; Calls = 'any'; SshCalls = 'any'; ScpCalls = 'any'
     Check = { param($run, $started)
-      $first = (Get-SystemSnapshot).parentLeaf
+      $first = (Get-CopySnapshot).parentLeaf
       Clear-StandinLogs
-      Set-SyncFlow
-      $r2 = Invoke-HostRun -Arguments @('sync', '-Host', 'agentspace')
-      $second = (Get-SystemSnapshot).parentLeaf
+      Set-WinSyncFlow
+      $r2 = Invoke-HostRun -Arguments @('sync', '-Host', 'agentspace', '-Platform', 'windows/amd64')
+      $second = (Get-CopySnapshot).parentLeaf
       if ($r2.ExitCode -ne 0) { 'The second sync did not succeed' }
-      if (-not $first -or -not $second) { 'A scp did not see the system folder' }
+      if (-not $first -or -not $second) { 'A scp did not see the copy' }
       elseif ($first -ceq $second) { 'Two commands wrote into the same folder name' }
-      & $folderProblems $false $true } } -Setup { Set-SyncFlow }
+      & $folderProblems $false $true } } -Setup { Set-WinSyncFlow }
 
   # ============ A folder that cannot be written ============
   # Something that is not a folder at the operator's own path: the command fails before anything reads
@@ -190,10 +216,10 @@ Invoke-HostFile -FileName 'test-unmet-host-deploy-folders.ps1' -Body {
     Set-AwsScenario @{ "cloudformation describe-stacks $swStack" = @((New-Step (New-StackDoc -StackName $swStack -Id $script:IdNew -Status 'UPDATE_COMPLETE'))) }
     & $operatorIsAFile
   }
-  Test-HostCase "${w}: sync -Host <project> with such a file fails the same way, and copies nothing" @('sync', '-Host', 'agentspace') @{
-    Exit = 1; Calls = 'any'; SshCalls = 'any'; Check = { param($run, $started) & $cannotWrite $run } } -Setup {
-    Set-HostsRecords @((New-BoxRecord), (New-HostRecord -Project 'agentspace' -InstanceId $script:IdA))
-    Set-AwsScenario (Get-HealthyAnswers -Id $script:IdA)
+  Test-HostCase "${w}: sync -Host <project> -Platform windows/amd64, whose copy goes there, fails the same way, and sends nothing" $syncWin @{
+    Exit = 1; Calls = 'any'; Check = { param($run, $started) & $cannotWrite $run } } -Setup {
+    Set-HostsRecords $recWin
+    Set-AwsScenario (& $winAnswers)
     & $operatorIsAFile
   }
 
@@ -246,9 +272,9 @@ Invoke-HostFile -FileName 'test-unmet-host-deploy-folders.ps1' -Body {
     Set-FullFlow
     & $plantFolders
   }
-  Test-HostCase "${sw}: a sync that makes its folder sweeps the same way" @('sync', '-Host', 'agentspace') @{
+  Test-HostCase "${sw}: a sync that makes its folder, a Windows host's, sweeps the same way" $syncWin @{
     Exit = 0; Calls = 'any'; SshCalls = 'any'; ScpCalls = 'any'; Check = { param($run, $started) & $sweepProblems $true } } -Setup {
-    Set-SyncFlow
+    Set-WinSyncFlow
     & $plantFolders
   }
   foreach ($case in @(
@@ -256,6 +282,7 @@ Invoke-HostFile -FileName 'test-unmet-host-deploy-folders.ps1' -Body {
       @('down', @('down', '-Host', 'agentspace')),
       @('up', @('up', '-Host', 'agentspace')),
       @('bootstrap', @('bootstrap', '-Host', 'agentspace')),
+      @('sync of a Linux host with no localswim CLI to build', @('sync', '-Host', 'agentspace')),
       @('grow of a stopped host', @('grow', '-Host', 'agentspace'))
     )) {
     $stopped = $case[0] -like 'grow*'

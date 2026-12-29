@@ -18,22 +18,19 @@ use common::*;
 use hostcalls::setup::*;
 
 #[test]
-fn sync_over_a_hosts_alias_makes_the_calls_of_the_box_in_order() {
+fn sync_over_a_hosts_alias_makes_the_calls_of_the_box() {
     let rig = sync_rig(true);
     rig.with_claude_md();
     rig.run(|rig| {
-        let fp = fingerprint(rig);
-        let alias = alias_of(PROJECT);
         let say = rig.say();
         rig.succeeded(rig.do_sync_target(&say, PROJECT), "sync -Host");
         let log = rig.log();
-        let built = built(rig);
         rig.same_list(
-            "The order of sync's messages and calls",
-            &timeline_of(&log, |_| true),
-            &expected_timeline(&fp, true, built),
+            "sync's messages",
+            &sync_lines(&say),
+            &expected_sync_lines("linux/arm64", true),
         );
-        check_calls_with(rig, &log, true, built, &alias, Folder::PerCommand);
+        check_sync(rig, &log, &alias_of(PROJECT), true);
         rig.same_list(
             "The first AWS call: the host's own instance, from its record, not the retired cache's",
             &log.calls("aws")[0].args,
@@ -47,68 +44,25 @@ fn sync_over_a_hosts_alias_makes_the_calls_of_the_box_in_order() {
         );
         rig.check(say.warnings().is_empty(), "sync MUST print no warning here");
         check_environment(rig, &log);
-
-        // One folder for what the command sends: box/system and the localswim CLI, and the build's
-        // output; and none left behind.
-        let scp = log.calls("scp");
-        let system = command_folder_of(&scp[0].args[4]);
-        let cli = command_folder_of(&scp[3].args[3]);
-        rig.check(
-            system.is_some() && system == cli,
-            "box/system and the localswim CLI MUST be in one folder of the command's own",
-        );
-        let go = log.calls("go");
-        let out = go[0]
-            .args
-            .iter()
-            .position(|a| a == "-o")
-            .and_then(|i| go[0].args.get(i + 1))
-            .cloned()
-            .unwrap_or_default();
-        rig.check(
-            command_folder_of(&out) == system,
-            "The localswim CLI MUST be built into the command's own folder",
-        );
-        rig.check(
-            rig.command_folders().is_empty(),
-            "The command's folder MUST be removed as the command ends",
-        );
-    });
-}
-
-#[test]
-fn sync_copies_box_system_to_a_host_as_it_does_to_the_box() {
-    let rig = sync_rig(false);
-    rig.run(|rig| {
-        let say = rig.say();
-        rig.succeeded(rig.do_sync_target(&say, PROJECT), "sync -Host");
-        let log = rig.log();
-        let snap = log.dir_snap("scp", 1);
-        let want = embedded_listing(
-            &repo_root().join("box").join("system"),
-            "crates/agentspace-platforms/box_system.files",
-        );
-        rig.check(
-            matches!(&snap, Some((_, entries)) if *entries == want),
-            "The staging copy MUST hold exactly the repository's box/system files, byte for byte",
-        );
     });
 }
 
 #[test]
 fn two_syncs_each_write_into_a_folder_of_their_own() {
-    let rig = sync_rig(false);
+    let rig = sync_rig(true);
     rig.run(|rig| {
         let say = rig.say();
         rig.succeeded(rig.do_sync_target(&say, PROJECT), "The first sync");
         rig.succeeded(rig.do_sync_target(&say, PROJECT), "The second sync");
         let log = rig.log();
-        let scp = log.calls("scp");
-        let first = command_folder_of(&scp[0].args[4]);
-        let second = command_folder_of(&scp[2].args[4]);
+        let folders: Vec<Option<String>> = log
+            .calls("go")
+            .iter()
+            .map(|c| command_folder_of(&c.args[4]))
+            .collect();
         rig.check(
-            first.is_some() && second.is_some() && first != second,
-            "Two commands MUST NOT send from one folder: each draws its own <hex>",
+            folders.len() == 2 && folders[0].is_some() && folders[0] != folders[1],
+            "Two commands MUST NOT write into one folder: each draws its own <hex>",
         );
         rig.check(
             rig.command_folders().is_empty(),
@@ -119,7 +73,7 @@ fn two_syncs_each_write_into_a_folder_of_their_own() {
 
 #[test]
 fn sync_sweeps_an_old_command_folder_and_leaves_a_younger_one() {
-    let rig = sync_rig(false);
+    let rig = sync_rig(true);
     let old = "0123456789abcdef0123456789abcdef";
     let young = "fedcba9876543210fedcba9876543210";
     rig.leftover_folder(old, 25);

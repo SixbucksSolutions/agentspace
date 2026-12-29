@@ -1,18 +1,17 @@
-//! The bootstrap's delivery and the sync plan (docs/operator.md, The platform seam, the bootstrap
-//! and sync rows; bootstrap on a Windows host; sync on a Windows host; The host agent's files).
+//! The sync plan and the set-up over two connections (docs/operator.md, The platform seam; The set-up over
+//! two connections; The host agent's files). What the two commands do is in setup_commands.rs.
 //!
 //! RFC 2119 keywords, and the capitals are load-bearing.
 //!
-//! No test here reads a `box/windows` file's content: the files are another story's, and a test
-//! depends only on which files are carried and on their names.
+//! Of a `box/windows` file's content only setup.ps1's table of steps is read.
 
 mod common;
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
-use agentspace_operator_api::{ScriptDelivery, SyncPlan};
-use common::{MAX_LINE, PREFIX, platform, script_of};
+use agentspace_operator_api::{Delivery, HostSetup, SyncPlan};
+use common::{MAX_LINE, PREFIX, assert_agentspace_words, platform, script_of};
 
 fn plan() -> SyncPlan {
     platform().sync_plan().expect("the sync plan")
@@ -46,89 +45,10 @@ fn files_on_disk(folder: &Path, prefix: &str, out: &mut BTreeSet<String>) {
     }
 }
 
-fn delivery() -> (String, String) {
-    match platform().bootstrap().expect("the bootstrap").delivery {
-        ScriptDelivery::CopyThenRun {
-            remote_name,
-            remote_command,
-        } => (remote_name, remote_command),
-        ScriptDelivery::Stdin { .. } => panic!("sent on stdin"),
-    }
-}
+const STAMP: &str = "k7m2p9x4q1";
 
-// The bootstrap
-
-#[test]
-fn the_bootstrap_is_copied_then_run_never_sent_on_stdin() {
-    let bootstrap = platform().bootstrap().expect("the bootstrap");
-    assert!(matches!(
-        bootstrap.delivery,
-        ScriptDelivery::CopyThenRun { .. }
-    ));
-}
-
-#[test]
-fn the_bootstrap_copy_is_named_dot_agentspace_bootstrap_ps1() {
-    assert_eq!(delivery().0, ".agentspace-bootstrap.ps1");
-}
-
-#[test]
-fn the_bootstrap_script_is_there_and_is_the_file_sync_carries_as_bootstrap_ps1() {
-    let bootstrap = platform().bootstrap().expect("the bootstrap");
-    assert!(!bootstrap.script.is_empty());
-    let plan = plan();
-    let carried = plan
-        .files
-        .iter()
-        .find(|(name, _)| *name == "bootstrap.ps1")
-        .expect("bootstrap.ps1 is carried");
-    assert_eq!(carried.1, bootstrap.script);
-}
-
-#[test]
-fn the_bootstrap_remote_command_is_in_the_encoded_form_within_the_limit() {
-    let command = delivery().1;
-    assert!(command.starts_with(PREFIX));
-    assert!(!command.contains('='));
-    assert!(command.len() <= MAX_LINE);
-}
-
-#[test]
-fn the_bootstrap_remote_command_runs_the_copy_under_windows_powershell_with_file() {
-    let script = script_of(&delivery().1);
-    assert!(
-        script.contains(".agentspace-bootstrap.ps1"),
-        "names the copy"
-    );
-    assert!(script.contains("-File"), "runs it with -File");
-    assert!(
-        script.to_lowercase().contains("powershell"),
-        "under Windows PowerShell"
-    );
-    assert!(
-        !script.to_lowercase().contains("pwsh"),
-        "not under PowerShell 7, which the bootstrap installs"
-    );
-}
-
-#[test]
-fn the_bootstrap_remote_command_never_prompts() {
-    let script = script_of(&delivery().1);
-    assert!(script.contains("-NonInteractive"));
-}
-
-#[test]
-fn the_bootstrap_remote_command_removes_the_copy_after_running_it() {
-    let script = script_of(&delivery().1);
-    let run = script.find("-File").expect("the run");
-    let remove = script.find("Remove-Item").expect("the removal");
-    assert!(run < remove, "the copy is removed once it has run");
-}
-
-#[test]
-fn the_bootstrap_remote_command_exits_with_the_scripts_status() {
-    let script = script_of(&delivery().1);
-    assert!(script.contains("exit"));
+fn setup() -> HostSetup {
+    platform().host_setup(STAMP).expect("the set-up")
 }
 
 // The sync plan's files
@@ -219,41 +139,6 @@ fn each_carried_name_is_a_plain_relative_name_once() {
     }
 }
 
-// The sync plan's names and commands
-
-#[test]
-fn the_staging_folder_is_dot_agentspace_system_in_the_home() {
-    assert_eq!(plan().staging, ".agentspace-system");
-}
-
-#[test]
-fn claude_md_goes_to_dot_claude_claude_md_in_the_home() {
-    assert_eq!(plan().claude_md_path, ".claude/CLAUDE.md");
-}
-
-#[test]
-fn the_claude_folder_step_makes_dot_claude_in_the_home_in_the_encoded_form() {
-    let command = plan().claude_folder_command;
-    assert!(command.starts_with(PREFIX), "the encoded form");
-    assert!(!command.contains('='));
-    assert!(command.len() <= MAX_LINE);
-    let script = script_of(&command);
-    assert!(script.contains("$HOME"), "in the login user's home");
-    assert!(script.contains("'.claude'"), "names .claude");
-    assert!(script.contains("CreateDirectory") || script.contains("New-Item"));
-    assert!(
-        !script.contains("Remove-Item"),
-        "never removes a folder there"
-    );
-}
-
-#[test]
-fn the_localswim_cli_is_staged_as_dot_agentspace_localswim_exe_where_the_install_reads_it() {
-    let plan = plan();
-    assert_eq!(plan.localswim_staging, ".agentspace-localswim.exe");
-    assert!(script_of(&plan.localswim_install_command).contains(&plan.localswim_staging));
-}
-
 #[test]
 fn the_localswim_cli_is_built_for_windows_amd64_into_the_exe() {
     let target = plan().localswim;
@@ -262,101 +147,94 @@ fn the_localswim_cli_is_built_for_windows_amd64_into_the_exe() {
     assert_eq!(target.file_name, "localswim-windows-amd64.exe");
 }
 
+// The set-up
+
+/// setup.ps1 takes every file from beside itself, so the archive is flat, and it is one of sync's own files.
 #[test]
-fn every_remote_step_is_in_the_encoded_form() {
-    let plan = plan();
-    let mut commands = vec![
-        plan.install_command.clone(),
-        plan.localswim_install_command.clone(),
-    ];
-    commands.extend(plan.clear_command.clone());
-    for command in commands {
-        assert!(command.starts_with(PREFIX), "{command}");
-        assert!(!command.contains('='));
-        assert!(command.len() <= MAX_LINE);
+fn the_archive_is_flat_and_has_no_script_that_sync_does_not_carry() {
+    let setup = setup();
+    assert_eq!(setup.files_folder, "");
+    assert!(setup.scripts.is_empty());
+    for name in names(&plan()) {
+        assert!(!name.contains('/'), "{name}");
+        // What archive.rs adds beside them.
+        let own = ["manifest.json", "steps", "agentspace_ca.pub", "CLAUDE.md"];
+        assert!(!own.contains(&name.as_str()), "{name}");
     }
 }
 
+/// The steps are the ones of setup.ps1's own table, in its order, and each kind of run's are among them.
 #[test]
-fn the_clear_step_exists_since_a_windows_install_leaves_a_staging_folder_to_clear() {
-    assert!(plan().clear_command.is_some());
-}
-
-#[test]
-fn the_clear_step_removes_the_staging_folder_and_everything_in_it() {
-    let script = script_of(&plan().clear_command.expect("the clear step"));
-    assert!(script.contains(".agentspace-system"));
-    assert!(script.contains("Remove-Item"));
-    assert!(script.contains("-Recurse"));
-}
-
-#[test]
-fn the_clear_step_treats_a_missing_folder_as_no_error_and_exits() {
-    let script = script_of(&plan().clear_command.expect("the clear step"));
-    assert!(script.contains("Test-Path") || script.contains("SilentlyContinue"));
-    assert!(script.contains("exit"));
-}
-
-#[test]
-fn the_install_step_runs_install_ps1_from_the_staging_folder_with_file_and_never_prompts() {
-    let script = script_of(&plan().install_command);
-    assert!(script.contains(".agentspace-system"));
-    assert!(script.contains("install.ps1"));
-    assert!(script.contains("-File"));
-    assert!(script.contains("-NonInteractive"));
-}
-
-#[test]
-fn the_install_step_removes_the_staging_folder_only_after_the_install_ran() {
-    let script = script_of(&plan().install_command);
-    let run = script.find("install.ps1").expect("the run");
-    let remove = script.find("Remove-Item").expect("the removal");
-    assert!(run < remove);
-}
-
-#[test]
-fn the_install_step_removes_the_folder_only_when_the_install_exited_zero() {
-    let script = script_of(&plan().install_command);
-    let remove = script.find("Remove-Item").expect("the removal");
-    let before = &script[..remove];
-    assert!(
-        before.contains("-eq 0") || before.contains("-ne 0") || before.contains("exit"),
-        "the removal is guarded by the install's status"
+fn the_steps_are_setup_ps1s() {
+    let script = include_str!("../../../box/windows/setup.ps1");
+    let table: Vec<&str> = script
+        .lines()
+        .filter_map(|line| line.strip_prefix("    @{ Name = '")?.split('\'').next())
+        .collect();
+    let setup = setup();
+    assert_eq!(setup.steps, table);
+    assert_eq!(
+        setup.sync_steps.join(" "),
+        "rules powershell-7 install cloudwatch tools patch"
+    );
+    assert_eq!(
+        setup.bootstrap_steps.join(" "),
+        "powershell-7 git uv claude-code node gh tools"
     );
 }
 
 #[test]
-fn the_install_step_exits_with_the_installs_status() {
-    let script = script_of(&plan().install_command);
-    assert!(script.contains("exit"));
+fn a_failure_names_the_output_file_that_setup_ps1_writes() {
+    assert_eq!(setup().output, r"C:\ProgramData\agentspace\setup\output");
+    let script = include_str!("../../../box/windows/setup.ps1");
+    assert!(script.contains(r"$stateFolder = 'C:\ProgramData\agentspace\setup'"));
+    assert!(script.contains("$outputPath = Join-Path $stateFolder 'output'"));
 }
 
+/// Each copy has the stamp in its name, and its command names that copy and no other stamp's.
 #[test]
-fn the_localswim_step_installs_the_staged_exe_where_the_wrapper_looks() {
-    let script = script_of(&plan().localswim_install_command);
-    assert!(script.contains(".agentspace-localswim.exe"));
-    assert!(script.contains("C:\\ProgramData\\agentspace\\localswim\\localswim.exe"));
+fn each_connections_bytes_are_copied_to_a_name_of_its_own() {
+    let Delivery::File { archive, localswim } = setup().delivery else {
+        panic!("sent on stdin");
+    };
+    assert_eq!(archive, ".agentspace-setup-k7m2p9x4q1.tgz");
+    assert_eq!(localswim, ".agentspace-localswim-k7m2p9x4q1.gz");
+    let run = script_of(&setup().run_command);
+    assert!(run.contains("'.agentspace-setup-k7m2p9x4q1'") && run.contains("$d + '.tgz'"));
+    assert!(script_of(&setup().localswim_command).contains(&format!("'{localswim}'")));
+    let other = platform().host_setup("0000000000").expect("the set-up");
+    assert!(!script_of(&other.run_command).contains(STAMP));
+    assert!(!script_of(&other.localswim_command).contains(STAMP));
 }
 
+/// Both are in the encoded form, and each has 200 characters free, so that a small fix still fits.
 #[test]
-fn the_localswim_step_moves_a_running_copy_aside_to_localswim_exe_old() {
-    let script = script_of(&plan().localswim_install_command);
-    assert!(script.contains("localswim.exe.old"));
-    assert!(
-        script.contains("Move-Item") || script.contains("Rename-Item") || script.contains("Move("),
-        "renamed, since Windows refuses to replace a running program"
-    );
+fn both_commands_are_in_the_encoded_form_and_leave_room() {
+    let setup = setup();
+    for command in [setup.run_command, setup.localswim_command] {
+        assert!(command.starts_with(PREFIX));
+        assert!(!command.contains('='));
+        assert!(command.len() + 200 <= MAX_LINE, "{}", command.len());
+        let script = script_of(&command);
+        assert!(!script.contains('<') || !script.contains("<STAMP>"));
+        assert!(!script.contains("<POWERSHELL>"));
+        assert!(!script.to_lowercase().contains("pwsh"));
+    }
 }
 
+/// A stamp goes inside a script and into a file's name, so one out of its form is refused. (plant w-stamp)
 #[test]
-fn the_localswim_step_creates_the_install_folder_and_removes_the_staged_copy() {
-    let script = script_of(&plan().localswim_install_command);
-    assert!(script.contains("New-Item") || script.contains("CreateDirectory"));
-    assert!(script.contains("Remove-Item"));
-}
-
-#[test]
-fn the_localswim_step_exits_non_zero_when_a_step_failed() {
-    let script = script_of(&plan().localswim_install_command);
-    assert!(script.contains("exit"));
+fn a_stamp_that_is_not_in_its_form_is_refused() {
+    for stamp in [
+        "",
+        "k7m2p9x4q",
+        "k7m2p9x4q12",
+        "K7m2p9x4q1",
+        "k7m2p9x4q'",
+        "k7m2p9x4\u{e9}",
+        "k7m2/9x4q1",
+    ] {
+        let failure = platform().host_setup(stamp).expect_err(stamp);
+        assert_agentspace_words(&failure);
+    }
 }

@@ -1,0 +1,12 @@
+diff --git a/crates/agentspace-sync/src/setup.rs b/crates/agentspace-sync/src/setup.rs
+--- a/crates/agentspace-sync/src/setup.rs
++++ b/crates/agentspace-sync/src/setup.rs
+@@ -152,7 +152,7 @@
+     fn steps(self, row: &HostSetup) -> &'static [&'static str] {
+         match self {
+             What::SetUp => row.steps,
+-            What::Sync => row.sync_steps,
++            What::Sync => row.bootstrap_steps,
+             What::Bootstrap => row.bootstrap_steps,
+         }
+     }

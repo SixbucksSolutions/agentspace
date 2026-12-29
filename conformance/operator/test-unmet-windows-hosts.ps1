@@ -124,7 +124,7 @@ Invoke-HostFile -FileName 'test-unmet-windows-hosts.ps1' -Push -Body {
     Exit = 0; Calls = 'any'; SshCalls = 'any'; ScpCalls = 'any'
     Check = { param($run, $started)
       & $actsOnWindowsAlone $true $true
-      if (@(Get-SshCalls).Count -lt 3 -or @(Get-ScpCalls).Count -lt 2) { 'sync started fewer than its three ssh and two scp calls (rows 1 to 4 and the push)' } } } -Setup $seedThree -Environment @{ AGENTSPACE_TIMEZONE = 'Mountain Standard Time' }
+      if (@(Get-SshCalls).Count -lt 2 -or @(Get-ScpCalls).Count -lt 1) { 'sync started fewer than the set-up''s copy and ssh and the push''s ssh' } } } -Setup $seedThree -Environment @{ AGENTSPACE_TIMEZONE = 'Mountain Standard Time' }
   Test-HostCase "${s20}: W20 bootstrap -Host <project> -Platform windows/amd64 runs the toolchain bootstrap through the Windows host's alias alone" @('bootstrap', '-Host', $project, '-Platform', $wn) @{
     Exit = 0; Calls = 'any'; SshCalls = 'any'; ScpCalls = 'any'
     Check = { param($run, $started)

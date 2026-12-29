@@ -18,7 +18,7 @@ const SHELL_DOCUMENT: &str = "AWS-RunShellScript";
 
 /// The `--parameters` value that runs `command` on a host of `platform`: `commands=<command>` on
 /// `AWS-RunShellScript`, and `{"commands":["<command>"]}` on every other document. Public as
-/// `run_command_parameters`, so `agentspace-sync`'s patch wait sends what `up`'s does.
+/// `run_command_parameters`, so `agentspace-sync`'s patch wait after a GPU setup's restart sends what `up`'s does.
 pub fn parameters(platform: &dyn HostPlatform, command: &str) -> String {
     if platform.ssm_document() == SHELL_DOCUMENT {
         format!("commands={command}")
@@ -39,7 +39,7 @@ pub fn parameters_within(command: &str, seconds: u64) -> String {
 #[cfg(test)]
 pub(crate) mod fake {
     use agentspace_operator_api::{
-        Bootstrap, CallerFailure, Failure, HostPlatform, PatchMessages, SyncPlan,
+        CallerFailure, Failure, HostPlatform, HostSetup, PatchMessages, SyncPlan,
     };
 
     /// The tests' platform: its document, a patch question and a horizon command that hold quotes,
@@ -99,7 +99,7 @@ pub(crate) mod fake {
         fn remote_command(&self, script: &str) -> Result<String, Failure> {
             Ok(script.to_string())
         }
-        fn bootstrap(&self) -> Result<Bootstrap, Failure> {
+        fn host_setup(&self, _: &str) -> Result<HostSetup, Failure> {
             Err(TestPlatform::failure())
         }
         fn sync_plan(&self) -> Result<SyncPlan, Failure> {

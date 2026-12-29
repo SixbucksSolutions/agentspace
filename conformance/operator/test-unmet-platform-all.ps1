@@ -186,15 +186,11 @@ Invoke-HostFile -FileName 'test-unmet-platform-all.ps1' -Push -Body {
           $outs = @($go | ForEach-Object { $i = [array]::IndexOf($_.a, '-o'); if ($i -ge 0) { Split-Path -Leaf $_.a[$i + 1] } else { '' } })
           if ($outs[0] -cne 'localswim-linux-arm64' -or $outs[1] -cne 'localswim-linux-amd64') { 'The builds are not named localswim-linux-arm64 and localswim-linux-amd64' }
         }
-        $cli = @(Get-ScpCalls | Where-Object { $_.a.Count -gt 0 -and $_.a[-1] -like '*:.agentspace-localswim' })
-        if ($cli.Count -ne 3) { return "There were $($cli.Count) copies of the localswim CLI, not one for each of three hosts" }
-        $want = @{ 'agentspace-host.swimcoach' = 'localswim-linux-arm64'; 'agentspace-host.agentspace.linux-amd64' = 'localswim-linux-amd64'; 'agentspace-host.agentspace' = 'localswim-linux-arm64' }
-        foreach ($c in $cli) {
-          $alias = ($c.a[-1] -split ':')[0]
-          $leaf = Split-Path -Leaf $c.a[-2]
-          if (-not $want.ContainsKey($alias)) { "A copy of the localswim CLI goes to an unexpected alias" }
-          elseif ($leaf -cne $want[$alias]) { "The host $alias is copied $leaf, not $($want[$alias]), the build of its own platform" }
-        }
+        $cli = @(Get-SshCalls | Where-Object { $_.a.Count -gt 0 -and $_.a[-1] -cmatch 'agentspace-localswim' })
+        if ($cli.Count -ne 3) { return "There were $($cli.Count) localswim connections, not one for each of three hosts" }
+        $want = @('agentspace-host.agentspace', 'agentspace-host.agentspace.linux-amd64', 'agentspace-host.swimcoach')
+        $got = @($cli | ForEach-Object { $_.a[-2] } | Sort-Object)
+        if (($got -join ' ') -cne ($want -join ' ')) { 'The localswim connections do not go to the three hosts, one each' }
       } } -Setup {
       & $syncSetup
       New-HomeFolder (Join-Path $fx.H.UserProfile '.claude')

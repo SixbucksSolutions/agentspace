@@ -138,7 +138,17 @@ def log_lines(arm, todo):
         line("start done", 30)
         if boot:
             line(boot, 2)
-        if kind.startswith("setup"):
+        if kind.startswith("windows"):
+            # A Windows host's full run from v1.19 on: its parts overlap, and each is written as it ends.
+            line("setup begun", 0)
+            for name, seconds, after in (("rules", 0, 0), ("powershell-7", 30, 30), ("uv", 35, 5), ("install", 40, 35),
+                                         ("localswim", 75, 5), ("node", 60, 15), ("patch", 300, 220), ("tools", 9, 0)):
+                line(f"setup part name={name} seconds={seconds}", after)
+            line("setup done", 0)
+            if kind == "windows_gpu":
+                line("gpu begun gpu=l4", 0)
+                line("gpu done", 150)
+        elif kind.startswith("setup"):
             # A Linux host's full run from v1.19 on, with a connection that is lost in the bootstrap or without one.
             line("setup begun", 0)
             line("setup part name=install seconds=40", 40)
@@ -428,6 +438,17 @@ class RunTests(Case):
                          ["yes", "yes", "yes", "no"], done.stdout)
         self.assertIn("its log says the setup step failed", rows["x1-plain"]["why"])
         self.assertEqual((rows["x1-plain"]["resync_s"], rows["x1-plain"]["record_s"]), ("", ""))
+
+    def test_a_windows_hosts_set_up_lines_leave_what_they_cannot_tell_empty(self):
+        self.scenario({"w1-raise": {"log": "windows"}, "w1-plain": {"log": "windows_gpu"}})
+        done = self.run_script("w1")
+        rows = self.rows()
+        names = ("start_s", "boot_disk_s", "sync_s", "bootstrap_s", "gpu_s", "resync_s", "record_s", "place_s", "run_s")
+        times = {name: [row[k] for k in names] for name, row in rows.items()}
+        # From `run begun`: 60, 30, 2, the set-up's 310, 3 and 4 seconds, and the GPU's 150 on the other.
+        self.assertEqual(times["w1-raise"], ["30", "2", "", "", "none", "", "3", "4", "409"], done.stdout)
+        self.assertEqual(times["w1-plain"], ["30", "", "", "", "150", "", "3", "4", "557"], done.stdout)
+        self.assertEqual({row["counted"] for row in rows.values()}, {"yes"}, done.stdout)
 
     def test_the_arms_of_a_pair_start_one_after_the_other_and_apart(self):
         done = subprocess.run(

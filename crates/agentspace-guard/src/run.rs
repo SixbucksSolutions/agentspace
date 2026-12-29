@@ -1961,7 +1961,7 @@ mod flow_tests {
         fn remote_command(&self, script: &str) -> Result<String, Failure> {
             Ok(script.to_string())
         }
-        fn bootstrap(&self) -> Result<agentspace_operator_api::Bootstrap, Failure> {
+        fn host_setup(&self, _: &str) -> Result<agentspace_operator_api::HostSetup, Failure> {
             Err(failure("not used".to_string()))
         }
         fn sync_plan(&self) -> Result<agentspace_operator_api::SyncPlan, Failure> {

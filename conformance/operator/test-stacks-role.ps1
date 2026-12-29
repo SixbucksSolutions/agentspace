@@ -199,7 +199,7 @@ function Get-SrAws([ValidateSet('new', 'resize', 'network', 'shared', 'retire')]
   $aws
 }
 function Set-SrScenario($H, $S, [hashtable]$Aws) {
-  Set-HpScenario -H $H -S $S -LockProject 'agentspace' -Scenario @{ aws = $Aws; rules = @((Get-HpBootstrapRule)); secrets = (Get-SrSecrets) }
+  Set-HpScenario -H $H -S $S -LockProject 'agentspace' -Scenario @{ aws = $Aws; rules = @(); secrets = (Get-SrSecrets) }
 }
 
 # ---- The commands and their homes -----------------------------------------------------------------------------------

@@ -13,6 +13,9 @@ const SAMPLE_ZONE: &str = "Pacific Standard Time (Mexico)";
 const VOLUME: &str = "vol-0a40b1c2d3e4f5a60";
 const LONGEST_VOLUME: &str = "vol-0a40b1c2d3e4f5a600a40b1c2d3e4f5a6";
 
+/// A set-up's stamp.
+const STAMP: &str = "k7m2p9x4q1";
+
 fn longest_zone() -> String {
     format!("A{}b", "x".repeat(62))
 }
@@ -57,7 +60,7 @@ struct Sent {
 
 /// #0556: every encoded command the platform row gives, taken from the row itself, so that each is
 /// read as it is sent. **A new one MUST be added here**, and two things catch one that is not: a new
-/// field of the row's `Bootstrap` or `SyncPlan` fails to compile below, which names every field with
+/// field of the row's `SyncPlan` or `HostSetup` fails to compile below, which names every field with
 /// no `..`; and a new item of `scripts.rs` fails
 /// `every_item_of_scripts_rs_is_an_encoded_script_or_named_as_none`.
 fn encoded_commands() -> Vec<Sent> {
@@ -67,51 +70,27 @@ fn encoded_commands() -> Vec<Sent> {
     let encoded =
         |script: Result<String, Failure>| WINDOWS.remote_command(&script.unwrap()).unwrap();
 
-    let Bootstrap {
-        script: _,
-        delivery,
-    } = WINDOWS.bootstrap().unwrap();
-    let ScriptDelivery::CopyThenRun {
-        remote_name: _,
-        remote_command: bootstrap,
-    } = delivery
-    else {
-        panic!("the bootstrap is copied then run");
-    };
     let SyncPlan {
         files: _,
-        staging: _,
-        install_command,
-        clear_command,
-        claude_folder_command,
-        claude_md_path: _,
-        codex_rules_command,
         localswim: _,
-        localswim_staging: _,
-        localswim_install_command,
-        install_warnings_path: _,
     } = WINDOWS.sync_plan().unwrap();
-    assert_eq!(
-        codex_rules_command, None,
-        "a command this list does not read"
-    );
+    let HostSetup {
+        scripts: _,
+        files_folder: _,
+        delivery: _,
+        run_command,
+        localswim_command,
+        steps: _,
+        sync_steps: _,
+        bootstrap_steps: _,
+        output: _,
+    } = WINDOWS.host_setup(STAMP).unwrap();
 
     let mut all = vec![
-        sent("bootstrap_run", bootstrap, header("Starting the bootstrap")),
+        sent("setup_run", run_command, header("Starting the set-up")),
         sent(
-            "clear_staging",
-            clear_command.unwrap(),
-            header("Removing the old staging folder"),
-        ),
-        sent("install", install_command, header("Starting the install")),
-        sent(
-            "make_claude_folder",
-            claude_folder_command,
-            header("Making the .claude folder"),
-        ),
-        sent(
-            "install_localswim",
-            localswim_install_command,
+            "setup_localswim",
+            localswim_command,
             header("Installing the localswim CLI"),
         ),
         sent(
@@ -160,13 +139,12 @@ fn encoded_commands() -> Vec<Sent> {
 
 /// The items of `scripts.rs` that are no script of the encoded form: what Run Command sends, a
 /// piece of another script, or no script at all.
-const NOT_ENCODED: [&str; 37] = [
+const NOT_ENCODED: [&str; 36] = [
     "PROGRAM_DATA",
     "WINDOWS_POWERSHELL",
     "plain_errors",
-    "CLEAR_STAGING",
-    "MAKE_CLAUDE_FOLDER",
-    "INSTALL_LOCALSWIM",
+    "SETUP_RUN",
+    "SETUP_LOCALSWIM",
     "PATCH_CHECK",
     "horizon",
     "GROW",
@@ -257,7 +235,7 @@ fn every_item_of_scripts_rs_is_an_encoded_script_or_named_as_none() {
             item.split([':', '(', '<']).next()
         })
         .collect();
-    assert!(names.len() >= NOT_ENCODED.len() + 10, "{names:?}");
+    assert!(names.len() >= NOT_ENCODED.len() + 7, "{names:?}");
     for name in names {
         assert!(
             NOT_ENCODED.contains(&name) != sent.iter().any(|sent| sent.item == name),
@@ -290,11 +268,7 @@ fn the_pwsh_form_alone_asks_for_text_output() {
 
 #[test]
 fn every_encoded_row_fits_the_form() {
-    let plan = WINDOWS.sync_plan().unwrap();
-    let bootstrap = WINDOWS.bootstrap().unwrap();
-    let ScriptDelivery::CopyThenRun { remote_command, .. } = bootstrap.delivery else {
-        panic!("the bootstrap is copied then run");
-    };
+    let setup = WINDOWS.host_setup(STAMP).unwrap();
     let set_up = DiskStep::SetUp {
         volume: LONGEST_VOLUME,
         name: "G",
@@ -304,11 +278,8 @@ fn every_encoded_row_fits_the_form() {
         WINDOWS
             .remote_command(&WINDOWS.disk_script(set_up).unwrap())
             .unwrap(),
-        remote_command,
-        plan.install_command,
-        plan.clear_command.unwrap(),
-        plan.localswim_install_command,
-        plan.claude_folder_command,
+        setup.run_command,
+        setup.localswim_command,
         WINDOWS
             .remote_command(&WINDOWS.grow_script().unwrap())
             .unwrap(),
@@ -368,43 +339,6 @@ fn the_desktops_proof_script_stamps_for_a_line_and_on_no_timer() {
         assert!(!script.contains(timer), "{timer}");
     }
     assert!(script.contains("'ok'") && script.contains("'failed'"));
-}
-
-/// Pin P9 of v0.12-T03: row 5's folder step is the script the run tests below run, encoded, and
-/// row 7's target is the name row 8's script installs from.
-#[test]
-fn sync_plans_claude_folder_step_and_localswim_staging_are_rows_5_and_7() {
-    let plan = WINDOWS.sync_plan().unwrap();
-    assert_eq!(
-        plan.claude_folder_command,
-        encoded::remote_command(&scripts::make_claude_folder()).unwrap()
-    );
-    assert_eq!(plan.localswim_staging, ".agentspace-localswim.exe");
-    assert!(
-        scripts::install_localswim()
-            .contains(&format!("Join-Path $HOME '{}'", plan.localswim_staging))
-    );
-}
-
-/// D138 S1, "Ruled a third time for #0350", from v1.15 for Windows too (#0551): the plan names the
-/// file install.ps1 adds its warnings to, so a resync copies it back.
-#[test]
-fn sync_plan_names_the_file_install_ps1_adds_its_warnings_to() {
-    let path = WINDOWS.sync_plan().unwrap().install_warnings_path.unwrap();
-    assert_eq!(path, "C:/ProgramData/agentspace/install-warnings");
-    let install = include_str!("../../../box/windows/install.ps1");
-    let (folder, name) = path.rsplit_once('/').unwrap();
-    assert!(install.contains(&format!("$agentspaceDir = '{}'", folder.replace('/', "\\"))));
-    assert!(install.contains(&format!(
-        "$installWarnings = Join-Path $agentspaceDir '{name}'"
-    )));
-}
-
-/// D97, D197 R3: agentspace gives Codex no rules on Windows, so `sync` runs nothing for them there.
-/// (plant cr5-rules-on-windows)
-#[test]
-fn sync_plan_has_no_command_for_codexs_rules() {
-    assert_eq!(WINDOWS.sync_plan().unwrap().codex_rules_command, None);
 }
 
 #[test]
@@ -588,10 +522,6 @@ fn sync_carries_the_listed_box_windows_files_byte_for_byte() {
     assert!(carried.iter().all(
         |(name, _)| !name.split('/').any(|part| part == "__pycache__") && !name.ends_with(".pyc")
     ));
-    assert_eq!(
-        WINDOWS.bootstrap().unwrap().script,
-        std::fs::read(root.join("bootstrap.ps1")).unwrap()
-    );
 }
 
 #[test]
@@ -1162,11 +1092,8 @@ mod run {
     fn every_script_parses_under_windows_powershell() {
         let dir = scratch("parse");
         let mut scripts = vec![
-            scripts::bootstrap_run(),
-            scripts::install(),
-            scripts::clear_staging(),
-            scripts::make_claude_folder(),
-            scripts::install_localswim(),
+            scripts::setup_run(super::STAMP),
+            scripts::setup_localswim(super::STAMP),
             scripts::grow(),
             scripts::push(""),
             scripts::push(SAMPLE_ZONE),
@@ -1957,12 +1884,6 @@ mod run {
         String::from_utf8_lossy(&output.stderr).into_owned()
     }
 
-    /// stderr with no line ends, since Windows PowerShell wraps an error record at the console's
-    /// width, in the middle of a word too.
-    fn unwrapped(output: &Output) -> String {
-        stderr(output).replace(['\r', '\n'], "")
-    }
-
     fn assert_no_xml(case: &str, output: &Output) {
         let text = stderr(output);
         assert!(
@@ -1984,12 +1905,6 @@ mod run {
         );
         assert_no_xml(start, output);
         assert!(!output.stderr.contains(&0x1b), "a colour code: {text}");
-    }
-
-    /// #0556: a step that succeeds writes nothing to stderr, a progress record included.
-    fn assert_silent_success(output: &Output) {
-        assert_eq!(code(output), Some(0), "{}", stderr(output));
-        assert_eq!(stderr(output), "");
     }
 
     /// #0556: the control of the case below. Under 5.1 an error that nothing takes is XML, with
@@ -2095,22 +2010,10 @@ mod run {
         }
     }
 
-    /// #0556: a program that a step cannot start is that step's own line, and the bootstrap's copy
-    /// is removed all the same.
+    /// #0556: a program that a step cannot start is that step's own line.
     #[test]
     fn a_step_whose_program_cannot_be_started_says_so_in_one_line() {
         let dir = scratch("no-program");
-        let windows_powershell =
-            r#""$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe""#;
-        let missing = "(Join-Path $HOME 'no-such.exe')";
-        let copy = dir.join("home").join(BOOTSTRAP_COPY);
-        std::fs::write(&copy, "exit 0\n").unwrap();
-
-        let without = |script: String, program: &str| {
-            let changed = script.replace(program, missing);
-            assert_ne!(changed, script, "the script does not name {program}");
-            changed
-        };
         let folder = dir.join("agentspace");
         std::fs::create_dir_all(&folder).unwrap();
         std::fs::write(folder.join("agentspace-disk.ps1"), "exit 0\n").unwrap();
@@ -2120,49 +2023,12 @@ mod run {
             discard_work: false,
         })
         .unwrap();
-
-        for (script, start) in [
-            (
-                without(scripts::bootstrap_run(), windows_powershell),
-                "Starting the bootstrap failed: ",
-            ),
-            (
-                without(scripts::install(), windows_powershell),
-                "Starting the install failed: ",
-            ),
-            (
-                without(disk, r"'C:\Program Files\PowerShell\7\pwsh.exe'"),
-                "Starting the disk step failed: ",
-            ),
-        ] {
-            let output = run_at_home(&dir, &script, b"");
-            assert_eq!(code(&output), Some(1), "{start}: {}", stderr(&output));
-            assert_one_line(&output, start);
-        }
-        assert!(!copy.exists(), "the copy is removed");
-    }
-
-    /// #0556: a program a step runs MAY write to stderr and succeed; the header's preference, which
-    /// ends the script at a cmdlet's error, MUST NOT take that line for one.
-    #[test]
-    fn a_line_on_stderr_from_a_program_that_succeeds_fails_no_step() {
-        let dir = scratch("stderr-success");
-        let words = "[Console]::Error.WriteLine('plainword')\nexit 0\n";
-
-        let copy = dir.join("home").join(BOOTSTRAP_COPY);
-        std::fs::write(&copy, words).unwrap();
-        let bootstrapped = run_at_home(&dir, &scripts::bootstrap_run(), b"");
-
-        let staging = dir.join("home").join(STAGING);
-        std::fs::create_dir_all(&staging).unwrap();
-        std::fs::write(staging.join("install.ps1"), words).unwrap();
-        let installed = run_at_home(&dir, &scripts::install(), b"");
-
-        for output in [bootstrapped, installed] {
-            assert_eq!(code(&output), Some(0), "{}", stderr(&output));
-            assert_eq!(stderr(&output).trim_end(), "plainword");
-        }
-        assert!(!copy.exists() && !staging.exists());
+        let program = r"'C:\Program Files\PowerShell\7\pwsh.exe'";
+        assert!(disk.contains(program));
+        let without = disk.replace(program, "(Join-Path $HOME 'no-such.exe')");
+        let output = run_at_home(&dir, &without, b"");
+        assert_eq!(code(&output), Some(1), "{}", stderr(&output));
+        assert_one_line(&output, "Starting the disk step failed: ");
     }
 
     /// #0556: a certificate that cannot be read, from a port that takes the connection and drops
@@ -2177,110 +2043,6 @@ mod run {
         let output = run_at_home(&dir, &script, b"");
         assert_eq!(code(&output), Some(1), "{}", stderr(&output));
         assert_one_line(&output, "Reading the desktop's certificate failed: ");
-    }
-
-    /// #0556: a failed install's own words reach stderr as text, through the child's `-File` and
-    /// this step's encoded form, and the step adds no line of its own.
-    #[test]
-    fn a_failed_installs_own_words_reach_stderr_as_text() {
-        let dir = scratch("install-words");
-        let staging = dir.join("home").join(STAGING);
-        std::fs::create_dir_all(&staging).unwrap();
-        for (script, status, words) in [
-            (
-                "[Console]::Error.WriteLine('install.ps1: plainword')\n\
-                 Write-Error 'errorword'\nexit 3\n",
-                3,
-                ["install.ps1: plainword", "errorword"].as_slice(),
-            ),
-            ("throw 'thrownword'\n", 1, ["thrownword"].as_slice()),
-        ] {
-            std::fs::write(staging.join("install.ps1"), script).unwrap();
-            let output = run_at_home(&dir, &scripts::install(), b"");
-            assert_eq!(code(&output), Some(status), "{script}");
-            for word in words {
-                assert!(unwrapped(&output).contains(word), "{}", stderr(&output));
-            }
-            assert_no_xml(script, &output);
-            assert!(!stderr(&output).contains("The install succeeded"));
-            assert!(staging.exists(), "kept after a failed install");
-        }
-    }
-
-    /// `path` held open with no sharing at all, or with reading alone, so that it cannot be removed.
-    fn hold(path: &Path, share: u32) -> std::fs::File {
-        use std::os::windows::fs::OpenOptionsExt;
-        std::fs::OpenOptions::new()
-            .read(true)
-            .share_mode(share)
-            .open(path)
-            .unwrap()
-    }
-
-    /// Windows' `FILE_SHARE_READ`.
-    const SHARE_READ: u32 = 1;
-
-    /// #0556: a staging folder that cannot be removed is one line that says why, before the copy
-    /// (row 1) and after an install that succeeded (row 4).
-    #[test]
-    fn a_staging_folder_that_cannot_be_removed_says_why_in_one_line() {
-        let dir = scratch("staging-held");
-        let staging = dir.join("home").join(STAGING);
-        std::fs::create_dir_all(&staging).unwrap();
-        std::fs::write(staging.join("heldfile"), b"x").unwrap();
-        let held = hold(&staging.join("heldfile"), 0);
-        let cleared = run_at_home(&dir, &scripts::clear_staging(), b"");
-        // Written after the clear, which removes all it can.
-        std::fs::write(staging.join("install.ps1"), "exit 0\n").unwrap();
-        let installed = run_at_home(&dir, &scripts::install(), b"");
-        drop(held);
-        for (output, start) in [
-            (&cleared, "Removing the old staging folder failed: "),
-            (
-                &installed,
-                "The install succeeded, but its staging folder could not be removed: ",
-            ),
-        ] {
-            assert_eq!(code(output), Some(1), "{start}");
-            assert_one_line(output, start);
-            assert!(stderr(output).contains("heldfile"), "{}", stderr(output));
-        }
-        assert!(staging.join("heldfile").exists());
-    }
-
-    /// #0556: a `.claude` folder that cannot be made is one line that says why.
-    #[test]
-    fn the_claude_folder_step_says_why_it_failed() {
-        let dir = scratch("claude-file");
-        std::fs::write(dir.join("home").join(".claude"), b"x").unwrap();
-        let output = run_at_home(&dir, &scripts::make_claude_folder(), b"");
-        assert_eq!(code(&output), Some(1));
-        assert_one_line(&output, "Making the .claude folder failed: ");
-        let text = stderr(&output);
-        let why = text.split_once(" failed: ").unwrap().1;
-        assert!(why.contains(".claude"), "{text}");
-    }
-
-    /// #0556: the localswim CLI installed, and its staged copy held so that it cannot be removed.
-    #[test]
-    fn the_localswim_step_says_that_its_staged_copy_could_not_be_removed() {
-        let dir = scratch("localswim-held");
-        let folder = dir.join("agentspace").join("localswim");
-        let script = scripts::install_localswim();
-        let staged = dir
-            .join("home")
-            .join(WINDOWS.sync_plan().unwrap().localswim_staging);
-        std::fs::write(&staged, b"new").unwrap();
-        let held = hold(&staged, SHARE_READ);
-        let output = run_at_home(&dir, &script, b"");
-        drop(held);
-        assert_eq!(code(&output), Some(1));
-        assert_one_line(
-            &output,
-            "The localswim CLI was installed, but its staged copy could not be removed: ",
-        );
-        assert_eq!(std::fs::read(folder.join("localswim.exe")).unwrap(), b"new");
-        assert!(staged.exists());
     }
 
     /// #0546, found on a live host: the disk script's one line MUST be all that reaches stderr. A
@@ -2324,102 +2086,6 @@ mod run {
         assert_eq!(
             String::from_utf8_lossy(&refused.stderr).trim_end(),
             "Disk 2 was not set up."
-        );
-    }
-
-    #[test]
-    fn the_bootstrap_runs_the_copy_removes_it_and_exits_with_its_status() {
-        let dir = scratch("bootstrap");
-        let copy = dir.join("home").join(BOOTSTRAP_COPY);
-        std::fs::write(&copy, "Write-Output 'ran'\nexit 5\n").unwrap();
-        let output = run_at_home(&dir, &scripts::bootstrap_run(), b"");
-        assert_eq!(code(&output), Some(5));
-        assert!(stdout(&output).contains("ran"));
-        assert!(!copy.exists(), "the copy is removed");
-    }
-
-    #[test]
-    fn the_install_removes_the_staging_folder_only_after_it_exits_zero() {
-        let dir = scratch("install");
-        let staging = dir.join("home").join(STAGING);
-        std::fs::create_dir_all(&staging).unwrap();
-        std::fs::write(staging.join("install.ps1"), "exit 3\n").unwrap();
-        let failed = run_at_home(&dir, &scripts::install(), b"");
-        assert_eq!(code(&failed), Some(3));
-        assert!(staging.exists(), "kept after a failed install");
-
-        std::fs::write(
-            staging.join("install.ps1"),
-            "Write-Output 'Installed: x'\nexit 0\n",
-        )
-        .unwrap();
-        let passed = run_at_home(&dir, &scripts::install(), b"");
-        assert_eq!(code(&passed), Some(0));
-        assert!(stdout(&passed).contains("Installed: x"));
-        assert!(!staging.exists(), "removed after the install exited 0");
-    }
-
-    #[test]
-    fn the_clear_step_removes_the_staging_folder_and_a_missing_one_is_no_error() {
-        let dir = scratch("clear");
-        let staging = dir.join("home").join(STAGING);
-        std::fs::create_dir_all(staging.join("sub")).unwrap();
-        std::fs::write(staging.join("sub").join("f"), b"x").unwrap();
-        assert_silent_success(&run_at_home(&dir, &scripts::clear_staging(), b""));
-        assert!(!staging.exists());
-        assert_silent_success(&run_at_home(&dir, &scripts::clear_staging(), b""));
-    }
-
-    #[test]
-    fn the_claude_folder_step_makes_the_folder_and_keeps_one_already_there() {
-        let dir = scratch("claude");
-        let folder = dir.join("home").join(".claude");
-        assert_silent_success(&run_at_home(&dir, &scripts::make_claude_folder(), b""));
-        assert!(folder.is_dir());
-        std::fs::write(folder.join("keep"), b"x").unwrap();
-        assert_silent_success(&run_at_home(&dir, &scripts::make_claude_folder(), b""));
-        assert!(folder.join("keep").exists());
-    }
-
-    #[test]
-    fn the_localswim_step_moves_the_old_copy_aside_installs_and_removes_the_staged_one() {
-        let dir = scratch("localswim");
-        let folder = dir.join("agentspace").join("localswim");
-        let script = scripts::install_localswim();
-        let staged = dir
-            .join("home")
-            .join(WINDOWS.sync_plan().unwrap().localswim_staging);
-        std::fs::write(&staged, b"new").unwrap();
-        let first = run_at_home(&dir, &script, b"");
-        assert_eq!(code(&first), Some(0));
-        assert_eq!(stderr(&first), "");
-        assert_eq!(std::fs::read(folder.join("localswim.exe")).unwrap(), b"new");
-        assert!(!staged.exists());
-
-        std::fs::write(&staged, b"newer").unwrap();
-        assert_eq!(code(&run_at_home(&dir, &script, b"")), Some(0));
-        assert_eq!(
-            std::fs::read(folder.join("localswim.exe")).unwrap(),
-            b"newer"
-        );
-        assert!(
-            !folder.join("localswim.exe.old").exists(),
-            "removed when it can be"
-        );
-        assert!(!staged.exists());
-
-        // No staged copy: the install fails, says why, and the installed copy is put back.
-        let failed = run_at_home(&dir, &script, b"");
-        assert_eq!(code(&failed), Some(1));
-        assert_one_line(&failed, "Installing the localswim CLI failed: ");
-        assert!(
-            stderr(&failed).contains(".agentspace-localswim.exe"),
-            "{}",
-            stderr(&failed)
-        );
-        assert_eq!(
-            std::fs::read(folder.join("localswim.exe")).unwrap(),
-            b"newer"
         );
     }
 

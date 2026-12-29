@@ -245,9 +245,22 @@
     {
       "section": "files",
       "systems": ["windows/amd64"],
-      "pattern": "^C:/ProgramData/agentspace/setup(?:/(?:run\\.lock|archive|events|output))?$",
+      "pattern": "^(?:C:/ProgramData/agentspace/.+|C:/Program Files/Git/etc/gitconfig|C:/Users/agent/\\.config/localswim)$",
+      "fields": ["owner"],
+      "values": {"owner": ["S-1-5-32-544", "<machine>-1000"]},
+      "reason": "From #0652 setup.ps1's worker makes these, which WMI starts and whose files belong to Administrators. An older way made them in an ssh session, as agent, who is one of the Administrators."},
+    {
+      "section": "files",
+      "systems": ["windows/amd64"],
+      "pattern": "^C:/Program Files/Git/etc/gitconfig$",
+      "fields": ["acl"],
+      "reason": "The folder gives a new file's owner full control, and that is Administrators from #0652 on and agent before it (the entry above)."},
+    {
+      "section": "files",
+      "systems": ["windows/amd64"],
+      "pattern": "^C:/ProgramData/agentspace/setup(?:/(?:run\\.lock|archive|events|output|folder))?$",
       "fields": ["presence", "sha256", "size"],
-      "reason": "From #0649 on setup.ps1 keeps the last set-up's lock, hash, lines and output here, each of its own run. An older way has none."},
+      "reason": "From #0649 on setup.ps1 keeps the last set-up's lock, hash, lines and output here, and from #0652 its folder's name, each of its own run. An older way has none."},
     {
       "section": "files",
       "systems": ["windows/amd64"],

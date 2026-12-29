@@ -1,12 +1,11 @@
 diff --git a/crates/agentspace-sync/src/setup.rs b/crates/agentspace-sync/src/setup.rs
-index 1dfe174..7e9ac9c 100644
 --- a/crates/agentspace-sync/src/setup.rs
 +++ b/crates/agentspace-sync/src/setup.rs
-@@ -691,6 +691,7 @@ impl Job {
-     fn run(self) -> Sent {
+@@ -977,6 +977,7 @@
+     fn run(self) -> Came {
          // The note is a thread's own, and this one's ssh goes to the same instance.
          agentspace_run::note_ready_instance(&self.instance_id);
 +        std::thread::sleep(Duration::from_secs(60));
-         if !go::build(&self.go, &self.checkout, &self.out, &self.target) {
-             return Sent::Failed(step_failed(crate::syncing::BUILD_FAILED));
-         }
+         let zipped = self.cli.zipped();
+         let sent = match &zipped {
+             Ok(zipped) => send(&self.tools, &self.row, Arc::clone(zipped)),

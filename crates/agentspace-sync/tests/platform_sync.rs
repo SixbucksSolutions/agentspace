@@ -1,6 +1,6 @@
 //! `sync` for a host on a platform, and two hosts of one project on two platforms (docs/operator.md,
 //! sync; The platform seam, the sync row; A host's platform and its names; How the operator reaches
-//! a host; Every host at once: `-All`; The patch wait; docs/state.md, A host's platform and names,
+//! a host; Every host at once: `-All`; docs/state.md, A host's platform and names,
 //! A host's folder, A host's operator alias; D91, D94; E0.12-T03-S03, #0256, pins P12, P17, P40 of
 //! v0.12-T01).
 //!
@@ -14,25 +14,19 @@
 //!   `localswim-<os>-<arch>` (`.exe` on Windows), once per platform among the hosts `sync -All`
 //!   syncs.
 //! - **`sync -All` covers every `ready` host of every platform**, naming each by its host name.
-//! - **A Windows host's rows** are operator.md's, Windows hosts, "sync on a Windows host", each
-//!   remote command in the encoded form. Those tests (`a_windows_...`) go through
-//!   E0.12-T03-S06's rows of the seam and fail with its "not built" answer until it merges.
+//! - **A Windows host is given each connection's bytes by an scp**, and a Linux host by the ssh alone.
 #![cfg(windows)]
 
 mod common;
 mod hostcalls;
 mod platformcalls;
-mod waitcalls;
 
 use std::fs;
 
-use agentspace_operator_api::Failure;
 use common::expect::*;
 use common::hosts::*;
 use common::*;
-use platformcalls::encoded::*;
 use platformcalls::*;
-use waitcalls::*;
 
 // ---------------------------------------------------------------- Names
 
@@ -324,21 +318,21 @@ fn a_platform_with_no_record_is_refused_naming_the_host_and_the_platform_before_
 
 // ---------------------------------------------------------------- A Linux platform's rows
 
-#[test]
-fn a_linux_amd64_sync_makes_the_calls_of_the_box_in_order_over_its_alias() {
-    let rig = plat_rig(false, &[PRec::new(AMD64, "ready").id(ID3)]);
+/// A sync of a host of another platform than `linux/arm64`: its connections over its own alias, and its programs'
+/// environment, an scp's on a Windows host among them.
+fn makes_its_connections(platform: &'static str) {
+    let rig = plat_rig(true, &[PRec::new(platform, "ready").id(ID3)]);
     rig.with_claude_md();
-    rig.run(|rig| {
-        let fp = fingerprint(rig);
+    rig.run(move |rig| {
         let say = rig.say();
-        rig.succeeded(rig.do_sync_keyed(&say, &key(AMD64)), "sync linux/amd64");
+        rig.succeeded(rig.do_sync_keyed(&say, &key(platform)), "sync");
         let log = rig.log();
         rig.same_list(
-            "The order of sync's messages and calls",
-            &timeline_of(&log, |_| true),
-            &expected_timeline(&fp, true, false),
+            "sync's messages",
+            &sync_lines(&say),
+            &expected_sync_lines(platform, true),
         );
-        check_calls_with(rig, &log, true, false, &alias(AMD64), Folder::PerCommand);
+        check_sync(rig, &log, &alias(platform), true);
         rig.same_list(
             "The first AWS call: the host's own instance",
             &log.calls("aws")[0].args,
@@ -352,19 +346,17 @@ fn a_linux_amd64_sync_makes_the_calls_of_the_box_in_order_over_its_alias() {
             ),
         );
         check_environment(rig, &log);
-        let snap = log.dir_snap("scp", 1);
-        rig.check(
-            matches!(&snap, Some((_, entries)) if *entries == embedded_listing(
-                &repo_root().join("box").join("system"),
-                "crates/agentspace-platforms/box_system.files",
-            )),
-            "The staging copy MUST hold exactly the repository's box/system files, byte for byte",
-        );
-        rig.check(
-            rig.command_folders().is_empty(),
-            "The command's folder MUST be removed as the command ends",
-        );
     });
+}
+
+#[test]
+fn a_linux_amd64_sync_makes_the_connections_of_the_box_over_its_alias() {
+    makes_its_connections(AMD64);
+}
+
+#[test]
+fn a_windows_sync_makes_an_scp_and_an_ssh_for_each_connection() {
+    makes_its_connections(WINDOWS);
 }
 
 /// A sync with a `go` that builds: the build's environment, arguments, file and messages.
@@ -377,12 +369,11 @@ fn builds_for(
     let rig = plat_rig(true, &[PRec::new(platform, "ready").id(ID3)]);
     rig.with_claude_md();
     rig.run(move |rig| {
-        let a = alias(platform);
         let say = rig.say();
-        let result = rig.do_sync_keyed(&say, &key(platform));
-        if platform != WINDOWS {
-            rig.succeeded(result, "sync -Host -Platform");
-        }
+        rig.succeeded(
+            rig.do_sync_keyed(&say, &key(platform)),
+            "sync -Host -Platform",
+        );
         let log = rig.log();
         let go = log.calls("go");
         rig.check(go.len() == 1, "The localswim CLI MUST be built once");
@@ -412,28 +403,6 @@ fn builds_for(
             progress.contains(&format!("Building the localswim CLI for {platform}...")),
             &format!("The message MUST be `Building the localswim CLI for {platform}...`"),
         );
-        // The copy names the built file, and the install is the platform's.
-        let cli: Vec<&Rec> = log
-            .calls("scp")
-            .into_iter()
-            .filter(|c| c.args.iter().any(|a| a.replace('/', "\\").ends_with(&format!("\\{file}"))))
-            .collect();
-        rig.check(
-            cli.len() == 1,
-            &format!("Exactly one scp MUST copy {file}"),
-        );
-        if platform != WINDOWS {
-            rig.same_list(
-                "The CLI's copy",
-                &cli[0].args[..3].iter().cloned().chain([cli[0].args[4].clone()]).collect::<Vec<_>>(),
-                &svec(&["-o", "ClearAllForwardings=yes", "-q", &format!("{a}:.agentspace-localswim")]),
-            );
-            let snap = log.file_snap("scp", cli[0].n);
-            rig.check(
-                snap.len() == 1 && snap[0].2 == fnv(b"FAKE-LOCALSWIM-BINARY\n"),
-                "The copy MUST be the file the build wrote",
-            );
-        }
     });
 }
 
@@ -476,81 +445,6 @@ fn the_skip_message_prints_for_a_linux_arm64_host_when_go_is_missing() {
 #[test]
 fn the_skip_message_prints_for_a_linux_amd64_host_when_go_is_missing() {
     skips_when_go_is_missing(AMD64);
-}
-
-// ---------------------------------------------------------------- The patch wait, by platform
-
-#[test]
-fn a_linux_amd64_hosts_patch_wait_is_the_shell_documents_with_the_shorthand() {
-    let rig = plat_rig(false, &[PRec::new(AMD64, "ready").id(ID3)]);
-    rig.with_claude_md();
-    let checks = [Check::Answer("pending"), Check::Answer("patched")];
-    rig.script_checks(ID3, &checks);
-    rig.run(|rig| {
-        let say = rig.say();
-        let clock = FakeClock::new();
-        rig.succeeded(
-            rig.do_sync_keyed_clocked(&say, &key(AMD64), &clock),
-            "sync linux/amd64",
-        );
-        let log = rig.log();
-        let want = with_wait(
-            expected_timeline(&fingerprint(rig), true, false),
-            Want::new()
-                .line(checking(ID3))
-                .check(&checks[0])
-                .line(PATCHING)
-                .check(&checks[1])
-                .line(patched(ID3)),
-        );
-        rig.same_list("The wait", &wait_timeline(&log), &want);
-        rig.check_ssm_args(&log, ID3);
-    });
-}
-
-#[test]
-fn a_linux_amd64_failed_patch_run_names_the_hosts_alias_in_its_warning() {
-    let rig = plat_rig(false, &[PRec::new(AMD64, "ready").id(ID3)]);
-    let checks = [Check::Answer("failed")];
-    rig.script_checks(ID3, &checks);
-    rig.run(|rig| {
-        let a = alias(AMD64);
-        let say = rig.say();
-        let clock = FakeClock::new();
-        rig.succeeded(
-            rig.do_sync_keyed_clocked(&say, &key(AMD64), &clock),
-            "A failed patch run MUST NOT fail sync",
-        );
-        rig.same_list(
-            "The warning: `agentspace` in the command is the host's alias",
-            &say.warnings(),
-            &[failed_warning_text(ID3, &a)],
-        );
-        rig.same(
-            "The warning's alias",
-            &a,
-            "agentspace-host.demo.linux-amd64",
-        );
-    });
-}
-
-#[test]
-fn a_linux_amd64_patch_run_that_never_finishes_fails_at_30_minutes_naming_the_alias() {
-    let rig = plat_rig(false, &[PRec::new(AMD64, "ready").id(ID3)]);
-    rig.script_checks(ID3, &[Check::Answer("pending")]);
-    rig.run(|rig| {
-        let say = rig.say();
-        let clock = FakeClock::new();
-        let f: Failure = rig.failure(
-            rig.do_sync_keyed_clocked(&say, &key(AMD64), &clock),
-            "sync linux/amd64",
-        );
-        rig.same(
-            "The failure message",
-            &f.message,
-            &deadline_message(ID3, &alias(AMD64)),
-        );
-    });
 }
 
 // ---------------------------------------------------------------- sync -All
@@ -648,33 +542,13 @@ fn sync_all_covers_every_ready_host_of_every_linux_platform_naming_each_by_its_h
         let count = |line: &str| progress.iter().filter(|l| *l == line).count();
         rig.check(
             count("Building the localswim CLI for linux/arm64...") == 1
-                && count("Building the localswim CLI for linux/amd64...") == 1
-                && count("Copying the localswim CLI to the instance...") == 3,
-            "Each build's message MUST print once, in the part of the first host of its platform, and each part copies the CLI",
+                && count("Building the localswim CLI for linux/amd64...") == 1,
+            "Each build's message MUST print once, in the part of the first host of its platform",
         );
-        let clis: Vec<String> = log
-            .calls("scp")
-            .iter()
-            .filter(|c| c.args.last().is_some_and(|a| a.ends_with(":.agentspace-localswim")))
-            .filter_map(|c| c.args.get(3).cloned())
-            .collect();
+        let [archive, cli] = connections(&log, "ssh");
         rig.check(
-            clis.len() == 3
-                && clis[0] == clis[1]
-                && clis[0] != clis[2]
-                && clis[0].ends_with("localswim-linux-arm64")
-                && clis[2].ends_with("localswim-linux-amd64"),
-            &format!("The two linux/arm64 hosts MUST copy one build and linux/amd64's another: {clis:?}"),
-        );
-        let systems: Vec<String> = log
-            .calls("scp")
-            .iter()
-            .filter(|c| c.args.iter().any(|a| a == "-r"))
-            .filter_map(|c| c.args.get(4).cloned())
-            .collect();
-        rig.check(
-            systems.len() == 3 && systems.iter().all(|s| *s == systems[0]),
-            "box/system MUST be written once, and every part copies the same folder",
+            archive.len() == 3 && cli.len() == 3 && log.calls("scp").is_empty(),
+            "Each part MUST make the archive's connection and the CLI's",
         );
         rig.check(
             rig.command_folders().is_empty(),
@@ -739,257 +613,3 @@ fn a_windows_host_that_is_ready_is_synced_by_sync_all_with_its_own_build() {
 }
 
 // ---------------------------------------------------------------- A Windows host's rows
-
-#[test]
-fn a_windows_sync_makes_operator_mds_rows_in_order_each_remote_command_encoded() {
-    // Depends on E0.12-T03-S06's rows (sync_plan and the encoded remote form).
-    let rig = plat_rig(true, &[PRec::new(WINDOWS, "ready").id(ID4)]);
-    rig.with_claude_md();
-    // The laptop's file has a comment and CR LF line endings, and the host is sent neither.
-    rig.dress_ca_public_key();
-    rig.run(|rig| {
-        let fp = fingerprint(rig);
-        let a = alias(WINDOWS);
-        let say = rig.say();
-        rig.succeeded(rig.do_sync_keyed(&say, &key(WINDOWS)), "sync windows/amd64");
-        let log = rig.log();
-
-        // The order: Linux's rows but 6a, with the same messages, but for the build's platform.
-        let want = expected_windows_timeline(&fp, true, true);
-        rig.same_list(
-            "The order of sync's messages and calls",
-            &timeline_of(&log, |_| true),
-            &want,
-        );
-
-        let ssh = log.calls("ssh");
-        let scp = log.calls("scp");
-        rig.check(
-            ssh.len() == 4 && scp.len() == 4,
-            &format!("Four ssh and four scp (the push is off); it was {} and {}", ssh.len(), scp.len()),
-        );
-        let operator = rig.home.join(".agentspace").join("operator");
-        let flags = svec(&["-o", "ClearAllForwardings=yes"]);
-
-        // Every ssh: `-o ClearAllForwardings=yes <alias> <encoded remote command>`.
-        let script = |n: usize| -> String {
-            let args = &ssh[n].args;
-            rig.same_list(
-                &format!("ssh #{}'s arguments before its remote command", n + 1),
-                &args[..3],
-                &[flags[0].clone(), flags[1].clone(), a.clone()],
-            );
-            rig.check(args.len() == 4, "The remote command is one argument, the last");
-            decode_encoded(&args[3])
-        };
-        // Row 1: the staging folder removed.
-        let s1 = script(0);
-        rig.check(s1.contains(".agentspace-system"), "Row 1 MUST remove .agentspace-system in the login user's home");
-        // Row 2: box/windows, whole and recursively, to the staging folder by a relative path.
-        let c1 = scp[0];
-        rig.same_list(
-            "Row 2's arguments but its source",
-            &[c1.args[..4].to_vec(), vec![c1.args[5].clone()]].concat(),
-            &svec(&["-o", "ClearAllForwardings=yes", "-q", "-r", &format!("{a}:.agentspace-system")]),
-        );
-        rig.same_path(
-            "Row 2's source: the windows folder of the command's own",
-            &resolve(rig, &c1.args[4], Folder::PerCommand, "Row 2's source"),
-            &operator.join("windows"),
-        );
-        // operator.md, The host agent's files: sync carries the files `box_windows.files` names,
-        // which leaves out the tests folder and any file the list does not name (D138, B1).
-        let carried = embedded_listing(
-            &repo_root().join("box").join("windows"),
-            "crates/agentspace-windows/box_windows.files",
-        );
-        rig.check(
-            matches!(log.dir_snap("scp", 1), Some((_, entries)) if entries == carried),
-            "The staging copy MUST hold exactly the files box_windows.files names, byte for byte",
-        );
-        // Row 3: the CA's public key.
-        rig.same_list(
-            "Row 3's arguments but its source",
-            &[scp[1].args[..3].to_vec(), vec![scp[1].args[4].clone()]].concat(),
-            &svec(&[
-                "-o",
-                "ClearAllForwardings=yes",
-                "-q",
-                &format!("{a}:.agentspace-system/agentspace_ca.pub"),
-            ]),
-        );
-        check_ca_source(rig, &log, 2, &scp[1].args[3], Folder::PerCommand, "Row 3");
-        // Row 4: the install, under Windows PowerShell 5.1 with -File, then the staging removed.
-        let s4 = script(1);
-        rig.check(
-            s4.contains("install.ps1") && s4.contains(".agentspace-system") && s4.contains("-File"),
-            "Row 4 MUST run the staged install.ps1 with -File, then remove the staging folder",
-        );
-        // Row 5: the folder CLAUDE.md goes into.
-        let s5 = script(2);
-        rig.check(s5.contains(".claude"), "Row 5 MUST make <home>\\.claude");
-        // Row 6: CLAUDE.md, relative to the home.
-        rig.same_list(
-            "Row 6",
-            &[scp[2].args[..3].to_vec(), vec![scp[2].args[4].clone()]].concat(),
-            &svec(&["-o", "ClearAllForwardings=yes", "-q", &format!("{a}:.claude/CLAUDE.md")]),
-        );
-        rig.same_path(
-            "Row 6's source",
-            &scp[2].args[3],
-            &rig.home.join(".claude").join("CLAUDE.md"),
-        );
-        // Row 7: the build, to a staged name in the home.
-        rig.same_list(
-            "Row 7",
-            &[scp[3].args[..3].to_vec(), vec![scp[3].args[4].clone()]].concat(),
-            &svec(&["-o", "ClearAllForwardings=yes", "-q", &format!("{a}:.agentspace-localswim.exe")]),
-        );
-        rig.same_path(
-            "Row 7's source",
-            &resolve(rig, &scp[3].args[3], Folder::PerCommand, "Row 7's source"),
-            &operator.join("localswim-windows-amd64.exe"),
-        );
-        // Row 8: the install at C:\ProgramData\agentspace\localswim\localswim.exe.
-        let s8 = script(3);
-        rig.check(
-            s8.contains(".agentspace-localswim.exe")
-                && s8.contains(r"C:\ProgramData\agentspace\localswim\localswim.exe"),
-            "Row 8 MUST install the staged copy at C:\\ProgramData\\agentspace\\localswim\\localswim.exe",
-        );
-        rig.check(
-            rig.command_folders().is_empty(),
-            "The command's folder MUST be removed as the command ends",
-        );
-        check_environment(rig, &log);
-    });
-}
-
-#[test]
-fn a_windows_sync_writes_box_windows_beside_nothing_of_the_linux_system_folder() {
-    let rig = plat_rig(false, &[PRec::new(WINDOWS, "ready").id(ID4)]);
-    rig.run(|rig| {
-        let say = rig.say();
-        let _ = rig.do_sync_keyed(&say, &key(WINDOWS));
-        let log = rig.log();
-        let copied: Vec<String> = log
-            .calls("scp")
-            .iter()
-            .filter(|c| c.args.iter().any(|a| a == "-r"))
-            .filter_map(|c| c.args.get(4).cloned())
-            .collect();
-        rig.check(
-            copied.len() == 1 && copied[0].replace('/', "\\").ends_with("\\windows"),
-            &format!("A Windows sync MUST copy the windows folder alone: {copied:?}"),
-        );
-    });
-}
-
-#[test]
-fn a_windows_hosts_patch_wait_goes_through_run_powershell_script_with_a_json_parameters_value() {
-    let rig = plat_rig(false, &[PRec::new(WINDOWS, "ready").id(ID4)]);
-    rig.with_claude_md();
-    rig.script_checks(ID4, &[Check::Answer("pending"), Check::Answer("patched")]);
-    rig.run(|rig| {
-        let say = rig.say();
-        let clock = FakeClock::new();
-        rig.succeeded(
-            rig.do_sync_keyed_clocked(&say, &key(WINDOWS), &clock),
-            "sync windows/amd64",
-        );
-        let log = rig.log();
-        let sends = ssm_calls(&log, "send-command");
-        rig.check(sends.len() == 2, "Two checks, two questions");
-        for r in sends {
-            let before = vec![
-                "ssm",
-                "send-command",
-                "--region",
-                "us-east-2",
-                "--output",
-                "json",
-                "--instance-ids",
-                ID4,
-                "--document-name",
-                "AWS-RunPowerShellScript",
-                "--comment",
-                COMMENT,
-                "--parameters",
-            ];
-            rig.same_list(
-                "The send call but its parameters",
-                &r.args[..r.args.len() - 1],
-                &svec(&before),
-            );
-            let parameters = r.args.last().unwrap();
-            rig.check(
-                !parameters.starts_with("commands="),
-                "The shorthand MUST NOT be used on a Windows host",
-            );
-            let value: serde_json::Value =
-                serde_json::from_str(parameters).expect("--parameters is a JSON value");
-            let commands = value["commands"].as_array().map(Vec::len);
-            rig.check(
-                value.as_object().is_some_and(|o| o.len() == 1) && commands == Some(1),
-                &format!("The value MUST be {{\"commands\":[\"<command>\"]}}: {parameters}"),
-            );
-            let command = value["commands"][0].as_str().unwrap_or("");
-            rig.check(
-                command.contains(r"C:\Program Files\PowerShell\7\pwsh.exe")
-                    && command.contains("agentspace-patch-check.ps1"),
-                "The question MUST run the patch check under PowerShell 7 by its full path",
-            );
-        }
-        let lines = say.progress_lines();
-        rig.check(
-            lines.contains(
-                &"Patching Windows (Windows Update, restart if an update needs one)...".to_string(),
-            ) && !lines.iter().any(|l| l.starts_with("Patching Ubuntu")),
-            "The phase message MUST be the Windows one",
-        );
-    });
-}
-
-#[test]
-fn a_windows_failed_patch_run_names_the_patch_log_not_journalctl() {
-    let rig = plat_rig(false, &[PRec::new(WINDOWS, "ready").id(ID4)]);
-    rig.script_checks(ID4, &[Check::Answer("failed")]);
-    rig.run(|rig| {
-        let a = alias(WINDOWS);
-        let say = rig.say();
-        let clock = FakeClock::new();
-        rig.succeeded(
-            rig.do_sync_keyed_clocked(&say, &key(WINDOWS), &clock),
-            "A failed patch run MUST NOT fail sync",
-        );
-        rig.same_list(
-            "The warning",
-            &say.warnings(),
-            &[format!(
-                "agentspace: The patch run on {ID4} failed; sync goes on without it. Check: ssh {a} cat C:/ProgramData/agentspace/patch.log"
-            )],
-        );
-    });
-}
-
-#[test]
-fn a_windows_patch_run_that_never_finishes_names_the_patch_log_in_the_deadline() {
-    let rig = plat_rig(false, &[PRec::new(WINDOWS, "ready").id(ID4)]);
-    rig.script_checks(ID4, &[Check::Answer("pending")]);
-    rig.run(|rig| {
-        let say = rig.say();
-        let clock = FakeClock::new();
-        let f = rig.failure(
-            rig.do_sync_keyed_clocked(&say, &key(WINDOWS), &clock),
-            "sync windows/amd64",
-        );
-        rig.same(
-            "The deadline's failure",
-            &f.message,
-            &format!(
-                "agentspace: {ID4} did not finish its patch run within 30 minutes; check: ssh {} cat C:/ProgramData/agentspace/patch.log",
-                alias(WINDOWS)
-            ),
-        );
-    });
-}

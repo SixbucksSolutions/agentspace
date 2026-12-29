@@ -780,7 +780,7 @@ Invoke-HostFile -FileName 'test-unmet-host-deploy-size.ps1' -Body {
       Exit = 0; Calls = 'any'; SshCalls = 'any'; ScpCalls = 'any'
       Check = { param($run, $started)
         $aws = @(Get-AwsCalls); $ssh = @(Get-SshCalls); $scp = @(Get-ScpCalls)
-        if ($aws.Count -lt 4 -or $ssh.Count -lt 2 -or $scp.Count -lt 2) { return "Too few calls to show the lock held to the end of sync ($($aws.Count) aws, $($ssh.Count) ssh, $($scp.Count) scp)" }
+        if ($aws.Count -lt 4 -or $ssh.Count -lt 1) { return "Too few calls to show the lock held to the end of sync ($($aws.Count) aws, $($ssh.Count) ssh, $($scp.Count) scp)" }
         $notHeld = 0
         foreach ($c in @($aws) + @($ssh) + @($scp)) { if ((@($c.plHeld) -join ',') -cne $proj) { $notHeld++ } }
         if ($notHeld -gt 0) { "$notHeld of $($aws.Count + $ssh.Count + $scp.Count) calls did not find the lock of '$proj' held, and no other" }

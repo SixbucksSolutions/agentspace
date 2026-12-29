@@ -1,0 +1,11 @@
+diff --git a/box/windows/setup.ps1 b/box/windows/setup.ps1
+--- a/box/windows/setup.ps1
++++ b/box/windows/setup.ps1
+@@ -337,7 +337,6 @@
+                         Write-AgentspaceError ('setup.ps1: The set-up ended before it was done: ' + $why)
+                     }
+                     # The folder of the run's own worker is the worker's: a step may still run from it.
+-                    if ($folder -ne '' -and $folder -ne $PSScriptRoot) { Remove-AgentspaceFolder $PSScriptRoot }
+                     return $code
+                 }
+             } elseif ($theirs -ne '' -and (Get-AgentspaceRunNumber $eventsPath) -ceq $number) {
