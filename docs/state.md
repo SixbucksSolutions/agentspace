@@ -125,7 +125,8 @@ record, `gpu`, which its lease document prints too ([What a GPU lease adds](#wha
 same way, `class` ([What a class lease adds](#what-a-class-lease-adds)).
 
 **A lease with a label (v1.15, D210 Y9, #0586).** A lease created with `create --label`, of any kind, keeps one more
-member in the same way, `label` ([What a label adds](#what-a-label-adds)).
+member in the same way, `label` ([What a label adds](#what-a-label-adds)). **From v1.20 (D248, #0664) one created with
+`create --for` keeps `for`** ([What `for` adds](#what-for-adds)).
 
 **A lease with memory or disks (v1.16, D217, D219, #0606).** A lease created with `create --memory`, `create --disk` or,
 from #0608, a plan keeps one or two more members in the same way, `memory_gib` and `disks`
@@ -186,6 +187,7 @@ the conformance file for each of these points passes against it. The last column
   [what a GPU lease adds](#what-a-gpu-lease-adds),
   [what a class lease adds](#what-a-class-lease-adds),
   [what a label adds](#what-a-label-adds),
+  [what `for` adds](#what-for-adds),
   [what a lease's memory and disks add](#what-a-leases-memory-and-disks-add), and
   [live leases and the lease horizon](#live-leases-and-the-lease-horizon)
 - [The host registry](#the-host-registry), with
@@ -742,6 +744,9 @@ differences:
   ([lease-api.md](lease-api.md#fields)), a [label](lease-api.md#label) in its normalized form, on the record of every
   lease created with `create --label`, in every state, and on no other (D210 Y9). Its rules are in
   [What a label adds](#what-a-label-adds).
+- **`for`**, from v1.20, is the lease document's member of that name, a [project](lease-api.md#project) name in its
+  normalized form, on the record of every lease created with `create --for`, in every state, and on no other (D248). Its
+  rules are in [What `for` adds](#what-for-adds).
 - **`ssh.user` in a record MUST match the state schema's pattern**, a lowercase letter or `_`, then
   up to 31 lowercase letters, digits, `_` or `-`. That is narrower than lease-api.md's `ssh.user`
   ([lease-api.md](lease-api.md#fields)), and the record's pattern is the one that binds, because
@@ -788,7 +793,7 @@ pin P7). **Nor is `touched_at`, from v1.05**: any record MAY carry it, in every 
 ([What a recorded touch adds](#what-a-recorded-touch-adds)). **Nor is `gpu`, from v1.15**: a GPU lease's
 record carries it in every state ([What a GPU lease adds](#what-a-gpu-lease-adds)), **nor is `class`**, a class
 lease's ([What a class lease adds](#what-a-class-lease-adds)), **nor is `label`**, on a record of any kind
-([What a label adds](#what-a-label-adds)), **nor are `memory_gib` and `disks`, from v1.16**, on a record of any kind
+([What a label adds](#what-a-label-adds)), **nor is `for`, from v1.20** ([What `for` adds](#what-for-adds)), **nor are `memory_gib` and `disks`, from v1.16**, on a record of any kind
 ([What a lease's memory and disks add](#what-a-leases-memory-and-disks-add)). **An `unsatisfiable` record whose
 `reasons` hold `plan_too_large` has rules of its own**
 ([What a plan lease adds](#what-a-plan-lease-adds)).
@@ -819,7 +824,7 @@ point (2026-11-18):
 **How each command changes it:**
 - **`create`** appends one record. It writes `id`, `project`, `state`, `platform`, `profile`,
   `size`, then, from v0.10, `sized_for` for a lease created with a plan, then, from v1.2,
-  `resident` for a lease created with `--resident`, or from v1.15 `gpu` for one created with `--gpu` or `class` for one created with `--class`, then, from v1.16, `memory_gib` for a lease created with `--memory` or with a plan that a size holds, and `disks` for one created with `--disk`, then, from v1.15, `label` for a lease created with `--label`, then
+  `resident` for a lease created with `--resident`, or from v1.15 `gpu` for one created with `--gpu` or `class` for one created with `--class`, then, from v1.16, `memory_gib` for a lease created with `--memory` or with a plan that a size holds, and `disks` for one created with `--disk`, then, from v1.20, `for` for a lease created with `--for`, then, from v1.15, `label` for a lease created with `--label`, then
   `ttl_seconds` and
   `created_at`, then `expires_at` and `ssh` for a `ready` lease or `reasons` for an `unsatisfiable`
   one, then `driver`, then, from v0.10, `plan` for a lease created with a plan
@@ -850,7 +855,7 @@ point (2026-11-18):
   v0.10, `sized_for` and `plan` (architect, 2026-11-24, for v0.10-T01, pin P17), from v0.11
   `plan_source` (architect, 2026-11-25, for v0.11-T01, pin P7), from v1.2 `resident`
   (architect, 2026-12-05, for v1.2-T04, pin P7), from v1.05 `touched_at` (D156 T10), and from v1.15
-  `gpu` (D206 G2), `class` (D206 G4c) and `label` (D210 Y9), and from v1.16 `memory_gib` and `disks` (D217).
+  `gpu` (D206 G2), `class` (D206 G4c) and `label` (D210 Y9), from v1.16 `memory_gib` and `disks` (D217), and from v1.20 `for` (D248).
   **A record
   that is not `pending` when the run re-reads the file for it under the lock is skipped, and never
   changed by the run**, so a lease released meanwhile is never placed. Which leases it places, and in what steps, is
@@ -863,7 +868,7 @@ point (2026-11-18):
   `unsatisfiable` and adds `reasons`, in one write, and keeps every other member as it was, `driver`
   included, from v0.10 `sized_for` and `plan` (pin P17), from v0.11 `plan_source` (architect,
   2026-11-25, for v0.11-T01, pin P7), from v1.2 `resident` (architect, 2026-12-05, for v1.2-T04, pin P7), and
-  from v1.15 `gpu` (D206 G2), `class` (D206 G4c) and `label` (D210 Y9), and from v1.16 `memory_gib` and `disks` (D217); it adds no
+  from v1.15 `gpu` (D206 G2), `class` (D206 G4c) and `label` (D210 Y9), from v1.16 `memory_gib` and `disks` (D217), and from v1.20 `for` (D248); it adds no
   `expires_at` and no `ssh`. A record that is not `pending` at that re-read is
   skipped, as above. Which leases it answers so, and the reason's message, are
   [driver.md](driver.md#place_pending)'s; the files it removes for such a lease are its own
@@ -875,7 +880,7 @@ point (2026-11-18):
   TTL used, and from v1.05 `touched_at` to the time it runs (D156 T10), and changes nothing else,
   `sized_for` and `plan` included (pin P17), from v0.11 `plan_source` (architect, 2026-11-25, for
   v0.11-T01, pin P7), from v1.2 `resident` (architect, 2026-12-05, for v1.2-T04, pin P7), and from v1.15
-  `gpu` (D206 G2), `class` (D206 G4c) and `label` (D210 Y9), and from v1.16 `memory_gib` and `disks` (D217).
+  `gpu` (D206 G2), `class` (D206 G4c) and `label` (D210 Y9), from v1.16 `memory_gib` and `disks` (D217), and from v1.20 `for` (D248).
   Without `--ttl` the TTL used is the record's own `ttl_seconds`, a resident lease's included.
 - **`lease touch`**, from v1.05, sets `touched_at` to the time it runs, on a `ready` record that
   has not expired or a `pending` one, and changes nothing else (D153 F11, D156 T10). On any other
@@ -888,8 +893,8 @@ point (2026-11-18):
   `unsatisfiable` record** changes nothing. **Every `release` keeps `sized_for` and `plan` as they
   were** (pin P17), **from v0.11 `plan_source`** (architect, 2026-11-25, for v0.11-T01, pin
   P7), **from v1.2 `resident`** (architect, 2026-12-05, for v1.2-T04, pin P7), **from v1.05
-`touched_at`** (D156 T10), **from v1.15 `gpu`** (D206 G2), **`class`** (D206 G4c) **and `label`** (D210 Y9), **and from v1.16
-`memory_gib` and `disks`** (D217).
+`touched_at`** (D156 T10), **from v1.15 `gpu`** (D206 G2), **`class`** (D206 G4c) **and `label`** (D210 Y9), **from v1.16
+`memory_gib` and `disks`** (D217), **and from v1.20 `for`** (D248).
 - **`get` and `list` MUST NOT write it, and the keeper, the ProxyCommand and the guard MUST NOT
   write it either** (the guard's: D56). `get`'s `check_pending` MAY start a provisioning run, which writes it later in a
   process of its own ([driver.md](driver.md#check_pending)); `get` itself never does (card #0143,
@@ -1263,11 +1268,11 @@ wrote, byte for byte.
 
 **`label`** is the lease document's member of that name ([lease-api.md](lease-api.md#fields)):
 - **It is a [label](lease-api.md#label) in its normalized form, and nothing else**: `#` and 4 to 6 digits, the first not
-  `0` when there are 5 or 6, or a keyword of 1 to 40 letters, digits, `.`, `_` and `-` that starts with a letter. `null`
-  and any other value make the file not valid ([The lease state file](#the-lease-state-file)). **A reader MUST read a
+  `0` when there are 5 or 6, from v1.20 alone or with `-` and a word behind it (D248), or a keyword of 1 to 40 letters,
+  digits, `.`, `_` and `-` that starts with a letter, which is a word's rule too. `null` and any other value make the file not valid ([The lease state file](#the-lease-state-file)). **A reader MUST read a
   missing member as no label given.**
-- **It stands right before `ttl_seconds`**, after `size` and after `sized_for`, `resident`, `gpu` or `class`, and from
-  v1.16 `memory_gib` and `disks`, when the record has one. This fixes a record's bytes; a reader MUST NOT depend on member order.
+- **It stands right before `ttl_seconds`**, after `size` and after `sized_for`, `resident`, `gpu` or `class`, from
+  v1.16 `memory_gib` and `disks`, and from v1.20 `for`, when the record has one. This fixes a record's bytes; a reader MUST NOT depend on member order.
 - **A record of any kind MAY hold it**, beside every other member.
 - **Only `create` writes it, once, in the record it appends**, and every other command keeps it as it does
   `gpu`. A run that places the lease or answers it `unsatisfiable` keeps it too, and none adds it.
@@ -1282,6 +1287,27 @@ the host's `Name` is then left as it is.
 of v1.15 among them, and the file's `version` stays `0`. So the install rules of `gpu` above hold for `label`
 too: **the keeper program MUST be running on a build that knows `label` before the first lease with one is made,
 and a build that does not know it MUST NOT be installed again while any record holds one**
+([operator.md, A lease state file that holds a GPU lease](operator.md#a-lease-state-file-that-holds-a-gpu-lease)).
+
+### What `for` adds
+
+**From v1.20 the record of a lease created with `create --for` says which project the lease's host is for** (D248; #0664),
+when that is not the lease's own. RFC 2119 keywords; the capitals are load-bearing. A record without it, and without a word
+behind its label's ticket, is what a build before #0664 wrote, byte for byte.
+
+**`for`** is the lease document's member of that name ([lease-api.md](lease-api.md#fields)):
+- **It is a [project](lease-api.md#project) name in its normalized form, and nothing else**, and it need not be in the
+  project list. `null` and any other value make the file not valid. **A reader MUST read a missing member as none given**,
+  and the host is then its own project's.
+- **It stands right before `label`**, or without one right before `ttl_seconds`.
+- **A record of any kind MAY hold it, only `create` writes it, and one thing reads it**, each as for
+  [`label`](#what-a-label-adds). Each of the two is read on its own. **Nothing else MAY take it for the lease's project**,
+  which is `project`.
+
+**A program built before #0664 refuses a lease state file that holds `for`, or a `label` with a word behind a ticket, as not
+valid, by its schema**, and the file's `version` stays `0`. So the install rules of `gpu` above hold for both: **the keeper
+program MUST be running on a build that knows them before the first such lease is made, and a build that does not know them
+MUST NOT be installed again while any record holds one**
 ([operator.md, A lease state file that holds a GPU lease](operator.md#a-lease-state-file-that-holds-a-gpu-lease)).
 
 ### What a lease's memory and disks add
@@ -1317,7 +1343,7 @@ wrote, byte for byte.
 
 **Both members:**
 - **They stand after `size`** and after `sized_for`, `resident`, `gpu` or `class` when the record has one,
-  `memory_gib` and then `disks`, before `label` and `ttl_seconds`. This fixes a record's bytes; a reader MUST NOT
+  `memory_gib` and then `disks`, before `for`, `label` and `ttl_seconds`. This fixes a record's bytes; a reader MUST NOT
   depend on member order.
 - **A record of any kind and in any state MAY hold them**, a plan lease's and a resident lease's among them, save
   `memory_gib` beside `class`. A `plan_too_large` record keeps what was asked.
@@ -3600,7 +3626,7 @@ zeros, so 1 is `001`, 12 is `012` and 1000 is `1000`.
   up.
 - **From v1.15 the number has a second use: it is in the name of the platform's host in the EC2 console** (#0585,
   D210 Y2; [operator.md, The host's name in the EC2 console](operator.md#the-hosts-name-in-the-ec2-console)), when no
-  live `ready` lease on that host has a label (#0586; D210 Y9). It is
+  lease that names that host has a label (#0586; D210 Y9, D248). It is
   read there as here, but a list that cannot be read gives no number at all, since that name has no file that
   carries one.
 - **When `projects.json` cannot be read or is not valid, the write MUST keep the number its own file

@@ -20,7 +20,9 @@
 # names --memory, and the --memory row gives its default, the most of each size and what a plan asks. #0609 (D217 K3, K4) serves
 # disks: the --disk row says when the lease is ready and that a disk outlives it, and the closing line is gone. #0625 (D230 X3;
 # D234 P3) takes the speed out of the last usage line's --disk and out of the --disk row, which says that a disk has a size
-# alone; plant md28 puts v1.16's help back.
+# alone; plant md28 puts v1.16's help back. #0664 (D248) adds --for and words the --label rows anew, for a ticket with a word
+# behind it: the last usage line becomes two, and the --for rows stand right before --label's, so the create help carries
+# fr15-help-no-for too, which leaves the --for rows out.
 
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'harness.ps1')
@@ -48,7 +50,7 @@ try {
     foreach ($flag in '--help', '-h') {
       $line = @($levels[$level]) + $flag
       Test-ConformanceHelpRun -ConformanceHome $h -Level $level -Blocks $blocks -Arguments $line `
-        -Name "lease-api.md#${anchor}: $(Format-ConformanceLine $line) prints the help block of the doc, exit 0$(if ($level -ceq 'agentspace lease create') { ' (plants p13-help-no-xs, ws8-help-no-windows, cs9-help-no-class, lb9-help-no-label, md28-help-offers-speed)' })"
+        -Name "lease-api.md#${anchor}: $(Format-ConformanceLine $line) prints the help block of the doc, exit 0$(if ($level -ceq 'agentspace lease create') { ' (plants p13-help-no-xs, ws8-help-no-windows, cs9-help-no-class, lb9-help-no-label, md28-help-offers-speed, fr15-help-no-for)' })"
     }
   }
 
@@ -71,7 +73,7 @@ try {
   )
   foreach ($case in $odd) {
     Test-ConformanceHelpRun -ConformanceHome $h -Level $case.Level -Blocks $blocks -Arguments $case.Line `
-      -Name "lease-api.md#command-lines: $(Format-ConformanceLine $case.Line) prints the help of '$($case.Level)', $($case.Why)$(if ($case.Level -ceq 'agentspace lease create') { ' (plants p13-help-no-xs, ws8-help-no-windows, cs9-help-no-class, lb9-help-no-label, md28-help-offers-speed)' })"
+      -Name "lease-api.md#command-lines: $(Format-ConformanceLine $case.Line) prints the help of '$($case.Level)', $($case.Why)$(if ($case.Level -ceq 'agentspace lease create') { ' (plants p13-help-no-xs, ws8-help-no-windows, cs9-help-no-class, lb9-help-no-label, md28-help-offers-speed, fr15-help-no-for)' })"
   }
 
   # --help= is a value, never a request for help (lease-api.md#command-lines: a flag's value).
@@ -129,10 +131,12 @@ try {
     Complete-ConformanceCheck -Name "lease-api.md#agentspace-lease-create: create's help holds D131's $key, written out byte for byte$(if ($key -match 'R7') { ' (no plant: p13 puts back the --size row and the closing paragraph, never the --plan row, so p13 leaves this check passing)' } else { ' (plant p13-help-no-xs)' })" -Problems $p
   }
   $p = [System.Collections.Generic.List[string]]::new()
-  foreach ($old in 'One of s, m, l or xl: at least 2, 4, 8 or 16 vCPUs,', 'with 4 GiB of memory for each.', 'In v2 only linux/arm64, agent-linux and the sizes s, m, l and xl can be met.', 'windows/amd64 with agent-windows, and the sizes s, m, l and xl on each.', 'One of xs, s, m, l or xl:', 'the sizes s, m, l and xl on each, and xs', 'Default m. One of xs, s, m, l, xl or 2xl', 'and size m or larger.', 'at m, l, xl and 2xl.', 'Default m, or xl on windows/amd64 or with --gpu. One of xs, s,', 'm, l, xl or 2xl: at least 2, 2, 4, 8, 16 or 32 vCPUs and 4, 8,', '16, 32, 64 or 128 GiB. windows/amd64 takes xl and 2xl alone.', '[--gpu <model>] [--turn <name>] [--ttl <duration>]', "`n                               [--ttl <duration>]", 'Size xs by default, or m. TTL 24h by default.', "                        subagents. Picks the smallest size that holds its busiest turn.`n", 'In v2 only these can be met:', 'One of xs, s, m, l, xl or 2xl:', '16 or 32 vCPUs and 4, 8, 16, 32, 64 or 128 GiB,', 'windows/amd64 takes xl and 2xl alone.', 'and size xl or 2xl.', 'and c needs size 2xl.', 'the sizes xs, s, m, l, xl and 2xl,', 'and 2xl, since every Windows host', 'at xl and 2xl.', 'c at 2xl, and m at xl and 2xl.', 'or with --class c 64 GiB at 2xl and 128 GiB at 4xl.', 'windows/amd64 takes xl, 2xl and 4xl alone.', 'A class, c or m, is met', 'm, the default, has 4 GiB', '4, 8, 16, 32 or 64 vCPUs and 4, 8, 16, 32, 64, 128 or 256 GiB.', 'A size is a minimum; a class asks for more memory.', 'No lease that asks for memory or a disk can be met', 'Not with --class. This build does not serve it yet', '[,iops=<n>][,mbps=<n>]', 'iops is 3000 to 80000', 'at most 500 for each GiB', 'a quarter of iops') {
+  # #0586's old last usage line, `[--ttl <duration>] [--resident] [--wait]` alone, is the last one again from #0664, so it is not
+  # in this list.
+  foreach ($old in 'One of s, m, l or xl: at least 2, 4, 8 or 16 vCPUs,', 'with 4 GiB of memory for each.', 'In v2 only linux/arm64, agent-linux and the sizes s, m, l and xl can be met.', 'windows/amd64 with agent-windows, and the sizes s, m, l and xl on each.', 'One of xs, s, m, l or xl:', 'the sizes s, m, l and xl on each, and xs', 'Default m. One of xs, s, m, l, xl or 2xl', 'and size m or larger.', 'at m, l, xl and 2xl.', 'Default m, or xl on windows/amd64 or with --gpu. One of xs, s,', 'm, l, xl or 2xl: at least 2, 2, 4, 8, 16 or 32 vCPUs and 4, 8,', '16, 32, 64 or 128 GiB. windows/amd64 takes xl and 2xl alone.', '[--gpu <model>] [--turn <name>] [--ttl <duration>]', 'Size xs by default, or m. TTL 24h by default.', "                        subagents. Picks the smallest size that holds its busiest turn.`n", 'In v2 only these can be met:', 'One of xs, s, m, l, xl or 2xl:', '16 or 32 vCPUs and 4, 8, 16, 32, 64 or 128 GiB,', 'windows/amd64 takes xl and 2xl alone.', 'and size xl or 2xl.', 'and c needs size 2xl.', 'the sizes xs, s, m, l, xl and 2xl,', 'and 2xl, since every Windows host', 'at xl and 2xl.', 'c at 2xl, and m at xl and 2xl.', 'or with --class c 64 GiB at 2xl and 128 GiB at 4xl.', 'windows/amd64 takes xl, 2xl and 4xl alone.', 'A class, c or m, is met', 'm, the default, has 4 GiB', '4, 8, 16, 32 or 64 vCPUs and 4, 8, 16, 32, 64, 128 or 256 GiB.', 'A size is a minimum; a class asks for more memory.', 'No lease that asks for memory or a disk can be met', 'Not with --class. This build does not serve it yet', '[,iops=<n>][,mbps=<n>]', 'iops is 3000 to 80000', 'at most 500 for each GiB', 'a quarter of iops', "`n                               [--label <text>] [--ttl <duration>]", 'kept as #0553, or a keyword of up to 40', 'security_test. Unquoted, a shell reads') {
     if (([string]$r.Stdout).Contains($old)) { $p.Add("The help still holds a line that an earlier release replaced: $old") }
   }
-  Complete-ConformanceCheck -Name "lease-api.md#agentspace-lease-create: create's help holds none of the size lines that v0.09 to v1.12 wrote, nor v1.0's 'In v2 only these can be met:', which contract v3 replaced, nor v1.16's speeds of a disk (plants p13-help-no-xs, ws8-help-no-windows, md28-help-offers-speed)" -Problems $p
+  Complete-ConformanceCheck -Name "lease-api.md#agentspace-lease-create: create's help holds none of the size lines that v0.09 to v1.12 wrote, nor v1.0's 'In v2 only these can be met:', which contract v3 replaced, nor v1.16's speeds of a disk, nor v1.15's usage line and rows of --label (plants p13-help-no-xs, ws8-help-no-windows, md28-help-offers-speed)" -Problems $p
 
   # v1.15's parts of create's help (#0544; lease-api.md's help block for lease create), written out here and not read
   # from the doc: the usage lines, which from #0574 name [--gpu <model> | --class <class>] and from #0586 [--label <text>], and
@@ -140,9 +144,9 @@ try {
   $r = Invoke-AgentspaceCli -ConformanceHome $h -Arguments @('lease', 'create', '--help')
   $p = [System.Collections.Generic.List[string]]::new()
   $gpuRows = (@('  --gpu <model>         A GPU for the lease: l4 or l40s. Needs --platform windows/amd64', '                        and size xl, 2xl or 4xl. Not with --plan, --board, --epic or', '                        --resident.') -join "`n") + "`n"
-  $usageLines = (@('Usage: agentspace lease create --project <name> [--platform <os/arch>] [--profile <name>]', '                               [--size <size> | --plan <file> | --board <id> --epic <ticket>]', '                               [--gpu <model> | --class <class>] [--turn <name>]', '                               [--memory <GiB>] [--disk <name>:<GiB>]...', '                               [--label <text>] [--ttl <duration>] [--resident] [--wait]') -join "`n") + "`n"
+  $usageLines = (@('Usage: agentspace lease create --project <name> [--platform <os/arch>] [--profile <name>]', '                               [--size <size> | --plan <file> | --board <id> --epic <ticket>]', '                               [--gpu <model> | --class <class>] [--turn <name>]', '                               [--memory <GiB>] [--disk <name>:<GiB>]...', '                               [--for <project>] [--label <text>]', '                               [--ttl <duration>] [--resident] [--wait]') -join "`n") + "`n"
   $text = [string]$r.Stdout
-  if (-not $text.StartsWith($usageLines, [StringComparison]::Ordinal)) { $p.Add('The help does not start with the five usage lines, byte for byte') }
+  if (-not $text.StartsWith($usageLines, [StringComparison]::Ordinal)) { $p.Add('The help does not start with the six usage lines, byte for byte') }
   $atSize = $text.IndexOf("`n  --size <size> ", [StringComparison]::Ordinal)
   $atGpu = $text.IndexOf("`n" + $gpuRows, [StringComparison]::Ordinal)
   if ($atGpu -lt 0) { $p.Add('The help lacks the --gpu rows, byte for byte') }
@@ -167,15 +171,23 @@ try {
   if (-not $text.Contains("`n" + $classRows + $memoryRows + $diskRows + '  --plan <file> ')) { $p.Add('The help lacks the --memory and --disk rows between the --class and the --plan rows, byte for byte') }
   Complete-ConformanceCheck -Name "lease-api.md#agentspace-lease-create: create's help names --memory and --disk, each with an example, in rows after --class's, written out byte for byte (plant md28-help-offers-speed)" -Problems $p
 
-  # #0586's --label rows (D210 Y9; lease-api.md's help block for lease create), written out here and not read from the
-  # doc: they stand after the --turn rows and directly before --ttl's, with no other option between.
-  $labelRows = (@('  --label <text>        What the lease is for, which its host''s name in the console shows:', '                        a ticket, as in 0553, kept as #0553, or a keyword of up to 40', '                        letters, digits, ''.'', ''_'' and ''-'' that starts with a letter, as in', '                        security_test. Unquoted, a shell reads #0553 as a comment.') -join "`n") + "`n"
+  # #0586's --label rows (D210 Y9), as #0664 words them (D248; lease-api.md's help block for lease create), written out here
+  # and not read from the doc: they stand after the --turn rows and directly before --ttl's, with no other option between
+  # but --for, which #0664 puts right before them.
+  $forRows = (@('  --for <project>       The project the lease''s host is for, which its host''s name in the', '                        console shows in place of --project. For a throwaway host, whose', '                        own project is a name made up for it. It is not looked up.') -join "`n") + "`n"
+  $labelRows = (@('  --label <text>        What the lease is for, which its host''s name in the console shows:', '                        a ticket, as in 0553, kept as #0553, alone or with a word behind', '                        it, as in 0553-tests, or a keyword of up to 40 letters, digits,', '                        ''.'', ''_'' and ''-'' that starts with a letter, as in security_test.', '                        Unquoted, a shell reads #0553 as a comment.') -join "`n") + "`n"
   $p = [System.Collections.Generic.List[string]]::new()
   $atTurn = $text.IndexOf("`n  --turn <name> ", [StringComparison]::Ordinal)
   $atLabel = $text.IndexOf("`n" + $labelRows + '  --ttl <duration> ', [StringComparison]::Ordinal)
   if ($atLabel -lt 0) { $p.Add('The help lacks the --label rows directly before the --ttl rows, byte for byte') }
-  elseif ($atTurn -lt 0 -or $atLabel -lt $atTurn -or $text.Substring($atTurn + 3, $atLabel - $atTurn - 3) -match "`n  -") { $p.Add('The --label rows do not follow the --turn rows') }
+  elseif ($atTurn -lt 0 -or $atLabel -lt $atTurn -or ($text.Substring($atTurn + 3, $atLabel - $atTurn - 2).Replace("`n" + $forRows, "`n")) -match "`n  -") { $p.Add('The --label rows do not follow the --turn rows') }
   Complete-ConformanceCheck -Name "lease-api.md#agentspace-lease-create: create's help holds the --label rows between the --turn and the --ttl rows, written out byte for byte (plant lb9-help-no-label)" -Problems $p
+
+  # #0664's --for rows (D248), directly before --label's.
+  $p = [System.Collections.Generic.List[string]]::new()
+  if ([regex]::Matches($text, '(?m)^  --for ').Count -ne 1) { $p.Add('The help does not have one row for --for') }
+  if (-not $text.Contains("`n" + $forRows + '  --label <text> ')) { $p.Add('The help lacks the --for rows directly before the --label row, byte for byte') }
+  Complete-ConformanceCheck -Name "lease-api.md#agentspace-lease-create: create's help holds the --for rows directly before the --label rows, written out byte for byte (plants fr15-help-no-for, lb9-help-no-label)" -Problems $p
 
   # #0573's rows of --resident, which say that on windows/amd64 it is xl and takes no --size (lease-api.md's help block
   # for lease create; D206 G4b), written out here and not read from the doc.

@@ -1,11 +1,11 @@
 diff --git a/crates/agentspace-state/src/lib.rs b/crates/agentspace-state/src/lib.rs
-index 6286b272..99e5d6dc 100644
+index 47e978c..f9713ec 100644
 --- a/crates/agentspace-state/src/lib.rs
 +++ b/crates/agentspace-state/src/lib.rs
-@@ -667,9 +667,6 @@ fn push_record(out: &mut String, r: &Record) {
-         });
+@@ -683,9 +683,6 @@ fn push_record(out: &mut String, r: &Record) {
+     if let Some(p) = &r.for_project {
+         push_member(out, &mut first, "for", |o| push_string(o, p));
      }
-     // On a lease of any kind that was given one (state.md, What a label adds; D210 Y9).
 -    if let Some(l) = &r.label {
 -        push_member(out, &mut first, "label", |o| push_string(o, l));
 -    }

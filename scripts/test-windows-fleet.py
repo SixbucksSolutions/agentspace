@@ -369,7 +369,26 @@ def done(document):
     sys.exit(0)
 
 
+# What `lease create --help` says, by the CLI's age: a row for --for and one for --label, a row for --label alone, or neither.
+HELP = {
+    "for": "Usage: agentspace lease create --project <name>\n                               [--for <project>] [--label <text>]\n\n"
+           "  --for <project>       The project the lease's host is for.\n  --label <text>        What the lease is for.\n"
+           "  --ttl <duration>      How long.\n",
+    "label": "Usage: agentspace lease create --project <name>\n                               [--label <text>]\n\n"
+             "  --label <text>        What the lease is for.\n  --ttl <duration>      How long.\n",
+    "old": "Usage: agentspace lease create --project <name>\n\n  --ttl <duration>      How long.\n",
+}
+
 settings = config()
+if ARGS == ["lease", "create", "--help"]:
+    # Not in calls.jsonl, whose lease creates are the leases that were asked for.
+    note("helps.jsonl", args=ARGS)
+    kind = settings.get("cli", "for")
+    if kind == "fail":
+        print("agentspace: made to fail by the test", file=sys.stderr)
+        sys.exit(1)
+    sys.stdout.write(HELP[kind])
+    sys.exit(0)
 if ARGS[:2] == ["project", "create"]:
     name = ARGS[2]
     info = os.fstat(0)
@@ -911,7 +930,7 @@ class Laptop(Lab):
         self.assertEqual(len(lease), 1)
         self.assertEqual(pairs(lease[0]["args"][2:]), {
             ("--project", name), ("--platform", "windows/amd64"), ("--size", "xl"), ("--ttl", "8h"),
-            ("--label", "windows-tests"), ("--wait", None)})
+            ("--for", "agentspace"), ("--label", name[1:]), ("--wait", None)})
         self.assertTrue(self.agentspace_calls("lease", "get"), "A pending lease was not asked for again")
         sent = self.sent(number)
         first = {}
@@ -1113,6 +1132,79 @@ def unmasked(values, text):
 
 DIGEST = "9f" + "123456789012" + "ab" * 25
 COMMIT = "d41" + "123456789012" + "c" * 25
+
+
+class LeaseNames(Lab):
+    """What a lease says its host is for, so that the host's name in EC2 is whole (#0664; D248). The label is the card, the
+    system and the number that the program made, and the project is agentspace, when the CLI that is asked knows the flags."""
+
+    def asked(self):
+        """The flags of each lease that was asked for, by its host's project."""
+        return {dict(pairs(one["args"][2:]))["--project"]: dict(pairs(one["args"][2:]))
+                for one in self.agentspace_calls("lease", "create")}
+
+    def name_flags(self, flags):
+        return {name: flags[name] for name in ("--for", "--label") if name in flags}
+
+    def said_of_the_name(self, said):
+        return [line for line in said.split("\n") if "EC2" in line and "name" in line.lower()]
+
+    def test_name_every_wake_says_agentspace_and_the_host_on_the_laptop_and_over_the_relay(self):
+        fleet = self.fleet({11: "set up", 12: "set up", 13: "set up"})
+        code, said = self.laptop("wake", "--fleet", fleet, "--hosts", "11-12")
+        self.assertEqual(code, 0, said)
+        self.assertEqual(self.said_of_the_name(said), [], "A CLI that knows both flags leaves nothing to say")
+        self.relay(fleet)
+        self.give({"id": "w", "host": self.host_value(13), "act": "wake"})
+        one = self.result("w")
+        self.assertEqual(one["exit"], 0, one["text"])
+        self.assertEqual({name: self.name_flags(flags) for name, flags in self.asked().items()},
+                         {project(n): {"--for": "agentspace", "--label": "%s-win-%02d" % (CARD, n)} for n in (11, 12, 13)})
+
+    def test_name_the_cli_is_asked_before_each_lease_and_not_once(self):
+        # The installed programs MAY be changed while a relay runs, so what one lease's CLI knew says nothing of the next.
+        fleet = self.fleet({11: "set up", 12: "set up"})
+        self.relay(fleet)
+        self.give({"id": "a", "host": self.host_value(11), "act": "wake"})
+        self.assertEqual(self.result("a")["exit"], 0)
+        self.configure(cli="label")
+        self.give({"id": "b", "host": self.host_value(12), "act": "wake"})
+        self.assertEqual(self.result("b")["exit"], 0)
+        self.assertEqual({name: self.name_flags(flags) for name, flags in self.asked().items()},
+                         {project(11): {"--for": "agentspace", "--label": "%s-win-11" % CARD},
+                          project(12): {"--label": CARD}})
+        helps = self.lines("helps.jsonl")
+        creates = self.agentspace_calls("lease", "create")
+        self.assertEqual(len(helps), 2)
+        for asked, create in zip(helps, creates):
+            self.assertLess(asked["t"], create["t"], "A lease was asked for before its CLI's help was read")
+
+    def test_name_a_cli_that_knows_label_alone_gets_the_card_and_it_is_said(self):
+        self.configure(cli="label")
+        code, said = self.laptop("wake", "--fleet", self.fleet({11: "set up"}), "--hosts", "11")
+        self.assertEqual(code, 0, said)
+        self.assertEqual(self.name_flags(self.asked()[project(11)]), {"--label": CARD})
+        self.assertEqual(len(self.said_of_the_name(said)), 1, said)
+
+    def test_name_a_cli_with_neither_gets_nothing_and_it_is_said(self):
+        self.configure(cli="old")
+        code, said = self.laptop("make", "--fleet", self.path("fleet.json"), "--card", CARD, "--hosts", "11",
+                                 "--license-accepted")
+        self.assertEqual(code, 0, said)
+        self.assertEqual(self.name_flags(self.asked()[project(11)]), {})
+        self.assertEqual(len(self.said_of_the_name(said)), 1, said)
+
+    def test_name_a_help_that_cannot_be_read_fails_its_host_and_asks_for_no_lease(self):
+        # A host that has a lease already is used as it is, whatever the help does.
+        fleet = self.fleet({11: "set up", 12: "set up"})
+        self.leases((11, "ready"))
+        self.configure(cli="fail")
+        code, said = self.laptop("wake", "--fleet", fleet, "--hosts", "11-12")
+        self.assertEqual(code, 1, said)
+        self.assert_named_as_failed(said, 12)
+        self.assertRegex(said, r"(?im)^.*\b12: FAILED.*help", "The failure does not say that it is the help")
+        self.assertNotRegex(said, r"\b11: FAILED")
+        self.assertEqual(self.agentspace_calls("lease", "create"), [], "A lease was asked for with no help read")
 
 
 class Relay(Lab):

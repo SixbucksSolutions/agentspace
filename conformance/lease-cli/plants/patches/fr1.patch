@@ -1,0 +1,14 @@
+diff --git a/crates/agentspace-state/src/lib.rs b/crates/agentspace-state/src/lib.rs
+index 47e978c..cf37ca2 100644
+--- a/crates/agentspace-state/src/lib.rs
++++ b/crates/agentspace-state/src/lib.rs
+@@ -425,9 +425,6 @@ fn base_members(r: &Record) -> Map<String, Value> {
+     if !r.disks.is_empty() {
+         o.insert("disks".into(), disks_value(&r.disks));
+     }
+-    if let Some(p) = &r.for_project {
+-        o.insert("for".into(), p.clone().into());
+-    }
+     if let Some(l) = &r.label {
+         o.insert("label".into(), l.clone().into());
+     }

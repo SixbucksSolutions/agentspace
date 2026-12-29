@@ -738,3 +738,30 @@ plants", names what fails.
 
 `nw1` to `nw4` change `.ps1` files, so in an extraction each MUST be applied with `git apply --ignore-whitespace`, as
 `x1` above.
+
+## The v1.20 for and ticket word plants
+
+**RFC 2119 keywords again.** E1.20-T00a-S03 (#0664; D248) adds `create --for`, and lets `--label` take a ticket with a word
+behind it. Its lease CLI plants are `fr1` to `fr3`, `fr10` to `fr12`, `fr15` and `lb19` to `lb22`, each one fault under
+`crates/`, in `patches`. `fr4` to `fr9`, `fr13` and `fr14`, of the name a lease's `for` gives its host, are
+[the operator's](../../operator/plants/README.md#the-v120-for-plants). A tagged result MUST fail under its plant. The
+results are in [`test-for.ps1`](../test-for.ps1) and [`test-label.ps1`](../test-label.ps1), with others in
+[`test-help.ps1`](../test-help.ps1) and [`test-v3-compatible.ps1`](../test-v3-compatible.ps1).
+
+- **`lb1` to `lb7`, `lb9`, `md16`, `md22` and `md28` were made again, with the same faults,** for this story's code. `lb1` and
+  `lb2` change a ticket with a word behind it too.
+- **Each MUST be built in a target folder of its own**, as the v1.15 label plants above.
+
+| Plant | Tag | File, under `crates/` | The fault |
+|---|---|---|---|
+| fr1 | `fr1-not-in-document` | `agentspace-state/src/lib.rs` | No lease document and no list holds `for` |
+| fr2 | `fr2-not-in-record` | The same | The state file does not hold `for` |
+| fr3 | `fr3-renew-drops` | `agentspace-cli/src/commands/renew.rs` | `renew` drops `for` |
+| fr10 | `fr10-for-looked-up` | `agentspace-cli/src/commands/create.rs` | The project check is applied to `for` too, so a name that agentspace does not know is `unknown_project` |
+| fr11 | `fr11-any-name-taken` | The same | Any value of `--for` is taken, trimmed and in lowercase, with no name rule |
+| fr12 | `fr12-label-read-first` | The same | The label is checked before `for` |
+| fr15 | `fr15-help-no-for` | `agentspace-cli/src/help.rs` | `create`'s help has no `--for` rows; its usage line keeps the flag |
+| lb19 | `lb19-word-dropped` | `agentspace-values/src/lib.rs` | The word behind a ticket is dropped |
+| lb20 | `lb20-word-ticket-not-padded` | The same | A ticket of under four digits before a word is not padded |
+| lb21 | `lb21-word-lowercased` | The same | The word behind a ticket is lowercased |
+| lb22 | `lb22-word-first-anything` | The same | The word behind a ticket need not start with a letter |

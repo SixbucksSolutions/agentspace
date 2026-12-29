@@ -89,6 +89,11 @@ Microsoft's license on them, and for the retires
 ([D211](decisions.md#d211-windows-checks-run-on-ec2-test-hosts-and-the-laptop-keeps-what-they-cannot-show)
 R6, [D235](decisions.md#d235-a-big-test-fleet-made-ahead-asleep-until-there-is-work-is-how-a-release-is-tested)).
 
+In the EC2 console each reads `agentspace - project: agentspace - Win/amd64 - #0660-win-11`, since each lease is asked for with
+`--for agentspace --label <card>-win-<nn>` ([D248](decisions.md#d248-a-throwaway-hosts-name-in-ec2-says-whom-it-is-for-and-what-it-is)).
+When the laptop's programs are older than v1.20 the name says less, and `make` and `wake` say so. A lease that is there
+already is used as it is.
+
 All on the laptop, each as `uv run scripts\live\windows-fleet.py <command> --fleet <fleet.json> ...`:
 
 | Step | Command and options | Rule |

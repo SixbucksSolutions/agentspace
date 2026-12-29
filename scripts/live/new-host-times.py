@@ -538,6 +538,21 @@ class Host:
             why = "the answer is no JSON document" if code == 0 else last_line(err, out)
         raise Trouble(f"{words}: {ended(code)}: {mask(why)}")
 
+    def whose(self, folder):
+        """What a lease of this host says it is for, as far as the programs in the folder know it (D248)."""
+        card, rest = self.name[1:].split("-", 1)  # This program made the name, from just these.
+        program = folder / f"agentspace{END}"
+        return fleet.whose(fleet.helped(*run([program, "lease", "create", "--help"], env=self.env, cwd=self.home)), card, rest)
+
+    def refused_by(self, folder):
+        """Whether the programs in the folder are too old for this host. Its leases' file keeps every lease it had, and a program
+        that does not know `for` refuses the whole file (docs/state.md, What `for` adds), so it could not even retire the host."""
+        try:
+            leases = json.loads(fleet.text_of(self.home / ".agentspace" / "leases.json"))["leases"]
+        except FileNotFoundError:
+            return False
+        return any("for" in x for x in leases) and "--for" not in self.whose(folder)
+
     def leases(self):
         found = self.lease_cli("lease", "list", "--project", self.name).get("leases")
         if not isinstance(found, list):
@@ -610,8 +625,11 @@ class Host:
         args = ["--project", self.name, "--platform", self.platform, "--size", size, "--ttl", "5h", "--wait"]
         for disk in self.host.get("disks", []):
             args += ["--disk", disk]
+        said = self.whose(self.bin)
+        if "--for" not in said:
+            say(f"{clock()} {self.name}: {fleet.NOT_WHOLE}")
         began = time.monotonic()
-        lease = self.lease_cli("lease", "create", *args, *(["--gpu", gpu] if gpu else []), seconds=READY_SECONDS)
+        lease = self.lease_cli("lease", "create", *args, *said, *(["--gpu", gpu] if gpu else []), seconds=READY_SECONDS)
         while lease.get("state") == "pending":
             if time.monotonic() - began > READY_SECONDS:
                 raise Trouble("Its lease was not ready within 45 minutes")
@@ -884,6 +902,9 @@ class Work:
             host = Host(self.all, self.builds, name)
             if host.host["bare"]:
                 raise Refused("A bare host has no lease")
+            if act == "update" and host.refused_by(self.builds.bin(commit)):
+                raise Refused(f"The programs of {commit[:8]} are older than v1.20 and could not read this host's leases, so it was "
+                              "left as it is. Make a new host at that commit")
             stop = host.stopped()
             if act == "size":
                 self.all.change(name, size=size)

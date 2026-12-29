@@ -5,18 +5,22 @@
 //!
 //! - **This is not a driver operation:** the operator calls it after a `deploy` and in a provisioning
 //!   run, and the lease CLI for a `create` that is `ready`. driver.md's boundary does not change.
-//! - **The form is written in one place** ([`form`]), and what comes last in it is found in one place
-//!   ([`last_part`]).
+//! - **The form is written in one place** ([`form`]), and what a host's own is made of is found in one
+//!   place ([`parts`]).
 //! - **The name MUST NOT be read back to find a host by**, and nothing here looks for another host of
 //!   the same name: two hosts MAY have one name (D210 Y1).
 //! - **It writes no file and takes no lock.** The host's record is read without `hosts.lock`, and the
 //!   leases without `leases.lock`, after the record that made a lease `ready` is written.
 //! - **A label is what a client said its lease's host is for** (`create --label`; lease-api.md, Label;
-//!   D210 Y9, #0586): a ticket, as in `#0553`, or a keyword, as in `security_test`. The host is named by
-//!   the newest live `ready` lease on it that has one. **A `pending`, expired, released or
-//!   `unsatisfiable` lease's MUST NOT be used,** nor another host's.
-//! - **A lease state file that cannot be read MUST leave the `Name` as it is,** since it may hold a label:
-//!   the number is written only when it is known that there is none.
+//!   D210 Y9, #0586): a ticket, as in `#0553` or `#0553-tests`, or a keyword, as in `security_test`. **A
+//!   `for` is the project it said the host is for** (`create --for`; lease-api.md, For; D248, #0664), which
+//!   the name shows in place of the host's own. The host is named by the newest live `ready` lease on it
+//!   that has one, and each of the two is picked on its own. **With no live `ready` lease on it at all, the
+//!   newest live `pending` one's names it** (D248), since a new host is named by its deploy, while its lease
+//!   is `pending`, and for good when its set-up fails. **An expired, released or `unsatisfiable` lease's MUST
+//!   NOT be used,** nor another host's, nor a `pending` one's beside a `ready` one.
+//! - **A lease state file that cannot be read MUST leave the `Name` as it is,** since it may hold either:
+//!   the host's own project and its number are written only when it is known that there is none.
 //! - **A failure MUST fail nothing**, and MUST be told in this module's own words ([`NotNamed`]), which
 //!   hold no text of AWS's, no instance ID, no account and no path.
 
@@ -99,9 +103,9 @@ pub struct Tagging {
     pub args: Vec<String>,
 }
 
-/// The `Name` of a host of `project` on `platform` whose last part is `last` (D210 Y1): `agentspace -
-/// project: <project> - <OS>/<arch> - <last>`. `None` for a platform of neither system, which no host
-/// has.
+/// The `Name` of a host for `project` on `platform` whose last part is `last` (D210 Y1, D248):
+/// `agentspace - project: <project> - <OS>/<arch> - <last>`. `None` for a platform of neither system, which
+/// no host has.
 pub fn form(project: &str, platform: &str, last: &str) -> Option<String> {
     let system = match platform.split_once('/')? {
         ("windows", arch) => format!("Win/{arch}"),
@@ -113,32 +117,58 @@ pub fn form(project: &str, platform: &str, last: &str) -> Option<String> {
     ))
 }
 
-/// The last part of a host's name, what the host is for: the label of the newest live `ready` lease on
-/// it that has one (D210 Y9), and with none `host-<nnn>`, the number of its project's stable alias on its
-/// platform, read as that alias reads it (D210 Y2). `None` when the leases cannot be read, or when none
-/// has a label and the project list gives no number, and the host then keeps the name it has.
-pub fn last_part(host: &Named<'_>) -> Option<String> {
+/// Whom a host is for and the last part of its name, what it is for, read from the leases once. Each is
+/// what the newest live lease that names the host and says it says ([`said_in`]).
+///
+/// - **With no `for` there, it is for its own project** (D248).
+/// - **With no label there, the last part is `host-<nnn>`**, the number of its project's stable alias on
+///   its platform, read as that alias reads it (D210 Y2).
+///
+/// `None` when the leases cannot be read, or when none has a label and the project list gives no number,
+/// and the host then keeps the name it has.
+pub fn parts(host: &Named<'_>) -> Option<(String, String)> {
     let leases = agentspace_state::read(host.state_dir?).ok()?.leases;
-    if let Some(label) = label_in(&leases, host.key, host.now) {
-        return Some(label.to_owned());
-    }
-    match number_in_list(host.home, &host.key.project, &host.key.platform) {
-        StableNumber::Listed(n) if n > 0 => Some(format!("host-{n:03}")),
-        StableNumber::Listed(_) | StableNumber::NotListed | StableNumber::Unreadable => None,
-    }
+    let key = host.key;
+    let whom =
+        said_in(&leases, key, host.now, |l| l.for_project.as_deref()).unwrap_or(&key.project);
+    let last = match said_in(&leases, key, host.now, |l| l.label.as_deref()) {
+        Some(label) => label.to_owned(),
+        None => match number_in_list(host.home, &key.project, &key.platform) {
+            StableNumber::Listed(n) if n > 0 => format!("host-{n:03}"),
+            StableNumber::Listed(_) | StableNumber::NotListed | StableNumber::Unreadable => {
+                return None;
+            }
+        },
+    };
+    Some((whom.to_owned(), last))
 }
 
-/// The label the host `key` is named by as of `now`: that of the lease with the latest `created_at`, the
-/// later in the file of two of one second, among the live stored `ready` leases of this driver on its
-/// project and its platform that have one.
-fn label_in<'a>(leases: &'a [Record], key: &HostKey, now: i64) -> Option<&'a str> {
-    leases
-        .iter()
-        .filter(|l| l.project == key.project && l.platform == key.platform && is_ec2_lease(l))
-        .filter(|l| l.state == "ready" && is_live(l, now))
-        .filter_map(|l| Some((parse_time(&l.created_at), l.label.as_deref()?)))
+/// What the leases say of the host `key` as of `now` in the member `of` reads: that of the lease with the
+/// latest `created_at`, the later in the file of two of one second, among the live stored `ready` leases
+/// of this driver on its project and its platform that have the member, or among the `pending` ones when
+/// none of those leases is live and `ready`, with the member or without it.
+fn said_in<'a>(
+    leases: &'a [Record],
+    key: &HostKey,
+    now: i64,
+    of: impl Fn(&'a Record) -> Option<&'a str>,
+) -> Option<&'a str> {
+    let live = || {
+        leases
+            .iter()
+            .filter(|l| l.project == key.project && l.platform == key.platform && is_ec2_lease(l))
+            .filter(|l| is_live(l, now))
+    };
+    let state = if live().any(|l| l.state == "ready") {
+        "ready"
+    } else {
+        "pending"
+    };
+    live()
+        .filter(|l| l.state == state)
+        .filter_map(|l| Some((parse_time(&l.created_at), of(l)?)))
         .max_by_key(|(created_at, _)| *created_at)
-        .map(|(_, label)| label)
+        .map(|(_, said)| said)
 }
 
 /// The call's arguments after `ec2 create-tags`, for the instance `instance`: the tag `Name` only with a
@@ -164,7 +194,7 @@ pub fn tagging(host: &Named<'_>) -> Result<Tagging, NotNamed> {
         .ok_or(NotNamed::NotKnown)?;
     let record = host_for_keyed(&hosts, host.key).ok_or(NotNamed::NotKnown)?;
     let instance = record.instance_id.as_deref().ok_or(NotNamed::NotKnown)?;
-    let name = last_part(host).and_then(|last| form(&host.key.project, &host.key.platform, &last));
+    let name = parts(host).and_then(|(whom, last)| form(&whom, &host.key.platform, &last));
     Ok(Tagging {
         region: record.region().to_owned(),
         args: tag_args(instance, name.as_deref()),

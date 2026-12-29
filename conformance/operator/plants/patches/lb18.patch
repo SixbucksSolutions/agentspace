@@ -1,12 +1,12 @@
 diff --git a/crates/agentspace-driver-ec2/src/console_name.rs b/crates/agentspace-driver-ec2/src/console_name.rs
-index 4206ebf..3fffa69 100644
+index 109b60f..8246287 100644
 --- a/crates/agentspace-driver-ec2/src/console_name.rs
 +++ b/crates/agentspace-driver-ec2/src/console_name.rs
-@@ -118,6 +118,7 @@ pub fn form(project: &str, platform: &str, last: &str) -> Option<String> {
- /// platform, read as that alias reads it (D210 Y2). `None` when the leases cannot be read, or when none
- /// has a label and the project list gives no number, and the host then keeps the name it has.
- pub fn last_part(host: &Named<'_>) -> Option<String> {
+@@ -125,6 +125,7 @@ pub fn form(project: &str, platform: &str, last: &str) -> Option<String> {
+ /// `None` when the leases cannot be read, or when none has a label and the project list gives no number,
+ /// and the host then keeps the name it has.
+ pub fn parts(host: &Named<'_>) -> Option<(String, String)> {
 +    let _held = agentspace_state::lock(host.state_dir?);
      let leases = agentspace_state::read(host.state_dir?).ok()?.leases;
-     if let Some(label) = label_in(&leases, host.key, host.now) {
-         return Some(label.to_owned());
+     let key = host.key;
+     let whom =

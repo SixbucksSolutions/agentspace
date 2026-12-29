@@ -972,8 +972,9 @@ pub fn msg_bad_disk_letter(v: &str) -> String {
 
 pub fn msg_bad_label(v: &str) -> String {
     format!(
-        "Label '{v}' is not a label. Give a ticket, 1 to 6 digits with or without '#', or a \
-         keyword of 1 to 40 letters, digits, '.', '_' and '-' that starts with a letter."
+        "Label '{v}' is not a label. Give a ticket, 1 to 6 digits with or without '#', alone or with a \
+         word behind it, as in '0553-tests', or a keyword of 1 to 40 letters, digits, '.', '_' and '-' \
+         that starts with a letter."
     )
 }
 

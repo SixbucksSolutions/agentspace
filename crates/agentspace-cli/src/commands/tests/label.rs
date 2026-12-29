@@ -41,6 +41,9 @@ fn create_prints_and_records_the_label_and_tells_no_driver() {
         (&["--label", "#5"][..], "#0005"),
         (&["--LABEL=012345"][..], "#12345"),
         (&["--label", " Security_Test\n"][..], "Security_Test"),
+        // A ticket with a word behind it (D248).
+        (&["--label", "0660-win-11"][..], "#0660-win-11"),
+        (&["--label=#5-A"][..], "#0005-A"),
     ] {
         let env = Env::new();
         let log = Log::default();
@@ -157,6 +160,9 @@ fn another_label_is_invalid_value_with_nothing_asked_or_recorded() {
         "1234567",
         "#abc",
         "5a",
+        "5-",
+        "5-1",
+        "5--a",
         "-x",
         "a b",
         &too_long,
@@ -174,8 +180,8 @@ fn another_label_is_invalid_value_with_nothing_asked_or_recorded() {
                 "code": "invalid_value",
                 "message": format!(
                     "Label '{given}' is not a label. Give a ticket, 1 to 6 digits with or without \
-                     '#', or a keyword of 1 to 40 letters, digits, '.', '_' and '-' that starts \
-                     with a letter."
+                     '#', alone or with a word behind it, as in '0553-tests', or a keyword of 1 to 40 \
+                     letters, digits, '.', '_' and '-' that starts with a letter."
                 ),
                 "field": "label",
             }),

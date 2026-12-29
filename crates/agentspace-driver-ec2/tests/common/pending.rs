@@ -616,6 +616,8 @@ pub struct L {
     pub class: Option<String>,
     /// The GiB of memory it asks for, none unless a test says otherwise (D217 M2).
     pub memory_gib: Option<u32>,
+    /// The project its host is for, nothing unless a test says otherwise (D248).
+    pub for_project: Option<String>,
     /// What its host is for, nothing unless a test says otherwise (D210 Y9).
     pub label: Option<String>,
 }
@@ -644,8 +646,14 @@ impl L {
             gpu: None,
             class: None,
             memory_gib: None,
+            for_project: None,
             label: None,
         }
+    }
+    /// The project its host is for.
+    pub fn for_project(mut self, project: &str) -> L {
+        self.for_project = Some(project.to_string());
+        self
     }
     /// What its host is for.
     pub fn label(mut self, label: &str) -> L {
@@ -720,7 +728,7 @@ impl L {
     }
     pub fn json(&self) -> String {
         let mut out = format!(
-            "{{\"id\":\"{}\",\"project\":\"{}\",\"state\":\"{}\",\"platform\":\"{}\",\"profile\":\"{}\",\"size\":\"{}\"{}{}{}{},\"ttl_seconds\":{},\"created_at\":\"{}\"",
+            "{{\"id\":\"{}\",\"project\":\"{}\",\"state\":\"{}\",\"platform\":\"{}\",\"profile\":\"{}\",\"size\":\"{}\"{}{}{}{}{},\"ttl_seconds\":{},\"created_at\":\"{}\"",
             self.id,
             self.project,
             self.state,
@@ -737,6 +745,10 @@ impl L {
                 .unwrap_or_default(),
             self.memory_gib
                 .map(|gib| format!(",\"memory_gib\":{gib}"))
+                .unwrap_or_default(),
+            self.for_project
+                .as_ref()
+                .map(|p| format!(",\"for\":\"{p}\""))
                 .unwrap_or_default(),
             self.label
                 .as_ref()

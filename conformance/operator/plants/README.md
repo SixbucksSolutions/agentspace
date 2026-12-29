@@ -1,4 +1,4 @@
-# The plants of E1.15-T01-S07, E1.0-T04-S01, E1.08-T01-S01, E1.08-T02-S01, E1.08-T02-S02, E1.08-T02-S04, E1.10-T01-S04, E1.11-T01-S03, E1.13-T01-S03, E1.13-T01-S05, E1.13-T01-S08, E1.14-T01-S08, E1.14-T02-S01, E1.15-T01-S02, E1.15-T01-S03, E1.15-T02-S04, E1.15-T02-S05, E1.15-T02-S06, E1.15-T02-S07, E1.15-T02-S08, E1.15-T02-S14, E1.15-T02-S15, E1.15-T02-S17, E1.15-T02-S18, E1.16-T01-S01, E1.16-T01-S04, E1.16-T01-S07, E1.16-T01-S02, E1.16-T02-S02, E1.17-T01-S01, E1.17-T01-S02, E1.18-T01-S03, E1.19-T01-S01, E1.19-T01-S02, E1.19-T01-S03, E1.19-T01-S04 and E1.19-T02-S01
+# The plants of E1.15-T01-S07, E1.0-T04-S01, E1.08-T01-S01, E1.08-T02-S01, E1.08-T02-S02, E1.08-T02-S04, E1.10-T01-S04, E1.11-T01-S03, E1.13-T01-S03, E1.13-T01-S05, E1.13-T01-S08, E1.14-T01-S08, E1.14-T02-S01, E1.15-T01-S02, E1.15-T01-S03, E1.15-T02-S04, E1.15-T02-S05, E1.15-T02-S06, E1.15-T02-S07, E1.15-T02-S08, E1.15-T02-S14, E1.15-T02-S15, E1.15-T02-S17, E1.15-T02-S18, E1.16-T01-S01, E1.16-T01-S04, E1.16-T01-S07, E1.16-T01-S02, E1.16-T02-S02, E1.17-T01-S01, E1.17-T01-S02, E1.18-T01-S03, E1.19-T01-S01, E1.19-T01-S02, E1.19-T01-S03, E1.19-T01-S04, E1.19-T02-S01 and E1.20-T00a-S03
 
 RFC 2119 keywords; the capitals are load-bearing.
 
@@ -36,7 +36,8 @@ and E1.18-T01-S03's, `lk1` to `lk5` and `dt1`, [The v1.18 last look plants](#the
 and E1.19-T01-S01's, `sh1` to `sh4`, [The v1.19 shared stack plants](#the-v119-shared-stack-plants),
 and E1.19-T01-S02's, `tw1` to `tw26`, [The v1.19 set-up plants](#the-v119-set-up-plants),
 and E1.19-T01-S03's, `rz1` to `rz6`, [The v1.19 resize plants](#the-v119-resize-plants),
-and E1.19-T01-S04's, `su1` to `su59` and `bg1` to `bg9`, [The v1.19 Windows set-up plants](#the-v119-windows-set-up-plants).
+and E1.19-T01-S04's, `su1` to `su59` and `bg1` to `bg9`, [The v1.19 Windows set-up plants](#the-v119-windows-set-up-plants),
+and E1.20-T00a-S03's, `fr4` to `fr9`, `fr13` and `fr14`, [The v1.20 for plants](#the-v120-for-plants).
 Everything else on this page is E1.0-T04-S01's, and its rules for a tag, a patch and a run bind them all.
 
 These are the plants of #0306 (E1.0-T04-S01; D128, "the box ends") that #0308 (E1.0-T05-S01) kept: R1,
@@ -1116,7 +1117,7 @@ that has one. Its plants of that rule are `patches/lb10.patch` to `lb18.patch`; 
 | Plant | Tag | File, under `crates/` | The fault | Tests that fail under it on `linux/arm64` |
 |---|---|---|---|---|
 | lb10 | `lb10-oldest-label` | `agentspace-driver-ec2/src/console_name.rs` | The oldest live `ready` lease's label names the host | `a_ready_create_names_its_host_by_the_label`, `the_newest_ready_lease_with_a_label_names_the_host` and 1 more |
-| lb11 | `lb11-pending-label` | The same | A `pending` lease's label is used | `a_pending_leases_label_is_not_used` |
+| lb11 | `lb11-pending-label` | The same | A `pending` lease's label is used beside a `ready` one | `a_pending_leases_label_is_not_used` |
 | lb12 | `lb12-expired-label` | The same | An expired lease's label is used | `an_expired_leases_label_is_not_used` |
 | lb13 | `lb13-released-label` | The same | A released lease's label is used | `a_released_leases_label_is_not_used` |
 | lb14 | `lb14-other-platform-label` | The same | The label of a lease on another of the project's platforms is used | `another_platforms_label_is_not_used` |
@@ -1670,6 +1671,37 @@ The Windows patch run's four are in `box/windows/agentspace-patch.ps1`, for `box
 | wu2-any-error-again | An install that failed for another reason is tried again | Busy, another reason |
 | wu3-no-end | The wait has no limit | Busy, past the limit |
 | wu4-half-is-done | A run that gives up on a refused install has succeeded when it installed another | Busy, a part |
+
+## The v1.20 for plants
+
+**RFC 2119 keywords again.** E1.20-T00a-S03 (#0664; D248) names a host for the `for` of the newest live `ready` lease on it
+that has one. Its plants of that rule are `patches/fr4.patch` to `fr9.patch`, `fr13.patch` and `fr14.patch`, each one edit to
+`parts`; `fr1` to `fr3`, `fr10` to `fr12`, `fr15` and `lb19` to `lb22` are
+[the lease CLI's](../../lease-cli/plants/README.md#the-v120-for-and-ticket-word-plants). Their tags are on the results of
+[`test-host-name-tags.ps1`](../test-host-name-tags.ps1) and of [the lease CLI's `test-for.ps1`](../../lease-cli/test-for.ps1).
+
+- **`lb10` to `lb18`, `nt4`, `nt5`, `nt6` and `nt13` were made again, with the same faults,** since `parts` replaced
+  `last_part`. A fault of one member's pick leaves the other member's as it was.
+- **Each MUST be built in a target folder of its own**, as the v1.15 label plants above.
+
+| Plant | Tag | File, under `crates/` | The fault |
+|---|---|---|---|
+| fr4 | `fr4-name-ignores-for` | `agentspace-driver-ec2/src/console_name.rs` | The name has the host's own project though a lease has a `for` |
+| fr5 | `fr5-oldest-for` | The same | The oldest live `ready` lease's `for` is used |
+| fr6 | `fr6-for-with-the-label` | The same | `for` is taken only from the lease that gave the label |
+| fr7 | `fr7-pending-for` | The same | A `pending` lease's `for` is used beside a `ready` one |
+| fr8 | `fr8-expired-for` | The same | An expired lease's `for` is used |
+| fr9 | `fr9-released-for` | The same | A released lease's `for` is used |
+| fr13 | `fr13-other-platform-for` | The same | The `for` of a lease on another of the project's platforms is used |
+| fr14 | `fr14-other-project-for` | The same | The `for` of another project's lease on the platform is used |
+
+**Of a `pending` lease** (D248 V5): while no `ready` lease holds a host, the newest `pending` one names it. `patches/lb23.patch`
+and `lb24.patch` are that rule's, and are about `for` and the label alike.
+
+| Plant | Tag | File, under `crates/` | The fault |
+|---|---|---|---|
+| lb23 | `lb23-no-pending-name` | `agentspace-driver-ec2/src/console_name.rs` | A `pending` lease names no host |
+| lb24 | `lb24-pending-per-member` | The same | A `pending` lease's member is used when no `ready` lease has that member, though `ready` leases hold the host |
 
 ## The v1.20 PowerShell 7 plants
 

@@ -327,7 +327,8 @@ fn help_prints_lf_line_endings_only() {
 
 /// The parts of `create`'s help that changed in v0.12 (D93; pin P24), in v1.0 (D131: `xs`) and in
 /// v1.15 (D206 G1, G4c and G4f: `--gpu` and `--class`; D210 Y9: `--label`) and in v1.16 (D217, D218 G9:
-/// `--memory` and `--disk`) and in v1.17 (D230 X3: a disk has a size alone), written out from the text pins, not read from the doc, so that a doc and a program that drifted together would still be caught. Each
+/// `--memory` and `--disk`) and in v1.17 (D230 X3: a disk has a size alone) and in v1.20 (D248: `--for`,
+/// and a word behind a label's ticket), written out from the text pins, not read from the doc, so that a doc and a program that drifted together would still be caught. Each
 /// is its lines, joined with a line feed.
 const CREATE_HELP_PARTS: [&[&str]; 7] = [
     &[
@@ -335,7 +336,8 @@ const CREATE_HELP_PARTS: [&[&str]; 7] = [
         "                               [--size <size> | --plan <file> | --board <id> --epic <ticket>]",
         "                               [--gpu <model> | --class <class>] [--turn <name>]",
         "                               [--memory <GiB>] [--disk <name>:<GiB>]...",
-        "                               [--label <text>] [--ttl <duration>] [--resident] [--wait]",
+        "                               [--for <project>] [--label <text>]",
+        "                               [--ttl <duration>] [--resident] [--wait]",
         "",
         "Requests a lease for one agent of a project, and prints it as JSON.",
     ],
@@ -388,10 +390,14 @@ const CREATE_HELP_PARTS: [&[&str]; 7] = [
     ],
     &[
         "                        Needs --plan or --epic.",
+        "  --for <project>       The project the lease's host is for, which its host's name in the",
+        "                        console shows in place of --project. For a throwaway host, whose",
+        "                        own project is a name made up for it. It is not looked up.",
         "  --label <text>        What the lease is for, which its host's name in the console shows:",
-        "                        a ticket, as in 0553, kept as #0553, or a keyword of up to 40",
-        "                        letters, digits, '.', '_' and '-' that starts with a letter, as in",
-        "                        security_test. Unquoted, a shell reads #0553 as a comment.",
+        "                        a ticket, as in 0553, kept as #0553, alone or with a word behind",
+        "                        it, as in 0553-tests, or a keyword of up to 40 letters, digits,",
+        "                        '.', '_' and '-' that starts with a letter, as in security_test.",
+        "                        Unquoted, a shell reads #0553 as a comment.",
         "  --ttl <duration>      Default 8h, or with a plan, its turn's budget and half again.",
     ],
     &[
@@ -448,14 +454,15 @@ fn create_help_holds_the_v0_12_v1_0_v1_13_v1_15_and_v1_16_parts_byte_for_byte() 
         "at m, l, xl and 2xl.",
         // v1.15's before `--class` (D206 G4c).
         "[--gpu <model>]",
-        // And before `--label` (D210 Y9).
-        "  [--ttl <duration>] [--resident]",
         "or xl on windows/amd64 or with --gpu. One of xs, s,\n",
         // v1.13's to v1.15's before `4xl` (D206 G4d).
         "xl or 2xl",
         "xl and 2xl",
         // v1.15's before `--memory` and `--disk` (D217).
         "[--turn <name>]\n                               [--label <text>]",
+        // v1.19's before `--for` (D248).
+        "[--label <text>] [--ttl <duration>]",
+        "kept as #0553, or a keyword",
         // v1.15's before class `r` and the Windows sizes' own minimums (D206 G4f).
         "or with --class c 64 GiB",
         "How much memory each vCPU has",

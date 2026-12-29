@@ -1,5 +1,5 @@
 diff --git a/crates/agentspace-cli/src/help.rs b/crates/agentspace-cli/src/help.rs
-index 4a721e2..c0fc88c 100644
+index 2386fb1..1d77164 100644
 --- a/crates/agentspace-cli/src/help.rs
 +++ b/crates/agentspace-cli/src/help.rs
 @@ -52,7 +52,7 @@ Exit codes:
@@ -8,10 +8,10 @@ index 4a721e2..c0fc88c 100644
                                 [--gpu <model> | --class <class>] [--turn <name>]
 -                               [--memory <GiB>] [--disk <name>:<GiB>]...
 +                               [--memory <GiB>] [--disk <name>:<GiB>[,iops=<n>][,mbps=<n>]]...
-                                [--label <text>] [--ttl <duration>] [--resident] [--wait]
+                                [--for <project>] [--label <text>]
+                                [--ttl <duration>] [--resident] [--wait]
  
- Requests a lease for one agent of a project, and prints it as JSON.
-@@ -85,14 +85,16 @@ Options:
+@@ -86,14 +86,16 @@ Options:
                          16 GiB at xs and s, then 32, 64, 128, 256 and 512, or half of
                          it with an l4. A plan asks for its own, and the larger counts.
                          Not with --class.

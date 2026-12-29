@@ -2560,6 +2560,7 @@ mod tests {
             class: None,
             memory_gib: None,
             disks: Vec::new(),
+            for_project: None,
             label: None,
             touched_at: None,
             id: "8d41b6a2-0c3e-4f57-a1d9-2e6b7c8f9a01".to_string(),
@@ -3388,6 +3389,7 @@ mod tests {
             class: None,
             memory_gib: None,
             disks: Vec::new(),
+            for_project: None,
             label: None,
             id: format!("8d41b6a2-0c3e-4f57-a1d9-2e6b7c8f90{n:02x}"),
             project: BOX_PROJECT.to_string(),
@@ -3650,14 +3652,22 @@ mod tests {
     }
 
     /// D210 Y9: a run that made a lease `ready` names the host by what the leases say then, its label, a
-    /// ticket or a keyword, or the number without one. Leases that cannot be read leave the `Name`.
+    /// ticket or a keyword, or the number without one, and in the project's place whom the lease says it
+    /// is for (D248). Leases that cannot be read leave the `Name`.
     #[test]
     fn a_run_names_the_host_by_the_label_of_the_lease_it_placed() {
-        for (label, tag) in [
-            (Some("#0553"), Some("#0553")),
-            (Some("security_test"), Some("security_test")),
-            (None, Some("host-001")),
-            (Some("not a label"), None),
+        for (whom, label, tag) in [
+            (None, Some("#0553"), Some("#0553")),
+            (None, Some("security_test"), Some("security_test")),
+            (None, None, Some("host-001")),
+            (None, Some("not a label"), None),
+            (
+                Some("agentspace"),
+                Some("#0660-win-11"),
+                Some("#0660-win-11"),
+            ),
+            (Some("agentspace"), None, Some("host-001")),
+            (Some("not a project"), Some("#0553"), None),
         ] {
             let dir = Scratch::new("name-label");
             let ctx = crate::tests::ctx_in(dir.path());
@@ -3687,7 +3697,10 @@ mod tests {
             .unwrap();
             let text = String::from_utf8(bytes).unwrap().replace(
                 "\"label\":\"#0001\",",
-                &label.map_or(String::new(), |l| format!("\"label\":\"{l}\",")),
+                &[("for", whom), ("label", label)]
+                    .iter()
+                    .filter_map(|(member, said)| Some(format!("\"{member}\":\"{}\",", (*said)?)))
+                    .collect::<String>(),
             );
             std::fs::write(state.join("leases.json"), text).unwrap();
             let env = |name: &str| {
@@ -3705,12 +3718,13 @@ mod tests {
             name_placed(&ctx, &env, &key, &say, &aws, &log, &placed);
             let mut want = vec!["--resources", "i-1234567890abcdef0", "--tags"];
             let name = tag.map(|last| {
-                format!("Key=Name,Value=agentspace - project: swimcoach - Linux/arm64 - {last}")
+                let whom = whom.unwrap_or("swimcoach");
+                format!("Key=Name,Value=agentspace - project: {whom} - Linux/arm64 - {last}")
             });
             want.extend(name.as_deref());
             want.push("Key=agentspace,Value=true");
-            assert_eq!(aws.0.into_inner(), [want], "{label:?}");
-            assert!(say.0.into_inner().is_empty(), "{label:?}");
+            assert_eq!(aws.0.into_inner(), [want], "{whom:?} {label:?}");
+            assert!(say.0.into_inner().is_empty(), "{whom:?} {label:?}");
         }
     }
 

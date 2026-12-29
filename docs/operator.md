@@ -1586,6 +1586,11 @@ adds](state.md#what-a-label-adds)). **The three rules above hold for `label` as 
 than v1.15" read as one built before #0586, and with this difference: a lease of any kind on any platform MAY hold it.
 Going back to such a build takes the same three steps, and every live lease with a label is what is released first.
 
+**A lease created with `create --for` keeps a member, `for`, in the same way, and a label MAY have a word behind its ticket**
+(from v1.20; D248, #0664). Every program built before #0664 refuses a file that holds either ([state.md, What `for`
+adds](state.md#what-for-adds)), so the same rules hold for both, with "a build older than v1.15" read as one built before
+#0664.
+
 **A lease created with `create --memory` or `create --disk` keeps a member, `memory_gib` or `disks`, in the same way**
 (D217; #0606), and every program built before #0606 refuses a file that holds either ([state.md, What a lease's memory
 and disks add](state.md#what-a-leases-memory-and-disks-add)). **The three rules above hold for both as for `gpu`**, with "a
@@ -9237,22 +9242,32 @@ Y4, Y9), for the person who looks at the EC2 console. Until then an instance sho
 | `Name` | `agentspace - project: <project> - <OS>/<arch> - <last part>` | When there is a last part, below |
 | `agentspace` | `true` | Always |
 
-- **`<OS>/<arch>` is `Linux/arm64`, `Linux/amd64` or `Win/amd64`**, and `<project>` the normalized project name.
+- **`<OS>/<arch>` is `Linux/arm64`, `Linux/amd64` or `Win/amd64`.**
+- **`<project>` is the project the host is for** (from v1.20, #0664; D248): the `for` of the newest live `ready` lease on the
+  host that has one, what a client gave `create --for` ([lease-api.md, For](lease-api.md#for)), and with none the host's own
+  project. So the host of the throwaway project `v0660-win-11` is
+  `agentspace - project: agentspace - Win/amd64 - #0660-win-11` while a lease of `--for agentspace --label 0660-win-11` holds
+  it.
 - **`<last part>` is the first of these that there is** (D210 Y9; #0586):
   1. **The label of the newest live `ready` lease on the host that has one**, what a client gave `create --label`
-     ([lease-api.md, Label](lease-api.md#label)): a ticket, as in `#0553`, or a keyword, as in `security_test`.
+     ([lease-api.md, Label](lease-api.md#label)): a ticket, as in `#0553` or `#0553-tests`, or a keyword, as in
+     `security_test`.
   2. **`host-<nnn>`**, the host's number.
 
   So swimcoach's host is `agentspace - project: swimcoach - Linux/arm64 - #0553` while a lease with that label holds it,
   and `agentspace - project: swimcoach - Linux/arm64 - host-001` once it is named with none.
 - **Which lease is the newest:** the one with the latest `created_at`, and of two of one second, the later in the lease
   state file. A lease without a label is passed over, so a newer one takes nothing from an older one's label.
+  **A lease's `for` is picked by the same rules, and on its own**: the two MAY come from two leases.
+- **With no live `ready` lease on the host at all, the newest live `pending` one's are used, by the same rules** (from v1.20,
+  #0664; D248): a run's deploy names a new host while its lease is `pending`, and nothing names it again when the set-up
+  fails. **With any live `ready` lease there, one with neither included, a `pending` one's MUST NOT be used.**
 - **Which leases count:** those whose project and platform are the host's, that the EC2 driver placed, and that are stored
   `ready` and live at the time of the reading ([state.md, Live leases and the lease
-  horizon](state.md#live-leases-and-the-lease-horizon)). **The label of a `pending`, expired, released or `unsatisfiable`
-  lease MUST NOT be used**, nor one of another platform or project.
-- **A lease state file that cannot be read, or is not valid, leaves the `Name` as it is.** It MAY hold a label, so
-  `host-<nnn>` MUST NOT be written over it, and the call sets `agentspace` alone. So does a state folder that cannot be
+  horizon](state.md#live-leases-and-the-lease-horizon)). **The label or `for` of an expired, released or
+  `unsatisfiable` lease MUST NOT be used**, nor one of another platform or project.
+- **A lease state file that cannot be read, or is not valid, leaves the `Name` as it is.** It MAY hold a label or a `for`,
+  so the `Name` MUST NOT be written over, and the call sets `agentspace` alone. So does a state folder that cannot be
   found. **A missing file, or a missing folder, is no lease**, and the host's number is used.
 - **The leases are read without `leases.lock`**, which this MUST NOT take or wait for, after the record that made the lease
   `ready` is written ([state.md, What a label adds](state.md#what-a-label-adds)).
@@ -9264,7 +9279,8 @@ Y4, Y9), for the person who looks at the EC2 console. Until then an instance sho
   person to a connection name that is another platform's.
 - **A host with no label and no number keeps the `Name` it has.** It has no number when the list does not hold its
   project and platform, or is missing, cannot be read or is not valid. The call then sets `agentspace` alone, and a
-  number MUST NOT be made up. **A label names a host that has no number too.**
+  number MUST NOT be made up. **A label names a host that has no number too, and a `for`
+  alone does not.**
 - **The arguments, in order, are** `ec2 create-tags --region <region> --output json --resources <id> --tags
   "Key=Name,Value=<name>" Key=agentspace,Value=true`, each tag one argument though the name holds spaces.
 - **The instance and its region come from the host's record** in the host registry, read without `hosts.lock`. With
@@ -9318,11 +9334,13 @@ log). A call that worked prints nothing and logs nothing.
 - **A stopped host keeps the name it had**, and a host that is `ready` and gets neither a deploy nor a new lease
   keeps the name its stack gave it.
 - **A tag set by hand stays until the next deploy or ready lease of that host**, which writes over it.
-- **A throwaway host of agentspace's own is a project like any other to the program**, so it gets its made-up
-  project's name. The keeper sets its `Name` by hand after each lease of it (D210 Y7).
+- **A throwaway host of agentspace's own is a project like any other to the program**, so without a `for` it gets its
+  made-up project's name. **Whoever makes the host MUST give `--for agentspace` and a `--label` with its ticket on each lease
+  of it** (D210 Y7, D248), and no program guesses either from a project's name.
 - **Two `create`s of one host at the same moment MAY write in either order.** Neither waits for the other, so the
   name MAY be the older one's until the next lease.
-- **It holds nothing that needs quoting:** a label is letters, digits, `#`, `.`, `_` and `-` alone, so it cannot hold the
+- **It holds nothing that needs quoting:** a label is letters, digits, `#`, `.`, `_` and `-` alone, and a `for` a project
+  name, so it cannot hold the
   space, comma, quote or `=` that the AWS CLI would read as more than one value.
 
 **Not shown on a real host yet:** that the signed-in identity may make the call, that the console shows the two tags,

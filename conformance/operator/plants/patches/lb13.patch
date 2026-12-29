@@ -1,13 +1,20 @@
 diff --git a/crates/agentspace-driver-ec2/src/console_name.rs b/crates/agentspace-driver-ec2/src/console_name.rs
-index 4206ebf..f762ab4 100644
+index 109b60f..6acef39 100644
 --- a/crates/agentspace-driver-ec2/src/console_name.rs
 +++ b/crates/agentspace-driver-ec2/src/console_name.rs
-@@ -135,7 +135,7 @@ fn label_in<'a>(leases: &'a [Record], key: &HostKey, now: i64) -> Option<&'a str
-     leases
-         .iter()
-         .filter(|l| l.project == key.project && l.platform == key.platform && is_ec2_lease(l))
--        .filter(|l| l.state == "ready" && is_live(l, now))
-+        .filter(|l| l.state == "released" || l.state == "ready" && is_live(l, now))
-         .filter_map(|l| Some((parse_time(&l.created_at), l.label.as_deref()?)))
-         .max_by_key(|(created_at, _)| *created_at)
-         .map(|(_, label)| label)
+@@ -129,7 +129,14 @@ pub fn parts(host: &Named<'_>) -> Option<(String, String)> {
+     let key = host.key;
+     let whom =
+         said_in(&leases, key, host.now, |l| l.for_project.as_deref()).unwrap_or(&key.project);
+-    let last = match said_in(&leases, key, host.now, |l| l.label.as_deref()) {
++    let found = leases
++        .iter()
++        .filter(|l| l.project == key.project && l.platform == key.platform && is_ec2_lease(l))
++        .filter(|l| l.state == "released" || l.state == "ready" && is_live(l, host.now))
++        .filter_map(|l| Some((parse_time(&l.created_at), l.label.as_deref()?)))
++        .max_by_key(|(created_at, _)| *created_at)
++        .map(|(_, said)| said);
++    let last = match found {
+         Some(label) => label.to_owned(),
+         None => match number_in_list(host.home, &key.project, &key.platform) {
+             StableNumber::Listed(n) if n > 0 => format!("host-{n:03}"),

@@ -74,7 +74,7 @@ fn flags_of(sub: Sub) -> &'static [&'static str] {
     match sub {
         Sub::Create => &[
             "project", "platform", "profile", "plan", "board", "epic", "turn", "size", GPU, CLASS,
-            MEMORY, DISK, LABEL, "ttl", SWITCH, WAIT,
+            MEMORY, DISK, FOR, LABEL, "ttl", SWITCH, WAIT,
         ],
         Sub::Get => &[WAIT],
         Sub::Release => &[],
@@ -109,6 +109,10 @@ const DISK: &str = "disk";
 
 /// The most disks one lease asks for (D217 K1, D219 N3).
 const MOST_DISKS: usize = 4;
+
+/// `create`'s flag `--for`, from v1.20 (lease-api.md, Command lines; D248): an ordinary flag with a value,
+/// which goes with every other flag of `create`, so it is in none of [`PAIRS`].
+const FOR: &str = "for";
 
 /// `create`'s flag `--label`, from v1.15 (lease-api.md, Command lines; D210 Y9): an ordinary flag with a
 /// value, which goes with every other flag of `create`, so it is in none of [`PAIRS`].
@@ -1784,6 +1788,119 @@ mod tests {
         }
         assert_eq!(
             run(&["lease", "create", "--label", "-h"]),
+            Parsed::Help(help::CREATE, Some(Sub::Create))
+        );
+    }
+
+    // `--for` (D248).
+
+    /// `--for` is a flag with a value, in either form and any case, kept as given.
+    #[test]
+    fn for_is_a_flag_with_a_value_kept_as_given() {
+        for (rest, value) in [
+            (&["--for", "agentspace"][..], "agentspace"),
+            (&["--FOR=Agentspace"][..], "Agentspace"),
+            (&["--For", " AgentSpace "][..], " AgentSpace "),
+            // The value is checked later, so any is kept.
+            (&["--for", "-x"][..], "-x"),
+            (&["--for=--gpu"][..], "--gpu"),
+            (&["--for=a=b"][..], "a=b"),
+        ] {
+            let c = command_of_line(&create(rest));
+            assert!(
+                c.flags.contains(&("for".to_owned(), OsString::from(value))),
+                "{rest:?}: {:?}",
+                c.flags
+            );
+        }
+    }
+
+    /// `--for` goes with every other flag of `create`, before it or after it.
+    #[test]
+    fn for_goes_with_every_other_flag_of_create() {
+        for others in [
+            &["--resident"][..],
+            &["--resident", "--size", "m"][..],
+            &["--plan", "p", "--turn", "T01"][..],
+            &["--board", B, "--epic", "7", "--turn", "T01"][..],
+            &["--platform", "windows/amd64", "--size", "xl", "--gpu", "l4"][..],
+            &["--class", "c", "--profile", "agent-windows"][..],
+            &["--ttl", "8h", "--wait"][..],
+            &[
+                "--memory",
+                "64",
+                "--disk",
+                "git-repo:32",
+                "--label",
+                "0660-win-11",
+            ][..],
+        ] {
+            let whom = &["--for", "agentspace"][..];
+            for rest in [[whom, others].concat(), [others, whom].concat()] {
+                let c = command_of_line(&create(&rest));
+                assert_eq!(
+                    c.flags.iter().filter(|(name, _)| name == "for").count(),
+                    1,
+                    "{rest:?}"
+                );
+            }
+        }
+    }
+
+    /// No value, an empty value and given twice are the ordinary usage errors, on `for`.
+    #[test]
+    fn for_with_no_value_an_empty_one_or_given_twice_is_usage_for_for() {
+        const NEEDS: &str = "Option --for needs a value. Run 'agentspace lease create --help'.";
+        const EMPTY: &str =
+            "Option --for has an empty value. Run 'agentspace lease create --help'.";
+        const TWICE: &str = "Option --for is given twice. Give it once.";
+        for (rest, message) in [
+            (&["--for"][..], NEEDS),
+            (&["--for", "--size", "m"][..], NEEDS),
+            (&["--for", ""][..], EMPTY),
+            (&["--FOR="][..], EMPTY),
+            (&["--for", "agentspace", "--for", "agentspace"][..], TWICE),
+            (&["--for", "agentspace", "--FOR=swimcoach"][..], TWICE),
+        ] {
+            let e = usage_of_line(&create(rest));
+            assert_eq!(e.code, ErrorCode::Usage, "{rest:?}");
+            assert_eq!(message_and_field(&e), (message, Some("for")), "{rest:?}");
+        }
+    }
+
+    /// `--for` is `create`'s alone: an unknown option on every other subcommand, with no `field`.
+    #[test]
+    fn for_is_an_unknown_option_on_every_other_subcommand_and_help_wins() {
+        for (line, sub) in [
+            (&["lease", "get", "x", "--for", "5"][..], "lease get"),
+            (&["lease", "renew", "x", "--for", "5"][..], "lease renew"),
+            (&["lease", "touch", "x", "--for", "5"][..], "lease touch"),
+            (
+                &["lease", "release", "x", "--for", "5"][..],
+                "lease release",
+            ),
+            (&["lease", "list", "--for", "5"][..], "lease list"),
+            (
+                &["project", "create", "x", "--for", "5"][..],
+                "project create",
+            ),
+        ] {
+            let e = usage_of(line);
+            assert_eq!(
+                message_and_field(&e),
+                (
+                    format!(
+                        "Unknown option '--for' for agentspace {sub}. Run 'agentspace {sub} \
+                         --help'."
+                    )
+                    .as_str(),
+                    None
+                ),
+                "{line:?}"
+            );
+        }
+        assert_eq!(
+            run(&["lease", "create", "--for", "-h"]),
             Parsed::Help(help::CREATE, Some(Sub::Create))
         );
     }

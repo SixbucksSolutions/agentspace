@@ -118,8 +118,13 @@ pub struct Record {
     /// Stored, and printed in the lease document, right after `memory_gib`, and left out when there is
     /// none. All else is as for `memory_gib`.
     pub disks: Vec<Disk>,
-    /// What the lease's host is for, from `create --label` (docs/state.md, What a label adds; D210 Y9):
-    /// a ticket, `#` and at least four digits, or a keyword. Stored, and printed in the lease document,
+    /// The project the lease's host is for, from `create --for` (docs/state.md, What `for` adds; D248): a
+    /// project name, which need not be in the project list. The member is `for`. Stored, and printed in
+    /// the lease document, right before `label`. All else is as for `label`.
+    pub for_project: Option<String>,
+    /// What the lease's host is for, from `create --label` (docs/state.md, What a label adds; D210 Y9,
+    /// D248): a ticket, `#` and at least four digits, alone or with `-` and a word behind it, or a
+    /// keyword. Stored, and printed in the lease document,
     /// right before `ttl_seconds`, on a lease of any kind, and left out when none was given, so a record
     /// written before it was built reads as `None` and is written back byte for byte. Only `create` sets
     /// it. A program that does not know it refuses a file that holds it.
@@ -370,6 +375,7 @@ fn record_from(v: &Value) -> Option<Record> {
         class: optional("class")?,
         memory_gib,
         disks,
+        for_project: optional("for")?,
         label: optional("label")?,
         id: text(o, "id")?,
         project: text(o, "project")?,
@@ -391,7 +397,7 @@ fn record_from(v: &Value) -> Option<Record> {
 /// The members of a record that a lease document shares, as stored, in lease-api.md's order
 /// (Fields): `sized_for` right after `size`, then `resident` on a resident lease alone (D138 R2),
 /// or `gpu` on a GPU lease alone (D206 G2), or `class` on a class lease alone (D206 G4c), and then
-/// `memory_gib` and `disks` (D217) and `label` (D210 Y9), each on any lease that has it.
+/// `memory_gib` and `disks` (D217), `for` (D248) and `label` (D210 Y9), each on any lease that has it.
 /// `driver`, `plan` and `plan_source` are never among them (D1; pin P25).
 fn base_members(r: &Record) -> Map<String, Value> {
     let mut o = Map::new();
@@ -418,6 +424,9 @@ fn base_members(r: &Record) -> Map<String, Value> {
     }
     if !r.disks.is_empty() {
         o.insert("disks".into(), disks_value(&r.disks));
+    }
+    if let Some(p) = &r.for_project {
+        o.insert("for".into(), p.clone().into());
     }
     if let Some(l) = &r.label {
         o.insert("label".into(), l.clone().into());
@@ -669,7 +678,11 @@ fn push_record(out: &mut String, r: &Record) {
             push_value(o, &disks_value(&r.disks))
         });
     }
-    // On a lease of any kind that was given one (state.md, What a label adds; D210 Y9).
+    // On a lease of any kind that was given one (state.md, What `for` adds, D248, and What a label adds,
+    // D210 Y9).
+    if let Some(p) = &r.for_project {
+        push_member(out, &mut first, "for", |o| push_string(o, p));
+    }
     if let Some(l) = &r.label {
         push_member(out, &mut first, "label", |o| push_string(o, l));
     }
@@ -898,6 +911,7 @@ mod tests {
             class: None,
             memory_gib: None,
             disks: Vec::new(),
+            for_project: None,
             label: None,
             touched_at: None,
         }
@@ -914,6 +928,7 @@ mod tests {
             class: None,
             memory_gib: None,
             disks: Vec::new(),
+            for_project: None,
             label: None,
             ..plain()
         }
@@ -1144,6 +1159,7 @@ mod tests {
             class: None,
             memory_gib: None,
             disks: Vec::new(),
+            for_project: None,
             label: None,
             ..too_large()
         };
@@ -2247,7 +2263,16 @@ mod tests {
     /// A label is written right before `ttl_seconds` on a lease of any kind, and read back as it was.
     #[test]
     fn a_label_is_written_before_the_ttl_on_a_lease_of_any_kind_and_read_back() {
-        for label in ["#0005", "#0553", "#12345", "#999999", "a", "Security_Test"] {
+        for label in [
+            "#0005",
+            "#0553",
+            "#12345",
+            "#999999",
+            "a",
+            "Security_Test",
+            "#0660-win-11",
+            "#12345-A.b_c-",
+        ] {
             for before in each_kind() {
                 let before = Record {
                     label: Some(label.to_string()),
@@ -2320,6 +2345,14 @@ mod tests {
             "\"-a\"",
             "\"a\\n\"",
             "\"#0553\\n\"",
+            "\"0553-a\"",
+            "\"#553-a\"",
+            "\"#00553-a\"",
+            "\"#0553-\"",
+            "\"#0553-1\"",
+            "\"#0553--a\"",
+            "\"#0553-a b\"",
+            "\"#0553-a\\n\"",
         ] {
             let bad = text.replace("\"#0553\"", to);
             assert_ne!(bad, text);
@@ -2330,9 +2363,105 @@ mod tests {
             );
         }
         let too_long = "a".repeat(41);
-        for bad in ["", "#553", "#00553", "0553", "#abcd", too_long.as_str()] {
+        let word = format!("#0553-{too_long}");
+        for bad in [
+            "", "#553", "#00553", "0553", "#abcd", "#0553-", "#0553-1", &too_long, &word,
+        ] {
             assert_eq!(
                 serialize(&labelled(bad)).unwrap_err(),
+                NotValid(WHY_CHANGE.to_string()),
+                "{bad}"
+            );
+        }
+    }
+
+    // A lease that says whom its host is for (state.md, What `for` adds; D248).
+
+    /// `for` is written right before the label, or before `ttl_seconds` without one, on a lease of any
+    /// kind, and read back as it was.
+    #[test]
+    fn for_is_written_before_the_label_on_a_lease_of_any_kind_and_read_back() {
+        let longest = "a".repeat(32);
+        for whom in ["agentspace", "0660", "a-1", longest.as_str()] {
+            for (kind, label) in each_kind()
+                .into_iter()
+                .chain([asking(plain())])
+                .flat_map(|r| [(r.clone(), None), (r, Some("#0660-win-11".to_string()))])
+            {
+                let next = match label {
+                    None => ",\"ttl_seconds\":",
+                    Some(_) => ",\"label\":\"#0660-win-11\",\"ttl_seconds\":",
+                };
+                let before = Record {
+                    for_project: Some(whom.to_string()),
+                    label,
+                    ..kind
+                };
+                let want = format!(",\"for\":\"{whom}\"{next}");
+                let text = text_of(&one(before.clone()));
+                assert!(text.contains(&want), "{text}");
+                let doc = lease_document(&before, at(CREATED));
+                assert!(doc.to_string().contains(&want), "{doc}");
+                assert!(validate_output(OutputKind::Lease, &doc), "{doc}");
+                let list = list_document(&one(before.clone()), None, &[], at(CREATED));
+                assert_eq!(list["leases"][0], doc);
+                assert!(validate_output(OutputKind::LeaseList, &list));
+                assert_eq!(parse(text.as_bytes()).unwrap().leases, [before]);
+            }
+        }
+    }
+
+    /// A record without the member reads as one that says nothing, and neither it nor its document gains
+    /// a byte.
+    #[test]
+    fn a_record_without_for_reads_as_none_and_is_written_as_before() {
+        for before in each_kind() {
+            let text = text_of(&one(before.clone()));
+            assert!(!text.contains("\"for\""), "{text}");
+            let file = parse(text.as_bytes()).unwrap();
+            assert_eq!(file.leases, [before]);
+            assert_eq!(text_of(&file), text);
+            let doc = lease_document(&file.leases[0], at(CREATED));
+            assert!(doc.get("for").is_none(), "{doc}");
+        }
+    }
+
+    /// A stored `for` that is not a project name in its normal form makes the file not valid, and none is
+    /// written.
+    #[test]
+    fn a_for_out_of_its_form_is_refused() {
+        let made_for = |whom: &str| {
+            one(Record {
+                for_project: Some(whom.to_string()),
+                ..plain()
+            })
+        };
+        let text = text_of(&made_for("swimcoach"));
+        for to in [
+            "null",
+            "true",
+            "660",
+            "[\"swimcoach\"]",
+            "\"\"",
+            "\"Swimcoach\"",
+            "\" swimcoach\"",
+            "\"-a\"",
+            "\"a-\"",
+            "\"a_b\"",
+            "\"swimcoach\\n\"",
+        ] {
+            let bad = text.replace("\"swimcoach\"", to);
+            assert_ne!(bad, text);
+            assert_eq!(
+                parse(bad.as_bytes()),
+                Err(NotValid(WHY_FILE.to_string())),
+                "{to}"
+            );
+        }
+        let too_long = "a".repeat(33);
+        for bad in ["", "Swimcoach", "a_b", "a-", too_long.as_str()] {
+            assert_eq!(
+                serialize(&made_for(bad)).unwrap_err(),
                 NotValid(WHY_CHANGE.to_string()),
                 "{bad}"
             );

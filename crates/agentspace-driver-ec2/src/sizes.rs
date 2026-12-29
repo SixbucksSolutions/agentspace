@@ -933,6 +933,7 @@ mod tests {
             class: None,
             memory_gib: None,
             disks: Vec::new(),
+            for_project: None,
             label: None,
             touched_at: None,
             id: "id".to_string(),

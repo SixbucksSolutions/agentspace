@@ -332,6 +332,7 @@ fn lease(
         class: None,
         memory_gib: None,
         disks: Vec::new(),
+        for_project: None,
         label: None,
         touched_at: None,
         id: "00000000-0000-4000-8000-000000000001".into(),

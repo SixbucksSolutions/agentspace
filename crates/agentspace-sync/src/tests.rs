@@ -2279,6 +2279,7 @@ mod host_deploy_and_provision {
                 class: None,
                 memory_gib: None,
                 disks: Vec::new(),
+                for_project: None,
                 label: None,
                 touched_at: None,
                 id: format!("8d41b6a2-0c3e-4f57-a1d9-2e6b7c8f90{n:02x}"),
@@ -5450,6 +5451,20 @@ mod host_deploy_and_provision {
                     LEASE.replace("LABEL", "architect"),
                     NAMED.replace("host-001", "architect"),
                 ),
+                // Whom the lease says the host is for, in its own project's place (D248).
+                (
+                    LEASE.replace(
+                        "\"label\":\"LABEL\"",
+                        "\"for\":\"agentspace\",\"label\":\"#0660-win-11\"",
+                    ),
+                    NAMED
+                        .replace("project: example", "project: agentspace")
+                        .replace("host-001", "#0660-win-11"),
+                ),
+                (
+                    LEASE.replace("\"label\":\"LABEL\"", "\"for\":\"agentspace\""),
+                    NAMED.replace("project: example", "project: agentspace"),
+                ),
                 (LEASE.replace("\"label\":\"LABEL\",", ""), NAMED.to_string()),
                 ("not json".to_string(), other_tag_alone),
             ] {
@@ -5460,6 +5475,22 @@ mod host_deploy_and_provision {
                 assert_eq!(deploy_host(&w, &aws, &FakeSay::default()).unwrap(), ID);
                 assert_eq!(tags(&aws), [want]);
             }
+        }
+
+        /// D248: a deploy inside a run is made while its lease is `pending`, so a new host is named by that
+        /// lease from the first.
+        #[test]
+        fn a_deploy_names_a_new_host_by_its_pending_lease() {
+            const LEASE: &str = r##"{"version":0,"leases":[{"id":"8d41b6a2-0c3e-4f57-a1d9-2e6b7c8f9001","project":"example","state":"pending","platform":"linux/arm64","profile":"agent-linux","size":"m","for":"agentspace","label":"#0660-win-11","ttl_seconds":3600,"created_at":"2026-11-23T10:00:00Z","driver":"ec2"}]}"##;
+            let w = world("name-pending");
+            let file = home(&w).join(".agentspace").join("leases.json");
+            std::fs::write(file, LEASE).unwrap();
+            let aws = ScriptedAws::new(vec![status("UPDATE_COMPLETE"), outputs()]);
+            assert_eq!(deploy_host(&w, &aws, &FakeSay::default()).unwrap(), ID);
+            let want = NAMED
+                .replace("project: example", "project: agentspace")
+                .replace("host-001", "#0660-win-11");
+            assert_eq!(tags(&aws), [want]);
         }
 
         /// A deploy whose call fails has succeeded all the same, with one warning that holds nothing of
@@ -8112,6 +8143,7 @@ mod host_deploy_and_provision {
                 class: None,
                 memory_gib: None,
                 disks: Vec::new(),
+                for_project: None,
                 label: None,
                 sized_for: None,
                 plan: None,
@@ -8551,6 +8583,7 @@ mod host_deploy_and_provision {
                 class: None,
                 memory_gib: None,
                 disks: Vec::new(),
+                for_project: None,
                 label: None,
                 touched_at: None,
                 id: "8d41b6a2-0c3e-4f57-a1d9-2e6b7c8f9001".to_string(),
@@ -9760,6 +9793,7 @@ mod host_deploy_and_provision {
                 class: None,
                 memory_gib: None,
                 disks: Vec::new(),
+                for_project: None,
                 label: None,
                 touched_at: None,
                 id: format!("8d41b6a2-0c3e-4f57-a1d9-2e6b7c8f90{n:02x}"),

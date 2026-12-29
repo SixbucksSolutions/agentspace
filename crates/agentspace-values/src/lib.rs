@@ -144,6 +144,12 @@ pub fn project(v: &str) -> Result<String, ValueError> {
     }
 }
 
+/// The project a lease's host is for, from v1.20 (lease-api.md, For; D248): a project name by the rule of
+/// [`project`], with its normal form and its message. The field is `for`.
+pub fn for_project(v: &str) -> Result<String, ValueError> {
+    project(v).map_err(|e| ValueError { field: "for", ..e })
+}
+
 /// A platform: `os/arch` or `os/arch/variant`. Normal form: lowercase, trimmed, `aarch64`
 /// written `arm64`, `x86_64` and `x86-64` written `amd64`, and the variant `v8` of `arm64`
 /// dropped. The field is `platform`.
@@ -415,29 +421,44 @@ pub fn disks_named_once(disks: &[Disk]) -> Result<(), ValueError> {
 /// A label, from v1.15: what a lease's host is for, a ticket or a keyword (lease-api.md, Label; D210
 /// Y9). A ticket is 1 to 6 digits, with or without one `#` before them, and its normal form is `#` and
 /// the number with at least four digits. A keyword is 1 to 40 letters, digits, `.`, `_` and `-`, starting
-/// with a letter, and its normal form is itself, trimmed, its case kept. The field is `label`.
+/// with a letter, and its normal form is itself, trimmed, its case kept. From v1.20 (D248) a ticket MAY
+/// have `-` and a word behind it, a keyword by the same rule, which is kept as typed. The field is
+/// `label`.
 pub fn label(v: &str) -> Result<String, ValueError> {
     let t = trim(v);
-    let digits = t.strip_prefix('#').unwrap_or(t);
-    if (1..=6).contains(&digits.len()) && digits.bytes().all(|b| b.is_ascii_digit()) {
-        return Ok(format!("#{:0>4}", digits.trim_start_matches('0')));
-    }
-    let b = t.as_bytes();
-    if (1..=40).contains(&b.len())
-        && b[0].is_ascii_alphabetic()
-        && b.iter()
-            .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'.' | b'_' | b'-'))
-    {
+    if is_keyword(t) {
         return Ok(t.to_owned());
+    }
+    let (ticket, word) = match t.split_once('-') {
+        Some((ticket, word)) => (ticket, Some(word)),
+        None => (t, None),
+    };
+    let digits = ticket.strip_prefix('#').unwrap_or(ticket);
+    if (1..=6).contains(&digits.len())
+        && digits.bytes().all(|b| b.is_ascii_digit())
+        && word.is_none_or(is_keyword)
+    {
+        let ticket = format!("#{:0>4}", digits.trim_start_matches('0'));
+        return Ok(word.map_or_else(|| ticket.clone(), |word| format!("{ticket}-{word}")));
     }
     Err(invalid(
         "label",
         format!(
-            "Label {} is not a label. Give a ticket, 1 to 6 digits with or without '#', or a \
-             keyword of 1 to 40 letters, digits, '.', '_' and '-' that starts with a letter.",
+            "Label {} is not a label. Give a ticket, 1 to 6 digits with or without '#', alone or with a \
+             word behind it, as in '0553-tests', or a keyword of 1 to 40 letters, digits, '.', '_' and \
+             '-' that starts with a letter.",
             quote(v)
         ),
     ))
+}
+
+/// Whether the whole string is 1 to 40 ASCII letters, digits, `.`, `_` and `-`, starting with a letter.
+fn is_keyword(s: &str) -> bool {
+    let b = s.as_bytes();
+    (1..=40).contains(&b.len())
+        && b[0].is_ascii_alphabetic()
+        && b.iter()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'.' | b'_' | b'-'))
 }
 
 /// A repository, from v1.13: `<owner>/<name>` (lease-api.md, Repository). The owner is 1 to 39 letters,
@@ -726,6 +747,61 @@ mod tests {
         }
     }
 
+    /// The ticket is in its normal form, and the word behind it is kept as typed, with every `-` in it.
+    #[test]
+    fn a_label_that_is_a_ticket_with_a_word_behind_it_keeps_the_word() {
+        let longest = format!("a{}", "9".repeat(39));
+        for (given, normal) in [
+            ("0660-win-11", "#0660-win-11"),
+            ("#0660-win-11", "#0660-win-11"),
+            ("660-win-11", "#0660-win-11"),
+            (" 000660-win-11\n", "#0660-win-11"),
+            ("5-A", "#0005-A"),
+            ("12345-x", "#12345-x"),
+            ("#999999-x", "#999999-x"),
+            ("0-a", "#0000-a"),
+            ("5-a--", "#0005-a--"),
+            ("5-Linux_arm64.02a", "#0005-Linux_arm64.02a"),
+            (&format!("123456-{longest}"), &format!("#123456-{longest}")),
+        ] {
+            assert_eq!(label(given).as_deref(), Ok(normal), "{given:?}");
+            // The normal form of a normal form is itself.
+            assert_eq!(label(normal).as_deref(), Ok(normal));
+        }
+    }
+
+    /// Whom a host is for follows `--project`'s rule and message, on its own field (D248).
+    #[test]
+    fn for_is_a_project_name_with_that_message_on_the_field_for() {
+        let longest = "a".repeat(32);
+        for (given, normal) in [
+            ("agentspace", "agentspace"),
+            (" AgentSpace\t", "agentspace"),
+            ("0660", "0660"),
+            ("a-1", "a-1"),
+            (longest.as_str(), longest.as_str()),
+        ] {
+            assert_eq!(for_project(given).as_deref(), Ok(normal), "{given:?}");
+        }
+        let too_long = "a".repeat(33);
+        for bad in [
+            "", " ", "-a", "a-", "a_b", "a b", "a.b", "#0660", "\u{e9}", &too_long,
+        ] {
+            let e = for_project(bad).unwrap_err();
+            assert_eq!(
+                (e.code, e.field),
+                (ValueCode::InvalidValue, "for"),
+                "{bad:?}"
+            );
+            assert_eq!(e.message, project(bad).unwrap_err().message);
+        }
+        assert_eq!(
+            for_project(" my_project").unwrap_err().message,
+            "Project ' my_project' is not a project name. Use 1 to 32 letters, digits and '-', starting \
+             and ending with a letter or digit."
+        );
+    }
+
     #[test]
     fn a_label_that_is_a_keyword_is_kept_as_typed() {
         let longest = format!("a{}", "9".repeat(39));
@@ -751,6 +827,7 @@ mod tests {
     #[test]
     fn any_other_label_is_refused_and_none_is_guessed_at() {
         let too_long = format!("a{}", "b".repeat(40));
+        let word_too_long = format!("5-{too_long}");
         for bad in [
             "",
             " ",
@@ -786,6 +863,29 @@ mod tests {
             "a\u{feff}",
             "\u{feff}0553",
             "a\nb",
+            // A ticket with no word behind it, or with something that is no word (D248).
+            "5-",
+            "#5-",
+            "5-1",
+            "5--a",
+            "5-_a",
+            "5-.a",
+            "5 -a",
+            "5- a",
+            "5-a b",
+            "5-a=b",
+            "5-a/b",
+            "5-#a",
+            "5-\u{e9}",
+            "5a-b",
+            "5_a",
+            "5.a",
+            "#-a",
+            "-a",
+            "##5-a",
+            "1234567-a",
+            "#0000005-a",
+            word_too_long.as_str(),
         ] {
             let e = label(bad).unwrap_err();
             assert_eq!(e.code, ValueCode::InvalidValue, "{bad:?}");
@@ -793,9 +893,9 @@ mod tests {
             assert_eq!(
                 e.message,
                 format!(
-                    "Label {} is not a label. Give a ticket, 1 to 6 digits with or without '#', or \
-                     a keyword of 1 to 40 letters, digits, '.', '_' and '-' that starts with a \
-                     letter.",
+                    "Label {} is not a label. Give a ticket, 1 to 6 digits with or without '#', alone or \
+                     with a word behind it, as in '0553-tests', or a keyword of 1 to 40 letters, \
+                     digits, '.', '_' and '-' that starts with a letter.",
                     quote(bad)
                 )
             );
@@ -803,8 +903,9 @@ mod tests {
         // Written out, with the value as given and not as normalized.
         assert_eq!(
             label(" #abc ").unwrap_err().message,
-            "Label ' #abc ' is not a label. Give a ticket, 1 to 6 digits with or without '#', or a \
-             keyword of 1 to 40 letters, digits, '.', '_' and '-' that starts with a letter."
+            "Label ' #abc ' is not a label. Give a ticket, 1 to 6 digits with or without '#', alone or with \
+             a word behind it, as in '0553-tests', or a keyword of 1 to 40 letters, digits, '.', '_' and \
+             '-' that starts with a letter."
         );
     }
 

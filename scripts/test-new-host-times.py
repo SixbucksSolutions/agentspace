@@ -257,6 +257,27 @@ with open(os.path.join(os.path.dirname(os.path.abspath(sys.argv[0])), "commit.tx
     COMMIT = handle.read()
 conf = config()
 me = H.name
+
+# What `lease create --help` says, by the CLI's age: a row for --for and one for --label, a row for --label alone, or neither.
+HELP = {
+    "for": "Usage: agentspace lease create --project <name>\n                               [--for <project>] [--label <text>]\n\n"
+           "  --for <project>       The project the lease's host is for.\n  --label <text>        What the lease is for.\n"
+           "  --ttl <duration>      How long.\n",
+    "label": "Usage: agentspace lease create --project <name>\n                               [--label <text>]\n\n"
+             "  --label <text>        What the lease is for.\n  --ttl <duration>      How long.\n",
+    "old": "Usage: agentspace lease create --project <name>\n\n  --ttl <duration>      How long.\n",
+}
+if NAME == "agentspace" and ARGS == ["lease", "create", "--help"]:
+    # Not in calls.jsonl, whose lease creates are the leases that were asked for.
+    note("helps.jsonl", args=ARGS, commit=COMMIT, host=me)
+    if me[-1] in conf.get("slow_help", []):
+        pause(conf.get("help_seconds", 3))
+    kind = conf.get("help", {}).get(COMMIT[:1], "for")
+    if kind == "fail":
+        print("agentspace: made to fail by the test", file=sys.stderr)
+        sys.exit(1)
+    sys.stdout.write(HELP[kind])
+    sys.exit(0)
 note("calls.jsonl", args=ARGS, commit=COMMIT, host=me, userprofile=str(H), home=os.environ.get("HOME"),
      ssh_dir=os.environ.get("AGENTSPACE_SSH_DIR"),
      names=sorted(k for k in os.environ if k.startswith(("AGENTSPACE_", "NEW_HOSTS_", "WINDOWS_FLEET_"))))
@@ -270,7 +291,13 @@ def read(name, default):
 
 
 def held():
-    return read("leases.json", {"leases": []})["leases"]
+    leases = read("leases.json", {"leases": []})["leases"]
+    if any("for" in x for x in leases) and conf.get("help", {}).get(COMMIT[:1], "for") != "for":
+        # As a program does that was built before #0664 (docs/state.md, What `for` adds), whatever it is asked to do.
+        print(json.dumps({"code": "internal", "message": "The lease records could not be read: the state file is not valid."}),
+              file=sys.stderr)
+        sys.exit(1)
+    return leases
 
 
 def write(name, value):
@@ -407,7 +434,8 @@ elif ARGS[:2] == ["lease", "create"]:
     write("disks.json", [ARGS[n + 1].split(":")[0] for n, x in enumerate(ARGS) if x == "--disk"])
     log(platform, steps())
     leases = held()
-    leases.append({"id": str(len(leases)), "state": "pending" if conf.get("pending_first") else "ready"})
+    leases.append({"id": str(len(leases)), "state": "pending" if conf.get("pending_first") else "ready"}
+                  | ({"for": option("--for")} if "--for" in ARGS else {}))
     write("leases.json", {"version": 0, "leases": leases})
     print(json.dumps(leases[-1]))
 else:
@@ -1223,6 +1251,96 @@ class Timing(Lab):
         self.assertEqual(first.wait(30), 0)
         self.assertIn("%s: The laptop built a commit's programs meanwhile" % ARM, self.read(first.log))
         self.assertEqual([c["nice"] for c in self.calls("xtask")], [os.nice(0) + 10] * 2)
+
+
+class LeaseNames(Lab):
+    """What a lease says its host is for, so that the host's name in EC2 is whole (#0664; D248). The label is the card, the
+    system and the name's number and letter, and the project is agentspace, when the CLI that is asked knows the flags."""
+
+    PAUSE = "0.1"
+
+    @staticmethod
+    def name_flags(args):
+        return {word: args[args.index(word) + 1] for word in ("--for", "--label") if word in args}
+
+    def asked(self, host):
+        """The flags of each lease that was asked for on a host, in the order of the calls."""
+        return [self.name_flags(c["args"]) for c in self.calls("lease", "create", host=host)]
+
+    def said_of_the_name(self, *texts):
+        return [line for text in texts for line in text.split("\n") if "EC2" in line and "name" in line.lower()]
+
+    def test_name_every_lease_at_make_size_restart_update_and_with_a_gpu(self):
+        relay = self.relay()
+        gpu, win = "v%s-gpu-01a" % CARD, "v%s-win-01a" % CARD
+        said = [self.make(systems="arm,gpu,win")]
+        for args in (("size", ARM, "--size", "l"), ("restart", ARM), ("update", ARM, "--commit", OLD)):
+            code, text = self.ec2(*args)
+            self.assertEqual(code, 0, text)
+            said.append(text)
+        flags = lambda name: {"--for": "agentspace", "--label": name[1:]}
+        self.assertEqual(self.asked(ARM), [flags(ARM)] * 4)
+        self.assertEqual(self.asked(gpu), [flags(gpu)])
+        self.assertEqual(self.asked(win), [flags(win)])
+        self.assertEqual(flags(gpu), {"--for": "agentspace", "--label": "%s-gpu-01a" % CARD})
+        self.assertEqual(self.said_of_the_name(self.read(relay.log), *said), [], "There is nothing to say of the name")
+        self.assertEqual(len(self.lines("helps.jsonl")), 7, "The help was not read before each lease, and before an update's stop")
+
+    def test_name_two_hosts_of_one_job_each_get_their_own_letter(self):
+        self.relay()
+        self.make("--against", OLD)
+        self.assertEqual((self.asked(ARM), self.asked(ARM_B)),
+                         ([{"--for": "agentspace", "--label": "%s-arm-01a" % CARD}],
+                          [{"--for": "agentspace", "--label": "%s-arm-01b" % CARD}]))
+
+    def test_name_an_older_commit_is_given_what_its_own_help_knows_and_it_is_said(self):
+        relay = self.relay()
+        self.conf(help={"b": "label"})
+        said = self.make("--against", OLD)
+        self.assertEqual(self.asked(ARM), [{"--for": "agentspace", "--label": "%s-arm-01a" % CARD}])
+        self.assertEqual(self.asked(ARM_B), [{"--label": CARD}])
+        of_name = self.said_of_the_name(said, self.read(relay.log))
+        self.assertTrue(of_name, "Nothing says that the name in EC2 will not be whole")
+        self.assertFalse([line for line in of_name if ARM + ":" in line], "The host with the newer CLI is named too")
+        self.conf(help={"b": "old"})
+        mark = len(self.read(relay.log))
+        code, text = self.ec2("update", ARM_B, "--commit", OLD)
+        self.assertEqual(code, 0, text)
+        self.assertEqual(self.asked(ARM_B)[-1], {})
+        self.assertTrue(self.said_of_the_name(text, self.read(relay.log)[mark:]),
+                        "Nothing says that the name in EC2 will not be whole")
+
+    def test_name_an_update_to_programs_that_could_not_read_the_hosts_leases_is_refused_and_it_still_retires(self):
+        self.relay()
+        self.make()
+        for kind in ("label", "old"):
+            self.conf(help={"b": kind})
+            began = len(self.lines("calls.jsonl"))
+            code, text = self.ec2("update", ARM, "--commit", OLD)
+            self.assertEqual(code, 1, text)
+            self.assertIn("older than v1.20", text)
+            self.assertEqual([c for c in self.lines("calls.jsonl")[began:] if c["args"][:1] in (["lease"], ["down"])], [],
+                             "The host was stopped, or asked for a lease")
+        self.assertEqual(self.ec2("restart", ARM)[0], 0, "It is no longer worked by the commit that it had")
+        self.assertEqual(self.ec2("retire", ARM)[0], 0)
+
+    def test_name_a_help_that_cannot_be_read_fails_its_host_and_asks_for_no_lease(self):
+        self.relay()
+        self.conf(help={"b": "fail"})
+        said = self.make("--against", OLD, code=1)
+        self.assertRegex(said, "(?im)^.*%s: FAILED.*help" % ARM_B, "The failure does not say that it is the help")
+        self.assertEqual(self.asked(ARM_B), [], "A lease was asked for with no help read")
+
+    def test_name_the_help_is_read_before_the_clock_starts(self):
+        self.relay()
+        self.conf(slow_help=["a"], help_seconds=4)
+        self.make()
+        self.assertEqual(self.ec2("restart", ARM)[0], 0)
+        rows = [json.loads(self.read(self.path("spool/times", n))) for n in os.listdir(self.path("spool/times"))
+                if n.startswith(ARM)]
+        self.assertEqual(len(rows), 2)
+        for row in rows:
+            self.assertLess(row["ready_s"], 3, "The time to ready holds the reading of the help")
 
 
 class Failures(Lab):
