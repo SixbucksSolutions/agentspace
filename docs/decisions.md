@@ -12252,7 +12252,7 @@ RFC 2119 keywords; the capitals are load-bearing. **Terry, 2026-12-29:** "do we 
 
 - **K1, every finished rule is on that adds more value than work, in every language that we use.** We start with all of them on. Each language has a linter, a formatter and, where one exists, a type checker.
 - **K2, the question for a rule is: does it report a real mistake in our code?** One that reports nothing MUST stay on. One that found at least one real mistake SHOULD stay on, with exemptions for the rest. One that reports only what is no mistake SHOULD be turned off.
-- **K3, an exemption MUST say why, beside it, and SHOULD be one line.** Code MUST NOT be made harder to read only to satisfy a rule. A stop for what cannot happen is right, and gets an exemption.
+- **K3, an exemption MUST say why, beside it, and SHOULD be one line.** Code MUST NOT be made harder to read only to satisfy a rule. A stop for what cannot happen is right, and gets an exemption. **A mend MUST NOT make anything print a value that it did not print before.** Many of our tests compare with a plain `assert!` so that a failure shows no instance ID and no token, and a rule asked for the form that shows both (dev lead 3, #0669).
 - **K4, a warning MUST fail the check, a compiler's MUST stop the build.** Versions are pinned, so a new rule comes in a commit of its own.
 - **K5, one command runs them all, `uv run check.py`,** and is run before every push.
 - **K6, a formatter comes in where it is worth it.** Nearly 900 patches, our plants, are cut from the text of our files, and go stale when it is laid out anew. The two stories concerned measure that first.
