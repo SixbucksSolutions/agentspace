@@ -1,4 +1,5 @@
 #!/bin/bash
+# shellcheck disable=SC2312  # `size` refuses a report with a value missing or 0; the other substitutions fill messages or lines to read.
 # Samples the used space of a new Linux host's root file system through its first provisioning run,
 # and works out the boot disk's size from the readings (D209 X16, #0568).
 #
@@ -35,14 +36,16 @@ marker=$top/var/lib/agentspace/bootstrapped
 patched=$top/run/agentspace/patched
 swap_file=$top/swapfile
 
-die() { echo "root-sample: $1" >&2; exit 1; }
+die() {
+  echo "root-sample: $1" >&2; exit 1
+}
 
 # Prints one sample line, or fails with nothing printed.
 take_sample() {
   local fs bs blocks free avail up swap=0 b=0 p=0
   fs=$(stat -f -c '%S %b %f %a' "$top/") || return 1
   read -r bs blocks free avail <<<"$fs"
-  read -r up _ < /proc/uptime
+  read -r up _ </proc/uptime
   if [ -f "$swap_file" ]; then swap=$(($(stat -c '%b * %B' "$swap_file" 2>/dev/null || echo 0))); fi
   if [ -f "$marker" ]; then b=1; fi
   if [ -e "$patched" ]; then p=1; fi
@@ -56,7 +59,7 @@ run() {
   mkdir -p "$dir" || die "cannot make $dir"
   while :; do
     # A write that fails, on a full disk above all, MUST NOT end the sampler: the report shows a gap.
-    if line=$(take_sample "$boot"); then echo "$line" >> "$samples"; fi
+    if line=$(take_sample "$boot"); then echo "$line" >>"$samples"; fi
     sleep 1
   done
 }
@@ -77,13 +80,14 @@ start() {
       echo "start_cloud_init=$(cloud-init status 2>/dev/null | head -1 | tr -cd 'a-z: ')"
       echo "start_deb_bytes=$(du -sb /var/cache/apt/archives 2>/dev/null | cut -f1)"
       echo "start_dpkg_unpacks=$(grep -c ' status unpacked ' /var/log/dpkg.log 2>/dev/null)"
-    } > "$dir/start"
+    } >"$dir/start"
   fi
   # Each start writes beside the file under a name of its own, since two can run at once.
+  # shellcheck disable=SC2015  # It MUST end when either of the two fails.
   install -m 0755 "$0" "$program.$$" && mv -f "$program.$$" "$program" || die "cannot write $program"
   # Started before the rest of a boot, so the restart that the patch run asks for hides as little as it can:
   # the shutdown from its start, and the boot until the root file system can be written.
-  cat > "$unit.$$" <<UNIT || die "cannot write the unit"
+  cat >"$unit.$$" <<UNIT || die "cannot write the unit"
 [Unit]
 Description=Samples the root file system on a throwaway host (D209 X16)
 DefaultDependencies=no
@@ -108,12 +112,14 @@ UNIT
   before=$(lines)
   for _ in 1 2 3 4 5 6 7 8 9 10; do
     sleep 1
-    if [ "$(lines)" -gt "$before" ]; then echo "root-sample: sampling"; exit 0; fi
+    if [ "$(lines)" -gt "$before" ]; then
+      echo "root-sample: sampling"; exit 0
+    fi
   done
   die "the sampler wrote no sample in 10 seconds"
 }
 
-lines() { if [ -f "$samples" ]; then wc -l < "$samples"; else echo 0; fi; }
+lines() { if [ -f "$samples" ]; then wc -l <"$samples"; else echo 0; fi; }
 
 # What one more kernel takes when a later patch run puts it beside the running one: the root file system's
 # share of the running kernel's packages, its version's own folders with them, and those packages' .deb
@@ -126,10 +132,13 @@ kernel_share() {
   echo "kernels=$(dpkg-query -W -f '${db:Status-Abbrev}\n' 'linux-image-[0-9]*' 2>/dev/null | grep -c '^ii')"
   # The names have no blanks, so the list is split into words.
   # shellcheck disable=SC2086
-  echo "kernel_root_bytes=$({ dpkg -L $packages; find "/usr/lib/modules/$version"; } 2>/dev/null \
-    | sed 's#^/lib/#/usr/lib/#' | grep -v '^/boot/' | sort -u | tr '\n' '\0' | xargs -0 stat -c '%F|%b|%B|%n' 2>/dev/null \
-    | awk -F'|' -v a="$abi" '$1 ~ /regular/ || ($1 == "directory" && index($4, a)) {s += $2 * $3} END {printf "%.0f\n", s}')"
-  # shellcheck disable=SC2086
+  echo "kernel_root_bytes=$({
+    dpkg -L $packages
+    find "/usr/lib/modules/$version"
+  } 2>/dev/null |
+    sed 's#^/lib/#/usr/lib/#' | grep -v '^/boot/' | sort -u | tr '\n' '\0' | xargs -0 stat -c '%F|%b|%B|%n' 2>/dev/null |
+    awk -F'|' -v a="$abi" '$1 ~ /regular/ || ($1 == "directory" && index($4, a)) {s += $2 * $3} END {printf "%.0f\n", s}')"
+  # shellcheck disable=SC2086  # The names have no blanks here either.
   echo "kernel_deb_bytes=$(apt-cache show --no-all-versions $packages 2>/dev/null | awk '/^Size:/ {s += $2} END {printf "%.0f\n", s}')"
   echo "kernel_boot_bytes=$(du -cB1 /boot/*"$version" 2>/dev/null | tail -1 | cut -f1)"
   echo "kernel_packages=$(wc -w <<<"$packages")"
@@ -143,7 +152,7 @@ report() {
   echo "root-sample report 1"
   echo "report_epoch=$EPOCHSECONDS"
   echo "arch=$(uname -m)"
-  echo "os=$(. /etc/os-release; echo "$PRETTY_NAME")"
+  echo "os=$(. /etc/os-release && echo "$PRETTY_NAME")"
   echo "kernel=$(uname -r)"
   cat "$dir/start" 2>/dev/null
   echo "sampler=$(systemctl is-active "$name.service" 2>/dev/null)"
@@ -229,7 +238,7 @@ size() {
   [ $# -ge 1 ] || die "size needs at least one report file"
   local f n worst=0
   for f in "$@"; do
-    n=$(tr -d '\r' < "$f" | awk -F= '
+    n=$(tr -d '\r' <"$f" | awk -F= '
       { v[$1] = $2 }
       END {
         split("disk_bytes partition_bytes fs_blocks fs_block_size journal_blocks peak_used end_used kernel_root_bytes kernel_deb_bytes end_avail end_size end_swap end_bootstrapped end_patched end_epoch report_epoch", need, " ")
@@ -263,6 +272,9 @@ size() {
 
 case ${1:-} in
   run | start | report | stop) "$1" ;;
-  size) shift; size "$@" ;;
+  size)
+    shift
+    size "$@"
+    ;;
   *) die "usage: root-sample.sh start | report | stop | size <report file>..." ;;
 esac
