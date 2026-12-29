@@ -425,7 +425,7 @@ try {
   }
 
   $recorded = Get-CcStateCanonical $lab
-  Test-Cc "$(Get-FrId) ($state): None of the usage errors and bad values above made a lease record (plant fr11-any-name-taken)" {
+  Test-Cc "$(Get-FrId) ($state): None of the usage errors and bad values above made a lease record (no plant: a name that fr11 lets through is refused by the state file's schema, so no record is made under it either)" {
     if ($recorded -cne 'absent') { return 'There is a lease state file after lines that were all refused' }
     $true
   }
