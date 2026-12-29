@@ -610,8 +610,13 @@ class Host:
         args = ["--project", self.name, "--platform", self.platform, "--size", size, "--ttl", "5h", "--wait"]
         for disk in self.host.get("disks", []):
             args += ["--disk", disk]
+        card, rest = self.name[1:].split("-", 1)  # This program made the name, from just these.
+        program = self.bin / f"agentspace{END}"
+        said = fleet.whose(fleet.helped(*run([program, "lease", "create", "--help"], env=self.env, cwd=self.home)), card, rest)
+        if "--for" not in said:
+            say(f"{clock()} {self.name}: {fleet.NOT_WHOLE}")
         began = time.monotonic()
-        lease = self.lease_cli("lease", "create", *args, *(["--gpu", gpu] if gpu else []), seconds=READY_SECONDS)
+        lease = self.lease_cli("lease", "create", *args, *said, *(["--gpu", gpu] if gpu else []), seconds=READY_SECONDS)
         while lease.get("state") == "pending":
             if time.monotonic() - began > READY_SECONDS:
                 raise Trouble("Its lease was not ready within 45 minutes")

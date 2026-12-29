@@ -67,6 +67,11 @@ $N retire <host> ...
 A host's name is `v<card>-<arm|amd|win|gpu>-<nn><letter>`. The letters of one `make` go `a` for `--commit`, `b` for
 `--against`, and on in turns with `--times`. `compare-hosts.py` and `secret-places.py` take these names.
 
+**In the EC2 console a host reads `agentspace - project: agentspace - Linux/arm64 - #0660-arm-01a`**, since each lease is asked
+for with `--for agentspace --label <card>-<system>-<nn><letter>` ([D248](decisions.md#d248-a-throwaway-hosts-name-in-ec2-says-whom-it-is-for-and-what-it-is)).
+A commit older than v1.20 knows less of that. Its host's name then says less, and the relay says so. A bare host has no lease,
+and no such name.
+
 | System | Platform | Size when none is named |
 |---|---|---|
 | `arm` | `linux/arm64` | `m` |

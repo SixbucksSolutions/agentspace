@@ -277,14 +277,37 @@ def leases(project):
     return found
 
 
-def leased(project, ttl):
-    """A ready lease of the project: the one that is there, one that is on its way, or a new one."""
+NOT_WHOLE = "The programs that ask for its lease are older than v1.20, so its name in EC2 will not be whole"
+
+
+def helped(code, out, err):
+    """The text that `lease create --help` gave. One that cannot be read is a failure, and never taken for an old CLI's."""
+    if code != 0 or "--project <" not in out:
+        words = " ".join((err.strip() or out.strip()).split())[-300:] or "it said nothing"
+        raise Trouble(f"The help of lease create could not be read: {'No end in time' if code is None else f'Exit {code}'}: {mask(words)}")
+    return out
+
+
+def whose(help_text, card, host):
+    """The arguments that say whom a lease's host is for and what it is, as far as the CLI with this help knows them, so that
+    its name in EC2 reads `agentspace - project: agentspace - Win/amd64 - #0660-win-11` (D248). new-host-times.py uses it too."""
+    if re.search(r"^ *--for <", help_text, re.M):
+        return ["--for", "agentspace", "--label", f"{card}-{host}"]
+    return ["--label", card] if re.search(r"^ *--label <", help_text, re.M) else []
+
+
+def leased(fleet, number, ttl):
+    """A ready lease of the host's project: the one that is there, one that is on its way, or a new one."""
+    project = fleet.project(number)
     until = time.monotonic() + READY_SECONDS
     there = leases(project)
     lease = next((x for state in ("ready", "pending") for x in there if x["state"] == state), None)
     if lease is None:
+        said = whose(helped(*run([AGENTSPACE, "lease", "create", "--help"])), fleet.card, f"win-{number}")
+        if "--for" not in said:
+            say(f"{clock()} {number}: {NOT_WHOLE}")
         lease = agentspace("Lease create", "lease", "create", "--project", project, "--platform", PLATFORM, "--size", "xl",
-                           "--ttl", ttl, "--label", "windows-tests", "--wait", seconds=READY_SECONDS + 300)
+                           "--ttl", ttl, *said, "--wait", seconds=READY_SECONDS + 300)
     while lease.get("state") == "pending":
         if time.monotonic() > until:
             raise Trouble("Its lease was not ready within 30 minutes")
@@ -313,7 +336,7 @@ def answers(alias):
 
 
 def wake(fleet, number, ttl="8h"):
-    leased(fleet.project(number), ttl)
+    leased(fleet, number, ttl)
     answers(fleet.alias(number))
     return "Awake"
 
@@ -344,7 +367,7 @@ def make(fleet, number, ttl, awake):
         agentspace("Project create", "project", "create", project, "--platform", PLATFORM, "--repository", f"SixbucksSolutions/{project}")
         if not host["made"]:  # It costs from here on, whatever becomes of it.
             fleet.change(number, made=datetime.datetime.now().astimezone().isoformat(timespec="seconds"))
-    leased(project, ttl)
+    leased(fleet, number, ttl)
     fleet.change(number, state="made")
     say(f"{clock()} {number}: Made")
     try:
