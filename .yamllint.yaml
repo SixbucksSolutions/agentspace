@@ -1,0 +1,2 @@
+# Every rule of yamllint is on (D250 K1). One that is off or changed here says why.
+extends: default
