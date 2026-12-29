@@ -10,7 +10,9 @@
 # test-host-name-tags.ps1's here.
 #
 # - A label is a ticket, 1 to 6 digits with or without one `#`, kept as `#` and at least four digits, or a keyword of 1
-#   to 40 letters, digits, `.`, `_` and `-` that starts with a letter, kept as typed. Anything else is invalid_value.
+#   to 40 letters, digits, `.`, `_` and `-` that starts with a letter, kept as typed. From v1.20 (#0664; D248) a ticket MAY
+#   have a word behind it, `-` and then a word by the rule of a keyword: the ticket is kept in its normal form and the word
+#   as typed. Anything else is invalid_value.
 # - It goes with every other flag of `create`, and is in no pair.
 # - The member `label` stands in the record and in every document of a lease made with it, right before `ttl_seconds`,
 #   and on no other lease.
@@ -28,10 +30,14 @@
 #                   and that none of them gives a plain lease one.
 #   LB97            Records written before the member existed.
 #   LB98 to LB112   What a ready create calls its host.
+#   LB113 to LB134  Values with a word behind a ticket, or near to it, that are no label, and that none made a record.
+#   LB135 to LB147  Every accepted form of a ticket with a word behind it, in the document, the record and the list.
+#   LB148 to LB153  Such a label on a ready lease: get, renew, touch and release, and what it calls the host.
+# LB113 on stand last, so that the numbers before them are as v1.15 had them.
 #
-# Plants (docs/conformance.md, "v1.15-T02-S15's cases and plants"): each result names, as `(plant <tag>)`, the plants it
-# certainly fails on, and not every one, or says why it has none. lb1 to lb9 are this lane's patches, and lb10 to lb18 the
-# operator lane's.
+# Plants (docs/conformance.md, "v1.15-T02-S15's cases and plants" and "E1.20-T00-S03's cases and plants"): each result
+# names, as `(plant <tag>)`, the plants it certainly fails on, and not every one, or says why it has none. lb1 to lb9 and
+# lb19 to lb22 are this lane's patches, and lb10 to lb18 the operator lane's.
 #
 # HOW A `#` REACHES THE PROGRAM. No shell is between this check and the lease CLI: the harness starts the program with
 # .NET's ProcessStartInfo.ArgumentList, which puts an argument in double quotes only when it is empty or holds whitespace
@@ -88,7 +94,7 @@ $turnNeedsPlan = "Option --turn needs a plan, from --plan or --epic. $help"
 # The value error; $Given is the value as a message quotes it, a control character as an escape.
 function Get-LbNotLabelMessage {
   param([Parameter(Mandatory)][AllowEmptyString()][string]$Given)
-  "Label '$Given' is not a label. Give a ticket, 1 to 6 digits with or without '#', or a keyword of 1 to 40 letters, digits, '.', '_' and '-' that starts with a letter."
+  "Label '$Given' is not a label. Give a ticket, 1 to 6 digits with or without '#', alone or with a word behind it, as in '0553-tests', or a keyword of 1 to 40 letters, digits, '.', '_' and '-' that starts with a letter."
 }
 
 # --- What a check compares -----------------------------------------------------------------------------------------
@@ -495,16 +501,17 @@ try {
   $r = Invoke-LbLease -Arguments @('create', '--help')
   $rows = @(
     "  --label <text>        What the lease is for, which its host's name in the console shows:"
-    '                        a ticket, as in 0553, kept as #0553, or a keyword of up to 40'
-    "                        letters, digits, '.', '_' and '-' that starts with a letter, as in"
-    '                        security_test. Unquoted, a shell reads #0553 as a comment.'
+    '                        a ticket, as in 0553, kept as #0553, alone or with a word behind'
+    '                        it, as in 0553-tests, or a keyword of up to 40 letters, digits,'
+    "                        '.', '_' and '-' that starts with a letter, as in security_test."
+    '                        Unquoted, a shell reads #0553 as a comment.'
   )
   $p = New-LbProblems
   if ($r.ExitCode -ne 0) { $p.Add("Exit $($r.ExitCode), not 0") }
   $said = [string]$r.Stdout
   if ([regex]::Matches($said, '(?m)^  --label ').Count -ne 1) { $p.Add('The help does not have one row for --label') }
-  if (-not $said.Contains("`n" + ($rows -join "`n") + "`n  --ttl <duration> ")) { $p.Add('The rows of --label are not the four of the spec, right before --ttl''s') }
-  Complete-ConformanceCheck -Name "$id ($create, Help): create --help says what a label is, in four rows right before --ttl's (plant lb9-help-no-label)" -Problems $p
+  if (-not $said.Contains("`n" + ($rows -join "`n") + "`n  --ttl <duration> ")) { $p.Add('The rows of --label are not the five of the spec, right before --ttl''s') }
+  Complete-ConformanceCheck -Name "$id ($create, Help): create --help says what a label is, in five rows right before --ttl's (plant lb9-help-no-label)" -Problems $p
 
   # ===== Pending and ready leases, through every command: they need the throwaway CA =====
 
@@ -652,6 +659,109 @@ foreach ($arm in @(
     Set-LbHost -Lab $lab -Platform $sub.Platform -Size $sub.Size -Leases @(& $sub.Leases)
     return , (Get-LbNamedProblems -Lab $lab -Extra $sub.Extra -Stored $sub.Stored -Name $sub.Name -Number $sub.Number -Platform $sub.Platform -Size $sub.Size)
   }
+}
+
+# ===== A ticket with a word behind it (from v1.20, #0664; D248) =====
+
+$script:LbNext = 112
+$lab = $null
+try {
+  $lab = New-ConformanceHome
+  [void](Enable-ConformanceQuietSsh -ConformanceHome $lab)  # As in the first home (D171 G4; D172 K7).
+  $script:LbLab = $lab
+  $script:LbStandIn = New-PvStandIn -Lab $lab -Name 'label'
+  Set-ConformanceListedElsewhere -ConformanceHome $lab -Name 'lbcase'
+  $W = @('create', '--project', 'lbcase')
+  $none = '(no plant: no lb plant changes what this line is refused for)'
+  $word = '(plant lb22-word-first-anything)'
+
+  foreach ($c in @(
+      @{ V = '5-'; Why = 'a - with no word behind it' }
+      @{ V = '#5-'; Why = 'the same after a #' }
+      @{ V = '5-1'; Why = 'a word that starts with a digit'; Plant = $word }
+      @{ V = '5--a'; Why = 'a word that starts with a -'; Plant = $word }
+      @{ V = '5-_a'; Why = 'a word that starts with an _'; Plant = $word }
+      @{ V = '5-.a'; Why = 'a word that starts with a .'; Plant = $word }
+      @{ V = '5 -a'; Why = 'a space before the -' }
+      @{ V = '5- a'; Why = 'a space behind the -' }
+      @{ V = '5-a b'; Why = 'a space inside the word' }
+      @{ V = '5-a#'; Why = 'a # inside the word' }
+      @{ V = '5-a/b'; Why = 'a slash inside the word' }
+      @{ V = '5_a'; Why = 'an _ where the - stands' }
+      @{ V = '5#-a'; Why = 'a # after the number' }
+      @{ V = '#-a'; Why = 'a # with no number' }
+      @{ V = '##5-a'; Why = 'two # before the number' }
+      @{ V = '1234567-a'; Why = 'a ticket of seven digits' }
+      @{ V = '#1234567-a'; Why = 'the same after a #' }
+      @{ V = '5-' + ('b' * 41); Why = 'a word of 41 characters, one more than it may have' }
+      @{ V = '-a'; Why = 'a - first, with no number before it' }
+      @{ V = "5-caf$([char]0xE9)"; Shown = '5-caf<U+00E9>'; Why = 'a word with a letter that is not ASCII' }
+      @{ V = "5-$([char]0xE9)"; Shown = '5-<U+00E9>'; Why = 'a word whose first letter is not ASCII' })) {
+    $shown = if ($c.ContainsKey('Shown')) { $c.Shown } else { $c.V }
+    $plant = if ($c.ContainsKey('Plant')) { $c.Plant } else { $none }
+    Test-LbError "$(Get-LbId) ($label): $(Format-ConformanceLine (@('lease') + $W + @('--label', $shown))) is invalid_value on field label, exit 2, with the one message: $($c.Why) $plant" ($W + @('--label', $c.V)) -Code invalid_value -Field label -Message (Get-LbNotLabelMessage $c.V)
+  }
+  $recorded = Get-CcStateCanonical $lab
+  Test-Cc "$(Get-LbId) ($state): None of the values with a word behind a ticket that were refused made a lease record $word" {
+    if ($recorded -cne 'absent') { return 'There is a lease state file after lines that were all refused' }
+    $true
+  }
+
+  $inBoth = 'lb6-not-in-document, lb7-not-in-record'
+  $drop = 'lb19-word-dropped'
+  $longWord = 'a' + ('9' * 39)
+  foreach ($c in @(
+      @{ V = '0660-win-11'; L = '#0660-win-11'; Plant = "$drop, $inBoth" }
+      @{ V = '#0660-win-11'; L = '#0660-win-11'; Plant = "$drop, $inBoth" }
+      @{ V = '660-win-11'; L = '#0660-win-11'; Plant = "$drop, lb20-word-ticket-not-padded, $inBoth" }
+      @{ V = '5-A'; L = '#0005-A'; Plant = "$drop, lb20-word-ticket-not-padded, lb21-word-lowercased, $inBoth" }
+      @{ V = '12345-x'; L = '#12345-x'; Plant = "$drop, $inBoth" }
+      @{ V = '000005-a'; L = '#0005-a'; Plant = "$drop, $inBoth" }
+      @{ V = '012345-x'; L = '#12345-x'; Plant = "$drop, $inBoth" }
+      @{ V = '0-a'; L = '#0000-a'; Plant = "$drop, lb20-word-ticket-not-padded, $inBoth" }
+      @{ V = '#0660-Win_11.b-'; L = '#0660-Win_11.b-'; Plant = "$drop, lb21-word-lowercased, $inBoth" }
+      @{ V = "#999999-$longWord"; L = "#999999-$longWord"; Plant = "$drop, $inBoth" }
+      @{ V = "`t660-win-11 "; L = '#0660-win-11'; Plant = "$drop, $inBoth"; Shown = '\t660-win-11 ' })) {
+    $id = Get-LbId
+    $shown = if ($c.ContainsKey('Shown')) { $c.Shown } else { $c.V }
+    $p = Get-LbTakenProblems -Extra @('--label', $c.V) -Label $c.L
+    Complete-ConformanceCheck -Name "$id ($label; $fields): $(Format-ConformanceLine (@('lease') + $W + @('--label', $shown))) is the ticket and word $($c.L), in the document create prints, the record and the list, right after size and right before ttl_seconds (plants $($c.Plant))" -Problems $p
+  }
+  $id = Get-LbId
+  $p = Get-LbTakenProblems -Extra @('--LABEL=0660-arm-01a') -Label '#0660-arm-01a'
+  Complete-ConformanceCheck -Name "$id ($label; $fields): $(Format-ConformanceLine (@('lease') + $W + @('--LABEL=0660-arm-01a'))) is the ticket and word #0660-arm-01a, the flag in any case and with = (plants $drop, $inBoth)" -Problems $p
+  $id = Get-LbId
+  $p = Get-LbTakenProblems -Extra @('--label', 'x-5') -Label 'x-5'
+  Complete-ConformanceCheck -Name "$id ($label; $fields): $(Format-ConformanceLine (@('lease') + $W + @('--label', 'x-5'))) is the keyword x-5, which starts with a letter and so is no ticket (plants $inBoth)" -Problems $p
+
+  $kept = "(plants $drop, $inBoth)"
+  if (-not $lab.CaReady) {
+    Write-ConformanceResult -Name "$create`: What get, renew, touch and release do with a label of a ticket and a word" -Status SKIPPED -Reason "No throwaway CA could be made: $($lab.CaReason)"
+  } else {
+    [void](Set-LpHosts -Lab $lab -Records @((New-LpHostRecord -Project 'lbready' -InstanceType $script:LpPlatform['linux/arm64'].Type['m'])))
+    [void](Add-ConformanceHolderLease -ConformanceHome $lab -Project 'lbready')
+    $read = New-LbLease -Project 'lbready' -Extra @('--label', '0660-win-11')
+    Complete-ConformanceCheck -Name "$(Get-LbId) ($create): A ready lease made with --label 0660-win-11 holds #0660-win-11 in its document and its record $kept" -Problems (Get-LbLeaseProblems -Run $read.Run -State ready -Label '#0660-win-11')
+    Test-LbKept "$(Get-LbId) (lease-api.md#agentspace-lease-get): get of that lease reads the stored label back and prints the document create printed $kept" $read get -State ready -Label '#0660-win-11' -Same
+    Test-LbKept "$(Get-LbId) (lease-api.md#agentspace-lease-renew): renew --ttl 2h keeps a label of a ticket and a word (plants $drop, $inBoth, lb8-renew-drops)" $read renew -Extra @('--ttl', '2h') -State ready -Label '#0660-win-11'
+    Test-LbKept "$(Get-LbId) (lease-api.md#agentspace-lease-touch): touch keeps a label of a ticket and a word $kept" $read touch -State ready -Label '#0660-win-11'
+    Test-LbKept "$(Get-LbId) (lease-api.md#agentspace-lease-release): release keeps a label of a ticket and a word $kept" $read release -State released -Label '#0660-win-11'
+  }
+} catch {
+  Write-ConformanceResult -Name 'test-label.ps1: The check of a ticket and a word ran to its end without an unexpected error' -Status FAIL -Reason "$(ConvertTo-ConformanceMasked $_.Exception.Message) at line $($_.InvocationInfo.ScriptLineNumber)"
+} finally {
+  if ($lab) {
+    try { Clear-PvCleanup -Lab $lab } catch { }
+    Remove-ConformanceHome -ConformanceHome $lab
+  }
+}
+
+$script:LbNext = 152
+Use-PvLab -Name "LB153 ($named; D248): A ready create with --label 0660-arm-01a names its host by #0660-arm-01a, the ticket and its word, and not by the number (plants lb16-number-over-label, lb19-word-dropped, lb6-not-in-document, lb7-not-in-record)" -Body {
+  param($lab)
+  Set-LbList -Lab $lab
+  Set-LbHost -Lab $lab
+  return , (Get-LbNamedProblems -Lab $lab -Extra @('--label', '0660-arm-01a') -Stored '#0660-arm-01a' -Name '#0660-arm-01a')
 }
 
 Exit-ConformanceRun
