@@ -60,9 +60,11 @@ reload() {
   timeout -s KILL 10 systemctl reload-or-restart ssh.service
 }
 
-# Puts a copy of the file $1 at $2, with its mode and owner, or a link to it when there is no room for a copy.
+# Puts a copy of the file $1 at $2, with its mode and owner, or a link to it when there is no room for a copy. What is at $2
+# MUST go first: a run that was killed can have left a link there, and a write to it would change a set's own file.
 # `sync -d <file>` MUST NOT become a plain `sync <file>`: Ubuntu 26.04's writes out every disk of the host.
 copy() {
+  rm -f "$2"
   if cp -pT "$1" "$2" 2>/dev/null && sync -d "$2"; then return 0; fi
   rm -f "$2" && ln -T "$1" "$2"
 }

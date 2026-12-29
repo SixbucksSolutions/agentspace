@@ -59,10 +59,16 @@ case "$*" in
   reload-or-restart*) /usr/bin/cat "$root/etc/ssh/agentspace_ca.pub" "$root"/etc/ssh/sshd_config.d/*.conf >$d/running 2>/dev/null ;;
 esac
 exit 0""",
+    # A full disk: cp makes its target, or empties one that is there, and then finds no room. A link needs none, but the new
+    # files lie on another disk.
+    "cp": """if [ ! -e $d/full ]; then exec /usr/bin/cp "$@"; fi
+: >"${@: -1}"; echo "cp: No space left on device" >&2; exit 1""",
+    "ln": """if [ -e $d/full ] && [[ "${@: -2:1}" == */tmp/tmp.* ]]; then echo "ln: Invalid cross-device link" >&2; exit 1; fi
+exec /usr/bin/ln "$@" """,
     "dpkg-query": "exit 1",
     "apt-get": "exit 97",
 }
-WRAPPED = ("mv", "cp", "ln", "rm", "install", "sync", "mkdir", "mktemp", "cmp", "flock", *STUBS)
+WRAPPED = ("mv", "rm", "install", "sync", "mkdir", "mktemp", "cmp", "flock", *STUBS)
 
 
 class Host:
@@ -83,6 +89,7 @@ class Host:
         for name in WRAPPED:
             self.write(self.bin + "/" + name, WRAP.format(d=self.d), 0o755)
         self.write(self.d + "/settings", settings)
+        self.sets = []
         self.write(self.root + "/proc/4242/cmdline", "sshd: /usr/sbin/sshd -D [listener] 0 of 10-100 startups")
         for name in ("install.sh", "agentspace-sshd-restore"):
             shutil.copyfile(os.path.join(SYSTEM, name), self.system + "/" + name)
@@ -140,6 +147,34 @@ class Host:
         )
         self.err = r.stderr
         return r.returncode
+
+    def disk(self, full):
+        """Fills the disk, or makes room on it."""
+        if full:
+            self.write(self.d + "/full", "")
+        elif os.path.exists(self.d + "/full"):
+            os.remove(self.d + "/full")
+
+    def hold(self):
+        """Notes each file of the sets that are there. It is held open, so that its bytes can be read after it is deleted."""
+        for folder in (self.kept, self.open):
+            for name in os.listdir(folder) if os.path.isdir(folder) else ():
+                fh = open(folder + "/" + name, "rb")
+                self.sets.append((fh, fh.read(), folder + "/" + name))
+
+    def changed(self):
+        """The files of the noted sets whose bytes are not the ones from before."""
+        found = []
+        for fh, data, path in self.sets:
+            fh.seek(0)
+            if fh.read() != data:
+                found.append(path)
+        return found
+
+    def done(self):
+        for fh, _, _ in self.sets:
+            fh.close()
+        shutil.rmtree(self.top, ignore_errors=True)
 
     def steps(self):
         with open(self.d + "/steps") as fh:
@@ -201,11 +236,14 @@ class CutBase(unittest.TestCase):
         with open(key + ".pub") as fh:
             Host.key = fh.read().strip()
 
-    def every(self, first, then, allowed, kinds="ba", **host):
+    def every(self, first, then, allowed, kinds="ba", full=(False, False), **host):
         """Ends `first` at every point and runs each of `then`, `newer` and `old` being an install of files that say so. The
         live files, the kept set and the last exit status MUST be one of `allowed`, and nothing is left beside them. ssh.service runs with the files that are live, or was
-        never reloaded. `refused` in `then` is an install of files that sshd does not take."""
+        never reloaded. NO RUN CHANGES A BYTE OF A SET THAT IS THERE. `full` says whether the disk is full for the first run and
+        for the next ones. `refused` in `then` is an install of files that sshd does not take."""
         whole = Host(self.folder, **host)
+        self.addCleanup(whole.done)
+        whole.disk(full[0])
         whole.run(first)
         points = [k + str(i + 1) for i in range(len(whole.steps())) for k in kinds]
         self.assertGreater(len(points), 20, "the run was seen")
@@ -213,7 +251,12 @@ class CutBase(unittest.TestCase):
         def one(at):
             h = Host(self.folder, **host)
             try:
+                h.hold()
+                h.disk(full[0])
                 h.run(first, at)
+                changed = h.changed()
+                h.hold()
+                h.disk(full[1])
                 step = h.steps()[-1].replace(h.root, "")
                 rc = 0
                 for what in then:
@@ -222,11 +265,13 @@ class CutBase(unittest.TestCase):
                     if what == "refused":
                         h.stage("newer", "REFUSED")
                     rc = h.run("restore" if what == "restore" else "install")
-                right = (h.files(), h.kept_files(), rc) in allowed and h.left() == "nothing"
+                    changed += h.changed()
+                    h.hold()
+                right = (h.files(), h.kept_files(), rc) in allowed and h.left() == "nothing" and not changed
                 right = right and h.running() in ("none", h.files().split("/")[0])
                 return right, (h.files(), h.kept_files(), rc, h.running(), h.left()), at + " " + step, h.err[-300:]
             finally:
-                shutil.rmtree(h.top, ignore_errors=True)
+                h.done()
 
         with concurrent.futures.ThreadPoolExecutor(8) as pool:
             got = list(pool.map(one, points))
@@ -306,6 +351,35 @@ class FailedChecksCut(CutBase):
 
     def test_old_files_that_sshd_refuses_then_a_restore(self):
         self.every("install", ["restore"], {(KEPT, KEPT, 0)}, kept=NAMES, old_mark="REFUSED")
+
+
+class FullDisk(CutBase):
+    """The disk has no room for the run that is killed, or for the next one, or for both: files are put in place by links."""
+
+    def test_a_restore_then_a_restore_with_room(self):
+        self.every("restore", ["restore"], {(KEPT, KEPT, 0)}, full=(True, False), kept=NAMES)
+
+    def test_a_restore_then_an_install_with_room(self):
+        allowed = {(NEW, OLD, 0), (NEW, KEPT, 0)}
+        self.every("restore", ["install"], allowed, full=(True, False), kept=NAMES)
+
+    def test_a_restore_then_a_restore_on_a_full_disk(self):
+        self.every("restore", ["restore"], {(KEPT, KEPT, 0)}, full=(False, True), kept=NAMES)
+
+    def test_a_restore_and_the_next_one_on_a_full_disk(self):
+        self.every("restore", ["restore"], {(KEPT, KEPT, 0)}, full=(True, True), kept=NAMES)
+
+    def test_an_install_then_a_restore_on_a_full_disk(self):
+        allowed = {(OLD, KEPT, 0), (KEPT, KEPT, 0), (OLD, OLD, 0)}
+        self.every("install", ["restore"], allowed, full=(False, True), kept=NAMES)
+
+    def test_an_install_on_a_full_disk_then_one_with_room(self):
+        self.every("install", ["install"], {(NEW, OLD, 0)}, full=(True, False), kept=NAMES)
+
+    def test_an_install_then_one_on_a_full_disk(self):
+        # The new files lie on another disk, so none can be linked, and nothing is changed.
+        allowed = {(OLD, KEPT, 1), (NEW, OLD, 1)}
+        self.every("install", ["install"], allowed, full=(False, True), kept=NAMES)
 
 
 class Signalled(CutBase):
