@@ -614,7 +614,8 @@ def head(spool: pathlib.Path, hosts: list[str], sha: str, patch: str | None) -> 
     hashes: dict[str, dict[str, str]] = {}
     for host in hosts:
         result = results.get((host, entry["name"]))
-        for line in result.get("cleared") or [] if result else []:
+        cleared: list[str] = (result or {}).get("cleared") or []
+        for line in cleared:
             print(f"{host}: {line}")
         if result and result.get("exit") == 0 and result.get("hashes"):
             hashes[host] = result["hashes"]

@@ -112,10 +112,11 @@ def put(path: pathlib.Path, data: bytes) -> None:
     move(part, path)
 
 
-def move(source: pathlib.Path, target: pathlib.Path) -> None:  # noqa: RET503  # The last turn returns or raises
+def move(source: pathlib.Path, target: pathlib.Path) -> None:
     for left in range(50, -1, -1):
         try:
-            return os.replace(source, target)
+            os.replace(source, target)
+            return
         except PermissionError:
             if not left:
                 raise
