@@ -62,7 +62,12 @@ function New-OperatorStandIn {
   $dir = Join-Path $ConformanceHome.Root 'standins'
   New-Item -ItemType Directory -Force -Path (Assert-ConformancePath -ConformanceHome $ConformanceHome -Path $dir) | Out-Null
   $path = Join-Path $dir "$Name.cmd"
-  Set-Content -LiteralPath (Assert-ConformancePath -ConformanceHome $ConformanceHome -Path $path) -Encoding ascii -Value (@('@echo off', "echo %~1 %~2 >>`"%~dp0$Name-calls.log`"") + $Body)
+  # Two of a program's calls MAY run at the same moment, as a set-up's two connections do, and cmd.exe opens the log for
+  # itself alone: the second call was then not logged, and said so on stderr. So it is tried until it is written.
+  $logged = @(
+    '@echo off', 'setlocal DisableDelayedExpansion', 'set "standin_call=%~1 %~2"', 'setlocal EnableDelayedExpansion', ':log',
+    "2>nul (>>`"%~dp0$Name-calls.log`" echo !standin_call! ) || goto log", 'endlocal', 'endlocal')
+  Set-Content -LiteralPath (Assert-ConformancePath -ConformanceHome $ConformanceHome -Path $path) -Encoding ascii -Value ($logged + $Body)
   # The full, long form of the path, as it was returned before the check moved to the write.
   return (Assert-ConformancePath -ConformanceHome $ConformanceHome -Path $path)
 }
