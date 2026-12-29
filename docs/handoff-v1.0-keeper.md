@@ -454,4 +454,7 @@ RFC 2119 keywords; the capitals are load-bearing. From v1.14 (D197 A1, A2;
 
 ## Once a week: the disks on stopped hosts
 
+**Once a week the keeper MUST look whether Amazon has a Windows Server 2028 image** (D246 T4): one read in us-east-2, `aws ssm get-parameters-by-path --path /aws/service/ami-windows-latest --region us-east-2 --query "Parameters[].Name"`,
+for a name that begins `/aws/service/ami-windows-latest/Windows_Server-2028`. When there is one, it MUST tell the architect and Terry at once; when there is none, it says nothing.
+
 **From v1.16-T02's install, the keeper MUST send Terry a list, once a week, of every data disk on a host that is stopped** (D217 K5), since each is paid for until it is removed. For each disk: its project, its name, its GiB, its IOPS and MiB/s, and how long its host has been stopped. A week with no such disk gets one line that says so. It removes none: a removal takes Terry's typed word.

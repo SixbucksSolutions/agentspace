@@ -598,7 +598,9 @@ lease API: projects ask for compute and get a way to SSH in, without knowing wha
   `milestones.json` holds none. **It was installed on the laptop at 10:51pm that day,** built from 19c210c6 (8 files, all hashes equal), the keeper program restarted on it with its 7 holders kept, and agentspace's host synced in 33 seconds. The installed programs made a new `linux/arm64` host `ready` in 90.4 seconds.
 - **From v1.19's install, every new host of us-east-2 is made on the stack `agentspace-shared`, and no build before v1.19 MAY be installed** once a host is on it (D245 R4). After a release that changes `infra/agentspace-shared.yaml` the keeper MUST run
   `agentspace-operator shared -Region us-east-2` before the first new host.
-- **v1.20 (#0641) is next in order,** and the architect lays it out by itself once #0639 is in Completed (D241). **The architect who lays it out reads [docs/handoff-v1.20.md](docs/handoff-v1.20.md) first**; it stands alone.
+- **v1.20 (#0641) is next in order after #0660** (below), and the architect lays each out by itself once the one before is in Completed (D241). **The architect who lays it out reads [docs/handoff-v1.20.md](docs/handoff-v1.20.md) first**; it stands alone.
+- **A preparation comes before v1.20 and blocks it: #0660, the laptop and every Windows host on the latest stable PowerShell** (Terry, 2026-12-29: "latest _stable/GA_"; D246). **The architect lays it out first, once #0639 is in Completed.** Two releases are new that day too:
+  v1.21 (#0658), nothing of ours needs the old Windows PowerShell, and v1.32 (#0659), Windows Server 2028, which starts as soon as EC2 has an image. The others from v1.21 on moved down one, and D246 T5 has every number.
 - **agentspace's own old connection name, `agentspace-project.agentspace`, is switched off** on Terry's word (done by 12:07pm Eastern, 2026-12-25; D199), by ssh
   configuration on the laptop alone, with no code change. Sessions MUST be started on `host-001.agentspace.project.agentspace`. No
   other project's old name is touched. #0534, a code change for it, is dropped.

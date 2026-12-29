@@ -12156,3 +12156,17 @@ The times saved are the architect's estimates.
 - **R14, `agentspace-shared` was made before L4 and not at the install,** since `main`'s programs know that name alone. This changes R3's last sentence. An installed v1.18 does not see it.
 - **R15, a throwaway host MUST carry a name that Terry's approval holds.** T01's dev leads took their own cards' numbers, which it did not hold; a paste for him SHOULD name hosts by the epic's card, and every brief MUST give that name.
 - **R16, D245 L4 passed** on 2026-12-28 by [runs/v1.19-t02.md](runs/v1.19-t02.md): each system was faster than its old twin in all three rounds. The comparison was judged by hand where the list had no entry.
+
+## D246: Windows keeps up: the latest stable PowerShell before v1.20, and Windows Server 2028 when EC2 has it
+
+RFC 2119 keywords; the capitals are load-bearing. **Terry, 2026-12-29:** "Let's create fold these actions into existing or new releases in backlog. I'd like to be an early adopter of stuff like PowerShell versions that are stable on Win 11, assuming the newest powershell is stable on Win11 now".
+
+- **T1, it is stable:** PowerShell 7.7.1 is a release and no preview, out since 2026-12-08. Our hosts get 7.6.10, and one that is there never gets another.
+- **T2, #0660 comes before v1.20 and blocks it** (Terry, the same hour: "yes let's backlog a pre-1.20-soften-the-defenses (that's humor) prep ticket that blocks 1.20 to do stuff like get laptop and EC2 all set up on latest powershell supported by both WIn11 and Server 2025+", then "latest _stable/GA_"): the laptop and every Windows host, new or there
+  already, get the latest stable PowerShell. It is a preparation with no number, and the architect lays it out once v1.19 is in Completed. It is no change of one number, since PowerShell ships no `win-x64.msi` from 7.7 on, the only form that our set-up can install.
+- **T6, #0658 is v1.21, the slower half** (architect, D241): nothing of ours needs Windows PowerShell 5.1 where the new one can do it, which Microsoft deprecated in November 2026, and a new version reaches us in days. Windows Server 2028 needs both.
+- **T3, the pin and its checksum stay as a rule.** Being early means that a new version is seen, tried and moved in within days, not that a host takes whatever is newest by itself, which broke every new Windows host on 2026-11-10 (#0271).
+- **T4, #0659, Windows Server 2028, is v1.32 and does not wait its turn.** It starts when Amazon has an image. Microsoft gives no release date, and nothing of AWS's was found on it. The keeper looks once a week for a public parameter whose name begins
+  `/aws/service/ami-windows-latest/Windows_Server-2028`.
+- **T5, the numbers:** #0641 stays v1.20 and #0658 is v1.21. Then #0640 is v1.22, #0615 v1.23, #0643 v1.24, #0614 v1.25, #0338 v1.26, #0626 v1.27, #0645 v1.28, #0337 v1.29, #0642 v1.30, #0622 v1.31 and #0659 v1.32. Every text of before this decision names
+  those from #0640 to #0622 one lower.

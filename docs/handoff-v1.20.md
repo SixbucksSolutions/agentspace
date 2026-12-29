@@ -7,7 +7,7 @@ RFC 2119 keywords; the capitals are load-bearing. Written in the night of 2026-1
 1. **You are agentspace's architect,** on agentspace's own `linux/arm64` host, in `/data/d/agentspace`. AGENTS.md has your role and Terry's rules, and is loaded already.
 2. **v1.19 (#0639) is in Ready For Review,** all eight stories merged. Its records are [runs/v1.19-t01.md](runs/v1.19-t01.md) and [runs/v1.19-t02.md](runs/v1.19-t02.md), its rulings are at the end of D245 in [decisions.md](decisions.md).
    Only Terry moves it to Completed.
-3. **v1.20 (#0641) is next: a lease gets its host, or says at once why not, and Terry is told.** Its card says what it holds. By D241 the architect lays it out by itself once v1.19 is in Completed, and tells him. The key that starts it, an install, a retire,
+3. **#0660 comes first and blocks v1.20** (Terry, 2026-12-29; D246 T2): the laptop and every Windows host on the latest stable PowerShell. Its card stands alone. Then **v1.20 (#0641) is next: a lease gets its host, or says at once why not, and Terry is told.** Its card says what it holds. By D241 the architect lays it out by itself once v1.19 is in Completed, and tells him. The key that starts it, an install, a retire,
    and what costs money or a license stay his.
 4. **On Terry's word of that night every test host was deleted and every lease of agentspace's released,** so this host was stopped. The keeper makes your next lease: `--resident --size m --memory 16` (D139 E2, D217 M6).
 
@@ -20,7 +20,7 @@ RFC 2119 keywords; the capitals are load-bearing. Written in the night of 2026-1
 
 ## Left over
 
-- **Four cards of the run are folded** (D136): #0654, a Linux set-up can meet Ubuntu's own `apt-daily`, into v1.20 (#0641); #0655, the plant `vl2` does not compile, #0656, a Windows start waits for `agentspace-tools.ps1`, and #0657, the comparer's lists do not know a GPU host, into v1.30 (#0622).
+- **Four cards of the run are folded** (D136): #0654, a Linux set-up can meet Ubuntu's own `apt-daily`, into v1.20 (#0641); #0655, the plant `vl2` does not compile, #0656, a Windows start waits for `agentspace-tools.ps1`, and #0657, the comparer's lists do not know a GPU host, into v1.31 (#0622).
 - **The run's logs** are in `/data/d/briefs/v1.19/evidence` on agentspace's host, outside the repository, 469 MB. The build disk `0639-build-output`, where they were, was to be removed that night, as approved.
 - **The stack `agentspace-shared-try0639`,** the first try of the shared one, still stands in us-east-2. It costs nothing and no host uses it. Deleting it is Terry's word, since his approval did not name it.
 - **The project `v0639-lin-1`** stays in the laptop's list of projects from the install's proof. No command takes one out.
