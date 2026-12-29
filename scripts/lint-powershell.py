@@ -95,7 +95,9 @@ class Process:
         self.patience = patience
         self.said: queue.Queue[str | None] = queue.Queue()
         self.last = ""
-        self.program = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        self.program = subprocess.Popen(
+            command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT
+        )
         threading.Thread(target=self.listen, daemon=True).start()
 
     def listen(self) -> None:
@@ -240,7 +242,14 @@ def unset_variables(answers: dict[str, dict], asked: set[str]) -> list[tuple[str
         for line, variable in names[name]["used"]:
             if variable.lower() in known or any(first <= line <= last for first, last in names[name]["exempt"]):
                 continue
-            finds.append((name, line, "AgentspaceUnsetVariable", f"Nothing sets ${variable}, here or in a script that this one dot-sources"))
+            finds.append(
+                (
+                    name,
+                    line,
+                    "AgentspaceUnsetVariable",
+                    f"Nothing sets ${variable}, here or in a script that this one dot-sources",
+                )
+            )
     return finds
 
 
@@ -258,7 +267,9 @@ def every_script(root: pathlib.Path) -> list[str]:
     else:
         found = [path.relative_to(root).as_posix() for path in root.rglob("*")]
         found = [name for name in found if name.split("/")[0] not in {"target", ".claude"}]
-    return sorted({name for name in found if pathlib.PurePosixPath(name).suffix.lower() in SUFFIXES and (root / name).is_file()})
+    return sorted(
+        {name for name in found if pathlib.PurePosixPath(name).suffix.lower() in SUFFIXES and (root / name).is_file()}
+    )
 
 
 def run(
@@ -278,9 +289,13 @@ def run(
     manifest = module.resolve() / "PSScriptAnalyzer.psd1"
     if not manifest.is_file():
         raise CannotRunError("PSScriptAnalyzer is not in the folder that --module names")
-    version = re.search(r"^\s*ModuleVersion\s*=\s*['\"]([^'\"]*)", manifest.read_text(encoding="utf-8", errors="replace"), re.MULTILINE)
+    version = re.search(
+        r"^\s*ModuleVersion\s*=\s*['\"]([^'\"]*)", manifest.read_text(encoding="utf-8", errors="replace"), re.MULTILINE
+    )
     if not version or version[1] != VERSION:
-        raise CannotRunError(f"The folder that --module names holds PSScriptAnalyzer {version[1] if version else 'of no version'}, and not {VERSION}")
+        raise CannotRunError(
+            f"The folder that --module names holds PSScriptAnalyzer {version[1] if version else 'of no version'}, and not {VERSION}"
+        )
     if not pwsh:
         found = shutil.which("pwsh")
         if not found:
@@ -311,7 +326,14 @@ def run(
     for name in every:
         if name not in answers:
             why = pool.failed.get(name, "nothing says why")
-            finds.append((name, 1, "NoAnswer", f"This file was read {TRIES} times and never gave an answer, the last time because {why}"))
+            finds.append(
+                (
+                    name,
+                    1,
+                    "NoAnswer",
+                    f"This file was read {TRIES} times and never gave an answer, the last time because {why}",
+                )
+            )
     lines = [f"{name}:{line}: {rule}: {message}" for name, line, rule, message in sorted(set(finds))]
     return Report(lines, len(asked), pool.again, time.monotonic() - began)
 
@@ -320,7 +342,10 @@ def problems(root: pathlib.Path, files: list[str], module: pathlib.Path) -> list
     """A line for each find, for check.py. How many files were read again is said at once, since a growing number is a warning."""
     report = run(root, files, module)
     if report.again:
-        print(f"PSScriptAnalyzer failed by chance, and {len(report.again)} of {report.files} files were read again", flush=True)
+        print(
+            f"PSScriptAnalyzer failed by chance, and {len(report.again)} of {report.files} files were read again",
+            flush=True,
+        )
     return report.lines
 
 
@@ -328,8 +353,12 @@ def main() -> int:
     """Lints what was asked for, and says how it went."""
     parser = argparse.ArgumentParser(description="Lints the PowerShell of agentspace.")
     parser.add_argument("files", nargs="*", help="files under the root; every script when none is given")
-    parser.add_argument("--root", type=pathlib.Path, default=HOME, help="the folder whose files are read (default: this repository)")
-    parser.add_argument("--module", type=pathlib.Path, required=True, help="the unpacked folder of PSScriptAnalyzer 1.25.0")
+    parser.add_argument(
+        "--root", type=pathlib.Path, default=HOME, help="the folder whose files are read (default: this repository)"
+    )
+    parser.add_argument(
+        "--module", type=pathlib.Path, required=True, help="the unpacked folder of PSScriptAnalyzer 1.25.0"
+    )
     asked = parser.parse_args()
     # A console's code page MUST NOT stop a message that holds another letter.
     for stream in (sys.stdout, sys.stderr):
@@ -348,7 +377,9 @@ def main() -> int:
         print(line)
     for name, why in sorted(report.again.items()):
         print(f"Read again: {name}, because {' '.join(why.split())}")
-    print(f"{report.files} files, {len(report.lines)} finds, {len(report.again)} files were read again, in {report.seconds:.0f} seconds")
+    print(
+        f"{report.files} files, {len(report.lines)} finds, {len(report.again)} files were read again, in {report.seconds:.0f} seconds"
+    )
     return 1 if report.lines else 0
 
 

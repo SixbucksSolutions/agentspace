@@ -167,11 +167,31 @@ PLANTS = {
             "two is not executable",
         ),
     ],
+    "python format": [
+        ({"a.py": "a = 1\n"}, "a.py", "a  = 1\n", "ruff ended with 1"),
+        # A program with no ending, known by its first line.
+        (
+            {"box/system/a": "#!/usr/bin/python3\na = 1\n"},
+            "box/system/a",
+            "#!/usr/bin/python3\na  = 1\n",
+            "ruff ended with 1",
+        ),
+    ],
     "rust format": [({"a.rs": "fn main() {}\n"}, "a.rs", "fn  main() {}\n", "rustfmt ended with 1")],
     "powershell lint": [
-        ({"a.ps1": "function Get-One { 1 }\n"}, "a.ps1", "function Get-One { gci }\n", "a.ps1:1: PSAvoidUsingCmdletAliases"),
+        (
+            {"a.ps1": "function Get-One { 1 }\n"},
+            "a.ps1",
+            "function Get-One { gci }\n",
+            "a.ps1:1: PSAvoidUsingCmdletAliases",
+        ),
         # A rule of our own.
-        ({"a.ps1": "function Get-One { 1 }\n"}, "a.ps1", "function Get-One($Two) { 1 }\n", "a.ps1:1: AgentspaceUnreadParameter"),
+        (
+            {"a.ps1": "function Get-One { 1 }\n"},
+            "a.ps1",
+            "function Get-One($Two) { 1 }\n",
+            "a.ps1:1: AgentspaceUnreadParameter",
+        ),
     ],
     "powershell aliases": [({"a.ps1": "function Get-One { 1 }\n"}, "a.ps1", "function Rd { 1 }\n", "a.ps1:1")],
 }

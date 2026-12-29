@@ -1981,8 +1981,8 @@ BROKEN = [
     ),
     (
         "The repository's own filters run",
-        ', settings=filters_off(where))\n        facts["git status"]',
-        ')\n        facts["git status"]',
+        '            settings=filters_off(where),\n        )\n        facts["git status"]',
+        '        )\n        facts["git status"]',
     ),
     ("1: Nothing is read again after the rename", "    if changed:\n        more", "    if False:\n        more"),
     (
@@ -2021,8 +2021,8 @@ BROKEN = [
     ),
     (
         "6: Records are copied for any two paths",
-        '    if marker is None or marker["source"] != source:\n        raise Refused("%s is not a copy of %s made by this tool, so',
-        '    if False:\n        raise Refused("%s is not a copy of %s made by this tool, so',
+        '    if marker is None or marker["source"] != source:\n        raise Refused(\n            "%s is not a copy of %s made',
+        '    if False:\n        raise Refused(\n            "%s is not a copy of %s made',
     ),
     ("6: No records is a success", "        return 3\n", "        return 0\n"),
     (
@@ -2048,8 +2048,8 @@ BROKEN = [
     ),
     (
         "9: Measure looks into submodules through git",
-        '"--ignore-submodules=dirty", settings=filters_off(where))\n    facts',
-        '"--ignore-submodules=none", settings=filters_off(where))\n    facts',
+        '"--ignore-submodules=dirty",\n        settings=filters_off(where),\n    )\n    facts',
+        '"--ignore-submodules=none",\n        settings=filters_off(where),\n    )\n    facts',
     ),
     ("10: An attribute the source lacks stays", "        os.removexattr(fd, name)", "        pass"),
     (
@@ -2086,7 +2086,7 @@ BROKEN = [
     ),
     (
         "12: Tags are not looked at",
-        '                tags[ref[len("refs/tags/"):]] = int(count)',
+        '                tags[ref[len("refs/tags/") :]] = int(count)',
         "                pass",
     ),
     (
@@ -2168,7 +2168,7 @@ BROKEN = [
         '                if re.search(rb"link.{4}" + re.escape(bytes.fromhex(match.group(1))), src.read(), re.S):',
         "                if True:",
     ),
-    ("F7: Signatures are checked", ', ("log.showSignature", "false")]', "]"),
+    ("F7: Signatures are checked", '        ("log.showSignature", "false"),\n', ""),
     (
         "F8: A failure does not say where the folder is",
         "    except (OSError, KeyboardInterrupt, MemoryError) as error:",
@@ -2194,8 +2194,8 @@ BROKEN = [
     ("F8: No way back is given without the disk", "        raise Refused(str(error) + hint(record))", "        raise"),
     (
         "F8: Nor without the folder above the copy",
-        '            hint(r) for _, r in aside_records(source) if is_that_folder(r["old"], r))))',
-        '            "" for _ in ())))',
+        '"".join(hint(r) for _, r in aside_records(source) if is_that_folder(r["old"], r))',
+        '""',
     ),
     ("F8: An unfinished record is not in the way", "            refuse_unfinished(source, target)", "            pass"),
     ("F9: Git settings are not looked at", '            found.add("%s in %s" % (key, origin[5:]))', "            pass"),
@@ -2209,8 +2209,8 @@ BROKEN = [
     ("A rename may replace", "    at_cwd, no_replace = -100, 1", "    at_cwd, no_replace = -100, 0"),
     (
         "A put-back that failed is taken as done",
-        '        raise Stopped("%s. The folder is now at %s and could not be put back',
-        '        str("%s. The folder is now at %s and could not be put back',
+        '        raise Stopped(\n            "%s. The folder is now at %s and could not be put back',
+        '        str(\n            "%s. The folder is now at %s and could not be put back',
     ),
     (
         "An entry that vanishes at the last look is let through",
@@ -2229,8 +2229,8 @@ BROKEN = [
     ),
     (
         "Undo does not know a record that had only begun",
-        '    found = [(p, r) for p, r in aside_records(source)\n             if is_that_folder(r["old"], r) or is_that_folder(source, r)]',
-        '    found = [(p, r) for p, r in aside_records(source)\n             if r["state"] != "begun"]',
+        'aside_records(source) if is_that_folder(r["old"], r) or is_that_folder(source, r)]',
+        'aside_records(source) if r["state"] != "begun"]',
     ),
     (
         "An earlier record is written over",

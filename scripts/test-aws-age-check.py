@@ -4690,7 +4690,8 @@ class PlantTests(Base):
     def test_a_look_that_failed_taken_as_nothing_left(self):
         bench = Bench(self, faults=[{"kind": "iam list-roles", "do": "error", "code": "AccessDenied", "message": "no"}])
         bench.plant(
-            "names = [None] if not isinstance(things, list) else [", "names = [] if not isinstance(things, list) else ["
+            "                [None]\n                if not isinstance(things, list)\n",
+            "                []\n                if not isinstance(things, list)\n",
         )
         result = bench.run()
         self.sound(result)
@@ -4725,17 +4726,17 @@ class PlantTests(Base):
         self.assertTrue(result.last.startswith("Not removed: "), result.brief())
         self.assertIn("role " + result.name(), bench.left())
 
-    FILTER = '                and wanted <= {(text_at(t, "Key"), text_at(t, "Value")) for t in items(v, "Tags")}]'
+    FILTER = ' and wanted <= {(text_at(t, "Key"), text_at(t, "Value")) for t in items(v, "Tags")}'
 
     def test_the_guard_holds_when_the_look_up_gives_too_much(self):
         bench = Bench(self)
-        bench.plant(self.FILTER, "                ]")
+        bench.plant(self.FILTER, "")
         result = GuardTests("test_another_runs_volume_is_never_deleted").foreign_volume(bench)
         self.assertEqual(guard_problems(result, GuardTests.FOREIGN), [], result.brief())
 
     def test_no_guard_on_a_delete(self):
         bench = Bench(self)
-        bench.plant(self.FILTER, "                ]")
+        bench.plant(self.FILTER, "")
         bench.plant('            raise ValueError("not a name of this run")\n', "            return name\n")
         result = GuardTests("test_another_runs_volume_is_never_deleted").foreign_volume(bench)
         self.sound(result)

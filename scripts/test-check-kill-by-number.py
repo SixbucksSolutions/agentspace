@@ -460,7 +460,7 @@ class FolderTests(unittest.TestCase):
 # that the copy is widened the other way, so that the plant's sound twin fails.
 LOOSENED = {
     "no-word-rule": ('(re.compile(r"\\b%s\\b" % TK, re.I), "`%s` finds by number" % TK),', "", "ps-tk", False),
-    "stop-process-takes-id": (
+    "stop-takes-id": (
         'r"-In(?:putObject)?(?![\\w-])", rest, re.I):\n            hits.append(Hit(line_of(text, m.start()), "`%s`',
         'r"-I", rest, re.I):\n            hits.append(Hit(line_of(text, m.start()), "`%s`',
         "ps-stop-id",
