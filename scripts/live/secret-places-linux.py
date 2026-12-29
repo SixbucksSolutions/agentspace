@@ -37,18 +37,18 @@ import time
 import zipfile
 import zlib
 from collections.abc import Callable, Sequence
-from typing import IO, Any, TypeAlias
+from typing import IO, Any
 
 try:
-    from compression import zstd  # pyright: ignore[reportMissingTypeStubs]  # 3.14 has it
+    from compression import zstd
 except ImportError:
     zstd = None
 
 # What gives bytes by `read`; what a file that can be sought is; and the folders that the walk has yet to list, each
 # with its parent and the names that the parent's listing gave.
-Source: TypeAlias = "IO[bytes] | io.BufferedIOBase | Bounded | Inflated | Behind"
-Seekable: TypeAlias = "io.BufferedReader | io.BytesIO"
-Stack: TypeAlias = "list[tuple[str, str | None, set[str] | None]]"
+type Source = IO[bytes] | io.BufferedIOBase | Bounded | Inflated | Behind
+type Seekable = io.BufferedReader | io.BytesIO
+type Stack = list[tuple[str, str | None, set[str] | None]]
 
 CHUNK, OVERLAP = 1 << 20, 16384
 MOST_FILE, MOST_JOURNAL, MOST_UNPACKED = 32 << 20, 100 << 20, 128 << 20
@@ -502,7 +502,7 @@ class Bounded:
 class Inflated:
     """What one compressed stream holds, and no more: what follows its end is left unread."""
 
-    def __init__(self, stream: "Source | View", form: str) -> None:
+    def __init__(self, stream: Source | View, form: str) -> None:
         self.stream = stream
         self.decoder = lzma.LZMADecompressor() if form == "xz" else zlib.decompressobj(31 if form == "gzip" else 15)
 
@@ -723,7 +723,7 @@ class Look:
                 left[0] -= total
         except Missed as e:
             missed.add(str(e))
-        except (TimeoutError, OverflowError, MemoryError):
+        except TimeoutError, OverflowError, MemoryError:
             raise
         except Exception:  # noqa: BLE001  # A damaged or cut archive raises many types, and their texts can hold a value
             missed.add("it is damaged or cut")
@@ -860,7 +860,7 @@ class Look:
             except Missed as e:
                 missed.add(str(e))
                 return
-            except (zlib.error, lzma.LZMAError, EOFError):
+            except zlib.error, lzma.LZMAError, EOFError:
                 if script:
                     missed.add("it carries a packed file that is damaged or cut")
 
@@ -943,7 +943,7 @@ class Look:
         for path in (home + name for home in homes for name in TOKEN_FILES):
             try:
                 lines = self.text(path)
-            except (FileNotFoundError, NotADirectoryError):
+            except FileNotFoundError, NotADirectoryError:
                 continue
             except OSError:
                 self.unread(path, "its value could not be read, so no copy of it was searched for")
@@ -1044,7 +1044,7 @@ class Look:
         except FileNotFoundError:
             self.gone(path)
             return False
-        except (TimeoutError, OverflowError, MemoryError):
+        except TimeoutError, OverflowError, MemoryError:
             raise
         except OSError:
             self.unread(path, "it could not be read")
@@ -1214,7 +1214,7 @@ class Look:
                     line = f.read((1 << 17) + 1)
                 with open(f"{proc}/{pid}/environ", "rb") as f:
                     environment = f.read((1 << 20) + 1)
-            except (FileNotFoundError, ProcessLookupError):
+            except FileNotFoundError, ProcessLookupError:
                 continue
             except OSError:
                 self.unread(f"Process {pid}", "its command line or environment could not be read")

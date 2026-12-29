@@ -1,10 +1,13 @@
 #!/usr/bin/env python3
+# /// script
+# requires-python = ">=3.15"
+# dependencies = []
+# ///
 """The tests of scripts/live/aws-age-check.py and its list, aws-calls.json (#0541, D215 C1 to C4).
 
 RFC 2119 keywords; the capitals are load-bearing.
 
-Run with `python3 -I scripts/test-aws-age-check.py -v`, or `py -3 -I ...` on Windows. The standard
-library alone, Python 3.9 or later. The tests run side by side in `--jobs <n>` processes of this
+Run with `uv run scripts/test-aws-age-check.py -v`. The standard library alone. The tests run side by side in `--jobs <n>` processes of this
 file, half the cores unless given; a test's name, such as `AgeTests.test_refused`, runs it alone.
 
 Three parts:
@@ -824,7 +827,7 @@ def settings_values(env, profile):
     values, current, there = {}, None, False
     try:
         lines = Path(path).read_text(encoding="utf-8").splitlines()
-    except (OSError, TypeError):
+    except OSError, TypeError:
         return values
     wanted = "default" if profile in (None, "default") else "profile " + profile
     for line in lines:
@@ -5022,7 +5025,7 @@ def side_by_side(module, jobs, verbose):
             process.stdin.write(json.dumps(unit) + "\n")
             process.stdin.flush()
             answer = json.loads(process.stdout.readline())
-        except (OSError, ValueError):
+        except OSError, ValueError:
             process.kill()
             words = "The worker ended with exit code {} and no result".format(process.wait())
             answer = {"ended": [], "bad": [[name, words] for name in unit], "said": ""}

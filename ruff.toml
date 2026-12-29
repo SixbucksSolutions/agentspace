@@ -1,7 +1,9 @@
 # The settings of Ruff, which check.py runs over our Python (#0668, D250). Our Python is no package: each file runs by itself.
 
 line-length = 120
-target-version = "py311"
+# The oldest Python that our code runs under: a host's own, which runs the programs of box/system and what we send to a host.
+# pyright's is the same. What uv runs gets the version that check.py's header asks for, and check.py compares them all.
+target-version = "py314"  # Behind: Ubuntu 26.04 has Python 3.14, and a host's programs run under the system's
 # The programs of a host that have no ending. Ruff finds one only by its whole path.
 extend-include = [
     "box/system/agentspace-agents",
@@ -24,6 +26,7 @@ ignore = [
     "E501",  # The formatter's. What it leaves too long is a text.
     # Taste, and to change it would touch every file.
     "PTH",  # `pathlib` in place of `os.path`.
+    "TC003",  # An import that only a type needs, under `if TYPE_CHECKING:`. A line more, for no gain.
     "UP031",  # A text made with `%`.
     "UP032",  # And with `.format`.
     "FLY002",  # And with `join`.

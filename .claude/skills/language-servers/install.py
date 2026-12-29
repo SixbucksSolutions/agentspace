@@ -1,5 +1,5 @@
 # /// script
-# requires-python = ">=3.11"
+# requires-python = ">=3.15"
 # dependencies = []
 # ///
 r"""Gets the language servers that router.py starts, each at a pinned version. Process tool, not product.
@@ -58,11 +58,11 @@ TOOLS: dict[str, tuple[str, str, dict[str, str]]] = {
         },
     ),
     "tombi": (
-        "1.12.2",
-        GITHUB.format("tombi-toml/tombi", "v1.12.2/tombi-cli-1.12.2-{machine}-unknown-linux-musl.tar.gz"),
+        "1.12.8",
+        GITHUB.format("tombi-toml/tombi", "v1.12.8/tombi-cli-1.12.8-{machine}-unknown-linux-musl.tar.gz"),
         {
-            "aarch64": "4133e4e8aef439a56c0bc9854f90c245c3d119d4dfc418e375fd86a6d2e8f661",
-            "x86_64": "d4b57a0698cc3ddd52817ce7420853d267fd3621338137d2f2f10e380431f6ea",
+            "aarch64": "0ff1a0ca40e0f8abfcec5f548af92d569210088338f786f90ab1930949d28b05",
+            "x86_64": "d44543644993567702348fb0014339e4c134f48b203abd419893bb3c34adb902",
         },
     ),
 }

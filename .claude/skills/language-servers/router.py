@@ -1,5 +1,5 @@
 # /// script
-# requires-python = ">=3.12"
+# requires-python = ">=3.15"
 # dependencies = []
 # ///
 r"""One language server for Claude Code that hands each file to the real server of its language and checkout.
@@ -188,7 +188,7 @@ def end_orphans(known: set[int]) -> None:
 class Server:
     """One real server: a language in a checkout, or for the files in none."""
 
-    def __init__(self, router: "Router", language: servers.Language, root: str | None) -> None:
+    def __init__(self, router: Router, language: servers.Language, root: str | None) -> None:
         self.router, self.language, self.root = router, language, root
         self.name = f"{language.name} in {root or 'no checkout'}"
         self.began = self.used = time.monotonic()

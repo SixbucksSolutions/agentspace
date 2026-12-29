@@ -764,7 +764,7 @@ class Rig:
             p.kill()
         try:
             p.communicate(timeout=10)
-        except (ValueError, OSError, subprocess.TimeoutExpired):
+        except ValueError, OSError, subprocess.TimeoutExpired:
             pass
 
     def finish(self, p, started, timeout=120):

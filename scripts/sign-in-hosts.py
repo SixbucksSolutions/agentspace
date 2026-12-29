@@ -1,5 +1,5 @@
 # /// script
-# requires-python = ">=3.11"
+# requires-python = ">=3.15"
 # dependencies = []
 # ///
 r"""Signs Codex and Claude in on every host that is up, one after the other (D229 H9, H10). Process tool, not product.

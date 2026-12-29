@@ -1,5 +1,5 @@
 # /// script
-# requires-python = ">=3.11"
+# requires-python = ">=3.15"
 # dependencies = []
 # ///
 """The tests of check.py (#0670, D250 K5). Process tool, not product.
@@ -66,6 +66,12 @@ TimeoutStartSec=20min
 """
 SCHEMA = '{"$schema": "https://json-schema.org/draft/2020-12/schema", "type": "object", "required": ["a"]}'
 TOMBI_SETTINGS = {name: (ROOT / name).read_text(encoding="utf-8") for name in ("tombi.toml", ".tombi-any.json")}
+
+PYTHONS = {
+    "check.py": '# requires-python = ">=3.15"\n',
+    "ruff.toml": 'target-version = "py314"\n',
+    "pyrightconfig.json": '{"pythonVersion": "3.14"}',
+}
 
 # For each entry its plants: the files of a clean tree, the file that is changed and what it then holds, and what the check
 # MUST say.
@@ -197,6 +203,38 @@ PLANTS = {
         ({"a.py": "a = 1\n"}, "a.py", "# pyright: basic\n", "a.py:1: An exemption for a whole file"),
         ({"a.py": "a = 1\n"}, "a.py", "a = 1  # NOQA\n", "a.py:1: An exemption for a whole file"),
         ({"a.py": "a = 1\n"}, "a.py", "a = '\\d'\n", "invalid escape sequence"),
+    ],
+    "python versions": [
+        (
+            {**PYTHONS, "a.py": PYTHONS["check.py"]},
+            "a.py",
+            '# requires-python = ">=3.11"\n',
+            "a.py:1: It names Python 3.11",
+        ),
+        (
+            PYTHONS,
+            "check.py.md",
+            "x\n`uv run --no-project --python 3.1 python a`\n",
+            "check.py.md:2: It names Python 3.1,",
+        ),
+        (
+            {**PYTHONS, "a.ps1": "$pythonVersion = '3.15'\n"},
+            "a.ps1",
+            "$pythonVersion='3.13'\n",
+            "a.ps1:1: It names Python 3.13",
+        ),
+        (
+            PYTHONS,
+            "check.py",
+            "# requires-python = \">=3.16\"\n\n$pythonVersion='3.15'\n",
+            "check.py:3: It names Python 3.15",
+        ),
+        (
+            PYTHONS,
+            "pyrightconfig.json",
+            '{"pythonVersion": "3.15"}',
+            "is 3.15, and ruff.toml's target-version is py314",
+        ),
     ],
     "rust format": [({"a.rs": "fn main() {}\n"}, "a.rs", "fn  main() {}\n", "rustfmt ended with 1")],
     "powershell lint": [

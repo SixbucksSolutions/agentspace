@@ -1,5 +1,5 @@
 # /// script
-# requires-python = ">=3.11"
+# requires-python = ">=3.15"
 # dependencies = []
 # ///
 """Runs the tests of box/tests side by side, in about 1 minute in place of 11 (#0670). Process tool, not product.

@@ -63,7 +63,7 @@ import sys
 import time
 import unicodedata
 from collections.abc import Callable, Iterable, Iterator, Sequence
-from typing import Any, NamedTuple, NoReturn, TypeVar
+from typing import Any, NamedTuple, NoReturn
 
 NAME = "agentspace-disk"
 LETTERS = ("D", "E", "F", "G")
@@ -335,10 +335,7 @@ def find(volume: str) -> Disk | None:
     return Disk(volume, names[0]) if names else None
 
 
-Read = TypeVar("Read")
-
-
-def wait_for(read: Callable[[], Read]) -> Read | None:
+def wait_for[Read](read: Callable[[], Read]) -> Read | None:
     """What read gives, once it gives something, for at most WAIT_S; otherwise None."""
     until = time.monotonic() + WAIT_S
     while True:

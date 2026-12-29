@@ -1,5 +1,5 @@
 # /// script
-# requires-python = ">=3.12"
+# requires-python = ">=3.15"
 # dependencies = []
 # ///
 """Shows a subagent the mistakes that router.py has heard of, since Claude Code shows them to the main session alone.

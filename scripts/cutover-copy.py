@@ -57,7 +57,7 @@ import threading
 import time
 import tomllib
 from collections.abc import Callable, Generator, Iterable
-from typing import Any, NoReturn, TypeVar, cast
+from typing import Any, NoReturn, cast
 
 VERSION = 2
 MOUNT_ROOT = "/data"
@@ -102,7 +102,6 @@ Program = tuple[int, str, str]
 Mount = tuple[str, str, str, str, str, bool]
 # The modes of a folder's entries, by their path there: kind, mode, inode.
 Modes = dict[str, tuple[str, int, int]]
-Item = TypeVar("Item")
 
 
 class Refused(Exception):
@@ -364,7 +363,7 @@ def read_record(path: str, kind: str) -> dict[str, Any] | None:
             record: Any = json.load(src)
     except FileNotFoundError:
         return None
-    except (OSError, ValueError):
+    except OSError, ValueError:
         raise Refused("The record %s cannot be read, so nothing was changed" % show(path)) from None
     found = cast("dict[str, Any]", record)  # What it really is, is looked at in the next line
     if not isinstance(record, dict) or found.get("tool") != "cutover-copy" or found.get("kind") != kind:
@@ -374,7 +373,7 @@ def read_record(path: str, kind: str) -> dict[str, Any] | None:
     return found
 
 
-def in_parallel(work: Callable[[Item], object], items: Iterable[Item], weight: Callable[[Item], int]) -> None:
+def in_parallel[Item](work: Callable[[Item], object], items: Iterable[Item], weight: Callable[[Item], int]) -> None:
     """Runs work(item) for each, in batches, on a few threads. The first failure is raised."""
     batches, batch, load = list[list[Item]](), list[Item](), 0
     for item in items:
@@ -642,7 +641,7 @@ def programs_using(folder: str) -> tuple[list[Program], list[Program]]:
                 if how:
                     found.append((int(item), program_name(base), ", ".join(how)))
                 break
-            except (FileNotFoundError, ProcessLookupError):
+            except FileNotFoundError, ProcessLookupError:
                 break
             except PermissionError:
                 whose, name = owner_of(base), program_name(base)
@@ -674,7 +673,7 @@ def owner_of(base: str) -> str | None:
                 if line.startswith(b"Uid:"):
                     users = [int(number) for number in line.split()[1:3]]
                     return "yours" if os.geteuid() in users else "root's" if 0 in users else "another user's"
-    except (FileNotFoundError, ProcessLookupError):
+    except FileNotFoundError, ProcessLookupError:
         return None
     return "unknown"
 
@@ -1798,7 +1797,7 @@ def claude_entry(source: str) -> str:
         return "yes" if any(inside(name, source) for name in projects) else "no"
     except FileNotFoundError:
         return "no such file"
-    except (OSError, ValueError, AttributeError, TypeError):
+    except OSError, ValueError, AttributeError, TypeError:
         return "not known, it cannot be read"
 
 
@@ -1811,7 +1810,7 @@ def codex_entry(source: str) -> str:
         return "yes" if any(inside(name, source) for name in projects) else "no"
     except FileNotFoundError:
         return "no such file"
-    except (OSError, ValueError, AttributeError, TypeError):
+    except OSError, ValueError, AttributeError, TypeError:
         return "not known, it cannot be read"
 
 
@@ -2671,7 +2670,7 @@ def say_copy(record: dict[str, Any]) -> None:
     try:
         marker = read_record(beside(target, ".json"), "copy")
         now = fingerprint(scan(target))
-    except (OSError, Refused):
+    except OSError, Refused:
         marker = None
     if marker is None:
         say(

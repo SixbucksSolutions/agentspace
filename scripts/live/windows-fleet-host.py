@@ -1,5 +1,5 @@
 # /// script
-# requires-python = ">=3.11"
+# requires-python = ">=3.15"
 # dependencies = []
 # ///
 r"""On a Windows test host, runs the tests as its plain local user (#0629, D238). Process tool, not product.
@@ -405,12 +405,12 @@ def result_of(
             said = json.loads((root / "out" / f"{name}.programs").read_text("utf-8"))
             result.update({k: said[k] for k in ("passed", "failed", "ignored", "summary", "programs")})
             lines = said["lines"]
-        except (OSError, ValueError, KeyError):
+        except OSError, ValueError, KeyError:
             result["programs"] = []
     if entry.get("kind") == "tree" and code == 0:
         try:
             result["hashes"] = json.loads((root / "src" / f"{entry['tree']}.json").read_text("utf-8"))["hashes"]
-        except (OSError, ValueError, KeyError):
+        except OSError, ValueError, KeyError:
             result["hashes"] = {}
     if refusal:
         lines = [refusal, *lines]
@@ -446,7 +446,7 @@ def read_entry(path: pathlib.Path) -> dict[str, Any]:
 def whole_number(value: Any, otherwise: int) -> int:
     try:
         return max(1, int(value))
-    except (TypeError, ValueError):
+    except TypeError, ValueError:
         return otherwise
 
 
@@ -516,7 +516,7 @@ def take(root: pathlib.Path, live: dict[str, Piece]) -> None:
     """Starts what fits, in name order. The first that does not fit stops the look."""
     try:
         most = whole_number((root / "most.txt").read_text("utf-8").strip(), 8)
-    except (OSError, ValueError):
+    except OSError, ValueError:
         most = 8
     used = sum(piece["slots"] for piece in live.values())
     for path in sorted((root / "q").glob("*.json"), key=lambda p: p.stem):
@@ -819,7 +819,7 @@ def crates(a: argparse.Namespace) -> int:
         known: dict[str, float]
         try:
             known = json.loads(times.read_text("utf-8"))
-        except (OSError, ValueError):
+        except OSError, ValueError:
             known = {}
         rows.sort(key=lambda r: -known.get(r["name"], 1e9))  # One not known goes first: it MAY be the longest.
         since = time.monotonic()

@@ -168,8 +168,8 @@ sessions will pass 80%.
   When it says the turn merged: stop the sampler, fetch the record and the transcripts since the
   start into `target\measure-itinerarywatch-<vNN>-<tNN>\`, delete the host's temporaries, tell the
   keeper so it releases the turn's lease, then add the turn to
-  [docs/runs/v1.0-itinerarywatch-v01-t01.md](runs/v1.0-itinerarywatch-v01-t01.md): `py -3
-  box/system/agentspace-footprint <record> --json` for the host's figures, the subagents' spans from
+  [docs/runs/v1.0-itinerarywatch-v01-t01.md](runs/v1.0-itinerarywatch-v01-t01.md):
+  `uv run --no-project --python 3.15 python box/system/agentspace-footprint <record> --json` for the host's figures, the subagents' spans from
   the transcripts' timestamps, D73's per-agent share, peak and p95.
 - **v0.4-T01 is being sampled now**, 8 agents by plan with the architect, `m`'s ceiling.
 - **Its architect's lease is long-lived** (its D63), so the guard never stops its host; Terry tells

@@ -1,9 +1,13 @@
 #!/usr/bin/env python3
+# /// script
+# requires-python = ">=3.15"
+# dependencies = []
+# ///
 """The tests of scripts/check-kill-by-number.py (#0634, D239 P3).
 
 RFC 2119 keywords; the capitals are load-bearing.
 
-Run with `python3 -I scripts/test-check-kill-by-number.py -v`, or `py -3 -I ...` on Windows. The standard library alone.
+Run with `uv run scripts/test-check-kill-by-number.py -v`. The standard library alone.
 
 Each test writes files of its own into a throwaway folder and runs the check over it. No test starts or ends any other
 process. The words the check looks for are written here as `@TK@` and the like and put together as a file is written,

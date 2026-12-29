@@ -340,7 +340,7 @@ def strerror(err: OSError) -> str:
         return err.strerror
     try:
         return os.strerror(err.errno)  # pyright: ignore[reportArgumentType]  # The TypeError of a None is caught
-    except (TypeError, ValueError):
+    except TypeError, ValueError:
         return "Unknown error"
 
 
@@ -531,11 +531,11 @@ def read_mem(pid: int) -> tuple[int, int]:
     """(pss_kib, rss_kib) for one process. Each one that cannot be read counts 0."""
     try:
         pss = read_kib("/proc/%d/smaps_rollup" % pid, b"Pss:")
-    except (OSError, ValueError, IndexError):
+    except OSError, ValueError, IndexError:
         pss = 0
     try:
         rss = read_kib("/proc/%d/status" % pid, b"VmRSS:")
-    except (OSError, ValueError, IndexError):
+    except OSError, ValueError, IndexError:
         rss = 0
     return pss, rss
 
@@ -579,7 +579,7 @@ def proc_alive(pid: int, start_ticks: int) -> bool:
     """True when <pid> is running and is the same process that started at <start_ticks>."""
     try:
         st = read_stat(pid)
-    except (OSError, ValueError, IndexError):
+    except OSError, ValueError, IndexError:
         return False
     return st[5] == start_ticks and st[6] != b"Z"
 
@@ -622,7 +622,7 @@ def marker_pid(folder: str) -> int | None:
     try:
         with open(os.path.join(folder, MARKER_NAME), encoding="utf-8") as f:
             return int(json.load(f)["pid"])
-    except (OSError, ValueError, KeyError, TypeError):
+    except OSError, ValueError, KeyError, TypeError:
         return None
 
 
@@ -637,7 +637,7 @@ def read_marker(folder: str) -> dict[str, Any] | None:
             marker = json.load(f)
         pid = int(marker["pid"])
         ticks = int(marker["start_ticks"])
-    except (OSError, ValueError, KeyError, TypeError):
+    except OSError, ValueError, KeyError, TypeError:
         return None
     return marker if proc_alive(pid, ticks) else None
 
@@ -969,7 +969,7 @@ def at_end_time(end: Any) -> str:  # Any: an end line as read, or None
     """The text ", at <h:mmam>" from an end line, or "" with no line or no readable time."""
     try:
         return ", at %s" % clock_hm(datetime.datetime.fromisoformat(end["t"]))
-    except (KeyError, TypeError, ValueError):
+    except KeyError, TypeError, ValueError:
         return ""
 
 
@@ -1277,7 +1277,7 @@ class Sampler:
             try:
                 with open(self.seam_free, "rb") as f:
                     text = f.read().decode("ascii").strip()
-            except (OSError, ValueError):
+            except OSError, ValueError:
                 return None
             return int(text) if DECIMAL_RE.fullmatch(text) else None
         try:
@@ -1447,7 +1447,7 @@ class Sampler:
                 mine = int(json.load(f).get("pid", -1)) == self.pid
             if mine:
                 os.unlink(self.marker)
-        except (OSError, ValueError, AttributeError):
+        except OSError, ValueError, AttributeError:
             pass
 
     # --- One sample ---------------------------------------------------------------------------
@@ -1465,7 +1465,7 @@ class Sampler:
         for pid in sorted(int(name) for name in os.listdir("/proc") if name.isdigit()):
             try:
                 st = read_stat(pid)
-            except (OSError, ValueError, IndexError):
+            except OSError, ValueError, IndexError:
                 continue  # Gone before it could be read: skipped for this sample.
             ppid = st[0]
             # Kernel threads (children of kthreadd, PID 2) have no command line to match.
@@ -1898,7 +1898,7 @@ class Sampler:
                 continue
             try:
                 again = read_stat(key[0])[5] == key[1]
-            except (OSError, ValueError, IndexError):
+            except OSError, ValueError, IndexError:
                 again = False
             if again:
                 continue

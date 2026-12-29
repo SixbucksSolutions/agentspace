@@ -1,5 +1,5 @@
 # /// script
-# requires-python = ">=3.11"
+# requires-python = ">=3.15"
 # dependencies = []
 # ///
 r"""Finds code that ends a process by its number alone (#0634, D239 P3). Process tool, not product.

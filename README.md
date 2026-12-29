@@ -658,7 +658,7 @@ The steps MUST run before lease step 5, because the record has to be fetched fir
      cmd, PowerShell and Git Bash is:
 
      ```
-     py -3 C:/Projects/agentspace/box/system/agentspace-footprint <run>.jsonl
+     uv run --no-project --python 3.15 python C:/Projects/agentspace/box/system/agentspace-footprint <run>.jsonl
      ```
 
      The script is in agentspace's main checkout, `C:\Projects\agentspace`, where one exists. A

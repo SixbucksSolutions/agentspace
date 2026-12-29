@@ -776,7 +776,7 @@ class SampleTestBase(unittest.TestCase):
             try:
                 with open(burner.launch_marker) as f:
                     return int(f.read())
-            except (OSError, ValueError):
+            except OSError, ValueError:
                 return None
 
         pid = wait_for(launcher, HANG_S)
@@ -6028,7 +6028,7 @@ class Agents:
             try:
                 with open(path) as f:
                     return int(f.read())
-            except (OSError, ValueError):
+            except OSError, ValueError:
                 return None
 
         pid = wait_for(read, HANG_S)

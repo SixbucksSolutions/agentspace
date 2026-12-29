@@ -1,5 +1,5 @@
 # /// script
-# requires-python = ">=3.11"
+# requires-python = ">=3.15"
 # dependencies = []
 # ///
 r"""Times a new host's first set-up with a full run's boot disk step and without it, in pairs (#0624; D230 X5 and X10,
@@ -225,7 +225,7 @@ def failure(words: str, code: int, err: str) -> Missed:
     for line in err.splitlines():
         try:
             told = json.loads(line)["code"]
-        except (ValueError, KeyError, TypeError):
+        except ValueError, KeyError, TypeError:
             continue
         if told in CODES:
             return Missed(f"{words}: exit {code}, {told}")
@@ -311,7 +311,7 @@ def listed(name: str, member: str) -> list[dict[str, Any]]:
             return items
         except FileNotFoundError:
             return []
-        except (OSError, ValueError, KeyError, TypeError):
+        except OSError, ValueError, KeyError, TypeError:
             if attempt < 4:
                 time.sleep(0.2)
     raise Missed(f"{name} could not be read")
@@ -442,7 +442,7 @@ def asked(line: Line) -> tuple[int, int] | None:
     """The IOPS and MiB/s that a `boot-disk raised` line says it asked for, when both are more than gp3's own."""
     try:
         iops, mbps = int(line[3]["iops"]), int(line[3]["mbps"])
-    except (KeyError, ValueError):
+    except KeyError, ValueError:
         return None
     return (iops, mbps) if iops > LEAST_IOPS and mbps > LEAST_MBPS else None
 
@@ -476,7 +476,7 @@ def volume_figures(host: Host, lines: list[Line]) -> tuple[Row, list[str]]:
             items: Any = json.loads(out)[member]
             if not is_list(items) or not all(is_object(item) for item in items):
                 raise ValueError
-        except (ValueError, KeyError, TypeError):
+        except ValueError, KeyError, TypeError:
             raise Missed(f"{words}: its answer is not of the form expected") from None
         return items
 
@@ -863,7 +863,7 @@ def preflight(given: argparse.Namespace) -> list[Host]:
     try:
         if table.exists():
             read_rows(table)
-    except (OSError, UnicodeDecodeError, csv.Error):
+    except OSError, UnicodeDecodeError, csv.Error:
         raise Refused("first-setups.csv in --out could not be read") from None
     return hosts
 
@@ -992,7 +992,7 @@ def main() -> int:
             try:
                 rows = read_rows(given.out / "first-setups.csv")
                 return 1 if print_verdict(rows) else 0
-            except (OSError, UnicodeDecodeError, csv.Error, ValueError, KeyError):
+            except OSError, UnicodeDecodeError, csv.Error, ValueError, KeyError:
                 raise Refused("first-setups.csv in --out could not be read") from None
         hosts = preflight(given)
         if given.check:

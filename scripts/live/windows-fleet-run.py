@@ -1,5 +1,5 @@
 # /// script
-# requires-python = ">=3.11"
+# requires-python = ">=3.15"
 # dependencies = []
 # ///
 r"""On agentspace's EC2 host, runs tests on the Windows test fleet, through the laptop's relay (#0629, D238). Process tool.
@@ -36,7 +36,7 @@ import threading
 import time
 import uuid
 from collections.abc import Callable
-from typing import Any, Literal, NoReturn, TypedDict, TypeVar, overload
+from typing import Any, Literal, NoReturn, TypedDict, overload
 
 HERE = pathlib.Path(__file__).resolve().parent
 HOST_PROGRAM = HERE / "windows-fleet-host.py"
@@ -87,7 +87,6 @@ class Folder(TypedDict):
 Piece = dict[str, Any]
 Plan = dict[str, Any]
 Result = dict[str, Any]
-T = TypeVar("T")
 
 
 def clock(when: float | None = None) -> str:
@@ -148,7 +147,7 @@ def feed(spool: pathlib.Path) -> NoReturn:
                         {"id": job["id"], "host": job.get("host"), "exit": -4, "seconds": 0},
                         b"The relay was started again; it is not known whether this ran\n",
                     )
-            except (OSError, ValueError, KeyError):
+            except OSError, ValueError, KeyError:
                 continue  # Its asker has the answer and took it away, or it is no job. The others are settled all the same.
         hello.set()
 
@@ -185,7 +184,7 @@ def feed(spool: pathlib.Path) -> NoReturn:
                     put(spool / "taken" / f"{path.stem}.by", relay["id"])
                 os.replace(path, spool / "taken" / path.name)
                 job = json.loads((spool / "taken" / path.name).read_text())
-            except (FileNotFoundError, ValueError):
+            except FileNotFoundError, ValueError:
                 continue  # Taken back by the one who left it, or not a job.
             tell(job)
         if (spool / "feed.id").read_text() != me:
@@ -234,7 +233,7 @@ def ask(
     return {"exit": answer["exit"], "seconds": answer["seconds"], "text": text}
 
 
-def each(hosts: list[str], work: Callable[[str], T]) -> dict[str, T]:
+def each[T](hosts: list[str], work: Callable[[str], T]) -> dict[str, T]:
     """The same work for every host at once, and each one's answer."""
     with concurrent.futures.ThreadPoolExecutor(max(1, len(hosts))) as pool:
         return dict(zip(hosts, pool.map(work, hosts), strict=True))
@@ -287,7 +286,9 @@ if ((Test-Path $t) -and (Test-Path -LiteralPath $token)) {
   $say.board=$true
 }
 $running=$task.State -eq 'Running'
+$pythonVersion='3.15'
 $python=if (Test-Path "$t\python.txt") { [IO.File]::ReadAllText("$t\python.txt").Trim() } else { '' }
+if (-not $python.StartsWith("$t\python\cpython-$pythonVersion.")) { $python='' }
 $same=(Test-Path $f) -and (Get-FileHash $f).Hash -eq $want -and $python -and (Test-Path $python) -and
   (Test-Path "$t\runner.ps1") -and [IO.File]::ReadAllText("$t\runner.ps1") -ceq $runner
 if (-not $same) {
@@ -298,8 +299,8 @@ if (-not $same) {
   if (-not $python -or -not (Test-Path $python)) {
     $uv="$t\bin\uv.exe"; [void][IO.Directory]::CreateDirectory("$t\bin")
     if (-not (Test-Path $uv)) { Copy-Item "$env:USERPROFILE\.local\bin\uv.exe" $uv }
-    $env:UV_PYTHON_INSTALL_DIR="$t\python"; & $uv python install --no-bin --no-registry 3.13
-    $python="$(& $uv python find --managed-python 3.13 | Select-Object -Last 1)".Trim()
+    $env:UV_PYTHON_INSTALL_DIR="$t\python"; & $uv python install --no-bin --no-registry $pythonVersion
+    $python="$(& $uv python find --managed-python $pythonVersion | Select-Object -Last 1)".Trim()
     if (-not $python.StartsWith("$t\python\") -or -not (Test-Path $python)) { Out-Say 'Python could not be put there' }
     [IO.File]::WriteAllText("$t\python.txt",$python)
   }
