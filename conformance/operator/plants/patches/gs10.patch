@@ -1,12 +1,12 @@
 diff --git a/crates/agentspace-sync/src/provision.rs b/crates/agentspace-sync/src/provision.rs
 --- a/crates/agentspace-sync/src/provision.rs
 +++ b/crates/agentspace-sync/src/provision.rs
-@@ -1594,7 +1594,7 @@
+@@ -1713,7 +1713,7 @@
          };
          set_desktop_up(ctx, env, &host, gpu_ahead.as_ref(), tailscale)
      })
 -    .map_err(|f| fail(SetupCause::Gpu, f))?;
 +    .map_err(|f| fail(SetupCause::Bootstrap, f))?;
  
-     // Step 7's resync (D132; Q1's ruling): a second `sync`, after the bootstrap and before the
-     // record, run as `sync -Quiet` runs, so the swap step, which makes nothing until the bootstrap's
+     // Step 7's resync, on a platform with no set-up row. A set-up that is done needs none.
+     let resynced =

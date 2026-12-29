@@ -330,10 +330,12 @@ pub(crate) fn set_up(
         .first()
         .filter(|_| end.is_some_and(|(ahead, end)| ahead.installs && end != AheadEnd::Ended));
     if let Some(driver) = driver {
-        restart |= install(on, driver, AHEAD_UNENDED, note, held)?;
+        let installed = install(on, driver, AHEAD_UNENDED, note, held);
+        // Asked before a failure of that install ends the step, since the ahead command's words may say why.
         if let Some(ahead) = unasked.take() {
             end_of(on, ahead, note, true);
         }
+        restart |= installed?;
     }
     let looked = send_until_taken(on, &setup.look_command, CHECK_SECONDS, None, Resend::Always)?
         .results(setup.parts.len())

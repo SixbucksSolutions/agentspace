@@ -1185,10 +1185,12 @@ try {
       Assert-WtNoSetup -Case $row[0]
     }
   }
-  Test-WtGpuCase 'Fetch [W-FETCH-PINNED]: When nvidia-smi names the pinned version there is nothing to fetch, whatever its license reads, and an install that has to install it downloads for itself' {
+  Test-WtGpuCase 'Fetch [W-FETCH-PINNED]: When nvidia-smi names the pinned version there is nothing to fetch, whatever its license reads or its GPU is, and an install that has to install it downloads for itself' {
     $rows = @(
       @((Get-WtSmiXml -Gpus @((Get-WtGpuXml -License 'Unlicensed'))), 'the license of the NVIDIA L4 reads Unlicensed'),
-      @((Get-WtSmiXml -Gpus @((Get-WtGpuXml -Product $apps))), ('the NVIDIA L4 is licensed as ' + $apps + ', not ' + $vws)))
+      @((Get-WtSmiXml -Gpus @((Get-WtGpuXml -Product $apps))), ('the NVIDIA L4 is licensed as ' + $apps + ', not ' + $vws)),
+      @((Get-WtSmiXml -Gpus @()), 'nvidia-smi lists no GPU, and an NVIDIA L4 was asked'),
+      @((Get-WtSmiXml -Gpus @((Get-WtGpuXml -Name 'NVIDIA L40S' -License 'Unlicensed'))), 'nvidia-smi lists NVIDIA L40S and not the asked NVIDIA L4'))
     foreach ($row in $rows) {
       $c = New-WtGpu -Smi $row[0] -Installs (Get-WtSmiXml)
       [void](Assert-WtGpuFetch -Case $c -Last ('GPU fetch: done; ' + $row[1] + ', and the driver is already the pinned 621.40, so nothing was fetched'))

@@ -2020,6 +2020,63 @@ fn an_ahead_command_that_ends_during_the_installs_is_noted_after_them() {
     assert_eq!(aheads, ["note ahead: It gave no result (TimedOut)."]);
 }
 
+/// The driver's first install that fails ends the step, with the ahead command's words noted before that.
+#[test]
+fn the_ahead_commands_words_are_noted_though_the_drivers_first_install_fails() {
+    let host = Host::new([true; 3], ["1", "0", "0"]);
+    let ahead = host.start_ahead(true).unwrap();
+    host.with(|s| s.trace.clear());
+    assert_eq!(
+        host.stopped_after("l4", Some(&ahead))
+            .unwrap_err()
+            .failure()
+            .message,
+        part_failed(
+            "driver",
+            &format!("its install ended with 1: {}", INSTALLED[0])
+        )
+    );
+    assert_eq!(
+        host.trace(),
+        [
+            format!("note installing: driver: {AHEAD_UNENDED}"),
+            "install driver".to_string(),
+            format!("note ahead: {AHEAD_SAYS}"),
+        ]
+    );
+    no_restart(&host);
+}
+
+/// A driver that was installed before the look is passed over there only when its check says that it does not
+/// work. A check that did not start, or ended with a code of its own, fails the step at once.
+#[test]
+fn a_look_at_an_installed_driver_that_gives_another_code_fails_at_once() {
+    let looks = [
+        (
+            "none",
+            "agentspace-result none It did not start.\r\nagentspace-result 0 a\r\nagentspace-result 0 b\r\n",
+        ),
+        (
+            "1",
+            "agentspace-result 1 It did not start.\r\nagentspace-result 0 a\r\nagentspace-result 0 b\r\n",
+        ),
+    ];
+    for (code, look) in looks {
+        let host = Host::ready();
+        host.next(Cmd::Ahead(true), &[Reply::Hang]);
+        host.next(Cmd::Look, &[Reply::Out(look)]);
+        assert_eq!(
+            after_ahead(&host, true).unwrap_err().failure().message,
+            part_failed(
+                "driver",
+                &format!("its check ended with {code}: It did not start.")
+            )
+        );
+        assert_eq!(host.count(Cmd::Look), 1, "{code}");
+        no_restart(&host);
+    }
+}
+
 // ---- The work before the restart ----------------------------------------------------------------
 
 /// It is done once and only when a restart is due, and the leases are read after it.

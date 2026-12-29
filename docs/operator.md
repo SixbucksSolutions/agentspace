@@ -6072,7 +6072,7 @@ the step, and no restart is asked for.
 **Every command goes through Run Command**, as SYSTEM, sent as [the patch wait](#the-patch-wait)'s
 question is, with the comment `agentspace provision: gpu`, a time limit on the host of 2
 minutes for a check or a look, 30 for an install and 1 for the others, and 5 minutes for Session Manager to deliver
-it, after which it MUST NOT run. No ssh is made. **A script MUST NOT be the command itself**: on Windows
+it, after which it MUST NOT run. [The ahead command](#the-ahead-command) alone has a comment and limits of its own. No ssh is made. **A script MUST NOT be the command itself**: on Windows
 Session Manager's agent takes a command that exits 3010 as an order to restart the host and run the
 command again. So each runs inside a command of the operator's own, which always exits 0 and prints
 `agentspace-result <code> <line>`, with the script's exit code and its last line. An install's command
