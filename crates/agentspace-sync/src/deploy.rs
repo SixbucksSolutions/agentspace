@@ -236,7 +236,7 @@ pub(crate) fn host_stack(
 ///
 /// **The existence check, and every call of a stack it updates, are made in the host's region**,
 /// its record's (D183 R2), and the `ROLLBACK_COMPLETE` message names it. A stack it creates is made
-/// in [`DEFAULT_REGION`](agentspace_operator_api::DEFAULT_REGION), its image read there too, and
+/// in [`DEFAULT_REGION`], its image read there too, and
 /// the progress line names the region the deploy acts in.
 #[expect(
     clippy::too_many_arguments,

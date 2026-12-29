@@ -80,6 +80,11 @@ unused_crate_dependencies = "allow"
 # For the programs alone, since in a test they are right: scripts/lint-rust.py turns them on there.
 unsafe_code = "allow"
 
+# Our documentation is always built with its private items (`cargo doc --document-private-items`), where such a link leads
+# somewhere.
+[workspace.lints.rustdoc]
+private_intra_doc_links = "allow"
+
 # Whole groups, so that a rule that a later Clippy brings is on until somebody says no. Its nursery is unfinished.
 [workspace.lints.clippy]
 pedantic = { level = "warn", priority = -1 }
