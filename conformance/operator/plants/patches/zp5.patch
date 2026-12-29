@@ -1,7 +1,7 @@
 diff --git a/box/windows/install.ps1 b/box/windows/install.ps1
 --- a/box/windows/install.ps1
 +++ b/box/windows/install.ps1
-@@ -1332,7 +1332,7 @@
+@@ -1310,7 +1310,7 @@
          $ready = Join-Path $parent $readyName
          $old = Join-Path $parent 'agentspace-old'
          $wanted = @()

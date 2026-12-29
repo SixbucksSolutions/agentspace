@@ -358,27 +358,47 @@ try {
 
 # PowerShell 7: what is left of the one before, once Windows has put the pinned one in place at a start.
 
-# Removes agentspace-old, the PowerShell 7 of before. While 7\pwsh.exe is missing it MUST stay: it may be the only one.
-# A profile or a setting that somebody wrote there after install.ps1 had taken them over is taken over first.
-function Remove-AgentspaceOldPowerShell7([string]$Folder) {
+# Copies one file from the PowerShell 7 of before to the one in place, whole under its own name or not at all, and takes
+# it out of the old folder, so that it is taken over once.
+function Move-AgentspacePowerShell7File([string]$From, [string]$To) {
+    $new = $To + '.agentspace-new'
+    $file = [IO.FileStream]::new($new, [IO.FileMode]::Create)
+    try {
+        $file.Write([IO.File]::ReadAllBytes($From))
+        $file.Flush($true)
+    } finally {
+        $file.Dispose()
+    }
+    [IO.File]::Move($new, $To, $true)
+    Remove-Item -LiteralPath $From -Force
+    Write-AgentspaceLog ('Tools: ' + [IO.Path]::GetFileName($To) + ' of the PowerShell 7 of before was taken over')
+}
+
+# Takes over what somebody wrote into the folder of the PowerShell 7 of before itself, then removes that folder. While
+# 7\pwsh.exe is missing it MUST stay: it may be the only one.
+# - The profiles for all users, when the one in place has none.
+# - The settings, where Set-ExecutionPolicy writes, when they are not as that version came with them: a version's own
+#   MUST NOT be taken over, or a host would keep them for good. A version from a zip has its own beside them, and
+#   MsiSettingsSha256 is of those that 7.6.10's MSI brings.
+function Remove-AgentspaceOldPowerShell7([string]$Folder, [string]$MsiSettingsSha256 = '98c0e5b6ee17eb8b8f4e4940c2b2528689cec8470db4bde427ad16d90d6a52d4') {
     $old = Join-Path (Split-Path -Parent $Folder) 'agentspace-old'
     if (-not [IO.File]::Exists((Join-Path $Folder 'pwsh.exe')) -or -not [IO.Directory]::Exists($old)) { return }
-    foreach ($name in @('profile.ps1', 'Microsoft.PowerShell_profile.ps1', 'powershell.config.json')) {
-        $from = Join-Path $old $name
-        $to = Join-Path $Folder $name
-        if (-not [IO.File]::Exists($from) -or [IO.File]::GetLastWriteTimeUtc($from) -le [IO.File]::GetLastWriteTimeUtc($to)) { continue }
-        # Whole under its own name or not there, whatever cuts it.
-        $file = [IO.FileStream]::new(($to + '.agentspace-new'), [IO.FileMode]::Create)
-        try {
-            $file.Write([IO.File]::ReadAllBytes($from))
-            $file.Flush($true)
-        } finally {
-            $file.Dispose()
-        }
-        [IO.File]::Move(($to + '.agentspace-new'), $to, $true)
-        Write-AgentspaceLog ('Tools: ' + $name + ' of the PowerShell 7 of before was taken over')
+    foreach ($name in @('profile.ps1', 'Microsoft.PowerShell_profile.ps1')) {
+        if ([IO.File]::Exists((Join-Path $old $name)) -and -not [IO.File]::Exists((Join-Path $Folder $name))) { Move-AgentspacePowerShell7File (Join-Path $old $name) (Join-Path $Folder $name) }
     }
-    [IO.Directory]::Delete($old, $true)
+    $settings = Join-Path $old 'powershell.config.json'
+    if ([IO.File]::Exists($settings)) {
+        $came = @($old, $Folder | ForEach-Object {
+                $copy = Join-Path $_ 'agentspace-powershell.config.json'
+                if ([IO.File]::Exists($copy)) { (Get-FileHash -LiteralPath $copy -Algorithm SHA256).Hash } else { $MsiSettingsSha256 }
+            })
+        if ((Get-FileHash -LiteralPath $settings -Algorithm SHA256).Hash -ne $came[0]) {
+            if ($came[0] -ne $came[1]) { Write-AgentspaceLog 'Tools: The new PowerShell 7 comes with other settings than the one of before, and those that somebody changed on this host take their place' }
+            Move-AgentspacePowerShell7File $settings (Join-Path $Folder 'powershell.config.json')
+        }
+    }
+    # With -Force, since a module that somebody cloned into it has read-only files.
+    Remove-Item -LiteralPath $old -Recurse -Force
     Write-AgentspaceLog 'Tools: the PowerShell 7 of before was removed'
 }
 

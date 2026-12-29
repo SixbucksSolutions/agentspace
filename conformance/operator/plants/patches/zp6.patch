@@ -1,7 +1,7 @@
 diff --git a/box/windows/agentspace-tools.ps1 b/box/windows/agentspace-tools.ps1
 --- a/box/windows/agentspace-tools.ps1
 +++ b/box/windows/agentspace-tools.ps1
-@@ -422,7 +422,6 @@
+@@ -442,7 +442,6 @@
      try {
          foreach ($file in $files) {
              $before[$file] = $shared.GetValue($file)

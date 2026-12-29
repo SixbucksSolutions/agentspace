@@ -1,14 +1,12 @@
 diff --git a/box/windows/install.ps1 b/box/windows/install.ps1
 --- a/box/windows/install.ps1
 +++ b/box/windows/install.ps1
-@@ -1364,8 +1364,8 @@
-         if ($ours.Count -eq 0) {
-             # The first pair cannot be done while it is there.
-             Remove-AgentspaceTree $old
--            $key.SetValue('PendingFileRenameOperations', [string[]]($others + $wanted), [Microsoft.Win32.RegistryValueKind]::MultiString)
--            $key.Flush()
-+            Move-AgentspaceFolder $Folder $old
-+            Move-AgentspaceFolder $ready $Folder
-         }
+@@ -1329,7 +1329,7 @@
+         $ready = Save-AgentspacePowerShell7 $Version $Sha256 $ReleaseBase $Folder $OwnerSid
+         if (-not [IO.File]::Exists((Join-Path $ready 'pwsh.exe'))) { throw ($ready + ' has no pwsh.exe') }
+         $renames = Read-AgentspaceRenameList $key $parent
+-        if (($renames.Ours -join '|') -ne ($wanted -join '|')) { Write-AgentspaceRenameList $key ($renames.Others + $wanted) }
++        if (($renames.Ours -join '|') -ne ($wanted -join '|')) { Move-AgentspaceFolder $Folder $old; Move-AgentspaceFolder $ready $Folder }
          return ('This host has PowerShell ' + $now + ' until its next start, which puts ' + $Version + ' in its place')
      } catch {
+         return ('PowerShell ' + $now + ' could not be brought to ' + $Version + ': ' + ($_.Exception.GetBaseException().Message -replace '\s+', ' ') + '; the host is usable, and the next sync tries again')

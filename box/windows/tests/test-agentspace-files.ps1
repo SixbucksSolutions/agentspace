@@ -2497,7 +2497,6 @@ function Start-ScheduledTask {
     try {
       Write-WtText -TestHome $testHome -Path (Join-Path $c.Parent 'agentspace-7.6.99\pwsh.exe') -Text 'an earlier pin''s'
       Write-WtText -TestHome $testHome -Path (Join-Path $c.Parent '7-preview\x.txt') -Text 'another''s'
-      Write-WtText -TestHome $testHome -Path (Join-Path $c.Old 'older.txt') -Text 'older'
       $holder = Start-WtPs7Holder -Exe (Join-Path $c.Folder 'pwsh.exe') -Dir $c.Dir
       $before = Get-WtSnapshot -Path $c.Folder
       $want = ($ps7Foreign + @(Get-WtPs7Pairs -Case $c)) -join '|'
@@ -2661,65 +2660,78 @@ function Start-ScheduledTask {
     } finally { if ($null -ne $held) { $held.Dispose() }; Remove-WtPs7Key $c.Key }
   }
 
-  # What somebody wrote into 7 itself. The new version's own settings are `new default` in each case.
-  Test-WtCase 'PowerShell 7 (changes) (plant zp8-changes-lost): Both profiles and changed settings go to the version that waits, with the inherited rights, again when they change, and the log says that the new version''s settings differ too' {
-    $c = New-WtPs7Update -Value $null -Settings 'new default'
+  Test-WtCase 'PowerShell 7 (update) (plant zp10-list-read-once): What another program adds to the list while the new version is fetched is kept' {
+    $c = New-WtPs7Update -Value $ps7Foreign
+    $run = $null
     try {
-      $mine = [ordered]@{ 'profile.ps1' = 'one'; 'Microsoft.PowerShell_profile.ps1' = 'two'; 'powershell.config.json' = 'changed by hand' }
-      foreach ($name in $mine.Keys) { Write-WtText -TestHome $testHome -Path (Join-Path $c.Folder $name) -Text $mine[$name] }
-      foreach ($time in 'first', 'second') {
-        if ($time -ceq 'second') { $mine['profile.ps1'] = 'one, later'; Write-WtText -TestHome $testHome -Path (Join-Path $c.Folder 'profile.ps1') -Text $mine['profile.ps1'] }
-        $r = Invoke-WtPs7Update -Case $c
-        Assert-WtEqual $r.Said ('1 ' + $c.Notice) "What the $time run returned"
-        Assert-Wt ($r.Stdout.Contains('Installed: PowerShell 7''s settings that somebody changed on this host, in place of the new version''s, which differ from the old one''s too')) ('The {0} run''s log: {1}' -f $time, $r.Stdout)
-        foreach ($name in $mine.Keys) {
-          $path = Join-Path $c.Ready $name
-          Assert-WtEqual (Read-WtText -Path $path) $mine[$name] "$name after the $time run"
-          $acl = Get-Acl -LiteralPath $path
-          Assert-WtEqual $acl.GetOwner([Security.Principal.SecurityIdentifier]).Value $ps7Sid ('The owner of ' + $name)
-          Assert-WtEqual @($acl.GetAccessRules($true, $false, [Security.Principal.SecurityIdentifier])).Count 0 ('Rules of its own: ' + $name)
-        }
-        Assert-WtEqual (Read-WtText -Path (Join-Path $c.Ready 'agentspace-powershell.config.json')) 'new default' 'The new version''s own settings, kept beside them'
-        Assert-WtEqual (@(Get-WtNames -Path $c.Ready | Where-Object { $_ -like '*agentspace-new' }).Count) 0 'Copies that were not finished'
-      }
+      $c.Server.Hold()
+      $run = Start-WtPs7 -Case $c -Shell $script:WtPwsh -Mode 'update' -Sha256 $c.Sha -SessionKey $c.Key.Path
+      Wait-WtPs7 -Run $run -What 'the download' -Until { $c.Server.Holding }
+      $added = $ps7Foreign + @('\??\C:\agentspace-test-none\late.dll', '\??\C:\agentspace-test-none\new.dll')
+      Set-WtPs7Pending -Key $c.Key -Value $added
+      $c.Server.Mode = 'whole'
+      $c.Server.Release()
+      $r = Complete-WtPs7 -Run $run
+      Assert-WtEqual $r.Said ('1 ' + $c.Notice) 'What it returned'
+      $value = Get-WtPs7Pending -Key $c.Key
+      Assert-Wt ($value -ieq (($added + @(Get-WtPs7Pairs -Case $c)) -join '|')) ('The value: {0}' -f $value.Replace($c.Dir, '<case>'))
+    } finally { $c.Server.Mode = 'whole'; $c.Server.Release(); Stop-WtPs7 -Run $run; Remove-WtPs7Key $c.Key }
+  }
+  Test-WtCase 'PowerShell 7 (update): While the folder of before is still there, nothing is fetched or written, and the warning says why' {
+    $c = New-WtPs7Update -Value $ps7Foreign
+    try {
+      Write-WtText -TestHome $testHome -Path (Join-Path $c.Old 'profile.ps1') -Text 'not taken over yet'
+      $r = Invoke-WtPs7Update -Case $c
+      Assert-WtPs7NotBrought -Case $c -Said $r.Said -Error ($c.Old + ' is still there')
+      Assert-WtEqual (Get-WtPs7Pending -Key $c.Key) ($ps7Foreign -join '|') 'The value'
+      Assert-WtEqual (@($c.Server.Requests() | Where-Object { $_ -ceq $c.Path }).Count) 0 'Requests of the zip'
+      Assert-WtPs7Clean -Case $c -Names '7,agentspace-old'
     } finally { Remove-WtPs7Key $c.Key }
   }
-  Test-WtCase 'PowerShell 7 (changes) (plant zp9-own-settings-kept): Settings as the old version came with them stay behind, by its own copy or by the hash of the MSI''s, and with no profile there is none' {
-    $msi = "{`r`n  `"Microsoft.PowerShell:ExecutionPolicy`": `"RemoteSigned`",`r`n  `"WindowsPowerShellCompatibilityModuleDenyList`": [`r`n    `"PSScheduledJob`",`r`n    `"BestPractices`",`r`n    `"UpdateServices`"`r`n  ]`r`n}`r`n"
-    foreach ($row in @(@('old default', 'old default'), @($msi, ''))) {
-      $c = New-WtPs7Update -Value $null -Settings 'new default'
-      try {
-        Write-WtText -TestHome $testHome -Path (Join-Path $c.Folder 'powershell.config.json') -Text $row[0]
-        if ($row[1] -ne '') { Write-WtText -TestHome $testHome -Path (Join-Path $c.Folder 'agentspace-powershell.config.json') -Text $row[1] }
-        $r = Invoke-WtPs7Update -Case $c
-        Assert-WtEqual $r.Said ('1 ' + $c.Notice) 'What it returned'
-        Assert-Wt (-not $r.Stdout.Contains('somebody changed')) ('Nobody changed them: {0}' -f $r.Stdout)
-        Assert-WtEqual (Read-WtText -Path (Join-Path $c.Ready 'powershell.config.json')) 'new default' 'The new version''s settings'
-        Assert-Wt (-not (Test-Path -LiteralPath (Join-Path $c.Ready 'profile.ps1'))) 'No profile MUST appear'
-      } finally { Remove-WtPs7Key $c.Key }
+
+  # What somebody wrote into the folder of before itself. A row is a file, its text there, in 7 before and in 7 after,
+  # each $null when it is not there.
+  $msi = "{`r`n  `"Microsoft.PowerShell:ExecutionPolicy`": `"RemoteSigned`",`r`n  `"WindowsPowerShellCompatibilityModuleDenyList`": [`r`n    `"PSScheduledJob`",`r`n    `"BestPractices`",`r`n    `"UpdateServices`"`r`n  ]`r`n}`r`n"
+  $settings = 'powershell.config.json'
+  $own = 'agentspace-powershell.config.json'
+  $took = 'Tools: {0} of the PowerShell 7 of before was taken over'
+  $differ = 'Tools: The new PowerShell 7 comes with other settings than the one of before, and those that somebody changed on this host take their place'
+  foreach ($row in @(
+      @('(plant zp8-changes-lost): Both profiles and changed settings are taken over, and the log says when the new version''s own settings are others too', @(@('profile.ps1', 'one', $null, 'one'), @('Microsoft.PowerShell_profile.ps1', 'two', $null, 'two'), @($settings, 'changed', 'new', 'changed'), @($own, 'old', 'new', 'new')), @(($took -f 'profile.ps1'), ($took -f 'Microsoft.PowerShell_profile.ps1'), $differ, ($took -f $settings))),
+      @('(plant zp8-changes-lost): Changed settings of the MSI''s version are taken over, with no word of others when the new version''s are the same', @(@($settings, 'changed', $msi, 'changed'), @($own, $null, $msi, $msi)), @(($took -f $settings))),
+      @('(plant zp9-own-settings-kept): Settings as that version came with them stay behind, by its own copy', @(@($settings, 'old', 'new', 'new'), @($own, 'old', 'new', 'new')), @()),
+      @('(plant zp9-own-settings-kept): Settings as the MSI''s version came with them stay behind, by their hash', @(@($settings, $msi, 'new', 'new'), @($own, $null, 'new', 'new')), @()),
+      @('(no plant): A profile that is in the new one already stays as it is there', @(, @('profile.ps1', 'one', 'newer', 'newer')), @()))) {
+    Test-WtCase "PowerShell 7 (changes) $($row[0])" {
+      $dir = New-WtCase -TestHome $testHome
+      $folder = Join-Path $dir 'pf\PowerShell\7'
+      $old = Join-Path $dir 'pf\PowerShell\agentspace-old'
+      foreach ($place in $folder, $old) { Write-WtText -TestHome $testHome -Path (Join-Path $place 'pwsh.exe') -Text 'x' }
+      # A module that somebody cloned there has read-only files.
+      Write-WtText -TestHome $testHome -Path (Join-Path $old 'Modules\cloned\object') -Text 'x'
+      (Get-Item -LiteralPath (Join-Path $old 'Modules\cloned\object')).IsReadOnly = $true
+      foreach ($file in $row[1]) {
+        if ($null -ne $file[1]) { Write-WtText -TestHome $testHome -Path (Join-Path $old $file[0]) -Text $file[1] }
+        if ($null -ne $file[2]) { Write-WtText -TestHome $testHome -Path (Join-Path $folder $file[0]) -Text $file[2] }
+      }
+      $r = Invoke-WtPs7Tools -Mode 'old' -Folder $folder
+      Assert-WtEqual "$($r.ExitCode)|$($r.Stderr)" '0|' 'The run'
+      Assert-WtEqual $r.Said ((@($row[2]) + 'Tools: the PowerShell 7 of before was removed') -join "`n") 'Its log'
+      foreach ($file in $row[1]) {
+        $path = Join-Path $folder $file[0]
+        if ($null -eq $file[3]) { Assert-Wt (-not (Test-Path -LiteralPath $path)) ('Not in 7: ' + $file[0]) } else { Assert-WtEqual (Read-WtText -Path $path) $file[3] ('In 7: ' + $file[0]) }
+      }
+      Assert-WtEqual ((Get-WtNames -Path (Join-Path $dir 'pf\PowerShell')) -join ',') '7' 'What PowerShell''s folder holds'
+      Assert-WtEqual (@(Get-WtNames -Path $folder | Where-Object { $_ -like '*agentspace-new' }).Count) 0 'Copies that were not finished'
     }
   }
-  Test-WtCase 'PowerShell 7 (changes): agentspace-tools.ps1 takes over what was written in the old folder after the new one was made ready, and nothing older' {
-    $dir = New-WtCase -TestHome $testHome
-    $folder = Join-Path $dir 'pf\PowerShell\7'
-    $old = Join-Path $dir 'pf\PowerShell\agentspace-old'
-    $times = @{ early = [datetime]::new(2026, 1, 1, 0, 0, 0, 'Utc'); late = [datetime]::new(2026, 1, 2, 0, 0, 0, 'Utc') }
-    foreach ($row in @(
-        @($folder, 'pwsh.exe', 'x', 'early'),
-        @($folder, 'profile.ps1', 'of the new', 'early'), @($old, 'profile.ps1', 'written later', 'late'),
-        @($folder, 'powershell.config.json', 'of the new', 'late'), @($old, 'powershell.config.json', 'older', 'early'),
-        @($old, 'Microsoft.PowerShell_profile.ps1', 'only in the old', 'early'))) {
-      $path = Join-Path $row[0] $row[1]
-      Write-WtText -TestHome $testHome -Path $path -Text $row[2]
-      [IO.File]::SetLastWriteTimeUtc($path, $times[$row[3]])
-    }
-    $r = Invoke-WtPs7Tools -Mode 'old' -Folder $folder
-    Assert-WtEqual "$($r.ExitCode)|$($r.Stderr)" '0|' 'The run'
-    Assert-WtEqual $r.Said "Tools: profile.ps1 of the PowerShell 7 of before was taken over`nTools: Microsoft.PowerShell_profile.ps1 of the PowerShell 7 of before was taken over`nTools: the PowerShell 7 of before was removed" 'Its log'
-    Assert-WtEqual (Read-WtText -Path (Join-Path $folder 'profile.ps1')) 'written later' 'profile.ps1'
-    Assert-WtEqual (Read-WtText -Path (Join-Path $folder 'Microsoft.PowerShell_profile.ps1')) 'only in the old' 'Microsoft.PowerShell_profile.ps1'
-    Assert-WtEqual (Read-WtText -Path (Join-Path $folder 'powershell.config.json')) 'of the new' 'powershell.config.json'
-    Assert-WtEqual ((Get-WtNames -Path $folder) -join ',') 'Microsoft.PowerShell_profile.ps1,powershell.config.json,profile.ps1,pwsh.exe' 'What 7 holds'
+  Test-WtCase 'PowerShell 7 (changes) (no plant): A version from the zip keeps its settings as they came beside them, byte for byte' {
+    $c = New-WtPs7Update -Value $null -Settings 'new'
+    try {
+      $r = Invoke-WtPs7Update -Case $c
+      Assert-WtEqual $r.Said ('1 ' + $c.Notice) 'What it returned'
+      foreach ($name in $settings, $own) { Assert-WtEqual (Read-WtText -Path (Join-Path $c.Ready $name)) 'new' $name }
+    } finally { Remove-WtPs7Key $c.Key }
   }
   Test-WtCase 'PowerShell 7 (update): Where the last file to delete has lost its empty second string, it gets it back, so that the three pairs are read as pairs' {
     $c = New-WtPs7Update -Value $ps7Foreign[0..($ps7Foreign.Count - 2)]

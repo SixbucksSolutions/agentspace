@@ -248,7 +248,7 @@ function Save-AgentspacePowerShell7([string]$Version, [string]$Sha256, [string]$
     $refused = ''
     try {
         try {
-            Invoke-WebRequest -UseBasicParsing -Uri $zipUrl -OutFile $zipPath -TimeoutSec 600 @stalled
+            Invoke-WebRequest @stalled -UseBasicParsing -Uri $zipUrl -OutFile $zipPath -TimeoutSec 600
         } catch {
             throw ($zipName + ' could not be downloaded from release ' + $release + ', ' + $zipUrl + ': ' + $_.Exception.Message)
         }

@@ -1673,7 +1673,7 @@ The Windows patch run's four are in `box/windows/agentspace-patch.ps1`, for `box
 
 ## The v1.20 PowerShell 7 plants
 
-The nine of #0661 are for `box/windows/tests/test-agentspace-files.ps1`. zp6 is in `box/windows/agentspace-tools.ps1`
+The ten of #0661 are for `box/windows/tests/test-agentspace-files.ps1`. zp6, zp8 and zp9 are in `box/windows/agentspace-tools.ps1`
 and the others in `box/windows/install.ps1`, whose functions the cases take. zp1 to zp3 and zp7 make its text differ from
 `bootstrap.ps1`'s, so the case that compares the two fails as well.
 
@@ -1686,8 +1686,9 @@ and the others in `box/windows/install.ps1`, whose functions the cases take. zp1
 | zp5 | The third pair is missing | A version in use, and the ready folder gone at the start |
 | zp6 | The shared-file counts are not written | The MSI's record, both cases with counts |
 | zp7 | A ready folder is removed under its own name | The pin moves while an earlier version is queued |
-| zp8 | What somebody wrote into the folder is not taken over | Both profiles and changed settings |
-| zp9 | A version's own settings are taken over | Settings as the old version came with them |
+| zp8 | What somebody wrote into the folder is not taken over | Changes, the two that take over |
+| zp9 | A version's own settings are taken over | Changes, the two whose settings stay behind |
+| zp10 | Windows' list is read once, before the download | Another program adds to the list meanwhile |
 
 ## Retired by #0308
 

@@ -14056,15 +14056,16 @@ the bootstrap, as for any tool.
   `agentspace-old` to `7`. A pair that cannot be done is passed over, so the third puts the old one back when the
   new one could not take its place, and does nothing otherwise. The three MUST be written in one write.
 - **That list is shared by every program on the host.** What others put there MUST stay as it is, in its order, and
-  agentspace's pairs go after it. They are not written twice. An earlier version's pairs MUST leave the list before its
+  agentspace's pairs go after it. An installer beside the run can add to the list, so it is read again right before the
+  write. The pairs are not written twice. An earlier version's pairs MUST leave the list before its
   folder is removed, also when the pin went back to the version that is in `7`.
 - **Some installers read that list as "a restart is pending"** and MAY ask for one until the next start. agentspace's patch
   run does not: it asks Windows Update alone.
 - **A power cut between the first rename and the second leaves the host with no `7`**, until the next start, if Windows
   still has the list, or the next set-up, which puts the ready folder in place with no download. Whether Windows still
   has it then was not measured. The two renames come one right after the other, before any program runs.
-- **`agentspace-old` MUST NOT be there at the start**, so it is removed first. So are the ready folders of
-  earlier pins, each of which MUST first lose its name in one step, so that half a folder is never taken for a whole one.
+- **`agentspace-old` MUST NOT be there at the start**, so while it is, nothing is made ready and the warning says why.
+- **The ready folders of earlier pins are removed first**, each of which MUST first lose its name in one step, so that half a folder is never taken for a whole one.
 - **Until that start the run says so, in one warning:**
   `This host has PowerShell <old> until its next start, which puts <version> in its place`.
 - **A failure is one warning too, and never a failed install:** `PowerShell <old> could not be brought to <version>:
@@ -14095,11 +14096,12 @@ the bootstrap, as for any tool.
 - **The two profiles for all users,** `profile.ps1` and `Microsoft.PowerShell_profile.ps1`.
 - **The settings,** `powershell.config.json`, where `Set-ExecutionPolicy -Scope LocalMachine` writes, only when they are not
   as the old version came with them: a version's own settings MUST NOT be carried, or a host would keep them for good. A
-  version from the zip keeps its own as `agentspace-powershell.config.json` beside them, and `install.ps1` holds the
+  version from the zip keeps its own as `agentspace-powershell.config.json` beside them, and `agentspace-tools.ps1` holds the
   SHA-256 of the MSI's. When both the host's and the new version's differ from the old version's, the host's is taken, and
-  the run's log says so.
-- **They are copied each time the new version waits, and once more at the start:** `agentspace-tools.ps1` takes over one of
-  the three that was written in `agentspace-old` after the copy, before it removes that folder, and logs it.
+  `patch.log` says so.
+- **`agentspace-tools.ps1` takes them over at the start itself**, from `agentspace-old`, before it removes that folder, and
+  logs each. The patch run says that it is done only after it, so a lease is `ready` with them in place. Between
+  the start and then, the new version runs without them.
 - **Any other file in `7` is not carried**, such as a module that somebody put into its `Modules`.
 
 **Moving the pin, to a newer release or back to an older one, is a change to the host agent's
