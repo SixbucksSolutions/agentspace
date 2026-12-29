@@ -643,6 +643,27 @@ fn a_pending_leases_for_is_not_used_beside_a_ready_lease() {
     }
 }
 
+/// D248 V5: a host in use by a lease that says neither is not named by one that waits and says both.
+#[test]
+fn a_ready_lease_that_says_neither_keeps_a_waiting_one_from_naming_the_host() {
+    let home = Home::new();
+    home.list(&[LINUX_ARM]);
+    let ready = lease(1, LINUX_ARM, "ready", None, 300);
+    let waiting = Record {
+        label: Some("#0660-win-11".to_owned()),
+        ..made_for(2, LINUX_ARM, "pending", Some("agentspace"), 60)
+    };
+    let named = |leases: &[Record]| {
+        home.leases(leases);
+        home.parts_in(LINUX_ARM, Some(&home.state()))
+    };
+    let own = Some(("swim".to_owned(), "host-001".to_owned()));
+    assert_eq!(named(&[ready, waiting.clone()]), own);
+    // Without the lease that is `ready`, both are taken.
+    let said = Some(("agentspace".to_owned(), "#0660-win-11".to_owned()));
+    assert_eq!(named(&[waiting]), said);
+}
+
 /// A stored `ready` lease is expired from its `expires_at`, to the second.
 #[test]
 fn an_expired_leases_for_is_not_used() {

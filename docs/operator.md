@@ -9267,7 +9267,7 @@ Y4, Y9), for the person who looks at the EC2 console. Until then an instance sho
   horizon](state.md#live-leases-and-the-lease-horizon)). **The label or `for` of an expired, released or
   `unsatisfiable` lease MUST NOT be used**, nor one of another platform or project.
 - **A lease state file that cannot be read, or is not valid, leaves the `Name` as it is.** It MAY hold a label or a `for`,
-  so nothing MUST be written over it, and the call sets `agentspace` alone. So does a state folder that cannot be
+  so the `Name` MUST NOT be written over, and the call sets `agentspace` alone. So does a state folder that cannot be
   found. **A missing file, or a missing folder, is no lease**, and the host's number is used.
 - **The leases are read without `leases.lock`**, which this MUST NOT take or wait for, after the record that made the lease
   `ready` is written ([state.md, What a label adds](state.md#what-a-label-adds)).
