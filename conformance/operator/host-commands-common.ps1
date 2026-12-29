@@ -825,16 +825,24 @@ function Stop-CaseProcesses {
   foreach ($r in @($script:CaseRegisteredProcesses)) { if ($null -ne $r -and -not ($mine | Where-Object { $_.ProcessId -eq $r.ProcessId })) { $mine.Add($r) } }
   $script:CaseRegisteredProcesses = [System.Collections.Generic.List[object]]::new()
   $ended = [System.Collections.Generic.List[object]]::new()
+  $left = 0
   foreach ($r in $mine) {
     if ($r.ProcessId -eq $PID) { continue }
+    $p = $null
     try {
       $p = [Diagnostics.Process]::GetProcessById($r.ProcessId)
       if ($p.StartTime.Ticks -ne $r.Created -and [math]::Abs($p.StartTime.Ticks - $r.Created) -gt 10000000) { continue }
       $p.Kill($true)
       [void]$p.WaitForExit(10000)
       $ended.Add([pscustomobject]@{ ProcessId = $r.ProcessId; Name = $r.Name })
-    } catch { }
+    } catch {
+      # With no process of that number it has ended by itself.
+      $gone = $false
+      try { $gone = $null -eq $p -or $p.HasExited } catch { $gone = $false }
+      if (-not $gone) { $left++ }
+    }
   }
+  if ($left -gt 0) { Write-ConformanceResult -Name 'Stop-CaseProcesses: What the case started is ended' -Status FAIL -Reason "$left process(es) could not be ended" }
   $ended.ToArray()
 }
 

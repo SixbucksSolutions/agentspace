@@ -156,4 +156,5 @@ Initialize-KeeperRegistryMode 'Both' $Fake @{}
     Remove-Item -LiteralPath $root -Recurse -Force -ErrorAction SilentlyContinue
   } catch { }
 }
+if (Test-Path -LiteralPath $base) { Write-ConformanceResult -Name "${sec}: This file's own folder is removed" -Status FAIL -Reason 'It could not be removed' }
 Exit-ConformanceRun

@@ -221,7 +221,7 @@ function Start-BdBoard {
       '-Log', (Assert-ConformancePath -ConformanceHome $lab -Path $logPath), '-Ready', (Assert-ConformancePath -ConformanceHome $lab -Path $readyPath))
     $s = [pscustomobject]@{
       Process = $p; Pid = $p.Id; StartTime = $p.StartTime; Port = $port; Log = $logPath; Ready = $readyPath; Fixture = $fixturePath
-      Out = [IO.MemoryStream]::new(); Err = [IO.MemoryStream]::new(); Tasks = @(); OutBytes = [byte[]]@(); ErrBytes = [byte[]]@()
+      Out = [IO.MemoryStream]::new(); Err = [IO.MemoryStream]::new(); Tasks = @(); OutBytes = [byte[]]@(); ErrBytes = [byte[]]@(); Whole = $true
     }
     $s.Tasks = @($p.StandardOutput.BaseStream.CopyToAsync($s.Out), $p.StandardError.BaseStream.CopyToAsync($s.Err))
     try { $p.StandardInput.Close() } catch { }
@@ -269,7 +269,7 @@ function Stop-BdBoard {
       [void]$s.Process.WaitForExit(10000)
     }
   } catch { }
-  foreach ($t in $s.Tasks) { try { [void]$t.Wait(5000) } catch { } }
+  foreach ($t in $s.Tasks) { try { if (-not $t.Wait(5000)) { $s.Whole = $false } } catch { $s.Whole = $false } }
   $s.OutBytes = $s.Out.ToArray()
   $s.ErrBytes = $s.Err.ToArray()
   $Ctx.Cur = $null
@@ -521,6 +521,7 @@ function Get-BdTokenProblems {
   foreach ($s in $Ctx.StandIns) {
     foreach ($where in (Find-BdTokenInBytes -Bytes $s.OutBytes)) { $p.Add("The token appears as $where in a stand-in's stdout") }
     foreach ($where in (Find-BdTokenInBytes -Bytes $s.ErrBytes)) { $p.Add("The token appears as $where in a stand-in's stderr") }
+    if (-not $s.Whole) { $p.Add('Not shown: the output of a stand-in was not read to its end') }
   }
   foreach ($a in $Ctx.Args) { if ($a.Contains($script:BdToken)) { $p.Add('The token appears in an argument given to the program') } }
   foreach ($f in (Find-BdTokenFiles -Lab $Ctx.Lab)) { $p.Add($f) }

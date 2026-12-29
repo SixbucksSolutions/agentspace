@@ -8,7 +8,7 @@
 # - One place that is right as it is MUST have an exemption beside it, and not a rule that is off:
 #     [Diagnostics.CodeAnalysis.SuppressMessageAttribute('<rule>', '', Justification = '<why>')]
 #   above a function's or a script's param block. Its second word MUST stay empty for a rule of our own.
-# - scripts/lint/windows-powershell.psd1 is laid over this file for the scripts that start under Windows PowerShell 5.1.
+# - scripts/lint/windows-powershell.psd1 is laid over this file for the scripts that run under Windows PowerShell 5.1.
 # - Our own rules are in scripts/lint/rules.psm1. An editor finds them when its working folder is the repository's root.
 @{
   IncludeDefaultRules = $true

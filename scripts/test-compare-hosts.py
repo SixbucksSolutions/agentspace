@@ -2003,7 +2003,9 @@ Get-CompareDocument ([ordered]@{
         document = self.put("a.json", lines[0][len("COMPARE-HOSTS ") :])
         _, sections = compare.parse(lines[0][len("COMPARE-HOSTS ") :], "it")
         self.assertEqual(sorted(sections), sorted(compare.SECTIONS["windows"]))
-        self.assertTrue(sections["services"][1].startswith("It failed: "), sections["services"][1])
+        # Off Windows its own address and SID cannot be read, and then no row of any section is there to hold them.
+        for name, (rows, why) in sections.items():
+            self.assertEqual((rows, why), ([], "It failed: RuntimeException"), name)
         self.assertEqual(compare.project_of(lines[0][len("COMPARE-HOSTS ") :], "it"), "v0651-win-01a")
         other = self.put("b.json", lines[0][len("COMPARE-HOSTS ") :].replace("v0651-win-01a", "v0651-win-01b"))
         with contextlib.redirect_stdout(io.StringIO()) as said:

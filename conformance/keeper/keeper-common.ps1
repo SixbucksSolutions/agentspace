@@ -636,7 +636,11 @@ function Read-LogLines([switch]$IncludeGuard) {
     Register-LogLines $lines
     if (-not $IncludeGuard) { $lines = @(Remove-GuardLines $lines) }
     , $lines
-  } catch { , @() }
+  } catch {
+    # The keeper turns its log over, and it can be gone for a moment. One that stays unreadable is not one with no lines.
+    if (-not (Test-Path -LiteralPath $p)) { return , @() }
+    throw 'board-holder.log is there and could not be read'
+  }
 }
 
 # ---- A case's own processes, found from its roots (#0190; the pin T02-S01-P1) ----
