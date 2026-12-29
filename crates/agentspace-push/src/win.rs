@@ -384,23 +384,44 @@ mod tests {
         PSECURITY_DESCRIPTOR, SECURITY_DESCRIPTOR, SetKernelObjectSecurity,
         SetSecurityDescriptorDacl,
     };
-    use windows_sys::Win32::System::Threading::{CREATE_NO_WINDOW, QueryFullProcessImageNameW};
+    use windows_sys::Win32::System::Threading::{
+        CREATE_NO_WINDOW, DETACHED_PROCESS, QueryFullProcessImageNameW,
+    };
 
     /// `WRITE_DAC`.
     const WRITE_DAC: u32 = 0x0004_0000;
 
-    /// A `cmd.exe` that waits on a `ping.exe` of its own.
+    /// Set in the process that [`family`] starts.
+    const PARENT: &str = "AGENTSPACE_PUSH_TEST_PARENT";
+
+    /// This test program again, running [`a_parent_of_a_ping`] alone: it starts a `ping.exe` and waits for it.
     fn family() -> Child {
-        Command::new(system32("cmd.exe"))
-            .args(["/d", "/c"])
-            .arg(system32("ping.exe"))
-            .args(["-n", "60", "127.0.0.1"])
+        Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "platform::tests::a_parent_of_a_ping"])
+            .env(PARENT, "1")
             .creation_flags(CREATE_NO_WINDOW)
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null())
             .spawn()
             .unwrap()
+    }
+
+    /// Does nothing but in [`family`]'s process. The ping has no console: the parent's ends with the
+    /// tree, and Windows then ends every process that is attached to it.
+    #[test]
+    fn a_parent_of_a_ping() {
+        if std::env::var_os(PARENT).is_none() {
+            return;
+        }
+        let _ = Command::new(system32("ping.exe"))
+            .args(["-n", "60", "127.0.0.1"])
+            .creation_flags(DETACHED_PROCESS)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status()
+            .unwrap();
     }
 
     /// The ping that `parent` starts, opened with `access` besides what tells it from any other process
@@ -488,7 +509,7 @@ mod tests {
         let runs = !has_ended(&ping, 0);
         // SAFETY: the handle is ours, with the right to end it.
         let _ = unsafe { TerminateProcess(ping.handle, 1) };
-        assert!(runs, "The ping was ended, so nothing was shown");
+        assert!(runs, "The ping had ended, so nothing was shown");
         assert!(!all);
     }
 

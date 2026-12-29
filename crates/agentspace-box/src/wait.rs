@@ -102,7 +102,16 @@ pub(crate) struct PatchCheck {
     parameters: String,
     /// The phase message and the deadline's log command.
     messages: PatchMessages,
+    /// Whether an answer that is none of the question's own fails the step, in place of counting as
+    /// ready.
+    pub(crate) own_answers_alone: bool,
 }
+
+/// The answers that end the wait on a host whose patch check runs.
+const ENDED: [&str; 3] = ["patched", "failed", "unknown"];
+
+/// The step's failure for a caller that takes the question's own answers alone.
+const NO_ANSWER: &str = "agentspace: The host's patch check gave no answer, so a program that the host runs may be missing.";
 
 impl PatchCheck {
     /// The patch check of `platform`: [`HostPlatform::patch_check_command`] through
@@ -114,6 +123,7 @@ impl PatchCheck {
             document: platform.ssm_document(),
             parameters: run_command::parameters(platform, &question),
             messages: platform.patch_messages(),
+            own_answers_alone: false,
         })
     }
 }
@@ -349,7 +359,8 @@ fn session_manager_online(aws: &dyn Aws, region: &str, id: &str) -> Result<bool,
 /// Asks the box whether its patch run has finished (operator.md, What up waits for), and whether
 /// the answer is `pending`. Every other answer counts as ready: `patched`, `unknown`, `failed` (a
 /// patch run that ended this boot without the marker; P24), and an empty or unexpected answer from
-/// a failed check (Q6).
+/// a failed check (Q6), which fails the step for a caller that asked for that
+/// ([`PatchCheck::own_answers_alone`]).
 ///
 /// The invocation is polled at once and then each second, at most 20 times. A poll that fails, or
 /// whose status is `Pending`, `InProgress` or `Delayed`, polls again; any other status ends the
@@ -430,7 +441,14 @@ fn patch_pending(
             .get("StandardOutputContent")
             .and_then(Value::as_str)
             .unwrap_or("");
-        return Ok(stdout.trim() == "pending");
+        let answer = stdout.trim();
+        if check.own_answers_alone && answer != "pending" && !ENDED.contains(&answer) {
+            return Err(Failure {
+                message: NO_ANSWER.to_string(),
+                caller: CallerFailure::NotReady,
+            });
+        }
+        return Ok(answer == "pending");
     }
     Ok(true)
 }
@@ -1359,6 +1377,49 @@ esac\n";
             *f.lines.borrow(),
             vec![fake::PHASE.to_string(), format!("Ready: {ID}")]
         );
+    }
+
+    /// A caller that takes the check's own answers alone fails on any other, an empty one included, where
+    /// every other caller goes on. A check that AWS refused gives no answer, and still counts as ready.
+    #[test]
+    fn an_answer_that_is_not_the_checks_own_fails_only_who_asked_for_that() {
+        let wait = |answer: (&'static str, Result<Value, AwsError>), own_answers_alone: bool| {
+            let aws = Script::new(vec![state("pending"), ping(Some("Online")), sent(), answer]);
+            let f = fake();
+            let mut check = PatchCheck::of(&TestPlatform::powershell()).unwrap();
+            check.own_answers_alone = own_answers_alone;
+            start_and_wait_with(
+                &aws,
+                HOST_REGION,
+                &f,
+                &f,
+                ID,
+                OTHER_ALIAS,
+                &check,
+                &AlwaysStart,
+                None,
+            )
+        };
+        for (status, answer) in [("Success", ""), ("Failed", ""), ("Success", "Ready")] {
+            assert_eq!(wait(invocation(status, answer), false), Ok(()), "{answer}");
+            assert_eq!(
+                wait(invocation(status, answer), true).unwrap_err().message,
+                NO_ANSWER,
+                "{answer}"
+            );
+        }
+        for answer in ENDED {
+            assert_eq!(
+                wait(invocation("Success", answer), true),
+                Ok(()),
+                "{answer}"
+            );
+        }
+        let refused = (
+            "get-command-invocation",
+            Ok(json!({"Status": "Failed", "StatusDetails": "AccessDenied"})),
+        );
+        assert_eq!(wait(refused, true), Ok(()));
     }
 
     /// The deadline names the platform's log command, after the host's operator alias the caller

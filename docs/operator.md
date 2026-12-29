@@ -5596,7 +5596,12 @@ made as follows, and a run MUST NOT build the localswim CLI to make one:
 **What a quick start does, in order, holding `provision.lock` as a run does:**
 1. **Logs `quick begun`.**
 2. **Starts the host and waits for it**, as `sync`'s start step does, with no push ([Starting a
-   host](#starting-a-host-and-waiting-for-it)), and logs `start done`. **From v1.15, on a host whose
+   host](#starting-a-host-and-waiting-for-it)), and logs `start done`. **An answer of the
+   patch check that is none of its own (`patched`, `failed`, `unknown` or `pending`) fails the quick start**, where
+   it counts as ready for `up` (#0672): `quick failed reason=The host's patch check gave no answer, so a program that
+   the host runs may be missing.` On Windows PowerShell 7 runs that check, as it runs the idle check, the patch run and
+   the board's ports, so a host whose `C:\Program Files\PowerShell\7\pwsh.exe` is gone gives none, and the full run
+   puts it back. No call is added for it, and a host that has been running for 20 minutes is not asked. **From v1.15, on a host whose
    recorded type has a GPU, it then asks whether the driver works** ([The GPU setup](#the-gpu-setup)),
    and an answer that is not yes within 2 minutes fails the quick start. **From v1.13 a patch check that AWS
    refused does not fail it** (#0509, D195 R5), though on a host with a GPU the driver's check is then most
@@ -9231,7 +9236,7 @@ fully patched at every start before it is used ([What up waits for](#what-up-wai
 six exceptions: a host running for 20 minutes is not asked, a nested `up` does not ask the instance
 that the command it belongs to has already waited for (step 2), an answer of `unknown` counts as
 finished, so does an empty or unexpected answer from a failed check
-([What up waits for](#what-up-waits-for); [Q6](#open-questions)), so does `failed`, a patch
+([What up waits for](#what-up-waits-for); [Q6](#open-questions)), but in a [quick start](#the-quick-start) (#0672), so does `failed`, a patch
 run that ended this boot without the marker (P21; architect, 2026-11-21, for v0.08-T01, pin
 P24), and so, from v1.13, does a check that AWS refused, which is said in one warning (D195 R5). This is the one
 statement of them. **The set-up's wait for the patch run has none of them** ([The patch wait](#the-patch-wait)), so a host that

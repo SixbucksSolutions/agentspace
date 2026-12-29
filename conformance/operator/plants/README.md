@@ -39,7 +39,7 @@ and E1.19-T01-S03's, `rz1` to `rz6`, [The v1.19 resize plants](#the-v119-resize-
 and E1.19-T01-S04's, `su1` to `su59` and `bg1` to `bg9`, [The v1.19 Windows set-up plants](#the-v119-windows-set-up-plants),
 and E1.20-T00a-S03's, `fr4` to `fr9`, `fr13` and `fr14`, [The v1.20 for plants](#the-v120-for-plants),
 and E1.20-T00b-S02's, `il1` to `il13`, [The v1.20 failed look plants](#the-v120-failed-look-plants),
-and E1.20-T00c-S01's, `ua1` to `ua10`, [The v1.20 unheard answer plants](#the-v120-unheard-answer-plants).
+and E1.20-T00c-S01's, `ua1` to `ua12`, [The v1.20 unheard answer plants](#the-v120-unheard-answer-plants).
 Everything else on this page is E1.0-T04-S01's, and its rules for a tag, a patch and a run bind them all.
 
 These are the plants of #0306 (E1.0-T04-S01; D128, "the box ends") that #0308 (E1.0-T05-S01) kept: R1,
@@ -1707,9 +1707,9 @@ and `lb24.patch` are that rule's, and are about `for` and the label alike.
 
 ## The v1.20 unheard answer plants
 
-**RFC 2119 keywords again.** E1.20-T00c-S01 (#0672) tells what Windows refused in five places where nobody looked. Each plant fails
-a crate's own test, and no conformance case: nothing outside a process can make Windows refuse these. All but ua5, ua9 and ua10
-MUST be tested on Windows.
+**RFC 2119 keywords again.** E1.20-T00c-S01 (#0672) tells what Windows refused in five places where nobody looked. And a wait that
+could have no end has one, and a quick start believes the patch check's own answers alone. Each plant fails a crate's own test, and
+no conformance case: nothing outside a process can make Windows refuse these. All but ua5 and ua9 to ua12 MUST be tested on Windows.
 
 | Plant | File, under `crates/` | The fault | The test it fails |
 |---|---|---|---|
@@ -1723,6 +1723,8 @@ MUST be tested on Windows.
 | ua8 | The same | A process that has ended already is said to be left | `a_process_refused_because_it_has_ended_is_no_problem` |
 | ua9 | `agentspace-push/src/lib.rs` | An ssh that is left is said to have been stopped | `each_answer_and_outcome` |
 | ua10 | `agentspace-cli/src/commands/reach.rs` | A `touch` or `renew` whose ssh is left does not say so | `an_ssh_that_could_not_be_stopped_is_said_to_be_left` |
+| ua11 | `agentspace-run/src/lib.rs` | A child that was ended is not waited for | `a_child_that_runs_is_ended_and_has_ended_when_it_returns` |
+| ua12 | `agentspace-sync/src/provision.rs` | A quick start takes an empty answer of the patch check for ready | `a_quick_start_whose_patch_check_gives_no_answer_goes_on_in_full` |
 
 ## The v1.20 PowerShell 7 plants
 
