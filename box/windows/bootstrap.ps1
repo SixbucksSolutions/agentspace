@@ -23,7 +23,7 @@
 #   installer, and its mark names a program that has ended or none. A tool whose
 #   mark is there is not there: its installer is waited for when it still runs, and the tool is installed
 #   again.
-# - Nothing here MAY end a process.
+# - Nothing here MAY end a process, but for the `pwsh -Version` that it started itself.
 
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
@@ -186,6 +186,34 @@ function Get-AgentspacePowerShell7Version([string]$Folder) {
     }
 }
 
+# Whether the PowerShell 7 in a folder starts, which it shows by saying its version. One whose pwsh.exe is there and a file
+# beside it is not does not start, and one that says nothing for 2 minutes counts as such.
+# install.ps1 and bootstrap.ps1 hold the same function, text for text.
+function Test-AgentspacePowerShell7([string]$Folder) {
+    $program = Join-Path $Folder 'pwsh.exe'
+    if (-not (Test-Path -LiteralPath $program -PathType Leaf)) { return $false }
+    $startInfo = New-Object System.Diagnostics.ProcessStartInfo
+    $startInfo.FileName = $program
+    $startInfo.Arguments = '-Version'
+    $startInfo.UseShellExecute = $false
+    $startInfo.RedirectStandardOutput = $true
+    $startInfo.RedirectStandardError = $true
+    try { $process = [System.Diagnostics.Process]::Start($startInfo) } catch { return $false }
+    try {
+        $said = $process.StandardOutput.ReadToEndAsync()
+        $process.BeginErrorReadLine()
+        if (-not $process.WaitForExit(120000)) {
+            $process.Kill()
+            return $false
+        }
+        return ($process.ExitCode -eq 0 -and $said.Wait(5000) -and $said.Result -match '^PowerShell [0-9]')
+    } catch {
+        return $false
+    } finally {
+        $process.Dispose()
+    }
+}
+
 # Removes a folder when it is there, tried for two seconds, since a scanner can hold a file for a moment.
 # install.ps1 and bootstrap.ps1 hold the same function, text for text.
 function Remove-AgentspaceTree([string]$Path) {
@@ -315,17 +343,21 @@ function Save-AgentspacePowerShell7([string]$Version, [string]$Sha256, [string]$
     return $ready
 }
 
-# Puts one release of PowerShell 7 in Folder, on a host that has none there or whose last install was cut off. What is
-# there goes to agentspace-old. A Folder of this version is whole and stays: it gets its name by a rename alone, so
-# only the mark of the run that made it was left.
+# Puts one release of PowerShell 7 in Folder, on a host that has none there, whose last install was cut off or whose
+# PowerShell 7 does not start. What is there goes to agentspace-old. A Folder of this version that starts stays: it gets
+# its name by a rename alone, so only the mark of the run that made it was left.
 # install.ps1 and bootstrap.ps1 hold the same function, text for text.
 function Install-AgentspacePowerShell7([string]$Version, [string]$Sha256, [string]$ReleaseBase, [string]$Folder, [string]$OwnerSid = 'S-1-5-18') {
-    if ((Get-AgentspacePowerShell7Version $Folder) -ceq $Version) { return }
+    if ((Get-AgentspacePowerShell7Version $Folder) -ceq $Version -and (Test-AgentspacePowerShell7 $Folder)) { return }
     $ready = Save-AgentspacePowerShell7 $Version $Sha256 $ReleaseBase $Folder $OwnerSid
     if ([IO.Directory]::Exists($Folder)) {
         $old = Join-Path (Split-Path -Parent $Folder) 'agentspace-old'
         Remove-AgentspaceTree $old
-        Move-AgentspaceFolder $Folder $old
+        try {
+            Move-AgentspaceFolder $Folder $old
+        } catch {
+            throw ($Folder + ' could not be moved away, as when a program still runs from it, which the host''s next start ends: ' + $_.Exception.GetBaseException().Message)
+        }
     }
     Move-AgentspaceFolder $ready $Folder
     $program = Join-Path $Folder 'pwsh.exe'
@@ -480,8 +512,8 @@ if (@('powershell-7', 'claude-code') -notcontains $onlyTool) {
 }
 
 # PowerShell 7 has no winget id here: winget installs the newest release, and the bootstrap installs
-# the pinned one (D103).
-Install-AgentspaceTool 'PowerShell 7' { Test-Path -LiteralPath $pwsh7Path -PathType Leaf } '' {
+# the pinned one (D103). One that is there and does not start is installed anew: install.ps1, which is next, needs it (#0672).
+Install-AgentspaceTool 'PowerShell 7' { Test-AgentspacePowerShell7 (Split-Path -Parent $pwsh7Path) } '' {
     Install-AgentspacePowerShell7 $PowerShell7Version $PowerShell7ZipSha256 $PowerShell7ReleaseBase (Split-Path -Parent $pwsh7Path)
 }
 

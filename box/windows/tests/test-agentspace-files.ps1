@@ -104,8 +104,8 @@ function Invoke-WtScriptBlock {
 # --- PowerShell 7's pinned release: the zip's parts (D247; operator.md, "Which PowerShell 7 a host gets") --------
 $pinNames = @('PowerShell7Version', 'PowerShell7ZipSha256', 'PowerShell7ReleaseBase')
 $pinFunction = 'Install-AgentspacePowerShell7'
-# The six that install.ps1 and bootstrap.ps1 hold text for text, and what else both held so before.
-$ps7Shared = @('Get-AgentspacePowerShell7Version', 'Remove-AgentspaceTree', 'Move-AgentspaceFolder', 'Remove-AgentspaceReadyFolder', 'Save-AgentspacePowerShell7', 'Install-AgentspacePowerShell7')
+# The seven that install.ps1 and bootstrap.ps1 hold text for text, and what else both held so before.
+$ps7Shared = @('Get-AgentspacePowerShell7Version', 'Test-AgentspacePowerShell7', 'Remove-AgentspaceTree', 'Move-AgentspaceFolder', 'Remove-AgentspaceReadyFolder', 'Save-AgentspacePowerShell7', 'Install-AgentspacePowerShell7')
 $ps7AlsoShared = @('Write-AgentspaceMark', 'Remove-AgentspaceMark', 'Invoke-AgentspaceMsiexec', 'Invoke-AgentspaceProgram', 'ConvertTo-AgentspaceArgument')
 $pinPresent = 'Test-Path -LiteralPath $pwsh7Path -PathType Leaf'
 $ps7Shells = @(@('Windows PowerShell 5.1', $winPowerShell), @('PowerShell 7', $script:WtPwsh))
@@ -273,11 +273,13 @@ function Get-WtPs7Server {
 }
 
 # A small program whose file says that version, as pwsh.exe's does: `7.6.10 SHA: abc`. `wait <file>` writes the file
-# and sleeps, for at most 180 seconds. Made once for each version, by Windows PowerShell 5.1's Add-Type.
+# and sleeps, for at most 180 seconds. `-Version` says the version, and with -Broken nothing, as a pwsh.exe does that a file
+# beside it is gone from. Made once for each, by Windows PowerShell 5.1's Add-Type.
 $ps7Programs = @{}
 function Get-WtPs7Program {
-  param([Parameter(Mandatory)][string]$Version)
-  if (-not $ps7Programs.ContainsKey($Version)) {
+  param([Parameter(Mandatory)][string]$Version, [switch]$Broken)
+  $key = "$Version $Broken"
+  if (-not $ps7Programs.ContainsKey($key)) {
     $dir = New-WtCase -TestHome $testHome
     $source = Join-Path $dir 'program.cs'
     $exe = Join-Path $dir 'program.exe'
@@ -288,14 +290,15 @@ function Get-WtPs7Program {
         'public static class Program {'
         '  public static int Main(string[] a) {'
         '    if (a.Length == 2 && a[0] == "wait") { File.WriteAllText(a[1], "here"); Thread.Sleep(180000); }'
+        ('    if (a.Length == 1 && a[0] == "-Version") { ' + $(if ($Broken) { 'System.Console.Error.WriteLine("The library hostfxr.dll could not be found"); return 131;' } else { ('System.Console.WriteLine("PowerShell {0}");' -f $Version) }) + ' }')
         '    return 0;'
         '  }'
         '}') -join "`r`n")
     $r = Invoke-WtScriptBlock -Shell $winPowerShell -Snippet ('$ErrorActionPreference = ''Stop''; Add-Type -TypeDefinition ([IO.File]::ReadAllText(' + (Format-WtCwLiteral $source) + ')) -OutputAssembly ' + (Format-WtCwLiteral $exe) + ' -OutputType ConsoleApplication')
     Assert-Wt ($r.ExitCode -eq 0 -and (Test-Path -LiteralPath $exe)) ('The stand-in program could not be made: {0}' -f (Format-WtRun $r))
-    $ps7Programs[$Version] = [IO.File]::ReadAllBytes($exe)
+    $ps7Programs[$key] = [IO.File]::ReadAllBytes($exe)
   }
-  return , $ps7Programs[$Version]
+  return , $ps7Programs[$key]
 }
 
 # A zip of the entries, in their order. A name that ends in / is a folder's entry.
@@ -2120,7 +2123,7 @@ function Start-ScheduledTask {
       Assert-WtEqual $got['bootstrap.ps1'][$i] $v[$i] ('bootstrap.ps1''s ${0}, against install.ps1''s' -f $pinNames[$i])
     }
   }
-  Test-WtCase 'PowerShell 7 (pin): install.ps1 and bootstrap.ps1 hold the six shared functions, and every function that they name, text for text the same' {
+  Test-WtCase 'PowerShell 7 (pin): install.ps1 and bootstrap.ps1 hold the seven shared functions, and every function that they name, text for text the same' {
     $ia = Get-WtScriptAst -Name 'install.ps1'
     $ba = Get-WtScriptAst -Name 'bootstrap.ps1'
     $names = @(Get-WtPs7Closure -Ast $ia -Name 'install.ps1') + @(Get-WtPs7Closure -Ast $ba -Name 'bootstrap.ps1') + $ps7AlsoShared | Select-Object -Unique
@@ -2180,7 +2183,7 @@ function Start-ScheduledTask {
     $e = @($tool.CommandElements)
     Assert-WtEqual $e.Count 5 'Install-AgentspaceTool''s elements'
     Assert-WtEqual $e[1].Extent.Text "'PowerShell 7'" 'The tool''s title'
-    Assert-WtEqual (Format-WtPinText $e[2]) ('{ ' + $pinPresent + ' }') 'The tool''s presence check (a PowerShell 7 in place is kept)'
+    Assert-WtEqual (Format-WtPinText $e[2]) '{ Test-AgentspacePowerShell7 (Split-Path -Parent $pwsh7Path) }' 'The tool''s presence check (a PowerShell 7 that starts is kept)'
     Assert-WtEqual $e[3].Extent.Text "''" 'PowerShell 7''s winget id (winget installs the newest)'
     Assert-Wt ([object]::ReferenceEquals($e[4], $block)) 'The call MUST be the tool''s own installer'
   }
@@ -2351,6 +2354,18 @@ function Start-ScheduledTask {
       Assert-WtEqual (Get-WtSnapshot -Path $c.Folder) $before '7'
       Assert-WtEqual (@($c.Server.Requests() | Where-Object { $_ -ceq $c.Path }).Count) 0 'Requests of the zip'
       Assert-WtPs7Clean -Case $c
+    }
+    Test-WtCase "PowerShell 7 (zip run) [P-NO-START]: Under $label, a 7 of this very version whose pwsh.exe does not start is moved to agentspace-old, and 7 is whole" {
+      $c = New-WtPs7Case
+      [void](New-WtFolder -TestHome $testHome -Path $c.Folder)
+      [IO.File]::WriteAllBytes((Assert-ConformancePath -ConformanceHome $testHome -Path (Join-Path $c.Folder 'pwsh.exe')), (Get-WtPs7Program -Version $c.Version -Broken))
+      $entries = Get-WtPs7Entries -Version $c.Version
+      $sha = Set-WtPs7Asset -Case $c -Bytes (New-WtPs7Zip -Entries $entries)
+      $r = Invoke-WtPs7 -Case $c -Shell $shell -Mode 'install' -Sha256 $sha
+      Assert-WtEqual "$($r.ExitCode)|$($r.Said)|$($r.Stderr.Trim())" '0|installed|' 'The run'
+      Assert-WtPs7Whole -Folder $c.Folder -Entries $entries -What '7'
+      Assert-WtEqual ((Get-WtNames -Path $c.Old) -join ',') 'pwsh.exe' 'agentspace-old'
+      Assert-WtPs7Clean -Case $c -Names '7,agentspace-old'
     }
     Test-WtCase "PowerShell 7 (zip run): Under $label, over an install that was cut off, the half one is moved to agentspace-old in place of an older one, and 7 is whole" {
       $c = New-WtPs7Case

@@ -99,7 +99,7 @@ if ($underSeam) {
     try {
         $bootTime = (Get-CimInstance -ClassName Win32_OperatingSystem -ErrorAction Stop).LastBootUpTime
     } catch {
-        $bootTime = [DateTime]::Now.AddMilliseconds(-[Environment]::TickCount64)
+        $bootTime = [DateTime]::UtcNow.AddMilliseconds(-[Environment]::TickCount64)
     }
     $bootSeconds = [DateTimeOffset]::new($bootTime.ToUniversalTime()).ToUnixTimeSeconds()
     $taskState = 'missing'
@@ -118,7 +118,6 @@ if ($underSeam) {
         # task makes it missing: a cmdlet that is not there gives the same category.
         if ($taskState -ceq 'missing' -and ($_.CategoryInfo.Category -ne 'ObjectNotFound' -or $_.Exception -is [Management.Automation.CommandNotFoundException])) {
             $taskState = 'unreadable'
-            Write-AgentspaceError ($scriptName + ': the patch task could not be read')
         }
     }
 }
@@ -136,5 +135,7 @@ if (Test-AgentspaceThisBoot $patchedPath $bootSeconds) {
 } else {
     $answer = 'unknown'
 }
+# With `patched` and `failed` nothing else is said, since setup.ps1 reads both outputs as one.
+if ($answer -ceq 'pending' -and $taskState -ceq 'unreadable') { Write-AgentspaceError ($scriptName + ': the patch task could not be read') }
 [Console]::Out.WriteLine($answer)
 exit 0

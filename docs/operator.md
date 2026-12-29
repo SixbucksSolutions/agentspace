@@ -14068,8 +14068,12 @@ and the bootstrap's PowerShell 7 row ([The tools](#the-tools)) install it this w
   hex; and `$PowerShell7ReleaseBase`, `https://github.com/PowerShell/PowerShell/releases/download`.
   **The two files MUST hold the same three values**, and both MUST install with the same functions, the same text in
   both, since each script is started by itself: `Install-AgentspacePowerShell7`, and the ones it calls,
-  `Save-AgentspacePowerShell7`, `Get-AgentspacePowerShell7Version`, `Remove-AgentspaceReadyFolder`,
-  `Remove-AgentspaceTree` and `Move-AgentspaceFolder`.
+  `Save-AgentspacePowerShell7`, `Get-AgentspacePowerShell7Version`, `Test-AgentspacePowerShell7`,
+  `Remove-AgentspaceReadyFolder`, `Remove-AgentspaceTree` and `Move-AgentspaceFolder`.
+- **The bootstrap asks a PowerShell 7 that is there for its version**, and installs anew over one that does not say it
+  (#0672): a `pwsh.exe` whose files beside it are gone does not start, and every full run then failed at the next step.
+  One that says nothing for 2 minutes counts as such. A new host has none to ask. While a program still runs from the
+  old one, Windows does not let it be moved, and the run fails until the host's next start.
 - **The zip's URL is built from the version, with no API call**:
   `<base>/v<version>/PowerShell-<version>-win-x64.zip`, for `7.7.1`
   `https://github.com/PowerShell/PowerShell/releases/download/v7.7.1/PowerShell-7.7.1-win-x64.zip`.
@@ -14850,12 +14854,14 @@ tested from this page, D96):
    before it is an ordinary line, and is kept.
 3. **Builds the new file**: the agentspace lines, each ending in CR LF, then every remaining line
    byte for byte, in its order.
-4. **A new file with the same bytes as the old is not written**, and an sshd that runs with it is not restarted: it
-   prints `Installed: sshd_config holds the agentspace lines (already there)`. **An sshd that is stopped, or whose program
-   started before the file was written, is restarted** (#0672), and the line goes on
-   `; sshd did not run with them and was restarted`. A restart that failed, or a run that was cut after step 5's move,
-   leaves such a one. When it does not start, the run exits 1 with
-   `install.ps1: sshd does not start with its sshd_config (<Windows' words>), so this host takes no ssh until that is put right`.
+4. **A new file with the same bytes as the old is not written**, and an sshd that runs is not restarted: it
+   prints `Installed: sshd_config holds the agentspace lines (already there)`. What else somebody wrote into the file is not
+   looked at, and MUST NOT cost an sshd that runs. Two states are mended (#0672):
+   - **A run that was cut between step 5's move and sshd's restart** left the old file as `sshd_config.agentspace-old`.
+     sshd is restarted as step 5 does it, and the line goes on `; sshd was restarted, which an earlier run did not come to`.
+   - **An sshd that is stopped** is started, and the line goes on `; sshd was stopped and was started`. When it does not
+     start, the run exits 1 with
+     `install.ps1: sshd does not start with its sshd_config (<Windows' words>), so this host takes no ssh until that is put right`.
 5. **Otherwise, as one transaction with the CA's public key**: it saves the old CA file's bytes,
    writes `agentspace_ca.pub` from beside itself over `C:\ProgramData\ssh\agentspace_ca.pub`
    (replacing it, never adding to it, so a new CA drops the old one, D17), writes the new file to a
@@ -14863,10 +14869,11 @@ tested from this page, D96):
    `sshd.exe -t -f <temporary file>`. **A test that fails** removes the temporary file, puts the old
    CA file back, leaves `sshd_config` as it was, restarts nothing, and exits 1 with
    `install.ps1: sshd -t rejected the new sshd_config; the old files were kept and sshd was not restarted`.
-   **A test that passes** moves the temporary file over `sshd_config`, restarts the `sshd` service,
-   and prints `Installed: sshd_config holds the agentspace lines (added)`.
-   **A restart that fails** (#0672), which a test that passed does not rule out, such as with an address that the host does
-   not have, puts both old files back, starts sshd with them, and exits 1 with
+   **A test that passes** keeps the old file as `sshd_config.agentspace-old`, moves the temporary file over `sshd_config`,
+   restarts the `sshd` service, removes the old file once sshd has run for 3 seconds, since Windows calls it running before
+   it has read its file, and prints `Installed: sshd_config holds the agentspace lines (added)`.
+   **An sshd that does not start** (#0672), which a test that passed does not rule out, such as with an address that the host
+   does not have, gets both old files back, by a rename of the kept one, and is started with them. The run exits 1 with
    `install.ps1: sshd did not start with the new sshd_config (<Windows' words>); the old files were put back, and sshd runs with them`,
    or with `sshd does not start with them either, so this host takes no ssh until that is put right` at its end.
 6. **The CA's public key is replaced whatever step 4 found**, since sshd reads it at each login and
@@ -14884,15 +14891,16 @@ tested from this page, D96):
    Installed: login grace time 30 seconds; <penalties>
    Installed: a session whose client has gone is dropped about 90 seconds after it goes quiet (probe every 15 seconds, 5 unanswered)
    ```
+
+   where `<penalties>` is `127.0.0.1 and ::1 exempt from sshd penalties` when the line was written,
+   and `this sshd has no PerSourcePenalties` otherwise.
+
 9. **Has Windows start sshd again when it ends by itself** (#0672), by the service's own recovery setting: after 5 seconds,
    30 seconds and 2 minutes, and then no more until an hour has passed without an end. Nobody could reach the host to do
    it. **A stop that somebody asks for stays a stop**: tried on a host on 2026-12-29, with `Stop-Service` and `sc.exe stop`.
    Until then an sshd that had ended stayed down until the host's next start.
 
-   where `<penalties>` is `127.0.0.1 and ::1 exempt from sshd penalties` when the line was written,
-   and `this sshd has no PerSourcePenalties` otherwise.
-
-**A restart of sshd comes only when the lines' bytes changed**, which the first boot's copy of the
+**A restart of an sshd that runs comes only when the lines' bytes changed, or for a change that was cut**, which the first boot's copy of the
 same lines keeps from happening at a new host's first `sync`. **Whether a session open at the
 restart survives it is unmeasured**, the install's own among them; a connection that does not is lost,
 and the run makes it again, joining the host's run ([The set-up over two connections](#the-set-up-over-two-connections)), and the next `sync` finds the lines already there

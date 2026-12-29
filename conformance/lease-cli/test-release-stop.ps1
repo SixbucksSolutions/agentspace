@@ -187,7 +187,7 @@ function Get-JrLogProblems {
   $p = [System.Collections.Generic.List[string]]::new()
   $path = Join-Path $Lab.StateDir 'release.log'
   $lines = @()
-  if (Test-Path -LiteralPath $path -PathType Leaf) { $lines = @([IO.File]::ReadAllLines($path) | Where-Object { $_ -like "* lease=$Id *" }) }
+  if (Test-Path -LiteralPath $path -PathType Leaf) { $lines = @(Read-ConformanceLines $path | Where-Object { $_ -like "* lease=$Id *" }) }
   $form = '\A\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z lease=' + [regex]::Escape($Id) + ' stop asked project=' + [regex]::Escape($script:JrProject) + ' platform=' + [regex]::Escape($Platform) + '\z'
   $stops = @($lines | Where-Object { $_ -cmatch $form })
   $named = @($lines | Where-Object { $_ -like '* stop *' })

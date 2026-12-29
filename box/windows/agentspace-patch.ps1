@@ -287,6 +287,8 @@ if ($restartNeeded) {
             exit 0
         }
         # By its full path, never by name (pin P13): a SYSTEM task's PATH is the machine's.
+        # It needs no /f: on a GPU host, with agent signed in and a window open that refused to close, the host was up again
+        # 25 seconds later (2026-12-29, #0672).
         & 'C:\Windows\System32\shutdown.exe' /r /t 0
         if ($LASTEXITCODE -eq 0) { exit 0 }
         $why += ('Windows refused it: shutdown.exe exited ' + $LASTEXITCODE)

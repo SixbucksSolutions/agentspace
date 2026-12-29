@@ -1,12 +1,12 @@
 diff --git a/box/windows/install.ps1 b/box/windows/install.ps1
 --- a/box/windows/install.ps1
 +++ b/box/windows/install.ps1
-@@ -1138,7 +1138,7 @@ function Install-AgentspaceSshdConfig([string]$ConfigPath, [string]$SeamProgram)
-                 $refusal = $_.Exception.GetBaseException().Message -replace '\s+', ' '
-                 [IO.File]::WriteAllBytes($tempConfig, $oldBytes)
-                 Copy-AgentspaceAccessRules $ConfigPath $tempConfig
--                Move-Item -LiteralPath $tempConfig -Destination $ConfigPath -Force
-+                Remove-Item -LiteralPath $tempConfig -Force
-                 if ($null -ne $oldCa) { [IO.File]::WriteAllBytes($destCa, $oldCa) } else { Remove-Item -LiteralPath $destCa -Force -ErrorAction SilentlyContinue }
-                 $now = 'sshd runs with them'
-                 try { Restart-Service -Name 'sshd' -Force } catch { $now = 'sshd does not start with them either, so this host takes no ssh until that is put right' }
+@@ -1016,7 +1016,7 @@ function Complete-AgentspaceSshdChange([string]$ConfigPath, [string]$OldConfig,
+     } catch {
+         # sshd -t takes what a start does not, such as an address that the host does not have.
+         $refusal = $_.Exception.GetBaseException().Message -replace '\s+', ' '
+-        Move-Item -LiteralPath $OldConfig -Destination $ConfigPath -Force
++        Remove-Item -LiteralPath $OldConfig -Force
+         $now = 'runs with them'
+         try {
+             Restart-AgentspaceSshd

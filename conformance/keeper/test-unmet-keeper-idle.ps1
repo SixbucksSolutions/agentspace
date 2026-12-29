@@ -675,7 +675,7 @@ function New-IdleQuietSsh {
 function Get-IdleQuietSshStarts {
   $p = Join-Path $script:stand.Dir 'a14-ssh-quiet-calls.txt'
   if (-not (Test-Path -LiteralPath $p -PathType Leaf)) { return 0 }
-  return @([IO.File]::ReadAllLines($p) | Where-Object { $_ -ne '' }).Count
+  return @(Read-ConformanceLines $p | Where-Object { $_ -ne '' }).Count
 }
 
 # Runs the build's real lease CLI, `lease touch <id>`, in the case's home: the process's environment is the case's (New-CaseHome), so

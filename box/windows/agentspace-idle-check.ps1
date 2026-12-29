@@ -274,7 +274,7 @@ if (-not $underSeam) {
     try {
         $bootTime = (Get-CimInstance -ClassName Win32_OperatingSystem -ErrorAction Stop).LastBootUpTime
     } catch {
-        $bootTime = [DateTime]::Now.AddMilliseconds(-[Environment]::TickCount64)
+        $bootTime = [DateTime]::UtcNow.AddMilliseconds(-[Environment]::TickCount64)
     }
     $bootSeconds = [DateTimeOffset]::new($bootTime.ToUniversalTime()).ToUnixTimeSeconds()
 
@@ -374,6 +374,8 @@ function Invoke-AgentspacePowerOff {
         [IO.File]::WriteAllText((Join-Path $stateDir 'poweroff'), ([string](Get-AgentspaceUnixNow) + "`n"))
     } else {
         # By its full path, never by name (pin P13): a SYSTEM task's PATH is the machine's.
+        # It needs no /f: on a GPU host, with agent signed in and a window open that refused to close, the host powered off
+        # 16 seconds later (2026-12-29, #0672).
         & 'C:\Windows\System32\shutdown.exe' /s /t 0
         if ($LASTEXITCODE -ne 0) { Write-AgentspaceLog $logPath ('Windows refused the power-off: shutdown.exe exited ' + $LASTEXITCODE) }
     }

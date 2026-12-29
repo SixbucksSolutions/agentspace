@@ -191,13 +191,25 @@ function Initialize-ConformanceTripwire {
   return $path
 }
 
+# The lines of a file that another program may be writing now, such as a stand-in's record of its calls, and none when it is
+# not there. [IO.File]::ReadAllLines fails while somebody has it open to write (#0672). A last line with no end is still being
+# written, and is not there yet. A caller that needs an array wraps it in @().
+function Read-ConformanceLines {
+  param([Parameter(Mandatory)][string]$Path)
+  if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) { return }
+  $stream = [IO.File]::Open($Path, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::ReadWrite -bor [IO.FileShare]::Delete)
+  try { $text = [IO.StreamReader]::new($stream).ReadToEnd() } finally { $stream.Dispose() }
+  $lines = $text -split "\r?\n"
+  $lines | Select-Object -First ($lines.Count - 1)
+}
+
 # How many times the tripwire has been started in this home. A check that means to show that a run was
 # not started MAY use it, and Remove-ConformanceHome reports any start as a FAIL.
 function Get-ConformanceTripwireStarts {
   param([Parameter(Mandatory)]$ConformanceHome)
   $marker = Join-Path (Split-Path -Parent (Get-ConformanceTripwirePath -ConformanceHome $ConformanceHome)) 'tripwire-started.txt'
   if (-not (Test-Path -LiteralPath $marker -PathType Leaf)) { return 0 }
-  return @([IO.File]::ReadAllLines($marker) | Where-Object { $_ -ne '' }).Count
+  return @(Read-ConformanceLines $marker | Where-Object { $_ -ne '' }).Count
 }
 
 # The ssh tripwire's place, beside the provisioning tripwire and derived from the home's root alike.
@@ -227,7 +239,7 @@ function Get-ConformanceSshTripwireStarts {
   param([Parameter(Mandatory)]$ConformanceHome)
   $marker = Join-Path (Split-Path -Parent (Get-ConformanceSshTripwirePath -ConformanceHome $ConformanceHome)) 'ssh-tripwire-started.txt'
   if (-not (Test-Path -LiteralPath $marker -PathType Leaf)) { return 0 }
-  return @([IO.File]::ReadAllLines($marker) | Where-Object { $_ -ne '' }).Count
+  return @(Read-ConformanceLines $marker | Where-Object { $_ -ne '' }).Count
 }
 
 # The name the quiet default ssh stand-in has, and so the file whose presence makes it the home's default.
@@ -267,7 +279,7 @@ function Get-ConformanceSshStandInCalls {
   $log = Join-Path (Split-Path -Parent (Get-ConformanceSshTripwirePath -ConformanceHome $ConformanceHome)) "ssh-$Name-calls.txt"
   if (-not (Test-Path -LiteralPath $log -PathType Leaf)) { return , @() }
   $calls = [System.Collections.Generic.List[object]]::new()
-  foreach ($line in [IO.File]::ReadAllLines($log)) {
+  foreach ($line in Read-ConformanceLines $log) {
     if ($line -eq '') { continue }
     $m = [regex]::Match($line, '\A([yn])([yn]) (.*)\z')
     if ($m.Success) { $calls.Add([pscustomobject]@{ Nested = ($m.Groups[1].Value -ceq 'y'); NoProof = ($m.Groups[2].Value -ceq 'y'); Arguments = $m.Groups[3].Value }) }
@@ -485,7 +497,7 @@ function Get-ConformanceAwsStandInCalls {
   param([Parameter(Mandatory)]$ConformanceHome, [string]$Name = $script:ConformanceDefaultAwsName)
   $log = Join-Path (Get-ConformanceAwsDir -ConformanceHome $ConformanceHome) "aws-$Name-calls.txt"
   if (-not (Test-Path -LiteralPath $log -PathType Leaf)) { return , @() }
-  $calls = @([IO.File]::ReadAllLines($log) | Where-Object { $_ -ne '' } | ForEach-Object { ($_ -creplace '(?<=\A| )"([^" ]+)"(?= |\z)', '$1').TrimEnd() })
+  $calls = @(Read-ConformanceLines $log | Where-Object { $_ -ne '' } | ForEach-Object { ($_ -creplace '(?<=\A| )"([^" ]+)"(?= |\z)', '$1').TrimEnd() })
   return , $calls
 }
 
@@ -500,7 +512,7 @@ function Get-ConformanceAwsMistakes {
   param([Parameter(Mandatory)]$ConformanceHome)
   $marker = Join-Path (Get-ConformanceAwsDir -ConformanceHome $ConformanceHome) 'aws-unexpected.txt'
   if (-not (Test-Path -LiteralPath $marker -PathType Leaf)) { return 0 }
-  return @([IO.File]::ReadAllLines($marker) | Where-Object { $_ -ne '' }).Count
+  return @(Read-ConformanceLines $marker | Where-Object { $_ -ne '' }).Count
 }
 
 # A path in the home that names no program, for a check of an AWS CLI that cannot be run. Nothing is made there.

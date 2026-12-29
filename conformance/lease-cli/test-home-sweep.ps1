@@ -128,6 +128,8 @@
 #      FAILs).
 #   7. Format-ConformanceSweepLine's text starts `sweep:` in place of `Sweep:` (at least 7a FAILs); dropping its
 #      all-zero return gives a line for zero counts (at least 7b FAILs).
+#   10. Read-ConformanceLines reads with [IO.File]::ReadAllLines: the file that is open to write cannot be read, and the
+#      whole check fails at case 10.
 #
 # Output: one line per result, fixed reasons and counts only, never a path. A setup that fails prints one
 # fixed FAIL line, never PowerShell's error text.
@@ -573,6 +575,21 @@ try { $h = New-WtHome } catch { $threw = $true }
     $stateText = if ($state.Count -eq 1) { $state[0] } else { "$($state.Count) state line(s)" }
     Write-Case "A home's root whose name is another run's live home, in $($f.What) under Continue: the root is neither recorded as made nor locked in the run's process ($($f.Unrecorded)) (plant p9-root-no-stop)" ($state.Count -eq 1 -and $state[0] -ceq $wantState) "The child's state: $stateText."
   }
+
+  # 10. The reader of a file that is still being written. This process writes it, as a stand-in's cmd.exe does.
+  $openFile = Join-Path $caseRoot 'still-written.txt'
+  $writer = [IO.File]::Open($openFile, [IO.FileMode]::Create, [IO.FileAccess]::Write, [IO.FileShare]::ReadWrite)
+  try {
+    $writer.Write([Text.Encoding]::ASCII.GetBytes("one`r`n`r`ntwo`r`nthr"))
+    $writer.Flush()
+    $plain = try { [void][IO.File]::ReadAllLines($openFile); 'read it' } catch { 'failed' }
+    $first = @(Read-ConformanceLines $openFile) -join '|'
+    $writer.Write([Text.Encoding]::ASCII.GetBytes("ee`r`n"))
+    $writer.Flush()
+    $second = @(Read-ConformanceLines $openFile) -join '|'
+  } finally { $writer.Dispose() }
+  $none = @(Read-ConformanceLines ($openFile + '.none')).Count
+  Write-Case 'Read-ConformanceLines reads a file that is open to write, where ReadAllLines fails, passes over a last line with no end, and gives nothing for a file that is not there (10a)' ($plain -ceq 'failed' -and $first -ceq 'one||two' -and $second -ceq 'one||two|three' -and $none -eq 0) "ReadAllLines $plain; first '$first', then '$second'; $none line(s) of no file."
 } catch {
   $msg = [string]$_.Exception.Message
   $why = if ($msg.StartsWith('SETUP: ')) { $msg.Substring(7) } else { "An unexpected error ($($_.Exception.GetType().Name)) at line $($_.InvocationInfo.ScriptLineNumber)." }

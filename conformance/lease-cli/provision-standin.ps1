@@ -257,13 +257,8 @@ function Get-PvStartedLines {
   param([Parameter(Mandatory)]$StandIn)
   $f = Join-Path $StandIn.Dir 'started.log'
   if (-not (Test-Path -LiteralPath $f -PathType Leaf)) { return @() }
-  # It is there only once the stand-in was started, so one that cannot be read is a start all the same. It is opened as
-  # the .cmd that may still write to it allows.
-  try {
-    $open = [IO.File]::Open($f, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::ReadWrite -bor [IO.FileShare]::Delete)
-    try { $text = [IO.StreamReader]::new($open).ReadToEnd() } finally { $open.Dispose() }
-  } catch { return @('A start whose line could not be read') }
-  return @($text -split "`r?`n" | Where-Object { $_ -ne '' })
+  # It is there only once the stand-in was started, so one that cannot be read is a start all the same.
+  try { return @(Read-ConformanceLines $f | Where-Object { $_ -ne '' }) } catch { return @('A start whose line could not be read') }
 }
 
 # The records the stand-in wrote, in the order of their names, each a hashtable with Id and Ended added.

@@ -254,7 +254,7 @@ function Invoke-ArRun {
   $run = Invoke-ConformanceProgram -Variable 'AGENTSPACE_OPERATOR_CMD' -ConformanceHome $h -Arguments $Arguments -InputJson $InputText -Environment $e -TimeoutSeconds 90
   $calls = @()
   if (Test-Path -LiteralPath $callLog -PathType Leaf) {
-    $calls = @([IO.File]::ReadAllLines($callLog) | Where-Object { $_ -ne '' } | ForEach-Object { ($_ -creplace '(?<=\A| )"([^" ]+)"(?= |\z)', '$1').TrimEnd() })
+    $calls = @(Read-ConformanceLines $callLog | Where-Object { $_ -ne '' } | ForEach-Object { ($_ -creplace '(?<=\A| )"([^" ]+)"(?= |\z)', '$1').TrimEnd() })
   }
   $run | Add-Member -NotePropertyName Calls -NotePropertyValue $calls
   $run | Add-Member -NotePropertyName AwsStarts -NotePropertyValue (Get-StandInCallCount -Log $startLogs[0])
