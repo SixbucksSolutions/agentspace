@@ -1,9 +1,9 @@
 diff --git a/box/windows/setup.ps1 b/box/windows/setup.ps1
 --- a/box/windows/setup.ps1
 +++ b/box/windows/setup.ps1
-@@ -650,7 +650,7 @@
-     $prints = @($left | Select-Object -Skip 1)
-     $whole = $true
+@@ -669,7 +669,7 @@ function Wait-AgentspaceOldSteps {
+     # With no events no run came before. Events that cannot be read are not known to be whole.
+     $whole = -not [IO.File]::Exists($eventsPath)
      try { $whole = [Text.Encoding]::UTF8.GetString([IO.File]::ReadAllBytes($eventsPath)) -cmatch '(?m)^(finished|failed) [^\n]*\n\z' } catch { }
 -    if (-not $whole) { $prints += [IO.Directory]::GetFiles($stateFolder, 'print-*') }
 +    if ($true) { $prints += [IO.Directory]::GetFiles($stateFolder, 'print-*') }

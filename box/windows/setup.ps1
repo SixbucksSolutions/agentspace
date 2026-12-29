@@ -661,10 +661,13 @@ function Test-AgentspaceOvertaken([string]$LastRun) {
 # file open. Only a run with no last line left any, or one that ended at its limit, which names them in `limit`. So a
 # program that a step left in the background, which has such a file open too, holds up no later run.
 function Wait-AgentspaceOldSteps {
-    $left = @()
-    try { $left = @([IO.File]::ReadAllLines($limitPath)) } catch { }
+    # A list that is there and cannot be read ends the run: the steps that it names may still be at work.
+    $script:atWork = @()
+    Invoke-AgentspaceTries { if ([IO.File]::Exists($limitPath)) { $script:atWork = @([IO.File]::ReadAllLines($limitPath)) } }
+    $left = $script:atWork
     $prints = @($left | Select-Object -Skip 1)
-    $whole = $true
+    # With no events no run came before. Events that cannot be read are not known to be whole.
+    $whole = -not [IO.File]::Exists($eventsPath)
     try { $whole = [Text.Encoding]::UTF8.GetString([IO.File]::ReadAllBytes($eventsPath)) -cmatch '(?m)^(finished|failed) [^\n]*\n\z' } catch { }
     if (-not $whole) { $prints += [IO.Directory]::GetFiles($stateFolder, 'print-*') }
     $waited = [System.Diagnostics.Stopwatch]::StartNew()
@@ -680,7 +683,10 @@ function Wait-AgentspaceOldSteps {
 # own is kept, and so is the one that steps left at work at a limit still run from.
 function Remove-AgentspaceLeftovers {
     $kept = @($PSScriptRoot)
-    try { $kept += [IO.File]::ReadAllLines($limitPath)[0] } catch { }
+    if ([IO.File]::Exists($limitPath)) {
+        # Without the name in it, a folder that steps still run from would be removed.
+        try { $kept += [IO.File]::ReadAllLines($limitPath)[0] } catch { return }
+    }
     try {
         foreach ($pattern in @('.agentspace-setup-*', '.agentspace-localswim-*')) {
             foreach ($item in (New-Object System.IO.DirectoryInfo($homeFolder)).GetFileSystemInfos($pattern)) {

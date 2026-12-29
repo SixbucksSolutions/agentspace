@@ -284,11 +284,12 @@ if ($restartNeeded) {
         Write-AgentspaceLog $logPath 'Restarting the host to finish its updates'
         if ($underSeam) {
             Write-AgentspaceStamp (Join-Path $stateDir 'restart')
-        } else {
-            # By its full path, never by name (pin P13): a SYSTEM task's PATH is the machine's.
-            & 'C:\Windows\System32\shutdown.exe' /r /t 0
+            exit 0
         }
-        exit 0
+        # By its full path, never by name (pin P13): a SYSTEM task's PATH is the machine's.
+        & 'C:\Windows\System32\shutdown.exe' /r /t 0
+        if ($LASTEXITCODE -eq 0) { exit 0 }
+        $why += ('Windows refused it: shutdown.exe exited ' + $LASTEXITCODE)
     }
     Write-AgentspaceLog $logPath ('A restart is needed; it waits for the next boot, since ' + ($why -join ' and '))
 }

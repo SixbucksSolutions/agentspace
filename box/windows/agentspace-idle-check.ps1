@@ -270,14 +270,11 @@ if ($underSeam) {
 
 # The host's own probes.
 if (-not $underSeam) {
-    # Nothing can be judged without it, so the host stays up, and idle.log says why.
+    # WMI can be off. Windows' own count of the time since its start then gives the same.
     try {
         $bootTime = (Get-CimInstance -ClassName Win32_OperatingSystem -ErrorAction Stop).LastBootUpTime
     } catch {
-        $line = 'Boot time unreadable: Windows gave no answer, so nothing was decided'
-        Write-AgentspaceError $line
-        Write-AgentspaceLog $logPath $line
-        exit 1
+        $bootTime = [DateTime]::Now.AddMilliseconds(-[Environment]::TickCount64)
     }
     $bootSeconds = [DateTimeOffset]::new($bootTime.ToUniversalTime()).ToUnixTimeSeconds()
 
@@ -378,6 +375,7 @@ function Invoke-AgentspacePowerOff {
     } else {
         # By its full path, never by name (pin P13): a SYSTEM task's PATH is the machine's.
         & 'C:\Windows\System32\shutdown.exe' /s /t 0
+        if ($LASTEXITCODE -ne 0) { Write-AgentspaceLog $logPath ('Windows refused the power-off: shutdown.exe exited ' + $LASTEXITCODE) }
     }
 }
 

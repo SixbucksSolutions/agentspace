@@ -1,0 +1,12 @@
+diff --git a/box/windows/install.ps1 b/box/windows/install.ps1
+--- a/box/windows/install.ps1
++++ b/box/windows/install.ps1
+@@ -961,7 +961,7 @@ function Test-AgentspaceSshdCurrent([string]$ConfigPath) {
+         $service = Get-CimInstance -ClassName Win32_Service -Filter "Name='sshd'" -ErrorAction Stop
+         if ($service.State -ne 'Running') { return $false }
+         $started = [System.Diagnostics.Process]::GetProcessById([int]$service.ProcessId).StartTime.ToUniversalTime()
+-        return ($started -ge [IO.File]::GetLastWriteTimeUtc($ConfigPath))
++        return ($null -ne $started)
+     } catch {
+         return $false
+     }

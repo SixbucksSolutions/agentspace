@@ -53,7 +53,8 @@ $caKeyBlob = $caKeyLine.Split(' ')[1]
 $caRefusal = 'install.ps1: agentspace_ca.pub is not one ssh-ed25519 key on one line; run agentspace-operator sync, which sends the CA''s key alone'
 $caMissing = 'install.ps1: agentspace_ca.pub is missing; run agentspace-operator sync, which sends it'
 $probeWith = "port 22`nlogingracetime 30`npersourcepenalties crash:1 authfail:1`npersourcepenaltyexemptlist 127.0.0.1,::1`nclientaliveinterval 15`n"
-$probeWithout = "port 22`nlogingracetime 30`npersourcepenalties`nclientaliveinterval 15`n"
+# The lines of Windows Server 2025's own sshd, 9.5p2, which knows no penalties, as it wrote them on a host on 2026-12-29.
+$probeWithout = "port 22`nlogingracetime 30`nclientaliveinterval 15`nclientalivecountmax 5`npubkeyauthentication yes`npasswordauthentication no`nkbdinteractiveauthentication no`npersourcemaxstartups none`npersourcenetblocksize 32:128`ntrustedusercakeys __PROGRAMDATA__/ssh/agentspace_ca.pub`nallowusers agent`n"
 
 # The oracle: what the edit MUST produce from the old bytes, written from the spec's steps 1 to 4 and 3.
 # Bytes are handled as Latin-1 text so each byte is one character. Returns the new bytes, or the line
@@ -287,7 +288,7 @@ try {
     Assert-Wt ($r.Stdout -match '(?m)^Installed: ') 'stdout MUST hold an Installed: line'
   }
   Test-WtCase 'Edit: A failure prints its install.ps1: line on stderr and not on stdout' {
-    $c = New-WtInstall -Config $defaultConfig -TestExit 1
+    $c = New-WtInstall -Config $defaultConfig -TestExit 255
     $r = Invoke-WtInstall -Case $c
     Assert-Wt ($r.Stderr.Contains('install.ps1: ')) 'The failure line MUST be on stderr'
     Assert-Wt (-not $r.Stdout.Contains('install.ps1: ')) 'The failure line MUST NOT be on stdout'
@@ -442,7 +443,7 @@ try {
     Assert-WtEqual ((Get-WtNames -Path $c.Ssh) -join ',') ((@('agentspace_ca.pub', 'sshd-restarted', 'sshd_config') | Sort-Object) -join ',') 'Files beside sshd_config'
   }
   Test-WtCase 'Test: A failing test keeps both files, removes the temporary file, restarts nothing and exits 1 with its line' {
-    $c = New-WtInstall -Config $defaultConfig -TestExit 1
+    $c = New-WtInstall -Config $defaultConfig -TestExit 255
     $r = Invoke-WtInstall -Case $c
     Assert-WtEqual $r.ExitCode 1 'Exit code'
     Assert-Wt ($r.Stderr.Contains('install.ps1: sshd -t rejected the new sshd_config; the old files were kept and sshd was not restarted')) ("stderr MUST hold the line. {0}" -f (Format-WtRun $r))
@@ -461,7 +462,7 @@ try {
   Test-WtCase 'Test: A failing test leaves a config that already held the lines as it was too' {
     # With one line of an older install, since a file that needs no change is not tested.
     $already = $latin1.GetBytes($latin1.GetString((Get-WtExpectedConfig -Old $defaultConfig)).Replace('LoginGraceTime 30', 'LoginGraceTime 60'))
-    $c = New-WtInstall -Config $already -TestExit 1
+    $c = New-WtInstall -Config $already -TestExit 255
     $r = Invoke-WtInstall -Case $c
     Assert-WtEqual $r.ExitCode 1 'Exit code'
     Assert-WtBytes -Actual (Read-WtBytes -Path $c.Config) -Expected $already -What 'sshd_config'
@@ -478,6 +479,112 @@ try {
     Assert-WtEqual $r.ExitCode 0 'Exit code'
     # The access rules name accounts, so a reason says only that they differ, never what they are.
     Assert-Wt ((Get-WtSddl -Path $c.Config) -ceq $before) 'sshd_config''s access rules after the edit are not the old file''s (the temporary file MUST take the rules of sshd_config)'
+  }
+
+  # --- Step 9 as a host runs it, with no seam (#0672) ---------------------------------------------------------------------------------
+  # The step's own functions, taken from the script's parse tree, over a stand-in for sshd.exe and one for Restart-Service. The
+  # stand-in answers as Windows' sshd 9.5p2 did on a host on 2026-12-29, started as setup.ps1's worker starts its steps: a file
+  # with a wrong word is two lines on stderr and exit 255, and -T gives the settings with exit 0. In an ssh session with no
+  # terminal the same sshd says its first line and does not end, and ssh.exe did the same after both errors tried; no step runs in one.
+  # The first $Refuses restarts fail, as one with an address that the host does not have did there. sshd's service is in $State,
+  # and its process is as old as the step's own.
+  function Invoke-WtRealStep {
+    param([Parameter(Mandatory)]$Case, [string]$Settings = $probeWithout, [int]$Refuses = 0, [string]$State = 'Running')
+    $tree = [Management.Automation.Language.Parser]::ParseFile($Case.Script, [ref]$null, [ref]$null)
+    $dir = New-WtFolder -TestHome $testHome -Path (Join-Path $Case.Dir 'real')
+    $sshd = Join-Path $dir 'sshd.cmd'
+    Write-WtText -TestHome $testHome -Path $sshd -Text (@(
+        '@echo off'
+        'setlocal'
+        '>>"%~dp0calls.txt" echo %*'
+        'if "%~1"=="-T" goto settings'
+        '"%SystemRoot%\System32\findstr.exe" /b /c:"AgentspaceNoSuchWord" "%~3" >nul || exit /b 0'
+        '1>&2 echo %~3: line 1: Bad configuration option: AgentspaceNoSuchWord'
+        '1>&2 echo %~3: terminating, 1 bad configuration options'
+        'exit /b 255'
+        ':settings'
+        'type "%~dp0settings.txt"'
+        'exit /b 0') -join "`r`n")
+    Write-WtText -TestHome $testHome -Path (Join-Path $dir 'settings.txt') -Text $Settings
+    $names = 'Write-AgentspaceOut', 'Write-AgentspaceError', 'Get-AgentspaceUnixNow', 'Test-AgentspaceSameBytes', 'Copy-AgentspaceAccessRules', 'Invoke-AgentspaceSshd', 'Get-AgentspaceFingerprint', 'Test-AgentspaceCaFile', 'Test-AgentspaceSshdCurrent', 'Install-AgentspaceSshdConfig'
+    $text = @('param([string]$Config, [string]$Sshd)', '$ErrorActionPreference = ''Stop''')
+    $text += foreach ($name in $names) { @($tree.FindAll({ param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -ceq $name }, $true))[0].Extent.Text }
+    $text += foreach ($name in '$sshKeygenExe', '$penaltyLine') { @($tree.FindAll({ param($n) $n -is [Management.Automation.Language.AssignmentStatementAst] -and $n.Left.Extent.Text -ceq $name }, $true))[0].Extent.Text }
+    $text += @(
+      '$script:asked = 0'
+      ('function Restart-Service { [Console]::Out.WriteLine(''Restart-Service '' + ($args -join '' '')); $script:asked++; if ($script:asked -le ' + $Refuses + ') { throw ''Failed to start service sshd'' } }')
+      ('function Get-CimInstance { [pscustomobject]@{ State = ''' + $State + '''; ProcessId = $PID } }')
+      '$sshdExe = $Sshd'
+      'Install-AgentspaceSshdConfig $Config '''''
+      'exit 0')
+    $driver = Join-Path $Case.Stage 'real-step.ps1'
+    Write-WtText -TestHome $testHome -Path $driver -Text ($text -join "`r`n")
+    $childEnv = Get-ConformanceChildEnvironment -ConformanceHome $testHome -Override @{ POWERSHELL_TELEMETRY_OPTOUT = '1' }
+    $r = Start-ConformanceProcess -FilePath $script:WtPwsh -Arguments @('-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', $driver, $Case.Config, $sshd) -ChildEnvironment $childEnv -TimeoutSeconds 60 -WorkingDirectory $testHome.UserProfile
+    return [pscustomobject]@{ Result = $r; Calls = @(Get-WtLines -Text (Read-WtText -Path (Join-Path $dir 'calls.txt'))) }
+  }
+  Test-WtCase 'Real step: A new file that sshd finds wrong ends the install with its line after sshd''s own words, and changes nothing' {
+    $old = $latin1.GetBytes("AgentspaceNoSuchWord yes`r`n")
+    $c = New-WtInstall -Config $old
+    $run = Invoke-WtRealStep -Case $c
+    Assert-WtEqual $run.Result.ExitCode 1 ('Exit code. {0}' -f (Format-WtRun $run.Result))
+    Assert-Wt ($run.Result.Stderr.Contains('line 1: Bad configuration option: AgentspaceNoSuchWord')) ('What sshd says MUST be passed on. {0}' -f (Format-WtRun $run.Result))
+    Assert-Wt ($run.Result.Stderr.Contains('install.ps1: sshd -t rejected the new sshd_config; the old files were kept and sshd was not restarted')) ('stderr MUST hold the line. {0}' -f (Format-WtRun $run.Result))
+    Assert-WtBytes -Actual (Read-WtBytes -Path $c.Config) -Expected $old -What 'sshd_config'
+    Assert-WtEqual (Read-WtText -Path $c.Ca) "OLD-CA-KEY`n" 'The CA file'
+    Assert-WtEqual ((Get-WtNames -Path $c.Ssh) -join ',') 'agentspace_ca.pub,sshd_config' 'Files beside sshd_config'
+    Assert-Wt (-not $run.Result.Stdout.Contains('Restart-Service')) 'sshd MUST NOT be restarted'
+  }
+  Test-WtCase 'Real step: A new file that sshd takes is put in place, sshd is restarted once, and its settings are read back as Windows'' sshd writes them' {
+    $c = New-WtInstall -Config $defaultConfig
+    $run = Invoke-WtRealStep -Case $c
+    Assert-WtEqual "$($run.Result.ExitCode)|$($run.Result.Stderr.Trim())" '0|' 'The exit code and stderr'
+    Assert-WtBytes -Actual (Read-WtBytes -Path $c.Config) -Expected (Get-WtExpectedConfig -Old $defaultConfig) -What 'sshd_config'
+    Assert-WtEqual ([regex]::Matches($run.Result.Stdout, '(?m)^Restart-Service -Name sshd -Force\r?$').Count) 1 'Restarts of sshd'
+    Assert-WtEqual (@($run.Calls | ForEach-Object { ($_ -split ' ')[0] }) -join ' ') '-T -t -T' 'The questions'
+  }
+  Test-WtCase 'Real step [I-PUT-BACK]: An sshd that does not start with the new file gets the old one back, byte for byte, and is started with it; the run is a failure that says which of the two runs' {
+    foreach ($row in @(@(1, 'sshd runs with them'), @(2, 'sshd does not start with them either, so this host takes no ssh until that is put right'))) {
+      $c = New-WtInstall -Config $defaultConfig
+      $run = Invoke-WtRealStep -Case $c -Refuses $row[0]
+      Assert-WtEqual $run.Result.ExitCode 1 ('Exit code. {0}' -f (Format-WtRun $run.Result))
+      Assert-Wt ($run.Result.Stderr.Contains('install.ps1: sshd did not start with the new sshd_config (Failed to start service sshd); the old files were put back, and ' + $row[1])) ('stderr MUST hold the line. {0}' -f (Format-WtRun $run.Result))
+      Assert-WtBytes -Actual (Read-WtBytes -Path $c.Config) -Expected $defaultConfig -What 'sshd_config'
+      Assert-WtEqual (Read-WtText -Path $c.Ca) "OLD-CA-KEY`n" 'The CA file'
+      Assert-WtEqual ((Get-WtNames -Path $c.Ssh) -join ',') 'agentspace_ca.pub,sshd_config' 'Files beside sshd_config'
+      Assert-WtEqual ([regex]::Matches($run.Result.Stdout, '(?m)^Restart-Service ').Count) 2 'Restarts of sshd'
+    }
+  }
+  Test-WtCase 'Real step [I-BEHIND]: Lines that are there already leave an sshd that runs with them alone, and one that is stopped, or is older than its file, is restarted' {
+    $already = Get-WtExpectedConfig -Old $defaultConfig
+    $there = 'Installed: sshd_config holds the agentspace lines (already there)'
+    foreach ($row in @(@('Running', 0, 0, 0), @('Stopped', 0, 0, 1), @('Running', 3600, 0, 1), @('Stopped', 0, 1, 1))) {
+      $c = New-WtInstall -Config $already
+      [IO.File]::SetLastWriteTimeUtc((Assert-ConformancePath -ConformanceHome $testHome -Path $c.Config), [DateTime]::UtcNow.AddSeconds($row[1] - 60))
+      $run = Invoke-WtRealStep -Case $c -State $row[0] -Refuses $row[2]
+      $which = $row -join ','
+      Assert-WtEqual ([regex]::Matches($run.Result.Stdout, '(?m)^Restart-Service ').Count) $row[3] ("Restarts of sshd ({0})" -f $which)
+      Assert-WtBytes -Actual (Read-WtBytes -Path $c.Config) -Expected $already -What 'sshd_config'
+      if ($row[2]) {
+        Assert-Wt ($run.Result.ExitCode -eq 1 -and $run.Result.Stderr.Contains('install.ps1: sshd does not start with its sshd_config (Failed to start service sshd), so this host takes no ssh until that is put right')) ('One that does not start MUST be a failure. {0}' -f (Format-WtRun $run.Result))
+        continue
+      }
+      $line = $there
+      if ($row[3]) { $line += '; sshd did not run with them and was restarted' }
+      Assert-WtEqual $run.Result.ExitCode 0 ('Exit code ({0}). {1}' -f $which, (Format-WtRun $run.Result))
+      Assert-Wt (@(Get-WtLines -Text $run.Result.Stdout) -ccontains $line) ("stdout MUST hold: {0}. {1}" -f $line, (Format-WtRun $run.Result))
+    }
+  }
+  Test-WtCase 'Recovery (text): Each full run has Windows start an sshd that ended by itself again, three times and then no more, once step 9 is done' {
+    $text = [IO.File]::ReadAllText((Join-Path $resolvedDir 'install.ps1')).Replace("`r`n", "`n")
+    Assert-Wt ($text.Contains("`nInstall-AgentspaceSshdConfig `$hostSshdConfig ''`nSet-AgentspaceSshdRecovery`n")) 'It MUST come right after step 9'
+    Assert-Wt ($text.Contains("    & 'C:\Windows\System32\sc.exe' failure sshd reset= 3600 actions= restart/5000/restart/30000/restart/120000//0 | Out-Null`n")) 'The setting'
+  }
+  Test-WtCase 'Real step: Settings that another line overrides are a failure that names them' {
+    $c = New-WtInstall -Config $defaultConfig
+    $run = Invoke-WtRealStep -Case $c -Settings ($probeWithout.Replace('passwordauthentication no', 'passwordauthentication yes'))
+    Assert-WtEqual $run.Result.ExitCode 1 'Exit code'
+    Assert-Wt ($run.Result.Stderr -match 'install\.ps1: sshd reports ''.*passwordauthentication yes.*''; another setting overrides the agentspace lines of sshd_config') ('stderr MUST name the setting. {0}' -f (Format-WtRun $run.Result))
   }
 
   # --- PerSourcePenaltyExemptList (WB22) --------------------------------------------------------------------------------------

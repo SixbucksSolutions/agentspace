@@ -49,7 +49,9 @@ LINT = HOME / "scripts" / "lint"
 VERSION = "1.25.0"
 SUFFIXES = {".ps1", ".psm1", ".psd1"}
 # These run under Windows PowerShell 5.1: before PowerShell 7 is there, or in whichever PowerShell calls them.
-OLD_POWERSHELL = {f"box/windows/{name}.ps1" for name in ("bootstrap", "install", "setup", "localswim", "agentspace-touch")}
+OLD_POWERSHELL = {
+    f"box/windows/{name}.ps1" for name in ("bootstrap", "install", "setup", "localswim", "agentspace-touch")
+}
 # The tests keep their counts in global variables, so this rule is for all that is no test.
 NOT_FOR_TESTS = {"PSAvoidGlobalVars"}
 TEST = re.compile(r"(^|/)(tests|conformance)/|(^|/)test-[^/]*$")

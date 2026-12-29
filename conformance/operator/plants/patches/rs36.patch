@@ -1,0 +1,12 @@
+diff --git a/box/windows/agentspace-desktop-setup.ps1 b/box/windows/agentspace-desktop-setup.ps1
+--- a/box/windows/agentspace-desktop-setup.ps1
++++ b/box/windows/agentspace-desktop-setup.ps1
+@@ -536,7 +536,7 @@ public static class AgentspaceDisplays
+     # too, by its handle, and only when it began when it was seen to, since Windows gives a number again.
+     function Restart-DesktopScreenStep {
+         $command = $agentspaceDir + '\agentspace-desktop-setup.ps1 -SignIn'
+-        $steps = @(Get-CimInstance -ClassName Win32_Process -Filter "Name='pwsh.exe'" -ErrorAction Stop | Where-Object { ([string]$_.CommandLine).Contains($command, [StringComparison]::OrdinalIgnoreCase) })
++        $steps = @(Get-CimInstance -ClassName Win32_Process -Filter "Name='pwsh.exe'" -ErrorAction Stop | Where-Object { ([string]$_.CommandLine).Contains($agentspaceDir, [StringComparison]::OrdinalIgnoreCase) })
+         Stop-ScheduledTask -TaskPath $taskPath -TaskName $desktopTasks['screen-task'].Name
+         foreach ($step in $steps) {
+             try { $process = [Diagnostics.Process]::GetProcessById([int]$step.ProcessId) } catch [ArgumentException] { continue }

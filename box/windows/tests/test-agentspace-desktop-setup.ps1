@@ -1316,6 +1316,43 @@ try {
     Assert-Wt (($code -join '|') -cne '0') 'A command that was ended MUST NOT read as done'
   }
 
+  Test-WtCase 'Real [S-STEP-ENDS]: The sign-in''s step that is started again is ended first, its PowerShell too, and no other PowerShell is' {
+    $found = @(Find-WtAst { param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -ceq 'Restart-DesktopScreenStep' })
+    Assert-WtEqual $found.Count 1 'Definitions of Restart-DesktopScreenStep'
+    . ([scriptblock]::Create($found[0].Extent.Text))
+    # The two scheduled task commands do nothing here, as Task Scheduler does nothing to what conhost.exe started.
+    $script:wtTask = @()
+    function Stop-ScheduledTask([string]$TaskPath, [string]$TaskName) { $script:wtTask += "stop $TaskPath$TaskName" }
+    function Start-ScheduledTask([string]$TaskPath, [string]$TaskName) { $script:wtTask += "start $TaskPath$TaskName" }
+    $taskPath = '\agentspace\'
+    Set-Variable -Name desktopTasks -Value @{ 'screen-task' = @{ Name = 'one' } }
+    $agentspaceDir = Assert-ConformancePath -ConformanceHome $testHome -Path (New-WtCase -TestHome $testHome)
+    # Each ends by itself after a minute.
+    $begin = {
+      param([string]$Name, [string]$Form)
+      $file = Join-Path $agentspaceDir $Name
+      Write-WtText -TestHome $testHome -Path $file -Text "param([switch]`$SignIn, [switch]`$Other)`r`nStart-Sleep 60`r`n"
+      $info = [Diagnostics.ProcessStartInfo]::new([Environment]::ProcessPath, ('-NoProfile -NonInteractive -File ' + $file + ' ' + $Form))
+      $info.UseShellExecute = $false
+      $info.CreateNoWindow = $true
+      $one = [Diagnostics.Process]::Start($info)
+      [void]$one.Handle
+      return $one
+    }
+    $step = & $begin 'agentspace-desktop-setup.ps1' '-SignIn'
+    $beside = & $begin 'agentspace-desktop-other.ps1' '-Other'
+    try {
+      Restart-DesktopScreenStep
+      Assert-Wt $step.HasExited 'The step''s PowerShell MUST be ended'
+      Assert-Wt (-not $beside.HasExited) 'Another PowerShell MUST NOT be'
+      Assert-WtEqual ($script:wtTask -join ', ') 'stop \agentspace\one, start \agentspace\one' 'What was asked of Task Scheduler'
+      Restart-DesktopScreenStep
+      Assert-Wt (-not $beside.HasExited) 'With no step running nothing is ended'
+    } finally {
+      foreach ($one in $step, $beside) { if (-not $one.HasExited) { $one.Kill(); [void]$one.WaitForExit(10000) }; $one.Dispose() }
+    }
+  }
+
   # --- What only a host shows, as text -----------------------------------------------------------------------------------------------------
   Test-WtCase 'Tasks [S-TASK]: Both run as agent, on its desktop, with highest rights, under conhost.exe --headless, at an ordinary program''s priority' {
     $want = @(

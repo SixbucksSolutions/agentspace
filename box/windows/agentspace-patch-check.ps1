@@ -5,14 +5,15 @@
 #   - patched, when patched exists and was written this boot;
 #   - failed, when the patch task is neither running nor queued, and either patch-failed exists and
 #     was written this boot, or the task's last run started this boot and its last result is not 0;
-#   - pending, when the patch task is registered and enabled;
+#   - pending, when the patch task is registered and enabled, or could not be read, which is not
+#     known to be done (D122);
 #   - unknown, otherwise.
 # A marker last written before this boot's start counts as missing (N7). It changes nothing.
 #
 # The test seam (docs/operator.md, Windows hosts, The tests' seams; pins P17 and P18):
 # AGENTSPACE_PATCH_STATE and AGENTSPACE_PATCH_FACTS, set together or not at all. Set, they name the
 # state folder, which holds patched and patch-failed, and a JSON file holding boot, task_state
-# (running, queued, ready, disabled or missing), task_last_run and task_last_result. No task, script
+# (running, queued, ready, disabled, missing or unreadable), task_last_run and task_last_result. No task, script
 # or file the install puts on a host sets either.
 
 $ErrorActionPreference = 'Stop'
@@ -84,7 +85,7 @@ if ($underSeam) {
         $lastRun = ConvertTo-AgentspaceLong $facts.task_last_run
         $lastResult = ConvertTo-AgentspaceLong $facts.task_last_result
         if ($null -eq $bootSeconds) { $factsBad = $true }
-        if (-not ($taskState -is [string]) -or @('running', 'queued', 'ready', 'disabled', 'missing') -cnotcontains $taskState) { $factsBad = $true }
+        if (-not ($taskState -is [string]) -or @('running', 'queued', 'ready', 'disabled', 'missing', 'unreadable') -cnotcontains $taskState) { $factsBad = $true }
         if ($null -ne $facts.task_last_run -and $null -eq $lastRun) { $factsBad = $true }
         if ($null -ne $facts.task_last_result -and $null -eq $lastResult) { $factsBad = $true }
     }
@@ -94,7 +95,12 @@ if ($underSeam) {
     }
 } else {
     $stateDir = 'C:\ProgramData\agentspace'
-    $bootTime = (Get-CimInstance -ClassName Win32_OperatingSystem).LastBootUpTime
+    # WMI can be off. Windows' own count of the time since its start then gives the same.
+    try {
+        $bootTime = (Get-CimInstance -ClassName Win32_OperatingSystem -ErrorAction Stop).LastBootUpTime
+    } catch {
+        $bootTime = [DateTime]::Now.AddMilliseconds(-[Environment]::TickCount64)
+    }
     $bootSeconds = [DateTimeOffset]::new($bootTime.ToUniversalTime()).ToUnixTimeSeconds()
     $taskState = 'missing'
     $lastRun = $null
@@ -108,8 +114,12 @@ if ($underSeam) {
         }
         if ($null -ne $taskInfo.LastTaskResult) { $lastResult = [long]$taskInfo.LastTaskResult }
     } catch {
-        # A task that is not registered stays missing; one whose last run cannot be read keeps the
-        # state it was read with.
+        # One whose last run cannot be read keeps the state it was read with. Only Windows' own word that there is no such
+        # task makes it missing: a cmdlet that is not there gives the same category.
+        if ($taskState -ceq 'missing' -and ($_.CategoryInfo.Category -ne 'ObjectNotFound' -or $_.Exception -is [Management.Automation.CommandNotFoundException])) {
+            $taskState = 'unreadable'
+            Write-AgentspaceError ($scriptName + ': the patch task could not be read')
+        }
     }
 }
 
@@ -121,7 +131,7 @@ if (Test-AgentspaceThisBoot $patchedPath $bootSeconds) {
     $answer = 'patched'
 } elseif (-not $underWay -and ((Test-AgentspaceThisBoot $failedPath $bootSeconds) -or ($null -ne $lastRun -and $lastRun -ge $bootSeconds -and $null -ne $lastResult -and $lastResult -ne 0))) {
     $answer = 'failed'
-} elseif ($taskState -ceq 'ready' -or $underWay) {
+} elseif ($taskState -ceq 'ready' -or $taskState -ceq 'unreadable' -or $underWay) {
     $answer = 'pending'
 } else {
     $answer = 'unknown'

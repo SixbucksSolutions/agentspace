@@ -1402,6 +1402,15 @@ try {
     [void](Assert-WtDcvRun -Case $c -Argument '-Install' -Exit 0 -Last "DCV install: done; DCV runs and listens on $both; the server was restarted for changed settings, and no viewer was connected; it did not stop in 2 seconds, so it was ended$there")
     Assert-WtEqual (Get-WtActs $c) 'stop|end|set display\max-num-heads|start' 'The changes, in order'
   }
+  Test-WtDcvCase 'Hung [W-STOPPING]: A server that a stop left in StopPending is ended and started again, and one that ends meanwhile is only started' {
+    # Its reads never end it, as a server that hangs.
+    foreach ($row in @(@(1000, 'stop|end|start', '; it did not stop in 2 seconds, so it was ended'), @(8, 'stop|start', ''))) {
+      $c = New-WtDcv -Change @{ stop_reads = $row[0] }
+      $s = Get-WtHostState $c; $s.services.dcvserver.State = 'StopPending'; Set-WtHostState $c $s
+      [void](Assert-WtDcvRun -Case $c -Argument '-Start' -Exit 0 -Last "DCV start: done; DCV runs and listens on $both; the server was restarted for a stop that had not ended, and whether a viewer was connected could not be told$($row[2])")
+      Assert-WtEqual (Get-WtActs $c) $row[1] 'The changes, in order'
+    }
+  }
   Test-WtDcvCase 'Hung [W-NO-END]: A server that cannot be ended is a failure, with nothing written and nothing started' {
     foreach ($how in @('throws', 'stays')) {
       $c = New-WtDcv -Change @{ stop_hangs = $true; end_fails = $how }

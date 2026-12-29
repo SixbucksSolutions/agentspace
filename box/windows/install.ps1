@@ -954,9 +954,33 @@ function Test-AgentspaceCaFile([string]$Path) {
     }
 }
 
+# Whether the sshd that runs has read its file as it is now: its service runs, and its program started after the file was
+# written. A restart that failed, or a run that was cut between the file and the restart, leaves one that has not.
+function Test-AgentspaceSshdCurrent([string]$ConfigPath) {
+    try {
+        $service = Get-CimInstance -ClassName Win32_Service -Filter "Name='sshd'" -ErrorAction Stop
+        if ($service.State -ne 'Running') { return $false }
+        $started = [System.Diagnostics.Process]::GetProcessById([int]$service.ProcessId).StartTime.ToUniversalTime()
+        return ($started -ge [IO.File]::GetLastWriteTimeUtc($ConfigPath))
+    } catch {
+        return $false
+    }
+}
+
+# Has Windows start sshd again when it ends by itself, since nobody could reach the host to do it: after 5 seconds, 30
+# seconds and 2 minutes, and then no more until an hour has passed without an end. A stop that somebody asks for stays
+# a stop (tried on a host on 2026-12-29, #0672).
+function Set-AgentspaceSshdRecovery {
+    & 'C:\Windows\System32\sc.exe' failure sshd reset= 3600 actions= restart/5000/restart/30000/restart/120000//0 | Out-Null
+    if ($LASTEXITCODE -ne 0) {
+        Write-AgentspaceError ('install.ps1: Windows did not take sshd''s recovery setting (sc.exe exited ' + $LASTEXITCODE + ')')
+        exit 1
+    }
+}
+
 # Step 9: the CA's public key and the agentspace lines of sshd_config, as one transaction
 # (docs/operator.md, Windows hosts, sshd's settings on a Windows host; #0193's twin). Exits 1 on
-# any failure, with the files as they were.
+# any failure: up to sshd's restart, and when sshd does not start with them, with the files as they were (#0672).
 function Install-AgentspaceSshdConfig([string]$ConfigPath, [string]$SeamProgram) {
     $sourceCa = Join-Path $PSScriptRoot 'agentspace_ca.pub'
     $sourceLines = Join-Path $PSScriptRoot 'sshd_config.agentspace'
@@ -1062,8 +1086,18 @@ function Install-AgentspaceSshdConfig([string]$ConfigPath, [string]$SeamProgram)
     [IO.File]::WriteAllBytes($destCa, $caBytes)
 
     if (Test-AgentspaceSameBytes $oldBytes $newBytes) {
-        # 4. The same bytes: nothing written, sshd not restarted.
-        Write-AgentspaceOut 'Installed: sshd_config holds the agentspace lines (already there)'
+        # 4. The same bytes: nothing written, and an sshd that runs with them is not restarted.
+        if (-not [string]::IsNullOrEmpty($SeamProgram) -or (Test-AgentspaceSshdCurrent $ConfigPath)) {
+            Write-AgentspaceOut 'Installed: sshd_config holds the agentspace lines (already there)'
+        } else {
+            try {
+                Restart-Service -Name 'sshd' -Force
+            } catch {
+                Write-AgentspaceError ('install.ps1: sshd does not start with its sshd_config (' + ($_.Exception.GetBaseException().Message -replace '\s+', ' ') + '), so this host takes no ssh until that is put right')
+                exit 1
+            }
+            Write-AgentspaceOut 'Installed: sshd_config holds the agentspace lines (already there); sshd did not run with them and was restarted'
+        }
     } else {
         # 5. The new file in a temporary file beside sshd_config, with its access rules, tested by
         # sshd -t before it replaces sshd_config.
@@ -1097,7 +1131,20 @@ function Install-AgentspaceSshdConfig([string]$ConfigPath, [string]$SeamProgram)
         }
         Move-Item -LiteralPath $tempConfig -Destination $ConfigPath -Force
         if ([string]::IsNullOrEmpty($SeamProgram)) {
-            Restart-Service -Name 'sshd' -Force
+            try {
+                Restart-Service -Name 'sshd' -Force
+            } catch {
+                # sshd -t takes what a start does not, such as an address that the host does not have.
+                $refusal = $_.Exception.GetBaseException().Message -replace '\s+', ' '
+                [IO.File]::WriteAllBytes($tempConfig, $oldBytes)
+                Copy-AgentspaceAccessRules $ConfigPath $tempConfig
+                Move-Item -LiteralPath $tempConfig -Destination $ConfigPath -Force
+                if ($null -ne $oldCa) { [IO.File]::WriteAllBytes($destCa, $oldCa) } else { Remove-Item -LiteralPath $destCa -Force -ErrorAction SilentlyContinue }
+                $now = 'sshd runs with them'
+                try { Restart-Service -Name 'sshd' -Force } catch { $now = 'sshd does not start with them either, so this host takes no ssh until that is put right' }
+                Write-AgentspaceError ('install.ps1: sshd did not start with the new sshd_config (' + $refusal + '); the old files were put back, and ' + $now)
+                exit 1
+            }
         } else {
             [IO.File]::WriteAllText((Join-Path $sshDir 'sshd-restarted'), ([string](Get-AgentspaceUnixNow) + "`n"))
         }
@@ -1560,6 +1607,7 @@ try {
 
 # 9. The CA's public key and sshd_config's agentspace lines.
 Install-AgentspaceSshdConfig $hostSshdConfig ''
+Set-AgentspaceSshdRecovery
 
 # Last, the status of step 11's start.
 if ($patchRefused) { exit 1 }

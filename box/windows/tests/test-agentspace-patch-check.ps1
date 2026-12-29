@@ -143,8 +143,17 @@ try {
   Test-WtCase 'Failed: A last run started this boot, result not 0, the task disabled answers failed' {
     Assert-WtAnswer -Case (New-WtCheck -TaskState disabled -LastRun ($bootUnix + 120) -LastResult 1) -Word 'failed'
   }
-  Test-WtCase 'Failed: A task never run (no last run, no result) with no marker is pending, not failed' {
+  Test-WtCase 'D122: A task that could not be read is pending, and not unknown, which up takes for ready; a marker of this boot still counts' {
+    Assert-WtAnswer -Case (New-WtCheck -TaskState unreadable) -Word 'pending'
+    Assert-WtAnswer -Case (New-WtCheck -TaskState unreadable -Patched fresh) -Word 'patched'
+    Assert-WtAnswer -Case (New-WtCheck -TaskState unreadable -Failed fresh) -Word 'failed'
+  }
+  Test-WtCase 'Failed: A task never run with no marker is pending, not failed: with no last run, and as Windows says it, a run in 1999 that ended with 267011' {
     Assert-WtAnswer -Case (New-WtCheck -TaskState ready) -Word 'pending'
+    Assert-WtAnswer -Case (New-WtCheck -TaskState ready -LastRun ([DateTimeOffset]::new([DateTime]::new(1999, 11, 30)).ToUnixTimeSeconds()) -LastResult 267011) -Word 'pending'
+  }
+  Test-WtCase 'Failed: A task that runs, whose last result is of a start that Windows refused since it runs (0x800710E0), is pending' {
+    Assert-WtAnswer -Case (New-WtCheck -TaskState running -LastRun ($bootUnix + 120) -LastResult 2147946720) -Word 'pending'
   }
   Test-WtCase 'Failed: A last run this boot with result 0 beside patch-failed this boot answers failed (the marker rule alone)' {
     Assert-WtAnswer -Case (New-WtCheck -TaskState ready -Failed fresh -LastRun ($bootUnix + 120) -LastResult 0) -Word 'failed'

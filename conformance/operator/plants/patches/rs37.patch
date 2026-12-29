@@ -1,0 +1,12 @@
+diff --git a/box/windows/setup.ps1 b/box/windows/setup.ps1
+--- a/box/windows/setup.ps1
++++ b/box/windows/setup.ps1
+@@ -663,7 +663,7 @@ function Test-AgentspaceOvertaken([string]$LastRun) {
+ function Wait-AgentspaceOldSteps {
+     # A list that is there and cannot be read ends the run: the steps that it names may still be at work.
+     $script:atWork = @()
+-    Invoke-AgentspaceTries { if ([IO.File]::Exists($limitPath)) { $script:atWork = @([IO.File]::ReadAllLines($limitPath)) } }
++    try { $script:atWork = @([IO.File]::ReadAllLines($limitPath)) } catch { }
+     $left = $script:atWork
+     $prints = @($left | Select-Object -Skip 1)
+     # With no events no run came before. Events that cannot be read are not known to be whole.

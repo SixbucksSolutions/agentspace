@@ -531,9 +531,28 @@ public static class AgentspaceDisplays
         }
     }
 
-    # The sign-in's step, ended when it runs and started anew, with the script that is there now.
+    # The sign-in's step, ended when it runs and started anew, with the script that is there now. Task Scheduler ends
+    # conhost.exe alone, and the PowerShell under it would go on beside the new one and write its own note. So that is ended
+    # too, by its handle, and only when it began when it was seen to, since Windows gives a number again.
     function Restart-DesktopScreenStep {
+        $command = $agentspaceDir + '\agentspace-desktop-setup.ps1 -SignIn'
+        $steps = @(Get-CimInstance -ClassName Win32_Process -Filter "Name='pwsh.exe'" -ErrorAction Stop | Where-Object { ([string]$_.CommandLine).Contains($command, [StringComparison]::OrdinalIgnoreCase) })
         Stop-ScheduledTask -TaskPath $taskPath -TaskName $desktopTasks['screen-task'].Name
+        foreach ($step in $steps) {
+            try { $process = [Diagnostics.Process]::GetProcessById([int]$step.ProcessId) } catch [ArgumentException] { continue }
+            try {
+                [void]$process.Handle
+                if ([Math]::Abs(($process.StartTime - $step.CreationDate).TotalSeconds) -lt 1) {
+                    $process.Kill()
+                    [void]$process.WaitForExit(5000)
+                }
+            } catch {
+                # One that ended by itself meanwhile gives an error too.
+                if (-not $process.HasExited) { throw }
+            } finally {
+                $process.Dispose()
+            }
+        }
         Start-ScheduledTask -TaskPath $taskPath -TaskName $desktopTasks['screen-task'].Name
     }
 

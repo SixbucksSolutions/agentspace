@@ -1263,6 +1263,20 @@ try {
     Assert-WtEqual (Get-WtArchives -Case $c) '' 'What is left in the home'
     Assert-Wt (-not (Test-Path -LiteralPath (Join-Path $c.State 'limit'))) 'The file of the limit MUST go with the steps that it names'
   }
+  Test-WtSetupCase 'Limit: A list of steps still at work that cannot be read ends the run before its first step, with the reason, and the next one that can read it goes on' {
+    param($c)
+    [void](New-WtStage -Case $c -Name '.agentspace-setup-aaaaaaaaaa')
+    $limit = Join-Path $c.State 'limit'
+    Write-WtText -TestHome $testHome -Path $limit -Text ((Join-Path $c.Dir '.agentspace-setup-zzzzzzzzzz') + "`r`n")
+    $hold = [IO.File]::Open($limit, 'Open', 'Read', 'None')
+    try { $r = Invoke-WtSetup -Case $c -Stage '.agentspace-setup-aaaaaaaaaa' } finally { $hold.Dispose() }
+    Assert-Wt ($r.ExitCode -ne 0 -and @($r.Said | Where-Object { $_ -clike 'step *' }).Count -eq 0) ('No step MUST have begun; {0}' -f (Format-WtSaid $r))
+    Assert-Wt ($r.Stderr -match 'ended before it began its first step: (?!it left no reason)\S') ('Stderr MUST give the reason: {0}' -f $r.Stderr)
+    Assert-Wt (Test-Path -LiteralPath $limit) 'The list MUST be kept'
+    [void](New-WtStage -Case $c -Name '.agentspace-setup-bbbbbbbbbb')
+    Assert-WtWholeRun -Result (Invoke-WtSetup -Case $c -Stage '.agentspace-setup-bbbbbbbbbb')
+    Assert-Wt (-not (Test-Path -LiteralPath $limit)) 'The list MUST go once it is read'
+  }
   Test-WtSetupCase 'Limit (plant su55-waits-after-any): After any other failed run nothing is waited for, though a program left in the background holds a print file' {
     param($c)
     Write-WtText -TestHome $testHome -Path (Join-Path $c.State 'events') -Text "begun 5`nstep uv`nfailed uv 1 it broke`n"
