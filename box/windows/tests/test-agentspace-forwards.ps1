@@ -229,7 +229,7 @@ try {
     $others = @(Find-WtAst { param($n) $n -is [Management.Automation.Language.CommandAst] } | ForEach-Object { $_.GetCommandName() } | Where-Object { $null -ne $_ -and $own -cnotcontains $_ } | Sort-Object -Unique)
     Assert-WtEqual ($others -join ', ') 'Add-Type, ForEach-Object, Get-CimInstance, Get-WinEvent, Move-Item, Select-Object, Sort-Object, Start-Sleep, Where-Object' 'The commands it runs'
     Assert-WtEqual ([regex]::Matches($scriptCode, '\.Kill\(').Count) 1 'Places that end a process'
-    Assert-WtEqual (@([regex]::Matches($scriptCode, '\[IO\.\w+\]::\w+\([^,)]*') | ForEach-Object { $_.Value }) -join ', ') '[IO.File]::AppendAllText($logPath' 'What it writes'
+    Assert-WtEqual (@([regex]::Matches($scriptCode, '\[IO\.\w+\]::\w+\([^,)]*') | ForEach-Object { $_.Value }) -join ', ') '[IO.File]::Exists($logPath, [IO.FileInfo]::new($logPath, [IO.File]::AppendAllText($logPath' 'The files that it looks at and writes'
     Assert-WtEqual ([regex]::Matches($scriptCode, "(?m)^\s*\`$logPath = 'C:\\ProgramData\\agentspace\\forwards\.log'$").Count) 1 'The log''s path'
   }
 

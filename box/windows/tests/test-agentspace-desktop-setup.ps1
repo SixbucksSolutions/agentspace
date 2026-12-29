@@ -580,10 +580,11 @@ try {
     Assert-WtEqual (Read-WtSetup $c).uptime 300 'When it gave up'
   }
   Test-WtCase 'D122 [S-FAILEDWAIT]: A look at the sign-in that fails does not end the wait for it, and one that fails to the end is a failure and asks for no restart' {
-    $c = New-WtSetup @{ uptime = 100; unreadUntil = 130 }
+    $notes = @{ Screen = ('{0} right 1920 by 1080' -f (Get-WtUnixNow)) }
+    $c = New-WtSetup @{ uptime = 100; unreadUntil = 130; notes = $notes }
     Assert-WtAnswer (Invoke-WtSetup -Case $c -Form '-Install') 0 'is set up and works'
     Assert-WtEqual (Read-WtSetup $c).uptime 130 'When it was done'
-    $c = New-WtSetup @{ uptime = 100; unreadUntil = 100000 }
+    $c = New-WtSetup @{ uptime = 100; unreadUntil = 100000; notes = $notes }
     Assert-WtAnswer (Invoke-WtSetup -Case $c -Form '-Install') 1 'The desktop was not set up: this failed with error 0x'
     Assert-WtEqual (Read-WtSetup $c).uptime 300 'When it gave up'
   }

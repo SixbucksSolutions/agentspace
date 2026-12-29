@@ -1052,9 +1052,10 @@ try {
       $c = New-WtDcv -Fresh -MsiExit $code -Change @{ rule_fails = $true }
       [void](Assert-WtDcvRun -Case $c -Argument '-Install' -Exit 1 -Last 'DCV install: failed; Access is denied')
       Assert-WtMarker $c $true
+      Assert-WtEqual (Get-WtActs $c) $setAddresses 'The changes of the first install, which are the lists alone'
       Assert-WtCheckFails $c 'a restart is still needed, which an install in this boot asked for'
       [void](Assert-WtDcvRun -Case $c -Argument '-Install' -Exit 3010 -Last 'DCV install: restart needed; an earlier install in this boot asked for it, so nothing was started')
-      Assert-WtEqual (Get-WtActs $c) '' 'The changes'
+      Assert-WtEqual (Get-WtActs $c) $setAddresses 'The changes of both, of which the second makes none'
     }
   }
   Test-WtDcvCase 'msiexec: 1618 is tried again, and is a failure once it has gone on too long' {
