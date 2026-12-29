@@ -25,7 +25,7 @@ zeroize = { version = "=1.9.2", default-features = false, features = ["alloc"] }
 # the GitHub token's DPAPI calls, owner-only creates and console echo (src/github_windows.rs), the only unsafe
 # calls. The version is the one already in Cargo.lock (published 2025-10-06).
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "=0.61.2", features = ["Win32_Foundation", "Win32_Security", "Win32_Security_Authorization", "Win32_Security_Cryptography", "Win32_Storage_FileSystem", "Win32_System_Console", "Win32_System_WindowsProgramming"] }
+windows-sys = { version = "=0.101.0", features = ["Win32_Foundation", "Win32_Security", "Win32_Security_Authorization", "Win32_Security_Cryptography", "Win32_Storage_FileSystem", "Win32_System_Console", "Win32_System_WindowsProgramming"] }
 # D17's one owner-only check and the user's SID, for the GitHub token's folder and file
 # (src/github_windows.rs). It depends on no agentspace crate, so there is no cycle.
 agentspace-credential = { path = "../agentspace-credential" }
@@ -37,4 +37,4 @@ tempfile = { version = "=3.27.0", default-features = false }
 # The Windows tests of the GitHub token file: DPAPI and the access rules, called directly
 # (tests/github_token.rs). The version the other crates already use.
 [target.'cfg(windows)'.dev-dependencies]
-windows-sys = { version = "=0.61.2", default-features = false, features = ["Win32_Foundation", "Win32_Security", "Win32_Security_Authorization", "Win32_Security_Cryptography", "Win32_Storage_FileSystem"] }
+windows-sys = { version = "=0.101.0", default-features = false, features = ["Win32_Foundation", "Win32_Security", "Win32_Security_Authorization", "Win32_Security_Cryptography", "Win32_Storage_FileSystem"] }

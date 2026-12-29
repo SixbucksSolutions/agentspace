@@ -12,7 +12,7 @@ ssh-key = { version = "=0.7.1", default-features = false, features = ["alloc", "
 
 # The Windows access rules (E0.05-T02-S02). The one module that calls them is src/win.rs.
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "=0.61.2", default-features = false, features = ["Win32_Foundation", "Win32_Security", "Win32_Security_Authorization", "Win32_Storage_FileSystem", "Win32_System_Threading"] }
+windows-sys = { version = "=0.101.0", default-features = false, features = ["Win32_Foundation", "Win32_Security", "Win32_Security_Authorization", "Win32_Storage_FileSystem", "Win32_System_Threading"] }
 
 [dev-dependencies]
 # The digest of what ssh-key writes from fixed inputs, which MUST stay the same.

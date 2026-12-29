@@ -43,7 +43,7 @@ serde = { version = "=1.0.230", default-features = false }
 # reads the running processes for start.log's names. The version the workspace's other crates pin,
 # with what a process snapshot and a process's times need, and no more.
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "=0.61.2", default-features = false, features = ["Win32_Foundation", "Win32_System_Diagnostics_ToolHelp", "Win32_System_Threading"] }
+windows-sys = { version = "=0.101.0", default-features = false, features = ["Win32_Foundation", "Win32_System_Diagnostics_ToolHelp", "Win32_System_Threading"] }
 
 [dev-dependencies]
 # Throwaway folders for the unit tests; the version agentspace-state's tests use.

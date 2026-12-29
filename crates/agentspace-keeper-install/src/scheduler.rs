@@ -30,7 +30,7 @@ use windows::Win32::System::TaskScheduler::{
     TASK_STATE_DISABLED, TASK_STATE_QUEUED, TASK_STATE_READY, TASK_STATE_RUNNING,
     TASK_TRIGGER_LOGON, TASK_TRIGGER_TIME, TaskScheduler,
 };
-use windows::Win32::System::Variant::VARIANT;
+use windows::Win32::System::Variant::{VARIANT, VariantClear};
 use windows::core::{BSTR, Interface};
 
 /// The real Task Scheduler.
@@ -279,15 +279,19 @@ fn register(
 
         // The task's name, relative to the root folder; the installing user, no password, the
         // principal's logon type, and no security descriptor.
+        let mut user = VARIANT::from(def.principal_user.as_str());
         let registered = root.RegisterTaskDefinition(
             &bstr(&def.name),
             &task,
             TASK_CREATE_OR_UPDATE.0,
-            &VARIANT::from(def.principal_user.as_str()),
+            &user,
             &VARIANT::default(),
             kinds.logon_type,
             &VARIANT::default(),
-        )?;
+        );
+        // A VARIANT does not free its text by itself. What Windows does not free goes with this process.
+        let _ = VariantClear(&mut user);
+        let registered = registered?;
         // A start that fails is the error; the running task it gives is not needed.
         let _ = registered.Run(&VARIANT::default())?;
     }
@@ -300,7 +304,9 @@ macro_rules! read_text {
         let mut text = BSTR::default();
         // Used only inside the `unsafe` block of a caller that holds live COM objects: a getter
         // that writes a BSTR into a local.
-        $object.$getter(&mut text).map(|()| text.to_string())
+        $object
+            .$getter(&mut text)
+            .map(|()| String::from_utf16_lossy(&text))
     }};
 }
 
