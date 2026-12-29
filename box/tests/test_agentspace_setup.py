@@ -77,7 +77,7 @@ case $1 in
     if [ ! -e "$ctl/patch-starts" ]; then exit 1; fi
     if [ -e "$ctl/patch-mends" ]; then rm -f "$ctl/patch-failed"; : >"$root/run/agentspace/patched"; fi
     ;;
-  is-system-running) cat "$ctl/system-state" 2>/dev/null || echo running ;;
+  is-system-running) if [ -e "$ctl/system-state" ]; then cat "$ctl/system-state"; exit 1; fi; echo running ;;
   *) exit 1 ;;
 esac
 """,
@@ -120,7 +120,7 @@ exec /usr/bin/sleep 0.02
 printf 'sudo %s\\n' "$*" >>"$ctl/calls-sudo"
 if [ "$1" != -n ]; then exit 98; fi
 shift
-if [ -e "$ctl/sudo-fails" ]; then echo 'sudo: a password is required' >&2; exit 1; fi
+if [ -e "$ctl/sudo-fails" ]; then echo 'sudo: interactive authentication is required' >&2; exit 1; fi
 if [ "$1" = bash ]; then ls -lR "${2%/*}" >"$ctl/listing"; fi
 exec /usr/bin/env -i PATH="$PATH" HOME="$home" AGENTSPACE_SETUP_ROOT="$root" "$@"
 """,
@@ -1162,8 +1162,11 @@ class Refused(Case):
         return err
 
     def test_systemd_run_failing(self):
-        self.set("systemd-run-fails", "Failed to connect to bus\n")
-        self.assertIn("Failed to connect to bus", self.refused("systemd-run exited 1"))
+        self.set(
+            "systemd-run-fails",
+            "Failed to connect to system scope bus via local transport: No such file or directory\n",
+        )
+        self.assertIn("Failed to connect to system scope bus", self.refused("systemd-run exited 1"))
 
     def test_a_host_that_is_shutting_down_is_lost_and_no_failure(self):
         # (plant su32-stopping-is-a-failure)
@@ -1173,7 +1176,11 @@ class Refused(Case):
         self.assertEqual((code, lines, self.folders()), (4, ["lost"], []))
 
     def test_a_unit_that_is_still_loaded_is_tried_again(self):
-        self.set("systemd-run-fails", "Unit agentspace-setup.service was already loaded or has a fragment file.\n" * 2)
+        self.set(
+            "systemd-run-fails",
+            "Failed to start transient service unit: Unit agentspace-setup.service was "
+            "already loaded or has a fragment file.\n" * 2,
+        )
         code, lines, _ = self.start()
         self.assertEqual((code, self.plain(lines)), (0, self.WHOLE))
         self.assertEqual(self.calls().count("systemd-run"), 3)

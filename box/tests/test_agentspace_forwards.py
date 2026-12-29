@@ -2026,12 +2026,20 @@ case "$verb" in
     [ "$quiet" = 1 ] || echo disabled
     exit 1 ;;
   is-active)
+    # Its program ends soon after its start, which systemd says about 60 ms later on a host (#0672).
+    if [ -e "$d/dies-soon" ] && [ -e "$d/started" ] && [ $(( $(/usr/bin/date +%s%N) - $(< "$d/started") )) -gt 300000000 ]; then
+      [ "$quiet" = 1 ] || echo activating
+      exit 3
+    fi
     if [ -e "$d/active" ]; then [ "$quiet" = 1 ] || echo active; exit 0; fi
+    # A program that has ended at once is started again in 5 seconds, by the unit's Restart=always.
+    if [ -e "$d/crashes" ]; then [ "$quiet" = 1 ] || echo activating; exit 3; fi
     [ "$quiet" = 1 ] || echo inactive
     exit 3 ;;
   enable) [ -e "$d/enable-does-nothing" ] || : > "$d/enabled"; exit 0 ;;
   start | restart)
-    if [ -e "$d/start-does-nothing" ]; then /usr/bin/rm -f "$d/active"; else : > "$d/active"; fi
+    /usr/bin/date +%s%N > "$d/started"
+    if [ -e "$d/start-crashes" ]; then /usr/bin/rm -f "$d/active"; : > "$d/crashes"; else : > "$d/active"; fi
     exit 0 ;;
 esac
 exit 64
@@ -2308,10 +2316,19 @@ class StepFailures(StepBase):
 
     def test_a_service_not_active_after_the_step(self):
         # Plant: S-NO-CHECK.
-        self.flag("start-does-nothing")
+        self.flag("start-crashes")
         self.fails(
-            re.escape("after the step, %s is 'enabled inactive' where 'enabled active' was expected" % UNIT), FRESH
+            re.escape("after the step, %s is 'enabled activating' where 'enabled active' was expected" % UNIT), FRESH
         )
+
+    def test_a_program_that_ends_soon_after_its_start_is_said(self):
+        # It is active for the first look and activating a moment later, as 5 of 5 were on a host.
+        self.flag("dies-soon")
+        reason = re.escape("after the step, %s is 'enabled activating' where 'enabled active' was expected" % UNIT)
+        self.fails(reason, FRESH)
+        self.forget()
+        os.remove(self.warnings)
+        self.fails(reason, [ENABLED_Q, ACTIVE_Q, START] + CHECK)
 
     def test_a_service_not_enabled_after_the_step(self):
         # Plant: S-NO-CHECK.

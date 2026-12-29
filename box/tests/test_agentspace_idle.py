@@ -41,8 +41,8 @@ Every run of the script MUST exit 0, and every case MUST assert the line it expe
 crashes early cannot pass a case that only looks for the absence of a power-off.
 
 The stubs:
-- ss prints nothing, or, when the test asks for an SSH session, one ESTAB line (no header, as
-  with `ss -H`; a header would read as a session to a script that tests for any output). That is
+- ss prints nothing, or, when the test asks for an SSH session, one line of it (no header, as
+  with `ss -H`, and no state, as with `state established`; a header would read as a session to a script that tests for any output). That is
   its answer to the `sport = :22` form. Asked the `dport = :22` form (D78's seam, with `-p`), it
   prints the lines in its `ss-dport` file, each as `ss -Htnp` prints it, with a
   `users:(("ssm-session-wor",pid=<PID>,fd=<n>))` field, and nothing with no `ss-dport` file. So a
@@ -90,7 +90,7 @@ case "$*" in
     exit 0 ;;
 esac
 if [ -e "$d/ssh" ]; then
-  echo "ESTAB 0 0 198.51.100.5:22 192.0.2.7:51234"
+  echo "0      0      198.51.100.5:22 192.0.2.7:51234"
 fi
 exit 0
 """
@@ -2402,10 +2402,10 @@ def memory_words_in(text):
 class AReadThatFailsIsNoGuess(IdleCheckBase):
     """A list of the SSH sessions or a sort of the transcript times that fails MUST NOT read as none (D122; #0670)."""
 
-    def break_program(self, name):
+    def break_program(self, name, code=2):
         p = os.path.join(self.stubs, name)
         with open(p, "w") as fh:
-            fh.write("#!/bin/bash\nexit 2\n")
+            fh.write("#!/bin/bash\nexit %d\n" % code)
         os.chmod(p, 0o755)
 
     def assertHeld(self, what):
@@ -2426,8 +2426,43 @@ class AReadThatFailsIsNoGuess(IdleCheckBase):
         os.chmod(p, 0o755)
 
     def test_an_ss_that_fails_holds_the_horizon_stop_off(self):
-        self.break_program("ss")
+        self.break_program("ss", 255)
         self.assertHeld("the SSH sessions could not be listed")
+
+    def complain(self, word=" "):
+        """The stand-in as it is, but one that says it could open nothing when an argument holds the word. It ends with 0 all
+        the same, as the real ss does (#0672)."""
+        p = os.path.join(self.stubs, "ss")
+        os.rename(p, p + "-sound")
+        with open(p, "w") as fh:
+            fh.write(
+                '#!/bin/bash\ncase " $* " in *"%s"*) echo "%s" >&2 ;; esac\nexec "$0-sound" "$@"\n'
+                % (word, self.COMPLAINT)
+            )
+        os.chmod(p, 0o755)
+
+    COMPLAINT = "Cannot open netlink socket: Operation not permitted"
+
+    def test_an_ss_that_could_open_nothing_holds_the_horizon_stop_off(self):
+        self.complain()
+        self.assertHeld("the SSH sessions could not be listed")
+
+    def test_an_ss_that_could_open_nothing_for_a_worker_holds_the_horizon_stop_off(self):
+        self.set_procs(SSM_PROC)
+        self.complain("dport")
+        self.assertHeld("the Session Manager sessions could not be listed")
+
+    def test_a_connection_that_ss_lists_beside_a_complaint_is_a_session(self):
+        # ss finds it in /proc/net/tcp when netlink is refused. Its words still reach the journal.
+        self.complain()
+        with open(os.path.join(self.stubs, "ssh"), "w"):
+            pass
+        self.baseline()
+        self.set_horizon(-25)
+        code, out = self.run_check()
+        self.assertEqual((code, self.poweroffs()), (0, []), out)
+        self.assertNotIn("Sessions unreadable", out)
+        self.assertLine(out, self.COMPLAINT)
 
     def test_a_pgrep_that_fails_holds_the_horizon_stop_off(self):
         self.break_program("pgrep")
@@ -2484,7 +2519,7 @@ class AReadThatFailsIsNoGuess(IdleCheckBase):
 
     def test_a_look_that_fails_does_not_hold_the_proof_stop_off(self):
         self.stale()
-        self.break_program("ss")
+        self.break_program("ss", 255)
         _code, out = self.run_check()
         self.assertEqual(len(self.poweroffs()), 1, out)
 
