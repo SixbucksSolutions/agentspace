@@ -131,7 +131,7 @@ $defs = [ordered]@{
   # ul13: the writer finds the log's end and then writes there, in two steps, so two writers at once lose lines. No
   # case can show it; walk.rs's two-writers test fails it.
   ul13 = @{ File = 'crates/agentspace-driver-ec2/src/walk.rs'; Edits = @(
-      @{ Old = "    options.create(true).append(true);`n"; New = "    options.create(true).write(true).truncate(false);`n" },
+      @{ Old = "    let _ = options.create(true).append(true);`n"; New = "    let _ = options.create(true).write(true).truncate(false);`n" },
       @{ Old = "        let _ = file.write_all(line.as_bytes());`n"; New = "        let _ = std::io::Seek::seek(&mut file, std::io::SeekFrom::End(0));`n        let _ = file.write_all(line.as_bytes());`n" }
     ) }
   # ri1 to ri18: the instance a command has found ready (E1.08-T02-S02, #0474; D171 G7, D172 K13). ri3 leaves an
