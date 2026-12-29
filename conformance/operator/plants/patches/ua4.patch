@@ -1,0 +1,12 @@
+diff --git a/crates/agentspace-keeper-install/src/scheduler.rs b/crates/agentspace-keeper-install/src/scheduler.rs
+--- a/crates/agentspace-keeper-install/src/scheduler.rs
++++ b/crates/agentspace-keeper-install/src/scheduler.rs
+@@ -91,7 +91,7 @@ fn describe(what: &str, error: &windows::core::Error) -> String {
+ /// Why the task's program may still run after the task was asked to end, or `None`.
+ fn not_ended(answer: Result<(), windows::core::Error>) -> Option<String> {
+     let error = answer.err()?;
+-    (error.code().0 as u32 != NOT_RUNNING).then(|| {
++    (error.code().0 as u32 == NOT_RUNNING).then(|| {
+         describe(
+             "The task could not be ended, so its program may still run",
+             &error,

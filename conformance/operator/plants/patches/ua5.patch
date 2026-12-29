@@ -1,0 +1,12 @@
+diff --git a/crates/agentspace-keeper-install/src/flow.rs b/crates/agentspace-keeper-install/src/flow.rs
+--- a/crates/agentspace-keeper-install/src/flow.rs
++++ b/crates/agentspace-keeper-install/src/flow.rs
+@@ -237,7 +237,7 @@ pub fn uninstall(
+     match store.unregister() {
+         Ok(Some(done)) => {
+             say(out, &format!("Unregistered '{TASK_NAME}'."));
+-            if let Some(why) = done.not_ended {
++            if let Some(why) = done.not_ended.filter(String::is_empty) {
+                 say(err, &format!("Warning: {why}\n{STILL_RUNS}"));
+             }
+         }

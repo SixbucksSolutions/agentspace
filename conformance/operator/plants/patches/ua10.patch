@@ -1,0 +1,12 @@
+diff --git a/crates/agentspace-cli/src/commands/reach.rs b/crates/agentspace-cli/src/commands/reach.rs
+--- a/crates/agentspace-cli/src/commands/reach.rs
++++ b/crates/agentspace-cli/src/commands/reach.rs
+@@ -115,7 +115,7 @@ fn connect(alias: &str, remote: &str, world: &World<'_>) -> Result<(), String> {
+ /// The warning's reason for an ssh that did not end within `bound`, and whether it and its own
+ /// programs were then ended.
+ fn over_the_bound(bound: Duration, ended: bool) -> String {
+-    let left = if ended {
++    let left = if ended || bound > Duration::ZERO {
+         ""
+     } else {
+         ", and could not be stopped, so it may still run"

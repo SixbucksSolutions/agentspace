@@ -1,0 +1,12 @@
+diff --git a/crates/agentspace-push/src/win.rs b/crates/agentspace-push/src/win.rs
+--- a/crates/agentspace-push/src/win.rs
++++ b/crates/agentspace-push/src/win.rs
+@@ -306,7 +306,7 @@ impl Tree {
+                 let left = deadline.saturating_duration_since(Instant::now());
+                 let millis = u32::try_from(left.as_millis()).unwrap_or(0);
+                 // SAFETY: the handle is open, and has the right to be waited for.
+-                unsafe { WaitForSingleObject(handle, millis) == WAIT_OBJECT_0 }
++                unsafe { WaitForSingleObject(handle, millis) != WAIT_OBJECT_0 }
+             })
+     }
+ }

@@ -1,0 +1,12 @@
+diff --git a/crates/agentspace-push/src/lib.rs b/crates/agentspace-push/src/lib.rs
+--- a/crates/agentspace-push/src/lib.rs
++++ b/crates/agentspace-push/src/lib.rs
+@@ -977,7 +977,7 @@ pub fn push_on_with_github(
+     let (code, stdout) = match seams.ssh.run(&args, content.as_bytes()) {
+         SshResult::CouldNotStart => return failed(COULD_NOT_SEND, Outcome::CouldNotSend),
+         SshResult::TimedOut => return failed(TIMED_OUT, Outcome::TimedOut),
+-        SshResult::LeftRunning => return failed(LEFT_RUNNING, Outcome::TimedOut),
++        SshResult::LeftRunning => return failed(TIMED_OUT, Outcome::TimedOut),
+         SshResult::Exited { code, stdout } => (code, stdout),
+     };
+ 
