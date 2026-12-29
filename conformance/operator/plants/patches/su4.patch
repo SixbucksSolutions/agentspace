@@ -1,0 +1,13 @@
+diff --git a/box/windows/setup.ps1 b/box/windows/setup.ps1
+index 2cb4fda..a51d034 100644
+--- a/box/windows/setup.ps1
++++ b/box/windows/setup.ps1
+@@ -499,7 +499,7 @@ function Invoke-AgentspaceSteps([System.Diagnostics.Stopwatch]$Watch) {
+             if ($step.State -ne 'waiting') { continue }
+             $notYet = @($steps | Where-Object {
+                     ($step.Needs -contains $_.Name -and $_.State -ne 'done') -or ($step.After -contains $_.Name -and @('waiting', 'running') -contains $_.State) })
+-            if ($notYet.Count -gt 0) { continue }
++            if ($notYet.Count -gt 0 -or @($steps | Where-Object { $_.State -eq 'running' }).Count -gt 0) { continue }
+             $step.State = 'running'
+             $step.Watch = [System.Diagnostics.Stopwatch]::StartNew()
+             $step.LookWatch = [System.Diagnostics.Stopwatch]::StartNew()

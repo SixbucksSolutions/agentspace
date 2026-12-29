@@ -1,0 +1,12 @@
+diff --git a/box/windows/agentspace-tools.ps1 b/box/windows/agentspace-tools.ps1
+--- a/box/windows/agentspace-tools.ps1
++++ b/box/windows/agentspace-tools.ps1
+@@ -82,7 +82,7 @@
+         return 'left'
+     }
+     $written = [IO.File]::GetLastWriteTimeUtc($MarkPath)
+-    if ($written -ge $BootUtc -and ([DateTime]::UtcNow - $written).TotalSeconds -lt $FetchSeconds) { return 'held' }
++    if (([DateTime]::UtcNow - $written).TotalSeconds -lt $FetchSeconds) { return 'held' }
+     return 'left'
+ }
+ 

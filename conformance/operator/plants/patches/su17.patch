@@ -1,0 +1,13 @@
+diff --git a/box/windows/setup.ps1 b/box/windows/setup.ps1
+index 2cb4fda..12de444 100644
+--- a/box/windows/setup.ps1
++++ b/box/windows/setup.ps1
+@@ -146,7 +146,7 @@ function Get-AgentspaceArchive([string]$Folder) {
+     $lines = New-Object System.Text.StringBuilder
+     foreach ($name in $names) {
+         $sum = ConvertTo-AgentspaceHex ($sha.ComputeHash([IO.File]::ReadAllBytes((Join-Path $root $name))))
+-        [void]$lines.Append($sum + ' ' + $name + "`n")
++        [void]$lines.Append($sum + "`n")
+     }
+     return (ConvertTo-AgentspaceHex ($sha.ComputeHash([Text.Encoding]::UTF8.GetBytes($lines.ToString()))))
+ }

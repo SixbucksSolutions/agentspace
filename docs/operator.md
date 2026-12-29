@@ -12997,9 +12997,24 @@ P15). Reason: a
 provisioning run makes a host with `sync` before `bootstrap` (D46's order, [provision](#provision)),
 so a new host's first `sync` finds no PowerShell 7, while D96 runs everything after the first boot
 and the bootstrap under it; so the install, which always runs, puts it there, and the bootstrap
-still installs it on a host that lacks it. The install, in this order:
+still installs it on a host that lacks it.
 
-1. **Under Windows PowerShell 5.1, when `C:\Program Files\PowerShell\7\pwsh.exe` is missing**:
+**It has four forms** (D244 B5; #0649), and any other argument is one line on stderr and exit 1, before
+anything is done: `install.ps1: It takes no argument, or -Only and one of host, cloudwatch and tools; nothing
+was done`. `sync` runs the first; the other three are [`setup.ps1`](#what-setupps1-does)'s, which runs them
+beside the bootstrap's.
+
+| Form | What it does |
+|---|---|
+| `install.ps1` | Every step below |
+| `install.ps1 -Only host` | Steps 1 to 9 and 11, but neither step 7 nor step 8's git half, which wait for the tools |
+| `install.ps1 -Only cloudwatch` | Steps 1 and 10 alone. It MUST NOT need anything that `-Only host` does, since the two run at the same time |
+| `install.ps1 -Only tools` | Step 1, step 7, step 8's git half, and step 6 once more, for the installed tools' folders too: `C:\Program Files\PowerShell\7`, `C:\Program Files\Git\cmd`, `C:\Program Files\nodejs` and `C:\Program Files\GitHub CLI`, each only when its program is there. Installers that run at the same time each read, change and write the machine `PATH`, so an entry can be lost with no error. **In the same one write it puts these folders in one fixed order** in the places that they have, every other entry kept where it is: PowerShell 7's, agentspace's `bin`, `agent`'s two, Git's, Node's, gh's. Its line is `Installed: the machine PATH holds agentspace's, agent's and the installed tools' folders (added)`, `(put in order)` when only their order changed, or `(already there)`. It also makes `agent`'s `AppData\Roaming\npm`, npm's folder for global packages, which today exists only as a side effect of Claude Code's installer when Node came before it |
+
+The install, in this order:
+
+1. **Under Windows PowerShell 5.1, when `C:\Program Files\PowerShell\7\pwsh.exe` is missing**, or when
+   its last install was cut off, which its mark says ([The tools](#the-tools)) and a good install takes away:
    installs PowerShell 7 from the one release the host agent's files pin, its x64 MSI with its
    SHA-256 checked before it runs ([Which PowerShell 7 a host gets](#which-powershell-7-a-host-gets);
    D103), quietly, for every user and onto the system `PATH`, prints
@@ -13030,6 +13045,7 @@ still installs it on a host that lacks it. The install, in this order:
    without `SeSecurityPrivilege` (the Windows check of #0551, 2026-12-26). It holds `bin\`,
    `localswim\` and every file of [The host agent's files](#the-host-agents-files).
    **It then empties `install-warnings` there**, so that file holds this run's warnings alone (#0551).
+   With `-Only` it MUST NOT, since the parts beside it write there too.
 4. **Installs the host agent's files** from beside itself into that folder, replacing each, and
    writes `idle.conf` only when the file there differs. Each replaced file is written whole to a
    temporary name in its folder and renamed over the old one. **It then makes
@@ -13045,10 +13061,15 @@ still installs it on a host that lacks it. The install, in this order:
    profile list records for `agent`, each appended when it is not already an entry, compared
    without regard to case and to a trailing `\`; every other entry is kept as it was, in its order.
    It prints `Installed: the machine PATH holds agentspace's and agent's tool folders (added)`, or
-   `(already there)` when it changed nothing. It takes effect for sessions that start after it.
+   `(already there)` when it changed nothing. **The whole install also looks for the folders of
+   PowerShell 7, Git, Node and gh**, each only when its program is there, since installers that run at the same moment can
+   lose an entry with no error (#0649). It takes effect for sessions that start after it.
 7. **Applies `DefaultShell`'s rule** ([What a Windows host is](#what-a-windows-host-is)), and prints
-   `Installed: the login shell is <path>`.
-8. **Stamps the proof file, then registers the scheduled tasks** of [The host agent's tasks](#the-host-agents-tasks), replacing
+   `Installed: the login shell is <path>`. **While Git's mark is there ([The tools](#the-tools)), `bash.exe`
+   counts as missing**: a connection opened before Git's installer has ended would start a program that is
+   half in place.
+8. **Registers the patch run's task and starts it (step 11), then stamps the proof file and registers the other
+   scheduled tasks** of [The host agent's tasks](#the-host-agents-tasks), replacing
    each one that exists, and prints
    `Installed: idle check (task <state>), patch at boot (task <state>)`, each `<state>` as Task
    Scheduler reports it. **It starts `agentspace-forwards`**, whose loop ends a dead session that holds the board's ports
@@ -13057,9 +13078,13 @@ still installs it on a host that lacks it. The install, in this order:
    ports (task <state>)`. A failure of that task is one warning line on stderr and stops no step after it:
    `install.ps1: warning: agentspace-forwards was not started: <reason>; a dead session may hold the board's ports, the host
    is usable, and the next sync tries again`. The script last started is known by its SHA-256 in
-   `C:\ProgramData\agentspace\forwards-started`, written only once the task was started and read as `Running`, then and 5
-   seconds later, and removed before another script replaces the installed one, so an install that stopped half way is
-   mended by the next. **It then has gh and git use the project's GitHub token** (D206 K; #0551),
+   `C:\ProgramData\agentspace\forwards-started`, written only once the task has started well, and removed before another
+   script replaces the installed one, so an install that stopped half way is mended by the next. **Whether it started well
+   is read from its log, `forwards.log`, in the lines added since the start, every 100 milliseconds:** `Started: ` is good,
+   once the task reads `Running` too, and `Could not start (<type>)` is the failure `Its log, forwards.log, says: Could not
+   start (<type>)`. No such line within 15 seconds is judged by the task's state: `Running` is good, and any other is the
+   failure `Its task reads <state>, not Running, 15 seconds after its start`. A task that ran already, with the same script,
+   is not waited for. **It then has gh and git use the project's GitHub token** (D206 K; #0551),
    which the token push keeps in gh's own sign-in file, `hosts.yml` ([The token push to a Windows
    host](#the-token-push-to-a-windows-host)). It MUST NOT read, print or write that file. Before step
    9, which restarts sshd when it changes `sshd_config`:
@@ -13139,7 +13164,8 @@ still installs it on a host that lacks it. The install, in this order:
       there would fail at run time, so it is added only under 7, by splatting, which 5.1 parses.
       Then the step checks its SHA-256 against the pin before `msiexec` sees it, then runs
       `C:\Windows\System32\msiexec.exe /i <file> /qn /norestart` through
-      `Invoke-AgentspaceProgram`, exit 0 or 3010 meaning success. The MSI's major upgrade removes
+      `Invoke-AgentspaceMsiexec`, exit 0 or 3010 meaning success, and 1618 tried again ([The
+      tools](#the-tools)). The MSI's major upgrade removes
       any installed version, older or newer, first. The file is removed in a `finally`, whatever
       happens. **`msiexec` MUST be waited for with no limit and MUST NOT be stopped** (D121):
       killing the `msiexec` client does not stop the Windows Installer service's install, so a
@@ -13205,8 +13231,9 @@ still installs it on a host that lacks it. The install, in this order:
         seconds and a stall stopped at its 60 included
       - `amazon-cloudwatch-agent.msi from <url> has SHA-256 <actual>, not the pinned <pinned>; it was removed and nothing was installed`,
         `<actual>` in lower case
-      - `msiexec exited <n> installing amazon-cloudwatch-agent <version>`, for any exit but 0 and
-        3010
+      - `another install kept Windows Installer busy for 300 seconds`
+      - `msiexec exited <n> installing amazon-cloudwatch-agent <version>`, for any exit but 0, 3010 and
+        1618
       - `amazon-cloudwatch-agent-ctl did not finish applying cloudwatch-agent.json within 120 seconds and was stopped`
       - `amazon-cloudwatch-agent-ctl exited <n> applying cloudwatch-agent.json`
       - `the service AmazonCloudWatchAgent could not be set to start automatically (<error>)`,
@@ -13218,14 +13245,14 @@ still installs it on a host that lacks it. The install, in this order:
       - PowerShell's own message, for an error the step does not word itself, such as the
         record's copy failing
 
-      The install goes on to step 11, and its exit status is unchanged by the step.
+      The install's exit status is unchanged by the step.
     - **Rests on Amazon's documentation for the ctl, and no Windows host has run it yet** (D121,
       Q3; [Which CloudWatch agent a host gets](#which-cloudwatch-agent-a-host-gets)). Its worst
       case, about 760 seconds bounded (the connect's 600, the ctl's 120, about 10 for the ctl's
-      stop and the service's 30), plus a download's steady transfer and the package's install,
-      neither of the last two bounded, is in [sync](#sync).
-11. **Last, starts this boot's patch run when it has not finished** (#0163's twin), after every
-    other step has succeeded, the CloudWatch agent's step whatever its outcome, with
+      stop and the service's 30), plus a download's steady transfer, a busy Windows Installer's 300
+      and the package's install, the first and the last of these three not bounded, is in [sync](#sync).
+11. **Starts this boot's patch run when it has not finished** (#0163's twin), in step 8, as soon as its task
+    is registered, so that it runs beside the steps after it (D244 B5; #0649), with
     `Start-ScheduledTask` on the patch task, which returns at once.
     It prints one line, as `install.sh` does:
     - `Patch run: finished this boot; not started again`, when `C:\ProgramData\agentspace\patched`
@@ -13233,15 +13260,16 @@ still installs it on a host that lacks it. The install, in this order:
     - `Patch run: already running this boot; not started again`, when the task is running or
       queued, which a second start does not change;
     - Otherwise `Patch run: started for this boot, as C:\ProgramData\agentspace\patched is missing`,
-      a run that failed this boot included. A start Task Scheduler refuses exits 1 with
-      `install.ps1: Task Scheduler refused to start agentspace-patch; this boot's patch run has not started`.
+      a run that failed this boot included. A start that Task Scheduler refuses is
+      `install.ps1: Task Scheduler refused to start agentspace-patch; this boot's patch run has not started`
+      on stderr, and makes the exit status 1 once the steps after it are done.
 
 **The `Installed:` and `Patch run:` lines go to stdout, and every `install.ps1:` line to stderr.**
 Exit 0 means every step took effect, but step 10, whose failure is its `install.ps1: warning:` line
 and leaves the exit 0 (P4), and step 8's gh and git halves, whose failure is one such line each
 (D206 K; #0551). **Each `install.ps1: warning: ` line is also added to
 `C:\ProgramData\agentspace\install-warnings`**, which step 3 empties, so it holds this run's warnings
-alone; a failure to empty it or to add to it prints nothing and does not change the exit code. **What
+alone (and, after `setup.ps1`, those of its three parts); a failure to empty it or to add to it prints nothing and does not change the exit code. **What
 adds to it MUST be a function of its own, defined after the account guard**, and never the one that
 writes the guard's line, since nothing that the guard calls MAY write a file ([The tests'
 seams](#the-tests-seams)). A
@@ -13249,23 +13277,91 @@ provisioning run's `resync` copies the file back and logs its warnings ([provisi
 **It never asks for input and never restarts the host.** Its
 seams for the tests are [The tests' seams](#the-tests-seams)'.
 
+### What setup.ps1 does
+
+**`setup.ps1` sets a Windows host up in one go, its steps side by side** (D244 B5, D245 P2 and P3; #0649), the
+counterpart of `box/setup.sh`. **No operator command runs it yet**: `sync` and `bootstrap` run `install.ps1` and
+`bootstrap.ps1` with no argument, as before. It is run as `agent`, elevated, from the folder that holds every file of
+`box/windows` and the CA's public key:
+
+```
+powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File <folder>\setup.ps1
+```
+
+It takes no argument, and any is one line on stderr and exit 1. It runs under Windows PowerShell 5.1 to its end, since it
+starts before PowerShell 7 is there.
+
+- **The work MUST NOT hang on the connection.** The command is a follower: it starts the worker, `setup.ps1 -Run`, through
+  WMI's `Win32_Process.Create`, so that it is no child of the ssh session, which sshd would end with the session. Then it
+  only follows what the worker writes. A connection that ends takes the follower alone with it.
+- **Two workers MUST NOT run at the same time.** The worker holds `run.lock` open, shared with nobody, from its start to its
+  end, and Windows gives it back however the worker ends, so a file left by a kill or by an earlier boot is not read as a run
+  under way.
+- **A follower that finds a worker with the same files follows it from its first line**, the same meaning the same SHA-256
+  over every file's name and bytes. With other files it waits until that worker has ended, then starts its own.
+- **Nothing in it MAY end a process**, and every step can be run again. A run that was cut off is mended by the next one.
+
+**Its state is in `C:\ProgramData\agentspace\setup\`:** `run.lock`; `archive`, that SHA-256; `events`, the run's lines
+without their prefix; `error`, why a worker ended by an error of its own; and `output`, everything the steps print, each step's in one piece once it has ended, under a line
+that names it, when it ran in UTC, and its exit code. A worker sets the last two aside and makes new ones, so a follower
+that still reads an earlier run's reads them to their end. The marks of [The tools](#the-tools) are there too.
+
+**Stdout holds lines that begin `agentspace-setup: ` and no other**, the form that
+`box/setup.sh`'s have, and everything else goes to stderr:
+
+| Line, after the prefix | Means | Exit code |
+|---|---|---|
+| `begun <run>` | The first line. `<run>` is new for each run, 1 to 20 digits | |
+| `step <name>`, `done <name> <seconds>` | A step started, and is done, in whole seconds of a stopwatch. Steps overlap | |
+| `patch-failed` | This boot's patch run ended as failed. It fails nothing | |
+| `warning <text>` | A warning of `install.ps1`'s, without its `install.ps1: warning: `; or `<name> failed after <seconds> seconds: <why>`, for a failed step that is not the first; or `<names> were not started, since <name> failed` | |
+| `finished <seconds>` | The last line: every step is done, the patch run too | 0 |
+| `failed <name> <seconds> <why>` | The last line: a step failed, the first that did. `<why>` is the script's own last message, or `it ended with exit code <n>` | 1 |
+| `lost` | The follower's own last line: the worker ended with neither, or could not be started. Stderr says why | 4 |
+
+**The steps**, each a PowerShell of its own with nothing to read and its output in a file, each started as soon as what it
+waits for is there:
+
+| Step | What it runs | Waits for |
+|---|---|---|
+| `powershell-7` | `bootstrap.ps1 -Tool powershell-7` | Nothing |
+| `git`, `uv`, `claude-code` | `bootstrap.ps1 -Tool <name>`, one each. None uses Windows Installer | Nothing |
+| `install` | `install.ps1 -Only host` | `powershell-7` done |
+| `node`, `gh` | `bootstrap.ps1 -Tool <name>`, one each | `powershell-7` done, so that it has Windows Installer first |
+| `cloudwatch` | `install.ps1 -Only cloudwatch`. It never fails the run: a failure is a warning | `powershell-7` done |
+| `tools` | `install.ps1 -Only tools` | `powershell-7` done, and `git`, `gh`, `node` and `install` ended, done or failed |
+| `patch` | `agentspace-patch-check.ps1` from the folder, under PowerShell 7, once a second until it says `patched` or `failed`, 30 minutes at most | `install` done |
+
+- **A step that fails stops no other**, but one that waits for it to be done cannot start, which one `warning` line says.
+  Every step that can still run does, and only then comes the `failed` line.
+- **Nothing waits for ever.** A worker ends after an hour with neither last line, so the next start finds the lock free and
+  goes on; it waits 10 minutes at most for the lock, and 5 for the steps that a killed worker left at work. Each web call of
+  the bootstrap's own ends when the server does not answer, and an earlier installer is waited for 15 minutes at most. The
+  installer scripts of uv and Claude Code make web calls of their own, which the worker's hour alone limits.
+- **The folder MUST stay until the worker has ended**, since each step is started from it. Whoever made the folder removes
+  it; `setup.ps1` does not.
+- **The worker empties `install-warnings` before its first step**, and each part of the install adds to it.
+- **A restart of the host, a power cut or a killed worker in any step ends the run**, and the follower, when it is still
+  there, says `lost`. The next start goes on: a tool whose install was cut off is installed again.
+
 ### The host agent's files
 
 **`box/windows/` holds these files, one per duty of D96's table, and no first-boot file** (D96,
 D101; architect, 2026-11-26, for v0.12-T02, pin P9 as pin P15 changes it, and pin P16 for N6, N13
 and N14). The architect makes each a placeholder before T03, and
-E0.12-T03-S07 builds them. Every `.ps1` file but `bootstrap.ps1` and `localswim.ps1` runs under
-PowerShell 7 alone; those two, and the first step of `install.ps1`, run under Windows PowerShell
-5.1 as well.
+E0.12-T03-S07 builds them. Every `.ps1` file but `bootstrap.ps1`, `localswim.ps1` and `setup.ps1` runs under
+PowerShell 7 alone; those three, and the first step of `install.ps1`, run under Windows
+PowerShell 5.1 as well.
 
 | File in `box/windows/` | Installed on the host as | Run | What it is for |
 |---|---|---|---|
-| `bootstrap.ps1` | Not installed: `bootstrap` copies it, runs it and removes it | By `bootstrap`, as `agent`, under Windows PowerShell 5.1 | The toolchain, by winget or each tool's own installer ([The tools](#the-tools)), and `DefaultShell` once Git is in place. Safe to run again |
-| `install.ps1` | Not installed: run from the staging folder | By `sync`'s row 4, as `agent` | [What the install does](#what-the-install-does) |
-| `agentspace-boot.ps1` | `C:\ProgramData\agentspace\agentspace-boot.ps1` | At every boot, by its task, as SYSTEM | Removes this boot's state files left by the last boot, grows `C:` to fill its volume, starts the patch task, then stamps the proof of life ([The boot task](#the-boot-task)) |
+| `bootstrap.ps1` | Not installed: `bootstrap` copies it, runs it and removes it | By `bootstrap`, as `agent`, under Windows PowerShell 5.1; and by `setup.ps1`, one tool at a time, from its folder | The toolchain, by winget or each tool's own installer ([The tools](#the-tools)), and `DefaultShell` once Git is in place. Safe to run again |
+| `install.ps1` | Not installed: run from the staging folder | By `sync`'s row 4, as `agent`; and by `setup.ps1`, one part at a time | [What the install does](#what-the-install-does) |
+| `setup.ps1` (E1.19-T01-S04) | Not installed: run from the folder that holds the others | As `agent`, under Windows PowerShell 5.1; no operator command runs it yet | The install and the bootstrap in one go, side by side ([What setup.ps1 does](#what-setupps1-does)) |
+| `agentspace-boot.ps1` | `C:\ProgramData\agentspace\agentspace-boot.ps1` | At every boot, by its task, as SYSTEM | Removes this boot's state files left by the last boot, grows `C:` to fill its volume when it does not, starts the patch task, then stamps the proof of life ([The boot task](#the-boot-task)) |
 | `agentspace-dcv.ps1` (E1.15-T01-S06) | `C:\ProgramData\agentspace\agentspace-dcv.ps1` | By a GPU host's full run, by its own task at every boot, as SYSTEM; by a join of Tailscale, as `agent` | Installs, checks, starts and stops Amazon DCV's server ([The desktop's viewer (DCV)](#the-desktops-viewer-dcv)) |
 | `agentspace-patch.ps1` | `C:\ProgramData\agentspace\agentspace-patch.ps1` | By its task, as SYSTEM, at each boot and when the install starts it | Windows Update through the Windows Update Agent's API, the restart rule, then the tools ([The patch run and its restart rule](#the-patch-run-and-its-restart-rule)) |
-| `agentspace-patch-check.ps1` | `C:\ProgramData\agentspace\agentspace-patch-check.ps1` | By Run Command, as SYSTEM, for `up`'s and `sync`'s patch check | Prints one word: `patched`, `failed`, `pending` or `unknown` (N6) |
+| `agentspace-patch-check.ps1` | `C:\ProgramData\agentspace\agentspace-patch-check.ps1` | By Run Command, as SYSTEM, for `up`'s and `sync`'s patch check; and by `setup.ps1`, as `agent`, from its folder | Prints one word: `patched`, `failed`, `pending` or `unknown` (N6) |
 | `agentspace-idle-check.ps1` | `C:\ProgramData\agentspace\agentspace-idle-check.ps1` | Every 5 minutes, by its task, as SYSTEM | The proof stop, D57's horizon stop and D78's sessions ([The idle check on a Windows host](#the-idle-check-on-a-windows-host)) |
 | `agentspace-forwards.ps1` (from v1.15) | `C:\ProgramData\agentspace\agentspace-forwards.ps1` | For as long as the host runs, by its task, as SYSTEM | Ends a dead ssh session that still holds the board's ports ([The board's ports on a Windows host](#the-boards-ports-on-a-windows-host)) |
 | `agentspace-tools.ps1` | `C:\ProgramData\agentspace\agentspace-tools.ps1` | By the patch run, as SYSTEM | Moves the tools forward, best effort ([The tools](#the-tools)) |
@@ -13283,7 +13379,7 @@ PowerShell 7 alone; those two, and the first step of `install.ps1`, run under Wi
 | `sshd_config.agentspace` | Its lines, at the top of `C:\ProgramData\ssh\sshd_config` | Read by the install and copied by the template | The agentspace lines of sshd's settings (D7, D96) |
 | `idle.conf` | `C:\ProgramData\agentspace\idle.conf` | Read by the idle check | The horizon's grace, as Linux's, alone: `HORIZON_GRACE_MINUTES=15` (N14; D156 T8 removed `IDLE_MINUTES` and `BUSY_CPU_SECONDS`) |
 | `cloudwatch-agent.json` | Applied from the staging folder by the agent's ctl, then copied to `C:\ProgramData\agentspace\cloudwatch-agent.json` as the record | By the install's step 10 | The CloudWatch agent's config: `Memory % Committed Bytes In Use` and `C:`'s `LogicalDisk % Free Space` to `CWAgent` every 60 seconds (D120; [Which CloudWatch agent a host gets](#which-cloudwatch-agent-a-host-gets)), its bytes that section's block |
-| `tests\test-agentspace-idle-check.ps1`, `tests\test-agentspace-install.ps1`, `tests\test-agentspace-patch.ps1`, `tests\test-agentspace-boot.ps1`, `tests\test-agentspace-patch-check.ps1` (the last two architect, 2026-11-26, for v0.12-T02, pin P17), `tests\test-agentspace-touch.ps1` (E1.05-T01-S02), `tests\test-agentspace-gpu.ps1` (E1.15-T01-S04), `tests\test-agentspace-desktop.ps1` and `tests\test-agentspace-desktop-setup.ps1` (E1.15-T01-S05), `tests\test-agentspace-github.ps1` (E1.15-T01-S08), `tests\test-agentspace-tailscale.ps1` (E1.15-T01-S10), `tests\test-agentspace-disk.ps1` (E1.15-T01-S03), `tests\test-agentspace-forwards.ps1` (E1.15-T02-S05) | Not installed | On the laptop, under PowerShell 7, in a conformance-harness home (D96) | [The tests' seams](#the-tests-seams) |
+| `tests\test-agentspace-idle-check.ps1`, `tests\test-agentspace-install.ps1`, `tests\test-agentspace-patch.ps1`, `tests\test-agentspace-boot.ps1`, `tests\test-agentspace-patch-check.ps1` (the last two architect, 2026-11-26, for v0.12-T02, pin P17), `tests\test-agentspace-touch.ps1` (E1.05-T01-S02), `tests\test-agentspace-gpu.ps1` (E1.15-T01-S04), `tests\test-agentspace-desktop.ps1` and `tests\test-agentspace-desktop-setup.ps1` (E1.15-T01-S05), `tests\test-agentspace-github.ps1` (E1.15-T01-S08), `tests\test-agentspace-tailscale.ps1` (E1.15-T01-S10), `tests\test-agentspace-disk.ps1` (E1.15-T01-S03), `tests\test-agentspace-forwards.ps1` (E1.15-T02-S05), `tests\test-agentspace-setup.ps1` (E1.19-T01-S04) | Not installed | On the laptop, under PowerShell 7, in a conformance-harness home (D96) | [The tests' seams](#the-tests-seams) |
 
 **Three files are added to the dev lead's draft list, each with its reason** (N6, N13, N14):
 `agentspace-patch-check.ps1`, since an answer needs a branch, which a file on the host holds and
@@ -13311,8 +13407,10 @@ install writes `sshd_config`'s lines with its own.
 | `C:\ProgramData\agentspace\tailscale-install.lock` (from v1.19) | `agentspace-tailscale.ps1 -Install`, on a GPU host | The file a running install has open |
 | `C:\ProgramData\agentspace\gpu-restart`, `gpu-install.lock`, and `gpu-work` while an install runs (E1.15-T01-S04) | The GPU install | A restart is still needed, as Unix seconds; the file a running install has open; the driver's package and what it unpacks to ([The NVIDIA driver on a GPU host](#the-nvidia-driver-on-a-gpu-host)) |
 | `C:\ProgramData\agentspace\first-boot.log`, `boot.log`, `patch.log`, `idle.log`, `gpu.log`, `forwards.log` | The first boot, the boot task, the patch run, the idle check, the GPU install, the program for [the board's ports](#the-boards-ports-on-a-windows-host) | Each one's lines, with the time in UTC (N18) |
-| `C:\ProgramData\agentspace\forwards-started` (from v1.15) | `sync`'s install, step 8, only once the task `agentspace-forwards` was started and read as `Running`, then and 5 seconds later; removed at step 4 when another script replaces the installed one, and before it stops that task | The record: the SHA-256 of the `agentspace-forwards.ps1` last started, in lowercase, and an LF, so the next `sync` leaves a running loop alone when its script is the same ([The board's ports on a Windows host](#the-boards-ports-on-a-windows-host)) |
-| `C:\ProgramData\agentspace\install-warnings` | `sync`'s install, which empties it at step 3 and adds each `install.ps1: warning: ` line to it | This install's warnings, which a provisioning run's `resync` copies back and logs ([provision](#provision), step 7; #0551) |
+| `C:\ProgramData\agentspace\forwards-started` (from v1.15) | `sync`'s install, step 8, only once the task `agentspace-forwards` has started well; removed at step 4 when another script replaces the installed one, and before it stops that task | The record: the SHA-256 of the `agentspace-forwards.ps1` last started, in lowercase, and an LF, so the next `sync` leaves a running loop alone when its script is the same ([The board's ports on a Windows host](#the-boards-ports-on-a-windows-host)) |
+| `C:\ProgramData\agentspace\install-warnings` | `sync`'s install, which empties it at step 3 and adds each `install.ps1: warning: ` line to it; `setup.ps1`'s worker, which empties it before its first step | This install's warnings, which a provisioning run's `resync` copies back and logs ([provision](#provision), step 7; #0551) |
+| `C:\ProgramData\agentspace\setup\` with `run.lock`, `archive`, `events`, `output` and, after an error of the worker's own, `error`, and a `print-<run>-<n>` for each step that runs (from v1.19) | `setup.ps1`'s worker | The last run of the set-up, or the one under way ([What setup.ps1 does](#what-setupps1-does)) |
+| `C:\ProgramData\agentspace\setup\installing-<name>` (from v1.19) | `bootstrap.ps1`, before a tool's installer starts; `install.ps1`, for PowerShell 7; and `agentspace-tools.ps1`, when it takes over the mark of Node, gh or Git that outlived its installer. Removed once the tool is there | The mark of a tool that may be half installed ([The tools](#the-tools)) |
 | `C:\ProgramData\agentspace\disks\<vol>.new` (from v1.15) | `agentspace-disk.ps1`, which removes it once the disk has its letter | The marker of a disk that was read as new and is being set up ([disk on a Windows host](#disk-on-a-windows-host)) |
 | `C:\ProgramData\agentspace\localswim\localswim.exe` | `sync`, built on the laptop | The real localswim CLI for `windows/amd64` |
 | `C:\ProgramData\ssh\agentspace_ca.pub` | The first boot, then `sync` | The CA sshd trusts for user certificates |
@@ -13717,8 +13815,15 @@ NVIDIA device never has it ([The desktop's viewer (DCV)](#the-desktops-viewer-dc
    [grow on a Windows host](#grow-on-a-windows-host)'s remote step does, so a host grows its root
    filesystem at every boot, before any login, as [A Linux host's files](#a-linux-hosts-files) requires of
    every host. A partition with nothing to grow is no error, and a failure is logged and does not
-   stop the next step.
-3. **Starts the patch task.**
+   stop the next step. **It first asks cheaply whether there is anything to grow** (#0649), of the classes
+   `Win32_LogicalDiskToPartition`, `Win32_DiskPartition` and `Win32_DiskDrive`: 0.2 seconds on one host at three
+   boots, where the storage module took 15 to 54 with nothing to grow. With less than 64 MiB free after `C:`,
+   up to the next partition or the disk's end, it logs `C: already fills its volume` and does not load the
+   module. **An answer that cannot be read, or is not plain, MUST go the module's way:** `C:` on no partition or
+   on several, a partition or disk not listed once, or a partition whose size is not its filesystem's. The module decides then, and it
+   grows a partition, never a filesystem that is smaller than its partition.
+3. **Starts the patch task**, after a grow that was due, so that an update finds the room it needs, and at
+   once when there was none.
 4. **Stamps the proof of life** (D153 F11, F12; D156 T9): makes `C:\ProgramData\agentspace\alive`
    when it is missing, empty, and sets its last write time to now, so a host just started is never
    stopped for want of proof. It logs `Stamped the proof of life`; a failure is logged as `Could not
@@ -14016,6 +14121,12 @@ N20; architect, 2026-11-26, for v0.12-T02, pin P16): whether winget works in a k
 2025 is unmeasured, so the bootstrap first runs `winget --version`, and takes the second column for
 every tool when it fails.
 
+**`bootstrap.ps1` with no argument installs every tool, one after another**, as `bootstrap` runs it. **With `-Tool
+<name>` it installs that one and does nothing else** (D244 B5; #0649), `<name>` one of `powershell-7`, `git`, `node`, `uv`,
+`claude-code` and `gh`, so that [`setup.ps1`](#what-setupps1-does) can run several at the same time. Any other argument is
+one line on stderr and exit 1, before anything is done: `bootstrap.ps1: It takes no argument, or -Tool and one of
+powershell-7, git, node, uv, claude-code and gh; nothing was done`.
+
 | Tool (D97) | Its winget package | Its own installer |
 |---|---|---|
 | PowerShell 7 | None: `Microsoft.PowerShell` installs the newest release, so PowerShell 7 takes its own installer whether winget answers or not (D103) | The pinned release's x64 MSI, its SHA-256 checked before it runs ([Which PowerShell 7 a host gets](#which-powershell-7-a-host-gets)) |
@@ -14029,14 +14140,33 @@ every tool when it fails.
   own**: each installer puts its folder on the machine `PATH`, and the install adds `agent`'s
   `.local\bin`, where `uv` and Claude Code go, and `AppData\Roaming\npm`, where Node's global tools
   go ([What the install does](#what-the-install-does), step 6).
+- **A tool half installed MUST NOT read as there** (#0649). Before an installer starts, the bootstrap writes a mark,
+  `C:\ProgramData\agentspace\setup\installing-<name>`, through to the disk. The mark holds the installer's process ID and
+  its start time once that runs, and is removed only once the tool is shown to be there. A tool whose mark is there counts as
+  missing, also when the mark cannot be read: when the process with that ID and that start time still runs, the bootstrap
+  waits for its end, or for the mark to go, and it MUST NOT end it. Then the tool is installed again by its own installer,
+  never by winget, which installs nothing over a package that is there; unless the installer that was waited for took the
+  mark away itself and the tool is there.
+- **Windows Installer takes one package at a time** (#0649). An `msiexec` that exits 1618 found another at work and has
+  installed nothing, so it is started again every 3 seconds, until 300 seconds after its first 1618; then the failure is
+  `another install kept Windows Installer busy for 300 seconds`. No other code is tried again, and there is no lock between
+  programs. The rule is one function, `Invoke-AgentspaceMsiexec`, the same text in `bootstrap.ps1` and `install.ps1`, and
+  every `msiexec` of the two goes through it.
+- **Node and `gh` are looked for by their full path first**, then by name, since an entry of the machine `PATH` can be lost
+  while several installers run ([What the install does](#what-the-install-does), `-Only tools`).
 - **After the tools, the bootstrap applies `DefaultShell`'s rule and Windows Update's policy**, as
-  the install does.
+  the install does. With `-Tool` it does neither.
 - **Not installed:** Codex, which `agent-windows` does not promise (D97), and Rust and its build
   tools, which no Windows decision asks for.
 - **`agentspace-tools.ps1` moves the tools forward at each start, best effort** (D96, D97), run by
   the patch run as SYSTEM: Node to the newest LTS, `uv` by `uv self update`, `gh`, and Git for
   Windows, each by `winget upgrade` where winget answers, and by its own installer when the
-  installed version is older than the newest otherwise. **It MUST NOT update PowerShell 7**, under
+  installed version is older than the newest otherwise. **A tool that the bootstrap is installing at that moment is
+  left alone** (#0649), since the patch run goes on beside [setup.ps1](#what-setupps1-does)'s installs: its mark is there and
+  the installer that the mark names runs, or the mark is under 10 minutes old and names none yet. **A mark that outlived
+  its installer MUST NOT hold the tool back**: Node, gh and Git are then installed again by their own installers, whatever
+  version they say. The patch run names itself in the mark first, so that a bootstrap that starts meanwhile waits for it, and
+  then takes the mark away. **It MUST NOT update PowerShell 7**, under
   which it runs, and a PowerShell 7 in place is kept ([Which PowerShell 7 a host
   gets](#which-powershell-7-a-host-gets)). Claude Code updates itself. Each
   failure is logged and the next tool is tried; it writes one `Tools:` line to `patch.log` with each
@@ -14069,15 +14199,15 @@ and the bootstrap's PowerShell 7 row ([The tools](#the-tools)) install it this w
   `<url>` the MSI's URL above. Each script then reports it in its own form, as "Each error goes out
   in its script's own form" below says.
 - **Then `C:\Windows\System32\msiexec.exe`, by its full path**, runs
-  `/i <file> /quiet /norestart ALLUSERS=1 ADD_PATH=1 USE_MU=0 ENABLE_MU=0`. An exit other than 0 or
-  3010 is `msiexec exited <code> installing PowerShell-<version>-win-x64.msi from release v<version>`,
+  `/i <file> /quiet /norestart ALLUSERS=1 ADD_PATH=1 USE_MU=0 ENABLE_MU=0`, 1618 tried again as [The
+  tools](#the-tools) says. An exit other than 0 or 3010 is `msiexec exited <code> installing PowerShell-<version>-win-x64.msi from release v<version>`,
   and a `pwsh.exe` still missing after it is
   `C:\Program Files\PowerShell\7\pwsh.exe is still missing after the install of release v<version>`.
 - **Each error goes out in its script's own form**: `install.ps1: PowerShell 7 could not be installed: <error>`
   and exit 1 from the install; `bootstrap.ps1: PowerShell 7 could not be installed: <error>` from
   the bootstrap, which goes on to its next tool and exits 1 at its end, as for any tool.
 - **A PowerShell 7 already at `C:\Program Files\PowerShell\7\pwsh.exe` is kept, whatever its
-  version**: neither script installs over it, and `agentspace-tools.ps1` never updates it. So a moved
+  version**, unless its mark says that its install was cut off ([The tools](#the-tools)): neither script installs over it, and `agentspace-tools.ps1` never updates it. So a moved
   pin reaches each new host, and a host made before the move keeps its version.
 
 **Moving the pin, to a newer release or back to an older one, is a change to the host agent's
@@ -15181,7 +15311,8 @@ keeper's test
 | `agentspace-idle-check.ps1` | `AGENTSPACE_IDLE_STATE`, `AGENTSPACE_IDLE_CONF`, `AGENTSPACE_IDLE_FACTS` | The state folder, which holds `last-active` and `lease-horizon`; the settings file; and every probe: a JSON file holding `boot`, this boot's start as Unix seconds, `alive_file`, the proof file's path, and `projects`, the Claude projects folder's path (each a non-empty string, naming a path with nothing at it when the file or folder is not there; D156 T8 removed `cpu_busy_ticks`), `ssh_connections`, the count of established connections on port 22, `workers`, an array with one object per `ssm-session-worker` holding `sshd_connection`, a boolean, and `children`, an array of its children's process names, and `patch_running`, a boolean. **In place of `shutdown.exe` it writes `poweroff` in the state folder**: one line, the time as Unix seconds, and LF |
 | `agentspace-patch.ps1` | `AGENTSPACE_PATCH_STATE`, `AGENTSPACE_PATCH_FACTS` | The state folder, which holds the markers, `last-patch-reboot` and `patch.log`; and Windows Update and the session probes: a JSON file holding `boot`, `result` (`ok` or `failed`), `restart_needed`, a boolean, `logins_since_boot`, a count, and `workers`, a count. **It calls no Windows Update API and starts no tools, and in place of `shutdown.exe /r` it writes `restart` in the state folder**, in `poweroff`'s form |
 | `install.ps1` | `AGENTSPACE_INSTALL_ONLY` set to `sshd-config`, `AGENTSPACE_SSHD_CONFIG`, `AGENTSPACE_SSHD_TEST_PROGRAM` (architect, 2026-11-26, for v0.12-T02, pin P18) | Steps 1 to 8, 10 and 11, which it skips, running step 9's edit alone; the `sshd_config` file, beside which the CA file is `agentspace_ca.pub`; `sshd.exe -t -f <file>`, by the program named, given the temporary file's full path as its one argument, whose exit 0 means valid; and **`sshd -T` for the `PerSourcePenalties` probe, by the same program given the one argument `-T`, whose stdout stands for `sshd -T`'s**: the probe reads the keyword from it, a `persourcepenaltyexemptlist` line meaning the host's sshd knows it (architect, 2026-11-26, for v0.12-T02, pin P17). **In place of restarting sshd and of step 7's check, it writes `sshd-restarted` beside the file**, in `poweroff`'s form, and it exits with step 9's status and prints its lines. **Step 9's CA check runs for real under it** (D181 H2): the CA file MUST be one `ssh-ed25519` key on one line, and `C:\Windows\System32\OpenSSH\ssh-keygen.exe`, which the seam does not replace, reads only that file |
-| `agentspace-boot.ps1` | `AGENTSPACE_IDLE_STATE`, `AGENTSPACE_PATCH_STATE` (pin P17; its markers, its log and its facts as named here, architect, 2026-11-26, for v0.12-T02, pin P18) | The state folders: `lease-horizon`, `last-active` and `busy` are removed from the first, and `patched` and `patch-failed` from the second, where `last-patch-reboot` is kept and `boot.log` is written. **In place of growing `C:` and of starting the patch task, it writes `partition-grown` and `patch-started` in the second folder**, each in `poweroff`'s form, **and in place of the proof file it stamps `alive` in the second folder** (D156 T9), and it exits 0 |
+| `setup.ps1` | `AGENTSPACE_SETUP_STATE` (E1.19-T01-S04) | The state folder, in place of `C:\ProgramData\agentspace\setup`; `install-warnings` is then in the folder that holds it, as on a host. The worker that is started gets it too. **It passes over the account guard and nothing else**: the scripts that run are those beside `setup.ps1`, so a test MUST put stand-ins for `install.ps1`, `bootstrap.ps1` and `agentspace-patch-check.ps1` beside a copy of it |
+| `agentspace-boot.ps1` | `AGENTSPACE_IDLE_STATE`, `AGENTSPACE_PATCH_STATE` (pin P17; its markers, its log and its facts as named here, architect, 2026-11-26, for v0.12-T02, pin P18) | The state folders: `lease-horizon`, `last-active` and `busy` are removed from the first, and `patched` and `patch-failed` from the second, where `last-patch-reboot` is kept and `boot.log` is written. **In place of asking the machine of its disks it reads `disk-facts.json` in the second folder** (#0649): `volume`, the filesystem's size; `holds`, the `disk` and `partition` that hold `C:`; `partitions`, each with `disk`, `partition`, `start` and `size`; and `disks`, each with `disk` and `size`. A file that is missing is an answer that cannot be read. **In place of growing `C:` and of starting the patch task, it writes `partition-grown` and `patch-started` in the second folder**, each in `poweroff`'s form, **and in place of the proof file it stamps `alive` in the second folder** (D156 T9), and it exits 0 |
 | `agentspace-dcv.ps1` | `AGENTSPACE_DCV_STATE`, `AGENTSPACE_DCV_FACTS` (E1.15-T01-S06) | The state folder, which holds `dcv.log`, `dcv-restart`, `dcv-install.lock`, `dcv-start.lock` and `dcv-work`, and from v1.19 `dcv-fetch` and `dcv-fetch.lock`; and everything of Windows: a JSON file holding `dcv`, `tailscale`, `netstat` and `msiexec`, each the path of a program's stand-in, `sha256`, 64 lower-case hex digits in place of the pin's, and `host`, the path of a PowerShell file that the script reads in and that defines every function named `*-AgentspaceHost*`. **Those functions are the only ones that touch Windows itself** (its services, registry, tasks, firewall, devices, processes, Windows Installer and the download), **and the script's own are never defined under the seam**, so a run under it cannot reach the machine's. Each path MUST be a full one inside the facts file's own folder, or the facts cannot be read. The waits are others: 15 seconds for a program's answer, 4 for Tailscale's address, 2 for the server's stop, for its end, for its start, for the look for one that comes back and for a busy Windows Installer, 10 for a `-Fetch` that still runs, a fifth of a second between asks, and none between downloads |
 | `agentspace-touch.ps1` | `AGENTSPACE_ALIVE_FILE`, `AGENTSPACE_TOUCH_SECONDS` (E1.05-T01-S02; for `box/windows/tests` alone, D63; each alone or both) | The proof file's path, and the seconds between stamps (300 unless 1 to 6 digits and not 0). Unset or empty, each is its default, and no task, script or file the install puts on a host sets either. The script has no account guard, since it stamps the file only and runs as whoever calls it |
 | `agentspace-desktop.ps1` | `AGENTSPACE_DESKTOP_SIGNED_IN`, `AGENTSPACE_DESKTOP_CONNECTION`, `AGENTSPACE_DESKTOP_WORKER`, and `agentspace-touch.ps1`'s two (E1.15-T01-S05; each alone or together) | Whether anybody is signed in, `yes`, `no`, `here` for a caller already on the desktop, or `other`, which is `yes` for a caller that counts as whoever it is, where with `yes` it counts as `agent`; the ID of the process whose end means that the ssh connection was lost, in place of the nearest ancestor whose name begins with `sshd`, one that has ended counting as lost; and the task's start, `child` for a worker started as the client's own child process, `none` for one that never starts. The pipes, the bytes, the exit codes and the loss of a client are the real ones. It has no account guard, since it changes nothing on the machine |
@@ -15201,7 +15332,7 @@ keeper's test
 - **With its seam unset, a script refuses to run as anyone but the account it runs as on a host**
   (architect, 2026-11-26, for v0.12-T03, pin P13): `agentspace-idle-check.ps1`,
   `agentspace-patch.ps1`, `agentspace-boot.ps1` and `agentspace-gpu.ps1` (E1.15-T01-S04) only as SYSTEM
-  (`S-1-5-18`), and `install.ps1`
+  (`S-1-5-18`), and `install.ps1` and `setup.ps1` (E1.19-T01-S04)
   only as the machine's own `agent`, the whole account compared, `<machine name>\agent`, ignoring
   case, never any account named `agent` (pin P17). **`agentspace-tools.ps1`, which has no seam,
   refuses unless it runs as SYSTEM, always** (pin P17): the patch run is what starts it. Otherwise each writes
@@ -15225,8 +15356,8 @@ keeper's test
   `PerSourcePenaltyExemptList` line both ways, the keyword in the probe's output and not (pin P17);
   the restart rule; and the boot task's removals and the patch check's answers (pin P17).
 - **PowerShell 7's pinned install has no seam** (E0.12-T05-S03, #0273): `install.ps1`'s seam skips
-  step 1, and `bootstrap.ps1` has none. Its test takes `Install-AgentspacePowerShell7` and the two
-  helpers it calls from each script's parse tree alone, never the script, and runs them in a fresh
+  step 1, and `bootstrap.ps1` has none. Its test takes `Install-AgentspacePowerShell7` and the
+  helpers it calls, `Invoke-AgentspaceMsiexec` among them, from each script's parse tree alone, never the script, and runs them in a fresh
   Windows PowerShell 5.1, where both scripts run it on a host, against a stand-in release reached by
   a `file:` URL in place of the release's base, a stand-in `msiexec` and a stand-in `pwsh.exe`
   path, with `TMP` and `TEMP` in the case's folder: the pinned version's MSI with the hash given
@@ -15245,7 +15376,7 @@ keeper's test
 - **The CloudWatch agent's step has no environment seam either** (D121, option A; E1.0-T00-S03,
   #0287): `install.ps1`'s seam skips step 10, and no new variable is added, so the account guard
   and its seam names are unchanged. Its test takes `Install-AgentspaceCloudWatchAgent` and the
-  helpers it calls (`Get-AgentspaceCloudWatchState`, `Invoke-AgentspaceProgram`,
+  helpers it calls (`Get-AgentspaceCloudWatchState`, `Invoke-AgentspaceMsiexec`, `Invoke-AgentspaceProgram`,
   `Invoke-AgentspaceProgramLimited` and the smaller ones) from the script's parse tree alone, never
   the script, and runs them in a driver under a fresh Windows PowerShell 5.1, by which the whole of
   `install.ps1` is parsed, against a stand-in release reached by a `file:` URL in place of the
@@ -15277,7 +15408,7 @@ keeper's test
     the ctl's.
   - **The script's parts no run reaches MUST be checked exactly from the parse tree**: the one call
     and its 12 arguments ([What the install does](#what-the-install-does), step 10), and its place
-    after step 9 and before step 11; the wait's one call, exactly
+    after step 9; the wait's one call, exactly
     `$service.WaitForStatus('Running', [TimeSpan]::FromSeconds($ServiceWaitSeconds))`; the download
     (D121, as amended), in both its branches: the one call `Invoke-WebRequest @download`, after
     `$download` is assigned once the hashtable
@@ -15288,8 +15419,8 @@ keeper's test
     no `else`, whose condition is exactly `$PSVersionTable.PSVersion.Major -ge 7` (plant
     `W-STALLALWAYS`, the key written with no condition); the ctl's
     one call through `Invoke-AgentspaceProgramLimited`, with `$CtlLimitSeconds` last; `msiexec`'s
-    one call through `Invoke-AgentspaceProgram`, whose one wait is `$process.WaitForExit()` with
-    no limit and no stop; and how `Invoke-AgentspaceProgramLimited` ends its program (#0634), from
+    one call through `Invoke-AgentspaceMsiexec`, which starts it by `Invoke-AgentspaceProgram`, whose one wait
+    is `$process.WaitForExit()` with no limit and no stop; and how `Invoke-AgentspaceProgramLimited` ends its program (#0634), from
     PowerShell's parse tree and from the C# compiler's of the C# it gives `Add-Type`: its calls that
     make the job, start the program suspended, put it in the job, resume it, wait for it and end the
     job, each exactly and in that order (plants `W-LIMIT-SUSPEND`, `W-LIMIT-RESUME` and
@@ -15348,7 +15479,7 @@ operator sends and how it reads the answers; only the live check shows a Windows
 | PowerShell 7 from the pinned release: the same three constants and the same function in `install.ps1` and `bootstrap.ps1`, each call under the check that keeps a PowerShell 7 in place, no winget and no newest release; the MSI installed with the hash given, refused with a hash that differs or no such asset, each refusal installing nothing (D103) | `box/windows` test, E0.12-T05-S03; a new host's first provisioning run reaching `ready` with it, live, D103's clean rerun |
 | DCV's check, install, start and stop: the listeners over TCP and UDP and no other, the license, each setting, the restart and the install still to come, the hash before anything opens the package, msiexec's exact arguments and exit codes, the settings before the first start, the wait for Tailscale, a host that has not joined, a server left alone when nothing changed, and the seam set in part refused; the role's policy for the license, on a Windows host alone | `box/windows` test and `agentspace-sync`'s test of the template, E1.15-T01-S06; the real server on a GPU host, live, D207 L5 |
 | The CloudWatch agent's pin: `install.ps1`'s three constants the table of [Which CloudWatch agent a host gets](#which-cloudwatch-agent-a-host-gets), each matched by its shape first; `bootstrap.ps1` holding none; `box/windows/cloudwatch-agent.json` byte for byte that section's block | `box/windows` test, E1.0-T00-S03 |
-| The agent's step 10 (D121, option A): the script's one call of `Install-AgentspaceCloudWatchAgent` exactly, its 12 arguments (plant `W-CALLARGS`), between steps 9 and 11 (`W-PLACE`), the function naming no URL, program, path or service of its own (`W-OWNPATH`); a host with none installing (the download from the version-pinned URL, the hash checked before `msiexec`, the exact `msiexec` and ctl calls, the record written, `(installed)`); a hash that differs refusing with no `msiexec` and no ctl, the file removed; left alone when pinned, applied, running and automatic; another version replaced; a record that differs re-applied; a manual start type set to `Automatic`; a stopped service applied again (`W-STOPPED`); `msiexec`'s 3010 an install (`W-3010`) and any other non-zero exit its reason (`W-MSIEXIT`); each failure, the staged config missing and `Set-Service` failing among them, its warning alone on stderr; the two checks after the install (`W-CHECK`); the record written after a success (`W-RECORD-NEVER`) and only after the check passes (`W-RECORD-EARLY`); the new code parsing under Windows PowerShell 5.1 | `box/windows` test, E1.0-T00-S03 |
+| The agent's step 10 (D121, option A): the script's one call of `Install-AgentspaceCloudWatchAgent` exactly, its 12 arguments (plant `W-CALLARGS`), after step 9 (`W-PLACE`), the function naming no URL, program, path or service of its own (`W-OWNPATH`); a host with none installing (the download from the version-pinned URL, the hash checked before `msiexec`, the exact `msiexec` and ctl calls, the record written, `(installed)`); a hash that differs refusing with no `msiexec` and no ctl, the file removed; left alone when pinned, applied, running and automatic; another version replaced; a record that differs re-applied; a manual start type set to `Automatic`; a stopped service applied again (`W-STOPPED`); `msiexec`'s 3010 an install (`W-3010`) and any other non-zero exit its reason (`W-MSIEXIT`); each failure, the staged config missing and `Set-Service` failing among them, its warning alone on stderr; the two checks after the install (`W-CHECK`); the record written after a success (`W-RECORD-NEVER`) and only after the check passes (`W-RECORD-EARLY`); the new code parsing under Windows PowerShell 5.1 | `box/windows` test, E1.0-T00-S03 |
 | The ctl's output drained (D121, as amended at the review): with a ctl stand-in that writes on both streams, a success putting the `Installed:` line alone on stdout, and a failure the step's warning alone on stderr and none of the ctl's lines on stdout | `box/windows` test, E1.0-T00-S03; plant `W-PASSTHROUGH` |
 | The wait for `Running` (D121, as amended at the review): `$cloudWatchServiceWaitSeconds` `30` (`W-WAITSECS`); its one call exactly (`W-NOWAIT`, `W-WAITFOREVER`); a service the ctl leaves starting, reading `Running` once waited for, reported installed (`W-NOWAIT`); a service that never reads it waited for once, with the case's limit, and the run ending within it (`W-WAITFOREVER`), then the "after the install" reason (`W-WAITCATCH`) and no record (`W-RECORD-EARLY`) | `box/windows` test, E1.0-T00-S03 |
 | The run cases kept off the laptop's services: every generated driver defining the `Get-Service` and `Set-Service` stand-ins ahead of its `try`, shown failing on a planted driver without them; every run passing the service name `AgentspaceTestCloudWatch` | `box/windows` test, E1.0-T00-S03 (architect, 2026-11-30) |

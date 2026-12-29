@@ -162,6 +162,7 @@ fn sync_carries_the_host_agents_files_of_the_spec() {
     for name in [
         "bootstrap.ps1",
         "install.ps1",
+        "setup.ps1",
         "agentspace-boot.ps1",
         "agentspace-dcv.ps1",
         "agentspace-disk.ps1",

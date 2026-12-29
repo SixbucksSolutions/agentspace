@@ -1,0 +1,13 @@
+diff --git a/box/windows/setup.ps1 b/box/windows/setup.ps1
+index 2cb4fda..b9bbbf7 100644
+--- a/box/windows/setup.ps1
++++ b/box/windows/setup.ps1
+@@ -416,7 +416,7 @@ function Complete-AgentspaceStep([hashtable]$Step) {
+ function Stop-AgentspaceStep([hashtable]$Step, [string]$Why) {
+     $Step.State = 'failed'
+     $seconds = Get-AgentspaceSeconds $Step.Watch
+-    if ($null -eq $script:failure) { $script:failure = 'failed ' + $Step.Name + ' ' + $seconds + ' ' + $Why } else { Write-AgentspaceEvent ('warning ' + $Step.Name + ' failed after ' + $seconds + ' seconds: ' + $Why) }
++    if ($null -eq $script:failure) { $script:failure = 'failed ' + $Step.Name + ' ' + $seconds + ' ' + $Why } else { Write-AgentspaceEvent ('failed ' + $Step.Name + ' ' + $seconds + ' ' + $Why) }
+     $without = @($Step.Name)
+     $left = @()
+     # A step comes after each that it needs, so one pass finds them all.

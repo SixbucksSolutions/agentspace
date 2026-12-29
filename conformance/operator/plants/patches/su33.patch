@@ -1,0 +1,12 @@
+diff --git a/box/windows/agentspace-tools.ps1 b/box/windows/agentspace-tools.ps1
+--- a/box/windows/agentspace-tools.ps1
++++ b/box/windows/agentspace-tools.ps1
+@@ -64,7 +64,7 @@
+ # runs, and Windows gives an ID again, so the start time MUST match too. One that names none is held for FetchSeconds,
+ # longer than any fetch takes, and never past a restart.
+ function Get-AgentspaceMarkState([string]$MarkPath, [DateTime]$BootUtc, [int]$FetchSeconds) {
+-    if (-not [IO.File]::Exists($MarkPath)) { return 'none' }
++    if (-not [IO.File]::Exists($MarkPath)) { return 'none' } else { return 'held' }
+     $text = Read-AgentspaceMarkText $MarkPath
+     # Gone or being written at this moment: the bootstrap is at work on it.
+     if ($null -eq $text) { return 'held' }

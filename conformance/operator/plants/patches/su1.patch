@@ -1,0 +1,12 @@
+diff --git a/box/windows/setup.ps1 b/box/windows/setup.ps1
+--- a/box/windows/setup.ps1
++++ b/box/windows/setup.ps1
+@@ -572,7 +572,7 @@
+         while ($null -eq $lock) {
+             if (Test-AgentspaceOvertaken $LastRun) { return }
+             try {
+-                $lock = New-Object System.IO.FileStream($lockPath, [IO.FileMode]::OpenOrCreate, [IO.FileAccess]::ReadWrite, [IO.FileShare]::None)
++                $lock = New-Object System.IO.FileStream($lockPath, [IO.FileMode]::OpenOrCreate, [IO.FileAccess]::ReadWrite, [IO.FileShare]::ReadWrite)
+             } catch {
+                 # Another worker's, or a follower's look at it, which is over at once.
+                 if ($_.Exception.GetBaseException() -isnot [System.IO.IOException] -or $watch.Elapsed.TotalSeconds -ge $lockLimitSeconds) { throw }

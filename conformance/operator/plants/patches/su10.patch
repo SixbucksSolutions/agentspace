@@ -1,0 +1,13 @@
+diff --git a/box/windows/setup.ps1 b/box/windows/setup.ps1
+index 2cb4fda..f53329f 100644
+--- a/box/windows/setup.ps1
++++ b/box/windows/setup.ps1
+@@ -477,7 +477,7 @@ function Update-AgentspaceStep([hashtable]$Step) {
+     $text = Read-AgentspacePrint $Step.Print
+     Write-AgentspaceStepOutput $Step ('exit code ' + $code) $text
+     foreach ($line in $text.Split([char]10)) {
+-        if ($line -cmatch '^install\.ps1: warning: (.*\S)') { Write-AgentspaceEvent ('warning ' + $Matches[1]) }
++        if ($line -cmatch '^install\.ps1: warning: (.*\S)') { Write-AgentspaceEvent ('warning ' + $Matches[0]) }
+     }
+     if ($code -eq 0) {
+         Complete-AgentspaceStep $Step

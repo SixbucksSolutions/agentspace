@@ -1,0 +1,12 @@
+diff --git a/box/windows/agentspace-boot.ps1 b/box/windows/agentspace-boot.ps1
+--- a/box/windows/agentspace-boot.ps1
++++ b/box/windows/agentspace-boot.ps1
+@@ -141,7 +141,7 @@
+     foreach ($other in @($Facts.partitions | Where-Object { $_.disk -eq $hold.disk -and [decimal]$_.start -gt [decimal]$own[0].start })) {
+         if ([decimal]$other.start -lt $next) { $next = [decimal]$other.start }
+     }
+-    return (($next - $end) -lt $slack)
++    return $true
+ }
+ 
+ $nothingToGrow = $false

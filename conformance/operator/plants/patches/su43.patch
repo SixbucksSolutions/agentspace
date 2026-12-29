@@ -1,0 +1,12 @@
+diff --git a/box/windows/install.ps1 b/box/windows/install.ps1
+--- a/box/windows/install.ps1
++++ b/box/windows/install.ps1
+@@ -638,7 +638,7 @@
+         }
+     }
+     $texts = @($places | ForEach-Object { $entries[$_] })
+-    $sorted = @($places | Sort-Object)
++    $sorted = @(for ($i = $entries.Count - $places.Count; $i -lt $entries.Count; $i++) { $i })
+     for ($i = 0; $i -lt $sorted.Count; $i++) { $entries[$sorted[$i]] = $texts[$i] }
+     return ($entries -join ';')
+ }

@@ -1,0 +1,12 @@
+diff --git a/box/windows/setup.ps1 b/box/windows/setup.ps1
+--- a/box/windows/setup.ps1
++++ b/box/windows/setup.ps1
+@@ -268,7 +268,7 @@
+         if ($number -ne '' -and ($open -or $number -cne $last)) {
+             $theirs = ''
+             try { $theirs = [IO.File]::ReadAllText($archivePath).Trim() } catch { }
+-            if ($theirs -ceq $files) {
++            if ($theirs -ne '') {
+                 $code = Copy-AgentspaceRun $number
+                 if ($null -ne $code) {
+                     if ($code -eq 4) {

@@ -1,0 +1,12 @@
+diff --git a/box/windows/bootstrap.ps1 b/box/windows/bootstrap.ps1
+--- a/box/windows/bootstrap.ps1
++++ b/box/windows/bootstrap.ps1
+@@ -280,7 +280,7 @@
+     }
+     Write-AgentspaceOut ('Waiting for the installer of an earlier run: ' + $Title)
+     $waited = [System.Diagnostics.Stopwatch]::StartNew()
+-    while (-not $process.WaitForExit(500)) {
++    while ($false) {
+         if ((Read-AgentspaceMarkText $MarkPath) -cne $text) { return }
+         if ($waited.Elapsed.TotalSeconds -ge $LimitSeconds) { throw ('the installer of an earlier run still runs after ' + $LimitSeconds + ' seconds') }
+     }

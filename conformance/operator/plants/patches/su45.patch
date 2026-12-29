@@ -1,0 +1,11 @@
+diff --git a/box/windows/agentspace-tools.ps1 b/box/windows/agentspace-tools.ps1
+--- a/box/windows/agentspace-tools.ps1
++++ b/box/windows/agentspace-tools.ps1
+@@ -105,7 +105,6 @@
+ # bootstrap that starts meanwhile waits for it and does not run a second installer beside this one. One that began since
+ # the mark was read keeps it, which this throws.
+ function Set-AgentspaceOwnMark([string]$MarkPath) {
+-    if ((Get-AgentspaceMarkState $MarkPath $bootUtc 600) -ne 'left') { throw 'the bootstrap has begun to install it, so it is left alone' }
+     [IO.File]::WriteAllText($MarkPath, ($ownMark + "`n"))
+ }
+ 

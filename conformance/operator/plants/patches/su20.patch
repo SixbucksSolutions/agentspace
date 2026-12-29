@@ -1,0 +1,13 @@
+diff --git a/box/windows/install.ps1 b/box/windows/install.ps1
+index b98130f..0d20f29 100644
+--- a/box/windows/install.ps1
++++ b/box/windows/install.ps1
+@@ -1251,7 +1251,7 @@ try {
+     $forwardsState = [string](Get-ScheduledTask -TaskPath $taskPath -TaskName 'agentspace-forwards' -ErrorAction Stop).State
+     $forwardsSaid = ''
+     Start-ScheduledTask -TaskPath $taskPath -TaskName 'agentspace-forwards' -ErrorAction Stop
+-    for ($i = 0; $i -lt 150 -and $forwardsState -ne 'Running' -and $forwardsSaid -eq ''; $i++) {
++    for ($i = 0; $i -lt 150 -and $forwardsState -ne 'Running'; $i++) {
+         Start-Sleep -Milliseconds 100
+         if (-not [IO.File]::Exists($forwardsLog)) { continue }
+         try {

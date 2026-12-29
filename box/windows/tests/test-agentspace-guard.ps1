@@ -4,7 +4,7 @@
 # Tests pin P13 of v0.12-T03 (E0.12-T03-S07, #0260), written from docs/operator.md, "The tests' seams":
 # - With its seam unset, agentspace-idle-check.ps1, agentspace-patch.ps1, agentspace-boot.ps1 and
 #   agentspace-gpu.ps1 (E1.15-T01-S04, #0547), and agentspace-forwards.ps1 (E1.15-T02-S05, #0557), run only as SYSTEM (S-1-5-18), and install.ps1
-#   only as agent. Otherwise each writes
+#   and setup.ps1 (E1.19-T01-S04, #0649; its one seam name is AGENTSPACE_SETUP_STATE) only as agent. Otherwise each writes
 #   `<script>: without its test seam it runs only as <account>; nothing was done`, `<script>` its file
 #   name without .ps1, and exits 1, having done nothing.
 # - agentspace-dcv.ps1 (E1.15-T01-S06, #0549) runs only as SYSTEM too, and for -Start and -Stop as the host's
@@ -57,7 +57,8 @@
 #    without its seam, since DCV and Tailscale may really be there, so its case runs a copy cut right
 #    after the guard (New-WtGuardOnlyCopy): a guard that let the run through ends it with exit 99. It is
 #    given -Start, a form that agent may run and the laptop's user may not. agentspace-forwards.ps1 is run
-#    the same way, with no argument, since it can end processes.
+#    the same way, with no argument, since it can end processes. So is setup.ps1: beside it stand the real
+#    install.ps1 and bootstrap.ps1, which its worker would run.
 # 4. Bare name: each box/windows script, parsed so comments are left out, starts neither program by
 #    bare name: no command, and no string whose first word is shutdown, shutdown.exe, sshd or sshd.exe
 #    unless it is the full path. The one string kept is a *-Service cmdlet's argument, which names the
@@ -71,7 +72,8 @@
 #    builds every name holding the computer name itself, from [Environment]::MachineName, and prints
 #    only each case's label and its answer, so the name is never printed; a reason quoting the child's
 #    output goes through ConvertTo-ConformanceMasked. A plant proof runs with -Only '^Account'.
-#    agentspace-dcv.ps1's test, whose answer hangs on the form too, is shown the same way.
+#    agentspace-dcv.ps1's test, whose answer hangs on the form too, is shown the same way, and so is setup.ps1's,
+#    which is install.ps1's.
 #
 # The PATH stand-in for shutdown.exe that windows-test-common.ps1 puts on a child's PATH stays as a
 # third net, behind the tripwires; no case's verdict relies on it. The script's folder is -ScriptDir
@@ -93,13 +95,14 @@ $guarded = [ordered]@{
   'agentspace-boot' = @{ Account = 'SYSTEM'; Seam = @('AGENTSPACE_IDLE_STATE', 'AGENTSPACE_PATCH_STATE') }
   'agentspace-gpu' = @{ Account = 'SYSTEM'; Seam = @('AGENTSPACE_GPU_STATE', 'AGENTSPACE_GPU_FACTS') }
   'install' = @{ Account = 'agent'; Seam = @('AGENTSPACE_INSTALL_ONLY', 'AGENTSPACE_SSHD_CONFIG', 'AGENTSPACE_SSHD_TEST_PROGRAM') }
+  'setup' = @{ Account = 'agent'; Seam = @('AGENTSPACE_SETUP_STATE'); CutCopy = $true }
   # CutCopy: never started here without its seam; its refusal is shown by a copy cut after the guard.
   'agentspace-dcv' = @{ Account = 'SYSTEM, and as agent for -Start and -Stop alone'; Arguments = @('-Start'); Seam = @('AGENTSPACE_DCV_STATE', 'AGENTSPACE_DCV_FACTS'); CutCopy = $true }
   'agentspace-forwards' = @{ Account = 'SYSTEM'; Seam = @('AGENTSPACE_FORWARDS_STANDIN'); CutCopy = $true }
   # No seam (pin P17): its guard is unconditional.
   'agentspace-tools' = @{ Account = 'SYSTEM'; Seam = @() }
 }
-$allScripts = @('agentspace-boot.ps1', 'agentspace-dcv.ps1', 'agentspace-desktop-setup.ps1', 'agentspace-desktop.ps1', 'agentspace-disk.ps1', 'agentspace-forwards.ps1', 'agentspace-gpu.ps1', 'agentspace-idle-check.ps1', 'agentspace-patch-check.ps1', 'agentspace-patch.ps1', 'agentspace-tailscale.ps1', 'agentspace-tools.ps1', 'agentspace-touch.ps1', 'bootstrap.ps1', 'install.ps1', 'localswim.ps1')
+$allScripts = @('agentspace-boot.ps1', 'agentspace-dcv.ps1', 'agentspace-desktop-setup.ps1', 'agentspace-desktop.ps1', 'agentspace-disk.ps1', 'agentspace-forwards.ps1', 'agentspace-gpu.ps1', 'agentspace-idle-check.ps1', 'agentspace-patch-check.ps1', 'agentspace-patch.ps1', 'agentspace-tailscale.ps1', 'agentspace-tools.ps1', 'agentspace-touch.ps1', 'bootstrap.ps1', 'install.ps1', 'localswim.ps1', 'setup.ps1')
 $fullShutdown = 'C:\Windows\System32\shutdown.exe'
 $fullSshd = 'C:\Windows\System32\OpenSSH\sshd.exe'
 
@@ -649,9 +652,10 @@ try {
     }
   }
 
-  # --- 6. Account (pin P17, F7): two scripts' account tests, evaluated alone, never the script -------------------
+  # --- 6. Account (pin P17, F7): three scripts' account tests, evaluated alone, never the script -----------------
   $accountTests = @(
     @{ Script = 'install.ps1'; Account = 'agent'; Helpers = @($accountHelper); Cases = $accountCases },
+    @{ Script = 'setup.ps1'; Account = 'agent'; Helpers = @($accountHelper); Cases = $accountCases },
     @{ Script = 'agentspace-dcv.ps1'; Account = $guarded['agentspace-dcv'].Account; Helpers = @('Test-AgentspaceAgentAccount', 'Test-AgentspaceMayRun'); Cases = $dcvAccountCases }
   )
   foreach ($accountTest in $accountTests) {

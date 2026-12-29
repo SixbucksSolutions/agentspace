@@ -1,0 +1,13 @@
+diff --git a/box/windows/install.ps1 b/box/windows/install.ps1
+index b98130f..90ad579 100644
+--- a/box/windows/install.ps1
++++ b/box/windows/install.ps1
+@@ -1262,7 +1262,7 @@ try {
+         }
+         try {
+             if ($forwardsStream.Length -lt $forwardsFrom) { $forwardsFrom = 0 }
+-            [void]$forwardsStream.Seek($forwardsFrom, [IO.SeekOrigin]::Begin)
++            [void]$forwardsStream.Seek(0, [IO.SeekOrigin]::Begin)
+             $forwardsNew = (New-Object System.IO.StreamReader($forwardsStream)).ReadToEnd()
+         } finally {
+             $forwardsStream.Dispose()

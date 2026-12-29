@@ -1,0 +1,13 @@
+diff --git a/box/windows/bootstrap.ps1 b/box/windows/bootstrap.ps1
+index 3a54dcd..3d34797 100644
+--- a/box/windows/bootstrap.ps1
++++ b/box/windows/bootstrap.ps1
+@@ -248,7 +248,7 @@ function Install-AgentspaceTool([string]$Title, [scriptblock]$IsPresent, [string
+     $markPath = Join-Path $script:markFolder ('installing-' + $name)
+     Write-AgentspaceOut ('== ' + $Title)
+     $cutOff = Test-Path -LiteralPath $markPath
+-    if (-not $cutOff -and (& $IsPresent)) {
++    if (& $IsPresent) {
+         Write-AgentspaceOut ('Already installed: ' + $Title)
+         return
+     }

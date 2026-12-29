@@ -15,6 +15,7 @@
     "box/windows/tests/test-agentspace-install.ps1": 41,
     "box/windows/tests/test-agentspace-patch-check.ps1": 17,
     "box/windows/tests/test-agentspace-patch.ps1": 13,
+    "box/windows/tests/test-agentspace-setup.ps1": 300,
     "box/windows/tests/test-agentspace-tailscale.ps1": 138,
     "box/windows/tests/test-agentspace-touch.ps1": 108,
     "conformance/keeper/test-holder-environment.ps1": 2,

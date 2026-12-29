@@ -1,0 +1,12 @@
+diff --git a/box/windows/setup.ps1 b/box/windows/setup.ps1
+--- a/box/windows/setup.ps1
++++ b/box/windows/setup.ps1
+@@ -133,7 +133,7 @@
+         } catch {
+             $cause = $_.Exception.GetBaseException()
+             if ($cause -is [System.IO.FileNotFoundException] -or $cause -is [System.IO.DirectoryNotFoundException]) { return '' }
+-            if ($i -ge 100) { throw }
++            return ''
+         } finally {
+             if ($null -ne $stream) { $stream.Dispose() }
+         }
