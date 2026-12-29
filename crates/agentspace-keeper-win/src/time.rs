@@ -1,7 +1,13 @@
 //! A process's creation time as the holder record writes it (keeper.md, Trusting the record,
 //! item 3; state.md, The holder record).
 
-#![cfg_attr(not(windows), allow(dead_code))]
+#![cfg_attr(
+    all(not(windows), not(test)),
+    expect(
+        dead_code,
+        reason = "Only a process that Windows was asked about has such a time"
+    )
+)]
 
 /// Milliseconds from 1601-01-01, where a Windows `FILETIME` counts from, to 1970-01-01.
 const UNIX_EPOCH_FROM_1601_MS: i64 = 11_644_473_600_000;

@@ -1,5 +1,9 @@
 //! Log lines (docs/keeper.md, Log lines; docs/state.md, The keeper's logs).
 
+// The options that open a log give themselves again, and a holder's log is read for what it says,
+// however long it is.
+#![warn(unused_results)]
+
 use agentspace_hosts::HostKey;
 use agentspace_keeper_api::Clock;
 use agentspace_keeper_files::{holder_ssh_log_file_keyed, holder_ssh_log_rotated_file_keyed};
@@ -150,12 +154,12 @@ impl<'a> Logger<'a> {
 /// keeper's logs).
 fn open_append(path: &Path) -> io::Result<fs::File> {
     let mut options = OpenOptions::new();
-    options.append(true).create(true);
+    let _ = options.append(true).create(true);
     #[cfg(windows)]
     {
         use std::os::windows::fs::OpenOptionsExt;
         // FILE_SHARE_READ | FILE_SHARE_WRITE.
-        options.share_mode(0x1 | 0x2);
+        let _ = options.share_mode(0x1 | 0x2);
     }
     options.open(path)
 }
@@ -205,9 +209,9 @@ fn read_from(path: &Path, from: u64) -> io::Result<Vec<u8>> {
     // no rotation.
     let mut file = fs::File::open(path)?;
     // From past the end of a log that is now shorter, a read gives nothing.
-    file.seek(SeekFrom::Start(from))?;
+    let _ = file.seek(SeekFrom::Start(from))?;
     let mut bytes = Vec::new();
-    file.take(READ_AT_MOST).read_to_end(&mut bytes)?;
+    let _ = file.take(READ_AT_MOST).read_to_end(&mut bytes)?;
     Ok(bytes)
 }
 
@@ -285,7 +289,7 @@ mod tests {
         std::thread::scope(|scope| {
             for writer in 0..WRITERS {
                 let (path, tail) = (dir.path(), tail.as_str());
-                scope.spawn(move || {
+                let _ = scope.spawn(move || {
                     let mut sink = Vec::new();
                     let mut log = Logger::new(path, &Still, &mut sink);
                     for n in 0..LINES {
@@ -393,7 +397,7 @@ mod tests {
         assert!(made.is_ok_and(|s| s.success()), "The pipe is made");
         let (tell, told) = std::sync::mpsc::channel();
         let state = dir.path().to_path_buf();
-        std::thread::spawn(move || tell.send(ports_refused_since(&state, &demo(), 0)));
+        let _ = std::thread::spawn(move || tell.send(ports_refused_since(&state, &demo(), 0)));
         assert_eq!(told.recv_timeout(Duration::from_secs(10)), Ok(false));
     }
 

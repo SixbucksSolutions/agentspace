@@ -13,7 +13,10 @@
 //! run to a file beside it. A test reads the block and compares the variables it names, and
 //! reports a mismatch by the variable's name, never by its value.
 
-#![allow(dead_code)]
+#![allow(
+    dead_code,
+    reason = "Every test names these stand-ins, and only the guard's own tests read them"
+)]
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};

@@ -30,7 +30,7 @@ fn make(h: &Harness, bytes: usize) {
 fn a_log_larger_than_one_mib_is_renamed_and_the_rotation_is_logged() {
     let h = Harness::new();
     h.stale(9, ID_A);
-    let big: Vec<u8> = (0..MIB + 1).map(|i| (i % 251) as u8).collect();
+    let big: Vec<u8> = (0..=MIB).map(|i| (i % 251) as u8).collect();
     std::fs::write(h.ssh_log_path(), &big).unwrap();
     let before = h.log_bytes();
     let ran = h.pass(NOW);

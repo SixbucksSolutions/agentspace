@@ -263,7 +263,7 @@ fn a_file_that_does_not_pass_its_schema_fails_the_pass() {
         &br#"{"version":1,"leases":[]}"#[..],
         br#"{"version":0}"#,
         br#"{"version":0,"leases":[{"id":"not-an-id"}]}"#,
-        br#"[]"#,
+        br"[]",
         b"",
         &[0xff, 0xfe, 0x00][..],
     ] {

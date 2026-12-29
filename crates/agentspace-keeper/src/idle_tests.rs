@@ -295,9 +295,7 @@ impl IdleRunner for World {
         let s = &self.script;
         match kind {
             "status-all" => {
-                if s.panics.get() {
-                    panic!("Boom in status -All.");
-                }
+                assert!(!s.panics.get(), "Boom in status -All.");
                 if let Some(during) = s.during_status_all.borrow().as_ref() {
                     during();
                 }

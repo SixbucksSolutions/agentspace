@@ -27,7 +27,10 @@
 //! for E0.06-T01-S06): no schema-valid lease state can reach it, so it is tested by a unit test
 //! inside the crate (`src/pass.rs`), and has no adapter here.
 
-#![allow(dead_code)]
+#![allow(
+    dead_code,
+    reason = "The keeper's many test programs share this harness, and each uses a part of it"
+)]
 
 mod fake_guard;
 mod guard;
@@ -565,7 +568,10 @@ pub struct Ran {
 /// either is adapted here and nowhere else. The guard's start is the crate's own seam,
 /// `agentspace_keeper::GuardStarter` (`Deps::guard`); every world gives it a `FakeGuard`, which
 /// starts nothing, and the world of a test of the real start is the built program (`Bin`).
-#[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "They are the fakes that a keeper is given, one for each thing it can reach"
+)]
 pub fn keeper_run(
     args: &[String],
     vars: &BTreeMap<String, String>,

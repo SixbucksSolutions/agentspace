@@ -9,7 +9,10 @@
 //! and every role also ends itself after a minute, so nothing outlives a crashed run for long.
 //! Every child gets a throwaway home and a throwaway working folder.
 #![cfg(windows)]
-#![allow(dead_code)]
+#![allow(
+    dead_code,
+    reason = "The lock, the query and the stop are tested apart, and each needs other roles"
+)]
 
 use std::cell::RefCell;
 use std::fs;
@@ -125,9 +128,7 @@ pub fn spawn_role(sb: &Sandbox, role: &str, name: &str) -> Spawned {
 pub fn wait_for(what: &str, timeout: Duration, mut cond: impl FnMut() -> bool) {
     let start = Instant::now();
     while !cond() {
-        if start.elapsed() > timeout {
-            panic!("Gave up waiting for {what}.");
-        }
+        assert!(start.elapsed() <= timeout, "Gave up waiting for {what}.");
         std::thread::sleep(Duration::from_millis(50));
     }
 }

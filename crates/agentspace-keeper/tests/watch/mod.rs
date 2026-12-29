@@ -20,7 +20,10 @@
 //! `release:pass`, `self_check`, `store:read`, `store:write`, `store:remove`, `query:<pid>`,
 //! `stop:<pid>`, `start:<lease id>` and `sleep:<seconds>`.
 
-#![allow(dead_code)]
+#![allow(
+    dead_code,
+    reason = "Each test of the watch scripts other events of this world"
+)]
 
 use crate::common::{self, FakeMatcher, PassMode, Ran, ready};
 use agentspace_keeper_api::{
