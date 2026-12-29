@@ -25,6 +25,8 @@ import stat
 import subprocess
 import sys
 import time
+from collections.abc import Callable, Sequence
+from typing import Any
 
 LISTS = None  # @LISTS@
 SECONDS = 100
@@ -47,29 +49,35 @@ class Failed(Exception):
     """A section could not be collected, in words that hold nothing of the host's."""
 
 
-def hidden(line, word):
+# One thing of the host, by field, and a section's rows: each a key and its fields.
+Fields = dict[str, str]
+Rows = list[tuple[str, Fields]]
+
+
+def hidden(line: str, word: str) -> str:
     """A line that MAY hold a secret, as a hash of all of it and one word. The hash is first: the transport's mask takes
     out what follows a word such as `PASSWORD=`."""
     return f"#{hashlib.sha256(line.encode('utf-8', 'surrogateescape')).hexdigest()[:16]} {word}"
 
 
-def assigned(text):
+def assigned(text: str) -> str | None:
     """The name that a line or a word gives a value to, with its `=`, or None."""
     found = re.match(r"([A-Za-z_][A-Za-z0-9_]*)\s*=", text)
     return found[1] + "=" if found else None
 
 
-def command_word(line, with_user):
+def command_word(line: str, with_user: bool) -> str:
     """The command's own path or first word in a crontab's line, or the name it sets."""
-    if assigned(line):
-        return assigned(line)
+    name = assigned(line)
+    if name:
+        return name
     parts = line.split()
     at = (1 if parts[0].startswith("@") else 5) + with_user
     word = parts[at] if len(parts) > at else ""
     return word if re.fullmatch(r"[A-Za-z0-9_.+/-]+", word) else "(a line)"
 
 
-def plain(text):
+def plain(text: str) -> str:
     """A version or a path as the transport's mask leaves it alone: no dot between digits, no 12 digits in a row."""
     text = re.sub(r"(?<=\d)\.(?=\d)", "^", text)
     return re.sub(r"\d{11}(?=\d)", lambda m: m[0] + "`", text)
@@ -78,17 +86,19 @@ def plain(text):
 class Host:
     """What the collection needs to know of the host. `top` is empty on a host; a test puts a made-up tree there."""
 
-    def __init__(self, lists, top="", name=None, paths=("", "")):
+    def __init__(
+        self, lists: dict[str, Any], top: str = "", name: str | None = None, paths: Sequence[str] = ("", "")
+    ) -> None:
         self.top, self.paths = top, paths
         self.home = "/home/ubuntu"
-        self.trees = {t["path"] for t in lists.get("trees", [])}
+        self.trees: set[str] = {t["path"] for t in lists.get("trees", [])}
         self.unhashed = [re.compile(u["pattern"]) for u in lists.get("unhashed", [])]
         self.sized = [re.compile(u["pattern"]) for u in lists.get("unhashed", []) if u.get("size")]
         self.timed = [(re.compile(t["pattern"]), re.compile(t["line"].encode())) for t in lists.get("timed", [])]
         self.unordered = [re.compile(u["pattern"]) for u in lists.get("unordered", [])]
         self.project = lists.get("project", "")
         self.deadline = time.monotonic() + SECONDS
-        self.swaps = []
+        self.swaps: list[tuple[str, str]] = []
         name = socket.gethostname() if name is None else name
         short = name.split(".")[0]
         if short:
@@ -104,15 +114,15 @@ class Host:
         self.text_swaps = [(re.compile(p), to) for p, to in self.swaps]
         self.byte_swaps = [(re.compile(p.encode()), to.encode()) for p, to in self.swaps]
 
-    def at(self, path):
+    def at(self, path: str) -> str:
         return self.top + path
 
-    def normal(self, text):
+    def normal(self, text: str) -> str:
         for pattern, to in self.text_swaps:
             text = pattern.sub(to, text)
         return text
 
-    def normal_bytes(self, data, path=""):
+    def normal_bytes(self, data: bytes, path: str = "") -> bytes:
         for pattern, to in self.byte_swaps:
             data = pattern.sub(to, data)
         for pattern, line in self.timed:  # Its lines that hold a time alone go. Every other line counts.
@@ -122,13 +132,13 @@ class Host:
             data = b"".join(sorted(data.splitlines(True)))
         return data
 
-    def left(self):
+    def left(self) -> float:
         left = self.deadline - time.monotonic()
         if left <= 0:
             raise Failed("The collection ran out of time")
         return left
 
-    def run(self, argv, ok=(0,), cwd=None):
+    def run(self, argv: list[str], ok: tuple[int, ...] = (0,), cwd: str | None = None) -> str:
         """The program's output. It is ended when it outlasts its limit, by subprocess.run, which started it."""
         name = os.path.basename(argv[0])
         try:
@@ -139,6 +149,7 @@ class Host:
                 timeout=min(30, self.left()),
                 cwd=cwd,
                 env={**os.environ, "LC_ALL": "C", "SYSTEMD_COLORS": "0", "RUSTUP_AUTO_INSTALL": "0"},
+                check=False,
             )
         except FileNotFoundError:
             raise Failed(f"There is no {name}") from None
@@ -148,18 +159,18 @@ class Host:
             raise Failed(f"{name} exited {done.returncode}")
         return done.stdout.decode("utf-8", "replace")
 
-    def read(self, path):
+    def read(self, path: str) -> str:
         with open(self.at(path), encoding="utf-8", errors="replace") as handle:
             return handle.read(MOST_NORMALISED)
 
-    def read_all(self, path):
+    def read_all(self, path: str) -> str:
         try:
             with open(self.at(path), encoding="utf-8", errors="replace") as handle:
                 return handle.read()
         except FileNotFoundError:
             return ""
 
-    def lines(self, path):
+    def lines(self, path: str) -> list[str]:
         """The lines that say something, or none when the file is not there."""
         try:
             text = self.read(path)
@@ -171,21 +182,21 @@ class Host:
             if line.strip() and not line.strip().startswith("#")
         ]
 
-    def names(self, pattern):
+    def names(self, pattern: str) -> list[str]:
         return sorted(p[len(self.top) :] for p in glob.glob(self.at(pattern)))
 
 
 # ---- Files ------------------------------------------------------------------------------------------------------------
 
 
-def owner_of(number, lookup):
+def owner_of(number: int, lookup: Callable[[int], tuple[Any, ...]]) -> str:  # Any: an entry of a user or group
     try:
         return lookup(number)[0]
     except KeyError:
         return str(number)
 
 
-def digest(path, host, size, name=""):
+def digest(path: str, host: Host, size: int, name: str = "") -> tuple[str, int]:
     """The SHA-256 and the size of a regular file, a small file with the host's own names taken out of it."""
     flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
     try:
@@ -205,13 +216,13 @@ def digest(path, host, size, name=""):
         return whole.hexdigest(), size
 
 
-def entry(host, path):
+def entry(host: Host, path: str) -> Fields:
     """The fields of one thing in the file system."""
     try:
         info = os.lstat(host.at(path))
     except OSError:
         return {"state": "unreadable"}
-    fields = {
+    fields: Fields = {
         "owner": owner_of(info.st_uid, pwd.getpwuid),
         "group": owner_of(info.st_gid, grp.getgrgid),
         "mode": format(stat.S_IMODE(info.st_mode), "04o"),
@@ -249,9 +260,9 @@ def entry(host, path):
     return fields
 
 
-def package_paths(host):
+def package_paths(host: Host) -> dict[str, str]:
     """Which package each path under the walked folders came in, by dpkg's own lists."""
-    owners = {}
+    owners: dict[str, str] = {}
     for listed in host.names("/var/lib/dpkg/info/*.list"):
         name = "packages:" + plain(os.path.basename(listed)[: -len(".list")])
         for line in host.read(listed).splitlines():
@@ -260,7 +271,7 @@ def package_paths(host):
     return owners
 
 
-def snap_of(path):
+def snap_of(path: str) -> str | None:
     base = os.path.basename(path).replace("\\x2d", "-")
     found = re.fullmatch(r"snap-(.+)-\d+\.mount", base) or re.fullmatch(
         r"snap\.([^.]+)\..+\.(?:service|timer|socket)", base
@@ -268,9 +279,9 @@ def snap_of(path):
     return "snaps:" + found[1] if found else None
 
 
-def files(host):
+def files(host: Host) -> Rows:
     owners = package_paths(host)
-    rows = []
+    rows: Rows = []
     waiting = list(reversed(ROOTS))
     while waiting:
         path = waiting.pop()
@@ -299,18 +310,18 @@ def files(host):
 # ---- Packages and tools -----------------------------------------------------------------------------------------------
 
 
-def installed(host):
+def installed(host: Host) -> list[list[str]]:
     out = host.run(["/usr/bin/dpkg-query", "-W", "-f", "${binary:Package}\t${Version}\t${db:Status-Abbrev}\n"])
     return [line.split("\t") for line in out.splitlines() if line.count("\t") == 2]
 
 
-def packages(host):
+def packages(host: Host) -> Rows:
     return [(name, {"version": plain(version), "status": status.strip()}) for name, version, status in installed(host)]
 
 
-def marks(host):
+def marks(host: Host) -> Rows:
     """Read from apt's own record, since apt-mark MAY write apt's caches."""
-    automatic = set()
+    automatic: set[tuple[str | None, str | None]] = set()
     for stanza in host.read_all("/var/lib/apt/extended_states").split("\n\n"):
         fields = dict(line.split(": ", 1) for line in stanza.splitlines() if ": " in line)
         if fields.get("Auto-Installed") == "1":
@@ -318,7 +329,7 @@ def marks(host):
     out = host.run(
         ["/usr/bin/dpkg-query", "-W", "-f", "${binary:Package}\t${Package}\t${Architecture}\t${db:Status-Abbrev}\n"]
     )
-    rows = []
+    rows: Rows = []
     for line in out.splitlines():
         binary, name, arch, status = line.split("\t")
         if status.startswith("ii"):
@@ -327,8 +338,8 @@ def marks(host):
     return rows
 
 
-def apt_sources(host):
-    rows = []
+def apt_sources(host: Host) -> Rows:
+    rows: Rows = []
     paths = ["/etc/apt/sources.list"] + host.names("/etc/apt/sources.list.d/*")
     for path in paths:
         if path.endswith((".list", ".sources")):
@@ -340,9 +351,9 @@ def apt_sources(host):
     return rows
 
 
-def snaps(host):
+def snaps(host: Host) -> Rows:
     """Read from /snap, since asking snapd would start it."""
-    rows = []
+    rows: Rows = []
     for path in host.names("/snap/*/current"):
         name = path.split("/")[2]
         try:
@@ -354,7 +365,7 @@ def snaps(host):
     return rows or [("(none)", {"count": "0"})]
 
 
-def asked(host, program):
+def asked(host: Host, program: str) -> Fields:
     """`<program> --version` as the user whose program it is."""
     argv = [host.at(program), "--version"]
     if os.geteuid() == 0:
@@ -371,7 +382,7 @@ def asked(host, program):
     return {"version": plain(out[0])} if out else {"state": "unreadable"}
 
 
-def help_of(host, program):
+def help_of(host: Host, program: str) -> Fields:
     """A hash of what the program's help says, asked with no environment but a home that is not there."""
     argv = ["/usr/bin/env", "-i", "HOME=/nonexistent", host.at(program), "--help"]
     if os.geteuid() == 0:
@@ -385,12 +396,12 @@ def help_of(host, program):
     return {"sha256": hashlib.sha256(host.normal(said).encode("utf-8", "surrogateescape")).hexdigest()}
 
 
-def folders(host, pattern):
+def folders(host: Host, pattern: str) -> list[str]:
     return [p for p in host.names(pattern) if os.path.isdir(host.at(p))]
 
 
-def tools(host):
-    rows = []
+def tools(host: Host) -> Rows:
+    rows: Rows = []
     home = host.home
     if os.path.lexists(host.at(LOCALSWIM)):
         rows.append(("localswim help", help_of(host, LOCALSWIM)))
@@ -450,14 +461,14 @@ def tools(host):
     return rows
 
 
-def version_or_unreadable(host, program):
+def version_or_unreadable(host: Host, program: str) -> Fields:
     try:
         return asked(host, program)
     except (Failed, OSError):
         return {"state": "unreadable"}
 
 
-def rustc_version(host, toolchain):
+def rustc_version(host: Host, toolchain: str) -> str:
     """From the toolchain's own manifest, so that no program of the toolchain is run as root."""
     with open(
         host.at(toolchain + "/lib/rustlib/multirust-channel-manifest.toml"), encoding="utf-8", errors="replace"
@@ -474,17 +485,17 @@ def rustc_version(host, toolchain):
 # ---- Services, users and settings -------------------------------------------------------------------------------------
 
 
-def systemctl(host, *args, ok=(0,)):
+def systemctl(host: Host, *args: str, ok: tuple[int, ...] = (0,)) -> str:
     return host.run(["/usr/bin/systemctl", *args, "--no-pager", "--no-legend"], ok)
 
 
-def passing(unit):
+def passing(unit: str) -> bool:
     """Units of one login or one look, which the collection's own connection makes."""
     return unit.startswith(("session-", "user@", "user-runtime-dir@"))
 
 
-def units(host):
-    found = {}
+def units(host: Host) -> Rows:
+    found: dict[str, Fields] = {}
     for line in systemctl(host, "list-unit-files", "--type=" + UNIT_TYPES).splitlines():
         parts = line.split()
         if len(parts) >= 2:
@@ -493,27 +504,29 @@ def units(host):
         parts = line.lstrip("●* ").split()
         if len(parts) >= 3:
             found.setdefault(parts[0], {"enabled": "no file", "active": "inactive"})["active"] = parts[2]
-    rows = []
+    rows: Rows = []
     for unit, fields in sorted(found.items()):
         if passing(unit):
             continue
-        if snap_of(unit):
-            fields["pkg"] = snap_of(unit)
+        snap = snap_of(unit)
+        if snap:
+            fields["pkg"] = snap
         rows.append((host.normal(unit), fields))
     return rows
 
 
-def running(host):
-    rows = []
+def running(host: Host) -> Rows:
+    rows: Rows = []
     for line in systemctl(host, "list-units", "--plain", "--type=service", "--state=running").splitlines():
         unit = line.lstrip("●* ").split()[0]
         if not passing(unit):
-            rows.append((host.normal(unit), {"running": "yes", **({"pkg": snap_of(unit)} if snap_of(unit) else {})}))
+            snap = snap_of(unit)
+            rows.append((host.normal(unit), {"running": "yes", **({"pkg": snap} if snap else {})}))
     return rows
 
 
-def timers(host):
-    rows = []
+def timers(host: Host) -> Rows:
+    rows: Rows = []
     for line in systemctl(host, "list-timers", "--all").splitlines():
         parts = line.split()
         if len(parts) >= 2:
@@ -521,9 +534,9 @@ def timers(host):
     return rows
 
 
-def logins(host):
+def logins(host: Host) -> dict[str, str]:
     """Whether each account's password is locked, empty or set. No part of the field itself is kept."""
-    found = {}
+    found: dict[str, str] = {}
     for line in host.read_all("/etc/shadow").splitlines():
         parts = line.split(":")
         if len(parts) > 1:
@@ -531,8 +544,8 @@ def logins(host):
     return found
 
 
-def users(host):
-    rows = []
+def users(host: Host) -> Rows:
+    rows: Rows = []
     passwords = logins(host)
     for line in host.lines("/etc/passwd"):
         name, _, uid, gid, about, home, shell = line.split(":")
@@ -552,16 +565,16 @@ def users(host):
     return rows
 
 
-def groups(host):
-    rows = []
+def groups(host: Host) -> Rows:
+    rows: Rows = []
     for line in host.lines("/etc/group"):
         name, _, gid, members = line.split(":")
         rows.append((name, {"gid": gid, "members": ",".join(sorted(m for m in members.split(",") if m))}))
     return rows
 
 
-def sshd(host):
-    found = {}
+def sshd(host: Host) -> Rows:
+    found: dict[str, list[str]] = {}
     for line in host.run(["/usr/sbin/sshd", "-T"]).splitlines():
         key, _, value = line.partition(" ")
         value = host.normal(value)
@@ -573,7 +586,7 @@ def sshd(host):
     return [(key, {"value": "; ".join(values)}) for key, values in sorted(found.items())]
 
 
-def sysctl(host):
+def sysctl(host: Host) -> Rows:
     keys = {
         "vm.swappiness",
         "vm.overcommit_memory",
@@ -586,7 +599,7 @@ def sysctl(host):
         for line in host.lines(path):
             if "=" in line and "*" not in line.split("=")[0]:
                 keys.add(line.split("=")[0].strip().lstrip("-").strip().replace("/", "."))
-    rows = []
+    rows: Rows = []
     for key in sorted(keys):
         try:
             value = " ".join(host.read("/proc/sys/" + key.replace(".", "/")).split())
@@ -598,8 +611,8 @@ def sysctl(host):
     return rows
 
 
-def swap(host):
-    rows = []
+def swap(host: Host) -> Rows:
+    rows: Rows = []
     for line in host.read("/proc/swaps").splitlines()[1:]:
         path, kind, size, _, priority = line.split()
         rows.append((f"on {path}", {"type": kind, "kib": size, "priority": priority}))
@@ -609,7 +622,7 @@ def swap(host):
     return rows or [("(none)", {"count": "0"})]
 
 
-def entry_without_hash(host, path):
+def entry_without_hash(host: Host, path: str) -> Fields:
     info = os.lstat(host.at(path))
     return {
         "owner": owner_of(info.st_uid, pwd.getpwuid),
@@ -619,9 +632,9 @@ def entry_without_hash(host, path):
     }
 
 
-def fstab(host):
+def fstab(host: Host) -> Rows:
     """By mount point. The source and the options MAY hold a password, so the line is hidden whole."""
-    rows = []
+    rows: Rows = []
     for line in host.lines("/etc/fstab"):
         parts = line.split()
         if len(parts) > 1:
@@ -630,9 +643,9 @@ def fstab(host):
     return rows
 
 
-def path_rows(host):
-    rows = []
-    for key, value in zip(("non-login", "login"), host.paths):
+def path_rows(host: Host) -> Rows:
+    rows: Rows = []
+    for key, value in zip(("non-login", "login"), host.paths, strict=False):  # Fewer than two fails below.
         value = re.sub(r"[^:]*fnm_multishells/[^:]*", "<multishell>", value)
         if value:
             rows.append((key, {"value": plain(host.normal(value))}))
@@ -641,8 +654,8 @@ def path_rows(host):
     return rows
 
 
-def locale(host):
-    rows = [
+def locale(host: Host) -> Rows:
+    rows: Rows = [
         ("time zone", {"value": os.path.realpath(host.at("/etc/localtime")).partition("zoneinfo/")[2] or "unknown"})
     ]
     rows += [("/etc/timezone", {"value": " ".join(host.lines("/etc/timezone")) or "not there"})]
@@ -652,8 +665,8 @@ def locale(host):
     return rows
 
 
-def updates(host):
-    rows = []
+def updates(host: Host) -> Rows:
+    rows: Rows = []
     for verb in ("is-enabled", "is-active"):
         out = systemctl(host, verb, "unattended-upgrades.service", ok=(0, 1, 3, 4)).strip()
         rows.append((f"unattended-upgrades {verb[3:]}", {"value": out or "unknown"}))
@@ -664,7 +677,7 @@ def updates(host):
     return rows
 
 
-def kernel(host):
+def kernel(host: Host) -> Rows:
     release = os.uname().release
     command = host.read("/proc/cmdline").strip().replace(release, "<release>")
     rows = [("release", {"version": plain(release)}), ("command line", {"value": host.normal(command)})]
@@ -677,13 +690,13 @@ def kernel(host):
     return rows
 
 
-def disk(host):
+def disk(host: Host) -> Rows:
     info = os.statvfs(host.at("/"))
     return [("root file system", {"gib": str(round(info.f_blocks * info.f_frsize / 2**30))})]
 
 
-def cron(host):
-    rows = []
+def cron(host: Host) -> Rows:
+    rows: Rows = []
     for path in ["/etc/crontab"] + host.names("/etc/cron.d/*") + host.names("/var/spool/cron/crontabs/*"):
         with_user = not path.startswith("/var/spool/")
         for line in host.lines(path):
@@ -716,10 +729,13 @@ SECTIONS = [
 ]
 
 
-def document(host, system, sections=None):
-    collected = []
+def document(
+    host: Host, system: str, sections: list[tuple[str, Callable[[Host], Rows]]] | None = None
+) -> dict[str, Any]:
+    collected: list[list[Any]] = []  # JSON: a section's rows, its reason and its name
     for name, function in sections or SECTIONS:
-        rows, reason = [], ""
+        rows: Rows = []
+        reason = ""
         try:
             host.left()
             rows = function(host)
@@ -729,14 +745,14 @@ def document(host, system, sections=None):
             reason = str(failed)
         except OSError as error:
             reason = f"{type(error).__name__}: {error.strerror or 'no reason given'}"
-        except Exception as error:  # Its words could hold what a file holds.
+        except Exception as error:  # noqa: BLE001  # Its words could hold what a file holds
             reason = type(error).__name__
         collected.append([[[fields, plain(key)] for key, fields in rows], reason, name])
     # The project is as it was given, so that the comparer can tell two hosts apart.
     return {"format": "1", "system": system, "project": host.project, "sections": collected, "end": "end"}
 
 
-def main():
+def main() -> None:
     arch = {"aarch64": "arm64", "x86_64": "amd64"}.get(os.uname().machine, os.uname().machine)
     paths = tuple(sys.argv[1:3]) if len(sys.argv) > 2 else ("", "")
     host = Host(LISTS or {}, paths=paths)

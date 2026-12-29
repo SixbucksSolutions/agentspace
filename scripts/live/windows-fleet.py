@@ -37,6 +37,8 @@ import tempfile
 import threading
 import time
 import uuid
+from collections.abc import Callable, Iterable
+from typing import Any, TypeGuard
 
 WINDOWS = os.name == "nt"
 HERE = pathlib.Path(__file__).resolve().parent
@@ -85,12 +87,12 @@ class Trouble(Exception):
     """One host's failure, in words that hold no ID."""
 
 
-def say(text):
+def say(text: str) -> None:
     with print_lock:
         print(text, flush=True)
 
 
-def clock():
+def clock() -> str:
     return time.strftime("%I:%M%p").lstrip("0").lower()
 
 
@@ -138,7 +140,7 @@ MASKS = [
 ]
 
 
-def mask(text, names=()):
+def mask(text: str, names: Iterable[str] = ()) -> str:
     """Every answer goes through this before it leaves the laptop. A SHA-256 and a git SHA are left as they are."""
     for name in names:
         text = re.sub(re.escape(name), "<alias>", text, flags=re.I)
@@ -155,22 +157,31 @@ def mask(text, names=()):
 # ---- The fleet file ---------------------------------------------------------------------------------------------------
 
 
-def text_of(path):
+def is_list(value: object) -> TypeGuard[list[Any]]:
+    return isinstance(value, list)
+
+
+def is_object(value: object) -> TypeGuard[dict[str, Any]]:
+    """A JSON object, whose names are all text."""
+    return isinstance(value, dict)
+
+
+def text_of(path: pathlib.Path) -> str:
     """On Windows a file cannot be opened at the moment that another program puts a new one in its place."""
-    for left in range(20, -1, -1):
+    for _ in range(20):
         try:
             return path.read_text("utf-8")
         except PermissionError:
-            if not left:
-                raise
             time.sleep(0.1)
+    return path.read_text("utf-8")
 
 
-def read_fleet(path):
+def read_fleet(path: pathlib.Path) -> dict[str, Any]:
     try:
-        fleet = json.loads(text_of(path))
-        card, hosts = fleet["card"], fleet["hosts"]
-        if not (isinstance(card, str) and re.fullmatch(r"[0-9]{4}", card)) or not isinstance(hosts, dict):
+        fleet: Any = json.loads(text_of(path))
+        card: Any = fleet["card"]
+        hosts: Any = fleet["hosts"]
+        if not (isinstance(card, str) and re.fullmatch(r"[0-9]{4}", card)) or not is_object(hosts):
             raise ValueError
         for number, host in hosts.items():
             if (
@@ -182,14 +193,16 @@ def read_fleet(path):
             if host["made"] is not None and datetime.datetime.fromisoformat(host["made"]).tzinfo is None:
                 raise ValueError
     except FileNotFoundError:
-        raise Refused("There is no such fleet file")
+        raise Refused("There is no such fleet file") from None
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
-        raise Refused("The fleet file is cut off, or names something that is no host of a fleet, so nothing was done")
+        raise Refused(
+            "The fleet file is cut off, or names something that is no host of a fleet, so nothing was done"
+        ) from None
     return fleet
 
 
-def numbers_of(text):
-    numbers = []
+def numbers_of(text: str) -> list[str]:
+    numbers: list[str] = []
     for part in text.split(","):
         m = re.fullmatch(r"([0-9]{2,3})(?:-([0-9]{2,3}))?", part.strip())
         first, last = (m[1], m[2] or m[1]) if m else ("1", "0")
@@ -202,7 +215,7 @@ def numbers_of(text):
 class Fleet:
     """The fleet file. Two programs MAY hold it at once, a make and a relay among them, so a change reads it again."""
 
-    def __init__(self, path, new_card=None):
+    def __init__(self, path: str | pathlib.Path, new_card: str | None = None) -> None:
         self.path, self.lock = pathlib.Path(path).resolve(), threading.Lock()
         if new_card is not None:
             if not re.fullmatch(r"[0-9]{4}", new_card):
@@ -213,10 +226,10 @@ class Fleet:
         if new_card not in (None, self.card):
             raise Refused(f"This fleet file is card {self.card}'s")
 
-    def hosts(self):
+    def hosts(self) -> dict[str, Any]:
         return read_fleet(self.path)["hosts"]
 
-    def write(self, fleet):
+    def write(self, fleet: dict[str, Any]) -> None:  # noqa: RET503  # The last turn returns or raises
         part = self.path.with_name(f"{self.path.name}.{uuid.uuid4().hex[:8]}.part")
         with open(part, "w", encoding="utf-8") as f:
             json.dump(fleet, f, indent=1)
@@ -230,9 +243,9 @@ class Fleet:
                     raise
                 time.sleep(0.1)
 
-    def change(self, number, **what):
+    def change(self, number: str, **what: str | None) -> None:
         with self.lock, open(self.path.with_name(self.path.name + ".lock"), "a+b") as other:
-            if WINDOWS:
+            if sys.platform == "win32":
                 import msvcrt
 
                 other.seek(0)
@@ -246,13 +259,13 @@ class Fleet:
             fleet["hosts"][number] = before | what
             self.write(fleet)
 
-    def project(self, number):
+    def project(self, number: str) -> str:
         return f"v{self.card}-win-{number}"
 
-    def alias(self, number):
+    def alias(self, number: str) -> str:
         return f"host-001.{self.project(number)}.project.agentspace"
 
-    def refuse_strangers(self, numbers):
+    def refuse_strangers(self, numbers: Iterable[str]) -> None:
         """One that is not in the file, or is retired, refuses them all."""
         hosts = self.hosts()
         for number in numbers:
@@ -262,10 +275,12 @@ class Fleet:
 
 # ---- The three programs -----------------------------------------------------------------------------------------------
 
-running = set()  # The processes this program started and has not seen end, so that Ctrl+C ends them.
+running: set[subprocess.Popen[bytes]] = (
+    set()
+)  # The processes this program started and has not seen end, so that Ctrl+C ends them.
 
 
-def run(command, given=b"", seconds=120):
+def run(command: list[str], given: bytes = b"", seconds: float = 120) -> tuple[int | None, str, str]:
     """The exit code, or None when it did not end in time, its output and its errors. The output goes to files: a program
     that agentspace leaves at work in the background would hold a pipe open."""
     with tempfile.TemporaryFile() as out, tempfile.TemporaryFile() as err:
@@ -280,21 +295,21 @@ def run(command, given=b"", seconds=120):
             code = None
         finally:
             running.discard(process)
-        texts = []
+        texts: list[str] = []
         for f in (out, err):
             f.seek(0)
             texts.append(f.read().decode("utf-8", "replace"))
-        return code, *texts
+        return code, texts[0], texts[1]
 
 
-def agentspace(what, *args, seconds=120):
+def agentspace(what: str, *args: str, seconds: float = 120) -> Any:
     """The document that the lease CLI answers. An answer that is none is a failure and never taken for an empty one."""
     code, out, err = run([AGENTSPACE, *args], seconds=seconds)
     if code == 0:
         try:
             return json.loads(out)
         except ValueError:
-            raise Trouble(f"{what}: The answer is no JSON document")
+            raise Trouble(f"{what}: The answer is no JSON document") from None
     try:
         why = json.loads(err.strip().splitlines()[-1])["error"]["message"]
     except (ValueError, KeyError, IndexError, TypeError):
@@ -302,12 +317,10 @@ def agentspace(what, *args, seconds=120):
     raise Trouble(f"{what}: {'No end in time' if code is None else f'Exit {code}'}: {mask(why)}")
 
 
-def leases(project):
+def leases(project: str) -> list[dict[str, Any]]:
     document = agentspace("Lease list", "lease", "list", "--project", project)
-    found = document.get("leases") if isinstance(document, dict) else None
-    if not isinstance(found, list) or any(
-        not isinstance(x, dict) or not x.get("id") or not x.get("state") for x in found
-    ):
+    found: Any = document.get("leases") if is_object(document) else None
+    if not is_list(found) or any(not is_object(x) or not x.get("id") or not x.get("state") for x in found):
         raise Trouble("Lease list: The answer has no leases in it")
     return found
 
@@ -315,7 +328,7 @@ def leases(project):
 NOT_WHOLE = "The programs that ask for its lease are older than v1.20, so its name in EC2 will not be whole"
 
 
-def helped(code, out, err):
+def helped(code: int | None, out: str, err: str) -> str:
     """The text that `lease create --help` gave. One that cannot be read is a failure, and never taken for an old CLI's."""
     if code != 0 or "--project <" not in out:
         words = " ".join((err.strip() or out.strip()).split())[-300:] or "it said nothing"
@@ -325,7 +338,7 @@ def helped(code, out, err):
     return out
 
 
-def whose(help_text, card, host):
+def whose(help_text: str, card: str, host: str) -> list[str]:
     """The arguments that say whom a lease's host is for and what it is, as far as the CLI with this help knows them, so that
     its name in EC2 reads `agentspace - project: agentspace - Win/amd64 - #0660-win-11` (D248). new-host-times.py uses it too."""
     if re.search(r"^ *--for <", help_text, re.M):
@@ -333,7 +346,7 @@ def whose(help_text, card, host):
     return ["--label", card] if re.search(r"^ *--label <", help_text, re.M) else []
 
 
-def leased(fleet, number, ttl):
+def leased(fleet: Fleet, number: str, ttl: str) -> None:
     """A ready lease of the host's project: the one that is there, one that is on its way, or a new one."""
     project = fleet.project(number)
     until = time.monotonic() + READY_SECONDS
@@ -365,19 +378,18 @@ def leased(fleet, number, ttl):
         time.sleep(PAUSE)
         lease = agentspace("Lease get", "lease", "get", lease["id"])
     if lease.get("state") != "ready":
-        reasons = "; ".join(
-            str(r.get("message", r)) if isinstance(r, dict) else str(r) for r in lease.get("reasons") or []
-        )
+        given: list[Any] = lease.get("reasons") or []
+        reasons = "; ".join(str(r.get("message", r)) if is_object(r) else str(r) for r in given)
         raise Trouble(f"Its lease is {lease.get('state')}. {mask(reasons)}".strip())
 
 
-def on_host(alias, script, seconds):
+def on_host(alias: str, script: bytes, seconds: float) -> tuple[int | None, str]:
     """A PowerShell script on a host, as agent: its exit code, or None, and its text, not masked yet."""
     code, out, err = run([SSH, *OPTIONS, alias, BOOTSTRAP], given=script.rstrip() + b"\n#fleet-end", seconds=seconds)
     return code, out + ("\n[stderr]\n" + err if err.strip() else "")
 
 
-def answers(alias):
+def answers(alias: str) -> None:
     until = time.monotonic() + ANSWER_SECONDS
     while True:
         code, _, _ = run([SSH, *OPTIONS, alias, "echo ok"], seconds=150)
@@ -388,20 +400,20 @@ def answers(alias):
         time.sleep(min(3, PAUSE))
 
 
-def wake(fleet, number, ttl="8h"):
+def wake(fleet: Fleet, number: str, ttl: str = "8h") -> str:
     leased(fleet, number, ttl)
     answers(fleet.alias(number))
     return "Awake"
 
 
-def release(fleet, number):
+def release(fleet: Fleet, number: str) -> str:
     for lease in leases(fleet.project(number)):
         if lease["state"] != "released":
             agentspace("Lease release", "lease", "release", lease["id"], seconds=300)
     return "Its leases are released, so it stops"
 
 
-def set_up(fleet, number):
+def set_up(fleet: Fleet, number: str) -> str:
     for name, seconds in (("windows-fleet-tools.ps1", 3000), ("windows-fleet-user.ps1", 600)):
         code, text = on_host(fleet.alias(number), (HERE / name).read_bytes(), seconds)
         if code != 0:
@@ -413,7 +425,7 @@ def set_up(fleet, number):
     return "Set up"
 
 
-def make(fleet, number, ttl, awake):
+def make(fleet: Fleet, number: str, ttl: str, awake: bool) -> str:
     host = fleet.hosts()[number]
     if host["state"] == "set up":
         return "It is set up already, and was left alone"
@@ -438,14 +450,14 @@ def make(fleet, number, ttl, awake):
         answers(fleet.alias(number))
         set_up(fleet, number)
     except Trouble as e:
-        raise Trouble(f"{e}. It is still awake: run make again, or put it to sleep")
+        raise Trouble(f"{e}. It is still awake: run make again, or put it to sleep") from None
     if awake:
         return "Set up, and awake"
     release(fleet, number)
     return "Set up, and asleep"
 
 
-def retire(fleet, number):
+def retire(fleet: Fleet, number: str) -> str:
     release(fleet, number)
     project = fleet.project(number)
     code, out, err = run(
@@ -459,25 +471,27 @@ def retire(fleet, number):
     return "Retired"
 
 
-def every(fleet, numbers, work, at_once=None, gap=0.0):
+def every(
+    fleet: Fleet, numbers: list[str], work: Callable[[str], str], at_once: int | None = None, gap: float = 0.0
+) -> int:
     """The work for each host, in waves of at_once, each start a gap after the one before. A failure is named and holds
     nothing up. The threads are daemons, so that Ctrl+C ends the program at once."""
-    failed = []
+    failed: list[str] = []
 
-    def one(number):
+    def one(number: str) -> None:
         try:
             done = work(number)
             say(f"{clock()} {number}: {done}")  # The time that it ended, not the time that it began.
         except (Trouble, Refused) as e:
             failed.append(number)
             say(f"{clock()} {number}: FAILED. {e}")
-        except Exception as e:
+        except Exception as e:  # noqa: BLE001  # It is named, and holds nothing up
             failed.append(number)
             say(f"{clock()} {number}: FAILED. {type(e).__name__}: {mask(str(e))}")
 
     size = at_once or len(numbers)
     for start in range(0, len(numbers), size):
-        threads = []
+        threads: list[threading.Thread] = []
         for number in numbers[start : start + size]:
             if threads and gap:
                 time.sleep(gap)
@@ -492,10 +506,12 @@ def every(fleet, numbers, work, at_once=None, gap=0.0):
     return 1 if failed else 0
 
 
-def status(fleet):
-    hosts, lines, bad = fleet.hosts(), {}, []
+def status(fleet: Fleet) -> int:
+    hosts = fleet.hosts()
+    lines: dict[str, str] = {}
+    bad: list[str] = []
 
-    def look(number):
+    def look(number: str) -> None:
         host, age = hosts[number], None
         if host["made"]:
             age = int(
@@ -527,22 +543,26 @@ def status(fleet):
 
 
 class Relay:
-    def __init__(self, fleet, source, feed_command):
+    def __init__(self, fleet: Fleet, source: str, feed_command: str) -> None:
         self.fleet, self.source, self.command = fleet, source, feed_command
-        self.me, self.feed, self.connection = uuid.uuid4().hex, None, 0
-        self.lock, self.lanes, self.seen = threading.RLock(), {}, set()
-        self.answered = collections.OrderedDict()  # The newest answers, each with the connection it went over.
+        self.me, self.connection = uuid.uuid4().hex, 0
+        self.feed: subprocess.Popen[bytes] | None = None
+        self.lock = threading.RLock()
+        self.lanes: dict[tuple[str, str], queue.Queue[dict[str, Any]]] = {}
+        self.seen: set[str] = set()
+        # The newest answers, each with the connection it went over: a pair of the document and that number.
+        self.answered: collections.OrderedDict[str, list[Any]] = collections.OrderedDict()
 
-    def write(self, document):
+    def write(self, document: dict[str, Any]) -> int | None:
         with self.lock:
             try:
-                self.feed.stdin.write((json.dumps(document) + "\n").encode())
-                self.feed.stdin.flush()
+                self.feed.stdin.write((json.dumps(document) + "\n").encode())  # pyright: ignore[reportOptionalMemberAccess]  # AttributeError is caught: no connection
+                self.feed.stdin.flush()  # pyright: ignore[reportOptionalMemberAccess]  # AttributeError is caught below
                 return self.connection
             except (OSError, ValueError, AttributeError):
                 return None  # The connection is gone. The next one sends it.
 
-    def answer(self, job, code, seconds, text):
+    def answer(self, job: dict[str, Any], code: int, seconds: float, text: str) -> None:
         text = mask(text, [self.source])
         if len(text) > MOST_TEXT:
             text = f"{text[: MOST_TEXT // 2]}\n[Cut: {len(text) - MOST_TEXT} characters are left out here]\n{text[-MOST_TEXT // 2 :]}"
@@ -560,9 +580,9 @@ class Relay:
                 self.answered.popitem(last=False)
         say(f"{clock()} {mask(str(job.get('host')))} {job['id']}: exit {code} after {seconds:.0f} s")
 
-    def take(self, job):
+    def take(self, job: Any) -> None:
         """One line of the feed. It MAY hold anything, so each thing in it is looked at before it is used."""
-        name = job.get("id") if isinstance(job, dict) else None
+        name: Any = job.get("id") if is_object(job) else None
         if not isinstance(name, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", name):
             return
         with self.lock:
@@ -580,7 +600,7 @@ class Relay:
             self.lanes[key].put(job)
         threading.Thread(target=self.work, args=(key,), daemon=True).start()
 
-    def work(self, key):
+    def work(self, key: tuple[str, str]) -> None:
         """One lane of one host, until it has nothing left."""
         while True:
             with self.lock:
@@ -594,14 +614,14 @@ class Relay:
                 code, text = self.do(job)
             except (Trouble, Refused) as e:
                 code, text = 1 if isinstance(e, Trouble) else -2, f"{e}\n"
-            except Exception as e:
+            except Exception as e:  # noqa: BLE001  # A job MUST be answered, whatever becomes of it
                 code, text = -2, f"The relay failed: {type(e).__name__}\n"
             self.answer(job, code, time.monotonic() - began, text)
 
-    def do(self, job):
+    def do(self, job: dict[str, Any]) -> tuple[int, str]:
         number, act = job.get("host"), job.get("act")
         host = self.fleet.hosts().get(number) if isinstance(number, str) else None
-        if not host or host["state"] == "retired":
+        if not isinstance(number, str) or not host or host["state"] == "retired":
             return -3, "No such host here\n"
         if act is not None:
             if act not in ("wake", "sleep"):
@@ -617,7 +637,7 @@ class Relay:
             return -1, text + "\n[No end in time. The script MAY still run on the host]\n"
         return code, text
 
-    def serve(self):
+    def serve(self) -> int:
         """Opens the feed again whenever it ends, until Ctrl+C or until another relay has taken the spool over."""
         while True:
             with self.lock:
@@ -638,17 +658,17 @@ class Relay:
                 for done in self.answered.values():
                     if done[1] is None:
                         done[1] = self.write(done[0])
-            for line in self.feed.stdout:
+            for line in self.feed.stdout:  # pyright: ignore[reportOptionalIterable]  # It was opened with a pipe
                 try:
-                    job = json.loads(line)
+                    job: Any = json.loads(line)
                 except ValueError:
                     continue
-                if isinstance(job, dict) and job.get("note") == "Another feed serves this spool now":
+                if is_object(job) and job.get("note") == "Another feed serves this spool now":
                     say(f"{clock()} Another relay took this spool over, so this one ends")
                     return 1
                 self.take(job)
             try:
-                self.feed.stdin.close()
+                self.feed.stdin.close()  # pyright: ignore[reportOptionalMemberAccess]  # It was opened with a pipe
             except OSError:
                 pass
             code = self.feed.wait()
@@ -660,11 +680,11 @@ class Relay:
 # ---- The command line -------------------------------------------------------------------------------------------------
 
 
-def main():
+def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     commands = ap.add_subparsers(dest="command", required=True)
 
-    def command(name, words, hosts=True, card=False):
+    def command(name: str, words: str, hosts: bool = True, card: bool = False) -> argparse.ArgumentParser:
         c = commands.add_parser(name, help=words, description=words)
         c.add_argument("--fleet", required=True, metavar="FILE", help="the fleet file")
         if card:
@@ -744,5 +764,5 @@ def main():
 
 if __name__ == "__main__":
     for stream in (sys.stdout, sys.stderr):
-        stream.reconfigure(encoding="utf-8", errors="replace")
+        stream.reconfigure(encoding="utf-8", errors="replace")  # pyright: ignore[reportAttributeAccessIssue, reportUnknownMemberType]  # A real one has it
     sys.exit(main())

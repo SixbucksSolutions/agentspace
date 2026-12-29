@@ -32,9 +32,9 @@ written. Exit 2: refused before anything was made.
 
 import argparse
 import base64
-import collections
 import datetime
 import ipaddress
+import itertools
 import json
 import os
 import pathlib
@@ -49,6 +49,8 @@ import sys
 import tempfile
 import threading
 import time
+from collections.abc import Callable
+from typing import Any, NamedTuple, NoReturn, TypeGuard, TypeVar, cast
 
 HERE = pathlib.Path(__file__).resolve().parent
 INFRA = HERE.parent.parent / "infra"
@@ -126,22 +128,36 @@ class Cut(Exception):
     """A signal came, so no further step starts. Raised by the steps' own calls, never by the handler."""
 
 
-def dig(value, *path):
+T = TypeVar("T")
+# A JSON value that is looked into further, so that what it holds has a type.
+Json = dict[str, Any] | list[Any] | str | int | float | bool | None
+
+
+def is_list(value: object) -> TypeGuard[list[Any]]:
+    return isinstance(value, list)
+
+
+def is_object(value: object) -> TypeGuard[dict[str, Any]]:
+    """A JSON object, whose names are all text."""
+    return isinstance(value, dict)
+
+
+def dig(value: Any, *path: str | int) -> Any:
     """The member at `path`, or None when any part of the way is not there or not of its form."""
     for part in path:
         if isinstance(part, int):
-            value = value[part] if isinstance(value, list) and len(value) > part else None
+            value = value[part] if is_list(value) and len(value) > part else None
         else:
-            value = value.get(part) if isinstance(value, dict) else None
+            value = value.get(part) if is_object(value) else None
     return value
 
 
-def items(value, *path):
+def items(value: Any, *path: str | int) -> list[Any]:
     found = dig(value, *path)
-    return found if isinstance(found, list) else []
+    return found if is_list(found) else []
 
 
-def text_at(value, *path):
+def text_at(value: Any, *path: str | int) -> str | None:
     found = dig(value, *path)
     return found if isinstance(found, str) and found else None
 
@@ -156,8 +172,10 @@ MASKS = [
         r"\b[a-z][a-z0-9+.-]*://\S+",  # URLs
         r"\barn:[^\s\"'<>()\[\]{}]+",  # ARNs
         # Windows homes, and the same as a POSIX shell on Windows writes them
-        r"(?:[A-Z]:|(?<![\w.])(?:/mnt|/cygdrive)?/[A-Z])[\\/]+Users[\\/]+"
-        r"(?:[^\\/:\"'<>|\r\n]+[\\/]+)*[^\\/\s:\"'<>|]*",
+        (
+            r"(?:[A-Z]:|(?<![\w.])(?:/mnt|/cygdrive)?/[A-Z])[\\/]+Users[\\/]+"
+            r"(?:[^\\/:\"'<>|\r\n]+[\\/]+)*[^\\/\s:\"'<>|]*"
+        ),
         r"(?<![\w.])/(?:home|Users)/[^\s:\"'<>]+",  # Other homes
         r"(?<![\w./])/root(?:/[^\s:\"'<>]*)?(?!\w)",
         r"[\w.+%-]+@[\w-]+(?:\.[\w-]+)+",  # Email addresses
@@ -179,7 +197,7 @@ WORD = r"(?:[a-z]{1,20}\d{0,2}|(?:[A-Z][a-z]{2,14})+|[A-Z]{1,15}|\d{1,8}[a-z]?)"
 PLAIN = re.compile(rf"-*(?:{WORD}(?:-+{WORD})*)?-*|[A-Z]{{2,12}}(?:_[A-Z]{{2,12}})+")
 
 
-def home_folders():
+def home_folders() -> list[str]:
     found = {os.environ.get("USERPROFILE", ""), os.environ.get("HOME", "")}
     try:
         found.add(str(pathlib.Path.home()))
@@ -192,19 +210,19 @@ class Mask:
     """Takes out of a line what names the account, its things or the person. The names that this check gives
     its things stay, this run's and any other's."""
 
-    def __init__(self, run):
+    def __init__(self, run: str) -> None:
         self.own = re.compile(
             rf"({PREFIX}(?:{re.escape(run)}|{A_RUN})(?:-(?:network|host|requests|control|disk))?(?![A-Za-z0-9]))"
         )
         self.homes = [re.compile(re.escape(home) + r"[^\s:\"'<>]*", re.IGNORECASE) for home in home_folders()]
-        self.profile = None
+        self.profile: re.Pattern[str] | None = None
 
-    def hide_profile(self, name):
+    def hide_profile(self, name: str) -> None:
         """From here on the profile signed in to is taken out too: a person's own word, unless it is `default`."""
         if name != "default":
             self.profile = re.compile(rf"(?<!\w){re.escape(name)}(?!\w)", re.IGNORECASE)
 
-    def __call__(self, text):
+    def __call__(self, text: str) -> str:
         text = " ".join(re.sub(r"[\x00-\x1f\x7f-\x9f]", " ", text).split())
         for pattern in self.homes + MASKS:
             text = pattern.sub("<...>", text)
@@ -216,7 +234,7 @@ class Mask:
         return text.encode("ascii", "replace").decode("ascii")
 
     @staticmethod
-    def _ipv6(match):
+    def _ipv6(match: re.Match[str]) -> str:
         found = match.group()
         address = found.rstrip(".") if found.endswith("::") else found.rstrip(".:")
         try:
@@ -225,7 +243,7 @@ class Mask:
             return found
         return "<...>" + found[len(address) :]
 
-    def _long_run(self, match):
+    def _long_run(self, match: re.Match[str]) -> str:
         # The odd parts are the run's own names, each read apart from what AWS adds to one.
         parts = self.own.split(match.group())
         return "".join(p if i % 2 or PLAIN.fullmatch(p) else "<...>" for i, p in enumerate(parts))
@@ -242,7 +260,7 @@ REFUSALS = re.compile(
 )
 
 
-def is_refusal(text):
+def is_refusal(text: str) -> bool:
     low = text.lower()
     return bool(REFUSALS.search(text)) or ("security token" in low and ("invalid" in low or "expired" in low))
 
@@ -250,15 +268,15 @@ def is_refusal(text):
 class Answer:
     """What one AWS CLI process answered. `code` is None when it did not end by itself."""
 
-    def __init__(self, code, out="", err="", role_not_taken=False):
+    def __init__(self, code: int | None, out: str = "", err: str = "", role_not_taken: bool = False) -> None:
         self.code, self.out, self.err, self.role_not_taken = code, out, err, role_not_taken
 
     @property
-    def ok(self):
+    def ok(self) -> bool:
         return self.code == 0
 
     @property
-    def json(self):
+    def json(self) -> Any:
         """The answer, or None for one that is empty or not JSON."""
         try:
             return json.loads(self.out)
@@ -266,11 +284,11 @@ class Answer:
             return None
 
     @property
-    def reason(self):
+    def reason(self) -> str:
         return self.err.strip() or self.out.strip() or f"The AWS CLI failed with exit code {self.code} and said nothing"
 
     @property
-    def result(self):
+    def result(self) -> str:
         if self.ok:
             return WORKED
         return REFUSED if self.role_not_taken or is_refusal(self.reason) else FAILED
@@ -281,7 +299,7 @@ class Answer:
 # ---------------------------------------------------------------------------------------------------------
 
 
-def settings_file():
+def settings_file() -> pathlib.Path | None:
     named = os.environ.get("AWS_CONFIG_FILE")
     if named is not None:
         return pathlib.Path(named) if named else None
@@ -289,7 +307,7 @@ def settings_file():
     return pathlib.Path(home) / ".aws" / "config" if home else None
 
 
-def is_profile_header(line, profile):
+def is_profile_header(line: str, profile: str) -> bool:
     if not line.startswith("[") or "]" not in line:
         return False
     header = line[1 : line.rindex("]")].rstrip(" \t")
@@ -304,7 +322,7 @@ def is_profile_header(line, profile):
     return name == profile
 
 
-def has_profile(profile):
+def has_profile(profile: str) -> bool:
     """Whether the settings hold the profile's header. Nothing else read from the file leaves this function."""
     path = settings_file()
     try:
@@ -319,7 +337,7 @@ def has_profile(profile):
 # ---------------------------------------------------------------------------------------------------------
 
 
-def aws_program():
+def aws_program() -> list[str]:
     """The start of the command line, or Refuse."""
     named = os.environ.get("AGENTSPACE_AWS_CMD", "")
     if named.strip():
@@ -335,7 +353,7 @@ def aws_program():
     return [found]
 
 
-def child_environment(session=None):
+def child_environment(session: dict[str, str] | None = None) -> dict[str, str]:
     env = dict(os.environ)
     if WINDOWS:
         env["PATH"] = PLUGIN_FOLDER + os.pathsep + env.get("PATH", "")
@@ -356,11 +374,12 @@ class Job:
 
     refused = False  # Of the class: whether Windows ever put a call in no job, which is said.
 
-    def __init__(self, child):
+    def __init__(self, child: subprocess.Popen[bytes]) -> None:
         import ctypes
         from ctypes import wintypes
 
-        kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+        # Windows alone has WinDLL, so what it gives has no type here.
+        kernel = cast("Any", ctypes.WinDLL("kernel32", use_last_error=True))  # pyright: ignore[reportAttributeAccessIssue, reportUnknownMemberType]  # Windows alone has it
         for name, answer, *takes in (
             ("CreateJobObjectW", wintypes.HANDLE, ctypes.c_void_p, wintypes.LPCWSTR),
             ("AssignProcessToJobObject", wintypes.BOOL, wintypes.HANDLE, wintypes.HANDLE),
@@ -373,22 +392,22 @@ class Job:
         self.handle = kernel.CreateJobObjectW(None, None)
         # By the handle that Popen holds, never by the process's number. One that has ended already is not taken.
         if (
-            not (self.handle and kernel.AssignProcessToJobObject(self.handle, int(child._handle)))
+            not (self.handle and kernel.AssignProcessToJobObject(self.handle, int(cast("Any", child)._handle)))  # noqa: SLF001  # Popen gives its handle no other way
             and child.poll() is None
         ):
             Job.refused = True
 
-    def end(self):
+    def end(self) -> None:
         if self.handle:
             self.kernel.TerminateJobObject(self.handle, 1)
 
-    def close(self):
+    def close(self) -> None:
         if self.handle:
             self.kernel.CloseHandle(self.handle)
             self.handle = None
 
 
-def end_child(child, job):
+def end_child(child: subprocess.Popen[bytes], job: Job | None) -> None:
     """Ends the process, which has not been waited for, and what it started.
 
     A process MUST NOT be ended by a number that can be somebody else's by then: a system gives a number out
@@ -421,7 +440,9 @@ def end_child(child, job):
         pass
 
 
-def run_process(command, env, bound, until, watch):
+def run_process(
+    command: list[str], env: dict[str, str], bound: float, until: bytes | None, watch: Callable[[], bool]
+) -> Answer:
     """Runs one AWS CLI process and returns its answer.
 
     The output goes to memory alone, since one of these answers is a session. With `until`, the process keeps an
@@ -431,26 +452,29 @@ def run_process(command, env, bound, until, watch):
     # Ctrl+C reaches every process of the console's group, so a child gets a group of its own. Ctrl+Break and the
     # window's closing reach every process on the console, whatever its group, so on Windows it gets no console
     # of ours either: a short call MUST be let end, and one of the removal's MUST NOT be cut.
-    group = (
-        {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP | subprocess.CREATE_NO_WINDOW}
+    group: dict[str, Any] = (  # Popen's options, which differ by system.
+        {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP | subprocess.CREATE_NO_WINDOW}  # pyright: ignore[reportAttributeAccessIssue, reportUnknownMemberType]  # Windows alone has it
         if WINDOWS
         else {"start_new_session": True}
     )
     try:
-        child = subprocess.Popen(
-            command,
-            env=env,
-            stdin=subprocess.PIPE if until else subprocess.DEVNULL,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            **group,
+        child = cast(
+            "subprocess.Popen[bytes]",  # With `**group`, pyright cannot tell that it is opened for bytes.
+            subprocess.Popen(
+                command,
+                env=env,
+                stdin=subprocess.PIPE if until else subprocess.DEVNULL,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                **group,
+            ),
         )
     except OSError:
         return Answer(None, err="The AWS CLI could not be started")
     job = None
     out, err = bytearray(), bytearray()
 
-    def read(stream, into):
+    def read(stream: Any, into: bytearray) -> None:  # Any: a pipe's reader has read1, and IO[bytes] does not say it
         try:
             while True:
                 chunk = stream.read1(65536)
@@ -503,7 +527,7 @@ def run_process(command, env, bound, until, watch):
     if until and until in out:
         return Answer(0)
     if ended_for == "cut":
-        raise Cut()
+        raise Cut
     if ended_for == "time":
         return Answer(None, err=f"No answer in {bound:g} seconds")
     out_text, err_text = out.decode("utf-8", "replace"), err.decode("utf-8", "replace")
@@ -520,7 +544,15 @@ def run_process(command, env, bound, until, watch):
 # Every step, in order: its method, its kind and case, what it needs, and the repeated reads it makes for
 # another case. A step with no kind of its own has no line. A case is settled, and its line printed, after the
 # last step that names it. A need is a fact that an earlier step found, in the words its line gives.
-Step = collections.namedtuple("Step", "method kind case needs reads", defaults=(None, None, (), ()))
+
+
+class Step(NamedTuple):
+    method: str
+    kind: str | None = None
+    case: str | None = None
+    needs: tuple[str, ...] = ()
+    reads: tuple[str, ...] = ()
+
 
 HOST, NETWORK, REQUESTS_STACK = "a host's stack", "a network's stack", "the requests stack"
 DISKS = ("ec2 describe-volumes",)
@@ -595,10 +627,12 @@ STACK_PARTS = ("host", "requests", "network", "control")
 ENDING = {"sts assume-role": "the role's name", "configure get": "a profile", "signin list-sessions": "a region"}
 
 
-def read_list():
+def read_list() -> dict[str, tuple[str, list[str]]]:
     """The list as {kind: (route, [case])}. It and STEPS MUST name the same cases, or nothing is asked."""
     try:
-        listed = {c["kind"]: (c["route"], list(c["cases"])) for c in json.loads(CALLS.read_text("utf-8"))["calls"]}
+        listed: dict[str, tuple[str, list[str]]] = {
+            c["kind"]: (c["route"], list(c["cases"])) for c in json.loads(CALLS.read_text("utf-8"))["calls"]
+        }
     except (OSError, ValueError, KeyError, TypeError):
         raise Refuse("The list of calls, aws-calls.json, could not be read") from None
     made = {(s.kind, s.case or (listed.get(s.kind, ("", [""]))[1] + [""])[0]) for s in STEPS if s.kind}
@@ -611,25 +645,25 @@ def read_list():
     return listed
 
 
-def host_template_before_requests(text):
+def host_template_before_requests(text: str) -> str | None:
     """infra/agentspace.yaml without its `agentspace-requests` policy, so that adding it back changes the role."""
     block = re.compile(r"^        - PolicyName: agentspace-requests\n(?:          .*\n)+", re.MULTILINE)
     changed, count = block.subn("", text)
     return changed if count == 1 else None
 
 
-def made_up_public_key():
+def made_up_public_key() -> str:
     """An ssh-ed25519 public key of random bytes, whose private key nobody has."""
     name = b"ssh-ed25519"
     blob = struct.pack(">I", len(name)) + name + struct.pack(">I", 32) + os.urandom(32)
     return f"{name.decode()} {base64.b64encode(blob).decode()}"
 
 
-def clock_text(moment):
+def clock_text(moment: datetime.datetime) -> str:
     return f"{moment.hour % 12 or 12}:{moment.minute:02d}{'am' if moment.hour < 12 else 'pm'}"
 
 
-def number_from(name, default):
+def number_from(name: str, default: T) -> float | T:
     try:
         value = float(os.environ.get(name, ""))
     except ValueError:
@@ -637,11 +671,11 @@ def number_from(name, default):
     return value if 0 <= value < 1e6 else default
 
 
-def region_words(region):
+def region_words(region: str) -> str:
     return "" if region == DEFAULT_REGION else f" --region {region}"
 
 
-def region_of(role):
+def region_of(role: Any) -> str | None:
     """The region that a role of this check says its run was in, or None."""
     said = re.fullmatch(f"{ROLE_WORDS}({A_REGION})(?:, changed)?", text_at(role, "Description") or "")
     return said.group(1) if said else None
@@ -651,7 +685,7 @@ class Check:
     dry = False
     unwritten = False  # Of the class: main answers for a line that any of them could not write.
 
-    def __init__(self, region, run, aws):
+    def __init__(self, region: str, run: str, aws: list[str]) -> None:
         self.region, self.run, self.aws = region, run, aws
         self.own = f"{PREFIX}{run}"
         self.host_name = f"agentspace-host-{self.own}"
@@ -659,10 +693,13 @@ class Check:
         self.region_words = region_words(region)
         self.pause_seconds = number_from("AGENTSPACE_CHECK_PAUSE", 10.0)
         self.call_seconds = number_from("AGENTSPACE_CHECK_CALL_SECONDS", None)
-        self.listed = {}
-        self.facts, self.notes, self.settled = {}, {}, {}
-        self.templates = {}
-        self.issued_at = self.started_age = None
+        self.listed: dict[str, tuple[str, list[str]]] = {}
+        self.facts: dict[str, Any] = {}  # What each step found: of many kinds, by the words of the need
+        self.notes: dict[tuple[str, str], dict[str, tuple[str, str]]] = {}
+        self.settled: dict[tuple[str, str], str] = {}
+        self.templates: dict[str, str] = {}
+        self.issued_at: int | None = None
+        self.started_age = 0.0  # Set by run_all, before anything reads it.
         self.profile = "default"  # The profile signed in to.
         self.found = False  # Whether the removal saw anything of this run.
         self.signals = self.signals_said = 0
@@ -674,7 +711,7 @@ class Check:
 
     # --- Lines ---------------------------------------------------------------------------------------------
 
-    def say(self, line):
+    def say(self, line: str) -> None:
         # A closed window or pipe MUST NOT stop the removal.
         try:
             sys.stdout.write(self.mask(line) + "\n")
@@ -686,26 +723,26 @@ class Check:
             except OSError:
                 pass
 
-    def age_text(self, age):
+    def age_text(self, age: float) -> str:
         minutes = max(0, int(age)) // 60
         return f"{minutes // 60} h {minutes % 60:02d} min"
 
-    def age(self):
-        return time.time() - self.issued_at
+    def age(self) -> float:
+        return time.time() - cast("int", self.issued_at)  # It is read before any line tells an age.
 
-    def the_case(self, kind, case=None):
+    def the_case(self, kind: str, case: str | None = None) -> tuple[str, str]:
         return kind, case or self.listed[kind][1][0]
 
-    def note(self, kind, result, reason="", case=None, part=""):
+    def note(self, kind: str, result: str, reason: str = "", case: str | None = None, part: str = "") -> None:
         """What one call of a case came to. A refusal stays; else the last call of each part counts."""
         parts = self.notes.setdefault(self.the_case(kind, case), {})
         if parts.get(part, ("",))[0] != REFUSED:
             parts[part] = (result, reason)
 
-    def note_answer(self, kind, answer, case=None, part=""):
+    def note_answer(self, kind: str, answer: Answer, case: str | None = None, part: str = "") -> None:
         self.note(kind, answer.result, "" if answer.ok else answer.reason, case, part)
 
-    def settle(self, kind, case=None, otherwise="nothing was asked"):
+    def settle(self, kind: str, case: str | None = None, otherwise: str = "nothing was asked") -> None:
         key = kind, case = self.the_case(kind, case)
         if key in self.settled or not self.reporting:
             return
@@ -727,7 +764,7 @@ class Check:
     def listen(self):
         """The handler only counts: raising or printing in it could break a removal half way."""
 
-        def heard(_number, _frame):
+        def heard(_number: int, _frame: object) -> None:
             self.signals += 1
 
         for name in ("SIGINT", "SIGTERM", "SIGHUP", "SIGBREAK"):
@@ -752,7 +789,7 @@ class Check:
         while True:
             self.answer_signals()
             if self.cut_now:
-                raise Cut()
+                raise Cut
             left = end - time.monotonic()
             if left <= 0:
                 return
@@ -760,7 +797,15 @@ class Check:
 
     # --- Calls ---------------------------------------------------------------------------------------------
 
-    def call(self, kind, *args, region=None, profile=None, session=None, until=None):
+    def call(
+        self,
+        kind: str,
+        *args: str,
+        region: str | None = None,
+        profile: str | None = None,
+        session: dict[str, str] | None = None,
+        until: bytes | None = None,
+    ) -> Answer:
         """One AWS CLI call, its arguments in the order the programs give them (docs/operator.md)."""
         service, operation, *waiter = kind.split()
         line = [service, operation]
@@ -773,12 +818,14 @@ class Check:
             line += ["--profile", profile]
         line += [*waiter, *args]
         if self.cut_now:
-            raise Cut()
+            raise Cut
         self.answer_signals()
         return self.start(kind, line, session, until, long=bool(waiter) or kind == "cloudformation deploy")
 
-    def start(self, _kind, line, session, until, long):
-        def watch():
+    def start(
+        self, _kind: str, line: list[str], session: dict[str, str] | None, until: bytes | None, long: bool
+    ) -> Answer:
+        def watch() -> bool:
             self.answer_signals()
             # A short call is let end, so that what it made is known to AWS under its name.
             return self.cut_now and (long or until is not None)
@@ -786,7 +833,7 @@ class Check:
         bound = self.call_seconds if self.call_seconds is not None else (2400 if long else 120)
         return run_process(self.aws + line, child_environment(session), bound, until, watch)
 
-    def take_role(self):
+    def take_role(self) -> tuple[dict[str, str] | None, str | None]:
         """A new session of agentspace-stacks as (environment, None), or (None, why it could not be taken)."""
         name = self.call("configure get", "role_arn", "--profile", STACKS)
         role = name.out.strip()
@@ -814,9 +861,10 @@ class Check:
             self.note("sts assume-role", FAILED, why)
             return None, why
         self.note("sts assume-role", WORKED)
-        return dict(zip(("AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY", "AWS_SESSION_TOKEN"), values)), None
+        session = dict(zip(("AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY", "AWS_SESSION_TOKEN"), values, strict=True))
+        return cast("dict[str, str]", session), None  # Each was just seen to be text.
 
-    def call_stack(self, kind, *args, as_sign_in):
+    def call_stack(self, kind: str, *args: str, as_sign_in: bool) -> Answer:
         """A deploy or a delete, in a new session of the role unless `as_sign_in` or the profile is not there."""
         if as_sign_in or not self.stacks_profile:
             return self.call(kind, *args)
@@ -833,7 +881,7 @@ class Check:
             if held:
                 answer = self.call("configure get", "source_profile", "--profile", profile)
                 # The AWS CLI says nothing of a value that is not there.
-                if answer.code is None or not answer.ok and answer.err.strip():
+                if answer.code is None or (not answer.ok and answer.err.strip()):
                     raise Refuse("The profile signed in to could not be read, so nothing was asked")
                 if answer.out.strip():
                     self.profile = answer.out.strip()
@@ -864,7 +912,7 @@ class Check:
                 "was asked. Set it to the source_profile of the settings"
             )
 
-    def read_age(self):
+    def read_age(self) -> tuple[int | None, str | None, str | None]:
         """When the newest sign-in was issued and by which client, as (seconds, client, None), or (None, None, why
         it could not be read) (P7)."""
         profile = ["--profile", self.profile] if self.profile != "default" else []
@@ -895,22 +943,31 @@ class Check:
 
     # --- The steps -----------------------------------------------------------------------------------------
 
-    def ask(self, kind, *args, tries=1, again=None, **options):
+    def ask(
+        self,
+        kind: str,
+        *args: str,
+        tries: int = 1,
+        again: str | None = None,
+        **options: Any,  # Any: what `call` takes
+    ) -> Answer:
         """A step's own call, noted. A failure that `again` finds passing is asked again, up to `tries` times."""
-        for left in reversed(range(tries)):
+        left = tries
+        while True:
+            left -= 1
             answer = self.call(kind, *args, **options)
             self.note_answer(kind, answer)
-            if answer.result != FAILED or not left or (again and not re.search(again, answer.reason)):
+            if answer.result != FAILED or left <= 0 or (again and not re.search(again, answer.reason)):
                 return answer
             self.pause()
 
-    def want(self, kind, value, member):
+    def want(self, kind: str, value: T, member: str) -> T:
         """`value`, or None with the case noted as failed, for an answer that lacks what it is asked for."""
         if value is None:
             self.note(kind, FAILED, f"The answer held no {member}")
         return value
 
-    def fact(self, name, value=True):
+    def fact(self, name: str, value: object = True) -> None:
         if value is not None:
             self.facts[name] = value
 
@@ -923,7 +980,8 @@ class Check:
         """An earlier run's things MUST stop this one: they cost money, and a person may take this run's last line
         for theirs. Nothing of them is removed here, since that run may still be under way. The answers name
         everything in the account, so a name without the prefix MUST go no further than `names`."""
-        found, regions = [], {}
+        found: list[tuple[str, str]] = []
+        regions: dict[str | None, str | None] = {}
         for what, kind, args, member, name_at in (
             ("stack", "cloudformation describe-stacks", (), "Stacks", "StackName"),
             (
@@ -936,7 +994,7 @@ class Check:
             ("role", "iam list-roles", (), "Roles", "RoleName"),
         ):
             answer = self.call(kind, *args)
-            things = dig(answer.json, member) if answer.ok else None
+            things: Json = dig(answer.json, member) if answer.ok else None
             names = (
                 [None]
                 if not isinstance(things, list)
@@ -949,12 +1007,12 @@ class Check:
             if None in names:
                 why = self.mask(f"The answer held no {member} that can be read" if answer.ok else answer.reason)
                 raise Refuse(f"What an earlier run left could not be looked for, so nothing was made: {why[:300]}")
-            found += [(what, name) for name in names if name.startswith(PREFIX)]
+            found += [(what, name) for name in names if name and name.startswith(PREFIX)]
             if what == "role":
                 regions = {text_at(role, "RoleName"): region_of(role) for role in items(answer.json, member)}
         if not found:
             return
-        runs = {}
+        runs: dict[str, set[str]] = {}
         for what, name in sorted(found):
             # A host's own role has a name of CloudFormation's making: its stack's, `Role`, and a random end.
             part = {"stack": f"-(?:{'|'.join(STACK_PARTS)})", "disk": "-disk", "role": "(?:-host-Role-[A-Za-z0-9]+)?"}[
@@ -978,22 +1036,22 @@ class Check:
         raise Refuse("Things of an earlier run are there, so nothing was made")
 
     @staticmethod
-    def disk_name(disk):
+    def disk_name(disk: Any) -> str | None:
         """The disk's Name, when both its tags are as a run gives them, for the removal finds it by both."""
         tags = {text_at(t, "Key"): text_at(t, "Value") for t in items(disk, "Tags")}
         project, name = tags.get("agentspace-project"), tags.get("Name")
         return name if project and name == f"{project}-disk" else project
 
-    def list_topics(self):
+    def list_topics(self) -> tuple[list[str] | None, str | None]:
         """(the ARN of every topic in the region, None), or (None, why) for an answer that does not say."""
         answer = self.call("sns list-topics")
-        listed = dig(answer.json, "Topics") if answer.ok else None
+        listed: Json = dig(answer.json, "Topics") if answer.ok else None
         names = [text_at(topic, "TopicArn") for topic in listed] if isinstance(listed, list) else [None]
         if None in names:
             return None, "The answer held no Topics that can be read" if answer.ok else answer.reason
-        return names, None
+        return [name for name in names if name], None
 
-    def requests_names(self):
+    def requests_names(self) -> tuple[str | None, str | None]:
         """(what already has the requests stack's one name, None), or (None, why that is not known), or two Nones
         when AWS says that nothing has it."""
         queue = self.call("sqs get-queue-url", "--queue-name", REQUESTS)
@@ -1051,7 +1109,15 @@ class Check:
             self.fact("a zone", both[0])
             self.fact("a second zone", next((z for z in zones if z != both[0]), None))
 
-    def deploy(self, part, template, overrides, operation, iam=False, as_sign_in=False):
+    def deploy(
+        self,
+        part: str,
+        template: str,
+        overrides: list[str],
+        operation: str,
+        iam: bool = False,
+        as_sign_in: bool = False,
+    ) -> tuple[str, str]:
         """One `cloudformation deploy` of this run's stack, as (result, reason). A stack is made once and
         changed at most once in a run, so `operation`, CREATE or UPDATE, tells its events apart."""
         stack = self.guard(f"{self.own}-{part}")
@@ -1072,7 +1138,7 @@ class Check:
             return FAILED, f"The region has no room for another VPC: {reason}"
         return REFUSED if is_refusal(event or "") else answer.result, reason
 
-    def failed_event(self, stack, operation):
+    def failed_event(self, stack: str, operation: str) -> str | None:
         """Why the stack's newest `operation` failed: the oldest failure's reason, as
         crates/agentspace-sync/src/deploy_events.rs reads it. None when the events do not say."""
         answer = self.stack_events(stack)
@@ -1089,7 +1155,7 @@ class Check:
                 oldest = text_at(event, "ResourceStatusReason") or oldest
         return None
 
-    def stack_events(self, stack):
+    def stack_events(self, stack: str) -> Answer:
         return self.call(
             "cloudformation describe-stack-events",
             "--stack-name",
@@ -1118,18 +1184,18 @@ class Check:
         else:
             self.say_control("Control: could not be judged: ", reason)
 
-    def say_control(self, line, reason=""):
+    def say_control(self, line: str, reason: str = "") -> None:
         if self.reporting:
             self.say(line + self.mask(reason)[:300])
         self.fact("the control's line")
 
-    def deploy_case(self, case, fact, *args, **options):
+    def deploy_case(self, case: str, fact: str | None, *args: Any, **options: bool) -> None:  # Any: `deploy`'s own
         result, reason = self.deploy(*args, **options)
         self.note("cloudformation deploy", result, reason, case)
         if result == WORKED and fact:
             self.fact(fact)
 
-    def network_zones(self, *zones):
+    def network_zones(self, *zones: str) -> list[str]:
         slots = list(zones) + [""] * (6 - len(zones))
         return [f"Zone{number}={zone}" for number, zone in enumerate(slots, 1)]
 
@@ -1152,7 +1218,7 @@ class Check:
                 return
 
     @staticmethod
-    def outputs(answer):
+    def outputs(answer: Answer) -> dict[str | None, str | None]:
         found = items(answer.json, "Stacks", 0, "Outputs") if answer.ok else []
         return {text_at(o, "OutputKey"): text_at(o, "OutputValue") for o in found if text_at(o, "OutputValue")}
 
@@ -1273,7 +1339,7 @@ class Check:
                 return
         self.note(kind, FAILED, f"The host was not Online in {READS} reads")
 
-    def command_sent(self, tries=3):
+    def command_sent(self, tries: int = 3) -> str:
         kind = "ssm send-command"
         # The host's first boot updates it, which can restart the agent, so a send is asked again.
         answer = self.ask(
@@ -1307,7 +1373,7 @@ class Check:
             if not self.command_passed_by():
                 return
 
-    def command_passed_by(self):
+    def command_passed_by(self) -> bool:
         """Reads the command to its end, and answers whether another send may do better. AWS answers a send it
         will refuse with success, and the refusal comes in the result (D195 R4). So that is the send's line, and
         the read, which said so, worked."""
@@ -1350,10 +1416,10 @@ class Check:
 
     # The disk. Every read is by its tag, as the removal's is.
 
-    def own_disks(self, answer):
+    def own_disks(self, answer: Answer) -> list[Any] | None:
         """The volumes in the answer whose own tags say this run, or None for an answer that does not say."""
         volumes = dig(answer.json, "Volumes") if answer.ok else None
-        if not isinstance(volumes, list):
+        if not is_list(volumes):
             return None
         wanted = {("Name", f"{self.own}-disk"), ("agentspace-project", self.own)}
         return [
@@ -1366,13 +1432,13 @@ class Check:
         return self.call("ec2 describe-volumes", "--filters", f"Name=tag:agentspace-project,Values={self.own}")
 
     @staticmethod
-    def attachments(disk):
+    def attachments(disk: Any) -> list[Any]:
         return [a for a in items(disk, "Attachments") if dig(a, "State") != "detached"]
 
-    def is_free(self, disk):
+    def is_free(self, disk: Any) -> bool:
         return dig(disk, "State") in ("available", "error") and not self.attachments(disk)
 
-    def wait_for_disk(self, kind, what, test):
+    def wait_for_disk(self, kind: str, what: str, test: Callable[[list[Any]], object]) -> list[Any] | None:
         """Reads until `test` finds the disk as it should be; else the step, `kind`, failed."""
         for read in range(READS):
             if read:
@@ -1510,7 +1576,7 @@ class Check:
         # The first look is half an hour old, and somebody can have made the live ones in this region since.
         there, unread = self.requests_names()
         if there or unread:
-            self.note("cloudformation deploy", NOT_MADE, there or unread, "the requests stack made")
+            self.note("cloudformation deploy", NOT_MADE, str(there or unread), "the requests stack made")
             return
         self.deploy_case("the requests stack made", REQUESTS_STACK, "requests", "requests", [], "CREATE")
 
@@ -1534,7 +1600,7 @@ class Check:
         if self.publish(topic, 1):
             self.fact("a request sent", topic)
 
-    def publish(self, topic, number):
+    def publish(self, topic: str, number: int) -> bool:
         # AWS drops a message whose deduplication ID it has seen, delivered or not.
         return self.ask(
             "sns publish",
@@ -1589,7 +1655,7 @@ class Check:
 
     # The role. IAM can take some seconds to know what it was just told, so its calls are asked again.
 
-    def ask_iam(self, operation, *args):
+    def ask_iam(self, operation: str, *args: str) -> Answer:
         return self.ask(
             f"iam {operation}",
             "--role-name",
@@ -1649,7 +1715,7 @@ class Check:
                 return
             if "NoSuchEntity" not in answer.reason:
                 break
-        self.note("iam detach-role-policy", NOT_MADE, f"needs an attached policy: {answer.reason}")
+        self.note("iam detach-role-policy", NOT_MADE, f"needs an attached policy: {answer.reason}")  # pyright: ignore[reportPossiblyUnboundVariable]  # The loop runs 6 times
         # An attach that gave no answer can still have been made.
         if self.detach_policy():
             self.fact("the attached policy off")
@@ -1677,19 +1743,19 @@ class Check:
     # It finds everything by this run's names, so it is the same after success, a failure, a signal and a cut of
     # the power. It never uses self.facts.
 
-    def guard(self, name):
+    def guard(self, name: str) -> str:
         """`name`, when it is one of this run's own. No delete and no change MUST go round this."""
         if not re.fullmatch(re.escape(self.own) + "(-(network|host|requests|control|disk))?", name):
             raise ValueError("not a name of this run")
         return name
 
-    def delete_disk(self, disk):
+    def delete_disk(self, disk: Any) -> Answer:
         tags = {text_at(t, "Key"): text_at(t, "Value") for t in items(disk, "Tags")}
         self.guard(tags.get("Name") or "")
         self.guard(tags.get("agentspace-project") or "")
         return self.call("ec2 delete-volume", "--volume-id", disk["VolumeId"])
 
-    def look(self, read):
+    def look(self, read: Callable[[], T | None]) -> T | None:
         """What `read` answers, asked up to 3 times while it answers None, which is that it could not tell."""
         for turn in range(3):
             if turn:
@@ -1699,7 +1765,7 @@ class Check:
                 return found
         return None
 
-    def look_twice(self, read):
+    def look_twice(self, read: Callable[[], T | None]) -> T | None:
         """As `look`, and once more when nothing was there: AWS can take a moment to list a new thing."""
         found = self.look(read)
         if found is not None and not found:
@@ -1707,10 +1773,10 @@ class Check:
             found = self.look(read)
         return found
 
-    def stack_state(self, stack):
+    def stack_state(self, stack: str) -> str | None:
         """The stack's status, `gone`, or None when that could not be read."""
 
-        def read():
+        def read() -> str | None:
             answer = self.call("cloudformation describe-stacks", "--stack-name", stack)
             if not answer.ok:
                 return "gone" if "does not exist" in answer.reason else None
@@ -1722,7 +1788,7 @@ class Check:
 
         return self.look(read)
 
-    def wait_for_stack(self, stack, done):
+    def wait_for_stack(self, stack: str, done: Callable[[str], bool]) -> str | None:
         """The stack's status once `done` takes it, or the last one read."""
         state = self.stack_state(stack)
         for _ in range(STACK_READS):
@@ -1732,7 +1798,7 @@ class Check:
             state = self.stack_state(stack)
         return state
 
-    def delete_stack(self, part, as_sign_in):
+    def delete_stack(self, part: str, as_sign_in: bool) -> tuple[str, str]:
         """One delete of this run's stack, followed to its end, as (result, reason)."""
         stack = self.guard(f"{self.own}-{part}")
         # AWS refuses the delete of a stack in an update, a rolled back one included.
@@ -1756,7 +1822,7 @@ class Check:
         ) or f"The stack was left {state or 'unread'}"
         return REFUSED if is_refusal(reason) else FAILED, reason
 
-    def remove_stack(self, part):
+    def remove_stack(self, part: str) -> None:
         """The stack deleted by its own route, twice if need be, since a second delete often works where the
         first failed; then once by the other route. Its case is what its own route came to."""
         case = DELETE_CASES.get(part)
@@ -1794,7 +1860,7 @@ class Check:
         for disk in self.find_disks() or []:
             self.remove_disk(disk["VolumeId"])
 
-    def remove_disk(self, volume):
+    def remove_disk(self, volume: str) -> None:
         """Detached, deleted and seen gone. Each read is a new one, and its tags are read again with it."""
         detach_asked = delete_asked = False
         for read in range(READS):
@@ -1812,13 +1878,13 @@ class Check:
             elif self.attachments(disk) and not detach_asked:
                 detach_asked = self.call("ec2 detach-volume", "--volume-id", volume).ok
 
-    def role_there(self):
+    def role_there(self) -> bool | None:
         """Whether the role is there, or None when that could not be read."""
         answer = self.call("iam get-role", "--role-name", self.own)
         self.found = self.found or answer.ok
         return True if answer.ok else False if "NoSuchEntity" in answer.reason else None
 
-    def detach_policy(self):
+    def detach_policy(self) -> bool:
         """Whether the attached policy is known to be off. The detach is asked without a look, so that a look that
         is refused cannot keep it on. Of a role or a policy that is not there AWS says so, and nothing is changed."""
         name = self.guard(self.own)
@@ -1827,7 +1893,7 @@ class Check:
         if answer.ok or "NoSuchEntity" in answer.reason:
             return True
         listed = self.call("iam list-attached-role-policies", "--role-name", name)
-        attached = dig(listed.json, "AttachedPolicies") if listed.ok else None
+        attached: Json = dig(listed.json, "AttachedPolicies") if listed.ok else None
         return isinstance(attached, list) and READ_ONLY not in [text_at(p, "PolicyArn") for p in attached]
 
     def remove_role(self):
@@ -1848,10 +1914,10 @@ class Check:
             if answer.ok or "NoSuchEntity" in answer.reason or answer.result == REFUSED:
                 return
 
-    def things(self):
+    def things(self) -> list[tuple[str, Callable[[], object], Callable[[], object]]]:
         """Everything a run makes, in the order it is removed: its name, how it goes, and whether it is gone."""
 
-        def stack(part):
+        def stack(part: str) -> tuple[str, Callable[[], object], Callable[[], object]]:
             name = f"{self.own}-{part}"
             return name, lambda: self.remove_stack(part), lambda: self.stack_state(name) == "gone"
 
@@ -1861,20 +1927,20 @@ class Check:
             (self.own, self.remove_role, lambda: self.look_twice(self.role_there) is False),
         ]
 
-    def safely(self, action):
+    def safely(self, action: Callable[[], T]) -> T | None:
         """`action`'s answer, or None: an error in one removal MUST NOT keep the others from being made."""
         try:
             return action()
-        except Exception as error:
+        except Exception as error:  # noqa: BLE001  # The other removals MUST still be made
             self.say_unexpected(error)
             return None
 
-    def say_unexpected(self, error):
+    def say_unexpected(self, error: Exception) -> None:
         # The type alone: an error's text can hold what it was given, a session among it.
         self.unexpected = True
         self.say(f"Unexpected error: {type(error).__name__}")
 
-    def remove_everything(self):
+    def remove_everything(self) -> list[str]:
         """Removes all and returns the names not seen gone. A second round takes what the first could not, such
         as a disk that the host held, or a stack that a cut deploy made after it was looked for."""
         self.removing = True
@@ -1894,7 +1960,7 @@ class Check:
 
     # --- A run ---------------------------------------------------------------------------------------------
 
-    def prepare_templates(self, folder):
+    def prepare_templates(self, folder: str) -> None:
         try:
             shipped, network, requests = (
                 (INFRA / f"{name}.yaml").read_text("utf-8")
@@ -1918,20 +1984,21 @@ class Check:
         self.stacks_profile, self.run_command_profile = has_profile(STACKS), has_profile(RUN_COMMAND)
         self.refuse_another_identity()
         self.say(
-            f"Run {self.run} in {self.region}, begun {clock_text(datetime.datetime.now())}. If this window "
+            f"Run {self.run} in {self.region}, begun {clock_text(datetime.datetime.now().astimezone())}. If this window "
             f"closes, run it again with --clean-up {self.run}{self.region_words}"
         )
 
-    def take_steps(self):
+    def take_steps(self) -> str | None:
         """Every step that can be made. Returns why the rest were not, or None."""
-        last_of = {}
+        last_of: dict[tuple[str, str], int] = {}
         for number, step in enumerate(STEPS):
-            for kind, case in [(step.kind, step.case)] * bool(step.kind) + [(kind, None) for kind in step.reads]:
+            own = [(step.kind, step.case)] if step.kind else []
+            for kind, case in own + [(kind, None) for kind in step.reads]:
                 last_of[self.the_case(kind, case)] = number
         try:
             for number, step in enumerate(STEPS):
                 if self.cut_now:
-                    raise Cut()
+                    raise Cut
                 missing = next((need for need in step.needs if need not in self.facts), None)
                 if missing is None:
                     getattr(self, step.method)()
@@ -1944,12 +2011,12 @@ class Check:
             return "interrupted"
         except Refuse:
             raise
-        except Exception as error:
+        except Exception as error:  # noqa: BLE001  # What was made MUST still be removed
             self.say_unexpected(error)
             return "an unexpected error came first"
         return None
 
-    def run_all(self):
+    def run_all(self) -> int:
         self.reporting = True
         self.begin()
         try:
@@ -1957,7 +2024,7 @@ class Check:
         except Cut:
             raise Refuse("Interrupted before anything was made") from None
         if self.issued_at is None:
-            raise Refuse(f"The sign-in's age could not be read: {self.mask(why)[:300]}")
+            raise Refuse(f"The sign-in's age could not be read: {self.mask(str(why))[:300]}")
         self.started_age = self.age()
         self.say(f"The newest ACTIVE sign-in is {self.age_text(self.started_age)} old, made by {client}")
         # Silence MUST NOT look like the end: a person who closes the window leaves a host running.
@@ -1965,19 +2032,19 @@ class Check:
         undone = self.take_steps()
         self.safely(lambda: self.settle_undone(undone))
         left = self.remove_everything()
-        for part, case in DELETE_CASES.items():
+        for case in DELETE_CASES.values():
             self.settle(DELETE, case, undone or f"needs {case}")
         self.settle(DELETE_WAIT, None, undone or f"needs {NETWORK}")
         return self.finish(left)
 
-    def settle_undone(self, undone):
+    def settle_undone(self, undone: str | None) -> None:
         for step in STEPS:
             if step.kind:
                 self.settle(step.kind, step.case, undone or "nothing was asked")
         if "the control's line" not in self.facts:
             self.say_control(f"Control: could not be judged: {undone or 'nothing was asked'}")
 
-    def finish(self, left):
+    def finish(self, left: list[str]) -> int:
         again = self.safely(self.read_age)
         other = again[0] if again and again[0] != self.issued_at else None
         for kind, need in ENDING.items():
@@ -2003,7 +2070,7 @@ class Check:
         if other:
             self.say(
                 "A newer sign-in came during the run, so this run shows nothing sure about the old one"
-                if other > self.issued_at
+                if other > cast("int", self.issued_at)  # run_all read it, or refused.
                 else "The sign-in was no longer ACTIVE at the end, so this run shows nothing sure about it"
             )
         if self.signals:
@@ -2019,7 +2086,7 @@ class Check:
         )
         return 0 if good else 1
 
-    def say_left(self, left):
+    def say_left(self, left: list[str]) -> None:
         if Job.refused:
             self.say(
                 "Windows would not hold a call and what it started together, so a program that a call started, "
@@ -2055,7 +2122,7 @@ class Check:
                 f"{self.run} --region {region}"
             )
 
-    def clean_up(self):
+    def clean_up(self) -> int:
         self.begin()
         self.refuse_another_region()
         left = self.remove_everything()
@@ -2063,13 +2130,13 @@ class Check:
         return 1 if left or self.unexpected or not self.found else 0
 
 
-def client_of(entry):
+def client_of(entry: Any) -> str:
     """What made the sign-in, in words. AWS documents CLI and MCP. It is said beside the age and decides nothing."""
     client = text_at(entry, "clientType") or ""
     return client if re.fullmatch("[A-Za-z0-9_-]{1,20}", client) else "an unnamed client"
 
 
-def compact(document):
+def compact(document: object) -> str:
     return json.dumps(document, separators=(",", ":"))
 
 
@@ -2081,11 +2148,13 @@ def compact(document):
 class DryRun(Check):
     dry = True
 
-    def __init__(self, region):
+    def __init__(self, region: str) -> None:
         super().__init__(region, "<run>", [])
         self.pause_seconds = 0
         self.stacks_profile = self.run_command_profile = True
-        self.stacks, self.disk, self.role, self.message = set(), None, False, None
+        self.stacks: set[str | None] = set()
+        self.disk: dict[str, Any] = {}  # Empty while there is none.
+        self.role, self.message = False, None
         self.templates = {
             name: f"<the template of {words}>"
             for name, words in (
@@ -2097,10 +2166,10 @@ class DryRun(Check):
             )
         }
 
-    def say(self, line):
+    def say(self, line: str) -> None:
         """Nothing: a dry run has no results."""
 
-    def show(self, route, line):
+    def show(self, route: str, line: list[str]) -> None:
         words = (f"'{w}'" if '"' in w else f'"{w}"' if " " in w or not w else w for w in line)
         try:
             print(f"{route}: aws {' '.join(words)}", flush=True)
@@ -2108,13 +2177,20 @@ class DryRun(Check):
             Check.unwritten = True
             sys.stdout = open(os.devnull, "w")
 
-    def start(self, kind, line, session, until, long):
+    def start(
+        self,
+        kind: str,
+        line: list[str],
+        session: dict[str, str] | None,
+        until: bytes | None,  # noqa: ARG002  # Check's form, which `call` calls
+        long: bool,  # noqa: ARG002  # Check's form, which passes it by name
+    ) -> Answer:
         profile = line[line.index("--profile") + 1] if kind == "ssm send-command" and "--profile" in line else None
         self.show("settings" if kind == "configure get" else STACKS if session else profile or "sign-in", line)
-        given = dict(zip(line, line[1:]))
+        given = dict(itertools.pairwise(line))
         return self.made_up(kind, line, given)
 
-    def made_up(self, kind, line, given):
+    def made_up(self, kind: str, line: list[str], given: dict[str, str]) -> Answer:
         stack = given.get("--stack-name")
         if kind == "cloudformation deploy":
             self.stacks.add(stack)
@@ -2150,7 +2226,7 @@ class DryRun(Check):
         elif kind == "ec2 detach-volume":
             self.disk.update(State="available", Attachments=[])
         elif kind == "ec2 delete-volume":
-            self.disk = None
+            self.disk = {}
         elif kind == "configure get":
             return Answer(
                 0,
@@ -2159,70 +2235,64 @@ class DryRun(Check):
                 ),
             )
         zones = ["<zone 1>", "<zone 2>"]
-        return Answer(
-            0,
-            json.dumps(
-                {
-                    "signin list-sessions": {"items": [{"issuedAt": int(time.time()), "status": "ACTIVE"}]},
-                    "iam list-roles": {"Roles": []},
-                    "sts get-caller-identity": {"Account": "<account>"},
-                    "sts assume-role": {
-                        "Credentials": dict.fromkeys(("AccessKeyId", "SecretAccessKey", "SessionToken"), "<session>")
-                    },
-                    "sns list-topics": {
-                        "Topics": [{"TopicArn": f"<topic>:{REQUESTS}"}] * (f"{self.own}-requests" in self.stacks)
-                    },
-                    "ec2 describe-availability-zones": {"AvailabilityZones": [{"ZoneName": z} for z in zones]},
-                    "ec2 describe-instance-type-offerings": {
-                        "InstanceTypeOfferings": [
-                            {"Location": z, "InstanceType": t} for z in zones for t in (FIRST_TYPE, SECOND_TYPE)
-                        ]
-                    },
-                    "cloudformation describe-stacks": {
-                        "Stacks": [
+        answers: dict[str, Any] = {  # What AWS would say, a JSON document each
+            "signin list-sessions": {"items": [{"issuedAt": int(time.time()), "status": "ACTIVE"}]},
+            "iam list-roles": {"Roles": []},
+            "sts get-caller-identity": {"Account": "<account>"},
+            "sts assume-role": {
+                "Credentials": dict.fromkeys(("AccessKeyId", "SecretAccessKey", "SessionToken"), "<session>")
+            },
+            "sns list-topics": {
+                "Topics": [{"TopicArn": f"<topic>:{REQUESTS}"}] * (f"{self.own}-requests" in self.stacks)
+            },
+            "ec2 describe-availability-zones": {"AvailabilityZones": [{"ZoneName": z} for z in zones]},
+            "ec2 describe-instance-type-offerings": {
+                "InstanceTypeOfferings": [
+                    {"Location": z, "InstanceType": t} for z in zones for t in (FIRST_TYPE, SECOND_TYPE)
+                ]
+            },
+            "cloudformation describe-stacks": {
+                "Stacks": [
+                    {
+                        "StackStatus": "CREATE_COMPLETE",
+                        "Outputs": [
+                            {"OutputKey": key, "OutputValue": value}
+                            for key, value in (
+                                ("VpcId", "<network>"),
+                                ("Subnet1", "<subnet>"),
+                                ("InstanceId", "<instance>"),
+                            )
+                        ],
+                    }
+                ]
+                * bool(stack)
+            },
+            "cloudformation describe-stack-events": {"StackEvents": [{}]},
+            "ssm get-parameter": {"Parameter": {"Value": "<image>"}},
+            "ec2 describe-instances": {
+                "Reservations": [
+                    {
+                        "Instances": [
                             {
-                                "StackStatus": "CREATE_COMPLETE",
-                                "Outputs": [
-                                    {"OutputKey": key, "OutputValue": value}
-                                    for key, value in (
-                                        ("VpcId", "<network>"),
-                                        ("Subnet1", "<subnet>"),
-                                        ("InstanceId", "<instance>"),
-                                    )
-                                ],
+                                "State": {"Name": "running"},
+                                "Placement": {"AvailabilityZone": zones[0]},
+                                "BlockDeviceMappings": [{"Ebs": {"VolumeId": "<root disk>"}}],
                             }
                         ]
-                        * bool(stack)
-                    },
-                    "cloudformation describe-stack-events": {"StackEvents": [{}]},
-                    "ssm get-parameter": {"Parameter": {"Value": "<image>"}},
-                    "ec2 describe-instances": {
-                        "Reservations": [
-                            {
-                                "Instances": [
-                                    {
-                                        "State": {"Name": "running"},
-                                        "Placement": {"AvailabilityZone": zones[0]},
-                                        "BlockDeviceMappings": [{"Ebs": {"VolumeId": "<root disk>"}}],
-                                    }
-                                ]
-                            }
-                        ]
-                    },
-                    "ec2 describe-volumes": {"Volumes": [self.disk] if self.disk else []},
-                    "ec2 describe-volumes-modifications": {
-                        "VolumesModifications": [{"ModificationState": "completed"}]
-                    },
-                    "ssm describe-instance-information": {"InstanceInformationList": [{"PingStatus": "Online"}]},
-                    "ssm send-command": {"Command": {"CommandId": "<command>"}},
-                    "ssm get-command-invocation": {"Status": "Success"},
-                    "sqs get-queue-url": {"QueueUrl": "<queue>"},
-                    "sqs receive-message": {"Messages": [{"Body": self.own, "ReceiptHandle": "<receipt>"}]},
-                }.get(kind, {})
-            ),
-        )
+                    }
+                ]
+            },
+            "ec2 describe-volumes": {"Volumes": [self.disk] if self.disk else []},
+            "ec2 describe-volumes-modifications": {"VolumesModifications": [{"ModificationState": "completed"}]},
+            "ssm describe-instance-information": {"InstanceInformationList": [{"PingStatus": "Online"}]},
+            "ssm send-command": {"Command": {"CommandId": "<command>"}},
+            "ssm get-command-invocation": {"Status": "Success"},
+            "sqs get-queue-url": {"QueueUrl": "<queue>"},
+            "sqs receive-message": {"Messages": [{"Body": self.own, "ReceiptHandle": "<receipt>"}]},
+        }
+        return Answer(0, json.dumps(answers.get(kind, {})))
 
-    def run_all(self):
+    def run_all(self) -> int:
         self.find_profile()
         self.issued_at, _, _ = self.read_age()
         self.take_steps()
@@ -2235,14 +2305,14 @@ class DryRun(Check):
 
 
 class Arguments(argparse.ArgumentParser):
-    def error(self, message):
+    def error(self, message: str) -> NoReturn:
         raise Refuse(
             f"{message[:1].upper()}{message[1:]}. Usage: aws-age-check.py [--region <region>] "
             "[--dry-run | --clean-up <run>]"
         )
 
 
-def parse(argv):
+def parse(argv: list[str]) -> argparse.Namespace:
     parser = Arguments(
         prog="aws-age-check.py",
         allow_abbrev=False,
@@ -2263,17 +2333,17 @@ def parse(argv):
     return given
 
 
-def new_run():
+def new_run() -> str:
     return time.strftime("%m%d%H%M", time.gmtime()) + "".join(secrets.choice(string.ascii_lowercase) for _ in "ab")
 
 
-def main(argv):
+def main(argv: list[str]) -> int:
     code = run(argv)
     # Whoever reads the lines has not seen them all, so no other answer would be the whole of it.
     return 1 if Check.unwritten else code
 
 
-def run(argv):
+def run(argv: list[str]) -> int:
     check = Check(DEFAULT_REGION, new_run(), [])
     try:
         given = parse(argv)
@@ -2296,7 +2366,7 @@ def run(argv):
     except Refuse as refusal:
         Check.say(check, str(refusal))
         return 2
-    except Exception as error:
+    except Exception as error:  # noqa: BLE001  # The last line is this program's own, and masked
         # Every error of a step or a removal is caught where it is; this one came before anything was made, or
         # after everything was looked for.
         Check.say(check, f"Unexpected error: {type(error).__name__}")

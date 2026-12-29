@@ -36,11 +36,19 @@ import threading
 import time
 import zipfile
 import zlib
+from collections.abc import Callable, Sequence
+from typing import IO, Any, TypeAlias
 
 try:
-    from compression import zstd
+    from compression import zstd  # pyright: ignore[reportMissingTypeStubs]  # 3.14 has it
 except ImportError:
     zstd = None
+
+# What gives bytes by `read`; what a file that can be sought is; and the folders that the walk has yet to list, each
+# with its parent and the names that the parent's listing gave.
+Source: TypeAlias = "IO[bytes] | io.BufferedIOBase | Bounded | Inflated | Behind"
+Seekable: TypeAlias = "io.BufferedReader | io.BytesIO"
+Stack: TypeAlias = "list[tuple[str, str | None, set[str] | None]]"
 
 CHUNK, OVERLAP = 1 << 20, 16384
 MOST_FILE, MOST_JOURNAL, MOST_UNPACKED = 32 << 20, 100 << 20, 128 << 20
@@ -48,9 +56,9 @@ MOST_FINDS, MOST_TOLD, MOST_SECONDS, MOST_DEPTH, MOST_MEMBERS = 3000, 100, 170, 
 MOST_COMPARE = 100  # Seconds for comparing packages' files with what they shipped.
 LEAST_VALUE = 12
 
-ALWAYS = ("/home/", "/root/", "/etc/", "/var/", "/tmp/", "/run/", "/opt/", "/usr/local/", "/dev/shm/")
+ALWAYS = ("/home/", "/root/", "/etc/", "/var/", "/tmp/", "/run/", "/opt/", "/usr/local/", "/dev/shm/")  # noqa: S108  # Folders that are read, and no file is made there
 PSEUDO = ("/proc/", "/sys/", "/dev/")
-LEFTOVER_ROOTS = ("/tmp/", "/var/tmp/", "/home/ubuntu/")
+LEFTOVER_ROOTS = ("/tmp/", "/var/tmp/", "/home/ubuntu/")  # noqa: S108  # Folders that are read, not written to
 ARCHIVES = (".tar", ".tgz", ".tar.gz", ".tar.xz", ".tar.zst", ".tar.bz2", ".zip", ".7z", ".gz", ".xz", ".zst")
 SETUP_STATE = "/run/agentspace-setup/"
 TOKEN_FILES = (".config/localswim/bot.env", ".config/agentspace/github.env")
@@ -96,14 +104,18 @@ SHAPES = tuple(
         (
             "private-key",
             (b"PRIVATE KEY",),
-            rb"-----BEGIN [A-Z0-9 ]{0,40}PRIVATE KEY(?: BLOCK)?-----(?:\r|\n|\\r|\\n)+"
-            rb"(?:[A-Za-z][A-Za-z0-9-]{0,40}:[^\r\n\\]{0,200}(?:\r|\n|\\r|\\n)+){0,8}[ \t]*[A-Za-z0-9+/]{32}",
+            (
+                rb"-----BEGIN [A-Z0-9 ]{0,40}PRIVATE KEY(?: BLOCK)?-----(?:\r|\n|\\r|\\n)+"
+                rb"(?:[A-Za-z][A-Za-z0-9-]{0,40}:[^\r\n\\]{0,200}(?:\r|\n|\\r|\\n)+){0,8}[ \t]*[A-Za-z0-9+/]{32}"
+            ),
         ),
         (
             "ssh-certificate",
             (b"-cert-v01@openssh.com",),
-            rb"(?:ssh-(?:rsa|dss|ed25519)|ecdsa-sha2-nistp[0-9]+|sk-[a-z0-9-]{1,40})-cert-v01@openssh\.com[ \t]+"
-            rb"AAAA[A-Za-z0-9+/=]{100}",
+            (
+                rb"(?:ssh-(?:rsa|dss|ed25519)|ecdsa-sha2-nistp[0-9]+|sk-[a-z0-9-]{1,40})-cert-v01@openssh\.com[ \t]+"
+                rb"AAAA[A-Za-z0-9+/=]{100}"
+            ),
         ),
         (
             "github-token",
@@ -289,7 +301,7 @@ GIT_OBJECT = re.compile(rb"^(?:blob|commit|tree|tag) [0-9]{1,12}\0")
 CARRIED = re.compile(rb"\x1f\x8b\x08[\x00-\x1f].{4}[\x00\x02\x04][\x00-\x0d\xff]|PK\x03\x04|\xfd7zXZ\0", re.S)
 
 
-def packed(head):
+def packed(head: bytes) -> str:
     """The format that a file's first bytes say it is packed in, or nothing."""
     for form, at, mark in FORMATS:
         if head[at : at + len(mark)] == mark:
@@ -297,12 +309,12 @@ def packed(head):
     return "bzip2" if BZIP2.match(head) else "lzma" if LZMA_ALONE.match(head) else ""
 
 
-def is_archive(form, head):
+def is_archive(form: str, head: bytes) -> bool:
     """Whether a packed file is one that a set-up could have left: a git object and a static library are not."""
     return bool(form) and form not in ("zlib", "pack") and (form != "ar" or head[8:21] == b"debian-binary")
 
 
-def first(stream, most=512):
+def first(stream: Source, most: int = 512) -> bytes:
     head = b""
     while len(head) < most:
         block = stream.read(most - len(head))
@@ -312,7 +324,7 @@ def first(stream, most=512):
     return head
 
 
-def literal(name, value, quoted, spaced):
+def literal(name: bytes, value: bytes, quoted: bool, spaced: bool) -> bool:
     """Whether a value written after a secret's name is one, and not a placeholder, a setting or a piece of code."""
     v = value if quoted else value.rstrip(b",);]}")
     low, name = v.lower(), name.lower()
@@ -329,7 +341,7 @@ def literal(name, value, quoted, spaced):
     return not (spaced and re.fullmatch(rb"[A-Za-z_][A-Za-z_.-]*", v))
 
 
-def held_literally(name, value):
+def held_literally(name: bytes, value: bytes) -> bool:
     """Whether what a variable or an option holds is itself the secret, and not where it is or how it is used."""
     v = value.strip().strip(b"\"'")
     low = v.lower()
@@ -342,19 +354,18 @@ def held_literally(name, value):
     return not re.fullmatch(rb"[A-Za-z][A-Za-z0-9+.-]*://[^@]*", v)  # A URL's password is a shape of its own.
 
 
-def stands_for(value):
+def stands_for(value: bytes) -> bool:
     """Whether a value in a script or a log is code or a usage text's placeholder."""
     v = value.strip(b"\"'").rstrip(b",.:;)]}")
     return (
         v[:1] in (b"$", b"(", b"{", b"[", b"<")
         or len(v) < 4
         or v.lower() in PLACEHOLDERS
-        or v.isupper()
-        and v.isalpha()
+        or (v.isupper() and v.isalpha())
     )
 
 
-def command_secret(line, written=False):
+def command_secret(line: bytes, written: bool = False) -> bool:
     """Whether a command line gives a secret as it is written. `written` is for a line of a script or a log, where
     a message or a usage text also names options."""
     for hit in OPTION.finditer(line):
@@ -392,9 +403,9 @@ def command_secret(line, written=False):
     return False
 
 
-def written_commands(buf, low, final):
+def written_commands(buf: bytes, low: bytes, final: bool) -> bool:
     """Whether a line of a script or a log gives a secret to a command. Only a line that names one is taken apart."""
-    seen = set()
+    seen: set[int] = set()
     for word in COMMAND_WORDS:
         at = low.find(word)
         while at >= 0:
@@ -411,13 +422,13 @@ def written_commands(buf, low, final):
     return False
 
 
-def line_start(buf, at, at_start):
+def line_start(buf: bytes, at: int, at_start: bool) -> bool:
     while at and buf[at - 1] in b" \t\"'-":
         at -= 1
     return buf[at - 1] in b"\r\n" if at else at_start
 
 
-def assigned(buf, low, at_start, final):
+def assigned(buf: bytes, low: bytes, at_start: bool, final: bool) -> bool:
     """Whether a name that holds TOKEN, SECRET, PASSWORD or API_KEY is given a literal value anywhere in buf."""
     for hit in KEYWORD.finditer(low):
         start, end = hit.start(), hit.end()
@@ -444,7 +455,14 @@ def assigned(buf, low, at_start, final):
     return False
 
 
-def scan(buf, at_start, final, have, values=(), commands=False):
+def scan(
+    buf: bytes,
+    at_start: bool,
+    final: bool,
+    have: set[str],
+    values: Sequence[tuple[str, bytes]] = (),
+    commands: bool = False,
+) -> None:
     """Adds to `have` the kind of every shape that buf holds, and of every token file's value."""
     for kind, literals, pattern in SHAPES:
         if kind not in have and any(x in buf for x in literals) and pattern.search(buf):
@@ -470,10 +488,10 @@ class Missed(Exception):
 class Bounded:
     """A stream that gives no more than what is left of the bound on unpacked size."""
 
-    def __init__(self, stream, left):
+    def __init__(self, stream: Source, left: list[int]) -> None:
         self.stream, self.left = stream, left
 
-    def read(self, most=CHUNK):
+    def read(self, most: int = CHUNK) -> bytes:
         block = self.stream.read(most)
         self.left[0] -= len(block)
         if self.left[0] < 0:
@@ -484,11 +502,11 @@ class Bounded:
 class Inflated:
     """What one compressed stream holds, and no more: what follows its end is left unread."""
 
-    def __init__(self, stream, form):
+    def __init__(self, stream: "Source | View", form: str) -> None:
         self.stream = stream
         self.decoder = lzma.LZMADecompressor() if form == "xz" else zlib.decompressobj(31 if form == "gzip" else 15)
 
-    def read(self, most=CHUNK):
+    def read(self, most: int = CHUNK) -> bytes:
         d = self.decoder
         while not d.eof:
             wants = getattr(d, "needs_input", True)
@@ -504,10 +522,10 @@ class Inflated:
 class View:
     """Bytes in memory, given from a place in them without a copy of what follows."""
 
-    def __init__(self, data, at):
+    def __init__(self, data: bytes, at: int) -> None:
         self.data, self.at = memoryview(data), at
 
-    def read(self, most):
+    def read(self, most: int) -> memoryview:
         block = self.data[self.at : self.at + most]
         self.at += len(block)
         return block
@@ -516,10 +534,10 @@ class View:
 class Behind:
     """A stream behind the first bytes already taken from it."""
 
-    def __init__(self, head, stream):
+    def __init__(self, head: bytes, stream: Source) -> None:
         self.head, self.stream = head, stream
 
-    def read(self, most=CHUNK):
+    def read(self, most: int = CHUNK) -> bytes:
         if self.head:
             block, self.head = self.head[:most], self.head[most:]
             return block
@@ -527,27 +545,33 @@ class Behind:
 
 
 class Look:
-    def __init__(self, args):
+    def __init__(self, args: argparse.Namespace) -> None:
         self.root = os.path.abspath(args.root)
         self.args = args
         self.skip = [(re.compile(r["place"]), r["reason"]) for r in json.loads(args.rules)["skip"]]
         self.until = time.monotonic() + args.deadline
-        self.finds, self.seen, self.notes = [], set(), []
+        self.finds: list[dict[str, str]] = []
+        self.seen: set[tuple[str, str]] = set()
+        self.notes: list[str] = []
         self.files_read, self.unread_told, self.unread_more, self.notes_more = 0, 0, 0, 0
-        self.owned, self.conf = set(), set()
-        self.unchanged, self.uncompared = set(), set()
-        self.gitconfigs, self.units = [], []
-        self.values, self.sources = [], set()
+        self.owned: set[str] = set()
+        self.conf: set[str] = set()
+        self.unchanged: set[str] = set()
+        self.uncompared: set[str] = set()
+        self.gitconfigs: list[tuple[str, os.stat_result]] = []
+        self.units: list[str] = []
+        self.values: list[tuple[str, bytes]] = []
+        self.sources: set[str] = set()
         self.commands = False  # Whether what is being read holds commands.
 
-    def real(self, path):
+    def real(self, path: str) -> str:
         return path if self.root == "/" else self.root + path
 
-    def clock(self):
+    def clock(self) -> None:
         if time.monotonic() > self.until:
             raise TimeoutError
 
-    def clean(self, text):
+    def clean(self, text: str) -> str:
         """A name is told as one line of text, and one that holds a secret's shape or value is told without it."""
         data = text.encode("utf-8", "backslashreplace")
         for _, value in self.values:
@@ -557,17 +581,17 @@ class Look:
             data = pattern.sub(b"<value>", data)
         return "".join(c if c.isprintable() else "?" for c in data.decode("utf-8", "replace"))[:400]
 
-    def note(self, text):
+    def note(self, text: str) -> None:
         if text not in self.notes:
             if len(self.notes) < MOST_TOLD:
                 self.notes.append(text)
             else:
                 self.notes_more += 1
 
-    def gone(self, path):
+    def gone(self, path: str) -> None:
         self.note("Gone before it was read: " + self.clean(path))
 
-    def find(self, kind, place, info=None, why=None):
+    def find(self, kind: str, place: str, info: os.stat_result | None = None, why: str | None = None) -> None:
         place = self.clean(place)
         if (kind, place) in self.seen:
             return
@@ -589,7 +613,7 @@ class Look:
                 entry["size"] = str(info.st_size)
         self.finds.append(entry)
 
-    def unread(self, place, why, info=None):
+    def unread(self, place: str, why: str, info: os.stat_result | None = None) -> None:
         if ("unread", self.clean(place)) in self.seen:
             return
         if self.unread_told >= MOST_TOLD:
@@ -600,7 +624,7 @@ class Look:
 
     # ---- Files ------------------------------------------------------------------------------------------------------
 
-    def open(self, path):
+    def open(self, path: str) -> io.BufferedReader:
         """A regular file alone, so that nothing waits on a pipe or follows a link."""
         fd = os.open(self.real(path), os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
         if not stat.S_ISREG(os.fstat(fd).st_mode):
@@ -608,7 +632,7 @@ class Look:
             raise OSError
         return os.fdopen(fd, "rb")
 
-    def text(self, path, most=1 << 20):
+    def text(self, path: str, most: int = 1 << 20) -> list[str]:
         """A small file's lines. One past the bound is told as read in part."""
         with self.open(path) as f:
             data = f.read(most + 1)
@@ -616,7 +640,7 @@ class Look:
             self.unread(path, "its settings were read in part")
         return data[:most].decode("utf-8", "replace").splitlines()
 
-    def stream(self, read, most, have):
+    def stream(self, read: Callable[[int], bytes], most: int, have: set[str]) -> tuple[bool, int, bool, int]:
         """Reads at most `most` bytes for the shapes. Gives (public alone, bytes, whether more was left, where the
         last byte that is not zero ends)."""
         tail, total, public, private, last, cut = b"", 0, False, False, 0, False
@@ -643,7 +667,7 @@ class Look:
     # ---- What is packed ---------------------------------------------------------------------------------------------
 
     @staticmethod
-    def unpacked(f, form):
+    def unpacked(f: Seekable, form: str) -> io.BufferedIOBase:
         f.seek(0)
         if form == "gzip":
             return gzip.GzipFile(fileobj=f, mode="rb")
@@ -657,7 +681,7 @@ class Look:
             return zstd.ZstdFile(f)
         raise Missed("its format is not opened")
 
-    def look_into(self, f, form, have, missed, left, depth):
+    def look_into(self, f: Seekable, form: str, have: set[str], missed: set[str], left: list[int], depth: int) -> None:
         """Reads what is packed in f, a file that can be sought: every byte, then each file of an archive. What was not
         read is added to `missed`."""
         try:
@@ -701,26 +725,28 @@ class Look:
             missed.add(str(e))
         except (TimeoutError, OverflowError, MemoryError):
             raise
-        except Exception:  # A damaged or cut archive raises many types, and their texts can hold a value.
+        except Exception:  # noqa: BLE001  # A damaged or cut archive raises many types, and their texts can hold a value
             missed.add("it is damaged or cut")
 
-    def tar(self, stream, last, have, missed, left, depth):
+    def tar(
+        self, stream: io.BufferedIOBase, last: int, have: set[str], missed: set[str], left: list[int], depth: int
+    ) -> None:
         count = 0
         with tarfile.open(fileobj=stream, mode="r|") as tar:
             for one in tar:
                 self.clock()
-                tar.members = []
+                tar.members = []  # pyright: ignore[reportAttributeAccessIssue]  # Emptied, so that memory stays small
                 count += 1
                 if count > MOST_MEMBERS:
                     raise Missed("it holds more files than are opened")
                 if one.isfile():
-                    with tar.extractfile(one) as m:
+                    with tar.extractfile(one) as m:  # pyright: ignore[reportOptionalContextManager]  # It is a file
                         self.member(m, have, missed, left, depth)
             end = tar.offset
         if last >= end + 512:
             raise Missed("it is damaged, or holds more than its own end says")
 
-    def nested(self, stream, form, have, missed, left, depth):
+    def nested(self, stream: Source, form: str, have: set[str], missed: set[str], left: list[int], depth: int) -> None:
         """A packed file inside a packed file."""
         if depth >= MOST_DEPTH:
             missed.add("an archive inside an archive inside it is not opened")
@@ -736,27 +762,27 @@ class Look:
         self.stream(data.read, MOST_UNPACKED, have)
         self.look_into(data, form, have, missed, left, depth + 1)
 
-    def member(self, m, have, missed, left, depth):
+    def member(self, m: Source, have: set[str], missed: set[str], left: list[int], depth: int) -> None:
         head = first(m)
         if packed(head) == "zlib":
             self.inflated(Behind(head, m), have, missed, left, depth)
         else:
             self.inner(head, m, have, missed, left, depth)
 
-    def inner(self, head, m, have, missed, left, depth):
+    def inner(self, head: bytes, m: Source, have: set[str], missed: set[str], left: list[int], depth: int) -> None:
         form = packed(head)
         if form:
             self.nested(Behind(head, m), form, have, missed, left, depth)
         else:
             self.stream(Behind(head, m).read, MOST_UNPACKED, have)
 
-    def inflated(self, stream, have, missed, left, depth):
+    def inflated(self, stream: Source, have: set[str], missed: set[str], left: list[int], depth: int) -> None:
         """What a zlib stream holds. A git object's own first words are taken off, so that a packed blob is told."""
         plain = Bounded(Inflated(stream, "zlib"), left)
         head = GIT_OBJECT.sub(b"", first(plain), 1)
         self.inner(head, plain, have, missed, left, depth)
 
-    def ar(self, f, have, missed, left, depth):
+    def ar(self, f: Seekable, have: set[str], missed: set[str], left: list[int], depth: int) -> None:
         f.seek(8)
         count = 0
         while header := f.read(60):
@@ -772,7 +798,7 @@ class Look:
                 raise Missed("it is damaged or cut")
             self.member(io.BytesIO(body[:size]), have, missed, left, depth)
 
-    def pack(self, f, have, missed, left, depth):
+    def pack(self, f: Seekable, have: set[str], missed: set[str], left: list[int], depth: int) -> None:
         """A git pack's objects, one after another. A change kept against another object is read as it stands."""
         f.seek(0)
         data = f.read()
@@ -802,7 +828,7 @@ class Look:
                 pass
             at = source.at - len(stream.decoder.unused_data)
 
-    def carried(self, data, script, have, missed):
+    def carried(self, data: bytes, script: bool, have: set[str], missed: set[str]) -> None:
         """A compressed stream or a zip that a script or a program carries. A program's own code can hold such a mark by
         chance, so what does not open there is passed over."""
         left, count, zipped = [MOST_UNPACKED], 0, False
@@ -814,7 +840,7 @@ class Look:
                     zipped = True
                     try:
                         zipfile.ZipFile(io.BytesIO(data)).close()
-                    except Exception:  # A program's marks are its own until the whole opens as a zip.
+                    except Exception:  # noqa: BLE001  # A program's marks are its own until the whole opens as a zip
                         if script:
                             missed.add("it carries a zip that is damaged or cut")
                     else:
@@ -840,7 +866,7 @@ class Look:
 
     # ---- The walk ---------------------------------------------------------------------------------------------------
 
-    def package_lists(self):
+    def package_lists(self) -> None:
         folder = self.real("/var/lib/dpkg/info")
         if not os.path.isdir(folder):
             self.note("No package database was found, so every file was read")
@@ -851,24 +877,24 @@ class Look:
             )
             if into is None:
                 continue
-            with open(entry.path, "r", errors="surrogateescape") as f:
+            with open(entry.path, errors="surrogateescape") as f:
                 for line in f:
                     path = line.rstrip("\n").split(" ")[-1]
                     into.add(path)
                     if path.startswith(("/bin/", "/sbin/", "/lib/", "/lib64/", "/lib32/", "/libx32/")):
                         into.add("/usr" + path)
 
-    def compare_packages(self):
+    def compare_packages(self) -> None:
         """Which of the packages' files outside the always-read folders are as they were shipped. The walk passes over
         those alone."""
         folder = self.real("/var/lib/dpkg/info")
         if not os.path.isdir(folder):
             return
-        sums = {}
+        sums: dict[str, set[str]] = {}
         for entry in os.scandir(folder):
             if not entry.name.endswith(".md5sums"):
                 continue
-            with open(entry.path, "r", errors="surrogateescape") as f:
+            with open(entry.path, errors="surrogateescape") as f:
                 for line in f:
                     digest, _, path = line.rstrip("\n").partition("  ")
                     path = "/" + path.removeprefix("./")  # Some packages' lists, gh's among them, begin so.
@@ -891,7 +917,7 @@ class Look:
         ]
         until = min(self.until, time.monotonic() + MOST_COMPARE)
 
-        def same(path):
+        def same(path: str) -> bool | None:
             if time.monotonic() > until:
                 return None
             try:
@@ -901,7 +927,7 @@ class Look:
                 return False
 
         with concurrent.futures.ThreadPoolExecutor(16) as pool:
-            for path, said in zip(paths, pool.map(same, paths)):
+            for path, said in zip(paths, pool.map(same, paths), strict=True):
                 if said:
                     self.unchanged.add(path)
                 elif said is None:
@@ -909,7 +935,7 @@ class Look:
         if self.uncompared:
             self.unread("Files of installed packages", "they were not all compared with what was shipped, in time")
 
-    def token_values(self):
+    def token_values(self) -> None:
         """The values that this host's own token files hold, so that a copy of one is found anywhere else."""
         homes = ["/root/"]
         if os.path.isdir(self.real("/home")):
@@ -933,18 +959,18 @@ class Look:
             if not found:
                 self.note("No copy was searched for, since no value to search for is in " + path)
 
-    def skipped(self, path):
+    def skipped(self, path: str) -> bool:
         for pattern, reason in self.skip:
             if pattern.search(path):
                 self.note("Skipped by rule: " + reason)
                 return True
         return False
 
-    def walk(self):
-        roots = ["/", "/dev/shm/"]
+    def walk(self) -> None:
+        roots = ["/", "/dev/shm/"]  # noqa: S108  # A folder that is read
         # Each folder with its parent and the names that the parent's listing gave.
-        stack = [(root, None, None) for root in roots]
-        again = {}
+        stack: Stack = [(root, None, None) for root in roots]
+        again: dict[str, set[str]] = {}
         while stack:
             self.clock()
             folder, parent, siblings = stack.pop()
@@ -953,7 +979,7 @@ class Look:
             except FileNotFoundError:
                 if folder not in roots:
                     self.gone(folder)
-                    again.setdefault(parent, siblings)
+                    again.setdefault(parent, siblings)  # pyright: ignore[reportArgumentType]  # Only a root has neither
                 continue
             except OSError:
                 self.unread(folder, "the folder could not be listed")
@@ -974,7 +1000,7 @@ class Look:
             except OSError:
                 self.unread(folder, "the folder could not be listed")
                 continue
-            new = []
+            new: Stack = []
             for entry in entries:
                 if entry.name not in names:
                     self.entry(folder, entry, new, names)
@@ -992,11 +1018,11 @@ class Look:
                 for entry in entries:
                     self.entry(inside, entry, new, set())
 
-    def listing(self, folder):
+    def listing(self, folder: str) -> list[os.DirEntry[str]]:
         with os.scandir(self.real(folder)) as entries:
             return sorted(entries, key=lambda e: e.name)
 
-    def entry(self, folder, entry, stack, names):
+    def entry(self, folder: str, entry: os.DirEntry[str], stack: Stack, names: set[str]) -> bool:
         """Reads one name of a folder. False when it went before it was read."""
         path = folder + entry.name
         try:
@@ -1024,7 +1050,7 @@ class Look:
             self.unread(path, "it could not be read")
         return True
 
-    def file(self, path, name, info):
+    def file(self, path: str, name: str, info: os.stat_result) -> None:
         if name in (".gitconfig", "gitconfig") or path.endswith(("/.git/config", "/.config/git/config")):
             self.gitconfigs.append((path, info))
         if "/systemd/" in path and name.endswith((".service", ".conf", ".socket", ".timer", ".mount")):
@@ -1056,7 +1082,8 @@ class Look:
             if named:
                 self.find("secret-file", path, info)
             return
-        have, missed = set(), set()
+        have: set[str] = set()
+        missed: set[str] = set()
         self.commands = path.startswith(COMMAND_FOLDERS) or (
             not owned and (name.endswith(SCRIPT_ENDS) or head.startswith(b"#!"))
         )
@@ -1089,7 +1116,7 @@ class Look:
 
     # ---- What is not a file's content -------------------------------------------------------------------------------
 
-    def git(self):
+    def git(self) -> None:
         for path, info in self.gitconfigs:
             try:
                 lines = self.text(path)
@@ -1113,16 +1140,16 @@ class Look:
                 if key == "extraheader" and value:
                     self.find("git-extraheader", path, info)
 
-    def variable(self, where, name, value, by_name=True):
+    def variable(self, where: str, name: str, value: bytes, by_name: bool = True) -> None:
         """A variable's value for the shapes, and its name for whether what it holds is a secret."""
-        have = set()
+        have: set[str] = set()
         scan(value, True, True, have, self.values)
         for kind in sorted(have):
             self.find(kind, f"{where}, variable {name}")
         if by_name and ENVIRONMENT_NAME.search(name) and held_literally(name.encode("utf-8", "replace"), value):
             self.find("environment-name", f"{where}, variable {name}")
 
-    def environment_file(self, unit, value):
+    def environment_file(self, unit: str, value: str) -> None:
         optional = value.startswith("-")
         path = value.lstrip("-")
         if "%" in path or not path.startswith("/"):
@@ -1148,7 +1175,7 @@ class Look:
                         f"Unit {unit}, file {shown}", name, held.strip().strip("\"'").encode("utf-8", "replace")
                     )
 
-    def unit_names(self):
+    def unit_names(self) -> None:
         for path in self.units:
             self.clock()
             try:
@@ -1174,7 +1201,7 @@ class Look:
                     name, _, held = item.partition("=")
                     self.variable(f"Unit {path}", name, held.encode("utf-8", "replace"))
 
-    def processes(self):
+    def processes(self) -> None:
         proc = self.real("/proc")
         if not os.path.isdir(proc):
             raise FileNotFoundError
@@ -1206,15 +1233,15 @@ class Look:
                 if held:
                     self.variable(f"Environment of {program}", name.decode("utf-8", "replace"), held, by_name=not own)
             line = b" ".join(words).strip()
-            have = set()
+            have: set[str] = set()
             scan(line, True, True, have, self.values)
             if command_secret(line):
                 have.add("secret-assignment")
             for kind in sorted(have):
                 self.find(kind, f"Command line of {program}")
 
-    def journal(self):
-        have = set()
+    def journal(self) -> None:
+        have: set[str] = set()
         self.commands = True
         try:
             if self.root != "/":
@@ -1233,7 +1260,7 @@ class Look:
         if cut:
             self.unread("Journal", f"read in part, its first {MOST_JOURNAL >> 20} MiB")
 
-    def journalctl(self, how, have):
+    def journalctl(self, how: list[str], have: set[str]) -> bool:
         """Reads what one journalctl prints. Gives whether more was left."""
         child = subprocess.Popen(
             ["journalctl", "--no-pager", "--quiet", *how],
@@ -1244,7 +1271,7 @@ class Look:
         timer = threading.Timer(max(1.0, self.until - time.monotonic()), child.kill)
         timer.start()
         try:
-            _, _, cut, _ = self.stream(child.stdout.read, MOST_JOURNAL, have)
+            _, _, cut, _ = self.stream(child.stdout.read, MOST_JOURNAL, have)  # pyright: ignore[reportOptionalMemberAccess]  # It was opened with a pipe
             if cut:
                 child.kill()
             if child.wait(30) != 0 and not cut:
@@ -1256,10 +1283,10 @@ class Look:
                 child.kill()
                 child.wait()
 
-    def document(self):
-        sections = {}
+    def document(self) -> dict[str, Any]:
+        sections: dict[str, str] = {}
 
-        def packages():
+        def packages() -> None:
             self.package_lists()
             self.compare_packages()
 
@@ -1275,7 +1302,7 @@ class Look:
             try:
                 step()
                 sections[name] = "ok"
-            except BaseException as e:  # An exception's text can hold a value, so its type's name alone is told.
+            except BaseException as e:  # noqa: BLE001  # An exception's text can hold a value: its type's name alone
                 sections[name] = "failed " + type(e).__name__
         notes = self.notes + ([f"{self.notes_more} more notes were not kept"] if self.notes_more else [])
         return {
@@ -1291,7 +1318,7 @@ class Look:
         }
 
 
-def main():
+def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--rules", default='{"skip":[]}')
     parser.add_argument("--root", default="/")
@@ -1304,6 +1331,6 @@ def main():
 if __name__ == "__main__":
     try:
         main()
-    except Exception as e:  # The type's name alone.
+    except Exception as e:  # noqa: BLE001  # The type's name alone
         print("SECRET-PLACES-FAILED " + type(e).__name__, flush=True)
         sys.exit(3)

@@ -53,20 +53,23 @@ import time
 import urllib.request
 import uuid
 import zipfile
+from collections.abc import Callable, Generator, Sequence
+from types import ModuleType
+from typing import IO, Any, TypeGuard, cast
 
 HERE = pathlib.Path(__file__).resolve().parent
 
 
-def beside(name):
+def beside(name: str) -> ModuleType:
     spec = importlib.util.spec_from_file_location(name.replace("-", "_"), HERE / f"{name}.py")
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
+    module = importlib.util.module_from_spec(spec)  # pyright: ignore[reportArgumentType]  # The file is beside this one
+    spec.loader.exec_module(module)  # pyright: ignore[reportOptionalMemberAccess]  # So it has a loader
     return module
 
 
 sys.dont_write_bytecode = True
 fleet, spool_of = beside("windows-fleet"), beside("windows-fleet-run")
-spool_of.Refused = fleet.Refused  # One kind of refusal for both.
+spool_of.Refused = fleet.Refused  # pyright: ignore[reportAttributeAccessIssue]  # One kind of refusal for both
 Refused, Trouble, say, clock, mask = fleet.Refused, fleet.Trouble, fleet.say, fleet.clock, fleet.mask
 WINDOWS, END = os.name == "nt", ".exe" if os.name == "nt" else ""
 SYSTEMS = {
@@ -118,6 +121,24 @@ try {
 POWERSHELL51 = (
     "powershell -NoProfile -NonInteractive -EncodedCommand " + base64.b64encode(BOOT51.encode("utf-16-le")).decode()
 )
+
+# A host as the hosts' file holds it, and a host's row of a job's answer: JSON documents.
+Record = dict[str, Any]
+Row = dict[str, Any]
+# What holds a host's work until every host of the job is as far, for at most so many seconds.
+Together = Callable[[float], None]
+# A host to be made: card, system, letter, commit, size, whether bare, and its data disks.
+Wanted = tuple[str, str, str, str, str, bool, list[str]]
+
+
+def is_list(value: object) -> TypeGuard[list[Any]]:
+    return isinstance(value, list)
+
+
+def is_object(value: object) -> TypeGuard[dict[str, Any]]:
+    """A JSON object, whose names are all text."""
+    return isinstance(value, dict)
+
 
 # ---- The first work (D244 B9): each part timed on the host, by a clock that does not jump ------------------------------
 
@@ -175,7 +196,7 @@ exit $c
 # ---- Links, and nothing else, are taken away from a home --------------------------------------------------------------
 
 
-def is_link(path):
+def is_link(path: str | os.PathLike[str]) -> bool:
     """A symbolic link or a Windows junction, told from the folder it leads to without following it."""
     try:
         seen = os.lstat(path)
@@ -185,10 +206,10 @@ def is_link(path):
     return stat.S_ISLNK(seen.st_mode) or getattr(seen, "st_reparse_tag", 0) == junction
 
 
-def make_link(link, target):
+def make_link(link: pathlib.Path, target: pathlib.Path) -> None:
     if os.path.lexists(link):
         raise Trouble("Its home has something at a link's place already")
-    if WINDOWS:
+    if sys.platform == "win32":
         import _winapi
 
         _winapi.CreateJunction(str(target), str(link))
@@ -198,7 +219,7 @@ def make_link(link, target):
         raise Trouble("A link to a real folder could not be told as one, so nothing more is done with its home")
 
 
-def drop_link(link):
+def drop_link(link: pathlib.Path) -> None:
     """Takes the link itself away. What is there and is no link is never touched."""
     if not os.path.lexists(link):
         return
@@ -210,13 +231,13 @@ def drop_link(link):
         os.unlink(link)
 
 
-def drop_tree(folder, inside):
+def drop_tree(folder: str | pathlib.Path, inside: str | pathlib.Path) -> None:
     """Deletes a build's sources. It stops at a link of any kind, and at a folder that is not below `inside`."""
     folder, inside = pathlib.Path(folder), pathlib.Path(inside)
     if is_link(folder) or inside.resolve() not in folder.resolve().parents:
         raise Trouble("A build's sources are not where they should be, and were left alone")
 
-    def unread(error):
+    def unread(_error: OSError) -> None:
         raise Trouble("A folder of a build's sources could not be read, so they were left alone")
 
     for root, folders, _ in os.walk(folder, onerror=unread):
@@ -228,20 +249,29 @@ def drop_tree(folder, inside):
 # ---- The programs that are started ------------------------------------------------------------------------------------
 
 
-def run(command, env=None, cwd=None, given=b"", seconds=120, low=False):
+def run(
+    command: Sequence[object],
+    env: dict[str, str] | None = None,
+    cwd: pathlib.Path | None = None,
+    given: bytes = b"",
+    seconds: float = 120,
+    low: bool = False,
+) -> tuple[int | None, str, str]:
     """windows-fleet.py's run, with an environment and a folder. Output goes to files: a detached program would hold a pipe.
     `low` runs it, and what it starts, below everything else, so that a build does not slow the hosts that are timed."""
+    way: dict[str, Any] = {}  # Popen's options, which differ by system.
     if low:
         way = (
             {"creationflags": subprocess.BELOW_NORMAL_PRIORITY_CLASS}
-            if WINDOWS
+            if sys.platform == "win32"
             else {"preexec_fn": lambda: os.nice(10)}
         )
-    else:
-        way = {}
     with tempfile.TemporaryFile() as out, tempfile.TemporaryFile() as err:
-        process = subprocess.Popen(
-            [str(c) for c in command], stdin=subprocess.PIPE, stdout=out, stderr=err, env=env, cwd=cwd, **way
+        process = cast(
+            "subprocess.Popen[bytes]",  # With `**way`, pyright cannot tell that it is opened for bytes.
+            subprocess.Popen(
+                [str(c) for c in command], stdin=subprocess.PIPE, stdout=out, stderr=err, env=env, cwd=cwd, **way
+            ),
         )
         fleet.running.add(process)
         try:
@@ -253,18 +283,18 @@ def run(command, env=None, cwd=None, given=b"", seconds=120, low=False):
             code = None
         finally:
             fleet.running.discard(process)
-        texts = []
+        texts: list[str] = []
         for f in (out, err):
             f.seek(0)
             texts.append(f.read().decode("utf-8", "replace"))
-        return code, *texts
+        return code, texts[0], texts[1]
 
 
-def ended(code):
+def ended(code: int | None) -> str:
     return "no end in time" if code is None else f"exit {code}"
 
 
-def last_line(*texts):
+def last_line(*texts: str) -> str:
     for text in texts:
         lines = [x.strip() for x in text.splitlines() if x.strip()]
         if lines:
@@ -275,7 +305,7 @@ def last_line(*texts):
 # ---- The hosts' file --------------------------------------------------------------------------------------------------
 
 
-def host_name(host):
+def host_name(host: Record) -> str:
     """The host's name as the operator writes it (docs/state.md, A host's platform and names)."""
     return (
         host["project"]
@@ -284,19 +314,21 @@ def host_name(host):
     )
 
 
-def fits(platform, disk):
+def fits(platform: str, disk: object) -> bool | re.Match[str] | None:
     """Whether a disk is told as a host of the platform names it: <two words>:<GiB> on Linux, a letter's on Windows."""
     return (
-        isinstance(disk, str) and DISKS[platform.split("/")[0]].fullmatch(disk) and 32 <= int(disk.split(":")[1]) <= 512
+        isinstance(disk, str)
+        and DISKS[platform.split("/", maxsplit=1)[0]].fullmatch(disk)
+        and 32 <= int(disk.split(":")[1]) <= 512
     )
 
 
-def hold(path, wait=False):
+def hold(path: pathlib.Path, wait: bool = False) -> IO[bytes] | None:
     """A lock on a file, over every program on this machine, until the file is closed. None when another has it."""
     path.parent.mkdir(exist_ok=True)
     f = open(path, "a+b")
     try:
-        if WINDOWS:
+        if sys.platform == "win32":
             import msvcrt
 
             f.seek(0)
@@ -314,21 +346,22 @@ def hold(path, wait=False):
 class Hosts:
     """What this program made, in <work>/hosts.json, and nothing else. `hosts` is what the relay of windows-fleet.py asks for."""
 
-    def __init__(self, work, most=16, most_gpu=2):
+    def __init__(self, work: str | pathlib.Path, most: int = 16, most_gpu: int = 2) -> None:
         self.work, self.most, self.most_gpu = pathlib.Path(work).resolve(), most, most_gpu
-        self.path, self.lock, self.busy = self.work / "hosts.json", threading.RLock(), {}
+        self.path, self.lock = self.work / "hosts.json", threading.RLock()
+        self.busy: dict[str, str] = {}
         self.work.mkdir(parents=True, exist_ok=True)
 
-    def hosts(self):
+    def hosts(self) -> dict[str, Record]:
         with self.lock:
             try:
-                found = json.loads(fleet.text_of(self.path))["hosts"]
+                found: Any = json.loads(fleet.text_of(self.path))["hosts"]
                 for name, host in found.items():
                     if (
                         not NAME.fullmatch(name)
                         or host["project"] != name
                         or host["platform"] != SYSTEMS[host["system"]][0]
-                        or name.split("-")[1] != host["system"]
+                        or name.split("-", maxsplit=2)[1] != host["system"]
                         or host["state"] not in ("making", "made", "retired")
                         or not SHA.fullmatch(host["commit"])
                         or host["size"] not in SIZES
@@ -341,9 +374,9 @@ class Hosts:
             except FileNotFoundError:
                 return {}
             except (OSError, ValueError, KeyError, TypeError, AttributeError):
-                raise Refused("The hosts' file is cut off, or names something that this program did not make")
+                raise Refused("The hosts' file is cut off, or names something that this program did not make") from None
 
-    def write(self, hosts):
+    def write(self, hosts: dict[str, Record]) -> None:  # noqa: RET503  # The last turn returns or raises
         part = self.path.with_name(f"hosts.json.{uuid.uuid4().hex[:8]}.part")
         with open(part, "w", encoding="utf-8") as f:
             json.dump({"hosts": hosts}, f, indent=1)
@@ -358,7 +391,7 @@ class Hosts:
                 time.sleep(0.1)
 
     @contextlib.contextmanager
-    def alone(self):
+    def alone(self) -> Generator[None]:
         """For a change of the file: the relay and `here` MAY run at once."""
         with self.lock:
             held = hold(self.work / "hosts.lock", wait=True)
@@ -367,7 +400,7 @@ class Hosts:
             with held:
                 yield
 
-    def change(self, name, **what):
+    def change(self, name: str, **what: str) -> Record:
         with self.alone():
             hosts = self.hosts()
             if hosts[name]["state"] == "retired":
@@ -376,7 +409,7 @@ class Hosts:
             self.write(hosts)
             return hosts[name]
 
-    def reserve(self, wanted):
+    def reserve(self, wanted: list[Wanted]) -> list[str]:
         """Names for new hosts, `wanted` being (card, system, letter, commit, size, bare, disks), all or none."""
         with self.alone():
             hosts = self.hosts()
@@ -387,7 +420,8 @@ class Hosts:
                     f"{len(there)} hosts are there, and at most {self.most} MAY be at a time, "
                     f"{self.most_gpu} of them with a GPU"
                 )
-            numbers, names = {}, []
+            numbers: dict[tuple[str, str], int] = {}
+            names: list[str] = []
             for card, system, letter, commit, size, bare, disks in wanted:
                 if (card, system) not in numbers:
                     used = [int(n[-3:-1]) for n in hosts if n.startswith(f"v{card}-{system}-")]
@@ -411,7 +445,7 @@ class Hosts:
             self.write(hosts)
             return names
 
-    def one(self, name, old=False):
+    def one(self, name: Any, old: bool = False) -> Record:
         host = self.hosts().get(name) if isinstance(name, str) else None
         if not host or host["state"] == "retired":
             raise Refused("This program made no such host, or has retired it")
@@ -420,7 +454,7 @@ class Hosts:
         return host
 
     @contextlib.contextmanager
-    def taken(self, name, what, old=False):
+    def taken(self, name: str, what: str, old: bool = False) -> Generator[None]:
         """One work at a time on a host."""
         with self.lock:
             held = None if name in self.busy else hold(self.work / "locks" / name)
@@ -436,7 +470,7 @@ class Hosts:
                 self.busy.pop(name, None)
 
 
-def age(host):
+def age(host: Record) -> float:
     return time.time() - datetime.datetime.fromisoformat(host["made"]).timestamp()
 
 
@@ -444,14 +478,16 @@ def age(host):
 
 
 class Builds:
-    def __init__(self, work):
+    def __init__(self, work: str | pathlib.Path) -> None:
         self.folder, self.lock = pathlib.Path(work).resolve() / "b", threading.Lock()
-        self.times = []  # When each build began and ended, the last one with no end while it runs.
+        self.times: list[
+            tuple[float, float | None]
+        ] = []  # When each build began and ended, the last one with no end while it runs.
 
-    def ran_since(self, began):
+    def ran_since(self, began: float) -> bool:
         return any(end is None or end >= began for _, end in list(self.times))
 
-    def bin(self, sha):
+    def bin(self, sha: Any) -> pathlib.Path:
         """The folder of the commit's programs, built when they are not there. One build at a time."""
         if not isinstance(sha, str) or not SHA.fullmatch(sha):
             raise Refused("A commit is given whole, as 40 digits")
@@ -477,7 +513,7 @@ class Builds:
             say(f"{clock()} {sha[:8]}: Built in {time.monotonic() - began:.0f} s")
             return there / "bin"
 
-    def build(self, sha, there):
+    def build(self, sha: str, there: pathlib.Path) -> None:
         tree = there / "s"  # A short folder: the build's paths are long on Windows.
         self.sources(sha, tree)
         code, out, err = run([CARGO, "xtask", "dist", "--release"], cwd=tree, seconds=5400, low=True)
@@ -496,8 +532,9 @@ class Builds:
         ) as e:  # Windows can hold a new file for a moment. The programs are whole all the same.
             say(f"{clock()} {sha[:8]}: Its sources are left there: {type(e).__name__}")
 
-    def sources(self, sha, tree):
-        with urllib.request.urlopen(f"{ARCHIVE}{sha}.zip", timeout=300) as answer:
+    def sources(self, sha: str, tree: pathlib.Path) -> None:
+        url = f"{ARCHIVE}{sha}.zip"
+        with urllib.request.urlopen(url, timeout=300) as answer:  # noqa: S310  # https, or a test's own file
             archive = zipfile.ZipFile(io.BytesIO(answer.read()))
         top = f"agentspace-{sha}/"
         for member in archive.infolist():
@@ -511,11 +548,11 @@ class Builds:
 # ---- One host ---------------------------------------------------------------------------------------------------------
 
 
-def real_home():
+def real_home() -> pathlib.Path:
     return pathlib.Path(os.path.expanduser("~"))
 
 
-def has_include(config):
+def has_include(config: pathlib.Path) -> bool:
     """Whether the real ssh configuration has agentspace's line above its first block, so that no program writes the file."""
     try:
         lines = config.read_bytes().removeprefix(b"\xef\xbb\xbf").split(b"\n")
@@ -533,7 +570,7 @@ class Host:
     LINKS = (".aws", "go")  # The sign-in, and Go's module cache, which each run's build of the board's program reads.
     CLIENT = ".agentspace/tailscale-client.json"  # By it a full run joins a host with a GPU to Tailscale.
 
-    def __init__(self, hosts, builds, name):
+    def __init__(self, hosts: Hosts, builds: Builds, name: str) -> None:
         self.hosts, self.name, self.host = hosts, name, hosts.hosts()[name]
         self.home = hosts.work / "h" / name
         self.bin = builds.bin(self.host["commit"])
@@ -547,7 +584,7 @@ class Host:
 
     # -- Its home
 
-    def make_home(self):
+    def make_home(self) -> None:
         real = real_home()
         self.home.mkdir(parents=True)
         for link in self.LINKS:
@@ -575,14 +612,16 @@ class Host:
 
     # -- Its programs
 
-    def operator(self, *args, seconds=300, env=None, words=None):
+    def operator(
+        self, *args: str, seconds: float = 300, env: dict[str, str] | None = None, words: str | None = None
+    ) -> str:
         program = self.bin / f"agentspace-operator{END}"
         code, out, err = run([program, *args], env=self.env | (env or {}), cwd=self.home, seconds=seconds)
         if code != 0:
             raise Trouble(f"{words or args[0]}: {ended(code)}: {last_line(err, out)}")
         return out + err
 
-    def lease_cli(self, *args, seconds=300):
+    def lease_cli(self, *args: str, seconds: float = 300) -> Any:
         words = " ".join(args[:2])
         code, out, err = run([self.bin / f"agentspace{END}", *args], env=self.env, cwd=self.home, seconds=seconds)
         try:
@@ -593,7 +632,7 @@ class Host:
             why = "the answer is no JSON document" if code == 0 else last_line(err, out)
         raise Trouble(f"{words}: {ended(code)}: {mask(why)}")
 
-    def whose(self, folder):
+    def whose(self, folder: pathlib.Path) -> list[str]:
         """What a lease of this host says it is for, as far as the programs in the folder know it (D248)."""
         card, rest = self.name[1:].split("-", 1)  # This program made the name, from just these.
         program = folder / f"agentspace{END}"
@@ -601,7 +640,7 @@ class Host:
             fleet.helped(*run([program, "lease", "create", "--help"], env=self.env, cwd=self.home)), card, rest
         )
 
-    def refused_by(self, folder):
+    def refused_by(self, folder: pathlib.Path) -> bool:
         """Whether the programs in the folder are too old for this host. Its leases' file keeps every lease it had, and a program
         that does not know `for` refuses the whole file (docs/state.md, What `for` adds), so it could not even retire the host."""
         try:
@@ -610,23 +649,23 @@ class Host:
             return False
         return any("for" in x for x in leases) and "--for" not in self.whose(folder)
 
-    def leases(self):
-        found = self.lease_cli("lease", "list", "--project", self.name).get("leases")
-        if not isinstance(found, list):
+    def leases(self) -> list[Any]:
+        found: Any = self.lease_cli("lease", "list", "--project", self.name).get("leases")
+        if not is_list(found):
             raise Trouble("lease list: The answer has no leases in it")
         return found
 
-    def release(self):
+    def release(self) -> None:
         for lease in self.leases():
             if lease["state"] in ("ready", "pending", "expired"):
                 self.lease_cli("lease", "release", lease["id"])
 
-    def state(self):
+    def state(self) -> str:
         said = self.operator("status", "-Host", self.name, "-Platform", self.platform, words="status")
         found = re.search(r"^State\s+(\S+)", said, re.M)
         return found[1] if found else "not known"
 
-    def stopped(self):
+    def stopped(self) -> float:
         """Releases it and waits until AWS says that it has stopped, so that every timing begins at the same place."""
         began = time.monotonic()
         self.release()
@@ -639,22 +678,23 @@ class Host:
     # -- Its log
 
     @property
-    def log(self):
+    def log(self) -> pathlib.Path:
         return self.home / ".agentspace" / "hosts" / self.stack / "provision.log"
 
-    def steps(self, skip=0):
+    def steps(self, skip: int = 0) -> list[dict[str, Any]]:
         """The log's lines past the first `skip`, each with the seconds since the one before."""
         try:
             lines = fleet.text_of(self.log).split("\n")[:-1]
         except OSError:
             return []
-        rows, before = [], None
+        rows: list[dict[str, Any]] = []
+        before: datetime.datetime | None = None
         for line in lines[skip:]:
             m = re.match(r"(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ) (\S+) (\S+?);?(?: (.*))?$", line)
             if not m:
                 continue
-            at = datetime.datetime.strptime(m[1], "%Y-%m-%dT%H:%M:%SZ")
-            row = {
+            at = datetime.datetime.strptime(m[1], "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=datetime.UTC)
+            row: dict[str, Any] = {
                 "at": m[1],
                 "step": m[2],
                 "outcome": m[3],
@@ -672,7 +712,7 @@ class Host:
             rows.append(row)
         return rows
 
-    def log_length(self):
+    def log_length(self) -> int:
         try:
             return len(fleet.text_of(self.log).split("\n")) - 1
         except OSError:
@@ -680,12 +720,13 @@ class Host:
 
     # -- Its timings
 
-    def lease(self, size, gpu="", then=None):
+    def lease(self, size: str, gpu: str = "", then: Callable[[], Row] | None = None) -> Row:
         """Seconds from `lease create` to `ready`, and from there to the first command that ssh answers. `then` is work that
         follows at once, and `work_s` is the seconds from `lease create` to its end."""
         skip = self.log_length()
         args = ["--project", self.name, "--platform", self.platform, "--size", size, "--ttl", "5h", "--wait"]
-        for disk in self.host.get("disks", []):
+        disks: list[str] = self.host.get("disks", [])
+        for disk in disks:
             args += ["--disk", disk]
         said = self.whose(self.bin)
         if "--for" not in said:
@@ -706,13 +747,14 @@ class Host:
             if lease.get("state") == "pending":
                 time.sleep(max(0.0, 2 * PAUSE - (time.monotonic() - asked)))
         if lease.get("state") != "ready":
-            why = "; ".join(str(r.get("message")) for r in lease.get("reasons") or [] if isinstance(r, dict))
+            given: list[Any] = lease.get("reasons") or []
+            why = "; ".join(str(r.get("message")) for r in given if is_object(r))
             raise Trouble(f"Its lease is {lease.get('state')}. {mask(why)}".strip())
         ready = time.monotonic()
         code, out, err = self.ssh_run("exit 0", seconds=300)
         if code != 0:
             raise Trouble(f"ssh to a ready host: {ended(code)}: {last_line(err, out)}")
-        row = {"ready_s": round(ready - began, 1), "answer_s": round(time.monotonic() - ready, 1)}
+        row: Row = {"ready_s": round(ready - began, 1), "answer_s": round(time.monotonic() - ready, 1)}
         if then:
             row |= then()
             if "error" not in row:
@@ -722,16 +764,16 @@ class Host:
             if any(s["step"] == "run" and s["outcome"] in ("done", "failed") for s in steps):
                 break
             time.sleep(PAUSE)
-        return row | {"steps": steps}
+        return row | {"steps": steps}  # pyright: ignore[reportPossiblyUnboundVariable]  # The loop runs 60 times
 
-    def first_work(self):
+    def first_work(self) -> Row:
         """A clone of agentspace at the host's commit, then its first build, on Windows its fetch. Each is timed on the host.
         A failure is in the row beside what was timed, since the host and its other timings stand."""
         script = FIRST_SH if self.platform.startswith("linux/") else FIRST_PS1
         script = script.replace("@REPOSITORY@", CLONE).replace("@COMMIT@", self.host["commit"])
         code, said = self.script(script.encode(), WORK_SECONDS)
         found = re.findall(r"^FIRST-WORK (clone_s|build_s|fetch_s) ([0-9]+\.[0-9])\r?$", said, re.M)
-        row = {key: float(value) for key, value in found}
+        row: Row = {key: float(value) for key, value in found}
         if re.search(r"^FIRST-WORK no-cargo\r?$", said, re.M):
             row["no_cargo"] = True
         if code != 0 or "clone_s" not in row or not ({"build_s", "fetch_s", "no_cargo"} & row.keys()):
@@ -739,7 +781,7 @@ class Host:
             row["error"] = f"The first work: {ended(code)}: {mask(last)[-600:] or 'it said nothing'}"
         return row
 
-    def bare(self):
+    def bare(self) -> Row:
         """A host on which the template's first boot alone has run: a full run whose ssh and scp fail at once, so that it ends at
         its first copy, with the stack made, the machine answering and the operator's alias written."""
         no = self.home / ("no-ssh.cmd" if WINDOWS else "no-ssh")
@@ -774,7 +816,7 @@ class Host:
             raise Trouble(f"ssh to a bare host: {ended(code)}: {last_line(err, out)}")
         return {"ready_s": round(ready - began, 1), "answer_s": round(time.monotonic() - ready, 1), "steps": steps}
 
-    def events(self):
+    def events(self) -> list[list[object]]:
         """What AWS did for its stack: the seconds since the first, the resource and its state. A look, so it fails nothing."""
         try:
             hosts = json.loads(fleet.text_of(self.home / ".agentspace" / "hosts.json"))["hosts"]
@@ -795,7 +837,7 @@ class Host:
                 cwd=self.home,
                 seconds=120,
             )
-            found = (
+            found: list[tuple[datetime.datetime, str, str]] = (
                 [
                     (datetime.datetime.fromisoformat(e["Timestamp"]), e["LogicalResourceId"], e["ResourceStatus"])
                     for e in json.loads(out)["StackEvents"]
@@ -813,7 +855,7 @@ class Host:
 
     # -- A command on it
 
-    def ssh_run(self, command, given=b"", seconds=600):
+    def ssh_run(self, command: str, given: bytes = b"", seconds: float = 600) -> tuple[int | None, str, str]:
         if self.host["bare"]:
             self.operator(
                 "status", "-Host", self.name, "-Platform", self.platform, words="status"
@@ -825,7 +867,7 @@ class Host:
             [fleet.SSH, *fleet.OPTIONS, alias, command], env=self.env, cwd=self.home, given=given, seconds=seconds
         )
 
-    def script(self, text, seconds):
+    def script(self, text: bytes, seconds: float) -> tuple[int | None, str]:
         way = BASH if self.platform.startswith("linux/") else POWERSHELL51 if self.host["bare"] else fleet.BOOTSTRAP
         code, out, err = self.ssh_run(way, given=text.rstrip() + b"\n#fleet-end", seconds=seconds)
         if self.host["bare"]:  # Its sshd's own shell makes a 1 of every exit but 0, so the boot says the script's.
@@ -836,13 +878,13 @@ class Host:
 
     # -- Its end
 
-    def records(self):
+    def records(self) -> list[Any]:
         try:
             return json.loads(fleet.text_of(self.home / ".agentspace" / "hosts.json"))["hosts"]
         except FileNotFoundError:
             return []
 
-    def patiently(self, *args):
+    def patiently(self, *args: str) -> str:
         """An operator command that waits for a run under way: one that a lease started goes on when its relay has ended. A host
         that stops lets go of its disk only when it has stopped."""
         began = time.monotonic()
@@ -857,7 +899,7 @@ class Host:
                     raise
                 time.sleep(15 * PAUSE)
 
-    def retire(self):
+    def retire(self) -> None:
         """Its leases, its data disks, its stack with its boot disk, by its own operator, then the links of its home. A host that
         never got a record has no stack."""
         if (self.home / ".agentspace" / "leases.json").exists():
@@ -869,9 +911,8 @@ class Host:
                     self.stopped()  # A host that runs or stops may not let go of a disk.
                 except Trouble:
                     pass  # It MAY have no instance. The remove says what is wrong.
-            for disk in (
-                d.split(":")[0] for d in self.host.get("disks", [])
-            ):  # The operator retires no host that has one.
+            disks: list[str] = self.host.get("disks", [])
+            for disk in (d.split(":")[0] for d in disks):  # The operator retires no host that has one.
                 look = ("-DiscardWork",) if self.platform.startswith("linux/") else ()
                 self.patiently("disk", *here, "-Remove", disk, "-Confirm", f"{self.stack}:{disk}", *look)
             self.patiently("retire", *here, "-Confirm", self.stack)
@@ -887,19 +928,22 @@ class Host:
 class Work:
     """What the relay does for a job. Every member of a job is looked at before it is used, since the feed MAY hold anything."""
 
-    def __init__(self, work, most=16, most_gpu=2):
+    def __init__(self, work: str | pathlib.Path, most: int = 16, most_gpu: int = 2) -> None:
         self.all, self.builds = Hosts(work, most, most_gpu), Builds(work)
-        self.told, self.alarm = {}, lambda name, text: None  # The relay gives the way to the EC2 host.
+        self.told: dict[str, float] = {}
+        self.alarm: Callable[[str, str], None] = lambda name, text: None  # The relay gives the way to the EC2 host.
 
-    def each(self, names, work):
+    def each(self, names: list[str], work: Callable[[str, Together], Row]) -> list[Row]:
         """The work for each host at the same moment, and one document a host. A host's failure is in its own. `work` gets the
         host's name and `together`, which holds it until every host of the job is as far."""
-        rows, gate = {}, threading.Barrier(len(names))
+        rows: dict[str, Row] = {}
+        gate = threading.Barrier(len(names))
 
-        def one(name):
-            row, passed, began = {}, False, time.monotonic()
+        def one(name: str) -> None:
+            row: Row = {}
+            passed, began = False, time.monotonic()
 
-            def together(seconds):
+            def together(seconds: float) -> None:
                 nonlocal passed, began
                 gate.wait(seconds)
                 passed, began = True, time.monotonic()
@@ -910,7 +954,7 @@ class Work:
                 row = {"error": str(e)}
             except threading.BrokenBarrierError:
                 row = {"error": "Another host of its job failed before the start, so it was not started"}
-            except Exception as e:
+            except Exception as e:  # noqa: BLE001  # A host's failure is in its own row
                 row = {"error": f"{type(e).__name__} in the relay"}
             if "error" in row and not passed:  # One that fails after the start stops no other.
                 gate.abort()
@@ -934,27 +978,27 @@ class Work:
             t.join()
         return [rows[n] for n in names]
 
-    def named(self, names, old=False):
+    def named(self, names: Any, old: bool = False) -> None:
         """Every name is a host that this program made. For a retire, one that is retired already is no reason to stop."""
-        if not isinstance(names, list) or not names or len(set(map(str, names))) != len(names):
+        if not is_list(names) or not names or len(set(map(str, names))) != len(names):
             raise Refused("The job names no hosts")
         hosts = self.all.hosts()
         for name in names:
             if not (old and isinstance(name, str) and hosts.get(name, {}).get("state") == "retired"):
                 self.all.one(name, old)
 
-    def on(self, names, what, work):
+    def on(self, names: Any, what: str, work: Callable[[str, Together], Row]) -> list[Row]:
         """All of the hosts are taken before any work starts, and each is given back when its own part has ended, so that a host
         that is ready can be read, or retired, while another of its job is still on its way."""
         self.named(names)
-        taken = {}
+        taken: dict[str, contextlib.AbstractContextManager[None]] = {}
         try:
             for name in names:
                 one = self.all.taken(name, what)
                 one.__enter__()
                 taken[name] = one
 
-            def own(name, together):
+            def own(name: str, together: Together) -> Row:
                 try:
                     return work(name, together)
                 finally:
@@ -965,20 +1009,20 @@ class Work:
             for one in taken.values():
                 one.__exit__(None, None, None)
 
-    def make(self, job):
+    def make(self, job: dict[str, Any]) -> list[Row]:
         card, systems, commits, size = (job.get(k) for k in ("card", "systems", "commits", "size"))
         bare, first = bool(job.get("bare")), bool(job.get("first_work"))
         if not isinstance(card, str) or not re.fullmatch(r"[0-9]{4}", card):
             raise Refused("A card is four digits")
         if (
-            not isinstance(systems, list)
+            not is_list(systems)
             or not systems
             or any(s not in tuple(SYSTEMS) for s in systems)
             or len(set(systems)) != len(systems)
         ):
             raise Refused(f"A system is one of {', '.join(SYSTEMS)}")
         if (
-            not isinstance(commits, list)
+            not is_list(commits)
             or not 1 <= len(commits) <= 12
             or any(not isinstance(c, str) or not SHA.fullmatch(c) for c in commits)
         ):
@@ -987,12 +1031,11 @@ class Work:
             raise Refused(f"A size is one of {', '.join(SIZES)}")
         if bare and (any(s != "win" for s in systems) or size or first):
             raise Refused("A bare host is a Windows host with no GPU, and takes no size and no first work")
-        disks = job.get("disks") or []
+        disks: Any = job.get("disks") or []
         if (
-            not isinstance(disks, list)
+            not is_list(disks)
             or len(disks) > 4
-            or bare
-            and disks
+            or (bare and disks)
             or any(not any(fits(SYSTEMS[s][0], d) for s in systems) for d in disks)
         ):
             raise Refused(
@@ -1008,7 +1051,7 @@ class Work:
         ]
         names = self.all.reserve(wanted)
 
-        def work(name, together):
+        def work(name: str, together: Together) -> Row:
             host = Host(self.all, self.builds, name)
             host.make_home()
             together(600)
@@ -1023,14 +1066,15 @@ class Work:
 
         return self.on(names, "it is being made", work)
 
-    def again(self, job, act):
-        size, commit = job.get("size"), job.get("commit")
+    def again(self, job: dict[str, Any], act: str) -> list[Row]:
+        # Each is used only where it was checked: a size below, and a commit by `bin`, which refuses what is none.
+        size, commit = cast("str", job.get("size")), cast("str", job.get("commit"))
         if act == "size" and size not in SIZES:
             raise Refused(f"A size is one of {', '.join(SIZES)}")
         if act == "update":
             self.builds.bin(commit)
 
-        def work(name, together):
+        def work(name: str, together: Together) -> Row:
             host = Host(self.all, self.builds, name)
             if host.host["bare"]:
                 raise Refused("A bare host has no lease")
@@ -1050,8 +1094,8 @@ class Work:
 
         return self.on(job.get("hosts"), act, work)
 
-    def first_work(self, names):
-        def work(name, together):
+    def first_work(self, names: Any) -> list[Row]:
+        def work(name: str, together: Together) -> Row:
             host = Host(self.all, self.builds, name)
             if host.host["bare"]:
                 raise Refused("A bare host has nothing of agentspace on it")
@@ -1060,11 +1104,11 @@ class Work:
 
         return self.on(names, "its first work", work)
 
-    def retire(self, names):
+    def retire(self, names: Any) -> list[Row]:
         """Each host by itself, so that one at work, or one that fails, keeps no other alive."""
         self.named(names, old=True)
 
-        def work(name, together):
+        def work(name: str, _together: Together) -> Row:
             try:
                 with self.all.taken(name, "it is being retired", old=True):
                     Host(self.all, self.builds, name).retire()
@@ -1075,8 +1119,8 @@ class Work:
 
         return self.each(names, work)
 
-    def status(self):
-        lines = []
+    def status(self) -> list[str]:
+        lines: list[str] = []
         for name, host in sorted(self.all.hosts().items()):
             if host["state"] != "retired":
                 old = age(host)
@@ -1087,21 +1131,21 @@ class Work:
                 )
         return lines or ["No host is there"]
 
-    def script(self, job):
-        name = job.get("name")
+    def script(self, job: dict[str, Any]) -> tuple[int, str]:
+        name = cast("str", job.get("name"))  # `one` refuses what names no host.
         self.all.one(name)
         try:
             text = base64.b64decode(job["script"], validate=True)
             seconds = min(max(float(job.get("timeout", 600)), 1), 3 * 3600)
         except (KeyError, ValueError, TypeError):
-            raise Refused("The job holds no script that can be read")
+            raise Refused("The job holds no script that can be read") from None
         with self.all.taken(name, "a script runs on it"):
             code, said = Host(self.all, self.builds, name).script(text, seconds)
         return (
             (-1, said + "\n[No end in time. The script MAY still run on the host]\n") if code is None else (code, said)
         )
 
-    def do(self, job):
+    def do(self, job: dict[str, Any]) -> tuple[int, str]:
         """The exit and the text of one job."""
         act = job.get("act")
         if act == "status":
@@ -1123,10 +1167,10 @@ class Work:
             raise Refused("No such work")
         return int(any("error" in r for r in rows)), "NEW-HOSTS " + json.dumps({"act": act, "rows": rows}) + "\n"
 
-    def old_ones(self):
+    def old_ones(self) -> None:
         """Retires what is past its 4 hours, each beside the others. One that is at work goes when that work has ended."""
 
-        def end(name):
+        def end(name: str) -> None:
             try:
                 why = self.retire([name])[0].get("error")
             except (Refused, Trouble) as e:
@@ -1151,18 +1195,18 @@ class Work:
 class Relay(fleet.Relay):
     """windows-fleet.py's relay, with this program's jobs."""
 
-    def __init__(self, work, source, command, config):
-        super().__init__(work.all, source, command)
+    def __init__(self, work: Work, source: str, command: str, config: pathlib.Path) -> None:
+        super().__init__(work.all, source, command)  # pyright: ignore[reportUnknownMemberType]  # The same base
         self.jobs, self.config, self.was = work, config, hashlib.sha256(config.read_bytes()).digest()
         work.alarm = self.alarm
 
-    def alarm(self, name, text):
+    def alarm(self, name: str, text: str) -> None:
         """An answer that nobody asked for, so it stays in the spool's `out`, where every command of the EC2 side tells it."""
         with self.lock:
             if self.feed is not None:
                 self.answer({"id": f"alarm-{name}-{time.strftime('%H%M%S')}", "host": name}, 1, 0, text + "\n")
 
-    def do(self, job):
+    def do(self, job: dict[str, Any]) -> tuple[int, str]:
         try:
             if hashlib.sha256(self.config.read_bytes()).digest() != self.was and job.get("act") not in (
                 "status",
@@ -1177,7 +1221,7 @@ class Relay(fleet.Relay):
             return 2, f"Refused: {e}.\n"
 
 
-def relay(a):
+def relay(a: argparse.Namespace) -> int:
     config = real_home() / ".ssh" / "config"
     if not has_include(config):
         raise Refused(
@@ -1194,11 +1238,11 @@ def relay(a):
     if any(h["state"] != "retired" for h in hosts.values()):
         say("Hosts that are there already:\n" + "\n".join(work.status()))
 
-    def watch():
+    def watch() -> None:
         while True:
             try:
                 work.old_ones()
-            except Exception as e:
+            except Exception as e:  # noqa: BLE001  # The look MUST go on
                 say(f"{clock()} The look for old hosts failed: {type(e).__name__}")
             time.sleep(60 * PAUSE)
 
@@ -1210,7 +1254,7 @@ def relay(a):
         raise
 
 
-def here(a):
+def here(a: argparse.Namespace) -> int:
     work = Work(a.work)
     if a.what == "status":
         print("\n".join(work.status()))
@@ -1225,7 +1269,7 @@ def here(a):
 # ---- The EC2 side -----------------------------------------------------------------------------------------------------
 
 
-def ask(spool, job, timeout):
+def ask(spool: pathlib.Path, job: dict[str, Any], timeout: float) -> tuple[int | None, str]:
     """One job, and its answer: the exit, or None when there was none, and the text."""
     name = f"{time.strftime('%H%M%S')}-{job['act']}-{uuid.uuid4().hex[:8]}"
     spool_of.put_json(
@@ -1263,21 +1307,23 @@ TOP = (
 )
 
 
-def cells(row):
+def cells(row: Row) -> dict[str, Any]:
     """A host's seconds by the words of their line, in order. A step that comes again in one log is told again."""
     found = {words: row[key] for words, key in TOP if row.get(key) is not None}
-    seen = {}
-    for step in row.get("steps") or []:
+    seen: dict[str, int] = {}
+    steps: list[dict[str, Any]] = row.get("steps") or []
+    for step in steps:
         key = f"{step['step']} {step['outcome']}"
         seen[key] = n = seen.get(key, 0) + 1
         found[f"`{key}`" + (f" ({n})" if n > 1 else "")] = step["s"]
     return found
 
 
-def table(rows):
+def table(rows: list[Row]) -> str:
     """The hosts side by side, a line a step."""
     heads = [f"{r['name']} ({r['commit'][:8]}, {r['size']}{', ' + r['act'] if r.get('act') else ''})" for r in rows]
-    columns, order = [cells(r) for r in rows], []
+    columns = [cells(r) for r in rows]
+    order: list[str] = []
     for column in columns:
         place = 0
         for key in column:
@@ -1303,9 +1349,9 @@ def table(rows):
     return "\n".join(text)
 
 
-def slower(rows):
+def slower(rows: list[Row]) -> list[str]:
     """A line of one host that took at least 10 seconds and a fifth more than the same line of the host it was made beside."""
-    said = []
+    said: list[str] = []
     for one in rows:
         for other in rows:
             if one is other or one["name"][:-1] != other["name"][:-1] or one.get("run") != other.get("run"):
@@ -1319,14 +1365,14 @@ def slower(rows):
     return said
 
 
-def told(spool, text):
+def told(spool: pathlib.Path, text: str) -> None:
     """Keeps the answer's document and prints its table."""
     line = next((x for x in text.splitlines() if x.startswith("NEW-HOSTS ")), None)
     if not line:
         print(text.rstrip())
         return
-    document = json.loads(line[len("NEW-HOSTS ") :])
-    rows = document["rows"]
+    document: Any = json.loads(line[len("NEW-HOSTS ") :])
+    rows: list[Row] = document["rows"]
     if document["act"] == "retire":
         print("\n".join(f"{r['name']}: {'NOT RETIRED. ' + r['error'] if r.get('error') else 'Retired'}" for r in rows))
         return
@@ -1336,7 +1382,7 @@ def told(spool, text):
     print("\n".join([table(rows), *slower(rows)]))
 
 
-def alarms(spool):
+def alarms(spool: pathlib.Path) -> None:
     """What the relay said unasked in the last hour, most of all of a host that it could not retire."""
     for path in sorted((spool / "out").glob("alarm-*.txt")):
         if time.time() - path.stat().st_mtime > 3600:
@@ -1346,13 +1392,14 @@ def alarms(spool):
             print(f"ALARM: {path.read_text('utf-8', 'replace').strip()}", file=sys.stderr)
 
 
-def ec2(a):
+def ec2(a: argparse.Namespace) -> int:
     if a.command == "feed":
         return spool_of.feed(spool_of.open_spool(a.spool))
     spool = spool_of.open_spool(a.spool)
     (spool / "times").mkdir(exist_ok=True)
     alarms(spool)
-    job, timeout = {"act": a.command}, 3 * 3600
+    job: dict[str, Any] = {"act": a.command}
+    timeout = 3 * 3600
     if a.command == "times":
         files = [
             p
@@ -1361,7 +1408,7 @@ def ec2(a):
         ]
         if not files:
             raise Refused("No timing of these hosts is in the spool")
-        rows = [json.loads(p.read_text()) for p in files]
+        rows: list[Row] = [json.loads(p.read_text()) for p in files]
         print("\n".join([table(rows), *slower(rows)]))
         return 0
     if a.command == "make":
@@ -1397,7 +1444,7 @@ def ec2(a):
 # ---- The command line -------------------------------------------------------------------------------------------------
 
 
-def main():
+def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--spool", default="~/.new-hosts", metavar="DIR", help="on the EC2 host: where jobs and times lie")
     ap.add_argument(
@@ -1405,7 +1452,7 @@ def main():
     )
     commands = ap.add_subparsers(dest="command", required=True)
 
-    def command(name, words, hosts=False):
+    def command(name: str, words: str, hosts: bool = False) -> argparse.ArgumentParser:
         c = commands.add_parser(name, help=words, description=words)
         c.add_argument(
             "--spool", default=argparse.SUPPRESS, help=argparse.SUPPRESS
@@ -1484,5 +1531,5 @@ def main():
 
 if __name__ == "__main__":
     for stream in (sys.stdout, sys.stderr):
-        stream.reconfigure(encoding="utf-8", errors="replace")
+        stream.reconfigure(encoding="utf-8", errors="replace")  # pyright: ignore[reportAttributeAccessIssue, reportUnknownMemberType]  # A real one has it
     sys.exit(main())

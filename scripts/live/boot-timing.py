@@ -25,6 +25,7 @@ import base64
 import concurrent.futures
 import csv
 import datetime
+import functools
 import json
 import os
 import pathlib
@@ -34,6 +35,8 @@ import subprocess
 import sys
 import threading
 import time
+from collections.abc import Sequence
+from typing import Any
 
 WINDOWS = os.name == "nt"
 HOME = pathlib.Path(os.path.expanduser("~"))
@@ -83,7 +86,7 @@ class Missed(Exception):
     """A restart that was not measured, with words that hold nothing private."""
 
 
-def run(arguments, seconds, words):
+def run(arguments: Sequence[str | pathlib.Path], seconds: float, words: str) -> subprocess.CompletedProcess[str]:
     try:
         return subprocess.run(
             [str(a) for a in arguments],
@@ -93,12 +96,13 @@ def run(arguments, seconds, words):
             encoding="utf-8",
             errors="replace",
             timeout=seconds,
+            check=False,
         )
     except subprocess.TimeoutExpired:
         raise Missed(f"{words}: no end in {seconds} s") from None
 
 
-def lease(*arguments, seconds=120):
+def lease(*arguments: str, seconds: float = 120) -> dict[str, Any]:
     words = f"lease {arguments[0]}"
     answer = run([BIN / f"agentspace{END}", "lease", *arguments], seconds, words)
     if answer.returncode != 0:
@@ -106,18 +110,18 @@ def lease(*arguments, seconds=120):
     return json.loads(answer.stdout)
 
 
-def leases_of(host):
+def leases_of(host: str) -> list[str]:
     return [
         one["id"] for one in lease("list")["leases"] if one["project"] == host and one["state"] in ("ready", "pending")
     ]
 
 
-def release_all(host):
+def release_all(host: str) -> None:
     for one in leases_of(host):
         lease("release", one)
 
 
-def wait_stopped(host, platform):
+def wait_stopped(host: str, platform: str) -> None:
     end = time.monotonic() + 600
     while time.monotonic() < end:
         answer = run([BIN / f"agentspace-operator{END}", "status", "-Host", host, "-Platform", platform], 120, "status")
@@ -131,12 +135,12 @@ def wait_stopped(host, platform):
     raise Missed("not stopped in 600 s")
 
 
-def ssh(alias, command, seconds):
+def ssh(alias: str, command: str, seconds: float) -> subprocess.CompletedProcess[str]:
     # A connection through agentspace's proxy takes about 6 s by itself, so a short limit never gets one.
     return run([SSH, "-o", "BatchMode=yes", "-o", "ConnectTimeout=30", alias, command], seconds, "ssh")
 
 
-def restart(host, system):
+def restart(host: str, system: str) -> dict[str, float | str]:
     platform, size = SYSTEMS[system]
     release_all(host)
     wait_stopped(host, platform)
@@ -158,7 +162,7 @@ def restart(host, system):
         if time.monotonic() > end:
             raise Missed("no ssh in 300 s")
         time.sleep(PAUSE)
-    row = {"ready_s": round(ready, 1), "ssh_s": round(time.monotonic() - start, 1)}
+    row: dict[str, float | str] = {"ready_s": round(ready, 1), "ssh_s": round(time.monotonic() - start, 1)}
     if system == "w":
         coded = base64.b64encode(WINDOWS_PROBE.encode("utf-16-le")).decode()
         probe = f"pwsh -NoProfile -NonInteractive -EncodedCommand {coded}"
@@ -180,66 +184,77 @@ def restart(host, system):
     return row
 
 
-def parse(word):
+def parse(word: str) -> tuple[str, str, int, int]:
     found = OWN.fullmatch(word) or OLDER.fullmatch(word)
     if not found:
         raise SystemExit2(f"Not a host of this test: {word}")
-    return (word.split("=")[0], found["system"], int(found["iops"]), int(found["mibs"]))
+    return (word.split("=", maxsplit=1)[0], found["system"], int(found["iops"]), int(found["mibs"]))
+
+
+def stop_at(asked: str, now: datetime.datetime) -> datetime.datetime:
+    """The time HH:MM that is meant: today's, or tomorrow's when today's is more than half a day ago, as 1:00 is at 22:00."""
+    hour, minute = (int(part) for part in asked.split(":"))
+    today = now.replace(hour=hour, minute=minute, second=0, microsecond=0)
+    return today if now - today < datetime.timedelta(hours=12) else today + datetime.timedelta(days=1)
 
 
 class SystemExit2(Exception):
     pass
 
 
-def main():
+def main() -> int:
     given = argparse.ArgumentParser(description="Times restarts for #0620.")
     given.add_argument("hosts", nargs="+")
     given.add_argument("--out", required=True, type=pathlib.Path)
     given.add_argument("--rounds", type=int, default=5)
     given.add_argument("--at-once", type=int, default=4)
-    given.add_argument("--until", default="21:00", help="No restart starts after this local time, HH:MM")
+    given.add_argument(
+        "--until",
+        default="21:00",
+        help="No restart starts after this local time, HH:MM. One that is 12 hours past or more is tomorrow's",
+    )
     given = given.parse_args()
     try:
         hosts = [parse(word) for word in given.hosts]
         if len({host[0] for host in hosts}) != len(hosts):
             raise SystemExit2("A host is given twice")
-        hour, minute = (int(part) for part in given.until.split(":"))
-        until = datetime.datetime.now().replace(hour=hour, minute=minute, second=0)
+        until = stop_at(given.until, datetime.datetime.now().astimezone())
     except (SystemExit2, ValueError) as why:
         print(why)
         return 2
     given.out.mkdir(parents=True, exist_ok=True)
     path = given.out / "restarts.csv"
     new = not path.exists()
-    lock, missed = threading.Lock(), []
+    lock = threading.Lock()
+    missed: list[str] = []
     with open(path, "a", newline="", encoding="utf-8") as file:
         table = csv.DictWriter(file, COLUMNS)
         if new:
             table.writeheader()
 
-        def one(number, host):
+        def one(number: int, host: tuple[str, str, int, int]) -> None:
             name, system, iops, mibs = host
-            if datetime.datetime.now() >= until:
+            if datetime.datetime.now().astimezone() >= until:
                 missed.append(f"{name}, round {number}: past the time to stop")
                 return
-            row = {
+            row: dict[str, float | str] = {
                 "host": name,
                 "system": system,
                 "iops": iops,
                 "mibs": mibs,
                 "round": number,
-                "at": datetime.datetime.now().strftime("%H:%M:%S"),
+                "at": datetime.datetime.now().astimezone().strftime("%H:%M:%S"),
             }
             try:
                 row |= restart(name, system)
             except Missed as why:
                 row["result"] = str(why)
-            except Exception as why:  # Its text could hold an ID or a path, so its kind alone is told.
+            except Exception as why:  # noqa: BLE001  # Its text could hold an ID or a path: its kind alone is told
                 row["result"] = f"stopped on {type(why).__name__}"
             with lock:
                 table.writerow(row)
                 file.flush()
-                if not row["result"].startswith("ok"):
+                if not str(row["result"]).startswith("ok"):
                     missed.append(f"{name}, round {number}: {row['result']}")
                 print(
                     f"Round {number}  {name}  ready {row.get('ready_s', '-')} s  ssh {row.get('ssh_s', '-')} s  "
@@ -251,12 +266,12 @@ def main():
             for number in range(1, given.rounds + 1):
                 order = random.sample(hosts, len(hosts))
                 with concurrent.futures.ThreadPoolExecutor(given.at_once) as pool:
-                    list(pool.map(lambda host: one(number, host), order))
+                    list(pool.map(functools.partial(one, number), order))
         finally:
             for host in hosts:
                 try:
                     release_all(host[0])
-                except Exception:
+                except Exception:  # noqa: BLE001  # The other hosts' leases MUST still be released
                     missed.append(f"{host[0]}: its lease was NOT released")
     for line in missed:
         print(f"Not measured: {line}")
