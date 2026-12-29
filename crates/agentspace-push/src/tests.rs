@@ -1,7 +1,7 @@
 //! The whole push with stand-ins for the files, the decryption, the ssh and `Say`.
 
 use super::*;
-use agentspace_operator_api::{CallerLine, Mode};
+use agentspace_operator_api::CallerLine;
 use std::cell::RefCell;
 use std::collections::HashMap;
 

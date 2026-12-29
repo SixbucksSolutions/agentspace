@@ -340,7 +340,10 @@ impl SshRun for SystemSsh {
 ///
 /// A host not on Linux is given the laptop's Windows zone ID, or `AGENTSPACE_TIMEZONE`'s value in
 /// its place, read only for it ([`crate::push_with_host_zone`]).
-#[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "Six say what is pushed and where, as for `push_with_host`, and a test gives its own of the other two"
+)]
 pub fn push_using_with_host(
     ctx: &Context,
     say: &dyn Say,
@@ -410,7 +413,10 @@ pub fn push_to_host(
 /// never fails a command: a panic anywhere in the push, which it is not meant to have, becomes the
 /// "Could not send" warning, and the returned [`Outcome`] is then `None`. `push_to_host` builds the
 /// process's look-up and calls this, so a test reaches `host` through here.
-#[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "What `push_to_host` takes, in its order, and the environment and the ssh, which a test gives its own of"
+)]
 pub fn push_to_host_using(
     ctx: &Context,
     say: &dyn Say,

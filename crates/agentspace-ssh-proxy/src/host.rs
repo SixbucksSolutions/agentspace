@@ -535,7 +535,7 @@ mod tests {
     use agentspace_hosts::HostState;
     use agentspace_operator::Printer;
     use agentspace_operator_api::Mode;
-    use agentspace_state::{Record, Ssh, StateFile};
+    use agentspace_state::Ssh;
     use std::io::Write;
     use std::sync::{Arc, Mutex};
 

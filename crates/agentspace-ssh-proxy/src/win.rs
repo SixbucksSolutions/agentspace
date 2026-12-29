@@ -14,6 +14,8 @@
 //! - [`repair_console`] leaves a console on standard error in the output mode ssh needs
 //!   (operator.md, The ProxyCommand, What it MUST NOT do: "Leave the console broken").
 
+#![warn(unused_results)]
+
 use std::ffi::OsStr;
 use std::fs::{File, OpenOptions};
 use std::io;
@@ -89,9 +91,10 @@ impl StdoutGuard {
     /// Puts the process's own standard output back. It MUST be called before the tunnel starts.
     pub fn restore(&mut self) {
         if self.active {
-            // SAFETY: `saved` is the handle GetStdHandle gave for standard output.
+            // SAFETY: `saved` is the handle GetStdHandle gave for standard output. The answer is
+            // not looked at: after a failure the tunnel writes to standard error, and ssh waits in vain.
             unsafe {
-                SetStdHandle(STD_OUTPUT_HANDLE, self.saved);
+                let _ = SetStdHandle(STD_OUTPUT_HANDLE, self.saved);
             }
             self.active = false;
         }
@@ -114,7 +117,8 @@ pub fn repaired_mode(mode: CONSOLE_MODE) -> CONSOLE_MODE {
 /// Does nothing when standard error is not a console, or the mode is already right.
 pub fn repair_console() {
     // SAFETY: GetStdHandle takes no pointers; GetConsoleMode writes one CONSOLE_MODE to a local
-    // that outlives the call, and fails for a handle that is not a console's.
+    // that outlives the call, and fails for a handle that is not a console's. A mode that cannot be
+    // set is left as it is: the connection works, and only its lines may look wrong.
     unsafe {
         let err = GetStdHandle(STD_ERROR_HANDLE);
         if err.is_null() || err == INVALID_HANDLE_VALUE {
@@ -126,7 +130,7 @@ pub fn repair_console() {
         }
         let want = repaired_mode(mode);
         if want != mode {
-            SetConsoleMode(err, want);
+            let _ = SetConsoleMode(err, want);
         }
     }
 }

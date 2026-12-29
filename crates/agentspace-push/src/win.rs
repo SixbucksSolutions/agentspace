@@ -12,6 +12,8 @@
 //!   says how much it holds, so the relay never blocks on it (operator.md, What the laptop sends,
 //!   step 2).
 
+#![warn(unused_results)]
+
 use std::collections::HashMap;
 use std::io::Read;
 use std::os::windows::io::AsRawHandle;
@@ -79,8 +81,8 @@ pub fn unprotect(blob: &[u8]) -> Option<Zeroizing<Vec<u8>>> {
         None
     };
     // SAFETY: the buffer was allocated by the call above, which the spec says is freed with
-    // `LocalFree`, and nothing refers to it any more.
-    unsafe { LocalFree(output.pbData.cast()) };
+    // `LocalFree`, and nothing refers to it any more. A buffer that is not freed is zeroed already.
+    let _ = unsafe { LocalFree(output.pbData.cast()) };
     plain
 }
 
@@ -155,8 +157,9 @@ struct Held {
 
 impl Drop for Held {
     fn drop(&mut self) {
-        // SAFETY: the handle was opened by `OpenProcess` and is closed once, here.
-        unsafe { CloseHandle(self.handle) };
+        // SAFETY: the handle was opened by `OpenProcess` and is closed once, here. One that cannot be
+        // closed goes with this process.
+        let _ = unsafe { CloseHandle(self.handle) };
     }
 }
 
@@ -185,6 +188,10 @@ fn snapshot() -> Option<Vec<(u32, u32)>> {
         return None;
     }
     let mut entry = PROCESSENTRY32W {
+        #[expect(
+            clippy::cast_possible_truncation,
+            reason = "Windows defines the struct, and it is less than 600 bytes"
+        )]
         dwSize: size_of::<PROCESSENTRY32W>() as u32,
         ..Default::default()
     };
@@ -196,8 +203,8 @@ fn snapshot() -> Option<Vec<(u32, u32)>> {
         // SAFETY: as above.
         more = unsafe { Process32NextW(snap, &mut entry) };
     }
-    // SAFETY: `snap` was opened above and is closed once, here.
-    unsafe { CloseHandle(snap) };
+    // SAFETY: `snap` was opened above and is closed once, here. The processes are read by then.
+    let _ = unsafe { CloseHandle(snap) };
     Some(found)
 }
 
@@ -251,7 +258,8 @@ impl Tree {
                 if held.created == 0 || held.created < parent_created {
                     continue;
                 }
-                self.known.insert(pid, held.created);
+                // It was not known before, as the first lines of this loop ask.
+                let _ = self.known.insert(pid, held.created);
                 self.held.push(held);
                 found.push(self.held.len() - 1);
                 grew = true;
@@ -274,7 +282,7 @@ impl Tree {
 fn terminate(handle: HANDLE) {
     // SAFETY: `handle` is an open process handle with the right to terminate it. A process that
     // has already ended makes the call fail, which does not matter.
-    unsafe { TerminateProcess(handle, 1) };
+    let _ = unsafe { TerminateProcess(handle, 1) };
 }
 
 /// Stops the ssh and every process whose chain of parent processes leads to it, forcibly and

@@ -197,7 +197,7 @@ fn any_input_in_any_split_follows_the_rule() {
     };
     for case in 0..3000 {
         let mut input = Vec::new();
-        for _ in 0..(1 + next() % 12) {
+        for _ in 0..=(next() % 12) {
             input.extend_from_slice(PIECES[next() % PIECES.len()]);
         }
         let want = model(&input);

@@ -245,9 +245,9 @@ fn places(streams: &[(&str, &[u8])], dir: &Path, standin: &Path) -> Vec<String> 
             }
             if path.is_dir() {
                 folders.push(path);
-            } else if path.parent() == Some(standin) && HOLDS_SESSIONS.contains(&name.as_str()) {
-                continue;
-            } else if holds_a_session(&std::fs::read(&path).unwrap()) {
+            } else if !(path.parent() == Some(standin) && HOLDS_SESSIONS.contains(&name.as_str()))
+                && holds_a_session(&std::fs::read(&path).unwrap())
+            {
                 found.push(name);
             }
         }

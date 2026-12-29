@@ -107,7 +107,7 @@
 /// The only module with `unsafe` code: the error mode every start runs under (#0191), and
 /// execution-speed throttling turned off (D161 P1).
 #[cfg(windows)]
-#[allow(unsafe_code)]
+#[expect(unsafe_code, reason = "Windows has no safe call for either")]
 mod win;
 
 mod session;
@@ -189,6 +189,7 @@ impl Runner {
     /// **By default that stderr is withheld**, as the ProxyCommand's caller mode requires (What a
     /// caller sees). The operator's program MUST opt in for a person's command, and the
     /// ProxyCommand MUST NOT.
+    #[must_use]
     pub fn passing_ignored_stderr(mut self) -> Self {
         self.pass_ignored_stderr = true;
         self
@@ -1551,10 +1552,13 @@ mod ready_instance_tests {
         let _clean = Clean::start();
         note_ready_instance(ID);
         assert_eq!(carried(&prepared()), Some("the first"));
-        assert!(ready_instance().as_deref() == Some(ID));
+        assert!(ready_instance().as_deref() == Some(ID), "Another is noted");
         note_ready_instance(OTHER);
         assert_eq!(carried(&prepared()), Some("the other"));
-        assert!(ready_instance().as_deref() == Some(OTHER));
+        assert!(
+            ready_instance().as_deref() == Some(OTHER),
+            "The first is still noted"
+        );
     }
 
     /// (plant ri2-inherited-kept)
