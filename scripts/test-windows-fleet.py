@@ -2582,6 +2582,29 @@ class Check(Repo):
         )
         self.assertEqual((code, said.split()), (0, ["READ"]), said)
 
+    def test_a_host_keeps_the_right_python_and_takes_no_other(self):
+        """The two lines of `ready` themselves, over what a host can have in python.txt."""
+        with open(os.path.join(LIVE, "windows-fleet-run.py"), encoding="utf-8") as f:
+            lines = f.read().splitlines()
+        lines = [one for one in lines if one.startswith(("$pythonVersion=", "if ($python -notmatch"))]
+        self.assertEqual(len(lines), 2, lines)
+        wanted = lines[0].split("'")[1]
+        for name, kept in (
+            (f"cpython-{wanted}-windows-x86_64-none", True),
+            (f"cpython-{wanted}.3-windows-x86_64-none", True),
+            ("cpython-3.13-windows-x86_64-none", False),
+            (f"cpython-{wanted}0-windows-x86_64-none", False),
+            ("", False),
+        ):
+            python = f"C:\\t\\python\\{name}\\python.exe" if name else ""
+            text = (
+                f"Set-StrictMode -Version Latest; $python='{python}'\n" + "\n".join(lines) + '\n"KEPT $([bool]$python)"'
+            )
+            code, said = self.run_program(
+                [PWSH, "-NoProfile", "-NonInteractive", "-Command", text], env=self.env(PATH="/usr/bin:/bin")
+            )
+            self.assertEqual((code, said.split()), (0, ["KEPT", str(kept)]), name)
+
     def test_prove_compares_whole_and_parts(self):
         self.up()
         lines = ["PASS %s" % n for n in ("alpha-one", "Beta-two", "gamma-three", "delta-four")]

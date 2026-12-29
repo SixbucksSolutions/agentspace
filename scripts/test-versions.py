@@ -47,6 +47,12 @@ def locked(name, version, source="registry+https://github.com/rust-lang/crates.i
     return f'[[package]]\nname = "{name}"\nversion = "{version}"\nsource = "{source}"\n\n'
 
 
+def script(*asked, after=""):
+    """A script with a header that asks for these."""
+    lines = "".join(f'#   "{one}",{after}\n' for one in asked)
+    return f"# /// script\n# dependencies = [\n{lines}# ]\n# ///\n"
+
+
 def package(**more):
     return json.dumps({"dependencies": {"bash-language-server": "5.8.1"}, **more}, indent=2)
 
@@ -153,7 +159,7 @@ class Versions(unittest.TestCase):
         self.assertEqual(self.run_it({"rust-toolchain.toml": '# Behind: \nchannel = "1.99.0"\n'})[0], 1)
 
     def test_a_young_version_waits(self):
-        code, kinds = self.run_it({"check.py": '# /// script\n#   "rumdl==0.4.4",\n# ///\n'})
+        code, kinds = self.run_it({"check.py": script("rumdl==0.4.4")})
         self.assertEqual(code, 0)
         self.one(kinds, "Waiting", "rumdl: 0.4.4 (5 days). 0.4.5 (0 days) is not 3 days old")
 
@@ -164,7 +170,7 @@ class Versions(unittest.TestCase):
 
     def test_a_young_version_that_is_ours_already(self):
         self.program.answers["https://pypi.org/pypi/rumdl/0.4.5/json"] = ['{"info": {"yanked": false}}', None]
-        code, kinds = self.run_it({"check.py": '#   "rumdl==0.4.5",\n'}, "--all")
+        code, kinds = self.run_it({"check.py": script("rumdl==0.4.5")}, "--all")
         self.assertEqual(code, 0)
         self.one(kinds, "Current", "rumdl: 0.4.5 (0 days)")
 
@@ -214,7 +220,7 @@ class Versions(unittest.TestCase):
     def test_a_pin_with_no_lock_is_looked_up_too(self):
         yanked = {"info": {"version": "0.4.4", "yanked": True, "yanked_reason": None}}
         self.program.answers["https://pypi.org/pypi/rumdl/0.4.4/json"] = [json.dumps(yanked), None]
-        code, kinds = self.run_it({"other.py": '#   "rumdl==0.4.4",\n'})
+        code, kinds = self.run_it({"other.py": script("rumdl==0.4.4")})
         self.assertEqual(code, 1)
         self.one(kinds, "Withdrawn", "rumdl: 0.4.4. Yanked: no reason given", "[other.py]")
 
@@ -275,14 +281,213 @@ class Versions(unittest.TestCase):
         )
         self.assertEqual(self.program.asked, [])
 
+    def test_a_version_that_its_place_does_not_have(self):
+        code, kinds = self.run_it({"crates/a/Cargo.toml": SERDE.replace("230", "231")})
+        self.assertEqual(code, 2)
+        self.one(kinds, "Not known", "serde: crates.io has no 1.0.231 of it any more")
+
+    def test_a_package_from_git_is_told(self):
+        lock = locked("ours", "0.1.0", "git+https://example.com/ours?tag=v1#abc")
+        code, kinds = self.run_it({"Cargo.toml": "", "Cargo.lock": lock})
+        self.assertEqual(code, 2)
+        self.one(kinds, "Not known", "ours: It comes from no registry")
+
+    def test_a_fault_of_a_pin_in_a_script(self):
+        """Its reason is in a comment, though the package is npm's."""
+        FAULTS["npm", "bash-language-server", "5.8.1"] = ["GHSA-g3hv-75wg-m249"]
+        self.addCleanup(FAULTS.pop, ("npm", "bash-language-server", "5.8.1"))
+        text = 'X = "https://registry.npmjs.org/bash-language-server/-/bash-language-server-5.8.1.tgz"\n'
+        code, kinds = self.run_it({"a.py": text})
+        self.assertEqual(code, 1)
+        self.one(kinds, "Faulty", "bash-language-server: 5.8.1. GHSA-g3hv-75wg-m249", "[a.py]")
+        code, kinds = self.run_it({"a.py": f"# GHSA-g3hv-75wg-m249 does not touch us: No\n{text}"})
+        self.assertEqual((code, list(kinds)), (0, ["Does not touch us"]))
+
+    # ---- What a maker's list holds that is no stable version
+
+    def latest_with(self, address, change, files, *words):
+        """What is said to be there, once a maker's answer has more in it."""
+        text, changed = ANSWERS[address]
+        self.program.answers[address] = [change(text), changed]
+        _, kinds = self.run_it(files)
+        self.one(kinds, "Behind", *words)
+
+    def test_crates_that_are_no_choice(self):
+        more = [
+            {"vers": "9.0.0-rc.1", "yanked": False, "pubtime": "2026-01-01T00:00:00Z"},
+            {"vers": "8.0.0", "yanked": True, "pubtime": "2026-01-01T00:00:00Z"},
+        ]
+        self.latest_with(
+            "https://index.crates.io/fl/at/flate2",
+            lambda text: "\n".join([text, *map(json.dumps, more)]),
+            {"crates/a/Cargo.toml": SERDE.replace("serde", "flate2").replace("1.0.230", "1.1.9")},
+            "and 1.1.11 (53 days) is there. 1.2.0 (2 days) is not",
+        )
+
+    def test_packages_of_pypi_that_are_no_choice(self):
+        def change(text):
+            read = json.loads(text)
+            old = {"upload_time_iso_8601": "2026-01-01T00:00:00Z"}
+            read["releases"].update({"9.0rc1": [{**old, "yanked": False}], "8.0": [{**old, "yanked": True}], "7.0": []})
+            return json.dumps(read)
+
+        self.program.answers["https://pypi.org/pypi/rumdl/0.4.3/json"] = ['{"info": {"yanked": false}}', None]
+        files = {"check.py": script("rumdl==0.4.3")}
+        self.latest_with("https://pypi.org/pypi/rumdl/json", change, files, "and 0.4.4 (5 days) is there. 0.4.5 (0")
+
+    def test_packages_of_npm_that_are_no_choice(self):
+        def change(text):
+            read = json.loads(text)
+            for number in ("5.8.1-beta.9", "5.9.0", "5.8.2"):
+                read["versions"][number] = {"deprecated": "No"} if number == "5.8.2" else {}
+                read["time"][number] = "2026-01-01T00:00:00Z"
+            read["dist-tags"]["latest"] = "5.8.2"  # And 5.9.0 is a try of its maker's
+            return json.dumps(read)
+
+        self.program.answers["https://registry.npmjs.org/bash-language-server/5.8.0"] = ["{}", None]
+        files = {"package.json": package().replace("5.8.1", "5.8.0")}
+        self.latest_with("https://registry.npmjs.org/bash-language-server", change, files, "and 5.8.1 (")
+
+    def test_releases_on_github_that_are_no_choice(self):
+        def change(text):
+            more = [
+                {"tag_name": "v9.0", "draft": False, "prerelease": True, "published_at": "2026-01-01T00:00:00Z"},
+                {"tag_name": "v8.0", "draft": True, "prerelease": False, "published_at": "2026-01-01T00:00:00Z"},
+            ]
+            return json.dumps(more + json.loads(text)[::-1])
+
+        files = {"box/windows/a.ps1": "$PowerShell7Version = '7.6.9'\n"}
+        self.latest_with(
+            "https://api.github.com/repos/PowerShell/PowerShell/releases?per_page=100", change, files, "and 7.7.1 ("
+        )
+
+    def test_systems_with_no_long_support(self):
+        def ubuntu(text):
+            return f"{text}\n\nDist: x\nVersion: 28.04\nDate: Thu, 23 April 2026 20:04:00 UTC\nSupported: 0\n"
+
+        def windows(text):
+            return json.dumps([{"cycle": "2028", "releaseDate": "2026-01-01", "lts": False}, *json.loads(text)])
+
+        for address, change, line, words in (
+            (
+                "https://changelogs.ubuntu.com/meta-release-lts",
+                ubuntu,
+                '"/canonical/ubuntu/server/24.04/stable"',
+                "and 26.04 (",
+            ),
+            (
+                "https://endoflife.date/api/windows-server.json",
+                windows,
+                '"/ami-windows-latest/Windows_Server-2022-English"',
+                "and 2025 (",
+            ),
+        ):
+            self.latest_with(address, change, {"crates/a/src/lib.rs": f"{line}\n"}, words)
+
+    def test_a_page_with_two_versions(self):
+        page = "https://www.amazondcv.com/"
+        self.program.answers[page] = [ANSWERS[page][0] + "nice-dcv-server-x64-Release-2027.0-1.msi", None]
+        code, kinds = self.run_it({"box/windows/agentspace-dcv.ps1": "$DcvVersion = '2026.0'\n"})
+        self.assertEqual(code, 2)
+        self.one(kinds, "Not known", "DCV's release: The page names 2 versions")
+
+    def test_a_version_waits_three_days_and_no_more(self):
+        address, line = "https://index.crates.io/se/rd/serde", '{"vers": "1.0.231", "yanked": false, "pubtime": "%s"}'
+        for age, kind in (("2026-12-26T21:33:00Z", "Behind"), ("2026-12-26T21:33:01Z", "Waiting")):
+            self.program.answers[address] = [f"{ANSWERS[address][0]}\n{line % age}", None]
+            _, kinds = self.run_it({"crates/a/Cargo.toml": SERDE})
+            self.assertEqual(list(kinds), [kind], self.said)
+
+    def test_an_age_that_nobody_knows_is_told(self):
+        code, kinds = self.run_it({"box/windows/agentspace-tailscale.ps1": "$tailscaleVersion = '1.90.1'\n"})
+        self.assertEqual(code, 1)
+        self.one(kinds, "Behind", "Tailscale: 1.90.1, and 1.106.6 is there. How old that is, its maker does not say")
+
     # ---- What is a pin
+
+    def test_a_reason_on_the_line_of_a_script_s_package(self):
+        self.program.answers["https://pypi.org/pypi/rumdl/0.4.3/json"] = ['{"info": {"yanked": false}}', None]
+        code, kinds = self.run_it({"check.py": script("rumdl==0.4.3", after="  # Behind: A trial")})
+        self.assertEqual(code, 0)
+        self.one(kinds, "Kept", "rumdl: 0.4.3", "A trial")
+
+    def test_a_reason_covers_its_own_line_alone(self):
+        text = '[dependencies]\nflate2 = "=1.1.9"  # Behind: A trial\nserde = "=1.0.228"\n'
+        code, kinds = self.run_it({"Cargo.toml": text})
+        self.assertEqual((code, sorted(kinds)), (1, ["Behind", "Kept"]), self.said)
+        self.one(kinds, "Behind", "serde: 1.0.228")
+
+    def test_every_table_of_a_cargo_toml(self):
+        old = '"=1.0.228"'
+        tables = (
+            f"[dependencies]\nserde = {old}\n",
+            f"[dev-dependencies]\nserde = {{ version = {old} }}\n",
+            f"[build-dependencies]\nserde.version = {old}\n",
+            f"[dependencies.serde]\nversion = {old}\n",
+            f"[target.'cfg(windows)'.dependencies]\nserde = {old}\n",
+            f"[target.x86_64-pc-windows-msvc.dev-dependencies]\nserde = {old}\n",
+            f"[workspace.dependencies]\nother = {{ package = 'serde', version = {old} }}\n",
+        )
+        for text in tables:
+            code, kinds = self.run_it({"Cargo.toml": text})
+            self.assertEqual((code, list(kinds)), (1, ["Behind"]), f"{text}\n{self.said}")
+            self.one(kinds, "Behind", "serde: 1.0.228")
+        both = f"[dependencies]\nserde = {old}\n\n[dev-dependencies]\nserde = {old}\n"
+        _, kinds = self.run_it({"Cargo.toml": both})
+        self.one(kinds, "Behind", "[Cargo.toml:2 and 1 more]")
+
+    def test_what_is_no_exact_version_is_named(self):
+        for version in (
+            '"^1.0"',
+            '">=1.0, <2"',
+            '"=1.0.0-rc.3"',
+            '"*"',
+            '{ git = "https://example.com/a", tag = "v1.2.3" }',
+        ):
+            code, kinds = self.run_it({"Cargo.toml": f"[dependencies]\nserde = {version}\n"})
+            self.assertEqual((code, list(kinds)), (2, ["Unknown"]), f"{version}\n{self.said}")
+        self.run_it({"Cargo.toml": ""})
+        for asked in ("ruff>=0.17", "ruff", "ruff==0.18rc1", "ruff @ https://example.com/ruff.whl"):
+            code, kinds = self.run_it({"a.py": script(asked)})
+            self.assertEqual((code, list(kinds)), (2, ["Unknown"]), f"{asked}\n{self.said}")
+        self.run_it({"a.py": ""})
+        for kind in ("dependencies", "devDependencies"):
+            code, kinds = self.run_it({"package.json": json.dumps({kind: {"zod": "^4.6.6"}})})
+            self.assertEqual((code, list(kinds)), (2, ["Unknown"]), self.said)
+
+    def test_a_file_that_is_no_data_is_named(self):
+        for name in ("Cargo.toml", "package.json"):
+            code, kinds = self.run_it({name: "{ ["})
+            self.assertEqual(code, 2)
+            self.one(kinds, "Unknown", f"{name}: It could not be read as data")
+            self.run_it({name: "{}" if name == "package.json" else ""})
+
+    def test_a_rule_that_finds_nothing_is_named(self):
+        """In this repository alone: another folder has not all that ours has."""
+        code, kinds = self.run_it({"scripts/versions.py": "", "rust-toolchain.toml": 'channel = "1.99.0"\n'})
+        self.assertEqual(code, 1)
+        self.assertFalse(any("channel" in line for line in kinds.get("Unknown", [])), self.said)
+        self.assertTrue(
+            any("Build Tools" in line and "finds nothing any more" in line for line in kinds.get("Unknown", []))
+        )
 
     def test_a_pin_that_no_rule_knows_is_named(self):
         for text in (
             "tool_version=1.2.3",
             "$ToolVersion = '4.5'",
+            "$ToolRelease = 'grid-21.1'",
+            "TOOL=1.2.3",
             "curl https://example.com/tool-1.2.tgz",
-            "uses: a/b@v4.1",
+            '"$base/tool-1.2.3.zip"',
+            "uses: a/b@v4",
+            "image: ubuntu:26.04",
+            "FROM ubuntu:26.04",
+            "uvx ruff==1.2.3",
+            "npx tool@1.2.3",
+            "winget install Tool --version 1.2.3",
+            "Install-Module Tool -RequiredVersion 1.2.3",
+            "rustup toolchain install 1.99.0",
+            "uv python install 3.13",
         ):
             code, kinds = self.run_it({"setup.sh": text + "\n"})
             self.assertEqual(code, 2, text)
@@ -348,9 +553,13 @@ class Versions(unittest.TestCase):
 LOOSENED = {
     "No wait": ("NOW - date >= WAIT", "True", "test_a_young_version_waits"),
     "All waits": ("max(settled or [pin.version], key=order)", "pin.version", "test_behind_names_both_ages"),
-    "Any reason above": ("max(0, at - 1) : at + 1", "0 : at + 1", "test_a_reason_further_up_keeps_nothing"),
+    "Any line above": (
+        r'if at and re.match(r"\s*(#|//)", lines[at - 1]) else ""',
+        'if at else ""',
+        "test_a_reason_covers_its_own_line_alone",
+    ),
     "An empty reason": (r"Behind: (.+?)\s*$", r"(Behind): ", "test_a_reason_with_no_words_keeps_nothing"),
-    "No yank": ('told["yanked"]', "False", "test_a_withdrawn_version_comes_first"),
+    "No yank": ('if told[0]["yanked"]', "if False", "test_a_withdrawn_version_comes_first"),
     "No yank of PyPI": ('if info["yanked"]', "if False", "test_a_withdrawn_version_of_pypi_and_npm"),
     "Pins with no lock left out": (
         "if kind and (kind, pin.key",
@@ -390,7 +599,49 @@ LOOSENED = {
         "2 if False",
         "test_a_pin_that_no_rule_knows_is_named",
     ),
-    "Our own crates": ('if "registry" in str(one.get("source", ""))', "", "test_our_own_crates_are_not_asked_for"),
+    "Pre-releases of crates.io": (' and "-" not in one["vers"]', "", "test_crates_that_are_no_choice"),
+    "Yanked ones of crates.io": ('if not one["yanked"] and "-"', 'if "-"', "test_crates_that_are_no_choice"),
+    "Pre-releases of PyPI": (
+        'if re.fullmatch(r"[0-9.]+(\\.post[0-9]+)?", number) and files',
+        "if files",
+        "test_packages_of_pypi_that_are_no_choice",
+    ),
+    "Yanked ones of PyPI": (
+        ' and not all(one["yanked"] for one in files)',
+        "",
+        "test_packages_of_pypi_that_are_no_choice",
+    ),
+    "Pre-releases of npm": ('if "-" not in number and', "if", "test_packages_of_npm_that_are_no_choice"),
+    "Deprecated ones of npm": ('and "deprecated" not in one ', "", "test_packages_of_npm_that_are_no_choice"),
+    "Past npm's latest": (" and order(number) <= order(latest)", "", "test_packages_of_npm_that_are_no_choice"),
+    "Pre-releases on GitHub": (' and not one["prerelease"]', "", "test_releases_on_github_that_are_no_choice"),
+    "Drafts on GitHub": ('if not one["draft"] and not', "if not", "test_releases_on_github_that_are_no_choice"),
+    "Ubuntu with no support": ('if one.get("Supported") == "1"', "", "test_systems_with_no_long_support"),
+    "Windows Server of a year": ('if one["lts"] and', "if", "test_systems_with_no_long_support"),
+    "Any DCV of two": ("if len(found) != 1:", "if not found:", "test_a_page_with_two_versions"),
+    "Four days": ("timedelta(days=3)", "timedelta(days=4)", "test_a_version_waits_three_days_and_no_more"),
+    "Tables of a target": (
+        'name in {"workspace", "target"}',
+        'name in {"workspace"}',
+        "test_every_table_of_a_cargo_toml",
+    ),
+    "A name of ours for a crate": ('table.get("package", key)', "key", "test_every_table_of_a_cargo_toml"),
+    "Any version of a file": (
+        'if re.fullmatch(r"[0-9]+(',
+        'if version or re.fullmatch(r"[0-9]+(',
+        "test_what_is_no_exact_version_is_named",
+    ),
+    "Rules that find nothing": ("if rule not in used]", "if False]", "test_a_rule_that_finds_nothing_is_named"),
+    "A version that is gone": (
+        "        if not told:\n",
+        '        if not told:\n            return ""\n',
+        "test_a_version_that_its_place_does_not_have",
+    ),
+    "Our own crates": (
+        'if re.search(r"registry|git|url", str(one.get("source", "")))',
+        "",
+        "test_our_own_crates_are_not_asked_for",
+    ),
 }
 
 

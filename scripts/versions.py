@@ -13,16 +13,18 @@ RFC 2119 keywords; the capitals are load-bearing. Process tool, not product.
   Microsoft has none that a program can read. It signs in nowhere, and sends nothing but the names that it asks for.
 - First it names what waits for nothing, among every package of every lock file, those that another package brings too: a
   version that its maker withdrew (a yank, npm's deprecation), and one with a known fault of security, with the version
-  that mends it. The faults are from OSV, which gets the names and versions of the lock files, and nothing else.
+  that mends it. The faults are from OSV, which gets the packages' names and versions, and nothing else.
 - A known fault that does not touch us MAY stay with a reason, by the fault's own number, so that the next one is named anew:
   `# <number> does not touch us: <reason>` in the file that the lock belongs to, or in a package.json under "does not touch
   us", by that number. It is named each time all the same.
 - A version younger than 3 days is waiting, and is no reason to move: a bad release is mostly found in its first days.
-- A pin that stays behind MUST say why beside it: `Behind: <reason>` in a comment on its line or on the line above. In a
+- A pin that stays behind MUST say why beside it: `Behind: <reason>` in a comment on its line, or in one alone on the line above. In a
   package.json, which has no comments, it is under "behind", by the package's name. For a package that another brings it is
   `# Behind <name>: <reason>`, in the file that the lock belongs to.
-- A text that looks like a version, and that no rule here knows, is named. So a new kind of pin cannot be missed in silence:
-  it gets a rule in CONSTANTS, or a place in NO_PINS with the reason.
+- A script's header, a Cargo.toml and a package.json are read as data, and what is no exact version there is named. In every
+  other file a text that looks like a version (LOOKS_LIKE_ONE has the forms), and that no rule here knows, is named: it gets
+  a rule in CONSTANTS, or a place in NO_PINS with the reason. A form that is not among those is not seen. A rule that finds
+  nothing any more is named too. NOT_READ has the files that are left out.
 
 Without --all it leaves out the pins that are current. Exit 0: nothing is withdrawn, faulty or behind without a reason. 1:
 something is. 2: nothing is known to be, but something could not be looked up, or a text is unknown.
@@ -35,6 +37,7 @@ import datetime
 import email.utils
 import fnmatch
 import functools
+import http.client
 import json
 import pathlib
 import re
@@ -68,7 +71,7 @@ def fetch(address: str, question: bytes | None = None) -> tuple[bytes, datetime.
         with urllib.request.urlopen(asked, timeout=30) as answer:  # noqa: S310  # The same
             changed = answer.headers.get("Last-Modified")
             return answer.read(), email.utils.parsedate_to_datetime(changed) if changed else None
-    except (OSError, ValueError) as error:
+    except (OSError, ValueError, http.client.HTTPException) as error:
         code = error.code if isinstance(error, urllib.error.HTTPError) else type(error).__name__
         raise NotFoundError(f"{urllib.parse.urlsplit(address).netloc} answered {code}") from None
 
@@ -306,7 +309,18 @@ NOT_READ = (
     "docs/*",
 )
 LOOKS_LIKE_ONE = re.compile(
-    r"""(?ix)  version\w*["']? \s* [:=]=? \s* ["'(]* [=v^~>]* \d+\.\d+  |  https?://[^\s"']*[/_-]v?\d+\.\d+  |  @v?\d+\.\d+  |  \bpython\s.*\s3\.\d+\b"""
+    r"""(?ix)
+    (version|release|tag)\w*["']? \s* [:=]=? \s* ["'(]* [=v^~>]* [a-z-]* \d+\.\d+  # version = "1.2", $GpuRelease = 'grid-21.1'
+    | https?://[^\s"']*[/_-]v?\d+\.\d+  # In an address
+    | [-_/]v?\d+\.\d+(\.\d+)*\.(zip|tar|tgz|deb|msi|exe|whl)\b  # In a file's name
+    | \buses:\s+\S+@v?\d  # uses: a/b@v4
+    | \w@v?\d+\.\d+  # npx tool@1.2
+    | [\w\]]==v?\d+\.\d+  # uvx ruff==1.2.3
+    | \s--?\w*version[ =]["']?v?\d+\.\d+  # winget install --version 1.2.3
+    | \b(image:|from)\s+\S+:\d+\.\d+  # FROM ubuntu:26.04
+    | \b(python|toolchain|fnm|nvm)\s.*?\s\d+(\.\d+)+\b  # uv python install 3.15
+    | ^\s*(export\s+)?\$?\w+\s*=\s*["']?v?\d+\.\d+\.\d+["']?\s*(\#.*)?$  # TOOL=1.2.3
+    """
 )
 # What looks like a version and is no pin, with the reason.
 NO_PINS: tuple[tuple[str, str, str], ...] = (
@@ -318,6 +332,14 @@ NO_PINS: tuple[tuple[str, str, str], ...] = (
     ("scripts/windows-pwsh-aliases.txt", r"^# pwsh version", "Where a list was taken from"),
     ("pyrightconfig.json", r'^  "pythonVersion": "', "check.py holds it to ruff.toml's"),
     ("scripts/live/windows-fleet-*", r"^ *\$pythonVersion ?= ?'", "check.py holds it to its own header's"),
+    (
+        "box/windows/agentspace-gpu.ps1",
+        r"^\$GpuDriverRelease = '",
+        "It goes with the driver's version, which is looked up",
+    ),
+    ("*.ps1", r"^#Requires -Version ", "The oldest PowerShell that it runs under"),
+    ("*.ps1", r"Set-StrictMode -Version ", "A set of rules of PowerShell's"),
+    ("scripts/versions.py", r"^    (\| |\(version)", "The forms that it looks for"),
     ("tombi.toml", r'^toml-version = "v1\.0\.0"', "The language's version that Cargo reads. The file says why"),
 )
 
@@ -333,54 +355,93 @@ def tracked(root: pathlib.Path) -> list[str]:
 
 
 def reason_at(lines: list[str], at: int) -> str:
-    """Why a pin on a line stays behind, from that line or the comment above it."""
-    for text in lines[max(0, at - 1) : at + 1][::-1]:
+    """Why a pin on a line stays behind, from that line, or from the line above when that is a comment alone."""
+    above = lines[at - 1] if at and re.match(r"\s*(#|//)", lines[at - 1]) else ""
+    for text in (lines[at], above):
         if found := re.search(r"Behind: (.+?)\s*$", text):
             return found[1]
     return ""
 
 
-def pins_of(name: str, text: str) -> Iterator[Pin]:
-    """The pins of one file."""
-    lines = text.splitlines()
+def line_of(lines: list[str], taken: set[int], *words: str) -> int:
+    """The first line that holds all the words and that no other dependency has taken, or the first of the file."""
+    found = next((at for at, line in enumerate(lines) if at not in taken and all(word in line for word in words)), 0)
+    taken.add(found)
+    return found
 
-    def pin(what: str, version: str, at: int, look: Callable[[str], Released], key: str) -> Pin:
-        return Pin(what, version.replace("-", "."), name, at + 1, look, key, reason_at(lines, at))
+
+def cargo_tables(read: Any) -> Iterator[tuple[str, Any]]:
+    """Every dependency that a Cargo.toml names, in whatever table."""
+    for name, table in read.items():
+        if name in {"dependencies", "dev-dependencies", "build-dependencies"}:
+            yield from table.items()
+        elif name in {"workspace", "target"} or name.startswith("cfg(") or "-" in name:
+            yield from cargo_tables(table if isinstance(table, dict) else {})
+
+
+def dependencies(name: str, text: str) -> Iterator[tuple[str, str, int, Callable[[str], Released]]]:
+    """What a file of a package manager asks for, read as data: the name, the version as it stands there, and the line."""
+    lines, taken = text.splitlines(), set[int]()
+    if name.endswith(".py"):
+        block = re.search(r"^# /// script$\n((?:#(?: .*)?\n)*?)# ///$", text, re.M)
+        header: dict[str, Any] = tomllib.loads(re.sub(r"^# ?", "", block[1], flags=re.M)) if block else {}
+        asked: list[str] = header.get("dependencies", [])
+        for one in asked:
+            found = re.fullmatch(r"([\w.-]+)(?:\[[^\]]*\])?\s*(.*)", one)
+            key, version = (found[1], found[2]) if found else (one, "")
+            yield key, version.removeprefix("=="), line_of(lines, taken, "#", one), pypi
+    if name.endswith("Cargo.toml"):
+        for key, entry in cargo_tables(tomllib.loads(text)):
+            table: dict[str, Any] = entry if isinstance(entry, dict) else {"version": entry}  # pyright: ignore[reportUnknownVariableType]  # TOML has no other keys
+            if "version" in table or "git" in table:  # Else it is a crate of ours
+                version = str(table.get("version", "git"))
+                head = next((at for at, line in enumerate(lines) if line.startswith("[") and f".{key}]" in line), None)
+                if head is not None:  # The table is the crate's own, and the version is on a line below
+                    taken.update(range(head + 1))
+                at = line_of(lines, taken, version) if head is not None else line_of(lines, taken, key, version)
+                yield str(table.get("package", key)), version.removeprefix("="), at, crates
+    if name.endswith("package.json"):
+        whole: dict[str, dict[str, str]] = json.loads(text)
+        for table in (whole[kind] for kind in whole if kind.lower().endswith("dependencies")):
+            for key, version in table.items():
+                yield key, version, line_of(lines, taken, f'"{key}"', version), npm
+
+
+def pins_of(name: str, text: str, used: set[str]) -> tuple[list[Pin], list[str]]:
+    """The pins of one file, and what looks like one and has no rule. `used` gets each rule that found something."""
+    lines, pins, strange = text.splitlines(), list[Pin](), list[str]()
+
+    def add(what: str, version: str, at: int, look: Callable[[str], Released], key: str) -> None:
+        pins.append(Pin(what, version.replace("-", "."), name, at + 1, look, key, reason_at(lines, at)))
 
     for file, pattern, what, look, key in CONSTANTS:
         if fnmatch.fnmatch(name, file):
             for at, line in enumerate(lines):
                 for version in re.findall(pattern, line):
+                    used.add(pattern)
                     dotted = f"{version[0]}.{version[1:]}" if "." not in version and look is python else version
-                    yield pin(what, dotted, at, look, key or dotted)
+                    add(what, dotted, at, look, key or dotted)
     for pattern, look in ADDRESSES:
         for at, line in enumerate(lines):
             for key, version in re.findall(pattern, line):
-                yield pin(key, version, at, look, key)
-    if name.endswith(".py"):
-        for at, line in enumerate(lines):
-            if found := re.fullmatch(r'#   "([\w.-]+)==([\w.]+)",', line):
-                yield pin(found[1], found[2], at, pypi, found[1])
-    if name.endswith("Cargo.toml"):
-        table = ""
-        for at, line in enumerate(lines):
-            table = line if line.startswith("[") else table
-            found = re.match(r'([\w-]+) = (?:"|\{ .*?version = ")=?([0-9][\w.]*)"', line)
-            if found and "dependencies" in table:
-                yield pin(found[1], found[2], at, crates, found[1])
+                used.add(pattern)
+                add(key, version, at, look, key)
+    for key, version, at, look in dependencies(name, text):
+        if re.fullmatch(r"[0-9]+(\.[0-9]+)*(\.post[0-9]+)?", version):
+            add(key, version, at, look, key)
+        else:
+            strange.append(f"{name}:{at + 1}: {key} {version}: No exact version of a release")
     if name.endswith("package.json"):
-        read = json.loads(text)
-        for key, version in read.get("dependencies", {}).items():
-            at = next(at for at, line in enumerate(lines) if f'"{key}": "{version}"' in line)
-            yield dataclasses.replace(pin(key, version, at, npm, key), reason=read.get("behind", {}).get(key, ""))
-
-
-def unknown(name: str, text: str, known: set[int]) -> Iterator[str]:
-    """The lines of a file that look like a pin and that no rule knows."""
-    for at, line in enumerate(text.splitlines(), 1):
+        reasons = json.loads(text).get("behind", {})
+        pins = [dataclasses.replace(pin, reason=pin.reason or reasons.get(pin.key, "")) for pin in pins]
+    known = {pin.line for pin in pins}
+    for at, line in enumerate(lines, 1):
         if at not in known and LOOKS_LIKE_ONE.search(line):
-            if not any(fnmatch.fnmatch(name, file) and re.search(pattern, line) for file, pattern, _ in NO_PINS):
-                yield f"{name}:{at}: {line.strip()[:150]}"
+            why = [pattern for file, pattern, _ in NO_PINS if fnmatch.fnmatch(name, file) and re.search(pattern, line)]
+            used.update(why)
+            if not why:
+                strange.append(f"{name}:{at}: {line.strip()[:150]}")
+    return pins, strange
 
 
 # ---- Every package that a lock file names -----------------------------------------------------------------------------
@@ -418,17 +479,24 @@ def locked(root: pathlib.Path) -> list[Locked]:
             ("crates.io", file[:-4] + "toml") if file.endswith("Cargo.lock") else ("PyPI", file.removesuffix(".lock"))
         )
         found += [
-            Locked(kind, one["name"], one["version"], file, beside)
+            Locked(
+                kind if "registry" in str(one.get("source", "")) else "git", one["name"], one["version"], file, beside
+            )
             for one in tomllib.loads(text)["package"]
-            if "registry" in str(one.get("source", ""))
+            if re.search(r"registry|git|url", str(one.get("source", "")))
         ]
     return found
 
 
 def withdrawn(one: Locked) -> str:
     """What its maker says of a version that was taken back, or nothing."""
+    if one.kind == "git":
+        raise NotFoundError("It comes from no registry, so nobody can say whether it was withdrawn")
     if one.kind == "crates.io":
-        return next(("Yanked" for told in index(one.name) if told["vers"] == one.version and told["yanked"]), "")
+        told = [told for told in index(one.name) if told["vers"].partition("+")[0] == one.version.partition("+")[0]]
+        if not told:
+            raise NotFoundError(f"crates.io has no {one.version} of it any more")
+        return "Yanked" if told[0]["yanked"] else ""
     if one.kind == "PyPI":
         info = read_json(f"https://pypi.org/pypi/{one.name}/{one.version}/json")["info"]
         return f"Yanked: {info['yanked_reason'] or 'no reason given'}" if info["yanked"] else ""
@@ -438,6 +506,7 @@ def withdrawn(one: Locked) -> str:
 
 def faults(packages: list[Locked]) -> dict[Locked, list[tuple[str, str]]]:
     """The known faults of security of each package, from OSV, the open database of all three places."""
+    packages = [one for one in packages if one.kind != "git"]
     if not packages:
         return {}
     asked = [{"package": {"ecosystem": one.kind, "name": one.name}, "version": one.version} for one in packages]
@@ -464,7 +533,7 @@ def faults(packages: list[Locked]) -> dict[Locked, list[tuple[str, str]]]:
 def reason_beside(root: pathlib.Path, one: Locked, fault: str) -> str:
     """Why a package stays, in the file beside its lock: for a fault by the fault's own number, else by the package's name."""
     text = (root / one.beside).read_text(encoding="utf-8")
-    if one.kind == "npm":
+    if one.beside.endswith("package.json"):
         return json.loads(text).get("does not touch us" if fault else "behind", {}).get(fault or one.name, "")
     mark = f"{fault} does not touch us" if fault else f"Behind {one.name}"
     found = re.search(rf"# {re.escape(mark)}: (.+?)\s*$", text, re.M)
@@ -476,7 +545,8 @@ def reason_beside(root: pathlib.Path, one: Locked, fault: str) -> str:
 
 def order(version: str) -> tuple[int, ...]:
     """A version as numbers, so that two can be compared."""
-    numbers = [int(one) for one in re.findall(r"\d+", version)]
+    # PyPI's 1.0.post1 comes after 1.0 and before 1.0.1.
+    numbers = [int(one) for one in re.findall(r"\d+", version.replace(".post", ".0.0.0."))]
     while numbers and not numbers[-1]:  # 1.2 and 1.2.0 are the same
         numbers.pop()
     return tuple(numbers)
@@ -511,9 +581,9 @@ def judge(pin: Pin, released: Released) -> Answer:
     newest, now = max(released, key=order), aged(released, pin.version)
     waiting = f"{aged(released, newest)} is not 3 days old" if order(newest) > max(ours, order(latest)) else ""
     if ours < order(latest):
-        return answer(
-            "Kept" if pin.reason else "Behind", f"{now}, and {aged(released, latest)} is there", waiting, pin.reason
-        )
+        there = f"{now}, and {aged(released, latest)} is there"
+        unknown = "" if released.get(latest) else "How old that is, its maker does not say"
+        return answer("Kept" if pin.reason else "Behind", there, unknown, waiting, pin.reason)
     if waiting:
         return answer("Waiting", now, waiting)
     return answer("Current", now, "Its reason to stay behind can go" if pin.reason else "")
@@ -527,14 +597,22 @@ def main() -> int:
     given = given.parse_args()
     pins: list[Pin] = []
     strange: list[str] = []
+    used: set[str] = set()
     for name in tracked(given.root):
         try:
             text = (given.root / name).read_bytes().decode()
         except UnicodeDecodeError:
             continue  # No text, so no pin
-        found = list(pins_of(name, text))
+        try:
+            found, more = pins_of(name, text, used)
+        except (ValueError, AttributeError) as error:
+            strange.append(f"{name}: It could not be read as data ({type(error).__name__})")
+            continue
         pins += found
-        strange += unknown(name, text, {pin.line for pin in found})
+        strange += more
+    if (given.root / "scripts/versions.py").is_file():  # In this repository a rule that finds nothing is out of date.
+        rules = [*(rule[1] for rule in CONSTANTS), *(rule[0] for rule in ADDRESSES), *(rule[1] for rule in NO_PINS)]
+        strange += [f"This program's rule {rule} finds nothing any more" for rule in rules if rule not in used]
     said = [*looked_up(pins), *of_packages(given.root, pins)]
     kinds = ("Withdrawn", "Faulty", "Behind", "Not known", "Does not touch us", "Kept", "Waiting", "Current")
     for kind in kinds:
@@ -552,7 +630,7 @@ def main() -> int:
         print(*(f"  {line}" for line in strange), sep="\n")
     counts = {kind: len({one.name for one in said if one.kind == kind}) for kind in kinds}
     told = ", ".join(f"{kind}: {number}" for kind, number in counts.items())
-    print(f"{len(pins)} pins of {len({pin.name for pin in pins})} things. {told}, Unknown: {len(strange)}")
+    print(f"{len(pins)} pins of {len({(pin.name, pin.look) for pin in pins})} things. {told}, Unknown: {len(strange)}")
     if counts["Withdrawn"] or counts["Faulty"] or counts["Behind"]:
         return 1
     return 2 if counts["Not known"] or strange else 0

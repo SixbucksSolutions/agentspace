@@ -317,16 +317,17 @@ def python_versions(root: pathlib.Path, files: list[str]) -> list[str]:
 
     A host's own programs run under the host's Python, so Ruff and pyright read our code for that one, and MUST name the same.
     """
-    ours = re.findall(PYTHON_NAMED[".py"], (root / "check.py").read_text(encoding="utf-8"), re.M)[0]
+    ours = re.findall(PYTHON_NAMED[".py"][0], (root / "check.py").read_text(encoding="utf-8"), re.M)[0]
     said: list[str] = []
     for name in files:
-        named = PYTHON_NAMED.get(pathlib.PurePath(name).suffix)
+        named = PYTHON_NAMED.get(pathlib.PurePath(name).suffix, ())
         if not named:
             continue
         for at, line in enumerate((root / name).read_text(encoding="utf-8").splitlines(), 1):
             said += [
                 f"{name}:{at}: It names Python {version}, and check.py's header {ours}"
-                for version in re.findall(named, line)
+                for pattern in named
+                for version in re.findall(pattern, line)
                 if version != ours
             ]
     ruff = tomllib.loads((root / "ruff.toml").read_text(encoding="utf-8"))["target-version"]
@@ -425,9 +426,9 @@ for name in sys.argv[1:]:
 print(json.dumps(wrong))"""
 # A script's header, the line of a PowerShell script that gets Python by uv, and a command in a text.
 PYTHON_NAMED = {
-    ".py": r"""^(?:# requires-python = ">=|\$pythonVersion ?= ?')([0-9.]+)""",
-    ".ps1": r"^ *\$pythonVersion ?= ?'([0-9.]+)",
-    ".md": r"uv run [^`]*--python ([0-9.]+)",
+    ".py": (r'^# requires-python = "(?:>=)?([^"]*)"', r"^\$pythonVersion ?= ?'([0-9.]+)"),
+    ".ps1": (r"^ *\$pythonVersion ?= ?'([0-9.]+)", r"\buv python install [^#]*?\b(3\.[0-9.]+)"),
+    ".md": (r"uv run [^`]*?(?:-p |--python[ =])([0-9.]+)",),
 }
 PYTHON_TEST = re.compile(r"(^|/)(test[-_][^/]*|stand_in)\.py$")
 EXEMPTION = re.compile(r"(?i)#\s*(noqa\b|ruff\s*:|pyright\s*:|type\s*:\s*ignore)")
