@@ -3652,13 +3652,13 @@ from the 109 conformance files**, and a whole-suite run runs all eighteen.
     `agentspace-dcv.ps1`'s (#0549), `Test-AgentspaceAgentAccount` and `Test-AgentspaceMayRun`, with the
     form and the SID.
   - **`test-agentspace-files.ps1`'s PowerShell 7 run cases** (architect, 2026-11-28, for
-    v0.12-T05, P13, Q1; E0.12-T05-S03, #0273): `Install-AgentspacePowerShell7` and its two
-    helpers, `Invoke-AgentspaceProgram` and `ConvertTo-AgentspaceArgument`, taken from
-    `install.ps1`'s and `bootstrap.ps1`'s parse trees and run in a fresh Windows PowerShell 5.1
-    with `TMP` and `TEMP` in the case's folder ([operator.md, Which PowerShell 7 a host
+    v0.12-T05, P13, Q1; E0.12-T05-S03, #0273; E1.20-T00a-S01, #0661): `Install-AgentspacePowerShell7`,
+    `Update-AgentspacePowerShell7`, `agentspace-tools.ps1`'s two for the PowerShell 7 of before, and the
+    helpers they call, taken from the scripts' parse trees and run in a fresh Windows PowerShell 5.1 or
+    PowerShell 7 with `TMP` and `TEMP` in the case's folder ([operator.md, Which PowerShell 7 a host
     gets](operator.md#which-powershell-7-a-host-gets)). Reason: no seam reaches a step that
     installs software, and a host-script variable that overrides a hash check is a worse risk
-    than a test that runs the function alone. **It covers only that function and its helpers,
+    than a test that runs the function alone. **It covers only those functions and their helpers,
     and MUST NOT be read as allowing a whole script to be dot-sourced.**
   - **The set-up's parts of `install.ps1` and `bootstrap.ps1`** (E1.19-T01-S04, #0649), which no seam reaches:
     `test-agentspace-setup.ps1` runs their functions and top-level statements, taken from the parse trees, over

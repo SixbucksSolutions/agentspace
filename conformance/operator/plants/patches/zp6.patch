@@ -1,0 +1,11 @@
+diff --git a/box/windows/agentspace-tools.ps1 b/box/windows/agentspace-tools.ps1
+--- a/box/windows/agentspace-tools.ps1
++++ b/box/windows/agentspace-tools.ps1
+@@ -406,7 +406,6 @@
+     try {
+         foreach ($file in $files) {
+             $before[$file] = $shared.GetValue($file)
+-            [Microsoft.Win32.Registry]::SetValue($shared.Name, $file, ([Math]::Max(1, [int]$before[$file]) + 1), [Microsoft.Win32.RegistryValueKind]::DWord)
+         }
+         # 1618 is another package at work, as in Install-AgentspaceMsi.
+         $busy = [System.Diagnostics.Stopwatch]::StartNew()

@@ -1671,6 +1671,21 @@ The Windows patch run's four are in `box/windows/agentspace-patch.ps1`, for `box
 | wu3-no-end | The wait has no limit | Busy, past the limit |
 | wu4-half-is-done | A run that gives up on a refused install has succeeded when it installed another | Busy, a part |
 
+## The v1.20 PowerShell 7 plants
+
+The six of #0661 are for `box/windows/tests/test-agentspace-files.ps1`. The first five are in `box/windows/install.ps1`,
+whose functions the cases take, and the last is in `box/windows/agentspace-tools.ps1`. The first three make its text differ
+from `bootstrap.ps1`'s, so the case that compares the two fails as well.
+
+| Plant | The fault | The cases it fails |
+|---|---|---|
+| zp1 | The digest is not compared | The wrong digest, the cut zip, and the update's wrong digest |
+| zp2 | The zip is unpacked straight into the ready folder's name | Ended in the unpacking |
+| zp3 | A folder that was cut while it was unpacked is taken for a whole one | A half full `agentspace-unpacking` |
+| zp4 | An old version in use is moved at once and not at the next start | A version in use, and what the pairs do at the start |
+| zp5 | The third pair is missing | A version in use, and the ready folder gone at the start |
+| zp6 | The shared-file counts are not written | The MSI's record, both cases with counts |
+
 ## Retired by #0308
 
 E1.0-T05-S01 (#0308, D128) removed the code that read a legacy record of the box, so each plant below

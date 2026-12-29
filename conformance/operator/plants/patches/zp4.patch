@@ -1,0 +1,14 @@
+diff --git a/box/windows/install.ps1 b/box/windows/install.ps1
+--- a/box/windows/install.ps1
++++ b/box/windows/install.ps1
+@@ -1292,8 +1292,8 @@
+             # A path that lost its second half is one to delete. Without this, every pair of ours would be read one off.
+             if ($pairs.Count % 2 -eq 1) { $pairs += '' }
+             foreach ($path in @($Folder, $old, $ready, $Folder, $old, $Folder)) { $pairs += ('\??\' + $path) }
+-            [Microsoft.Win32.Registry]::SetValue($key.Name, 'PendingFileRenameOperations', [string[]]$pairs, [Microsoft.Win32.RegistryValueKind]::MultiString)
+-            $key.Flush()
++            Move-AgentspaceFolder $Folder $old
++            Move-AgentspaceFolder $ready $Folder
+         }
+         return ('This host has PowerShell ' + $now + ' until its next start, which puts ' + $Version + ' in its place')
+     } catch {

@@ -505,8 +505,6 @@ function Invoke-WtToolRun {
   $tool = Join-Path $dir 'gh.exe'
   if ($Present) { Write-WtText -TestHome $testHome -Path $tool -Text 'there' }
   if ($Mark -ne '') { Write-WtText -TestHome $testHome -Path $markPath -Text ($Mark + "`n") }
-  $msiexec = Join-Path $dir 'msiexec.cmd'
-  Write-WtText -TestHome $testHome -Path $msiexec -Text "@echo off`r`n>>`"%~dp0msiexec-calls.txt`" echo run`r`nexit /b 0`r`n"
   $program = Join-Path $dir 'program.ps1'
   Write-WtText -TestHome $testHome -Path $program -Text (@(
       'param([string]$MarkPath, [string]$Folder)'
@@ -523,7 +521,7 @@ function Invoke-WtToolRun {
   }
   if ($Scenario -eq 'fail') { $install += '  throw ''the stand-in installer failed''' }
   if ($Scenario -ne 'absent') { $install += '  [IO.File]::WriteAllText($tool, ''there'')' }
-  $functions = @('Write-AgentspaceOut', 'Write-AgentspaceError', 'ConvertTo-AgentspaceArgument', 'Invoke-AgentspaceProgram', 'Invoke-AgentspaceMsiexec', 'Install-AgentspacePowerShell7', 'Write-AgentspaceMark', 'Remove-AgentspaceMark', 'Read-AgentspaceMarkText', 'Get-AgentspaceMarkText', 'Wait-AgentspaceMarkedInstaller', 'Install-AgentspaceTool')
+  $functions = @('Write-AgentspaceOut', 'Write-AgentspaceError', 'ConvertTo-AgentspaceArgument', 'Invoke-AgentspaceProgram', 'Invoke-AgentspaceMsiexec', 'Get-AgentspacePowerShell7Version', 'Remove-AgentspaceTree', 'Move-AgentspaceFolder', 'Save-AgentspacePowerShell7', 'Install-AgentspacePowerShell7', 'Write-AgentspaceMark', 'Remove-AgentspaceMark', 'Read-AgentspaceMarkText', 'Get-AgentspaceMarkText', 'Wait-AgentspaceMarkedInstaller', 'Install-AgentspaceTool')
   $lines = @('$ErrorActionPreference = ''Stop''', '$ProgressPreference = ''SilentlyContinue''')
   $lines += @($functions | ForEach-Object { Get-WtFunctionText -Name 'bootstrap.ps1' -Function $_ })
   $lines += (Get-WtStatement -Name 'bootstrap.ps1' -Start '$toolNames = ')
@@ -540,7 +538,8 @@ function Invoke-WtToolRun {
   if ($Scenario -eq 'fetch') {
     $release = ([Uri]::new((New-WtFolder -TestHome $testHome -Path (Join-Path $dir 'release')))).AbsoluteUri.TrimEnd('/')
     $lines += '$onlyTool = ''powershell-7'''
-    $lines += ('Install-AgentspaceTool ''PowerShell 7'' {{ $false }} '''' {{ Install-AgentspacePowerShell7 ''7.6.10'' (''0'' * 64) {0} {1} (Join-Path $dir ''pwsh.exe'') }}' -f (ConvertTo-WtQuoted $release), (ConvertTo-WtQuoted $msiexec))
+    # Into a folder of the case's own, with the test user's SID: the run ends at the download.
+    $lines += ('Install-AgentspaceTool ''PowerShell 7'' {{ $false }} '''' {{ Install-AgentspacePowerShell7 ''7.7.1'' (''0'' * 64) {0} (Join-Path $dir ''PowerShell\7'') ([Security.Principal.WindowsIdentity]::GetCurrent().User.Value) }}' -f (ConvertTo-WtQuoted $release))
     $lines += '$onlyTool = ''gh'''
   }
   $lines += @('Install-AgentspaceTool ''gh'' { Test-Path -LiteralPath $tool -PathType Leaf } ''GitHub.cli'' {') + $install + @('}', '[Console]::Out.WriteLine(''failed='' + ($failures -join '',''))')
@@ -551,14 +550,12 @@ function Invoke-WtToolRun {
   $installs = Join-Path $dir 'installs.txt'
   $ran = @(); if (Test-Path -LiteralPath $installs) { $ran = @([IO.File]::ReadAllLines($installs)) }
   $before = Join-Path $dir 'mark-before.txt'
-  $calls = Join-Path $dir 'msiexec-calls.txt'
   return [pscustomobject]@{
     Dir = $dir
     MarkPath = $markPath
     Installs = $ran.Count
     InstalledAt = $(if ($ran.Count) { [long]$ran[0] } else { 0 })
     MarkBefore = ((Test-Path -LiteralPath $before) -and (Read-WtText -Path $before) -ceq 'True')
-    Msiexec = $(if (Test-Path -LiteralPath $calls) { @([IO.File]::ReadAllLines($calls)).Count } else { 0 })
     Failed = (@(Get-WtLines -Text $r.Stdout | Where-Object { $_ -clike 'failed=*' })[-1]).Substring(7)
   }
 }
@@ -603,9 +600,10 @@ function Stop-WtSleeper {
 # PowerShell 7, run by PowerShell 7 in a copy of box/windows, with agentspace's folder and the four programs' paths
 # moved into the case. Its functions that touch the machine, and the cmdlets that do, are replaced by stand-ins that
 # say their names; a run that would call anything else is refused before it starts. -There: which of pwsh7, git, node
-# and gh are there. -Refuse: Task Scheduler refuses to start the patch run.
+# and gh are there. -Refuse: Task Scheduler refuses to start the patch run. -Notice: the warning's text that
+# Update-AgentspacePowerShell7 returns, '' otherwise.
 function Invoke-WtInstallFlow {
-  param([AllowEmptyCollection()][string[]]$Arguments, [string[]]$There = @(), [switch]$Refuse)
+  param([AllowEmptyCollection()][string[]]$Arguments, [string[]]$There = @(), [switch]$Refuse, [string]$Notice = '')
   $ast = Get-WtAst 'install.ps1'
   $dir = New-WtCase -TestHome $testHome
   $stage = New-WtFolder -TestHome $testHome -Path (Join-Path $dir 'stage')
@@ -631,6 +629,7 @@ function Invoke-WtInstallFlow {
   $stubs['Write-AgentspaceOut'] = 'function Write-AgentspaceOut([string]$Text) { [Console]::Out.WriteLine(''out '' + $Text) }'
   $stubs['Write-AgentspaceError'] = 'function Write-AgentspaceError([string]$Text) { [Console]::Out.WriteLine(''err '' + $Text) }'
   $stubs['Write-AgentspaceWarning'] = 'function Write-AgentspaceWarning([string]$Text) { [Console]::Out.WriteLine(''err '' + $Text) }'
+  $stubs['Update-AgentspacePowerShell7'] = 'function Update-AgentspacePowerShell7 { [Console]::Out.WriteLine(''call Update-AgentspacePowerShell7''); return ' + (ConvertTo-WtQuoted $Notice) + ' }'
   $stubs['Get-AgentspaceAgentProfile'] = 'function Get-AgentspaceAgentProfile { [Console]::Out.WriteLine(''call Get-AgentspaceAgentProfile''); return ' + (ConvertTo-WtQuoted $agentProfile) + ' }'
   $stubs['Update-AgentspaceMachinePath'] = 'function Update-AgentspaceMachinePath([string[]]$Folders, [string]$What, [bool]$InOrder = $false) { [Console]::Out.WriteLine(''call Update-AgentspaceMachinePath'' + $(if ($InOrder) { '' in order'' })); foreach ($f in $Folders) { [Console]::Out.WriteLine(''path '' + $f) } }'
   $stubs['Get-AgentspaceBootSeconds'] = 'function Get-AgentspaceBootSeconds { return 0 }'
@@ -1445,10 +1444,9 @@ try {
     Assert-WtEqual ([regex]::Matches($code, '(?m)^        \} else \{\n            if \(\$mark -eq ''left''\) \{ Set-AgentspaceOwnMark [^\n]*\n            \$(index|release) = ').Count) 3 'The marks that are taken over before anything is asked for'
     Assert-WtEqual ([regex]::Matches($code, 'if \(\$wingetWorks -and \$mark -ne ''left''\) \{').Count) 3 'The tools whose left-over mark keeps winget out, which installs nothing over what is there'
   }
-  Test-WtCase 'Mark (no plant: the function''s own refusal is test-agentspace-files.ps1''s): A release with no such file fails that tool alone: msiexec is not run, and the next tool is installed' {
+  Test-WtCase 'Mark (no plant: the function''s own refusal is test-agentspace-files.ps1''s): A release with no such file fails that tool alone, and the next tool is installed' {
     $r = Invoke-WtToolRun -Scenario 'fetch'
     Assert-WtEqual $r.Failed 'PowerShell 7' 'Tools that failed'
-    Assert-WtEqual $r.Msiexec 0 'Runs of msiexec'
     Assert-WtEqual $r.Installs 1 'Runs of the next tool''s installer'
     Assert-Wt (-not (Test-Path -LiteralPath $r.MarkPath)) 'The next tool''s mark MUST be removed'
   }
@@ -1508,7 +1506,7 @@ try {
       Assert-WtEqual $r.Warnings "of an earlier step`n" 'install-warnings'
     }
     $calls = @($parts | ForEach-Object { $_.Calls })
-    foreach ($call in @('Test-AgentspaceCaFile', 'Set-AgentspaceUpdatePolicy', 'register agentspace-patch', 'start agentspace-patch', 'register agentspace-idle', 'register agentspace-boot', 'register agentspace-forwards', 'Install-AgentspaceGhFolder', 'Invoke-AgentspaceGitHelperStep', 'Set-AgentspaceDefaultShell', 'Install-AgentspaceSshdConfig', 'Invoke-AgentspaceCloudWatchStep', 'Update-AgentspaceMachinePath', 'Update-AgentspaceMachinePath in order')) {
+    foreach ($call in @('Test-AgentspaceCaFile', 'Set-AgentspaceUpdatePolicy', 'register agentspace-patch', 'start agentspace-patch', 'register agentspace-idle', 'register agentspace-boot', 'register agentspace-forwards', 'Install-AgentspaceGhFolder', 'Invoke-AgentspaceGitHelperStep', 'Set-AgentspaceDefaultShell', 'Install-AgentspaceSshdConfig', 'Invoke-AgentspaceCloudWatchStep', 'Update-AgentspaceMachinePath', 'Update-AgentspaceMachinePath in order', 'Update-AgentspacePowerShell7')) {
       Assert-WtEqual @($calls | Where-Object { $_ -ceq $call }).Count 1 ('Calls of ' + $call)
     }
   }
@@ -1518,7 +1516,7 @@ try {
     foreach ($call in @('Test-AgentspaceCaFile', 'Set-AgentspaceUpdatePolicy', 'start agentspace-patch', 'register agentspace-idle', 'Install-AgentspaceGhFolder', 'Install-AgentspaceSshdConfig', 'Update-AgentspaceMachinePath')) {
       Assert-WtEqual @($r.Calls | Where-Object { $_ -ceq $call }).Count 1 ('Calls of ' + $call)
     }
-    foreach ($call in @('Invoke-AgentspaceGitHelperStep', 'Set-AgentspaceDefaultShell', 'Invoke-AgentspaceCloudWatchStep')) { Assert-Wt ($r.Calls -cnotcontains $call) ('-Only host MUST NOT call ' + $call) }
+    foreach ($call in @('Invoke-AgentspaceGitHelperStep', 'Set-AgentspaceDefaultShell', 'Invoke-AgentspaceCloudWatchStep', 'Update-AgentspacePowerShell7')) { Assert-Wt ($r.Calls -cnotcontains $call) ('-Only host MUST NOT call ' + $call) }
     Assert-WtEqual $r.Warnings "of an earlier step`n" 'install-warnings'
     Assert-WtEqual ($r.Path -join ';') (@($r.Own) -join ';') 'The folders asked for on the machine PATH, while the tools'' installers may still run'
   }
@@ -1532,7 +1530,7 @@ try {
   Test-WtCase 'Only (plants su29-path-no-gh, su42-path-any-order): -Only tools sets the login shell and git''s helper, and puts on the machine PATH the three folders and that of each program that is there, in today''s order' {
     $r = Invoke-WtInstallFlow -Arguments @('-Only', 'tools') -There @('pwsh7', 'node', 'gh')
     Assert-WtEqual $r.ExitCode 0 ('Exit code; {0}' -f $r.Stderr)
-    Assert-WtEqual ($r.Calls -join ', ') 'Set-AgentspaceDefaultShell, Invoke-AgentspaceGitHelperStep, Get-AgentspaceAgentProfile, Update-AgentspaceMachinePath in order' 'What it did'
+    Assert-WtEqual ($r.Calls -join ', ') 'Set-AgentspaceDefaultShell, Invoke-AgentspaceGitHelperStep, Get-AgentspaceAgentProfile, Update-AgentspaceMachinePath in order, Update-AgentspacePowerShell7' 'What it did'
     Assert-WtEqual $r.Made '' 'What it made in agentspace''s folder'
     $want = @($r.Folders['pwsh7']) + @($r.Own) + @($r.Folders['node'], $r.Folders['gh'])
     Assert-WtEqual ($r.Path -join ';') ($want -join ';') 'The folders asked for on the machine PATH'
@@ -1540,6 +1538,14 @@ try {
     Assert-WtEqual ($all.Path -join ';') ((@($all.Folders['pwsh7']) + @($all.Own) + @($all.Folders['git'], $all.Folders['node'], $all.Folders['gh'])) -join ';') 'The folders with all four programs there'
     $none = Invoke-WtInstallFlow -Arguments @('-Only', 'tools')
     Assert-WtEqual $none.Path.Count 3 'Folders with none of the four programs there'
+  }
+  Test-WtCase 'Only (no plant: it is read from the run): What -Only tools'' update of PowerShell 7 returns is one warning after install.ps1: warning:, nothing when it returns nothing, and exit 0 either way' {
+    $notice = 'This host has PowerShell 7.6.10 until its next start, which puts 7.7.1 in its place'
+    $r = Invoke-WtInstallFlow -Arguments @('-Only', 'tools') -There @('pwsh7', 'git', 'node', 'gh') -Notice $notice
+    Assert-WtEqual $r.ExitCode 0 ('Exit code; {0}' -f $r.Stderr)
+    Assert-WtEqual (@($r.Said | Where-Object { $_ -clike 'err *' }) -join '|') ('err install.ps1: warning: ' + $notice) 'The warnings'
+    $none = Invoke-WtInstallFlow -Arguments @('-Only', 'tools') -There @('pwsh7', 'git', 'node', 'gh')
+    Assert-WtEqual "$($none.ExitCode)|$($none.Errors)" '0|0' 'With nothing to say'
   }
   Test-WtCase 'Only (no plant: it is the control): An argument that is not known is one line and exit 1, before anything is done' {
     foreach ($bad in @(@('-Only'), @('-Only', 'bogus'), @('host'), @('-Only', 'host', 'tools'), @('-Tool', 'git'), @('-Only', ''))) {
