@@ -264,6 +264,50 @@
      ]
     }
    ]
+  },
+  {
+   "name": "T00c",
+   "budget_minutes": 180,
+   "stories": [
+    {
+     "name": "E1.20-T00c-S01",
+     "subagents": [
+      {
+       "name": "tool-keeper",
+       "model": "Opus",
+       "effort": "high"
+      },
+      {
+       "name": "exemption-reader",
+       "model": "Opus",
+       "effort": "high"
+      },
+      {
+       "name": "stand-in-reader",
+       "model": "Opus",
+       "effort": "high"
+      },
+      {
+       "name": "mender",
+       "model": "Opus",
+       "effort": "high",
+       "after": [
+        "tool-keeper",
+        "exemption-reader",
+        "stand-in-reader"
+       ]
+      },
+      {
+       "name": "reviewer",
+       "model": "Opus",
+       "effort": "high",
+       "after": [
+        "mender"
+       ]
+      }
+     ]
+    }
+   ]
   }
  ]
 }
