@@ -161,8 +161,6 @@ function Invoke-Maker([string]$Path) {
   }
 }
 
-# Checks one maker. Returns Why, the reason it could not be checked, or else Lines, its plants' lines for the
-# output, sorted by id, with the counts Found and Stale.
 # Says why a committed patch does not make the file that its maker makes, or gives $null when it does.
 function Get-Difference([string]$Work, [string]$Patch, [string[]]$Targets, [string]$File, [string]$Digest) {
   if ($Targets.Count -ne 1 -or $Targets[0] -cne $File) { return 'the committed patch of that name changes another file' }
@@ -176,6 +174,8 @@ function Get-Difference([string]$Work, [string]$Patch, [string[]]$Targets, [stri
   return 'the committed patch of that name makes another text'
 }
 
+# Checks one maker. Returns Why, the reason it could not be checked, or else Lines, its plants' lines for the
+# output, sorted by id, with the counts Found and Stale.
 function Test-Maker([string]$Rel) {
   $full = Join-Path $rootFull $Rel
   try {

@@ -1,11 +1,11 @@
-diff --git a/box/system/install.sh b/box/system/install.sh
---- a/box/system/install.sh
-+++ b/box/system/install.sh
-@@ -791,7 +791,6 @@
-   rm -rf "$sshd_kept.old"
-   if [ -e "$sshd_kept" ]; then mv "$sshd_kept" "$sshd_kept.old"; fi
-   mv "$sshd_kept.new" "$sshd_kept"
--  rm -rf "$sshd_kept.old"
- }
- 
- # e's failures (D181 H3, H5; the architect's ruling 3): the check's message, then, when this run
+diff --git a/box/system/agentspace-sshd-restore b/box/system/agentspace-sshd-restore
+--- a/box/system/agentspace-sshd-restore
++++ b/box/system/agentspace-sshd-restore
+@@ -175,7 +175,6 @@
+       stop "the change could not be ended; the new files are in place, and the next run puts the ones from before it back"
+     fi
+     sync -d "$state" || true
+-    rm -rf "$kept.old" || true
+     echo "kept now"
+     exit 0
+   fi

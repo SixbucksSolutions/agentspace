@@ -26,6 +26,8 @@ TESTS = pathlib.Path(__file__).resolve().parent.parent / "box" / "tests"
 PARTS = 6
 # Its classes share what the first of them reads, so it is run whole.
 WHOLE = {"test_agentspace_forwards"}
+# Each of its classes takes 20 seconds or more, so they run side by side though they are few.
+BY_CLASS = {"test_agentspace_sshd_cut"}
 CLASSES = """import sys, unittest
 sys.path.insert(0, ".")
 found = unittest.defaultTestLoader.loadTestsFromName(sys.argv[1])
@@ -51,9 +53,9 @@ def parts_of(name: str) -> list[list[str]]:
     """What unittest is asked to run of one file: the file, or its classes in parts."""
     code, said = run("-c", CLASSES, name)
     classes = said.split()
-    if code or name in WHOLE or len(classes) <= 2 * PARTS:
+    if code or name in WHOLE or (len(classes) <= 2 * PARTS and name not in BY_CLASS):
         return [[name]]  # A file that cannot be read says so when it is run.
-    return [[f"{name}.{one}" for one in classes[i::PARTS]] for i in range(PARTS)]
+    return [[f"{name}.{one}" for one in classes[i::PARTS]] for i in range(min(PARTS, len(classes)))]
 
 
 def main() -> int:

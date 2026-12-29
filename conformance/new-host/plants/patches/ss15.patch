@@ -1,11 +1,12 @@
-diff --git a/box/system/install.sh b/box/system/install.sh
---- a/box/system/install.sh
-+++ b/box/system/install.sh
-@@ -789,7 +789,6 @@
-   # the renames, not there; a half-removed folder is only ever sshd-previous.old, which the restore
-   # never reads and the next keep removes.
-   rm -rf "$sshd_kept.old"
--  if [ -e "$sshd_kept" ]; then mv "$sshd_kept" "$sshd_kept.old"; fi
-   mv "$sshd_kept.new" "$sshd_kept"
-   rm -rf "$sshd_kept.old"
- }
+diff --git a/box/system/agentspace-sshd-restore b/box/system/agentspace-sshd-restore
+--- a/box/system/agentspace-sshd-restore
++++ b/box/system/agentspace-sshd-restore
+@@ -171,7 +171,7 @@
+     close_change || exit 1
+   elif [ -e "$open" ]; then
+     # Between these two renames there is no kept set, and the next run knows both names.
+-    if ! rm -rf "$kept.old" || { [ -e "$kept" ] && ! mv -T "$kept" "$kept.old"; } || ! mv -T "$open" "$kept"; then
++    if ! mv "$open" "$kept"; then
+       stop "the change could not be ended; the new files are in place, and the next run puts the ones from before it back"
+     fi
+     sync -d "$state" || true

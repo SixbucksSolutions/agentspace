@@ -1,12 +1,12 @@
 diff --git a/box/system/agentspace-sshd-restore b/box/system/agentspace-sshd-restore
 --- a/box/system/agentspace-sshd-restore
 +++ b/box/system/agentspace-sshd-restore
-@@ -70,7 +70,7 @@
-     if grep -qxF -- "$name" "$kept/absent"; then
-       rm -f "$f" || return 1
-     elif [ -s "$kept/$name" ]; then
--      cp -p "$kept/$name" "$f" || return 1
-+      : "$kept/$name" || return 1
-     fi
-   done
- }
+@@ -97,7 +97,7 @@
+     elif [ ! -e "$1/$name" ] || { [ "$1" = "$kept" ] && [ ! -s "$1/$name" ]; }; then
+       say "$name is neither kept nor named in absent, so it stays as it is"
+       lost=yes
+-    elif ! copy "$1/$name" "$new" || { [ ! "$new" -ef "$file" ] && ! mv -fT "$new" "$file"; } || ! rm -f "$new"; then
++    elif ! : "$1/$name" "$new"; then
+       rm -f "$new" || true
+       say "$name could not be put in place"
+       return 1

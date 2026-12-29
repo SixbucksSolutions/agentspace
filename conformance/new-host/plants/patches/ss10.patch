@@ -1,12 +1,20 @@
-diff --git a/box/system/install.sh b/box/system/install.sh
---- a/box/system/install.sh
-+++ b/box/system/install.sh
-@@ -831,7 +831,7 @@
-     name=$(basename "$f")
-     if [ ! -e "$backup/$name" ] || ! cmp -s "$backup/$name" "$f"; then changed=yes; fi
-   done
--  if [ "$changed" = yes ]; then
-+  if true; then
-     sshd_keep
-     kept_state="kept now"
-   elif [ -f "$sshd_kept/absent" ]; then
+diff --git a/box/system/agentspace-sshd-restore b/box/system/agentspace-sshd-restore
+--- a/box/system/agentspace-sshd-restore
++++ b/box/system/agentspace-sshd-restore
+@@ -231,7 +231,7 @@
+ # The same files are put in place too, for their mode and owner, and need no way back.
+ if [ -e "$open" ]; then
+   if [ -n "$mark" ] && ! { : >"$open/$mark" && sync -d "$open"; }; then undo "sshd-open could not be written"; fi
+-elif [ "$same" = no ] && ! open_change "$mark"; then
++elif ! open_change "$mark"; then
+   undo "the sshd files that are there could not be saved first" "nothing was changed"
+ fi
+ if ! put_set "$set"; then undo "$which could not be put in place"; fi
+@@ -239,7 +239,6 @@
+ rc=0
+ reload || rc=$?
+ if [ "$what" = --change ]; then
+-  if [ "$rc" -eq 0 ] && [ "$same" = yes ]; then close_change || exit 1; fi
+   if [ "$rc" -eq 0 ]; then exit 0; fi
+   stale=yes
+   undo "systemctl exited $rc reloading ssh.service with the new sshd files"

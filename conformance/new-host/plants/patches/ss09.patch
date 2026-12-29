@@ -1,12 +1,12 @@
 diff --git a/box/system/agentspace-sshd-restore b/box/system/agentspace-sshd-restore
 --- a/box/system/agentspace-sshd-restore
 +++ b/box/system/agentspace-sshd-restore
-@@ -112,7 +112,7 @@
- fi
- systemctl reset-failed ssh.service || true
- rc=0
--systemctl reload-or-restart ssh.service || rc=$?
-+: || rc=$?
- if [ "$rc" -ne 0 ]; then
-   echo "agentspace-sshd-restore: systemctl exited $rc reloading ssh.service; the kept files are in place" >&2
-   exit 1
+@@ -69,7 +69,7 @@
+ reload() {
+   stale=no
+   timeout -s KILL 3 systemctl reset-failed ssh.service || true
+-  timeout -s KILL 10 systemctl reload-or-restart ssh.service
++  :
+ }
+ 
+ # Puts a copy of the file $1 at $2, with its mode and owner, or a link to it when there is no room for a copy. What is at $2
