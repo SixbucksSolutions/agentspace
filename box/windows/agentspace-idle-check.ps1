@@ -122,7 +122,8 @@ function ConvertTo-AgentspaceLong($Value) {
 
 # Asks a question whose answer may be that there is none, which a cmdlet says by an error of the category ObjectNotFound.
 # Any other error is no answer, and is thrown. So is that of a cmdlet that is not there, whose category is the same.
-# agentspace-idle-check.ps1, agentspace-patch.ps1, agentspace-dcv.ps1 and agentspace-desktop-setup.ps1 hold the same function.
+# agentspace-idle-check.ps1, agentspace-patch.ps1 and agentspace-desktop-setup.ps1 hold the same function, and agentspace-dcv.ps1
+# does as Get-AgentspaceHostAnswer.
 function Get-AgentspaceAnswer([scriptblock]$Question) {
     try {
         & $Question

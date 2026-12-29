@@ -1665,7 +1665,7 @@ try {
   }
 
   Test-WtDcvCase 'D122 [W-FAILEDRULE]: DCV''s own firewall rule is none only when Windows says so, and a look that fails is a failed install' {
-    $remove = { param($body) try { Invoke-WtHostLook -ScriptPath $scriptPath -Names 'Get-AgentspaceAnswer', 'Remove-AgentspaceHostFirewallRule' -Call 'Remove-AgentspaceHostFirewallRule' -StandIn @{ 'Get-NetFirewallRule' = $body; 'Remove-NetFirewallRule' = '' } } catch { 'an error' } }
+    $remove = { param($body) try { Invoke-WtHostLook -ScriptPath $scriptPath -Names 'Get-AgentspaceHostAnswer', 'Remove-AgentspaceHostFirewallRule' -Call 'Remove-AgentspaceHostFirewallRule' -StandIn @{ 'Get-NetFirewallRule' = $body; 'Remove-NetFirewallRule' = '' } } catch { 'an error' } }
     Assert-WtEqual (& $remove $script:WtLookNone) 0 'With none'
     Assert-WtEqual (& $remove '1') 1 'With one'
     Assert-WtEqual (& $remove $script:WtLookFails) 'an error' 'When the question fails'

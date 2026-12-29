@@ -499,8 +499,9 @@ if ($underSeam) {
 
     # Asks a question whose answer may be that there is none, which a cmdlet says by an error of the category ObjectNotFound.
     # Any other error is no answer, and is thrown. So is that of a cmdlet that is not there, whose category is the same.
-    # agentspace-idle-check.ps1, agentspace-patch.ps1, agentspace-dcv.ps1 and agentspace-desktop-setup.ps1 hold the same function.
-    function Get-AgentspaceAnswer([scriptblock]$Question) {
+    # agentspace-idle-check.ps1, agentspace-patch.ps1 and agentspace-desktop-setup.ps1 hold the same function, and agentspace-dcv.ps1
+    # does as Get-AgentspaceHostAnswer.
+    function Get-AgentspaceHostAnswer([scriptblock]$Question) {
         try {
             & $Question
         } catch {
@@ -510,7 +511,7 @@ if ($underSeam) {
 
     # Removes DCV's own inbound rule, and answers how many there were. It throws when that cannot be read.
     function Remove-AgentspaceHostFirewallRule {
-        $rules = @(Get-AgentspaceAnswer { Get-NetFirewallRule -DisplayName 'NICE DCV Server (In)' -ErrorAction Stop })
+        $rules = @(Get-AgentspaceHostAnswer { Get-NetFirewallRule -DisplayName 'NICE DCV Server (In)' -ErrorAction Stop })
         $rules | Remove-NetFirewallRule
         return $rules.Count
     }
