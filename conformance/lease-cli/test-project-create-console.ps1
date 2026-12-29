@@ -331,7 +331,9 @@ function Get-PccMarkerFiles {
   $holding = 0
   foreach ($file in @(Get-ChildItem -LiteralPath (Assert-ConformancePath -ConformanceHome $Lab -Path $Lab.Root) -Recurse -Force -File)) {
     if (Test-ConformanceHomeLockFile -Path $file.FullName) { continue }
-    try { $text = $latin.GetString([IO.File]::ReadAllBytes($file.FullName)) } catch { continue }
+    try { $text = $latin.GetString([IO.File]::ReadAllBytes($file.FullName)) }
+    catch [IO.FileNotFoundException], [IO.DirectoryNotFoundException] { continue }
+    catch { throw 'A file of the home could not be read, so nothing shows what it holds' }
     if ($text.Contains($forms[0]) -or $text.Contains($forms[1])) { $holding++ }
   }
   return $holding

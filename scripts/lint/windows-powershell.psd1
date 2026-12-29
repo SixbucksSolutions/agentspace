@@ -1,4 +1,4 @@
-# What is different for a script that starts under Windows PowerShell 5.1 (#0667). scripts/lint-powershell.py lays these rules
+# What is different for a script that runs under Windows PowerShell 5.1 (#0667). scripts/lint-powershell.py lays these rules
 # over those of PSScriptAnalyzerSettings.psd1, for the scripts that its OLD_POWERSHELL names. An editor does not know them.
 @{
   Rules = @{

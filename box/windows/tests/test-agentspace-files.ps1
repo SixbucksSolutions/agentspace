@@ -104,8 +104,8 @@ function Invoke-WtScriptBlock {
 # --- PowerShell 7's pinned release: the zip's parts (D247; operator.md, "Which PowerShell 7 a host gets") --------
 $pinNames = @('PowerShell7Version', 'PowerShell7ZipSha256', 'PowerShell7ReleaseBase')
 $pinFunction = 'Install-AgentspacePowerShell7'
-# The six that install.ps1 and bootstrap.ps1 hold text for text, and what else both held so before.
-$ps7Shared = @('Get-AgentspacePowerShell7Version', 'Remove-AgentspaceTree', 'Move-AgentspaceFolder', 'Remove-AgentspaceReadyFolder', 'Save-AgentspacePowerShell7', 'Install-AgentspacePowerShell7')
+# The seven that install.ps1 and bootstrap.ps1 hold text for text, and what else both held so before.
+$ps7Shared = @('Get-AgentspacePowerShell7Version', 'Test-AgentspacePowerShell7', 'Remove-AgentspaceTree', 'Move-AgentspaceFolder', 'Remove-AgentspaceReadyFolder', 'Save-AgentspacePowerShell7', 'Install-AgentspacePowerShell7')
 $ps7AlsoShared = @('Write-AgentspaceMark', 'Remove-AgentspaceMark', 'Invoke-AgentspaceMsiexec', 'Invoke-AgentspaceProgram', 'ConvertTo-AgentspaceArgument')
 $pinPresent = 'Test-Path -LiteralPath $pwsh7Path -PathType Leaf'
 $ps7Shells = @(@('Windows PowerShell 5.1', $winPowerShell), @('PowerShell 7', $script:WtPwsh))
@@ -273,11 +273,13 @@ function Get-WtPs7Server {
 }
 
 # A small program whose file says that version, as pwsh.exe's does: `7.6.10 SHA: abc`. `wait <file>` writes the file
-# and sleeps, for at most 180 seconds. Made once for each version, by Windows PowerShell 5.1's Add-Type.
+# and sleeps, for at most 180 seconds. `-Version` says the version, and with -Broken nothing, as a pwsh.exe does that a file
+# beside it is gone from. Made once for each, by Windows PowerShell 5.1's Add-Type.
 $ps7Programs = @{}
 function Get-WtPs7Program {
-  param([Parameter(Mandatory)][string]$Version)
-  if (-not $ps7Programs.ContainsKey($Version)) {
+  param([Parameter(Mandatory)][string]$Version, [switch]$Broken)
+  $key = "$Version $Broken"
+  if (-not $ps7Programs.ContainsKey($key)) {
     $dir = New-WtCase -TestHome $testHome
     $source = Join-Path $dir 'program.cs'
     $exe = Join-Path $dir 'program.exe'
@@ -288,14 +290,15 @@ function Get-WtPs7Program {
         'public static class Program {'
         '  public static int Main(string[] a) {'
         '    if (a.Length == 2 && a[0] == "wait") { File.WriteAllText(a[1], "here"); Thread.Sleep(180000); }'
+        ('    if (a.Length == 1 && a[0] == "-Version") { ' + $(if ($Broken) { 'System.Console.Error.WriteLine("The library hostfxr.dll could not be found"); return 131;' } else { ('System.Console.WriteLine("PowerShell {0}");' -f $Version) }) + ' }')
         '    return 0;'
         '  }'
         '}') -join "`r`n")
     $r = Invoke-WtScriptBlock -Shell $winPowerShell -Snippet ('$ErrorActionPreference = ''Stop''; Add-Type -TypeDefinition ([IO.File]::ReadAllText(' + (Format-WtCwLiteral $source) + ')) -OutputAssembly ' + (Format-WtCwLiteral $exe) + ' -OutputType ConsoleApplication')
     Assert-Wt ($r.ExitCode -eq 0 -and (Test-Path -LiteralPath $exe)) ('The stand-in program could not be made: {0}' -f (Format-WtRun $r))
-    $ps7Programs[$Version] = [IO.File]::ReadAllBytes($exe)
+    $ps7Programs[$key] = [IO.File]::ReadAllBytes($exe)
   }
-  return , $ps7Programs[$Version]
+  return , $ps7Programs[$key]
 }
 
 # A zip of the entries, in their order. A name that ends in / is a folder's entry.
@@ -825,7 +828,7 @@ function Get-WtCwWaitCalls {
 # C# the function gives Add-Type, a string to PowerShell's parser. A comment in either is no code. Returns one line per
 # problem; none means that:
 # - No code of install.ps1 names taskkill, tskill, wmic, Stop-Process or its aliases, GetProcessById, OpenProcess or a
-#   Terminate, and its one Kill is of the object the plain start started, so nothing in it ends a program that it reaches by
+#   Terminate, and its two Kills are of the objects that the same functions started, so nothing in it ends a program that it reaches by
 #   its number.
 # - Start makes a job, starts the program suspended, puts it in the job and resumes it, and Wait waits for it and past the
 #   limit ends the job: each method makes exactly those calls, in that order.
@@ -867,7 +870,7 @@ function Get-WtLimitProblems {
   if ($adds.Count -eq 1 -and @($adds[0].CommandElements).Count -eq 3 -and $adds[0].CommandElements[1].Extent.Text -ceq '-TypeDefinition' -and $adds[0].CommandElements[2] -is [System.Management.Automation.Language.StringConstantExpressionAst]) { $source = $adds[0].CommandElements[2] }
   else { $problems += 'The script MUST make one type, by Add-Type -TypeDefinition and one constant string' }
 
-  # What install.ps1's PowerShell may not name, in any token of code but the C#'s, and the one Kill it may call.
+  # What install.ps1's PowerShell may not name, in any token of code but the C#'s, and the two Kills it may call.
   $code = @($tokens | Where-Object { $_.Kind -ne [System.Management.Automation.Language.TokenKind]::Comment -and ($null -eq $source -or $_.Extent.StartOffset -ne $source.Extent.StartOffset) })
   foreach ($word in @('taskkill', 'tskill', 'wmic', 'Stop-Process', 'GetProcessById', 'OpenProcess', 'Terminate')) {
     $named = @($code | Where-Object { $_.Text -match ('(?i)(?<![a-z])' + $word + '(?![a-z])') })
@@ -876,10 +879,14 @@ function Get-WtLimitProblems {
   $aliases = @($parsed.FindAll({ param($n) $n -is [System.Management.Automation.Language.CommandAst] -and $n.GetCommandName() -in 'spps', 'kill' }, $true))
   if ($aliases.Count -gt 0) { $problems += ('No code MAY run an alias of Stop-Process, and ' + $aliases[0].GetCommandName() + ' is run') }
   $kills = @($parsed.FindAll({ param($n) $n -is [System.Management.Automation.Language.InvokeMemberExpressionAst] -and $n.Member.Extent.Text.Trim("'", '"') -ieq 'Kill' }, $true))
-  $mine = @($def.FindAll({ param($n) $n -is [System.Management.Automation.Language.InvokeMemberExpressionAst] -and $n.Extent.Text -ceq '$process.Kill()' }, $true))
-  $started = @($def.FindAll({ param($n) $n -is [System.Management.Automation.Language.AssignmentStatementAst] -and $n.Left.Extent.Text -ieq '$process' }, $true) | ForEach-Object { $_.Right.Extent.Text })
-  if ($kills.Count -ne 1 -or $mine.Count -ne 1 -or ($started -join ', ') -cne '[System.Diagnostics.Process]::Start($startInfo)') {
-    $problems += ('The one Kill MUST be $process.Kill() of the program the plain start started, and called are: ' + (@($kills | ForEach-Object { Format-WtPinText $_ }) -join ', ') + ', $process being ' + ($started -join ', '))
+  # That of the program with a limit, and that of the PowerShell 7 that is asked for its version (#0672): each of $process,
+  # which that same function started, and given to it once.
+  $asks = @($parsed.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -ceq 'Test-AgentspacePowerShell7' }, $true))
+  $mine = @(@($def) + $asks | ForEach-Object { $_.FindAll({ param($n) $n -is [System.Management.Automation.Language.InvokeMemberExpressionAst] -and $n.Extent.Text -ceq '$process.Kill()' }, $true) })
+  $started = @(@($def) + $asks | ForEach-Object { $_.FindAll({ param($n) $n -is [System.Management.Automation.Language.AssignmentStatementAst] -and $n.Left.Extent.Text -ieq '$process' }, $true) } | ForEach-Object { $_.Right.Extent.Text })
+  $start = '[System.Diagnostics.Process]::Start($startInfo)'
+  if ($asks.Count -ne 1 -or $kills.Count -ne 2 -or $mine.Count -ne 2 -or ($started -join ', ') -cne "$start, $start") {
+    $problems += ('The two Kills MUST be $process.Kill() of the program that the same function started, and called are: ' + (@($kills | ForEach-Object { Format-WtPinText $_ }) -join ', ') + ', $process being ' + ($started -join ', '))
   }
   $waits = @($def.FindAll({ param($n) $n -is [System.Management.Automation.Language.InvokeMemberExpressionAst] -and $n.Member.Extent.Text -ieq 'WaitForExit' }, $true) | ForEach-Object { $_.Extent.Text }) -join ', '
   if ($waits -cne '$process.WaitForExit($LimitSeconds * 1000), $process.WaitForExit(10000)') { $problems += ('The plain start MUST wait for its limit and then for 10 seconds, and waits by: ' + $waits) }
@@ -1086,7 +1093,8 @@ function Set-Service {
     param([string]$Name, [string]$StartupType)
     $bin = __BIN__
     [IO.File]::AppendAllText((Join-Path $bin 'calls.txt'), ('Set-Service ' + $Name + ' ' + $StartupType + "`r`n"))
-    if (Test-Path -LiteralPath (Join-Path $bin 'set-service-fails.txt')) { throw 'Access is denied' }
+    # Windows' own words, as Windows PowerShell 5.1 says them.
+    if (Test-Path -LiteralPath (Join-Path $bin 'set-service-fails.txt')) { throw ("Service '" + $Name + ' (' + $Name + ")' cannot be configured due to the following error: Access is denied") }
     [IO.File]::WriteAllText((Join-Path $bin 'service-start.txt'), ($StartupType + "`r`n"))
 }
 '@
@@ -2119,7 +2127,7 @@ function Start-ScheduledTask {
       Assert-WtEqual $got['bootstrap.ps1'][$i] $v[$i] ('bootstrap.ps1''s ${0}, against install.ps1''s' -f $pinNames[$i])
     }
   }
-  Test-WtCase 'PowerShell 7 (pin): install.ps1 and bootstrap.ps1 hold the six shared functions, and every function that they name, text for text the same' {
+  Test-WtCase 'PowerShell 7 (pin): install.ps1 and bootstrap.ps1 hold the seven shared functions, and every function that they name, text for text the same' {
     $ia = Get-WtScriptAst -Name 'install.ps1'
     $ba = Get-WtScriptAst -Name 'bootstrap.ps1'
     $names = @(Get-WtPs7Closure -Ast $ia -Name 'install.ps1') + @(Get-WtPs7Closure -Ast $ba -Name 'bootstrap.ps1') + $ps7AlsoShared | Select-Object -Unique
@@ -2179,7 +2187,7 @@ function Start-ScheduledTask {
     $e = @($tool.CommandElements)
     Assert-WtEqual $e.Count 5 'Install-AgentspaceTool''s elements'
     Assert-WtEqual $e[1].Extent.Text "'PowerShell 7'" 'The tool''s title'
-    Assert-WtEqual (Format-WtPinText $e[2]) ('{ ' + $pinPresent + ' }') 'The tool''s presence check (a PowerShell 7 in place is kept)'
+    Assert-WtEqual (Format-WtPinText $e[2]) '{ Test-AgentspacePowerShell7 (Split-Path -Parent $pwsh7Path) }' 'The tool''s presence check (a PowerShell 7 that starts is kept)'
     Assert-WtEqual $e[3].Extent.Text "''" 'PowerShell 7''s winget id (winget installs the newest)'
     Assert-Wt ([object]::ReferenceEquals($e[4], $block)) 'The call MUST be the tool''s own installer'
   }
@@ -2350,6 +2358,18 @@ function Start-ScheduledTask {
       Assert-WtEqual (Get-WtSnapshot -Path $c.Folder) $before '7'
       Assert-WtEqual (@($c.Server.Requests() | Where-Object { $_ -ceq $c.Path }).Count) 0 'Requests of the zip'
       Assert-WtPs7Clean -Case $c
+    }
+    Test-WtCase "PowerShell 7 (zip run) [P-NO-START]: Under $label, a 7 of this very version whose pwsh.exe does not start is moved to agentspace-old, and 7 is whole" {
+      $c = New-WtPs7Case
+      [void](New-WtFolder -TestHome $testHome -Path $c.Folder)
+      [IO.File]::WriteAllBytes((Assert-ConformancePath -ConformanceHome $testHome -Path (Join-Path $c.Folder 'pwsh.exe')), (Get-WtPs7Program -Version $c.Version -Broken))
+      $entries = Get-WtPs7Entries -Version $c.Version
+      $sha = Set-WtPs7Asset -Case $c -Bytes (New-WtPs7Zip -Entries $entries)
+      $r = Invoke-WtPs7 -Case $c -Shell $shell -Mode 'install' -Sha256 $sha
+      Assert-WtEqual "$($r.ExitCode)|$($r.Said)|$($r.Stderr.Trim())" '0|installed|' 'The run'
+      Assert-WtPs7Whole -Folder $c.Folder -Entries $entries -What '7'
+      Assert-WtEqual ((Get-WtNames -Path $c.Old) -join ',') 'pwsh.exe' 'agentspace-old'
+      Assert-WtPs7Clean -Case $c -Names '7,agentspace-old'
     }
     Test-WtCase "PowerShell 7 (zip run): Under $label, over an install that was cut off, the half one is moved to agentspace-old in place of an older one, and 7 is whole" {
       $c = New-WtPs7Case
@@ -3007,7 +3027,7 @@ function Start-ScheduledTask {
       'W-LIMIT-STOPPROC, Stop-Process -Id' = @(($real + "`nStop-Process -Id 4242 -Force`n"), 'name Stop-Process')
       'W-LIMIT-ALIAS, its alias' = @(($real + "`nspps 4242`n"), 'an alias of Stop-Process, and spps is run')
       'W-LIMIT-NUMBER, a Kill by number' = @(($real + "`n[Diagnostics.Process]::GetProcessById(4242).Kill()`n"), 'name GetProcessById')
-      'W-LIMIT-GETPROC, Get-Process -Id and its Kill' = @(($real + "`n(Get-Process -Id 4242).Kill()`n"), 'called are: $process.Kill(), (Get-Process -Id 4242).Kill()')
+      'W-LIMIT-GETPROC, Get-Process -Id and its Kill' = @(($real + "`n(Get-Process -Id 4242).Kill()`n"), 'called are: $process.Kill(), $process.Kill(), (Get-Process -Id 4242).Kill()')
       'W-LIMIT-OTHER, $process another program' = @($real.Replace($kill, '$process = Get-Process -Id $PID; ' + $kill), '$process being [System.Diagnostics.Process]::Start($startInfo), Get-Process -Id $PID')
       'W-LIMIT-CIM, CIM''s Terminate' = @(($real + "`nGet-CimInstance Win32_Process -Filter 'ProcessId = 4242' | Invoke-CimMethod -MethodName Terminate`n"), 'name Terminate')
       'W-LIMIT-OPEN, a handle opened by number in the C#' = @($real.Replace('TerminateProcess(running.process, 1);', 'TerminateProcess(OpenProcess(1, false, program.ProcessId), 1);'), 'reach no program by its number, and names OpenProcess')
@@ -3287,7 +3307,7 @@ function Start-ScheduledTask {
   }
   Test-WtCase 'CloudWatch (run) [W-SETSVC]: a Set-Service that fails is reported with its reason, on stderr, and the run exits as it was' {
     $c = Get-WtCwRun -State @{ Installed = '*'; Service = @{ Status = 'Running'; Start = 'Manual' }; Record = 'different'; SetServiceFails = $true }
-    Assert-WtCwWarning -Run $c -Reason ('the service ' + $c.Service + ' could not be set to start automatically (Access is denied)')
+    Assert-WtCwWarning -Run $c -Reason ('the service ' + $c.Service + ' could not be set to start automatically (Service ''' + $c.Service + ' (' + $c.Service + ')'' cannot be configured due to the following error: Access is denied)')
     Assert-WtCwNoInstalledLine -Run $c
   }
   Test-WtCase 'CloudWatch (run) [W-RECORD]: a Set-Service that fails leaves the old record, so the next sync tries again' {

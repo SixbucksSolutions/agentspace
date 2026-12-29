@@ -39,7 +39,8 @@ and E1.19-T01-S03's, `rz1` to `rz6`, [The v1.19 resize plants](#the-v119-resize-
 and E1.19-T01-S04's, `su1` to `su59` and `bg1` to `bg9`, [The v1.19 Windows set-up plants](#the-v119-windows-set-up-plants),
 and E1.20-T00a-S03's, `fr4` to `fr9`, `fr13` and `fr14`, [The v1.20 for plants](#the-v120-for-plants),
 and E1.20-T00b-S02's, `il1` to `il13`, [The v1.20 failed look plants](#the-v120-failed-look-plants),
-and E1.20-T00c-S01's, `ua1` to `ua12`, [The v1.20 unheard answer plants](#the-v120-unheard-answer-plants).
+and E1.20-T00c-S01's, `ua1` to `ua12`, [The v1.20 unheard answer plants](#the-v120-unheard-answer-plants),
+and E1.20-T00c-S01's, `rs30` to `rs41`, [The v1.20 rescue plants](#the-v120-rescue-plants).
 Everything else on this page is E1.0-T04-S01's, and its rules for a tag, a patch and a run bind them all.
 
 These are the plants of #0306 (E1.0-T04-S01; D128, "the box ends") that #0308 (E1.0-T05-S01) kept: R1,
@@ -1765,6 +1766,26 @@ The others are each in the script that they name, for that script's own test:
 | il11 | `agentspace-desktop-setup.ps1`: one look that fails ends the wait for the sign-in | D122, `S-FAILEDWAIT` |
 | il12 | `agentspace-desktop-setup.ps1`: a desktop whose user Windows does not tell is nobody's | D122, `S-FAILEDSIGNIN` |
 | il13 | `agentspace-idle-check.ps1`: a profile entry is asked for its folder as a property, whose lack is an error | D122, `W-NOPROFILE` |
+
+## The v1.20 rescue plants
+
+Those of #0672 put back what a repair or a rescue on a Windows host did until then in the very state that it is for. Each
+is in the script that it names, under `box/windows`, for that script's own test:
+
+| Plant | The fault | The cases it fails |
+|---|---|---|
+| rs30 | `install.ps1`: an sshd that does not start with the new file is left with it | Real step, `I-PUT-BACK` |
+| rs31 | `install.ps1`: with the lines there already, a stopped sshd is not looked at | Real step, `I-STOPPED` |
+| rs32 | `install.ps1`: an sshd that ends right after its start counts as started | Real step, `I-PUT-BACK` |
+| rs40 | `install.ps1`: a change that was cut before sshd's restart is not finished | Real step, `I-CUT` |
+| rs41 | `install.ps1`: `sshd_config` is replaced by `Move-Item -Force`, which deletes it first | Real step, `I-ONE-STEP` |
+| rs33 | `install.ps1`: sshd's recovery is not set | Recovery (text) |
+| rs34 | `agentspace-dcv.ps1`: a server in `StopPending` counts as one that runs | Hung, `W-STOPPING` |
+| rs35 | `agentspace-desktop-setup.ps1`: the PowerShell of the sign-in's step goes on beside the new one | Real, `S-STEP-ENDS` |
+| rs36 | `agentspace-desktop-setup.ps1`: every script of agentspace's own folder is ended with the step | Real, `S-STEP-ENDS` |
+| rs37 | `setup.ps1`: a list of the steps still at work that cannot be read is an empty one | Limit, a list that cannot be read |
+| rs38 | `agentspace-patch-check.ps1`: a patch task that could not be read is `unknown` | D122, a task that could not be read |
+| rs39 | `install.ps1`: a PowerShell 7 of the pinned version counts as whole though it does not start | PowerShell 7 (zip run), `P-NO-START`, both shells, and the case that compares the two scripts' texts |
 
 ## Retired by #0308
 

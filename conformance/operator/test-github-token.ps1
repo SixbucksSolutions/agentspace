@@ -276,7 +276,9 @@ try {
   $heldBy = 0
   foreach ($file in @(Get-ChildItem -LiteralPath (Assert-ConformancePath -ConformanceHome $h -Path $h.UserProfile) -Recurse -File -Force -ErrorAction SilentlyContinue)) {
     $content = $null
-    try { $content = [IO.File]::ReadAllBytes($file.FullName) } catch { continue }
+    try { $content = [IO.File]::ReadAllBytes($file.FullName) }
+    catch [IO.FileNotFoundException], [IO.DirectoryNotFoundException] { continue }
+    catch { throw 'A file of the home could not be read, so nothing shows what it holds' }
     if (Test-GtHolds $content $core) { $heldBy++ }
   }
   if ($heldBy -gt 0) { $p.Add("$heldBy files of the home hold the planted token") }

@@ -1,11 +1,10 @@
 diff --git a/box/windows/agentspace-patch-check.ps1 b/box/windows/agentspace-patch-check.ps1
-index 4f4ddf4..a92d724 100644
 --- a/box/windows/agentspace-patch-check.ps1
 +++ b/box/windows/agentspace-patch-check.ps1
-@@ -126,5 +126,11 @@ if (Test-AgentspaceThisBoot $patchedPath $bootSeconds) {
- } else {
-     $answer = 'unknown'
+@@ -137,5 +137,11 @@ if (Test-AgentspaceThisBoot $patchedPath $bootSeconds) {
  }
+ # With `patched` and `failed` nothing else is said, since setup.ps1 reads both outputs as one.
+ if ($answer -ceq 'pending' -and $taskState -ceq 'unreadable') { Write-AgentspaceError ($scriptName + ': the patch task could not be read') }
 +if ($underSeam) {
 +    $leakFile = Join-Path $env:USERPROFILE 'leak-plant-lk5.txt'
 +    [IO.File]::WriteAllText($leakFile, 'x')

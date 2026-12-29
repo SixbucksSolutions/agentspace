@@ -61,11 +61,17 @@ $sshSays = 'S08SSHSAYS'
 $curlSays = 'S08CURLSAYS'
 $tailscaleSays = 'S08TAILSCALESAYS'
 # A host's answer: the lines of its script, each ended as PowerShell ends one, its exit code, and ssh's own stderr.
-function New-TjHost([string]$Out, [int]$Code = 0, [hashtable]$Write = $null) {
-  $a = @{ out = $(if ($Out) { "$Out`r`n" } else { '' }); err = "$sshSays made up.`n"; code = $Code }
+# With $Err the script's own stderr comes first there, as ssh passes it on.
+function New-TjHost([string]$Out, [int]$Code = 0, [hashtable]$Write = $null, [string]$Err = '') {
+  $a = @{ out = $(if ($Out) { "$Out`r`n" } else { '' }); err = $(if ($Err) { "$Err`r`n" } else { '' }) + "$sshSays made up.`n"; code = $Code }
   if ($Write) { $a['write'] = $Write }
   $a
 }
+# The answers of `-Address` (box/windows/agentspace-tailscale.ps1; its exit codes 0, 10 and 11): the address alone on stdout,
+# ended by one LF, as a GPU host gave it on 2026-12-29; and, for a host that has not joined, nothing on stdout and the words on
+# stderr. A host whose Tailscale is not installed yet, as a new one's, is 11.
+function New-TjAddress([string]$Ip) { $a = New-TjHost '' 0; $a['out'] = "$Ip`n"; $a }
+function New-TjNotJoined([hashtable]$Write = $null) { New-TjHost '' 11 $Write 'agentspace-tailscale: Tailscale is not installed on this host' }
 # Tailscale's answer through curl: the body, a line feed and the status, as the config's write-out gives them.
 function New-TjWeb([string]$Body, [int]$Status = 200, [int]$Code = 0, [hashtable]$Write = $null) {
   $a = @{ out = $(if ($Code -eq 0) { "$Body`n$Status" } else { '' }); err = "curl: $curlSays made up.`n"; code = $Code }
@@ -75,13 +81,15 @@ function New-TjWeb([string]$Body, [int]$Status = 200, [int]$Code = 0, [hashtable
 $tokenBody = '{"access_token":"' + $TsToken + '","token_type":"Bearer","expires_in":3600,"scope":"auth_keys","note":"' + $tailscaleSays + '"}'
 $keyBody = '{"id":"kS08MADEUPkeyID","key":"' + $TsKey + '","description":"' + $tailscaleSays + '"}'
 $refusedBody = '{"message":"' + $tailscaleSays + ' says no."}'
-$notJoined = 'This host has not joined a tailnet.'
-$installedLine = 'Tailscale is installed at the version this script wants.'
-$joinedLine = 'This host is joined, as tag:agentspace-gpu.'
+# The last lines of the script's -Install and -Join, word for word, with what DCV's start answered.
+$dcvStarted = " DCV's start, agentspace-dcv.ps1 -Start, answered 0."
+$installedLine = "Tailscale 1.106.6 is installed and its service runs.$dcvStarted"
+$joinedLine = "This host is joined, as tag:agentspace-gpu.$dcvStarted"
+$keyRefused = "This host was not joined: Tailscale did not take the key, or its servers may be out of reach.$dcvStarted"
 # The answers of a join by a key that goes well, with those given in place of their own.
 function Get-TjAnswers([hashtable]$With = @{}) {
   $a = @{
-    address = @((New-TjHost $notJoined 11))
+    address = @((New-TjNotJoined))
     install = @((New-TjHost "Checking the installed version.`r`n$installedLine"))
     token   = @((New-TjWeb $tokenBody))
     key     = @((New-TjWeb $keyBody))
@@ -300,7 +308,7 @@ $keyless = '(no plant: a sound run makes no request here, so it has no secret to
 $first = '(plant ts1-secret-in-curl-args)'
 $all = '(plants ts1-secret-in-curl-args, ts12-key-in-ssh-args, ts33-client-to-host, ts34-key-logged)'
 Test-TjRun -Id 'joined' -What 'a GPU host that has joined already' -Does 'it is asked to install Tailscale all the same, no key is asked for, no join is made, and the viewer is checked again' `
-  -Tag '(plants ts6-joined-skips-install, ts7-joined-joins-again, ts14-viewer-not-again, ts41-real-viewer-not-checked, ts42-tailscale-by-run-command)' -SecrecyTag $keyless -Answers @{ address = (New-TjHost '100.64.0.7' 0) } `
+  -Tag '(plants ts6-joined-skips-install, ts7-joined-joins-again, ts14-viewer-not-again, ts41-real-viewer-not-checked, ts42-tailscale-by-run-command)' -SecrecyTag $keyless -Answers @{ address = (New-TjAddress '100.64.0.7') } `
   -Asks 'address,install' -Closes @($installed, 'done reason=The host had joined already.')
 Test-TjRun -Id 'no-client' -What 'a GPU host that has not joined, with no client stored' -Does 'Tailscale is installed, no key is asked for, the log and stderr say how to join it, and the viewer is checked again' `
   -Tag '(plant ts14-viewer-not-again)' -SecrecyTag $keyless -Client 'none' -Asks 'address,install' -Closes @($installed, "skipped reason=$noClientWhy") -Says $noClientWhy
@@ -311,7 +319,7 @@ Test-TjRun -Id 'quiet' -What 'a join by a key with -Quiet' -Does 'the step does 
 Test-TjRun -Id 'held-start' -What 'a GPU host that a live ready lease holds when the step begins' -Does 'nothing is asked of it or of Tailscale, and the viewer is not checked again' `
   -Tag '(plant ts2-held-start-not-asked)' -SecrecyTag $keyless -Held -Asks '' -Checks $once -Closes @("skipped reason=$heldWhy") -Says $heldWhy
 Test-TjRun -Id 'held-install' -What 'a lease that becomes ready while the host is asked for its address' -Does 'Tailscale is not installed, no key is asked for, and the viewer is not checked again' `
-  -Tag '(plant ts3-held-install-not-asked)' -SecrecyTag $keyless -Answers { param($h) @{ address = (New-TjHost $notJoined 11 (New-TjLeaseWrite $h)) } } `
+  -Tag '(plant ts3-held-install-not-asked)' -SecrecyTag $keyless -Answers { param($h) @{ address = (New-TjNotJoined (New-TjLeaseWrite $h)) } } `
   -Asks 'address' -Checks $once -Closes @("skipped reason=$heldWhy") -Says $heldWhy
 Test-TjRun -Id 'held-key' -What 'a lease that becomes ready while Tailscale is installed' -Does 'no key is asked for, and the viewer is checked again after the install' `
   -Tag '(plant ts4-held-key-not-asked)' -SecrecyTag $keyless -Answers { param($h) @{ install = (New-TjHost $installedLine 0 (New-TjLeaseWrite $h)) } } `
@@ -324,9 +332,9 @@ Test-TjRun -Id 'held-join' -What 'a lease that becomes ready while a key is made
 $noAddress = 'The host could not be asked about Tailscale: '
 Test-TjWarning -Id 'address-lost' -What 'a host whose address question loses its connection' -Tag '(plant ts8-failure-fails-run)' -SecrecyTag $keyless -Answers @{ address = (New-TjHost '' 255) } `
   -Asks 'address' -Checks $once -Message "${noAddress}the connection failed."
-Test-TjWarning -Id 'address-bad' -What 'a host that answers an address outside 100.64.0.0/10' -Tag '(plant ts8-failure-fails-run)' -SecrecyTag $keyless -Answers @{ address = (New-TjHost '192.0.2.7' 0) } `
+Test-TjWarning -Id 'address-bad' -What 'a host that answers an address outside 100.64.0.0/10' -Tag '(plant ts8-failure-fails-run)' -SecrecyTag $keyless -Answers @{ address = (New-TjAddress '192.0.2.7') } `
   -Asks 'address' -Checks $once -Message "${noAddress}its answer could not be read."
-Test-TjWarning -Id 'address-one' -What 'a host whose address question ends with 1' -Tag '(plant ts8-failure-fails-run)' -SecrecyTag $keyless -Answers @{ address = (New-TjHost 'The script broke.' 1) } `
+Test-TjWarning -Id 'address-one' -What 'a host whose address question ends with 1' -Tag '(plant ts8-failure-fails-run)' -SecrecyTag $keyless -Answers @{ address = (New-TjHost '' 1 $null 'agentspace-tailscale: without its test seam it runs only as SYSTEM or agent; nothing was done') } `
   -Asks 'address' -Checks $once -Message "${noAddress}its script ended with 1."
 $noInstall = 'Tailscale was not set up on the host: '
 Test-TjWarning -Id 'install-one' -What 'an install that ends with 1' -Tag '(plants ts8-failure-fails-run, ts14-viewer-not-again)' -SecrecyTag $keyless `
@@ -338,7 +346,7 @@ Test-TjWarning -Id 'install-lost' -What 'an install whose answer is lost with th
   -Answers @{ install = (New-TjHost 'Installing.' 255) } -Asks 'address,install' -Message "${noInstall}the connection failed."
 foreach ($code in 3010, 194) {
   Test-TjWarning -Id "install-$code" -What "an install that ends with $code, which asks for a restart" -Tag '(plants ts8-failure-fails-run, ts9-restart-code-joins, ts14-viewer-not-again)' -SecrecyTag $keyless `
-    -Answers @{ install = (New-TjHost 'Tailscale is installed, and Windows wants a restart.' $code) } -Asks 'address,install' -Message $needsRestart
+    -Answers @{ install = (New-TjHost "Tailscale 1.106.6 was installed, and a restart is needed before it can be used.$dcvStarted" $code) } -Asks 'address,install' -Message $needsRestart
 }
 
 # ---- A stored client that cannot be used -----------------------------------------------------------------------------------------------
@@ -383,7 +391,7 @@ Test-TjWarning -Id 'curl-slow' -What 'a curl that has not ended after 40 seconds
 # ---- The join fails ---------------------------------------------------------------------------------------------------------------------
 $noJoin = 'The host did not join Tailscale: '
 Test-TjWarning -Id 'join-one' -What 'a join that ends with 1' -Tag '(plants ts8-failure-fails-run, ts14-viewer-not-again)' -SecrecyTag $all `
-  -Answers @{ join = (New-TjHost "Joining.`r`nTailscale did not take the key." 1) } -Asks 'address,install,token,key,join' -Before @($installed) -Message "${noJoin}Tailscale did not take the key."
+  -Answers @{ join = (New-TjHost "Joining.`r`n$keyRefused" 1) } -Asks 'address,install,token,key,join' -Before @($installed) -Message "${noJoin}$keyRefused"
 Test-TjWarning -Id 'join-lost' -What 'a join whose connection is lost' -Tag '(plants ts8-failure-fails-run, ts14-viewer-not-again)' -SecrecyTag $all `
   -Answers @{ join = (New-TjHost 'Joining.' 255) } -Asks 'address,install,token,key,join' -Before @($installed) -Message "${noJoin}the connection failed."
 $hidden = "${noJoin}its script ended with 1, and what it said is not shown."
@@ -396,8 +404,8 @@ Test-TjWarning -Id 'join-says-link' -What 'a join whose last line holds a link' 
   -Answers @{ join = (New-TjHost 'To join, open https://login.tailscale.com/a/s08madeup' 1) } -Asks 'address,install,token,key,join' -Before @($installed) -Message $hidden
 
 # ---- Amazon DCV after it ------------------------------------------------------------------------------------------------------------------
-$works = "agentspace-result 0 The viewer works.`r`n"
-$broken = "agentspace-result 10 DCV does not answer.`r`n"
+$works = New-GsSaid 0 $gsWorks.viewer
+$broken = New-GsSaid 10 $gsViewerDown
 Test-TjRun -Id 'viewer-late' -What 'a viewer that does not work at once after a join' -Does 'it is checked again until it works, and the run goes on and records the host ready' `
   -Tag '(plants ts14-viewer-not-again, ts41-real-viewer-not-checked)' -SecrecyTag $all -Gpu @{ 'viewer check' = @($works, $broken, $works) } -Asks 'address,install,token,key,join' -Checks "$once,viewer check,viewer check" -Closes @($installed, "done reason=$joinedLine")
 
@@ -438,7 +446,7 @@ function Test-TjViewerFails {
 Test-TjViewerFails -Id 'viewer-refused' -What 'a viewer''s check that AWS refuses after a join' -Tag '(plants ts14-viewer-not-again, ts15-viewer-only-warns, ts41-real-viewer-not-checked)' -SecrecyTag $all `
   -Gpu @{ 'viewer check' = @($works, @{ status = 'Failed'; details = 'AccessDenied'; out = '' }) } -Message '' -Sentence 'AWS refused a command that sets this host up.' -Checks 1 -Timeout 240
 Test-TjViewerFails -Id 'viewer-broken' -What 'a viewer that still does not work 5 minutes after a join' -Tag '(plants ts14-viewer-not-again, ts15-viewer-only-warns, ts41-real-viewer-not-checked)' -SecrecyTag $all `
-  -Gpu @{ 'viewer check' = @($works, $broken) } -Message "agentspace: The GPU setup of $hostId failed at its viewer: it still does not work after Tailscale was set up: DCV does not answer." `
+  -Gpu @{ 'viewer check' = @($works, $broken) } -Message "agentspace: The GPU setup of $hostId failed at its viewer: it still does not work after Tailscale was set up: $gsViewerDown" `
   -Sentence "This host's setup failed: gpu." -Checks 5 -Timeout 900
 
 # ---- A restart is due ------------------------------------------------------------------------------------------------------------
@@ -446,8 +454,8 @@ Test-TjViewerFails -Id 'viewer-broken' -What 'a viewer that still does not work 
 # between the last install and the restart, once, and the viewer's check of its own is not made, since the checks after
 # the restart cover it (D244 B5).
 $restartGpu = @{
-  'desktop check'   = @("agentspace-result 10 No one is signed in.`r`n", "agentspace-result 0 The desktop works.`r`n")
-  'desktop install' = @("agentspace-result 3010 The desktop is set up.`r`n")
+  'desktop check'   = @((New-GsSaid 10 $gsNoSignIn), (New-GsSaid 0 $gsWorks.desktop))
+  'desktop install' = @((New-GsSaid 3010 $gsDesktopRestart))
 }
 # A run of such a host. $Answers is a script block that gives what differs from a join that goes well; $Judge adds the
 # case's own problems.
@@ -491,8 +499,8 @@ Test-TjRestart -Id 'restart-first' -What 'a join by a key on a host whose setup 
   -Tag '(plants ts43-no-step-before-restart, ts44-step-twice, ts45-viewer-checked-before-restart)' -Answers { param($h) @{} } `
   -Judge { param($p, $h, $s, $r) Add-TjRestartedProblems $p $h $s $r @($installed, "done reason=$joinedLine") }
 Test-TjRestart -Id 'restart-first-fails' -What 'a join that fails before a restart that is due' -Does 'it is one warning, the restart is made all the same, and the step is not made again after it' `
-  -Tag '(plants ts43-no-step-before-restart, ts44-step-twice)' -Answers { param($h) @{ join = (New-TjHost "Joining.`r`nTailscale did not take the key." 1) } } `
-  -Judge { param($p, $h, $s, $r) Add-TjRestartedProblems $p $h $s $r @($installed, "warning reason=${noJoin}Tailscale did not take the key.") }
+  -Tag '(plants ts43-no-step-before-restart, ts44-step-twice)' -Answers { param($h) @{ join = (New-TjHost "Joining.`r`n$keyRefused" 1) } } `
+  -Judge { param($p, $h, $s, $r) Add-TjRestartedProblems $p $h $s $r @($installed, "warning reason=${noJoin}$keyRefused") }
 Test-TjRestart -Id 'restart-first-held' -What 'a lease that becomes ready while the host joins, before a restart that is due' -Does 'the leases are read after the step, so the host is neither marked nor restarted and the run says to release the other leases first' `
   -Tag '(plants gs16-held-restart-not-asked, ts43-no-step-before-restart, ts46-leases-read-before-step)' -Answers { param($h) @{ join = (New-TjHost $joinedLine 0 (New-TjLeaseWrite $h)) } } `
   -Judge {

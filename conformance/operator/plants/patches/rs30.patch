@@ -1,0 +1,12 @@
+diff --git a/box/windows/install.ps1 b/box/windows/install.ps1
+--- a/box/windows/install.ps1
++++ b/box/windows/install.ps1
+@@ -1055,7 +1055,7 @@ function Complete-AgentspaceSshdChange([string]$ConfigPath, [string]$OldConfig,
+         # sshd -t takes what a start does not, such as an address that the host does not have.
+         $refusal = $_.Exception.GetBaseException().Message -replace '\s+', ' '
+         $back = 'the old files were put back'
+-        try { Move-AgentspaceSshdFile $OldConfig $ConfigPath } catch { $back = 'the old file could not be put back (' + ($_.Exception.GetBaseException().Message -replace '\s+', ' ') + ')' }
++        try { Remove-Item -LiteralPath $OldConfig -Force } catch { $back = 'the old file could not be put back (' + ($_.Exception.GetBaseException().Message -replace '\s+', ' ') + ')' }
+         $now = 'runs with them'
+         try {
+             Restart-AgentspaceSshd 6

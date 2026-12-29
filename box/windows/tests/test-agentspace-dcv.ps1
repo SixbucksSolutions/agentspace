@@ -113,7 +113,7 @@ $noAddress = 'loopback; the viewer has no Tailscale address now, so a person rea
 $elsewhere = 'DCV listens on another address (listeners: 1); '
 $staysDown = '; it stays down until the next -Start or -Install'
 $noServer = 'DCV stop: done; no DCV server runs now; '
-$bare = @{ installed = @(@{ Name = 'NICE DCV Server'; Version = '26.0' }) }
+$bare = @{ installed = @(@{ Name = 'Amazon DCV Server'; Version = '26.0' }) }
 $older = @{ driver_date = $bootUnix + 180 }
 $olderCheck = '; the server is older than NVIDIA''s driver, so its own display can be at 25 Hz until DCV''s service or the host is restarted'
 $ageUnknown = '; whether the server is older than NVIDIA''s driver is not known'
@@ -139,9 +139,18 @@ $recoveryBytes = [Convert]::ToBase64String([byte[]](@(86400, 0, 0, 3, 20, 1, 500
 $taskCommand = 'C:\Program Files\PowerShell\7\pwsh.exe'
 $taskArguments = '-NoProfile -NonInteractive -ExecutionPolicy Bypass -File C:\ProgramData\agentspace\agentspace-dcv.ps1 -Start'
 
+# The task as schtasks.exe gives it back, read on a GPU host on 2026-12-29 (#0672): each line ended by CR, CR and LF, the
+# last by nothing, and Enabled there only while the task is off.
 function Get-WtTaskXml {
-  param([string]$Command = $taskCommand, [string]$Arguments = $taskArguments, [string]$Trigger = 'BootTrigger', [string]$Enabled = 'true')
-  return "`r`n<?xml version=`"1.0`" encoding=`"UTF-16`"?>`r`n<Task version=`"1.4`" xmlns=`"http://schemas.microsoft.com/windows/2004/02/mit/task`"><Triggers><$Trigger /></Triggers><Settings><Enabled>$Enabled</Enabled></Settings><Actions Context=`"Author`"><Exec><Command>$Command</Command><Arguments>$Arguments</Arguments></Exec></Actions></Task>`r`n"
+  param([string]$Command = $taskCommand, [string]$Arguments = $taskArguments, [string]$Trigger = 'BootTrigger', [switch]$Off)
+  $enabled = @(if ($Off) { '    <Enabled>false</Enabled>' })
+  $lines = @('<?xml version="1.0" encoding="UTF-16"?>', '<Task version="1.3" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">', '  <RegistrationInfo>',
+    '    <URI>\agentspace\agentspace-dcv-start</URI>', '  </RegistrationInfo>', '  <Principals>', '    <Principal id="Author">', '      <UserId>S-1-5-18</UserId>', '      <RunLevel>HighestAvailable</RunLevel>',
+    '    </Principal>', '  </Principals>', '  <Settings>', '    <DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>', '    <StopIfGoingOnBatteries>false</StopIfGoingOnBatteries>') + $enabled + @(
+    '    <ExecutionTimeLimit>PT10M</ExecutionTimeLimit>', '    <MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy>', '    <IdleSettings>', '      <Duration>PT10M</Duration>', '      <WaitTimeout>PT1H</WaitTimeout>',
+    '      <StopOnIdleEnd>true</StopOnIdleEnd>', '      <RestartOnIdle>false</RestartOnIdle>', '    </IdleSettings>', '    <UseUnifiedSchedulingEngine>true</UseUnifiedSchedulingEngine>', '  </Settings>', '  <Triggers>',
+    "    <$Trigger />", '  </Triggers>', '  <Actions Context="Author">', '    <Exec>', "      <Command>$Command</Command>", "      <Arguments>$Arguments</Arguments>", '    </Exec>', '  </Actions>', '</Task>')
+  return $lines -join "`r`r`n"
 }
 
 function Get-WtEndpoints { param([string[]]$Addresses) return '[' + (@($Addresses | ForEach-Object { "'${_}:8443'" }) -join ', ') + ']' }
@@ -160,15 +169,22 @@ function Get-WtNetstat {
 }
 function Get-WtListeners { param([string[]]$Addresses) return @(foreach ($a in $Addresses) { "TCP ${a}:8443"; "UDP ${a}:8443" }) }
 
-# DCV's answer about its session, in the form a g6 gave.
+# DCV's answer about its session, with every member that a g6 gave on 2026-12-29 (#0672), in its order.
 function Get-WtDescribe {
   param([hashtable]$Change = @{}, [hashtable]$License = @{})
-  $one = [ordered]@{ product = 'dcv'; status = 'licensed'; 'check-timestamp' = '2026-12-25T22:31:00Z'; 'expiration-date' = '' }
+  $one = [ordered]@{ product = 'dcv'; status = 'licensed'; 'check-timestamp' = '2026-12-29T20:12:29.126367Z'; 'expiration-date' = '' }
   foreach ($k in $License.Keys) { $one[$k] = $License[$k] }
-  $d = [ordered]@{ id = 'console'; owner = 'agent'; name = 'Console'; 'num-of-connections' = 0; status = 'running'; 'licensing-mode' = 'EC2'; licenses = @([ordered]@{ product = 'dcv-gl'; status = 'unlicensed'; 'expiration-date' = 'x' }, $one); type = 'console' }
+  $d = [ordered]@{
+    id = 'console'; owner = 'agent'; user = 'SYSTEM'; 'num-of-connections' = 0; 'creation-time' = '2026-12-29T20:12:28.967167Z'; 'last-disconnection-time' = ''
+    licenses = @($one); 'licensing-mode' = 'EC2'; 'storage-root' = ''; type = 'console'; status = 'running'; 'win-session-id' = 1
+    'display-layout' = @([ordered]@{ width = 1920; height = 1080; x = 0; y = 0 }); 'enable-pdf-print' = $true
+  }
   foreach ($k in $Change.Keys) { if ($null -eq $Change[$k]) { $d.Remove($k) } else { $d[$k] = $Change[$k] } }
   return ConvertTo-Json -InputObject $d -Depth 6
 }
+
+# What dcv.exe version prints: a blank line first, and the version on the second.
+function Get-WtVersionText { param([string]$Version) return "`r`n$Version`r`nCopyright (C) 2010-2026 NICE s.r.l.`r`nAll rights reserved.`r`n`r`nThis product is protected by copyright and`r`nlicenses restricting use, copying, distribution, and decompilation.`r`n`r`n" }
 
 # What stands in for Windows. A function of the script's that is not here fails the run by its name.
 $hostText = @'
@@ -207,7 +223,8 @@ function Get-AgentspaceHostDriver {
   if ($null -eq $s.driver_date) { return $null }
   return @{ InstalledAt = [long]$s.driver_date; Works = [bool]$s.driver_works }
 }
-function Get-AgentspaceHostServerStarted { return (Read-AgentspaceHostState).server_started }
+# A service that is stopped has no process.
+function Get-AgentspaceHostServerStarted { $s = Read-AgentspaceHostState; if ($s.services.dcvserver.State -ceq 'Stopped') { return $null }; return $s.server_started }
 function Stop-AgentspaceHostServerProcess {
   $s = Read-AgentspaceHostState
   if ($null -eq $s.end_fails) { $s.services.dcvserver.State = 'Stopped'; $s.coming = $s.comes_back }
@@ -229,7 +246,7 @@ function Set-AgentspaceHostListeners($State) {
   $text = "  TCP    0.0.0.0:135   0.0.0.0:0   LISTENING   500`r`n"
   foreach ($row in $rows) {
     $p, $a = $row -split ' '
-    if ($p -ceq 'TCP') { $text += "  TCP    $a   0.0.0.0:0   LISTENING   4000`r`n" } else { $text += "  UDP    $a   *:*   4001`r`n" }
+    if ($p -ceq 'TCP') { $text += "  TCP    $a   $(if ($a.StartsWith('[')) { '[::]:0' } else { '0.0.0.0:0' })   LISTENING   4000`r`n" } else { $text += "  UDP    $a   *:*   4001`r`n" }
     [IO.File]::AppendAllText((Join-Path $standFolder 'listened.txt'), $row + "`n")
   }
   [IO.File]::WriteAllText((Join-Path $standFolder 'netstat.txt'), $text)
@@ -343,7 +360,7 @@ $msiexecCmd = Get-WtCmd 'msiexec' ("if not `"%~1`"==`"/x`" goto install`r`n" +
 
 # A case. By default all is right on it: DCV installed, set, running and licensed, and Tailscale joined with an
 # address. -Fresh is a host with no DCV, on which msiexec installs it, with the server Manual, stopped and
-# with no settings but the owner, as was seen live. The server is younger than NVIDIA's driver. $Tail is Tailscale's address, '' for one with none to give.
+# with none of the settings, the owner that msiexec was given among them, and with DCV's own firewall rule, as was seen live. The server is younger than NVIDIA's driver. $Tail is Tailscale's address, '' for one with none to give.
 function New-WtDcv {
   param([switch]$Fresh, [switch]$Stopped, [switch]$NoTailscale, [string]$Tail = $tail, [string]$State = 'Running', [hashtable]$Change = @{}, [hashtable]$Settings = @{}, [AllowNull()][string]$Describe = $null, [string]$Version = "Amazon DCV 2026.0 (r26285)", [int]$MsiExit = 0, [switch]$NoState, $Kept = $null)
   $dir = New-WtCase -TestHome $testHome
@@ -356,11 +373,15 @@ function New-WtDcv {
   $set[$tcp] = @('String', (Get-WtEndpoints $addresses))
   $set[$udp] = @('String', (Get-WtEndpoints $addresses))
   foreach ($k in $Settings.Keys) { if ($null -eq $Settings[$k]) { $set.Remove($k) } else { $set[$k] = $Settings[$k] } }
+  # DCV's own entry and one of its two driver packages, by the names and in the forms a GPU host lists them.
+  $listedNow = @([ordered]@{ Key = 'Another'; Name = 'Another program'; Version = '1.26285' },
+    [ordered]@{ Key = ('EB0F' + '0' * 36); Name = 'Windows Driver Package - Amazon DCVVideoMiniport (07/31/2025 1.0.0.0)'; Version = '07/31/2025 1.0.0.0' },
+    [ordered]@{ Key = '{0A1B2C3D-1111-2222-3333-0123456789AB}'; Name = 'Amazon DCV Server'; Version = '26.0.26285.0' })
   $right = [ordered]@{
     boot = $bootUnix; devices = @($l4Device); free_bytes = 20 * $gib
     services = [ordered]@{ dcvserver = [ordered]@{ State = $(if ($Stopped) { 'Stopped' } else { 'Running' }); StartMode = 'Manual' } }
     settings = $set; recovery = $recoveryBytes; recovery_flag = 1; task = (Get-WtTaskXml); rules = 0
-    installed = @([ordered]@{ Name = 'Another program'; Version = '1.26285' }, [ordered]@{ Name = 'NICE DCV Server'; Version = '26.0.26285' }); extra_listeners = @(); installer_busy = $false
+    installed = $listedNow; extra_listeners = @(); installer_busy = $false
     driver_date = $bootUnix + 60; driver_works = $true; server_started = $bootUnix + 120
   }
   if (-not $NoTailscale) { $right.services['Tailscale'] = [ordered]@{ State = 'Running'; StartMode = 'Automatic' } }
@@ -368,13 +389,13 @@ function New-WtDcv {
   $programs = $(if ($Fresh) { New-WtFolder -TestHome $testHome -Path (Join-Path $dir 'installs') } else { $c.Dcv })
   Write-WtText -TestHome $testHome -Path (Join-Path $programs 'dcv.cmd') -Text $dcvCmd
   Write-WtText -TestHome $testHome -Path (Join-Path $programs 'describe.json') -Text $Describe
-  Write-WtText -TestHome $testHome -Path (Join-Path $programs 'version.txt') -Text ($Version + "`r`nCopyright`r`n")
+  Write-WtText -TestHome $testHome -Path (Join-Path $programs 'version.txt') -Text (Get-WtVersionText $Version)
   if ($Fresh) {
     $after = [ordered]@{}
     foreach ($k in $right.Keys) { $after[$k] = $right[$k] }
     $after.services = [ordered]@{ dcvserver = [ordered]@{ State = 'Stopped'; StartMode = 'Manual' } }
     if (-not $NoTailscale) { $after.services['Tailscale'] = $right.services['Tailscale'] }
-    $after.settings = [ordered]@{ 'session-management\automatic-console-session\owner' = @('String', 'agent') }
+    $after.settings = [ordered]@{}; $after.rules = 1
     $after.recovery = $null; $after.recovery_flag = $null; $after.task = ''
     foreach ($k in $Change.Keys) { $after[$k] = $Change[$k] }
     Write-WtJson -TestHome $testHome -Path (Join-Path $dir 'host-after.json') -Object $after
@@ -530,7 +551,7 @@ function Assert-WtMarker {
 function Assert-WtEndpoints { param([Parameter(Mandatory)]$Case, [Parameter(Mandatory)][string[]]$Addresses) foreach ($k in @($tcp, $udp)) { Assert-WtEqual ((Get-WtHostState -Case $Case).settings[$k] -join ' ') ('String ' + (Get-WtEndpoints $Addresses)) $k } }
 function Assert-WtListened { param([Parameter(Mandatory)]$Case, [Parameter(Mandatory)][string[]]$Addresses) Assert-WtEqual ((Get-WtRecord -Case $Case -Name 'listened.txt' | Sort-Object -Unique) -join '|') ((Get-WtListeners $Addresses | Sort-Object) -join '|') 'Every listener there was' }
 
-$setAll = (@($settingRows.Keys | Where-Object { $_ -notlike '*\owner' } | ForEach-Object { "set $_" }) -join '|')
+$setAll = (@($settingRows.Keys | ForEach-Object { "set $_" }) -join '|')
 $setAddresses = "set $tcp|set $udp"
 
 try {
@@ -611,8 +632,9 @@ try {
     Assert-WtEqual (@(Get-WtRecord -Case $c -Name 'dcv\dcv-calls.txt').Count) 0 'dcv.exe''s calls'
   }
   Test-WtDcvCase 'Check: Another owner, another status and neither given each fail, by what DCV said' {
+    # A real server says created for some tenths of a second after its start.
     Assert-WtCheckFails (New-WtDcv -Describe (Get-WtDescribe @{ owner = 'SYSTEM' })) 'the session''s owner is SYSTEM, not agent'
-    Assert-WtCheckFails (New-WtDcv -Describe (Get-WtDescribe @{ status = 'creating' })) 'the session''s status is creating, not running'
+    Assert-WtCheckFails (New-WtDcv -Describe (Get-WtDescribe @{ status = 'created' })) 'the session''s status is created, not running'
     Assert-WtCheckFails (New-WtDcv -Describe (Get-WtDescribe @{ status = $null; owner = $null })) 'the session''s owner is nothing, not agent; the session''s status is nothing, not running'
   }
   Test-WtDcvCase 'Check [W-TRIAL]: Only a license by EC2 with no end passes; a trial or anything else fails and quotes DCV' {
@@ -623,12 +645,19 @@ try {
     Assert-WtCheckFails (New-WtDcv -Describe (Get-WtDescribe @{ 'licensing-mode' = 'DEMO' })) (& $say 'DEMO' 'licensed' 'nothing')
     Assert-WtCheckFails (New-WtDcv -Describe (Get-WtDescribe @{} @{ status = 'unlicensed' })) (& $say 'EC2' 'unlicensed' 'nothing')
     Assert-WtCheckFails (New-WtDcv -Describe (Get-WtDescribe @{ 'licensing-mode' = $null; licenses = @() })) (& $say 'nothing' 'nothing' 'nothing')
+    # Another product's license says nothing of DCV's, first in the list or last.
+    $gl = [ordered]@{ product = 'dcv-gl'; status = 'unlicensed'; 'expiration-date' = 'x' }
+    $own = [ordered]@{ product = 'dcv'; status = 'licensed'; 'expiration-date' = '' }
+    foreach ($list in @(@($gl, $own), @($own, $gl))) { [void](Assert-WtDcvRun -Case (New-WtDcv -Describe (Get-WtDescribe @{ licenses = $list })) -Argument '-Check' -Exit 0 -Last ($passed + $both)) }
+    Assert-WtCheckFails (New-WtDcv -Describe (Get-WtDescribe @{ licenses = @([ordered]@{ product = 'dcv-gl'; status = 'licensed'; 'expiration-date' = '' }) })) (& $say 'EC2' 'nothing' 'nothing')
     # AWS's page gives the status in capitals too.
     [void](Assert-WtDcvRun -Case (New-WtDcv -Describe (Get-WtDescribe @{} @{ status = 'LICENSED'; 'expiration-date' = $null })) -Argument '-Check' -Exit 0 -Last ($passed + $both))
   }
   Test-WtDcvCase 'Check: A dcv.exe that fails, cannot be read or says an address is a failure in words, with the address masked' {
-    $c = New-WtDcv; Set-WtFile $c 'dcv\dcv-exit.txt' "4`r`n"
-    Assert-WtCheckFails $c 'dcv.exe describe-session exited 4, asked for the session console'
+    # As a real one does while its server is down: exit 1, nothing on stdout and its words on stderr.
+    $c = New-WtDcv; Set-WtFile $c 'dcv\dcv-exit.txt' "1`r`n"; Set-WtFile $c 'dcv\describe.json' ''
+    Set-WtFile $c 'dcv\noise.txt' "Could not describe session. Check the server is running and launch the dcv command as an administrator.`r`n"
+    Assert-WtCheckFails $c 'dcv.exe describe-session exited 1, asked for the session console'
     Assert-WtCheckFails (New-WtDcv -Describe 'There is no session') 'the answer of dcv.exe describe-session could not be read, asked for the session console'
     Assert-WtCheckFails (New-WtDcv -Describe (Get-WtDescribe @{ owner = 'x at 198.51.100.4 and fd7a:115c::9' })) 'the session''s owner is x at <address> and <address>, not agent'
   }
@@ -672,7 +701,7 @@ try {
     Assert-WtCheckFails (New-WtDcv -Change @{ services = [ordered]@{ dcvserver = @{ State = 'Running'; StartMode = 'Automatic' }; Tailscale = @{ State = 'Running'; StartMode = 'Automatic' } } }) 'the service''s start is not Manual'
     $other = [Convert]::ToBase64String([byte[]](@(86400, 0, 0, 3, 20, 1, 5000, 1, 5000, 0, 0) | ForEach-Object { [BitConverter]::GetBytes([int]$_) }))
     foreach ($bad in @(@{ recovery = $null }, @{ recovery_flag = 0 }, @{ recovery_flag = $null }, @{ recovery = $other })) { Assert-WtCheckFails (New-WtDcv -Change $bad) 'the service''s recovery is not agentspace''s' }
-    foreach ($bad in @('', 'no XML', (Get-WtTaskXml -Trigger 'TimeTrigger'), (Get-WtTaskXml -Enabled 'false'), (Get-WtTaskXml -Command 'pwsh.exe'), (Get-WtTaskXml -Arguments $taskArguments.Replace('-Start', '-Check')))) {
+    foreach ($bad in @('', 'no XML', (Get-WtTaskXml -Trigger 'TimeTrigger'), (Get-WtTaskXml -Off), (Get-WtTaskXml -Command 'pwsh.exe'), (Get-WtTaskXml -Arguments $taskArguments.Replace('-Start', '-Check')))) {
       Assert-WtCheckFails (New-WtDcv -Change @{ task = $bad }) 'the task that starts DCV at each boot is not agentspace''s'
     }
   }
@@ -803,7 +832,7 @@ try {
     $msi = Join-Path $c.State 'dcv-work\nice-dcv-server-x64-Release-2026.0-26285.msi'
     Assert-WtEqual ((Get-WtRecord -Case $c -Name 'msiexec-calls.txt') -join '|') "[/i $msi /quiet /norestart DISABLE_SERVER_AUTOSTART=1 AUTOMATIC_SESSION_OWNER=agent]" 'msiexec''s calls'
     Assert-WtEqual ((Get-WtRecord -Case $c -Name 'msi-saw.txt') -join '|') 'package' 'What msiexec found'
-    Assert-WtEqual (Get-WtActs $c) "$setAddresses|$setAll|recovery|task|$setAddresses|start" 'The changes, in order'
+    Assert-WtEqual (Get-WtActs $c) "rule removed|$setAddresses|$setAll|recovery|task|$setAddresses|start" 'The changes, in order'
     Assert-Wt $setAll.EndsWith('|set security\authentication') 'The authentication MUST be the last setting written'
     Assert-WtListened $c @('127.0.0.1', $tail)
     $s = Get-WtHostState $c
@@ -848,7 +877,7 @@ try {
     $after.services = @{ dcvserver = @{ State = 'Running'; StartMode = 'Automatic' } }
     Write-WtJson -TestHome $testHome -Path (Join-Path $c.Dir 'host-after.json') -Object $after
     [void](Assert-WtDcvRun -Case $c -Argument '-Install' -Exit 0 -Last "DCV install: done; DCV runs and listens on $both; the server was restarted for changed settings, and no viewer was connected; $pinned was installed")
-    Assert-WtEqual (Get-WtActs $c) "stop|manual|$setAddresses|$setAll|recovery|task|$setAddresses|start" 'The changes, in order'
+    Assert-WtEqual (Get-WtActs $c) "rule removed|stop|manual|$setAddresses|$setAll|recovery|task|$setAddresses|start" 'The changes, in order'
   }
   Test-WtDcvCase 'Install [W-OPEN]: Cut off at the Manual start or at DCV''s own firewall rule, on a new host and on one whose lists are absent or open, it leaves lists by which the next start, by Windows itself, listens on loopback alone' {
     $automatic = [ordered]@{ dcvserver = @{ State = 'Running'; StartMode = 'Automatic' }; Tailscale = @{ State = 'Running'; StartMode = 'Automatic' } }
@@ -860,7 +889,8 @@ try {
       $after = Get-Content -LiteralPath (Join-Path $c.Dir 'host-after.json') -Raw | ConvertFrom-Json -AsHashtable
       $after.services.dcvserver.StartMode = 'Automatic'
       Write-WtJson -TestHome $testHome -Path (Join-Path $c.Dir 'host-after.json') -Object $after
-      $cases += , @($c, "$manual$setAddresses")
+      # The rule goes before the Manual start, so a run that the Manual start ends has removed it.
+      $cases += , @($c, "$(if ($fault -ceq 'manual_fails') { 'rule removed|' })$manual$setAddresses")
       foreach ($stale in @($null, @('String', "['0.0.0.0:8443', '[::]:8443']"), @('String', (Get-WtEndpoints @('127.0.0.1', '10.0.0.4'))), @('String', "['127.0.0.1:8443', '${tail}:8444']"))) {
         $cases += , @((New-WtDcv -Settings @{ $tcp = $stale; $udp = $stale; 'security\authentication' = $null } -Change @{ $fault = $true; services = $automatic }), "stop|$manual$setAddresses")
       }
@@ -885,7 +915,7 @@ try {
     Assert-WtListened $c @('127.0.0.1')
     $c = New-WtDcv -Fresh -Tail ''
     [void](Assert-WtDcvRun -Case $c -Argument '-Install' -Exit 0 -Last "DCV install: done; DCV runs and listens on $noAddress; the server was started; $pinned was installed")
-    Assert-WtEqual (Get-WtActs $c) "$setAddresses|$setAll|recovery|task|start" 'The changes, in order'
+    Assert-WtEqual (Get-WtActs $c) "rule removed|$setAddresses|$setAll|recovery|task|start" 'The changes, in order'
     Assert-WtListened $c @('127.0.0.1')
     [void](Assert-WtDcvRun -Case $c -Argument '-Check' -Exit 0 -Last ($passed + $noAddress))
     # A Tailscale that cannot be asked stays a failure.
@@ -894,7 +924,7 @@ try {
     Assert-WtEqual (Get-WtActs $c) '' 'The changes'
   }
   Test-WtDcvCase 'Install: DCV''s own firewall rule is removed, after an install and when DCV was there already' {
-    $c = New-WtDcv -Fresh -Change @{ rules = 1 }
+    $c = New-WtDcv -Fresh
     [void](Assert-WtDcvRun -Case $c -Argument '-Install' -Exit 0 -Last "DCV install: done; DCV runs and listens on $both; the server was started; $pinned was installed")
     Assert-WtEqual (Get-WtActs $c) "rule removed|$setAddresses|$setAll|recovery|task|$setAddresses|start" 'The changes, in order'
     $c = New-WtDcv -Change @{ rules = 2 }
@@ -957,7 +987,7 @@ try {
     param([Parameter(Mandatory)][object[]]$Listed)
     $c = New-WtDcv -Fresh
     Set-WtFile $c 'dcv\dcv.cmd' $dcvCmd
-    Set-WtFile $c 'dcv\version.txt' "Amazon DCV 2026.0 (r26285)`r`n"
+    Set-WtFile $c 'dcv\version.txt' (Get-WtVersionText 'Amazon DCV 2026.0 (r26285)')
     $s = Get-WtHostState $c
     Write-WtJson -TestHome $testHome -Path (Join-Path $c.Dir 'host-removed.json') -Object $s
     $s.installed = $Listed; Set-WtHostState $c $s
@@ -1032,7 +1062,7 @@ try {
     foreach ($code in @(3010, 1641)) {
       $c = New-WtDcv -Fresh -MsiExit $code
       [void](Assert-WtDcvRun -Case $c -Argument '-Install' -Exit 3010 -Last "DCV install: restart needed; msiexec exited $code, which asks for a restart; DCV starts at the next boot")
-      Assert-WtEqual (Get-WtActs $c) "$setAddresses|$setAll|recovery|task" 'The changes'
+      Assert-WtEqual (Get-WtActs $c) "rule removed|$setAddresses|$setAll|recovery|task" 'The changes'
       Assert-WtMarker $c $true
     }
     [void](Assert-WtDcvRun -Case $c -Argument '-Install' -Exit 3010 -Last 'DCV install: restart needed; an earlier install in this boot asked for it, so nothing was started')
@@ -1371,6 +1401,15 @@ try {
     $c = New-WtDcv -Settings @{ 'display\max-num-heads' = $null } -Change @{ stop_hangs = $true }
     [void](Assert-WtDcvRun -Case $c -Argument '-Install' -Exit 0 -Last "DCV install: done; DCV runs and listens on $both; the server was restarted for changed settings, and no viewer was connected; it did not stop in 2 seconds, so it was ended$there")
     Assert-WtEqual (Get-WtActs $c) 'stop|end|set display\max-num-heads|start' 'The changes, in order'
+  }
+  Test-WtDcvCase 'Hung [W-STOPPING]: A server that a stop left in StopPending is ended and started again, and one that ends meanwhile is only started' {
+    # Its reads never end it, as a server that hangs.
+    foreach ($row in @(@(1000, 'stop|end|start', '; it did not stop in 2 seconds, so it was ended'), @(8, 'stop|start', ''))) {
+      $c = New-WtDcv -Change @{ stop_reads = $row[0] }
+      $s = Get-WtHostState $c; $s.services.dcvserver.State = 'StopPending'; Set-WtHostState $c $s
+      [void](Assert-WtDcvRun -Case $c -Argument '-Start' -Exit 0 -Last "DCV start: done; DCV runs and listens on $both; the server was restarted for a stop that had not ended, and whether a viewer was connected could not be told$($row[2])")
+      Assert-WtEqual (Get-WtActs $c) $row[1] 'The changes, in order'
+    }
   }
   Test-WtDcvCase 'Hung [W-NO-END]: A server that cannot be ended is a failure, with nothing written and nothing started' {
     foreach ($how in @('throws', 'stays')) {

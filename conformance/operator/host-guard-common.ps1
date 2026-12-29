@@ -287,7 +287,7 @@ function Get-GdLogProblems {
 function Get-GdLogTexts {
   $path = Get-GdLogPath
   if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { return @() }
-  @([IO.File]::ReadAllLines($path) | Where-Object { $_ -ne '' } | ForEach-Object { $_ -replace '^\S+ ', '' })
+  @(Read-ConformanceLines $path | Where-Object { $_ -ne '' } | ForEach-Object { $_ -replace '^\S+ ', '' })
 }
 
 # ---- Locks and the state of a case ----

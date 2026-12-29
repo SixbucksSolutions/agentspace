@@ -25,11 +25,34 @@ $zone = 'us-east-2a'
 $script:fullShape = 'run begun,deploy done,start done,gpu ahead,setup begun,setup done,gpu begun,gpu ahead,gpu done,tailscale begun,tailscale installed,tailscale skipped,record done,place done placed=0,run done'
 $script:fullAsked = 'driver check,desktop check,viewer check,viewer check'
 
+# ---- What the host's own scripts say ----------------------------------------------------------------------------------------
+# The last lines of the three parts' scripts, box/windows/agentspace-gpu.ps1, -desktop-setup.ps1 and -dcv.ps1, word for
+# word, as the command of a part prints them. The lines of what works were read on a GPU host on 2026-12-29 (#0672), and
+# the others are the scripts' own text.
+$script:gsWorks = [ordered]@{
+  driver  = 'GPU check: passed; NVIDIA L4, driver 621.40, licensed as NVIDIA RTX Virtual Workstation'
+  desktop = 'The desktop works: agent is signed in, and its screen was set to 1920 by 1080 at this boot''s sign-in.'
+  viewer  = 'DCV check: passed; DCV runs with agent''s session, licensed by EC2, and listens on loopback and the Tailscale address'
+}
+$script:gsDriverMissing = 'GPU check: failed; the NVIDIA driver is not installed'
+$script:gsDriverInstalled = 'GPU install: done; NVIDIA L4, driver 621.40, licensed as NVIDIA RTX Virtual Workstation'
+$script:gsDriverRestart = 'GPU install: restart needed; NVIDIA''s setup exited 1, which asks for a restart'
+$script:gsNoSignIn = 'The desktop does not work: nobody is signed in at the desktop; the sign-in''s step has not set the screen in this boot.'
+$script:gsDesktopDone = 'The desktop is set up and works.'
+$script:gsDesktopRestart = 'The desktop is set up, and a restart is needed before agent is signed in with it.'
+$script:gsViewerDown = 'DCV check: failed; the DCV server is not running'
+# The one line of a script that refuses the account it runs as, whose exit of 1 no check has otherwise.
+$script:gsRefused = 'agentspace-desktop-setup: without its test seam it runs only as SYSTEM or agent; nothing was done'
+# One line as a part's command prints it.
+function New-GsSaid([int]$Code, [string]$Line) { "agentspace-result $Code $Line`r`n" }
+
 # ---- The ahead command -------------------------------------------------------------------------------------------------
 $aheadComment = 'agentspace provision: gpu ahead'
 $aheadId = '99999999-aaaa-4000-8000-000000000001'
 # What the ahead command answers when it ended and its work went well, after `agentspace-result 0 `.
 $aheadWords = 'fetched: driver 0 in 55 s, viewer 0 in 4 s, route 0 in 3 s'
+# The same of the one that installs too, whose fetches are the viewer's and the route's alone.
+$script:aheadInstallWords = 'fetched: viewer 0 in 4 s, route 0 in 3 s; installed: route 0 in 31 s, viewer 0 in 74 s, desktop restart in 12 s, driver 0 in 155 s'
 $aheadSend = '{"Command":{"CommandId":"' + $aheadId + '"}}'
 $zeroSend = '{"Command":{"CommandId":"00000000-0000-0000-0000-000000000000"}}'
 function Get-GsArgument($Call, [string]$Flag) {

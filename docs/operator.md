@@ -13411,6 +13411,7 @@ twice and leaves no program running, and its last line says the result in words:
   **A screen that was noted as wrong has the sign-in's step run once more, with the script that is there now** (from
   v1.19), and its answer within 90 seconds counts. An older script may not have been able to set the screen, as v1.18's
   could not set DCV's, and its note would else fail every run until somebody restarts the host.
+  **The step that still runs is ended first, its PowerShell too** (#0672): Task Scheduler ends `conhost.exe` alone.
 
 #### The desktop's size
 
@@ -13809,7 +13810,8 @@ waits for](#what-up-waits-for), from the task and the markers, in this order:
 - **`patched`** when `patched` exists and was written this boot;
 - **`failed`** when the patch task is neither running nor queued, and either `patch-failed` exists
   and was written this boot, or the task's last run started this boot and its last result is not 0;
-- **`pending`** when the patch task is registered and enabled;
+- **`pending`** when the patch task is registered and enabled, or when Windows gives no answer about it, since `up` takes
+  `unknown` for ready and the run is not known to be done (D122; #0672);
 - **`unknown`** otherwise.
 
 **The command Run Command sends runs the check under PowerShell 7 by its full path, never `pwsh`
@@ -13839,8 +13841,8 @@ setting and the order of its rules are [The idle check and the lease
 horizon](#the-idle-check-and-the-lease-horizon)'s, byte for byte**, `Active: Patching`, `No proof
 of life`, `Proof of life`, `Past lease horizon` and `Invalid HORIZON_GRACE_MINUTES` lines included,
 and only what it measures differs. **The lines for a look that failed are the exception** (#0667), since Windows has other things to look at: `Proof
-unreadable: <what>`, and the `Sessions unreadable`, `Patch run unreadable` and `Boot time unreadable` lines below. The first
-three begin as Linux's do, and the `<what>` of the first names no path on Windows (`the Claude projects
+unreadable: <what>`, and the `Sessions unreadable` and `Patch run unreadable` lines below. They
+begin as Linux's do, and the `<what>` of the first names no path on Windows (`the Claude projects
 folder cannot be read as a folder`, `the transcripts under the Claude projects folder could not be
 listed`, `a transcript under the Claude projects folder could not be read`, `the login user's profile folder could not be
 read` or `the proof file's time could not be read`). Each run, in this
@@ -13866,9 +13868,8 @@ order:
      `idle.log`. `Sessions unreadable: <what>`, written only when no session was found, holds the horizon stop as a session does: `the SSH sessions could not be
      listed`, after which the workers are not looked at, `the Session Manager workers could not be listed`, `the Session
      Manager sessions could not be listed` or `a Session Manager worker's programs could not be listed`. `Patch run
-     unreadable: the patch task could not be read` counts as a patch run under way. When Windows does not say when it
-     booted, the check writes `Boot time unreadable: Windows gave no answer, so nothing was decided` and exits 1, and the
-     host stays up.
+     unreadable: the patch task could not be read` counts as a patch run under way. When WMI does not
+     say when Windows booted, the check takes the time from Windows' own count since its start (#0672).
 3. **A patch run under way holds both stops off**: it writes `Active: Patching` and stops.
 4. **The horizon stop** (D57), as Linux's: with no session, when there is a horizon it can use
    and the time now is at or after the horizon plus 60 times the grace, it writes the `Past lease
@@ -14099,8 +14100,12 @@ and the bootstrap's PowerShell 7 row ([The tools](#the-tools)) install it this w
   hex; and `$PowerShell7ReleaseBase`, `https://github.com/PowerShell/PowerShell/releases/download`.
   **The two files MUST hold the same three values**, and both MUST install with the same functions, the same text in
   both, since each script is started by itself: `Install-AgentspacePowerShell7`, and the ones it calls,
-  `Save-AgentspacePowerShell7`, `Get-AgentspacePowerShell7Version`, `Remove-AgentspaceReadyFolder`,
-  `Remove-AgentspaceTree` and `Move-AgentspaceFolder`.
+  `Save-AgentspacePowerShell7`, `Get-AgentspacePowerShell7Version`, `Test-AgentspacePowerShell7`,
+  `Remove-AgentspaceReadyFolder`, `Remove-AgentspaceTree` and `Move-AgentspaceFolder`.
+- **The bootstrap asks a PowerShell 7 that is there for its version**, and installs anew over one that does not say it
+  (#0672): a `pwsh.exe` whose files beside it are gone does not start, and every full run then failed at the next step.
+  One that says nothing for 2 minutes counts as such. A new host has none to ask. While a program still runs from the
+  old one, Windows does not let it be moved, and the run fails until the host's next start.
 - **The zip's URL is built from the version, with no API call**:
   `<base>/v<version>/PowerShell-<version>-win-x64.zip`, for `7.7.1`
   `https://github.com/PowerShell/PowerShell/releases/download/v7.7.1/PowerShell-7.7.1-win-x64.zip`.
@@ -14644,6 +14649,8 @@ while a restart is still to come, while an install runs, which starts DCV itself
    and the line says which: `no viewer was connected`, `a viewer was connected and lost its connection`, or
    `whether a viewer was connected could not be told`. **The one other cause is a server that is older than NVIDIA's
    driver**, and only while nobody is connected ([below](#a-server-older-than-its-driver)).
+   **A server that a stop left in `StopPending` does not count as one that runs** (#0672): it is ended as one that hangs
+   is, and the line says `the server was restarted for a stop that had not ended`.
 3. **It looks until DCV listens where it should and nowhere else**, for at most 35 seconds, and is exit 1 with what
    is wrong when it does not. **A server that still listens on another address is then stopped, never left running so**
    (D208 S5), as `-Stop` stops one. The line says so, and it stays down until the next `-Start` or `-Install`. Another
@@ -14879,8 +14886,16 @@ tested from this page, D96):
    before it is an ordinary line, and is kept.
 3. **Builds the new file**: the agentspace lines, each ending in CR LF, then every remaining line
    byte for byte, in its order.
-4. **A new file with the same bytes as the old is not written**, and sshd is not restarted: it
-   prints `Installed: sshd_config holds the agentspace lines (already there)`.
+4. **A new file with the same bytes as the old is not written**, and an sshd that runs is not restarted: it
+   prints `Installed: sshd_config holds the agentspace lines (already there)`. What else somebody wrote into the file is not
+   looked at, and MUST NOT cost an sshd that runs. Two states are mended (#0672):
+   - **A run that was cut between step 5's move and sshd's restart** left the old file as `sshd_config.agentspace-old`.
+     sshd is restarted as step 5 does it, and the line goes on `; sshd was restarted, which an earlier run did not come to`.
+     When sshd started after the present file was written, as after a restart of the host, it has read that file, and the
+     old one is only removed.
+   - **An sshd that is stopped** is started, and the line goes on `; sshd was stopped and was started`. When it does not
+     start, the run exits 1 with
+     `install.ps1: sshd does not start with its sshd_config (<Windows' words>), so this host takes no ssh until that is put right`.
 5. **Otherwise, as one transaction with the CA's public key**: it saves the old CA file's bytes,
    writes `agentspace_ca.pub` from beside itself over `C:\ProgramData\ssh\agentspace_ca.pub`
    (replacing it, never adding to it, so a new CA drops the old one, D17), writes the new file to a
@@ -14888,11 +14903,21 @@ tested from this page, D96):
    `sshd.exe -t -f <temporary file>`. **A test that fails** removes the temporary file, puts the old
    CA file back, leaves `sshd_config` as it was, restarts nothing, and exits 1 with
    `install.ps1: sshd -t rejected the new sshd_config; the old files were kept and sshd was not restarted`.
-   **A test that passes** moves the temporary file over `sshd_config`, restarts the `sshd` service,
-   and prints `Installed: sshd_config holds the agentspace lines (added)`.
+   **A test that passes** keeps the old file as `sshd_config.agentspace-old`, moves the temporary file over `sshd_config`,
+   restarts the `sshd` service, removes the old file once sshd has run for 3 seconds, since Windows calls it running before
+   it has read its file, and prints `Installed: sshd_config holds the agentspace lines (added)`.
+   **An sshd that does not start** (#0672), which a test that passed does not rule out, such as with an address that the host
+   does not have, gets both old files back, by a rename of the kept one, and is started with them, six times at most, 5 seconds apart. The run exits 1 with
+   `install.ps1: sshd did not start with the new sshd_config (<Windows' words>); the old files were put back, and sshd runs with them`,
+   or with `sshd does not start with them either, so this host takes no ssh until that is put right` at its end.
 6. **The CA's public key is replaced whatever step 4 found**, since sshd reads it at each login and
-   needs no restart for it.
-7. **Checks sshd's effective settings with `sshd -T`**, and exits 1 with
+   needs no restart for it. One that is the same is not written.
+   **`sshd_config` and the key MUST each be replaced in one step, by a whole file that is written through to the disk**
+   (#0672): `Move-Item -Force` deletes the other file first, and a run that is cut there leaves no `sshd_config`, for which
+   Windows' sshd makes its default one at its next start, one that trusts no certificate of ours. An emptied key lets
+   nobody in either.
+7. **Checks sshd's effective settings with `sshd -T`**. When sshd cannot read the file, as with a typo that somebody made
+   in it, the run exits 1 and says so, and the sshd that runs is left alone (#0672). It exits 1 too with
    `install.ps1: sshd reports '<settings>'; another setting overrides the agentspace lines of sshd_config`
    when any differs: `trustedusercakeys` naming `agentspace_ca.pub` in `ssh`, `pubkeyauthentication
    yes`, `passwordauthentication no`, `kbdinteractiveauthentication no`, `allowusers agent`,
@@ -14909,7 +14934,12 @@ tested from this page, D96):
    where `<penalties>` is `127.0.0.1 and ::1 exempt from sshd penalties` when the line was written,
    and `this sshd has no PerSourcePenalties` otherwise.
 
-**A restart of sshd comes only when the lines' bytes changed**, which the first boot's copy of the
+9. **Has Windows start sshd again when it ends by itself** (#0672), by the service's own recovery setting: after 5 seconds,
+   30 seconds and 2 minutes, and then no more until an hour has passed without an end. Nobody could reach the host to do
+   it. **A stop that somebody asks for stays a stop**: tried on a host on 2026-12-29, with `Stop-Service` and `sc.exe stop`.
+   Until then an sshd that had ended stayed down until the host's next start.
+
+**A restart of an sshd that runs comes only when the lines' bytes changed, or for a change that was cut**, which the first boot's copy of the
 same lines keeps from happening at a new host's first `sync`. **Whether a session open at the
 restart survives it is unmeasured**, the install's own among them; a connection that does not is lost,
 and the run makes it again, joining the host's run ([The set-up over two connections](#the-set-up-over-two-connections)), and the next `sync` finds the lines already there

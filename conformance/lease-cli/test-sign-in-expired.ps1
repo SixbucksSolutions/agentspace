@@ -333,7 +333,10 @@ function Test-SiHomeHolds {
     $root = Assert-ConformancePath -ConformanceHome $Lab -Path (Join-Path $Lab.UserProfile $base)
     if (-not (Test-Path -LiteralPath $root -PathType Container)) { continue }
     foreach ($file in @(Get-ChildItem -LiteralPath $root -Recurse -Force -File)) {
-      try { if ([Text.Encoding]::Latin1.GetString([IO.File]::ReadAllBytes($file.FullName)).Contains($Text)) { return $true } } catch { }
+      try { $held = [Text.Encoding]::Latin1.GetString([IO.File]::ReadAllBytes($file.FullName)) }
+      catch [IO.FileNotFoundException], [IO.DirectoryNotFoundException] { continue }
+      catch { throw 'A file of the home could not be read, so nothing shows what it holds' }
+      if ($held.Contains($Text)) { return $true }
     }
   }
   return $false
@@ -678,7 +681,9 @@ Use-PvLab -Name "AI1 (lease-api.md#the-sign-in-check, what the call answers; D5)
   $holds = 0
   foreach ($file in @(Get-ChildItem -LiteralPath $root -Recurse -Force -File)) {
     if (Test-ConformanceHomeLockFile -Path $file.FullName) { continue }
-    try { $text = [Text.Encoding]::Latin1.GetString([IO.File]::ReadAllBytes($file.FullName)) } catch { continue }
+    try { $text = [Text.Encoding]::Latin1.GetString([IO.File]::ReadAllBytes($file.FullName)) }
+    catch [IO.FileNotFoundException], [IO.DirectoryNotFoundException] { continue }
+    catch { throw 'A file of the home could not be read, so nothing shows what it holds' }
     if ($text.Contains($script:SiAccount)) { $holds++ }
   }
   if ($holds -gt 0) { $p.Add("$holds file(s) of the home hold the account ID") }

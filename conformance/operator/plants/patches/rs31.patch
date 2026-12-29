@@ -1,0 +1,12 @@
+diff --git a/box/windows/install.ps1 b/box/windows/install.ps1
+--- a/box/windows/install.ps1
++++ b/box/windows/install.ps1
+@@ -1209,7 +1209,7 @@ function Install-AgentspaceSshdConfig([string]$ConfigPath, [string]$SeamProgram)
+             # A run that was cut after it had put them there, and before sshd was known to run with them.
+             Complete-AgentspaceSshdChange $ConfigPath $oldConfig $destCa $oldCa
+             Write-AgentspaceOut 'Installed: sshd_config holds the agentspace lines (already there); sshd was restarted, which an earlier run did not come to'
+-        } elseif ([string](Get-Service -Name 'sshd').Status -ne 'Running') {
++        } elseif ($false) {
+             try {
+                 Restart-AgentspaceSshd 6
+             } catch {

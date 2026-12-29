@@ -640,15 +640,20 @@ function Invoke-CompareHosts {
         $sized = @($lists.unhashed | Where-Object { $_.PSObject.Properties['size'] -and $_.size })
         $script:sized = @($sized | ForEach-Object { [string]$_.pattern })
     }
+    $sections = Get-CompareSections
     $machine = ''
     $addresses = @()
-    try { $machine = [string](Get-LocalUser -Name agent).SID.AccountDomainSid.Value } catch { }
     try {
+        $machine = [string](Get-LocalUser -Name agent).SID.AccountDomainSid.Value
         $addresses = @(Get-NetIPAddress -AddressFamily IPv4 | ForEach-Object { $_.IPAddress } |
-            Where-Object { $_ -notmatch '^(127\.|169\.254\.)' })
-    } catch { }
+                Where-Object { $_ -notmatch '^(127\.|169\.254\.)' })
+    } catch { $machine = '' }
+    # Without both names the rows would hold the host's own address and SID, so no section is read.
+    if (-not $machine -or -not $addresses) {
+        foreach ($name in @($sections.Keys)) { $sections[$name] = { throw 'The names of this host could not be read' } }
+    }
     Set-CompareNames ([Environment]::MachineName) $addresses $machine $project
-    [Console]::Out.WriteLine((Get-CompareDocument (Get-CompareSections) $project))
+    [Console]::Out.WriteLine((Get-CompareDocument $sections $project))
 }
 
 if ($MyInvocation.InvocationName -ne '.') { Invoke-CompareHosts }

@@ -175,4 +175,5 @@ try {
     if (Test-Path -LiteralPath $caseRoot) { Remove-Item -LiteralPath (Assert-ConformanceHomeRoot -Root $caseRoot) -Recurse -Force -ErrorAction SilentlyContinue }
   } catch { }
 }
+if (Test-Path -LiteralPath $caseRoot) { Write-ConformanceResult -Name "${sec}: This file's own folder is removed" -Status FAIL -Reason 'It could not be removed' }
 Exit-ConformanceRun

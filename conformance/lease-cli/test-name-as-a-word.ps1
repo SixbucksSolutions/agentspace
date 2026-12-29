@@ -354,4 +354,5 @@ try {
   # Only the folder this file made, and never through a link: Directory.Delete removes a link and not what it names.
   try { if (Test-Path -LiteralPath $base) { [IO.Directory]::Delete((Get-NameBase), $true) } } catch { }
 }
+if (Test-Path -LiteralPath $base) { Write-ConformanceResult -Name "${sec}: This file's own folder is removed" -Status FAIL -Reason 'It could not be removed' }
 Exit-ConformanceRun

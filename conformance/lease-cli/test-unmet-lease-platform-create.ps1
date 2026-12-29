@@ -94,7 +94,7 @@ Use-PvLab -Name "M15 (driver.md#renew-and-release, D95; lease-api.md#agentspace-
   Write-PvText -Lab $lab -Path (Get-PvHostsPath $lab) -Text $garbage
   $hostsBefore = Get-PvHostsHash $lab
   $logPath = Join-Path $lab.StateDir 'release.log'
-  $logBefore = if (Test-Path -LiteralPath $logPath -PathType Leaf) { @([IO.File]::ReadAllLines($logPath)).Count } else { 0 }
+  $logBefore = if (Test-Path -LiteralPath $logPath -PathType Leaf) { @(Read-ConformanceLines $logPath).Count } else { 0 }
   # The renew's expires_at is its own issue time plus the lease's TTL (lease-api.md, "Times"), read against this check's clock
   # around the renew, never against the create's output. The wait keeps the create's expiry outside that window, slack included.
   Start-Sleep -Milliseconds 2200
@@ -126,7 +126,7 @@ Use-PvLab -Name "M15 (driver.md#renew-and-release, D95; lease-api.md#agentspace-
   if ($sshAfter.Count -ne $sshCalls.Count) { $p.Add('Release: the ssh stand-in was started by a release') }
   if (Test-Path -LiteralPath $aliasFile) { $p.Add('Release: the alias file is still there') }
   if (Test-Path -LiteralPath $leaseDir) { $p.Add('Release: the lease folder is still there') }
-  $lines = @(if (Test-Path -LiteralPath $logPath -PathType Leaf) { [IO.File]::ReadAllLines($logPath) })
+  $lines = @(if (Test-Path -LiteralPath $logPath -PathType Leaf) { Read-ConformanceLines $logPath })
   if ($lines.Count -ne $logBefore + 1) { $p.Add("Release: release.log gained $($lines.Count - $logBefore) lines, not 1") }
   elseif ($lines[$lines.Count - 1] -cnotmatch "\A\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z lease=$([regex]::Escape($id)) ") { $p.Add('Release: the release.log line is not a time, the lease ID and a text') }
   if ((Get-PvHostsHash $lab) -cne $hostsBefore) { $p.Add('hosts.json was written by a renew or a release') }

@@ -64,6 +64,7 @@ $ErrorActionPreference = 'Stop'
 $script:Ports = @('8811', '53147')
 $script:ConnectWait = 90
 $script:Handles = [Collections.Generic.List[object]]::new()
+$script:TreeUnread = $false
 $script:MustLive = [Collections.Generic.List[string]]::new()
 $script:Snaps = [Collections.Generic.Queue[object]]::new()
 $script:Cur = $null
@@ -221,7 +222,7 @@ function Update-Tree($H) {
 function Stop-Handle($H) {
   # The tree is walked only before the first stop. After it, its pids are dead and MAY be reused, so a
   # second stop re-kills only the recorded pids whose start time still matches.
-  if (-not $H.Stopped) { try { Update-Tree $H } catch { } }
+  if (-not $H.Stopped) { try { Update-Tree $H } catch { $script:TreeUnread = $true } }
   foreach ($id in @($H.Tree.Keys)) {
     if ($id -eq $PID) { continue }
     try {
@@ -299,6 +300,7 @@ try {
   $script:MustLive.Remove('holder') | Out-Null
   $killedAt = [Diagnostics.Stopwatch]::StartNew()
   Stop-Handle $holder
+  if (-not $holder.Proc.WaitForExit(5000)) { throw 'The holder could not be ended on the laptop, so nothing is shown of the box.' }
   Write-Line "Holder killed on the laptop ($($holder.Tree.Count) processes in its tree); watching the box for up to $limit s."
 
   $freed = Wait-Snapshot {
@@ -346,11 +348,15 @@ catch {
   $code = 1
 }
 finally {
+  $ended = 0
   foreach ($h in @($script:Handles)) {
     try { Stop-Handle $h } catch { }
     try { $h.Proc.StandardInput.Close() } catch { }
+    if ($h.Proc.WaitForExit(5000)) { $ended++ }
   }
-  $line = "Cleanup done: $($script:Handles.Count) ssh process trees stopped."
+  $line = "Cleanup done: $ended of $($script:Handles.Count) ssh processes ended."
+  if ($ended -lt $script:Handles.Count) { $code = 1 }
+  if ($script:TreeUnread) { $line += ' What one of them had started could not be listed, and MAY still run.' }
   if ($boxLoopStarted) {
     $line += " The box loop runs until its deadline ($maxBox s after it started), and sshd drops the watcher's session after that."
   }

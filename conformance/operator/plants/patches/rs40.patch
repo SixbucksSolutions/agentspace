@@ -1,0 +1,12 @@
+diff --git a/box/windows/install.ps1 b/box/windows/install.ps1
+--- a/box/windows/install.ps1
++++ b/box/windows/install.ps1
+@@ -1205,7 +1205,7 @@ function Install-AgentspaceSshdConfig([string]$ConfigPath, [string]$SeamProgram)
+         # 4. The same bytes: nothing written, and an sshd that runs is not restarted, but for a change of ours that was cut.
+         if (-not [string]::IsNullOrEmpty($SeamProgram)) {
+             Write-AgentspaceOut 'Installed: sshd_config holds the agentspace lines (already there)'
+-        } elseif ([IO.File]::Exists($oldConfig)) {
++        } elseif ($false) {
+             # A run that was cut after it had put them there, and before sshd was known to run with them.
+             Complete-AgentspaceSshdChange $ConfigPath $oldConfig $destCa $oldCa
+             Write-AgentspaceOut 'Installed: sshd_config holds the agentspace lines (already there); sshd was restarted, which an earlier run did not come to'

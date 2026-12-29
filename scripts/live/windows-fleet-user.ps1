@@ -14,7 +14,6 @@
 #   program windows-fleet-host.py with C:\t's own Python. `windows-fleet-run.py ready` puts that program there.
 #
 # Exit 0: set up. 1: not, with why. -Root is for the tests, which run this with stand-ins for Windows' commands.
-[Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSAvoidUsingConvertToSecureStringWithPlainText', '', Justification = 'The password is made here, and Windows takes it in this form alone')]
 param([string]$Root = 'C:\t')
 $ErrorActionPreference = 'Stop'; $ProgressPreference = 'SilentlyContinue'
 $user = 'quokka'; $task = 't-runner'
@@ -25,6 +24,11 @@ $private = Join-Path ([IO.Path]::GetTempPath()) "fleet-$([guid]::NewGuid().ToStr
 function Out-Say([string]$Text) {
   if ($password -and $Text.Contains($password)) { throw 'A line held the password, so it was not printed' }
   [Console]::Out.WriteLine($Text)
+}
+function ConvertTo-UserSecret {
+  [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSAvoidUsingConvertToSecureStringWithPlainText', '', Justification = 'The password is made here, and Set-LocalUser and New-LocalUser take it in this form alone')]
+  param([string]$Text)
+  ConvertTo-SecureString $Text -AsPlainText -Force
 }
 function Set-Text([string]$Path, [string]$Text) {
   if ($Text.Contains($password)) { throw 'A file was to hold the password, so it was not written' }
@@ -43,7 +47,7 @@ try {
   foreach ($old in @(Get-ScheduledTask -TaskName $task -ErrorAction SilentlyContinue)) {
     if ($old) { Stop-ScheduledTask -TaskName $task; Unregister-ScheduledTask -TaskName $task -Confirm:$false }
   }
-  $secret = ConvertTo-SecureString $password -AsPlainText -Force
+  $secret = ConvertTo-UserSecret $password
   if (Get-LocalUser -Name $user -ErrorAction SilentlyContinue) { Set-LocalUser -Name $user -Password $secret }
   else { [void](New-LocalUser -Name $user -Password $secret -PasswordNeverExpires -Description 'Runs tests; dies with this host') }
   if (-not (Get-LocalGroupMember -Group 'Users' | Where-Object { $_.Name -like "*\$user" })) { Add-LocalGroupMember -Group 'Users' -Member $user }

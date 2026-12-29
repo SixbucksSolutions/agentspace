@@ -1,0 +1,12 @@
+diff --git a/box/windows/install.ps1 b/box/windows/install.ps1
+--- a/box/windows/install.ps1
++++ b/box/windows/install.ps1
+@@ -1024,7 +1024,7 @@ function Move-AgentspaceSshdFile([string]$From, [string]$To) {
+     for ($i = 0; $true; $i++) {
+         try {
+             if ([IO.File]::Exists($To)) { [IO.File]::SetAttributes($To, [IO.FileAttributes]::Normal) }
+-            [IO.File]::Move($From, $To, $true)
++            Move-Item -LiteralPath $From -Destination $To -Force
+             return
+         } catch {
+             if ($i -ge 50) { throw }

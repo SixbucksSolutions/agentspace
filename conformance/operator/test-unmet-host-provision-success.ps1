@@ -136,6 +136,7 @@ function Get-SFullRunText {
 # with a writer (Read-HpLog's File.ReadAllBytes does not, so it fails until the run ends, and is for a finished run).
 function Read-SLogNow($H) {
   $lines = @()
+  $read = $false
   try {
     $f = Get-HpLogFile $H 'agentspace'
     if (Test-Path -LiteralPath $f -PathType Leaf) {
@@ -146,9 +147,10 @@ function Read-SLogNow($H) {
           $m = [regex]::Match($_, '^(?<t>\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ) (?<step>[a-z]+) (?<out>[a-z]+)(?<rest>.*)$')
           [pscustomobject]@{ Raw = $_; Ok = $m.Success; Time = $m.Groups['t'].Value; Step = $m.Groups['step'].Value; Outcome = $m.Groups['out'].Value; Rest = $m.Groups['rest'].Value }
         })
+      $read = $true
     }
   } catch { }
-  [pscustomobject]@{ Bytes = $null; Lines = $lines }
+  [pscustomobject]@{ Bytes = $null; Lines = $lines; Read = $read }
 }
 # True when $Pred (given the parsed log) holds within $Seconds, or at the run's end when the run ends first.
 function Wait-SLog($H, $Job, [scriptblock]$Pred, [int]$Seconds) {
@@ -589,7 +591,7 @@ function Test-SuccessWriteFails($C) {
           $c.Probes += [pscustomobject]@{
             ProvisionHeld = -not (Test-HpFreeLock (Get-HpLockFile $c.H 'agentspace'))
             LeaseFree = Test-HpFreeLock (Join-Path $c.H.StateDir 'leases.lock')
-            Waiting = @($lg.Lines | Where-Object { $_.Step -ceq 'success' -or ($_.Step -ceq 'run' -and $_.Outcome -ceq 'done') }).Count -eq 0
+            Waiting = $lg.Read -and @($lg.Lines | Where-Object { $_.Step -ceq 'success' -or ($_.Step -ceq 'run' -and $_.Outcome -ceq 'done') }).Count -eq 0
           }
         }
         # The run's write gives up at its 30 seconds; the check holds the lock until the run has ended.

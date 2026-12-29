@@ -379,7 +379,9 @@ function Get-PcMarkerFiles {
   $holding = 0
   foreach ($file in @(Get-ChildItem -LiteralPath (Assert-ConformancePath -ConformanceHome $Lab -Path $Lab.Root) -Recurse -Force -File)) {
     if (Test-ConformanceHomeLockFile -Path $file.FullName) { continue }
-    try { $bytes = [IO.File]::ReadAllBytes($file.FullName) } catch { continue }
+    try { $bytes = [IO.File]::ReadAllBytes($file.FullName) }
+    catch [IO.FileNotFoundException], [IO.DirectoryNotFoundException] { continue }
+    catch { throw 'A file of the home could not be read, so nothing shows what it holds' }
     if (Test-PcHoldsMarker -Bytes $bytes) { $holding++ }
   }
   return $holding
@@ -754,10 +756,12 @@ if (-not (Test-PcOperatorBeside)) {
     param($lab)
     $first = Get-PcToday
     $run = Start-PcProcess -Lab $lab -Arguments @('create', 'demo', '--repository', 'example/demo')
+    $sent = $false
     try {
       $bytes = [Text.UTF8Encoding]::new($false).GetBytes($script:PcToken + "`n")
       $run.Process.StandardInput.BaseStream.Write($bytes, 0, $bytes.Length)
       $run.Process.StandardInput.BaseStream.Flush()
+      $sent = $true
     } catch { }
     $r = Wait-PcProcess -Started $run -TimeoutSeconds 60
     $dates = @($first, (Get-PcToday))
@@ -766,6 +770,7 @@ if (-not (Test-PcOperatorBeside)) {
     if (Test-Path -LiteralPath (Join-Path $lab.UserProfile '.agentspace\github')) { $p.Add('A github folder was made, so a token was read') }
     $holding = Get-PcMarkerFiles -Lab $lab
     if ($holding -ne 0) { $p.Add("$holding file(s) of the home hold the token") }
+    if (-not $sent) { $p.Add('Not shown: the token could not be put on the standard input') }
     return , $p
   }
 }

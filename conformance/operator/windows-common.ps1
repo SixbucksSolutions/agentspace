@@ -204,7 +204,11 @@ if (Test-Path -LiteralPath $needleFile) {
 #   - A line written with [Console]::Error.WriteLine stays plain, between the header and the XML.
 #   - Under 5.1, an error that a trap takes, a throw or a program that is not there, is the trap's plain line and no
 #     record.
-# Not measured on Windows: `$ErrorActionPreference = 'Stop'` with a cmdlet that fails, and the trap's `-replace`.
+# Measured on 2026-12-29 on a Windows Server 2025 host, under both:
+#   - With `$ErrorActionPreference = 'Stop'` a cmdlet that fails is such a record without a trap, and the trap's plain
+#     line with one, whose `-replace` made one line of two. A trap that writes nothing leaves stderr empty.
+#   - Every line ends in CR LF, the header among them; an error is one <S> for each of its lines, whose end is written
+#     `_x000D__x000A_`; and nothing comes after the XML, no line end either.
 #
 # So here: an error is XML unless the script has a trap, which writes its own line when it has one to write and
 # nothing when it has none, or unless `pwsh` was given the flag; progress is XML unless the script turns it off or
@@ -235,12 +239,12 @@ if ((Test-Path -LiteralPath $psFile) -and $a.Count -gt 0) {
           $plain += $start.Groups['t'].Value.Replace('''''', '''') + $why
         }
       } elseif ($asText) { $plain += [string]$s.error }
-      else { $records += '<S S="Error">' + [Security.SecurityElement]::Escape([string]$s.error).Replace("`n", '_x000A_') + '_x000A_</S>' }
+      else { $records += -join @(([string]$s.error -split "`r?`n") | ForEach-Object { '<S S="Error">' + [Security.SecurityElement]::Escape($_) + '_x000D__x000A_</S>' }) }
     }
     $entry.form = if ($records) { 'clixml' } else { 'text' }
-    if ($records) { [Console]::Error.Write("#< CLIXML`n") }
-    foreach ($l in $plain) { [Console]::Error.Write([string]$l + "`n") }
-    if ($records) { [Console]::Error.Write('<Objs Version="1.1.0.1" xmlns="http://schemas.microsoft.com/powershell/2004/04">' + $records + "</Objs>`n") }
+    if ($records) { [Console]::Error.Write("#< CLIXML`r`n") }
+    foreach ($l in $plain) { [Console]::Error.Write([string]$l + "`r`n") }
+    if ($records) { [Console]::Error.Write('<Objs Version="1.1.0.1" xmlns="http://schemas.microsoft.com/powershell/2004/04">' + $records + '</Objs>') }
     [Console]::Error.Flush()
   }
 }

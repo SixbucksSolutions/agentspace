@@ -1108,7 +1108,13 @@ function Start-AgentspaceDcv([bool]$WaitingPasses = $false) {
     $startLock = Open-AgentspaceLock $startLockPath $startLockSeconds
     if ($null -eq $startLock) { return @{ Code = 1; Text = 'failed; another start or a stop is running on this host, so this one did nothing' } }
     try {
-        $running = ((Get-AgentspaceHostService $dcvService).State -cne 'Stopped')
+        $state = (Get-AgentspaceHostService $dcvService).State
+        $running = ($state -cne 'Stopped')
+        # One that was asked to stop and still does serves nobody, and no start could begin beside it.
+        if ($state -ceq 'StopPending') {
+            Stop-AgentspaceServer 'a stop that had not ended' $null
+            $running = $false
+        }
         # While the address cannot be told, a server that runs keeps the one in its settings, when that is safe.
         # One that does not run cannot start on an address the host does not have, so it gets loopback alone.
         $untold = (@('waiting', 'unknown') -ccontains $tailscale.Kind)

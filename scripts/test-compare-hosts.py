@@ -1906,7 +1906,7 @@ function Get-CimInstance { param($ClassName) foreach ($one in @(
     [pscustomobject]@{ Name = $one[0]; PathName = $one[1]; StartMode = 'Auto'; DelayedAutoStart = $false
         State = 'Running'; StartName = 'LocalSystem' } } }
 function Get-ScheduledTask {
-    [pscustomobject]@{ TaskPath = '\agentspace\'; TaskName = 't'; State = 'Ready'; Triggers = @()
+    [pscustomobject]@{ TaskPath = '\agentspace\'; TaskName = 't'; State = 'Ready'; Triggers = $null  # As Windows gives a task with none.
         Principal = [pscustomobject]@{ UserId = 'agent'; GroupId = ''; RunLevel = 'Limited' }
         Actions = @([pscustomobject]@{ Execute = 'C:\x\pwsh.exe'; Arguments = '-Header "Authorization: SECRET"' },
             [pscustomobject]@{ ClassId = 'x' }) } }
@@ -2003,7 +2003,9 @@ Get-CompareDocument ([ordered]@{
         document = self.put("a.json", lines[0][len("COMPARE-HOSTS ") :])
         _, sections = compare.parse(lines[0][len("COMPARE-HOSTS ") :], "it")
         self.assertEqual(sorted(sections), sorted(compare.SECTIONS["windows"]))
-        self.assertTrue(sections["services"][1].startswith("It failed: "), sections["services"][1])
+        # Off Windows its own address and SID cannot be read, and then no row of any section is there to hold them.
+        for name, (rows, why) in sections.items():
+            self.assertEqual((rows, why), ([], "It failed: RuntimeException"), name)
         self.assertEqual(compare.project_of(lines[0][len("COMPARE-HOSTS ") :], "it"), "v0651-win-01a")
         other = self.put("b.json", lines[0][len("COMPARE-HOSTS ") :].replace("v0651-win-01a", "v0651-win-01b"))
         with contextlib.redirect_stdout(io.StringIO()) as said:

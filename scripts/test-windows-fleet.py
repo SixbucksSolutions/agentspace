@@ -2884,7 +2884,7 @@ class UserSetup(Lab):
         self.assertEqual(self.leaks(passwords[0], said), [], "The password was found, in")
 
     def test_plant_each_leak_of_the_password_is_caught(self):
-        line = "$secret = ConvertTo-SecureString $password -AsPlainText -Force"
+        line = "$secret = ConvertTo-UserSecret $password"
         plants = {
             "printed": "[Console]::Out.WriteLine($password)",
             "written under the root": '[void][IO.Directory]::CreateDirectory("$Root/out"); '

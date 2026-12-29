@@ -1,0 +1,12 @@
+diff --git a/box/windows/agentspace-dcv.ps1 b/box/windows/agentspace-dcv.ps1
+--- a/box/windows/agentspace-dcv.ps1
++++ b/box/windows/agentspace-dcv.ps1
+@@ -1111,7 +1111,7 @@ function Start-AgentspaceDcv([bool]$WaitingPasses = $false) {
+         $state = (Get-AgentspaceHostService $dcvService).State
+         $running = ($state -cne 'Stopped')
+         # One that was asked to stop and still does serves nobody, and no start could begin beside it.
+-        if ($state -ceq 'StopPending') {
++        if ($false) {
+             Stop-AgentspaceServer 'a stop that had not ended' $null
+             $running = $false
+         }

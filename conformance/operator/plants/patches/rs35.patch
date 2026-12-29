@@ -1,0 +1,12 @@
+diff --git a/box/windows/agentspace-desktop-setup.ps1 b/box/windows/agentspace-desktop-setup.ps1
+--- a/box/windows/agentspace-desktop-setup.ps1
++++ b/box/windows/agentspace-desktop-setup.ps1
+@@ -543,8 +543,6 @@ public static class AgentspaceDisplays
+             try {
+                 [void]$process.Handle
+                 if ([Math]::Abs(($process.StartTime - $step.CreationDate).TotalSeconds) -lt 1) {
+-                    $process.Kill()
+-                    [void]$process.WaitForExit(5000)
+                 }
+             } catch {
+                 # One that ended by itself meanwhile gives an error too.
