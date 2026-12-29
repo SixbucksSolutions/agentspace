@@ -1,7 +1,7 @@
 diff --git a/box/windows/install.ps1 b/box/windows/install.ps1
 --- a/box/windows/install.ps1
 +++ b/box/windows/install.ps1
-@@ -1608,6 +1608,7 @@ try {
+@@ -1729,6 +1729,7 @@ try {
  # 9. The CA's public key and sshd_config's agentspace lines.
  Install-AgentspaceSshdConfig $hostSshdConfig ''
  Set-AgentspaceSshdRecovery

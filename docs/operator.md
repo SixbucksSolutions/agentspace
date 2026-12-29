@@ -14859,6 +14859,8 @@ tested from this page, D96):
    looked at, and MUST NOT cost an sshd that runs. Two states are mended (#0672):
    - **A run that was cut between step 5's move and sshd's restart** left the old file as `sshd_config.agentspace-old`.
      sshd is restarted as step 5 does it, and the line goes on `; sshd was restarted, which an earlier run did not come to`.
+     When sshd started after the present file was written, as after a restart of the host, it has read that file, and the
+     old one is only removed.
    - **An sshd that is stopped** is started, and the line goes on `; sshd was stopped and was started`. When it does not
      start, the run exits 1 with
      `install.ps1: sshd does not start with its sshd_config (<Windows' words>), so this host takes no ssh until that is put right`.
@@ -14873,12 +14875,17 @@ tested from this page, D96):
    restarts the `sshd` service, removes the old file once sshd has run for 3 seconds, since Windows calls it running before
    it has read its file, and prints `Installed: sshd_config holds the agentspace lines (added)`.
    **An sshd that does not start** (#0672), which a test that passed does not rule out, such as with an address that the host
-   does not have, gets both old files back, by a rename of the kept one, and is started with them. The run exits 1 with
+   does not have, gets both old files back, by a rename of the kept one, and is started with them, six times at most, 5 seconds apart. The run exits 1 with
    `install.ps1: sshd did not start with the new sshd_config (<Windows' words>); the old files were put back, and sshd runs with them`,
    or with `sshd does not start with them either, so this host takes no ssh until that is put right` at its end.
 6. **The CA's public key is replaced whatever step 4 found**, since sshd reads it at each login and
-   needs no restart for it.
-7. **Checks sshd's effective settings with `sshd -T`**, and exits 1 with
+   needs no restart for it. One that is the same is not written.
+   **`sshd_config` and the key MUST each be replaced in one step, by a whole file that is written through to the disk**
+   (#0672): `Move-Item -Force` deletes the other file first, and a run that is cut there leaves no `sshd_config`, for which
+   Windows' sshd makes its default one at its next start, one that trusts no certificate of ours. An emptied key lets
+   nobody in either.
+7. **Checks sshd's effective settings with `sshd -T`**. When sshd cannot read the file, as with a typo that somebody made
+   in it, the run exits 1 and says so, and the sshd that runs is left alone (#0672). It exits 1 too with
    `install.ps1: sshd reports '<settings>'; another setting overrides the agentspace lines of sshd_config`
    when any differs: `trustedusercakeys` naming `agentspace_ca.pub` in `ssh`, `pubkeyauthentication
    yes`, `passwordauthentication no`, `kbdinteractiveauthentication no`, `allowusers agent`,

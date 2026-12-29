@@ -828,7 +828,7 @@ function Get-WtCwWaitCalls {
 # C# the function gives Add-Type, a string to PowerShell's parser. A comment in either is no code. Returns one line per
 # problem; none means that:
 # - No code of install.ps1 names taskkill, tskill, wmic, Stop-Process or its aliases, GetProcessById, OpenProcess or a
-#   Terminate, and its one Kill is of the object the plain start started, so nothing in it ends a program that it reaches by
+#   Terminate, and its two Kills are of the objects that the same functions started, so nothing in it ends a program that it reaches by
 #   its number.
 # - Start makes a job, starts the program suspended, puts it in the job and resumes it, and Wait waits for it and past the
 #   limit ends the job: each method makes exactly those calls, in that order.

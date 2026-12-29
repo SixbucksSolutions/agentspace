@@ -1,7 +1,7 @@
 diff --git a/box/windows/agentspace-patch-check.ps1 b/box/windows/agentspace-patch-check.ps1
 --- a/box/windows/agentspace-patch-check.ps1
 +++ b/box/windows/agentspace-patch-check.ps1
-@@ -131,7 +131,7 @@ if (Test-AgentspaceThisBoot $patchedPath $bootSeconds) {
+@@ -133,7 +133,7 @@ if (Test-AgentspaceThisBoot $patchedPath $bootSeconds) {
      $answer = 'patched'
  } elseif (-not $underWay -and ((Test-AgentspaceThisBoot $failedPath $bootSeconds) -or ($null -ne $lastRun -and $lastRun -ge $bootSeconds -and $null -ne $lastResult -and $lastResult -ne 0))) {
      $answer = 'failed'

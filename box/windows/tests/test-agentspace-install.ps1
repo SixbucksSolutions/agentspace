@@ -506,7 +506,7 @@ try {
         'type "%~dp0settings.txt"'
         'exit /b 0') -join "`r`n")
     Write-WtText -TestHome $testHome -Path (Join-Path $dir 'settings.txt') -Text $Settings
-    $names = 'Write-AgentspaceOut', 'Write-AgentspaceError', 'Get-AgentspaceUnixNow', 'Test-AgentspaceSameBytes', 'Copy-AgentspaceAccessRules', 'Invoke-AgentspaceSshd', 'Get-AgentspaceFingerprint', 'Test-AgentspaceCaFile', 'Restart-AgentspaceSshd', 'Write-AgentspaceSshdFile', 'Complete-AgentspaceSshdChange', 'Install-AgentspaceSshdConfig'
+    $names = 'Write-AgentspaceOut', 'Write-AgentspaceError', 'Get-AgentspaceUnixNow', 'Test-AgentspaceSameBytes', 'Copy-AgentspaceAccessRules', 'Invoke-AgentspaceSshd', 'Get-AgentspaceFingerprint', 'Test-AgentspaceCaFile', 'Write-AgentspaceWarning', 'Restart-AgentspaceSshd', 'Write-AgentspaceSshdFile', 'Move-AgentspaceSshdFile', 'Set-AgentspaceSshdCa', 'Complete-AgentspaceSshdChange', 'Install-AgentspaceSshdConfig'
     $text = @('param([string]$Config, [string]$Sshd)', '$ErrorActionPreference = ''Stop''')
     $text += foreach ($name in $names) { @($tree.FindAll({ param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -ceq $name }, $true))[0].Extent.Text }
     $text += foreach ($name in '$sshKeygenExe', '$penaltyLine') { @($tree.FindAll({ param($n) $n -is [Management.Automation.Language.AssignmentStatementAst] -and $n.Left.Extent.Text -ceq $name }, $true))[0].Extent.Text }
@@ -514,6 +514,8 @@ try {
       ('$script:asked = 0; $script:state = ''' + $State + '''')
       ('function Restart-Service { [Console]::Out.WriteLine(''Restart-Service '' + ($args -join '' '')); $script:asked++; if ($script:asked -le ' + $Refuses + ') { throw ''Failed to start service sshd'' }; $script:state = $(if ($script:asked -le ' + $Dies + ') { ''Stopped'' } else { ''Running'' }) }')
       'function Get-Service { [pscustomobject]@{ Status = $script:state } }'
+      'function Get-CimInstance { [pscustomobject]@{ State = $script:state; ProcessId = $PID; CreationDate = (Get-Process -Id $PID).StartTime } }'
+      'function Start-Sleep { param([double]$Seconds, [int]$Milliseconds) }'
       '$sshdExe = $Sshd'
       'Install-AgentspaceSshdConfig $Config '''''
       'exit 0')
@@ -545,7 +547,7 @@ try {
   }
   Test-WtCase 'Real step [I-PUT-BACK]: An sshd that does not start with the new file, or ends right after its start, gets the old one back, byte for byte, and is started with it; the run is a failure that says whether it runs' {
     $refused = 'Failed to start service sshd'
-    foreach ($row in @(@(1, 0, $refused, 'runs with them'), @(2, 0, $refused, 'does not start with them either, so this host takes no ssh until that is put right'), @(0, 1, 'it ended right after its start', 'runs with them'))) {
+    foreach ($row in @(@(1, 0, $refused, 'runs with them', 2), @(4, 0, $refused, 'runs with them', 5), @(7, 0, $refused, 'does not start with them either, so this host takes no ssh until that is put right', 7), @(0, 1, 'it ended right after its start', 'runs with them', 2))) {
       $c = New-WtInstall -Config $defaultConfig
       $run = Invoke-WtRealStep -Case $c -Refuses $row[0] -Dies $row[1]
       Assert-WtEqual $run.Result.ExitCode 1 ('Exit code. {0}' -f (Format-WtRun $run.Result))
@@ -553,18 +555,18 @@ try {
       Assert-WtBytes -Actual (Read-WtBytes -Path $c.Config) -Expected $defaultConfig -What 'sshd_config'
       Assert-WtEqual (Read-WtText -Path $c.Ca) "OLD-CA-KEY`n" 'The CA file'
       Assert-WtEqual ((Get-WtNames -Path $c.Ssh) -join ',') 'agentspace_ca.pub,sshd_config' 'Files beside sshd_config'
-      Assert-WtEqual ([regex]::Matches($run.Result.Stdout, '(?m)^Restart-Service ').Count) 2 'Restarts of sshd'
+      Assert-WtEqual ([regex]::Matches($run.Result.Stdout, '(?m)^Restart-Service ').Count) $row[4] 'Restarts of sshd'
     }
   }
   Test-WtCase 'Real step [I-STOPPED]: Lines that are there already have a stopped sshd started, and never cost one that runs, whatever else somebody wrote into the file' {
     $already = Get-WtExpectedConfig -Old $defaultConfig
     $mistyped = Get-WtExpectedConfig -Old ([byte[]]($defaultConfig + $latin1.GetBytes("AgentspaceNoSuchWord yes`r`n")))
-    foreach ($row in @(@('Running', $already, 0, 0), @('Running', $mistyped, 0, 0), @('Stopped', $already, 0, 1), @('Stopped', $already, 1, 1))) {
+    foreach ($row in @(@('Running', $already, 0, 0), @('Running', $mistyped, 0, 0), @('Stopped', $already, 0, 1), @('Stopped', $already, 2, 3), @('Stopped', $already, 6, 6))) {
       $c = New-WtInstall -Config $row[1]
       $run = Invoke-WtRealStep -Case $c -State $row[0] -Refuses $row[2]
       Assert-WtEqual ([regex]::Matches($run.Result.Stdout, '(?m)^Restart-Service ').Count) $row[3] ('Restarts of sshd ({0})' -f $row[0])
       Assert-WtBytes -Actual (Read-WtBytes -Path $c.Config) -Expected $row[1] -What 'sshd_config'
-      if ($row[2]) {
+      if ($row[2] -eq 6) {
         Assert-Wt ($run.Result.ExitCode -eq 1 -and $run.Result.Stderr.Contains('install.ps1: sshd does not start with its sshd_config (Failed to start service sshd), so this host takes no ssh until that is put right')) ('One that does not start MUST be a failure. {0}' -f (Format-WtRun $run.Result))
         continue
       }
@@ -574,10 +576,19 @@ try {
       Assert-Wt (@(Get-WtLines -Text $run.Result.Stdout) -ccontains $line) ("stdout MUST hold: {0}. {1}" -f $line, (Format-WtRun $run.Result))
     }
   }
-  Test-WtCase 'Real step [I-CUT]: A run that was cut between the new file and sshd''s restart is finished by the next one, and undone when sshd does not start' {
+  Test-WtCase 'Real step [I-CUT]: A run that was cut between the new file and sshd''s restart is finished by the next one, and undone when sshd does not start; the old file that it kept is only removed when sshd has read the new one since' {
     $already = Get-WtExpectedConfig -Old $defaultConfig
+    $c = New-WtInstall -Config $already
+    Write-WtBytes -TestHome $testHome -Path (Join-Path $c.Ssh 'sshd_config.agentspace-old') -Bytes $defaultConfig
+    [IO.File]::SetLastWriteTimeUtc((Assert-ConformancePath -ConformanceHome $testHome -Path $c.Config), [DateTime]::UtcNow.AddHours(-1))
+    $run = Invoke-WtRealStep -Case $c
+    Assert-WtEqual "$($run.Result.ExitCode)|$($run.Result.Stdout.Contains('Restart-Service'))" '0|False' 'The exit code, and whether an sshd that has read the file was restarted'
+    Assert-WtBytes -Actual (Read-WtBytes -Path $c.Config) -Expected $already -What 'sshd_config'
+    Assert-WtEqual ((Get-WtNames -Path $c.Ssh) -join ',') 'agentspace_ca.pub,sshd_config' 'Files beside sshd_config'
     foreach ($refuses in 0, 1) {
       $c = New-WtInstall -Config $already
+      # The file is newer than the sshd that runs.
+      [IO.File]::SetLastWriteTimeUtc((Assert-ConformancePath -ConformanceHome $testHome -Path $c.Config), [DateTime]::UtcNow.AddHours(1))
       Write-WtBytes -TestHome $testHome -Path (Join-Path $c.Ssh 'sshd_config.agentspace-old') -Bytes $defaultConfig
       $run = Invoke-WtRealStep -Case $c -Refuses $refuses
       Assert-WtEqual $run.Result.ExitCode $refuses ('Exit code. {0}' -f (Format-WtRun $run.Result))
@@ -586,6 +597,20 @@ try {
       Assert-WtEqual ([regex]::Matches($run.Result.Stdout, '(?m)^Restart-Service ').Count) ($refuses + 1) 'Restarts of sshd'
       if (-not $refuses) { Assert-Wt (@(Get-WtLines -Text $run.Result.Stdout) -ccontains 'Installed: sshd_config holds the agentspace lines (already there); sshd was restarted, which an earlier run did not come to') ('The line. {0}' -f (Format-WtRun $run.Result)) }
     }
+  }
+  Test-WtCase 'Real step [I-ONE-STEP] (text): sshd_config and the CA''s key are replaced in one step and never emptied or deleted first, and a key that is the same is not written' {
+    $c = New-WtInstall -Config (Get-WtExpectedConfig -Old $defaultConfig)
+    Write-WtBytes -TestHome $testHome -Path $c.Ca -Bytes (Read-WtBytes -Path (Join-Path $c.Stage 'agentspace_ca.pub'))
+    [IO.File]::SetLastWriteTimeUtc((Assert-ConformancePath -ConformanceHome $testHome -Path $c.Ca), [DateTime]::new(2020, 1, 1, 0, 0, 0, [DateTimeKind]::Utc))
+    Assert-WtEqual (Invoke-WtRealStep -Case $c).Result.ExitCode 0 'Exit code'
+    Assert-WtEqual ([IO.File]::GetLastWriteTimeUtc($c.Ca).Year) 2020 'The year in which the same key was written'
+    $tree = [Management.Automation.Language.Parser]::ParseFile($c.Script, [ref]$null, [ref]$null)
+    $step = foreach ($name in 'Install-AgentspaceSshdConfig', 'Complete-AgentspaceSshdChange', 'Set-AgentspaceSshdCa', 'Move-AgentspaceSshdFile') {
+      $tree.Find({ param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -ceq $name }.GetNewClosure(), $true).Extent.Text
+    }
+    $calls = @([regex]::Matches(($step -join "`n"), '(?m)^(?!\s*#).*(Move-Item|Copy-Item|WriteAllBytes)') | ForEach-Object { $_.Value.Trim() })
+    Assert-WtEqual ($calls -join ' / ') '' 'Lines that delete or empty a file before it is whole'
+    Assert-Wt (($step -join "`n").Contains('[IO.File]::Move($From, $To, $true)')) 'The one step'
   }
   Test-WtCase 'Recovery (text): Each full run has Windows start an sshd that ended by itself again, three times and then no more, once step 9 is done' {
     $text = [IO.File]::ReadAllText((Join-Path $resolvedDir 'install.ps1')).Replace("`r`n", "`n")

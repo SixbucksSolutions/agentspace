@@ -122,6 +122,9 @@ if ($underSeam) {
     }
 }
 
+# Windows' own words for a run that is under way (267009) or queued (267045), which began after the state was read.
+if (@(267009, 267045) -contains $lastResult) { $taskState = 'running' }
+
 $patchedPath = Join-Path $stateDir 'patched'
 $failedPath = Join-Path $stateDir 'patch-failed'
 $underWay = ($taskState -ceq 'running' -or $taskState -ceq 'queued')

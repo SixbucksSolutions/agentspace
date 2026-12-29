@@ -143,6 +143,9 @@ try {
   Test-WtCase 'Failed: A last run started this boot, result not 0, the task disabled answers failed' {
     Assert-WtAnswer -Case (New-WtCheck -TaskState disabled -LastRun ($bootUnix + 120) -LastResult 1) -Word 'failed'
   }
+  Test-WtCase 'Pending: A run that began between the two looks at the task, which then says that it runs or is queued, is pending and not failed' {
+    foreach ($result in 267009, 267045) { Assert-WtAnswer -Case (New-WtCheck -TaskState ready -LastRun ($bootUnix + 120) -LastResult $result) -Word 'pending' }
+  }
   Test-WtCase 'D122: A task that could not be read is pending, and not unknown, which up takes for ready; a marker of this boot still counts' {
     Assert-WtAnswer -Case (New-WtCheck -TaskState unreadable) -Word 'pending'
     Assert-WtAnswer -Case (New-WtCheck -TaskState unreadable -Patched fresh) -Word 'patched'

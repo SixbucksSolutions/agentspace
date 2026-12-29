@@ -1,11 +1,11 @@
 diff --git a/box/windows/install.ps1 b/box/windows/install.ps1
 --- a/box/windows/install.ps1
 +++ b/box/windows/install.ps1
-@@ -992,7 +992,6 @@ function Restart-AgentspaceSshd {
-     Restart-Service -Name 'sshd' -Force
-     for ($i = 0; $i -lt 15; $i++) {
-         Start-Sleep -Milliseconds 200
--        if ([string](Get-Service -Name 'sshd').Status -ne 'Running') { throw 'it ended right after its start' }
-     }
- }
- 
+@@ -995,7 +995,6 @@ function Restart-AgentspaceSshd([int]$Tries = 1) {
+             Restart-Service -Name 'sshd' -Force
+             for ($i = 0; $i -lt 15; $i++) {
+                 Start-Sleep -Milliseconds 200
+-                if ([string](Get-Service -Name 'sshd').Status -ne 'Running') { throw 'it ended right after its start' }
+             }
+             return
+         } catch {
