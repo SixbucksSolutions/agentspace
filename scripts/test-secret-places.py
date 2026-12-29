@@ -28,7 +28,6 @@ import json
 import lzma
 import os
 import random
-import shlex
 import shutil
 import string
 import struct
@@ -40,6 +39,7 @@ import time
 import unittest
 import zipfile
 import zlib
+from typing import Any, Literal
 
 sys.dont_write_bytecode = True
 
@@ -155,7 +155,7 @@ class Tree(unittest.TestCase):
         del PLANTED[:]
 
     def clear(self):
-        for at, folders, files in os.walk(self.folder):
+        for at, _folders, files in os.walk(self.folder):
             for name in files:
                 if not os.path.islink(os.path.join(at, name)):
                     os.chmod(os.path.join(at, name), 0o600)
@@ -288,7 +288,7 @@ def listed(*entries, skip=()):
     return {"skip": list(skip), "places": list(entries)}
 
 
-def document(finds, system="linux", **more):
+def document(finds, system="linux", **more) -> dict[str, Any]:
     sections = {
         "linux": ("packages", "copies", "walk", "git", "units", "processes", "journal"),
         "windows": (
@@ -312,7 +312,7 @@ def document(finds, system="linux", **more):
         "finds": finds,
         "unread_more": "0",
         "notes": [],
-        "sections": {name: "ok" for name in sections[system]},
+        "sections": dict.fromkeys(sections[system], "ok"),
         "end": "end",
     }
     doc.update(more)
@@ -323,7 +323,7 @@ def a_find(kind, place, owner="", mode="", group="", size="1"):
     return {"kind": kind, "place": place, "owner": owner, "group": group, "mode": mode, "size": size}
 
 
-def tar_of(files, mode="w"):
+def tar_of(files, mode: Literal["w"] = "w"):
     """A tar of the named contents."""
     made_tar = io.BytesIO()
     with tarfile.open(fileobj=made_tar, mode=mode) as tar:
@@ -440,7 +440,7 @@ CHANCE_END = CHANCE + b"PK\x05\x06" + b"\0" * 4 + b"\x01\0\x01\0" + struct.pack(
 
 def packed_formats():
     """A file of each packed format, by a name that says nothing."""
-    made_formats = {
+    return {
         "gzip": gzip.compress(b"x\n"),
         "xz": lzma.compress(b"x\n"),
         "bzip2": bz2.compress(b"x\n"),
@@ -451,7 +451,6 @@ def packed_formats():
         "lzma": lzma.compress(b"x\n", format=lzma.FORMAT_ALONE),
         **SHUT,
     }
-    return made_formats
 
 
 def history_lines(value):
@@ -512,7 +511,7 @@ HARMLESS_HISTORY = (
 class Linux(Tree):
     def test_every_shape_is_found_where_no_list_has_it(self):
         planted = shapes()
-        for n, (name, (kind, text)) in enumerate(planted.items()):
+        for n, (_name, (_kind, text)) in enumerate(planted.items()):
             self.put(f"/srv/planted/{n:02}", text)
         doc = self.collect()
         found = self.found(doc)
@@ -576,7 +575,7 @@ class Linux(Tree):
     def test_a_secret_across_a_chunk_border_is_found(self):
         planted = shapes()
         for n, name in enumerate(("github classic", "private-key", "env assignment", "yaml assignment")):
-            kind, text = planted[name]
+            _kind, text = planted[name]
             for i, back in enumerate((3, 20, 45)):
                 pad = "a" * (CHUNK * (1 + i % 2) - back - 1) + "\n"
                 self.put(f"/srv/border/{n}-{back}", pad + text + "z" * 100)
@@ -655,7 +654,7 @@ class Linux(Tree):
         self.shipped("gh", {"/usr/bin/gh": planted}, before="./")
         self.put("/usr/bin/gh", planted)
         self.put("/usr/bin/other", planted)
-        self.assertEqual([p for k, p in self.found(self.collect())], ["/usr/bin/other"])
+        self.assertEqual([p for _k, p in self.found(self.collect())], ["/usr/bin/other"])
 
     def test_packages_and_tool_trees_are_passed_over(self):
         planted = shapes()["github classic"][1]
@@ -687,7 +686,9 @@ class Linux(Tree):
 
     def test_a_packages_file_that_is_not_as_shipped_is_read(self):
         planted = shapes()["github classic"][1]
-        shipped = {name: "as shipped\n" for name in ("/usr/bin/changed", "/usr/share/p/changed.gz", "/bin/merged")}
+        shipped: dict[str, str] = dict.fromkeys(
+            ("/usr/bin/changed", "/usr/share/p/changed.gz", "/bin/merged"), "as shipped\n"
+        )
         shipped["/usr/share/p/same"] = planted
         self.shipped("p", shipped, listed=(*shipped, "/usr/share/p/nosum"))
         for name in ("/usr/bin/changed", "/usr/share/p/nosum", "/usr/share/p/same", "/usr/bin/merged"):
@@ -920,6 +921,7 @@ class Linux(Tree):
     def look_in_process(self):
         """The collector's Look itself, over a made-up tree, for what a program's run cannot make happen."""
         spec = importlib.util.spec_from_file_location("collector", os.path.join(LIVE, "secret-places-linux.py"))
+        assert spec and spec.loader
         collector = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(collector)
         root = self.path("root")
@@ -1204,7 +1206,7 @@ class Linux(Tree):
     def test_a_secret_that_a_command_is_given(self):
         value = made(12) + "x" + made(12)
         lines = history_lines(value)
-        for n, (name, line) in enumerate(lines.items()):
+        for n, (_name, line) in enumerate(lines.items()):
             self.put(f"/home/u{n}/.bash_history", "ls -l\n" + line + "\n")
         self.put("/home/ubuntu/.bash_history", HARMLESS_HISTORY)
         self.environ(5, "tool", {}, "--pass" + "word", value)
@@ -1585,6 +1587,7 @@ class Look(Tree):
     def test_the_document_passes_the_mask(self):
         source = os.path.join(HERE, "live", "windows-fleet.py")
         spec = importlib.util.spec_from_file_location("fleet", source)
+        assert spec and spec.loader
         fleet = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(fleet)
         for name, (_, text) in shapes().items():
@@ -1845,7 +1848,7 @@ class Windows(Tree):
 
     def test_every_shape_and_what_is_no_secret(self):
         planted = shapes()
-        for n, (name, (kind, text)) in enumerate(planted.items()):
+        for n, (_name, (_kind, text)) in enumerate(planted.items()):
             self.put_win(f"ProgramData/planted/{n:02}", text)
         self.put_win("ProgramData/harmless.txt", HARMLESS)
         border = ("github classic", "private-key", "env assignment", "yaml assignment")
@@ -1964,7 +1967,7 @@ class Windows(Tree):
         few, three = "$spMostMembers = 3", {f"f{n}": "x\n" for n in range(9)}
         self.has(self.packed(zip_of(three), "zip", few), "it holds more files than are opened")
         self.has(self.packed(tar_of(three), "tar", few), "it holds more files than are opened")
-        self.has(self.packed(ar_of({k: b"x\n" for k in three}), "ar", few), "it holds more files than are opened")
+        self.has(self.packed(ar_of(dict.fromkeys(three, b"x\n")), "ar", few), "it holds more files than are opened")
         small = "$spMostUnpacked = 1000; $spPastBound = 'past the bound'"
         big = bytes(random.Random(4).randbytes(3 << 20))  # More than one of the reading's chunks.
         self.has(self.packed(zip_of({"a": big}), "zip", small), "past the bound")
@@ -2406,7 +2409,7 @@ function Get-WinEvent {{ param([hashtable]$FilterHashtable, [int]$MaxEvents)
         ):
             self.assertTrue(one in found, "Not found: " + " ".join(one))
         self.assertFalse(("npm-token", "C:\\Program Files\\Other\\example") in found, "Another program's folder")
-        code, out, _ = self.judged()
+        _code, out, _ = self.judged()
         self.has(out, "Note: The other event logs, in C:\\Windows\\System32\\winevt\\Logs, were not read")
 
     def test_the_script_block_log_tells_whose_script_it_is_and_takes_no_code_for_a_secret(self):
@@ -2418,7 +2421,7 @@ function Get-WinEvent {{ param([hashtable]$FilterHashtable, [int]$MaxEvents)
         system = "cmdkey = 0; 'powershell-log' = @{ texts = @(%s); cut = $false }"
         found = self.found(self.look_win(system=system % ", ".join(texts)))
         self.assertEqual(
-            sorted(p for k, p in found if "script block log" in p), ["PowerShell's script block log of RunSysprep"]
+            sorted(p for _k, p in found if "script block log" in p), ["PowerShell's script block log of RunSysprep"]
         )
         self.assertEqual(self.judged()[0], 0, "Amazon's own step")
         texts = f"@{{ text = {option}; from = 'RunShellScript' }}"

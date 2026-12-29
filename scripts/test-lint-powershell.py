@@ -21,6 +21,7 @@ import sys
 import tempfile
 import textwrap
 import unittest
+from typing import Any
 
 sys.dont_write_bytecode = True
 
@@ -91,8 +92,10 @@ PLANTS: dict[str, tuple[str, str, list[tuple[int, str]]]] = {
     ),
     "each way to set one": (
         "a/set.ps1",
-        "param($A)\n$B, $C = 1, 2\nforeach ($D in $A) { $D }\nGet-Date -ErrorVariable E -OutVariable +F | Out-Null\n"
-        "Set-Variable -Name G -Value 1\nNew-Variable H 1\n$null = [int]::TryParse('1', [ref]$I)\n$B + $C\n$E, $F, $G, $H, $I, $env:PATH\n",
+        (
+            "param($A)\n$B, $C = 1, 2\nforeach ($D in $A) { $D }\nGet-Date -ErrorVariable E -OutVariable +F | Out-Null\n"
+            "Set-Variable -Name G -Value 1\nNew-Variable H 1\n$null = [int]::TryParse('1', [ref]$I)\n$B + $C\n$E, $F, $G, $H, $I, $env:PATH\n"
+        ),
         [],
     ),
     "set in a script that it dot-sources": (
@@ -195,8 +198,10 @@ PLANTS: dict[str, tuple[str, str, list[tuple[int, str]]]] = {
     ),
     "exempt from our own": (
         "box/windows/exempt-own.ps1",
-        f"function Get-A {{\n  {exempt(UNREAD)}\n  {exempt(NEVER_NULL)}\n  {exempt(SILENCED)}\n  {exempt(UNSET)}\n  param($One, [string]$Two)\n"
-        "  $a = Get-Item 'x' -ErrorAction Ignore\n  if ($null -eq $Two) { $a + $Nowhere }\n}\n$Nowhere\n",
+        (
+            f"function Get-A {{\n  {exempt(UNREAD)}\n  {exempt(NEVER_NULL)}\n  {exempt(SILENCED)}\n  {exempt(UNSET)}\n  param($One, [string]$Two)\n"
+            "  $a = Get-Item 'x' -ErrorAction Ignore\n  if ($null -eq $Two) { $a + $Nowhere }\n}\n$Nowhere\n"
+        ),
         [(10, UNSET)],
     ),
     "a script's own exemption": ("a/exempt-script.ps1", f"{exempt(UNSET)}\nparam()\n$Nowhere\n", []),
@@ -207,7 +212,7 @@ PLANTS: dict[str, tuple[str, str, list[tuple[int, str]]]] = {
     ),
     "an exemption with an empty reason": (
         "a/empty.ps1",
-        f"function Get-A {{\n  {exempt(UNREAD, "Justification = ' '")}\n  param($One)\n  1\n}}\n",
+        f"""function Get-A {{\n  {exempt(UNREAD, "Justification = ' '")}\n  param($One)\n  1\n}}\n""",
         [(2, REASON)],
     ),
     # ---- The linter's rules that found something, and what the settings say of them
@@ -324,11 +329,11 @@ class RuleTests(Folder):
         text = rules.read_text(encoding="utf-8")
         self.assertEqual(text.count(old), 1)
         rules.write_text(text.replace(old, new), encoding="utf-8")
-        real, lint.LINT = lint.LINT, copy
+        real, lint.LINT = lint.LINT, copy  # pyright: ignore[reportAttributeAccessIssue]  # The module's own, put aside
         try:
             return lint.problems(self.root, ["a.ps1"], MODULE)
         finally:
-            lint.LINT = real
+            lint.LINT = real  # pyright: ignore[reportAttributeAccessIssue]  # And put back
 
     def test_rules_that_do_not_load(self) -> None:
         """Our rules with a mistake in them that the linter passes over in silence are no clean run."""
@@ -358,17 +363,17 @@ class RunnerTests(Folder):
         """Writes the stand-in, and keeps each process that the runner starts."""
         super().setUp()
         write(self.root, {"tool/pwsh.py": STAND_IN, "tool/PSScriptAnalyzer.psd1": "@{\nModuleVersion = '1.25.0'\n}\n"})
-        self.started: list[subprocess.Popen] = []
+        self.started: list[subprocess.Popen[Any]] = []  # Any: bytes or text
         real = subprocess.Popen
 
-        def keep(*words: object, **options: object) -> subprocess.Popen:
+        def keep(*words: Any, **options: Any) -> subprocess.Popen[Any]:  # Any: whatever Popen takes
             self.started.append(real(*words, **options))
             return self.started[-1]
 
         lint.subprocess.Popen = keep
         self.addCleanup(setattr, lint.subprocess, "Popen", real)
 
-    def run_over(self, *names: str, patience: float = 5.0) -> tuple:
+    def run_over(self, *names: str, patience: float = 5.0) -> tuple[Any, dict[str, int]]:  # Any: the module's report
         """Runs over empty files of these names, and gives the report and how often each was read."""
         write(self.root, {f"f/{name}.ps1": "" for name in names})
         files = [f"f/{name}.ps1" for name in names]
@@ -457,5 +462,5 @@ if __name__ == "__main__":
         "--module", type=pathlib.Path, required=True, help="the unpacked folder of PSScriptAnalyzer 1.25.0"
     )
     known, rest = parser.parse_known_args()
-    MODULE = known.module.resolve()
+    MODULE = known.module.resolve()  # pyright: ignore[reportConstantRedefinition]  # The command line says where it is
     unittest.main(argv=[sys.argv[0], *rest])

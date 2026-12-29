@@ -47,7 +47,9 @@ import re
 import subprocess
 import sys
 import tokenize
+from collections.abc import Callable
 from pathlib import Path
+from typing import NoReturn
 
 # The words are built from pieces, so that this file passes its own check.
 K = "ki" + "ll"
@@ -85,16 +87,21 @@ LINUX_NUMBER = (
     "host with a small pid_max comes back sooner. "
 )
 
+# An entry of the two lists below.
+Entry = tuple[str, str | None, int, str]
+
 # (file, the line's text trimmed, how many times, why). A text of None covers every hit of that file that lies inside an
 # ordinary quoted string, and none that is code, a here-string, or a name run by `&`, `.` or Start-Process.
-SOUND = (
+SOUND: tuple[Entry, ...] = (
     (
         "box/windows/agentspace-dcv.ps1",
         "try { $process.Kill() } finally { $process.Dispose() }",
         1,
-        "The number is the one `sc queryex` gave a moment before, and neither a handle nor a start time is taken: a "
-        "window of milliseconds, and nothing else is known to be wrong. A card is to mend it; no test host has a DCV "
-        "server to show a change on.",
+        (
+            "The number is the one `sc queryex` gave a moment before, and neither a handle nor a start time is taken: a "
+            "window of milliseconds, and nothing else is known to be wrong. A card is to mend it; no test host has a DCV "
+            "server to show a change on."
+        ),
     ),
     (
         "conformance/lease-cli/provision-standin.ps1",
@@ -124,8 +131,10 @@ SOUND = (
         "box/tests/test_agentspace_disk.py",
         "os.kill(pid, signal.SIGKILL)",
         1,
-        "The number is the stand-in's parent, whose command line was just read to be the script under test: it runs and "
-        "waits for the stand-in.",
+        (
+            "The number is the stand-in's parent, whose command line was just read to be the script under test: it runs and "
+            "waits for the stand-in."
+        ),
     ),
     (
         "box/tests/test_agentspace_disk.py",
@@ -216,8 +225,10 @@ SOUND = (
         "crates/agentspace-driver-ec2/tests/common/clients.rs",
         "TerminateProcess(self.handle, 1);",
         1,
-        "The handle is opened as soon as a stand-in writes the number of a child it started. Those children run until "
-        "they are ended, so each still had its number; neither its image nor its start time is checked.",
+        (
+            "The handle is opened as soon as a stand-in writes the number of a child it started. Those children run until "
+            "they are ended, so each still had its number; neither its image nor its start time is checked."
+        ),
     ),
     (
         "crates/agentspace-detach/tests/spec_detach.rs",
@@ -255,7 +266,7 @@ SOUND = (
 
 # The lines that another story of the same turn mends, so that no order of merges can break the check. Each entry has a
 # SOUND entry's form, and goes once that story is merged. v1.18-T01's five went on 2026-12-28 (D239 P3).
-MENDED = ()
+MENDED: tuple[Entry, ...] = ()
 
 
 class Unreadable(Exception):
@@ -263,21 +274,21 @@ class Unreadable(Exception):
 
 
 class Hit:
-    def __init__(self, line, what, quoted=False):
+    def __init__(self, line: int, what: str, quoted: bool = False) -> None:
         self.line, self.what, self.quoted = line, what, quoted
 
 
-def blank(chars, start, end):
+def blank(chars: list[str], start: int, end: int) -> None:
     for i in range(start, min(end, len(chars))):
         if chars[i] != "\n":
             chars[i] = " "
 
 
-def line_of(text, pos):
+def line_of(text: str, pos: int) -> int:
     return text.count("\n", 0, pos) + 1
 
 
-def words(view, hits):
+def words(view: str, hits: list[Hit]) -> None:
     """The rules of a word, over a file that is no PowerShell: there it stands in a string that PowerShell is given."""
     stop = re.compile(r"\b%s\b(?!.*-In)" % SP, re.I), "`%s` without -InputObject" % SP
     for rule, what in WORD_RULES + (stop,):
@@ -299,9 +310,10 @@ SH_COMMAND = re.compile(
 BANG = re.compile(r"""(?<![\w$])([A-Za-z_]\w*)=["']?\$\{?!""")
 
 
-def sh_words(text, pos, outer):
+def sh_words(text: str, pos: int, outer: str) -> list[str]:
     """The words of the simple command from `pos`, up to what ends it."""
-    out, n = [], len(text)
+    out: list[str] = []
+    n = len(text)
     while True:
         while pos < n and text[pos] in " \t":
             pos += 1
@@ -336,7 +348,7 @@ def sh_words(text, pos, outer):
         out.append(text[start:pos])
 
 
-def shell_rules(view, hits, string=False, line=0):
+def shell_rules(view: str, hits: list[Hit], string: bool = False, line: int = 0) -> None:
     """`view` is a shell text with its comments blanked, or, with `string`, what a Python or Rust string holds. `line`
     is the number of lines before it."""
     own = set(BANG.findall(view))
@@ -359,7 +371,9 @@ def shell_rules(view, hits, string=False, line=0):
         # A word after `kill` that is no option, number or variable is prose.
         if not re.match(r"""["'\\]*[-$%{`\d]""", args[0]):
             continue
-        targets, signal, ended, i = [], None, False, 0
+        targets: list[str] = []
+        signal: str | None = None
+        ended, i = False, 0
         while i < len(args):
             word = args[i].strip("\"'\\")
             if not ended and word == "--":
@@ -386,13 +400,13 @@ def shell_rules(view, hits, string=False, line=0):
             break
 
 
-def shell_in_string(text, start, end, hits):
+def shell_in_string(text: str, start: int, end: int, hits: list[Hit]) -> None:
     """Shell's rules over what the string literal text[start:end] holds."""
     body = re.sub(r"""\A[A-Za-z]*\#*(\"\"\"|'''|"|')|(\"\"\"|'''|"|')\#*\Z""", "", text[start:end])
     shell_rules(body.replace('\\"', '"'), hits, True, line_of(text, start) - 1)
 
 
-def shell_view(text):
+def shell_view(text: str) -> str:
     """The text with its comments blanked. A here-document's body is taken line by line."""
     chars, quote, heredoc, pos = list(text), "", None, 0
     for line in text.split("\n"):
@@ -430,13 +444,13 @@ def shell_view(text):
 # ---------------------------------------------------------------------------------------------------------------------
 
 
-def ps_scan(text):
+def ps_scan(text: str) -> tuple[str, str, bytearray]:
     """Three views of the same length: `plain` has no comments; `code` has no comments and no string's content, but a
     here-string's own code, since one is often a script; `quoted` marks what lies inside an ordinary quoted string."""
     plain, code, quoted = list(text), list(text), bytearray(len(text))
     n = len(text)
 
-    def block(pos, depth_end):
+    def block(pos: int, depth_end: bool) -> int:
         """Code from `pos`. With `depth_end`, up to the `)` that closes a `$(`."""
         depth = 0
         while pos < n:
@@ -492,7 +506,7 @@ def ps_scan(text):
             pos += 1
         return pos
 
-    def string(pos):
+    def string(pos: int) -> int:
         start = pos
         while pos < n:
             if text[pos] == "`" or text.startswith('""', pos):
@@ -521,9 +535,9 @@ BY_NUMBER = re.compile(
 )
 
 
-def ps_functions(code):
+def ps_functions(code: str) -> list[tuple[str, int, int]]:
     """The name and body's span of each function."""
-    out = []
+    out: list[tuple[str, int, int]] = []
     for m in re.finditer(r"(?<![\w-])(?:function|filter)[ \t]+([\w:-]+)[^{]*\{", code, re.I):
         depth, pos = 1, m.end()
         while pos < len(code) and depth:
@@ -533,7 +547,7 @@ def ps_functions(code):
     return out
 
 
-def ps_rules(text, hits):
+def ps_rules(text: str, hits: list[Hit]) -> None:
     plain, code, quoted = ps_scan(text)
     # A statement that goes on in the next line is read as one line.
     plain, code = (re.sub(r"`\n|(?<=\|)[ \t]*\n", lambda m: " " * len(m.group()), view) for view in (plain, code))
@@ -558,11 +572,11 @@ def ps_rules(text, hits):
 
     functions = ps_functions(code)
 
-    def scope(pos):
+    def scope(pos: int) -> tuple[int, int]:
         inside = [(a, b) for _, a, b in functions if a <= pos < b]
         return max(inside) if inside else (0, len(code))
 
-    def bare(name, start, end):
+    def bare(name: str, start: int, end: int) -> bool:
         """Whether `name`, got in code[start:end], was got by number with no handle or start time taken since."""
         given = None
         for a in re.finditer(
@@ -583,7 +597,7 @@ def ps_rules(text, hits):
         held = re.search(r"%s\.(?:Handle|SafeHandle|StartTime)\b" % name, value, re.I)
         return bool(by_number) and not held
 
-    sources = []
+    sources: list[str] = []
     for fname, a, b in functions:
         for r in re.finditer(r"(?<![\w$-])return\b([^\n;}]*)", code[a:b], re.I):
             value = r.group(1).strip()
@@ -619,7 +633,7 @@ def ps_rules(text, hits):
 # ---------------------------------------------------------------------------------------------------------------------
 
 
-def python_rules(text, hits):
+def python_rules(text: str, hits: list[Hit]) -> None:
     try:
         tree = ast.parse(text)
         tokens = list(tokenize.generate_tokens(io.StringIO(text).readline))
@@ -637,14 +651,15 @@ def python_rules(text, hits):
         # A string that is a whole statement is documentation and no code.
         if isinstance(node, ast.Expr) and isinstance(node.value, ast.Constant) and isinstance(node.value.value, str):
             a, b = (
-                starts[n - 1] + len(lines[n - 1].encode()[:c].decode(errors="ignore"))
+                starts[n - 1] + len(lines[n - 1].encode()[:c].decode(errors="ignore"))  # pyright: ignore[reportOptionalOperand]  # ast.parse sets both ends
                 for n, c in ((node.lineno, node.col_offset), (node.end_lineno, node.end_col_offset))
             )
             blank(chars, a, b)
     view = "".join(chars)
     words(view, hits)
 
-    spans, depth, begun = [], 0, 0
+    spans: list[tuple[int, int]] = []
+    depth, begun = 0, 0
     for token in tokens:
         a, b = (starts[row - 1] + col for row, col in (token.start, token.end))
         kind = tokenize.tok_name[token.type]
@@ -666,14 +681,15 @@ def python_rules(text, hits):
             if not re.match(r"\s*(?:os\.getpid\(\)|[\w.]+\.pid)\s*[,)]|[^,\n]*,\s*0\s*\)", args):
                 hits.append(Hit(line_of(text, a + m.start()), "A kill by number in Python that a string holds"))
 
-    modules, kills = {"os"}, set()
+    modules = {"os"}
+    kills: set[str] = set()
     for node in ast.walk(tree):
         if isinstance(node, ast.Import):
             modules.update(a.asname for a in node.names if a.name == "os" and a.asname)
         if isinstance(node, ast.ImportFrom) and node.module == "os":
             kills.update(a.asname or a.name for a in node.names if a.name in ("kill", "killpg"))
 
-    def is_kill(node):
+    def is_kill(node: ast.expr) -> bool:
         if isinstance(node, ast.Attribute):
             return node.attr in ("kill", "killpg") and isinstance(node.value, ast.Name) and node.value.id in modules
         return isinstance(node, ast.Name) and node.id in kills
@@ -685,14 +701,14 @@ def python_rules(text, hits):
             if isinstance(node.iter, (ast.Tuple, ast.List)) and any(map(is_kill, node.iter.elts)):
                 kills.add(node.target.id)
 
-    def program(node):
+    def program(node: ast.expr) -> str | None:
         if isinstance(node, ast.Constant) and isinstance(node.value, str):
             name = node.value.rsplit("/", 1)[-1]
             return name if name in ("kill", PK, KA) else None
         return None
 
     for node in ast.walk(tree):
-        argv = [node] if isinstance(node, ast.List) else []
+        argv: list[ast.List] | list[ast.Tuple] = [node] if isinstance(node, ast.List) else []
         if isinstance(node, ast.Call):
             called = node.func.attr if isinstance(node.func, ast.Attribute) else getattr(node.func, "id", "")
             if called in ("run", "Popen", "call", "check_call", "check_output"):
@@ -721,7 +737,7 @@ RUST_TOKEN = re.compile(
 )
 
 
-def rust_views(text):
+def rust_views(text: str) -> tuple[str, str]:
     """`plain` has no comments; `code` has no comments and no string's content."""
     plain, code, pos = list(text), list(text), 0
     while True:
@@ -745,7 +761,7 @@ def rust_views(text):
             blank(code, m.start() + 1, m.end() - 1)
 
 
-def rust_rules(text, hits):
+def rust_rules(text: str, hits: list[Hit]) -> None:
     plain, code = rust_views(text)
     words(plain, hits)
     for m in RUST_TOKEN.finditer(plain):
@@ -775,17 +791,23 @@ def rust_rules(text, hits):
             )
 
 
-def cmd_rules(text, hits):
+def cmd_rules(text: str, hits: list[Hit]) -> None:
     words("\n".join("" if re.match(r"\s*@?\s*(::|rem\b)", line, re.I) else line for line in text.split("\n")), hits)
 
 
-def sh_file(text, hits):
+def sh_file(text: str, hits: list[Hit]) -> None:
     view = shell_view(text)
     words(view, hits)
     shell_rules(view, hits)
 
 
-RULES = {"ps": ps_rules, "python": python_rules, "rust": rust_rules, "cmd": cmd_rules, "shell": sh_file}
+RULES: dict[str, Callable[[str, list[Hit]], None]] = {
+    "ps": ps_rules,
+    "python": python_rules,
+    "rust": rust_rules,
+    "cmd": cmd_rules,
+    "shell": sh_file,
+}
 
 
 # ---------------------------------------------------------------------------------------------------------------------
@@ -793,24 +815,24 @@ RULES = {"ps": ps_rules, "python": python_rules, "rust": rust_rules, "cmd": cmd_
 # ---------------------------------------------------------------------------------------------------------------------
 
 
-def tracked(folder):
+def tracked(folder: Path) -> list[str]:
     if (folder / ".git").exists():
-        r = subprocess.run(["git", "-C", str(folder), "ls-files", "-z"], capture_output=True)
+        r = subprocess.run(["git", "-C", str(folder), "ls-files", "-z"], capture_output=True, check=False)
         if r.returncode:
             raise Unreadable("`git ls-files` failed")
         return sorted(os.fsdecode(p) for p in r.stdout.split(b"\0") if p)
 
-    def failed(error):
+    def failed(error: OSError) -> NoReturn:
         raise Unreadable("A folder could not be listed: %s" % type(error).__name__)
 
-    out = []
+    out: list[str] = []
     for root, dirs, files in os.walk(folder, onerror=failed):
         dirs[:] = [d for d in dirs if d not in (".git", "target")]
         out.extend((Path(root) / f).relative_to(folder).as_posix() for f in files)
     return sorted(out)
 
 
-def language(path, name):
+def language(path: Path, name: str) -> str | None:
     suffix = os.path.splitext(name)[1].lower()
     if suffix:
         return SUFFIXES.get(suffix)
@@ -824,7 +846,7 @@ def language(path, name):
     return None
 
 
-def read(path):
+def read(path: Path) -> str:
     data = path.read_bytes()
     if data.startswith((b"\xff\xfe", b"\xfe\xff")):
         text = data.decode("utf-16", errors="replace")
@@ -836,9 +858,10 @@ def read(path):
     return text.replace("\r\n", "\n").replace("\r", "\n")
 
 
-def check(folder, out=print):
-    problems, broken, count = [], 0, 0
-    used = {}
+def check(folder: Path, out: Callable[[str], object] = print) -> int:
+    problems: list[str] = []
+    broken, count = 0, 0
+    used: dict[tuple[str, int], int] = {}
     for name in tracked(folder):
         path = folder / name
         try:
@@ -849,7 +872,7 @@ def check(folder, out=print):
                 continue
             count += 1
             text = read(path)
-            hits = []
+            hits: list[Hit] = []
             RULES[kind](text, hits)
         except (OSError, Unreadable, RecursionError) as error:
             reason = error.args[0] if isinstance(error, Unreadable) else type(error).__name__
@@ -857,7 +880,7 @@ def check(folder, out=print):
             broken += 1
             continue
         lines = text.split("\n")
-        by_line = {}
+        by_line: dict[int, list[Hit]] = {}
         for hit in hits:
             by_line.setdefault(hit.line, []).append(hit)
         for n in sorted(by_line):
@@ -897,7 +920,7 @@ def check(folder, out=print):
     return 1 if problems else 0
 
 
-def main(argv):
+def main(argv: list[str]) -> int:
     if len(argv) > 1 or (argv and argv[0].startswith("-")):
         print("Usage: check-kill-by-number.py [<folder>]", file=sys.stderr)
         return 2
@@ -914,7 +937,7 @@ def main(argv):
 
 if __name__ == "__main__":
     try:
-        sys.stdout.reconfigure(errors="backslashreplace")
+        sys.stdout.reconfigure(errors="backslashreplace")  # pyright: ignore[reportAttributeAccessIssue, reportUnknownMemberType]  # A real one has it
     except AttributeError:
         pass
     sys.exit(main(sys.argv[1:]))

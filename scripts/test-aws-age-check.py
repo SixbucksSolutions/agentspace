@@ -41,6 +41,7 @@ import time
 import types
 import unittest
 from pathlib import Path
+from typing import Any
 
 sys.dont_write_bytecode = True
 
@@ -61,11 +62,11 @@ AWS_VERBS = frozenset(
     disassociate download enable estimate execute export filter generate get import initiate invoke
     list modify monitor publish purge put reboot receive register reject release remove replace
     request reset resume revoke run search send set simulate start stop subscribe suspend tag
-    terminate unassign unmonitor unsubscribe untag update upload validate verify wait""".split()
+    terminate unassign unmonitor unsubscribe untag update upload validate verify wait""".split()  # noqa: SIM905  # A block of words is easier to read than a list of them
 )
 
 # Services whose name, written beside an operation, is a call.
-AWS_SERVICES = (
+AWS_SERVICES = (  # noqa: SIM905  # A block of words is easier to read than a list of them
     "autoscaling budgets ce cloudformation cloudwatch configure dynamodb ec2 ec2-instance-connect "
     "elbv2 events iam kms lambda logs organizations pricing route53 s3 s3api scheduler "
     "secretsmanager service-quotas signin sns sqs ssm sso sts"
@@ -253,7 +254,7 @@ def waiter_of(args_text, code, before):
     name = re.fullmatch(r"&?\s*(\w+)", args_text or "")
     if name:
         found = None
-        for found in re.finditer(r"\blet\s+" + name.group(1) + r'\s*=\s*&?\[\s*"([a-z0-9-]+)"', code[:before]):
+        for found in re.finditer(r"\blet\s+" + name.group(1) + r'\s*=\s*&?\[\s*"([a-z0-9-]+)"', code[:before]):  # noqa: B007  # The last one is read after the loop
             pass
         if found:
             return found.group(1)
@@ -298,6 +299,7 @@ def scan_taught_calls(name, code, bare, add, problems):
             if not is_operation(operation):
                 continue
             if operation == "wait":
+                assert index is not None
                 waiter = waiter_of(args[index + 1] if len(args) > index + 1 else None, code, at)
                 if not waiter:
                     problems.append("{}:{}: A wait whose waiter cannot be read".format(name, line_of(code, at)))
@@ -334,13 +336,13 @@ def scan_call_blocks(name, code, bare, add, problems, untaught):
                 add(service, operation, name)
             continue
         const = None
-        for const in re.finditer(
+        for const in re.finditer(  # noqa: B007  # The last one is read after the loop
             r"\bconst\s+" + re.escape(fields.get("operation", "")) + r'\s*:\s*&str\s*=\s*"([^"]+)"',
             code[: found.start()],
         ):
             pass
         holder = None
-        for holder in re.finditer(r"\bfn\s+(\w+)|\blet\s+(\w+)\s*=\s*(?:move\s*)?\|", head):
+        for holder in re.finditer(r"\bfn\s+(\w+)|\blet\s+(\w+)\s*=\s*(?:move\s*)?\|", head):  # noqa: B007  # The last one is read after the loop
             pass
         if service and const:
             add(service, const.group(1), name)
@@ -477,22 +479,22 @@ PINNED = {
     "sts assume-role": (SIGN_IN, 1),
     "sts get-caller-identity": (SIGN_IN, 1),
 }
-for _op in (
+for _op in (  # noqa: SIM905  # A block of words is easier to read than a list of them
     "attach-volume create-tags create-volume delete-tags delete-volume describe-availability-zones "
     "describe-instance-type-offerings describe-instances describe-volumes detach-volume "
     "describe-volumes-modifications modify-volume start-instances stop-instances"
 ).split():
     PINNED["ec2 " + _op] = (SIGN_IN, 1)
 PINNED["ec2 wait instance-stopped"] = (SIGN_IN, 1)
-for _op in (
+for _op in (  # noqa: SIM905  # A block of words is easier to read than a list of them
     "create-role delete-role delete-role-policy detach-role-policy get-role get-role-policy "
     "list-attached-role-policies list-role-policies put-role-policy update-assume-role-policy "
     "update-role"
 ).split():
     PINNED["iam " + _op] = (SIGN_IN, 1)
-for _op in "delete-message get-queue-url receive-message".split():
+for _op in "delete-message get-queue-url receive-message".split():  # noqa: SIM905  # A block of words is easier to read than a list of them
     PINNED["sqs " + _op] = (SIGN_IN, 1)
-for _op in "describe-instance-information get-command-invocation get-parameter start-session".split():
+for _op in "describe-instance-information get-command-invocation get-parameter start-session".split():  # noqa: SIM905  # A block of words is easier to read than a list of them
     PINNED["ssm " + _op] = (SIGN_IN, 1)
 
 
@@ -582,7 +584,7 @@ def live_things():
 HOST_ROLE_END = "-Role-1A2B3C4D5E6F"
 
 
-def a_role(**more):
+def a_role(**more) -> dict[str, Any]:
     return dict({"trust": {}, "policies": {}, "attached": [], "description": ""}, **more)
 
 
@@ -608,7 +610,7 @@ def iso(seconds):
     return time.strftime("%Y-%m-%dT%H:%M:%S+00:00", time.gmtime(seconds))
 
 
-def read_json(path, default):
+def read_json(path, default) -> Any:  # Any: a JSON document
     try:
         return json.loads(Path(path).read_text(encoding="utf-8"))
     except FileNotFoundError:
@@ -629,7 +631,7 @@ def write_json(path, value):
             time.sleep(0.02)
 
 
-def new_state():
+def new_state() -> dict[str, Any]:
     return dict(
         {
             "serial": 0,
@@ -674,7 +676,7 @@ def usage(message):
 # A value of "0" is a switch, "1" one value, "+" one or more.
 def spec(needs="", may="", output=True):
     def read(text):
-        return dict((w.split(":")[0], w.split(":")[1]) for w in text.split())
+        return {w.split(":")[0]: w.split(":")[1] for w in text.split()}
 
     return read(needs), read(may), output
 
@@ -841,7 +843,7 @@ def template_shape(path):
     try:
         text = Path(path).read_text(encoding="utf-8")
     except OSError:
-        raise Refusal("Invalid template path", 255)
+        raise Refusal("Invalid template path", 255) from None
     types = set(re.findall(r"AWS::[A-Za-z0-9]+::[A-Za-z0-9]+", text))
     parameters = {}
     if text.lstrip().startswith("{"):
@@ -866,8 +868,8 @@ class StandIn:
     def __init__(self, folder, argv, env):
         self.folder, self.argv, self.env = Path(folder), argv, env
         self.id = secrets.token_hex(8)
-        self.state = read_json(self.folder / "state.json", None) or new_state()
-        self.faults = read_json(self.folder / "faults.json", [])
+        self.state: dict[str, Any] = read_json(self.folder / "state.json", None) or new_state()
+        self.faults: list[dict[str, Any]] = read_json(self.folder / "faults.json", [])
 
     def save(self):
         write_json(self.folder / "state.json", self.state)
@@ -904,7 +906,7 @@ class StandIn:
         if not WINDOWS:
             entry["pgrp"] = os.getpgrp()
         try:
-            kind, region, profile, options, waiter = parse_call(self.argv)
+            kind, region, profile, options, _waiter = parse_call(self.argv)
         except Refusal as refusal:
             entry["kind"] = None
             self.log(entry)
@@ -969,7 +971,7 @@ class StandIn:
         self.state = read_json(self.folder / "state.json", self.state)
 
     def do(self, kind, region, profile, options, fault):
-        one = dict((k, v[0]) for k, v in options.items() if v)
+        one = {k: v[0] for k, v in options.items() if v}
         stack = one.get("stack-name", "")
         action = fault.get("do") if fault else None
         if action == "error":
@@ -1047,6 +1049,7 @@ class StandIn:
         return "arn:" + "aws:sns:{}:{}:{}".format(region, ACCOUNT, name)
 
     def queue_by_url(self, url, operation):
+        assert self.region
         name = self.region + "/" + url.rsplit("/", 1)[-1]
         if name not in self.state["queues"]:
             raise aws_error(
@@ -1074,9 +1077,9 @@ class StandIn:
         self.state["seen"].append(one["message-deduplication-id"])
         dropped = new and self.state["denied"] > 0
         self.state["denied"] -= dropped
-        for queue in [self.state["queues"][name]] if new and not dropped else []:
+        for to in [self.state["queues"][name]] if new and not dropped else []:
             number = self.serial()
-            queue["messages"].append(
+            to["messages"].append(
                 {"MessageId": "m%d" % number, "ReceiptHandle": "r%d" % number, "Body": one["message"]}
             )
         return {"MessageId": "m%d" % self.serial(), "SequenceNumber": "1"}
@@ -1095,7 +1098,6 @@ class StandIn:
         if len(kept) == len(queue["messages"]):
             raise aws_error("ReceiptHandleIsInvalid", "delete-message", "The handle is not valid.")
         queue["messages"] = kept
-        return None
 
     # CloudFormation.
     def find_stack(self, name):
@@ -1135,7 +1137,7 @@ class StandIn:
             "EventId": "e%d" % number,
             "StackName": name,
             "LogicalResourceId": logical or name,
-            "PhysicalResourceId": stack["id"] if not logical else logical,
+            "PhysicalResourceId": logical or stack["id"],
             "ResourceType": "AWS::CloudFormation::Stack" if not logical else "AWS::SNS::Topic",
             "Timestamp": iso(time.time()),
             "ResourceStatus": status,
@@ -1309,7 +1311,7 @@ class StandIn:
         return {"Stacks": [self.describe_one(name, stack)]}
 
     def do_cloudformation_describe_stack_events(self, region, one, options, fault):
-        name, stack = self.find_stack(one["stack-name"])
+        _name, stack = self.find_stack(one["stack-name"])
         if not stack:
             raise self.no_stack("describe-stack-events", one["stack-name"])
         return {"StackEvents": stack["events"]}
@@ -1317,7 +1319,7 @@ class StandIn:
     def do_cloudformation_delete_stack(self, region, one, options, fault):
         name, stack = self.find_stack(one["stack-name"])
         if not stack:
-            return None
+            return
         if stack["status"].startswith("UPDATE") and "IN_PROGRESS" in stack["status"]:
             raise aws_error(
                 "ValidationError",
@@ -1332,7 +1334,7 @@ class StandIn:
         if fault and "message" in fault:
             self.event(name, stack, "DELETE_IN_PROGRESS", "User Initiated")
             self.event(name, stack, "DELETE_FAILED", fault["message"], "Resource")
-        return None
+        return
 
     def do_cloudformation_wait(self, region, one, options, fault, waiter):
         name, stack = self.find_stack(one["stack-name"])
@@ -1342,17 +1344,17 @@ class StandIn:
                 self.step(stack)
             if stack and stack["status"] == "GONE":
                 self.remove_stack(name)
-                return None
+                return
             if stack:
                 raise failed
-            return None
+            return
         if not stack:
             raise failed
         while stack.get("next"):
             self.step(stack)
         if not stack["status"].endswith("_COMPLETE"):
             raise failed
-        return None
+        return
 
     # EC2.
     def do_ec2_describe_availability_zones(self, region, one, options):
@@ -1498,7 +1500,7 @@ class StandIn:
     def do_ec2_create_volume(self, region, one, options):
         text = " ".join(options["tag-specifications"])
         if text.lstrip().startswith("["):
-            tags = dict((t["Key"], t["Value"]) for s in json.loads(text) for t in s["Tags"])
+            tags = {t["Key"]: t["Value"] for s in json.loads(text) for t in s["Tags"]}
         else:
             tags = dict(re.findall(r"\{Key=([^,}]+),Value=([^}]*)\}", text))
         key = resource_id("vol", self.serial())
@@ -1580,7 +1582,6 @@ class StandIn:
                 self.step(instance, "state")
             if instance["state"] != "stopped":
                 raise Refusal("Waiter InstanceStopped failed: Max attempts exceeded", 255)
-        return None
 
     # Systems Manager.
     def do_ssm_get_parameter(self, region, one, options, profile):
@@ -1635,7 +1636,6 @@ class StandIn:
         sys.stdout.flush()
         # The stream stays open until its reader goes.
         sys.stdin.buffer.read()
-        return None
 
     # IAM.
     def role(self, name, operation):
@@ -1647,7 +1647,7 @@ class StandIn:
         try:
             return json.loads(text)
         except ValueError:
-            raise aws_error("MalformedPolicyDocument", "put-role-policy", "Not JSON.")
+            raise aws_error("MalformedPolicyDocument", "put-role-policy", "Not JSON.") from None
 
     def do_iam_create_role(self, region, one, options):
         name = one["role-name"]
@@ -1751,7 +1751,7 @@ def takes(file):
             import msvcrt
 
             file.seek(0)
-            msvcrt.locking(file.fileno(), msvcrt.LK_NBLCK, 1)
+            msvcrt.locking(file.fileno(), msvcrt.LK_NBLCK, 1)  # pyright: ignore[reportAttributeAccessIssue]  # Windows alone has it
         else:
             import fcntl
 
@@ -1767,7 +1767,7 @@ def lets_go(file):
         import msvcrt
 
         file.seek(0)
-        msvcrt.locking(file.fileno(), msvcrt.LK_UNLCK, 1)
+        msvcrt.locking(file.fileno(), msvcrt.LK_UNLCK, 1)  # pyright: ignore[reportAttributeAccessIssue]  # Windows alone has it
 
 
 @contextlib.contextmanager
@@ -1848,7 +1848,8 @@ def drive(check, argv):
     import importlib.util
 
     spec = importlib.util.spec_from_file_location("aws_age_check", check)
-    module = importlib.util.module_from_spec(spec)
+    assert spec and spec.loader
+    module: Any = importlib.util.module_from_spec(spec)  # Any: the check, one of whose functions is put aside
     spec.loader.exec_module(module)
     by_process = module.run_process
 
@@ -1915,7 +1916,7 @@ CONTROL_REFUSED = {
 }
 
 
-@functools.lru_cache(maxsize=None)
+@functools.cache
 def compiled():
     """The folder of the stand-in alone, compiled once for each process, since a run starts it some
     hundred times: this file up to here, without the modules that only the tests use. The folder goes
@@ -2069,7 +2070,9 @@ class Bench:
     def start(self, *args, stdout=None, **knobs):
         out = open(self.folder / "stdout", "wb")
         err = open(self.folder / "stderr", "wb")
-        extra = {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP} if WINDOWS else {"start_new_session": True}
+        extra: dict[str, Any] = (  # Any: what Popen takes
+            {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP} if WINDOWS else {"start_new_session": True}  # pyright: ignore[reportAttributeAccessIssue]  # Windows alone has it
+        )
         started = self.check
         if not self.processes:
             started = self.folder / "drive.py"
@@ -2094,7 +2097,7 @@ class Bench:
         except subprocess.TimeoutExpired:
             process.kill()
             process.wait()
-            raise AssertionError("The check did not end within {} seconds".format(timeout))
+            raise AssertionError("The check did not end within {} seconds".format(timeout)) from None
         return Result(self, code)
 
     def run(self, *args, **knobs):
@@ -2163,7 +2166,7 @@ class Result:
             if not found:
                 continue
             verdict, hours, minutes, rest = found.groups()
-            for kind, case, route in listed:
+            for kind, case, _route in listed:
                 head = "{}, {}, ".format(kind, case)
                 if rest.startswith(head):
                     tail = rest[len(head) :]
@@ -2220,11 +2223,12 @@ def leaks(result):
     return found
 
 
-def load_check(path=CHECK):
+def load_check(path=CHECK) -> Any:  # Any: the check as a module
     """The check as a module, for what is asked of it without a run. Importing it does nothing."""
     import importlib.util
 
     spec = importlib.util.spec_from_file_location("aws_age_check", path)
+    assert spec and spec.loader
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
@@ -2679,6 +2683,7 @@ class WholeRunTests(Base):
         self.assertLess(at, deleted)
         self.assertGreater(at, next(n for n, line in enumerate(result.lines) if ": iam delete-role, " in line))
         now = time.gmtime()
+        assert result.run
         month, day, hour = (int(result.run[at : at + 2]) for at in (0, 2, 4))
         self.assertEqual((month, day), (now.tm_mon, now.tm_mday), "The run is named by the UTC day")
         self.assertIn((now.tm_hour - hour) % 24, (0, 1), "And by the UTC hour")
@@ -3201,7 +3206,7 @@ class RefusalTests(Base):
         result = Bench(self, faults=faults).run()
         self.clean(result)
         self.assertEqual(result.code, 1, result.brief())
-        for kind, code, message in table:
+        for kind, code, _message in table:
             self.assertEqual(result.verdict(kind), ["Refused"], "{} {}\n{}".format(kind, code, result.brief()))
         return result
 
@@ -3845,7 +3850,7 @@ class ProfileTests(Base):
         self.assertEqual(bench.calls("sts assume-role"), [])
         self.assertEqual([e["vars"] for e in bench.calls() if e["vars"]], [])
         cases, _ = result.cases()
-        for (kind, case), rows in cases.items():
+        for (kind, _case), rows in cases.items():
             if kind in ("cloudformation deploy", "cloudformation delete-stack"):
                 self.assertEqual((rows[0][0], rows[0][2]), ("Worked", "as the sign-in"), result.brief())
         self.nothing_left(result)
@@ -3979,6 +3984,7 @@ class DryRunTests(Base):
         for line in result.lines:
             found = re.match(r"^(settings|sign-in|agentspace-stacks|agentspace-run-command): aws (.+)$", line)
             self.assertTrue(found, "Not '<route>: aws <arguments>': " + line)
+            assert found
             calls.append((found.group(1), found.group(2).split()))
         for kind, route, _cases in [(c["kind"], c["route"], c["cases"]) for c in load_list()["calls"]]:
             words = kind.split(" ")
@@ -3991,7 +3997,7 @@ class SignalTests(Base):
 
     def signals(self):
         if WINDOWS:
-            return [signal.CTRL_BREAK_EVENT]
+            return [signal.CTRL_BREAK_EVENT]  # pyright: ignore[reportAttributeAccessIssue]  # Windows alone has it
         return [signal.SIGINT, signal.SIGTERM, signal.SIGHUP]
 
     def send(self, process, number):
@@ -4190,7 +4196,7 @@ class UnexpectedTests(Base):
         bench = Bench(self)
         old = "    def remove_disks(self):\n"
         bench.plant(old, old + "        raise KeyError()\n")
-        result = CleanUpTests.cleaned(self, bench=bench, roles={CleanUpTests.OWN: a_role()})
+        result = CleanUpTests.cleaned(self, bench=bench, roles={CleanUpTests.OWN: a_role()})  # pyright: ignore[reportArgumentType]  # It takes any test
         self.assertIn("Unexpected error: KeyError", result.lines, result.brief())
         self.assertEqual(result.code, 1, result.brief())
         self.nothing_left(result)
@@ -4198,6 +4204,7 @@ class UnexpectedTests(Base):
     def test_a_line_that_cannot_be_written(self):
         bench = Bench(self)
         process = bench.start(stdout=subprocess.PIPE)
+        assert process.stdout
         self.assertIn(b" in us-east-1, begun ", process.stdout.readline())
         process.stdout.close()
         result = bench.finish(process)
@@ -4274,7 +4281,7 @@ class MaskTests(Base):
                 raise AssertionError("A planted message would be cut")
             if n < len(self.CARRIERS):
                 kind = self.CARRIERS[n]
-                rule = {"kind": kind, "do": "error", "code": "AccessDenied", "message": message}
+                rule: dict[str, Any] = {"kind": kind, "do": "error", "code": "AccessDenied", "message": message}
                 if not kind.startswith("iam"):
                     # The run's name is filled only from a call that names the run.
                     rule["message"] = message.replace(named, " in ")
@@ -4423,7 +4430,7 @@ class WindowsUnitTests(Base):
 
         def popen(_command, **options):
             asked.update(options)
-            raise OSError()
+            raise OSError
 
         module.WINDOWS = True
         module.subprocess = types.SimpleNamespace(
@@ -4460,6 +4467,7 @@ class EndingTests(Base):
         other = subprocess.Popen(self.command(others), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE)
         self.addCleanup(other.wait)
         self.addCleanup(end_all, others)
+        assert other.stdout
         self.addCleanup(other.stdout.close)
         other.stdout.readline()
         with self.assertRaises(module.Cut):
@@ -4802,9 +4810,11 @@ if __name__ == "__main__":
     # writes down which numbers it would have ended.
     BY_NUMBER = (
         "        left = gone(self.aws)\n        if left:\n",
-        "        left = gone(self.aws)\n        for entry in self.log():\n"
-        "            with open(Path(tempfile.gettempdir()) / 'would-end', 'a') as out:\n"
-        "                print(entry['pid'], file=out)\n        if left:\n",
+        (
+            "        left = gone(self.aws)\n        for entry in self.log():\n"
+            "            with open(Path(tempfile.gettempdir()) / 'would-end', 'a') as out:\n"
+            "                print(entry['pid'], file=out)\n        if left:\n"
+        ),
     )
 
     def small(self, more="", loosened=None, args=("--jobs", "2")):
@@ -4886,7 +4896,7 @@ if __name__ == "__main__":
     def test_beside_others(self):
         code, out = self.small(args=("--jobs", "2", "--beside-others"))
         self.assertEqual(code, 0, out)
-        count, harmed = re.search(r"\nOthers: (\d+) processes ran beside the test, (\d+) harmed\s*$", out).groups()
+        count, harmed = re.search(r"\nOthers: (\d+) processes ran beside the test, (\d+) harmed\s*$", out).groups()  # pyright: ignore[reportOptionalMemberAccess]  # With none, the test fails
         self.assertGreater(int(count), 8, out)
         self.assertEqual(harmed, "0", out)
 
@@ -4918,7 +4928,7 @@ class ZzNoStandInLeftTests(unittest.TestCase):
 
 # A test sends Ctrl+Break. On Windows that goes to processes of the sender's console, so each process that
 # runs tests MUST have a console that nothing else is on: not the person's, and not another run's.
-OWN_CONSOLE = {"creationflags": subprocess.CREATE_NO_WINDOW} if WINDOWS else {}
+OWN_CONSOLE = {"creationflags": subprocess.CREATE_NO_WINDOW} if WINDOWS else {}  # pyright: ignore[reportAttributeAccessIssue]  # Windows alone has it
 
 LAST = "ZzNoStandInLeftTests"
 # The longest tests start first, so that none is left to run alone at the end.
@@ -4969,6 +4979,7 @@ def units_of(module):
     tests of a class that shares one run are one list."""
     units, last = [], []
     for suite in unittest.defaultTestLoader.loadTestsFromModule(module):
+        assert isinstance(suite, unittest.TestSuite)
         tests = list(suite)
         names = [name_of(test) for test in tests]
         if names and names[0].startswith(LAST):
@@ -5006,6 +5017,7 @@ def side_by_side(module, jobs, verbose):
         # No test takes near this long. The worker goes by its handle, and then fails what it was asked.
         limit = threading.Timer(900, process.kill)
         limit.start()
+        answer: dict[str, Any]
         try:
             process.stdin.write(json.dumps(unit) + "\n")
             process.stdin.flush()

@@ -25,6 +25,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from typing import Any
 
 sys.dont_write_bytecode = True
 
@@ -38,8 +39,9 @@ PWSH = shutil.which("pwsh")
 ARM = ("v0651-arm-01a", "v0651-arm-01b")
 
 
-def load(name, path):
+def load(name, path) -> Any:  # Any: a program of ours, loaded by its path
     spec = importlib.util.spec_from_file_location(name, path)
+    assert spec and spec.loader
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
@@ -50,7 +52,7 @@ linux = load("compare_hosts_linux", os.path.join(LIVE, "compare-hosts-linux.py")
 fleet = load("windows_fleet", os.path.join(HERE, "live", "windows-fleet.py"))
 
 
-def made_up(system="linux/arm64"):
+def made_up(system="linux/arm64") -> dict[str, Any]:
     """A document with two things in every section of the system."""
     sections = {}
     for name in compare.SECTIONS[system.split("/")[0]]:
@@ -64,7 +66,7 @@ def made_up(system="linux/arm64"):
     return {"system": system, "sections": sections}
 
 
-def text_of(document, project=ARM[0]):
+def text_of(document, project: str | None = ARM[0]):
     """The document as a host sends it. A `project` of None leaves the member out."""
     sections = [[rows, reason, name] for name, (rows, reason) in document["sections"].items()]
     made = {"format": "1", "system": document["system"], "sections": sections, "end": "end"}
@@ -375,7 +377,7 @@ class Versions(Case):
     def moved_tool(self, tool, old, new, key, first, second):
         """Two documents in which `tool` moved, each with `key` as given. None leaves it out."""
         documents = (made_up(), made_up())
-        for document, version, fields in zip(documents, (old, new), (first, second)):
+        for document, version, fields in zip(documents, (old, new), (first, second), strict=True):
             document["sections"]["tools"][0].append([{"version": version}, tool])
             if fields is not None:
                 document["sections"]["files"][0].append([fields, key])
@@ -746,6 +748,7 @@ $script:unhashed = @('^.*/\\.netrc$')
 ConvertTo-Json -Compress (Get-CompareEntry (Get-Item -Force -LiteralPath '{self.path("tree/.netrc")}'))
 """,
         )
+        assert PWSH
         done = subprocess.run(
             [PWSH, "-NoProfile", "-NonInteractive", "-File", script],
             capture_output=True,
@@ -765,7 +768,7 @@ class Limits(Case):
     def pair_of(self, section, key, first, second, system="linux/arm64"):
         """Two documents that hold one thing more each, with `first` and `second` as its fields. None leaves it out."""
         documents = (made_up(system), made_up(system))
-        for document, fields in zip(documents, (first, second)):
+        for document, fields in zip(documents, (first, second), strict=True):
             if fields is not None:
                 document["sections"][section][0].append([fields, key])
         return documents
@@ -960,7 +963,7 @@ class Limits(Case):
                     {"sha256": "b", "size": str(second)},
                     system=system,
                 )
-                for document, said in zip(pair, helps or ()):
+                for document, said in zip(pair, helps or (), strict=False):
                     document["sections"]["tools"][0].append([{"sha256": said}, "localswim help"])
                 return pair
 
@@ -1147,8 +1150,8 @@ class Reaching(Case):
         )
         self.assertIn('sudo -n python3 -I - "$PATH" "$login"', script)
         source = script.split("<<'COMPARE_HOSTS_END'\n", 1)[1].rsplit("COMPARE_HOSTS_END\n", 1)[0]
-        sent = {"__name__": "sent"}
-        exec(compile(source, "sent", "exec"), sent)
+        sent: dict[str, Any] = {"__name__": "sent"}
+        exec(compile(source, "sent", "exec"), sent)  # noqa: S102  # The source that is sent to a host, run here
         self.assertEqual(sent["LISTS"]["project"], ARM[0])
         self.assertIn("/home/ubuntu/.rustup/toolchains", [t["path"] for t in sent["LISTS"]["trees"]])
         self.assertFalse(any(t["path"].startswith("C:") for t in sent["LISTS"]["trees"]))
@@ -1589,7 +1592,7 @@ class Collector(Case):
         other = tuple(secret + "x" for secret in self.SECRETS)
         first, second = self.secret_tree("one", self.SECRETS), self.secret_tree("two", other)
         for function, count in ((linux.cron, 5), (linux.apt_sources, 1)):
-            one, two = (set(key for key, _ in function(made)) for made in (first, second))
+            one, two = ({key for key, _ in function(made)} for made in (first, second))
             self.assertEqual(len(one - two), count, function.__name__)
         for function in (linux.fstab, linux.sshd):
             one, two = (dict(function(made)) for made in (first, second))
@@ -1674,6 +1677,7 @@ class Collector(Case):
         made = linux.Host({}, top=self.tree("one"), name="x")
         document = linux.document(made, "linux/arm64", [("files", linux.files)])
         system, sections = compare.parse(json.dumps(document), "it")
+        self.assertEqual(system, "linux/arm64")
         named = linux.Host({"project": ARM[1]}, top=made.top, name="x")
         sent = json.dumps(linux.document(named, "linux/arm64", [("files", linux.files)]))
         self.assertEqual(
@@ -1689,6 +1693,7 @@ class Collector(Case):
 class Windows(Case):
     def pwsh(self, text):
         script = self.put("try.ps1", f"$ErrorActionPreference = 'Stop'\n. '{WINDOWS_SCRIPT}'\n{text}\n")
+        assert PWSH
         done = subprocess.run(
             [PWSH, "-NoProfile", "-NonInteractive", "-File", script],
             capture_output=True,
@@ -1710,6 +1715,7 @@ class Windows(Case):
         )
         check = os.path.join(HERE, "check-alias-names.ps1")
         for argv in ([script], [check, WINDOWS_SCRIPT]):
+            assert PWSH
             done = subprocess.run([PWSH, "-NoProfile", "-File", *argv], capture_output=True, env=self.env, timeout=120)
             self.assertEqual(done.returncode, 0, argv)
 
@@ -1813,7 +1819,7 @@ Get-CompareKeyTree $rows 'HKLM:\\K'""")
         self.assertEqual(rows["HKLM/K : ClientSecret"], {"there": "yes", "value": "set"})
         self.assertEqual(rows["HKLM/K : Unset_PAT"], {"there": "yes", "value": "empty"})
         self.assertEqual(rows["HKLM/K : Other"], {"there": "yes", "hash": hashed})
-        look = re.search(r"(?s)\$spEnvironmentName = (.*?)\n\n", self.look_for_secrets()).group(1)
+        look = re.search(r"(?s)\$spEnvironmentName = (.*?)\n\n", self.look_for_secrets()).group(1)  # pyright: ignore[reportOptionalMemberAccess]  # With none, the test fails
         with open(WINDOWS_SCRIPT, encoding="utf-8") as handle:
             collector = handle.read()
         for word in "".join(re.findall(r"'([^']*)'", look)).split("|"):
@@ -1983,6 +1989,7 @@ Get-CompareDocument ([ordered]@{
     def test_the_sent_script_run_off_windows_fails_its_sections_and_compares_as_nothing(self):
         lists = compare.read_lists(compare.LISTS)
         sent = self.put("sent.ps1", compare.collector("windows/amd64", "v0651-win-01a", lists))
+        assert PWSH
         done = subprocess.run(
             [PWSH, "-NoProfile", "-NonInteractive", "-File", sent],
             capture_output=True,
