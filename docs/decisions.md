@@ -9575,7 +9575,7 @@ as above). Where one differs from H1 to H9 or G1 to G9, it is right.
   before `bot.env`, each by a temporary file and a rename, and a failure in either fails the whole push, so
   both stay as they were. A token the laptop cannot read is a warning on every push, naming the project and
   why, and the push then carries none, which removes the host's file. A failed push that carried a token
-  adds one line after its warning: "agentspace: <project>'s GitHub token may not have reached the host
+  adds one line after its warning: "agentspace: `<project>`'s GitHub token may not have reached the host
   either; gh and git there use whatever copy it had before, if any."; `-Quiet` withholds both, as it does
   every warning. **G6's git half is a root-owned wrapper, `/usr/local/bin/git`**: when
   `~/.config/agentspace/github.env` exists, it empties the login user's credential helpers for
@@ -10244,7 +10244,7 @@ AWS setting and docs, and no code of this story's. It extends D65 and D131. RFC 
 - **X3, a plan never picks it.** A turn's limit stays 32 agents (D75), which `xl` holds at F1, so the ladder a plan is
   sized on is unchanged and `2xl` is asked with `--size`. A `plan_too_large` lease's size stays `xl`, so no schema
   changes; its message MUST NOT call `xl` the largest size. **Ruled 2026-12-24:** it says "the largest size a plan takes,
-  xl, holds <m>", and records already stored keep the old words.
+  xl, holds `<m>`", and records already stored keep the old words.
 - **X4, a resident lease** still takes only `xs` or `m` (D139 E2).
 - **X5, a new host's zone** MUST offer the 8xlarge type too, since D183 Z2 asks for the whole ladder. A host that exists
   keeps its zone.
