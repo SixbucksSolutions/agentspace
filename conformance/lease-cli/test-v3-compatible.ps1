@@ -34,7 +34,7 @@
 #   v1.15's class        The same for `class` (E1.15-T02-S12, #0574; D206 G4c), and class r's document (E1.15-T02-S18, #0594; D206 G4f).
 #   v1.15's label        The same for `label` (E1.15-T02-S15, #0586; D210 Y9).
 #   v1.16's memory       The same for `memory_gib`, `disks` and the fields `memory` and `disk` (E1.16-T01-S06, #0606; D217).
-#   v1.20's for          The same for `for` (E1.20-T00-S03, #0664; D248).
+#   v1.20's for          The same for `for` (E1.20-T00a-S03, #0664; D248).
 #
 # A result at the end shows that every state, every error code and a resident lease in every state were seen, and that
 # enough documents were made, so a run that made too few cannot pass.

@@ -2,7 +2,7 @@
 # RFC 2119 keywords in these comments; the capitals are load-bearing.
 #
 # Conformance check of how the operator names a host in the EC2 console (E1.15-T02-S14, #0585; D210 Y1, Y2, Y4; E1.15-T02-S15, #0586;
-# D210 Y9; E1.20-T00-S03, #0664; D248), run through the test seam (docs/operator.md, "The host's name in the EC2 console" and "The test seam"). From v1.15 a deploy that succeeded, a person's or a
+# D210 Y9; E1.20-T00a-S03, #0664; D248), run through the test seam (docs/operator.md, "The host's name in the EC2 console" and "The test seam"). From v1.15 a deploy that succeeded, a person's or a
 # provisioning run's, makes one `aws ec2 create-tags` call once the instance is recorded, and a run whose placing step made a lease
 # ready makes one after it. A call that fails is one warning and, in a run, one log line, and fails nothing. What the host is for is
 # the label of the newest live `ready` lease on it that has one, and with none its number. From #0664 the name says for whom the
@@ -34,7 +34,7 @@
 # - lb16-number-over-label: the number is written though there is a label.
 # - lb17-number-though-unreadable: the number is written though the lease state file cannot be read or is not valid.
 # - lb18-reads-under-the-lock: the leases are read under the lease state lock, waited for up to 30 seconds, and read all the same after.
-# And of for (docs/conformance.md, "E1.20-T00-S03's cases and plants"):
+# And of for (docs/conformance.md, "E1.20-T00a-S03's cases and plants"):
 # - fr4-name-ignores-for: the name says the host's own project though there is a for.
 # - fr5-oldest-for: the oldest live `ready` lease's for is used.
 # - fr6-for-with-the-label: for is taken only from the lease that gave the label.

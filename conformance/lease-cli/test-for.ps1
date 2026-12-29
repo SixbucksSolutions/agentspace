@@ -1,7 +1,7 @@
 #Requires -Version 7
 # RFC 2119 keywords in these comments; the capitals are load-bearing.
 #
-# A conformance check under D34 (E1.20-T00-S03, #0664; D248): a lease says for whom its host is,
+# A conformance check under D34 (E1.20-T00a-S03, #0664; D248): a lease says for whom its host is,
 # `agentspace lease create --for <project>`. It drives the program AGENTSPACE_CMD names, only through the harness, as a
 # separate process, in a throwaway home with a throwaway CA. It reads the files docs/state.md names in that home alone.
 # Every expectation is taken from the story's pins (P1, P2, P4) and docs/lease-api.md, never from a program's output;
@@ -16,6 +16,7 @@
 #   there is no label right before `ttl_seconds`, and on no other lease.
 # - The newest live `ready` lease of the host that has a `for` says whom the host is for, and with none the host's own
 #   project. `for` and `label` are each picked on their own.
+#   With no live `ready` lease on the host at all the newest `pending` one's are used, which the operator lane shows.
 # - What the host's name and the call MUST be comes from ..\console-name-common.ps1 alone, but for the one name that D248
 #   gives in Terry's own words, which one result compares too.
 #
@@ -31,7 +32,7 @@
 #   FR84 to FR117   What a ready create calls its host, FR84 to FR100 on linux/arm64 and FR101 to FR117 on
 #                   windows/amd64.
 #
-# Plants (docs/conformance.md, "E1.20-T00-S03's cases and plants"): each result names, as `(plant <tag>)`, the plants it
+# Plants (docs/conformance.md, "E1.20-T00a-S03's cases and plants"): each result names, as `(plant <tag>)`, the plants it
 # certainly fails on, and not every one, or says why it has none. fr1 to fr12 are this lane's patches.
 #
 # SAFETY. The harness points USERPROFILE, HOME, LOCALAPPDATA and APPDATA into a throwaway home. Every create here is

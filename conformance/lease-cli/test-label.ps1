@@ -35,7 +35,7 @@
 #   LB148 to LB153  Such a label on a ready lease: get, renew, touch and release, and what it calls the host.
 # LB113 on stand last, so that the numbers before them are as v1.15 had them.
 #
-# Plants (docs/conformance.md, "v1.15-T02-S15's cases and plants" and "E1.20-T00-S03's cases and plants"): each result
+# Plants (docs/conformance.md, "v1.15-T02-S15's cases and plants" and "E1.20-T00a-S03's cases and plants"): each result
 # names, as `(plant <tag>)`, the plants it certainly fails on, and not every one, or says why it has none. lb1 to lb9 and
 # lb19 to lb22 are this lane's patches, and lb10 to lb18 the operator lane's.
 #

@@ -741,7 +741,7 @@ plants", names what fails.
 
 ## The v1.20 for and ticket word plants
 
-**RFC 2119 keywords again.** E1.20-T00-S03 (#0664; D248) adds `create --for`, and lets `--label` take a ticket with a word
+**RFC 2119 keywords again.** E1.20-T00a-S03 (#0664; D248) adds `create --for`, and lets `--label` take a ticket with a word
 behind it. Its lease CLI plants are `fr1` to `fr3`, `fr10` to `fr12`, `fr15` and `lb19` to `lb22`, each one fault under
 `crates/`, in `patches`. `fr4` to `fr9`, `fr13` and `fr14`, of the name a lease's `for` gives its host, are
 [the operator's](../../operator/plants/README.md#the-v120-for-plants). A tagged result MUST fail under its plant. The
