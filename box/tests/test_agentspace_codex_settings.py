@@ -62,8 +62,10 @@ AS_ROOT = os.geteuid() == 0
 SYSTEM_PATH = "/usr/bin:/bin"
 
 MARK = "agentspace-codex-settings-marker"
-MARK_LINE = ("# agentspace-codex-settings-marker: installed by agentspace-operator sync; a change "
-             "made here is lost at the next sync.")
+MARK_LINE = (
+    "# agentspace-codex-settings-marker: installed by agentspace-operator sync; a change "
+    "made here is lost at the next sync."
+)
 
 # The settings, whole (the contract, "The settings file").
 EXPECTED_SETTINGS = {
@@ -77,8 +79,13 @@ EXPECTED_SETTINGS = {
                 "~/.cargo/registry": "write",
                 "~/.cargo/git": "write",
                 ":workspace_roots": {".git": "write"},
-                "/var/lib/agentspace": {".": "write", ".git": "write", ".codex": "write",
-                                        ".agents": "write", ".aws": "write"},
+                "/var/lib/agentspace": {
+                    ".": "write",
+                    ".git": "write",
+                    ".codex": "write",
+                    ".agents": "write",
+                    ".aws": "write",
+                },
             },
         },
     },
@@ -87,19 +94,23 @@ EXPECTED_SETTINGS = {
 # The files a case stages and finds there. Each is its own text, so a mix-up shows.
 STAGED = (MARK_LINE + "\n# The staged settings.\nproject_doc_max_bytes = 2\n").encode()
 OLDER = (MARK_LINE + "\n# The settings of an earlier sync.\nproject_doc_max_bytes = 1\n").encode()
-FOREIGN = b"# Somebody's own settings.\nmodel = \"x\"\n"
+FOREIGN = b'# Somebody\'s own settings.\nmodel = "x"\n'
 LINE_TWO = ("# Somebody's own settings.\n" + MARK_LINE + "\n").encode()
 
 # The states and reasons.
 NO_MARK = "the settings file sent with this install has no mark"
 NOT_OURS = "/etc/codex/config.toml is not agentspace's, so it was left as it is"
 LEFT_ALONE = "left alone: /etc/codex/config.toml is not agentspace's"
-SET_ASIDE = ("Codex does not start with them, so they are set aside as "
-             "/etc/codex/config.toml.refused and Codex works in its usual mode")
-FOREIGN_REFUSED = ("Codex does not start with them, and /etc/codex/config.toml.refused is not "
-                   "agentspace's, so they were not set aside")
-REFUSED_NOT_OURS = ("/etc/codex/config.toml.refused is not agentspace's, so it was not put back as "
-                    "/etc/codex/config.toml")
+SET_ASIDE = (
+    "Codex does not start with them, so they are set aside as "
+    "/etc/codex/config.toml.refused and Codex works in its usual mode"
+)
+FOREIGN_REFUSED = (
+    "Codex does not start with them, and /etc/codex/config.toml.refused is not agentspace's, so they were not set aside"
+)
+REFUSED_NOT_OURS = (
+    "/etc/codex/config.toml.refused is not agentspace's, so it was not put back as /etc/codex/config.toml"
+)
 NO_CODEX = "not checked: Codex is not on this host"
 NEITHER = "not checked: Codex's sandbox does not start with or without them"
 STILL_NO_CODEX = "still set aside: Codex is not on this host"
@@ -119,8 +130,10 @@ P_IN, NOP_IN, P_OUT, NOP_OUT = ("P", "in"), ("noP", "in"), ("P", "out"), ("noP",
 CODEX_SAYS = "CODEX-OWN-OUTPUT-4f1d"
 FNM_BIN = os.path.join(".local", "share", "fnm", "aliases", "default", "bin")
 
-RECORD = ('record() { { printf \'%%s\' "$1"; shift; for a in "$@"; do printf \'\\t%%s\' "$a"; done; '
-          "printf '\\n'; } >> %s; }\n")
+RECORD = (
+    'record() { { printf \'%%s\' "$1"; shift; for a in "$@"; do printf \'\\t%%s\' "$a"; done; '
+    "printf '\\n'; } >> %s; }\n"
+)
 
 
 def read_bytes(path):
@@ -190,9 +203,9 @@ class Stands(unittest.TestCase):
         self.lock = j(self.croot, "run", "agentspace", "codex-settings.lock")
         self.tried = j(self.croot, "run", "agentspace", "codex-settings-refused")
         self.stubs, self.tmp, self.cwd, self.home, self.state, self.system = (
-            j(self.root, n) for n in ("stubs", "tmp", "cwd", "home", "state", "system"))
-        for d in (self.croot, self.codex_bin, self.stubs, self.tmp, self.cwd, self.home,
-                  self.state, self.system):
+            j(self.root, n) for n in ("stubs", "tmp", "cwd", "home", "state", "system")
+        )
+        for d in (self.croot, self.codex_bin, self.stubs, self.tmp, self.cwd, self.home, self.state, self.system):
             os.makedirs(d, exist_ok=True)
         self.calls_file = j(self.state, "calls")
         self.seen_file = j(self.state, "seen")
@@ -200,9 +213,8 @@ class Stands(unittest.TestCase):
         write(self.staged, STAGED)
         self.answers()
         self.make_stubs()
-        self.own = [j(self.login, ".codex", "config.toml"),
-                    j(self.login, ".codex", "rules", "default.rules")]
-        write(self.own[0], b"model = \"the-login-users-own\"\n", 0o600)
+        self.own = [j(self.login, ".codex", "config.toml"), j(self.login, ".codex", "rules", "default.rules")]
+        write(self.own[0], b'model = "the-login-users-own"\n', 0o600)
         write(self.own[1], b"# The login user's own rule.\n", 0o600)
         self.own_before = self.own_now()
 
@@ -217,51 +229,68 @@ class Stands(unittest.TestCase):
     def make_stubs(self):
         s = shlex.quote
         j = os.path.join
-        script(j(self.stubs, "runuser"),
-               'record runuser "$@"\n'
-               'if [ "$1" != -u ] || [ "$2" != ubuntu ] || [ "$3" != -- ]; then record refused "$@"; exit 97; fi\n'
-               'shift 3\n'
-               'for a in "$@"; do\n'
-               '  case $a in /home/ubuntu* | HOME=/home/ubuntu* | /etc/*) record refused "$a"; exit 97 ;; esac\n'
-               'done\n'
-               'exec "$@"\n', self.calls_file)
-        script(j(self.codex_bin, "timeout"),
-               'record timeout "$@"\n'
-               'if [ "$1" != -k ] || [ "$#" -lt 4 ]; then exit 125; fi\n'
-               'shift 3\n'
-               'form=noP; if [ "$3" = -P ]; then form=P; fi\n'
-               'where=out; if [ -e %s ]; then where=in; fi\n'
-               'code=0; "$@" || code=$?\n'
-               'if [ -e %s-$form-$where ]; then code=124; fi\n'
-               'exit $code\n' % (s(self.config), s(j(self.state, "times-out"))), self.calls_file)
-        script(self.codex,
-               'form=noP; if [ "$2" = -P ]; then form=P; fi\n'
-               'where=out; if [ -e %(config)s ]; then where=in; fi\n'
-               'record codex "$form" "$where" "$@"\n'
-               '{\n'
-               '  printf \'pwd\\t%%s\\n\' "$PWD"\n'
-               '  printf \'home\\t%%s\\n\' "$HOME"\n'
-               '  printf \'path\\t%%s\\n\' "$PATH"\n'
-               '  printf \'stdin\\t%%s\\n\' "$(/usr/bin/readlink /proc/$$/fd/0)"\n'
-               '  for n in $(compgen -e); do printf \'name\\t%%s\\n\' "$n"; done\n'
-               '  if [ -d %(registry)s ] && [ -d %(git)s ]; then printf \'cargo\\tthere\\n\'; fi\n'
-               '} >> %(seen)s\n'
-               'echo %(says)s; echo %(says)s >&2\n'
-               'if [ -e %(writes)s-$form-$where ]; then /usr/bin/cp %(writes)s-$form-$where %(config)s; fi\n'
-               'if [ -e %(refuses)s-$form-$where ]; then /usr/bin/cp %(refuses)s-$form-$where %(config)s.refused; fi\n'
-               'if [ -e %(hold)s-$form-$where ]; then : > %(held)s; exec /usr/bin/sleep 60; fi\n'
-               'exit "$(< %(exits)s-$form-$where)"\n'
-               % {"config": s(self.config), "seen": s(self.seen_file), "says": CODEX_SAYS,
-                  "registry": s(j(self.login, ".cargo", "registry")),
-                  "git": s(j(self.login, ".cargo", "git")),
-                  "hold": s(j(self.state, "hold")), "held": s(j(self.state, "held")),
-                  "exits": s(j(self.state, "exit")), "writes": s(j(self.state, "writes")),
-                  "refuses": s(j(self.state, "refuses"))}, self.calls_file)
-        script(j(self.stubs, "mv"),
-               'from=${@: -2:1}; to=${@: -1}\n'
-               'flag=%s-${from##*/}-to-${to##*/}\n'
-               'if [ -e "$flag" ]; then echo "mv: the stand-in fails this rename" >&2; exit "$(< "$flag")"; fi\n'
-               'exec /usr/bin/mv "$@"\n' % s(j(self.state, "mv")))
+        script(
+            j(self.stubs, "runuser"),
+            'record runuser "$@"\n'
+            'if [ "$1" != -u ] || [ "$2" != ubuntu ] || [ "$3" != -- ]; then record refused "$@"; exit 97; fi\n'
+            "shift 3\n"
+            'for a in "$@"; do\n'
+            '  case $a in /home/ubuntu* | HOME=/home/ubuntu* | /etc/*) record refused "$a"; exit 97 ;; esac\n'
+            "done\n"
+            'exec "$@"\n',
+            self.calls_file,
+        )
+        script(
+            j(self.codex_bin, "timeout"),
+            'record timeout "$@"\n'
+            'if [ "$1" != -k ] || [ "$#" -lt 4 ]; then exit 125; fi\n'
+            "shift 3\n"
+            'form=noP; if [ "$3" = -P ]; then form=P; fi\n'
+            "where=out; if [ -e %s ]; then where=in; fi\n"
+            'code=0; "$@" || code=$?\n'
+            "if [ -e %s-$form-$where ]; then code=124; fi\n"
+            "exit $code\n" % (s(self.config), s(j(self.state, "times-out"))),
+            self.calls_file,
+        )
+        script(
+            self.codex,
+            'form=noP; if [ "$2" = -P ]; then form=P; fi\n'
+            "where=out; if [ -e %(config)s ]; then where=in; fi\n"
+            'record codex "$form" "$where" "$@"\n'
+            "{\n"
+            "  printf 'pwd\\t%%s\\n' \"$PWD\"\n"
+            "  printf 'home\\t%%s\\n' \"$HOME\"\n"
+            "  printf 'path\\t%%s\\n' \"$PATH\"\n"
+            "  printf 'stdin\\t%%s\\n' \"$(/usr/bin/readlink /proc/$$/fd/0)\"\n"
+            "  for n in $(compgen -e); do printf 'name\\t%%s\\n' \"$n\"; done\n"
+            "  if [ -d %(registry)s ] && [ -d %(git)s ]; then printf 'cargo\\tthere\\n'; fi\n"
+            "} >> %(seen)s\n"
+            "echo %(says)s; echo %(says)s >&2\n"
+            "if [ -e %(writes)s-$form-$where ]; then /usr/bin/cp %(writes)s-$form-$where %(config)s; fi\n"
+            "if [ -e %(refuses)s-$form-$where ]; then /usr/bin/cp %(refuses)s-$form-$where %(config)s.refused; fi\n"
+            "if [ -e %(hold)s-$form-$where ]; then : > %(held)s; exec /usr/bin/sleep 60; fi\n"
+            'exit "$(< %(exits)s-$form-$where)"\n'
+            % {
+                "config": s(self.config),
+                "seen": s(self.seen_file),
+                "says": CODEX_SAYS,
+                "registry": s(j(self.login, ".cargo", "registry")),
+                "git": s(j(self.login, ".cargo", "git")),
+                "hold": s(j(self.state, "hold")),
+                "held": s(j(self.state, "held")),
+                "exits": s(j(self.state, "exit")),
+                "writes": s(j(self.state, "writes")),
+                "refuses": s(j(self.state, "refuses")),
+            },
+            self.calls_file,
+        )
+        script(
+            j(self.stubs, "mv"),
+            "from=${@: -2:1}; to=${@: -1}\n"
+            "flag=%s-${from##*/}-to-${to##*/}\n"
+            'if [ -e "$flag" ]; then echo "mv: the stand-in fails this rename" >&2; exit "$(< "$flag")"; fi\n'
+            'exec /usr/bin/mv "$@"\n' % s(j(self.state, "mv")),
+        )
         for name in ("codex", "sudo", "npm", "systemctl"):
             script(j(self.stubs, name), 'record tripwire %s "$@"\nexit 99\n' % name, self.calls_file)
 
@@ -274,10 +303,16 @@ class Stands(unittest.TestCase):
         write(os.path.join(self.state, "mv-%s-to-%s" % (source, dest)), "%d\n" % code)
 
     def environment(self, **more):
-        env = {"PATH": self.stubs + ":" + SYSTEM_PATH, "HOME": self.home, "TMPDIR": self.tmp,
-               "LC_ALL": "C", SEAM: self.croot,
-               # Neither may reach Codex, whose environment is built from nothing.
-               "CODEX_HOME": os.path.join(self.root, "elsewhere"), "PLANTED_VARIABLE": "1"}
+        env = {
+            "PATH": self.stubs + ":" + SYSTEM_PATH,
+            "HOME": self.home,
+            "TMPDIR": self.tmp,
+            "LC_ALL": "C",
+            SEAM: self.croot,
+            # Neither may reach Codex, whose environment is built from nothing.
+            "CODEX_HOME": os.path.join(self.root, "elsewhere"),
+            "PLANTED_VARIABLE": "1",
+        }
         env.update(more)
         return env
 
@@ -293,8 +328,9 @@ class Stands(unittest.TestCase):
 
     def run_argv(self, argv, env):
         self.check_nothing_real_is_reachable()
-        return subprocess.run(argv, env=env, cwd=self.cwd, input=b"", stdout=subprocess.PIPE,
-                              stderr=subprocess.PIPE, timeout=120)
+        return subprocess.run(
+            argv, env=env, cwd=self.cwd, input=b"", stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=120
+        )
 
     # What a run left.
 
@@ -306,8 +342,11 @@ class Stands(unittest.TestCase):
                 path = os.path.join(folder, name)
                 st = os.lstat(path)
                 found[os.path.relpath(path, top)] = (
-                    st.st_mode, st.st_ino, st.st_mtime_ns,
-                    read_bytes(path) if stat.S_ISREG(st.st_mode) else None)
+                    st.st_mode,
+                    st.st_ino,
+                    st.st_mtime_ns,
+                    read_bytes(path) if stat.S_ISREG(st.st_mode) else None,
+                )
         return found
 
     def etc_now(self):
@@ -333,8 +372,9 @@ class Stands(unittest.TestCase):
         return [(c[1], c[2]) for c in self.calls() if c[0] == "codex"]
 
     def seen(self, key):
-        return [line.split("\t", 1)[1] for line in read_text(self.seen_file).splitlines()
-                if line.split("\t", 1)[0] == key]
+        return [
+            line.split("\t", 1)[1] for line in read_text(self.seen_file).splitlines() if line.split("\t", 1)[0] == key
+        ]
 
     def forget(self):
         for path in (self.calls_file, self.seen_file):
@@ -342,12 +382,12 @@ class Stands(unittest.TestCase):
                 os.remove(path)
 
     def check_the_login_users_files(self):
-        self.assertTrue(self.own_now() == self.own_before,
-                        "~/.codex changed: config.toml and rules MUST NOT be written")
+        self.assertTrue(
+            self.own_now() == self.own_before, "~/.codex changed: config.toml and rules MUST NOT be written"
+        )
 
     def check_nothing_left_over(self):
-        self.assertEqual([c for c in self.calls() if c[0] in ("refused", "tripwire")], [],
-                         "A refused or tripwire call")
+        self.assertEqual([c for c in self.calls() if c[0] in ("refused", "tripwire")], [], "A refused or tripwire call")
         self.assertEqual(os.listdir(self.tmp), [], "A temporary folder was left")
         self.assertEqual(os.listdir(self.home), [], "The caller's HOME was written")
         self.assertEqual(os.listdir(self.cwd), [], "The working folder was written")
@@ -367,16 +407,14 @@ class ProgramBase(Stands):
 
     def run_program(self, *args):
         r = self.run_argv(["/bin/bash", PROGRAM] + list(args), self.environment())
-        return (r.returncode, r.stdout.decode("utf-8", "replace"),
-                r.stderr.decode("utf-8", "replace"))
+        return (r.returncode, r.stdout.decode("utf-8", "replace"), r.stderr.decode("utf-8", "replace"))
 
     def says(self, args, code, line, calls):
         """Runs it: the login user's files untouched, one line on stdout, empty stderr, the
         calls of Codex in order, and nothing left over."""
         rc, out, err = self.run_program(*args)
         self.check_the_login_users_files()
-        self.assertEqual((rc, out), (code, line + "\n"),
-                         "Exit status and the one line (stderr: %r)" % err[:600])
+        self.assertEqual((rc, out), (code, line + "\n"), "Exit status and the one line (stderr: %r)" % err[:600])
         self.assertEqual(err, "", "stderr")
         self.assertEqual(self.codex_calls(), calls, "The calls of Codex, in order")
         self.check_nothing_left_over()
@@ -389,10 +427,8 @@ class ProgramBase(Stands):
 
 
 class Usage(ProgramBase):
-
     def test_any_other_arguments_are_one_line_of_usage_and_exit_2(self):
-        for args in ([], ["install"], ["check", "x"], ["install", self.staged, "x"], ["remove"],
-                     [""], ["--help"]):
+        for args in ([], ["install"], ["check", "x"], ["install", self.staged, "x"], ["remove"], [""], ["--help"]):
             rc, out, err = self.run_program(*args)
             self.assertEqual((rc, out, len(err.splitlines())), (2, "", 1), "Arguments %r" % args)
             self.assertEqual(self.calls(), [], "Arguments %r" % args)
@@ -401,7 +437,6 @@ class Usage(ProgramBase):
 
 
 class Install(ProgramBase):
-
     def test_a_fresh_host_gets_the_file_and_both_forms_are_checked(self):
         # (plants cx11-user-config-written, cx17-codex-output-shown)
         self.install(0, "installed, checked", [P_IN, NOP_IN])
@@ -412,30 +447,51 @@ class Install(ProgramBase):
     def test_a_missing_etc_codex_is_made_0755_whatever_the_callers_umask(self):
         # Codex runs as ubuntu, so a folder of root's in any narrower mode hides the settings.
         # (plant cx20-callers-umask)
-        r = self.run_argv(["/bin/bash", "-c", 'umask 077; exec /bin/bash "$0" install "$1"', PROGRAM,
-                           self.staged], self.environment())
+        r = self.run_argv(
+            ["/bin/bash", "-c", 'umask 077; exec /bin/bash "$0" install "$1"', PROGRAM, self.staged], self.environment()
+        )
         self.assertEqual((r.returncode, r.stdout), (0, b"installed, checked\n"))
         self.assertEqual(stat.S_IMODE(os.stat(self.etc).st_mode), 0o755, "/etc/codex's mode")
         self.assertEqual(stat.S_IMODE(os.stat(self.config).st_mode), 0o644, "The file's mode")
 
     def test_each_form_is_run_as_ubuntu_with_a_clean_environment_and_60_seconds(self):
         self.install(0, "installed, checked", [P_IN, NOP_IN])
-        self.assertEqual([c[3:] for c in self.calls() if c[0] == "codex"], [ARGS_P, ARGS_NO_P],
-                         "Codex's arguments")
-        self.assertEqual([c[1:] for c in self.calls() if c[0] == "timeout"],
-                         [["-k", "5", "60", self.codex] + ARGS_P,
-                          ["-k", "5", "60", self.codex] + ARGS_NO_P])
+        self.assertEqual([c[3:] for c in self.calls() if c[0] == "codex"], [ARGS_P, ARGS_NO_P], "Codex's arguments")
+        self.assertEqual(
+            [c[1:] for c in self.calls() if c[0] == "timeout"],
+            [["-k", "5", "60", self.codex] + ARGS_P, ["-k", "5", "60", self.codex] + ARGS_NO_P],
+        )
         path = "%s:/usr/local/bin:/usr/bin:/bin" % self.codex_bin
-        self.assertEqual([c[1:] for c in self.calls()
-                          if c[0] == "runuser" and self.codex in c],
-                         [["-u", "ubuntu", "--", "env", "-i", "HOME=" + self.login, "PATH=" + path,
-                           "timeout", "-k", "5", "60", self.codex] + a for a in (ARGS_P, ARGS_NO_P)])
+        self.assertEqual(
+            [c[1:] for c in self.calls() if c[0] == "runuser" and self.codex in c],
+            [
+                [
+                    "-u",
+                    "ubuntu",
+                    "--",
+                    "env",
+                    "-i",
+                    "HOME=" + self.login,
+                    "PATH=" + path,
+                    "timeout",
+                    "-k",
+                    "5",
+                    "60",
+                    self.codex,
+                ]
+                + a
+                for a in (ARGS_P, ARGS_NO_P)
+            ],
+        )
         self.assertEqual(self.seen("home"), [self.login] * 2, "HOME")
         self.assertEqual(self.seen("path"), [path] * 2, "PATH")
         self.assertEqual(self.seen("stdin"), ["/dev/null"] * 2, "stdin")
         # Names alone: bash itself adds PWD, SHLVL and _.
-        self.assertEqual(sorted(set(self.seen("name")) - {"PWD", "SHLVL", "_", "OLDPWD"}),
-                         ["HOME", "PATH"], "The names in Codex's environment")
+        self.assertEqual(
+            sorted(set(self.seen("name")) - {"PWD", "SHLVL", "_", "OLDPWD"}),
+            ["HOME", "PATH"],
+            "The names in Codex's environment",
+        )
 
     def test_codex_runs_in_a_folder_ubuntu_made_which_is_removed_the_same_way(self):
         self.install(0, "installed, checked", [P_IN, NOP_IN])
@@ -528,8 +584,11 @@ class Install(ProgramBase):
         os.chmod(self.etc, 0o500)
         rc, out, err = self.run_program("install", self.staged)
         self.assertEqual((rc, err), (1, ""))
-        self.assertRegex(out, r"\A/etc/codex/config\.toml could not be written \(install exited "
-                              r"[1-9][0-9]*\)\n\Z")
+        self.assertRegex(
+            out,
+            r"\A/etc/codex/config\.toml could not be written \(install exited "
+            r"[1-9][0-9]*\)\n\Z",
+        )
         self.assertEqual((self.etc_now(), self.codex_calls()), ({}, []))
         self.check_nothing_left_over()
 
@@ -544,10 +603,10 @@ class Install(ProgramBase):
         for name in ("registry", "git"):
             self.assertTrue(os.path.isdir(os.path.join(self.login, ".cargo", name)), name)
         self.assertEqual(self.seen("cargo"), ["there"] * 2, "Made before Codex runs")
-        made = [a for c in self.calls() if c[0] == "runuser" and c[4:6] == ["mkdir", "-p"]
-                for a in c[6:] if a != "--"]
-        self.assertEqual(sorted(made), [os.path.join(self.login, ".cargo", "git"),
-                                        os.path.join(self.login, ".cargo", "registry")])
+        made = [a for c in self.calls() if c[0] == "runuser" and c[4:6] == ["mkdir", "-p"] for a in c[6:] if a != "--"]
+        self.assertEqual(
+            sorted(made), [os.path.join(self.login, ".cargo", "git"), os.path.join(self.login, ".cargo", "registry")]
+        )
 
     def test_a_cargo_folder_already_there_keeps_its_mode_and_its_files(self):
         registry = os.path.join(self.login, ".cargo", "registry")
@@ -573,8 +632,7 @@ class Install(ProgramBase):
         write(self.refused, OLDER, 0o644)
         self.install(0, "installed, " + NO_CODEX, [])
         # Nothing moves: the set-aside file stays where it is.
-        self.assertEqual(self.etc_now(), {"config.toml": file_of(STAGED),
-                                          "config.toml.refused": file_of(OLDER)})
+        self.assertEqual(self.etc_now(), {"config.toml": file_of(STAGED), "config.toml.refused": file_of(OLDER)})
 
     def test_a_codex_that_is_not_executable_is_missing(self):
         os.chmod(self.codex, 0o644)
@@ -675,21 +733,18 @@ class Judgement(ProgramBase):
     def test_a_good_check_leaves_a_foreign_refused_file(self):
         write(self.refused, FOREIGN, 0o644)
         self.install(0, "installed, checked", [P_IN, NOP_IN])
-        self.assertEqual(self.etc_now(), {"config.toml": file_of(STAGED),
-                                          "config.toml.refused": file_of(FOREIGN)})
+        self.assertEqual(self.etc_now(), {"config.toml": file_of(STAGED), "config.toml.refused": file_of(FOREIGN)})
 
     def test_a_set_aside_that_fails_says_so(self):
         self.answers(nop_in=1)
         self.fail_mv("config.toml", "config.toml.refused")
-        self.install(1, "/etc/codex/config.toml could not be set aside (mv exited 7)",
-                     [P_IN, NOP_IN])
+        self.install(1, "/etc/codex/config.toml could not be set aside (mv exited 7)", [P_IN, NOP_IN])
         self.assertEqual(self.etc_now(), {"config.toml": file_of(STAGED)})
 
     def test_a_put_back_that_fails_says_so(self):
         self.answers(p_in=1, nop_in=1, nop_out=1)
         self.fail_mv("config.toml.refused", "config.toml")
-        self.install(1, "/etc/codex/config.toml could not be put back (mv exited 7)",
-                     [P_IN, NOP_OUT])
+        self.install(1, "/etc/codex/config.toml could not be put back (mv exited 7)", [P_IN, NOP_OUT])
         self.assertEqual(self.etc_now(), {"config.toml.refused": file_of(STAGED)})
 
 
@@ -825,24 +880,29 @@ class ArrivesDuringARun(ProgramBase):
         self.answers(p_in=1, nop_in=1, nop_out=1)
         for act, code, line in self.RUNS:
             self.run_over(act, code, line, [P_IN, NOP_OUT])
-            self.assertEqual({n: e[:2] for n, e in self.etc_now().items()},
-                             {"config.toml": ("file", FOREIGN),
-                              "config.toml.refused": ("file", STAGED)}, act)
+            self.assertEqual(
+                {n: e[:2] for n, e in self.etc_now().items()},
+                {"config.toml": ("file", FOREIGN), "config.toml.refused": ("file", STAGED)},
+                act,
+            )
 
     def test_one_written_before_a_check_puts_ours_back_is_not_overwritten(self):
         # (plant cx37-foreign-overwritten-by-retry)
         write(self.refused, OLDER, 0o644)
         self.write_at("mktemp", self.config)
         self.check(0, LEFT_ALONE, [])
-        self.assertEqual({n: e[1] for n, e in self.etc_now().items()},
-                         {"config.toml": FOREIGN, "config.toml.refused": OLDER})
+        self.assertEqual(
+            {n: e[1] for n, e in self.etc_now().items()}, {"config.toml": FOREIGN, "config.toml.refused": OLDER}
+        )
 
     def write_at(self, tool, path):
         """The stand-in for `tool` writes somebody's file at `path`, then runs the real one."""
         theirs = os.path.join(self.state, "theirs")
         write(theirs, FOREIGN)
-        script(os.path.join(self.stubs, tool), "/usr/bin/cp %s %s\nexec /usr/bin/%s \"$@\"\n"
-               % (shlex.quote(theirs), shlex.quote(path), tool))
+        script(
+            os.path.join(self.stubs, tool),
+            '/usr/bin/cp %s %s\nexec /usr/bin/%s "$@"\n' % (shlex.quote(theirs), shlex.quote(path), tool),
+        )
 
     def test_a_refused_file_written_while_ours_is_aside_is_not_put_in_place(self):
         # (plant cx42-foreign-refused-put-in-place)
@@ -850,8 +910,7 @@ class ArrivesDuringARun(ProgramBase):
         self.answers(p_in=1, nop_in=1, nop_out=1)
         for act in ("install", "check"):
             self.run_over(act, 1, REFUSED_NOT_OURS, [P_IN, NOP_OUT])
-            self.assertEqual({n: e[1] for n, e in self.etc_now().items()},
-                             {"config.toml.refused": FOREIGN}, act)
+            self.assertEqual({n: e[1] for n, e in self.etc_now().items()}, {"config.toml.refused": FOREIGN}, act)
             os.remove(self.refused)
 
     def test_a_refused_file_written_before_a_retry_is_not_put_in_place(self):
@@ -859,8 +918,7 @@ class ArrivesDuringARun(ProgramBase):
         write(self.refused, OLDER, 0o644)
         self.write_at("mktemp", self.refused)
         self.check(0, NOT_INSTALLED, [])
-        self.assertEqual({n: e[1] for n, e in self.etc_now().items()},
-                         {"config.toml.refused": FOREIGN})
+        self.assertEqual({n: e[1] for n, e in self.etc_now().items()}, {"config.toml.refused": FOREIGN})
 
     def test_one_written_while_an_install_writes_is_not_overwritten(self):
         # (plant cx44-foreign-overwritten-by-install)
@@ -962,9 +1020,15 @@ class Killed(ProgramBase):
         hold, held = (os.path.join(self.state, n) for n in ("hold-" + where, "held"))
         write(hold, b"")
         self.check_nothing_real_is_reachable()
-        run = subprocess.Popen(["/bin/bash", PROGRAM] + list(args), env=self.environment(),
-                               cwd=self.cwd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                               stderr=subprocess.DEVNULL, start_new_session=True)
+        run = subprocess.Popen(
+            ["/bin/bash", PROGRAM] + list(args),
+            env=self.environment(),
+            cwd=self.cwd,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            start_new_session=True,
+        )
         # The session is this case's own, so its group holds only what this run started.
         self.addCleanup(self.end_group, run.pid)
         limit = time.monotonic() + 30
@@ -1045,7 +1109,6 @@ class Killed(ProgramBase):
 
 
 class Lock(ProgramBase):
-
     def test_a_lock_file_that_cannot_be_opened_stops_the_run(self):
         os.makedirs(self.lock)
         write(self.config, OLDER, 0o644)
@@ -1072,14 +1135,18 @@ class Lock(ProgramBase):
         with open(self.lock, "w") as held:
             fcntl.flock(held, fcntl.LOCK_EX)
             self.check_nothing_real_is_reachable()
-            run = subprocess.Popen(["/bin/bash", PROGRAM, "install", self.staged],
-                                   env=self.environment(), cwd=self.cwd, stdin=subprocess.DEVNULL,
-                                   stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+            run = subprocess.Popen(
+                ["/bin/bash", PROGRAM, "install", self.staged],
+                env=self.environment(),
+                cwd=self.cwd,
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+            )
             try:
                 time.sleep(1.5)
                 self.assertIsNone(run.poll(), "It did not wait for the lock")
-                self.assertEqual((self.etc_now(), self.codex_calls()), ({}, []),
-                                 "It acted without the lock")
+                self.assertEqual((self.etc_now(), self.codex_calls()), ({}, []), "It acted without the lock")
                 fcntl.flock(held, fcntl.LOCK_UN)
                 out, err = run.communicate(timeout=60)
             finally:
@@ -1095,9 +1162,15 @@ class Lock(ProgramBase):
         self.check_nothing_real_is_reachable()
 
         def start(args):
-            return subprocess.Popen(["/bin/bash", PROGRAM] + list(args), env=self.environment(),
-                                    cwd=self.cwd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                                    stderr=subprocess.PIPE, start_new_session=True)
+            return subprocess.Popen(
+                ["/bin/bash", PROGRAM] + list(args),
+                env=self.environment(),
+                cwd=self.cwd,
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                start_new_session=True,
+            )
 
         # Each session is this case's own, so its group holds only what that run started.
         def end(run):
@@ -1142,9 +1215,14 @@ class Lock(ProgramBase):
         with open(self.lock, "w") as held:
             fcntl.flock(held, fcntl.LOCK_EX)
             self.check_nothing_real_is_reachable()
-            run = subprocess.Popen(["/bin/bash", PROGRAM, "check"], env=self.environment(),
-                                   cwd=self.cwd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                                   stderr=subprocess.PIPE)
+            run = subprocess.Popen(
+                ["/bin/bash", PROGRAM, "check"],
+                env=self.environment(),
+                cwd=self.cwd,
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+            )
             try:
                 time.sleep(1.5)
                 write(self.tried, b"")
@@ -1160,8 +1238,9 @@ class Lock(ProgramBase):
 # install.sh's step.
 
 LINE = "Installed: Codex's settings in /etc/codex/config.toml (%s)"
-WARNING = ("install.sh: warning: Codex's settings are not as pinned: %s; the host is usable, and "
-           "the next sync tries again")
+WARNING = (
+    "install.sh: warning: Codex's settings are not as pinned: %s; the host is usable, and the next sync tries again"
+)
 
 
 class StepBase(Stands):
@@ -1179,12 +1258,10 @@ class StepBase(Stands):
         self.warnings = os.path.join(self.root, "warnings", "install-warnings")
 
     def run_step(self):
-        env = self.environment(AGENTSPACE_INSTALL_ONLY="codex",
-                               AGENTSPACE_INSTALL_WARNINGS=self.warnings)
+        env = self.environment(AGENTSPACE_INSTALL_ONLY="codex", AGENTSPACE_INSTALL_WARNINGS=self.warnings)
         # Under umask 077, so a mode the step does not set shows.
         r = self.run_argv(["/bin/bash", "-c", 'umask 077; exec /bin/bash "$0"', self.script], env)
-        return (r.returncode, r.stdout.decode("utf-8", "replace"),
-                r.stderr.decode("utf-8", "replace"))
+        return (r.returncode, r.stdout.decode("utf-8", "replace"), r.stderr.decode("utf-8", "replace"))
 
     def installs(self, state):
         rc, out, err = self.run_step()
@@ -1207,14 +1284,12 @@ class StepBase(Stands):
         self.check_nothing_left_over()
 
     def assert_program_as_staged(self):
-        self.assertEqual(read_bytes(self.installed),
-                         read_bytes(os.path.join(self.system, PROGRAM_NAME)))
+        self.assertEqual(read_bytes(self.installed), read_bytes(os.path.join(self.system, PROGRAM_NAME)))
         self.assertEqual(stat.S_IMODE(os.lstat(self.installed).st_mode), 0o755, "Its mode")
         self.assertEqual(os.listdir(os.path.dirname(self.installed)), [PROGRAM_NAME])
 
 
 class Step(StepBase):
-
     def test_a_fresh_host_gets_the_program_and_the_shipped_settings(self):
         self.installs("installed, checked")
         self.assert_program_as_staged()
@@ -1265,8 +1340,10 @@ class Step(StepBase):
 
     def test_the_installed_program_is_run_with_the_settings_beside_the_script(self):
         args = os.path.join(self.state, "args")
-        write(os.path.join(self.system, PROGRAM_NAME),
-              "#!/bin/bash\nprintf '%%s\\n' \"$0\" \"$@\" > %s\necho 'a state'\n" % shlex.quote(args))
+        write(
+            os.path.join(self.system, PROGRAM_NAME),
+            "#!/bin/bash\nprintf '%%s\\n' \"$0\" \"$@\" > %s\necho 'a state'\n" % shlex.quote(args),
+        )
         self.installs("a state")
         self.assertEqual(read_text(args).splitlines(), [self.installed, "install", self.staged])
 
@@ -1283,17 +1360,16 @@ class Step(StepBase):
         folder = os.path.dirname(self.installed)
         os.makedirs(folder)
         os.chmod(folder, 0o500)
-        self.warns(re.escape("/usr/local/sbin/%s could not be written (install exited " % PROGRAM_NAME)
-                   + r"[1-9][0-9]*\)")
+        self.warns(
+            re.escape("/usr/local/sbin/%s could not be written (install exited " % PROGRAM_NAME) + r"[1-9][0-9]*\)"
+        )
         self.assertEqual((self.etc_now(), self.codex_calls()), ({}, []))
 
     def test_a_program_that_cannot_be_replaced(self):
         os.makedirs(self.installed)
-        self.warns(re.escape("/usr/local/sbin/%s could not be replaced (mv exited " % PROGRAM_NAME)
-                   + r"[1-9][0-9]*\)")
+        self.warns(re.escape("/usr/local/sbin/%s could not be replaced (mv exited " % PROGRAM_NAME) + r"[1-9][0-9]*\)")
         self.assertEqual(os.listdir(self.installed), [], "Nothing moved into the folder there")
-        self.assertEqual(os.listdir(os.path.dirname(self.installed)), [PROGRAM_NAME],
-                         "No .agentspace-new left")
+        self.assertEqual(os.listdir(os.path.dirname(self.installed)), [PROGRAM_NAME], "No .agentspace-new left")
         self.assertEqual((self.etc_now(), self.codex_calls()), ({}, []))
 
 
@@ -1307,8 +1383,9 @@ class StepText(unittest.TestCase):
     def test_the_step_is_called_right_after_the_forwards_step_and_never_fails_the_install(self):
         lines = self.lines()
         self.assertEqual(lines.count("forwards_step"), 1, "One call on the host's path")
-        after = [line for line in lines[lines.index("forwards_step") + 1:]
-                 if line.strip() and not line.startswith("#")]
+        after = [
+            line for line in lines[lines.index("forwards_step") + 1 :] if line.strip() and not line.startswith("#")
+        ]
         called = after[0]
         self.assertRegex(called, r"\Acodex[a-z_]*_step\Z")
         self.assertEqual(lines.count(called), 1, "One call of the step on the host's path")
@@ -1323,8 +1400,9 @@ class StepText(unittest.TestCase):
         self.assertIn("box/tests", flat)
 
     def test_no_other_file_sync_installs_or_runs_names_the_seam(self):
-        paths = [os.path.join(SYSTEM, n) for n in sorted(os.listdir(SYSTEM))
-                 if n not in ("install.sh", PROGRAM_NAME)] + [os.path.join(BOX, "bootstrap.sh")]
+        paths = [
+            os.path.join(SYSTEM, n) for n in sorted(os.listdir(SYSTEM)) if n not in ("install.sh", PROGRAM_NAME)
+        ] + [os.path.join(BOX, "bootstrap.sh")]
         read = [os.path.basename(p) for p in paths]
         for name in ("agentspace-tools", "codex-config.toml", "bootstrap.sh"):
             self.assertIn(name, read)
@@ -1349,10 +1427,16 @@ class Tools(unittest.TestCase):
         self.root = tempfile.mkdtemp(prefix="codex-tools-test-")
         self.addCleanup(shutil.rmtree, self.root, ignore_errors=True)
         self.stubs, self.safe, self.home, self.tmp = (
-            os.path.join(self.root, n) for n in ("stubs", "safe", "home", "tmp"))
-        for d in (self.stubs, self.safe, self.home, self.tmp,
-                  os.path.join(self.home, ".local", "share", "fnm"),
-                  os.path.join(self.home, ".local", "bin")):
+            os.path.join(self.root, n) for n in ("stubs", "safe", "home", "tmp")
+        )
+        for d in (
+            self.stubs,
+            self.safe,
+            self.home,
+            self.tmp,
+            os.path.join(self.home, ".local", "share", "fnm"),
+            os.path.join(self.home, ".local", "bin"),
+        ):
             os.makedirs(d, exist_ok=True)
         for name in SAFE_TOOLS:
             os.symlink(shutil.which(name, path=SYSTEM_PATH), os.path.join(self.safe, name))
@@ -1365,22 +1449,26 @@ class Tools(unittest.TestCase):
         self.sudo(0, "in place, checked")
 
     def stub(self, name, body):
-        script(os.path.join(self.stubs, name), 'record %s "$@"\n%sexit 0\n' % (name, body),
-               self.calls_file)
+        script(os.path.join(self.stubs, name), 'record %s "$@"\n%sexit 0\n' % (name, body), self.calls_file)
 
     def sudo(self, code, line):
         says = "printf '%%s\\n' %s\n" % shlex.quote(line) if line else ""
-        script(os.path.join(self.stubs, "sudo"), 'record sudo "$@"\n%sexit %d\n' % (says, code),
-               self.calls_file)
+        script(os.path.join(self.stubs, "sudo"), 'record sudo "$@"\n%sexit %d\n' % (says, code), self.calls_file)
 
     def run_tools(self):
         path = self.stubs + ":" + self.safe
         for name in ("sudo", "npm", "codex", "fnm", "node", "uv"):
             self.assertEqual(os.path.dirname(shutil.which(name, path=path) or ""), self.stubs, name)
         env = {"PATH": path, "HOME": self.home, "TMPDIR": self.tmp, "LC_ALL": "C"}
-        r = subprocess.run([os.path.join(self.safe, "bash"), TOOLS_SCRIPT], env=env, cwd=self.home,
-                           stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                           stderr=subprocess.PIPE, timeout=60)
+        r = subprocess.run(
+            [os.path.join(self.safe, "bash"), TOOLS_SCRIPT],
+            env=env,
+            cwd=self.home,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            timeout=60,
+        )
         calls = [line.split("\t") for line in read_text(self.calls_file).splitlines()]
         return r.returncode, r.stdout.decode("utf-8", "replace").splitlines(), calls
 
@@ -1404,15 +1492,16 @@ class Tools(unittest.TestCase):
 
     def test_the_check_runs_when_npms_update_failed(self):
         # (plant cx29-npm-failure-skips-check)
-        script(os.path.join(self.stubs, "npm"),
-               'record npm "$@"\n[ "$1" != install ] || exit 1\n'
-               '[ "$1" != --version ] || echo 10.0.0\nexit 0\n', self.calls_file)
+        script(
+            os.path.join(self.stubs, "npm"),
+            'record npm "$@"\n[ "$1" != install ] || exit 1\n[ "$1" != --version ] || echo 10.0.0\nexit 0\n',
+            self.calls_file,
+        )
         self.settings_line("Tools: Codex's settings: in place, checked")
 
     def test_an_empty_reason_reads_the_exit_status(self):
         self.sudo(3, "")
-        self.settings_line("Tools: warning: Codex's settings are not as pinned: "
-                           "agentspace-codex-settings exited 3")
+        self.settings_line("Tools: warning: Codex's settings are not as pinned: agentspace-codex-settings exited 3")
 
 
 if __name__ == "__main__":

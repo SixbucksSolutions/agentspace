@@ -38,7 +38,8 @@ import webbrowser
 
 WINDOWS = os.name == "nt"
 AGENTSPACE = os.environ.get("SIGN_IN_AGENTSPACE") or str(
-    pathlib.Path.home() / ".agentspace" / "bin" / ("agentspace.exe" if WINDOWS else "agentspace"))
+    pathlib.Path.home() / ".agentspace" / "bin" / ("agentspace.exe" if WINDOWS else "agentspace")
+)
 SSH = os.environ.get("SIGN_IN_SSH") or (r"C:\Windows\System32\OpenSSH\ssh.exe" if WINDOWS else "ssh")
 OPTIONS = ["-o", "ConnectTimeout=60"]
 NO_FORWARDS = ["-o", "ClearAllForwardings=yes"]
@@ -46,16 +47,25 @@ CODEX_PORT = 1455
 # Each program: the question whether it is signed in, its sign-in, and the sites whose links are opened.
 PROGRAMS = {
     "codex": ("codex login status", "codex login --device-auth", ("auth.openai.com", "chatgpt.com")),
-    "claude": ("claude auth status", "claude auth login",
-               ("claude.ai", "claude.com", "platform.claude.com", "console.anthropic.com")),
+    "claude": (
+        "claude auth status",
+        "claude auth login",
+        ("claude.ai", "claude.com", "platform.claude.com", "console.anthropic.com"),
+    ),
 }
 ESCAPES = re.compile(r"\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b\[[0-9;?]*[ -/]*[@-~]")
 LINK = re.compile(r"https://[^\s\"'<>\x00-\x1f]+")
 
 
 def ready_hosts(projects):
-    answer = subprocess.run([AGENTSPACE, "lease", "list"], stdin=subprocess.DEVNULL, capture_output=True, text=True,
-                            encoding="utf-8", timeout=120)
+    answer = subprocess.run(
+        [AGENTSPACE, "lease", "list"],
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        timeout=120,
+    )
     if answer.returncode != 0:
         return None
     hosts = {}
@@ -69,8 +79,14 @@ def ready_hosts(projects):
 def signed_in(alias, program):
     """True, False, or None when the host could not be asked. Nothing that it answers is shown."""
     try:
-        answer = subprocess.run([SSH, *OPTIONS, *NO_FORWARDS, "-o", "BatchMode=yes", alias, f"bash -lc '{PROGRAMS[program][0]}'"],
-                                stdin=subprocess.DEVNULL, capture_output=True, text=True, errors="replace", timeout=120)
+        answer = subprocess.run(
+            [SSH, *OPTIONS, *NO_FORWARDS, "-o", "BatchMode=yes", alias, f"bash -lc '{PROGRAMS[program][0]}'"],
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            errors="replace",
+            timeout=120,
+        )
     except subprocess.TimeoutExpired:
         return None
     return {0: True, 1: False}.get(answer.returncode)
@@ -150,7 +166,10 @@ def main():
                 print(f"\n=== {name}: signing in ===", flush=True)
                 sign_in(alias, program, given.code)
                 state = signed_in(alias, program)
-            print(f"{name}: {({True: 'signed in', False: 'NOT signed in', None: 'could not be asked'})[state]}", flush=True)
+            print(
+                f"{name}: {({True: 'signed in', False: 'NOT signed in', None: 'could not be asked'})[state]}",
+                flush=True,
+            )
             if state is not True:
                 left.append(name)
     print("\nAll signed in" if not left else "\nLeft: " + "; ".join(left))

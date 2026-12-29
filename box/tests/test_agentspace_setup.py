@@ -42,8 +42,11 @@ REPO = os.path.normpath(os.path.join(HERE, os.pardir, os.pardir))
 # How often the test of commands at the same moment is done over. A loaded run asks for more.
 ROUNDS = int(os.environ.get("AGENTSPACE_SETUP_ROUNDS", "4"))
 SETUP = os.path.abspath(os.environ.get("AGENTSPACE_SETUP_SH", os.path.join(REPO, "box", "setup.sh")))
-FIXTURES = os.path.abspath(os.environ.get(
-    "AGENTSPACE_SETUP_FIXTURES", os.path.join(REPO, "crates", "agentspace-platforms", "src", "fixtures.rs")))
+FIXTURES = os.path.abspath(
+    os.environ.get(
+        "AGENTSPACE_SETUP_FIXTURES", os.path.join(REPO, "crates", "agentspace-platforms", "src", "fixtures.rs")
+    )
+)
 AS_ROOT = os.geteuid() == 0
 PREFIX = "agentspace-setup: "
 SECONDS = 40
@@ -51,11 +54,12 @@ STEPS = ["install", "patch", "bootstrap", "swap", "rules"]
 SYNC_STEPS = ["install", "patch", "swap", "rules"]
 FIRST_PATH = "/usr/bin:/bin:/first"
 UNREAD = "warning The install's warnings could not be read back from the host."
-SAID_UNREAD = "setup.sh: warning: " + UNREAD[len("warning "):] + "\n"
-NOT_OURS = ("warning ~/.codex/AGENTS.md on the instance is not agentspace's, so it was left alone and Codex "
-            "does not get the global rules there.")
-NO_RULES = ("warning Codex's rules on the instance could not be brought up to date; the set-up goes on without "
-            "them.")
+SAID_UNREAD = "setup.sh: warning: " + UNREAD[len("warning ") :] + "\n"
+NOT_OURS = (
+    "warning ~/.codex/AGENTS.md on the instance is not agentspace's, so it was left alone and Codex "
+    "does not get the global rules there."
+)
+NO_RULES = "warning Codex's rules on the instance could not be brought up to date; the set-up goes on without them."
 
 # Waits while a `hold` file is there, 60 seconds at most, so that nothing outlives the case for long.
 HOLD = """
@@ -189,8 +193,7 @@ def remote_command(name):
 
 
 def manifest(files, format_line='{"format":1,"entries":['):
-    entries = ['{"path":"%s","sha256":"%s"}' % (name, hashlib.sha256(data).hexdigest())
-               for name, data in files]
+    entries = ['{"path":"%s","sha256":"%s"}' % (name, hashlib.sha256(data).hexdigest()) for name, data in files]
     return (format_line + "\n" + ",\n".join(entries) + "\n]}\n").encode()
 
 
@@ -230,8 +233,13 @@ class Case(unittest.TestCase):
         self.bin = os.path.join(self.top, "bin")
         self.state = os.path.join(self.root, "run", "agentspace-setup")
         self.marker = os.path.join(self.root, "run", "agentspace", "patched")
-        for folder in (self.home, self.ctl, self.bin, os.path.join(self.root, "run"),
-                       os.path.join(self.root, "var/lib/agentspace")):
+        for folder in (
+            self.home,
+            self.ctl,
+            self.bin,
+            os.path.join(self.root, "run"),
+            os.path.join(self.root, "var/lib/agentspace"),
+        ):
             os.makedirs(folder)
         for name, body in STAND_INS.items():
             write(os.path.join(self.bin, name), self.script(body), 0o755)
@@ -254,8 +262,7 @@ class Case(unittest.TestCase):
         self.addCleanup(self.end_all)
 
     def script(self, body):
-        return "#!/bin/bash\nctl='%s'\nroot='%s'\nhome='%s'\n%s%s" % (
-            self.ctl, self.root, self.home, HOLD, body)
+        return "#!/bin/bash\nctl='%s'\nroot='%s'\nhome='%s'\n%s%s" % (self.ctl, self.root, self.home, HOLD, body)
 
     # The case as systemd.
 
@@ -275,12 +282,19 @@ class Case(unittest.TestCase):
                 while command and command[0].startswith("--"):
                     option = command.pop(0)
                     if option.startswith("--setenv="):
-                        name, _, value = option[len("--setenv="):].partition("=")
+                        name, _, value = option[len("--setenv=") :].partition("=")
                         env[name] = value
                 with open(os.path.join(self.top, "journal"), "ab") as journal:
-                    running = subprocess.Popen(command, env=env, cwd="/", stdin=subprocess.DEVNULL,
-                                               stdout=journal, stderr=journal, umask=0o022,
-                                               preexec_fn=fresh_signals)
+                    running = subprocess.Popen(
+                        command,
+                        env=env,
+                        cwd="/",
+                        stdin=subprocess.DEVNULL,
+                        stdout=journal,
+                        stderr=journal,
+                        umask=0o022,
+                        preexec_fn=fresh_signals,
+                    )
                 self.units.append(running)
                 self.set("unit-state", "active\n")
                 os.remove(request)
@@ -327,8 +341,11 @@ class Case(unittest.TestCase):
             time.sleep(0.01)
 
     def files(self, claude=b"# Made-up rules\n", steps=" ".join(STEPS) + "\n"):
-        files = [("setup.sh", read(SETUP).encode()), ("bootstrap.sh", self.script(BOOTSTRAP).encode()),
-                 ("system/install.sh", self.script(INSTALL).encode())]
+        files = [
+            ("setup.sh", read(SETUP).encode()),
+            ("bootstrap.sh", self.script(BOOTSTRAP).encode()),
+            ("system/install.sh", self.script(INSTALL).encode()),
+        ]
         if steps is not None:
             files.append(("steps", steps.encode()))
         return files + ([("CLAUDE.md", claude)] if claude is not None else [])
@@ -352,9 +369,15 @@ class Case(unittest.TestCase):
 
     def connect(self, folder):
         child = subprocess.Popen(
-            ["/bin/bash", SETUP, "start", folder], cwd=self.home, stdin=subprocess.DEVNULL,
-            stdout=subprocess.PIPE, stderr=subprocess.PIPE, umask=0o002, preexec_fn=fresh_signals,
-            env={"PATH": self.path, "HOME": self.home, "AGENTSPACE_SETUP_ROOT": self.root})
+            ["/bin/bash", SETUP, "start", folder],
+            cwd=self.home,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            umask=0o002,
+            preexec_fn=fresh_signals,
+            env={"PATH": self.path, "HOME": self.home, "AGENTSPACE_SETUP_ROOT": self.root},
+        )
         self.children.append(child)
         return child
 
@@ -369,7 +392,7 @@ class Case(unittest.TestCase):
         lines = out.decode().splitlines(keepends=True)
         for line in lines:
             self.assertTrue(line.startswith(PREFIX) and line.endswith("\n"), "stdout holds %r" % line)
-        return child.returncode, [line[len(PREFIX):-1] for line in lines], err.decode()
+        return child.returncode, [line[len(PREFIX) : -1] for line in lines], err.decode()
 
     def start(self, folder=None, **options):
         return self.finish(self.connect(folder or self.folder(**options)))
@@ -393,18 +416,25 @@ class Case(unittest.TestCase):
 
     def upto(self, step):
         """The lines of a run up to the one that says a step starts."""
-        return self.WHOLE[:self.WHOLE.index("step " + step) + 1]
+        return self.WHOLE[: self.WHOLE.index("step " + step) + 1]
 
 
 class WholeRun(Case):
-
     def test_every_step_in_order_with_its_two_lines_and_exit_0(self):
         # (plant su01-swap-before-bootstrap)
         code, lines, err = self.start()
         self.assertEqual((code, self.plain(lines)), (0, self.WHOLE), err)
-        self.assertEqual(self.calls(), ["systemd-run", "install.sh --no-swap", "bootstrap.sh",
-                                        "install.sh --swap-only", "agentspace-codex-rules",
-                                        "install.sh --codex-only"])
+        self.assertEqual(
+            self.calls(),
+            [
+                "systemd-run",
+                "install.sh --no-swap",
+                "bootstrap.sh",
+                "install.sh --swap-only",
+                "agentspace-codex-rules",
+                "install.sh --codex-only",
+            ],
+        )
         self.assertEqual(self.folders(), [], "The unit removes its folder")
 
     def test_what_the_steps_print_goes_to_stderr_alone(self):
@@ -417,10 +447,27 @@ class WholeRun(Case):
         folder = self.folder()
         _, lines, _ = self.start(folder)
         number = lines[0].split()[1]
-        self.assertEqual(self.requests, [[
-            "--quiet", "--collect", "--unit=agentspace-setup.service", "--property=Type=exec",
-            "--property=IgnoreSIGPIPE=no", "--property=OOMPolicy=continue",
-            "--property=RuntimeMaxSec=5400", "--setenv=HOME=" + self.home, "--setenv=PATH=" + self.path, "/bin/bash", folder + "/setup.sh", "run", folder, number]])
+        self.assertEqual(
+            self.requests,
+            [
+                [
+                    "--quiet",
+                    "--collect",
+                    "--unit=agentspace-setup.service",
+                    "--property=Type=exec",
+                    "--property=IgnoreSIGPIPE=no",
+                    "--property=OOMPolicy=continue",
+                    "--property=RuntimeMaxSec=5400",
+                    "--setenv=HOME=" + self.home,
+                    "--setenv=PATH=" + self.path,
+                    "/bin/bash",
+                    folder + "/setup.sh",
+                    "run",
+                    folder,
+                    number,
+                ]
+            ],
+        )
 
     def test_the_state_is_the_owners_alone_and_names_the_archive(self):
         folder = self.folder()
@@ -481,13 +528,22 @@ class Steps(Case):
         # (plants su37-no-steps-is-all, su38-unknown-is-dropped, su39-twice-is-once)
         form = "the archive's steps are not one line of names"
         for steps, why in (
-                (None, "the archive has no steps"),
-                ("", form), ("\n", form), ("install", form), ("install\npatch\n", form), ("install\n\n", form),
-                ("install  patch\n", form), (" install\n", form), ("install \n", form), ("install\r\n", form),
-                ("install\tpatch\n", form), ("*\n", form),
-                ("install node\n", "the step 'node' is not one this host knows"),
-                ("install install patch\n", "the step 'install' is named twice"),
-                ("patch install patch\n", "the step 'patch' is named twice")):
+            (None, "the archive has no steps"),
+            ("", form),
+            ("\n", form),
+            ("install", form),
+            ("install\npatch\n", form),
+            ("install\n\n", form),
+            ("install  patch\n", form),
+            (" install\n", form),
+            ("install \n", form),
+            ("install\r\n", form),
+            ("install\tpatch\n", form),
+            ("*\n", form),
+            ("install node\n", "the step 'node' is not one this host knows"),
+            ("install install patch\n", "the step 'install' is named twice"),
+            ("patch install patch\n", "the step 'patch' is named twice"),
+        ):
             with self.subTest(steps):
                 code, lines, err = self.start(steps=steps)
                 self.assertEqual((code, lines), (1, ["failed unpack 0 " + why]), err)
@@ -510,18 +566,16 @@ class Steps(Case):
         self.set("warnings-install", "install.sh: warning: a download failed\n")
         self.set("warnings-swap", "install.sh: warning: the swap\n")
         lines = self.start(steps=" ".join(SYNC_STEPS) + "\n")[1]
-        self.assertEqual([line for line in lines if line.startswith("warning ")],
-                         ["warning a download failed", "warning the swap"])
-        self.assertEqual(self.calls()[1:], ["install.sh --no-swap", "install.sh --swap-only",
-                                            "agentspace-codex-rules"])
+        self.assertEqual(
+            [line for line in lines if line.startswith("warning ")], ["warning a download failed", "warning the swap"]
+        )
+        self.assertEqual(self.calls()[1:], ["install.sh --no-swap", "install.sh --swap-only", "agentspace-codex-rules"])
 
 
 class FailedStep(Case):
-
     def fails(self, step, why, calls):
         code, lines, err = self.start()
-        self.assertEqual((code, self.plain(lines)),
-                         (1, self.upto(step) + ["failed %s S %s" % (step, why)]), err)
+        self.assertEqual((code, self.plain(lines)), (1, self.upto(step) + ["failed %s S %s" % (step, why)]), err)
         self.assertEqual(self.calls()[1:], calls)
         self.assertEqual(self.folders(), [], "The unit removes its folder")
         return err
@@ -538,14 +592,18 @@ class FailedStep(Case):
 
     def test_a_failed_swap_step(self):
         self.set("exit-swap", "2")
-        self.fails("swap", "it ended with exit code 2",
-                   ["install.sh --no-swap", "bootstrap.sh", "install.sh --swap-only"])
+        self.fails(
+            "swap", "it ended with exit code 2", ["install.sh --no-swap", "bootstrap.sh", "install.sh --swap-only"]
+        )
 
     def test_a_claude_md_that_cannot_be_written_fails_the_rules(self):
         # (plant su04-claude-md-ignored)
         write(os.path.join(self.home, ".claude"), "A file where the folder goes\n")
-        self.fails("rules", "CLAUDE.md could not be copied to ~/.claude/CLAUDE.md (exit code 1)",
-                   ["install.sh --no-swap", "bootstrap.sh", "install.sh --swap-only"])
+        self.fails(
+            "rules",
+            "CLAUDE.md could not be copied to ~/.claude/CLAUDE.md (exit code 1)",
+            ["install.sh --no-swap", "bootstrap.sh", "install.sh --swap-only"],
+        )
 
     def test_no_path_in_etc_environment_fails_the_bootstrap_before_it_starts(self):
         self.set("environment", "LANG=C\n")
@@ -560,7 +618,6 @@ class FailedStep(Case):
 
 
 class PatchRun(Case):
-
     def test_a_failed_patch_run_is_said_and_the_set_up_goes_on(self):
         os.remove(self.marker)
         self.set("patch-failed")
@@ -605,8 +662,14 @@ class PatchRun(Case):
         os.remove(self.marker)
         self.set("uptime-step", "600")
         code, lines, _ = self.start()
-        self.assertEqual((code, lines[-1]), (1, "failed patch 1800 this boot's patch run did not finish "
-                                                "within 30 minutes; see journalctl -u agentspace-patch"))
+        self.assertEqual(
+            (code, lines[-1]),
+            (
+                1,
+                "failed patch 1800 this boot's patch run did not finish "
+                "within 30 minutes; see journalctl -u agentspace-patch",
+            ),
+        )
         self.assertEqual(self.calls()[1:], ["install.sh --no-swap"])
 
     def test_a_second_less_than_30_minutes_is_not_the_limit(self):
@@ -622,15 +685,15 @@ class PatchRun(Case):
 
 
 class Warnings(Case):
-
     def warned(self):
         _, lines, _ = self.start()
         return [line for line in lines if line.startswith(("warning ", "done install", "done swap"))]
 
     def test_the_installs_go_first_and_after_the_swap_step_the_new_ones_alone(self):
         # (plant su08-warnings-twice)
-        self.set("warnings-install", "install.sh: warning: one  thing\nAnother line\n"
-                                     "install.sh: warning: a \\ and a %s\n")
+        self.set(
+            "warnings-install", "install.sh: warning: one  thing\nAnother line\ninstall.sh: warning: a \\ and a %s\n"
+        )
         self.set("warnings-swap", "install.sh: warning: the swap\n")
         first = ["warning one  thing", "warning a \\ and a %s"]
         self.assertEqual(self.warned(), first + ["done install 0"] + first + ["warning the swap", "done swap 0"])
@@ -640,8 +703,10 @@ class Warnings(Case):
         self.set("warnings-install", "install.sh: warning: a download failed\n")
         self.set("warnings-once")
         self.assertEqual(self.warned(), ["warning a download failed", "done install 0", "done swap 0"])
-        self.assertEqual(self.calls()[1:5], ["install.sh --no-swap", "bootstrap.sh", "install.sh --no-swap",
-                                             "install.sh --swap-only"])
+        self.assertEqual(
+            self.calls()[1:5],
+            ["install.sh --no-swap", "bootstrap.sh", "install.sh --no-swap", "install.sh --swap-only"],
+        )
 
     def test_a_second_try_that_fails_is_a_warning_and_the_set_up_goes_on(self):
         # (plant su33-second-try-fails-the-step)
@@ -650,8 +715,10 @@ class Warnings(Case):
         self.set("exit-again", "7")
         code, lines, _ = self.start()
         self.assertEqual(code, 0)
-        self.assertEqual([line for line in lines if line.startswith("warning ")], [
-            "warning a download failed", "warning The install's second try ended with exit code 7."])
+        self.assertEqual(
+            [line for line in lines if line.startswith("warning ")],
+            ["warning a download failed", "warning The install's second try ended with exit code 7."],
+        )
 
     def test_it_is_not_where_the_patch_run_failed_since_an_install_starts_that(self):
         os.remove(self.marker)
@@ -663,11 +730,14 @@ class Warnings(Case):
     def test_codexs_settings_are_judged_once_it_is_there_and_their_warning_is_sent(self):
         # (plant su29-settings-never-judged)
         self.set("warnings-codex", "install.sh: warning: Codex's settings are not as pinned: refused\n")
-        self.assertEqual(self.warned(), ["done install 0", "done swap 0",
-                                         "warning Codex's settings are not as pinned: refused"])
+        self.assertEqual(
+            self.warned(), ["done install 0", "done swap 0", "warning Codex's settings are not as pinned: refused"]
+        )
         self.set("exit-codex", "1")
-        self.assertEqual(self.warned()[-2:], ["warning Codex's settings could not be checked.",
-                                              "warning Codex's settings are not as pinned: refused"])
+        self.assertEqual(
+            self.warned()[-2:],
+            ["warning Codex's settings could not be checked.", "warning Codex's settings are not as pinned: refused"],
+        )
 
     def test_a_control_character_never_reaches_a_line(self):
         self.set("warnings-install", "install.sh: warning: a\x1b[31mb\tc\r\n")
@@ -685,7 +755,7 @@ class Warnings(Case):
         self.set("exit-rules", "1")
         self.set("exit-codex", "1")
         _, lines, err = self.start()
-        own = [line[len("warning "):] for line in lines if line.startswith("warning ")]
+        own = [line[len("warning ") :] for line in lines if line.startswith("warning ")]
         self.assertEqual(own.pop(0), "a download failed", "The install prints this one itself")
         self.assertEqual(len(own), 3)
         for text in own:
@@ -705,7 +775,6 @@ class Warnings(Case):
 
 
 class LoginUser(Case):
-
     def env_of(self, name):
         return dict(pair.split("=", 1) for pair in self.got(name).split("\0")[:-1])
 
@@ -713,11 +782,14 @@ class LoginUser(Case):
         # (plant su09-units-environment, su10-umask-of-the-unit) Bash itself adds the last three.
         self.start()
         env = self.env_of("bootstrap-env")
-        self.assertEqual(sorted(env), ["HOME", "LANG", "LOGNAME", "PATH", "PWD", "SHELL", "SHLVL", "USER",
-                                       "XDG_RUNTIME_DIR", "_"])
+        self.assertEqual(
+            sorted(env), ["HOME", "LANG", "LOGNAME", "PATH", "PWD", "SHELL", "SHLVL", "USER", "XDG_RUNTIME_DIR", "_"]
+        )
         me = pwd.getpwuid(os.geteuid()).pw_name
-        self.assertEqual([env[n] for n in ("HOME", "LANG", "LOGNAME", "PATH", "SHELL", "USER")],
-                         [self.home, "C.UTF-8", me, FIRST_PATH, "/bin/a-shell", me])
+        self.assertEqual(
+            [env[n] for n in ("HOME", "LANG", "LOGNAME", "PATH", "SHELL", "USER")],
+            [self.home, "C.UTF-8", me, FIRST_PATH, "/bin/a-shell", me],
+        )
         self.assertEqual(self.got("bootstrap-umask"), "0002\n")
         self.assertEqual(self.got("bootstrap-pwd"), self.home + "\n")
         self.assertEqual(self.got("bootstrap-stdin"), "")
@@ -742,9 +814,11 @@ class LoginUser(Case):
     def test_the_path_is_the_one_the_install_wrote(self):
         # The install writes /etc/environment, so a PATH read before it would be the old one.
         write(os.path.join(self.root, "etc/environment"), "PATH=/too/early\n")
-        for text, want in (('PATH="/usr/bin:/bin:/a b"\n', "/usr/bin:/bin:/a b"),
-                           ("export PATH='/usr/bin:/bin'  # A comment\r\n", "/usr/bin:/bin"),
-                           ("XPATH=/no\n#PATH=/no\nPATH=/no\nPATH=/usr/bin:/bin", "/usr/bin:/bin")):
+        for text, want in (
+            ('PATH="/usr/bin:/bin:/a b"\n', "/usr/bin:/bin:/a b"),
+            ("export PATH='/usr/bin:/bin'  # A comment\r\n", "/usr/bin:/bin"),
+            ("XPATH=/no\n#PATH=/no\nPATH=/no\nPATH=/usr/bin:/bin", "/usr/bin:/bin"),
+        ):
             with self.subTest(text):
                 self.set("environment", text)
                 self.assertEqual(self.start()[0], 0)
@@ -753,7 +827,6 @@ class LoginUser(Case):
 
 
 class Rules(Case):
-
     def test_claude_md_is_made_with_its_folder(self):
         self.start()
         self.assertEqual(read(os.path.join(self.home, ".claude/CLAUDE.md")), "# Made-up rules\n")
@@ -781,13 +854,11 @@ class Rules(Case):
             with self.subTest(code):
                 self.set("exit-rules", code)
                 got, lines, err = self.start()
-                self.assertEqual((got, self.plain(lines)[-4:]),
-                                 (0, ["step rules", want, "done rules S", "finished S"]))
+                self.assertEqual((got, self.plain(lines)[-4:]), (0, ["step rules", want, "done rules S", "finished S"]))
                 self.assertNotIn("A line of its own that is dropped", err)
 
 
 class LostAndAgain(Case):
-
     def hold_in(self, step, folder=None):
         self.set("hold-" + step)
         folder = folder or self.folder()
@@ -999,12 +1070,16 @@ class Follower(Case):
 
     def test_half_a_line_is_kept_until_the_rest_is_there(self):
         # (plant su22-half-a-line)
-        child = self.connect(self.folder(setup="""
+        child = self.connect(
+            self.folder(
+                setup="""
 printf 'begun 5\\nstep ins' >>"$root/run/agentspace-setup/events"
 : >"$ctl/half"
 hold half
 printf 'tall\\nfinished 1\\n' >>"$root/run/agentspace-setup/events"
-"""))
+"""
+            )
+        )
         self.set("hold-half")
         self.until(lambda: os.path.exists(os.path.join(self.ctl, "half")), "half a line")
         time.sleep(0.2)
@@ -1018,16 +1093,20 @@ printf 'tall\\nfinished 1\\n' >>"$root/run/agentspace-setup/events"
     def test_output_written_while_it_looks_still_comes_before_the_last_line(self):
         # (plant su25-output-after-the-line) The stand-in cat copies, and then the run writes its
         # end. The follower's cat is the one with no arguments.
-        write(os.path.join(self.bin, "cat"), self.script("""
+        write(
+            os.path.join(self.bin, "cat"),
+            self.script("""
 /usr/bin/cat "$@"
 if [ $# -eq 0 ] && [ -e "$ctl/write-now" ]; then
   rm "$ctl/write-now"
   printf 'The very last words\\n' >>"$root/run/agentspace-setup/output"
   printf 'failed install 1 why\\n' >>"$root/run/agentspace-setup/events"
 fi
-"""), 0o755)
+"""),
+            0o755,
+        )
         self.set("hold-end")
-        child = self.connect(self.folder(setup=": >\"$ctl/begun\"\nhold end\n"))
+        child = self.connect(self.folder(setup=': >"$ctl/begun"\nhold end\n'))
         self.until(lambda: os.path.exists(os.path.join(self.ctl, "begun")), "the unit")
         self.set("write-now")
         self.assertEqual(self.finish(child), (1, ["failed install 1 why"], "The very last words\n"))
@@ -1036,20 +1115,26 @@ fi
         self.assertEqual(self.start(setup="exit 1\n")[:2], (4, ["lost"]))
 
     def test_a_lot_of_output_comes_whole_and_once(self):
-        _, _, err = self.start(setup="""
+        _, _, err = self.start(
+            setup="""
 n=0
 while [ $n -lt 40 ]; do seq $((n * 5000)) $((n * 5000 + 4999)) >>"$root/run/agentspace-setup/output"; n=$((n + 1)); done
 printf 'finished 1\\n' >>"$root/run/agentspace-setup/events"
-""")
+"""
+        )
         self.assertTrue(err == "".join("%d\n" % n for n in range(200000)), "stderr is not the output, once")
 
     def test_systemd_not_answering_for_a_while_is_not_the_end(self):
-        child = self.connect(self.folder(setup="""
+        child = self.connect(
+            self.folder(
+                setup="""
 printf 'begun 5\\n' >>"$root/run/agentspace-setup/events"
 : >"$ctl/begun"
 hold end
 printf 'finished 1\\n' >>"$root/run/agentspace-setup/events"
-"""))
+"""
+            )
+        )
         self.set("hold-end")
         self.until(lambda: os.path.exists(os.path.join(self.ctl, "begun")), "the unit")
         self.set("silent")
@@ -1059,7 +1144,7 @@ printf 'finished 1\\n' >>"$root/run/agentspace-setup/events"
         self.assertEqual(self.finish(child)[:2], (0, ["begun 5", "finished 1"]))
 
     def test_systemd_not_answering_at_all_is_lost_in_the_end(self):
-        child = self.connect(self.folder(setup=": >\"$ctl/begun\"\nhold end\n"))
+        child = self.connect(self.folder(setup=': >"$ctl/begun"\nhold end\n'))
         self.set("hold-end")
         self.until(lambda: os.path.exists(os.path.join(self.ctl, "begun")), "the unit")
         self.set("silent")
@@ -1067,7 +1152,6 @@ printf 'finished 1\\n' >>"$root/run/agentspace-setup/events"
 
 
 class Refused(Case):
-
     def refused(self, why, **options):
         code, lines, err = self.start(**options)
         self.assertEqual((code, lines), (1, ["failed unpack 0 " + why]), err)
@@ -1087,8 +1171,7 @@ class Refused(Case):
         self.assertEqual((code, lines, self.folders()), (4, ["lost"], []))
 
     def test_a_unit_that_is_still_loaded_is_tried_again(self):
-        self.set("systemd-run-fails", "Unit agentspace-setup.service was already loaded or has a fragment "
-                                      "file.\n" * 2)
+        self.set("systemd-run-fails", "Unit agentspace-setup.service was already loaded or has a fragment file.\n" * 2)
         code, lines, _ = self.start()
         self.assertEqual((code, self.plain(lines)), (0, self.WHOLE))
         self.assertEqual(self.calls().count("systemd-run"), 3)
@@ -1113,14 +1196,30 @@ class Refused(Case):
         link = os.path.join(self.home, ".agentspace-setup.aaaaaaaaaa")
         os.symlink(good, link)
         before = self.folders()
-        for args in ([], ["start"], ["start", good, "x"], ["stop", good], ["start", self.home],
-                     ["start", link], ["start", os.path.basename(good)], ["start", good + "/"],
-                     ["run", good], ["run", good, "x"], ["run", good, "1" * 21], ["run", self.home, "1"]):
+        for args in (
+            [],
+            ["start"],
+            ["start", good, "x"],
+            ["stop", good],
+            ["start", self.home],
+            ["start", link],
+            ["start", os.path.basename(good)],
+            ["start", good + "/"],
+            ["run", good],
+            ["run", good, "x"],
+            ["run", good, "1" * 21],
+            ["run", self.home, "1"],
+        ):
             with self.subTest(args):
-                r = subprocess.run(["/bin/bash", SETUP, *args], cwd=self.home, stdin=subprocess.DEVNULL,
-                                   stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=SECONDS,
-                                   env={"PATH": self.path, "HOME": self.home,
-                                        "AGENTSPACE_SETUP_ROOT": self.root})
+                r = subprocess.run(
+                    ["/bin/bash", SETUP, *args],
+                    cwd=self.home,
+                    stdin=subprocess.DEVNULL,
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.PIPE,
+                    timeout=SECONDS,
+                    env={"PATH": self.path, "HOME": self.home, "AGENTSPACE_SETUP_ROOT": self.root},
+                )
                 self.assertEqual((r.returncode, r.stdout), (2, b""))
                 self.assertIn(b"Usage: setup.sh start", r.stderr)
         self.assertEqual(self.folders(), before)
@@ -1132,9 +1231,15 @@ class RemoteCommand(Case):
 
     def send(self, data, shell="/bin/bash"):
         child = subprocess.Popen(
-            [shell, "-c", remote_command("SETUP_RUN")], cwd=self.home, stdin=subprocess.PIPE,
-            stdout=subprocess.PIPE, stderr=subprocess.PIPE, umask=0o002, preexec_fn=fresh_signals,
-            env={"PATH": self.path, "HOME": self.home})
+            [shell, "-c", remote_command("SETUP_RUN")],
+            cwd=self.home,
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            umask=0o002,
+            preexec_fn=fresh_signals,
+            env={"PATH": self.path, "HOME": self.home},
+        )
         self.children.append(child)
         try:
             out, err = child.communicate(data, timeout=SECONDS)
@@ -1142,7 +1247,7 @@ class RemoteCommand(Case):
             self.fail("The command did not end")
         lines = out.decode().splitlines()
         self.assertTrue(all(line.startswith(PREFIX) for line in lines), out)
-        return child.returncode, [line[len(PREFIX):] for line in lines], err.decode()
+        return child.returncode, [line[len(PREFIX) :] for line in lines], err.decode()
 
     def refused(self, data, why):
         code, lines, err = self.send(data)
@@ -1176,8 +1281,9 @@ class RemoteCommand(Case):
                 for thread in threads:
                     thread.join()
                 for number, (code, lines, err) in sorted(ended.items()):
-                    self.assertEqual((code, lines[-1:] and lines[-1].split()[0]), (0, "finished"),
-                                     "%d: %s %s" % (number, lines, err))
+                    self.assertEqual(
+                        (code, lines[-1:] and lines[-1].split()[0]), (0, "finished"), "%d: %s %s" % (number, lines, err)
+                    )
                 self.assertEqual((len(ended), self.folders()), (3, []))
 
     def test_the_folder_is_the_users_alone_and_new(self):
@@ -1187,11 +1293,23 @@ class RemoteCommand(Case):
         found = re.fullmatch(r"sudo -n bash (.*)/setup\.sh start (.*)", asked[1])
         self.assertEqual(found.group(1), found.group(2))
         self.assertRegex(found.group(1), "^" + re.escape(self.home) + r"/\.agentspace-setup\.[A-Za-z0-9]{10}$")
-        modes = {line.split()[-1]: line.split()[0].rstrip(".+") for line in self.got("listing").splitlines()
-                 if re.match(r"^[-dl][rwx-]{9}", line)}
-        self.assertEqual(modes, {"CLAUDE.md": "-rw-------", "bootstrap.sh": "-rw-------",
-                                 "manifest.json": "-rw-------", "setup.sh": "-rw-------",
-                                 "steps": "-rw-------", "system": "drwx------", "install.sh": "-rw-------"})
+        modes = {
+            line.split()[-1]: line.split()[0].rstrip(".+")
+            for line in self.got("listing").splitlines()
+            if re.match(r"^[-dl][rwx-]{9}", line)
+        }
+        self.assertEqual(
+            modes,
+            {
+                "CLAUDE.md": "-rw-------",
+                "bootstrap.sh": "-rw-------",
+                "manifest.json": "-rw-------",
+                "setup.sh": "-rw-------",
+                "steps": "-rw-------",
+                "system": "drwx------",
+                "install.sh": "-rw-------",
+            },
+        )
 
     def test_a_file_whose_hash_is_another(self):
         # (plant rc01-no-hash-check)
@@ -1200,13 +1318,13 @@ class RemoteCommand(Case):
             with self.subTest(name):
                 sent = list(files)
                 sent[at] = (name, data + b"\n")
-                self.refused(archive(sent, first=manifest(files)),
-                             "the SHA-256 of %s is not the one in the manifest" % name)
+                self.refused(
+                    archive(sent, first=manifest(files)), "the SHA-256 of %s is not the one in the manifest" % name
+                )
 
     def test_a_file_that_is_missing(self):
         files = self.files()
-        self.refused(archive(files[:-1], first=manifest(files)),
-                     "the file CLAUDE.md of the manifest is missing")
+        self.refused(archive(files[:-1], first=manifest(files)), "the file CLAUDE.md of the manifest is missing")
 
     def test_a_file_that_is_not_named(self):
         # (plant rc02-no-extra-check)
@@ -1222,16 +1340,25 @@ class RemoteCommand(Case):
         target = os.path.join(self.top, "target")
         write(target, "x")
         link.type, link.linkname = tarfile.SYMTYPE, target
-        self.refused(archive(self.files(), extra=[("system/link", link)]),
-                     "the archive holds a file that the manifest does not name")
+        self.refused(
+            archive(self.files(), extra=[("system/link", link)]),
+            "the archive holds a file that the manifest does not name",
+        )
         files = self.files() + [("system/link", b"x")]
-        self.refused(archive(self.files(), first=manifest(files), extra=[("system/link", link)]),
-                     "the file system/link of the manifest is missing")
+        self.refused(
+            archive(self.files(), first=manifest(files), extra=[("system/link", link)]),
+            "the file system/link of the manifest is missing",
+        )
 
     def test_an_unknown_format(self):
         why = "the format of the archive is not one this host knows"
-        for line in ('{"format":2,"entries":[', '{"format":1,"entries":[ ', '{"format":1,"more":1,"entries":[',
-                     "{'format':1,'entries':[", ""):
+        for line in (
+            '{"format":2,"entries":[',
+            '{"format":1,"entries":[ ',
+            '{"format":1,"more":1,"entries":[',
+            "{'format':1,'entries':[",
+            "",
+        ):
             with self.subTest(line):
                 self.refused(archive(self.files(), first=manifest(self.files(), line)), why)
 
@@ -1269,7 +1396,7 @@ class RemoteCommand(Case):
         # (plant rc04-tar-status-ignored)
         whole = archive(self.files())
         why = "the archive could not be unpacked"
-        for data in (whole[:-1], whole[:-8], whole[:len(whole) // 2], whole[:20], b"", b"not gzip", whole + b"x"):
+        for data in (whole[:-1], whole[:-8], whole[: len(whole) // 2], whole[:20], b"", b"not gzip", whole + b"x"):
             with self.subTest(len(data)):
                 self.refused(data, why)
 
@@ -1285,9 +1412,14 @@ class RemoteCommand(Case):
         # (plant rc05-folder-goes-with-the-command) The command's own process is setup.sh by then.
         self.set("hold-install")
         child = subprocess.Popen(
-            ["/bin/bash", "-c", remote_command("SETUP_RUN")], cwd=self.home, stdin=subprocess.PIPE,
-            stdout=subprocess.PIPE, stderr=subprocess.PIPE, preexec_fn=fresh_signals,
-            env={"PATH": self.path, "HOME": self.home})
+            ["/bin/bash", "-c", remote_command("SETUP_RUN")],
+            cwd=self.home,
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            preexec_fn=fresh_signals,
+            env={"PATH": self.path, "HOME": self.home},
+        )
         self.children.append(child)
         child.stdin.write(archive(self.files()))
         child.stdin.close()
@@ -1322,7 +1454,6 @@ exec "${args[@]}"
 
 
 class LocalswimCommand(Case):
-
     def setUp(self):
         super().setUp()
         write(os.path.join(self.bin, "sudo"), self.script(ROOT_STAND_IN), 0o755)
@@ -1330,9 +1461,15 @@ class LocalswimCommand(Case):
         self.program = os.path.join(self.place, "localswim")
 
     def send(self, data, shell="/bin/bash"):
-        return subprocess.run([shell, "-c", remote_command("SETUP_LOCALSWIM")], input=data, cwd=self.home,
-                              stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=SECONDS,
-                              env={"PATH": self.path, "HOME": self.home}).returncode
+        return subprocess.run(
+            [shell, "-c", remote_command("SETUP_LOCALSWIM")],
+            input=data,
+            cwd=self.home,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            timeout=SECONDS,
+            env={"PATH": self.path, "HOME": self.home},
+        ).returncode
 
     def nothing_left(self):
         self.assertEqual(os.listdir(self.home), [])
@@ -1368,13 +1505,20 @@ class LocalswimCommand(Case):
         whole = gzip.compress(os.urandom(300000), 9)
         for rest in (b"", whole[-1:]):
             with self.subTest(len(rest)):
-                command = subprocess.Popen(["/bin/bash", "-c", remote_command("SETUP_LOCALSWIM")], cwd=self.home,
-                                           stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                                           env={"PATH": self.path, "HOME": self.home})
+                command = subprocess.Popen(
+                    ["/bin/bash", "-c", remote_command("SETUP_LOCALSWIM")],
+                    cwd=self.home,
+                    stdin=subprocess.PIPE,
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.PIPE,
+                    env={"PATH": self.path, "HOME": self.home},
+                )
                 command.stdin.write(whole[:-1])
                 command.stdin.flush()
-                self.until(lambda: any(n.startswith(".agentspace-localswim.") for n in os.listdir(self.home)),
-                           "The copy begins")
+                self.until(
+                    lambda: any(n.startswith(".agentspace-localswim.") for n in os.listdir(self.home)),
+                    "The copy begins",
+                )
                 command.terminate()
                 command.communicate(rest, timeout=SECONDS)
                 self.assertEqual(command.returncode, 255)
@@ -1408,7 +1552,6 @@ class LocalswimCommand(Case):
 
 
 class Shipped(unittest.TestCase):
-
     def test_each_remote_command_keeps_fa15s_rule(self):
         for name in ("SETUP_RUN", "SETUP_LOCALSWIM"):
             text = remote_command(name)
@@ -1425,18 +1568,23 @@ class Shipped(unittest.TestCase):
                         if name.encode() in fh.read():
                             found.append(os.path.relpath(os.path.join(top, file), REPO))
         self.assertEqual(found, ["box/setup.sh"])
-        self.assertEqual(re.findall(r"^[^#\n]*%s.*$" % name, read(os.path.join(REPO, found[0])), re.M),
-                         ["root=${%s:-}" % name])
+        self.assertEqual(
+            re.findall(r"^[^#\n]*%s.*$" % name, read(os.path.join(REPO, found[0])), re.M), ["root=${%s:-}" % name]
+        )
 
     def test_the_patch_question_is_the_platforms(self):
         # The step asks what PATCH_QUESTION asks, so a change of that row MUST be made here too.
         with open(os.path.join(REPO, "crates/agentspace-platforms/src/fixtures.rs"), encoding="utf-8") as fh:
             question = re.search(r'PATCH_QUESTION: &str = r"([^"]*)"', fh.read()).group(1)
-        self.assertEqual(question, (
-            "if test -e /run/agentspace/patched; then echo patched; elif systemctl is-failed --quiet "
-            "agentspace-patch.service; then if systemctl list-jobs --no-legend agentspace-patch.service | "
-            "grep -qw -e start -e restart; then echo pending; else echo failed; fi; elif systemctl "
-            "is-enabled --quiet agentspace-patch.service; then echo pending; else echo unknown; fi"))
+        self.assertEqual(
+            question,
+            (
+                "if test -e /run/agentspace/patched; then echo patched; elif systemctl is-failed --quiet "
+                "agentspace-patch.service; then if systemctl list-jobs --no-legend agentspace-patch.service | "
+                "grep -qw -e start -e restart; then echo pending; else echo failed; fi; elif systemctl "
+                "is-enabled --quiet agentspace-patch.service; then echo pending; else echo unknown; fi"
+            ),
+        )
 
 
 if __name__ == "__main__":

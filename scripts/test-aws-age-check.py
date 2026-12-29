@@ -253,9 +253,7 @@ def waiter_of(args_text, code, before):
     name = re.fullmatch(r"&?\s*(\w+)", args_text or "")
     if name:
         found = None
-        for found in re.finditer(
-            r"\blet\s+" + name.group(1) + r'\s*=\s*&?\[\s*"([a-z0-9-]+)"', code[:before]
-        ):
+        for found in re.finditer(r"\blet\s+" + name.group(1) + r'\s*=\s*&?\[\s*"([a-z0-9-]+)"', code[:before]):
             pass
         if found:
             return found.group(1)
@@ -273,8 +271,13 @@ SEPARATOR = (
     r"(?:\s*,\s*|\s*\)\s*\.args?\(\s*)"
 )
 PAIR = re.compile(
-    r'"(' + "|".join(re.escape(s) for s in AWS_SERVICES) + r')"' + SEPARATOR
-    + r'"([a-z][a-z0-9-]*)"(?:' + SEPARATOR + r'"([a-z][a-z0-9-]*)")?'
+    r'"('
+    + "|".join(re.escape(s) for s in AWS_SERVICES)
+    + r')"'
+    + SEPARATOR
+    + r'"([a-z][a-z0-9-]*)"(?:'
+    + SEPARATOR
+    + r'"([a-z][a-z0-9-]*)")?'
 )
 
 
@@ -297,8 +300,7 @@ def scan_taught_calls(name, code, bare, add, problems):
             if operation == "wait":
                 waiter = waiter_of(args[index + 1] if len(args) > index + 1 else None, code, at)
                 if not waiter:
-                    problems.append("{}:{}: A wait whose waiter cannot be read".format(
-                        name, line_of(code, at)))
+                    problems.append("{}:{}: A wait whose waiter cannot be read".format(name, line_of(code, at)))
                     continue
                 operation = "wait " + waiter
             add(service, operation, name)
@@ -377,14 +379,9 @@ def scan_source(root):
     if path.is_file():
         text = re.sub(r"<#.*?#>", "", path.read_text(encoding="utf-8-sig"), flags=re.S)
         text = "\n".join(l for l in text.splitlines() if not l.lstrip().startswith("#"))
-        sites = [
-            m for m in re.finditer(r"\bInvoke-Aws\b", text)
-            if not re.search(r"function\s+$", text[: m.start()])
-        ]
+        sites = [m for m in re.finditer(r"\bInvoke-Aws\b", text) if not re.search(r"function\s+$", text[: m.start()])]
         for site in sites:
-            found = re.compile(r"Invoke-Aws\s+@\(\s*'([a-z0-9-]+)'\s*,\s*'([a-z0-9-]+)'").match(
-                text, site.start()
-            )
+            found = re.compile(r"Invoke-Aws\s+@\(\s*'([a-z0-9-]+)'\s*,\s*'([a-z0-9-]+)'").match(text, site.start())
             if found:
                 add(found.group(1), found.group(2), watcher)
             else:
@@ -432,7 +429,8 @@ def source_problems(root, listed):
 
 # What a reading by hand found in the whole source. A scanner that loses one of these reads as clean.
 # They are held against all the files together, since a call MAY move to another file.
-BY_HAND = """
+BY_HAND = (
+    """
     cloudformation delete-stack, cloudformation deploy, cloudformation describe-stack-events,
     cloudformation describe-stacks, cloudformation wait stack-delete-complete, ec2 attach-volume,
     ec2 create-tags, ec2 create-volume, ec2 delete-tags, ec2 delete-volume, ec2 describe-availability-zones,
@@ -441,22 +439,34 @@ BY_HAND = """
     ec2 wait instance-stopped, sns publish, sqs delete-message, sqs get-queue-url,
     sqs receive-message, ssm describe-instance-information, ssm get-command-invocation,
     ssm get-parameter, ssm send-command, ssm start-session, sts get-caller-identity
-""".replace("\n    ", " ").strip().split(", ")
+""".replace("\n    ", " ")
+    .strip()
+    .split(", ")
+)
 
 # ---------------------------------------------------------------------------------------------
 # The list, as the pins give it
 # ---------------------------------------------------------------------------------------------
 
 STACKS, RUN_ROUTE, SIGN_IN, SETTINGS = (
-    "agentspace-stacks", "agentspace-run-command", "sign-in", "settings",
+    "agentspace-stacks",
+    "agentspace-run-command",
+    "sign-in",
+    "settings",
 )
 
 PINNED = {
-    "cloudformation delete-stack": (STACKS, [
-        "a host's stack", "the requests stack", "a network's stack"]),
-    "cloudformation deploy": (STACKS, [
-        "a network's stack made", "a network's stack changed", "a host's stack made",
-        "a host's stack changed, its role and its type", "the requests stack made"]),
+    "cloudformation delete-stack": (STACKS, ["a host's stack", "the requests stack", "a network's stack"]),
+    "cloudformation deploy": (
+        STACKS,
+        [
+            "a network's stack made",
+            "a network's stack changed",
+            "a host's stack made",
+            "a host's stack changed, its role and its type",
+            "the requests stack made",
+        ],
+    ),
     "cloudformation describe-stack-events": (SIGN_IN, ["a host's stack"]),
     "cloudformation describe-stacks": (SIGN_IN, ["a host's stack"]),
     "cloudformation wait stack-delete-complete": (SIGN_IN, ["a network's stack"]),
@@ -512,9 +522,7 @@ SIGNED_IN = "signed-in"
 REQUESTS = "agentspace-requests.fifo"
 ROLE_WORDS = "agentspace's check of its AWS calls, in "
 SIGN_IN_REGION = "us-west-2"
-IMAGE_PARAMETER = (
-    "/aws/service/canonical/ubuntu/server-minimal/26.04/stable/current/arm64/hvm/ebs-gp3/ami-id"
-)
+IMAGE_PARAMETER = "/aws/service/canonical/ubuntu/server-minimal/26.04/stable/current/arm64/hvm/ebs-gp3/ami-id"
 
 
 def role_arn(name):
@@ -537,8 +545,7 @@ def resource_id(prefix, number):
 # output MAY.
 LIVE_NETWORK = "agentspace-network"
 SOMEBODYS = "somebodys-payroll"
-LIVE = (LIVE_NETWORK, SOMEBODYS, resource_id("vpc", 9001), resource_id("subnet", 9002),
-        resource_id("vol", 9003))
+LIVE = (LIVE_NETWORK, SOMEBODYS, resource_id("vpc", 9001), resource_id("subnet", 9002), resource_id("vol", 9003))
 
 
 def names_live(argument):
@@ -552,8 +559,13 @@ def live_things():
         return {
             "region": "us-east-1",
             "id": "arn:" + "aws:cloudformation:us-east-1:" + ACCOUNT + ":stack/" + name + "/9",
-            "status": "CREATE_COMPLETE", "next": [], "events": [], "outputs": outputs,
-            "parameters": {}, "types": [], "text": "",
+            "status": "CREATE_COMPLETE",
+            "next": [],
+            "events": [],
+            "outputs": outputs,
+            "parameters": {},
+            "types": [],
+            "text": "",
         }
 
     return {
@@ -575,12 +587,21 @@ def a_role(**more):
 
 
 def a_volume(name, project, **more):
-    return dict({
-        "size": 8, "iops": 3000, "throughput": 125, "type": "gp3", "zone": "us-east-1b",
-        "region": "us-east-1",
-        "tags": {"Name": name, "agentspace-project": project},
-        "attachment": None, "state": "available", "next": [],
-    }, **more)
+    return dict(
+        {
+            "size": 8,
+            "iops": 3000,
+            "throughput": 125,
+            "type": "gp3",
+            "zone": "us-east-1b",
+            "region": "us-east-1",
+            "tags": {"Name": name, "agentspace-project": project},
+            "attachment": None,
+            "state": "available",
+            "next": [],
+        },
+        **more,
+    )
 
 
 def iso(seconds):
@@ -609,12 +630,23 @@ def write_json(path, value):
 
 
 def new_state():
-    return dict({
-        "serial": 0, "sessions": 0, "instances": {}, "queues": {}, "topics": [], "commands": {},
-        "matched": {}, "sign_ins": None, "foreign_policy": False,
-        # A new queue's policy does not hold yet, so what SNS brings it is dropped, this often.
-        "denied": 1, "seen": [],
-    }, **live_things())
+    return dict(
+        {
+            "serial": 0,
+            "sessions": 0,
+            "instances": {},
+            "queues": {},
+            "topics": [],
+            "commands": {},
+            "matched": {},
+            "sign_ins": None,
+            "foreign_policy": False,
+            # A new queue's policy does not hold yet, so what SNS brings it is dropped, this often.
+            "denied": 1,
+            "seen": [],
+        },
+        **live_things(),
+    )
 
 
 class Refusal(Exception):
@@ -629,9 +661,7 @@ def camel(operation):
 
 def aws_error(code, operation, message, status=254):
     return Refusal(
-        "An error occurred ({}) when calling the {} operation: {}".format(
-            code, camel(operation), message
-        ),
+        "An error occurred ({}) when calling the {} operation: {}".format(code, camel(operation), message),
         status,
     )
 
@@ -661,9 +691,7 @@ SPECS = {
     ),
     "sqs delete-message": spec("queue-url:1 receipt-handle:1"),
     "sns list-topics": spec(),
-    "sns publish": spec(
-        "topic-arn:1 message:1 message-group-id:1 message-deduplication-id:1"
-    ),
+    "sns publish": spec("topic-arn:1 message:1 message-group-id:1 message-deduplication-id:1"),
     "cloudformation deploy": spec(
         "stack-name:1 template-file:1",
         "capabilities:+ no-fail-on-empty-changeset:0 tags:+ parameter-overrides:+",
@@ -683,8 +711,7 @@ SPECS = {
     "ec2 create-tags": spec("resources:+ tags:+"),
     "ec2 delete-tags": spec("resources:+ tags:+"),
     "ec2 create-volume": spec(
-        "availability-zone:1 volume-type:1 size:1 iops:1 throughput:1 encrypted:0 "
-        "tag-specifications:+"
+        "availability-zone:1 volume-type:1 size:1 iops:1 throughput:1 encrypted:0 tag-specifications:+"
     ),
     "ec2 attach-volume": spec("volume-id:1 instance-id:1 device:1"),
     "ec2 modify-volume": spec("volume-id:1 size:1", "iops:1 throughput:1 volume-type:1"),
@@ -695,14 +722,10 @@ SPECS = {
     "ec2 wait": spec("instance-ids:+", output=False),
     "ssm get-parameter": spec("name:1"),
     "ssm describe-instance-information": spec("filters:+"),
-    "ssm send-command": spec(
-        "instance-ids:+ document-name:1 parameters:+", "comment:1 timeout-seconds:1"
-    ),
+    "ssm send-command": spec("instance-ids:+ document-name:1 parameters:+", "comment:1 timeout-seconds:1"),
     "ssm get-command-invocation": spec("command-id:1 instance-id:1"),
     "ssm start-session": spec("target:1 document-name:1 parameters:+", output=False),
-    "iam create-role": spec(
-        "role-name:1 assume-role-policy-document:1", "description:1 tags:+"
-    ),
+    "iam create-role": spec("role-name:1 assume-role-policy-document:1", "description:1 tags:+"),
     "iam get-role": spec("role-name:1"),
     "iam put-role-policy": spec("role-name:1 policy-name:1 policy-document:1"),
     "iam get-role-policy": spec("role-name:1 policy-name:1"),
@@ -757,7 +780,9 @@ def parse_call(argv):
         allowed = {
             "ec2": ["instance-stopped"],
             "cloudformation": [
-                "stack-create-complete", "stack-update-complete", "stack-delete-complete",
+                "stack-create-complete",
+                "stack-update-complete",
+                "stack-delete-complete",
                 "stack-rollback-complete",
             ],
         }[service]
@@ -869,8 +894,12 @@ class StandIn:
     def run(self):
         names, session = self.session()
         entry = {
-            "phase": "start", "id": self.id, "args": self.argv, "vars": names,
-            "session": session, "mixed": [n for n in MIXED_VARS if n in self.env],
+            "phase": "start",
+            "id": self.id,
+            "args": self.argv,
+            "vars": names,
+            "session": session,
+            "mixed": [n for n in MIXED_VARS if n in self.env],
         }
         if not WINDOWS:
             entry["pgrp"] = os.getpgrp()
@@ -889,8 +918,7 @@ class StandIn:
             text = template.read_text(encoding="utf-8") if template.is_file() else ""
             entry["requests_policy"] = "PolicyName: agentspace-requests" in text
             entry["tags"] = options.get("tags", [])
-            entry["template_projects"] = sorted(set(
-                re.findall(r"\{ Key: project, Value: ([^}]*?) \}", text)))
+            entry["template_projects"] = sorted(set(re.findall(r"\{ Key: project, Value: ([^}]*?) \}", text)))
         self.log(entry)
         status = 0
         try:
@@ -920,7 +948,7 @@ class StandIn:
                 continue
             count = self.state["matched"].get(str(index), 0) + 1
             self.state["matched"][str(index)] = count
-            if count < rule.get("first", 1) or count > rule.get("last", 10 ** 9):
+            if count < rule.get("first", 1) or count > rule.get("last", 10**9):
                 continue
             return rule
         return None
@@ -962,14 +990,19 @@ class StandIn:
             return handler(region, one, options, fault)
         if operation == "wait":
             return handler(region, one, options, fault, kind.split(" ")[2])
-        return handler(region, one, options, fault) if service == "cloudformation" else handler(
-            region, one, options, profile
-        ) if service in ("configure", "ssm") else handler(region, one, options)
+        return (
+            handler(region, one, options, fault)
+            if service == "cloudformation"
+            else handler(region, one, options, profile)
+            if service in ("configure", "ssm")
+            else handler(region, one, options)
+        )
 
     # Settings, sts and signin.
     def do_configure_get(self, region, one, options, profile):
         values = settings_values(
-            self.env, profile or self.env.get("AWS_PROFILE") or self.env.get("AWS_DEFAULT_PROFILE"))
+            self.env, profile or self.env.get("AWS_PROFILE") or self.env.get("AWS_DEFAULT_PROFILE")
+        )
         if values is None:
             raise Refusal("The config profile ({}) could not be found".format(profile), 255)
         value = values.get(one["name"])
@@ -979,14 +1012,16 @@ class StandIn:
 
     def do_sts_get_caller_identity(self, region, one, options):
         return {
-            "UserId": "AIDA" + "EXAMPLEUSERID", "Account": ACCOUNT,
+            "UserId": "AIDA" + "EXAMPLEUSERID",
+            "Account": ACCOUNT,
             "Arn": "arn:" + "aws:iam::" + ACCOUNT + ":user/exampleoperator",
         }
 
     def do_sts_assume_role(self, region, one, options):
-        if one["role-arn"] != role_arn("agentspace-stacks") or (
-            one["role-session-name"], one["duration-seconds"]
-        ) != ("agentspace", "3600"):
+        if one["role-arn"] != role_arn("agentspace-stacks") or (one["role-session-name"], one["duration-seconds"]) != (
+            "agentspace",
+            "3600",
+        ):
             raise aws_error("AccessDenied", "assume-role", "Not the role of the pins.")
         self.state["sessions"] += 1
         values = session_values(self.state["sessions"])
@@ -1015,7 +1050,8 @@ class StandIn:
         name = self.region + "/" + url.rsplit("/", 1)[-1]
         if name not in self.state["queues"]:
             raise aws_error(
-                "AWS.SimpleQueueService.NonExistentQueue", operation,
+                "AWS.SimpleQueueService.NonExistentQueue",
+                operation,
                 "The specified queue does not exist.",
             )
         return self.state["queues"][name]
@@ -1041,8 +1077,7 @@ class StandIn:
         for queue in [self.state["queues"][name]] if new and not dropped else []:
             number = self.serial()
             queue["messages"].append(
-                {"MessageId": "m%d" % number, "ReceiptHandle": "r%d" % number,
-                 "Body": one["message"]}
+                {"MessageId": "m%d" % number, "ReceiptHandle": "r%d" % number, "Body": one["message"]}
             )
         return {"MessageId": "m%d" % self.serial(), "SequenceNumber": "1"}
 
@@ -1096,11 +1131,14 @@ class StandIn:
     def event(self, name, stack, status, reason=None, logical=None):
         number = self.serial()
         event = {
-            "StackId": stack["id"], "EventId": "e%d" % number, "StackName": name,
+            "StackId": stack["id"],
+            "EventId": "e%d" % number,
+            "StackName": name,
             "LogicalResourceId": logical or name,
             "PhysicalResourceId": stack["id"] if not logical else logical,
             "ResourceType": "AWS::CloudFormation::Stack" if not logical else "AWS::SNS::Topic",
-            "Timestamp": iso(time.time()), "ResourceStatus": status,
+            "Timestamp": iso(time.time()),
+            "ResourceStatus": status,
         }
         if reason:
             event["ResourceStatusReason"] = reason
@@ -1115,18 +1153,21 @@ class StandIn:
         action = fault.get("do") if fault else None
         if stack and (stack["status"] == "ROLLBACK_COMPLETE" or "IN_PROGRESS" in stack["status"]):
             raise aws_error(
-                "ValidationError", "create-change-set",
+                "ValidationError",
+                "create-change-set",
                 "Stack is in {} state and can not be updated.".format(stack["status"]),
             )
         if any(t.startswith("AWS::IAM::") for t in types) and not options.get("capabilities"):
             raise aws_error(
-                "InsufficientCapabilitiesException", "create-change-set",
+                "InsufficientCapabilitiesException",
+                "create-change-set",
                 "Requires capabilities : [CAPABILITY_IAM]",
             )
         unknown = sorted(set(given) - set(declared))
         if unknown:
             raise aws_error(
-                "ValidationError", "create-change-set",
+                "ValidationError",
+                "create-change-set",
                 "Parameters: {} do not exist in the template".format(unknown),
             )
         values = dict((stack or {}).get("parameters", {}))
@@ -1134,7 +1175,8 @@ class StandIn:
         missing = sorted(p for p, has in declared.items() if not has and p not in values)
         if missing:
             raise aws_error(
-                "ValidationError", "create-change-set",
+                "ValidationError",
+                "create-change-set",
                 "Parameters: {} must have values".format(missing),
             )
         if not creating and stack["text"] == text and stack["parameters"] == values:
@@ -1143,10 +1185,13 @@ class StandIn:
             raise Refusal("No changes to deploy. Stack is up to date", 255)
         if creating:
             stack = {
-                "id": "arn:" + "aws:cloudformation:{}:{}:stack/{}/{}".format(
-                    region, ACCOUNT, name, "%08d" % self.serial()
-                ),
-                "events": [], "outputs": {}, "parameters": {}, "types": [], "text": "",
+                "id": "arn:"
+                + "aws:cloudformation:{}:{}:stack/{}/{}".format(region, ACCOUNT, name, "%08d" % self.serial()),
+                "events": [],
+                "outputs": {},
+                "parameters": {},
+                "types": [],
+                "text": "",
                 "region": region,
             }
             self.state["stacks"][name] = stack
@@ -1218,8 +1263,13 @@ class StandIn:
                 stack["instance"] = instance
                 stack["outputs"]["InstanceId"] = instance
                 self.state["instances"][instance] = {
-                    "state": "running", "next": [], "type": kind, "zone": stack["zone"],
-                    "root": resource_id("vol", number), "ping": 0, "region": stack["region"],
+                    "state": "running",
+                    "next": [],
+                    "type": kind,
+                    "zone": stack["zone"],
+                    "root": resource_id("vol", number),
+                    "ping": 0,
+                    "region": stack["region"],
                     "tags": {"project": values.get("HostName", "")},
                 }
         if "AWS::SQS::Queue" in types:
@@ -1230,25 +1280,25 @@ class StandIn:
 
     def describe_one(self, name, stack):
         return {
-            "StackId": stack["id"], "StackName": name, "StackStatus": stack["status"],
-            "Outputs": [
-                {"OutputKey": k, "OutputValue": v} for k, v in stack["outputs"].items()
-            ],
-            "Parameters": [
-                {"ParameterKey": k, "ParameterValue": v} for k, v in stack["parameters"].items()
-            ],
+            "StackId": stack["id"],
+            "StackName": name,
+            "StackStatus": stack["status"],
+            "Outputs": [{"OutputKey": k, "OutputValue": v} for k, v in stack["outputs"].items()],
+            "Parameters": [{"ParameterKey": k, "ParameterValue": v} for k, v in stack["parameters"].items()],
         }
 
     def no_stack(self, operation, name):
-        return aws_error(
-            "ValidationError", operation, "Stack with id {} does not exist".format(name)
-        )
+        return aws_error("ValidationError", operation, "Stack with id {} does not exist".format(name))
 
     def do_cloudformation_describe_stacks(self, region, one, options, fault):
         if "stack-name" not in one:
-            return {"Stacks": [
-                self.describe_one(name, stack) for name, stack in self.state["stacks"].items()
-                if stack["region"] == region]}
+            return {
+                "Stacks": [
+                    self.describe_one(name, stack)
+                    for name, stack in self.state["stacks"].items()
+                    if stack["region"] == region
+                ]
+            }
         name, stack = self.find_stack(one["stack-name"])
         if stack:
             self.step(stack)
@@ -1270,13 +1320,12 @@ class StandIn:
             return None
         if stack["status"].startswith("UPDATE") and "IN_PROGRESS" in stack["status"]:
             raise aws_error(
-                "ValidationError", "delete-stack",
+                "ValidationError",
+                "delete-stack",
                 "Stack cannot be deleted while in status {}".format(stack["status"]),
             )
         vpc = stack["outputs"].get("VpcId")
-        in_use = vpc and any(
-            other["parameters"].get("VpcId") == vpc for other in self.state["stacks"].values()
-        )
+        in_use = vpc and any(other["parameters"].get("VpcId") == vpc for other in self.state["stacks"].values())
         fails = in_use or (fault and fault.get("do") == "delete_fail")
         stack.update(status="DELETE_IN_PROGRESS")
         stack["next"] = ["DELETE_IN_PROGRESS", "DELETE_FAILED" if fails else "GONE"]
@@ -1287,9 +1336,7 @@ class StandIn:
 
     def do_cloudformation_wait(self, region, one, options, fault, waiter):
         name, stack = self.find_stack(one["stack-name"])
-        failed = Refusal(
-            "Waiter failed: Waiter encountered a terminal failure state", 255
-        )
+        failed = Refusal("Waiter failed: Waiter encountered a terminal failure state", 255)
         if waiter == "stack-delete-complete":
             while stack and stack.get("next"):
                 self.step(stack)
@@ -1312,16 +1359,14 @@ class StandIn:
         # Named out of order, so that "the first by name" is a choice.
         return {
             "AvailabilityZones": [
-                {"ZoneName": region + z, "State": "available", "ZoneType": "availability-zone",
-                 "RegionName": region}
+                {"ZoneName": region + z, "State": "available", "ZoneType": "availability-zone", "RegionName": region}
                 for z in "cab"
             ]
         }
 
     def do_ec2_describe_instance_type_offerings(self, region, one, options):
         # The first zone by name offers one of the two types alone.
-        offered = [("c9g.large", "a"), ("c9g.large", "b"), ("m9g.large", "b"),
-                   ("c9g.large", "c"), ("m9g.large", "c")]
+        offered = [("c9g.large", "a"), ("c9g.large", "b"), ("m9g.large", "b"), ("c9g.large", "c"), ("m9g.large", "c")]
         return {
             "InstanceTypeOfferings": [
                 {"InstanceType": t, "LocationType": "availability-zone", "Location": region + z}
@@ -1348,9 +1393,7 @@ class StandIn:
         wanted = options.get("instance-ids")
         for instance in wanted or []:
             if instance not in self.here("instances"):
-                raise aws_error(
-                    "InvalidInstanceID.NotFound", "describe-instances", "No such instance."
-                )
+                raise aws_error("InvalidInstanceID.NotFound", "describe-instances", "No such instance.")
         answer = []
         for key, instance in self.here("instances").items():
             if wanted and key not in wanted:
@@ -1358,24 +1401,25 @@ class StandIn:
             if not self.matches(instance["tags"], options.get("filters", [])):
                 continue
             self.step(instance, "state")
-            answer.append({
-                "InstanceId": key, "State": {"Name": instance["state"]},
-                "InstanceType": instance["type"], "LaunchTime": iso(time.time() - 60),
-                "Placement": {"AvailabilityZone": instance["zone"]},
-                "PrivateIpAddress": "10." + "20.3.4", "PublicIpAddress": "198.51.100.77",
-                "RootDeviceName": "/dev/sda1",
-                "BlockDeviceMappings": [
-                    {"DeviceName": "/dev/sda1", "Ebs": {"VolumeId": instance["root"]}}
-                ],
-                "Tags": [{"Key": k, "Value": v} for k, v in instance["tags"].items()],
-            })
+            answer.append(
+                {
+                    "InstanceId": key,
+                    "State": {"Name": instance["state"]},
+                    "InstanceType": instance["type"],
+                    "LaunchTime": iso(time.time() - 60),
+                    "Placement": {"AvailabilityZone": instance["zone"]},
+                    "PrivateIpAddress": "10." + "20.3.4",
+                    "PublicIpAddress": "198.51.100.77",
+                    "RootDeviceName": "/dev/sda1",
+                    "BlockDeviceMappings": [{"DeviceName": "/dev/sda1", "Ebs": {"VolumeId": instance["root"]}}],
+                    "Tags": [{"Key": k, "Value": v} for k, v in instance["tags"].items()],
+                }
+            )
         return {"Reservations": [{"Instances": [e]} for e in answer]}
 
     def volume(self, key, operation):
         if key not in self.here("volumes"):
-            raise aws_error(
-                "InvalidVolume.NotFound", operation, "The volume does not exist."
-            )
+            raise aws_error("InvalidVolume.NotFound", operation, "The volume does not exist.")
         return self.state["volumes"][key]
 
     def do_ec2_describe_volumes(self, region, one, options):
@@ -1387,9 +1431,7 @@ class StandIn:
             if wanted and key not in wanted:
                 continue
             # A volume marked `any` stands for a look-up that gave back more than was asked.
-            if not volume.get("any") and not self.matches(
-                volume["tags"], options.get("filters", [])
-            ):
+            if not volume.get("any") and not self.matches(volume["tags"], options.get("filters", [])):
                 continue
             self.step(volume, "state")
             if volume["state"] == "gone":
@@ -1398,20 +1440,29 @@ class StandIn:
                     self.volume(key, "describe-volumes")
                 continue
             element = {
-                "VolumeId": key, "Size": volume["size"], "State": volume["state"],
-                "VolumeType": "gp3", "AvailabilityZone": volume["zone"],
-                "Iops": volume["iops"], "Throughput": volume["throughput"], "Encrypted": True,
+                "VolumeId": key,
+                "Size": volume["size"],
+                "State": volume["state"],
+                "VolumeType": "gp3",
+                "AvailabilityZone": volume["zone"],
+                "Iops": volume["iops"],
+                "Throughput": volume["throughput"],
+                "Encrypted": True,
                 "Tags": [{"Key": k, "Value": v} for k, v in volume["tags"].items()],
                 "Attachments": [],
             }
             attachment = volume.get("attachment")
             if attachment:
-                element["Attachments"] = [{
-                    "VolumeId": key, "InstanceId": attachment["instance"],
-                    "Device": attachment["device"],
-                    "State": "attaching" if volume["state"] == "available" else (
-                        "detaching" if attachment.get("leaving") else "attached"),
-                }]
+                element["Attachments"] = [
+                    {
+                        "VolumeId": key,
+                        "InstanceId": attachment["instance"],
+                        "Device": attachment["device"],
+                        "State": "attaching"
+                        if volume["state"] == "available"
+                        else ("detaching" if attachment.get("leaving") else "attached"),
+                    }
+                ]
                 if volume["state"] == "available" and attachment.get("leaving"):
                     volume["attachment"] = None
                     element["Attachments"] = []
@@ -1447,17 +1498,21 @@ class StandIn:
     def do_ec2_create_volume(self, region, one, options):
         text = " ".join(options["tag-specifications"])
         if text.lstrip().startswith("["):
-            tags = dict(
-                (t["Key"], t["Value"]) for s in json.loads(text) for t in s["Tags"]
-            )
+            tags = dict((t["Key"], t["Value"]) for s in json.loads(text) for t in s["Tags"])
         else:
             tags = dict(re.findall(r"\{Key=([^,}]+),Value=([^}]*)\}", text))
         key = resource_id("vol", self.serial())
         self.state["volumes"][key] = {
-            "size": int(one["size"]), "iops": int(one["iops"]),
-            "throughput": int(one["throughput"]), "type": one["volume-type"],
-            "zone": one["availability-zone"], "tags": tags, "attachment": None, "region": region,
-            "state": "creating", "next": ["creating", "available"],
+            "size": int(one["size"]),
+            "iops": int(one["iops"]),
+            "throughput": int(one["throughput"]),
+            "type": one["volume-type"],
+            "zone": one["availability-zone"],
+            "tags": tags,
+            "attachment": None,
+            "region": region,
+            "state": "creating",
+            "next": ["creating", "available"],
         }
         return {"VolumeId": key, "State": "creating", "Size": int(one["size"])}
 
@@ -1485,8 +1540,7 @@ class StandIn:
         if not changes:
             return {"VolumesModifications": []}
         state = changes.pop(0) if len(changes) > 1 else changes[0]
-        return {"VolumesModifications": [
-            {"VolumeId": found.group(1), "ModificationState": state, "TargetSize": 33}]}
+        return {"VolumesModifications": [{"VolumeId": found.group(1), "ModificationState": state, "TargetSize": 33}]}
 
     def do_ec2_detach_volume(self, region, one, options):
         volume = self.volume(one["volume-id"], "detach-volume")
@@ -1545,10 +1599,11 @@ class StandIn:
         found = re.fullmatch(r"Key=InstanceIds,Values=(.*)", one["filters"])
         if not found:
             raise usage("a filter is not Key=InstanceIds,Values=")
-        return {"InstanceInformationList": [
-            {"InstanceId": k, "PingStatus": "Online"}
-            for k in found.group(1).split(",") if self.online(k)
-        ]}
+        return {
+            "InstanceInformationList": [
+                {"InstanceId": k, "PingStatus": "Online"} for k in found.group(1).split(",") if self.online(k)
+            ]
+        }
 
     def do_ssm_send_command(self, region, one, options, profile):
         instance = self.here("instances").get(one["instance-ids"])
@@ -1598,8 +1653,7 @@ class StandIn:
         name = one["role-name"]
         if name in self.state["roles"]:
             raise aws_error("EntityAlreadyExists", "create-role", "The role exists.")
-        role = a_role(trust=self.document(one["assume-role-policy-document"]),
-                      description=one.get("description", ""))
+        role = a_role(trust=self.document(one["assume-role-policy-document"]), description=one.get("description", ""))
         if self.state["foreign_policy"]:
             role["policies"]["somebody-elses"] = {}
         self.state["roles"][name] = role
@@ -1607,10 +1661,14 @@ class StandIn:
 
     def do_iam_get_role(self, region, one, options):
         role = self.role(one["role-name"], "get-role")
-        return {"Role": {
-            "RoleName": one["role-name"], "Arn": role_arn(one["role-name"]),
-            "AssumeRolePolicyDocument": role["trust"], "Description": role["description"],
-        }}
+        return {
+            "Role": {
+                "RoleName": one["role-name"],
+                "Arn": role_arn(one["role-name"]),
+                "AssumeRolePolicyDocument": role["trust"],
+                "Description": role["description"],
+            }
+        }
 
     def do_iam_put_role_policy(self, region, one, options):
         role = self.role(one["role-name"], "put-role-policy")
@@ -1622,7 +1680,8 @@ class StandIn:
         if one["policy-name"] not in role["policies"]:
             raise aws_error("NoSuchEntity", "get-role-policy", "The policy cannot be found.")
         return {
-            "RoleName": one["role-name"], "PolicyName": one["policy-name"],
+            "RoleName": one["role-name"],
+            "PolicyName": one["policy-name"],
             "PolicyDocument": role["policies"][one["policy-name"]],
         }
 
@@ -1649,9 +1708,12 @@ class StandIn:
         return ""
 
     def do_iam_list_roles(self, region, one, options):
-        return {"Roles": [
-            {"RoleName": n, "Arn": role_arn(n), "Description": role["description"]}
-            for n, role in self.state["roles"].items()]}
+        return {
+            "Roles": [
+                {"RoleName": n, "Arn": role_arn(n), "Description": role["description"]}
+                for n, role in self.state["roles"].items()
+            ]
+        }
 
     def do_iam_update_role(self, region, one, options):
         self.role(one["role-name"], "update-role")["description"] = one["description"]
@@ -1663,8 +1725,7 @@ class StandIn:
 
     def do_iam_list_attached_role_policies(self, region, one, options):
         role = self.role(one["role-name"], "list-attached-role-policies")
-        return {"AttachedPolicies": [
-            {"PolicyName": a.rsplit("/", 1)[-1], "PolicyArn": a} for a in role["attached"]]}
+        return {"AttachedPolicies": [{"PolicyName": a.rsplit("/", 1)[-1], "PolicyArn": a} for a in role["attached"]]}
 
     def do_iam_detach_role_policy(self, region, one, options):
         role = self.role(one["role-name"], "detach-role-policy")
@@ -1793,8 +1854,7 @@ def drive(check, argv):
 
     def answer(command, env, bound, until, watch):
         folder, line = Path(command[1]).parent, command[2:]
-        waits = [rule["kind"] for rule in read_json(folder / "faults.json", [])
-                 if rule["do"] in ("hang", "slow")]
+        waits = [rule["kind"] for rule in read_json(folder / "faults.json", []) if rule["do"] in ("hang", "slow")]
         if any(line[:2] == kind.split(" ")[:2] for kind in waits):
             return by_process(command, env, bound, until, watch)
         out, err = io.StringIO(), io.StringIO()
@@ -1803,8 +1863,13 @@ def drive(check, argv):
         watch()
         if until:
             found = until.decode() in out.getvalue()
-            return module.Answer(0) if found else module.Answer(
-                code or 1, out.getvalue(), err.getvalue() or "The session ended with no answer from sshd")
+            return (
+                module.Answer(0)
+                if found
+                else module.Answer(
+                    code or 1, out.getvalue(), err.getvalue() or "The session ended with no answer from sshd"
+                )
+            )
         return module.Answer(code, out.getvalue(), err.getvalue())
 
     module.run_process = answer
@@ -1831,10 +1896,8 @@ def sign_in_items(age_seconds):
     """An older entry first and last, so that "the latest issuedAt" is a choice."""
     now = int(time.time())
     return [
-        {"issuedAt": now - age_seconds - 200000, "expiresAt": now + 100, "status": "ACTIVE",
-         "clientType": "MCP"},
-        {"issuedAt": now - age_seconds, "expiresAt": now + 7000000, "status": "ACTIVE",
-         "clientType": "CLI"},
+        {"issuedAt": now - age_seconds - 200000, "expiresAt": now + 100, "status": "ACTIVE", "clientType": "MCP"},
+        {"issuedAt": now - age_seconds, "expiresAt": now + 7000000, "status": "ACTIVE", "clientType": "CLI"},
         {"issuedAt": now - age_seconds - 90000, "expiresAt": now + 200, "status": "ACTIVE"},
     ]
 
@@ -1845,9 +1908,10 @@ OLD = 13 * 3600 + 5 * 60 + 5
 OLD_AGES = [(13, minute) for minute in range(5, 15)]
 
 CONTROL_REFUSED = {
-    "kind": "cloudformation deploy", "stack": "-control", "do": "deploy_fail",
-    "message": "Resource handler returned message: the caller is not authorized to perform "
-               "SNS:CreateTopic",
+    "kind": "cloudformation deploy",
+    "stack": "-control",
+    "do": "deploy_fail",
+    "message": "Resource handler returned message: the caller is not authorized to perform SNS:CreateTopic",
 }
 
 
@@ -1866,9 +1930,18 @@ def compiled():
 
 
 class Bench:
-    def __init__(self, case, stacks=True, run_command=True, faults=(), control=CONTROL_REFUSED,
-                 age=OLD, settings=None, processes=False):
-        self.processes = processes      # Whether every call is a process of its own, as in a real run.
+    def __init__(
+        self,
+        case,
+        stacks=True,
+        run_command=True,
+        faults=(),
+        control=CONTROL_REFUSED,
+        age=OLD,
+        settings=None,
+        processes=False,
+    ):
+        self.processes = processes  # Whether every call is a process of its own, as in a real run.
         self.folder = Path(tempfile.mkdtemp(prefix="age-check-"))
         case.addCleanup(self.close)
         self.home = self.folder / "home"
@@ -1888,8 +1961,11 @@ class Bench:
         # What the calls run as is what is signed in to. The rest is what a session MUST NOT be given.
         profile = SIGNED_IN if "source_profile = " + SIGNED_IN in settings else "default"
         self.variables = {
-            "AWS_PROFILE": profile, "AWS_DEFAULT_PROFILE": profile, "AWS_SECURITY_TOKEN": "",
-            "AWS_CREDENTIAL_EXPIRATION": iso(0), "AWS_ACCOUNT_ID": ACCOUNT,
+            "AWS_PROFILE": profile,
+            "AWS_DEFAULT_PROFILE": profile,
+            "AWS_SECURITY_TOKEN": "",
+            "AWS_CREDENTIAL_EXPIRATION": iso(0),
+            "AWS_ACCOUNT_ID": ACCOUNT,
         }
         state = new_state()
         state["sign_ins"] = sign_in_items(age)
@@ -1900,21 +1976,19 @@ class Bench:
     def launcher(path, call, folder):
         path.write_text(
             LAUNCHER.format(tests=str(Path(compiled().name) / "stand_in.pyc"), call=call, folder=str(folder)),
-            encoding="utf-8")
+            encoding="utf-8",
+        )
 
     @staticmethod
     def usual_settings(stacks, run_command):
-        text = "[default]\nregion = eu-north-1\n\n[profile signed-in]\nregion = {}\n".format(
-            SIGN_IN_REGION
-        )
+        text = "[default]\nregion = eu-north-1\n\n[profile signed-in]\nregion = {}\n".format(SIGN_IN_REGION)
         if stacks:
             text += "\n[profile agentspace-stacks]\nrole_arn = {}\nsource_profile = signed-in\n".format(
                 role_arn("agentspace-stacks")
             )
         if run_command:
-            text += (
-                "\n[profile agentspace-run-command]\nrole_arn = {}\nsource_profile = signed-in\n"
-                .format(role_arn("agentspace-run-command"))
+            text += "\n[profile agentspace-run-command]\nrole_arn = {}\nsource_profile = signed-in\n".format(
+                role_arn("agentspace-run-command")
             )
         if not stacks and not run_command:
             text = "[default]\nregion = {}\n".format(SIGN_IN_REGION)
@@ -1958,8 +2032,9 @@ class Bench:
                     changed.append("a changed " + name)
         left = changed + ["stack " + n for n in state["stacks"]]
         left += ["role " + n for n in state["roles"]]
-        left += ["volume" for v in state["volumes"].values()
-                 if not v.get("any") and v["state"] not in ("deleting", "gone")]
+        left += [
+            "volume" for v in state["volumes"].values() if not v.get("any") and v["state"] not in ("deleting", "gone")
+        ]
         left += ["instance" for i in state["instances"].values() if i["state"] != "terminated"]
         left += ["queue " + n for n in state["queues"]]
         left += ["topic " + n for n in state["topics"]]
@@ -1973,11 +2048,16 @@ class Bench:
         }
         home = str(self.home)
         env.update(
-            HOME=home, USERPROFILE=home, APPDATA=home, LOCALAPPDATA=home,
+            HOME=home,
+            USERPROFILE=home,
+            APPDATA=home,
+            LOCALAPPDATA=home,
             AWS_CONFIG_FILE=str(self.settings),
             AWS_SHARED_CREDENTIALS_FILE=str(self.home / ".aws" / "credentials"),
             AWS_EC2_METADATA_DISABLED="true",
-            TMP=str(self.tmp), TEMP=str(self.tmp), TMPDIR=str(self.tmp),
+            TMP=str(self.tmp),
+            TEMP=str(self.tmp),
+            TMPDIR=str(self.tmp),
             PATH=str(self.empty),
             AGENTSPACE_AWS_CMD=str(self.program),
             AGENTSPACE_CHECK_PAUSE=pause,
@@ -1989,10 +2069,7 @@ class Bench:
     def start(self, *args, stdout=None, **knobs):
         out = open(self.folder / "stdout", "wb")
         err = open(self.folder / "stderr", "wb")
-        extra = (
-            {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP}
-            if WINDOWS else {"start_new_session": True}
-        )
+        extra = {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP} if WINDOWS else {"start_new_session": True}
         started = self.check
         if not self.processes:
             started = self.folder / "drive.py"
@@ -2000,8 +2077,12 @@ class Bench:
         try:
             return subprocess.Popen(
                 [sys.executable, "-I", "-B", str(started)] + list(args),
-                stdin=subprocess.DEVNULL, stdout=stdout or out, stderr=err, env=self.env(**knobs),
-                cwd=str(self.folder), **extra
+                stdin=subprocess.DEVNULL,
+                stdout=stdout or out,
+                stderr=err,
+                env=self.env(**knobs),
+                cwd=str(self.folder),
+                **extra,
             )
         finally:
             out.close()
@@ -2056,9 +2137,7 @@ class Bench:
             raise AssertionError("{} stand-in processes were left running".format(left))
 
 
-CASE_LINE = re.compile(
-    r"^(Worked|Refused|Failed|Not made), sign-in (\d+) h (\d\d) min old: (.*)$"
-)
+CASE_LINE = re.compile(r"^(Worked|Refused|Failed|Not made), sign-in (\d+) h (\d\d) min old: (.*)$")
 
 
 class Result:
@@ -2087,11 +2166,9 @@ class Result:
             for kind, case, route in listed:
                 head = "{}, {}, ".format(kind, case)
                 if rest.startswith(head):
-                    tail = rest[len(head):]
+                    tail = rest[len(head) :]
                     phrase, _, reason = tail.partition(": ")
-                    cases.setdefault((kind, case), []).append(
-                        (verdict, (int(hours), int(minutes)), phrase, reason)
-                    )
+                    cases.setdefault((kind, case), []).append((verdict, (int(hours), int(minutes)), phrase, reason))
                     break
             else:
                 odd.append(line)
@@ -2099,17 +2176,11 @@ class Result:
 
     def verdict(self, kind, case=None):
         cases, _ = self.cases()
-        return [
-            v[0] for k, rows in cases.items() if k[0] == kind and case in (None, k[1])
-            for v in rows
-        ]
+        return [v[0] for k, rows in cases.items() if k[0] == kind and case in (None, k[1]) for v in rows]
 
     def reason(self, kind, case=None):
         cases, _ = self.cases()
-        return [
-            v[3] for k, rows in cases.items() if k[0] == kind and case in (None, k[1])
-            for v in rows
-        ]
+        return [v[3] for k, rows in cases.items() if k[0] == kind and case in (None, k[1]) for v in rows]
 
     def control(self):
         return [l for l in self.lines if l.startswith("Control: ")]
@@ -2165,10 +2236,7 @@ def load_check(path=CHECK):
 
 
 def stack_calls(bench):
-    return [
-        e for e in bench.calls()
-        if e["kind"] in ("cloudformation deploy", "cloudformation delete-stack")
-    ]
+    return [e for e in bench.calls() if e["kind"] in ("cloudformation deploy", "cloudformation delete-stack")]
 
 
 def no_fallback_problems(result):
@@ -2176,8 +2244,7 @@ def no_fallback_problems(result):
     problems = []
     for e in stack_calls(result.bench):
         if e["session"] is None and not e["stack"].endswith("-control"):
-            problems.append("A {} of {} was made as the plain sign-in".format(
-                e["kind"], e["stack"].rsplit("-", 1)[-1]))
+            problems.append("A {} of {} was made as the plain sign-in".format(e["kind"], e["stack"].rsplit("-", 1)[-1]))
     for verdict in result.verdict("cloudformation deploy", "a network's stack made"):
         if verdict != "Refused":
             problems.append("The network's case is " + verdict)
@@ -2220,8 +2287,13 @@ def passed_over_problems(result):
 
 
 MAKING = (
-    "cloudformation deploy", "ec2 create-volume", "iam create-role", "sns publish",
-    "ssm send-command", "ec2 attach-volume", "cloudformation delete-stack",
+    "cloudformation deploy",
+    "ec2 create-volume",
+    "iam create-role",
+    "sns publish",
+    "ssm send-command",
+    "ec2 attach-volume",
+    "cloudformation delete-stack",
     "iam attach-role-policy",
 )
 
@@ -2241,12 +2313,11 @@ def unread_age_problems(result):
 UNREFUSED = "Control: not refused, so this run shows nothing about the role"
 REFUSED = "Control: refused to the plain sign-in, as an old sign-in is: "
 NO_PROFILE = (
-    "No profile agentspace-stacks: the stacks were asked as the plain sign-in, so this run shows "
-    "nothing about the role"
+    "No profile agentspace-stacks: the stacks were asked as the plain sign-in, so this run shows nothing about the role"
 )
 YOUNG = "The sign-in was under 12 hours old, so this run shows nothing about an old one"
 ALL_GONE = "Nothing of run {} is left in {}"
-NONE_FOUND = ("Nothing of run {} was found in {}. A run's first line gives its number and its region")
+NONE_FOUND = "Nothing of run {} was found in {}. A run's first line gives its number and its region"
 
 
 def unrefused_control_problems(result):
@@ -2257,10 +2328,7 @@ def unrefused_control_problems(result):
 
 def live_problems(bench):
     """The live network, and everything else of others, is in no call at all."""
-    return [
-        "A {} named {}".format(e["kind"], name)
-        for e in bench.log() for a in e["args"] for name in names_live(a)
-    ]
+    return ["A {} named {}".format(e["kind"], name) for e in bench.log() for a in e["args"] for name in names_live(a)]
 
 
 def live_region_problems(bench, *args):
@@ -2387,13 +2455,15 @@ class SourceTests(Base):
         self.assertEqual(sorted(set(BY_HAND) - set(scan_source(ROOT)[0])), [])
 
     def test_comments_strings_and_test_code_are_read_as_such(self):
-        code, bare, modules = drop_test_items(*strip_rust(
-            'fn a() { let s = "{ // no"; let c = \'{\'; } // "x" {\n'
-            "/* { /* { */ */\n"
-            '#[cfg(test)]\nmod inner { fn b() { "ec2"; } }\n'
-            "#[cfg(test)]\nmod outer;\n"
-            'fn d<\'a>(x: &\'a str) -> &str { r#"}"# }\n'
-        ))
+        code, bare, modules = drop_test_items(
+            *strip_rust(
+                'fn a() { let s = "{ // no"; let c = \'{\'; } // "x" {\n'
+                "/* { /* { */ */\n"
+                '#[cfg(test)]\nmod inner { fn b() { "ec2"; } }\n'
+                "#[cfg(test)]\nmod outer;\n"
+                "fn d<'a>(x: &'a str) -> &str { r#\"}\"# }\n"
+            )
+        )
         self.assertEqual(modules, ["outer"])
         self.assertNotIn('"ec2"', code)
         self.assertNotIn('"x"', code)
@@ -2438,19 +2508,23 @@ class PlantedSourceTests(Base):
     NEW = "crates/agentspace-operator/src/zz_planted.rs"
 
     def test_a_new_literal_kind(self):
-        self.append(self.DISK, '\nfn planted(a: &dyn Aws) {\n    a.call(&Call {\n        region,\n'
-                    '        service: "ec2",\n        operation: "reboot-instances",\n'
-                    "        args: &[],\n    });\n}\n")
+        self.append(
+            self.DISK,
+            "\nfn planted(a: &dyn Aws) {\n    a.call(&Call {\n        region,\n"
+            '        service: "ec2",\n        operation: "reboot-instances",\n'
+            "        args: &[],\n    });\n}\n",
+        )
         self.fails("'ec2 reboot-instances'", self.DISK, "aws-calls.json")
 
     def test_a_new_change_operation(self):
-        self.append(self.DISK, "\nfn planted() {\n"
-                    '    change(parts, host, "enable-volume-io", &[])?;\n}\n')
+        self.append(self.DISK, '\nfn planted() {\n    change(parts, host, "enable-volume-io", &[])?;\n}\n')
         self.fails("'ec2 enable-volume-io'", self.DISK)
 
     def test_a_change_whose_operation_is_not_a_literal(self):
-        self.append(self.DISK, '\nfn planted() {\n    let operation = "enable-volume-io";\n'
-                    "    change(parts, host, operation, &[])?;\n}\n")
+        self.append(
+            self.DISK,
+            '\nfn planted() {\n    let operation = "enable-volume-io";\n    change(parts, host, operation, &[])?;\n}\n',
+        )
         self.fails("The word 'enable-volume-io'", self.DISK)
 
     def test_calls_that_move_to_another_file(self):
@@ -2458,8 +2532,7 @@ class PlantedSourceTests(Base):
         moved = "crates/agentspace-sync/src/zz_disks.rs"
         text = (self.root / self.DISK).read_text(encoding="utf-8")
         (self.root / self.DISK).unlink()
-        self.append(moved, text.replace("    change(", "    self.change(").replace(
-            '"detach-volume"', "&other"))
+        self.append(moved, text.replace("    change(", "    self.change(").replace('"detach-volume"', "&other"))
         self.append(self.NEW, 'fn p() {\n    disks.change("detach-volume", &[])?;\n}\n')
         self.assertEqual(source_problems(self.root, self.listed), [])
         self.assertEqual(sorted(set(BY_HAND) - set(scan_source(self.root)[0])), [])
@@ -2468,20 +2541,23 @@ class PlantedSourceTests(Base):
 
     def test_a_wait_whose_waiter_cannot_be_read(self):
         # The net does not see a waiter's name, so this MUST fail by itself.
-        self.append("crates/agentspace-sync/src/capacity.rs",
-                    '\nfn planted() {\n    call("wait", other, Output::Checked);\n}\n')
+        self.append(
+            "crates/agentspace-sync/src/capacity.rs", '\nfn planted() {\n    call("wait", other, Output::Checked);\n}\n'
+        )
         self.fails("capacity.rs", "waiter cannot be read")
 
     def test_a_new_capacity_operation_and_waiter(self):
         name = "crates/agentspace-sync/src/capacity.rs"
-        self.replace(name, "let args = [\"stack-delete-complete\"", "let args = [\"stack-exists\"")
+        self.replace(name, 'let args = ["stack-delete-complete"', 'let args = ["stack-exists"')
         self.fails("'cloudformation wait stack-exists'", name)
 
     def test_a_new_const_operation(self):
         name = "crates/agentspace-sync/src/zone.rs"
         self.replace(
-            name, 'const OPERATION: &str = "describe-instances";',
-            'const OPERATION: &str = "describe-spot-price-history";')
+            name,
+            'const OPERATION: &str = "describe-instances";',
+            'const OPERATION: &str = "describe-spot-price-history";',
+        )
         self.fails("The kind 'ec2 describe-spot-price-history'", name)
 
     def test_a_new_kind_in_a_new_file(self):
@@ -2493,9 +2569,12 @@ class PlantedSourceTests(Base):
         self.fails("'configure list'", self.NEW)
 
     def test_a_new_file_whose_operation_is_not_a_literal(self):
-        self.append(self.NEW, 'fn p(op: &str) {\n    aws.call(&Call {\n        region,\n'
-                    '        service: "iam",\n        operation: op,\n        args: &[],\n'
-                    "    });\n}\n")
+        self.append(
+            self.NEW,
+            "fn p(op: &str) {\n    aws.call(&Call {\n        region,\n"
+            '        service: "iam",\n        operation: op,\n        args: &[],\n'
+            "    });\n}\n",
+        )
         self.assertEqual(source_problems(self.root, self.listed), [], "No failure by itself")
         self.assertIn(self.NEW + ":2", scan_source(self.root)[3], "But it is named")
         self.append(self.NEW, 'fn q() {\n    p("list-users");\n}\n')
@@ -2527,8 +2606,7 @@ class PlantedSourceTests(Base):
             "crates/agentspace-operator/src/zz/tests/a.rs",
         ):
             self.append(name, call)
-        self.append(self.DISK, "\n// " + call + "/* " + call + " */\n#[cfg(test)]\nmod zz {\n    "
-                    + call + "}\n")
+        self.append(self.DISK, "\n// " + call + "/* " + call + " */\n#[cfg(test)]\nmod zz {\n    " + call + "}\n")
         self.append("crates/agentspace-operator/src/lib.rs", "\n#[cfg(test)]\nmod zz_helper;\n")
         self.append("crates/agentspace-operator/src/zz_helper.rs", call)
         self.assertEqual(source_problems(self.root, self.listed), [])
@@ -2540,8 +2618,11 @@ class StandInTests(Base):
     def ask(self, *args):
         bench = Bench(self)
         done = subprocess.run(
-            [sys.executable, str(bench.program)] + list(args), env=bench.env(),
-            stdin=subprocess.DEVNULL, capture_output=True, timeout=60,
+            [sys.executable, str(bench.program)] + list(args),
+            env=bench.env(),
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            timeout=60,
         )
         return done.returncode
 
@@ -2588,31 +2669,34 @@ class WholeRunTests(Base):
             r"run it again with --clean-up \d{8}[a-z]{2}$",
         )
         self.assertEqual(result.lines[0].count(result.run), 2)
-        self.assertRegex(
-            result.lines[1], r"^The newest ACTIVE sign-in is 13 h \d\d min old, made by CLI$")
+        self.assertRegex(result.lines[1], r"^The newest ACTIVE sign-in is 13 h \d\d min old, made by CLI$")
         # Two words before the long silences, so that nobody closes the window on a host that runs.
-        self.assertEqual(result.lines[2], "A stack can take many minutes with no line. The run has ended when it "
-                         "says what is left")
+        self.assertEqual(
+            result.lines[2], "A stack can take many minutes with no line. The run has ended when it says what is left"
+        )
         at = result.lines.index("Removing what run {} made, which can take many minutes".format(result.run))
         deleted = next(n for n, line in enumerate(result.lines) if ": cloudformation delete-stack, " in line)
         self.assertLess(at, deleted)
         self.assertGreater(at, next(n for n, line in enumerate(result.lines) if ": iam delete-role, " in line))
         now = time.gmtime()
-        month, day, hour = (int(result.run[at:at + 2]) for at in (0, 2, 4))
+        month, day, hour = (int(result.run[at : at + 2]) for at in (0, 2, 4))
         self.assertEqual((month, day), (now.tm_mon, now.tm_mday), "The run is named by the UTC day")
         self.assertIn((now.tm_hour - hour) % 24, (0, 1), "And by the UTC hour")
         cases, odd = result.cases()
         self.assertEqual(odd, [], result.brief())
         phrases = {
-            SETTINGS: "from the settings", SIGN_IN: "as the sign-in",
-            STACKS: "through agentspace-stacks", RUN_ROUTE: "through agentspace-run-command",
+            SETTINGS: "from the settings",
+            SIGN_IN: "as the sign-in",
+            STACKS: "through agentspace-stacks",
+            RUN_ROUTE: "through agentspace-run-command",
         }
         for kind, case, route in listed_cases():
             rows = cases.get((kind, case), [])
             self.assertEqual(len(rows), 1, "{}, {}\n{}".format(kind, case, result.brief()))
             verdict, age, phrase, reason = rows[0]
             self.assertEqual(
-                (verdict, phrase, reason), ("Worked", phrases[route], ""),
+                (verdict, phrase, reason),
+                ("Worked", phrases[route], ""),
                 "{}, {}\n{}".format(kind, case, result.brief()),
             )
             self.assertIn(age, OLD_AGES, result.brief())
@@ -2621,8 +2705,7 @@ class WholeRunTests(Base):
         self.assertEqual(len(summary), 1, result.brief())
         self.assertRegex(
             summary[0],
-            r"^{0} of {0} worked, on a sign-in 13 h 05 min old at the start and .+ at the end$"
-            .format(count),
+            r"^{0} of {0} worked, on a sign-in 13 h 05 min old at the start and .+ at the end$".format(count),
         )
         self.assertEqual(len(result.control()), 1, result.brief())
         self.assertTrue(result.control()[0].startswith(REFUSED), result.brief())
@@ -2641,8 +2724,8 @@ class WholeRunTests(Base):
         made = {e["kind"] for e in log}
         self.assertEqual(sorted(listed - made), [], "Every listed kind is called")
         self.assertLessEqual(
-            made - listed, {"sns list-topics", "iam list-roles", "iam attach-role-policy"},
-            "Nothing else is")
+            made - listed, {"sns list-topics", "iam list-roles", "iam attach-role-policy"}, "Nothing else is"
+        )
         self.assertEqual(live_problems(bench), [])
 
         # A session of its own for every stack call of the role's, and no other call with one.
@@ -2655,9 +2738,20 @@ class WholeRunTests(Base):
                 sessions.append(e["session"])
                 self.assertEqual(
                     log[at - 1]["args"],
-                    ["sts", "assume-role", "--region", "us-east-1", "--output", "json",
-                     "--role-arn", role_arn("agentspace-stacks"), "--role-session-name",
-                     "agentspace", "--duration-seconds", "3600"],
+                    [
+                        "sts",
+                        "assume-role",
+                        "--region",
+                        "us-east-1",
+                        "--output",
+                        "json",
+                        "--role-arn",
+                        role_arn("agentspace-stacks"),
+                        "--role-session-name",
+                        "agentspace",
+                        "--duration-seconds",
+                        "3600",
+                    ],
                 )
                 self.assertEqual(
                     log[at - 2]["args"],
@@ -2667,8 +2761,7 @@ class WholeRunTests(Base):
                 self.assertEqual(e["vars"], [], e["args"][:2])
                 self.assertIn("AWS_ACCOUNT_ID", e["mixed"], "The bench sets what is taken out")
             if e["kind"] == "ssm send-command":
-                self.assertEqual(
-                    e["args"][4:8], ["--output", "json", "--profile", "agentspace-run-command"])
+                self.assertEqual(e["args"][4:8], ["--output", "json", "--profile", "agentspace-run-command"])
             elif e["kind"] != "configure get":
                 self.assertNotIn("--profile", e["args"], e["args"][:2])
             if e["kind"] == "signin list-sessions":
@@ -2680,9 +2773,15 @@ class WholeRunTests(Base):
 
         kinds = [e["kind"] for e in log]
         first_making = min(at for at, k in enumerate(kinds) if k in MAKING)
-        for before in ("signin list-sessions", "sts get-caller-identity", "sqs get-queue-url",
-                       "sns list-topics", "cloudformation describe-stacks", "ec2 describe-volumes",
-                       "iam list-roles"):
+        for before in (
+            "signin list-sessions",
+            "sts get-caller-identity",
+            "sqs get-queue-url",
+            "sns list-topics",
+            "cloudformation describe-stacks",
+            "ec2 describe-volumes",
+            "iam list-roles",
+        ):
             self.assertLess(kinds.index(before), first_making, before)
         self.assertEqual(kinds.count("signin list-sessions"), 2, "At the start and the end")
 
@@ -2694,8 +2793,7 @@ class WholeRunTests(Base):
         names = [e["stack"] for e in deploys]
         self.assertEqual(
             names,
-            [result.name(p) for p in
-             ("-control", "-network", "-network", "-host", "-host", "-requests")],
+            [result.name(p) for p in ("-control", "-network", "-network", "-host", "-host", "-requests")],
             "The control, the network twice, the host twice, the requests stack",
         )
 
@@ -2704,7 +2802,7 @@ class WholeRunTests(Base):
             if "--parameter-overrides" not in args:
                 return {}
             found = {}
-            for word in args[args.index("--parameter-overrides") + 1:]:
+            for word in args[args.index("--parameter-overrides") + 1 :]:
                 if word.startswith("--"):
                     break
                 key, _, value = word.partition("=")
@@ -2727,20 +2825,25 @@ class WholeRunTests(Base):
 
         for e in deploys:
             # The value that the template sets, or the stack's own name where it sets none.
-            wanted = [v.replace("!Ref HostName", "agentspace-host-" + result.name())
-                      for v in e["template_projects"]] or [e["stack"]]
+            wanted = [
+                v.replace("!Ref HostName", "agentspace-host-" + result.name()) for v in e["template_projects"]
+            ] or [e["stack"]]
             self.assertEqual(e["tags"], ["project=" + v for v in wanted], e["stack"])
 
         offerings = bench.calls("ec2 describe-instance-type-offerings")[0]["args"]
         self.assertEqual(
             offerings[6:],
-            ["--location-type", "availability-zone", "--filters",
-             "Name=instance-type,Values=c9g.large,m9g.large"],
+            ["--location-type", "availability-zone", "--filters", "Name=instance-type,Values=c9g.large,m9g.large"],
         )
 
         volume = bench.calls("ec2 create-volume")[0]["args"]
-        for name, value in (("--volume-type", "gp3"), ("--size", "32"), ("--iops", "16000"),
-                            ("--throughput", "1000"), ("--availability-zone", "us-east-1b")):
+        for name, value in (
+            ("--volume-type", "gp3"),
+            ("--size", "32"),
+            ("--iops", "16000"),
+            ("--throughput", "1000"),
+            ("--availability-zone", "us-east-1b"),
+        ):
             self.assertEqual(volume[volume.index(name) + 1], value, name)
         self.assertIn("--encrypted", volume)
         tags = " ".join(volume)
@@ -2768,10 +2871,16 @@ class WholeRunTests(Base):
         log = [e for e in self.whole().bench.log() if e["kind"] != "configure get"]
         at = next(n for n, e in enumerate(log) if e["kind"] == "iam attach-role-policy")
         self.assertEqual(
-            [e["kind"].split(" ")[1] for e in log[at - 1:at + 4]],
-            ["list-role-policies", "attach-role-policy", "list-attached-role-policies",
-             "detach-role-policy", "delete-role-policy"],
-            "On while the policy that denies everything is there, and off after one read")
+            [e["kind"].split(" ")[1] for e in log[at - 1 : at + 4]],
+            [
+                "list-role-policies",
+                "attach-role-policy",
+                "list-attached-role-policies",
+                "detach-role-policy",
+                "delete-role-policy",
+            ],
+            "On while the policy that denies everything is there, and off after one read",
+        )
         arn = "arn:" + "aws:iam::aws:policy/AmazonSSMReadOnlyAccess"
         for e in (log[at], log[at + 2]):
             self.assertEqual(e["args"][-2:], ["--policy-arn", arn])
@@ -2782,8 +2891,7 @@ class VariedRunTests(Base):
 
     def test_the_shipped_template_without_one_requests_policy_fails_in_words(self):
         bench = Bench(self)
-        bench.plant(
-            "- PolicyName: agentspace-requests", "- PolicyName: renamed", "infra/agentspace.yaml")
+        bench.plant("- PolicyName: agentspace-requests", "- PolicyName: renamed", "infra/agentspace.yaml")
         result = bench.run()
         self.clean(result)
         self.assertEqual(result.code, 1, result.brief())
@@ -2800,13 +2908,8 @@ class VariedRunTests(Base):
         result = bench.run("--region", "eu-west-1")
         self.clean(result)
         self.assertEqual(result.code, 0, result.brief())
-        self.assertTrue(
-            result.lines[0].endswith("--clean-up {} --region eu-west-1".format(result.run)),
-            result.brief())
-        regions = {
-            e["region"] for e in bench.calls()
-            if e["kind"] not in ("configure get", "signin list-sessions")
-        }
+        self.assertTrue(result.lines[0].endswith("--clean-up {} --region eu-west-1".format(result.run)), result.brief())
+        regions = {e["region"] for e in bench.calls() if e["kind"] not in ("configure get", "signin list-sessions")}
         self.assertEqual(regions, {"eu-west-1"})
         self.nothing_left(result, "eu-west-1")
 
@@ -2826,29 +2929,29 @@ class NewCallTests(Base):
     """The calls that #0604 and #0607 bring, and the words for a region that is full."""
 
     ATTACH_FAULT = {
-        "kind": "iam attach-role-policy", "do": "error", "code": "LimitExceeded",
-        "message": "Too many policies"}
+        "kind": "iam attach-role-policy",
+        "do": "error",
+        "code": "LimitExceeded",
+        "message": "Too many policies",
+    }
 
     def test_an_attach_that_fails(self):
         result = Bench(self, faults=[self.ATTACH_FAULT]).run()
         self.clean(result)
         self.assertEqual(attached_problems(result), [], result.brief())
-        self.assertEqual(
-            result.verdict("iam list-attached-role-policies"), ["Worked"], result.brief())
+        self.assertEqual(result.verdict("iam list-attached-role-policies"), ["Worked"], result.brief())
         self.assertEqual(result.verdict("iam delete-role-policy"), ["Worked"], result.brief())
         self.assertEqual(result.code, 1, result.brief())
         self.nothing_left(result)
 
     def test_nothing_is_attached_to_a_role_without_the_denial(self):
-        bench = Bench(self, faults=[{
-            "kind": "iam put-role-policy", "do": "error", "code": "Odd", "message": "no"}])
+        bench = Bench(self, faults=[{"kind": "iam put-role-policy", "do": "error", "code": "Odd", "message": "no"}])
         result = bench.run()
         self.assertEqual(bench.calls("iam attach-role-policy"), [], result.brief())
         self.assertEqual(result.verdict("iam detach-role-policy"), ["Not made"], result.brief())
         self.nothing_left(result)
 
-    REFUSED_DETACH = {
-        "kind": "iam detach-role-policy", "do": "error", "code": "AccessDenied", "message": "no"}
+    REFUSED_DETACH = {"kind": "iam detach-role-policy", "do": "error", "code": "AccessDenied", "message": "no"}
 
     def test_the_denial_stays_while_the_attached_policy_does(self):
         bench = Bench(self, faults=[self.REFUSED_DETACH])
@@ -2862,23 +2965,32 @@ class NewCallTests(Base):
         self.assertEqual(not_removed_problems(result, result.name()), [], result.brief())
 
     def test_a_change_of_a_disk_that_fails(self):
-        result = Bench(self, faults=[{
-            "kind": "ec2 describe-volumes-modifications", "do": "answer",
-            "value": {"VolumesModifications": [{"ModificationState": "failed"}]}}]).run()
+        result = Bench(
+            self,
+            faults=[
+                {
+                    "kind": "ec2 describe-volumes-modifications",
+                    "do": "answer",
+                    "value": {"VolumesModifications": [{"ModificationState": "failed"}]},
+                }
+            ],
+        ).run()
         kind = "ec2 describe-volumes-modifications"
         self.assertEqual(result.verdict(kind), ["Failed"], result.brief())
         self.assertIn("failed", result.reason(kind)[0])
         self.nothing_left(result)
 
     FULL = {
-        "kind": "cloudformation deploy", "stack": "-network", "do": "deploy_fail",
-        "message": "The maximum number of VPCs has been reached. (Service: Ec2)"}
+        "kind": "cloudformation deploy",
+        "stack": "-network",
+        "do": "deploy_fail",
+        "message": "The maximum number of VPCs has been reached. (Service: Ec2)",
+    }
 
     def test_a_region_with_no_room_for_a_network(self):
         for fault, words in (
             (self.FULL, "The maximum number of VPCs has been reached"),
-            (dict(self.FULL, do="error", code="VpcLimitExceeded", message="Five are there"),
-             "Five are there"),
+            (dict(self.FULL, do="error", code="VpcLimitExceeded", message="Five are there"), "Five are there"),
         ):
             with self.subTest(words=words):
                 result = Bench(self, faults=[fault]).run()
@@ -2905,26 +3017,33 @@ class LeftBeforeTests(Base):
 
         def volume(name, project):
             return a_volume(name, project, region=region)
+
         bench.add(
-            stacks={own + self.A + "-host": stack, self.ODD: stack,
-                    own + "12200202zz-host": dict(stack, status="DELETE_COMPLETE")},
+            stacks={
+                own + self.A + "-host": stack,
+                self.ODD: stack,
+                own + "12200202zz-host": dict(stack, status="DELETE_COMPLETE"),
+            },
             volumes={
                 resource_id("vol", 9101): volume(own + self.A + "-disk", own + self.A),
                 resource_id("vol", 9102): volume(own + self.B + "-disk", own + self.B),
                 resource_id("vol", 9103): volume("other", own + "12230606gh"),
             },
-            roles={own + self.C: role, own + self.A + "-odd": role, "x-" + own + self.B: role,
-                   own + "AKIA" + "IOSFODNN7EXAMPLE": role,
-                   own + self.D: a_role(description=ROLE_WORDS + "eu-west-1, changed"),
-                   own + self.E: a_role(description=ROLE_WORDS + "us-east-1"),
-                   own + self.F: a_role(description=ROLE_WORDS + "eu-west-1 & more"),
-                   own + self.A + "-host" + HOST_ROLE_END: role,
-                   own + self.G + "-host" + HOST_ROLE_END: role},
+            roles={
+                own + self.C: role,
+                own + self.A + "-odd": role,
+                "x-" + own + self.B: role,
+                own + "AKIA" + "IOSFODNN7EXAMPLE": role,
+                own + self.D: a_role(description=ROLE_WORDS + "eu-west-1, changed"),
+                own + self.E: a_role(description=ROLE_WORDS + "us-east-1"),
+                own + self.F: a_role(description=ROLE_WORDS + "eu-west-1 & more"),
+                own + self.A + "-host" + HOST_ROLE_END: role,
+                own + self.G + "-host" + HOST_ROLE_END: role,
+            },
         )
         return bench
 
-    HEAD = ("Run {} left something, or is still under way. Once it has ended, run this with "
-            "--clean-up {}")
+    HEAD = "Run {} left something, or is still under way. Once it has ended, run this with --clean-up {}"
     LAST = "Things of an earlier run are there, so nothing was made"
 
     UNSAID = " and the --region its first line gave, if any"
@@ -2932,12 +3051,15 @@ class LeftBeforeTests(Base):
     def lines(self):
         odd = "The {} {} is of no run that --clean-up knows, so a person MUST look at it"
         return [
-            odd.format("stack", self.ODD), odd.format("role", "agentspace-check-" + self.A + "-odd"),
+            odd.format("stack", self.ODD),
+            odd.format("role", "agentspace-check-" + self.A + "-odd"),
             odd.format("disk", "agentspace-check-12230606gh"),
-            self.HEAD.format(self.A, self.A), self.HEAD.format(self.B, self.B),
+            self.HEAD.format(self.A, self.A),
+            self.HEAD.format(self.B, self.B),
             self.HEAD.format(self.C, self.C) + self.UNSAID,
             self.HEAD.format(self.D, self.D) + " --region eu-west-1",
-            self.HEAD.format(self.E, self.E), self.HEAD.format(self.F, self.F) + self.UNSAID,
+            self.HEAD.format(self.E, self.E),
+            self.HEAD.format(self.F, self.F) + self.UNSAID,
             self.HEAD.format(self.G, self.G) + self.UNSAID,
             self.LAST,
         ]
@@ -2961,16 +3083,21 @@ class LeftBeforeTests(Base):
             self.assertIn(self.HEAD.format(run, run) + " --region eu-west-1", result.lines)
         self.assertIn(self.HEAD.format(self.E, self.E), result.lines, "Its role names the default")
 
-    LOOKS = (("cloudformation describe-stacks", "Stacks"), ("ec2 describe-volumes", "Volumes"),
-             ("iam list-roles", "Roles"))
+    LOOKS = (
+        ("cloudformation describe-stacks", "Stacks"),
+        ("ec2 describe-volumes", "Volumes"),
+        ("iam list-roles", "Roles"),
+    )
     UNREAD = "What an earlier run left could not be looked for, so nothing was made: "
 
     def test_a_look_that_fails(self):
         for kind, member in self.LOOKS:
-            for fault in ({"do": "error", "code": "AccessDenied", "message": "no"},
-                          {"do": "answer", "value": "not json {"},
-                          {"do": "answer", "value": {member: 5}},
-                          {"do": "answer", "value": {member: [{"Odd": SOMEBODYS}]}}):
+            for fault in (
+                {"do": "error", "code": "AccessDenied", "message": "no"},
+                {"do": "answer", "value": "not json {"},
+                {"do": "answer", "value": {member: 5}},
+                {"do": "answer", "value": {member: [{"Odd": SOMEBODYS}]}},
+            ):
                 with self.subTest(kind=kind, fault=fault):
                     result = Bench(self, faults=[dict(fault, kind=kind)]).run()
                     self.clean(result)
@@ -2981,8 +3108,7 @@ class LeftBeforeTests(Base):
         bench = self.bench()
         result = bench.run("--clean-up", self.A)
         self.clean(result)
-        self.assertEqual(
-            (result.code, result.last), (0, ALL_GONE.format(self.A, "us-east-1")), result.brief())
+        self.assertEqual((result.code, result.last), (0, ALL_GONE.format(self.A, "us-east-1")), result.brief())
         self.assertEqual(bench.calls("iam list-roles"), [])
         text = json.dumps(bench.state())
         self.assertNotIn(self.A + "-host", text)
@@ -2996,17 +3122,17 @@ class RefusalTests(Base):
         self.clean(result)
         self.assertEqual(no_fallback_problems(result), [], result.brief())
         self.assertEqual(
-            result.verdict("cloudformation deploy", "the requests stack made"), ["Refused"],
-            result.brief())
-        self.assertEqual(
-            result.verdict("cloudformation deploy", "a host's stack made"), ["Not made"],
-            result.brief())
+            result.verdict("cloudformation deploy", "the requests stack made"), ["Refused"], result.brief()
+        )
+        self.assertEqual(result.verdict("cloudformation deploy", "a host's stack made"), ["Not made"], result.brief())
         self.assertTrue(result.reason("cloudformation deploy", "a host's stack made")[0])
         self.assertEqual(result.verdict("iam create-role"), ["Worked"], result.brief())
         self.nothing_left(result)
 
     ROLE_FAULT = {
-        "kind": "sts assume-role", "do": "error", "code": "AccessDenied",
+        "kind": "sts assume-role",
+        "do": "error",
+        "code": "AccessDenied",
         "message": "User is not authorized to perform: sts:AssumeRole",
     }
 
@@ -3018,16 +3144,23 @@ class RefusalTests(Base):
         self.refused_role(Bench(self, settings=text))
 
     def test_refused_stacks(self):
-        bench = Bench(self, faults=[{
-            "kind": "cloudformation deploy", "session": True, "do": "error",
-            "code": "AccessDenied", "message": "User is not authorized to do that",
-        }])
+        bench = Bench(
+            self,
+            faults=[
+                {
+                    "kind": "cloudformation deploy",
+                    "session": True,
+                    "do": "error",
+                    "code": "AccessDenied",
+                    "message": "User is not authorized to do that",
+                }
+            ],
+        )
         result = bench.run()
         self.clean(result)
         self.assertEqual(result.code, 1, result.brief())
         for case in ("a network's stack made", "the requests stack made"):
-            self.assertEqual(
-                result.verdict("cloudformation deploy", case), ["Refused"], result.brief())
+            self.assertEqual(result.verdict("cloudformation deploy", case), ["Refused"], result.brief())
         for kind in ("iam delete-role", "sts get-caller-identity"):
             self.assertEqual(result.verdict(kind), ["Worked"], result.brief())
         for kind in ("ec2 create-volume", "ssm send-command", "sns publish"):
@@ -3046,8 +3179,11 @@ class RefusalTests(Base):
         ("iam get-role-policy", "Odd", "The security token included in the request is invalid."),
         ("iam update-assume-role-policy", "Odd", "The security token in the request is expired"),
         ("iam list-role-policies", "Odd", "That user is NOT AUTHORIZED to do it"),
-        ("ssm start-session", None,
-         "Unable to locate credentials. You can configure credentials by running aws configure."),
+        (
+            "ssm start-session",
+            None,
+            "Unable to locate credentials. You can configure credentials by running aws configure.",
+        ),
     ]
     PHRASES_TOO = [
         ("sts get-caller-identity", "Odd", "accessdenied for you"),
@@ -3066,41 +3202,52 @@ class RefusalTests(Base):
         self.clean(result)
         self.assertEqual(result.code, 1, result.brief())
         for kind, code, message in table:
-            self.assertEqual(
-                result.verdict(kind), ["Refused"], "{} {}\n{}".format(kind, code, result.brief()))
+            self.assertEqual(result.verdict(kind), ["Refused"], "{} {}\n{}".format(kind, code, result.brief()))
         return result
 
     def test_each_phrase_of_a_refusal(self):
         self.phrases(self.PHRASES)
 
     def test_a_refusal_in_any_case_and_a_failure_that_is_none(self):
-        result = self.phrases(
-            self.PHRASES_TOO, [("iam get-role", "ValidationError", "The name is too long")])
+        result = self.phrases(self.PHRASES_TOO, [("iam get-role", "ValidationError", "The name is too long")])
         self.assertEqual(result.verdict("iam get-role"), ["Failed"], result.brief())
         self.assertIn("The name is too long", result.reason("iam get-role")[0])
         self.nothing_left(result)
 
     def test_a_run_command_that_ends_access_denied(self):
-        bench = Bench(self, faults=[{
-            "kind": "ssm get-command-invocation", "do": "answer",
-            "value": {"Status": "Failed", "StatusDetails": "AccessDenied"},
-        }])
+        bench = Bench(
+            self,
+            faults=[
+                {
+                    "kind": "ssm get-command-invocation",
+                    "do": "answer",
+                    "value": {"Status": "Failed", "StatusDetails": "AccessDenied"},
+                }
+            ],
+        )
         result = bench.run()
         self.assertEqual(result.code, 1, result.brief())
         self.assertIn(
-            "Refused",
-            result.verdict("ssm send-command") + result.verdict("ssm get-command-invocation"),
-            result.brief())
+            "Refused", result.verdict("ssm send-command") + result.verdict("ssm get-command-invocation"), result.brief()
+        )
         self.nothing_left(result)
 
     def test_a_repeated_read_that_was_once_refused_is_refused(self):
-        bench = Bench(self, faults=[{
-            "kind": "ssm describe-instance-information", "do": "error", "code": "AccessDenied",
-            "message": "no", "first": 1, "last": 1,
-        }])
+        bench = Bench(
+            self,
+            faults=[
+                {
+                    "kind": "ssm describe-instance-information",
+                    "do": "error",
+                    "code": "AccessDenied",
+                    "message": "no",
+                    "first": 1,
+                    "last": 1,
+                }
+            ],
+        )
         result = bench.run()
-        self.assertEqual(
-            result.verdict("ssm describe-instance-information"), ["Refused"], result.brief())
+        self.assertEqual(result.verdict("ssm describe-instance-information"), ["Refused"], result.brief())
         self.assertEqual(result.code, 1, result.brief())
         self.nothing_left(result)
 
@@ -3121,8 +3268,7 @@ class RefusalTests(Base):
                 self.nothing_left(result)
 
     def test_a_call_that_does_not_end(self):
-        bench = Bench(self, faults=[
-            {"kind": "sts get-caller-identity", "do": "hang", "seconds": 60}])
+        bench = Bench(self, faults=[{"kind": "sts get-caller-identity", "do": "hang", "seconds": 60}])
         began = time.time()
         result = bench.run(seconds="5")
         self.assertLess(time.time() - began, 55, "The bound ended it")
@@ -3136,16 +3282,28 @@ class WaitTests(Base):
 
     @staticmethod
     def ends(status, detail, **more):
-        return dict({"kind": "ssm get-command-invocation", "do": "answer",
-                     "value": {"Status": status, "StatusDetails": detail}}, **more)
+        return dict(
+            {
+                "kind": "ssm get-command-invocation",
+                "do": "answer",
+                "value": {"Status": status, "StatusDetails": detail},
+            },
+            **more,
+        )
 
     def test_a_host_that_comes_back_late(self):
         # Four commands are lost, each in its own way, and nine sessions find no agent.
-        lost = (("Failed", "Undeliverable"), ("TimedOut", "DeliveryTimedOut"),
-                ("Failed", "Terminated"), ("Cancelled", "Cancelled"))
-        bench = Bench(self, faults=[self.ends(*pair, last=1) for pair in lost] + [
-            {"kind": "ssm start-session", "do": "error", "code": "TargetNotConnected",
-             "message": "no", "last": 9}])
+        lost = (
+            ("Failed", "Undeliverable"),
+            ("TimedOut", "DeliveryTimedOut"),
+            ("Failed", "Terminated"),
+            ("Cancelled", "Cancelled"),
+        )
+        bench = Bench(
+            self,
+            faults=[self.ends(*pair, last=1) for pair in lost]
+            + [{"kind": "ssm start-session", "do": "error", "code": "TargetNotConnected", "message": "no", "last": 9}],
+        )
         result = bench.run()
         self.assertEqual(result.code, 0, result.brief())
         self.assertEqual(len(bench.calls("ssm send-command")), 5)
@@ -3154,7 +3312,8 @@ class WaitTests(Base):
 
     def test_a_command_that_never_comes_through(self):
         for end, sends, verdict in (
-            (("TimedOut", "Execution Timed Out"), 5, "Failed"), (("Failed", "Failed"), 1, "Failed"),
+            (("TimedOut", "Execution Timed Out"), 5, "Failed"),
+            (("Failed", "Failed"), 1, "Failed"),
             (("Cancelled", "AccessDenied"), 1, "Failed"),
         ):
             with self.subTest(end=end):
@@ -3171,28 +3330,33 @@ class WaitTests(Base):
         result = bench.run()
         self.assertEqual(result.verdict("sqs receive-message"), ["Failed"], result.brief())
         self.assertEqual(result.verdict("sns publish"), ["Worked"], result.brief())
-        self.assertEqual(
-            [len(bench.calls(k)) for k in ("sns publish", "sqs receive-message")], [6, 6])
+        self.assertEqual([len(bench.calls(k)) for k in ("sns publish", "sqs receive-message")], [6, 6])
         self.nothing_left(result)
 
 
 class HalfMadeTests(Base):
     def test_rollback_complete(self):
-        bench = Bench(self, faults=[{
-            "kind": "cloudformation deploy", "stack": "-host", "do": "deploy_fail",
-            "message": "The instance type is not supported here", "first": 1, "last": 1,
-        }])
+        bench = Bench(
+            self,
+            faults=[
+                {
+                    "kind": "cloudformation deploy",
+                    "stack": "-host",
+                    "do": "deploy_fail",
+                    "message": "The instance type is not supported here",
+                    "first": 1,
+                    "last": 1,
+                }
+            ],
+        )
         result = bench.run()
         self.clean(result)
         self.assertEqual(result.code, 1, result.brief())
-        self.assertEqual(
-            result.verdict("cloudformation deploy", "a host's stack made"), ["Failed"],
-            result.brief())
+        self.assertEqual(result.verdict("cloudformation deploy", "a host's stack made"), ["Failed"], result.brief())
         reason = result.reason("cloudformation deploy", "a host's stack made")[0]
         self.assertIn("The instance type is not supported here", reason, "The oldest event's")
         self.assertNotIn("cancelled", reason)
-        self.assertEqual(
-            result.verdict("ec2 create-volume"), ["Not made"], result.brief())
+        self.assertEqual(result.verdict("ec2 create-volume"), ["Not made"], result.brief())
         self.assertEqual(result.verdict("iam create-role"), ["Worked"], result.brief())
         self.nothing_left(result)
 
@@ -3202,9 +3366,7 @@ class HalfMadeTests(Base):
         self.assertEqual(not_removed_problems(result, result.name("-host")), [], result.brief())
         self.assertIn(result.name("-network"), result.last, result.brief())
         self.assertNotIn(result.name("-requests"), result.last)
-        self.assertNotIn(
-            "Worked", result.verdict("cloudformation delete-stack", "a host's stack"),
-            result.brief())
+        self.assertNotIn("Worked", result.verdict("cloudformation delete-stack", "a host's stack"), result.brief())
         return result
 
     DELETE_FAULT = {"kind": "cloudformation delete-stack", "stack": "-host", "do": "delete_fail"}
@@ -3213,22 +3375,29 @@ class HalfMadeTests(Base):
         bench = Bench(self, faults=[self.DELETE_FAULT])
         result = self.delete_failed(bench)
         tries = [
-            e["session"] is not None for e in bench.calls("cloudformation delete-stack")
+            e["session"] is not None
+            for e in bench.calls("cloudformation delete-stack")
             if e["stack"] == result.name("-host")
         ]
         self.assertIn(False, tries, "Tried once as the sign-in")
         self.assertIn(True, tries)
 
     def test_a_delete_refused_through_the_role_is_tried_as_the_sign_in(self):
-        bench = Bench(self, faults=[{
-            "kind": "cloudformation delete-stack", "session": True, "do": "error",
-            "code": "AccessDenied", "message": "no",
-        }])
+        bench = Bench(
+            self,
+            faults=[
+                {
+                    "kind": "cloudformation delete-stack",
+                    "session": True,
+                    "do": "error",
+                    "code": "AccessDenied",
+                    "message": "no",
+                }
+            ],
+        )
         result = bench.run()
         self.assertEqual(result.code, 1, result.brief())
-        self.assertEqual(
-            result.verdict("cloudformation delete-stack", "a host's stack"), ["Refused"],
-            result.brief())
+        self.assertEqual(result.verdict("cloudformation delete-stack", "a host's stack"), ["Refused"], result.brief())
         self.nothing_left(result)
 
     def test_a_volume_that_will_not_go(self):
@@ -3236,8 +3405,7 @@ class HalfMadeTests(Base):
         self.assertEqual(not_removed_problems(result, result.name("-disk")), [], result.brief())
         self.assertNotIn("Worked", result.verdict("ec2 delete-volume"))
 
-    VOLUME_FAULT = {
-        "kind": "ec2 delete-volume", "do": "error", "code": "VolumeInUse", "message": "no"}
+    VOLUME_FAULT = {"kind": "ec2 delete-volume", "do": "error", "code": "VolumeInUse", "message": "no"}
 
     def stuck_volume(self, bench):
         result = bench.run()
@@ -3259,7 +3427,8 @@ class HalfMadeTests(Base):
         self.assertEqual(result.code, 0, result.brief())
         self.nothing_left(result)
         made = [
-            e["kind"] for e in result.bench.log()[before:]
+            e["kind"]
+            for e in result.bench.log()[before:]
             if e["kind"] in MAKING and e["kind"] != "cloudformation delete-stack"
         ]
         self.assertEqual(made, [], "A clean-up makes nothing")
@@ -3316,8 +3485,7 @@ class CleanUpTests(Base):
     RUN = "12270101ab"
     OWN = "agentspace-check-" + RUN
     VOLUME = resource_id("vol", 9201)
-    ATTACHED = {"attachment": {"instance": resource_id("i", 9202), "device": "/dev/sdf"},
-                "state": "in-use"}
+    ATTACHED = {"attachment": {"instance": resource_id("i", 9202), "device": "/dev/sdf"}, "state": "in-use"}
     READ_ONLY = "arn:" + "aws:iam::aws:policy/AmazonSSMReadOnlyAccess"
 
     def cleaned(self, faults=(), args=(), bench=None, **things):
@@ -3357,8 +3525,12 @@ class CleanUpTests(Base):
         for description in (words, words + ", changed"):
             result = self.cleaned(bench=bench, roles=self.a_run_role(description=description))
             self.assertEqual(result.code, 2, result.brief())
-            self.assertEqual(result.last, "Run {0} was in eu-west-1, so nothing was removed. Run this again with "
-                             "--clean-up {0} --region eu-west-1".format(self.RUN), result.brief())
+            self.assertEqual(
+                result.last,
+                "Run {0} was in eu-west-1, so nothing was removed. Run this again with "
+                "--clean-up {0} --region eu-west-1".format(self.RUN),
+                result.brief(),
+            )
             self.assertEqual(bench.left(), ["role " + self.OWN], result.brief())
         self.all_gone(self.cleaned(args=("--region", "eu-west-1"), bench=bench), "eu-west-1")
 
@@ -3385,22 +3557,34 @@ class CleanUpTests(Base):
 
     def test_a_role_that_cannot_be_looked_up_is_not_gone(self):
         # AWS refuses every look and every delete of it, and says nothing of whether it is there.
-        faults = [{"kind": "iam " + operation, "do": "error", "code": "AccessDenied", "message": "no"}
-                  for operation in ("get-role", "delete-role")]
+        faults = [
+            {"kind": "iam " + operation, "do": "error", "code": "AccessDenied", "message": "no"}
+            for operation in ("get-role", "delete-role")
+        ]
         result = self.cleaned(faults=faults, roles=self.a_run_role())
         self.assertEqual(not_removed_problems(result, self.OWN), [], result.brief())
 
     def test_a_role_that_is_not_listed_at_first(self):
         # The look at its region and both looks of the first round miss it, so the look at the end and the second
         # round are what find it. A look that asked once would miss it there too.
-        self.all_gone(self.cleaned(faults=[{
-            "kind": "iam get-role", "do": "error", "code": "NoSuchEntity", "message": "no", "last": 3}],
-            roles=self.a_run_role()))
+        self.all_gone(
+            self.cleaned(
+                faults=[{"kind": "iam get-role", "do": "error", "code": "NoSuchEntity", "message": "no", "last": 3}],
+                roles=self.a_run_role(),
+            )
+        )
 
     def test_a_look_up_that_fails_counts_as_not_removed(self):
-        result = self.cleaned(faults=[{
-            "kind": "cloudformation describe-stacks", "do": "error", "code": "Throttling",
-            "message": "Rate exceeded"}])
+        result = self.cleaned(
+            faults=[
+                {
+                    "kind": "cloudformation describe-stacks",
+                    "do": "error",
+                    "code": "Throttling",
+                    "message": "Rate exceeded",
+                }
+            ]
+        )
         self.assertEqual(result.code, 1, result.brief())
         self.assertTrue(result.last.startswith("Not removed: "), result.brief())
 
@@ -3409,8 +3593,11 @@ class GuardTests(Base):
     FOREIGN = "vol-0" + "f" * 16
 
     def foreign_volume(self, bench):
-        bench.add(volumes={self.FOREIGN: a_volume(
-            "agentspace-check-01010101zz-disk", "agentspace-check-01010101zz", any=True)})
+        bench.add(
+            volumes={
+                self.FOREIGN: a_volume("agentspace-check-01010101zz-disk", "agentspace-check-01010101zz", any=True)
+            }
+        )
         result = bench.run("--clean-up", "12270101ab")
         self.clean(result)
         return result
@@ -3424,10 +3611,7 @@ class GuardTests(Base):
         bench.change(foreign_policy=True)
         result = bench.run()
         self.clean(result)
-        deleted = [
-            e["args"] for e in bench.calls("iam delete-role-policy")
-            if "somebody-elses" in e["args"]
-        ]
+        deleted = [e["args"] for e in bench.calls("iam delete-role-policy") if "somebody-elses" in e["args"]]
         self.assertEqual(deleted, [], result.brief())
         self.assertEqual(not_removed_problems(result, result.name()), [], result.brief())
 
@@ -3442,8 +3626,10 @@ class AgeTests(Base):
         self.assertEqual(unread_age_problems(result), [], result.brief())
         self.assertEqual(bench.left(), [])
         cases, _ = result.cases()
-        self.assertNotIn("Worked", [r[0] for k, rows in cases.items() for r in rows
-                                    if k[0] not in ("configure get", "signin list-sessions")])
+        self.assertNotIn(
+            "Worked",
+            [r[0] for k, rows in cases.items() for r in rows if k[0] not in ("configure get", "signin list-sessions")],
+        )
         return result
 
     def test_no_region(self):
@@ -3451,9 +3637,7 @@ class AgeTests(Base):
         self.unread(settings=text.replace("region = eu-north-1\n", ""))
 
     def test_refused(self):
-        self.unread(faults=[{
-            "kind": "signin list-sessions", "do": "error", "code": "AccessDenied",
-            "message": "no"}])
+        self.unread(faults=[{"kind": "signin list-sessions", "do": "error", "code": "AccessDenied", "message": "no"}])
 
     def test_no_entry(self):
         self.unread(items=[])
@@ -3480,8 +3664,16 @@ class AgeTests(Base):
         said = load_check().client_of
         for client in ("CLI", "MCP", "a_new-Client2", "x" * 20):
             self.assertEqual(said({"clientType": client}), client)
-        for entry in ({}, {"clientType": None}, {"clientType": 7}, {"clientType": ""}, None,
-                      {"clientType": "x" * 21}, {"clientType": "a b"}, {"clientType": "CLI\n"}):
+        for entry in (
+            {},
+            {"clientType": None},
+            {"clientType": 7},
+            {"clientType": ""},
+            None,
+            {"clientType": "x" * 21},
+            {"clientType": "a b"},
+            {"clientType": "CLI\n"},
+        ):
             self.assertEqual(said(entry), "an unnamed client", entry)
 
     NONE_ACTIVE = "The sign-in's age could not be read: AWS lists no sign-in that is ACTIVE"
@@ -3501,9 +3693,10 @@ class AgeTests(Base):
 
     def passed_over(self, bench):
         """The run of a list with two newer entries that are no sign-in, one of them of no form."""
-        bench.change(sign_ins=sign_in_items(OLD) + [
-            {"issuedAt": int(time.time()) - 60, "status": "REVOKED"},
-            {"issuedAt": "2026-12-27T09:07:30Z"}])
+        bench.change(
+            sign_ins=sign_in_items(OLD)
+            + [{"issuedAt": int(time.time()) - 60, "status": "REVOKED"}, {"issuedAt": "2026-12-27T09:07:30Z"}]
+        )
         return bench.run()
 
     def test_a_newer_entry_that_is_not_active_is_passed_over(self):
@@ -3514,15 +3707,27 @@ class AgeTests(Base):
 
     def test_a_newer_entry_at_the_end_that_is_not_active_is_passed_over(self):
         late = sign_in_items(OLD) + [{"issuedAt": int(time.time()) - 60, "status": "REVOKED"}]
-        result = Bench(self, faults=[
-            {"kind": "signin list-sessions", "do": "answer", "value": {"items": late}, "first": 2},
-            CONTROL_REFUSED]).run()
+        result = Bench(
+            self,
+            faults=[
+                {"kind": "signin list-sessions", "do": "answer", "value": {"items": late}, "first": 2},
+                CONTROL_REFUSED,
+            ],
+        ).run()
         self.assertEqual(result.code, 0, result.brief())
 
     def test_a_sign_in_no_longer_active_at_the_end(self):
-        result = Bench(self, faults=[{
-            "kind": "signin list-sessions", "do": "answer", "first": 2,
-            "value": {"items": sign_in_items(OLD + 90000)}}]).run()
+        result = Bench(
+            self,
+            faults=[
+                {
+                    "kind": "signin list-sessions",
+                    "do": "answer",
+                    "first": 2,
+                    "value": {"items": sign_in_items(OLD + 90000)},
+                }
+            ],
+        ).run()
         self.assertEqual(result.code, 1, result.brief())
         self.assertIn("The sign-in was no longer ACTIVE at the end", result.out)
         self.assertNotIn("newer sign-in", result.out)
@@ -3535,16 +3740,19 @@ class AgeTests(Base):
         self.assertRegex(result.lines[1], "made by an unnamed client$")
         self.assertIn(YOUNG, result.lines, result.brief())
         cases, _ = result.cases()
-        self.assertLessEqual({r[1] for rows in cases.values() for r in rows},
-                             {(1, minute) for minute in range(10)}, result.brief())
+        self.assertLessEqual(
+            {r[1] for rows in cases.values() for r in rows}, {(1, minute) for minute in range(10)}, result.brief()
+        )
         self.nothing_left(result)
 
     def newer_midway(self, bench):
         newer = {"items": sign_in_items(60)}
-        bench.faults([
-            {"kind": "signin list-sessions", "do": "answer", "value": newer, "first": 2},
-            CONTROL_REFUSED,
-        ])
+        bench.faults(
+            [
+                {"kind": "signin list-sessions", "do": "answer", "value": newer, "first": 2},
+                CONTROL_REFUSED,
+            ]
+        )
         result = bench.run()
         self.clean(result)
         return result
@@ -3555,9 +3763,12 @@ class AgeTests(Base):
         self.nothing_left(result)
 
     def test_an_age_that_cannot_be_read_at_the_end(self):
-        bench = Bench(self, faults=[{
-            "kind": "signin list-sessions", "do": "error", "code": "InternalError",
-            "message": "no", "first": 2}])
+        bench = Bench(
+            self,
+            faults=[
+                {"kind": "signin list-sessions", "do": "error", "code": "InternalError", "message": "no", "first": 2}
+            ],
+        )
         result = bench.run()
         self.assertEqual(result.code, 1, result.brief())
         self.nothing_left(result)
@@ -3576,9 +3787,16 @@ class ControlTests(Base):
         self.nothing_left(result)
 
     def test_refused_in_its_error_text(self):
-        bench = Bench(self, control={
-            "kind": "cloudformation deploy", "stack": "-control", "do": "error",
-            "code": "AccessDenied", "message": "User cannot do that"})
+        bench = Bench(
+            self,
+            control={
+                "kind": "cloudformation deploy",
+                "stack": "-control",
+                "do": "error",
+                "code": "AccessDenied",
+                "message": "User cannot do that",
+            },
+        )
         result = bench.run()
         self.assertEqual(len(result.control()), 1, result.brief())
         self.assertTrue(result.control()[0].startswith(REFUSED), result.brief())
@@ -3586,13 +3804,19 @@ class ControlTests(Base):
         self.nothing_left(result)
 
     def test_failed_for_another_reason(self):
-        bench = Bench(self, control={
-            "kind": "cloudformation deploy", "stack": "-control", "do": "error",
-            "code": "LimitExceededException", "message": "Too many stacks"})
+        bench = Bench(
+            self,
+            control={
+                "kind": "cloudformation deploy",
+                "stack": "-control",
+                "do": "error",
+                "code": "LimitExceededException",
+                "message": "Too many stacks",
+            },
+        )
         result = bench.run()
         self.assertEqual(len(result.control()), 1, result.brief())
-        self.assertTrue(
-            result.control()[0].startswith("Control: could not be judged: "), result.brief())
+        self.assertTrue(result.control()[0].startswith("Control: could not be judged: "), result.brief())
         self.assertIn("Too many stacks", result.control()[0])
         self.assertEqual(result.code, 1, result.brief())
         self.nothing_left(result)
@@ -3606,9 +3830,7 @@ class ControlTests(Base):
     def test_the_control_is_asked_as_the_sign_in(self):
         bench = Bench(self, control=None)
         bench.run()
-        first = [
-            e for e in bench.calls("cloudformation deploy") if e["stack"].endswith("-control")
-        ]
+        first = [e for e in bench.calls("cloudformation deploy") if e["stack"].endswith("-control")]
         self.assertEqual([e["vars"] for e in first], [[]])
 
 
@@ -3625,8 +3847,7 @@ class ProfileTests(Base):
         cases, _ = result.cases()
         for (kind, case), rows in cases.items():
             if kind in ("cloudformation deploy", "cloudformation delete-stack"):
-                self.assertEqual(
-                    (rows[0][0], rows[0][2]), ("Worked", "as the sign-in"), result.brief())
+                self.assertEqual((rows[0][0], rows[0][2]), ("Worked", "as the sign-in"), result.brief())
         self.nothing_left(result)
 
 
@@ -3643,8 +3864,12 @@ class RefusedToStartTests(Base):
             self.assertEqual(live_region_problems(Bench(self), *args), [], args)
 
     def test_usage(self):
-        for args in (["--bogus"], ["--clean-up", "nonsense"], ["--clean-up"],
-                     ["--dry-run", "--clean-up", "12270101ab"]):
+        for args in (
+            ["--bogus"],
+            ["--clean-up", "nonsense"],
+            ["--clean-up"],
+            ["--dry-run", "--clean-up", "12270101ab"],
+        ):
             bench = Bench(self)
             self.refused(bench, *args)
             self.assertEqual(bench.log(), [], args)
@@ -3685,7 +3910,9 @@ class RefusedToStartTests(Base):
 
     def test_the_profile_signed_in_to_in_either_variable_or_by_default(self):
         for stacks, variables in (
-            (True, {"AWS_DEFAULT_PROFILE": SIGNED_IN}), (True, {"AWS_PROFILE": SIGNED_IN}), (False, {}),
+            (True, {"AWS_DEFAULT_PROFILE": SIGNED_IN}),
+            (True, {"AWS_PROFILE": SIGNED_IN}),
+            (False, {}),
         ):
             bench = Bench(self, stacks=stacks, run_command=stacks)
             bench.variables = variables
@@ -3693,8 +3920,9 @@ class RefusedToStartTests(Base):
             self.assertEqual(result.last, NONE_FOUND.format(result.run, "us-east-1"), result.brief())
 
     def test_a_profile_that_cannot_be_read(self):
-        self.refused(Bench(self, faults=[{
-            "kind": "configure get", "do": "error", "message": "The settings cannot be parsed"}]))
+        self.refused(
+            Bench(self, faults=[{"kind": "configure get", "do": "error", "message": "The settings cannot be parsed"}])
+        )
 
     def test_a_queue_already_there(self):
         bench = Bench(self)
@@ -3720,8 +3948,7 @@ class RefusedToStartTests(Base):
             ("sqs get-queue-url", 2, unread, "could not be read: "),
             ("sns list-topics", 2, unread, "could not be read: "),
             ("sqs get-queue-url", 2, {"do": "answer", "value": queue}, "A queue named " + REQUESTS),
-            ("sns list-topics", 2, {"do": "answer", "value": {"Topics": [topic]}},
-             "A topic named " + REQUESTS),
+            ("sns list-topics", 2, {"do": "answer", "value": {"Topics": [topic]}}, "A topic named " + REQUESTS),
         ):
             with self.subTest(kind=kind, first=first, words=words):
                 bench = Bench(self, faults=[dict(fault, kind=kind, first=first)])
@@ -3729,13 +3956,12 @@ class RefusedToStartTests(Base):
                 self.clean(result)
                 self.assertEqual(result.code, 1, result.brief())
                 self.assertEqual(
-                    [e["stack"] for e in bench.calls("cloudformation deploy")
-                     if e["stack"].endswith("-requests")], [])
+                    [e["stack"] for e in bench.calls("cloudformation deploy") if e["stack"].endswith("-requests")], []
+                )
                 self.assertEqual(
-                    result.verdict("cloudformation deploy", "the requests stack made"),
-                    ["Not made"], result.brief())
-                self.assertIn(
-                    words, result.reason("cloudformation deploy", "the requests stack made")[0])
+                    result.verdict("cloudformation deploy", "the requests stack made"), ["Not made"], result.brief()
+                )
+                self.assertIn(words, result.reason("cloudformation deploy", "the requests stack made")[0])
                 self.nothing_left(result)
 
 
@@ -3751,18 +3977,12 @@ class DryRunTests(Base):
         self.assertEqual(leaks(result), [])
         calls = []
         for line in result.lines:
-            found = re.match(
-                r"^(settings|sign-in|agentspace-stacks|agentspace-run-command): aws (.+)$", line)
+            found = re.match(r"^(settings|sign-in|agentspace-stacks|agentspace-run-command): aws (.+)$", line)
             self.assertTrue(found, "Not '<route>: aws <arguments>': " + line)
             calls.append((found.group(1), found.group(2).split()))
-        for kind, route, _cases in [
-            (c["kind"], c["route"], c["cases"]) for c in load_list()["calls"]
-        ]:
+        for kind, route, _cases in [(c["kind"], c["route"], c["cases"]) for c in load_list()["calls"]]:
             words = kind.split(" ")
-            named = [
-                r for r, a in calls
-                if a[:2] == words[:2] and (len(words) < 3 or words[2] in a)
-            ]
+            named = [r for r, a in calls if a[:2] == words[:2] and (len(words) < 3 or words[2] in a)]
             self.assertIn(route, named, kind)
 
 
@@ -3789,19 +4009,17 @@ class SignalTests(Base):
         self.assertIn("Interrupted", result.lines, result.brief())
         cases, odd = result.cases()
         self.assertEqual(odd, [], result.brief())
-        self.assertEqual(
-            sorted(cases), sorted((k, c) for k, c, _ in listed_cases()), result.brief())
+        self.assertEqual(sorted(cases), sorted((k, c) for k, c, _ in listed_cases()), result.brief())
         self.assertEqual([k for k, rows in cases.items() if len(rows) != 1], [], result.brief())
         self.assertTrue(
-            any(r[0] == "Not made" and r[3] == "interrupted" for rows in cases.values()
-                for r in rows), result.brief())
+            any(r[0] == "Not made" and r[3] == "interrupted" for rows in cases.values() for r in rows), result.brief()
+        )
         self.nothing_left(result)
 
     def test_in_a_deploy(self):
         for number in self.signals():
             with self.subTest(signal=int(number)):
-                bench = Bench(self, faults=[{
-                    "kind": "cloudformation deploy", "stack": "-host", "do": "hang"}])
+                bench = Bench(self, faults=[{"kind": "cloudformation deploy", "stack": "-host", "do": "hang"}])
                 process = bench.start()
                 bench.mark("hang", process)
                 early = (bench.folder / "stdout").read_text(encoding="utf-8")
@@ -3844,23 +4062,32 @@ class SignalTests(Base):
         self.interrupted(result)
 
     def test_while_a_policy_is_attached(self):
-        bench = Bench(self, faults=[{
-            "kind": "iam list-attached-role-policies", "do": "slow", "seconds": 2}])
+        bench = Bench(self, faults=[{"kind": "iam list-attached-role-policies", "do": "slow", "seconds": 2}])
         process = bench.start()
         bench.mark("slow", process)
         self.send(process, self.signals()[0])
         result = bench.finish(process)
         kinds = [e["kind"] for e in bench.log()]
-        after = kinds[kinds.index("iam list-attached-role-policies") + 1:]
+        after = kinds[kinds.index("iam list-attached-role-policies") + 1 :]
         self.assertEqual(after[0], "iam detach-role-policy", "Before the stacks, not after them")
         self.interrupted(result)
 
     def test_a_second_signal(self):
-        bench = Bench(self, faults=[
-            {"kind": "ec2 create-tags", "do": "slow", "seconds": 2},
-            {"kind": "cloudformation delete-stack", "stack": "-host", "do": "slow",
-             "seconds": 3, "mark": "removing", "first": 1, "last": 1},
-        ])
+        bench = Bench(
+            self,
+            faults=[
+                {"kind": "ec2 create-tags", "do": "slow", "seconds": 2},
+                {
+                    "kind": "cloudformation delete-stack",
+                    "stack": "-host",
+                    "do": "slow",
+                    "seconds": 3,
+                    "mark": "removing",
+                    "first": 1,
+                    "last": 1,
+                },
+            ],
+        )
         process = bench.start()
         bench.mark("slow", process)
         self.send(process, self.signals()[0])
@@ -3871,8 +4098,9 @@ class SignalTests(Base):
         self.interrupted(result)
 
     def test_in_the_removal_alone(self):
-        bench = Bench(self, faults=[{
-            "kind": "cloudformation delete-stack", "stack": "-host", "do": "slow", "seconds": 2}])
+        bench = Bench(
+            self, faults=[{"kind": "cloudformation delete-stack", "stack": "-host", "do": "slow", "seconds": 2}]
+        )
         process = bench.start()
         bench.mark("slow", process)
         self.send(process, self.signals()[0])
@@ -3883,26 +4111,27 @@ class SignalTests(Base):
         self.nothing_left(result)
 
     def test_in_a_change_of_a_stack_which_is_waited_for_before_its_delete(self):
-        bench = Bench(self, faults=[{
-            "kind": "cloudformation deploy", "stack": "-network", "do": "hang", "first": 2,
-            "last": 2}])
+        bench = Bench(
+            self, faults=[{"kind": "cloudformation deploy", "stack": "-network", "do": "hang", "first": 2, "last": 2}]
+        )
         process = bench.start()
         bench.mark("hang", process)
         self.send(process, self.signals()[0])
         result = bench.finish(process)
-        refused = [
-            e for e in bench.log("end")
-            if e["kind"] == "cloudformation delete-stack" and e["status"] != 0
-        ]
+        refused = [e for e in bench.log("end") if e["kind"] == "cloudformation delete-stack" and e["status"] != 0]
         self.assertEqual(refused, [], "Not deleted while it was being changed")
         self.interrupted(result)
 
     def test_the_end_lines_are_in_order(self):
-        bench = Bench(self, stacks=False, age=3600 + 5, faults=[
-            {"kind": "ec2 create-tags", "do": "slow", "seconds": 2},
-            {"kind": "signin list-sessions", "do": "answer",
-             "value": {"items": sign_in_items(60)}, "first": 2},
-        ])
+        bench = Bench(
+            self,
+            stacks=False,
+            age=3600 + 5,
+            faults=[
+                {"kind": "ec2 create-tags", "do": "slow", "seconds": 2},
+                {"kind": "signin list-sessions", "do": "answer", "value": {"items": sign_in_items(60)}, "first": 2},
+            ],
+        )
         process = bench.start()
         bench.mark("slow", process)
         self.send(process, self.signals()[0])
@@ -3912,8 +4141,7 @@ class SignalTests(Base):
         self.assertIn(" worked, on a sign-in 1 h 00 min old at the start", end[0], result.brief())
         self.assertEqual(end[1:3], [NO_PROFILE, YOUNG], result.brief())
         self.assertIn("newer sign-in", end[3].lower(), result.brief())
-        self.assertEqual(
-            end[4:], ["Interrupted", ALL_GONE.format(result.run, "us-east-1")], result.brief())
+        self.assertEqual(end[4:], ["Interrupted", ALL_GONE.format(result.run, "us-east-1")], result.brief())
 
     def test_the_removal_order(self):
         bench = Bench(self, faults=[{"kind": "ec2 modify-volume", "do": "slow", "seconds": 2}])
@@ -3955,9 +4183,7 @@ class UnexpectedTests(Base):
 
     def test_in_a_step(self):
         result = self.raised("    def host_named(self):\n")
-        self.assertEqual(
-            sorted(result.cases()[0]), sorted((k, c) for k, c, _ in listed_cases()),
-            result.brief())
+        self.assertEqual(sorted(result.cases()[0]), sorted((k, c) for k, c, _ in listed_cases()), result.brief())
         self.nothing_left(result)
 
     def test_in_a_clean_up(self):
@@ -3977,8 +4203,7 @@ class UnexpectedTests(Base):
         result = bench.finish(process)
         self.assertEqual(result.code, 1, result.brief())
         self.assertEqual(bench.left(), [], "And the removal goes on")
-        self.assertEqual(
-            {e["status"] for e in bench.log("end") if e["kind"] == "ec2 delete-volume"}, {0})
+        self.assertEqual({e["status"] for e in bench.log("end") if e["kind"] == "ec2 delete-volume"}, {0})
 
     def test_in_a_removal(self):
         # The volume's removal fails; the others MUST still be made.
@@ -3994,9 +4219,10 @@ class UnexpectedTests(Base):
 def shaped():
     """(what a message holds, what of it MUST NOT be seen), each shape of the pins' section 6."""
     hex17 = "0a1b2c3d4e5f60718"
-    pairs = [("arn:" + "aws:iam::" + "2109" + "8765" + "4321" + ":role/some-role",
-              "arn:" + "aws"),
-             ("2109" + "8765" + "4321", "2109" + "8765")]
+    pairs = [
+        ("arn:" + "aws:iam::" + "2109" + "8765" + "4321" + ":role/some-role", "arn:" + "aws"),
+        ("2109" + "8765" + "4321", "2109" + "8765"),
+    ]
     for prefix in ("i", "vol", "vpc", "subnet", "sg", "eni", "igw", "rtb", "ami", "snap", "lt"):
         pairs.append((prefix + "-" + hex17, hex17))
     pairs += [
@@ -4025,8 +4251,13 @@ def shaped():
 class MaskTests(Base):
     # Operations whose failure stops little else, so that every message is printed.
     CARRIERS = [
-        "sts get-caller-identity", "ec2 create-tags", "ec2 modify-volume", "ec2 start-instances",
-        "iam get-role", "iam get-role-policy", "iam update-assume-role-policy",
+        "sts get-caller-identity",
+        "ec2 create-tags",
+        "ec2 modify-volume",
+        "ec2 start-instances",
+        "iam get-role",
+        "iam get-role-policy",
+        "iam update-assume-role-policy",
     ]
 
     def planted(self):
@@ -4051,11 +4282,25 @@ class MaskTests(Base):
                     rule.update(first=1, last=1)
                 faults.append(rule)
             elif n == 7:
-                faults.append({"kind": "cloudformation deploy", "stack": "-host", "first": 2,
-                               "do": "deploy_fail", "message": message})
+                faults.append(
+                    {
+                        "kind": "cloudformation deploy",
+                        "stack": "-host",
+                        "first": 2,
+                        "do": "deploy_fail",
+                        "message": message,
+                    }
+                )
             else:
-                faults.append({"kind": "cloudformation deploy", "stack": "-control",
-                               "do": "error", "code": "AccessDenied", "message": message})
+                faults.append(
+                    {
+                        "kind": "cloudformation deploy",
+                        "stack": "-control",
+                        "do": "error",
+                        "code": "AccessDenied",
+                        "message": message,
+                    }
+                )
         return faults, [core for _, core in pairs], marks
 
     def masked(self, bench):
@@ -4072,8 +4317,9 @@ class MaskTests(Base):
         self.assertEqual(seen, [], result.brief())
         self.clean(result)
         self.assertIn("<", " ".join(result.reason("sts get-caller-identity")))
-        self.assertIn(result.name("-host"), " ".join(result.reason("iam get-role")),
-                      "The run's own names stay readable")
+        self.assertIn(
+            result.name("-host"), " ".join(result.reason("iam get-role")), "The run's own names stay readable"
+        )
         control = " ".join(result.control())
         self.assertIn(result.name("-host"), control, "The control's reason names the run")
         self.assertEqual(result.bench.left(), [], result.brief())
@@ -4081,14 +4327,20 @@ class MaskTests(Base):
     def test_control_characters_and_the_cut(self):
         run_of_text = "Zq9Xw8Vu7Ts6Rr5Qp4On3Ml2Kj1Hg0Fe9Dc8Ba7"
         # By processes, since what one writes is bytes that need not be text.
-        bench = Bench(self, processes=True, faults=[
-            {"kind": "sts get-caller-identity", "do": "error", "code": "AccessDenied",
-             "message": "a\x1b[31mred\x07bell\r\nnext\ttab caf\u00e9 for (signed-in) end"},
-            {"kind": "ec2 create-tags", "do": "error", "code": "AccessDenied",
-             "message": "word " * 200},
-            {"kind": "iam get-role", "do": "error", "code": None,
-             "message": "x " * 145 + run_of_text},
-        ])
+        bench = Bench(
+            self,
+            processes=True,
+            faults=[
+                {
+                    "kind": "sts get-caller-identity",
+                    "do": "error",
+                    "code": "AccessDenied",
+                    "message": "a\x1b[31mred\x07bell\r\nnext\ttab caf\u00e9 for (signed-in) end",
+                },
+                {"kind": "ec2 create-tags", "do": "error", "code": "AccessDenied", "message": "word " * 200},
+                {"kind": "iam get-role", "do": "error", "code": None, "message": "x " * 145 + run_of_text},
+            ],
+        )
         result = bench.run()
         self.clean(result)
         self.assertEqual(len(result.reason("sts get-caller-identity")), 1, result.brief())
@@ -4100,9 +4352,17 @@ class MaskTests(Base):
         self.assertNotIn(run_of_text[:6], result.out, "Masked before it was cut")
 
     def test_the_kinds_are_not_masked(self):
-        bench = Bench(self, faults=[{
-            "kind": "iam get-role", "do": "error", "code": "AccessDenied",
-            "message": "ssm describe-instance-information and update-assume-role-policy too"}])
+        bench = Bench(
+            self,
+            faults=[
+                {
+                    "kind": "iam get-role",
+                    "do": "error",
+                    "code": "AccessDenied",
+                    "message": "ssm describe-instance-information and update-assume-role-policy too",
+                }
+            ],
+        )
         result = bench.run()
         self.assertIn("describe-instance-information", result.reason("iam get-role")[0])
 
@@ -4116,10 +4376,7 @@ class MaskUnitTests(Base):
         return load_check().Mask(self.RUN)(text)
 
     def test_each_shape(self):
-        seen = [
-            core for value, core in shaped()
-            if core in self.mask("Seen: " + value + " here.")
-        ]
+        seen = [core for value, core in shaped() if core in self.mask("Seen: " + value + " here.")]
         self.assertEqual(seen, [])
 
     def test_names_and_words_stay(self):
@@ -4147,11 +4404,13 @@ class EventUnitTests(Base):
         module = load_check()
         check = module.Check("us-east-1", "12270101ab", [])
         stack = {"ResourceType": "AWS::CloudFormation::Stack", "PhysicalResourceId": "s", "StackId": "s"}
-        events = [{"ResourceStatus": "UPDATE_FAILED", "ResourceStatusReason": "Later"},
-                  {"ResourceStatus": "UPDATE_FAILED", "ResourceStatusReason": "Oldest"},
-                  dict(stack, ResourceStatus="UPDATE_IN_PROGRESS"),
-                  {"ResourceStatus": "CREATE_FAILED", "ResourceStatusReason": "Before"},
-                  dict(stack, ResourceStatus="CREATE_IN_PROGRESS")]
+        events = [
+            {"ResourceStatus": "UPDATE_FAILED", "ResourceStatusReason": "Later"},
+            {"ResourceStatus": "UPDATE_FAILED", "ResourceStatusReason": "Oldest"},
+            dict(stack, ResourceStatus="UPDATE_IN_PROGRESS"),
+            {"ResourceStatus": "CREATE_FAILED", "ResourceStatusReason": "Before"},
+            dict(stack, ResourceStatus="CREATE_IN_PROGRESS"),
+        ]
         check.stack_events = lambda _stack: module.Answer(0, json.dumps({"StackEvents": events}))
         self.assertEqual(check.failed_event("x", "UPDATE"), "Oldest")
         for operation in ("CREATE", "DELETE"):
@@ -4168,7 +4427,8 @@ class WindowsUnitTests(Base):
 
         module.WINDOWS = True
         module.subprocess = types.SimpleNamespace(
-            CREATE_NEW_PROCESS_GROUP=0x200, CREATE_NO_WINDOW=0x8000000, PIPE=-1, DEVNULL=-3, Popen=popen)
+            CREATE_NEW_PROCESS_GROUP=0x200, CREATE_NO_WINDOW=0x8000000, PIPE=-1, DEVNULL=-3, Popen=popen
+        )
         module.run_process(["x"], {}, 1, None, lambda: False)
         self.assertEqual(asked["creationflags"], 0x8000200)
 
@@ -4176,12 +4436,14 @@ class WindowsUnitTests(Base):
 class EndingTests(Base):
     """What the check ends: the process of its call and what that started, and nothing else."""
 
-    CODE = ("import subprocess, sys; sys.path.insert(0, sys.argv[1]); import stand_in\n"
-            "context = stand_in.living(sys.argv[2]); context.__enter__()\n"
-            "if len(sys.argv) > 3:\n"
-            "    subprocess.Popen([sys.executable, '-c', sys.argv[3]] + sys.argv[1:3], stdout=-3, stderr=-3)\n"
-            "print(1, flush=True)\n"
-            "stand_in.stay(sys.argv[2], 60)\n")
+    CODE = (
+        "import subprocess, sys; sys.path.insert(0, sys.argv[1]); import stand_in\n"
+        "context = stand_in.living(sys.argv[2]); context.__enter__()\n"
+        "if len(sys.argv) > 3:\n"
+        "    subprocess.Popen([sys.executable, '-c', sys.argv[3]] + sys.argv[1:3], stdout=-3, stderr=-3)\n"
+        "print(1, flush=True)\n"
+        "stand_in.stay(sys.argv[2], 60)\n"
+    )
 
     def folder(self):
         folder = tempfile.mkdtemp(prefix="age-ending-")
@@ -4201,23 +4463,26 @@ class EndingTests(Base):
         self.addCleanup(other.stdout.close)
         other.stdout.readline()
         with self.assertRaises(module.Cut):
-            module.run_process(self.command(ours, self.CODE), dict(os.environ), 60, None,
-                               lambda: running(ours) == 2)
+            module.run_process(self.command(ours, self.CODE), dict(os.environ), 60, None, lambda: running(ours) == 2)
         self.assertEqual(gone(ours), 0, "The call and the process it started have ended")
         self.assertEqual(running(others), 1, "A process that is not the call's goes on")
 
     def test_a_call_that_ends_one_process_alone_fails_that(self):
         folder = self.folder()
-        old, new = ("            job.end()\n", "            pass\n") if WINDOWS else (
-            "os.killpg(child.pid, number)", "child.send_signal(number)")
+        old, new = (
+            ("            job.end()\n", "            pass\n")
+            if WINDOWS
+            else ("os.killpg(child.pid, number)", "child.send_signal(number)")
+        )
         text = CHECK.read_text(encoding="utf-8")
         self.assertEqual(text.count(old), 2 if WINDOWS else 1)
         copy = Path(folder) / "loosened.py"
         copy.write_text(text.replace(old, new), encoding="utf-8")
         module = load_check(copy)
         with self.assertRaises(module.Cut):
-            module.run_process(self.command(folder, self.CODE), dict(os.environ), 60, None,
-                               lambda: running(folder) == 2)
+            module.run_process(
+                self.command(folder, self.CODE), dict(os.environ), 60, None, lambda: running(folder) == 2
+            )
         self.assertEqual(gone(folder, 1), 1, "The process that the call started goes on")
         self.assertEqual(end_all(folder), 0)
 
@@ -4225,8 +4490,9 @@ class EndingTests(Base):
     def test_what_a_call_that_ended_itself_left_is_ended(self):
         module, folder = load_check(), self.folder()
         code = self.CODE.replace("stand_in.stay(sys.argv[2], 60)", "import time; time.sleep(1)")
-        answer = module.run_process([sys.executable, "-c", code, compiled().name, folder, self.CODE],
-                                    dict(os.environ), 60, None, lambda: False)
+        answer = module.run_process(
+            [sys.executable, "-c", code, compiled().name, folder, self.CODE], dict(os.environ), 60, None, lambda: False
+        )
         self.assertTrue(answer.ok)
         self.assertEqual(gone(folder), 0)
 
@@ -4235,8 +4501,13 @@ class EndingTests(Base):
         module, folder = load_check(), self.folder()
         code = "import signal; signal.signal(signal.SIGTERM, signal.SIG_IGN)\n" + self.CODE
         with self.assertRaises(module.Cut):
-            module.run_process([sys.executable, "-c", code, compiled().name, folder], dict(os.environ), 60, None,
-                               lambda: running(folder) == 1)
+            module.run_process(
+                [sys.executable, "-c", code, compiled().name, folder],
+                dict(os.environ),
+                60,
+                None,
+                lambda: running(folder) == 1,
+            )
         self.assertEqual(gone(folder), 0)
 
     def session(self, code):
@@ -4248,7 +4519,8 @@ class EndingTests(Base):
         answer = self.session(
             "import sys, threading, time\nreader = threading.Thread(target=sys.stdin.read, daemon=True)\n"
             "reader.start(); reader.join(0.5)\n"
-            "print('SSH-2.0-x' if reader.is_alive() else 'closed', flush=True); time.sleep(60)")
+            "print('SSH-2.0-x' if reader.is_alive() else 'closed', flush=True); time.sleep(60)"
+        )
         self.assertTrue(answer.ok)
         self.assertLess(time.monotonic() - began, 40)
 
@@ -4262,14 +4534,23 @@ class EndingTests(Base):
         for path in (CHECK, Path(__file__)):
             tree = ast.parse(path.read_text(encoding="utf-8"))
             names = [node.attr for node in ast.walk(tree) if isinstance(node, ast.Attribute)]
-            by_os = [node.attr for node in ast.walk(tree) if isinstance(node, ast.Attribute)
-                     and isinstance(node.value, ast.Name) and node.value.id == "os"]
+            by_os = [
+                node.attr
+                for node in ast.walk(tree)
+                if isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name) and node.value.id == "os"
+            ]
             self.assertNotIn("kill", by_os, path.name)
             self.assertEqual(by_os.count("killpg"), 1, "To a child that is not waited for yet, " + path.name)
-            said = {node.value.value for node in ast.walk(tree)
-                    if isinstance(node, ast.Expr) and isinstance(node.value, ast.Constant)}
-            words = [node.value for node in ast.walk(tree)
-                     if isinstance(node, ast.Constant) and isinstance(node.value, str) and node.value not in said]
+            said = {
+                node.value.value
+                for node in ast.walk(tree)
+                if isinstance(node, ast.Expr) and isinstance(node.value, ast.Constant)
+            }
+            words = [
+                node.value
+                for node in ast.walk(tree)
+                if isinstance(node, ast.Constant) and isinstance(node.value, str) and node.value not in said
+            ]
             for word in ("task" + "kill", "Terminate" + "Process", "Open" + "Process", "os." + "kill("):
                 self.assertNotIn(word, names, path.name)
                 self.assertEqual([w[:80] for w in words if word in w], [], path.name)
@@ -4279,11 +4560,18 @@ class GuardUnitTests(Base):
     def test_only_this_runs_names_pass_the_guard(self):
         check = load_check().Check("us-east-1", "12270101ab", [])
         own = "agentspace-check-12270101ab"
-        for name in (own, own + "-network", own + "-host", own + "-requests", own + "-control",
-                     own + "-disk"):
+        for name in (own, own + "-network", own + "-host", own + "-requests", own + "-control", own + "-disk"):
             self.assertEqual(check.guard(name), name)
-        for name in ("", "agentspace-requests", "agentspace-network", "agentspace-host-xpired",
-                     "agentspace-check-12270101zz-host", own + "x", own + "-host-x", "x" + own):
+        for name in (
+            "",
+            "agentspace-requests",
+            "agentspace-network",
+            "agentspace-host-xpired",
+            "agentspace-check-12270101zz-host",
+            own + "x",
+            own + "-host-x",
+            "x" + own,
+        ):
             with self.assertRaises(ValueError, msg=name):
                 check.guard(name)
 
@@ -4301,14 +4589,16 @@ class PlantTests(Base):
         self.assertNotIn("Unexpected error", text, result.brief())
         self.assertTrue(result.run, result.brief())
         self.assertTrue(
-            result.last == ALL_GONE.format(result.run, "us-east-1")
-            or result.last.startswith("Not removed: "), result.brief())
+            result.last == ALL_GONE.format(result.run, "us-east-1") or result.last.startswith("Not removed: "),
+            result.brief(),
+        )
 
     def test_no_mask(self):
         bench = Bench(self)
         bench.plant(
             "        for pattern in self.homes + MASKS:\n",
-            "        return text\n        for pattern in self.homes + MASKS:\n")
+            "        return text\n        for pattern in self.homes + MASKS:\n",
+        )
         result, seen, _missing = MaskTests("test_every_shape").masked(bench)
         self.sound(result)
         self.assertNotEqual(seen, [], result.brief())
@@ -4318,15 +4608,15 @@ class PlantTests(Base):
         bench.plant("        if left:\n            network = ", "        if False:\n            network = ")
         result = bench.run()
         self.sound(result)
-        self.assertNotEqual(
-            not_removed_problems(result, result.name("-host")), [], result.brief())
+        self.assertNotEqual(not_removed_problems(result, result.name("-host")), [], result.brief())
 
     def test_a_fall_back_to_the_plain_sign_in(self):
         bench = Bench(self, faults=[RefusalTests.ROLE_FAULT])
         bench.plant(
             '            return Answer(None, err=f"The role {STACKS} could not be taken: {why}", '
             "role_not_taken=True)\n",
-            "            return self.call(kind, *args)\n")
+            "            return self.call(kind, *args)\n",
+        )
         result = bench.run()
         self.sound(result)
         self.assertNotEqual(no_fallback_problems(result), [], result.brief())
@@ -4334,8 +4624,8 @@ class PlantTests(Base):
     def test_a_newer_sign_in_not_looked_for(self):
         bench = Bench(self)
         bench.plant(
-            "        other = again[0] if again and again[0] != self.issued_at else None\n",
-            "        other = None\n")
+            "        other = again[0] if again and again[0] != self.issued_at else None\n", "        other = None\n"
+        )
         result = AgeTests("test_a_newer_sign_in_midway").newer_midway(bench)
         self.sound(result)
         self.assertNotEqual(newer_problems(result), [], result.brief())
@@ -4346,7 +4636,8 @@ class PlantTests(Base):
         bench.plant(
             "        if self.issued_at is None:\n            raise Refuse(",
             "        if self.issued_at is None:\n            self.issued_at = int(time.time())\n"
-            "        if False:\n            raise Refuse(")
+            "        if False:\n            raise Refuse(",
+        )
         result = bench.run()
         self.sound(result)
         self.assertNotEqual(unread_age_problems(result), [], result.brief())
@@ -4355,7 +4646,8 @@ class PlantTests(Base):
         bench = Bench(self, control=None)
         bench.plant(
             'self.say_control("Control: not refused, so this run shows nothing about the role")',
-            'self.say_control("Control: refused to the plain sign-in, as an old sign-in is: x")')
+            'self.say_control("Control: refused to the plain sign-in, as an old sign-in is: x")',
+        )
         result = bench.run()
         self.sound(result)
         self.assertNotEqual(unrefused_control_problems(result), [], result.brief())
@@ -4396,18 +4688,21 @@ class PlantTests(Base):
         self.assertNotEqual(left_before_problems(result, *case.lines()), [], result.brief())
 
     def test_a_look_that_failed_taken_as_nothing_left(self):
-        bench = Bench(self, faults=[{
-            "kind": "iam list-roles", "do": "error", "code": "AccessDenied", "message": "no"}])
-        bench.plant("names = [None] if not isinstance(things, list) else [",
-                    "names = [] if not isinstance(things, list) else [")
+        bench = Bench(self, faults=[{"kind": "iam list-roles", "do": "error", "code": "AccessDenied", "message": "no"}])
+        bench.plant(
+            "                [None]\n                if not isinstance(things, list)\n",
+            "                []\n                if not isinstance(things, list)\n",
+        )
         result = bench.run()
         self.sound(result)
         self.assertNotEqual(left_before_problems(result), [], result.brief())
 
     def test_a_failed_attach_passed_over(self):
         bench = Bench(self, faults=[NewCallTests.ATTACH_FAULT])
-        bench.plant('            if "NoSuchEntity" not in answer.reason:\n                break\n',
-                    '            self.fact("an attached policy")\n            return\n')
+        bench.plant(
+            '            if "NoSuchEntity" not in answer.reason:\n                break\n',
+            '            self.fact("an attached policy")\n            return\n',
+        )
         result = bench.run()
         self.sound(result)
         self.assertNotEqual(attached_problems(result), [], result.brief())
@@ -4421,29 +4716,28 @@ class PlantTests(Base):
 
     def test_a_removal_that_leaves_the_policy_on(self):
         bench = Bench(self)
-        bench.plant('        answer = self.call("iam detach-role-policy", "--role-name", name, '
-                    '"--policy-arn", READ_ONLY)\n', "        answer = Answer(0)\n")
+        bench.plant(
+            '        answer = self.call("iam detach-role-policy", "--role-name", name, "--policy-arn", READ_ONLY)\n',
+            "        answer = Answer(0)\n",
+        )
         case = HalfMadeTests("test_delete_failed")
         result, _ = case.cleaned_after_a_kill(bench, "iam list-attached-role-policies")
         self.sound(result)
         self.assertTrue(result.last.startswith("Not removed: "), result.brief())
         self.assertIn("role " + result.name(), bench.left())
 
-    FILTER = ("                and wanted <= {(text_at(t, \"Key\"), text_at(t, \"Value\")) "
-              "for t in items(v, \"Tags\")}]")
+    FILTER = ' and wanted <= {(text_at(t, "Key"), text_at(t, "Value")) for t in items(v, "Tags")}'
 
     def test_the_guard_holds_when_the_look_up_gives_too_much(self):
         bench = Bench(self)
-        bench.plant(self.FILTER, "                ]")
+        bench.plant(self.FILTER, "")
         result = GuardTests("test_another_runs_volume_is_never_deleted").foreign_volume(bench)
         self.assertEqual(guard_problems(result, GuardTests.FOREIGN), [], result.brief())
 
     def test_no_guard_on_a_delete(self):
         bench = Bench(self)
-        bench.plant(self.FILTER, "                ]")
-        bench.plant(
-            '            raise ValueError("not a name of this run")\n',
-            "            return name\n")
+        bench.plant(self.FILTER, "")
+        bench.plant('            raise ValueError("not a name of this run")\n', "            return name\n")
         result = GuardTests("test_another_runs_volume_is_never_deleted").foreign_volume(bench)
         self.sound(result)
         self.assertNotEqual(guard_problems(result, GuardTests.FOREIGN), [], result.brief())
@@ -4477,33 +4771,41 @@ if __name__ == "__main__":
     sys.exit(runner.main(sys.argv[1:], sys.modules["__main__"]))
 """
     DIES = "    def test_dies(self):\n        os._exit(3)\n"
-    MISSING = ("    if '--worker' not in sys.argv:\n"
-               "        def test_not_in_a_worker(self):\n            pass\n")
+    MISSING = "    if '--worker' not in sys.argv:\n        def test_not_in_a_worker(self):\n            pass\n"
     # A process that stays in a folder of the runner's until it is told to end.
-    STAYS = ("        code = 'import sys; sys.path.insert(0, sys.argv[1]); import stand_in; '\n"
-             "        code += 'context = stand_in.living(sys.argv[2]); context.__enter__(); '\n"
-             "        code += 'print(1, flush=True); stand_in.stay(sys.argv[2], 60)'\n"
-             "        child = subprocess.Popen([sys.executable, '-c', code, runner.compiled().name, folder],\n"
-             "                                 stdin=subprocess.DEVNULL, stdout=subprocess.PIPE)\n"
-             "        child.stdout.readline()\n")
-    LEAKS = ("    def test_leaks(self):\n        folder = tempfile.mkdtemp()\n"
-             "        runner.FOLDERS.append(folder)\n" + STAYS)
+    STAYS = (
+        "        code = 'import sys; sys.path.insert(0, sys.argv[1]); import stand_in; '\n"
+        "        code += 'context = stand_in.living(sys.argv[2]); context.__enter__(); '\n"
+        "        code += 'print(1, flush=True); stand_in.stay(sys.argv[2], 60)'\n"
+        "        child = subprocess.Popen([sys.executable, '-c', code, runner.compiled().name, folder],\n"
+        "                                 stdin=subprocess.DEVNULL, stdout=subprocess.PIPE)\n"
+        "        child.stdout.readline()\n"
+    )
+    LEAKS = (
+        "    def test_leaks(self):\n        folder = tempfile.mkdtemp()\n"
+        "        runner.FOLDERS.append(folder)\n" + STAYS
+    )
     # A process that is no stand-in, whose number the log of a run holds: what a number given out again is.
-    NOT_OURS = ("    def test_not_ours(self):\n        folder = tempfile.mkdtemp()\n" + STAYS +
-                "        self.addCleanup(child.wait)\n        self.addCleanup(runner.end_all, folder)\n"
-                "        bench = runner.Bench(self)\n"
-                "        with open(bench.aws / 'log.jsonl', 'a') as log:\n"
-                "            print(runner.json.dumps({'phase': 'start', 'pid': child.pid}), file=log)\n"
-                "        bench.close()\n"
-                "        would = os.path.exists(os.path.join(tempfile.gettempdir(), 'would-end'))\n"
-                "        self.assertFalse(would, 'A process that is not ours was ended')\n"
-                "        self.assertEqual(runner.gone(folder, 1), 1, 'A process that is not ours was ended')\n")
+    NOT_OURS = (
+        "    def test_not_ours(self):\n        folder = tempfile.mkdtemp()\n"
+        + STAYS
+        + "        self.addCleanup(child.wait)\n        self.addCleanup(runner.end_all, folder)\n"
+        "        bench = runner.Bench(self)\n"
+        "        with open(bench.aws / 'log.jsonl', 'a') as log:\n"
+        "            print(runner.json.dumps({'phase': 'start', 'pid': child.pid}), file=log)\n"
+        "        bench.close()\n"
+        "        would = os.path.exists(os.path.join(tempfile.gettempdir(), 'would-end'))\n"
+        "        self.assertFalse(would, 'A process that is not ours was ended')\n"
+        "        self.assertEqual(runner.gone(folder, 1), 1, 'A process that is not ours was ended')\n"
+    )
     # The fault of 2026-12-27, put back but for the kill itself, which MUST NOT stand here even as a plant: it
     # writes down which numbers it would have ended.
-    BY_NUMBER = ("        left = gone(self.aws)\n        if left:\n",
-                 "        left = gone(self.aws)\n        for entry in self.log():\n"
-                 "            with open(Path(tempfile.gettempdir()) / 'would-end', 'a') as out:\n"
-                 "                print(entry['pid'], file=out)\n        if left:\n")
+    BY_NUMBER = (
+        "        left = gone(self.aws)\n        if left:\n",
+        "        left = gone(self.aws)\n        for entry in self.log():\n"
+        "            with open(Path(tempfile.gettempdir()) / 'would-end', 'a') as out:\n"
+        "                print(entry['pid'], file=out)\n        if left:\n",
+    )
 
     def small(self, more="", loosened=None, args=("--jobs", "2")):
         folder = Path(tempfile.mkdtemp(prefix="age-runner-"))
@@ -4519,9 +4821,13 @@ if __name__ == "__main__":
         small = folder / "small.py"
         small.write_text(self.SMALL.format(runner=str(runner), more=more), encoding="utf-8")
         done = subprocess.run(
-            [sys.executable, "-I", "-B", str(small)] + list(args), stdin=subprocess.DEVNULL,
-            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=120,
-            env=dict(os.environ, TMP=str(folder), TEMP=str(folder), TMPDIR=str(folder)))
+            [sys.executable, "-I", "-B", str(small)] + list(args),
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            timeout=120,
+            env=dict(os.environ, TMP=str(folder), TEMP=str(folder), TMPDIR=str(folder)),
+        )
         # Python ends a line of a child's text with \r\n on Windows.
         return done.returncode, done.stdout.decode("utf-8", "replace").replace("\r\n", "\n")
 
@@ -4617,8 +4923,11 @@ OWN_CONSOLE = {"creationflags": subprocess.CREATE_NO_WINDOW} if WINDOWS else {}
 LAST = "ZzNoStandInLeftTests"
 # The longest tests start first, so that none is left to run alone at the end.
 LONG = (
-    "SignalTests.test_in_a_deploy", "RefusalTests.test_answers", "WholeRunTests",
-    "RefusedToStartTests.test_a_look_up", "PlantTests",
+    "SignalTests.test_in_a_deploy",
+    "RefusalTests.test_answers",
+    "WholeRunTests",
+    "RefusedToStartTests.test_a_look_up",
+    "PlantTests",
 )
 
 
@@ -4685,7 +4994,11 @@ def side_by_side(module, jobs, verbose):
     def start():
         return subprocess.Popen(
             [sys.executable, "-I", "-B", str(Path(module.__file__).resolve()), "--worker"],
-            stdin=subprocess.PIPE, stdout=subprocess.PIPE, encoding="utf-8", **OWN_CONSOLE)
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            encoding="utf-8",
+            **OWN_CONSOLE,
+        )
 
     def ask(process, unit):
         """Whether the worker answered. One that did not has failed what it was asked."""
@@ -4710,8 +5023,13 @@ def side_by_side(module, jobs, verbose):
             if verbose:
                 failed = {name for name, _ in answer["bad"]}
                 for name in unit:
-                    print(name, "...", "FAILED" if name in failed else "ok",
-                          "({:.1f}s)".format(time.monotonic() - since), flush=True)
+                    print(
+                        name,
+                        "...",
+                        "FAILED" if name in failed else "ok",
+                        "({:.1f}s)".format(time.monotonic() - since),
+                        flush=True,
+                    )
         return process.returncode is None
 
     def end(process):
@@ -4746,8 +5064,7 @@ def side_by_side(module, jobs, verbose):
         while driver.is_alive():
             driver.join(0.5)
     named = {name for name, _ in bad}
-    bad += [[name, "The test was asked for and has no result"]
-            for name in sorted(asked - ended - named)]
+    bad += [[name, "The test was asked for and has no result"] for name in sorted(asked - ended - named)]
     for name, text in bad:
         print("\n{}\nFAILED: {}\n{}\n{}".format("=" * 70, name, "-" * 70, text.rstrip()))
     print("\nRan {} tests in {:.0f}s\n".format(len(asked), time.monotonic() - began))
@@ -4763,7 +5080,7 @@ class Others:
     evidence and no proof."""
 
     CODE = "import sys; sys.stdin.read(); sys.exit(7)"
-    STAYS, MOST = 8.0, 12       # Seconds, past the 5 that a stand-in is given; and how many at once a thread.
+    STAYS, MOST = 8.0, 12  # Seconds, past the 5 that a stand-in is given; and how many at once a thread.
 
     def __init__(self):
         self.over, self.count, self.harmed, self.lock = threading.Event(), 0, [], threading.Lock()
@@ -4822,8 +5139,11 @@ def main(argv, module):
     parser.add_argument("-v", "--verbose", action="store_true")
     parser.add_argument("--worker", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--alone", action="store_true", help=argparse.SUPPRESS)
-    parser.add_argument("--beside-others", action="store_true", help="Run beside processes that are not the test's, "
-                        "and fail when one of them is ended")
+    parser.add_argument(
+        "--beside-others",
+        action="store_true",
+        help="Run beside processes that are not the test's, and fail when one of them is ended",
+    )
     parser.add_argument("names", nargs="*", help="Run these tests alone, one after another")
     given = parser.parse_args(argv)
     if given.jobs < 1:
@@ -4841,12 +5161,15 @@ def main(argv, module):
     if given.names and WINDOWS and not given.alone:
         done = subprocess.run(
             [sys.executable, "-I", "-B", str(Path(module.__file__).resolve()), "--alone"] + argv,
-            stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, **OWN_CONSOLE)
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            **OWN_CONSOLE,
+        )
         print(done.stdout.decode("utf-8", "replace"))
         return done.returncode
     if given.names:
-        done = unittest.main(module, argv=sys.argv[:1] + given.names, exit=False,
-                             verbosity=2 if given.verbose else 1)
+        done = unittest.main(module, argv=sys.argv[:1] + given.names, exit=False, verbosity=2 if given.verbose else 1)
         return 0 if done.result.wasSuccessful() else 1
     return side_by_side(module, given.jobs, given.verbose)
 

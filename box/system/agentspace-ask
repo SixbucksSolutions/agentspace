@@ -302,7 +302,7 @@ def exchange(sock, method, data, end, sending=None):
         view = memoryview(data)
         while view:
             sock.settimeout(left(end))
-            view = view[sock.send(view):]
+            view = view[sock.send(view) :]
         response = http.client.HTTPResponse(TimedSocket(sock, end), method=method)
         response.begin()
         body = response.read(MAX_BODY + 1)
@@ -347,7 +347,9 @@ def metadata_call(settings, method, path, headers, deadline, on_404=None):
 
 
 def not_understood():
-    return Refused("On this host, the instance metadata service gave an answer that was not understood; nothing was sent.")
+    return Refused(
+        "On this host, the instance metadata service gave an answer that was not understood; nothing was sent."
+    )
 
 
 def document(body):
@@ -483,9 +485,7 @@ def authorization(method, path, query, headers, body, access_key, secret_key, re
     )
     stamp = values["x-amz-date"][0]
     scope = f"{stamp[:8]}/{region}/{service}/aws4_request"
-    to_sign = "\n".join(
-        ["AWS4-HMAC-SHA256", stamp, scope, hashlib.sha256(canonical.encode("utf-8")).hexdigest()]
-    )
+    to_sign = "\n".join(["AWS4-HMAC-SHA256", stamp, scope, hashlib.sha256(canonical.encode("utf-8")).hexdigest()])
     key = ("AWS4" + secret_key).encode("utf-8")
     for part in (stamp[:8], region, service, "aws4_request"):
         key = hmac.new(key, part.encode("utf-8"), hashlib.sha256).digest()
@@ -513,9 +513,7 @@ def publish_request(account, project, request_id, message, credentials):
         ("X-Amz-Date", time.strftime("%Y%m%dT%H%M%SZ", time.gmtime())),
         ("X-Amz-Security-Token", credentials.token),
     ]
-    value = authorization(
-        "POST", "/", "", headers, body, credentials.access_key, credentials.secret_key, REGION, "sns"
-    )
+    value = authorization("POST", "/", "", headers, body, credentials.access_key, credentials.secret_key, REGION, "sns")
     headers += [
         ("Authorization", value),
         ("Content-Length", str(len(body))),
@@ -594,9 +592,7 @@ def ask(sending):
     send(settings, account, project, request_id, message, credentials, deadline, sending)
     if thread is not None:
         return "Sent to agentspace's keeper. The answer comes into this session."
-    return (
-        "Sent to agentspace's keeper. This session has no Codex thread, so the answer goes to Terry or to a card."
-    )
+    return "Sent to agentspace's keeper. This session has no Codex thread, so the answer goes to Terry or to a card."
 
 
 def say(descriptor, line):

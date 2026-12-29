@@ -34,21 +34,67 @@ HERE = pathlib.Path(__file__).resolve().parent
 PLACES = HERE / "secret-places.json"
 PROJECT = re.compile(r"v[0-9]{4}-(arm|amd|win|gpu)-[0-9]{2}[a-l]")
 LINUX, WINDOWS = ("arm", "amd"), ("win", "gpu")
-KINDS = frozenset(("private-key", "ssh-certificate", "github-token", "anthropic-key", "openai-key", "aws-key-id",
-                   "tailscale-key", "tailscale-node-key", "jwt", "slack-token", "pypi-token", "npm-token",
-                   "authorization-header", "url-password", "secret-assignment", "secret-file", "environment-name",
-                   "git-credential-helper", "git-extraheader", "auto-sign-in", "stored-credential", "dpapi-file",
-                   "leftover", "unread"))
+KINDS = frozenset(
+    (
+        "private-key",
+        "ssh-certificate",
+        "github-token",
+        "anthropic-key",
+        "openai-key",
+        "aws-key-id",
+        "tailscale-key",
+        "tailscale-node-key",
+        "jwt",
+        "slack-token",
+        "pypi-token",
+        "npm-token",
+        "authorization-header",
+        "url-password",
+        "secret-assignment",
+        "secret-file",
+        "environment-name",
+        "git-credential-helper",
+        "git-extraheader",
+        "auto-sign-in",
+        "stored-credential",
+        "dpapi-file",
+        "leftover",
+        "unread",
+    )
+)
 # The kind of a find that holds a token file's value. No list entry can name it.
 COPY = re.compile(r"a copy of [^\n]+'s value")
-SECTIONS = {"linux": {"packages", "copies", "walk", "git", "units", "processes", "journal"},
-            "windows": {"copies", "walk", "git", "environment", "processes", "services", "tasks", "registry", "cmdkey",
-                        "powershell-log"}}
+SECTIONS = {
+    "linux": {"packages", "copies", "walk", "git", "units", "processes", "journal"},
+    "windows": {
+        "copies",
+        "walk",
+        "git",
+        "environment",
+        "processes",
+        "services",
+        "tasks",
+        "registry",
+        "cmdkey",
+        "powershell-log",
+    },
+}
 FIND = ("kind", "place", "owner", "group", "mode", "size")
 # A pattern that matches one of these matches far more than one place.
-PROBES = ("zz-probe-7q", "/zz-probe-7q", "/etc/zz-probe-7q", "/home/ubuntu/zz-probe-7q", "/var/lib/zz-probe-7q",
-          "/tmp/zz-probe-7q", "C:\\zz-probe-7q", "C:\\Users\\agent\\zz-probe-7q", "C:\\ProgramData\\zz-probe-7q",
-          "Unit zz-probe-7q", "Environment of zz-probe-7q", "Command line of zz-probe-7q")
+PROBES = (
+    "zz-probe-7q",
+    "/zz-probe-7q",
+    "/etc/zz-probe-7q",
+    "/home/ubuntu/zz-probe-7q",
+    "/var/lib/zz-probe-7q",
+    "/tmp/zz-probe-7q",
+    "C:\\zz-probe-7q",
+    "C:\\Users\\agent\\zz-probe-7q",
+    "C:\\ProgramData\\zz-probe-7q",
+    "Unit zz-probe-7q",
+    "Environment of zz-probe-7q",
+    "Command line of zz-probe-7q",
+)
 MOST_ANSWER = 3_000_000
 
 
@@ -63,17 +109,22 @@ def need(condition, why):
 
 # ---- The list ---------------------------------------------------------------------------------------------------------
 
+
 def words(value):
     values = [value] if isinstance(value, str) else value
-    need(isinstance(values, list) and values and all(isinstance(v, str) and v for v in values),
-         "A list entry has a member that is no name or list of names")
+    need(
+        isinstance(values, list) and values and all(isinstance(v, str) and v for v in values),
+        "A list entry has a member that is no name or list of names",
+    )
     return values
 
 
 def check_pattern(entry, at, anchored_end):
     place = entry.get("place")
-    need(isinstance(place, str) and place.startswith("^") and (not anchored_end or place.endswith("$")),
-         f"{at}: its place is not an anchored pattern")
+    need(
+        isinstance(place, str) and place.startswith("^") and (not anchored_end or place.endswith("$")),
+        f"{at}: its place is not an anchored pattern",
+    )
     try:
         pattern = re.compile(place, re.I if entry["systems"][0] in WINDOWS else 0)
     except re.error:
@@ -94,8 +145,10 @@ def read_places(path):
         data = json.loads(pathlib.Path(path).read_text("utf-8"))
     except (OSError, ValueError):
         raise Refused("The list cannot be read")
-    need(isinstance(data, dict) and set(data) == {"skip", "places"} and all(isinstance(v, list) for v in data.values()),
-         "The list is an object of skip and places alone")
+    need(
+        isinstance(data, dict) and set(data) == {"skip", "places"} and all(isinstance(v, list) for v in data.values()),
+        "The list is an object of skip and places alone",
+    )
     for n, rule in enumerate(data["skip"], 1):
         at = f"Skip rule {n}"
         check_systems(rule, at)
@@ -117,7 +170,10 @@ def read_places(path):
         optional = {"group"} if is_file and not windows else set()
         if is_file and kinds == ["unread"]:
             optional |= access
-            need(access <= set(entry) or not access & set(entry), f"{at}: it has its owner and who may use it, or neither")
+            need(
+                access <= set(entry) or not access & set(entry),
+                f"{at}: it has its owner and who may use it, or neither",
+            )
         need(required <= set(entry) <= required | optional, f"{at}: it MUST have {', '.join(sorted(required))}")
         need(isinstance(entry["needed"], bool), f"{at}: needed is true or false")
         entry["pattern"], entry["kinds"] = check_pattern(entry, at, anchored_end=True), kinds
@@ -134,16 +190,27 @@ def read_places(path):
 
 # ---- The answer -------------------------------------------------------------------------------------------------------
 
+
 def check_document(doc):
-    need(isinstance(doc, dict) and doc.get("v") == "1" and doc.get("end") == "end", "The document is cut off or no document")
+    need(
+        isinstance(doc, dict) and doc.get("v") == "1" and doc.get("end") == "end",
+        "The document is cut off or no document",
+    )
     system, finds, sections = doc.get("system"), doc.get("finds"), doc.get("sections")
     need(system in SECTIONS and isinstance(finds, list) and isinstance(sections, dict), "The document lacks a part")
-    need(isinstance(doc.get("notes"), list) and all(isinstance(v, str) for v in doc["notes"]), "The document lacks a part")
+    need(
+        isinstance(doc.get("notes"), list) and all(isinstance(v, str) for v in doc["notes"]),
+        "The document lacks a part",
+    )
     need(str(doc.get("unread_more")).isdigit(), "The document lacks a part")
     for find in finds:
-        need(isinstance(find, dict) and all(isinstance(find.get(k), str) for k in FIND)
-             and (find["kind"] in KINDS or COPY.fullmatch(find["kind"])) and isinstance(find.get("why", ""), str),
-             "A find in the document is damaged")
+        need(
+            isinstance(find, dict)
+            and all(isinstance(find.get(k), str) for k in FIND)
+            and (find["kind"] in KINDS or COPY.fullmatch(find["kind"]))
+            and isinstance(find.get("why", ""), str),
+            "A find in the document is damaged",
+        )
     need(doc.get("count") == str(len(finds)), "The document's count of finds is not its finds")
     failed = [f"{name} ({state.removeprefix('failed ')})" for name, state in sections.items() if state != "ok"]
     need(not failed, "A part of the look failed: " + ", ".join(failed))
@@ -199,7 +266,9 @@ def judge(doc, places, system):
             facts = f" (owner {find['owner']}, {access}{size})"
         if find["kind"] == "unread":
             more = f", and {why}" if wrongs else ""
-            not_read.append(f"Not judged: {find['place']} was not read: {find.get('why') or 'no reason given'}{more}{facts}")
+            not_read.append(
+                f"Not judged: {find['place']} was not read: {find.get('why') or 'no reason given'}{more}{facts}"
+            )
             continue
         faults += 1
         lines.append(f"{find['place']}: {find['kind']}, {why}{facts}")
@@ -217,21 +286,28 @@ def judge(doc, places, system):
     elif unread:
         lines.append(f"Not judged: {unread} places were not read, so this is no verdict on the whole host.")
     else:
-        lines.append(f"Verdict: no secret out of its place. {doc['files_read']} files read, {len(listed)} places on the list.")
+        lines.append(
+            f"Verdict: no secret out of its place. {doc['files_read']} files read, {len(listed)} places on the list."
+        )
     return lines, 1 if faults else 2 if unread else 0
 
 
 # ---- The look ---------------------------------------------------------------------------------------------------------
 
+
 def script_for(system, places):
-    rules = json.dumps({"skip": [{"place": r["place"], "reason": r["reason"]}
-                                 for r in places["skip"] if system in r["systems"]]}, separators=(",", ":"))
+    rules = json.dumps(
+        {"skip": [{"place": r["place"], "reason": r["reason"]} for r in places["skip"] if system in r["systems"]]},
+        separators=(",", ":"),
+    )
     if system in WINDOWS:
         collector = (HERE / "secret-places-windows.ps1").read_text("utf-8")
         return f"$SecretPlacesRules = @'\n{rules}\n'@\n{collector}"
     collector = (HERE / "secret-places-linux.py").read_text("utf-8")
-    return (f"#!/bin/bash\nexec sudo python3 -I - --rules {shlex.quote(rules)} <<'SECRET_PLACES_END'\n"
-            f"{collector}SECRET_PLACES_END\n")
+    return (
+        f"#!/bin/bash\nexec sudo python3 -I - --rules {shlex.quote(rules)} <<'SECRET_PLACES_END'\n"
+        f"{collector}SECRET_PLACES_END\n"
+    )
 
 
 def look(args, system):
@@ -244,16 +320,19 @@ def look(args, system):
     if args.spool:
         command += ["--spool", args.spool]
     try:
-        done = subprocess.run(command, input=script_for(system, places).encode(), capture_output=True,
-                              timeout=args.timeout + 120)
+        done = subprocess.run(
+            command, input=script_for(system, places).encode(), capture_output=True, timeout=args.timeout + 120
+        )
     except subprocess.TimeoutExpired:
         raise Refused("The host did not answer in time")
     answer = done.stdout.decode("utf-8", "replace")
     need(len(answer) < MOST_ANSWER, "The answer is too long, so it is cut off")
     # Nothing of the host's answer is printed but what the document says.
     found = [line.strip() for line in answer.split("\n") if line.startswith("SECRET-PLACES ")]
-    need(done.returncode == 0 and len(found) == 1,
-         f"The collector gave no one document; the program that runs it ended with {done.returncode}")
+    need(
+        done.returncode == 0 and len(found) == 1,
+        f"The collector gave no one document; the program that runs it ended with {done.returncode}",
+    )
     try:
         doc = json.loads(found[0].removeprefix("SECRET-PLACES "))
     except ValueError:

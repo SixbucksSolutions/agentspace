@@ -37,20 +37,34 @@ GITHUB = "https://github.com/{}/releases/download/{}"
 # Tool: version, address, and the SHA-256 for each kind of machine. "{machine}" in an address is that kind.
 TOOLS = {
     "powershell-editor-services": (
-        "4.7.0", GITHUB.format("PowerShell/PowerShellEditorServices", "v4.7.0/PowerShellEditorServices.zip"),
-        dict.fromkeys(("aarch64", "x86_64"), "5084f0326cc88539e9d880b08f6c52ce5be4672bb8ecee8921e35f8895a6b9d7")),
+        "4.7.0",
+        GITHUB.format("PowerShell/PowerShellEditorServices", "v4.7.0/PowerShellEditorServices.zip"),
+        dict.fromkeys(("aarch64", "x86_64"), "5084f0326cc88539e9d880b08f6c52ce5be4672bb8ecee8921e35f8895a6b9d7"),
+    ),
     "rumdl": (
-        "0.4.4", GITHUB.format("rvben/rumdl", "v0.4.4/rumdl-v0.4.4-{machine}-unknown-linux-gnu.tar.gz"),
-        {"aarch64": "3da7d55102f93641d27953b262a2f8dd4a7b6b56101744d5cad55d0bf80cb9a9",
-         "x86_64": "ca0b6e1508e57ff0dfb370ac6567e08a969a8e89354b31ab41bbf3554e68388e"}),
+        "0.4.4",
+        GITHUB.format("rvben/rumdl", "v0.4.4/rumdl-v0.4.4-{machine}-unknown-linux-gnu.tar.gz"),
+        {
+            "aarch64": "3da7d55102f93641d27953b262a2f8dd4a7b6b56101744d5cad55d0bf80cb9a9",
+            "x86_64": "ca0b6e1508e57ff0dfb370ac6567e08a969a8e89354b31ab41bbf3554e68388e",
+        },
+    ),
     "shellcheck": (
-        "0.12.0", GITHUB.format("koalaman/shellcheck", "v0.12.0/shellcheck-v0.12.0.linux.{machine}.tar.gz"),
-        {"aarch64": "67c620344c90f87fe229844d537bc45499c9e6bb93efeb136d0ccf05b6f51aed",
-         "x86_64": "11b3672390576d2dc9d7172d52d51a90f917100b07e0f840a1a96bcc6bc9294e"}),
+        "0.12.0",
+        GITHUB.format("koalaman/shellcheck", "v0.12.0/shellcheck-v0.12.0.linux.{machine}.tar.gz"),
+        {
+            "aarch64": "67c620344c90f87fe229844d537bc45499c9e6bb93efeb136d0ccf05b6f51aed",
+            "x86_64": "11b3672390576d2dc9d7172d52d51a90f917100b07e0f840a1a96bcc6bc9294e",
+        },
+    ),
     "tombi": (
-        "1.12.2", GITHUB.format("tombi-toml/tombi", "v1.12.2/tombi-cli-1.12.2-{machine}-unknown-linux-musl.tar.gz"),
-        {"aarch64": "4133e4e8aef439a56c0bc9854f90c245c3d119d4dfc418e375fd86a6d2e8f661",
-         "x86_64": "d4b57a0698cc3ddd52817ce7420853d267fd3621338137d2f2f10e380431f6ea"}),
+        "1.12.2",
+        GITHUB.format("tombi-toml/tombi", "v1.12.2/tombi-cli-1.12.2-{machine}-unknown-linux-musl.tar.gz"),
+        {
+            "aarch64": "4133e4e8aef439a56c0bc9854f90c245c3d119d4dfc418e375fd86a6d2e8f661",
+            "x86_64": "d4b57a0698cc3ddd52817ce7420853d267fd3621338137d2f2f10e380431f6ea",
+        },
+    ),
 }
 RUST_PARTS = ("rust-analyzer", "rust-src")
 
@@ -90,8 +104,20 @@ def npm(into):
     whole.mkdir()
     for name in ("package.json", "package-lock.json"):
         shutil.copy(HERE / name, whole)
-    subprocess.run([shutil.which("npm") or "npm", "ci", "--ignore-scripts", "--no-audit", "--no-fund",
-                    "--cache", str(into / "cache")], cwd=whole, check=True, stdout=subprocess.DEVNULL)
+    subprocess.run(
+        [
+            shutil.which("npm") or "npm",
+            "ci",
+            "--ignore-scripts",
+            "--no-audit",
+            "--no-fund",
+            "--cache",
+            str(into / "cache"),
+        ],
+        cwd=whole,
+        check=True,
+        stdout=subprocess.DEVNULL,
+    )
 
 
 def get(tool):
@@ -112,8 +138,12 @@ def toolchain():
 
 
 def rust_missing():
-    has = subprocess.run(["rustup", "component", "list", "--installed", "--toolchain", toolchain()],
-                         capture_output=True, text=True, check=False).stdout.split()
+    has = subprocess.run(
+        ["rustup", "component", "list", "--installed", "--toolchain", toolchain()],
+        capture_output=True,
+        text=True,
+        check=False,
+    ).stdout.split()
     return [part for part in RUST_PARTS if not any(one.startswith(part) for one in has)]
 
 

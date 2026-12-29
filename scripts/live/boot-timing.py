@@ -45,8 +45,21 @@ CELL = r"(?P<system>[wl])-(?P<iops>[0-9]{4,5})-(?P<mibs>[0-9]{3,4})"
 OWN = re.compile(rf"v0620-{CELL}(?:-b)?")
 OLDER = re.compile(rf"(?P<host>v116-0620(?:-arm)?)={CELL}")
 SYSTEMS = {"w": ("windows/amd64", "xl"), "l": ("linux/arm64", "m")}
-COLUMNS = ["host", "system", "iops", "mibs", "round", "at", "ready_s", "ssh_s", "boot_to_ssh_service_s", "reads",
-           "read_mib", "first_claude_s", "result"]
+COLUMNS = [
+    "host",
+    "system",
+    "iops",
+    "mibs",
+    "round",
+    "at",
+    "ready_s",
+    "ssh_s",
+    "boot_to_ssh_service_s",
+    "reads",
+    "read_mib",
+    "first_claude_s",
+    "result",
+]
 
 LINUX_PROBE = r"""
 set -- $(cat /sys/dev/block/$(mountpoint -d /)/stat); reads=$1; sectors=$3
@@ -72,8 +85,15 @@ class Missed(Exception):
 
 def run(arguments, seconds, words):
     try:
-        return subprocess.run([str(a) for a in arguments], stdin=subprocess.DEVNULL, capture_output=True, text=True,
-                              encoding="utf-8", errors="replace", timeout=seconds)
+        return subprocess.run(
+            [str(a) for a in arguments],
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=seconds,
+        )
     except subprocess.TimeoutExpired:
         raise Missed(f"{words}: no end in {seconds} s") from None
 
@@ -87,8 +107,9 @@ def lease(*arguments, seconds=120):
 
 
 def leases_of(host):
-    return [one["id"] for one in lease("list")["leases"]
-            if one["project"] == host and one["state"] in ("ready", "pending")]
+    return [
+        one["id"] for one in lease("list")["leases"] if one["project"] == host and one["state"] in ("ready", "pending")
+    ]
 
 
 def release_all(host):
@@ -120,8 +141,9 @@ def restart(host, system):
     release_all(host)
     wait_stopped(host, platform)
     start = time.monotonic()
-    made = lease("create", "--project", host, "--platform", platform, "--size", size, "--ttl", "1h", "--wait",
-                 seconds=1500)
+    made = lease(
+        "create", "--project", host, "--platform", platform, "--size", size, "--ttl", "1h", "--wait", seconds=1500
+    )
     ready = time.monotonic() - start
     if made["state"] != "ready":
         raise Missed(f"the lease is {made['state']}")
@@ -145,8 +167,11 @@ def restart(host, system):
     try:
         lines = [line for line in ssh(alias, probe, 180).stdout.splitlines() if line.startswith("{")]
         told = json.loads(lines[-1])
-        row |= {"boot_to_ssh_service_s": round(told["up_ms"] / 1000, 1), "reads": told["reads"],
-                "read_mib": round(told["bytes"] / 2**20)}
+        row |= {
+            "boot_to_ssh_service_s": round(told["up_ms"] / 1000, 1),
+            "reads": told["reads"],
+            "read_mib": round(told["bytes"] / 2**20),
+        }
         if told["claude"] == 0:
             row["first_claude_s"] = round(told["claude_ms"] / 1000, 2)
         row["result"] = "ok"
@@ -197,8 +222,14 @@ def main():
             if datetime.datetime.now() >= until:
                 missed.append(f"{name}, round {number}: past the time to stop")
                 return
-            row = {"host": name, "system": system, "iops": iops, "mibs": mibs, "round": number,
-                   "at": datetime.datetime.now().strftime("%H:%M:%S")}
+            row = {
+                "host": name,
+                "system": system,
+                "iops": iops,
+                "mibs": mibs,
+                "round": number,
+                "at": datetime.datetime.now().strftime("%H:%M:%S"),
+            }
             try:
                 row |= restart(name, system)
             except Missed as why:
@@ -210,8 +241,11 @@ def main():
                 file.flush()
                 if not row["result"].startswith("ok"):
                     missed.append(f"{name}, round {number}: {row['result']}")
-                print(f"Round {number}  {name}  ready {row.get('ready_s', '-')} s  ssh {row.get('ssh_s', '-')} s  "
-                      f"{row['result']}", flush=True)
+                print(
+                    f"Round {number}  {name}  ready {row.get('ready_s', '-')} s  ssh {row.get('ssh_s', '-')} s  "
+                    f"{row['result']}",
+                    flush=True,
+                )
 
         try:
             for number in range(1, given.rounds + 1):

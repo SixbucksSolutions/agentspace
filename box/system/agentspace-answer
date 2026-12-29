@@ -175,9 +175,7 @@ def run_codex(codex, thread, message, home, wait_s, queueing):
     with tempfile.TemporaryFile() as out, tempfile.TemporaryFile() as err:
         queueing.may_have_queued = True
         try:
-            process = subprocess.Popen(
-                arguments, stdin=subprocess.DEVNULL, stdout=out, stderr=err, env=environment
-            )
+            process = subprocess.Popen(arguments, stdin=subprocess.DEVNULL, stdout=out, stderr=err, env=environment)
         except OSError:
             queueing.may_have_queued = False
             raise Refused("Codex did not queue the answer (it could not be started).") from None

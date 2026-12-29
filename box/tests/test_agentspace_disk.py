@@ -51,18 +51,18 @@ import unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SYSTEM = os.path.normpath(os.path.join(HERE, os.pardir, "system"))
-PROGRAM = os.path.abspath(os.environ.get("AGENTSPACE_DISK_PROGRAM",
-                                         os.path.join(SYSTEM, "agentspace-disk")))
+PROGRAM = os.path.abspath(os.environ.get("AGENTSPACE_DISK_PROGRAM", os.path.join(SYSTEM, "agentspace-disk")))
 SCRIPT = os.path.abspath(os.environ.get("AGENTSPACE_INSTALL_SH", os.path.join(SYSTEM, "install.sh")))
 UNIT_SYSTEM = os.path.abspath(os.environ.get("AGENTSPACE_DISK_SYSTEM", SYSTEM))
 UNIT = "agentspace-disks.service"
-FILES_LIST = os.path.normpath(os.path.join(HERE, os.pardir, os.pardir, "crates",
-                                           "agentspace-platforms", "box_system.files"))
+FILES_LIST = os.path.normpath(
+    os.path.join(HERE, os.pardir, os.pardir, "crates", "agentspace-platforms", "box_system.files")
+)
 AS_ROOT = os.geteuid() == 0
 
 MIB = 1 << 20
-SIZE = 1 << 30            # A test disk: 1 GiB, sparse.
-HEAD = 32 * MIB           # The spans C4's rule reads on a disk with no file system.
+SIZE = 1 << 30  # A test disk: 1 GiB, sparse.
+HEAD = 32 * MIB  # The spans C4's rule reads on a disk with no file system.
 TAIL = 2 * MIB
 VOL_D = "vol-0d0d0d0d0d0d0d0d0"
 VOL_E = "vol-0e0e0e0e0e0e0e0e0"
@@ -79,8 +79,10 @@ NOISE_TAIL = os.urandom(TAIL)
 MKFS_OPTIONS = ["-q", "-m", "0", "-E", "nodiscard,root_owner=%d:%d" % (os.getuid(), os.getgid())]
 
 FIRST_LINE = "Disk D: holds work that is only there, so it was not removed:"
-LAST_LINE = ("  Not looked for: files that git ignores, commits that no branch, head or stash holds (a tag's "
-             "alone too), and anything outside a repository.")
+LAST_LINE = (
+    "  Not looked for: files that git ignores, commits that no branch, head or stash holds (a tag's "
+    "alone too), and anything outside a repository."
+)
 CHANGES = "changes not committed"
 UNTRACKED = "untracked files"
 STASH = "a stash"
@@ -402,7 +404,7 @@ def digest(path):
                 if not piece:
                     break
                 for i in range(0, len(piece), 4096):
-                    block = piece[i:i + 4096]
+                    block = piece[i : i + 4096]
                     if block.count(0) != len(block):
                         h.update(struct.pack("<Q", at + i))
                         h.update(block)
@@ -459,8 +461,19 @@ class Rig:
         self.top = os.path.realpath(tempfile.mkdtemp(prefix="disk-test-"))
         case.addCleanup(self.remove)
         self.root = os.path.join(self.top, "root")
-        for name in ("root/sys/block", "root/proc/self", "root/dev", "state", "bin", "content",
-                     "aside", "remotes", "outside", "home", "tmp"):
+        for name in (
+            "root/sys/block",
+            "root/proc/self",
+            "root/dev",
+            "state",
+            "bin",
+            "content",
+            "aside",
+            "remotes",
+            "outside",
+            "home",
+            "tmp",
+        ):
             os.makedirs(os.path.join(self.top, name))
         for tool in TOOLS:
             path = os.path.join(self.top, "bin", tool)
@@ -474,14 +487,16 @@ class Rig:
         boot = os.path.join(self.root, "sys", "block", "nvme0n1")
         for sub in ("device", "holders", "nvme0n1p1"):
             os.makedirs(os.path.join(boot, sub))
-        for name, text in (("device/serial", VOL_BOOT.replace("-", "") + "\n"),
-                           ("size", "41943040\n"), ("dev", "259:0\n")):
+        for name, text in (
+            ("device/serial", VOL_BOOT.replace("-", "") + "\n"),
+            ("size", "41943040\n"),
+            ("dev", "259:0\n"),
+        ):
             with open(os.path.join(boot, name), "w") as fh:
                 fh.write(text)
         os.makedirs(os.path.join(self.root, "sys", "block", "loop0", "holders"))
         with open(self.mountinfo, "w") as fh:
-            fh.write("22 1 259:0 / %s rw,relatime shared:1 - ext4 %s/dev/nvme0n1p1 rw\n"
-                     % (self.root, self.root))
+            fh.write("22 1 259:0 / %s rw,relatime shared:1 - ext4 %s/dev/nvme0n1p1 rw\n" % (self.root, self.root))
 
     def remove(self):
         # A case that left a folder unreadable MUST NOT leave the tree behind.
@@ -558,13 +573,11 @@ class Rig:
         self.sys_write(name, "size", "%d\n" % (size // 512))
         self.sys_write(name, "dev", number + "\n")
         # The serial last: a program that is waiting finds the disk only once it is whole.
-        self.sys_write(name, "device/serial", (serial if serial is not None
-                                               else volume.replace("-", "")) + "\n")
+        self.sys_write(name, "device/serial", (serial if serial is not None else volume.replace("-", "")) + "\n")
         return dev
 
     def mkfs(self, dev, tool="/usr/sbin/mkfs.ext4"):
-        subprocess.run([tool, "-q", "-F", dev], stdin=subprocess.DEVNULL, check=True,
-                       capture_output=True, timeout=60)
+        subprocess.run([tool, "-q", "-F", dev], stdin=subprocess.DEVNULL, check=True, capture_output=True, timeout=60)
 
     def sys_write(self, name, entry, text):
         with open(os.path.join(self.root, "sys", "block", name, entry), "w") as fh:
@@ -601,8 +614,14 @@ class Rig:
         return [st.st_dev, st.st_ino] in held
 
     def run_tool(self, tool, *args):
-        subprocess.run([os.path.join(self.top, "bin", tool), *args], env={"PATH": "/usr/bin:/bin"},
-                       stdin=subprocess.DEVNULL, check=True, capture_output=True, timeout=30)
+        subprocess.run(
+            [os.path.join(self.top, "bin", tool), *args],
+            env={"PATH": "/usr/bin:/bin"},
+            stdin=subprocess.DEVNULL,
+            check=True,
+            capture_output=True,
+            timeout=30,
+        )
 
     def make_place(self, letter="d"):
         """The place as a set-up leaves it with nothing mounted: empty and immutable."""
@@ -643,24 +662,42 @@ class Rig:
     # ---- git ----
 
     def git_env(self):
-        return {"PATH": "/usr/bin:/bin", "HOME": os.path.join(self.top, "home"), "LC_ALL": "C",
-                "GIT_CONFIG_NOSYSTEM": "1", "GIT_AUTHOR_NAME": "Case",
-                "GIT_AUTHOR_EMAIL": "case@example.invalid", "GIT_COMMITTER_NAME": "Case",
-                "GIT_COMMITTER_EMAIL": "case@example.invalid"}
+        return {
+            "PATH": "/usr/bin:/bin",
+            "HOME": os.path.join(self.top, "home"),
+            "LC_ALL": "C",
+            "GIT_CONFIG_NOSYSTEM": "1",
+            "GIT_AUTHOR_NAME": "Case",
+            "GIT_AUTHOR_EMAIL": "case@example.invalid",
+            "GIT_COMMITTER_NAME": "Case",
+            "GIT_COMMITTER_EMAIL": "case@example.invalid",
+        }
 
     def git(self, folder, *args):
-        done = subprocess.run(["/usr/bin/git", "-c", "protocol.file.allow=always",
-                               "-c", "init.defaultBranch=main", *args], cwd=folder, env=self.git_env(),
-                              stdin=subprocess.DEVNULL, capture_output=True, timeout=60)
+        done = subprocess.run(
+            ["/usr/bin/git", "-c", "protocol.file.allow=always", "-c", "init.defaultBranch=main", *args],
+            cwd=folder,
+            env=self.git_env(),
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            timeout=60,
+        )
         if done.returncode != 0:
-            raise AssertionError("The case's own git %s failed: %s"
-                                 % (args[0], done.stderr.decode("utf-8", "replace")[:300]))
+            raise AssertionError(
+                "The case's own git %s failed: %s" % (args[0], done.stderr.decode("utf-8", "replace")[:300])
+            )
         return done.stdout.decode("utf-8", "replace").strip()
 
     def git_stops(self, folder, *args, **env):
         """A git that MUST stop part way, as a rebase or a merge with a conflict does."""
-        done = subprocess.run(["/usr/bin/git", *args], cwd=folder, env={**self.git_env(), **env},
-                              stdin=subprocess.DEVNULL, capture_output=True, timeout=60)
+        done = subprocess.run(
+            ["/usr/bin/git", *args],
+            cwd=folder,
+            env={**self.git_env(), **env},
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            timeout=60,
+        )
         return done.returncode
 
     def write(self, path, text):
@@ -691,9 +728,14 @@ class Rig:
 
     def env(self, wait="1", **more):
         """The program's whole environment. It MUST always set the seam."""
-        env = {"PATH": os.path.join(self.top, "bin"), "HOME": os.path.join(self.top, "home"),
-               "LC_ALL": "C", "TMPDIR": os.path.join(self.top, "tmp"),
-               "AGENTSPACE_DISK_ROOT": self.root, "AGENTSPACE_DISK_WAIT_SECONDS": wait}
+        env = {
+            "PATH": os.path.join(self.top, "bin"),
+            "HOME": os.path.join(self.top, "home"),
+            "LC_ALL": "C",
+            "TMPDIR": os.path.join(self.top, "tmp"),
+            "AGENTSPACE_DISK_ROOT": self.root,
+            "AGENTSPACE_DISK_WAIT_SECONDS": wait,
+        }
         env.update(more)
         assert env.get("AGENTSPACE_DISK_ROOT") == self.root, "The seam MUST be set"
         return env
@@ -701,9 +743,14 @@ class Rig:
     def start(self, *args, wait="1", env=None):
         if not os.path.isfile(PROGRAM):
             self.case.fail("There is no program at %s" % PROGRAM)
-        p = subprocess.Popen(["/usr/bin/python3", "-I", PROGRAM, *args], env=self.env(wait, **(env or {})),
-                             cwd=os.path.join(self.top, "tmp"), stdin=subprocess.PIPE,
-                             stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        p = subprocess.Popen(
+            ["/usr/bin/python3", "-I", PROGRAM, *args],
+            env=self.env(wait, **(env or {})),
+            cwd=os.path.join(self.top, "tmp"),
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+        )
         self.case.addCleanup(self.stop, p)
         return p
 
@@ -722,8 +769,9 @@ class Rig:
             p.kill()
             p.communicate()
             self.case.fail("The program did not end within %d seconds" % timeout)
-        return Result(p.returncode, out.decode("utf-8", "replace"), err.decode("utf-8", "replace"),
-                      time.monotonic() - started)
+        return Result(
+            p.returncode, out.decode("utf-8", "replace"), err.decode("utf-8", "replace"), time.monotonic() - started
+        )
 
     def run(self, *args, wait="1", env=None, timeout=120):
         started = time.monotonic()
@@ -752,8 +800,13 @@ class Rig:
                 path = os.path.join(folder, name)
                 st = os.lstat(path)
                 out[os.path.relpath(path, self.root)] = (
-                    st.st_ino, st.st_mode, st.st_size, st.st_mtime_ns, st.st_ctime_ns,
-                    os.readlink(path) if os.path.islink(path) else None)
+                    st.st_ino,
+                    st.st_mode,
+                    st.st_size,
+                    st.st_mtime_ns,
+                    st.st_ctime_ns,
+                    os.readlink(path) if os.path.islink(path) else None,
+                )
         return out
 
     # ---- What was called ----
@@ -779,12 +832,14 @@ class Rig:
         return [c for c in self.calls("mount") if "remount" not in " ".join(c["args"])]
 
     def remounts(self, mode):
-        return [c for c in self.calls("mount")
-                if "remount" in " ".join(c["args"]) and re.search(r"\b%s\b" % mode, " ".join(c["args"]))]
+        return [
+            c
+            for c in self.calls("mount")
+            if "remount" in " ".join(c["args"]) and re.search(r"\b%s\b" % mode, " ".join(c["args"]))
+        ]
 
 
 class DiskCase(unittest.TestCase):
-
     def setUp(self):
         if AS_ROOT:
             self.skipTest("MUST NOT run as root: a run that left the seam would reach the real disks")
@@ -809,8 +864,7 @@ class DiskCase(unittest.TestCase):
         """set-up's one line and exit 0."""
         self.assertEqual((result.code, result.errs()), (0, []), result.err[:2000])
         self.assertEqual(len(result.outs()), 1, "Lines on stdout: %r" % result.out[:500])
-        self.assertRegex(result.outs()[0],
-                         r"^/data/%s: \d+\.\d GiB, \d+\.\d GiB free$" % letter)
+        self.assertRegex(result.outs()[0], r"^/data/%s: \d+\.\d GiB, \d+\.\d GiB free$" % letter)
 
     def assert_one_error(self, result, *parts):
         self.assertEqual(result.code, 1, "Exit code; stdout %r" % result.out[:300])
@@ -824,28 +878,38 @@ class DiskCase(unittest.TestCase):
 # The command line (C1)
 # ---------------------------------------------------------------------------------------------
 
-class CommandLine(DiskCase):
 
+class CommandLine(DiskCase):
     def test_usage_errors_exit_2_with_one_usage_line_and_change_nothing(self):
         # Plants: A-EXTRA-ARGUMENT.
         r = self.rig
         dev = r.disk()
         before = digest(dev)
         full = ["--volume", VOL_D, "--letter", "D"]
-        for args in ([], ["frobnicate"], ["set-up"], ["release"], ["set-up", *full],
-                     ["set-up", "--volume", VOL_D, "--gib", "1"], ["set-up", "--letter", "D", "--gib", "1"],
-                     ["release", "--volume", VOL_D], ["release", "--letter", "D"],
-                     ["set-up", "--volume", VOL_D, "--letter", "C", "--gib", "1"],
-                     ["set-up", "--volume", VOL_D, "--letter", "H", "--gib", "1"],
-                     ["release", "--volume", VOL_D, "--letter", "../d"],
-                     ["set-up", "--volume", "vol-../../x", "--letter", "D", "--gib", "1"],
-                     ["release", "--volume", "nvme1n1", "--letter", "D"],
-                     ["set-up", *full, "--gib", "many"],
-                     ["set-up", *full, "--gib", "1", "--discard-work"],
-                     ["boot", "--discard-work"], ["boot", "now"]):
+        for args in (
+            [],
+            ["frobnicate"],
+            ["set-up"],
+            ["release"],
+            ["set-up", *full],
+            ["set-up", "--volume", VOL_D, "--gib", "1"],
+            ["set-up", "--letter", "D", "--gib", "1"],
+            ["release", "--volume", VOL_D],
+            ["release", "--letter", "D"],
+            ["set-up", "--volume", VOL_D, "--letter", "C", "--gib", "1"],
+            ["set-up", "--volume", VOL_D, "--letter", "H", "--gib", "1"],
+            ["release", "--volume", VOL_D, "--letter", "../d"],
+            ["set-up", "--volume", "vol-../../x", "--letter", "D", "--gib", "1"],
+            ["release", "--volume", "nvme1n1", "--letter", "D"],
+            ["set-up", *full, "--gib", "many"],
+            ["set-up", *full, "--gib", "1", "--discard-work"],
+            ["boot", "--discard-work"],
+            ["boot", "now"],
+        ):
             result = r.run(*args)
-            self.assertEqual((result.code, result.out, len(result.errs())), (2, "", 1),
-                             "%r: %r" % (args, result.err[:500]))
+            self.assertEqual(
+                (result.code, result.out, len(result.errs())), (2, "", 1), "%r: %r" % (args, result.err[:500])
+            )
             self.assertTrue(result.errs()[0].startswith("Usage: "), "%r: %r" % (args, result.err[:300]))
         self.assertEqual(r.calls(), [], "A usage error started a program")
         self.assertEqual(digest(dev), before)
@@ -855,8 +919,8 @@ class CommandLine(DiskCase):
 # Finding the disk (C2)
 # ---------------------------------------------------------------------------------------------
 
-class Finding(DiskCase):
 
+class Finding(DiskCase):
     def refused_untouched(self, result, devices, *parts):
         self.assert_one_error(result, *parts)
         self.assertEqual(self.rig.mkfs_calls(), [], "It formatted")
@@ -909,8 +973,7 @@ class Finding(DiskCase):
         for point in ("mnt", "data/e"):
             where = os.path.join(self.rig.root, point)
             os.makedirs(where, exist_ok=True)
-            line = "40 22 %s / %s rw,relatime shared:9 - ext4 %s rw\n" % (self.rig.majors["nvme1n1"],
-                                                                          where, dev)
+            line = "40 22 %s / %s rw,relatime shared:9 - ext4 %s rw\n" % (self.rig.majors["nvme1n1"], where, dev)
             was = read_text(self.rig.mountinfo)
             with open(self.rig.mountinfo, "a") as fh:
                 fh.write(line)
@@ -954,8 +1017,8 @@ class Finding(DiskCase):
 # The place and the record (C3)
 # ---------------------------------------------------------------------------------------------
 
-class Place(DiskCase):
 
+class Place(DiskCase):
     def test_the_place_is_empty_and_immutable_before_the_format(self):
         # Plants: P-NO-IMMUTABLE, P-IMMUTABLE-LATE.
         r = self.rig
@@ -963,9 +1026,11 @@ class Place(DiskCase):
         self.assert_done(r.set_up())
         calls = r.mkfs_calls()
         self.assertEqual(len(calls), 1)
-        self.assertEqual(calls[0]["places"]["d"], {"exists": True, "dir": True, "immutable": True,
-                                                    "entries": 0},
-                         "/data/d at the time of the format")
+        self.assertEqual(
+            calls[0]["places"]["d"],
+            {"exists": True, "dir": True, "immutable": True, "entries": 0},
+            "/data/d at the time of the format",
+        )
         self.assertEqual(stat.S_IMODE(os.stat(os.path.join(r.root, "data")).st_mode), 0o755)
 
     def refused_unchanged(self, dev, before, result, *parts):
@@ -1051,6 +1116,7 @@ class Place(DiskCase):
 # What the disk holds (C4)
 # ---------------------------------------------------------------------------------------------
 
+
 def noise_without(value):
     """A 4 KiB block of noise that does not hold `value`."""
     return os.urandom(4096).replace(bytes([value]), bytes([value ^ 1]))
@@ -1071,7 +1137,7 @@ def block_with_run(length):
     for i in range(0, 4096, 8):
         block[i] |= 0x80
     block[999] = 0x80
-    block[1000:1000 + length] = bytes(0x20 + i % 90 for i in range(length))
+    block[1000 : 1000 + length] = bytes(0x20 + i % 90 for i in range(length))
     block[1000 + length] = 0x80
     return bytes(block)
 
@@ -1080,7 +1146,6 @@ TEXT = b"The quick brown fox jumps over the lazy dog and writes its notes here. 
 
 
 class Judging(DiskCase):
-
     def refused(self, dev, offset=None, result=None):
         """One line, the disk byte for byte as it was, nothing formatted or mounted."""
         before = digest(dev)
@@ -1091,8 +1156,9 @@ class Judging(DiskCase):
         if offset is not None:
             block = offset - offset % 4096
             numbers = [int(n) for n in re.findall(r"\d+", line.replace(",", ""))]
-            self.assertTrue(any(block <= n < block + 4096 for n in numbers),
-                            "No byte of the block at %d in: %s" % (block, line))
+            self.assertTrue(
+                any(block <= n < block + 4096 for n in numbers), "No byte of the block at %d in: %s" % (block, line)
+            )
         self.assertEqual(digest(dev), before, "The disk's bytes changed")
         self.assertEqual(self.rig.mkfs_calls(), [], "It formatted")
         self.assertEqual(self.rig.calls("mount"), [], "It mounted")
@@ -1184,8 +1250,9 @@ class Judging(DiskCase):
                 self.rig = Rig(self)
                 dev = self.rig.disk(holds="zero")
                 force = [] if tool.endswith("mkswap") else ["-F"]
-                subprocess.run([tool, "-q", *force, dev], stdin=subprocess.DEVNULL, check=True,
-                               capture_output=True, timeout=60)
+                subprocess.run(
+                    [tool, "-q", *force, dev], stdin=subprocess.DEVNULL, check=True, capture_output=True, timeout=60
+                )
                 self.refused(dev)
 
     def mbr(self, dev):
@@ -1243,8 +1310,7 @@ class Judging(DiskCase):
         self.assertEqual(r.mkfs_calls(), [])
         self.assertEqual(r.mounted(), (dev, "rw"))
         self.assertEqual(read_text(os.path.join(r.place(), "proj", "work.txt")), "Kept\n")
-        self.assertEqual(subprocess.run(["/usr/sbin/blkid", "-p", dev], capture_output=True,
-                                        timeout=30).stdout, uuid)
+        self.assertEqual(subprocess.run(["/usr/sbin/blkid", "-p", dev], capture_output=True, timeout=30).stdout, uuid)
 
     def read_again(self, action):
         """The host changes while the place is made, between the judgment and the format."""
@@ -1299,8 +1365,8 @@ class Judging(DiskCase):
 # set-up (C5)
 # ---------------------------------------------------------------------------------------------
 
-class SetUp(DiskCase):
 
+class SetUp(DiskCase):
     def test_a_new_disk_is_set_up_in_the_contracts_order_under_the_lock(self):
         # Plants: S-RECORD-AFTER.
         r = self.rig
@@ -1497,7 +1563,7 @@ class Look(DiskCase):
             reasons = [x for x in (text if cut < 0 else text[:cut]).split("; ") if x]
             if cut >= 0:
                 reasons.append(UNREAD)
-            found.setdefault(m.group(1)[len("/data/d/"):], set()).update(reasons)
+            found.setdefault(m.group(1)[len("/data/d/") :], set()).update(reasons)
         return found, more
 
     def assert_refused_for(self, expected, result=None):
@@ -1528,8 +1594,9 @@ class Look(DiskCase):
 
     def assert_let_go(self, result):
         r = self.rig
-        self.assertEqual((result.code, result.outs(), result.errs()), (0, ["/data/d is let go of."], []),
-                         result.err[:2000])
+        self.assertEqual(
+            (result.code, result.outs(), result.errs()), (0, ["/data/d is let go of."], []), result.err[:2000]
+        )
         self.assertIsNone(r.mounted(), "Still mounted")
         self.assertIsNone(r.record(), "The record is still there")
         self.assertFalse(os.path.lexists(r.place()), "The place is still there")
@@ -1590,6 +1657,7 @@ class Look(DiskCase):
         def change(p):
             self.rig.write(os.path.join(p, "new.txt"), "Staged\n")
             self.rig.git(p, "add", "new.txt")
+
         self.one(change, [CHANGES])
 
     def test_an_untracked_file(self):
@@ -1600,6 +1668,7 @@ class Look(DiskCase):
         def change(p):
             self.rig.git(p, "config", "status.showUntrackedFiles", "no")
             self.rig.write(os.path.join(p, "new.txt"), "New\n")
+
         self.one(change, [UNTRACKED])
 
     def test_a_change_that_core_worktree_would_point_away_from(self):
@@ -1608,6 +1677,7 @@ class Look(DiskCase):
             os.makedirs(empty)
             self.rig.write(os.path.join(p, "file.txt"), "two\n")
             self.rig.git(p, "config", "core.worktree", empty)
+
         r = self.rig
         self.fill(lambda f: change(r.repo(os.path.join(f, "proj"))))
         result = r.release()
@@ -1620,6 +1690,7 @@ class Look(DiskCase):
         def change(p):
             self.rig.write(os.path.join(p, "file.txt"), "two\n")
             self.rig.git(p, "stash", "push", "-q")
+
         self.one(change, [STASH])
 
     def put_aside(self, p):
@@ -1635,8 +1706,9 @@ class Look(DiskCase):
     def rebase_stops(self, folder):
         """An interactive rebase of the last commit that stops before it, with the edit put aside."""
         r = self.rig
-        r.git_stops(folder, "rebase", "-q", "-i", "--autostash", "HEAD~1",
-                    GIT_SEQUENCE_EDITOR="/usr/bin/sed -i 1ibreak")
+        r.git_stops(
+            folder, "rebase", "-q", "-i", "--autostash", "HEAD~1", GIT_SEQUENCE_EDITOR="/usr/bin/sed -i 1ibreak"
+        )
         self.assertEqual(read_text(os.path.join(folder, "file.txt")), "one\n", "The edit was not put aside")
         self.assertEqual(r.git(folder, "status", "--porcelain"), "")
 
@@ -1646,6 +1718,7 @@ class Look(DiskCase):
             self.put_aside(p)
             self.rebase_stops(p)
             self.assertTrue(os.path.exists(os.path.join(p, ".git", "rebase-merge", "autostash")))
+
         self.one(change, [STASH, UNFINISHED])
 
     def test_changes_a_stopped_rebase_by_patches_put_aside(self):
@@ -1656,6 +1729,7 @@ class Look(DiskCase):
             self.assertTrue(os.path.exists(os.path.join(p, ".git", "rebase-apply", "autostash")))
             # The conflict goes, and the rebase and what it put aside stay.
             self.rig.git(p, "reset", "-q", "--hard")
+
         self.one(change, [STASH, UNFINISHED])
 
     def test_changes_a_stopped_merge_put_aside(self):
@@ -1698,6 +1772,7 @@ class Look(DiskCase):
             self.rig.commit(p, "second.txt")
             self.rig.git_stops(p, "rebase", "-q", "-i", "HEAD~1", GIT_SEQUENCE_EDITOR="/usr/bin/sed -i 1ibreak")
             self.assert_nothing_shows(p)
+
         self.one(change, [UNFINISHED])
 
     def test_a_commit_that_a_stopped_rebase_by_patches_alone_names(self):
@@ -1713,6 +1788,7 @@ class Look(DiskCase):
             self.assertNotEqual(r.git_stops(p, "rebase", "-q", "--apply", "main"), 0)
             r.git(p, "reset", "-q", "--hard")
             self.assert_nothing_shows(p)
+
         self.one(change, [UNFINISHED])
 
     def test_a_commit_that_a_stopped_rebase_in_a_worktree_whose_folder_is_gone_alone_names(self):
@@ -1726,6 +1802,7 @@ class Look(DiskCase):
             r.git_stops(away, "rebase", "-q", "-i", "HEAD~1", GIT_SEQUENCE_EDITOR="/usr/bin/sed -i 1ibreak")
             self.assert_nothing_shows(away)
             shutil.rmtree(away)
+
         self.one(change, [UNFINISHED])
 
     def test_a_patch_that_a_stopped_am_alone_holds(self):
@@ -1740,6 +1817,7 @@ class Look(DiskCase):
             r.git(p, "push", "-q", "origin", "main")
             self.assertNotEqual(r.git_stops(p, "am", "-q", patch), 0)
             self.assert_nothing_shows(p)
+
         self.one(change, [UNFINISHED])
 
     def test_a_commit_that_a_bisect_alone_names(self):
@@ -1752,6 +1830,7 @@ class Look(DiskCase):
             r.git(p, "bisect", "bad")
             r.git(p, "checkout", "-q", "main")
             self.assert_nothing_shows(p)
+
         self.one(change, [UNFINISHED])
 
     def assert_nothing_shows(self, folder):
@@ -1767,9 +1846,9 @@ class Look(DiskCase):
             pushed = r.git(p, "rev-parse", "HEAD")
             r.commit(p, "second.txt")
             r.git(p, "config", "advice.graftFileDeprecated", "false")
-            r.write(os.path.join(p, ".git", "info", "grafts"),
-                    "%s %s\n" % (pushed, r.git(p, "rev-parse", "HEAD")))
+            r.write(os.path.join(p, ".git", "info", "grafts"), "%s %s\n" % (pushed, r.git(p, "rev-parse", "HEAD")))
             self.assertEqual(r.git(p, "rev-list", "main", "--not", "--remotes"), "", "The graft hides nothing")
+
         self.one(change, [branch("main")])
 
     def test_a_branch_with_a_commit_that_was_not_pushed(self):
@@ -1781,6 +1860,7 @@ class Look(DiskCase):
             self.rig.git(p, "checkout", "-q", "-b", "topic/one")
             self.rig.commit(p, "second.txt")
             self.rig.git(p, "checkout", "-q", "main")
+
         self.one(change, [branch("topic/one")])
 
     def test_a_repository_with_no_remote(self):
@@ -1799,6 +1879,7 @@ class Look(DiskCase):
         def change(p):
             self.rig.git(p, "checkout", "-q", "--detach")
             self.rig.commit(p, "second.txt")
+
         self.one(change, [DETACHED])
 
     def test_a_worktree_off_the_disk_with_a_detached_commit_is_found_from_its_git_folder(self):
@@ -1827,6 +1908,7 @@ class Look(DiskCase):
         def change(p):
             self.rig.git(p, "update-index", "--assume-unchanged", "file.txt")
             self.rig.write(os.path.join(p, "file.txt"), "two\n")
+
         self.one(change, [HIDDEN])
 
     def test_a_file_marked_skip_worktree_that_is_there(self):
@@ -1834,6 +1916,7 @@ class Look(DiskCase):
         def change(p):
             self.rig.git(p, "update-index", "--skip-worktree", "file.txt")
             self.rig.write(os.path.join(p, "file.txt"), "two\n")
+
         self.one(change, [HIDDEN])
 
     def submodule(self, f):
@@ -1936,6 +2019,7 @@ class Look(DiskCase):
             self.rig.git(p, "stash", "push", "-q")
             self.rig.write(os.path.join(p, "file.txt"), "three\n")
             self.rig.write(os.path.join(p, "new.txt"), "New\n")
+
         self.one(change, [CHANGES, UNTRACKED, STASH, branch("main")])
 
     def unreadable(self, change):
@@ -2051,9 +2135,11 @@ class Look(DiskCase):
         # Plants: L-CODE-IGNORED.
         # The case's filter ends the git that runs it, so git exits with no word on stderr. The walk
         # up stops at the first git, which is one the case's release started.
-        self.filtered('p=$PPID\nwhile [ "$p" -gt 1 ]; do\n'
-                      '  if [ "$(cat /proc/$p/comm)" = git ]; then kill -9 "$p"; exit 0; fi\n'
-                      '  p=$(sed -n "s/^PPid:[[:space:]]*//p" /proc/$p/status)\ndone\nexec cat\n')
+        self.filtered(
+            'p=$PPID\nwhile [ "$p" -gt 1 ]; do\n'
+            '  if [ "$(cat /proc/$p/comm)" = git ]; then kill -9 "$p"; exit 0; fi\n'
+            '  p=$(sed -n "s/^PPid:[[:space:]]*//p" /proc/$p/status)\ndone\nexec cat\n'
+        )
         result = self.rig.release()
         found, _ = self.places(result)
         self.assertEqual({k.replace("/.git", ""): v for k, v in found.items()}, {"proj": {UNREAD}}, found)
@@ -2068,7 +2154,8 @@ class Look(DiskCase):
             '[ "$LC_ALL" = C ] && [ "$GIT_OPTIONAL_LOCKS" = 0 ] && [ "$GIT_TERMINAL_PROMPT" = 0 ] && '
             '[ "$GIT_NO_LAZY_FETCH" = 1 ] && [ "$GIT_NO_REPLACE_OBJECTS" = 1 ] && '
             '[ "$GIT_GRAFT_FILE" = /dev/null ] || : > "%(o)s/other"\n'
-            'exec cat\n' % {"o": out})
+            "exec cat\n" % {"o": out}
+        )
         self.assert_let_go(self.rig.release(env={"AGENTSPACE_CASE_SENTINEL": "1"}))
         self.assertTrue(os.path.exists(os.path.join(out, "ran")), "The case's filter did not run")
         self.assertFalse(os.path.exists(os.path.join(out, "leaked")), "The caller's environment reached git")
@@ -2121,14 +2208,19 @@ class Look(DiskCase):
 # release: the steps (C6)
 # ---------------------------------------------------------------------------------------------
 
-class Release(DiskCase):
 
+class Release(DiskCase):
     def busy_holder(self, *how):
         """A process of this case's that holds the mounted disk, listed under <root>/proc."""
         r = self.rig
-        p = subprocess.Popen(list(how), stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                             stderr=subprocess.DEVNULL, env={"PATH": "/usr/bin:/bin"},
-                             cwd=r.place() if how[0] == "sleep" else "/")
+        p = subprocess.Popen(
+            list(how),
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            env={"PATH": "/usr/bin:/bin"},
+            cwd=r.place() if how[0] == "sleep" else "/",
+        )
 
         def end():
             p.kill()
@@ -2160,8 +2252,9 @@ class Release(DiskCase):
 
     def assert_let_go(self, result):
         r = self.rig
-        self.assertEqual((result.code, result.outs(), result.errs()), (0, ["/data/d is let go of."], []),
-                         result.err[:2000])
+        self.assertEqual(
+            (result.code, result.outs(), result.errs()), (0, ["/data/d is let go of."], []), result.err[:2000]
+        )
         self.assertIsNone(r.mounted())
         self.assertIsNone(r.record())
         self.assertFalse(os.path.lexists(r.place()), "The place is still there")
@@ -2173,8 +2266,7 @@ class Release(DiskCase):
         r.set_up_state()
         r.populate(self.pushed)
         self.assert_let_go(r.release())
-        order = [("ro" if c["tool"] == "mount" else c["tool"]) for c in r.calls()
-                 if c["tool"] in ("mount", "umount")]
+        order = [("ro" if c["tool"] == "mount" else c["tool"]) for c in r.calls() if c["tool"] in ("mount", "umount")]
         self.assertEqual(order, ["ro", "umount"])
         self.assertEqual(len(r.remounts("ro")), 1)
         for call in r.calls("mount") + r.calls("umount"):
@@ -2232,8 +2324,7 @@ class Release(DiskCase):
         r.set_up_state(number=self.real_number())
         r.populate(lambda f: r.write(os.path.join(f, "loose.txt"), "Held\n"))
         by_folder = self.busy_holder("sleep", "60")
-        by_file = self.busy_holder("sh", "-c", 'exec 3< "$0"; exec sleep 60',
-                                   os.path.join(r.place(), "loose.txt"))
+        by_file = self.busy_holder("sh", "-c", 'exec 3< "$0"; exec sleep 60', os.path.join(r.place(), "loose.txt"))
         r.rule("umount", without=["-l", "--lazy"], code=32, stderr="umount: target is busy.\n")
         result = r.release()
         self.assertEqual((result.code, result.out), (1, ""), result.err[:600])
@@ -2338,8 +2429,13 @@ class Release(DiskCase):
                 if case in ("swap", "zero"):
                     dev = r.disk(holds="zero")
                     if case == "swap":
-                        subprocess.run(["/usr/sbin/mkswap", "-q", dev], stdin=subprocess.DEVNULL,
-                                       check=True, capture_output=True, timeout=60)
+                        subprocess.run(
+                            ["/usr/sbin/mkswap", "-q", dev],
+                            stdin=subprocess.DEVNULL,
+                            check=True,
+                            capture_output=True,
+                            timeout=60,
+                        )
                     r.make_place()
                     r.set_record(VOL_D)
                 else:
@@ -2363,8 +2459,13 @@ class Release(DiskCase):
         # Plants: R-DISCARD-LOOKS.
         r = self.rig
         r.set_up_state()
-        r.populate(lambda f: (self.pushed(f), r.write(os.path.join(f, "proj", "new.txt"), "New\n"),
-                              os.makedirs(os.path.join(f, "bad", ".git"))))
+        r.populate(
+            lambda f: (
+                self.pushed(f),
+                r.write(os.path.join(f, "proj", "new.txt"), "New\n"),
+                os.makedirs(os.path.join(f, "bad", ".git")),
+            )
+        )
         self.assert_let_go(r.release(discard=True))
         self.assertEqual(r.remounts("ro"), [])
         self.assertEqual(len(r.calls("umount")), 1)
@@ -2392,8 +2493,13 @@ class Release(DiskCase):
         r.set_up_state()
         shutil.rmtree(os.path.join(r.root, "sys", "block", "nvme1n1"))
         # The volume, the place it is still mounted at, and what to run next.
-        self.assert_one_error(r.release(discard=True), VOL_D, "still mounted at /data/d",
-                              "'sudo reboot'", "agentspace-operator disk -Remove with -DiscardWork")
+        self.assert_one_error(
+            r.release(discard=True),
+            VOL_D,
+            "still mounted at /data/d",
+            "'sudo reboot'",
+            "agentspace-operator disk -Remove with -DiscardWork",
+        )
         self.assert_kept()
         self.assertEqual(r.calls("umount"), [])
         # A restart ends the mount, and the same command then finishes.
@@ -2413,8 +2519,8 @@ class Release(DiskCase):
 # boot (C7)
 # ---------------------------------------------------------------------------------------------
 
-class Boot(DiskCase):
 
+class Boot(DiskCase):
     def recorded(self, volume, letter, name, **more):
         """A disk as a set-up leaves it before a restart: recorded, its place shut, not mounted."""
         self.rig.set_up_state(volume, name=name, letter=letter, mount=False, **more)
@@ -2476,8 +2582,13 @@ class Boot(DiskCase):
     def test_boot_mounts_nothing_but_ext4(self):
         r = self.rig
         dev = r.disk(holds="zero")
-        subprocess.run(["/usr/sbin/mkfs.ext2", "-q", "-F", dev], stdin=subprocess.DEVNULL, check=True,
-                       capture_output=True, timeout=60)
+        subprocess.run(
+            ["/usr/sbin/mkfs.ext2", "-q", "-F", dev],
+            stdin=subprocess.DEVNULL,
+            check=True,
+            capture_output=True,
+            timeout=60,
+        )
         r.make_place()
         r.set_record(VOL_D)
         result = r.boot()
@@ -2500,8 +2611,10 @@ class Boot(DiskCase):
         self.recorded(VOL_E, "e", "nvme2n1")
         started = time.monotonic()
         p = r.start("boot", wait="40")
-        self.assertTrue(self.wait_for(lambda: r.mounted("e")),
-                        "The disk that is there was not mounted before the wait for the other")
+        self.assertTrue(
+            self.wait_for(lambda: r.mounted("e")),
+            "The disk that is there was not mounted before the wait for the other",
+        )
         lock = os.path.join(r.root, "run", "agentspace", "disks.lock")
 
         def free():
@@ -2546,25 +2659,48 @@ REPO = "agentspace-git-repo"
 SCRATCH = "9876-scratch-storage"
 
 # Not a disk's name: each reaches a path, a record or a message if it gets past the command line.
-NOT_NAMES = ("", "a", "d", "D", "repo", "Agentspace-repo", "agentspace-Repo", "agentspace_git-repo",
-             "agentspace--repo", "-agentspace-repo", "agentspace-repo-", "-", "--", "agentspace-repo\n",
-             "\nagentspace-repo", "agentspace-repo\nx", "agentspace repo-x", "..", "../agentspace-repo",
-             "agentspace-repo/..", "agentspace-repo/x", "/agentspace-repo", "agentspace-repo.new",
-             "agentspace-repo\x7f", "agentspace-r\u00e9po", "agentspace-\uff11", "a-" + "b" * 39)
+NOT_NAMES = (
+    "",
+    "a",
+    "d",
+    "D",
+    "repo",
+    "Agentspace-repo",
+    "agentspace-Repo",
+    "agentspace_git-repo",
+    "agentspace--repo",
+    "-agentspace-repo",
+    "agentspace-repo-",
+    "-",
+    "--",
+    "agentspace-repo\n",
+    "\nagentspace-repo",
+    "agentspace-repo\nx",
+    "agentspace repo-x",
+    "..",
+    "../agentspace-repo",
+    "agentspace-repo/..",
+    "agentspace-repo/x",
+    "/agentspace-repo",
+    "agentspace-repo.new",
+    "agentspace-repo\x7f",
+    "agentspace-r\u00e9po",
+    "agentspace-\uff11",
+    "a-" + "b" * 39,
+)
 
 
 class NameCase(DiskCase):
-
     def assert_usage(self, *args):
         result = self.rig.run(*args)
-        self.assertEqual((result.code, result.out, len(result.errs())), (2, "", 1),
-                         "%r: %r" % (args, result.err[:500]))
+        self.assertEqual((result.code, result.out, len(result.errs())), (2, "", 1), "%r: %r" % (args, result.err[:500]))
         self.assertTrue(result.errs()[0].startswith("Usage: "), "%r: %r" % (args, result.err[:300]))
 
     def assert_let_go(self, result, name=REPO):
         r = self.rig
-        self.assertEqual((result.code, result.outs(), result.errs()), (0, ["/data/%s is let go of." % name], []),
-                         result.err[:2000])
+        self.assertEqual(
+            (result.code, result.outs(), result.errs()), (0, ["/data/%s is let go of." % name], []), result.err[:2000]
+        )
         self.assertIsNone(r.mounted(name))
         self.assertIsNone(r.record(name))
         self.assertFalse(os.path.lexists(r.place(name)), "The place is still there")
@@ -2585,16 +2721,17 @@ class NameCase(DiskCase):
 
 
 class NameCommandLine(NameCase):
-
     def test_a_name_outside_the_form_is_a_usage_error_in_every_form_and_changes_nothing(self):
         # Plants: H2-NEWLINE, H2-LONG, H2-ONE-WORD, H2-UPPER, H2-SLASH-AND-DOT, H2-DOUBLE-HYPHEN.
         r = self.rig
         r.set_up_state(letter=REPO)
         before = r.tree()
         for name in NOT_NAMES:
-            for args in (["set-up", "--volume", VOL_D, "--name", name, "--gib", "1"],
-                         ["release", "--volume", VOL_D, "--name", name, "--discard-work"],
-                         ["check", "--name", name]):
+            for args in (
+                ["set-up", "--volume", VOL_D, "--name", name, "--gib", "1"],
+                ["release", "--volume", VOL_D, "--name", name, "--discard-work"],
+                ["check", "--name", name],
+            ):
                 self.assert_usage(*args)
         self.assertEqual(r.calls(), [], "A usage error started a program")
         self.assertEqual(r.tree(), before)
@@ -2606,13 +2743,28 @@ class NameCommandLine(NameCase):
         before = r.tree()
         gib = ["--gib", "1"]
         for form, more in ((["set-up", "--volume", VOL_D], gib), (["release", "--volume", VOL_D], [])):
-            for disk in (["--letter", "D", "--name", REPO], ["--name", REPO, "--letter", "D"],
-                         ["--name", REPO, "--name", REPO], ["--name", REPO, "--name", SCRATCH], [], ["--name"],
-                         ["--letter", REPO], ["--name", "D"], ["--name=" + REPO]):
+            for disk in (
+                ["--letter", "D", "--name", REPO],
+                ["--name", REPO, "--letter", "D"],
+                ["--name", REPO, "--name", REPO],
+                ["--name", REPO, "--name", SCRATCH],
+                [],
+                ["--name"],
+                ["--letter", REPO],
+                ["--name", "D"],
+                ["--name=" + REPO],
+            ):
                 self.assert_usage(*form, *disk, *more)
                 self.assert_usage(*form, *more, *disk)
-        for args in ([], ["--letter", "D"], ["--letter", "D", "--name", REPO], ["--name", REPO, "--name", REPO],
-                     ["--name", REPO, "--volume", VOL_D], ["--name", REPO, "--gib", "1"], ["--name", REPO, "x"]):
+        for args in (
+            [],
+            ["--letter", "D"],
+            ["--letter", "D", "--name", REPO],
+            ["--name", REPO, "--name", REPO],
+            ["--name", REPO, "--volume", VOL_D],
+            ["--name", REPO, "--gib", "1"],
+            ["--name", REPO, "x"],
+        ):
             self.assert_usage("check", *args)
         for args in (["boot", "--name", REPO], ["boot", REPO], [REPO], ["--name", REPO]):
             self.assert_usage(*args)
@@ -2631,15 +2783,17 @@ class NameCommandLine(NameCase):
 
 
 class NameSetUp(NameCase):
-
     def test_a_new_disk_is_set_up_at_its_name_in_the_letters_order(self):
         r = self.rig
         dev = r.disk()
         self.assert_done(r.set_up(letter=REPO), REPO)
-        self.assertEqual([c["tool"] for c in r.calls() if c["tool"] in ("chattr", "mkfs.ext4", "e2fsck", "mount")],
-                         ["chattr", "mkfs.ext4", "e2fsck", "mount"])
-        self.assertEqual(r.mkfs_calls()[0]["places"][REPO],
-                         {"exists": True, "dir": True, "immutable": True, "entries": 0})
+        self.assertEqual(
+            [c["tool"] for c in r.calls() if c["tool"] in ("chattr", "mkfs.ext4", "e2fsck", "mount")],
+            ["chattr", "mkfs.ext4", "e2fsck", "mount"],
+        )
+        self.assertEqual(
+            r.mkfs_calls()[0]["places"][REPO], {"exists": True, "dir": True, "immutable": True, "entries": 0}
+        )
         self.assertEqual(r.mkfs_calls()[0]["args"], [*MKFS_OPTIONS, dev])
         self.assertEqual(r.mounts_made()[0]["records"], {REPO: VOL_D + "\n"})
         self.assertEqual(r.mounted(REPO), (dev, "rw"))
@@ -2650,9 +2804,16 @@ class NameSetUp(NameCase):
         self.assertTrue(all(c["lock"] for c in r.calls() if c["tool"] != "blkid"))
 
     def test_a_run_cut_off_at_any_step_is_finished_by_the_same_command(self):
-        for tool, when, formats in (("chattr", "after", 0), ("mkfs.ext4", "before", 1), ("mkfs.ext4", "after", 1),
-                                    ("e2fsck", "after", 1), ("mount", "before", 1), ("mount", "after", 1),
-                                    ("resize2fs", "before", 1), ("resize2fs", "after", 1)):
+        for tool, when, formats in (
+            ("chattr", "after", 0),
+            ("mkfs.ext4", "before", 1),
+            ("mkfs.ext4", "after", 1),
+            ("e2fsck", "after", 1),
+            ("mount", "before", 1),
+            ("mount", "after", 1),
+            ("resize2fs", "before", 1),
+            ("resize2fs", "after", 1),
+        ):
             with self.subTest(tool=tool, when=when):
                 self.rig = r = Rig(self)
                 dev = r.disk()
@@ -2709,8 +2870,13 @@ class NameSetUp(NameCase):
                 with self.subTest(at=at, asked=asked, mount=mount):
                     self.rig = r = Rig(self)
                     r.set_up_state(letter=at, mount=mount)
-                    self.refused(lambda: r.set_up(letter=asked), VOL_D, "/data/" + at, "/data/" + asked.lower(),
-                                 "nothing was changed")
+                    self.refused(
+                        lambda: r.set_up(letter=asked),
+                        VOL_D,
+                        "/data/" + at,
+                        "/data/" + asked.lower(),
+                        "nothing was changed",
+                    )
                     self.assertFalse(os.path.lexists(r.place(asked.lower())), "The other place was made")
                     # At its own place it is set up as before.
                     self.assert_done(r.set_up(letter=at.upper() if at == "d" else at), at)
@@ -2756,11 +2922,11 @@ class NameSetUp(NameCase):
 
 
 class NameRelease(NameCase):
-
     def work(self, name=REPO):
         def fill(f):
             self.rig.repo(os.path.join(f, "proj"))
             self.rig.write(os.path.join(f, "proj", "new.txt"), "New\n")
+
         self.rig.populate(fill, letter=name)
 
     def test_work_refuses_a_removal_in_the_names_words_and_none_lets_go(self):
@@ -2774,9 +2940,14 @@ class NameRelease(NameCase):
                 self.work()
                 result = r.release(letter=REPO)
                 self.assertEqual((result.code, result.out), (1, ""))
-                self.assertEqual(result.errs(), [
-                    "Disk %s holds work that is only there, so it was not removed:" % REPO,
-                    "  /data/%s/proj: %s" % (REPO, UNTRACKED), LAST_LINE])
+                self.assertEqual(
+                    result.errs(),
+                    [
+                        "Disk %s holds work that is only there, so it was not removed:" % REPO,
+                        "  /data/%s/proj: %s" % (REPO, UNTRACKED),
+                        LAST_LINE,
+                    ],
+                )
                 self.assertEqual(r.record(REPO), VOL_D + "\n")
                 self.assertEqual(r.mounted(REPO), (r.dev(), "rw") if mount else None)
                 r.populate(lambda f: os.remove(os.path.join(f, "proj", "new.txt")), letter=REPO)
@@ -2806,9 +2977,13 @@ class NameRelease(NameCase):
                 self.assertEqual(r.mounted(disk.lower()), (r.dev(), "rw"))
 
     def test_a_removal_cut_off_at_any_step_is_finished_by_the_same_command(self):
-        for tool, when, match in (("mount", "after", ["remount", "ro"]), ("umount", "before", []),
-                                  ("umount", "after", []), ("chattr", "before", ["-i"]),
-                                  ("chattr", "after", ["-i"])):
+        for tool, when, match in (
+            ("mount", "after", ["remount", "ro"]),
+            ("umount", "before", []),
+            ("umount", "after", []),
+            ("chattr", "before", ["-i"]),
+            ("chattr", "after", ["-i"]),
+        ):
             with self.subTest(tool=tool, when=when):
                 self.rig = r = Rig(self)
                 r.set_up_state(letter=REPO)
@@ -2838,8 +3013,9 @@ class NameRelease(NameCase):
             with self.subTest(at=at, asked=asked):
                 self.rig = r = Rig(self)
                 r.set_up_state(letter=at, mount=False)
-                r.populate(lambda f: r.write(os.path.join(r.repo(os.path.join(f, "proj")), "new.txt"), "New\n"),
-                           letter=at)
+                r.populate(
+                    lambda f: r.write(os.path.join(r.repo(os.path.join(f, "proj")), "new.txt"), "New\n"), letter=at
+                )
                 result = r.release(letter=asked)
                 self.assertEqual((result.code, result.out), (1, ""))
                 self.assertIn("  /data/%s/proj: %s" % (asked.lower(), UNTRACKED), result.errs())
@@ -2854,7 +3030,6 @@ class NameRelease(NameCase):
 
 
 class NameCheck(NameCase):
-
     def answers(self, *parts):
         """What check says, and that it wrote nothing, not even a lock file, and started nothing."""
         r = self.rig
@@ -2928,7 +3103,6 @@ class NameCheck(NameCase):
 
 
 class NameBoot(NameCase):
-
     def ready(self, result):
         """The places of the lines that say a disk is ready, in order."""
         return [re.fullmatch(r"/data/(\S+): \d+\.\d GiB, \d+\.\d GiB free", x)[1] for x in result.outs()]
@@ -2936,16 +3110,24 @@ class NameBoot(NameCase):
     def test_letters_are_mounted_first_and_then_names_in_order(self):
         # Plants: H5-NAMES-FIRST, H5-LETTERS-ALONE.
         r = self.rig
-        for volume, disk, dev in ((VOL_D, "g", "nvme1n1"), (VOL_E, REPO, "nvme2n1"), (VOL_F, SCRATCH, "nvme3n1"),
-                                  (VOL_GONE, "d", "nvme4n1")):
+        for volume, disk, dev in (
+            (VOL_D, "g", "nvme1n1"),
+            (VOL_E, REPO, "nvme2n1"),
+            (VOL_F, SCRATCH, "nvme3n1"),
+            (VOL_GONE, "d", "nvme4n1"),
+        ):
             r.set_up_state(volume, name=dev, letter=disk, mount=False)
         r.forget()
         result = r.boot()
         self.assertEqual((result.code, result.err), (0, ""))
         self.assertEqual(self.ready(result), ["d", "g", SCRATCH, REPO])
-        self.assertEqual([c["args"][-2:] for c in r.calls("mount")],
-                         [[r.dev(dev), r.place(disk)] for dev, disk in (("nvme4n1", "d"), ("nvme1n1", "g"),
-                                                                        ("nvme3n1", SCRATCH), ("nvme2n1", REPO))])
+        self.assertEqual(
+            [c["args"][-2:] for c in r.calls("mount")],
+            [
+                [r.dev(dev), r.place(disk)]
+                for dev, disk in (("nvme4n1", "d"), ("nvme1n1", "g"), ("nvme3n1", SCRATCH), ("nvme2n1", REPO))
+            ],
+        )
         self.assertEqual((r.mkfs_calls(), r.calls("resize2fs")), ([], []))
         # Again, with all of them mounted, it changes nothing.
         r.forget()
@@ -2966,8 +3148,11 @@ class NameBoot(NameCase):
         result = r.boot()
         self.assertEqual((result.code, self.ready(result), len(result.errs())), (1, [REPO], 5), result.err[:2000])
         for word in ("/data/d", "/data/aa-missing", VOL_E, "disks/cc-no-volume", "disks/dd-a-folder"):
-            self.assertEqual(len([x for x in result.errs() if re.search(re.escape(word) + r"(?![\w-])", x)]), 1,
-                             "%s: %r" % (word, result.err[:2000]))
+            self.assertEqual(
+                len([x for x in result.errs() if re.search(re.escape(word) + r"(?![\w-])", x)]),
+                1,
+                "%s: %r" % (word, result.err[:2000]),
+            )
         self.assertEqual(r.mounted(REPO), (r.dev("nvme3n1"), "rw"))
         for disk in ("d", "aa-missing", "bb-broken"):
             self.assert_place_shut(disk)
@@ -2977,15 +3162,28 @@ class NameBoot(NameCase):
         r = self.rig
         r.set_up_state(VOL_E, name="nvme2n1", letter=REPO, mount=False)
         r.disk(VOL_D, holds="ext4")
-        strays = ["D", "c", "de", "repo", "Agentspace-repo", "a-" + "b" * 39, "bad-name\n", ".hidden-name",
-                  REPO + ".new.new", "repo.new", ".new"]
+        strays = [
+            "D",
+            "c",
+            "de",
+            "repo",
+            "Agentspace-repo",
+            "a-" + "b" * 39,
+            "bad-name\n",
+            ".hidden-name",
+            REPO + ".new.new",
+            "repo.new",
+            ".new",
+        ]
         for name in strays:
             r.set_record(VOL_D, name)
         places = sorted(os.listdir(os.path.join(r.root, "data")))
         result = r.boot()
         self.assertEqual((result.code, self.ready(result)), (1, [REPO]), result.err[:3000])
-        self.assertEqual(sorted(x.split(" ")[0] for x in result.errs()),
-                         sorted("/var/lib/agentspace/disks/" + x.replace("\n", "?") for x in strays))
+        self.assertEqual(
+            sorted(x.split(" ")[0] for x in result.errs()),
+            sorted("/var/lib/agentspace/disks/" + x.replace("\n", "?") for x in strays),
+        )
         self.assertEqual(sorted(os.listdir(os.path.join(r.root, "data"))), places, "A place was made")
         self.assertEqual(len(r.mounts_made()), 1)
         # None of them is a record for a set-up either.
@@ -3143,7 +3341,6 @@ def files_in(folder):
 
 
 class RenameCase(NameCase):
-
     def begin(self, at="d", mount=True, ro=False, **more):
         """A new host with one disk, VOL_D, set up at `at` with work on it that no commit holds."""
         self.rig = r = Rig(self)
@@ -3170,9 +3367,14 @@ class RenameCase(NameCase):
         if os.path.exists(log):
             os.remove(log)
         started = time.monotonic()
-        p = subprocess.Popen(["/usr/bin/python3", "-I", wrapper, PROGRAM, cut, log, "rename", "--volume", volume,
-                              "--to", to], env=r.env(), cwd=os.path.join(r.top, "tmp"), stdin=subprocess.PIPE,
-                             stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        p = subprocess.Popen(
+            ["/usr/bin/python3", "-I", wrapper, PROGRAM, cut, log, "rename", "--volume", volume, "--to", to],
+            env=r.env(),
+            cwd=os.path.join(r.top, "tmp"),
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+        )
         self.addCleanup(r.stop, p)
         result = r.finish(p, started)
         moments = [json.loads(x) for x in read_text(log).splitlines()] if os.path.exists(log) else []
@@ -3202,22 +3404,39 @@ class RenameCase(NameCase):
 
 
 class RenameCommandLine(RenameCase):
-
     def test_anything_but_one_volume_and_one_new_name_is_a_usage_error_and_changes_nothing(self):
         # Plants: REN-TO-NOT-CHECKED.
         r = self.begin()
         before = r.tree()
         volume, to = ["--volume", VOL_D], ["--to", REPO]
-        for args in ([], volume, to, [*volume, "--to"], ["--volume", *to], [*volume, *to, "extra"],
-                     [*volume, *volume, *to], [*volume, *to, *to], [*volume, *to, "--to", SCRATCH],
-                     [*volume, "--name", REPO], [*volume, "--letter", "D", *to], [*volume, "--name", REPO, *to],
-                     [*volume, *to, "--gib", "1"], [*volume, *to, "--discard-work"], [*volume, "--to=" + REPO],
-                     ["--volume", "nvme1n1", *to], ["--volume", "vol-../../x", *to]):
+        for args in (
+            [],
+            volume,
+            to,
+            [*volume, "--to"],
+            ["--volume", *to],
+            [*volume, *to, "extra"],
+            [*volume, *volume, *to],
+            [*volume, *to, *to],
+            [*volume, *to, "--to", SCRATCH],
+            [*volume, "--name", REPO],
+            [*volume, "--letter", "D", *to],
+            [*volume, "--name", REPO, *to],
+            [*volume, *to, "--gib", "1"],
+            [*volume, *to, "--discard-work"],
+            [*volume, "--to=" + REPO],
+            ["--volume", "nvme1n1", *to],
+            ["--volume", "vol-../../x", *to],
+        ):
             self.assert_usage("rename", *args)
         for name in NOT_NAMES:
             self.assert_usage("rename", *volume, "--to", name)
-        for args in (["set-up", *volume, "--name", REPO, "--gib", "1", *to], ["release", *volume, "--name", REPO, *to],
-                     ["check", "--name", REPO, *to], ["boot", *to]):
+        for args in (
+            ["set-up", *volume, "--name", REPO, "--gib", "1", *to],
+            ["release", *volume, "--name", REPO, *to],
+            ["check", "--name", REPO, *to],
+            ["boot", *to],
+        ):
             self.assert_usage(*args)
         line = r.run("rename").err
         self.assertIn(" rename --volume ", line)
@@ -3227,7 +3446,6 @@ class RenameCommandLine(RenameCase):
 
 
 class Rename(RenameCase):
-
     def test_a_letter_becomes_a_name_in_the_contracts_order_and_every_file_is_the_same_file(self):
         # Plants: REN-OLD-LEFT, REN-SYMLINK, REN-NEW-RECORD-FIRST, REN-OLD-RECORD-FIRST, REN-LAZY, REN-NO-LOCK.
         r = self.begin()
@@ -3238,15 +3456,23 @@ class Rename(RenameCase):
         calls = [c for c in r.calls() if c["tool"] != "blkid"]
         self.assertEqual([c["tool"] for c in calls], ["umount", "chattr", "chattr", "mount"])
         self.assertEqual([c["args"][0] for c in calls[1:3]], ["-i", "+i"])
-        self.assertEqual([calls[0]["args"][-1], calls[1]["args"][-1], calls[2]["args"][-1], calls[3]["args"][-1]],
-                         [r.place("d"), r.place("d"), r.place(REPO), r.place(REPO)])
+        self.assertEqual(
+            [calls[0]["args"][-1], calls[1]["args"][-1], calls[2]["args"][-1], calls[3]["args"][-1]],
+            [r.place("d"), r.place("d"), r.place(REPO), r.place(REPO)],
+        )
         for call in calls:
             self.assertTrue(call["lock"], "%s ran without the disks' lock" % call["tool"])
-            self.assertEqual(call["records"], {"d": VOL_D + "\n"},
-                             "The record MUST NOT change before the commit: at %s" % call["tool"])
+            self.assertEqual(
+                call["records"],
+                {"d": VOL_D + "\n"},
+                "The record MUST NOT change before the commit: at %s" % call["tool"],
+            )
         mount = calls[3]
-        self.assertEqual(mount["places"].get("d", {"exists": False}), {"exists": False},
-                         "The old place was there still when the new one was mounted")
+        self.assertEqual(
+            mount["places"].get("d", {"exists": False}),
+            {"exists": False},
+            "The old place was there still when the new one was mounted",
+        )
         self.assertEqual(mount["places"][REPO], {"exists": True, "dir": True, "immutable": True, "entries": 0})
 
     def test_the_commit_is_one_rename_of_the_record_and_the_folder_is_synced(self):
@@ -3257,11 +3483,15 @@ class Rename(RenameCase):
                 result, moments = self.watched(new)
                 self.assert_renamed(result, old, new)
                 self.assertEqual([what for what, _ in moments if what != ["fsync-folder"]], [["rename", old, new]])
-                self.assertIn(["fsync-folder"], [what for what, _ in moments[1:]],
-                              "The folder was not synced after the commit")
+                self.assertIn(
+                    ["fsync-folder"], [what for what, _ in moments[1:]], "The folder was not synced after the commit"
+                )
                 for what, held in moments:
-                    self.assertEqual([x for x in held.values() if x == VOL_D + "\n"], [VOL_D + "\n"],
-                                     "Two records of it, or none, after %r: %r" % (what, held))
+                    self.assertEqual(
+                        [x for x in held.values() if x == VOL_D + "\n"],
+                        [VOL_D + "\n"],
+                        "Two records of it, or none, after %r: %r" % (what, held),
+                    )
 
     def test_a_name_becomes_another_name(self):
         r = self.begin(REPO)
@@ -3359,8 +3589,9 @@ class Rename(RenameCase):
                 under = os.path.join(r.top, "aside", "nvme1n1") if mount else r.place("d")
                 r.write(os.path.join(under, "left.txt"), "Work of the boot disk\n")
                 result = self.rename()
-                self.assertEqual((result.code, len(result.outs()), len(result.errs())), (0, 1, 1),
-                                 (result.out + result.err)[:800])
+                self.assertEqual(
+                    (result.code, len(result.outs()), len(result.errs())), (0, 1, 1), (result.out + result.err)[:800]
+                )
                 self.assertIn("/data/d", result.errs()[0])
                 self.assert_at(REPO)
                 self.assertEqual(files_in(r.place("d"))["left.txt"][1], b"Work of the boot disk\n")
@@ -3464,9 +3695,13 @@ class RenameRefused(RenameCase):
                     before = r.tree("run")
                     result = self.rename()
                     self.assertEqual((result.code, result.out), (1, ""), result.err[:600])
-                    self.assertEqual(result.errs(), [
-                        "/data/%s is the place of volume %s, which is a disk of this host, so %s was not renamed "
-                        "and nothing was changed." % (REPO, VOL_E, VOL_D)])
+                    self.assertEqual(
+                        result.errs(),
+                        [
+                            "/data/%s is the place of volume %s, which is a disk of this host, so %s was not renamed "
+                            "and nothing was changed." % (REPO, VOL_E, VOL_D)
+                        ],
+                    )
                     self.assertEqual([c["tool"] for c in r.calls() if c["tool"] != "blkid"], [])
                     if other:
                         self.assertEqual(r.tree("run"), before)
@@ -3486,8 +3721,10 @@ class RenameRefused(RenameCase):
         dev = r.disk()
         r.make_place("d")
         r.set_record(VOL_D, "d")
-        self.turned_down("Volume %s was not renamed: it has no file system yet, so no place of its own to move. "
-                         "agentspace-operator disk -Add with the size it has sets it up first." % VOL_D)
+        self.turned_down(
+            "Volume %s was not renamed: it has no file system yet, so no place of its own to move. "
+            "agentspace-operator disk -Add with the size it has sets it up first." % VOL_D
+        )
         self.assertEqual(r.mkfs_calls(), [])
         self.assertEqual(digest(dev), digest(r.dev()))
 
@@ -3529,15 +3766,20 @@ class RenameInUse(RenameCase):
     def test_the_programs_that_hold_it_are_named_and_none_is_signalled(self):
         # Plants: REN-LAZY, REN-NO-HOLDERS.
         r = self.begin(number=self.real_number())
-        holders = [self.busy_holder("sleep", "60"),
-                   self.busy_holder("sh", "-c", 'exec 3< "$0"; exec sleep 60',
-                                    os.path.join(r.place("d"), "kept.txt"))]
+        holders = [
+            self.busy_holder("sleep", "60"),
+            self.busy_holder("sh", "-c", 'exec 3< "$0"; exec sleep 60', os.path.join(r.place("d"), "kept.txt")),
+        ]
         r.rule("umount", without=["-l", "--lazy"], code=32, stderr="umount: target is busy.\n")
         result = self.rename()
         self.assertEqual((result.code, result.out), (1, ""), result.err[:600])
-        self.assertEqual(result.errs(), [
-            "Disk D: is in use, so it was not renamed (umount exited 32: umount: target is busy). These programs "
-            "hold it: %s." % ", ".join("sleep (%d)" % pid for pid in sorted(p.pid for p in holders))])
+        self.assertEqual(
+            result.errs(),
+            [
+                "Disk D: is in use, so it was not renamed (umount exited 32: umount: target is busy). These programs "
+                "hold it: %s." % ", ".join("sleep (%d)" % pid for pid in sorted(p.pid for p in holders))
+            ],
+        )
         for p in holders:
             self.assertIsNone(p.poll(), "A program that holds the disk was ended")
         self.assertEqual([c["tool"] for c in r.calls() if c["tool"] != "blkid"], ["umount"])
@@ -3548,8 +3790,11 @@ class RenameInUse(RenameCase):
             with self.subTest(ro=ro):
                 r = self.begin(ro=ro)
                 r.rule("umount", code=32, stderr="umount: target is busy.\n")
-                self.assert_one_error(self.rename(), "Disk D: is in use, so it was not renamed (umount exited 32: "
-                                      "umount: target is busy). No program that holds it was found.")
+                self.assert_one_error(
+                    self.rename(),
+                    "Disk D: is in use, so it was not renamed (umount exited 32: "
+                    "umount: target is busy). No program that holds it was found.",
+                )
                 self.assertEqual([c["tool"] for c in r.calls() if c["tool"] != "blkid"], ["umount"])
                 self.assert_untouched("ro" if ro else "rw")
 
@@ -3740,6 +3985,7 @@ class RenameCutOff(RenameCase):
                 r.rule(tool, times=1, kill=when)
                 first = self.rename(new)
                 self.assertEqual(first.code, -signal.SIGKILL, "The run was not cut off: %r" % first.err[:600])
+
             return cut
 
         def at_commit(when):
@@ -3747,10 +3993,14 @@ class RenameCutOff(RenameCase):
                 self.begin(at=at, mount=mount)
                 first, _ = self.watched(new, cut=when)
                 self.assertEqual(first.code, -signal.SIGKILL, "The run was not cut off: %r" % first.err[:600])
+
             return cut
 
-        cuts = [("%s %d %s" % (tool, before, when), at_call(tool, before, when))
-                for tool, before in calls for when in ("before", "after")]
+        cuts = [
+            ("%s %d %s" % (tool, before, when), at_call(tool, before, when))
+            for tool, before in calls
+            for when in ("before", "after")
+        ]
         return new, cuts + [("the commit " + when, at_commit(when)) for when in ("before", "after")]
 
     def cut_everywhere(self, at="d", mount=True):
@@ -3782,8 +4032,13 @@ class RenameCutOff(RenameCase):
         # The mount at the new place fails, and the run is cut off at each call of the put-back.
         def fail_the_first_mount(tool=None, before=0, when=None):
             r = self.begin()
-            r.rule("mount", times=1, code=32, stderr="mount: the stand-in fails.\n",
-                   **({"kill": "before"} if tool == "mount" and before == 0 and when else {}))
+            r.rule(
+                "mount",
+                times=1,
+                code=32,
+                stderr="mount: the stand-in fails.\n",
+                **({"kill": "before"} if tool == "mount" and before == 0 and when else {}),
+            )
             if tool == "mount" and before:
                 if before > 1:
                     r.rule(tool, times=before - 1)
@@ -3848,6 +4103,7 @@ class RenameCutOff(RenameCase):
 # The files (C1, C8, C9)
 # ---------------------------------------------------------------------------------------------
 
+
 def unit_sections(path):
     sections, current = {}, None
     for line in (ln.strip() for ln in read_text(path).split("\n")):
@@ -3869,8 +4125,10 @@ class Files(unittest.TestCase):
         # Plants: U-BEFORE, U-TYPE.
         sections = unit_sections(os.path.join(UNIT_SYSTEM, UNIT))
         self.assertEqual(sorted(sections), ["[Install]", "[Service]", "[Unit]"])
-        self.assertEqual(sorted(sections["[Service]"]), sorted([
-            "Type=exec", "ExecStart=/usr/local/sbin/agentspace-disk boot", "RemainAfterExit=yes"]))
+        self.assertEqual(
+            sorted(sections["[Service]"]),
+            sorted(["Type=exec", "ExecStart=/usr/local/sbin/agentspace-disk boot", "RemainAfterExit=yes"]),
+        )
         self.assertEqual(sections["[Install]"], ["WantedBy=multi-user.target"])
         rest = [x for x in sections["[Unit]"] if not x.startswith(("Description=", "Documentation="))]
         self.assertEqual(rest, ["After=local-fs.target"])
@@ -3880,8 +4138,11 @@ class Files(unittest.TestCase):
         for name in sorted(os.listdir(UNIT_SYSTEM)):
             path = os.path.join(UNIT_SYSTEM, name)
             if name != UNIT and os.path.isfile(path):
-                found += [name for line in read_text(path).split("\n")
-                          if re.match(r"\s*(After|Requires|Wants|BindsTo|Before)=.*agentspace-disks", line)]
+                found += [
+                    name
+                    for line in read_text(path).split("\n")
+                    if re.match(r"\s*(After|Requires|Wants|BindsTo|Before)=.*agentspace-disks", line)
+                ]
         self.assertEqual(found, [])
 
     def test_no_file_that_sync_installs_sets_a_seam(self):
@@ -3940,14 +4201,14 @@ WARN_TAIL = "; the host is usable, and the next sync tries again"
 
 
 class StepBase(unittest.TestCase):
-
     def setUp(self):
         if AS_ROOT:
             self.skipTest("MUST NOT run as root: a step that left the seam would reach the real /etc")
         self.root = tempfile.mkdtemp(prefix="disk-step-test-")
         self.addCleanup(shutil.rmtree, self.root, ignore_errors=True)
         self.system, self.froot, self.stubs, self.cwd, self.home, self.tmp = (
-            os.path.join(self.root, n) for n in ("system", "froot", "stubs", "cwd", "home", "tmp"))
+            os.path.join(self.root, n) for n in ("system", "froot", "stubs", "cwd", "home", "tmp")
+        )
         for d in (self.system, self.froot, self.stubs, self.cwd, self.home, self.tmp):
             os.mkdir(d)
         self.warnings = os.path.join(self.root, "warnings", "install-warnings")
@@ -3962,11 +4223,24 @@ class StepBase(unittest.TestCase):
         self.unit = os.path.join(self.froot, "etc", "systemd", "system", UNIT)
 
     def run_step(self):
-        env = {"PATH": self.stubs + ":/usr/bin:/bin", "HOME": self.home, "TMPDIR": self.tmp, "LC_ALL": "C",
-               "AGENTSPACE_INSTALL_ONLY": "disk", "AGENTSPACE_DISK_ROOT": self.froot,
-               "AGENTSPACE_INSTALL_WARNINGS": self.warnings}
-        r = subprocess.run(["bash", "-c", 'umask 077; exec bash "$0"', self.script], env=env, cwd=self.cwd,
-                           input=b"", stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=60)
+        env = {
+            "PATH": self.stubs + ":/usr/bin:/bin",
+            "HOME": self.home,
+            "TMPDIR": self.tmp,
+            "LC_ALL": "C",
+            "AGENTSPACE_INSTALL_ONLY": "disk",
+            "AGENTSPACE_DISK_ROOT": self.froot,
+            "AGENTSPACE_INSTALL_WARNINGS": self.warnings,
+        }
+        r = subprocess.run(
+            ["bash", "-c", 'umask 077; exec bash "$0"', self.script],
+            env=env,
+            cwd=self.cwd,
+            input=b"",
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            timeout=60,
+        )
         return r.returncode, r.stdout.decode("utf-8", "replace"), r.stderr.decode("utf-8", "replace")
 
     def step(self, state):
@@ -3996,8 +4270,9 @@ class StepBase(unittest.TestCase):
             os.remove(path)
 
     def files(self):
-        return sorted(os.path.relpath(os.path.join(d, f), self.froot)
-                      for d, _, names in os.walk(self.froot) for f in names)
+        return sorted(
+            os.path.relpath(os.path.join(d, f), self.froot) for d, _, names in os.walk(self.froot) for f in names
+        )
 
     def mark(self, path):
         os.utime(path, (1000000000, 1000000000))
@@ -4021,7 +4296,6 @@ class StepBase(unittest.TestCase):
 
 
 class StepRuns(StepBase):
-
     def test_a_fresh_root_gets_both_files_reloaded_and_enabled_and_not_started(self):
         # Plants: I-STARTS, I-NO-ENABLE.
         self.step("installed")
@@ -4082,7 +4356,6 @@ class StepRuns(StepBase):
 
 
 class StepFailures(StepBase):
-
     def fails(self, reason):
         """One warning whose reason matches `reason`, exit 0 and no Installed line."""
         code, out, err = self.run_step()
@@ -4103,8 +4376,7 @@ class StepFailures(StepBase):
 
     def test_a_unit_that_cannot_be_written(self):
         self.locked(self.unit)
-        self.fails(re.escape("/etc/systemd/system/%s could not be written (install exited " % UNIT)
-                   + r"[1-9][0-9]*\)")
+        self.fails(re.escape("/etc/systemd/system/%s could not be written (install exited " % UNIT) + r"[1-9][0-9]*\)")
 
     def test_a_reload_that_fails(self):
         self.flag("fail-daemon-reload", "7")
@@ -4112,14 +4384,14 @@ class StepFailures(StepBase):
 
     def test_a_program_that_cannot_be_written(self):
         self.locked(self.program)
-        self.fails(re.escape("/usr/local/sbin/agentspace-disk could not be written (install exited ")
-                   + r"[1-9][0-9]*\)")
+        self.fails(
+            re.escape("/usr/local/sbin/agentspace-disk could not be written (install exited ") + r"[1-9][0-9]*\)"
+        )
 
     def test_a_program_that_cannot_be_replaced(self):
         # Plants: I-WRITES-IN-PLACE.
         os.makedirs(self.program)
-        self.fails(re.escape("/usr/local/sbin/agentspace-disk could not be replaced (mv exited ")
-                   + r"[1-9][0-9]*\)")
+        self.fails(re.escape("/usr/local/sbin/agentspace-disk could not be replaced (mv exited ") + r"[1-9][0-9]*\)")
         self.assertEqual(os.listdir(self.program), [], "Nothing moved into the folder there")
 
     def test_an_enable_that_fails(self):
@@ -4142,8 +4414,9 @@ class StepPlace(unittest.TestCase):
         name = lines[opening[0] + 1].strip()
         self.assertRegex(name, r"^[a-z_]+$")
         inside = opening[0] + 1
-        self.assertEqual(sum(1 for i, x in enumerate(lines) if x == name and i != inside), 1,
-                         "%s on the host's path" % name)
+        self.assertEqual(
+            sum(1 for i, x in enumerate(lines) if x == name and i != inside), 1, "%s on the host's path" % name
+        )
         self.assertEqual(sum(1 for x in lines if re.match(r"^%s\(\) \{ \w+ \|\| true; \}$" % name, x)), 1)
 
 

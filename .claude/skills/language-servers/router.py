@@ -64,11 +64,23 @@ OFFERS = {
 # What each server is told that its client can do. Nothing here lets it register a thing later or wait to be asked for
 # its diagnostics.
 CAPABILITIES = {
-    "workspace": {"configuration": True, "workspaceFolders": True, "didChangeConfiguration": {},
-                  "didChangeWatchedFiles": {}, "symbol": {}},
-    "textDocument": {"synchronization": {"didSave": True}, "publishDiagnostics": {}, "definition": {}, "references": {},
-                     "implementation": {}, "hover": {"contentFormat": ["markdown", "plaintext"]}, "callHierarchy": {},
-                     "documentSymbol": {"hierarchicalDocumentSymbolSupport": True}},
+    "workspace": {
+        "configuration": True,
+        "workspaceFolders": True,
+        "didChangeConfiguration": {},
+        "didChangeWatchedFiles": {},
+        "symbol": {},
+    },
+    "textDocument": {
+        "synchronization": {"didSave": True},
+        "publishDiagnostics": {},
+        "definition": {},
+        "references": {},
+        "implementation": {},
+        "hover": {"contentFormat": ["markdown", "plaintext"]},
+        "callHierarchy": {},
+        "documentSymbol": {"hierarchicalDocumentSymbolSupport": True},
+    },
     "window": {"workDoneProgress": True},
     "experimental": {"serverStatusNotification": True},
 }
@@ -100,6 +112,7 @@ def length_of(line, length):
 
 # Files
 
+
 def to_path(uri):
     """The path of a file's URI, or None for another kind of URI."""
     parts = urllib.parse.urlsplit(uri)
@@ -121,8 +134,12 @@ def read(path):
 
 def committed(path, root):
     """The lines of a file as the last commit of its checkout has it."""
-    shown = subprocess.run(["git", "-C", root or HERE, "show", f"HEAD:{os.path.relpath(path, root)}"],
-                           capture_output=True, stdin=subprocess.DEVNULL, check=False)
+    shown = subprocess.run(
+        ["git", "-C", root or HERE, "show", f"HEAD:{os.path.relpath(path, root)}"],
+        capture_output=True,
+        stdin=subprocess.DEVNULL,
+        check=False,
+    )
     return {line.strip() for line in shown.stdout.decode("utf-8-sig", errors="replace").splitlines()}
 
 
@@ -130,8 +147,9 @@ def snapshot(root, endings):
     """The time and size of each file of a checkout with one of these endings, but for the checkouts inside it."""
     found = {}
     for folder, folders, files in os.walk(root):
-        folders[:] = [one for one in folders
-                      if one not in SKIPPED and not os.path.exists(os.path.join(folder, one, ".git"))]
+        folders[:] = [
+            one for one in folders if one not in SKIPPED and not os.path.exists(os.path.join(folder, one, ".git"))
+        ]
         for path in (os.path.join(folder, one) for one in files if one.endswith(endings)):
             with contextlib.suppress(OSError):  # It went meanwhile
                 about = os.stat(path)
@@ -207,9 +225,13 @@ class Server:
         try:
             with open(os.environ.get("AGENTSPACE_LSP_LOG") or os.devnull, "ab") as errors:
                 self.process = await asyncio.create_subprocess_exec(
-                    *self.language.command(), cwd=self.root or HERE, env=os.environ | self.language.environment
-                    | {"TMPDIR": self.router.scratch},
-                    stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=errors)
+                    *self.language.command(),
+                    cwd=self.root or HERE,
+                    env=os.environ | self.language.environment | {"TMPDIR": self.router.scratch},
+                    stdin=subprocess.PIPE,
+                    stdout=subprocess.PIPE,
+                    stderr=errors,
+                )
             self.spawned.set()
             starting = asyncio.create_task(self.start())
             output, length = self.process.stdout, 0
@@ -237,10 +259,17 @@ class Server:
     async def start(self):
         folders = [{"uri": to_uri(self.root), "name": os.path.basename(self.root)}] if self.root else None
         try:
-            answer = await self.ask("initialize", {
-                "processId": os.getpid(), "rootUri": folders and folders[0]["uri"], "rootPath": self.root,
-                "workspaceFolders": folders, "initializationOptions": self.language.options,
-                "capabilities": CAPABILITIES})
+            answer = await self.ask(
+                "initialize",
+                {
+                    "processId": os.getpid(),
+                    "rootUri": folders and folders[0]["uri"],
+                    "rootPath": self.root,
+                    "workspaceFolders": folders,
+                    "initializationOptions": self.language.options,
+                    "capabilities": CAPABILITIES,
+                },
+            )
         except Refused:
             self.failed("refused its start")
             return
@@ -339,24 +368,41 @@ class Server:
             if changed:
                 self.tell(path, texts[path])
             if files[path] or self.language.checks and path not in quiet:
-                self.send({"method": "textDocument/didSave",
-                           "params": {"textDocument": {"uri": self.router.uris[path]}}})
+                self.send(
+                    {"method": "textDocument/didSave", "params": {"textDocument": {"uri": self.router.uris[path]}}}
+                )
                 files[path], self.saved = False, path
         if changes:
-            self.send({"method": "workspace/didChangeWatchedFiles", "params": {"changes": [
-                {"uri": to_uri(path), "type": 3 if path not in self.files else 2 if path in before else 1}
-                for path in changes]}})
+            self.send(
+                {
+                    "method": "workspace/didChangeWatchedFiles",
+                    "params": {
+                        "changes": [
+                            {"uri": to_uri(path), "type": 3 if path not in self.files else 2 if path in before else 1}
+                            for path in changes
+                        ]
+                    },
+                }
+            )
         return True
 
     def tell(self, path, text, times=1):
         self.versions[path] += 1
         document = {"uri": self.router.uris[path], "version": self.versions[path]}
         if path in self.texts:
-            self.send({"method": "textDocument/didChange", "params": {
-                "textDocument": document, "contentChanges": [{"text": text}]}})
+            self.send(
+                {
+                    "method": "textDocument/didChange",
+                    "params": {"textDocument": document, "contentChanges": [{"text": text}]},
+                }
+            )
         else:
-            self.send({"method": "textDocument/didOpen", "params": {
-                "textDocument": {**document, "languageId": self.language.id, "text": text}}})
+            self.send(
+                {
+                    "method": "textDocument/didOpen",
+                    "params": {"textDocument": {**document, "languageId": self.language.id, "text": text}},
+                }
+            )
         self.texts[path] = text
         if self.language.settles or not self.language.checks and path not in self.router.quiet:
             self.unreported[path] = (time.monotonic(), times)
@@ -436,11 +482,21 @@ class Router:
         old, found = committed(path, server.root) if diagnostics else set(), []
         for one in diagnostics:
             number, severity = one["range"]["start"]["line"], one.get("severity", 1)
-            line, words = "".join(lines[number:number + 1]), " ".join(one["message"].split())
+            line, words = "".join(lines[number : number + 1]), " ".join(one["message"].split())
             kind = "Error" if severity == servers.ERROR else "Warning"
-            found.append((severity, line in old, len(found), one, [
-                line not in old, f"{number + 1}: {kind}: {words} ({one.get('source', server.language.name)})",
-                f"{words} {line}"]))
+            found.append(
+                (
+                    severity,
+                    line in old,
+                    len(found),
+                    one,
+                    [
+                        line not in old,
+                        f"{number + 1}: {kind}: {words} ({one.get('source', server.language.name)})",
+                        f"{words} {line}",
+                    ],
+                )
+            )
         found.sort(key=lambda one: one[:3])
         self.mistakes[path] = (server, [one[4] for one in found])
         self.show(self.uris.get(path) or to_uri(path), [one[3] for one in found])
@@ -451,10 +507,20 @@ class Router:
     def report(self):
         """Writes what hook.py reads, when it is not what is there already."""
         content = {
-            "busy": [one.root for one in self.servers.values() if not one.loaded.is_set() or one.working
-                     or one.unreported or any(self.documents[one.language.name, one.root].values())],
-            "files": {path: [server.root, found] for path, (server, found) in self.mistakes.items()
-                      if found and server in self.all and os.path.exists(path)}}
+            "busy": [
+                one.root
+                for one in self.servers.values()
+                if not one.loaded.is_set()
+                or one.working
+                or one.unreported
+                or any(self.documents[one.language.name, one.root].values())
+            ],
+            "files": {
+                path: [server.root, found]
+                for path, (server, found) in self.mistakes.items()
+                if found and server in self.all and os.path.exists(path)
+            },
+        }
         if self.folder and content != self.written:
             with contextlib.suppress(OSError):
                 hook.write(self.folder / "report.json", content)
@@ -469,8 +535,9 @@ class Router:
             if root is None and not language.loose:
                 raise Refused(f"This file is in no checkout, which the {language.name} server needs")
             if language.missing(root):
-                raise Refused(f"No language server for {language.name} on this host. To get them all: "
-                              f"{servers.INSTALL}")
+                raise Refused(
+                    f"No language server for {language.name} on this host. To get them all: {servers.INSTALL}"
+                )
             if self.failures[key] >= self.limits["failures"]:
                 raise Refused(f"The {language.name} server ended by itself {self.failures[key]} times, so it stays off")
             self.servers[key] = Server(self, language, root)
@@ -486,7 +553,7 @@ class Router:
             alike = [one for one in self.servers.values() if one.language is language]
             idle = [one for one in alike if not one.in_use() and one is not self.last]
             idle.sort(key=lambda one: one.used)
-            for one in idle[:max(0, len(alike) - self.limits["most"])]:
+            for one in idle[: max(0, len(alike) - self.limits["most"])]:
                 self.end(one)
 
     def end(self, server, again=False):
@@ -541,8 +608,17 @@ class Router:
             if language and language.name not in self.said:
                 self.said.add(language.name)
                 start = {"line": 0, "character": 0}
-                self.show(uri, [{"range": {"start": start, "end": start}, "severity": servers.WARNING,
-                                 "source": "agentspace", "message": str(why)}])
+                self.show(
+                    uri,
+                    [
+                        {
+                            "range": {"start": start, "end": start},
+                            "severity": servers.WARNING,
+                            "source": "agentspace",
+                            "message": str(why),
+                        }
+                    ],
+                )
 
     async def question(self, number, method, params):
         server, task = None, asyncio.current_task()
@@ -558,8 +634,9 @@ class Router:
                     server.questions.add(task)
                     await server.loaded.wait()
                     if server.problem:
-                        raise Refused(f"The {server.language.name} server could not load this checkout: "
-                                      f"{server.problem}")
+                        raise Refused(
+                            f"The {server.language.name} server could not load this checkout: {server.problem}"
+                        )
                     if server.offers.get(OFFERS[method]) in (None, False):  # PowerShell offers with an empty object
                         raise Refused(f"The {server.language.name} server does not offer {method}")
                     try:
@@ -578,8 +655,11 @@ class Router:
         except Refused as why:
             self.refuse(number, str(why))
         except TimeoutError:
-            self.refuse(number, f"The {server.language.name} server is "
-                        + ("slow to answer" if server.loaded.is_set() else "still loading. Ask again later"))
+            self.refuse(
+                number,
+                f"The {server.language.name} server is "
+                + ("slow to answer" if server.loaded.is_set() else "still loading. Ask again later"),
+            )
         finally:
             if server:
                 server.questions.discard(task)
@@ -609,9 +689,17 @@ class Router:
         """Deals with a message of the client. False once it is the last one."""
         method, params, number = message.get("method"), message.get("params") or {}, message.get("id")
         if method == "initialize":
-            self.send({"id": number, "result": {"capabilities": {
-                "textDocumentSync": {"openClose": True, "change": 1, "save": True},
-                **dict.fromkeys(OFFERS.values(), True)}}})
+            self.send(
+                {
+                    "id": number,
+                    "result": {
+                        "capabilities": {
+                            "textDocumentSync": {"openClose": True, "change": 1, "save": True},
+                            **dict.fromkeys(OFFERS.values(), True),
+                        }
+                    },
+                }
+            )
         elif method in OFFERS:
             task = self.tasks[number] = asyncio.create_task(self.question(number, method, params))
             task.add_done_callback(lambda task: self.asked(number, task))

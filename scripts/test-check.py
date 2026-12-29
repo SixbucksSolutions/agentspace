@@ -35,7 +35,9 @@ import zipfile
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 CHECK = ROOT / "check.py"
-TOOLS = pathlib.Path(os.environ.get("AGENTSPACE_DEV_TOOLS") or pathlib.Path.home() / ".local/share/agentspace-dev-tools")
+TOOLS = pathlib.Path(
+    os.environ.get("AGENTSPACE_DEV_TOOLS") or pathlib.Path.home() / ".local/share/agentspace-dev-tools"
+)
 
 # Words that a check of ours counts wherever they stand are put together here.
 OLD_NAME = "agent" + "box"
@@ -68,7 +70,9 @@ TOMBI_SETTINGS = {name: (ROOT / name).read_text(encoding="utf-8") for name in ("
 # For each entry its plants: the files of a clean tree, the file that is changed and what it then holds, and what the check
 # MUST say.
 PLANTS = {
-    "shell lint": [({"a.sh": "#!/bin/bash\necho one\n"}, "a.sh", "#!/bin/bash\necho one | read -r x\necho $y\n", "SC2086")],
+    "shell lint": [
+        ({"a.sh": "#!/bin/bash\necho one\n"}, "a.sh", "#!/bin/bash\necho one | read -r x\necho $y\n", "SC2086")
+    ],
     "shell format": [
         ({"a.sh": "if true; then\n  echo one\nfi\n"}, "a.sh", "if true; then\necho one\nfi\n", "shfmt ended with 1")
     ],
@@ -156,13 +160,38 @@ PLANTS = {
             UNIT.replace("[Unit]", "[Unit]\nRequires=nowhere.service"),
             "nowhere.service",
         ),
-        ({"one.service": UNIT, "one": "#!/bin/sh\n"}, "one.service", UNIT.replace("bin/one", "bin/two"), "two is not executable"),
+        (
+            {"one.service": UNIT, "one": "#!/bin/sh\n"},
+            "one.service",
+            UNIT.replace("bin/one", "bin/two"),
+            "two is not executable",
+        ),
+    ],
+    "python format": [
+        ({"a.py": "a = 1\n"}, "a.py", "a  = 1\n", "ruff ended with 1"),
+        # A program with no ending, known by its first line.
+        (
+            {"box/system/a": "#!/usr/bin/python3\na = 1\n"},
+            "box/system/a",
+            "#!/usr/bin/python3\na  = 1\n",
+            "ruff ended with 1",
+        ),
     ],
     "rust format": [({"a.rs": "fn main() {}\n"}, "a.rs", "fn  main() {}\n", "rustfmt ended with 1")],
     "powershell lint": [
-        ({"a.ps1": "function Get-One { 1 }\n"}, "a.ps1", "function Get-One { gci }\n", "a.ps1:1: PSAvoidUsingCmdletAliases"),
+        (
+            {"a.ps1": "function Get-One { 1 }\n"},
+            "a.ps1",
+            "function Get-One { gci }\n",
+            "a.ps1:1: PSAvoidUsingCmdletAliases",
+        ),
         # A rule of our own.
-        ({"a.ps1": "function Get-One { 1 }\n"}, "a.ps1", "function Get-One($Two) { 1 }\n", "a.ps1:1: AgentspaceUnreadParameter"),
+        (
+            {"a.ps1": "function Get-One { 1 }\n"},
+            "a.ps1",
+            "function Get-One($Two) { 1 }\n",
+            "a.ps1:1: AgentspaceUnreadParameter",
+        ),
     ],
     "powershell aliases": [({"a.ps1": "function Get-One { 1 }\n"}, "a.ps1", "function Rd { 1 }\n", "a.ps1:1")],
 }
@@ -186,7 +215,12 @@ WHOLE = {
     "rust lint": ("crates/agentspace-board/src/lib.rs", "", "\nfn planted() {}\n", "function `planted` is never used"),
     "ends by number": ("scripts/planted.ps1", "", f"{END} -Id 5\n", "without -InputObject"),
     # Each of its tests that starts from a clean copy then ends at once.
-    "aws sign-in age": ("scripts/live/aws-calls.json", '"ec2 create-tags"', '"ec2 create-taggs"', "'ec2 create-tags' is made by"),
+    "aws sign-in age": (
+        "scripts/live/aws-calls.json",
+        '"ec2 create-tags"',
+        '"ec2 create-taggs"',
+        "'ec2 create-tags' is made by",
+    ),
     "old names": ("docs/vision.md", "", f"\nThe {OLD_NAME} is gone.\n", "docs/vision.md:"),
 }
 
@@ -309,7 +343,10 @@ class WholeTests(Base):
     def copy(self) -> None:
         """A copy of what git knows or would add here, in a repository of its own."""
         said = subprocess.run(
-            ["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard"], cwd=ROOT, capture_output=True, check=True
+            ["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard"],
+            cwd=ROOT,
+            capture_output=True,
+            check=True,
         )
         for name in said.stdout.decode().split("\0"):
             if name and (ROOT / name).is_file():
@@ -376,7 +413,9 @@ class FrameTests(Base):
 
     def fetched(self, path: pathlib.Path, digest: str, *names: str, system: str = "any") -> str:
         """The change that has checks by a fetched tool alone."""
-        entries = "".join(f"Check({name!r}, 'toml', 'python {{tool}}/tool.py {{files}}'), " for name in names or ("one",))
+        entries = "".join(
+            f"Check({name!r}, 'toml', 'python {{tool}}/tool.py {{files}}'), " for name in names or ("one",)
+        )
         tool = f"Fetched('1.2', {{{system!r}: ({path.as_uri()!r}, {digest!r})}})"
         return f"check.FETCHED = {{'tool': {tool}}}\ncheck.CHECKS = ({entries})"
 
@@ -398,7 +437,9 @@ class FrameTests(Base):
     def test_a_wrong_digest(self) -> None:
         """Nothing is unpacked, and nothing runs."""
         path, _ = self.archive()
-        self.says(self.changed(self.fetched(path, "0" * 64)), 2, "CANNOT RUN", "its SHA-256 differs. Nothing of it was used")
+        self.says(
+            self.changed(self.fetched(path, "0" * 64)), 2, "CANNOT RUN", "its SHA-256 differs. Nothing of it was used"
+        )
         self.assertFalse(self.tools.exists())
 
     def test_a_tool_that_is_not_to_be_had(self) -> None:
@@ -406,9 +447,13 @@ class FrameTests(Base):
         path, digest = self.archive()
         path.unlink()
         self.says(self.changed(self.fetched(path, digest)), 2, "CANNOT RUN", "tool could not be fetched")
-        self.says(self.changed(self.fetched(path, digest, system="none-none")), 2, "CANNOT RUN", "tool is not pinned for")
+        self.says(
+            self.changed(self.fetched(path, digest, system="none-none")), 2, "CANNOT RUN", "tool is not pinned for"
+        )
         change = "check.CHECKS = (Check('one', 'toml', 'no-such-tool {files}'), Check('two', 'toml', lambda root, files: []))"
-        self.says(self.changed(change), 2, "no-such-tool is not on this machine", "\n1 passed, 0 failed, 1 could not run")
+        self.says(
+            self.changed(change), 2, "no-such-tool is not on this machine", "\n1 passed, 0 failed, 1 could not run"
+        )
 
     def test_a_check_that_breaks_harms_no_other(self) -> None:
         """What goes wrong in one is that one's alone, and is no pass."""
@@ -460,7 +505,11 @@ class FrameTests(Base):
         git(self.root, "update-ref", "refs/remotes/origin/main", "HEAD")
         change = f"check.CHECKS = (Check('some', 'toml', {self.TELL}), Check('whole', 'toml', {self.TELL}, whole=True))"
         self.says(
-            self.changed(change, "--changed"), 0, "None of its files changed", "2 not run", "MUST NOT stand for the whole run"
+            self.changed(change, "--changed"),
+            0,
+            "None of its files changed",
+            "2 not run",
+            "MUST NOT stand for the whole run",
         )
         write(self.root, {"b.toml": "b = 2\n", "c.toml": "c = 1\n", "d.md": "One\n"})
         self.says(self.changed(change, "--changed", "some"), 1, "Got b.toml c.toml\n")
@@ -473,7 +522,8 @@ class FrameTests(Base):
     def test_a_file_with_no_suffix(self) -> None:
         """Its first line says its language."""
         write(
-            self.root, {"one": "#!/usr/bin/env bash\n", "two": "#!/bin/sh\n", "three": "#!/usr/bin/python3 -I\n", "four": "sh\n"}
+            self.root,
+            {"one": "#!/usr/bin/env bash\n", "two": "#!/bin/sh\n", "three": "#!/usr/bin/python3 -I\n", "four": "sh\n"},
         )
         change = f"check.CHECKS = (Check('sh', 'shell', {self.TELL}), Check('py', 'python', {self.TELL}))"
         self.says(self.changed(change), 1, "Got one two\n", "Got three\n")
@@ -510,7 +560,9 @@ def main() -> int:
             )
             for text in wrong:
                 print(text)
-    print(f"{len(asked) - bad - skipped} passed, {bad} failed, {skipped} skipped, in {time.monotonic() - began:.0f} seconds")
+    print(
+        f"{len(asked) - bad - skipped} passed, {bad} failed, {skipped} skipped, in {time.monotonic() - began:.0f} seconds"
+    )
     return 1 if bad else 0
 
 

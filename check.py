@@ -4,6 +4,7 @@
 #   "cfn-lint==1.64.0",
 #   "jsonschema==4.26.0",
 #   "markdown-it-py==4.4.0",
+#   "ruff==0.17.8",
 #   "rumdl==0.4.4",
 #   "shellcheck-py==0.12.0.1",
 #   "shfmt-py==4.3.0",
@@ -138,7 +139,9 @@ def json_lint(root: pathlib.Path, files: list[str]) -> list[str]:
 
     for name in files:
         try:
-            read[name] = json.loads((root / name).read_bytes().decode(), object_pairs_hook=once, parse_constant=no_number)
+            read[name] = json.loads(
+                (root / name).read_bytes().decode(), object_pairs_hook=once, parse_constant=no_number
+            )
         except ValueError as error:
             said.append(f"{name}: {error}")
     # The draft's own schema lets a word pass that it does not know, such as `propertis`. This one refuses it at any depth.
@@ -183,7 +186,9 @@ def markdown_shown(root: pathlib.Path, files: list[str]) -> list[str]:
         for block in reader.parse((root / name).read_text(encoding="utf-8")):
             for part in [block] if block.type == "html_block" else block.children or []:
                 line = (block.map or [0])[0] + 1
-                if part.type in {"html_block", "html_inline"} and not re.match(r"(?s)<!--.*-->|<a id=|</a>", part.content):
+                if part.type in {"html_block", "html_inline"} and not re.match(
+                    r"(?s)<!--.*-->|<a id=|</a>", part.content
+                ):
                     said.append(f"{name}:{line}: Not shown, since it reads as HTML: {part.content.strip()[:80]}")
                 if part.type == "text" and "**" in part.content:
                     said.append(f"{name}:{line}: `**` with no partner: {part.content[:80]}")
@@ -273,7 +278,9 @@ FETCHED: Mapping[str, Fetched] = {
     ),
 }
 
-OLD_TEMPLATES = {"crates/agentspace-sync/tests/fixtures/*": "Templates as they were at a commit, which a test compares with"}
+OLD_TEMPLATES = {
+    "crates/agentspace-sync/tests/fixtures/*": "Templates as they were at a commit, which a test compares with"
+}
 # The files under box/ that shfmt would lay out anew. The other nine are read.
 AS_THEY_ARE = dict.fromkeys(
     (
@@ -291,7 +298,12 @@ AS_THEY_ARE = dict.fromkeys(
 # Offline and without its cache, Tombi has the schemas that are built into it, on every machine the same.
 TOMBI = "{tombi}/tombi %s --offline --no-cache --error-on-warnings {files}"
 
+RUFF_SETTINGS = {
+    "ruff.toml": "Tombi has no schema of it built in, and Ruff itself refuses a setting that it does not know"
+}
+
 CHECKS: tuple[Check, ...] = (
+    Check("python format", "python", "ruff format --no-cache --check --diff --config {home}/ruff.toml {files}"),
     Check("shell lint", "shell", "shellcheck --rcfile {home}/.shellcheckrc --external-sources {files}"),
     Check(
         "shell format",
@@ -306,8 +318,8 @@ CHECKS: tuple[Check, ...] = (
         "cfn-lint --config-file {home}/.cfnlintrc --non-zero-exit-code informational -- {files}",
         {**OLD_TEMPLATES, ".yamllint.yaml": "Settings, and no template"},
     ),
-    Check("toml lint", "toml", TOMBI % "lint"),
-    Check("toml format", "toml", TOMBI % "format --check --diff"),
+    Check("toml lint", "toml", TOMBI % "lint", RUFF_SETTINGS),
+    Check("toml format", "toml", TOMBI % "format --check --diff", RUFF_SETTINGS),
     Check("json lint", "json", json_lint, whole=True),
     Check(
         "markdown lint",
@@ -448,7 +460,8 @@ def run_command(root: pathlib.Path, text: str, files: list[str]) -> list[str]:
     words = shlex.split(text)
     for name in FETCHED:
         words = [
-            word.replace("{" + name + "}", str(fetched_folder(name))) if "{" + name + "}" in word else word for word in words
+            word.replace("{" + name + "}", str(fetched_folder(name))) if "{" + name + "}" in word else word
+            for word in words
         ]
     words = [word.replace("{home}", str(HOME)) for word in words]
     # The tools of this program's own environment come first, so that no other version on the machine is used.
@@ -494,7 +507,11 @@ def run_check(check: Check, root: pathlib.Path, kinds: Mapping[str, list[str]], 
     """Runs one check. Whatever goes wrong in it fails it, and never the others."""
     names = kinds.get(check.kind, [])
     files = [name for name in names if not any(fnmatch.fnmatch(name, p) for p in check.skip)]
-    stale = [f"Leaves out {p}, and no {check.kind} file is there any more" for p in check.skip if not fnmatch.filter(names, p)]
+    stale = [
+        f"Leaves out {p}, and no {check.kind} file is there any more"
+        for p in check.skip
+        if not fnmatch.filter(names, p)
+    ]
     if check.only and check.only != SYSTEM:
         return Result(check, "Not run", 0, len(files), [f"Its tool exists for {check.only} alone"])
     if not files:
@@ -518,10 +535,14 @@ def run_check(check: Check, root: pathlib.Path, kinds: Mapping[str, list[str]], 
 def main() -> int:
     """Runs the checks that were asked for, and says how each went."""
     parser = argparse.ArgumentParser(description="Runs every linter, formatter and type checker of agentspace.")
-    parser.add_argument("names", nargs="*", help="the first word or words of a check's name; every check when none is given")
+    parser.add_argument(
+        "names", nargs="*", help="the first word or words of a check's name; every check when none is given"
+    )
     parser.add_argument("--changed", action="store_true", help="read only the files that differ from origin/main")
     parser.add_argument("--list", action="store_true", help="say the checks and run none")
-    parser.add_argument("--root", type=pathlib.Path, default=HOME, help="the folder whose files are read (default: this file's)")
+    parser.add_argument(
+        "--root", type=pathlib.Path, default=HOME, help="the folder whose files are read (default: this file's)"
+    )
     asked = parser.parse_args()
     if isinstance(sys.stdout, io.TextIOWrapper):  # The same on Windows, which has other line ends and fewer letters.
         sys.stdout.reconfigure(encoding="utf-8", newline="\n")
@@ -555,7 +576,9 @@ def main() -> int:
     began = time.monotonic()
     results = []
     with concurrent.futures.ThreadPoolExecutor(max_workers=os.cpu_count()) as pool:
-        for future in concurrent.futures.as_completed([pool.submit(run_check, c, root, kinds, changed) for c in checks]):
+        for future in concurrent.futures.as_completed(
+            [pool.submit(run_check, c, root, kinds, changed) for c in checks]
+        ):
             result = future.result()
             results.append(result)
             print(f"{result.state:<10} {result.seconds:5.1f}s  {result.check.name}, {result.count} files", flush=True)

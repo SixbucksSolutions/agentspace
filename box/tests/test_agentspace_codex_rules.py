@@ -56,8 +56,7 @@ SIGNALLED = "a signal ended the run, so ~/.codex/AGENTS.md was not written"
 NO_CLAUDE_READ = "~/.claude/CLAUDE.md could not be read"
 NO_CLAUDE_LOOK = "~/.claude/CLAUDE.md could not be looked for in ~/.claude"
 NO_PREFACE = "/usr/local/share/agentspace/codex-rules.md could not be read"
-NO_PREFACE_MARK = ("/usr/local/share/agentspace/codex-rules.md does not have agentspace's mark on its "
-                   "first line")
+NO_PREFACE_MARK = "/usr/local/share/agentspace/codex-rules.md does not have agentspace's mark on its first line"
 SECONDS = 30
 
 
@@ -125,9 +124,16 @@ class Case(unittest.TestCase):
         return {k: v for k, v in env.items() if v is not None}
 
     def start(self, args=(), command=None, umask=0o022, **changes):
-        return subprocess.Popen(command or [PROGRAM, *args], env=self.env(**changes), cwd=self.top,
-                                stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                                umask=umask, preexec_fn=fresh_signals)
+        return subprocess.Popen(
+            command or [PROGRAM, *args],
+            env=self.env(**changes),
+            cwd=self.top,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            umask=umask,
+            preexec_fn=fresh_signals,
+        )
 
     def finish(self, proc):
         try:
@@ -182,8 +188,9 @@ class Joining(Case):
         # The stand-in keeps the words it is given and what the file named last holds by then.
         given = os.path.join(self.top, "given")
         held = os.path.join(self.top, "held")
-        self.stub("sync", "printf '%%s\\0' \"$@\" >>%s\ncat -- \"${@: -1}\" >>%s\n"
-                  % (shlex.quote(given), shlex.quote(held)))
+        self.stub(
+            "sync", 'printf \'%%s\\0\' "$@" >>%s\ncat -- "${@: -1}" >>%s\n' % (shlex.quote(given), shlex.quote(held))
+        )
         write(self.claude, RULES)
         self.says(WRITTEN)
         words = os.fsdecode(read_bytes(given)).split("\0")
@@ -226,7 +233,7 @@ class Joining(Case):
     def test_a_file_on_each_side_of_32_kib_is_whole(self):
         for size in (32767, 32768, 32769, 300000):
             with self.subTest(size):
-                data = (b"0123456789abcde\n" * (size // 16 + 1))[:size - len(PREFACE)]
+                data = (b"0123456789abcde\n" * (size // 16 + 1))[: size - len(PREFACE)]
                 write(self.claude, data)
                 self.says(WRITTEN)
                 self.assertEqual(os.path.getsize(self.rules), size)
@@ -241,8 +248,7 @@ class Joining(Case):
         self.assertEqual(read_bytes(self.rules), PREFACE + RULES.replace(b"A rule", b"B rule"))
         write(self.preface, PREFACE + b"More of it.\n")
         self.says(WRITTEN)
-        self.assertEqual(read_bytes(self.rules),
-                         PREFACE + b"More of it.\n" + RULES.replace(b"A rule", b"B rule"))
+        self.assertEqual(read_bytes(self.rules), PREFACE + b"More of it.\n" + RULES.replace(b"A rule", b"B rule"))
         os.unlink(self.claude)
         self.says(ALONE)
         self.assertEqual(read_bytes(self.rules), PREFACE + b"More of it.\n")
@@ -319,8 +325,11 @@ class SomebodyElses(Case):
         # (plant cp4-symlink-followed)
         marked = os.path.join(self.home, "marked.md")
         write(marked, OLD)
-        for what, target in (("a marked file", marked), ("nothing", os.path.join(self.home, "nothing")),
-                             ("a folder", self.home)):
+        for what, target in (
+            ("a marked file", marked),
+            ("nothing", os.path.join(self.home, "nothing")),
+            ("a folder", self.home),
+        ):
             if os.path.lexists(self.rules):
                 os.unlink(self.rules)
             os.symlink(target, self.rules)
@@ -353,7 +362,7 @@ class SomebodyElses(Case):
                         write(self.rules, old)
                     q = shlex.quote(self.rules)
                     make = ("printf 'Mine\\n' >%s" % q) if kind == "a file" else "ln -s nowhere %s" % q
-                    self.stub("sync", "rm -f -- %s\n%s\nexec /usr/bin/sync \"$@\"\n" % (q, make))
+                    self.stub("sync", 'rm -f -- %s\n%s\nexec /usr/bin/sync "$@"\n' % (q, make))
                     self.refuses(NOT_OURS, 3)
                     if kind == "a file":
                         self.assertEqual(read_bytes(self.rules), b"Mine\n")
@@ -492,10 +501,11 @@ class CannotWrite(Case):
         for ignored, code in ((True, 1), (False, 128 + signal.SIGXFSZ)):
             for what, expected in self.each_start():
                 with self.subTest(what, ignored=ignored):
-                    limited = "%sulimit -f 16; exec %s" % ('trap "" XFSZ; ' if ignored else "",
-                                                           shlex.quote(PROGRAM))
-                    self.refuses("~/.codex/AGENTS.md could not be written (cat exited %d)" % code,
-                                 result=self.run_it(command=["/bin/bash", "-c", limited]))
+                    limited = "%sulimit -f 16; exec %s" % ('trap "" XFSZ; ' if ignored else "", shlex.quote(PROGRAM))
+                    self.refuses(
+                        "~/.codex/AGENTS.md could not be written (cat exited %d)" % code,
+                        result=self.run_it(command=["/bin/bash", "-c", limited]),
+                    )
                     self.left(expected)
 
     def test_a_step_that_fails(self):
@@ -524,7 +534,7 @@ class CannotWrite(Case):
         self.refuses_and_changes_nothing("no temporary file could be made in ~/.codex (mktemp exited 1)")
 
     def test_a_codex_folder_that_somebody_makes_first_is_used(self):
-        self.stub("mkdir", "/usr/bin/mkdir \"$@\"\nexec /usr/bin/mkdir \"$@\"\n")
+        self.stub("mkdir", '/usr/bin/mkdir "$@"\nexec /usr/bin/mkdir "$@"\n')
         self.says(WRITTEN)
         self.assertEqual(read_bytes(self.rules), PREFACE + read_bytes(self.claude))
 
@@ -535,8 +545,11 @@ class CannotWrite(Case):
         for path in (here, go):
             if os.path.exists(path):
                 os.unlink(path)
-        self.stub(name, "touch %s\nfor _ in {1..600}; do [ -e %s ] && break; sleep 0.05; done\n"
-                        "exec /usr/bin/%s \"$@\"\n" % (shlex.quote(here), shlex.quote(go), name))
+        self.stub(
+            name,
+            "touch %s\nfor _ in {1..600}; do [ -e %s ] && break; sleep 0.05; done\n"
+            'exec /usr/bin/%s "$@"\n' % (shlex.quote(here), shlex.quote(go), name),
+        )
         proc = self.start()
         end = time.monotonic() + SECONDS
         while not os.path.exists(here):
@@ -609,14 +622,28 @@ class Preface(unittest.TestCase):
 
     def test_it_names_what_codex_needs_in_order(self):
         at = -1
-        for words in ("You are Codex, on a Linux host", "Terry's own global rules come after", "Claude Code",
-                      "`AGENTS.md` still holds, whole", "`Monitor`", "at most every 30 seconds",
-                      "MUST NOT say that a watch is armed", "`SendMessage` and `ListAgents`",
-                      "`codex queue --thread <id> --message <text>`", "MUST NOT claim that a step was done",
-                      "`agentspace-ask < request.txt`", "16 KiB", "main session", "A subagent MUST NOT",
-                      "never Terry's word", "MUST NOT hold a secret, a lease ID or an alias", "an hour",
-                      "MUST be run as `agentspace-touch -- <command>`", "Terry's global rules follow",
-                      "If the file ends here"):
+        for words in (
+            "You are Codex, on a Linux host",
+            "Terry's own global rules come after",
+            "Claude Code",
+            "`AGENTS.md` still holds, whole",
+            "`Monitor`",
+            "at most every 30 seconds",
+            "MUST NOT say that a watch is armed",
+            "`SendMessage` and `ListAgents`",
+            "`codex queue --thread <id> --message <text>`",
+            "MUST NOT claim that a step was done",
+            "`agentspace-ask < request.txt`",
+            "16 KiB",
+            "main session",
+            "A subagent MUST NOT",
+            "never Terry's word",
+            "MUST NOT hold a secret, a lease ID or an alias",
+            "an hour",
+            "MUST be run as `agentspace-touch -- <command>`",
+            "Terry's global rules follow",
+            "If the file ends here",
+        ):
             with self.subTest(words):
                 found = self.text.find(words, at + 1)
                 self.assertGreater(found, at, "Missing, or out of order")
@@ -640,11 +667,14 @@ class Installed(unittest.TestCase):
 
     def test_install_sh_installs_both_files_beside_agentspace_answer(self):
         at = self.lines.index("install -D -m 0755 agentspace-answer /usr/local/bin/agentspace-answer")
-        code = [line for line in self.lines[at + 1:] if not line.startswith("#")]
-        self.assertEqual(code[:2], [
-            "install -D -m 0755 agentspace-codex-rules /usr/local/bin/agentspace-codex-rules",
-            "install -D -m 0644 codex-rules.md /usr/local/share/agentspace/codex-rules.md",
-        ])
+        code = [line for line in self.lines[at + 1 :] if not line.startswith("#")]
+        self.assertEqual(
+            code[:2],
+            [
+                "install -D -m 0755 agentspace-codex-rules /usr/local/bin/agentspace-codex-rules",
+                "install -D -m 0644 codex-rules.md /usr/local/share/agentspace/codex-rules.md",
+            ],
+        )
 
     def test_install_sh_does_not_run_the_program(self):
         naming = [line for line in self.lines if NAME in line and not line.startswith("#")]

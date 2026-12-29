@@ -61,10 +61,24 @@ REPOSITORY = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?/[A-Za-z0
 ROOT_DEVICE = "/dev/sda1"
 # gp3's own speed, which the plain arm's boot volume is to have.
 LEAST_IOPS, LEAST_MBPS = 3000, 125
-CODES = ("internal", "usage", "invalid_value", "out_of_range", "not_found", "invalid_state", "sign_in_expired",
-         "unknown_project")
-REASONS = ("no_capacity", "unsupported_platform", "unsupported_size", "unsupported_profile", "unsupported_disk",
-           "plan_too_large")
+CODES = (
+    "internal",
+    "usage",
+    "invalid_value",
+    "out_of_range",
+    "not_found",
+    "invalid_state",
+    "sign_in_expired",
+    "unknown_project",
+)
+REASONS = (
+    "no_capacity",
+    "unsupported_platform",
+    "unsupported_size",
+    "unsupported_profile",
+    "unsupported_disk",
+    "plan_too_large",
+)
 # A test's seams alone: how long a host is waited for, what the pauses are multiplied by, and where the installed
 # programs are.
 LIMIT = float(os.environ.get("FIRST_SETUP_LIMIT") or 1800)
@@ -72,10 +86,35 @@ PAUSE = float(os.environ.get("FIRST_SETUP_PAUSE") or 1)
 
 # The parts of a set-up that a Windows host alone has. Its parts run side by side.
 WINDOWS_PARTS = {"powershell-7", "git", "uv", "claude-code", "node", "gh", "cloudwatch", "tools"}
-STEPS = ["deploy_s", "start_s", "boot_disk_s", "sync_s", "bootstrap_s", "gpu_s", "resync_s", "record_s", "place_s",
-         "run_s"]
-COLUMNS = ["pair", "system", "arm", "project", "first_of_pair", "started", "ready_s", *STEPS, "volume_iops",
-           "volume_mbps", "target_iops", "target_mbps", "counted", "why", "note"]
+STEPS = [
+    "deploy_s",
+    "start_s",
+    "boot_disk_s",
+    "sync_s",
+    "bootstrap_s",
+    "gpu_s",
+    "resync_s",
+    "record_s",
+    "place_s",
+    "run_s",
+]
+COLUMNS = [
+    "pair",
+    "system",
+    "arm",
+    "project",
+    "first_of_pair",
+    "started",
+    "ready_s",
+    *STEPS,
+    "volume_iops",
+    "volume_mbps",
+    "target_iops",
+    "target_mbps",
+    "counted",
+    "why",
+    "note",
+]
 
 
 class Refused(Exception):
@@ -127,9 +166,17 @@ def run(arguments, seconds, words, stoppable=True):
     group = {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP} if WINDOWS else {"start_new_session": True}
     env = dict(os.environ, AWS_PAGER="", AWS_CLI_OUTPUT_ENCODING="UTF-8")
     try:
-        child = subprocess.Popen([str(a) for a in arguments], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                                 stderr=subprocess.PIPE, env=env, text=True, encoding="utf-8", errors="replace",
-                                 **group)
+        child = subprocess.Popen(
+            [str(a) for a in arguments],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            env=env,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            **group,
+        )
     except OSError:
         raise Missed(f"{words}: the program could not be started") from None
     end = time.monotonic() + seconds
@@ -204,6 +251,7 @@ class Host:
 # What is read on the laptop
 # ---------------------------------------------------------------------------------------------------------
 
+
 def read_shared(path):
     """A file's bytes, opened so that the programs that replace it are never held back (docs/state.md)."""
     if not WINDOWS:
@@ -213,8 +261,15 @@ def read_shared(path):
     from ctypes import wintypes
 
     kernel = ctypes.WinDLL("kernel32", use_last_error=True)
-    kernel.CreateFileW.argtypes = [wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, wintypes.LPVOID,
-                                   wintypes.DWORD, wintypes.DWORD, wintypes.HANDLE]
+    kernel.CreateFileW.argtypes = [
+        wintypes.LPCWSTR,
+        wintypes.DWORD,
+        wintypes.DWORD,
+        wintypes.LPVOID,
+        wintypes.DWORD,
+        wintypes.DWORD,
+        wintypes.HANDLE,
+    ]
     kernel.CreateFileW.restype = wintypes.HANDLE
     # Read access; read, write and delete sharing; an existing file.
     handle = kernel.CreateFileW(str(path), 0x80000000, 7, None, 3, 0x80, None)
@@ -303,18 +358,33 @@ def step_times(lines):
         if WINDOWS_PARTS & part.keys():
             synced = strapped = resynced = None
     recorded, placed = at("record", "done"), at("place", "done")
-    return {"deploy_s": took(begun, deployed), "start_s": took(deployed, started), "boot_disk_s": took(started, boot),
-            "sync_s": took(boot or started, synced), "bootstrap_s": took(synced, strapped),
-            "gpu_s": took(before_gpu, gpu) if at("gpu", "begun") else "none",
-            "resync_s": took(gpu or strapped, resynced), "record_s": took(before_record, recorded),
-            "place_s": took(recorded, placed), "run_s": took(begun, at("run", "done"))}
+    return {
+        "deploy_s": took(begun, deployed),
+        "start_s": took(deployed, started),
+        "boot_disk_s": took(started, boot),
+        "sync_s": took(boot or started, synced),
+        "bootstrap_s": took(synced, strapped),
+        "gpu_s": took(before_gpu, gpu) if at("gpu", "begun") else "none",
+        "resync_s": took(gpu or strapped, resynced),
+        "record_s": took(before_record, recorded),
+        "place_s": took(recorded, placed),
+        "run_s": took(begun, at("run", "done")),
+    }
 
 
 def failed_step(lines):
     """The first step that failed or was refused, by its name alone."""
     for _, step, outcome, _ in lines:
-        if outcome in ("failed", "refused") and step not in ("resync", "boot-disk", "note", "quick", "tailscale",
-                                                             "place", "success", "name"):
+        if outcome in ("failed", "refused") and step not in (
+            "resync",
+            "boot-disk",
+            "note",
+            "quick",
+            "tailscale",
+            "place",
+            "success",
+            "name",
+        ):
             name = step if re.fullmatch(r"[a-z-]{1,20}", step) else "another"
             if name == "deploy":
                 return f"its log says the deploy step {outcome}; a stack that AWS refuses is a finding about v1.16 (G6)"
@@ -324,6 +394,7 @@ def failed_step(lines):
 
 def log_problems(host, lines):
     """What of G5 the log does not show."""
+
     def count(step, outcome):
         return sum(1 for line in lines if line[1] == step and line[2] == outcome)
 
@@ -374,8 +445,9 @@ def volume_figures(host, lines):
 
     def ask(operation, member, *filters):
         words = f"ec2 {operation}"
-        code, out, _ = run([aws_program(), "ec2", operation, "--region", region, "--output", "json", "--filters",
-                            *filters], 120, words)
+        code, out, _ = run(
+            [aws_program(), "ec2", operation, "--region", region, "--output", "json", "--filters", *filters], 120, words
+        )
         if code != 0:
             raise Missed(f"{words}: exit {code}")
         try:
@@ -386,8 +458,12 @@ def volume_figures(host, lines):
             raise Missed(f"{words}: its answer is not of the form expected") from None
         return items
 
-    volumes = ask("describe-volumes", "Volumes", f"Name=attachment.instance-id,Values={instance}",
-                  f"Name=attachment.device,Values={ROOT_DEVICE}")
+    volumes = ask(
+        "describe-volumes",
+        "Volumes",
+        f"Name=attachment.instance-id,Values={instance}",
+        f"Name=attachment.device,Values={ROOT_DEVICE}",
+    )
     if len(volumes) != 1:
         raise Missed(f"AWS gives {len(volumes)} boot volumes, not one")
     volume, iops, mbps = volumes[0].get("VolumeId"), volumes[0].get("Iops"), volumes[0].get("Throughput")
@@ -395,13 +471,21 @@ def volume_figures(host, lines):
         raise Missed("AWS's answer names no volume")
     if volumes[0].get("VolumeType") != "gp3" or type(iops) is not int or type(mbps) is not int:
         raise Missed("AWS's answer is not a gp3 volume with its figures")
-    changes = [change for change in ask("describe-volumes-modifications", "VolumesModifications",
-                                        f"Name=volume-id,Values={volume}")
-               if change.get("ModificationState") != "failed"]
-    targets = [max((c[key] for c in changes if type(c.get(key)) is int), default=None)
-               for key in ("TargetIops", "TargetThroughput")]
-    figures = {"volume_iops": iops, "volume_mbps": mbps, "target_iops": "" if targets[0] is None else targets[0],
-               "target_mbps": "" if targets[1] is None else targets[1]}
+    changes = [
+        change
+        for change in ask("describe-volumes-modifications", "VolumesModifications", f"Name=volume-id,Values={volume}")
+        if change.get("ModificationState") != "failed"
+    ]
+    targets = [
+        max((c[key] for c in changes if type(c.get(key)) is int), default=None)
+        for key in ("TargetIops", "TargetThroughput")
+    ]
+    figures = {
+        "volume_iops": iops,
+        "volume_mbps": mbps,
+        "target_iops": "" if targets[0] is None else targets[0],
+        "target_mbps": "" if targets[1] is None else targets[1],
+    }
     most = (max(iops, targets[0] or 0), max(mbps, targets[1] or 0))
     problems = []
     if host.arm == "plain":
@@ -413,8 +497,10 @@ def volume_figures(host, lines):
         lines_asked = [asked(line) for line in lines if line[1] == "boot-disk" and line[2] == "raised"]
         wanted = lines_asked[0] if lines_asked and lines_asked[0] else (LEAST_IOPS + 1, LEAST_MBPS + 1)
         if most[0] < wanted[0] or most[1] < wanted[1]:
-            problems.append(f"AWS has its boot volume at, or changing to, {most[0]} IOPS and {most[1]} MiB/s, "
-                            "which is less than the raise asks")
+            problems.append(
+                f"AWS has its boot volume at, or changing to, {most[0]} IOPS and {most[1]} MiB/s, "
+                "which is less than the raise asks"
+            )
     return figures, problems
 
 
@@ -422,10 +508,21 @@ def volume_figures(host, lines):
 # One host
 # ---------------------------------------------------------------------------------------------------------
 
+
 def wait_ready(host, begun):
     """`lease create --wait`, then `lease get --wait` until the limit. The lease's ID, once it is ready."""
-    arguments = ["create", "--project", host.project, "--platform", host.platform, "--size", host.size, "--ttl", "2h",
-                 "--wait"]
+    arguments = [
+        "create",
+        "--project",
+        host.project,
+        "--platform",
+        host.platform,
+        "--size",
+        host.size,
+        "--ttl",
+        "2h",
+        "--wait",
+    ]
     host.lease_asked = True
     last = time.monotonic()
     answer = lease(host.folder, arguments, LIMIT + 60)
@@ -472,9 +569,15 @@ def release(host, identity=None, stoppable=True):
     """Releases the host's leases that are still held. Its project is one of this test's own."""
     if not PROJECT.fullmatch(host.project):
         raise Missed("not a project of this test")
-    held = [identity] if identity else [
-        one["id"] for one in lease(host.folder, ["list", "--project", host.project], 300, stoppable).get("leases", [])
-        if one.get("project") == host.project and one.get("state") in ("ready", "pending", "expired")]
+    held = (
+        [identity]
+        if identity
+        else [
+            one["id"]
+            for one in lease(host.folder, ["list", "--project", host.project], 300, stoppable).get("leases", [])
+            if one.get("project") == host.project and one.get("state") in ("ready", "pending", "expired")
+        ]
+    )
     for one in held:
         lease(host.folder, ["release", one], 300, stoppable)
     host.released = True
@@ -484,9 +587,14 @@ def measure(host, delay, write):
     if STOP.wait(delay):
         return
     row = dict.fromkeys(COLUMNS, "")
-    row.update(pair=host.word, system=host.platform, arm=host.arm, project=host.project,
-               first_of_pair="yes" if host.first else "no",
-               started=datetime.datetime.now().astimezone().isoformat(timespec="seconds"))
+    row.update(
+        pair=host.word,
+        system=host.platform,
+        arm=host.arm,
+        project=host.project,
+        first_of_pair="yes" if host.first else "no",
+        started=datetime.datetime.now().astimezone().isoformat(timespec="seconds"),
+    )
     problems, notes, identity = [], [], None
     try:
         say(f"{clock()}  {host.name}  started")
@@ -523,19 +631,21 @@ def measure(host, delay, write):
             pass  # The end of the run releases it.
         except Exception as why:
             notes.append("its release failed, and is tried again at the end")
-            say(f"{clock()}  {host.name}  release not done: "
-                f"{why if isinstance(why, Missed) else type(why).__name__}")
+            say(f"{clock()}  {host.name}  release not done: {why if isinstance(why, Missed) else type(why).__name__}")
     host.counted = not problems
     row.update(counted="yes" if host.counted else "no", why="; ".join(problems), note="; ".join(dict.fromkeys(notes)))
     write(row)
     host.done = True
-    say(f"{clock()}  {host.name}  {'counts' if host.counted else 'does not count: ' + row['why']}"
-        f"{'  (' + row['note'] + ')' if row['note'] else ''}")
+    say(
+        f"{clock()}  {host.name}  {'counts' if host.counted else 'does not count: ' + row['why']}"
+        f"{'  (' + row['note'] + ')' if row['note'] else ''}"
+    )
 
 
 # ---------------------------------------------------------------------------------------------------------
 # The verdict
 # ---------------------------------------------------------------------------------------------------------
+
 
 def read_rows(path):
     with open(path, newline="", encoding="utf-8") as file:
@@ -552,8 +662,14 @@ def next_pair(rows, platform):
 
 def judge(rows, platform):
     """One system's figures and verdict. Times are kept in whole tenths, so that 10% is exactly 10%."""
-    times = {arm: [max(1, round(float(row["ready_s"]) * 10)) for row in rows
-                   if row["system"] == platform and row["arm"] == arm and row["counted"] == "yes"] for arm in ARMS}
+    times = {
+        arm: [
+            max(1, round(float(row["ready_s"]) * 10))
+            for row in rows
+            if row["system"] == platform and row["arm"] == arm and row["counted"] == "yes"
+        ]
+        for arm in ARMS
+    }
     told = {f"{arm}_times_s": [t / 10 for t in times[arm]] for arm in ARMS}
     for arm in ARMS:
         if times[arm]:
@@ -566,10 +682,17 @@ def judge(rows, platform):
     wide = [arm for arm in ARMS if times[arm] and max(times[arm]) * 10 > min(times[arm]) * 11]
     if fewest < 2 or (wide and fewest < 3):
         word = next_pair(rows, platform)
-        why = ("an arm has fewer than two counted hosts" if fewest < 2 else
-               f"two hosts of the {' and '.join(wide)} arm differ by more than 10%")
-        told.update(verdict="open", next_pair=word, text=f"No verdict yet: {why}. Another pair is needed" +
-                    (f": {word}" if word else ", and every number of this system is used"))
+        why = (
+            "an arm has fewer than two counted hosts"
+            if fewest < 2
+            else f"two hosts of the {' and '.join(wide)} arm differ by more than 10%"
+        )
+        told.update(
+            verdict="open",
+            next_pair=word,
+            text=f"No verdict yet: {why}. Another pair is needed"
+            + (f": {word}" if word else ", and every number of this system is used"),
+        )
     elif sum(plain) * len(raised) * 10 > sum(raised) * len(plain) * 11:
         told.update(verdict="stays", text=f"Slower: the step stays for {platform}")
     else:
@@ -595,8 +718,10 @@ def print_verdict(rows):
         for arm in ARMS:
             times = told[f"{arm}_times_s"]
             spread = f"{told[f'{arm}_spread_percent']:.1f}%" if times else "-"
-            say(f"{platform:14} {arm:6} {len(times):<6} {told.get(f'{arm}_mean_s', '-')!s:7} {spread:7} "
-                f"{' '.join(f'{t:.1f}' for t in times)}".rstrip())
+            say(
+                f"{platform:14} {arm:6} {len(times):<6} {told.get(f'{arm}_mean_s', '-')!s:7} {spread:7} "
+                f"{' '.join(f'{t:.1f}' for t in times)}".rstrip()
+            )
         ratio = told.get("plain_over_raise_percent")
         if ratio is not None:
             say(f"  The plain mean is {ratio:.2f}% of the raise mean")
@@ -609,20 +734,35 @@ def print_verdict(rows):
         say(f"{'System':14} {'Arm':6} " + " ".join(f"{step[:-2]:>9}" for step in STEPS))
         for platform in found:
             for arm in ARMS:
-                of = [row for row in rows
-                      if row["system"] == platform and row["arm"] == arm and row["counted"] == "yes"]
-                say(f"{platform:14} {arm:6} " + " ".join(
-                    f"{mean([int(row[step]) for row in of if row[step].lstrip('-').isdigit()]):>9}"
-                    for step in STEPS))
+                of = [
+                    row for row in rows if row["system"] == platform and row["arm"] == arm and row["counted"] == "yes"
+                ]
+                say(
+                    f"{platform:14} {arm:6} "
+                    + " ".join(
+                        f"{mean([int(row[step]) for row in of if row[step].lstrip('-').isdigit()]):>9}"
+                        for step in STEPS
+                    )
+                )
     say("")
-    say(json.dumps({"verdicts": {platform: {key: value for key, value in told.items() if key != "text"}
-                                 for platform, told in found.items()}}, separators=(",", ":")))
+    say(
+        json.dumps(
+            {
+                "verdicts": {
+                    platform: {key: value for key, value in told.items() if key != "text"}
+                    for platform, told in found.items()
+                }
+            },
+            separators=(",", ":"),
+        )
+    )
     return [platform for platform, told in found.items() if told["verdict"] == "open"] if found else ["no rows"]
 
 
 # ---------------------------------------------------------------------------------------------------------
 # The run
 # ---------------------------------------------------------------------------------------------------------
+
 
 def preflight(given):
     """Every refusal, before anything is made. The hosts, pair by pair, and the projects to add."""
@@ -668,8 +808,9 @@ def preflight(given):
     hosts = []
     for number, word in enumerate(words):
         order = ARMS if number % 2 == 0 else ARMS[::-1]
-        hosts += [Host(word, arm, old if arm == "raise" else new, f"{word}-{arm}" in kept, arm == order[0])
-                  for arm in order]
+        hosts += [
+            Host(word, arm, old if arm == "raise" else new, f"{word}-{arm}" in kept, arm == order[0]) for arm in order
+        ]
     try:
         records, projects = listed("hosts.json", "hosts"), listed("projects.json", "projects")
     except Missed as why:
@@ -761,8 +902,10 @@ def timed_run(given, hosts):
             add_projects(hosts, given.repository)
             say(f"{clock()}  Starting {len(hosts)} hosts, {given.apart:g} s apart")
             first = time.monotonic()
-            waiting = {pool.submit(measure, host, max(0.0, first + n * given.apart - time.monotonic()), write)
-                       for n, host in enumerate(hosts)}
+            waiting = {
+                pool.submit(measure, host, max(0.0, first + n * given.apart - time.monotonic()), write)
+                for n, host in enumerate(hosts)
+            }
             beat = time.monotonic()
             while waiting:
                 done, waiting = concurrent.futures.wait(waiting, timeout=0.2)
@@ -827,8 +970,10 @@ def main():
         hosts = preflight(given)
         if given.check:
             for host in hosts:
-                say(f"Would set up {host.name}: project {host.project}, {host.platform} at {host.size}, by the "
-                    f"{'installed' if host.arm == 'raise' else 'draft'} programs{', kept' if host.keep else ''}")
+                say(
+                    f"Would set up {host.name}: project {host.project}, {host.platform} at {host.size}, by the "
+                    f"{'installed' if host.arm == 'raise' else 'draft'} programs{', kept' if host.keep else ''}"
+                )
             say(f"Every check passed for {len(hosts)} hosts. Nothing was made")
             return 0
         for name in ("SIGTERM", "SIGBREAK", "SIGINT"):

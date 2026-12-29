@@ -59,9 +59,18 @@ NEW, OLD, UNPUSHED = "a" * 40, "b" * 40, "c" * 40
 SOURCE = "ec2-stand-in"
 TOKEN = "made-up-" + secrets.token_hex(12)
 # Made up, in the shapes AWS documents.
-IDS = ("123456789012", "i-0123456789abcdef0", "vpc-0abc1234def567890", "arn:aws:iam::123456789012:role/made-up",
-       "AKIAABCDEFGHIJKLMNOP", "0f8fad5b-d9cb-469f-a165-70867728950e", "ip-10-1-2-3", "203.0.113.7", TOKEN)
-SAID_IDS = (f"account {IDS[0]} {IDS[1]} {IDS[2]} {IDS[3]} {IDS[4]} {IDS[5]} {IDS[6]} at {IDS[7]} token={TOKEN}")
+IDS = (
+    "123456789012",
+    "i-0123456789abcdef0",
+    "vpc-0abc1234def567890",
+    "arn:aws:iam::123456789012:role/made-up",
+    "AKIAABCDEFGHIJKLMNOP",
+    "0f8fad5b-d9cb-469f-a165-70867728950e",
+    "ip-10-1-2-3",
+    "203.0.113.7",
+    TOKEN,
+)
+SAID_IDS = f"account {IDS[0]} {IDS[1]} {IDS[2]} {IDS[3]} {IDS[4]} {IDS[5]} {IDS[6]} at {IDS[7]} token={TOKEN}"
 
 COMMON = r'''#!/usr/bin/python3 -I
 import base64, datetime, fcntl, json, os, re, subprocess, sys, time
@@ -133,7 +142,9 @@ def follow(child, data=None):
     return child.returncode
 '''
 
-SSH = COMMON + r'''
+SSH = (
+    COMMON
+    + r"""
 alias, command = ARGS[-2], ARGS[-1]
 if alias == "ec2-stand-in":
     sys.exit(follow(subprocess.Popen(["/bin/sh", "-c", "exec " + command], env=dict(os.environ, PATH=config()["feed_path"]))))
@@ -170,9 +181,12 @@ with open(os.path.join(home, "script.ps1"), "wb") as handle:
     handle.write(data)
 sys.exit(follow(subprocess.Popen([config()["pwsh"], "-NoProfile", "-NonInteractive", "-File",
                                   os.path.join(home, "script.ps1")], env=env, cwd=home)))
-'''
+"""
+)
 
-GIT = COMMON + r'''
+GIT = (
+    COMMON
+    + r"""
 known = ["a" * 40, "b" * 40, "c" * 40]
 command = ARGS[2]
 if command == "fetch":
@@ -187,33 +201,45 @@ elif command == "branch":
         print("  origin/main")
 else:
     sys.exit(97)
-'''
+"""
+)
 
 # git, cargo and agentspace-touch as the "host" has them.
-HOST_GIT = COMMON + r'''
+HOST_GIT = (
+    COMMON
+    + r"""
 note("host.jsonl", args=ARGS)
 if "git_fail" in config():
     print("fatal: " + config()["git_fail"], file=sys.stderr)
     sys.exit(128)
 if "clone" in ARGS:
     os.makedirs(ARGS[-1])
-'''
+"""
+)
 
-HOST_CARGO = COMMON + r'''
+HOST_CARGO = (
+    COMMON
+    + r"""
 note("host.jsonl", args=ARGS, cwd=os.path.basename(os.getcwd()), under=os.environ.get("UNDER_TOUCH", ""))
 pause(config().get("cargo_seconds", 0.2))
 if "cargo_fail" in config():
     print("error: " + config()["cargo_fail"], file=sys.stderr)
     sys.exit(101)
-'''
+"""
+)
 
-HOST_TOUCH = COMMON + r'''
+HOST_TOUCH = (
+    COMMON
+    + r"""
 words = ARGS[1:] if ARGS[:1] == ["--"] else ARGS
 note("host.jsonl", args=words)
 sys.exit(follow(subprocess.Popen(words, env=dict(os.environ, UNDER_TOUCH="yes"))))
-'''
+"""
+)
 
-CARGO = COMMON + r'''
+CARGO = (
+    COMMON
+    + r"""
 import shutil
 with open("marker.txt") as handle:
     sha = handle.read().strip()
@@ -230,25 +256,34 @@ with open("target/dist/commit.txt", "w") as handle:
     handle.write(sha)
 if config().get("cargo_link"):
     os.symlink(config()["cargo_link"], "target/linked")
-'''
+"""
+)
 
-AWS = COMMON + r'''
+AWS = (
+    COMMON
+    + r"""
 stack = ARGS[ARGS.index("--stack-name") + 1]
 note("calls.jsonl", args=ARGS[:2], userprofile=os.environ.get("USERPROFILE"))
 made_up = config().get("event", "i-0123456789abcdef0")
 print(json.dumps({"StackEvents": [
     {"Timestamp": "2026-12-28T19:14:49.000000+00:00", "LogicalResourceId": stack, "ResourceStatus": "CREATE_IN_PROGRESS"},
     {"Timestamp": "2026-12-28T19:14:59.000000+00:00", "LogicalResourceId": made_up, "ResourceStatus": "CREATE_COMPLETE"}]}))
-'''
+"""
+)
 
 # Stands for a program that MUST NOT be started.
-STUB = COMMON + r'''
+STUB = (
+    COMMON
+    + r"""
 note("calls.jsonl", args=ARGS)
 sys.exit(97)
-'''
+"""
+)
 
 # The built `agentspace` and `agentspace-operator`.
-PROG = COMMON + r'''
+PROG = (
+    COMMON
+    + r"""
 import pathlib
 H = pathlib.Path(os.environ["USERPROFILE"])
 A = H / ".agentspace"
@@ -440,7 +475,8 @@ elif ARGS[:2] == ["lease", "create"]:
     print(json.dumps(leases[-1]))
 else:
     sys.exit(97)
-'''
+"""
+)
 
 
 def base_folder():
@@ -497,8 +533,15 @@ class Lab(unittest.TestCase):
         self.addCleanup(self.end_all)  # Runs before the folder goes.
         for folder in ("stand/scripts", "stand/host", "stand/hostbin", "bin", "tmp", "ec2", "spool", "zip"):
             os.makedirs(self.path(folder))
-        for name, text in (("ssh", SSH), ("git", GIT), ("cargo", CARGO), ("aws", AWS), ("scp", STUB), ("powershell", STUB),
-                           ("pwsh", STUB)):
+        for name, text in (
+            ("ssh", SSH),
+            ("git", GIT),
+            ("cargo", CARGO),
+            ("aws", AWS),
+            ("scp", STUB),
+            ("powershell", STUB),
+            ("pwsh", STUB),
+        ):
             self.write("bin/" + name, text, 0o700)
         for name, text in (("git", HOST_GIT), ("cargo", HOST_CARGO), ("agentspace-touch", HOST_TOUCH)):
             self.write("stand/hostbin/" + name, text, 0o700)
@@ -547,13 +590,23 @@ class Lab(unittest.TestCase):
         os.replace(self.path("stand/config.new"), self.path("stand/config.json"))
 
     def env(self, **more):
-        env = {"PATH": self.path("bin") + ":/usr/bin:/bin", "HOME": self.path("real"), "USERPROFILE": self.path("real"),
-               "TMPDIR": self.path("tmp"), "LANG": "C.UTF-8", "STANDIN": self.path("stand"),
-               "WINDOWS_FLEET_SSH": self.path("bin/ssh"), "NEW_HOSTS_CARGO": self.path("bin/cargo"),
-               "NEW_HOSTS_AWS": self.path("bin/aws"), "NEW_HOSTS_ARCHIVE": "file://" + self.path("zip") + "/",
-               "NEW_HOSTS_PAUSE": self.PAUSE, "NEW_HOSTS_FREE": "1000000",
-               # A laptop's own, which no host's program may get.
-               "AGENTSPACE_STATE_DIR": self.path("never"), "AGENTSPACE_AWS_CMD": self.path("never/aws")}
+        env = {
+            "PATH": self.path("bin") + ":/usr/bin:/bin",
+            "HOME": self.path("real"),
+            "USERPROFILE": self.path("real"),
+            "TMPDIR": self.path("tmp"),
+            "LANG": "C.UTF-8",
+            "STANDIN": self.path("stand"),
+            "WINDOWS_FLEET_SSH": self.path("bin/ssh"),
+            "NEW_HOSTS_CARGO": self.path("bin/cargo"),
+            "NEW_HOSTS_AWS": self.path("bin/aws"),
+            "NEW_HOSTS_ARCHIVE": "file://" + self.path("zip") + "/",
+            "NEW_HOSTS_PAUSE": self.PAUSE,
+            "NEW_HOSTS_FREE": "1000000",
+            # A laptop's own, which no host's program may get.
+            "AGENTSPACE_STATE_DIR": self.path("never"),
+            "AGENTSPACE_AWS_CMD": self.path("never/aws"),
+        }
         env.update(more)
         return env
 
@@ -563,8 +616,9 @@ class Lab(unittest.TestCase):
         self.sequence += 1
         out = self.path("%s-%d.log" % (name, self.sequence))
         with open(out, "wb") as handle:
-            process = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=handle, stderr=subprocess.STDOUT, env=env,
-                                       cwd=self.lab)
+            process = subprocess.Popen(
+                argv, stdin=subprocess.DEVNULL, stdout=handle, stderr=subprocess.STDOUT, env=env, cwd=self.lab
+            )
         self.started.append(process)
         process.log = out
         return process
@@ -596,8 +650,16 @@ class Lab(unittest.TestCase):
                     time.sleep(0.05)
 
     def run_program(self, argv, env, text=None, seconds=90):
-        done = subprocess.run(argv, input=text if text is not None else "", capture_output=True, encoding="utf-8",
-                              errors="replace", env=env, cwd=self.lab, timeout=seconds)
+        done = subprocess.run(
+            argv,
+            input=text if text is not None else "",
+            capture_output=True,
+            encoding="utf-8",
+            errors="replace",
+            env=env,
+            cwd=self.lab,
+            timeout=seconds,
+        )
         return done.returncode, done.stdout + done.stderr
 
     def until(self, words, condition, seconds=60):
@@ -620,8 +682,10 @@ class Lab(unittest.TestCase):
             if os.path.exists(self.path("spool", name)):
                 os.remove(self.path("spool", name))
         process = self.start(self.relay_argv(*more), self.env(**env), "relay")
-        self.until("the relay's feed serves the spool",
-                   lambda: os.path.exists(self.path("spool/status.json")) or process.poll() is not None)
+        self.until(
+            "the relay's feed serves the spool",
+            lambda: os.path.exists(self.path("spool/status.json")) or process.poll() is not None,
+        )
         self.assertIsNone(process.poll(), self.read(process.log))
         return process
 
@@ -653,8 +717,13 @@ class Lab(unittest.TestCase):
         return [json.loads(x) for x in self.read(path).splitlines()] if os.path.exists(path) else []
 
     def calls(self, *words, host=None, program=None):
-        return [c for c in self.lines() if (host is None or c.get("host") == host)
-                and (program is None or c["program"] == program) and c["args"][:len(words)] == list(words)]
+        return [
+            c
+            for c in self.lines()
+            if (host is None or c.get("host") == host)
+            and (program is None or c["program"] == program)
+            and c["args"][: len(words)] == list(words)
+        ]
 
     def started_since(self, mark):
         """The programs that matter which were started after the first `mark` lines: all but git's looks."""
@@ -701,7 +770,18 @@ class Refusals(Lab):
         self.assertEqual(self.ec2("retire", ARM)[0], 0)
         self.make()
         mark = len(self.lines())
-        for name in ("agentspace", "xpired", "v%s-arm-07a" % CARD, ARM, "v0651-arm-02a/../../x", "../x", "", None, 7, ["a"]):
+        for name in (
+            "agentspace",
+            "xpired",
+            "v%s-arm-07a" % CARD,
+            ARM,
+            "v0651-arm-02a/../../x",
+            "../x",
+            "",
+            None,
+            7,
+            ["a"],
+        ):
             self.refused(mark, self.job("script", name=name, script=""))
             for act in ("size", "restart", "update", "first-work", "retire"):
                 if (act, name) != ("retire", ARM):
@@ -743,9 +823,16 @@ class Refusals(Lab):
     def test_a_commit_that_is_not_whole_or_not_on_a_branch_of_origin_is_refused(self):
         self.relay()
         mark = len(self.lines())
-        for commits, words in (([NEW[:12]], "whole"), (["main"], "whole"), ([NEW, None], "whole"), ([], "whole"),
-                               (NEW, "whole"), ([NEW] * 13, "whole"), ([UNPUSHED], "not pushed"),
-                               (["d" * 40], "no commit")):
+        for commits, words in (
+            ([NEW[:12]], "whole"),
+            (["main"], "whole"),
+            ([NEW, None], "whole"),
+            ([], "whole"),
+            (NEW, "whole"),
+            ([NEW] * 13, "whole"),
+            ([UNPUSHED], "not pushed"),
+            (["d" * 40], "no commit"),
+        ):
             self.refused(mark, self.job("make", card=CARD, systems=["arm"], commits=commits), words)
         self.assertFalse(os.path.exists(os.path.join(self.work, "h")))
         code, said = self.ec2("make", "--card", CARD, "--system", "arm", "--commit", UNPUSHED)
@@ -756,18 +843,30 @@ class Refusals(Lab):
         self.relay()
         mark = len(self.lines())
         good = dict(card=CARD, systems=["arm"], commits=[NEW])
-        for change, words in ((dict(size="3xl"), "A size is one of"), (dict(size=["m"]), "A size is one of"),
-                              (dict(systems=["sparc"]), "A system is one of"), (dict(systems="arm"), "A system is one of"),
-                              (dict(systems=[["arm"]]), "A system is one of"), (dict(systems=["arm", "arm"]), "A system"),
-                              (dict(systems=[]), "A system"), (dict(card="651"), "A card"), (dict(card=651), "A card"),
-                              (dict(card="06511"), "A card"), (dict(bare=True), "A bare host"),
-                              (dict(systems=["gpu"], bare=True), "A bare host"),
-                              (dict(systems=["win"], bare=True, size="xl"), "A bare host"),
-                              (dict(disks=["D:32"]), "A disk is"), (dict(disks=["proof:32"]), "A disk is"),
-                              (dict(disks=["made-up:31"]), "A disk is"), (dict(disks=["made-up:513"]), "A disk is"),
-                              (dict(disks="made-up:32"), "A disk is"), (dict(disks=["a-b:32 --x"]), "A disk is"),
-                              (dict(disks=["made-up:32"] * 5), "A disk is"), (dict(disks=[7]), "A disk is"),
-                              (dict(systems=["win"], bare=True, first_work=True), "A bare host")):
+        for change, words in (
+            (dict(size="3xl"), "A size is one of"),
+            (dict(size=["m"]), "A size is one of"),
+            (dict(systems=["sparc"]), "A system is one of"),
+            (dict(systems="arm"), "A system is one of"),
+            (dict(systems=[["arm"]]), "A system is one of"),
+            (dict(systems=["arm", "arm"]), "A system"),
+            (dict(systems=[]), "A system"),
+            (dict(card="651"), "A card"),
+            (dict(card=651), "A card"),
+            (dict(card="06511"), "A card"),
+            (dict(bare=True), "A bare host"),
+            (dict(systems=["gpu"], bare=True), "A bare host"),
+            (dict(systems=["win"], bare=True, size="xl"), "A bare host"),
+            (dict(disks=["D:32"]), "A disk is"),
+            (dict(disks=["proof:32"]), "A disk is"),
+            (dict(disks=["made-up:31"]), "A disk is"),
+            (dict(disks=["made-up:513"]), "A disk is"),
+            (dict(disks="made-up:32"), "A disk is"),
+            (dict(disks=["a-b:32 --x"]), "A disk is"),
+            (dict(disks=["made-up:32"] * 5), "A disk is"),
+            (dict(disks=[7]), "A disk is"),
+            (dict(systems=["win"], bare=True, first_work=True), "A bare host"),
+        ):
             self.refused(mark, self.job("make", **dict(good, **change)), words)
         self.refused(mark, self.job("size", hosts=[ARM], size=None), "A size is one of")
 
@@ -775,15 +874,20 @@ class Refusals(Lab):
         self.relay()
         self.make()
         self.conf(hold_script=[ARM])
-        script = self.start([PYTHON, "-I", self.program, "--spool", self.path("spool"), "script", ARM],
-                            self.env(HOME=self.path("ec2")), "script")
+        script = self.start(
+            [PYTHON, "-I", self.program, "--spool", self.path("spool"), "script", ARM],
+            self.env(HOME=self.path("ec2")),
+            "script",
+        )
         self.until("the script runs", lambda: self.calls("script-came"))
         mark = len(self.lines())
         self.refused(mark, self.job("restart", hosts=[ARM]), "at work already")
         code, said = self.job("retire", hosts=[ARM])
         self.assertEqual((code, "at work already" in said), (1, True), said)
         self.refused(mark, self.job("script", name=ARM, script=""), "at work already")
-        code, said = self.run_program([PYTHON, "-I", self.program, "here", "retire", ARM, "--work", self.work], self.env())
+        code, said = self.run_program(
+            [PYTHON, "-I", self.program, "here", "retire", ARM, "--work", self.work], self.env()
+        )
         self.assertEqual(code, 1, said)
         self.assertIn("in another run of this program", said)
         self.assertEqual(self.started_since(mark), [])
@@ -795,10 +899,15 @@ class Refusals(Lab):
         self.relay()
         self.make("--against", OLD)
         self.conf(hold_script=[ARM])
-        script = self.start([PYTHON, "-I", self.program, "--spool", self.path("spool"), "script", ARM],
-                            self.env(HOME=self.path("ec2")), "script")
+        script = self.start(
+            [PYTHON, "-I", self.program, "--spool", self.path("spool"), "script", ARM],
+            self.env(HOME=self.path("ec2")),
+            "script",
+        )
         self.until("the script runs", lambda: self.calls("script-came"))
-        code, said = self.run_program([PYTHON, "-I", self.program, "here", "retire", "--all", "--work", self.work], self.env())
+        code, said = self.run_program(
+            [PYTHON, "-I", self.program, "here", "retire", "--all", "--work", self.work], self.env()
+        )
         self.assertEqual(code, 1, said)
         self.assertEqual((self.retired(ARM), self.retired(ARM_B)), (False, True))
         self.write("stand/go", "")
@@ -818,14 +927,19 @@ class Refusals(Lab):
         self.assertEqual(hosts.busy, {})
 
     def test_less_free_space_than_the_laptop_must_keep_builds_nothing(self):
-        self.relay(NEW_HOSTS_FREE=str(10 ** 18))
+        self.relay(NEW_HOSTS_FREE=str(10**18))
         mark = len(self.lines())
         self.refused(mark, self.job("make", card=CARD, systems=["arm"], commits=[NEW]), "GB free")
         self.assertEqual(os.listdir(os.path.join(self.work, "b", NEW[:12])), [])
         self.assertFalse(os.path.exists(os.path.join(self.work, "h")))
 
     def test_without_the_include_line_at_the_top_the_relay_does_not_start(self):
-        for text in ("Host made-up\n  User x\n", "Host made-up\n  Include agentspace.d/*\n", "# Include agentspace.d/*\n", None):
+        for text in (
+            "Host made-up\n  User x\n",
+            "Host made-up\n  Include agentspace.d/*\n",
+            "# Include agentspace.d/*\n",
+            None,
+        ):
             if text is None:
                 os.remove(self.path("real/.ssh/config"))
             else:
@@ -841,9 +955,13 @@ class Refusals(Lab):
         with open(self.path("real/.ssh/config"), "a") as handle:
             handle.write("Host other\n")
         mark = len(self.lines())
-        for act, members in (("make", dict(card=CARD, systems=["arm"], commits=[NEW])), ("restart", dict(hosts=[ARM])),
-                             ("size", dict(hosts=[ARM], size="l")), ("script", dict(name=ARM, script="")),
-                             ("first-work", dict(hosts=[ARM]))):
+        for act, members in (
+            ("make", dict(card=CARD, systems=["arm"], commits=[NEW])),
+            ("restart", dict(hosts=[ARM])),
+            ("size", dict(hosts=[ARM], size="l")),
+            ("script", dict(name=ARM, script="")),
+            ("first-work", dict(hosts=[ARM])),
+        ):
             code, text = self.job(act, **members)
             self.assertEqual(code, -2, text)
             self.assertIn("ssh configuration has changed", text)
@@ -852,18 +970,39 @@ class Refusals(Lab):
         self.assertEqual(self.ec2("retire", ARM)[0], 0)
 
     def test_a_cut_or_foreign_hosts_file_is_refused(self):
-        entry = {"project": ARM, "system": "arm", "platform": "linux/arm64", "commit": NEW, "size": "m", "bare": False,
-                 "state": "made", "made": "2026-12-28T12:00:00+00:00"}
+        entry = {
+            "project": ARM,
+            "system": "arm",
+            "platform": "linux/arm64",
+            "commit": NEW,
+            "size": "m",
+            "bare": False,
+            "state": "made",
+            "made": "2026-12-28T12:00:00+00:00",
+        }
         bad = ["{", "[]", '{"hosts": []}']
-        for change in (dict(project="agentspace"), dict(platform="linux/amd64"), dict(commit="main"), dict(state="ready"),
-                       dict(size="huge"), dict(made="today"), dict(system="amd"), dict(bare="no")):
+        for change in (
+            dict(project="agentspace"),
+            dict(platform="linux/amd64"),
+            dict(commit="main"),
+            dict(state="ready"),
+            dict(size="huge"),
+            dict(made="today"),
+            dict(system="amd"),
+            dict(bare="no"),
+        ):
             bad.append(json.dumps({"hosts": {ARM: dict(entry, **change)}}))
         bad.append(json.dumps({"hosts": {"agentspace": dict(entry, project="agentspace")}}))
-        bad += [json.dumps({"hosts": {ARM: dict(entry, disks=d)}}) for d in (["D:32"], ["made-up:32 --x"], ["made-up"], [7])]
+        bad += [
+            json.dumps({"hosts": {ARM: dict(entry, disks=d)}}) for d in (["D:32"], ["made-up:32 --x"], ["made-up"], [7])
+        ]
         os.makedirs(self.work)
         for text in bad:
             self.write("work/hosts.json", text)
-            for argv in (self.relay_argv(), [PYTHON, "-I", self.program, "here", "retire", "--all", "--work", self.work]):
+            for argv in (
+                self.relay_argv(),
+                [PYTHON, "-I", self.program, "here", "retire", "--all", "--work", self.work],
+            ):
                 code, said = self.run_program(argv, self.env(), seconds=30)
                 self.assertEqual(code, 2, text + "\n" + said)
                 self.assertIn("hosts' file", said)
@@ -946,7 +1085,8 @@ class Links(Lab):
             "there('folder/kept', 'real/kept', 'b/s/z')\n"
             "os.remove(j('b/s/a/link')); p.drop_tree(j('b/s'), j('b'))\n"
             "if os.path.exists(j('b/s')): wrong.append('A good tree is left')\n"
-            "print(json.dumps(wrong))\n")
+            "print(json.dumps(wrong))\n"
+        )
         at = tempfile.mkdtemp(prefix="drop-", dir=self.lab)
         got, said = self.run_program([PYTHON, "-I", "-c", code, self.program, at], self.env())
         if got != 0:
@@ -1009,21 +1149,32 @@ class Links(Lab):
 
     def test_loosened_drop_link_that_takes_whatever_is_there(self):
         refusal = 'Trouble("Something that is no link is at a link\'s place in its home, and was left alone")'
-        self.loosened("        raise %s\n" % refusal,
-                      "        return shutil.rmtree(link) if os.path.isdir(link) else os.unlink(link)\n", self.check_drop)
+        self.loosened(
+            "        raise %s\n" % refusal,
+            "        return shutil.rmtree(link) if os.path.isdir(link) else os.unlink(link)\n",
+            self.check_drop,
+        )
 
     def test_loosened_drop_tree_with_no_link_check(self):
-        self.loosened("        if any(is_link(os.path.join(root, d)) for d in folders):",
-                      "        if False and any(is_link(os.path.join(root, d)) for d in folders):", self.check_drop)
+        self.loosened(
+            "        if any(is_link(os.path.join(root, d)) for d in folders):",
+            "        if False and any(is_link(os.path.join(root, d)) for d in folders):",
+            self.check_drop,
+        )
 
     def test_loosened_drop_tree_with_no_check_of_where_it_is(self):
-        self.loosened("if is_link(folder) or inside.resolve() not in folder.resolve().parents:", "if is_link(folder):",
-                      self.check_drop)
+        self.loosened(
+            "if is_link(folder) or inside.resolve() not in folder.resolve().parents:",
+            "if is_link(folder):",
+            self.check_drop,
+        )
 
     def test_loosened_retire_that_deletes_the_home(self):
-        self.loosened('        self.hosts.change(self.name, state="retired")\n',
-                      '        self.hosts.change(self.name, state="retired")\n        shutil.rmtree(self.home)\n',
-                      self.check_links)
+        self.loosened(
+            '        self.hosts.change(self.name, state="retired")\n',
+            '        self.hosts.change(self.name, state="retired")\n        shutil.rmtree(self.home)\n',
+            self.check_links,
+        )
 
 
 class RealHome(Lab):
@@ -1054,8 +1205,9 @@ class RealHome(Lab):
             if got != expected:
                 wrong.append("%s %s was given %s" % (call["program"], call["args"][:2], got))
                 break
-        for call in self.calls("cloudformation", program="aws") + [c for c in self.lines() if c["program"] == "ssh"
-                                                                  and "userprofile" in c]:
+        for call in self.calls("cloudformation", program="aws") + [
+            c for c in self.lines() if c["program"] == "ssh" and "userprofile" in c
+        ]:
             if call["userprofile"] != self.home(ARM):
                 wrong.append("%s was given another home" % call["program"])
                 break
@@ -1092,14 +1244,26 @@ class Timing(Lab):
         slower = [x for x in said.splitlines() if x.startswith("Slower:")]
         self.assertEqual(slower, ["Slower: %s, `sync done`, 140 s against 80 s of %s" % (ARM, ARM_B)], said)
         self.assertEqual(len(os.listdir(self.path("spool/times"))), 2)
-        self.assertEqual([c["args"] for c in self.lines() if c["program"] == "cargo"], [["xtask", "dist", "--release"]] * 2)
-        self.assertEqual(os.listdir(os.path.join(self.work, "b", NEW[:12])).count("s"), 0, "The build's sources are left")
+        self.assertEqual(
+            [c["args"] for c in self.lines() if c["program"] == "cargo"], [["xtask", "dist", "--release"]] * 2
+        )
+        self.assertEqual(
+            os.listdir(os.path.join(self.work, "b", NEW[:12])).count("s"), 0, "The build's sources are left"
+        )
 
     def test_parts_of_a_step_are_told_by_their_own_seconds(self):
         def parts(bootstrap):
-            return [[0, "run begun"], [6, "start done"], [1, "setup begun"],
-                    [60, "setup part name=install seconds=4"], [0, "setup part name=bootstrap seconds=%d" % bootstrap],
-                    [0, "setup warning reason=made-up"], [2, "setup done"], [1, "run done"]]
+            return [
+                [0, "run begun"],
+                [6, "start done"],
+                [1, "setup begun"],
+                [60, "setup part name=install seconds=4"],
+                [0, "setup part name=bootstrap seconds=%d" % bootstrap],
+                [0, "setup warning reason=made-up"],
+                [2, "setup done"],
+                [1, "run done"],
+            ]
+
         self.relay()
         self.conf(log={"a": parts(52), "b": parts(12)})
         said = self.make("--against", OLD)
@@ -1107,15 +1271,21 @@ class Timing(Lab):
         self.assertIn("| `setup part bootstrap` | 52 | 12 |", said)
         self.assertIn("| `setup warning` | 60 | 60 |", said)
         self.assertIn("| `setup done` | 2 | 2 |", said)
-        self.assertEqual([x for x in said.splitlines() if x.startswith("Slower:")],
-                         ["Slower: %s, `setup part bootstrap`, 52 s against 12 s of %s" % (ARM, ARM_B)], said)
+        self.assertEqual(
+            [x for x in said.splitlines() if x.startswith("Slower:")],
+            ["Slower: %s, `setup part bootstrap`, 52 s against 12 s of %s" % (ARM, ARM_B)],
+            said,
+        )
 
     def test_size_restart_and_update_wait_for_the_stop_and_times_prints_them(self):
         self.relay()
         self.conf(stop_polls=3)
         self.make()
-        for args, commit, size in ((("size", ARM, "--size", "l"), NEW, "l"), (("restart", ARM), NEW, "l"),
-                                   (("update", ARM, "--commit", OLD), OLD, "l")):
+        for args, commit, size in (
+            (("size", ARM, "--size", "l"), NEW, "l"),
+            (("restart", ARM), NEW, "l"),
+            (("update", ARM, "--commit", OLD), OLD, "l"),
+        ):
             mark = len(self.lines())
             code, said = self.ec2(*args)
             self.assertEqual(code, 0, said)
@@ -1165,15 +1335,38 @@ class Timing(Lab):
         self.conf(stop_polls=3, holds_disk=True)
         self.assertEqual(self.ec2("retire", ARM)[0], 0)
         order = [c["args"][0] for c in self.calls(host=ARM, program="agentspace-operator")]
-        self.assertEqual(order[order.index("status"):], ["status"] * 4 + ["disk", "disk", "retire"])
+        self.assertEqual(order[order.index("status") :], ["status"] * 4 + ["disk", "disk", "retire"])
 
     def test_a_host_whose_own_part_has_ended_is_free_while_its_twin_is_still_made(self):
         self.relay()
         self.conf(sleep_lease=["b"])
-        make = self.start([PYTHON, "-I", self.program, "--spool", self.path("spool"), "make", "--card", CARD, "--system", "arm",
-                           "--commit", NEW, "--against", OLD], self.env(HOME=self.path("ec2")), "make")
-        self.until("the first one is made", lambda: os.path.exists(os.path.join(self.work, "hosts.json"))
-                   and self.hosts().get(ARM, {}).get("state") == "made")
+        make = self.start(
+            [
+                PYTHON,
+                "-I",
+                self.program,
+                "--spool",
+                self.path("spool"),
+                "make",
+                "--card",
+                CARD,
+                "--system",
+                "arm",
+                "--commit",
+                NEW,
+                "--against",
+                OLD,
+            ],
+            self.env(HOME=self.path("ec2")),
+            "make",
+        )
+        self.until(
+            "the first one is made",
+            lambda: (
+                os.path.exists(os.path.join(self.work, "hosts.json"))
+                and self.hosts().get(ARM, {}).get("state") == "made"
+            ),
+        )
         self.until("it is given back", lambda: "at work" not in self.ec2("script", ARM, text="echo free\n")[1])
         self.assertIn("at work already", self.ec2("script", ARM_B, text="echo free\n")[1])
         self.assertEqual(self.ec2("retire", ARM)[0], 0)
@@ -1197,6 +1390,7 @@ class Timing(Lab):
         def busy(*args, **more):
             tries.append(args)
             raise timer.Trouble("agentspace: A run is already running")
+
         host = timer.Host.__new__(timer.Host)
         host.operator = busy
         began = time.monotonic()
@@ -1206,9 +1400,16 @@ class Timing(Lab):
         self.assertLess(time.monotonic() - began, 10)
 
     def test_a_relay_that_is_ended_by_hand_names_the_hosts_that_are_left(self):
-        relay = subprocess.Popen(self.relay_argv(), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                                 env=self.env(), cwd=self.lab, text=True,
-                                 preexec_fn=lambda: signal.signal(signal.SIGINT, signal.SIG_DFL))
+        relay = subprocess.Popen(
+            self.relay_argv(),
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            env=self.env(),
+            cwd=self.lab,
+            text=True,
+            preexec_fn=lambda: signal.signal(signal.SIGINT, signal.SIG_DFL),
+        )
         self.started.append(relay)
         self.make()
         relay.send_signal(signal.SIGINT)
@@ -1218,8 +1419,16 @@ class Timing(Lab):
 
     def test_a_step_that_says_its_own_seconds_is_told_by_them(self):
         self.relay()
-        self.conf(log={"a": [[0, "run begun"], [9, "deploy done type=m9g.xlarge seconds=8"], [5, "sync done seconds=77 reason=x"],
-                             [1, "run done seconds=94"]]})
+        self.conf(
+            log={
+                "a": [
+                    [0, "run begun"],
+                    [9, "deploy done type=m9g.xlarge seconds=8"],
+                    [5, "sync done seconds=77 reason=x"],
+                    [1, "run done seconds=94"],
+                ]
+            }
+        )
         said = self.make()
         self.assertIn("| `deploy done` | 8 |", said)
         self.assertIn("| `sync done` | 77 |", said)
@@ -1234,16 +1443,34 @@ class Timing(Lab):
         for args in made.values():
             self.assertEqual(args[args.index("--size") + 1], "xl")
 
-
     def test_a_build_beside_a_timing_is_told_and_runs_below_everything_else(self):
         self.relay()
         self.assertNotIn("meanwhile", self.make(), "Its own build ended before its start")
         self.conf(slow_build=OLD, sleep_lease=[ARM])
-        first = self.start([PYTHON, "-I", self.program, "--spool", self.path("spool"), "restart", ARM],
-                           self.env(HOME=self.path("ec2")), "restart")
+        first = self.start(
+            [PYTHON, "-I", self.program, "--spool", self.path("spool"), "restart", ARM],
+            self.env(HOME=self.path("ec2")),
+            "restart",
+        )
         self.until("the restart asks for its lease", lambda: len(self.calls("lease", "create")) == 2)
-        other = self.start([PYTHON, "-I", self.program, "--spool", self.path("spool"), "make", "--card", CARD, "--system",
-                            "amd", "--commit", OLD], self.env(HOME=self.path("ec2")), "make")
+        other = self.start(
+            [
+                PYTHON,
+                "-I",
+                self.program,
+                "--spool",
+                self.path("spool"),
+                "make",
+                "--card",
+                CARD,
+                "--system",
+                "amd",
+                "--commit",
+                OLD,
+            ],
+            self.env(HOME=self.path("ec2")),
+            "make",
+        )
         self.until("the other build runs", lambda: len(self.calls("xtask")) == 2)
         self.write("stand/go-build", "")  # It ends before the restart does, and was beside it all the same.
         self.assertEqual(other.wait(30), 0, self.read(other.log))
@@ -1284,14 +1511,20 @@ class LeaseNames(Lab):
         self.assertEqual(self.asked(win), [flags(win)])
         self.assertEqual(flags(gpu), {"--for": "agentspace", "--label": "%s-gpu-01a" % CARD})
         self.assertEqual(self.said_of_the_name(self.read(relay.log), *said), [], "There is nothing to say of the name")
-        self.assertEqual(len(self.lines("helps.jsonl")), 7, "The help was not read before each lease, and before an update's stop")
+        self.assertEqual(
+            len(self.lines("helps.jsonl")), 7, "The help was not read before each lease, and before an update's stop"
+        )
 
     def test_name_two_hosts_of_one_job_each_get_their_own_letter(self):
         self.relay()
         self.make("--against", OLD)
-        self.assertEqual((self.asked(ARM), self.asked(ARM_B)),
-                         ([{"--for": "agentspace", "--label": "%s-arm-01a" % CARD}],
-                          [{"--for": "agentspace", "--label": "%s-arm-01b" % CARD}]))
+        self.assertEqual(
+            (self.asked(ARM), self.asked(ARM_B)),
+            (
+                [{"--for": "agentspace", "--label": "%s-arm-01a" % CARD}],
+                [{"--for": "agentspace", "--label": "%s-arm-01b" % CARD}],
+            ),
+        )
 
     def test_name_an_older_commit_is_given_what_its_own_help_knows_and_it_is_said(self):
         relay = self.relay()
@@ -1307,8 +1540,10 @@ class LeaseNames(Lab):
         code, text = self.ec2("update", ARM_B, "--commit", OLD)
         self.assertEqual(code, 0, text)
         self.assertEqual(self.asked(ARM_B)[-1], {})
-        self.assertTrue(self.said_of_the_name(text, self.read(relay.log)[mark:]),
-                        "Nothing says that the name in EC2 will not be whole")
+        self.assertTrue(
+            self.said_of_the_name(text, self.read(relay.log)[mark:]),
+            "Nothing says that the name in EC2 will not be whole",
+        )
 
     def test_name_an_update_to_programs_that_could_not_read_the_hosts_leases_is_refused_and_it_still_retires(self):
         self.relay()
@@ -1319,8 +1554,11 @@ class LeaseNames(Lab):
             code, text = self.ec2("update", ARM, "--commit", OLD)
             self.assertEqual(code, 1, text)
             self.assertIn("older than v1.20", text)
-            self.assertEqual([c for c in self.lines("calls.jsonl")[began:] if c["args"][:1] in (["lease"], ["down"])], [],
-                             "The host was stopped, or asked for a lease")
+            self.assertEqual(
+                [c for c in self.lines("calls.jsonl")[began:] if c["args"][:1] in (["lease"], ["down"])],
+                [],
+                "The host was stopped, or asked for a lease",
+            )
         self.assertEqual(self.ec2("restart", ARM)[0], 0, "It is no longer worked by the commit that it had")
         self.assertEqual(self.ec2("retire", ARM)[0], 0)
 
@@ -1336,8 +1574,11 @@ class LeaseNames(Lab):
         self.conf(slow_help=["a"], help_seconds=4)
         self.make()
         self.assertEqual(self.ec2("restart", ARM)[0], 0)
-        rows = [json.loads(self.read(self.path("spool/times", n))) for n in os.listdir(self.path("spool/times"))
-                if n.startswith(ARM)]
+        rows = [
+            json.loads(self.read(self.path("spool/times", n)))
+            for n in os.listdir(self.path("spool/times"))
+            if n.startswith(ARM)
+        ]
         self.assertEqual(len(rows), 2)
         for row in rows:
             self.assertLess(row["ready_s"], 3, "The time to ready holds the reading of the help")
@@ -1346,9 +1587,18 @@ class LeaseNames(Lab):
 class Failures(Lab):
     def test_a_set_up_that_failed_ends_at_once_with_its_reason(self):
         self.relay()
-        self.conf(pending_first=True, stay_pending=True,
-                  log={"a": [[0, "run begun"], [9, "deploy done"], [9, "sync failed reason=The made-up copy failed."],
-                             [0, "run failed"]]})
+        self.conf(
+            pending_first=True,
+            stay_pending=True,
+            log={
+                "a": [
+                    [0, "run begun"],
+                    [9, "deploy done"],
+                    [9, "sync failed reason=The made-up copy failed."],
+                    [0, "run failed"],
+                ]
+            },
+        )
         began = time.monotonic()
         said = self.make(code=1)
         self.assertLess(time.monotonic() - began, 20)
@@ -1388,8 +1638,24 @@ class Failures(Lab):
     def test_a_relay_that_ended_while_hosts_were_made_says_so_and_here_ends_them(self):
         relay = self.relay()
         self.conf(sleep_lease=["a"])
-        make = self.start([PYTHON, "-I", self.program, "--spool", self.path("spool"), "make", "--card", CARD, "--system",
-                           "arm", "--commit", NEW], self.env(HOME=self.path("ec2")), "make")
+        make = self.start(
+            [
+                PYTHON,
+                "-I",
+                self.program,
+                "--spool",
+                self.path("spool"),
+                "make",
+                "--card",
+                CARD,
+                "--system",
+                "arm",
+                "--commit",
+                NEW,
+            ],
+            self.env(HOME=self.path("ec2")),
+            "make",
+        )
         self.until("the lease is asked for", lambda: self.calls("lease", "create"))
         self.stop(relay)
         self.stop(make)
@@ -1399,7 +1665,9 @@ class Failures(Lab):
         self.stop(again)
         code, said = self.run_program([PYTHON, "-I", self.program, "here", "status", "--work", self.work], self.env())
         self.assertIn("%s  aaaaaaaa  m    making" % ARM, said)
-        code, said = self.run_program([PYTHON, "-I", self.program, "here", "retire", "--all", "--work", self.work], self.env())
+        code, said = self.run_program(
+            [PYTHON, "-I", self.program, "here", "retire", "--all", "--work", self.work], self.env()
+        )
         self.assertEqual(code, 0, said)
         self.assertTrue(self.retired(ARM))
 
@@ -1409,8 +1677,11 @@ class Failures(Lab):
         self.make(systems="arm,amd")
         amd = "v%s-amd-01a" % CARD
         self.conf(hold_script=[ARM])
-        script = self.start([PYTHON, "-I", self.program, "--spool", self.path("spool"), "script", ARM],
-                            self.env(HOME=self.path("ec2")), "script")
+        script = self.start(
+            [PYTHON, "-I", self.program, "--spool", self.path("spool"), "script", ARM],
+            self.env(HOME=self.path("ec2")),
+            "script",
+        )
         self.until("the script runs", lambda: self.calls("script-came"))
         self.backdate(ARM, amd)
         self.until("the idle one is retired", lambda: self.retired(amd))
@@ -1422,14 +1693,16 @@ class Failures(Lab):
         self.assertIn("%s: It is past 4 hours, and is retired now" % ARM, self.read(relay.log))
         self.assertEqual(len(self.calls("retire", program="agentspace-operator")), 2)
 
-
     def test_a_retire_waits_for_a_run_that_goes_on_after_its_relay(self):
         self.PAUSE = "0.02"
         self.relay()
         self.make()
         self.conf(run_under_way=[ARM])
-        retire = self.start([PYTHON, "-I", self.program, "--spool", self.path("spool"), "retire", ARM],
-                            self.env(HOME=self.path("ec2")), "retire")
+        retire = self.start(
+            [PYTHON, "-I", self.program, "--spool", self.path("spool"), "retire", ARM],
+            self.env(HOME=self.path("ec2")),
+            "retire",
+        )
         tries = lambda: self.calls("retire", program="agentspace-operator")
         self.until("it tries again", lambda: len(tries()) > 2)
         self.assertFalse(self.retired(ARM))
@@ -1445,7 +1718,9 @@ class Failures(Lab):
         self.conf(fail_retire=[ARM])
         self.backdate(ARM)
         out = self.path("spool/out")
-        self.until("the alarm is here", lambda: [n for n in os.listdir(out) if n.startswith("alarm-") and n.endswith(".txt")])
+        self.until(
+            "the alarm is here", lambda: [n for n in os.listdir(out) if n.startswith("alarm-") and n.endswith(".txt")]
+        )
         time.sleep(3)
         self.assertEqual(self.read(relay.log).count("PAST 4 HOURS AND NOT RETIRED"), 1)
         self.assertEqual(len(self.calls("retire", program="agentspace-operator")), 1)
@@ -1512,18 +1787,26 @@ class Bare(Lab):
         self.assertEqual(len(self.calls("xtask")), 1)
 
     def parse(self, *paths):
-        code = ("$bad = 0; foreach ($f in $args) { $errors = $null; "
-                "[void][Management.Automation.Language.Parser]::ParseFile($f, [ref]$null, [ref]$errors); "
-                "foreach ($e in $errors) { $bad = 1; \"$($f): $($e.Message)\" } }; exit $bad")
+        code = (
+            "$bad = 0; foreach ($f in $args) { $errors = $null; "
+            "[void][Management.Automation.Language.Parser]::ParseFile($f, [ref]$null, [ref]$errors); "
+            'foreach ($e in $errors) { $bad = 1; "$($f): $($e.Message)" } }; exit $bad'
+        )
         self.write("parse.ps1", code)
-        got, said = self.run_program([PWSH, "-NoProfile", "-NonInteractive", "-File", self.path("parse.ps1"), *paths],
-                                     self.env(HOME=self.path("ec2"), PATH="/usr/bin:/bin"))
+        got, said = self.run_program(
+            [PWSH, "-NoProfile", "-NonInteractive", "-File", self.path("parse.ps1"), *paths],
+            self.env(HOME=self.path("ec2"), PATH="/usr/bin:/bin"),
+        )
         self.assertEqual(got, 0, said)
 
     def test_a_run_that_did_not_get_to_its_start_or_got_past_its_first_copy_is_a_failure(self):
         self.relay()
-        for mode, words in (("nostart", "provision: exit 1"), ("past", "provision: exit 1"),
-                            ("past_setup", "provision: exit 1"), ("exit0", "did not end at its first copy")):
+        for mode, words in (
+            ("nostart", "provision: exit 1"),
+            ("past", "provision: exit 1"),
+            ("past_setup", "provision: exit 1"),
+            ("exit0", "did not end at its first copy"),
+        ):
             self.conf(bare=mode)
             said = self.make("--bare", systems="win", code=1)
             self.assertIn("FAILED.", said, mode)
@@ -1535,8 +1818,11 @@ class Masks(Lab):
     def test_no_id_leaves_the_laptop(self):
         self.relay()
         seen = []
-        self.conf(fail_lease=["b"], event=IDS[1], log={"a": [[0, "run begun"], [1, "deploy done " + SAID_IDS],
-                                                             [1, "run done"]]})
+        self.conf(
+            fail_lease=["b"],
+            event=IDS[1],
+            log={"a": [[0, "run begun"], [1, "deploy done " + SAID_IDS], [1, "run done"]]},
+        )
         seen.append(self.make("--against", OLD, "--first-work", code=1))
         self.conf(cargo_fail=SAID_IDS)
         seen.append(self.ec2("first-work", ARM)[1])
@@ -1546,16 +1832,27 @@ class Masks(Lab):
         self.conf(build_fail=OLD, fail_retire=[])
         shutil.rmtree(os.path.join(self.work, "b", OLD[:12]))  # This test's own throwaway folder.
         seen.append(self.ec2("update", ARM, "--commit", OLD)[1])
-        for words in ("FAILED. Its lease is unsatisfiable", "The first work: exit 1", "<account>", "NOT RETIRED", "The build of"):
+        for words in (
+            "FAILED. Its lease is unsatisfiable",
+            "The first work: exit 1",
+            "<account>",
+            "NOT RETIRED",
+            "The build of",
+        ):
             self.assertIn(words, "\n".join(seen))
         for folder, _, names in os.walk(self.path("spool")):
             seen += [self.read(os.path.join(folder, n)) for n in names]
-        kept = [json.loads(self.read(os.path.join(self.path("spool/times"), n))) for n in os.listdir(self.path("spool/times"))]
+        kept = [
+            json.loads(self.read(os.path.join(self.path("spool/times"), n)))
+            for n in os.listdir(self.path("spool/times"))
+        ]
         came = json.dumps([r.get("events") for r in kept])
         self.assertIn('"<i>"', came, "No event's ID came, so its mask was not looked at")
         seen.append(json.dumps(kept))
         everything = "\n".join(seen)
-        self.assertEqual([i for i, made_up in enumerate(IDS) if made_up in everything], [], "These IDs, by number, came over")
+        self.assertEqual(
+            [i for i, made_up in enumerate(IDS) if made_up in everything], [], "These IDs, by number, came over"
+        )
 
 
 class FirstWork(Lab):
@@ -1576,8 +1873,10 @@ class FirstWork(Lab):
         self.assertEqual(clone[:2], ["-c", "credential.helper="])
         self.assertIn("https://github.com/SixbucksSolutions/agentspace.git", clone)
         self.assertEqual([c["args"][-1] for c in ran if "checkout" in c["args"]], [NEW])
-        self.assertEqual([(c["args"], c["cwd"], c["under"]) for c in ran if c["program"] == "cargo"],
-                         [(["build", "--workspace"], "r", "yes")])
+        self.assertEqual(
+            [(c["args"], c["cwd"], c["under"]) for c in ran if c["program"] == "cargo"],
+            [(["build", "--workspace"], "r", "yes")],
+        )
         self.assertEqual(self.left(ARM), [], "Its folder is left on the host")
 
     def test_a_first_work_that_fails_leaves_no_folder_and_keeps_the_timings(self):
@@ -1651,8 +1950,10 @@ def main():
     flatten(loader.loadTestsFromModule(sys.modules[__name__]))
     wanted = sys.argv[1:]
     if wanted:
-        names = {one: (one._testMethodName, type(one).__name__ + "." + one._testMethodName, type(one).__name__)
-                 for one in everything}
+        names = {
+            one: (one._testMethodName, type(one).__name__ + "." + one._testMethodName, type(one).__name__)
+            for one in everything
+        }
         unknown = [name for name in wanted if not any(name in found for found in names.values())]
         if unknown:
             print("No test has the name %s" % ", ".join(unknown))
@@ -1680,8 +1981,10 @@ def main():
         print("\n=== %s ===" % name)
         for text in texts:
             print(text[-5000:])
-    print("\n%d tests, %d passed, %d failed, in %.0f seconds"
-          % (len(everything), len(everything) - len(bad), len(bad), time.monotonic() - began))
+    print(
+        "\n%d tests, %d passed, %d failed, in %.0f seconds"
+        % (len(everything), len(everything) - len(bad), len(bad), time.monotonic() - began)
+    )
     return 1 if bad or not everything else 0
 
 

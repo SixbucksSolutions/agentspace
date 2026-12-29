@@ -47,7 +47,6 @@ def argv_for(path):
 
 
 class TouchBase(unittest.TestCase):
-
     def setUp(self):
         self.root = tempfile.mkdtemp(prefix="touch-test-")
         self.addCleanup(shutil.rmtree, self.root, ignore_errors=True)
@@ -67,15 +66,21 @@ class TouchBase(unittest.TestCase):
         return os.stat(self.alive).st_mtime_ns
 
     def env(self, **extra):
-        env = {"PATH": SAFE_PATH, "HOME": self.root, "LC_ALL": "C",
-               "AGENTSPACE_ALIVE_FILE": self.alive}
+        env = {"PATH": SAFE_PATH, "HOME": self.root, "LC_ALL": "C", "AGENTSPACE_ALIVE_FILE": self.alive}
         env.update(extra)
         return {k: v for k, v in env.items() if v is not None}
 
     def run_touch(self, *args, env=None, stdin=None, timeout=60):
-        r = subprocess.run(argv_for(TOUCH) + list(args), env=env if env is not None else self.env(),
-                           input=stdin, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                           cwd=self.work, timeout=timeout, preexec_fn=sigint_default)
+        r = subprocess.run(
+            argv_for(TOUCH) + list(args),
+            env=env if env is not None else self.env(),
+            input=stdin,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            cwd=self.work,
+            timeout=timeout,
+            preexec_fn=sigint_default,
+        )
         return r.returncode, r.stdout.decode("utf-8", "replace"), r.stderr.decode("utf-8", "replace")
 
     def assertStampedNow(self, before):
@@ -147,7 +152,18 @@ class TouchUsage(TouchBase):
     stamp. Plant: U-EXIT (the usage exit 1)."""
 
     def test_every_other_shape_is_exit_2(self):
-        for args in (["x"], ["--"], ["-h"], ["--help"], ["-x", "true"], ["true"], ["--", ], ["a", "--", "b"]):
+        for args in (
+            ["x"],
+            ["--"],
+            ["-h"],
+            ["--help"],
+            ["-x", "true"],
+            ["true"],
+            [
+                "--",
+            ],
+            ["a", "--", "b"],
+        ):
             before = self.old_alive()
             code, out, err = self.run_touch(*args)
             self.assertEqual((code, out), (2, ""), args)
@@ -221,7 +237,7 @@ class TouchCommand(TouchBase):
     def test_with_a_1_second_interval_a_3_second_command_sees_the_time_advance_at_least_twice(self):
         self.old_alive()
         record = os.path.join(self.work, "times")
-        script = ('for i in 1 2 3 4 5 6 7; do sleep 0.5; stat -c %%y "%s" >> "%s"; done' % (self.alive, record))
+        script = 'for i in 1 2 3 4 5 6 7; do sleep 0.5; stat -c %%y "%s" >> "%s"; done' % (self.alive, record)
         code, out, err = self.run_touch("--", "bash", "-c", script, env=self.env(AGENTSPACE_TOUCH_SECONDS="1"))
         self.assertEqual((code, out, err), (0, "", ""))
         with open(record) as fh:
@@ -237,7 +253,7 @@ class TouchCommand(TouchBase):
         # sees one time throughout.
         self.old_alive()
         record = os.path.join(self.work, "times")
-        script = ('for i in 1 2 3 4; do sleep 0.5; stat -c %%y "%s" >> "%s"; done' % (self.alive, record))
+        script = 'for i in 1 2 3 4; do sleep 0.5; stat -c %%y "%s" >> "%s"; done' % (self.alive, record)
         code, out, err = self.run_touch("--", "bash", "-c", script)
         self.assertEqual(code, 0)
         with open(record) as fh:
@@ -248,9 +264,8 @@ class TouchCommand(TouchBase):
         for value in ("abc", "1.5", "0", "00", "1234567", "-1", " 1", "1 "):
             self.old_alive()
             record = os.path.join(self.work, "times-%d" % abs(hash(value)))
-            script = ('for i in 1 2 3; do sleep 0.5; stat -c %%y "%s" >> "%s"; done' % (self.alive, record))
-            code, out, err = self.run_touch("--", "bash", "-c", script,
-                                            env=self.env(AGENTSPACE_TOUCH_SECONDS=value))
+            script = 'for i in 1 2 3; do sleep 0.5; stat -c %%y "%s" >> "%s"; done' % (self.alive, record)
+            code, out, err = self.run_touch("--", "bash", "-c", script, env=self.env(AGENTSPACE_TOUCH_SECONDS=value))
             self.assertEqual(code, 0, value)
             with open(record) as fh:
                 seen = {ln.strip() for ln in fh if ln.strip()}
@@ -259,7 +274,7 @@ class TouchCommand(TouchBase):
     def test_an_empty_interval_is_300(self):
         self.old_alive()
         record = os.path.join(self.work, "times")
-        script = ('for i in 1 2 3; do sleep 0.5; stat -c %%y "%s" >> "%s"; done' % (self.alive, record))
+        script = 'for i in 1 2 3; do sleep 0.5; stat -c %%y "%s" >> "%s"; done' % (self.alive, record)
         self.run_touch("--", "bash", "-c", script, env=self.env(AGENTSPACE_TOUCH_SECONDS=""))
         with open(record) as fh:
             self.assertEqual(len({ln.strip() for ln in fh if ln.strip()}), 1)
@@ -268,8 +283,9 @@ class TouchCommand(TouchBase):
         if os.geteuid() == 0:
             self.skipTest("Root makes the missing file, so no stamp fails")
         # The proof file is missing, so the first stamp fails and every one after it.
-        code, out, err = self.run_touch("--", "sh", "-c", "sleep 2.5; echo ran; exit 5",
-                                        env=self.env(AGENTSPACE_TOUCH_SECONDS="1"))
+        code, out, err = self.run_touch(
+            "--", "sh", "-c", "sleep 2.5; echo ran; exit 5", env=self.env(AGENTSPACE_TOUCH_SECONDS="1")
+        )
         self.assertEqual((code, out), (5, "ran\n"))
         warnings = [ln for ln in err.splitlines() if ln.startswith("agentspace-touch: ")]
         self.assertEqual(len(warnings), 1, err)
@@ -279,10 +295,16 @@ class TouchCommand(TouchBase):
         # A long interval leaves the stamping loop asleep in a `sleep 4321`, and a command that
         # leaves nothing behind: when the program has exited, no process of its session remains.
         self.old_alive()
-        p = subprocess.Popen(argv_for(TOUCH) + ["--", "sh", "-c", "sleep 0.3; exit 6"],
-                             env=self.env(AGENTSPACE_TOUCH_SECONDS="4321"), cwd=self.work,
-                             stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                             start_new_session=True, preexec_fn=sigint_default)
+        p = subprocess.Popen(
+            argv_for(TOUCH) + ["--", "sh", "-c", "sleep 0.3; exit 6"],
+            env=self.env(AGENTSPACE_TOUCH_SECONDS="4321"),
+            cwd=self.work,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            start_new_session=True,
+            preexec_fn=sigint_default,
+        )
         sid = p.pid
         self.addCleanup(self.kill_session, sid)
         out, err = p.communicate(timeout=30)
@@ -296,10 +318,16 @@ class TouchCommand(TouchBase):
         # caller's read open for the whole interval (found in the first run of this file, 2026-12-11;
         # the race is too narrow to hit on demand, so the test reads what the sleep holds).
         self.old_alive()
-        p = subprocess.Popen(argv_for(TOUCH) + ["--", "sh", "-c", "sleep 4"],
-                             env=self.env(AGENTSPACE_TOUCH_SECONDS="4321"), cwd=self.work,
-                             stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                             start_new_session=True, preexec_fn=sigint_default)
+        p = subprocess.Popen(
+            argv_for(TOUCH) + ["--", "sh", "-c", "sleep 4"],
+            env=self.env(AGENTSPACE_TOUCH_SECONDS="4321"),
+            cwd=self.work,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            start_new_session=True,
+            preexec_fn=sigint_default,
+        )
         self.addCleanup(self.kill_session, p.pid)
         found = []
         for _ in range(100):
@@ -320,15 +348,22 @@ class TouchCommand(TouchBase):
         # of a 60-second default passed every case before this one). Plant: C-INTERVAL.
         for value in (None, "", "abc", "0"):
             self.old_alive()
-            p = subprocess.Popen(argv_for(TOUCH) + ["--", "sh", "-c", "exec sleep 2.5"],
-                                 env=self.env(AGENTSPACE_TOUCH_SECONDS=value), cwd=self.work,
-                                 stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                                 start_new_session=True, preexec_fn=sigint_default)
+            p = subprocess.Popen(
+                argv_for(TOUCH) + ["--", "sh", "-c", "exec sleep 2.5"],
+                env=self.env(AGENTSPACE_TOUCH_SECONDS=value),
+                cwd=self.work,
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                start_new_session=True,
+                preexec_fn=sigint_default,
+            )
             self.addCleanup(self.kill_session, p.pid)
             found = []
             for _ in range(100):
-                r = subprocess.run(["pgrep", "-s", str(p.pid), "-f", "^sleep [0-9]+$"],
-                                   stdout=subprocess.PIPE, text=True)
+                r = subprocess.run(
+                    ["pgrep", "-s", str(p.pid), "-f", "^sleep [0-9]+$"], stdout=subprocess.PIPE, text=True
+                )
                 found = r.stdout.split()
                 if found:
                     break
@@ -351,11 +386,17 @@ class TouchSignals(TouchBase):
 
     def start(self, trap_signal, code):
         ready = os.path.join(self.work, "ready")
-        script = ('trap "exit %d" %s; echo ready > "%s"; while :; do sleep 0.1; done' % (code, trap_signal, ready))
-        p = subprocess.Popen(argv_for(TOUCH) + ["--", "sh", "-c", script],
-                             env=self.env(AGENTSPACE_TOUCH_SECONDS="4321"), cwd=self.work,
-                             stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                             start_new_session=True, preexec_fn=sigint_default)
+        script = 'trap "exit %d" %s; echo ready > "%s"; while :; do sleep 0.1; done' % (code, trap_signal, ready)
+        p = subprocess.Popen(
+            argv_for(TOUCH) + ["--", "sh", "-c", script],
+            env=self.env(AGENTSPACE_TOUCH_SECONDS="4321"),
+            cwd=self.work,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            start_new_session=True,
+            preexec_fn=sigint_default,
+        )
         self.addCleanup(TouchCommand.kill_session, p.pid)
         deadline = time.time() + 15
         while not os.path.exists(ready) and time.time() < deadline:
@@ -401,8 +442,11 @@ class SshrcBase(TouchBase):
             self.text = fh.read()
 
     def copy_with(self, program):
-        self.assertEqual(sshrc_code(self.text).count(INSTALLED_TOUCH), 1,
-                         "sshrc MUST run the installed program by its one absolute path")
+        self.assertEqual(
+            sshrc_code(self.text).count(INSTALLED_TOUCH),
+            1,
+            "sshrc MUST run the installed program by its one absolute path",
+        )
         path = os.path.join(self.root, "sshrc-copy")
         with open(path, "w") as fh:
             fh.write(self.text.replace(INSTALLED_TOUCH, program))
@@ -417,9 +461,16 @@ class SshrcBase(TouchBase):
 
     def run_sshrc(self, program, shell="sh", extra=None, stdin=b""):
         env = self.env(**(extra or {}))
-        r = subprocess.run([shell, self.copy_with(program)], env=env, input=stdin,
-                           stdout=subprocess.PIPE, stderr=subprocess.PIPE, cwd=self.work, timeout=60,
-                           preexec_fn=sigint_default)
+        r = subprocess.run(
+            [shell, self.copy_with(program)],
+            env=env,
+            input=stdin,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            cwd=self.work,
+            timeout=60,
+            preexec_fn=sigint_default,
+        )
         return r.returncode, r.stdout.decode("utf-8", "replace"), r.stderr.decode("utf-8", "replace")
 
 
@@ -469,7 +520,7 @@ class SshrcStamp(SshrcBase):
     def test_a_program_that_fails_and_prints_changes_nothing_sshd_sees(self):
         # sshd's rule for this file: nothing on stdout. A failing program with output on both streams
         # leaves exit 0 and no byte on either.
-        program = self.stand_in('echo to-stdout; echo to-stderr >&2; exit 9\n')
+        program = self.stand_in("echo to-stdout; echo to-stderr >&2; exit 9\n")
         for shell in ("sh", "bash"):
             code, out, err = self.run_sshrc(program, shell=shell)
             self.assertEqual((code, out, err), (0, "", ""), shell)
@@ -499,8 +550,7 @@ class SshrcStamp(SshrcBase):
 
 
 def seam_names():
-    return ("AGENTSPACE_ALIVE_FILE", "AGENTSPACE_TOUCH_SECONDS", "AGENTSPACE_IDLE_PROJECTS",
-            "AGENTSPACE_IDLE_CODEX")
+    return ("AGENTSPACE_ALIVE_FILE", "AGENTSPACE_TOUCH_SECONDS", "AGENTSPACE_IDLE_PROJECTS", "AGENTSPACE_IDLE_CODEX")
 
 
 def seam_scan_files():
@@ -549,9 +599,15 @@ class TouchSeams(unittest.TestCase):
 
     def test_the_scan_reads_the_files_a_planted_name_would_be_in(self):
         files = [os.path.relpath(p, REPO).replace(os.sep, "/") for p in seam_scan_files()]
-        self.assertEqual(["box/system/agentspace-alive.service" in files, "box/system/sshrc" in files,
-                          "box/system/install.sh" in files, "box/bootstrap.sh" in files],
-                         [True, True, True, True])
+        self.assertEqual(
+            [
+                "box/system/agentspace-alive.service" in files,
+                "box/system/sshrc" in files,
+                "box/system/install.sh" in files,
+                "box/bootstrap.sh" in files,
+            ],
+            [True, True, True, True],
+        )
 
 
 if __name__ == "__main__":

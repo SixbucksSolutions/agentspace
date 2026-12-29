@@ -95,12 +95,51 @@ SYSTEM_PATH = "/usr/bin:/bin"
 # The real tools the script and the stand-ins need, each of which changes nothing outside the
 # throwaway tree here: the script writes only in its home, and every write it asks sudo for is
 # recorded and never made.
-SAFE_TOOLS = ("bash", "sh", "cat", "grep", "awk", "tail", "head", "mkdir", "ln", "df", "rm",
-              "dirname", "env", "tee", "printf", "echo", "test", "mktemp", "sleep", "chmod", "flock")
+SAFE_TOOLS = (
+    "bash",
+    "sh",
+    "cat",
+    "grep",
+    "awk",
+    "tail",
+    "head",
+    "mkdir",
+    "ln",
+    "df",
+    "rm",
+    "dirname",
+    "env",
+    "tee",
+    "printf",
+    "echo",
+    "test",
+    "mktemp",
+    "sleep",
+    "chmod",
+    "flock",
+)
 
 # The programs that MUST NOT be reachable for real.
-GUARDED = ("sudo", "apt-get", "dpkg", "curl", "npm", "fnm", "node", "gh", "claude", "codex", "uv",
-           "gcc", "rustup", "rustc", "cargo", "rustfmt", "bwrap", "timeout")
+GUARDED = (
+    "sudo",
+    "apt-get",
+    "dpkg",
+    "curl",
+    "npm",
+    "fnm",
+    "node",
+    "gh",
+    "claude",
+    "codex",
+    "uv",
+    "gcc",
+    "rustup",
+    "rustc",
+    "cargo",
+    "rustfmt",
+    "bwrap",
+    "timeout",
+)
 
 # The lines of the shipped script that name the real gh, GitHub's apt source (D191 B1) and the real
 # bwrap, and the paths no line of a run's copy may hold.
@@ -183,11 +222,7 @@ def executable(path):
     os.chmod(path, stat.S_IRWXU | stat.S_IRGRP | stat.S_IXGRP | stat.S_IROTH | stat.S_IXOTH)
 
 
-FNM = ("case \"$1\" in\n"
-       "  env) exit 0 ;;\n"
-       "  ls-remote) printf '%s\\n' v24.0.0; exit 0 ;;\n"
-       "  *) exit 0 ;;\n"
-       "esac\n")
+FNM = "case \"$1\" in\n  env) exit 0 ;;\n  ls-remote) printf '%s\\n' v24.0.0; exit 0 ;;\n  *) exit 0 ;;\nesac\n"
 
 
 class BootstrapBase(unittest.TestCase):
@@ -235,48 +270,66 @@ class BootstrapBase(unittest.TestCase):
             if real is not None:
                 os.symlink(real, os.path.join(self.safe, name))
 
-        write_program(os.path.join(self.stand, "sudo"),
-                      "first=$1\n"
-                      "{ printf '%%s' \"$1\"; shift; for a in \"$@\"; do printf '\\t%%s' \"$a\"; "
-                      "done; printf '\\n'; } >> %s\n"
-                      "if [ \"$first\" = tee ]; then cat >/dev/null; fi\n"
-                      "if [ \"$first\" = apt-get ]; then\n"
-                      "  case \" $* \" in\n"
-                      "    *' install '*' gh ') [ -e %s ] || ln -f %s %s ;;\n"
-                      "  esac\n"
-                      "fi\n"
-                      "case \" $first $* \" in\n"
-                      "  *' install '*' build-essential '*) name=apt-build ;;\n"
-                      "  *' install '*' gh ') name=apt-gh ;;\n"
-                      "  *) name=sudo-$first ;;\n"
-                      "esac\n"
-                      "%s"
-                      "exit 0\n" % (sh_quote(self.calls), sh_quote(self.no_install),
-                                    sh_quote(self.packaged_gh), sh_quote(self.real_gh),
-                                    self.hook('"$name"')))
-        write_program(os.path.join(self.stand, "timeout"),
-                      "{ printf '%%s' \"$1\"; shift; for a in \"$@\"; do printf '\\t%%s' \"$a\"; "
-                      "done; printf '\\n'; } >> %s\n"
-                      "exit 0\n" % sh_quote(self.timeout_calls))
+        write_program(
+            os.path.join(self.stand, "sudo"),
+            "first=$1\n"
+            '{ printf \'%%s\' "$1"; shift; for a in "$@"; do printf \'\\t%%s\' "$a"; '
+            "done; printf '\\n'; } >> %s\n"
+            'if [ "$first" = tee ]; then cat >/dev/null; fi\n'
+            'if [ "$first" = apt-get ]; then\n'
+            '  case " $* " in\n'
+            "    *' install '*' gh ') [ -e %s ] || ln -f %s %s ;;\n"
+            "  esac\n"
+            "fi\n"
+            'case " $first $* " in\n'
+            "  *' install '*' build-essential '*) name=apt-build ;;\n"
+            "  *' install '*' gh ') name=apt-gh ;;\n"
+            "  *) name=sudo-$first ;;\n"
+            "esac\n"
+            "%s"
+            "exit 0\n"
+            % (
+                sh_quote(self.calls),
+                sh_quote(self.no_install),
+                sh_quote(self.packaged_gh),
+                sh_quote(self.real_gh),
+                self.hook('"$name"'),
+            ),
+        )
+        write_program(
+            os.path.join(self.stand, "timeout"),
+            '{ printf \'%%s\' "$1"; shift; for a in "$@"; do printf \'\\t%%s\' "$a"; '
+            "done; printf '\\n'; } >> %s\n"
+            "exit 0\n" % sh_quote(self.timeout_calls),
+        )
         installed = ["build-essential"] if self.build_essential_installed else []
         bubblewrap = self.bubblewrap_installed
         if bubblewrap if bubblewrap is not None else self.build_essential_installed:
             installed.append("bubblewrap")
         # As the real dpkg -s does: 0 only when every package named is installed.
-        write_program(os.path.join(self.stand, "dpkg"),
-                      "case \"$1\" in\n"
-                      "  -s) shift; [ $# -gt 0 ] || exit 1\n"
-                      "      for p in \"$@\"; do case \" %s \" in *\" $p \"*) ;; *) exit 1 ;; esac; done\n"
-                      "      exit 0 ;;\n"
-                      "  --print-architecture) printf '%%s\\n' arm64; exit 0 ;;\n"
-                      "  *) exit 1 ;;\n"
-                      "esac\n" % " ".join(installed))
+        write_program(
+            os.path.join(self.stand, "dpkg"),
+            'case "$1" in\n'
+            "  -s) shift; [ $# -gt 0 ] || exit 1\n"
+            '      for p in "$@"; do case " %s " in *" $p "*) ;; *) exit 1 ;; esac; done\n'
+            "      exit 0 ;;\n"
+            "  --print-architecture) printf '%%s\\n' arm64; exit 0 ;;\n"
+            "  *) exit 1 ;;\n"
+            "esac\n" % " ".join(installed),
+        )
         write_program(os.path.join(self.stand, "curl"), "exit 0\n")
         write_program(os.path.join(self.stand, "unzip"), "exit 0\n")
         write_program(os.path.join(self.stand, "fnm"), FNM)
-        for name, line in (("npm", "10.0.0"), ("claude", CLAUDE), ("uv", UV), ("node", NODE),
-                           ("codex", CODEX), ("gcc", GCC), ("rustc", RUSTC),
-                           ("rustfmt", RUSTFMT)):
+        for name, line in (
+            ("npm", "10.0.0"),
+            ("claude", CLAUDE),
+            ("uv", UV),
+            ("node", NODE),
+            ("codex", CODEX),
+            ("gcc", GCC),
+            ("rustc", RUSTC),
+            ("rustfmt", RUSTFMT),
+        ):
             self.stand_in(name, version_program(line))
         self.stand_in("cargo", cargo_program(version_program(CARGO), version_program(CLIPPY)))
         self.stand_in("bwrap", version_program(PATH_BWRAP))
@@ -301,9 +354,14 @@ class BootstrapBase(unittest.TestCase):
 
     def hook(self, name):
         """Lines of sh: leave the mark `name`, then do what a case wrote for that name."""
-        return (": > %s/%s\n"
-                "if [ -e %s/%s ]; then . %s/%s; fi\n"
-                % (sh_quote(self.marks), name, sh_quote(self.hooks), name, sh_quote(self.hooks), name))
+        return ": > %s/%s\nif [ -e %s/%s ]; then . %s/%s; fi\n" % (
+            sh_quote(self.marks),
+            name,
+            sh_quote(self.hooks),
+            name,
+            sh_quote(self.hooks),
+            name,
+        )
 
     def stand_in(self, name, body):
         write_program(os.path.join(self.stand, name), body)
@@ -322,14 +380,19 @@ class BootstrapBase(unittest.TestCase):
         """The script with its three paths moved into the tree; returns the copy's path."""
         with open(SCRIPT, encoding="utf-8", newline="") as fh:
             lines = fh.read().split("\n")
-        for shipped, name, path in ((REAL_GH_LINE, "real_gh", self.real_gh),
-                                    (GH_SOURCE_LINE, "gh_source", self.gh_source),
-                                    (REAL_BWRAP_LINE, "real_bwrap", self.real_bwrap)):
+        for shipped, name, path in (
+            (REAL_GH_LINE, "real_gh", self.real_gh),
+            (GH_SOURCE_LINE, "gh_source", self.gh_source),
+            (REAL_BWRAP_LINE, "real_bwrap", self.real_bwrap),
+        ):
             self.assertEqual(lines.count(shipped), 1, "Lines that are exactly %s" % shipped)
             lines[lines.index(shipped)] = "%s=%s" % (name, sh_quote(path))
-        holding = [line for line in lines if not line.lstrip().startswith("#")
-                   and (REAL_GH_PATH in line or GH_SOURCE_PATH in line
-                        or REAL_BWRAP_PATH in line)]
+        holding = [
+            line
+            for line in lines
+            if not line.lstrip().startswith("#")
+            and (REAL_GH_PATH in line or GH_SOURCE_PATH in line or REAL_BWRAP_PATH in line)
+        ]
         self.assertEqual(holding, [], "Lines of the copy that hold a real path")
         copy = os.path.join(self.root, "bootstrap.sh")
         with open(copy, "w", encoding="utf-8", newline="") as fh:
@@ -363,8 +426,9 @@ class BootstrapBase(unittest.TestCase):
         else:
             feed = {"stdin": subprocess.DEVNULL}
             argv = [bash, copy]
-        r = subprocess.run(argv, env=env, cwd=self.home, stdout=subprocess.PIPE,
-                           stderr=subprocess.PIPE, timeout=120, **feed)
+        r = subprocess.run(
+            argv, env=env, cwd=self.home, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=120, **feed
+        )
         self.out = r.stdout.decode("utf-8", "replace")
         self.err = r.stderr.decode("utf-8", "replace")
         return r.returncode
@@ -392,12 +456,11 @@ class BootstrapBase(unittest.TestCase):
             return fh.read().splitlines()
 
     def check_no_timeout(self, calls):
-        self.assertEqual([c for c in calls if c.split("\t")[0] == "timeout"], [],
-                         "A sudo call starts with timeout")
+        self.assertEqual([c for c in calls if c.split("\t")[0] == "timeout"], [], "A sudo call starts with timeout")
         wrapped = []
         for c in calls:
             words = c.split("\t")
-            if "apt-get" in words and "timeout" in words[:words.index("apt-get")]:
+            if "apt-get" in words and "timeout" in words[: words.index("apt-get")]:
                 wrapped.append(c)
         self.assertEqual(wrapped, [], "A call holds timeout before apt-get")
         self.assertFalse(os.path.exists(self.timeout_calls), "timeout was started")
@@ -466,12 +529,10 @@ class BootstrapOnAToolchainHost(BootstrapBase):
 
 
 class BootstrapNamesTheRealBwrap(unittest.TestCase):
-
     def test_the_shipped_script_names_the_real_bwrap_on_its_own_line(self):
         with open(SCRIPT, encoding="utf-8") as fh:
             lines = fh.read().split("\n")
-        self.assertEqual([line for line in lines if line.startswith("real_bwrap=")],
-                         [REAL_BWRAP_LINE])
+        self.assertEqual([line for line in lines if line.startswith("real_bwrap=")], [REAL_BWRAP_LINE])
 
 
 class BootstrapNamesTheRealGh(unittest.TestCase):
@@ -481,8 +542,9 @@ class BootstrapNamesTheRealGh(unittest.TestCase):
         # (plant bs17-wrong-real-path)
         with open(SCRIPT, encoding="utf-8") as fh:
             lines = fh.read().split("\n")
-        self.assertEqual([line for line in lines if line.startswith(("real_gh=", "gh_source="))],
-                         [REAL_GH_LINE, GH_SOURCE_LINE])
+        self.assertEqual(
+            [line for line in lines if line.startswith(("real_gh=", "gh_source="))], [REAL_GH_LINE, GH_SOURCE_LINE]
+        )
 
 
 class BootstrapGhStep(BootstrapBase):
@@ -553,13 +615,22 @@ class BootstrapVersions(BootstrapBase):
             # The stand-in shell writes by itself and ends on its last write's status, so a reader
             # that stops early kills it, or fails its write, as it would gh or gcc. This host's
             # cat ends with status 0 on a closed pipe, which would hide the fault.
-            return ("printf '%%s\\n' %s || exit 1\n"
-                    "i=0\n"
-                    "while [ \"$i\" -lt %d ]; do printf '%%s\\n' %s || exit 1; i=$((i + 1)); done\n"
-                    % (sh_quote(line), times, sh_quote(more)))
+            return (
+                "printf '%%s\\n' %s || exit 1\n"
+                "i=0\n"
+                "while [ \"$i\" -lt %d ]; do printf '%%s\\n' %s || exit 1; i=$((i + 1)); done\n"
+                % (sh_quote(line), times, sh_quote(more))
+            )
 
-        for name, line in (("node", NODE), ("claude", CLAUDE), ("codex", CODEX), ("uv", UV),
-                           ("gcc", GCC), ("rustc", RUSTC), ("rustfmt", RUSTFMT)):
+        for name, line in (
+            ("node", NODE),
+            ("claude", CLAUDE),
+            ("codex", CODEX),
+            ("uv", UV),
+            ("gcc", GCC),
+            ("rustc", RUSTC),
+            ("rustfmt", RUSTFMT),
+        ):
             self.stand_in(name, body(line))
         self.stand_in("cargo", cargo_program(body(CARGO), body(CLIPPY)))
         self.put_real_gh(body(GH))
@@ -572,8 +643,7 @@ class BootstrapVersions(BootstrapBase):
     def test_the_gh_line_is_the_real_ghs_not_the_wrappers(self):
         # (plant bs09-gh-through-wrapper)
         rc = self.run_bootstrap()
-        self.assertEqual([line for line in self.version_lines() if line.startswith("gh ")],
-                         ["gh      " + GH])
+        self.assertEqual([line for line in self.version_lines() if line.startswith("gh ")], ["gh      " + GH])
         self.assertEqual(rc, 0, "The bootstrap exited %d: %s" % (rc, self.err))
 
     def test_of_several_lines_of_a_version_the_first_alone_is_printed(self):
@@ -608,12 +678,16 @@ class BootstrapToolThatDoesNotRun(BootstrapBase):
 
     def check_stops_at(self, index, command, status):
         label = VERSION_LINES[index].split()[0]
-        message = ('bootstrap.sh: %s did not run: "%s" exited %d. The bootstrap stops here, and '
-                   "writes no marker." % (label, command, status))
+        message = 'bootstrap.sh: %s did not run: "%s" exited %d. The bootstrap stops here, and writes no marker.' % (
+            label,
+            command,
+            status,
+        )
         rc = self.run_bootstrap()
         self.assertEqual(rc, 1, "The bootstrap's exit status")
-        self.assertEqual([line for line in self.err.splitlines() if "did not run" in line],
-                         [message], "The message on stderr")
+        self.assertEqual(
+            [line for line in self.err.splitlines() if "did not run" in line], [message], "The message on stderr"
+        )
         self.assertEqual(self.version_lines(), VERSION_LINES[:index], "The lines before it")
         self.assertEqual([c for c in self.sudo_calls() if c == MARKER], [], "The marker's call")
 
@@ -745,27 +819,29 @@ class BootstrapToolThatDoesNotRun(BootstrapBase):
 ROWS = ("apt", "node", "claude", "uv", "rust")
 START_LINE = "== Side by side: apt node claude uv rust. The output of each follows when it has ended."
 HEADINGS = {
-    "apt": ["== build-essential (gcc, for linking) and bubblewrap (for Codex's sandbox)",
-            "== GitHub CLI"],
+    "apt": ["== build-essential (gcc, for linking) and bubblewrap (for Codex's sandbox)", "== GitHub CLI"],
     "node": ["== Node (fnm; each project's .node-version picks its version)", "== Codex"],
     "claude": ["== Claude Code (native installer; updates itself)"],
     "uv": ["== uv"],
     "rust": ["== Rust (rustup for this user; stable, rustfmt, clippy)"],
 }
 # The first program each row starts on a new home that a hook can hold, and its last one.
-FIRST = {"apt": "sudo-apt-get", "node": "curl-fnm", "claude": "curl-claude", "uv": "curl-uv",
-         "rust": "curl-rustup"}
+FIRST = {"apt": "sudo-apt-get", "node": "curl-fnm", "claude": "curl-claude", "uv": "curl-uv", "rust": "curl-rustup"}
 LAST = {"apt": "apt-gh", "node": "codex", "claude": "claude", "uv": "uv", "rust": "rustup-default"}
 
 # A new user's files, and what the bootstrap leaves of them, as read on a real new host on 2026-12-28.
 BASHRC = "# ~/.bashrc: a new user's\ncase $- in\n    *i*) ;;\n      *) return;;\nesac\n"
 PROFILE = "# ~/.profile: a new user's\n"
 CARGO_LINE = '. "$HOME/.cargo/env"\n'
-BASHRC_AFTER = BASHRC + """
+BASHRC_AFTER = (
+    BASHRC
+    + """
 # fnm: switch Node to the project's .node-version on cd.
 export PATH="$HOME/.local/share/fnm:$PATH"
 eval "$(fnm env --use-on-cd --version-file-strategy=recursive --shell bash)"
-""" + CARGO_LINE
+"""
+    + CARGO_LINE
+)
 PROFILE_AFTER = PROFILE + CARGO_LINE
 HALF_FILE = "exit 126\n"
 
@@ -785,65 +861,84 @@ class RowsBase(BootstrapBase):
         os.mkdir(self.parts)
         parts = sh_quote(self.parts)
 
-        curl = ["case \" $* \" in\n"]
-        for name, url in (("fnm", "https://fnm.vercel.app/install"),
-                          ("claude", "https://claude.ai/install.sh"),
-                          ("uv", "https://astral.sh/uv/install.sh"),
-                          ("rustup", "https://sh.rustup.rs"),
-                          ("gh", "https://cli.github.com/packages/githubcli-archive-keyring.gpg")):
+        curl = ['case " $* " in\n']
+        for name, url in (
+            ("fnm", "https://fnm.vercel.app/install"),
+            ("claude", "https://claude.ai/install.sh"),
+            ("uv", "https://astral.sh/uv/install.sh"),
+            ("rustup", "https://sh.rustup.rs"),
+            ("gh", "https://cli.github.com/packages/githubcli-archive-keyring.gpg"),
+        ):
             curl.append("  *' %s '*) name=%s ;;\n" % (url, name))
         curl.append("  *) echo 'curl: another address' >&2; exit 2 ;;\nesac\n")
         curl.append(self.hook("curl-$name"))
-        curl.append("if [ \"$name\" != gh ]; then cat %s/\"$name\"-installer; fi\n" % parts)
+        curl.append('if [ "$name" != gh ]; then cat %s/"$name"-installer; fi\n' % parts)
         self.stand_in("curl", "".join(curl))
 
         # fnm: `default` makes the Node that `env` puts on PATH, with the npm that installs Codex.
         self.part("node", version_program(NODE))
         self.part("codex-program", version_program(CODEX))
-        self.part("npm", "if [ \"$1\" != install ]; then exit 0; fi\n" + self.hook("codex")
-                  + "case \" $* \" in *' -g @openai/codex@latest '*) ;; *) exit 2 ;; esac\n"
-                  "ln -f %s/codex-program \"$HOME/node-default/codex\"\n" % parts)
-        self.part("fnm", "case \"$1\" in\n--version) echo 'fnm 1.38.1' ;;\n"
-                  "env)\n" + self.hook("fnm-env")
-                  + "printf 'export PATH=\"%s:$PATH\"\\n' \"$HOME/node-default\" ;;\n"
-                  "install)\n" + self.hook("fnm-install") + ";;\n"
-                  "ls-remote)\n" + self.hook("fnm-ls-remote")
-                  + "printf '%s\\n' 'v22.0.0 (Jod)' 'v24.0.0 (Krypton)' ;;\n"
-                  "default)\n" + self.hook("fnm-default")
-                  + "[ \"$2\" = v24.0.0 ] || exit 2\n"
-                  "mkdir -p \"$HOME/node-default\"\n"
-                  "ln -f %s/node %s/npm \"$HOME/node-default\" ;;\n"
-                  "esac\nexit 0\n" % (parts, parts))
-        self.part("fnm-installer", self.hook("fnm")
-                  + "[ \"$1\" = --skip-shell ] || exit 2\n"
-                  "mkdir -p \"$HOME/.local/share/fnm\"\n"
-                  "ln -f %s/fnm \"$HOME/.local/share/fnm/fnm\"\n" % parts)
+        self.part(
+            "npm",
+            'if [ "$1" != install ]; then exit 0; fi\n'
+            + self.hook("codex")
+            + "case \" $* \" in *' -g @openai/codex@latest '*) ;; *) exit 2 ;; esac\n"
+            'ln -f %s/codex-program "$HOME/node-default/codex"\n' % parts,
+        )
+        self.part(
+            "fnm",
+            "case \"$1\" in\n--version) echo 'fnm 1.38.1' ;;\n"
+            "env)\n" + self.hook("fnm-env") + 'printf \'export PATH="%s:$PATH"\\n\' "$HOME/node-default" ;;\n'
+            "install)\n" + self.hook("fnm-install") + ";;\n"
+            "ls-remote)\n" + self.hook("fnm-ls-remote") + "printf '%s\\n' 'v22.0.0 (Jod)' 'v24.0.0 (Krypton)' ;;\n"
+            "default)\n" + self.hook("fnm-default") + '[ "$2" = v24.0.0 ] || exit 2\n'
+            'mkdir -p "$HOME/node-default"\n'
+            'ln -f %s/node %s/npm "$HOME/node-default" ;;\n'
+            "esac\nexit 0\n" % (parts, parts),
+        )
+        self.part(
+            "fnm-installer",
+            self.hook("fnm") + '[ "$1" = --skip-shell ] || exit 2\n'
+            'mkdir -p "$HOME/.local/share/fnm"\n'
+            'ln -f %s/fnm "$HOME/.local/share/fnm/fnm"\n' % parts,
+        )
         self.part("claude-program", version_program(CLAUDE))
-        self.part("claude-installer", self.hook("claude")
-                  + "mkdir -p \"$HOME/.local/bin\"\n"
-                  "ln -f %s/claude-program \"$HOME/.local/bin/claude\"\n" % parts)
+        self.part(
+            "claude-installer",
+            self.hook("claude") + 'mkdir -p "$HOME/.local/bin"\n'
+            'ln -f %s/claude-program "$HOME/.local/bin/claude"\n' % parts,
+        )
         # As uv's own does, it edits the shell's files unless its folder is on PATH.
         self.part("uv-program", version_program(UV))
-        self.part("uv-installer", self.hook("uv")
-                  + "mkdir -p \"$HOME/.local/bin\"\n"
-                  "ln -f %s/uv-program \"$HOME/.local/bin/uv\"\n"
-                  "case \":$PATH:\" in *\":$HOME/.local/bin:\"*) exit 0 ;; esac\n"
-                  "for f in .profile .bashrc; do\n"
-                  "  printf '\\n%%s\\n' '. \"$HOME/.local/bin/env\"' >> \"$HOME/$f\"\ndone\n" % parts)
+        self.part(
+            "uv-installer",
+            self.hook("uv") + 'mkdir -p "$HOME/.local/bin"\n'
+            'ln -f %s/uv-program "$HOME/.local/bin/uv"\n'
+            'case ":$PATH:" in *":$HOME/.local/bin:"*) exit 0 ;; esac\n'
+            "for f in .profile .bashrc; do\n"
+            "  printf '\\n%%s\\n' '. \"$HOME/.local/bin/env\"' >> \"$HOME/$f\"\ndone\n" % parts,
+        )
         self.part("rustc", version_program(RUSTC))
         self.part("rustfmt", version_program(RUSTFMT))
         self.part("cargo", cargo_program(version_program(CARGO), version_program(CLIPPY)))
-        self.part("rustup", "case \"$1\" in\ntoolchain)\n" + self.hook("rustup-toolchain")
-                  + ";;\ndefault)\n" + self.hook("rustup-default") + ";;\nesac\nexit 0\n")
+        self.part(
+            "rustup",
+            'case "$1" in\ntoolchain)\n'
+            + self.hook("rustup-toolchain")
+            + ";;\ndefault)\n"
+            + self.hook("rustup-default")
+            + ";;\nesac\nexit 0\n",
+        )
         # As rustup's own does, it appends its line to each file that does not hold it.
-        self.part("rustup-installer", self.hook("rustup")
-                  + "mkdir -p \"$HOME/.cargo/bin\"\n"
-                  "for p in rustup rustc rustfmt cargo; do ln -f %s/$p \"$HOME/.cargo/bin/$p\"; done\n"
-                  ": > \"$HOME/.cargo/env\"\n"
-                  "for f in .profile .bashrc; do\n"
-                  "  grep -qF '.cargo/env' \"$HOME/$f\" || "
-                  "printf '%%s\\n' '. \"$HOME/.cargo/env\"' >> \"$HOME/$f\"\ndone\n" % parts
-                  + self.hook("rustup-installed"))
+        self.part(
+            "rustup-installer",
+            self.hook("rustup") + 'mkdir -p "$HOME/.cargo/bin"\n'
+            'for p in rustup rustc rustfmt cargo; do ln -f %s/$p "$HOME/.cargo/bin/$p"; done\n'
+            ': > "$HOME/.cargo/env"\n'
+            "for f in .profile .bashrc; do\n"
+            "  grep -qF '.cargo/env' \"$HOME/$f\" || "
+            "printf '%%s\\n' '. \"$HOME/.cargo/env\"' >> \"$HOME/$f\"\ndone\n" % parts + self.hook("rustup-installed"),
+        )
 
     def write(self, path, text):
         with open(path, "w", encoding="utf-8", newline="") as fh:
@@ -863,9 +958,11 @@ class RowsBase(BootstrapBase):
     def wait_for(self, *names):
         """Lines of sh that wait, for 20 seconds at most, until each file is in `marks`."""
         there = " && ".join("[ -e %s ]" % sh_quote(os.path.join(self.marks, n)) for n in names)
-        return ("n=0\nuntil %s; do\n  n=$((n + 1))\n"
-                "  if [ \"$n\" -gt 400 ]; then echo 'Waited in vain' >&2; exit 99; fi\n"
-                "  sleep 0.05\ndone\n" % there)
+        return (
+            "n=0\nuntil %s; do\n  n=$((n + 1))\n"
+            "  if [ \"$n\" -gt 400 ]; then echo 'Waited in vain' >&2; exit 99; fi\n"
+            "  sleep 0.05\ndone\n" % there
+        )
 
     def mark(self, name):
         self.write(os.path.join(self.marks, name), "")
@@ -902,7 +999,6 @@ class RowsBase(BootstrapBase):
 
 
 class BootstrapRows(RowsBase):
-
     def test_a_new_home_gets_every_tool_and_its_shell_files_byte_for_byte(self):
         # (plants bp01-bashrc-late, bp02-local-bin-not-on-path, bp03-path-lost, bp04-rows-left)
         self.check_sound(self.run_bootstrap())
@@ -916,37 +1012,45 @@ class BootstrapRows(RowsBase):
 
     def test_each_rows_output_is_whole_under_its_headings(self):
         # (plants bp05-one-after-another, bp06-output-mixed)
-        say = "".join("echo \"$name %d\"\necho \"$name %d, on stderr\" >&2\nsleep 0.02\n" % (i, i)
-                      for i in range(8))
+        say = "".join('echo "$name %d"\necho "$name %d, on stderr" >&2\nsleep 0.02\n' % (i, i) for i in range(8))
         for name in ("sudo-apt-get", "fnm", "claude", "uv", "rustup"):
-            self.on(name, "name=%s\n" % name + self.wait_for("sudo-apt-get", "fnm", "claude", "uv",
-                                                             "rustup") + say)
+            self.on(name, "name=%s\n" % name + self.wait_for("sudo-apt-get", "fnm", "claude", "uv", "rustup") + say)
 
         def said(name):
-            return [line for i in range(8) for line in ("%s %d" % (name, i),
-                                                        "%s %d, on stderr" % (name, i))]
+            return [line for i in range(8) for line in ("%s %d" % (name, i), "%s %d, on stderr" % (name, i))]
 
         self.check_sound(self.run_bootstrap())
         apt, node = HEADINGS["apt"], HEADINGS["node"]
         # The apt row's update runs twice, once under each heading.
-        self.assertEqual(self.sections(), {
-            "apt": apt[:1] + said("sudo-apt-get") + apt[1:] + said("sudo-apt-get"),
-            "node": node[:1] + said("fnm") + node[1:],
-            "claude": HEADINGS["claude"] + said("claude"),
-            "uv": HEADINGS["uv"] + said("uv"),
-            "rust": HEADINGS["rust"] + said("rustup"),
-        })
+        self.assertEqual(
+            self.sections(),
+            {
+                "apt": apt[:1] + said("sudo-apt-get") + apt[1:] + said("sudo-apt-get"),
+                "node": node[:1] + said("fnm") + node[1:],
+                "claude": HEADINGS["claude"] + said("claude"),
+                "uv": HEADINGS["uv"] + said("uv"),
+                "rust": HEADINGS["rust"] + said("rustup"),
+            },
+        )
         self.assertEqual(self.out.splitlines()[0], START_LINE)
 
     def test_no_installer_reads_the_script_from_its_stdin(self):
         # (plant bp07-rows-read-the-script)
-        names = ["curl-fnm", "curl-claude", "curl-uv", "curl-rustup", "apt-build", "apt-gh",
-                 "fnm-install", "codex", "rustup-toolchain"]
+        names = [
+            "curl-fnm",
+            "curl-claude",
+            "curl-uv",
+            "curl-rustup",
+            "apt-build",
+            "apt-gh",
+            "fnm-install",
+            "codex",
+            "rustup-toolchain",
+        ]
         for name in names:
             self.on(name, "cat > %s\n" % sh_quote(os.path.join(self.root, "read-by-" + name)))
         rc = self.run_bootstrap(on_stdin=True)
-        self.assertEqual({n: self.read(self.root, "read-by-" + n)[:200] for n in names},
-                         {n: "" for n in names})
+        self.assertEqual({n: self.read(self.root, "read-by-" + n)[:200] for n in names}, {n: "" for n in names})
         self.check_sound(rc)
 
     def test_codex_is_installed_with_the_node_the_same_run_made(self):
@@ -964,9 +1068,20 @@ class BootstrapRows(RowsBase):
         self.stand_in("dpkg", "exit 0\n")
         self.check_sound(self.run_bootstrap())
         self.assertEqual(self.sudo_calls(), [CLEAN, MARKER])
-        self.assertEqual(sorted(os.listdir(self.marks)),
-                         ["codex", "fnm-default", "fnm-env", "fnm-install", "fnm-ls-remote",
-                          "rustup-default", "rustup-toolchain", "sudo-apt-get", "sudo-install"])
+        self.assertEqual(
+            sorted(os.listdir(self.marks)),
+            [
+                "codex",
+                "fnm-default",
+                "fnm-env",
+                "fnm-install",
+                "fnm-ls-remote",
+                "rustup-default",
+                "rustup-toolchain",
+                "sudo-apt-get",
+                "sudo-install",
+            ],
+        )
 
 
 class BootstrapRowThatFails(RowsBase):
@@ -979,9 +1094,12 @@ class BootstrapRowThatFails(RowsBase):
         rc = self.run_bootstrap()
         self.assertEqual(
             sorted(self.err.splitlines()),
-            sorted("bootstrap.sh: Row %s failed with exit code %d, at \"%s\". The other rows were not "
-                   "stopped for it. The bootstrap stops here, and writes no marker."
-                   % (row, status, HEADINGS[row][at][3:]) for _, status, row, at, _ in failures))
+            sorted(
+                'bootstrap.sh: Row %s failed with exit code %d, at "%s". The other rows were not '
+                "stopped for it. The bootstrap stops here, and writes no marker." % (row, status, HEADINGS[row][at][3:])
+                for _, status, row, at, _ in failures
+            ),
+        )
         self.assertEqual(rc, 1, "The bootstrap's exit status")
         for _, _, _, _, after in failures:
             self.assertEqual(self.marked(*after), [], "Started after its row had failed")
@@ -1044,15 +1162,19 @@ class BootstrapRowThatFails(RowsBase):
 
     def test_two_rows_that_fail_are_both_named(self):
         # (plants bp11-first-failure-ends-all, bp15-last-failure-alone)
-        self.check_failures([("claude", 3, "claude", 0, []),
-                             ("rustup-toolchain", 11, "rust", 0, ["rustup-default"])])
+        self.check_failures([("claude", 3, "claude", 0, []), ("rustup-toolchain", 11, "rust", 0, ["rustup-default"])])
 
     def test_five_rows_that_fail_are_all_named(self):
         # (plants bp11-first-failure-ends-all, bp15-last-failure-alone)
-        self.check_failures([("apt-build", 100, "apt", 0, ["apt-gh"]),
-                             ("fnm-install", 5, "node", 0, ["codex"]),
-                             ("claude", 3, "claude", 0, []), ("uv", 4, "uv", 0, []),
-                             ("rustup", 8, "rust", 0, ["rustup-toolchain"])])
+        self.check_failures(
+            [
+                ("apt-build", 100, "apt", 0, ["apt-gh"]),
+                ("fnm-install", 5, "node", 0, ["codex"]),
+                ("claude", 3, "claude", 0, []),
+                ("uv", 4, "uv", 0, []),
+                ("rustup", 8, "rust", 0, ["rustup-toolchain"]),
+            ]
+        )
 
 
 class BootstrapRunThatIsWatchedOrCut(RowsBase):
@@ -1067,9 +1189,15 @@ class BootstrapRunThatIsWatchedOrCut(RowsBase):
         self.addCleanup(os.close, self.alive)
         try:
             with open(copy, "rb") as fh:
-                proc = subprocess.Popen([os.path.join(self.safe, "bash"), "-s"], env=self.run_env(),
-                                        cwd=self.home, stdin=fh, stdout=subprocess.PIPE,
-                                        stderr=subprocess.DEVNULL, pass_fds=(held,))
+                proc = subprocess.Popen(
+                    [os.path.join(self.safe, "bash"), "-s"],
+                    env=self.run_env(),
+                    cwd=self.home,
+                    stdin=fh,
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.DEVNULL,
+                    pass_fds=(held,),
+                )
         finally:
             os.close(held)
         self.addCleanup(proc.stdout.close)
@@ -1118,8 +1246,7 @@ class BootstrapRunThatIsWatchedOrCut(RowsBase):
         self.mark("go")
         self.check_all_ended()
         # Each held installer ran to its end, and its row started no other.
-        self.assertEqual(self.marked("apt-build", "curl-gh", "apt-gh", "rustup-toolchain", *also),
-                         ["apt-build"])
+        self.assertEqual(self.marked("apt-build", "curl-gh", "apt-gh", "rustup-toolchain", *also), ["apt-build"])
         self.assertNotIn(MARKER, self.sudo_calls())
         self.check_sound(self.run_bootstrap())
 
@@ -1149,8 +1276,11 @@ class BootstrapRunThatIsWatchedOrCut(RowsBase):
             # What a run that was stopped was waiting for.
             said = proc.stdout.read().decode("utf-8", "replace")
             for row, heading in (("apt", "build-essential"), ("rust", "Rust"), ("node", "Node")):
-                self.assertRegex(said, r"(?m)^== Row %s: not ended after \d+ s, when the script was stopped\n"
-                                       r"== %s" % (row, heading))
+                self.assertRegex(
+                    said,
+                    r"(?m)^== Row %s: not ended after \d+ s, when the script was stopped\n"
+                    r"== %s" % (row, heading),
+                )
 
         self.check_cut(cut, "codex")
 
@@ -1177,16 +1307,19 @@ class BootstrapRunThatIsWatchedOrCut(RowsBase):
         os.remove(os.path.join(self.stand, "unzip"))
         self.run_bootstrap()
         self.assertLess(self.out.index("== unzip"), self.out.index("== Side by side"))
-        self.assertEqual(self.sudo_calls()[:2], [
-            "apt-get\t-o\tDPkg::Lock::Timeout=300\tupdate\t-qq",
-            "apt-get\t-o\tDPkg::Lock::Timeout=300\tinstall\t-y\t-qq\tunzip"])
+        self.assertEqual(
+            self.sudo_calls()[:2],
+            [
+                "apt-get\t-o\tDPkg::Lock::Timeout=300\tupdate\t-qq",
+                "apt-get\t-o\tDPkg::Lock::Timeout=300\tinstall\t-y\t-qq\tunzip",
+            ],
+        )
 
     def test_a_home_with_half_of_each_tool_is_made_whole(self):
         # (plants bp18-half-fnm, bp19-half-claude, bp20-half-uv, bp21-half-rustup)
         # What a cut run can leave: programs that do not run, and rustup with none of its proxies and
         # no env file.
-        for path in (".local/share/fnm/fnm", ".local/bin/claude", ".local/bin/uv",
-                     ".cargo/bin/rustup"):
+        for path in (".local/share/fnm/fnm", ".local/bin/claude", ".local/bin/uv", ".cargo/bin/rustup"):
             full = os.path.join(self.home, path)
             os.makedirs(os.path.dirname(full), exist_ok=True)
             write_program(full, HALF_FILE)

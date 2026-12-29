@@ -89,17 +89,29 @@ ROLE_ARN = re.compile(r"arn:[!-9;-~]+:iam::[0-9]{12}:role/(?:[!-~]*[!-.0-~])")
 
 # As JSON, which CloudFormation takes too: as YAML, a ": " in the description made it no template at all, so AWS
 # was never asked and the control could not be judged (the first real run, 2026-12-27).
-CONTROL_TEMPLATE = json.dumps({
-    "AWSTemplateFormatVersion": "2010-09-09",
-    "Description": "agentspace's check of its AWS calls: one topic, asked as the plain sign-in.",
-    "Resources": {"Topic": {"Type": "AWS::SNS::Topic"}}}, indent=2) + "\n"
+CONTROL_TEMPLATE = (
+    json.dumps(
+        {
+            "AWSTemplateFormatVersion": "2010-09-09",
+            "Description": "agentspace's check of its AWS calls: one topic, asked as the plain sign-in.",
+            "Resources": {"Topic": {"Type": "AWS::SNS::Topic"}},
+        },
+        indent=2,
+    )
+    + "\n"
+)
 
 # The role this makes lets nobody in but EC2, and its policy denies everything, so it gives nothing.
-TRUST = {"Version": "2012-10-17", "Statement": [
-    {"Effect": "Allow", "Principal": {"Service": "ec2.amazonaws.com"}, "Action": "sts:AssumeRole"}]}
-CHANGED_TRUST = {"Version": "2012-10-17", "Statement": [
-    {"Sid": "Changed", "Effect": "Allow", "Principal": {"Service": "ec2.amazonaws.com"},
-     "Action": "sts:AssumeRole"}]}
+TRUST = {
+    "Version": "2012-10-17",
+    "Statement": [{"Effect": "Allow", "Principal": {"Service": "ec2.amazonaws.com"}, "Action": "sts:AssumeRole"}],
+}
+CHANGED_TRUST = {
+    "Version": "2012-10-17",
+    "Statement": [
+        {"Sid": "Changed", "Effect": "Allow", "Principal": {"Service": "ec2.amazonaws.com"}, "Action": "sts:AssumeRole"}
+    ],
+}
 POLICY = {"Version": "2012-10-17", "Statement": [{"Effect": "Deny", "Action": "*", "Resource": "*"}]}
 # AWS's own policy, attached for the moment it takes to list it and take it off. It gives a right to read, so it
 # goes on only while POLICY is there, whose denial wins over it, and it is the first thing a removal takes away.
@@ -138,23 +150,26 @@ def text_at(value, *path):
 # The mask
 # ---------------------------------------------------------------------------------------------------------
 
-MASKS = [re.compile(p, re.IGNORECASE) for p in (
-    r"\b[a-z][a-z0-9+.-]*://\S+",                                                   # URLs
-    r"\barn:[^\s\"'<>()\[\]{}]+",                                                   # ARNs
-    # Windows homes, and the same as a POSIX shell on Windows writes them
-    r"(?:[A-Z]:|(?<![\w.])(?:/mnt|/cygdrive)?/[A-Z])[\\/]+Users[\\/]+"
-    r"(?:[^\\/:\"'<>|\r\n]+[\\/]+)*[^\\/\s:\"'<>|]*",
-    r"(?<![\w.])/(?:home|Users)/[^\s:\"'<>]+",                                      # Other homes
-    r"(?<![\w./])/root(?:/[^\s:\"'<>]*)?(?!\w)",
-    r"[\w.+%-]+@[\w-]+(?:\.[\w-]+)+",                                               # Email addresses
-    r"[\w.-]*\b(?:amazonaws\.com(?:\.cn)?|(?:compute|ec2)\.internal)\b",            # AWS's host names
-    r"\bip-\d{1,3}-\d{1,3}-\d{1,3}-\d{1,3}\b",
-    r"\b(?:user|assumed-role)/[^\s\"']+",                                           # User names
-    r"\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b",            # UUIDs
-    r"\b(?:A3T[A-Z0-9]|A[A-Z]IA|AROA|AIDA|AGPA|AIPA|ANPA|ANVA)[A-Z0-9]{12,}\b",     # Access key and other IDs
-    r"\b[a-z]{1,20}-(?:[0-9a-f]{17}|[0-9a-f]{8})\b",                                # Resource IDs
-    r"(?<!\d)(?:\d{12}|\d{4}-\d{4}-\d{4})(?!\d)",                                   # Account numbers
-)]
+MASKS = [
+    re.compile(p, re.IGNORECASE)
+    for p in (
+        r"\b[a-z][a-z0-9+.-]*://\S+",  # URLs
+        r"\barn:[^\s\"'<>()\[\]{}]+",  # ARNs
+        # Windows homes, and the same as a POSIX shell on Windows writes them
+        r"(?:[A-Z]:|(?<![\w.])(?:/mnt|/cygdrive)?/[A-Z])[\\/]+Users[\\/]+"
+        r"(?:[^\\/:\"'<>|\r\n]+[\\/]+)*[^\\/\s:\"'<>|]*",
+        r"(?<![\w.])/(?:home|Users)/[^\s:\"'<>]+",  # Other homes
+        r"(?<![\w./])/root(?:/[^\s:\"'<>]*)?(?!\w)",
+        r"[\w.+%-]+@[\w-]+(?:\.[\w-]+)+",  # Email addresses
+        r"[\w.-]*\b(?:amazonaws\.com(?:\.cn)?|(?:compute|ec2)\.internal)\b",  # AWS's host names
+        r"\bip-\d{1,3}-\d{1,3}-\d{1,3}-\d{1,3}\b",
+        r"\b(?:user|assumed-role)/[^\s\"']+",  # User names
+        r"\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b",  # UUIDs
+        r"\b(?:A3T[A-Z0-9]|A[A-Z]IA|AROA|AIDA|AGPA|AIPA|ANPA|ANVA)[A-Z0-9]{12,}\b",  # Access key and other IDs
+        r"\b[a-z]{1,20}-(?:[0-9a-f]{17}|[0-9a-f]{8})\b",  # Resource IDs
+        r"(?<!\d)(?:\d{12}|\d{4}-\d{4}-\d{4})(?!\d)",  # Account numbers
+    )
+]
 IPV6 = re.compile(r"(?<![\w:.])[0-9A-Fa-f:.]*:[0-9A-Fa-f:.]*:[0-9A-Fa-f:.]*(?!\w)")
 IPV4 = re.compile(r"(?<![\d.])(?:\d{1,3}\.){3}\d{1,3}(?!\d)")
 LONG_RUN = re.compile(r"[A-Za-z0-9+/=_-]{24,}")
@@ -179,7 +194,8 @@ class Mask:
 
     def __init__(self, run):
         self.own = re.compile(
-            rf"({PREFIX}(?:{re.escape(run)}|{A_RUN})(?:-(?:network|host|requests|control|disk))?(?![A-Za-z0-9]))")
+            rf"({PREFIX}(?:{re.escape(run)}|{A_RUN})(?:-(?:network|host|requests|control|disk))?(?![A-Za-z0-9]))"
+        )
         self.homes = [re.compile(re.escape(home) + r"[^\s:\"'<>]*", re.IGNORECASE) for home in home_folders()]
         self.profile = None
 
@@ -207,7 +223,7 @@ class Mask:
             ipaddress.IPv6Address(address)
         except ValueError:
             return found
-        return "<...>" + found[len(address):]
+        return "<...>" + found[len(address) :]
 
     def _long_run(self, match):
         # The odd parts are the run's own names, each read apart from what AWS adds to one.
@@ -221,7 +237,9 @@ class Mask:
 
 REFUSALS = re.compile(
     "AccessDenied|not authorized|UnauthorizedOperation|InvalidClientTokenId|UnrecognizedClient|AuthFailure|"
-    "ExpiredToken|Unable to locate credentials|aws login", re.IGNORECASE)
+    "ExpiredToken|Unable to locate credentials|aws login",
+    re.IGNORECASE,
+)
 
 
 def is_refusal(text):
@@ -249,8 +267,7 @@ class Answer:
 
     @property
     def reason(self):
-        return (self.err.strip() or self.out.strip()
-                or f"The AWS CLI failed with exit code {self.code} and said nothing")
+        return self.err.strip() or self.out.strip() or f"The AWS CLI failed with exit code {self.code} and said nothing"
 
     @property
     def result(self):
@@ -263,6 +280,7 @@ class Answer:
 # The AWS CLI's settings, read as crates/agentspace-run/src/lib.rs's settings_file and is_profile_header do
 # ---------------------------------------------------------------------------------------------------------
 
+
 def settings_file():
     named = os.environ.get("AWS_CONFIG_FILE")
     if named is not None:
@@ -274,10 +292,10 @@ def settings_file():
 def is_profile_header(line, profile):
     if not line.startswith("[") or "]" not in line:
         return False
-    header = line[1:line.rindex("]")].rstrip(" \t")
+    header = line[1 : line.rindex("]")].rstrip(" \t")
     if not header.startswith("profile"):
         return False
-    rest = header[len("profile"):]
+    rest = header[len("profile") :]
     name = rest.lstrip(" \t")
     if name == rest:
         return False
@@ -299,6 +317,7 @@ def has_profile(profile):
 # ---------------------------------------------------------------------------------------------------------
 # One AWS CLI process
 # ---------------------------------------------------------------------------------------------------------
+
 
 def aws_program():
     """The start of the command line, or Refuse."""
@@ -335,24 +354,28 @@ class Job:
     """On Windows, the process of one call and all that it starts, as the system itself keeps them together. The
     Session Manager plugin is started by the AWS CLI, and MUST end with it."""
 
-    refused = False     # Of the class: whether Windows ever put a call in no job, which is said.
+    refused = False  # Of the class: whether Windows ever put a call in no job, which is said.
 
     def __init__(self, child):
         import ctypes
         from ctypes import wintypes
+
         kernel = ctypes.WinDLL("kernel32", use_last_error=True)
         for name, answer, *takes in (
-                ("CreateJobObjectW", wintypes.HANDLE, ctypes.c_void_p, wintypes.LPCWSTR),
-                ("AssignProcessToJobObject", wintypes.BOOL, wintypes.HANDLE, wintypes.HANDLE),
-                ("TerminateJobObject", wintypes.BOOL, wintypes.HANDLE, wintypes.UINT),
-                ("CloseHandle", wintypes.BOOL, wintypes.HANDLE)):
+            ("CreateJobObjectW", wintypes.HANDLE, ctypes.c_void_p, wintypes.LPCWSTR),
+            ("AssignProcessToJobObject", wintypes.BOOL, wintypes.HANDLE, wintypes.HANDLE),
+            ("TerminateJobObject", wintypes.BOOL, wintypes.HANDLE, wintypes.UINT),
+            ("CloseHandle", wintypes.BOOL, wintypes.HANDLE),
+        ):
             function = getattr(kernel, name)
             function.restype, function.argtypes = answer, takes
         self.kernel = kernel
         self.handle = kernel.CreateJobObjectW(None, None)
         # By the handle that Popen holds, never by the process's number. One that has ended already is not taken.
-        if not (self.handle and kernel.AssignProcessToJobObject(self.handle, int(child._handle))) \
-                and child.poll() is None:
+        if (
+            not (self.handle and kernel.AssignProcessToJobObject(self.handle, int(child._handle)))
+            and child.poll() is None
+        ):
             Job.refused = True
 
     def end(self):
@@ -390,8 +413,7 @@ def end_child(child, job):
                 break
             end = time.monotonic() + seconds
             # WNOWAIT looks and leaves the child as it is.
-            while time.monotonic() < end and not os.waitid(
-                    os.P_PID, child.pid, os.WEXITED | os.WNOHANG | os.WNOWAIT):
+            while time.monotonic() < end and not os.waitid(os.P_PID, child.pid, os.WEXITED | os.WNOHANG | os.WNOWAIT):
                 time.sleep(0.05)
     try:
         child.wait(10)
@@ -409,11 +431,20 @@ def run_process(command, env, bound, until, watch):
     # Ctrl+C reaches every process of the console's group, so a child gets a group of its own. Ctrl+Break and the
     # window's closing reach every process on the console, whatever its group, so on Windows it gets no console
     # of ours either: a short call MUST be let end, and one of the removal's MUST NOT be cut.
-    group = {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP | subprocess.CREATE_NO_WINDOW} if WINDOWS \
+    group = (
+        {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP | subprocess.CREATE_NO_WINDOW}
+        if WINDOWS
         else {"start_new_session": True}
+    )
     try:
-        child = subprocess.Popen(command, env=env, stdin=subprocess.PIPE if until else subprocess.DEVNULL,
-                                 stdout=subprocess.PIPE, stderr=subprocess.PIPE, **group)
+        child = subprocess.Popen(
+            command,
+            env=env,
+            stdin=subprocess.PIPE if until else subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            **group,
+        )
     except OSError:
         return Answer(None, err="The AWS CLI could not be started")
     job = None
@@ -429,8 +460,9 @@ def run_process(command, env, bound, until, watch):
         except (OSError, ValueError):
             return
 
-    readers = [threading.Thread(target=read, args=pair, daemon=True)
-               for pair in ((child.stdout, out), (child.stderr, err))]
+    readers = [
+        threading.Thread(target=read, args=pair, daemon=True) for pair in ((child.stdout, out), (child.stderr, err))
+    ]
     ended_for = None
     try:
         # At once, since what the child starts before it is in the job is not.
@@ -505,8 +537,12 @@ STEPS = (
     Step("network_made", "cloudformation deploy", "a network's stack made", ("a zone",)),
     Step("network_changed", "cloudformation deploy", "a network's stack changed", (NETWORK, "a second zone")),
     Step("image", "ssm get-parameter"),
-    Step("host_made", "cloudformation deploy", "a host's stack made",
-         (NETWORK, "the network's IDs", "a zone that offers both types", "an image")),
+    Step(
+        "host_made",
+        "cloudformation deploy",
+        "a host's stack made",
+        (NETWORK, "the network's IDs", "a zone that offers both types", "an image"),
+    ),
     Step("host_read", "cloudformation describe-stacks"),
     Step("host_events", "cloudformation describe-stack-events"),
     Step("instance", "ec2 describe-instances", None, ("a host",)),
@@ -527,8 +563,12 @@ STEPS = (
     Step("host_seen_stopped", "ec2 wait instance-stopped", None, ("a host asked to stop",)),
     Step("host_started", "ec2 start-instances", None, ("a host",), ("ec2 describe-instances",)),
     Step("host_changed", "cloudformation deploy", "a host's stack changed, its role and its type", (HOST,)),
-    Step("requests_made", "cloudformation deploy", "the requests stack made",
-         ("a region seen to hold no requests topic or queue",)),
+    Step(
+        "requests_made",
+        "cloudformation deploy",
+        "the requests stack made",
+        ("a region seen to hold no requests topic or queue",),
+    ),
     Step("queue_found", "sqs get-queue-url", None, (REQUESTS_STACK,)),
     Step("published", "sns publish", None, (REQUESTS_STACK,)),
     Step("received", "sqs receive-message", None, ("the queue's URL", "a request sent"), ("sns publish",)),
@@ -609,7 +649,7 @@ def region_of(role):
 
 class Check:
     dry = False
-    unwritten = False   # Of the class: main answers for a line that any of them could not write.
+    unwritten = False  # Of the class: main answers for a line that any of them could not write.
 
     def __init__(self, region, run, aws):
         self.region, self.run, self.aws = region, run, aws
@@ -623,11 +663,11 @@ class Check:
         self.facts, self.notes, self.settled = {}, {}, {}
         self.templates = {}
         self.issued_at = self.started_age = None
-        self.profile = "default"    # The profile signed in to.
-        self.found = False          # Whether the removal saw anything of this run.
+        self.profile = "default"  # The profile signed in to.
+        self.found = False  # Whether the removal saw anything of this run.
         self.signals = self.signals_said = 0
-        self.removing = False       # From here on a signal cuts nothing short.
-        self.reporting = False      # Whether cases have lines: not under --clean-up or --dry-run.
+        self.removing = False  # From here on a signal cuts nothing short.
+        self.reporting = False  # Whether cases have lines: not under --clean-up or --dry-run.
         self.unexpected = False
         self.control_judged = False
         self.stacks_profile = self.run_command_profile = False
@@ -674,10 +714,11 @@ class Check:
         result, reason = worst[0] if worst else (NOT_MADE, otherwise)
         self.settled[key] = result
         route = self.listed[kind][0]
-        through = {"settings": "from the settings",
-                   STACKS: f"through {STACKS}" if self.stacks_profile else "as the sign-in",
-                   RUN_COMMAND: f"through {RUN_COMMAND}" if self.run_command_profile else "as the sign-in",
-                   }.get(route, "as the sign-in")
+        through = {
+            "settings": "from the settings",
+            STACKS: f"through {STACKS}" if self.stacks_profile else "as the sign-in",
+            RUN_COMMAND: f"through {RUN_COMMAND}" if self.run_command_profile else "as the sign-in",
+        }.get(route, "as the sign-in")
         line = f"{result}, sign-in {self.age_text(self.age())} old: {kind}, {case}, {through}"
         self.say(line if result == WORKED else f"{line}: {self.mask(reason)[:300]}")
 
@@ -685,8 +726,10 @@ class Check:
 
     def listen(self):
         """The handler only counts: raising or printing in it could break a removal half way."""
+
         def heard(_number, _frame):
             self.signals += 1
+
         for name in ("SIGINT", "SIGTERM", "SIGHUP", "SIGBREAK"):
             number = getattr(signal, name, None)
             if number is not None:
@@ -739,6 +782,7 @@ class Check:
             self.answer_signals()
             # A short call is let end, so that what it made is known to AWS under its name.
             return self.cut_now and (long or until is not None)
+
         bound = self.call_seconds if self.call_seconds is not None else (2400 if long else 120)
         return run_process(self.aws + line, child_environment(session), bound, until, watch)
 
@@ -747,13 +791,17 @@ class Check:
         name = self.call("configure get", "role_arn", "--profile", STACKS)
         role = name.out.strip()
         if not name.ok or not (self.dry or ROLE_ARN.fullmatch(role)):
-            why = name.err.strip() or (f"The role_arn of the profile {STACKS} is not the ARN of a role" if role else
-                                       f"The profile {STACKS} has no role_arn")
+            why = name.err.strip() or (
+                f"The role_arn of the profile {STACKS} is not the ARN of a role"
+                if role
+                else f"The profile {STACKS} has no role_arn"
+            )
             self.note("configure get", FAILED, why, part="role")
             return None, why
         self.note("configure get", WORKED, part="role")
-        taken = self.call("sts assume-role", "--role-arn", role, "--role-session-name", "agentspace",
-                          "--duration-seconds", "3600")
+        taken = self.call(
+            "sts assume-role", "--role-arn", role, "--role-session-name", "agentspace", "--duration-seconds", "3600"
+        )
         if not taken.ok:
             # Its stdout is never read into a reason, since it is where a session comes.
             taken = Answer(taken.code, err=taken.err)
@@ -797,8 +845,10 @@ class Check:
         answer would read as nothing left. A line names the variable alone, never what it holds."""
         for name in KEYS:
             if os.environ.get(name):
-                raise Refuse(f"{name} is set, so the calls would not run as the sign-in, and nothing was asked. "
-                             "Run this without it")
+                raise Refuse(
+                    f"{name} is set, so the calls would not run as the sign-in, and nothing was asked. "
+                    "Run this without it"
+                )
         try:
             self.find_profile()
         except Cut:
@@ -809,8 +859,10 @@ class Check:
             if os.environ[name] != self.profile:
                 raise Refuse(f"{name} names another profile than the one signed in to, so nothing was asked")
         if not named and self.profile != "default":
-            raise Refuse("AWS_PROFILE is not set, and the profile signed in to is not the default one, so nothing "
-                         "was asked. Set it to the source_profile of the settings")
+            raise Refuse(
+                "AWS_PROFILE is not set, and the profile signed in to is not the default one, so nothing "
+                "was asked. Set it to the source_profile of the settings"
+            )
 
     def read_age(self):
         """When the newest sign-in was issued and by which client, as (seconds, client, None), or (None, None, why
@@ -873,15 +925,27 @@ class Check:
         everything in the account, so a name without the prefix MUST go no further than `names`."""
         found, regions = [], {}
         for what, kind, args, member, name_at in (
-                ("stack", "cloudformation describe-stacks", (), "Stacks", "StackName"),
-                ("disk", "ec2 describe-volumes", ("--filters", f"Name=tag:agentspace-project,Values={PREFIX}*"),
-                 "Volumes", None),
-                ("role", "iam list-roles", (), "Roles", "RoleName")):
+            ("stack", "cloudformation describe-stacks", (), "Stacks", "StackName"),
+            (
+                "disk",
+                "ec2 describe-volumes",
+                ("--filters", f"Name=tag:agentspace-project,Values={PREFIX}*"),
+                "Volumes",
+                None,
+            ),
+            ("role", "iam list-roles", (), "Roles", "RoleName"),
+        ):
             answer = self.call(kind, *args)
             things = dig(answer.json, member) if answer.ok else None
-            names = [None] if not isinstance(things, list) else [
-                text_at(thing, name_at) if name_at else self.disk_name(thing) for thing in things
-                if dig(thing, "StackStatus") != "DELETE_COMPLETE"]
+            names = (
+                [None]
+                if not isinstance(things, list)
+                else [
+                    text_at(thing, name_at) if name_at else self.disk_name(thing)
+                    for thing in things
+                    if dig(thing, "StackStatus") != "DELETE_COMPLETE"
+                ]
+            )
             if None in names:
                 why = self.mask(f"The answer held no {member} that can be read" if answer.ok else answer.reason)
                 raise Refuse(f"What an earlier run left could not be looked for, so nothing was made: {why[:300]}")
@@ -893,8 +957,9 @@ class Check:
         runs = {}
         for what, name in sorted(found):
             # A host's own role has a name of CloudFormation's making: its stack's, `Role`, and a random end.
-            part = {"stack": f"-(?:{'|'.join(STACK_PARTS)})", "disk": "-disk",
-                    "role": "(?:-host-Role-[A-Za-z0-9]+)?"}[what]
+            part = {"stack": f"-(?:{'|'.join(STACK_PARTS)})", "disk": "-disk", "role": "(?:-host-Role-[A-Za-z0-9]+)?"}[
+                what
+            ]
             known = re.fullmatch(f"{PREFIX}({A_RUN}){part}", name)
             if known:
                 runs.setdefault(known.group(1), set()).add(what)
@@ -906,8 +971,10 @@ class Check:
             if whats == {"role"}:
                 region = regions.get(PREFIX + run)
                 where = region_words(region) if region else " and the --region its first line gave, if any"
-            self.say(f"Run {run} left something, or is still under way. Once it has ended, run this with "
-                     f"--clean-up {run}{where}")
+            self.say(
+                f"Run {run} left something, or is still under way. Once it has ended, run this with "
+                f"--clean-up {run}{where}"
+            )
         raise Refuse("Things of an earlier run are there, so nothing was made")
 
     @staticmethod
@@ -953,8 +1020,7 @@ class Check:
 
     def zones(self):
         kind = "ec2 describe-availability-zones"
-        answer = self.ask(kind, "--filters", "Name=state,Values=available",
-                          "Name=zone-type,Values=availability-zone")
+        answer = self.ask(kind, "--filters", "Name=state,Values=available", "Name=zone-type,Values=availability-zone")
         if answer.ok:
             names = sorted(filter(None, (text_at(z, "ZoneName") for z in items(answer.json, "AvailabilityZones"))))
             if self.want(kind, names or None, "zone"):
@@ -964,12 +1030,18 @@ class Check:
 
     def offerings(self):
         kind = "ec2 describe-instance-type-offerings"
-        answer = self.ask(kind, "--location-type", "availability-zone", "--filters",
-                          f"Name=instance-type,Values={FIRST_TYPE},{SECOND_TYPE}")
+        answer = self.ask(
+            kind,
+            "--location-type",
+            "availability-zone",
+            "--filters",
+            f"Name=instance-type,Values={FIRST_TYPE},{SECOND_TYPE}",
+        )
         if not answer.ok:
             return
-        found = {(text_at(o, "Location"), text_at(o, "InstanceType"))
-                 for o in items(answer.json, "InstanceTypeOfferings")}
+        found = {
+            (text_at(o, "Location"), text_at(o, "InstanceType")) for o in items(answer.json, "InstanceTypeOfferings")
+        }
         if not self.want(kind, found or None, "offering"):
             return
         zones = self.facts.get("zones", [])
@@ -1007,17 +1079,28 @@ class Check:
         oldest = None
         for event in items(answer.json, "StackEvents") if answer.ok else []:
             status = text_at(event, "ResourceStatus") or ""
-            if (text_at(event, "ResourceType") == "AWS::CloudFormation::Stack"
-                    and dig(event, "PhysicalResourceId") == dig(event, "StackId")
-                    and status in ("CREATE_IN_PROGRESS", "UPDATE_IN_PROGRESS", "DELETE_IN_PROGRESS")):
+            if (
+                text_at(event, "ResourceType") == "AWS::CloudFormation::Stack"
+                and dig(event, "PhysicalResourceId") == dig(event, "StackId")
+                and status in ("CREATE_IN_PROGRESS", "UPDATE_IN_PROGRESS", "DELETE_IN_PROGRESS")
+            ):
                 return oldest if status == f"{operation}_IN_PROGRESS" else None
             if status.endswith("_FAILED"):
                 oldest = text_at(event, "ResourceStatusReason") or oldest
         return None
 
     def stack_events(self, stack):
-        return self.call("cloudformation describe-stack-events", "--stack-name", stack, "--max-items", "100",
-                         "--cli-connect-timeout", "5", "--cli-read-timeout", "10")
+        return self.call(
+            "cloudformation describe-stack-events",
+            "--stack-name",
+            stack,
+            "--max-items",
+            "100",
+            "--cli-connect-timeout",
+            "5",
+            "--cli-read-timeout",
+            "10",
+        )
 
     def control(self):
         """A stack asked as the plain sign-in, which an old sign-in is refused (D215 C3)."""
@@ -1051,8 +1134,9 @@ class Check:
         return [f"Zone{number}={zone}" for number, zone in enumerate(slots, 1)]
 
     def network_made(self):
-        self.deploy_case("a network's stack made", NETWORK, "network", "network",
-                         self.network_zones(self.facts["a zone"]), "CREATE")
+        self.deploy_case(
+            "a network's stack made", NETWORK, "network", "network", self.network_zones(self.facts["a zone"]), "CREATE"
+        )
         if NETWORK not in self.facts:
             return
         # No line of its own: the case is a host's stack. A read that fails is that case's failure too.
@@ -1073,26 +1157,52 @@ class Check:
         return {text_at(o, "OutputKey"): text_at(o, "OutputValue") for o in found if text_at(o, "OutputValue")}
 
     def network_changed(self):
-        self.deploy_case("a network's stack changed", None, "network", "network",
-                         self.network_zones(self.facts["a zone"], self.facts["a second zone"]), "UPDATE")
+        self.deploy_case(
+            "a network's stack changed",
+            None,
+            "network",
+            "network",
+            self.network_zones(self.facts["a zone"], self.facts["a second zone"]),
+            "UPDATE",
+        )
 
     def image(self):
         answer = self.ask("ssm get-parameter", "--name", IMAGE)
         if answer.ok:
-            self.fact("an image", self.want("ssm get-parameter", text_at(answer.json, "Parameter", "Value"),
-                                            "Parameter.Value"))
+            self.fact(
+                "an image",
+                self.want("ssm get-parameter", text_at(answer.json, "Parameter", "Value"), "Parameter.Value"),
+            )
 
     def host_made(self):
         case = "a host's stack made"
         if self.templates.get("first host") is None:
-            self.note("cloudformation deploy", FAILED, "The policy agentspace-requests was not found exactly once "
-                      "in infra/agentspace.yaml, so no host was made", case)
+            self.note(
+                "cloudformation deploy",
+                FAILED,
+                "The policy agentspace-requests was not found exactly once "
+                "in infra/agentspace.yaml, so no host was made",
+                case,
+            )
             return
         network, subnet = self.facts["the network's IDs"]
-        self.deploy_case(case, HOST, "host", "first host", [
-            f"SshPublicKey={'<a made-up key>' if self.dry else made_up_public_key()}", f"SubnetId={subnet}",
-            f"VpcId={network}", f"HostName={self.host_name}", "CaPublicKey=", f"ImageId={self.facts['an image']}",
-            f"InstanceType={FIRST_TYPE}"], "CREATE", iam=True)
+        self.deploy_case(
+            case,
+            HOST,
+            "host",
+            "first host",
+            [
+                f"SshPublicKey={'<a made-up key>' if self.dry else made_up_public_key()}",
+                f"SubnetId={subnet}",
+                f"VpcId={network}",
+                f"HostName={self.host_name}",
+                "CaPublicKey=",
+                f"ImageId={self.facts['an image']}",
+                f"InstanceType={FIRST_TYPE}",
+            ],
+            "CREATE",
+            iam=True,
+        )
 
     def host_read(self):
         """Asked of a stack that failed too, since reading it is its own case. Only one that was made has a host."""
@@ -1141,8 +1251,14 @@ class Check:
             self.want(kind, items(answer.json, "Volumes") or None, "disk")
 
     def host_named(self):
-        self.ask("ec2 create-tags", "--resources", self.facts["a host"], "--tags",
-                 f"Key=Name,Value={self.own}-host", "Key=agentspace,Value=true")
+        self.ask(
+            "ec2 create-tags",
+            "--resources",
+            self.facts["a host"],
+            "--tags",
+            f"Key=Name,Value={self.own}-host",
+            "Key=agentspace,Value=true",
+        )
 
     def host_online(self):
         kind = "ssm describe-instance-information"
@@ -1160,9 +1276,19 @@ class Check:
     def command_sent(self, tries=3):
         kind = "ssm send-command"
         # The host's first boot updates it, which can restart the agent, so a send is asked again.
-        answer = self.ask(kind, "--instance-ids", self.facts["a host"], "--document-name", "AWS-RunShellScript",
-                          "--comment", "agentspace check: uptime", "--parameters", "commands=uptime",
-                          profile=RUN_COMMAND if self.run_command_profile else None, tries=tries)
+        answer = self.ask(
+            kind,
+            "--instance-ids",
+            self.facts["a host"],
+            "--document-name",
+            "AWS-RunShellScript",
+            "--comment",
+            "agentspace check: uptime",
+            "--parameters",
+            "commands=uptime",
+            profile=RUN_COMMAND if self.run_command_profile else None,
+            tries=tries,
+        )
         if answer.ok:
             self.fact("a command sent", self.want(kind, text_at(answer.json, "Command", "CommandId"), "CommandId"))
         return answer.result
@@ -1190,8 +1316,7 @@ class Check:
         for read in range(READS):
             if read:
                 self.pause()
-            answer = self.ask(kind, "--command-id", self.facts["a command sent"],
-                              "--instance-id", self.facts["a host"])
+            answer = self.ask(kind, "--command-id", self.facts["a command sent"], "--instance-id", self.facts["a host"])
             if answer.result == REFUSED:
                 return False
             status = text_at(answer.json, "Status") if answer.ok else None
@@ -1211,8 +1336,17 @@ class Check:
 
     def session(self):
         # sshd speaks first, so its greeting shows the whole way there and back. No key is offered.
-        self.ask("ssm start-session", "--target", self.facts["a host"], "--document-name", "AWS-StartSSHSession",
-                 "--parameters", "portNumber=22", until=b"SSH-2.0-", tries=10)
+        self.ask(
+            "ssm start-session",
+            "--target",
+            self.facts["a host"],
+            "--document-name",
+            "AWS-StartSSHSession",
+            "--parameters",
+            "portNumber=22",
+            until=b"SSH-2.0-",
+            tries=10,
+        )
 
     # The disk. Every read is by its tag, as the removal's is.
 
@@ -1222,8 +1356,11 @@ class Check:
         if not isinstance(volumes, list):
             return None
         wanted = {("Name", f"{self.own}-disk"), ("agentspace-project", self.own)}
-        return [v for v in volumes if text_at(v, "VolumeId")
-                and wanted <= {(text_at(t, "Key"), text_at(t, "Value")) for t in items(v, "Tags")}]
+        return [
+            v
+            for v in volumes
+            if text_at(v, "VolumeId") and wanted <= {(text_at(t, "Key"), text_at(t, "Value")) for t in items(v, "Tags")}
+        ]
 
     def list_disks(self):
         return self.call("ec2 describe-volumes", "--filters", f"Name=tag:agentspace-project,Values={self.own}")
@@ -1252,10 +1389,23 @@ class Check:
 
     def disk_made(self):
         kind = "ec2 create-volume"
-        answer = self.ask(kind, "--availability-zone", self.facts["a host's zone"], "--volume-type", "gp3",
-                          "--size", "32", "--iops", "16000", "--throughput", "1000", "--encrypted",
-                          "--tag-specifications", f"ResourceType=volume,Tags=[{{Key=Name,Value={self.own}-disk}},"
-                          f"{{Key=agentspace-project,Value={self.own}}},{{Key={OLD_TAG},Value={self.own}}}]")
+        answer = self.ask(
+            kind,
+            "--availability-zone",
+            self.facts["a host's zone"],
+            "--volume-type",
+            "gp3",
+            "--size",
+            "32",
+            "--iops",
+            "16000",
+            "--throughput",
+            "1000",
+            "--encrypted",
+            "--tag-specifications",
+            f"ResourceType=volume,Tags=[{{Key=Name,Value={self.own}-disk}},"
+            f"{{Key=agentspace-project,Value={self.own}}},{{Key={OLD_TAG},Value={self.own}}}]",
+        )
         if not answer.ok:
             return
         disks = self.wait_for_disk(kind, "available", lambda ds: ds and dig(ds[0], "State") == "available")
@@ -1267,8 +1417,11 @@ class Check:
         # By its key alone, as disk -Rename deletes one: whatever its value is.
         kind = "ec2 delete-tags"
         if self.ask(kind, "--resources", self.facts["a disk"], "--tags", f"Key={OLD_TAG}").ok:
-            self.wait_for_disk(kind, "without its tag", lambda ds: ds and OLD_TAG not in [
-                text_at(tag, "Key") for tag in items(ds[0], "Tags")])
+            self.wait_for_disk(
+                kind,
+                "without its tag",
+                lambda ds: ds and OLD_TAG not in [text_at(tag, "Key") for tag in items(ds[0], "Tags")],
+            )
 
     def disk_attached(self):
         kind, host = "ec2 attach-volume", self.facts["a host"]
@@ -1277,8 +1430,13 @@ class Check:
             return
         del self.facts["a free disk"]
         self.fact("an attached disk")
-        self.wait_for_disk(kind, "attached", lambda ds: any(
-            dig(a, "State") == "attached" and dig(a, "InstanceId") == host for d in ds for a in self.attachments(d)))
+        self.wait_for_disk(
+            kind,
+            "attached",
+            lambda ds: any(
+                dig(a, "State") == "attached" and dig(a, "InstanceId") == host for d in ds for a in self.attachments(d)
+            ),
+        )
 
     def disk_grown(self):
         kind = "ec2 modify-volume"
@@ -1338,8 +1496,15 @@ class Check:
 
     def host_changed(self):
         # The shipped template puts the agentspace-requests policy into the role, and the type changes too.
-        self.deploy_case("a host's stack changed, its role and its type", None, "host", "host",
-                         [f"InstanceType={SECOND_TYPE}"], "UPDATE", iam=True)
+        self.deploy_case(
+            "a host's stack changed, its role and its type",
+            None,
+            "host",
+            "host",
+            [f"InstanceType={SECOND_TYPE}"],
+            "UPDATE",
+            iam=True,
+        )
 
     def requests_made(self):
         # The first look is half an hour old, and somebody can have made the live ones in this region since.
@@ -1371,17 +1536,36 @@ class Check:
 
     def publish(self, topic, number):
         # AWS drops a message whose deduplication ID it has seen, delivered or not.
-        return self.ask("sns publish", "--topic-arn", topic, "--message", self.own, "--message-group-id", self.own,
-                        "--message-deduplication-id", f"{self.own}-{number}").ok
+        return self.ask(
+            "sns publish",
+            "--topic-arn",
+            topic,
+            "--message",
+            self.own,
+            "--message-group-id",
+            self.own,
+            "--message-deduplication-id",
+            f"{self.own}-{number}",
+        ).ok
 
     def received(self):
         """The queue's policy can take a minute to hold, and SNS drops what the queue refuses until then. So the
         request is sent again after each read that found nothing."""
         kind = "sqs receive-message"
         for read in range(1, MESSAGES + 1):
-            answer = self.ask(kind, "--queue-url", self.facts["the queue's URL"], "--max-number-of-messages", "10",
-                              "--wait-time-seconds", "20", "--visibility-timeout", "60",
-                              "--message-system-attribute-names", "MessageGroupId")
+            answer = self.ask(
+                kind,
+                "--queue-url",
+                self.facts["the queue's URL"],
+                "--max-number-of-messages",
+                "10",
+                "--wait-time-seconds",
+                "20",
+                "--visibility-timeout",
+                "60",
+                "--message-system-attribute-names",
+                "MessageGroupId",
+            )
             if answer.result == REFUSED:
                 return
             for message in items(answer.json, "Messages") if answer.ok else []:
@@ -1396,18 +1580,35 @@ class Check:
 
     def message_deleted(self):
         # One argument, as scripts/watch-requests.ps1 gives it: a handle can start with a hyphen.
-        self.ask("sqs delete-message", "--queue-url", self.facts["the queue's URL"],
-                 f"--receipt-handle={self.facts['a request received']}")
+        self.ask(
+            "sqs delete-message",
+            "--queue-url",
+            self.facts["the queue's URL"],
+            f"--receipt-handle={self.facts['a request received']}",
+        )
 
     # The role. IAM can take some seconds to know what it was just told, so its calls are asked again.
 
     def ask_iam(self, operation, *args):
-        return self.ask(f"iam {operation}", "--role-name", self.own, *args, tries=6,
-                        again="NoSuchEntity|DeleteConflict|ConcurrentModification")
+        return self.ask(
+            f"iam {operation}",
+            "--role-name",
+            self.own,
+            *args,
+            tries=6,
+            again="NoSuchEntity|DeleteConflict|ConcurrentModification",
+        )
 
     def role_made(self):
-        if self.ask("iam create-role", "--role-name", self.own, "--assume-role-policy-document", compact(TRUST),
-                    "--description", ROLE_WORDS + self.region).ok:
+        if self.ask(
+            "iam create-role",
+            "--role-name",
+            self.own,
+            "--assume-role-policy-document",
+            compact(TRUST),
+            "--description",
+            ROLE_WORDS + self.region,
+        ).ok:
             self.fact("a role")
 
     def role_read(self):
@@ -1508,6 +1709,7 @@ class Check:
 
     def stack_state(self, stack):
         """The stack's status, `gone`, or None when that could not be read."""
+
         def read():
             answer = self.call("cloudformation describe-stacks", "--stack-name", stack)
             if not answer.ok:
@@ -1517,6 +1719,7 @@ class Check:
                 return "gone"
             self.found = True
             return status
+
         return self.look(read)
 
     def wait_for_stack(self, stack, done):
@@ -1533,8 +1736,7 @@ class Check:
         """One delete of this run's stack, followed to its end, as (result, reason)."""
         stack = self.guard(f"{self.own}-{part}")
         # AWS refuses the delete of a stack in an update, a rolled back one included.
-        state = self.wait_for_stack(
-            stack, lambda s: not (s.startswith("UPDATE_") and s.endswith("_IN_PROGRESS")))
+        state = self.wait_for_stack(stack, lambda s: not (s.startswith("UPDATE_") and s.endswith("_IN_PROGRESS")))
         if state == "gone":
             return WORKED, ""
         if state is None:
@@ -1549,8 +1751,9 @@ class Check:
         state = self.wait_for_stack(stack, lambda s: s in ("gone", "DELETE_FAILED"))
         if state == "gone":
             return WORKED, ""
-        reason = (self.failed_event(stack, "DELETE") if state == "DELETE_FAILED" else None) \
-            or f"The stack was left {state or 'unread'}"
+        reason = (
+            self.failed_event(stack, "DELETE") if state == "DELETE_FAILED" else None
+        ) or f"The stack was left {state or 'unread'}"
         return REFUSED if is_refusal(reason) else FAILED, reason
 
     def remove_stack(self, part):
@@ -1647,12 +1850,16 @@ class Check:
 
     def things(self):
         """Everything a run makes, in the order it is removed: its name, how it goes, and whether it is gone."""
+
         def stack(part):
             name = f"{self.own}-{part}"
             return name, lambda: self.remove_stack(part), lambda: self.stack_state(name) == "gone"
-        return [(f"{self.own}-disk", self.remove_disks, lambda: self.find_disks() == []),
-                *map(stack, STACK_PARTS),
-                (self.own, self.remove_role, lambda: self.look_twice(self.role_there) is False)]
+
+        return [
+            (f"{self.own}-disk", self.remove_disks, lambda: self.find_disks() == []),
+            *map(stack, STACK_PARTS),
+            (self.own, self.remove_role, lambda: self.look_twice(self.role_there) is False),
+        ]
 
     def safely(self, action):
         """`action`'s answer, or None: an error in one removal MUST NOT keep the others from being made."""
@@ -1689,12 +1896,19 @@ class Check:
 
     def prepare_templates(self, folder):
         try:
-            shipped, network, requests = ((INFRA / f"{name}.yaml").read_text("utf-8") for name in (
-                "agentspace", "agentspace-network", "agentspace-requests"))
+            shipped, network, requests = (
+                (INFRA / f"{name}.yaml").read_text("utf-8")
+                for name in ("agentspace", "agentspace-network", "agentspace-requests")
+            )
         except (OSError, ValueError):
             raise Refuse("The templates in infra could not be read") from None
-        for name, text in (("host", shipped), ("first host", host_template_before_requests(shipped)),
-                           ("network", network), ("requests", requests), ("control", CONTROL_TEMPLATE)):
+        for name, text in (
+            ("host", shipped),
+            ("first host", host_template_before_requests(shipped)),
+            ("network", network),
+            ("requests", requests),
+            ("control", CONTROL_TEMPLATE),
+        ):
             if text is not None:
                 path = pathlib.Path(folder) / (name.replace(" ", "-") + ".yaml")
                 path.write_bytes(text.encode("utf-8"))
@@ -1703,8 +1917,10 @@ class Check:
     def begin(self):
         self.stacks_profile, self.run_command_profile = has_profile(STACKS), has_profile(RUN_COMMAND)
         self.refuse_another_identity()
-        self.say(f"Run {self.run} in {self.region}, begun {clock_text(datetime.datetime.now())}. If this window "
-                 f"closes, run it again with --clean-up {self.run}{self.region_words}")
+        self.say(
+            f"Run {self.run} in {self.region}, begun {clock_text(datetime.datetime.now())}. If this window "
+            f"closes, run it again with --clean-up {self.run}{self.region_words}"
+        )
 
     def take_steps(self):
         """Every step that can be made. Returns why the rest were not, or None."""
@@ -1773,39 +1989,57 @@ class Check:
                 self.settle(kind, case)
         self.answer_signals()
         worked = sum(result == WORKED for result in self.settled.values())
-        self.say(f"{worked} of {len(self.settled)} worked, on a sign-in {self.age_text(self.started_age)} old at the "
-                 f"start and {self.age_text(self.age())} at the end")
+        self.say(
+            f"{worked} of {len(self.settled)} worked, on a sign-in {self.age_text(self.started_age)} old at the "
+            f"start and {self.age_text(self.age())} at the end"
+        )
         if not self.stacks_profile:
-            self.say(f"No profile {STACKS}: the stacks were asked as the plain sign-in, so this run shows nothing "
-                     "about the role")
+            self.say(
+                f"No profile {STACKS}: the stacks were asked as the plain sign-in, so this run shows nothing "
+                "about the role"
+            )
         if self.started_age < 12 * 3600:
             self.say("The sign-in was under 12 hours old, so this run shows nothing about an old one")
         if other:
-            self.say("A newer sign-in came during the run, so this run shows nothing sure about the old one"
-                     if other > self.issued_at else
-                     "The sign-in was no longer ACTIVE at the end, so this run shows nothing sure about it")
+            self.say(
+                "A newer sign-in came during the run, so this run shows nothing sure about the old one"
+                if other > self.issued_at
+                else "The sign-in was no longer ACTIVE at the end, so this run shows nothing sure about it"
+            )
         if self.signals:
             self.say("Interrupted")
         self.say_left(left)
-        good = (worked == len(self.settled) and self.control_judged and not other and not self.signals
-                and not self.unexpected and not left)
+        good = (
+            worked == len(self.settled)
+            and self.control_judged
+            and not other
+            and not self.signals
+            and not self.unexpected
+            and not left
+        )
         return 0 if good else 1
 
     def say_left(self, left):
         if Job.refused:
-            self.say("Windows would not hold a call and what it started together, so a program that a call started, "
-                     "such as session-manager-plugin.exe, can still run on this machine")
+            self.say(
+                "Windows would not hold a call and what it started together, so a program that a call started, "
+                "such as session-manager-plugin.exe, can still run on this machine"
+            )
         if left:
             network = f"{self.own}-network"
             # Its VPC carries the live network's tags, so a person could take the one for the other.
             by_hand = f". Delete the stack {network}, never its VPC by hand" if network in left else ""
-            self.say(f"Not removed: {', '.join(left)} in {self.region}. Run it again with --clean-up "
-                     f"{self.run}{self.region_words}{by_hand}")
+            self.say(
+                f"Not removed: {', '.join(left)} in {self.region}. Run it again with --clean-up "
+                f"{self.run}{self.region_words}{by_hand}"
+            )
         elif self.reporting or self.found:
             self.say(f"Nothing of run {self.run} is left in {self.region}")
         else:
-            self.say(f"Nothing of run {self.run} was found in {self.region}. A run's first line gives its number and "
-                     "its region")
+            self.say(
+                f"Nothing of run {self.run} was found in {self.region}. A run's first line gives its number and "
+                "its region"
+            )
 
     def refuse_another_region(self):
         """The run's role alone says which region the run was in. A clean-up in another one would remove it, find
@@ -1816,8 +2050,10 @@ class Check:
             raise Refuse("Interrupted before anything was removed") from None
         region = region_of(dig(answer.json, "Role")) if answer.ok else None
         if region and region != self.region:
-            raise Refuse(f"Run {self.run} was in {region}, so nothing was removed. Run this again with --clean-up "
-                         f"{self.run} --region {region}")
+            raise Refuse(
+                f"Run {self.run} was in {region}, so nothing was removed. Run this again with --clean-up "
+                f"{self.run} --region {region}"
+            )
 
     def clean_up(self):
         self.begin()
@@ -1841,6 +2077,7 @@ def compact(document):
 # --dry-run: the same steps and the same removal over made-up answers, so its lines cannot drift from the calls
 # ---------------------------------------------------------------------------------------------------------
 
+
 class DryRun(Check):
     dry = True
 
@@ -1849,9 +2086,16 @@ class DryRun(Check):
         self.pause_seconds = 0
         self.stacks_profile = self.run_command_profile = True
         self.stacks, self.disk, self.role, self.message = set(), None, False, None
-        self.templates = {name: f"<the template of {words}>" for name, words in (
-            ("network", "a network"), ("first host", "a host, with no agentspace-requests policy"),
-            ("host", "a host"), ("requests", "the requests stack"), ("control", "one topic"))}
+        self.templates = {
+            name: f"<the template of {words}>"
+            for name, words in (
+                ("network", "a network"),
+                ("first host", "a host, with no agentspace-requests policy"),
+                ("host", "a host"),
+                ("requests", "the requests stack"),
+                ("control", "one topic"),
+            )
+        }
 
     def say(self, line):
         """Nothing: a dry run has no results."""
@@ -1887,9 +2131,16 @@ class DryRun(Check):
         elif kind == "iam delete-role":
             self.role = False
         elif kind == "ec2 create-volume":
-            self.disk = {"VolumeId": "<disk>", "State": "available", "Size": 32, "Tags": [
-                {"Key": "Name", "Value": f"{self.own}-disk"}, {"Key": "agentspace-project", "Value": self.own},
-                {"Key": OLD_TAG, "Value": self.own}]}
+            self.disk = {
+                "VolumeId": "<disk>",
+                "State": "available",
+                "Size": 32,
+                "Tags": [
+                    {"Key": "Name", "Value": f"{self.own}-disk"},
+                    {"Key": "agentspace-project", "Value": self.own},
+                    {"Key": OLD_TAG, "Value": self.own},
+                ],
+            }
         elif kind == "ec2 delete-tags":
             self.disk["Tags"] = [tag for tag in self.disk["Tags"] if tag["Key"] != OLD_TAG]
         elif kind == "ec2 attach-volume":
@@ -1901,36 +2152,75 @@ class DryRun(Check):
         elif kind == "ec2 delete-volume":
             self.disk = None
         elif kind == "configure get":
-            return Answer(0, {"role_arn": "<role>", "source_profile": "<profile signed in to>"}.get(
-                line[2], "<region signed in to>"))
+            return Answer(
+                0,
+                {"role_arn": "<role>", "source_profile": "<profile signed in to>"}.get(
+                    line[2], "<region signed in to>"
+                ),
+            )
         zones = ["<zone 1>", "<zone 2>"]
-        return Answer(0, json.dumps({
-            "signin list-sessions": {"items": [{"issuedAt": int(time.time()), "status": "ACTIVE"}]},
-            "iam list-roles": {"Roles": []},
-            "sts get-caller-identity": {"Account": "<account>"},
-            "sts assume-role": {"Credentials": dict.fromkeys(("AccessKeyId", "SecretAccessKey", "SessionToken"),
-                                                             "<session>")},
-            "sns list-topics": {"Topics": [{"TopicArn": f"<topic>:{REQUESTS}"}] * (
-                f"{self.own}-requests" in self.stacks)},
-            "ec2 describe-availability-zones": {"AvailabilityZones": [{"ZoneName": z} for z in zones]},
-            "ec2 describe-instance-type-offerings": {"InstanceTypeOfferings": [
-                {"Location": z, "InstanceType": t} for z in zones for t in (FIRST_TYPE, SECOND_TYPE)]},
-            "cloudformation describe-stacks": {"Stacks": [{"StackStatus": "CREATE_COMPLETE", "Outputs": [
-                {"OutputKey": key, "OutputValue": value} for key, value in (
-                    ("VpcId", "<network>"), ("Subnet1", "<subnet>"), ("InstanceId", "<instance>"))]}] * bool(stack)},
-            "cloudformation describe-stack-events": {"StackEvents": [{}]},
-            "ssm get-parameter": {"Parameter": {"Value": "<image>"}},
-            "ec2 describe-instances": {"Reservations": [{"Instances": [{
-                "State": {"Name": "running"}, "Placement": {"AvailabilityZone": zones[0]},
-                "BlockDeviceMappings": [{"Ebs": {"VolumeId": "<root disk>"}}]}]}]},
-            "ec2 describe-volumes": {"Volumes": [self.disk] if self.disk else []},
-            "ec2 describe-volumes-modifications": {"VolumesModifications": [{"ModificationState": "completed"}]},
-            "ssm describe-instance-information": {"InstanceInformationList": [{"PingStatus": "Online"}]},
-            "ssm send-command": {"Command": {"CommandId": "<command>"}},
-            "ssm get-command-invocation": {"Status": "Success"},
-            "sqs get-queue-url": {"QueueUrl": "<queue>"},
-            "sqs receive-message": {"Messages": [{"Body": self.own, "ReceiptHandle": "<receipt>"}]},
-        }.get(kind, {})))
+        return Answer(
+            0,
+            json.dumps(
+                {
+                    "signin list-sessions": {"items": [{"issuedAt": int(time.time()), "status": "ACTIVE"}]},
+                    "iam list-roles": {"Roles": []},
+                    "sts get-caller-identity": {"Account": "<account>"},
+                    "sts assume-role": {
+                        "Credentials": dict.fromkeys(("AccessKeyId", "SecretAccessKey", "SessionToken"), "<session>")
+                    },
+                    "sns list-topics": {
+                        "Topics": [{"TopicArn": f"<topic>:{REQUESTS}"}] * (f"{self.own}-requests" in self.stacks)
+                    },
+                    "ec2 describe-availability-zones": {"AvailabilityZones": [{"ZoneName": z} for z in zones]},
+                    "ec2 describe-instance-type-offerings": {
+                        "InstanceTypeOfferings": [
+                            {"Location": z, "InstanceType": t} for z in zones for t in (FIRST_TYPE, SECOND_TYPE)
+                        ]
+                    },
+                    "cloudformation describe-stacks": {
+                        "Stacks": [
+                            {
+                                "StackStatus": "CREATE_COMPLETE",
+                                "Outputs": [
+                                    {"OutputKey": key, "OutputValue": value}
+                                    for key, value in (
+                                        ("VpcId", "<network>"),
+                                        ("Subnet1", "<subnet>"),
+                                        ("InstanceId", "<instance>"),
+                                    )
+                                ],
+                            }
+                        ]
+                        * bool(stack)
+                    },
+                    "cloudformation describe-stack-events": {"StackEvents": [{}]},
+                    "ssm get-parameter": {"Parameter": {"Value": "<image>"}},
+                    "ec2 describe-instances": {
+                        "Reservations": [
+                            {
+                                "Instances": [
+                                    {
+                                        "State": {"Name": "running"},
+                                        "Placement": {"AvailabilityZone": zones[0]},
+                                        "BlockDeviceMappings": [{"Ebs": {"VolumeId": "<root disk>"}}],
+                                    }
+                                ]
+                            }
+                        ]
+                    },
+                    "ec2 describe-volumes": {"Volumes": [self.disk] if self.disk else []},
+                    "ec2 describe-volumes-modifications": {
+                        "VolumesModifications": [{"ModificationState": "completed"}]
+                    },
+                    "ssm describe-instance-information": {"InstanceInformationList": [{"PingStatus": "Online"}]},
+                    "ssm send-command": {"Command": {"CommandId": "<command>"}},
+                    "ssm get-command-invocation": {"Status": "Success"},
+                    "sqs get-queue-url": {"QueueUrl": "<queue>"},
+                    "sqs receive-message": {"Messages": [{"Body": self.own, "ReceiptHandle": "<receipt>"}]},
+                }.get(kind, {})
+            ),
+        )
 
     def run_all(self):
         self.find_profile()
@@ -1943,16 +2233,22 @@ class DryRun(Check):
 
 # ---------------------------------------------------------------------------------------------------------
 
+
 class Arguments(argparse.ArgumentParser):
     def error(self, message):
-        raise Refuse(f"{message[:1].upper()}{message[1:]}. Usage: aws-age-check.py [--region <region>] "
-                     "[--dry-run | --clean-up <run>]")
+        raise Refuse(
+            f"{message[:1].upper()}{message[1:]}. Usage: aws-age-check.py [--region <region>] "
+            "[--dry-run | --clean-up <run>]"
+        )
 
 
 def parse(argv):
-    parser = Arguments(prog="aws-age-check.py", allow_abbrev=False,
-                       description="Makes every kind of AWS call agentspace makes, on throwaway things alone, and "
-                                   "says which worked. It makes a real host for about half an hour.")
+    parser = Arguments(
+        prog="aws-age-check.py",
+        allow_abbrev=False,
+        description="Makes every kind of AWS call agentspace makes, on throwaway things alone, and "
+        "says which worked. It makes a real host for about half an hour.",
+    )
     parser.add_argument("--region", default=DEFAULT_REGION, help=f"{DEFAULT_REGION} unless given; never {LIVE_REGION}")
     one = parser.add_mutually_exclusive_group()
     one.add_argument("--dry-run", action="store_true", help="Print each call, and make none")

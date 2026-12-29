@@ -316,22 +316,32 @@ class Case(unittest.TestCase):
         self.state.mkdir()
         self.state_file("projects.json", {"version": 0, "projects": [{"name": "seed", "repository": "owner/seed"}]})
         body = STUB.replace("%TOKEN%", TOKEN).replace("%ADDRESS%", ADDRESS).replace("%LEASE%", LEASE)
-        for folder, names in ((self.installed, ["agentspace", "agentspace-operator"]),
-                              (self.draft, ["agentspace", "agentspace-operator", "agentspace-ssh-proxy"]),
-                              (self.root / "cli", ["aws"])):
+        for folder, names in (
+            (self.installed, ["agentspace", "agentspace-operator"]),
+            (self.draft, ["agentspace", "agentspace-operator", "agentspace-ssh-proxy"]),
+            (self.root / "cli", ["aws"]),
+        ):
             folder.mkdir()
             for name in names:
                 path = folder / name
                 path.write_text(f"#!{sys.executable} -I\n# Of {folder.name}.\n{body}", encoding="utf-8")
                 path.chmod(0o700)
         self.scenario({})
-        self.env = {"HOME": str(self.home), "USERPROFILE": str(self.home), "PATH": "", "STUB_STATE": str(self.state),
-                    "FIRST_SETUP_BIN": str(self.installed), "AGENTSPACE_AWS_CMD": str(self.root / "cli" / "aws"),
-                    "FIRST_SETUP_PAUSE": "0.02", "FIRST_SETUP_LIMIT": "30"}
+        self.env = {
+            "HOME": str(self.home),
+            "USERPROFILE": str(self.home),
+            "PATH": "",
+            "STUB_STATE": str(self.state),
+            "FIRST_SETUP_BIN": str(self.installed),
+            "AGENTSPACE_AWS_CMD": str(self.root / "cli" / "aws"),
+            "FIRST_SETUP_PAUSE": "0.02",
+            "FIRST_SETUP_LIMIT": "30",
+        }
 
     def state_file(self, name, document):
         (self.home / ".agentspace" / name).write_text(
-            document if isinstance(document, str) else json.dumps(document), encoding="utf-8")
+            document if isinstance(document, str) else json.dumps(document), encoding="utf-8"
+        )
 
     def tearDown(self):
         self.assert_no_stand_in_left()
@@ -346,8 +356,13 @@ class Case(unittest.TestCase):
         return [*arguments, *words]
 
     def run_script(self, *words, draft=True):
-        done = subprocess.run([sys.executable, "-I", str(SCRIPT), *self.command(*words, draft=draft)], env=self.env,
-                              capture_output=True, text=True, timeout=120)
+        done = subprocess.run(
+            [sys.executable, "-I", str(SCRIPT), *self.command(*words, draft=draft)],
+            env=self.env,
+            capture_output=True,
+            text=True,
+            timeout=120,
+        )
         self.assert_private(done.stdout + done.stderr)
         return done
 
@@ -368,7 +383,7 @@ class Case(unittest.TestCase):
         if not path.exists():
             return []
         every = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()]
-        return [c for c in every if c["args"][:len(start)] == list(start)]
+        return [c for c in every if c["args"][: len(start)] == list(start)]
 
     def rows(self):
         with open(self.out / "first-setups.csv", newline="", encoding="utf-8") as file:
@@ -397,17 +412,42 @@ class RunTests(Case):
             self.assertGreaterEqual(float(row["ready_s"]), 0.5)
             self.assertEqual(row["project"], f"v117-0624-{name}")
         self.assertEqual([rows[f"{w}-raise"]["first_of_pair"] for w in words], ["yes", "no", "yes", "no", "yes", "no"])
-        self.assertEqual({k: rows["w1-raise"][k] for k in ("deploy_s", "start_s", "boot_disk_s", "sync_s", "gpu_s",
-                                                          "bootstrap_s", "resync_s", "record_s", "run_s")},
-                         {"deploy_s": "60", "start_s": "30", "boot_disk_s": "2", "sync_s": "100", "gpu_s": "none",
-                          "bootstrap_s": "200", "resync_s": "20", "record_s": "3", "run_s": "419"})
+        self.assertEqual(
+            {
+                k: rows["w1-raise"][k]
+                for k in (
+                    "deploy_s",
+                    "start_s",
+                    "boot_disk_s",
+                    "sync_s",
+                    "gpu_s",
+                    "bootstrap_s",
+                    "resync_s",
+                    "record_s",
+                    "run_s",
+                )
+            },
+            {
+                "deploy_s": "60",
+                "start_s": "30",
+                "boot_disk_s": "2",
+                "sync_s": "100",
+                "gpu_s": "none",
+                "bootstrap_s": "200",
+                "resync_s": "20",
+                "record_s": "3",
+                "run_s": "419",
+            },
+        )
         self.assertEqual((rows["w1-plain"]["boot_disk_s"], rows["w1-plain"]["sync_s"]), ("", "100"))
         self.assertEqual((rows["a1-raise"]["volume_iops"], rows["a1-plain"]["volume_iops"]), ("16000", "3000"))
         created = {c["args"][3]: c for c in self.calls("lease", "create")}
         self.assertEqual(created["v117-0624-w1-raise"]["folder"], "installed")
         self.assertEqual(created["v117-0624-w1-plain"]["folder"], "draft")
-        self.assertEqual(created["v117-0624-w1-plain"]["args"][2:], [
-            "--project", "v117-0624-w1-plain", "--platform", "windows/amd64", "--size", "xl", "--ttl", "2h", "--wait"])
+        self.assertEqual(
+            created["v117-0624-w1-plain"]["args"][2:],
+            ["--project", "v117-0624-w1-plain", "--platform", "windows/amd64", "--size", "xl", "--ttl", "2h", "--wait"],
+        )
         self.assertEqual(created["v117-0624-a2-raise"]["args"][4:8], ["--platform", "linux/arm64", "--size", "m"])
         made = self.calls("project", "create")
         self.assertEqual([c["folder"] for c in made], ["installed"] * 12)
@@ -415,8 +455,9 @@ class RunTests(Case):
         self.assertEqual(set(self.states().values()), {"released"})
         self.assertEqual(len(self.calls("lease", "release")), 12)
         aws = [c["args"][:2] for c in self.calls("ec2")]
-        self.assertEqual({tuple(a) for a in aws},
-                         {("ec2", "describe-volumes"), ("ec2", "describe-volumes-modifications")})
+        self.assertEqual(
+            {tuple(a) for a in aws}, {("ec2", "describe-volumes"), ("ec2", "describe-volumes-modifications")}
+        )
         for call in self.calls("ec2", "describe-volumes"):
             self.assertIn("Name=attachment.device,Values=/dev/sda1", call["args"])
             self.assertEqual(call["args"][call["args"].index("--region") + 1], "us-east-2")
@@ -424,8 +465,14 @@ class RunTests(Case):
 
     def test_a_linux_hosts_set_up_lines_give_the_same_times(self):
         self.env["FIRST_SETUP_LIMIT"] = "3"
-        self.scenario({"a1-raise": {"log": "setup"}, "a1-plain": {"log": "setup_lost"},
-                       "x1-raise": {"log": "setup_patch"}, "x1-plain": {"log": "setup_failed"}})
+        self.scenario(
+            {
+                "a1-raise": {"log": "setup"},
+                "a1-plain": {"log": "setup_lost"},
+                "x1-raise": {"log": "setup_patch"},
+                "x1-plain": {"log": "setup_failed"},
+            }
+        )
         done = self.run_script("a1", "x1")
         rows = self.rows()
         names = ("boot_disk_s", "sync_s", "bootstrap_s", "gpu_s", "resync_s", "record_s", "run_s")
@@ -434,8 +481,11 @@ class RunTests(Case):
         # The first run of the script is before the second one's patch step, so it is in sync_s.
         self.assertEqual(times["a1-plain"], ["", "120", "200", "none", "20", "3", "437"])
         self.assertEqual(times["x1-raise"], times["a1-raise"])
-        self.assertEqual([rows[name]["counted"] for name in ("a1-raise", "a1-plain", "x1-raise", "x1-plain")],
-                         ["yes", "yes", "yes", "no"], done.stdout)
+        self.assertEqual(
+            [rows[name]["counted"] for name in ("a1-raise", "a1-plain", "x1-raise", "x1-plain")],
+            ["yes", "yes", "yes", "no"],
+            done.stdout,
+        )
         self.assertIn("its log says the setup step failed", rows["x1-plain"]["why"])
         self.assertEqual((rows["x1-plain"]["resync_s"], rows["x1-plain"]["record_s"]), ("", ""))
 
@@ -452,12 +502,29 @@ class RunTests(Case):
 
     def test_the_arms_of_a_pair_start_one_after_the_other_and_apart(self):
         done = subprocess.run(
-            [sys.executable, "-I", str(SCRIPT), "--out", str(self.out), "--draft", str(self.draft), "--apart", "0.4",
-             "w1", "a1"], env=self.env, capture_output=True, text=True, timeout=120)
+            [
+                sys.executable,
+                "-I",
+                str(SCRIPT),
+                "--out",
+                str(self.out),
+                "--draft",
+                str(self.draft),
+                "--apart",
+                "0.4",
+                "w1",
+                "a1",
+            ],
+            env=self.env,
+            capture_output=True,
+            text=True,
+            timeout=120,
+        )
         self.assert_private(done.stdout + done.stderr)
         creates = sorted(self.calls("lease", "create"), key=lambda c: c["at"])
-        self.assertEqual([c["args"][3].removeprefix("v117-0624-") for c in creates],
-                         ["w1-raise", "w1-plain", "a1-plain", "a1-raise"])
+        self.assertEqual(
+            [c["args"][3].removeprefix("v117-0624-") for c in creates], ["w1-raise", "w1-plain", "a1-plain", "a1-raise"]
+        )
         for before, after in zip(creates, creates[1:]):
             self.assertGreater(after["at"] - before["at"], 0.2)
 
@@ -495,8 +562,14 @@ class RunTests(Case):
 
     def test_a_host_that_fails_is_told_by_its_step_alone(self):
         self.env["FIRST_SETUP_LIMIT"] = "3"
-        self.scenario({"w1-raise": {"create": "fail"}, "w1-plain": {"create": "pending", "log": "refused"},
-                       "a1-raise": {"create": "unsatisfiable"}, "a1-plain": {"release_fails": True}})
+        self.scenario(
+            {
+                "w1-raise": {"create": "fail"},
+                "w1-plain": {"create": "pending", "log": "refused"},
+                "a1-raise": {"create": "unsatisfiable"},
+                "a1-plain": {"release_fails": True},
+            }
+        )
         done = self.run_script("w1", "a1")
         self.assertEqual(done.returncode, 1)
         rows = self.rows()
@@ -526,8 +599,9 @@ class RunTests(Case):
 
     def test_a_kept_lease_is_left(self):
         done = self.run_script("--keep", "w1-plain", "--keep", "a1-raise", "w1", "a1")
-        self.assertEqual(self.states(), {"w1-raise": "released", "w1-plain": "ready", "a1-raise": "ready",
-                                         "a1-plain": "released"})
+        self.assertEqual(
+            self.states(), {"w1-raise": "released", "w1-plain": "ready", "a1-raise": "ready", "a1-plain": "released"}
+        )
         self.assertIn("Kept: w1-plain, project v117-0624-w1-plain", done.stdout)
         self.assertEqual(self.rows()["w1-plain"]["counted"], "yes")
 
@@ -542,8 +616,13 @@ class RunTests(Case):
 
     def test_ctrl_c_releases_every_lease_of_the_run(self):
         self.scenario({name: {"create": "hang"} for name in ("w1-raise", "w1-plain", "a1-raise", "a1-plain")})
-        child = subprocess.Popen([sys.executable, "-I", str(SCRIPT), *self.command("--keep", "a1-plain", "w1", "a1")],
-                                 env=self.env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        child = subprocess.Popen(
+            [sys.executable, "-I", str(SCRIPT), *self.command("--keep", "a1-plain", "w1", "a1")],
+            env=self.env,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+        )
         self.addCleanup(child.kill)
         end = time.monotonic() + 60
         while len(self.calls("waiting")) < 4:
@@ -553,24 +632,33 @@ class RunTests(Case):
         out, err = child.communicate(timeout=60)
         self.assert_private(out + err)
         self.assertEqual(child.returncode, 1, out + err)
-        self.assertEqual(self.states(), {"w1-raise": "released", "w1-plain": "released", "a1-raise": "released",
-                                         "a1-plain": "pending"})
+        self.assertEqual(
+            self.states(),
+            {"w1-raise": "released", "w1-plain": "released", "a1-raise": "released", "a1-plain": "pending"},
+        )
         self.assertIn("Stopping: Ctrl+C", out)
         self.assertEqual({row["why"] for row in self.rows().values()}, {"stopped before it was measured"})
 
     def patched(self, patch, *words):
         """The script with one of its functions replaced, as a fault of its own would."""
-        code = ("import importlib.util, sys\n"
-                "sys.dont_write_bytecode = True\n"
-                f"spec = importlib.util.spec_from_file_location('timing', {str(SCRIPT)!r})\n"
-                "timing = importlib.util.module_from_spec(spec)\n"
-                "spec.loader.exec_module(timing)\n"
-                "def fault(*_):\n"
-                f"    raise RuntimeError('{TOKEN} /home/PLANTEDPROFILE')\n"
-                f"{patch}\n"
-                "sys.exit(timing.main())\n")
-        done = subprocess.run([sys.executable, "-I", "-c", code, *self.command(*words)], env=self.env,
-                              capture_output=True, text=True, timeout=120)
+        code = (
+            "import importlib.util, sys\n"
+            "sys.dont_write_bytecode = True\n"
+            f"spec = importlib.util.spec_from_file_location('timing', {str(SCRIPT)!r})\n"
+            "timing = importlib.util.module_from_spec(spec)\n"
+            "spec.loader.exec_module(timing)\n"
+            "def fault(*_):\n"
+            f"    raise RuntimeError('{TOKEN} /home/PLANTEDPROFILE')\n"
+            f"{patch}\n"
+            "sys.exit(timing.main())\n"
+        )
+        done = subprocess.run(
+            [sys.executable, "-I", "-c", code, *self.command(*words)],
+            env=self.env,
+            capture_output=True,
+            text=True,
+            timeout=120,
+        )
         self.assert_private(done.stdout + done.stderr)
         return done
 
@@ -653,15 +741,21 @@ class RefusalTests(Case):
         self.refused("A provisioning log is there already")
 
     def test_the_project_list_has_no_one_owner(self):
-        self.state_file("projects.json", {"version": 0, "projects": [
-            {"name": "one", "repository": "a/one"}, {"name": "two", "repository": "b/two"}]})
+        self.state_file(
+            "projects.json",
+            {
+                "version": 0,
+                "projects": [{"name": "one", "repository": "a/one"}, {"name": "two", "repository": "b/two"}],
+            },
+        )
         self.refused("give --repository")
         done = self.run_script("--check", "--repository", "a/x", "w1")
         self.assertEqual(done.returncode, 0, done.stdout)
 
     def test_a_listed_project_has_another_platform(self):
-        self.state_file("projects.json", {"version": 0, "projects": [{"name": "v117-0624-w1-raise",
-                                                                      "repository": "a/b"}]})
+        self.state_file(
+            "projects.json", {"version": 0, "projects": [{"name": "v117-0624-w1-raise", "repository": "a/b"}]}
+        )
         self.refused("for other platforms")
 
     def test_the_table_of_another_script(self):
@@ -673,9 +767,32 @@ class RefusalTests(Case):
 
 
 class VerdictTests(Case):
-    COLUMNS = ["pair", "system", "arm", "project", "first_of_pair", "started", "ready_s", "deploy_s", "start_s",
-               "boot_disk_s", "sync_s", "bootstrap_s", "gpu_s", "resync_s", "record_s", "place_s", "run_s",
-               "volume_iops", "volume_mbps", "target_iops", "target_mbps", "counted", "why", "note"]
+    COLUMNS = [
+        "pair",
+        "system",
+        "arm",
+        "project",
+        "first_of_pair",
+        "started",
+        "ready_s",
+        "deploy_s",
+        "start_s",
+        "boot_disk_s",
+        "sync_s",
+        "bootstrap_s",
+        "gpu_s",
+        "resync_s",
+        "record_s",
+        "place_s",
+        "run_s",
+        "volume_iops",
+        "volume_mbps",
+        "target_iops",
+        "target_mbps",
+        "counted",
+        "why",
+        "note",
+    ]
 
     def judge(self, raised, plain, extra=()):
         self.out.mkdir(exist_ok=True)
@@ -684,8 +801,9 @@ class VerdictTests(Case):
             table.writeheader()
             for arm, times in (("raise", raised), ("plain", plain)):
                 for n, seconds in enumerate(times, 1):
-                    table.writerow({"pair": f"w{n}", "system": "windows/amd64", "arm": arm, "ready_s": seconds,
-                                    "counted": "yes"})
+                    table.writerow(
+                        {"pair": f"w{n}", "system": "windows/amd64", "arm": arm, "ready_s": seconds, "counted": "yes"}
+                    )
             for row in extra:
                 table.writerow(row)
         done = self.run_script("--verdict", draft=False)
@@ -727,8 +845,11 @@ class VerdictTests(Case):
             self.assertEqual(told["verdict"], verdict, done.stdout)
 
     def test_each_system_is_judged_by_its_own_hosts(self):
-        others = [{"pair": f"a{n}", "system": "linux/arm64", "arm": arm, "ready_s": seconds, "counted": "yes"}
-                  for n in (1, 2) for arm, seconds in (("raise", 400.0), ("plain", 500.0))]
+        others = [
+            {"pair": f"a{n}", "system": "linux/arm64", "arm": arm, "ready_s": seconds, "counted": "yes"}
+            for n in (1, 2)
+            for arm, seconds in (("raise", 400.0), ("plain", 500.0))
+        ]
         done, told = self.judge([500.0, 500.0], [500.0, 500.0], others)
         self.assertEqual((told["verdict"], self.verdicts(done)["linux/arm64"]["verdict"]), ("goes", "stays"))
 

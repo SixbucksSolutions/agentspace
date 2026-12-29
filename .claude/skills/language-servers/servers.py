@@ -56,8 +56,15 @@ class Language:
         if not shutil.which(self.argv[0]) or self.needs and not os.path.exists(self.needs):
             return True
         return bool(self.probe) and bool(
-            subprocess.run(self.probe, cwd=root, env=os.environ | self.environment, stdin=subprocess.DEVNULL,
-                           capture_output=True, check=False).returncode)
+            subprocess.run(
+                self.probe,
+                cwd=root,
+                env=os.environ | self.environment,
+                stdin=subprocess.DEVNULL,
+                capture_output=True,
+                check=False,
+            ).returncode
+        )
 
     def setting(self, section):
         found = self.settings
@@ -79,48 +86,142 @@ def script(path, *arguments):
 
 
 # CloudFormation's short forms, which plain YAML does not know.
-CLOUDFORMATION = [f"!{name} {kind}" for kind in ("scalar", "sequence", "mapping") for name in (
-    "And", "Base64", "Cidr", "Condition", "Equals", "FindInMap", "GetAtt", "GetAZs", "If", "ImportValue", "Join", "Not",
-    "Or", "Ref", "Select", "Split", "Sub")]
+CLOUDFORMATION = [
+    f"!{name} {kind}"
+    for kind in ("scalar", "sequence", "mapping")
+    for name in (
+        "And",
+        "Base64",
+        "Cidr",
+        "Condition",
+        "Equals",
+        "FindInMap",
+        "GetAtt",
+        "GetAZs",
+        "If",
+        "ImportValue",
+        "Join",
+        "Not",
+        "Or",
+        "Ref",
+        "Select",
+        "Split",
+        "Sub",
+    )
+]
 
 # rust-analyzer finds about half of the mistakes by itself. The rest comes from `cargo check` of the crate at each edit,
 # in target/rust-analyzer of the checkout, so that it and a session's own cargo do not wait for each other.
-RUST = {"cargo": {"targetDir": True}, "check": {"workspace": False}, "cachePriming": {"enable": False},
-        "files": {"watcher": "server"}, "workspace": {"symbol": {"search": {"kind": "all_symbols"}}}}
+RUST = {
+    "cargo": {"targetDir": True},
+    "check": {"workspace": False},
+    "cachePriming": {"enable": False},
+    "files": {"watcher": "server"},
+    "workspace": {"symbol": {"search": {"kind": "all_symbols"}}},
+}
 
 SHELLCHECK = str(install.place("shellcheck") / "shellcheck-v0.12.0" / "shellcheck")
 LOGS = str(hook.session())  # Both files that it writes at every start go with the session
 EDITOR_SERVICES = install.place("powershell-editor-services")
 
 LANGUAGES = [
-    Language("Rust", "rust", (".rs",), ("rust-analyzer",), options=RUST, settings={"rust-analyzer": RUST},
-             # rustup would get a missing toolchain by itself, at the first edit.
-             environment={"CARGO_BUILD_JOBS": "4", "RUSTUP_AUTO_INSTALL": "0"}, probe=("rust-analyzer", "--version"),
-             loaded_when="serverStatus", checks=True, loose=False, watched=(".rs",)),
-    Language("PowerShell", "powershell", (".ps1", ".psm1", ".psd1"),
-             ("pwsh", "-NoLogo", "-NoProfile", "-NonInteractive", "-File",
-              str(EDITOR_SERVICES / "PowerShellEditorServices" / "Start-EditorServices.ps1"),
-              "-HostName", "agentspace", "-HostProfileId", "agentspace", "-HostVersion", "1.0.0",
-              "-BundledModulesPath", str(EDITOR_SERVICES), "-LogPath", LOGS, "-LogLevel", "None",
-              "-SessionDetailsPath", f"{LOGS}/session.json",
-              "-LanguageServiceOnly", "-Stdio"),
-             single=True, needs=str(EDITOR_SERVICES), settings={"powershell": {"scriptAnalysis": {"enable": True}}},
-             watched=(".ps1", ".psm1", ".psd1")),
-    Language("Python", "python", (".py",), **script("pyright/langserver.index.js", "--stdio"),
-             settings={"python": {}, "pyright": {}}, loaded_when="source file", watched=(".py",)),
-    Language("Shell", "shellscript", (".sh", ".bash"), **script("bash-language-server/out/cli.js", "start"),
-             settings={"bashIde": {"shellcheckPath": SHELLCHECK, "shfmt": {"path": ""}}},
-             loaded_when="BackgroundAnalysis: Completed", settles=True, watched=(".sh", ".bash")),
-    Language("YAML", "yaml", (".yml", ".yaml"), **script("yaml-language-server/bin/yaml-language-server", "--stdio"),
-             settings={"yaml": {"validate": True, "schemaStore": {"enable": False}, "customTags": CLOUDFORMATION}}),
-    Language("JSON", "json", (".json",),
-             **script("vscode-json-languageserver/bin/vscode-json-languageserver", "--stdio"),
-             options={"provideFormatter": False}, settings={"json": {"validate": {"enable": True}}}),
-    Language("TOML", "toml", (".toml",),
-             **program("tombi", f"tombi-cli-1.12.2-{install.machine()}-unknown-linux-musl/tombi", "lsp", "--offline"),
-             settles=True),
-    Language("Markdown", "markdown", (".md",), **program("rumdl", "rumdl", "server", "--stdio"),
-             loaded_when="Indexing complete", watched=(".md",)),
+    Language(
+        "Rust",
+        "rust",
+        (".rs",),
+        ("rust-analyzer",),
+        options=RUST,
+        settings={"rust-analyzer": RUST},
+        # rustup would get a missing toolchain by itself, at the first edit.
+        environment={"CARGO_BUILD_JOBS": "4", "RUSTUP_AUTO_INSTALL": "0"},
+        probe=("rust-analyzer", "--version"),
+        loaded_when="serverStatus",
+        checks=True,
+        loose=False,
+        watched=(".rs",),
+    ),
+    Language(
+        "PowerShell",
+        "powershell",
+        (".ps1", ".psm1", ".psd1"),
+        (
+            "pwsh",
+            "-NoLogo",
+            "-NoProfile",
+            "-NonInteractive",
+            "-File",
+            str(EDITOR_SERVICES / "PowerShellEditorServices" / "Start-EditorServices.ps1"),
+            "-HostName",
+            "agentspace",
+            "-HostProfileId",
+            "agentspace",
+            "-HostVersion",
+            "1.0.0",
+            "-BundledModulesPath",
+            str(EDITOR_SERVICES),
+            "-LogPath",
+            LOGS,
+            "-LogLevel",
+            "None",
+            "-SessionDetailsPath",
+            f"{LOGS}/session.json",
+            "-LanguageServiceOnly",
+            "-Stdio",
+        ),
+        single=True,
+        needs=str(EDITOR_SERVICES),
+        settings={"powershell": {"scriptAnalysis": {"enable": True}}},
+        watched=(".ps1", ".psm1", ".psd1"),
+    ),
+    Language(
+        "Python",
+        "python",
+        (".py",),
+        **script("pyright/langserver.index.js", "--stdio"),
+        settings={"python": {}, "pyright": {}},
+        loaded_when="source file",
+        watched=(".py",),
+    ),
+    Language(
+        "Shell",
+        "shellscript",
+        (".sh", ".bash"),
+        **script("bash-language-server/out/cli.js", "start"),
+        settings={"bashIde": {"shellcheckPath": SHELLCHECK, "shfmt": {"path": ""}}},
+        loaded_when="BackgroundAnalysis: Completed",
+        settles=True,
+        watched=(".sh", ".bash"),
+    ),
+    Language(
+        "YAML",
+        "yaml",
+        (".yml", ".yaml"),
+        **script("yaml-language-server/bin/yaml-language-server", "--stdio"),
+        settings={"yaml": {"validate": True, "schemaStore": {"enable": False}, "customTags": CLOUDFORMATION}},
+    ),
+    Language(
+        "JSON",
+        "json",
+        (".json",),
+        **script("vscode-json-languageserver/bin/vscode-json-languageserver", "--stdio"),
+        options={"provideFormatter": False},
+        settings={"json": {"validate": {"enable": True}}},
+    ),
+    Language(
+        "TOML",
+        "toml",
+        (".toml",),
+        **program("tombi", f"tombi-cli-1.12.2-{install.machine()}-unknown-linux-musl/tombi", "lsp", "--offline"),
+        settles=True,
+    ),
+    Language(
+        "Markdown",
+        "markdown",
+        (".md",),
+        **program("rumdl", "rumdl", "server", "--stdio"),
+        loaded_when="Indexing complete",
+        watched=(".md",),
+    ),
 ]
 
 
@@ -129,7 +230,9 @@ def table():
     languages, limits = LANGUAGES if sys.platform == "linux" else [], LIMITS
     if instead := os.environ.get("AGENTSPACE_LSP_TABLE"):
         read = json.loads(pathlib.Path(instead).read_text(encoding="utf-8"))
-        languages = [Language(**{name: tuple(value) if isinstance(value, list) else value
-                                 for name, value in fields.items()}) for fields in read["languages"]]
+        languages = [
+            Language(**{name: tuple(value) if isinstance(value, list) else value for name, value in fields.items()})
+            for fields in read["languages"]
+        ]
         limits = LIMITS | read.get("limits", {})
     return {ending: language for language in languages for ending in language.extensions}, limits

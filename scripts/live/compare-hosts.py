@@ -51,10 +51,50 @@ SYSTEMS = LINUX + WINDOWS
 NAME = re.compile(r"v[0-9]{4}-(arm|amd|win|gpu)-[0-9]{2}[a-l]")
 OF_NAME = {"arm": "linux/arm64", "amd": "linux/amd64", "win": "windows/amd64", "gpu": "windows/amd64"}
 SECTIONS = {
-    "linux": ("packages", "marks", "apt-sources", "snaps", "tools", "files", "units", "running", "timers", "users", "groups",
-              "sshd", "sysctl", "swap", "fstab", "path", "locale", "updates", "kernel", "disk", "cron"),
-    "windows": ("programs", "appx", "tools", "files", "services", "tasks", "users", "groups", "sshd", "path", "environment",
-                "features", "firewall", "pagefile", "power", "time", "registry", "kernel", "disk"),
+    "linux": (
+        "packages",
+        "marks",
+        "apt-sources",
+        "snaps",
+        "tools",
+        "files",
+        "units",
+        "running",
+        "timers",
+        "users",
+        "groups",
+        "sshd",
+        "sysctl",
+        "swap",
+        "fstab",
+        "path",
+        "locale",
+        "updates",
+        "kernel",
+        "disk",
+        "cron",
+    ),
+    "windows": (
+        "programs",
+        "appx",
+        "tools",
+        "files",
+        "services",
+        "tasks",
+        "users",
+        "groups",
+        "sshd",
+        "path",
+        "environment",
+        "features",
+        "firewall",
+        "pagefile",
+        "power",
+        "time",
+        "registry",
+        "kernel",
+        "disk",
+    ),
 }
 VERSIONED = ("packages", "snaps", "tools", "kernel", "programs", "appx")
 # The one section whose versions come from the internet at their newest. Another version in any other is a fault.
@@ -98,6 +138,7 @@ def family(system):
 
 # ---- The lists --------------------------------------------------------------------------------------------------------
 
+
 def check_entry(member, number, entry):
     where = f"Entry {number} of {member}"
     if not isinstance(entry, dict):
@@ -125,7 +166,12 @@ def check_entry(member, number, entry):
             raise Refused(f"{where} has no full path of two names or more")
         return
     pattern = entry["pattern"]
-    if not isinstance(pattern, str) or not pattern.startswith("^") or not pattern.endswith("$") or pattern.endswith("\\$"):
+    if (
+        not isinstance(pattern, str)
+        or not pattern.startswith("^")
+        or not pattern.endswith("$")
+        or pattern.endswith("\\$")
+    ):
         raise Refused(f"{where} has a pattern that is not anchored with ^ and $")
     try:
         compiled = re.compile(pattern)
@@ -154,9 +200,14 @@ def check_entry(member, number, entry):
 def check_limits(where, entry):
     if "values" in entry:
         values = entry["values"]
-        if not isinstance(values, dict) or not values or not all(
+        if (
+            not isinstance(values, dict)
+            or not values
+            or not all(
                 isinstance(allowed, list) and allowed and all(isinstance(v, str) and v for v in allowed)
-                for allowed in values.values()):
+                for allowed in values.values()
+            )
+        ):
             raise Refused(f"{where} has values that are no lists by field")
     if "equals" in entry and not (isinstance(entry["equals"], str) and entry["equals"]):
         raise Refused(f"{where} names no thing to be equal to")
@@ -200,6 +251,7 @@ def read_lists(path):
 
 # ---- The documents ----------------------------------------------------------------------------------------------------
 
+
 def shown(text):
     """A version or a path as it was before the collector kept it from the transport's mask."""
     return re.sub(r"(?<=\d)`(?=\d)", "", re.sub(r"(?<=\d)\^(?=\d)", ".", text))
@@ -242,7 +294,7 @@ def renamed(key, patterns):
     for pattern in patterns:
         found = pattern.fullmatch(key)
         if found:
-            return key[:found.start("v")] + "<v>" + key[found.end("v"):], found["v"]
+            return key[: found.start("v")] + "<v>" + key[found.end("v") :], found["v"]
     return None
 
 
@@ -310,7 +362,11 @@ def permits(entry, field, things, sides):
                 return False
     both = [thing.get(field) for thing, _ in present]
     if field == "size" and "within" in entry:
-        if len(both) != 2 or not all(v and v.isdigit() for v in both) or abs(int(both[0]) - int(both[1])) > entry["within"]:
+        if (
+            len(both) != 2
+            or not all(v and v.isdigit() for v in both)
+            or abs(int(both[0]) - int(both[1])) > entry["within"]
+        ):
             return False
     if "but" in entry:
         if len(both) != 2 or None in both or len({re.sub(entry["but"], "", v) for v in both}) != 1:
@@ -339,9 +395,13 @@ class Comparison:
         found = False
         things = (self.sides[0].get(key), self.sides[1].get(key))
         for number, (entry, pattern) in enumerate(self.differences):
-            if entry["section"] == section and field in entry["fields"] and pattern.fullmatch(key) \
-                    and ("shown" not in entry or all(entry["shown"] in tools for tools in self.tools)) \
-                    and permits(entry, field, things, self.sides):
+            if (
+                entry["section"] == section
+                and field in entry["fields"]
+                and pattern.fullmatch(key)
+                and ("shown" not in entry or all(entry["shown"] in tools for tools in self.tools))
+                and permits(entry, field, things, self.sides)
+            ):
                 self.used.add(number)
                 found = True
         return found
@@ -350,8 +410,12 @@ class Comparison:
         """An entry permits a thing that neither side could read only when its values name `unreadable` for state."""
         found = False
         for number, (entry, pattern) in enumerate(self.differences):
-            if entry["section"] == section and "state" in entry["fields"] and pattern.fullmatch(key) \
-                    and "unreadable" in entry.get("values", {}).get("state", ()):
+            if (
+                entry["section"] == section
+                and "state" in entry["fields"]
+                and pattern.fullmatch(key)
+                and "unreadable" in entry.get("values", {}).get("state", ())
+            ):
                 self.used.add(number)
                 found = True
         return found
@@ -408,7 +472,9 @@ class Comparison:
         for side, things in (("first", one), ("second", two)):
             for key, fields in sorted(things.items()):
                 if PASSING.fullmatch(key) or fields.get("enabled") == "transient":
-                    self.faults.append(f"Fault: {section} {key}: a unit of one passing run is still there, on the {side}")
+                    self.faults.append(
+                        f"Fault: {section} {key}: a unit of one passing run is still there, on the {side}"
+                    )
 
     def failed(self, section, one, two):
         """A unit that failed on one side alone is a difference already. One that failed on both is a fault too."""
@@ -419,7 +485,8 @@ class Comparison:
     def not_by_content(self, key, one, two):
         """Whether the list left this file unhashed, so that its content was not compared."""
         return any(p.fullmatch(key) for p in self.unhashed) and all(
-            "sha256" not in f and f.get("type") not in ("dir", "link") and not unreadable(f) for f in (one, two))
+            "sha256" not in f and f.get("type") not in ("dir", "link") and not unreadable(f) for f in (one, two)
+        )
 
     def section(self, section, one, two):
         self.sides = (one, two)
@@ -454,7 +521,9 @@ class Comparison:
             for side, sections in (("first", one), ("second", two)):
                 rows, reason = sections.get(name, ([], "It is missing"))
                 if reason or not rows:
-                    self.refusals.append(f"Section {name} could not be compared, on the {side}: {reason or 'It is empty'}")
+                    self.refusals.append(
+                        f"Section {name} could not be compared, on the {side}: {reason or 'It is empty'}"
+                    )
                 else:
                     patterns = [re.compile(e["pattern"]) for e in self.renamed if e["section"] == name]
                     packages = [re.compile(e["pattern"]) for e in self.renamed if e["section"] == "packages"]
@@ -497,18 +566,24 @@ class Comparison:
         lines += faults
         for number, (entry, _) in enumerate(self.differences):
             if number not in self.used:
-                lines.append(f"Unused entry on the list: {entry['section']} {entry['pattern']} {','.join(entry['fields'])}")
+                lines.append(
+                    f"Unused entry on the list: {entry['section']} {entry['pattern']} {','.join(entry['fields'])}"
+                )
         if self.refusals or self.apart:
             code = 2
-            lines.append(f"Verdict: NOT COMPARED: {len(self.refusals)} sections and {len(self.apart)} things could not be "
-                         "compared.")
+            lines.append(
+                f"Verdict: NOT COMPARED: {len(self.refusals)} sections and {len(self.apart)} things could not be "
+                "compared."
+            )
         elif faults:
             code = 1
             lines.append(f"Verdict: NOT THE SAME: {len(faults)} faults.")
         else:
             code = 0
-            lines.append(f"Verdict: the same. {self.things} things compared, {self.listed} differences on the list, "
-                         f"{len(moved)} versions moved.")
+            lines.append(
+                f"Verdict: the same. {self.things} things compared, {self.listed} differences on the list, "
+                f"{len(moved)} versions moved."
+            )
         return code, [one_line(line) for line in lines]
 
 
@@ -537,6 +612,7 @@ def compare(first, second, lists):
 
 # ---- Collecting -------------------------------------------------------------------------------------------------------
 
+
 def check_name(project, system=None):
     found = NAME.fullmatch(project)
     if not found:
@@ -564,8 +640,10 @@ def collector(system, project, lists):
     if windows:
         return source.replace(place, "$ListsJson = @'\n" + data + "\n'@")
     source = source.replace(place, f"LISTS = json.loads({data!r})")
-    return ('login=$(bash -l -c \'printf %s "$PATH"\' </dev/null 2>/dev/null) || login=\n'
-            'sudo -n python3 -I - "$PATH" "$login" <<\'COMPARE_HOSTS_END\'\n' + source + "COMPARE_HOSTS_END\n")
+    return (
+        "login=$(bash -l -c 'printf %s \"$PATH\"' </dev/null 2>/dev/null) || login=\n"
+        'sudo -n python3 -I - "$PATH" "$login" <<\'COMPARE_HOSTS_END\'\n' + source + "COMPARE_HOSTS_END\n"
+    )
 
 
 def spooled(spool):
@@ -589,13 +667,14 @@ def collect(project, system, out, timeout, spool=None):
     try:
         # On its limit, subprocess.run ends the transport that it started here.
         argv = [sys.executable, transport, "script", project, "--timeout", str(timeout)] + spooled(spool)
-        done = subprocess.run(argv, input=script, capture_output=True, encoding="utf-8", errors="replace",
-                              timeout=timeout + 60)
+        done = subprocess.run(
+            argv, input=script, capture_output=True, encoding="utf-8", errors="replace", timeout=timeout + 60
+        )
     except subprocess.TimeoutExpired:
         raise Refused(f"The collection on {project} did not end in time") from None
     if done.returncode != 0:
         raise Refused(f"The collection on {project} failed with exit {done.returncode}")
-    lines = [line[len("COMPARE-HOSTS "):] for line in done.stdout.split("\n") if line.startswith("COMPARE-HOSTS ")]
+    lines = [line[len("COMPARE-HOSTS ") :] for line in done.stdout.split("\n") if line.startswith("COMPARE-HOSTS ")]
     if len(lines) != 1:
         cut = " and the answer was cut" if len(done.stdout) >= CUT_AT else ""
         raise Refused(f"The collection on {project} gave no document{cut}")
@@ -619,8 +698,14 @@ def secrets_look(program, project, folder, spool):
     for argv in (["look", project, "--out", out] + spooled(spool), ["judge", out]):
         try:
             # On its limit, subprocess.run ends the program that it started here.
-            done = subprocess.run([sys.executable, program, *argv], capture_output=True, stdin=subprocess.DEVNULL,
-                                  encoding="utf-8", errors="replace", timeout=900)
+            done = subprocess.run(
+                [sys.executable, program, *argv],
+                capture_output=True,
+                stdin=subprocess.DEVNULL,
+                encoding="utf-8",
+                errors="replace",
+                timeout=900,
+            )
         except subprocess.TimeoutExpired:
             said.append(f"Refused: the {argv[0]} for secrets on {project} did not end in time")
             codes.append(2)

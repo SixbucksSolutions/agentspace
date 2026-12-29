@@ -83,8 +83,10 @@ TOPIC = "arn:aws:sns:us-east-2:%s:agentspace-requests.fifo" % ACCOUNT
 SNS_HOST = "sns.us-east-2.amazonaws.com"
 FORM_TYPE = "application/x-www-form-urlencoded; charset=utf-8"
 SENT_THREAD = "agentspace-ask: Sent to agentspace's keeper. The answer comes into this session.\n"
-SENT_NONE = ("agentspace-ask: Sent to agentspace's keeper. This session has no Codex thread, "
-             "so the answer goes to Terry or to a card.\n")
+SENT_NONE = (
+    "agentspace-ask: Sent to agentspace's keeper. This session has no Codex thread, "
+    "so the answer goes to Terry or to a card.\n"
+)
 MAY = "it may have been sent"
 
 INFO = "/latest/meta-data/iam/info"
@@ -95,7 +97,7 @@ TOKEN_PATH = "/latest/api/token"
 
 # Runs the program with the safety guard. Its arguments are the log, a JSON object of options and the
 # program. See the safety rules at the top.
-GUARD = r'''
+GUARD = r"""
 import json, os, runpy, signal, socket, ssl, sys, time
 from importlib.machinery import SourceFileLoader
 from importlib.util import module_from_spec, spec_from_loader
@@ -176,10 +178,10 @@ if "context" in changes:
         context.keylog_filename is None)
     sys.exit(0)
 sys.exit(module.main(sys.argv[1:]))
-'''
+"""
 
 # Loads the program as a module, records what the loading did, and calls its signer (P11).
-LOADER = r'''
+LOADER = r"""
 import importlib.util, json, os, sys
 from importlib.machinery import SourceFileLoader
 program, request = sys.argv[1], sys.argv[2]
@@ -216,7 +218,7 @@ watching[0] = False
 out["events"] = events
 with open(request + ".out", "w") as fh:
     json.dump(out, fh)
-'''
+"""
 
 # AWS's Signature Version 4 test suite, from GitHub: awslabs/aws-c-auth,
 # tests/aws-signing-test-suite/v4/<name>/ (context.json, request.txt, header-signed-request.txt).
@@ -226,35 +228,66 @@ _VECTOR_STS = (
     "AQoDYXdzEPT//////////wEXAMPLEtc764bNrC9SAPBSM22wDOk4x4HIZ8j4FZTwdQWLWsKWHGBuFqwAeMicRXmxfpSPfIeoIY"
     "RqTflfKD8YUuwthAx7mSEI/qkPpKPi/kMcGdQrmGdeehM4IC1NtBmUpp2wUE8phUZampKsburEDy0KPkyQDYwT7WZ0wq5VSXD"
     "vp75YU9HFvlRd8Tx6q6fE8YQcHNVXAkiY9q6d+xo0rKwT38xVqr7ZD0u0iPPkUL64lIZbqBAz+scqKmlzm8FDrypNC9Yjc8fP"
-    "OLn9FX9KSYvKTr4rvx3iSIlTJabIQwj2ICCR/oLxBA==")
+    "OLn9FX9KSYvKTr4rvx3iSIlTJabIQwj2ICCR/oLxBA=="
+)
 
 
 def _vector(name, method, headers, body, signed, signature):
-    return {"name": name, "method": method, "path": "/", "query": "", "headers": headers, "body": body,
-            "access_key": _VECTOR_KEY, "secret_key": _VECTOR_SECRET, "region": "us-east-1",
-            "service": "service",
-            "expected": "AWS4-HMAC-SHA256 Credential=AKIDEXAMPLE/20150830/us-east-1/service/aws4_request, "
-                        "SignedHeaders=%s, Signature=%s" % (signed, signature)}
+    return {
+        "name": name,
+        "method": method,
+        "path": "/",
+        "query": "",
+        "headers": headers,
+        "body": body,
+        "access_key": _VECTOR_KEY,
+        "secret_key": _VECTOR_SECRET,
+        "region": "us-east-1",
+        "service": "service",
+        "expected": "AWS4-HMAC-SHA256 Credential=AKIDEXAMPLE/20150830/us-east-1/service/aws4_request, "
+        "SignedHeaders=%s, Signature=%s" % (signed, signature),
+    }
 
 
 VECTORS = [
-    _vector("get-vanilla", "GET",
-            [["Host", "example.amazonaws.com"], ["X-Amz-Date", "20150830T123600Z"]], "",
-            "host;x-amz-date", "5fa00fa31553b73ebf1942676e86291e8372ff2a2260956d9b8aae1d763fbf31"),
-    _vector("post-vanilla", "POST",
-            [["Host", "example.amazonaws.com"], ["X-Amz-Date", "20150830T123600Z"]], "",
-            "host;x-amz-date", "5da7c1a2acd57cee7505fc6676e4e544621c30862966e37dddb68e92efbe5d6b"),
-    _vector("post-x-www-form-urlencoded", "POST",
-            [["Content-Type", "application/x-www-form-urlencoded"], ["Host", "example.amazonaws.com"],
-             ["Content-Length", "13"], ["X-Amz-Date", "20150830T123600Z"],
-             ["x-amz-content-sha256", "9095672bbd1f56dfc5b65f3e153adc8731a4a654192329106275f4c7b24d0b6e"]],
-            "Param1=value1", "content-length;content-type;host;x-amz-content-sha256;x-amz-date",
-            "d3875051da38690788ef43de4db0d8f280229d82040bfac253562e56c3f20e0b"),
-    _vector("post-sts-header-before", "POST",
-            [["Host", "example.amazonaws.com"], ["X-Amz-Security-Token", _VECTOR_STS],
-             ["X-Amz-Date", "20150830T123600Z"]], "",
-            "host;x-amz-date;x-amz-security-token",
-            "85d96828115b5dc0cfc3bd16ad9e210dd772bbebba041836c64533a82be05ead"),
+    _vector(
+        "get-vanilla",
+        "GET",
+        [["Host", "example.amazonaws.com"], ["X-Amz-Date", "20150830T123600Z"]],
+        "",
+        "host;x-amz-date",
+        "5fa00fa31553b73ebf1942676e86291e8372ff2a2260956d9b8aae1d763fbf31",
+    ),
+    _vector(
+        "post-vanilla",
+        "POST",
+        [["Host", "example.amazonaws.com"], ["X-Amz-Date", "20150830T123600Z"]],
+        "",
+        "host;x-amz-date",
+        "5da7c1a2acd57cee7505fc6676e4e544621c30862966e37dddb68e92efbe5d6b",
+    ),
+    _vector(
+        "post-x-www-form-urlencoded",
+        "POST",
+        [
+            ["Content-Type", "application/x-www-form-urlencoded"],
+            ["Host", "example.amazonaws.com"],
+            ["Content-Length", "13"],
+            ["X-Amz-Date", "20150830T123600Z"],
+            ["x-amz-content-sha256", "9095672bbd1f56dfc5b65f3e153adc8731a4a654192329106275f4c7b24d0b6e"],
+        ],
+        "Param1=value1",
+        "content-length;content-type;host;x-amz-content-sha256;x-amz-date",
+        "d3875051da38690788ef43de4db0d8f280229d82040bfac253562e56c3f20e0b",
+    ),
+    _vector(
+        "post-sts-header-before",
+        "POST",
+        [["Host", "example.amazonaws.com"], ["X-Amz-Security-Token", _VECTOR_STS], ["X-Amz-Date", "20150830T123600Z"]],
+        "",
+        "host;x-amz-date;x-amz-security-token",
+        "85d96828115b5dc0cfc3bd16ad9e210dd772bbebba041836c64533a82be05ead",
+    ),
 ]
 
 
@@ -263,8 +296,9 @@ def sigv4(method, path, query, headers, body, access_key, secret_key, region, se
     canonical already, signing every header given."""
     folded = sorted((n.lower(), " ".join(v.split())) for n, v in headers)
     signed = ";".join(n for n, _ in folded)
-    canonical = "\n".join([method, path, query, "".join("%s:%s\n" % h for h in folded), signed,
-                           hashlib.sha256(body).hexdigest()])
+    canonical = "\n".join(
+        [method, path, query, "".join("%s:%s\n" % h for h in folded), signed, hashlib.sha256(body).hexdigest()]
+    )
     stamp = dict(folded)["x-amz-date"]
     scope = "%s/%s/%s/aws4_request" % (stamp[:8], region, service)
     to_sign = "\n".join(["AWS4-HMAC-SHA256", stamp, scope, hashlib.sha256(canonical.encode()).hexdigest()])
@@ -272,8 +306,7 @@ def sigv4(method, path, query, headers, body, access_key, secret_key, region, se
     for part in (stamp[:8], region, service, "aws4_request"):
         key = hmac.new(key, part.encode(), hashlib.sha256).digest()
     signature = hmac.new(key, to_sign.encode(), hashlib.sha256).hexdigest()
-    return "AWS4-HMAC-SHA256 Credential=%s/%s, SignedHeaders=%s, Signature=%s" % (access_key, scope, signed,
-                                                                                 signature)
+    return "AWS4-HMAC-SHA256 Credential=%s/%s, SignedHeaders=%s, Signature=%s" % (access_key, scope, signed, signature)
 
 
 class Request:
@@ -292,8 +325,11 @@ class Request:
         """Whether the Authorization header is the one this file works out from the request as
         received. `change` replaces one header's value and `body` the body, to prove the check."""
         authorization = self.one("authorization")
-        match = re.fullmatch(r"AWS4-HMAC-SHA256 Credential=([^/]+)/(\d{8})/([^/]+)/([^/]+)/aws4_request, "
-                             r"SignedHeaders=([a-z0-9;-]+), Signature=([0-9a-f]{64})", authorization or "")
+        match = re.fullmatch(
+            r"AWS4-HMAC-SHA256 Credential=([^/]+)/(\d{8})/([^/]+)/([^/]+)/aws4_request, "
+            r"SignedHeaders=([a-z0-9;-]+), Signature=([0-9a-f]{64})",
+            authorization or "",
+        )
         if not match:
             return False
         headers = []
@@ -304,13 +340,23 @@ class Request:
             if change and change[0] == name:
                 value = change[1]
             headers.append((name, value))
-        mine = sigv4(self.method, self.target, "", headers, self.body if body is None else body,
-                     access_key, secret, match.group(3), match.group(4))
+        mine = sigv4(
+            self.method,
+            self.target,
+            "",
+            headers,
+            self.body if body is None else body,
+            access_key,
+            secret,
+            match.group(3),
+            match.group(4),
+        )
         return hmac.compare_digest(mine.encode(), authorization.encode("latin-1"))
 
     def form(self):
-        return urllib.parse.parse_qsl(self.body.decode("ascii"), keep_blank_values=True,
-                                      strict_parsing=True, errors="strict")
+        return urllib.parse.parse_qsl(
+            self.body.decode("ascii"), keep_blank_values=True, strict_parsing=True, errors="strict"
+        )
 
     def message(self):
         return dict(self.form())["Message"]
@@ -409,20 +455,36 @@ class Metadata(Server):
         # The tag `project`, which metadata gives only when the machine's options say so. None: a 404.
         self.project_tag = None
         self.replies = {}  # Path to (status, bytes), or to "hang", "drip" or "drip-body".
-        self.credentials = {"Code": "Success", "LastUpdated": "2030-01-01T00:00:00Z", "Type": "AWS-HMAC",
-                            "AccessKeyId": ACCESS_KEY, "SecretAccessKey": SECRET_KEY,
-                            "Token": SESSION_TOKEN, "Expiration": "2030-01-01T06:00:00Z"}
+        self.credentials = {
+            "Code": "Success",
+            "LastUpdated": "2030-01-01T00:00:00Z",
+            "Type": "AWS-HMAC",
+            "AccessKeyId": ACCESS_KEY,
+            "SecretAccessKey": SECRET_KEY,
+            "Token": SESSION_TOKEN,
+            "Expiration": "2030-01-01T06:00:00Z",
+        }
         super().__init__()
 
     def documented(self, path):
         if path == INFO:
-            return {"Code": "Success", "LastUpdated": "2030-01-01T00:00:00Z",
-                    "InstanceProfileArn": self.profile_arn, "InstanceProfileId": "AIPAIOSFODNN7EXAMPLE"}
+            return {
+                "Code": "Success",
+                "LastUpdated": "2030-01-01T00:00:00Z",
+                "InstanceProfileArn": self.profile_arn,
+                "InstanceProfileId": "AIPAIOSFODNN7EXAMPLE",
+            }
         if path == DOCUMENT:
-            return {"accountId": self.account, "architecture": "arm64",
-                    "availabilityZone": self.region + "a", "imageId": "ami-0123456789abcdef0",
-                    "instanceId": INSTANCE_ID, "instanceType": "c9g.large", "region": self.region,
-                    "version": "2017-09-30"}
+            return {
+                "accountId": self.account,
+                "architecture": "arm64",
+                "availabilityZone": self.region + "a",
+                "imageId": "ami-0123456789abcdef0",
+                "instanceId": INSTANCE_ID,
+                "instanceType": "c9g.large",
+                "region": self.region,
+                "version": "2017-09-30",
+            }
         if path == PROJECT_TAG:
             return self.project_tag
         if path == ROLES:
@@ -459,17 +521,23 @@ class Metadata(Server):
 
 
 def published(message_id=SNS_MESSAGE_ID):
-    return ('<PublishResponse xmlns="http://sns.amazonaws.com/doc/2010-03-31/">\n  <PublishResult>\n'
-            "    <MessageId>%s</MessageId>\n    <SequenceNumber>%s</SequenceNumber>\n  </PublishResult>\n"
-            "  <ResponseMetadata>\n    <RequestId>%s</RequestId>\n  </ResponseMetadata>\n"
-            "</PublishResponse>\n" % (message_id, SNS_SEQUENCE, SNS_REQUEST_ID)).encode()
+    return (
+        '<PublishResponse xmlns="http://sns.amazonaws.com/doc/2010-03-31/">\n  <PublishResult>\n'
+        "    <MessageId>%s</MessageId>\n    <SequenceNumber>%s</SequenceNumber>\n  </PublishResult>\n"
+        "  <ResponseMetadata>\n    <RequestId>%s</RequestId>\n  </ResponseMetadata>\n"
+        "</PublishResponse>\n" % (message_id, SNS_SEQUENCE, SNS_REQUEST_ID)
+    ).encode()
 
 
-def refused(code, message="User: arn:aws:sts::%s:assumed-role/%s/%s is not authorized MESSAGEMARKER"
-            % (ACCOUNT, ROLE, INSTANCE_ID)):
-    return ('<ErrorResponse xmlns="http://sns.amazonaws.com/doc/2010-03-31/">\n  <Error>\n'
-            "    <Type>Sender</Type>\n    <Code>%s</Code>\n    <Message>%s</Message>\n  </Error>\n"
-            "  <RequestId>%s</RequestId>\n</ErrorResponse>\n" % (code, message, SNS_REQUEST_ID)).encode()
+def refused(
+    code,
+    message="User: arn:aws:sts::%s:assumed-role/%s/%s is not authorized MESSAGEMARKER" % (ACCOUNT, ROLE, INSTANCE_ID),
+):
+    return (
+        '<ErrorResponse xmlns="http://sns.amazonaws.com/doc/2010-03-31/">\n  <Error>\n'
+        "    <Type>Sender</Type>\n    <Code>%s</Code>\n    <Message>%s</Message>\n  </Error>\n"
+        "  <RequestId>%s</RequestId>\n</ErrorResponse>\n" % (code, message, SNS_REQUEST_ID)
+    ).encode()
 
 
 class Sns(Server):
@@ -497,8 +565,7 @@ class Sns(Server):
             self.drip(conn, b"HTTP/1.1 200 OK\r\nContent-Length: 60000\r\n\r\n")
         elif action == "cut":
             body = published()
-            conn.sendall(b"HTTP/1.1 200 OK\r\nContent-Length: %d\r\nConnection: close\r\n\r\n" % len(body)
-                         + body[:40])
+            conn.sendall(b"HTTP/1.1 200 OK\r\nContent-Length: %d\r\nConnection: close\r\n\r\n" % len(body) + body[:40])
         else:
             self.reply(conn, *action)
 
@@ -574,7 +641,8 @@ class Base(unittest.TestCase):
         self.root = os.path.realpath(tempfile.mkdtemp(prefix="ask-test-"))
         self.addCleanup(shutil.rmtree, self.root, ignore_errors=True)
         self.home, self.tmp, self.work, self.trip, self.logs = (
-            os.path.join(self.root, n) for n in ("home", "tmp", "work dir", "trip", "logs"))
+            os.path.join(self.root, n) for n in ("home", "tmp", "work dir", "trip", "logs")
+        )
         for d in (self.home, self.tmp, self.work, self.trip, self.logs):
             os.mkdir(d)
         for name in ("aws", "curl", "wget", "hostname", "python3", "uname", "git"):
@@ -598,8 +666,7 @@ class Base(unittest.TestCase):
         self.sns = self.standin(Sns())
 
     def environment(self, extra=None, scale=None):
-        env = {"PATH": self.trip, "HOME": self.home, "TMPDIR": self.tmp,
-               METADATA: self.metadata.url, SNS: self.sns.url}
+        env = {"PATH": self.trip, "HOME": self.home, "TMPDIR": self.tmp, METADATA: self.metadata.url, SNS: self.sns.url}
         if scale is not None:
             env[SECONDS] = str(scale)
         for name, value in (extra or {}).items():
@@ -622,8 +689,14 @@ class Base(unittest.TestCase):
         self.runs += 1
         log = os.path.join(self.logs, "%d" % self.runs)
         command = [sys.executable, "-I", "-B", "-c", GUARD, log, json.dumps(options or {}), PROGRAM]
-        process = subprocess.Popen(command + list(args), env=env, cwd=self.work if cwd is None else cwd,
-                                   stdin=subprocess.PIPE, stdout=stdout, stderr=subprocess.PIPE)
+        process = subprocess.Popen(
+            command + list(args),
+            env=env,
+            cwd=self.work if cwd is None else cwd,
+            stdin=subprocess.PIPE,
+            stdout=stdout,
+            stderr=subprocess.PIPE,
+        )
         process.log = log
         return process
 
@@ -640,20 +713,29 @@ class Base(unittest.TestCase):
         if os.path.exists(process.log):
             with open(process.log) as fh:
                 events = [json.loads(line) for line in fh]
-        result = Result(process.returncode, (out or b"").decode("utf-8", "replace"),
-                        err.decode("utf-8", "replace"), elapsed, events)
+        result = Result(
+            process.returncode, (out or b"").decode("utf-8", "replace"), err.decode("utf-8", "replace"), elapsed, events
+        )
         self.clean(result, secrets)
         return result
 
     def clean(self, result, extra):
         """P9, after every run."""
-        secrets = [("the access key", ACCESS_KEY), ("the secret key", SECRET_KEY),
-                   ("the session token", SESSION_TOKEN), ("the metadata token", METADATA_TOKEN),
-                   ("the role's name", ROLE), ("the account", ACCOUNT), ("an ARN", "arn:aws"),
-                   ("SNS's message id", SNS_MESSAGE_ID), ("SNS's request id", SNS_REQUEST_ID),
-                   ("SNS's sequence number", SNS_SEQUENCE),
-                   ("the instance", INSTANCE_ID), ("AWS's message", "MESSAGEMARKER"),
-                   ("an exception's text", "EXCEPTIONMARKER")] + list(extra)
+        secrets = [
+            ("the access key", ACCESS_KEY),
+            ("the secret key", SECRET_KEY),
+            ("the session token", SESSION_TOKEN),
+            ("the metadata token", METADATA_TOKEN),
+            ("the role's name", ROLE),
+            ("the account", ACCOUNT),
+            ("an ARN", "arn:aws"),
+            ("SNS's message id", SNS_MESSAGE_ID),
+            ("SNS's request id", SNS_REQUEST_ID),
+            ("SNS's sequence number", SNS_SEQUENCE),
+            ("the instance", INSTANCE_ID),
+            ("AWS's message", "MESSAGEMARKER"),
+            ("an exception's text", "EXCEPTIONMARKER"),
+        ] + list(extra)
         for request in self.sns.requests:
             try:
                 secrets.append(("the message's id", json.loads(request.message())["id"]))
@@ -672,8 +754,17 @@ class Base(unittest.TestCase):
         for folder in (self.home, self.tmp):
             self.assertEqual(os.listdir(folder), [], "A file left behind")
 
-    def ask(self, text=b"Please grow my host.\n", extra=None, scale=None, args=(), options=None,
-            bad_seams=False, cwd=None, secrets=()):
+    def ask(
+        self,
+        text=b"Please grow my host.\n",
+        extra=None,
+        scale=None,
+        args=(),
+        options=None,
+        bad_seams=False,
+        cwd=None,
+        secrets=(),
+    ):
         env = self.environment(extra, scale)
         began = time.monotonic()
         process = self.start(env, args, options, bad_seams, cwd)
@@ -690,8 +781,10 @@ class Base(unittest.TestCase):
         """D204 F2: the group is the project, never the host, and the deduplication ID the message's id."""
         values = dict(request.form())
         self.assertEqual(values["MessageGroupId"], project, "The group is the project's name")
-        self.assertTrue(values["MessageDeduplicationId"] == json.loads(values["Message"])["id"],
-                        "The deduplication ID is the message's id")
+        self.assertTrue(
+            values["MessageDeduplicationId"] == json.loads(values["Message"])["id"],
+            "The deduplication ID is the message's id",
+        )
 
     def assert_success(self, result, line=SENT_NONE):
         self.assertEqual((result.code, result.err), (0, ""), "Exit 0 and nothing on stderr")
@@ -703,8 +796,10 @@ class Base(unittest.TestCase):
     def assert_failure(self, result, code=1):
         self.assertEqual(result.code, code, "The exit code")
         self.assertEqual(result.out, "", "Nothing on stdout")
-        self.assertTrue(result.err.endswith("\n") and result.err.count("\n") == 1,
-                        "One line on stderr, not %d" % result.err.count("\n"))
+        self.assertTrue(
+            result.err.endswith("\n") and result.err.count("\n") == 1,
+            "One line on stderr, not %d" % result.err.count("\n"),
+        )
         self.assertTrue(result.err.startswith("agentspace-ask: "), "The line names the program")
 
     def assert_no_call(self, result):
@@ -718,21 +813,27 @@ class Harness(Base):
         # Proves the guard itself. 192.0.2.1 is a documentation address, never routed.
         probe = os.path.join(self.root, "probe.py")
         with open(probe, "w") as fh:
-            fh.write("import socket, subprocess\n"
-                     "for go in (lambda: socket.create_connection(('192.0.2.1', 9), 0.2),\n"
-                     "           lambda: socket.getaddrinfo('example.invalid', 443),\n"
-                     "           lambda: subprocess.run(['/bin/true'])):\n"
-                     "    try:\n        go()\n    except OSError as e:\n        print(e)\n")
+            fh.write(
+                "import socket, subprocess\n"
+                "for go in (lambda: socket.create_connection(('192.0.2.1', 9), 0.2),\n"
+                "           lambda: socket.getaddrinfo('example.invalid', 443),\n"
+                "           lambda: subprocess.run(['/bin/true'])):\n"
+                "    try:\n        go()\n    except OSError as e:\n        print(e)\n"
+            )
         log = os.path.join(self.logs, "probe")
-        r = subprocess.run([sys.executable, "-I", "-B", "-c", GUARD, log, "{}", probe], env={},
-                           stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=30)
+        r = subprocess.run(
+            [sys.executable, "-I", "-B", "-c", GUARD, log, "{}", probe],
+            env={},
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            timeout=30,
+        )
         self.assertEqual(r.stdout.decode().split(), ["guard", "guard", "guard"])
         with open(log) as fh:
             self.assertEqual([json.loads(line)[0] for line in fh], ["blocked", "blocked", "child"])
 
     def test_start_refuses_a_run_without_both_seams(self):
-        for gone in ({METADATA: None}, {SNS: None}, {METADATA: None, SNS: None},
-                     {SNS: "http://127.0.0.1:1"}):
+        for gone in ({METADATA: None}, {SNS: None}, {METADATA: None, SNS: None}, {SNS: "http://127.0.0.1:1"}):
             with self.assertRaises(AssertionError):
                 self.start(self.environment(gone))
         with self.assertRaises(AssertionError):
@@ -742,9 +843,11 @@ class Harness(Base):
     def test_the_sns_stand_in_refuses_what_a_fifo_topic_refuses(self):
         # Proves the stand-in: without a group or a deduplication ID it answers as AWS does.
         whole = {"Action": "Publish", "Message": "m", "MessageDeduplicationId": "d", "MessageGroupId": "g"}
-        for gone, status, word in ((None, 200, b"<SequenceNumber>"),
-                                   ("MessageGroupId", 400, b"<Code>InvalidParameter</Code>"),
-                                   ("MessageDeduplicationId", 400, b"<Code>InvalidParameter</Code>")):
+        for gone, status, word in (
+            (None, 200, b"<SequenceNumber>"),
+            ("MessageGroupId", 400, b"<Code>InvalidParameter</Code>"),
+            ("MessageDeduplicationId", 400, b"<Code>InvalidParameter</Code>"),
+        ):
             with self.subTest(gone=gone):
                 client = http.client.HTTPConnection("127.0.0.1", self.sns.port, timeout=10)
                 self.addCleanup(client.close)
@@ -775,10 +878,8 @@ class Source(unittest.TestCase):
 
     def test_no_seam_but_the_three_and_certificates_stay_checked(self):
         # Plants: another environment seam (P10), and TLS checking turned off (P6).
-        self.assertEqual(sorted(set(re.findall(r"AGENTSPACE_[A-Z_]+", self.text))),
-                         sorted([METADATA, SNS, SECONDS]))
-        for word in ("_create_unverified_context", "CERT_NONE", "check_hostname = False",
-                     "check_hostname=False"):
+        self.assertEqual(sorted(set(re.findall(r"AGENTSPACE_[A-Z_]+", self.text))), sorted([METADATA, SNS, SECONDS]))
+        for word in ("_create_unverified_context", "CERT_NONE", "check_hostname = False", "check_hostname=False"):
             self.assertFalse(word in self.text, "%s turns certificate checking off" % word)
         self.assertTrue("AWS_EC2_METADATA_DISABLED" in self.text, "The header says it is ignored")
 
@@ -789,9 +890,20 @@ class Signer(unittest.TestCase):
     def test_this_files_signer_gives_aws_s_results(self):
         for v in VECTORS:
             with self.subTest(v["name"]):
-                self.assertEqual(sigv4(v["method"], v["path"], v["query"], v["headers"], v["body"].encode(),
-                                       v["access_key"], v["secret_key"], v["region"], v["service"]),
-                                 v["expected"])
+                self.assertEqual(
+                    sigv4(
+                        v["method"],
+                        v["path"],
+                        v["query"],
+                        v["headers"],
+                        v["body"].encode(),
+                        v["access_key"],
+                        v["secret_key"],
+                        v["region"],
+                        v["service"],
+                    ),
+                    v["expected"],
+                )
 
     def test_authorization_gives_aws_s_results_and_loading_runs_nothing(self):
         # Plants: headers not sorted or not lowercased, the body's hash left out, a wrong scope, and
@@ -804,9 +916,15 @@ class Signer(unittest.TestCase):
         nowhere = Refusing()
         self.addCleanup(nowhere.close)
         env = {METADATA: nowhere.url, SNS: nowhere.url, SECONDS: "0.01", "HOME": root}
-        r = subprocess.run([sys.executable, "-I", "-B", "-c", LOADER, PROGRAM, request], env=env, cwd=root,
-                           stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                           timeout=30)
+        r = subprocess.run(
+            [sys.executable, "-I", "-B", "-c", LOADER, PROGRAM, request],
+            env=env,
+            cwd=root,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            timeout=30,
+        )
         self.assertEqual((r.returncode, len(r.stdout), len(r.stderr)), (0, 0, 0), "Loading prints nothing")
         with open(request + ".out") as fh:
             out = json.load(fh)
@@ -869,8 +987,7 @@ class Text(Base):
 
     def test_what_is_not_utf_8_is_refused(self):
         # Plants: a lenient decode (replace, surrogateescape), and a locale's decoding.
-        for text in (b"\xff\xfe hello", b"half a character \xc3", b"a surrogate \xed\xa0\x80",
-                     b"latin \xe9 one"):
+        for text in (b"\xff\xfe hello", b"half a character \xc3", b"a surrogate \xed\xa0\x80", b"latin \xe9 one"):
             with self.subTest(text=text):
                 self.refused(text)
 
@@ -937,14 +1054,17 @@ class Message(Base):
         for name in ("id", "project", "host", "agent", "cwd", "sent", "text"):
             self.assertIs(type(m[name]), str, name)
         self.assertIsNone(m["thread"])
-        self.assertTrue(re.fullmatch(r"[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}", m["id"]),
-                        "The id is a UUIDv7 in lowercase")
+        self.assertTrue(
+            re.fullmatch(r"[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}", m["id"]),
+            "The id is a UUIDv7 in lowercase",
+        )
         self.assertRegex(m["sent"], r"\A\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ\Z")
         stamp = datetime.datetime.strptime(m["sent"], "%Y-%m-%dT%H:%M:%SZ")
         stamp = stamp.replace(tzinfo=datetime.timezone.utc).timestamp()
         self.assertTrue(before - 2 <= stamp <= after + 2, "`sent` is the time now, in UTC")
-        self.assertEqual((m["project"], m["host"], m["cwd"], m["text"]),
-                         ("demo", "demo", self.work, "Please grow my host.\n"))
+        self.assertEqual(
+            (m["project"], m["host"], m["cwd"], m["text"]), ("demo", "demo", self.work, "Please grow my host.\n")
+        )
 
     def test_the_json_is_ascii_and_compact(self):
         # Plants: ensure_ascii off, and the default separators.
@@ -952,8 +1072,10 @@ class Message(Base):
         self.assert_success(r)
         raw = self.sns.requests[0].message()
         self.assertTrue(raw.isascii(), "The message is not all ASCII")
-        self.assertTrue(raw == json.dumps(json.loads(raw), separators=(",", ":")),
-                        "The message is not json's ensure_ascii with compact separators")
+        self.assertTrue(
+            raw == json.dumps(json.loads(raw), separators=(",", ":")),
+            "The message is not json's ensure_ascii with compact separators",
+        )
 
     def test_each_run_has_a_new_id_that_sorts_after_the_last(self):
         # Plants: a UUIDv4 id, whose order is chance and whose first 48 bits are no time.
@@ -1027,14 +1149,17 @@ class HostName(Base):
         # Plants: the two forms' host names swapped, a greedy or an unanchored match that cuts a
         # project such as a-host-b, the second form tried first, and the host's name as the group.
         cases = []
-        for project in ("demo", "a-host-b", "host", "instanceprofile", "x-instanceprofile-y", self.LONG, "a",
-                        "p2"):
+        for project in ("demo", "a-host-b", "host", "instanceprofile", "x-instanceprofile-y", self.LONG, "a", "p2"):
             cases.append(("agentspace-host-%s-InstanceProfile-AbC123" % project, project, project))
             for platform in ("windows-amd64", "linux-amd64"):
-                cases.append(("agentspace-%s-host-%s-InstanceProfile-Z9" % (platform, project), project,
-                              "%s.%s" % (project, platform)))
-        cases.append(("agentspace-host-amd64-host-demo-InstanceProfile-Q1", "amd64-host-demo",
-                      "amd64-host-demo"))
+                cases.append(
+                    (
+                        "agentspace-%s-host-%s-InstanceProfile-Z9" % (platform, project),
+                        project,
+                        "%s.%s" % (project, platform),
+                    )
+                )
+        cases.append(("agentspace-host-amd64-host-demo-InstanceProfile-Q1", "amd64-host-demo", "amd64-host-demo"))
         self.assertEqual(len(self.LONG), 32)
         for profile, project, host in cases:
             with self.subTest(profile=profile):
@@ -1091,7 +1216,6 @@ class HostName(Base):
                     self.assertRegex(r.err, r"name could not be read|could not read [^.;]*name")
                 self.assertEqual(self.sns.connections, 0, "Nothing is sent")
 
-
     def shared(self, tag, replies=()):
         self.fresh(profile=SHARED_PROFILE)
         self.metadata.project_tag = tag
@@ -1100,11 +1224,13 @@ class HostName(Base):
 
     def test_a_shared_profile_takes_the_name_from_the_tag(self):
         # Plants: the tag not asked for, the tag's value taken as the project, and the two forms swapped.
-        for tag, project, host in (("agentspace-host-demo", "demo", "demo"),
-                                   ("agentspace-host-a-host-b", "a-host-b", "a-host-b"),
-                                   ("agentspace-host-%s" % self.LONG, self.LONG, self.LONG),
-                                   ("agentspace-linux-amd64-host-demo", "demo", "demo.linux-amd64"),
-                                   ("agentspace-linux-amd64-host-a-host-b", "a-host-b", "a-host-b.linux-amd64")):
+        for tag, project, host in (
+            ("agentspace-host-demo", "demo", "demo"),
+            ("agentspace-host-a-host-b", "a-host-b", "a-host-b"),
+            ("agentspace-host-%s" % self.LONG, self.LONG, self.LONG),
+            ("agentspace-linux-amd64-host-demo", "demo", "demo.linux-amd64"),
+            ("agentspace-linux-amd64-host-a-host-b", "a-host-b", "a-host-b.linux-amd64"),
+        ):
             with self.subTest(tag=tag):
                 r = self.shared(tag)
                 self.assert_success(r)
@@ -1118,10 +1244,22 @@ class HostName(Base):
     def test_a_shared_profile_with_no_such_tag_is_refused_and_nothing_is_sent(self):
         # Plants: a guess from the shared profile's own name, a match not anchored at either end, and a 404
         # told as a host with no role.
-        for number, tag in enumerate((None, "", "demo", "agentspace-shared", "agentspace-host-", "agentspace-host-Demo",
-                                      "agentspace-host-demo\n", " agentspace-host-demo", "xagentspace-host-demo",
-                                      "agentspace-host-demo-", "agentspace-linux-host-demo",
-                                      "agentspace-host-%sd" % self.LONG)):
+        for number, tag in enumerate(
+            (
+                None,
+                "",
+                "demo",
+                "agentspace-shared",
+                "agentspace-host-",
+                "agentspace-host-Demo",
+                "agentspace-host-demo\n",
+                " agentspace-host-demo",
+                "xagentspace-host-demo",
+                "agentspace-host-demo-",
+                "agentspace-linux-host-demo",
+                "agentspace-host-%sd" % self.LONG,
+            )
+        ):
             with self.subTest(number=number):
                 r = self.shared(tag)
                 self.assert_failure(r)
@@ -1136,8 +1274,13 @@ class HostName(Base):
 
     def test_a_host_with_a_profile_of_its_own_is_not_asked_for_the_tag(self):
         # Plants: the tag read on every host, whose metadata has no tags, or trusted over the profile.
-        for profile in (PROFILE, "agentspace-shared-WindowsInstanceProfile-A1", "agentspace-shared-LinuxInstanceProfile-A_1",
-                        "xagentspace-shared-LinuxInstanceProfile-A1", "agentspace-shared-LinuxInstanceProfile-"):
+        for profile in (
+            PROFILE,
+            "agentspace-shared-WindowsInstanceProfile-A1",
+            "agentspace-shared-LinuxInstanceProfile-A_1",
+            "xagentspace-shared-LinuxInstanceProfile-A1",
+            "agentspace-shared-LinuxInstanceProfile-",
+        ):
             with self.subTest(profile=profile):
                 self.fresh(profile=profile)
                 self.metadata.project_tag = "agentspace-host-other"
@@ -1162,8 +1305,10 @@ class Service(Base):
         asked = self.metadata.requests
         self.assertEqual((asked[0].method, asked[0].target), ("PUT", TOKEN_PATH))
         self.assertEqual(asked[0].one("x-aws-ec2-metadata-token-ttl-seconds"), "60")
-        self.assertEqual(sorted({(q.method, q.target) for q in asked[1:]}),
-                         sorted({("GET", INFO), ("GET", DOCUMENT), ("GET", ROLES), ("GET", ROLES + ROLE)}))
+        self.assertEqual(
+            sorted({(q.method, q.target) for q in asked[1:]}),
+            sorted({("GET", INFO), ("GET", DOCUMENT), ("GET", ROLES), ("GET", ROLES + ROLE)}),
+        )
         for q in asked[1:]:
             self.assertTrue(q.one("x-aws-ec2-metadata-token") == METADATA_TOKEN, "A GET without the token")
 
@@ -1208,9 +1353,18 @@ class Service(Base):
 
     def test_another_status_is_the_metadata_message(self):
         # Plants: a status not checked, so an error's body is read as the answer.
-        for path, status in ((TOKEN_PATH, 403), (TOKEN_PATH, 404), (TOKEN_PATH, 500), (INFO, 401), (INFO, 500),
-                             (DOCUMENT, 404), (DOCUMENT, 503), (ROLES, 500), (ROLES + ROLE, 500),
-                             (ROLES + ROLE, 302)):
+        for path, status in (
+            (TOKEN_PATH, 403),
+            (TOKEN_PATH, 404),
+            (TOKEN_PATH, 500),
+            (INFO, 401),
+            (INFO, 500),
+            (DOCUMENT, 404),
+            (DOCUMENT, 503),
+            (ROLES, 500),
+            (ROLES + ROLE, 500),
+            (ROLES + ROLE, 302),
+        ):
             with self.subTest(path=path.replace(ROLE, "<role>"), status=status):
                 body = json.dumps(Service.value_of(self.metadata, path)).strip('"').encode()
                 r = self.one(lambda m: m.replies.__setitem__(path, (status, body)))
@@ -1268,17 +1422,27 @@ class Service(Base):
     def test_an_account_that_is_not_12_digits(self):
         # Plants: the account not checked, `$` that lets a newline through, and a check that takes
         # any script's digits.
-        for number, account in enumerate(("12345678901", "1234567890123", "12345678901a", "",
-                                          "123456789012\n", " 123456789012", "１２３４５６７８９０１２",
-                                          "123456789012:x")):
+        for number, account in enumerate(
+            (
+                "12345678901",
+                "1234567890123",
+                "12345678901a",
+                "",
+                "123456789012\n",
+                " 123456789012",
+                "１２３４５６７８９０１２",
+                "123456789012:x",
+            )
+        ):
             with self.subTest(number=number):
                 r = self.one(lambda m: setattr(m, "account", account))
                 self.assert_metadata_message(r)
 
     def test_a_role_name_that_is_not_one(self):
         # Plants: the role's name put into a path or a header unchecked.
-        for number, role in enumerate(("bad role", "a/b", "../info", "x" * 65, "rôle", "a\nb",
-                                       "r\r\nX-Injected: 1", "role?x=1", "a#b", "%2e%2e")):
+        for number, role in enumerate(
+            ("bad role", "a/b", "../info", "x" * 65, "rôle", "a\nb", "r\r\nX-Injected: 1", "role?x=1", "a#b", "%2e%2e")
+        ):
             with self.subTest(number=number):
                 r = self.one(lambda m: setattr(m, "role", role))
                 self.assert_metadata_message(r)
@@ -1317,8 +1481,10 @@ class Service(Base):
                 for q in self.metadata.requests + self.sns.requests:
                     self.assertFalse(q.all("x-injected"), "A planted header arrived")
                     for header, value in q.headers:
-                        self.assertFalse(planted in value or "folded" in value,
-                                         "A value with CR or LF reached the header %s" % header)
+                        self.assertFalse(
+                            planted in value or "folded" in value,
+                            "A value with CR or LF reached the header %s" % header,
+                        )
                         self.assertNotIn(header[:1], (" ", "\t"), "A folded header line arrived")
 
     def test_no_answer_ends_in_3_seconds_a_call(self):
@@ -1358,8 +1524,11 @@ class Publish(Base):
         self.assertRegex(stamp or "", r"\A\d{8}T\d{6}Z\Z")
         when = datetime.datetime.strptime(stamp, "%Y%m%dT%H%M%SZ").replace(tzinfo=datetime.timezone.utc)
         self.assertLess(abs(when.timestamp() - time.time()), 60)
-        match = re.fullmatch(r"AWS4-HMAC-SHA256 Credential=([^/]+)/([^,]+), SignedHeaders=([^,]+), "
-                             r"Signature=[0-9a-f]{64}", q.one("authorization") or "")
+        match = re.fullmatch(
+            r"AWS4-HMAC-SHA256 Credential=([^/]+)/([^,]+), SignedHeaders=([^,]+), "
+            r"Signature=[0-9a-f]{64}",
+            q.one("authorization") or "",
+        )
         self.assertIsNotNone(match, "The Authorization header's form")
         self.assertTrue(match.group(1) == ACCESS_KEY, "The access key in the Credential")
         self.assertEqual(match.group(2), "%s/us-east-2/sns/aws4_request" % stamp[:8])
@@ -1367,8 +1536,10 @@ class Publish(Base):
         self.assertEqual(int(q.one("content-length")), len(q.body))
         self.assertRegex(q.body.decode("ascii"), r"\A[A-Za-z0-9_.~%+&=*-]+\Z", "Percent-encoded")
         form = q.form()
-        self.assertEqual(sorted(k for k, _ in form), ["Action", "Message", "MessageDeduplicationId",
-                                                      "MessageGroupId", "TopicArn", "Version"])
+        self.assertEqual(
+            sorted(k for k, _ in form),
+            ["Action", "Message", "MessageDeduplicationId", "MessageGroupId", "TopicArn", "Version"],
+        )
         values = dict(form)
         self.assertEqual((values["Action"], values["Version"]), ("Publish", "2010-03-31"))
         self.assertTrue(values["TopicArn"] == TOPIC, "The topic is us-east-2's agentspace-requests.fifo")
@@ -1403,13 +1574,18 @@ class Publish(Base):
         self.fresh(account=other)
         r = self.ask(secrets=[("the account", other)])
         self.assert_success(r)
-        self.assertTrue(dict(self.sns.requests[0].form())["TopicArn"] == TOPIC.replace(ACCOUNT, other),
-                        "The topic's account")
+        self.assertTrue(
+            dict(self.sns.requests[0].form())["TopicArn"] == TOPIC.replace(ACCOUNT, other), "The topic's account"
+        )
 
     def test_the_success_lines(self):
         # P8, both lines exactly, and nothing on stderr.
-        for env, line in (({"CODEX_THREAD_ID": THREAD}, SENT_THREAD), ({"CLAUDECODE": "1"}, SENT_NONE),
-                          ({}, SENT_NONE), ({"CODEX_THREAD_ID": "x"}, SENT_NONE)):
+        for env, line in (
+            ({"CODEX_THREAD_ID": THREAD}, SENT_THREAD),
+            ({"CLAUDECODE": "1"}, SENT_NONE),
+            ({}, SENT_NONE),
+            ({"CODEX_THREAD_ID": "x"}, SENT_NONE),
+        ):
             with self.subTest(env=sorted(env)):
                 self.fresh()
                 self.assert_success(self.ask(extra=env), line)
@@ -1432,8 +1608,9 @@ class Tries(Base):
         # Plants: a 4xx retried, the Message shown (it holds ARNs; `clean` looks for it).
         r = self.run_plan([(403, refused("AuthorizationError"))])
         self.assert_failure(r)
-        self.assertEqual(r.err, "agentspace-ask: AWS refused the request (HTTP 403, AuthorizationError); "
-                                "nothing was sent.\n")
+        self.assertEqual(
+            r.err, "agentspace-ask: AWS refused the request (HTTP 403, AuthorizationError); nothing was sent.\n"
+        )
         self.assertEqual(len(self.sns.requests), 1)
 
     def test_a_refusal_s_code_is_shown_only_when_it_is_plain(self):
@@ -1452,8 +1629,9 @@ class Tries(Base):
             with self.subTest(number=number, status=status):
                 r = self.run_plan([(status, body)])
                 self.assert_failure(r)
-                self.assertEqual(r.err, "agentspace-ask: AWS refused the request (HTTP %d, %s); "
-                                        "nothing was sent.\n" % (status, code))
+                self.assertEqual(
+                    r.err, "agentspace-ask: AWS refused the request (HTTP %d, %s); nothing was sent.\n" % (status, code)
+                )
                 self.assertEqual(len(self.sns.requests), 1, "Tries for a status that is not a 5xx")
 
     def test_a_redirect_is_not_followed(self):
@@ -1463,8 +1641,9 @@ class Tries(Base):
                 other = self.standin(Sns())
                 r = self.run_plan([(status, b"", [("Location", other.url + "/")])])
                 self.assert_failure(r)
-                self.assertEqual(r.err, "agentspace-ask: AWS refused the request (HTTP %d, no code); "
-                                        "nothing was sent.\n" % status)
+                self.assertEqual(
+                    r.err, "agentspace-ask: AWS refused the request (HTTP %d, no code); nothing was sent.\n" % status
+                )
                 self.assertEqual((len(self.sns.requests), other.connections), (1, 0))
 
     def test_a_500_then_a_200_is_success_with_one_message_signed_anew(self):
@@ -1538,8 +1717,9 @@ class Tries(Base):
 
     def test_a_200_with_no_message_id_may_have_been_sent(self):
         # Plants: any 200 taken as success, and such a 200 tried again.
-        for number, body in enumerate((b"", b"<PublishResponse></PublishResponse>", b"OK",
-                                       refused("AuthorizationError"))):
+        for number, body in enumerate(
+            (b"", b"<PublishResponse></PublishResponse>", b"OK", refused("AuthorizationError"))
+        ):
             with self.subTest(number=number):
                 r = self.run_plan([(200, body)])
                 self.assert_may(r)
@@ -1555,8 +1735,11 @@ class Tries(Base):
         env = self.environment({SNS: nowhere.url}, scale=0.1)
         r = self.finish(self.start(env), b"hello\n")
         self.assert_failure(r)
-        self.assertRegex(r.err, r"\Aagentspace-ask: .*could not reach Amazon SNS \([A-Za-z][A-Za-z -]{0,39}\); "
-                                r"nothing was sent\.\n\Z")
+        self.assertRegex(
+            r.err,
+            r"\Aagentspace-ask: .*could not reach Amazon SNS \([A-Za-z][A-Za-z -]{0,39}\); "
+            r"nothing was sent\.\n\Z",
+        )
         self.assertFalse(MAY in r.err)
         self.assertEqual(r.named("connect").count(nowhere.port), 3, "Tries to connect")
         return r
@@ -1659,8 +1842,7 @@ class RealPath(Base):
     """P6 and P7 on the way to the real SNS, which a run with the seams set never takes. It holds no case."""
 
     def by_name(self, trust=None, lookup=None, scale=1.0, **kwargs):
-        to = {"metadata": self.metadata.port, "port": self.sns.port, "trust": trust, "lookup": lookup,
-              "scale": scale}
+        to = {"metadata": self.metadata.port, "port": self.sns.port, "trust": trust, "lookup": lookup, "scale": scale}
         r = self.ask(options={"changes": {"tls": to}}, **kwargs)
         for host, port in {tuple(e[1:]) for e in r.events if e[0] == "lookup"}:
             self.assertEqual((host, port), (SNS_HOST, 443), "The name looked up")
@@ -1668,8 +1850,9 @@ class RealPath(Base):
 
     def assert_not_reached(self, r, reason):
         self.assert_failure(r)
-        self.assertEqual(r.err, "agentspace-ask: The host could not reach Amazon SNS (%s); nothing was sent.\n"
-                         % reason)
+        self.assertEqual(
+            r.err, "agentspace-ask: The host could not reach Amazon SNS (%s); nothing was sent.\n" % reason
+        )
         self.assertEqual(len(self.sns.requests), 0, "Requests the server read")
 
 
@@ -1688,8 +1871,7 @@ class LookUp(RealPath):
     def test_the_program_s_own_context_checks_the_certificate_and_the_name(self):
         # Plants: verification or the host name check turned off, and a file for TLS's keys. The guard
         # runs Python isolated, as the program's first line does.
-        r = self.ask(options={"changes": {"context": True}},
-                     extra={"SSLKEYLOGFILE": os.path.join(self.tmp, "keys")})
+        r = self.ask(options={"changes": {"context": True}}, extra={"SSLKEYLOGFILE": os.path.join(self.tmp, "keys")})
         self.assertEqual([e[1:] for e in r.events if e[0] == "context"], [[True, True, True]])
 
 
@@ -1707,11 +1889,34 @@ class Tls(RealPath):
         cls.pairs = {}
         for name in (SNS_HOST, "sns.us-east-2.example.invalid"):
             pair = [os.path.join(cls.folder, name + end) for end in (".crt", ".key")]
-            subprocess.run([openssl, "req", "-x509", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:prime256v1",
-                            "-nodes", "-days", "2", "-subj", "/CN=" + name, "-addext",
-                            "subjectAltName=DNS:" + name, "-out", pair[0], "-keyout", pair[1]],
-                           env={"HOME": cls.folder}, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                           stderr=subprocess.DEVNULL, check=True, timeout=60)
+            subprocess.run(
+                [
+                    openssl,
+                    "req",
+                    "-x509",
+                    "-newkey",
+                    "ec",
+                    "-pkeyopt",
+                    "ec_paramgen_curve:prime256v1",
+                    "-nodes",
+                    "-days",
+                    "2",
+                    "-subj",
+                    "/CN=" + name,
+                    "-addext",
+                    "subjectAltName=DNS:" + name,
+                    "-out",
+                    pair[0],
+                    "-keyout",
+                    pair[1],
+                ],
+                env={"HOME": cls.folder},
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                check=True,
+                timeout=60,
+            )
             cls.pairs[name] = pair
 
     def serve(self, name=SNS_HOST, stall=None):
@@ -1769,8 +1974,10 @@ class Secrets(Base):
     def test_no_proxy_is_used(self):
         # Plants: urllib's openers, and a proxy read from the environment.
         proxy = self.standin(Sns())
-        env = {name: proxy.url for name in ("http_proxy", "https_proxy", "all_proxy", "HTTP_PROXY",
-                                            "HTTPS_PROXY", "ALL_PROXY")}
+        env = {
+            name: proxy.url
+            for name in ("http_proxy", "https_proxy", "all_proxy", "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY")
+        }
         r = self.ask(extra=env)
         self.assert_success(r)
         self.assertEqual(proxy.connections, 0, "Connections to the proxy")
@@ -1910,16 +2117,30 @@ class Seams(Base):
         for name in (METADATA, SNS):
             server = self.metadata if name == METADATA else self.sns
             port = server.port
-            values = ["http://127.0.0.1", "http://127.0.0.1:", "http://127.0.0.1:0", "http://127.0.0.1:65536",
-                      "http://127.0.0.1:%d/" % port, "http://127.0.0.1:%d/x" % port,
-                      "http://127.0.0.1:%d " % port, "http://127.0.0.1:%d\n" % port,
-                      " http://127.0.0.1:%d" % port, "http://127.0.0.1:%dx" % port,
-                      "http://127.0.0.1:+%d" % port, "http://localhost:%d" % port,
-                      "http://127.0.0.2:%d" % port, "https://127.0.0.1:%d" % port,
-                      "HTTP://127.0.0.1:%d" % port, "127.0.0.1:%d" % port,
-                      "http://user@127.0.0.1:%d" % port, "http://127.0.0.1:%d@example.invalid" % port,
-                      "http://127.0.0.1.example.invalid:%d" % port,
-                      "http://127.0.0.1:" + str(port).translate(other), "1", "https://" + SNS_HOST]
+            values = [
+                "http://127.0.0.1",
+                "http://127.0.0.1:",
+                "http://127.0.0.1:0",
+                "http://127.0.0.1:65536",
+                "http://127.0.0.1:%d/" % port,
+                "http://127.0.0.1:%d/x" % port,
+                "http://127.0.0.1:%d " % port,
+                "http://127.0.0.1:%d\n" % port,
+                " http://127.0.0.1:%d" % port,
+                "http://127.0.0.1:%dx" % port,
+                "http://127.0.0.1:+%d" % port,
+                "http://localhost:%d" % port,
+                "http://127.0.0.2:%d" % port,
+                "https://127.0.0.1:%d" % port,
+                "HTTP://127.0.0.1:%d" % port,
+                "127.0.0.1:%d" % port,
+                "http://user@127.0.0.1:%d" % port,
+                "http://127.0.0.1:%d@example.invalid" % port,
+                "http://127.0.0.1.example.invalid:%d" % port,
+                "http://127.0.0.1:" + str(port).translate(other),
+                "1",
+                "https://" + SNS_HOST,
+            ]
             for number, value in enumerate(values):
                 with self.subTest(seam=name, number=number):
                     self.refused({name: value})

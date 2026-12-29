@@ -55,7 +55,7 @@ FEED_FAKE = "ec2-fake"
 # The stubs stand where a program that MUST NOT be started would be found.
 STUBS = ("aws", "scp", "git", "powershell", "powershell.exe", "pwsh", "bash", "sh", "cmd", "cmd.exe")
 
-COMMON = r'''#!/usr/bin/python3 -I
+COMMON = r"""#!/usr/bin/python3 -I
 import base64, fcntl, hashlib, json, os, re, signal, stat, subprocess, sys, threading, time
 
 S = os.environ["STANDIN"]
@@ -123,14 +123,19 @@ def wait_file(path, seconds=60):
 
 def config():
     return load("config.json", {})
-'''
+"""
 
-STUB = COMMON + r'''
+STUB = (
+    COMMON
+    + r"""
 note("calls.jsonl", args=ARGS)
 sys.exit(97)
-'''
+"""
+)
 
-SSH = COMMON + r'''
+SSH = (
+    COMMON
+    + r'''
 HOST = re.compile(r"^(?:[A-Za-z0-9_-]+@)?host-001\.(v[0-9]+-win-[0-9]+)\.project\.agentspace$")
 
 
@@ -341,8 +346,11 @@ for index, argument in enumerate(ARGS):
 note("calls.jsonl", args=ARGS)
 sys.exit(255)
 '''
+)
 
-AGENTSPACE = COMMON + r'''
+AGENTSPACE = (
+    COMMON
+    + r"""
 def value(flag):
     return ARGS[ARGS.index(flag) + 1] if flag in ARGS else None
 
@@ -446,9 +454,12 @@ if ARGS[:2] == ["lease", "list"]:
     done({"leases": [lease(one["number"], one["project"], one["state"]) for one in leases
                      if project in (None, one["project"]) and (not states or one["state"] in states.split(","))]})
 fail("that")
-'''
+"""
+)
 
-OPERATOR = COMMON + r'''
+OPERATOR = (
+    COMMON
+    + r"""
 settings = config()
 host = ARGS[ARGS.index("-Host") + 1] if "-Host" in ARGS else None
 open_leases = [one for one in load("leases.json", []) if one["project"] == host and one["state"] != "released"]
@@ -459,7 +470,8 @@ if host in settings.get("fail_retire", []):
     print("retire failed: made to fail by the test", file=sys.stderr)
     sys.exit(1)
 print("Retired")
-'''
+"""
+)
 
 
 def test_base():
@@ -493,9 +505,17 @@ class Lab(unittest.TestCase):
         self.lab = tempfile.mkdtemp(prefix="fleet-", dir=test_base())
         self.addCleanup(shutil.rmtree, self.lab, True)
         self.stand, self.home, self.spool = self.path("stand"), self.path("home"), self.path("spool")
-        for folder in (self.home, self.path("tmp"), self.path("bin"), self.path("tools"), self.stand,
-                       self.path("stand/feed-out"), self.path("stand/feed-sent"), self.path("stand/sent"),
-                       self.path("stand/raw")):
+        for folder in (
+            self.home,
+            self.path("tmp"),
+            self.path("bin"),
+            self.path("tools"),
+            self.stand,
+            self.path("stand/feed-out"),
+            self.path("stand/feed-sent"),
+            self.path("stand/sent"),
+            self.path("stand/raw"),
+        ):
             os.makedirs(folder, exist_ok=True)
         for name in STUBS:
             self.program("bin/" + name, STUB)
@@ -625,12 +645,14 @@ class Lab(unittest.TestCase):
                 if pipe:
                     pipe.close()
         with open(self.path("stand/alive.lock"), "a") as lock:
+
             def alone():
                 try:
                     fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
                     return True
                 except BlockingIOError:
                     return False
+
             self.until(alone, "no stand-in to be left running", 15)
 
     def until(self, condition, what, seconds=30, every=0.02):
@@ -640,8 +662,11 @@ class Lab(unittest.TestCase):
             if found:
                 return found
             if time.monotonic() > end:
-                said = "".join("\n--- %s ---\n%s" % (one.tag, self.output(one)[-1500:]) for one in self.processes
-                               if hasattr(one, "tag") and os.path.exists(self.path(one.tag + ".out")))
+                said = "".join(
+                    "\n--- %s ---\n%s" % (one.tag, self.output(one)[-1500:])
+                    for one in self.processes
+                    if hasattr(one, "tag") and os.path.exists(self.path(one.tag + ".out"))
+                )
                 self.fail("Waited %d seconds for %s.%s" % (seconds, what, said))
             time.sleep(every)
 
@@ -678,9 +703,15 @@ class Lab(unittest.TestCase):
 
     def leases(self, *entries):
         """(project number, state) pairs that the stand-in holds already."""
-        self.write("stand/leases.json", json.dumps(
-            [{"number": index + 1, "project": project(number), "state": state, "gets": 0}
-             for index, (number, state) in enumerate(entries)]))
+        self.write(
+            "stand/leases.json",
+            json.dumps(
+                [
+                    {"number": index + 1, "project": project(number), "state": state, "gets": 0}
+                    for index, (number, state) in enumerate(entries)
+                ]
+            ),
+        )
 
     def lease_states(self):
         return [(one["project"], one["state"]) for one in json.loads(self.read("stand/leases.json"))]
@@ -690,22 +721,26 @@ class Lab(unittest.TestCase):
 
     def assert_named_as_failed(self, said, number):
         plain = re.sub(r"\d{1,2}:\d\d[ap]m", "", said)
-        self.assertRegex(plain, r"(?im)^(?=.*fail)(?=.*(\b|win-)%d\b).*$" % number,
-                         "The host that failed is not named")
+        self.assertRegex(plain, r"(?im)^(?=.*fail)(?=.*(\b|win-)%d\b).*$" % number, "The host that failed is not named")
 
     def assert_only_allowed_programs(self, operator=False):
         started = sorted({one["program"] for one in self.calls()})
         allowed = {"ssh", "agentspace"} | ({"agentspace-operator"} if operator else set())
-        self.assertEqual([name for name in started if name not in allowed], [],
-                         "The laptop program started a program that it MUST NOT start")
+        self.assertEqual(
+            [name for name in started if name not in allowed],
+            [],
+            "The laptop program started a program that it MUST NOT start",
+        )
 
     # The relay.
 
     def relay(self, fleet, feed=FEED_FAKE, **env):
         args = ["relay", "--fleet", fleet, "--from", feed]
         if feed == FEED_REAL:
-            args += ["--feed-command", "%s -I %s --spool %s feed"
-                     % (PYTHON, os.path.join(LIVE, "windows-fleet-run.py"), self.spool)]
+            args += [
+                "--feed-command",
+                "%s -I %s --spool %s feed" % (PYTHON, os.path.join(LIVE, "windows-fleet-run.py"), self.spool),
+            ]
         planted = {"USERNAME": "PlantedUserName", "COMPUTERNAME": "PLANTEDBOX7"}
         planted.update(env)
         return self.start(self.laptop_argv(*args), env=self.env(**planted))
@@ -714,13 +749,22 @@ class Lab(unittest.TestCase):
         self.sequence += 1
         line = job if isinstance(job, str) else json.dumps(job)
         self.write("stand/feed-out/%06d.json.new" % self.sequence, line)
-        os.replace(self.path("stand/feed-out/%06d.json.new" % self.sequence),
-                   self.path("stand/feed-out/%06d.json" % self.sequence))
+        os.replace(
+            self.path("stand/feed-out/%06d.json.new" % self.sequence),
+            self.path("stand/feed-out/%06d.json" % self.sequence),
+        )
 
     def job(self, ident, number, lane="a", timeout=60, text=None, **plan):
         plan.setdefault("id", ident)
-        self.give({"id": ident, "host": self.host_value(number), "lane": lane, "timeout": timeout,
-                   "script": b64(text if text is not None else marker(**plan))})
+        self.give(
+            {
+                "id": ident,
+                "host": self.host_value(number),
+                "lane": lane,
+                "timeout": timeout,
+                "script": b64(text if text is not None else marker(**plan)),
+            }
+        )
 
     @staticmethod
     def host_value(number):
@@ -745,8 +789,9 @@ class Lab(unittest.TestCase):
         return one
 
     def host_events(self, ident=None, event="start"):
-        return [one for one in self.lines("host.jsonl")
-                if one["event"] == event and (ident is None or one["id"] == ident)]
+        return [
+            one for one in self.lines("host.jsonl") if one["event"] == event and (ident is None or one["id"] == ident)
+        ]
 
 
 class LaptopRefusals(Lab):
@@ -839,9 +884,13 @@ class Laptop(Lab):
         records = [one for one in self.lines("calls.jsonl") if one["program"] == "agentspace-operator"]
         starts = [one for one in records if one.get("start")]
         ends = [one for one in records if one.get("end")]
-        self.assertEqual([one["args"] for one in starts], [
-            ["retire", "-Host", project(n), "-Platform", "windows/amd64", "-Confirm", project(n) + ".windows-amd64"]
-            for n in (11, 12, 13)])
+        self.assertEqual(
+            [one["args"] for one in starts],
+            [
+                ["retire", "-Host", project(n), "-Platform", "windows/amd64", "-Confirm", project(n) + ".windows-amd64"]
+                for n in (11, 12, 13)
+            ],
+        )
         self.assertEqual(len(ends), 3)
         self.assertEqual(retires_at_once(records), 1, "Two retires ran at the same time")
         self.assertEqual([one["open_leases"] for one in starts], [0, 0, 0], "A host was retired before its release")
@@ -854,8 +903,11 @@ class Laptop(Lab):
     def test_make_runs_in_waves_of_the_size_asked_and_saves_its_state_on_the_way(self):
         fleet = self.path("fleet.json")
         self.configure(hold_create="go")
-        process = self.start(self.laptop_argv("make", "--fleet", fleet, "--card", CARD, "--hosts", "11-13",
-                                              "--wave", "2", "--license-accepted"))
+        process = self.start(
+            self.laptop_argv(
+                "make", "--fleet", fleet, "--card", CARD, "--hosts", "11-13", "--wave", "2", "--license-accepted"
+            )
+        )
         creates = lambda: self.agentspace_calls("lease", "create")
         self.until(lambda: len(creates()) >= 2, "the two leases of the first wave", 30)
         saved = json.loads(self.read(fleet))["hosts"]
@@ -870,8 +922,10 @@ class Laptop(Lab):
         self.assertEqual(code, 0, said)
         self.assertEqual(len(self.agentspace_calls("project", "create")), 3)
         hosts = json.loads(self.read(fleet))["hosts"]
-        self.assertEqual({number: entry["state"] for number, entry in hosts.items()},
-                         {"11": "set up", "12": "set up", "13": "set up"})
+        self.assertEqual(
+            {number: entry["state"] for number, entry in hosts.items()},
+            {"11": "set up", "12": "set up", "13": "set up"},
+        )
         for entry in hosts.values():
             self.assertIsNotNone(datetime.datetime.fromisoformat(entry["made"]).tzinfo, "made has no time zone")
         self.assert_only_allowed_programs()
@@ -879,21 +933,38 @@ class Laptop(Lab):
     def test_make_starts_the_hosts_of_a_wave_5_seconds_apart(self):
         # With the pause the laptop has in real use. The tests' short pause MAY shorten the gap.
         fleet = self.path("fleet.json")
-        code, said = self.laptop("make", "--fleet", fleet, "--card", CARD, "--hosts", "11-12", "--license-accepted",
-                                 WINDOWS_FLEET_PAUSE="15")
+        code, said = self.laptop(
+            "make", "--fleet", fleet, "--card", CARD, "--hosts", "11-12", "--license-accepted", WINDOWS_FLEET_PAUSE="15"
+        )
         self.assertEqual(code, 0, said)
         first, second = [one["t"] for one in self.agentspace_calls("project", "create")]
         self.assertGreaterEqual(second - first, 4.5, "Two hosts of a wave did not start 5 s apart")
 
     def test_plant_retires_side_by_side_are_caught(self):
-        programs = self.plant("windows-fleet.py", "lambda n: retire(fleet, n), at_once=1)", "lambda n: retire(fleet, n))")
+        programs = self.plant(
+            "windows-fleet.py", "lambda n: retire(fleet, n), at_once=1)", "lambda n: retire(fleet, n))"
+        )
         fleet = self.fleet({11: "set up", 12: "set up", 13: "set up"})
         self.configure(retire_sleep=1.0)
-        code, said = self.run_program([PYTHON, os.path.join(programs, "windows-fleet.py"), "retire", "--fleet", fleet,
-                                       "--hosts", "11-13", "--confirm", CARD])
+        code, said = self.run_program(
+            [
+                PYTHON,
+                os.path.join(programs, "windows-fleet.py"),
+                "retire",
+                "--fleet",
+                fleet,
+                "--hosts",
+                "11-13",
+                "--confirm",
+                CARD,
+            ]
+        )
         self.assertEqual(code, 0, said)
-        self.assertGreater(retires_at_once(self.lines("calls.jsonl")), 1,
-                           "The check of one retire at a time passes on a program that runs them side by side")
+        self.assertGreater(
+            retires_at_once(self.lines("calls.jsonl")),
+            1,
+            "The check of one retire at a time passes on a program that runs them side by side",
+        )
 
     def test_make_run_again_touches_only_hosts_that_are_not_set_up(self):
         fleet = self.fleet({13: "set up"})
@@ -905,8 +976,9 @@ class Laptop(Lab):
         hosts = json.loads(self.read(fleet))["hosts"]
         self.assertEqual(hosts["11"]["state"], "set up")
         self.assertNotEqual(hosts["12"]["state"], "set up")
-        self.assertNotIn(project(13), json.dumps([one["args"] for one in self.calls()]),
-                         "A host that is set up was touched")
+        self.assertNotIn(
+            project(13), json.dumps([one["args"] for one in self.calls()]), "A host that is set up was touched"
+        )
         self.check_make_calls_of(11)
         first = len(self.calls())
         self.configure(fail_create=[])
@@ -923,14 +995,25 @@ class Laptop(Lab):
         name = project(number)
         create = [one for one in self.agentspace_calls("project", "create") if one["args"][2] == name]
         self.assertEqual(len(create), 1)
-        self.assertEqual(pairs(create[0]["args"][3:]),
-                         {("--platform", "windows/amd64"), ("--repository", "SixbucksSolutions/" + name)})
+        self.assertEqual(
+            pairs(create[0]["args"][3:]),
+            {("--platform", "windows/amd64"), ("--repository", "SixbucksSolutions/" + name)},
+        )
         self.assertTrue(create[0]["stdin_is_empty_pipe"], "project create did not get an empty pipe as stdin")
         lease = [one for one in self.agentspace_calls("lease", "create") if name in one["args"]]
         self.assertEqual(len(lease), 1)
-        self.assertEqual(pairs(lease[0]["args"][2:]), {
-            ("--project", name), ("--platform", "windows/amd64"), ("--size", "xl"), ("--ttl", "8h"),
-            ("--for", "agentspace"), ("--label", name[1:]), ("--wait", None)})
+        self.assertEqual(
+            pairs(lease[0]["args"][2:]),
+            {
+                ("--project", name),
+                ("--platform", "windows/amd64"),
+                ("--size", "xl"),
+                ("--ttl", "8h"),
+                ("--for", "agentspace"),
+                ("--label", name[1:]),
+                ("--wait", None),
+            },
+        )
         self.assertTrue(self.agentspace_calls("lease", "get"), "A pending lease was not asked for again")
         sent = self.sent(number)
         first = {}
@@ -954,8 +1037,9 @@ class Laptop(Lab):
 
     def test_make_with_awake_leaves_the_lease_and_passes_the_ttl(self):
         fleet = self.path("fleet.json")
-        code, said = self.laptop("make", "--fleet", fleet, "--card", CARD, "--hosts", "11", "--ttl", "2h", "--awake",
-                                 "--license-accepted")
+        code, said = self.laptop(
+            "make", "--fleet", fleet, "--card", CARD, "--hosts", "11", "--ttl", "2h", "--awake", "--license-accepted"
+        )
         self.assertEqual(code, 0, said)
         self.assertIn(("--ttl", "2h"), pairs(self.agentspace_calls("lease", "create")[0]["args"][2:]))
         self.assertEqual(self.agentspace_calls("lease", "release"), [])
@@ -963,8 +1047,13 @@ class Laptop(Lab):
 
     def test_only_ssh_agentspace_and_in_retire_the_operator_are_started(self):
         fleet = self.path("fleet.json")
-        steps = [("adopt", "--card", CARD, "--hosts", "11-12"), ("status",), ("setup", "--hosts", "11"),
-                 ("wake", "--hosts", "11-12"), ("sleep", "--hosts", "11-12")]
+        steps = [
+            ("adopt", "--card", CARD, "--hosts", "11-12"),
+            ("status",),
+            ("setup", "--hosts", "11"),
+            ("wake", "--hosts", "11-12"),
+            ("sleep", "--hosts", "11-12"),
+        ]
         for step in steps:
             code, said = self.laptop(step[0], "--fleet", fleet, *step[1:])
             self.assertEqual(code, 0, said)
@@ -978,8 +1067,13 @@ class Laptop(Lab):
         fleet = self.path("fleet.json")
         code, said = self.laptop("adopt", "--fleet", fleet, "--card", CARD, "--hosts", "11-12,20")
         self.assertEqual(code, 0, said)
-        self.assertEqual(json.loads(self.read(fleet)), {"card": CARD, "hosts": {
-            str(n): {"project": project(n), "made": None, "state": "set up"} for n in (11, 12, 20)}})
+        self.assertEqual(
+            json.loads(self.read(fleet)),
+            {
+                "card": CARD,
+                "hosts": {str(n): {"project": project(n), "made": None, "state": "set up"} for n in (11, 12, 20)},
+            },
+        )
         self.assertEqual(self.calls(), [])
 
     def test_sleep_releases_every_lease_that_is_not_released(self):
@@ -995,12 +1089,14 @@ class Laptop(Lab):
         # The program runs with a clock whose minute is the number of agentspace commands that have ended.
         fleet = self.fleet({11: "set up"})
         self.leases((11, "ready"))
-        clock = ("import json, runpy, sys, time\n"
-                 "def now(form, *_):\n"
-                 "    with open(%r) as calls: return '01:%%02dPM' %% sum(bool(json.loads(x).get('end')) for x in calls)\n"
-                 "time.strftime = now\n"
-                 "sys.argv = sys.argv[1:]\n"
-                 "runpy.run_path(sys.argv[0], run_name='__main__')\n" % self.path("stand/calls.jsonl"))
+        clock = (
+            "import json, runpy, sys, time\n"
+            "def now(form, *_):\n"
+            "    with open(%r) as calls: return '01:%%02dPM' %% sum(bool(json.loads(x).get('end')) for x in calls)\n"
+            "time.strftime = now\n"
+            "sys.argv = sys.argv[1:]\n"
+            "runpy.run_path(sys.argv[0], run_name='__main__')\n" % self.path("stand/calls.jsonl")
+        )
         self.write("clock.py", clock)
         self.write("stand/calls.jsonl", "")
         argv = self.laptop_argv("sleep", "--fleet", fleet, "--hosts", "11")
@@ -1013,15 +1109,19 @@ class Laptop(Lab):
         self.leases((11, "ready"), (12, "released"))
         self.configure(hold_create="go")
         process = self.start(self.laptop_argv("wake", "--fleet", fleet, "--hosts", "11-13"))
-        self.until(lambda: len(self.agentspace_calls("lease", "create")) >= 2,
-                   "both new leases to be asked for at once", 20)
+        self.until(
+            lambda: len(self.agentspace_calls("lease", "create")) >= 2, "both new leases to be asked for at once", 20
+        )
         self.flag("go")
         code, said = self.ended(process)
         self.assertEqual(code, 0, said)
         asked = sorted(dict(pairs(one["args"][2:]))["--project"] for one in self.agentspace_calls("lease", "create"))
         self.assertEqual(asked, [project(12), project(13)])
-        self.assertEqual({one["project"] for one in self.host_events()}, {project(11), project(12), project(13)},
-                         "Not every host was asked over ssh")
+        self.assertEqual(
+            {one["project"] for one in self.host_events()},
+            {project(11), project(12), project(13)},
+            "Not every host was asked over ssh",
+        )
 
     def test_wake_names_a_host_that_fails_and_exits_1(self):
         fleet = self.fleet({11: "set up", 12: "set up"})
@@ -1033,8 +1133,11 @@ class Laptop(Lab):
     def test_status_shows_each_host_and_says_past_4_hours(self):
         zone = datetime.timezone(datetime.timedelta(hours=-5))
         now = datetime.datetime.now(zone).replace(microsecond=0)
-        entry = lambda n, hours: {"project": project(n), "state": "set up",
-                                  "made": (now - datetime.timedelta(hours=hours)).isoformat()}
+        entry = lambda n, hours: {
+            "project": project(n),
+            "state": "set up",
+            "made": (now - datetime.timedelta(hours=hours)).isoformat(),
+        }
         fleet = self.fleet({11: entry(11, 5), 12: entry(12, 1), 13: "set up"})
         self.leases((11, "ready"), (12, "pending"))
         code, said = self.laptop("status", "--fleet", fleet)
@@ -1106,8 +1209,11 @@ def made_up_values(lab):
         ("private key", head + "\n" + body + "\n" + foot, body),
         ("public key", "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIMadeUpKeyBodyOne", "MadeUpKeyBodyOne"),
         ("rsa key", "ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABAQMadeUpKeyBodyTwo", "MadeUpKeyBodyTwo"),
-        ("certificate", "ssh-ed25519-cert-v01@openssh.com AAAAIHNzaC1lZDI1NTE5MadeUpKeyBodyThree",
-         "MadeUpKeyBodyThree"),
+        (
+            "certificate",
+            "ssh-ed25519-cert-v01@openssh.com AAAAIHNzaC1lZDI1NTE5MadeUpKeyBodyThree",
+            "MadeUpKeyBodyThree",
+        ),
         ("access key", "AKIAIOSFODNN7EXAMPLE", "IOSFODNN7EXAMPLE"),
         ("session key", "ASIAIOSFODNN7EXAMPLE", "IOSFODNN7EXAMPLE"),
         ("token", "token=MadeUpTokenValue1", "MadeUpTokenValue1"),
@@ -1140,8 +1246,10 @@ class LeaseNames(Lab):
 
     def asked(self):
         """The flags of each lease that was asked for, by its host's project."""
-        return {dict(pairs(one["args"][2:]))["--project"]: dict(pairs(one["args"][2:]))
-                for one in self.agentspace_calls("lease", "create")}
+        return {
+            dict(pairs(one["args"][2:]))["--project"]: dict(pairs(one["args"][2:]))
+            for one in self.agentspace_calls("lease", "create")
+        }
 
     def name_flags(self, flags):
         return {name: flags[name] for name in ("--for", "--label") if name in flags}
@@ -1158,8 +1266,10 @@ class LeaseNames(Lab):
         self.give({"id": "w", "host": self.host_value(13), "act": "wake"})
         one = self.result("w")
         self.assertEqual(one["exit"], 0, one["text"])
-        self.assertEqual({name: self.name_flags(flags) for name, flags in self.asked().items()},
-                         {project(n): {"--for": "agentspace", "--label": "%s-win-%02d" % (CARD, n)} for n in (11, 12, 13)})
+        self.assertEqual(
+            {name: self.name_flags(flags) for name, flags in self.asked().items()},
+            {project(n): {"--for": "agentspace", "--label": "%s-win-%02d" % (CARD, n)} for n in (11, 12, 13)},
+        )
 
     def test_name_the_cli_is_asked_before_each_lease_and_not_once(self):
         # The installed programs MAY be changed while a relay runs, so what one lease's CLI knew says nothing of the next.
@@ -1170,9 +1280,10 @@ class LeaseNames(Lab):
         self.configure(cli="label")
         self.give({"id": "b", "host": self.host_value(12), "act": "wake"})
         self.assertEqual(self.result("b")["exit"], 0)
-        self.assertEqual({name: self.name_flags(flags) for name, flags in self.asked().items()},
-                         {project(11): {"--for": "agentspace", "--label": "%s-win-11" % CARD},
-                          project(12): {"--label": CARD}})
+        self.assertEqual(
+            {name: self.name_flags(flags) for name, flags in self.asked().items()},
+            {project(11): {"--for": "agentspace", "--label": "%s-win-11" % CARD}, project(12): {"--label": CARD}},
+        )
         helps = self.lines("helps.jsonl")
         creates = self.agentspace_calls("lease", "create")
         self.assertEqual(len(helps), 2)
@@ -1188,8 +1299,9 @@ class LeaseNames(Lab):
 
     def test_name_a_cli_with_neither_gets_nothing_and_it_is_said(self):
         self.configure(cli="old")
-        code, said = self.laptop("make", "--fleet", self.path("fleet.json"), "--card", CARD, "--hosts", "11",
-                                 "--license-accepted")
+        code, said = self.laptop(
+            "make", "--fleet", self.path("fleet.json"), "--card", CARD, "--hosts", "11", "--license-accepted"
+        )
         self.assertEqual(code, 0, said)
         self.assertEqual(self.name_flags(self.asked()[project(11)]), {})
         self.assertEqual(len(self.said_of_the_name(said)), 1, said)
@@ -1227,12 +1339,14 @@ class Relay(Lab):
 
     def test_relay_default_feed_command_runs_the_feed_on_the_ec2_path(self):
         fleet = self.fleet({11: "set up"})
-        for extra, path in (((), "/data/d/agentspace/scripts/live/windows-fleet-run.py"),
-                            (("--ec2-script", "/srv/x/run.py"), "/srv/x/run.py")):
+        for extra, path in (
+            ((), "/data/d/agentspace/scripts/live/windows-fleet-run.py"),
+            (("--ec2-script", "/srv/x/run.py"), "/srv/x/run.py"),
+        ):
             before = len(self.lines("feeds.jsonl"))
             process = self.start(self.laptop_argv("relay", "--fleet", fleet, "--from", FEED_FAKE, *extra))
             args = self.until(lambda: self.lines("feeds.jsonl")[before:], "the connection to the feed")[0]["args"]
-            command = " ".join(args[args.index(FEED_FAKE) + 1:])
+            command = " ".join(args[args.index(FEED_FAKE) + 1 :])
             self.assertEqual(command.split(), ["python3", "-I", path, "feed"])
             process.send_signal(signal.SIGINT)
             self.ended(process, 15)
@@ -1257,27 +1371,48 @@ class Relay(Lab):
         self.start([PYTHON, os.path.join(programs, "windows-fleet.py"), "relay", "--fleet", fleet, "--from", FEED_FAKE])
         values = made_up_values(self.lab)
         self.job("j1", 11, say="".join(value + "\n" for _, value, _ in values))
-        self.assertGreater(len(unmasked(values, self.result("j1")["text"])), 30,
-                           "The check of the mask passes on a program that does not mask")
+        self.assertGreater(
+            len(unmasked(values, self.result("j1")["text"])),
+            30,
+            "The check of the mask passes on a program that does not mask",
+        )
 
     def test_relay_leaves_a_sha256_and_a_git_sha_as_they_are(self):
         self.assertEqual((len(DIGEST), len(COMMIT)), (64, 40))
-        kept = ["digest " + DIGEST, "commit " + COMMIT, "digest " + hashlib.sha256(b"a").hexdigest(),
-                "loopback 127.0.0.1", "plain words stay", "version 7.4.1"]
+        kept = [
+            "digest " + DIGEST,
+            "commit " + COMMIT,
+            "digest " + hashlib.sha256(b"a").hexdigest(),
+            "loopback 127.0.0.1",
+            "plain words stay",
+            "version 7.4.1",
+        ]
         self.relay(self.fleet({11: "set up"}))
         self.job("j1", 11, say="\n".join(kept) + "\n")
         out = self.result("j1")["text"]
         self.assertEqual([line for line in kept if line not in out], [], "Changed by the mask")
 
     def test_relay_masks_a_json_line_and_it_is_still_json(self):
-        lines = ["Paste the token:", "password =", "the words after", 'token="MadeUpTokenValue6"', "secret: MadeUpSecretValue7,", "api_key:"]
-        self.write("stand/line.json", "FLEET-JSON " + json.dumps({"results": [{"name": "t-1", "lines": lines}], "queued": 0}) + "\n")
+        lines = [
+            "Paste the token:",
+            "password =",
+            "the words after",
+            'token="MadeUpTokenValue6"',
+            "secret: MadeUpSecretValue7,",
+            "api_key:",
+        ]
+        self.write(
+            "stand/line.json",
+            "FLEET-JSON " + json.dumps({"results": [{"name": "t-1", "lines": lines}], "queued": 0}) + "\n",
+        )
         self.relay(self.fleet({11: "set up"}))
         self.job("j1", 11, say_file="line.json")
         out = self.result("j1")["text"]
         document = json.loads(out.split("FLEET-JSON ")[1])
-        self.assertEqual(document["results"][0]["lines"], ["Paste the token:", "password =", "the words after",
-                         'token="<secret>"', "secret: <secret>,", "api_key:"])
+        self.assertEqual(
+            document["results"][0]["lines"],
+            ["Paste the token:", "password =", "the words after", 'token="<secret>"', "secret: <secret>,", "api_key:"],
+        )
 
     def test_relay_cuts_a_very_long_text_in_the_middle(self):
         line = "x" * 99 + "\n"
@@ -1299,8 +1434,11 @@ class Relay(Lab):
         self.assertGreaterEqual(one["seconds"], 0.3)
         self.assertEqual(str(one["host"]), "11")
         self.assertIn("words", one["text"])
-        self.assertRegex(self.sent(11)[-1], r"agentspace-touch|agentspace\\alive",
-                         "The script went out with no stamp of the host's proof of life")
+        self.assertRegex(
+            self.sent(11)[-1],
+            r"agentspace-touch|agentspace\\alive",
+            "The script went out with no stamp of the host's proof of life",
+        )
 
     def test_relay_answers_minus_3_for_an_unknown_or_retired_host_and_reads_the_file_again(self):
         fleet = self.fleet({11: "set up", 13: "retired"})
@@ -1345,8 +1483,11 @@ class Relay(Lab):
         self.job("second", 11, lane="a")
         self.job("lane", 11, lane="b", until="go")
         self.job("host", 12, lane="a", until="go")
-        self.until(lambda: self.host_events("first") and self.host_events("lane") and self.host_events("host"),
-                   "three scripts to run side by side", 20)
+        self.until(
+            lambda: self.host_events("first") and self.host_events("lane") and self.host_events("host"),
+            "three scripts to run side by side",
+            20,
+        )
         end = time.monotonic() + 0.6
         while time.monotonic() < end:
             self.assertEqual(self.host_events("second"), [], "Two scripts of one lane ran at the same time")
@@ -1480,8 +1621,14 @@ class Feed(Lab):
 
     def direct(self, relay=None):
         """A feed that the test speaks with itself. Its lines arrive on a queue."""
-        process = subprocess.Popen(self.run_argv("feed"), env=self.ec2_env(), cwd=self.lab, stdin=subprocess.PIPE,
-                                   stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+        process = subprocess.Popen(
+            self.run_argv("feed"),
+            env=self.ec2_env(),
+            cwd=self.lab,
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+        )
         process.tag = "no-output-file"
         self.processes.append(process)
         process.jobs = queue.Queue()
@@ -1510,8 +1657,9 @@ class Feed(Lab):
             self.fail("The feed gave no job in %d seconds" % seconds)
 
     def answer(self, process, job, text, code=0):
-        self.tell(process, {"id": job["id"], "host": job["host"], "exit": code, "seconds": 0.1, "done": 1,
-                            "out": b64(text)})
+        self.tell(
+            process, {"id": job["id"], "host": job["host"], "exit": code, "seconds": 0.1, "done": 1, "out": b64(text)}
+        )
 
     def close(self, process):
         process.stdin.close()
@@ -1563,17 +1711,24 @@ class Feed(Lab):
         self.assertNotEqual(code, 0, said)
         self.assertIn("The relay was started again", said)
 
-
     def test_feed_reads_answers_while_the_jobs_it_gives_again_wait_to_be_read(self):
         # The relay sends its unsent answers before it reads a job. A feed that wrote from its reading thread would then
         # wait for the relay, and the relay for it, with the connection alive.
         for folder in ("jobs", "taken", "out"):
             os.makedirs(os.path.join(self.spool, folder))
         for n in range(40):
-            self.write("spool/taken/j%02d.json" % n, json.dumps({"id": "j%02d" % n, "host": "11", "script": "x" * 60000}))
+            self.write(
+                "spool/taken/j%02d.json" % n, json.dumps({"id": "j%02d" % n, "host": "11", "script": "x" * 60000})
+            )
             self.write("spool/taken/j%02d.by" % n, "relay-one")
-        process = subprocess.Popen(self.run_argv("feed"), env=self.ec2_env(), cwd=self.lab, stdin=subprocess.PIPE,
-                                   stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+        process = subprocess.Popen(
+            self.run_argv("feed"),
+            env=self.ec2_env(),
+            cwd=self.lab,
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+        )
         process.tag = "no-output-file"
         self.processes.append(process)
         self.tell(process, {"id": "status", "status": [11], "relay": "relay-one"})
@@ -1581,6 +1736,7 @@ class Feed(Lab):
         def send():
             for n in range(40):
                 self.answer(process, {"id": "late%02d" % n, "host": "11"}, "y" * 60000)
+
         sender = threading.Thread(target=send, daemon=True)
         sender.start()
         sender.join(15)
@@ -1649,13 +1805,14 @@ class Host(Lab):
         """A script that notes its start and its end, and waits between them for the file `go`. Two scripts can write
         at once, and .NET does not append on Linux, so each note is written by python3, which does."""
         append = self.write("append.py", "import sys\nopen(sys.argv[1], 'a').write(sys.argv[2] + '\\n')\n")
-        note = ("function Note($what) { & /usr/bin/python3 -I %s %s $what }\n"
-                % (quoted(append), quoted(self.events)))
+        note = "function Note($what) { & /usr/bin/python3 -I %s %s $what }\n" % (quoted(append), quoted(self.events))
         text = note + "Note '%s start'\n" % name
         if go:
-            text += ("$n = 0\nwhile (-not (Test-Path -LiteralPath %s) -and -not (Test-Path -LiteralPath %s) "
-                     "-and (Test-Path -LiteralPath %s) -and $n -lt 800) { Start-Sleep -Milliseconds 50; $n++ }\n"
-                     % (quoted(self.path(go)), quoted(self.path("stand/stop")), quoted(self.stand)))
+            text += (
+                "$n = 0\nwhile (-not (Test-Path -LiteralPath %s) -and -not (Test-Path -LiteralPath %s) "
+                "-and (Test-Path -LiteralPath %s) -and $n -lt 800) { Start-Sleep -Milliseconds 50; $n++ }\n"
+                % (quoted(self.path(go)), quoted(self.path("stand/stop")), quoted(self.stand))
+            )
         return text + "Note '%s end'\n" % name
 
     def noted(self):
@@ -1708,13 +1865,18 @@ class Host(Lab):
     def test_serve_ends_a_piece_at_its_limit_with_its_child(self):
         parent, child = self.path("beat-parent"), self.path("beat-child")
         stop = self.path("stand/stop")
-        self.write("child.py", "import os, sys, time\nfor n in range(600):\n    if os.path.exists(%r) or not os.path.isdir(%r):\n        break\n"
-                   "    open(%r, 'a').write('.')\n    time.sleep(0.05)\n" % (stop, self.stand, child))
-        text = ("Start-Process -FilePath /usr/bin/python3 -ArgumentList '-I', %s\n"
-                "for ($n = 0; $n -lt 600 -and -not (Test-Path -LiteralPath %s) -and (Test-Path -LiteralPath %s); $n++) "
-                "{ Add-Content -LiteralPath %s -Value '.'; Start-Sleep -Milliseconds 50 }\n"
-                "Write-Output '1 passed, 0 failed, 0 skipped'\n"
-                % (quoted(self.path("child.py")), quoted(stop), quoted(self.stand), quoted(parent)))
+        self.write(
+            "child.py",
+            "import os, sys, time\nfor n in range(600):\n    if os.path.exists(%r) or not os.path.isdir(%r):\n        break\n"
+            "    open(%r, 'a').write('.')\n    time.sleep(0.05)\n" % (stop, self.stand, child),
+        )
+        text = (
+            "Start-Process -FilePath /usr/bin/python3 -ArgumentList '-I', %s\n"
+            "for ($n = 0; $n -lt 600 -and -not (Test-Path -LiteralPath %s) -and (Test-Path -LiteralPath %s); $n++) "
+            "{ Add-Content -LiteralPath %s -Value '.'; Start-Sleep -Milliseconds 50 }\n"
+            "Write-Output '1 passed, 0 failed, 0 skipped'\n"
+            % (quoted(self.path("child.py")), quoted(stop), quoted(self.stand), quoted(parent))
+        )
         self.script_entry("t-slow", text, limit=4)
         self.serve()
         result = self.piece("t-slow", 40)
@@ -1754,14 +1916,25 @@ class Host(Lab):
             for name in programs:
                 self.write("root/src/%s/target/dist/%s" % (tree, name), "made up\n")
             body = "param([string]$Case)\n"
-            body += "".join("Write-Output \"%s=$env:%s\"\n" % (name, name) for name in VARIABLES)
-            body += ("Add-Content -LiteralPath %s -Value \"ran $Case\"\nWrite-Output 'FAIL planted-failure'\n"
-                     "Write-Output 'SKIPPED planted-skip'\nWrite-Output '3 passed, 1 failed, 1 skipped'\nexit 1\n"
-                     % quoted(self.events))
+            body += "".join('Write-Output "%s=$env:%s"\n' % (name, name) for name in VARIABLES)
+            body += (
+                "Add-Content -LiteralPath %s -Value \"ran $Case\"\nWrite-Output 'FAIL planted-failure'\n"
+                "Write-Output 'SKIPPED planted-skip'\nWrite-Output '3 passed, 1 failed, 1 skipped'\nexit 1\n"
+                % quoted(self.events)
+            )
             self.write("root/src/%s/conformance/operator/test-x.ps1" % tree, body)
         for name, tree in (("t-a", "aaaaaaaa"), ("t-b", "bbbbbbbb")):
-            self.entry({"name": name, "kind": "file", "slots": 1, "limit": 60, "tree": tree,
-                        "file": "conformance/operator/test-x.ps1", "args": ["-Case", "k*"]})
+            self.entry(
+                {
+                    "name": name,
+                    "kind": "file",
+                    "slots": 1,
+                    "limit": 60,
+                    "tree": tree,
+                    "file": "conformance/operator/test-x.ps1",
+                    "args": ["-Case", "k*"],
+                }
+            )
         self.serve()
         good, bad = self.piece("t-a"), self.piece("t-b")
         self.assertEqual((good["exit"], good["ended"], good["summary"]), (1, "itself", True))
@@ -1776,21 +1949,29 @@ class Host(Lab):
         self.assertEqual((bad["passed"], bad["summary"]), (0, False))
 
     def test_say_gives_one_tags_results_and_counts(self):
-        for name, folder in (("t-q", "q"), ("tt-q", "q"), ("t-r", "run"), ("t-one", "out"), ("tt-two", "out"),
-                             ("t2-three", "out")):
+        for name, folder in (
+            ("t-q", "q"),
+            ("tt-q", "q"),
+            ("t-r", "run"),
+            ("t-one", "out"),
+            ("tt-two", "out"),
+            ("t2-three", "out"),
+        ):
             self.write("root/%s/%s.json" % (folder, name), json.dumps({"name": name, "ended": "itself"}))
         code, said = self.run_program(self.host_argv("say", "t"))
         self.assertEqual(code, 0, said)
         lines = [line for line in said.split("\n") if line.startswith("FLEET-JSON ")]
         self.assertEqual(len(lines), 1, said)
-        document = json.loads(lines[0][len("FLEET-JSON "):])
+        document = json.loads(lines[0][len("FLEET-JSON ") :])
         self.assertEqual([one["name"] for one in document["results"]], ["t-one"])
         self.assertEqual((document["queued"], document["running"]), (1, 1))
 
     def test_say_stays_short_enough_for_the_relay_and_says_what_it_left_out(self):
         lines = ["FAIL %03d %s" % (n, "x" * 500) for n in range(200)]
         for n in range(60):
-            self.write("root/out/t-%02d.json" % n, json.dumps({"name": "t-%02d" % n, "ended": "itself", "lines": lines}))
+            self.write(
+                "root/out/t-%02d.json" % n, json.dumps({"name": "t-%02d" % n, "ended": "itself", "lines": lines})
+            )
         code, said = self.run_program(self.host_argv("say", "t"))
         self.assertEqual(code, 0, said[-300:])
         self.assertLess(len(said), 3000000, "The relay cuts such a line, and every result in it is lost")
@@ -1811,21 +1992,31 @@ class Host(Lab):
     def test_tree_builds_one_commit_whole_and_never_takes_another_for_it(self):
         sha = "a1b2c3d4" + "0" * 32
         made_up = self.path("made-up.zip")
-        self.program("fake/pwsh", "#!/usr/bin/python3 -I\nimport re, shutil, sys\nassert %r in sys.argv[-1]\n"
-                     "shutil.copy(%r, re.search(\"-OutFile '([^']+)'\", sys.argv[-1])[1])\n" % ("/archive/" + sha + ".zip", made_up))
-        self.program("fake/cargo", "#!/usr/bin/python3 -I\nimport os, sys\nassert sys.argv[1:] == ['xtask', 'dist']\n"
-                     "os.makedirs('target/dist')\nfor n in %r:\n    open('target/dist/' + n, 'w').write(n + open('x.txt').read())\n"
-                     "open(%r, 'a').write('built, warnings ' + os.environ.get('CARGO_BUILD_WARNINGS', 'as set') + '\\n')\n"
-                     % (HOST_PROGRAMS, self.events))
+        self.program(
+            "fake/pwsh",
+            "#!/usr/bin/python3 -I\nimport re, shutil, sys\nassert %r in sys.argv[-1]\n"
+            "shutil.copy(%r, re.search(\"-OutFile '([^']+)'\", sys.argv[-1])[1])\n"
+            % ("/archive/" + sha + ".zip", made_up),
+        )
+        self.program(
+            "fake/cargo",
+            "#!/usr/bin/python3 -I\nimport os, sys\nassert sys.argv[1:] == ['xtask', 'dist']\n"
+            "os.makedirs('target/dist')\nfor n in %r:\n    open('target/dist/' + n, 'w').write(n + open('x.txt').read())\n"
+            "open(%r, 'a').write('built, warnings ' + os.environ.get('CARGO_BUILD_WARNINGS', 'as set') + '\\n')\n"
+            % (HOST_PROGRAMS, self.events),
+        )
 
         def tree(name, *more, sha=sha):
-            return self.run_program(self.host_argv("tree", "--name", name, "--sha", sha, *more),
-                                    env=self.env(PATH=self.path("fake") + ":/usr/bin:/bin"))
+            return self.run_program(
+                self.host_argv("tree", "--name", name, "--sha", sha, *more),
+                env=self.env(PATH=self.path("fake") + ":/usr/bin:/bin"),
+            )
 
         def archive(**files):
             with zipfile.ZipFile(made_up, "w") as z:
                 for name, text in files.items():
                     z.writestr(name.replace("__", "/").replace("SHA", sha), text)
+
         archive(**{"agentspace-SHA__x.txt": "one\n"})
         code, said = tree("a1b2c3d4")
         self.assertEqual(code, 0, said)
@@ -1891,8 +2082,10 @@ def tiny_package(lab, folder, bad=True):
     toml = '[package]\nname = "tiny"\nversion = "1.2.3"\nedition = "2021"\n\n[workspace]\n'
     if bad:
         toml += '\n[[test]]\nname = "silent"\nharness = false\n'
-        lab.write(folder + "/tests/bad.rs", '#[test]\nfn fails() { panic!("planted-failure-words"); }\n'
-                  "#[test]\nfn passes() {}\n")
+        lab.write(
+            folder + "/tests/bad.rs",
+            '#[test]\nfn fails() { panic!("planted-failure-words"); }\n#[test]\nfn passes() {}\n',
+        )
         lab.write(folder + "/tests/silent.rs", "fn main() {}\n")
     lab.write(folder + "/Cargo.toml", toml)
     lab.write(folder + "/Cargo.lock", 'version = 4\n\n[[package]]\nname = "tiny"\nversion = "1.2.3"\n')
@@ -1917,8 +2110,22 @@ class Crates(Lab):
     def crates(self, *more):
         out = self.path("crates.json")
         code, said = self.run_program(
-            [PYTHON, "-I", os.path.join(LIVE, "windows-fleet-host.py"), "crates", "--tree", self.path("pkg"),
-             "--target", self.path("target"), "--out", out, *more], env=toolchain_env(self), seconds=150)
+            [
+                PYTHON,
+                "-I",
+                os.path.join(LIVE, "windows-fleet-host.py"),
+                "crates",
+                "--tree",
+                self.path("pkg"),
+                "--target",
+                self.path("target"),
+                "--out",
+                out,
+                *more,
+            ],
+            env=toolchain_env(self),
+            seconds=150,
+        )
         return code, said, json.loads(self.read(out))
 
     def test_crates_counts_each_program_once_gives_cargos_variables_and_names_a_failure(self):
@@ -1939,31 +2146,46 @@ class Crates(Lab):
     def test_plant_a_warning_stops_a_build_but_not_that_of_a_patched_tree(self):
         """With a real cargo and settings that deny warnings, by `tree` and then `crates`, as serve runs them."""
         root, plain, warns = self.path("root"), "a1b2c3d4" + "0" * 32, "a1b2c3d4" + "1" * 32
-        self.program("fake/pwsh", "#!/usr/bin/python3 -I\nimport re, shutil, sys\nsha = re.search('archive/([0-9a-f]+)', sys.argv[-1])[1]\n"
-                     "shutil.copy(%r + '/' + sha, re.search(\"-OutFile '([^']+)'\", sys.argv[-1])[1])\n" % self.lab)
-        files = {".cargo/config.toml": '[build]\nwarnings = "deny"\n\n[alias]\nxtask = "run --"\n',
-                 "Cargo.toml": '[package]\nname = "tiny"\nversion = "1.2.3"\nedition = "2024"\n\n[workspace]\n',
-                 "Cargo.lock": 'version = 4\n\n[[package]]\nname = "tiny"\nversion = "1.2.3"\n',
-                 "src/main.rs": "fn main() {\n    std::fs::create_dir_all(\"target/dist\").unwrap();\n    for name in %s {\n"
-                 "        std::fs::write(format!(\"target/dist/{name}\"), name).unwrap();\n    }\n}\n" % json.dumps(HOST_PROGRAMS),
-                 "src/lib.rs": LIMIT_LIB}
+        self.program(
+            "fake/pwsh",
+            "#!/usr/bin/python3 -I\nimport re, shutil, sys\nsha = re.search('archive/([0-9a-f]+)', sys.argv[-1])[1]\n"
+            "shutil.copy(%r + '/' + sha, re.search(\"-OutFile '([^']+)'\", sys.argv[-1])[1])\n" % self.lab,
+        )
+        files = {
+            ".cargo/config.toml": '[build]\nwarnings = "deny"\n\n[alias]\nxtask = "run --"\n',
+            "Cargo.toml": '[package]\nname = "tiny"\nversion = "1.2.3"\nedition = "2024"\n\n[workspace]\n',
+            "Cargo.lock": 'version = 4\n\n[[package]]\nname = "tiny"\nversion = "1.2.3"\n',
+            "src/main.rs": 'fn main() {\n    std::fs::create_dir_all("target/dist").unwrap();\n    for name in %s {\n'
+            '        std::fs::write(format!("target/dist/{name}"), name).unwrap();\n    }\n}\n'
+            % json.dumps(HOST_PROGRAMS),
+            "src/lib.rs": LIMIT_LIB,
+        }
         for sha, library in ((plain, LIMIT_LIB), (warns, LIMIT_LIB.replace("n < LIMIT", "n < 5"))):
             with zipfile.ZipFile(self.path(sha), "w") as z:
                 for name, text in (files | {"src/lib.rs": library}).items():
                     z.writestr(f"agentspace-{sha}/{name}", text)
-        patch = self.write("p.patch", "--- a/src/lib.rs\n+++ b/src/lib.rs\n@@ -3,3 +3,3 @@\n pub fn allowed(n: u32) -> bool {\n"
-                           "-    n < LIMIT\n+    n < 5\n }\n")
+        patch = self.write(
+            "p.patch",
+            "--- a/src/lib.rs\n+++ b/src/lib.rs\n@@ -3,3 +3,3 @@\n pub fn allowed(n: u32) -> bool {\n"
+            "-    n < LIMIT\n+    n < 5\n }\n",
+        )
         env = toolchain_env(self)
         env["PATH"] = self.path("fake") + ":" + env["PATH"]
 
         def run(command, *args):
-            return self.run_program([PYTHON, "-I", os.path.join(LIVE, "windows-fleet-host.py"), "--root", root, command, *args],
-                                    env=env, seconds=150)
+            return self.run_program(
+                [PYTHON, "-I", os.path.join(LIVE, "windows-fleet-host.py"), "--root", root, command, *args],
+                env=env,
+                seconds=150,
+            )
 
         def crates(name):
             out = self.path(name + "-crates.json")
-            code, said = run("crates", "--tree", root + "/src/" + name, "--target", root + "/target-" + name, "--out", out)
+            code, said = run(
+                "crates", "--tree", root + "/src/" + name, "--target", root + "/target-" + name, "--out", out
+            )
             return code, said, json.loads(self.read(out))
+
         code, said = run("tree", "--name", "a1b2c3d4", "--sha", plain)
         self.assertEqual(code, 0, said)
         code, said, document = crates("a1b2c3d4")
@@ -1971,13 +2193,17 @@ class Crates(Lab):
         # The same text as the patch makes: so the patch does leave a warning, which `allow` keeps out of its log.
         code, said = run("tree", "--name", "a1b2c3d4-warns", "--sha", warns)
         self.assertEqual(code, 1, said)
-        self.assertIn("constant `LIMIT` is never used", said, "A tree with no patch was built though the compiler warned")
+        self.assertIn(
+            "constant `LIMIT` is never used", said, "A tree with no patch was built though the compiler warned"
+        )
         code, said = run("tree", "--name", "a1b2c3d4-p", "--sha", plain, "--patch", patch)
         self.assertEqual(code, 0, said)
         code, said, document = crates("a1b2c3d4-p")
         self.assertEqual((code, document["passed"], document["failed"], document["summary"]), (1, 0, 2, True), said)
         self.assertIn("planted-limit", said, "The patched tree's test did not fail by its own words")
-        self.assertIn("warnings-allowed", said, "A test of a patched tree that starts cargo itself is stopped by a warning")
+        self.assertIn(
+            "warnings-allowed", said, "A test of a patched tree that starts cargo itself is stopped by a warning"
+        )
 
 
 CUT_FILE = "conformance/operator/test-cut.ps1"
@@ -1988,11 +2214,17 @@ Get-Selected 'gamma-three'
 Add-Result -Id 'delta-four'
 """
 CUT_ROW = {"flag": "-Case", "parts": ["a*", "b*", "g*", "d*"], "whole": 12}
-PLAIN_FILES = ("conformance/operator/test-clean.ps1", "conformance/lease-cli/test-lease.ps1",
-               "conformance/keeper/test-keep.ps1", "conformance/schemas/test-schema.ps1",
-               "box/windows/tests/test-box.ps1")
-BAD_FILES = ("conformance/operator/test-bad-%s.ps1" % n for n in
-             ("fail", "skipped", "exit", "summary", "missing", "limit", "stopped", "none"))
+PLAIN_FILES = (
+    "conformance/operator/test-clean.ps1",
+    "conformance/lease-cli/test-lease.ps1",
+    "conformance/keeper/test-keep.ps1",
+    "conformance/schemas/test-schema.ps1",
+    "box/windows/tests/test-box.ps1",
+)
+BAD_FILES = (
+    "conformance/operator/test-bad-%s.ps1" % n
+    for n in ("fail", "skipped", "exit", "summary", "missing", "limit", "stopped", "none")
+)
 BAD_FILES = tuple(BAD_FILES)
 BAD_RULES = [
     ["test-bad-fail", {"failed": 1, "exit": 1, "lines": ["FAIL planted-%02d" % n for n in range(20)]}],
@@ -2011,10 +2243,27 @@ class Repo(Lab):
 
     def git(self, *args, at=None):
         done = subprocess.run(
-            ["/usr/bin/git", "-C", at or self.path("repo"), "-c", "user.name=Test", "-c", "user.email=test@example.invalid",
-             "-c", "init.defaultBranch=main", *args], capture_output=True, stdin=subprocess.DEVNULL,
-            env={"PATH": "/usr/bin:/bin", "HOME": self.home, "GIT_CONFIG_GLOBAL": "/dev/null",
-                 "GIT_CONFIG_NOSYSTEM": "1"})
+            [
+                "/usr/bin/git",
+                "-C",
+                at or self.path("repo"),
+                "-c",
+                "user.name=Test",
+                "-c",
+                "user.email=test@example.invalid",
+                "-c",
+                "init.defaultBranch=main",
+                *args,
+            ],
+            capture_output=True,
+            stdin=subprocess.DEVNULL,
+            env={
+                "PATH": "/usr/bin:/bin",
+                "HOME": self.home,
+                "GIT_CONFIG_GLOBAL": "/dev/null",
+                "GIT_CONFIG_NOSYSTEM": "1",
+            },
+        )
         self.assertEqual(done.returncode, 0, "git %s: %s" % (args[0], done.stderr.decode()[-500:]))
         return done.stdout.decode().strip()
 
@@ -2045,14 +2294,22 @@ class Repo(Lab):
         self.sha = self.make_repo()
 
     def run_argv(self, *args):
-        return [PYTHON, os.path.join(self.programs, "windows-fleet-run.py"), "--spool", self.spool, "--repo",
-                self.path("repo"), *args]
+        return [
+            PYTHON,
+            os.path.join(self.programs, "windows-fleet-run.py"),
+            "--spool",
+            self.spool,
+            "--repo",
+            self.path("repo"),
+            *args,
+        ]
 
     programs = LIVE
 
     def ec2(self, *args, seconds=90, text=None):
-        return self.run_program(self.run_argv(*args), env=self.env(PATH=self.path("tools") + ":/usr/bin:/bin"),
-                                text=text, seconds=seconds)
+        return self.run_program(
+            self.run_argv(*args), env=self.env(PATH=self.path("tools") + ":/usr/bin:/bin"), text=text, seconds=seconds
+        )
 
     def up(self, hosts={11: "set up", 12: "set up"}):
         return self.relay(self.fleet(hosts), feed=FEED_REAL)
@@ -2110,8 +2367,10 @@ class Check(Repo):
         code, said = self.ec2("check", "11-12", "--at", self.sha, "--tag", "clean-1")
         self.assertEqual(code, 0, said)
         pieces = self.plan_of("clean-1")["pieces"]
-        self.assertEqual(sorted({one.get("file", one["kind"]) for one in pieces}),
-                         sorted([*PLAIN_FILES, *BAD_FILES, CUT_FILE, "crates"]))
+        self.assertEqual(
+            sorted({one.get("file", one["kind"]) for one in pieces}),
+            sorted([*PLAIN_FILES, *BAD_FILES, CUT_FILE, "crates"]),
+        )
         self.assertEqual(len(pieces), len(PLAIN_FILES) + len(BAD_FILES) + 4 + 1)
         # A shorter list, read from a file.
         items = [*PLAIN_FILES, CUT_FILE, "crates"]
@@ -2142,8 +2401,21 @@ class Check(Repo):
 
     def test_check_each_kind_of_bad_piece_makes_the_run_not_clean_and_is_named(self):
         self.up()
-        self.configure(results=BAD_RULES + [["crates", {"exit": 1, "summary": False, "programs": [
-            {"name": "tiny/silent", "exit": 0, "passed": 0, "failed": 0, "ignored": 0, "result": False}]}]])
+        self.configure(
+            results=BAD_RULES
+            + [
+                [
+                    "crates",
+                    {
+                        "exit": 1,
+                        "summary": False,
+                        "programs": [
+                            {"name": "tiny/silent", "exit": 0, "passed": 0, "failed": 0, "ignored": 0, "result": False}
+                        ],
+                    },
+                ]
+            ]
+        )
         code, said = self.check([*PLAIN_FILES, *BAD_FILES, "crates"])
         self.assertEqual(code, 1, said)
         report = self.report_of("t1")
@@ -2162,9 +2434,13 @@ class Check(Repo):
         # Nine operator pieces, four of them with 3 passed: nothing is counted for a piece with no result.
         self.assertRegex(report, r"\| `conformance/operator` \| 8 of 9 \| 8 of 9 \| 12 \| 1 \| 1 \|")
         for name in ("fail", "limit", "stopped"):
-            piece = [one["name"] for one in self.plan_of("t1")["pieces"] if "test-bad-" + name in one.get("file", "")][0]
-            self.assertTrue(os.path.isfile(os.path.join(self.spool, "runs/t1/logs", piece + ".log")),
-                            "A piece that is not clean has no log: " + name)
+            piece = [one["name"] for one in self.plan_of("t1")["pieces"] if "test-bad-" + name in one.get("file", "")][
+                0
+            ]
+            self.assertTrue(
+                os.path.isfile(os.path.join(self.spool, "runs/t1/logs", piece + ".log")),
+                "A piece that is not clean has no log: " + name,
+            )
 
     def one_piece_missing(self, tag):
         self.configure(results=[["test-bad-missing", {"vanish": True}]])
@@ -2177,11 +2453,13 @@ class Check(Repo):
         self.assertIsNone(missing_piece_problem(report, code, "test-bad-missing.ps1"), report)
 
     def test_plant_a_report_that_counts_a_missing_piece_is_caught(self):
-        self.programs = self.plant("windows-fleet-run.py", 'for p in bad + missing}', 'for p in bad}')
+        self.programs = self.plant("windows-fleet-run.py", "for p in bad + missing}", "for p in bad}")
         self.up()
         report, code = self.one_piece_missing("m2")
-        self.assertIsNotNone(missing_piece_problem(report, code, "test-bad-missing.ps1"),
-                             "The check of a missing piece passes on a program that counts it")
+        self.assertIsNotNone(
+            missing_piece_problem(report, code, "test-bad-missing.ps1"),
+            "The check of a missing piece passes on a program that counts it",
+        )
 
     def test_check_parts_that_do_not_add_up_are_not_clean(self):
         self.up()
@@ -2235,8 +2513,21 @@ class Check(Repo):
         self.assertIn("**Verdict: NOT CLEAN: 1 of 2 pieces.**", self.report_of("t1"), "A second look lost a result")
         plan = self.plan_of("t1")
         os.remove(os.path.join(self.path("stand/hosts"), project(11), "q", late + ".json"))
-        self.write(os.path.join(out, late + ".json"), json.dumps({"name": late, "run": plan["run"], "exit": 0, "ended": "itself",
-                                                                  "summary": True, "passed": 1, "failed": 0, "skipped": 0}))
+        self.write(
+            os.path.join(out, late + ".json"),
+            json.dumps(
+                {
+                    "name": late,
+                    "run": plan["run"],
+                    "exit": 0,
+                    "ended": "itself",
+                    "summary": True,
+                    "passed": 1,
+                    "failed": 0,
+                    "skipped": 0,
+                }
+            ),
+        )
         code, said = self.ec2("wait", "t1")
         self.assertEqual(code, 0, said)
 
@@ -2249,8 +2540,11 @@ class Check(Repo):
         self.configure(results=[["file", {"failed": 1, "exit": 1}]])
         code, said = self.check(PLAIN_FILES[:2])
         self.assertNotEqual(code, 0, said)
-        self.assertEqual(self.read("stand/hosts/%s/out/%s.json" % (project(11), self.plan_of("t1")["pieces"][0]["name"])),
-                         kept, "A result on a host was written over")
+        self.assertEqual(
+            self.read("stand/hosts/%s/out/%s.json" % (project(11), self.plan_of("t1")["pieces"][0]["name"])),
+            kept,
+            "A result on a host was written over",
+        )
 
     def test_every_script_that_goes_to_a_host_is_sound_powershell(self):
         # The fake hosts do not run these scripts, so pwsh at least reads each one.
@@ -2265,12 +2559,17 @@ class Check(Repo):
             shutil.copy(os.path.join(LIVE, name), self.path("stand/raw/" + name))
         scripts = os.listdir(self.path("stand/raw"))
         self.assertGreaterEqual(len(scripts), 3 + 4, "Not the bootstrap, the two set-up scripts and the run's four")
-        reader = self.write("parse.ps1", "param($Folder)\nforeach ($f in Get-ChildItem -LiteralPath $Folder -File) {\n"
-                            "  $errors = $null\n  [void][System.Management.Automation.Language.Parser]::ParseFile("
-                            "$f.FullName, [ref]$null, [ref]$errors)\n"
-                            "  if ($errors) { \"BAD $($f.Name): $($errors[0].Message)\" }\n}\n'READ'\n")
-        code, said = self.run_program(["/snap/bin/pwsh", "-NoProfile", "-NonInteractive", "-File", reader,
-                                       self.path("stand/raw")], env=self.env(PATH="/usr/bin:/bin"))
+        reader = self.write(
+            "parse.ps1",
+            "param($Folder)\nforeach ($f in Get-ChildItem -LiteralPath $Folder -File) {\n"
+            "  $errors = $null\n  [void][System.Management.Automation.Language.Parser]::ParseFile("
+            "$f.FullName, [ref]$null, [ref]$errors)\n"
+            "  if ($errors) { \"BAD $($f.Name): $($errors[0].Message)\" }\n}\n'READ'\n",
+        )
+        code, said = self.run_program(
+            ["/snap/bin/pwsh", "-NoProfile", "-NonInteractive", "-File", reader, self.path("stand/raw")],
+            env=self.env(PATH="/usr/bin:/bin"),
+        )
         self.assertEqual((code, said.split()), (0, ["READ"]), said)
 
     def test_prove_compares_whole_and_parts(self):
@@ -2339,36 +2638,50 @@ class CheckRefusals(Repo):
 
     def test_refusal_a_list_line_that_matches_nothing(self):
         self.write("repo/conformance/operator/test-only-here.ps1", "not committed\n")
-        for line in ("conformance/operator/nothing-*", "conformance/operator/test-only-here.ps1",
-                     "conformance/operator/test-clean.ps1x"):
+        for line in (
+            "conformance/operator/nothing-*",
+            "conformance/operator/test-only-here.ps1",
+            "conformance/operator/test-clean.ps1x",
+        ):
             self.refused(*self.checks([PLAIN_FILES[0], line]), tag="t1")
         self.refused(*self.checks(["# Nothing but a comment"]), tag="t1")
         self.refused("check", "11", "--at", self.sha, "--tag", "t1", "--list", self.path("no-such-list"), tag="t1")
         self.refused("prove", "11", "--at", self.sha, "--tag", "t1", "crates", tag="t1")
         self.up()
         # A path, a pattern, a path with arguments and a comment are each sound.
-        code, said = self.ec2(*self.checks(["# one", PLAIN_FILES[1], "conformance/keeper/*  # two",
-                                            "conformance/operator/test-cut.ps1 -Case g*"]))
+        code, said = self.ec2(
+            *self.checks(
+                ["# one", PLAIN_FILES[1], "conformance/keeper/*  # two", "conformance/operator/test-cut.ps1 -Case g*"]
+            )
+        )
         self.assertEqual(code, 0, said)
         pieces = self.plan_of("t1")["pieces"]
-        self.assertEqual(sorted((one["file"], " ".join(one["args"])) for one in pieces),
-                         sorted([(PLAIN_FILES[1], ""), (PLAIN_FILES[2], ""), (CUT_FILE, "-Case g*")]))
+        self.assertEqual(
+            sorted((one["file"], " ".join(one["args"])) for one in pieces),
+            sorted([(PLAIN_FILES[1], ""), (PLAIN_FILES[2], ""), (CUT_FILE, "-Case g*")]),
+        )
 
     def test_refusal_a_parts_table_that_misses_a_case_or_picks_one_twice(self):
-        wrong = {"Misses a case": (["a*", "b*", "g*"], "delta-four"),
-                 "Picks one twice": (["a*", "b*", "g*", "d*", "*-two"], "Beta-two"),
-                 "Has a part that picks nothing": (["a*", "b*", "g*", "d*", "z*"], "z*"),
-                 "Has other seconds than parts": (["a*", "b*", "g*", "[d]*"], "seconds")}
+        wrong = {
+            "Misses a case": (["a*", "b*", "g*"], "delta-four"),
+            "Picks one twice": (["a*", "b*", "g*", "d*", "*-two"], "Beta-two"),
+            "Has a part that picks nothing": (["a*", "b*", "g*", "d*", "z*"], "z*"),
+            "Has other seconds than parts": (["a*", "b*", "g*", "[d]*"], "seconds"),
+        }
         for why, (parts, named) in wrong.items():
             more = {"seconds": [1, 2]} if named == "seconds" else {}
-            sha = self.commit_files({"scripts/live/windows-fleet-parts.json": self.table(parts=parts, **more)}, message=why)
+            sha = self.commit_files(
+                {"scripts/live/windows-fleet-parts.json": self.table(parts=parts, **more)}, message=why
+            )
             code, said = self.ec2("parts", "--at", sha, seconds=30)
             self.assertEqual(code, 2, why + ": " + said)
             self.assertIn(named, said, why)
             said = self.refused(*self.checks([CUT_FILE], sha=sha), tag="t1")
             self.assertIn(named, said, why)
-        for why, row in {"Sound": {"parts": ["a*", "b*", "g*", "d*"]},
-                         "Sound, with a case on request": {"parts": ["a*", "b*", "g*"], "on_request": ["delta-four"]}}.items():
+        for why, row in {
+            "Sound": {"parts": ["a*", "b*", "g*", "d*"]},
+            "Sound, with a case on request": {"parts": ["a*", "b*", "g*"], "on_request": ["delta-four"]},
+        }.items():
             sha = self.commit_files({"scripts/live/windows-fleet-parts.json": self.table(**row)}, message=why)
             code, said = self.ec2("parts", "--at", sha, seconds=30)
             self.assertEqual(code, 0, why + ": " + said)
@@ -2378,8 +2691,25 @@ class Here(Lab):
     def here(self, sha, name, *more):
         env = toolchain_env(self, HEAVY_GATE_DIR=self.path("gate"))
         return self.run_program(
-            [PYTHON, os.path.join(LIVE, "windows-fleet-run.py"), "--spool", self.spool, "--repo", self.path("repo"),
-             "here", "--at", sha, "--out", self.path("out"), "--name", name, *more], env=env, seconds=150)
+            [
+                PYTHON,
+                os.path.join(LIVE, "windows-fleet-run.py"),
+                "--spool",
+                self.spool,
+                "--repo",
+                self.path("repo"),
+                "here",
+                "--at",
+                sha,
+                "--out",
+                self.path("out"),
+                "--name",
+                name,
+                *more,
+            ],
+            env=env,
+            seconds=150,
+        )
 
     git = Repo.git
 
@@ -2452,7 +2782,7 @@ class UserSetup(Lab):
         super().setUp()
         self.assertTrue(os.path.exists(PWSH), "pwsh is not on this host")
         self.write("stand-ins.ps1", STAND_INS)
-        self.write("home/.local/bin/uv.exe", "#!/bin/sh\nif [ \"$2\" = find ]; then echo /usr/bin/python3; fi\n")
+        self.write("home/.local/bin/uv.exe", '#!/bin/sh\nif [ "$2" = find ]; then echo /usr/bin/python3; fi\n')
         os.chmod(self.path("home/.local/bin/uv.exe"), 0o700)
 
     def set_up(self, run, script=None, **env):
@@ -2460,12 +2790,17 @@ class UserSetup(Lab):
         script = script or os.path.join(LIVE, "windows-fleet-user.ps1")
         outside = self.path("outside-%s.txt" % run)
         root = self.path("host-%s" % run)
-        command = ". %s; & %s -Root %s; exit $LASTEXITCODE" % (quoted(self.path("stand-ins.ps1")), quoted(script),
-                                                              quoted(root))
-        code, said = self.run_program([PWSH, "-NoProfile", "-NonInteractive", "-Command", command],
-                                      env=self.env(PATH="/usr/bin:/bin", OUTSIDE=outside, **env))
+        command = ". %s; & %s -Root %s; exit $LASTEXITCODE" % (
+            quoted(self.path("stand-ins.ps1")),
+            quoted(script),
+            quoted(root),
+        )
+        code, said = self.run_program(
+            [PWSH, "-NoProfile", "-NonInteractive", "-Command", command],
+            env=self.env(PATH="/usr/bin:/bin", OUTSIDE=outside, **env),
+        )
         kept = self.read(outside).split("\n") if os.path.exists(outside) else []
-        passwords = [line[len("password="):] for line in kept if line.startswith("password=")]
+        passwords = [line[len("password=") :] for line in kept if line.startswith("password=")]
         safe = said
         for password in filter(None, passwords):
             safe = safe.replace(password, "<the password>")
@@ -2473,8 +2808,13 @@ class UserSetup(Lab):
 
     def leaks(self, password, said):
         """Where the password is, by name alone: in what was printed, or in a file that the run left."""
-        forms = [password.encode("utf-8"), password.encode("utf-16-le"), password.encode("utf-16-be"),
-                 base64.b64encode(password.encode("utf-8")), base64.b64encode(password.encode("utf-16-le"))]
+        forms = [
+            password.encode("utf-8"),
+            password.encode("utf-16-le"),
+            password.encode("utf-16-be"),
+            base64.b64encode(password.encode("utf-8")),
+            base64.b64encode(password.encode("utf-16-le")),
+        ]
         found = []
         if password in said:
             found.append("The output")
@@ -2514,14 +2854,15 @@ class UserSetup(Lab):
         line = "$secret = ConvertTo-SecureString $password -AsPlainText -Force"
         plants = {
             "printed": "[Console]::Out.WriteLine($password)",
-            "written under the root": "[void][IO.Directory]::CreateDirectory(\"$Root/out\"); "
-                                      "[IO.File]::WriteAllText(\"$Root/out/left.txt\", $password)",
-            "put into an error": "Write-Error \"No good: $password\" -ErrorAction Continue",
+            "written under the root": '[void][IO.Directory]::CreateDirectory("$Root/out"); '
+            '[IO.File]::WriteAllText("$Root/out/left.txt", $password)',
+            "put into an error": 'Write-Error "No good: $password" -ErrorAction Continue',
         }
         for number, (what, extra) in enumerate(plants.items()):
             folder = self.plant("windows-fleet-user.ps1", line, line + "; " + extra)
-            code, said, safe, _, passwords = self.set_up("p%d" % number,
-                                                         script=os.path.join(folder, "windows-fleet-user.ps1"))
+            code, said, safe, _, passwords = self.set_up(
+                "p%d" % number, script=os.path.join(folder, "windows-fleet-user.ps1")
+            )
             self.assertTrue(passwords, safe)
             self.assertTrue(self.leaks(passwords[0], said), "Not caught, with the password " + what)
             shutil.rmtree(folder)
@@ -2548,8 +2889,10 @@ def main():
     flatten(loader.loadTestsFromModule(sys.modules[__name__]))
     wanted = sys.argv[1:]
     if wanted:
-        names = {one: (one._testMethodName, type(one).__name__ + "." + one._testMethodName, type(one).__name__)
-                 for one in everything}
+        names = {
+            one: (one._testMethodName, type(one).__name__ + "." + one._testMethodName, type(one).__name__)
+            for one in everything
+        }
         unknown = [name for name in wanted if not any(name in found for found in names.values())]
         if unknown:
             print("No test has the name %s" % ", ".join(unknown))
@@ -2577,8 +2920,10 @@ def main():
         print("\n=== %s ===" % name)
         for text in texts:
             print(text[-5000:])
-    print("\n%d tests, %d passed, %d failed, in %.0f seconds"
-          % (len(everything), len(everything) - len(bad), len(bad), time.monotonic() - began))
+    print(
+        "\n%d tests, %d passed, %d failed, in %.0f seconds"
+        % (len(everything), len(everything) - len(bad), len(bad), time.monotonic() - began)
+    )
     return 1 if bad or not everything else 0
 
 

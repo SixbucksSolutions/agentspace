@@ -54,8 +54,12 @@ SUMMARY = re.compile(r"(\d+) passed, (\d+) failed, (\d+) skipped\s*")
 RUST_RESULT = re.compile(r"test result: \w+\. (\d+) passed; (\d+) failed; (\d+) ignored")
 COLORS = re.compile(r"\x1b\[[0-9;]*m")
 WANTED = ("FAIL ", "SKIPPED ", "Not run: ")
-PROGRAMS = {"AGENTSPACE_CMD": "agentspace", "AGENTSPACE_OPERATOR_CMD": "agentspace-operator",
-            "AGENTSPACE_SSH_PROXY_CMD": "agentspace-ssh-proxy", "AGENTSPACE_KEEPER_CMD": "agentspace-keeper"}
+PROGRAMS = {
+    "AGENTSPACE_CMD": "agentspace",
+    "AGENTSPACE_OPERATOR_CMD": "agentspace-operator",
+    "AGENTSPACE_SSH_PROXY_CMD": "agentspace-ssh-proxy",
+    "AGENTSPACE_KEEPER_CMD": "agentspace-keeper",
+}
 STAMP_SECONDS = 300
 NO_PATCH = hashlib.sha256(b"").hexdigest()
 PROGRAM_LIMIT = 1800  # One test program that has not ended by then is ended and named, so the others still count.
@@ -96,6 +100,7 @@ def cut(line):
 
 
 # ---- A process with everything it starts ------------------------------------------------------------------------------
+
 
 def kernel():
     k = ctypes.WinDLL("kernel32", use_last_error=True)
@@ -158,6 +163,7 @@ def close(job):
 
 # ---- serve ------------------------------------------------------------------------------------------------------------
 
+
 def encrypts():
     """Whether Windows encrypts for this user, which the credential tests need. It never does for a user with no password."""
     if not WINDOWS:
@@ -165,6 +171,7 @@ def encrypts():
 
     class Blob(ctypes.Structure):
         _fields_ = [("size", ctypes.c_uint32), ("data", ctypes.c_void_p)]
+
     text = ctypes.create_string_buffer(b"made up")
     given, got = Blob(7, ctypes.cast(text, ctypes.c_void_p)), Blob()
     done = ctypes.windll.crypt32.CryptProtectData(ctypes.byref(given), None, None, None, None, 1, ctypes.byref(got))
@@ -189,10 +196,12 @@ def locked(path, seconds):
         try:
             if WINDOWS:
                 import msvcrt
+
                 lock.seek(0)
                 msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
             else:
                 import fcntl
+
                 fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
             return lock
         except OSError:
@@ -222,8 +231,11 @@ def stamp(root):
 def cargo_env(root):
     env = dict(os.environ)
     if (root / "cargo").is_dir():
-        env.update(CARGO_HOME=str(root / "cargo"), RUSTUP_HOME=str(root / "rustup"),
-                   PATH=str(root / "cargo" / "bin") + os.pathsep + env.get("PATH", ""))
+        env.update(
+            CARGO_HOME=str(root / "cargo"),
+            RUSTUP_HOME=str(root / "rustup"),
+            PATH=str(root / "cargo" / "bin") + os.pathsep + env.get("PATH", ""),
+        )
     env.setdefault("CARGO_PROFILE_DEV_DEBUG", "0")
     env.setdefault("CARGO_PROFILE_TEST_DEBUG", "0")
     return env
@@ -273,11 +285,24 @@ def piece_command(root, name, entry):
         file = tree / str(entry["file"])
         if ".." in file.parts or not file.is_file():
             raise Refused("The tree has no such file")
-        return [pwsh(), "-NoProfile", "-NonInteractive", "-File", str(file), *map(str, entry.get("args") or [])], tree, env
+        return (
+            [pwsh(), "-NoProfile", "-NonInteractive", "-File", str(file), *map(str, entry.get("args") or [])],
+            tree,
+            env,
+        )
     if kind == "crates":
         tree = the_tree(root, entry)
-        command = myself + ["crates", "--tree", str(tree), "--target", str(root / f"target-{tree.name}"),
-                            "--out", str(root / "out" / f"{name}.programs"), "--most", str(int(entry.get("most") or 10))]
+        command = myself + [
+            "crates",
+            "--tree",
+            str(tree),
+            "--target",
+            str(root / f"target-{tree.name}"),
+            "--out",
+            str(root / "out" / f"{name}.programs"),
+            "--most",
+            str(int(entry.get("most") or 10)),
+        ]
         for package in entry.get("packages") or []:
             command += ["-p", str(package)]
         return command + (["--test", str(entry["test"])] if entry.get("test") else []), root, cargo_env(root)
@@ -292,14 +317,28 @@ def piece_command(root, name, entry):
         script = root / "run" / f"{name}.ps1"
         script.write_bytes(b"\xef\xbb\xbf" + base64.b64decode(entry["script"], validate=True))
         folder = the_tree(root, entry) if entry.get("tree") else root
-        return [pwsh(), "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", str(script)], folder, cargo_env(root)
+        return (
+            [pwsh(), "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", str(script)],
+            folder,
+            cargo_env(root),
+        )
     raise Refused("The entry's kind is not one this program knows")
 
 
 def result_of(root, name, entry, code, ended, seconds, refusal=None):
     """A piece's result, from what it left. A piece that was cut off never has a summary."""
-    result = {"name": name, "kind": entry.get("kind"), "exit": code, "ended": ended, "seconds": round(seconds, 1),
-              "passed": 0, "failed": 0, "skipped": 0, "summary": False, "lines": []}
+    result = {
+        "name": name,
+        "kind": entry.get("kind"),
+        "exit": code,
+        "ended": ended,
+        "seconds": round(seconds, 1),
+        "passed": 0,
+        "failed": 0,
+        "skipped": 0,
+        "summary": False,
+        "lines": [],
+    }
     if entry.get("run"):
         result["run"] = entry["run"]  # The run that asked for it, so that no other run of the same tag counts it.
     try:
@@ -328,7 +367,10 @@ def result_of(root, name, entry, code, ended, seconds, refusal=None):
     elif ended == "limit":
         lines = [f"Ended at its limit of {entry.get('limit')} seconds", *lines]
     elif ended == "itself" and code != 0 and not any(x.startswith(("FAIL", "SKIPPED")) for x in lines):
-        lines = [*lines, *[x for x in text if x.strip()][-10:]]  # It says nothing of its own, so its last words are given.
+        lines = [
+            *lines,
+            *[x for x in text if x.strip()][-10:],
+        ]  # It says nothing of its own, so its last words are given.
     if ended != "itself":
         result["summary"] = False
     if len(lines) > MOST_LINES:
@@ -383,7 +425,10 @@ def serve(root):
     program = hashlib.sha256(pathlib.Path(__file__).read_bytes()).hexdigest()
     user = os.environ.get("USERNAME") or os.environ.get("USER") or "unknown"
     started = time.strftime("%Y-%m-%dT%H:%M:%S%z")
-    put(root / "out" / "runner.txt", f"user={user} admin={admin} encrypts={encrypts()} started={started}\nprogram={program}\n".encode())
+    put(
+        root / "out" / "runner.txt",
+        f"user={user} admin={admin} encrypts={encrypts()} started={started}\nprogram={program}\n".encode(),
+    )
     for path in sorted((root / "run").glob("*.json")):
         if (root / "out" / path.name).exists():
             path.unlink()
@@ -444,6 +489,7 @@ def take(root, live):
 
 # ---- tree -------------------------------------------------------------------------------------------------------------
 
+
 def hashes_of(dist):
     files = sorted(p for p in dist.iterdir() if p.is_file())
     programs = [p for p in files if p.suffix == ".exe"] or files
@@ -456,7 +502,13 @@ def unpack(archive, sha, into):
     with zipfile.ZipFile(archive) as z:
         for info in z.infolist():
             name = info.filename.removeprefix(top)
-            if name == info.filename and info.filename != top or "\\" in name or ".." in name.split("/") or name.startswith("/"):
+            if (
+                name == info.filename
+                and info.filename != top
+                or "\\" in name
+                or ".." in name.split("/")
+                or name.startswith("/")
+            ):
                 raise Refused("The archive is not the one that GitHub makes of this commit")
             if name and not name.endswith("/"):
                 target = into / name
@@ -469,7 +521,9 @@ def tree(root, a):
     if not NAME.fullmatch(a.name) or not re.fullmatch(r"[0-9a-f]{40}", a.sha) or not a.name.startswith(a.sha[:8]):
         raise Refused("The tree's name begins with its commit's first 8 digits, and the commit is given whole")
     (root / "src").mkdir(parents=True, exist_ok=True)
-    lock = locked(root / "src" / f"{a.name}.lock", 1500)  # Two runs MAY ask for one commit at once. The second finds it built.
+    lock = locked(
+        root / "src" / f"{a.name}.lock", 1500
+    )  # Two runs MAY ask for one commit at once. The second finds it built.
     if not lock:
         raise Refused("Another piece builds that tree and did not end")
     patch = pathlib.Path(a.patch).read_bytes() if a.patch else b""
@@ -490,16 +544,29 @@ def tree(root, a):
     url = f"https://github.com/SixbucksSolutions/agentspace/archive/{a.sha}.zip"
     # By PowerShell, since Windows fetches a missing root certificate for it and not for Python.
     fetch = f"$ProgressPreference='SilentlyContinue'; Invoke-WebRequest '{url}' -OutFile '{archive}' -MaximumRetryCount 3 -RetryIntervalSec 5"
-    subprocess.run([pwsh(), "-NoProfile", "-NonInteractive", "-Command", "$ErrorActionPreference='Stop'; " + fetch],
-                   stdin=subprocess.DEVNULL, check=True)
+    subprocess.run(
+        [pwsh(), "-NoProfile", "-NonInteractive", "-Command", "$ErrorActionPreference='Stop'; " + fetch],
+        stdin=subprocess.DEVNULL,
+        check=True,
+    )
     unpack(archive, a.sha, folder)
     archive.unlink()
     if a.patch:
         # Git looks for a repository above the tree and would then skip the whole patch without a word.
         env = dict(os.environ, GIT_CEILING_DIRECTORIES=str(folder.parent))
-        subprocess.run(["git", "apply", "--ignore-whitespace", "-p1", str(pathlib.Path(a.patch).resolve())], cwd=folder, env=env, check=True)
-    subprocess.run([shutil.which("cargo") or "cargo", "xtask", "dist"], cwd=folder, stdin=subprocess.DEVNULL, check=True,
-                   env=dict(os.environ, CARGO_TARGET_DIR=str(root / f"target-{a.name}"), **warnings_allowed(made_of["patch"])))
+        subprocess.run(
+            ["git", "apply", "--ignore-whitespace", "-p1", str(pathlib.Path(a.patch).resolve())],
+            cwd=folder,
+            env=env,
+            check=True,
+        )
+    subprocess.run(
+        [shutil.which("cargo") or "cargo", "xtask", "dist"],
+        cwd=folder,
+        stdin=subprocess.DEVNULL,
+        check=True,
+        env=dict(os.environ, CARGO_TARGET_DIR=str(root / f"target-{a.name}"), **warnings_allowed(made_of["patch"])),
+    )
     hashes = hashes_of(folder / "target" / "dist")
     if not {p + EXE for p in PROGRAMS.values()} <= set(hashes):
         raise Refused("The build ended well and a program is missing")
@@ -515,32 +582,61 @@ def show_hashes(hashes):
 
 # ---- crates -----------------------------------------------------------------------------------------------------------
 
+
 def test_programs(tree_folder, target, packages, part):
     """Builds, and gives a row for each test program: name, path, folder and what cargo adds to its environment."""
     cargo = shutil.which("cargo")
     if not cargo:
         raise Refused("Cargo is not on this machine's PATH")
     which = [x for p in packages for x in ("-p", p)] or ["--workspace"]
-    built = subprocess.run([cargo, "test", *which, "--locked", "--no-run", "--message-format=json"], cwd=tree_folder,
-                           stdin=subprocess.DEVNULL, stdout=subprocess.PIPE)
+    built = subprocess.run(
+        [cargo, "test", *which, "--locked", "--no-run", "--message-format=json"],
+        cwd=tree_folder,
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.PIPE,
+    )
     said = []
     for line in built.stdout.decode("utf-8", "replace").splitlines():
         if line.startswith("{"):
             said.append(json.loads(line))
     if built.returncode:
-        errors = [m["message"]["rendered"] or "" for m in said if m["reason"] == "compiler-message" and m["message"]["level"] == "error"]
+        errors = [
+            m["message"]["rendered"] or ""
+            for m in said
+            if m["reason"] == "compiler-message" and m["message"]["level"] == "error"
+        ]
         print("\n".join(errors))
-        return None, [f"FAILED to build, exit {built.returncode}", *[x for x in "\n".join(errors).splitlines() if x.strip()][:14]]
-    ask = lambda *c: subprocess.run(c, cwd=tree_folder, stdin=subprocess.DEVNULL, capture_output=True, check=True).stdout.decode("utf-8")
-    known = {p["id"]: p for p in json.loads(ask(cargo, "metadata", "--no-deps", "--locked", "--format-version", "1"))["packages"]}
-    sysroot, libraries = ask(shutil.which("rustc") or "rustc", "--print", "sysroot", "--print", "target-libdir").split("\n")[:2]
+        return None, [
+            f"FAILED to build, exit {built.returncode}",
+            *[x for x in "\n".join(errors).splitlines() if x.strip()][:14],
+        ]
+    ask = lambda *c: subprocess.run(
+        c, cwd=tree_folder, stdin=subprocess.DEVNULL, capture_output=True, check=True
+    ).stdout.decode("utf-8")
+    known = {
+        p["id"]: p
+        for p in json.loads(ask(cargo, "metadata", "--no-deps", "--locked", "--format-version", "1"))["packages"]
+    }
+    sysroot, libraries = ask(shutil.which("rustc") or "rustc", "--print", "sysroot", "--print", "target-libdir").split(
+        "\n"
+    )[:2]
     sysroot = pathlib.Path(sysroot.strip())
     scripts = {m["package_id"]: m for m in said if m["reason"] == "build-script-executed"}
     search = [p.split("=", 1)[-1] for m in scripts.values() for p in m["linked_paths"]]
-    search += [str(target / "debug" / "deps"), str(target / "debug"), libraries.strip(), str(sysroot / ("bin" if WINDOWS else "lib"))]
+    search += [
+        str(target / "debug" / "deps"),
+        str(target / "debug"),
+        libraries.strip(),
+        str(sysroot / ("bin" if WINDOWS else "lib")),
+    ]
     binaries = collections.defaultdict(dict)
     for m in said:
-        if m["reason"] == "compiler-artifact" and m["executable"] and m["target"]["kind"] == ["bin"] and not m["profile"]["test"]:
+        if (
+            m["reason"] == "compiler-artifact"
+            and m["executable"]
+            and m["target"]["kind"] == ["bin"]
+            and not m["profile"]["test"]
+        ):
             binaries[m["package_id"]][f"CARGO_BIN_EXE_{m['target']['name']}"] = m["executable"]
     rows = []
     for m in said:
@@ -551,8 +647,14 @@ def test_programs(tree_folder, target, packages, part):
         if part.lower() not in name.lower():
             continue
         env = cargo_gives(package, sysroot, scripts.get(m["package_id"]), search)
-        rows.append({"name": name, "path": m["executable"], "folder": pathlib.Path(package["manifest_path"]).parent,
-                     "env": env | (binaries[m["package_id"]] if kind == "test" else {})})
+        rows.append(
+            {
+                "name": name,
+                "path": m["executable"],
+                "folder": pathlib.Path(package["manifest_path"]).parent,
+                "env": env | (binaries[m["package_id"]] if kind == "test" else {}),
+            }
+        )
     return rows, []
 
 
@@ -561,16 +663,29 @@ def cargo_gives(package, sysroot, script, libraries):
     core, _, rest = package["version"].partition("-")
     pre = rest.split("+")[0]
     major, minor, patch = core.split("+")[0].split(".")
-    texts = {k: package.get(k) or "" for k in ("description", "homepage", "repository", "license", "license_file", "rust_version", "readme")}
-    env = {"CARGO": str(sysroot / "bin" / ("cargo" + EXE)), "CARGO_MANIFEST_DIR": str(pathlib.Path(package["manifest_path"]).parent),
-           "CARGO_MANIFEST_PATH": package["manifest_path"], "CARGO_PKG_NAME": package["name"], "CARGO_PKG_VERSION": package["version"],
-           "CARGO_PKG_VERSION_MAJOR": major, "CARGO_PKG_VERSION_MINOR": minor, "CARGO_PKG_VERSION_PATCH": patch,
-           "CARGO_PKG_VERSION_PRE": pre, "CARGO_PKG_AUTHORS": ":".join(package.get("authors") or [])}
+    texts = {
+        k: package.get(k) or ""
+        for k in ("description", "homepage", "repository", "license", "license_file", "rust_version", "readme")
+    }
+    env = {
+        "CARGO": str(sysroot / "bin" / ("cargo" + EXE)),
+        "CARGO_MANIFEST_DIR": str(pathlib.Path(package["manifest_path"]).parent),
+        "CARGO_MANIFEST_PATH": package["manifest_path"],
+        "CARGO_PKG_NAME": package["name"],
+        "CARGO_PKG_VERSION": package["version"],
+        "CARGO_PKG_VERSION_MAJOR": major,
+        "CARGO_PKG_VERSION_MINOR": minor,
+        "CARGO_PKG_VERSION_PATCH": patch,
+        "CARGO_PKG_VERSION_PRE": pre,
+        "CARGO_PKG_AUTHORS": ":".join(package.get("authors") or []),
+    }
     env.update({f"CARGO_PKG_{k.upper()}": v for k, v in texts.items()})
     if script:
         env.update({k: v for k, v in script["env"]})
     if sysroot.parent.name == "toolchains":
-        env["RUSTUP_TOOLCHAIN"] = sysroot.name  # As rustup's own `cargo` does, so a compiler that a test starts is the same one.
+        env["RUSTUP_TOOLCHAIN"] = (
+            sysroot.name
+        )  # As rustup's own `cargo` does, so a compiler that a test starts is the same one.
     search = "PATH" if WINDOWS else "LD_LIBRARY_PATH"
     before = [os.environ[search]] if os.environ.get(search) else []
     env[search] = os.pathsep.join([*libraries, *before])
@@ -596,8 +711,16 @@ def run_program(row):
             texts.append(f.read().decode("utf-8", "replace"))
     found = [] if late else RUST_RESULT.findall(texts[0])
     passed, failed, ignored = map(int, found[-1]) if found else (0, 0, 0)
-    said = {"name": row["name"], "exit": process.returncode, "seconds": seconds, "passed": passed, "failed": failed,
-            "ignored": ignored, "result": bool(found), "late": late}
+    said = {
+        "name": row["name"],
+        "exit": process.returncode,
+        "seconds": seconds,
+        "passed": passed,
+        "failed": failed,
+        "ignored": ignored,
+        "result": bool(found),
+        "late": late,
+    }
     return said, texts
 
 
@@ -605,7 +728,7 @@ def own_words(said, texts):
     """A program that is not clean: its lines for the result, and its text for the log."""
     out, err = texts
     first = re.search(r"^failures:\s*$", out, re.M)
-    text = out[first.start():] if first else out[-20000:] + "\n" + err[-20000:]
+    text = out[first.start() :] if first else out[-20000:] + "\n" + err[-20000:]
     if said["late"]:
         head = f"FAILED {said['name']}: no end in {PROGRAM_LIMIT // 60} minutes, so it was ended"
     elif not said["result"]:
@@ -615,7 +738,9 @@ def own_words(said, texts):
     lines = [x for x in text.splitlines() if x.strip() and x.strip() != "failures:"]
     if first:  # The words of each failure end where the list of names begins.
         names = [i for i, x in enumerate(lines) if x.startswith("test result:")]
-        shown = [x for x in lines[:names[0] if names else None] if not x.startswith(("note: run with", "stack backtrace:"))][:12]
+        shown = [
+            x for x in lines[: names[0] if names else None] if not x.startswith(("note: run with", "stack backtrace:"))
+        ][:12]
     else:
         shown = lines[-10:]
     return [head, *["  " + x for x in shown]], f"{head}\n{text[:40000]}"
@@ -656,17 +781,31 @@ def crates(a):
         total.update({k: d[k] for k in ("passed", "failed", "ignored")})
     bad = sum(d["exit"] != 0 or d["failed"] > 0 or not d["result"] for d in done)
     summary = bool(done) and all(d["result"] for d in done)
-    put_json(pathlib.Path(a.out).resolve(), {"passed": total["passed"], "failed": total["failed"], "ignored": total["ignored"],
-                                             "summary": summary, "programs": done, "lines": [cut(x) for x in lines]})
+    put_json(
+        pathlib.Path(a.out).resolve(),
+        {
+            "passed": total["passed"],
+            "failed": total["failed"],
+            "ignored": total["ignored"],
+            "summary": summary,
+            "programs": done,
+            "lines": [cut(x) for x in lines],
+        },
+    )
     if done:
         longest = sorted(done, key=lambda d: -d["seconds"])[:5]
         print("Longest: " + ", ".join(f"{d['name']} {d['seconds']} s" for d in longest))
-    print(f"TOTAL {len(done)} programs in {time.monotonic() - since:.0f} s: {total['passed']} passed, {total['failed']} failed, "
-          f"{total['ignored']} ignored; not clean: {bad}" if done else "\n".join(lines))
+    print(
+        f"TOTAL {len(done)} programs in {time.monotonic() - since:.0f} s: {total['passed']} passed, {total['failed']} failed, "
+        f"{total['ignored']} ignored; not clean: {bad}"
+        if done
+        else "\n".join(lines)
+    )
     return 2 if rows == [] else 0 if done and not bad and total["passed"] else 1
 
 
 # ---- say, log and the command line ------------------------------------------------------------------------------------
+
 
 def say(root, tag):
     named = lambda folder: [p for p in sorted((root / folder).glob("*.json")) if p.stem.startswith(tag + "-")]
@@ -677,8 +816,15 @@ def say(root, tag):
         except OSError:
             running += 1  # Windows holds it at this moment. The next look reads it.
         except ValueError:
-            results.append({"name": path.stem, "ended": "host stopped", "exit": None, "summary": False,
-                            "lines": ["Its result on the host cannot be read"]})
+            results.append(
+                {
+                    "name": path.stem,
+                    "ended": "host stopped",
+                    "exit": None,
+                    "summary": False,
+                    "lines": ["Its result on the host cannot be read"],
+                }
+            )
     if len(json.dumps(results)) > MOST_SAID:
         for r in results:
             lines = r.get("lines") or []
@@ -714,7 +860,9 @@ def main():
     for flag in ("--tree", "--target", "--out"):
         c.add_argument(flag, required=True)
     c.add_argument("--most", type=int, default=10, help="programs at a time (default 10)")
-    c.add_argument("-p", "--package", action="append", default=[], metavar="CRATE", help="a crate; with none, the whole workspace")
+    c.add_argument(
+        "-p", "--package", action="append", default=[], metavar="CRATE", help="a crate; with none, the whole workspace"
+    )
     c.add_argument("--test", default="", metavar="PART", help="only programs whose <crate>/<program> holds this")
     a = ap.parse_args()
     root = pathlib.Path(a.root)

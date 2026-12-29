@@ -28,8 +28,14 @@ import servers
 import stand_in
 
 HERE = pathlib.Path(__file__).resolve().parent
-ALL = ["definitionProvider", "implementationProvider", "referencesProvider", "hoverProvider", "workspaceSymbolProvider",
-       "callHierarchyProvider"]
+ALL = [
+    "definitionProvider",
+    "implementationProvider",
+    "referencesProvider",
+    "hoverProvider",
+    "workspaceSymbolProvider",
+    "callHierarchyProvider",
+]
 HOVER = "textDocument/hover"
 PUBLISHED = "textDocument/publishDiagnostics"
 FOLDER = hook.FOLDER / str(os.getpid())  # Where the router and hook.py meet, both started by this process
@@ -71,8 +77,10 @@ class Client:
 
     def wait(self, wanted, seconds=WAIT):
         """The first message for which wanted is true, taken out of those that came. None if none comes."""
+
         def found():
             return next((one for one in self.got if wanted(one)), None)
+
         with self.changed:
             self.changed.wait_for(found, seconds)
             message = found()
@@ -93,8 +101,12 @@ class Client:
         return message and [(one["severity"], one["message"]) for one in message["params"]["diagnostics"]]
 
     def edit(self, event, where, **more):
-        self.send({"method": f"textDocument/did{event}", "params": {"textDocument": {"uri": where, **more.pop(
-            "about", {})}, **more}})
+        self.send(
+            {
+                "method": f"textDocument/did{event}",
+                "params": {"textDocument": {"uri": where, **more.pop("about", {})}, **more},
+            }
+        )
 
     def open(self, path, text=None):
         self.edit("Open", uri(path), about={"languageId": "x", "version": 1, "text": text or path.read_text()})
@@ -131,29 +143,52 @@ class RouterTest(unittest.TestCase):
         """A router whose languages are One (.one), Two (.two), which MUST NOT be loose, and Gone (.gone), not there."""
         orders = {"journal": str(self.folder / "journal"), "offers": ALL, **orders}
         argv = [sys.executable, str(HERE / "stand_in.py"), json.dumps(orders)]
-        table = {"limits": limits or {}, "languages": [
-            {"name": "One", "id": "one", "extensions": [".one"], "argv": argv, "watched": [".one"],
-             "settings": {"one": {"two": {"three": 3}}}, "environment": {"STAND_IN": "x"},
-             "loaded_when": "serverStatus" if orders.get("status") else orders.get("says", ""), **(one or {})},
-            {"name": "Two", "id": "two", "extensions": [".two"], "argv": argv, "loose": False},
-            {"name": "Gone", "id": "gone", "extensions": [".gone"], "argv": argv, "needs": str(self.folder / "there")},
-        ]}
+        table = {
+            "limits": limits or {},
+            "languages": [
+                {
+                    "name": "One",
+                    "id": "one",
+                    "extensions": [".one"],
+                    "argv": argv,
+                    "watched": [".one"],
+                    "settings": {"one": {"two": {"three": 3}}},
+                    "environment": {"STAND_IN": "x"},
+                    "loaded_when": "serverStatus" if orders.get("status") else orders.get("says", ""),
+                    **(one or {}),
+                },
+                {"name": "Two", "id": "two", "extensions": [".two"], "argv": argv, "loose": False},
+                {
+                    "name": "Gone",
+                    "id": "gone",
+                    "extensions": [".gone"],
+                    "argv": argv,
+                    "needs": str(self.folder / "there"),
+                },
+            ],
+        }
         (self.folder / "table.json").write_text(json.dumps(table))
         self.environment = os.environ | {
-            "AGENTSPACE_LSP_TABLE": str(self.folder / "table.json"), "AGENTSPACE_LSP_LOG": str(self.folder / "log")}
+            "AGENTSPACE_LSP_TABLE": str(self.folder / "table.json"),
+            "AGENTSPACE_LSP_LOG": str(self.folder / "log"),
+        }
         client = Client(command or [sys.executable, str(HERE / "router.py")], self.environment)
         self.clients.append(client)
         if initialize:
-            answer = client.answer(client.ask("initialize", {"capabilities": {"textDocument": {
-                "hover": {}, "diagnostic": {}}}}))
+            answer = client.answer(
+                client.ask("initialize", {"capabilities": {"textDocument": {"hover": {}, "diagnostic": {}}}})
+            )
             self.assertEqual(answer["result"]["capabilities"]["textDocumentSync"]["change"], 1)
             client.send({"method": "initialized", "params": {}})
         return client
 
     def commit(self, root):
         environment = os.environ | {"GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_SYSTEM": os.devnull}
-        for arguments in (["init", "-q"], ["add", "."],
-                          ["-c", "user.name=T", "-c", "user.email=t@example.invalid", "commit", "-qm", "One"]):
+        for arguments in (
+            ["init", "-q"],
+            ["add", "."],
+            ["-c", "user.name=T", "-c", "user.email=t@example.invalid", "commit", "-qm", "One"],
+        ):
             subprocess.run(["git", "-C", str(root), *arguments], env=environment, check=True)
 
     def checkout(self, name="repo", **files):
@@ -166,8 +201,9 @@ class RouterTest(unittest.TestCase):
 
     def servers(self):
         """What each server that was started got, oldest first, with its process's own entry in front."""
-        read = [[json.loads(line) for line in one.read_text().splitlines()]
-                for one in (self.folder / "journal").iterdir()]
+        read = [
+            [json.loads(line) for line in one.read_text().splitlines()] for one in (self.folder / "journal").iterdir()
+        ]
         return sorted((one for one in read if one), key=lambda one: one[0]["start"])
 
     def got(self, method, server=0):
@@ -183,8 +219,12 @@ class RouterTest(unittest.TestCase):
 
     def left(self):
         """The processes of all servers, and the children they told of, that still run."""
-        return [one["pid"] for server in self.servers() for one in server
-                if "start" in one and stand_in.start_time(one["pid"]) == one["start"]]
+        return [
+            one["pid"]
+            for server in self.servers()
+            for one in server
+            if "start" in one and stand_in.start_time(one["pid"]) == one["start"]
+        ]
 
 
 class Checkouts(RouterTest):
@@ -230,14 +270,20 @@ class Checkouts(RouterTest):
 
     def test_what_lies_in_a_checkout_inside_is_left_out(self):
         root, inner = self.checkout(one="Text"), self.checkout("repo/.claude/worktrees/tree", one="Text")
-        entries = [{"uri": uri(root / "a.one")}, {"uri": uri(inner / "a.one")}, {"uri": "file:///usr/lib/x.one"},
-                   {"name": "No place"}]
+        entries = [
+            {"uri": uri(root / "a.one")},
+            {"uri": uri(inner / "a.one")},
+            {"uri": "file:///usr/lib/x.one"},
+            {"name": "No place"},
+        ]
         symbols = [{"location": one} for one in entries[:3]]
         client = self.router(answers={"textDocument/definition": entries, "workspace/symbol": symbols})
-        self.assertEqual(client.about(root / "a.one", "textDocument/definition")["result"],
-                         [entries[0], entries[2], entries[3]])
-        self.assertEqual(client.answer(client.ask("workspace/symbol", {"query": ""}))["result"],
-                         [symbols[0], symbols[2]])
+        self.assertEqual(
+            client.about(root / "a.one", "textDocument/definition")["result"], [entries[0], entries[2], entries[3]]
+        )
+        self.assertEqual(
+            client.answer(client.ask("workspace/symbol", {"query": ""}))["result"], [symbols[0], symbols[2]]
+        )
 
     def test_a_symbol_is_looked_for_where_the_last_file_was(self):
         roots = [self.checkout(name, one="Text") for name in ("first", "second")]
@@ -324,7 +370,6 @@ class Loading(RouterTest):
         self.assertIn("cancelled", client.answer(number)["error"]["message"])
         self.assertEqual(client.about(root / "a.one")["result"]["text"], "Text")
 
-
     def test_a_server_that_says_in_words_that_it_has_loaded(self):
         root, load = self.checkout(one="Text"), self.folder / "load"
         client = self.router(says="All is read", load=str(load))
@@ -398,14 +443,17 @@ class Disk(RouterTest):
         client.edit("Save", uri(root / "a.one"))
         self.assertTrue(self.until(lambda: self.got("textDocument/didSave")))
         told = self.got("workspace/didChangeWatchedFiles")
-        self.assertEqual({(one["uri"], one["type"]) for one in told[0]["changes"]},
-                         {(uri(root / "b.one"), 2), (uri(root / "c.one"), 3), (uri(root / "d.one"), 1)})
+        self.assertEqual(
+            {(one["uri"], one["type"]) for one in told[0]["changes"]},
+            {(uri(root / "b.one"), 2), (uri(root / "c.one"), 3), (uri(root / "d.one"), 1)},
+        )
         client.about(root / "a.one")
         self.assertEqual(len(self.got("workspace/didChangeWatchedFiles")), 1)
         # Those that are there are opened too, so that it has their text when the next question comes.
-        self.assertEqual({(one["textDocument"]["uri"], one["textDocument"]["text"])
-                          for one in self.got("textDocument/didOpen")},
-                         {(uri(root / "a.one"), "Text"), (uri(root / "b.one"), "Newer"), (uri(root / "d.one"), "New")})
+        self.assertEqual(
+            {(one["textDocument"]["uri"], one["textDocument"]["text"]) for one in self.got("textDocument/didOpen")},
+            {(uri(root / "a.one"), "Text"), (uri(root / "b.one"), "Newer"), (uri(root / "d.one"), "New")},
+        )
 
     def many(self, root):
         """More new files in a checkout than a server is told of, all there at once."""
@@ -570,8 +618,12 @@ class Messages(RouterTest):
     def test_what_a_server_asks_is_answered(self):
         root = self.checkout(one="Text")
         sections = [{"section": "one.two"}, {"section": "one.two.three"}, {"section": "none.such"}, {}]
-        asks = [["workspace/configuration", {"items": sections}], ["workspace/workspaceFolders", None],
-                ["window/workDoneProgress/create", {"token": 1}], ["one/unknown", {}]]
+        asks = [
+            ["workspace/configuration", {"items": sections}],
+            ["workspace/workspaceFolders", None],
+            ["window/workDoneProgress/create", {"token": 1}],
+            ["one/unknown", {}],
+        ]
         client = self.router(offers=["hoverProvider"], asks=asks)
         client.about(root / "a.one")
         self.assertTrue(self.until(lambda: len(self.replies()) == len(asks)))
@@ -589,8 +641,10 @@ class Messages(RouterTest):
     def test_what_a_server_does_not_offer(self):
         root = self.checkout(one="Text")
         client = self.router(offers=["hoverProvider"])
-        self.assertIn("The One server does not offer textDocument/definition",
-                      client.about(root / "a.one", "textDocument/definition")["error"]["message"])
+        self.assertIn(
+            "The One server does not offer textDocument/definition",
+            client.about(root / "a.one", "textDocument/definition")["error"]["message"],
+        )
         self.assertIn("could not handle", client.answer(client.ask(HOVER, {}))["error"]["message"])
         self.assertIn("does not hand on", client.about(root / "a.one", "textDocument/rename")["error"]["message"])
 
@@ -598,8 +652,9 @@ class Messages(RouterTest):
         root = self.checkout(one="D4 Hint\nD2 Warning\nD1 Error\nD3 Information\nD2 Second\nD1 Another")
         client = self.router()
         client.open(root / "a.one")
-        self.assertEqual(client.diagnostics(uri(root / "a.one")),
-                         [(1, "Error"), (1, "Another"), (2, "Warning"), (2, "Second")])
+        self.assertEqual(
+            client.diagnostics(uri(root / "a.one")), [(1, "Error"), (1, "Another"), (2, "Warning"), (2, "Second")]
+        )
 
     def test_diagnostics_for_other_files(self):
         root, inner = self.checkout(one="Text"), self.checkout("repo/.claude/worktrees/tree", one="Text")
@@ -697,9 +752,9 @@ class Failures(RouterTest):
         self.assertEqual(len(self.got("shutdown")), 1)
         answer = client.about(root / "a.one")["result"]
         self.assertNotEqual(answer["pid"], first)
-        self.assertEqual({one["textDocument"]["text"] for one in self.got("textDocument/didOpen", 1)},
-                         {"Text", "Second"})
-
+        self.assertEqual(
+            {one["textDocument"]["text"] for one in self.got("textDocument/didOpen", 1)}, {"Text", "Second"}
+        )
 
     def test_a_server_at_a_question_is_not_idle(self):
         root = self.checkout(one="Text")
@@ -770,7 +825,7 @@ for number in range(3, 1000):  # More answers than the pipe holds, so that one i
         client.end()
 
     def test_a_signal(self):
-        """It goes to uv, which stands between Claude Code and the router. """
+        """It goes to uv, which stands between Claude Code and the router."""
         client = self.begin(command=["uv", "run", "--quiet", "--script", str(HERE / "router.py")], stubborn=True)
         client.process.send_signal(signal.SIGTERM)
         client.process.wait(WAIT)
@@ -782,14 +837,22 @@ for number in range(3, 1000):  # More answers than the pipe holds, so that one i
         root = self.checkout(one="Text")
         self.router(initialize=False, child=True).end()  # For its table and environment
         held = subprocess.Popen(
-            [sys.executable, "-c", "import subprocess, sys, time\n"
-             f"p = subprocess.Popen({['uv', 'run', '--quiet', '--script', str(HERE / 'router.py')]!r}, "
-             "stdin=subprocess.PIPE, stdout=subprocess.DEVNULL)\n"
-             "p.stdin.write(sys.stdin.buffer.read())\np.stdin.flush()\ntime.sleep(60)"],
-            env=self.environment, stdin=subprocess.PIPE)
+            [
+                sys.executable,
+                "-c",
+                "import subprocess, sys, time\n"
+                f"p = subprocess.Popen({['uv', 'run', '--quiet', '--script', str(HERE / 'router.py')]!r}, "
+                "stdin=subprocess.PIPE, stdout=subprocess.DEVNULL)\n"
+                "p.stdin.write(sys.stdin.buffer.read())\np.stdin.flush()\ntime.sleep(60)",
+            ],
+            env=self.environment,
+            stdin=subprocess.PIPE,
+        )
         with held:
-            for message in ({"id": 1, "method": "initialize", "params": {}},
-                            {"id": 2, "method": HOVER, "params": {"textDocument": {"uri": uri(root / "a.one")}}}):
+            for message in (
+                {"id": 1, "method": "initialize", "params": {}},
+                {"id": 2, "method": HOVER, "params": {"textDocument": {"uri": uri(root / "a.one")}}},
+            ):
                 body = json.dumps(message).encode()
                 held.stdin.write(b"Content-Length: %d\r\n\r\n" % len(body) + body)
             held.stdin.close()
@@ -804,8 +867,14 @@ class Hooks(RouterTest):
 
     def hook(self, path=None, agent="a1", event="PostToolUse", **more):
         about = {"hook_event_name": event, "agent_id": agent, "tool_input": {"file_path": str(path)}, **more}
-        ran = subprocess.run([sys.executable, str(HERE / "hook.py")], input=json.dumps(about), env=self.environment,
-                             capture_output=True, text=True, check=False)
+        ran = subprocess.run(
+            [sys.executable, str(HERE / "hook.py")],
+            input=json.dumps(about),
+            env=self.environment,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
         self.assertEqual((ran.returncode, ran.stderr), (0, ""))
         said = json.loads(ran.stdout or "null")
         return said and (said["reason"] if event == "SubagentStop" else said["hookSpecificOutput"]["additionalContext"])
@@ -930,8 +999,9 @@ class Hooks(RouterTest):
         self.assertTrue(self.reported("Newer"))
         new, _, old = self.hook(root / "a.one").partition(self.OLD)
         self.assertIn("a.one:3: Warning: New", new)
-        self.assertEqual([(new.count(word), old.count(word)) for word in ("Newer", "Old (", "Older")],
-                         [(1, 0), (0, 1), (0, 1)])
+        self.assertEqual(
+            [(new.count(word), old.count(word)) for word in ("Newer", "Old (", "Older")], [(1, 0), (0, 1), (0, 1)]
+        )
         # Claude Code shows ten of a file, so the main session gets the new ones of a kind first.
         self.assertEqual([one[1] for one in client.diagnostics(uri(root / "a.one"))], ["Newer", "Old", "Older", "New"])
         self.edit(client, root / "a.one", "Text\n\nD1 Old\nD2 New\nD1 Older\nD1 Newer")
@@ -944,8 +1014,9 @@ class Hooks(RouterTest):
         root, client = self.committed("DEF\nUSE")
         self.edit(client, root / "a.one", "USE")
         self.assertTrue(self.reported("Not defined"))
-        self.assertIn(f"{self.OLD}\n{root / 'a.one'}:1: Error: Not defined", self.hook(event="PostToolUse",
-                                                                                      path=root / "a.one"))
+        self.assertIn(
+            f"{self.OLD}\n{root / 'a.one'}:1: Error: Not defined", self.hook(event="PostToolUse", path=root / "a.one")
+        )
 
     def test_a_mistake_mended_by_a_shell_command_goes(self):
         root = self.checkout(one="Text")
@@ -986,6 +1057,7 @@ class Real(RouterTest):
 
         def ask():
             return len(client.about(root / first, method, **more)["result"] or [])
+
         yield ask()
         for name, text in files.items():
             (root / f"new-{name}").write_text(text)
@@ -999,16 +1071,20 @@ class Real(RouterTest):
         self.assertEqual(list(self.answers("a.py", files, 0, 4)), [2, 3, 2])
 
     def test_shell(self):
-        self.assertEqual(list(self.answers("a.sh", {"a.sh": "one() {\n  :\n}\n", "b.sh": ". ./a.sh\none\n"}, 0, 1)),
-                         [2, 4, 2])
+        self.assertEqual(
+            list(self.answers("a.sh", {"a.sh": "one() {\n  :\n}\n", "b.sh": ". ./a.sh\none\n"}, 0, 1)), [2, 4, 2]
+        )
 
     def test_powershell(self):
-        self.assertEqual(list(self.answers("a.ps1", {"a.ps1": "function Get-One {\n  1\n}\n", "b.ps1": "Get-One\n"},
-                                           0, 11)), [2, 4, 2])
+        self.assertEqual(
+            list(self.answers("a.ps1", {"a.ps1": "function Get-One {\n  1\n}\n", "b.ps1": "Get-One\n"}, 0, 11)),
+            [2, 4, 2],
+        )
 
     def test_toml(self):
-        self.assertEqual(list(self.answers("a.toml", {"a.toml": "[one]\ntwo = 1\n"}, 0, 0,
-                                           "textDocument/documentSymbol")), [1, 1, 1])
+        self.assertEqual(
+            list(self.answers("a.toml", {"a.toml": "[one]\ntwo = 1\n"}, 0, 0, "textDocument/documentSymbol")), [1, 1, 1]
+        )
 
 
 class Table(unittest.TestCase):

@@ -152,8 +152,9 @@ def run_ss(settings):
     ports = (settings.sshd_port, *settings.ports)
     where = "( " + " or ".join(f"sport = :{port}" for port in ports) + " )"
     try:
-        ss = subprocess.Popen(["ss", "-HOtinap", where], stdin=subprocess.DEVNULL,
-                              stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+        ss = subprocess.Popen(
+            ["ss", "-HOtinap", where], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL
+        )
     except OSError:
         raise LookFailed("ss could not be started") from None
     try:
@@ -185,10 +186,10 @@ def parse_users(rest):
             raise unreadable
         users.append((user[1], int(user[2])))
         at = user.end()
-        if rest[at:at + 1] == ",":
+        if rest[at : at + 1] == ",":
             at += 1
-        elif rest[at:at + 1] == ")":
-            return users, rest[at + 1:]
+        elif rest[at : at + 1] == ")":
+            return users, rest[at + 1 :]
         else:
             raise unreadable
 
@@ -312,12 +313,13 @@ def end(session, record, settings):
     if not record.signalled:
         record.signalled = True
         held = " and ".join(f"127.0.0.1:{port}" for port in ports)
-        say(f"Ended {HOLDER} {now.pid}: it held {held}, and nothing had come from its client for "
-            f"{now.silence_ms // 1000} seconds.")
+        say(
+            f"Ended {HOLDER} {now.pid}: it held {held}, and nothing had come from its client for "
+            f"{now.silence_ms // 1000} seconds."
+        )
     elif not record.repeat_said:
         record.repeat_said = True
-        say(f"Left 127.0.0.1:{ports[0]}: {HOLDER} {now.pid} still holds it after SIGTERM, which "
-            "is sent again.")
+        say(f"Left 127.0.0.1:{ports[0]}: {HOLDER} {now.pid} still holds it after SIGTERM, which is sent again.")
 
 
 def look(settings, state):
@@ -325,8 +327,11 @@ def look(settings, state):
     found = read_ports(settings)
     now = time.monotonic()
     say_left(found, state)
-    silent = {(session.pid, session.peer): (session, ports)
-              for session, ports in sessions_of(found).items() if session.silence_ms >= PROBE_MS}
+    silent = {
+        (session.pid, session.peer): (session, ports)
+        for session, ports in sessions_of(found).items()
+        if session.silence_ms >= PROBE_MS
+    }
     state.probes = {key: record for key, record in state.probes.items() if key in silent}
     due = []
     for key, (session, ports) in silent.items():

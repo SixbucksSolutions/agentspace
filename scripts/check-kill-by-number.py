@@ -57,8 +57,17 @@ PK = "p" + "kill"
 KA = "kill" + "all"
 SP = "Stop-" + "Process"
 
-SUFFIXES = {".ps1": "ps", ".psm1": "ps", ".psd1": "ps", ".rs": "rust", ".py": "python", ".sh": "shell",
-            ".bash": "shell", ".cmd": "cmd", ".bat": "cmd"}
+SUFFIXES = {
+    ".ps1": "ps",
+    ".psm1": "ps",
+    ".psd1": "ps",
+    ".rs": "rust",
+    ".py": "python",
+    ".sh": "shell",
+    ".bash": "shell",
+    ".cmd": "cmd",
+    ".bat": "cmd",
+}
 
 WORD_RULES = (
     (re.compile(r"\b%s\b" % TK, re.I), "`%s` finds by number" % TK),
@@ -70,76 +79,178 @@ WORD_RULES = (
 # The lists
 # ---------------------------------------------------------------------------------------------------------------------
 
-LINUX_NUMBER = ("Linux hands process numbers out in order and comes back to one only after the range up to the host's own "
-                "pid_max (4,194,304 on agentspace's host), so there it is not given again in a test's few seconds; a "
-                "host with a small pid_max comes back sooner. ")
+LINUX_NUMBER = (
+    "Linux hands process numbers out in order and comes back to one only after the range up to the host's own "
+    "pid_max (4,194,304 on agentspace's host), so there it is not given again in a test's few seconds; a "
+    "host with a small pid_max comes back sooner. "
+)
 
 # (file, the line's text trimmed, how many times, why). A text of None covers every hit of that file that lies inside an
 # ordinary quoted string, and none that is code, a here-string, or a name run by `&`, `.` or Start-Process.
 SOUND = (
-    ("box/windows/agentspace-dcv.ps1", "try { $process.Kill() } finally { $process.Dispose() }", 1,
-     "The number is the one `sc queryex` gave a moment before, and neither a handle nor a start time is taken: a "
-     "window of milliseconds, and nothing else is known to be wrong. A card is to mend it; no test host has a DCV "
-     "server to show a change on."),
-    ("conformance/lease-cli/provision-standin.ps1",
-     "try { (Get-Process -Id ([int]$c['parent_pid'])).Kill($true) } catch { }", 1,
-     "Test-PvRecordedAlive read the name and start time of this number on the line above."),
-    ("conformance/lease-cli/provision-standin.ps1",
-     "try { (Get-Process -Id ([int]$c['pid'])).Kill($true) } catch { }", 1,
-     "Test-PvRecordedAlive read the name and start time of this number on the line above."),
-    ("box/tests/test_agentspace_answer.py", "os.kill(pid, signal.SIGKILL)", 2,
-     LINUX_NUMBER + "The numbers are of this test's own program and its children."),
-    ("box/tests/test_agentspace_codex_settings.py", "os.killpg(group, signal.SIGKILL)", 1,
-     LINUX_NUMBER + "The group is one that a program of this test's run made."),
-    ("box/tests/test_agentspace_disk.py", "os.kill(pid, signal.SIGKILL)", 1,
-     "The number is the stand-in's parent, whose command line was just read to be the script under test: it runs and "
-     "waits for the stand-in."),
-    ("box/tests/test_agentspace_disk.py",
-     """'  if [ "$(cat /proc/$p/comm)" = git ]; then %s -9 "$p"; exit 0; fi\\n'""" % K, 1,
-     "The number is an ancestor of the stand-in that runs this line, just read from /proc: it is running and waits."),
-    ("box/tests/test_agentspace_disk.py", "os.kill(int(pid), signal.SIGKILL)", 1,
-     LINUX_NUMBER + "The number is of a `sleep` that the case's filter started and recorded."),
-    ("box/tests/test_agentspace_sample.py", "kill(pid, signal.SIGKILL)", 1,
-     LINUX_NUMBER + "The numbers are of the samplers and their burners that this test started."),
-    ("box/tests/test_agentspace_sample.py", "os.kill(pid, sig)", 1,
-     LINUX_NUMBER + "The number is of a sampler this test started a moment before."),
-    ("box/tests/test_agentspace_touch.py",
-     'subprocess.run(["%s", "-KILL", "-s", str(sid)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)' % PK, 1,
-     LINUX_NUMBER + "It ends the session that this test made for its own child."),
-    ("scripts/test-heavy-gate.sh", 'for p in $live; do %s -STOP "$p" 2>/dev/null; done' % K, 1,
-     LINUX_NUMBER + "The numbers are of jobs this test started."),
-    ("scripts/test-heavy-gate.sh", 'for p in $live; do %s -KILL "$p" 2>/dev/null; done' % K, 1,
-     LINUX_NUMBER + "The numbers are of jobs this test started."),
-    ("scripts/test-heavy-gate.sh", '[ -e "$p" ] && %s -KILL "$(cat -- "$p")" 2>/dev/null' % K, 1,
-     LINUX_NUMBER + "The number is one a command of this test wrote."),
-    ("scripts/test-heavy-gate.sh", 'for p in $(live_jobs); do %s -CONT "$p" 2>/dev/null; done' % K, 1,
-     LINUX_NUMBER + "The numbers are of this shell's own jobs."),
-    ("scripts/test-heavy-gate.sh", '%s -KILL "$victim"' % K, 1,
-     LINUX_NUMBER + "The number is of a gate this test started."),
-    ("scripts/test-heavy-gate.sh", '%s -KILL "$(cat -- "$m/left.cmdpid")" 2>/dev/null' % K, 1,
-     LINUX_NUMBER + "The number is of a process that a command of this test left and wrote, seen to run just before."),
-    ("scripts/test-heavy-gate.sh", '%s -STOP "$alone"' % K, 1,
-     LINUX_NUMBER + "The number is of a gate this test started."),
-    ("scripts/test-heavy-gate.sh", '%s -CONT "$alone"' % K, 1,
-     LINUX_NUMBER + "The number is of a gate this test started."),
-    ("crates/agentspace-keeper-files/tests/real_ssh.rs", "kill(pid, SIGKILL);", 1,
-     "The command line of this number has just been read with the test's random token on it, on Linux."),
-    ("crates/agentspace-driver-ec2/tests/common/clients.rs", "TerminateProcess(self.handle, 1);", 1,
-     "The handle is opened as soon as a stand-in writes the number of a child it started. Those children run until "
-     "they are ended, so each still had its number; neither its image nor its start time is checked."),
-    ("crates/agentspace-detach/tests/spec_detach.rs", "TerminateProcess(self.0, 1);", 1,
-     "The handle is opened at once after the start, while the helper still waits, and its image is checked first."),
-    ("crates/agentspace-keeper/tests/common/guard.rs", "win::TerminateProcess(self.handle, 1);", 2,
-     "The handle is opened while the stand-in guard is told to stay, and its command line is checked first."),
-    ("box/windows/tests/test-agentspace-guard.ps1",
-     "'ssh', 'scp', 'bash', 'sc', 'net', 'tzutil', 'icacls', 'bcdedit', 'wusa', 'usoclient', 'dism', '%s', 'wmic'," % TK,
-     1, "A list of names of programs that the test forbids."),
-    ("box/windows/tests/test-agentspace-tailscale.ps1",
-     "Assert-Wt ($scriptCode -notmatch '(?i)sshd|NetFirewall|netsh|Restart-Computer|shutdown|advfirewall|%s|"
-     "Stop-Service|Restart-Service') 'It MUST leave them alone'" % SP, 1,
-     "A pattern of commands that the script under test MUST NOT hold."),
-    ("box/windows/tests/test-agentspace-files.ps1", None, 0,
-     "Planted texts, test names and patterns in quoted strings, which the test reads and never runs."),
+    (
+        "box/windows/agentspace-dcv.ps1",
+        "try { $process.Kill() } finally { $process.Dispose() }",
+        1,
+        "The number is the one `sc queryex` gave a moment before, and neither a handle nor a start time is taken: a "
+        "window of milliseconds, and nothing else is known to be wrong. A card is to mend it; no test host has a DCV "
+        "server to show a change on.",
+    ),
+    (
+        "conformance/lease-cli/provision-standin.ps1",
+        "try { (Get-Process -Id ([int]$c['parent_pid'])).Kill($true) } catch { }",
+        1,
+        "Test-PvRecordedAlive read the name and start time of this number on the line above.",
+    ),
+    (
+        "conformance/lease-cli/provision-standin.ps1",
+        "try { (Get-Process -Id ([int]$c['pid'])).Kill($true) } catch { }",
+        1,
+        "Test-PvRecordedAlive read the name and start time of this number on the line above.",
+    ),
+    (
+        "box/tests/test_agentspace_answer.py",
+        "os.kill(pid, signal.SIGKILL)",
+        2,
+        LINUX_NUMBER + "The numbers are of this test's own program and its children.",
+    ),
+    (
+        "box/tests/test_agentspace_codex_settings.py",
+        "os.killpg(group, signal.SIGKILL)",
+        1,
+        LINUX_NUMBER + "The group is one that a program of this test's run made.",
+    ),
+    (
+        "box/tests/test_agentspace_disk.py",
+        "os.kill(pid, signal.SIGKILL)",
+        1,
+        "The number is the stand-in's parent, whose command line was just read to be the script under test: it runs and "
+        "waits for the stand-in.",
+    ),
+    (
+        "box/tests/test_agentspace_disk.py",
+        """'  if [ "$(cat /proc/$p/comm)" = git ]; then %s -9 "$p"; exit 0; fi\\n'""" % K,
+        1,
+        "The number is an ancestor of the stand-in that runs this line, just read from /proc: it is running and waits.",
+    ),
+    (
+        "box/tests/test_agentspace_disk.py",
+        "os.kill(int(pid), signal.SIGKILL)",
+        1,
+        LINUX_NUMBER + "The number is of a `sleep` that the case's filter started and recorded.",
+    ),
+    (
+        "box/tests/test_agentspace_sample.py",
+        "kill(pid, signal.SIGKILL)",
+        1,
+        LINUX_NUMBER + "The numbers are of the samplers and their burners that this test started.",
+    ),
+    (
+        "box/tests/test_agentspace_sample.py",
+        "os.kill(pid, sig)",
+        1,
+        LINUX_NUMBER + "The number is of a sampler this test started a moment before.",
+    ),
+    (
+        "box/tests/test_agentspace_touch.py",
+        'subprocess.run(["%s", "-KILL", "-s", str(sid)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)' % PK,
+        1,
+        LINUX_NUMBER + "It ends the session that this test made for its own child.",
+    ),
+    (
+        "scripts/test-heavy-gate.sh",
+        'for p in $live; do %s -STOP "$p" 2>/dev/null; done' % K,
+        1,
+        LINUX_NUMBER + "The numbers are of jobs this test started.",
+    ),
+    (
+        "scripts/test-heavy-gate.sh",
+        'for p in $live; do %s -KILL "$p" 2>/dev/null; done' % K,
+        1,
+        LINUX_NUMBER + "The numbers are of jobs this test started.",
+    ),
+    (
+        "scripts/test-heavy-gate.sh",
+        '[ -e "$p" ] && %s -KILL "$(cat -- "$p")" 2>/dev/null' % K,
+        1,
+        LINUX_NUMBER + "The number is one a command of this test wrote.",
+    ),
+    (
+        "scripts/test-heavy-gate.sh",
+        'for p in $(live_jobs); do %s -CONT "$p" 2>/dev/null; done' % K,
+        1,
+        LINUX_NUMBER + "The numbers are of this shell's own jobs.",
+    ),
+    (
+        "scripts/test-heavy-gate.sh",
+        '%s -KILL "$victim"' % K,
+        1,
+        LINUX_NUMBER + "The number is of a gate this test started.",
+    ),
+    (
+        "scripts/test-heavy-gate.sh",
+        '%s -KILL "$(cat -- "$m/left.cmdpid")" 2>/dev/null' % K,
+        1,
+        LINUX_NUMBER
+        + "The number is of a process that a command of this test left and wrote, seen to run just before.",
+    ),
+    (
+        "scripts/test-heavy-gate.sh",
+        '%s -STOP "$alone"' % K,
+        1,
+        LINUX_NUMBER + "The number is of a gate this test started.",
+    ),
+    (
+        "scripts/test-heavy-gate.sh",
+        '%s -CONT "$alone"' % K,
+        1,
+        LINUX_NUMBER + "The number is of a gate this test started.",
+    ),
+    (
+        "crates/agentspace-keeper-files/tests/real_ssh.rs",
+        "kill(pid, SIGKILL);",
+        1,
+        "The command line of this number has just been read with the test's random token on it, on Linux.",
+    ),
+    (
+        "crates/agentspace-driver-ec2/tests/common/clients.rs",
+        "TerminateProcess(self.handle, 1);",
+        1,
+        "The handle is opened as soon as a stand-in writes the number of a child it started. Those children run until "
+        "they are ended, so each still had its number; neither its image nor its start time is checked.",
+    ),
+    (
+        "crates/agentspace-detach/tests/spec_detach.rs",
+        "TerminateProcess(self.0, 1);",
+        1,
+        "The handle is opened at once after the start, while the helper still waits, and its image is checked first.",
+    ),
+    (
+        "crates/agentspace-keeper/tests/common/guard.rs",
+        "win::TerminateProcess(self.handle, 1);",
+        2,
+        "The handle is opened while the stand-in guard is told to stay, and its command line is checked first.",
+    ),
+    (
+        "box/windows/tests/test-agentspace-guard.ps1",
+        "'ssh', 'scp', 'bash', 'sc', 'net', 'tzutil', 'icacls', 'bcdedit', 'wusa', 'usoclient', 'dism', '%s', 'wmic',"
+        % TK,
+        1,
+        "A list of names of programs that the test forbids.",
+    ),
+    (
+        "box/windows/tests/test-agentspace-tailscale.ps1",
+        "Assert-Wt ($scriptCode -notmatch '(?i)sshd|NetFirewall|netsh|Restart-Computer|shutdown|advfirewall|%s|"
+        "Stop-Service|Restart-Service') 'It MUST leave them alone'" % SP,
+        1,
+        "A pattern of commands that the script under test MUST NOT hold.",
+    ),
+    (
+        "box/windows/tests/test-agentspace-files.ps1",
+        None,
+        0,
+        "Planted texts, test names and patterns in quoted strings, which the test reads and never runs.",
+    ),
 )
 
 # The lines that another story of the same turn mends, so that no order of merges can break the check. Each entry has a
@@ -182,7 +293,9 @@ def words(view, hits):
 SH_COMMAND = re.compile(
     r"""(?:^|[;&|(){!`'"]|\$\(|(?<![\w-])(?:then|do|else|elif|if|while|until|sudo|exec|command|builtin|env|nohup|-exec|"""
     r"""xargs(?:[ \t]+-\S+)*|timeout(?:[ \t]+-\S+)*[ \t]+[\d.]+[smhd]?)(?![\w-]))[ \t]*(?:/(?:usr/)?bin/)?"""
-    r"""(?P<name>kill|%s|%s)(?![\w.=/(-])""" % (PK, KA), re.M)
+    r"""(?P<name>kill|%s|%s)(?![\w.=/(-])""" % (PK, KA),
+    re.M,
+)
 BANG = re.compile(r"""(?<![\w$])([A-Za-z_]\w*)=["']?\$\{?!""")
 
 
@@ -229,9 +342,9 @@ def shell_rules(view, hits, string=False, line=0):
     own = set(BANG.findall(view))
     for m in SH_COMMAND.finditer(view):
         name, start = m.group("name"), m.start("name")
-        before = view[m.start():start].strip()
+        before = view[m.start() : start].strip()
         outer = before[:1] if before[:1] in "\"'" else ""
-        if before[:1] in ("\"", "'", "`") and view[m.end():m.end() + 1] == before[:1]:
+        if before[:1] in ('"', "'", "`") and view[m.end() : m.end() + 1] == before[:1]:
             continue  # A word alone in quotes is no command.
         args = sh_words(view, m.end(), outer)
         if name != "kill":
@@ -316,6 +429,7 @@ def shell_view(text):
 # PowerShell
 # ---------------------------------------------------------------------------------------------------------------------
 
+
 def ps_scan(text):
     """Three views of the same length: `plain` has no comments; `code` has no comments and no string's content, but a
     here-string's own code, since one is often a script; `quoted` marks what lies inside an ordinary quoted string."""
@@ -356,20 +470,20 @@ def ps_scan(text):
                     end = text.find("\n" + text[pos + 1] + "@", head.end() - 1)
                     if end < 0:
                         raise Unreadable("A here-string does not end")
-                    inner = ps_scan(text[head.end():end + 1])
-                    code[head.end():end + 1] = inner[1]
+                    inner = ps_scan(text[head.end() : end + 1])
+                    code[head.end() : end + 1] = inner[1]
                     pos = end + 3
                     continue
             if c == "'":
                 end = pos + 1
                 while end < n:
                     if text[end] == "'":
-                        if text[end + 1:end + 2] != "'":
+                        if text[end + 1 : end + 2] != "'":
                             break
                         end += 1
                     end += 1
                 blank(code, pos + 1, end)
-                quoted[pos:end + 1] = b"\1" * (min(end + 1, n) - pos)
+                quoted[pos : end + 1] = b"\1" * (min(end + 1, n) - pos)
                 pos = end + 1
                 continue
             if c == '"':
@@ -393,15 +507,18 @@ def ps_scan(text):
                 continue
             pos += 1
         blank(code, start, pos)
-        quoted[start:min(pos, n)] = b"\1" * (min(pos, n) - start)
+        quoted[start : min(pos, n)] = b"\1" * (min(pos, n) - start)
         return pos + 1
 
     block(0, False)
     return "".join(plain), "".join(code), quoted
 
 
-BY_NUMBER = re.compile(r"(?:\bGetProcessById\b|(?<![\w-])(?:Get-Process|gps)\b(?:[^|;\n{}]*?[ \t]-(?:Id|PID)\b"
-                       r"|[^;\n]*\|[^;\n]*?\bId[ \t]+-(?:eq|in)\b))", re.I)
+BY_NUMBER = re.compile(
+    r"(?:\bGetProcessById\b|(?<![\w-])(?:Get-Process|gps)\b(?:[^|;\n{}]*?[ \t]-(?:Id|PID)\b"
+    r"|[^;\n]*\|[^;\n]*?\bId[ \t]+-(?:eq|in)\b))",
+    re.I,
+)
 
 
 def ps_functions(code):
@@ -423,16 +540,16 @@ def ps_rules(text, hits):
 
     for rule, what in WORD_RULES:
         for m in rule.finditer(plain):
-            before = plain[plain.rfind("\n", 0, m.start()) + 1:m.start()]
+            before = plain[plain.rfind("\n", 0, m.start()) + 1 : m.start()]
             run = re.search(r"""(?:(?<![\w$])[&.]|\bStart-Process\b.*|-FilePath)[ \t]*["'][^"']*$""", before, re.I)
             hits.append(Hit(line_of(text, m.start()), what, bool(quoted[m.start()]) and not run))
 
     for m in re.finditer(r"(?<![\w$-])%s(?![\w-])" % SP, plain, re.I):
-        rest = re.split(r"[;|}\n]", plain[m.end():m.end() + 400])[0]
+        rest = re.split(r"[;|}\n]", plain[m.end() : m.end() + 400])[0]
         if not re.search(r"-In(?:putObject)?(?![\w-])", rest, re.I):
             hits.append(Hit(line_of(text, m.start()), "`%s` without -InputObject" % SP, bool(quoted[m.start()])))
     for m in re.finditer(r"(?:^|[;|{(&=])[ \t]*(kill|spps)(?=[ \t]+[-$@(\d]|[ \t]*(?:$|[;|}]))", code, re.I | re.M):
-        rest = re.split(r"[;|}\n]", code[m.end():m.end() + 400])[0]
+        rest = re.split(r"[;|}\n]", code[m.end() : m.end() + 400])[0]
         if not re.search(r"-In(?:putObject)?(?![\w-])", rest, re.I):
             hits.append(Hit(line_of(text, m.start(1)), "`%s` is %s" % (m.group(1), SP)))
 
@@ -448,15 +565,17 @@ def ps_rules(text, hits):
     def bare(name, start, end):
         """Whether `name`, got in code[start:end], was got by number with no handle or start time taken since."""
         given = None
-        for a in re.finditer(r"(?<![\w$])%s[ \t]*=(?!=)|\bforeach[ \t]*\([ \t]*%s[ \t]+in\b" % (name, name),
-                             code[start:end], re.I):
+        for a in re.finditer(
+            r"(?<![\w$])%s[ \t]*=(?!=)|\bforeach[ \t]*\([ \t]*%s[ \t]+in\b" % (name, name), code[start:end], re.I
+        ):
             given = a
         if given is None:
             return False
-        value = code[start + given.end():end]
+        value = code[start + given.end() : end]
         first = re.split(r"[;\n]", value)[0]
         by_number = BY_NUMBER.search(first) or any(
-            re.search(r"(?<![\w$-])%s(?![\w-])" % re.escape(f), first, re.I) for f in sources)
+            re.search(r"(?<![\w$-])%s(?![\w-])" % re.escape(f), first, re.I) for f in sources
+        )
         # What another variable holds, one by one or whole.
         other = re.match(r"[ \t]*(?:@\()?(\$[\w:]+)[ \t]*[)|;\n]", value)
         if not by_number and other and re.escape(other.group(1)).lower() != name.lower():
@@ -476,7 +595,7 @@ def ps_rules(text, hits):
 
     for m in re.finditer(r"\.Kill[ \t]*\(", code, re.I):
         line_start = code.rfind("\n", 0, m.start()) + 1
-        before = code[line_start:m.start()]
+        before = code[line_start : m.start()]
         what = "`.Kill()` on a process got by its number, with no handle or start time taken"
         receiver = re.search(r"\$[\w:]+(?:\.\w+)*$", before)
         if receiver:
@@ -484,7 +603,8 @@ def ps_rules(text, hits):
             if receiver.group(0) in ("$_", "$PSItem"):
                 piped = re.search(r"(?:^|[;{(=])[ \t]*(\$[\w:]+)[ \t]*\|[^;]*$", before)
                 found = BY_NUMBER.search(before) or (
-                    piped and bare(re.escape(piped.group(1)), scope(m.start())[0], m.start()))
+                    piped and bare(re.escape(piped.group(1)), scope(m.start())[0], m.start())
+                )
             else:
                 found = bare(name, scope(m.start())[0], m.start())
         else:
@@ -497,6 +617,7 @@ def ps_rules(text, hits):
 # ---------------------------------------------------------------------------------------------------------------------
 # Python
 # ---------------------------------------------------------------------------------------------------------------------
+
 
 def python_rules(text, hits):
     try:
@@ -515,8 +636,10 @@ def python_rules(text, hits):
     for node in ast.walk(tree):
         # A string that is a whole statement is documentation and no code.
         if isinstance(node, ast.Expr) and isinstance(node.value, ast.Constant) and isinstance(node.value.value, str):
-            a, b = (starts[n - 1] + len(lines[n - 1].encode()[:c].decode(errors="ignore"))
-                    for n, c in ((node.lineno, node.col_offset), (node.end_lineno, node.end_col_offset)))
+            a, b = (
+                starts[n - 1] + len(lines[n - 1].encode()[:c].decode(errors="ignore"))
+                for n, c in ((node.lineno, node.col_offset), (node.end_lineno, node.end_col_offset))
+            )
             blank(chars, a, b)
     view = "".join(chars)
     words(view, hits)
@@ -539,7 +662,7 @@ def python_rules(text, hits):
         shell_in_string(text, a, b, hits)
         # A stand-in is often Python in a string, which the tree below does not read.
         for m in re.finditer(r"(?<![\w.\"'])os\.killp?g?\s*\(", view[a:b]):
-            args = view[a + m.end():a + m.end() + 200]
+            args = view[a + m.end() : a + m.end() + 200]
             if not re.match(r"\s*(?:os\.getpid\(\)|[\w.]+\.pid)\s*[,)]|[^,\n]*,\s*0\s*\)", args):
                 hits.append(Hit(line_of(text, a + m.start()), "A kill by number in Python that a string holds"))
 
@@ -593,7 +716,9 @@ def python_rules(text, hits):
 
 RUST_TOKEN = re.compile(
     r"""(?P<line>//[^\n]*)|(?P<open>/\*)|(?P<raw>\b[bc]?r(?P<h>\#*)".*?"(?P=h))|(?P<str>"(?:\\.|[^"\\])*")"""
-    r"""|(?P<char>'(?:\\(?:u\{[0-9a-fA-F_]+\}|x[0-9a-fA-F]{2}|.)|[^\\'\n])')""", re.S)
+    r"""|(?P<char>'(?:\\(?:u\{[0-9a-fA-F_]+\}|x[0-9a-fA-F]{2}|.)|[^\\'\n])')""",
+    re.S,
+)
 
 
 def rust_views(text):
@@ -629,17 +754,25 @@ def rust_rules(text, hits):
     for m in re.finditer(r'\bCommand::new\(\s*"(?:[^"\n]*[/\\])?(kill|%s|%s|%s)(?:\.exe)?"' % (TK, PK, KA), plain):
         if m.group(1) != TK:  # The word rule has that one.
             hits.append(Hit(line_of(text, m.start()), "`%s` run as a program" % m.group(1)))
-    external = re.search(r"\bfn\s+killp?g?\s*\(\s*\w+\s*:\s*(?:i32|[\w:]*c_int|[\w:]*pid_t)\b"
-                         r"|\buse\s+libc::[^;]*\bkill", code)
+    external = re.search(
+        r"\bfn\s+killp?g?\s*\(\s*\w+\s*:\s*(?:i32|[\w:]*c_int|[\w:]*pid_t)\b"
+        r"|\buse\s+libc::[^;]*\bkill",
+        code,
+    )
     pattern = r"\blibc::killp?g?\s*\(" + (r"|(?<![\w.:])(?<!fn )killp?g?\s*\(" if external else "")
     for m in re.finditer(pattern, code):
-        if not re.match(r"[^,()]*(?:\([^()]*\))?[^,()]*,\s*0\s*\)", code[m.end():m.end() + 200]):
+        if not re.match(r"[^,()]*(?:\([^()]*\))?[^,()]*,\s*0\s*\)", code[m.end() : m.end() + 200]):
             hits.append(Hit(line_of(text, m.start()), "A signal by number"))
-    if re.search(r"\bOpenProcess\s*\(", code) and not re.search(r"\bGetProcessTimes\b|\bstart(?:ed)?_(?:at|time)\b",
-                                                                code):
+    if re.search(r"\bOpenProcess\s*\(", code) and not re.search(
+        r"\bGetProcessTimes\b|\bstart(?:ed)?_(?:at|time)\b", code
+    ):
         for m in re.finditer(r"(?<!fn )\bTerminateProcess\s*\(", code):
-            hits.append(Hit(line_of(text, m.start()),
-                            "`TerminateProcess` of a process opened by number, in a file that reads no start time"))
+            hits.append(
+                Hit(
+                    line_of(text, m.start()),
+                    "`TerminateProcess` of a process opened by number, in a file that reads no start time",
+                )
+            )
 
 
 def cmd_rules(text, hits):
@@ -658,6 +791,7 @@ RULES = {"ps": ps_rules, "python": python_rules, "rust": rust_rules, "cmd": cmd_
 # ---------------------------------------------------------------------------------------------------------------------
 # The files
 # ---------------------------------------------------------------------------------------------------------------------
+
 
 def tracked(folder):
     if (folder / ".git").exists():
@@ -754,8 +888,10 @@ def check(folder, out=print):
                 gone += 1
                 out("Gone: %s: %s: %s" % (which, file, wanted if wanted is not None else "(its quoted strings)"))
     covered = [sum(v for (w, _), v in used.items() if w == which) for which in ("SOUND", "MENDED")]
-    out("check-kill-by-number: %d files read, %d problem lines, %d lines on SOUND, %d on MENDED, %d entries gone, "
-        "%d files unread." % (count, len(problems), covered[0], covered[1], gone, broken))
+    out(
+        "check-kill-by-number: %d files read, %d problem lines, %d lines on SOUND, %d on MENDED, %d entries gone, "
+        "%d files unread." % (count, len(problems), covered[0], covered[1], gone, broken)
+    )
     if broken or not count:
         return 2
     return 1 if problems else 0
