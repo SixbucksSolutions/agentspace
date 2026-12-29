@@ -1205,8 +1205,8 @@ agentspace-desktop -- pwsh -NoProfile -File build-and-check.ps1 > build.log 2>&1
     1280x720, 1720x1440, 1920x1080 and 3840x2160 were each set on a test host.
   - **Exit 0 means that the desktop has it.** Exit 1 with a line on stderr means that it was not set, and the line says
     why, and whether the host needs a restart. Exit 2 is a wrong shape, such as `1720X1440`.
-  - **It holds** over a sign-in, a restart, a stop and a start, a `sync` and a changed machine size. **A host made anew starts
-    at 1920x1080**, so a project's own set-up SHOULD run the command.
+  - **It holds** over a sign-in, a restart, a stop and a start, a `sync` and a changed machine size, the last of which was
+    not tried. **A host made anew starts at 1920x1080**, so a project's own set-up SHOULD run the command.
   - **It SHOULD be set before the work starts, and not while pictures are taken.** A program that runs already may
     have to be told of the new size by itself, or started again.
   - **When `agentspace-desktop size` alone prints a size and is exit 1, the desktop has another size than the one that was

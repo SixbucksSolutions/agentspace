@@ -13607,9 +13607,11 @@ No lease, state file or operator command holds it.
   screen does not come back within 30 seconds more, the line says that the host MUST be restarted. The command never
   restarts DCV's server. On the test host whose screen 4096 by 480 had turned off, a new start of that server did not
   bring DCV's screen back at once, and a stop and a start of the host did.
-- **It holds over a sign-in, a restart, and a stop and a start:** DCV's server applies the setting at each of its starts, as
-  3840x2160 showed over a restart, and the sign-in's step sets the kept size. A running server does not follow the
-  setting. No setup, `sync` or install writes or deletes the file, which is on `C:`, so a host made anew starts at 1920 by 1080.
+- **It holds over a sign-in, a restart, a stop and a start, a `sync` and a changed machine size:** DCV's server applies the
+  setting at each of its starts, and the sign-in's step sets the kept size. A running server does not follow the setting. No
+  setup, `sync` or install writes or deletes the file, which is on `C:`, so a host made anew starts at 1920 by 1080. **Seen on a
+  GPU host** (2026-12-28): 1280x720, 1720x1440, 1920x1080 and 3840x2160, each over a restart of Windows, which is a sign-in
+  too, and 3840x2160 over a stop and a start. **A changed machine size was not tried**; it is a stop and a start on the same `C:`.
 - **A file that holds anything but such a size is a fault, never no file:** `-Check` is 10 and names it, `-Install` is 1, since
   no restart puts it right, and the desktop has 1920 by 1080 meanwhile. So a full run fails and the lease does not become
   `ready`, and nothing connects through such a lease. Only a hand edit makes such a file. **The project then asks
@@ -13622,8 +13624,8 @@ No lease, state file or operator command holds it.
   the seconds in which that size was tried. A good `size` puts it right too.
 - **`-Check` holds this boot's note to the kept size**, and names both when they differ. A size that was set changes the note
   too, but only one that was right, or wrong for the screen's size alone. `-Check`'s line speaks of the sign-in then as well.
-- **What DCV, Windows and the screens do was seen by hand on a GPU host, with nobody connected** (2026-12-28). Whether a viewer keeps, changes or refuses a
-  size other than 1920 by 1080 was not tried.
+- **All of this was seen with nobody connected** (2026-12-28). Whether a viewer keeps, changes or refuses a size other than
+  1920 by 1080 was not tried.
 
 ### The desktop's private route
 
