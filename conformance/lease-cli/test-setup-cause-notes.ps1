@@ -53,7 +53,6 @@ $script:ScFullThree = 'no-capacity m9g.2xlarge us-east-2c,us-east-2a,us-east-2b'
 $script:ScFullNone = 'no-capacity g6.4xlarge'
 $script:ScCreateWords = 'refused', 'stack-refused', 'bootstrap', 'not-listed', $script:ScFullOne
 $getSec = 'lease-api.md#agentspace-lease-get'
-$createSec = 'lease-api.md#agentspace-lease-create'
 
 # The plants a result MUST fail under, as the end of its name, or nothing. wl6 fails every result that expects a
 # line, and the plain gets alone carry its tag.

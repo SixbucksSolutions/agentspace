@@ -208,7 +208,7 @@ function Test-TjRun {
   $name = "${ts}: ${What}: $Does $Tag"
   Invoke-HpInHome -Name $name -Body {
     param($h, $s)
-    Initialize-GsHome $h $s
+    Initialize-GsHome $h
     Set-TjClient $h $s $Client
     New-Item -ItemType Directory -Force -Path (Assert-ConformancePath -ConformanceHome $h -Path (Split-Path -Parent (Get-HpLeasesFile $h))) | Out-Null
     $with = if ($Answers -is [scriptblock]) { & $Answers $h } else { $Answers }
@@ -254,7 +254,7 @@ if (Get-Selected 'by-key') {
   $name = "${ts}: ${what}: the host is asked for its address, installs Tailscale, a key is made by two requests, the host joins by it, the viewer is checked again after the join, and the log's four lines come before the record (plants ts14-viewer-not-again, ts42-tailscale-by-run-command)"
   Invoke-HpInHome -Name $name -Body {
     param($h, $s)
-    Initialize-GsHome $h $s
+    Initialize-GsHome $h
     Set-TjClient $h $s
     Set-GsScenario $h $s -More @{ tailscale = (Get-TjAnswers); secrets = $TsSecrets }
     $r = Invoke-GsProvision $h $s
@@ -409,7 +409,7 @@ function Test-TjViewerFails {
   $name = "${ts}: ${What}: the run fails as the GPU setup's, exit 1, with gpu failed as the log's last line after the step's own, nothing placed, the record failed and the note's sentence for it $Tag"
   Invoke-HpInHome -Name $name -Body {
     param($h, $s)
-    Initialize-GsHome $h $s -State 'failed'
+    Initialize-GsHome $h -State 'failed'
     Set-TjClient $h $s
     Set-GsScenario $h $s -Gpu $Gpu -More @{ tailscale = (Get-TjAnswers); secrets = $TsSecrets }
     $r = Invoke-GsProvision $h $s -Timeout $Timeout
@@ -457,7 +457,7 @@ function Test-TjRestart {
   $name = "${ts}: ${What}: $Does $Tag"
   Invoke-HpInHome -Name $name -Body {
     param($h, $s)
-    Initialize-GsHome $h $s
+    Initialize-GsHome $h
     Set-TjClient $h $s
     New-Item -ItemType Directory -Force -Path (Assert-ConformancePath -ConformanceHome $h -Path (Split-Path -Parent (Get-HpLeasesFile $h))) | Out-Null
     Set-GsScenario $h $s -Gpu $restartGpu -More @{ tailscale = (Get-TjAnswers (& $Answers $h)); secrets = $TsSecrets }
@@ -538,7 +538,7 @@ if (Get-Selected 'plain-windows') {
   Invoke-HpInHome -Name $name -Body {
     param($h, $s)
     $p = New-HpProblems
-    Initialize-GsHome $h $s -Type 'm8a.4xlarge'
+    Initialize-GsHome $h -Type 'm8a.4xlarge'
     Set-TjClient $h $s
     Set-GsScenario $h $s -Type 'm8a.4xlarge' -More @{ tailscale = (Get-TjAnswers); secrets = $TsSecrets } -Ahead 'none'
     $r = Invoke-GsProvision $h $s

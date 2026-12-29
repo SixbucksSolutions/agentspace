@@ -62,7 +62,6 @@
 
 $ErrorActionPreference = 'Stop'
 $sec = 'operator.md#provision'
-$hr = 'operator.md#the-host-registry-as-the-operator-uses-it'
 $stack = 'agentspace-host-agentspace'
 $alias = 'agentspace-host.agentspace'
 $signInLine = 'If the project has no GitHub token stored (agentspace-operator github-token), sign gh in on this host once, by hand, under a lease: see "Signing in on a new host" in the agentspace README.'

@@ -22,8 +22,8 @@
 # linux/arm64 host, never for an update (pin L2), with the read's failures and the image ID in no
 # printed line for swimcoach's host, a host like any other (D128); stack-parameters.json naming
 # HostName, CaPublicKey or ImageId, lacking SubnetId or VpcId, or missing; -InstanceType for a new and
-# an existing stack; the failures of `cloudformation deploy`; step 5 (the instance ID removed, read,
-# written, `Instance: <id>`); and step 6 (`sync` with deploy's -Host and -Quiet, exit 1 when it fails).
+# an existing stack. The failures of `cloudformation deploy`, step 5 (the instance ID removed, read, written,
+# `Instance: <id>`) and step 6 (`sync`) are test-unmet-host-deploy-registry.ps1's.
 # The box's own deploy cases ended with D128 (E1.0-T05-S01).
 #
 # SAFETY. The harness points USERPROFILE, HOME, LOCALAPPDATA and APPDATA into the throwaway home and
@@ -41,7 +41,6 @@
 $ErrorActionPreference = 'Stop'
 $signIn = "agentspace: AWS sign-in has expired. Run 'aws login --remote' and open its link in a fresh Incognito window, then retry."
 $templatePattern = 're:\\\.agentspace\\operator\\[0-9a-f]{32}\\agentspace\.yaml$'
-$deployFailed = 'agentspace: Stack deploy failed; see the stack events in the console.'
 
 # The `cloudformation deploy` call of Calls by command, as a list of arguments: the stack's name, the
 # template in the command's own folder, the capability, the empty-change-set flag, the tag, then the

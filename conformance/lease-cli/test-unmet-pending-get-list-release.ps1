@@ -346,7 +346,6 @@ $lab = $null
 try {
   $lab = New-ConformanceHome
   $scRec = New-PgHostRecord 'swimcoach' 'ready'
-  $hostsPath = Join-Path $lab.UserProfile '.agentspace\hosts.json'
 
   # ---- C11 and C12: a get of a pending lease on a ready host ------------------------------------------------
   foreach ($v in @(@{ Name = 'absent'; Minutes = $null }, @{ Name = '10 minutes old'; Minutes = -10 })) {

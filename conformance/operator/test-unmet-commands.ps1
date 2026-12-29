@@ -199,9 +199,10 @@ try {
       [IO.File]::WriteAllText((Assert-ConformancePath -ConformanceHome $h -Path $hostsFile), $hostsJson)
     }
     # Sets the answer of one call, or of the ssh ($Key 'ssh'): standard output, standard error, exit code.
-    function Set-Answer([string]$Key, [string]$Out = $null, [string]$Err = $null, $Code = $null) {
-      if ($null -ne $Out) { [IO.File]::WriteAllText((Assert-ConformancePath -ConformanceHome $h -Path (Join-Path $ansDir "$Key.out")), $Out) }
-      if ($null -ne $Err) { [IO.File]::WriteAllText((Assert-ConformancePath -ConformanceHome $h -Path (Join-Path $ansDir "$Key.err")), $Err) }
+    # What is not given is written empty, so that nothing is left of an earlier answer. An exit code stays until another is given.
+    function Set-Answer([string]$Key, [string]$Out = '', [string]$Err = '', $Code = $null) {
+      [IO.File]::WriteAllText((Assert-ConformancePath -ConformanceHome $h -Path (Join-Path $ansDir "$Key.out")), $Out)
+      [IO.File]::WriteAllText((Assert-ConformancePath -ConformanceHome $h -Path (Join-Path $ansDir "$Key.err")), $Err)
       if ($null -ne $Code) { [IO.File]::WriteAllText((Assert-ConformancePath -ConformanceHome $h -Path (Join-Path $ansDir "$Key.code")), [string]$Code) }
     }
     # The answers of a healthy host: every call succeeds with a document of the form the spec reads.

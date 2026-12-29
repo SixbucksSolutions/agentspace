@@ -341,6 +341,7 @@ function Clear-BdReceipt {
 
 # DPAPI in user scope with no entropy, the form bot.json holds: lowercase hex of the protected UTF-16LE text.
 function New-BdBlobHex {
+  [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSAvoidUsingConvertToSecureStringWithPlainText', '', Justification = 'The token is made up, and a fake of what localswim stores.')]
   param([Parameter(Mandatory)][string]$Plain)
   $secure = ConvertTo-SecureString -String $Plain -AsPlainText -Force
   return (ConvertFrom-SecureString -SecureString $secure).ToLowerInvariant()
@@ -809,7 +810,7 @@ Use-BdLab -Name 'the controls' -Body {
   $handler = [Net.Http.HttpClientHandler]::new(); $handler.UseProxy = $false; $handler.AllowAutoRedirect = $false
   $client = [Net.Http.HttpClient]::new($handler); $client.Timeout = [TimeSpan]::FromSeconds(30)
   $status = 0
-  try { $status = [int]($client.PostAsync("http://127.0.0.1:$($ctx.Cur.Port)$script:BdApi/boards/$script:BdB1?view=summary", [Net.Http.StringContent]::new('')).GetAwaiter().GetResult().StatusCode) } catch { $status = -1 } finally { $client.Dispose() }
+  try { $status = [int]($client.PostAsync("http://127.0.0.1:$($ctx.Cur.Port)$script:BdApi/boards/${script:BdB1}?view=summary", [Net.Http.StringContent]::new('')).GetAwaiter().GetResult().StatusCode) } catch { $status = -1 } finally { $client.Dispose() }
   $lines = Get-BdNewLog -Ctx $ctx
   $p = New-BdProblems
   if ($status -ne 405) { $p.Add("The stand-in answered a POST with status $status, not 405") }
@@ -865,7 +866,6 @@ $script:BdCreateHelp = "Run 'agentspace lease create --help'."
 function New-BdDescriptionCases {
   $f = $script:BdFence
   $pa = $script:BdPA
-  $ok = New-BdPlan -Turns @((New-BdOkTurn))
   $cases = [System.Collections.Generic.List[object]]::new()
   $add = { param($Name, $Description, $Why) $cases.Add(@{ Name = $Name; Description = $Description; Why = $Why }) }
   # The line rules: no block, two, near misses, a block never closed.
@@ -945,7 +945,6 @@ Use-BdLab -Name 'the refusals' -Body {
   $cards['500'] = New-BdCard -Description (New-BdDescription -Plan $deepDeep)
   Start-BdBoard -Ctx $ctx -Key 'refusals' -Fixture (New-BdFixture -Cards $cards) | Out-Null
   Set-BdGoodCredential -Ctx $ctx
-  $port = $ctx.Cur.Port
   # The markers of the members the client has no use for, found by one GET of the case's own.
   $ctx.Markers = Get-BdMarkersOf -View (Get-BdTicketView -Ctx $ctx -Ticket '52')
   [void](Get-BdNewLog -Ctx $ctx)
@@ -1316,7 +1315,6 @@ Use-BdLab -Name 'the equal leases' -Body {
 
 Use-BdLab -Name 'the answers' -Body {
   param($ctx)
-  $lab = $ctx.Lab
   $bd = $script:BdB1
   $cards = [ordered]@{ '52' = (New-BdCard -Description (New-BdDescription -Plan $script:BdPA)) }
   $line52 = Get-BdTicketLine -Board $bd -Ticket '52'
@@ -1464,7 +1462,6 @@ Use-BdLab -Name 'the credential cases' -Body {
   Start-BdBoard -Ctx $ctx -Key 'credential' -Fixture (New-BdFixture -Cards $cards) | Out-Null
   $prefix = 'lease-api.md#the-board-read: '
   $good = if ($script:BdDpapiOk) { Get-BdTokenHex } else { 'aa' }
-  $setBot = { param($l, $text) Set-BdBotText -Lab $l -Text $text }
   Test-BdCredentialCase -Ctx $ctx -Name "${prefix}A credential_directory with no bot.json is a credential that could not be read, and no request" -Make { param($l) New-Item -ItemType Directory -Force -Path (Assert-ConformancePath -ConformanceHome $l -Path (Get-BdCredDir $l)) | Out-Null }
   Test-BdCredentialCase -Ctx $ctx -Name "${prefix}A credential_directory that does not exist is a credential that could not be read, and no request" -Make { param($l) }
   Test-BdCredentialCase -Ctx $ctx -Name "${prefix}A bot.json that is a folder is a credential that could not be read, and no request" -Make { param($l) New-Item -ItemType Directory -Force -Path (Assert-ConformancePath -ConformanceHome $l -Path (Get-BdBotPath $l)) | Out-Null }

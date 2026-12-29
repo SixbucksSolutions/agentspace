@@ -559,14 +559,14 @@ try {
     if ($c.Then -ceq 'ready' -and ($r.Json -isnot [hashtable] -or $r.Json['state'] -cne 'ready')) { $p.Add("The lease's state is not ready") }
     if (@(Get-PvStartedLines $runs).Count -ne $started) { $p.Add('A second provisioning run was started') }
     Complete-ConformanceCheck -Name "$id ($script:MdCreate): after it, a create with no disk $($c.Say) is $($c.ThenSay) (no plant: none made for row 1)" -Problems $p
-    Clear-PvCleanup -Lab $lab
+    Clear-PvCleanup
   }
 } catch {
   Write-ConformanceResult -Name 'test-disk.ps1: The check ran to its end without an unexpected error' -Status FAIL -Reason "$(ConvertTo-ConformanceMasked $_.Exception.Message) at line $($_.InvocationInfo.ScriptLineNumber)"
 } finally {
   [Environment]::CurrentDirectory = $savedCwd
   if ($lab) {
-    try { Clear-PvCleanup -Lab $lab } catch { }
+    try { Clear-PvCleanup } catch { }
     Remove-ConformanceHome -ConformanceHome $lab
   }
 }

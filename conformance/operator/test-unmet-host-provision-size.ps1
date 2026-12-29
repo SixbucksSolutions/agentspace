@@ -54,6 +54,8 @@
 # the stand-ins it started, by that handle alone.
 #
 # Run as: pwsh -NoProfile -File conformance/operator/test-unmet-host-provision-size.ps1
+[Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseDeclaredVarsMoreThanAssignments', 'stack', Justification = 'The windows/amd64 cases set it for the functions of gpu-setup-common.ps1, which read it')]
+param()
 . (Join-Path $PSScriptRoot 'gpu-setup-common.ps1')
 # gpu-setup-common.ps1, which dot-sources host-provision-common.ps1, sets $stack to the windows/amd64 host's. This
 # file's own cases are linux/arm64's, and its windows/amd64 ones set it back in their own scope.
@@ -119,7 +121,7 @@ function Format-SzCanon($V) {
   if ($V -is [System.Collections.IEnumerable] -and $V -isnot [string]) { return '[' + ((@($V) | ForEach-Object { Format-SzCanon $_ }) -join ',') + ']' }
   ConvertTo-Json -InputObject $V -Compress
 }
-function Get-SzLeaseRecord($H, [string]$Dir, [string]$Id) {
+function Get-SzLeaseRecord([string]$Dir, [string]$Id) {
   $f = Join-Path $Dir 'leases.json'
   if (-not (Test-Path -LiteralPath $f -PathType Leaf)) { return $null }
   try { foreach ($r in (ConvertFrom-Json -InputObject ([IO.File]::ReadAllText($f)) -AsHashtable -DateKind String).leases) { if ($r['id'] -ceq $Id) { return $r } } } catch { }
@@ -625,9 +627,7 @@ function Test-SzPlace($C) {
     $byId = @{}; foreach ($x in $seeds) { $byId[$x['id']] = $x }
     foreach ($n in @($C.Foreign)) { Write-HpFile -H $h -Path (Get-HpAliasFile $h (Get-SzAlias $n)) -Text "# a person's own file`nHost mine`n" }
     Set-HpScenario -H $h -S $s -LockProject 'agentspace' -Scenario @{ aws = (Get-SzAws 'exists' $C.ReadBack); rules = @(); locks = (Get-SzLocks $h $stateDir) }
-    $t0 = [DateTime]::UtcNow
     $r = Invoke-HpOperator -H $h -S $s -Arguments @('provision', '-Host', 'agentspace')
-    $t1 = [DateTime]::UtcNow
     $calls = @(Get-HpCalls $s)
     $log = Read-HpLog $h 'agentspace'
     $lines = Get-HpLines $r.Stderr
@@ -658,11 +658,11 @@ function Test-SzPlace($C) {
 
     $p = New-HpProblems
     foreach ($n in @($C.Placed)) {
-      $rec = Get-SzLeaseRecord $h $stateDir (Get-SzId $n)
+      $rec = Get-SzLeaseRecord $stateDir (Get-SzId $n)
       if ($null -eq $rec -or $rec['state'] -cne 'ready' -or -not $rec.ContainsKey('expires_at') -or -not $rec.ContainsKey('ssh')) { $p.Add("Lease $n is not placed ready") }
     }
     foreach ($n in @($C.Refused)) {
-      $rec = Get-SzLeaseRecord $h $stateDir (Get-SzId $n)
+      $rec = Get-SzLeaseRecord $stateDir (Get-SzId $n)
       if ($null -eq $rec -or $rec['state'] -cne 'unsatisfiable') { $p.Add("Lease $n is not unsatisfiable"); continue }
       $rs = @($rec['reasons'])
       if ($rs.Count -ne 1 -or $rs[0]['code'] -cne 'no_capacity') { $p.Add("Lease $n does not hold exactly the one reason no_capacity") }
@@ -671,7 +671,7 @@ function Test-SzPlace($C) {
       foreach ($k in 'id', 'project', 'platform', 'profile', 'size', 'memory_gib', 'ttl_seconds', 'created_at', 'driver') { if ((Format-SzCanon $rec[$k]) -cne (Format-SzCanon $byId[(Get-SzId $n)][$k])) { $p.Add("Lease $n's $k changed"); break } }
     }
     foreach ($n in @($C.Same)) {
-      $rec = Get-SzLeaseRecord $h $stateDir (Get-SzId $n)
+      $rec = Get-SzLeaseRecord $stateDir (Get-SzId $n)
       if ($null -eq $rec -or (Format-SzCanon $rec) -cne (Format-SzCanon $byId[(Get-SzId $n)])) { $p.Add("Lease $n's record changed: it MUST be left as it was") }
     }
     $rec = Get-HpRecord $h 'agentspace'
@@ -855,7 +855,7 @@ function Add-RzNoSshProblem($P, $Calls) {
   if ($n -gt 0) { $P.Add("$n ssh or scp calls were made") }
 }
 function Add-RzLeaseProblem($P, $H, [int]$N, [string]$State = 'ready') {
-  $l = Get-SzLeaseRecord $H $H.StateDir (Get-SzId $N)
+  $l = Get-SzLeaseRecord $H.StateDir (Get-SzId $N)
   if ($null -eq $l -or $l['state'] -cne $State) { $P.Add("Lease $N is not $State") }
 }
 # Neither full_run_at nor fingerprint in the record given.
@@ -889,8 +889,8 @@ function Stop-RzAtHook($H, $S, [string]$Hook) {
   try {
     $process.StandardInput.Close()
     $out = [IO.MemoryStream]::new(); $err = [IO.MemoryStream]::new()
-    $t1 = $process.StandardOutput.BaseStream.CopyToAsync($out)
-    $t2 = $process.StandardError.BaseStream.CopyToAsync($err)
+    $null = $process.StandardOutput.BaseStream.CopyToAsync($out)
+    $null = $process.StandardError.BaseStream.CopyToAsync($err)
     $flag = Join-Path $S.Dir "hook-$Hook.reached"
     $until = [DateTime]::UtcNow.AddSeconds(150)
     while (-not (Test-Path -LiteralPath $flag) -and -not $process.HasExited -and [DateTime]::UtcNow -lt $until) { Start-Sleep -Milliseconds 100 }
@@ -1091,7 +1091,7 @@ function Get-RzAhead([string]$Type) { if ($Type -clike 'g6*') { 'sent' } else { 
 # The first run of a Windows home, a full one, on a host of $Type with no fingerprint and no lease. Returns the
 # registry it left.
 function Invoke-RzWinFirstRun($H, $S, [string]$Type) {
-  Initialize-GsHome $H $S -Type $Type
+  Initialize-GsHome $H -Type $Type
   Set-GsScenario $H $S -Type $Type -Ahead (Get-RzAhead $Type)
   $r = Invoke-GsProvision $H $S
   $text = [IO.File]::ReadAllText((Get-HpHostsFile $H))

@@ -43,7 +43,6 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $af = 'operator.md#aws-failures'
-$pw = 'operator.md#the-patch-wait'
 $pv = 'operator.md#provision'
 $uw = 'operator.md#what-up-waits-for'
 $cd = 'operator.md#what-a-caller-sees-d1-card-0087'
@@ -179,7 +178,7 @@ function Set-RcProvisionScenario {
   Set-HpScenario -H $H -S $S -LockProject 'agentspace' -Scenario @{ aws = $aws; rules = $Rules }
 }
 function Initialize-RcProvisionHome {
-  param($H, $S, [switch]$Ready)
+  param($H, [switch]$Ready)
   $records = @()
   if ($Ready) { $records = @((New-HpRecord 'agentspace' 'ready' $hostId '2026-01-01T00:00:00Z')) }
   Initialize-HpHome -H $H -HostsText (Get-HpHostsText -BoxId $swId -Records $records)
@@ -348,7 +347,7 @@ if (Get-Selected 'note-removed') {
   $name = "${pv}: the next provisioning run that succeeds removes the run-refused note of the run before it (plant rc11-note-kept)"
   Invoke-HpInHome -Name $name -Body {
     param($h, $s)
-    Initialize-RcProvisionHome $h $s
+    Initialize-RcProvisionHome $h
     Write-HpFile -H $h -Path (Get-NotePath $h) -Text "2026-01-01T00:00:00Z AWS refused a command that sets this host up.`n"
     Set-RcProvisionScenario $h $s
     $r = Invoke-HpOperator -H $h -S $s -Arguments @('provision', '-Host', 'agentspace') -Timeout 180
@@ -362,7 +361,7 @@ if (Get-Selected 'note-early') {
   $name = "${pv}: a provisioning run that fails for another reason, its bootstrap, replaces an older run-refused note with one of the bootstrap cause, new in time (plants rc12-note-any-failure, sn1-only-refused)"
   Invoke-HpInHome -Name $name -Body {
     param($h, $s)
-    Initialize-RcProvisionHome $h $s
+    Initialize-RcProvisionHome $h
     Write-HpFile -H $h -Path (Get-NotePath $h) -Text "2026-01-01T00:00:00Z AWS refused a command that sets this host up.`n"
     Set-RcProvisionScenario $h $s -Rules @(@{ kind = 'ssh'; class = 'setup'; lines = @(Get-HpSetupLines -FailAt 'bootstrap' -Why 'it ended with exit code 7') })
     $t0 = [DateTime]::UtcNow
@@ -379,7 +378,7 @@ if (Get-Selected 'quick-refused') {
   $name = "${pv}: a quick start whose patch check is refused in its result, through the profile, goes on: it records the host ready, leaves no note, and its warning is one quick warning reason= line of the log (plants rc1-no-profile, rc4-result-not-refused, rc14-up-fails, rc37-read-carries-role, rc42-quick-warning-unlogged)"
   Invoke-HpInHome -Name $name -Body {
     param($h, $s)
-    Initialize-RcProvisionHome $h $s -Ready
+    Initialize-RcProvisionHome $h -Ready
     Set-RcSettings $h
     Set-RcProvisionScenario $h $s -Ready
     $first = Invoke-HpOperator -H $h -S $s -Arguments @('provision', '-Host', 'agentspace') -Timeout 180

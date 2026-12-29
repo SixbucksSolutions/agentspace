@@ -17,14 +17,14 @@
 $ErrorActionPreference = 'Stop'
 
 # Made-up instance IDs. None matches i-0[0-9a-f]{8,16}, and none is a real instance.
-$HpIdBox = 'i-1234567890abcdef0'
-$HpIdOther = 'i-fedcba9876543210f'
-$HpIdOther2 = 'i-bbbb2222cccc3333d'
-$HpIdThird = 'i-abcdef1234567890a'
-$HpIdFailed = 'i-aaaa1111bbbb2222c'
-$HpIdSpare = 'i-cccc3333dddd4444e'
+$script:HpIdBox = 'i-1234567890abcdef0'
+$script:HpIdOther = 'i-fedcba9876543210f'
+$script:HpIdOther2 = 'i-bbbb2222cccc3333d'
+$script:HpIdThird = 'i-abcdef1234567890a'
+$script:HpIdFailed = 'i-aaaa1111bbbb2222c'
+$script:HpIdSpare = 'i-cccc3333dddd4444e'
 $HpCouldNotReach = 'agentspace: Could not reach the host. Set AGENTSPACE_DIAGNOSTIC=1 and connect again to see why.'
-$HpSeamSec = 'operator.md#the-test-seam'
+$script:HpSeamSec = 'operator.md#the-test-seam'
 
 # ---- Problems, as test-unmet-proxy-steps.ps1 reports them ----
 function New-HpProblems { , [System.Collections.Generic.List[string]]::new() }

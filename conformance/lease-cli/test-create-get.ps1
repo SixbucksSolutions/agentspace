@@ -297,7 +297,7 @@ try {
   # --- An unsatisfiable lease: no CA is needed, and no credential is issued -------------------------
   # v0.12 (lease-api.md#platform, D98): linux/amd64 is a supported platform now, where xxl alone would be unsupported, so the
   # platform no backend supports here is windows/arm64, which lists unsupported_platform then unsupported_size (driver.md#what-it-supports).
-  $u =Invoke-AgentspaceCli -ConformanceHome $h -Arguments @('lease', 'create', '--project', 'test-create', '--platform', 'windows/arm64', '--size', 'xxl')
+  $u = Invoke-AgentspaceCli -ConformanceHome $h -Arguments @('lease', 'create', '--project', 'test-create', '--platform', 'windows/arm64', '--size', 'xxl')
   $made++
   $ua = $u.Json
   $p = Get-ConformanceSuccessProblems -Run $u

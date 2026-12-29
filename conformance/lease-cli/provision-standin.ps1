@@ -85,7 +85,6 @@ if ($sleep -gt 0) { Start-Sleep -Seconds $sleep }
 # Disposes every lock stream a check holds, and stops every stand-in still running by its recorded PID,
 # so that no process keeps the throwaway home's folders open when the home is removed.
 function Clear-PvCleanup {
-  param($Lab)
   foreach ($item in @($script:PvCleanup)) {
     if ($item -is [IO.FileStream]) { try { $item.Dispose() } catch { } }
   }
@@ -124,7 +123,7 @@ function Use-PvLab {
     Write-ConformanceResult -Name $Name -Status FAIL -Reason "It threw: $why at line $($_.InvocationInfo.ScriptLineNumber)"
   } finally {
     [Environment]::CurrentDirectory = $savedCwd
-    if ($lab) { Clear-PvCleanup -Lab $lab }
+    if ($lab) { Clear-PvCleanup }
     if ($lab) { Remove-ConformanceHome -ConformanceHome $lab }
   }
 }

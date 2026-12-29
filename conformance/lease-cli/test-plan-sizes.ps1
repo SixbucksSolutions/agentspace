@@ -93,7 +93,7 @@ function Use-PlLab {
     Write-ConformanceResult -Name $Name -Status FAIL -Reason "It threw: $why at line $($_.InvocationInfo.ScriptLineNumber)"
   } finally {
     [Environment]::CurrentDirectory = $savedCwd
-    if ($lab) { Clear-PvCleanup -Lab $lab }
+    if ($lab) { Clear-PvCleanup }
     if ($lab) { Remove-ConformanceHome -ConformanceHome $lab }
   }
 }

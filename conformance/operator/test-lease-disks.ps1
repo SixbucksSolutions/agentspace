@@ -100,7 +100,8 @@ function New-LdVolume($Pf, [int]$N, [string]$Name, [int]$Gib, [int]$Iops = 16000
 # The volumes the stand-in holds, with the instance, its zone and its device names; $Changes is a volume's last
 # change by its ID, as describe-volumes-modifications gives it.
 function Set-LdVolumes($H, $S, [object[]]$Volumes = @(), [hashtable]$Changes = @{}) {
-  $devices = @('/dev/sda1') + @($Volumes | Where-Object { $_['instance'] } | ForEach-Object -Begin { $d = 0 } -Process { "/dev/sd$([char]([int][char]'f' + $d))"; $d++ })
+  $attached = @($Volumes | Where-Object { $_['instance'] }).Count
+  $devices = @('/dev/sda1') + @(for ($d = 0; $d -lt $attached; $d++) { "/dev/sd$([char]([int][char]'f' + $d))" })
   Write-HpFile -H $H -Path (Join-Path $S.Dir 'ec2-disks.json') -Text (ConvertTo-Json -Compress -Depth 8 -InputObject @{ zone = $zone; devices = $devices; volumes = @($Volumes); changes = $Changes; next = 0 })
 }
 function Get-LdVolumes($S) {
@@ -263,8 +264,8 @@ function Stop-LdAtHook($H, $S, $Pf, [string]$Hook) {
   try {
     $process.StandardInput.Close()
     $out = [IO.MemoryStream]::new(); $err = [IO.MemoryStream]::new()
-    $t1 = $process.StandardOutput.BaseStream.CopyToAsync($out)
-    $t2 = $process.StandardError.BaseStream.CopyToAsync($err)
+    $null = $process.StandardOutput.BaseStream.CopyToAsync($out)
+    $null = $process.StandardError.BaseStream.CopyToAsync($err)
     $flag = Join-Path $S.Dir "hook-$Hook.reached"
     $until = [DateTime]::UtcNow.AddSeconds(150)
     while (-not (Test-Path -LiteralPath $flag) -and -not $process.HasExited -and [DateTime]::UtcNow -lt $until) { Start-Sleep -Milliseconds 100 }

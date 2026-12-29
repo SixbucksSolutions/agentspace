@@ -328,8 +328,6 @@ $pairRefusal = 'agentspace: Platform ''{0}'' is not an os/arch pair. Give one as
 Invoke-HostFile -FileName 'test-unmet-platform-flag.ps1' -Body {
   param($fx)
   $idA = $script:IdA; $idB = $script:IdB; $idBox = $script:IdBox
-  $arm = 'agentspace-host-agentspace'
-  $amd = 'agentspace-linux-amd64-host-agentspace'
   # swimcoach's host, an arm64 host and the same project's amd64 host, each running and long launched, each
   # with its stack answering and its instance ID.
   $seedAll = {
@@ -348,7 +346,6 @@ Invoke-HostFile -FileName 'test-unmet-platform-flag.ps1' -Body {
         'cloudformation describe-stacks agentspace-host-swimcoach' = @(New-Step (New-StackDoc -StackName 'agentspace-host-swimcoach' -Id $script:IdBox))
       })
   }
-  $statusB = { param([string]$Id) Get-StatusLines $Id }
   $platformLine = 'Platform  linux/amd64'
 
   # ============ W1: -Platform linux/arm64 changes nothing ============

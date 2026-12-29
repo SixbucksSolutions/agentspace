@@ -354,7 +354,7 @@ function Get-PeFitsProblems {
   if ($doc -isnot [hashtable]) { return , $p }
   $script:PeLeases++
   if ($doc['state'] -cne 'unsatisfiable') { $p.Add("The state is '$($doc['state'])', not unsatisfiable") }
-  $codes =@($doc['reasons'] | Where-Object { $null -ne $_ } | ForEach-Object { [string]$_['code'] })
+  $codes = @($doc['reasons'] | Where-Object { $null -ne $_ } | ForEach-Object { [string]$_['code'] })
   if (($codes -join ',') -cne 'no_capacity') { $p.Add("The reasons are [$($codes -join ', ')], not [no_capacity]: a plan a size holds is judged by the driver as a --size lease is") }
   if ($Size -and $doc['size'] -cne $Size) { $p.Add("The size is '$($doc['size'])', not $Size") }
   foreach ($x in (Get-PeSizedForProblems -Doc $doc -Turn $Turn -Agents $Agents -PlanName $PlanName)) { $p.Add($x) }
@@ -709,7 +709,7 @@ try {
   if ($script:PeSeen.Count -lt 100) { $p.Add("Only $($script:PeSeen.Count) error documents were seen, so nothing shows that the refusals were answered") }
   Complete-PeCheck -Name 'lease-api.md#agentspace-lease-create: No create of the refusals started a provisioning run' -Problems $p
   [Environment]::CurrentDirectory = $savedCwd
-  Clear-PvCleanup -Lab $h1
+  Clear-PvCleanup
   Remove-ConformanceHome -ConformanceHome $h1
   $h1 = $null
 
@@ -883,7 +883,7 @@ try {
   if ($script:PeLeases -lt 30) { $p.Add("Only $($script:PeLeases) lease documents were read, so nothing shows that the creates were answered") }
   Complete-PeCheck -Name 'lease-api.md#agentspace-lease-create: No create that was answered plan_too_large or accepted a plan started a provisioning run' -Problems $p
   [Environment]::CurrentDirectory = $savedCwd
-  Clear-PvCleanup -Lab $h2
+  Clear-PvCleanup
   Remove-ConformanceHome -ConformanceHome $h2
   $h2 = $null
 } catch {
@@ -892,7 +892,7 @@ try {
   [Environment]::CurrentDirectory = $savedCwd
   foreach ($lab in @($h1, $h2)) {
     if ($lab) {
-      try { Clear-PvCleanup -Lab $lab } catch { }
+      try { Clear-PvCleanup } catch { }
       Remove-ConformanceHome -ConformanceHome $lab
     }
   }

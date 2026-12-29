@@ -88,13 +88,13 @@ namespace AgentspaceTestHosts
 }
 
 # The projects the cases name: the box's, <p> (a host of its own), and <q>, a project that may have no
-# record in the registry (keeper.md, "Conformance cases for a host per project").
-$boxProject = 'swimcoach'
+# record in the registry (keeper.md, "Conformance cases for a host per project"). The case files read these four.
+$script:boxProject = 'swimcoach'
 # Swimcoach's record is an ordinary host's: its holder's record is board-holder.swimcoach.json and its log
 # field is host=swimcoach, as any host's are (keeper.md, D128).
-$pProject = 'agentspace'
-$qProject = 'zeta'
-$farFuture = '2099-01-01T00:00:00Z'
+$script:pProject = 'agentspace'
+$script:qProject = 'zeta'
+$script:farFuture = '2099-01-01T00:00:00Z'
 
 $script:caseId = ''
 $script:caseSpec = 'keeper.md'

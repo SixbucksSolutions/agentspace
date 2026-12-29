@@ -45,7 +45,7 @@ function Set-CcLeasesDeny($Lab, [string]$Folder, [bool]$On) {
   $full = Assert-ConformancePath -ConformanceHome $Lab -Path $Folder
   $sid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
   $icacls = Join-Path $env:SystemRoot 'System32\icacls.exe'
-  if ($On) { $out = & $icacls (Assert-ConformancePath -ConformanceHome $Lab -Path $full) /deny "*${sid}:(OI)(CI)(DE,DC)" 2>&1 } else { $out = & $icacls (Assert-ConformancePath -ConformanceHome $Lab -Path $full) /remove:d "*$sid" 2>&1 }
+  if ($On) { $null = & $icacls (Assert-ConformancePath -ConformanceHome $Lab -Path $full) /deny "*${sid}:(OI)(CI)(DE,DC)" 2>&1 } else { $null = & $icacls (Assert-ConformancePath -ConformanceHome $Lab -Path $full) /remove:d "*$sid" 2>&1 }
   if ($LASTEXITCODE -ne 0) { throw "icacls failed with exit code $LASTEXITCODE" }
 }
 
@@ -99,13 +99,13 @@ try {
       $blocker = Join-Path $lab.SshDir 'agentspace.d'
       [IO.File]::WriteAllText((Assert-ConformancePath -ConformanceHome $lab -Path $blocker), "not a folder`n")
       $stateBefore = Get-CcStateCanonical $lab
-      $sshBefore = (Get-CcFileNames $lab.SshDir) -join '|'
+      $sshBefore = @(Get-CcFileNames $lab.SshDir)
 
       $denied = $true
       Set-CcLeasesDeny $lab $leases $true
       $run = Invoke-CcLease $lab @('create', '--project', 'cleanup')
       $left = @(Get-CcLeftovers $leases)
-      $sshAfter = Get-CcFileNames $lab.SshDir
+      $sshAfter = @(Get-CcFileNames $lab.SshDir)
       $stateAfter = Read-CcState $lab
       $blockerSame = (Get-Content -LiteralPath $blocker -Raw) -ceq "not a folder`n"
       Set-CcLeasesDeny $lab $leases $false
@@ -151,9 +151,10 @@ try {
         if ((ConvertTo-CcCanonical $seedBefore[0]) -cne (ConvertTo-CcCanonical $seedAfter[0])) { return 'The seed lease record changed.' }
         if (-not $blockerSame) { return 'The file in the way was changed.' }
         # The ssh folder MAY gain the Include line's config and a dated backup of it, and nothing else.
-        $extra = @($sshAfter | Where-Object { $_ -cne 'agentspace.d' -and $_ -notlike 'config*' })
+        $extra = @($sshAfter | Where-Object { $sshBefore -cnotcontains $_ -and $_ -notlike 'config*' })
         if ($extra.Count -gt 0) { return "$($extra.Count) unexpected entries are in the ssh folder." }
-        if ($sshAfter -cnotcontains 'agentspace.d') { return 'The file in the way is gone.' }
+        $gone = @($sshBefore | Where-Object { $sshAfter -cnotcontains $_ })
+        if ($gone.Count -gt 0) { return "$($gone.Count) entries of the ssh folder are gone." }
         $true
       }
       Test-Cc "$sec`: A later create is not blocked by what the failed one left (state.md#creation-in-order)" {

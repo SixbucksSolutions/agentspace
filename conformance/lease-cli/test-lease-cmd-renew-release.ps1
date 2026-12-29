@@ -74,7 +74,6 @@ try {
     $d1 = $r1.Doc
     Test-Cc "$renew`: Setup, a ready lease is made by create" { if ($r1.Ok) { $true } else { "The create gave $(Format-CcRun $r1.Run)" } }
     $f1 = Get-CcLeaseFacts $lab $d1
-    $cert1 = if ($d1) { Get-CcCertificate (Join-Path $f1.Dir 'id_ed25519-cert.pub') } else { $null }
     if ($d1) { Wait-CcPast (Get-CcIssue $d1) }
     $recBefore1 = Get-CcRecord $lab $f1.Id
     $t0 = Get-CcNowSecond

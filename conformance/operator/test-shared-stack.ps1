@@ -130,8 +130,6 @@ Invoke-HostFile -FileName 'test-shared-stack.ps1' -Body {
   $stack = $platforms['linux/arm64'].Stack
   $noInstanceId = "agentspace: Stack '$stack' has no InstanceId output."
   $deploying = "Deploying stack '$stack' in us-east-2..."
-  $absent = New-Step '' (Get-DoesNotExist $stack) 254
-  $noOutput = New-Step (New-StackDoc -StackName $stack)
 
   # The record of a host not yet made, holding what a full run leaves (full_run_at and fingerprint), which step 4 of
   # every deploy removes before cloudformation deploy, so that the registry shows whether a call came before that write.

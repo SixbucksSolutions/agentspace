@@ -41,7 +41,6 @@
 $ErrorActionPreference = 'Stop'
 $sec = 'operator.md#provision'
 $cmd = 'operator.md#command-line'
-$hr = 'operator.md#the-host-registry-as-the-operator-uses-it'
 $leaseId = '11111111-1111-4111-8111-111111111111'
 $oldTime = '2026-01-01T00:00:00Z'
 $already = "A provisioning run for 'agentspace' is already running."
@@ -193,6 +192,7 @@ Invoke-HpInHome -Name "${sec}: the order of step 1, the log and the lock" -Body 
   $p = New-HpProblems
   Add-HpRunProblems $p $r 1
   if ($r.Stderr -notmatch '^agentspace: Cannot open the provisioning log ') { $p.Add('With a log that cannot be opened and a lock held, the message is not the log''s: the log is opened first') }
+  Add-NothingWrittenProblems $p $h $s $hostsBefore $leasesBefore
   Write-HpProblems "${sec}: the log is opened before the lock is taken: a log that cannot be opened is reported before a held lock (step 2)" $p
 
   # Step 1 comes before the log: an unlisted project is refused though its log's path is a folder.
@@ -204,6 +204,7 @@ Invoke-HpInHome -Name "${sec}: the order of step 1, the log and the lock" -Body 
   if ($r.Stderr -notmatch '^agentspace: Project ''zebra'' has no host and is not in ') { $p.Add('The message is not the refusal of an unlisted project: step 1 comes before the log') }
   if (-not (Test-HpFreeLock (Get-HpLockFile $h 'zebra'))) { $p.Add('A lock of the refused project is still held') }
   if (-not (Test-Path -LiteralPath $zebraLog -PathType Container)) { $p.Add('The folder at the log''s path was removed or replaced') }
+  Add-NothingWrittenProblems $p $h $s $hostsBefore $leasesBefore
   Write-HpProblems "${sec}: the project list is checked before the log is opened: an unlisted project is refused, its log never touched and no lock left held (step 1, then step 2)" $p
 }
 

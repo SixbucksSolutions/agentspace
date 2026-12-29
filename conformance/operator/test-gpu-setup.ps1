@@ -91,7 +91,7 @@ if (Get-Selected 'all-there') {
   $name = "${gs}: a full run of a ready g6.4xlarge Windows host that no lease holds, whose three parts work, sends the ahead command that fetches alone, once, with 30 seconds to be delivered, after the deploy and before the set-up, asks for its end once, checks each part once, and the viewer once more after the Tailscale step, installs and restarts nothing of the setup, logs gpu ahead after start done and again after gpu begun gpu=l4, and records the host ready (plants gs11-no-gpu-step, gs21-no-ahead, gs22-ahead-installs-ready, gs37-ahead-delivery-300)"
   Invoke-HpInHome -Name $name -Body {
     param($h, $s)
-    Initialize-GsHome $h $s
+    Initialize-GsHome $h
     Set-GsScenario $h $s
     $r = Invoke-GsProvision $h $s
     $calls = @(Get-HpCalls $s)
@@ -122,7 +122,7 @@ if (Get-Selected 'one-restart') {
   $name = "${gs}: a part that is missing and asks for a restart is installed alone, the Tailscale step's work is done next, then the boot marked, the host restarted once, the new boot waited for past no answer and the old boot, its patch run waited for and all three checked again until they work, with the gpu and tailscale lines of the log in that order and no viewer check of the Tailscale step's own (plants gs1-wait-takes-any-answer, gs2-wait-takes-no-answer, gs3-no-restart, gs4-two-restarts, gs5-no-check-after, gs8-bound-removed, gs11-no-gpu-step, gs20-no-patch-wait, ts43-no-step-before-restart)"
   Invoke-HpInHome -Name $name -Body {
     param($h, $s)
-    Initialize-GsHome $h $s
+    Initialize-GsHome $h
     # The boot question is first not answered, then answered by the old boot, and the desktop's first check after the
     # setup still fails, so the case takes some 20 seconds of the real clock.
     $missing = "agentspace-result 10 No one is signed in.`r`n"
@@ -170,7 +170,7 @@ if (Get-Selected 'install-once') {
   $name = "${gs}: an install whose send names no command is not sent again, and the run fails at that part with no answer (plant gs7-install-sent-twice)"
   Invoke-HpInHome -Name $name -Body {
     param($h, $s)
-    Initialize-GsHome $h $s -State 'failed'
+    Initialize-GsHome $h -State 'failed'
     Set-GsScenario $h $s -Gpu @{
       'desktop check'   = @("agentspace-result 10 No one is signed in.`r`n", "agentspace-result 0 The desktop works.`r`n")
       'desktop install' = @(@{ noid = $true }, "agentspace-result 0 The desktop is set up.`r`n")
@@ -207,7 +207,7 @@ if (Get-Selected 'bad-exit') {
   $name = "${gs}: a check that ends with an exit outside the contract fails the run at once, with its part, code and line, gpu failed, the note's cause gpu, exit 1, and nothing placed or recorded after it (plants gs6-failed-check-passes, gs10-cause-bootstrap, gs11-no-gpu-step)"
   Invoke-HpInHome -Name $name -Body {
     param($h, $s)
-    Initialize-GsHome $h $s -State 'failed'
+    Initialize-GsHome $h -State 'failed'
     Set-GsScenario $h $s -Gpu @{ 'desktop check' = @("agentspace-result 1 The desktop script broke.`r`n") }
     $r = Invoke-GsProvision $h $s
     $calls = @(Get-HpCalls $s)
@@ -222,7 +222,7 @@ if (Get-Selected 'refused') {
   $name = "${gs}: a check AWS refused in its result fails the run at that command, and the note's cause is refused, not gpu (plant gs11-no-gpu-step)"
   Invoke-HpInHome -Name $name -Body {
     param($h, $s)
-    Initialize-GsHome $h $s -State 'failed'
+    Initialize-GsHome $h -State 'failed'
     Set-GsScenario $h $s -Gpu @{ 'driver check' = @(@{ status = 'Failed'; details = 'AccessDenied'; out = '' }) }
     $r = Invoke-GsProvision $h $s
     $calls = @(Get-HpCalls $s)
@@ -239,7 +239,7 @@ if (Get-Selected 'held-works') {
   $name = "${gs}: a host another ready lease holds, whose three parts work, is sent no ahead command and is checked with nothing installed, its Tailscale is left as it is, and the lease that waits for its GPU becomes ready (plant gs23-ahead-on-held-host)"
   Invoke-HpInHome -Name $name -Body {
     param($h, $s)
-    Initialize-GsHome $h $s
+    Initialize-GsHome $h
     Set-GsScenario $h $s -Ahead 'none'
     Set-HpLeases $h @((New-GsLease $idHolds 'ready' ''), (New-GsLease $idWaits 'pending' 'l4'))
     $r = Invoke-GsProvision $h $s
@@ -257,7 +257,7 @@ if (Get-Selected 'held-fails') {
   $name = "${gs}: a host another ready lease holds, one of whose checks fails, is neither installed on nor restarted; the lease that waits for its GPU is refused with no_capacity, a plain one is placed, and the host is named after the deploy and again after that placing, and the run fails, records no success and says to release the other leases first, with no ahead command sent (plants gs23-ahead-on-held-host, gs14-held-host-not-asked, gs15-held-lease-left-waiting, gs18-gpu-lease-placed-on-a-failed-setup, gs19-held-plain-lease-left, nt2-run-unnamed, nt3-deploy-unnamed)"
   Invoke-HpInHome -Name $name -Body {
     param($h, $s)
-    Initialize-GsHome $h $s
+    Initialize-GsHome $h
     Set-GsScenario $h $s -Ahead 'none' -Gpu @{
       'desktop check'   = @("agentspace-result 10 No one is signed in.`r`n", "agentspace-result 0 The desktop works.`r`n")
       'desktop install' = @("agentspace-result 3010 The desktop is set up.`r`n")
@@ -288,7 +288,7 @@ if (Get-Selected 'unheld-fails') {
   $name = "${gs}: a failed setup on a host no lease holds places nothing and refuses nothing: the lease that waits for its GPU and a plain one both stay pending for the next run"
   Invoke-HpInHome -Name $name -Body {
     param($h, $s)
-    Initialize-GsHome $h $s
+    Initialize-GsHome $h
     # The waiting GPU lease, an `xl`, makes the run ask for a g6.4xlarge.
     Set-GsScenario $h $s -Type 'g6.4xlarge' -Gpu @{ 'desktop check' = @("agentspace-result 1 The desktop script broke.`r`n") }
     Set-HpLeases $h @((New-GsLease $idWaits 'pending' 'l4'), (New-GsLease $idPlain 'pending' ''))
@@ -309,7 +309,7 @@ if (Get-Selected 'no-gpu') {
   $name = "${gs}: a full run of a Windows host with no GPU sends no ahead command, makes no call of the GPU setup and logs no gpu line (plant gs12-gpu-on-every-host)"
   Invoke-HpInHome -Name $name -Body {
     param($h, $s)
-    Initialize-GsHome $h $s -Type 'm8a.4xlarge'
+    Initialize-GsHome $h -Type 'm8a.4xlarge'
     Set-GsScenario $h $s -Type 'm8a.4xlarge' -Ahead 'none'
     $r = Invoke-GsProvision $h $s
     $calls = @(Get-HpCalls $s)
@@ -330,7 +330,7 @@ if (Get-Selected 'unmapped-type') {
   $name = "${gs}: a full run of a g6.xlarge Windows host, a type the size map holds no more, still checks the three parts of its GPU setup, logs gpu begun gpu=l4 and gpu done, and records the host ready (plant wt5-gpu-setup-by-map)"
   Invoke-HpInHome -Name $name -Body {
     param($h, $s)
-    Initialize-GsHome $h $s -Type 'g6.xlarge'
+    Initialize-GsHome $h -Type 'g6.xlarge'
     Set-GsScenario $h $s -Type 'g6.xlarge'
     $r = Invoke-GsProvision $h $s
     $p = New-HpProblems
@@ -364,7 +364,7 @@ if (Get-Selected 'ahead-not-ready') {
   $name = "${gs}: A host that was not ready as the run began is sent the one ahead command that fetches and installs, and a part that works then is not installed again by the step (plants gs21-no-ahead, gs24-ahead-never-installs, gs26-ended-ahead-forces-driver)"
   Invoke-HpInHome -Name $name -Body {
     param($h, $s)
-    Initialize-GsHome $h $s -State 'failed'
+    Initialize-GsHome $h -State 'failed'
     Set-GsScenario $h $s
     $r = Invoke-GsProvision $h $s
     $p = New-HpProblems
@@ -385,7 +385,7 @@ function Test-GsOtherResult([string]$Id, [string]$What, [string]$Words) {
   $name = "${gs}: $What (plant gs34-any-result-ends)"
   Invoke-HpInHome -Name $name -Body {
     param($h, $s)
-    Initialize-GsHome $h $s -State 'failed'
+    Initialize-GsHome $h -State 'failed'
     Set-GsScenario $h $s -AheadEnd (New-GsAheadEnd -Out "agentspace-result 1 $Words`r`n")
     $r = Invoke-GsProvision $h $s
     $p = New-HpProblems
@@ -411,7 +411,7 @@ if (Get-Selected 'ahead-failed') {
   $name = "${gs}: An ahead command that failed does not fail the run: the step installs the driver first, asks for the ahead command once more, installs what else does not work, and the driver no second time though the look still finds it missing, and records the host ready (plants gs32-failed-ahead-fails-run, gs36-driver-installed-twice)"
   Invoke-HpInHome -Name $name -Body {
     param($h, $s)
-    Initialize-GsHome $h $s -State 'failed'
+    Initialize-GsHome $h -State 'failed'
     Set-GsScenario $h $s -AheadEnd (New-GsAheadEnd -Status 'Failed' -Out '') -Gpu @{
       'driver check'  = @($driverMissing, "agentspace-result 0 The driver works.`r`n")
       'desktop check' = @($noSignIn, "agentspace-result 0 The desktop works.`r`n")
@@ -433,7 +433,7 @@ if (Get-Selected 'ahead-unended') {
   $name = "${gs}: While the ahead command that installs is not known to have ended, the driver is installed before any part is looked at, though every check passes, the ahead command is asked for once more between that install and the look, and the run goes on (plants gs25-unended-ahead-not-waited, gs35-look-before-install)"
   Invoke-HpInHome -Name $name -Body {
     param($h, $s)
-    Initialize-GsHome $h $s -State 'failed'
+    Initialize-GsHome $h -State 'failed'
     Set-GsScenario $h $s -AheadEnd (New-GsAheadEnd -Status 'InProgress' -Out '')
     $r = Invoke-GsProvision $h $s
     $calls = @(Get-HpCalls $s)
@@ -457,7 +457,7 @@ if (Get-Selected 'ahead-unended-ready') {
   $name = "${gs}: While the ahead command of a ready host, which only fetches, is not known to have ended, a driver whose check passes is not installed (plant gs28-unended-fetch-installs-driver)"
   Invoke-HpInHome -Name $name -Body {
     param($h, $s)
-    Initialize-GsHome $h $s
+    Initialize-GsHome $h
     Set-GsScenario $h $s -AheadEnd (New-GsAheadEnd -Status 'InProgress' -Out '')
     $r = Invoke-GsProvision $h $s
     $p = New-HpProblems
@@ -473,7 +473,7 @@ if (Get-Selected 'ahead-unended-restart') {
   $name = "${gs}: A driver installed because the ahead command is not known to have ended, which asks for a restart and which the look before the restart still finds missing, is not installed again, and gets one restart and never a second, after the Tailscale step's work (plants gs4-two-restarts, gs25-unended-ahead-not-waited, gs36-driver-installed-twice, ts43-no-step-before-restart)"
   Invoke-HpInHome -Name $name -Body {
     param($h, $s)
-    Initialize-GsHome $h $s -State 'failed'
+    Initialize-GsHome $h -State 'failed'
     Set-GsScenario $h $s -AheadEnd (New-GsAheadEnd -Status 'InProgress' -Out '') -Gpu @{
       'driver check'   = @($driverMissing, "agentspace-result 0 The driver works.`r`n")
       'driver install' = @("agentspace-result 3010 The driver needs a restart.`r`n")
@@ -514,7 +514,7 @@ function Test-GsUnknownSend([string]$Id, [string]$What, [string]$State, [string]
   $name = "${gs}: $What (plant$(if ($Kind) { "s" }) gs29-ahead-sent-twice$(if ($Kind) { ", $Kind" }))"
   Invoke-HpInHome -Name $name -Body {
     param($h, $s)
-    Initialize-GsHome $h $s -State $State
+    Initialize-GsHome $h -State $State
     Set-GsScenario $h $s -Sends @('{"Command":{}}', $zeroSend)
     $r = Invoke-GsProvision $h $s
     $p = New-HpProblems
@@ -540,7 +540,7 @@ if (Get-Selected 'ahead-held-not-ready') {
   $name = "${gs}: A host that was not ready as the run began and that a live ready lease holds all the same is sent no ahead command, and is checked with nothing installed (plants gs23-ahead-on-held-host, gs33-ahead-lease-read-only-when-ready)"
   Invoke-HpInHome -Name $name -Body {
     param($h, $s)
-    Initialize-GsHome $h $s -State 'failed'
+    Initialize-GsHome $h -State 'failed'
     Set-GsScenario $h $s -Ahead 'none'
     # A record that no run leaves: not ready, with a ready lease, set by hand.
     Set-HpLeases $h @((New-GsLease $idHolds 'ready' ''))
@@ -560,7 +560,7 @@ if (Get-Selected 'ahead-retried') {
   $name = "${gs}: An ahead command that AWS surely did not take is sent again, and once taken it is asked for and logged as any other (plant gs30-ahead-not-tried-again)"
   Invoke-HpInHome -Name $name -Body {
     param($h, $s)
-    Initialize-GsHome $h $s
+    Initialize-GsHome $h
     Set-GsScenario $h $s -Sends @($throttled, $aheadSend, $zeroSend)
     $r = Invoke-GsProvision $h $s
     $calls = @(Get-HpCalls $s)
@@ -580,7 +580,7 @@ if (Get-Selected 'ahead-refused') {
   $name = "${gs}: An ahead command that AWS does not take in all its tries is tried for about 30 seconds, is one gpu warning and never the run's failure, and the step does the work itself (plants gs27-ahead-failure-fails-run, gs30-ahead-not-tried-again)"
   Invoke-HpInHome -Name $name -Body {
     param($h, $s)
-    Initialize-GsHome $h $s -State 'failed'
+    Initialize-GsHome $h -State 'failed'
     # More refusals than the ahead command has tries, so that it never gets an answer: the patch check, which is sent
     # again while AWS refuses it, takes those that are left.
     Set-GsScenario $h $s -Sends (@(@($throttled) * 8) + @($zeroSend)) -Gpu $desktopMissing

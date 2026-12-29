@@ -63,7 +63,7 @@ $idOther = '33333333-3333-4333-8333-333333333333'
 $idReleased = '44444444-4444-4444-8444-444444444444'
 $ttl = 3600
 $startSteps = $script:HpRunHead
-function Get-Alias([string]$Id, [string]$Project = 'agentspace') { "agentspace-$Project-$($Id.Substring(0, 8))" }
+function Get-LeaseAliasName([string]$Id, [string]$Project = 'agentspace') { "agentspace-$Project-$($Id.Substring(0, 8))" }
 function Get-LeaseDir($H, [string]$Id) { Join-Path $H.UserProfile ".agentspace\leases\$Id" }
 
 # The lease records the cases start from.
@@ -89,12 +89,12 @@ function Add-PlacedProblems($Problems, $H, [string]$Id, $Seed, [DateTime]$T0, [D
   if ($null -eq $r) { $Problems.Add("The record of $($Id.Substring(0, 8)) is gone"); return }
   if ($r['state'] -cne 'ready') { $Problems.Add("$($Id.Substring(0, 8)) is '$($r['state'])', not ready"); return }
   if (-not $r.ContainsKey('expires_at') -or -not (Test-HpTimeBetween $r['expires_at'] $T0.AddSeconds($ttl) $T1.AddSeconds($ttl))) { $Problems.Add("$($Id.Substring(0, 8)): expires_at is not a TTL after the placement") }
-  if ($null -eq $r['ssh'] -or $r['ssh']['host_alias'] -cne (Get-Alias $Id $Project) -or $r['ssh']['user'] -cne 'ubuntu' -or @($r['ssh'].Keys).Count -ne 2) { $Problems.Add("$($Id.Substring(0, 8)): ssh is not {host_alias, user ubuntu}") }
+  if ($null -eq $r['ssh'] -or $r['ssh']['host_alias'] -cne (Get-LeaseAliasName $Id $Project) -or $r['ssh']['user'] -cne 'ubuntu' -or @($r['ssh'].Keys).Count -ne 2) { $Problems.Add("$($Id.Substring(0, 8)): ssh is not {host_alias, user ubuntu}") }
   foreach ($k in 'id', 'project', 'platform', 'profile', 'size', 'ttl_seconds', 'created_at', 'driver') { if ((Format-Canon $r[$k]) -cne (Format-Canon $Seed[$k])) { $Problems.Add("$($Id.Substring(0, 8)): $k changed"); break } }
   $extra = @($r.Keys | Where-Object { $_ -notin 'id', 'project', 'state', 'platform', 'profile', 'size', 'ttl_seconds', 'created_at', 'driver', 'expires_at', 'ssh' })
   if ($extra.Count -gt 0) { $Problems.Add("$($Id.Substring(0, 8)) holds a member that placement does not add") }
   foreach ($f in 'id_ed25519', 'id_ed25519.pub', 'id_ed25519-cert.pub') { if (-not (Test-Path -LiteralPath (Join-Path (Get-LeaseDir $H $Id) $f) -PathType Leaf)) { $Problems.Add("$($Id.Substring(0, 8)): leases\<id>\$f was not made") } }
-  $af = Get-HpAliasFile $H (Get-Alias $Id $Project)
+  $af = Get-HpAliasFile $H (Get-LeaseAliasName $Id $Project)
   if (-not (Test-Path -LiteralPath $af -PathType Leaf)) { $Problems.Add("$($Id.Substring(0, 8)): the alias file was not written") }
 }
 # A lease left as it was: its record, and no files.
@@ -102,10 +102,10 @@ function Add-UnplacedProblems($Problems, $H, [string]$Id, $Seed, [string]$What, 
   $r = Get-LeaseRecord $H $Id
   if ($null -eq $r -or (Format-Canon $r) -cne (Format-Canon $Seed)) { $Problems.Add("$What's record changed") }
   if (Test-Path -LiteralPath (Join-Path (Get-LeaseDir $H $Id) 'id_ed25519')) { $Problems.Add("$What has a key") }
-  if (Test-Path -LiteralPath (Get-HpAliasFile $H (Get-Alias $Id $Project))) { $Problems.Add("$What has an alias file") }
+  if (Test-Path -LiteralPath (Get-HpAliasFile $H (Get-LeaseAliasName $Id $Project))) { $Problems.Add("$What has an alias file") }
 }
 function Read-AliasLines($H, [string]$Id, [string]$Project = 'agentspace') {
-  $af = Get-HpAliasFile $H (Get-Alias $Id $Project)
+  $af = Get-HpAliasFile $H (Get-LeaseAliasName $Id $Project)
   if (-not (Test-Path -LiteralPath $af -PathType Leaf)) { return @() }
   @([IO.File]::ReadAllText($af) -split "`n" | Where-Object { $_ -ne '' })
 }
@@ -156,7 +156,7 @@ Invoke-HpInHome -Name "${drv}: a host made by the run" -Body {
 
   $p = New-HpProblems
   foreach ($i in $id1, $id2) {
-    $a = Get-Alias $i
+    $a = Get-LeaseAliasName $i
     $al = Read-AliasLines $h $i
     if ($al.Count -lt 5) { $p.Add("$($i.Substring(0, 8)): the alias file is missing or short"); continue }
     if (-not $al[0].StartsWith("# agentspace lease $i;")) { $p.Add("$($i.Substring(0, 8)): the first line is not the lease's owner mark") }
@@ -183,8 +183,8 @@ Invoke-HpInHome -Name "${drv}: a killed placement's leftover files" -Body {
   Write-HpFile -H $h -Path (Join-Path $dir 'id_ed25519') -Text 'a key a killed placement left'
   Write-HpFile -H $h -Path (Join-Path $dir 'id_ed25519.pub') -Text 'a public key a killed placement left'
   Write-HpFile -H $h -Path (Join-Path $dir 'id_ed25519-cert.pub') -Text 'a certificate a killed placement left'
-  $aliasText = "# agentspace lease $id1; written by a killed placement`nHost $(Get-Alias $id1)`n"
-  Write-HpFile -H $h -Path (Get-HpAliasFile $h (Get-Alias $id1)) -Text $aliasText
+  $aliasText = "# agentspace lease $id1; written by a killed placement`nHost $(Get-LeaseAliasName $id1)`n"
+  Write-HpFile -H $h -Path (Get-HpAliasFile $h (Get-LeaseAliasName $id1)) -Text $aliasText
   $t0 = [DateTime]::UtcNow
   $r = Invoke-HpOperator -H $h -S $s -Arguments @('provision', '-Host', 'agentspace')
   $t1 = [DateTime]::UtcNow
@@ -207,7 +207,7 @@ Invoke-HpInHome -Name "${drv}: a foreign file at one lease's alias" -Body {
   $seeds = Get-SeedLeases
   Get-SeedHome $h $s 'ready' $seeds
   $foreign = "# a person's own file`nHost mine`n"
-  $fpath = Get-HpAliasFile $h (Get-Alias $id2)
+  $fpath = Get-HpAliasFile $h (Get-LeaseAliasName $id2)
   Write-HpFile -H $h -Path $fpath -Text $foreign
   $t0 = [DateTime]::UtcNow
   $r = Invoke-HpOperator -H $h -S $s -Arguments @('provision', '-Host', 'agentspace')

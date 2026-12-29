@@ -187,7 +187,6 @@ Invoke-HostFile -FileName 'test-unmet-host-deploy-size.ps1' -Body {
   # swimcoach's stack exists, so that its existence check finds a state an update starts from.
   $setupSw = { Set-Target $initial @{ $swKey = @(New-Step (New-StackDoc -StackName $swStack)) } }
   $paramsWithType = { Set-ParamsFile ('{"version":0,"parameters":{"VpcId":"' + $fx.VpcValue + '","SubnetId":"' + $fx.SubnetValue + '","InstanceType":"' + $type4 + '","RootVolumeGiB":"40"}}') }
-  $paramsWithout = { Set-ParamsFile ('{"version":0,"parameters":{"SubnetId":"' + $fx.SubnetValue + '","VpcId":"' + $fx.VpcValue + '","RootVolumeGiB":"40"}}') }
 
   # ======================================================================================================
   # Row: A plain deploy of a host does not change its type when stack-parameters.json names another

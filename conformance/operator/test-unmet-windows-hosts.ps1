@@ -64,7 +64,7 @@ Invoke-HostFile -FileName 'test-unmet-windows-hosts.ps1' -Push -Body {
   $seedThree = {
     Remove-WnLeases
     $script:Seed = Set-WnThreeHosts -Project $project
-    Set-AwsScenario (Merge-Scenario (Get-WnHealthy -Project $project) (Get-WnStacks -Project $project))
+    Set-AwsScenario (Merge-Scenario (Get-WnHealthy) (Get-WnStacks -Project $project))
     foreach ($h in @($hostA, $hostL)) {
       $dir = Join-Path $fx.HostsDir $h
       New-HomeFolder $dir
@@ -114,7 +114,7 @@ Invoke-HostFile -FileName 'test-unmet-windows-hosts.ps1' -Push -Body {
     Exit = 0; Calls = @((Get-CallDescribe $idW), (Get-CallVolumes $idW), (Get-CallModify $idW 24))
     Check = { param($run, $started) & $actsOnWindowsAlone $true $false } } -Setup {
     & $seedThree
-    Set-AwsScenario (Merge-Scenario (Get-WnHealthy -Project $project -State 'stopped') (Get-WnStacks -Project $project))
+    Set-AwsScenario (Merge-Scenario (Get-WnHealthy -State 'stopped') (Get-WnStacks -Project $project))
   }
   Test-HostCase "${s20}: W20 grow -Host <project> -Platform windows/amd64 of a running host sends its online step through the Windows host's alias alone" @('grow', '-Host', $project, '-Platform', $wn) @{
     Exit = 0; Calls = @((Get-CallDescribe $idW), (Get-CallVolumes $idW), (Get-CallModify $idW 22))
@@ -156,7 +156,7 @@ Invoke-HostFile -FileName 'test-unmet-windows-hosts.ps1' -Push -Body {
   # ============ W21: a Windows host exists only for a project that approves the platform ============
   $s21 = 'operator.md#provision'
   $noRecord = "agentspace: Project '$hostW' has no host; provision -Host $project -Platform $wn makes one.`n"
-  $armOnly = { Set-HostsRecords @((New-BoxRecord), (New-WnRecord -Project $project -State 'ready' -InstanceId $script:WnIdArm)); Set-AwsScenario (Merge-Scenario (Get-WnHealthy -Project $project) (Get-WnStacks -Project $project)) }
+  $armOnly = { Set-HostsRecords @((New-BoxRecord), (New-WnRecord -Project $project -State 'ready' -InstanceId $script:WnIdArm)); Set-AwsScenario (Merge-Scenario (Get-WnHealthy) (Get-WnStacks -Project $project)) }
   $armOnlyBytes = Get-HostsBytes @((New-BoxRecord), (New-WnRecord -Project $project -State 'ready' -InstanceId $idA))
   foreach ($cmd in @(@('up'), @('down'), @('status'), @('grow', '-GiB', '4'), @('sync'), @('bootstrap'), @('deploy'))) {
     $c = $cmd

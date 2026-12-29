@@ -78,7 +78,7 @@ function Test-WnProxyCase {
 
 Invoke-HostFile -FileName 'test-unmet-windows-proxy.ps1' -Push -Body {
   param($fx)
-  $goDir = Initialize-WnStandIns
+  [void](Initialize-WnStandIns)
   Set-WnTokenNeedle $fx.Token
   $project = 'example'
   $wn = 'windows/amd64'
@@ -102,7 +102,7 @@ Invoke-HostFile -FileName 'test-unmet-windows-proxy.ps1' -Push -Body {
     }
     $recs.Add((New-WnRecord -Project $project -Platform 'linux/amd64' -State 'ready' -InstanceId $script:WnIdAmd))
     Set-HostsRecords $recs.ToArray()
-    Set-AwsScenario (Merge-Scenario (Get-WnHealthy -Project $project) @{ "cloudformation describe-stacks $stackW" = @(New-Step (New-StackDoc -StackName $stackW -Id $script:WnIdWin -InstanceType (Get-WnType $wn))) })
+    Set-AwsScenario (Merge-Scenario (Get-WnHealthy) @{ "cloudformation describe-stacks $stackW" = @(New-Step (New-StackDoc -StackName $stackW -Id $script:WnIdWin -InstanceType (Get-WnType $wn))) })
   }
   $leaseW = New-WnLease -Project $project -State 'ready' -Platform $wn -Expires $soon
   $leaseAlias = Get-WnLeaseAlias $leaseW
@@ -147,7 +147,7 @@ Invoke-HostFile -FileName 'test-unmet-windows-proxy.ps1' -Push -Body {
   Test-WnProxyCase -Name "${s30}: W30 the same lease reaches the Windows record whatever the other platforms' records are: the arm64 record ready and the linux/amd64 record missing change nothing" -Arguments @($leaseAlias) -Exit 0 -Setup {
     Remove-WnLeases
     Set-HostsRecords @((New-BoxRecord), (New-WnRecord -Project $project -Platform $wn -State 'ready' -InstanceId $script:WnIdWin), (New-WnRecord -Project $project -State 'ready' -InstanceId $script:WnIdArm))
-    Set-AwsScenario (Get-WnHealthy -Project $project)
+    Set-AwsScenario (Get-WnHealthy)
     Set-WnLeases @($leaseW)
   } -Check { param($run, $started) & $reached $run $idW }
   foreach ($case in @(@('no record on the platform', @{ NoWin = $true }), @('a creating record', @{ WinState = 'creating' }), @('a failed record', @{ WinState = 'failed' }))) {

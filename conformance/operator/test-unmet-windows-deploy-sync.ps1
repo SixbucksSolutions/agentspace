@@ -54,12 +54,12 @@ Invoke-HostFile -FileName 'test-unmet-windows-deploy-sync.ps1' -Push -Body {
   # set-up over two connections"). The copy is removed from this laptop once it is made, so the scp stand-in keeps one.
   $copyKept = 'if ($a.Count -ge 2 -and $a[$a.Count - 1] -cmatch '':\.agentspace-(setup|localswim)-[a-z0-9]{10}\.(tgz|gz)$'') { Copy-Item -LiteralPath $a[$a.Count - 2] -Destination (Join-Path $dir (($a[$a.Count - 1] -split '':'')[-1])) }'
   $script:WnScpScript = $script:WnScpScript.Replace('$up = $env:USERPROFILE', "$copyKept`n`$up = `$env:USERPROFILE")
-  $goDir = Initialize-WnStandIns
+  [void](Initialize-WnStandIns)
 
   Set-WnTokenNeedle $fx.Token
   $project = 'example'
   $wn = 'windows/amd64'
-  $idW = $script:WnIdWin; $idA = $script:WnIdArm; $idL = $script:WnIdAmd
+  $idW = $script:WnIdWin; $idL = $script:WnIdAmd
   $stackW = Get-WnStack $project $wn
   $aliasW = Get-WnAlias $project $wn
   $image = $script:WnImage
