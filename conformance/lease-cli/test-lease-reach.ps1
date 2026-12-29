@@ -359,7 +359,6 @@ try {
   }
 
   # ---- touch: a pending lease starts none ------------------------------------------------------------------------------------------------
-  $beforeP = Get-CcStateCanonical $lab
   $tP = Invoke-RhCommand $lab 'touch' $idP
   Test-Cc "$touch`: A touch of a pending lease, which has no host alias yet, starts no ssh and exits 0 with nothing on stderr (plant rh9-pending-reached)" {
     if ($tP.Calls.Count -ne 0) { return "The stand-in was started $($tP.Calls.Count) time(s), not never." }

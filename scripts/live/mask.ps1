@@ -78,6 +78,7 @@ $LiveMaskProfileShort = if ($LiveMaskProfile) { Get-LiveMaskShortPath $LiveMaskP
 # environment; mask-proof.ps1 passes made-up ones to prove rules 1 and 2 on planted values.
 function ConvertTo-LiveMasked {
   [CmdletBinding()]
+  [OutputType([string])]
   param(
     [Parameter(ValueFromPipeline = $true)][AllowEmptyString()][AllowNull()][string]$Text,
     [string[]]$Profiles,
@@ -85,7 +86,6 @@ function ConvertTo-LiveMasked {
   )
   begin { Set-StrictMode -Version Latest }
   process {
-    if ($null -eq $Text) { return '' }
     $t = $Text
     if (-not $PSBoundParameters.ContainsKey('Profiles')) {
       $Profiles = @($LiveMaskProfile, $LiveMaskProfileShort)

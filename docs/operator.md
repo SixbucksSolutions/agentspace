@@ -13359,7 +13359,7 @@ twice and leaves no program running, and its last line says the result in words:
   ended**. The step before this one, which noted it a look earlier, had `-Check` answer 0 between 65 and 76 seconds
   after a boot on a `g6.xlarge` (2026-12-25); this one's time was not measured.
 - **`-Install` waits, on a host set up before this boot, until 5 minutes after the boot** for the sign-in and the
-  screen, and exits 1 when nobody was signed in by then. When the driver came after the sign-in it answers 3010. It does
+  screen, and exits 1 when nobody was signed in by then. A look that fails in that time does not end the wait (#0667). When the driver came after the sign-in it answers 3010. It does
   so too when `agent` was signed in in this boot and is signed out, since Windows signs it in again only at a boot.
   **A screen that was noted as wrong has the sign-in's step run once more, with the script that is there now** (from
   v1.19), and its answer within 90 seconds counts. An older script may not have been able to set the screen, as v1.18's
@@ -13704,7 +13704,9 @@ run, as SYSTEM:
    - **No login has reached sshd since this boot's start**: sshd's `OpenSSH/Operational` event log
      holds no accepted login after it, the spike's `Accepted publickey for agent from ::1 ...`
      events among the kind it reads;
-   - **No `ssm-session-worker` process is running**, so no Session Manager session is open; and
+   - **No `ssm-session-worker` process is running**, so no Session Manager session is open. When that cannot be read,
+     the run MUST NOT restart the host on a guess, and its reason is `the Session Manager sessions could not be counted`
+     (#0667); and
    - **`last-patch-reboot` is missing, or names a time 15 minutes or more ago**, so the run never
      restarts more than once per 15 minutes, as Linux's does not. **The 15 minutes since the last
      patch restart is what stops a restart loop** (pin P16): an update that asks for a restart
@@ -13789,10 +13791,12 @@ UTC and to its stdout, and either does nothing more or powers the host off with 
 setting and the order of its rules are [The idle check and the lease
 horizon](#the-idle-check-and-the-lease-horizon)'s, byte for byte**, `Active: Patching`, `No proof
 of life`, `Proof of life`, `Past lease horizon` and `Invalid HORIZON_GRACE_MINUTES` lines included,
-and only what it measures differs. **The `Proof unreadable: <what>` line is the one exception**: its
-`Proof unreadable: ` is Linux's, and its `<what>` names no path on Windows (`the Claude projects
+and only what it measures differs. **The lines for a look that failed are the exception** (#0667), since Windows has other things to look at: `Proof
+unreadable: <what>`, and the `Sessions unreadable`, `Patch run unreadable` and `Boot time unreadable` lines below. The first
+three begin as Linux's do, and the `<what>` of the first names no path on Windows (`the Claude projects
 folder cannot be read as a folder`, `the transcripts under the Claude projects folder could not be
-listed` or `a transcript under the Claude projects folder could not be read`). Each run, in this
+listed`, `a transcript under the Claude projects folder could not be read`, `the login user's profile folder could not be
+read` or `the proof file's time could not be read`). Each run, in this
 order:
 1. **Takes this boot's start**: the first line of `last-active`, written this boot, when it is 1 to
    15 decimal digits, else now, written there.
@@ -13810,6 +13814,14 @@ order:
      its own, a port session's worker among them, which would count every such session for as
      long as Session Manager keeps it.
    - **A patch run under way**: the patch task's state is running.
+   - **A look that fails is no answer, and MUST NOT be taken for "none"** (D122; #0667). Only Windows' own word that there
+     is none, an error of the category `ObjectNotFound` from a cmdlet that is there, counts as none. Each failed look is one line on stderr and in
+     `idle.log`. `Sessions unreadable: <what>`, written only when no session was found, holds the horizon stop as a session does: `the SSH sessions could not be
+     listed`, after which the workers are not looked at, `the Session Manager workers could not be listed`, `the Session
+     Manager sessions could not be listed` or `a Session Manager worker's programs could not be listed`. `Patch run
+     unreadable: the patch task could not be read` counts as a patch run under way. When Windows does not say when it
+     booted, the check writes `Boot time unreadable: Windows gave no answer, so nothing was decided` and exits 1, and the
+     host stays up.
 3. **A patch run under way holds both stops off**: it writes `Active: Patching` and stops.
 4. **The horizon stop** (D57), as Linux's: with no session, when there is a horizon it can use
    and the time now is at or after the horizon plus 60 times the grace, it writes the `Past lease
@@ -15229,7 +15241,7 @@ keeper's test
 
 | Script | Variables, set together or not at all | What they replace |
 |---|---|---|
-| `agentspace-idle-check.ps1` | `AGENTSPACE_IDLE_STATE`, `AGENTSPACE_IDLE_CONF`, `AGENTSPACE_IDLE_FACTS` | The state folder, which holds `last-active` and `lease-horizon`; the settings file; and every probe: a JSON file holding `boot`, this boot's start as Unix seconds, `alive_file`, the proof file's path, and `projects`, the Claude projects folder's path (each a non-empty string, naming a path with nothing at it when the file or folder is not there; D156 T8 removed `cpu_busy_ticks`), `ssh_connections`, the count of established connections on port 22, `workers`, an array with one object per `ssm-session-worker` holding `sshd_connection`, a boolean, and `children`, an array of its children's process names, and `patch_running`, a boolean. **In place of `shutdown.exe` it writes `poweroff` in the state folder**: one line, the time as Unix seconds, and LF |
+| `agentspace-idle-check.ps1` | `AGENTSPACE_IDLE_STATE`, `AGENTSPACE_IDLE_CONF`, `AGENTSPACE_IDLE_FACTS` | The state folder, which holds `last-active` and `lease-horizon`; the settings file; and every probe: a JSON file holding `boot`, this boot's start as Unix seconds, `alive_file`, the proof file's path, and `projects`, the Claude projects folder's path (each a non-empty string, naming a path with nothing at it when the file or folder is not there; D156 T8 removed `cpu_busy_ticks`), `ssh_connections`, the count of established connections on port 22, `workers`, an array with one object per `ssm-session-worker` holding `sshd_connection`, a boolean, and `children`, an array of its children's process names, and `patch_running`, a boolean; and, only when a test wants a look that failed, `sessions_unreadable`, an array of what could not be listed, `patch_unreadable` and `proof_unreadable`, each a string. **In place of `shutdown.exe` it writes `poweroff` in the state folder**: one line, the time as Unix seconds, and LF |
 | `agentspace-patch.ps1` | `AGENTSPACE_PATCH_STATE`, `AGENTSPACE_PATCH_FACTS` | The state folder, which holds the markers, `last-patch-reboot` and `patch.log`; and Windows Update and the session probes: a JSON file holding `boot`, `result` (`ok` or `failed`), `restart_needed`, a boolean, `logins_since_boot`, a count, and `workers`, a count. **It calls no Windows Update API and starts no tools, and in place of `shutdown.exe /r` it writes `restart` in the state folder**, in `poweroff`'s form |
 | `install.ps1` | `AGENTSPACE_INSTALL_ONLY` set to `sshd-config`, `AGENTSPACE_SSHD_CONFIG`, `AGENTSPACE_SSHD_TEST_PROGRAM` (architect, 2026-11-26, for v0.12-T02, pin P18) | Steps 1 to 8, 10 and 11, which it skips, running step 9's edit alone; the `sshd_config` file, beside which the CA file is `agentspace_ca.pub`; `sshd.exe -t -f <file>`, by the program named, given the temporary file's full path as its one argument, whose exit 0 means valid; and **`sshd -T` for the `PerSourcePenalties` probe, by the same program given the one argument `-T`, whose stdout stands for `sshd -T`'s**: the probe reads the keyword from it, a `persourcepenaltyexemptlist` line meaning the host's sshd knows it (architect, 2026-11-26, for v0.12-T02, pin P17). **In place of restarting sshd and of step 7's check, it writes `sshd-restarted` beside the file**, in `poweroff`'s form, and it exits with step 9's status and prints its lines. **Step 9's CA check runs for real under it** (D181 H2): the CA file MUST be one `ssh-ed25519` key on one line, and `C:\Windows\System32\OpenSSH\ssh-keygen.exe`, which the seam does not replace, reads only that file |
 | `setup.ps1` | `AGENTSPACE_SETUP_STATE` (E1.19-T01-S04) | The state folder, in place of `C:\ProgramData\agentspace\setup`; `install-warnings` is then in the folder that holds it, as on a host. The worker that is started gets it too. The home that `rules` and the folders' removal use is then `USERPROFILE`. **Beside that it passes over the account guard and nothing else**: the scripts that run are those beside `setup.ps1`, so a test MUST put stand-ins for `install.ps1`, `bootstrap.ps1` and `agentspace-patch-check.ps1` beside a copy of it |

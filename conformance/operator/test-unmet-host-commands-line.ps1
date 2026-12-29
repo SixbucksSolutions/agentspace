@@ -279,7 +279,6 @@ Invoke-HostFile -FileName 'test-unmet-host-commands-line.ps1' -Body {
     @('status -Quiet', @('status', '-Host', 'nobody', '-Quiet')),
     @('down -Quiet', @('down', '-Quiet', '-Host', 'nobody'))
   )
-  $registryBefore = $null
   foreach ($case in $noHostCases) {
     $args2 = [string[]]$case[1]
     Test-HostCase "${r}: $($case[0]) -Host nobody fails with Project 'nobody' has no host, before any program starts or any AWS call, and writes nothing" $args2 @{
@@ -315,7 +314,7 @@ Invoke-HostFile -FileName 'test-unmet-host-commands-line.ps1' -Body {
   $f = 'operator.md#command-line: accepted'
   Test-HostCase "${f}: -Host before the command: -Host agentspace down" @('-Host', 'agentspace', 'down') @{
     Exit = 0; Stderr = "Stopping $script:IdA.`n"; Calls = @("ec2 stop-instances --region us-east-2 --output json --instance-ids $script:IdA") } -Setup $twoHosts
-  Test-HostCase "${f}: -Host after another parameter: down -Quiet -Host agentspace stops the host and prints nothing"@('down', '-Quiet', '-Host', 'agentspace') @{
+  Test-HostCase "${f}: -Host after another parameter: down -Quiet -Host agentspace stops the host and prints nothing" @('down', '-Quiet', '-Host', 'agentspace') @{
     Exit = 0; Stderr = ''; Calls = @("ec2 stop-instances --region us-east-2 --output json --instance-ids $script:IdA") } -Setup $twoHosts
   Test-HostCase "${f}: the parameter names are matched without regard to case: down -hOsT agentspace" @('down', '-hOsT', 'agentspace') @{
     Exit = 0; Stderr = "Stopping $script:IdA.`n"; Calls = @("ec2 stop-instances --region us-east-2 --output json --instance-ids $script:IdA") } -Setup $twoHosts

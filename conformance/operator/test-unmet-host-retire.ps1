@@ -1064,7 +1064,7 @@ Invoke-HostFile -FileName 'test-unmet-host-retire.ps1' -Body {
         Get-RtGoneProblems $c }
     })
   # A file that cannot be removed fails with its path and keeps the record, and a rerun finishes.
-  $heldFile = $null; $first = $null; $second = $null; $why = $null
+  $first = $null; $second = $null; $why = $null
   try {
     $first = Invoke-RtRun -Arguments (Get-RtRetireArgs 'agentspace' 'linux/arm64') -Seed {
       $w = Initialize-RtWorld

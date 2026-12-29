@@ -43,10 +43,7 @@ function Get-AgentspaceUnixNow {
 function Write-AgentspaceLog([string]$LogPath, [string]$Text) {
     if ([string]::IsNullOrEmpty($LogPath)) { return }
     try {
-        $logItem = Get-Item -LiteralPath $LogPath -Force -ErrorAction SilentlyContinue
-        if ($null -ne $logItem -and -not $logItem.PSIsContainer -and $logItem.Length -gt 1048576) {
-            Move-Item -LiteralPath $LogPath -Destination ($LogPath + '.1') -Force
-        }
+        if ([IO.File]::Exists($LogPath) -and [IO.FileInfo]::new($LogPath).Length -gt 1048576) { Move-Item -LiteralPath $LogPath -Destination ($LogPath + '.1') -Force }
         $stamp = [DateTime]::UtcNow.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", [Globalization.CultureInfo]::InvariantCulture)
         [IO.File]::AppendAllText($LogPath, ($stamp + ' ' + $Text + "`n"))
     } catch {
@@ -68,6 +65,27 @@ function ConvertTo-AgentspaceLong($Value) {
         return $null
     }
     return $null
+}
+
+# Asks a question whose answer may be that there is none, which a cmdlet says by an error of the category ObjectNotFound.
+# Any other error is no answer, and is thrown. So is that of a cmdlet that is not there, whose category is the same.
+# agentspace-idle-check.ps1, agentspace-patch.ps1 and agentspace-desktop-setup.ps1 hold the same function, and agentspace-dcv.ps1
+# does as Get-AgentspaceHostAnswer.
+function Get-AgentspaceAnswer([scriptblock]$Question) {
+    try {
+        & $Question
+    } catch {
+        if ($_.Exception -is [Management.Automation.CommandNotFoundException] -or $_.CategoryInfo.Category -ne [Management.Automation.ErrorCategory]::ObjectNotFound) { throw }
+    }
+}
+
+# How many Session Manager sessions are open, or $null when that cannot be read: the run MUST NOT restart on a guess.
+function Get-AgentspaceSessionCount {
+    try {
+        return @(Get-AgentspaceAnswer { Get-Process -Name 'ssm-session-worker' -ErrorAction Stop }).Count
+    } catch {
+        return $null
+    }
 }
 
 $seamSet = @($seamNames | Where-Object { -not [string]::IsNullOrEmpty([Environment]::GetEnvironmentVariable($_)) })
@@ -247,10 +265,10 @@ if ($restartNeeded) {
         } catch {
             if ([string]$_.FullyQualifiedErrorId -notlike 'NoMatchingEventsFound*') { $logins = 1 }
         }
-        $workerCount = @(Get-Process -Name 'ssm-session-worker' -ErrorAction SilentlyContinue).Count
+        $workerCount = Get-AgentspaceSessionCount
     }
     if ($logins -gt 0) { $why += 'a login has reached sshd since this boot''s start' }
-    if ($workerCount -gt 0) { $why += 'a Session Manager session is open' }
+    if ($null -eq $workerCount) { $why += 'the Session Manager sessions could not be counted' } elseif ($workerCount -gt 0) { $why += 'a Session Manager session is open' }
     $lastText = $null
     try {
         if (Test-Path -LiteralPath $lastRebootPath -PathType Leaf) { $lastText = ([IO.File]::ReadAllText($lastRebootPath)).Trim() }

@@ -473,8 +473,8 @@ function New-CeBase {
   $psi.RedirectStandardError = $true
   $proc = [Diagnostics.Process]::Start($psi)
   try {
-    $o = $proc.StandardOutput.ReadToEndAsync()
-    $e = $proc.StandardError.ReadToEndAsync()
+    $null = $proc.StandardOutput.ReadToEndAsync()
+    $null = $proc.StandardError.ReadToEndAsync()
     if (-not $proc.WaitForExit(120000)) {
       try { $proc.Kill($true) } catch { }
       $script:CeBuildWhy = 'csc.exe did not finish within 120 seconds and was ended'

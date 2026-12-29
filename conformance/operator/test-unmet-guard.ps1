@@ -79,7 +79,6 @@ Invoke-HostFile -FileName 'test-unmet-guard.ps1' -Body {
   $gRace = 'operator.md#what-the-guard-can-race'
   $gLog = 'operator.md#its-log'
   $gStreams = 'operator.md#its-streams-exit-codes-and-help'
-  $gCalls = 'operator.md#calls-by-command'
   $sLock = 'state.md#the-guards-lock'
   $sLog = 'state.md#the-guards-log'
   $sLive = 'state.md#live-leases-and-the-lease-horizon'
@@ -247,7 +246,6 @@ Invoke-HostFile -FileName 'test-unmet-guard.ps1' -Body {
   }
 
   # ============ The describe call fails ============
-  $cK = @{ Launch = (Get-GdAgo 240) }
   Test-GuardCase -Name "${g}: a failed ec2 describe-instances fails the run: its message on stderr, one failed step=describe line with no host= field, no stop and no send for a host that is due, exit 1" -Expect @{
     Exit = 1
     Calls = @(, (Get-GdCallDescribe @($idBox, $i1)))

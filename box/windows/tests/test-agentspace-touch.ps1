@@ -266,8 +266,6 @@ exit 0
 
   foreach ($engine in $engines) {
     $by = 'by name, ' + $engine.Name
-    # The plant that ends the stamping with the caller reads the parent in a way Windows PowerShell 5.1 has not.
-    $endsWithCaller = $(if ($engine.Seven) { ', at9-ends-with-caller' } else { '' })
 
     Test-WtCase ("Command, {0}: Each of the three forms runs it, and its exit code is whole in LASTEXITCODE, 0, 3 and 255 (plant at1-by-name-dashes)" -f $by) {
       $c = New-WtTouch -WithFile
@@ -502,6 +500,7 @@ exit 0
 
   $forms = @()
   foreach ($engine in $engines) {
+    # The plant that ends the stamping with the caller reads the parent in a way Windows PowerShell 5.1 has not.
     $forms += [pscustomobject]@{ Name = 'by name, ' + $engine.Name; Engine = $engine; ByFile = $false; Caller = $(if ($engine.Seven) { ', at9-ends-with-caller' } else { '' }); Dashes = ', at1-by-name-dashes'; InCaller = ', at3-in-caller-process' }
   }
   $forms += [pscustomobject]@{ Name = 'by -File'; Engine = $engines[0]; ByFile = $true; Caller = ', at9-ends-with-caller'; Dashes = ''; InCaller = '' }

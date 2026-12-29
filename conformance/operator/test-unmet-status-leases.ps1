@@ -297,7 +297,6 @@ Invoke-HostFile -FileName 'test-unmet-status-leases.ps1' -Body {
   try {
     $idBox = $script:IdBox
     $i1 = 'i-5a5a5a5a5a5a5a5a5'; $i2 = 'i-6b6b6b6b6b6b6b6b6'; $i3 = 'i-7c7c7c7c7c7c7c7c7'; $i4 = 'i-8d8d8d8d8d8d8d8d8'
-    $i5 = 'i-9e9e9e9e9e9e9e9e9'; $i6 = 'i-1f1f1f1f1f1f1f1f1'; $i7 = 'i-2a2a2a2a2a2a2a2a2'
     $secS = 'operator.md#status--all'
     $secE = 'operator.md#every-host-at-once--all'
     $secP = 'operator.md#status'

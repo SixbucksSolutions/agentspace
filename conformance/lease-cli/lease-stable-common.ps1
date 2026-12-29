@@ -62,7 +62,6 @@ function Get-SaMarkLine {
 # The project and the platform an owner mark names, by shape, or $null when the line is not one.
 function Get-SaMarkNames {
   param([AllowNull()][string]$Line)
-  if ($null -eq $Line) { return $null }
   $m = [regex]::Match($Line, "\A# agentspace project alias ($($script:SaProjectShape)) ($($script:SaPlatformShape)); (.+)\z")
   if (-not $m.Success) { return $null }
   if ($m.Groups[3].Value -cne $script:SaMarkComment) { return $null }
@@ -299,7 +298,6 @@ function Get-SaWarning {
 # which reason a build gave, without quoting the line.
 function Get-SaWarningParts {
   param([AllowNull()][string]$Text)
-  if ($null -eq $Text) { return $null }
   $m = [regex]::Match($Text, "\Aagentspace lease (create|renew|release): warning: The stable host alias (agentspace-project\.[^\s:]+) could not be updated: ([^`n]+)\. The next create, renew or release of the project's leases on ($($script:SaPlatformShape)) updates it\.`n\z")
   if (-not $m.Success) { return $null }
   return [pscustomobject]@{ Sub = $m.Groups[1].Value; Name = $m.Groups[2].Value; Why = $m.Groups[3].Value; Platform = $m.Groups[4].Value }

@@ -208,6 +208,8 @@ if ($underSeam) {
 
     # The service's status and start type, each missing when there is no such service.
     function Get-TailscaleService {
+        # One that Windows gives no answer for reads as missing too: an install then runs the same installer once more, and a
+        # check or a join says that the service is missing or does not run.
         $service = Get-Service -Name 'Tailscale' -ErrorAction SilentlyContinue
         if ($null -eq $service) { return @{ Status = 'missing'; StartType = 'missing' } }
         return @{ Status = [string]$service.Status; StartType = [string]$service.StartType }

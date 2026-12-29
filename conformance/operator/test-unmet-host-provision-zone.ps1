@@ -266,9 +266,7 @@ Invoke-HpInHome -Name "B: ${sec}: a creating run with a pending lease sized l an
   # answer that holds nothing refuses that one too; the lease refused before is left exactly as the first run left it.
   $afterFirst = Format-ZpCanon (Get-ZpLease $h $idL)
   Set-ZpScenario $h $s (New-ZpOfferings @() @())
-  $t2 = [DateTime]::UtcNow
   $r2 = Invoke-HpOperator -H $h -S $s -Arguments @('provision', '-Host', 'agentspace')
-  $t3 = [DateTime]::UtcNow
   $calls = @(Get-HpCalls $s)
   $log = Read-HpLog $h 'agentspace'
   $lines = Get-HpLines $r2.Stderr

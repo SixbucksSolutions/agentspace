@@ -449,12 +449,30 @@ public static class AgentspaceDisplays
 
     function Get-DesktopUptime { return [long]([Environment]::TickCount64 / 1000) }
     function Start-DesktopWait([int]$Seconds) { Start-Sleep -Seconds $Seconds }
-    function Test-DesktopSignedIn {
-        return @(Get-Process -Name explorer -IncludeUserName -ErrorAction SilentlyContinue | Where-Object { $_.SessionId -gt 0 -and $_.UserName -like '*\agent' }).Count -gt 0
+    # Asks a question whose answer may be that there is none, which a cmdlet says by an error of the category ObjectNotFound.
+    # Any other error is no answer, and is thrown. So is that of a cmdlet that is not there, whose category is the same.
+    # agentspace-idle-check.ps1, agentspace-patch.ps1 and agentspace-desktop-setup.ps1 hold the same function, and agentspace-dcv.ps1
+    # does as Get-AgentspaceHostAnswer.
+    function Get-AgentspaceAnswer([scriptblock]$Question) {
+        try {
+            & $Question
+        } catch {
+            if ($_.Exception -is [Management.Automation.CommandNotFoundException] -or $_.CategoryInfo.Category -ne [Management.Automation.ErrorCategory]::ObjectNotFound) { throw }
+        }
     }
 
+    # It throws when that cannot be read, since "nobody" can ask for a restart.
+    function Test-DesktopSignedIn {
+        $shells = @(Get-AgentspaceAnswer { Get-Process -Name explorer -IncludeUserName -ErrorAction Stop } | Where-Object { $_.SessionId -gt 0 })
+        if (@($shells | Where-Object { $_.UserName -like '*\agent' }).Count -gt 0) { return $true }
+        # Windows gives no error for a process whose user it cannot tell, only no name.
+        if (@($shells | Where-Object { [string]::IsNullOrEmpty($_.UserName) }).Count -gt 0) { throw 'Whose desktop is signed in could not be read' }
+        return $false
+    }
+
+    # It throws when that cannot be read, since a wrong task is made anew and asks for a restart.
     function Test-DesktopTask($Wanted) {
-        $task = Get-ScheduledTask -TaskPath $taskPath -TaskName $Wanted.Name -ErrorAction SilentlyContinue
+        $task = Get-AgentspaceAnswer { Get-ScheduledTask -TaskPath $taskPath -TaskName $Wanted.Name -ErrorAction Stop }
         if ($null -eq $task -or @($task.Actions).Count -ne 1) { return $false }
         $right = $task.Actions[0].Execute -eq $conhostPath -and $task.Actions[0].Arguments -ceq $Wanted.Arguments
         $right = $right -and $task.Principal.UserId -match '(^|\\)agent$' -and [string]$task.Principal.LogonType -eq 'Interactive' -and [string]$task.Principal.RunLevel -eq 'Highest'
@@ -490,7 +508,7 @@ public static class AgentspaceDisplays
             'power' { return Test-DesktopPower }
             'network-question' { return Test-Path -LiteralPath $networkKey }
             'server-manager' {
-                $task = Get-ScheduledTask -TaskPath '\Microsoft\Windows\Server Manager\' -TaskName 'ServerManager' -ErrorAction SilentlyContinue
+                $task = Get-AgentspaceAnswer { Get-ScheduledTask -TaskPath '\Microsoft\Windows\Server Manager\' -TaskName 'ServerManager' -ErrorAction Stop }
                 return $null -eq $task -or [string]$task.State -eq 'Disabled'
             }
             'firewall-question' { return @(Get-NetFirewallProfile | Where-Object { [string]$_.NotifyOnListen -ne 'False' }).Count -eq 0 }
@@ -1050,6 +1068,11 @@ function Get-DesktopFaults {
     return , $faults
 }
 
+# The same for the waits of -Install, which one look that fails MUST NOT end: it is a fault, and the wait looks again.
+function Get-DesktopFaultsNow {
+    try { return , (Get-DesktopFaults) } catch { return , @('what works could not be read, by ' + (Format-DesktopError $_)) }
+}
+
 # --- The password, once ---------------------------------------------------------------------------------------------------
 
 # Returns the words of a refusal, or $null when the password is in place. A refusal beside a marker changed nothing.
@@ -1124,10 +1147,10 @@ try {
     $step = 'the check'
     if ($null -ne (Read-DesktopBootNote 'RestartNeeded')) { Write-DesktopLine ('The desktop is set up, and a restart is needed before agent is signed in with it.' + $also); exit 3010 }
     # Set up before this boot: the sign-in and its step have until 5 minutes after the boot.
-    $faults = Get-DesktopFaults
+    $faults = Get-DesktopFaultsNow
     while ($faults.Count -gt 0 -and (Get-DesktopUptime) -lt $signInSeconds) {
         Start-DesktopWait 10
-        $faults = Get-DesktopFaults
+        $faults = Get-DesktopFaultsNow
     }
     # A wrong screen may be one that an older script could not set, which the step that is there now can. So it runs
     # once more, with no restart, and its note is the one that counts.
@@ -1138,7 +1161,7 @@ try {
         $ends = (Get-DesktopUptime) + $againSeconds
         while ($faults.Count -gt 0 -and (Get-DesktopUptime) -lt $ends) {
             Start-DesktopWait 5
-            $faults = Get-DesktopFaults
+            $faults = Get-DesktopFaultsNow
         }
     }
     if ($faults.Count -eq 0) { Write-DesktopLine ('The desktop is set up and works.' + $also); exit 0 }

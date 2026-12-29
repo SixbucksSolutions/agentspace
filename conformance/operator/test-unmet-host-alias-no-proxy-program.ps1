@@ -69,7 +69,7 @@ try {
       $childEnv = Get-ConformanceChildEnvironment -ConformanceHome $h -Override $e
       Start-ConformanceProcess -FilePath $copy -Arguments @('bootstrap', '-Host', $project) -ChildEnvironment $childEnv -TimeoutSeconds 180
     }
-    function Test-Missing($Run, [string]$Label) {
+    function Test-Missing($Run) {
       $p = New-HpProblems
       if ($Run.TimedOut) { $p.Add('It timed out'); return , $p }
       if ($Run.ExitCode -ne 1) { $p.Add("Exit $($Run.ExitCode), not 1") }
@@ -85,11 +85,11 @@ try {
     }
 
     $r = Invoke-Copy $S.Ssh
-    Write-HpProblems "${sec}: With agentspace-ssh-proxy.exe not beside the operator, the command fails with the missing-program message, writes no alias and starts no ssh" (Test-Missing $r 'alone')
+    Write-HpProblems "${sec}: With agentspace-ssh-proxy.exe not beside the operator, the command fails with the missing-program message, writes no alias and starts no ssh" (Test-Missing $r)
 
     Set-HpFile $h (Join-Path $copyDir 'agentspace-ssh-proxy.cmd') "@echo off`r`nexit /b 1`r`n"
     $r = Invoke-Copy $S.Ssh
-    Write-HpProblems "${sec}: Only the .exe is looked for: a forwarder .cmd beside the operator does not meet the need" (Test-Missing $r 'cmd')
+    Write-HpProblems "${sec}: Only the .exe is looked for: a forwarder .cmd beside the operator does not meet the need" (Test-Missing $r)
 
     Copy-Item -LiteralPath $proxy -Destination (Assert-ConformancePath -ConformanceHome $h -Path $expectProgram)
     $r = Invoke-Copy $sshOk

@@ -439,7 +439,6 @@ try {
 
   # ===== With the other reasons, in the contract's order =====
 
-  $reason = 'lease-api.md#fields'
   # A platform the held project has no host on is asked of mdother, which the project list names and which has no host.
   # A memory that a size of a supported platform has gives no memory reason, whatever else is refused.
   $sizeGpu = "Size 'm' has no GPU 'l4'; a GPU lease takes sizes xl, 2xl and 4xl. Ask for one with --size xl, or a larger size."
@@ -587,7 +586,7 @@ try {
 } finally {
   [Environment]::CurrentDirectory = $savedCwd
   if ($lab) {
-    try { Clear-PvCleanup -Lab $lab } catch { }
+    try { Clear-PvCleanup } catch { }
     Remove-ConformanceHome -ConformanceHome $lab
   }
 }

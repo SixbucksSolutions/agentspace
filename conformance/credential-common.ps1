@@ -24,6 +24,7 @@ function Test-ConformanceCryptographicError([AllowNull()][Exception]$Exception) 
 # earlier result failed. `exit` runs the callers' `finally` blocks, so a throwaway home is still removed. The
 # line never holds the error's own text. Any other error goes on as it was.
 function Get-ConformanceProtectedHex {
+  [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSAvoidUsingConvertToSecureStringWithPlainText', '', Justification = 'The token is made up, and a fake of what localswim stores.')]
   param([Parameter(Mandatory)][string]$Plain)
   try {
     return ConvertFrom-SecureString -SecureString (ConvertTo-SecureString -String $Plain -AsPlainText -Force)

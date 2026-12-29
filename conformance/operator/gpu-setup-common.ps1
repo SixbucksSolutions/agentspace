@@ -22,8 +22,8 @@ $zone = 'us-east-2a'
 # A full run of a host with a GPU that no lease holds, where all three parts work and no Tailscale client is stored: it
 # installs Tailscale, joins nothing, and so checks the viewer once more (docs/operator.md, "Joining Tailscale by a key").
 # The first `gpu ahead` line says what the ahead command was sent to do, the second what it answered at the step's start.
-$fullShape = 'run begun,deploy done,start done,gpu ahead,setup begun,setup done,gpu begun,gpu ahead,gpu done,tailscale begun,tailscale installed,tailscale skipped,record done,place done placed=0,run done'
-$fullAsked = 'driver check,desktop check,viewer check,viewer check'
+$script:fullShape = 'run begun,deploy done,start done,gpu ahead,setup begun,setup done,gpu begun,gpu ahead,gpu done,tailscale begun,tailscale installed,tailscale skipped,record done,place done placed=0,run done'
+$script:fullAsked = 'driver check,desktop check,viewer check,viewer check'
 
 # ---- The ahead command -------------------------------------------------------------------------------------------------
 $aheadComment = 'agentspace provision: gpu ahead'
@@ -108,7 +108,7 @@ function Add-GsAheadProblems($P, $Calls, [ValidateSet('install', 'fetch', 'none'
 # The Windows host's record, `ready` unless given, of the type given, with no fingerprint, so that its first run is a
 # full one.
 function Initialize-GsHome {
-  param($H, $S, [string]$Type = 'g6.4xlarge', [string]$State = 'ready')
+  param($H, [string]$Type = 'g6.4xlarge', [string]$State = 'ready')
   $record = '{"project":"agentspace","platform":"windows/amd64","stack":"' + $stack + '","state":"' + $State + '","instance_id":"' + $hostId + '"' + $(if ($State -ceq 'ready') { ',"instance_type":"' + $Type + '"' }) + ',"last_attempt_at":"' + $oldTime + '"}'
   Initialize-HpHome -H $H -HostsText (Get-HpHostsText -BoxId $script:HpBoxId -Records @($record))
   New-HpClaudeMd $H
@@ -188,16 +188,17 @@ function New-GsLease([string]$Id, [string]$State, [string]$Gpu) {
   $r['driver'] = 'ec2'
   $r
 }
-$idHolds = '1a2b3c4d-0000-4000-8000-000000000001'
-$idWaits = '2a2b3c4d-0000-4000-8000-000000000002'
-$idPlain = '3a2b3c4d-0000-4000-8000-000000000003'
+# The IDs that the files loading this one give their leases.
+$script:idHolds = '1a2b3c4d-0000-4000-8000-000000000001'
+$script:idWaits = '2a2b3c4d-0000-4000-8000-000000000002'
+$script:idPlain = '3a2b3c4d-0000-4000-8000-000000000003'
 # One lease's record after the run, by its ID.
 function Get-GsLease($H, [string]$Id) { @(Read-HpLeases $H | Where-Object { $_['id'] -ceq $Id })[0] }
 
 # ---- What a quick start needs ----------------------------------------------------------------------------------------
 # A first run, a full one, records full_run_at and the fingerprint, so that the next run is a quick start.
 function Invoke-GsFullRun($P, $H, $S) {
-  Initialize-GsHome $H $S
+  Initialize-GsHome $H
   Set-GsScenario $H $S
   $r = Invoke-GsProvision $H $S
   $text = if (Test-Path -LiteralPath (Get-HpHostsFile $H)) { [IO.File]::ReadAllText((Get-HpHostsFile $H)) } else { '' }

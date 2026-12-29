@@ -1,0 +1,11 @@
+diff --git a/box/windows/agentspace-idle-check.ps1 b/box/windows/agentspace-idle-check.ps1
+--- a/box/windows/agentspace-idle-check.ps1
++++ b/box/windows/agentspace-idle-check.ps1
+@@ -362,7 +362,6 @@
+ }
+ if (-not $patchRunning -and $unreadable.Patch -ne '') {
+     Write-AgentspaceUnreadable $unreadable.Patch 'Patch run'
+-    $patchRunning = $true
+ }
+ 
+ function Invoke-AgentspacePowerOff {

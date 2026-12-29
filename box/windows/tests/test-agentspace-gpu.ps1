@@ -1554,7 +1554,7 @@ try {
     $waits = @($install[0].FindAll({ param($n) $n -is [System.Management.Automation.Language.InvokeMemberExpressionAst] -and [string]$n.Member.Value -in @('WaitForExit', 'Kill') }, $true) | ForEach-Object { $_.Extent.Text })
     Assert-WtEqual ($waits -join '|') '$process.WaitForExit()' 'The setup program''s waits and stops'
   }
-  Test-WtGpuCase 'Host (function) [W-SEARCH-LIMIT]: The search for a program in gpu-work ends at its limit and says so, and looks at nothing when there is no gpu-work' {
+  Test-WtGpuCase 'Host (function) [W-SEARCH-LIMIT]: The search for a program in gpu-work ends at its limit and says so, as it does of a folder that cannot be read, and looks at nothing when there is no gpu-work' {
     $search = @($ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'Get-AgentspaceGpuWorkProgram' }, $true))
     Assert-WtEqual $search.Count 1 'Get-AgentspaceGpuWorkProgram''s definitions'
     . ([scriptblock]::Create($search[0].Extent.Text))
@@ -1565,6 +1565,19 @@ try {
     $said = ''
     try { [void](Get-AgentspaceGpuWorkProgram 0) } catch { $said = [string]$_.Exception.Message }
     Assert-WtEqual $said ('what runs from ' + $workDir + ' could not be read in 0 seconds') 'Past its limit'
+    # The list as Windows gives it, and then an error of a folder in it.
+    function Get-ChildItem {
+      [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSAvoidOverwritingBuiltInCmdlets', '', Justification = 'A stand-in for a folder that cannot be read')]
+      [CmdletBinding()]
+      param($LiteralPath, [switch]$Recurse, [switch]$Force, [switch]$File)
+      Microsoft.PowerShell.Management\Get-ChildItem @PSBoundParameters
+      $PSCmdlet.WriteError([Management.Automation.ErrorRecord]::new($fault, 'StandIn', 'ReadError', $null))
+    }
+    $fault = [IO.DirectoryNotFoundException]::new('gone')
+    Assert-WtEqual (Get-AgentspaceGpuWorkProgram) '' 'With a folder that went away meanwhile'
+    $fault = [UnauthorizedAccessException]::new('denied')
+    $said = try { Get-AgentspaceGpuWorkProgram } catch { [string]$_.Exception.Message }
+    Assert-WtEqual $said ('what runs from ' + $workDir + ' could not be read: denied') 'With a folder that cannot be read'
   }
   Test-WtGpuCase 'Host (text) [W-ASK-KINDS]: An install and a fetch ask again for every failure one more ask can change, and for a driver that is not there only after the setup' {
     $kinds = @($ast.EndBlock.Statements | Where-Object { $_.Extent.Text -clike '$askAgainKinds =*' } | ForEach-Object { $_.Extent.Text })

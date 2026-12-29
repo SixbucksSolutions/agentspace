@@ -1,0 +1,11 @@
+diff --git a/box/windows/agentspace-idle-check.ps1 b/box/windows/agentspace-idle-check.ps1
+--- a/box/windows/agentspace-idle-check.ps1
++++ b/box/windows/agentspace-idle-check.ps1
+@@ -483,7 +483,6 @@
+ }
+ if ($unreadable.Proof -ne '') {
+     Write-AgentspaceUnreadable $unreadable.Proof
+-    $proof = $now
+ }
+ $transcriptProof = Get-AgentspaceTranscriptProof $projectsPath $now
+ if ($null -ne $transcriptProof) {

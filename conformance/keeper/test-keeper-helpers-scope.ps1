@@ -328,6 +328,7 @@ $script:injectedFailure = 'The process snapshot failed: a failure the check inje
 # passes an unfiltered snapshot through $script:cimInject when a case set one, and it throws $script:cimFail
 # in place of an unfiltered read (the snapshot) when a case set that.
 function Get-CimInstance {
+  [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSAvoidOverwritingBuiltInCmdlets', '', Justification = 'A stand-in on purpose: the keeper''s helpers are to find it in place of the real one, which it calls.')]
   [CmdletBinding()]
   param([string]$ClassName, [string]$Filter, [string[]]$Property, [string]$Query, [string]$Namespace)
   if ($script:cimRecording) {

@@ -604,8 +604,8 @@ function Invoke-WtPs7Update {
 
 # A warning of an update that did not come about: its two ends.
 function Assert-WtPs7NotBrought {
-  param([Parameter(Mandatory)]$Case, [Parameter(Mandatory)][string]$Said, [string]$Error = '')
-  $start = '1 PowerShell {0} could not be brought to {1}: {2}' -f $ps7Old, $Case.Version, $Error
+  param([Parameter(Mandatory)]$Case, [Parameter(Mandatory)][string]$Said, [string]$Because = '')
+  $start = '1 PowerShell {0} could not be brought to {1}: {2}' -f $ps7Old, $Case.Version, $Because
   Assert-Wt ($Said.StartsWith($start, [StringComparison]::Ordinal)) ("The warning MUST start '{0}': {1}" -f $start, $Said)
   Assert-Wt ($Said.EndsWith('; the host is usable, and the next sync tries again', [StringComparison]::Ordinal)) ('The warning''s end: {0}' -f $Said)
 }
@@ -837,7 +837,6 @@ function Get-WtCwWaitCalls {
 # It cannot see a name put together at run time, what another program that install.ps1 starts ends, that Windows does what the
 # calls ask, or C# too new for Windows PowerShell 5.1. The [W-LIMIT-RUN...] cases run the function, under 5.1 too, for that.
 $limitFunction = 'Invoke-AgentspaceProgramLimited'
-$limitType = 'AgentspaceLimitedProgram'
 $limitCalls = [ordered]@{
   Start = @(
     'CreateJobObjectW(IntPtr.Zero, null)'
@@ -2102,7 +2101,7 @@ function Start-ScheduledTask {
     Assert-Wt ($uses.Count -ge 1) 'The check MUST write the line through Write-AgentspaceUnreadable'
     $t = Read-WtScriptCode 'agentspace-idle-check.ps1'
     Assert-Wt ($t.Contains("`$logPath = 'C:\ProgramData\agentspace\idle.log'")) 'Without its seam the check''s log MUST be C:\ProgramData\agentspace\idle.log'
-    Assert-WtEqual ([regex]::Matches($t, "'Proof unreadable: '").Count) 1 'The places that build the Proof unreadable line'
+    Assert-WtEqual ([regex]::Matches($t, "' unreadable: '").Count) 1 'The places that build an unreadable line'
   }
 
   # --- PowerShell 7's pinned release, from its zip (D247) ----------------------------------------------------------------
@@ -2558,7 +2557,7 @@ function Start-ScheduledTask {
       Remove-WtFile -TestHome $testHome -Path (Join-Path $c.Release $c.Zip)
       $before = Get-WtSnapshot -Path $c.Folder
       $r = Invoke-WtPs7Update -Case $c
-      Assert-WtPs7NotBrought -Case $c -Said $r.Said -Error ('{0} could not be downloaded from release v{1}, {2}: ' -f $c.Zip, $c.Version, $c.Url)
+      Assert-WtPs7NotBrought -Case $c -Said $r.Said -Because ('{0} could not be downloaded from release v{1}, {2}: ' -f $c.Zip, $c.Version, $c.Url)
       Assert-WtEqual (Get-WtSnapshot -Path $c.Folder) $before '7'
       Assert-WtEqual (Get-WtPs7Pending -Key $c.Key) ($ps7Foreign -join '|') 'The value'
       Assert-WtPs7Clean -Case $c
@@ -2568,7 +2567,7 @@ function Start-ScheduledTask {
     $c = New-WtPs7Update -Value $null
     try {
       $r = Invoke-WtPs7Update -Case $c -Sha256 ('0' * 64)
-      Assert-WtPs7NotBrought -Case $c -Said $r.Said -Error ('{0} from release v{1} has SHA-256 {2}, not the pinned {3}; ' -f $c.Zip, $c.Version, $c.Sha, ('0' * 64))
+      Assert-WtPs7NotBrought -Case $c -Said $r.Said -Because ('{0} from release v{1} has SHA-256 {2}, not the pinned {3}; ' -f $c.Zip, $c.Version, $c.Sha, ('0' * 64))
       Assert-WtEqual (Get-WtPs7Pending -Key $c.Key) '(none)' 'The value'
       Assert-WtPs7Clean -Case $c
     } finally { Remove-WtPs7Key $c.Key }
@@ -2684,7 +2683,7 @@ function Start-ScheduledTask {
     try {
       Write-WtText -TestHome $testHome -Path (Join-Path $c.Old 'profile.ps1') -Text 'not taken over yet'
       $r = Invoke-WtPs7Update -Case $c
-      Assert-WtPs7NotBrought -Case $c -Said $r.Said -Error ($c.Old + ' is still there')
+      Assert-WtPs7NotBrought -Case $c -Said $r.Said -Because ($c.Old + ' is still there')
       Assert-WtEqual (Get-WtPs7Pending -Key $c.Key) ($ps7Foreign -join '|') 'The value'
       Assert-WtEqual (@($c.Server.Requests() | Where-Object { $_ -ceq $c.Path }).Count) 0 'Requests of the zip'
       Assert-WtPs7Clean -Case $c -Names '7,agentspace-old'

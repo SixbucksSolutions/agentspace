@@ -304,7 +304,6 @@ $where = 'driver.md#where-it-places-a-lease'
 # memory than their size's own, and meet what their vCPUs and memory meet.
 $typeXs = 'c9g.large'
 $typeSmall = 'm9g.large'
-$typeLarge = 'm9g.2xlarge'
 $typeMid = 'm9g.xlarge'
 $typeXl = 'm9g.4xlarge'
 

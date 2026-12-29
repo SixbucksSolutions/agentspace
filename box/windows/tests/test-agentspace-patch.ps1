@@ -80,6 +80,7 @@ try {
     Write-WtText -TestHome $testHome -Path (Join-Path $c.State 'patch-failed') -Text ("{0}`n" -f ($c.Now - 600)) -WrittenUnix ($c.Now - 600)
     Write-WtText -TestHome $testHome -Path (Join-Path $c.State 'patched') -Text ("{0}`n" -f ($c.Now - 900)) -WrittenUnix ($c.Now - 900)
     $r = Invoke-WtPatch -Case $c
+    Assert-WtEqual $r.ExitCode 0 'Exit code'
     Assert-Wt (-not (Test-WtMarker $c 'patch-failed')) 'The old patch-failed MUST be removed'
     $t = Read-WtUnixLine -Path (Join-Path $c.State 'patched')
     Assert-Wt ($t -gt ($c.Now - 300)) 'patched MUST be the new run''s, not the old one'
@@ -143,6 +144,7 @@ try {
     & {
       $seen = @{ Round = 0; Log = [Collections.Generic.List[string]]::new(); Looks = $BusyLooks; Failed = $null }
       function New-Object {
+        [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSAvoidOverwritingBuiltInCmdlets', '', Justification = 'A stand-in, so that Windows Update is not asked')]
         param([string]$ComObject)
         if ($ComObject -eq 'Microsoft.Update.UpdateColl') {
           $all = [pscustomobject]@{ List = [Collections.Generic.List[object]]::new() }
@@ -177,12 +179,10 @@ try {
         }
         $session
       }
-      function Write-AgentspaceLog([string]$Path, [string]$Text) { $seen.Log.Add($Text) }
+      function Write-AgentspaceLog([string]$Path, [string]$Text) { $seen.Log.Add($Text); if ($Path -cne $logPath) { throw 'Another log was named' } }
       function Exit-AgentspaceFailed([string]$Text) { $seen.Failed = $Text; throw 'ended' }
       $logPath = 'none'
-      . ([scriptblock]::Create($codes))
-      $busyLimitSeconds = $Limit
-      $busyPauseSeconds = 0
+      . ([scriptblock]::Create("$codes`n`$busyLimitSeconds = $Limit`n`$busyPauseSeconds = 0"))
       . ([scriptblock]::Create($body))
       try { $seen.Said = Invoke-AgentspaceUpdates | Select-Object -Last 1 } catch { if ([string]$_ -ne 'ended') { throw } }
       $seen
@@ -364,6 +364,14 @@ try {
     Assert-WtEqual $r.ExitCode 1 'Exit code'
     Assert-Wt ($r.Stderr.Contains(" cannot be read as the test's facts; nothing was done")) ("stderr MUST say the facts cannot be read: {0}" -f $r.Stderr)
     Assert-WtEqual (Get-WtSnapshot -Path $c.Dir) $before 'The case folder'
+  }
+  Test-WtCase 'D122 [W-FAILEDCOUNT]: Session Manager sessions that cannot be counted are no number, which is a reason against the restart, and none is none' {
+    $count = { param($body) Invoke-WtHostLook -ScriptPath $scriptPath -Names 'Get-AgentspaceAnswer', 'Get-AgentspaceSessionCount' -Call 'Get-AgentspaceSessionCount' -StandIn @{ 'Get-Process' = $body } }
+    Assert-WtEqual (& $count $script:WtLookNone) 0 'With none'
+    Assert-WtEqual (& $count '1; 2') 2 'With two'
+    Assert-Wt ($null -eq (& $count $script:WtLookFails)) 'When the question fails there MUST be no number'
+    $line = @([IO.File]::ReadAllLines($scriptPath) | Where-Object { $_.Contains("'the Session Manager sessions could not be counted'") })
+    Assert-Wt ($line.Count -eq 1 -and $line[0].Contains('if ($null -eq $workerCount) { $why +=')) 'No number MUST be a reason against the restart'
   }
   Test-WtCase 'Seam: Nothing was written outside the throwaway home (plant lk3-leak-ignored)' { Assert-WtRealMarkUnchanged -Before $realBefore }
 } finally {

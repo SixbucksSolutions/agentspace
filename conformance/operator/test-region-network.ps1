@@ -528,9 +528,10 @@ try {
         Remove-Item -LiteralPath (Assert-ConformancePath -ConformanceHome $h -Path (Join-Path $stateDir $f)) -Force
       }
     }
-    function Set-RnAnswer([string]$Key, [string]$Out = $null, [string]$Err = $null, $Code = $null) {
-      if ($null -ne $Out) { [IO.File]::WriteAllText((Assert-ConformancePath -ConformanceHome $h -Path (Join-Path $ansDir "$Key.out")), $Out) }
-      if ($null -ne $Err) { [IO.File]::WriteAllText((Assert-ConformancePath -ConformanceHome $h -Path (Join-Path $ansDir "$Key.err")), $Err) }
+    # What is not given is written empty, so that nothing is left of an earlier answer. An exit code stays until another is given.
+    function Set-RnAnswer([string]$Key, [string]$Out = '', [string]$Err = '', $Code = $null) {
+      [IO.File]::WriteAllText((Assert-ConformancePath -ConformanceHome $h -Path (Join-Path $ansDir "$Key.out")), $Out)
+      [IO.File]::WriteAllText((Assert-ConformancePath -ConformanceHome $h -Path (Join-Path $ansDir "$Key.err")), $Err)
       if ($null -ne $Code) { [IO.File]::WriteAllText((Assert-ConformancePath -ConformanceHome $h -Path (Join-Path $ansDir "$Key.code")), [string]$Code) }
     }
     # describe-availability-zones: the zones as the CLI answers them, each available.

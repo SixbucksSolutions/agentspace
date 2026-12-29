@@ -122,7 +122,6 @@ $hostLine = 'D: 200.0 GiB, 199.9 GiB free'
 # The project's linux/arm64 host, whose name is the project's own (D209).
 $linuxStack = 'agentspace-host-xpired'
 $linuxAlias = "agentspace-host.$project"
-$linuxHostLine = '/data/d: 196.7 GiB, 186.6 GiB free'
 
 # The stand-in `aws`: one pwsh script, started by the .cmd of New-OperatorStandIn. That .cmd appends one plain
 # line to `aws-calls.log` beside it, so this script MUST NOT share that file: it logs each call to

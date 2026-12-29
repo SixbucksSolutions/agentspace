@@ -1019,7 +1019,7 @@ $farFuture = '2099-01-01T00:00:00Z'
   # wait MUST fail the case by name, never as a missing start alone.
   Invoke-Case 'Watch: the holder after one the keeper stopped waits the release grace' 'keeper.md#release-grace' {
     Write-Leases @((New-ReadyRecord 'a' $farFuture))
-    $h = Start-TrustedHolder 'a'
+    [void](Start-TrustedHolder 'a')
     $grace = if ($script:mut) { '1' } else { '10' }
     $p = Start-Watch @('-IntervalSeconds', '1', '-MaxPasses', '300', '-ReleaseGraceSeconds', $grace) $stub
     $started = $false

@@ -42,6 +42,8 @@ $skipLine = 'SKIPPED conformance.md#the-harness: This Windows user can encrypt f
 
 # Whether the user that runs this file can encrypt for itself, asked without the helper under test.
 function Test-CanEncrypt {
+  [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSAvoidUsingConvertToSecureStringWithPlainText', '', Justification = 'The text is made up, a probe.')]
+  param()
   try { [void](ConvertFrom-SecureString -SecureString (ConvertTo-SecureString -String 'conformance-probe' -AsPlainText -Force)); return $true }
   catch {
     for ($e = $_.Exception; $null -ne $e; $e = $e.InnerException) { if ($e -is [System.Security.Cryptography.CryptographicException]) { return $false } }

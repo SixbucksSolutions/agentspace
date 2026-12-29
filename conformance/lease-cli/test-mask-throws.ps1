@@ -30,7 +30,6 @@ Assert-ConformanceCanRun
 $sec = 'test-mask-throws.ps1'
 $planted = 'PlantedUser99'
 $base = Join-Path $env:TEMP ('agentspace-conformance-mask-' + [guid]::NewGuid().ToString('N').Substring(0, 12))
-$realLeaf = Split-Path -Leaf $base
 
 # True when a text carries the planted name, the folder the plant sits in, or the user's name as a word of its own.
 function Test-Leaks([string]$Text, [string]$Base) {

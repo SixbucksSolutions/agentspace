@@ -41,6 +41,8 @@ if (-not $IsWindows) {
 
 if ($Encrypt -cne 'none') {
   function ConvertFrom-SecureString {
+    [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSAvoidOverwritingBuiltInCmdlets', '', Justification = 'A stand-in on purpose: the code under test is to find it in place of the real one.')]
+    [Diagnostics.CodeAnalysis.SuppressMessageAttribute('AgentspaceUnreadParameter', '', Justification = 'It takes what the real one takes, and only throws.')]
     [CmdletBinding()]
     param([securestring]$SecureString)
     # The error's text holds what MUST NOT be printed: a user name, a profile path and a token.

@@ -1,0 +1,11 @@
+diff --git a/box/windows/agentspace-idle-check.ps1 b/box/windows/agentspace-idle-check.ps1
+--- a/box/windows/agentspace-idle-check.ps1
++++ b/box/windows/agentspace-idle-check.ps1
+@@ -358,7 +358,6 @@
+ 
+ if ($session -eq '' -and $unreadable.Sessions.Count -gt 0) {
+     foreach ($what in $unreadable.Sessions) { Write-AgentspaceUnreadable $what 'Sessions' }
+-    $session = 'Sessions unreadable'
+ }
+ if (-not $patchRunning -and $unreadable.Patch -ne '') {
+     Write-AgentspaceUnreadable $unreadable.Patch 'Patch run'

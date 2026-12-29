@@ -1,0 +1,12 @@
+diff --git a/box/windows/agentspace-patch.ps1 b/box/windows/agentspace-patch.ps1
+--- a/box/windows/agentspace-patch.ps1
++++ b/box/windows/agentspace-patch.ps1
+@@ -84,7 +84,7 @@ function Get-AgentspaceSessionCount {
+     try {
+         return @(Get-AgentspaceAnswer { Get-Process -Name 'ssm-session-worker' -ErrorAction Stop }).Count
+     } catch {
+-        return $null
++        return 0
+     }
+ }
+ 

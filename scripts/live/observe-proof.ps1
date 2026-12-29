@@ -32,7 +32,6 @@ if (Test-Path -LiteralPath $Out) { throw "The proof's folder already exists; giv
 New-Item -ItemType Directory -Path $Out | Out-Null
 $dir = (Resolve-Path -LiteralPath $Out).Path
 $obsDir = Join-Path $dir 'obs'
-$seqFile = Join-Path $dir 'sequence.txt'
 
 # The reports, one a read. Read 3 is the one -Plant changes.
 $third = if ($Plant) { 'running' } else { 'stopped' }

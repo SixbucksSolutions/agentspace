@@ -1,0 +1,12 @@
+diff --git a/box/windows/agentspace-idle-check.ps1 b/box/windows/agentspace-idle-check.ps1
+--- a/box/windows/agentspace-idle-check.ps1
++++ b/box/windows/agentspace-idle-check.ps1
+@@ -136,7 +136,7 @@
+ function Get-AgentspaceSessions {
+     $found = @{ Ssh = 0; Workers = @(); Unreadable = @() }
+     try {
+-        $found.Ssh = @(Get-AgentspaceAnswer { Get-NetTCPConnection -State Established -LocalPort 22 -ErrorAction Stop }).Count
++        $found.Ssh = @(Get-AgentspaceAnswer { Get-NetTCPConnection -State Established -LocalPort 22 -ErrorAction SilentlyContinue }).Count
+     } catch {
+         $found.Unreadable += 'the SSH sessions could not be listed'
+         return $found

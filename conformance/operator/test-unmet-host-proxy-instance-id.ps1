@@ -43,8 +43,7 @@ $attempt = '2026-01-01T00:00:00Z'
 
 # True when the registry text is what a writer writes: compact JSON, no byte order mark, one final LF.
 function Test-HpCompactRegistry([string]$Text) {
-  if ($null -eq $Text) { return $false }
-  $Text -cmatch '\A[^\s﻿]+\n\z'
+  $Text -cmatch '\A[^\s\uFEFF]+\n\z'
 }
 # The members of a registry's records, as a canonical text, with one record's instance_id dropped
 # (or all of the file's, when $Project is empty), so two registries compare apart from that one member.

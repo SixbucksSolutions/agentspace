@@ -84,7 +84,6 @@ try {
     Write-ConformanceResult -Name $name0 -Status FAIL -Reason 'Neither a conformance variable nor its default names the ProxyCommand program or the operator'
   } else {
     $S = New-HpStandIns $h
-    $leasesPath = Get-HpLeasesPath $h
     $armRec = New-PfRecord -Project 'foo' -InstanceId $HpIdOther
     $ampRec = New-PfRecord -Project 'foo' -Platform 'linux/amd64' -InstanceId $HpIdOther2
     $lArm = New-PfLease foo ready -Expires $future -Id $idArmLease

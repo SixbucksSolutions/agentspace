@@ -190,10 +190,7 @@ function Get-AgentspaceUnixNow {
 function Write-AgentspaceLog([string]$LogPath, [string]$Text) {
     if ([string]::IsNullOrEmpty($LogPath)) { return }
     try {
-        $logItem = Get-Item -LiteralPath $LogPath -Force -ErrorAction SilentlyContinue
-        if ($null -ne $logItem -and -not $logItem.PSIsContainer -and $logItem.Length -gt 1048576) {
-            Move-Item -LiteralPath $LogPath -Destination ($LogPath + '.1') -Force
-        }
+        if ([IO.File]::Exists($LogPath) -and [IO.FileInfo]::new($LogPath).Length -gt 1048576) { Move-Item -LiteralPath $LogPath -Destination ($LogPath + '.1') -Force }
         $stamp = [DateTime]::UtcNow.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", [Globalization.CultureInfo]::InvariantCulture)
         [IO.File]::AppendAllText($LogPath, ($stamp + ' ' + $Text + "`n"))
     } catch {
@@ -376,11 +373,21 @@ if ($underSeam) {
         return [IO.DriveInfo]::new('C').AvailableFreeSpace
     }
 
-    # A service's state and start mode, or $null when there is no such service.
+    # A service's state and start mode, or $null when Windows says that there is no such service. One that Windows gives no
+    # answer for is unreadable, neither absent nor Stopped: an install removes and puts in anew a DCV that is absent, and
+    # -Stop says of either that no server runs. Get-Service MUST NOT be asked, since it calls every failure "not found".
     function Get-AgentspaceHostService([string]$Name) {
-        $service = Get-Service -Name $Name -ErrorAction SilentlyContinue
-        if ($null -eq $service) { return $null }
-        return @{ State = [string]$service.Status; StartMode = [string]$service.StartType }
+        $service = [System.ServiceProcess.ServiceController]::new($Name)
+        try {
+            # By their methods, since PowerShell reads a property that fails as $null.
+            return @{ State = [string]$service.get_Status(); StartMode = [string]$service.get_StartType() }
+        } catch {
+            # 1060: there is no such service.
+            if ($_.Exception.GetBaseException().NativeErrorCode -eq 1060) { return $null }
+            return @{ State = 'unreadable'; StartMode = 'unreadable' }
+        } finally {
+            $service.Dispose()
+        }
     }
 
     # sc.exe on DCV's service. Its answer to a start or a stop only says that Windows took the order.
@@ -497,9 +504,21 @@ if ($underSeam) {
         Register-ScheduledTask -TaskPath '\agentspace\' -TaskName 'agentspace-dcv-start' -Action $taskAction -Trigger (New-ScheduledTaskTrigger -AtStartup) -Principal $principal -Settings $settings -Force | Out-Null
     }
 
-    # Removes DCV's own inbound rule, and answers how many there were.
+    # Asks a question whose answer may be that there is none, which a cmdlet says by an error of the category ObjectNotFound.
+    # Any other error is no answer, and is thrown. So is that of a cmdlet that is not there, whose category is the same.
+    # agentspace-idle-check.ps1, agentspace-patch.ps1 and agentspace-desktop-setup.ps1 hold the same function, and agentspace-dcv.ps1
+    # does as Get-AgentspaceHostAnswer.
+    function Get-AgentspaceHostAnswer([scriptblock]$Question) {
+        try {
+            & $Question
+        } catch {
+            if ($_.Exception -is [Management.Automation.CommandNotFoundException] -or $_.CategoryInfo.Category -ne [Management.Automation.ErrorCategory]::ObjectNotFound) { throw }
+        }
+    }
+
+    # Removes DCV's own inbound rule, and answers how many there were. It throws when that cannot be read.
     function Remove-AgentspaceHostFirewallRule {
-        $rules = @(Get-NetFirewallRule -DisplayName 'NICE DCV Server (In)' -ErrorAction SilentlyContinue)
+        $rules = @(Get-AgentspaceHostAnswer { Get-NetFirewallRule -DisplayName 'NICE DCV Server (In)' -ErrorAction Stop })
         $rules | Remove-NetFirewallRule
         return $rules.Count
     }
@@ -944,6 +963,7 @@ function Format-AgentspaceSaid($Value) {
 function Get-AgentspaceDcvFaults {
     $service = Get-AgentspaceHostService $dcvService
     if ($null -eq $service) { return @('DCV is not installed') }
+    if ($service.State -ceq 'unreadable') { return @('DCV''s service could not be read') }
     $faults = @()
     if ($service.State -cne 'Running') {
         $faults += 'the DCV server is not running'
@@ -1448,7 +1468,10 @@ function Get-AgentspaceInstallAnswer {
     }
 
     # 4. DCV's own inbound rule. Nothing of the host's is open to the network (D208 S6).
-    $rules = Remove-AgentspaceHostFirewallRule
+    # What fails from here on ends this only once the lists of addresses are written, below.
+    $fault = $null
+    $rules = 0
+    try { $rules = Remove-AgentspaceHostFirewallRule } catch { $fault = $_ }
     if ($rules -gt 0) { Write-AgentspaceLog $logPath ('Removed the firewall rule NICE DCV Server (In) (' + $rules + ')') }
 
     # 5. The settings, with the server stopped, and what the next boot starts it by. The order MUST stay so: a
@@ -1458,20 +1481,21 @@ function Get-AgentspaceInstallAnswer {
     $unsafe = @($endpointNames | Where-Object { $null -eq (Get-AgentspaceListAddress $_) })
     $wrong = @(Get-AgentspaceWrongSettings)
     $service = Get-AgentspaceHostService $dcvService
-    if ($unsafe.Count + $wrong.Count -gt 0 -and $null -ne $service -and $service.State -cne 'Stopped') { Stop-AgentspaceServer 'changed settings' (Get-AgentspaceConnections) }
-    $manualFailed = $null
+    if ($unsafe.Count + $wrong.Count -gt 0 -and $null -ne $service -and $service.State -cne 'Stopped') {
+        try { Stop-AgentspaceServer 'changed settings' (Get-AgentspaceConnections) } catch { $fault ??= $_ }
+    }
     if ($null -ne $service -and $service.StartMode -cne 'Manual') {
         try {
             Set-AgentspaceHostManualStart
             Write-AgentspaceLog $logPath 'Set the service to start Manual'
         } catch {
-            $manualFailed = $_
+            $fault ??= $_
         }
     }
     foreach ($name in $unsafe) { Set-AgentspaceHostSetting 'connectivity' $name 'String' (Get-AgentspaceEndpoints '') }
     if ($unsafe.Count -gt 0) { Write-AgentspaceLog $logPath ('Wrote loopback alone as the listen addresses: ' + ($unsafe -join ', ')) }
     # Only now: the lists come before anything that can end this.
-    if ($null -ne $manualFailed) { throw $manualFailed }
+    if ($null -ne $fault) { throw $fault }
     foreach ($setting in $dcvSettings) {
         if (-not (Test-AgentspaceSetting $setting[0] $setting[1] $setting[2] $setting[3])) { Set-AgentspaceHostSetting $setting[0] $setting[1] $setting[2] $setting[3] }
     }

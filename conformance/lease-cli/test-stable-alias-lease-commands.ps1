@@ -632,7 +632,6 @@ try {
     if ($c4.Ok) { [void](Invoke-SaLease $lab @('release', $c4.Id)) }
 
     # ---- Two platforms of one project: two files ('duo') ------------------------------------------------------------
-    $duoArm = Get-SaStablePath -Lab $lab -Project 'duo' -Platform $arm
     $duoWin = Get-SaStablePath -Lab $lab -Project 'duo' -Platform $win
     $d1 = New-SaReady $lab 'duo' $arm '60m'
     $d2 = New-SaReady $lab 'duo' $win '60m'
@@ -856,7 +855,6 @@ try {
 
     # ---- Seeded choices, triggered by a release of a released record --------------------------------------------------
     $lab2 = New-ConformanceHome
-    $s = $null
     function Invoke-SaTrigger {
       param([Parameter(Mandatory)]$Lab, [Parameter(Mandatory)][string]$Id)
       Invoke-SaLease $Lab @('release', $Id)
@@ -1016,7 +1014,7 @@ try {
       @{ Name = 'a host''s owner mark'; Text = "# agentspace host fg; a host's file`nHost x`n" },
       @{ Name = 'no owner mark'; Text = "Host agentspace-project.fg`n  User me`n" })
     foreach ($fc in $foreignCases) {
-      $FG =New-SaRecord -Id (New-SaId 0x901) -Project 'fg' -CreatedAt (New-SaTime -600) -ExpiresAt (New-SaTime 3600)
+      $FG = New-SaRecord -Id (New-SaId 0x901) -Project 'fg' -CreatedAt (New-SaTime -600) -ExpiresAt (New-SaTime 3600)
       $trig = Initialize-SaSeed -Lab $lab2 -Records @($FG) -Project 'fg'
       $fgPath = Get-SaStablePath -Lab $lab2 -Project 'fg' -Platform $arm
       $fgBytes = $utf8.GetBytes($fc.Text)

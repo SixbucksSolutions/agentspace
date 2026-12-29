@@ -47,8 +47,6 @@ Invoke-HostFile -FileName 'test-unmet-platform-all.ps1' -Push -Body {
   New-PfGoStandIn
   $idBox = $script:IdBox; $idA = $script:IdA; $idB = $script:IdB; $idC = $script:IdC
   $s = 'operator.md#status--all'
-  $ampStack = Get-PfStack 'agentspace' 'linux/amd64'
-  $armStack = Get-PfStack 'agentspace' 'linux/arm64'
   # swimcoach's host, then agentspace's linux/amd64 host (running, launched 5 minutes ago, so that the guard's stop time
   # is 10 minutes ahead), then its linux/arm64 host (running, launched long ago), then example's linux/amd64 host
   # (still being made, no instance ID). The amd64 record comes before the arm64 one in the file.

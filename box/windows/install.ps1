@@ -118,6 +118,8 @@ $cloudWatchCtlLimitSeconds = 120
 # How long step 10 waits, after the control tool, for the service to read Running, in seconds; past
 # it the step's check gives its "after the install" reason (D121, as amended at the review).
 $cloudWatchServiceWaitSeconds = 30
+# None: Invoke-AgentspaceProgram, which bootstrap.ps1 holds too, asks for this block, and bootstrap.ps1 alone has one.
+$onProgramStart = $null
 
 function Write-AgentspaceOut([string]$Text) {
     [Console]::Out.WriteLine($Text)
@@ -165,7 +167,7 @@ function ConvertTo-AgentspaceArgument([string]$Text) {
 
 # Runs a program to its end with its output passed through, and returns its exit code. When the script has
 # set $onProgramStart, that block is given the process once it runs: bootstrap.ps1 marks an installer so,
-# and install.ps1 never sets it.
+# and install.ps1 has none.
 function Invoke-AgentspaceProgram([string]$FilePath, [string[]]$ArgumentList) {
     $startInfo = New-Object System.Diagnostics.ProcessStartInfo
     $startInfo.FileName = $FilePath
@@ -676,8 +678,9 @@ function Copy-AgentspaceAccessRules([string]$FromPath, [string]$ToPath) {
     $toAcl = New-Object System.Security.AccessControl.FileSecurity
     $toAcl.SetSecurityDescriptorSddlForm($sddl, 'Access')
     $toFile = New-Object System.IO.FileInfo($ToPath)
-    if ('System.IO.FileSystemAclExtensions' -as [type]) {
-        [System.IO.FileSystemAclExtensions]::SetAccessControl($toFile, $toAcl)
+    $extensions = 'System.IO.FileSystemAclExtensions' -as [type]
+    if ($extensions) {
+        $extensions::SetAccessControl($toFile, $toAcl)
     } else {
         $toFile.SetAccessControl($toAcl)
     }
@@ -1155,6 +1158,8 @@ function Get-AgentspaceCloudWatchState([string]$VersionFile, [string]$ServiceNam
     }
     $status = 'missing'
     $startType = 'missing'
+    # One that Windows gives no answer for reads as missing too: the config is then applied again, and a service that still
+    # gives none after that is the step's warning.
     $service = Get-Service -Name $ServiceName -ErrorAction SilentlyContinue
     if ($null -ne $service) {
         $status = [string]$service.Status

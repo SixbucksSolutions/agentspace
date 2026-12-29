@@ -196,7 +196,7 @@ foreach ($arm in @(@{ Live = $false; Label = 'with no live ready lease'; Tag = '
     $run = Invoke-LpCreate -Lab $lab -Project $script:HsProject -Extra @('--platform', $script:HsAmd) -StandIn $standIn
     $end = Get-CcNowSecond
     # The record keeps the type it had: a run records the type its host has, and no run has finished.
-    $p =Get-LpPendingProblems -Lab $lab -Run $run -Project $script:HsProject -Platform $script:HsAmd
+    $p = Get-LpPendingProblems -Lab $lab -Run $run -Project $script:HsProject -Platform $script:HsAmd
     foreach ($x in (Get-LpChangeProblems -Before $before -After (Get-LpSnapshot $lab) -NewRecords 1 -NewFiles 0 -RegistryChanges)) { $p.Add($x) }
     $rec = Get-LpHostRecord -Lab $lab -Project $script:HsProject -Platform $script:HsAmd
     if ($null -eq $rec) { $p.Add('hosts.json holds no record of the project on linux/amd64') }

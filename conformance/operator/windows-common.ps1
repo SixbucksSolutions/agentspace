@@ -88,7 +88,7 @@ function Set-WnThreeHosts {
 }
 # Every answer of healthy hosts for the project's three instances and the box's.
 function Get-WnHealthy {
-  param([string]$Project = 'example', [string]$State = 'running', [string]$Launch = '2020-01-01T00:00:00+00:00')
+  param([string]$State = 'running', [string]$Launch = '2020-01-01T00:00:00+00:00')
   $s = @{}
   foreach ($h in @(@($script:WnIdWin, 'windows/amd64'), @($script:WnIdArm, 'linux/arm64'), @($script:WnIdAmd, 'linux/amd64'))) {
     $one = Get-HealthyAnswers -Id $h[0] -State $State -Type (Get-WnType $h[1])
@@ -570,7 +570,7 @@ function Get-WnHostsText { $fx = $script:Fx; if (Test-Path -LiteralPath $fx.Host
 # Problems: a record's text is still in the registry, and the order of three records is the order given.
 function Get-WnOtherRecordProblems([string]$Text, [string[]]$Keep) {
   $p = [System.Collections.Generic.List[string]]::new()
-  if ($null -eq $Text) { $p.Add('hosts.json is missing'); return $p.ToArray() }
+  if ($Text -eq '') { $p.Add('hosts.json is missing'); return $p.ToArray() }
   $last = -1
   foreach ($r in $Keep) {
     $i = $Text.IndexOf($r, [StringComparison]::Ordinal)

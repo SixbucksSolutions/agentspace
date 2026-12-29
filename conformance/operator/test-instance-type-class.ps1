@@ -71,7 +71,6 @@ Invoke-HostFile -FileName 'test-instance-type-class.ps1' -Body {
   $sec = 'operator.md#command-line: -InstanceType'
   $stack = 'agentspace-host-agentspace'
   $swStack = 'agentspace-host-swimcoach'
-  $utf8 = [Text.UTF8Encoding]::new($false)
   $attempt = '2026-01-01T00:00:00Z'
   $records = @((New-HostRecord -Project 'swimcoach' -State 'ready' -InstanceId $idBox -LastAttempt $attempt), (New-HostRecord -Project 'agentspace' -State 'ready' -InstanceId $idA -LastAttempt $attempt))
   $script:Before = $null

@@ -29,6 +29,10 @@
 # An SSH or Session Manager session and CPU work no longer hold the proof stop off (T8); a patch run
 # under way does. The horizon stop is as it was (D57): a session or a patch run holds it off.
 #
+# A look that fails is no answer (D122): it counts as a session, as a patch run or as proof now, whichever it looked for,
+# and writes "Sessions unreadable: <what>", "Patch run unreadable: <what>" or "Proof unreadable: <what>" to stderr and to
+# idle.log. Only Windows' own word that there is none counts as none.
+#
 # The test seam (docs/operator.md, Windows hosts, The tests' seams): AGENTSPACE_IDLE_STATE,
 # AGENTSPACE_IDLE_CONF and AGENTSPACE_IDLE_FACTS, set together or not at all. Set, they name the
 # state folder, the settings file and a JSON file holding every probe, among them the paths of the
@@ -52,10 +56,7 @@ function Get-AgentspaceUnixNow {
 function Write-AgentspaceLog([string]$LogPath, [string]$Text) {
     if ([string]::IsNullOrEmpty($LogPath)) { return }
     try {
-        $logItem = Get-Item -LiteralPath $LogPath -Force -ErrorAction SilentlyContinue
-        if ($null -ne $logItem -and -not $logItem.PSIsContainer -and $logItem.Length -gt 1048576) {
-            Move-Item -LiteralPath $LogPath -Destination ($LogPath + '.1') -Force
-        }
+        if ([IO.File]::Exists($LogPath) -and [IO.FileInfo]::new($LogPath).Length -gt 1048576) { Move-Item -LiteralPath $LogPath -Destination ($LogPath + '.1') -Force }
         $stamp = [DateTime]::UtcNow.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", [Globalization.CultureInfo]::InvariantCulture)
         [IO.File]::AppendAllText($LogPath, ($stamp + ' ' + $Text + "`n"))
     } catch {
@@ -95,7 +96,6 @@ function Read-AgentspaceStateLine([string]$FilePath, [long]$BootSeconds) {
 }
 
 function Test-AgentspaceDigits([string]$Text, [int]$MaxDigits) {
-    if ($null -eq $Text) { return $false }
     return ($Text -cmatch ('^[0-9]{1,' + $MaxDigits + '}$'))
 }
 
@@ -114,6 +114,75 @@ function ConvertTo-AgentspaceLong($Value) {
         return $null
     }
     return $null
+}
+
+# Asks a question whose answer may be that there is none, which a cmdlet says by an error of the category ObjectNotFound.
+# Any other error is no answer, and is thrown. So is that of a cmdlet that is not there, whose category is the same.
+# agentspace-idle-check.ps1, agentspace-patch.ps1 and agentspace-desktop-setup.ps1 hold the same function, and agentspace-dcv.ps1
+# does as Get-AgentspaceHostAnswer.
+function Get-AgentspaceAnswer([scriptblock]$Question) {
+    try {
+        & $Question
+    } catch {
+        if ($_.Exception -is [Management.Automation.CommandNotFoundException] -or $_.CategoryInfo.Category -ne [Management.Automation.ErrorCategory]::ObjectNotFound) { throw }
+    }
+}
+
+# The host's own sessions: the count of established SSH connections, whose local port is 22, in either family; each
+# Session Manager worker, whether it owns the client end of an established connection to sshd at [::1]:22 or 127.0.0.1:22,
+# and its children's names; and, in Unreadable, each look that failed. The workers are not looked at once SSH cannot be.
+function Get-AgentspaceSessions {
+    $found = @{ Ssh = 0; Workers = @(); Unreadable = @() }
+    try {
+        $found.Ssh = @(Get-AgentspaceAnswer { Get-NetTCPConnection -State Established -LocalPort 22 -ErrorAction Stop }).Count
+    } catch {
+        $found.Unreadable += 'the SSH sessions could not be listed'
+        return $found
+    }
+    try {
+        $processes = @(Get-AgentspaceAnswer { Get-Process -Name 'ssm-session-worker' -ErrorAction Stop })
+    } catch {
+        $found.Unreadable += 'the Session Manager workers could not be listed'
+        return $found
+    }
+    foreach ($process in $processes) {
+        $worker = @{ ToSshd = $false; Children = @() }
+        try {
+            $ends = @(Get-AgentspaceAnswer { Get-NetTCPConnection -State Established -RemotePort 22 -OwningProcess $process.Id -ErrorAction Stop })
+            $worker.ToSshd = @($ends | Where-Object { $_.RemoteAddress -eq '::1' -or $_.RemoteAddress -eq '127.0.0.1' }).Count -gt 0
+        } catch {
+            $found.Unreadable += 'the Session Manager sessions could not be listed'
+        }
+        try {
+            $worker.Children = @(Get-CimInstance -ClassName Win32_Process -Filter ('ParentProcessId=' + $process.Id) -ErrorAction Stop | ForEach-Object { [string]$_.Name })
+        } catch {
+            $found.Unreadable += 'a Session Manager worker''s programs could not be listed'
+        }
+        $found.Workers += $worker
+    }
+    return $found
+}
+
+# Whether the patch task runs. A task that is not registered does not.
+function Test-AgentspacePatching {
+    $task = Get-AgentspaceAnswer { Get-ScheduledTask -TaskPath '\agentspace\' -TaskName 'agentspace-patch' -ErrorAction Stop }
+    return ($null -ne $task -and [string]$task.State -eq 'Running')
+}
+
+# The projects folder of the login user agent, or $null when there is no such user or it has no profile yet. The profile
+# folder is read from the profile list, as install.ps1 does, and never assumed to be C:\Users\agent.
+function Get-AgentspaceProjectsPath {
+    try {
+        $agentSid = (New-Object System.Security.Principal.NTAccount('agent')).Translate([System.Security.Principal.SecurityIdentifier]).Value
+    } catch {
+        if ($_.Exception.GetBaseException() -is [System.Security.Principal.IdentityNotMappedException]) { return $null }
+        throw
+    }
+    $profileKey = 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList\' + $agentSid
+    # The key as a whole, since a value that it lacks is told as an error of another kind than a key that is not there.
+    $entry = Get-AgentspaceAnswer { Get-Item -LiteralPath $profileKey -ErrorAction Stop }
+    if ($null -eq $entry -or [string]::IsNullOrEmpty($entry.GetValue('ProfileImagePath'))) { return $null }
+    return (Join-Path $entry.GetValue('ProfileImagePath') '.claude\projects')
 }
 
 # The seam: every variable set, or none.
@@ -195,50 +264,34 @@ if ($underSeam) {
     $sshCount = $factSsh
     $workers = $factWorkers
     $patchRunning = [bool]$facts.patch_running
+    # The looks that failed, which a test names only when there is one.
+    $unreadable = @{ Sessions = @($facts.sessions_unreadable | Where-Object { $_ }); Patch = [string]$facts.patch_unreadable; Proof = [string]$facts.proof_unreadable }
 }
 
 # The host's own probes.
 if (-not $underSeam) {
-    $bootTime = (Get-CimInstance -ClassName Win32_OperatingSystem).LastBootUpTime
+    # Nothing can be judged without it, so the host stays up, and idle.log says why.
+    try {
+        $bootTime = (Get-CimInstance -ClassName Win32_OperatingSystem -ErrorAction Stop).LastBootUpTime
+    } catch {
+        $line = 'Boot time unreadable: Windows gave no answer, so nothing was decided'
+        Write-AgentspaceError $line
+        Write-AgentspaceLog $logPath $line
+        exit 1
+    }
     $bootSeconds = [DateTimeOffset]::new($bootTime.ToUniversalTime()).ToUnixTimeSeconds()
 
-    # An SSH session: an established TCP connection whose local port is 22, in either family.
-    $sshCount = @(Get-NetTCPConnection -State Established -LocalPort 22 -ErrorAction SilentlyContinue).Count
+    $sessions = Get-AgentspaceSessions
+    $sshCount = $sessions.Ssh
+    $workers = $sessions.Workers
+    $unreadable = @{ Sessions = $sessions.Unreadable; Patch = ''; Proof = '' }
 
-    # Each Session Manager worker: whether it owns the client end of an established connection to
-    # sshd at [::1]:22 or 127.0.0.1:22, and its children's names.
-    $workers = @()
-    foreach ($proc in @(Get-Process -Name 'ssm-session-worker' -ErrorAction SilentlyContinue)) {
-        $workerPid = $proc.Id
-        $toSshd = $false
-        foreach ($conn in @(Get-NetTCPConnection -State Established -RemotePort 22 -OwningProcess $workerPid -ErrorAction SilentlyContinue)) {
-            if ($conn.RemoteAddress -eq '::1' -or $conn.RemoteAddress -eq '127.0.0.1') { $toSshd = $true }
-        }
-        $childNames = @(Get-CimInstance -ClassName Win32_Process -Filter ('ParentProcessId=' + $workerPid) -ErrorAction SilentlyContinue | ForEach-Object { [string]$_.Name })
-        $workers += , @{ ToSshd = $toSshd; Children = $childNames }
-    }
-
-    # The proof file, and the projects folder of the login user agent: its profile folder is read from
-    # the profile list, as install.ps1 does, and never assumed to be C:\Users\agent. No such user, or no
-    # profile, is no transcript proof.
     $aliveFile = 'C:\ProgramData\agentspace\alive'
     $projectsPath = $null
-    try {
-        $agentSid = (New-Object System.Security.Principal.NTAccount('agent')).Translate([System.Security.Principal.SecurityIdentifier]).Value
-        $profileKey = 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList\' + $agentSid
-        $agentProfile = (Get-ItemProperty -LiteralPath $profileKey -Name 'ProfileImagePath' -ErrorAction Stop).ProfileImagePath
-        if (-not [string]::IsNullOrEmpty($agentProfile)) { $projectsPath = Join-Path $agentProfile '.claude\projects' }
-    } catch {
-        $projectsPath = $null
-    }
+    try { $projectsPath = Get-AgentspaceProjectsPath } catch { $unreadable.Proof = 'the login user''s profile folder could not be read' }
 
     $patchRunning = $false
-    try {
-        $patchTask = Get-ScheduledTask -TaskPath '\agentspace\' -TaskName 'agentspace-patch' -ErrorAction Stop
-        if ([string]$patchTask.State -eq 'Running') { $patchRunning = $true }
-    } catch {
-        $patchRunning = $false
-    }
+    try { $patchRunning = Test-AgentspacePatching } catch { $unreadable.Patch = 'the patch task could not be read' }
 }
 
 # The settings: read as text, never run. Only HORIZON_GRACE_MINUTES is read (D156 T8); a missing file or
@@ -300,6 +353,23 @@ if ($sshCount -gt 0) {
             break
         }
     }
+}
+
+# Says that a look failed, on stderr and in idle.log, since stderr does not reach idle.log and a look that keeps failing
+# would hold the host up unseen. Under the test seam $logPath is empty and the log is not written.
+function Write-AgentspaceUnreadable([string]$What, [string]$Of = 'Proof') {
+    $line = $Of + ' unreadable: ' + $What
+    Write-AgentspaceError $line
+    Write-AgentspaceLog $logPath $line
+}
+
+if ($session -eq '' -and $unreadable.Sessions.Count -gt 0) {
+    foreach ($what in $unreadable.Sessions) { Write-AgentspaceUnreadable $what 'Sessions' }
+    $session = 'Sessions unreadable'
+}
+if (-not $patchRunning -and $unreadable.Patch -ne '') {
+    Write-AgentspaceUnreadable $unreadable.Patch 'Patch run'
+    $patchRunning = $true
 }
 
 function Invoke-AgentspacePowerOff {
@@ -367,22 +437,10 @@ if ($session -eq '') {
 # transcripts.
 $proof = $bootStart
 
-# Each check that counts an unreadable folder or file as proof writes the line to stderr and to
-# idle.log, so a folder that stays unreadable cannot hold the host up unseen: stderr does not reach
-# idle.log. Under the test seam $logPath is empty and the log is not written.
-function Write-AgentspaceUnreadable([string]$What) {
-    $line = 'Proof unreadable: ' + $What
-    Write-AgentspaceError $line
-    Write-AgentspaceLog $logPath $line
-}
-
 # The proof file's time. A time more than 5 minutes after now is not proof; one up to 5 minutes after
 # counts as now.
-try {
-    $aliveWritten = Get-AgentspaceWriteTime $aliveFile
-} catch {
-    $aliveWritten = $null
-}
+$aliveWritten = $null
+try { $aliveWritten = Get-AgentspaceWriteTime $aliveFile } catch { $unreadable.Proof = 'the proof file''s time could not be read' }
 if ($null -ne $aliveWritten -and $aliveWritten -le ($now + 300)) {
     if ($aliveWritten -gt $now) { $aliveWritten = $now }
     if ($aliveWritten -gt $proof) { $proof = $aliveWritten }
@@ -429,6 +487,10 @@ function Get-AgentspaceTranscriptProof([string]$ProjectsPath, [long]$NowSeconds)
         }
     }
     return @{ Newest = $newest }
+}
+if ($unreadable.Proof -ne '') {
+    Write-AgentspaceUnreadable $unreadable.Proof
+    $proof = $now
 }
 $transcriptProof = Get-AgentspaceTranscriptProof $projectsPath $now
 if ($null -ne $transcriptProof) {

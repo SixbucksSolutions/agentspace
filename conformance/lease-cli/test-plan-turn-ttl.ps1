@@ -152,6 +152,9 @@ $script:TtLocalswimNames = @([Environment]::GetEnvironmentVariables().Keys | For
 $script:TtFileDocs = [hashtable]::new([StringComparer]::Ordinal)
 $script:TtReadyDocs = [hashtable]::new([StringComparer]::Ordinal)
 
+# Whether what a run wrote holds the token.
+function Test-TtTokenIn($Run) { [bool]($script:TtToken -and (([string]$Run.Stdout).Contains($script:TtToken) -or ([string]$Run.Stderr).Contains($script:TtToken))) }
+
 # `agentspace lease <Arguments>`, in the plans folder, with the stand-in as the provisioning run, the case's ProxyCommand,
 # and no LOCALSWIM_* variable. Returns the harness's result, and Seconds. A run whose output holds the token is counted.
 function Invoke-TtLease {
@@ -163,7 +166,7 @@ function Invoke-TtLease {
   $r = Invoke-ConformanceProgram -Variable 'AGENTSPACE_CMD' -ConformanceHome $script:TtLab -Arguments (@('lease') + $Arguments) -Environment $e -TimeoutSeconds $TimeoutSeconds
   $r | Add-Member -NotePropertyName Seconds -NotePropertyValue $sw.Elapsed.TotalSeconds
   $script:TtRuns++
-  if ($script:TtToken -and (([string]$r.Stdout).Contains($script:TtToken) -or ([string]$r.Stderr).Contains($script:TtToken))) { $script:TtLeaks++ }
+  if (Test-TtTokenIn $r) { $script:TtLeaks++ }
   return $r
 }
 
@@ -593,7 +596,6 @@ function Invoke-TtSourceCases {
     @{ K = 'ttl-iso'; D = '--turn T01 with --ttl PT90M in the ISO form'; A = @('--turn', 'T01', '--ttl', 'PT90M'); Turn = 'T01'; Agents = 4; Size = 'm'; Ttl = 5400 }
     @{ K = 'ttl-default'; D = '--turn T03 with --ttl 8h, the default'; A = @('--turn', 'T03', '--ttl', '8h'); Turn = 'T03'; Agents = 5; Size = 'm'; Ttl = 28800 }
   )
-  $mainDocs = @{}
   foreach ($c in $mc) {
     $d = Test-TtLease -Section 'turn' -Desc $c.D -Key 'main' -Extra $c.A -Turn $c.Turn -Agents $c.Agents -Size $c.Size -Ttl $c.Ttl @t
     & $keep ('main|' + $c.K) $d
@@ -722,7 +724,7 @@ function Invoke-TtSourceCases {
 # The P24 cases, for one source. Each budget is written into a plan of its own, in a turn that --turn does not name, with the
 # turn that --turn does name beside it, so that a program that read only the named turn would accept every one.
 function Invoke-TtBudgetCases {
-  param([Parameter(Mandatory)][ValidateSet('file', 'board')][string]$Source, [AllowNull()]$Fixture, [Parameter(Mandatory)][hashtable]$Tickets)
+  param([Parameter(Mandatory)][ValidateSet('file', 'board')][string]$Source, [Parameter(Mandatory)][hashtable]$Tickets)
   $fromBoard = ($Source -ceq 'board')
   $schemaWhy = 'the document does not match the plan schema'
   $jsonWhy = 'the file is not valid JSON'
@@ -903,7 +905,7 @@ function Invoke-TtFileHalf {
     foreach ($g in $script:TtGoodBudgets) {
       $tickets["good|$($g[0])"] = Write-TtPlan -File "good-$($g[0]).json" -Text (New-TtPlan -Name "Budget $($g[0])" -Turns @((New-TtTurn -Name 'T01' -Agents 3 -Budget $g[0])))
     }
-    Invoke-TtBudgetCases -Source file -Fixture $null -Tickets $tickets
+    Invoke-TtBudgetCases -Source file -Tickets $tickets
 
     # --- Usage cases, with no stand-in board: the program refuses each before any request ---
     Invoke-TtUsageCases -Listening $false
@@ -915,7 +917,7 @@ function Invoke-TtFileHalf {
   } finally {
     [Environment]::CurrentDirectory = $savedCwd
     if ($h) {
-      try { Clear-PvCleanup -Lab $h } catch { }
+      try { Clear-PvCleanup } catch { }
       Remove-ConformanceHome -ConformanceHome $h
     }
   }
@@ -1006,7 +1008,7 @@ function Invoke-TtReadyHalf {
   } finally {
     [Environment]::CurrentDirectory = $savedCwd
     if ($h) {
-      try { Clear-PvCleanup -Lab $h } catch { }
+      try { Clear-PvCleanup } catch { }
       Remove-ConformanceHome -ConformanceHome $h
     }
   }
@@ -1016,6 +1018,13 @@ function Invoke-TtReadyHalf {
 # The second half: the plan read from an epic's block, from the stand-in board
 # ====================================================================================================================
 
+# A made-up text protected for this Windows user, as hex.
+function ConvertTo-TtProtected {
+  [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSAvoidUsingConvertToSecureStringWithPlainText', '', Justification = 'The text is made up: a probe, or the fake token of the stand-in board.')]
+  param([Parameter(Mandatory)][string]$Plain)
+  ConvertFrom-SecureString -SecureString (ConvertTo-SecureString -String $Plain -AsPlainText -Force)
+}
+
 # True when DPAPI works under the moved home: protects a random string (not the token) in this process and decrypts it in a pwsh child started with the
 # harness's environment for the home, and prints nothing of either.
 function Test-TtDpapi {
@@ -1023,7 +1032,7 @@ function Test-TtDpapi {
   try {
     $chars = 'abcdefghijklmnopqrstuvwxyz0123456789'
     $probe = -join (1..24 | ForEach-Object { $chars[[Security.Cryptography.RandomNumberGenerator]::GetInt32($chars.Length)] })
-    $blob = ConvertFrom-SecureString -SecureString (ConvertTo-SecureString -String $probe -AsPlainText -Force)
+    $blob = ConvertTo-TtProtected $probe
     $childEnv = Get-ConformanceChildEnvironment -ConformanceHome $Lab
     foreach ($n in $script:TtLocalswimNames) { $childEnv[$n] = $null }
     $code = '$b = [Console]::In.ReadLine(); $s = [Console]::In.ReadLine(); $t = ConvertTo-SecureString -String $b; $p = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($t); try { $x = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($p) } finally { [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($p) }; if ($x -ceq $s) { exit 0 } else { exit 3 }'
@@ -1080,7 +1089,7 @@ function Invoke-TtBoardHalf {
     $credDir = Join-Path $local 'credentials'
     $receipt = ConvertTo-Json -InputObject ([ordered]@{ base = "http://127.0.0.1:$($board.Port)"; credential_directory = $credDir }) -Compress
     Write-PvText -Lab $h -Path (Join-Path $local 'service.json') -Text $receipt
-    $hex = (ConvertFrom-SecureString -SecureString (ConvertTo-SecureString -String $script:TtToken -AsPlainText -Force)).ToLowerInvariant()
+    $hex = (ConvertTo-TtProtected $script:TtToken).ToLowerInvariant()
     $bot = ConvertTo-Json -InputObject ([ordered]@{ format = 'localswim-credential'; format_version = 1; role = 'bot'; token_dpapi_hex = $hex }) -Compress
     Write-PvText -Lab $h -Path (Join-Path $credDir 'bot.json') -Text $bot
     $hex = $null
@@ -1099,7 +1108,7 @@ function Invoke-TtBoardHalf {
     Complete-TtCheck -Name $name -Problems $p
 
     Invoke-TtSourceCases -Source board -Plans $plans | Out-Null
-    Invoke-TtBudgetCases -Source board -Fixture $fixture -Tickets $tickets
+    Invoke-TtBudgetCases -Source board -Tickets $tickets
     Invoke-TtUsageCases -Listening $true
 
     # --- Ready leases from an epic, and a renew that reads no board ---
@@ -1156,7 +1165,7 @@ function Invoke-TtBoardHalf {
     $script:TtBoard = $null
     [Environment]::CurrentDirectory = $savedCwd
     if ($h) {
-      try { Clear-PvCleanup -Lab $h } catch { }
+      try { Clear-PvCleanup } catch { }
       Remove-ConformanceHome -ConformanceHome $h
     }
   }
@@ -1177,8 +1186,7 @@ Write-TtResult -Name 'lease-api.md#the-board-read: Control: a reason planted wit
 $partial = Format-TtText ("cut here: " + $script:TtToken.Substring(0, 20) + "and " + $script:TtToken)
 Write-TtResult -Name 'lease-api.md#the-board-read: Control: a reason with the whole token in the middle of other text is redacted, and no whole token is left' -Status $(if (-not $partial.Contains($script:TtToken)) { 'PASS' } else { 'FAIL' }) -Reason 'A whole token was left in the reason'
 # The leak count itself can fail: a run whose output held the token is counted.
-$probeLeaks = $script:TtLeaks
 $fake = [pscustomobject]@{ Stdout = "x$($script:TtToken)"; Stderr = '' }
-$would = ($script:TtToken -and (([string]$fake.Stdout).Contains($script:TtToken) -or ([string]$fake.Stderr).Contains($script:TtToken)))
+$would = (Test-TtTokenIn $fake) -and -not (Test-TtTokenIn ([pscustomobject]@{ Stdout = 'x'; Stderr = '' }))
 Write-TtResult -Name 'lease-api.md#the-board-read: Control: the check for the token in a program''s output sees a planted one' -Status $(if ($would) { 'PASS' } else { 'FAIL' }) -Reason 'The check did not see the planted token'
 Exit-ConformanceRun

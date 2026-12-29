@@ -230,7 +230,6 @@ function New-GuardStandIn([switch]$Stay, [switch]$Record, [switch]$Missing, [swi
   $records = $Stay -or $Record
   $dir = Join-Path $script:caseHome.UserProfile $Folder
   $path = Join-Path $dir 'guard-standin.cmd'
-  $runs = Join-Path $dir 'guard-runs.log'
   New-Item -ItemType Directory -Force -Path (Assert-ConformancePath -ConformanceHome $runHome -Path $dir) | Out-Null
   if ($Missing) { $path = Join-Path $dir 'no-such-guard.cmd' }
   else {
@@ -633,7 +632,7 @@ function Read-GuardEnv($Stand) {
     foreach ($variant in 'working', 'missing') {
       Invoke-GuardCase "G8b-$variant" 'keeper.md#what-a-failed-start-changes' {
         Write-Leases @((New-ReadyRecord 'a' $farFuture))
-        $stand = if ($variant -ceq 'working') { New-GuardStandIn } else { New-GuardStandIn -Missing }
+        if ($variant -ceq 'working') { [void](New-GuardStandIn) } else { [void](New-GuardStandIn -Missing) }
         $p = Start-Watch @('-IntervalSeconds', '1', '-MaxPasses', '3') $stub
         $code = Wait-Watch $p 240
         $log = Read-LogLines -IncludeGuard

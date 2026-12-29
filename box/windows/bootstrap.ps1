@@ -93,7 +93,7 @@ function ConvertTo-AgentspaceArgument([string]$Text) {
 
 # Runs a program to its end with its output passed through, and returns its exit code. When the script has
 # set $onProgramStart, that block is given the process once it runs: bootstrap.ps1 marks an installer so,
-# and install.ps1 never sets it.
+# and install.ps1 has none.
 function Invoke-AgentspaceProgram([string]$FilePath, [string[]]$ArgumentList) {
     $startInfo = New-Object System.Diagnostics.ProcessStartInfo
     $startInfo.FileName = $FilePath
@@ -132,6 +132,8 @@ function Update-AgentspaceSessionPath {
 
 function Test-AgentspaceCommand([string]$Name) {
     Update-AgentspaceSessionPath
+    # A name that could not be looked up is not there: its tool is then installed once more, and one that is still not
+    # found after that is said to be so.
     return ($null -ne (Get-Command -Name $Name -CommandType Application -ErrorAction SilentlyContinue))
 }
 

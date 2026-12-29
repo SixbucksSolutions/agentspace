@@ -74,7 +74,7 @@ function Start-DesktopWait([int]$Seconds) {
   if ($s.gone.Count) { Edit-WtState 'screens' @(@($s.screens) + @($s.gone)); Edit-WtState 'gone' @() }
   foreach ($a in $s.arrivals) { if ($a.At -gt $s.uptime -and $a.At -le $now) { Edit-WtState 'screens' @($a.Screens) } }
 }
-function Test-DesktopSignedIn { $s = Read-WtState; return $s.signedIn -and $s.uptime -ge $s.signedInFrom }
+function Test-DesktopSignedIn { $s = Read-WtState; if ($s.uptime -lt $s.unreadUntil) { throw 'The question failed' }; return $s.signedIn -and $s.uptime -ge $s.signedInFrom }
 
 function Test-DesktopPart([string]$Part) { return (Read-WtState).wrong -notcontains $Part }
 function Set-DesktopPart([string]$Part) { Add-WtLog "set part $Part"; $s = Read-WtState; if ($s.stuck -cne $Part) { Edit-WtState 'wrong' @($s.wrong | Where-Object { $_ -cne $Part }) } }
@@ -187,7 +187,7 @@ function New-WtSetup {
   foreach ($r in $rows) { $registry[$r[0]] = $r[1] }
   $s = @{
     gpu = 'works'; gpuFrom = 0; basic = 'off'; secret = 'works'; afterPassword = 'works'; passwordFails = $false; password = ('Pw-' + [guid]::NewGuid().ToString('N')); marker = $true
-    registry = $registry; notes = @{ Screen = ('{0} right 1920 by 1080' -f ((Get-WtUnixNow) - 500)) }; uptime = 600; signedIn = $true; signedInFrom = 0; wrong = @(); stuck = ''
+    registry = $registry; notes = @{ Screen = ('{0} right 1920 by 1080' -f ((Get-WtUnixNow) - 500)) }; uptime = 600; signedIn = $true; signedInFrom = 0; unreadUntil = 0; wrong = @(); stuck = ''
     screens = @(New-WtScreen 'L4'); offers = $true; offersFrom = 0; offCode = 0; comesBack = $false; gone = @(); arrivals = @(); adapterStays = $false
     listFrom = 0; sizeSlips = $false; sizeBack = @(); saverFails = 0
     keptSize = $null; keptArrivals = @(); dcvLayout = $null; screenSizes = @{}; notSet = @(); setsAs = @{}; breaksAt = ''; broken = $false; turnBusy = $false; stepFrom = 0; stepSays = 'wrong the screen is 1280 by 800 and not 1920 by 1080 (ChangeDisplaySettingsExW gave -2)'; keptFailsOn = 'none'; layoutFailsOn = 'none'
@@ -326,6 +326,24 @@ try {
   # --- The device list ------------------------------------------------------------------------------------------------------
   # The real functions, taken from the parse tree and run in this process over a list of this case's own, which gives an
   # error as Windows' does: when it cannot be read, and when it was asked for one device and there is none.
+  Test-WtCase 'D122 [S-FAILEDSIGNIN]: Nobody is signed in only when Windows says so, and a look that fails is an error, since "nobody" can ask for a restart; so is a look for a task' {
+    $signedIn = { param($body) try { Invoke-WtHostLook -ScriptPath $scriptPath -Names 'Get-AgentspaceAnswer', 'Test-DesktopSignedIn' -Call 'Test-DesktopSignedIn' -StandIn @{ 'Get-Process' = $body } } catch { 'an error' } }
+    Assert-WtEqual (& $signedIn $script:WtLookNone) $false 'With no desktop'
+    Assert-WtEqual (& $signedIn '[pscustomobject]@{ SessionId = 1; UserName = ''HOST\agent'' }') $true 'With agent''s'
+    Assert-WtEqual (& $signedIn '[pscustomobject]@{ SessionId = 1; UserName = ''HOST\other'' }') $false 'With another''s'
+    Assert-WtEqual (& $signedIn $script:WtLookFails) 'an error' 'When the question fails'
+    Assert-WtEqual (& $signedIn '[pscustomobject]@{ SessionId = 1; UserName = $null }') 'an error' 'With one whose user Windows does not tell'
+    Assert-WtEqual (& $signedIn '[pscustomobject]@{ SessionId = 0; UserName = $null }') $false 'With one of no desktop'
+    Assert-WtEqual (& $signedIn '[pscustomobject]@{ SessionId = 1; UserName = $null }; [pscustomobject]@{ SessionId = 2; UserName = ''HOST\agent'' }') $true 'With one beside agent''s'
+    # The same of a task: one of agentspace's that is not right asks for a restart, and Server Manager's that is none is right.
+    $right = { param($part, $body) try { Invoke-WtHostLook -ScriptPath $scriptPath -Names 'Get-AgentspaceAnswer', 'Test-DesktopTask', 'Test-DesktopPart' -Call "`$desktopTasks = @{ 'screen-task' = @{ Name = 'one' } }; Test-DesktopPart '$part'" -StandIn @{ 'Get-ScheduledTask' = $body } } catch { 'an error' } }
+    foreach ($row in @(@('screen-task', $false), @('server-manager', $true))) {
+      Assert-WtEqual (& $right $row[0] $script:WtLookNone) $row[1] ("Whether {0} is right with no task" -f $row[0])
+      Assert-WtEqual (& $right $row[0] $script:WtLookFails) 'an error' ("{0} when the question fails" -f $row[0])
+    }
+    Assert-WtEqual (& $right 'server-manager' '[pscustomobject]@{ State = ''Ready'' }') $false 'With Server Manager''s task on'
+    Assert-WtEqual (& $right 'server-manager' '[pscustomobject]@{ State = ''Disabled'' }') $true 'With it off'
+  }
   Test-WtCase 'Devices [S-LIST] [S-LIST-BASIC] [S-LIST-NONE]: A list that cannot be read, or not to its end, is an error, and a list without the device is none' {
     foreach ($name in 'Get-DesktopGpu', 'Get-DesktopBasicDevice', 'Get-DesktopBasicAdapter') {
       $nameCopy = $name
@@ -336,16 +354,20 @@ try {
     function Get-PnpDevice {
       [CmdletBinding()]
       param([string]$InstanceId, [switch]$PresentOnly)
-      $all = @($deviceList | Where-Object { -not $InstanceId -or $_.InstanceId -like $InstanceId })
-      $all
+      $all = @($deviceList | Where-Object { (-not $InstanceId -or $_.InstanceId -like $InstanceId) -and (-not $PresentOnly -or -not $_.Gone) })
+      Write-Output $all
       if ($listBroken) { Write-Error 'The list could not be read' } elseif ($all.Count -eq 0) { Write-Error 'No such device was found' }
     }
     $disk = [pscustomobject]@{ InstanceId = 'PCI\VEN_1D0F&DEV_8061\1'; Status = 'OK'; Class = 'SCSIAdapter'; Problem = 'CM_PROB_NONE' }
     $l4 = [pscustomobject]@{ InstanceId = 'PCI\VEN_10DE&DEV_27B8\1'; Status = 'OK'; Class = 'Display'; Problem = 'CM_PROB_NONE' }
     $basic = [pscustomobject]@{ InstanceId = 'PCI\VEN_1D0F&DEV_1111\1'; Status = 'Error'; Class = 'Display'; Problem = 'CM_PROB_DISABLED' }
     $listBroken = $false
-    $deviceList = @($disk)
-    Assert-WtEqual ((Get-DesktopGpu) + '|' + (Get-DesktopBasicAdapter)) 'none|none' 'A host with neither device'
+    # Windows goes on listing what a host of another type had.
+    $gone = @($l4, $basic | ForEach-Object { $copy = $_.PSObject.Copy(); $copy | Add-Member -NotePropertyName Gone -NotePropertyValue $true; $copy })
+    foreach ($some in @(@($disk), @($disk, $gone[0], $gone[1]))) {
+      $deviceList = $some
+      Assert-WtEqual ((Get-DesktopGpu) + '|' + (Get-DesktopBasicAdapter)) 'none|none' ("A host with neither device, and {0} listed" -f $some.Count)
+    }
     $deviceList = @($disk, $l4, $basic)
     Assert-WtEqual ((Get-DesktopGpu) + '|' + (Get-DesktopBasicAdapter)) 'works|off' 'A host with both'
     $listBroken = $true
@@ -502,7 +524,7 @@ try {
     $profileList = 'LIST'
     # What the shortcut's place is asked of: the account's ID, and the profile folder the registry names for it.
     function Get-LocalUser([string]$Name) { return [pscustomobject]@{ SID = [pscustomobject]@{ Value = 'S-of-' + $Name } } }
-    function Get-DesktopSetting([string]$Path, [string]$Name) { if ("$Path|$Name" -ceq 'LIST\S-of-agent|ProfileImagePath') { return $profileFolder }; return $null }
+    function Get-DesktopSetting([string]$Path, [string]$Name) { if ("$Path|$Name" -ceq "$profileList\S-of-agent|ProfileImagePath") { return $profileFolder }; return $null }
     Assert-WtEqual (Read-DesktopLaunchConfig) '' 'A file that is not there'
     Write-DesktopLaunchConfig 'x'
     Assert-WtEqual (Get-WtNames -Path $dir).Count 0 'Files made where there was none'
@@ -555,6 +577,15 @@ try {
     $c = New-WtSetup @{ uptime = 100; signedIn = $false; notes = @{} }
     $r = Invoke-WtSetup -Case $c -Form '-Install'
     Assert-WtAnswer $r 1 'nobody was signed in within 5 minutes'
+    Assert-WtEqual (Read-WtSetup $c).uptime 300 'When it gave up'
+  }
+  Test-WtCase 'D122 [S-FAILEDWAIT]: A look at the sign-in that fails does not end the wait for it, and one that fails to the end is a failure and asks for no restart' {
+    $notes = @{ Screen = ('{0} right 1920 by 1080' -f (Get-WtUnixNow)) }
+    $c = New-WtSetup @{ uptime = 100; unreadUntil = 130; notes = $notes }
+    Assert-WtAnswer (Invoke-WtSetup -Case $c -Form '-Install') 0 'is set up and works'
+    Assert-WtEqual (Read-WtSetup $c).uptime 130 'When it was done'
+    $c = New-WtSetup @{ uptime = 100; unreadUntil = 100000; notes = $notes }
+    Assert-WtAnswer (Invoke-WtSetup -Case $c -Form '-Install') 1 'The desktop was not set up: this failed with error 0x'
     Assert-WtEqual (Read-WtSetup $c).uptime 300 'When it gave up'
   }
   Test-WtCase 'Restart [S-SIGNED-OUT]: When agent was signed in in this boot and is no longer, whatever the sign-in noted, a restart is asked for' {

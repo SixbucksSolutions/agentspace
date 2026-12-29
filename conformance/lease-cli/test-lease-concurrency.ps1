@@ -202,7 +202,6 @@ try {
       Overlap = [System.Collections.Generic.List[string]]::new(); Files = [System.Collections.Generic.List[string]]::new()
       Renew = [System.Collections.Generic.List[string]]::new() }
     $told = [System.Collections.Generic.List[string]]::new()   # every ID a create printed
-    $leaseSchema = 'lease.output.schema.json'
 
     # What every round checks of the state file and the creates in it.
     function Confirm-CcRound([string]$Phase, [int]$Round, $Results, [int]$ExpectedNewCreates) {
@@ -300,7 +299,6 @@ try {
       if (-not (Test-CcSuccess $reader 'lease-list.output.schema.json')) { $problems.Reader.Add("B round $round`: $(Format-CcRun $reader)") }
       elseif (@($ldoc['leases']).Count -lt $countBefore -or @($ldoc['leases']).Count -gt $countBefore + 3) { $problems.Reader.Add("B round $round`: list showed $(@($ldoc['leases']).Count) leases.") }
     }
-    $aliasFiles = Get-CcFileNames (Join-Path $lab.SshDir 'agentspace.d')
     $dirStateB = Get-SaDirState $lab
     $configBytes = if (Test-Path -LiteralPath (Join-Path $lab.SshDir 'config')) { [IO.File]::ReadAllBytes((Join-Path $lab.SshDir 'config')) } else { $null }
     Test-Cc "$conc`: B. Three ready creates at once, $roundsB rounds: every create reports a valid lease, and each lease is in the state file exactly once" {
@@ -561,8 +559,10 @@ try {
     $someId = $null
     $s0 = Read-CcState $lab
     if ($s0 -and @($s0['leases']).Count -gt 0) { $someId = [string]$s0['leases'][0]['id'] }
-    $fRenewId = if ($haveGate) { [string]$readyIds[3] } else { $none }
-    $fReleaseId = if ($haveGate) { [string]$readyIds[4] } else { $none }
+    # With too few ready leases the commands name a lease that does not exist, so that each result below still says why it fails.
+    $unknownId = '3b6c1d2e-5f40-4a8b-9c7d-1e2f3a4b5c6d'
+    $fRenewId = if ($haveGate) { [string]$readyIds[3] } else { $unknownId }
+    $fReleaseId = if ($haveGate) { [string]$readyIds[4] } else { $unknownId }
     $fCertBefore = Get-CcFileHash (Join-Path (Get-CcLeaseDir $lab $fRenewId) 'id_ed25519-cert.pub')
     $fReleaseNames = (Get-CcFileNames (Get-CcLeaseDir $lab $fReleaseId)) -join '|'
     $held = $null
@@ -574,7 +574,7 @@ try {
       $sw = [System.Diagnostics.Stopwatch]::StartNew()
       $listRun = Invoke-CcLease $lab @('list'); $listSeconds = $sw.Elapsed.TotalSeconds
       $sw.Restart()
-      $getRun = Invoke-CcLease $lab @('get', $(if ($someId) { $someId } else { $none })); $getSeconds = $sw.Elapsed.TotalSeconds
+      $getRun = Invoke-CcLease $lab @('get', $(if ($someId) { $someId } else { $unknownId })); $getSeconds = $sw.Elapsed.TotalSeconds
       $stateHeld = Get-CcStateCanonical $lab
       $issuedHeld = (Get-CcFileNames (Join-Path $lab.UserProfile '.agentspace\leases')) -join '|'
       $fStarted = [System.Collections.Concurrent.ConcurrentDictionary[string, datetime]]::new()

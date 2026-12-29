@@ -74,7 +74,6 @@ $dsc = 'aws ec2 describe-instances'
 # stand-in answers it with nothing unless a case answers it, so no `deploy aws` line is written here; the line is
 # test-unmet-host-provision-size.ps1's.
 $dse = 'aws cloudformation describe-stack-events'
-$idText = $script:HpHostId
 $vcpuStart = 'An error occurred (VcpuLimitExceeded) when calling the StartInstances operation: You have requested more vCPU capacity than your current vCPU limit of 32 allows for the instance bucket that the specified instance type belongs to. Please visit http://aws.amazon.com/contact-us/ec2-request to request an adjustment to this limit.'
 # A linux host's set-up that is not rejoined: one connection, its archive on its input, after step 5's start and wait,
 # which asks for no patch check of a host launched long ago.

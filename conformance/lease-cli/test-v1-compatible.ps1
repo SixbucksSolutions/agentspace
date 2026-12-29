@@ -446,7 +446,7 @@ try {
   Write-ConformanceResult -Name 'test-v1-compatible.ps1: The check ran to its end without an unexpected error' -Status FAIL -Reason "$(Format-VcText $_.Exception.Message) at line $($_.InvocationInfo.ScriptLineNumber)"
 } finally {
   if ($lab) {
-    try { Clear-PvCleanup -Lab $lab } catch { }
+    try { Clear-PvCleanup } catch { }
     Remove-ConformanceHome -ConformanceHome $lab
   }
 }

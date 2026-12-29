@@ -49,7 +49,6 @@ $script:ScHarness = Join-Path $PSScriptRoot 'harness.ps1'
 $script:ScBadHosts = '{"version":0,"hosts":['
 $script:ScBadList = '{"version":0,"projects":['
 $getSec = 'lease-api.md#agentspace-lease-get'
-$createSec = 'lease-api.md#agentspace-lease-create'
 
 # ---- What the cases write ------------------------------------------------------------------------------------------
 

@@ -459,9 +459,11 @@ try {
     Assert-WtBytes -Actual (Read-WtBytes -Path $c.Ca) -Expected $script:WtUtf8.GetBytes($oldCa) -What 'The CA file'
   }
   Test-WtCase 'Test: A failing test leaves a config that already held the lines as it was too' {
-    $already = Get-WtExpectedConfig -Old $defaultConfig
+    # With one line of an older install, since a file that needs no change is not tested.
+    $already = $latin1.GetBytes($latin1.GetString((Get-WtExpectedConfig -Old $defaultConfig)).Replace('LoginGraceTime 30', 'LoginGraceTime 60'))
     $c = New-WtInstall -Config $already -TestExit 1
     $r = Invoke-WtInstall -Case $c
+    Assert-WtEqual $r.ExitCode 1 'Exit code'
     Assert-WtBytes -Actual (Read-WtBytes -Path $c.Config) -Expected $already -What 'sshd_config'
   }
   Test-WtCase 'Test: The sshd_config''s own access rules are on the new file' {

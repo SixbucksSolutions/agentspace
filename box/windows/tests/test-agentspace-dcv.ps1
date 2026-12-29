@@ -850,15 +850,20 @@ try {
     [void](Assert-WtDcvRun -Case $c -Argument '-Install' -Exit 0 -Last "DCV install: done; DCV runs and listens on $both; the server was restarted for changed settings, and no viewer was connected; $pinned was installed")
     Assert-WtEqual (Get-WtActs $c) "stop|manual|$setAddresses|$setAll|recovery|task|$setAddresses|start" 'The changes, in order'
   }
-  Test-WtDcvCase 'Install [W-OPEN]: Cut off at the Manual start, on a new host and on one whose lists are absent or open, it leaves lists by which the next start, by Windows itself, listens on loopback alone' {
-    $c = New-WtDcv -Fresh -Change @{ manual_fails = $true }
-    $after = Get-Content -LiteralPath (Join-Path $c.Dir 'host-after.json') -Raw | ConvertFrom-Json -AsHashtable
-    $after.services.dcvserver.StartMode = 'Automatic'
-    Write-WtJson -TestHome $testHome -Path (Join-Path $c.Dir 'host-after.json') -Object $after
+  Test-WtDcvCase 'Install [W-OPEN]: Cut off at the Manual start or at DCV''s own firewall rule, on a new host and on one whose lists are absent or open, it leaves lists by which the next start, by Windows itself, listens on loopback alone' {
     $automatic = [ordered]@{ dcvserver = @{ State = 'Running'; StartMode = 'Automatic' }; Tailscale = @{ State = 'Running'; StartMode = 'Automatic' } }
-    $cases = @(, @($c, $setAddresses))
-    foreach ($stale in @($null, @('String', "['0.0.0.0:8443', '[::]:8443']"), @('String', (Get-WtEndpoints @('127.0.0.1', '10.0.0.4'))), @('String', "['127.0.0.1:8443', '${tail}:8444']"))) {
-      $cases += , @((New-WtDcv -Settings @{ $tcp = $stale; $udp = $stale; 'security\authentication' = $null } -Change @{ manual_fails = $true; services = $automatic }), "stop|$setAddresses")
+    $cases = @()
+    foreach ($fault in 'manual_fails', 'rule_fails') {
+      # A run that the firewall rule ends has set the Manual start by then.
+      $manual = $(if ($fault -ceq 'rule_fails') { 'manual|' } else { '' })
+      $c = New-WtDcv -Fresh -Change @{ $fault = $true }
+      $after = Get-Content -LiteralPath (Join-Path $c.Dir 'host-after.json') -Raw | ConvertFrom-Json -AsHashtable
+      $after.services.dcvserver.StartMode = 'Automatic'
+      Write-WtJson -TestHome $testHome -Path (Join-Path $c.Dir 'host-after.json') -Object $after
+      $cases += , @($c, "$manual$setAddresses")
+      foreach ($stale in @($null, @('String', "['0.0.0.0:8443', '[::]:8443']"), @('String', (Get-WtEndpoints @('127.0.0.1', '10.0.0.4'))), @('String', "['127.0.0.1:8443', '${tail}:8444']"))) {
+        $cases += , @((New-WtDcv -Settings @{ $tcp = $stale; $udp = $stale; 'security\authentication' = $null } -Change @{ $fault = $true; services = $automatic }), "stop|$manual$setAddresses")
+      }
     }
     foreach ($row in $cases) {
       [void](Assert-WtDcvRun -Case $row[0] -Argument '-Install' -Exit 1 -Last 'DCV install: failed; Access is denied')
@@ -1047,9 +1052,10 @@ try {
       $c = New-WtDcv -Fresh -MsiExit $code -Change @{ rule_fails = $true }
       [void](Assert-WtDcvRun -Case $c -Argument '-Install' -Exit 1 -Last 'DCV install: failed; Access is denied')
       Assert-WtMarker $c $true
+      Assert-WtEqual (Get-WtActs $c) $setAddresses 'The changes of the first install, which are the lists alone'
       Assert-WtCheckFails $c 'a restart is still needed, which an install in this boot asked for'
       [void](Assert-WtDcvRun -Case $c -Argument '-Install' -Exit 3010 -Last 'DCV install: restart needed; an earlier install in this boot asked for it, so nothing was started')
-      Assert-WtEqual (Get-WtActs $c) '' 'The changes'
+      Assert-WtEqual (Get-WtActs $c) $setAddresses 'The changes of both, of which the second makes none'
     }
   }
   Test-WtDcvCase 'msiexec: 1618 is tried again, and is a failure once it has gone on too long' {
@@ -1664,6 +1670,19 @@ try {
     Assert-Wt (Test-AgentspaceMayRun '-Start' 'S-1-5-21-1-2-3-1001' $agent) 'agent MUST be let run -Start, which shows that the test can pass'
   }
 
+  Test-WtDcvCase 'D122 [W-FAILEDRULE]: DCV''s own firewall rule is none only when Windows says so, and a look that fails is a failed install; a service is none only when Windows says so too' {
+    $remove = { param($body) try { Invoke-WtHostLook -ScriptPath $scriptPath -Names 'Get-AgentspaceHostAnswer', 'Remove-AgentspaceHostFirewallRule' -Call 'Remove-AgentspaceHostFirewallRule' -StandIn @{ 'Get-NetFirewallRule' = $body; 'Remove-NetFirewallRule' = '' } } catch { 'an error' } }
+    Assert-WtEqual (& $remove $script:WtLookNone) 0 'With none'
+    Assert-WtEqual (& $remove '1') 1 'With one'
+    Assert-WtEqual (& $remove $script:WtLookFails) 'an error' 'When the question fails'
+    # Windows is asked for two services, and nothing is changed: one that every Windows runs, which the account of this test
+    # may have no right to read, and one that is on none.
+    $service = { param($name) Invoke-WtHostLook -ScriptPath $scriptPath -Names 'Get-AgentspaceHostService' -Call "Get-AgentspaceHostService '$name'" }
+    $said = (& $service 'EventLog').State
+    Assert-Wt ($said -cin 'Running', 'unreadable') ("A service that runs was read as '{0}'" -f $said)
+    Assert-Wt ($null -eq (& $service 'agentspace-test-none')) 'A service that is not there MUST be none, and not one that could not be read'
+  }
+
   # --- -Install with what -Fetch left --------------------------------------------------------------------------------------------
   Test-WtDcvCase 'Fetched [W-TAKE]: An install takes what was fetched and downloads nothing: msiexec gets it from dcv-work, the log says so and dcv-fetch is gone' {
     $c = New-WtDcvFetched
@@ -1865,8 +1884,8 @@ try {
     Assert-WtEqual $table.Count 1 'Settings'' tables'
     $taken = @('640x480', '1280x720', '1720x1440', '1920x1080', '3840x2160', '4096x2160', '4096x1152')
     foreach ($size in $taken + @('638x480', '640x478', '641x480', '640x481', '4098x2160', '4096x2162', '4096x1150', '4096x480')) {
-      $dcvOwner = 'agent'
-      . ([scriptblock]::Create($table[0].Extent.Text))
+      $dcvSettings = @()
+      . ([scriptblock]::Create("`$dcvOwner = 'agent'`n" + $table[0].Extent.Text))
       function Get-AgentspaceHostKeptSize { return "$size`n" }
       Set-AgentspaceKeptLayout
       $mine = @($dcvSettings | Where-Object { $_[1] -ceq 'console-session-default-layout' })

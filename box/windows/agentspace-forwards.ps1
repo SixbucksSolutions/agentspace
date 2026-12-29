@@ -81,8 +81,7 @@ if ($underSeam) {
     # be written stops nothing.
     function Write-ForwardsLine([string]$Text) {
         try {
-            $logItem = Get-Item -LiteralPath $logPath -Force -ErrorAction SilentlyContinue
-            if ($null -ne $logItem -and -not $logItem.PSIsContainer -and $logItem.Length -gt 1048576) { Move-Item -LiteralPath $logPath -Destination ($logPath + '.1') -Force }
+            if ([IO.File]::Exists($logPath) -and [IO.FileInfo]::new($logPath).Length -gt 1048576) { Move-Item -LiteralPath $logPath -Destination ($logPath + '.1') -Force }
             $stamp = [DateTime]::UtcNow.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", [Globalization.CultureInfo]::InvariantCulture)
             [IO.File]::AppendAllText($logPath, ($stamp + ' ' + $Text + "`n"))
         } catch {

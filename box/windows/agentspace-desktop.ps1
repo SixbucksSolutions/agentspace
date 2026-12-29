@@ -361,6 +361,7 @@ Remove-Item -LiteralPath 'Env:AGENTSPACE_DESKTOP_SHELL' -ErrorAction Ignore
 # The command, by its resolved path: a name is looked up on the caller's PATH as a shell would.
 $resolved = $null
 if (-not [string]::IsNullOrEmpty($commandName)) {
+    # What cannot be found is said below to be no command, and is not run.
     $found = Get-Command -Name $commandName -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
     if ($null -ne $found) { $resolved = $found.Source }
 }
@@ -422,6 +423,7 @@ $signedIn = $false
 if (-not [string]::IsNullOrEmpty($signedInSeam)) {
     $signedIn = $signedInSeam -cin 'yes', 'other'
 } else {
+    # A look that fails reads as nobody. The command is then not run, and -Check, which the message names, asks again.
     $shells = @(Get-Process -Name explorer -IncludeUserName -ErrorAction SilentlyContinue | Where-Object { $_.SessionId -gt 0 -and $_.UserName -like '*\agent' })
     $signedIn = $shells.Count -gt 0
 }
