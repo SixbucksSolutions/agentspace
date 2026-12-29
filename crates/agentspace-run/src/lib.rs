@@ -1552,13 +1552,10 @@ mod ready_instance_tests {
         let _clean = Clean::start();
         note_ready_instance(ID);
         assert_eq!(carried(&prepared()), Some("the first"));
-        assert!(ready_instance().as_deref() == Some(ID), "Another is noted");
+        assert!(ready_instance().as_deref() == Some(ID));
         note_ready_instance(OTHER);
         assert_eq!(carried(&prepared()), Some("the other"));
-        assert!(
-            ready_instance().as_deref() == Some(OTHER),
-            "The first is still noted"
-        );
+        assert!(ready_instance().as_deref() == Some(OTHER));
     }
 
     /// (plant ri2-inherited-kept)

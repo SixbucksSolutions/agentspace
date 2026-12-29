@@ -1341,7 +1341,7 @@ mod tests {
             assert!(cause_at(&linux, &[step]) == SetupCause::Sync, "{step}");
             assert!(cause_at(&other, &[step]) == SetupCause::Sync, "{step}");
         }
-        assert_eq!(cause_at(&linux, &["bootstrap"]), SetupCause::Bootstrap);
+        assert!(cause_at(&linux, &["bootstrap"]) == SetupCause::Bootstrap);
         for (steps, cause) in [
             (&["tools"][..], SetupCause::Bootstrap),
             (&["node", "gh"][..], SetupCause::Bootstrap),

@@ -402,10 +402,7 @@ mod tests {
             // Said, and with no value: an inherited one is taken away.
             assert!(says(name) && given(name).is_none(), "{name} is not removed");
         }
-        assert!(
-            given("AWS_PROFILE") == Some("kept"),
-            "AWS_PROFILE is changed"
-        );
+        assert!(given("AWS_PROFILE") == Some("kept"));
     }
 
     #[test]
@@ -417,10 +414,7 @@ mod tests {
                 "A session's Debug shows a value"
             );
         }
-        assert!(
-            format!("{session:?}") == "Session(<redacted>)",
-            "A session's Debug says something else"
-        );
+        assert!(format!("{session:?}") == "Session(<redacted>)");
     }
 
     #[test]

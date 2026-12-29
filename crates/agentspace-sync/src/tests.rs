@@ -693,10 +693,7 @@ fn deploy_passes_its_arguments_in_order_then_refreshes_the_cache_and_syncs() {
     assert!(calls[4].starts_with("ec2 describe-instances"));
     assert!(calls[5].starts_with("ec2 describe-instances"));
     assert_eq!(calls.len(), 6);
-    assert!(
-        std::fs::read(&template).unwrap() == crate::embedded::TEMPLATE,
-        "Another template is written"
-    );
+    assert!(std::fs::read(&template).unwrap() == crate::embedded::TEMPLATE);
     // swimcoach's record holds the ID the stack gave, and the retired cache is never written.
     assert_eq!(w.box_instance_id().as_deref(), Some(ID));
     assert!(!w.cache().exists());

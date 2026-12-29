@@ -168,7 +168,7 @@ impl Rig {
     pub fn read_hosts(&self) -> Hosts {
         match agentspace_hosts::read(&self.home) {
             Ok(h) => h,
-            Err(e) => panic!("The host registry in the throwaway home could not be read: {e:?}"),
+            Err(_) => panic!("The host registry in the throwaway home could not be read"),
         }
     }
 

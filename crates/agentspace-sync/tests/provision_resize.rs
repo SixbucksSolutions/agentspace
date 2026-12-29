@@ -818,9 +818,8 @@ fn a_lease_state_lock_held_by_another_program_fails_the_deploy_step_after_30_sec
         // Held in this process for the whole call: the lock is a file opened with no sharing, so
         // a second open fails whoever holds it.
         let state_dir = rig.home_path(".agentspace");
-        let held = match agentspace_state::lock(&state_dir) {
-            Ok(lock) => lock,
-            Err(e) => panic!("The throwaway lease state lock could not be taken: {e:?}"),
+        let Ok(held) = agentspace_state::lock(&state_dir) else {
+            panic!("The throwaway lease state lock could not be taken");
         };
         let say = rig.say();
         let f = rig.failure(rig.do_provision(&say, PROJECT), "provision");
@@ -873,9 +872,8 @@ fn the_deploy_step_waits_for_the_lease_state_lock_and_calls_aws_only_after_it() 
         let (ready, held) = std::sync::mpsc::channel();
         let marker = marker.clone();
         let holder = std::thread::spawn(move || {
-            let lock = match agentspace_state::lock(&state_dir) {
-                Ok(lock) => lock,
-                Err(e) => panic!("The throwaway lease state lock could not be taken: {e:?}"),
+            let Ok(lock) = agentspace_state::lock(&state_dir) else {
+                panic!("The throwaway lease state lock could not be taken");
             };
             let _ = ready.send(());
             std::thread::sleep(Duration::from_millis(1500));

@@ -496,10 +496,7 @@ fn a_failed_step_says_which_command_failed_where_and_why() {
                     "agentspace: The {name} of the host failed at its step 'tools': it ended with exit code 3. Its output is in {output} on the host."
                 )
             );
-            assert_eq!(
-                ended.failed.as_ref().unwrap().caller,
-                CallerFailure::CouldNotReach
-            );
+            assert!(ended.failed.as_ref().unwrap().caller == CallerFailure::CouldNotReach);
             assert_eq!(case.calls("setup"), 1);
             assert!(ended.of("push ").is_empty());
             assert!(ended.of("progress: Bootstrapped").is_empty());
@@ -697,10 +694,7 @@ fn sync_all_makes_one_archive_and_one_cli_for_each_platform() {
     ] {
         assert!(case.given(one) == case.given(other), "{one} and {other}");
     }
-    assert!(
-        case.given("setup-1") != case.given("scp-setup-1"),
-        "A Windows host is given what a Linux one is"
-    );
+    assert!(case.given("setup-1") != case.given("scp-setup-1"));
 }
 
 /// A build that failed fails every part of its platform and no other's, each after its host was synced, and is

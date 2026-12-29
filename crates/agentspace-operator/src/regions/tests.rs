@@ -437,10 +437,7 @@ fn network_makes_its_calls_in_order_each_in_its_region_and_records_the_network()
     // The deploy: the template in the command's own folder, written before the call.
     let deploy = &seen[2];
     assert_eq!(deploy.output, Output::PassThrough);
-    assert!(
-        deploy.template.as_deref() == Some(TEMPLATE),
-        "Another template is deployed"
-    );
+    assert!(deploy.template.as_deref() == Some(TEMPLATE));
     let template = deploy.args[3].clone();
     assert!(template.ends_with("agentspace-network.yaml"));
     let folder = std::path::Path::new(&template).parent().unwrap();
@@ -846,10 +843,7 @@ fn existence_check_update_complete_deploys_an_update() {
             "cloudformation describe-stacks"
         ]
     );
-    assert!(
-        rig.aws.seen()[2].template.as_deref() == Some(TEMPLATE),
-        "Another template is deployed"
-    );
+    assert!(rig.aws.seen()[2].template.as_deref() == Some(TEMPLATE));
     assert!(
         agentspace_state::read_regions(&rig.home())
             .unwrap()
@@ -897,10 +891,7 @@ fn existence_check_review_in_progress_is_created_with_the_create_call() {
     let review = run_with_status("network-existence-review", stack_in("REVIEW_IN_PROGRESS"));
     assert_eq!(calls_of_a_run(&review), calls_of_a_run(&missing));
     assert_eq!(review.aws.seen()[2].line, "cloudformation deploy");
-    assert!(
-        review.aws.seen()[2].template.as_deref() == Some(TEMPLATE),
-        "Another template is deployed"
-    );
+    assert!(review.aws.seen()[2].template.as_deref() == Some(TEMPLATE));
     assert!(
         agentspace_state::read_regions(&review.home())
             .unwrap()

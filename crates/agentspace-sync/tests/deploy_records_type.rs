@@ -265,9 +265,8 @@ fn recording_the_type_waits_for_the_registry_lock() {
         let home = rig.home.clone();
         let (ready, held) = std::sync::mpsc::channel();
         let holder = std::thread::spawn(move || {
-            let lock = match agentspace_hosts::lock(&home) {
-                Ok(lock) => lock,
-                Err(e) => panic!("The throwaway registry lock could not be taken: {e:?}"),
+            let Ok(lock) = agentspace_hosts::lock(&home) else {
+                panic!("The throwaway registry lock could not be taken");
             };
             let _ = ready.send(());
             std::thread::sleep(Duration::from_millis(1500));

@@ -126,10 +126,7 @@ fn a_connection_sends_its_bytes_on_stdin_or_as_a_file() {
         folder.join(COPY).display()
     );
     assert_eq!(said(), format!("{scp_line}{ssh_line}"));
-    assert!(
-        std::fs::read(&taken).unwrap() == *bytes,
-        "The copy is not the bytes that were sent"
-    );
+    assert!(std::fs::read(&taken).unwrap() == *bytes);
     assert_eq!(left(), 0);
 
     // An scp that ends in any other way is a lost connection, whatever its code is, and no ssh is started.
