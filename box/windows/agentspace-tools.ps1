@@ -39,10 +39,7 @@ $bootUtc = (Get-CimInstance -ClassName Win32_OperatingSystem).LastBootUpTime.ToU
 
 function Write-AgentspaceLog([string]$Text) {
     try {
-        $logItem = Get-Item -LiteralPath $logPath -Force -ErrorAction SilentlyContinue
-        if ($null -ne $logItem -and -not $logItem.PSIsContainer -and $logItem.Length -gt 1048576) {
-            Move-Item -LiteralPath $logPath -Destination ($logPath + '.1') -Force
-        }
+        if ([IO.File]::Exists($logPath) -and [IO.FileInfo]::new($logPath).Length -gt 1048576) { Move-Item -LiteralPath $logPath -Destination ($logPath + '.1') -Force }
         $stamp = [DateTime]::UtcNow.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", [Globalization.CultureInfo]::InvariantCulture)
         [IO.File]::AppendAllText($logPath, ($stamp + ' ' + $Text + "`n"))
     } catch {
@@ -182,7 +179,6 @@ function Get-AgentspaceOutput([string]$FilePath, [string[]]$ArgumentList) {
 
 # The numeric part of a version as [version], or $null.
 function ConvertTo-AgentspaceVersion([string]$Text) {
-    if ($null -eq $Text) { return $null }
     $found = [regex]::Match($Text, '[0-9]+(\.[0-9]+){1,3}')
     if (-not $found.Success) { return $null }
     try { return [version]$found.Value } catch { return $null }
@@ -242,7 +238,7 @@ try {
     $wingetWorks = $false
 }
 
-function Update-AgentspaceByWinget([string]$Title, [string]$PackageId) {
+function Update-AgentspaceByWinget([string]$PackageId) {
     $code = Invoke-AgentspaceProgram 'winget' @('upgrade', '--id', $PackageId, '--exact', '--silent', '--disable-interactivity', '--accept-package-agreements', '--accept-source-agreements') $null
     # winget answers a package with no newer version with a non-zero code of its own; it is logged.
     if ($code -ne 0) { Write-AgentspaceLog ('Tools: winget upgrade ' + $PackageId + ' exited ' + $code) }
@@ -255,7 +251,7 @@ try {
         # Said there.
     } elseif (Test-Path -LiteralPath $nodeExe -PathType Leaf) {
         if ($wingetWorks -and $mark -ne 'left') {
-            Update-AgentspaceByWinget 'Node' 'OpenJS.NodeJS.LTS'
+            Update-AgentspaceByWinget 'OpenJS.NodeJS.LTS'
         } else {
             if ($mark -eq 'left') { Set-AgentspaceOwnMark (Join-Path $markFolder 'installing-node') }
             $index = Invoke-RestMethod -Uri 'https://nodejs.org/dist/index.json' -Headers $userAgent -TimeoutSec 120 -OperationTimeoutSeconds 60
@@ -303,7 +299,7 @@ try {
         # Said there.
     } elseif (Test-Path -LiteralPath $ghExe -PathType Leaf) {
         if ($wingetWorks -and $mark -ne 'left') {
-            Update-AgentspaceByWinget 'gh' 'GitHub.cli'
+            Update-AgentspaceByWinget 'GitHub.cli'
         } else {
             if ($mark -eq 'left') { Set-AgentspaceOwnMark (Join-Path $markFolder 'installing-gh') }
             $release = Get-AgentspaceRelease 'cli/cli'
@@ -330,7 +326,7 @@ try {
         # Said there.
     } elseif (Test-Path -LiteralPath $gitExe -PathType Leaf) {
         if ($wingetWorks -and $mark -ne 'left') {
-            Update-AgentspaceByWinget 'Git' 'Git.Git'
+            Update-AgentspaceByWinget 'Git.Git'
         } else {
             if ($mark -eq 'left') { Set-AgentspaceOwnMark (Join-Path $markFolder 'installing-git') }
             $release = Get-AgentspaceRelease 'git-for-windows/git'

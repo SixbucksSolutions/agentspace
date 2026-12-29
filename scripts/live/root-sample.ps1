@@ -68,7 +68,7 @@ $commands = @("echo $packed | base64 -d > $onHost && bash $onHost $Step")
 $paramFile = [IO.Path]::GetTempFileName()
 $deadline = (Get-Date).AddMinutes($Minutes)
 try {
-    [IO.File]::WriteAllText($paramFile, (ConvertTo-Json -Compress @{ commands = $commands; executionTimeout = @('120') }))
+    [IO.File]::WriteAllText($paramFile, (ConvertTo-Json -Compress -InputObject @{ commands = $commands; executionTimeout = @('120') }))
     $instance = $null
     $script:told = ''
     while ($true) {

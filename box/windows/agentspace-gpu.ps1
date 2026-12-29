@@ -131,10 +131,7 @@ function Get-AgentspaceUnixNow {
 function Write-AgentspaceLog([string]$LogPath, [string]$Text) {
     if ([string]::IsNullOrEmpty($LogPath)) { return }
     try {
-        $logItem = Get-Item -LiteralPath $LogPath -Force -ErrorAction SilentlyContinue
-        if ($null -ne $logItem -and -not $logItem.PSIsContainer -and $logItem.Length -gt 1048576) {
-            Move-Item -LiteralPath $LogPath -Destination ($LogPath + '.1') -Force
-        }
+        if ([IO.File]::Exists($LogPath) -and [IO.FileInfo]::new($LogPath).Length -gt 1048576) { Move-Item -LiteralPath $LogPath -Destination ($LogPath + '.1') -Force }
         $stamp = [DateTime]::UtcNow.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", [Globalization.CultureInfo]::InvariantCulture)
         [IO.File]::AppendAllText($LogPath, ($stamp + ' ' + $Text + "`n"))
     } catch {
@@ -473,18 +470,24 @@ function Wait-AgentspaceGpuCheck([string[]]$AskAgainAt) {
 }
 
 # The file name of a running program whose own file is in gpu-work, or '' for none. Only a process with
-# the name of a file there is asked for its path, which is slow to ask of every process. Past LimitSeconds
-# it throws, since it then knows neither.
+# the name of a file there is asked for its path, which is slow to ask of every process. Past LimitSeconds,
+# or when a folder there cannot be read, it throws, since it then knows neither.
 function Get-AgentspaceGpuWorkProgram([double]$LimitSeconds = [double]::PositiveInfinity) {
     if (-not (Test-Path -LiteralPath $workDir)) { return '' }
     $clock = [System.Diagnostics.Stopwatch]::StartNew()
     $late = 'what runs from ' + $workDir + ' could not be read in ' + $LimitSeconds + ' seconds'
     $prefix = [IO.Path]::GetFullPath($workDir) + '\'
     $names = @{}
-    Get-ChildItem -LiteralPath $workDir -Recurse -Force -File -ErrorAction SilentlyContinue | ForEach-Object {
+    $unread = @()
+    Get-ChildItem -LiteralPath $workDir -Recurse -Force -File -ErrorAction SilentlyContinue -ErrorVariable unread | ForEach-Object {
         if ($clock.Elapsed.TotalSeconds -gt $LimitSeconds) { throw $late }
         $names[$_.Name] = $true
         $names[$_.BaseName] = $true
+    }
+    foreach ($fault in $unread) {
+        # A folder that went away meanwhile holds no program.
+        if ($fault.Exception -is [IO.DirectoryNotFoundException] -or $fault.Exception -is [Management.Automation.ItemNotFoundException]) { continue }
+        throw ('what runs from ' + $workDir + ' could not be read: ' + $fault.Exception.Message)
     }
     foreach ($process in [System.Diagnostics.Process]::GetProcesses()) {
         if ($clock.Elapsed.TotalSeconds -gt $LimitSeconds) { throw $late }

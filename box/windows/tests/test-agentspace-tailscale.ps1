@@ -375,11 +375,14 @@ try {
     Assert-WtSaid (Invoke-WtTail $c '-Check') 10 'Tailscale could not be checked: error 0x80131501.' ''
     Assert-WtSaid (Invoke-WtTail $c '-Install') 1 'Tailscale was not set up: this failed with error 0x80131501.' ''
     . (Get-WtFunction 'Test-TailscaleGpu')
-    function Get-PnpDevice { [CmdletBinding()] param([switch]$PresentOnly) $devices; if ($broken) { Write-Error 'The list could not be read' } }
+    function Get-PnpDevice { [CmdletBinding()] param([switch]$PresentOnly) $devices | Where-Object { -not $PresentOnly -or -not $_.Gone }; if ($broken) { Write-Error 'The list could not be read' } }
     $disk = [pscustomobject]@{ InstanceId = 'PCI\VEN_1D0F&DEV_8061\1' }
     $broken = $false
     $devices = @($disk)
     Assert-WtEqual (Test-TailscaleGpu) $false 'A host without the device'
+    # Windows goes on listing what a host of another type had.
+    $devices = @($disk, [pscustomobject]@{ InstanceId = 'PCI\VEN_10DE&DEV_27B8\1'; Gone = $true })
+    Assert-WtEqual (Test-TailscaleGpu) $false 'A host whose device is gone'
     $devices = @($disk, [pscustomobject]@{ InstanceId = 'PCI\VEN_10DE&DEV_27B8\1' })
     Assert-WtEqual (Test-TailscaleGpu) $true 'A host with the device'
     $devices = @($disk)
@@ -495,8 +498,12 @@ try {
     $text = (Get-WtFunction 'Start-TailscaleInstaller').ToString()
     Assert-Wt ($text.Contains('$process.WaitForExit()') -and $text -notmatch 'Kill|WaitForExit\([^)]') 'msiexec MUST be waited for with no limit'
     . (Get-WtFunction 'Save-TailscaleInstaller')
-    function Invoke-WebRequest { param([switch]$UseBasicParsing, $Uri, $OutFile, $TimeoutSec, $OperationTimeoutSeconds) return "$Uri|$OutFile|$TimeoutSec|$OperationTimeoutSeconds" }
-    Assert-WtEqual (Save-TailscaleInstaller 'https://example.com/x' 'x.msi') 'https://example.com/x|x.msi|600|60' 'The download'
+    function Invoke-WebRequest {
+      [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSAvoidOverwritingBuiltInCmdlets', '', Justification = 'A stand-in, so that nothing is downloaded')]
+      param([switch]$UseBasicParsing, $Uri, $OutFile, $TimeoutSec, $OperationTimeoutSeconds)
+      return "$UseBasicParsing|$Uri|$OutFile|$TimeoutSec|$OperationTimeoutSeconds"
+    }
+    Assert-WtEqual (Save-TailscaleInstaller 'https://example.com/x' 'x.msi') 'True|https://example.com/x|x.msi|600|60' 'The download'
   }
   Test-WtCase 'Pin [T-PIN]: The version and the hash are operator.md''s' {
     $page = Read-WtText -Path (Join-Path $script:WtRepoRoot 'docs\operator.md')
@@ -741,10 +748,9 @@ try {
     # This laptop has no account agent, so the rules' third account is the one that runs this.
     $made = (Get-WtFunction 'Write-TailscaleKeyFile').ToString()
     Assert-WtEqual ([regex]::Matches($made, [regex]::Escape("[Environment]::MachineName + '\agent'")).Count) 1 'Where the account is named'
-    . ([scriptblock]::Create($made.Replace("[Environment]::MachineName + '\agent'", '$account')))
+    . ([scriptblock]::Create($made.Replace("[Environment]::MachineName + '\agent'", '$me.Name')))
     . (Get-WtFunction 'Remove-TailscaleKeyFile')
     $me = [Security.Principal.WindowsIdentity]::GetCurrent()
-    $account = $me.Name
     $keyPath = Join-Path (New-WtCase -TestHome $testHome) 'join-key'
     Assert-WtEqual (Remove-TailscaleKeyFile) $true 'With no file'
     Assert-WtEqual @(Write-TailscaleKeyFile $key).Count 0 'What it gives'
@@ -776,7 +782,8 @@ try {
     . (Get-WtFunction 'Invoke-TailscaleProgram')
     . (Get-WtFunction 'Invoke-TailscaleViewer')
     $dir = New-WtCase -TestHome $testHome
-    $pwshPath = $script:WtPwsh
+    # Invoke-TailscaleViewer reads it.
+    Set-Variable -Name pwshPath -Value $script:WtPwsh
     $viewerPath = Join-Path $dir 'none.ps1'
     Assert-WtEqual (Invoke-TailscaleViewer '-Stop' 60) 'missing' 'A script that is not there'
     $viewerPath = Join-Path $dir 'viewer.ps1'

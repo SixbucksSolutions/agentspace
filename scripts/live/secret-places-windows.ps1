@@ -16,6 +16,13 @@
 
 $ErrorActionPreference = 'Stop'; $ProgressPreference = 'SilentlyContinue'
 
+# What was set before this file, and nothing for what was not.
+$SecretPlacesRoot = Get-Variable SecretPlacesRoot -ValueOnly -ErrorAction Ignore
+$SecretPlacesSystem = Get-Variable SecretPlacesSystem -ValueOnly -ErrorAction Ignore
+$SecretPlacesAccess = Get-Variable SecretPlacesAccess -ValueOnly -ErrorAction Ignore
+$SecretPlacesNoMain = Get-Variable SecretPlacesNoMain -ValueOnly -ErrorAction Ignore
+$SecretPlacesRules = Get-Variable SecretPlacesRules -ValueOnly -ErrorAction Ignore
+
 $spMostFile = 32MB; $spMostFinds = 3000; $spMostTold = 100; $spMostSeconds = 400; $spOverlap = 16384
 $spMostUnpacked = 128MB; $spMostDepth = 2; $spMostMembers = 5000; $spLeastValue = 12
 $spMostEvents = 5000; $spMostEventText = 32MB
@@ -874,7 +881,7 @@ function Get-SecretPlacesSystem([string]$Section) {
   if (-not $IsWindows) { throw [PlatformNotSupportedException]::new() }
   switch ($Section) {
     'processes' {
-      Get-CimInstance Win32_Process | Where-Object ProcessId -ne $PID |
+      Get-CimInstance Win32_Process | Where-Object { $_.ProcessId -ne $PID } |
         ForEach-Object { @{ name = $_.Name; command = [string]$_.CommandLine } }
     }
     'services' { Get-CimInstance Win32_Service | ForEach-Object { @{ name = $_.Name; command = [string]$_.PathName } } }

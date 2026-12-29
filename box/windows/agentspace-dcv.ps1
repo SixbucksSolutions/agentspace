@@ -190,10 +190,7 @@ function Get-AgentspaceUnixNow {
 function Write-AgentspaceLog([string]$LogPath, [string]$Text) {
     if ([string]::IsNullOrEmpty($LogPath)) { return }
     try {
-        $logItem = Get-Item -LiteralPath $LogPath -Force -ErrorAction SilentlyContinue
-        if ($null -ne $logItem -and -not $logItem.PSIsContainer -and $logItem.Length -gt 1048576) {
-            Move-Item -LiteralPath $LogPath -Destination ($LogPath + '.1') -Force
-        }
+        if ([IO.File]::Exists($LogPath) -and [IO.FileInfo]::new($LogPath).Length -gt 1048576) { Move-Item -LiteralPath $LogPath -Destination ($LogPath + '.1') -Force }
         $stamp = [DateTime]::UtcNow.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", [Globalization.CultureInfo]::InvariantCulture)
         [IO.File]::AppendAllText($LogPath, ($stamp + ' ' + $Text + "`n"))
     } catch {
@@ -376,11 +373,21 @@ if ($underSeam) {
         return [IO.DriveInfo]::new('C').AvailableFreeSpace
     }
 
-    # A service's state and start mode, or $null when there is no such service.
+    # A service's state and start mode, or $null when Windows says that there is no such service. One that Windows gives no
+    # answer for is unreadable, neither absent nor Stopped: an install removes and puts in anew a DCV that is absent, and
+    # -Stop says of either that no server runs. Get-Service MUST NOT be asked, since it calls every failure "not found".
     function Get-AgentspaceHostService([string]$Name) {
-        $service = Get-Service -Name $Name -ErrorAction SilentlyContinue
-        if ($null -eq $service) { return $null }
-        return @{ State = [string]$service.Status; StartMode = [string]$service.StartType }
+        $service = [System.ServiceProcess.ServiceController]::new($Name)
+        try {
+            # By their methods, since PowerShell reads a property that fails as $null.
+            return @{ State = [string]$service.get_Status(); StartMode = [string]$service.get_StartType() }
+        } catch {
+            # 1060: there is no such service.
+            if ($_.Exception.GetBaseException().NativeErrorCode -eq 1060) { return $null }
+            return @{ State = 'unreadable'; StartMode = 'unreadable' }
+        } finally {
+            $service.Dispose()
+        }
     }
 
     # sc.exe on DCV's service. Its answer to a start or a stop only says that Windows took the order.
@@ -956,6 +963,7 @@ function Format-AgentspaceSaid($Value) {
 function Get-AgentspaceDcvFaults {
     $service = Get-AgentspaceHostService $dcvService
     if ($null -eq $service) { return @('DCV is not installed') }
+    if ($service.State -ceq 'unreadable') { return @('DCV''s service could not be read') }
     $faults = @()
     if ($service.State -cne 'Running') {
         $faults += 'the DCV server is not running'

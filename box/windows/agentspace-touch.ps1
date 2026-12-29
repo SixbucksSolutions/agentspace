@@ -142,6 +142,7 @@ if (-not (Invoke-AgentspaceStamp $false)) { $warned = $true }
 # The command, by its resolved path: a name is looked up on the PATH as a shell would.
 $commandName = $words[1]
 $resolved = $null
+# What cannot be found is said below to be no command, and is not run.
 $found = Get-Command -Name $commandName -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
 if ($null -ne $found) { $resolved = $found.Source }
 if ($null -eq $resolved -and (Test-Path -LiteralPath $commandName -PathType Leaf)) { $resolved = (Resolve-Path -LiteralPath $commandName).ProviderPath }

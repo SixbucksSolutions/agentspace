@@ -80,6 +80,7 @@ try {
     Write-WtText -TestHome $testHome -Path (Join-Path $c.State 'patch-failed') -Text ("{0}`n" -f ($c.Now - 600)) -WrittenUnix ($c.Now - 600)
     Write-WtText -TestHome $testHome -Path (Join-Path $c.State 'patched') -Text ("{0}`n" -f ($c.Now - 900)) -WrittenUnix ($c.Now - 900)
     $r = Invoke-WtPatch -Case $c
+    Assert-WtEqual $r.ExitCode 0 'Exit code'
     Assert-Wt (-not (Test-WtMarker $c 'patch-failed')) 'The old patch-failed MUST be removed'
     $t = Read-WtUnixLine -Path (Join-Path $c.State 'patched')
     Assert-Wt ($t -gt ($c.Now - 300)) 'patched MUST be the new run''s, not the old one'
@@ -143,6 +144,7 @@ try {
     & {
       $seen = @{ Round = 0; Log = [Collections.Generic.List[string]]::new(); Looks = $BusyLooks; Failed = $null }
       function New-Object {
+        [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSAvoidOverwritingBuiltInCmdlets', '', Justification = 'A stand-in, so that Windows Update is not asked')]
         param([string]$ComObject)
         if ($ComObject -eq 'Microsoft.Update.UpdateColl') {
           $all = [pscustomobject]@{ List = [Collections.Generic.List[object]]::new() }
@@ -177,12 +179,10 @@ try {
         }
         $session
       }
-      function Write-AgentspaceLog([string]$Path, [string]$Text) { $seen.Log.Add($Text) }
+      function Write-AgentspaceLog([string]$Path, [string]$Text) { $seen.Log.Add($Text); if ($Path -cne $logPath) { throw 'Another log was named' } }
       function Exit-AgentspaceFailed([string]$Text) { $seen.Failed = $Text; throw 'ended' }
       $logPath = 'none'
-      . ([scriptblock]::Create($codes))
-      $busyLimitSeconds = $Limit
-      $busyPauseSeconds = 0
+      . ([scriptblock]::Create("$codes`n`$busyLimitSeconds = $Limit`n`$busyPauseSeconds = 0"))
       . ([scriptblock]::Create($body))
       try { $seen.Said = Invoke-AgentspaceUpdates | Select-Object -Last 1 } catch { if ([string]$_ -ne 'ended') { throw } }
       $seen

@@ -34,13 +34,10 @@ $testHome = New-WtHome
 $ghFolderFunction = 'Install-AgentspaceGhFolder'
 $gitHelperFunction = 'Set-AgentspaceGitHubHelper'
 $gitHelperStep = 'Invoke-AgentspaceGitHelperStep'
-# Git's and gh's places on a host (I2), and the helper's two values on a host, in order. The second names
-# gh by the path the step is given, with forward slashes; the (call) case holds that install.ps1 gives it
-# the host's.
+# Git's and gh's places on a host (I2), which the (call) case holds that install.ps1 gives the helper's step.
 $hostGit = 'C:\Program Files\Git\cmd\git.exe'
 $hostGh = 'C:\Program Files\GitHub CLI\gh.exe'
 $helperKey = 'credential.https://github.com.helper'
-$helperValues = @('', "!'C:/Program Files/GitHub CLI/gh.exe' auth git-credential")
 # The three accounts of H6, but the running user: SYSTEM and Administrators.
 $systemSid = 'S-1-5-18'
 $administratorsSid = 'S-1-5-32-544'
@@ -291,7 +288,7 @@ function Get-WtKeyValues {
   return ('{0}:{1}' -f $out.Count, ($out -join '|'))
 }
 
-# The helper's two values for a gh at the path given.
+# The helper's two values, in order, for a gh at the path given. The second names it with forward slashes.
 function Get-WtHelperValues { param([Parameter(Mandatory)][string]$Gh) return @('', ("!'" + $Gh.Replace('\', '/') + "' auth git-credential")) }
 
 function Assert-WtHelperValues {

@@ -71,7 +71,7 @@ $script:LastSnap = $null
 $script:LastShown = ''
 $script:LastShownAt = [DateTime]::MinValue
 
-function Write-Log([string]$Text) {
+function Write-Line([string]$Text) {
   $stamp = [DateTime]::UtcNow.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'")
   [Console]::WriteLine("$stamp  $Text")
 }
@@ -166,7 +166,7 @@ function Show-Snapshot($S) {
   $sig = ($text -replace '^Box sample at \S+', '')
   $now = [DateTime]::UtcNow
   if ($sig -ne $script:LastShown -or ($now - $script:LastShownAt).TotalSeconds -ge 30) {
-    Write-Log $text
+    Write-Line $text
     $script:LastShown = $sig
     $script:LastShownAt = $now
   }
@@ -262,11 +262,11 @@ try {
   $bound = $BoundSeconds
   $limit = $bound + $ExtraWatchSeconds
   $maxBox = 3 * $bound + $ExtraWatchSeconds + 2 * $script:ConnectWait + 120
-  Write-Log "Check started: alias $Alias, bound $bound s, idle hold $(2 * $bound) s."
+  Write-Line "Check started: alias $Alias, bound $bound s, idle hold $(2 * $bound) s."
 
   # The watcher.
-  $watcher = New-SshHandle 'watcher' @('-T', '-o', 'ClearAllForwardings=yes', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=30',
-    '-o', 'ServerAliveInterval=15', $Alias, (New-BoxLoop $maxBox))
+  [void](New-SshHandle 'watcher' @('-T', '-o', 'ClearAllForwardings=yes', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=30',
+    '-o', 'ServerAliveInterval=15', $Alias, (New-BoxLoop $maxBox)))
   $script:MustLive.Add('watcher')
   $first = Wait-Snapshot { param($s) $true } $script:ConnectWait 'the watcher connection to send its first sample'
   $boxLoopStarted = $true
@@ -275,10 +275,10 @@ try {
     throw 'The first box sample showed no sshd-session, not even the watcher''s own, so the check cannot tell sessions apart.'
   }
   $baseline = @($first.Sessions | ForEach-Object { $_.Pid })
-  Write-Log "Watcher connected; it and other logins show sshd-session pids: $($baseline -join ' ')."
+  Write-Line "Watcher connected; it and other logins show sshd-session pids: $($baseline -join ' ')."
 
   # Phase 1.
-  Write-Log 'Phase 1 started: a holder with the forwards, then killed on the laptop.'
+  Write-Line 'Phase 1 started: a holder with the forwards, then killed on the laptop.'
   $holder = New-SshHandle 'holder' @('-N', '-o', 'ExitOnForwardFailure=yes', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=30', $Alias)
   $script:MustLive.Add('holder')
   $held = Wait-Snapshot { param($s) $s.Held.ContainsKey('8811') -and $s.Held.ContainsKey('53147') } $script:ConnectWait 'the holder to hold both ports on the box'
@@ -293,13 +293,13 @@ try {
   }
   # The privileged parent of the process that holds the ports belongs to the holder too.
   foreach ($s in @($held.Sessions)) { if ($holderPids.Contains($s.Pid)) { [void]$holderPids.Add($s.Ppid) } }
-  Write-Log "Holder holds 127.0.0.1:8811 and :53147 on the box (sshd-session pids: $(($holderPids | Sort-Object) -join ' '))."
+  Write-Line "Holder holds 127.0.0.1:8811 and :53147 on the box (sshd-session pids: $(($holderPids | Sort-Object) -join ' '))."
 
   Update-Tree $holder
   $script:MustLive.Remove('holder') | Out-Null
   $killedAt = [Diagnostics.Stopwatch]::StartNew()
   Stop-Handle $holder
-  Write-Log "Holder killed on the laptop ($($holder.Tree.Count) processes in its tree); watching the box for up to $limit s."
+  Write-Line "Holder killed on the laptop ($($holder.Tree.Count) processes in its tree); watching the box for up to $limit s."
 
   $freed = Wait-Snapshot {
     param($s)
@@ -310,10 +310,10 @@ try {
   if ($elapsed -gt $allowed) {
     throw "Phase 1 failed: the ports were free $elapsed s after the kill, past the bound of $bound s (plus $SampleSeconds s of sampling)."
   }
-  Write-Log "Phase 1 passed: both ports free and the holder's sshd-session gone $elapsed s after the kill (bound $bound s)."
+  Write-Line "Phase 1 passed: both ports free and the holder's sshd-session gone $elapsed s after the kill (bound $bound s)."
 
   # Phase 2.
-  Write-Log "Phase 2 started: an idle session with no forwards, watched for $(2 * $bound) s."
+  Write-Line "Phase 2 started: an idle session with no forwards, watched for $(2 * $bound) s."
   $before = @($script:LastSnap.Sessions | ForEach-Object { $_.Pid })
   $idle = New-SshHandle 'idle' @('-N', '-o', 'ClearAllForwardings=yes', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=30', $Alias)
   $script:MustLive.Add('idle')
@@ -324,25 +324,25 @@ try {
   $idlePids = @(& $newPids $settled)
   if (-not $idlePids.Count) { throw 'The idle session''s sshd-session vanished before it had settled.' }
   Update-Tree $idle
-  Write-Log "Idle session is up; its sshd-session pids: $($idlePids -join ' ')."
+  Write-Line "Idle session is up; its sshd-session pids: $($idlePids -join ' ')."
   $holdTimer = [Diagnostics.Stopwatch]::StartNew()
   $hold = 2 * $bound
-  $last = Wait-Snapshot {
+  [void](Wait-Snapshot {
     param($s)
     $now = @($s.Sessions | ForEach-Object { $_.Pid })
     $gone = @($idlePids | Where-Object { $_ -notin $now })
     if ($gone.Count) { throw "Phase 2 failed: the idle session's sshd-session (pid $($gone -join ',')) was gone after $([Math]::Round($holdTimer.Elapsed.TotalSeconds, 1)) s." }
     $holdTimer.Elapsed.TotalSeconds -ge $hold
-  } ($hold + 60) 'the idle hold time to pass'
+  } ($hold + 60) 'the idle hold time to pass')
   if ($idle.Proc.HasExited) { throw "Phase 2 failed: the idle ssh process ended (exit code $($idle.Proc.ExitCode))." }
-  Write-Log "Phase 2 passed: after $([Math]::Round($holdTimer.Elapsed.TotalSeconds, 1)) s the idle session is still connected and its sshd-session (pid $($idlePids -join ',')) is still on the box."
+  Write-Line "Phase 2 passed: after $([Math]::Round($holdTimer.Elapsed.TotalSeconds, 1)) s the idle session is still connected and its sshd-session (pid $($idlePids -join ',')) is still on the box."
 
-  Write-Log 'Result: Pass.'
+  Write-Line 'Result: Pass.'
   $code = 0
 }
 catch {
-  Write-Log "Failed: $(Hide-Secrets $_.Exception.Message)"
-  Write-Log 'Result: Fail.'
+  Write-Line "Failed: $(Hide-Secrets $_.Exception.Message)"
+  Write-Line 'Result: Fail.'
   $code = 1
 }
 finally {
@@ -354,6 +354,6 @@ finally {
   if ($boxLoopStarted) {
     $line += " The box loop runs until its deadline ($maxBox s after it started), and sshd drops the watcher's session after that."
   }
-  Write-Log $line
+  Write-Line $line
 }
 exit $code

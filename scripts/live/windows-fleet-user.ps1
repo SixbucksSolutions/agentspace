@@ -14,6 +14,7 @@
 #   program windows-fleet-host.py with C:\t's own Python. `windows-fleet-run.py ready` puts that program there.
 #
 # Exit 0: set up. 1: not, with why. -Root is for the tests, which run this with stand-ins for Windows' commands.
+[Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSAvoidUsingConvertToSecureStringWithPlainText', '', Justification = 'The password is made here, and Windows takes it in this form alone')]
 param([string]$Root = 'C:\t')
 $ErrorActionPreference = 'Stop'; $ProgressPreference = 'SilentlyContinue'
 $user = 'quokka'; $task = 't-runner'

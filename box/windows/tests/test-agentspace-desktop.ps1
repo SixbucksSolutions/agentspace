@@ -633,7 +633,7 @@ try {
       $words = (@("'" + $shimCopy.Replace('\', '/') + "'") + @(Get-WtProbe @('wait', $c.Note) | ForEach-Object { "'$_'" })) -join ' '
       $run = Join-Path $c.Dir 'run.sh'
       Write-WtText -TestHome $testHome -Path $run -Text ($words + " &`nfor i in {1..400}; do [ -e note.txt ] && break; sleep 0.1; done`nsleep 1`nkill `$!`nwait`n")
-      $r = Invoke-WtDesk -Case $c -InPowerShell "& '$gitBash' '$run'"
+      [void](Invoke-WtDesk -Case $c -InPowerShell "& '$gitBash' '$run'")
       $noted = @(Read-WtDeskProcesses $c)
       try { Assert-Wt (Wait-WtGone $noted 10) 'The command and its child MUST end when the shim is killed' } finally { Stop-WtOwn $noted }
     }

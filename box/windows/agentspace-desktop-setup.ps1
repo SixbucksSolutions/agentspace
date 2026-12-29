@@ -466,8 +466,9 @@ public static class AgentspaceDisplays
         return @(Get-AgentspaceAnswer { Get-Process -Name explorer -IncludeUserName -ErrorAction Stop } | Where-Object { $_.SessionId -gt 0 -and $_.UserName -like '*\agent' }).Count -gt 0
     }
 
+    # It throws when that cannot be read, since a wrong task is made anew and asks for a restart.
     function Test-DesktopTask($Wanted) {
-        $task = Get-ScheduledTask -TaskPath $taskPath -TaskName $Wanted.Name -ErrorAction SilentlyContinue
+        $task = Get-AgentspaceAnswer { Get-ScheduledTask -TaskPath $taskPath -TaskName $Wanted.Name -ErrorAction Stop }
         if ($null -eq $task -or @($task.Actions).Count -ne 1) { return $false }
         $right = $task.Actions[0].Execute -eq $conhostPath -and $task.Actions[0].Arguments -ceq $Wanted.Arguments
         $right = $right -and $task.Principal.UserId -match '(^|\\)agent$' -and [string]$task.Principal.LogonType -eq 'Interactive' -and [string]$task.Principal.RunLevel -eq 'Highest'
@@ -503,7 +504,7 @@ public static class AgentspaceDisplays
             'power' { return Test-DesktopPower }
             'network-question' { return Test-Path -LiteralPath $networkKey }
             'server-manager' {
-                $task = Get-ScheduledTask -TaskPath '\Microsoft\Windows\Server Manager\' -TaskName 'ServerManager' -ErrorAction SilentlyContinue
+                $task = Get-AgentspaceAnswer { Get-ScheduledTask -TaskPath '\Microsoft\Windows\Server Manager\' -TaskName 'ServerManager' -ErrorAction Stop }
                 return $null -eq $task -or [string]$task.State -eq 'Disabled'
             }
             'firewall-question' { return @(Get-NetFirewallProfile | Where-Object { [string]$_.NotifyOnListen -ne 'False' }).Count -eq 0 }

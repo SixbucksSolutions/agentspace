@@ -54,7 +54,7 @@ function Get-Cards {
 
 function New-Report($m, $cards, [double]$active) {
   $mine = @($cards | Where-Object { $m.tickets -contains $_.Ticket })
-  $count = { param($k) @($mine | Where-Object Lane -eq $k).Count }
+  $count = { param($k) @($mine | Where-Object { $_.Lane -eq $k }).Count }
   $report = [ordered]@{
     agent        = 'claude'
     project      = 'agentspace'
@@ -69,7 +69,7 @@ function New-Report($m, $cards, [double]$active) {
       completed        = & $count 'completed'
     }
   }
-  $waiting = @($mine | Where-Object Lane -eq 'needs_terry_action' | Sort-Object Ticket)
+  $waiting = @($mine | Where-Object { $_.Lane -eq 'needs_terry_action' } | Sort-Object Ticket)
   if ($waiting) {
     $label = ($waiting[0].Title -split ':')[0]
     $more = if ($waiting.Count -gt 1) { " and $($waiting.Count - 1) more" } else { '' }

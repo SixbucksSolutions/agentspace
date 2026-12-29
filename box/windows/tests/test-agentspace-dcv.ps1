@@ -1664,11 +1664,17 @@ try {
     Assert-Wt (Test-AgentspaceMayRun '-Start' 'S-1-5-21-1-2-3-1001' $agent) 'agent MUST be let run -Start, which shows that the test can pass'
   }
 
-  Test-WtDcvCase 'D122 [W-FAILEDRULE]: DCV''s own firewall rule is none only when Windows says so, and a look that fails is a failed install' {
+  Test-WtDcvCase 'D122 [W-FAILEDRULE]: DCV''s own firewall rule is none only when Windows says so, and a look that fails is a failed install; a service is none only when Windows says so too' {
     $remove = { param($body) try { Invoke-WtHostLook -ScriptPath $scriptPath -Names 'Get-AgentspaceHostAnswer', 'Remove-AgentspaceHostFirewallRule' -Call 'Remove-AgentspaceHostFirewallRule' -StandIn @{ 'Get-NetFirewallRule' = $body; 'Remove-NetFirewallRule' = '' } } catch { 'an error' } }
     Assert-WtEqual (& $remove $script:WtLookNone) 0 'With none'
     Assert-WtEqual (& $remove '1') 1 'With one'
     Assert-WtEqual (& $remove $script:WtLookFails) 'an error' 'When the question fails'
+    # Windows is asked for two services, and nothing is changed: one that every Windows runs, which the account of this test
+    # may have no right to read, and one that is on none.
+    $service = { param($name) Invoke-WtHostLook -ScriptPath $scriptPath -Names 'Get-AgentspaceHostService' -Call "Get-AgentspaceHostService '$name'" }
+    $said = (& $service 'EventLog').State
+    Assert-Wt ($said -cin 'Running', 'unreadable') ("A service that runs was read as '{0}'" -f $said)
+    Assert-Wt ($null -eq (& $service 'agentspace-test-none')) 'A service that is not there MUST be none, and not one that could not be read'
   }
 
   # --- -Install with what -Fetch left --------------------------------------------------------------------------------------------
@@ -1872,8 +1878,8 @@ try {
     Assert-WtEqual $table.Count 1 'Settings'' tables'
     $taken = @('640x480', '1280x720', '1720x1440', '1920x1080', '3840x2160', '4096x2160', '4096x1152')
     foreach ($size in $taken + @('638x480', '640x478', '641x480', '640x481', '4098x2160', '4096x2162', '4096x1150', '4096x480')) {
-      $dcvOwner = 'agent'
-      . ([scriptblock]::Create($table[0].Extent.Text))
+      $dcvSettings = @()
+      . ([scriptblock]::Create("`$dcvOwner = 'agent'`n" + $table[0].Extent.Text))
       function Get-AgentspaceHostKeptSize { return "$size`n" }
       Set-AgentspaceKeptLayout
       $mine = @($dcvSettings | Where-Object { $_[1] -ceq 'console-session-default-layout' })
