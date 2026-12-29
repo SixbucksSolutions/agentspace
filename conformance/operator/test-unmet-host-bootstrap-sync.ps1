@@ -74,11 +74,13 @@ function Add-BeforeProblem($P, $Calls, [string]$First, [string]$Then) {
 $dsc = 'aws ec2 describe-instances'
 
 # ---- 1. bootstrap -Host <project> -----------------------------------------------------------------------------
-Invoke-HpInHome -Name "${bs}: bootstrap -Host" -Body {
+Invoke-HpInHome -Name "${bs}: bootstrap -Host" -NeedsLocalswim -Body {
   param($h, $s)
   Initialize-Setup $h $s @{ setup = @(@{ lines = @(Get-HpSetupLines -Kind bootstrap); err = "host-err`n" }) }
+  # A laptop that could build the board program and push its token, so that a bootstrap which did either would show it.
+  New-HpFakeLocalswim -H $h | Out-Null
   $hostsBefore = Get-HpFileBytes (Get-HpHostsFile $h)
-  $r = Invoke-HpOperator -H $h -S $s -Arguments @('bootstrap', '-Host', 'agentspace')
+  $r = Invoke-HpOperator -H $h -S $s -Arguments @('bootstrap', '-Host', 'agentspace') -WithGo
   $calls = @(Get-HpCalls $s)
   $lines = Get-HpLines $r.Stderr
 
@@ -216,7 +218,7 @@ Invoke-HpInHome -Name "${sy}: sync -Host of a linux host" -NeedsLocalswim -Body 
       try { $g.CopyTo($m) } finally { $g.Dispose() }
       if ([Text.Encoding]::ASCII.GetString($m.ToArray()) -cne 'fake localswim build') { $p.Add('The localswim connection''s input is not the gzip''d file the build wrote') }
     } catch { $p.Add('The localswim connection''s input is not gzip''d') }
-  }
+  } else { $p.Add('No connection was given the CLI gzip''d') }
   if (@(Get-HpOperatorFolders $h).Count -ne 0) { $p.Add('A folder under operator\ was left after the command ended') }
   Write-HpProblems "${sy}: sync builds the localswim CLI as go build -trimpath -ldflags=-s -w -o <out> ./cmd/localswim for linux/arm64 in one operator\<hex>\ folder, sends it gzip'd, and removes the folder (plant ya13-localswim-not-gzipped)" $p
 

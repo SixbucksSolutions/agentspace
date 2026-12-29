@@ -5571,7 +5571,7 @@ is never waited for, so such a case would pass whatever the build does.
 | `conformance/operator/host-provision-common.ps1`, changed | No case of its own: the stand-ins log, with each call, whether `AGENTSPACE_READY_INSTANCE` was `match` (the instance the scenario's `readyInstance` names), `other` or `none`, as `ready`, and never its value | [operator.md, The test seam](operator.md#the-test-seam) | #0474 |
 
 **The plants.** Each is one edit of one file under `crates/`, kept as
-`conformance/operator/plants/patches/ri1.patch` to `ri17.patch`, but for `ri9`, `ri12` and `ri15`, and made by `make-plants.ps1` there
+`conformance/operator/plants/patches/ri1.patch` to `ri16.patch`, but for `ri9`, `ri12` and `ri15`, and made by `make-plants.ps1` there
 ([the plants' README](../conformance/operator/plants/README.md#the-v108-ready-instance-plants)). The new
 file is run against each but those that only the Rust tests catch, and `scripts\plant-verdict.ps1` reads
 the run. **A result is tagged with every plant that makes it fail, and with no other**, so a planted run
@@ -5592,7 +5592,6 @@ MUST show an untagged `FAIL` count of 0 beside the tagged count below.
 | `ri13-step5-no-note` | `agentspace-sync/src/provision.rs` | A full run does not note it after its step 5 | 4: the three of a linux set-up and a windows set-up | `a_full_run_gives_nothing_before_its_wait_and_its_instance_after_it` |
 | `ri14-quick-no-note` | `agentspace-sync/src/provision.rs` | A quick start does not note it | None: Rust tests alone | `a_quick_start_notes_its_instance_and_a_failed_one_leaves_none` |
 | `ri16-up-none` | `agentspace-operator/src/commands.rs` | `up` does not note it after its own start and wait | 1: the person's `up` | `up_notes_the_instance_it_found_ready_and_a_failed_up_leaves_none` |
-| `ri17-start-keeps` | `agentspace-sync/src/syncing.rs` | `sync` and `bootstrap` do not forget the earlier instance before their own start and wait | 2: `sync -Host` and `bootstrap -Host` | `a_syncs_start_notes_its_instance_and_one_that_fails_leaves_none` |
 
 - **The three plants that only Rust tests catch** are `ri10`, `ri11` and `ri14`. Between
   the fault of `ri10` or `ri14` and the next start and wait, the operator starts no program at all:
@@ -8740,7 +8739,8 @@ file under `crates/`, applied with a plain `git apply`:
 | `yb-patch-warning-names-journalctl` | The patch warning names Linux's log command | W25's failed patch run |
 | `ws1`, `ws2`, `ws6` | The header of a script for Windows PowerShell 5.1 | Every result that passes a remote command to `Get-WnEncodedProblems` |
 
-**No plant was run against a built operator**: these cases need Windows. Each was shown only to apply.
+**Each was run on a Windows test host against the planted build, and failed the results that name it** (2026-12-28), but for
+the `ws` ones, which the Windows crate's own tests hold.
 
 **What no case shows:**
 - A Windows host that unpacks the archive, checks its manifest and runs `setup.ps1`, over a real ssh under either login

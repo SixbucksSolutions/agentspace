@@ -104,7 +104,7 @@ Invoke-HpInHome -Name "${sy}: a windows/amd64 host and Codex's rules" -Body {
   if (@(Get-RulesCalls $calls).Count -ne 0) { $p.Add('An ssh of a windows/amd64 host names agentspace-codex-rules') }
   $bytes = @(Get-HpSentBytes $s $calls -Platform $win)
   if ($bytes.Count -ne 1 -or (Get-HpArchiveSteps $bytes[0]) -cnotcontains 'rules') { $p.Add('The one archive sync sent does not ask for the step rules') }
-  Write-HpProblems "${sy}: a windows/amd64 host's sync asks for the rules step, which copies CLAUDE.md alone, and makes no ssh for Codex (W2, W7; plant ya16-sync-prints-warning)" $p
+  Write-HpProblems "${sy}: a windows/amd64 host's sync asks for the rules step, which copies CLAUDE.md alone, and makes no ssh for Codex (W2, W7)" $p
 }
 
 Exit-ConformanceRun

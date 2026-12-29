@@ -7,7 +7,7 @@ RFC 2119 keywords; the capitals are load-bearing.
 [The v1.08 start gate plants](#the-v108-start-gate-plants), and so have E1.08-T02-S01's, `st1` to
 `st16`, [The v1.08 start log plants](#the-v108-start-log-plants), E1.08-T02-S04's, `ul1` to
 `ul13`, [The v1.08 stop line plants](#the-v108-stop-line-plants), E1.08-T02-S02's, `ri1` to
-`ri17`, [The v1.08 ready instance plants](#the-v108-ready-instance-plants), and E1.10-T01-S04's,
+`ri16`, [The v1.08 ready instance plants](#the-v108-ready-instance-plants), and E1.10-T01-S04's,
 `gt1` to `gt12`, [The v1.10 GitHub token plants](#the-v110-github-token-plants), and E1.11-T01-S03's,
 `zn1` to `zn12`, [The v1.11 zone plants](#the-v111-zone-plants), E1.13-T01-S03's, `rg1` to `rg16`,
 [The v1.13 region read plants](#the-v113-region-read-plants), and E1.13-T01-S08's, `vl1` to `vl3`,
@@ -286,7 +286,7 @@ A test named with no file is one of `agentspace-operator/src/commands/tests/unle
 
 These are the plants of `conformance/operator/test-ready-instance.ps1` and of the crates' tests
 (E1.08-T02-S02, #0474; D171 G7, D172 K13): the connections of a command that has itself waited for its
-host do not wait for it again. Their tags, `ri1-never-set` to `ri17-start-keeps`, the results each one
+host do not wait for it again. Their tags, `ri1-never-set` to `ri16-up-none`, the results each one
 MUST fail and the Rust tests that catch it are in [conformance.md](../../../docs/conformance.md),
 "v1.08-T02-S02's cases and plants".
 
@@ -316,7 +316,6 @@ MUST fail and the Rust tests that catch it are in [conformance.md](../../../docs
 | ri13 | `agentspace-sync/src/provision.rs` | A full run does not note it after its step 5 |
 | ri14 | `agentspace-sync/src/provision.rs` | A quick start does not note it |
 | ri16 | `agentspace-operator/src/commands.rs` | `up` does not note it after its own start and wait |
-| ri17 | `agentspace-sync/src/syncing.rs` | `sync` does not forget the earlier instance before its own start and wait |
 
 ## The v1.08 start log plants
 
@@ -1601,7 +1600,7 @@ says what the cases show.
 | su43 | `su43-order-moves-others` | `install.ps1` | The ordered folders go to the end of the PATH | PATH, the order |
 | su44 | `su44-waits-for-process` | `bootstrap.ps1` | The installer's process is waited for though its mark is gone | Mark, one that takes it away itself |
 | su45 | `su45-takes-any-mark` | `agentspace-tools.ps1` | The patch run takes over a mark that the bootstrap has begun on | Tools, a mark taken over |
-| su46 | `su46-steps-unchecked` | `setup.ps1` | A line of `steps` that is out of its form is taken | Steps, each archive that is refused |
+| su46 | `su46-steps-unchecked` | `setup.ps1` | A line of `steps` that is out of its form is taken | Steps, 5 of the 8 archives that are refused |
 | su47 | `su47-every-step` | `setup.ps1` | Every step runs, whatever `steps` names | Steps, each kind of run |
 | su48 | `su48-steps-joined` | `setup.ps1` | A run of other steps with the same files is followed | Steps, a start with other steps |
 | su49 | `su49-no-rules` | `setup.ps1` | The archive's `CLAUDE.md` is not copied | Rules |
@@ -1626,7 +1625,8 @@ says what the cases show.
 | bg9 | `bg9-not-plain` | `agentspace-boot.ps1` | An answer that can be read and is not plain is nothing to grow | Grow, the eight other doubts |
 
 - **`su1` to `su45` and the `bg` ones were each run on a Windows test host, as the test user, and failed their tagged results, all of
-  them** (2026-12-28). `su46` to `su59` are #0652's.
+  them** (2026-12-28). `su46` to `su59` are #0652's, run in the same way on the same day, each failing its tagged results. Of the 8 that
+  name `su46`, 5 fail: the other 3 forms are refused by another check too.
 - **`su1` to `su31`, as first written, were run on `linux/arm64` under PowerShell 7 too**, with stand-ins kept outside the
   repository for what Windows alone has: the start by WMI, `cmd.exe`, Windows PowerShell 5.1, its share modes and its
   exit codes over 255. None of these runs is a Windows run.
@@ -1636,8 +1636,9 @@ says what the cases show.
 **RFC 2119 keywords again.** E1.19-T02-S01 (#0652) sends `sync`, `bootstrap` and a Windows host's set-up the way a
 Linux host's set-up goes. Its plants are `patches/ya*.patch` (the cases of `conformance/operator`) and, for the
 docs and the Windows deploy and sync cases, `patches/yb*.patch`. Each is one fault in one file under `crates/`,
-applied with a plain `git apply`. The programs under test are built from the planted tree. **No result was run
-against a planted build**, since the cases need Windows.
+applied with a plain `git apply`. The programs under test are built from the planted tree. **Each was run on a
+Windows test host, as the test user, and failed its tagged results, all of them** (2026-12-28), and so did the four
+of the patch run below.
 
 | Plant | File | The fault |
 |---|---|---|

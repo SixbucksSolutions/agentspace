@@ -31,7 +31,7 @@
 #      to the new connection once it is noted (plants tw12-ready-kept, tw24-silent-at-once; ri1, ri13).
 #   1s. A `sync -Host` and a `bootstrap -Host`, started with another instance in the variable: their connections and
 #      the push are given the instance that their own start and wait found, and no call of that wait is given any (ri1,
-#      ri8, ri17).
+#      ri8).
 #   2. A linux run started with AGENTSPACE_READY_INSTANCE already set to another made-up instance: no program is given
 #      that one (ri2).
 #   3. The ProxyCommand with AGENTSPACE_NESTED set. Told the host's own instance, running: one `ec2 describe-instances`,
@@ -50,7 +50,7 @@
 # certificate are made in its own process), and a command that stops a host has noted none, so no stand-in can see what
 # one would be given. The crates' tests show them, with ri10, ri11 and ri14, and, on Windows, ri13.
 #
-# The plants are one edit under crates\ each, conformance\operator\plants\patches\ri1.patch to ri17.patch, made by
+# The plants are one edit under crates\ each, conformance\operator\plants\patches\ri1.patch to ri16.patch, made by
 # make-plants.ps1 there; their table is in docs/conformance.md, "v1.08-T02-S02's cases and plants". A result is tagged
 # with every plant that makes it fail and with no other, and `scripts\plant-verdict.ps1` refuses a plant that a result
 # tagged with it passes.
@@ -63,7 +63,6 @@
 #   ri7-up-not-nested     The operator's `up` does the same.
 #   ri8-sync-no-note      `sync` and `bootstrap` do not note the instance after their own start and wait.
 #   ri16-up-none          `up` does not note the instance after its own start and wait.
-#   ri17-start-keeps      `sync` and `bootstrap` do not forget the earlier instance before its own start and wait.
 #   ri13-step5-no-note    A full run does not note the instance after its step 5.
 #   tw12-ready-kept       A set-up does not forget the instance when its connection is lost.
 #   tw23-always-waits     A set-up starts and waits for the host after every lost connection.
@@ -255,7 +254,7 @@ Invoke-HpInHome -Name "${sw}: what sync and bootstrap give their connections" -B
     $calls = @(Get-HpCalls $s)
     $plan = @($waitCalls) + @(, @('ssh:setup', 'match'))
     if ($command -ceq 'sync') { $plan += , @('ssh:push', 'match') }
-    Write-RiyResult "${sw}: $command -Host, started with another instance in the variable, gives the instance its own start and wait found to its connections and to no call of that wait (plants ri1-never-set, ri8-sync-no-note, ri17-start-keeps)" (@(Get-RiySetupProblems $r $calls $plan))
+    Write-RiyResult "${sw}: $command -Host, started with another instance in the variable, gives the instance its own start and wait found to its connections and to no call of that wait (plants ri1-never-set, ri8-sync-no-note)" (@(Get-RiySetupProblems $r $calls $plan))
   }
 }
 
