@@ -57,6 +57,10 @@ const RECORD: char = '\u{1e}';
 const LIFETIME: Duration = Duration::from_secs(120);
 
 /// Appends a started child's process ID to the PIDS file, when there is one.
+#[expect(
+    clippy::exit,
+    reason = "A stub that cannot tell its child's ID MUST end, or the test would wait for it"
+)]
 fn note(child: &Child) {
     if let Some(path) = env::var_os(PIDS) {
         let line = format!("{}\n", child.id());
@@ -84,7 +88,7 @@ fn main() {
     let depth: u32 = env::var(DEPTH)
         .ok()
         .and_then(|v| v.parse().ok())
-        .unwrap_or(if is_child { 0 } else { 1 });
+        .unwrap_or(u32::from(!is_child));
     let exits = env::var(EXIT).is_ok_and(|v| v == "1");
 
     // The process's own mark, before it starts anything.
@@ -121,9 +125,8 @@ fn main() {
             .env_remove(CHAIN)
             .env_remove(LABEL)
             .env_remove(EXIT);
-        let child = match quiet(&mut command).spawn() {
-            Ok(c) => c,
-            Err(_) => exit(4),
+        let Ok(child) = quiet(&mut command).spawn() else {
+            exit(4);
         };
         note(&child);
         children.push(child);
@@ -154,9 +157,8 @@ fn main() {
             } else {
                 command.env(CHAIN, rest.join(&RECORD.to_string()));
             }
-            let child = match quiet(&mut command).spawn() {
-                Ok(c) => c,
-                Err(_) => exit(4),
+            let Ok(child) = quiet(&mut command).spawn() else {
+                exit(4);
             };
             note(&child);
             children.push(child);

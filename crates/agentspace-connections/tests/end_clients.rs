@@ -49,7 +49,10 @@ const APPEAR: Duration = Duration::from_secs(30);
 const GRACE: Duration = Duration::from_secs(2);
 
 /// The few Windows calls the tests need, to hold a stub's descendants by handle.
-#[allow(unsafe_code)]
+#[expect(
+    unsafe_code,
+    reason = "A process is held by its handle, since its ID alone can come to name another"
+)]
 mod win {
     use std::ffi::c_void;
     use std::os::windows::io::AsRawHandle;
@@ -418,9 +421,11 @@ impl Lab {
             if let Ok(Some(status)) = s.root.try_wait() {
                 panic!("{} exited early with {:?}", s.label, status.code());
             }
-            if begun.elapsed() > APPEAR {
-                panic!("The descendants of {} did not appear", s.label);
-            }
+            assert!(
+                begun.elapsed() <= APPEAR,
+                "The descendants of {} did not appear",
+                s.label
+            );
             sleep(Duration::from_millis(50));
         }
     }
