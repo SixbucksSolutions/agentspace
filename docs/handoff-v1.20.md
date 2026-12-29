@@ -20,7 +20,7 @@ RFC 2119 keywords; the capitals are load-bearing. Written in the night of 2026-1
 
 ## Left over
 
-- **Cards in Backlog, for you to put into releases** (D241): #0654, a Linux set-up can meet Ubuntu's own `apt-daily`; #0655, the plant `vl2` does not compile; #0656, a Windows start waits for `agentspace-tools.ps1`; #0657, the lists do not know a GPU host.
+- **Four cards of the run are folded** (D136): #0654, a Linux set-up can meet Ubuntu's own `apt-daily`, into v1.20 (#0641); #0655, the plant `vl2` does not compile, #0656, a Windows start waits for `agentspace-tools.ps1`, and #0657, the comparer's lists do not know a GPU host, into v1.30 (#0622).
 - **The run's logs** are in `/data/d/briefs/v1.19/evidence` on agentspace's host, outside the repository, 469 MB. The build disk `0639-build-output`, where they were, was to be removed that night, as approved.
 - **The stack `agentspace-shared-try0639`,** the first try of the shared one, still stands in us-east-2. It costs nothing and no host uses it. Deleting it is Terry's word, since his approval did not name it.
 - **The project `v0639-lin-1`** stays in the laptop's list of projects from the install's proof. No command takes one out.
