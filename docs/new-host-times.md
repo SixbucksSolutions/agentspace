@@ -135,7 +135,8 @@ uv run scripts/live/secret-places.py look <host> --out <file>
 uv run scripts/live/secret-places.py judge <file>
 ```
 
-- `pair` takes two hosts of one system, collects both, compares them, and looks for secrets on each.
+- `pair` takes two hosts of one system, collects both, compares them, and looks for secrets on each. Its folder MUST NOT hold
+  a document of either host yet, and two documents of one host are refused.
 - `look` writes what a host answered to a file that MUST NOT exist yet, and `judge` reads it. Neither holds a secret's value.
 - Exit 0 is nothing amiss, 1 names each fault, and 2 means that something could not be read or compared, which is no pass.
 
@@ -159,6 +160,8 @@ scripts on bare hosts and the retires ran on real hosts.
 - The retire that the relay makes by itself after 4 hours, and its alarm, have run only against stand-ins. So has `restart`.
 - No fault was planted on a real host: that a difference, a secret or a slow step is found is shown by the tests.
 - No GPU pair has been compared.
-- On Windows a process's own environment, the event logs but PowerShell's, and files that Windows holds locked are not read.
+- On Windows a process's own environment, the event logs but PowerShell's, files that Windows holds locked, and the registry
+  but for Winlogon and the services' own variables are not read. The look says so in its output.
 - Two programs with the same `--help` text and nearly one size, such as two builds of the board's program, MAY pass as one.
-- A tool fetched from the internet that moved between two hosts is told as `Moved`, and what changed inside it is not judged.
+- A tool fetched from the internet that moved between two hosts is told as `Moved`, however far and in whichever direction,
+  and what changed inside it is not judged.

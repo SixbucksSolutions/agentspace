@@ -19,12 +19,19 @@ $ErrorActionPreference = 'Stop'; $ProgressPreference = 'SilentlyContinue'
 $spMostFile = 32MB; $spMostFinds = 3000; $spMostTold = 100; $spMostSeconds = 170; $spOverlap = 16384
 $spMostUnpacked = 128MB; $spMostDepth = 2; $spMostMembers = 5000; $spLeastValue = 12
 $spMostEvents = 5000; $spMostEventText = 32MB
-$spRoots = 'C:\', 'C:\Windows\Temp\', 'C:\Windows\Panther\', 'C:\Windows\System32\config\systemprofile\',
+$spRoots = 'C:\', 'C:\Windows\Temp\', 'C:\Windows\SystemTemp\', 'C:\Windows\Panther\',
+  'C:\Windows\System32\config\systemprofile\',
   'C:\Windows\ServiceProfiles\', 'C:\Windows\System32\Sysprep\', 'C:\Windows\Setup\Scripts\',
   'C:\Windows\System32\LogFiles\', 'C:\Windows\debug\'
-$spLeftoverRoots = 'C:\relay\', 'C:\Windows\Temp\', 'C:\Temp\', 'C:\Users\agent\'
+# A tree with none of these is not the host's: the walk has failed.
+$spNeededRoots = 'C:\', 'C:\Users\', 'C:\ProgramData\', 'C:\Windows\Temp\'
+$spLeftoverRoots = 'C:\relay\', 'C:\Windows\Temp\', 'C:\Windows\SystemTemp\', 'C:\Temp\', 'C:\Users\agent\'
 $spGitSystem = 'C:\Program Files\Git\etc\gitconfig'
 $spArchive = '\.(tar|tgz|zip|7z|gz|xz|zst|bz2)$'
+# Scripts, a set-up's files and logs: a command's secret is looked for in them too, and in all of Systems Manager's folder.
+$spCommandFiles = '\.(ps1|psm1|cmd|bat|sh|py|xml|ya?ml|json|log|txt)(\.[0-9-]+)?$'
+$spCommandFolders = '^C:\\ProgramData\\Amazon\\SSM\\InstanceData\\'
+$spByName = '\.(pem|key|pfx|p12|jks)$|^\.?npmrc$'
 $spHistories = '.bash_history', '.zsh_history', '.sh_history', 'consolehost_history.txt', '.python_history',
   '.mysql_history', '.psql_history', '.node_repl_history'
 $spNames = '.credentials.json', 'auth.json', 'bot.env', 'github.env', 'hosts.yml', '.git-credentials', '.netrc', '_netrc',
@@ -32,7 +39,7 @@ $spNames = '.credentials.json', 'auth.json', 'bot.env', 'github.env', 'hosts.yml
   'tailscaled.state', 'tailscale-join-key'
 # PAT and AUTH are words of their own, so that PATH and XAUTHORITY are not.
 $spEnvironmentName = 'TOKEN|SECRET|PASSWORD|PASSWD|API_?KEY|ACCESS_KEY|PRIVATE_KEY|CREDENTIAL|' +
-  'CONN(?:ECTION)?_?STR|AUTH(?!ORIT|OR)|(?<![A-Za-z])PAT(?![A-Za-z])'
+  'SSHPASS|PASSPHRASE|CONN(?:ECTION)?_?STR|AUTH(?!ORIT|OR)|(?<![A-Za-z])PAT(?![A-Za-z])'
 
 $before = '(?<![A-Za-z0-9])'
 # The token files' values, filled as the look begins. They are held in memory alone.
@@ -68,16 +75,18 @@ $spAuthorization = [regex]::new('authorization\\?["'']?[ \t]*[:=][ \t]*\\?["'']?
 $spUrl = [regex]::new('://[A-Za-z0-9._%+~-]{0,64}:' +
     '[^\s/@:''"<>`$\\{}()\[\],;|*]{3,128}@[A-Za-z0-9\[]', 'CultureInvariant')
 # Only where an equals sign or a colon follows the name, since a program's file holds these words thousands of times.
-$spKeyword = [regex]::new('(?:token|secret|passw(?:or)?d|api[_-]?key)(?=[a-z0-9_.-]{0,100}(?:\\?["''])?[ \t]*[=:])',
+# The words of a name that says a secret.
+$spWords = 'token|secret|passw(?:or)?d|api[_-]?key|passphrase|sshpass|private_key|auth_?key|gh_pat'
+$spKeyword = [regex]::new("(?:$spWords)" + '(?=[a-z0-9_.-]{0,100}(?:\\?["''])?[ \t]*[=:])',
   'CultureInvariant')
 $spTail = [regex]::new('\G(\\?["''])?([ \t]*)(=>|=|:)([ \t]*)' +
     '(?:(\\?["''])((?:[^"''\\\r\n]|\\[^"''\r\n]){1,512})\\?["'']' +
     '|([^\s"'';|&<>`]{1,512}))', 'CultureInvariant')
-$spOption = [regex]::new('(?:^|[ \t"''])(?:--?|/)((?:[a-z0-9]+-)*(?:password|passwd|token|secret|auth-?key|api-?key)' +
+$spOption = [regex]::new('(?:^|[ \t"''])(?:--?|/)((?:[a-z0-9]+-)*(?:password|passwd|passphrase|token|secret|auth-?key|api-?key)' +
     '(?:-[a-z0-9]+)*)(?:[=:]|[ \t]+)(?:"([^"\r\n]{1,512})"|''([^''\r\n]{1,512})''|([^\s"''|;&<>`]{1,512}))',
-  'IgnoreCase, CultureInvariant')
+  'IgnoreCase, Multiline, CultureInvariant')
 $spUserPassword = [regex]::new('(?:^|[ \t])(?:-u|--user)(?:[ \t]+|=)["'']?([A-Za-z][A-Za-z0-9._@\\+-]{0,128}):' +
-    '([^\s"''|;&<>`]{4,512})', 'CultureInvariant')
+    '([^\s"''|;&<>`]{4,512})', 'Multiline, CultureInvariant')
 $spEchoed = [regex]::new('\b(?:echo|Write-Output|printf(?:[ \t]+["'']?%s(?:\\n)?["'']?)?)(?:[ \t]+-[neE]+)*[ \t]+' +
     '(?:"([^"\s]{4,512})"|''([^''\s]{4,512})''|([^\s"''|;&<>`]{4,512}))[ \t]*\|([^\r\n]{0,200})', 'CultureInvariant')
 $spStdinReaders = '--password-stdin|--with-token|--token-stdin|\bchpasswd\b|\bsudo[ \t]+-S\b|passwd[ \t]+--stdin'
@@ -91,12 +100,13 @@ $spAttached = @(
 $spNetUser = [regex]::new('(?:^|[;&|({=\\/]|/c[ \t])[ \t]*["'']?net1?(?:\.exe)?["'']?[ \t]+user' +
   '(?:[ \t]+/[a-z]+(?::[^\s;|&]*)?)*[ \t]+(?!/)(?:"[^"\r\n]*"|''[^''\r\n]*''|[^\s"'';|&]+)[ \t]+' +
   '(?:"([^"$`\r\n]{1,512})"|''([^''\r\n]{1,512})''|([^\s"''|;&<>()$`@/*%{\[#-][^\s"''|;&<>()]{0,511}))',
-  'IgnoreCase, CultureInvariant')
+  'IgnoreCase, Multiline, CultureInvariant')
 $spSecureString = [regex]::new('ConvertTo-SecureString(?:[ \t]+-(?:String|AsPlainText|Force)(?::\$true)?)*[ \t]+' +
   '(?:''([^''\r\n]{1,512})''|"([^"$`\r\n]{1,512})")|(?:''([^''\r\n]{1,512})''|"([^"$`\r\n]{1,512})")' +
   '[ \t]*\|[ \t]*ConvertTo-SecureString', 'IgnoreCase, CultureInvariant')
 # In a script's code: a secret's name given a quoted text of 8 characters or more. Group 1 is what follows the word.
-$spCodeLiteral = [regex]::new('(?:password|passwd|secret|(?<!PublicKey)token|api[_-]?key)([A-Za-z0-9_-]{0,60})' +
+$spCodeLiteral = [regex]::new('(?:password|passwd|passphrase|sshpass|private_key|auth_?key|gh_pat|secret|(?<!PublicKey)token|' +
+  'api[_-]?key)([A-Za-z0-9_-]{0,60})' +
   '(?:["'']?\]|["''}])?[ \t]*=[ \t]*(?:''((?:[^''\r\n]|''''){8,512})''|"([^"$`\r\n]{8,512})")', 'IgnoreCase, CultureInvariant')
 $spCodeSettings = '(file|path|dir|directory|url|uri|name|type|prompt|field|ttl|seconds|regex|pattern|env|var|sock|socket|' +
   'mode|method|provider|stdin|id|header|label|message|title|variable|format|prefix|suffix)$'
@@ -104,6 +114,7 @@ $spCodeSettings = '(file|path|dir|directory|url|uri|name|type|prompt|field|ttl|s
 $spCarried = [regex]::new('\x1F\x8B\x08[\x00-\x1F].{4}[\x00\x02\x04][\x00-\x0D\xFF]|PK\x03\x04|' +
   '\xFD7zXZ\x00(?:\x00\x00\xFF\x12\xD9\x41|\x00\x01\x69\x22\xDE\x36|\x00\x04\xE6\xD6\xB4\x46|\x00\x0A\xE1\xFB\x0C\xA1)',
   'Singleline, CultureInvariant')
+$spWideRun = [regex]::new('(?:[\x20-\x7E]\x00){16}', 'CultureInvariant')
 $spNotSecrets = 'true', 'false', 'yes', 'no', 'none', 'null', 'unset', 'disabled', 'enabled', 'required', 'optional'
 
 # Whether a value written after a secret's name is one, and not a placeholder, a setting or a piece of code.
@@ -185,41 +196,60 @@ function Test-SecretPlacesCodeLiteral([string]$Text) {
   return $false
 }
 
-# Whether a command line gives a secret as it is written.
-function Test-SecretPlacesCommandSecret([string]$Line) {
+# Whether a value given to a command is a secret. In a file, a variable, a piece of code and a usage text's word are
+# none: there an unquoted word of letters alone is not told.
+function Test-SecretPlacesGiven([string]$Name, [string]$Value, [bool]$Quoted, [bool]$InFile) {
+  if ($InFile) {
+    if ($Value -match '\$[\w({:]|%\w+%|\{\d+[^}]*\}|<[^>]*>|^[\s+,)\]\[:{]') { return $false }
+    if (-not $Quoted -and $Value -cmatch '^[A-Za-z]+(-[A-Za-z]+)*[.,:!?)\]}]*$') { return $false }
+  }
+  return Test-SecretPlacesHeld $Name $Value
+}
+
+# Whether a command line, or a file's text, gives a secret as it is written. Each shape is tried only where its words are.
+function Test-SecretPlacesCommandSecret([string]$Line, [bool]$InFile) {
   if ($Line -match 'sshpass|mysql|mariadb') {
     foreach ($pattern in $spAttached) {
       foreach ($hit in $pattern.Matches($Line)) {
         $value = $hit.Groups[1].Value + $hit.Groups[2].Value + $hit.Groups[3].Value
-        if (Test-SecretPlacesHeld 'password' $value) { return $true }
+        if (Test-SecretPlacesGiven 'password' $value (-not $hit.Groups[3].Success) $InFile) { return $true }
       }
     }
   }
-  if ($Line -match '\bnet1?\b') {
+  $low = $Line.ToLowerInvariant()
+  if ($low.Contains('net') -and $low.Contains('user')) {
     foreach ($hit in $spNetUser.Matches($Line)) {
       $value = $hit.Groups[1].Value + $hit.Groups[2].Value + $hit.Groups[3].Value
-      if (Test-SecretPlacesHeld 'password' $value) { return $true }
+      if (Test-SecretPlacesGiven 'password' $value (-not $hit.Groups[3].Success) $InFile) { return $true }
     }
   }
-  if ($Line -match 'ConvertTo-SecureString' -and $Line -match '-AsPlainText') {
+  if ($low.Contains('convertto-securestring') -and $low.Contains('-asplaintext')) {
     foreach ($hit in $spSecureString.Matches($Line)) {
       $value = $hit.Groups[1].Value + $hit.Groups[2].Value + $hit.Groups[3].Value + $hit.Groups[4].Value
-      if (Test-SecretPlacesHeld 'password' $value) { return $true }
+      if (Test-SecretPlacesGiven 'password' $value $true $InFile) { return $true }
     }
   }
-  foreach ($hit in $spOption.Matches($Line)) {
-    $value = $hit.Groups[2].Value + $hit.Groups[3].Value + $hit.Groups[4].Value
-    if (Test-SecretPlacesHeld $hit.Groups[1].Value $value) { return $true }
+  if ($low.Contains('passw') -or $low.Contains('passphrase') -or $low.Contains('token') -or $low.Contains('secret') -or
+    $low.Contains('key')) {
+    foreach ($hit in $spOption.Matches($Line)) {
+      $value = $hit.Groups[2].Value + $hit.Groups[3].Value + $hit.Groups[4].Value
+      if (Test-SecretPlacesGiven $hit.Groups[1].Value $value (-not $hit.Groups[4].Success) $InFile) { return $true }
+    }
   }
-  foreach ($hit in $spUserPassword.Matches($Line)) {
-    $password = $hit.Groups[2].Value
-    if ($hit.Groups[1].Value -cne $password -and $password -cnotmatch '^[0-9]+$' -and
-      (Test-SecretPlacesHeld 'password' $password)) { return $true }
+  if ($low.Contains('-u')) {
+    foreach ($hit in $spUserPassword.Matches($Line)) {
+      $password = $hit.Groups[2].Value
+      if ($hit.Groups[1].Value -cne $password -and $password -cnotmatch '^[0-9]+$' -and
+        (Test-SecretPlacesGiven 'password' $password $false $InFile)) { return $true }
+    }
   }
-  foreach ($hit in $spEchoed.Matches($Line)) {
-    $value = $hit.Groups[1].Value + $hit.Groups[2].Value + $hit.Groups[3].Value
-    $token = $value.Length -ge 16 -and $value -cmatch '[0-9]' -and $value -cmatch '[A-Za-z]' -and -not $value.Contains('://')
-    if (($token -or $hit.Groups[4].Value -cmatch $spStdinReaders) -and (Test-SecretPlacesHeld 'echo' $value)) { return $true }
+  if ($Line.Contains('|') -and ($low.Contains('echo') -or $low.Contains('write-output') -or $low.Contains('printf'))) {
+    foreach ($hit in $spEchoed.Matches($Line)) {
+      $value = $hit.Groups[1].Value + $hit.Groups[2].Value + $hit.Groups[3].Value
+      $token = $value.Length -ge 16 -and $value -cmatch '[0-9]' -and $value -cmatch '[A-Za-z]' -and -not $value.Contains('://')
+      if (($token -or $hit.Groups[4].Value -cmatch $spStdinReaders) -and
+        (Test-SecretPlacesGiven 'echo' $value (-not $hit.Groups[3].Success) $InFile)) { return $true }
+    }
   }
   return $false
 }
@@ -250,7 +280,7 @@ function Add-SecretPlacesKinds([string]$Text, [bool]$AtStart, [bool]$Final, [Col
 function ConvertTo-SecretPlacesName([string]$Text) {
   # A token file's value, a secret's name and `=` with what follows, then each shape with all that runs on from it.
   foreach ($one in $spValues) { $Text = $Text.Replace($one.Value, '<value>') }
-  $Text = $Text -replace '((?:token|secret|passw(?:or)?d|api[_-]?key)[a-z0-9_.-]{0,40}=)[^\\]+', '$1<value>'
+  $Text = $Text -replace "((?:$spWords)[a-z0-9_.-]{0,40}=)[^\\]+", '$1<value>'
   foreach ($shape in $spShapes) { $Text = [regex]::Replace($Text, $shape.Pattern + '[A-Za-z0-9_+=-]*', '<value>') }
   $Text = $Text -replace '\p{C}', '?'
   if ($Text.Length -gt 400) { $Text = $Text.Substring(0, 400) }
@@ -369,9 +399,9 @@ function Read-SecretPlacesHead([IO.Stream]$Stream, [int]$Count = 512) {
 }
 
 # Reads at most Most bytes for the shapes, behind a head already taken from the stream. Into, when given, keeps them.
-function Read-SecretPlacesStream($State, [IO.Stream]$Stream, $Head, [long]$Most, $Have, [IO.Stream]$Into) {
+function Read-SecretPlacesStream($State, [IO.Stream]$Stream, $Head, [long]$Most, $Have, [IO.Stream]$Into, [bool]$Commands) {
   $latin = [Text.Encoding]::Latin1
-  $buffer = [byte[]]::new(1MB); $tail = ''; $total = [long]0; $wide = $null; $public = $false; $private = $false
+  $buffer = [byte[]]::new(1MB); $tail = ''; $total = [long]0; $program = $null; $public = $false; $private = $false
   $cut = $false
   while ($true) {
     Test-SecretPlacesTime $State
@@ -385,17 +415,18 @@ function Read-SecretPlacesStream($State, [IO.Stream]$Stream, $Head, [long]$Most,
     $total += $count
     if ($Into -and $count -gt 0) { $Into.Write($buffer, 0, $count) }
     $block = $latin.GetString($buffer, 0, $count)
-    if ($null -eq $wide) {
-      # UTF-16 by its mark, or by how much of the start is zeros.
-      $start = $block.Substring(0, [Math]::Min(4096, $block.Length))
-      $zeros = $start.Length - $start.Replace("`0", '').Length
-      $mark = if ($count -ge 2) { '{0:x2}{1:x2}' -f $buffer[0], $buffer[1] } else { '' }
-      $wide = $mark -in 'fffe', 'feff' -or ($start.Length -gt 16 -and $zeros -gt 0.35 * $start.Length)
-    }
+    if ($null -eq $program) { $program = $block -cmatch '^(MZ|\x7FELF)' }
     $text = $tail + $block
     $atStart = $total -eq $text.Length
     Add-SecretPlacesKinds $text $atStart ($count -eq 0) $Have
-    if ($wide) { Add-SecretPlacesKinds ($text.Replace("`0", '')) $atStart ($count -eq 0) $Have }
+    # UTF-16 may begin anywhere, so each block is judged: by how much of it is zeros, or, outside a program, by one run
+    # of two-byte characters. A program's own such texts are not read for that alone.
+    $plain = $text.Replace("`0", '')
+    $zeros = $text.Length - $plain.Length
+    $wide = $zeros -gt 0.3 * $text.Length -or (-not $program -and $zeros -ge 16 -and $spWideRun.IsMatch($text))
+    if ($wide) { Add-SecretPlacesKinds $plain $atStart ($count -eq 0) $Have }
+    if ($Commands -and -not $Have.Contains('secret-assignment') -and
+      (Test-SecretPlacesCommandSecret $(if ($wide) { $plain } else { $text }) $true)) { [void]$Have.Add('secret-assignment') }
     $private = $private -or $text.Contains('PRIVATE')
     $public = $public -or $text.Contains('-----BEGIN CERTIFICATE-----') -or $text.Contains('PUBLIC KEY-----')
     if ($count -eq 0) { break }
@@ -602,7 +633,7 @@ function Search-SecretPlacesFile($State, [string]$Display, [IO.FileInfo]$Info) {
   if ($name -in '.gitconfig', 'gitconfig' -or $Display -match '\\\.git\\config$|\\\.config\\git\\config$|\\Git\\config$') {
     $State.Git.Add(@{ Display = $Display; Real = $real; Size = $size })
   }
-  $named = $name -in $spNames -or $name -match '\.(pem|key)$|-cert\.pub$' -or $Display -match '\\\.aws\\' -or
+  $named = $name -in $spNames -or $name -match '\.(pem|key|pfx|p12|jks)$|-cert\.pub$' -or $Display -match '\\\.aws\\' -or
     ($name.StartsWith('id_') -and -not $name.EndsWith('.pub')) -or $Display -match '\\\.docker\\config\.json$'
   $leftover = $false
   foreach ($root in $spLeftoverRoots) {
@@ -631,7 +662,9 @@ function Search-SecretPlacesFile($State, [string]$Display, [IO.FileInfo]$Info) {
     $ours = $Display -match '^C:\\ProgramData\\agentspace\\|\\\.agentspace\\|\\\.config\\agentspace\\'
     $first = ''
     if ($ours) { $first = (Read-SecretPlacesHead $stream 1MB).Text; $stream.Position = 0 }
-    $read = Read-SecretPlacesStream $State $stream $null $spMostFile $have $null
+    # A history is read line by line below, as a command line is.
+    $commands = $name -notin $spHistories -and ($name -match $spCommandFiles -or $Display -match $spCommandFolders)
+    $read = Read-SecretPlacesStream $State $stream $null $spMostFile $have $null $commands
     if ($read.Cut) { [void]$missed.Add('it grew past the size limit while it was read') }
     $script = $head.Text.StartsWith('#!', 'Ordinal') -or $name -match '\.(ps1|psm1|cmd|bat|sh)$'
     if ($form) { Search-SecretPlacesPacked $State $stream $form $have $missed ([long[]]@($spMostUnpacked)) 1 }
@@ -645,7 +678,7 @@ function Search-SecretPlacesFile($State, [string]$Display, [IO.FileInfo]$Info) {
       $lines = [IO.StreamReader]::new($stream)
       while ($null -ne ($line = $lines.ReadLine())) {
         Test-SecretPlacesTime $State
-        if (Test-SecretPlacesCommandSecret $line) { [void]$have.Add('secret-assignment'); break }
+        if (Test-SecretPlacesCommandSecret $line.Replace("`0", '')) { [void]$have.Add('secret-assignment'); break }
       }
     }
   } finally { $stream.Dispose() }
@@ -702,27 +735,68 @@ function Find-SecretPlacesValues($State) {
   }
 }
 
-function Search-SecretPlacesTree($State) {
-  if (-not [IO.Directory]::Exists((Get-SecretPlacesReal 'C:\'))) { throw [IO.DirectoryNotFoundException]::new() }
+# A skipped folder of installed programs is still listed, for npmrc files and keys by their names. No program is read.
+function Search-SecretPlacesByName($State, [string]$Top) {
   $stack = [Collections.Generic.Stack[string]]::new()
-  foreach ($root in $spRoots) { $stack.Push($root) }
+  $stack.Push($Top)
   while ($stack.Count) {
     Test-SecretPlacesTime $State
     $folder = $stack.Pop()
-    $real = Get-SecretPlacesReal $folder
-    if (-not [IO.Directory]::Exists($real)) {
-      if ($folder -cnotin $spRoots) { Add-SecretPlacesGone $State $folder }
+    try { $items = @([IO.DirectoryInfo]::new((Get-SecretPlacesReal $folder)).GetFileSystemInfos()) }
+    catch [IO.DirectoryNotFoundException] { Add-SecretPlacesGone $State $folder; continue }
+    catch { Add-SecretPlacesUnread $State $folder 'the folder could not be listed' ''; continue }
+    foreach ($item in $items) {
+      $folderNext = $item -is [IO.DirectoryInfo]
+      if (-not $folderNext -and $item.Name -notmatch $spByName) { continue }
+      if ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) { continue }
+      $display = $folder + $item.Name
+      if ($folderNext) { $stack.Push($display + '\'); continue }
+      try {
+        if ($item.Name -match 'npmrc$') { Search-SecretPlacesFile $State $display $item }
+        elseif ($item.Name -match '\.(pfx|p12|jks)$') {
+          Add-SecretPlacesFind $State 'secret-file' $display $item.FullName ([string]$item.Length)
+        } elseif ($item.Length -gt $spMostFile) {
+          Add-SecretPlacesUnread $State $display "past the size limit of $($spMostFile / 1MB) MiB" ([string]$item.Length)
+        } else {
+          # A public certificate is no find here: a private key's shape alone is told.
+          $have = [Collections.Generic.HashSet[string]]::new()
+          Add-SecretPlacesKinds ([Text.Encoding]::Latin1.GetString([IO.File]::ReadAllBytes($item.FullName))) $true $true $have
+          foreach ($kind in @($have)) { Add-SecretPlacesFind $State $kind $display $item.FullName ([string]$item.Length) }
+        }
+      } catch [TimeoutException], [OverflowException], [OutOfMemoryException] {
+        throw
+      } catch {
+        Add-SecretPlacesUnread $State $display 'it could not be read' ''
+      }
+    }
+  }
+}
+
+function Search-SecretPlacesTree($State) {
+  $lost = @($spNeededRoots | Where-Object { -not [IO.Directory]::Exists((Get-SecretPlacesReal $_)) })
+  $stack = [Collections.Generic.Stack[string]]::new()
+  foreach ($root in $spRoots + 'C:\Users\', 'C:\ProgramData\') { $stack.Push($root) }
+  $listed = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+  while ($stack.Count) {
+    Test-SecretPlacesTime $State
+    $folder = $stack.Pop()
+    if (-not $listed.Add($folder)) { continue }
+    try { $items = @([IO.DirectoryInfo]::new((Get-SecretPlacesReal $folder)).GetFileSystemInfos()) }
+    catch [IO.DirectoryNotFoundException] {
+      if ($folder -cin $spRoots) { Add-SecretPlacesNote $State ("$folder is not there, so nothing of it was read") }
+      else { Add-SecretPlacesGone $State $folder }
       continue
     }
-    try { $items = @([IO.DirectoryInfo]::new($real).GetFileSystemInfos()) }
-    catch [IO.DirectoryNotFoundException] { Add-SecretPlacesGone $State $folder; continue }
     catch { Add-SecretPlacesUnread $State $folder 'the folder could not be listed' ''; continue }
     foreach ($item in $items) {
       $display = $folder + $item.Name
       try {
         if ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) { continue }
         if ($item -is [IO.DirectoryInfo]) {
-          if (Test-SecretPlacesSkipped $State ($display + '\')) { continue }
+          if (Test-SecretPlacesSkipped $State ($display + '\')) {
+            if ($display -match '^C:\\Program Files( \(x86\))?\\') { Search-SecretPlacesByName $State ($display + '\') }
+            continue
+          }
           $leftover = $item.Name -match '^\.agentspace-setup\.'
           foreach ($root in $spLeftoverRoots) {
             if ($display.StartsWith($root, 'OrdinalIgnoreCase') -and $item.Name -match '^\.?agentspace-') { $leftover = $true }
@@ -742,6 +816,7 @@ function Search-SecretPlacesTree($State) {
       }
     }
   }
+  if ($lost.Count) { throw [IO.DirectoryNotFoundException]::new() }
 }
 
 # The newest events of PowerShell's logs: each script block, and from the classic log the events 400 and 800, which hold
@@ -814,6 +889,10 @@ function Get-SecretPlacesSystem([string]$Section) {
       Get-SecretPlacesServiceVariables
     }
     'powershell-log' { Get-SecretPlacesLogTexts }
+    'drives' {
+      [IO.DriveInfo]::GetDrives() | Where-Object { $_.DriveType -eq 'Fixed' -and $_.Name -ne "$env:SystemDrive\" } |
+        ForEach-Object { $_.Name }
+    }
     'winlogon' {
       $key = Get-Item -LiteralPath 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon'
       @{ auto = [string]$key.GetValue('AutoAdminLogon'); password = $key.GetValueNames() -contains 'DefaultPassword' }
@@ -877,9 +956,12 @@ function Invoke-SecretPlaces {
       }
     }
     processes = {
+      $blank = 0
       foreach ($one in Get-SecretPlacesSystem 'processes') {
+        if (-not $one.command) { $blank++ }
         Add-SecretPlacesCommand $state "Command line of $($one.name)" $one.command
       }
+      if ($blank) { Add-SecretPlacesNote $state "Processes whose command line could not be read, or is empty: $blank" }
     }
     services = {
       foreach ($one in Get-SecretPlacesSystem 'services') {
@@ -928,6 +1010,10 @@ function Invoke-SecretPlaces {
     }
   }
   Add-SecretPlacesNote $state "A process's own environment cannot be read on Windows, so none was"
+  try { $drives = "$(@(Get-SecretPlacesSystem 'drives' | Where-Object { $_ }).Count)" } catch { $drives = 'an unknown number' }
+  Add-SecretPlacesNote $state "C: alone is walked. Other fixed drives, not read: $drives"
+  Add-SecretPlacesNote $state ("The registry's SOFTWARE and SYSTEM hives were not searched, but for Winlogon and services' " +
+    'Environment')
   $sections = [ordered]@{}
   foreach ($name in $steps.Keys) {
     # An exception's text can hold a value, so its type's name alone is told.

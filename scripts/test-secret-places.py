@@ -956,6 +956,119 @@ class Linux(Tree):
         self.assertTrue(("secret-assignment", "Command line of tool") in found, "A process's own command line")
         self.assertFalse(("secret-assignment", "Command line of other") in found, "A path and a name are no secrets")
 
+    def test_a_secret_given_to_a_command_in_a_script_a_log_or_the_journal(self):
+        value = made(12) + "x" + made(12)
+        option = "--pass" + "word "
+        files = {"/var/log/cloud-init-output.log": "+ tool login " + option + value + "\n",
+                 "/var/log/auth.log": "sudo: ubuntu : COMMAND=/usr/bin/tool login " + option + value + "\n",
+                 "/var/lib/cloud/instance/scripts/part-001": "sshpass -p " + value + " ssh u@h.test\n",
+                 "/var/lib/cloud/instance/user-data.txt": "  - curl -u bob:" + value + " https://h.test\n",
+                 "/srv/s/run": "#!/bin/sh\nmysql -u root -p" + value + " shop\n",
+                 "/srv/s/run.yml": "run: tool " + option + value + "\n",
+                 "/srv/s/run.sh": "echo hunter" + "2x | docker login --password-stdin\n"}
+        for name, text in files.items():
+            self.put(name, text)
+        self.put("/var/log/old.1.gz", gzip.compress(("+ tool " + option + value + "\n").encode()))
+        self.put("/var/log/wide.log", b"plain line\n" * 600 + ("+ tool " + option + value + "\r\n").encode("utf-16-le"))
+        journal = self.path("journal.txt")
+        with open(journal, "w") as f:
+            f.write("COMMAND=/usr/bin/tool login " + option + value + "\n")
+        found = self.found(self.collect(extra=("--journal", journal)))
+        for name in (*files, "/var/log/old.1.gz", "/var/log/wide.log", "Journal"):
+            with self.subTest(name):
+                self.assertTrue(("secret-assignment", name) in found, "Missed: " + name)
+
+    def test_a_usage_text_a_variable_or_a_message_in_a_script_or_a_log_is_no_secret(self):
+        lines = "\n".join((
+            "tool --password <password>", "tool --password PASSWORD", "tool --password=...", "usage: x [--token TOKEN]",
+            'tool --password "$PW"', "tool --token $(cat /x/y)", 'f"--token {token}"', "curl -u user:password http://h.test",
+            "error: --password option requires an argument", "no --token given", "systemctl --no-ask-password start foo",
+            "adduser --disabled-password builder", "sudo -u ubuntu:staff ls", "curl -u \"$U:$P\" http://h.test",
+            "sshpass -p <password> ssh h", "Install: sshpass:arm64 (1.09)", "tool --api-key <KEY>")) + "\n"
+        self.put("/var/log/usage.log", lines)
+        self.put("/srv/s/usage.sh", lines)
+        journal = self.path("journal.txt")
+        with open(journal, "w") as f:
+            f.write(lines)
+        self.assertEqual(sorted(self.found(self.collect(extra=("--journal", journal)))), [], "No secret is in these")
+
+    def test_wide_text_after_a_files_start_is_read(self):
+        value = made(30)
+        self.put("/var/log/x.log", b"plain line\n" * 600 + ("API_" + "TOKEN=" + value + "\r\n").encode("utf-16-le"))
+        self.put("/srv/far", b"a line\n" * (CHUNK // 3) + shapes()["github classic"][1].encode("utf-16-le"))
+        found = self.found(self.collect())
+        self.assertTrue(("secret-assignment", "/var/log/x.log") in found, "Appended after a plain start")
+        self.assertTrue(("github-token", "/srv/far") in found, "Appended past the first block")
+
+    def test_nodes_own_settings_are_read(self):
+        at = "/home/ubuntu/.local/share/fnm/node-versions/v24.1.0/installation/"
+        planted = shapes()["npm"][1]
+        for name in ("etc/npmrc", "lib/node_modules/m/x", "bin/x", "include/x", "share/x"):
+            self.put(at + name, planted)
+        self.assertEqual(sorted(p for k, p in self.found(self.collect()) if k == "npm-token"), [at + "etc/npmrc"])
+
+    def test_more_names_that_say_so(self):
+        names = ("GH_PAT", "TS_AUTHKEY", "SSHPASS", "PASSPHRASE", "PRIVATE_KEY")
+        for name in names:
+            self.put("/etc/n/" + name, name + "=" + made(30) + "\n")
+        self.environ(7, "tool", {name: made(30) for name in names})
+        stores = ["/srv/k/a" + end for end in (".pfx", ".p12", ".p8", ".jks", ".keystore")]
+        for store in stores:
+            self.put(store, "x\n")
+        found = self.found(self.collect())
+        for name in names:
+            with self.subTest(name):
+                self.assertTrue(("secret-assignment", "/etc/n/" + name) in found, "Assignment missed: " + name)
+                self.assertTrue(("environment-name", "Environment of tool, variable " + name) in found, "Variable: " + name)
+        for store in stores:
+            self.assertTrue(("secret-file", store) in found, "Not told by its name: " + store)
+
+    def test_a_file_that_is_renamed_during_the_walk_is_read(self):
+        planted = shapes()["github classic"][1]
+        old = self.put("/srv/r/b", planted)
+        self.put("/srv/r/a", "x\n")
+        look = self.look_in_process()
+        real_open = look.open
+
+        def opening(path):
+            if path == "/srv/r/a" and os.path.exists(old):
+                os.rename(old, self.path("root/srv/r/c"))
+            return real_open(path)
+
+        look.open = opening
+        doc = look.document()
+        self.assertTrue(("github-token", "/srv/r/c") in self.found(doc), "Its new name is read")
+        self.assertTrue("Gone before it was read: /srv/r/b" in doc["notes"], "Its old name is a note")
+
+    def test_the_journals_messages_and_command_lines_are_both_read(self):
+        value = made(30)
+        look = self.look_in_process()
+        look.root, asked = "/", []
+        said = {"--output=cat": "a message\n", "--field=_CMDLINE": "tool --pass" + "word " + value + "\n"}
+
+        class Child:
+            def __init__(self, args, **_):
+                asked.append(args[0] + " " + args[-1])
+                self.stdout = io.BytesIO(said[args[-1]].encode())
+
+            def wait(self, *_):
+                return 0
+
+            def poll(self):
+                return 0
+
+            def kill(self):
+                pass
+
+        real = look.module.subprocess.Popen
+        look.module.subprocess.Popen = Child
+        try:
+            look.journal()
+        finally:
+            look.module.subprocess.Popen = real
+        self.assertEqual(asked, ["journalctl --output=cat", "journalctl --field=_CMDLINE"])
+        self.assertEqual([(f["kind"], f["place"]) for f in look.finds], [("secret-assignment", "Journal")])
+
     def test_a_name_that_holds_a_secret_is_told_without_it(self):
         self.put("/tmp/agentspace-" + "gh" + "p_" + made(70) + ".tar", "x\n")
         self.put("/tmp/agentspace-API_" + "TOKEN=" + made(40), "x\n")
@@ -1199,7 +1312,10 @@ class Windows(Tree):
     def put_win(self, name, content):
         return self.put(name, content, root="win")
 
-    def look_win(self, prefix="", system="", access=""):
+    def look_win(self, prefix="", system="", access="", roots=True):
+        # The folders without which the walk has failed.
+        for folder in ("Users", "ProgramData", "Windows/Temp") if roots else ():
+            os.makedirs(self.path("win", folder), exist_ok=True)
         given = ("$SecretPlacesSystem = @{" + system + "}\n"
                  "$spAccess = @{" + access + "}\n"
                  "$SecretPlacesAccess = { param($p) if ($spAccess.ContainsKey($p)) { $spAccess[$p] } "
@@ -1208,6 +1324,140 @@ class Windows(Tree):
         code, out, err = self.look(WINDOWS_PROJECT, "win.json")
         self.assertEqual((code, err), (0, ""), "The look: " + out)
         return self.keep(self.path("win.json"))
+
+    def test_systemtemp_is_read_as_temp_is(self):
+        self.put_win("Windows/SystemTemp/k.txt", shapes()["npm"][1])
+        self.put_win("Windows/SystemTemp/old.zip", "x\n")
+        found = self.found(self.look_win())
+        self.assertTrue(("npm-token", "C:\\Windows\\SystemTemp\\k.txt") in found, "Not read")
+        self.assertTrue(("leftover", "C:\\Windows\\SystemTemp\\old.zip") in found, "No leftover")
+
+    def test_a_commands_secret_in_scripts_logs_and_systems_managers_folder(self):
+        word = made(12) + "7q"
+        ssm = "ProgramData/Amazon/SSM/InstanceData/i-made/document/orchestration/c1/"
+        told = {"ProgramData/s.ps1": "Set-Thing\nnet user agent " + word + " /add\n",
+                "ProgramData/t.cmd": "rem\r\n--pass" + "word " + word + "\r\n",
+                "ProgramData/u.json": '{"run": "curl -u agent:' + word + ' https://x.invalid"}\n',
+                "ProgramData/v.log": "+ tool login --auth-key " + word + "\n",
+                "ProgramData/w.py": "ConvertTo-SecureString '" + word + "' -AsPlainText -Force\n",
+                ssm + "RunShellScript/_script": "echo " + word + " | tool login --password-stdin\n",
+                ssm + "RunPowerShellScript/stdout": "tool --to" + "ken " + word + "\n"}
+        quiet = {"ProgramData/a.ps1": 'net user agent $password /add\nx --password "$word"\ncurl -u "${u}:${p}" y\n',
+                 "ProgramData/b.txt": "Usage: net user username password\n  --password <value>  --token TOKEN\n"
+                                      "  --password Specifies the word\n  [--api-key KEY]\n",
+                 "ProgramData/c.py": "args += ['--auth-key=' + key]\n",
+                 "ProgramData/no.dat": "x --password " + word + "\n"}
+        for name, text in dict(told, **quiet).items():
+            self.put_win(name, text)
+        sysprep = ssm + "RunSysprep/x/_script.ps1"
+        self.put_win(sysprep, "net user builder " + word + "\n")
+        found = self.found(self.look_win(system="cmdkey = 0", access="'C:\\" + sysprep.replace("/", "\\")
+                                         + "' = @{ owner = 'SYSTEM'; readers = 'SYSTEM;Administrators' }"))
+        places = {p for k, p in found if k == "secret-assignment"}
+        self.assertEqual(sorted(places), sorted("C:\\" + n.replace("/", "\\") for n in [*told, sysprep]))
+        code, out = self.judged()[:2]
+        self.assertEqual(code, 1, "The others are faults")
+        self.lacks(out, "RunSysprep")
+
+    def test_agentspaces_own_files_give_no_commands_secret(self):
+        files = [os.path.join(at, n) for at, _, names in os.walk(os.path.join(REPO, "box", "windows")) for n in names]
+        files.append(os.path.join(REPO, "infra", "agentspace.yaml"))
+        listed_files = ", ".join(quoted(f) for f in files)
+        out = self.ps(f"foreach ($f in @({listed_files})) {{ if (Test-SecretPlacesCommandSecret "
+                      "([IO.File]::ReadAllText($f)) $true) { Split-Path -Leaf $f } }\n")
+        self.assertEqual(out.strip(), "", "A false find")
+
+    def test_text_that_turns_wide_after_the_start_is_read(self):
+        token = shapes()["github classic"][1]
+        lead = "plain line\n" * 600
+        self.put_win("ProgramData/turns.log", lead.encode() + token.encode("utf-16-le"))
+        self.put_win("ProgramData/later.log", b"a" * (CHUNK + 5000) + b"\n" + token.encode("utf-16-le"))
+        self.put_win("Users/agent/AppData/ConsoleHost_history.txt",
+                     lead.encode() + ("x --pass" + "word " + made(20) + "\n").encode("utf-16-le"))
+        found = self.found(self.look_win())
+        for name in ("turns.log", "later.log"):
+            self.assertTrue(("github-token", "C:\\ProgramData\\" + name) in found, "Missed: " + name)
+        self.assertTrue(("secret-assignment", "C:\\Users\\agent\\AppData\\ConsoleHost_history.txt") in found, "History")
+
+    def test_keys_and_npmrc_among_installed_programs(self):
+        planted = shapes()
+        public = "-----BEGIN CERTIFICATE-----\n" + "A" * 64 + "\n-----END CERTIFICATE-----\n"
+        for name, text in {"nodejs/etc/npmrc": planted["npm"][1], "NICE/DCV/conf/a.pem": planted["private-key"][1],
+                           "NICE/DCV/b.pfx": "x\n", "Git/ssl/cacert.pem": public, "Git/bin/tool.exe": planted["npm"][1],
+                           "Amazon/x/c.yml": planted["npm"][1], "Amazon/x/d.conf": planted["npm"][1],
+                           "Amazon/x/e.toml": planted["npm"][1], "Amazon/x/f.pem": planted["private-key"][1]}.items():
+            self.put_win("Program Files/" + name, text)
+        found = self.found(self.look_win())
+        at = "C:\\Program Files\\"
+        for kind, name in (("npm-token", "nodejs\\etc\\npmrc"), ("private-key", "NICE\\DCV\\conf\\a.pem"),
+                           ("secret-file", "NICE\\DCV\\b.pfx"), ("npm-token", "Amazon\\x\\c.yml"),
+                           ("npm-token", "Amazon\\x\\d.conf"), ("npm-token", "Amazon\\x\\e.toml"),
+                           ("private-key", "Amazon\\x\\f.pem")):
+            self.assertTrue((kind, at + name) in found, "Not found: " + name)
+        self.assertEqual(sorted(p for _, p in found if "cacert" in p or "tool.exe" in p), [])
+
+    def test_the_folder_of_store_apps_that_no_administrator_lists(self):
+        self.put_win("ProgramData/x", "x\n")
+        for name in ("WindowsApps", "Other"):
+            self.put_win(f"Program Files/{name}/x", "x\n")
+        shut = [self.path("win", "Program Files", name) for name in ("WindowsApps", "Other")]
+        for folder in shut:
+            os.chmod(folder, 0)
+        try:
+            self.look_win(system="cmdkey = 0")
+        finally:
+            for folder in shut:
+                os.chmod(folder, 0o700)
+        out = self.judged()[1]
+        self.has(out, "C:\\Program Files\\Other\\ was not read")
+        self.lacks(out, "WindowsApps\\ was not read")
+
+    def test_more_names_that_say_a_secret(self):
+        word = made(20)
+        lines = ("SSH" + "PASS=" + word, "PASS" + "PHRASE=" + word, "PRIVATE" + "_KEY=" + word, "TS_AUTH" + "KEY=" + word,
+                 "GH_" + "PAT=" + word)
+        for n, line in enumerate(lines):
+            self.put_win(f"ProgramData/n/{n}.env", line + "\n")
+        for name in ("a.pfx", "b.p12", "c.jks"):
+            self.put_win("ProgramData/" + name, "x\n")
+        environment = ", ".join(f"@{{ scope = 'User'; name = '{n}'; value = '{word}' }}" for n in ("SSHPASS", "X_PASSPHRASE"))
+        found = self.found(self.look_win(system=f"cmdkey = 0; environment = @({environment})"))
+        for n in range(len(lines)):
+            self.assertTrue(("secret-assignment", f"C:\\ProgramData\\n\\{n}.env") in found, f"Name {n}")
+        for name in ("a.pfx", "b.p12", "c.jks"):
+            self.assertTrue(("secret-file", "C:\\ProgramData\\" + name) in found, "Not named: " + name)
+        for name in ("SSHPASS", "X_PASSPHRASE"):
+            self.assertTrue(("environment-name", "User environment, variable " + name) in found, "Missed: " + name)
+
+    def test_a_root_that_is_missing_or_shut(self):
+        self.put_win("ProgramData/x", "x\n")
+        notes = self.look_win(system="cmdkey = 0")["notes"]
+        self.assertTrue("C:\\Windows\\Panther\\ is not there, so nothing of it was read" in notes, "No note")
+        self.put("Windows/Panther/y", "x\n", 0o644, "win")
+        os.chmod(self.path("win", "Windows", "Panther"), 0)
+        os.remove(self.path("win.json"))
+        try:
+            found = self.found(self.look_win(system="cmdkey = 0"))
+        finally:
+            os.chmod(self.path("win", "Windows", "Panther"), 0o700)
+        self.assertTrue(("unread", "C:\\Windows\\Panther\\") in found, "A shut root")
+        for gone in ("Users", "ProgramData", "Windows/Temp"):
+            shutil.rmtree(self.path("win", gone))
+            os.remove(self.path("win.json"), ) if os.path.exists(self.path("win.json")) else None
+            self.standin(root="win", prefix="$SecretPlacesSystem = @{ cmdkey = 0 }\n")
+            code, out, _ = self.look(WINDOWS_PROJECT, "win.json")
+            self.has(out, "walk (DirectoryNotFoundException)")
+            self.assertEqual(code, 2, gone)
+            os.makedirs(self.path("win", gone))
+
+    def test_notes_of_what_was_not_looked_at(self):
+        self.put_win("ProgramData/x", "x\n")
+        system = ("cmdkey = 0; drives = @('D:\\', 'E:\\'); processes = @(@{ name = 'a'; command = '' }, "
+                  "@{ name = 'b'; command = 'b.exe' })")
+        notes = "\n".join(self.look_win(system=system)["notes"])
+        for part in ("Other fixed drives, not read: 2", "SOFTWARE and SYSTEM hives were not searched",
+                     "Processes whose command line could not be read, or is empty: 1"):
+            self.has(notes, part)
 
     def test_every_shape_and_what_is_no_secret(self):
         planted = shapes()

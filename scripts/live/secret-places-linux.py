@@ -86,13 +86,16 @@ SHAPES = tuple((kind, literals, re.compile(pattern)) for kind, literals, pattern
 AUTHORIZATION = re.compile(rb"authorization\\?[\"']?[ \t]*[:=][ \t]*\\?[\"']?(?:(?:bearer|basic|token|apikey)[ \t]+)?"
                            rb"(?=[a-z._~+/=-]{0,200}?[0-9])[a-z0-9._~+/=-]{16}")
 URL = re.compile(rb"://[A-Za-z0-9._%+~-]{0,64}:[^\s/@:'\"<>`$\\{}()\[\],;|*]{3,128}@[A-Za-z0-9\[]")
-KEYWORD = re.compile(rb"token|secret|passw(?:or)?d|api[_-]?key")
+KEYWORD = re.compile(rb"token|secret|passw(?:or)?d|api[_-]?key|passphrase|private[_-]?key|sshpass|auth_?key|_pat(?![a-z])")
+# UTF-16 text anywhere in a block, as a file that a later writer appended to in UTF-16 holds it.
+WIDE = re.compile(rb"\0(?:[\t\r\n -~]\0){7}")
 NAME_BYTES = frozenset(b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_.-")
 TAIL = re.compile(rb"(\\?[\"'])?([ \t]*)(=>|=|:)([ \t]*)"
                   rb"(?:(\\?[\"'])((?:[^\"'\\\r\n]|\\[^\"'\r\n]){1,512})\\?[\"']|([^\s\"';|&<>`]{1,512}))")
 # For names: a shape with all that runs on from it, and what follows a secret's name and `=`.
 IN_NAMES = tuple(re.compile(pattern.pattern + rb"[A-Za-z0-9_+=-]*") for _, _, pattern in SHAPES)
-NAMED_IN_NAMES = re.compile(rb"(?i)((?:token|secret|passw(?:or)?d|api[_-]?key)[a-z0-9_.-]{0,40}=)[^/]+")
+NAMED_IN_NAMES = re.compile(rb"(?i)((?:token|secret|passw(?:or)?d|api[_-]?key|passphrase|private[_-]?key|sshpass|"
+                            rb"auth_?key|_pat(?![a-z]))[a-z0-9_.-]{0,40}=)[^/]+")
 NOT_SECRETS = frozenset((b"true", b"false", b"yes", b"no", b"none", b"null", b"unset", b"disabled", b"enabled",
                          b"required", b"optional"))
 NOT_SECRET_NAMES = (b"file", b"path", b"dir", b"directory", b"url", b"uri", b"name", b"type", b"prompt", b"field",
@@ -101,7 +104,7 @@ PATH_VALUE = re.compile(rb"(?:~|[A-Za-z]:)?[/\\](?:[\w.-]+[/\\])+[\w.-]*")
 # A variable's name that says that it holds a secret. PAT and AUTH are words of their own, so that PATH and
 # XAUTHORITY are not.
 ENVIRONMENT_NAME = re.compile(r"TOKEN|SECRET|PASSWORD|PASSWD|API_?KEY|ACCESS_KEY|PRIVATE_KEY|CREDENTIAL|"
-                              r"CONN(?:ECTION)?_?STR|AUTH(?!ORIT|OR)|(?<![A-Za-z])PAT(?![A-Za-z])", re.I)
+                              r"CONN(?:ECTION)?_?STR|AUTH(?!ORIT|OR)|(?<![A-Za-z])PAT(?![A-Za-z])|SSHPASS|PASSPHRASE", re.I)
 # Endings of a name that says what its value is about, and so is no secret.
 NOT_SECRET_SETTINGS = NOT_SECRET_NAMES + (b"sock", b"socket", b"mode", b"method", b"provider", b"stdin", b"id")
 OPTION = re.compile(rb"(?i)(?:^|[ \t\"'])--?((?:[a-z0-9]+-)*(?:password|passwd|token|secret|auth-?key|api-?key)"
@@ -116,6 +119,19 @@ ATTACHED = (re.compile(rb"\bsshpass\b(?:[ \t]+-[ev]\b|[ \t]+-[fdP][ \t]*[^\s;|&]
                        rb"(?:\"([^\"\r\n]{1,512})\"|'([^'\r\n]{1,512})'|([^\s\"'|;&<>`]{1,512}))"),
             re.compile(rb"\b(?:mysql|mysqldump|mysqladmin|mariadb|mariadb-dump)\b[^|;&\r\n]{0,400}?[ \t]-p"
                        rb"(?:\"([^\"\r\n]{1,512})\"|'([^'\r\n]{1,512})'|([^\s\"'|;&<>`]{1,512}))"))
+
+# Options that only say how a secret is asked for or handled, so that what follows them is none.
+FLAGS = re.compile(rb"(?:no|disabled?|ask|expire|lock|unlock|delete|with|allow|require|need|skip|show|prompt)-")
+PLACEHOLDERS = frozenset((b"password", b"passwd", b"pass", b"token", b"secret", b"yourpassword", b"yourtoken", b"given",
+                          b"provided", b"specified", b"required", b"option", b"argument", b"value", b"string"))
+MORE_WORDS = re.compile(rb"[ \t]+[a-z]+(?![^ \t.,;:])")
+COMMAND_WORDS = (b"passw", b"token", b"secret", b"auth-key", b"authkey", b"api-key", b"apikey", b"sshpass", b"mysql",
+                 b"mariadb", b"curl", b"echo", b"printf")
+# Files that hold commands as they were written or run, when no package owns them.
+SCRIPT_ENDS = (".sh", ".py", ".ps1", ".yml", ".yaml", ".service", ".conf", ".env")
+COMMAND_FOLDERS = ("/var/log/", "/var/lib/cloud/", "/run/cloud-init/", "/run/agentspace-setup/")
+KEY_STORES = (".pfx", ".p12", ".p8", ".jks", ".keystore")
+MOST_AGAIN = 100  # Folders that are listed once more, because a name in them went.
 
 FORMATS = (("gzip", 0, b"\x1f\x8b\x08"), ("xz", 0, b"\xfd7zXZ\0"), ("zstd", 0, b"\x28\xb5\x2f\xfd"),
            ("zip", 0, b"PK\x03\x04"), ("zip", 0, b"PK\x05\x06"), ("7z", 0, b"7z\xbc\xaf\x27\x1c"),
@@ -184,23 +200,60 @@ def held_literally(name, value):
     return not re.fullmatch(rb"[A-Za-z][A-Za-z0-9+.-]*://[^@]*", v)  # A URL's password is a shape of its own.
 
 
-def command_secret(line):
-    """Whether a command line gives a secret as it is written."""
+def stands_for(value):
+    """Whether a value in a script or a log is code or a usage text's placeholder."""
+    v = value.strip(b"\"'").rstrip(b",.:;)]}")
+    return v[:1] in (b"$", b"(", b"{", b"[", b"<") or len(v) < 4 or v.lower() in PLACEHOLDERS or v.isupper() and v.isalpha()
+
+
+def command_secret(line, written=False):
+    """Whether a command line gives a secret as it is written. `written` is for a line of a script or a log, where
+    a message or a usage text also names options."""
     for hit in OPTION.finditer(line):
-        if held_literally(hit[1], hit[2] or hit[3] or hit[4]):
-            return True
+        value = hit[2] or hit[3] or hit[4]
+        if FLAGS.match(hit[1].lower()) or not held_literally(hit[1], value):
+            continue
+        if written:
+            word = hit[4] is not None and line[hit.end(1):hit.end(1) + 1] != b"=" and re.fullmatch(rb"[a-z]+(-[a-z]+)*", value)
+            if stands_for(value) or (word and MORE_WORDS.match(line, hit.end())):
+                continue
+        return True
     for hit in USER_PASSWORD.finditer(line):
+        if written and (b"curl" not in line[:hit.start()] or stands_for(hit[2])):
+            continue
         if hit[1] != hit[2] and not hit[2].isdigit() and held_literally(b"password", hit[2]):
             return True
     for pattern in ATTACHED:
         for hit in pattern.finditer(line):
-            if held_literally(b"password", hit[1] or hit[2] or hit[3]):
+            value = hit[1] or hit[2] or hit[3]
+            if held_literally(b"password", value) and not (written and stands_for(value)):
                 return True
     for hit in ECHOED.finditer(line):
         value = hit[1] or hit[2] or hit[3]
+        if written and stands_for(value):
+            continue
         token = len(value) >= 16 and re.search(rb"[0-9]", value) and re.search(rb"[A-Za-z]", value) and b"://" not in value
         if (token or STDIN_READERS.search(hit[4])) and held_literally(b"echo", value):
             return True
+    return False
+
+
+def written_commands(buf, low, final):
+    """Whether a line of a script or a log gives a secret to a command. Only a line that names one is taken apart."""
+    seen = set()
+    for word in COMMAND_WORDS:
+        at = low.find(word)
+        while at >= 0:
+            start = max(low.rfind(b"\n", max(0, at - 4096), at) + 1, at - 4096)
+            end = low.find(b"\n", at, at + 4096)
+            # A line that the block's end cuts is read whole in the next block.
+            cut = end < 0 and not final and len(buf) - start < OVERLAP
+            end = end if end >= 0 else min(len(buf), at + 4096)
+            if start not in seen and not cut:
+                seen.add(start)
+                if command_secret(buf[start:end].rstrip(b"\r"), written=True):
+                    return True
+            at = low.find(word, end + 1)
     return False
 
 
@@ -237,7 +290,7 @@ def assigned(buf, low, at_start, final):
     return False
 
 
-def scan(buf, at_start, final, have, values=()):
+def scan(buf, at_start, final, have, values=(), commands=False):
     """Adds to `have` the kind of every shape that buf holds, and of every token file's value."""
     for kind, literals, pattern in SHAPES:
         if kind not in have and any(x in buf for x in literals) and pattern.search(buf):
@@ -248,6 +301,8 @@ def scan(buf, at_start, final, have, values=()):
     if "url-password" not in have and b"://" in buf and URL.search(buf):
         have.add("url-password")
     if "secret-assignment" not in have and assigned(buf, low, at_start, final):
+        have.add("secret-assignment")
+    if commands and "secret-assignment" not in have and written_commands(buf, low, final):
         have.add("secret-assignment")
     for source, value in values:
         if value in buf:
@@ -329,6 +384,7 @@ class Look:
         self.unchanged, self.uncompared = set(), set()
         self.gitconfigs, self.units = [], []
         self.values, self.sources = [], set()
+        self.commands = False  # Whether what is being read holds commands.
 
     def real(self, path):
         return path if self.root == "/" else self.root + path
@@ -409,7 +465,7 @@ class Look:
     def stream(self, read, most, have):
         """Reads at most `most` bytes for the shapes. Gives (public alone, bytes, whether more was left, where the
         last byte that is not zero ends)."""
-        tail, total, wide, public, private, last, cut = b"", 0, None, False, False, 0, False
+        tail, total, public, private, last, cut = b"", 0, False, False, 0, False
         while True:
             self.clock()
             if total < most:
@@ -419,15 +475,11 @@ class Look:
             if block.rstrip(b"\0"):
                 last = total + len(block.rstrip(b"\0"))
             total += len(block)
-            if wide is None:
-                odd, even = block[1:4096:2], block[0:4096:2]
-                wide = block[:2] in (b"\xff\xfe", b"\xfe\xff") or any(
-                    len(half) > 8 and half.count(0) > len(half) * 0.7 for half in (odd, even))
             buf = tail + block
             at_start = total == len(buf)
-            scan(buf, at_start, not block, have, self.values)
-            if wide:
-                scan(buf.replace(b"\0", b""), at_start, not block, have, self.values)
+            scan(buf, at_start, not block, have, self.values, self.commands)
+            if b"\0" in buf and (buf[:2] in (b"\xff\xfe", b"\xfe\xff") or WIDE.search(buf)):
+                scan(buf.replace(b"\0", b""), at_start, not block, have, self.values, self.commands)
             private = private or b"PRIVATE" in buf
             public = public or b"-----BEGIN CERTIFICATE-----" in buf or b"PUBLIC KEY-----" in buf
             if not block:
@@ -724,43 +776,86 @@ class Look:
 
     def walk(self):
         roots = ["/", "/dev/shm/"]
-        stack = list(roots)
+        # Each folder with its parent and the names that the parent's listing gave.
+        stack = [(root, None, None) for root in roots]
+        again = {}
         while stack:
             self.clock()
-            folder = stack.pop()
+            folder, parent, siblings = stack.pop()
             try:
-                with os.scandir(self.real(folder)) as entries:
-                    entries = sorted(entries, key=lambda e: e.name)
+                entries = self.listing(folder)
             except FileNotFoundError:
                 if folder not in roots:
                     self.gone(folder)
+                    again.setdefault(parent, siblings)
                 continue
             except OSError:
                 self.unread(folder, "the folder could not be listed")
                 continue
+            names = {entry.name for entry in entries}
             for entry in entries:
-                path = folder + entry.name
+                if not self.entry(folder, entry, stack, names):
+                    again.setdefault(folder, names)
+        # A file that was renamed while the walk was there has a name that the first listing did not give.
+        if len(again) > MOST_AGAIN:
+            self.unread("Folders where names went", "not all of them were listed once more")
+        for folder, names in list(again.items())[:MOST_AGAIN]:
+            self.clock()
+            try:
+                entries = self.listing(folder)
+            except FileNotFoundError:
+                continue
+            except OSError:
+                self.unread(folder, "the folder could not be listed")
+                continue
+            new = []
+            for entry in entries:
+                if entry.name not in names:
+                    self.entry(folder, entry, new, names)
+            while new:
+                self.clock()
+                inside = new.pop()[0]
                 try:
-                    if folder == SETUP_STATE:  # The list names what the set-up keeps here.
-                        self.find("leftover", path, entry.stat(follow_symlinks=False))
-                    if entry.is_symlink():
-                        continue
-                    if entry.is_dir(follow_symlinks=False):
-                        inside = path + "/"
-                        if inside in PSEUDO or self.skipped(inside):
-                            continue
-                        if entry.name.startswith(".agentspace-setup.") or (
-                                path.startswith(LEFTOVER_ROOTS) and entry.name.startswith(("agentspace-", ".agentspace-"))):
-                            self.find("leftover", path, entry.stat(follow_symlinks=False))
-                        stack.append(inside)
-                    elif entry.is_file(follow_symlinks=False) and not self.skipped(path):
-                        self.file(path, entry.name, entry.stat(follow_symlinks=False))
+                    entries = self.listing(inside)
                 except FileNotFoundError:
-                    self.gone(path)
-                except (TimeoutError, OverflowError, MemoryError):
-                    raise
+                    self.gone(inside)
+                    continue
                 except OSError:
-                    self.unread(path, "it could not be read")
+                    self.unread(inside, "the folder could not be listed")
+                    continue
+                for entry in entries:
+                    self.entry(inside, entry, new, set())
+
+    def listing(self, folder):
+        with os.scandir(self.real(folder)) as entries:
+            return sorted(entries, key=lambda e: e.name)
+
+    def entry(self, folder, entry, stack, names):
+        """Reads one name of a folder. False when it went before it was read."""
+        path = folder + entry.name
+        try:
+            if folder == SETUP_STATE:  # The list names what the set-up keeps here.
+                self.find("leftover", path, entry.stat(follow_symlinks=False))
+            if entry.is_symlink():
+                return True
+            if entry.is_dir(follow_symlinks=False):
+                inside = path + "/"
+                if inside in PSEUDO or self.skipped(inside):
+                    return True
+                if entry.name.startswith(".agentspace-setup.") or (
+                        path.startswith(LEFTOVER_ROOTS) and entry.name.startswith(("agentspace-", ".agentspace-"))):
+                    self.find("leftover", path, entry.stat(follow_symlinks=False))
+                stack.append((inside, folder, names))
+            elif entry.is_file(follow_symlinks=False) and not self.skipped(path):
+                self.file(path, entry.name, entry.stat(follow_symlinks=False))
+        except FileNotFoundError:
+            self.gone(path)
+            return False
+        except (TimeoutError, OverflowError, MemoryError):
+            raise
+        except OSError:
+            self.unread(path, "it could not be read")
+        return True
 
     def file(self, path, name, info):
         if name in (".gitconfig", "gitconfig") or path.endswith(("/.git/config", "/.config/git/config")):
@@ -772,7 +867,8 @@ class Look:
             if path in self.unchanged or path in self.uncompared:
                 return
             owned = False  # It is not what the package shipped.
-        named = (name in NAMES or name.endswith((".pem", ".key", "-cert.pub")) or "/.aws/" in path
+        named = (name in NAMES or name.endswith((".pem", ".key", "-cert.pub")) or name.lower().endswith(KEY_STORES)
+                 or "/.aws/" in path
                  or (name.startswith("id_") and not name.endswith(".pub")) or path.endswith("/.docker/config.json"))
         with self.open(path) as f:
             head = f.read(512)
@@ -788,6 +884,8 @@ class Look:
                 self.find("secret-file", path, info)
             return
         have, missed = set(), set()
+        self.commands = path.startswith(COMMAND_FOLDERS) or (
+            not owned and (name.endswith(SCRIPT_ENDS) or head.startswith(b"#!")))
         with self.open(path) as f:
             public, _, cut, _ = self.stream(f.read, MOST_FILE, have)
         if cut:
@@ -798,6 +896,7 @@ class Look:
         elif not owned and (head.startswith((b"#!", b"\x7fELF", b"MZ")) or info.st_mode & 0o111):
             with self.open(path) as f:
                 self.carried(f.read(MOST_FILE), head.startswith(b"#!"), have, missed)
+        self.commands = False
         if name in HISTORIES:
             with self.open(path) as f:
                 for line in iter(lambda: f.readline(1 << 16), b""):
@@ -940,31 +1039,42 @@ class Look:
 
     def journal(self):
         have = set()
-        if self.root != "/":
-            if not self.args.journal:
-                return
-            with open(self.args.journal, "rb") as f:
-                _, _, cut, _ = self.stream(f.read, MOST_JOURNAL, have)
-        else:
-            child = subprocess.Popen(["journalctl", "--no-pager", "--quiet", "--output=cat"], stdin=subprocess.DEVNULL,
-                                     stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
-            timer = threading.Timer(max(1.0, self.until - time.monotonic()), child.kill)
-            timer.start()
-            try:
-                _, _, cut, _ = self.stream(child.stdout.read, MOST_JOURNAL, have)
-                if cut:
-                    child.kill()
-                if child.wait(30) != 0 and not cut:
-                    raise ChildProcessError
-            finally:
-                timer.cancel()
-                if child.poll() is None:
-                    child.kill()
-                    child.wait()
+        self.commands = True
+        try:
+            if self.root != "/":
+                if not self.args.journal:
+                    return
+                with open(self.args.journal, "rb") as f:
+                    _, _, cut, _ = self.stream(f.read, MOST_JOURNAL, have)
+            else:
+                # The messages, then each command line that an entry was written under, once each.
+                cut = self.journalctl(["--output=cat"], have)
+                cut = self.journalctl(["--field=_CMDLINE"], have) or cut
+        finally:
+            self.commands = False
         for kind in sorted(have):
             self.find(kind, "Journal")
         if cut:
             self.unread("Journal", f"read in part, its first {MOST_JOURNAL >> 20} MiB")
+
+    def journalctl(self, how, have):
+        """Reads what one journalctl prints. Gives whether more was left."""
+        child = subprocess.Popen(["journalctl", "--no-pager", "--quiet", *how], stdin=subprocess.DEVNULL,
+                                 stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+        timer = threading.Timer(max(1.0, self.until - time.monotonic()), child.kill)
+        timer.start()
+        try:
+            _, _, cut, _ = self.stream(child.stdout.read, MOST_JOURNAL, have)
+            if cut:
+                child.kill()
+            if child.wait(30) != 0 and not cut:
+                raise ChildProcessError
+            return cut
+        finally:
+            timer.cancel()
+            if child.poll() is None:
+                child.kill()
+                child.wait()
 
     def document(self):
         sections = {}
