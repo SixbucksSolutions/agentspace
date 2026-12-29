@@ -6,7 +6,7 @@
 
     uv run scripts/box-tests.py [<word> ...]        all, or the files whose name holds one of the words, such as `idle`
 
-A file with many classes is run in six parts, and the parts of all files at the same time, one for each processor at most.
+They run under the system's Python, as the programs of a host do. A file with many classes is run in six parts, and the parts of all files at the same time, one for each processor at most.
 A warning of Python's own fails its part (D250 K4).
 It prints what a failed part said, then one line with the counts. Linux alone. Through scripts/heavy-gate.sh it takes
 `--slots 2`. Exit 0: every part passed. 1: one did not. 2: there was nothing to run.
@@ -19,6 +19,8 @@ import re
 import subprocess
 import sys
 
+# A host's own, which runs the programs there. uv runs this one under a newer Python.
+PYTHON = "/usr/bin/python3"
 TESTS = pathlib.Path(__file__).resolve().parent.parent / "box" / "tests"
 PARTS = 6
 # Its classes share what the first of them reads, so it is run whole.
@@ -30,9 +32,9 @@ print(*dict.fromkeys(type(test).__name__ for group in found for test in group))"
 
 
 def run(*words: str) -> tuple[int, str]:
-    """Runs this Python in the tests' folder, and gives its exit code and all that it said."""
+    """Runs the system's Python in the tests' folder, and gives its exit code and all that it said."""
     done = subprocess.run(
-        [sys.executable, "-W", "error", *words],
+        [PYTHON, "-W", "error", *words],
         cwd=TESTS,
         env=dict(os.environ, PYTHONDONTWRITEBYTECODE="1"),
         stdin=subprocess.DEVNULL,
