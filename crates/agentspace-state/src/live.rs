@@ -425,7 +425,7 @@ mod tests {
         both.released_at = Some("2026-13-45T99:99:99Z".into());
         assert_eq!(lease_end(&both, NOW), Some(NOW - 600));
         let mut neither = rec("p", "released", Some(-600), Some(-300));
-        neither.released_at = Some("".into());
+        neither.released_at = Some(String::new());
         neither.expires_at = Some("x".into());
         assert_eq!(lease_end(&neither, NOW), None);
         let none_stored = rec("p", "released", None, None);

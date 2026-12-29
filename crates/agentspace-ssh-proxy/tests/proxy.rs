@@ -134,7 +134,10 @@ impl Drop for Sandbox {
         // A test may have made the registry read-only.
         if let Ok(meta) = fs::metadata(self.hosts_path()) {
             let mut perms = meta.permissions();
-            #[allow(clippy::permissions_set_readonly_false)]
+            #[expect(
+                clippy::permissions_set_readonly_false,
+                reason = "Clippy warns of Unix, where this opens a file to everybody. Here it clears the read-only mark of a throwaway file on Windows"
+            )]
             perms.set_readonly(false);
             let _ = fs::set_permissions(self.hosts_path(), perms);
         }
@@ -2967,7 +2970,7 @@ mod win_calls {
     pub fn protect(plain: &[u8]) -> Vec<u8> {
         let input = CRYPT_INTEGER_BLOB {
             cbData: plain.len() as u32,
-            pbData: plain.as_ptr() as *mut u8,
+            pbData: plain.as_ptr().cast_mut(),
         };
         let mut out = CRYPT_INTEGER_BLOB {
             cbData: 0,

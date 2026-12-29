@@ -638,7 +638,10 @@ mod tests {
         perms.set_readonly(true);
         fs::set_permissions(&config, perms.clone()).unwrap();
         let e = ensure_include(&s.0, 0).unwrap_err();
-        #[allow(clippy::permissions_set_readonly_false)]
+        #[expect(
+            clippy::permissions_set_readonly_false,
+            reason = "On Unix this lets everybody write the file, a throwaway that is removed a moment later"
+        )]
         perms.set_readonly(false);
         fs::set_permissions(&config, perms).unwrap();
         assert_eq!(e.kind, AliasFailureKind::Config);

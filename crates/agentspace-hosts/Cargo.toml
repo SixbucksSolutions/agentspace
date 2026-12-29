@@ -5,6 +5,9 @@ edition.workspace = true
 description = "The host registry, the project list, a host's provisioning run lock, the guard's files and the log of what asked for each start (docs/state.md; D45, D54, D55, D56, D171)"
 publish = false
 
+[lints]
+workspace = true
+
 [lib]
 name = "agentspace_hosts"
 path = "src/lib.rs"

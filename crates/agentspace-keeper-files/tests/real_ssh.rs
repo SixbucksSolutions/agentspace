@@ -76,7 +76,10 @@ fn holder_options() -> Vec<String> {
 
 /// The few system calls the tests need, to tell and end a process by its ID.
 #[cfg(windows)]
-#[allow(unsafe_code)]
+#[expect(
+    unsafe_code,
+    reason = "A process is held and ended by its handle, which the standard library does not open"
+)]
 mod process {
     use std::ffi::c_void;
     use std::path::PathBuf;
@@ -193,7 +196,10 @@ mod process {
 /// The same on Linux, where a process is known by the test's token on its command line, read again
 /// before each use of its ID.
 #[cfg(not(windows))]
-#[allow(unsafe_code)]
+#[expect(
+    unsafe_code,
+    reason = "The standard library ends its own children alone, and these are ssh's"
+)]
 mod process {
     use std::time::SystemTime;
 

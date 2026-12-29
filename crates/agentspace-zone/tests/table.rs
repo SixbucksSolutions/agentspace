@@ -20,7 +20,7 @@ const LEGACY_TABLE_MIN_ROWS: usize = 7;
 const EXAMPLE_LEAD: &str = "for example `";
 
 fn read_doc() -> String {
-    std::fs::read_to_string(DOC).unwrap_or_else(|e| panic!("cannot read {}: {}", DOC, e))
+    std::fs::read_to_string(DOC).unwrap_or_else(|e| panic!("cannot read {DOC}: {e}"))
 }
 
 /// The lines of the time zone section, from its heading up to the next heading of the same or
@@ -43,8 +43,7 @@ fn zone_section(doc: &str) -> String {
     }
     assert!(
         inside,
-        "no `{}` section in {}; the doc was reformatted or moved",
-        HEADING, DOC
+        "no `{HEADING}` section in {DOC}; the doc was reformatted or moved"
     );
     out
 }
@@ -73,8 +72,7 @@ fn first_table_rows(section: &str) -> Vec<(String, String)> {
             assert_eq!(
                 cells,
                 vec!["Legacy name".to_string(), "Current name".to_string()],
-                "the table in `{}` has an unexpected header; the doc was reformatted",
-                HEADING
+                "the table in `{HEADING}` has an unexpected header; the doc was reformatted"
             );
             header_seen = true;
             continue;
@@ -88,24 +86,19 @@ fn first_table_rows(section: &str) -> Vec<(String, String)> {
         assert_eq!(
             cells.len(),
             2,
-            "table row {:?} in `{}` does not have two cells",
-            t,
-            HEADING
+            "table row {t:?} in `{HEADING}` does not have two cells"
         );
         let first = cells[0].trim_matches('`').to_string();
         let second = cells[1].trim_matches('`').to_string();
         assert!(
             !first.is_empty() && !second.is_empty(),
-            "table row {:?} in `{}` has an empty cell",
-            t,
-            HEADING
+            "table row {t:?} in `{HEADING}` has an empty cell"
         );
         rows.push((first, second));
     }
     assert!(
         header_seen,
-        "no table found in `{}`; the doc was reformatted",
-        HEADING
+        "no table found in `{HEADING}`; the doc was reformatted"
     );
     rows
 }
@@ -115,22 +108,19 @@ fn first_table_rows(section: &str) -> Vec<(String, String)> {
 fn windows_example(section: &str) -> (String, String) {
     let flat = section.split_whitespace().collect::<Vec<_>>().join(" ");
     let start = flat.find(EXAMPLE_LEAD).unwrap_or_else(|| {
-        panic!(
-            "no `{}...` Windows example in `{}`; the doc was reformatted",
-            EXAMPLE_LEAD, HEADING
-        )
+        panic!("no `{EXAMPLE_LEAD}...` Windows example in `{HEADING}`; the doc was reformatted")
     }) + EXAMPLE_LEAD.len();
     let rest = &flat[start..];
     let end = rest
         .find('`')
-        .unwrap_or_else(|| panic!("unclosed Windows zone ID in the example in `{}`", HEADING));
+        .unwrap_or_else(|| panic!("unclosed Windows zone ID in the example in `{HEADING}`"));
     let windows = rest[..end].to_string();
     let after = rest[end + 1..]
         .strip_prefix(" to `")
-        .unwrap_or_else(|| panic!("no ` to ` after Windows ID {:?} in `{}`", windows, HEADING));
+        .unwrap_or_else(|| panic!("no ` to ` after Windows ID {windows:?} in `{HEADING}`"));
     let end2 = after
         .find('`')
-        .unwrap_or_else(|| panic!("unclosed IANA name after {:?} in `{}`", windows, HEADING));
+        .unwrap_or_else(|| panic!("unclosed IANA name after {windows:?} in `{HEADING}`"));
     (windows, after[..end2].to_string())
 }
 
@@ -142,11 +132,7 @@ fn windows_example_in_step_one_maps_to_its_iana_name() {
     assert_eq!(
         got,
         Some(iana.clone()),
-        "row `{}` -> `{}` (docs/operator.md, step 1): zone(Some({:?}), None) returned {:?}",
-        windows,
-        iana,
-        windows,
-        got
+        "row `{windows}` -> `{iana}` (docs/operator.md, step 1): zone(Some({windows:?}), None) returned {got:?}"
     );
 }
 
@@ -167,8 +153,7 @@ fn legacy_names_in_step_two_map_to_their_current_names() {
         let got = zone(None, Some(legacy.as_str()));
         if got.as_deref() != Some(current.as_str()) {
             failures.push(format!(
-                "row `{}` -> `{}` (docs/operator.md, step 2): zone(None, Some({:?})) returned {:?}",
-                legacy, current, legacy, got
+                "row `{legacy}` -> `{current}` (docs/operator.md, step 2): zone(None, Some({legacy:?})) returned {got:?}"
             ));
         }
     }
@@ -240,8 +225,7 @@ fn cldr_sample_rows() {
         let got = zone(Some(windows), None);
         if got.as_deref() != Some(expected) {
             failures.push(format!(
-                "row `{}` -> `{}` (CLDR release-49, expected `{}` after the legacy mapping): zone(Some({:?}), None) returned {:?}",
-                windows, cldr, expected, windows, got
+                "row `{windows}` -> `{cldr}` (CLDR release-49, expected `{expected}` after the legacy mapping): zone(Some({windows:?}), None) returned {got:?}"
             ));
         }
     }

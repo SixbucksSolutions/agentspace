@@ -29,9 +29,8 @@ pub fn parse_args(args: &[String]) -> Result<Mode, String> {
     let mut dry_run = false;
     let mut uninstall = false;
     for raw in args {
-        let name = match name_of(raw) {
-            Some(name) => name,
-            None => return Err(format!("Unknown argument '{raw}'.")),
+        let Some(name) = name_of(raw) else {
+            return Err(format!("Unknown argument '{raw}'."));
         };
         let seen = if name == DRY_RUN {
             &mut dry_run

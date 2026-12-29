@@ -236,9 +236,12 @@ pub(crate) fn host_stack(
 ///
 /// **The existence check, and every call of a stack it updates, are made in the host's region**,
 /// its record's (D183 R2), and the `ROLLBACK_COMPLETE` message names it. A stack it creates is made
-/// in [`DEFAULT_REGION`](agentspace_operator_api::DEFAULT_REGION), its image read there too, and
+/// in [`DEFAULT_REGION`], its image read there too, and
 /// the progress line names the region the deploy acts in.
-#[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "Three say which host and of what kind, and a test stands in for the rest. No struct holds either set"
+)]
 pub(crate) fn host_stack_keyed(
     ctx: &Context,
     ca_env: &CaEnv,
@@ -290,7 +293,10 @@ pub(crate) fn host_stack_keyed(
 /// **`unshared` is given the line that says why a stack it creates makes its own role and group**, beside
 /// `say`: a provisioning run's log holds no progress line, and a run that the lease CLI starts prints to
 /// nobody.
-#[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "What `host_stack_keyed` takes, in its order, and where the line goes that says why a stack is not shared"
+)]
 pub(crate) fn host_stack_creating(
     ctx: &Context,
     ca_env: &CaEnv,

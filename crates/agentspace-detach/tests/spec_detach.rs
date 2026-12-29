@@ -172,7 +172,7 @@ mod windows {
                 let ok = SetInformationJobObject(
                     job,
                     JobObjectExtendedLimitInformation,
-                    (&info as *const JOBOBJECT_EXTENDED_LIMIT_INFORMATION).cast(),
+                    (&raw const info).cast(),
                     std::mem::size_of::<JOBOBJECT_EXTENDED_LIMIT_INFORMATION>() as u32,
                 );
                 assert!(ok != 0, "The job can be set to end its processes on close.");

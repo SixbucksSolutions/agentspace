@@ -365,7 +365,7 @@ fn change_record(
 mod tests {
     use super::*;
     use crate::error::Invalid;
-    use crate::model::{Host, HostState};
+    use crate::model::HostState;
     use std::fs;
 
     fn home() -> tempfile::TempDir {

@@ -1,9 +1,9 @@
 diff --git a/crates/agentspace-cli/src/help.rs b/crates/agentspace-cli/src/help.rs
-index 2386fb1..1d77164 100644
+index eaf59bf..534febe 100644
 --- a/crates/agentspace-cli/src/help.rs
 +++ b/crates/agentspace-cli/src/help.rs
 @@ -52,7 +52,7 @@ Exit codes:
- pub const CREATE: &str = r##"Usage: agentspace lease create --project <name> [--platform <os/arch>] [--profile <name>]
+ pub const CREATE: &str = r"Usage: agentspace lease create --project <name> [--platform <os/arch>] [--profile <name>]
                                 [--size <size> | --plan <file> | --board <id> --epic <ticket>]
                                 [--gpu <model> | --class <class>] [--turn <name>]
 -                               [--memory <GiB>] [--disk <name>:<GiB>]...

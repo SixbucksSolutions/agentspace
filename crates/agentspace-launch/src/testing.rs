@@ -25,7 +25,13 @@ impl Scratch {
     }
 
     /// The names in the folder, sorted.
-    #[cfg_attr(not(windows), allow(dead_code))]
+    #[cfg_attr(
+        not(windows),
+        expect(
+            dead_code,
+            reason = "The tests that list a folder run on Windows alone"
+        )
+    )]
     pub(crate) fn names(&self) -> Vec<String> {
         let mut v: Vec<String> = std::fs::read_dir(&self.path)
             .unwrap()

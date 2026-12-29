@@ -464,7 +464,7 @@ pub(crate) fn watch(keeping: &Keeping, deps: &Deps, stdout: &mut dyn Write) -> i
                 // took turns on other hosts or found no hosts at all. A pass that stopped before it
                 // had worked out its hosts MUST NOT count or reset.
                 if reached_turns {
-                    for (key, h) in state.hosts.iter_mut() {
+                    for (key, h) in &mut state.hosts {
                         if !passed.turns.iter().any(|t| &t.host == key) {
                             h.unread = 0;
                         }
@@ -604,15 +604,13 @@ fn wait(
             (Some(g), _) => (g, true),
             (None, Some(i)) => (i, false),
         };
-        if !any {
-            if due_at > start {
-                sleep(deps, state_dir, stdout, due_at - start);
-            }
-        } else {
+        if any {
             let t = now(deps, state_dir, stdout).unwrap_or(at);
             if due_at > t {
                 sleep(deps, state_dir, stdout, due_at - t);
             }
+        } else if due_at > start {
+            sleep(deps, state_dir, stdout, due_at - start);
         }
         any = true;
         at = due_at;

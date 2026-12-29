@@ -501,9 +501,8 @@ fn a_ca_that_is_not_there_fails_a_new_hosts_stack_with_the_cas_message_before_an
             rig.remove_home(".agentspace/ca");
         },
         |rig, f, log| {
-            let want = match agentspace_ca::check_for_sync(&rig.ctx(), &ca_env()) {
-                Err(w) => w,
-                Ok(_) => panic!("The CA check passed, so this case is not a CA failure"),
+            let Err(want) = agentspace_ca::check_for_sync(&rig.ctx(), &ca_env()) else {
+                panic!("The CA check passed, so this case is not a CA failure");
             };
             rig.same("The failure message", &f.message, &want.message);
             changed_nothing(rig, log, "A missing CA");

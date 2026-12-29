@@ -3,7 +3,10 @@
 //! Every call into `agentspace_keeper_files`' own API (beyond the pinned `agentspace-keeper-api`)
 //! is gathered in the "Adapters" section below, so that the dev lead adapts the tests to the
 //! implementation by editing only that section. No assertion calls the crate directly.
-#![allow(dead_code)]
+#![allow(
+    dead_code,
+    reason = "The records, the launch files and the matcher are tested apart, each by its own adapters"
+)]
 
 use std::path::{Path, PathBuf};
 

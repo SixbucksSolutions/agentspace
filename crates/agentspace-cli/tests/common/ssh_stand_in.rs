@@ -16,7 +16,10 @@
 //!
 //! The unit tests include this file too (`src/commands/tests.rs`), so it uses nothing but `std`.
 
-#![allow(dead_code)]
+#![allow(
+    dead_code,
+    reason = "Built into the unit tests and the tests of the program, and a test names only the stand-in it means"
+)]
 
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};

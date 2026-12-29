@@ -921,12 +921,12 @@ reads before it prints it").
    - **The review's formatting check and each plant's verdict use the two scripts** ("The formatting
      gate and the plant verdict", below).
    - **From #0670's merge, every pull request's head MUST pass `uv run check.py`, and so MUST the merged tree
-     before a merge** (D250 K5): exit 0, in about 40 seconds on agentspace's host. It runs the linters and
-     formatters that `--list` names, and the checks that the points below ask for one by one: the formatting, the line
-     checks, the ends by number, the plants, the AWS calls and the anchors, and with them the alias names and the
-     box's old name. The points below still say what each looks for, and none of those is run by itself beside it.
-     - **Not in it yet, and still run by themselves:** Clippy and rustdoc's links (#0669), and
-       Python's linter and type checker (#0668). Each of those stories takes its own out of this line.
+     before a merge** (D250 K5): exit 0, in one to two minutes on agentspace's host. It runs the linters and
+     formatters that `--list` names, and the checks that the points below ask for one by one: the formatting, Clippy and
+     rustdoc's links, the line checks, the ends by number, the plants, the AWS calls and the anchors, and with them the
+     alias names and the box's old name. The points below still say what each looks for, and none of those is run by itself beside it.
+     - **Not in it yet, and still run by themselves:** Python's linter and type checker, whose story, #0668, takes them out
+       of this line.
      - **It reads the files as they lie in the folder, and not the commit.** So the tree MUST be clean when it runs, or a
        mend that nobody committed passes.
      - **In an extraction, `git init` and `git add --all` come first**, since the anchors are read from the

@@ -33,6 +33,10 @@ const SWEEP_AGE: Duration = Duration::from_secs(24 * 60 * 60);
 
 /// The command's folder, made on first use and removed by [`CommandFolder::remove`].
 #[derive(Default)]
+#[expect(
+    unnameable_types,
+    reason = "A field of `Seams`. Whoever fills that in outside this crate gives the default, and never needs the name"
+)]
 pub struct CommandFolder {
     made: RefCell<Option<PathBuf>>,
 }

@@ -71,6 +71,9 @@ printf '%s\n' '<line>' | uv run scripts/live/windows-fleet-run.py check 32-34 --
 | A planted fault | Add `--patch <patch-file>` and a new tag. It gets a tree of its own, and a check that catches it ends NOT CLEAN |
 | The same file ten times | Add `--times 10` |
 
+**The `crates` step is no check for warnings:** cargo does not stop for one when it answers in JSON, as it does there, though
+`.cargo/config.toml` says that a warning stops a build. `xtask dist` stops, and `scripts/lint-rust.py` is the check.
+
 Other commands on the EC2 host:
 
 | Command | What it does |

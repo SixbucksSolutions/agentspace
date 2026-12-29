@@ -184,7 +184,10 @@ fn write_alias(
     })
 }
 
-#[allow(clippy::mixed_attributes_style)]
+#[expect(
+    clippy::mixed_attributes_style,
+    reason = "The `cfg` for Windows stands inside, below the comment that says why"
+)]
 #[cfg(test)]
 mod tests {
     // The tests start the machine's own `ssh-keygen.exe` against a throwaway CA.

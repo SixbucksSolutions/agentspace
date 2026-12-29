@@ -21,7 +21,7 @@ fn refuse_a_mode_that_reaches_task_scheduler(args: &[&str]) {
     let owned: Vec<String> = args.iter().map(|arg| (*arg).to_string()).collect();
     match parse_args(&owned) {
         Err(_) | Ok(Mode::DryRun) => {}
-        Ok(Mode::Install) | Ok(Mode::Uninstall) => {
+        Ok(Mode::Install | Mode::Uninstall) => {
             panic!("Refused to start the installer in a mode that reaches Task Scheduler: {args:?}")
         }
     }

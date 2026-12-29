@@ -1,0 +1,2 @@
+# Our crates are used by us alone, so a rule may ask for a change of what one gives the others (docs/decisions.md, D250).
+avoid-breaking-exported-api = false

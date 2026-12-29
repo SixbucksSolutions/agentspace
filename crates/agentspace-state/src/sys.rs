@@ -28,7 +28,10 @@ pub enum ReplaceFailure {
     /// the Windows half makes it: a sharing or lock violation, or access denied on a target that is
     /// a regular file and not read-only, which is a file whose deletion is pending or that a virus
     /// scanner holds.
-    #[cfg_attr(not(windows), allow(dead_code))]
+    #[cfg_attr(
+        all(not(windows), not(test)),
+        expect(dead_code, reason = "On Unix nothing holds a file against a rename")
+    )]
     Held(u32),
     /// Anything else: fails at once.
     Other(u32),

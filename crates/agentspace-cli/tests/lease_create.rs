@@ -632,7 +632,6 @@ fn create_usage_errors_ask_no_driver_and_write_nothing() {
 fn create_reports_the_first_bad_value_in_the_tables_order() {
     let (lab, h) = Lab::with_fake();
     let ttl_range = msg_ttl_range("48h");
-    #[allow(clippy::type_complexity)]
     let cases: Vec<(Vec<&str>, &str, &str, String)> = vec![
         (
             vec![

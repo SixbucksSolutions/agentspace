@@ -2,6 +2,9 @@
 //! with `bInherit` FALSE: the system's and the user's variables, and nothing of this process's own
 //! environment. No other user's profile is loaded.
 
+// An answer dropped here says so by `let _`, since a Windows call can fail and nothing else tells.
+#![warn(unused_results)]
+
 use std::ffi::OsString;
 use std::os::windows::ffi::OsStringExt;
 use windows::Win32::Foundation::{CloseHandle, HANDLE};

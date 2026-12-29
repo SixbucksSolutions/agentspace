@@ -19,7 +19,10 @@
 //! **Plants.** A case that MUST fail under a plant of docs/conformance.md ("v1.10-T01-S04's cases
 //! and plants") carries the plant's id, `gt1` to `gt11`, at the start of its name. A case no plant
 //! reaches carries none.
-#![allow(dead_code)]
+#![allow(
+    dead_code,
+    reason = "Its last section is built on Windows alone, and some helpers are for that section"
+)]
 
 /// This file's `assert_eq!`, in place of the standard one, which prints both values on a mismatch:
 /// an output, a path or a made-up token would then reach a run's log under a plant. This one
@@ -613,11 +616,11 @@ mod on_windows {
     fn protect(plain: &[u8], entropy: &[u8], flags: u32) -> Vec<u8> {
         let input = CRYPT_INTEGER_BLOB {
             cbData: plain.len() as u32,
-            pbData: plain.as_ptr() as *mut u8,
+            pbData: plain.as_ptr().cast_mut(),
         };
         let entropy_blob = CRYPT_INTEGER_BLOB {
             cbData: entropy.len() as u32,
-            pbData: entropy.as_ptr() as *mut u8,
+            pbData: entropy.as_ptr().cast_mut(),
         };
         let entropy_ptr: *const CRYPT_INTEGER_BLOB = if entropy.is_empty() {
             std::ptr::null()
@@ -645,7 +648,7 @@ mod on_windows {
                 "CryptProtectData failed for a made-up token"
             );
             let bytes = std::slice::from_raw_parts(out.pbData, out.cbData as usize).to_vec();
-            LocalFree(out.pbData as *mut core::ffi::c_void);
+            LocalFree(out.pbData.cast::<core::ffi::c_void>());
             bytes
         }
     }
@@ -758,7 +761,7 @@ mod on_windows {
             let mut sid_text: *mut u16 = std::ptr::null_mut();
             assert!(ConvertSidToStringSidW(owner, &mut sid_text) != 0);
             let sid = string_of(sid_text);
-            LocalFree(sid_text as *mut core::ffi::c_void);
+            LocalFree(sid_text.cast::<core::ffi::c_void>());
             let mut sddl_text: *mut u16 = std::ptr::null_mut();
             assert!(
                 ConvertSecurityDescriptorToStringSecurityDescriptorW(
@@ -770,7 +773,7 @@ mod on_windows {
                 ) != 0
             );
             let sddl = string_of(sddl_text);
-            LocalFree(sddl_text as *mut core::ffi::c_void);
+            LocalFree(sddl_text.cast::<core::ffi::c_void>());
             LocalFree(descriptor);
             (sid, sddl)
         }

@@ -15,7 +15,7 @@ use common::*;
 use std::ffi::OsString;
 use std::path::Path;
 
-fn name(sub: &Sub) -> &'static str {
+fn name(sub: Sub) -> &'static str {
     match sub {
         Sub::Create => "create",
         Sub::Get => "get",
@@ -27,7 +27,7 @@ fn name(sub: &Sub) -> &'static str {
     }
 }
 
-fn code_name(code: &ErrorCode) -> &'static str {
+fn code_name(code: ErrorCode) -> &'static str {
     match code {
         ErrorCode::Internal => "internal",
         ErrorCode::Usage => "usage",
@@ -97,13 +97,13 @@ fn run_answers_every_subcommand_with_internal_when_no_home_is_set() {
         let expected = format!(
             "agentspace {} {} failed: The home folder is not set (USERPROFILE is unset or empty), so agentspace cannot find its files. Nothing was changed.",
             sub.command(),
-            name(&sub)
+            name(sub)
         );
         let result = with_empty_world(own_exe, |w| commands::run(command_for(sub), w));
         let Err(error) = result else {
             panic!("{expected}: run answered Ok, with no home folder");
         };
-        assert_eq!(code_name(&error.code), "internal", "{expected}");
+        assert_eq!(code_name(error.code), "internal", "{expected}");
         assert_eq!(error.message, expected);
         assert_eq!(error.field, None, "{expected}");
         assert_eq!(error.lease_id, None, "{expected}");
@@ -120,7 +120,7 @@ fn run_answers_every_subcommand_with_internal_when_no_home_is_set() {
 fn run_never_panics_on_a_command_with_no_flags_or_an_odd_id() {
     let own_exe = Path::new("agentspace");
     for sub in [Sub::Create, Sub::Get, Sub::Renew, Sub::Release, Sub::List] {
-        let label = name(&sub);
+        let label = name(sub);
         let cmd = ParsedCommand {
             sub,
             flags: vec![],
@@ -142,7 +142,7 @@ fn a_lease_error_carries_its_code_message_field_lease_id_and_state() {
         lease_id: Some(ID.to_string()),
         state: Some("ready".to_string()),
     };
-    assert_eq!(code_name(&error.code), "invalid_state");
+    assert_eq!(code_name(error.code), "invalid_state");
     assert_eq!(error.message, "A message.");
     assert_eq!(error.field.as_deref(), Some("ttl"));
     assert_eq!(error.lease_id.as_deref(), Some(ID));
@@ -162,7 +162,7 @@ fn error_codes_are_the_eight_of_the_table() {
         ErrorCode::SignInExpired,
         ErrorCode::UnknownProject,
     ];
-    let names: Vec<&str> = all.iter().map(code_name).collect();
+    let names: Vec<&str> = all.into_iter().map(code_name).collect();
     assert_eq!(
         names,
         [

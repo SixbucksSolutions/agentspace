@@ -5,6 +5,9 @@ edition.workspace = true
 description = "The plan block, and the one GET that reads an epic from localswim (docs/lease-api.md, The board read; D86, D89)"
 publish = false
 
+[lints]
+workspace = true
+
 [lib]
 name = "agentspace_board"
 path = "src/lib.rs"

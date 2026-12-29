@@ -16,8 +16,14 @@
 //!
 //! **A test MUST NOT print a captured environment's values, nor the token.** Nothing here
 //! formats an environment, and every helper reports a mismatch by name or count.
-#![allow(dead_code)]
-#![allow(unsafe_code)]
+#![expect(
+    dead_code,
+    reason = "Every test program that takes the rig has all its stand-ins, and starts those of its own command"
+)]
+#![expect(
+    unsafe_code,
+    reason = "It writes a credential with DPAPI, as localswim does, and Windows has no safe call for that"
+)]
 
 #[path = "ca_verdict.rs"]
 pub mod ca_verdict;
@@ -93,7 +99,7 @@ pub fn json_escape(text: &str) -> String {
 fn protect(plain: &[u8]) -> Vec<u8> {
     let input = CRYPT_INTEGER_BLOB {
         cbData: plain.len() as u32,
-        pbData: plain.as_ptr() as *mut u8,
+        pbData: plain.as_ptr().cast_mut(),
     };
     let mut out = CRYPT_INTEGER_BLOB {
         cbData: 0,
@@ -116,7 +122,7 @@ fn protect(plain: &[u8]) -> Vec<u8> {
             "CryptProtectData failed for a dummy credential"
         );
         let bytes = std::slice::from_raw_parts(out.pbData, out.cbData as usize).to_vec();
-        LocalFree(out.pbData as *mut core::ffi::c_void);
+        LocalFree(out.pbData.cast());
         bytes
     }
 }

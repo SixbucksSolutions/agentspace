@@ -11,7 +11,10 @@
 //! push, a `go` finder that names the rig's stand-in or nothing, and a localswim folder of the
 //! rig's own, so no test reaches the real `go` or `C:\Projects\localswim`.
 #![cfg(windows)]
-#![allow(dead_code)]
+#![expect(
+    dead_code,
+    reason = "Each test program calls only the command that it is about"
+)]
 
 use agentspace_operator_api::Failure;
 

@@ -3,6 +3,12 @@
 //!
 //! RFC 2119 keywords in these comments; the capitals are load-bearing.
 
+#![expect(
+    clippy::print_stdout,
+    clippy::print_stderr,
+    reason = "A person or a script starts it in the repository and reads what it says there"
+)]
+
 use std::fmt::Display;
 use std::io::{self, ErrorKind, Write};
 use std::path::{Path, PathBuf};

@@ -18,6 +18,7 @@ RFC 2119 keywords; the capitals are load-bearing. Standard library alone, since 
 - One serve works in a root. A newer one takes the root over: the older sees that, ends its pieces and leaves.
 - While it has work it stamps the host's proof of life every 5 minutes, and MUST NOT when it has none.
 - tree fetches the archive of one pushed commit from GitHub, unpacks it, applies a patch and builds the programs.
+- A compiler's warning stops a build (D250 K4), but not of a tree made with --patch: a plant is judged by its tests.
 - crates builds every test program of a tree and runs each once, several at a time, with what `cargo test` gives it. It
   runs no documentation tests, of which agentspace has none. It is also run by itself on agentspace's EC2 host.
 - say prints one line, `FLEET-JSON {..}`: the results of one tag, and how many of its pieces wait and run. log prints a log.
@@ -56,6 +57,7 @@ WANTED = ("FAIL ", "SKIPPED ", "Not run: ")
 PROGRAMS = {"AGENTSPACE_CMD": "agentspace", "AGENTSPACE_OPERATOR_CMD": "agentspace-operator",
             "AGENTSPACE_SSH_PROXY_CMD": "agentspace-ssh-proxy", "AGENTSPACE_KEEPER_CMD": "agentspace-keeper"}
 STAMP_SECONDS = 300
+NO_PATCH = hashlib.sha256(b"").hexdigest()
 PROGRAM_LIMIT = 1800  # One test program that has not ended by then is ended and named, so the others still count.
 MOST_LINES = 200
 MOST_SAID = 2_000_000  # The relay cuts a longer text in the middle, and a cut line is no JSON.
@@ -235,6 +237,20 @@ def the_tree(root, entry):
     if not tree.is_dir():
         raise Refused(f"No tree {name} is on this host")
     return tree
+
+
+def warnings_allowed(patch_hash):
+    """For a build of a tree. A plant often leaves a warning, such as a constant that nothing reads any more, and MUST
+    still be built, since a build that stops says nothing of its tests. A tree with no patch gets nothing."""
+    return {} if patch_hash == NO_PATCH else {"CARGO_BUILD_WARNINGS": "allow"}
+
+
+def patch_of(tree_folder):
+    """The hash of the patch that `tree` made this folder with. A folder that it did not make has none."""
+    try:
+        return json.loads((tree_folder.parent / f"{tree_folder.name}.json").read_text("utf-8"))["patch"]
+    except FileNotFoundError:
+        return NO_PATCH
 
 
 def pwsh():
@@ -483,7 +499,7 @@ def tree(root, a):
         env = dict(os.environ, GIT_CEILING_DIRECTORIES=str(folder.parent))
         subprocess.run(["git", "apply", "--ignore-whitespace", "-p1", str(pathlib.Path(a.patch).resolve())], cwd=folder, env=env, check=True)
     subprocess.run([shutil.which("cargo") or "cargo", "xtask", "dist"], cwd=folder, stdin=subprocess.DEVNULL, check=True,
-                   env=dict(os.environ, CARGO_TARGET_DIR=str(root / f"target-{a.name}")))
+                   env=dict(os.environ, CARGO_TARGET_DIR=str(root / f"target-{a.name}"), **warnings_allowed(made_of["patch"])))
     hashes = hashes_of(folder / "target" / "dist")
     if not {p + EXE for p in PROGRAMS.values()} <= set(hashes):
         raise Refused("The build ended well and a program is missing")
@@ -611,6 +627,8 @@ def crates(a):
         raise Refused("The tree has no Cargo.toml")
     target.mkdir(parents=True, exist_ok=True)
     os.environ["CARGO_TARGET_DIR"] = str(target)
+    # Cargo 1.99 lets a warning pass by itself when it answers in JSON, as below. A test that starts cargo needs this.
+    os.environ.update(warnings_allowed(patch_of(tree_folder)))
     since = time.monotonic()
     rows, lines = test_programs(tree_folder, target, a.package, a.test)
     done = []

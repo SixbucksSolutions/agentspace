@@ -19,6 +19,8 @@
 //! throttling turned off on the child. The state is not inherited, so each process is set on its
 //! own. A failure to set it MUST be ignored silently.
 
+#![warn(unused_results)]
+
 use windows_sys::Win32::Foundation::HANDLE;
 use windows_sys::Win32::System::Diagnostics::Debug::{
     GetThreadErrorMode, SEM_FAILCRITICALERRORS, SEM_NOOPENFILEERRORBOX, SetThreadErrorMode,
@@ -30,6 +32,10 @@ use windows_sys::Win32::System::Threading::{
 };
 
 /// The size of the throttling state, as the calls take it.
+#[expect(
+    clippy::cast_possible_truncation,
+    reason = "Windows defines the struct: three numbers of 4 bytes"
+)]
 const STATE_SIZE: u32 = std::mem::size_of::<PROCESS_POWER_THROTTLING_STATE>() as u32;
 
 /// Turns execution-speed throttling off for the process `process` names: the bit is taken under
@@ -113,8 +119,9 @@ impl NoErrorBoxes {
 impl Drop for NoErrorBoxes {
     fn drop(&mut self) {
         if let Some(old) = self.old {
-            // SAFETY: sets this thread's own error mode back; no old mode is asked for.
-            unsafe { SetThreadErrorMode(old, std::ptr::null_mut()) };
+            // SAFETY: sets this thread's own error mode back; no old mode is asked for. The mode
+            // is the one that Windows gave, so it takes it back.
+            let _ = unsafe { SetThreadErrorMode(old, std::ptr::null_mut()) };
         }
     }
 }
@@ -129,8 +136,9 @@ pub(crate) fn thread_error_mode() -> u32 {
 /// Sets this thread's error mode to `mode`.
 #[cfg(test)]
 pub(crate) fn set_thread_error_mode(mode: u32) {
-    // SAFETY: sets this thread's own error mode; no old mode is asked for.
-    unsafe { SetThreadErrorMode(mode, std::ptr::null_mut()) };
+    // SAFETY: sets this thread's own error mode; no old mode is asked for. A mode that is not set
+    // fails the test that reads it.
+    let _ = unsafe { SetThreadErrorMode(mode, std::ptr::null_mut()) };
 }
 
 #[cfg(test)]

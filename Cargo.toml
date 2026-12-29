@@ -6,3 +6,251 @@ resolver = "3"
 
 [workspace.package]
 edition = "2024"
+
+# Every finished rule of the compiler and of Clippy is on that adds more value than work (docs/decisions.md, D250).
+# scripts/lint-rust.py is the check. A rule MUST NOT be turned off here without its reason above it, and an
+# exemption in the code MUST be `#[expect(<rule>, reason = "<why it is right here>")]` on the smallest thing that
+# holds it, or `#[allow(...)]`, with its reason too, where a target or a test program does not meet the rule.
+#
+# The compiler's rules that are off until somebody names them, as 1.99.0 has them, in the order of its own list.
+# Eight more are for its nightly alone.
+[workspace.lints.rust]
+absolute_paths_not_starting_with_crate = "warn"
+ambiguous_negative_literals = "warn"
+closure_returning_async_block = "warn"
+deprecated_in_future = "warn"
+deprecated_safe_2024 = "warn"
+deref_into_dyn_supertrait = "warn"
+edition_2024_expr_fragment_specifier = "warn"
+explicit_outlives_requirements = "warn"
+ffi_unwind_calls = "warn"
+if_let_rescope = "warn"
+impl_trait_overcaptures = "warn"
+impl_trait_redundant_captures = "warn"
+keyword_idents_2018 = "warn"
+keyword_idents_2024 = "warn"
+linker_info = "warn"
+macro_use_extern_crate = "warn"
+meta_variable_misuse = "warn"
+missing_unsafe_on_extern = "warn"
+non_ascii_idents = "warn"
+raw_borrows_via_references = "warn"
+redundant_imports = "warn"
+redundant_lifetimes = "warn"
+rust_2021_incompatible_closure_captures = "warn"
+rust_2021_incompatible_or_patterns = "warn"
+rust_2021_prefixes_incompatible_syntax = "warn"
+rust_2021_prelude_collisions = "warn"
+rust_2024_guarded_string_incompatible_syntax = "warn"
+rust_2024_incompatible_pat = "warn"
+rust_2024_prelude_collisions = "warn"
+single_use_lifetimes = "warn"
+tail_expr_drop_order = "warn"
+trivial_numeric_casts = "warn"
+unit_bindings = "warn"
+unnameable_types = "warn"
+unsafe_attr_outside_unsafe = "warn"
+unsafe_op_in_unsafe_fn = "warn"
+unstable_features = "warn"
+unused_extern_crates = "warn"
+unused_import_braces = "warn"
+unused_lifetimes = "warn"
+unused_macro_rules = "warn"
+variant_size_differences = "warn"
+# On, by `#![warn(unused_results)]`, in the files that call Windows: there an answer that nobody looks at
+# hides a failure. Elsewhere its finds are builders and `insert`.
+unused_results = "allow"
+# `let _ =` says already that somebody chose it: a clean-up, a stream whose reader has gone.
+let_underscore_drop = "allow"
+# Taste, or how Rust is written.
+elided_lifetimes_in_paths = "allow"
+trivial_casts = "allow"
+unused_qualifications = "allow"
+# For a library that strangers use. Ours are used by us alone.
+missing_copy_implementations = "allow"
+missing_docs = "allow"
+# They ask for Debug on types that hold a key or a token, which MUST NOT be printed.
+missing_debug_implementations = "allow"
+# Mended in a copy, 190 lines, it brought no dead code to light.
+unreachable_pub = "allow"
+# No dependency is unused on both systems, and each test program is told of what only its
+# fellows use.
+dead_code_pub_in_binary = "allow"
+unused_crate_dependencies = "allow"
+# For the programs alone, since in a test they are right: scripts/lint-rust.py turns them on there.
+unsafe_code = "allow"
+
+# Our documentation is always built with its private items (`cargo doc --document-private-items`), where such a link leads
+# somewhere.
+[workspace.lints.rustdoc]
+private_intra_doc_links = "allow"
+
+# Whole groups, so that a rule that a later Clippy brings is on until somebody says no. Its nursery is unfinished.
+[workspace.lints.clippy]
+pedantic = { level = "warn", priority = -1 }
+cargo = { level = "warn", priority = -1 }
+restriction = { level = "warn", priority = -1 }
+# Each of 308 comes after a check of the length, or has its index from `find` or `position`.
+indexing_slicing = "allow"
+# Each of 85 asks first whether the text is ASCII, or where a letter begins.
+string_slice = "allow"
+# Calendars, counters and places in a text. None of 458 is wrong.
+arithmetic_side_effects = "allow"
+# Each of 15 comes after a check that nothing negative is left.
+unchecked_time_subtraction = "allow"
+# `let _ =` says already that somebody chose it: a clean-up, a stream whose reader has gone.
+let_underscore_must_use = "allow"
+let_underscore_untyped = "allow"
+# Our messages are the fixed ones of our specs, and leave out what the system said, since it can
+# hold a path.
+map_err_ignore = "allow"
+# A test compares with `assert!(a == b)`, or leaves an error's text out, where a failure MUST NOT print the value: an
+# ID, a token, a path (AGENTS.md, Terry's real files in a review). What these ask for prints it.
+manual_assert_eq = "allow"
+match_wild_err_arm = "allow"
+# Each "anything else" is a refusal or a general message, right for a variant that comes later
+# too.
+wildcard_enum_match_arm = "allow"
+# A number's sign or size is read otherwise on purpose: HRESULT, NTSTATUS, seconds.
+as_conversions = "allow"
+big_endian_bytes = "allow"
+cast_possible_wrap = "allow"
+cast_precision_loss = "allow"
+cast_sign_loss = "allow"
+float_arithmetic = "allow"
+host_endian_bytes = "allow"
+little_endian_bytes = "allow"
+# Taste, or how Rust is written.
+absolute_paths = "allow"
+arbitrary_source_item_ordering = "allow"
+assigning_clones = "allow"
+decimal_bitwise_operands = "allow"
+decimal_literal_representation = "allow"
+default_numeric_fallback = "allow"
+default_trait_access = "allow"
+definition_in_module_root = "allow"
+deref_by_slicing = "allow"
+duration_suboptimal_units = "allow"
+else_if_without_else = "allow"
+field_scoped_visibility_modifiers = "allow"
+format_collect = "allow"
+format_push_string = "allow"
+if_then_some_else_none = "allow"
+impl_trait_in_params = "allow"
+implicit_return = "allow"
+inline_modules = "allow"
+inline_trait_bounds = "allow"
+items_after_statements = "allow"
+many_single_char_names = "allow"
+map_unwrap_or = "allow"
+map_with_unused_argument_over_ranges = "allow"
+match_bool = "allow"
+match_same_arms = "allow"
+min_ident_chars = "allow"
+mod_module_files = "allow"
+module_name_repetitions = "allow"
+multiple_inherent_impl = "allow"
+naive_bytecount = "allow"
+needless_raw_strings = "allow"
+non_ascii_literal = "allow"
+option_option = "allow"
+partial_pub_fields = "allow"
+pattern_type_mismatch = "allow"
+pub_use = "allow"
+pub_with_shorthand = "allow"
+question_mark_used = "allow"
+redundant_closure_for_method_calls = "allow"
+ref_option = "allow"
+renamed_function_params = "allow"
+rest_pattern_accessible_field = "allow"
+return_and_then = "allow"
+same_name_method = "allow"
+self_named_module_files = "allow"
+semicolon_if_nothing_returned = "allow"
+semicolon_inside_block = "allow"
+semicolon_outside_block = "allow"
+separated_literal_suffix = "allow"
+shadow_reuse = "allow"
+shadow_same = "allow"
+shadow_unrelated = "allow"
+similar_names = "allow"
+single_call_fn = "allow"
+single_char_lifetime_names = "allow"
+single_match_else = "allow"
+std_instead_of_alloc = "allow"
+std_instead_of_core = "allow"
+str_to_string = "allow"
+string_add = "allow"
+struct_field_names = "allow"
+unneeded_field_pattern = "allow"
+unreadable_literal = "allow"
+unseparated_literal_suffix = "allow"
+unused_trait_names = "allow"
+# For a library that strangers use. Ours are used by us alone.
+doc_markdown = "allow"
+doc_paragraphs_missing_punctuation = "allow"
+exhaustive_enums = "allow"
+exhaustive_structs = "allow"
+implicit_hasher = "allow"
+missing_docs_in_private_items = "allow"
+missing_errors_doc = "allow"
+missing_inline_in_public_items = "allow"
+missing_trait_methods = "allow"
+must_use_candidate = "allow"
+# They ask for Debug on types that hold a key or a token, which MUST NOT be printed.
+missing_fields_in_debug = "allow"
+# Whole-number division is meant, in calendars and units.
+integer_division = "allow"
+integer_division_remainder_used = "allow"
+modulo_arithmetic = "allow"
+# A measure of size. The finds are command lines, tables and stand-ins that read better whole.
+cognitive_complexity = "allow"
+large_include_file = "allow"
+multiple_unsafe_ops_per_block = "allow"
+struct_excessive_bools = "allow"
+too_many_lines = "allow"
+# `&mut x` is the out-parameter of a Windows call.
+borrow_as_ptr = "allow"
+# Meant: a folder that MUST be new, a file opened with a share mode, a link that is no file, a
+# suffix that is lowercase already.
+case_sensitive_file_extension_comparisons = "allow"
+create_dir = "allow"
+filetype_is_file = "allow"
+verbose_file_reads = "allow"
+# The other half, on the other system, does need it, or a trait or a stand-in asks for the form.
+unnecessary_wraps = "allow"
+unused_self = "allow"
+# A value is taken on purpose, or shared with a thread.
+needless_pass_by_value = "allow"
+rc_buffer = "allow"
+# Order does not matter where it is found.
+iter_over_hash_type = "allow"
+# Of tests alone, and right there.
+assert_is_empty = "allow"
+maybe_infinite_iter = "allow"
+missing_assert_message = "allow"
+missing_asserts_for_indexing = "allow"
+tests_outside_test_module = "allow"
+# Half of the finds are `is_err()`, which has nothing to show. An `is_ok()` that fails costs a
+# second run and no wrong answer.
+assertions_on_result_states = "allow"
+# Our dependencies choose two versions of `getrandom` and the like.
+multiple_crate_versions = "allow"
+# It forbids what is done here: a whole group on, and each rule that is off by its name.
+blanket_clippy_restriction_lints = "allow"
+# For the programs alone, since in a test they are right: scripts/lint-rust.py turns them on there.
+allow_attributes = "allow"
+cast_possible_truncation = "allow"
+cast_ptr_alignment = "allow"
+clone_on_ref_ptr = "allow"
+exit = "allow"
+expect_used = "allow"
+panic = "allow"
+panic_in_result_fn = "allow"
+print_stderr = "allow"
+print_stdout = "allow"
+undocumented_unsafe_blocks = "allow"
+unreachable = "allow"
+unwrap_in_result = "allow"
+unwrap_used = "allow"
+use_debug = "allow"

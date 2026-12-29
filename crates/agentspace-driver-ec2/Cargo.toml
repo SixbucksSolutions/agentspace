@@ -5,6 +5,9 @@ edition.workspace = true
 description = "The EC2 driver: places a lease by its project's host, renews and releases its credential and alias, starts a provisioning run and places pending leases (docs/driver.md; D38, D48)"
 publish = false
 
+[lints]
+workspace = true
+
 [lib]
 name = "agentspace_driver_ec2"
 path = "src/lib.rs"

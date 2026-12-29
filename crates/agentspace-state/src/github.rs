@@ -13,6 +13,14 @@
 //! - **Off Windows nothing is stored and nothing is read**: a file that exists is
 //!   [`StateFailure::Unsupported`] (D8: a caller that is not Windows is not the contract's).
 
+#![cfg_attr(
+    all(not(windows), not(test)),
+    expect(
+        dead_code,
+        reason = "What reads and writes the file is used on Windows alone, and tested on every system"
+    )
+)]
+
 use serde::de::{self, DeserializeSeed, MapAccess, Visitor};
 use serde_json::Value;
 use std::collections::HashSet;
@@ -24,7 +32,6 @@ use zeroize::Zeroizing;
 /// The file's `version`, compared as an integer.
 const VERSION: u64 = 0;
 /// The file's four members, each present exactly once, and no others.
-#[cfg_attr(not(windows), allow(dead_code))]
 const MEMBERS: [&str; 4] = ["version", "project", "stored_at", "token_dpapi_hex"];
 /// What every fine-grained GitHub token starts with (D181 G2, G4).
 const TOKEN_PREFIX: &str = "github_pat_";
@@ -159,14 +166,12 @@ fn github_dir(home: &Path) -> PathBuf {
 
 /// The DPAPI entropy for a project's token: the UTF-8 bytes of `agentspace github token `, then
 /// the project.
-#[cfg_attr(not(windows), allow(dead_code))]
 fn entropy(project: &str) -> Vec<u8> {
     format!("{ENTROPY_PREFIX}{project}").into_bytes()
 }
 
 /// Whether a DPAPI blob is the user's alone: at least 44 bytes, and its `dwFlags`, at byte 40,
 /// without `CRYPTPROTECT_LOCAL_MACHINE`. A blob any user of the computer could decrypt is refused.
-#[cfg_attr(not(windows), allow(dead_code))]
 pub(crate) fn user_scoped(blob: &[u8]) -> bool {
     let Some(flags) = blob.get(BLOB_FLAGS_AT..BLOB_FLAGS_AT + 4) else {
         return false;
@@ -178,7 +183,6 @@ pub(crate) fn user_scoped(blob: &[u8]) -> bool {
 /// The file's one line, then LF: `{"version":0,"project":"<project>","stored_at":"<time>",
 /// "token_dpapi_hex":"<lowercase hex>"}`. The project is one the contract's form allows and the
 /// time is `format_time`'s, so neither needs escaping.
-#[cfg_attr(not(windows), allow(dead_code))]
 fn render(project: &str, stored_at: i64, blob: &[u8]) -> String {
     let hex = hex_of(blob);
     format!(
@@ -190,7 +194,6 @@ fn render(project: &str, stored_at: i64, blob: &[u8]) -> String {
 /// The top-level object's members, every one in the order given, a repeated name included.
 /// serde_json alone keeps a repeated name's last value, so the members are collected here and the
 /// duplicates found by [`parse`] itself.
-#[cfg_attr(not(windows), allow(dead_code))]
 struct TopLevel;
 
 impl<'de> DeserializeSeed<'de> for TopLevel {
@@ -217,7 +220,6 @@ impl<'de> Visitor<'de> for TopLevel {
 }
 
 /// `blob` as lowercase hex digits.
-#[cfg_attr(not(windows), allow(dead_code))]
 pub(crate) fn hex_of(blob: &[u8]) -> String {
     let mut hex = String::with_capacity(blob.len() * 2);
     for b in blob {
@@ -227,7 +229,6 @@ pub(crate) fn hex_of(blob: &[u8]) -> String {
 }
 
 /// An even number of hex digits, at least two, in either case, as bytes.
-#[cfg_attr(not(windows), allow(dead_code))]
 pub(crate) fn hex_bytes(text: &str) -> Option<Vec<u8>> {
     let digits = text.as_bytes();
     if digits.is_empty() || !digits.len().is_multiple_of(2) {
@@ -249,7 +250,6 @@ pub(crate) fn hex_bytes(text: &str) -> Option<Vec<u8>> {
 }
 
 /// What the file holds once read: when the token was stored, and its DPAPI blob.
-#[cfg_attr(not(windows), allow(dead_code))]
 #[derive(Debug, PartialEq, Eq)]
 struct Parsed {
     stored_at: i64,
@@ -263,7 +263,6 @@ struct Parsed {
 ///   so; a repeated name, and one that differs from another only in ASCII case, are refused.
 /// - `version` the integer 0; `project` equal to `project`; `stored_at` a time `parse_time` reads;
 ///   `token_dpapi_hex` an even number of hex digits, at least two, in either case.
-#[cfg_attr(not(windows), allow(dead_code))]
 fn parse(bytes: &[u8], project: &str) -> Option<Parsed> {
     let members = members_of(bytes, &MEMBERS)?;
     let member = |name: &str| members.iter().find(|(n, _)| n == name).map(|(_, v)| v);
@@ -282,7 +281,6 @@ fn parse(bytes: &[u8], project: &str) -> Option<Parsed> {
 /// The members of the one JSON object `bytes` holds, as UTF-8 after an optional byte order mark and
 /// with only whitespace around it, when they are exactly `names`, each once: a repeated name, and one
 /// that differs from another only in ASCII case, are refused.
-#[cfg_attr(not(windows), allow(dead_code))]
 pub(crate) fn members_of(bytes: &[u8], names: &[&str]) -> Option<Vec<(String, Value)>> {
     let rest = bytes.strip_prefix(&[0xEF, 0xBB, 0xBF]).unwrap_or(bytes);
     let text = std::str::from_utf8(rest).ok()?;
@@ -447,20 +445,6 @@ pub fn remove_github_token(home: &Path, project: &str) -> Result<bool, StateFail
         Ok(()) => Ok(true),
         Err(e) if missing(&e) => Ok(false),
         Err(_) => Err(StateFailure::Unwritable),
-    }
-}
-
-/// Runs `f`, which reads the token from the process's stdin, with the console's echo off when
-/// stdin is a Windows console, and the console's mode put back afterwards on every path (D181 G4:
-/// the token is never shown). Off Windows, and when stdin is not a console, `f` runs as it is.
-pub fn with_stdin_echo_off<T>(f: impl FnOnce() -> T) -> T {
-    #[cfg(windows)]
-    {
-        crate::github_windows::with_stdin_echo_off(f)
-    }
-    #[cfg(not(windows))]
-    {
-        f()
     }
 }
 
@@ -699,7 +683,7 @@ mod tests {
             ),
             (format!("[{}]", file("p", t, "ab").trim_end()), "an array"),
             (format!("{}{{}}", file("p", t, "ab")), "two values"),
-            ("".to_string(), "empty"),
+            (String::new(), "empty"),
         ];
         for (text, why) in &cases {
             assert_eq!(parse(text.as_bytes(), "p"), None, "{why}");

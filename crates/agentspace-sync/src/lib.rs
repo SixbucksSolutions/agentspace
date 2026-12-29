@@ -442,7 +442,10 @@ pub fn deploy_target_using(
 
 /// [`deploy_with_instance_type`] over [`Seams`].
 #[doc(hidden)]
-#[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "What `deploy_with_instance_type` takes, in its order, and the seams, which only a test gives"
+)]
 pub fn deploy_target_sized_using(
     ctx: &Context,
     ca_env: &CaEnv,
@@ -620,7 +623,10 @@ pub fn deploy_keyed(
 
 /// [`deploy_keyed`] over [`Seams`].
 #[doc(hidden)]
-#[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "What `deploy_keyed` takes, in its order, and the seams, which only a test gives"
+)]
 pub fn deploy_keyed_using(
     ctx: &Context,
     ca_env: &CaEnv,
@@ -754,7 +760,6 @@ mod keyed_tests {
 
     use std::cell::RefCell;
 
-    use agentspace_box::SystemClock;
     use agentspace_operator_api::{AwsError, Call, CallerLine, Mode};
     use serde_json::Value;
 

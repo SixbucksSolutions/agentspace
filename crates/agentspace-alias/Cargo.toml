@@ -4,6 +4,9 @@ version = "0.5.0"
 edition.workspace = true
 publish = false
 
+[lints]
+workspace = true
+
 [dependencies]
 # Both versions are the ones Cargo.lock already holds, published well over two weeks before
 # 2026-11-19. sha2 hashes a config's backup (state.md, The `Include` line).

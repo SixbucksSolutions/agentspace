@@ -748,7 +748,7 @@ fn the_ahead_commands_wait_for_the_scripts_that_sync_sends() {
                 assert_eq!(
                     command.contains(&format!(" '{name}' '-Fetch")),
                     // The driver's install fetches for itself.
-                    !name.contains("desktop") && !(installs && name.contains("gpu")),
+                    !(name.contains("desktop") || installs && name.contains("gpu")),
                     "{name}"
                 );
             }
@@ -2449,7 +2449,10 @@ mod run {
         rules.set_readonly(true);
         std::fs::set_permissions(sign_in(&dir), rules.clone()).unwrap();
         let output = push(&dir, &format!("{TOKEN}\n{URL}\n"));
-        #[allow(clippy::permissions_set_readonly_false)]
+        #[expect(
+            clippy::permissions_set_readonly_false,
+            reason = "On Windows it takes one mark off the file and opens it to nobody else"
+        )]
         rules.set_readonly(false);
         std::fs::set_permissions(sign_in(&dir), rules).unwrap();
         assert_eq!(code(&output), Some(1));
@@ -2470,7 +2473,10 @@ mod run {
         rules.set_readonly(true);
         std::fs::set_permissions(credential(&dir), rules.clone()).unwrap();
         let output = push(&dir, &format!("{TOKEN}\n{URL}\n{GITHUB_NEW}\n"));
-        #[allow(clippy::permissions_set_readonly_false)]
+        #[expect(
+            clippy::permissions_set_readonly_false,
+            reason = "The test takes back the read-only mark that it gave this file above"
+        )]
         rules.set_readonly(false);
         std::fs::set_permissions(credential(&dir), rules).unwrap();
         assert_eq!(code(&output), Some(1));
@@ -2563,7 +2569,6 @@ mod run {
 
     /// SHA-256, the test's own (FIPS 180-4), so the hash line is checked against no code of the
     /// script's.
-    #[allow(clippy::needless_range_loop)]
     fn sha256_hex(data: &[u8]) -> String {
         const K: [u32; 64] = [
             0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4,

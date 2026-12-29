@@ -30,7 +30,10 @@
 //! by the isolation guard with the process's own home moved away, and a test here MUST NOT read the
 //! process's environment for a home.
 #![cfg(windows)]
-#![allow(unsafe_code)]
+#![expect(
+    unsafe_code,
+    reason = "Windows alone says what error mode a process has, and only its own calls read it"
+)]
 
 mod common;
 
@@ -184,7 +187,7 @@ fn hard_error_mode_of(handle: *mut c_void) -> Result<u32, i32> {
         NtQueryInformationProcess(
             handle,
             PROCESS_DEFAULT_HARD_ERROR_MODE,
-            (&mut value as *mut u32).cast(),
+            (&raw mut value).cast(),
             4,
             &mut returned,
         )

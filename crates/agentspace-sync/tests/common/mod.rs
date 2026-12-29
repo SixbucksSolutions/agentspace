@@ -35,7 +35,10 @@
 //! compared with `same`, which shows both only with the rig's folder masked. The stand-ins record
 //! the values of a few named, non-secret variables, never an environment.
 #![cfg(windows)]
-#![allow(dead_code)]
+#![expect(
+    dead_code,
+    reason = "Every test program that takes the rig has all of it, and needs only the stand-ins that its cases ask"
+)]
 
 use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
@@ -122,7 +125,7 @@ pub const ZONE: &str = "America/New_York";
 pub fn fnv(data: &[u8]) -> u64 {
     let mut h: u64 = 0xcbf29ce484222325;
     for b in data {
-        h ^= *b as u64;
+        h ^= u64::from(*b);
         h = h.wrapping_mul(0x100000001b3);
     }
     h
@@ -331,7 +334,7 @@ impl Log {
             .iter()
             .filter_map(|i| match i {
                 Item::Call(r) => Some(r),
-                _ => None,
+                Item::Say(..) => None,
             })
             .collect()
     }
@@ -1034,24 +1037,22 @@ impl Rig {
     }
 
     pub fn same(&self, what: &str, got: &str, want: &str) {
-        if got != want {
-            panic!(
-                "{what}: expected\n  {}\nbut got\n  {}",
-                self.mask(want),
-                self.mask(got)
-            );
-        }
+        assert!(
+            got == want,
+            "{what}: expected\n  {}\nbut got\n  {}",
+            self.mask(want),
+            self.mask(got)
+        );
     }
 
     pub fn same_path(&self, what: &str, got: &str, want: &Path) {
         let want = want.to_string_lossy().into_owned();
-        if norm(got) != norm(&want) {
-            panic!(
-                "{what}: expected path\n  {}\nbut got\n  {}",
-                self.mask(&want),
-                self.mask(got)
-            );
-        }
+        assert!(
+            norm(got) == norm(&want),
+            "{what}: expected path\n  {}\nbut got\n  {}",
+            self.mask(&want),
+            self.mask(got)
+        );
     }
 
     /// Compares two folders that exist, whatever form each path is written in.
@@ -1063,19 +1064,16 @@ impl Rig {
     }
 
     pub fn same_list(&self, what: &str, got: &[String], want: &[String]) {
-        if got != want {
-            panic!(
-                "{what}: expected\n  {}\nbut got\n  {}",
-                self.mask(&want.join("\n  ")),
-                self.mask(&got.join("\n  "))
-            );
-        }
+        assert!(
+            got == want,
+            "{what}: expected\n  {}\nbut got\n  {}",
+            self.mask(&want.join("\n  ")),
+            self.mask(&got.join("\n  "))
+        );
     }
 
     pub fn check(&self, ok: bool, what: &str) {
-        if !ok {
-            panic!("{}", self.mask(what));
-        }
+        assert!(ok, "{}", self.mask(what));
     }
 
     /// The failure of a command that MUST have failed.
@@ -1261,7 +1259,7 @@ pub mod win {
     pub fn protect(plain: &[u8]) -> Vec<u8> {
         let input = CRYPT_INTEGER_BLOB {
             cbData: plain.len() as u32,
-            pbData: plain.as_ptr() as *mut u8,
+            pbData: plain.as_ptr().cast_mut(),
         };
         let mut out = CRYPT_INTEGER_BLOB {
             cbData: 0,
@@ -1284,7 +1282,7 @@ pub mod win {
                 "CryptProtectData failed for a dummy credential"
             );
             let bytes = std::slice::from_raw_parts(out.pbData, out.cbData as usize).to_vec();
-            LocalFree(out.pbData as *mut core::ffi::c_void);
+            LocalFree(out.pbData.cast());
             bytes
         }
     }

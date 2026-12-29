@@ -11,7 +11,6 @@ use impl_support::{
     Bystander, CONTENT, HUNG_TREE, Sandbox, end_own_process, ended_within, is_running,
     left_running, remote_command, until_recorded,
 };
-use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 const SECOND: Duration = Duration::from_secs(1);
@@ -150,7 +149,7 @@ fn the_ssh_runs_in_the_folder_it_was_given_and_the_seam_path_may_hold_spaces() {
     assert!(sb.ssh_cmd().to_string_lossy().contains("stand in"));
     sb.mode("ok");
     run(&ssh(&sb), &standard_args(), CONTENT.as_bytes());
-    let cwd: PathBuf = sb.cwd(1);
+    let cwd = sb.cwd(1);
     assert_eq!(
         cwd.canonicalize().ok(),
         sb.work.canonicalize().ok(),

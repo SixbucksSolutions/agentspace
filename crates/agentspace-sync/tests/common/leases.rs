@@ -5,7 +5,10 @@
 //! state file, Live leases and the lease horizon) and docs/driver.md (Sizes and instance types, A
 //! resizing run) alone: a record is the common fields, `driver`, and, by its stored state, the
 //! members the state file's table gives it.
-#![allow(dead_code)]
+#![allow(
+    dead_code,
+    reason = "Only the tests of a resize need every kind of lease. The other programs have it through `common`"
+)]
 
 /// An expiry long after any test runs: a stored `ready` record with it is live.
 pub const FAR: &str = "2099-01-01T00:00:00Z";

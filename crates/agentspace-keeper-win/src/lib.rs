@@ -31,7 +31,10 @@ mod time;
 #[cfg(windows)]
 mod lock;
 #[cfg(windows)]
-#[allow(unsafe_code)]
+#[expect(
+    unsafe_code,
+    reason = "Processes, jobs and threads are looked at and ended by Windows calls on their handles"
+)]
 mod sys;
 
 #[cfg(all(test, windows))]

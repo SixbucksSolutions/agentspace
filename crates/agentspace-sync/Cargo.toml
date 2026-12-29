@@ -5,6 +5,9 @@ edition.workspace = true
 description = "The operator's sync and deploy, with the stack's template embedded, each host's steps from the platform seam (docs/operator.md; D37, D42, D101)"
 publish = false
 
+[lints]
+workspace = true
+
 [lib]
 name = "agentspace_sync"
 path = "src/lib.rs"

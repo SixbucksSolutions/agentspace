@@ -18,6 +18,12 @@
 //!   added to the list in the same change, since this script no longer finds it by itself.
 //! - **The rule is `src/embed_list.rs`'s**, which the crate's tests also run.
 
+#![expect(
+    clippy::expect_used,
+    clippy::panic,
+    reason = "A panic is how a build script stops the build, so a Windows host's file is never left out unsaid"
+)]
+
 #[path = "src/embed_list.rs"]
 mod embed_list;
 

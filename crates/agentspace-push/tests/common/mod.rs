@@ -5,7 +5,10 @@
 //! lets one expect, only that section changes, never an assertion.
 //!
 //! RFC 2119 keywords, and the capitals are load-bearing.
-#![allow(dead_code)]
+#![expect(
+    dead_code,
+    reason = "Every test program that takes this file has the whole of it, and none needs every value and stand-in"
+)]
 
 use std::cell::RefCell;
 use std::path::{Path, PathBuf};

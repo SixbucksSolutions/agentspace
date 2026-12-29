@@ -1,8 +1,8 @@
 diff --git a/crates/agentspace-hosts/src/startlog.rs b/crates/agentspace-hosts/src/startlog.rs
-index 4fea627..710a989 100644
+index 560c9886..33d3f2f9 100644
 --- a/crates/agentspace-hosts/src/startlog.rs
 +++ b/crates/agentspace-hosts/src/startlog.rs
-@@ -121,7 +121,10 @@ fn format_line(time: i64, start: &StartAsked, above: &str) -> String {
+@@ -123,7 +123,10 @@ fn format_line(time: i64, start: &StartAsked, above: &str) -> String {
  /// Opens the log for append, sharing read, write and delete, making it, and its folder before it,
  /// when missing.
  fn open(home: &Path) -> std::io::Result<File> {
@@ -12,5 +12,5 @@ index 4fea627..710a989 100644
 +        |dir| std::path::Path::new(&dir).join("start.log"),
 +    );
      let mut options = OpenOptions::new();
-     options.append(true).create(true);
-     #[cfg(windows)]
+     // Each of these only gives the options back.
+     let _ = options.append(true).create(true);

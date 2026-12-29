@@ -3,7 +3,7 @@
 //! test is every system's, so it takes the reader without the rest of `common`.
 
 #[path = "common/provlog.rs"]
-mod provlog;
+pub mod provlog;
 #[path = "common/times.rs"]
 mod times;
 

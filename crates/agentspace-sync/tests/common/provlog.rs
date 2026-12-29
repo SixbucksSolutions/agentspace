@@ -6,7 +6,10 @@
 //! lines alone (pin P37), `seconds`, a whole number, on every `done` line and, from the host, on a `setup part`
 //! line, which alone has a `name`, and on no other, from v1.19 (D244 B3, B10). The log holds the run's own lines alone: the programs' output goes to
 //! the run's streams, not the log (architect, 2026-11-21, for v0.07-T03).
-#![allow(dead_code)]
+#![allow(
+    dead_code,
+    reason = "Each test program that has it reads only some fields of a line, or no log at all"
+)]
 
 use std::fs;
 

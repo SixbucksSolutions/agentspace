@@ -206,7 +206,10 @@ fn run(
 
 /// Does `what` to `plan`'s host, whose access is made and whose instance `id` was found ready
 /// ([`crate::setup::set_up`]). There is no run log.
-#[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "Three of them change from host to host, and the others are the whole command's"
+)]
 pub(crate) fn do_to(
     what: What,
     ctx: &Context,

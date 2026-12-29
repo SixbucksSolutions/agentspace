@@ -9,6 +9,13 @@
 //! Every method connects for itself, so no COM call is made before the first one a mode needs:
 //! a real install's steps 1 and 2 finish before this module is touched.
 
+#![expect(
+    unsafe_code,
+    reason = "Task Scheduler is reached through COM, whose calls are all unsafe"
+)]
+// An answer dropped here says so by `let _`, since a Windows call can fail and nothing else tells.
+#![warn(unused_results)]
+
 use crate::definition::{TASK_NAME, TaskDefinition, TriggerInfo, TriggerKind};
 use crate::flow::{TaskState, TaskStore};
 use windows::Win32::Foundation::{VARIANT_BOOL, VARIANT_FALSE, VARIANT_TRUE};
@@ -250,7 +257,8 @@ fn register(
             kinds.logon_type,
             &VARIANT::default(),
         )?;
-        registered.Run(&VARIANT::default())?;
+        // A start that fails is the error; the running task it gives is not needed.
+        let _ = registered.Run(&VARIANT::default())?;
     }
     Ok(())
 }

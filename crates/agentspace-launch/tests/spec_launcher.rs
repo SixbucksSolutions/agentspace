@@ -421,7 +421,7 @@ fn the_claim_makes_at_most_one_holder_when_launchers_and_the_pass_race_for_a_req
         // Let a holder, if one was started, write its line; then look again for a second. The
         // wait ends at the line, so its bound only matters when a holder starts slowly, as on a
         // loaded laptop, where 3 seconds can be too short for a process to start (#0189).
-        let expected = if pass_claimed { 0 } else { 1 };
+        let expected = usize::from(!pass_claimed);
         let _ = wait_for(HOLDER_LINE_BOUND, || {
             (starts(&req) >= expected).then_some(())
         });

@@ -14,7 +14,10 @@
 //! desktop and waits for OK. The starts run on a thread of their own, and the test fails when they
 //! have not all answered within [`BOUND`]; the process then ends, and the waiting thread with it.
 #![cfg(windows)]
-#![allow(unsafe_code)]
+#![expect(
+    unsafe_code,
+    reason = "Each start is made with Windows' error boxes on, which only an unsafe call can do"
+)]
 
 mod common;
 

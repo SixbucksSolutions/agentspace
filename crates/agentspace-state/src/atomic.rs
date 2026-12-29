@@ -2,7 +2,6 @@
 //! Replacing a file, says, over the same temporary-file and replace layer as the lease state file.
 
 use crate::sys::{self, ReplaceFailure};
-use std::ffi::OsString;
 use std::fmt;
 use std::fs::{self, File};
 use std::io::{self, Write};
@@ -132,7 +131,7 @@ fn create_temp(
 ) -> io::Result<(PathBuf, File)> {
     let mut last = io::Error::other("no temporary file name was free");
     for _ in 0..8 {
-        let mut temp_name: OsString = name.to_os_string();
+        let mut temp_name = name.to_os_string();
         temp_name.push(format!(".{:032x}.tmp", random_bits()));
         let temp = path.with_file_name(temp_name);
         match create(&temp) {
@@ -215,7 +214,10 @@ pub(crate) type CreateTemp = dyn Fn(&Path) -> io::Result<File>;
 /// [`write_atomically`], with the temporary file made by `create` in place of
 /// `sys::create_temp_file`. Every other rule of [`write_atomically`] holds, the temporary file's
 /// deletion on a failure included.
-#[cfg_attr(not(windows), allow(dead_code))]
+#[cfg_attr(
+    not(windows),
+    expect(dead_code, reason = "A file is made owner-only on Windows alone")
+)]
 pub(crate) fn write_atomically_creating(
     path: &Path,
     bytes: &[u8],
@@ -857,10 +859,10 @@ mod tests {
         let dir = folder("tempname");
         let file = dir.join("leases.json");
         let name = file.file_name().unwrap();
-        let (one, _a) = create_temp(&file, name, &sys::create_temp_file).unwrap();
-        let (two, _b) = create_temp(&file, name, &sys::create_temp_file).unwrap();
+        let (one, a) = create_temp(&file, name, &sys::create_temp_file).unwrap();
+        let (two, b) = create_temp(&file, name, &sys::create_temp_file).unwrap();
         let text = one.file_name().unwrap().to_string_lossy().into_owned();
-        drop((_a, _b));
+        drop((a, b));
         let _ = fs::remove_dir_all(&dir);
         let hex = text
             .strip_prefix("leases.json.")

@@ -12,6 +12,8 @@
 //!   the key it is creating.
 //! - **A function here MUST NOT write to stdout or stderr, and MUST NOT panic on bad input.**
 
+#![warn(unused_results)]
+
 use std::ffi::c_void;
 use std::os::windows::ffi::OsStrExt;
 use std::path::Path;
@@ -66,7 +68,8 @@ impl Drop for LocalMem {
             // SAFETY: the pointer came from an API documented to return LocalAlloc memory, and it
             // is freed once, here.
             unsafe {
-                LocalFree(self.0);
+                // A block that could not be freed is a few bytes until the program ends.
+                let _ = LocalFree(self.0);
             }
         }
     }
@@ -79,7 +82,8 @@ impl Drop for Token {
     fn drop(&mut self) {
         // SAFETY: the handle was opened by OpenProcessToken and is closed once, here.
         unsafe {
-            CloseHandle(self.0);
+            // A handle that did not close goes with the process, and a drop can tell nobody.
+            let _ = CloseHandle(self.0);
         }
     }
 }
@@ -166,7 +170,8 @@ fn lookup(sid: PSID) -> Option<(String, String)> {
     let mut kind: SID_NAME_USE = 0;
     // SAFETY: null buffers of length 0 ask only for the sizes, as the API documents.
     unsafe {
-        LookupAccountSidW(
+        // It always fails, for want of room, and `name_len` says below whether it knew the account.
+        let _ = LookupAccountSidW(
             null(),
             sid,
             null_mut(),
@@ -181,7 +186,15 @@ fn lookup(sid: PSID) -> Option<(String, String)> {
     }
     let mut name = vec![0u16; name_len as usize + 1];
     let mut domain = vec![0u16; domain_len as usize + 1];
+    #[expect(
+        clippy::cast_possible_truncation,
+        reason = "One more than the length that Windows gave as a u32, for a name of some letters"
+    )]
     let mut name_len = name.len() as u32;
+    #[expect(
+        clippy::cast_possible_truncation,
+        reason = "One more than the length that Windows gave as a u32, for a domain of some letters"
+    )]
     let mut domain_len = domain.len() as u32;
     // SAFETY: each buffer holds the number of units its length says.
     let ok = unsafe {
@@ -239,11 +252,15 @@ fn raw_aces(acl: *mut ACL) -> Result<Vec<RawAce>, String> {
         AclBytesInUse: 0,
         AclBytesFree: 0,
     };
+    #[expect(
+        clippy::cast_possible_truncation,
+        reason = "ACL_SIZE_INFORMATION is 12 bytes"
+    )]
     // SAFETY: `acl` is a valid list, and `info` is the structure this class fills.
     let ok = unsafe {
         GetAclInformation(
             acl,
-            (&mut info as *mut ACL_SIZE_INFORMATION).cast(),
+            (&raw mut info).cast(),
             std::mem::size_of::<ACL_SIZE_INFORMATION>() as u32,
             AclSizeInformation,
         )
@@ -307,7 +324,8 @@ impl Host for Windows {
         let mut needed: u32 = 0;
         // SAFETY: a null buffer of length 0 asks only for the size, as the API documents.
         unsafe {
-            GetTokenInformation(token.0, TokenUser, null_mut(), 0, &mut needed);
+            // It always fails, for want of room, and `needed` says below whether it gave the size.
+            let _ = GetTokenInformation(token.0, TokenUser, null_mut(), 0, &mut needed);
         }
         if needed == 0 {
             return Err(last_error_text());
@@ -352,12 +370,16 @@ impl Host for Windows {
         let token = open_token()?;
         let mut elevation = TOKEN_ELEVATION { TokenIsElevated: 0 };
         let mut returned: u32 = 0;
+        #[expect(
+            clippy::cast_possible_truncation,
+            reason = "TOKEN_ELEVATION is 4 bytes"
+        )]
         // SAFETY: `elevation` is the structure this class fills, and its size is given.
         let ok = unsafe {
             GetTokenInformation(
                 token.0,
                 TokenElevation,
-                (&mut elevation as *mut TOKEN_ELEVATION).cast(),
+                (&raw mut elevation).cast(),
                 std::mem::size_of::<TOKEN_ELEVATION>() as u32,
                 &mut returned,
             )
@@ -369,6 +391,7 @@ impl Host for Windows {
             return Ok(false);
         }
         let mut sid = [0u64; MAX_SID_SIZE.div_ceil(8)];
+        #[expect(clippy::cast_possible_truncation, reason = "The constant is 68")]
         let mut size = MAX_SID_SIZE as u32;
         // SAFETY: the buffer holds `size` bytes, enough for any SID.
         let ok = unsafe {
@@ -509,6 +532,10 @@ fn lock_alone(path: &Path, user_sid: &str, flags: u32) -> Result<(), String> {
     // A u32 buffer keeps the list 4-byte aligned, as InitializeAcl needs.
     let mut words = vec![0u32; bytes.div_ceil(4)];
     let acl: *mut ACL = words.as_mut_ptr().cast();
+    #[expect(
+        clippy::cast_possible_truncation,
+        reason = "A list of one entry with one SID is at most 84 bytes"
+    )]
     let size = (words.len() * 4) as u32;
     // SAFETY: the buffer is `size` bytes long and aligned.
     if unsafe { InitializeAcl(acl, size, ACL_REVISION) } == 0 {

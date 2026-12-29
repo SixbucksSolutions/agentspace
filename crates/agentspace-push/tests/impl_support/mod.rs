@@ -9,7 +9,11 @@
 //! throwaway home. A test here never runs the real ssh, never reads the real `LOCALAPPDATA` and
 //! never reaches a box. It stops only processes that its own stand-in started.
 #![cfg(windows)]
-#![allow(dead_code, unsafe_code)]
+#![expect(
+    dead_code,
+    unsafe_code,
+    reason = "Each test program uses only a part of this file, which calls DPAPI and reads process times"
+)]
 
 use agentspace_push::{Context, Say};
 use std::cell::RefCell;

@@ -12,7 +12,10 @@
 //!   whether a request carried exactly `Bearer <token>`.
 //! - A test MUST NOT read Terry's receipt, credential or board.
 
-#![allow(dead_code)]
+#![allow(
+    dead_code,
+    reason = "The proxy, the read and the stand-in tests each use another part of this board"
+)]
 
 use agentspace_board::{BoardError, Epic, read_epic};
 use agentspace_push::{Context, StdFiles, Unprotect, Zeroizing};
@@ -696,7 +699,10 @@ fn reply(stream: &mut TcpStream, answer: &Answer, shared: &Shared) {
     }
 }
 
-#[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "They are the fields of the one script step that asks for a big answer"
+)]
 fn big(
     stream: &mut TcpStream,
     shared: &Shared,
@@ -749,8 +755,8 @@ fn big(
         let ok = if chunked {
             stream
                 .write_all(format!("{n:x}\r\n").as_bytes())
-                .and_then(|_| stream.write_all(&block))
-                .and_then(|_| stream.write_all(b"\r\n"))
+                .and_then(|()| stream.write_all(&block))
+                .and_then(|()| stream.write_all(b"\r\n"))
         } else {
             stream.write_all(&block)
         };

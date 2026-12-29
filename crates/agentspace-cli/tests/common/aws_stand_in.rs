@@ -17,7 +17,10 @@
 //! The unit tests include this file too (`src/commands/tests.rs`), and so do the EC2 driver's
 //! (`agentspace-driver-ec2/tests/sign_in.rs`), so it uses nothing but `std`.
 
-#![allow(dead_code)]
+#![allow(
+    dead_code,
+    reason = "Built into the unit tests, the tests of the program and the driver's, none of which needs all of it"
+)]
 
 use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};

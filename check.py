@@ -320,6 +320,7 @@ CHECKS: tuple[Check, ...] = (
     Check("unit lint", "unit", unit_lint, only="linux", whole=True),
     # Not `cargo fmt --all`, whose one command is too long for Windows in a deep folder (#0288).
     Check("rust format", "rust", "rustfmt --check --edition 2024 {files}"),
+    Check("rust lint", "rust", "python -I {home}/scripts/lint-rust.py --root .", whole=True),
     Check("powershell lint", "powershell", powershell_lint),
     Check("powershell aliases", "powershell", "pwsh -NoProfile -File {home}/scripts/check-alias-names.ps1 {files}"),
     Check(

@@ -89,7 +89,10 @@ mod credential;
 // other system `other.rs` stands in, which is NOT THE CONTRACT'S: it exists so that the crate
 // builds and its portable logic is tested on Linux.
 #[cfg(windows)]
-#[allow(unsafe_code)]
+#[expect(
+    unsafe_code,
+    reason = "Windows has no safe call for DPAPI, for the end of a whole process tree or for what a pipe holds"
+)]
 #[path = "win.rs"]
 mod platform;
 #[cfg(not(windows))]
@@ -257,8 +260,10 @@ fn unix_now() -> i64 {
 pub struct GithubSeam<'a> {
     /// The reader, `agentspace_state::github_token`'s signature: the home folder (`ctx.home`) and
     /// the host's project. Called at most once per push, whatever the host's platform.
-    // The pinned signature, written out whole (api.md for #0491), so no alias names it.
-    #[allow(clippy::type_complexity)]
+    #[expect(
+        clippy::type_complexity,
+        reason = "The pinned signature, written out whole (api.md for #0491), so no alias names it"
+    )]
     pub read: &'a dyn Fn(&Path, &str) -> Result<Option<GithubToken>, StateFailure>,
     /// Now, as UTC Unix seconds, for G7's age.
     pub now: &'a dyn Fn() -> i64,
@@ -756,7 +761,10 @@ pub fn push_with_host(
 /// `AGENTSPACE_TIMEZONE`'s value in its place (operator.md, The token push to a Windows host),
 /// asked only for a host whose platform takes it. The platform is picked by
 /// `agentspace_platforms::for_platform` from the host's name.
-#[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "What `push_with_host` takes, in its order, and the zone, which only a Windows host asks for"
+)]
 pub fn push_with_host_zone(
     ctx: &Context,
     say: &dyn Say,
@@ -807,7 +815,10 @@ pub fn push_with_host_zone(
 ///
 /// The host's project's GitHub token is read with the real reader and the system clock
 /// ([`push_on_with_github`]).
-#[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "What `push_with_host_zone` takes, and the platform that it finds from the name of the host"
+)]
 pub fn push_on(
     ctx: &Context,
     say: &dyn Say,
@@ -858,7 +869,10 @@ pub fn push_on(
 ///   [`TIMED_OUT`], and [`COULD_NOT_SEND`] for a remote half that cannot be built or an ssh that
 ///   cannot be started. A confirmed hash covers the token, so [`zone_not_taken`] and a stamp that
 ///   cannot be written are not followed by it.
-#[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "What `push_on` takes, in its order, and the reader of the GitHub token, which a test gives its own of"
+)]
 pub fn push_on_with_github(
     ctx: &Context,
     say: &dyn Say,
@@ -946,12 +960,11 @@ pub fn push_on_with_github(
     }
     // The remote half is the platform's row on every platform, both Linux ones included: the
     // seam's text, byte for byte what the push sent before v0.12 on Linux (pin P1 of v0.12-T03).
-    let command = match platform
+    let Ok(command) = platform
         .push_script(&zone)
         .and_then(|script| platform.remote_command(&script))
-    {
-        Ok(command) => command,
-        Err(_) => return failed(COULD_NOT_SEND, Outcome::CouldNotSend),
+    else {
+        return failed(COULD_NOT_SEND, Outcome::CouldNotSend);
     };
     let args = ssh_args(alias, &command);
     let args: Vec<&str> = args.iter().map(String::as_str).collect();

@@ -4010,7 +4010,7 @@ fn a_connection_file_that_cannot_be_written_leaves_no_ssh() {
 // The stand-in
 // ---------------------------------------------------------------------------------------------
 
-const STANDIN: &str = r##"
+const STANDIN: &str = r#"
 use std::fs;
 use std::io::{BufRead, Read, Write};
 use std::net::{TcpListener, TcpStream};
@@ -4446,4 +4446,4 @@ fn viewer(args: &[String]) {
     event("viewer-end", "");
     std::process::exit(number("viewer.cfg", "code").unwrap_or(0) as i32);
 }
-"##;
+"#;

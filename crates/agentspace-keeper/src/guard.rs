@@ -18,6 +18,10 @@
 //! program and never waits for it, tracks it, reads `guard.log` or learns how it exited. The idle
 //! check is the one exception, and it is `idle`'s, never this module's (D130).
 
+// The answers dropped here, outside the tests: the thread of a start, which is never joined, and the
+// options that open the lock, which give themselves again.
+#![warn(unused_results)]
+
 #[cfg(test)]
 #[path = "../../agentspace-hosts/tests/common/free_within.rs"]
 mod free_within;
@@ -181,7 +185,7 @@ impl GuardStarter for DetachGuard {
             .map(|(n, v)| ((*n).to_string(), (*v).to_os_string()))
             .collect();
         let (answer, receive) = mpsc::channel();
-        std::thread::Builder::new()
+        let _ = std::thread::Builder::new()
             .name("agentspace-keeper-guard-start".to_string())
             .spawn(move || {
                 let args: Vec<&str> = args.iter().map(String::as_str).collect();
@@ -235,11 +239,11 @@ fn detach_error(error: &str, bound: Duration) -> String {
 /// closed before this returns (keeper.md, guard.lock: tried, never held).
 fn try_guard_lock_once(path: &Path) -> GuardLockTry {
     let mut options = OpenOptions::new();
-    options.read(true).write(true).create(false);
+    let _ = options.read(true).write(true).create(false);
     #[cfg(windows)]
     {
         use std::os::windows::fs::OpenOptionsExt;
-        options.share_mode(0);
+        let _ = options.share_mode(0);
     }
     match options.open(path) {
         Ok(file) => free_unless_locked(file),
@@ -529,7 +533,7 @@ mod tests {
                     .strip_prefix("AGENTSPACE_")
                     .and_then(|w| w.strip_suffix("_CMD"));
                 if middle.is_some_and(|m| !m.is_empty() && !m.starts_with('_')) {
-                    named.insert(word);
+                    let _ = named.insert(word);
                 }
             }
         }

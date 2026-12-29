@@ -5,6 +5,9 @@ edition.workspace = true
 description = "Starting a program that outlives the call: WMI's Win32_Process.Create (docs/driver.md, Starting a provisioning run; D48, D55)"
 publish = false
 
+[lints]
+workspace = true
+
 [lib]
 name = "agentspace_detach"
 path = "src/lib.rs"

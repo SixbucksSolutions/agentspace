@@ -64,6 +64,9 @@
 //! or stdout, and carry UTC times, counts and project, platform or host names only: never a lease
 //! ID, an alias or a path.
 
+// The answers dropped here are builders, of a command and of open options: each gives itself again.
+#![warn(unused_results)]
+
 use crate::args::is_batch;
 use crate::guard::{NO_INTERPRETER, full, non_empty};
 use crate::log::reason_text;
@@ -417,7 +420,7 @@ impl IdleRunner for ProcessIdleRunner {
     fn run(&self, call: &IdleCall) -> Result<IdleRun, IdleRunError> {
         let IdleCall { program, args, .. } = *call;
         let mut cmd = Command::new(program);
-        cmd.current_dir(call.cwd).envs(call.env.iter().copied());
+        let _ = cmd.current_dir(call.cwd).envs(call.env.iter().copied());
         if is_cmd_form(program, args) {
             let Some(line) = cmd_line(&args[2..]) else {
                 return Err(IdleRunError::CannotStart(
@@ -429,17 +432,18 @@ impl IdleRunner for ProcessIdleRunner {
             #[cfg(windows)]
             {
                 use std::os::windows::process::CommandExt;
-                cmd.raw_arg("/d").raw_arg("/c").raw_arg(line);
+                let _ = cmd.raw_arg("/d").raw_arg("/c").raw_arg(line);
             }
             #[cfg(not(windows))]
             {
                 let _ = line;
-                cmd.args(args);
+                let _ = cmd.args(args);
             }
         } else {
-            cmd.args(args);
+            let _ = cmd.args(args);
         }
-        cmd.stdin(Stdio::null())
+        let _ = cmd
+            .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
         #[cfg(windows)]
@@ -450,7 +454,7 @@ impl IdleRunner for ProcessIdleRunner {
             const CREATE_NO_WINDOW: u32 = 0x0800_0000;
             /// `CREATE_SUSPENDED`: the child runs only once it is in its job (J1).
             const CREATE_SUSPENDED: u32 = 0x0000_0004;
-            cmd.creation_flags(CREATE_NO_WINDOW | CREATE_SUSPENDED);
+            let _ = cmd.creation_flags(CREATE_NO_WINDOW | CREATE_SUSPENDED);
         }
         // The job is made first, so a job that cannot be made starts nothing. It is dropped, and
         // its handle closed, when the run returns, which ends any process still in it.
@@ -716,12 +720,12 @@ pub(crate) fn write_line(state_dir: &Path, clock: &dyn Clock, text: &str) -> boo
 
 fn open_append(path: &Path) -> io::Result<fs::File> {
     let mut options = OpenOptions::new();
-    options.append(true).create(true);
+    let _ = options.append(true).create(true);
     #[cfg(windows)]
     {
         use std::os::windows::fs::OpenOptionsExt;
         // FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE.
-        options.share_mode(0x1 | 0x2 | 0x4);
+        let _ = options.share_mode(0x1 | 0x2 | 0x4);
     }
     options.open(path)
 }

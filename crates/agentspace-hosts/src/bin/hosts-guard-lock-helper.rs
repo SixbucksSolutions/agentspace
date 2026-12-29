@@ -5,6 +5,12 @@
 //! line to stderr and exits 2. This is a program, not a library, so it MAY write to stdout and
 //! stderr.
 
+#![expect(
+    clippy::print_stdout,
+    clippy::print_stderr,
+    reason = "A test helper, whose one word on stdout tells the test that the guard's lock is held"
+)]
+
 use std::io::Write;
 use std::path::PathBuf;
 use std::process::ExitCode;

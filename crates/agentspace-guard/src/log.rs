@@ -12,6 +12,9 @@
 //! <path>: <error>.` and its exit status. A dropped line MUST NOT change anything the run decided
 //! or did.
 
+// Only the options that open the log give an answer that is dropped here: themselves again.
+#![warn(unused_results)]
+
 use std::cell::RefCell;
 use std::fs::OpenOptions;
 use std::io::Write;
@@ -155,12 +158,12 @@ impl GuardLog {
 /// when missing, and writes `bytes` in one write.
 fn append(home: &Path, path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     let mut options = OpenOptions::new();
-    options.append(true).create(true);
+    let _ = options.append(true).create(true);
     #[cfg(windows)]
     {
         use std::os::windows::fs::OpenOptionsExt;
         // FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE.
-        options.share_mode(1 | 2 | 4);
+        let _ = options.share_mode(1 | 2 | 4);
     }
     let mut file = match options.open(path) {
         Ok(file) => file,

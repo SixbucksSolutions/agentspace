@@ -3,6 +3,9 @@
 //! Each `unsafe` block is one Win32 or ntdll call, given buffers this module owns and handles it
 //! holds open, and every handle it opens is an `OwnedHandle`, closed when dropped.
 
+// An answer dropped here says so by `let _`, since a Windows call can fail and nothing else tells.
+#![warn(unused_results)]
+
 use crate::process::{self, Entry, Os, Timing};
 use agentspace_keeper_api::{HolderRecord, Matcher, Processes, Query, Stopped};
 use std::ffi::OsString;
@@ -440,6 +443,10 @@ fn unicode_string_text(buf: &[u64]) -> Option<String> {
     if at % 2 != 0 || at.checked_add(len)? > bytes || len % 2 != 0 {
         return None;
     }
+    #[expect(
+        clippy::cast_ptr_alignment,
+        reason = "`at` was found even just above, so a u16 can be read there"
+    )]
     // SAFETY: the `len` bytes at offset `at` lie inside `buf`, as checked just above, and `at` is
     // even in a buffer aligned to 8 bytes, so they are `len / 2` aligned UTF-16 units. They are
     // read through `buf`'s own pointer, never through the one Windows wrote.

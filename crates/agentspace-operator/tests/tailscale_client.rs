@@ -7,7 +7,6 @@
 //! **A test MUST NOT print a secret, an output or a captured environment.** Every assertion here reports
 //! a mismatch by its message alone. Storing one and reading it back needs DPAPI, so that case is Windows'
 //! alone. No case reaches Tailscale: the command asks it nothing.
-#![allow(dead_code)]
 
 #[path = "common/cli.rs"]
 mod cli;

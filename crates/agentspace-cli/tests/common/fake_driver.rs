@@ -12,7 +12,10 @@
 //! the tests of the front (E0.05-T01-S01), which share `common/mod.rs`, need none of its
 //! dependencies.
 
-#![allow(dead_code)]
+#![allow(
+    dead_code,
+    reason = "A test program scripts only the answers of the driver that its own commands ask for"
+)]
 
 use agentspace_driver_api::{
     Context, Driver, Failure, LeaseRef, PendingCheck, PlaceRequest, Placed, ProjectCheck, Reason,

@@ -292,8 +292,10 @@ impl ReadOnly {
 }
 
 impl Drop for ReadOnly {
-    // This file builds on Windows only, where clearing the attribute opens no file to others.
-    #[allow(clippy::permissions_set_readonly_false)]
+    #[expect(
+        clippy::permissions_set_readonly_false,
+        reason = "This file builds on Windows only, where clearing the attribute opens no file to others"
+    )]
     fn drop(&mut self) {
         if let Ok(m) = std::fs::metadata(&self.0) {
             let mut perms = m.permissions();

@@ -16,7 +16,6 @@ mod impl_support;
 use agentspace_push::{Outcome, push_to_host_using, push_using_with_host, stamp_path_for};
 use impl_support::{ALIAS, CONTENT, INSTANCE, Lines, PUSH_HOST, Sandbox};
 use sha2::{Digest, Sha256};
-use std::path::PathBuf;
 
 const NEW_YORK: &str = "America/New_York";
 const OTHER_INSTANCE: &str = "i-0fedcba9876543210";
@@ -209,7 +208,7 @@ fn a_started_host_is_pushed_to_when_the_instance_the_zone_or_the_token_changed()
 fn a_hosts_push_reads_its_own_stamp_and_a_start_of_it_adds_nothing() {
     let sb = rig();
     let ctx = sb.context();
-    let host_stamp: PathBuf = stamp_path_for(&ctx, "orchard");
+    let host_stamp = stamp_path_for(&ctx, "orchard");
     std::fs::create_dir_all(host_stamp.parent().unwrap()).unwrap();
     std::fs::write(&host_stamp, stamp_bytes(INSTANCE, NEW_YORK)).unwrap();
     // swimcoach's stamp is absent, so it would be due if it were consulted.

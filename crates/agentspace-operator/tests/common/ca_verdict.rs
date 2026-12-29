@@ -13,7 +13,10 @@
 //! **No Windows dependency.** The judgment reads an exit code and text alone, so it is shown on
 //! planted outputs by `tests/ca_verdict.rs`, on Linux as on Windows, and no elevated run is asked
 //! of anyone.
-#![allow(dead_code)]
+#![allow(
+    dead_code,
+    reason = "Most programs ask it one thing about one run of `ca`, and only its own test asks it all"
+)]
 
 /// `ca`'s refusal from an elevated process, exactly as the operator prints it. agentspace-ca's
 /// `create` returns it as the failure's whole message when the process is elevated, or when its

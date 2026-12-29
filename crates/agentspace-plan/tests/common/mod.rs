@@ -4,7 +4,10 @@
 //! builder here makes a document as `plan.input.schema.json` shapes it; a test that wants a
 //! refused document edits the value it gets back.
 
-#![allow(dead_code)]
+#![allow(
+    dead_code,
+    reason = "Each test of the plan makes other documents with these builders"
+)]
 
 use agentspace_plan::Plan;
 use serde_json::{Value, json};

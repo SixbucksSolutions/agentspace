@@ -13,7 +13,7 @@
 //! RFC 2119 keywords, and the capitals are load-bearing.
 //!
 //! - **The driver MUST NOT read an environment variable, write to stdout or stderr, or prompt.**
-//!   Everything it needs comes in the [`Context`](agentspace_driver_api::Context), or, for the
+//!   Everything it needs comes in the [`Context`], or, for the
 //!   sign-in check, through the CLI's own variable lookup.
 //! - **A message MUST NOT name the driver, its backend, or a path** (D1), except a home-relative
 //!   leftover, or an alias file outside the home folder named as `the host alias file <alias>`.

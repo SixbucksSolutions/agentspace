@@ -12,7 +12,10 @@
 //! `use_real_lock` makes the try the crate's real one, over files of the throwaway home: a test
 //! then holds `guard.lock` from a second handle, or puts a folder at its path.
 
-#![allow(dead_code)]
+#![allow(
+    dead_code,
+    reason = "Only the tests of the guard's start ask what this fake recorded"
+)]
 
 use agentspace_detach::NoDetach;
 use agentspace_keeper::{DetachGuard, GuardLockTry, GuardStarter};

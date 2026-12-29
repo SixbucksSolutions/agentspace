@@ -6,6 +6,10 @@ publish = false
 
 # Portable: no Windows code and no file access (D81). The plan document is checked here, its peak
 # counted and its size picked; the lease CLI reads the file and frames the messages.
+
+[lints]
+workspace = true
+
 [dependencies]
 # preserve_order keeps the document's members in the order the plan writes them, for the record
 # (Plan::document). The version agentspace-state already uses.

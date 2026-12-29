@@ -22,7 +22,7 @@ mod lease;
 mod operator;
 
 #[cfg(windows)]
-#[allow(unsafe_code)]
+#[expect(unsafe_code, reason = "The one module that calls Windows")]
 #[path = "win.rs"]
 mod platform;
 

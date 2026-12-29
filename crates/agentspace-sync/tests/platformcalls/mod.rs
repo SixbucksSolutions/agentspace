@@ -12,7 +12,10 @@
 //! The keyed entry points are called only through [`Rig`]'s methods in this file, so a change to
 //! their signatures changes this file and no test.
 #![cfg(windows)]
-#![allow(dead_code)]
+#![expect(
+    dead_code,
+    reason = "Each test program of a host on another platform takes it whole, and needs only its own command's calls"
+)]
 
 use agentspace_hosts::HostKey;
 use agentspace_operator_api::Failure;

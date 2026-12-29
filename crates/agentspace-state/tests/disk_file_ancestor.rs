@@ -49,7 +49,7 @@ fn cases(root: &Path) -> (PathBuf, [PathBuf; 2]) {
 fn nothing_created(root: &Path, f: &Path, dirs: &[PathBuf]) {
     assert_eq!(std::fs::read(f).unwrap(), b"x");
     for d in dirs {
-        assert!(!d.exists(), "{d:?} must not exist");
+        assert!(!d.exists(), "{} must not exist", d.display());
     }
     let names: Vec<_> = std::fs::read_dir(root)
         .unwrap()

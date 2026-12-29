@@ -13,7 +13,14 @@
 //!   the process ID its parent stand-in wrote, at once, and held by the handle.
 //! - **No test prints a command line or an environment value.**
 #![cfg(windows)]
-#![allow(dead_code, unsafe_code)]
+#![allow(
+    dead_code,
+    reason = "One release test needs a chain of clients and the next one client, so none uses all of this"
+)]
+#![expect(
+    unsafe_code,
+    reason = "A client is held and ended by its handle, since its ID alone can come to name another"
+)]
 
 use std::collections::hash_map::RandomState;
 use std::fs;

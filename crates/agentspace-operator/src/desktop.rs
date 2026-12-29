@@ -1063,7 +1063,9 @@ impl Connection<'_> {
             Some([one, two]) => vec![SHA1_TITLE.to_string(), one, two, COMPARE.to_string()],
             None => vec![NO_FINGERPRINT.to_string()],
         };
-        lines.iter().for_each(|line| self.parts.report.report(line));
+        for line in &lines {
+            self.parts.report.report(line);
+        }
         Ok(())
     }
 

@@ -412,7 +412,6 @@ pub fn release_pausing(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::fs;
 
     const ID: &str = "3f2a9c1e-5b7d-4a60-8c11-0d2e4f6a8b90";
     const OTHER: &str = "aaaaaaaa-5b7d-4a60-8c11-0d2e4f6a8b90";
@@ -431,7 +430,7 @@ mod tests {
         }
     }
 
-    fn req<'a>(id: &'a str) -> PlaceRequest<'a> {
+    fn req(id: &str) -> PlaceRequest<'_> {
         PlaceRequest {
             id,
             project: "swim",

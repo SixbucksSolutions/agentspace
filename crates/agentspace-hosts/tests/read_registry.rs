@@ -705,7 +705,7 @@ fn reading_takes_no_lock_so_it_works_while_the_lock_is_held() {
 
 #[test]
 fn a_record_is_a_plain_value_that_compares_by_content() {
-    let a: Hosts = swimcoach_only();
+    let a = swimcoach_only();
     let b = read_text(ONE_RECORD).unwrap();
     assert_eq!(a, b);
     assert_ne!(

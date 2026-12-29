@@ -4,7 +4,6 @@
 //!
 //! RFC 2119 keywords, and the capitals are load-bearing. Every account and name is made up, and every
 //! answer of AWS's is a stand-in's.
-#![allow(dead_code)]
 
 #[path = "common/cli.rs"]
 mod cli;

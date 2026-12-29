@@ -25,3 +25,10 @@ enabled = false
 
 [schema.format.rules.table-keys-order]
 enabled = false
+
+# Tombi has no schema of the lint tables without the network, and says so as a warning. Cargo itself reads their rules and
+# levels, and `rust lint` reports what it does not know (#0669).
+[[schemas]]
+root = "workspace.lints"
+path = ".tombi-any.json"
+include = ["Cargo.toml"]

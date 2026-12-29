@@ -48,7 +48,6 @@ fn lease_bytes(s: &Scratch, id: &str) -> Vec<u8> {
 
 fn set_readonly(p: &Path, on: bool) {
     let mut perm = fs::metadata(p).unwrap().permissions();
-    #[allow(clippy::permissions_set_readonly_false)]
     perm.set_readonly(on);
     fs::set_permissions(p, perm).unwrap();
 }

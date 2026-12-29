@@ -215,16 +215,13 @@ fn ancestors<T: ProcessTable>(t: &T, list: &[Entry]) -> Vec<Spared<T::Handle>> {
                 break;
             }
         };
-        let created = match t.created(&h) {
-            Ok(c) => c,
-            Err(_) => {
-                out.push(Spared {
-                    pid,
-                    created: None,
-                    _handle: Some(h),
-                });
-                break;
-            }
+        let Ok(created) = t.created(&h) else {
+            out.push(Spared {
+                pid,
+                created: None,
+                _handle: Some(h),
+            });
+            break;
         };
         if created > below {
             break;
@@ -512,15 +509,12 @@ pub(crate) fn end_clients<T: ProcessTable, C: Clock>(
     let mut spared_trees: Vec<Vec<Node<T::Handle>>> = Vec::new();
     let mut unopened: Vec<(Identity, Vec<Identity>)> = Vec::new();
     for (id, look, above) in tops {
-        let h = match t.open(id.pid, Access::Terminate) {
-            Ok(h) => h,
-            Err(_) => {
-                // It could not be opened to end it: gone, or a client that could not be ended.
-                if !has_exited(t, look) {
-                    unopened.push((id, above));
-                }
-                continue;
+        let Ok(h) = t.open(id.pid, Access::Terminate) else {
+            // It could not be opened to end it: gone, or a client that could not be ended.
+            if !has_exited(t, look) {
+                unopened.push((id, above));
             }
+            continue;
         };
         if check_client(t, &h, alias, in_scope) != Some(id.created) {
             // It exited, or no longer passes the rules: it is not ended, and not reported.

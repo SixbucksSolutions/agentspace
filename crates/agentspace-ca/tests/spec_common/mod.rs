@@ -23,7 +23,10 @@
 //! public key carries the made-up computer name. `masked` still reads this machine's names, only
 //! to hide them: `<user>` falls back to the token's own account name when a `CaEnv` has none.
 #![cfg(windows)]
-#![allow(dead_code)]
+#![allow(
+    dead_code,
+    reason = "Each spec test of the CA builds this file into itself, and uses the part it needs"
+)]
 
 use std::cell::RefCell;
 use std::fs;
@@ -123,7 +126,7 @@ pub mod win {
                 "A SID could not be written as text"
             );
             let s = from_wide(out);
-            LocalFree(out as *mut c_void);
+            LocalFree(out.cast::<c_void>());
             s
         }
     }
@@ -143,12 +146,12 @@ pub mod win {
             let ok = GetTokenInformation(
                 token,
                 class,
-                buf.as_mut_ptr() as *mut c_void,
+                buf.as_mut_ptr().cast::<c_void>(),
                 need,
                 &mut need,
             );
             assert!(ok != 0, "The token information could not be read");
-            let r = read(buf.as_ptr() as *const u8);
+            let r = read(buf.as_ptr().cast::<u8>());
             CloseHandle(token);
             r
         }
@@ -158,7 +161,7 @@ pub mod win {
     pub fn user_sid() -> String {
         token_query(TokenUser, |p| {
             // SAFETY: The buffer holds a TOKEN_USER that Windows filled in.
-            unsafe { sid_to_string((*(p as *const TOKEN_USER)).User.Sid) }
+            unsafe { sid_to_string((*p.cast::<TOKEN_USER>()).User.Sid) }
         })
     }
 
@@ -166,7 +169,7 @@ pub mod win {
     pub fn elevated() -> bool {
         token_query(TokenElevation, |p| {
             // SAFETY: The buffer holds a TOKEN_ELEVATION that Windows filled in.
-            unsafe { (*(p as *const TOKEN_ELEVATION)).TokenIsElevated != 0 }
+            unsafe { (*p.cast::<TOKEN_ELEVATION>()).TokenIsElevated != 0 }
         })
     }
 
@@ -234,7 +237,7 @@ pub mod win {
                 assert!(
                     GetAclInformation(
                         dacl,
-                        &mut info as *mut _ as *mut c_void,
+                        (&raw mut info).cast::<c_void>(),
                         size_of::<ACL_SIZE_INFORMATION>() as u32,
                         AclSizeInformation,
                     ) != 0
@@ -244,7 +247,7 @@ pub mod win {
                     assert!(GetAce(dacl, i, &mut ace) != 0);
                     let header = &*(ace as *const ACE_HEADER);
                     let body = &*(ace as *const ACCESS_ALLOWED_ACE);
-                    let sid = &body.SidStart as *const u32 as *mut c_void;
+                    let sid = (&raw const body.SidStart).cast::<c_void>().cast_mut();
                     aces.push(Ace {
                         sid: sid_to_string(sid),
                         allow: header.AceType == 0,
@@ -291,7 +294,7 @@ pub mod win {
             );
             assert!(ok != 0, "The access rules could not be written as SDDL");
             let s = from_wide(text);
-            LocalFree(text as *mut c_void);
+            LocalFree(text.cast::<c_void>());
             LocalFree(sd);
             s
         }
@@ -679,11 +682,10 @@ pub fn same_for(actual: impl AsRef<str>, expected: impl AsRef<str>, what: impl s
         what => format!("{what}: "),
     };
     let (shown, wanted) = (masked(actual), masked(expected));
-    if shown == wanted {
-        panic!(
-            "{what}The two texts differ only in what is hidden: a name or a path of this machine's"
-        );
-    }
+    assert!(
+        shown != wanted,
+        "{what}The two texts differ only in what is hidden: a name or a path of this machine's"
+    );
     panic!("{what}The text is not the one expected.\n  Actual:   {shown}\n  Expected: {wanted}");
 }
 

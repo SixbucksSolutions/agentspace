@@ -1815,7 +1815,8 @@ class Host(Lab):
                      "shutil.copy(%r, re.search(\"-OutFile '([^']+)'\", sys.argv[-1])[1])\n" % ("/archive/" + sha + ".zip", made_up))
         self.program("fake/cargo", "#!/usr/bin/python3 -I\nimport os, sys\nassert sys.argv[1:] == ['xtask', 'dist']\n"
                      "os.makedirs('target/dist')\nfor n in %r:\n    open('target/dist/' + n, 'w').write(n + open('x.txt').read())\n"
-                     "open(%r, 'a').write('built\\n')\n" % (HOST_PROGRAMS, self.events))
+                     "open(%r, 'a').write('built, warnings ' + os.environ.get('CARGO_BUILD_WARNINGS', 'as set') + '\\n')\n"
+                     % (HOST_PROGRAMS, self.events))
 
         def tree(name, *more, sha=sha):
             return self.run_program(self.host_argv("tree", "--name", name, "--sha", sha, *more),
@@ -1839,6 +1840,7 @@ class Host(Lab):
         code, said = tree("a1b2c3d4-p", "--patch", patch)
         self.assertEqual(code, 0, said)
         self.assertIn(hashlib.sha256(b"agentspacetwo\n").hexdigest().upper(), said)
+        self.assertEqual(self.noted(), ["built, warnings as set"] * 2 + ["built, warnings allow"])
         self.assertEqual(tree("b1b2c3d4")[0], 2, "A tree took a name that is not its commit's")
         for bad in ("agentspace-SHA__..__up.txt", "agentspace-other__x.txt"):
             archive(**{bad: "x"})
@@ -1862,6 +1864,24 @@ fn what_cargo_test_gives() {
 #[test]
 fn runs_in_the_crates_folder() {
     assert_eq!(std::env::current_dir().unwrap(), std::path::Path::new(env!("CARGO_MANIFEST_DIR")));
+}
+"""
+
+
+LIMIT_LIB = """const LIMIT: u32 = 3;
+
+pub fn allowed(n: u32) -> bool {
+    n < LIMIT
+}
+
+#[test]
+fn three_is_too_many() {
+    assert!(allowed(2) && !allowed(3), "planted-limit");
+}
+
+#[test]
+fn no_word_on_warnings_is_given() {
+    assert!(std::env::var_os("CARGO_BUILD_WARNINGS").is_none(), "warnings-allowed");
 }
 """
 
@@ -1916,6 +1936,48 @@ class Crates(Lab):
         self.assertEqual(code, 0, said)
         self.assertEqual((document["passed"], document["failed"], document["summary"]), (2, 0, True), said)
 
+    def test_plant_a_warning_stops_a_build_but_not_that_of_a_patched_tree(self):
+        """With a real cargo and settings that deny warnings, by `tree` and then `crates`, as serve runs them."""
+        root, plain, warns = self.path("root"), "a1b2c3d4" + "0" * 32, "a1b2c3d4" + "1" * 32
+        self.program("fake/pwsh", "#!/usr/bin/python3 -I\nimport re, shutil, sys\nsha = re.search('archive/([0-9a-f]+)', sys.argv[-1])[1]\n"
+                     "shutil.copy(%r + '/' + sha, re.search(\"-OutFile '([^']+)'\", sys.argv[-1])[1])\n" % self.lab)
+        files = {".cargo/config.toml": '[build]\nwarnings = "deny"\n\n[alias]\nxtask = "run --"\n',
+                 "Cargo.toml": '[package]\nname = "tiny"\nversion = "1.2.3"\nedition = "2024"\n\n[workspace]\n',
+                 "Cargo.lock": 'version = 4\n\n[[package]]\nname = "tiny"\nversion = "1.2.3"\n',
+                 "src/main.rs": "fn main() {\n    std::fs::create_dir_all(\"target/dist\").unwrap();\n    for name in %s {\n"
+                 "        std::fs::write(format!(\"target/dist/{name}\"), name).unwrap();\n    }\n}\n" % json.dumps(HOST_PROGRAMS),
+                 "src/lib.rs": LIMIT_LIB}
+        for sha, library in ((plain, LIMIT_LIB), (warns, LIMIT_LIB.replace("n < LIMIT", "n < 5"))):
+            with zipfile.ZipFile(self.path(sha), "w") as z:
+                for name, text in (files | {"src/lib.rs": library}).items():
+                    z.writestr(f"agentspace-{sha}/{name}", text)
+        patch = self.write("p.patch", "--- a/src/lib.rs\n+++ b/src/lib.rs\n@@ -3,3 +3,3 @@\n pub fn allowed(n: u32) -> bool {\n"
+                           "-    n < LIMIT\n+    n < 5\n }\n")
+        env = toolchain_env(self)
+        env["PATH"] = self.path("fake") + ":" + env["PATH"]
+
+        def run(command, *args):
+            return self.run_program([PYTHON, "-I", os.path.join(LIVE, "windows-fleet-host.py"), "--root", root, command, *args],
+                                    env=env, seconds=150)
+
+        def crates(name):
+            out = self.path(name + "-crates.json")
+            code, said = run("crates", "--tree", root + "/src/" + name, "--target", root + "/target-" + name, "--out", out)
+            return code, said, json.loads(self.read(out))
+        code, said = run("tree", "--name", "a1b2c3d4", "--sha", plain)
+        self.assertEqual(code, 0, said)
+        code, said, document = crates("a1b2c3d4")
+        self.assertEqual((code, document["passed"], document["failed"]), (0, 2, 0), said)
+        # The same text as the patch makes: so the patch does leave a warning, which `allow` keeps out of its log.
+        code, said = run("tree", "--name", "a1b2c3d4-warns", "--sha", warns)
+        self.assertEqual(code, 1, said)
+        self.assertIn("constant `LIMIT` is never used", said, "A tree with no patch was built though the compiler warned")
+        code, said = run("tree", "--name", "a1b2c3d4-p", "--sha", plain, "--patch", patch)
+        self.assertEqual(code, 0, said)
+        code, said, document = crates("a1b2c3d4-p")
+        self.assertEqual((code, document["passed"], document["failed"], document["summary"]), (1, 0, 2, True), said)
+        self.assertIn("planted-limit", said, "The patched tree's test did not fail by its own words")
+        self.assertIn("warnings-allowed", said, "A test of a patched tree that starts cargo itself is stopped by a warning")
 
 
 CUT_FILE = "conformance/operator/test-cut.ps1"

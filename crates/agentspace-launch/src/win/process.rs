@@ -38,7 +38,8 @@ pub(crate) fn command_line(process: HANDLE) -> Option<String> {
     // The answer is a UNICODE_STRING followed by its text. A u64 buffer keeps it aligned.
     let mut size: u32 = 0;
     // SAFETY: a call with no buffer only gives the size the answer needs.
-    unsafe {
+    // Its status says that there was no room, or an error that the call below meets too.
+    let _ = unsafe {
         NtQueryInformationProcess(
             process,
             ProcessCommandLineInformation,
@@ -47,8 +48,16 @@ pub(crate) fn command_line(process: HANDLE) -> Option<String> {
             &mut size,
         )
     };
+    #[expect(
+        clippy::cast_possible_truncation,
+        reason = "A UNICODE_STRING is 16 bytes long"
+    )]
     let size = size.max(std::mem::size_of::<UNICODE_STRING>() as u32);
     let mut buffer = vec![0u64; (size as usize).div_ceil(8) + 1];
+    #[expect(
+        clippy::cast_possible_truncation,
+        reason = "Windows gave the size, and a command line is at most 65,535 bytes"
+    )]
     let length = (buffer.len() * 8) as u32;
     let mut written: u32 = 0;
     // SAFETY: the buffer is ours, aligned for a UNICODE_STRING, and its length is given.
@@ -318,7 +327,7 @@ mod tests {
             .spawn()
             .unwrap();
         let pid = child.id();
-        child.wait().unwrap();
+        let _ = child.wait().unwrap();
         drop(child);
         assert_eq!(query(pid), Query::Gone);
     }

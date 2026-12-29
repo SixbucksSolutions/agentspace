@@ -8,5 +8,5 @@ diff --git a/crates/agentspace-operator/src/commands/region_status.rs b/crates/a
 -            self.0.extend(read(parts, hosts, &hosts[at].region)?);
 +            self.0.extend(read(parts, &hosts[at..=at], &hosts[at].region)?.into_iter().map(|(_, r)| (at, r)));
          }
-         self.0
-             .remove(&at)
+         #[expect(
+             clippy::expect_used,

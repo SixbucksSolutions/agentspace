@@ -216,13 +216,13 @@ fn a_file_a_reader_holds_open_sharing_everything_is_still_replaced() {
     let p = target(&t);
     fs::write(&p, b"old").unwrap();
     // FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE.
-    let _reader = fs::OpenOptions::new()
+    let reader = fs::OpenOptions::new()
         .read(true)
         .share_mode(7)
         .open(&p)
         .unwrap();
     write_atomically(&p, b"new").unwrap();
-    drop(_reader);
+    drop(reader);
     assert_eq!(fs::read(&p).unwrap(), b"new");
     only(t.path(), "board-holder.json");
 }

@@ -39,7 +39,10 @@ fn refused_at_once(path: &Path) -> (WriteFailure, Vec<String>) {
 }
 
 #[test]
-#[allow(clippy::permissions_set_readonly_false)]
+#[expect(
+    clippy::permissions_set_readonly_false,
+    reason = "Only on Unix would it open the throwaway file to everybody, and for a moment"
+)]
 fn a_read_only_file_is_refused_at_once_with_windows_error_5() {
     let t = sandbox();
     let p = t.path().join("hosts.json");

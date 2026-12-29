@@ -5,6 +5,9 @@ edition.workspace = true
 description = "Starting a host and waiting for it, and the instance-ID cache (docs/operator.md; D42)"
 publish = false
 
+[lints]
+workspace = true
+
 [lib]
 name = "agentspace_box"
 path = "src/lib.rs"

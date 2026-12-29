@@ -15,6 +15,7 @@
 #![deny(unsafe_code)]
 
 mod atomic;
+mod echo;
 mod github;
 #[cfg(windows)]
 mod github_windows;
@@ -33,9 +34,10 @@ use std::collections::HashSet;
 use std::fmt;
 
 pub use atomic::{WriteFailure, write_atomically, write_atomically_within};
+pub use echo::{EchoStays, StdinConsole, SystemConsole, Unseen, with_stdin_echo_off};
 pub use github::{
     GithubToken, StateFailure, github_token, github_token_path, is_github_token,
-    remove_github_token, store_github_token, with_stdin_echo_off,
+    remove_github_token, store_github_token,
 };
 pub use live::{is_live, last_lease_end, lease_end, lease_horizon, live_count};
 pub use paths::{Paths, resolve_paths};
@@ -206,6 +208,10 @@ fn text(o: &Map<String, Value>, key: &str) -> Option<String> {
     o.get(key)?.as_str().map(str::to_string)
 }
 
+#[expect(
+    clippy::cast_possible_truncation,
+    reason = "Only a whole number of at most 2^53 - 1 is cast, which is checked first"
+)]
 fn integer(v: &Value) -> Option<i64> {
     if let Some(n) = v.as_i64() {
         return Some(n);

@@ -17,7 +17,7 @@
 use std::io::{BufRead, Read, Write};
 use std::path::Path;
 
-use agentspace_state::StateFailure;
+use agentspace_state::{StateFailure, StdinConsole};
 use zeroize::Zeroizing;
 
 use crate::Request;
@@ -30,17 +30,14 @@ const LINE_LIMIT: u64 = 4096;
 type Refusal = String;
 
 /// Runs `github-token` for `request`, whose `project` the command line has checked, with `home`
-/// as `USERPROFILE`, `stdin` as the token's source and `now` as UTC Unix seconds. `echo_off` says
-/// whether stdin is the process's own, whose console echo is turned off while it is read.
-/// Everything it prints goes to `stdout`, and nothing does under `-Quiet`; a failure is returned as
+/// as `USERPROFILE`, `input` as the token's source and `now` as UTC Unix seconds. Everything it prints goes to `stdout`, and nothing does under `-Quiet`; a failure is returned as
 /// its whole `agentspace: ` line.
 pub(crate) fn run(
     request: &Request,
     home: &Path,
-    stdin: &mut dyn BufRead,
+    input: &mut Input,
     stdout: &mut dyn Write,
     now: i64,
-    echo_off: bool,
 ) -> Result<(), Refusal> {
     let Some(project) = request.project.as_deref() else {
         return Err("agentspace: github-token needs -Project <project>.".to_string());
@@ -52,7 +49,43 @@ pub(crate) fn run(
     if request.remove {
         return remove(home, project, &mut out);
     }
-    store(home, project, stdin, &mut out, now, echo_off)
+    store(home, project, input, &mut out, now)
+}
+
+/// Where the one line of a secret is read from. `tailscale-client` reads through it too.
+pub(crate) struct Input<'a> {
+    pub(crate) stdin: &'a mut dyn BufRead,
+    /// The console that `stdin` may be; `None` when a caller stands in for stdin.
+    pub(crate) console: Option<&'a dyn StdinConsole>,
+    /// Says a line on stderr, whatever `-Quiet` says.
+    pub(crate) warn: &'a dyn Fn(&str),
+}
+
+/// The console goes on without its echo, whatever became of the command.
+const ECHO_NOT_BACK: &str = "agentspace: This console does not show what you type any more, since its setting could not be put back. Open another one.";
+
+impl Input<'_> {
+    /// Reads one line, never while a console shows what is typed. `secret` is what is asked for, as
+    /// a message names it. A failure is the whole `agentspace: ` line.
+    pub(crate) fn line(&mut self, secret: &str) -> Result<Zeroizing<Vec<u8>>, Refusal> {
+        let stdin = &mut *self.stdin;
+        let read = match self.console {
+            None => read_line(stdin),
+            Some(console) => {
+                let unseen = agentspace_state::with_stdin_echo_off(console, || read_line(stdin))
+                    .map_err(|_| {
+                        format!("agentspace: What you type could not be hidden, so nothing was read. Pipe the {secret} to this command instead. Nothing was stored.")
+                    })?;
+                if !unseen.put_back {
+                    (self.warn)(ECHO_NOT_BACK);
+                }
+                unseen.read
+            }
+        };
+        read.map_err(|()| {
+            format!("agentspace: No {secret} could be read from stdin. Nothing was stored.")
+        })
+    }
 }
 
 /// Stdout, and whether `-Quiet` withholds what would be printed to it. `tailscale-client` prints through
@@ -132,10 +165,9 @@ fn token_link(project: &str, owner: &str) -> String {
 fn store(
     home: &Path,
     project: &str,
-    stdin: &mut dyn BufRead,
+    input: &mut Input,
     out: &mut Out,
     now: i64,
-    echo_off: bool,
 ) -> Result<(), Refusal> {
     let projects = agentspace_hosts::read_projects(home).map_err(|e| list_unreadable(home, &e))?;
     let Some(entry) = projects.projects.iter().find(|p| p.name == project) else {
@@ -164,15 +196,7 @@ fn store(
     )
     .map_err(|()| format!("{UNWRITABLE_STDOUT} Nothing was stored."))?;
 
-    let line = if echo_off {
-        agentspace_state::with_stdin_echo_off(|| read_line(stdin))
-    } else {
-        read_line(stdin)
-    }
-    .map_err(|()| {
-        "agentspace: No token could be read from stdin. Nothing was stored.".to_string()
-    })?;
-
+    let line = input.line("token")?;
     if line.is_empty() {
         return Err("agentspace: No token was given on stdin. Nothing was stored.".to_string());
     }
@@ -206,9 +230,13 @@ fn store(
 /// Reads one line from `stdin`, up to [`LINE_LIMIT`] bytes, and drops one trailing LF, then one
 /// CR before it; nothing else is trimmed. End of input with nothing read is an empty line. `Err`
 /// is a read that failed.
-pub(crate) fn read_line(stdin: &mut dyn BufRead) -> Result<Zeroizing<Vec<u8>>, ()> {
+fn read_line(stdin: &mut dyn BufRead) -> Result<Zeroizing<Vec<u8>>, ()> {
     // Room for the whole limit at once, so the vector never grows: a growth would move the bytes
     // read so far and free the old block unzeroed, leaving a copy of part of the token behind.
+    #[expect(
+        clippy::cast_possible_truncation,
+        reason = "The limit is 4,096, a constant of this file"
+    )]
     let mut line = Zeroizing::new(Vec::with_capacity(LINE_LIMIT as usize));
     stdin
         .take(LINE_LIMIT)
@@ -224,8 +252,137 @@ pub(crate) fn read_line(stdin: &mut dyn BufRead) -> Result<Zeroizing<Vec<u8>>, (
 }
 
 #[cfg(test)]
+impl<'a> Input<'a> {
+    /// What a caller gives in place of stdin.
+    pub(crate) fn piped(stdin: &'a mut dyn BufRead) -> Self {
+        Input {
+            stdin,
+            console: None,
+            warn: &|line| panic!("Said without a console: {line}"),
+        }
+    }
+}
+
+#[cfg(test)]
 mod tests {
     use super::*;
+    use std::cell::{Cell, RefCell};
+
+    /// A console that shows what is typed, and refuses to set `refused`.
+    struct Console {
+        refused: u32,
+        mode: Cell<u32>,
+    }
+
+    fn console(refused: u32) -> Console {
+        Console {
+            refused,
+            mode: Cell::new(7),
+        }
+    }
+
+    impl StdinConsole for Console {
+        fn mode(&self) -> Option<u32> {
+            Some(self.mode.get())
+        }
+        fn set_mode(&self, mode: u32) -> bool {
+            let done = mode != self.refused;
+            if done {
+                self.mode.set(mode);
+            }
+            done
+        }
+    }
+
+    /// Both commands that read a secret: the line, the secret, and what a message calls it.
+    const READERS: [(&[&str], &str, &str); 4] = [
+        (&["github-token", "-Project", "demo"], TOKEN, "token"),
+        (
+            &["github-token", "-Project", "demo", "-Quiet"],
+            TOKEN,
+            "token",
+        ),
+        (&["tailscale-client"], CLIENT, "client's secret"),
+        (&["tailscale-client", "-Quiet"], CLIENT, "client's secret"),
+    ];
+    const CLIENT: &str = "tskey-client-kS07TESTMARKER-secretS07xxxxxxxxxxxxxxxx";
+
+    /// Runs `line` in a new home whose project list holds demo: its result, what it said on stderr,
+    /// what was left of stdin, and whether it stored anything.
+    fn typed(
+        line: &[&str],
+        secret: &str,
+        console: Option<&dyn StdinConsole>,
+    ) -> (Result<(), String>, Vec<String>, usize, bool) {
+        let home = tempfile::tempdir().unwrap();
+        let folder = home.path().join(".agentspace");
+        std::fs::create_dir(&folder).unwrap();
+        std::fs::write(
+            folder.join("projects.json"),
+            "{\"version\":0,\"projects\":[{\"name\":\"demo\",\"approved\":\"2026-12-17\",\"repository\":\"o/r\"}]}\n",
+        )
+        .unwrap();
+        let args: Vec<String> = line.iter().map(|a| a.to_string()).collect();
+        let crate::Parsed::Run(request) = crate::parse(&args) else {
+            panic!("The line must parse");
+        };
+        let run = if line[0] == "github-token" {
+            run
+        } else {
+            crate::tailscale_client::run
+        };
+        let said = RefCell::new(Vec::new());
+        let mut stdin = secret.as_bytes();
+        let mut input = Input {
+            stdin: &mut stdin,
+            console,
+            warn: &|line| said.borrow_mut().push(line.to_string()),
+        };
+        let result = run(&request, home.path(), &mut input, &mut Vec::new(), 0);
+        let stored = std::fs::read_dir(&folder).unwrap().count() > 1;
+        (result, said.into_inner(), stdin.len(), stored)
+    }
+
+    #[test]
+    fn nothing_is_read_or_stored_when_the_console_goes_on_showing_what_is_typed() {
+        for (line, secret, what) in READERS {
+            assert_eq!(
+                typed(line, secret, Some(&console(3))),
+                (
+                    Err(format!(
+                        "agentspace: What you type could not be hidden, so nothing was read. Pipe the {what} to this command instead. Nothing was stored."
+                    )),
+                    Vec::new(),
+                    secret.len(),
+                    false
+                )
+            );
+        }
+    }
+
+    #[test]
+    fn a_console_that_goes_on_hiding_is_told_of_and_the_command_goes_on() {
+        for (line, secret, _) in READERS {
+            for typed_line in [secret, "", "TESTMARKER"] {
+                let (result, said, left, stored) = typed(line, typed_line, None);
+                assert!(said.is_empty());
+                assert_eq!(stored, cfg!(windows) && typed_line == secret);
+                assert_eq!(
+                    typed(line, typed_line, Some(&console(7))),
+                    (
+                        result.clone(),
+                        vec!["agentspace: This console does not show what you type any more, since its setting could not be put back. Open another one.".to_string()],
+                        left,
+                        stored
+                    )
+                );
+                assert_eq!(
+                    typed(line, typed_line, Some(&console(0))),
+                    (result, Vec::new(), left, stored)
+                );
+            }
+        }
+    }
 
     const TOKEN: &str = "github_pat_11S04TESTMARKERxxxxxxxxxxxxxxxxxxxxxxxx";
 
@@ -294,7 +451,13 @@ mod tests {
         std::fs::write(folder.join("demo.json"), b"{}\n").unwrap();
         let mut stdin: &[u8] = b"";
         assert_eq!(
-            run(&request, home.path(), &mut stdin, &mut Closed, 0, false),
+            run(
+                &request,
+                home.path(),
+                &mut Input::piped(&mut stdin),
+                &mut Closed,
+                0
+            ),
             Err(
                 "agentspace: Could not write to stdout. Removed the GitHub token of demo."
                     .to_string()
@@ -302,7 +465,13 @@ mod tests {
         );
         assert!(!folder.join("demo.json").exists(), "The file is deleted");
         assert_eq!(
-            run(&request, home.path(), &mut stdin, &mut Closed, 0, false),
+            run(
+                &request,
+                home.path(),
+                &mut Input::piped(&mut stdin),
+                &mut Closed,
+                0
+            ),
             Err(
                 "agentspace: Could not write to stdout. No GitHub token is stored for demo."
                     .to_string()
@@ -323,7 +492,13 @@ mod tests {
         };
         let mut stdin: &[u8] = TOKEN.as_bytes();
         assert_eq!(
-            run(&request, home.path(), &mut stdin, &mut Closed, 0, false),
+            run(
+                &request,
+                home.path(),
+                &mut Input::piped(&mut stdin),
+                &mut Closed,
+                0
+            ),
             Err("agentspace: Could not write to stdout. Nothing was stored.".to_string())
         );
         assert_eq!(stdin.len(), TOKEN.len(), "Stdin is not read");
@@ -349,7 +524,14 @@ mod tests {
         };
         let mut stdin: &[u8] = TOKEN.as_bytes();
         let mut out = Vec::new();
-        run(&request, home.path(), &mut stdin, &mut out, 0, false).unwrap();
+        run(
+            &request,
+            home.path(),
+            &mut Input::piped(&mut stdin),
+            &mut out,
+            0,
+        )
+        .unwrap();
         assert_eq!(out, b"No GitHub token is stored for demo.\n");
         assert_eq!(stdin.len(), TOKEN.len(), "Stdin is not read");
     }

@@ -12,8 +12,7 @@
 //!   private to the library. Its own tests run here too, and start nothing.
 //! - No real `go` is run.
 
-// What the library alone uses is unused here.
-#[allow(dead_code)]
+#[expect(dead_code, reason = "What the library alone uses is unused here")]
 #[path = "../src/go.rs"]
 mod go;
 
