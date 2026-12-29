@@ -58,7 +58,7 @@ fn a_launcher_at_error_mode_0_answers_a_non_program_with_an_error_at_once_and_no
     let answer = parse_launch_result(&std::fs::read(&result).expect("The launcher answered."))
         .expect("The answer meets its schema.");
     assert!(
-        matches!(answer, LaunchResult::NotStarted { ref error } if !error.is_empty()),
+        matches!(&answer, LaunchResult::NotStarted { error } if !error.is_empty()),
         "A file that is not a program is not started, and Windows' own text says why."
     );
     assert_eq!(

@@ -3,8 +3,14 @@
 //!
 //! RFC 2119 keywords in this file's comments, and the capitals are load-bearing.
 
-#![allow(dead_code)]
-#![allow(unsafe_code)]
+#![allow(
+    dead_code,
+    reason = "The two specs share this, and only one of them changes the process's own mode"
+)]
+#![expect(
+    unsafe_code,
+    reason = "Error modes and the desktop's windows are read by Windows' own calls"
+)]
 
 use std::path::{Path, PathBuf};
 use std::sync::mpsc;
@@ -120,7 +126,7 @@ unsafe extern "system" fn note_16_bit(hwnd: HWND, found: LPARAM) -> i32 {
 pub fn sixteen_bit_windows() -> Vec<Window> {
     let mut found: Vec<Window> = Vec::new();
     // SAFETY: the callback only reads titles and pushes to `found`, which outlives the call.
-    unsafe { EnumWindows(Some(note_16_bit), &mut found as *mut Vec<Window> as LPARAM) };
+    unsafe { EnumWindows(Some(note_16_bit), &raw mut found as LPARAM) };
     found
 }
 

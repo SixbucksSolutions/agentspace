@@ -14,8 +14,14 @@
 //! **A spec never prints the values of an environment.** A stand-in holder reports a variable as
 //! present or absent, or as equal to a value or not.
 
-#![allow(dead_code)]
-#![allow(unsafe_code)]
+#![allow(
+    dead_code,
+    reason = "Each spec starts and watches the holder in its own way, with some of these pieces"
+)]
+#![expect(
+    unsafe_code,
+    reason = "The specs look at the process that was made by Windows' own calls, not by the code under test"
+)]
 
 use std::collections::HashMap;
 use std::ffi::c_void;
@@ -1012,7 +1018,7 @@ impl KillOnCloseJob {
             let ok = SetInformationJobObject(
                 job,
                 JobObjectExtendedLimitInformation,
-                (&info as *const JOBOBJECT_EXTENDED_LIMIT_INFORMATION).cast::<c_void>(),
+                (&raw const info).cast::<c_void>(),
                 std::mem::size_of::<JOBOBJECT_EXTENDED_LIMIT_INFORMATION>() as u32,
             );
             assert!(ok != 0, "The job can be set to end its processes on close.");
@@ -1100,7 +1106,6 @@ pub fn control_report_in(
     expect: &str,
     with_pass_environment: bool,
 ) -> HashMap<String, String> {
-    use std::os::windows::process::CommandExt;
     let out = fx.root.join(format!("control-{}.txt", now_ms()));
     let file = File::create(&out).expect("The control's output file can be made.");
     let _ = fs::write(fx.profile.join("spec-expect.txt"), expect);
@@ -1221,18 +1226,18 @@ fn ctrl_c_ignored() -> Option<bool> {
         let status = NtQueryInformationProcess(
             GetCurrentProcess(),
             0,
-            (&mut pbi as *mut ProcessBasicInformation).cast::<c_void>(),
+            (&raw mut pbi).cast::<c_void>(),
             std::mem::size_of::<ProcessBasicInformation>() as u32,
             &mut returned,
         );
         if status != 0 || pbi.peb.is_null() {
             return None;
         }
-        let params = *(pbi.peb.add(0x20) as *const *const u8);
+        let params = *(pbi.peb.add(0x20).cast::<*const u8>());
         if params.is_null() {
             return None;
         }
-        let flags = *(params.add(0x18) as *const u32);
+        let flags = *(params.add(0x18).cast::<u32>());
         Some(flags & 1 != 0)
     }
 }

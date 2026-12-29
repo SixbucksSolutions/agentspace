@@ -18,6 +18,9 @@
 //! call returns at last, the interfaces are released and the thread uninitializes COM itself and
 //! ends.
 
+// An answer dropped here says so by `let _`, since a Windows call can fail and nothing else tells.
+#![warn(unused_results)]
+
 use std::ffi::{OsStr, OsString};
 use std::mem::ManuallyDrop;
 use std::os::windows::ffi::OsStrExt;

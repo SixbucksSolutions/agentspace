@@ -63,7 +63,10 @@ pub(crate) fn format_ticks(ticks: i64) -> String {
 }
 
 /// A creation time's form: `YYYY-MM-DDTHH:MM:SS.fffZ`, truncated to the millisecond.
-#[cfg_attr(not(windows), allow(dead_code))]
+#[cfg_attr(
+    all(not(windows), not(test)),
+    expect(dead_code, reason = "A creation time is read from Windows alone")
+)]
 pub(crate) fn format_ms(ms: i64) -> String {
     let fraction = format!("{:03}", ms.rem_euclid(1000));
     format(ms.div_euclid(1000), &fraction)

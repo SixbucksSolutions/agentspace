@@ -79,11 +79,7 @@ pub(crate) fn launch(request: &Path, system: &dyn Spawn) -> i32 {
     };
     // Step 4. A deadline that cannot be read is taken as passed: the launcher starts nothing.
     let in_time = parse_ticks(&parsed.not_after).is_some_and(|d| system.utc_now_ticks() <= d);
-    let answer = if !in_time {
-        LaunchResult::NotStarted {
-            error: DEADLINE_PASSED.to_string(),
-        }
-    } else {
+    let answer = if in_time {
         match system.spawn(&parsed) {
             Ok(made) => LaunchResult::Started {
                 pid: made.pid,
@@ -91,6 +87,10 @@ pub(crate) fn launch(request: &Path, system: &dyn Spawn) -> i32 {
                 command_line: made.command_line,
             },
             Err(error) => LaunchResult::NotStarted { error },
+        }
+    } else {
+        LaunchResult::NotStarted {
+            error: DEADLINE_PASSED.to_string(),
         }
     };
     // The launcher resumes the holder, then writes the result (keeper.md, The handshake, step 8;

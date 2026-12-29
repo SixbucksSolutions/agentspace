@@ -2,6 +2,10 @@
 //! `unsafe` code. `wmi` creates the launcher, `spawn` creates the holder, and `process` looks at
 //! a process; this module holds what they share.
 
+// Here and in the modules below, an answer that is dropped says so by `let _`, since a Windows call
+// can fail and nothing else tells.
+#![warn(unused_results)]
+
 pub(crate) mod process;
 pub(crate) mod spawn;
 pub(crate) mod wmi;
@@ -34,6 +38,10 @@ pub(crate) fn filetime_ms(ft: FILETIME) -> i64 {
 /// Windows has none.
 pub(crate) fn error_text(code: u32) -> String {
     let mut buffer = [0u16; 1024];
+    #[expect(
+        clippy::cast_possible_truncation,
+        reason = "The buffer is 1,024 long, as declared above"
+    )]
     // SAFETY: the buffer is ours and its length is given; no inserts are read.
     let n = unsafe {
         FormatMessageW(
@@ -58,6 +66,10 @@ pub(crate) fn error_text(code: u32) -> String {
 /// `<System32>`, the Windows system folder as Windows reports it.
 pub(crate) fn system32() -> Option<PathBuf> {
     let mut buffer = [0u16; 1024];
+    #[expect(
+        clippy::cast_possible_truncation,
+        reason = "The buffer is 1,024 long, room for the longest path of a system folder"
+    )]
     // SAFETY: the buffer is ours and its length is given.
     let n = unsafe { GetSystemDirectoryW(buffer.as_mut_ptr(), buffer.len() as u32) } as usize;
     if n == 0 || n >= buffer.len() {
@@ -71,7 +83,9 @@ pub(crate) fn system32() -> Option<PathBuf> {
 /// `quiet_hard_errors` documents it.
 pub(crate) fn quiet_hard_errors() {
     // SAFETY: reads and sets this process's own error mode; no pointer is passed.
-    unsafe { SetErrorMode(GetErrorMode() | SEM_FAILCRITICALERRORS | SEM_NOOPENFILEERRORBOX) };
+    // Its answer is the mode it had before, which is not put back.
+    let _ =
+        unsafe { SetErrorMode(GetErrorMode() | SEM_FAILCRITICALERRORS | SEM_NOOPENFILEERRORBOX) };
 }
 
 /// A handle closed when it is dropped.
@@ -81,7 +95,8 @@ impl Drop for Owned {
     fn drop(&mut self) {
         if !self.0.is_null() {
             // SAFETY: the handle is ours, and is closed once.
-            unsafe { CloseHandle(self.0) };
+            // One that Windows does not close goes with this process.
+            let _ = unsafe { CloseHandle(self.0) };
         }
     }
 }
