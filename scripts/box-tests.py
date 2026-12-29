@@ -6,7 +6,8 @@
 
     uv run scripts/box-tests.py [<word> ...]        all, or the files whose name holds one of the words, such as `idle`
 
-They run under the system's Python, as the programs of a host do. A file with many classes is run in six parts, and the parts of all files at the same time, one for each processor at most.
+They run under the system's Python, as the programs of a host do. A file with many classes is run in six parts, and the parts
+of all files at the same time, one for each processor at most.
 A warning of Python's own fails its part (D250 K4).
 It prints what a failed part said, then one line with the counts. Linux alone. Through scripts/heavy-gate.sh it takes
 `--slots 2`. Exit 0: every part passed. 1: one did not. 2: there was nothing to run.
