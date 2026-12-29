@@ -1,0 +1,12 @@
+diff --git a/box/windows/agentspace-desktop-setup.ps1 b/box/windows/agentspace-desktop-setup.ps1
+--- a/box/windows/agentspace-desktop-setup.ps1
++++ b/box/windows/agentspace-desktop-setup.ps1
+@@ -1150,7 +1150,7 @@ try {
+     $faults = Get-DesktopFaultsNow
+     while ($faults.Count -gt 0 -and (Get-DesktopUptime) -lt $signInSeconds) {
+         Start-DesktopWait 10
+-        $faults = Get-DesktopFaultsNow
++        $faults = Get-DesktopFaults
+     }
+     # A wrong screen may be one that an older script could not set, which the step that is there now can. So it runs
+     # once more, with no restart, and its note is the one that counts.

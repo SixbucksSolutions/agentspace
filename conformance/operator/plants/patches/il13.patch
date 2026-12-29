@@ -1,0 +1,12 @@
+diff --git a/box/windows/agentspace-idle-check.ps1 b/box/windows/agentspace-idle-check.ps1
+--- a/box/windows/agentspace-idle-check.ps1
++++ b/box/windows/agentspace-idle-check.ps1
+@@ -180,7 +180,7 @@ function Get-AgentspaceProjectsPath {
+     }
+     $profileKey = 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList\' + $agentSid
+     # The key as a whole, since a value that it lacks is told as an error of another kind than a key that is not there.
+-    $entry = Get-AgentspaceAnswer { Get-Item -LiteralPath $profileKey -ErrorAction Stop }
++    $entry = Get-AgentspaceAnswer { Get-ItemProperty -LiteralPath $profileKey -Name 'ProfileImagePath' -ErrorAction Stop }
+     if ($null -eq $entry -or [string]::IsNullOrEmpty($entry.GetValue('ProfileImagePath'))) { return $null }
+     return (Join-Path $entry.GetValue('ProfileImagePath') '.claude\projects')
+ }

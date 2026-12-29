@@ -1,0 +1,12 @@
+diff --git a/box/windows/agentspace-dcv.ps1 b/box/windows/agentspace-dcv.ps1
+--- a/box/windows/agentspace-dcv.ps1
++++ b/box/windows/agentspace-dcv.ps1
+@@ -1471,7 +1471,7 @@ function Get-AgentspaceInstallAnswer {
+     # What fails from here on ends this only once the lists of addresses are written, below.
+     $fault = $null
+     $rules = 0
+-    try { $rules = Remove-AgentspaceHostFirewallRule } catch { $fault = $_ }
++    $rules = Remove-AgentspaceHostFirewallRule
+     if ($rules -gt 0) { Write-AgentspaceLog $logPath ('Removed the firewall rule NICE DCV Server (In) (' + $rules + ')') }
+ 
+     # 5. The settings, with the server stopped, and what the next boot starts it by. The order MUST stay so: a

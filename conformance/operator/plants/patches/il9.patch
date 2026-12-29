@@ -1,12 +1,12 @@
 diff --git a/box/windows/agentspace-desktop-setup.ps1 b/box/windows/agentspace-desktop-setup.ps1
 --- a/box/windows/agentspace-desktop-setup.ps1
 +++ b/box/windows/agentspace-desktop-setup.ps1
-@@ -462,7 +462,7 @@
+@@ -463,7 +463,7 @@ public static class AgentspaceDisplays
  
      # It throws when that cannot be read, since "nobody" can ask for a restart.
      function Test-DesktopSignedIn {
--        return @(Get-AgentspaceAnswer { Get-Process -Name explorer -IncludeUserName -ErrorAction Stop } | Where-Object { $_.SessionId -gt 0 -and $_.UserName -like '*\agent' }).Count -gt 0
-+        return @(Get-AgentspaceAnswer { Get-Process -Name explorer -IncludeUserName -ErrorAction SilentlyContinue } | Where-Object { $_.SessionId -gt 0 -and $_.UserName -like '*\agent' }).Count -gt 0
-     }
- 
-     # It throws when that cannot be read, since a wrong task is made anew and asks for a restart.
+-        $shells = @(Get-AgentspaceAnswer { Get-Process -Name explorer -IncludeUserName -ErrorAction Stop } | Where-Object { $_.SessionId -gt 0 })
++        $shells = @(Get-AgentspaceAnswer { Get-Process -Name explorer -IncludeUserName -ErrorAction SilentlyContinue } | Where-Object { $_.SessionId -gt 0 })
+         if (@($shells | Where-Object { $_.UserName -like '*\agent' }).Count -gt 0) { return $true }
+         # Windows gives no error for a process whose user it cannot tell, only no name.
+         if (@($shells | Where-Object { [string]::IsNullOrEmpty($_.UserName) }).Count -gt 0) { throw 'Whose desktop is signed in could not be read' }

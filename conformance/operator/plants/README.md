@@ -37,7 +37,8 @@ and E1.19-T01-S01's, `sh1` to `sh4`, [The v1.19 shared stack plants](#the-v119-s
 and E1.19-T01-S02's, `tw1` to `tw26`, [The v1.19 set-up plants](#the-v119-set-up-plants),
 and E1.19-T01-S03's, `rz1` to `rz6`, [The v1.19 resize plants](#the-v119-resize-plants),
 and E1.19-T01-S04's, `su1` to `su59` and `bg1` to `bg9`, [The v1.19 Windows set-up plants](#the-v119-windows-set-up-plants),
-and E1.20-T00a-S03's, `fr4` to `fr9`, `fr13` and `fr14`, [The v1.20 for plants](#the-v120-for-plants).
+and E1.20-T00a-S03's, `fr4` to `fr9`, `fr13` and `fr14`, [The v1.20 for plants](#the-v120-for-plants),
+and E1.20-T00b-S02's, `il1` to `il13`, [The v1.20 failed look plants](#the-v120-failed-look-plants).
 Everything else on this page is E1.0-T04-S01's, and its rules for a tag, a patch and a run bind them all.
 
 These are the plants of #0306 (E1.0-T04-S01; D128, "the box ends") that #0308 (E1.0-T05-S01) kept: R1,
@@ -1725,7 +1726,7 @@ and the others in `box/windows/install.ps1`, whose functions the cases take. zp1
 ## The v1.20 failed look plants
 
 The first six of #0667 are in `box/windows/agentspace-idle-check.ps1`, for `box/windows/tests/test-agentspace-idle-check.ps1`.
-The last three are each in the script that they name, for that script's own test:
+The others are each in the script that they name, for that script's own test:
 
 | Plant | The fault | The cases it fails |
 |---|---|---|
@@ -1738,6 +1739,10 @@ The last three are each in the script that they name, for that script's own test
 | il7 | `agentspace-patch.ps1`: sessions that cannot be counted are none | D122, `W-FAILEDCOUNT` |
 | il8 | `agentspace-dcv.ps1`: a firewall rule that cannot be looked for is none | D122, `W-FAILEDRULE` |
 | il9 | `agentspace-desktop-setup.ps1`: a sign-in that cannot be looked at is nobody | D122, `S-FAILEDSIGNIN` |
+| il10 | `agentspace-dcv.ps1`: a firewall rule that cannot be looked for ends the install before the lists of addresses are written | Install, `W-OPEN` |
+| il11 | `agentspace-desktop-setup.ps1`: one look that fails ends the wait for the sign-in | D122, `S-FAILEDWAIT` |
+| il12 | `agentspace-desktop-setup.ps1`: a desktop whose user Windows does not tell is nobody's | D122, `S-FAILEDSIGNIN` |
+| il13 | `agentspace-idle-check.ps1`: a profile entry is asked for its folder as a property, whose lack is an error | D122, `W-NOPROFILE` |
 
 ## Retired by #0308
 

@@ -1,0 +1,11 @@
+diff --git a/box/windows/agentspace-desktop-setup.ps1 b/box/windows/agentspace-desktop-setup.ps1
+--- a/box/windows/agentspace-desktop-setup.ps1
++++ b/box/windows/agentspace-desktop-setup.ps1
+@@ -466,7 +466,6 @@ public static class AgentspaceDisplays
+         $shells = @(Get-AgentspaceAnswer { Get-Process -Name explorer -IncludeUserName -ErrorAction Stop } | Where-Object { $_.SessionId -gt 0 })
+         if (@($shells | Where-Object { $_.UserName -like '*\agent' }).Count -gt 0) { return $true }
+         # Windows gives no error for a process whose user it cannot tell, only no name.
+-        if (@($shells | Where-Object { [string]::IsNullOrEmpty($_.UserName) }).Count -gt 0) { throw 'Whose desktop is signed in could not be read' }
+         return $false
+     }
+ 
