@@ -328,9 +328,7 @@ class Stands(unittest.TestCase):
 
     def run_argv(self, argv, env):
         self.check_nothing_real_is_reachable()
-        return subprocess.run(
-            argv, env=env, cwd=self.cwd, input=b"", stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=120
-        )
+        return subprocess.run(argv, env=env, cwd=self.cwd, input=b"", capture_output=True, timeout=120)
 
     # What a run left.
 
@@ -1439,7 +1437,7 @@ class Tools(unittest.TestCase):
         ):
             os.makedirs(d, exist_ok=True)
         for name in SAFE_TOOLS:
-            os.symlink(shutil.which(name, path=SYSTEM_PATH), os.path.join(self.safe, name))
+            os.symlink(shutil.which(name, path=SYSTEM_PATH), os.path.join(self.safe, name))  # pyright: ignore[reportArgumentType]  # A missing one fails
         self.calls_file = os.path.join(self.root, "calls")
         self.stub("fnm", '[ "$1" != ls-remote ] || echo v24.0.0\n')
         self.stub("node", "echo v24.0.0\n")
@@ -1465,8 +1463,7 @@ class Tools(unittest.TestCase):
             env=env,
             cwd=self.home,
             stdin=subprocess.DEVNULL,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
+            capture_output=True,
             timeout=60,
         )
         calls = [line.split("\t") for line in read_text(self.calls_file).splitlines()]

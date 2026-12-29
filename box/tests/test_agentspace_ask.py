@@ -52,6 +52,7 @@ import threading
 import time
 import unittest
 import urllib.parse
+from typing import Any
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SYSTEM = os.path.normpath(os.path.join(HERE, os.pardir, "system"))
@@ -232,7 +233,7 @@ _VECTOR_STS = (
 )
 
 
-def _vector(name, method, headers, body, signed, signature):
+def _vector(name, method, headers, body, signed, signature) -> dict[str, Any]:
     return {
         "name": name,
         "method": method,
@@ -351,7 +352,7 @@ class Request:
             match.group(3),
             match.group(4),
         )
-        return hmac.compare_digest(mine.encode(), authorization.encode("latin-1"))
+        return hmac.compare_digest(mine.encode(), authorization.encode("latin-1"))  # pyright: ignore[reportOptionalMemberAccess]  # A None fails the case here
 
     def form(self):
         return urllib.parse.parse_qsl(
@@ -383,7 +384,7 @@ class Server:
         while not self.stopping.is_set():
             try:
                 conn, _ = self.sock.accept()
-            except socket.timeout:
+            except TimeoutError:
                 continue
             except OSError:
                 return
@@ -417,7 +418,7 @@ class Server:
                 body += chunk
             request = Request(method, target, headers, body)
             self.requests.append(request)
-            self.answer(conn, request, len(self.requests))
+            self.answer(conn, request, len(self.requests))  # pyright: ignore[reportAttributeAccessIssue]  # Each subclass has one
         except OSError:
             pass
         finally:
@@ -454,7 +455,7 @@ class Metadata(Server):
         self.role = ROLE
         # The tag `project`, which metadata gives only when the machine's options say so. None: a 404.
         self.project_tag = None
-        self.replies = {}  # Path to (status, bytes), or to "hang", "drip" or "drip-body".
+        self.replies: dict[str, Any] = {}  # Any: by path, (status, bytes), "hang", "drip" or "drip-body"
         self.credentials = {
             "Code": "Success",
             "LastUpdated": "2030-01-01T00:00:00Z",
@@ -466,7 +467,7 @@ class Metadata(Server):
         }
         super().__init__()
 
-    def documented(self, path):
+    def documented(self, path) -> Any:  # Any: a text, a JSON object or None
         if path == INFO:
             return {
                 "Code": "Success",
@@ -496,7 +497,7 @@ class Metadata(Server):
         return None
 
     def answer(self, conn, request, number):
-        special = self.replies.get(request.target)
+        special: Any = self.replies.get(request.target)  # Any: as in replies above
         if special == "hang":
             return self.hang()
         if special == "drip":
@@ -506,7 +507,7 @@ class Metadata(Server):
         if request.method == "PUT" and request.target == TOKEN_PATH:
             if request.one("x-aws-ec2-metadata-token-ttl-seconds") is None:
                 return self.reply(conn, 400)
-            return self.reply(conn, *(special or (200, self.token.encode())))
+            return self.reply(conn, *(special or (200, self.token.encode())))  # pyright: ignore[reportArgumentType]  # special is a (status, bytes) here
         if request.method != "GET":
             return self.reply(conn, 405)
         if request.one("x-aws-ec2-metadata-token") != self.token:
@@ -545,7 +546,7 @@ class Sns(Server):
     FIFO topic with content-based deduplication off: a refusal without a group or a deduplication ID."""
 
     def __init__(self):
-        self.plan = ["ok"]
+        self.plan: list[Any] = ["ok"]  # Any: an action's name, or (status, bytes)
         super().__init__()
 
     def answer(self, conn, request, number):
@@ -635,7 +636,7 @@ class Base(unittest.TestCase):
     """One case's folders and stand-ins, and `start`."""
 
     profile = PROFILE
-    environment_events = []  # What a run does to its own environment. None: not checked, in one case.
+    environment_events: list[Any] | None = []  # What a run does to its own environment. None: not checked, in one case.
 
     def setUp(self):
         self.root = os.path.realpath(tempfile.mkdtemp(prefix="ask-test-"))
@@ -652,7 +653,7 @@ class Base(unittest.TestCase):
             os.chmod(path, 0o755)
         self.runs = 0
         self.urls = set()  # The seam values `start` takes: this case's own ports on 127.0.0.1.
-        self.metadata = self.standin(Metadata(profile=self.profile))
+        self.metadata: Any = self.standin(Metadata(profile=self.profile))  # Any: in some cases a Refusing
         self.sns = self.standin(Sns())
 
     def standin(self, server):
@@ -697,10 +698,10 @@ class Base(unittest.TestCase):
             stdout=stdout,
             stderr=subprocess.PIPE,
         )
-        process.log = log
+        process.log = log  # pyright: ignore[reportAttributeAccessIssue]  # finish() reads it back from the process
         return process
 
-    def finish(self, process, stdin=b"", began=None, secrets=()):
+    def finish(self, process, stdin: bytes | None = b"", began=None, secrets=()):
         began = time.monotonic() if began is None else began
         try:
             out, err = process.communicate(stdin, timeout=30)
@@ -824,8 +825,7 @@ class Harness(Base):
         r = subprocess.run(
             [sys.executable, "-I", "-B", "-c", GUARD, log, "{}", probe],
             env={},
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
+            capture_output=True,
             timeout=30,
         )
         self.assertEqual(r.stdout.decode().split(), ["guard", "guard", "guard"])
@@ -921,8 +921,7 @@ class Signer(unittest.TestCase):
             env=env,
             cwd=root,
             stdin=subprocess.DEVNULL,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
+            capture_output=True,
             timeout=30,
         )
         self.assertEqual((r.returncode, len(r.stdout), len(r.stderr)), (0, 0, 0), "Loading prints nothing")
@@ -930,7 +929,7 @@ class Signer(unittest.TestCase):
             out = json.load(fh)
         self.assertFalse(out["exited"], "Loading MUST NOT exit")
         self.assertEqual(out["events"], [], "Loading MUST run nothing")
-        for v, value in zip(VECTORS, out["values"]):
+        for v, value in zip(VECTORS, out["values"], strict=True):
             with self.subTest(v["name"]):
                 self.assertEqual(value, v["expected"])
 
@@ -997,11 +996,11 @@ class Text(Base):
         total, wrote = 64 * 1024 * 1024, 0
         try:
             while wrote < total:
-                wrote += os.write(process.stdin.fileno(), b"a" * 65536)
+                wrote += os.write(process.stdin.fileno(), b"a" * 65536)  # pyright: ignore[reportOptionalMemberAccess]  # It was started with a pipe
         except BrokenPipeError:
             pass
         try:
-            process.stdin.close()
+            process.stdin.close()  # pyright: ignore[reportOptionalMemberAccess]  # It was started with a pipe
         except BrokenPipeError:
             pass
         process.stdin = None
@@ -1014,7 +1013,7 @@ class Text(Base):
         # Plants: the text stripped, newlines translated, a BOM eaten, and a form body that loses
         # &, =, + or %.
         cases = {
-            "unicode": "Grüße, 東京 – naïve café\n",
+            "unicode": "Grüße, 東京 – naïve café\n",  # noqa: RUF001  # The dash is part of what is sent
             "emoji": "Ship it 🚀👨‍👩‍👧 now\n",
             "control": "a\x00b\x01c\x1bd\x7fe\tf\x0cg\x0bh\n",
             "quotes": "\"double\" 'single' `back` \\slash\\ \\u0041 $(x) %41 a+b=c&d=e; # ?\n",
@@ -1059,8 +1058,7 @@ class Message(Base):
             "The id is a UUIDv7 in lowercase",
         )
         self.assertRegex(m["sent"], r"\A\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ\Z")
-        stamp = datetime.datetime.strptime(m["sent"], "%Y-%m-%dT%H:%M:%SZ")
-        stamp = stamp.replace(tzinfo=datetime.timezone.utc).timestamp()
+        stamp = datetime.datetime.strptime(m["sent"], "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=datetime.UTC).timestamp()
         self.assertTrue(before - 2 <= stamp <= after + 2, "`sent` is the time now, in UTC")
         self.assertEqual(
             (m["project"], m["host"], m["cwd"], m["text"]), ("demo", "demo", self.work, "Please grow my host.\n")
@@ -1430,7 +1428,7 @@ class Service(Base):
                 "",
                 "123456789012\n",
                 " 123456789012",
-                "１２３４５６７８９０１２",
+                "１２３４５６７８９０１２",  # noqa: RUF001  # Digits that are not ASCII, on purpose
                 "123456789012:x",
             )
         ):
@@ -1522,7 +1520,7 @@ class Publish(Base):
         self.assertTrue(q.all("x-amz-security-token") == [SESSION_TOKEN], "The session token's header")
         stamp = q.one("x-amz-date")
         self.assertRegex(stamp or "", r"\A\d{8}T\d{6}Z\Z")
-        when = datetime.datetime.strptime(stamp, "%Y%m%dT%H%M%SZ").replace(tzinfo=datetime.timezone.utc)
+        when = datetime.datetime.strptime(stamp, "%Y%m%dT%H%M%SZ").replace(tzinfo=datetime.UTC)
         self.assertLess(abs(when.timestamp() - time.time()), 60)
         match = re.fullmatch(
             r"AWS4-HMAC-SHA256 Credential=([^/]+)/([^,]+), SignedHeaders=([^,]+), "
@@ -1530,9 +1528,9 @@ class Publish(Base):
             q.one("authorization") or "",
         )
         self.assertIsNotNone(match, "The Authorization header's form")
-        self.assertTrue(match.group(1) == ACCESS_KEY, "The access key in the Credential")
-        self.assertEqual(match.group(2), "%s/us-east-2/sns/aws4_request" % stamp[:8])
-        self.assertEqual(match.group(3), "content-type;host;x-amz-date;x-amz-security-token")
+        self.assertTrue(match.group(1) == ACCESS_KEY, "The access key in the Credential")  # pyright: ignore[reportOptionalMemberAccess]  # The line above asserted a match
+        self.assertEqual(match.group(2), "%s/us-east-2/sns/aws4_request" % stamp[:8])  # pyright: ignore[reportOptionalMemberAccess]  # The line above asserted a match
+        self.assertEqual(match.group(3), "content-type;host;x-amz-date;x-amz-security-token")  # pyright: ignore[reportOptionalMemberAccess]  # The line above asserted a match
         self.assertEqual(int(q.one("content-length")), len(q.body))
         self.assertRegex(q.body.decode("ascii"), r"\A[A-Za-z0-9_.~%+&=*-]+\Z", "Percent-encoded")
         form = q.form()
@@ -1921,7 +1919,7 @@ class Tls(RealPath):
 
     def serve(self, name=SNS_HOST, stall=None):
         self.sns.close()
-        self.sns = self.standin(TlsSns(*self.pairs[name], stall))
+        self.sns = self.standin(TlsSns(*self.pairs[name], stall))  # pyright: ignore[reportCallIssue]  # Each pair is a certificate and its key
 
     def test_a_trusted_certificate_with_the_right_name_is_accepted(self):
         self.serve()
@@ -1963,7 +1961,7 @@ class Tls(RealPath):
 
     def test_a_server_that_speaks_no_tls(self):
         # The stand-in without TLS, which reads the handshake as a request that never ends.
-        self.sns.serve = lambda conn: (conn.sendall(b"HTTP/1.1 400 No\r\n\r\n"), conn.close())
+        self.sns.serve = lambda conn: (conn.sendall(b"HTTP/1.1 400 No\r\n\r\n"), conn.close())  # pyright: ignore[reportAttributeAccessIssue]  # The case replaces what it does
         r = self.by_name(self.pairs[SNS_HOST][0], scale=0.1)
         self.assert_not_reached(r, "the TLS connection failed")
 
@@ -1974,10 +1972,9 @@ class Secrets(Base):
     def test_no_proxy_is_used(self):
         # Plants: urllib's openers, and a proxy read from the environment.
         proxy = self.standin(Sns())
-        env = {
-            name: proxy.url
-            for name in ("http_proxy", "https_proxy", "all_proxy", "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY")
-        }
+        env = dict.fromkeys(
+            ("http_proxy", "https_proxy", "all_proxy", "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY"), proxy.url
+        )
         r = self.ask(extra=env)
         self.assert_success(r)
         self.assertEqual(proxy.connections, 0, "Connections to the proxy")
@@ -2002,7 +1999,7 @@ class Secrets(Base):
         # Plants: a KeyboardInterrupt left to the interpreter.
         process = self.start(self.environment())
         end = time.monotonic() + 15
-        while not os.path.exists(process.log) and time.monotonic() < end:
+        while not os.path.exists(process.log) and time.monotonic() < end:  # pyright: ignore[reportAttributeAccessIssue]  # start() set it
             time.sleep(0.02)
         time.sleep(1)  # The program's imports are done, and it waits on stdin, which stays open.
         began = time.monotonic()
@@ -2017,8 +2014,8 @@ class Secrets(Base):
     def test_sigint_ends_it_with_one_line(self):
         self.sns.plan = ["hang"]
         process = self.start(self.environment())
-        process.stdin.write(b"hello\n")
-        process.stdin.close()
+        process.stdin.write(b"hello\n")  # pyright: ignore[reportOptionalMemberAccess]  # It was started with a pipe
+        process.stdin.close()  # pyright: ignore[reportOptionalMemberAccess]  # It was started with a pipe
         process.stdin = None
         end = time.monotonic() + 15
         while not self.sns.requests and time.monotonic() < end:
@@ -2052,8 +2049,8 @@ class Secrets(Base):
         finally:
             os.close(write)
         self.addCleanup(os.close, read)
-        process.stdin.write(b"hello\n")
-        process.stdin.close()
+        process.stdin.write(b"hello\n")  # pyright: ignore[reportOptionalMemberAccess]  # It was started with a pipe
+        process.stdin.close()  # pyright: ignore[reportOptionalMemberAccess]  # It was started with a pipe
         process.stdin = None
         end = time.monotonic() + 15
         while not self.sns.requests and time.monotonic() < end:

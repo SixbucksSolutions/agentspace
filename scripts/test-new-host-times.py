@@ -23,7 +23,6 @@ NEW_HOSTS_TEST_PROGRAM names another new-host-times.py, to show that a test fail
 test_loosened_* make such copies themselves, and fail when a loosened copy passes.
 """
 
-import base64
 import concurrent.futures
 import datetime
 import fcntl
@@ -31,7 +30,6 @@ import hashlib
 import importlib.util
 import json
 import os
-import re
 import secrets
 import shutil
 import signal
@@ -43,6 +41,7 @@ import time
 import unittest
 import uuid
 import zipfile
+from typing import Any
 
 sys.dont_write_bytecode = True
 
@@ -508,7 +507,7 @@ def snapshot(folder, times=False):
 
 class Lab(unittest.TestCase):
     PAUSE = "1"
-    program = None
+    program = ""
 
     def path(self, *parts):
         return os.path.join(self.lab, *parts)
@@ -570,6 +569,7 @@ class Lab(unittest.TestCase):
     def imported(self):
         """The program in this process, for what no job can bring about."""
         spec = importlib.util.spec_from_file_location("timer", self.program)
+        assert spec and spec.loader
         timer = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(timer)
         return timer
@@ -612,11 +612,11 @@ class Lab(unittest.TestCase):
 
     # -- Programs that are started
 
-    def start(self, argv, env, name):
+    def start(self, argv, env, name) -> Any:  # Any: the Popen with its `log`
         self.sequence += 1
         out = self.path("%s-%d.log" % (name, self.sequence))
         with open(out, "wb") as handle:
-            process = subprocess.Popen(
+            process: Any = subprocess.Popen(  # Any: a Popen that carries its log's path too
                 argv, stdin=subprocess.DEVNULL, stdout=handle, stderr=subprocess.STDOUT, env=env, cwd=self.lab
             )
         self.started.append(process)
@@ -1309,7 +1309,7 @@ class Timing(Lab):
         self.relay()
         self.conf(probe_seconds=3)
         self.make()
-        name = [n for n in os.listdir(self.path("spool/times")) if n.startswith(ARM)][0]
+        name = next(n for n in os.listdir(self.path("spool/times")) if n.startswith(ARM))
         row = json.loads(self.read(self.path("spool/times", name)))
         self.assertLess(row["ready_s"], 3)
         self.assertGreaterEqual(row["answer_s"], 3)
@@ -1329,7 +1329,7 @@ class Timing(Lab):
             self.assertEqual(self.read(os.path.join(self.home(host), ".agentspace/disks.json")), "[]")
 
     def test_a_disk_goes_when_its_host_has_stopped_and_a_host_that_holds_it_is_asked_again(self):
-        self.PAUSE = "0.02"
+        self.PAUSE = "0.02"  # pyright: ignore[reportConstantRedefinition]  # This test's own pause
         self.relay()
         self.make("--disk", "made-up-name:32")
         self.conf(stop_polls=3, holds_disk=True)
@@ -1385,7 +1385,7 @@ class Timing(Lab):
 
     def test_a_wait_for_a_run_under_way_has_an_end(self):
         timer = self.imported()
-        timer.READY_SECONDS, timer.PAUSE, tries = 0.5, 0.01, []
+        timer.READY_SECONDS, timer.PAUSE, tries = 0.5, 0.01, []  # pyright: ignore[reportAttributeAccessIssue]  # For this test alone
 
         def busy(*args, **more):
             tries.append(args)
@@ -1694,7 +1694,7 @@ class Failures(Lab):
         self.assertEqual(len(self.calls("retire", program="agentspace-operator")), 2)
 
     def test_a_retire_waits_for_a_run_that_goes_on_after_its_relay(self):
-        self.PAUSE = "0.02"
+        self.PAUSE = "0.02"  # pyright: ignore[reportConstantRedefinition]  # This test's own pause
         self.relay()
         self.make()
         self.conf(run_under_way=[ARM])
@@ -1712,7 +1712,7 @@ class Failures(Lab):
         self.assertTrue(self.retired(ARM))
 
     def test_a_host_past_4_hours_that_cannot_be_retired_is_told_here_and_not_each_minute(self):
-        self.PAUSE = "0.01"  # It looks each 0.6 s, and tries again after 6.
+        self.PAUSE = "0.01"  # pyright: ignore[reportConstantRedefinition]  # It looks each 0.6 s, and tries again after 6.
         relay = self.relay()
         self.make()
         self.conf(fail_retire=[ARM])
@@ -1869,7 +1869,7 @@ class FirstWork(Lab):
         self.assertGreaterEqual(kept["build_s"], 1.0)
         self.assertGreaterEqual(kept["work_s"], kept["ready_s"] + kept["build_s"])
         ran = self.lines("host.jsonl")
-        clone = [c for c in ran if c["program"] == "git" and "clone" in c["args"]][0]["args"]
+        clone = next(c for c in ran if c["program"] == "git" and "clone" in c["args"])["args"]
         self.assertEqual(clone[:2], ["-c", "credential.helper="])
         self.assertIn("https://github.com/SixbucksSolutions/agentspace.git", clone)
         self.assertEqual([c["args"][-1] for c in ran if "checkout" in c["args"]], [NEW])
@@ -1908,9 +1908,9 @@ class FirstWork(Lab):
         self.assertEqual([c["under"] for c in ran if c["program"] == "cargo"], ["yes"])
         self.assertEqual(self.left(win), [])
         shutil.copy(self.path("stand/boot-pwsh.ps1"), self.path("boot.ps1"))
-        script = [n for n in os.listdir(self.path("stand/scripts"))][0]
+        script = next(iter(os.listdir(self.path("stand/scripts"))))
         shutil.copy(self.path("stand/scripts", script), self.path("first.ps1"))
-        Bare.parse(self, self.path("boot.ps1"), self.path("first.ps1"))
+        Bare.parse(self, self.path("boot.ps1"), self.path("first.ps1"))  # pyright: ignore[reportArgumentType]  # It takes any test
         self.conf(cargo_fail="made-up fetch error")
         code, said = self.ec2("first-work", win)
         self.assertEqual(code, 1, said)

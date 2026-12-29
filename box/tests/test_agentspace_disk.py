@@ -45,7 +45,6 @@ import stat
 import struct
 import subprocess
 import tempfile
-import threading
 import time
 import unittest
 
@@ -456,7 +455,7 @@ class Rig:
     """A throwaway host: its /sys, /proc, /dev, /data and state under `root`, and beside it the
     stand-ins, each disk's content, and the repositories' remotes. A `letter` MAY be a disk's name."""
 
-    def __init__(self, case):
+    def __init__(self, case: unittest.TestCase):
         self.case = case
         self.top = os.path.realpath(tempfile.mkdtemp(prefix="disk-test-"))
         case.addCleanup(self.remove)
@@ -1558,12 +1557,12 @@ class Look(DiskCase):
         for line in body:
             m = PLACE_LINE.match(line)
             self.assertIsNotNone(m, "Not a place's line: %r" % line)
-            text = m.group(2)
+            text = m.group(2)  # pyright: ignore[reportOptionalMemberAccess]  # Asserted above
             cut = text.find(UNREAD)
             reasons = [x for x in (text if cut < 0 else text[:cut]).split("; ") if x]
             if cut >= 0:
                 reasons.append(UNREAD)
-            found.setdefault(m.group(1)[len("/data/d/") :], set()).update(reasons)
+            found.setdefault(m.group(1)[len("/data/d/") :], set()).update(reasons)  # pyright: ignore[reportOptionalMemberAccess]  # Asserted above
         return found, more
 
     def assert_refused_for(self, expected, result=None):
@@ -3105,7 +3104,7 @@ class NameCheck(NameCase):
 class NameBoot(NameCase):
     def ready(self, result):
         """The places of the lines that say a disk is ready, in order."""
-        return [re.fullmatch(r"/data/(\S+): \d+\.\d GiB, \d+\.\d GiB free", x)[1] for x in result.outs()]
+        return [re.fullmatch(r"/data/(\S+): \d+\.\d GiB, \d+\.\d GiB free", x)[1] for x in result.outs()]  # pyright: ignore[reportOptionalSubscript]  # None fails the test
 
     def test_letters_are_mounted_first_and_then_names_in_order(self):
         # Plants: H5-NAMES-FIRST, H5-LETTERS-ALONE.
@@ -3479,7 +3478,7 @@ class Rename(RenameCase):
         # Plants: REN-COMMIT-TWO-STEPS, REN-NO-FSYNC.
         for old, new in (("d", REPO), (REPO, SCRATCH)):
             with self.subTest(old=old):
-                r = self.begin(old)
+                self.begin(old)
                 result, moments = self.watched(new)
                 self.assert_renamed(result, old, new)
                 self.assertEqual([what for what, _ in moments if what != ["fsync-folder"]], [["rename", old, new]])
@@ -4110,7 +4109,7 @@ def unit_sections(path):
         if line.startswith("["):
             current = sections.setdefault(line, [])
         elif line and not line.startswith(("#", ";")):
-            current.append(line)
+            current.append(line)  # pyright: ignore[reportOptionalMemberAccess]  # A unit begins with a section
     return sections
 
 
@@ -4237,8 +4236,7 @@ class StepBase(unittest.TestCase):
             env=env,
             cwd=self.cwd,
             input=b"",
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
+            capture_output=True,
             timeout=60,
         )
         return r.returncode, r.stdout.decode("utf-8", "replace"), r.stderr.decode("utf-8", "replace")

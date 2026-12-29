@@ -33,14 +33,16 @@ import sys
 import tempfile
 import time
 import unittest
+from typing import Any
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 TOOL = os.path.join(HERE, "cutover-copy.py")
 SECRET = "hunter2-do-not-print"
 
 
-def load(path):
+def load(path) -> Any:  # Any: the tool, whose functions the tests put others in the place of
     spec = importlib.util.spec_from_file_location("cutover_copy", path)
+    assert spec and spec.loader
     module = importlib.util.module_from_spec(spec)
     was, sys.dont_write_bytecode = sys.dont_write_bytecode, True
     try:
@@ -53,7 +55,7 @@ def load(path):
 HIDER = "hid-%d" % os.getpid()
 
 
-class MayHide(tuple):
+class MayHide(tuple[str, ...]):
     """Every program of this user may hide, but the one that this run of the tests starts. An sftp-server of
     somebody's connection to the host hides, and the tool rightly refuses beside it."""
 
@@ -90,7 +92,7 @@ def photo(top, exact=False):
         what = None
         if stat.S_ISREG(info.st_mode):
             with open(path, "rb") as src:
-                what = hashlib.sha256(src.read()).hexdigest()
+                what = hashlib.file_digest(src, "sha256").hexdigest()  # In pieces, since one of them has 10 GiB
         elif stat.S_ISLNK(info.st_mode):
             what = os.readlink(path)
         elif stat.S_ISDIR(info.st_mode):
@@ -152,7 +154,7 @@ class Lab(unittest.TestCase):
 
     def run_tool(self, *args, code=0, plain=True):
         out = io.StringIO()
-        out.reconfigure = lambda **_: None
+        out.reconfigure = lambda **_: None  # pyright: ignore[reportAttributeAccessIssue]  # The tool calls it
         with contextlib.redirect_stdout(out):
             got = self.tool.main(list(args))
         text = out.getvalue()
@@ -416,6 +418,7 @@ class Copying(Lab):
             cwd="/",
             stdout=subprocess.PIPE,
         )
+        assert child.stdout
         try:
             for line in child.stdout:
                 if line == b"READY\n":
@@ -499,6 +502,7 @@ class Copying(Lab):
 
     def test_a_busy_source(self):
         self.write("sub/file", b"x" * 5000)
+        start: dict[str, Any]  # Any: what Popen takes
         for words, start in (
             ("its working folder", dict(cwd=self.source + "/sub")),
             ("an open file", dict(cwd="/", stdin=open(self.source + "/sub/file", "rb"))),
@@ -530,6 +534,7 @@ class Copying(Lab):
             "print('READY',flush=True)\ntime.sleep(600)" % HIDER
         )
         child = subprocess.Popen([sys.executable, "-I", "-c", code], cwd="/", stdout=subprocess.PIPE)
+        assert child.stdout
         try:
             child.stdout.readline()
             words = "Process %d (%s): it cannot be looked at, and is yours" % (child.pid, HIDER)
@@ -555,6 +560,7 @@ class Copying(Lab):
         child = subprocess.Popen(
             [sys.executable, "-I", "-c", code, self.source + "/lib"], cwd="/", stdout=subprocess.PIPE
         )
+        assert child.stdout
         try:
             child.stdout.readline()
             self.assertRegex(self.copy(code=2), "a file in its memory|an open file")
@@ -1045,7 +1051,7 @@ class SettingAside(Lab):
         self.copy()
         before = photo(self.source)
         text = self.set_aside()
-        words = re.search(r"To put it back: (.*)", text).group(1)
+        words = re.search(r"To put it back: (.*)", text).group(1)  # pyright: ignore[reportOptionalMemberAccess]  # With none, the test fails
         done = subprocess.run(["bash", "-c", words], cwd="/", capture_output=True, text=True)
         self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
         self.assertEqual(before, photo(self.source))
@@ -1489,7 +1495,7 @@ class SettingAside(Lab):
         self.cut_while_protecting()
         real = self.tool.read_mounts
         self.tool.read_mounts = lambda: real()[:1]
-        for state in ("checked", "done"):
+        for _state in ("checked", "done"):
             text = self.set_aside(code=2)
             self.assertIn("No data disk is mounted", text)
             self.assertIn("To put it back: python3 -I", text)
@@ -1521,7 +1527,7 @@ class SettingAside(Lab):
         self.undo()
 
     def test_a_rename_never_replaces(self):
-        for old, new in (("a", "b"), ("c/in", "d")):
+        for old, _new in (("a", "b"), ("c/in", "d")):
             self.write(old, b"mine", top=self.home)
         self.write("b", b"theirs", top=self.home)
         os.makedirs(self.home + "/d")
@@ -1757,7 +1763,7 @@ class Measuring(Lab):
         self.assertIn("Stops a copy: nothing found", text)
         self.assertEqual(facts["repositories"][0]["unpushed"], {"never-pushed": 1})
         self.assertEqual(facts["repositories"][0]["remotes"], ["origin"])
-        main = [w for w in facts["working_folders"] if not w["folder"]][0]
+        main = next(w for w in facts["working_folders"] if not w["folder"])
         self.assertEqual(sorted(main["uncommitted"]), ["README.md", "moved", "src/other.rs"])
         self.assertEqual(main["untracked"], [".claude/worktrees/one/", "new file.txt"])
         self.assertEqual(main["ignored_files"], 3)
@@ -1782,10 +1788,12 @@ class Measuring(Lab):
             "gitdir:~/a*/.git",
         ]
         with open(self.home + "/.gitconfig", "a") as out:
-            for number, words in enumerate(
-                applies + ["gitdir:~/apple/", "gitdir:/srv/", "gitdir:~/APP/", "onbranch:main"]
-            ):
-                out.write('[includeIf "%s"]\n\tpath = %s-%d\n' % (words, SECRET, number))
+            out.writelines(
+                '[includeIf "%s"]\n\tpath = %s-%d\n' % (words, SECRET, number)
+                for number, words in enumerate(
+                    applies + ["gitdir:~/apple/", "gitdir:/srv/", "gitdir:~/APP/", "onbranch:main"]
+                )
+            )
         text, facts = self.facts()
         self.assertEqual(facts["git_includes"], sorted(applies))
         self.assertIn("Include: gitdir:~/app/", text)
@@ -1809,6 +1817,24 @@ class Measuring(Lab):
         self.assertEqual(self.facts()[1]["git_settings"], ["safe.directory in %s/.gitconfig" % self.home])
         self.git("config", "core.hooksPath", "~/app/hooks")
         self.assertIn("The git setting core.hookspath in .git/config names the old folder", self.facts()[0])
+
+    def test_git_settings_that_cannot_be_read(self):
+        """Git gives what stands before a broken line and ends with an error. What stands after it was once not told."""
+        self.make_repo()
+        with open(self.source + "/.git/config", "a") as out:
+            out.write("[bro ken\n[core]\n\tworktree = %s\n" % self.source)
+        words = "git cannot read .git/config to its end"
+        self.assertIn(words, self.run_tool("measure", "--from", self.source))
+        self.assertIn(words, self.copy(code=2))
+        self.assertFalse(os.path.exists(self.target))
+
+    def test_own_git_settings_that_cannot_be_read(self):
+        self.write("file")
+        with open(self.home + "/.gitconfig", "a") as out:
+            out.write("[bro ken\n[core]\n\thooksPath = ~/app/hooks\n")
+        text, facts = self.facts()
+        self.assertEqual(facts["git_settings"], [])
+        self.assertIn("git cannot read your own git settings", text)
 
     def test_files_that_hold_the_path(self):
         here, more = os.fsencode(self.source), SECRET.encode()
@@ -1912,7 +1938,7 @@ class TheFileItself(unittest.TestCase):
         with open(TOOL) as src:
             tree = ast.parse(src.read())
         names = {a.name.partition(".")[0] for n in ast.walk(tree) if isinstance(n, ast.Import) for a in n.names}
-        names |= {n.module.partition(".")[0] for n in ast.walk(tree) if isinstance(n, ast.ImportFrom)}
+        names |= {n.module.partition(".")[0] for n in ast.walk(tree) if isinstance(n, ast.ImportFrom)}  # pyright: ignore[reportOptionalMemberAccess]  # None for a relative import alone
         self.assertEqual(names - set(sys.stdlib_module_names), set())
 
 
@@ -1926,9 +1952,11 @@ BROKEN = [
     (
         "Ignored files are skipped",
         "                    entry = Entry(name, info, link)\n",
-        "                    if item.name in ('target', '.env') or item.name.endswith('.log'):\n"
-        "                        continue\n"
-        "                    entry = Entry(name, info, link)\n",
+        (
+            "                    if item.name in ('target', '.env') or item.name.endswith('.log'):\n"
+            "                        continue\n"
+            "                    entry = Entry(name, info, link)\n"
+        ),
     ),
     (
         "Symbolic links are followed",
@@ -1938,8 +1966,10 @@ BROKEN = [
     (
         "A file is written to the source",
         "    tree = scan_still(source)\n    plan = plan_git(tree, target)\n    refuse_problems(find_problems(tree, plan, args",
-        "    open(join(source, '.cutover'), 'w').close()\n"
-        "    tree = scan_still(source)\n    plan = plan_git(tree, target)\n    refuse_problems(find_problems(tree, plan, args",
+        (
+            "    open(join(source, '.cutover'), 'w').close()\n"
+            "    tree = scan_still(source)\n    plan = plan_git(tree, target)\n    refuse_problems(find_problems(tree, plan, args"
+        ),
     ),
     ("Git may refresh the source's index", 'GIT_OPTIONAL_LOCKS="0"', 'GIT_OPTIONAL_LOCKS="1"'),
     (
@@ -1993,8 +2023,10 @@ BROKEN = [
     (
         "2: Modes are changed by path, through links",
         "    skipped, failed, below = [], [], {}\n",
-        "    for rel, (kind, mode, ino) in wanted.items():\n        os.chmod(join(top, rel), mode)\n    return [], []\n"
-        "    skipped, failed, below = [], [], {}\n",
+        (
+            "    for rel, (kind, mode, ino) in wanted.items():\n        os.chmod(join(top, rel), mode)\n    return [], []\n"
+            "    skipped, failed, below = [], [], {}\n"
+        ),
     ),
     (
         "2: Another entry of the same name gets the mode",
@@ -2191,7 +2223,11 @@ BROKEN = [
         "    if marker is None:\n        say(",
         "    if False:\n        say(",
     ),
-    ("F8: No way back is given without the disk", "        raise Refused(str(error) + hint(record))", "        raise"),
+    (
+        "F8: No way back is given without the disk",
+        "        raise Refused(str(error) + hint(record)) from None",
+        "        raise",
+    ),
     (
         "F8: Nor without the folder above the copy",
         '"".join(hint(r) for _, r in aside_records(source) if is_that_folder(r["old"], r))',
@@ -2208,9 +2244,29 @@ BROKEN = [
     ("Undo takes no lock", "    held = lock_folders(os.path.dirname(source))", "    held = []"),
     ("A rename may replace", "    at_cwd, no_replace = -100, 1", "    at_cwd, no_replace = -100, 0"),
     (
+        "Git settings that cannot be read to their end are taken as whole",
+        "            if code:  # What stands before the broken line",
+        "            if False:  # What stands before the broken line",
+    ),
+    (
+        "The user's own git settings that cannot be read are taken as whole",
+        '    if code:\n        plan.notes.append(\n            "git cannot read your own',
+        '    if False:\n        plan.notes.append(\n            "git cannot read your own',
+    ),
+    (
         "A put-back that failed is taken as done",
-        '        raise Stopped(\n            "%s. The folder is now at %s and could not be put back',
-        '        str(\n            "%s. The folder is now at %s and could not be put back',
+        (
+            "        raise Stopped(\n"
+            '            "%s. The folder is now at %s and could not be put back at %s: %s. Nothing in it was changed or "\n'
+            '            "deleted by this tool" % (why, show(old), show(source), error.strerror)\n'
+            "        ) from None\n"
+        ),
+        (
+            "        str(\n"
+            '            "%s. The folder is now at %s and could not be put back at %s: %s. Nothing in it was changed or "\n'
+            '            "deleted by this tool" % (why, show(old), show(source), error.strerror)\n'
+            "        )\n"
+        ),
     ),
     (
         "An entry that vanishes at the last look is let through",
@@ -2289,6 +2345,6 @@ if __name__ == "__main__":
     if sys.argv[1:] == ["--broken"]:
         sys.exit(run_broken())
     if sys.argv[1:2] == ["--tool"]:
-        TOOL = os.path.abspath(sys.argv[2])
+        TOOL = os.path.abspath(sys.argv[2])  # pyright: ignore[reportConstantRedefinition]  # A broken copy in its place
         del sys.argv[1:3]
     unittest.main()

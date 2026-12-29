@@ -34,6 +34,7 @@ import stat
 import subprocess
 import tempfile
 import unittest
+from typing import Any, Literal
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SYSTEM = os.path.normpath(os.path.join(HERE, os.pardir, "system"))
@@ -161,7 +162,7 @@ def write_exec(path, text):
 class WrapperBase(unittest.TestCase):
     """One wrapper, copied into a throwaway folder and pointed at the stand-in."""
 
-    WRAPPER = None  # "gh" or "git"
+    WRAPPER: Any = None  # Any: "gh" or "git" in each case's class
 
     def setUp(self):
         if os.geteuid() == 0:
@@ -200,7 +201,7 @@ class WrapperBase(unittest.TestCase):
         self.put_text(self.env_file, text)
         os.chmod(self.env_file, mode)
 
-    def run_wrapper(self, args=(), env=None, home=True, code=0, expected=TOKEN):
+    def run_wrapper(self, args=(), env=None, home: Literal[True] | str | None = True, code=0, expected=TOKEN):
         """Runs the wrapper with an environment built from nothing. `home` is True for the throwaway
         home, None for HOME unset, or a string for HOME's value. `env` adds variables."""
         self.put_text(os.path.join(self.stand, "exit"), "%d\n" % code)
@@ -220,13 +221,12 @@ class WrapperBase(unittest.TestCase):
             env=e,
             cwd=self.work,
             stdin=subprocess.DEVNULL,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
+            capture_output=True,
             timeout=60,
         )
         return r.returncode, r.stdout.decode("utf-8", "replace"), r.stderr.decode("utf-8", "replace")
 
-    def record(self):
+    def record(self) -> tuple[Any, Any]:  # Any: a dict and a list, or None each when it never ran
         """What the stand-in recorded: a dict, its arguments, or None when it never ran."""
         path = os.path.join(self.stand, "record")
         if not os.path.exists(path):
@@ -261,9 +261,7 @@ class GhWrapper(WrapperBase):
         with open(os.path.join(SYSTEM, "gh")) as fh:
             first = fh.readline().rstrip("\n")
         self.assertEqual(first, "#!/bin/sh")
-        r = subprocess.run(
-            ["/bin/sh", "-n", os.path.join(SYSTEM, "gh")], stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=30
-        )
+        r = subprocess.run(["/bin/sh", "-n", os.path.join(SYSTEM, "gh")], capture_output=True, timeout=30)
         self.assertEqual(r.returncode, 0)
 
     def test_the_token_in_the_file_becomes_gh_token_and_the_arguments_are_unchanged(self):
@@ -272,7 +270,7 @@ class GhWrapper(WrapperBase):
         # exported holding the token (a stray `export`, or `set -a`).
         self.token_file()
         args = ["pr", "list", "--limit", "5"]
-        code, out, err = self.run_wrapper(args)
+        code, _out, _err = self.run_wrapper(args)
         rec, got = self.record()
         self.assert_ran_with(args, rec, got)
         self.assertEqual(rec["gh_token"], "equal")
@@ -286,7 +284,7 @@ class GhWrapper(WrapperBase):
         # Catches: `$*` or an unquoted `$@` (splitting, globbing, a lost empty argument), a `shift`,
         # `--` or `-n` eaten, a quote or a backslash reinterpreted.
         self.token_file()
-        code, out, err = self.run_wrapper(ODD_ARGS)
+        _code, _out, _err = self.run_wrapper(ODD_ARGS)
         rec, got = self.record()
         self.assert_ran_with(ODD_ARGS, rec, got)
 
@@ -314,7 +312,7 @@ class GhWrapper(WrapperBase):
             "GITHUB_TOKEN=%s\nGITHUB_TOKEN=second_value\n" % TOKEN
         )
         self.run_wrapper(["x"])
-        rec, got = self.record()
+        rec, _got = self.record()
         self.assertEqual(rec["gh_token"], "equal")
 
     def test_a_value_with_equals_signs_backslashes_dollars_and_spaces_is_kept_whole(self):
@@ -323,7 +321,7 @@ class GhWrapper(WrapperBase):
         value = r"github_pat_a=b\c $d  e*"
         self.token_file("GITHUB_TOKEN=%s\n" % value)
         self.run_wrapper(["x"], expected=value)
-        rec, got = self.record()
+        rec, _got = self.record()
         self.assertEqual(rec["gh_token"], "equal")
         self.assertEqual(rec["token_in_args"], "0")
 
@@ -337,7 +335,7 @@ class GhWrapper(WrapperBase):
             ("an empty value", "GITHUB_TOKEN=\n"),
         ]:
             self.token_file(text)
-            code, out, err = self.run_wrapper(["x"])
+            code, _out, _err = self.run_wrapper(["x"])
             rec, got = self.record()
             self.assert_ran_with(["x"], rec, got)
             self.assertEqual((rec["gh_token"], rec["github_token"], code), ("unset", "unset", 0), name)
@@ -352,7 +350,7 @@ class GhWrapper(WrapperBase):
     def test_a_folder_where_the_file_belongs_leaves_gh_token_unset(self):
         # Catches: `-e` where P12 says a readable file (`-f` and `-r`).
         os.makedirs(self.env_file)
-        code, out, err = self.run_wrapper(["x"])
+        code, _out, err = self.run_wrapper(["x"])
         rec, got = self.record()
         self.assert_ran_with(["x"], rec, got)
         self.assertEqual((rec["gh_token"], code, err), ("unset", 0, "standin-err\n"))
@@ -380,7 +378,7 @@ class GhWrapper(WrapperBase):
         # Catches: GH_TOKEN overridden by the file's token (P12: set at all counts as set).
         self.token_file()
         self.run_wrapper(["x"], env={"GH_TOKEN": OTHER})
-        rec, got = self.record()
+        rec, _got = self.record()
         self.assertEqual((rec["gh_token"], rec["github_token"]), ("other", "unset"))
         self.assertEqual(rec["token_in_env"], "0", "The number of environment entries with the file's token")
 
@@ -389,7 +387,7 @@ class GhWrapper(WrapperBase):
         # would then read as GH_TOKEN, ahead of the caller's choice.
         self.token_file()
         self.run_wrapper(["x"], env={"GITHUB_TOKEN": OTHER})
-        rec, got = self.record()
+        rec, _got = self.record()
         self.assertEqual((rec["gh_token"], rec["github_token"]), ("unset", "other"))
         self.assertEqual(rec["token_in_env"], "0", "The number of environment entries with the file's token")
 
@@ -397,16 +395,16 @@ class GhWrapper(WrapperBase):
         # Catches: `[ -z "$GH_TOKEN" ]` where P12 says set at all, empty included.
         self.token_file()
         self.run_wrapper(["x"], env={"GH_TOKEN": ""})
-        rec, got = self.record()
+        rec, _got = self.record()
         self.assertEqual((rec["gh_token"], rec["github_token"]), ("empty", "unset"))
         self.run_wrapper(["x"], env={"GITHUB_TOKEN": ""})
-        rec, got = self.record()
+        rec, _got = self.record()
         self.assertEqual((rec["gh_token"], rec["github_token"]), ("unset", "empty"))
 
     def test_both_set_are_left_alone(self):
         self.token_file()
         self.run_wrapper(["x"], env={"GH_TOKEN": OTHER, "GITHUB_TOKEN": OTHER})
-        rec, got = self.record()
+        rec, _got = self.record()
         self.assertEqual((rec["gh_token"], rec["github_token"]), ("other", "other"))
 
     def test_no_utility_the_wrapper_starts_sees_the_token_and_no_program_runs_by_a_bare_name(self):
@@ -449,9 +447,7 @@ class GitWrapper(WrapperBase):
         with open(os.path.join(SYSTEM, "git")) as fh:
             first = fh.readline().rstrip("\n")
         self.assertEqual(first, "#!/bin/sh")
-        r = subprocess.run(
-            ["/bin/sh", "-n", os.path.join(SYSTEM, "git")], stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=30
-        )
+        r = subprocess.run(["/bin/sh", "-n", os.path.join(SYSTEM, "git")], capture_output=True, timeout=30)
         self.assertEqual(r.returncode, 0)
 
     def test_with_the_file_the_two_helper_options_come_first_and_the_arguments_follow_unchanged(self):
@@ -493,7 +489,7 @@ class GitWrapper(WrapperBase):
     def test_without_the_file_the_arguments_are_passed_alone_and_unchanged(self):
         # Catches: the options added whatever the file is (a git that asks gh for a token on a host
         # that has none).
-        code, out, err = self.run_wrapper(ODD_ARGS)
+        _code, _out, _err = self.run_wrapper(ODD_ARGS)
         rec, got = self.record()
         self.assert_ran_with(ODD_ARGS, rec, got)
 
@@ -537,10 +533,10 @@ class GitWrapper(WrapperBase):
         # GH_TOKEN the caller set reaches git as it was, and none is made when it was not set.
         self.token_file()
         self.run_wrapper(["x"], env={"GH_TOKEN": OTHER})
-        rec, got = self.record()
+        rec, _got = self.record()
         self.assertEqual((rec["gh_token"], rec["github_token"]), ("other", "unset"))
         self.run_wrapper(["x"])
-        rec, got = self.record()
+        rec, _got = self.record()
         self.assertEqual((rec["gh_token"], rec["github_token"]), ("unset", "unset"))
 
 
@@ -597,8 +593,7 @@ class StepBase(unittest.TestCase):
             env=env,
             cwd=self.cwd,
             stdin=subprocess.DEVNULL,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
+            capture_output=True,
             timeout=60,
         )
         return r.returncode, r.stdout.decode("utf-8", "replace"), r.stderr.decode("utf-8", "replace")
@@ -690,7 +685,7 @@ class GhStepChanged(StepBase):
         self.put(self.git, self.staged("git") + b"# an addition\n")
         self.age(self.git)
         gh_before = self.stat_of(self.gh)
-        out, err = self.step()
+        out, _err = self.step()
         self.assertEqual(out.splitlines(), [LINE_INSTALLED])
         self.assert_installed_as_staged()
         self.assertEqual(self.stat_of(self.gh), gh_before, "gh MUST NOT be rewritten")
@@ -701,14 +696,14 @@ class GhStepChanged(StepBase):
         for mode in (0o644, 0o700, 0o775, 0o777, 0o4755):
             os.chmod(self.git, mode)
             self.age(self.git)
-            out, err = self.step()
+            out, _err = self.step()
             self.assertEqual(out.splitlines(), [LINE_INSTALLED], "mode %o" % mode)
             self.assert_installed_as_staged()
 
     def test_a_wrapper_that_is_not_there_is_made(self):
         # Catches: an install that assumes the file is there to compare with.
         os.remove(self.gh)
-        out, err = self.step()
+        out, _err = self.step()
         self.assertEqual(out.splitlines(), [LINE_INSTALLED])
         self.assert_installed_as_staged()
         self.assertEqual(sorted(os.listdir(self.bin)), ["gh", "git"])

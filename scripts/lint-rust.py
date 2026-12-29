@@ -40,8 +40,12 @@ import shutil
 import subprocess
 import sys
 import tomllib
+from typing import Any
 
 WINDOWS = "x86_64-pc-windows-msvc"
+
+# The finds, by rule, file, line, column and words, each with what is printed of it.
+Finds = dict[tuple[str, str, int, int, str], str]
 
 # On for the programs and off in the tests, where an `unwrap` is how a test fails. Each one is `allow` in Cargo.toml.
 PROGRAMS = {
@@ -78,17 +82,19 @@ RUNS = {
 FAULTY = "const UNREAD: u32 = 1;\n\n/// [`nowhere`]\npub fn sure(n: Option<u32>) -> u32 {\n    return n.unwrap();\n}\n"
 
 
-def run(command, root, **more):
+def run(command: list[str], root: pathlib.Path, **more: str) -> tuple[int | None, str, str]:
     """A command's exit, stdout and stderr. One that cannot be started has the exit None."""
     env = {k: v for k, v in os.environ.items() if not UNHEARD.fullmatch(k)}
     try:
-        done = subprocess.run(command, cwd=root, stdin=subprocess.DEVNULL, capture_output=True, env=env | more)
+        done = subprocess.run(
+            command, cwd=root, stdin=subprocess.DEVNULL, capture_output=True, env=env | more, check=False
+        )
     except OSError as e:
         return None, "", f"{command[0]} could not be started: {type(e).__name__}"
     return done.returncode, done.stdout.decode("utf-8", "replace"), done.stderr.decode("utf-8", "replace")
 
 
-def targets(root):
+def targets(root: pathlib.Path) -> tuple[str | None, list[str], list[str], list[str]]:
     """This machine's own target and Windows: those that can be run, what could not, and what this machine never can."""
     code, said, error = run(["rustc", "--version", "--verbose"], root)
     host = next((x.removeprefix("host: ").strip() for x in said.splitlines() if x.startswith("host: ")), None)
@@ -102,17 +108,17 @@ def targets(root):
     return host, [t for t in dict.fromkeys([host, WINDOWS]) if t in installed], missing, never
 
 
-def place(file, root):
+def place(file: str | pathlib.Path, root: pathlib.Path) -> str:
     path = pathlib.Path(file)
     return path.relative_to(root).as_posix() if path.is_absolute() and path.is_relative_to(root) else path.as_posix()
 
 
-def without_rules(cargo, root):
+def without_rules(cargo: str, root: pathlib.Path) -> tuple[Finds, list[str]]:
     """Crates that do not take the workspace's rules, on which no rule would be on."""
     code, said, error = run([cargo, "metadata", "--no-deps", "--locked", "--format-version", "1"], root)
     if code != 0:
         return {}, [f"cargo metadata, exit {code}: {error.strip()[-2000:]}"]
-    finds = {}
+    finds: Finds = {}
     for package in json.loads(said)["packages"]:
         manifest = pathlib.Path(package["manifest_path"])
         if tomllib.loads(manifest.read_text("utf-8")).get("lints") != {"workspace": True}:
@@ -123,9 +129,9 @@ def without_rules(cargo, root):
     return finds, []
 
 
-def whole_file_allows(root):
+def whole_file_allows(root: pathlib.Path) -> tuple[Finds, list[str]]:
     """`#![allow(...)]` in a file of a program. Clippy's rule on `allow` finds the form without `!` alone."""
-    finds = {}
+    finds: Finds = {}
     for file in sorted(root.glob("crates/*/src/**/*.rs")):
         if "test" in file.relative_to(root / "crates").as_posix().split("/", 1)[1]:
             continue
@@ -138,12 +144,12 @@ def whole_file_allows(root):
     return finds, []
 
 
-def command_of(cargo, target, kind, *more):
+def command_of(cargo: str, target: str, kind: str, *more: str) -> list[str]:
     words = [cargo, *RUNS[kind][0], *more, "--message-format=json", "--target", target]
     return words + (["--", *[x for rule in PROGRAMS for x in ("-W", rule)]] if kind == PROGRAM else [])
 
 
-def unproven(cargo, root, target, kind):
+def unproven(cargo: str, root: pathlib.Path, target: str, kind: str) -> list[str]:
     """The known faults that this run does not find. It reads the same settings of cargo as the real one."""
     folder = root / "target" / "lint-rust-proof" / f"{target}-{kind}"
     (folder / "src").mkdir(parents=True, exist_ok=True)
@@ -155,23 +161,24 @@ def unproven(cargo, root, target, kind):
     return [rule for rule in RUNS[kind][1] if f'"code":"{rule}"' not in said]
 
 
-def read(cargo, root, target, kind):
+def read(cargo: str, root: pathlib.Path, target: str, kind: str) -> tuple[Finds, list[str]]:
     """One run over the workspace: its finds, by rule, place and words, and why it could not run."""
     folder = pathlib.Path(root, os.environ.get("CARGO_TARGET_DIR") or "target") / "lint-rust" / f"{target}-{kind}"
     command = command_of(cargo, target, kind, "--workspace", "--locked", "--keep-going")
     code, said, error = run(
         command, root, CARGO_TARGET_DIR=str(folder), CARGO_PROFILE_DEV_DEBUG="0", CARGO_PROFILE_TEST_DEBUG="0"
     )
-    finds, stopped = {}, False
+    finds: Finds = {}
+    stopped = False
     for line in said.splitlines():
         message = json.loads(line).get("message") if line.startswith("{") else None
         if not message or message["level"] not in ("warning", "error"):
             continue
         stopped |= message["level"] == "error"
-        span = next(
+        span: dict[str, Any] = next(
             (s for s in message["spans"] if s["is_primary"]), {"file_name": "", "line_start": 0, "column_start": 0}
         )
-        rule = (message["code"] or {}).get("code") or message["level"]
+        rule = (message["code"] or dict[str, str]()).get("code") or message["level"]
         finds[rule, place(span["file_name"], root), span["line_start"], span["column_start"], message["message"]] = (
             message["rendered"]
         )
@@ -188,7 +195,7 @@ def read(cargo, root, target, kind):
     return finds, failed
 
 
-def check(root):
+def check(root: pathlib.Path) -> tuple[Finds, list[str], list[str]]:
     """All finds, all that could not be run, and what this machine never can."""
     cargo = shutil.which("cargo")
     if not cargo:
@@ -200,13 +207,13 @@ def check(root):
         jobs = [pool.submit(without_rules, cargo, root), pool.submit(whole_file_allows, root)]
         jobs += [pool.submit(read, cargo, root, t, kind) for t in here for kind in RUNS]
         done = [job.result() for job in jobs]
-    finds = {}
+    finds: Finds = {}
     for found, _ in done:
         finds |= found
     return finds, missing + [line for _, failed in done for line in failed], never
 
 
-def main():
+def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument(
         "--root",
@@ -232,5 +239,5 @@ def main():
 
 
 if __name__ == "__main__":
-    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")  # pyright: ignore[reportAttributeAccessIssue, reportUnknownMemberType]  # A real one has it
     sys.exit(main())

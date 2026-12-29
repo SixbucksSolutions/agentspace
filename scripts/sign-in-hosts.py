@@ -57,7 +57,7 @@ ESCAPES = re.compile(r"\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b\[[0-9;?]*[ -/]*[@-
 LINK = re.compile(r"https://[^\s\"'<>\x00-\x1f]+")
 
 
-def ready_hosts(projects):
+def ready_hosts(projects: list[str]) -> list[tuple[tuple[str, str], str]] | None:
     answer = subprocess.run(
         [AGENTSPACE, "lease", "list"],
         stdin=subprocess.DEVNULL,
@@ -65,10 +65,11 @@ def ready_hosts(projects):
         text=True,
         encoding="utf-8",
         timeout=120,
+        check=False,
     )
     if answer.returncode != 0:
         return None
-    hosts = {}
+    hosts: dict[tuple[str, str], str] = {}
     for one in json.loads(answer.stdout)["leases"]:
         if one["state"] == "ready" and one["platform"].startswith("linux/"):
             if not projects or one["project"] in projects:
@@ -76,7 +77,7 @@ def ready_hosts(projects):
     return sorted(hosts.items())
 
 
-def signed_in(alias, program):
+def signed_in(alias: str, program: str) -> bool | None:
     """True, False, or None when the host could not be asked. Nothing that it answers is shown."""
     try:
         answer = subprocess.run(
@@ -86,13 +87,14 @@ def signed_in(alias, program):
             text=True,
             errors="replace",
             timeout=120,
+            check=False,
         )
     except subprocess.TimeoutExpired:
         return None
     return {0: True, 1: False}.get(answer.returncode)
 
 
-def port_is_free(port):
+def port_is_free(port: int) -> bool:
     try:
         with socket.create_connection(("127.0.0.1", port), timeout=0.5):
             return False
@@ -100,7 +102,7 @@ def port_is_free(port):
         return True
 
 
-def sign_in(alias, program, code):
+def sign_in(alias: str, program: str, code: bool) -> None:
     _, command, sites = PROGRAMS[program]
     forwards = NO_FORWARDS
     if program == "codex" and not code:
@@ -111,11 +113,12 @@ def sign_in(alias, program, code):
             print(f"Port {CODEX_PORT} of this computer is in use, so Codex asks for a code", flush=True)
     # A wide terminal, so that a long link comes on one line.
     remote = f"bash -lc 'stty cols 4000 2>/dev/null; {command}'"
-    seen, tail = set(), ""
+    seen: set[str] = set()
+    tail = ""
     host = subprocess.Popen([SSH, "-tt", *OPTIONS, *forwards, alias, remote], stdout=subprocess.PIPE)
     try:
         while True:
-            piece = os.read(host.stdout.fileno(), 65536)
+            piece = os.read(host.stdout.fileno(), 65536)  # pyright: ignore[reportOptionalMemberAccess]  # A pipe was asked for
             if not piece:
                 break
             sys.stdout.buffer.write(piece)
@@ -140,7 +143,7 @@ def sign_in(alias, program, code):
         host.wait()
 
 
-def main():
+def main() -> int:
     given = argparse.ArgumentParser(description="Signs Codex and Claude in on every Linux host that is up.")
     given.add_argument("projects", nargs="*")
     given.add_argument("--only", choices=sorted(PROGRAMS))

@@ -34,6 +34,7 @@ The install step runs as a subprocess under AGENTSPACE_INSTALL_ONLY=forwards and
 AGENTSPACE_FORWARDS_ROOT, with a stand-in systemctl that records its calls. The cases skip as root.
 """
 
+import itertools
 import json
 import os
 import re
@@ -45,6 +46,7 @@ import tempfile
 import threading
 import time
 import unittest
+from typing import Any
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SYSTEM = os.path.normpath(os.path.join(HERE, os.pardir, "system"))
@@ -273,7 +275,7 @@ class Stand:
             os.mkdir(d)
         self.ss = os.path.join(self.bin, "ss")
         self.lock = threading.Lock()
-        self.state = {
+        self.state: dict[str, Any] = {  # The stand-in's JSON
             "t0": time.monotonic(),
             "after": None,
             "sessions": [],
@@ -543,7 +545,7 @@ class Run:
 
     def snapshot(self):
         """Everything the cases read, taken while the program still runs."""
-        self.running = self.program.poll() is None
+        self.running = self.program.poll() is None  # pyright: ignore[reportOptionalMemberAccess]  # It was started
         self.out = self.lines()
         self.err = read_text(os.path.join(self.stand.root, "err"))
         self.calls = self.stand.calls()
@@ -593,7 +595,7 @@ def dead(run):
     """Silent from 28 s, a client connecting to the port each second, its forwarded connections and
     a ::1 listener in ss's output."""
     t0 = run.begin()
-    sshd, board, a, parent, sockets = one_session(run, ["run", 28000, t0])
+    sshd, board, a, _parent, sockets = one_session(run, ["run", 28000, t0])
     held = users(a.pid)
     sockets += [
         listen(board[0].number, held, local="[::1]:%d" % board[0].number),
@@ -611,7 +613,7 @@ def dead(run):
 def between_looks(run):
     """Silent from 29 s with 5 s between looks: the looks fall at 29, 34 and so on to 89 and 94."""
     t0 = run.begin()
-    sshd, board, a, parent, sockets = one_session(run, ["run", 29000, t0])
+    sshd, board, _a, _parent, sockets = one_session(run, ["run", 29000, t0])
     run.table(sockets)
     run.start(sshd, board, look="5")
     run.sleep_until(67)
@@ -622,7 +624,7 @@ def between_looks(run):
 def first_seen(run):
     """Seen first at 100 s, with 4.5 s between looks: 55 s after the probe falls between looks."""
     t0 = run.begin()
-    sshd, board, a, parent, sockets = one_session(run, ["run", 100000, t0])
+    sshd, board, _a, _parent, sockets = one_session(run, ["run", 100000, t0])
     run.table(sockets)
     run.start(sshd, board[:1], look="4.5", audit=(os.path.join(run.stand.root, "audit"), []))
     run.sleep_until(60)
@@ -633,7 +635,7 @@ def first_seen(run):
 def failed_look_between(run):
     """Seen first at 100 s. The looks from 20 to 23 s fail, and those after them work."""
     t0 = run.begin()
-    sshd, board, a, parent, sockets = one_session(run, ["run", 100000, t0])
+    sshd, board, _a, _parent, sockets = one_session(run, ["run", 100000, t0])
     run.table(sockets, {"at": 20, "mode": "exit", "code": 1, "sockets": sockets}, {"at": 23, "sockets": sockets})
     run.start(sshd, board, audit=(os.path.join(run.stand.root, "audit"), []))
     run.sleep_until(60)
@@ -644,7 +646,7 @@ def answering(run, start, seconds, stopped=None):
     """A session whose client answers a probe 0.3 s after it; one `stopped` from one time to another
     answers at the second time what came in between."""
     t0 = run.begin()
-    sshd, board, a, parent, sockets = one_session(run, ["run", start, t0])
+    sshd, board, _a, _parent, sockets = one_session(run, ["run", start, t0])
     run.table(sockets)
 
     def answer():
@@ -693,7 +695,7 @@ def received_unseen(run):
     again. The program's clock runs ten times as fast, so 1 s here is 10 s to it."""
     run.stand.state["speed"] = 10
     t0 = run.begin()
-    sshd, board, a, parent, sockets = one_session(run, ["run", 80000, t0])
+    sshd, board, _a, _parent, sockets = one_session(run, ["run", 80000, t0])
     run.table({"call": 1, "sockets": sockets}, {"call": 2, "mode": "exit", "code": 1, "sockets": sockets})
 
     def answer():
@@ -715,7 +717,7 @@ def received_unseen(run):
 
 
 def steady(run, silence, seconds, look="0.5", **kind):
-    sshd, board, a, parent, sockets = one_session(run, silence, **kind)
+    sshd, board, _a, _parent, sockets = one_session(run, silence, **kind)
     run.table(sockets)
     run.board = board
     run.start(sshd, board, look=look)
@@ -801,7 +803,7 @@ def forgets(run):
     """Silent at 100 s and probed, then receiving, then silent at 100 s again. A probe made at the
     start would be 55 s old 8 s before one made for the second silence."""
     t0 = run.begin()
-    sshd, board, a, parent, sockets = one_session(run, ["run", 100000, t0])
+    sshd, board, _a, _parent, sockets = one_session(run, ["run", 100000, t0])
     run.table(sockets)
     run.start(sshd, board)
     run.sleep_until(5)
@@ -819,7 +821,7 @@ def forgets(run):
 def new_connection(run):
     """The same PID, silent, but another connection from 8 s on."""
     t0 = run.begin()
-    sshd, board, a, parent, sockets = one_session(run, ["run", 100000, t0])
+    sshd, board, _a, _parent, sockets = one_session(run, ["run", 100000, t0])
     run.table(sockets)
     run.start(sshd, board)
     run.sleep_until(8)
@@ -834,7 +836,7 @@ def new_connection(run):
 def ignores(run):
     """A session that records SIGTERM and stays."""
     t0 = run.begin()
-    sshd, board, a, parent, sockets = one_session(run, ["run", 100000, t0], stay=True)
+    sshd, board, _a, _parent, sockets = one_session(run, ["run", 100000, t0], stay=True)
     run.table(sockets)
     run.board = board
     run.start(sshd, board[:1])
@@ -930,7 +932,7 @@ def second_unreadable(run):
 def pid_gone(run):
     """The session ends on its own while ss still names it, as between a read and a signal."""
     t0 = run.begin()
-    sshd, board, a, parent, sockets = one_session(run, ["run", 100000, t0])
+    sshd, board, a, _parent, sockets = one_session(run, ["run", 100000, t0])
     run.stand.state["drop_exited"] = False
     run.table(sockets)
     run.start(sshd, board[:1])
@@ -1172,7 +1174,7 @@ def ss_hangs(run):
 @scenario
 def audited(run):
     """A dead session ended under the record of what the program does."""
-    sshd, board, a, parent, sockets = one_session(run, ["fixed", 100000], both=True)
+    sshd, board, _a, _parent, sockets = one_session(run, ["fixed", 100000], both=True)
     run.table(sockets)
     run.board = board
     log = os.path.join(run.stand.root, "audit")
@@ -1218,7 +1220,7 @@ def probe_hangs(run):
         try:
             c.connect(("127.0.0.1", board[0].number))
             run.full = False
-        except socket.timeout:
+        except TimeoutError:
             run.full = True
     run.table([listen(board[0].number, users(a.pid)), estab(sshd.number, users(a.pid, parent.pid), ["fixed", 80000])])
     run.begin()
@@ -1457,7 +1459,7 @@ class Ending(ProgramCase):
         probes = run.ports[1].of("probe")
         self.assertGreaterEqual(len(run.calls), 50, "Looks")
         self.assertEqual(len(probes), 3, "Probes, at about 30 s of silence each time")
-        for gap in (b - a for a, b in zip(probes, probes[1:])):
+        for gap in (b - a for a, b in itertools.pairwise(probes)):
             self.assertGreaterEqual(gap, 30.0, "Seconds between two probes")
             self.assertLessEqual(gap, 33.0, "Seconds between two probes")
 
@@ -1570,7 +1572,7 @@ class Probing(ProgramCase):
         """For each look but the last, the probes between it and the next."""
         probes = port.of("probe")
         times = [c["t"] for c in run.calls]
-        return [sum(1 for t in probes if a <= t < b) for a, b in zip(times, times[1:])]
+        return [sum(1 for t in probes if a <= t < b) for a, b in itertools.pairwise(times)]
 
     @needs("under_thirty")
     def test_at_29999_milliseconds_nothing_is_probed(self):
@@ -1623,7 +1625,7 @@ class Probing(ProgramCase):
         self.assertTrue(run.full, "The port's queue was full, so a connection does not complete")
         times = [c["t"] for c in run.calls]
         self.assertGreaterEqual(len(times), 4, "Looks")
-        self.assertLess(max(b - a for a, b in zip(times, times[1:])), 2.5, "The longest gap between looks")
+        self.assertLess(max(b - a for a, b in itertools.pairwise(times)), 2.5, "The longest gap between looks")
         self.assertEqual(run.out, [])
 
 
@@ -1984,7 +1986,7 @@ class Files(unittest.TestCase):
                 if line.startswith("["):
                     current = sections.setdefault(line, [])
                 elif line and not line.startswith("#"):
-                    current.append(line)
+                    current.append(line)  # pyright: ignore[reportPossiblyUnboundVariable]  # A section is first
         self.assertEqual(sorted(sections), ["[Install]", "[Service]", "[Unit]"])
         self.assertEqual(
             sorted(sections["[Service]"]),
@@ -2088,8 +2090,7 @@ class StepBase(unittest.TestCase):
             env=env,
             cwd=self.cwd,
             input=b"",
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
+            capture_output=True,
             timeout=60,
         )
         return r.returncode, r.stdout.decode("utf-8", "replace"), r.stderr.decode("utf-8", "replace")

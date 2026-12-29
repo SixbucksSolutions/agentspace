@@ -65,6 +65,7 @@ import sys
 import tarfile
 import tempfile
 import time
+import tokenize
 import urllib.request
 import zipfile
 from collections.abc import Callable, Mapping
@@ -98,7 +99,7 @@ class Check:
     name: str
     kind: str
     run: str | Callable[[pathlib.Path, list[str]], list[str]]
-    skip: Mapping[str, str] = dataclasses.field(default_factory=dict)
+    skip: Mapping[str, str] = dataclasses.field(default_factory=dict[str, str])
     only: str = ""
     whole: bool = False
 
@@ -153,7 +154,7 @@ def json_lint(root: pathlib.Path, files: list[str]) -> list[str]:
         folder, _, sample = name.partition("/samples/")
         if name.endswith(".schema.json"):
             # An object with a fault is a fault of each object around it too, so the deepest is the one to read.
-            errors = sorted(strict.iter_errors(document), key=lambda error: len(error.absolute_path))
+            errors = sorted(strict.iter_errors(document), key=lambda error: len(error.absolute_path))  # pyright: ignore[reportUnknownMemberType]  # jsonschema leaves one of its types out
             said += [f"{name}: {error.json_path}: {error.message}" for error in errors[-1:]]
             continue
         if sample:
@@ -167,7 +168,7 @@ def json_lint(root: pathlib.Path, files: list[str]) -> list[str]:
         if schema not in read:
             said.append(f"{name}: Its schema, {schema}, is not there")
             continue
-        errors = list(jsonschema.Draft202012Validator(read[schema]).iter_errors(document))
+        errors = list(jsonschema.Draft202012Validator(read[schema]).iter_errors(document))  # pyright: ignore[reportUnknownMemberType]  # jsonschema leaves one of its types out
         if sample.startswith("invalid/"):
             said += [] if errors else [f"{name}: Its schema accepts it, and it is a sample of what MUST be refused"]
         else:
@@ -180,7 +181,7 @@ def markdown_shown(root: pathlib.Path, files: list[str]) -> list[str]:
 
     `<date>` outside of code is taken for HTML and is not shown, and `**` with no partner is shown as it is.
     """
-    said = []
+    said: list[str] = []
     reader = markdown_it.MarkdownIt("commonmark").enable("table")
     for name in files:
         for block in reader.parse((root / name).read_text(encoding="utf-8")):
@@ -245,6 +246,71 @@ def powershell_lint(root: pathlib.Path, files: list[str]) -> list[str]:
     return module.problems(root, files, fetched_folder("PSScriptAnalyzer"))
 
 
+def python_types(root: pathlib.Path, files: list[str]) -> list[str]:
+    """pyright, by the settings in pyrightconfig.json. Every program is held to its strictest, and is on the list there.
+
+    In the tests six of its rules are off, which only say that there is no type: a test runs in seconds, and says itself
+    when a type is wrong. pyright passes over a folder whose name begins with a dot, so the language servers' one has a
+    settings file of its own. It reads what is for Windows alone only when it is told so, which is the last run.
+    """
+    strict = json.loads((root / "pyrightconfig.json").read_bytes())["strict"]
+    said = [
+        f"{name}: A program that is not on pyrightconfig.json's `strict` list"
+        for name in files
+        if name not in strict and not PYTHON_TEST.search(name)
+    ]
+    seen, finds = pyright(root, "--project", ".")
+    here = [name for name in files if name.startswith(".claude/")]
+    if here:
+        more, found = pyright(root, "--project", ".claude/skills/language-servers")
+        seen, finds = seen + more, finds + found
+    if seen != len(files):
+        said.append(f"pyright read {seen} of the {len(files)} files: pyrightconfig.json's `include` leaves some out")
+    if both := [name for name in files if name in ON_WINDOWS]:
+        _, found = pyright(root, "--pythonplatform", "Windows", *both)
+        # An exemption for Linux is needed there alone.
+        finds += [find for find in found if find.get("rule") != "reportUnnecessaryTypeIgnoreComment"]
+    for find in finds:
+        name = pathlib.Path(find["file"]).relative_to(root.resolve()).as_posix()
+        line = find.get("range", {"start": {"line": 0}})["start"]["line"] + 1
+        said.append(f"{name}:{line}: {' '.join(find['message'].split())} [{find.get('rule', find['severity'])}]")
+    return list(dict.fromkeys(said))
+
+
+def pyright(root: pathlib.Path, *words: str) -> tuple[int, list[dict[str, Any]]]:
+    """How many files one run read, and what it found."""
+    main = fetched_folder("pyright") / "index.js"
+    command = ["node", main, "--pythonpath", sys.executable, "--threads", "4", "--outputjson", *words]
+    done = subprocess.run(command, cwd=root, stdin=subprocess.DEVNULL, capture_output=True, check=False)
+    # It tells of a setting that it does not know there alone, and goes on without it.
+    wrong = done.stderr.decode(errors="replace").strip()
+    if done.returncode not in {0, 1} or wrong:
+        raise CannotRunError(f"pyright ended with {done.returncode}: {wrong[-300:]}")
+    answer = json.loads(done.stdout)
+    return answer["summary"]["filesAnalyzed"], answer["generalDiagnostics"]
+
+
+def python_reads(root: pathlib.Path, files: list[str]) -> list[str]:
+    """Python itself reads each file with no warning, and an exemption says why it is there: `# noqa: S110  # <reason>`."""
+    # In a process of its own: what is done with a warning holds for the whole of one, and other checks run in this one.
+    command = [sys.executable, "-I", "-W", "error", "-c", COMPILE, *files]
+    done = subprocess.run(command, cwd=root, stdin=subprocess.DEVNULL, capture_output=True, check=False)
+    if done.returncode:
+        raise CannotRunError(f"Python ended with {done.returncode}: {done.stderr.decode(errors='replace')[-300:]}")
+    wrong: dict[str, str] = json.loads(done.stdout)
+    said = list(wrong.values())
+    for name in files:
+        if name in wrong:
+            continue
+        for word in tokenize.tokenize(io.BytesIO((root / name).read_bytes()).readline):
+            if word.type == tokenize.COMMENT and EXEMPTION.search(word.string):
+                if FOR_A_FILE.search(word.string):
+                    said.append(f"{name}:{word.start[0]}: An exemption for a whole file, or for every rule")
+                elif not EXEMPTION_WITH_REASON.search(word.string):
+                    said.append(f"{name}:{word.start[0]}: An exemption with no reason after it")
+    return said
+
+
 # ---- The lists --------------------------------------------------------------------------------------------------------
 
 # Keyed by the name that a command uses. A system is `linux-aarch64`, `linux-x86_64`, `windows-amd64` or `any`.
@@ -255,6 +321,16 @@ FETCHED: Mapping[str, Fetched] = {
             "any": (
                 "https://www.powershellgallery.com/api/v2/package/PSScriptAnalyzer/1.25.0",
                 "14e634c828eb98efb9f40b2918ba90f139ed5eccdf663a2a747736d996995d60",
+            )
+        },
+    ),
+    # npm's own package, and npm's SHA-512 of it is right too. The language server has the same version.
+    "pyright": Fetched(
+        "1.1.414",
+        {
+            "any": (
+                "https://registry.npmjs.org/pyright/-/pyright-1.1.414.tgz",
+                "bf5f473f6167c0d14175492c3263d783b4489a6956e1c06c18e15228e3a3fa42",
             )
         },
     ),
@@ -282,7 +358,7 @@ OLD_TEMPLATES = {
     "crates/agentspace-sync/tests/fixtures/*": "Templates as they were at a commit, which a test compares with"
 }
 # The files under box/ that shfmt would lay out anew. The other nine are read.
-AS_THEY_ARE = dict.fromkeys(
+AS_THEY_ARE: Mapping[str, str] = dict.fromkeys(
     (
         "box/bootstrap.sh",
         "box/system/agentspace-codex-rules",
@@ -298,6 +374,34 @@ AS_THEY_ARE = dict.fromkeys(
 # Offline and without its cache, Tombi has the schemas that are built into it, on every machine the same.
 TOMBI = "{tombi}/tombi %s --offline --no-cache --error-on-warnings {files}"
 
+# What the laptop runs. aws-age-check.py is not here: it asks its own WINDOWS, which a test sets, and pyright cannot follow.
+ON_WINDOWS = {
+    "check.py",
+    "scripts/check-kill-by-number.py",
+    "scripts/lint-powershell.py",
+    "scripts/lint-rust.py",
+    "scripts/live/boot-timing.py",
+    "scripts/live/compare-hosts.py",
+    "scripts/live/first-setup-timing.py",
+    "scripts/live/new-host-times.py",
+    "scripts/live/secret-places.py",
+    "scripts/live/windows-fleet-host.py",
+    "scripts/live/windows-fleet-run.py",
+    "scripts/live/windows-fleet.py",
+    "scripts/sign-in-hosts.py",
+}
+COMPILE = """import json, sys
+wrong = {}
+for name in sys.argv[1:]:
+    try:
+        compile(open(name, "rb").read(), name, "exec", dont_inherit=True)
+    except SyntaxError as error:
+        wrong[name] = f"{name}:{error.lineno}: {error.msg}"
+print(json.dumps(wrong))"""
+PYTHON_TEST = re.compile(r"(^|/)(test[-_][^/]*|stand_in)\.py$")
+EXEMPTION = re.compile(r"(?i)#\s*(noqa\b|ruff\s*:|pyright\s*:|type\s*:\s*ignore)")
+FOR_A_FILE = re.compile(r"(?i)#\s*(ruff\s*:|pyright\s*:(?!\s*ignore\s*\[)|type\s*:\s*ignore|noqa\b(?!\s*:))")
+EXEMPTION_WITH_REASON = re.compile(r"#\s*(noqa: [A-Z0-9, ]+[0-9]|pyright: ignore\[[^\]]+\])\s+# \S")
 RUFF_SETTINGS = {
     "ruff.toml": "Tombi has no schema of it built in, and Ruff itself refuses a setting that it does not know"
 }
@@ -318,6 +422,13 @@ CHECKS: tuple[Check, ...] = (
         "cfn-lint --config-file {home}/.cfnlintrc --non-zero-exit-code informational -- {files}",
         {**OLD_TEMPLATES, ".yamllint.yaml": "Settings, and no template"},
     ),
+    Check(
+        "python lint",
+        "python",
+        "ruff check --no-cache --quiet --output-format concise --config {home}/ruff.toml {files}",
+    ),
+    Check("python types", "python", python_types, whole=True),
+    Check("python reads", "python", python_reads),
     Check("toml lint", "toml", TOMBI % "lint", RUFF_SETTINGS),
     Check("toml format", "toml", TOMBI % "format --check --diff", RUFF_SETTINGS),
     Check("json lint", "json", json_lint, whole=True),
@@ -422,7 +533,7 @@ def fetched_folder(name: str) -> pathlib.Path:
 def unpack(name: str, address: str, digest: str, folder: pathlib.Path) -> None:
     """Fetches an archive, and unpacks it into a folder that is there whole or not at all."""
     try:
-        with urllib.request.urlopen(address, timeout=60) as answer:
+        with urllib.request.urlopen(address, timeout=60) as answer:  # noqa: S310  # The address is one of FETCHED, all https
             data = answer.read()
     except OSError as error:
         raise CannotRunError(f"{name} could not be fetched: {error}") from None
@@ -432,7 +543,7 @@ def unpack(name: str, address: str, digest: str, folder: pathlib.Path) -> None:
     part = pathlib.Path(tempfile.mkdtemp(prefix=f".{folder.name}.", dir=folder.parent))
     if zipfile.is_zipfile(io.BytesIO(data)):
         with zipfile.ZipFile(io.BytesIO(data)) as archive:
-            archive.extractall(part)
+            archive.extractall(part)  # noqa: S202  # Its SHA-256 was checked above
     else:
         with tarfile.open(fileobj=io.BytesIO(data)) as archive:
             archive.extractall(part, filter="data")
@@ -527,7 +638,7 @@ def run_check(check: Check, root: pathlib.Path, kinds: Mapping[str, list[str]], 
         state = "FAIL" if said else "Pass"
     except CannotRunError as error:
         said, state = [str(error)], "CANNOT RUN"
-    except Exception as error:
+    except Exception as error:  # noqa: BLE001  # Whatever goes wrong fails this check, and never the others
         said, state = [f"{type(error).__name__}: {error}"], "CANNOT RUN"
     return Result(check, state, time.monotonic() - began, len(files), [*said, *stale])
 
@@ -545,7 +656,7 @@ def main() -> int:
     )
     asked = parser.parse_args()
     if isinstance(sys.stdout, io.TextIOWrapper):  # The same on Windows, which has other line ends and fewer letters.
-        sys.stdout.reconfigure(encoding="utf-8", newline="\n")
+        sys.stdout.reconfigure(encoding="utf-8", newline="\n")  # pyright: ignore[reportUnknownMemberType]  # isinstance drops the buffer's type
     checks = [c for c in CHECKS if not asked.names or any(c.name.startswith(n) for n in asked.names)]
     unknown = [n for n in asked.names if not any(c.name.startswith(n) for c in CHECKS)]
     if unknown:
@@ -574,7 +685,7 @@ def main() -> int:
         print(", ".join(f"{count} {end}" for end, count in ends.most_common()))
         return 0
     began = time.monotonic()
-    results = []
+    results: list[Result] = []
     with concurrent.futures.ThreadPoolExecutor(max_workers=os.cpu_count()) as pool:
         for future in concurrent.futures.as_completed(
             [pool.submit(run_check, c, root, kinds, changed) for c in checks]

@@ -177,6 +177,27 @@ PLANTS = {
             "ruff ended with 1",
         ),
     ],
+    "python lint": [
+        ({"a.py": '"""One."""\n'}, "a.py", '"""One."""\n\nimport os\n', "F401"),
+        # A test may assert, and a program may not.
+        ({"test_a.py": '"""One."""\n\nassert 1\n'}, "a.py", '"""One."""\n\nassert 1\n', "S101"),
+        # An exemption that nothing needs any more.
+        ({"a.py": '"""One."""\n'}, "a.py", '"""One."""\n\nA = 1  # noqa: S110  # It was needed\n', "RUF100"),
+    ],
+    "python reads": [
+        (
+            {"a.py": "a = 1  # noqa: S110  # It is meant\n"},
+            "a.py",
+            "a = 1  # noqa: S110\n",
+            "a.py:1: An exemption with no",
+        ),
+        ({"a.py": "a = '# noqa: S110'\n"}, "a.py", "a = 1  # pyright: ignore[a]\n", "a.py:1: An exemption with no"),
+        ({"a.py": "a = 1\n"}, "a.py", "a = 1  # pyright:ignore[a]\n", "a.py:1: An exemption with no"),
+        ({"a.py": "a = 1\n"}, "a.py", "# ruff: noqa: F401\n", "a.py:1: An exemption for a whole file"),
+        ({"a.py": "a = 1\n"}, "a.py", "# pyright: basic\n", "a.py:1: An exemption for a whole file"),
+        ({"a.py": "a = 1\n"}, "a.py", "a = 1  # NOQA\n", "a.py:1: An exemption for a whole file"),
+        ({"a.py": "a = 1\n"}, "a.py", "a = '\\d'\n", "invalid escape sequence"),
+    ],
     "rust format": [({"a.rs": "fn main() {}\n"}, "a.rs", "fn  main() {}\n", "rustfmt ended with 1")],
     "powershell lint": [
         (
@@ -212,6 +233,8 @@ WHOLE = {
         "diff --git a/LICENSE b/LICENSE\n--- a/LICENSE\n+++ b/LICENSE\n@@ -1 +1 @@\n-No such line\n+One\n",
         "STALE conformance/keeper/plants/patches/planted.patch",
     ),
+    # A program of a host with no ending. test_types_are_read_everywhere has the other places.
+    "python types": ("box/system/agentspace-answer", "", "\nPLANTED: int = 'one'\n", "box/system/agentspace-answer:"),
     "rust lint": ("crates/agentspace-board/src/lib.rs", "", "\nfn planted() {}\n", "function `planted` is never used"),
     "ends by number": ("scripts/planted.ps1", "", f"{END} -Id 5\n", "without -InputObject"),
     # Each of its tests that starts from a clean copy then ends at once.
@@ -322,7 +345,9 @@ class PlantTests(Base):
         if tool:
             there = sorted(TOOLS.glob(f"{tool}-*"))
             if not there:
-                self.skipTest(f"{tool} is not on this machine. `uv run check.py {entry.split()[0]}` fetches it")
+                self.skipTest(
+                    f"{tool} is not on this machine. `uv run check.py {entry.split(maxsplit=1)[0]}` fetches it"
+                )
             for folder in there:
                 shutil.copytree(folder, self.tools / folder.name)
         for files, name, planted, text in PLANTS[entry]:
@@ -354,6 +379,8 @@ class WholeTests(Base):
                 shutil.copy(ROOT / name, self.root / name)
         git(self.root, "init", "--quiet")
         git(self.root, "add", "--all")
+        for folder in TOOLS.glob("pyright-*"):  # Else it is fetched anew
+            shutil.copytree(folder, self.tools / folder.name)
 
     def run_whole(self) -> tuple[int, str]:
         """Runs the entries of WHOLE."""
@@ -382,6 +409,28 @@ class WholeTests(Base):
             with self.subTest(entry):
                 self.assertIn(entry, parts, said[-3000:])
                 self.assertIn(text, parts[entry])
+
+    def test_types_are_read_everywhere(self) -> None:
+        """A place that pyright passes over in silence would pass."""
+        self.copy()
+        wrong = "\nPLANTED: int = 'one'\n"
+        write(self.root, {"tools/new.py": f'"""One."""\n{wrong}'})
+        git(self.root, "add", "--all")
+        said = self.check("python types")
+        self.says(said, 1, "FAIL ", "tools/new.py: A program that is not on", "`include` leaves some out")
+        shutil.rmtree(self.root / "tools")
+        for name, old, new in (
+            (".claude/skills/language-servers/hook.py", "", wrong),
+            # For Windows alone, which pyright does not look at when it reads for Linux.
+            ("scripts/live/windows-fleet-host.py", "        k = kernel()\n", "        k = kernel() + no_such_name\n"),
+        ):
+            before = (self.root / name).read_bytes().decode()
+            self.assertEqual(before.count(old), 1 if old else len(before) + 1, name)
+            write(self.root, {name: before.replace(old, new) if old else before + new})
+        self.says(self.check("python types"), 1, "hook.py:", "windows-fleet-host.py:", "no_such_name")
+        settings = self.root / "pyrightconfig.json"
+        write(self.root, {"pyrightconfig.json": settings.read_text().replace("typeCheckingMode", "typeCheckinMode")})
+        self.says(self.check("python types"), 2, "CANNOT RUN", "typeCheckinMode")
 
 
 class FrameTests(Base):

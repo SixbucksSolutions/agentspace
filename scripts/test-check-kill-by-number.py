@@ -10,7 +10,6 @@ process. The words the check looks for are written here as `@TK@` and the like a
 so that this file passes the check.
 """
 
-import os
 import subprocess
 import sys
 import tempfile
@@ -115,12 +114,16 @@ PLANTS = {
     ),
     "ps-returned": (
         "a.ps1",
-        "function Get-It {\n  return [Diagnostics.Process]::GetProcessById(4)\n}\n"
-        "function End-It {\n  $s = Get-It\n  $s.Kill()\n}\n",
+        (
+            "function Get-It {\n  return [Diagnostics.Process]::GetProcessById(4)\n}\n"
+            "function End-It {\n  $s = Get-It\n  $s.Kill()\n}\n"
+        ),
         6,
         "got by its number",
-        "function Get-It {\n  $q = [Diagnostics.Process]::GetProcessById(4)\n  $null = $q.Handle\n"
-        "  return $q\n}\nfunction End-It {\n  $s = Get-It\n  $s.Kill()\n}\n",
+        (
+            "function Get-It {\n  $q = [Diagnostics.Process]::GetProcessById(4)\n  $null = $q.Handle\n"
+            "  return $q\n}\nfunction End-It {\n  $s = Get-It\n  $s.Kill()\n}\n"
+        ),
     ),
     "ps-foreach": (
         "a.ps1",
@@ -386,12 +389,17 @@ class ListTests(unittest.TestCase):
         line = "foreach ($id in $left) { @SP@ -Id $id -Force }\n"
         text = CHECK.read_text("utf-8")
         self.assertEqual(
-            text.count("\nMENDED = ()\n"), 1, "The list of lines to mend is not empty, so this test needs another way"
+            text.count("\nMENDED: tuple[Entry, ...] = ()\n"),
+            1,
+            "The list of lines to mend is not empty, so this test needs another way",
         )
         with tempfile.TemporaryDirectory() as folder:
             check = Path(folder, "check.py")
             check.write_text(
-                text.replace("\nMENDED = ()\n", "\nMENDED = ((%r, %r, 1, 'Planted'),)\n" % (file, full(line).strip())),
+                text.replace(
+                    "\nMENDED: tuple[Entry, ...] = ()\n",
+                    "\nMENDED = ((%r, %r, 1, 'Planted'),)\n" % (file, full(line).strip()),
+                ),
                 "utf-8",
             )
             code, out = run({file: line}, check)

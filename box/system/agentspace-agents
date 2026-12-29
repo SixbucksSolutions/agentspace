@@ -28,13 +28,16 @@ before 4 reads to the byte as it did, and no --codex folder is read for it.
 
 import argparse
 import bisect
+import itertools
 import json
 import math
 import os
 import re
 import sys
-from datetime import datetime
+from collections.abc import Callable, Iterable, Iterator, Sequence
+from datetime import datetime, tzinfo
 from decimal import ROUND_HALF_UP, Context, Decimal
+from typing import Any, NoReturn, TypeGuard, cast
 
 GAP_FACTOR = 3
 PROG = "agentspace-agents"
@@ -48,30 +51,49 @@ CODEX_DIVISOR = (
 CODEX_ALONE = "For Codex these are the moments when one main thread was at work alone."
 SAMPLER = re.compile(r"agentspace-sample 0*([0-9]*)")
 
+# A well-formed line of a record: its kind, its JSON object and its time.
+Line = tuple[str, dict[str, Any], datetime]
+# The shapes passed around below, each a dict with a value of its own type under each of its names.
+Scan = dict[str, Any]  # Any: what one transcript says, as _scan() gives it
+Transcript = dict[str, Any]  # Any: one of read_spans()'s transcripts
+Session = dict[str, Any]  # Any: a record's session, as join() takes it
+Turn = dict[str, Any]  # Any: a Codex turn
+Thread = dict[str, Any]  # Any: a Codex thread, or a family of them
+# A subagent's or a turn's running span: its ID, start and end.
+Span = tuple[str, datetime, datetime]
+# A transcript that could be a session's: its name, overlap, matching roots and shared worktrees.
+Candidate = tuple[str, float, int, int]
 
-def die(message):
+
+def die(message: str) -> NoReturn:
     sys.stderr.write("%s: %s\n" % (PROG, message))
     sys.exit(2)
 
 
 class Parser(argparse.ArgumentParser):
-    def error(self, message):
+    def error(self, message: str) -> NoReturn:
         die(message)
 
 
 class Formatter(argparse.HelpFormatter):
     """Help whose every line starts with a capital: no wrapping, and a capital usage prefix."""
 
-    def __init__(self, prog, **kwargs):
+    def __init__(self, prog: str, **kwargs: Any) -> None:  # Any: argparse's own, passed on as they come
         kwargs["width"] = 10000
         kwargs["max_help_position"] = 30
         super().__init__(prog, **kwargs)
 
-    def add_usage(self, usage, actions, groups, prefix=None):
+    def add_usage(
+        self,
+        usage: str | None,
+        actions: Iterable[argparse.Action],
+        groups: Iterable[Any],  # Any: argparse gives its groups' class no public name
+        prefix: str | None = None,  # noqa: ARG002  # argparse passes it
+    ) -> None:
         super().add_usage(usage, actions, groups, "Usage: ")
 
 
-def parse_time(text):
+def parse_time(text: object) -> datetime | None:
     """An ISO 8601 time with a UTC offset, or None."""
     if not isinstance(text, str):
         return None
@@ -86,19 +108,19 @@ def parse_time(text):
     return value
 
 
-def is_num(value):
+def is_num(value: object) -> TypeGuard[float]:
     return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
 
 
-def is_int(value):
+def is_int(value: object) -> TypeGuard[int]:
     return isinstance(value, int) and not isinstance(value, bool)
 
 
-def is_str(value):
+def is_str(value: object) -> TypeGuard[str]:
     return isinstance(value, str)
 
 
-def has(obj, key, check):
+def has(obj: Any, key: str, check: Callable[[object], bool]) -> bool:  # Any: a JSON object, or a part of one
     return key in obj and check(obj[key])
 
 
@@ -107,10 +129,11 @@ def has(obj, key, check):
 # ---------------------------------------------------------------------------------------------
 
 
-def valid_line(obj):
+def valid_line(obj: object) -> str | None:
     """The line's kind when it is well formed, else None. Unknown keys are ignored."""
     if not isinstance(obj, dict):
         return None
+    obj = cast("dict[str, Any]", obj)  # A JSON object's names are strings
     kind = obj.get("kind")
     if kind == "start":
         ok = (
@@ -152,13 +175,13 @@ def valid_line(obj):
     return kind if ok else None
 
 
-def read_record(path):
+def read_record(path: str) -> tuple[list[Line], int]:
     """Return (lines, skipped): the well-formed lines in order, each with its parsed time."""
     try:
-        handle = open(path, "r", encoding="utf-8-sig", errors="replace", newline=None)
+        handle = open(path, encoding="utf-8-sig", errors="replace", newline=None)
     except OSError as err:
         die("cannot read %s: %s" % (path, err.strerror or err))
-    lines = []
+    lines: list[Line] = []
     skipped = 0
     with handle:
         try:
@@ -172,18 +195,18 @@ def read_record(path):
                 if kind is None:
                     skipped += 1
                     continue
-                lines.append((kind, obj, parse_time(obj["t"])))
+                lines.append((kind, obj, cast("datetime", parse_time(obj["t"]))))  # valid_line has read it
         except OSError as err:
             die("cannot read %s: %s" % (path, err.strerror or err))
     return lines, skipped
 
 
-def first_start(lines):
+def first_start(lines: list[Line]) -> dict[str, Any] | None:
     """The record's first valid start line, or None."""
     return next((obj for kind, obj, _when in lines if kind == "start"), None)
 
 
-def names_agents(start):
+def names_agents(start: dict[str, Any]) -> bool:
     """Whether the record is from "agentspace-sample 4" or later, whose lines say whose a session is."""
     sampler = start.get("sampler")
     found = SAMPLER.fullmatch(sampler) if is_str(sampler) else None
@@ -206,19 +229,19 @@ TASK_ID = re.compile(r"<task-id>\s*([^<\s]+)\s*</task-id>")
 COMPLETED = re.compile(r"<status>\s*completed\s*</status>")
 
 
-def _completed_task(obj):
+def _completed_task(obj: dict[str, Any]) -> str | None:
     """The task id of a completion task-notification line, else None."""
     attachment = obj.get("attachment")
-    if not isinstance(attachment, dict) or attachment.get("commandMode") != "task-notification":
+    if not isinstance(attachment, dict) or cast("dict[str, Any]", attachment).get("commandMode") != "task-notification":
         return None
-    prompt = attachment.get("prompt")
+    prompt = cast("dict[str, Any]", attachment).get("prompt")
     if not is_str(prompt) or not COMPLETED.search(prompt):
         return None
     found = TASK_ID.search(prompt)
     return found.group(1) if found else None
 
 
-def _scan(path, tally):
+def _scan(path: str, tally: dict[str, int]) -> Scan:
     """Read one transcript. OSError escapes.
 
     Returns {"first", "last": the smallest and largest timestamp (aware datetimes, None when no
@@ -226,8 +249,8 @@ def _scan(path, tally):
     completion task-notifications}}. A line that is not a JSON object is counted in
     tally["malformed"], and one with no parseable timestamp in tally["untimed"].
     """
-    scan = {"first": None, "last": None, "cwds": set(), "session_id": None, "completed": {}}
-    with open(path, "r", encoding="utf-8-sig", errors="replace", newline=None) as handle:
+    scan: Scan = {"first": None, "last": None, "cwds": set(), "session_id": None, "completed": {}}
+    with open(path, encoding="utf-8-sig", errors="replace", newline=None) as handle:
         for raw in handle:
             try:
                 obj = json.loads(raw)
@@ -236,6 +259,7 @@ def _scan(path, tally):
             if not isinstance(obj, dict):
                 tally["malformed"] += 1
                 continue
+            obj = cast("dict[str, Any]", obj)  # A JSON object's names are strings
             if is_str(obj.get("cwd")) and obj["cwd"]:
                 scan["cwds"].add(obj["cwd"])
             if scan["session_id"] is None and is_str(obj.get("sessionId")) and obj["sessionId"]:
@@ -254,14 +278,14 @@ def _scan(path, tally):
     return scan
 
 
-def _try_scan(path, tally):
+def _try_scan(path: str, tally: dict[str, int]) -> Scan | None:
     try:
         return _scan(path, tally)
     except OSError:
         return None
 
 
-def read_spans(folder):
+def read_spans(folder: str) -> tuple[dict[str, Transcript], dict[str, Any]]:  # Any: the notes' lists and counts
     """Read every main transcript under folder, and its subagents' running spans.
 
     Contract: returns (transcripts, read_notes), where
@@ -286,8 +310,10 @@ def read_spans(folder):
     entry for a missing main file is named "<sessionId>.jsonl" after its subagents' lines (the
     folder above "subagents" when they carry none).
     """
-    mains = []  # (relative path, absolute path, stem)
-    subs = []  # (absolute path, agent id, stem, absolute path of the folder named for the stem)
+    mains: list[tuple[str, str, str]] = []  # (relative path, absolute path, stem)
+    subs: list[
+        tuple[str, str, str, str]
+    ] = []  # (absolute path, agent id, stem, absolute path of the folder named for the stem)
     for directory, subdirs, files in os.walk(folder):
         subdirs.sort()
         rel_dir = os.path.relpath(directory, folder)
@@ -303,17 +329,22 @@ def read_spans(folder):
                 stem_dir = os.path.dirname(os.path.abspath(directory))
                 subs.append((path, file_name[len("agent-") : -len(".jsonl")], os.path.basename(stem_dir), stem_dir))
 
-    counts = {}
+    counts: dict[str, int] = {}
     for rel, _p, _s in mains:
         base = rel.rsplit("/", 1)[-1]
         counts[base] = counts.get(base, 0) + 1
 
     tally = {"malformed": 0, "untimed": 0}
-    transcripts = {}
-    read_notes = {"transcripts": [], "subagents": [], "parent_missing": [], "resumed": []}
-    by_path = {}
-    by_stem = {}
-    completed = {}
+    transcripts: dict[str, Transcript] = {}
+    read_notes: dict[str, Any] = {
+        "transcripts": [],
+        "subagents": [],
+        "parent_missing": [],
+        "resumed": [],
+    }  # Any: lists, then counts
+    by_path: dict[str, str] = {}
+    by_stem: dict[str, list[str]] = {}
+    completed: dict[str, dict[str, int]] = {}
     for rel, path, stem in mains:
         base = rel.rsplit("/", 1)[-1]
         name = base if counts[base] == 1 else rel
@@ -332,11 +363,13 @@ def read_spans(folder):
         by_stem.setdefault(stem, []).append(name)
         completed[name] = scan["completed"]
 
-    def by_stem_once(stem):
+    def by_stem_once(stem: str) -> str | None:
         names = by_stem.get(stem, [])
         return names[0] if len(names) == 1 else None
 
-    orphans = {}  # virtual name: [(agent id, start, end, cwds)]
+    orphans: dict[
+        str, list[tuple[str, datetime, datetime, set[str]]]
+    ] = {}  # virtual name: [(agent id, start, end, cwds)]
     for path, agent_id, stem, stem_dir in subs:
         file_name = os.path.basename(path)
         scan = _try_scan(path, tally)
@@ -362,7 +395,7 @@ def read_spans(folder):
 
     for name in sorted(orphans):
         group = orphans[name]
-        cwds = set()
+        cwds: set[str] = set()
         for _a, _s, _e, own in group:
             cwds |= own
         transcripts[name] = {
@@ -378,7 +411,7 @@ def read_spans(folder):
     return transcripts, read_notes
 
 
-def _checkout(cwd):
+def _checkout(cwd: str) -> str:
     """A cwd's checkout root: the path cut at /.claude/worktrees/, else the path itself."""
     cwd = cwd.rstrip("/") or cwd
     if WORKTREES in cwd + "/":
@@ -386,7 +419,7 @@ def _checkout(cwd):
     return cwd
 
 
-def _worktree(cwd):
+def _worktree(cwd: str) -> str | None:
     """A cwd's worktree: the path cut after the folder under /.claude/worktrees/, else None."""
     cwd = cwd.rstrip("/") or cwd
     if WORKTREES not in cwd + "/":
@@ -396,13 +429,13 @@ def _worktree(cwd):
     return (root + WORKTREES + name) if name else None
 
 
-def rank_named(ids):
+def rank_named(ids: list[str]) -> list[str]:
     """The file names a session's lines name, from the one each line names, in line order.
 
     The one most lines name comes first, and on an equal count the one named latest.
     """
-    counts = {}
-    latest = {}
+    counts: dict[str, int] = {}
+    latest: dict[str, int] = {}
     for index, transcript_id in enumerate(ids):
         name = transcript_id + ".jsonl"
         counts[name] = counts.get(name, 0) + 1
@@ -410,12 +443,12 @@ def rank_named(ids):
     return sorted(counts, key=lambda name: (counts[name], latest[name]), reverse=True)
 
 
-def _file_name(name):
+def _file_name(name: str) -> str:
     """A transcript's file name: its name in read_spans()'s first value, without any folder."""
     return name.rsplit("/", 1)[-1]
 
 
-def _in_folder(named, transcripts):
+def _in_folder(named: list[str], transcripts: dict[str, Transcript]) -> tuple[list[str], list[str], list[str]]:
     """Split rank_named()'s list at its first file name that is in transcripts.
 
     Returns (own, missing, others): the transcripts with that file name, more than one when their
@@ -429,16 +462,16 @@ def _in_folder(named, transcripts):
     return [], named, []
 
 
-def _overlap(session, info):
+def _overlap(session: Session, info: Transcript) -> float:
     """The seconds a transcript's [first, last] overlaps the session's; negative when apart."""
     return (min(info["last"], session["last"]) - max(info["first"], session["first"])).total_seconds()
 
 
-def _candidates(session, transcripts, names):
+def _candidates(session: Session, transcripts: dict[str, Transcript], names: Iterable[str]) -> list[Candidate]:
     """The names that could be the session's by cwd and time, each (name, overlap, roots, trees)."""
     roots = {_checkout(c) for c in session["cwds"] if is_str(c) and c}
     trees = {_worktree(c) for c in session["cwds"] if is_str(c) and c} - {None}
-    candidates = []
+    candidates: list[Candidate] = []
     for name in names:
         info = transcripts[name]
         overlap = _overlap(session, info)
@@ -453,7 +486,7 @@ def _candidates(session, transcripts, names):
     return candidates
 
 
-def _choose(session, candidates, ties):
+def _choose(session: Session, candidates: list[Candidate], ties: list[dict[str, Any]]) -> str:  # Any: a tie, as printed
     """The best candidate's name by join()'s rules; a tie within 1 second is added to ties."""
     best = max(c[3] for c in candidates)
     candidates = [c for c in candidates if c[3] == best]
@@ -480,12 +513,14 @@ def _choose(session, candidates, ties):
     return pick[0]
 
 
-def _together(session, other):
+def _together(session: Session, other: Session) -> bool:
     """Whether two sessions' [first, last] live samples share at least one instant."""
     return session["first"] <= other["last"] and other["first"] <= session["last"]
 
 
-def join(record_sessions, transcripts):
+def join(
+    record_sessions: list[Session], transcripts: dict[str, Transcript]
+) -> tuple[dict[str, str], list[dict[str, Any]], dict[str, list[Any]]]:  # Any: the ties and notes, as printed
     """Pick each record session's main transcript.
 
     Contract: record_sessions is a list of {"session": id, "cwd": its first cwd (str or None),
@@ -527,10 +562,16 @@ def join(record_sessions, transcripts):
     roots, then the greater overlap, then the smaller name. No candidate leaves the session
     unjoined; it is never guessed from time alone.
     """
-    joined = {}
-    ties = []
-    notes = {"none": [], "missing": [], "several": [], "barred": [], "shared": []}
-    holders = {}  # transcript name: the sessions that joined it by name
+    joined: dict[str, str] = {}
+    ties: list[dict[str, Any]] = []  # Any: a tie, as printed
+    notes: dict[str, list[Any]] = {
+        "none": [],
+        "missing": [],
+        "several": [],
+        "barred": [],
+        "shared": [],
+    }  # Any: as printed
+    holders: dict[str, list[Session]] = {}  # transcript name: the sessions that joined it by name
     for session in record_sessions:
         sid = session["session"]
         own, missing, others = _in_folder(session["named"], transcripts)
@@ -584,12 +625,12 @@ NEXT_TURN_S = 1  # Lines less than this before a turn's start can be that turn's
 OUT_OF_ORDER_S = 10  # How far out of order in time a file's lines are allowed for.
 
 
-def _text(value):
+def _text(value: object) -> str | None:
     """A string that is not empty, else None."""
     return value if is_str(value) and value else None
 
 
-def _rollout_line(raw):
+def _rollout_line(raw: str) -> tuple[datetime | None, str | None, Any]:  # Any: the line's payload, as read
     """A rollout line's (time or None, what it says, its payload).
 
     What it says is "session_meta", "turn_context", "task_started", "task_complete" or
@@ -602,16 +643,18 @@ def _rollout_line(raw):
         obj = None
     if not isinstance(obj, dict):
         return None, "malformed", None
+    obj = cast("dict[str, Any]", obj)  # A JSON object's names are strings
     when = parse_time(obj.get("timestamp"))
     kind = obj.get("type")
     payload = obj.get("payload")
     if kind == "session_meta":
         # Never passed over: a later one names the thread this one was forked from.
-        return when, kind, payload if isinstance(payload, dict) else {}
+        return when, kind, cast("dict[str, Any]", payload) if isinstance(payload, dict) else {}
     if kind not in ("turn_context", "event_msg"):
         return when, None, None
     if not isinstance(payload, dict):
         return when, "malformed", None
+    payload = cast("dict[str, Any]", payload)  # A JSON object's names are strings
     if kind == "event_msg":
         kind = payload.get("type")
         if kind != "task_started" and kind not in TURN_ENDS:
@@ -621,7 +664,7 @@ def _rollout_line(raw):
     return when, kind, payload
 
 
-def _made_before(payload, made):
+def _made_before(payload: dict[str, Any], made: datetime | None) -> bool:
     """Whether a turn started before its file's thread was made, so is a copy from another thread."""
     started = payload.get("started_at")
     if made is None or not (is_int(started) or isinstance(started, float)):
@@ -629,7 +672,7 @@ def _made_before(payload, made):
     return started < math.floor(made.timestamp())
 
 
-def _add_time(times, when):
+def _add_time(times: list[datetime], when: datetime) -> None:
     """Add a line's time to times: in order, each once, and few of them however long the file is.
 
     Kept are those within OUT_OF_ORDER_S of the latest, and the last one before them.
@@ -641,17 +684,17 @@ def _add_time(times, when):
         del times[0]
 
 
-def _last_before(times, start):
+def _last_before(times: list[datetime], start: datetime) -> datetime | None:
     """The latest of times that is NEXT_TURN_S or more before start, or None."""
     return next((when for when in reversed(times) if (start - when).total_seconds() >= NEXT_TURN_S), None)
 
 
-def _own_ends(ends, start):
+def _own_ends(ends: list[datetime], start: datetime) -> list[datetime]:
     """The times of a turn's end lines that are its own: none is earlier than its start."""
     return [when for when in ends if when >= start]
 
 
-def _scan_rollout(path, tally):
+def _scan_rollout(path: str, tally: dict[str, int]) -> Thread | None:
     """Read one rollout file: its thread, or None when it names none. OSError escapes.
 
     The thread is {"id", "parent": the parent thread's id or None, "main": the main thread's id or
@@ -665,12 +708,12 @@ def _scan_rollout(path, tally):
     settings line in the same instant as its start. A second start of the last turn, while it has no
     end, is no new turn.
     """
-    meta = None
-    cwds = set()
-    started = []  # [the turn's payload, its start, the latest line time it can run to, or None]
-    ends = {}
-    times = []  # _add_time()'s
-    with open(path, "r", encoding="utf-8-sig", errors="replace", newline=None) as handle:
+    meta: Any = None  # Any: the session_meta line's payload, as read
+    cwds: set[str | None] = set()
+    started: list[list[Any]] = []  # Any: [the turn's payload, its start, the latest line time it can run to, or None]
+    ends: dict[str, list[datetime]] = {}
+    times: list[datetime] = []  # _add_time()'s
+    with open(path, encoding="utf-8-sig", errors="replace", newline=None) as handle:
         for raw in handle:
             when, kind, payload = _rollout_line(raw)
             if kind == "malformed":
@@ -689,10 +732,10 @@ def _scan_rollout(path, tally):
                 )
                 if not again:
                     if started:
-                        started[-1][2] = _last_before(times, when)
+                        started[-1][2] = _last_before(times, when)  # pyright: ignore[reportArgumentType]  # A start has a time
                     started.append([payload, when, None])
             elif kind in TURN_ENDS:
-                ends.setdefault(payload["turn_id"], []).append(when)
+                ends.setdefault(payload["turn_id"], []).append(when)  # pyright: ignore[reportArgumentType]  # An end has a time
             if when is not None:
                 _add_time(times, when)
     if started:
@@ -700,7 +743,7 @@ def _scan_rollout(path, tally):
     if meta is None or not is_str(meta.get("id")) or not UUID.fullmatch(meta["id"]):
         return None
     made = parse_time(meta.get("timestamp"))
-    turns = []
+    turns: list[Turn] = []
     for payload, start, last in started:
         own = _own_ends(ends.get(payload["turn_id"], []), start)
         # A copied turn can have more than one end: its own is the first one after its start.
@@ -726,13 +769,13 @@ def _scan_rollout(path, tally):
     }
 
 
-def _rollout_files(folders, tally):
+def _rollout_files(folders: Sequence[str], tally: dict[str, int]) -> Iterator[str]:
     """Every *.jsonl and *.jsonl.zst file under the folders, each once, in order, with no symlink followed."""
 
-    def unlisted(_err):
+    def unlisted(_err: OSError) -> None:
         tally["unread"] += 1
 
-    seen = set()
+    seen: set[str] = set()
     for folder in folders:
         for directory, subdirs, files in os.walk(folder, onerror=unlisted):
             subdirs.sort()
@@ -746,14 +789,14 @@ def _rollout_files(folders, tally):
                     yield path
 
 
-def _once(turns, tally):
+def _once(turns: list[Turn], tally: dict[str, int]) -> list[Turn]:
     """Each turn id's turn once: the one that started first, then the one that ends last.
 
     An early turn is a copy, and is never kept. tally["repeated"] counts every turn left out whose
     id is kept from another place, and tally["dropped"] the ids that only early turns have.
     """
-    kept = {}
-    dropped = set()
+    kept: dict[str, Turn] = {}
+    dropped: set[str] = set()
     # The early ones come last, when every id that is kept is known.
     for turn in sorted(
         turns, key=lambda t: (t["early"], t["start"], (t["start"] - t["end"]).total_seconds(), t["open"])
@@ -768,13 +811,13 @@ def _once(turns, tally):
     return list(kept.values())
 
 
-def _family(thread_id, threads):
+def _family(thread_id: str, threads: dict[str, Thread]) -> tuple[str, Thread | None]:
     """A thread's (family id, main thread or None when its file is not there).
 
     A family's id is its main thread's. Where a parent's file is missing, or parents name each
     other in a circle, it is the main thread that a file on the way names, else the topmost parent.
     """
-    way = {thread_id: None}  # A dict for its order.
+    way: dict[str, None] = {thread_id: None}  # A dict for its order.
     here = thread_id
     while threads[here]["parent"] is not None:
         here = threads[here]["parent"]
@@ -792,7 +835,7 @@ def _family(thread_id, threads):
     return named, main if main is not None and main["parent"] is None else None
 
 
-def read_rollouts(folders):
+def read_rollouts(folders: Sequence[str]) -> dict[str, Any]:  # Any: what the contract below names
     """Read Codex's threads and their turns from the rollout files under the folders.
 
     Contract: returns {
@@ -809,8 +852,8 @@ def read_rollouts(folders):
     """
     there = [folder for folder in folders if os.path.isdir(folder)]
     tally = {"unread": 0, "repeated": 0, "malformed": 0}
-    found = {}
-    turns = []
+    found: dict[str, Thread] = {}
+    turns: list[Turn] = []
     for path in _rollout_files(there, tally):
         thread = None
         try:
@@ -825,8 +868,8 @@ def read_rollouts(folders):
         turns += thread["turns"]
         found.setdefault(thread["id"], thread)["cwds"].update(thread["cwds"])
 
-    families = {}
-    threads = {}
+    families: dict[str, Thread] = {}
+    threads: dict[str, Thread] = {}
     for thread_id, thread in found.items():
         family_id, main = _family(thread_id, found)
         family = families.setdefault(
@@ -845,7 +888,7 @@ def read_rollouts(folders):
     return {"threads": threads, "turns": kept, "read": bool(there), "missing": len(folders) - len(there), **tally}
 
 
-def cut_turns(codex, first, last):
+def cut_turns(codex: dict[str, Any], first: datetime, last: datetime) -> list[Turn]:  # Any: read_rollouts()'s value
     """The turns that touch [first, last], cut to it, each with its thread's "sub" and "family"."""
     return [
         dict(turn, start=max(turn["start"], first), end=min(turn["end"], last), **codex["threads"][turn["thread"]])
@@ -854,19 +897,20 @@ def cut_turns(codex, first, last):
     ]
 
 
-def _fits(turn, session, limit):
+def _fits(turn: Turn, session: Session, limit: float) -> bool:
     """Whether a turn lies in a session's life, give or take limit seconds at each end."""
     return (session["first"] - turn["start"]).total_seconds() <= limit and (
         turn["end"] - session["last"]
     ).total_seconds() <= limit
 
 
-def _most(turn, sessions, least=-math.inf):
+def _most(turn: Turn, sessions: list[Session], least: float = -math.inf) -> Session | None:
     """The session whose life a turn overlaps most, by least seconds or more, or None.
 
     The first on a tie. A turn that touches none of them overlaps the nearest one most.
     """
-    best, most = None, None
+    best: Session | None = None
+    most: float | None = None
     for session in sessions:
         overlap = _overlap(session, {"first": turn["start"], "last": turn["end"]})
         if overlap >= least and (most is None or overlap > most):
@@ -874,17 +918,17 @@ def _most(turn, sessions, least=-math.inf):
     return best
 
 
-def _pairs(sessions, turns, limit):
+def _pairs(sessions: list[Session], turns: list[Turn], limit: float) -> list[tuple[Session, Thread]]:
     """Every (session, family) that can be joined, the best first.
 
     A pair needs a working folder's checkout in common and a turn of the family's main thread that
     fits. An exact folder in common comes first, then the least mismatch of the main thread's
     first start and last end with the session's life, then the session's place in the record.
     """
-    by_family = {}
+    by_family: dict[str, list[Turn]] = {}
     for turn in turns:
         by_family.setdefault(turn["family"]["id"], []).append(turn)
-    pairs = []
+    pairs: list[tuple[tuple[bool, float, int, str], Session, Thread]] = []
     for place, session in enumerate(sessions):
         folders = {cwd.rstrip("/") for cwd in session["cwds"]}
         for family_id, every in by_family.items():
@@ -903,7 +947,7 @@ def _pairs(sessions, turns, limit):
     return [pair[1:] for pair in pairs]
 
 
-def join_codex(sessions, turns, limit):
+def join_codex(sessions: list[Session], turns: list[Turn], limit: float) -> tuple[dict[str, list[Turn]], list[Turn]]:
     """Pick the session each Codex turn belongs to.
 
     Contract: sessions is a list of join()'s record sessions, Codex's alone, each with "shared";
@@ -922,8 +966,8 @@ def join_codex(sessions, turns, limit):
     it overlaps most, so no turn is in two. A turn of a family that ran alone is never given to the
     shared session: it is most often a `codex exec` that Claude Code ran, as a tool of that session.
     """
-    joined = {}
-    loose = []
+    joined: dict[str, list[Turn]] = {}
+    loose: list[Turn] = []
     shared = [session for session in sessions if session["shared"]]
     for turn in turns:
         session = None if turn["family"]["alone"] else _most(turn, shared, least=0)
@@ -932,8 +976,8 @@ def join_codex(sessions, turns, limit):
         else:
             joined.setdefault(session["session"], []).append(turn)
     single = [session for session in sessions if not session["shared"]]
-    held = {}  # session id: the families it holds
-    holders = {}  # family id: the sessions that hold it
+    held: dict[str, list[Thread]] = {}  # session id: the families it holds
+    holders: dict[str, list[Session]] = {}  # family id: the sessions that hold it
     pairs = _pairs(single, loose, limit)
     # Twice in the same order: each session's first family, then the others.
     for first, (session, family) in [(True, pair) for pair in pairs] + [(False, pair) for pair in pairs]:
@@ -947,7 +991,7 @@ def join_codex(sessions, turns, limit):
             continue
         own.append(family)
         others.append(session)
-    left = []
+    left: list[Turn] = []
     for turn in loose:
         others = holders.get(turn["family"]["id"], [])
         session = _most(turn, [s for s in single if s in others and _fits(turn, s, limit)])
@@ -963,43 +1007,43 @@ def join_codex(sessions, turns, limit):
 # ---------------------------------------------------------------------------------------------
 
 
-def rank(sorted_values, p):
+def rank(sorted_values: list[float], p: int) -> float:
     """Nearest rank: value[ceil(p/100 * N) - 1], in integer arithmetic."""
     n = len(sorted_values)
     index = -((-p * n) // 100) - 1
     return sorted_values[max(index, 0)]
 
 
-def stats(values):
+def stats(values: list[float]) -> dict[str, float | None]:
     if not values:
         return {"peak": None, "p95": None, "p50": None}
     ordered = sorted(values)
     return {"peak": ordered[-1], "p95": rank(ordered, 95), "p50": rank(ordered, 50)}
 
 
-def clock(value, tz):
+def clock(value: datetime, tz: tzinfo | None) -> str:
     """h:mm plus am or pm, in the record's own UTC offset (D32)."""
     local = value.astimezone(tz)
     hour = local.hour % 12 or 12
     return "%d:%02d%s" % (hour, local.minute, "am" if local.hour < 12 else "pm")
 
 
-def offset_text(value):
-    seconds = int(value.utcoffset().total_seconds())
+def offset_text(value: datetime) -> str:
+    seconds = int(value.utcoffset().total_seconds())  # pyright: ignore[reportOptionalMemberAccess]  # It has an offset
     sign = "-" if seconds < 0 else "+"
     seconds = abs(seconds)
     return "%s%02d:%02d" % (sign, seconds // 3600, seconds % 3600 // 60)
 
 
 class Notes:
-    def __init__(self):
+    def __init__(self) -> None:
         self.skipped = 0
         self.clamped = 0
         self.gaps = 0
         self.missing_end = False
         self.ended = 0
 
-    def diff(self, new, old):
+    def diff(self, new: float, old: float) -> float:
         """A counter's difference, clamped to 0 and counted when negative."""
         value = new - old
         if value < 0:
@@ -1008,12 +1052,12 @@ class Notes:
         return value
 
 
-def running_at(spans, when):
+def running_at(spans: list[Span], when: datetime) -> int:
     """How many spans run at an instant: start <= when <= end."""
     return sum(1 for _a, start, end in spans if start <= when <= end)
 
 
-def running_over(spans, t0, t1):
+def running_over(spans: list[Span], t0: datetime, t1: datetime) -> int:
     """How many spans overlap the interval (t0, t1]: start <= t1 and end > t0."""
     return sum(1 for _a, start, end in spans if start <= t1 and end > t0)
 
@@ -1021,16 +1065,16 @@ def running_over(spans, t0, t1):
 class ClaudeWork:
     """A Claude Code session's working agents: its main agent always, and its subagents running."""
 
-    def __init__(self, spans):
+    def __init__(self, spans: list[Span]) -> None:
         self.spans = spans
         self.subagents = len(spans)
         self.threads = None
 
-    def at(self, when):
+    def at(self, when: datetime) -> tuple[int, int]:
         """(main agents, subagents) at work at an instant."""
         return 1, running_at(self.spans, when)
 
-    def over(self, t0, t1):
+    def over(self, t0: datetime, t1: datetime) -> tuple[int, int]:
         """(main agents, subagents) at work over the interval (t0, t1]."""
         return 1, running_over(self.spans, t0, t1)
 
@@ -1038,41 +1082,48 @@ class ClaudeWork:
 class CodexWork:
     """A Codex session's working agents: its threads with a turn running, each counted once."""
 
-    def __init__(self, turns):
+    def __init__(self, turns: list[Turn]) -> None:
         self.main = self._spans(turns, False)
         self.sub = self._spans(turns, True)
         self.subagents = len(self.sub)
         self.threads = sorted(list(self.main) + list(self.sub))
 
     @staticmethod
-    def _spans(turns, sub):
-        spans = {}
+    def _spans(turns: list[Turn], sub: bool) -> dict[str, list[Span]]:
+        spans: dict[str, list[Span]] = {}
         for turn in turns:
             if turn["sub"] is sub:
                 spans.setdefault(turn["thread"], []).append((turn["turn"], turn["start"], turn["end"]))
         return spans
 
-    def at(self, when):
+    def at(self, when: datetime) -> tuple[int, ...]:
         """(main threads, subagents) at work at an instant."""
         return tuple(
             sum(1 for spans in threads.values() if running_at(spans, when)) for threads in (self.main, self.sub)
         )
 
-    def over(self, t0, t1):
+    def over(self, t0: datetime, t1: datetime) -> tuple[int, ...]:
         """(main threads, subagents) at work over the interval (t0, t1]."""
         return tuple(
             sum(1 for spans in threads.values() if running_over(spans, t0, t1)) for threads in (self.main, self.sub)
         )
 
 
-def interval_kind(mains, subagents):
+def interval_kind(mains: int, subagents: int) -> str:
     """Which of the row's "intervals" counts an interval with these at work."""
     if subagents:
         return "with_subagents"
     return "main_alone" if mains == 1 else "several_mains" if mains else "none_working"
 
 
-def codex_notes(codex, given, sessions, joined, turns, left):
+def codex_notes(
+    codex: dict[str, Any],  # Any: read_rollouts()'s value
+    given: bool,
+    sessions: list[Session],
+    joined: dict[str, list[Turn]],
+    turns: list[Turn],
+    left: list[Turn],
+) -> dict[str, Any]:  # Any: notes, as printed
     """The notes' Codex members. codex is read_rollouts()'s value, given whether --codex was."""
     return {
         "codex_folders_missing": codex["missing"],
@@ -1092,7 +1143,15 @@ def codex_notes(codex, given, sessions, joined, turns, left):
     }
 
 
-def summarize(lines, skipped, window_from, window_to, transcripts, read_notes, codex_folders=()):
+def summarize(
+    lines: list[Line],
+    skipped: int,
+    window_from: datetime | None,
+    window_to: datetime | None,
+    transcripts: dict[str, Transcript],
+    read_notes: dict[str, Any],  # Any: read_spans()'s second value
+    codex_folders: Sequence[str] = (),
+) -> tuple[dict[str, Any], dict[str, Any]]:  # Any: the JSON that is printed, and what the Markdown needs beside it
     notes = Notes()
     notes.skipped = skipped
     start = first_start(lines)
@@ -1103,23 +1162,23 @@ def summarize(lines, skipped, window_from, window_to, transcripts, read_notes, c
     run = start["run"]
     interval = float(start["interval_s"])
     cpus = start["cpus"]
-    start_time = parse_time(start["t"])
+    start_time = cast("datetime", parse_time(start["t"]))  # valid_line has read it
     tz = start_time.tzinfo
     limit = GAP_FACTOR * interval
     named = names_agents(start)
 
     # A sample's time is its host line's "t". A session line is kept or dropped with its sample;
     # only one whose seq has no host line is judged by its own "t".
-    sample_time = {}
+    sample_time: dict[int, datetime] = {}
     for kind, obj, when in lines:
         if kind == "host":
             sample_time.setdefault(obj["seq"], when)
 
-    hosts = []
-    sessions = {}
-    order = []
-    by_seq = {}
-    cut = {}  # session: the places in its live lines that an ended line came just before
+    hosts: list[tuple[dict[str, Any], datetime]] = []
+    sessions: dict[str, list[tuple[dict[str, Any], datetime]]] = {}
+    order: list[str] = []
+    by_seq: dict[int, list[str]] = {}
+    cut: dict[str, set[int]] = {}  # session: the places in its live lines that an ended line came just before
     for kind, obj, when in lines:
         if kind not in ("host", "session"):
             continue
@@ -1143,8 +1202,8 @@ def summarize(lines, skipped, window_from, window_to, transcripts, read_notes, c
             by_seq.setdefault(obj["seq"], []).append(sid)
 
     # The host: CPU over intervals, memory over samples.
-    host_cpu = []
-    for (prev, t0), (cur, t1) in zip(hosts, hosts[1:]):
+    host_cpu: list[float] = []
+    for (prev, t0), (cur, t1) in itertools.pairwise(hosts):
         dt = (t1 - t0).total_seconds()
         if dt <= 0:
             continue
@@ -1166,7 +1225,7 @@ def summarize(lines, skipped, window_from, window_to, transcripts, read_notes, c
             sampler_cores = max(used, 0.0) / span
 
     # Join each Claude Code session to its transcript: one its live lines name, else by cwd and time.
-    record_sessions = []
+    record_sessions: list[Session] = []
     for sid in order:
         rows = sessions[sid]
         record_sessions.append(
@@ -1185,8 +1244,8 @@ def summarize(lines, skipped, window_from, window_to, transcripts, read_notes, c
         )
     claude_sessions = [info for info in record_sessions if not info["codex"]]
     joined, ties, join_notes = join(claude_sessions, transcripts)
-    work_of = {}  # session: its working agents, for each session joined to something
-    joined_names = set()
+    work_of: dict[str, ClaudeWork | CodexWork] = {}  # session: its working agents, for each session joined to something
+    joined_names: set[str] = set()
     subagents_outside = 0
     for info in claude_sessions:
         sid = info["session"]
@@ -1208,17 +1267,17 @@ def summarize(lines, skipped, window_from, window_to, transcripts, read_notes, c
         work_of.update((sid, CodexWork(own)) for sid, own in codex_joined.items())
 
     # Sessions: each one from its own live lines only.
-    session_rows = []
-    for sid, info in zip(order, record_sessions):
+    session_rows: list[tuple[dict[str, Any], str, tuple[datetime, datetime]]] = []
+    for sid, info in zip(order, record_sessions, strict=True):
         rows = sessions[sid]
         work = work_of.get(sid)
-        self_cpu = []
-        agent_cpu = []
-        alone_cpu = []
+        self_cpu: list[float] = []
+        agent_cpu: list[float] = []
+        alone_cpu: list[float] = []
         intervals = {"with_subagents": 0, "main_alone": 0}
         if named:
             intervals.update(several_mains=0, none_working=0)
-        for place, ((prev, t0), (cur, t1)) in enumerate(zip(rows, rows[1:]), 1):
+        for place, ((prev, t0), (cur, t1)) in enumerate(itertools.pairwise(rows), 1):
             if place in cut.get(sid, ()):
                 continue  # The session had ended in between.
             dt = (t1 - t0).total_seconds()
@@ -1238,9 +1297,9 @@ def summarize(lines, skipped, window_from, window_to, transcripts, read_notes, c
                 intervals[kind] += 1
                 if kind == "main_alone":
                     alone_cpu.append(tool / dt)
-        agent_pss = []
-        alone_pss = []
-        running = []
+        agent_pss: list[float] = []
+        alone_pss: list[float] = []
+        running: list[tuple[int, ...]] = []
         if work is not None:
             for obj, when in rows:
                 mains, subagents = work.at(when)
@@ -1254,7 +1313,7 @@ def summarize(lines, skipped, window_from, window_to, transcripts, read_notes, c
         folder = (cwd.rstrip("/").rsplit("/", 1)[-1] or cwd) if cwd else "?"
         if info["shared"]:
             folder = "Codex shared"  # It serves every folder, so it has none of its own.
-        row = {"session": sid, "cwd": cwd}
+        row: dict[str, Any] = {"session": sid, "cwd": cwd}  # Any: a row, as printed
         if named:
             row["agent"] = "codex" if info["codex"] else "claude"
             row["shared"] = info["shared"]
@@ -1296,16 +1355,16 @@ def summarize(lines, skipped, window_from, window_to, transcripts, read_notes, c
     codex_peak = None
     codex_peak_at = None
     codex_peak_when = None
-    if named and codex["read"]:
+    if named and codex["read"]:  # pyright: ignore[reportPossiblyUnboundVariable]  # Set when named
         codex_peak = 0
-        everyone = CodexWork(turns)
+        everyone = CodexWork(turns)  # pyright: ignore[reportPossiblyUnboundVariable]  # Set when named
         for obj, when in hosts:
             count = sum(everyone.at(when))
             if count > codex_peak:
                 codex_peak, codex_peak_at, codex_peak_when = count, obj["t"], when
     sessions_peak = max((len(group) for group in by_seq.values()), default=0)
 
-    result = {
+    result: dict[str, Any] = {  # Any: the JSON object that is printed
         "run": {
             "run": run,
             "from": hosts[0][0]["t"] if hosts else None,
@@ -1350,7 +1409,7 @@ def summarize(lines, skipped, window_from, window_to, transcripts, read_notes, c
             "ended_lines": notes.ended,
         },
     }
-    view = {
+    view: dict[str, Any] = {  # Any: what the Markdown needs beside the JSON
         "tz": tz,
         "offset": offset_text(start_time),
         "hosts": hosts,
@@ -1364,9 +1423,9 @@ def summarize(lines, skipped, window_from, window_to, transcripts, read_notes, c
     if named:
         result["host"]["codex_agents_peak"] = codex_peak
         result["host"]["codex_agents_peak_at"] = codex_peak_at
-        result["notes"].update(codex_notes(codex, bool(codex_folders), codex_sessions, codex_joined, turns, codex_left))
+        result["notes"].update(codex_notes(codex, bool(codex_folders), codex_sessions, codex_joined, turns, codex_left))  # pyright: ignore[reportPossiblyUnboundVariable]  # Set when named
         view["codex_peak_when"] = codex_peak_when
-        view["codex_threads"] = len(codex["threads"]) if codex["read"] else None
+        view["codex_threads"] = len(codex["threads"]) if codex["read"] else None  # pyright: ignore[reportPossiblyUnboundVariable, reportUnknownArgumentType]  # Set when named
     return result, view
 
 
@@ -1375,7 +1434,7 @@ def summarize(lines, skipped, window_from, window_to, transcripts, read_notes, c
 # ---------------------------------------------------------------------------------------------
 
 
-def half_up(value, places):
+def half_up(value: float, places: int) -> str:
     """A float to places decimals, a tie rounding up (away from zero), as text.
 
     The tie is judged on the decimal the arithmetic meant, not on the float's binary form: 21/200 is
@@ -1386,7 +1445,7 @@ def half_up(value, places):
     return str(exact.quantize(Decimal(10) ** -places, rounding=ROUND_HALF_UP, context=Context(prec=400)))
 
 
-def fmt(value, integer=False):
+def fmt(value: float | None, integer: bool = False) -> str:
     if value is None:
         return "-"
     if integer:
@@ -1394,34 +1453,34 @@ def fmt(value, integer=False):
     return half_up(value, 2)
 
 
-def plural(count, word):
+def plural(count: int, word: str) -> str:
     return "%d %s%s" % (count, word, "" if count == 1 else "s")
 
 
-def table(headers, rows):
+def table(headers: list[str], rows: list[list[str]]) -> list[str]:
     out = ["| " + " | ".join(headers) + " |", "|" + "|".join(" --- " for _ in headers) + "|"]
     for row in rows:
         out.append("| " + " | ".join(row) + " |")
     return out
 
 
-def three(group):
+def three(group: dict[str, float | None] | None) -> list[str]:
     if group is None:
         return ["-", "-", "-"]
     return [fmt(group["peak"]), fmt(group["p95"]), fmt(group["p50"])]
 
 
-def cell(text):
+def cell(text: str) -> str:
     return text.replace("|", "\\|")
 
 
-def figure_table(result, view, key):
+def figure_table(result: dict[str, Any], view: dict[str, Any], key: str) -> list[str]:  # Any: summarize()'s two
     head = ["Session"]
     for what, unit in (("CPU", "cores"), ("PSS", "MiB")):
         for stat in ("peak", "p95", "p50"):
             head.append("%s %s %s" % (what, unit, stat))
-    rows = []
-    for row, label in zip(result["sessions"], view["labels"]):
+    rows: list[list[str]] = []
+    for row, label in zip(result["sessions"], view["labels"], strict=True):
         group = row[key]
         cells = [cell(label)]
         cells += three(group["cpu_cores"] if group else None)
@@ -1430,15 +1489,15 @@ def figure_table(result, view, key):
     return table(head, rows)
 
 
-def agent_name(row):
+def agent_name(row: dict[str, Any]) -> str:
     if row["agent"] == "claude":
         return "Claude Code"
     return "Codex, shared" if row["shared"] else "Codex"
 
 
-def codex_note_lines(notes, read):
+def codex_note_lines(notes: dict[str, Any], read: bool) -> list[str]:  # Any: the JSON's notes
     """The Markdown's lines on Codex, for a record that names agents. read is whether a folder was."""
-    lines = []
+    lines: list[str] = []
     if not read and notes["codex_sessions_unjoined"]:
         lines.append(
             "No Codex folder %s, so Codex's agents are not counted: self figures only for %s, "
@@ -1502,7 +1561,7 @@ def codex_note_lines(notes, read):
     return lines
 
 
-def markdown(result, view):
+def markdown(result: dict[str, Any], view: dict[str, Any]) -> str:  # Any: summarize()'s two
     info = result["run"]
     tz = view["tz"]
     hosts = view["hosts"]
@@ -1571,8 +1630,8 @@ def markdown(result, view):
             head.insert(1, "Agent")
             head.insert(4, "Agents peak")
             head += ["Intervals several mains", "Intervals none at work"]
-        rows = []
-        for row, label, (t0, t1) in zip(result["sessions"], view["labels"], view["times"]):
+        rows: list[list[str]] = []
+        for row, label, (t0, t1) in zip(result["sessions"], view["labels"], view["times"], strict=True):
             counts = row["intervals"]
             name = row["transcript"]
             if row.get("threads"):
@@ -1629,7 +1688,7 @@ def markdown(result, view):
     out.append("## Notes")
     out.append("")
     notes = result["notes"]
-    lines = []
+    lines: list[str] = []
     if notes["skipped_lines"]:
         lines.append("Skipped %s." % plural(notes["skipped_lines"], "malformed line"))
     if notes["clamped"]:
@@ -1736,8 +1795,8 @@ def markdown(result, view):
     return "\n".join(out) + "\n"
 
 
-def main(argv):
-    extra = {"color": False} if sys.version_info >= (3, 14) else {}
+def main(argv: list[str]) -> int:
+    extra: dict[str, Any] = {"color": False} if sys.version_info >= (3, 14) else {}  # Any: a keyword that 3.14 adds
     parser = Parser(
         prog=PROG,
         usage="%(prog)s <record.jsonl> <transcripts folder> [--codex <folder>]... "
@@ -1771,7 +1830,7 @@ def main(argv):
     options.add_argument("-h", "--help", action="help", help="Show this help and exit")
     args = parser.parse_args(argv)
 
-    window = []
+    window: list[datetime | None] = []
     for flag, text in (("--from", args.start), ("--to", args.end)):
         if text is None:
             window.append(None)
@@ -1791,7 +1850,7 @@ def main(argv):
     if args.codex and not view["named"]:
         sys.stderr.write("%s: the record is from before agentspace-sample 4, so no Codex folder was read\n" % PROG)
     try:
-        sys.stdout.reconfigure(encoding="utf-8", newline="\n")
+        sys.stdout.reconfigure(encoding="utf-8", newline="\n")  # pyright: ignore[reportAttributeAccessIssue, reportUnknownMemberType]  # An AttributeError is caught
     except (AttributeError, ValueError):
         pass
     if args.json:

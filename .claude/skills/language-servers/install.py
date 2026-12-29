@@ -35,7 +35,7 @@ HERE = pathlib.Path(__file__).resolve().parent
 GITHUB = "https://github.com/{}/releases/download/{}"
 
 # Tool: version, address, and the SHA-256 for each kind of machine. "{machine}" in an address is that kind.
-TOOLS = {
+TOOLS: dict[str, tuple[str, str, dict[str, str]]] = {
     "powershell-editor-services": (
         "4.7.0",
         GITHUB.format("PowerShell/PowerShellEditorServices", "v4.7.0/PowerShellEditorServices.zip"),
@@ -69,16 +69,16 @@ TOOLS = {
 RUST_PARTS = ("rust-analyzer", "rust-src")
 
 
-def tools_folder():
+def tools_folder() -> pathlib.Path:
     chosen = os.environ.get("AGENTSPACE_DEV_TOOLS")
     return pathlib.Path(chosen) if chosen else pathlib.Path.home() / ".local" / "share" / "agentspace-dev-tools"
 
 
-def machine():
+def machine() -> str:
     return {"arm64": "aarch64", "AMD64": "x86_64"}.get(platform.machine(), platform.machine())
 
 
-def place(tool):
+def place(tool: str) -> pathlib.Path:
     """The folder of a tool of TOOLS, or of the npm packages, which are named "node-servers"."""
     if tool == "node-servers":
         version = hashlib.sha256((HERE / "package-lock.json").read_bytes()).hexdigest()[:12]
@@ -87,19 +87,25 @@ def place(tool):
     return tools_folder() / f"{tool}-{version}"
 
 
-def download(tool, into):
+def download(tool: str, into: pathlib.Path) -> None:
     _, address, digests = TOOLS[tool]
     address = address.format(machine=machine())
     archive = into / address.rsplit("/", 1)[1]
-    with urllib.request.urlopen(address, timeout=60) as answer, archive.open("wb") as file:
+    with (
+        urllib.request.urlopen(address, timeout=60) as answer,  # noqa: S310  # Each address in TOOLS begins with https
+        archive.open("wb") as file,
+    ):
         shutil.copyfileobj(answer, file)
     found = hashlib.sha256(archive.read_bytes()).hexdigest()
     if found != digests[machine()]:
         raise SystemExit(f"{tool}: the download has SHA-256 {found}, not the pinned one. Nothing of it was kept.")
-    shutil.unpack_archive(archive, into / "whole", **({} if archive.suffix == ".zip" else {"filter": "data"}))
+    if archive.suffix == ".zip":
+        shutil.unpack_archive(archive, into / "whole")
+    else:
+        shutil.unpack_archive(archive, into / "whole", filter="data")
 
 
-def npm(into):
+def npm(into: pathlib.Path) -> None:
     whole = into / "whole"
     whole.mkdir()
     for name in ("package.json", "package-lock.json"):
@@ -120,7 +126,7 @@ def npm(into):
     )
 
 
-def get(tool):
+def get(tool: str) -> None:
     tools_folder().mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix=f".{tool}-", dir=tools_folder()) as beside:
         into = pathlib.Path(beside)
@@ -133,11 +139,11 @@ def get(tool):
                 raise
 
 
-def toolchain():
+def toolchain() -> str:
     return tomllib.loads((HERE.parents[2] / "rust-toolchain.toml").read_text(encoding="utf-8"))["toolchain"]["channel"]
 
 
-def rust_missing():
+def rust_missing() -> list[str]:
     has = subprocess.run(
         ["rustup", "component", "list", "--installed", "--toolchain", toolchain()],
         capture_output=True,
@@ -147,7 +153,7 @@ def rust_missing():
     return [part for part in RUST_PARTS if not any(one.startswith(part) for one in has)]
 
 
-def main():
+def main() -> int:
     choices = argparse.ArgumentParser(description="Gets the language servers of this repository's plugin.")
     choices.add_argument("--check", action="store_true", help="Say what is missing, and get nothing")
     check = choices.parse_args().check

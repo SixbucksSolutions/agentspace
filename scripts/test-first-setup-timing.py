@@ -14,6 +14,7 @@ the test started and has not yet waited for.
 """
 
 import csv
+import itertools
 import json
 import os
 import shutil
@@ -525,7 +526,7 @@ class RunTests(Case):
         self.assertEqual(
             [c["args"][3].removeprefix("v117-0624-") for c in creates], ["w1-raise", "w1-plain", "a1-plain", "a1-raise"]
         )
-        for before, after in zip(creates, creates[1:]):
+        for before, after in itertools.pairwise(creates):
             self.assertGreater(after["at"] - before["at"], 0.2)
 
     def test_a_host_that_does_not_show_its_arm_does_not_count(self):

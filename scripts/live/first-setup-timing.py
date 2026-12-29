@@ -47,6 +47,8 @@ import subprocess
 import sys
 import threading
 import time
+from collections.abc import Callable, Sequence
+from typing import Any, NoReturn, TypeGuard
 
 WINDOWS = os.name == "nt"
 END = ".exe" if WINDOWS else ""
@@ -129,10 +131,25 @@ class Stopped(Exception):
     """The run is being stopped."""
 
 
+# A line of a provisioning log: its time, step, outcome and fields.
+Line = tuple[datetime.datetime, str, str, dict[str, str]]
+# A row of first-setups.csv as it is written.
+Row = dict[str, int | str]
+
+
+def is_list(value: object) -> TypeGuard[list[Any]]:
+    return isinstance(value, list)
+
+
+def is_object(value: object) -> TypeGuard[dict[str, Any]]:
+    """A JSON object, whose names are all text."""
+    return isinstance(value, dict)
+
+
 STOP = threading.Event()
 
 
-def clock():
+def clock() -> str:
     """The time now, as a person reads it."""
     now = datetime.datetime.now().astimezone()
     return f"{now.hour % 12 or 12}:{now.minute:02}{'am' if now.hour < 12 else 'pm'}"
@@ -141,29 +158,33 @@ def clock():
 SAYING = threading.Lock()
 
 
-def say(line):
+def say(line: str) -> None:
     with SAYING:
         print(line, flush=True)
 
 
-def home():
+def home() -> pathlib.Path:
     return pathlib.Path(os.path.expanduser("~"))
 
 
-def installed():
+def installed() -> pathlib.Path:
     return pathlib.Path(os.environ.get("FIRST_SETUP_BIN") or home() / ".agentspace" / "bin")
 
 
-def host_name(project, platform):
+def host_name(project: str, platform: str) -> str:
     return project if platform == "linux/arm64" else f"{project}.{platform.replace('/', '-')}"
 
 
-def run(arguments, seconds, words, stoppable=True):
+def run(arguments: Sequence[object], seconds: float, words: str, stoppable: bool = True) -> tuple[int, str, str]:
     """One program, to its end. It is ended, by its handle, when its time is up or the run is being stopped."""
     if stoppable and STOP.is_set():
-        raise Stopped()
+        raise Stopped
     # In a group of its own, so that Ctrl+C reaches this script alone, which then ends what it started.
-    group = {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP} if WINDOWS else {"start_new_session": True}
+    group: dict[str, Any] = (  # Popen's options, which differ by system.
+        {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP}
+        if sys.platform == "win32"
+        else {"start_new_session": True}
+    )
     env = dict(os.environ, AWS_PAGER="", AWS_CLI_OUTPUT_ENCODING="UTF-8")
     try:
         child = subprocess.Popen(
@@ -187,7 +208,7 @@ def run(arguments, seconds, words, stoppable=True):
                 return child.returncode, out, err
             except subprocess.TimeoutExpired:
                 if stoppable and STOP.is_set():
-                    raise Stopped() from None
+                    raise Stopped from None
                 if time.monotonic() >= end:
                     raise Missed(f"{words}: no end in {round(seconds)} s") from None
     finally:
@@ -199,7 +220,7 @@ def run(arguments, seconds, words, stoppable=True):
                 pass
 
 
-def failure(words, code, err):
+def failure(words: str, code: int, err: str) -> Missed:
     """A failed command, by its exit code and the contract's error code alone."""
     for line in err.splitlines():
         try:
@@ -211,19 +232,19 @@ def failure(words, code, err):
     return Missed(f"{words}: exit {code}")
 
 
-def program(folder, name):
+def program(folder: pathlib.Path, name: str) -> pathlib.Path:
     return folder / f"{name}{END}"
 
 
-def lease(folder, arguments, seconds, stoppable=True):
+def lease(folder: pathlib.Path, arguments: list[str], seconds: float, stoppable: bool = True) -> dict[str, Any]:
     words = f"lease {arguments[0]}"
     code, out, err = run([program(folder, "agentspace"), "lease", *arguments], seconds, words, stoppable)
     if code != 0:
         raise failure(words, code, err)
     try:
-        answer = json.loads(out)
-        if not isinstance(answer, dict):
-            raise ValueError
+        answer: Any = json.loads(out)
+        if not is_object(answer):
+            raise ValueError  # It is caught below, with what json.loads raises
     except ValueError:
         raise Missed(f"{words}: its answer is no JSON object") from None
     return answer
@@ -232,7 +253,7 @@ def lease(folder, arguments, seconds, stoppable=True):
 class Host:
     """One host of a pair."""
 
-    def __init__(self, word, arm, folder, keep, first):
+    def __init__(self, word: str, arm: str, folder: pathlib.Path, keep: bool, first: bool) -> None:
         self.word, self.arm, self.folder, self.keep, self.first = word, arm, folder, keep, first
         self.platform, self.size = SYSTEMS[word[0]]
         self.project = f"v117-0624-{word}-{arm}"
@@ -252,9 +273,9 @@ class Host:
 # ---------------------------------------------------------------------------------------------------------
 
 
-def read_shared(path):
+def read_shared(path: pathlib.Path) -> bytes:
     """A file's bytes, opened so that the programs that replace it are never held back (docs/state.md)."""
-    if not WINDOWS:
+    if sys.platform != "win32":
         return path.read_bytes()
     import ctypes
     import msvcrt
@@ -279,13 +300,13 @@ def read_shared(path):
         return file.read()
 
 
-def listed(name, member):
+def listed(name: str, member: str) -> list[dict[str, Any]]:
     """The array `member` of the state file `name`, empty when there is no file."""
     path = home() / ".agentspace" / name
     for attempt in range(5):
         try:
-            items = json.loads(read_shared(path).decode("utf-8"))[member]
-            if not isinstance(items, list) or not all(isinstance(item, dict) for item in items):
+            items: Any = json.loads(read_shared(path).decode("utf-8"))[member]
+            if not is_list(items) or not all(is_object(item) for item in items):
                 raise ValueError
             return items
         except FileNotFoundError:
@@ -296,26 +317,26 @@ def listed(name, member):
     raise Missed(f"{name} could not be read")
 
 
-def host_record(host):
+def host_record(host: Host) -> dict[str, Any] | None:
     for record in listed("hosts.json", "hosts"):
         if record.get("project") == host.project and record.get("platform", "linux/arm64") == host.platform:
             return record
     return None
 
 
-def read_log(path):
+def read_log(path: pathlib.Path) -> list[Line]:
     """The lines of a provisioning log, each as (time, step, outcome, fields)."""
     try:
         text = read_shared(path).decode("utf-8", errors="replace")
     except OSError:
         return []
-    lines = []
+    lines: list[Line] = []
     for line in text.split("\n")[:-1]:  # A line that has no LF yet is not whole.
         parts = line.split(" reason=", 1)[0].split()
         if len(parts) < 3:
             continue
         try:
-            at = datetime.datetime.strptime(parts[0], "%Y-%m-%dT%H:%M:%SZ")
+            at = datetime.datetime.strptime(parts[0], "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=datetime.UTC)
         except ValueError:
             continue
         fields = dict(part.split("=", 1) for part in parts[3:] if "=" in part)
@@ -323,7 +344,7 @@ def read_log(path):
     return lines
 
 
-def step_times(lines):
+def step_times(lines: list[Line]) -> Row:
     """Each step's seconds, from the line before it, in whole seconds as the log has them.
 
     From v1.19 a full run writes `setup` lines where it wrote `sync`, `bootstrap` and `resync` ones before (#0647,
@@ -332,17 +353,18 @@ def step_times(lines):
       ends resync_s.
     - A Windows host's overlap, so its log cannot tell the three apart, and sync_s, bootstrap_s and resync_s are empty.
       Its gpu_s, or its record_s when it has no GPU, counts from `setup done`."""
-    first, part = {}, {}
-    for at, step, outcome, fields in lines:
-        first.setdefault((step, outcome), at)
+    first: dict[tuple[str, str], datetime.datetime] = {}
+    part: dict[str | None, datetime.datetime] = {}
+    for when, step, outcome, fields in lines:
+        first.setdefault((step, outcome), when)
         if (step, outcome) == ("setup", "part"):
-            part[fields.get("name")] = at
+            part[fields.get("name")] = when
 
-    def at(step, *outcomes):
+    def at(step: str, *outcomes: str) -> datetime.datetime | None:
         found = [first[(step, outcome)] for outcome in outcomes if (step, outcome) in first]
         return min(found) if found else None
 
-    def took(since, until):
+    def took(since: datetime.datetime | None, until: datetime.datetime | None) -> int | str:
         return "" if since is None or until is None else round((until - since).total_seconds())
 
     begun, deployed, started = at("run", "begun"), at("deploy", "done"), at("start", "done")
@@ -372,7 +394,7 @@ def step_times(lines):
     }
 
 
-def failed_step(lines):
+def failed_step(lines: list[Line]) -> str | None:
     """The first step that failed or was refused, by its name alone."""
     for _, step, outcome, _ in lines:
         if outcome in ("failed", "refused") and step not in (
@@ -392,13 +414,13 @@ def failed_step(lines):
     return None
 
 
-def log_problems(host, lines):
+def log_problems(host: Host, lines: list[Line]) -> list[str]:
     """What of G5 the log does not show."""
 
-    def count(step, outcome):
+    def count(step: str, outcome: str) -> int:
         return sum(1 for line in lines if line[1] == step and line[2] == outcome)
 
-    problems = []
+    problems: list[str] = []
     if count("run", "begun") != 1 or count("run", "done") != 1 or count("run", "failed"):
         problems.append(f"the log does not hold exactly one run that ended well (runs begun: {count('run', 'begun')})")
     if any(line[1] == "quick" for line in lines):
@@ -416,7 +438,7 @@ def log_problems(host, lines):
     return problems
 
 
-def asked(line):
+def asked(line: Line) -> tuple[int, int] | None:
     """The IOPS and MiB/s that a `boot-disk raised` line says it asked for, when both are more than gp3's own."""
     try:
         iops, mbps = int(line[3]["iops"]), int(line[3]["mbps"])
@@ -425,7 +447,7 @@ def asked(line):
     return (iops, mbps) if iops > LEAST_IOPS and mbps > LEAST_MBPS else None
 
 
-def aws_program():
+def aws_program() -> str | None:
     named = os.environ.get("AGENTSPACE_AWS_CMD", "")
     if named.strip():
         return named if os.path.isfile(named) else None
@@ -434,7 +456,7 @@ def aws_program():
     return shutil.which("aws")
 
 
-def volume_figures(host, lines):
+def volume_figures(host: Host, lines: list[Line]) -> tuple[Row, list[str]]:
     """AWS's own word on the boot volume: its figures, and what is wrong with them for this arm."""
     record = host_record(host) or {}
     instance, region = record.get("instance_id"), record.get("region", "us-east-2")
@@ -443,7 +465,7 @@ def volume_figures(host, lines):
     if not isinstance(region, str) or not re.fullmatch(r"[a-z]{2}(-[a-z]+)+-[0-9]+", region):
         raise Missed("hosts.json holds no region that can be used")
 
-    def ask(operation, member, *filters):
+    def ask(operation: str, member: str, *filters: str) -> list[dict[str, Any]]:
         words = f"ec2 {operation}"
         code, out, _ = run(
             [aws_program(), "ec2", operation, "--region", region, "--output", "json", "--filters", *filters], 120, words
@@ -451,8 +473,8 @@ def volume_figures(host, lines):
         if code != 0:
             raise Missed(f"{words}: exit {code}")
         try:
-            items = json.loads(out)[member]
-            if not isinstance(items, list) or not all(isinstance(item, dict) for item in items):
+            items: Any = json.loads(out)[member]
+            if not is_list(items) or not all(is_object(item) for item in items):
                 raise ValueError
         except (ValueError, KeyError, TypeError):
             raise Missed(f"{words}: its answer is not of the form expected") from None
@@ -480,14 +502,14 @@ def volume_figures(host, lines):
         max((c[key] for c in changes if type(c.get(key)) is int), default=None)
         for key in ("TargetIops", "TargetThroughput")
     ]
-    figures = {
+    figures: Row = {
         "volume_iops": iops,
         "volume_mbps": mbps,
         "target_iops": "" if targets[0] is None else targets[0],
         "target_mbps": "" if targets[1] is None else targets[1],
     }
     most = (max(iops, targets[0] or 0), max(mbps, targets[1] or 0))
-    problems = []
+    problems: list[str] = []
     if host.arm == "plain":
         if (iops, mbps) != (LEAST_IOPS, LEAST_MBPS):
             problems.append(f"AWS gives its boot volume {iops} IOPS and {mbps} MiB/s, not 3000 and 125")
@@ -509,7 +531,7 @@ def volume_figures(host, lines):
 # ---------------------------------------------------------------------------------------------------------
 
 
-def wait_ready(host, begun):
+def wait_ready(host: Host, begun: float) -> str | None:
     """`lease create --wait`, then `lease get --wait` until the limit. The lease's ID, once it is ready."""
     arguments = [
         "create",
@@ -532,8 +554,8 @@ def wait_ready(host, begun):
         if state == "ready":
             return identity
         if state != "pending":
-            reasons = answer.get("reasons")
-            codes = [r.get("code") for r in reasons if isinstance(r, dict)] if isinstance(reasons, list) else []
+            reasons: Any = answer.get("reasons")
+            codes = [r.get("code") for r in reasons if is_object(r)] if is_list(reasons) else []
             told = ", ".join(code for code in codes if code in REASONS)
             state = state if state in ("unsatisfiable", "released", "expired") else "in a state not expected"
             raise Missed(f"the lease is {state}{': ' + told if told else ''}")
@@ -541,20 +563,20 @@ def wait_ready(host, begun):
             raise Missed("the lease is pending and its answer names no lease")
         # An answer that came early is not asked for again at once.
         if time.monotonic() - last < 30 * PAUSE and STOP.wait(30 * PAUSE):
-            raise Stopped()
+            raise Stopped
         left = begun + LIMIT - time.monotonic()
         if left <= 0:
             raise Missed(f"not ready within {round(LIMIT / 60)} minutes")
         last = time.monotonic()
         try:
             answer = lease(host.folder, ["get", identity, "--wait"], left)
-        except Missed as why:
+        except Missed:
             if time.monotonic() >= begun + LIMIT:
                 raise Missed(f"not ready within {round(LIMIT / 60)} minutes") from None
-            raise why
+            raise
 
 
-def ended_log(host):
+def ended_log(host: Host) -> list[Line]:
     """The host's log, once its run has written its end, which comes a moment after the lease is ready."""
     end = time.monotonic() + 120 * PAUSE
     while True:
@@ -562,10 +584,10 @@ def ended_log(host):
         if any(line[1] == "run" and line[2] in ("done", "failed") for line in lines) or time.monotonic() >= end:
             return lines
         if STOP.wait(PAUSE):
-            raise Stopped()
+            raise Stopped
 
 
-def release(host, identity=None, stoppable=True):
+def release(host: Host, identity: str | None = None, stoppable: bool = True) -> None:
     """Releases the host's leases that are still held. Its project is one of this test's own."""
     if not PROJECT.fullmatch(host.project):
         raise Missed("not a project of this test")
@@ -583,10 +605,10 @@ def release(host, identity=None, stoppable=True):
     host.released = True
 
 
-def measure(host, delay, write):
+def measure(host: Host, delay: float, write: Callable[[Row], None]) -> None:
     if STOP.wait(delay):
         return
-    row = dict.fromkeys(COLUMNS, "")
+    row: Row = dict.fromkeys(COLUMNS, "")
     row.update(
         pair=host.word,
         system=host.platform,
@@ -595,7 +617,9 @@ def measure(host, delay, write):
         first_of_pair="yes" if host.first else "no",
         started=datetime.datetime.now().astimezone().isoformat(timespec="seconds"),
     )
-    problems, notes, identity = [], [], None
+    problems: list[str] = []
+    notes: list[str] = []
+    identity: str | None = None
     try:
         say(f"{clock()}  {host.name}  started")
         begun = time.monotonic()
@@ -612,7 +636,7 @@ def measure(host, delay, write):
         problems.append(str(why))
     except Stopped:
         problems.append("stopped before it was measured")
-    except Exception as why:  # Its text could hold an ID or a path, so its kind alone is told.
+    except Exception as why:  # noqa: BLE001  # Its text could hold an ID or a path: its kind alone is told
         problems.append(f"stopped on {type(why).__name__}")
     try:
         lines = read_log(host.log)
@@ -622,14 +646,14 @@ def measure(host, delay, write):
             problems.append(step)
         if any(line[1:3] == ("resync", "failed") for line in lines):
             notes.append("the resync failed")
-    except Exception as why:
+    except Exception as why:  # noqa: BLE001  # The row MUST still be written
         problems.append(f"its log could not be used: {type(why).__name__}")
     if not host.keep and host.lease_asked and not STOP.is_set():
         try:
             release(host, identity if isinstance(identity, str) else None)
         except Stopped:
             pass  # The end of the run releases it.
-        except Exception as why:
+        except Exception as why:  # noqa: BLE001  # The row MUST still be written, and the release is tried again
             notes.append("its release failed, and is tried again at the end")
             say(f"{clock()}  {host.name}  release not done: {why if isinstance(why, Missed) else type(why).__name__}")
     host.counted = not problems
@@ -637,8 +661,8 @@ def measure(host, delay, write):
     write(row)
     host.done = True
     say(
-        f"{clock()}  {host.name}  {'counts' if host.counted else 'does not count: ' + row['why']}"
-        f"{'  (' + row['note'] + ')' if row['note'] else ''}"
+        f"{clock()}  {host.name}  {'counts' if host.counted else 'does not count: ' + str(row['why'])}"
+        f"{'  (' + str(row['note']) + ')' if row['note'] else ''}"
     )
 
 
@@ -647,7 +671,7 @@ def measure(host, delay, write):
 # ---------------------------------------------------------------------------------------------------------
 
 
-def read_rows(path):
+def read_rows(path: pathlib.Path) -> list[dict[str, str]]:
     with open(path, newline="", encoding="utf-8") as file:
         table = csv.DictReader(file)
         if table.fieldnames != COLUMNS:
@@ -655,12 +679,12 @@ def read_rows(path):
         return list(table)
 
 
-def next_pair(rows, platform):
+def next_pair(rows: list[dict[str, str]], platform: str) -> str | None:
     used = {row["pair"] for row in rows}
     return next((f"{LETTERS[platform]}{n}" for n in range(1, 10) if f"{LETTERS[platform]}{n}" not in used), None)
 
 
-def judge(rows, platform):
+def judge(rows: list[dict[str, str]], platform: str) -> dict[str, Any]:
     """One system's figures and verdict. Times are kept in whole tenths, so that 10% is exactly 10%."""
     times = {
         arm: [
@@ -670,7 +694,8 @@ def judge(rows, platform):
         ]
         for arm in ARMS
     }
-    told = {f"{arm}_times_s": [t / 10 for t in times[arm]] for arm in ARMS}
+    # A JSON document that is written: numbers, lists of numbers and texts.
+    told: dict[str, Any] = {f"{arm}_times_s": [t / 10 for t in times[arm]] for arm in ARMS}
     for arm in ARMS:
         if times[arm]:
             told[f"{arm}_mean_s"] = round(sum(times[arm]) / len(times[arm]) / 10, 1)
@@ -702,13 +727,13 @@ def judge(rows, platform):
     return told
 
 
-def mean(values):
+def mean(values: list[int]) -> str:
     return f"{sum(values) / len(values):.0f}" if values else "-"
 
 
-def print_verdict(rows):
+def print_verdict(rows: list[dict[str, str]]) -> list[str]:
     """Prints every system's verdict from every counted row. The systems whose verdict is open."""
-    found = {}
+    found: dict[str, dict[str, Any]] = {}
     say("")
     say("System         Arm    Hosts  Mean s  Spread  Times s")
     for platform, _ in SYSTEMS.values():
@@ -764,7 +789,7 @@ def print_verdict(rows):
 # ---------------------------------------------------------------------------------------------------------
 
 
-def preflight(given):
+def preflight(given: argparse.Namespace) -> list[Host]:
     """Every refusal, before anything is made. The hosts, pair by pair, and the projects to add."""
     words = given.pairs
     if not words:
@@ -775,7 +800,7 @@ def preflight(given):
             raise Refused(f"Not a pair of this test: {shown}. A pair is w, a or x and a number 1 to 9")
     if len(set(words)) != len(words):
         raise Refused("A pair is given twice")
-    kept = set()
+    kept: set[str] = set()
     for one in given.keep:
         found = KEEP.fullmatch(one)
         if not found or found[1] not in words:
@@ -805,7 +830,7 @@ def preflight(given):
     if not aws_program():
         raise Refused("The AWS CLI was not found")
 
-    hosts = []
+    hosts: list[Host] = []
     for number, word in enumerate(words):
         order = ARMS if number % 2 == 0 else ARMS[::-1]
         hosts += [
@@ -815,7 +840,7 @@ def preflight(given):
         records, projects = listed("hosts.json", "hosts"), listed("projects.json", "projects")
     except Missed as why:
         raise Refused(str(why)) from None
-    there = sorted({r.get("project") for r in records} & {h.project for h in hosts})
+    there = sorted({h.project for h in hosts} & {r.get("project") for r in records})
     if there:
         raise Refused(f"A host is there already, and only a first set-up is measured: {', '.join(there)}")
     old_logs = [h.project for h in hosts if h.log.exists()]
@@ -829,8 +854,8 @@ def preflight(given):
             if not given.repository and len(owners) != 1:
                 raise Refused("The project list's repositories have no one owner, so give --repository")
             continue
-        approved = entry.get("platforms") or [{"platform": "linux/arm64"}]
-        if [a.get("platform") for a in approved if isinstance(a, dict)] != [host.platform]:
+        approved: list[Any] = entry.get("platforms") or [{"platform": "linux/arm64"}]
+        if [a.get("platform") for a in approved if is_object(a)] != [host.platform]:
             raise Refused(f"{host.project} is on the project list for other platforms")
         if given.repository and entry.get("repository") != given.repository:
             raise Refused(f"{host.project} is on the project list with another repository than --repository")
@@ -843,7 +868,7 @@ def preflight(given):
     return hosts
 
 
-def add_projects(hosts, repository):
+def add_projects(hosts: list[Host], repository: str | None) -> None:
     """One at a time, before any clock. `project create` changes nothing for a project that is there."""
     for host in hosts:
         arguments = ["project", "create", host.project, "--platform", host.platform]
@@ -856,42 +881,44 @@ def add_projects(hosts, repository):
             raise failure(words, code, err)
 
 
-def interrupt(*_):
+def interrupt(*_: object) -> NoReturn:
     raise KeyboardInterrupt
 
 
-def release_at_the_end(hosts):
+def release_at_the_end(hosts: list[Host]) -> list[Host]:
     """Releases every lease of this run that is still held, but the kept ones. The hosts it could not."""
-    left = []
+    left: list[Host] = []
     for host in hosts:
         if host.keep or not host.lease_asked or host.released:
             continue
         try:
             release(host, stoppable=False)
             say(f"{clock()}  {host.name}  its leases are released")
-        except Exception as why:
+        except Exception as why:  # noqa: BLE001  # The other hosts' leases MUST still be released
             left.append(host)
             say(f"{clock()}  {host.name}  NOT released: {why if isinstance(why, Missed) else type(why).__name__}")
     return left
 
 
-def heartbeat(hosts):
+def heartbeat(hosts: list[Host]) -> None:
     say(f"{clock()}  {sum(h.ready for h in hosts)} of {len(hosts)} hosts ready, {sum(h.done for h in hosts)} done")
 
 
-def timed_run(given, hosts):
+def timed_run(given: argparse.Namespace, hosts: list[Host]) -> int:
     path = given.out / "first-setups.csv"
     given.out.mkdir(parents=True, exist_ok=True)
     new = not path.exists()
     lock = threading.Lock()
-    interrupted, broke, left = False, None, []
+    interrupted = False
+    broke: str | None = None
+    left: list[Host] = []
     with open(path, "a", newline="", encoding="utf-8") as file:
         table = csv.DictWriter(file, COLUMNS)
         if new:
             table.writeheader()
             file.flush()
 
-        def write(row):
+        def write(row: Row) -> None:
             with lock:
                 table.writerow(row)
                 file.flush()
@@ -918,7 +945,7 @@ def timed_run(given, hosts):
             interrupted = True
         except Missed as why:
             broke = f"{why}. No host was made"
-        except Exception as why:
+        except Exception as why:  # noqa: BLE001  # The releases and the verdict MUST still come
             broke = f"stopped on {type(why).__name__}"
         finally:
             # A second Ctrl+C does not stop the releases.
@@ -949,7 +976,7 @@ def timed_run(given, hosts):
     return 1 if unmeasured or left or open_verdicts or interrupted or broke else 0
 
 
-def main():
+def main() -> int:
     given = argparse.ArgumentParser(description="Times first set-ups for #0624.", allow_abbrev=False)
     given.add_argument("pairs", nargs="*", help="Pairs, such as w1 a1 x1")
     given.add_argument("--out", required=True, type=pathlib.Path)
@@ -986,7 +1013,7 @@ def main():
     except KeyboardInterrupt:
         say("Stopped by Ctrl+C")
         return 1
-    except Exception as why:  # Its text could hold an ID or a path, so its kind alone is told.
+    except Exception as why:  # noqa: BLE001  # Its text could hold an ID or a path: its kind alone is told
         say(f"Stopped on {type(why).__name__}")
         return 1
 

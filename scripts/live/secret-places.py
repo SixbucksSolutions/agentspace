@@ -29,6 +29,7 @@ import re
 import shlex
 import subprocess
 import sys
+from typing import Any, TypeGuard
 
 HERE = pathlib.Path(__file__).resolve().parent
 PLACES = HERE / "secret-places.json"
@@ -87,7 +88,7 @@ PROBES = (
     "/etc/zz-probe-7q",
     "/home/ubuntu/zz-probe-7q",
     "/var/lib/zz-probe-7q",
-    "/tmp/zz-probe-7q",
+    "/tmp/zz-probe-7q",  # noqa: S108  # A text that a pattern is tried on: no file is made
     "C:\\zz-probe-7q",
     "C:\\Users\\agent\\zz-probe-7q",
     "C:\\ProgramData\\zz-probe-7q",
@@ -102,25 +103,34 @@ class Refused(Exception):
     """Nothing is judged, and why."""
 
 
-def need(condition, why):
+def need(condition: object, why: str) -> None:
     if not condition:
         raise Refused(why)
+
+
+def is_list(value: object) -> TypeGuard[list[Any]]:
+    return isinstance(value, list)
+
+
+def is_object(value: object) -> TypeGuard[dict[str, Any]]:
+    """A JSON object, whose names are all text."""
+    return isinstance(value, dict)
 
 
 # ---- The list ---------------------------------------------------------------------------------------------------------
 
 
-def words(value):
-    values = [value] if isinstance(value, str) else value
+def words(value: Any) -> list[str]:
+    values: Any = [value] if isinstance(value, str) else value
     need(
-        isinstance(values, list) and values and all(isinstance(v, str) and v for v in values),
+        is_list(values) and values and all(isinstance(v, str) and v for v in values),
         "A list entry has a member that is no name or list of names",
     )
     return values
 
 
-def check_pattern(entry, at, anchored_end):
-    place = entry.get("place")
+def check_pattern(entry: dict[str, Any], at: str, anchored_end: bool) -> re.Pattern[str]:
+    place: Any = entry.get("place")
     need(
         isinstance(place, str) and place.startswith("^") and (not anchored_end or place.endswith("$")),
         f"{at}: its place is not an anchored pattern",
@@ -128,25 +138,25 @@ def check_pattern(entry, at, anchored_end):
     try:
         pattern = re.compile(place, re.I if entry["systems"][0] in WINDOWS else 0)
     except re.error:
-        raise Refused(f"{at}: its place is no pattern")
+        raise Refused(f"{at}: its place is no pattern") from None
     need(not any(pattern.search(probe) for probe in PROBES), f"{at}: its place matches everything, or nearly")
     need(isinstance(entry.get("reason"), str) and entry["reason"].strip(), f"{at}: it has no reason")
     return pattern
 
 
-def check_systems(entry, at):
+def check_systems(entry: Any, at: str) -> None:
     need(isinstance(entry, dict), f"{at}: it is no object")
     systems = entry.get("systems")
-    need(isinstance(systems, list) and systems and all(s in LINUX + WINDOWS for s in systems), f"{at}: its systems")
+    need(is_list(systems) and systems and all(s in LINUX + WINDOWS for s in systems), f"{at}: its systems")
 
 
-def read_places(path):
+def read_places(path: str | pathlib.Path) -> dict[str, Any]:
     try:
-        data = json.loads(pathlib.Path(path).read_text("utf-8"))
+        data: Any = json.loads(pathlib.Path(path).read_text("utf-8"))
     except (OSError, ValueError):
-        raise Refused("The list cannot be read")
+        raise Refused("The list cannot be read") from None
     need(
-        isinstance(data, dict) and set(data) == {"skip", "places"} and all(isinstance(v, list) for v in data.values()),
+        is_object(data) and set(data) == {"skip", "places"} and all(isinstance(v, list) for v in data.values()),
         "The list is an object of skip and places alone",
     )
     for n, rule in enumerate(data["skip"], 1):
@@ -167,7 +177,7 @@ def read_places(path):
         # An entry that only says that a place is not read MAY leave out who holds it: Windows cannot always say.
         if is_file and kinds != ["unread"]:
             required |= access
-        optional = {"group"} if is_file and not windows else set()
+        optional: set[str] = {"group"} if is_file and not windows else set()
         if is_file and kinds == ["unread"]:
             optional |= access
             need(
@@ -191,13 +201,14 @@ def read_places(path):
 # ---- The answer -------------------------------------------------------------------------------------------------------
 
 
-def check_document(doc):
+def check_document(doc: Any) -> None:
     need(
-        isinstance(doc, dict) and doc.get("v") == "1" and doc.get("end") == "end",
+        is_object(doc) and doc.get("v") == "1" and doc.get("end") == "end",
         "The document is cut off or no document",
     )
     system, finds, sections = doc.get("system"), doc.get("finds"), doc.get("sections")
-    need(system in SECTIONS and isinstance(finds, list) and isinstance(sections, dict), "The document lacks a part")
+    if not (system in SECTIONS and is_list(finds) and is_object(sections)):
+        raise Refused("The document lacks a part")
     need(
         isinstance(doc.get("notes"), list) and all(isinstance(v, str) for v in doc["notes"]),
         "The document lacks a part",
@@ -205,7 +216,7 @@ def check_document(doc):
     need(str(doc.get("unread_more")).isdigit(), "The document lacks a part")
     for find in finds:
         need(
-            isinstance(find, dict)
+            is_object(find)
             and all(isinstance(find.get(k), str) for k in FIND)
             and (find["kind"] in KINDS or COPY.fullmatch(find["kind"]))
             and isinstance(find.get("why", ""), str),
@@ -218,12 +229,15 @@ def check_document(doc):
     need(str(doc.get("files_read")).isdigit() and int(doc["files_read"]) > 0, "No file was read")
 
 
-def what_is_wrong(find, entry, windows):
+def what_is_wrong(find: dict[str, Any], entry: dict[str, Any], windows: bool) -> list[str]:
     """What keeps an entry from allowing a find at its place, or nothing."""
     if "owners" not in entry:
         return []
-    wrong = []
-    same = (lambda v: v.lower()) if windows else (lambda v: v)
+    wrong: list[str] = []
+
+    def same(v: str) -> str:
+        return v.lower() if windows else v
+
     if same(find["owner"]) not in [same(v) for v in entry["owners"]]:
         wrong.append(f"its owner is {find['owner'] or 'unknown'}, not {' or '.join(entry['owners'])}")
     if "groups" in entry and find["group"] not in entry["groups"]:
@@ -243,13 +257,17 @@ def what_is_wrong(find, entry, windows):
     return wrong
 
 
-def judge(doc, places, system):
+def judge(doc: Any, places: dict[str, Any], system: str) -> tuple[list[str], int]:
     """The lines to print, and the exit code: 0 clean, 1 a secret out of its place, 2 a place that was not read."""
     check_document(doc)
     windows = system in WINDOWS
     need(doc["system"] == ("windows" if windows else "linux"), "The document's system is not the project's")
     entries = [e for e in places["places"] if system in e["systems"]]
-    lines, not_read, faults, listed, met = [], [], 0, set(), set()
+    lines: list[str]
+    not_read: list[str]
+    lines, not_read, faults = [], [], 0
+    listed: set[str] = set()
+    met: set[int] = set()
     for find in doc["finds"]:
         matched = [e for e in entries if find["kind"] in e["kinds"] and e["pattern"].fullmatch(find["place"])]
         met.update(id(e) for e in matched)
@@ -295,7 +313,7 @@ def judge(doc, places, system):
 # ---- The look ---------------------------------------------------------------------------------------------------------
 
 
-def script_for(system, places):
+def script_for(system: str, places: dict[str, Any]) -> str:
     rules = json.dumps(
         {"skip": [{"place": r["place"], "reason": r["reason"]} for r in places["skip"] if system in r["systems"]]},
         separators=(",", ":"),
@@ -310,7 +328,7 @@ def script_for(system, places):
     )
 
 
-def look(args, system):
+def look(args: argparse.Namespace, system: str) -> int:
     places = read_places(PLACES)
     out = pathlib.Path(args.out)
     need(not out.exists(), "The --out file exists already, so nothing was done")
@@ -321,10 +339,14 @@ def look(args, system):
         command += ["--spool", args.spool]
     try:
         done = subprocess.run(
-            command, input=script_for(system, places).encode(), capture_output=True, timeout=args.timeout + 120
+            command,
+            input=script_for(system, places).encode(),
+            capture_output=True,
+            timeout=args.timeout + 120,
+            check=False,
         )
     except subprocess.TimeoutExpired:
-        raise Refused("The host did not answer in time")
+        raise Refused("The host did not answer in time") from None
     answer = done.stdout.decode("utf-8", "replace")
     need(len(answer) < MOST_ANSWER, "The answer is too long, so it is cut off")
     # Nothing of the host's answer is printed but what the document says.
@@ -334,10 +356,10 @@ def look(args, system):
         f"The collector gave no one document; the program that runs it ended with {done.returncode}",
     )
     try:
-        doc = json.loads(found[0].removeprefix("SECRET-PLACES "))
+        doc: Any = json.loads(found[0].removeprefix("SECRET-PLACES "))
     except ValueError:
-        raise Refused("The collector's document is cut off")
-    need(isinstance(doc, dict), "The collector's document is no document")
+        raise Refused("The collector's document is cut off") from None
+    need(is_object(doc), "The collector's document is no document")
     doc["project"] = args.project
     with open(out, "x", encoding="utf-8") as f:
         json.dump(doc, f, indent=1)
@@ -346,7 +368,7 @@ def look(args, system):
     return 0
 
 
-def main(argv=None):
+def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Looks for secrets on a new host.")
     commands = parser.add_subparsers(dest="command", required=True)
     one = commands.add_parser("look")
@@ -361,22 +383,24 @@ def main(argv=None):
     try:
         if args.command == "look":
             m = PROJECT.fullmatch(args.project)
-            need(m, "A project here is v<4 digits>-<arm|amd|win|gpu>-<2 digits><letter>, and nothing else")
+            if not m:
+                raise Refused("A project here is v<4 digits>-<arm|amd|win|gpu>-<2 digits><letter>, and nothing else")
             return look(args, m[1])
         places = read_places(args.places)
         try:
-            doc = json.loads(pathlib.Path(args.file).read_text("utf-8"))
+            doc: Any = json.loads(pathlib.Path(args.file).read_text("utf-8"))
         except (OSError, ValueError):
-            raise Refused("The document is missing or cut off")
-        m = PROJECT.fullmatch(str(doc.get("project")) if isinstance(doc, dict) else "")
-        need(m, "The document names no project of a throwaway host")
+            raise Refused("The document is missing or cut off") from None
+        m = PROJECT.fullmatch(str(doc.get("project")) if is_object(doc) else "")
+        if not m:
+            raise Refused("The document names no project of a throwaway host")
         lines, code = judge(doc, places, m[1])
         print("\n".join(lines))
         return code
     except Refused as e:
         print(f"Not judged: {e}")
         return 2
-    except Exception as e:  # The type's name alone: an exception's text can hold a value.
+    except Exception as e:  # noqa: BLE001  # The type's name alone: an exception's text can hold a value
         print(f"Not judged: the program failed with {type(e).__name__}")
         return 2
 

@@ -340,7 +340,7 @@ class Case(unittest.TestCase):
                 self.fail("Not seen in time: " + why)
             time.sleep(0.01)
 
-    def files(self, claude=b"# Made-up rules\n", steps=" ".join(STEPS) + "\n"):
+    def files(self, claude: bytes | None = b"# Made-up rules\n", steps: str | None = " ".join(STEPS) + "\n"):
         files = [
             ("setup.sh", read(SETUP).encode()),
             ("bootstrap.sh", self.script(BOOTSTRAP).encode()),
@@ -412,7 +412,7 @@ class Case(unittest.TestCase):
         """The lines of a good run of those steps."""
         return ["begun N"] + [line for step in steps for line in ("step " + step, "done %s S" % step)] + ["finished S"]
 
-    WHOLE = whole.__func__(STEPS)
+    WHOLE = whole.__func__(STEPS)  # pyright: ignore[reportFunctionMemberAccess]  # A staticmethod has it in the class's body
 
     def upto(self, step):
         """The lines of a run up to the one that says a step starts."""
@@ -666,8 +666,10 @@ class PatchRun(Case):
             (code, lines[-1]),
             (
                 1,
-                "failed patch 1800 this boot's patch run did not finish "
-                "within 30 minutes; see journalctl -u agentspace-patch",
+                (
+                    "failed patch 1800 this boot's patch run did not finish "
+                    "within 30 minutes; see journalctl -u agentspace-patch"
+                ),
             ),
         )
         self.assertEqual(self.calls()[1:], ["install.sh --no-swap"])
@@ -976,7 +978,7 @@ class Connections(Case):
         # The laptop gives up on a host that says nothing for 10 minutes, and a run may take longer than that.
         first, _ = self.hold_in("bootstrap")
         second = self.connect(self.folder(claude=b"Other rules\n"))
-        self.assertEqual(second.stdout.readline(), (PREFIX + "waiting\n").encode())
+        self.assertEqual(second.stdout.readline(), (PREFIX + "waiting\n").encode())  # pyright: ignore[reportOptionalMemberAccess]  # It was started with a pipe
         self.assertIsNone(first.poll())
         self.unset("hold-bootstrap")
         self.finish(first)
@@ -987,7 +989,7 @@ class Connections(Case):
         first, _ = self.hold_in("bootstrap")
         others = [self.connect(self.folder(claude=text)) for text in (b"Second\n", b"Third\n")]
         for other in others:
-            self.assertEqual(other.stdout.readline(), (PREFIX + "waiting\n").encode())
+            self.assertEqual(other.stdout.readline(), (PREFIX + "waiting\n").encode())  # pyright: ignore[reportOptionalMemberAccess]  # It was started with a pipe
         self.unset("hold-bootstrap")
         self.finish(first)
         for other in others:
@@ -1001,8 +1003,8 @@ class Connections(Case):
             with self.subTest(how):
                 child, folder = self.hold_in("install")
                 if how == "closed":
-                    child.stdout.close()
-                    child.stderr.close()
+                    child.stdout.close()  # pyright: ignore[reportOptionalMemberAccess]  # It was started with a pipe
+                    child.stderr.close()  # pyright: ignore[reportOptionalMemberAccess]  # It was started with a pipe
                 else:
                     getattr(child, how)()
                     child.wait()
@@ -1215,8 +1217,7 @@ class Refused(Case):
                     ["/bin/bash", SETUP, *args],
                     cwd=self.home,
                     stdin=subprocess.DEVNULL,
-                    stdout=subprocess.PIPE,
-                    stderr=subprocess.PIPE,
+                    capture_output=True,
                     timeout=SECONDS,
                     env={"PATH": self.path, "HOME": self.home, "AGENTSPACE_SETUP_ROOT": self.root},
                 )
@@ -1291,8 +1292,8 @@ class RemoteCommand(Case):
         asked = self.got("calls-sudo").splitlines()
         self.assertEqual(asked[0], "sudo -n true")
         found = re.fullmatch(r"sudo -n bash (.*)/setup\.sh start (.*)", asked[1])
-        self.assertEqual(found.group(1), found.group(2))
-        self.assertRegex(found.group(1), "^" + re.escape(self.home) + r"/\.agentspace-setup\.[A-Za-z0-9]{10}$")
+        self.assertEqual(found.group(1), found.group(2))  # pyright: ignore[reportOptionalMemberAccess]  # A None fails the case here
+        self.assertRegex(found.group(1), "^" + re.escape(self.home) + r"/\.agentspace-setup\.[A-Za-z0-9]{10}$")  # pyright: ignore[reportOptionalMemberAccess]  # A None fails the case here
         modes = {
             line.split()[-1]: line.split()[0].rstrip(".+")
             for line in self.got("listing").splitlines()
@@ -1421,8 +1422,8 @@ class RemoteCommand(Case):
             env={"PATH": self.path, "HOME": self.home},
         )
         self.children.append(child)
-        child.stdin.write(archive(self.files()))
-        child.stdin.close()
+        child.stdin.write(archive(self.files()))  # pyright: ignore[reportOptionalMemberAccess]  # It was started with a pipe
+        child.stdin.close()  # pyright: ignore[reportOptionalMemberAccess]  # It was started with a pipe
         self.until(lambda: self.events()[-1:] == ["step install"], "the install step")
         child.terminate()
         child.wait(SECONDS)
@@ -1465,8 +1466,7 @@ class LocalswimCommand(Case):
             [shell, "-c", remote_command("SETUP_LOCALSWIM")],
             input=data,
             cwd=self.home,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
+            capture_output=True,
             timeout=SECONDS,
             env={"PATH": self.path, "HOME": self.home},
         ).returncode
@@ -1513,8 +1513,8 @@ class LocalswimCommand(Case):
                     stderr=subprocess.PIPE,
                     env={"PATH": self.path, "HOME": self.home},
                 )
-                command.stdin.write(whole[:-1])
-                command.stdin.flush()
+                command.stdin.write(whole[:-1])  # pyright: ignore[reportOptionalMemberAccess]  # It was started with a pipe
+                command.stdin.flush()  # pyright: ignore[reportOptionalMemberAccess]  # It was started with a pipe
                 self.until(
                     lambda: any(n.startswith(".agentspace-localswim.") for n in os.listdir(self.home)),
                     "The copy begins",
@@ -1575,7 +1575,7 @@ class Shipped(unittest.TestCase):
     def test_the_patch_question_is_the_platforms(self):
         # The step asks what PATCH_QUESTION asks, so a change of that row MUST be made here too.
         with open(os.path.join(REPO, "crates/agentspace-platforms/src/fixtures.rs"), encoding="utf-8") as fh:
-            question = re.search(r'PATCH_QUESTION: &str = r"([^"]*)"', fh.read()).group(1)
+            question = re.search(r'PATCH_QUESTION: &str = r"([^"]*)"', fh.read()).group(1)  # pyright: ignore[reportOptionalMemberAccess]  # A None fails the case here
         self.assertEqual(
             question,
             (

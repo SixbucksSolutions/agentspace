@@ -42,6 +42,7 @@ import subprocess
 import sys
 import threading
 import time
+from typing import Any, TypedDict
 
 HOME = pathlib.Path(__file__).resolve().parent.parent
 LINT = HOME / "scripts" / "lint"
@@ -57,7 +58,7 @@ TRIES = 3
 PATIENCE = 60.0
 
 # What PowerShell sets by itself.
-AUTOMATIC = set(
+AUTOMATIC: set[str] = set(
     """
     _ psitem args input null true false this matches error lastexitcode pid psscriptroot pscommandpath psboundparameters
     pscmdlet myinvocation host home iswindows islinux ismacos iscoreclr psversiontable pwd shellid stacktrace
@@ -66,7 +67,7 @@ AUTOMATIC = set(
     psnativecommandargumentpassing psdefaultparametervalues psstyle foreach switch ? $ ^ profile psedition pshome
     nestedpromptlevel enabledexperimentalfeatures psmoduleautoloadingpreference ofs psculture psuiculture event
     eventsubscriber eventargs sender psdebugcontext pssenderinfo maximumhistorycount errorview formatenumerationlimit
-    """.split()
+    """.split()  # noqa: SIM905  # A block of words is easier to read than a list of 70 lines
 )
 
 
@@ -82,6 +83,15 @@ class Report:
     files: int
     again: dict[str, str]
     seconds: float
+
+
+class Job(TypedDict):
+    """One file, as a process is asked for it."""
+
+    name: str
+    path: str
+    old: bool
+    lint: bool
 
 
 # ---- The processes ----------------------------------------------------------------------------------------------------
@@ -102,13 +112,13 @@ class Process:
 
     def listen(self) -> None:
         """Takes each line as it comes. Nothing at all says that the program has ended."""
-        assert self.program.stdout
+        assert self.program.stdout  # noqa: S101  # It was started with a pipe
         with self.program.stdout as lines:
             for line in lines:
                 self.said.put(line.decode("utf-8", "replace").strip())
         self.said.put(None)
 
-    def answer(self) -> dict:
+    def answer(self) -> dict[str, Any]:
         """The next answer. Any other line is kept, as the reason if the program ends."""
         end = time.monotonic() + self.patience
         while True:
@@ -122,9 +132,9 @@ class Process:
                 return json.loads(line)
             self.last = line or self.last
 
-    def ask(self, job: dict) -> dict:
+    def ask(self, job: Job) -> dict[str, Any]:
         """Gives it one file, and waits for the answer."""
-        assert self.program.stdin
+        assert self.program.stdin  # noqa: S101  # It was started with a pipe
         try:
             self.program.stdin.write(json.dumps(job).encode("ascii") + b"\n")
             self.program.stdin.flush()
@@ -136,7 +146,7 @@ class Process:
         """Ends the program, by the object that started it."""
         self.program.kill()
         self.program.wait()
-        assert self.program.stdin
+        assert self.program.stdin  # noqa: S101  # It was started with a pipe
         with contextlib.suppress(OSError):
             self.program.stdin.close()
 
@@ -147,9 +157,9 @@ class Pool:
 
     command: list[str]
     patience: float
-    jobs: collections.deque[dict]
-    again: dict[str, str] = dataclasses.field(default_factory=dict)
-    failed: dict[str, str] = dataclasses.field(default_factory=dict)
+    jobs: collections.deque[Job]
+    again: dict[str, str] = dataclasses.field(default_factory=dict[str, str])
+    failed: dict[str, str] = dataclasses.field(default_factory=dict[str, str])
 
     def start(self) -> Process:
         """A process that is ready. When none gets that far, nothing can be checked."""
@@ -166,10 +176,10 @@ class Pool:
         self.jobs.clear()
         raise CannotRunError(f"PowerShell's linter did not start: {why}")
 
-    def work(self) -> list[dict]:
+    def work(self) -> list[dict[str, Any]]:
         """Lints files until none waits."""
-        answers = []
-        process = None
+        answers: list[dict[str, Any]] = []
+        process: Process | None = None
         try:
             while self.jobs:
                 try:
@@ -187,7 +197,7 @@ class Pool:
                     except (TimeoutError, EOFError) as error:
                         why = str(error)
                     if not why:
-                        answers.append(answer)
+                        answers.append(answer)  # pyright: ignore[reportPossiblyUnboundVariable]  # `why` is set when it is
                         break
                     process.end()
                     process = None
@@ -204,7 +214,7 @@ class Pool:
 
 def dot_sourced(name: str, words: list[str], every: set[str]) -> set[str]:
     """The files that a script's dot-sourced names mean: that beside it, else each file whose path ends so."""
-    found = set()
+    found: set[str] = set()
     for word in words:
         steps = [step for step in re.split(r"[\\/]+", word) if step not in {".", ".."} and "$" not in step]
         path = "/".join(steps)
@@ -216,12 +226,12 @@ def dot_sourced(name: str, words: list[str], every: set[str]) -> set[str]:
     return found - {name}
 
 
-def unset_variables(answers: dict[str, dict], asked: set[str]) -> list[tuple[str, int, str, str]]:
+def unset_variables(answers: dict[str, dict[str, Any]], asked: set[str]) -> list[tuple[str, int, str, str]]:
     """A find for each use of a variable that nothing sets."""
     names = {name: answer["names"] for name, answer in answers.items()}
     direct = {name: dot_sourced(name, found["dots"], set(names)) for name, found in names.items()}
     pieces = {name: dot_sourced(name, found["takes"], set(names)) for name, found in names.items()}
-    shared = set().union(*direct.values())
+    shared = set[str]().union(*direct.values())
 
     reach: dict[str, set[str]] = {}
     for name in names:
@@ -232,7 +242,7 @@ def unset_variables(answers: dict[str, dict], asked: set[str]) -> list[tuple[str
             reach[name] |= new
             rest += new
 
-    finds = []
+    finds: list[tuple[str, int, str, str]] = []
     for name in sorted(asked & set(names)):
         around = set(reach[name])
         if name in shared:
@@ -303,7 +313,9 @@ def run(
         pwsh = [found]
     # The rule for a variable that nothing sets needs the scripts around those that were asked for.
     every = sorted(asked | set(every_script(root)), key=lambda name: (name not in asked, -(root / name).stat().st_size))
-    jobs = [{"name": n, "path": str(root / n), "old": n in OLD_POWERSHELL, "lint": n in asked} for n in every]
+    jobs: list[Job] = [
+        {"name": n, "path": str(root / n), "old": n in OLD_POWERSHELL, "lint": n in asked} for n in every
+    ]
     command = [
         *pwsh, "-NoProfile", "-NonInteractive", "-File", str(LINT / "worker.ps1"),
         "-Module", str(manifest),
@@ -362,7 +374,7 @@ def main() -> int:
     asked = parser.parse_args()
     # A console's code page MUST NOT stop a message that holds another letter.
     for stream in (sys.stdout, sys.stderr):
-        stream.reconfigure(encoding="utf-8", errors="replace")
+        stream.reconfigure(encoding="utf-8", errors="replace")  # pyright: ignore[reportAttributeAccessIssue, reportUnknownMemberType]  # A real one has it
     root = asked.root.resolve()
     try:
         for name in asked.files:

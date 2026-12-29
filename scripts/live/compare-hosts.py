@@ -43,6 +43,8 @@ import re
 import subprocess
 import sys
 import tempfile
+from collections.abc import Sequence
+from typing import Any, NoReturn, TypedDict, TypeGuard
 
 HERE = pathlib.Path(__file__).resolve().parent
 LISTS = HERE / "compare-hosts-differences.json"
@@ -132,16 +134,37 @@ class Refused(Exception):
     """Nothing was compared, and why."""
 
 
-def family(system):
-    return system.split("/")[0]
+# One thing of a host, by field, and one side's things of a section, by key.
+Fields = dict[str, str]
+Side = dict[str, Fields]
+# A collected document's sections: each one's rows and its reason.
+Sections = dict[str, tuple[list[tuple[str, Fields]], str]]
+# The list of differences and one of its entries, as JSON.
+Lists = dict[str, Any]
+Entry = dict[str, Any]
+# A version that moved: from, to, whether the list has it, and the things that went with it.
+Move = TypedDict("Move", {"from": str, "to": str, "listed": bool, "with": set[tuple[str, str]]})
+
+
+def is_list(value: object) -> TypeGuard[list[Any]]:
+    return isinstance(value, list)
+
+
+def is_object(value: object) -> TypeGuard[dict[str, Any]]:
+    """A JSON object, whose names are all text."""
+    return isinstance(value, dict)
+
+
+def family(system: str) -> str:
+    return system.split("/", maxsplit=1)[0]
 
 
 # ---- The lists --------------------------------------------------------------------------------------------------------
 
 
-def check_entry(member, number, entry):
+def check_entry(member: str, number: int, entry: Any) -> None:
     where = f"Entry {number} of {member}"
-    if not isinstance(entry, dict):
+    if not is_object(entry):
         raise Refused(f"{where} is no object")
     unknown = sorted(set(entry) - set(MEMBERS[member]) - set(LIMITS.get(member, ())))
     if unknown:
@@ -149,16 +172,17 @@ def check_entry(member, number, entry):
     missing = sorted(set(MEMBERS[member]) - set(entry))
     if missing:
         raise Refused(f"{where} has no {missing[0]}")
-    reason, systems = entry["reason"], entry["systems"]
+    reason: Any = entry["reason"]
+    systems: Any = entry["systems"]
     if not isinstance(reason, str) or " " not in reason.strip():
         raise Refused(f"{where} has no reason in a sentence")
-    if not isinstance(systems, list) or not systems or any(s not in SYSTEMS for s in systems):
+    if not is_list(systems) or not systems or any(s not in SYSTEMS for s in systems):
         raise Refused(f"{where} names no known system")
     if "section" in entry and any(entry["section"] not in SECTIONS[family(s)] for s in systems):
         raise Refused(f"{where} names no section of its system")
     if "fields" in entry:
-        fields = entry["fields"]
-        if not isinstance(fields, list) or not fields or not all(isinstance(f, str) and f for f in fields):
+        fields: Any = entry["fields"]
+        if not is_list(fields) or not fields or not all(isinstance(f, str) and f for f in fields):
             raise Refused(f"{where} names no fields")
     check_limits(where, entry)
     if member == "trees":
@@ -197,14 +221,14 @@ def check_entry(member, number, entry):
         raise Refused(f"{where} names no package as section:name")
 
 
-def check_limits(where, entry):
+def check_limits(where: str, entry: Entry) -> None:
     if "values" in entry:
-        values = entry["values"]
+        values: Any = entry["values"]
         if (
-            not isinstance(values, dict)
+            not is_object(values)
             or not values
             or not all(
-                isinstance(allowed, list) and allowed and all(isinstance(v, str) and v for v in allowed)
+                is_list(allowed) and allowed and all(isinstance(v, str) and v for v in allowed)
                 for allowed in values.values()
             )
         ):
@@ -228,21 +252,21 @@ def check_limits(where, entry):
             raise Refused(f"{where} has a but that takes everything")
 
 
-def read_lists(path):
+def read_lists(path: str | pathlib.Path) -> Lists:
     try:
-        document = json.loads(pathlib.Path(path).read_text("utf-8"))
+        document: Any = json.loads(pathlib.Path(path).read_text("utf-8"))
     except OSError:
         raise Refused("The list of differences could not be read") from None
     except ValueError:
         raise Refused("The list of differences is not JSON") from None
-    if not isinstance(document, dict):
+    if not is_object(document):
         raise Refused("The list of differences is no object")
     unknown = sorted(set(document) - set(MEMBERS))
     if unknown:
         raise Refused(f"The list of differences has an unknown member: {unknown[0]}")
     for member in MEMBERS:
         entries = document.setdefault(member, [])
-        if not isinstance(entries, list):
+        if not is_list(entries):
             raise Refused(f"{member} is no list")
         for number, entry in enumerate(entries, 1):
             check_entry(member, number, entry)
@@ -252,21 +276,21 @@ def read_lists(path):
 # ---- The documents ----------------------------------------------------------------------------------------------------
 
 
-def shown(text):
+def shown(text: str) -> str:
     """A version or a path as it was before the collector kept it from the transport's mask."""
     return re.sub(r"(?<=\d)`(?=\d)", "", re.sub(r"(?<=\d)\^(?=\d)", ".", text))
 
 
-def parse(text, which):
+def parse(text: str, which: str) -> tuple[str, Sections]:
     """A collected document: its system, and each section's rows and reason."""
     broken = f"{which} is cut off or is not a collected document"
     try:
-        document = json.loads(text)
+        document: Any = json.loads(text)
         if document["format"] != "1" or document["end"] != "end" or document["system"] not in SYSTEMS:
             raise Refused(broken)
-        sections = {}
+        sections: Sections = {}
         for rows, reason, name in document["sections"]:
-            read = []
+            read: list[tuple[str, Fields]] = []
             for fields, key in rows:
                 if not isinstance(key, str) or not all(isinstance(v, str) for v in fields.values()):
                     raise Refused(broken)
@@ -281,7 +305,7 @@ def parse(text, which):
     return document["system"], sections
 
 
-def project_of(text, which):
+def project_of(text: str, which: str) -> str:
     """The project whose host a document that `parse` has read was collected on."""
     project = json.loads(text).get("project")
     if not isinstance(project, str) or not NAME.fullmatch(project):
@@ -289,7 +313,7 @@ def project_of(text, which):
     return project
 
 
-def renamed(key, patterns):
+def renamed(key: str, patterns: list[re.Pattern[str]]) -> tuple[str, str] | None:
     """The key without its version and the version that was taken out, or None for a key that keeps its name."""
     for pattern in patterns:
         found = pattern.fullmatch(key)
@@ -298,9 +322,10 @@ def renamed(key, patterns):
     return None
 
 
-def keyed(rows, patterns, packages):
+def keyed(rows: list[tuple[str, Fields]], patterns: list[re.Pattern[str]], packages: list[re.Pattern[str]]) -> Side:
     """The rows by key. Names that carry their version become one row, and equal keys are numbered."""
-    plain, families = {}, {}
+    plain: dict[str, list[Fields]] = {}
+    families: dict[str, list[tuple[str, Fields]]] = {}
     for key, fields in rows:
         if "pkg" in fields:
             section, _, name = fields["pkg"].partition(":")
@@ -313,14 +338,14 @@ def keyed(rows, patterns, packages):
         else:
             plain.setdefault(key, []).append(fields)
     for key, members in families.items():
-        joined = {"count": str(len(members))}
+        joined: Fields = {"count": str(len(members))}
         for field in sorted({f for _, fields in members for f in fields}):
             if field == "version":
                 joined[field] = "; ".join(sorted(f"{v} {fields.get(field, 'none')}" for v, fields in members))
             else:
                 joined[field] = ", ".join(sorted({fields.get(field, "none") for _, fields in members}))
         plain[key] = [joined]
-    result = {}
+    result: Side = {}
     for key, found in plain.items():
         found.sort(key=lambda fields: json.dumps(fields, sort_keys=True))
         for number, fields in enumerate(found, 1):
@@ -328,11 +353,11 @@ def keyed(rows, patterns, packages):
     return result
 
 
-def one_line(text):
+def one_line(text: str) -> str:
     return re.sub(r"[\x00-\x1f\x7f]", "?", text)
 
 
-def short(field, value):
+def short(field: str, value: str | None) -> str:
     if value is None:
         return "none"
     if field == "sha256":
@@ -340,14 +365,14 @@ def short(field, value):
     return value if len(value) <= 100 else value[:100] + "..."
 
 
-def unreadable(fields):
+def unreadable(fields: Fields) -> bool:
     """Whether a thing, or one of a family that became one row, could not be read."""
     return "unreadable" in fields.get("state", "").split(", ")
 
 
-def permits(entry, field, things, sides):
+def permits(entry: Entry, field: str, things: Sequence[Fields | None], sides: Sequence[Side]) -> bool:
     """Whether the entry's limits let this field differ. `things` are the two sides' fields, `sides` their sections."""
-    present = [(thing, side) for thing, side in zip(things, sides) if thing is not None]
+    present = [(thing, side) for thing, side in zip(things, sides, strict=True) if thing is not None]
     for name, allowed in entry.get("values", {}).items():
         if any(thing.get(name) not in allowed for thing, _ in present):
             return False
@@ -365,17 +390,17 @@ def permits(entry, field, things, sides):
         if (
             len(both) != 2
             or not all(v and v.isdigit() for v in both)
-            or abs(int(both[0]) - int(both[1])) > entry["within"]
+            or abs(int(str(both[0])) - int(str(both[1]))) > entry["within"]
         ):
             return False
     if "but" in entry:
-        if len(both) != 2 or None in both or len({re.sub(entry["but"], "", v) for v in both}) != 1:
+        if len(both) != 2 or None in both or len({re.sub(entry["but"], "", str(v)) for v in both}) != 1:
             return False
     return True
 
 
 class Comparison:
-    def __init__(self, lists, system):
+    def __init__(self, lists: Lists, system: str) -> None:
         self.system = system
         mine = {member: [e for e in entries if system in e["systems"]] for member, entries in lists.items()}
         self.differences = [(e, re.compile(e["pattern"])) for e in mine["differences"]]
@@ -384,14 +409,18 @@ class Comparison:
         case = re.IGNORECASE if system in WINDOWS else 0  # As the collector of each system matches them.
         self.unhashed = [re.compile(e["pattern"], case) for e in mine["unhashed"]]
         self.by_content = 0
-        self.used = set()
-        self.faults, self.moves, self.apart, self.refusals = [], {}, [], []
-        self.excused = []
+        self.used: set[int] = set()
+        self.faults: list[str] = []
+        self.moves: dict[str, Move] = {}
+        self.apart: list[str] = []
+        self.refusals: list[str] = []
+        self.excused: list[str] = []
         self.things = self.listed = 0
-        self.sides = ({}, {})
-        self.tools = ({}, {})
+        # The two sides of the section that is being compared, and of the tools.
+        self.sides: Sequence[Side] = ({}, {})
+        self.tools: Sequence[Side] = ({}, {})
 
-    def is_listed(self, section, key, field):
+    def is_listed(self, section: str, key: str, field: str) -> bool:
         found = False
         things = (self.sides[0].get(key), self.sides[1].get(key))
         for number, (entry, pattern) in enumerate(self.differences):
@@ -406,7 +435,7 @@ class Comparison:
                 found = True
         return found
 
-    def may_be_unreadable(self, section, key):
+    def may_be_unreadable(self, section: str, key: str) -> bool:
         """An entry permits a thing that neither side could read only when its values name `unreadable` for state."""
         found = False
         for number, (entry, pattern) in enumerate(self.differences):
@@ -420,7 +449,7 @@ class Comparison:
                 found = True
         return found
 
-    def owner(self, section, key, one, two):
+    def owner(self, section: str, key: str, one: Fields | None, two: Fields | None) -> str | None:
         """The package or tool a thing came with."""
         for fields in (one, two):
             if fields and "pkg" in fields:
@@ -431,8 +460,10 @@ class Comparison:
                     return package
         return None
 
-    def follows(self, owner, field, one, two):
+    def follows(self, owner: str | None, field: str, one: str | None, two: str | None) -> bool:
         """Whether a difference goes with its owner's new version, and so is no fault of its own."""
+        if owner is None:
+            return False
         move = self.moves.get(owner)
         if move is None or field not in FOLLOW:
             return False
@@ -446,18 +477,20 @@ class Comparison:
             return False
         return one == template.replace("<v>", move["from"]) and two == template.replace("<v>", move["to"])
 
-    def difference(self, section, key, field, one, two, owner):
+    def difference(
+        self, section: str, key: str, field: str, one: str | None, two: str | None, owner: str | None
+    ) -> None:
         if self.is_listed(section, key, field):
             self.listed += 1
         elif self.follows(owner, field, one, two):
-            self.moves[owner]["with"].add((section, key))
+            self.moves[str(owner)]["with"].add((section, key))
         elif field == "presence":
             side = "first" if one is not None else "second"
             self.faults.append(f"Fault: {section} {key}: only on the {side}")
         else:
             self.faults.append(f"Fault: {section} {key}: {field} differs, {short(field, one)} -> {short(field, two)}")
 
-    def moved(self, section, one, two):
+    def moved(self, section: str, one: Side, two: Side) -> None:
         """The versions that are on both sides and differ. They come first, since other things follow them."""
         self.sides = (one, two)
         for key in sorted(one.keys() & two.keys()):
@@ -467,7 +500,7 @@ class Comparison:
                 self.listed += listed
                 self.moves[f"{section}:{key}"] = {"from": a, "to": b, "listed": listed, "with": set()}
 
-    def passing(self, section, one, two):
+    def passing(self, section: str, one: Side, two: Side) -> None:
         """A set-up's unit of one run that is still there, on either side or on both."""
         for side, things in (("first", one), ("second", two)):
             for key, fields in sorted(things.items()):
@@ -476,19 +509,19 @@ class Comparison:
                         f"Fault: {section} {key}: a unit of one passing run is still there, on the {side}"
                     )
 
-    def failed(self, section, one, two):
+    def failed(self, section: str, one: Side, two: Side) -> None:
         """A unit that failed on one side alone is a difference already. One that failed on both is a fault too."""
         for key in sorted(one.keys() & two.keys()):
             if one[key].get("active") == "failed" and two[key].get("active") == "failed":
                 self.faults.append(f"Fault: {section} {key}: the unit failed, on both sides")
 
-    def not_by_content(self, key, one, two):
+    def not_by_content(self, key: str, one: Fields, two: Fields) -> bool:
         """Whether the list left this file unhashed, so that its content was not compared."""
         return any(p.fullmatch(key) for p in self.unhashed) and all(
             "sha256" not in f and f.get("type") not in ("dir", "link") and not unreadable(f) for f in (one, two)
         )
 
-    def section(self, section, one, two):
+    def section(self, section: str, one: Side, two: Side) -> None:
         self.sides = (one, two)
         for key in sorted(one.keys() | two.keys()):
             a, b = one.get(key), two.get(key)
@@ -513,11 +546,11 @@ class Comparison:
             if section == "files" and len(self.faults) == found and self.not_by_content(key, a, b):
                 self.by_content += 1
 
-    def run(self, one, two):
+    def run(self, one: Sections, two: Sections) -> None:
         expected = SECTIONS[family(self.system)]
-        ready = {}
+        ready: dict[str, list[Side]] = {}
         for name in expected:
-            sides = []
+            sides: list[Side] = []
             for side, sections in (("first", one), ("second", two)):
                 rows, reason = sections.get(name, ([], "It is missing"))
                 if reason or not rows:
@@ -544,8 +577,10 @@ class Comparison:
                 self.passing(name, *ready[name])
                 self.failed(name, *ready[name])
 
-    def report(self):
-        moved, moved_notes, versions = [], [], []
+    def report(self) -> tuple[int, list[str]]:
+        moved: list[str] = []
+        moved_notes: list[str] = []
+        versions: list[str] = []
         for owner, move in sorted(self.moves.items()):
             if move["listed"]:
                 continue
@@ -587,9 +622,10 @@ class Comparison:
         return code, [one_line(line) for line in lines]
 
 
-def compare(first, second, lists):
+def compare(first: str | pathlib.Path, second: str | pathlib.Path, lists: Lists) -> int:
     """Prints what differs between two documents' files, and returns the exit code."""
-    documents, projects = [], []
+    documents: list[tuple[str, Sections]] = []
+    projects: list[str] = []
     for path in (first, second):
         try:
             text = pathlib.Path(path).read_text("utf-8")
@@ -613,7 +649,7 @@ def compare(first, second, lists):
 # ---- Collecting -------------------------------------------------------------------------------------------------------
 
 
-def check_name(project, system=None):
+def check_name(project: str, system: str | None = None) -> str:
     found = NAME.fullmatch(project)
     if not found:
         raise Refused("A project's name MUST be v<4 digits>-<arm|amd|win|gpu>-<2 digits><letter>")
@@ -622,9 +658,9 @@ def check_name(project, system=None):
     return OF_NAME[found[1]]
 
 
-def collector(system, project, lists):
+def collector(system: str, project: str, lists: Lists) -> str:
     """The script a new host runs: its collector, with what of the lists it reads written into it."""
-    sent = {"project": project}
+    sent: dict[str, Any] = {"project": project}  # A JSON document that is written
     for member in ("trees", "unhashed", "timed", "unordered"):
         sent[member] = [e for e in lists[member] if system in e["systems"]]
     data = json.dumps(sent, ensure_ascii=True)
@@ -646,17 +682,17 @@ def collector(system, project, lists):
     )
 
 
-def spooled(spool):
+def spooled(spool: str | None) -> list[str]:
     return ["--spool", spool] if spool else []
 
 
-def check_new(out):
+def check_new(out: str | pathlib.Path) -> None:
     """An older answer MUST NOT stand where this run's would."""
     if os.path.lexists(out):
         raise Refused(f"{out} exists already")
 
 
-def collect(project, system, out, timeout, spool=None):
+def collect(project: str, system: str, out: str | pathlib.Path, timeout: int, spool: str | None = None) -> None:
     """Runs the collector on the project's host and writes its document to `out`."""
     check_name(project, system)
     check_new(out)
@@ -668,7 +704,13 @@ def collect(project, system, out, timeout, spool=None):
         # On its limit, subprocess.run ends the transport that it started here.
         argv = [sys.executable, transport, "script", project, "--timeout", str(timeout)] + spooled(spool)
         done = subprocess.run(
-            argv, input=script, capture_output=True, encoding="utf-8", errors="replace", timeout=timeout + 60
+            argv,
+            input=script,
+            capture_output=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=timeout + 60,
+            check=False,
         )
     except subprocess.TimeoutExpired:
         raise Refused(f"The collection on {project} did not end in time") from None
@@ -691,10 +733,11 @@ def collect(project, system, out, timeout, spool=None):
         raise Refused(f"{out} could not be written") from None
 
 
-def secrets_look(program, project, folder, spool):
+def secrets_look(program: str, project: str, folder: pathlib.Path, spool: str | None) -> tuple[int, list[str]]:
     """secret-places.py's look on one host, then its judgement. Returns the worst exit and what both said."""
     out = str(folder / f"{project}-secrets.json")
-    said, codes = [f"The look for secrets on {project}:"], []
+    said = [f"The look for secrets on {project}:"]
+    codes: list[int] = []
     for argv in (["look", project, "--out", out] + spooled(spool), ["judge", out]):
         try:
             # On its limit, subprocess.run ends the program that it started here.
@@ -705,6 +748,7 @@ def secrets_look(program, project, folder, spool):
                 encoding="utf-8",
                 errors="replace",
                 timeout=900,
+                check=False,
             )
         except subprocess.TimeoutExpired:
             said.append(f"Refused: the {argv[0]} for secrets on {project} did not end in time")
@@ -717,7 +761,7 @@ def secrets_look(program, project, folder, spool):
     return max(codes), said
 
 
-def pair(first, second, folder, timeout, spool=None):
+def pair(first: str, second: str, folder: str | pathlib.Path, timeout: int, spool: str | None = None) -> int:
     system = check_name(first)
     if check_name(second) != system:
         raise Refused("The two projects are of two systems")
@@ -734,7 +778,7 @@ def pair(first, second, folder, timeout, spool=None):
         raise Refused(f"{folder} could not be made") from None
     codes = [0]
     with concurrent.futures.ThreadPoolExecutor(2) as both:
-        collections = [both.submit(collect, p, system, f, timeout, spool) for p, f in zip(projects, files)]
+        collections = [both.submit(collect, p, system, f, timeout, spool) for p, f in zip(projects, files, strict=True)]
         for collection in collections:
             try:
                 collection.result()
@@ -743,7 +787,7 @@ def pair(first, second, folder, timeout, spool=None):
                 codes.append(2)
         if codes == [0]:
             try:
-                codes.append(compare(*files, read_lists(LISTS)))
+                codes.append(compare(files[0], files[1], read_lists(LISTS)))
             except Refused as refused:
                 print(f"Refused: {refused}", flush=True)
                 codes.append(2)
@@ -754,18 +798,22 @@ def pair(first, second, folder, timeout, spool=None):
         else:
             # The look writes only a file that is not there, so each run has a folder of its own.
             looks = pathlib.Path(tempfile.mkdtemp(prefix="secrets-", dir=folder))
-            for code, said in both.map(lambda project: secrets_look(program, project, looks, spool), projects):
+
+            def look(project: str) -> tuple[int, list[str]]:
+                return secrets_look(program, project, looks, spool)
+
+            for code, said in both.map(look, projects):
                 print(*said, sep="\n", flush=True)
                 codes.append(code)
     return max(codes)
 
 
 class Parser(argparse.ArgumentParser):
-    def error(self, message):
+    def error(self, message: str) -> NoReturn:
         raise Refused(f"The command does not read: {message}")
 
 
-def main(argv):
+def main(argv: list[str]) -> int:
     parser = Parser(prog="compare-hosts.py", description="Compares two new hosts of one system.")
     commands = parser.add_subparsers(dest="command", required=True, parser_class=Parser)
     one = commands.add_parser("collect")

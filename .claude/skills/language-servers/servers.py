@@ -13,13 +13,14 @@ import pathlib
 import shutil
 import subprocess
 import sys
+from typing import Any, TypedDict, cast
 
 import hook
 import install
 
 INSTALL = "uv run .claude/skills/language-servers/install.py"
 
-LIMITS = {
+LIMITS: dict[str, float] = {
     # Seconds for an answer, the wait for a server that still loads included. requestTimeout in .lsp.json MUST be more.
     "answer": 120,
     "idle": 10 * 60,  # Seconds without use, after which a server is ended to give its memory back
@@ -29,17 +30,26 @@ LIMITS = {
 ERROR, WARNING = 1, 2
 
 
+class Installed(TypedDict):
+    """Where a server is: its argv, and a file that is there when it is installed."""
+
+    argv: tuple[str, ...]
+    needs: str
+
+
 @dataclasses.dataclass(frozen=True, eq=False)
 class Language:
     name: str
     id: str  # As LSP names it
-    extensions: tuple
-    argv: tuple
-    options: dict = dataclasses.field(default_factory=dict)  # Its initializationOptions
-    settings: dict = dataclasses.field(default_factory=dict)  # What it is told when it asks for its settings
-    environment: dict = dataclasses.field(default_factory=dict)
+    extensions: tuple[str, ...]
+    argv: tuple[str, ...]
+    options: dict[str, Any] = dataclasses.field(default_factory=dict[str, Any])  # Its initializationOptions
+    settings: dict[str, Any] = dataclasses.field(
+        default_factory=dict[str, Any]
+    )  # What it is told when it asks for its settings
+    environment: dict[str, str] = dataclasses.field(default_factory=dict[str, str])
     needs: str = ""  # A file that is there when it is installed
-    probe: tuple = ()  # A command that succeeds in the checkout when it is installed
+    probe: tuple[str, ...] = ()  # A command that succeeds in the checkout when it is installed
     # What it says once it has loaded, in a log message or its progress. rust-analyzer has a message for it. The others
     # have loaded once they answer `initialize`.
     loaded_when: str = ""
@@ -47,13 +57,13 @@ class Language:
     settles: bool = False  # Whether it can answer on a file only once it has reported on it
     checks: bool = False  # Whether its mistakes come from a check of what is saved, which what is committed passes
     loose: bool = True  # Whether it can serve a file that is in no checkout
-    watched: tuple = ()  # Endings of the files of which it uses more than the open one
+    watched: tuple[str, ...] = ()  # Endings of the files of which it uses more than the open one
 
-    def command(self):
+    def command(self) -> list[str]:
         return [shutil.which(self.argv[0]) or self.argv[0], *self.argv[1:]]
 
-    def missing(self, root):
-        if not shutil.which(self.argv[0]) or self.needs and not os.path.exists(self.needs):
+    def missing(self, root: str | pathlib.Path | None) -> bool:
+        if not shutil.which(self.argv[0]) or (self.needs and not os.path.exists(self.needs)):
             return True
         return bool(self.probe) and bool(
             subprocess.run(
@@ -66,20 +76,20 @@ class Language:
             ).returncode
         )
 
-    def setting(self, section):
-        found = self.settings
+    def setting(self, section: str | None) -> Any:
+        found: Any = self.settings
         for part in section.split(".") if section else ():
-            found = found.get(part) if isinstance(found, dict) else None
+            found = cast("dict[str, Any]", found).get(part) if isinstance(found, dict) else None
         return found
 
 
-def program(tool, path, *arguments):
+def program(tool: str, path: str, *arguments: str) -> Installed:
     """The argv and needs of a server that is a program of its own."""
     path = str(install.place(tool) / path)
     return {"argv": (path, *arguments), "needs": path}
 
 
-def script(path, *arguments):
+def script(path: str, *arguments: str) -> Installed:
     """The argv and needs of a server that is a script of an npm package."""
     path = str(install.place("node-servers") / "node_modules" / path)
     return {"argv": ("node", path, *arguments), "needs": path}
@@ -225,14 +235,16 @@ LANGUAGES = [
 ]
 
 
-def table():
+def listed(value: Any) -> Any:
+    """A value of a JSON file, with a tuple for a list."""
+    return tuple(cast("list[Any]", value)) if isinstance(value, list) else value
+
+
+def table() -> tuple[dict[str, Language], dict[str, float]]:
     """The languages by file name ending, and the limits."""
     languages, limits = LANGUAGES if sys.platform == "linux" else [], LIMITS
     if instead := os.environ.get("AGENTSPACE_LSP_TABLE"):
         read = json.loads(pathlib.Path(instead).read_text(encoding="utf-8"))
-        languages = [
-            Language(**{name: tuple(value) if isinstance(value, list) else value for name, value in fields.items()})
-            for fields in read["languages"]
-        ]
+        languages = [Language(**{name: listed(value) for name, value in one.items()}) for one in read["languages"]]
         limits = LIMITS | read.get("limits", {})
     return {ending: language for language in languages for ending in language.extensions}, limits

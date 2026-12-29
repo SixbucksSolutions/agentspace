@@ -25,6 +25,7 @@ import functools
 import importlib.machinery
 import importlib.util
 import io
+import itertools
 import json
 import os
 import re
@@ -41,8 +42,9 @@ import time
 import types
 import unittest
 import uuid
-from unittest import mock
 from datetime import datetime
+from typing import Any
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SCRIPT = os.environ.get(
@@ -228,7 +230,7 @@ def clock_text(dt):
     return "%d:%02d%s" % (dt.hour % 12 or 12, dt.minute, "am" if dt.hour < 12 else "pm")
 
 
-def wait_for(fn, timeout, step=0.2):
+def wait_for(fn, timeout, step=0.2) -> Any:  # Any: fn()'s own value, or None
     """Return fn()'s first truthy value, or None after timeout seconds."""
     end = time.monotonic() + timeout
     while True:
@@ -241,7 +243,7 @@ def wait_for(fn, timeout, step=0.2):
 
 
 def parse_t(s):
-    return datetime.fromisoformat(s.replace("Z", "+00:00"))
+    return datetime.fromisoformat(s)
 
 
 def tree_report(what, proc, err):
@@ -367,7 +369,7 @@ class Stub:
             pass
         try:
             self.root.wait(timeout=HANG_S)
-        except Exception:
+        except Exception:  # noqa: S110  # The clean-up goes on, and the case's result stands
             pass
 
 
@@ -389,7 +391,7 @@ class SampleTestBase(unittest.TestCase):
         for run in self.runs:
             try:
                 self.sample("stop", run)
-            except Exception:
+            except Exception:  # noqa: S110  # A stop that fails MUST NOT end the clean-up
                 pass
         for pid in self.pids:
             # A process that leads its own group takes its children with it.
@@ -440,7 +442,7 @@ class SampleTestBase(unittest.TestCase):
         second sample can be gone before a loaded host gets here."""
         m = re.search(r"\bPID (\d+)\b", out)
         self.assertIsNotNone(m, "start printed no PID: %r" % out)
-        pid = int(m.group(1))
+        pid = int(m.group(1))  # pyright: ignore[reportOptionalMemberAccess]  # The line above asserted a match
         try:
             with open("/proc/%d/cmdline" % pid, "rb") as f:
                 cl = f.read().replace(b"\0", b" ").decode(errors="replace")
@@ -676,7 +678,7 @@ class SampleTestBase(unittest.TestCase):
         self.assertNotIn(seq, seqs(), "The sampler ran on, and took sample %d" % seq)
         self.wait_gone(pid)
 
-    def raw_lines(self, run):
+    def raw_lines(self, run) -> list[Any]:  # Any: each line's JSON, or None for a cut one
         """The record's lines as parsed objects, with None for a line that is not JSON."""
         try:
             with open(self.record_path(run)) as f:
@@ -697,7 +699,7 @@ class SampleTestBase(unittest.TestCase):
         with open(self.record_path(run)) as f:
             return f.read().endswith("\n")
 
-    def end_of(self, run):
+    def end_of(self, run) -> Any:  # Any: the end line, a JSON object as read
         """The end line of a record whose sampler has exited, which no wait can change. The record may
         hold a cut line."""
         lines = self.raw_lines(run)
@@ -920,7 +922,7 @@ class TestLifecycle(SampleTestBase):
         self.end_run("again", pid)
         with open(self.record_path("again")) as f:
             before = f.read()
-        rc, so, se = self.sample("start", "again", "--match", stub.match)
+        rc, _so, _se = self.sample("start", "again", "--match", stub.match)
         self.assertEqual(rc, 2)
         with open(self.record_path("again")) as f:
             self.assertEqual(f.read(), before)
@@ -946,7 +948,7 @@ class TestLifecycle(SampleTestBase):
         self.assertIn("stop-file", so)
 
     def test_stop_on_unknown_run_exits_2(self):
-        rc, so, se = self.sample("stop", "nosuchrun")
+        rc, _so, _se = self.sample("stop", "nosuchrun")
         self.assertEqual(rc, 2)
 
     def test_short_for_ends_with_deadline_by_itself(self):
@@ -967,7 +969,7 @@ class TestLifecycle(SampleTestBase):
         self.assertEqual([r["kind"] for r in recs if r["kind"] in ("start", "end")], ["start", "end"])
         self.assertEqual(end["samples"], len([r for r in recs if r["kind"] == "host"]))
         self.assertTrue(self.record_ends_with_newline("short-for"))
-        rc, so, se = self.sample("stop", "short-for")
+        rc, so, _se = self.sample("stop", "short-for")
         self.assertEqual(rc, 0)
         self.assertIn("deadline", so)
 
@@ -987,13 +989,13 @@ class TestLifecycle(SampleTestBase):
                 self.wait_gone(pid)
 
     def test_status_running_and_after_end(self):
-        rc, so, se = self.sample("status")
+        rc, so, _se = self.sample("status")
         self.assertEqual(rc, 0)
         self.assertIn("No sampler is running.", so)
         stub = self.make_stub()
         pid, _ = self.start("stat", "--interval", STOP_INTERVAL, "--match", stub.match)
         self.wait_session("stat")
-        rc, so, se = self.sample("status")
+        rc, so, _se = self.sample("status")
         self.assertEqual(rc, 0)
         self.assertIn("stat", so)
         self.assertIn(str(pid), so)
@@ -1001,7 +1003,7 @@ class TestLifecycle(SampleTestBase):
         self.assertRegex(so, CLOCK_RE, "Deadline is not shown as h:mm am or pm")
         self.assert_capitals(so)
         self.sample("stop", "stat")
-        rc, so, se = self.sample("status")
+        rc, so, _se = self.sample("status")
         self.assertEqual(rc, 0)
         self.assertIn("No sampler is running.", so)
 
@@ -1178,7 +1180,7 @@ class TestRecordFormat(SampleTestBase):
             self.assertGreater(s["self"]["pss_kib"], 0)
             self.assertGreater(s["self"]["rss_kib"], 0)
             self.assertEqual(s["tools"]["procs"], 0)
-        self.assertEqual(len(set(s["session"] for s in sessions)), 1)
+        self.assertEqual(len({s["session"] for s in sessions}), 1)
 
     def test_dead_session_gets_no_session_line(self):
         stub = self.make_stub()
@@ -1228,7 +1230,7 @@ class TestJournal(SampleTestBase):
         # Plant: S-JOURNAL (as above).
         # Plant: S-FLOOROFF (the floor check removed).
         journal = self.open_journal()
-        pid, end = self.run_to_floor("jfloor", journal)
+        pid, _end = self.run_to_floor("jfloor", journal)
         hosts = [r for r in self.records("jfloor") if r["kind"] == "host"]
         text = (
             "Run jfloor: the record's disk has 127 MiB free, under the floor of 128 MiB. "
@@ -1291,8 +1293,10 @@ class TestJournal(SampleTestBase):
             (priority, text),
             (
                 12,
-                "Run jnostart: the record's disk has 100 MiB free, under the floor of 128 MiB. "
-                "The sampler did not start.",
+                (
+                    "Run jnostart: the record's disk has 100 MiB free, under the floor of 128 MiB. "
+                    "The sampler did not start."
+                ),
             ),
         )
         self.assertGreater(pid, 1)
@@ -1800,9 +1804,11 @@ class TestStartAfterTheEnd(SampleTestBase):
             (
                 1,
                 "",
-                "The record's disk has under 128 MiB free, the sampler's floor, so "
-                "it did not start; the journal says how much "
-                "(journalctl -t agentspace-sample).\n",
+                (
+                    "The record's disk has under 128 MiB free, the sampler's floor, so "
+                    "it did not start; the journal says how much "
+                    "(journalctl -t agentspace-sample).\n"
+                ),
             ),
         )
         self.assertEqual(child.returncode, 6)
@@ -1878,14 +1884,18 @@ class TestStartAfterTheEnd(SampleTestBase):
             (
                 5,
                 1,
-                "The sampler could not write the record %s, so it did not start; the journal says "
-                "why (journalctl -t agentspace-sample).\n",
+                (
+                    "The sampler could not write the record %s, so it did not start; the journal says "
+                    "why (journalctl -t agentspace-sample).\n"
+                ),
             ),
             (
                 6,
                 1,
-                "The record's disk has under 128 MiB free, the sampler's floor, so it did not "
-                "start; the journal says how much (journalctl -t agentspace-sample).\n",
+                (
+                    "The record's disk has under 128 MiB free, the sampler's floor, so it did not "
+                    "start; the journal says how much (journalctl -t agentspace-sample).\n"
+                ),
             ),
         ):
             with self.subTest(code=code):
@@ -2310,12 +2320,16 @@ class ScenarioBase(unittest.TestCase):
     value held in one (AGENTS.md, "Terry's real files in a review"); it reports by name or count.
     """
 
+    run_name: str  # Each scenario's own
+    base: Any  # Any: the line a scenario starts from, as read
+
     failure = None
 
     @classmethod
     def setUpClass(cls):
         cls.h = Harness("noop")
         cls.h.setUp()
+        cls.addClassCleanup(cls.h.doCleanups)  # They wait for the stand-ins; it runs after tearDown, which ends them
         cls.addClassCleanup(cls.h.tearDown)
         try:
             cls.play(cls.h)
@@ -2442,7 +2456,7 @@ class ClaudePidScenario(ScenarioBase):
         seqs = [s["seq"] for s in self.lines]
         self.assertLessEqual(seqs[0], self.seq_before, "No sample came before the orphan")
         self.assertGreater(seqs[-1], self.seq_ended, "No sample came after the orphan had ended")
-        drops = [i for i, (a, b) in enumerate(zip(values, values[1:])) if b < a]
+        drops = [i for i, (a, b) in enumerate(itertools.pairwise(values)) if b < a]
         self.assertEqual(drops, [], "tools.cpu_s fell after sample lines %r" % (drops,))
 
     def test_ended_orphans_cpu_is_kept_in_departed(self):
@@ -2595,17 +2609,17 @@ class ReapedChildScenario(ScenarioBase):
         # reads, which no test can plant, so the case holds the invariant and names no plant.
         values = [s["tools"]["cpu_s"] for s in self.lines]
         self.assertGreaterEqual(len(values), 8)
-        drops = [i for i, (a, b) in enumerate(zip(values, values[1:])) if b < a]
+        drops = [i for i, (a, b) in enumerate(itertools.pairwise(values)) if b < a]
         self.assertEqual(drops, [], "tools.cpu_s fell after sample lines %r" % (drops,))
 
 
-def load_sampler_module(path=SCRIPT):
+def load_sampler_module(path=SCRIPT) -> Any:  # Any: the sampler loaded as a module, whose names no type knows
     """Loads the script as a module of its own, under a name that is not __main__, so main never
     runs. Each call returns a fresh module, so a stand-in set on one never reaches another. It MUST
     write nothing beside the script: SourceFileLoader would put bytecode in a __pycache__ there (M10)."""
     loader = importlib.machinery.SourceFileLoader("agentspace_sample_in_process", path)
     spec = importlib.util.spec_from_loader(loader.name, loader)
-    module = importlib.util.module_from_spec(spec)
+    module = importlib.util.module_from_spec(spec)  # pyright: ignore[reportArgumentType]  # A None fails the load here
     with mock.patch.object(sys, "dont_write_bytecode", True):
         loader.exec_module(module)
     return module
@@ -2841,7 +2855,7 @@ class EndedOrphanScenario(ScenarioBase):
     its CPU, and last it ends. Every amount a case expects is one the burner said it had used (M9)."""
 
     run_name = "endedorphan"
-    first_ended = ()
+    first_ended: Any = ()  # Any: the ended lines play() saw
 
     @classmethod
     def play(cls, h):
@@ -2910,7 +2924,7 @@ class EndedOrphanScenario(ScenarioBase):
         # Plant: S-ENDEDFROMZERO (an ended session's tools.cpu_s counts what its processes used since
         # it ended only).
         values = [s["tools"]["cpu_s"] for s in self.lines]
-        drops = [i for i, (a, b) in enumerate(zip(values, values[1:])) if b < a]
+        drops = [i for i, (a, b) in enumerate(itertools.pairwise(values)) if b < a]
         self.assertEqual(drops, [], "tools.cpu_s fell after session lines %r" % (drops,))
 
     def test_no_line_once_the_orphan_has_ended(self):
@@ -2977,7 +2991,7 @@ class EndedBase(unittest.TestCase):
                 return self.cwds.get(pid, "/made-up/cwd-%d" % pid)
             raise FileNotFoundError(path)
 
-        patches = [
+        patches: list[tuple[Any, str, Any, dict[str, Any]]] = [  # Any: what is patched, its stand-in and how
             (self.module, "read_stat", self.read_stat, {}),
             (self.module, "claude_pid_of", lambda pid: self.named.get(pid), {}),
             (self.module, "read_mem", lambda pid: (pid * 3, pid * 2), {}),
@@ -3328,7 +3342,9 @@ class EndedNesting(EndedBase):
     def at_end(self, w, n, nc, wrapper_cutime=0, session=None):
         """The sample at which S is gone, or the processes `session` says: W is held by PID 1 (or by
         S), N and NC are alive unless their utime is None."""
-        procs = {200: stat(1 if session is None else 100, 2000, 100, utime=w, cutime=wrapper_cutime)}
+        procs: dict[int, Any] = {
+            200: stat(1 if session is None else 100, 2000, 100, utime=w, cutime=wrapper_cutime)
+        }  # Any: a stat
         if session is not None:
             procs[100] = session
         if n is not None:
@@ -3632,7 +3648,7 @@ class SwapMeasurement(SampleTestBase):
 
     def meminfo(self, **changes):
         """Creates the stand-in for /proc/meminfo, with the members the call changes; None drops one."""
-        values = dict(self.MEMINFO)
+        values: dict[str, int | None] = dict(self.MEMINFO)
         values.update(changes)
         path = os.path.join(self.tmp, "meminfo")
         with open(path, "w") as f:
@@ -3646,7 +3662,7 @@ class SwapMeasurement(SampleTestBase):
         self.seam_env(**{SEAM_MEMINFO: self.meminfo(**changes)})
         self.start(run, "--interval", "1", "--match", stub.match)
         self.wait_session(run)
-        return [r for r in self.records(run) if r["kind"] == "host"][0]
+        return next(r for r in self.records(run) if r["kind"] == "host")
 
     def test_the_host_line_carries_the_swap_and_the_memory_of_the_same_file(self):
         # Plant: S-SWAPREAL (the swap read from /proc/meminfo, not from the seam's file).
@@ -3693,7 +3709,7 @@ class SwapMeasurement(SampleTestBase):
         self.start("swapreal", "--interval", "1", "--match", stub.match)
         self.wait_session("swapreal")
         self.assertNotIn("test_seams", self.records("swapreal")[0])
-        host = [r for r in self.records("swapreal") if r["kind"] == "host"][0]
+        host = next(r for r in self.records("swapreal") if r["kind"] == "host")
         self.assertIsInstance(host.get("swap_total_kib"), int)
         self.assertIsInstance(host.get("swap_used_kib"), int)
         self.assertGreaterEqual(host.get("swap_used_kib"), 0)
@@ -3915,7 +3931,7 @@ class TranscriptScenario(ScenarioBase):
         folder = os.path.join(h.home, ".claude", "sessions")
         os.makedirs(folder)
         cls.names = []
-        for stub, kind in zip(stubs, "ABC"):
+        for stub, kind in zip(stubs, "ABC", strict=True):
             pid = stub.root.pid
             start = start_ticks_of(pid)
             cls.names.append("%d-%d" % (pid, start))
@@ -4376,7 +4392,7 @@ class CodexBase(EndedBase):
             patcher.start()
             self.addCleanup(patcher.stop)
 
-    def play(self, procs, matching=(), codex=None, reaped=()):
+    def play(self, procs, matching=(), codex=None, reaped=()):  # pyright: ignore[reportIncompatibleMethodOverride]  # Its cases use its own names
         """One sample over procs ({pid: stat}). `matching` holds Claude Code's matching processes and
         `codex` ({pid: kind}) Codex's, which match too; a zombie is neither. Returns the sample's
         session lines, in the order written."""
@@ -5839,11 +5855,11 @@ class CodexThreadOf(unittest.TestCase):
         try:
             # Popen can return before the child's environment is there to read, and a read of none
             # would pass every case that expects no thread.
-            self.assertEqual(child.stdout.readline(), b"1\n", "The child did not run")
+            self.assertEqual(child.stdout.readline(), b"1\n", "The child did not run")  # pyright: ignore[reportOptionalMemberAccess]  # It was started with pipes
             return self.module.codex_thread_of(child.pid)
         finally:
-            child.stdin.close()
-            child.stdout.close()
+            child.stdin.close()  # pyright: ignore[reportOptionalMemberAccess]  # It was started with pipes
+            child.stdout.close()  # pyright: ignore[reportOptionalMemberAccess]  # It was started with pipes
             child.kill()
             child.wait()
 
@@ -5974,7 +5990,7 @@ class Agents:
         # stand-in: only a case that plants one sets it.
         self.env = {k: v for k, v in os.environ.items() if k not in ("CLAUDE_PID", "CODEX_THREAD_ID")}
 
-    def spec(self, name, program, args, own_cpu=0.0):
+    def spec(self, name, program, args, own_cpu=0.0) -> dict[str, Any]:  # Any: what Popen takes
         """What starts a stand-in: its command line, its interpreter and its environment."""
         return {
             "argv": [os.path.join(self.folder, program)] + list(args),
@@ -6100,14 +6116,14 @@ class CodexScenario(ScenarioBase):
         super().setUp()
         self.assertEqual(
             {name: exe.startswith("python3") for name, exe in self.exes.items()},
-            {name: True for name in ("exec", "terminal", "server", "claude")},
+            dict.fromkeys(("exec", "terminal", "server", "claude"), True),
         )
 
     def lines_of(self, lines):
         """The sample's lines as (exec, shared, claude)."""
         kinds = [(s.get("agent"), s.get("shared")) for s in lines]
         self.assertEqual(sorted(kinds, key=str), sorted([("codex", None), ("codex", True), ("claude", None)], key=str))
-        by = dict(zip(kinds, lines))
+        by = dict(zip(kinds, lines, strict=True))
         return by[("codex", None)], by[("codex", True)], by[("claude", None)]
 
     def name_of(self, name):

@@ -60,6 +60,8 @@ import threading
 import time
 import urllib.parse
 import uuid
+from collections.abc import Mapping, Sequence
+from typing import Any, cast
 
 NAME = "agentspace-ask"
 USAGE = "Usage: agentspace-ask < request.txt"
@@ -112,10 +114,10 @@ class NoAnswer(Exception):
 class Sending:
     """Whether AWS may have the request: set as the first byte of a try goes out."""
 
-    def __init__(self):
+    def __init__(self) -> None:
         self.may_have_arrived = False
 
-    def ending(self):
+    def ending(self) -> str:
         if self.may_have_arrived:
             return "it may have been sent"
         return "nothing was sent"
@@ -126,32 +128,32 @@ class Credentials:
 
     __slots__ = ("access_key", "secret_key", "token")
 
-    def __init__(self, access_key, secret_key, token):
+    def __init__(self, access_key: str, secret_key: str, token: str) -> None:
         self.access_key = access_key
         self.secret_key = secret_key
         self.token = token
 
-    def __repr__(self):
+    def __repr__(self) -> str:
         return "Credentials(not shown)"
 
 
 class Settings:
     """The two servers, None for the real ones, and what every time is multiplied by."""
 
-    def __init__(self, metadata_port, sns_port, scale):
+    def __init__(self, metadata_port: int | None, sns_port: int | None, scale: float) -> None:
         self.metadata_port = metadata_port
         self.sns_port = sns_port
         self.scale = scale
 
 
-def seam_port(name, value):
+def seam_port(name: str, value: str) -> int:
     match = SEAM_URL_RE.fullmatch(value)
     if match is None or int(match.group(1)) > 65535:
         raise Refused(f"{name} is not http://127.0.0.1:<port>; nothing was sent.")
     return int(match.group(1))
 
 
-def read_settings(environ):
+def read_settings(environ: Mapping[str, str]) -> Settings:
     metadata = environ.get(SEAM_METADATA, "")
     sns = environ.get(SEAM_SNS, "")
     metadata_port = seam_port(SEAM_METADATA, metadata) if metadata else None
@@ -167,9 +169,9 @@ def read_settings(environ):
     return Settings(metadata_port, sns_port, scale)
 
 
-def read_text():
+def read_text() -> str:
     """The request on stdin, whole and unchanged, or a refusal."""
-    chunks = []
+    chunks: list[bytes] = []
     size = 0
     try:
         while size <= MAX_TEXT:
@@ -191,7 +193,7 @@ def read_text():
     return text
 
 
-def left(end):
+def left(end: float) -> float:
     """The seconds until `end`. Raises TimeoutError when there are none, never returning 0."""
     seconds = end - time.monotonic()
     if seconds <= 0:
@@ -202,15 +204,15 @@ def left(end):
 class TimedReader(io.RawIOBase):
     """A socket's incoming bytes, each read given only what is left until `end`."""
 
-    def __init__(self, sock, end):
+    def __init__(self, sock: socket.socket, end: float) -> None:
         super().__init__()
         self._sock = sock
         self._end = end
 
-    def readable(self):
+    def readable(self) -> bool:
         return True
 
-    def readinto(self, buffer):
+    def readinto(self, buffer: Any) -> int:  # Any: Python 3.11 has no name for a buffer that is written into
         self._sock.settimeout(left(self._end))
         return self._sock.recv_into(buffer)
 
@@ -218,22 +220,22 @@ class TimedReader(io.RawIOBase):
 class TimedSocket:
     """What http.client's response needs of a socket."""
 
-    def __init__(self, sock, end):
+    def __init__(self, sock: socket.socket, end: float) -> None:
         self._sock = sock
         self._end = end
 
-    def makefile(self, _mode):
+    def makefile(self, _mode: str) -> io.BufferedReader:
         return io.BufferedReader(TimedReader(self._sock, self._end))
 
 
-def look_up(host, port, end):
+def look_up(host: str, port: int, end: float) -> list[tuple[int, tuple[object, ...]]]:
     """The host's addresses, from a thread that is left behind when the time is up."""
-    found = []
+    found: list[Sequence[tuple[int, int, int, str, tuple[object, ...]]]] = []
 
-    def work():
+    def work() -> None:
         try:
             found.append(socket.getaddrinfo(host, port, type=socket.SOCK_STREAM))
-        except Exception:  # Whatever it was, no address was found.
+        except Exception:  # noqa: BLE001  # Whatever it was, no address was found
             found.append([])
 
     thread = threading.Thread(target=work, daemon=True)
@@ -246,7 +248,7 @@ def look_up(host, port, end):
     return [(entry[0], entry[4]) for entry in found[0]]
 
 
-def connect(addresses, end):
+def connect(addresses: list[tuple[int, tuple[object, ...]]], end: float) -> socket.socket:
     """A connection to the first address that answers. Each gets an equal share of what is left."""
     reason = "the connection failed"
     for n, (family, address) in enumerate(addresses):
@@ -267,14 +269,14 @@ def connect(addresses, end):
     raise NoAnswer(reason)
 
 
-def tls_context():
+def tls_context() -> ssl.SSLContext:
     # The system's certificates alone: OpenSSL would read others from these two.
     os.environ.pop("SSL_CERT_FILE", None)
     os.environ.pop("SSL_CERT_DIR", None)
     return ssl.create_default_context()
 
 
-def start_tls(sock, host, end):
+def start_tls(sock: socket.socket, host: str, end: float) -> ssl.SSLSocket:
     try:
         sock.settimeout(left(end))
         return tls_context().wrap_socket(sock, server_hostname=host)
@@ -286,7 +288,7 @@ def start_tls(sock, host, end):
         raise NoAnswer("the TLS connection failed") from None
 
 
-def request_bytes(method, path, headers, body):
+def request_bytes(method: str, path: str, headers: list[tuple[str, str]], body: bytes) -> bytes:
     lines = [f"{method} {path} HTTP/1.1"]
     lines += [f"{name}: {value}" for name, value in headers]
     if any("\r" in line or "\n" in line for line in lines):
@@ -294,7 +296,9 @@ def request_bytes(method, path, headers, body):
     return ("\r\n".join(lines) + "\r\n\r\n").encode("ascii") + body
 
 
-def exchange(sock, method, data, end, sending=None):
+def exchange(
+    sock: socket.socket, method: str, data: bytes, end: float, sending: Sending | None = None
+) -> tuple[int, bytes]:
     """Sends `data` and returns the answer's status and at most MAX_BODY + 1 bytes of its body."""
     try:
         if sending is not None:
@@ -303,7 +307,7 @@ def exchange(sock, method, data, end, sending=None):
         while view:
             sock.settimeout(left(end))
             view = view[sock.send(view) :]
-        response = http.client.HTTPResponse(TimedSocket(sock, end), method=method)
+        response = http.client.HTTPResponse(TimedSocket(sock, end), method=method)  # pyright: ignore[reportArgumentType]  # It asks for makefile alone
         response.begin()
         body = response.read(MAX_BODY + 1)
         # http.client says nothing of a body shorter than its Content-Length, or of an answer that
@@ -318,7 +322,14 @@ def exchange(sock, method, data, end, sending=None):
         raise NoAnswer("the answer was cut off") from None
 
 
-def metadata_call(settings, method, path, headers, deadline, on_404=None):
+def metadata_call(
+    settings: Settings,
+    method: str,
+    path: str,
+    headers: list[tuple[str, str]],
+    deadline: float,
+    on_404: str | None = None,
+) -> str:
     """One call to the instance metadata service: its answer's body as text. `on_404` says what a 404 is."""
     end = min(deadline, time.monotonic() + METADATA_S * settings.scale)
     if settings.metadata_port is None:
@@ -346,13 +357,13 @@ def metadata_call(settings, method, path, headers, deadline, on_404=None):
         raise not_understood() from None
 
 
-def not_understood():
+def not_understood() -> Refused:
     return Refused(
         "On this host, the instance metadata service gave an answer that was not understood; nothing was sent."
     )
 
 
-def document(body):
+def document(body: str) -> dict[str, Any]:
     """The body as a JSON object."""
     try:
         value = json.loads(body)
@@ -360,10 +371,10 @@ def document(body):
         raise not_understood() from None
     if not isinstance(value, dict):
         raise not_understood()
-    return value
+    return cast("dict[str, Any]", value)  # A JSON object's names are strings
 
 
-def member(value, name, pattern=OPAQUE_RE):
+def member(value: dict[str, Any], name: str, pattern: re.Pattern[str] = OPAQUE_RE) -> str:
     """The member `name`, a string that matches `pattern` whole."""
     found = value.get(name)
     if not isinstance(found, str) or pattern.fullmatch(found) is None:
@@ -371,7 +382,7 @@ def member(value, name, pattern=OPAQUE_RE):
     return found
 
 
-def project_and_host(stack, source):
+def project_and_host(stack: str, source: str) -> tuple[str, str]:
     """The project and the host's name, from its stack's name. `source` says where that was read."""
     match = ARM64_STACK_RE.fullmatch(stack)
     if match is not None:
@@ -383,10 +394,10 @@ def project_and_host(stack, source):
     raise Refused(f"The host's name could not be read from its {source}; nothing was sent.")
 
 
-def read_metadata(settings, deadline):
+def read_metadata(settings: Settings, deadline: float) -> tuple[str, str, str, Credentials]:
     """The account, the project, the host's name and the role's credentials."""
 
-    def get(path, on_404=None):
+    def get(path: str, on_404: str | None = None) -> str:
         headers = [("X-aws-ec2-metadata-token", token)]
         return metadata_call(settings, "GET", path, headers, deadline, on_404)
 
@@ -426,7 +437,7 @@ def read_metadata(settings, deadline):
     return account, project, host, credentials
 
 
-def agent_and_thread(environ):
+def agent_and_thread(environ: Mapping[str, str]) -> tuple[str, str | None]:
     thread = environ.get("CODEX_THREAD_ID", "")
     if thread:
         return "codex", thread.lower() if UUID_RE.fullmatch(thread) else None
@@ -435,14 +446,14 @@ def agent_and_thread(environ):
     return "other", None
 
 
-def working_folder():
+def working_folder() -> str:
     try:
         return os.getcwdb().decode("utf-8", "replace")
     except OSError:
         return ""
 
 
-def build_message(request_id, project, host, agent, thread, cwd, text):
+def build_message(request_id: str, project: str, host: str, agent: str, thread: str | None, cwd: str, text: str) -> str:
     """The message, in the form docs/operator.md gives, its members in that order."""
     return json.dumps(
         {
@@ -461,13 +472,23 @@ def build_message(request_id, project, host, agent, thread, cwd, text):
     )
 
 
-def authorization(method, path, query, headers, body, access_key, secret_key, region, service):
+def authorization(
+    method: str,
+    path: str,
+    query: str,
+    headers: list[tuple[str, str]],
+    body: bytes,
+    access_key: str,
+    secret_key: str,
+    region: str,
+    service: str,
+) -> str:
     """The Authorization header's value, by AWS's Signature Version 4.
 
     `path` and `query` are already canonical. `headers` is a list of (name, value) that holds host and
     x-amz-date, and every header in it is signed. `body` is bytes.
     """
-    values = {}
+    values: dict[str, list[str]] = {}
     for name, value in headers:
         values.setdefault(name.strip().lower(), []).append(re.sub(" +", " ", value.strip()))
     names = sorted(values)
@@ -493,7 +514,7 @@ def authorization(method, path, query, headers, body, access_key, secret_key, re
     return f"AWS4-HMAC-SHA256 Credential={access_key}/{scope}, SignedHeaders={signed}, Signature={signature}"
 
 
-def publish_request(account, project, request_id, message, credentials):
+def publish_request(account: str, project: str, request_id: str, message: str, credentials: Credentials) -> bytes:
     """One Publish call's bytes, signed now. The project is the message's group."""
     body = urllib.parse.urlencode(
         [
@@ -522,7 +543,7 @@ def publish_request(account, project, request_id, message, credentials):
     return request_bytes("POST", "/", headers, body)
 
 
-def try_once(settings, data, end, sending):
+def try_once(settings: Settings, data: bytes, end: float, sending: Sending) -> tuple[int, bytes]:
     """One try: the answer's status and body."""
     if settings.sns_port is None:
         sock = connect(look_up(SNS_HOST, 443, end), end)
@@ -536,14 +557,23 @@ def try_once(settings, data, end, sending):
         sock.close()
 
 
-def aws_code(body):
+def aws_code(body: bytes) -> str:
     match = re.search(r"<Code>([^<]*)</Code>", body.decode("utf-8", "replace"))
     if match is None or AWS_CODE_RE.fullmatch(match.group(1)) is None:
         return "no code"
     return match.group(1)
 
 
-def send(settings, account, project, request_id, message, credentials, deadline, sending):
+def send(
+    settings: Settings,
+    account: str,
+    project: str,
+    request_id: str,
+    message: str,
+    credentials: Credentials,
+    deadline: float,
+    sending: Sending,
+) -> None:
     """Publishes the message, or raises Refused with the line that says why not."""
     reason = "no time was left"
     for wait in (0.0, *WAITS_S):
@@ -580,14 +610,14 @@ def send(settings, account, project, request_id, message, credentials, deadline,
     raise Refused(f"The host could not reach Amazon SNS ({reason}); nothing was sent.")
 
 
-def ask(sending):
+def ask(sending: Sending) -> str:
     """Reads the request and sends it. Returns the line that says it was sent."""
     settings = read_settings(os.environ)
     text = read_text()
     deadline = time.monotonic() + DEADLINE_S * settings.scale
     agent, thread = agent_and_thread(os.environ)
     account, project, host, credentials = read_metadata(settings, deadline)
-    request_id = str(uuid.uuid7())
+    request_id = str(uuid.uuid7())  # pyright: ignore[reportAttributeAccessIssue, reportUnknownMemberType, reportUnknownArgumentType]  # 3.14 has it, and the settings say 3.11
     message = build_message(request_id, project, host, agent, thread, working_folder(), text)
     send(settings, account, project, request_id, message, credentials, deadline, sending)
     if thread is not None:
@@ -595,7 +625,7 @@ def ask(sending):
     return "Sent to agentspace's keeper. This session has no Codex thread, so the answer goes to Terry or to a card."
 
 
-def say(descriptor, line):
+def say(descriptor: int, line: str) -> None:
     """One line, written past Python's buffers, so a reader that has gone away is no traceback."""
     try:
         os.write(descriptor, (line + "\n").encode("utf-8"))
@@ -603,7 +633,7 @@ def say(descriptor, line):
         pass
 
 
-def open_standard_streams():
+def open_standard_streams() -> None:
     """Opens /dev/null for each of 0, 1 and 2 that is closed, so no socket takes its number."""
     for descriptor in (0, 1, 2):
         try:
@@ -612,7 +642,7 @@ def open_standard_streams():
             os.open(os.devnull, os.O_RDWR)
 
 
-def main(arguments):
+def main(arguments: list[str]) -> int:
     open_standard_streams()
     if len(arguments) == 1 and arguments[0] in ("-h", "--help"):
         say(1, USAGE)
@@ -629,7 +659,7 @@ def main(arguments):
         code, line = 1, refusal.args[0]
     except KeyboardInterrupt:
         code, line = 1, f"It was interrupted; {sending.ending()}."
-    except Exception:  # Nothing of it is shown, since its text could hold a secret.
+    except Exception:  # noqa: BLE001  # Nothing of it is shown, since its text could hold a secret
         code, line = 1, f"It failed in a way it does not know; {sending.ending()}."
     signal.signal(signal.SIGINT, signal.SIG_IGN)
     say(1 if code == 0 else 2, f"{NAME}: {line}")

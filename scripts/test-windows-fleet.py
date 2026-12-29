@@ -41,6 +41,7 @@ import threading
 import time
 import unittest
 import zipfile
+from typing import IO, Any
 
 sys.dont_write_bytecode = True
 
@@ -599,12 +600,16 @@ class Lab(unittest.TestCase):
         env.update(more)
         return env
 
-    def start(self, argv, env=None, stdin=subprocess.DEVNULL, tag=None):
+    def start(
+        self, argv, env=None, stdin: int | IO[bytes] = subprocess.DEVNULL, tag=None
+    ) -> Any:  # Any: with its `tag`
         """A program that runs beside the test. Its output goes to files."""
         self.sequence += 1
         tag = tag or "p%d" % self.sequence
         with open(self.path(tag + ".out"), "wb") as out, open(self.path(tag + ".err"), "wb") as err:
-            process = subprocess.Popen(argv, env=env or self.env(), stdin=stdin, stdout=out, stderr=err, cwd=self.lab)
+            process: Any = subprocess.Popen(
+                argv, env=env or self.env(), stdin=stdin, stdout=out, stderr=err, cwd=self.lab
+            )  # Any: with its `tag`
         process.tag = tag
         self.processes.append(process)
         return process
@@ -621,14 +626,14 @@ class Lab(unittest.TestCase):
 
     def run_program(self, argv, env=None, text=None, seconds=60):
         self.sequence += 1
-        source = subprocess.DEVNULL
+        source: int | IO[bytes] = subprocess.DEVNULL
         if text is not None:
             source = open(self.write("in%d" % self.sequence, text), "rb")
         try:
             process = self.start(argv, env=env, stdin=source)
         finally:
             if text is not None:
-                source.close()
+                source.close()  # pyright: ignore[reportAttributeAccessIssue]  # With a text, it is a file
         return self.ended(process, seconds)
 
     def finish(self):
@@ -1287,7 +1292,7 @@ class LeaseNames(Lab):
         helps = self.lines("helps.jsonl")
         creates = self.agentspace_calls("lease", "create")
         self.assertEqual(len(helps), 2)
-        for asked, create in zip(helps, creates):
+        for asked, create in zip(helps, creates, strict=True):
             self.assertLess(asked["t"], create["t"], "A lease was asked for before its CLI's help was read")
 
     def test_name_a_cli_that_knows_label_alone_gets_the_card_and_it_is_said(self):
@@ -1553,7 +1558,9 @@ class Feed(Lab):
         with open(self.write("script%d.ps1" % self.sequence, text), "rb") as source:
             return self.start(self.run_argv("script", hosts, *more), env=self.ec2_env(), stdin=source)
 
-    def through_relay(self, hosts={11: "set up", 12: "set up"}):
+    def through_relay(self, hosts=None):
+        if hosts is None:
+            hosts = {11: "set up", 12: "set up"}
         return self.relay(self.fleet(hosts), feed=FEED_REAL)
 
     def test_feed_a_script_goes_out_and_its_masked_output_comes_back(self):
@@ -1621,7 +1628,7 @@ class Feed(Lab):
 
     def direct(self, relay=None):
         """A feed that the test speaks with itself. Its lines arrive on a queue."""
-        process = subprocess.Popen(
+        process: Any = subprocess.Popen(  # Any: with its `tag` and the queue of its `jobs`
             self.run_argv("feed"),
             env=self.ec2_env(),
             cwd=self.lab,
@@ -1721,7 +1728,7 @@ class Feed(Lab):
                 "spool/taken/j%02d.json" % n, json.dumps({"id": "j%02d" % n, "host": "11", "script": "x" * 60000})
             )
             self.write("spool/taken/j%02d.by" % n, "relay-one")
-        process = subprocess.Popen(
+        process: Any = subprocess.Popen(  # Any: with its `tag` and the queue of its `jobs`
             self.run_argv("feed"),
             env=self.ec2_env(),
             cwd=self.lab,
@@ -1942,7 +1949,7 @@ class Host(Lab):
         self.assertIn("FAIL planted-failure", good["lines"])
         self.assertIn("SKIPPED planted-skip", good["lines"])
         log = self.read("root/out/t-a.log")
-        for variable, program in zip(VARIABLES, HOST_PROGRAMS):
+        for variable, program in zip(VARIABLES, HOST_PROGRAMS, strict=True):
             self.assertIn("%s=%s" % (variable, os.path.join(self.root, "src/aaaaaaaa/target/dist", program)), log)
         self.assertEqual(self.noted(), ["ran k*"], "A piece ran with a program missing, or its arguments were lost")
         self.assertNotEqual(bad["exit"], 0)
@@ -1985,6 +1992,7 @@ class Host(Lab):
         self.write("root/out/t-locked.json", "{}")
         os.chmod(self.path("root/out/t-locked.json"), 0)
         code, said = self.run_program(self.host_argv("say", "t"))
+        self.assertEqual(code, 0, said)
         document = json.loads(said.split("FLEET-JSON ")[1])
         self.assertEqual([one["name"] for one in document["results"]], ["t-broken"])
         self.assertEqual(document["running"], 1, "A result that is there and is locked was given up")
@@ -2101,6 +2109,7 @@ def toolchain_env(lab, **more):
     for name in ("HOME", "CARGO_HOME", "RUSTUP_HOME"):
         if name in os.environ:
             more.setdefault(name, os.environ[name])
+    assert cargo
     env = lab.env(PATH=os.path.dirname(cargo) + ":/usr/bin:/bin", **more)
     env.pop("USERPROFILE")
     return env
@@ -2213,7 +2222,7 @@ Invoke-Case 'Beta-two' {}
 Get-Selected 'gamma-three'
 Add-Result -Id 'delta-four'
 """
-CUT_ROW = {"flag": "-Case", "parts": ["a*", "b*", "g*", "d*"], "whole": 12}
+CUT_ROW: dict[str, Any] = {"flag": "-Case", "parts": ["a*", "b*", "g*", "d*"], "whole": 12}
 PLAIN_FILES = (
     "conformance/operator/test-clean.ps1",
     "conformance/lease-cli/test-lease.ps1",
@@ -2221,11 +2230,10 @@ PLAIN_FILES = (
     "conformance/schemas/test-schema.ps1",
     "box/windows/tests/test-box.ps1",
 )
-BAD_FILES = (
+BAD_FILES = tuple(
     "conformance/operator/test-bad-%s.ps1" % n
     for n in ("fail", "skipped", "exit", "summary", "missing", "limit", "stopped", "none")
 )
-BAD_FILES = tuple(BAD_FILES)
 BAD_RULES = [
     ["test-bad-fail", {"failed": 1, "exit": 1, "lines": ["FAIL planted-%02d" % n for n in range(20)]}],
     ["test-bad-skipped", {"skipped": 1, "lines": ["SKIPPED planted-skip", "Not run: planted-on-request"]}],
@@ -2283,7 +2291,7 @@ class Repo(Lab):
         self.git("init", "-q", "--bare", self.path("origin.git"), at=self.lab)
         self.git("init", "-q", self.path("repo"), at=self.lab)
         self.git("remote", "add", "origin", self.path("origin.git"))
-        files = {name: "Write-Output 'made up'\n" for name in PLAIN_FILES + BAD_FILES}
+        files = dict.fromkeys(PLAIN_FILES + BAD_FILES, "Write-Output 'made up'\n")
         files[CUT_FILE] = CUT_TEXT
         files["scripts/live/windows-fleet-parts.json"] = self.table()
         return self.commit_files(files)
@@ -2311,7 +2319,9 @@ class Repo(Lab):
             self.run_argv(*args), env=self.env(PATH=self.path("tools") + ":/usr/bin:/bin"), text=text, seconds=seconds
         )
 
-    def up(self, hosts={11: "set up", 12: "set up"}):
+    def up(self, hosts=None):
+        if hosts is None:
+            hosts = {11: "set up", 12: "set up"}
         return self.relay(self.fleet(hosts), feed=FEED_REAL)
 
     def queued(self):
@@ -2330,7 +2340,7 @@ class Repo(Lab):
     def nothing_queued(self, tag=None):
         for folder in ("jobs", "taken"):
             path = os.path.join(self.spool, folder)
-            found = [n for n in os.listdir(path)] if os.path.isdir(path) else []
+            found = list(os.listdir(path)) if os.path.isdir(path) else []
             self.assertEqual(found, [], "A refused command left a job")
         if tag:
             self.assertFalse(os.path.exists(os.path.join(self.spool, "runs", tag)), "A refused command made a run")
@@ -2434,9 +2444,9 @@ class Check(Repo):
         # Nine operator pieces, four of them with 3 passed: nothing is counted for a piece with no result.
         self.assertRegex(report, r"\| `conformance/operator` \| 8 of 9 \| 8 of 9 \| 12 \| 1 \| 1 \|")
         for name in ("fail", "limit", "stopped"):
-            piece = [one["name"] for one in self.plan_of("t1")["pieces"] if "test-bad-" + name in one.get("file", "")][
-                0
-            ]
+            piece = next(
+                one["name"] for one in self.plan_of("t1")["pieces"] if "test-bad-" + name in one.get("file", "")
+            )
             self.assertTrue(
                 os.path.isfile(os.path.join(self.spool, "runs/t1/logs", piece + ".log")),
                 "A piece that is not clean has no log: " + name,
@@ -2444,7 +2454,7 @@ class Check(Repo):
 
     def one_piece_missing(self, tag):
         self.configure(results=[["test-bad-missing", {"vanish": True}]])
-        code, said = self.check([PLAIN_FILES[0], "conformance/operator/test-bad-missing.ps1"], tag=tag)
+        code, _said = self.check([PLAIN_FILES[0], "conformance/operator/test-bad-missing.ps1"], tag=tag)
         return self.report_of(tag), code
 
     def test_check_a_report_never_counts_a_missing_piece(self):
@@ -2575,7 +2585,7 @@ class Check(Repo):
     def test_prove_compares_whole_and_parts(self):
         self.up()
         lines = ["PASS %s" % n for n in ("alpha-one", "Beta-two", "gamma-three", "delta-four")]
-        logs = [["-Case %s" % part, line + "\n"] for part, line in zip(CUT_ROW["parts"], lines)]
+        logs = [["-Case %s" % part, line + "\n"] for part, line in zip(CUT_ROW["parts"], lines, strict=True)]
         logs.append(["test-cut.ps1", "\n".join(reversed(lines)) + "\n"])
         self.configure(logs=logs)
         code, said = self.ec2("prove", "11-12", "--at", self.sha, "--tag", "p1", CUT_FILE)
@@ -2860,7 +2870,7 @@ class UserSetup(Lab):
         }
         for number, (what, extra) in enumerate(plants.items()):
             folder = self.plant("windows-fleet-user.ps1", line, line + "; " + extra)
-            code, said, safe, _, passwords = self.set_up(
+            _code, said, safe, _, passwords = self.set_up(
                 "p%d" % number, script=os.path.join(folder, "windows-fleet-user.ps1")
             )
             self.assertTrue(passwords, safe)

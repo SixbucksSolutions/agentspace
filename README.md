@@ -1562,6 +1562,9 @@ uv run .claude/skills/language-servers/install.py
   sessions at once took 8.7 GiB on an `xl` host. A server that nobody has used for 10 minutes is ended. One session has
   servers for two checkouts of a language, and more only while they are at work. A session that neither edits nor asks
   starts none.
+- **To turn it off:** for one session in a terminal, `claude --settings
+  '{"enabledPlugins":{"language-servers@skills-dir":false}}'`. For good in one checkout and its worktrees, from the next
+  session on, run `claude plugin disable language-servers@skills-dir --scope local` there, and `enable` to have it back.
 - **To see what happens,** set `AGENTSPACE_LSP_LOG` to a file for the session. The tests are
   `uv run .claude/skills/language-servers/test_router.py`, about a minute. Those with the real servers are skipped while
   one is missing.

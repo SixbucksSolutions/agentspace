@@ -35,6 +35,8 @@ import sys
 import threading
 import time
 import uuid
+from collections.abc import Callable
+from typing import Any, Literal, NoReturn, TypedDict, TypeVar, overload
 
 HERE = pathlib.Path(__file__).resolve().parent
 HOST_PROGRAM = HERE / "windows-fleet-host.py"
@@ -63,28 +65,53 @@ class Refused(Exception):
     """Nothing was run, and why."""
 
 
-def clock(when=None):
+class Answer(TypedDict):
+    """What came back from a host: the exit is None when no answer came."""
+
+    exit: int | None
+    seconds: float
+    text: str
+
+
+class Folder(TypedDict):
+    """What the report counts for one folder of tests."""
+
+    files: set[str]
+    short: set[str]
+    pieces: int
+    ended: int
+    n: collections.Counter[str]
+
+
+# JSON documents: a piece of a run and the run's plan, as plan.json holds them, and a piece's result from its host.
+Piece = dict[str, Any]
+Plan = dict[str, Any]
+Result = dict[str, Any]
+T = TypeVar("T")
+
+
+def clock(when: float | None = None) -> str:
     return time.strftime("%I:%M%p", time.localtime(when)).lstrip("0").lower()
 
 
-def put(path, data):
+def put(path: pathlib.Path, data: bytes | str) -> None:
     part = path.with_name(f"{path.name}.{uuid.uuid4().hex[:8]}.part")
     part.write_bytes(data if isinstance(data, bytes) else data.encode())
     os.replace(part, path)
 
 
-def put_json(path, value, indent=None):
+def put_json(path: pathlib.Path, value: object, indent: int | None = None) -> None:
     put(path, json.dumps(value, indent=indent))
 
 
-def b64(data):
+def b64(data: bytes | str) -> str:
     return base64.b64encode(data if isinstance(data, bytes) else data.encode()).decode()
 
 
 # ---- The spool and its feed -------------------------------------------------------------------------------------------
 
 
-def open_spool(folder):
+def open_spool(folder: str) -> pathlib.Path:
     spool = pathlib.Path(folder).expanduser().resolve()
     spool.mkdir(mode=0o700, parents=True, exist_ok=True)
     for part in ("jobs", "taken", "out", "runs"):
@@ -92,19 +119,21 @@ def open_spool(folder):
     return spool
 
 
-def feed(spool):
+def feed(spool: pathlib.Path) -> NoReturn:
     """Gives new jobs on stdout and takes results on stdin, a JSON line each. The newest feed serves the spool: an older one,
     whose connection MAY be dead without its knowing, sees another name in feed.id and ends before it takes a job."""
     me, hello = uuid.uuid4().hex, threading.Event()
-    relay = {"id": None}
-    later = collections.deque()  # What the reading thread wants said. It MUST NOT write itself: the relay reads nothing
+    relay: dict[str, str | None] = {"id": None}
+    later: collections.deque[dict[str, Any]] = (
+        collections.deque()
+    )  # What the reading thread wants said. It MUST NOT write itself: the relay reads nothing
     put(spool / "feed.id", me)  # while it sends its answers, so each side would wait for the other for ever.
 
-    def tell(document):
+    def tell(document: dict[str, Any]) -> None:
         sys.stdout.write(json.dumps(document) + "\n")
         sys.stdout.flush()
 
-    def greet(document):
+    def greet(document: dict[str, Any]) -> None:
         relay["id"] = document.get("relay")
         put_json(spool / "status.json", document)
         for path in sorted((spool / "taken").glob("*.json")) if relay["id"] else []:  # The trial's relay gives no id.
@@ -123,22 +152,22 @@ def feed(spool):
                 continue  # Its asker has the answer and took it away, or it is no job. The others are settled all the same.
         hello.set()
 
-    def keep(result, text):
+    def keep(result: dict[str, Any], text: bytes) -> None:
         name = os.path.basename(str(result["id"]))
         if (spool / "out" / f"{name}.json").exists():
             return  # The first answer stays.
         put(spool / "out" / f"{name}.txt", text)
         put_json(spool / "out" / f"{name}.json", {k: result[k] for k in ("id", "host", "exit", "seconds")})
 
-    def results():
+    def results() -> None:
         for line in sys.stdin:
             try:
-                document = json.loads(line)
+                document: Any = json.loads(line)
                 if document.get("done"):
                     keep(document, base64.b64decode(document["out"]))
                 elif "status" in document:
                     greet(document)
-            except Exception as e:
+            except Exception as e:  # noqa: BLE001  # The feed MUST go on reading
                 later.append({"note": f"A line could not be read: {type(e).__name__}"})
         os._exit(0)
 
@@ -169,11 +198,18 @@ def feed(spool):
         time.sleep(0.3)
 
 
-def ask(spool, host, script=None, act=None, lane="", timeout=600):
+def ask(
+    spool: pathlib.Path,
+    host: str,
+    script: bytes | str | None = None,
+    act: str | None = None,
+    lane: str = "",
+    timeout: float = 600,
+) -> Answer:
     """One job for one host, and its answer: exit, seconds and text. The exit is None when no answer came."""
     name = f"{time.strftime('%H%M%S')}-{host}-{uuid.uuid4().hex[:8]}"
-    job = {"id": name, "host": host, "lane": lane, "timeout": timeout}
-    job.update({"act": act} if act else {"script": b64(script)})
+    job: dict[str, Any] = {"id": name, "host": host, "lane": lane, "timeout": timeout}
+    job.update({"act": act} if act else {"script": b64(script)})  # pyright: ignore[reportArgumentType]  # With no act there is a script
     put_json(spool / "jobs" / f"{name}.json", job)
     began, taken = time.monotonic(), None
     while not (spool / "out" / f"{name}.json").exists():
@@ -198,14 +234,14 @@ def ask(spool, host, script=None, act=None, lane="", timeout=600):
     return {"exit": answer["exit"], "seconds": answer["seconds"], "text": text}
 
 
-def each(hosts, work):
+def each(hosts: list[str], work: Callable[[str], T]) -> dict[str, T]:
     """The same work for every host at once, and each one's answer."""
     with concurrent.futures.ThreadPoolExecutor(max(1, len(hosts))) as pool:
-        return dict(zip(hosts, pool.map(work, hosts)))
+        return dict(zip(hosts, pool.map(work, hosts), strict=True))
 
 
-def host_numbers(text):
-    hosts = []
+def host_numbers(text: str) -> list[str]:
+    hosts: list[str] = []
     for part in text.split(","):
         m = re.fullmatch(r"(\d{2,3})(?:-(\d{2,3}))?", part.strip())
         if not m:
@@ -217,7 +253,7 @@ def host_numbers(text):
     return list(dict.fromkeys(hosts))
 
 
-def show(answers):
+def show(answers: dict[str, Answer]) -> int:
     """Prints each host's answer, and says whether all of them ended well."""
     for host, answer in answers.items():
         print(
@@ -322,7 +358,7 @@ LOG = (
 )
 
 
-def marked(answer, mark):
+def marked(answer: Answer, mark: str) -> Any:
     """The document on the answer's line that begins with the mark, or None."""
     for line in answer["text"].splitlines():
         if line.startswith(mark + " "):
@@ -333,7 +369,7 @@ def marked(answer, mark):
     return None
 
 
-def last_words(answer):
+def last_words(answer: Answer) -> str:
     """What it said last. Its errors only when it said nothing else, since ssh's greeting of each host comes with them."""
     for part in answer["text"].split("\n[stderr]\n"):
         lines = [x for x in part.splitlines() if x.strip()]
@@ -342,7 +378,7 @@ def last_words(answer):
     return "It said nothing"
 
 
-def ready(spool, hosts):
+def ready(spool: pathlib.Path, hosts: list[str]) -> bool:
     program = HOST_PROGRAM.read_bytes()
     script = (
         READY.replace("@@HASH", hashlib.sha256(program).hexdigest())
@@ -364,7 +400,7 @@ def ready(spool, hosts):
     return good
 
 
-def queue(spool, host, entries, most=None):
+def queue(spool: pathlib.Path, host: str, entries: list[Piece], most: int | None = None) -> Answer:
     rows = b64(json.dumps([{"name": e["name"], "entry": json.dumps(e)} for e in entries]))
     return ask(spool, host, QUEUE.replace("@@ROWS", rows).replace("@@MOST", str(most or "")), lane="queue", timeout=300)
 
@@ -372,14 +408,18 @@ def queue(spool, host, entries, most=None):
 # ---- The commit, the list and the parts -------------------------------------------------------------------------------
 
 
-def git(repo, *args, check=True):
-    done = subprocess.run(["git", "-C", str(repo), *args], stdin=subprocess.DEVNULL, capture_output=True)
+@overload
+def git(repo: str | pathlib.Path, *args: str, check: Literal[True] = True) -> str: ...
+@overload
+def git(repo: str | pathlib.Path, *args: str, check: bool) -> str | None: ...
+def git(repo: str | pathlib.Path, *args: str, check: bool = True) -> str | None:
+    done = subprocess.run(["git", "-C", str(repo), *args], stdin=subprocess.DEVNULL, capture_output=True, check=False)
     if check and done.returncode:
         raise Refused(f"git {args[0]} failed: {done.stderr.decode('utf-8', 'replace').strip()[-300:]}")
     return done.stdout.decode("utf-8", "replace") if done.returncode == 0 else None
 
 
-def commit(repo, at, pushed=True):
+def commit(repo: str | pathlib.Path, at: str, pushed: bool = True) -> str:
     if pushed:
         for left in (2, 1, 0):  # Another session of the same repository can hold a lock for a moment.
             if git(repo, "fetch", "--quiet", "origin", check=not left) is not None:
@@ -395,7 +435,7 @@ def commit(repo, at, pushed=True):
     return sha
 
 
-def like(pattern, text):
+def like(pattern: str, text: str) -> bool:
     """PowerShell's -like: *, ? and [a-c], in any letter case. Unlike a shell's, a set has no `!` for "not"."""
     out = ""
     parts = re.findall(r"`.|\[[^\]]+\]|.", pattern, re.S)
@@ -409,19 +449,17 @@ def like(pattern, text):
     return re.fullmatch(out, text, re.S | re.I) is not None
 
 
-def read_table(repo, sha):
+def read_table(repo: str | pathlib.Path, sha: str | None) -> dict[str, Any]:
     text = git(repo, "show", f"{sha}:{TABLE}", check=False) if sha else None
-    table = json.loads(text if text is not None else (HERE / "windows-fleet-parts.json").read_text("utf-8"))
+    table: Any = json.loads(text if text is not None else (HERE / "windows-fleet-parts.json").read_text("utf-8"))
     return {"seconds": table.get("seconds", {}), "cut": table.get("cut", {})}
 
 
-def check_parts(file, row, text):
+def check_parts(file: str, row: dict[str, Any], text: str | None) -> list[str]:
     """What is wrong with one file's row, from its case names alone: each MUST be in exactly one part."""
-    names, asked, wrong = (
-        list(dict.fromkeys(re.findall(row.get("names") or CASES, text or ""))),
-        row.get("on_request", []),
-        [],
-    )
+    names: list[str] = list(dict.fromkeys(re.findall(row.get("names") or CASES, text or "")))
+    asked: list[str] = row.get("on_request", [])
+    wrong: list[str] = []
     if text is None:
         return [f"{file}: The commit has no such file"]
     if not names:
@@ -448,9 +486,9 @@ def check_parts(file, row, text):
     return wrong
 
 
-def read_list(text, files):
+def read_list(text: str, files: list[str]) -> list[dict[str, Any]]:
     """The list's items, in its order, each once. `files` are the commit's test files."""
-    items = []
+    items: list[dict[str, Any]] = []
     for line in text.splitlines():
         line = line.split("#", 1)[0].strip()
         if not line:
@@ -458,9 +496,11 @@ def read_list(text, files):
         try:
             word, *rest = shlex.split(line)
         except ValueError:
-            raise Refused(f"A line of the list cannot be read: {line}")
+            raise Refused(f"A line of the list cannot be read: {line}") from None
+        found: list[dict[str, Any]]
         if word == "crates":
-            item, rest = {"kind": "crates", "packages": [], "test": ""}, iter(rest)
+            item: dict[str, Any] = {"kind": "crates", "packages": [], "test": ""}
+            rest = iter(rest)
             for flag in rest:
                 value = next(rest, None)
                 if flag not in ("-p", "--test") or not value:
@@ -483,11 +523,12 @@ def read_list(text, files):
     return items
 
 
-def pieces_of(items, table, times=1):
+def pieces_of(items: list[dict[str, Any]], table: dict[str, Any], times: int = 1) -> list[Piece]:
     """Every piece, with the seconds it is thought to take. A file that is cut and has no arguments goes in its parts."""
-    pieces = []
+    pieces: list[Piece] = []
     for again in range(times):
         for item in items:
+            rows: list[Piece]
             if item["kind"] == "crates":
                 rows = [item | {"seconds": table["seconds"].get("crates", 375), "limit": 5400}]
             else:
@@ -508,11 +549,11 @@ def pieces_of(items, table, times=1):
     return pieces
 
 
-def spread(pieces, hosts, most):
+def spread(pieces: list[Piece], hosts: list[str], most: int) -> list[Piece]:
     """Gives each piece its host: crates first, since it takes a whole host, then the longest, each to the host that is
     free soonest. The order here is the order in each host's queue."""
     free, load = {h: [0.0] * most for h in hosts}, dict.fromkeys(hosts, 0.0)
-    placed = []
+    placed: list[Piece] = []
     for piece in sorted(pieces, key=lambda p: (p["kind"] != "crates", -p["seconds"])):
         slots = most if piece["kind"] == "crates" else 1
         host = min(hosts, key=lambda h: (sorted(free[h])[slots - 1], load[h]))
@@ -524,7 +565,7 @@ def spread(pieces, hosts, most):
     return placed
 
 
-def named(tag, placed, tree, run):
+def named(tag: str, placed: list[Piece], tree: str, run: str) -> list[Piece]:
     """Names each piece so that the names' order is the queue's order, and makes the host's entry of it."""
     for n, piece in enumerate(placed):
         what = "crates" if piece["kind"] == "crates" else pathlib.PurePosixPath(piece["file"]).stem
@@ -539,19 +580,26 @@ def named(tag, placed, tree, run):
 # ---- A run: head, check, wait, report, prove --------------------------------------------------------------------------
 
 
-def tree_name(sha, patch):
+def tree_name(sha: str, patch: str | None) -> str:
     if not patch:
         return sha[:8]
     name = re.sub(r"[^A-Za-z0-9._-]", "-", pathlib.Path(patch).name.removesuffix(".patch"))
     return f"{sha[:8]}-{name}"
 
 
-def head(spool, hosts, sha, patch):
+def head(spool: pathlib.Path, hosts: list[str], sha: str, patch: str | None) -> dict[str, dict[str, str]] | None:
     """Has every host fetch and build the commit. Each one's program hashes, or None when a host has no whole tree."""
     if not ready(spool, hosts):
         return None
     tree, stamp = tree_name(sha, patch), f"{time.strftime('%H%M%S')}{uuid.uuid4().hex[:4]}"
-    entry = {"name": f"head-{stamp}-{tree}", "kind": "tree", "slots": 1, "limit": 1800, "tree": tree, "sha": sha}
+    entry: dict[str, Any] = {
+        "name": f"head-{stamp}-{tree}",
+        "kind": "tree",
+        "slots": 1,
+        "limit": 1800,
+        "tree": tree,
+        "sha": sha,
+    }
     if patch:
         entry["patch"] = b64(pathlib.Path(patch).read_bytes())
     plan = {
@@ -561,8 +609,8 @@ def head(spool, hosts, sha, patch):
     }
     if not enqueue(spool, plan):
         return None
-    results, late = wait_for(spool, plan, 32, quiet=True)
-    hashes = {}
+    results, _late = wait_for(spool, plan, 32, quiet=True)
+    hashes: dict[str, dict[str, str]] = {}
     for host in hosts:
         result = results.get((host, entry["name"]))
         if result and result.get("exit") == 0 and result.get("hashes"):
@@ -574,14 +622,14 @@ def head(spool, hosts, sha, patch):
     if len(hashes) < len(hosts):
         return None
     for name in hashes[hosts[0]]:
-        kinds = {h[name] if name in h else "none" for h in hashes.values()}
+        kinds = {h.get(name, "none") for h in hashes.values()}
         print(f"{name}: " + (kinds.pop() if len(kinds) == 1 else "each host built its own"))
     print(f"Every host has {tree}: {', '.join(hosts)}")
     return hashes
 
 
-def enqueue(spool, plan):
-    by_host = collections.defaultdict(list)
+def enqueue(spool: pathlib.Path, plan: Plan) -> bool:
+    by_host: collections.defaultdict[str, list[Piece]] = collections.defaultdict(list)
     for piece in plan["pieces"]:
         by_host[piece["host"]].append(piece["entry"])
     good = True
@@ -593,17 +641,26 @@ def enqueue(spool, plan):
     return good
 
 
-def wait_for(spool, plan, minutes, quiet=False, known=None):
+def wait_for(
+    spool: pathlib.Path,
+    plan: Plan,
+    minutes: float,
+    quiet: bool = False,
+    known: dict[tuple[str, str], Result] | None = None,
+) -> tuple[dict[tuple[str, str], Result], list[str]]:
     """Looks at the hosts until each planned piece has its result, or is known to have none, or the minutes are over.
     Gives the results by host and name, and the hosts that did not end in time."""
-    left, results = collections.defaultdict(set), dict(known or {})
+    left: collections.defaultdict[str, set[str]] = collections.defaultdict(set)
+    results: dict[tuple[str, str], Result] = dict(known or {})
     for piece in plan["pieces"]:
         if (piece["host"], piece["name"]) not in results:
             left[piece["host"]].add(piece["name"])
-    empty, until, said, silent = collections.Counter(), time.monotonic() + minutes * 60, "", {}
+    empty: collections.Counter[str] = collections.Counter()
+    until, said = time.monotonic() + minutes * 60, ""
+    silent: dict[str, str] = {}
     while left:
 
-        def look(host):
+        def look(host: str) -> Answer:
             return ask(spool, host, SAY.replace("@@TAG", plan["tag"]), lane="say", timeout=120)
 
         for host, answer in each(list(left), look).items():
@@ -635,7 +692,7 @@ def wait_for(spool, plan, minutes, quiet=False, known=None):
     return results, sorted(left)
 
 
-def is_clean(piece, result):
+def is_clean(piece: Piece, result: Result | None) -> bool:
     if not result or result.get("ended") != "itself" or result.get("exit") != 0 or not result.get("summary"):
         return False
     if piece["kind"] == "crates" and not (result.get("programs") and all(p.get("result") for p in result["programs"])):
@@ -643,16 +700,20 @@ def is_clean(piece, result):
     return result.get("passed", 0) > 0 and result.get("failed") == 0 and result.get("skipped", 0) == 0
 
 
-def judge(plan, results):
+def judge(
+    plan: Plan, results: dict[str, Result]
+) -> tuple[list[Piece], list[Piece], list[tuple[str, str, list[Piece]]]]:
     """Every planned piece as clean, not clean or without a result, and the files whose parts do not add up."""
-    bad, missing, sums = [], [], []
+    bad: list[Piece] = []
+    missing: list[Piece] = []
+    sums: list[tuple[str, str, list[Piece]]] = []
     for piece in plan["pieces"]:
         result = results.get(piece["name"])
         if not result:
             missing.append(piece)
         elif not is_clean(piece, result):
             bad.append(piece)
-    groups = collections.defaultdict(list)
+    groups: collections.defaultdict[tuple[str, int], list[Piece]] = collections.defaultdict(list)
     for piece in plan["pieces"]:
         if piece.get("part"):
             groups[piece["file"], piece["again"]].append(piece)
@@ -665,7 +726,7 @@ def judge(plan, results):
     return bad, missing, sums
 
 
-def words_of(piece):
+def words_of(piece: Piece) -> str:
     if piece["kind"] == "crates":
         return " ".join(
             ["crates", *[f"-p {p}" for p in piece["packages"]], *([f"--test {piece['test']}"] if piece["test"] else [])]
@@ -673,7 +734,7 @@ def words_of(piece):
     return " ".join([piece["file"], *piece["args"]])
 
 
-def report(plan, saved):
+def report(plan: Plan, saved: dict[str, Any]) -> tuple[str, bool]:
     """The pull request's text, and whether the run is clean."""
     results = saved["results"]
     bad, missing, sums = judge(plan, results)
@@ -685,16 +746,18 @@ def report(plan, saved):
         f"{saved['ended']}." + (f" With the patch `{plan['patch']}`." if plan.get("patch") else ""),
         "",
     ]
-    rows = collections.defaultdict(
+    rows: collections.defaultdict[str, Folder] = collections.defaultdict(
         lambda: {"files": set(), "short": set(), "pieces": 0, "ended": 0, "n": collections.Counter()}
     )
-    programs, rust = 0, collections.Counter()
+    programs = 0
+    rust: collections.Counter[str] = collections.Counter()
     for piece in plan["pieces"]:
-        result = results.get(piece["name"]) or {}
+        result: Result = results.get(piece["name"]) or {}
         if piece["kind"] == "crates":
             programs += len(result.get("programs") or [])
             rust.update({k: result.get(k, 0) for k in ("passed", "failed")})
-            rust["ignored"] += result.get("ignored", sum(p.get("ignored", 0) for p in result.get("programs") or []))
+            each_one: list[Result] = result.get("programs") or []
+            rust["ignored"] += result.get("ignored", sum(p.get("ignored", 0) for p in each_one))
         else:
             row = rows[piece["file"].rpartition("/")[0]]
             row["files"].add(piece["file"])
@@ -706,7 +769,7 @@ def report(plan, saved):
             row["n"].update({k: result.get(k, 0) for k in ("passed", "failed", "skipped")})
     if rows:
 
-        def of(some, every):
+        def of(some: int, every: int) -> str:
             return str(some) if some == every else f"{some} of {every}"
 
         out += [
@@ -728,21 +791,24 @@ def report(plan, saved):
             "",
         ]
     out += ["Programs, by SHA-256:", ""]
-    every = list(plan["hashes"].values())
-    for name in every[0] if every else []:
+    every: list[dict[str, str]] = list(plan["hashes"].values())
+    for name in every[0] if every else {}:
         same = len({h.get(name) for h in every}) == 1
         out.append(f"- `{name}`: " + (f"`{every[0][name]}`" if same else "Each host built its own"))
     if bad or sums:
         out += ["", "Not clean:", ""]
         for piece in bad:
             result = results[piece["name"]]
-            ends = {"limit": "ended at its limit", "host stopped": "cut off when the host stopped"}
+            ends: dict[str | None, str] = {
+                "limit": "ended at its limit",
+                "host stopped": "cut off when the host stopped",
+            }
             how = ends.get(result.get("ended"), f"exit {result.get('exit')}")
             if result.get("ended") == "itself" and not result.get("summary"):
                 how += ", no summary line"
             counts = f"{result.get('passed', 0)} passed, {result.get('failed', 0)} failed, {result.get('skipped', 0)} skipped"
             out.append(f"- `{piece['name']}` on host {piece['host']}, `{words_of(piece)}`: {how}, {counts}")
-            lines = result.get("lines") or []
+            lines: list[str] = result.get("lines") or []
             if lines:
                 more = ["  And more, in the log"] if len(lines) > 15 else []
                 out += ["", "  ```", *["  " + x.replace("```", "'''") for x in lines[:15]], *more, "  ```"]
@@ -761,17 +827,18 @@ def report(plan, saved):
     return "\n".join(out), not names
 
 
-def proof(plan, saved, logs):
+def proof(plan: Plan, saved: dict[str, Any], logs: dict[str, str]) -> tuple[str, bool]:
     """Whether each file gives the same result lines whole and in its parts. Which part gives a line MAY differ."""
     good, out = True, [f"**Whole and in parts, at {plan['sha']}**", ""]
     kept = re.compile(r"(?:PASS|FAIL|SKIPPED) ")
     for file in plan["proves"]:
-        counts, trouble = {}, []
+        counts: dict[str, collections.Counter[str]] = {}
+        trouble: list[str] = []
         for kind in ("whole", "parts"):
             counts[kind] = collections.Counter()
             for piece in plan["pieces"]:
                 if piece["file"] == file and bool(piece.get("part")) == (kind == "parts"):
-                    result = saved["results"].get(piece["name"])
+                    result: Result | None = saved["results"].get(piece["name"])
                     if not is_clean(piece, result):
                         trouble.append(
                             f"`{words_of(piece)}` is not clean" if result else f"`{words_of(piece)}` has no result"
@@ -794,17 +861,18 @@ def proof(plan, saved, logs):
     return "\n".join([*out, ""]), good
 
 
-def finish(spool, folder, minutes):
+def finish(spool: pathlib.Path, folder: pathlib.Path, minutes: float) -> int:
     """Waits for a run's pieces, then writes its results, its report and the logs of what is not clean. A result that an
     earlier wait saved stays: its host MAY be asleep or gone by now."""
-    plan, known = json.loads((folder / "plan.json").read_text("utf-8")), {}
+    plan: Plan = json.loads((folder / "plan.json").read_text("utf-8"))
+    known: dict[tuple[str, str], Result] = {}
     if (folder / "results.json").is_file():
         known = {
             (r["host"], name): r
             for name, r in json.loads((folder / "results.json").read_text("utf-8"))["results"].items()
         }
     found, late = wait_for(spool, plan, minutes, known=known)
-    saved = {
+    saved: dict[str, Any] = {
         "tag": plan["tag"],
         "sha": plan["sha"],
         "ended": f"{clock()}{', not ended' if late else ''}",
@@ -824,10 +892,11 @@ def finish(spool, folder, minutes):
         and (plan.get("proves") or not is_clean(p, saved["results"][p["name"]]))
     ]
     with concurrent.futures.ThreadPoolExecutor(8) as pool:
-        fetch = lambda p: ask(
-            spool, p["host"], LOG.replace("@@NAME", p["name"]), lane=f"log-{p['name'][-20:]}", timeout=180
-        )
-        for piece, answer in zip(wanted, pool.map(fetch, wanted)):
+
+        def fetch(p: Piece) -> Answer:
+            return ask(spool, p["host"], LOG.replace("@@NAME", p["name"]), lane=f"log-{p['name'][-20:]}", timeout=180)
+
+        for piece, answer in zip(wanted, pool.map(fetch, wanted), strict=True):
             if answer["exit"] == 0:
                 put(folder / "logs" / f"{piece['name']}.log", answer["text"])
             else:
@@ -838,14 +907,14 @@ def finish(spool, folder, minutes):
         print("\n" + text)
     if late:
         print(f"Not ended in time on {', '.join(late)}. Go on with: wait {plan['tag']}")
-    return 3 if late else 0 if good else 1
+    return 3 if late else 0 if good else 1  # pyright: ignore[reportPossiblyUnboundVariable]  # A branch gave it
 
 
-def logs_of(folder):
+def logs_of(folder: pathlib.Path) -> dict[str, str]:
     return {p.stem: p.read_text("utf-8", "replace") for p in (folder / "logs").glob("*.log")}
 
 
-def run_folder(a, spool, new=False):
+def run_folder(a: argparse.Namespace, spool: pathlib.Path, new: bool = False) -> pathlib.Path:
     # The relay's mask takes 12 digits for an account, also in a piece's name, and its result would be nobody's.
     if not re.fullmatch(r"[a-z0-9-]{1,40}", a.tag) or re.search(r"\d{12}", a.tag):
         raise Refused("A tag is 1 to 40 of a-z, 0-9 and -, with no 12 digits in a row")
@@ -857,7 +926,7 @@ def run_folder(a, spool, new=False):
     return folder
 
 
-def check(a, spool, proves=None):
+def check(a: argparse.Namespace, spool: pathlib.Path, proves: list[str] | None = None) -> int:
     hosts, folder = host_numbers(a.hosts), run_folder(a, spool, new=True)
     if a.patch and not pathlib.Path(a.patch).is_file():
         raise Refused("There is no such patch")
@@ -875,7 +944,7 @@ def check(a, spool, proves=None):
         try:
             text = sys.stdin.read() if a.list == "-" else pathlib.Path(a.list).read_text("utf-8")
         except OSError:
-            raise Refused(f"The list {a.list} cannot be read")
+            raise Refused(f"The list {a.list} cannot be read") from None
     items = read_list(text, files)
     if proves and any(i.get("file") not in table["cut"] for i in items):
         raise Refused("A file that is to be proved is not cut in the table")
@@ -909,7 +978,7 @@ def check(a, spool, proves=None):
     try:
         folder.mkdir(parents=True)
     except FileExistsError:
-        raise Refused(f"The tag '{a.tag}' was taken by another run a moment ago")
+        raise Refused(f"The tag '{a.tag}' was taken by another run a moment ago") from None
     put_json(folder / "plan.json", plan, indent=1)
     print(f"{len(pieces)} pieces for {len(hosts)} host{'s' if len(hosts) > 1 else ''}, in {folder}")
     queued = enqueue(spool, plan)
@@ -918,7 +987,7 @@ def check(a, spool, proves=None):
     return finish(spool, folder, a.minutes) or (0 if queued else 1)
 
 
-def parts(a):
+def parts(a: argparse.Namespace) -> int:
     sha = commit(a.repo, a.at or "HEAD", pushed=False)
     table = read_table(a.repo, sha if a.at else None)
     wrong = [
@@ -930,7 +999,7 @@ def parts(a):
     return 2 if wrong else 0
 
 
-def here(a):
+def here(a: argparse.Namespace) -> int:
     """Every crate's tests on this host, from an extraction of the commit, through the heavy gate."""
     sha, out = commit(a.repo, a.at, pushed=False), pathlib.Path(a.out).resolve()
     source, target, said = out / f"{a.name}-src", out / f"{a.name}-target", out / f"{a.name}.json"
@@ -943,8 +1012,8 @@ def here(a):
         packed = subprocess.Popen(
             ["git", "-C", str(a.repo), "archive", sha], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE
         )
-        unpacked = subprocess.run(["tar", "-x", "-C", str(source)], stdin=packed.stdout).returncode
-        packed.stdout.close()
+        unpacked = subprocess.run(["tar", "-x", "-C", str(source)], stdin=packed.stdout, check=False).returncode
+        packed.stdout.close()  # pyright: ignore[reportOptionalMemberAccess]  # It was opened with a pipe
         if packed.wait() or unpacked or not (source / "Cargo.toml").is_file():
             raise Refused("The commit could not be unpacked")
         target.mkdir()
@@ -974,7 +1043,7 @@ def here(a):
         for package in a.package:
             command += ["-p", package]
         code = subprocess.run(
-            command, stdin=subprocess.DEVNULL, env=dict(os.environ, CARGO_TARGET_DIR=str(target))
+            command, stdin=subprocess.DEVNULL, env=dict(os.environ, CARGO_TARGET_DIR=str(target)), check=False
         ).returncode
     finally:
         shutil.rmtree(source, ignore_errors=True)
@@ -985,7 +1054,7 @@ def here(a):
     return code if code in (0, 1) else 2 if code in (2, 125) else 1
 
 
-def main():
+def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument(
         "--spool",
@@ -996,7 +1065,7 @@ def main():
     ap.add_argument("--repo", default=str(HERE.parent.parent), help="the checkout that knows the commits")
     commands = ap.add_subparsers(dest="command", required=True)
 
-    def command(name, words, hosts=True):
+    def command(name: str, words: str, hosts: bool = True) -> argparse.ArgumentParser:
         c = commands.add_parser(name, help=words, description=words)
         if hosts:
             c.add_argument("hosts", help="such as 11-14,20")
@@ -1086,5 +1155,5 @@ def main():
 
 
 if __name__ == "__main__":
-    sys.stdout.reconfigure(line_buffering=True)
+    sys.stdout.reconfigure(line_buffering=True)  # pyright: ignore[reportAttributeAccessIssue, reportUnknownMemberType]  # A real one has it
     sys.exit(main())
