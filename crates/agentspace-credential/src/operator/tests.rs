@@ -1,8 +1,6 @@
 //! Unit tests of the operator's key and certificate. Each works in a throwaway folder under the
 //! temp folder, used as the home, with a CA made inside it; none reads or writes the real profile.
 
-use std::fs;
-use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 use ssh_key::certificate::CertType;

@@ -1,16 +1,12 @@
 //! Unit tests of the Windows half. Each works in a throwaway folder under the temp folder, used as
 //! the home; none reads or writes the real profile.
 
-use std::fs;
 use std::os::windows::fs::OpenOptionsExt;
-use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 use tempfile::TempDir;
 
 use super::*;
-use crate::new_lease_key;
-use crate::platform;
 
 const ID: &str = "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d";
 

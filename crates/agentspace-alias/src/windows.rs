@@ -4,7 +4,10 @@
 //!
 //! RFC 2119 keywords, and the capitals are load-bearing.
 
-#![allow(unsafe_code)]
+#![allow(
+    unsafe_code,
+    reason = "The module that calls Windows, and on another system it makes no such call"
+)]
 
 use std::fs::Metadata;
 use std::io;

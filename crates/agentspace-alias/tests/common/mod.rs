@@ -1,7 +1,10 @@
 //! Helpers shared by the Windows disk tests (E0.05-T02-S03). Every folder is a throwaway under the
 //! temp folder, and no test reads the real `~/.ssh` or `.agentspace`.
 #![cfg(windows)]
-#![allow(dead_code)]
+#![allow(
+    dead_code,
+    reason = "Each disk test builds this file into itself, and none of them uses every helper"
+)]
 
 #[path = "../../../agentspace-cli/tests/common/name_in.rs"]
 mod name_in;
@@ -38,7 +41,10 @@ fn clear_readonly(p: &Path) {
         }
         if md.permissions().readonly() && md.is_file() {
             let mut perm = md.permissions();
-            #[allow(clippy::permissions_set_readonly_false)]
+            #[expect(
+                clippy::permissions_set_readonly_false,
+                reason = "Windows deletes no read-only file, and clearing the mark there opens the file to nobody"
+            )]
             perm.set_readonly(false);
             let _ = fs::set_permissions(p, perm);
         }

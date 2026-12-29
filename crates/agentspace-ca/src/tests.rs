@@ -373,11 +373,10 @@ fn same_for(actual: impl AsRef<str>, expected: impl AsRef<str>, what: impl std::
         what => format!("{what} "),
     };
     let (shown, wanted) = (masked(actual), masked(expected));
-    if shown == wanted {
-        panic!(
-            "{what}The two texts differ only in what is hidden: a name or a path of this machine's."
-        );
-    }
+    assert!(
+        shown != wanted,
+        "{what}The two texts differ only in what is hidden: a name or a path of this machine's."
+    );
     panic!("{what}The text is not the one expected.\n  Actual:   {shown}\n  Expected: {wanted}");
 }
 
@@ -411,16 +410,19 @@ fn masked_hides_the_temp_folder_in_any_case() {
     );
     let shown = masked(&text).to_ascii_lowercase();
     assert!(!shown.contains(&temp.to_ascii_lowercase()));
-    assert!(shown.matches("<temp>").count() == 2);
-    assert!(replace_ignoring_case("aXbxc", "x", "-") == "a-b-c");
+    assert_eq!(shown.matches("<temp>").count(), 2);
+    assert_eq!(replace_ignoring_case("aXbxc", "x", "-"), "a-b-c");
     // A name that holds another is hidden whole, whatever the order they are given in.
     let mut names = [
         ("HOST".to_string(), "<computer>"),
         ("HOST-9".to_string(), "<user>"),
         ("ab".to_string(), "<short>"),
     ];
-    assert!(hide(r"host\Host-9 has a tab", &mut names) == r"<computer>\<user> has a tab");
-    assert!(replace_ignoring_case("abc", "", "-") == "abc");
+    assert_eq!(
+        hide(r"host\Host-9 has a tab", &mut names),
+        r"<computer>\<user> has a tab"
+    );
+    assert_eq!(replace_ignoring_case("abc", "", "-"), "abc");
 }
 
 fn d(path: &Path) -> String {
@@ -480,7 +482,7 @@ fn from_lookup_gives_the_user_the_computer_and_the_three_one_drive_values() {
             OsString::from("third")
         ]
     );
-    assert!(CaEnv::from_lookup(|_| None) == CaEnv::default());
+    assert_eq!(CaEnv::from_lookup(|_| None), CaEnv::default());
 }
 
 #[test]
@@ -1291,7 +1293,10 @@ mod windows {
         let other = crate::keys::new_ca("other").unwrap();
         fs::write(&lab.paths.public, other.public.as_bytes()).unwrap();
         assert!(message(ca()).contains(" does not repair a mismatched pair."));
-        assert!(fs::read(&lab.paths.public).unwrap() == other.public.as_bytes());
+        assert_eq!(
+            fs::read(&lab.paths.public).unwrap(),
+            other.public.as_bytes()
+        );
         fs::remove_file(&lab.paths.public).unwrap();
         fs::rename(&public_aside, &lab.paths.public).unwrap();
 

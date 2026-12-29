@@ -15,7 +15,10 @@ pub(crate) const FULL_CONTROL: u32 = 0x001F_01FF;
 /// What an access control entry does. Only the Windows build reads entries; elsewhere the tests
 /// alone make them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[cfg_attr(not(windows), allow(dead_code))]
+#[cfg_attr(
+    all(not(windows), not(test)),
+    expect(dead_code, reason = "Only Windows has entries to read into these")
+)]
 pub(crate) enum AceKind {
     /// A plain allow entry (`ACCESS_ALLOWED_ACE_TYPE`), the one type an owner-only list holds.
     Allow,

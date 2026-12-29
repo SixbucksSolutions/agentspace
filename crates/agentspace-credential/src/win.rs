@@ -9,6 +9,8 @@
 //!   on the file it has just made.** The CA's checks only read.
 //! - **A function here MUST NOT write to stdout or stderr, and MUST NOT panic on bad input.**
 
+#![warn(unused_results)]
+
 use std::ffi::c_void;
 use std::fs::{self, File};
 use std::io;
@@ -63,7 +65,8 @@ impl Drop for LocalMem {
             // SAFETY: the pointer came from an API documented to return LocalAlloc memory, and it
             // is freed once, here.
             unsafe {
-                LocalFree(self.0);
+                // A block that could not be freed is a few bytes until the program ends.
+                let _ = LocalFree(self.0);
             }
         }
     }
@@ -118,7 +121,8 @@ pub fn user_sid() -> Option<String> {
     let mut needed: u32 = 0;
     // SAFETY: a null buffer of length 0 asks only for the size, as the API documents.
     unsafe {
-        GetTokenInformation(token, TokenUser, null_mut(), 0, &mut needed);
+        // It always fails, for want of room, and `needed` says below whether it gave the size.
+        let _ = GetTokenInformation(token, TokenUser, null_mut(), 0, &mut needed);
     }
     let mut result = None;
     if needed > 0 {
@@ -142,7 +146,8 @@ pub fn user_sid() -> Option<String> {
     }
     // SAFETY: `token` was opened above and is closed once.
     unsafe {
-        CloseHandle(token);
+        // The token was only read, and one that did not close goes with the process.
+        let _ = CloseHandle(token);
     }
     result
 }
@@ -210,11 +215,15 @@ fn read_rules(path: &Path) -> Option<Rules> {
         AclBytesInUse: 0,
         AclBytesFree: 0,
     };
+    #[expect(
+        clippy::cast_possible_truncation,
+        reason = "ACL_SIZE_INFORMATION is 12 bytes"
+    )]
     // SAFETY: `dacl` is a valid ACL, and `size` is the structure this class fills.
     let ok = unsafe {
         GetAclInformation(
             dacl,
-            (&mut size as *mut ACL_SIZE_INFORMATION).cast(),
+            (&raw mut size).cast(),
             std::mem::size_of::<ACL_SIZE_INFORMATION>() as u32,
             AclSizeInformation,
         )
@@ -337,6 +346,10 @@ pub fn create_private_file(path: &Path) -> Option<File> {
     }
     let _descriptor = LocalMem(descriptor);
 
+    #[expect(
+        clippy::cast_possible_truncation,
+        reason = "SECURITY_ATTRIBUTES is 24 bytes"
+    )]
     let attributes = SECURITY_ATTRIBUTES {
         nLength: std::mem::size_of::<SECURITY_ATTRIBUTES>() as u32,
         lpSecurityDescriptor: descriptor,
