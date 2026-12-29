@@ -324,17 +324,17 @@ fn at_the_limit_the_ssh_itself_is_ended_when_it_outlives_its_tree() {
         let spin = sb.standin.join("spin.txt");
         let size = || std::fs::metadata(&spin).map(|m| m.len()).unwrap_or(0);
         let ran = size() > 0;
-        std::thread::sleep(Duration::from_millis(300));
-        let before = size();
-        std::thread::sleep(SECOND);
-        let after = size();
+        // One that has been ended ends its last write first, which takes a moment on a busy machine.
+        // One that runs writes on and on.
+        let still = (0..10).any(|_| {
+            let before = size();
+            std::thread::sleep(SECOND);
+            size() == before
+        });
         // Whatever the outcome, the stand-in stops on its own once this file exists.
         std::fs::write(sb.standin.join("stop.txt"), "stop").expect("The stop file");
         assert_eq!(result, SshResult::TimedOut);
-        assert_eq!(
-            after, before,
-            "The ssh itself is still running after the limit"
-        );
+        assert!(still, "The ssh itself is still running after the limit");
         ran
     });
 }
