@@ -87,6 +87,14 @@ LINUX_NUMBER = (
     "host with a small pid_max comes back sooner. "
 )
 
+OWN_SESSION = (
+    "The number is that of the wrapper's own session, a throwaway one that the test began, and it is not given to another "
+    "process while the wrapper runs."
+)
+
+# The word itself, apart, so that the entries that hold it are no finds of their own.
+END = "kill"
+
 # An entry of the two lists below.
 Entry = tuple[str, str | None, int, str]
 
@@ -114,6 +122,15 @@ SOUND: tuple[Entry, ...] = (
         "try { (Get-Process -Id ([int]$c['pid'])).Kill($true) } catch { }",
         1,
         "Test-PvRecordedAlive read the name and start time of this number on the line above.",
+    ),
+    *(
+        ("box/tests/test_agentspace_sshd_cut.py", f'if [ "$at" = "{at}$n" ]; then {END} {what}; fi', 1, OWN_SESSION)
+        for at, what in (
+            ("b", f"-KILL -- -$run; {END} -KILL 0"),
+            ("a", f"-KILL -- -$run; {END} -KILL 0"),
+            ("p", "-TERM $run"),
+            ("g", "-TERM -- -$run"),
+        )
     ),
     (
         "box/tests/test_agentspace_answer.py",

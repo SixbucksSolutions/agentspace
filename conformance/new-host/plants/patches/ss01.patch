@@ -1,12 +1,12 @@
 diff --git a/box/system/install.sh b/box/system/install.sh
 --- a/box/system/install.sh
 +++ b/box/system/install.sh
-@@ -806,7 +806,7 @@
-   local rc=0
+@@ -914,7 +914,7 @@
    echo "$1" >&2
-   if [ "$kept_state" = "kept now" ]; then
--    "$sshd_restore" >&2 || rc=$?
-+    : >&2 || rc=$?
-     if [ "$rc" -eq 0 ]; then
-       echo "install.sh: put back the sshd files kept in /var/lib/agentspace/sshd-previous and reloaded ssh.service" >&2
-     else
+   if [ ! -e "$sshd_open" ]; then
+     echo "install.sh: this run changed no sshd file, so nothing was put back" >&2
+-  elif "$sshd_restore" >&2; then
++  elif : >&2; then
+     echo "install.sh: put the sshd files back, as the line above says, and reloaded ssh.service" >&2
+   else
+     echo "install.sh: agentspace-sshd-restore failed; its own line above says which sshd files are in place" >&2

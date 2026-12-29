@@ -10590,9 +10590,9 @@ and runs its `install.sh` as root from that folder. The install:
   the disk with `sync -d`, and renamed over the target. So on a full disk, or after a power cut, the target is the
   old file or the new one, never a part of one, and a failure leaves nothing beside it. **It MUST be `sync -d
   <file>`, never a plain `sync <file>`**, with which Ubuntu 26.04 writes out every disk. The programs of the steps
-  below are renamed into place too. **The other files are written in place**: a program that a person or a session
-  starts, which the next `sync` writes again, a file whose half does no harm, and, until the sshd step is written anew,
-  the CA's key, both sshd drop-ins and `agentspace-sshd-restore`: a full disk or a power cut can leave a part of one.
+  below are renamed into place too. The CA's key and both sshd drop-ins are put in place in the same way, by `agentspace-sshd-restore`.
+  **The other files are written in place**: a program that a person or a session starts, which the next `sync` writes
+  again, and a file whose half does no harm.
 - **Installs the host's files** (the table below), reloads systemd, enables and starts the idle
   timer, and enables the patch service. It prints `Installed: idle check (timer <active state>),
   patch at boot (<enabled state>)`. From E1.14-T01-S05 (#0526) `agentspace-ask` and
@@ -10863,32 +10863,53 @@ and runs its `install.sh` as root from that folder. The install:
     it started with.
   - It prints `Installed: /etc/environment's PATH holds the ubuntu user's tool folders (added)`,
     or `(already there)` in place of `(added)` when it changed nothing.
-- **Installs the sshd restore program first**, `install -D -m 0755
-  <staging>/agentspace-sshd-restore /usr/local/sbin/agentspace-sshd-restore`, before any sshd file
-  changes, so the way back in is on the host before the change that may need it (D181 H7; [When
-  sshd refuses every login](#when-sshd-refuses-every-login)). The step's failures from here to its
-  last check are fatal, as before: the install exits 1, apart from the Instance Connect purge's,
-  which is a warning (below).
-- **Installs the CA's public key and both sshd drop-ins as one transaction.** It saves what was
-  there (`cp -p`, a file that is missing remembered as missing), installs the three files, mode
-  0644, and runs sshd's config test, `sshd -t`. If the test fails, it puts back every file it
-  changed (a missing one removed), does not reload sshd, leaves the kept set below as it was, prints
-  `install.sh: sshd -t rejected the new SSH config; put the old files back and did not reload
-  ssh.service`, and exits 1. The CA key file is replaced, never appended to, so a new CA drops the
-  old one (D7, D17).
-- **Keeps the files it replaced, once `sshd -t` has passed** (D181 H7). **Only a run that changed
-  at least one of the three files** (a saved file that differs byte for byte from the one
-  installed, or one that was missing) **writes the kept set**, `/var/lib/agentspace/sshd-previous/`,
-  mode 0700: the saved files, byte for byte with their modes, and a file `absent` naming, one a
-  line, each of the three that was missing (`agentspace_ca.pub`, `50-agentspace-ca.conf`,
-  `51-agentspace-logins.conf`); `absent` exists even when empty. It is written whole beside it as
-  `sshd-previous.new`; then the old folder is renamed aside to `sshd-previous.old`, the new one is
-  renamed into place, and `sshd-previous.old` is removed, so it never holds a mix of two runs, and a
-  crash between the two renames leaves no half-written set. A `sshd-previous.old` left by such a
-  crash MUST be removed before the rename, and is never a kept set, since the restore reads
-  `sshd-previous` alone. **A run that changed none of the three MUST leave the kept set as it is**, so a
-  second `sync` of a bad set never overwrites the good set the first one kept. Then it reloads sshd,
-  which applies to new connections only.
+- **Installs the sshd restore program first**, `agentspace-sshd-restore`, to
+  `/usr/local/sbin/agentspace-sshd-restore`, mode 0755, by a rename, before any sshd file changes, so the way back in is on
+  the host before the change that may need it (D181 H7; [When sshd refuses every
+  login](#when-sshd-refuses-every-login)). It is also the one program that changes the three sshd files, the CA's key and
+  both drop-ins, here as there. The step's failures from here to its last check are fatal: the install exits 1, apart from
+  the Instance Connect purge's, which is a warning (below).
+- **Takes the lock `/run/agentspace-sshd.lock`** by an open descriptor, waiting at most 60 seconds, and holds it until its
+  checks of the settings have passed and the change has ended. When the lock is not to be had, the install exits 1 with no
+  sshd file changed, and its line names the process that has it. `sshd`, `systemctl` and the look at the settings each have
+  a time limit under it, 41 seconds in all at the worst, so an install that hangs never holds the restore off for good. A
+  run that died holds nothing. While a change is under way `HUP`, `INT` and `TERM` are not heard, by none of the programs that
+  it runs either, so they end no change half way. The small steps on files (`cp`, `sync`, `mv`) have no limit, since a program that hangs on the
+  disk itself cannot be ended by one.
+- **Changes the three files as one change** (#0672), with `agentspace-sshd-restore --change <set>`: the files that are there
+  are saved, the new ones are put in place, mode 0644, `sshd -t` MUST take them, and `ssh.service` is reloaded, which
+  applies to new connections only. When one of these fails the files that were there are put back, a missing one is missing
+  again, `ssh.service` is reloaded with them when it may run with others, and the install exits 1 after the program's line, such as `agentspace-sshd-restore: sshd -t rejected the new sshd
+  files; put back the files that were there and did not reload ssh.service`. The CA key file is replaced, never appended to,
+  so a new CA drops the old one (D7, D17).
+- **A change is open or it is not, and one folder says which.** A SET is a folder that says all of the three files: a copy
+  of each that is there, with its mode, and `absent`, which names the others, one a line, and is there even when it is
+  empty. All are under `/var/lib/agentspace`, root's, mode 0700:
+
+  | Name | What it is |
+  |---|---|
+  | `sshd-previous` | The kept set: the last good files from before the ones that are live |
+  | `sshd-open` | The open change: the three files as they were before it, and an empty file `refused` when `sshd -t` did not take those files or one of them is empty, or `restore` when a restore made the change |
+  | `sshd-open.new`, `sshd-previous.old` | A folder on its way in or out. The first means nothing. The second counts only when there is no `sshd-previous` |
+
+  **THE ONE RULE: while `sshd-open` is there, it is right and the live files are not settled. While it is not there, the
+  live files are right.** So whatever ended a run, a kill or a power cut, the next run of either program puts
+  exactly those files back first. A set comes and goes by one rename of its folder, with its files on the disk before it:
+
+  | The run is cut | Live files | On the disk | The next run of either program |
+  |---|---|---|---|
+  | Before the change is open | Old, whole | Perhaps `sshd-open.new` | Deletes that |
+  | While it is open, to the end of the checks | Each whole, old or new, any mix | `sshd-open` with all of the old | Puts back exactly the old ones, a missing one missing again |
+  | As the change ends, after `sshd-previous` went to `.old` | New, checked | `sshd-open`, `sshd-previous.old` | Renames that back, then puts the old ones back; an install then makes its change again |
+  | As the change ends, after `sshd-open` became `sshd-previous` | New, checked | The new kept set, `sshd-previous.old` | Deletes that |
+  | In a put back | Any mix | `sshd-open`, still whole | Puts them back again |
+  | In a restore, before its end | Any mix | `sshd-open` with the word `restore` | Puts them back, and a restore then goes on to the kept set |
+
+- **Ends the change once every check below has passed**, with `agentspace-sshd-restore --keep`: the files that were
+  replaced become the kept set, by a rename. **A run that changed none of the three (byte for byte) leaves the kept set as it
+  is**, so a second `sync` of a bad set never overwrites the good set that the first one kept; it still puts them in place,
+  for their mode and owner. **Files that `sshd -t` refused, or of which one is empty, never become the
+  kept set**: a line on stderr says so.
 - **Checks that sshd's effective settings are the drop-ins' values**, every check through
   `sshd -T -C user=ubuntu,host=localhost,addr=127.0.0.1`, the settings for a login as `ubuntu`
   from `127.0.0.1`, so that a `Match` block is seen too, never a plain `sshd -T` (D181 H5). It exits
@@ -10898,8 +10919,8 @@ and runs its `install.sh` as root from that folder. The install:
   `persourcepenaltyexemptlist 127.0.0.1`. An `sshd -T -C` that exits non-zero MUST fail the same
   way, with `install.sh: sshd -T -C exited <n>; sshd's effective settings could not be read`, `<n>`
   its exit status, never a silent exit. A failure here, and of the two checks below, comes after the
-  reload, which has already applied the new files, so it puts back the kept set before its exit 1
-  when this run wrote it (below).
+  reload, which has already applied the new files, so it puts back the files from right before this
+  run before its exit 1 (below).
 - **Checks that sshd accepts `AGENTSPACE_NO_PROOF` from a client** (D156 T11): `sshd -T -C` MUST
   list `acceptenv agentspace_no_proof`, since `AcceptEnv` accumulates across the drop-ins and
   another setting cannot remove it, and the install exits 1 with `install.sh: sshd does not list
@@ -10911,29 +10932,21 @@ and runs its `install.sh` as root from that folder. The install:
   `install.sh: sshd reports '<the allowusers lines>'; another setting overrides 51-agentspace-logins.conf`,
   the lines sorted and each followed by one space, as for the checks above, and empty when there is
   none.
-- **A failed check of these four, or a failed `sshd -T -C`, MUST put back the kept set before its
-  exit 1 when this run wrote the kept set** (`kept now`; D181 H7; the architect's ruling 3,
-  2026-12-17), since `sshd -t` passed and the reload has applied files that a check says are wrong,
-  such as an `AllowUsers` that refuses every login. **A run that changed none of the three files
-  (`kept earlier`) MUST NOT put anything back**: its files are not the change, and a check broken
-  by something else, such as another drop-in or a `Match` block, would otherwise put back an older
-  set and could undo a CA rotation (D17), refusing every certificate. After the check's message,
-  when this run wrote the kept set, it runs the restore
-  program it installed, `/usr/local/sbin/agentspace-sshd-restore` ([When sshd refuses every
-  login](#when-sshd-refuses-every-login)), whose own code puts the kept files back, runs `sshd -t`,
-  `systemctl reset-failed ssh.service` and `systemctl reload-or-restart ssh.service`, and whose lines go to stderr, its `Restored:` line
-  included. It then prints one line of its own on stderr and exits 1:
-  - `install.sh: put back the sshd files kept in /var/lib/agentspace/sshd-previous and reloaded ssh.service`,
-    when the restore exited 0;
-  - `install.sh: agentspace-sshd-restore exited <n>; its own line above says which sshd files are in place`, when it
-    exited `<n>`, not 0;
-  - `install.sh: this run changed no sshd file, so nothing was put back`, when a kept set is there
-    and this run left it as it was; no restore runs;
-  - `install.sh: no sshd files are kept, so nothing was put back`, when there is no kept set; no
-    restore runs.
+- **A failed check of these four, or a failed `sshd -T -C`, MUST put back the files from right before this run before its
+  exit 1, when this run changed one of the three** (D181 H7; the architect's ruling 3, 2026-12-17; #0672), since `sshd -t`
+  passed and the reload has applied files that a check says are wrong, such as an `AllowUsers` that refuses every login. The
+  kept set stays as it was. **A run that changed none of
+  the three MUST NOT put anything back**: its files are not the change, and a check broken by something else, such as another
+  drop-in or a `Match` block, would otherwise put back an older set and could undo a CA rotation (D17), refusing every
+  certificate. After the check's message it runs `/usr/local/sbin/agentspace-sshd-restore` with no argument ([When sshd
+  refuses every login](#when-sshd-refuses-every-login)), whose lines go to stderr, its `Restored:` line included. It then
+  prints one line of its own on stderr and exits 1:
+  - `install.sh: put the sshd files back, as the line above says, and reloaded ssh.service`, when the restore exited 0;
+  - `install.sh: agentspace-sshd-restore failed; its own line above says which sshd files are in place`, when it did not;
+  - `install.sh: this run changed no sshd file, so nothing was put back`; no restore runs.
 
   The purge and the running sshd's check do not run after such a failure.
-- **Prints six closing lines**, `<state>` being `kept now` when this run wrote the kept set,
+- **Prints six closing lines**, `<state>` being `kept now` when this run made the kept set,
   `kept earlier` when one was there and this run left it, and `none kept yet` when there is none:
 
   ```
@@ -10984,15 +10997,15 @@ and runs its `install.sh` as root from that folder. The install:
     `Installed: ssh.service starts sshd with EC2 Instance Connect's options until its purge succeeds at a later sync`
     in its place.
 - **Names every program it starts bare**, found on root's `PATH`: `sshd`, `systemctl`,
-  `dpkg-query`, `apt-get` and `ssh-keygen`, and the coreutils and diffutils it uses on files,
-  `install`, `cp`, `cmp`, `rm`, `mv` and `mkdir`, so `box/tests` can put a stand-in for any of them
+  `dpkg-query`, `apt-get` and `ssh-keygen`, and `timeout`, `flock` and the coreutils and diffutils
+  that it and the restore program use on files, so `box/tests` can put a stand-in for any of them
   first on `PATH`.
 - **Its seam is for `box/tests` alone (D63)**: `AGENTSPACE_INSTALL_ONLY=sshd` runs this step
   alone, from the restore program's install to the running sshd's check, its lines and its warning
   included, and exits with its status, after emptying the warnings file as every run does; nothing
   before or after it runs, the CA check included. It reads the three staged files and
   `agentspace-sshd-restore` from the folder `install.sh` is in. `AGENTSPACE_SSHD_ROOT` names a
-  folder the step puts before each of its paths: the three sshd files, the kept set, the restore
+  folder the step puts before each of its paths: the three sshd files, the sets, the lock, the restore
   program and `/proc/<pid>/cmdline`. The checks and the messages name the real paths. Unset or
   empty, the paths are the host's own. No unit, script or file that `sync` installs or runs sets
   either, and `install.sh`'s header comment names both.
@@ -11392,8 +11405,9 @@ E1.14-T01-S04 (#0525) adds it, and the journal's step as E1.15-T02-S10 (#0568) a
 | `/etc/ssh/agentspace_ca.pub` | `sync` | The CA sshd trusts for user certificates |
 | `/etc/ssh/sshd_config.d/50-agentspace-ca.conf` | `sync` | Trusts the CA, and closes root login (D7) |
 | `/etc/ssh/sshd_config.d/51-agentspace-logins.conf` | `sync` | Exempts 127.0.0.1 from login penalties, a 30-second login grace time, a dead client dropped after about 90 seconds (D7, D12), but not while requests keep reaching the ports it forwards, which `agentspace-forwards` covers for the board's ([The board's ports](#the-boards-ports)), `AcceptEnv AGENTSPACE_NO_PROOF` (D156 T11), and `AllowUsers ubuntu`, so only `ubuntu` logs in (D181 H3) |
-| `/usr/local/sbin/agentspace-sshd-restore` (mode 0755) | `sync`, before any sshd file changes | Puts the kept sshd files back, checks them with `sshd -t` and reloads `ssh.service`; run as root through Run Command when sshd refuses every login (D181 H7; [When sshd refuses every login](#when-sshd-refuses-every-login)) |
-| `/var/lib/agentspace/sshd-previous/` (root's, mode 0700) | `sync`, only when it changed one of the three sshd files and `sshd -t` passed | The kept set: the CA key and drop-ins as they were before the last install that changed them, and `absent`, naming each that was missing; read by `agentspace-sshd-restore` alone, and never written by it ([What sync installs](#what-sync-installs)) |
+| `/usr/local/sbin/agentspace-sshd-restore` (mode 0755) | `sync`, before any sshd file changes | The one program that changes the three sshd files: for the install, and as the way back in, which puts the files from before the last change back, checks them with `sshd -t` and reloads `ssh.service`; run as root through Run Command when sshd refuses every login (D181 H7; [When sshd refuses every login](#when-sshd-refuses-every-login)) |
+| `/var/lib/agentspace/sshd-previous/` (root's, mode 0700) | `sync`, only when it changed one of the three sshd files and every check passed | The kept set: the CA key and drop-ins as they were before the last install that changed them, and `absent`, naming each that was missing; made and read by `agentspace-sshd-restore` alone ([What sync installs](#what-sync-installs)) |
+| `/var/lib/agentspace/sshd-open/` (root's, mode 0700) | `sync` or a restore, for as long as a change of the sshd files is open | The three files as they were before the change; the next run of either puts them back ([What sync installs](#what-sync-installs)) |
 | `/etc/environment`, its `PATH` lines | `sync` | Puts the login user's tool folders on every ssh session's `PATH` (#0166); the file's other lines are left as they are ([What sync installs](#what-sync-installs)) |
 | `/opt/aws/amazon-cloudwatch-agent/` (the agent, its ctl, `bin/CWAGENT_VERSION` and its config under `etc/`), `/usr/bin/amazon-cloudwatch-agent-ctl` (a link to the ctl) | `sync`, through `apt-get`, from the pinned .deb | The Amazon CloudWatch agent, about 250 MB installed (D120, D121; [Which CloudWatch agent a host gets](#which-cloudwatch-agent-a-host-gets)). Its config under `etc/` is the ctl's translation of the record's file, and MUST NOT be edited on the host |
 | `/etc/systemd/system/amazon-cloudwatch-agent.service` (enabled, started) | The package; enabled and started by the ctl's `fetch-config -s` at `sync` | Runs the agent, which sends memory, swap and the root filesystem's use to `CWAgent` every 60 seconds |
@@ -11570,10 +11584,10 @@ everyone, so the install's transaction ([What sync installs](#what-sync-installs
   refused, and so every lease's and the operator's login.
 - **Any other drop-in that passed `sshd -t`** and refuses logins. For the settings the install's
   checks after the reload read (the CA, the keepalives, `AcceptEnv` and `AllowUsers`), a failed
-  check runs this program itself before its exit 1, when that `sync` changed the files and so wrote
-  the kept set ([What sync installs](#what-sync-installs)), so `sync` fails with the kept files back
-  in place. A setting no check reads, or a failed check on a `sync` that changed no sshd file or
-  found no kept set, leaves the files applied, and the next connection is refused.
+  check runs this program itself before its exit 1, when that `sync` changed the files
+  ([What sync installs](#what-sync-installs)), so `sync` fails with the files from right before it
+  back in place. A setting no check reads, or a failed check on a `sync` that changed no sshd file,
+  leaves the files applied, and the next connection is refused.
 
 **An `ssh.service` that is down refuses every login too**, as when the host started, or the service was restarted, with
 a file of the three that sshd does not take. The steps below are the same for it (#0672). systemd has then taken away
@@ -11647,10 +11661,27 @@ failed login, and MUST NOT run it for any other host.
   `Restored: the sshd files from before the last install that changed them; ssh.service reloaded`**:
   the kept files are in place, `sshd -t` accepted them, and `systemctl reload-or-restart
   ssh.service` applied them (a start, for an sshd that a failed restart left stopped).
+- **`Success`, its output
+  `Restored: the sshd files from right before the last change, which was cut off or failed; ssh.service reloaded`**: a
+  `sync` was cut off half way, and the files from right before it are back. When no login works with those either, a
+  second run goes on to the kept set.
+- **`Success` with a line for a file on its error output,
+  `agentspace-sshd-restore: the disk has no room, so <name> and its kept copy are one file, and an edit in place changes both; run this again once there is room`**:
+  the file was put in place by a hard link, which needs no room. The live file and the kept one MUST NOT be edited in
+  place until a restore or a `sync` has run with room on the disk, which makes each a file of its own again.
 - **`Failed`, each with its line on its error output and exit 1:**
   - `agentspace-sshd-restore: no sshd files are kept in /var/lib/agentspace/sshd-previous; nothing was changed`:
     no install has changed the sshd files since the restore program was installed, so there is
-    nothing to put back. It goes to Terry.
+    nothing to put back. It goes to Terry. In this line and the next ones `the files from right before the last change are back, and
+    ssh.service is reloaded`, or `could not be reloaded`, stands at the end when a change that was cut off was put back first.
+  - `agentspace-sshd-restore: process <n> has had the lock /run/agentspace-sshd.lock for 60 seconds; nothing was changed; look at it with: ps -fp <n>, end it if it hangs, and run this again`:
+    an install or another restore still runs. Each of their programs has a time limit, so the restore is sent once more
+    first. After a second such line the process is looked at, by Run Command too, and ended on Terry's word.
+  - `agentspace-sshd-restore: the sshd files that are there could not be saved first; nothing was changed`: the disk has no
+    room for even a folder. It goes to Terry; something on that disk is deleted first.
+  - A line that ends in `not every file that was there is back: they are in /var/lib/agentspace/sshd-open, and the next run puts them back`:
+    a put back failed half way, as on a disk that takes no write. The restore is sent once more, and a second such line
+    goes to Terry.
   - `agentspace-sshd-restore: the folder /run/sshd, which sshd needs, could not be made; nothing was changed`: `/run` has
     no room or a file is in the folder's place. It goes to Terry.
   - `agentspace-sshd-restore: sshd -t rejected the kept sshd files; put back the files that were there and did not reload ssh.service`:

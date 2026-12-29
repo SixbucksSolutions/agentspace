@@ -1,12 +1,12 @@
 diff --git a/box/system/install.sh b/box/system/install.sh
 --- a/box/system/install.sh
 +++ b/box/system/install.sh
-@@ -805,7 +805,7 @@
+@@ -912,7 +912,7 @@
+ # stdout sent to stderr, and one line saying what it did; then exit 1.
  sshd_check_failed() {
-   local rc=0
    echo "$1" >&2
--  if [ "$kept_state" = "kept now" ]; then
-+  if [ -f "$sshd_kept/absent" ]; then
-     "$sshd_restore" >&2 || rc=$?
-     if [ "$rc" -eq 0 ]; then
-       echo "install.sh: put back the sshd files kept in /var/lib/agentspace/sshd-previous and reloaded ssh.service" >&2
+-  if [ ! -e "$sshd_open" ]; then
++  if [ ! -e "${sshd_open%/*}/sshd-previous/absent" ]; then
+     echo "install.sh: this run changed no sshd file, so nothing was put back" >&2
+   elif "$sshd_restore" >&2; then
+     echo "install.sh: put the sshd files back, as the line above says, and reloaded ssh.service" >&2

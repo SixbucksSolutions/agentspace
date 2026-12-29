@@ -170,11 +170,11 @@ swap_bytes=2147483648
 script_dir=$(cd "$(dirname "$0")" && pwd)
 
 # The temporary files this run makes, removed however it exits.
-backup=""
+sshd_new=""
 env_tmp=""
 cloudwatch_dir=""
 cleanup() {
-  if [ -n "$backup" ]; then rm -rf "$backup"; fi
+  if [ -n "$sshd_new" ]; then rm -rf "$sshd_new"; fi
   if [ -n "$env_tmp" ]; then rm -f "$env_tmp"; fi
   if [ -n "$cloudwatch_dir" ]; then rm -rf "$cloudwatch_dir"; fi
 }
@@ -873,31 +873,30 @@ ca_check_step() {
 
 # The sshd step (D7, D12, D14; D181 H3 to H5, H7). Its failures are fatal (exit 1), apart from the
 # Instance Connect purge's, which is a warning (H4). In this order:
-# a. agentspace-sshd-restore is installed first, so the way back in is there before any change.
+# a. agentspace-sshd-restore is installed first, so the way back in is there before any change. It is
+#    the one program that changes the three files, and its header says how a change is open or not.
 # b. Trust the agentspace SSH CA, close root login (D7), let only ubuntu log in (H3), keep refused
 #    logins from locking everyone out (E3.01) and a dead client's session from holding the board's
-#    forwards (0.02.T1.1): one transaction for the CA key and both drop-ins. The new files stay only
-#    if sshd -t accepts them; otherwise every file this run changed is put back, so a later restart
-#    or reboot never meets a bad config. Other drop-ins in sshd_config.d are left alone.
-# c. The kept set (H7): once sshd -t has passed, and only when this run changed one of the three
-#    files, the files it replaced, and an `absent` file naming each that was missing, are kept in
-#    /var/lib/agentspace/sshd-previous, made beside and renamed into place, the old set renamed
-#    aside first, so it never mixes two runs. A run that changed nothing leaves it, so a second
-#    sync of a bad set never overwrites the good set the first one kept.
-# d. ssh.service is reloaded.
-# e. The effective settings for a login as ubuntu from 127.0.0.1, so a Match block is seen (H5).
-#    A failed check, or an sshd -T -C that exits non-zero, when this run wrote the kept set, puts it
-#    back with agentspace-sshd-restore before its exit 1 (the architect's ruling 3), since the reload
-#    has already applied the files; a run that changed no sshd file puts nothing back.
+#    forwards (0.02.T1.1): one change for the CA key and both drop-ins. The new files stay only if
+#    sshd -t accepts them and ssh.service takes the reload. Other drop-ins in sshd_config.d are left
+#    alone.
+# c. The effective settings for a login as ubuntu from 127.0.0.1, so a Match block is seen (H5).
+#    A failed check, or an sshd -T -C that exits non-zero, puts the files from right before this run
+#    back before its exit 1 (the architect's ruling 3), since the reload has already applied the new
+#    ones. A run that changed no sshd file puts nothing back: a check broken by something else, such
+#    as a foreign drop-in, would otherwise undo a CA rotation (D17).
+# d. Only then does the change end, and the files that it replaced become the kept set (H7). A run
+#    that changed nothing leaves that set, so a second sync of a bad set never overwrites the good
+#    one that the first kept.
+# e. The lock /run/agentspace-sshd.lock is held from before b until after d.
 # f. EC2 Instance Connect is purged when it is installed (H4); its failure is one warning.
 # g. ssh.service's ExecStart and the running listener carry -D and nothing sshd -T cannot see (H5).
 #    Their failure restores nothing. While a purge that warned leaves EC2 Instance Connect's own
 #    form in place, that form passes, and the closing line says so.
 sshd_root=${AGENTSPACE_SSHD_ROOT:-}
 ca_pub=$sshd_root/etc/ssh/agentspace_ca.pub
-ca_dropin=$sshd_root/etc/ssh/sshd_config.d/50-agentspace-ca.conf
-logins_dropin=$sshd_root/etc/ssh/sshd_config.d/51-agentspace-logins.conf
-sshd_kept=$sshd_root/var/lib/agentspace/sshd-previous
+sshd_open=$sshd_root/var/lib/agentspace/sshd-open
+sshd_lock=$sshd_root/run/agentspace-sshd.lock
 sshd_restore=$sshd_root/usr/local/sbin/agentspace-sshd-restore
 # The messages and the checks name each path as on a host, whatever folder the seam names.
 ca_pub_name=/etc/ssh/agentspace_ca.pub
@@ -909,95 +908,42 @@ sshd_listener='/usr/sbin/sshd -D'
 # EC2 Instance Connect's own form, accepted only when its purge failed this run.
 eic_opts='-o AuthorizedKeysCommand /usr/share/ec2-instance-connect/eic_run_authorized_keys %u %f -o AuthorizedKeysCommandUser ec2-instance-connect'
 
-# Replaces the kept set whole with the files saved in $backup, and an `absent` file naming each of
-# the three that was missing.
-sshd_keep() {
-  local f name
-  rm -rf "$sshd_kept.new"
-  mkdir -p "$(dirname "$sshd_kept")"
-  install -d -m 0700 "$sshd_kept.new"
-  : >"$sshd_kept.new/absent"
-  for f in "$ca_pub" "$ca_dropin" "$logins_dropin"; do
-    name=$(basename "$f")
-    if [ -e "$backup/$name" ]; then
-      cp -p "$backup/$name" "$sshd_kept.new/"
-    else
-      printf '%s\n' "$name" >>"$sshd_kept.new/absent"
-    fi
-  done
-  # The old set is renamed aside whole before the new one is renamed in, and removed only after, so
-  # sshd-previous is at every moment the old set whole, the new one whole or, after a crash between
-  # the renames, not there; a half-removed folder is only ever sshd-previous.old, which the restore
-  # never reads and the next keep removes.
-  rm -rf "$sshd_kept.old"
-  if [ -e "$sshd_kept" ]; then mv "$sshd_kept" "$sshd_kept.old"; fi
-  mv "$sshd_kept.new" "$sshd_kept"
-  rm -rf "$sshd_kept.old"
-}
-
-# e's failures (D181 H3, H5; the architect's ruling 3): the check's message, then, when this run
-# wrote the kept set (`kept now`: its own files are the change), the restore program's own put back,
-# sshd -t and reload-or-restart, its stdout sent to stderr, and one line saying what it did; then
-# exit 1. A run that changed no sshd file (`kept earlier`) puts nothing back: a check broken by
-# something else, such as a foreign drop-in or Match block, would otherwise put back an older set
-# and could undo a CA rotation (D17). The step does not repeat the restore's logic: it runs the
-# program it installed in a, under the seam with the same AGENTSPACE_SSHD_ROOT. It reads
-# install_sshd's kept_state, which bash's dynamic scope shows it.
+# c's failures (D181 H3, H5; the architect's ruling 3): the check's message, then the way back, its
+# stdout sent to stderr, and one line saying what it did; then exit 1.
 sshd_check_failed() {
-  local rc=0
   echo "$1" >&2
-  if [ "$kept_state" = "kept now" ]; then
-    "$sshd_restore" >&2 || rc=$?
-    if [ "$rc" -eq 0 ]; then
-      echo "install.sh: put back the sshd files kept in /var/lib/agentspace/sshd-previous and reloaded ssh.service" >&2
-    else
-      echo "install.sh: agentspace-sshd-restore exited $rc; its own line above says which sshd files are in place" >&2
-    fi
-  elif [ "$kept_state" = "kept earlier" ]; then
+  if [ ! -e "$sshd_open" ]; then
     echo "install.sh: this run changed no sshd file, so nothing was put back" >&2
+  elif "$sshd_restore" >&2; then
+    echo "install.sh: put the sshd files back, as the line above says, and reloaded ssh.service" >&2
   else
-    echo "install.sh: no sshd files are kept, so nothing was put back" >&2
+    echo "install.sh: agentspace-sshd-restore failed; its own line above says which sshd files are in place" >&2
   fi
   exit 1
 }
 
 # shellcheck disable=SC2312  # Its one such line only puts the CA's fingerprint into a message, and a comment there makes a plant stale.
 install_sshd() {
-  local f name changed=no kept_state settings effective rc=0 eic eic_warned=no
+  local kept_state settings effective rc=0 eic eic_warned=no
   local exec_start argv entries main_pid listener parsed eic_form=no
   # The staged files are read from this script's folder, under the seam as on a host.
   cd "$script_dir"
-  install -D -m 0755 agentspace-sshd-restore "$sshd_restore"
-  backup=$(mktemp -d)
-  for f in "$ca_pub" "$ca_dropin" "$logins_dropin"; do
-    if [ -e "$f" ]; then cp -p "$f" "$backup/"; fi
-  done
-  install -m 0644 agentspace_ca.pub          "$ca_pub"
-  install -m 0644 50-agentspace-ca.conf      "$ca_dropin"
-  install -m 0644 51-agentspace-logins.conf  "$logins_dropin"
-  if ! sshd -t; then
-    for f in "$ca_pub" "$ca_dropin" "$logins_dropin"; do
-      if [ -e "$backup/$(basename "$f")" ]; then cp -p "$backup/$(basename "$f")" "$f"; else rm -f "$f"; fi
-    done
-    echo "install.sh: sshd -t rejected the new SSH config; put the old files back and did not reload ssh.service" >&2
+  mkdir -p "${sshd_open%/*}"
+  put_file 0755 agentspace-sshd-restore "$sshd_restore"
+  if ! (umask 077 && : >>"$sshd_lock") || ! exec 9>>"$sshd_lock" || ! flock -w 60 9; then
+    echo "install.sh: the lock /run/agentspace-sshd.lock could not be had within 60 seconds, so no sshd file was changed; the process that has it: $(cat "$sshd_lock"); look at it with ps -fp, end it if it hangs, and sync again" >&2
     exit 1
   fi
-  for f in "$ca_pub" "$ca_dropin" "$logins_dropin"; do
-    name=$(basename "$f")
-    if [ ! -e "$backup/$name" ] || ! cmp -s "$backup/$name" "$f"; then changed=yes; fi
-  done
-  if [ "$changed" = yes ]; then
-    sshd_keep
-    kept_state="kept now"
-  elif [ -f "$sshd_kept/absent" ]; then
-    kept_state="kept earlier"
-  else
-    kept_state="none kept yet"
-  fi
-  systemctl reload ssh.service
+  echo "$$" >"$sshd_lock"
+  # A signal is not heard until the change has ended, by none of the programs of the step either.
+  trap '' HUP INT TERM
+  sshd_new=$(mktemp -d)
+  : >"$sshd_new/absent"
+  install -m 0644 agentspace_ca.pub 50-agentspace-ca.conf 51-agentspace-logins.conf "$sshd_new/"
+  "$sshd_restore" --change "$sshd_new" || exit 1
   # A failing sshd -T -C goes through the same failure path, which set -e alone would skip; $? is
   # the substitution's exit status, read before sshd_check_failed runs.
-  settings=$(sshd -T -C "$sshd_settings_for") || sshd_check_failed "install.sh: sshd -T -C exited $?; sshd's effective settings could not be read"
+  settings=$(timeout -s KILL 3 sshd -T -C "$sshd_settings_for") || sshd_check_failed "install.sh: sshd -T -C exited $?; sshd's effective settings could not be read"
   effective=$(grep -Ei '^(trustedusercakeys|permitrootlogin) ' <<<"$settings" | sort | tr '\n' ' ') || true
   if [ "$effective" != "permitrootlogin no trustedusercakeys $ca_pub_name " ]; then
     sshd_check_failed "install.sh: sshd reports '$effective'; another setting overrides 50-agentspace-ca.conf"
@@ -1016,6 +962,9 @@ install_sshd() {
   if [ "$effective" != "allowusers ubuntu " ]; then
     sshd_check_failed "install.sh: sshd reports '$effective'; another setting overrides 51-agentspace-logins.conf"
   fi
+  kept_state=$("$sshd_restore" --keep)
+  trap - HUP INT TERM
+  exec 9>&-
   echo "Installed: SSH trusts the agentspace CA ($(ssh-keygen -l -f "$ca_pub" | cut -d' ' -f2)), root login closed"
   echo "Installed: 127.0.0.1 exempt from sshd penalties, login grace time 30 seconds"
   echo "Installed: a session whose client has gone is dropped about 90 seconds after it goes quiet (probe every 15 seconds, 5 unanswered)"

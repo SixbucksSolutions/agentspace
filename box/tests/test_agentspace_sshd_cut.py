@@ -1,0 +1,333 @@
+"""Every place where a run that changes the sshd files can be cut off, and what the next run finds (#0672).
+
+A run of install.sh's sshd step, or of agentspace-sshd-restore, is ended before and after each program that it starts: by a
+kill of the whole group, as a power cut or the end of an ssh session leaves it, and by a signal to one process or to the
+group, which a program may answer. Then one of the two runs again. THE ONE RULE is held against each: the live files are one
+whole set, never a mix, and the kept set is another.
+
+Everything is in throwaway folders. The programs are wrapped by one that counts, and each run is a session of its own, so
+that a kill reaches nothing else.
+"""
+
+import collections
+import concurrent.futures
+import os
+import shutil
+import subprocess
+import tempfile
+import unittest
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+SYSTEM = os.path.join(HERE, "..", "system")
+PUB, CA, LOGINS = NAMES = ("agentspace_ca.pub", "50-agentspace-ca.conf", "51-agentspace-logins.conf")
+SETTINGS = """permitrootlogin no
+trustedusercakeys /etc/ssh/agentspace_ca.pub
+clientalivecountmax 5
+clientaliveinterval 15
+logingracetime 30
+persourcepenaltyexemptlist 127.0.0.1
+acceptenv LANG
+acceptenv AGENTSPACE_NO_PROOF
+allowusers ubuntu
+"""
+# Counts the call, and ends the run at the asked one: b before it and a after it, by KILL to all of the run; p by TERM to the
+# run's first process alone, and g by TERM to its group, both as the call begins. The run is a session of its own, whose
+# number is its first process's, and `timeout` puts what it runs in a group of its own.
+WRAP = """#!/bin/bash
+d={d} name=${{0##*/}}
+read -r n <$d/count; n=$((n + 1)); echo $n >$d/count
+printf '%s %s\\n' "$name" "$*" >>$d/steps
+read -r at <$d/at; read -r run <$d/run
+if [ "$at" = "b$n" ]; then kill -KILL -- -$run; kill -KILL 0; fi
+if [ "$at" = "p$n" ]; then kill -TERM $run; fi
+if [ "$at" = "g$n" ]; then kill -TERM -- -$run; fi
+if [ -x "$d/stub/$name" ]; then "$d/stub/$name" "$@"; rc=$?; else "/usr/bin/$name" "$@"; rc=$?; fi
+if [ "$at" = "a$n" ]; then kill -KILL -- -$run; kill -KILL 0; fi
+exit $rc
+"""
+STUBS = {
+    # A set with the word REFUSED in it is one that sshd does not take.
+    "sshd": """root=$AGENTSPACE_SSHD_ROOT
+if [ ! -d "$root/run/sshd" ]; then exit 255; fi
+if [ "$1" = -T ]; then /usr/bin/cat $d/settings; exit 0; fi
+if /usr/bin/grep -qs REFUSED "$root/etc/ssh/agentspace_ca.pub" "$root"/etc/ssh/sshd_config.d/*.conf; then exit 1; fi""",
+    # What ssh.service runs with is what is live at its last reload.
+    "systemctl": """root=$AGENTSPACE_SSHD_ROOT
+case "$*" in
+  *MainPID*) echo 4242 ;;
+  *ExecStart*) echo '{ path=/usr/sbin/sshd ; argv[]=/usr/sbin/sshd -D $SSHD_OPTS ; ignore_errors=no }' ;;
+  reload-or-restart*) /usr/bin/cat "$root/etc/ssh/agentspace_ca.pub" "$root"/etc/ssh/sshd_config.d/*.conf >$d/running 2>/dev/null ;;
+esac
+exit 0""",
+    "dpkg-query": "exit 1",
+    "apt-get": "exit 97",
+}
+WRAPPED = ("mv", "cp", "ln", "rm", "install", "sync", "mkdir", "mktemp", "cmp", "flock", *STUBS)
+
+
+class Host:
+    """A throwaway host: its live files say `old`, its kept set `kept`, and the staged ones `new`."""
+
+    key = ""
+
+    def __init__(self, folder, old=NAMES, kept=None, staged="new", mark="", old_mark="", settings=SETTINGS):
+        self.top = tempfile.mkdtemp(prefix="host-", dir=folder)
+        self.root, self.d, self.bin, self.system = (os.path.join(self.top, n) for n in ("root", "d", "bin", "system"))
+        self.state = self.root + "/var/lib/agentspace"
+        self.kept, self.open = self.state + "/sshd-previous", self.state + "/sshd-open"
+        folders = ("etc/ssh/sshd_config.d", "var/lib/agentspace", "run/sshd", "proc/4242", "usr/local/sbin")
+        for p in (self.d + "/stub", self.bin, self.system, self.top + "/tmp", *(self.root + "/" + f for f in folders)):
+            os.makedirs(p)
+        for name, text in STUBS.items():
+            self.write(self.d + "/stub/" + name, "#!/bin/bash\nd=" + self.d + "\n" + text + "\n", 0o755)
+        for name in WRAPPED:
+            self.write(self.bin + "/" + name, WRAP.format(d=self.d), 0o755)
+        self.write(self.d + "/settings", settings)
+        self.write(self.root + "/proc/4242/cmdline", "sshd: /usr/sbin/sshd -D [listener] 0 of 10-100 startups")
+        for name in ("install.sh", "agentspace-sshd-restore"):
+            shutil.copyfile(os.path.join(SYSTEM, name), self.system + "/" + name)
+        self.restore = self.root + "/usr/local/sbin/agentspace-sshd-restore"
+        shutil.copyfile(self.system + "/agentspace-sshd-restore", self.restore)
+        os.chmod(self.restore, 0o755)
+        self.stage("old", old_mark)
+        for name in old:
+            shutil.copyfile(self.system + "/" + name, self.live(name))
+        self.stage(staged, mark)
+        if kept is not None:
+            os.mkdir(self.kept, 0o700)
+            for name in kept:
+                self.write(self.kept + "/" + name, "kept " + name + "\n")
+            self.write(self.kept + "/absent", "".join(n + "\n" for n in NAMES if n not in kept))
+
+    def write(self, path, text, mode=0o644):
+        with open(path, "w") as fh:
+            fh.write(text)
+        os.chmod(path, mode)
+
+    def stage(self, word, mark=""):
+        """Puts files that say the word where install.sh reads its own."""
+        self.write(self.system + "/" + PUB, self.key + " " + word + "\n")
+        for name in (CA, LOGINS):
+            self.write(self.system + "/" + name, word + " " + name + " " + mark + "\n")
+
+    def live(self, name):
+        return self.root + "/etc/ssh/" + ("" if name == PUB else "sshd_config.d/") + name
+
+    def run(self, what, at=""):
+        """Runs `install` or `restore`, ended at the point `at`; its exit status."""
+        self.write(self.d + "/count", "0\n")
+        self.write(self.d + "/steps", "")
+        self.write(self.d + "/at", at + "\n")
+        program = self.system + "/install.sh" if what == "install" else self.restore
+        r = subprocess.run(
+            ["/bin/bash", "-c", 'echo $$ >"$1"; exec /bin/bash "$2"', "-", self.d + "/run", program],
+            env={
+                "PATH": self.bin + ":/usr/bin:/bin",
+                "HOME": self.top,
+                "TMPDIR": self.top + "/tmp",
+                "LC_ALL": "C",
+                "AGENTSPACE_SSHD_ROOT": self.root,
+                "AGENTSPACE_INSTALL_ONLY": "sshd",
+                "AGENTSPACE_INSTALL_WARNINGS": self.top + "/warnings",
+            },
+            cwd=self.top,
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            errors="replace",
+            timeout=60,
+            start_new_session=True,
+        )
+        self.err = r.stderr
+        return r.returncode
+
+    def steps(self):
+        with open(self.d + "/steps") as fh:
+            return fh.read().splitlines()
+
+    @staticmethod
+    def word(path):
+        """The word that a file says, or `-` when it is not there."""
+        if not os.path.exists(path):
+            return "-"
+        with open(path) as fh:
+            words = fh.read().split()
+        found = [w for w in ("old", "kept", "newer", "new") if w in words]
+        return found[0] if found else "cut"
+
+    def files(self):
+        return "/".join(self.word(self.live(n)) for n in NAMES)
+
+    def kept_files(self):
+        if not os.path.isdir(self.kept):
+            return "none"
+        with open(self.kept + "/absent") as fh:
+            absent = fh.read().split()
+        return "/".join("-" if n in absent else self.word(self.kept + "/" + n) for n in NAMES)
+
+    def running(self):
+        """The words that ssh.service runs with, or `none` when nothing reloaded it."""
+        if not os.path.exists(self.d + "/running"):
+            return "none"
+        with open(self.d + "/running") as fh:
+            words = fh.read().split()
+        return "+".join(w for w in ("old", "kept", "newer", "new") if w in words)
+
+    def left(self):
+        """What a run left: an open change, or a file or folder on its way."""
+        names = [f for f in os.listdir(self.state) if f != "sshd-previous"]
+        for folder in (self.root + "/etc/ssh", self.root + "/etc/ssh/sshd_config.d"):
+            names += [f for f in os.listdir(folder) if f not in (*NAMES, "sshd_config.d")]
+        return ",".join(sorted(names)) or "nothing"
+
+
+OLD, KEPT, NEW, NEWER = ("/".join([w] * 3) for w in ("old", "kept", "new", "newer"))
+NO_LOGINS = "old/old/-"
+KEPT_NO_LOGINS = "kept/kept/-"
+OTHER_DROP_IN = SETTINGS.replace("allowusers ubuntu", "allowusers daemon")
+
+
+class CutBase(unittest.TestCase):
+    """Ends one run at every point, and looks at what the next ones leave."""
+
+    @classmethod
+    def setUpClass(cls):
+        if os.geteuid() == 0:
+            raise unittest.SkipTest("MUST NOT run as root: a step that left the seam would reach the real sshd files")
+        cls.folder = tempfile.mkdtemp(prefix="sshd-cut-")
+        cls.addClassCleanup(shutil.rmtree, cls.folder, ignore_errors=True)
+        key = os.path.join(cls.folder, "key")
+        subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-C", "test", "-f", key], check=True)
+        with open(key + ".pub") as fh:
+            Host.key = fh.read().strip()
+
+    def every(self, first, then, allowed, kinds="ba", **host):
+        """Ends `first` at every point and runs each of `then`, `newer` and `old` being an install of files that say so. The
+        live files, the kept set and the last exit status MUST be one of `allowed`, and nothing is left beside them. ssh.service runs with the files that are live, or was
+        never reloaded. `refused` in `then` is an install of files that sshd does not take."""
+        whole = Host(self.folder, **host)
+        whole.run(first)
+        points = [k + str(i + 1) for i in range(len(whole.steps())) for k in kinds]
+        self.assertGreater(len(points), 20, "the run was seen")
+
+        def one(at):
+            h = Host(self.folder, **host)
+            try:
+                h.run(first, at)
+                step = h.steps()[-1].replace(h.root, "")
+                rc = 0
+                for what in then:
+                    if what in ("newer", "old"):
+                        h.stage(what)
+                    if what == "refused":
+                        h.stage("newer", "REFUSED")
+                    rc = h.run("restore" if what == "restore" else "install")
+                right = (h.files(), h.kept_files(), rc) in allowed and h.left() == "nothing"
+                right = right and h.running() in ("none", h.files().split("/")[0])
+                return right, (h.files(), h.kept_files(), rc, h.running(), h.left()), at + " " + step, h.err[-300:]
+            finally:
+                shutil.rmtree(h.top, ignore_errors=True)
+
+        with concurrent.futures.ThreadPoolExecutor(8) as pool:
+            got = list(pool.map(one, points))
+        ends = dict(collections.Counter(g[1] for g in got))
+        if os.environ.get("AGENTSPACE_CUT_SHOW"):
+            print("\n%s then %s, %d points: %s" % (first, "+".join(then), len(got), ends))
+        self.assertEqual([g[1:] for g in got if not g[0]], [], "of %d points; all ends: %s" % (len(got), ends))
+
+
+class InstallCut(CutBase):
+    """An install is killed, on a host with a kept set."""
+
+    def test_then_a_restore(self):
+        # Before the change is open, the restore goes back to the kept set; while it is, to the files from right before.
+        self.every("install", ["restore"], {(OLD, KEPT, 0), (KEPT, KEPT, 0), (OLD, OLD, 0)}, kept=NAMES)
+
+    def test_then_an_install(self):
+        self.every("install", ["install"], {(NEW, OLD, 0)}, kept=NAMES)
+
+    def test_then_an_install_of_newer_files(self):
+        self.every("install", ["newer"], {(NEWER, OLD, 0), (NEWER, NEW, 0)}, kept=NAMES)
+
+    def test_then_an_install_of_the_old_files(self):
+        # ssh.service may run with the new files by then, so a run that finds nothing to change reloads it all the same.
+        self.every("install", ["old"], {(OLD, KEPT, 0), (OLD, NEW, 0)}, kept=NAMES)
+
+    def test_then_an_install_of_files_that_sshd_refuses(self):
+        self.every("install", ["refused"], {(OLD, KEPT, 1), (NEW, OLD, 1)}, kept=NAMES)
+
+
+class InstallCutWithAMissingFile(CutBase):
+    """An install is killed on a host that never had one of the files, and has no kept set."""
+
+    def test_then_a_restore(self):
+        allowed = {(NO_LOGINS, "none", 1), (NO_LOGINS, "none", 0), (NO_LOGINS, NO_LOGINS, 0)}
+        self.every("install", ["restore"], allowed, old=(PUB, CA))
+
+    def test_then_an_install(self):
+        self.every("install", ["install"], {(NEW, NO_LOGINS, 0)}, old=(PUB, CA))
+
+    def test_then_an_install_of_newer_files_and_a_restore(self):
+        allowed = {(NO_LOGINS, NO_LOGINS, 0), (NEW, NEW, 0)}
+        self.every("install", ["newer", "restore"], allowed, old=(PUB, CA))
+
+
+class RestoreCut(CutBase):
+    """A restore is killed."""
+
+    def test_then_an_install(self):
+        self.every("restore", ["install"], {(NEW, OLD, 0), (NEW, KEPT, 0)}, kept=NAMES)
+
+    def test_then_a_restore(self):
+        self.every("restore", ["restore"], {(KEPT, KEPT, 0)}, kept=NAMES)
+
+    def test_with_a_file_that_the_kept_set_names_absent(self):
+        self.every("restore", ["restore"], {(KEPT_NO_LOGINS, KEPT_NO_LOGINS, 0)}, kept=(PUB, CA))
+
+    def test_with_a_file_that_the_kept_set_names_absent_then_an_install(self):
+        self.every("restore", ["install"], {(NEW, OLD, 0), (NEW, KEPT_NO_LOGINS, 0)}, kept=(PUB, CA))
+
+
+class FailedChecksCut(CutBase):
+    """An install whose files are refused, or whose check fails, is killed, its own way back among it."""
+
+    def test_a_failed_check_then_an_install(self):
+        self.every("install", ["install"], {(OLD, KEPT, 1)}, kept=NAMES, settings=OTHER_DROP_IN)
+
+    def test_a_failed_check_then_a_restore(self):
+        allowed = {(OLD, KEPT, 0), (KEPT, KEPT, 0)}
+        self.every("install", ["restore"], allowed, kept=NAMES, settings=OTHER_DROP_IN)
+
+    def test_new_files_that_sshd_refuses_then_a_restore(self):
+        self.every("install", ["restore"], {(OLD, "none", 0), (OLD, "none", 1)}, mark="REFUSED")
+
+    def test_old_files_that_sshd_refuses_are_never_kept(self):
+        self.every("install", ["install"], {(NEW, KEPT, 0)}, kept=NAMES, old_mark="REFUSED")
+
+    def test_old_files_that_sshd_refuses_then_a_restore(self):
+        self.every("install", ["restore"], {(KEPT, KEPT, 0)}, kept=NAMES, old_mark="REFUSED")
+
+
+class Signalled(CutBase):
+    """TERM comes to the first process of a run alone, or to its whole group. It ends the run before it changes anything, or
+    the run goes on to its end: none is left half way."""
+
+    def test_an_install_leaves_no_open_change(self):
+        self.every("install", [], {(OLD, KEPT, 0), (NEW, OLD, 0)}, kinds="pg", kept=NAMES)
+
+    def test_a_restore_leaves_no_open_change(self):
+        self.every("restore", [], {(OLD, KEPT, 0), (KEPT, KEPT, 0)}, kinds="pg", kept=NAMES)
+
+    def test_an_install_then_an_install(self):
+        self.every("install", ["install"], {(NEW, OLD, 0)}, kinds="pg", kept=NAMES)
+
+    def test_an_install_then_a_restore(self):
+        allowed = {(OLD, KEPT, 0), (KEPT, KEPT, 0), (OLD, OLD, 0)}
+        self.every("install", ["restore"], allowed, kinds="pg", kept=NAMES)
+
+    def test_a_restore_then_a_restore(self):
+        self.every("restore", ["restore"], {(KEPT, KEPT, 0)}, kinds="pg", kept=NAMES)
+
+
+if __name__ == "__main__":
+    unittest.main()

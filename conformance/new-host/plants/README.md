@@ -70,7 +70,8 @@ The plant table, rule by rule, with the cases that hold each plant, is in
 
 These are the plants of #0488 (E1.10-T01-S02; D181 H3, H4, H5, H7, the architect's rulings on the
 story's premise check, and the review's three fixes): `ss01` to `ss19`, each one edit to one file of
-`box/system`. Their cases are the `Sshd` classes of `box/tests/test_agentspace_install.py` and the
+`box/system`, those of the change of the files written anew for #0672, where one program makes it. Their
+cases are the `Sshd` classes of `box/tests/test_agentspace_install.py` and the
 classes of `box/tests/test_agentspace_sshd_restore.py`, each tagged in a comment of its body as above. They run on
 Linux alone, so they have no Windows verdict and `tag-results.ps1` does not read them.
 
@@ -95,16 +96,16 @@ Linux alone, so they have no Windows verdict and `tag-results.ps1` does not read
 | ss07-restore-no-putback | `box/system/agentspace-sshd-restore` | A kept file is not put back |
 | ss08-restore-reload-bad-t | `box/system/agentspace-sshd-restore` | A kept set that fails `sshd -t` is reloaded anyway |
 | ss09-restore-no-reload | `box/system/agentspace-sshd-restore` | `ssh.service` is not reloaded |
-| ss10-kept-on-no-change | `box/system/install.sh` | The kept set is rewritten by a run that changed none of the three files |
-| ss11-kept-before-sshd-t | `box/system/install.sh` | The kept set is written before `sshd -t` |
-| ss12-no-txn-rollback | `box/system/install.sh` | A failed `sshd -t` does not put the files back |
+| ss10-kept-on-no-change | `box/system/agentspace-sshd-restore` | The kept set is rewritten by a run that changed none of the three files |
+| ss11-kept-before-sshd-t | `box/system/agentspace-sshd-restore` | The kept set is written before `sshd -t` |
+| ss12-no-txn-rollback | `box/system/agentspace-sshd-restore` | A failed `sshd -t` does not put the files back |
 | ss13-no-listener-check | `box/system/install.sh` | The running listener's command line is not checked |
 | ss14-execstart-fail-restores | `box/system/install.sh` | A failed `ExecStart` check runs the restore |
-| ss15-kept-not-replaced | `box/system/install.sh` | The old kept folder is not renamed aside, so the new set is moved into it |
+| ss15-kept-not-replaced | `box/system/agentspace-sshd-restore` | The old kept folder is not renamed aside, so the new set is moved into it |
 | ss16-no-allowusers-check | `box/system/install.sh` | The `allowusers` check is removed |
 | ss17-restore-on-no-change | `box/system/install.sh` | A failed `sshd -T -C` check puts the kept set back on a run that changed no sshd file (`kept earlier`) |
 | ss18-tc-exit-silent | `box/system/install.sh` | An `sshd -T -C` that exits non-zero ends the step silently under `set -e`, with no message and no restore |
-| ss19-kept-old-left | `box/system/install.sh` | The old kept set, renamed aside to `sshd-previous.old`, is not removed |
+| ss19-kept-old-left | `box/system/agentspace-sshd-restore` | The old kept set, renamed aside to `sshd-previous.old`, is not removed |
 
 ## The plants of E1.13-T01-S01 (#0511)
 

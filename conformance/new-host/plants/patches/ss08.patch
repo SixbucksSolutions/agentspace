@@ -1,12 +1,12 @@
 diff --git a/box/system/agentspace-sshd-restore b/box/system/agentspace-sshd-restore
 --- a/box/system/agentspace-sshd-restore
 +++ b/box/system/agentspace-sshd-restore
-@@ -80,7 +80,7 @@
-   echo "agentspace-sshd-restore: the kept sshd files could not be put in place; put back the files that were there and did not reload ssh.service" >&2
-   exit 1
- fi
--if ! sshd -t; then
-+if ! { sshd -t || true; }; then
-   put_back
-   echo "agentspace-sshd-restore: sshd -t rejected the kept sshd files; put back the files that were there and did not reload ssh.service" >&2
-   exit 1
+@@ -203,7 +203,7 @@
+ # The same files are put in place too, for their mode and owner, and need no way back.
+ if [ "$same" = no ] && ! open_change "$mark"; then undo "the sshd files that are there could not be saved first" "nothing was changed"; fi
+ if ! put_set "$set"; then undo "$which could not be put in place"; fi
+-if ! sshd_takes; then undo "sshd -t rejected $which"; fi
++if ! { sshd_takes || true; }; then undo "sshd -t rejected $which"; fi
+ rc=0
+ reload || rc=$?
+ if [ "$what" = --change ]; then

@@ -1,12 +1,12 @@
-diff --git a/box/system/install.sh b/box/system/install.sh
---- a/box/system/install.sh
-+++ b/box/system/install.sh
-@@ -831,7 +831,7 @@
-     name=$(basename "$f")
-     if [ ! -e "$backup/$name" ] || ! cmp -s "$backup/$name" "$f"; then changed=yes; fi
-   done
--  if [ "$changed" = yes ]; then
-+  if true; then
-     sshd_keep
-     kept_state="kept now"
-   elif [ -f "$sshd_kept/absent" ]; then
+diff --git a/box/system/agentspace-sshd-restore b/box/system/agentspace-sshd-restore
+--- a/box/system/agentspace-sshd-restore
++++ b/box/system/agentspace-sshd-restore
+@@ -201,7 +201,7 @@
+ fi
+ 
+ # The same files are put in place too, for their mode and owner, and need no way back.
+-if [ "$same" = no ] && ! open_change "$mark"; then undo "the sshd files that are there could not be saved first" "nothing was changed"; fi
++if ! open_change "$mark"; then undo "the sshd files that are there could not be saved first" "nothing was changed"; fi
+ if ! put_set "$set"; then undo "$which could not be put in place"; fi
+ if ! sshd_takes; then undo "sshd -t rejected $which"; fi
+ rc=0
