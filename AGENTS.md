@@ -1031,6 +1031,11 @@ D127's per-agent figure; Terry left the choice of option (a) to the architect.
   remember my time literally is money."). Between two sizes that both fit, the one that keeps
   agents fast SHOULD be taken over a saving of a few cents an hour, such as `c9g.large` (2 vCPUs,
   4 GiB) over `m9g.medium` (1 vCPU, 4 GiB) for the resident architect.
+  - **Every release plan MUST have in it all the AWS resources that make its wall-clock time as short as it can be, and stay prudent** (Terry, standing order, 2026-12-29: "I want to be aggressive on optimization of wall clock time but bounded. AWS went for frugal and that is further than I want to go. I want prudent not frugal,
+    err on time >> money", where ">>" is "1+ order of magnitude more important").
+    - **The layout MUST ask for them before the key is turned,** and MUST say what sets the pace and what more would buy, from measured times.
+    - **Terry SHOULD be the long pole:** no work MAY wait for a machine that money could have had there in time.
+    - **Reckless is what buys no time:** a machine past the point where the longest single piece sets the end, or one that runs with nothing to do. It MUST NOT be asked for.
   - **Room for bursts counts as speed** (Terry, 2026-12-23, 8:42am Eastern, during v1.13-T01, asked by
     the architect about `l` against `xl`: "an extra $0.25 an hour for burst capacity > 8 is totes worth
     it"). Its six dev leads averaged 6.6 of 16 cores busy from 8:30am to 8:40am, with bursts of 8 to 10.

@@ -728,6 +728,8 @@ deliberately red tests green.** A dev lead's brief carries these.
 
 **Terry, 2026-12-28, during v1.17-T01, asked for this as a general guideline:** "high value-add application of AWS resources to reduce time to prod". What he described is a big fleet of `windows/amd64`, `linux/arm64` and `linux/amd64` hosts that is turned up and down as the dev leads have work ready for it. Every release SHOULD be planned this way (D235). The rules:
 
+**The bound, standing order of 2026-12-29** (Terry: "prudent not frugal, err on time >> money"): buy every resource that shortens the wall clock, and none that does not. AGENTS.md, "Sizing a host before it runs agents", has it whole.
+
 1. **Find what the work waits on, and buy that alone** (D221 Z7). The layout MUST name it from measured times, not from a guess. Nothing is added to what stands idle.
 2. **Size the fleet by the longest single piece.** Add up the measured minutes of every file, and divide by the longest file's: past that many hosts, nothing ends sooner. The layout SHOULD ask for about that number, and SHOULD show the sum. A file that takes far longer than the rest is a reason to split the file, not to add hosts.
    **Go wide and short** (Terry, 2026-12-28, D237: "I'm good with test fleet sizes into the hundreds of hosts"): the longest file is cut into parts by case, one part to a host, until a whole run ends in minutes. **A `windows/amd64` `xl` runs eight files at a time** with no failure from the load (D238 T4), so the fleet is as many hosts as the parts divided by eight, and is counted again for the runs that a turn makes at once.
