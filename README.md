@@ -839,7 +839,7 @@ for**, as in `agentspace - project: swimcoach - Linux/arm64 - #0553`, and has th
 - **With no such lease it is the host's number**, as in `agentspace - project: swimcoach - Linux/arm64 - host-001`, the one
   a session connects by, `host-001.<project>.project.agentspace`.
 - **The project is the host's own, or from v1.20 the one a lease on it was made `--for`** (#0664; D248). A throwaway host is
-  a project of its own to the programs, so **each lease of one MUST be given both**, as in `--for agentspace --label
+  a project of its own to the programs, so **each lease of agentspace's own throwaway hosts MUST be given both**, as in `--for agentspace --label
   0660-win-11`, and its host reads `agentspace - project: agentspace - Win/amd64 - #0660-win-11`.
 
 - **It is set after each deploy, and each time a lease becomes `ready`.** A host that has had neither since v1.15 was

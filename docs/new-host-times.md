@@ -59,6 +59,9 @@ $N retire <host> ...
 ```
 
 - `size`, `restart` and `update` stop the host first and wait until AWS says `stopped`, so that each time begins at one place.
+- `update` to a commit older than v1.20 is refused for a host that has had a lease with `--for`, before the host is stopped: that
+  commit's programs could not read the host's leases, nor retire it ([state.md, What `for` adds](state.md#what-for-adds)).
+  `--against <old>` has no such limit, since each host has leases of its own.
 - `script` runs bash on Linux, PowerShell 7 on Windows, 5.1 on a bare host. Its output is masked, and its exit is the script's.
 - Exit 0 is all done, 1 a host failed, 2 refused with nothing done, 3 no answer in time.
 

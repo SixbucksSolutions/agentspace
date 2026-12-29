@@ -291,7 +291,13 @@ def read(name, default):
 
 
 def held():
-    return read("leases.json", {"leases": []})["leases"]
+    leases = read("leases.json", {"leases": []})["leases"]
+    if any("for" in x for x in leases) and conf.get("help", {}).get(COMMIT[:1], "for") != "for":
+        # As a program does that was built before #0664 (docs/state.md, What `for` adds), whatever it is asked to do.
+        print(json.dumps({"code": "internal", "message": "The lease records could not be read: the state file is not valid."}),
+              file=sys.stderr)
+        sys.exit(1)
+    return leases
 
 
 def write(name, value):
@@ -428,7 +434,8 @@ elif ARGS[:2] == ["lease", "create"]:
     write("disks.json", [ARGS[n + 1].split(":")[0] for n, x in enumerate(ARGS) if x == "--disk"])
     log(platform, steps())
     leases = held()
-    leases.append({"id": str(len(leases)), "state": "pending" if conf.get("pending_first") else "ready"})
+    leases.append({"id": str(len(leases)), "state": "pending" if conf.get("pending_first") else "ready"}
+                  | ({"for": option("--for")} if "--for" in ARGS else {}))
     write("leases.json", {"version": 0, "leases": leases})
     print(json.dumps(leases[-1]))
 else:
@@ -1277,7 +1284,7 @@ class LeaseNames(Lab):
         self.assertEqual(self.asked(win), [flags(win)])
         self.assertEqual(flags(gpu), {"--for": "agentspace", "--label": "%s-gpu-01a" % CARD})
         self.assertEqual(self.said_of_the_name(self.read(relay.log), *said), [], "There is nothing to say of the name")
-        self.assertEqual(len(self.lines("helps.jsonl")), 6, "The help was not read once before each lease")
+        self.assertEqual(len(self.lines("helps.jsonl")), 7, "The help was not read before each lease, and before an update's stop")
 
     def test_name_two_hosts_of_one_job_each_get_their_own_letter(self):
         self.relay()
@@ -1297,11 +1304,25 @@ class LeaseNames(Lab):
         self.assertFalse([line for line in of_name if ARM + ":" in line], "The host with the newer CLI is named too")
         self.conf(help={"b": "old"})
         mark = len(self.read(relay.log))
-        code, text = self.ec2("update", ARM, "--commit", OLD)
+        code, text = self.ec2("update", ARM_B, "--commit", OLD)
         self.assertEqual(code, 0, text)
-        self.assertEqual(self.asked(ARM)[-1], {})
+        self.assertEqual(self.asked(ARM_B)[-1], {})
         self.assertTrue(self.said_of_the_name(text, self.read(relay.log)[mark:]),
                         "Nothing says that the name in EC2 will not be whole")
+
+    def test_name_an_update_to_programs_that_could_not_read_the_hosts_leases_is_refused_and_it_still_retires(self):
+        self.relay()
+        self.make()
+        for kind in ("label", "old"):
+            self.conf(help={"b": kind})
+            began = len(self.lines("calls.jsonl"))
+            code, text = self.ec2("update", ARM, "--commit", OLD)
+            self.assertEqual(code, 1, text)
+            self.assertIn("older than v1.20", text)
+            self.assertEqual([c for c in self.lines("calls.jsonl")[began:] if c["args"][:1] in (["lease"], ["down"])], [],
+                             "The host was stopped, or asked for a lease")
+        self.assertEqual(self.ec2("restart", ARM)[0], 0, "It is no longer worked by the commit that it had")
+        self.assertEqual(self.ec2("retire", ARM)[0], 0)
 
     def test_name_a_help_that_cannot_be_read_fails_its_host_and_asks_for_no_lease(self):
         self.relay()
