@@ -579,7 +579,7 @@ try {
 } finally {
   [Environment]::CurrentDirectory = $savedCwd
   if ($lab) {
-    try { Clear-PvCleanup -Lab $lab } catch { }
+    try { Clear-PvCleanup } catch { }
     Remove-ConformanceHome -ConformanceHome $lab
   }
 }
@@ -751,7 +751,7 @@ try {
   Write-ConformanceResult -Name 'test-label.ps1: The check of a ticket and a word ran to its end without an unexpected error' -Status FAIL -Reason "$(ConvertTo-ConformanceMasked $_.Exception.Message) at line $($_.InvocationInfo.ScriptLineNumber)"
 } finally {
   if ($lab) {
-    try { Clear-PvCleanup -Lab $lab } catch { }
+    try { Clear-PvCleanup } catch { }
     Remove-ConformanceHome -ConformanceHome $lab
   }
 }

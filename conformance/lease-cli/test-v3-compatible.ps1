@@ -522,7 +522,7 @@ try {
 } finally {
   [Environment]::CurrentDirectory = $savedCwd
   if ($lab) {
-    try { Clear-PvCleanup -Lab $lab } catch { }
+    try { Clear-PvCleanup } catch { }
     Remove-ConformanceHome -ConformanceHome $lab
   }
 }
