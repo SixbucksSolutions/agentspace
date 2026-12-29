@@ -613,6 +613,7 @@ mod tests {
             class: None,
             memory_gib: None,
             disks: Vec::new(),
+            for_project: None,
             label: None,
             touched_at: None,
             id: format!("00000000-0000-4000-8000-{:012x}", alias.len()),

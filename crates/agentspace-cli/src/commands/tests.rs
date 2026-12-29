@@ -348,6 +348,7 @@ fn record(id: &str, state: &str, driver: Option<&str>) -> Record {
         class: None,
         memory_gib: None,
         disks: Vec::new(),
+        for_project: None,
         label: None,
         touched_at: None,
         id: id.to_owned(),
@@ -1284,6 +1285,8 @@ mod gpu;
 
 /// The lease CLI's `--class` (E1.15-T02-S12, #0574).
 mod class;
+/// The lease CLI's `--for` (#0664).
+mod for_project;
 /// The project check (E1.13-T01-S07, #0515).
 mod known_project;
 /// The lease CLI's `--label` (E1.15-T02-S15, #0586).

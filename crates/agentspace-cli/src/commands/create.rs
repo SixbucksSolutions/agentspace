@@ -52,6 +52,9 @@ struct Request {
     /// The disks each `--disk` asked for, in line order, at most 4 and each name once, by a name and a
     /// size alone (lease-api.md, `create`; D219 N1, D230 X2). They go with every other flag.
     disks: Vec<Disk>,
+    /// The project `--for` says the lease's host is for, normalized, or `None` without it (lease-api.md,
+    /// `create`; D248). It goes with every other flag, is not looked up, and no driver is told it.
+    for_project: Option<String>,
     /// What `--label` says the lease's host is for, normalized, or `None` without it (lease-api.md,
     /// `create`; D210 Y9). It goes with every other flag. No driver is told it.
     label: Option<String>,
@@ -162,8 +165,8 @@ const PLAN_LARGEST_SIZE: &str = "xl";
 /// apply", step 2; pins P13 and P20): the forms of project, platform and profile; the `--plan` file
 /// read and checked; the forms of board, epic and turn; size, then the GPU (D206 G1) or the class (D206
 /// G4c), which are never both given, then the memory, each disk in line order and a disk named twice
-/// (D217), then the label (D210 Y9), then the TTL's form and range; the board read; and `--turn` matched against the plan. A line with none of `--board`, `--epic` and
-/// `--turn` is so checked in v1's order. The plan is read, and the board too, here, before
+/// (D217), then whom the host is for (D248) and the label (D210 Y9), then the TTL's form and range; the board
+/// read; and `--turn` matched against the plan. A line with none of `--board`, `--epic` and `--turn` is so checked in v1's order. The plan is read, and the board too, here, before
 /// `create` waits for any other command and before it reads the lease records (pin P28;
 /// Concurrency and atomicity).
 fn request(
@@ -212,6 +215,9 @@ fn request(
         .map(|v| check_value(v, "memory", agentspace_values::memory))
         .transpose()?;
     let disks = disks(cmd, &platform)?;
+    let for_project = flag(cmd, "for")
+        .map(|v| check_value(v, "for", agentspace_values::for_project))
+        .transpose()?;
     let label = flag(cmd, "label")
         .map(|v| check_value(v, "label", agentspace_values::label))
         .transpose()?;
@@ -271,6 +277,7 @@ fn request(
         class,
         memory_gib,
         disks,
+        for_project,
         label,
         ttl_seconds,
         plan: planned,
@@ -417,7 +424,9 @@ fn record_of(
         // and a resident one included (docs/state.md, What a lease's memory and disks add; D217 M4).
         memory_gib: req.memory_gib,
         disks: req.disks.clone(),
-        // The same for what the host is for (docs/state.md, What a label adds; D210 Y9).
+        // The same for whom the host is for, and what it is for (docs/state.md, What `for` adds, D248,
+        // and What a label adds, D210 Y9).
+        for_project: req.for_project.clone(),
         label: req.label.clone(),
         id: id.to_owned(),
         project: req.project.clone(),

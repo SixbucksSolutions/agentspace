@@ -1,0 +1,5 @@
+{
+  "code": "usage",
+  "message": "Option --for is given twice. Give it once.",
+  "field": "for"
+}

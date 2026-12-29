@@ -111,6 +111,7 @@ fn record(state: &str, project: &str, platform: &str, driver: Option<&str>, size
         class: None,
         memory_gib: None,
         disks: Vec::new(),
+        for_project: None,
         label: None,
         touched_at: None,
         id: "3f2a9c1e-5b7d-4a60-8c11-0d2e4f6a8b90".to_string(),

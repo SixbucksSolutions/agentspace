@@ -2279,6 +2279,7 @@ mod host_deploy_and_provision {
                 class: None,
                 memory_gib: None,
                 disks: Vec::new(),
+                for_project: None,
                 label: None,
                 touched_at: None,
                 id: format!("8d41b6a2-0c3e-4f57-a1d9-2e6b7c8f90{n:02x}"),
@@ -5450,6 +5451,20 @@ mod host_deploy_and_provision {
                     LEASE.replace("LABEL", "architect"),
                     NAMED.replace("host-001", "architect"),
                 ),
+                // Whom the lease says the host is for, in its own project's place (D248).
+                (
+                    LEASE.replace(
+                        "\"label\":\"LABEL\"",
+                        "\"for\":\"agentspace\",\"label\":\"#0660-win-11\"",
+                    ),
+                    NAMED
+                        .replace("project: example", "project: agentspace")
+                        .replace("host-001", "#0660-win-11"),
+                ),
+                (
+                    LEASE.replace("\"label\":\"LABEL\"", "\"for\":\"agentspace\""),
+                    NAMED.replace("project: example", "project: agentspace"),
+                ),
                 (LEASE.replace("\"label\":\"LABEL\",", ""), NAMED.to_string()),
                 ("not json".to_string(), other_tag_alone),
             ] {
@@ -8112,6 +8127,7 @@ mod host_deploy_and_provision {
                 class: None,
                 memory_gib: None,
                 disks: Vec::new(),
+                for_project: None,
                 label: None,
                 sized_for: None,
                 plan: None,
@@ -8551,6 +8567,7 @@ mod host_deploy_and_provision {
                 class: None,
                 memory_gib: None,
                 disks: Vec::new(),
+                for_project: None,
                 label: None,
                 touched_at: None,
                 id: "8d41b6a2-0c3e-4f57-a1d9-2e6b7c8f9001".to_string(),
@@ -9760,6 +9777,7 @@ mod host_deploy_and_provision {
                 class: None,
                 memory_gib: None,
                 disks: Vec::new(),
+                for_project: None,
                 label: None,
                 touched_at: None,
                 id: format!("8d41b6a2-0c3e-4f57-a1d9-2e6b7c8f90{n:02x}"),

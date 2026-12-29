@@ -599,6 +599,11 @@ fn create_usage_errors_ask_no_driver_and_write_nothing() {
         Some("disk"),
         Some(&msg_needs_value("disk", "create")),
     );
+    run(&["--project", "a", "--for"]).expect_error(
+        "usage",
+        Some("for"),
+        Some(&msg_needs_value("for", "create")),
+    );
     run(&["--project", "a", "--label"]).expect_error(
         "usage",
         Some("label"),
@@ -728,6 +733,19 @@ fn create_reports_the_first_bad_value_in_the_tables_order() {
             "invalid_value",
             "disk",
             msg_bad_disk_letter(" D:64"),
+        ),
+        // Whom the host is for after the disks and before the label (D248).
+        (
+            vec!["--project", "ok", "--for", "a_b", "--disk", " D:64"],
+            "invalid_value",
+            "disk",
+            msg_bad_disk_letter(" D:64"),
+        ),
+        (
+            vec!["--project", "ok", "--label", "#abc", "--for", " a_b"],
+            "invalid_value",
+            "for",
+            msg_bad_project(" a_b"),
         ),
         // The label after either, and before the TTL (D210 Y9).
         (

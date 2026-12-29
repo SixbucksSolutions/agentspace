@@ -448,6 +448,11 @@ fn a_flag_with_no_value_carries_the_flag_as_field() {
             &msg_needs_value("disk", "create"),
         ),
         case(
+            &["lease", "create", "--project", "x", "--for"],
+            Some("for"),
+            &msg_needs_value("for", "create"),
+        ),
+        case(
             &["lease", "create", "--project", "x", "--label"],
             Some("label"),
             &msg_needs_value("label", "create"),
@@ -569,6 +574,11 @@ fn a_flag_with_an_empty_value_carries_the_flag_as_field() {
             &["lease", "create", "--project", "x", "--disk="],
             Some("disk"),
             &msg_empty_value("disk", "create"),
+        ),
+        case(
+            &["lease", "create", "--project", "x", "--for="],
+            Some("for"),
+            &msg_empty_value("for", "create"),
         ),
         case(
             &["lease", "create", "--project", "x", "--label="],
@@ -742,6 +752,11 @@ fn a_flag_given_twice_carries_the_flag_as_field_whatever_case_each_is_in() {
             ],
             Some("disk"),
             "Option --disk is given more than 4 times. A lease asks for at most 4 disks.",
+        ),
+        case(
+            &["lease", "create", "--project=x", "--for=a", "--FOR=a"],
+            Some("for"),
+            &msg_twice("for"),
         ),
         case(
             &["lease", "create", "--project=x", "--label=5", "--LABEL=a"],

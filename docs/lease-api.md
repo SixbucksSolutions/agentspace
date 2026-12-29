@@ -8,7 +8,8 @@ exit code, and gives the `--help` text at every level word for word. The JSON sc
 [`schemas/`](../schemas) are part of this contract, except those under `schemas/v0/`,
 `schemas/v1/` and `schemas/v2/`, which are contract v0's, v1's and v2's ([Schemas](#schemas)).
 Where this page and a schema disagree, both are wrong and MUST be fixed together. What agentspace's
-v1.17 release changes within contract v3 is in
+v1.20 release changes within contract v3 is in
+[Changes in v1.20, within v3](#changes-in-v120-within-v3), what its v1.17 release changed in
 [Changes in v1.17, within v3](#changes-in-v117-within-v3), what its v1.16 release changed in
 [Changes in v1.16, within v3](#changes-in-v116-within-v3), what its v1.15 release changed in
 [Changes in v1.15, within v3](#changes-in-v115-within-v3), what its v1.14 release changed in
@@ -64,6 +65,7 @@ of the change.
 
 ## Contents
 
+- [Changes in v1.20, within v3](#changes-in-v120-within-v3)
 - [Changes in v1.17, within v3](#changes-in-v117-within-v3)
 - [Changes in v1.16, within v3](#changes-in-v116-within-v3)
 - [Changes in v1.15, within v3](#changes-in-v115-within-v3)
@@ -88,7 +90,7 @@ of the change.
 - [Values](#values): [lease ID](#lease-id), [project](#project), [platform](#platform),
   [profile](#profile), [plan](#plan) and [the plan block](#the-plan-block), [board](#board),
   [epic](#epic), [turn](#turn), [size](#size), [GPU](#gpu), [class](#class),
-  [memory](#memory), [disk](#disk), [label](#label), [TTL](#ttl),
+  [memory](#memory), [disk](#disk), [for](#for), [label](#label), [TTL](#ttl),
   [state filter](#state-filter), [repository](#repository)
 - [Profiles](#profiles): [agent-linux](#agent-linux), [agent-windows](#agent-windows)
 - [Commands](#commands): [`agentspace`](#agentspace), [`agentspace lease`](#agentspace-lease),
@@ -102,6 +104,27 @@ of the change.
 - [Versioning](#versioning)
 - [Hardening carried in](#hardening-carried-in)
 - [Open questions](#open-questions)
+
+## Changes in v1.20, within v3
+
+**agentspace's v1.20 release lets a lease say which project its host is for, and lets a label be a ticket with a word
+behind it** (E1.20-T00a-S03, #0664; D248), so a throwaway host's name in the console says whom it is for and what it is. The
+contract's version stays v3, and its schemas keep their `$id`s. **A command line without `--for` and without such a label,
+whose output holds no lease made with either, prints what v1.19 printed, to the byte**, but for the help of `create` and the
+message of a `--label` that is refused.
+
+| Change | Where | Could fail a v3 schema |
+|---|---|---|
+| `create --for <project>` says which project the lease's host is for, and goes with every other flag | [`create`](#agentspace-lease-create), [For](#for), [Command lines](#command-lines) | No: an input v3 refused |
+| `for`, a new member of the lease document, on every lease made with `--for`, in every state, and on no other | [Fields](#fields) | Yes: the lease and list schemas gain it in place, as `label`. Only a caller that reads a lease made with `--for` can receive it |
+| `for`, a new member of the `create` request document, beside any other | [`create`](#agentspace-lease-create), [Schemas](#schemas) | No: an input v3 refused |
+| `for`, a new value of the error document's `field`, of `usage` and `invalid_value` alone, with no new case in which `usage` carries `field` | [Exit codes and errors](#exit-codes-and-errors) | Yes: the error schema gains it in place, as `label`. Only a command line with `--for` can receive it |
+| `--label` takes a ticket with `-` and a word behind it, as in `0660-win-11`, and the message for any other value says so | [Label](#label), [Messages](#messages) | Yes: `label` has a form more in the lease and list schemas. Only a caller that reads a lease made with such a label can receive it |
+| `create`'s help: the usage lines, a `--for` row and the `--label` row | [`create`](#agentspace-lease-create) | No: help is text, not a document |
+
+- **The lease state file gains both too, and a program older than v1.20 refuses a file that holds either**
+  ([docs/state.md, What `for` adds](state.md#what-for-adds)). So from the first such lease no older build MAY be installed
+  while a record holds one.
 
 ## Changes in v1.17, within v3
 
@@ -900,7 +923,8 @@ as `--resident` is, with `wait` in place of `resident`:
   `field` `resident` (D206 G4c). Each is reported as a pair of `--gpu`'s is, and `--class` goes with the same
   flags.
 - **`--label`, from v1.15, is in no pair**: it is a flag with a value that goes with every other flag of `create`,
-  `--resident`, `--plan`, `--board`, `--epic`, `--gpu` and `--class` among them (D210 Y9).
+  `--resident`, `--plan`, `--board`, `--epic`, `--gpu` and `--class` among them (D210 Y9). **Nor is `--for`, from
+  v1.20**, in the same way (D248).
 - **From v1.16, `--class` with `--memory`**, to `create`, in either order, since each asks for the lease's memory, with
   `field` `class` whatever else is on the line (D217 M5). It is reported as each other pair of `--class`'s is.
   `--memory` goes with every other flag of `create`, `--plan`, `--board`, `--epic`, `--resident`, `--gpu`, `--disk`
@@ -1346,7 +1370,8 @@ and `list` prints an array of them.** Its schema is
 | `disks[].gib` | Integer, 32 to 512, or to 16384 on a Windows platform | Inside each disk | The disk's size asked for, in GiB. |
 | `disks[].iops` | Integer, 3000 to 80000 | Inside a disk of a lease made before v1.17 that was given `iops=` | The IOPS asked for then. No program acts on it (D230 X3, X4). |
 | `disks[].mbps` | Integer, 125 to 2000 | Inside a disk of a lease made before v1.17 that was given `mbps=` | The MiB/s asked for then. No program acts on it (D230 X3, X4). |
-| `label` | String, [label](#label) | Every lease created with `--label`, in every state, from v1.15 | What the lease's host is for, normalized: a ticket as `#` and 4 to 6 digits, or a keyword as it was typed (D210 Y9). A lease created without one has no `label` member. |
+| `for` | String, [for](#for) | Every lease created with `--for`, in every state, from v1.20 | The project the lease's host is for, a project name in lowercase (D248). A lease created without one has no `for` member. |
+| `label` | String, [label](#label) | Every lease created with `--label`, in every state, from v1.15 | What the lease's host is for, normalized: a ticket as `#` and 4 to 6 digits, from v1.20 with `-` and a word behind it when it was given one (D248), or a keyword as it was typed (D210 Y9). A lease created without one has no `label` member. |
 | `ttl_seconds` | Integer, 60 to 86400 | Always | The TTL of the current certificate, or of the one asked for if none was issued. |
 | `created_at` | String, [time](#times) | Always | When `create` recorded the lease: a whole second during the `create` command. |
 | `expires_at` | String, [time](#times) | `ready` and `expired`; `released` if it was ever ready | When the current certificate stops being accepted for new connections: its issue time plus `ttl_seconds`. An older certificate MAY outlive it; see "What expiry and release do not do" under [States](#states). |
@@ -1457,6 +1482,10 @@ plan, resident, with a GPU, with a class or with none of them.
   missing member as no label given.** It is never `null`.
 - **Two leases MAY have the same label**, so it MUST NOT be used to find a lease; its `id` is what names one.
 
+**`for` says which project the lease's host is for, as `create --for` gave it** (from v1.20, #0664; D248), on a lease of any
+kind. **Each rule of `label` above holds for it.** The lease's own project stays `project`: `for` gives that other project
+nothing, and `list --project` does not read it.
+
 **`memory_gib` says a lease was created with `create --memory` or with a plan, and `disks` that it was created with `create
 --disk`** (from v1.16, #0606, #0608; D217, D219), each on a lease of any kind: with a plan, resident, with a GPU or with none of
 them. **A plan's lease has the memory its plan asks for, `sized_for` beside it saying so**, or `--memory`'s when that is
@@ -1471,7 +1500,7 @@ larger. One that is `plan_too_large` has `--memory`'s alone, or none.
   lease keeps them in every state, as `create` printed them, and no program acts on them (D230 X3, X4). A disk's members
   stand in the order `name`, `gib`, `iops` and `mbps`.
 - **They stand right after `size` and whichever of `sized_for`, `resident`, `gpu` and `class` the lease has, `memory_gib`
-  first, and before `label`.** A reader MUST NOT depend on it.
+  first, and before `for` and `label`.** A reader MUST NOT depend on it.
 - **A lease with `memory_gib` has no `class`**, since the two are never given together (D217 M5), and the lease and list
   schemas refuse one beside the other. `disks` MAY stand beside `class`.
 - **Two leases MAY have a disk of the same name**, and one lease never does.
@@ -2815,6 +2844,17 @@ to ask for** (#0625; D230 X2, X3).
 - **Default:** none, and the lease then has no `disks`.
 - **`--disk` goes with every other flag of `create`**, and changes nothing else that they give the lease.
 
+### For
+
+**From v1.20 (#0664), `--for` says which project a lease's host is for, when that is not the lease's own** (D248), as for a
+throwaway host, whose project is a name made up for it. The host's name in the console shows it in the place of the lease's
+own project, for a person who looks there ([`create`](#agentspace-lease-create)).
+- **Accepted and normalized:** as a [project](#project). Any other value is refused with `invalid_value` for `for`, in
+  `--project`'s own words.
+- **It is not looked up:** the project list need not hold it, and it is never `unknown_project`.
+- **Default:** none. The lease then has no `for`, and its host is its own project's.
+- **It is not a secret and MUST NOT hold one**, as a [label](#label).
+
 ### Label
 
 **From v1.15 (#0586), `--label` says what a lease's host is for: a ticket or a keyword** (D210 Y9). The host's name in
@@ -2822,8 +2862,10 @@ the console shows it, for a person who looks there ([`create`](#agentspace-lease
 - **Accepted, a ticket:** 1 to 6 digits, with or without one `#` before them, with surrounding whitespace.
 - **Accepted, a keyword:** 1 to 40 letters, digits, `.`, `_` and `-`, starting with a letter, with surrounding
   whitespace.
+- **Accepted from v1.20, a ticket with a word behind it** (#0664; D248): a ticket, `-` and a word, which follows a
+  keyword's rule, with surrounding whitespace.
 - **Letters and digits are ASCII's alone.** Any other value is refused with `invalid_value` for `label`, among them
-  `#`, `# 5`, `##5`, `#abc`, `5a`, `-x`, `a b` and seven digits. No value is guessed at.
+  `#`, `# 5`, `##5`, `#abc`, `5a`, `5-`, `5-1`, `5--a`, `-x`, `a b` and seven digits. No value is guessed at.
 - **Normalized to:** whitespace trimmed, then:
 
   | Given | Kept |
@@ -2831,10 +2873,12 @@ the console shows it, for a person who looks there ([`create`](#agentspace-lease
   | `5`, `#5`, `0005`, `000005` | `#0005` |
   | `0553`, `#0553` | `#0553` |
   | `12345` | `#12345` |
+  | `0660-win-11`, `#0660-win-11`, `660-win-11` | `#0660-win-11` |
+  | `5-A` | `#0005-A` |
   | `Security_Test` | `Security_Test` |
 
-  A ticket is `#` and its number with at least four digits, any leading zero past four dropped. A keyword is kept as
-  typed, its case included.
+  A ticket is `#` and its number with at least four digits, any leading zero past four dropped. A keyword, and a
+  word behind a ticket, is kept as typed, its case included.
 - **Default:** none, and the lease then has no `label`.
 - **A ticket is read by its form alone.** No board is asked whether it has that card, and `0` is `#0000`.
 - **In a shell, a ticket SHOULD be written as digits alone**, as in `--label 0553`: a POSIX shell and PowerShell read an
@@ -3152,7 +3196,8 @@ agentspace lease create --project <name> [--platform <os/arch>] [--profile <name
                         [--size <size> | --plan <file> | --board <id> --epic <ticket>]
                         [--gpu <model> | --class <class>] [--turn <name>]
                         [--memory <GiB>] [--disk <name>:<GiB>]...
-                        [--label <text>] [--ttl <duration>] [--resident] [--wait]
+                        [--for <project>] [--label <text>]
+                        [--ttl <duration>] [--resident] [--wait]
 ```
 
 **Requests a lease for one agent of a project, and prints it.** The lease's state is `ready`,
@@ -3193,7 +3238,8 @@ names or else the busiest, no size holds is never given the largest size a plan 
 | `--class <class>` | [Class](#class) | None, met by the size's own minimum | `c`, `m` or `r`, met on `windows/amd64`, `c` at `2xl` and `4xl` and `m` and `r` at `xl`, `2xl` and `4xl`. Not with `--gpu`, `--plan`, `--board`, `--epic` or `--resident`. From v1.15 (#0574; D206 G4c), `r` from #0594 (D206 G4f). |
 | `--memory <GiB>` | [Memory](#memory) | None, met by the size's own memory, or with a plan what the plan asks | From 1 to 65536 GiB. Not with `--class`. From v1.16 (#0606, #0608; D217 M2, M5). At most 16 GiB at `xs` and `s`, then 32, 64, 128, 256 and 512, or a GPU's own; more is `unsatisfiable`. |
 | `--disk <name>:<GiB>` | [Disk](#disk) | None | A disk for the lease, by a name, or on Windows by a letter, as in `agentspace-git-repo:128` or `D:128`. MAY be given up to four times, once for each disk. With any other flag. From v1.16 (#0606, #0609; D217 K1, D219 N1); a size alone from v1.17 (#0625; D230 X3). |
-| `--label <text>` | [Label](#label) | None | What the lease's host is for: a ticket, as in `0553`, or a keyword, as in `security_test`. With any other flag. From v1.15 (#0586; D210 Y9). |
+| `--for <project>` | [For](#for) | None, and the host is the lease's own project's | The project the lease's host is for, as in `agentspace` for a throwaway host of its. With any other flag. From v1.20 (#0664; D248). |
+| `--label <text>` | [Label](#label) | None | What the lease's host is for: a ticket, as in `0553`, from v1.20 also with a word behind it, as in `0553-tests` (#0664; D248), or a keyword, as in `security_test`. With any other flag. From v1.15 (#0586; D210 Y9). |
 | `--ttl <duration>` | [TTL](#ttl) | `8h`, or with a plan the TTL its turn gives, or `24h` with `--resident` ([TTL](#ttl)) | From 1 minute to 24 hours. |
 | `--resident` | A switch; takes no value | Not resident | Makes a resident lease: `"resident": true`, size `xs` or `m`, `xs` by default, or from v1.15 `xl` on `windows/amd64`, where no `--size` is to be given (D206 G4b), and a TTL of 24 hours by default. Not with `--plan`, `--board`, `--epic` or, from v1.15, `--gpu` or `--class`, nor with a `--size` other than `xs` or `m`. From v1.2 (#0331; D138 R1 to R3, D139 E2; architect, 2026-12-05, for v1.2-T04, pins P1 to P5). |
 | `--wait` | A switch; takes no value | No wait | While the lease is `pending`, poll it as `get` does, up to 30 minutes, then print it as it stands. From v1.05 (#0434; D153 F2, D156 T5). |
@@ -3201,9 +3247,9 @@ names or else the busiest, no size holds is never given the largest size a plan 
 
 **The flags stand in this table in the order their values are checked**: project, platform,
 profile, plan, board, epic, turn, size, from v1.15 GPU and class, from v1.16 memory and each disk in line order, from
-v1.15 label, and TTL (architect, 2026-11-24, for v0.10-T01,
-pin P13; architect, 2026-11-25, for v0.11-T01, pin P20; D206 G1, G4c; D217; D210 Y9). That no disk is given twice is
-checked once every disk has passed its own checks, and before the label. A plan's file is read and checked in `plan`'s
+v1.20 for, from v1.15 label, and TTL (architect, 2026-11-24, for v0.10-T01,
+pin P13; architect, 2026-11-25, for v0.11-T01, pin P20; D206 G1, G4c; D217; D248; D210 Y9). That no disk is given twice is
+checked once every disk has passed its own checks, and before `--for`. A plan's file is read and checked in `plan`'s
 place, as in v1, and the board is read, and `--turn` is matched against the plan, only once every value of the table
 has passed its own checks ([Exit codes and errors](#exit-codes-and-errors)). `--size` is never
 given with `--plan`, `--board` or `--epic`, nor `--plan` with either of the other two
@@ -3225,6 +3271,9 @@ console](operator.md#the-hosts-name-in-the-ec2-console) gives the name and the o
 - **It ends in the lease's label, when the lease was given one** (#0586; D210 Y9), as in
   `agentspace - project: swimcoach - Linux/arm64 - #0553`, and otherwise in the label of the newest other `ready` lease on
   that host that has one, or in the host's number.
+- **It names the project the lease says the host is for, when it says one** (from v1.20, #0664; D248), as in
+  `agentspace - project: agentspace - Win/amd64 - #0660-win-11` for the host of a project `v0660-win-11`, and otherwise the
+  one that the newest other `ready` lease on that host says, or the host's own project.
 
 **`--wait` waits for a `pending` answer** (D153 F2; from v1.05, #0434):
 - **It is a switch, and takes no value** ([Command lines](#command-lines)). It changes nothing
@@ -3299,6 +3348,10 @@ for classes `m` and `r` what it is without `--class`, `xl` on `windows/amd64`.
 - **The document and the record carry `memory_gib` and `disks`** in every state ([Fields](#fields);
   [docs/state.md](state.md#what-a-leases-memory-and-disks-add)).
 - **Every other flag applies as it does without them**, with the same defaults.
+
+**`--for <project>` says which project the lease's host is for** (from v1.20, #0664; D248): [For](#for) says which values are
+taken. The three rules of `--label` below hold for it, with `for` for `label`
+([docs/state.md](state.md#what-for-adds)). A throwaway host's lease SHOULD give both.
 
 **`--label <text>` says what the lease's host is for** (from v1.15, #0586; D210 Y9): [Label](#label) says which values
 are taken and how each is kept.
@@ -3393,7 +3446,7 @@ whose lease's turn has more than 32 agents at once, agentspace's limit for one t
 **Request document** (never read by the v3 CLI; see [Schemas](#schemas)):
 [`lease-create.input.schema.json`](../schemas/lease-create.input.schema.json), with members
 `project`, `platform`, `profile`, `plan`, `board`, `epic`, `turn`, `size`, `ttl`, from
-v1.2, `resident`, from v1.15, `gpu`, `class` and `label`, and, from v1.16, `memory_gib` and `disks`.
+v1.2, `resident`, from v1.15, `gpu`, `class` and `label`, from v1.16, `memory_gib` and `disks`, and, from v1.20, `for`.
 - **A `platform` that is `null` or absent means `linux/arm64`, and a `profile` that is `null` or
   absent means the platform's default profile** ([Platform](#platform), [Profile](#profile)): from
   agentspace's v0.12 release, `agent-windows` for `windows/amd64` and `agent-linux` for every other
@@ -3426,6 +3479,8 @@ v1.2, `resident`, from v1.15, `gpu`, `class` and `label`, and, from v1.16, `memo
   by the schema, which refuses only a Windows letter given twice.
 - **`label`, from v1.15, is a string, a ticket or a keyword in [Label](#label)'s accepted forms, surrounding whitespace
   allowed, or `null` or absent for none** (D210 Y9). A JSON number is refused. It goes beside any other member.
+- **`for`, from v1.20, is a string, a project name in [Project](#project)'s accepted forms, surrounding whitespace
+  allowed, or `null` or absent for none** (D248). It goes beside any other member.
 - **The schema refuses each of these, as the command line does**, where "without" and "beside"
   count `null` and absence alike:
   - **A `plan` and a `size` both present and not `null`** (architect, 2026-11-24, for v0.10-T01,
@@ -3460,7 +3515,7 @@ v1.2, `resident`, from v1.15, `gpu`, `class` and `label`, and, from v1.16, `memo
 | `usage` | `class` | From v1.15: `--class` with `--gpu`, `--plan`, `--board` or `--epic`, or from v1.16 with `--memory`, in either order (D206 G4c; D217 M5). |
 | `usage` | `disk` | From v1.16: a fifth `--disk` (D217 K1). `--disk` given twice is no error. |
 | `usage` | None | An unknown option, or any positional argument. |
-| `invalid_value` | `project`, `platform`, `profile`, `plan`, `board`, `epic`, `turn`, `size`, `gpu`, `class`, `memory`, `disk`, `label` or `ttl` | The first bad value, in the order [Exit codes and errors](#exit-codes-and-errors) gives for `create`. For `plan`, a file that cannot be read, or that does not hold a plan as [Plan](#plan) defines it. For `board` and `epic`, a value outside its form, or a board or epic the board read refuses ([Board](#board), [Epic](#epic), [The board read](#the-board-read)). For `turn`, a value outside its form, or one that names no turn of the plan ([Turn](#turn)). For `disk`, a value outside its form or limits, or a disk given twice ([Disk](#disk)). |
+| `invalid_value` | `project`, `platform`, `profile`, `plan`, `board`, `epic`, `turn`, `size`, `gpu`, `class`, `memory`, `disk`, `for`, `label` or `ttl` | The first bad value, in the order [Exit codes and errors](#exit-codes-and-errors) gives for `create`. For `plan`, a file that cannot be read, or that does not hold a plan as [Plan](#plan) defines it. For `board` and `epic`, a value outside its form, or a board or epic the board read refuses ([Board](#board), [Epic](#epic), [The board read](#the-board-read)). For `turn`, a value outside its form, or one that names no turn of the plan ([Turn](#turn)). For `disk`, a value outside its form or limits, or a disk given twice ([Disk](#disk)). |
 | `out_of_range` | `ttl` | A TTL below 1 minute or above 24 hours. |
 | `unknown_project` | `project` | From v1.13: the project is not known to agentspace: it is not on the project list and has no host on the lease's platform ([The project check](#the-project-check)). No lease was made. |
 | `sign_in_expired` | None | From v1.12: the caller's AWS sign-in has expired or is missing ([The sign-in check](#the-sign-in-check)). No lease was made, or with `--wait`, the lease this command made was released, or could not be, as the message says. |
@@ -3477,7 +3532,8 @@ Usage: agentspace lease create --project <name> [--platform <os/arch>] [--profil
                                [--size <size> | --plan <file> | --board <id> --epic <ticket>]
                                [--gpu <model> | --class <class>] [--turn <name>]
                                [--memory <GiB>] [--disk <name>:<GiB>]...
-                               [--label <text>] [--ttl <duration>] [--resident] [--wait]
+                               [--for <project>] [--label <text>]
+                               [--ttl <duration>] [--resident] [--wait]
 
 Requests a lease for one agent of a project, and prints it as JSON.
 Check the lease's state before connecting: ready, pending or unsatisfiable.
@@ -3527,10 +3583,14 @@ Options:
                         plan in one agentspace-plan block. Needs --board.
   --turn <name>         Size the lease for this turn of the plan, not its busiest.
                         Needs --plan or --epic.
+  --for <project>       The project the lease's host is for, which its host's name in the
+                        console shows in place of --project. For a throwaway host, whose
+                        own project is a name made up for it. It is not looked up.
   --label <text>        What the lease is for, which its host's name in the console shows:
-                        a ticket, as in 0553, kept as #0553, or a keyword of up to 40
-                        letters, digits, '.', '_' and '-' that starts with a letter, as in
-                        security_test. Unquoted, a shell reads #0553 as a comment.
+                        a ticket, as in 0553, kept as #0553, alone or with a word behind
+                        it, as in 0553-tests, or a keyword of up to 40 letters, digits,
+                        '.', '_' and '-' that starts with a letter, as in security_test.
+                        Unquoted, a shell reads #0553 as a comment.
   --ttl <duration>      Default 8h, or with a plan, its turn's budget and half again.
                         From 1m to 24h, never clamped.
                         Examples: 8h, 90m, 1h30m, '2 hours', PT8H.
@@ -3649,6 +3709,14 @@ Every other byte of this help is as in v1.15.
 - The `--disk` row, of eight lines, which no longer names a speed.
 
 Every other byte of this help is as in v1.16.
+
+**Three parts of this help changed in v1.20** (#0664; D248), within contract v3:
+- The usage's last line, which read `[--label <text>] [--ttl <duration>] [--resident] [--wait]` and is now two, which begin
+  with `[--for <project>]` and with `[--ttl <duration>]`.
+- The `--for` row, of three lines, which is new and stands before the `--label` row.
+- The `--label` row, of five lines, which says that a ticket MAY have a word behind it.
+
+Every other byte of this help is as in v1.17.
 
 ### agentspace lease get
 
@@ -3779,7 +3847,7 @@ agentspace lease renew <id> [--ttl <duration>]
   `create` was given: `renew` never reads the plan, the board or a budget again ([TTL](#ttl);
   architect, 2026-11-25, for v0.11-T01, pin P20).
 - **The key, the alias, the user, the ID and `created_at` do not change**, so clients that saved
-  the alias need nothing new. **Nor do `gpu`, `class` and `label`, from v1.15** (D206 G2, G4c; D210 Y9), **nor `memory_gib` and `disks`, from v1.16** (D217). **Nor does `resident`, from v1.2:** a resident lease stays one, and
+  the alias need nothing new. **Nor do `gpu`, `class` and `label`, from v1.15** (D206 G2, G4c; D210 Y9), **nor `memory_gib` and `disks`, from v1.16** (D217), **nor `for`, from v1.20** (D248). **Nor does `resident`, from v1.2:** a resident lease stays one, and
   its TTL's default is its own `ttl_seconds`, as for any lease, never the 24 hours of its
   `create` (architect, 2026-12-05, for v1.2-T04, pin P7).
 - **A retry is safe:** each call sets a new expiry from its own time, and from v1.05 records its
@@ -4006,8 +4074,8 @@ agentspace lease release <id>
 
 **From v1.2, a resident lease's `resident` is kept in every row above**, in the record and the
 document `release` prints (architect, 2026-12-05, for v1.2-T04, pin P7), **and so, from v1.15, is a GPU
-lease's `gpu`** (D206 G2), **a class lease's `class`** (D206 G4c) **and any lease's `label`** (D210 Y9), **and from v1.16 its `memory_gib` and
-`disks`** (D217).
+lease's `gpu`** (D206 G2), **a class lease's `class`** (D206 G4c) **and any lease's `label`** (D210 Y9), **from v1.16 its `memory_gib` and
+`disks`** (D217), **and from v1.20 its `for`** (D248).
 
 **From v1.05 a release that gives back a project's last live lease on a platform also asks its
 host's stop** (D153 F3, D158 U1 to U3 and U6): after the release succeeded, when no `pending` or
@@ -4214,7 +4282,8 @@ v1.2, which is how a reader tells a resident lease apart: by that member of `lis
 (D138 R3; architect, 2026-12-05, for v1.2-T04, pin P6). `list` has no filter for it. From v1.15 a GPU
 lease's document holds `gpu` the same way, with no filter either (D206 G2), a class lease's `class`
 (D206 G4c), and a lease with a [label](#label) `label` (D210 Y9), and from v1.16 a lease that asked for
-[memory](#memory) `memory_gib` and one that asked for a [disk](#disk) `disks` (D217).
+[memory](#memory) `memory_gib` and one that asked for a [disk](#disk) `disks` (D217), and from v1.20 a lease that says
+whom its host is [for](#for) `for` (D248).
 
 **Exit codes:** 0, 1 and 2.
 
@@ -4423,7 +4492,7 @@ the error codes beside it, and every failure that fits none of the others is `in
    3. **`board`, `epic` and `turn`, each value's form**: [Board](#board)'s, [Epic](#epic)'s and
       [Turn](#turn)'s. No board is read, and no plan is matched, for a value that fails its form.
    4. **`size`, from v1.15 `gpu` and `class`, from v1.16 `memory`, each `disk` in line order and then a disk given twice,
-      from v1.15 `label`, then `ttl`**: each value's form, and the TTL's range, which gives `out_of_range`.
+      from v1.20 `for`, from v1.15 `label`, then `ttl`**: each value's form, and the TTL's range, which gives `out_of_range`.
    5. **The board read, for `--board` and `--epic`:** `invalid_value` for `board` or for `epic`, or
       the board read's `internal`, as [The board read](#the-board-read) says. **The board read's
       `internal` is the one `internal` that step 2 reports**, since the board is read before the
@@ -4437,7 +4506,7 @@ the error codes beside it, and every failure that fits none of the others is `in
    file, before it waits for any other command
    ([Concurrency and atomicity](#concurrency-and-atomicity)). **A command line with none of
    `--board`, `--epic` and `--turn` is checked in v1's order**, project, platform, profile, plan,
-   size, from v1.15 GPU and class, from v1.16 memory and disks, from v1.15 label, and TTL, since items 3, 5 and 6 then check nothing (D87).
+   size, from v1.15 GPU and class, from v1.16 memory and disks, from v1.20 for, from v1.15 label, and TTL, since items 3, 5 and 6 then check nothing (D87).
 3. **From v1.13, `unknown_project`**, for a `create` whose project agentspace does not know
    ([The project check](#the-project-check); D191 U2). It comes before everything below but one case, the
    same as step 4's: a state folder that cannot be found is reported first (architect, 2026-12-23, for
@@ -4473,7 +4542,7 @@ So `renew <id of an expired lease> --ttl 48h` is `out_of_range` (exit 2),
 |---|---|---|---|
 | `code` | String | Always | One of the error codes above. |
 | `message` | String | Always | One or more sentences for a person: what was wrong, and what to do. Never empty. |
-| `field` | String | `invalid_value`, `out_of_range` and `unknown_project`; `usage` in the twenty-six cases below | The flag or request member at fault, without dashes: `id`, `project`, `platform`, `profile`, `plan`, `board`, `epic`, `turn`, `size`, `ttl`, `state`, `resident`, `wait`, `repository`, `gpu`, `class`, `memory`, `disk` or `label`. `plan` is new in v1 ([Changes from v0](#changes-from-v0)), `board`, `epic` and `turn` are new in v2 ([Changes from v1](#changes-from-v1)), `resident` is new in v3 ([Changes from v2](#changes-from-v2)), and `wait` is new in v1.05 within v3 ([Changes in v1.05, within v3](#changes-in-v105-within-v3)), `repository` in v1.13 ([Changes in v1.13, within v3](#changes-in-v113-within-v3)), `gpu`, `class` and `label` in v1.15 ([Changes in v1.15, within v3](#changes-in-v115-within-v3)), and `memory` and `disk` in v1.16 ([Changes in v1.16, within v3](#changes-in-v116-within-v3)); `project` is also `project create`'s name; `resident` and `wait` are named by `usage` alone. `out_of_range` names `ttl` alone, and `unknown_project`, from v1.13, `project` alone. |
+| `field` | String | `invalid_value`, `out_of_range` and `unknown_project`; `usage` in the twenty-six cases below | The flag or request member at fault, without dashes: `id`, `project`, `platform`, `profile`, `plan`, `board`, `epic`, `turn`, `size`, `ttl`, `state`, `resident`, `wait`, `repository`, `gpu`, `class`, `memory`, `disk`, `for` or `label`. `plan` is new in v1 ([Changes from v0](#changes-from-v0)), `board`, `epic` and `turn` are new in v2 ([Changes from v1](#changes-from-v1)), `resident` is new in v3 ([Changes from v2](#changes-from-v2)), and `wait` is new in v1.05 within v3 ([Changes in v1.05, within v3](#changes-in-v105-within-v3)), `repository` in v1.13 ([Changes in v1.13, within v3](#changes-in-v113-within-v3)), `gpu`, `class` and `label` in v1.15 ([Changes in v1.15, within v3](#changes-in-v115-within-v3)), `memory` and `disk` in v1.16 ([Changes in v1.16, within v3](#changes-in-v116-within-v3)), and `for` in v1.20 ([Changes in v1.20, within v3](#changes-in-v120-within-v3)); `project` is also `project create`'s name; `resident` and `wait` are named by `usage` alone. `out_of_range` names `ttl` alone, and `unknown_project`, from v1.13, `project` alone. |
 | `lease_id` | String, lowercase UUIDv4 | `not_found` and `invalid_state` | The normalized ID asked for. |
 | `state` | String, [state](#states) | `invalid_state` | The state the lease is in. |
 
@@ -4523,8 +4592,8 @@ v1.16, D217 M5 and K1):
 The error schema checks none of the twenty-six, so conformance does, each by its own case
 ([Schemas](#schemas)). It does check that only `usage` names `resident`, and from v1.05 that only
 `usage` names `wait`, and from v1.15 that only `usage` and `invalid_value` name `gpu`,
-`class` or `label`, and from v1.16 `memory` or `disk`. **`--label` adds no case** (D210 Y9): what it can be refused for as
-`usage` is cases 1 to 3, and so it is for `--memory`, but for its pair with `--class`.
+`class` or `label`, from v1.16 `memory` or `disk`, and from v1.20 `for`. **`--label` adds no case** (D210 Y9), **nor does
+`--for`** (D248): what each can be refused for as `usage` is cases 1 to 3, and so it is for `--memory`, but for its pair with `--class`.
 
 **A message MUST NOT echo a secret, and MUST NOT name a backend, a location or a machine (D1)**, but
 for `sign_in_expired`'s, which MUST name AWS and `aws login --remote`, and nothing more (D187 F5). A
@@ -4651,7 +4720,8 @@ them differently where this page does not say MUST.
 | `invalid_value` | `disk`, not `D` to `G`, on a Windows platform | `Disk '<value>' is not named by a letter from D to G, which every disk on Windows is, as in 'D:128'.` |
 | `invalid_value` | `disk`, its GiB | `Disk '<value>' has no size that agentspace takes. Give a whole number of GiB from 32 to <most>.`, where `<most>` is `512`, or `16384` on a Windows platform |
 | `invalid_value` | `disk`, given twice | `Disk '<name>' is given twice. Give each disk once.`, where `<name>` is the disk's normalized name |
-| `invalid_value` | `label` | `Label '<value>' is not a label. Give a ticket, 1 to 6 digits with or without '#', or a keyword of 1 to 40 letters, digits, '.', '_' and '-' that starts with a letter.` |
+| `invalid_value` | `for` | `project`'s message: `Project '<value>' is not a project name. Use 1 to 32 letters, digits and '-', starting and ending with a letter or digit.` |
+| `invalid_value` | `label` | `Label '<value>' is not a label. Give a ticket, 1 to 6 digits with or without '#', alone or with a word behind it, as in '0553-tests', or a keyword of 1 to 40 letters, digits, '.', '_' and '-' that starts with a letter.` |
 | `invalid_value` | `ttl`, all digits once trimmed | `TTL '<value>' has no unit. Give one, as in '8h'.` |
 | `invalid_value` | `ttl`, anywhere in the trimmed value, a digit, optional whitespace, then an uppercase `M` that ends the trimmed value or is followed by a character that is not a letter, so `1M30s` and `P1M` take it and `8Mx` does not (architect, 2026-11-19) | `TTL '<value>' uses 'M', which could mean months or minutes. Write minutes as 'm' or 'min'.` |
 | `invalid_value` | `ttl`, anything else | `TTL '<value>' is not a duration. Give one as in '8h', '90m', '1h30m', '2 hours' or 'PT8H'.` |
@@ -4817,7 +4887,10 @@ draft 2020-12, one file per document (D20).** The names follow `<document>.<dire
     lease keeps the one it asked for. **They allow `class` as `c`, `m` or `r` alone in the same way**, and refuse it
     beside `gpu` too (D206 G4c).
   - **From v1.15 they allow `label` in its normalized form alone** (D210 Y9): `#` and 4 to 6 digits, the first not `0`
-    when there are 5 or 6, or a keyword. They refuse it beside no other member.
+    when there are 5 or 6, from v1.20 alone or with `-` and a word behind it (D248), or a keyword. They refuse it beside no
+    other member.
+  - **From v1.20 they allow `for` as a normalized project name alone**, never `null`, and refuse it beside no other member
+    (D248).
   - **From v1.16 they allow `memory_gib` as a whole number from 1 to 65536**, and refuse it beside a `class` (D217 M5),
     **and `disks` as 1 to 4 disks**, each with a letter where the lease's platform is a `windows/...` one and a name on
     every other, each within its GiB (D217 K2, D219 N1). Neither member is ever `null`. They tie neither to a size, since
@@ -4867,7 +4940,8 @@ draft 2020-12, one file per document (D20).** The names follow `<document>.<dire
   whitespace, as the values they stand for do. **From contract v3 (v1.2) it refuses a `resident` of `true`
   beside a `plan`, `board` or `epic`, or beside a `size` other than `xs` or `m`** (architect, 2026-12-05, for v1.2-T04).
   **From v1.15 it refuses a `gpu` beside a `plan`, `board` or `epic`, or a `resident` of `true`** (D206 G1),
-  and a `class` beside any of those or a `gpu` (D206 G4c). **It refuses a `label` beside nothing** (D210 Y9).
+  and a `class` beside any of those or a `gpu` (D206 G4c). **It refuses a `label` beside nothing** (D210 Y9), nor, from
+  v1.20, a `for` (D248).
   **From v1.16 it refuses a `memory_gib` beside a `class`** (D217 M5), and `disks` beside nothing. **From v1.17 it
   refuses an `iops` or a `mbps` in a disk** (D230 X10).
 - **Input patterns accept whitespace as one character class that lists the `White_Space`
@@ -4948,7 +5022,7 @@ draft 2020-12, one file per document (D20).** The names follow `<document>.<dire
     `--gpu`, `--class` and `--label` that shows no GPU lease, no class lease and no lease with a label (D206 G2, G4c;
     D210 Y9), and from v1.16 of one with neither `--memory` nor `--disk` besides that shows no lease made with either
     (D217), **and from #0608 of one with no plan, from `--plan` or `--epic`, that shows no lease made with one**, but one that
-    is `plan_too_large` (D217 M4).
+    is `plan_too_large` (D217 M4). From v1.20 `--for` counts as `--label` does here (D248).
   - **They also show where v3 parts from v2:** v3's conformance MUST show that a resident lease's
     document, alone and in a list, and an error naming `resident` validate against v3's schemas
     and fail v2's, so a validator that accepted everything could not pass the check above.
@@ -4988,14 +5062,16 @@ agentspace's release are two numbers, kept apart (D26). Every change v3 makes is
 [Changes from v2](#changes-from-v2), every change v2 made in [Changes from v1](#changes-from-v1),
 and every change v1 made in [Changes from v0](#changes-from-v0). What v0.12 and v1.0 changed within
 v2 is listed in [Changes in v0.12, within v2](#changes-in-v012-within-v2) and
-[Changes in v1.0, within v2](#changes-in-v10-within-v2), and what v1.05, v1.08, v1.12, v1.13, v1.14, v1.15 and v1.16 changed within v3 in
+[Changes in v1.0, within v2](#changes-in-v10-within-v2), and what v1.05, v1.08, v1.12, v1.13, v1.14, v1.15, v1.16, v1.17 and v1.20 changed within v3 in
 [Changes in v1.05, within v3](#changes-in-v105-within-v3),
 [Changes in v1.08, within v3](#changes-in-v108-within-v3),
 [Changes in v1.12, within v3](#changes-in-v112-within-v3),
 [Changes in v1.13, within v3](#changes-in-v113-within-v3),
 [Changes in v1.14, within v3](#changes-in-v114-within-v3),
-[Changes in v1.15, within v3](#changes-in-v115-within-v3) and
-[Changes in v1.16, within v3](#changes-in-v116-within-v3).
+[Changes in v1.15, within v3](#changes-in-v115-within-v3),
+[Changes in v1.16, within v3](#changes-in-v116-within-v3),
+[Changes in v1.17, within v3](#changes-in-v117-within-v3) and
+[Changes in v1.20, within v3](#changes-in-v120-within-v3).
 
 **What makes a new version:**
 - **Any change after which an output could fail to validate against the schema of the version
@@ -5058,7 +5134,8 @@ v2 is listed in [Changes in v0.12, within v2](#changes-in-v012-within-v2) and
 none of `--resident`, `--gpu`, `--class` and `--label`, and the document of a GPU lease, of a class lease and of a lease
 with a label differs from v2's as a resident one's does (D206 G2, G4c; D210 Y9). **From v1.16 `--memory` and `--disk` are
 among those flags too**, and so is a lease made with either among those leases (D217). **From #0608 so are `--plan` and
-`--epic`**, whose lease has `memory_gib`, and no other member that v2 did not give it (D217 M4). From v1.15 a `create` on `windows/amd64` is answered by that platform's own sizes, `xl`, `2xl` and `4xl`,
+`--epic`**, whose lease has `memory_gib`, and no other member that v2 did not give it (D217 M4). **From v1.20 so is `--for`**, whose
+lease has `for` (D248). From v1.15 a `create` on `windows/amd64` is answered by that platform's own sizes, `xl`, `2xl` and `4xl`,
 and takes `xl` by default, where v2 took `m` (D206 G4b); its document has the same members, meaning the same:
 - **A command line without `--resident`, in any case and in either form, MUST print the JSON
   document v2 printed for it as v1.0 left it, and MUST fail with the errors v2 failed with:** the
@@ -5115,6 +5192,9 @@ and takes `xl` by default, where v2 took `m` (D206 G4b); its document has the sa
   v3](#changes-in-v117-within-v3)): `iops` and `mbps` leave the command line and the request, which breaks a caller that
   gave either. Every caller is a project of Terry's, and is told of it (D230 X7, D234 L7). The lease and list documents
   keep both members.
+- **v1.20's `for`, and a word behind a label's ticket, stay within v3 as v1.15's `label` does** (D248; [Changes in v1.20,
+  within v3](#changes-in-v120-within-v3)): only a caller that gives `--for` or such a label, or reads a lease made with one,
+  can receive one. **The promise above holds from v1.20 for a command line that gives no `--for` besides.**
 - **v1.08's changes stay within v3 as well, and need no ruling to**: no document, field, error or
   exit code changes, and the one new output is a warning line on stderr, which a success MAY already
   write ([Changes in v1.08, within v3](#changes-in-v108-within-v3)).

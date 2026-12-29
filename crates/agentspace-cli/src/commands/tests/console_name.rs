@@ -195,6 +195,52 @@ fn a_ready_create_names_its_host_by_the_label() {
     }
 }
 
+/// D248: `--for` stands in the project's place and `--label` in the number's, each from the newest lease
+/// that says it, though the host's instance is its own project's as before.
+#[test]
+fn a_ready_create_names_its_host_by_whom_it_is_for() {
+    const NAME: &str = "Key=Name,Value=agentspace - project: agentspace - Linux/arm64 - ";
+    for (given, older, last) in [
+        (
+            &["--for", "agentspace", "--label", "0660-win-11"][..],
+            None,
+            "#0660-win-11",
+        ),
+        (&["--for", "Agentspace"][..], None, "host-001"),
+        // An older lease's is kept when the new one says nothing of it.
+        (
+            &["--label", "0660-win-11"][..],
+            Some("agentspace"),
+            "#0660-win-11",
+        ),
+        (&["--for", "agentspace"][..], Some("swimcoach"), "host-001"),
+    ] {
+        let env = known();
+        if let Some(older) = older {
+            let mut lease = record(ID_A, "ready", Some("ec2"));
+            lease.for_project = Some(older.to_owned());
+            env.put(vec![lease]);
+        }
+        let aws = AwsStandIn::works(&env.dir.path().join("aws"));
+        let env = with_aws(env, &aws);
+        let ran = run(
+            &env,
+            &[&CREATE[..], given].concat(),
+            ec2(&env, &Log::default()),
+        );
+        assert_eq!(doc(&ran.out)["state"], "ready");
+        assert_eq!(stderr_of(&ran.out), "");
+        let want: Vec<String> = CALL
+            .iter()
+            .map(|a| match a.starts_with("Key=Name,") {
+                true => format!("{NAME}{last}"),
+                false => (*a).to_owned(),
+            })
+            .collect();
+        assert_eq!(aws.args(), want, "{given:?} {older:?}");
+    }
+}
+
 /// It is made once the lease is recorded, the stable alias is written and the lease state lock is let
 /// go: the call can take seconds, and another command MUST NOT wait on it.
 #[test]

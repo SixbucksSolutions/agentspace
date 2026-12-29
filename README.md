@@ -833,17 +833,20 @@ RFC 2119 keywords; the capitals are load-bearing.
 for**, as in `agentspace - project: swimcoach - Linux/arm64 - #0553`, and has the tag `agentspace` with the value `true`.
 
 - **What it is for is what a lease on it was given**, `agentspace lease create --label 0553` or `--label security_test`: a
-  ticket or a keyword ([lease-api.md, Label](docs/lease-api.md#label)). The newest `ready` lease with one names the host.
+  ticket, from v1.20 also with a word behind it, as in `0553-tests`, or a keyword
+  ([lease-api.md, Label](docs/lease-api.md#label)). The newest `ready` lease with one names the host.
 - **With no such lease it is the host's number**, as in `agentspace - project: swimcoach - Linux/arm64 - host-001`, the one
   a session connects by, `host-001.<project>.project.agentspace`.
+- **The project is the host's own, or from v1.20 the one a lease on it was made `--for`** (#0664; D248). A throwaway host is
+  a project of its own to the programs, so **each lease of one MUST be given both**, as in `--for agentspace --label
+  0660-win-11`, and its host reads `agentspace - project: agentspace - Win/amd64 - #0660-win-11`.
 
 - **It is set after each deploy, and each time a lease becomes `ready`.** A host that has had neither since v1.15 was
   installed shows the name its stack gave it, such as `agentspace-host-swimcoach`. A stopped host keeps its name, and a
   released lease's label stays until the next of the two.
 - **It is for a person to read.** It is not a name to connect to, no program finds a host by it, and two hosts MAY have
   the same one.
-- **A name set by hand in the console stays until that host's next deploy or ready lease.** A throwaway host's `Name`
-  is set by hand by the keeper, after each lease of it (D210 Y7).
+- **A name set by hand in the console stays until that host's next deploy or ready lease.** So none needs setting by hand.
 - **A name that could not be set is one warning**, and fails nothing.
 
 [operator.md, The host's name in the EC2 console](docs/operator.md#the-hosts-name-in-the-ec2-console) has the whole of it.

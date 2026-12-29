@@ -1,0 +1,11 @@
+{
+  "project": "v0660-win-11",
+  "memory_gib": 64,
+  "disks": [
+    {
+      "name": "agentspace-git-repo",
+      "gib": 128
+    }
+  ],
+  "for": "agentspace"
+}

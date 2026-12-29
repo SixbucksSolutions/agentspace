@@ -1,0 +1,11 @@
+{
+  "id": "6d1e8b2a-4c3f-4a7e-9b5d-2e8f1a0c7b39",
+  "project": "v0660-win-11",
+  "state": "pending",
+  "platform": "linux/arm64",
+  "profile": "agent-linux",
+  "size": "m",
+  "label": "#0660--a",
+  "ttl_seconds": 28800,
+  "created_at": "2026-12-29T15:00:00Z"
+}

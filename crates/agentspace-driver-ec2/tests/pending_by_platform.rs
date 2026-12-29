@@ -249,6 +249,28 @@ fn a_placed_lease_keeps_the_memory_it_asked_for_and_one_with_too_little_is_not_p
 }
 
 #[test]
+fn a_placed_lease_keeps_whom_its_host_is_for() {
+    // state.md, What `for` adds: a run keeps `for`, and a word behind a label's ticket, exactly as it read
+    // them, and adds none to a record without them (D248).
+    let fx = world();
+    let both = L::pending(A, PROJECT)
+        .for_project("agentspace")
+        .label("#0660-win-11");
+    let alone = L::pending(C, PROJECT).for_project("agentspace");
+    let plain = L::pending(B, PROJECT);
+    fx.write_leases(&[both.clone(), alone.clone(), plain.clone()]);
+    assert_eq!(call(&fx, ARM), (3, Vec::new()));
+    assert_eq!(fx.lease_value(A)["for"], "agentspace");
+    assert_eq!(fx.lease_value(A)["label"], "#0660-win-11");
+    assert_eq!(fx.lease_value(C)["for"], "agentspace");
+    assert!(fx.lease_value(C).get("label").is_none());
+    assert!(fx.lease_value(B).get("for").is_none());
+    for lease in [&both, &alone, &plain] {
+        assert_placed(&fx, lease);
+    }
+}
+
+#[test]
 fn a_placed_lease_keeps_its_label() {
     // state.md, What a label adds: a run keeps `label` exactly as it read it, and adds none to a record
     // without it (D210 Y9).

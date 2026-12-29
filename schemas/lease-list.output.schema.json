@@ -59,22 +59,26 @@
           "enum": ["c", "m", "r"]
         },
         "memory_gib": {
-          "description": "On a lease created with create --memory, in every state, and from #0608 on one created with a plan that a size holds, and on no other: the memory asked for, in GiB, by --memory or by the plan, the larger when both ask (D217 M2, M4), and left out on every other lease, never null. It says what was asked, not that it could be met, so an unsatisfiable lease of any platform or size carries it. Never beside class. It stands after size, sized_for, resident, gpu and class and before disks and label, but readers MUST NOT depend on where it stands among the members.",
+          "description": "On a lease created with create --memory, in every state, and from #0608 on one created with a plan that a size holds, and on no other: the memory asked for, in GiB, by --memory or by the plan, the larger when both ask (D217 M2, M4), and left out on every other lease, never null. It says what was asked, not that it could be met, so an unsatisfiable lease of any platform or size carries it. Never beside class. It stands after size, sized_for, resident, gpu and class and before disks, for and label, but readers MUST NOT depend on where it stands among the members.",
           "type": "integer",
           "minimum": 1,
           "maximum": 65536
         },
         "disks": {
-          "description": "On a lease created with create --disk, in every state, and on no other: the disks asked for, 1 to 4, in the order they were given, and left out on every other lease, never null or empty (D217 K1, D219). Each name is a letter, at 32 to 16384 GiB, where the platform is a windows one, and a name, at 32 to 512 GiB, on every other. It says what was asked, not that it could be met. A name given twice on a platform that is not a windows one is checked after parsing, not here. It stands right before label, but readers MUST NOT depend on where it stands among the members.",
+          "description": "On a lease created with create --disk, in every state, and on no other: the disks asked for, 1 to 4, in the order they were given, and left out on every other lease, never null or empty (D217 K1, D219). Each name is a letter, at 32 to 16384 GiB, where the platform is a windows one, and a name, at 32 to 512 GiB, on every other. It says what was asked, not that it could be met. A name given twice on a platform that is not a windows one is checked after parsing, not here. It stands right before for and label, but readers MUST NOT depend on where it stands among the members.",
           "type": "array",
           "minItems": 1,
           "maxItems": 4,
           "items": { "$ref": "#/$defs/disk" }
         },
+        "for": {
+          "description": "On a lease created with create --for, in every state, and on no other: the project the lease's host is for, a project name, lowercase, and left out on every other lease, never null (D248). A lease of any kind may have one. It says what the client said, which for a throwaway host is not the lease's own project, and nothing checks that the project list holds it. Readers MUST NOT depend on where it stands among the members.",
+          "$ref": "#/$defs/project"
+        },
         "label": {
-          "description": "On a lease created with create --label, in every state, and on no other: what the lease's host is for, a ticket as # and at least four digits, a longer one with no leading zero, or a keyword as it was given, and left out on every other lease (D210 Y9). A lease of any kind may have one. It says what the client said, and nothing checks that a ticket exists. Readers MUST NOT depend on where it stands among the members.",
+          "description": "On a lease created with create --label, in every state, and on no other: what the lease's host is for, a ticket as # and at least four digits, a longer one with no leading zero, alone or, from v1.20, with - and a word behind it as it was given (D248), or a keyword as it was given, and left out on every other lease (D210 Y9). A lease of any kind may have one. It says what the client said, and nothing checks that a ticket exists. Readers MUST NOT depend on where it stands among the members.",
           "type": "string",
-          "pattern": "^(#([0-9]{4}|[1-9][0-9]{4,5})|[A-Za-z][A-Za-z0-9._-]{0,39})$(?!\\n)"
+          "pattern": "^(#([0-9]{4}|[1-9][0-9]{4,5})(-[A-Za-z][A-Za-z0-9._-]{0,39})?|[A-Za-z][A-Za-z0-9._-]{0,39})$(?!\\n)"
         }
       },
       "allOf": [

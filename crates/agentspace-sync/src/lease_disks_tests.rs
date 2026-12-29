@@ -159,6 +159,7 @@ fn lease(n: u32, (platform, ..): On1, state: &str, disks: &[(&str, i32)]) -> Rec
                 mbps: None,
             })
             .collect(),
+        for_project: None,
         label: None,
         sized_for: None,
         plan: None,

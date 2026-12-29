@@ -41,7 +41,7 @@ ready, for up to 30 minutes. The flags go together, except where the table says 
 | **More memory**, `--memory`: the least the work needs, in GiB | Up to 8 GiB for each vCPU of the size, so `m` to 32, `l` to 64, `xl` to 128: `agentspace lease create --project <project> --size xl --memory 64 --wait` | The same, `xl` to 128, `2xl` to 256 and `4xl` to 512: `agentspace lease create --project <project> --platform windows/amd64 --size 2xl --memory 128 --wait` | The size's own memory |
 | **A disk**, `--disk`, up to four times. It stays until it is removed | By a name of two words or more, with hyphens, that says what is on it, 32 to 512 GiB. It is at `/data/<name>`: `agentspace lease create --project <project> --disk <project>-git-repo:32 --wait` | By a letter, `D` to `G`, 32 to 16,384 GiB: `agentspace lease create --project <project> --platform windows/amd64 --disk D:200 --wait` | No disk is added, and one that is there stays |
 | **A GPU**, `--gpu`. Not with a plan or `--resident` | None: a GPU is on Windows alone | `l4` or `l40s`, one a host. The memory is the machine's: with `l4` 64, 128 or 256 GiB at `xl`, `2xl` or `4xl`, with `l40s` 128, 256 or 512. `agentspace lease create --project <project> --platform windows/amd64 --gpu l4 --wait` | No GPU, and one that the host has is taken off once no lease holds the host |
-| **A label**, `--label`: what the host is for | A ticket's digits, or one word: `agentspace lease create --project <project> --label 0123 --wait` | The same, with `--platform windows/amd64` | The host's name in the console says nothing of it |
+| **A label**, `--label`: what the host is for | A ticket's digits, alone or with a word behind them, or one word: `agentspace lease create --project <project> --label 0123 --wait` | The same, with `--platform windows/amd64` | The host's name in the console says nothing of it |
 | **A [plan](lease-api.md#plan)**, `--plan`, in place of a size | A file with the turn's agents, from which the size, the memory and the length come: `agentspace lease create --project <project> --plan plan.json --turn T01 --wait` | The same, `xl` at the least: `agentspace lease create --project <project> --platform windows/amd64 --plan plan.json --turn T01 --wait` | The size is `--size`'s |
 | **A length**, `--ttl`: 1 minute to 24 hours, from when the lease is ready | `agentspace lease create --project <project> --ttl 12h --wait` | The same, with `--platform windows/amd64` | 8 hours, or with a plan its turn's budget and half again |
 
@@ -395,8 +395,12 @@ agentspace lease create --project <project> --plan <file> --turn <turn> --wait
   - **The digits SHOULD be written alone.** A POSIX shell and PowerShell read an unquoted `#0123` as a comment, so the
     flag is left with no value and the command fails. `0123` and `"#0123"`, in quotes, are the same label.
   - **A ticket is 1 to 6 digits, and a keyword 1 to 40 letters, digits, `.`, `_` and `-` that starts with a letter**
-    ([lease-api.md, Label](lease-api.md#label)). `--label` goes with every other flag of `create`, and changes nothing
-    of the lease but its `label`.
+    ([lease-api.md, Label](lease-api.md#label)). **From v1.20 a ticket MAY have a word behind it**, as in
+    `--label 0123-tests` (D248). `--label` goes with every other flag of `create`, and changes nothing of the lease but its
+    `label`.
+  - **A lease of a throwaway host, whose project is a name made up for it, SHOULD also say which project the host is for**,
+    as in `--for <project>` (from v1.20, #0664; [lease-api.md, For](lease-api.md#for)). The host's name then says that
+    project.
 - **A lease's TTL is 8 hours by default**, or the turn's budget and half again with a plan, and
   `--ttl <duration>` sets another, from 1 minute to 24 hours ([lease-api.md, TTL](lease-api.md#ttl)).
   A TTL SHOULD cover the work the lease is for.
@@ -480,7 +484,8 @@ agentspace lease create --project <project> --plan <file> --turn <turn> --wait
 
 - **The name an instance has in the EC2 console is not one to connect to** (from v1.15, #0585). It reads
   `agentspace - project: <project> - Linux/arm64 - host-001`, with the same number as the stable alias, or ends in the
-  label of the newest `ready` lease there that has one, as in `#0553` (#0586), and is there for a person who looks at the
+  label of the newest `ready` lease there that has one, as in `#0553` (#0586), or names the project a lease there was made
+  `--for` (#0664), and is there for a person who looks at the
   console. Two hosts MAY have the same one. A `create` that could not set it says so in one
   warning line on stderr, and its lease is `ready` all the same ([operator.md, The host's name in the EC2
   console](operator.md#the-hosts-name-in-the-ec2-console)).

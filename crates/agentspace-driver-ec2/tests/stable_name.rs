@@ -84,6 +84,7 @@ fn ready(platform: &str) -> Record {
         class: None,
         memory_gib: None,
         disks: Vec::new(),
+        for_project: None,
         label: None,
         touched_at: None,
         id: ID.to_string(),

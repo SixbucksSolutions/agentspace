@@ -12,7 +12,7 @@
 mod aws_stand_in;
 
 use agentspace_driver_ec2::console_name::{
-    BOUND, Named, NotNamed, create_warning, form, last_part, name_within, tag_args, tagging,
+    BOUND, Named, NotNamed, create_warning, form, name_within, parts, tag_args, tagging,
 };
 use agentspace_hosts::HostKey;
 use agentspace_state::{Reason, Record, Ssh, StateFile, format_time, serialize};
@@ -116,7 +116,17 @@ impl Home {
     }
 
     fn part_in(&self, platform: &str, state_dir: Option<&Path>) -> Option<String> {
-        last_part(&Named {
+        self.parts_in(platform, state_dir).map(|(_, last)| last)
+    }
+
+    /// Whom `swim`'s host on `platform` is for.
+    fn whom(&self, platform: &str) -> Option<String> {
+        self.parts_in(platform, Some(&self.state()))
+            .map(|(whom, _)| whom)
+    }
+
+    fn parts_in(&self, platform: &str, state_dir: Option<&Path>) -> Option<(String, String)> {
+        parts(&Named {
             home: Some(self.path()),
             state_dir,
             now: NOW,
@@ -246,6 +256,7 @@ fn lease(n: u8, platform: &str, state: &str, label: Option<&str>, age: i64) -> R
         class: None,
         memory_gib: None,
         disks: Vec::new(),
+        for_project: None,
         label: label.map(str::to_owned),
         touched_at: None,
         project: "swim".to_owned(),
@@ -489,6 +500,203 @@ fn a_held_lease_state_lock_is_not_waited_for() {
     assert_eq!(home.part(LINUX_ARM).as_deref(), Some("#0553"));
     // A lock that is waited for is waited for 30 seconds.
     assert!(began.elapsed() < Duration::from_secs(15));
+}
+
+// ---- Whom a lease says the host is for (D248) ----------------------------------------------------
+
+/// [`lease`], with `for` in the label's place.
+fn made_for(n: u8, platform: &str, state: &str, whom: Option<&str>, age: i64) -> Record {
+    Record {
+        for_project: whom.map(str::to_owned),
+        ..lease(n, platform, state, None, age)
+    }
+}
+
+/// `for` stands in the project's place in the whole call, on a host of each system, and the instance and
+/// the region are its own project's as before.
+#[test]
+fn a_ready_leases_for_is_in_the_call_and_the_hosts_own_project_without_one() {
+    for (platform, system) in [(LINUX_ARM, "Linux/arm64"), (WINDOWS, "Win/amd64")] {
+        for (whom, label, name) in [
+            (
+                Some("agentspace"),
+                Some("#0660-win-11"),
+                "agentspace - SYSTEM - #0660-win-11",
+            ),
+            (Some("agentspace"), None, "agentspace - SYSTEM - host-001"),
+            (None, Some("#0660-win-11"), "swim - SYSTEM - #0660-win-11"),
+            (None, None, "swim - SYSTEM - host-001"),
+        ] {
+            let home = Home::new();
+            home.list(&[platform]);
+            home.hosts(&[(platform, Some(&instance(7)), None)]);
+            let mut l = made_for(1, platform, "ready", whom, 60);
+            l.label = label.map(str::to_owned);
+            home.leases(&[l]);
+            let aws = AwsStandIn::works(&home.path().join("aws"));
+            assert_eq!(home.name(platform, &aws, BOUND), Ok(()));
+            assert_eq!(aws.starts(), 1);
+            let name = format!("agentspace - project: {}", name.replace("SYSTEM", system));
+            assert_eq!(aws.args(), call("us-east-2", &instance(7), Some(&name)));
+        }
+    }
+}
+
+/// The newest `ready` lease that has one says it, wherever it stands in the file, and a newer one without
+/// it takes nothing from it.
+#[test]
+fn the_newest_ready_lease_with_a_for_says_whom_the_host_is_for() {
+    let home = Home::new();
+    home.list(&[LINUX_ARM]);
+    let old = made_for(1, LINUX_ARM, "ready", Some("old"), 300);
+    let newer = made_for(2, LINUX_ARM, "ready", Some("newer"), 200);
+    let none = made_for(3, LINUX_ARM, "ready", None, 100);
+    for order in [
+        [&old, &newer, &none],
+        [&newer, &old, &none],
+        [&none, &newer, &old],
+        [&none, &old, &newer],
+    ] {
+        home.leases(&order.map(Clone::clone));
+        assert_eq!(home.whom(LINUX_ARM).as_deref(), Some("newer"));
+    }
+}
+
+#[test]
+fn of_two_leases_of_one_second_the_later_in_the_file_says_whom_the_host_is_for() {
+    let home = Home::new();
+    home.list(&[LINUX_ARM]);
+    let a = made_for(1, LINUX_ARM, "ready", Some("a"), 60);
+    let b = made_for(2, LINUX_ARM, "ready", Some("b"), 60);
+    home.leases(&[a.clone(), b.clone()]);
+    assert_eq!(home.whom(LINUX_ARM).as_deref(), Some("b"));
+    home.leases(&[b, a]);
+    assert_eq!(home.whom(LINUX_ARM).as_deref(), Some("a"));
+}
+
+/// Each of the two is picked on its own: a newer lease that says one takes nothing from an older one's
+/// other, whichever of them is the newer.
+#[test]
+fn a_for_and_a_label_of_two_leases_are_each_picked_on_its_own() {
+    let home = Home::new();
+    home.list(&[LINUX_ARM]);
+    for (whom_age, label_age) in [(300, 60), (60, 300)] {
+        home.leases(&[
+            made_for(1, LINUX_ARM, "ready", Some("agentspace"), whom_age),
+            lease(2, LINUX_ARM, "ready", Some("#0660-win-11"), label_age),
+        ]);
+        assert_eq!(
+            home.parts_in(LINUX_ARM, Some(&home.state())),
+            Some(("agentspace".to_owned(), "#0660-win-11".to_owned())),
+            "{whom_age} {label_age}"
+        );
+    }
+}
+
+/// A `pending` lease's is not used beside a `ready` one, though it is the newer.
+#[test]
+fn a_pending_leases_for_is_not_used_beside_a_ready_lease() {
+    let home = Home::new();
+    home.list(&[LINUX_ARM]);
+    let pending = made_for(2, LINUX_ARM, "pending", Some("pending"), 60);
+    for (whom, want) in [(Some("ready"), "ready"), (None, "swim")] {
+        let ready = made_for(1, LINUX_ARM, "ready", whom, 300);
+        home.leases(&[ready, pending.clone()]);
+        assert_eq!(home.whom(LINUX_ARM).as_deref(), Some(want));
+    }
+}
+
+#[test]
+fn a_pending_leases_for_is_not_used() {
+    let home = Home::new();
+    home.list(&[LINUX_ARM]);
+    home.leases(&[made_for(1, LINUX_ARM, "pending", Some("pending"), 60)]);
+    assert_eq!(home.whom(LINUX_ARM).as_deref(), Some("swim"));
+}
+
+/// A stored `ready` lease is expired from its `expires_at`, to the second.
+#[test]
+fn an_expired_leases_for_is_not_used() {
+    let home = Home::new();
+    home.list(&[LINUX_ARM]);
+    for (expires, want) in [(-60, "swim"), (0, "swim"), (1, "agentspace")] {
+        let mut l = made_for(1, LINUX_ARM, "ready", Some("agentspace"), 300);
+        l.expires_at = Some(format_time(NOW + expires));
+        home.leases(&[l]);
+        assert_eq!(home.whom(LINUX_ARM).as_deref(), Some(want), "{expires}");
+    }
+}
+
+#[test]
+fn a_released_or_unsatisfiable_leases_for_is_not_used() {
+    let home = Home::new();
+    home.list(&[LINUX_ARM]);
+    for state in ["released", "unsatisfiable"] {
+        let ended = made_for(2, LINUX_ARM, state, Some("ended"), 60);
+        home.leases(std::slice::from_ref(&ended));
+        assert_eq!(home.whom(LINUX_ARM).as_deref(), Some("swim"), "{state}");
+        let ready = made_for(1, LINUX_ARM, "ready", Some("ready"), 300);
+        home.leases(&[ready, ended]);
+        assert_eq!(home.whom(LINUX_ARM).as_deref(), Some("ready"), "{state}");
+    }
+}
+
+/// Another platform's, another project's and another driver's lease is on another host. One with no
+/// driver, as a v0 record, is on this one.
+#[test]
+fn a_for_of_a_lease_on_another_host_is_not_used() {
+    let home = Home::new();
+    home.list(&[LINUX_ARM, WINDOWS]);
+    let on = |change: &dyn Fn(&mut Record)| {
+        let mut l = made_for(1, LINUX_ARM, "ready", Some("agentspace"), 60);
+        change(&mut l);
+        home.leases(&[l]);
+        home.whom(LINUX_ARM)
+    };
+    let own = Some("swim".to_owned());
+    assert_eq!(on(&|l| l.platform = WINDOWS.to_owned()), own);
+    assert_eq!(home.whom(WINDOWS).as_deref(), Some("agentspace"));
+    assert_eq!(on(&|l| l.project = "demo".to_owned()), own);
+    // One that is another host's, for this one's project, says nothing here either.
+    assert_eq!(on(&|l| l.driver = Some("other".to_owned())), own);
+    assert_eq!(on(&|l| l.driver = None).as_deref(), Some("agentspace"));
+}
+
+/// A `for` makes no last part: a host with no label and no number keeps the name it has.
+#[test]
+fn a_for_with_no_label_and_no_number_leaves_the_name() {
+    let home = Home::new();
+    home.hosts(&[(LINUX_ARM, Some(&instance(7)), None)]);
+    let mut l = made_for(1, LINUX_ARM, "ready", Some("agentspace"), 60);
+    home.leases(std::slice::from_ref(&l));
+    let aws = AwsStandIn::works(&home.path().join("aws"));
+    assert_eq!(home.name(LINUX_ARM, &aws, BOUND), Ok(()));
+    assert_eq!(aws.starts(), 1);
+    assert_eq!(aws.args(), call("us-east-2", &instance(7), None));
+    // With a label it needs no number.
+    l.label = Some("#0660-win-11".to_owned());
+    home.leases(&[l]);
+    assert_eq!(
+        home.parts_in(LINUX_ARM, Some(&home.state())),
+        Some(("agentspace".to_owned(), "#0660-win-11".to_owned()))
+    );
+}
+
+/// Leases with a `for` out of its form cannot be read, and leave the `Name` as it is.
+#[test]
+fn a_for_out_of_its_form_leaves_the_name() {
+    let home = Home::new();
+    home.list(&[LINUX_ARM]);
+    let leases = vec![made_for(1, LINUX_ARM, "ready", Some("agentspace"), 60)];
+    let bytes = serialize(&StateFile { leases }).unwrap();
+    let text = String::from_utf8(bytes).unwrap();
+    home.put("leases.json", &text);
+    assert_eq!(home.whom(LINUX_ARM).as_deref(), Some("agentspace"));
+    home.put(
+        "leases.json",
+        &text.replace("\"for\":\"agentspace\"", "\"for\":\"Agentspace\""),
+    );
+    assert_eq!(home.whom(LINUX_ARM), None);
 }
 
 // ---- The call ------------------------------------------------------------------------------------
