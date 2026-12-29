@@ -12,10 +12,11 @@ RFC 2119 keywords; the capitals are load-bearing.
 
     uv run check.py                     every check
     uv run check.py shell toml          the checks whose name begins with one of these words
+    uv run check.py --changed           the files that differ from origin/main, for the time between two edits
     uv run check.py --list              the checks, and what each reads
     uv run check.py --root <folder>     the files of another folder, with this folder's settings
 
-It MUST be run before every push. It changes no file.
+It MUST be run whole before every push: --changed MUST NOT stand for that. It changes no file.
 
 How a check is added: one entry in CHECKS, and its tool in one of two places.
 - A tool that PyPI has: one line in this file's header, with its exact version, then `uv lock --script check.py`, which
@@ -26,6 +27,9 @@ How a check is added: one entry in CHECKS, and its tool in one of two places.
   too long for Windows runs in parts.
 - A tool MUST end with another exit code than 0 for a warning too. Say so in the command, if it needs an option for that.
 - `kind` is a name of KINDS, `skip` is a pattern of paths and the reason why they are left out.
+- `whole` is for a tool that sees a project and not a file, such as Clippy: with --changed it still gets every file, when
+  one of its language changed. The kind `every` is each file of the repository.
+- A function that has much to do MAY start several processes itself.
 - `only` names the one system that a tool exists for. On another system the check is told as not run, and fails nothing.
 
 Exit 0: clean. 1: a check found something. 2: a check could not run, or there was nothing to read.
@@ -77,6 +81,7 @@ class Check:
     run: str | Callable[[pathlib.Path, list[str]], list[str]]
     skip: Mapping[str, str] = dataclasses.field(default_factory=dict)
     only: str = ""
+    whole: bool = False
 
 
 @dataclasses.dataclass(frozen=True)
@@ -103,15 +108,28 @@ CHECKS: tuple[Check, ...] = (
 # ---- The files --------------------------------------------------------------------------------------------------------
 
 
+def ask_git(root: pathlib.Path, *words: str) -> list[str]:
+    """The names or the one line that git gives."""
+    said = subprocess.run(["git", *words], cwd=root, stdin=subprocess.DEVNULL, capture_output=True, check=False)
+    if said.returncode:
+        raise CannotRunError(f"git {words[0]} ended with {said.returncode}")
+    return [name for name in said.stdout.decode().replace("\n", "\0").split("\0") if name]
+
+
+def changed_files(root: pathlib.Path) -> set[str]:
+    """The files that differ from where this branch left origin/main, those that are not committed among them."""
+    base = ask_git(root, "merge-base", "origin/main", "HEAD")[0]
+    return {
+        *ask_git(root, "diff", "--name-only", "-z", "--no-renames", "--relative", base),
+        *ask_git(root, "ls-files", "-z", "--others", "--exclude-standard"),
+    }
+
+
 def every_file(root: pathlib.Path) -> list[str]:
     """The files that git knows or would add, or in a folder without git every file but those of a build."""
     if (root / ".git").exists():
-        asked = ["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard"]
-        said = subprocess.run(asked, cwd=root, stdin=subprocess.DEVNULL, capture_output=True, check=False)
-        if said.returncode:
-            raise CannotRunError("Git could not list the files")
-        found = {name for name in said.stdout.decode().split("\0") if name}
-        return sorted(name for name in found if (root / name).is_file())
+        found = ask_git(root, "ls-files", "-z", "--cached", "--others", "--exclude-standard")
+        return sorted({name for name in found if (root / name).is_file()})
     return sorted(
         path.relative_to(root).as_posix()
         for path in root.rglob("*")
@@ -229,13 +247,18 @@ class Result:
     lines: list[str]
 
 
-def run_check(check: Check, root: pathlib.Path, kinds: Mapping[str, list[str]]) -> Result:
+def run_check(check: Check, root: pathlib.Path, kinds: Mapping[str, list[str]], changed: set[str] | None) -> Result:
     """Runs one check. Whatever goes wrong in it fails it, and never the others."""
     files = [name for name in kinds.get(check.kind, []) if not any(fnmatch.fnmatch(name, p) for p in check.skip)]
     if check.only and check.only != SYSTEM:
         return Result(check, "Not run", 0, len(files), [f"Its tool exists for {check.only} alone"])
     if not files:
         return Result(check, "CANNOT RUN", 0, 0, [f"There is no {check.kind} file to read"])
+    if changed is not None:
+        differ = [name for name in files if name in changed]
+        if not differ:
+            return Result(check, "Not run", 0, 0, ["None of its files changed"])
+        files = files if check.whole else differ
     began = time.monotonic()
     try:
         said = run_command(root, check.run, files) if isinstance(check.run, str) else check.run(root, files)
@@ -251,6 +274,7 @@ def main() -> int:
     """Runs the checks that were asked for, and says how each went."""
     parser = argparse.ArgumentParser(description="Runs every linter, formatter and type checker of agentspace.")
     parser.add_argument("names", nargs="*", help="the first word or words of a check's name; every check when none is given")
+    parser.add_argument("--changed", action="store_true", help="read only the files that differ from origin/main")
     parser.add_argument("--list", action="store_true", help="say the checks and run none")
     parser.add_argument("--root", type=pathlib.Path, default=HOME, help="the folder whose files are read (default: this file's)")
     asked = parser.parse_args()
@@ -264,6 +288,8 @@ def main() -> int:
     try:
         for name in every_file(root):
             kinds.setdefault(kind_of(root, name), []).append(name)
+            kinds.setdefault("every", []).append(name)
+        changed = changed_files(root) if asked.changed else None
     except (CannotRunError, OSError) as error:
         print(f"Nothing was checked: {error}")
         return 2
@@ -276,7 +302,7 @@ def main() -> int:
     began = time.monotonic()
     results = []
     with concurrent.futures.ThreadPoolExecutor(max_workers=os.cpu_count()) as pool:
-        for future in concurrent.futures.as_completed([pool.submit(run_check, c, root, kinds) for c in checks]):
+        for future in concurrent.futures.as_completed([pool.submit(run_check, c, root, kinds, changed) for c in checks]):
             result = future.result()
             results.append(result)
             print(f"{result.state:<10} {result.seconds:5.1f}s  {result.check.name}, {result.count} files", flush=True)
@@ -285,7 +311,8 @@ def main() -> int:
     states = [r.state for r in results]
     print(
         f"\n{states.count('Pass')} passed, {states.count('FAIL')} failed, {states.count('CANNOT RUN')} could not run, "
-        f"{states.count('Not run')} not run on {SYSTEM}, in {time.monotonic() - began:.0f} seconds"
+        f"{states.count('Not run')} not run, in {time.monotonic() - began:.0f} seconds"
+        f"{'. This read what changed, and MUST NOT stand for the whole run' if asked.changed else ''}"
     )
     return 2 if "CANNOT RUN" in states else 1 if "FAIL" in states else 0
 
