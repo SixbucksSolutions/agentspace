@@ -12,14 +12,15 @@
 # agent-windows' tools (D97), each by winget where a package exists and winget answers in this
 # session, and by the tool's own installer otherwise: PowerShell 7, Git for Windows with Git Bash,
 # Node's newest LTS, uv, Claude Code and gh. PowerShell 7 is the one exception: it is always the
-# release $PowerShell7Version names, its x64 MSI checked against $PowerShell7MsiSha256, never by
+# release $PowerShell7Version names, its x64 zip checked against $PowerShell7ZipSha256, never by
 # winget, which installs the newest (D103). Not installed: Codex and Rust. DefaultShell's rule and Windows
 # Update's policy are install.ps1's. It exits 1 when the tool could not be installed.
 #
 # RFC 2119 keywords; the capitals are load-bearing.
 # - A tool half installed MUST NOT read as there. Before an installer starts, a mark is written through
 #   to the disk, C:\ProgramData\agentspace\setup\installing-<name>, and it is removed only once the tool
-#   is shown to be there. It holds the installer's process ID and start time once that runs. A tool whose
+#   is shown to be there. It holds the installer's process ID and start time once that runs; PowerShell 7 has no
+#   installer, and its mark names a program that has ended or none. A tool whose
 #   mark is there is not there: its installer is waited for when it still runs, and the tool is installed
 #   again.
 # - Nothing here MAY end a process.
@@ -28,10 +29,10 @@ $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 # The PowerShell 7 release the bootstrap installs, pinned, never the newest (D103; docs/operator.md,
 # Windows hosts, Which PowerShell 7 a host gets): its version, the SHA-256 that release publishes for
-# PowerShell-<version>-win-x64.msi, and where its assets are. install.ps1 holds the same three, and a
+# PowerShell-<version>-win-x64.zip, and where its assets are. install.ps1 holds the same three, and a
 # move MUST change both files together.
-$PowerShell7Version = '7.6.10'
-$PowerShell7MsiSha256 = '7d8daea48b450d4d62fcd1ac4d6faa7ac2db5e11aba5061ee81b7496adca8c07'
+$PowerShell7Version = '7.7.1'
+$PowerShell7ZipSha256 = '8f4c3878c8da9a5a599c23294fd585ab3c4269a4ec140cf18b7904cdca132a48'
 $PowerShell7ReleaseBase = 'https://github.com/PowerShell/PowerShell/releases/download'
 [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
 
@@ -173,34 +174,147 @@ function Install-AgentspaceWinget([string]$PackageId) {
     if ($code -ne 0) { throw ('winget install ' + $PackageId + ' exited ' + $code) }
 }
 
-# Installs PowerShell 7 from one release: downloads PowerShell-<Version>-win-x64.msi from
-# <ReleaseBase>/v<Version>/, checks its SHA-256 against Sha256 before msiexec sees it, and installs it
-# for every user onto the system PATH. A failed download, a hash that differs, a failed msiexec or a
-# missing pwsh.exe afterwards throws, naming the release, and a failed download also the URL it
-# tried; the download is removed whatever happens.
-# install.ps1 holds the same function, text for text.
-function Install-AgentspacePowerShell7([string]$Version, [string]$Sha256, [string]$ReleaseBase, [string]$MsiexecPath, [string]$Pwsh7Path) {
+# The version of the PowerShell 7 in a folder, as its pwsh.exe says it, and '' when it cannot be read.
+# install.ps1 and bootstrap.ps1 hold the same function, text for text.
+function Get-AgentspacePowerShell7Version([string]$Folder) {
+    try {
+        return ([string][System.Diagnostics.FileVersionInfo]::GetVersionInfo((Join-Path $Folder 'pwsh.exe')).ProductVersion -split ' ')[0]
+    } catch {
+        return ''
+    }
+}
+
+# Removes a folder when it is there, tried for two seconds, since a scanner can hold a file for a moment.
+# Its pwsh.exe goes first, so that a PowerShell 7 half removed is never taken for a whole one.
+# install.ps1 and bootstrap.ps1 hold the same function, text for text.
+function Remove-AgentspaceTree([string]$Path) {
+    for ($i = 0; [IO.Directory]::Exists($Path); $i++) {
+        $why = 'it is still there'
+        try {
+            [IO.File]::Delete((Join-Path $Path 'pwsh.exe'))
+            [IO.Directory]::Delete($Path, $true)
+        } catch {
+            $why = $_.Exception.GetBaseException().Message
+        }
+        if (-not [IO.Directory]::Exists($Path)) { return }
+        if ($i -ge 20) { throw ($Path + ' could not be removed: ' + $why) }
+        Start-Sleep -Milliseconds 100
+    }
+}
+
+# Gives a folder another name on its own volume, tried for 30 seconds, since a scanner can hold a new file for a moment.
+# install.ps1 and bootstrap.ps1 hold the same function, text for text.
+function Move-AgentspaceFolder([string]$From, [string]$To) {
+    $tried = [System.Diagnostics.Stopwatch]::StartNew()
+    while ($true) {
+        try {
+            [IO.Directory]::Move($From, $To)
+            return
+        } catch {
+            if ($tried.Elapsed.TotalSeconds -ge 30) { throw $_.Exception.GetBaseException() }
+            Start-Sleep -Milliseconds 100
+        }
+    }
+}
+
+# Makes one release of PowerShell 7 ready beside Folder, in agentspace-<Version>, and returns that folder. It MUST get
+# its name only once it is whole: every file written through to the disk, and the owner and the rights as the MSI's
+# files had them. Until then it is agentspace-unpacking, which nothing uses.
+# - The zip's SHA-256 is taken from the same open file that is unpacked, before anything of it is used.
+# - The zip stays open until the rename, so a second run at the same time fails at its download and touches nothing.
+# - It throws one error for a failed download, a hash that differs or a failed unpacking, and removes the zip whatever
+#   happens.
+# install.ps1 and bootstrap.ps1 hold the same function, text for text.
+function Save-AgentspacePowerShell7([string]$Version, [string]$Sha256, [string]$ReleaseBase, [string]$Folder, [string]$OwnerSid = 'S-1-5-18') {
+    $parent = Split-Path -Parent $Folder
+    $ready = Join-Path $parent ('agentspace-' + $Version)
+    if ([IO.File]::Exists((Join-Path $ready 'pwsh.exe'))) { return $ready }
+    Remove-AgentspaceTree $ready
     [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
     $release = 'v' + $Version
-    $msiName = 'PowerShell-' + $Version + '-win-x64.msi'
-    $msiUrl = $ReleaseBase + '/' + $release + '/' + $msiName
-    $msiPath = Join-Path ([IO.Path]::GetTempPath()) $msiName
+    $zipName = 'PowerShell-' + $Version + '-win-x64.zip'
+    $zipUrl = $ReleaseBase + '/' + $release + '/' + $zipName
+    $zipPath = Join-Path ([IO.Path]::GetTempPath()) $zipName
+    $unpacking = Join-Path $parent 'agentspace-unpacking'
+    # Only PowerShell 7 has a limit for a download that stalls.
+    $download = @{ UseBasicParsing = $true; Uri = $zipUrl; OutFile = $zipPath; TimeoutSec = 600 }
+    if ($PSVersionTable.PSVersion.Major -ge 7) { $download['OperationTimeoutSeconds'] = 60 }
+    $stream = $null
+    $refused = ''
     try {
         try {
-            Invoke-WebRequest -UseBasicParsing -Uri $msiUrl -OutFile $msiPath -TimeoutSec 600
+            Invoke-WebRequest @download
         } catch {
-            throw ($msiName + ' could not be downloaded from release ' + $release + ', ' + $msiUrl + ': ' + $_.Exception.Message)
+            throw ($zipName + ' could not be downloaded from release ' + $release + ', ' + $zipUrl + ': ' + $_.Exception.Message)
         }
-        $actual = (Get-FileHash -LiteralPath $msiPath -Algorithm SHA256).Hash.ToLowerInvariant()
-        if ($actual -cne $Sha256.ToLowerInvariant()) {
-            throw ($msiName + ' from release ' + $release + ' has SHA-256 ' + $actual + ', not the pinned ' + $Sha256 + '; it was removed and nothing was installed')
+        try {
+            $stream = New-Object System.IO.FileStream($zipPath, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::Read)
+            $actual = [BitConverter]::ToString([System.Security.Cryptography.SHA256]::Create().ComputeHash($stream)).Replace('-', '').ToLowerInvariant()
+            if ($actual -cne $Sha256.ToLowerInvariant()) {
+                $refused = $zipName + ' from release ' + $release + ' has SHA-256 ' + $actual + ', not the pinned ' + $Sha256 + '; it was removed and nothing was installed'
+            } else {
+                [void]$stream.Seek(0, [IO.SeekOrigin]::Begin)
+                Remove-AgentspaceTree $unpacking
+                [void][IO.Directory]::CreateDirectory($unpacking)
+                $root = [IO.Path]::GetFullPath($unpacking) + [IO.Path]::DirectorySeparatorChar
+                # Add-Type is not used: both PowerShells load the zip's classes by this name.
+                [void][Reflection.Assembly]::Load('System.IO.Compression, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089')
+                $archive = New-Object System.IO.Compression.ZipArchive($stream, [System.IO.Compression.ZipArchiveMode]::Read)
+                foreach ($entry in $archive.Entries) {
+                    $target = [IO.Path]::GetFullPath($root + $entry.FullName)
+                    if (-not $target.StartsWith($root, [StringComparison]::Ordinal)) { throw ('its entry ' + $entry.FullName + ' is outside the folder') }
+                    if ($entry.FullName.EndsWith('/')) {
+                        [void][IO.Directory]::CreateDirectory($target)
+                        continue
+                    }
+                    [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($target))
+                    $file = New-Object System.IO.FileStream($target, [IO.FileMode]::CreateNew, [IO.FileAccess]::Write, [IO.FileShare]::None, 1048576)
+                    try {
+                        $content = $entry.Open()
+                        try { $content.CopyTo($file) } finally { $content.Dispose() }
+                        $file.Flush($true)
+                    } finally {
+                        $file.Dispose()
+                    }
+                }
+                # What agent makes is agent's own. While there is no Folder, the folder that holds it is one that this
+                # function made, in this run or in one that was cut off.
+                $owner = '*' + $OwnerSid
+                $rights = @()
+                if (-not [IO.Directory]::Exists($Folder)) { $rights += @(@($parent, '/setowner', $owner, '/Q'), @($parent, '/reset', '/Q')) }
+                $rights += @(@($unpacking, '/setowner', $owner, '/T', '/Q'), @($unpacking, '/reset', '/T', '/Q'))
+                foreach ($words in $rights) {
+                    $code = Invoke-AgentspaceProgram 'C:\Windows\System32\icacls.exe' $words
+                    if ($code -ne 0) { throw ('icacls ' + $words[1] + ' exited ' + $code + ' on ' + $words[0]) }
+                }
+                Move-AgentspaceFolder $unpacking $ready
+            }
+        } catch {
+            throw ($zipName + ' from release ' + $release + ' could not be unpacked: ' + $_.Exception.GetBaseException().Message)
         }
-        $code = Invoke-AgentspaceMsiexec $MsiexecPath @('/i', $msiPath, '/quiet', '/norestart', 'ALLUSERS=1', 'ADD_PATH=1', 'USE_MU=0', 'ENABLE_MU=0')
     } finally {
-        Remove-Item -LiteralPath $msiPath -Force -ErrorAction SilentlyContinue
+        if ($null -ne $stream) { $stream.Dispose() }
+        Remove-Item -LiteralPath $zipPath -Force -ErrorAction SilentlyContinue
     }
-    if ($code -ne 0 -and $code -ne 3010) { throw ('msiexec exited ' + $code + ' installing ' + $msiName + ' from release ' + $release) }
-    if (-not (Test-Path -LiteralPath $Pwsh7Path -PathType Leaf)) { throw ($Pwsh7Path + ' is still missing after the install of release ' + $release) }
+    if ($refused -ne '') { throw $refused }
+    return $ready
+}
+
+# Puts one release of PowerShell 7 in Folder, on a host that has none there or whose last install was cut off. What is
+# there goes to agentspace-old. A Folder of this version is whole and stays: it gets its name by a rename alone, so
+# only the mark of the run that made it was left.
+# install.ps1 and bootstrap.ps1 hold the same function, text for text.
+function Install-AgentspacePowerShell7([string]$Version, [string]$Sha256, [string]$ReleaseBase, [string]$Folder, [string]$OwnerSid = 'S-1-5-18') {
+    if ((Get-AgentspacePowerShell7Version $Folder) -ceq $Version) { return }
+    $ready = Save-AgentspacePowerShell7 $Version $Sha256 $ReleaseBase $Folder $OwnerSid
+    if ([IO.Directory]::Exists($Folder)) {
+        $old = Join-Path (Split-Path -Parent $Folder) 'agentspace-old'
+        Remove-AgentspaceTree $old
+        Move-AgentspaceFolder $Folder $old
+    }
+    Move-AgentspaceFolder $ready $Folder
+    $program = Join-Path $Folder 'pwsh.exe'
+    if (-not (Test-Path -LiteralPath $program -PathType Leaf)) { throw ($program + ' is still missing after the install of release v' + $Version) }
 }
 
 # Writes a mark whole and through to the disk, so that a power cut cannot leave a tool half installed with
@@ -353,7 +467,7 @@ if (@('powershell-7', 'claude-code') -notcontains $onlyTool) {
 # PowerShell 7 has no winget id here: winget installs the newest release, and the bootstrap installs
 # the pinned one (D103).
 Install-AgentspaceTool 'PowerShell 7' { Test-Path -LiteralPath $pwsh7Path -PathType Leaf } '' {
-    Install-AgentspacePowerShell7 $PowerShell7Version $PowerShell7MsiSha256 $PowerShell7ReleaseBase 'C:\Windows\System32\msiexec.exe' $pwsh7Path
+    Install-AgentspacePowerShell7 $PowerShell7Version $PowerShell7ZipSha256 $PowerShell7ReleaseBase (Split-Path -Parent $pwsh7Path)
 }
 
 Install-AgentspaceTool 'Git for Windows, Git Bash included' { Test-Path -LiteralPath $gitBashPath -PathType Leaf } 'Git.Git' {
