@@ -1025,7 +1025,7 @@ D127's per-agent figure; Terry left the choice of option (a) to the architect.
   for `l4` and `g6e` for `l40s`, `4xlarge` for `xl`, `8xlarge` for `2xl` and `16xlarge` for `4xl`.
 - **Every Windows host MUST have at least 16 vCPUs, 64 GiB of memory and a C: of 100 GiB, with a GPU or without** (Terry, 2026-12-26: "no let's set 64 GB as smallest RAM
   for any Windows instances, GPU or not", then "Let's make the following minimums on Windows"; D206 G4b, E1). So a Windows lease is `xl`, `2xl` or `4xl`, and `xl` when it names no size.
-  **It is replaced by a minimum set by data once #0665 (v1.20) is installed** (Terry, 2026-12-29; D249): 8 vCPUs and 32 GiB without a GPU, 16 and 64 with one, and `xl` still when no size is named.
+  **It is replaced by a minimum set by data once #0665 (v1.20) is installed** (Terry, 2026-12-29; D249): 8 vCPUs and 32 GiB without a GPU, 16 and 64 with one, and the smallest size, on every platform, when none is named, said back by `create` before it makes anything.
   **A size there is a minimum, 16 vCPUs and 64 GiB, 32 and 64, or 64 and 128, and `--memory <GiB>` asks for more memory**, or `--class m` or `--class r`, never both (Terry: "tshirt sets CPU count and memory floor"; D206 G4f, D217 M5). `--memory` MUST NOT lower the 64 GiB.
 - **Cents an hour SHOULD NOT outweigh speed or Terry's time** (Terry, 2026-11-30: "We're messing
   around at single digit cents per hour and I'm spending $200/month on claude so I need to
