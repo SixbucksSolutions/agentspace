@@ -505,7 +505,7 @@ fn a_reader_is_never_blocked_by_a_setter_and_sees_the_old_file_or_the_new_one() 
             let h = read(&home).expect("A reader must see the old file or the new, never part");
             let ty = h.hosts[1].instance_type.as_deref();
             assert!(
-                matches!(ty, None | Some("m9g.large") | Some("m9g.4xlarge")),
+                matches!(ty, None | Some("m9g.large" | "m9g.4xlarge")),
                 "A read saw a third type"
             );
             assert_eq!(h.hosts.len(), 4);

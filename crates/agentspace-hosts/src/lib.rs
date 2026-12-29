@@ -26,7 +26,10 @@
 #![deny(unsafe_code)]
 
 // Built on every system so that its tests run on each, and called on Windows alone.
-#[cfg_attr(not(windows), allow(dead_code))]
+#[cfg_attr(
+    all(not(windows), not(test)),
+    expect(dead_code, reason = "Only `process_table` reads processes, on Windows")
+)]
 mod ancestors;
 mod error;
 mod folder;
@@ -36,7 +39,10 @@ mod key;
 mod model;
 mod paths;
 #[cfg(windows)]
-#[allow(unsafe_code)]
+#[expect(
+    unsafe_code,
+    reason = "The one module that calls Windows, for the names of the processes above"
+)]
 mod process_table;
 mod projects;
 mod registry;

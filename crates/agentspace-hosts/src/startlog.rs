@@ -16,6 +16,8 @@
 //! A line MUST NOT hold an alias, a lease ID, a path or a command line: the alias is written as its
 //! kind, and the names above as image file names ([`crate::ancestors`]).
 
+#![warn(unused_results)]
+
 use std::fs::{File, OpenOptions};
 use std::io::Write;
 use std::path::Path;
@@ -123,12 +125,13 @@ fn format_line(time: i64, start: &StartAsked, above: &str) -> String {
 fn open(home: &Path) -> std::io::Result<File> {
     let path = start_log_path(home);
     let mut options = OpenOptions::new();
-    options.append(true).create(true);
+    // Each of these only gives the options back.
+    let _ = options.append(true).create(true);
     #[cfg(windows)]
     {
         use std::os::windows::fs::OpenOptionsExt;
         // FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE.
-        options.share_mode(1 | 2 | 4);
+        let _ = options.share_mode(1 | 2 | 4);
     }
     options.open(&path).or_else(|first| {
         // A missing folder is made, and the open tried once more; any other failure is the try's.

@@ -3,10 +3,16 @@
 //!
 //! Every name of the crate's API that the card leaves open (the paths' functions, the error's
 //! variants) is called from this file alone, so that one edit follows a name that differs.
-#![allow(dead_code)]
+#![allow(
+    dead_code,
+    reason = "Every test file of the registry has these fixtures in it, and none makes them all"
+)]
 
 mod free_within;
-#[allow(unused_imports)]
+#[allow(
+    unused_imports,
+    reason = "Handed on from here for the tests that wait for a lock, and most do not"
+)]
 pub use free_within::{FREE_WITHIN, free_within};
 
 use agentspace_hosts::{Failure, Host, HostState, Hosts, HostsError, stack_name};

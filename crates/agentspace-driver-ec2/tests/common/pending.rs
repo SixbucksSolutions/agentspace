@@ -6,7 +6,10 @@
 //! under the temp folder. A test MUST NOT start a real process, and MUST NOT print, log or format
 //! the values of an environment a fake start captured: `Start` has no `Debug`, and an assertion
 //! about a variable names it and never shows its value.
-#![allow(dead_code)]
+#![allow(
+    dead_code,
+    reason = "A test of a pending lease seeds only the files that its own case reads"
+)]
 
 use crate::common::{Fx, ID, now, parse_time};
 use agentspace_detach::Detach;

@@ -19,6 +19,9 @@
 //! - **There is no pause between the walks here.** The test-only one is `ops::release_pausing`,
 //!   which exists only under `cfg(test)`.
 
+// In the tests it would name only threads and builders.
+#![cfg_attr(not(test), warn(unused_results))]
+
 use std::fs::OpenOptions;
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -83,7 +86,8 @@ pub(crate) fn release_line_text(walks: &[WalkResult<usize>]) -> String {
     for walk in walks {
         match walk {
             Err(EndError::ListUnreadable { windows_error }) => {
-                failed.get_or_insert(*windows_error);
+                // The first one is kept, and it is read below.
+                let _ = failed.get_or_insert(*windows_error);
             }
             _ => {
                 ended = ended.saturating_add(ended_by(walk).unwrap_or(0));
@@ -208,12 +212,13 @@ impl Walker {
 pub(crate) fn append_release_line(state_dir: &Path, subject: &str, text: &str) {
     let line = format!("{} {subject} {text}\n", format_time(now()));
     let mut options = OpenOptions::new();
-    options.create(true).append(true);
+    // Each of these only gives the options back.
+    let _ = options.create(true).append(true);
     #[cfg(windows)]
     {
         use std::os::windows::fs::OpenOptionsExt;
         // FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE.
-        options.share_mode(0x1 | 0x2 | 0x4);
+        let _ = options.share_mode(0x1 | 0x2 | 0x4);
     }
     if let Ok(mut file) = options.open(state_dir.join("release.log")) {
         let _ = file.write_all(line.as_bytes());
@@ -320,8 +325,8 @@ mod tests {
                 .collect()
         };
         assert_eq!(log.lines().count(), 2 * EACH, "No line is lost or broken");
-        assert!(of("lease=a-lease ") == want("lease=a-lease ", "stop asked"));
-        assert!(of("host=swim ") == want("host=swim ", "stop accepted"));
+        assert_eq!(of("lease=a-lease "), want("lease=a-lease ", "stop asked"));
+        assert_eq!(of("host=swim "), want("host=swim ", "stop accepted"));
     }
 
     #[test]
@@ -567,7 +572,7 @@ mod tests {
         use std::os::windows::fs::OpenOptionsExt;
         use std::process::{Child, Command, Stdio};
         use std::sync::Mutex;
-        use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+        use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
         /// The folder a stand-in keeps its files in; set only in a stand-in's environment.
         const STAND: &str = "AGENTSPACE_EC2_WALK_TEST_STAND";
