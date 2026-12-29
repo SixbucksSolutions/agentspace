@@ -50,6 +50,7 @@ import concurrent.futures
 import dataclasses
 import fnmatch
 import hashlib
+import importlib.util
 import io
 import json
 import os
@@ -228,10 +229,30 @@ def plants_apply(root: pathlib.Path, _files: list[str]) -> list[str]:
     return [line for line in said if not line.startswith(("FOUND ", "APPLIES "))]
 
 
+def powershell_lint(root: pathlib.Path, files: list[str]) -> list[str]:
+    """PSScriptAnalyzer and our own rules (#0667). It starts up to 8 processes, and reads a file again when one of them fails."""
+    spec = importlib.util.spec_from_file_location("lint_powershell", HOME / "scripts/lint-powershell.py")
+    if not spec or not spec.loader:
+        raise CannotRunError("scripts/lint-powershell.py is not there")
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
+    spec.loader.exec_module(module)
+    return module.problems(root, files, fetched_folder("PSScriptAnalyzer"))
+
+
 # ---- The lists --------------------------------------------------------------------------------------------------------
 
 # Keyed by the name that a command uses. A system is `linux-aarch64`, `linux-x86_64`, `windows-amd64` or `any`.
 FETCHED: Mapping[str, Fetched] = {
+    "PSScriptAnalyzer": Fetched(
+        "1.25.0",
+        {
+            "any": (
+                "https://www.powershellgallery.com/api/v2/package/PSScriptAnalyzer/1.25.0",
+                "14e634c828eb98efb9f40b2918ba90f139ed5eccdf663a2a747736d996995d60",
+            )
+        },
+    ),
     # Its digests are also the ones that GitHub gives for the release.
     "tombi": Fetched(
         "1.12.2",
@@ -299,6 +320,7 @@ CHECKS: tuple[Check, ...] = (
     Check("unit lint", "unit", unit_lint, only="linux", whole=True),
     # Not `cargo fmt --all`, whose one command is too long for Windows in a deep folder (#0288).
     Check("rust format", "rust", "rustfmt --check --edition 2024 {files}"),
+    Check("powershell lint", "powershell", powershell_lint),
     Check("powershell aliases", "powershell", "pwsh -NoProfile -File {home}/scripts/check-alias-names.ps1 {files}"),
     Check(
         "powershell line counts",

@@ -925,7 +925,7 @@ reads before it prints it").
      formatters that `--list` names, and the checks that the points below ask for one by one: the formatting, the line
      checks, the ends by number, the plants, the AWS calls and the anchors, and with them the alias names and the
      box's old name. The points below still say what each looks for, and none of those is run by itself beside it.
-     - **Not in it yet, and still run by themselves:** Clippy and rustdoc's links (#0669), PSScriptAnalyzer (#0667), and
+     - **Not in it yet, and still run by themselves:** Clippy and rustdoc's links (#0669), and
        Python's linter and type checker (#0668). Each of those stories takes its own out of this line.
      - **It reads the files as they lie in the folder, and not the commit.** So the tree MUST be clean when it runs, or a
        mend that nobody committed passes.
@@ -1178,6 +1178,7 @@ through `scripts\heavy-gate.ps1` like any other.
 |---|---|---|
 | The linters and formatters, and our own checks of all the files | `uv run check.py` (D250 K5), before every push. `uv run check.py --list` says what each check reads and leaves out. A check is added by one entry in its CHECKS, with a planted mistake in `scripts/test-check.py` | 18 checks in 39 to 55 seconds on agentspace's host, 2026-12-29 |
 | check.py itself | `uv run scripts/test-check.py` | 26 passed in 43 seconds, the same day |
+| The PowerShell linter and our own rules for it | `uv run scripts/test-lint-powershell.py --module ~/.local/share/agentspace-dev-tools/PSScriptAnalyzer-1.25.0`, once `uv run check.py powershell` has fetched it. A rule is off, or a place is exempt, only with its reason (`PSScriptAnalyzerSettings.psd1`) | 10 passed in 26 seconds, the same day |
 | The conformance suite, against the installed programs | Each `conformance\*\test-*.ps1` with no `AGENTSPACE_*` variable set, so each program is the install folder's (conformance.md, Naming the program under test) | 44 files, 1,443 passed, none failed or skipped, 7:41am to 7:55am, 2026-11-20 ([runs/e0.06-t06-s01.md](runs/e0.06-t06-s01.md)) |
 | The deadline case | `conformance\operator\test-unmet-start-paths.ps1 -Case deadline`, about 15 minutes | 5 passed in 905 seconds, the same day |
 | The crates | `cargo test --workspace --locked`, `cargo fmt --check` until v1.0-T02 and `scripts\fmt-check.ps1` from then (#0288), `cargo clippy --workspace --all-targets --locked -- -D warnings`, on Windows | 2,883 passed, 50 ignored helpers; fmt and clippy clean, the same day |

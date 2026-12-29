@@ -159,6 +159,11 @@ PLANTS = {
         ({"one.service": UNIT, "one": "#!/bin/sh\n"}, "one.service", UNIT.replace("bin/one", "bin/two"), "two is not executable"),
     ],
     "rust format": [({"a.rs": "fn main() {}\n"}, "a.rs", "fn  main() {}\n", "rustfmt ended with 1")],
+    "powershell lint": [
+        ({"a.ps1": "function Get-One { 1 }\n"}, "a.ps1", "function Get-One { gci }\n", "a.ps1:1: PSAvoidUsingCmdletAliases"),
+        # A rule of our own.
+        ({"a.ps1": "function Get-One { 1 }\n"}, "a.ps1", "function Get-One($Two) { 1 }\n", "a.ps1:1: AgentspaceUnreadParameter"),
+    ],
     "powershell aliases": [({"a.ps1": "function Get-One { 1 }\n"}, "a.ps1", "function Rd { 1 }\n", "a.ps1:1")],
 }
 
@@ -278,10 +283,11 @@ class PlantTests(Base):
         """Each plant of an entry."""
         if entry == "unit lint" and sys.platform != "linux":
             self.skipTest("Its tool exists for linux alone")
-        if entry.startswith("toml"):
-            there = sorted(TOOLS.glob("tombi-*"))
+        tool = "tombi" if entry.startswith("toml") else "PSScriptAnalyzer" if entry == "powershell lint" else ""
+        if tool:
+            there = sorted(TOOLS.glob(f"{tool}-*"))
             if not there:
-                self.skipTest("Tombi is not on this machine. `uv run check.py toml` fetches it")
+                self.skipTest(f"{tool} is not on this machine. `uv run check.py {entry.split()[0]}` fetches it")
             for folder in there:
                 shutil.copytree(folder, self.tools / folder.name)
         for files, name, planted, text in PLANTS[entry]:
