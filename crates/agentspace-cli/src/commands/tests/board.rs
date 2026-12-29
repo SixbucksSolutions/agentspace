@@ -3,9 +3,6 @@
 //! Exit codes and errors; docs/state.md, plan_source; D83 to D86). No test here opens a socket: the
 //! board read is scripted, or reaches no further than the receipt and the credential.
 
-use std::collections::HashMap;
-use std::path::{Path, PathBuf};
-
 use agentspace_board::{BoardError, Epic};
 use agentspace_operator_api::Context as OpContext;
 use agentspace_push::{FileRead, Files, Unprotect, Zeroizing};

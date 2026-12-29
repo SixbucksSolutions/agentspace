@@ -31,6 +31,10 @@ pub fn units(value: &OsStr) -> Vec<u32> {
 
 /// The argument that has exactly these units.
 #[cfg(unix)]
+#[expect(
+    clippy::cast_possible_truncation,
+    reason = "Every unit came from a byte, in `units`"
+)]
 pub fn from_units(units: &[u32]) -> OsString {
     use std::os::unix::ffi::OsStringExt;
     // Every unit came from a byte, so the narrowing never loses one.
@@ -41,6 +45,10 @@ pub fn from_units(units: &[u32]) -> OsString {
 #[cfg(windows)]
 pub fn from_units(units: &[u32]) -> OsString {
     use std::os::windows::ffi::OsStringExt;
+    #[expect(
+        clippy::cast_possible_truncation,
+        reason = "Every unit came from a u16, in `units`"
+    )]
     let wide: Vec<u16> = units.iter().map(|&u| u as u16).collect();
     OsString::from_wide(&wide)
 }

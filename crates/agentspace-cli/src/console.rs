@@ -4,6 +4,10 @@
 /// Whether stdin and stderr are both a console: `GetConsoleMode` answers for each handle. An msys
 /// pipe, which `IsTerminal` takes for a terminal, is none, since its echo cannot be turned off.
 #[cfg(windows)]
+#[expect(
+    unsafe_code,
+    reason = "Rust's own `IsTerminal` takes an msys pipe for a console, so Windows is asked"
+)]
 pub fn is_present() -> bool {
     use std::os::windows::io::{AsRawHandle, RawHandle};
     use windows_sys::Win32::System::Console::GetConsoleMode;

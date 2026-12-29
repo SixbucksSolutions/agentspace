@@ -1,7 +1,7 @@
 //! The ten help texts, byte for byte as docs/lease-api.md prints them, each line ending in LF.
 //! A change to either MUST change both; the tests read the doc and compare.
 
-pub const TOP: &str = r##"Usage: agentspace <command> [<subcommand>] [<args>] [--help]
+pub const TOP: &str = r"Usage: agentspace <command> [<subcommand>] [<args>] [--help]
 
 Leases compute for coding agents.
 A lease is compute for one agent for a bounded time, reached over SSH.
@@ -16,9 +16,9 @@ Options:
 Every command prints one JSON document on stdout, or an error document on stderr.
 Run 'agentspace lease --help' for the lease subcommands, states and exit codes.
 Run 'agentspace project --help' for the project subcommands.
-"##;
+";
 
-pub const LEASE: &str = r##"Usage: agentspace lease <subcommand> [<args>] [--help]
+pub const LEASE: &str = r"Usage: agentspace lease <subcommand> [<args>] [--help]
 
 Manages leases. A lease is compute for one agent for a bounded time.
 A ready lease carries an SSH host alias, the user it logs in as, and an expiry.
@@ -47,9 +47,9 @@ Exit codes:
   2  Usage error, or a value that is malformed or out of range
   3  No lease has that ID, or the project is not known to agentspace
   4  The lease's state does not allow the subcommand
-"##;
+";
 
-pub const CREATE: &str = r##"Usage: agentspace lease create --project <name> [--platform <os/arch>] [--profile <name>]
+pub const CREATE: &str = r"Usage: agentspace lease create --project <name> [--platform <os/arch>] [--profile <name>]
                                [--size <size> | --plan <file> | --board <id> --epic <ticket>]
                                [--gpu <model> | --class <class>] [--turn <name>]
                                [--memory <GiB>] [--disk <name>:<GiB>]...
@@ -132,9 +132,9 @@ A class, c, m or r, is met on windows/amd64 alone: c at 2xl and 4xl, and m and
 r at xl, 2xl and 4xl.
 Any other well-formed value gives an unsatisfiable lease, never a substitute.
 So does a plan whose busiest turn, or the turn --turn names, no size holds.
-"##;
+";
 
-pub const GET: &str = r##"Usage: agentspace lease get <id> [--wait]
+pub const GET: &str = r"Usage: agentspace lease get <id> [--wait]
 
 Prints one lease as JSON, as it stands now. Changes nothing.
 A ready lease whose expiry has passed is shown as expired.
@@ -148,9 +148,9 @@ Options:
   -h, --help  Print this help and exit
 
 Exit 3 means no lease has that ID.
-"##;
+";
 
-pub const RENEW: &str = r##"Usage: agentspace lease renew <id> [--ttl <duration>]
+pub const RENEW: &str = r"Usage: agentspace lease renew <id> [--ttl <duration>]
 
 Issues a ready lease a new certificate, valid from now for the TTL, and prints the lease.
 The key, host alias and user stay the same.
@@ -170,9 +170,9 @@ Options:
 
 Exit 3 means no lease has that ID.
 Exit 4 means the lease is not ready; the error names its state.
-"##;
+";
 
-pub const TOUCH: &str = r##"Usage: agentspace lease touch <id>
+pub const TOUCH: &str = r"Usage: agentspace lease touch <id>
 
 Records proof of life for a lease's host, and prints the lease.
 Every live lease of a host with no proof of life for an hour is released.
@@ -190,9 +190,9 @@ Options:
 
 Exit 3 means no lease has that ID.
 Exit 4 means the lease is not ready or pending; the error names its state.
-"##;
+";
 
-pub const RELEASE: &str = r##"Usage: agentspace lease release <id>
+pub const RELEASE: &str = r"Usage: agentspace lease release <id>
 
 Gives a lease back, and prints it as JSON.
 Ends this computer's ssh connections to the lease, then deletes the lease's local key,
@@ -209,9 +209,9 @@ Options:
   -h, --help  Print this help and exit
 
 Exit 3 means no lease has that ID.
-"##;
+";
 
-pub const LIST: &str = r##"Usage: agentspace lease list [--project <name>] [--state <state>[,<state>...]]...
+pub const LIST: &str = r#"Usage: agentspace lease list [--project <name>] [--state <state>[,<state>...]]...
 
 Prints the leases that match every filter, oldest first, as {"leases":[...]}.
 Changes nothing. No match prints an empty list and exits 0.
@@ -221,9 +221,9 @@ Options:
   --state <state>   Only leases in these states. Repeat it, or separate states with commas.
                     States: pending, ready, expired, released, unsatisfiable.
   -h, --help        Print this help and exit
-"##;
+"#;
 
-pub const PROJECT: &str = r##"Usage: agentspace project <subcommand> [<args>] [--help]
+pub const PROJECT: &str = r"Usage: agentspace project <subcommand> [<args>] [--help]
 
 Manages the projects that may lease compute.
 Adding a project makes no host. Its first lease on a platform does.
@@ -238,9 +238,9 @@ Exit codes:
   0  Success; stdout holds one JSON document
   1  Internal error
   2  Usage error, or a value that is malformed or refused
-"##;
+";
 
-pub const PROJECT_CREATE: &str = r##"Usage: agentspace project create <name> [--platform <os/arch>]... [--repository <owner>/<name>]
+pub const PROJECT_CREATE: &str = r#"Usage: agentspace project create <name> [--platform <os/arch>]... [--repository <owner>/<name>]
 
 Adds a project to those that may lease compute, and prints it as JSON.
 Makes no host and needs no sign-in. The project's first lease makes its host.
@@ -263,4 +263,4 @@ Options:
                                the one owner that every listed project's repository has.
                                Needed when there is no such owner.
   -h, --help                   Print this help and exit
-"##;
+"#;

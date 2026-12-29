@@ -162,7 +162,7 @@ fn invalid_state_files() -> Vec<(&'static str, Vec<u8>)> {
         "{{\"version\":0,\"leases\":[{}]}}",
         serde_json::to_string(&good)
             .unwrap()
-            .replacen("{", "{\"id\":\"x\",", 1)
+            .replacen('{', "{\"id\":\"x\",", 1)
     );
     vec![
         ("not JSON", b"{".to_vec()),

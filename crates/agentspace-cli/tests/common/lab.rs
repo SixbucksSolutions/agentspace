@@ -15,7 +15,10 @@
 //! A test file includes this module, and `fake_driver`, with `#[path = "common/lab.rs"] mod lab;`
 //! after `mod common;`.
 
-#![allow(dead_code)]
+#![allow(
+    dead_code,
+    reason = "Each command's tests build a world of their own from this, and no command needs every part"
+)]
 
 #[path = "name_in.rs"]
 pub mod name_in;
