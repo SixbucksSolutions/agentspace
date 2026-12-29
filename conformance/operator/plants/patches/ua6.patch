@@ -1,0 +1,12 @@
+diff --git a/crates/agentspace-ssh-proxy/src/win.rs b/crates/agentspace-ssh-proxy/src/win.rs
+--- a/crates/agentspace-ssh-proxy/src/win.rs
++++ b/crates/agentspace-ssh-proxy/src/win.rs
+@@ -70,7 +70,7 @@ pub fn is_sharing_violation(error: &io::Error) -> bool {
+ /// Makes `handle` the process's standard handle `which`.
+ fn set_std(which: STD_HANDLE, handle: HANDLE) -> io::Result<()> {
+     // SAFETY: SetStdHandle takes no pointers and only records the handle.
+-    if unsafe { SetStdHandle(which, handle) } == 0 {
++    if unsafe { SetStdHandle(which, handle) } == -1 {
+         return Err(io::Error::last_os_error());
+     }
+     Ok(())
