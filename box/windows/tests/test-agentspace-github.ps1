@@ -695,7 +695,7 @@ try {
       if ($isWarning) { $warnings++ }
       Assert-WtEqual ($call.GetCommandName() -ieq 'Write-AgentspaceWarning') $isWarning ('Line {0} written as a warning' -f $call.Extent.StartLineNumber)
     }
-    Assert-WtEqual $warnings 6 'The warning lines: agentspace-forwards, gh''s folder, git''s helper, the CloudWatch agent, PowerShell 7 and a program started without a job object'
+    Assert-WtEqual $warnings 7 'The warning lines: agentspace-forwards, gh''s folder, git''s helper, the CloudWatch agent, PowerShell 7, a program started without a job object and an sshd that could not be looked at'
   }
 
   # --- Nothing of the machine's -------------------------------------------------------------------------
