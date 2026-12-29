@@ -353,7 +353,7 @@ impl Case {
     fn assert_set_up(&self, ended: &Ended) {
         assert_eq!(ended.failed, None);
         let record = self.record();
-        assert!(record.state == HostState::Ready);
+        assert_eq!(record.state, HostState::Ready);
         assert!(
             record.fingerprint == Some(print()),
             "The fingerprint is recorded"
@@ -378,7 +378,7 @@ impl Case {
         assert_eq!(last, format!("setup failed reason={reason}"));
         assert_eq!(self.cause(), Some(cause));
         let record = self.record();
-        assert!(record.state == HostState::Failed);
+        assert_eq!(record.state, HostState::Failed);
         assert!(record.fingerprint.is_none(), "No fingerprint is recorded");
         assert!(record.full_run_at.is_none() && record.last_success_at.is_none());
         self.assert_pushed(ended);

@@ -1,6 +1,9 @@
 //! What `sync` MUST have started, with which arguments, and what it says (operator.md, sync and The set-up over two
 //! connections). Shared by the tests of `sync` and of `deploy`.
-#![allow(dead_code)]
+#![expect(
+    dead_code,
+    reason = "Each test program has it through `common`, and checks a `sync` by some of these alone"
+)]
 
 use super::*;
 
@@ -52,7 +55,7 @@ pub fn remote_text(call: &Rec) -> String {
     };
     let (mut out, mut held, mut bits) = (String::new(), 0u32, 0);
     for b in text.bytes() {
-        held = held << 6 | value(b);
+        held = (held << 6) | value(b);
         bits += 6;
         if bits >= 8 {
             bits -= 8;

@@ -820,7 +820,7 @@ fn a_lease_state_lock_held_by_another_program_fails_the_deploy_step_after_30_sec
         let state_dir = rig.home_path(".agentspace");
         let held = match agentspace_state::lock(&state_dir) {
             Ok(lock) => lock,
-            Err(_) => panic!("The throwaway lease state lock could not be taken"),
+            Err(e) => panic!("The throwaway lease state lock could not be taken: {e:?}"),
         };
         let say = rig.say();
         let f = rig.failure(rig.do_provision(&say, PROJECT), "provision");
@@ -875,16 +875,17 @@ fn the_deploy_step_waits_for_the_lease_state_lock_and_calls_aws_only_after_it() 
         let holder = std::thread::spawn(move || {
             let lock = match agentspace_state::lock(&state_dir) {
                 Ok(lock) => lock,
-                Err(_) => panic!("The throwaway lease state lock could not be taken"),
+                Err(e) => panic!("The throwaway lease state lock could not be taken: {e:?}"),
             };
             let _ = ready.send(());
             std::thread::sleep(Duration::from_millis(1500));
             let _ = std::fs::write(&marker, b"released");
             drop(lock);
         });
-        if held.recv().is_err() {
-            panic!("The holder of the lease state lock never took it");
-        }
+        assert!(
+            held.recv().is_ok(),
+            "The holder of the lease state lock never took it"
+        );
         let say = rig.say();
         let done = rig.do_provision(&say, PROJECT);
         let _ = holder.join();

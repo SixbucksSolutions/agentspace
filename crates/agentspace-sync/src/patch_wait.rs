@@ -218,7 +218,7 @@ fn check(
         };
         let status = invocation.get("Status").and_then(Value::as_str);
         match status {
-            None | Some("Pending" | "InProgress" | "Delayed") => continue,
+            None | Some("Pending" | "InProgress" | "Delayed") => {}
             // Only an invocation that ended in `Success` answers; an empty answer is not ready in
             // this wait alone (operator.md, Calls by command).
             Some("Success") => {

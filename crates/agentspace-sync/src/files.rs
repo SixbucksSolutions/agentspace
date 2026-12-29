@@ -103,6 +103,9 @@ mod tests {
         );
         std::fs::remove_dir(&path).unwrap();
         let written = write_template(&places, &command).unwrap();
-        assert!(std::fs::read(written).unwrap() == TEMPLATE);
+        assert!(
+            std::fs::read(written).unwrap() == TEMPLATE,
+            "The template is not written whole"
+        );
     }
 }

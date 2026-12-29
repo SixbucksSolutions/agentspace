@@ -4,7 +4,10 @@
 //! covered": `ssh-keygen` has no variable, so a test of a host runs the real
 //! `ssh-keygen.exe`, against the throwaway CA in the throwaway home. Here it only reads a file of
 //! the throwaway home; it signs nothing and reaches no host.
-#![allow(dead_code)]
+#![allow(
+    dead_code,
+    reason = "Every Windows test program here has this file through `common`, and only those that sign for a host read a certificate"
+)]
 
 use std::process::{Command, Stdio};
 

@@ -2,7 +2,10 @@
 //!
 //! RFC 2119 keywords, and the capitals are load-bearing. A test reads a time a command wrote and
 //! compares it with the clock, so it needs the civil calendar both ways, with no library.
-#![allow(dead_code)]
+#![allow(
+    dead_code,
+    reason = "Most programs read a time or write one. One that does both uses the whole file"
+)]
 
 use std::time::{SystemTime, UNIX_EPOCH};
 

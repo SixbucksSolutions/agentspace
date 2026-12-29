@@ -612,7 +612,10 @@ impl Drop for Writable {
     fn drop(&mut self) {
         if let Ok(meta) = std::fs::metadata(&self.0) {
             let mut perms = meta.permissions();
-            #[allow(clippy::permissions_set_readonly_false)]
+            #[expect(
+                clippy::permissions_set_readonly_false,
+                reason = "Clippy warns of Unix, where this opens a file to everybody. Here it clears the read-only mark of a throwaway file on Windows"
+            )]
             perms.set_readonly(false);
             let _ = std::fs::set_permissions(&self.0, perms);
         }

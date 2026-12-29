@@ -76,9 +76,8 @@ fn ca_failure_case(setup: impl Fn(&Rig), spec_text: impl Fn(&Rig) -> Option<Stri
     rig.run(|rig| {
         let say = rig.say();
         let f = rig.failure(rig.do_sync(&say), "sync");
-        let want = match agentspace_ca::check_for_sync(&rig.ctx(), &ca_env()) {
-            Err(w) => w,
-            Ok(_) => panic!("The CA check passed, so this case is not a CA failure"),
+        let Err(want) = agentspace_ca::check_for_sync(&rig.ctx(), &ca_env()) else {
+            panic!("The CA check passed, so this case is not a CA failure");
         };
         rig.same(
             "sync's failure is the CA check's own message",
