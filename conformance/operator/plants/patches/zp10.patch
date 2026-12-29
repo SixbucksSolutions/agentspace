@@ -1,0 +1,11 @@
+diff --git a/box/windows/install.ps1 b/box/windows/install.ps1
+--- a/box/windows/install.ps1
++++ b/box/windows/install.ps1
+@@ -1328,7 +1328,6 @@
+         if ([IO.Directory]::Exists($old)) { throw ($old + ' is still there, which the patch run of a start takes away') }
+         $ready = Save-AgentspacePowerShell7 $Version $Sha256 $ReleaseBase $Folder $OwnerSid
+         if (-not [IO.File]::Exists((Join-Path $ready 'pwsh.exe'))) { throw ($ready + ' has no pwsh.exe') }
+-        $renames = Read-AgentspaceRenameList $key $parent
+         if (($renames.Ours -join '|') -ne ($wanted -join '|')) { Write-AgentspaceRenameList $key ($renames.Others + $wanted) }
+         return ('This host has PowerShell ' + $now + ' until its next start, which puts ' + $Version + ' in its place')
+     } catch {

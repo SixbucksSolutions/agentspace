@@ -1150,6 +1150,11 @@ agentspace lease create --project <project> --platform windows/amd64 --gpu l40s 
 - **Agentspace installs Git, PowerShell 7, Node, `uv`, Claude Code and `gh`** ([operator.md, The
   tools](operator.md#the-tools)). **Codex is not on a Windows host**, and neither are Rust and its build
   tools.
+- **PowerShell 7 moves to a new version at a start of the host.** Profiles for all users and changed settings in its folder,
+  `C:\Program Files\PowerShell\7`, go with it; anything else that a project puts there is lost. While a version waits, an
+  installer MAY say that a restart is pending: that is this move, and a stop and a start of the host ends it.
+- **A new host has no event log `PowerShellCore/Operational`**, so PowerShell 7 writes no events there. Windows PowerShell
+  5.1's log is as before.
 - **`agent` is an administrator**, so a project installs what else it needs itself. **A session MUST NOT
   take `agent` out of Administrators**, since nobody could then log in. **It MUST NOT change `agent`'s
   password**: a GPU host signs `agent` in with it.

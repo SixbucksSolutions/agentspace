@@ -1,12 +1,12 @@
 diff --git a/box/windows/install.ps1 b/box/windows/install.ps1
 --- a/box/windows/install.ps1
 +++ b/box/windows/install.ps1
-@@ -1172,7 +1172,7 @@
+@@ -1326,7 +1326,7 @@
      $installedFolders = @(Get-AgentspaceInstalledFolders)
      $pwsh7Folder = Split-Path -Parent $pwsh7Path
      $pathFolders = @($installedFolders | Where-Object { $_ -eq $pwsh7Folder }) + @(Get-AgentspaceToolFolders $agentProfile) + @($installedFolders | Where-Object { $_ -ne $pwsh7Folder })
 -    Update-AgentspaceMachinePath $pathFolders 'agentspace''s, agent''s and the installed tools'' folders' $true
 +    Update-AgentspaceMachinePath $pathFolders 'agentspace''s, agent''s and the installed tools'' folders'
-     exit 0
- }
- 
+     # Last, since nothing waits for it.
+     $powerShell7Warning = Update-AgentspacePowerShell7 $PowerShell7Version $PowerShell7ZipSha256 $PowerShell7ReleaseBase $pwsh7Folder 'HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager'
+     if ($powerShell7Warning -ne '') { Write-AgentspaceWarning ('install.ps1: warning: ' + $powerShell7Warning) }
