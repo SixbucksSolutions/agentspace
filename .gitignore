@@ -13,3 +13,6 @@ __pycache__/
 
 # A long relative folder agentspace-state's Windows test leaves if it is killed mid-run (#0416)
 /crates/agentspace-state/agentspace-state-windows-*/
+
+# What one person chose for a checkout, such as a plugin turned off
+/.claude/settings.local.json

@@ -12,3 +12,98 @@ extend-include = [
     "box/system/agentspace-forwards",
     "box/system/agentspace-sample",
 ]
+
+[lint]
+# Every finished rule is on, and each find fails the check (D250 K1, K4). One that is off says why. An exemption stands in
+# the line itself, `# noqa: <rule>`, with its reason after it.
+select = ["ALL"]
+ignore = [
+    # Told by another check.
+    "ANN",  # pyright's strict mode, which asks for the types that matter.
+    "COM812",  # The formatter's.
+    "E501",  # The formatter's. What it leaves too long is a text.
+    # Taste, and to change it would touch every file.
+    "PTH",  # `pathlib` in place of `os.path`.
+    "UP031",  # A text made with `%`.
+    "UP032",  # And with `.format`.
+    "FLY002",  # And with `join`.
+    "RUF005",  # A list made with `+`.
+    "RUF023",  # `__slots__` in the order of the alphabet.
+    "FURB167",  # `re.I` for `re.IGNORECASE`.
+    "C408",  # `dict(a=1)`.
+    "E731",  # A lambda with a name.
+    "E741",  # A variable named `l`.
+    "N802",  # Names that a standard class asks for, such as `do_GET`.
+    "N818",  # An exception whose name does not end in Error.
+    "ICN001",  # `import x as y` by other names than the usual ones.
+    "SIM102",  # Two `if` in one another.
+    "SIM105",  # `try` and `pass` for `contextlib.suppress`.
+    "SIM117",  # Two `with` in one another.
+    "PERF401",  # A loop that fills a list.
+    "PLW0108",  # A lambda that only calls.
+    "PLW2901",  # A loop's variable that is given a new value.
+    "PLC3002",  # A lambda that is called where it stands.
+    "SLOT001",  # A tuple's class with no `__slots__`.
+    "ARG005",  # A parameter that a lambda does not read: the caller's form.
+    "TRY300",  # `return` inside `try`.
+    "TRY301",  # `raise` inside `try`.
+    "FBT",  # A parameter that is True or False.
+    # A docstring says what a name does not, and ours run on from their first line.
+    "D101",
+    "D102",
+    "D103",
+    "D105",
+    "D107",
+    "D203",  # Against D211, which fits us.
+    "D205",
+    "D209",
+    "D213",  # Against D212, which fits us.
+    "D401",
+    "D402",
+    "D404",
+    # A size has no mistake in it.
+    "C901",
+    "PLR0911",
+    "PLR0912",
+    "PLR0913",
+    "PLR0915",
+    "PLR0917",
+    "PLR2004",
+    # What our programs are for.
+    "S603",  # They start programs,
+    "S607",  # by name,
+    "T201",  # and print.
+    "PLC0415",  # They import a module where it exists alone, such as `msvcrt` on Windows.
+    # A traceback prints a value that stands in the text of its error, and these ask for a new text (D250 K3).
+    "EM",
+    "TRY003",
+    # For a package. Each file of ours runs by itself.
+    "CPY001",
+    "EXE001",
+    "INP001",
+    # It takes a comment such as `# Plant: F-END-60.` for code.
+    "ERA001",
+    # Python's own warning tells of a file that is really left open, and scripts/box-tests.py fails on it. In the tests of
+    # scripts/ nothing asks for that yet.
+    "SIM115",
+]
+
+[lint.per-file-ignores]
+# A test holds made-up secrets and hosts, asserts, takes a stand-in's form, and reaches into what it tests. PT is pytest's,
+# and ours are unittest's. `assertTrue` over masked text stays: PT009 would print the text (D250 K3).
+"{**/test[-_]*.py,.claude/skills/language-servers/stand_in.py}" = [
+    "ARG",
+    "B023",
+    "BLE001",
+    "PLW1509",
+    "PLW1510",
+    "PT",
+    "RUF012",
+    "S101",
+    "S103",
+    "S105",
+    "S108",
+    "S311",
+    "S324",
+    "SLF001",
+]
