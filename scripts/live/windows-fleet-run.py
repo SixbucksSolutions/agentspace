@@ -325,7 +325,6 @@ foreach ($k in 'user','admin','encrypts') { if ($is -match "(?m)\b$k=(\S+)") { $
 if (-not $is.Contains($mine)) { Out-Say 'The test user''s program did not start; C:\t\out\runner.log says why' }
 if ((Get-ScheduledTask -TaskName t-runner).State -ne 'Running') { Out-Say 'The test user''s task does not go on running' }
 if ($say.admin -ne 'False') { Out-Say 'The test user is an administrator, and the tests MUST NOT run as one' }
-if ($say.room -lt 8) { Out-Say "C: has only $($say.room) GB free. Old trees are in C:\t\src, with their builds in C:\t\target-*" }
 if ($say.encrypts -ne 'True') { Out-Say 'Windows does not encrypt for the test user' }
 $say.ok=$true; Out-Say ''
 """
@@ -615,6 +614,8 @@ def head(spool: pathlib.Path, hosts: list[str], sha: str, patch: str | None) -> 
     hashes: dict[str, dict[str, str]] = {}
     for host in hosts:
         result = results.get((host, entry["name"]))
+        for line in result.get("cleared") or [] if result else []:
+            print(f"{host}: {line}")
         if result and result.get("exit") == 0 and result.get("hashes"):
             hashes[host] = result["hashes"]
         else:

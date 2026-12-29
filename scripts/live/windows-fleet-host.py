@@ -18,6 +18,8 @@ RFC 2119 keywords; the capitals are load-bearing. Standard library alone, since 
 - One serve works in a root. A newer one takes the root over: the older sees that, ends its pieces and leaves.
 - While it has work it stamps the host's proof of life every 5 minutes, and MUST NOT when it has none.
 - tree fetches the archive of one pushed commit from GitHub, unpacks it, applies a patch and builds the programs.
+- Before that it clears old build folders, `target-<tree>`, the oldest first, for as long as C: has less than 60 GB free. It
+  MUST NOT clear one that an entry of the queue names, or that was used in the last hour, and it says each that it cleared.
 - A compiler's warning stops a build (D250 K4), but not of a tree made with --patch: a plant is judged by its tests.
 - crates builds every test program of a tree and runs each once, several at a time, with what `cargo test` gives it. It
   runs no documentation tests, of which agentspace has none. It is also run by itself on agentspace's EC2 host.
@@ -65,6 +67,9 @@ PROGRAMS = {
 STAMP_SECONDS = 300
 NO_PATCH = hashlib.sha256(b"").hexdigest()
 PROGRAM_LIMIT = 1800  # One test program that has not ended by then is ended and named, so the others still count.
+ROOM = 60  # GB that C: is to have free before a tree is built. The architect's figure (#0672).
+LEAST_ROOM = 8
+KEPT_SECONDS = 3600  # A run waits for its slowest host before it queues its pieces, half an hour at most.
 MOST_LINES = 200
 MOST_SAID = 2_000_000  # The relay cuts a longer text in the middle, and a cut line is no JSON.
 
@@ -407,6 +412,8 @@ def result_of(
             lines = said["lines"]
         except OSError, ValueError, KeyError:
             result["programs"] = []
+    if entry.get("kind") == "tree":
+        result["cleared"] = [x for x in text if x.startswith("Cleared ")]
     if entry.get("kind") == "tree" and code == 0:
         try:
             result["hashes"] = json.loads((root / "src" / f"{entry['tree']}.json").read_text("utf-8"))["hashes"]
@@ -540,6 +547,45 @@ def take(root: pathlib.Path, live: dict[str, Piece]) -> None:
 # ---- tree -------------------------------------------------------------------------------------------------------------
 
 
+def make_room(root: pathlib.Path, name: str) -> None:
+    """Clears old build folders until C: has room for the tree of that name. The tree itself stays, and builds again."""
+
+    def free() -> float:
+        return shutil.disk_usage(root).free / 2**30
+
+    for left in root.glob("clearing-*"):
+        shutil.rmtree(left, ignore_errors=True)  # Of a run that did not end.
+    used = {name}
+    for folder in ("q", "run"):  # In the order in which an entry moves, so that none is missed.
+        for path in (root / folder).glob("*.json"):
+            try:
+                used.add(str(read_entry(path).get("tree")))
+            except OSError:
+                continue  # It went on to the next folder, or it ended.
+    for folder in sorted(root.glob("target-*"), key=lambda p: p.stat().st_mtime):
+        before = free()
+        if before >= ROOM:
+            return
+        if folder.name.removeprefix("target-") in used or time.time() - folder.stat().st_mtime < KEPT_SECONDS:
+            continue
+        aside = root / folder.name.replace("target-", "clearing-", 1)
+        try:
+            folder.rename(aside)  # Windows refuses it while a program has a file open there.
+            shutil.rmtree(aside)
+        except OSError as e:
+            print(f"{folder.name} could not be cleared: {type(e).__name__}")
+            continue
+        print(f"Cleared {folder.name}, {free() - before:.0f} GB. C: has {free():.0f} GB free")
+    if free() < LEAST_ROOM:
+        raise Refused(f"C: has only {free():.0f} GB free, and no old build is left to clear")
+
+
+def touched(folder: pathlib.Path) -> None:
+    """Notes that a build folder is in use now."""
+    folder.mkdir(parents=True, exist_ok=True)
+    os.utime(folder)
+
+
 def hashes_of(dist: pathlib.Path) -> dict[str, str]:
     files = sorted(p for p in dist.iterdir() if p.is_file())
     programs = [p for p in files if p.suffix == ".exe"] or files
@@ -575,6 +621,9 @@ def tree(root: pathlib.Path, a: argparse.Namespace) -> int:
     )  # Two runs MAY ask for one commit at once. The second finds it built.
     if not lock:
         raise Refused("Another piece builds that tree and did not end")
+    target = root / f"target-{a.name}"
+    touched(target)
+    make_room(root, a.name)
     patch = pathlib.Path(a.patch).read_bytes() if a.patch else b""
     whole, made_of = root / "src" / f"{a.name}.json", {"sha": a.sha, "patch": hashlib.sha256(patch).hexdigest()}
     folder = root / "src" / a.name
@@ -614,8 +663,9 @@ def tree(root: pathlib.Path, a: argparse.Namespace) -> int:
         cwd=folder,
         stdin=subprocess.DEVNULL,
         check=True,
-        env=dict(os.environ, CARGO_TARGET_DIR=str(root / f"target-{a.name}"), **warnings_allowed(made_of["patch"])),
+        env=dict(os.environ, CARGO_TARGET_DIR=str(target), **warnings_allowed(made_of["patch"])),
     )
+    touched(target)
     hashes = hashes_of(folder / "target" / "dist")
     if not {p + EXE for p in PROGRAMS.values()} <= set(hashes):
         raise Refused("The build ended well and a program is missing")
@@ -678,7 +728,6 @@ def test_programs(
     scripts = {m["package_id"]: m for m in said if m["reason"] == "build-script-executed"}
     search: list[str] = [p.split("=", 1)[-1] for m in scripts.values() for p in m["linked_paths"]]
     search += [
-        str(target / "debug" / "deps"),
         str(target / "debug"),
         libraries.strip(),
         str(sysroot / ("bin" if WINDOWS else "lib")),
@@ -715,7 +764,8 @@ def test_programs(
 def cargo_gives(
     package: dict[str, Any], sysroot: pathlib.Path, script: dict[str, Any] | None, libraries: Sequence[str]
 ) -> dict[str, str]:
-    """What `cargo test` puts in a test program's environment. Compared by name with a real `cargo test` of 1.99."""
+    """What `cargo test` puts in a test program's environment. Compared by name with a real `cargo test` of 1.101:
+    that has four more, and they are rustup's own."""
     core, _, rest = package["version"].partition("-")
     pre = rest.split("+")[0]
     major, minor, patch = core.split("+")[0].split(".")
@@ -806,9 +856,9 @@ def crates(a: argparse.Namespace) -> int:
     tree_folder, target = pathlib.Path(a.tree).resolve(), pathlib.Path(a.target).resolve()
     if not (tree_folder / "Cargo.toml").is_file():
         raise Refused("The tree has no Cargo.toml")
-    target.mkdir(parents=True, exist_ok=True)
+    touched(target)
     os.environ["CARGO_TARGET_DIR"] = str(target)
-    # Cargo 1.99 lets a warning pass by itself when it answers in JSON, as below. A test that starts cargo needs this.
+    # Cargo 1.101 lets a warning pass by itself when it answers in JSON, as below. A test that starts cargo needs this.
     os.environ.update(warnings_allowed(patch_of(tree_folder)))
     since = time.monotonic()
     rows, lines = test_programs(tree_folder, target, a.package, a.test)
